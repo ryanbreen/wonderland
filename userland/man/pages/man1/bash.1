@@ -1123,6 +1123,7 @@ counts from the next line.
 Function calls can nest about 2,800 deep. The original has no limit of its own.
 .IP \(bu 2
 A trap for CHLD does not run for the children of its own action.
+A child of the shell that ends while the action runs has its turn after it.
 .IP \(bu 2
 A trap for QUIT or TSTP that a key sends at a prompt runs after the next Enter.
 .IP \(bu 2

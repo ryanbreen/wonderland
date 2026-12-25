@@ -26,8 +26,10 @@ use test_expr::Wrong;
 /// to it.
 pub struct Coprocess {
     name: Bytes,
-    /// Whether a later one has the same name, and so the variables.
-    replaced: bool,
+    /// Whether it has the variables. It has none if a name reference to an
+    /// element or to a read-only variable named it, or if a later one has the
+    /// same name.
+    named: bool,
     pid: i32,
     /// From its output, and to its input. The script can close them.
     pub ends: [Option<i32>; 2],
@@ -207,8 +209,7 @@ impl Shell {
             for fd in own.ends.into_iter().flatten() {
                 sys::close(fd);
             }
-            // One with the same name that came later has the variables.
-            if own.replaced {
+            if !own.named {
                 continue;
             }
             for name in [own.name.clone(), [&own.name[..], b"_PID"].concat()] {
@@ -229,7 +230,7 @@ impl Shell {
             for (end, index) in own.ends.iter_mut().zip(0..) {
                 if *end == Some(fd) {
                     *end = None;
-                    found = (!own.replaced).then(|| (own.name.clone(), index));
+                    found = own.named.then(|| (own.name.clone(), index));
                 }
             }
         }
@@ -264,13 +265,15 @@ impl Shell {
         }
         self.finish_background(job);
         for own in self.coprocesses.iter_mut().filter(|own| own.name == name) {
-            own.replaced = true;
+            own.named = false;
         }
+        let refused = element.is_some()
+            || name != given && self.variables.get(name).is_some_and(|v| v.readonly);
         let pid = self.background.unwrap_or(0);
         let ends = [from, to].map(|end| sys::duplicate(end.as_raw_fd(), sys::FIRST_COPY));
         self.coprocesses.push(Coprocess {
             name: name.to_vec(),
-            replaced: false,
+            named: !refused,
             pid,
             ends: [&ends[0], &ends[1]].map(|end| end.as_ref().ok().copied()),
         });
@@ -296,7 +299,7 @@ impl Shell {
         if let Some(subscript) = element {
             let element = [b"`", name, b"[", &subscript, b"]'"].concat();
             self.error_about(&element, "not a valid identifier");
-        } else if name != given && self.variables.get(name).is_some_and(|v| v.readonly) {
+        } else if refused {
             self.error_about(given, "readonly variable");
         } else if self.can_change(name) {
             self.put_array(name, items, false)?;

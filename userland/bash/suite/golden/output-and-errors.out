@@ -39,3 +39,6 @@ p/lib
 ran DIR/p/run
 DIR/p: Is a directory
 exec: DIR/p: cannot execute: Is a directory
+ran DIR/p/run
+ran DIR/p/run
+ran DIR/p/run

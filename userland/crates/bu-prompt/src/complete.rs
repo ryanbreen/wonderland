@@ -75,6 +75,9 @@ pub struct Menu {
     old: Vec<u8>,
     index: usize,
     shown: usize,
+    /// Whether the text that shows has the quote in it that was after the
+    /// cursor.
+    closed: bool,
 }
 
 /// A list that needs an answer, or has more pages.
@@ -178,9 +181,15 @@ impl Editor {
         start
     }
 
-    /// What comes after a match, for the text that follows it.
-    fn after_match(&self, name: &[u8], matches: &Matches, host: &mut dyn Host) -> Vec<u8> {
-        let rest = &self.line[self.point..];
+    /// What comes after a match, for the text that follows it, and whether that
+    /// takes the place of the quote with which this text begins.
+    fn after_match(
+        &self,
+        name: &[u8],
+        matches: &Matches,
+        host: &mut dyn Host,
+        rest: &[u8],
+    ) -> (Vec<u8>, bool) {
         let path = [&matches.directory[..], name].concat();
         let mut suffix = &matches.suffix[..];
         if matches.files && matches.names.len() > 1 && !name.ends_with(b"/") {
@@ -191,15 +200,19 @@ impl Editor {
             // The quote ends before the slash where the name needs it.
             let quote = matches.quote.filter(|_| host.needs_quotes(&path));
             let mut text: Vec<u8> = quote.into_iter().collect();
-            text.extend((!rest.starts_with(b"/")).then_some(b'/'));
-            return text;
+            let after = rest.strip_prefix(&text[..]).unwrap_or(rest);
+            let taken = after.len() < rest.len();
+            text.extend((!after.starts_with(b"/")).then_some(b'/'));
+            return (text, taken);
         }
-        let quote = matches.quote.filter(|_| rest.is_empty());
-        let mut text: Vec<u8> = quote.into_iter().collect();
-        if rest.is_empty() {
-            text.extend(suffix);
+        let mut text: Vec<u8> = matches.quote.into_iter().collect();
+        // The cursor goes over the quote that ends the word.
+        let taken = !text.is_empty() && rest == text && suffix == b" ";
+        if !taken && !rest.is_empty() {
+            return (Vec::new(), false);
         }
-        text
+        text.extend(suffix);
+        (text, taken)
     }
 
     pub(crate) fn complete(&mut self, how: Function, kind: Kind, host: &mut dyn Host) -> Done {
@@ -257,6 +270,7 @@ impl Editor {
                     shown: old.len(),
                     old,
                     index: usize::MAX,
+                    closed: false,
                     matches,
                 });
                 if how != OldMenuComplete && self.settings.is(Switch::MenuCompleteDisplayPrefix) {
@@ -264,7 +278,7 @@ impl Editor {
                         let text = self.shared(&menu.matches, &menu.old);
                         let text = self.quoted(&text, &menu.matches, host);
                         if text.len() >= menu.old.len() {
-                            self.put_match(&text, late);
+                            self.put_match(&text, late, false);
                         }
                         self.ring();
                         return list.unwrap_or(Fine);
@@ -286,20 +300,13 @@ impl Editor {
                 end += pairs.take_while(|(a, b)| a == b).count();
                 self.delete(self.point..end);
             }
-            // The cursor goes over the quote that ends the word.
-            let quote = matches.quote.filter(|_| matches.suffix == b" ");
-            let mut after = self.after_match(name, &matches, host);
-            if matches
-                .quote
-                .is_some_and(|q| after.first() == Some(&q) && after.len() > 1)
-                && self.line.get(self.point) == matches.quote.as_ref()
-            {
+            let rest = &self.line[self.point..];
+            let (mut after, taken) = self.after_match(name, &matches, host, rest);
+            if taken {
                 self.delete(self.point..self.point + 1);
-            }
-            if let Some(quote) = quote.filter(|q| self.line[self.point..] == [*q]) {
-                self.delete(self.point..self.point + 1);
-                text.push(quote);
-                after.clone_from(&matches.suffix);
+                if matches.suffix == b" " {
+                    text.push(after.remove(0));
+                }
             }
             self.completed = text != old || !after.is_empty();
             if text != old {
@@ -354,16 +361,25 @@ impl Editor {
         }
     }
 
-    /// Show a match of a menu, at once or after the list below the line.
-    fn put_match(&mut self, text: &[u8], late: bool) {
-        let start = self.point - self.menu.as_ref().map_or(0, |menu| menu.shown);
+    /// Show a match of a menu, at once or after the list below the line. With
+    /// `taken`, it has the quote in it that was after the cursor. That one
+    /// comes back with the next match that does not have it.
+    fn put_match(&mut self, text: &[u8], late: bool, taken: bool) {
+        let Some(menu) = &mut self.menu else {
+            return;
+        };
+        let start = self.point - menu.shown;
+        let was_taken = std::mem::replace(&mut menu.closed, taken);
+        menu.shown = text.len();
+        let quote = menu.matches.quote.filter(|_| was_taken && !taken);
+        let range = start..self.point + usize::from(taken && !was_taken);
         if late {
-            self.later = Some((start..self.point, text.to_vec()));
+            self.later = Some((range, text.to_vec()));
+        } else if let Some(quote) = quote {
+            self.replace(range, &[text, &[quote]].concat());
+            self.point -= 1;
         } else {
-            self.replace(start..self.point, text);
-        }
-        if let Some(menu) = &mut self.menu {
-            menu.shown = text.len();
+            self.replace(range, text);
         }
     }
 
@@ -385,10 +401,16 @@ impl Editor {
                 (index, true) => index - 1,
             };
         }
+        let mut taken = false;
         let text = match menu.matches.names.get(menu.index) {
             Some(name) => {
                 let mut text = self.quoted(name, &menu.matches, host);
-                text.extend(self.after_match(name, &menu.matches, host));
+                let quote = menu.matches.quote.filter(|_| menu.closed);
+                let mut rest: Vec<u8> = quote.into_iter().collect();
+                rest.extend(&self.line[self.point..]);
+                let after;
+                (after, taken) = self.after_match(name, &menu.matches, host, &rest);
+                text.extend(after);
                 text
             }
             None if menu.matches.pattern => menu.old.clone(),
@@ -399,7 +421,7 @@ impl Editor {
         };
         let ended = menu.index == usize::MAX;
         self.menu = Some(menu);
-        self.put_match(&text, late);
+        self.put_match(&text, late, taken);
         if ended {
             Alert
         } else {

@@ -754,6 +754,26 @@ impl Shell {
                 Waited::Key(byte @ (b'\r' | b'\n')) if own_end => drawing.editor.put_byte(byte),
                 Waited::Key(byte) => drawing.editor.push(byte),
                 Waited::Again => {}
+                Waited::Size => {
+                    // What the action writes comes at the cursor, and the line
+                    // stays as it was. So does the terminal, as for a match.
+                    self.specs.complained = false;
+                    self.lend(drawing.editor, list);
+                    let edited = self.terminal.edited.replace((normal, raw.modes));
+                    let result = self.run_traps();
+                    self.terminal.edited = edited;
+                    self.lend(drawing.editor, list);
+                    if let Err(unwind) = result {
+                        self.unwind = Some(unwind);
+                        drawing.mark_pastes(false);
+                        drawing.write(self);
+                        return Ok(Typed::Signal);
+                    }
+                    raw.set()?;
+                    if std::mem::take(&mut self.specs.complained) {
+                        drawing.start();
+                    }
+                }
                 Waited::End => {
                     drawing.mark_pastes(false);
                     drawing.write(self);
@@ -827,12 +847,7 @@ impl Shell {
             drawing.editor.size = window();
             self.follow_size(false);
             if asked.command && self.traps.follows_window() {
-                // What the action writes comes at the cursor, and the line
-                // stays as it was.
-                if let Err(unwind) = self.run_traps() {
-                    self.unwind = Some(unwind);
-                }
-                return Ok(Waited::Again);
+                return Ok(Waited::Size);
             }
             drawing.erase();
             return Ok(Waited::Again);
@@ -994,6 +1009,8 @@ enum Waited {
     End,
     Time,
     Signal,
+    /// The window has a new size, for which there is an action.
+    Size,
 }
 
 // The built-in.

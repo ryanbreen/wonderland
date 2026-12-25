@@ -154,6 +154,7 @@ errexit-errors	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e935733
 subscript-commands	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash manual: bash < subscript-commands.in; the reference runs the commands in the text, and prints `ran' for each	bash 5.2.37-2+b10
 paste-keys	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash manual: bash --norc -i on a terminal; the reference runs the rest of a paste after Ctrl-C in it, and takes a paste in vi command mode as commands	bash 5.2.37-2+b10
 disown-status	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash manual: bash < disown-status.in; the reference gives 0 for a process that ended after `disown'	bash 5.2.37-2+b10
+child-in-trap	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash manual: bash < child-in-trap.in; the reference loses the child that ends in the action	bash 5.2.37-2+b10
 keys-inside	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash manual: bash --norc -i on a terminal; the reference runs the rest of a paste after a key stopped or ended its first command, and puts the answer to an inner read -e in place of the line	bash 5.2.37-2+b10
 locale-dates-and-numbers	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash	bash 5.2.37-2+b10
 locale-one-missing	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash	bash 5.2.37-2+b10
@@ -216,9 +217,6 @@ prompt-matching	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e93573
 prompt-directories	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash	bash 5.2.37-2+b10
 prompt-leaving	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash	bash 5.2.37-2+b10
 prompt-job-names	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash	bash 5.2.37-2+b10
-printf-long-double	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 bash	bash 5.2.37-2+b10
-ulimit-all	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 bash	bash 5.2.37-2+b10
-ulimit-empty	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash	bash 5.2.37-2+b10
 names-and-bytes	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash	bash 5.2.37-2+b10
 syntax-ends	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash	bash 5.2.37-2+b10
 output-and-errors	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash	bash 5.2.37-2+b10
@@ -234,3 +232,6 @@ search-turns	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f
 history-parts	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash	bash 5.2.37-2+b10
 prompt-reads	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash	bash 5.2.37-2+b10
 prompt-stops	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash	bash 5.2.37-2+b10
+printf-long-double	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 bash	bash 5.2.37-2+b10
+ulimit-all	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 bash	bash 5.2.37-2+b10
+ulimit-empty	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash	bash 5.2.37-2+b10

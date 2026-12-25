@@ -282,6 +282,9 @@ pub struct Jobs {
     pub inherited: bool,
     /// How many processes ended since the action for SIGCHLD ran, or was set.
     pub ends: usize,
+    /// While that action runs, the processes that ran before it. Its own do
+    /// not count.
+    pub only: Option<Vec<i32>>,
     /// Whether the user turned job control off, and with it the news.
     pub quiet: bool,
     /// Above 0 if `exit` warned about jobs in this command or the one before
@@ -360,6 +363,21 @@ impl Jobs {
         self.past.truncate(MOST_JOBS);
     }
 
+    /// Count the end of a process for the action for SIGCHLD.
+    fn count_end(&mut self, pid: i32) {
+        if self.only.as_ref().is_none_or(|only| only.contains(&pid)) {
+            self.ends += 1;
+        }
+    }
+
+    /// From now on, count only the processes that run now.
+    pub fn count_only_running(&mut self) {
+        let all = self.list.iter().flat_map(|job| &job.processes);
+        let running = all.filter(|process| !matches!(process.state, State::Ended(_)));
+        let running = running.map(|process| process.pid);
+        self.only = Some(running.chain(self.gone.iter().copied()).collect());
+    }
+
     /// See which of the processes that `disown` took away have ended.
     fn poll_gone(&mut self) {
         for pid in std::mem::take(&mut self.gone) {
@@ -367,7 +385,7 @@ impl Jobs {
                 Ok(None) => self.gone.push(pid),
                 Ok(Some((_, status))) => {
                     self.keep(pid, State::new(status));
-                    self.ends += 1;
+                    self.count_end(pid);
                 }
                 Err(_) => {}
             }
@@ -701,7 +719,7 @@ impl Shell {
         if let ([pid], false) = (pids, self.traps.handles_any()) {
             loop {
                 if let Some(found) = look(*pid, true) {
-                    self.jobs.ends += 1;
+                    self.jobs.count_end(*pid);
                     return Some(found);
                 }
             }
@@ -728,8 +746,8 @@ impl Shell {
             let _ = old.suspend_without(handled);
         };
         let _ = old.restore();
-        if let Some((_, State::Ended(Some(_)))) = result {
-            self.jobs.ends += 1;
+        if let Some((pid, State::Ended(Some(_)))) = result {
+            self.jobs.count_end(pid);
         }
         result
     }
@@ -1066,6 +1084,7 @@ impl Shell {
         }
         self.jobs.poll_gone();
         let other = |job: &&mut Job| !job.processes.iter().any(|p| pids.contains(&p.pid));
+        let mut ended = Vec::new();
         for job in self.jobs.list.iter_mut().filter(other) {
             let before = job.state();
             let control = job.group.is_some();
@@ -1078,11 +1097,13 @@ impl Shell {
                         Err(_) => State::Ended(None),
                     };
                 }
-                let ended = running && matches!(process.state, State::Ended(Some(_)));
-                self.jobs.ends += usize::from(ended);
+                if running && matches!(process.state, State::Ended(Some(_))) {
+                    ended.push(process.pid);
+                }
             }
             job.changed |= job.state() != before;
         }
+        ended.into_iter().for_each(|pid| self.jobs.count_end(pid));
     }
 
     /// Whether the user hears of a job at once, for `set -b`.

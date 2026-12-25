@@ -1126,6 +1126,7 @@ impl Shell {
         self.control = false;
         self.terminal = Terminal::default();
         self.jobs.inherited = true;
+        (self.jobs.ends, self.jobs.only) = (0, None);
         self.loops = 0;
         self.trapped = None;
         self.subshells += 1;

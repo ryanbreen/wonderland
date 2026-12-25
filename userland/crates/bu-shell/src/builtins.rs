@@ -1,7 +1,9 @@
 //! Built-in utilities, POSIX.1-2024 XCU 2.15 and the pages it names.
 use crate::{
     ast::Bytes,
-    bash, compspec, declare, directory, exec,
+    bash, compspec, declare,
+    directory::{self, absolute},
+    exec,
     exec::{Found, Lookup},
     fc, help, history,
     input::{Host, Input},
@@ -11,7 +13,7 @@ use crate::{
     pattern::Charset,
     prompt, quote,
     script::Script,
-    shell::{read_part, write_all, Call, End, Flow, NameHasher, Opt, Shell, Unwind},
+    shell::{is_current, read_part, write_all, Call, End, Flow, NameHasher, Opt, Shell, Unwind},
     stack,
     toggles::{self, Toggle},
     traps, umask,
@@ -759,11 +761,12 @@ fn bash_exec(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     }
     let mut found = shell.look_up(command);
     if let Found::Path(path) = &mut found {
-        // The program sees where it is, whatever the working directory.
-        if shell.bash && command.contains(&b'/') && !path.starts_with(b"/") {
-            let from = shell.value(b"PWD").unwrap_or_default();
-            let rest = path.strip_prefix(b"./").unwrap_or(path);
-            *path = [&from[..], b"/", rest].concat();
+        // The program sees where it is, whatever the working directory. PWD
+        // can be a variable of the script's own, and the path that led here
+        // can be that of another directory by now.
+        let here = shell.place.as_ref().filter(|place| is_current(place));
+        if let Some(from) = here.filter(|_| shell.bash && !path.starts_with(b"/")) {
+            *path = absolute(path.strip_prefix(b"./").unwrap_or(path), from);
         }
     }
     let tried = match &found {

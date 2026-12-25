@@ -12,3 +12,5 @@ bash --posix -c 'break; echo b; . nosuch; echo no'; echo $?; path=$PATH; unset P
 # A sourced file that `set` its arguments, `local -`, and arrays that a trap leaves.
 echo 'set -- changed; shift $#; set -- c "d e"' > s; set -- m n; . ./s x; echo "$# $2"; . ./s; echo $#; g() { . ./s x; echo "$1"; }; g q; h() { local - a=1; local; }; h
 echo 'echo "$BASH_SOURCE"; return 3' > p/lib; PATH=p:$PATH; . lib; echo $?; (cd p; exec ./run) | show; (exec ./p) 2>&1 | show
+# The program is where the shell is, whatever PWD has.
+(cd p; PWD=/; exec ./run) | show; (cd p; unset PWD; exec ./run) | show; (cd p; PATH=.; exec run) | show

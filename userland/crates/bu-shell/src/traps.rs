@@ -423,6 +423,7 @@ impl Traps {
         self.window = false;
         self.keys = None;
         self.exiting = false;
+        self.busy.retain(|&number| number != SIGCHLD);
         if muted {
             for number in [SIGINT, SIGQUIT] {
                 self.states[number as usize].muted = true;
@@ -580,7 +581,7 @@ impl Shell {
             let action = self.traps.actions.get(&number);
             if let Some(action) = action.filter(|action| !action.is_empty()).cloned() {
                 if self.bash && number == SIGCHLD {
-                    self.run_child_trap(&action)?;
+                    self.run_child_trap()?;
                     continue;
                 }
                 let statuses = self.statuses.clone();
@@ -617,25 +618,30 @@ impl Shell {
         Ok(goes_on)
     }
 
-    /// Run the action for SIGCHLD of bash, once for each child that ended. The
-    /// children that end while it runs, as its own do, have none.
-    fn run_child_trap(&mut self, action: &Bytes) -> Flow {
+    /// Run the action for SIGCHLD of bash, once for each child that ended, also
+    /// while it runs. The children that it starts and that end before it does
+    /// have none.
+    fn run_child_trap(&mut self) -> Flow {
         if self.traps.busy.contains(&SIGCHLD) {
             return Ok(());
         }
         self.poll_jobs();
         self.traps.busy.push(SIGCHLD);
         let mut result = Ok(());
-        for _ in 0..std::mem::take(&mut self.jobs.ends) {
-            let statuses = self.statuses.clone();
-            result = self.run_action(action.clone());
-            self.statuses = statuses;
-            if result.is_err() {
+        self.jobs.count_only_running();
+        while self.jobs.ends > 0 && result.is_ok() {
+            // The action can change or remove itself.
+            let action = self.traps.actions.get(&SIGCHLD);
+            let Some(action) = action.filter(|action| !action.is_empty()).cloned() else {
                 break;
-            }
+            };
+            self.jobs.ends -= 1;
+            let statuses = self.statuses.clone();
+            result = self.run_action(action);
+            self.statuses = statuses;
+            self.poll_jobs();
         }
-        self.poll_jobs();
-        self.jobs.ends = 0;
+        self.jobs.only = None;
         self.traps.busy.pop();
         result
     }

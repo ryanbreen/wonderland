@@ -948,10 +948,21 @@ impl Pattern {
         // A pattern of single characters has only one length to try.
         let single = |t: &Token| !matches!(t, Token::Many | Token::Group { .. });
         let fixed = self.tokens.iter().all(single);
+        // Where the first character does not match, nothing does.
+        let first = self.tokens.first().filter(|token| single(token));
         if mixed {
             let width = self.mixed_width();
+            let bytes = self.bytes();
+            let first_byte = bytes.tokens.first().filter(|token| single(token));
+            let fits = |pattern: &Self, first: Option<&Token>, rest| {
+                let unit = pattern.units(rest).next();
+                first.is_none_or(|token| unit.is_some_and(|unit| token.matches(unit)))
+            };
             return (start..text.len()).find_map(|at| {
                 let rest = &text[at..];
+                if !fits(self, first, rest) && !fits(bytes, first_byte, rest) {
+                    return None;
+                }
                 let len = match width {
                     Some(width) => rest.get(..width).filter(|part| self.matches(part))?.len(),
                     None => self.prefix(rest)?,
@@ -959,7 +970,6 @@ impl Pattern {
                 Some((at, at + len))
             });
         }
-        let first = self.tokens.first().filter(|token| single(token));
         let mut at = start;
         while at < text.len() {
             let rest = &text[at..];

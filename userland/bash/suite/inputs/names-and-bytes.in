@@ -10,3 +10,9 @@ declare -A m=(['a b']=1 ['$k']=2); k='a b'; [[ -v m[$k] ]] && echo set; k='$k'; 
 > a; > b; > .c; GLOBIGNORE=a; echo *; unset GLOBIGNORE; echo *
 x=$'\r5 '; echo $((x)) 2>&1; : a b; x=5; echo "[$_]"; printf 'if true\r\nthen echo y\r\nfi\r\n' > crlf; bash crlf; echo $?
 x=$(printf 'a\0b'); echo $x; set -k; echo {01..05..2} v=1 b; set +k; set -ez 2>/dev/null; [[ $- == *e* ]]; echo $?
+# A pattern that can match nothing goes on to the end of such a text, and one
+# that finds nothing in a long one is not slow.
+shopt -s extglob; for b in $'\xff' $'a\xff' $'\xffb' $'\xc3\xa9\xffz'; do printf '%q ' "${b//?(a)/X}" "${b//*( )/}" "${b//z*(q)/X}" "${b//$'\xa9'*/X}"; done; echo
+printf -v b '%200000s' $'\xff'; b=${b//<*>/}; echo ${#b}
+# A coprocess takes only variables of its own away.
+arr=(a b c) arr_PID=7; declare -n ref='arr[1]'; { coproc ref { :; }; } 2> /dev/null; wait; echo "${arr[*]} $arr_PID"

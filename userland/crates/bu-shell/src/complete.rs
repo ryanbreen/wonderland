@@ -4,7 +4,7 @@
 use crate::{
     ast::{Bytes, Name, Op, Part},
     builtins,
-    directory::{absolute, canonical},
+    directory::{absolute, canonical, logical},
     exec::{candidates, is_executable, Found},
     expand::Text,
     input::Input,
@@ -523,7 +523,7 @@ impl<'a> Word<'a> {
         if shows && !kept && path != unquoted(&word) {
             let mut shown = path.clone();
             if varies && !self.place.command {
-                let from = shell.value(b"PWD").unwrap_or_default();
+                let from = logical(shell).unwrap_or_default();
                 let full = absolute(&path, &from);
                 shown = canonical(&full).unwrap_or(full);
                 if !shown.ends_with(b"/") {

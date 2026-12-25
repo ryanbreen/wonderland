@@ -108,7 +108,10 @@ pub fn replace(
             }
             // What is left of a text can be valid when the whole is not.
             let mixed_end = pattern.mixed_end(text);
-            let is_mixed = |done| done < mixed_end || mixed_end > 0 && text[done] & 0xc0 == 0x80;
+            let is_mixed = |done| {
+                let inside = text.get(done).is_some_and(|byte| byte & 0xc0 == 0x80);
+                done < mixed_end || mixed_end > 0 && inside
+            };
             while let Some((start, end)) = pattern.find(text, done, is_mixed(done)) {
                 out.extend(&text[done..start]);
                 write(&mut out, &text[start..end]);

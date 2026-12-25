@@ -139,8 +139,15 @@ pub fn cd(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
             lost("chdir", &error);
         }
     }
+    // Only bash has a second way to a directory, and not in its posix mode.
+    let strict = !shell.bash || shell.option(Opt::Posix);
     let bash = shell.bash;
-    let change = |directory: &[u8]| go(bash, directory, from.as_deref(), follow);
+    let change = |directory: &[u8]| {
+        if strict && !(bash && follow) {
+            return change(directory, from.as_deref(), follow).map(Ok);
+        }
+        go(directory, from.as_deref(), follow)
+    };
     let mut moved = change(&directory);
     if moved.is_err() && shell.toggles.is(Toggle::CdableVars) {
         // The operand can be a variable with the name of the directory.
@@ -163,7 +170,7 @@ pub fn cd(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         Ok(Err(error)) => {
             lost("cd", &error);
             unknown = true;
-            directory
+            from.map_or(directory.clone(), |from| absolute(&directory, &from))
         }
         Err(error) => {
             let subject = [&args[0][..], b": ", &shell.readable(&target)].concat();
@@ -185,14 +192,10 @@ pub fn cd(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     Ok((!set || unknown && letters.contains(&b'e') && follow).into())
 }
 
-/// Change directory, and return the new value of `PWD` if something names it.
-fn go(
-    bash: bool,
-    directory: &[u8],
-    from: Option<&[u8]>,
-    follow: bool,
-) -> io::Result<io::Result<Bytes>> {
-    if bash && follow && !directory.is_empty() {
+/// Change directory as bash does, and return the new value of `PWD` if
+/// something names it.
+fn go(directory: &[u8], from: Option<&[u8]>, follow: bool) -> io::Result<io::Result<Bytes>> {
+    if follow && !directory.is_empty() {
         env::set_current_dir(path(directory))?;
         return Ok(physical());
     }
@@ -200,12 +203,7 @@ fn go(
         // The path that led here can be gone, where the directory is not.
         Err(error) if !directory.is_empty() => {
             env::set_current_dir(path(directory)).map_err(|_| error)?;
-            let new = physical();
-            if bash {
-                Ok(new)
-            } else {
-                new.map(Ok)
-            }
+            Ok(physical())
         }
         new => new.map(Ok),
     }
