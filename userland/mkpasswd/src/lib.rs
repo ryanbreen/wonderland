@@ -1,37 +1,100 @@
-//! whois mkpasswd(1), restricted to the two SHA-crypt methods.
+//! whois mkpasswd(1), for the methods that bu-crypt computes.
 #![forbid(unsafe_code)]
 use bu_opt::{Arg, Spec};
 use std::{
-    ffi::OsString,
+    ffi::{OsStr, OsString},
+    fs::File,
     io::{self, BufRead, IsTerminal, Read, Write},
     os::unix::ffi::OsStrExt,
     process::ExitCode,
 };
-const HELP: &str = "Usage: mkpasswd [OPTIONS] [PASSWORD [SALT]]
-  -m, --method TYPE   Select sha-256 or sha-512 (default).
-  -S, --salt SALT     Supply a salt of 8 to 16 crypt characters.
-  -R, --rounds N      Select the iteration count, 1000 through 999999999.
-  -s, --stdin         Read the first line, up to 1024 bytes.
-  -h, --help          Show these options.
-  --version           Show the package version.
-Use standard input or the terminal prompt to keep passwords out of argv.";
+const HELP: &str = "Usage: mkpasswd [OPTIONS]... [PASSWORD [SALT]]
+Print the hash of a password for use in a password file.
 
-fn read_line() -> io::Result<Vec<u8>> {
+  -m, --method=TYPE      use this method; TYPE 'help' lists them. The method is
+                         sha512crypt if none is named
+  -5                     the same as --method=md5crypt
+  -S, --salt=SALT        use this salt, or this whole setting, such as
+                         '$6$rounds=9000$abcdefgh'
+  -R, --rounds=NUMBER    use this many rounds, or this cost
+  -P, --password-fd=NUM  read the password from the file descriptor NUM
+  -s, --stdin            the same as --password-fd=0
+  -h, --help             show this help
+  -V, --version          show the version
+
+Without PASSWORD, a prompt asks for it. Without SALT, a random one is used.
+Options in the variable MKPASSWD_OPTIONS come before those of the command line.";
+
+struct Method {
+    /// The name, and another one of the same method.
+    names: [&'static str; 2],
+    shown: &'static str,
+    prefix: &'static str,
+    /// The length of a salt. A method with 0 takes a salt in a setting only.
+    salt: (usize, usize),
+}
+const METHODS: [Method; 9] = [
+    Method { names: ["scrypt", ""], shown: "scrypt", prefix: "$7$", salt: (0, 0) },
+    Method { names: ["bcrypt", ""], shown: "bcrypt", prefix: "$2b$", salt: (22, 22) },
+    Method { names: ["bcrypt-a", ""], shown: "bcrypt (obsolete $2a$ version)", prefix: "$2a$", salt: (22, 22) },
+    Method { names: ["sha512crypt", "sha-512"], shown: "SHA-512", prefix: "$6$", salt: (8, 16) },
+    Method { names: ["sha256crypt", "sha-256"], shown: "SHA-256", prefix: "$5$", salt: (8, 16) },
+    Method { names: ["md5crypt", "md5"], shown: "MD5", prefix: "$1$", salt: (8, 8) },
+    Method { names: ["bsdicrypt", ""], shown: "BSDI extended DES-based crypt(3)", prefix: "_", salt: (0, 0) },
+    Method { names: ["descrypt", "des"], shown: "standard 56 bit DES-based crypt(3)", prefix: "", salt: (2, 2) },
+    Method { names: ["nt", ""], shown: "NT-Hash", prefix: "$3$", salt: (0, 0) },
+];
+const SHA512: usize = 3;
+/// What the original has besides, by name and by the start of a setting.
+const LACKING: [(&str, &str); 3] =
+    [("yescrypt", "$y$"), ("gost-yescrypt", "$gy$"), ("sunmd5", "$md5")];
+
+fn find(name: &OsStr) -> Result<&'static Method, Failure> {
+    let bytes = name.as_bytes();
+    let names = |known: &str| !known.is_empty() && bytes.eq_ignore_ascii_case(known.as_bytes());
+    // Names that only this program has.
+    let other = match bytes {
+        b"sha512" => "$6$",
+        b"sha256" => "$5$",
+        bytes => std::str::from_utf8(bytes).unwrap_or_default(),
+    };
+    let found = METHODS.iter().find(|m| {
+        m.names.into_iter().any(names) || other == m.prefix && matches!(other, "$5$" | "$6$")
+    });
+    if let Some((name, _)) = LACKING.iter().find(|(name, _)| names(name)) {
+        return Err(lacks(name));
+    }
+    found.ok_or_else(|| Failure::Bare([&b"Invalid method '"[..], bytes, b"'.\n"].concat(), 1))
+}
+fn lacks(name: &str) -> Failure {
+    Failure::Bare(format!("Method '{name}' is not supported by this mkpasswd.\n").into(), 1)
+}
+/// A library function of the original refused what it was given.
+fn refused(function: &str) -> Failure {
+    Failure::Bare(format!("{function}: Invalid argument\n").into(), 2)
+}
+
+/// The first line of the input, without the end of the line. An input that ends
+/// before its first byte is an error, because a command that failed to give the
+/// password would otherwise lead to the hash of an empty one.
+fn read_line(input: &mut dyn Read) -> io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
-    let n = io::stdin()
-        .lock()
-        .take((bu_crypt::MAX_PASSWORD + 2) as u64)
+    io::BufReader::new(input.take((bu_crypt::MAX_PASSWORD + 2) as u64))
         .read_until(b'\n', &mut bytes)?;
-    if n == 0 {
+    if bytes.is_empty() {
         return Err(io::ErrorKind::UnexpectedEof.into());
     }
-    if bytes.last() == Some(&b'\n') {
-        bytes.pop();
+    if let Some(end) = bytes.iter().position(|b| matches!(b, b'\n' | b'\r')) {
+        bytes.truncate(end);
     }
     Ok(bytes)
 }
 fn prompt() -> io::Result<Vec<u8>> {
     use bu_screen::{Event, InputMode, Terminal};
+    if !io::stdin().is_terminal() {
+        write!(io::stderr(), "Password: ")?;
+        return read_line(&mut io::stdin().lock());
+    }
     let mut terminal = Terminal::open_input(InputMode::Prompt)?;
     write!(io::stderr(), "Password: ")?;
     let mut bytes = Vec::new();
@@ -56,11 +119,14 @@ fn prompt() -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
-/// Most failures take the program prefix. The reference words a few
-/// (an unknown method) as a bare sentence.
+
 enum Failure {
+    /// After the name of the program.
     Prefixed(&'static str),
-    Bare(Vec<u8>),
+    /// As it stands, with the exit status.
+    Bare(Vec<u8>, u8),
+    /// Too many words.
+    Usage,
 }
 impl From<&'static str> for Failure {
     fn from(message: &'static str) -> Self {
@@ -68,109 +134,203 @@ impl From<&'static str> for Failure {
     }
 }
 
+/// A number in decimal digits.
+fn number(value: &OsStr) -> Result<u32, Failure> {
+    let parsed = value.to_str().and_then(|text| text.trim_start().parse().ok());
+    parsed.ok_or_else(|| {
+        Failure::Bare([&b"Invalid number '"[..], value.as_bytes(), b"'.\n"].concat(), 1)
+    })
+}
+
+/// A salt of the right length and characters.
+fn checked(method: &Method, salt: &OsStr) -> Result<String, Failure> {
+    let (least, most) = method.salt;
+    let have = salt.len();
+    if !(least..=most).contains(&have) {
+        let bytes = if have == 1 { "byte" } else { "bytes" };
+        let want = if least == most {
+            format!("{least}")
+        } else {
+            format!("{least} <= n <= {most}")
+        };
+        let text = format!("Wrong salt length: {have} {bytes} when {want} expected.\n");
+        return Err(Failure::Bare(text.into(), 1));
+    }
+    let good = |b: &u8| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'/');
+    if let Some(bad) = salt.as_bytes().iter().find(|b| !good(b)) {
+        return Err(Failure::Bare([b"Illegal salt character '", &[*bad][..], b"'.\n"].concat(), 1));
+    }
+    Ok(salt.to_string_lossy().into())
+}
+/// A number in four characters or five, the lowest six bits first.
+fn low_first(mut value: u32, length: usize) -> String {
+    let next = || {
+        let digit = b"./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"[value as usize % 64];
+        value /= 64;
+        char::from(digit)
+    };
+    std::iter::repeat_with(next).take(length).collect()
+}
+
+/// The setting of crypt(5) for a method, a cost where 0 is the usual one, and
+/// a salt or none. The limits, and what is refused, are those of the original.
+fn setting(method: &Method, rounds: u32, salt: Option<&OsStr>) -> Result<String, Failure> {
+    let given = salt.filter(|salt| !salt.is_empty()).map(|salt| checked(method, salt)).transpose()?;
+    let random = given.is_none();
+    let failed = || refused(if random { "crypt_gensalt" } else { "crypt" });
+    let salt = given.map_or_else(|| Ok(bu_crypt::salt()? + &bu_crypt::salt()?), Ok::<_, &str>)?;
+    let prefix = method.prefix;
+    Ok(match prefix {
+        "$5$" | "$6$" => {
+            let rounds = match (rounds, random) {
+                (0, _) => String::new(),
+                (n, true) => format!("rounds={}$", n.clamp(1000, 999_999_999)),
+                (n @ 1000..=999_999_999, false) => format!("rounds={n}$"),
+                _ => return Err(failed()),
+            };
+            format!("{prefix}{rounds}{}", &salt[..salt.len().min(16)])
+        }
+        "$2a$" | "$2b$" => {
+            let cost = Some(rounds.max(5)).filter(|cost| *cost <= 31).ok_or_else(failed)?;
+            // Of the last character, only the two highest bits belong to the salt.
+            let last = match salt.as_bytes()[21] {
+                _ if !random => &salt[21..22],
+                b'.'..=b'9' => ".",
+                b'A'..=b'P' => "O",
+                b'Q'..=b'f' => "e",
+                _ => "u",
+            };
+            format!("{prefix}{cost:02}${}{last}", &salt[..21])
+        }
+        "$7$" => {
+            // N is 2 to the power of the cost and 7, r is 32, and p is 1.
+            let power = match rounds {
+                0 => 14,
+                6..=11 => rounds + 7,
+                _ => return Err(failed()),
+            };
+            let [n, r, p] = [low_first(power, 1), low_first(32, 5), low_first(1, 5)];
+            format!("{prefix}{n}{r}{p}{}", &salt[..22])
+        }
+        "_" => {
+            // An even number of rounds would show that a key is a weak one.
+            let rounds = if rounds == 0 { 725 } else { rounds.min(0xff_ffff) | 1 };
+            format!("{prefix}{}{}", low_first(rounds, 4), &salt[..4])
+        }
+        _ if random && rounds != 0 => return Err(failed()),
+        "$3$" => "$3$$".into(),
+        _ => format!("{prefix}{}", &salt[..method.salt.0]),
+    })
+}
+
+/// Check a whole setting. It cannot replace a method or a number of rounds
+/// that is named besides, and SHA-crypt keeps its length of the salt. A setting
+/// of SHA-crypt that names no rounds gets those.
+fn whole(salt: &str, method: Option<&Method>, rounds: Option<u32>) -> Result<String, Failure> {
+    if let Some((name, _)) = LACKING.iter().find(|(_, prefix)| salt.starts_with(prefix)) {
+        return Err(lacks(name));
+    }
+    let end = salt[1..].find('$').ok_or("invalid salt")? + 2;
+    let (prefix, tail) = salt.split_at(end);
+    let known = METHODS.iter().any(|m| m.prefix == prefix) || prefix == "$2y$";
+    if !known || method.is_some_and(|m| m.prefix != prefix) {
+        return Err("invalid or conflicting method".into());
+    }
+    let cost = tail.strip_prefix("rounds=").unwrap_or(tail).split_once('$');
+    let open = matches!(prefix, "$5$" | "$6$") && !tail.starts_with("rounds=");
+    // 0 stands for the usual number, as if there were no option.
+    let rounds = rounds.filter(|n| *n != 0);
+    if !open && rounds.is_some_and(|n| cost.and_then(|cost| cost.0.parse().ok()) != Some(n)) {
+        return Err("conflicting rounds".into());
+    }
+    if let "$5$" | "$6$" = prefix {
+        let raw = if tail.starts_with("rounds=") { cost.ok_or("missing salt")?.1 } else { tail };
+        if !(8..=16).contains(&raw.len()) || raw.contains('$') {
+            return Err("salt must have 8 to 16 characters".into());
+        }
+    }
+    if let (true, Some(n)) = (open, rounds) {
+        let n = Some(n).filter(|n| (1000..=999_999_999).contains(n));
+        return Ok(format!("{prefix}rounds={}${tail}", n.ok_or_else(|| refused("crypt"))?));
+    }
+    Ok(salt.into())
+}
+
 fn run(args: &[OsString]) -> Result<String, Failure> {
     let opts = [
         Spec::new("method", Some('m'), Arg::Required),
-        Spec::new("salt", Some('S'), Arg::Required),
+        Spec::short_only("md5", '5'),
         Spec::new("rounds", Some('R'), Arg::Required),
+        Spec::new("password-fd", Some('P'), Arg::Required),
         Spec::new("stdin", Some('s'), Arg::Flag),
+        Spec::new("salt", Some('S'), Arg::Required),
         Spec::new("help", Some('h'), Arg::Flag),
-        Spec::new("version", None, Arg::Flag),
+        Spec::new("version", Some('V'), Arg::Flag),
     ];
-    let parsed = bu_opt::getopt_native(&opts, args).map_err(|_| "invalid option")?;
-    let mut method = None;
-    let mut rounds = String::new();
-    let mut salt = None;
-    let mut stdin = false;
+    let parsed = bu_opt::getopt_native(&opts, args).map_err(|why| {
+        let help = b"\nTry 'mkpasswd --help' for more information.\n";
+        Failure::Bare([b"mkpasswd: ", why.as_bytes(), help].concat(), 1)
+    })?;
+    let (mut method, mut rounds, mut salt, mut descriptor) = (None, None, None, None);
     for o in parsed.options {
-        let value = || o.value.and_then(|s| s.to_str()).ok_or("invalid setting");
+        let value = o.value.unwrap_or_default();
         match o.name {
-            "method" => {
-                method = Some(match o.value.unwrap_or_default().as_bytes() {
-                    b"sha-512" | b"sha512" | b"sha512crypt" | b"$6$" => "$6$",
-                    b"sha-256" | b"sha256" | b"sha256crypt" | b"$5$" => "$5$",
-                    b"help" => return Ok("sha-512\nsha-256".into()),
-                    other => {
-                        return Err(Failure::Bare(
-                            [&b"Invalid method '"[..], other, b"'.\n"].concat(),
-                        ))
-                    }
-                })
+            "method" if value.eq_ignore_ascii_case("help") => {
+                let line = |m: &Method| format!("\n{:<15} {}", m.names[0], m.shown);
+                return Ok(METHODS.iter().fold("Available methods:".into(), |all, m| all + &line(m)));
             }
-            "salt" => salt = Some(value()?),
-            "rounds" => {
-                rounds = format!(
-                    "rounds={}$",
-                    value()?.parse::<u32>().map_err(|_| "invalid rounds")?
-                )
-            }
-            "stdin" => stdin = true,
+            "method" => method = Some(find(value)?),
+            "md5" => method = Some(find("md5".as_ref())?),
+            "salt" => salt = Some(value),
+            "rounds" => rounds = Some(number(value)?),
+            "password-fd" => descriptor = Some(number(value)?),
+            "stdin" => descriptor = Some(0),
             "help" => return Ok(HELP.into()),
             "version" => return Ok(bu_diag::version_line("mkpasswd", env!("CARGO_PKG_VERSION"))),
             _ => unreachable!(),
         }
     }
-    if parsed.operands.len() > 2 || (stdin && !parsed.operands.is_empty()) {
-        return Err("unexpected operand".into());
+    if parsed.operands.len() > 2 || parsed.operands.len() == 2 && salt.is_some() {
+        return Err(Failure::Usage);
     }
-    if let Some(arg) = parsed.operands.get(1) {
-        if salt.is_some() {
-            return Err("duplicate salt".into());
-        }
-        salt = Some(arg.to_str().ok_or("invalid salt")?);
-    }
-    // A modular setting can supply defaults, but cannot replace an
-    // explicit selection or bypass the raw salt length check.
-    if let Some(s) = salt.filter(|s| s.starts_with('$')) {
-        let (prefix, tail) = s.split_at_checked(3).ok_or("invalid salt")?;
-        if !matches!(prefix, "$5$" | "$6$") || method.is_some_and(|m| m != prefix) {
-            return Err("invalid or conflicting method".into());
-        }
-        method = Some(prefix);
-        salt = Some(if tail.starts_with("rounds=") {
-            let (cost, raw) = tail.split_once('$').ok_or("missing salt")?;
-            let cost = format!("{cost}$");
-            if !rounds.is_empty() && rounds != cost {
-                return Err("conflicting rounds".into());
-            }
-            rounds = cost;
-            raw
-        } else {
-            tail
-        });
-    }
-    let raw = match salt {
-        Some(s) if (8..=16).contains(&s.len()) && !s.contains('$') => s.to_owned(),
-        Some(_) => return Err("salt must have 8 to 16 characters".into()),
-        None => bu_crypt::salt()?,
+    let salt = parsed.operands.get(1).copied().or(salt);
+    let setting = match salt.filter(|salt| salt.as_bytes().starts_with(b"$")) {
+        Some(salt) => whole(salt.to_str().ok_or("invalid salt")?, method, rounds)?,
+        None => setting(method.unwrap_or(&METHODS[SHA512]), rounds.unwrap_or(0), salt)?,
     };
-    let setting = format!("{}{rounds}{raw}", method.unwrap_or("$6$"));
     let password = if let Some(arg) = parsed.operands.first() {
         arg.as_bytes().to_vec()
-    } else if stdin && !io::stdin().is_terminal() {
-        read_line().map_err(|_| "cannot read password")?
+    } else if let Some(fd) = descriptor.filter(|fd| *fd != 0 || !io::stdin().is_terminal()) {
+        // A copy, so that the descriptor of the caller stays open.
+        let input = i32::try_from(fd).map_err(|_| io::Error::from_raw_os_error(9));
+        let input = input.and_then(bu_sys::shell::duplicate_number);
+        let mut input = input.map(File::from).map_err(|why| {
+            Failure::Bare(format!("fdopen: {}\n", bu_diag::file_error(&why)).into(), 2)
+        })?;
+        read_line(&mut input).map_err(|_| "cannot read password")?
     } else {
-        prompt().map_err(|_| "cannot read terminal password")?
+        prompt().map_err(|_| "cannot read password")?
     };
-    Ok(bu_crypt::crypt(&password, &setting)?)
+    bu_crypt::hash(&password, &setting).map_err(|why| match why {
+        "invalid setting" | "invalid salt" => refused("crypt"),
+        why => why.into(),
+    })
 }
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::quiet_sigpipe();
-    match run(&argv.skip(1).collect::<Vec<_>>()) {
+    let preset = std::env::var_os("MKPASSWD_OPTIONS").unwrap_or_default();
+    let words = preset.as_bytes().split(u8::is_ascii_whitespace).filter(|word| !word.is_empty());
+    let mut args: Vec<OsString> = words.map(|word| OsStr::from_bytes(word).into()).collect();
+    args.extend(argv.skip(1));
+    let (text, status) = match run(&args) {
         Ok(s) => {
-            if writeln!(bu_sys::stdout(), "{s}").is_ok() {
-                ExitCode::SUCCESS
-            } else {
-                ExitCode::FAILURE
-            }
+            let written = writeln!(bu_sys::stdout(), "{s}").is_ok();
+            return if written { ExitCode::SUCCESS } else { ExitCode::FAILURE };
         }
-        Err(Failure::Prefixed(e)) => {
-            bu_sys::eprintln!("mkpasswd: {e}");
-            ExitCode::FAILURE
-        }
-        Err(Failure::Bare(e)) => {
-            let _ = io::stderr().lock().write_all(&e);
-            ExitCode::FAILURE
-        }
-    }
+        Err(Failure::Prefixed(e)) => (format!("mkpasswd: {e}\n").into(), 1),
+        Err(Failure::Usage) => (format!("{HELP}\n").into(), 1),
+        Err(Failure::Bare(e, status)) => (e, status),
+    };
+    let _ = io::stderr().lock().write_all(&text);
+    ExitCode::from(status)
 }

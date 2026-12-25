@@ -122,6 +122,15 @@ struct Login<'a> {
     plain: bool,
 }
 
+/// The answer to an attempt that starts no session.
+enum Refused {
+    /// Whether the name exists is for this program only: the user sees the same
+    /// answer either way.
+    Incorrect { known: bool },
+    /// Another attempt would not help.
+    Closed,
+}
+
 impl Login<'_> {
     fn run(&self, mut name: Option<Vec<u8>>, force: bool) -> Result<u8, String> {
         let text = |e: io::Error| bu_diag::file_error(&e);
@@ -163,9 +172,21 @@ impl Login<'_> {
                     drop((ignored, ending));
                     return Ok(self.start(&status.entry.account));
                 }
-                Err(known) => {
+                Err(Refused::Closed) => {
+                    input.print(b"\nAuthentication failure\n");
+                    return Ok(1);
+                }
+                Err(Refused::Incorrect { known }) => {
+                    let last = attempt >= retries;
+                    if last {
+                        input.print(b"\n");
+                    }
                     input.print(b"Login incorrect\n");
-                    if force || attempt >= retries {
+                    // For any name, so that this does not tell which ones exist.
+                    if session::unknown_methods(root()) {
+                        input.print(b"Some passwords here have a hash that this login cannot check, see login(1).\n");
+                    }
+                    if last {
                         return Ok(0);
                     }
                     input.print(b"\n");
@@ -190,24 +211,24 @@ impl Login<'_> {
         }
     }
 
-    /// One authentication. The inner error says whether the name exists, for
-    /// this program only: the user sees the same answer either way.
+    /// One authentication.
     fn attempt(
         &self,
         input: &Input<'_>,
         found: Result<Status, String>,
         shown: &str,
         force: bool,
-    ) -> Result<Result<Status, bool>, Stop> {
+    ) -> Result<Result<Status, Refused>, Stop> {
         let failed = |why: String| Stop::Failed(why);
         let known = found.is_ok();
         let mut secret = None;
         let checked = if force {
             found.and_then(|status| {
-                if status.expired {
-                    return Err("account expired".into());
+                match (status.expired, status.age) {
+                    (true, _) => Err(su::EXPIRED.into()),
+                    (_, PasswordAge::Inactive) => Err(su::LAPSED.into()),
+                    _ => Ok(status),
                 }
-                Ok(status)
             })
         } else {
             let typed = input.secret(b"Password: ")?;
@@ -232,10 +253,18 @@ impl Login<'_> {
             Ok(status) => status,
             Err(why) => {
                 drop(secret);
+                let past = [su::EXPIRED, su::LAPSED].contains(&&*why);
+                if past {
+                    input.print(su::CLOSED.as_bytes());
+                    input.print(b"\n");
+                }
                 self.refuse(shown, known, &why.replace(' ', "-"));
                 self.proof(1).map_err(failed)?;
                 self.defs.fail_wait();
-                return Ok(Err(known));
+                return Ok(Err(match past || force {
+                    true => Refused::Closed,
+                    false => Refused::Incorrect { known },
+                }));
             }
         };
         if let (PasswordAge::ChangeRequired, Some(secret)) = (status.age, &secret) {
@@ -296,7 +325,8 @@ impl Login<'_> {
         let last = (u64::from(account.uid) <= self.config.number("LASTLOG_UID_MAX", u64::MAX))
             .then(|| self.warn("lastlog", store.last_login(&self.origin, account.uid)))
             .flatten();
-        if let Err(why) = session::grant_terminal(io::stdin().as_fd(), account) {
+        let (group, mode) = self.terminal();
+        if let Err(why) = session::grant_terminal_as(io::stdin().as_fd(), account, group, mode) {
             return fail(why);
         }
         let safe = self.config.value("LOGIN_ENV_SAFELIST").unwrap_or_default();
@@ -306,7 +336,7 @@ impl Login<'_> {
             "dumb"
         };
         let paths = launch::LOGIN_ROOT_PATH;
-        let env = launch::login_env(account, &self.config, paths, Some(term), |key| {
+        let mut env = launch::login_env(account, &self.config, paths, Some(term), |key| {
             self.preserve
                 || key == "COLORTERM"
                 || key == "NO_COLOR"
@@ -314,6 +344,12 @@ impl Login<'_> {
                     .split(|&b| b == b',')
                     .any(|name| name == key.as_bytes())
         });
+        // Of what the caller has, -p keeps HOME too, and the shell starts there.
+        if let Some(home) = std::env::var_os("HOME").filter(|_| self.preserve) {
+            env.insert("HOME".into(), home);
+        }
+        let before = bu_sys::replace_umask(0o077);
+        bu_sys::replace_umask(before);
         let file = self
             .shell
             .map_or_else(|| account.shell.clone().into(), OsStr::to_owned);
@@ -327,7 +363,7 @@ impl Login<'_> {
             timeout: None,
             name: NAME,
             account,
-            umask: self.defs.new_umask(),
+            umask: self.defs.session_umask(root(), account, before),
             limits: &[],
             enter_home: true,
             env,
@@ -337,6 +373,21 @@ impl Login<'_> {
             greet: Some(&greet),
         }
         .run(Session::Same)
+    }
+
+    /// The group and the mode of the session's terminal: TTYGROUP, a name or a
+    /// number, and TTYPERM, an octal number.
+    fn terminal(&self) -> (u32, u32) {
+        let text = |key| std::str::from_utf8(self.config.value(key)?).ok();
+        let group = text("TTYGROUP").and_then(|name| {
+            let named = launch::group(OsStr::new(name)).ok().flatten();
+            named.or_else(|| name.parse().ok())
+        });
+        let mode = text("TTYPERM").and_then(|mode| u32::from_str_radix(mode, 8).ok());
+        (
+            group.unwrap_or(session::TTY_GROUP),
+            mode.filter(|mode| *mode <= 0o777).unwrap_or(session::TTY_MODE),
+        )
     }
 
     /// The last login and the message of the day, read with the account's

@@ -208,16 +208,18 @@ const GROUPMOD: &[Spec] = &[
     Spec::new("version", None, Arg::Flag),
 ];
 
-const PWCK_HELP: &str = r#"Usage: pwck [OPTIONS] [PASSWD SHADOW]
-Check account records or sort by user id.
-  -r, --read-only  Report problems without modifying records.
-  -s, --sort  Sort both files by numeric ID.
+const PWCK_HELP: &str = r#"Usage: pwck [OPTIONS] [PASSWD [SHADOW]]
+Check the files of the accounts, and ask about each repair.
+  -b, --badname  Accept every user name.
+  -r, --read-only  Answer no to every question, and change nothing.
+  -s, --sort  Sort both files by numeric ID, and ask nothing.
   -R, --root DIR  Resolve account paths under DIR.
-  -q, --quiet  Suppress warnings.
+  -q, --quiet  Leave out what is only a warning.
       --version  Print the program version.
   -h, --help  Show usage.
 "#;
 const PWCK: &[Spec] = &[
+    Spec::new("badname", Some('b'), Arg::Flag),
     Spec::new("read-only", Some('r'), Arg::Flag),
     Spec::new("sort", Some('s'), Arg::Flag),
     Spec::new("root", Some('R'), Arg::Required),
@@ -226,16 +228,18 @@ const PWCK: &[Spec] = &[
     Spec::new("version", None, Arg::Flag),
 ];
 
-const GRPCK_HELP: &str = r#"Usage: grpck [OPTIONS] [GROUP GSHADOW]
-Check group records or sort by group id.
-  -r, --read-only  Report problems without modifying records.
-  -s, --sort  Sort both files by numeric ID.
+const GRPCK_HELP: &str = r#"Usage: grpck [OPTIONS] [GROUP [GSHADOW]]
+Check the files of the groups, and ask about each repair.
+  -r, --read-only  Answer no to every question, and change nothing.
+  -s, --sort  Sort both files by numeric ID, and ask nothing.
   -R, --root DIR  Resolve account paths under DIR.
-  -S, --silence-warnings  Suppress warnings.
+  -q, --quiet  Accepted for old scripts, and changes nothing.
+  -S, --silence-warnings  Leave out members that only one file has.
       --version  Print the program version.
   -h, --help  Show usage.
 "#;
 const GRPCK: &[Spec] = &[
+    Spec::new("quiet", Some('q'), Arg::Flag),
     Spec::new("read-only", Some('r'), Arg::Flag),
     Spec::new("sort", Some('s'), Arg::Flag),
     Spec::new("root", Some('R'), Arg::Required),

@@ -6,6 +6,7 @@ use std::io::{self, Write};
 pub(super) mod adduser;
 mod batch;
 mod convert;
+pub(super) use batch::aging;
 pub(super) mod deluser;
 mod editor;
 mod faillog;
@@ -101,12 +102,12 @@ pub(super) fn execute(tool: &str, a: &Args) -> Result<()> {
         return groups::forward(a);
     }
     if tool == "lslogins" {
-        return logins::run(&root_path(tool, a)?, a);
+        return logins::run(&root_path(a)?, a);
     }
     if !offline && effective != 0 {
         return Err("root required".into());
     }
-    let root = root_path(tool, a)?;
+    let root = root_path(a)?;
     let live = is_live(&root)?;
     if live {
         has_account_files()?;

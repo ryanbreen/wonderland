@@ -1,26 +1,59 @@
 .TH GRPCK 8 "December 2026" "Wonderland"
 .SH NAME
-grpck \- check group records or sort by group ID
+grpck \- check group files, repair them, or sort them by ID
 .SH SYNOPSIS
-.B grpck [OPTIONS] [GROUP GSHADOW]
+.B grpck [OPTIONS] [GROUP [GSHADOW]]
 .SH DESCRIPTION
-The live database requires root. Database and configuration files are limited to 1 MiB each. An update takes .pwd.lock and the files passwd.lock, shadow.lock, group.lock, and gshadow.lock beside the databases. While another program, such as vipw(8), has one of them, grpck changes nothing and its exit status is 4. A lock file that names a process that is gone is replaced, if the file system can exchange two names. The next update puts back a set of files that a killed one left in part.
-The two file operands must name the standard pair under the same etc directory. The default check reports errors without deleting entries.
+grpck looks at each line of /etc/group and /etc/gshadow, or of the files that the operands name.
+It reports what is wrong, and asks a question about what it can repair.
+An answer is a line of standard input. One that starts with y or Y is a yes, and every other answer, or none, is a no.
+With one operand it checks that file alone.
+.PP
+It asks whether to delete a line without the right fields, a line of a group that has another one, a line of gshadow without a group in group, and a member or an administrator who is no user in passwd.
+It asks whether to add a group without a line in gshadow.
+It also reports a group name that a new group cannot have, group ID 4294967295, and a group in gshadow whose password field in group is not x.
+It names the members that only one of the two files has, which alone does not change the exit status.
+A line of group that starts with + or \- is for NIS, and is left as it is.
+.PP
+The files are written once, after the last question, and each old file stays beside the new one with \- at the end of its name.
+grpck takes the locks before the first question and lets go of them, so that nobody waits for an answer, and takes them again to write.
+When a file has changed meanwhile, it writes nothing, and the exit status is 5.
+The locks are .pwd.lock and the files passwd.lock, shadow.lock, group.lock, and gshadow.lock for files with the usual names in a directory named etc, and otherwise a file with .lock at the end of the name of each operand.
+While another program, such as vipw(8), has one of them, grpck asks nothing and its exit status is 4.
 .TP
 .B \-r, \-\-read\-only
-Report problems without modifying records.
+Answer no to every question, take no lock, and change nothing.
+There is one exception. If a command was stopped while it wrote these files, grpck first puts them back as they were before it, under the lock, and its exit status is 4 if it cannot.
 .TP
 .B \-s, \-\-sort
-Sort both files by numeric ID.
+Sort group by ID, and give gshadow the same order, without a question or a report.
+The lines that are not entries follow, and an entry of NIS and what is behind it stay in their places, in gshadow too.
+This does not go with \-r.
 .TP
 .B \-R, \-\-root DIR
-Resolve account paths under DIR.
+Resolve every path under DIR.
+.TP
+.B \-q, \-\-quiet
+This is accepted, and changes nothing, as in the original.
 .TP
 .B \-S, \-\-silence\-warnings
-Suppress warnings.
+Leave out the members that only one of the two files has.
 .SH EXIT STATUS
-0 when the records are right, 1 when the options or operands are wrong, 2 when a record is wrong or cannot be written, 3 when a file cannot be opened or DIR cannot be reached, and 4 when another program has a lock.
+0 when the files are right or sorted, 1 when the options or operands are wrong, 2 when something is wrong, repaired or not, 3 when a file cannot be opened or DIR cannot be reached, 4 when a file cannot be locked, and 5 when one cannot be written.
+.SH DIFFERENCES
+A question about a line of gshadow has (hidden) in the place of a long field, because the line can have a password hash.
+The original shows the hash.
+.PP
+\-s writes nothing, and no copy, when the files have the right order already.
+.PP
+A lock file of an operand outside an etc directory is never replaced, even when its program is gone. The error names it.
+.PP
+A line of gshadow with more than four fields is reported as damaged. The original takes the rest of the line for a member.
+.PP
+\-s of the original also sorts what is behind an entry of NIS in gshadow.
+.PP
+A new file over 1 MiB, which no login reads, is refused with exit status 5.
 .SH HOSTS
 On macOS the accounts are not in /etc/passwd, so grpck refuses there with status 2,
-unless \-R names another tree.
+unless there are operands or \-R names another tree.
 Apple's tools for accounts are dscl(1) and sysadminctl(8).

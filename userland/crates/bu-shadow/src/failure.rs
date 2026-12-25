@@ -61,7 +61,7 @@ impl Kind {
             ("adduser", Option | Combination) => 51,
             ("chage", Value) => 2,
             ("passwd", Option | Value) => 6,
-            ("passwd", Busy(_)) => 5,
+            ("passwd" | "pwconv" | "pwunconv" | "grpconv" | "grpunconv", Busy(_)) => 5,
             ("groupadd" | "groupdel" | "groupmod", Busy(_)) => 10,
             ("useradd" | "userdel" | "usermod", Busy("group" | "gshadow")) => 10,
             ("chage" | "chfn" | "chsh" | "passwd", Missing) => 1,

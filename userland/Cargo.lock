@@ -1044,7 +1044,9 @@ dependencies = [
 name = "bu-crypt"
 version = "0.1.0"
 dependencies = [
+ "bu-cipher",
  "bu-hash",
+ "bu-ntlm",
  "bu-sys",
  "libbreenix",
 ]

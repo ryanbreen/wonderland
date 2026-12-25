@@ -157,7 +157,7 @@ pub(super) fn expiry(db: &mut Db, a: &Args, uid: u32, login: &[u8]) -> Result<()
     }
 }
 
-pub(super) fn aging(c: &Defaults, system: bool, user: &[u8], hash: &[u8]) -> Row {
+pub(crate) fn aging(c: &Defaults, system: bool, user: &[u8], hash: &[u8]) -> Row {
     let age = |key| if system { vec![] } else { c.days(key) };
     vec![
         user.to_vec(),

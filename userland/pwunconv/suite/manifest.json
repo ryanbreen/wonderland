@@ -15,6 +15,21 @@
         "db/etc/passwd",
         "db/etc/shadow"
       ]
+    },
+    {
+      "id": "damaged",
+      "argv": [
+        "-R",
+        "db"
+      ],
+      "fixture": "damaged",
+      "source": "gnu",
+      "tree": [
+        "db/etc/passwd",
+        "db/etc/passwd-",
+        "db/etc/shadow",
+        "db/etc/shadow-"
+      ]
     }
   ],
   "provenance": "bcapture --linux expands db to the absolute path of the scratch copy."

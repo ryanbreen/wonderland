@@ -2,6 +2,7 @@
 //! lckpwdf record lock, including operations on an offline prefix.
 #![forbid(unsafe_code)]
 mod age;
+mod check;
 mod cleanup;
 mod command_options;
 mod commands;
@@ -110,39 +111,11 @@ impl Args<'_> {
         self.0.options.iter().any(|o| o.name == key)
     }
 }
-fn root_path(tool: &str, args: &Args) -> Result<PathBuf> {
+fn root_path(args: &Args) -> Result<PathBuf> {
     if args.has("prefix") && args.has("root") {
         return Err(Kind::Combination.with("choose one root"));
     }
     let root = args.get("prefix").or(args.get("root")).map(path);
-    if matches!(tool, "pwck" | "grpck") && !args.0.operands.is_empty() {
-        let [a, b] = args.0.operands.as_slice() else {
-            return Err(Kind::Combination.with("expected both account files"));
-        };
-        // A file that does not open is reported before the paths are compared.
-        for file in [a, b] {
-            if fs::File::open(file).is_err() {
-                return Err(Kind::Status(3).with(format!("cannot open {}", bu_diag::option_value(file))));
-            }
-        }
-        let dir = Path::new(a)
-            .parent()
-            .and_then(Path::parent)
-            .ok_or(Kind::Combination.with("expected paths under etc"))?;
-        let (first, second) = if tool == "pwck" {
-            ("etc/passwd", "etc/shadow")
-        } else {
-            ("etc/group", "etc/gshadow")
-        };
-        if root.is_some() || dir.join(first) != Path::new(a) || dir.join(second) != Path::new(b) {
-            return Err(Kind::Combination.with("expected account files from the same root"));
-        }
-        return Ok(if dir.as_os_str().is_empty() {
-            PathBuf::from(".")
-        } else {
-            dir.to_owned()
-        });
-    }
     Ok(root.unwrap_or(Path::new("/")).to_owned())
 }
 
@@ -158,7 +131,7 @@ fn is_live(root: &Path) -> Result<bool> {
 
 fn run(tool: &str, args: &Args, root: &Path, target: &[u8], live: bool) -> Result<()> {
     let _lock = ac::Lock::acquire_prefix(root)?;
-    if args.has(if tool == "chage" { "list" } else { "read-only" }) {
+    if tool == "chage" && args.has("list") {
         return edit_files(tool, args, root, target, live);
     }
     commands::locked(root, |_| edit_files(tool, args, root, target, live))
@@ -170,20 +143,11 @@ fn edit_files(tool: &str, args: &Args, root: &Path, target: &[u8], live: bool) -
     let old = Db::load(root)?;
     let mut db = old.clone();
     let mut files = edit::Files::default();
-    let check = matches!(tool, "pwck" | "grpck");
-    if check {
-        if args.has("sort") && args.has("read-only") {
-            return Err(Kind::Combination.with("-s and -r are incompatible"));
-        }
-        edit::check(&mut db, tool, args, root)?;
-    } else {
-        old.validate_edit()?;
-        let user = target;
-        match tool {
-            "chage" => age::change(&mut db, args, user)?,
-            "groupadd" | "groupdel" | "groupmod" => edit::group(&mut db, tool, args, root, user)?,
-            _ => files = edit::user(&mut db, tool, args, root, user, live)?,
-        }
+    old.validate_edit()?;
+    match tool {
+        "chage" => age::change(&mut db, args, target)?,
+        "groupadd" | "groupdel" | "groupmod" => edit::group(&mut db, tool, args, root, target)?,
+        _ => files = edit::user(&mut db, tool, args, root, target, live)?,
     }
     let writes = db.writes(root, &old)?;
     // The original looks at the plain fields only.
@@ -227,9 +191,9 @@ fn deferred() -> Result<bu_sys::SignalSet> {
     Ok(blocked.block().map_err(ioerr)?)
 }
 
-/// useradd, chage, pwck, and the others that share `edit` and `run`.
+/// useradd, chage, and the others that share `edit` and `run`.
 fn execute(tool: &str, args: &Args) -> Result<()> {
-    let root = root_path(tool, args)?;
+    let root = root_path(args)?;
     let live = is_live(&root)?;
     if args.has("selinux-user") {
         return Err(Kind::Status(3).with(match args.has("prefix") {
@@ -248,7 +212,7 @@ fn execute(tool: &str, args: &Args) -> Result<()> {
     if real != effective || (live && effective != 0) {
         return Err("root required".into());
     }
-    let target = if defaults || matches!(tool, "pwck" | "grpck") {
+    let target = if defaults {
         b"-".as_slice()
     } else {
         let [login] = args.0.operands.as_slice() else {
@@ -264,9 +228,7 @@ fn execute(tool: &str, args: &Args) -> Result<()> {
         true => defaults::change(&root, args),
         false => run(tool, args, &root, target, live),
     };
-    let result = if matches!(tool, "pwck" | "grpck") && !args.has("sort")
-        || tool == "chage" && args.has("list")
-    {
+    let result = if tool == "chage" && args.has("list") {
         operation()
     } else if defaults {
         cleanup::guarded(&root, defaults::FILE, operation)
@@ -310,6 +272,7 @@ pub fn main(tool: &str, version: &str, argv: impl Iterator<Item = OsString>) -> 
     }
     let result = match shared {
         Some(_) => commands::execute(tool, &args),
+        None if matches!(tool, "pwck" | "grpck") => check::run(tool, &args),
         None => execute(tool, &args),
     };
     match result {

@@ -137,17 +137,6 @@ fn other_lines_keep_their_bytes() {
     assert!(left.contains("weird line\n") && !left.contains("$y$"));
 }
 
-#[test]
-fn pwck_reports_all() {
-    let f = Fixture::new("check");
-    f.put("shadow", "a:!:1:0:99999:7:::\nextra:!:1:0:99999:7:::\n");
-    let message = String::from(f.cmd("pwck", &[b"-r"]).unwrap_err());
-    assert!(
-        message.contains("/home/a") && message.contains("shadow") && message.contains("extra"),
-        "{message}"
-    );
-}
-
 /// login.defs(5) takes -1, no limit, for an aging key it does not set, so
 /// the new shadow row leaves those fields empty, as the reference does.
 #[test]
