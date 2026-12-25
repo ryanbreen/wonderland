@@ -93,7 +93,7 @@ pub fn port(program: &str, id: &str) -> Option<u16> {
         ("telnet", "end-of-input") => 29453,
         ("telnet", "hangup") => 29454,
         ("sendmail", "headers") => 29366,
-        ("sendmail", "keep") => 29367,
+        ("sendmail", "keep" | "envelope") => 29367,
         ("sendmail", "stop") => 29368,
         ("sendmail", "cron" | "cron-quiet") => 29455,
         ("ntpd", "clock" | "panic" | "ignored" | "minsane" | "foreground") => 29369,

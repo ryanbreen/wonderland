@@ -1,60 +1,71 @@
 //! last(1) and lastb(1). Pair records before applying display filters.
 #![forbid(unsafe_code)]
+mod when;
 use bu_opt::{Arg::*, Parsed, Spec};
 use bu_utmp::{self as db, column, Record};
 use std::{
     collections::HashMap,
     ffi::{OsStr, OsString},
     io::{self, Read, Seek, SeekFrom, Write},
+    net::IpAddr,
     os::unix::ffi::OsStrExt,
     path::Path,
     process::ExitCode,
+    time::Duration,
 };
 const HELP: &str = "[OPTION]... [USER|TTY]...
 Read login history backwards. Select sessions by login or terminal.
   -n, --limit N       Show at most N entries
   -f, --file FILE     Read this log (repeatable)
+  -s, --since TIME    Show only entries from this time on
+  -t, --until TIME    Read the log only up to this time
+  -p, --present TIME  Show who was there at this time
   -F, --fulltimes     Include seconds and years
+      --time-format F Show times as notime, short, full, or iso
   -x, --system        Include shutdowns and run level changes
   -w, --fullnames     Keep long login and host fields
   -a, --hostlast      Move the remote field to the end
+  -d, --dns           Look the addresses up and print the names of the hosts
   -i, --ip            Print numeric addresses
   -R, --nohostname    Omit the remote field";
+const OPTIONS: [Spec; 25] = [
+    Spec::new("limit", Some('n'), Required),
+    Spec::new("file", Some('f'), Required),
+    Spec::new("since", Some('s'), Required),
+    Spec::new("until", Some('t'), Required),
+    Spec::new("present", Some('p'), Required),
+    Spec::new("fulltimes", Some('F'), Flag),
+    Spec::new("time-format", None, Required),
+    Spec::new("system", Some('x'), Flag),
+    Spec::new("fullnames", Some('w'), Flag),
+    Spec::new("hostlast", Some('a'), Flag),
+    Spec::new("nohostname", Some('R'), Flag),
+    Spec::new("dns", Some('d'), Flag),
+    Spec::new("ip", Some('i'), Flag),
+    Spec::new("help", Some('h'), Flag),
+    Spec::new("version", Some('V'), Flag),
+    Spec::short_only("0", '0'),
+    Spec::short_only("1", '1'),
+    Spec::short_only("2", '2'),
+    Spec::short_only("3", '3'),
+    Spec::short_only("4", '4'),
+    Spec::short_only("5", '5'),
+    Spec::short_only("6", '6'),
+    Spec::short_only("7", '7'),
+    Spec::short_only("8", '8'),
+    Spec::short_only("9", '9'),
+];
+
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     history(false, env!("CARGO_PKG_VERSION"), argv)
 }
 pub fn history(bad: bool, version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
-    let mut args = argv.skip(1).collect::<Vec<_>>();
-    for arg in &mut args {
-        if arg == "--" {
-            break;
-        }
-        if let Some(n) = arg
-            .as_bytes()
-            .strip_prefix(b"-")
-            .filter(|s| !s.is_empty() && s.iter().all(u8::is_ascii_digit))
-        {
-            let mut limit = OsString::from("-n");
-            limit.push(OsStr::from_bytes(n));
-            *arg = limit;
-        }
-    }
+    let args = argv.skip(1).collect::<Vec<_>>();
     db::cli::command_with_hint(
         if bad { "lastb" } else { "last" },
         version,
         &args,
-        &[
-            Spec::new("limit", Some('n'), Required),
-            Spec::new("file", Some('f'), Required),
-            Spec::new("fulltimes", Some('F'), Flag),
-            Spec::new("system", Some('x'), Flag),
-            Spec::new("fullnames", Some('w'), Flag),
-            Spec::new("hostlast", Some('a'), Flag),
-            Spec::new("nohostname", Some('R'), Flag),
-            Spec::new("ip", Some('i'), Flag),
-            Spec::new("help", Some('h'), Flag),
-            Spec::new("version", Some('V'), Flag),
-        ],
+        &OPTIONS,
         HELP,
         |p| {
             let mut files: Vec<_> = p
@@ -66,12 +77,123 @@ pub fn history(bad: bool, version: &str, argv: impl Iterator<Item = OsString>) -
             if files.is_empty() {
                 files.push(OsStr::new(if bad { db::FAILED } else { db::HISTORY }));
             }
+            let mut view = View::new(&p)?;
             for path in files {
-                report(path, &p, bad)?;
+                report(path, &p, bad, &mut view)?;
             }
             Ok(())
         },
     )
+}
+/// The form of the times.
+#[derive(Clone, Copy, PartialEq)]
+enum Form {
+    None,
+    Short,
+    Full,
+    Iso,
+}
+impl Form {
+    fn long(self) -> &'static str {
+        match self {
+            Form::Iso => "%Y-%m-%dT%H:%M:%S%:z",
+            _ => "%a %b %e %T %Y",
+        }
+    }
+    fn start(self) -> &'static str {
+        match self {
+            Form::Short => "%a %b %e %H:%M",
+            _ => self.long(),
+        }
+    }
+    /// The form of an end, and its width.
+    fn end(self) -> (&'static str, usize) {
+        match self {
+            Form::None => ("", 0),
+            Form::Short => ("%H:%M", 5),
+            Form::Full => (self.long(), 24),
+            Form::Iso => (self.long(), 25),
+        }
+    }
+    /// How far the remote field of -a is from the start of the time.
+    fn remote(self) -> usize {
+        match self {
+            Form::None => 15,
+            Form::Short => 38,
+            Form::Full => 65,
+            Form::Iso => 67,
+        }
+    }
+}
+
+/// What to show, and how.
+struct View {
+    form: Form,
+    zone: bu_time::Zone,
+    since: Option<i64>,
+    until: Option<i64>,
+    present: Option<i64>,
+    /// The names of hosts, for -d.
+    names: HashMap<IpAddr, Option<Vec<u8>>>,
+}
+impl View {
+    fn new(p: &Parsed<'_>) -> io::Result<Self> {
+        let zone = db::zone();
+        let now = db::now();
+        let value = |key| {
+            let last = p.options.iter().rev().find(|o| o.name == key);
+            last.and_then(|o| o.value)
+        };
+        let time = |key| {
+            let read = |text: &OsStr| {
+                let time = text.to_str().and_then(|text| when::parse(text, &zone, now));
+                time.ok_or_else(|| {
+                    let parts = [&b"invalid time value \""[..], text.as_bytes(), b"\""];
+                    db::cli::fail(parts.concat())
+                })
+            };
+            value(key).map(read).transpose()
+        };
+        let full = p.options.iter().any(|o| o.name == "fulltimes");
+        let form = match value("time-format") {
+            None if full => Form::Full,
+            None => Form::Short,
+            Some(_) if full => {
+                let text = "mutually exclusive arguments: --fulltimes --time-format";
+                return Err(db::cli::fail(text));
+            }
+            Some(name) => match name.as_bytes() {
+                b"notime" => Form::None,
+                b"short" => Form::Short,
+                b"full" => Form::Full,
+                b"iso" => Form::Iso,
+                name => {
+                    let parts = [&b"unknown time format: "[..], name];
+                    return Err(db::cli::fail(parts.concat()));
+                }
+            },
+        };
+        let (since, until, present) = (time("since")?, time("until")?, time("present")?);
+        Ok(Self {
+            form,
+            zone,
+            since,
+            until,
+            present,
+            names: HashMap::new(),
+        })
+    }
+
+    /// The name of the host that a record names by its address.
+    fn name(&mut self, r: &Record) -> Vec<u8> {
+        let ip = r.ip().to_canonical();
+        if ip.is_unspecified() {
+            return r.host.clone();
+        }
+        let look_up = || bu_dns::name_of(ip, Duration::from_secs(5));
+        let name = self.names.entry(ip).or_insert_with(look_up);
+        name.clone().unwrap_or_else(|| r.host.clone())
+    }
 }
 fn clipped(data: &[u8], wide: bool, width: usize) -> &[u8] {
     if wide {
@@ -90,37 +212,49 @@ fn terminal(out: &mut impl Write, data: &[u8]) -> io::Result<()> {
     }
     Ok(())
 }
-fn report(path: &OsStr, p: &Parsed<'_>, bad: bool) -> io::Result<()> {
+/// How many entries to show, or 0 for all. The digits of -12 are options that each add
+/// one to the number.
+fn limit(p: &Parsed<'_>) -> io::Result<i64> {
+    let mut limit = 0_i64;
+    for o in &p.options {
+        match (o.name, o.value) {
+            ("limit", Some(value)) => {
+                limit = db::cli::number(value).map_err(|_| {
+                    let parts = [&b"failed to parse number: '"[..], value.as_bytes(), b"'"];
+                    db::cli::fail(parts.concat())
+                })?;
+            }
+            (name, _) => {
+                if let Ok(digit) = name.parse::<i64>() {
+                    limit = limit.saturating_mul(10).saturating_add(digit);
+                }
+            }
+        }
+    }
+    Ok(limit)
+}
+
+/// Whether the session of a record goes on. The ID of its process can be that of another
+/// one now, so Linux compares the user who logged in there.
+fn goes_on(r: &Record) -> bool {
+    match std::fs::read_to_string(format!("/proc/{}/loginuid", r.pid)) {
+        Ok(id) => {
+            let user = bu_sys::accounts::user(&r.user);
+            user.is_some_and(|user| id.trim().parse() == Ok(user.uid))
+        }
+        Err(_) => r.pid > 0 && !bu_sys::process_gone(r.pid),
+    }
+}
+fn report(path: &OsStr, p: &Parsed<'_>, bad: bool, view: &mut View) -> io::Result<()> {
     let has = |key| p.options.iter().any(|o| o.name == key);
-    let full = has("fulltimes");
+    let form = view.form;
     let wide = has("fullnames");
     let hostlast = has("hostlast");
-    let limit = p
-        .options
-        .iter()
-        .rev()
-        .find(|o| o.name == "limit")
-        .and_then(|o| o.value)
-        .map(|value| {
-            db::cli::number::<usize>(value).map_err(|_| {
-                db::cli::fail(
-                    [
-                        b"failed to parse number: '".as_slice(),
-                        value.as_bytes(),
-                        b"'",
-                    ]
-                    .concat(),
-                )
-            })
-        })
-        .transpose()?
-        .unwrap_or(0);
+    let limit = limit(p)?;
     let mut file = std::fs::File::open(path).map_err(|e| db::cli::cannot_open(path, &e))?;
     let layout = db::Layout::for_file(&mut file)?;
     let mut remaining = file.metadata()?.len();
     let mut block = [0; db::Layout::BLOCK];
-    let zone = db::zone();
-    let stamp = |s| db::date(&zone, s, "%a %b %e %T %Y");
     let mut out = io::stdout().lock();
     let mut ends = HashMap::<Vec<u8>, i64>::new();
     let mut boundary = None;
@@ -134,6 +268,9 @@ fn report(path: &OsStr, p: &Parsed<'_>, bad: bool) -> io::Result<()> {
         for bytes in block[..len].rchunks_exact(layout.size()) {
             let r = Record::decode(bytes, layout);
             let start = r.seconds;
+            if view.until.is_some_and(|until| start > until) {
+                continue;
+            }
             let mut name = r.user.clone();
             let mut tty = r.line.clone();
             let mut state = "";
@@ -194,12 +331,14 @@ fn report(path: &OsStr, p: &Parsed<'_>, bad: bool) -> io::Result<()> {
                         state = reason;
                         Some(time)
                     } else {
-                        state = if r.pid > 0 && !bu_sys::process_gone(r.pid) {
+                        state = if goes_on(&r) {
                             "still logged in"
-                        } else if full {
-                            "gone - no logout"
                         } else {
-                            " gone - no logout"
+                            match form {
+                                Form::None => "no logout",
+                                Form::Short => " gone - no logout",
+                                _ => "gone - no logout",
+                            }
                         };
                         None
                     }
@@ -209,6 +348,12 @@ fn report(path: &OsStr, p: &Parsed<'_>, bad: bool) -> io::Result<()> {
             } else {
                 continue;
             };
+            let there = |at| start <= at && end.is_none_or(|end| at <= end);
+            if view.since.is_some_and(|since| start < since)
+                || view.present.is_some_and(|at| !there(at))
+            {
+                continue;
+            }
             if !p.operands.is_empty()
                 && !p.operands.iter().any(|s| {
                     s.as_bytes() == name
@@ -227,6 +372,8 @@ fn report(path: &OsStr, p: &Parsed<'_>, bad: bool) -> io::Result<()> {
                 Vec::new()
             } else if has("ip") {
                 r.ip().to_string().into_bytes()
+            } else if has("dns") {
+                view.name(&r)
             } else {
                 r.host.clone()
             };
@@ -234,21 +381,19 @@ fn report(path: &OsStr, p: &Parsed<'_>, bad: bool) -> io::Result<()> {
                 column(&mut buf, clipped(&remote, wide, 16), 16);
                 buf.push(b' ');
             }
-            let date = if full {
-                stamp(start)
-            } else {
-                db::date(&zone, start, "%a %b %e %H:%M")
-            };
             let offset = buf.len();
-            write!(buf, "{date}")?;
+            if form != Form::None {
+                write!(buf, "{}", db::date(&view.zone, start, form.start()))?;
+            }
             if let Some(t) = end {
-                let finish = if !state.is_empty() && matches!(state, "down" | "crash") {
-                    state.to_owned()
-                } else if full {
-                    stamp(t)
+                let (pattern, width) = form.end();
+                if form == Form::None {
+                    write!(buf, " ")?;
+                } else if matches!(state, "down" | "crash") {
+                    write!(buf, " - {state:<width$}")?;
                 } else {
-                    db::date(&zone, t, "%H:%M")
-                };
+                    write!(buf, " - {:<width$}", db::date(&view.zone, t, pattern))?;
+                }
                 let minutes = t.saturating_sub(start).max(0) / 60;
                 let days = if minutes >= 1440 {
                     format!("{}+", minutes / 1440)
@@ -257,18 +402,18 @@ fn report(path: &OsStr, p: &Parsed<'_>, bad: bool) -> io::Result<()> {
                 };
                 write!(
                     buf,
-                    " - {finish:<width$}{}({days}{:02}:{:02})",
+                    "{}({days}{:02}:{:02})",
                     if days.is_empty() { "  " } else { " " },
                     minutes / 60 % 24,
                     minutes % 60,
-                    width = if full { 24 } else { 5 }
                 )?;
+            } else if form == Form::None && !state.is_empty() {
+                write!(buf, "  {}", state.strip_prefix("still ").unwrap_or(state))?;
             } else if !state.is_empty() {
                 write!(buf, "   {state}")?;
             }
             if hostlast && !remote.is_empty() {
-                let width = offset + if full { 65 } else { 38 };
-                buf.resize(buf.len().max(width), b' ');
+                buf.resize(buf.len().max(offset + form.remote()), b' ');
                 buf.extend(remote);
             }
             buf.push(b'\n');
@@ -278,6 +423,9 @@ fn report(path: &OsStr, p: &Parsed<'_>, bad: bool) -> io::Result<()> {
                 break 'history;
             }
         }
+    }
+    if form == Form::None {
+        return Ok(());
     }
     let first = if file.metadata()?.len() == 0 {
         use std::os::unix::fs::MetadataExt;
@@ -292,5 +440,5 @@ fn report(path: &OsStr, p: &Parsed<'_>, bad: bool) -> io::Result<()> {
         &mut out,
         Path::new(path).file_name().unwrap_or(path).as_bytes(),
     )?;
-    writeln!(out, " begins {}", stamp(first))
+    writeln!(out, " begins {}", db::date(&view.zone, first, form.long()))
 }
