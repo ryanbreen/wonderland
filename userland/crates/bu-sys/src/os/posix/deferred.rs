@@ -39,6 +39,7 @@ pub mod signal {
     pub use crate::os::abi::{
         SIGALRM, SIGCHLD, SIGHUP, SIGINT, SIGKILL, SIGPIPE, SIGQUIT, SIGTERM, SIGXCPU, SIGXFSZ,
     };
+    pub use crate::signal_text::describe;
     use crate::Handler;
     /// The shell has no real-time signals on these hosts. macOS lacks them.
     #[allow(clippy::reversed_empty_ranges)]

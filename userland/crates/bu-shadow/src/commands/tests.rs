@@ -133,7 +133,7 @@ fn a_group_admin_cannot_delegate_or_change_another_login() {
         operands: vec![OsStr::new("bob")],
     });
     assert!(groups::manage(&mut db, &delegate, 1001, b"staff").is_err());
-    assert!(target(&db, &delegate, 1001).is_err());
+    assert!(target(&db, "passwd", &delegate, 1001).is_err());
     let lock = Args(bu_opt::Parsed {
         options: vec![bu_opt::OptionValue {
             name: "delete",
@@ -1428,13 +1428,14 @@ fn a_failed_home_changes_no_account() {
 }
 
 #[test]
-fn system_accounts_omit_the_regular_maximum_age() {
+fn system_accounts_of_newusers_age_like_the_others() {
     let root = tree("system-age", false);
     fs::write(root.join("etc/login.defs"), b"PASS_MAX_DAYS 90\n").unwrap();
     let result = pinned(&root, "newusers -r", b"service::::Service:/:/bin/sh\n");
     assert!(result.status.success(), "{result:?}");
     let db = snapshot(&root).unwrap();
-    assert!(db.passwords[lookup(&db.passwords, b"service").unwrap()][4].is_empty());
+    // As in the original. useradd -r gives its accounts no days.
+    assert_eq!(db.passwords[lookup(&db.passwords, b"service").unwrap()][4], b"90");
     fs::remove_dir_all(root).unwrap();
 }
 
@@ -1546,7 +1547,7 @@ fn accounts_without_shadow_can_change() {
     let user = db.users[0][0].clone();
     let at = db.password(&user, |_| unreachable!()).unwrap();
     db.passwords[at][1] = b"!new".to_vec();
-    publish(&root, &old, &db).unwrap();
+    guarded(&root, &old, |_| publish(&root, &old, &db)).unwrap();
     let passwd = fs::read(root.join("etc/passwd")).unwrap();
     assert!(passwd.starts_with(&[&user[..], b":!new:"].concat()));
     assert!(!root.join("etc/shadow").exists());
