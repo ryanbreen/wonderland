@@ -1,31 +1,61 @@
 //! Display cells per wcwidth(3). Terminal attributes and clipping marker
 //! from the columns capture, control notation and tab stops from less(1).
 use super::{
+    charset::unprintable,
+    filter,
+    glyph::{Ruler, BOTH},
     input::Source,
     options::{Options, Processing},
-    search::{column_end, Search},
+    plain::Sequence,
+    search::{self, column_end, Search},
 };
 use bu_bytes::{ByteSlice, Unit};
+use std::borrow::Cow;
 use std::collections::BTreeMap;
-use std::io;
+use std::{io, ops::Range};
 
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Position {
     pub byte: usize,
     pub row: usize,
+    /// Rows above the start of the text, where nothing is.
+    pub lead: usize,
 }
 impl Position {
     pub fn at(byte: usize) -> Self {
-        Self { byte, row: 0 }
+        Self {
+            byte,
+            ..Self::default()
+        }
     }
 }
 
 pub(crate) struct Page {
     pub offsets: Vec<usize>,
+    /// The byte that each row starts at, which can be inside a line.
+    pub starts: Vec<usize>,
     pub rows: Vec<Vec<u8>>,
     pub next: Position,
+    /// The byte that follows the last row, which can be inside a line.
+    pub below: usize,
     pub end: bool,
     pub pause: bool,
+    /// The prompt follows the text, without empty rows up to the last one.
+    pub short: bool,
+    /// Whether the first row of the text lies above the start of it.
+    pub lead: usize,
+    /// How many of the rows are the header.
+    pub header: usize,
+}
+impl Page {
+    /// The first line of text below the header, and the last one, where the
+    /// top and the bottom row have text.
+    pub fn edges(&self, header: usize, height: usize) -> (Option<usize>, Option<usize>) {
+        let text = self.offsets.get(header..).unwrap_or_default();
+        let top = text.first().filter(|_| self.lead == 0);
+        let bottom = text.last().filter(|_| text.len() >= height);
+        (top.copied(), bottom.copied())
+    }
 }
 
 pub(crate) struct Layout<'a, 'query> {
@@ -39,34 +69,9 @@ pub(crate) struct Layout<'a, 'query> {
     pub header_rows: usize,
     pub body: usize,
     pub unread: Option<usize>,
+    /// The header line that is underlined.
+    pub underline: Option<usize>,
     pub marks: &'a BTreeMap<u8, (usize, bool)>,
-}
-
-// Accept ECMA-48 SGR and exclude cursor movement.
-// OSC 8 hyperlink delimiters follow XTerm Control Sequences and less(1) -R.
-fn escape(s: &[u8]) -> Option<usize> {
-    if let Some(body) = s.strip_prefix(b"\x1b[") {
-        let n = body
-            .iter()
-            .take_while(|&&c| c.is_ascii_digit() || matches!(c, b';' | b':'))
-            .count();
-        return (body.get(n) == Some(&b'm')).then_some(n + 3);
-    }
-    let body = s.strip_prefix(b"\x1b]8;")?;
-    let n = body.iter().position(u8::is_ascii_control)?;
-    let tail = &body[n..];
-    if tail.starts_with(b"\x1b\\") {
-        Some(n + 6)
-    } else if tail[0] == 7 {
-        Some(n + 5)
-    } else {
-        None
-    }
-}
-
-/// U+0080 to U+009F. A terminal reads U+009B as the start of a sequence.
-fn upper_control(c: char) -> bool {
-    matches!(c, '\u{80}'..='\u{9f}')
 }
 
 pub fn printable(s: &[u8]) -> Vec<u8> {
@@ -74,7 +79,8 @@ pub fn printable(s: &[u8]) -> Vec<u8> {
     for (i, unit) in s.unit_indices() {
         match unit {
             Unit::Scalar(c) if c.is_ascii_control() => out.extend(caret(s[i])),
-            Unit::Scalar(c) if upper_control(c) => out.extend(code_point(c)),
+            // A terminal reads U+009B as the start of a sequence.
+            Unit::Scalar(c) if unprintable(c) => out.extend(code_point(c)),
             Unit::Invalid(b) => out.extend(byte(b)),
             _ => out.extend_from_slice(&s[i..i + unit.width()]),
         }
@@ -83,7 +89,7 @@ pub fn printable(s: &[u8]) -> Vec<u8> {
 }
 
 /// ^X, and ESC for Escape, as less shows it.
-fn caret(c: u8) -> Vec<u8> {
+pub(super) fn caret(c: u8) -> Vec<u8> {
     if c == 27 {
         b"ESC".to_vec()
     } else {
@@ -177,10 +183,68 @@ impl<'a> Pen<'a> {
     }
 }
 
+/// Put a style under a row from `from` on, whatever attributes the text there has.
+fn lay(row: &mut Vec<u8>, from: usize, style: &[u8]) {
+    let text = row.split_off(from.min(row.len()));
+    row.extend_from_slice(style);
+    let mut rest = &text[..];
+    while let Some(at) = rest.iter().position(|&c| c == b'm') {
+        let (part, after) = rest.split_at(at + 1);
+        row.extend_from_slice(part);
+        if let Some(escape) = part.iter().rposition(|&c| c == 27) {
+            let sequence = &part[escape..];
+            if matches!(sequence, b"\x1b[m" | b"\x1b[0m" | b"\x1b[24m" | b"\x1b[27m") {
+                row.extend_from_slice(style)
+            }
+        }
+        rest = after;
+    }
+    row.extend_from_slice(rest);
+    row.extend_from_slice(b"\x1b[m");
+}
+
+/// Where the matches in a line lie.
+fn matches(q: &search::Line, text: &[u8], mut from: usize) -> io::Result<Vec<Range<usize>>> {
+    let mut found: Vec<Range<usize>> = Vec::new();
+    let mut last = None;
+    while let Some(r) = q.range(from)? {
+        // Past the end, a pattern that matches nothing at all matches again.
+        if last.is_some_and(|last| r.start <= last) {
+            break;
+        }
+        last = Some(r.start);
+        from = r.end.max(r.start + 1).min(text.len());
+        if !r.is_empty() {
+            found.push(r);
+        }
+    }
+    Ok(found)
+}
+
 impl Layout<'_, '_> {
+    /// The columns that are left for text beside the status column and the numbers.
+    pub fn columns(&self) -> usize {
+        let opt = self.opt;
+        let mut width = self.width;
+        if opt.status {
+            width -= opt.status_width.min(width.saturating_sub(1))
+        }
+        if opt.number {
+            width = width.saturating_sub(opt.number_width.min(width) + 1).max(1)
+        }
+        width
+    }
+
+    fn ruler(&self) -> Ruler<'_> {
+        Ruler {
+            opt: self.opt,
+            tabs: self.tabs,
+        }
+    }
+
     /// Text that is shifted is cut at the right edge, with or without -S.
     fn chop(&self) -> bool {
-        self.opt.chop || self.shift > 0
+        self.opt.chops() || self.shift > 0
     }
 
     fn render(
@@ -189,16 +253,25 @@ impl Layout<'_, '_> {
         number: Option<usize>,
         at: usize,
         header: bool,
+        starts: &mut Vec<usize>,
     ) -> io::Result<Vec<Vec<u8>>> {
         let opt = self.opt;
+        starts.clear();
         let mut line = Vec::new();
         let mut width = self.width;
-        let mut rows = Vec::new();
+        let mut rows: Vec<Vec<u8>> = Vec::new();
         let unread = self.unread == Some(at);
+        let mark = self
+            .marks
+            .iter()
+            .filter(|(_, mark)| mark.0 == at)
+            .map(|(&key, _)| key)
+            .min_by_key(|key| (key.is_ascii_uppercase(), *key));
+        let highlight = (unread && !opt.status) || opt.status_line && (unread || mark.is_some());
         let query = self.highlight.filter(|q| {
             !(opt.no_highlight
-                || q.invert
-                || opt.one_match && q.hit != Some(at)
+                || unread && highlight && mark.is_none()
+                || opt.one_match && !opt.status && q.hit != Some(at)
                 || header && opt.skip_lines)
         });
         let from = if opt.skip_columns {
@@ -206,72 +279,20 @@ impl Layout<'_, '_> {
         } else {
             0
         };
-        let mut active = match query {
-            Some(q) => q.range(text, from)?,
+        let query = query.map(|q| q.on(text));
+        let mut active = match &query {
+            Some(q) => q.range(from)?,
             None => None,
         };
-        let mark = self
-            .marks
-            .iter()
-            .filter(|(_, mark)| mark.0 == at)
-            .map(|(&key, _)| key)
-            .min_by_key(|key| (key.is_ascii_uppercase(), *key));
-        if opt.status {
-            let size = opt.status_width.min(width.saturating_sub(1));
-            let symbol = if let Some(r) = &active {
-                let right = self.shift.saturating_add(width.saturating_sub(
-                    size + if opt.number {
-                        opt.number_width.min(width) + 1
-                    } else {
-                        0
-                    },
-                ));
-                // Where the matches lie, the ones off the screen included.
-                let (mut before, mut after) = (false, false);
-                let mut next = Some(r.clone());
-                while let (Some(r), Some(q)) = (next, query) {
-                    before |= bu_screen::columns(&text[..r.start]) < self.shift;
-                    after = bu_screen::columns(&text[..r.end]) > right;
-                    if after {
-                        break;
-                    }
-                    next = q.range(text, r.end.max(r.start + 1).min(text.len()))?;
-                    if next.as_ref().is_some_and(|n| n.start <= r.start) {
-                        break;
-                    }
-                }
-                match (before, after) {
-                    (true, true) => b'=',
-                    (true, false) => b'<',
-                    (false, true) => b'>',
-                    _ => b'*',
-                }
-            } else {
-                mark.unwrap_or(b' ')
-            };
-            if size > 0 {
-                if symbol != b' ' || unread {
-                    line.extend_from_slice(&opt.style(if unread {
-                        b'W'
-                    } else if symbol.is_ascii_alphabetic() {
-                        b'M'
-                    } else {
-                        b'S'
-                    }));
-                    line.push(symbol);
-                    line.extend_from_slice(b"\x1b[m");
-                    line.resize(line.len() + size - 1, b' ');
-                } else {
-                    line.resize(size, b' ')
-                }
-                width -= size;
-            }
-        }
-        // The rows after a long line's first have the same margin, without a
-        // mark or a match in the status column.
-        let mut margin = vec![b' '; self.width - width];
+        let size = if opt.status {
+            opt.status_width.min(width.saturating_sub(1))
+        } else {
+            0
+        };
+        width -= size;
+        // The rows after a long line's first have the same margin.
+        let mut margin = Vec::new();
         if opt.number {
-            let start = line.len();
             let digits = match number {
                 Some(0) => String::new(),
                 Some(n) => n.to_string(),
@@ -283,20 +304,24 @@ impl Layout<'_, '_> {
             line.extend_from_slice(&opt.style(b'N'));
             line.extend_from_slice(digits.as_bytes());
             line.extend_from_slice(b"\x1b[m ");
-            margin.extend_from_slice(&line[start..]);
+            margin.clone_from(&line);
         }
-        let highlight = (unread && !opt.status) || opt.status_line && (unread || mark.is_some());
+        let first = line.len();
         let mut cell = 0usize;
         let mut offset = 0;
-        let mut last = 0;
+        // Where the last character starts, and what came before it.
+        let mut last = (0, 0, (0, 0, 0));
+        let mut limit = width;
         let mut colored = false;
         let mut link = false;
-        // The colors and fonts in effect. They end before a margin, and the
-        // row takes them up again after it.
+        // The colors and fonts in effect. They end with a row, which can be the
+        // last one on the screen, and the next row takes them up again. So does
+        // the text after a match, but after a colored code they are lost.
+        let mut lost = false;
         let mut pen = Pen::default();
         let end_row = |line: &mut Vec<u8>, pen: &Pen| {
             let mut row = std::mem::replace(line, margin.clone());
-            if !margin.is_empty() && !pen.0.is_empty() {
+            if !pen.0.is_empty() {
                 row.extend_from_slice(b"\x1b[m");
                 line.extend(pen.bytes());
             }
@@ -304,164 +329,171 @@ impl Layout<'_, '_> {
         };
         let mut skip = self.shift;
         let mut original = 0usize;
-        let mut word: Option<(usize, usize, Pen)> = None;
+        let mut word: Option<(usize, usize, Pen, usize)> = None;
         let bs = opt.bs.unwrap_or(opt.special);
-        let cr = opt.cr.unwrap_or(opt.special);
-        let tab = opt.tab.unwrap_or(opt.special);
-        let mut alone = opt.one_match;
+        let ruler = self.ruler();
         while offset < text.len() {
             let tail = &text[offset..];
             if opt.ansi && tail[0] == 27 {
-                if let Some(n) = escape(tail) {
-                    link |= tail.starts_with(b"\x1b]");
-                    colored = true;
-                    line.extend_from_slice(&tail[..n]);
-                    pen.take_up(&tail[..n]);
-                    offset += n;
-                    continue;
+                match opt.sequences.at(tail) {
+                    Sequence::Sent(n) => {
+                        link |= tail.starts_with(b"\x1b]");
+                        colored = true;
+                        line.extend_from_slice(&tail[..n]);
+                        pen.take_up(&tail[..n]);
+                        offset += n;
+                    }
+                    Sequence::LeftOut(n) => offset += n,
                 }
+                continue;
             }
-            let unit = tail.units().next().expect("nonempty input");
-            let bytes = &tail[..unit.width()];
-            let mut consumed = bytes.len();
-            let mut effect = None;
-            let code;
-            let spaces;
-            let (part, cols) = match unit {
-                Unit::Scalar('\t') if tab != Processing::Control => {
-                    let stops = self.tabs;
-                    let last = *stops.last().unwrap_or(&8);
-                    let step = last - stops.iter().rev().nth(1).copied().unwrap_or(0);
-                    let cols = stops.iter().find(|&&n| n > original).map_or_else(
-                        || step - original.saturating_sub(last) % step,
-                        |n| n - original,
-                    );
-                    spaces = vec![b' '; cols.min(self.width)];
-                    (spaces.as_slice(), cols.min(self.width))
-                }
-                Unit::Scalar('\x08') if bs == Processing::Raw => (bytes, 0),
-                Unit::Scalar('\r') if cr == Processing::Raw => (bytes, 0),
-                Unit::Scalar(c) if c.is_ascii_control() && !opt.raw => {
-                    // less(1), NATIONAL CHARACTER SETS and -D (C).
-                    effect = (!opt.more).then_some(b'C');
-                    code = if opt.more {
-                        vec![b'^', bytes[0] ^ 0x40]
-                    } else {
-                        caret(bytes[0])
-                    };
-                    (&code[..], code.len())
-                }
-                // The less 668 capture shows both as codes, and more(1) shows neither.
-                Unit::Scalar(c) if upper_control(c) && !opt.raw && !opt.more => {
-                    effect = Some(b'B');
-                    code = code_point(c);
-                    (&code[..], code.len())
-                }
-                Unit::Invalid(b) if !opt.more => {
-                    effect = Some(b'C');
-                    code = byte(b);
-                    (&code[..], code.len())
-                }
-                _ if !opt.more
-                    && bs == Processing::Normal
-                    && tail.get(consumed) == Some(&8)
-                    && tail.len() > consumed + 1 =>
-                {
-                    let next = &tail[consumed + 1..];
-                    let next_unit = next.units().next().expect("overstrike");
-                    // less 668 drops the first character and shows a control or a malformed
-                    // byte after the backspace as it does anywhere else.
-                    if !matches!(next_unit, Unit::Scalar(c) if !c.is_control()) {
-                        offset += consumed + 1;
-                        continue;
-                    }
-                    let after = &next[..next_unit.width()];
-                    consumed += 1 + after.len();
-                    let display = if after == b"_" { bytes } else { after };
-                    if after == b"_" || bytes == b"_" {
-                        effect = Some(b'u')
-                    } else if bytes == after {
-                        effect = Some(b'd')
-                    }
-                    (display, bu_screen::columns(display))
-                }
-                Unit::Scalar(c) => (bytes, bu_locale::wcwidth(c).max(0) as usize),
-                Unit::Invalid(_) => (bytes, 1),
+            let Some(glyph) = ruler.glyph(tail, original) else {
+                break;
             };
-            let pinned = original < opt.columns;
-            original = original.saturating_add(cols);
-            if !pinned && skip > 0 {
-                skip = skip.saturating_sub(cols);
+            let (mut cols, mut consumed, mut effect) = (glyph.cols, glyph.consumed, glyph.effect);
+            if glyph.part.is_empty() && cols == 0 {
                 offset += consumed;
                 continue;
             }
-            if cell + cols > width && !opt.logical {
-                if self.chop() {
-                    if !opt.marker.is_empty() {
-                        if cell == width {
-                            line.truncate(last)
-                        }
-                        let (attr, marker) = match opt.marker.as_slice() {
-                            [b'*', kind, rest @ ..] => (*kind, rest),
-                            other => (b'R', other),
-                        };
-                        line.extend_from_slice(&opt.style(attr));
-                        line.extend_from_slice(marker);
-                        line.extend_from_slice(b"\x1b[m");
-                    }
-                    break;
+            let tab = glyph.part.is_empty();
+            let mut part = glyph.part;
+            if tab && !self.chop() {
+                cols = cols.min(self.width);
+            }
+            let before = (offset, original, skip);
+            let pinned = original < opt.columns;
+            original = original.saturating_add(cols);
+            if !pinned && skip > 0 {
+                if cols <= skip {
+                    skip = skip.saturating_sub(cols);
+                    offset += consumed;
+                    continue;
                 }
-                if cell > 0 {
+                // The end of a tab or of a code, or half of a wide character, is
+                // on the screen.
+                if part.len() == cols {
+                    part = Cow::Owned(part[skip..].to_vec());
+                } else if !tab {
+                    part = Cow::Borrowed(b" ");
+                    effect = Some(b'R');
+                }
+                cols -= skip;
+                skip = 0;
+            }
+            if tab {
+                part = Cow::Owned(vec![b' '; cols.min(self.width)]);
+            }
+            if cell + cols > limit && !opt.logical {
+                if self.chop() {
+                    let marker = usize::from(!opt.marker.is_empty());
+                    if cell > width - marker {
+                        // The mark takes the last column from what is there.
+                        line.truncate(last.0);
+                        cell = last.1;
+                        (offset, original, skip) = last.2;
+                        limit = width - marker;
+                        continue;
+                    }
+                    let room = width - marker - cell;
+                    if room > 0 && (tab || part.len() == cols) {
+                        // The start of a tab or of a code is on the screen.
+                        part = Cow::Owned(part[..room].to_vec());
+                        cols = room;
+                        consumed = 0;
+                        original = before.1;
+                    } else {
+                        line.resize(line.len() + room, b' ');
+                        if !opt.marker.is_empty() {
+                            let (attr, marker) = match opt.marker.as_slice() {
+                                [b'*', kind, rest @ ..] => (*kind, rest),
+                                other => (b'R', other),
+                            };
+                            if colored {
+                                line.extend_from_slice(b"\x1b[m");
+                            }
+                            line.extend_from_slice(&opt.style(attr));
+                            line.extend_from_slice(marker);
+                            line.extend_from_slice(b"\x1b[m");
+                        }
+                        break;
+                    }
+                } else if cell > 0 {
+                    // Tab stops count from where the row starts.
+                    original = cols;
                     if opt.wrap && tail[0].is_ascii_whitespace() {
+                        starts.push(offset + consumed);
+                        original = 0;
                         rows.push(end_row(&mut line, &pen));
                         cell = 0;
                         word = None;
                         offset += consumed;
                         continue;
                     }
-                    if let Some((boundary, used, before)) = word.take() {
+                    if let Some((boundary, used, before, at)) = word.take() {
+                        starts.push(at);
                         let remainder = line.split_off(boundary);
                         rows.push(end_row(&mut line, &before));
                         line.extend_from_slice(&remainder);
                         cell -= used;
+                        original += cell;
                     } else {
+                        starts.push(offset);
                         rows.push(end_row(&mut line, &pen));
                         cell = 0;
+                        if tail[0] == b'\t' {
+                            original = 0;
+                            continue;
+                        }
                     }
                 }
             }
             if cols > 0 {
-                last = line.len()
+                last = (line.len(), cell, before)
             }
-            if active.as_ref().is_some_and(|r| offset >= r.end) {
-                active = if alone {
-                    None
-                } else if let Some(q) = query {
-                    q.range(text, offset)?
-                } else {
-                    None
+            while let Some(r) = active.as_ref().filter(|r| offset >= r.end) {
+                // The next match can start where nothing is shown.
+                let from = r.end.max(r.start + 1).min(text.len());
+                active = match &query {
+                    Some(q) => q.range(from)?,
+                    None => None,
                 };
-                alone = false;
             }
             let selected = active.as_ref().is_some_and(|r| r.contains(&offset));
+            let mut font = None;
             if selected {
+                // A match in a bold word is bold as well.
+                font = effect.filter(|kind| matches!(*kind, b'd' | b'u' | BOTH));
                 effect = Some(b'S')
-            } else if (header || pinned) && !opt.more && opt.use_color {
+            } else if (header || pinned) && opt.use_color && opt.colors.contains_key(&b'H') {
                 effect = Some(b'H')
             }
-            let mut standout = selected && !opt.use_color;
+            let plain = opt.style(b's') == b"\x1b[7m".as_slice();
+            let mut standout = selected && !opt.use_color && font.is_none() && plain;
+            if let Some(kind) = font {
+                line.extend_from_slice(&opt.style(kind))
+            }
             if let Some(kind) = effect {
                 let style = opt.style(kind);
                 standout |= matches!(kind, b'B' | b'C') && *style == *b"\x1b[7m";
                 line.extend_from_slice(&style)
             }
-            line.extend_from_slice(part);
+            line.extend_from_slice(&part);
             if effect.is_some() {
-                line.extend_from_slice(if standout { b"\x1b[27m" } else { b"\x1b[m" })
+                line.extend_from_slice(if standout { b"\x1b[27m" } else { b"\x1b[m" });
+                lost |= !standout && matches!(effect, Some(b'B' | b'C'));
+                let ends = active.as_ref().is_none_or(|r| r.end <= offset + consumed);
+                if !standout && (!lost || selected && ends) {
+                    line.extend(pen.bytes());
+                    lost = false;
+                }
             }
             cell += cols;
+            if tail[0] == 8 && bs == Processing::Raw {
+                cell = cell.saturating_sub(1);
+                original = original.saturating_sub(1);
+            }
             if opt.wrap && matches!(tail[0], b' ' | b'\t') {
-                word = Some((line.len(), cell, pen.clone()))
+                word = Some((line.len(), cell, pen.clone(), offset + consumed))
             }
             offset += consumed;
         }
@@ -472,51 +504,284 @@ impl Layout<'_, '_> {
             line.extend_from_slice(b"\x1b[m")
         }
         rows.push(line);
+        if header && self.underline == Some(at) {
+            // Some rows below the header are not on the screen.
+            for (i, row) in rows.iter_mut().enumerate() {
+                let from = if i == 0 { first } else { margin.len() };
+                lay(row, from, &opt.style(b'u'));
+            }
+        }
         if highlight {
-            for row in &mut rows {
+            let style = opt.style(if mark.is_some() { b'M' } else { b'W' });
+            for (i, row) in rows.iter_mut().enumerate() {
+                let used = size + bu_screen::columns(row) + 1;
+                let from = if i == 0 { first } else { margin.len() };
                 if opt.status_line {
-                    let pad = self.width.saturating_sub(bu_screen::columns(row) + 1);
-                    row.resize(row.len() + pad, b' ');
+                    row.resize(row.len() + self.width.saturating_sub(used), b' ');
+                } else if row.len() == from {
+                    row.push(b' ');
                 }
-                row.splice(..0, opt.style(b'W').iter().copied());
-                row.extend_from_slice(b"\x1b[m");
+                lay(row, from, &style);
+            }
+        }
+        if size > 0 {
+            let found = match &query {
+                Some(q) => matches(q, text, from)?,
+                None => Vec::new(),
+            };
+            for (i, row) in rows.iter_mut().enumerate() {
+                let start = if i == 0 { 0 } else { starts[i - 1] };
+                let end = starts.get(i).copied().unwrap_or(text.len());
+                let symbol = if self.chop() {
+                    self.symbol(text, &found)
+                } else {
+                    let here = |r: &Range<usize>| r.start < end && r.end > start;
+                    found.iter().any(here).then_some(b'*')
+                };
+                let symbol = symbol.or(mark).unwrap_or(b' ');
+                row.splice(..0, self.status(symbol, unread, size));
             }
         }
         Ok(rows)
     }
 
+    /// What the status column says about the matches in a line that is cut, the
+    /// ones off the screen included.
+    fn symbol(&self, text: &[u8], found: &[Range<usize>]) -> Option<u8> {
+        let ruler = self.ruler();
+        let right = self.shift.saturating_add(self.columns());
+        let (first, last) = (found.first()?, found.last()?);
+        let before = ruler.columns(text, first.start) < self.shift;
+        let after = ruler.columns(text, last.end) > right;
+        if self.shift > 0 && ruler.columns(text, text.len()) <= self.shift {
+            // Nothing of the line is on the screen.
+            return None;
+        }
+        if !self.opt.chops() {
+            // Only -S says where the matches off the screen are.
+            let shown = found.iter().any(|r| {
+                ruler.columns(text, r.start) < right && ruler.columns(text, r.end) > self.shift
+            });
+            return shown.then_some(b'*');
+        }
+        Some(match (before, after) {
+            (true, true) => b'=',
+            (true, false) => b'<',
+            (false, true) => b'>',
+            _ => b'*',
+        })
+    }
+
+    fn status(&self, symbol: u8, unread: bool, size: usize) -> Vec<u8> {
+        let mut column = Vec::new();
+        if symbol != b' ' || unread {
+            column.extend_from_slice(&self.opt.style(match symbol {
+                b' ' => b'W',
+                b'a'..=b'z' | b'A'..=b'Z' => b'M',
+                _ => b'S',
+            }));
+            column.push(symbol);
+            column.extend_from_slice(b"\x1b[m");
+            column.resize(column.len() + size - 1, b' ');
+        } else {
+            column.resize(size, b' ')
+        }
+        column
+    }
+
     pub fn frame(&self, src: &mut Source, top: Position) -> io::Result<Page> {
         let mut page = self.page(src, top, self.height)?;
         if self.body > self.header_start {
-            let mut head = self.page(src, Position::at(self.header_start), self.header_rows)?;
+            let last = src.prev(self.body, false)?;
+            let first = self.visible(src, Position::at(self.body))?;
+            let head = Layout {
+                underline: Some(last).filter(|_| top.lead == 0 && top != first),
+                ..*self
+            };
+            let mut head = head.head(src)?;
+            page.header = head.rows.len();
+            if top.lead == 0 {
+                // A prompt counts from the rows that the header covers.
+                let whole = self.whole();
+                let covered = whole.back_over(src, top, self.header_rows)?;
+                if covered.lead == 0 {
+                    head.starts = whole.page(src, covered, self.header_rows)?.starts;
+                }
+            }
             head.rows.append(&mut page.rows);
             head.offsets.append(&mut page.offsets);
+            head.starts.append(&mut page.starts);
             page.rows = head.rows;
             page.offsets = head.offsets;
+            page.starts = head.starts;
         }
         Ok(page)
     }
 
+    /// The same text without a header that stays.
+    fn whole(&self) -> Self {
+        Layout {
+            body: self.header_start,
+            ..*self
+        }
+    }
+
+    /// The place that the first row of the screen has in the text, below the
+    /// header. Marks and filters go by it.
+    pub fn covered(&self, src: &mut Source, top: Position) -> io::Result<Position> {
+        if self.header_rows == 0 || top.lead > 0 {
+            return Ok(top);
+        }
+        self.whole().back(src, top, self.header_rows)
+    }
+
+    /// The top of the text when the header covers the rows from a place on.
+    pub fn uncovered(&self, src: &mut Source, at: Position) -> io::Result<Position> {
+        if self.header_rows == 0 || at.lead > 0 {
+            return Ok(at);
+        }
+        let next = self.whole().page(src, at, self.header_rows)?.next;
+        Ok(if next.byte < self.body {
+            Position::at(self.body)
+        } else if next.byte >= src.len {
+            at
+        } else {
+            next
+        })
+    }
+
+    /// The header lines, which a filter does not hide.
+    fn head(&self, src: &mut Source) -> io::Result<Page> {
+        self.rows(
+            src,
+            Position::at(self.header_start),
+            self.header_rows,
+            false,
+        )
+    }
+
     pub fn place(&self, src: &mut Source, at: usize) -> io::Result<Position> {
+        let at = self.visible(src, Position::at(at.max(self.body)))?;
+        self.target(src, at)
+    }
+
+    /// The same for a line that a command names. Where a filter hides it, the
+    /// next line counts, or the row before if the line would be on this page.
+    pub fn named(&self, src: &mut Source, page: &Page, at: usize) -> io::Result<Position> {
+        let on = page.offsets.first().is_some_and(|&first| first < at) && at < page.next.byte;
+        if on && filter::forward(self.opt, src, at)? != at {
+            let shown = self.back(src, Position::at(at), 1)?;
+            if shown.byte < at {
+                return self.target(src, shown);
+            }
+        }
+        self.place(src, at)
+    }
+
+    /// The top of a screen that has `at` where -j wants it.
+    pub fn target(&self, src: &mut Source, at: Position) -> io::Result<Position> {
         let target = self
             .opt
             .target(self.height.saturating_add(self.header_rows))
             .saturating_sub(self.header_rows);
-        self.back(src, Position::at(at.max(self.body)), target)
+        if self.header_rows > 0 {
+            // Nothing stands between the header and the start of the text.
+            return self.back(src, at, target);
+        }
+        self.back_over(src, at, target)
+    }
+
+    /// The row that a byte is in.
+    pub fn locate(&self, src: &mut Source, at: usize) -> io::Result<Position> {
+        let byte = src.prev(at.saturating_add(1).min(src.len), !self.opt.logical)?;
+        if byte >= at {
+            return Ok(Position::at(at));
+        }
+        let mut place = Position::at(byte);
+        loop {
+            let next = Position {
+                row: place.row + 1,
+                ..place
+            };
+            if !(byte + 1..=at).contains(&self.start(src, next)?) {
+                return Ok(place);
+            }
+            place = next;
+        }
+    }
+
+    /// Where the row at a place starts, inside the line that it belongs to.
+    pub fn start(&self, src: &mut Source, at: Position) -> io::Result<usize> {
+        let end = src.next(at.byte, !self.opt.logical)?;
+        let text = src.text(at.byte, end)?;
+        let number = if self.opt.number { Some(1) } else { None };
+        let mut starts = Vec::new();
+        self.render(&text, number, at.byte, false, &mut starts)?;
+        let row = at.row.checked_sub(1).and_then(|row| starts.get(row));
+        Ok(at.byte + row.copied().unwrap_or(0))
+    }
+
+    /// The next place that a filter does not hide.
+    pub fn visible(&self, src: &mut Source, at: Position) -> io::Result<Position> {
+        if at.row > 0 {
+            return Ok(at);
+        }
+        Ok(Position {
+            byte: filter::forward(self.opt, src, at.byte)?,
+            ..at
+        })
     }
 
     pub fn page(&self, src: &mut Source, top: Position, limit: usize) -> io::Result<Page> {
-        let mut rows = Vec::new();
-        let mut next = top;
-        let mut offsets = Vec::new();
+        self.rows(src, top, limit, true)
+    }
+
+    fn rows(
+        &self,
+        src: &mut Source,
+        top: Position,
+        limit: usize,
+        filtered: bool,
+    ) -> io::Result<Page> {
+        let mut rows = vec![self.opt.tilde(); top.lead.min(limit)];
+        let mut next = Position {
+            lead: top.lead.saturating_sub(limit),
+            ..top
+        };
+        // A row without text counts as the line below it.
+        let mut offsets = vec![top.byte; rows.len()];
+        let mut row_starts = offsets.clone();
         let mut blank = self.opt.squeeze && src.blank_before(top.byte)?;
         let mut pause = false;
+        // Where the rows of a long line start, and where the last one ends.
+        let mut starts = Vec::new();
+        let mut below = None;
         let mut n = if self.opt.number {
             src.number(top.byte)?
         } else {
             None
         };
-        while next.byte < src.len && rows.len() < limit {
+        while next.byte < src.len {
+            if filtered && next.row == 0 {
+                let shown = filter::forward(self.opt, src, next.byte)?;
+                if shown != next.byte {
+                    next.byte = shown;
+                    if n.is_some() {
+                        n = src.number(shown)?
+                    }
+                    continue;
+                }
+            }
+            if rows.len() >= limit {
+                // The blank lines that are left out belong to the last row.
+                let end = src.next(next.byte, true)?;
+                if self.opt.squeeze && blank && src.text(next.byte, end)?.is_empty() {
+                    next.byte = end;
+                    n = n.map(|n| n + 1);
+                    continue;
+                }
+                break;
+            }
             let end = src.next(next.byte, !self.chop() && !self.opt.logical)?;
             // Do not allocate the invisible suffix of a chopped line.
             let visible = if self.chop() {
@@ -532,14 +797,18 @@ impl Layout<'_, '_> {
                 } else {
                     n
                 };
-                let lines = self.render(&text, number, next.byte, next.byte < self.body)?;
+                let header = next.byte < self.body;
+                let lines = self.render(&text, number, next.byte, header, &mut starts)?;
                 let skip = next.row.min(lines.len() - 1);
                 let take = (limit - rows.len()).min(lines.len() - skip);
                 let split = skip + take < lines.len();
                 offsets.extend(std::iter::repeat_n(next.byte, take));
+                let inside = std::iter::once(0).chain(starts.iter().copied());
+                row_starts.extend(inside.skip(skip).take(take).map(|at| next.byte + at));
                 rows.extend(lines.into_iter().skip(skip).take(take));
                 if split {
                     next.row = skip + take;
+                    below = starts.get(next.row - 1).map(|at| next.byte + at);
                     break;
                 }
                 blank = text.is_empty();
@@ -552,15 +821,30 @@ impl Layout<'_, '_> {
             }
         }
         Ok(Page {
+            below: below.unwrap_or(next.byte),
             offsets,
+            starts: row_starts,
             rows,
+            end: src.eof && next.byte >= src.len && next.lead == 0,
             next,
-            end: src.eof && next.byte >= src.len,
             pause,
+            short: false,
+            lead: top.lead,
+            header: 0,
         })
     }
 
-    pub fn back(
+    /// The place `count` rows back, and no further than the start of the text.
+    pub fn back(&self, src: &mut Source, pos: Position, count: usize) -> io::Result<Position> {
+        let to = self.back_over(src, pos, count)?;
+        Ok(Position {
+            lead: to.lead.min(pos.lead),
+            ..to
+        })
+    }
+
+    /// The place `count` rows back, with empty rows above the start of the text.
+    pub fn back_over(
         &self,
         src: &mut Source,
         mut pos: Position,
@@ -568,34 +852,132 @@ impl Layout<'_, '_> {
     ) -> io::Result<Position> {
         while count > pos.row && pos.byte > self.body {
             count -= pos.row;
-            let start = src.prev(pos.byte, !self.opt.logical)?.max(self.body);
-            let text = src.text(start, pos.byte)?;
+            pos.row = 0;
+            let end = filter::backward(self.opt, src, pos.byte, self.body)?;
+            if end <= self.body {
+                // Everything before is hidden.
+                break;
+            }
+            let start = src.prev(end, !self.opt.logical)?.max(self.body);
+            let text = src.text(start, end)?;
             let number = if self.opt.number {
                 src.number(start)?
             } else {
                 None
             };
-            pos = Position {
-                byte: start,
-                row: self.render(&text, number, start, false)?.len(),
-            };
+            pos.byte = start;
+            if self.opt.squeeze && text.is_empty() && src.blank_before(start)? {
+                // Of several blank lines, the first one is shown.
+                continue;
+            }
+            pos.row = self
+                .render(&text, number, start, false, &mut Vec::new())?
+                .len();
         }
+        pos.lead += count.saturating_sub(pos.row);
         pos.row = pos.row.saturating_sub(count);
         Ok(pos)
     }
 
-    /// The columns of the longest line on a page.
-    pub fn widest(&self, src: &mut Source, page: &Page) -> io::Result<usize> {
+    /// less(1) `{` and its like: from a bracket in the top line to the one that
+    /// closes it, which comes to the bottom row, or from one in the bottom line back
+    /// to the one that opens it, which comes to the top.
+    pub fn bracket(
+        &self,
+        src: &mut Source,
+        page: &Page,
+        [open, close]: [u8; 2],
+        forward: bool,
+        count: usize,
+    ) -> io::Result<Result<Position, &'static str>> {
+        let (top, bottom) = page.edges(self.header_rows, self.height);
+        let (line, from, to) = if forward {
+            (top, open, close)
+        } else {
+            (bottom, close, open)
+        };
+        let Some(start) = line else {
+            return Ok(Err(if forward {
+                "Nothing in top line"
+            } else {
+                "Nothing in bottom line"
+            }));
+        };
+        let end = src.next(start, false)?;
+        let mut text = src.text(start, end)?;
+        let brackets = text.iter().enumerate().filter(|(_, &c)| c == from);
+        let Some((at, _)) = brackets.take(count).nth(count - 1) else {
+            return Ok(Err(if forward {
+                "No bracket in top line"
+            } else {
+                "No bracket in bottom line"
+            }));
+        };
+        let mut line = (start, end);
+        if forward {
+            text.drain(..=at);
+        } else {
+            text.truncate(at);
+        }
+        let mut depth = 0usize;
+        let mut meets = |c: u8| {
+            if c == to {
+                if depth == 0 {
+                    return true;
+                }
+                depth -= 1;
+            } else if c == from {
+                depth += 1;
+            }
+            false
+        };
+        while !bu_sys::handlers::guard::stopping() {
+            if forward {
+                if text.iter().any(|&c| meets(c)) {
+                    let below = Position::at(line.1);
+                    return self.back_over(src, below, self.height).map(Ok);
+                }
+                line = (line.1, src.next(line.1, false)?);
+            } else {
+                if text.iter().rev().any(|&c| meets(c)) {
+                    return Ok(Ok(Position::at(line.0)));
+                }
+                line = (src.prev(line.0, false)?, line.0);
+            }
+            if line.0 == line.1 {
+                break;
+            }
+            text = src.text(line.0, line.1)?;
+        }
+        Ok(Err("No matching bracket"))
+    }
+
+    /// The columns of the longest line on the page that starts at a place when
+    /// every line has one row, as it is with a shift, and of the line below it.
+    pub fn widest(&self, src: &mut Source, top: Position) -> io::Result<usize> {
         let mut most = 0;
+        let ruler = self.ruler();
+        let page = Layout {
+            shift: 1,
+            height: self.height + 1,
+            ..*self
+        }
+        .frame(src, top)?;
         for &at in &page.offsets {
             let end = src.next(at, true)?;
-            most = most.max(bu_screen::columns(&src.text(at, end)?));
+            let text = src.text(at, end)?;
+            most = most.max(ruler.columns(&text, text.len()));
         }
         Ok(most)
     }
 
     pub fn last(&self, src: &mut Source) -> io::Result<Position> {
         self.back(src, Position::at(src.len), self.height)
+    }
+
+    /// The same, with the last line in the last row also where the text is short.
+    pub fn bottom(&self, src: &mut Source) -> io::Result<Position> {
+        self.back_over(src, Position::at(src.len), self.height)
     }
 }
 

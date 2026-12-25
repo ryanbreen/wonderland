@@ -1,0 +1,4 @@
+bad-keys: line 1: unknown action: "nowhere"
+bad-keys: line 3: missing action
+bad-keys: line 5: missing = in variable definition
+Cannot use lesskey source file "bad-keys"

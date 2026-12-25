@@ -34,6 +34,11 @@
     {"id": "extra-operand", "argv": ["a", "b"], "source": "manual"},
     {"id": "bad-binding", "argv": ["-o", "keys", "doc"], "fixture": "invalid", "source": "gnu", "tree": ["keys"]},
     {"id": "missing-output", "argv": ["-o", "absent/keys", "bindings"], "fixture": "bindings", "source": "gnu"},
-    {"id": "missing-input", "argv": ["absent"], "source": "gnu"}
+    {"id": "missing-input", "argv": ["absent"], "source": "gnu"},
+    {"id": "escapes", "argv": ["-o", "keys", "escapes"], "source": "gnu", "fixture": "grammar", "tree": ["keys"]},
+    {"id": "variables", "argv": ["-o", "keys", "variables"], "source": "gnu", "fixture": "grammar", "tree": ["keys"]},
+    {"id": "versions", "argv": ["-o", "keys", "versions"], "source": "gnu", "fixture": "grammar", "tree": ["keys"]},
+    {"id": "faults", "argv": ["-o", "keys", "faults"], "source": "gnu", "fixture": "grammar", "tree": ["keys"]},
+    {"id": "home", "argv": ["--"], "source": "gnu", "fixture": "home", "tree": [".less"]}
   ]
 }
