@@ -2,18 +2,37 @@
 //! use the bad-character shift of Commentz-Walter (1979) on a window
 //! as wide as the shortest key. No shift can discard a partial match.
 use bu_bytes::Charset;
-use std::{
-    collections::{HashMap, VecDeque},
-    ops::Range,
-};
+use std::{collections::VecDeque, ops::Range};
+
+/// A node with more edges than this has a table of them.
+const EDGES: usize = 4;
 
 #[derive(Default)]
 struct Node {
-    edges: HashMap<u32, usize>,
+    /// The nodes that follow, in the order of their keys.
+    edges: Vec<(u32, usize)>,
+    /// The nodes for the keys under 256, or 0, for which no edge leads.
+    table: Option<Box<[usize; 256]>>,
     fail: usize,
     output: Option<usize>,
     depth: usize,
     literal: bool,
+}
+
+impl Node {
+    fn next(&self, key: u32) -> Option<usize> {
+        match &self.table {
+            Some(table) if key < 256 => Some(table[key as usize]).filter(|&next| next != 0),
+            Some(_) => {
+                let found = self.edges.binary_search_by_key(&key, |edge| edge.0);
+                found.ok().map(|i| self.edges[i].1)
+            }
+            None => {
+                let edge = self.edges.iter().find(|edge| edge.0 == key);
+                edge.map(|edge| edge.1)
+            }
+        }
+    }
 }
 
 pub struct Trie {
@@ -74,7 +93,14 @@ impl Trie {
         {
             let next = self.nodes.len();
             let depth = self.nodes[at].depth + 1;
-            at = *self.nodes[at].edges.entry(key).or_insert(next);
+            let edges = &mut self.nodes[at].edges;
+            at = match edges.binary_search_by_key(&key, |edge| edge.0) {
+                Ok(i) => edges[i].1,
+                Err(i) => {
+                    edges.insert(i, (key, next));
+                    next
+                }
+            };
             if at == next {
                 self.nodes.push(Node {
                     depth,
@@ -89,7 +115,7 @@ impl Trie {
 
     fn step(&self, mut at: usize, key: u32) -> usize {
         loop {
-            if let Some(&next) = self.nodes[at].edges.get(&key) {
+            if let Some(next) = self.nodes[at].next(key) {
                 return next;
             }
             if at == 0 {
@@ -100,6 +126,15 @@ impl Trie {
     }
 
     pub fn finish(&mut self) {
+        for node in &mut self.nodes {
+            if node.edges.len() > EDGES {
+                let mut table = Box::new([0; 256]);
+                for &(key, next) in node.edges.iter().take_while(|edge| edge.0 < 256) {
+                    table[key as usize] = next;
+                }
+                node.table = Some(table);
+            }
+        }
         self.shift.fill(self.width);
         let mut queue = VecDeque::from([0]);
         while let Some(at) = queue.pop_front() {
@@ -142,11 +177,23 @@ impl Trie {
         if self.width > bytes.len() - from {
             return None;
         }
+        let variable_width = self.fold && !ascii && self.charset == Charset::Utf8;
+        if exact && !variable_width {
+            let mut at = 0;
+            for b in bytes {
+                let key = if self.fold {
+                    b.to_ascii_lowercase()
+                } else {
+                    *b
+                };
+                at = self.nodes[at].next(key.into())?;
+            }
+            return (from == 0 && self.nodes[at].literal).then_some(0..bytes.len());
+        }
         // A folded scalar may change byte width. Retain only the boundaries
         // that a key ending here can reach.
         let mut offsets = VecDeque::new();
         let mut units = folded(&bytes[from..]);
-        let variable_width = self.fold && !ascii && self.charset == Charset::Utf8;
         if variable_width {
             offsets.push_back(from);
         }
