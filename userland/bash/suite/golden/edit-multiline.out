@@ -83,9 +83,27 @@ screen 24x80 cursor 2 8 visible true
 2|two abc
 during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
 during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
-after 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
-screen 24x80 cursor 5 1 visible true
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 4 6 visible true
 1|one
 2|two PS1='$ '
-3|$ exit
-4|exit
+3|$ printf abc
+4|abc$
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 5 11 visible true
+1|one
+2|two PS1='$ '
+3|$ printf abc
+4|abc$ echo wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww
+5|wwwwwwwwww
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+after 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 9 1 visible true
+1|one
+2|two PS1='$ '
+3|$ printf abc
+4|abc$ echo wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww
+5|wwwwwwwwww
+6|wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww
+7|$ exit
+8|exit

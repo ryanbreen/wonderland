@@ -113,7 +113,8 @@ pub fn cd(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         let list = list.unwrap_or_default();
         for entry in list.split(|&b| b == b':').filter(|_| !list.is_empty()) {
             if entry.is_empty() {
-                tries.push((target.clone(), false));
+                let own: &[u8] = if here { b"." } else { &target };
+                tries.push((own.to_vec(), false));
             } else {
                 let slash: &[u8] = if entry.ends_with(b"/") { b"" } else { b"/" };
                 tries.push(([entry, slash, &target].concat(), true));

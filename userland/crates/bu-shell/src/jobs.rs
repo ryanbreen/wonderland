@@ -290,6 +290,9 @@ pub struct Jobs {
     /// The numbers and the statuses of jobs that ended and are not in the
     /// list any more, which `wait` of bash still knows.
     past: VecDeque<(i32, i32)>,
+    /// Jobs that ended and that a script has heard of. In bash the next `wait`
+    /// still finds one by its number or name, until a job starts.
+    told: Vec<Job>,
     /// The numbers, from the first used to the last.
     recent: Vec<usize>,
     /// Processes that `disown` took away, whose ends the system still tells.
@@ -353,6 +356,7 @@ impl Jobs {
 
     fn add(&mut self, mut job: Job) -> usize {
         self.disown();
+        self.told.clear();
         if self.list.len() >= MOST_JOBS {
             if let Some(index) = self.list.iter().position(Job::ended) {
                 self.remove(index);
@@ -381,6 +385,21 @@ impl Jobs {
             self.keep(job.last(), job.last_state());
         }
         job
+    }
+
+    /// How a job ended that is not in the list any more. Nothing knows it after
+    /// this.
+    fn recall(&mut self, id: &[u8]) -> Option<(i32, i32)> {
+        let name = id.strip_prefix(b"%")?;
+        let own = |job: &&Job| match name {
+            b"" | b"%" | b"+" => true,
+            _ if name.iter().all(u8::is_ascii_digit) => number(name) == Some(job.number as i64),
+            _ => job.text.starts_with(name),
+        };
+        let found = self.told.iter().rfind(own)?;
+        let found = (found.last(), found.state().status());
+        self.told.clear();
+        Some(found)
     }
 
     /// Keep how a process ended for `wait`.
@@ -425,6 +444,15 @@ impl Jobs {
             self.gone.clear();
             self.list.clear();
             self.recent.clear();
+        }
+    }
+
+    /// Enter a subshell. The one of parentheses in bash knows no jobs.
+    pub fn nest(&mut self, forgets: bool) {
+        self.inherited = true;
+        if forgets {
+            self.disown();
+            self.inherited = true;
         }
     }
 
@@ -1459,6 +1487,15 @@ pub fn jobs(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     if letters.last() != Some(&b'p') {
         // The user knows now, so an ended job can go.
         let told: Vec<_> = chosen.iter().map(|&i| shell.jobs.list[i].number).collect();
+        let script = shell.bash && !shell.interactive && !shell.jobs.inherited;
+        shell.jobs.told.clear();
+        for &number in told.iter().filter(|_| script) {
+            let index = shell.jobs.index(number);
+            if let Some(index) = index.filter(|&i| shell.jobs.list[i].ended()) {
+                let job = shell.jobs.remove(index);
+                shell.jobs.told.push(job);
+            }
+        }
         shell.drop_ended(|job| told.contains(&job.number));
         for job in &mut shell.jobs.list {
             job.changed &= !told.contains(&job.number);
@@ -1951,6 +1988,12 @@ fn wait_for(shell: &mut Shell, ids: &[Bytes], ends: bool, last: &mut Option<i32>
         *last = None;
         let mut named = None;
         let (index, pid) = if word.starts_with(b"%") {
+            let known = shell.jobs.find(word).is_ok();
+            if let Some((pid, ended)) = (!known).then(|| shell.jobs.recall(word)).flatten() {
+                status = ended;
+                *last = Some(pid);
+                continue;
+            }
             (shell.find_job("wait", word), None)
         } else {
             let pid = number(word).and_then(|n| i32::try_from(n).ok());
@@ -2014,7 +2057,11 @@ fn wait_for(shell: &mut Shell, ids: &[Bytes], ends: bool, last: &mut Option<i32>
         shell.tell_changes();
         if let Some(index) = shell.jobs.index(number).filter(|_| pid.is_none()) {
             if shell.jobs.list[index].ended() {
-                shell.jobs.remove(index);
+                let job = shell.jobs.remove(index);
+                shell.jobs.told.clear();
+                if shell.bash && !shell.interactive && !job.hidden {
+                    shell.jobs.told.push(job);
+                }
             }
         }
     }

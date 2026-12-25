@@ -1,2 +1,4 @@
 timed
 timed
+{prog}: line 16: wait: %1: no such job
+{prog}: line 17: kill: %1: no such job

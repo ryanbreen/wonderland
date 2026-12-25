@@ -693,6 +693,7 @@ fn dot(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     shell.returns += 1;
     shell.scripts.push(script);
     let mut input = Input::script();
+    let aside = shell.set_aside_debug();
     let result = shell.run_inside(&mut input, "");
     shell.scripts.pop();
     shell.returns -= 1;
@@ -707,6 +708,7 @@ fn dot(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     shell.line = line;
     shell.source = source;
     let result = shell.run_return(result);
+    shell.bring_back_pseudo(aside);
     if let Some(parameters) = parameters {
         // In bash, those that the file gave to `set` stay outside functions.
         if shell.bash && shell.replaced && shell.frames.is_empty() {

@@ -686,6 +686,17 @@ would end the shell, and
 .B RETURN
 after a function or a file of
 .BR source .
+A function has the actions for DEBUG, ERR, and RETURN only as the options
+.B "set \-ET"
+say, and a file of
+.B source
+has the one for DEBUG only with
+.BR "set \-T" .
+.IP
+Without job control, a program started with & alone ignores SIGINT and SIGQUIT, so Ctrl\-C does
+not reach it. The programs of a list, a function, or a pipeline in the background do not
+ignore them, as in
+.BR "(cd web && serve) &" .
 .TP
 .B type [\-afptP] NAME...
 Say what a name is.
@@ -695,6 +706,9 @@ Say what a name is.
 waits for the first of the jobs that ends, or of all, and gives its status, or 127 if
 there is none. The commands of <( ) and >( ) are no jobs, so they need their number and no
 .BR \-n .
+A job whose end
+.B jobs
+has shown can still be waited for once.
 Without an operand,
 .B wait
 waits for them too, unless a redirection of a program or of a subshell started them.
@@ -1139,6 +1153,17 @@ took off the list keeps its status for
 The number of a job without job control, for
 .BR "jobs \-x" ,
 is that of its last process.
+.IP \(bu 2
+Commands in ( ) have no jobs of the shell around them, while those in $( ) and in a pipeline
+can list them.
+.IP \(bu 2
+In a function,
+.B "local \-a NAME"
+of a read-only variable keeps its text as the first element. The original empties it.
+.IP \(bu 2
+Ctrl\-C while the condition of an
+.B if
+runs ends the whole command. The original then runs what comes after else.
 .IP \(bu 2
 .B RANDOM
 gives other numbers for the same seed.

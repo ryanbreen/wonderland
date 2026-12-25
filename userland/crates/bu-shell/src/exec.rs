@@ -966,7 +966,7 @@ impl Shell {
             self.nested = true;
             self.subshells += 1;
             self.substitutes = false;
-            self.jobs.inherited = true;
+            self.jobs.nest(self.bash);
             self.loops = 0;
             return self.list(list, true).or(Err(Unwind::Exit));
         }
@@ -986,6 +986,7 @@ impl Shell {
                 shell.line = shell.line_of(command.line);
             }
             shell.nested = true;
+            shell.jobs.nest(shell.bash);
             shell.list(list, true)
         })?;
         let statuses = self.finish_foreground(job)?;
@@ -1079,10 +1080,15 @@ impl Shell {
             self.status = TROUBLE.into();
             return Err(Unwind::Abort);
         }
+        if self.bash && name.iter().any(|b| b"'\"\\$".contains(b)) {
+            self.check_name("", name);
+            self.status = 1;
+            return self.check();
+        }
         if self.functions.get(name).is_some_and(|f| f.readonly) {
             self.error_about(name, "readonly function");
             self.status = 1;
-            return Ok(());
+            return self.check();
         }
         let function = Function {
             body: body.clone(),
@@ -1683,12 +1689,22 @@ impl Shell {
         let trace = self.option(Opt::XTrace);
         let sign: &[u8] = if assignment.append { b"+=" } else { b"=" };
         match (&assignment.value, &assignment.subscript) {
-            (Assigned::Array { elements, source }, subscript) => {
-                if subscript.is_some() {
-                    let name = [&assignment.name[..], b"[...]"].concat();
-                    self.error_about(&name, "cannot assign list to array member");
-                    return Err(self.abort());
-                }
+            (
+                Assigned::Array {
+                    member: Some(member),
+                    ..
+                },
+                _,
+            ) => {
+                self.error_about(member, "cannot assign list to array member");
+                return Err(self.abort());
+            }
+            (
+                Assigned::Array {
+                    elements, source, ..
+                },
+                _,
+            ) => {
                 let name = self.follow(&assignment.name).0;
                 if trace {
                     self.trace(&[&assignment.name[..], sign, source].concat())?;
@@ -1943,6 +1959,8 @@ impl Shell {
         later: &[Redirect],
         tail: bool,
     ) -> Flow {
+        // The next `exit` asks about jobs again.
+        self.jobs.warned = 0;
         if self.restricted && words[0].contains(&b'/') {
             let reason = "restricted: cannot specify `/' in command names";
             self.error_about(&words[0], reason);

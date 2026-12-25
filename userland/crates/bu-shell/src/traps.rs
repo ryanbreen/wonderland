@@ -706,7 +706,17 @@ impl Shell {
         aside
     }
 
-    /// Put them back, except where the function set others.
+    /// Take away the action for DEBUG, which the file of `source` does not have.
+    pub fn set_aside_debug(&mut self) -> Vec<(i32, Bytes)> {
+        if self.option(Opt::FuncTrace) {
+            return Vec::new();
+        }
+        let action = self.traps.actions.remove(&DEBUG);
+        self.traps.find_pseudo();
+        action.into_iter().map(|action| (DEBUG, action)).collect()
+    }
+
+    /// Put them back, except where the function or the file set others.
     pub fn bring_back_pseudo(&mut self, aside: Vec<(i32, Bytes)>) {
         for (number, action) in aside {
             self.traps.actions.entry(number).or_insert(action);
