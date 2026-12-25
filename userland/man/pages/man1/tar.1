@@ -542,6 +542,11 @@ with \-U.
 Tar warns about a time stamp in the future or before 1970, except with \-m or
 \-\-warning=no\-timestamp.
 Of a member that the archive cuts short, tar keeps the part that came.
+When a record of an extended header is malformed, tar says so, reads the member without it,
+and goes on. The status is 2. A sparse file with a damaged map is left out, where GNU tar
+writes a file with other contents. Keywords that tar does not know are named, except with
+\-\-warning=no\-unknown\-keyword.
+\-r, \-u, \-A, and \-\-delete do not change an archive with a malformed extended header.
 Symbolic links are created after data
 writes. Normally tar restores directory modes and
 times as it leaves each subtree. A directory awaiting a symbolic link

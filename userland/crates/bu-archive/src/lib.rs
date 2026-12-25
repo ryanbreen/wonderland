@@ -117,6 +117,10 @@ impl Entry {
         {
             return Err(bad("invalid archive member"));
         }
+        self.sparse_map()
+    }
+    /// Check that the parts of a sparse file are in order, and use all of its data.
+    fn sparse_map(&self) -> Result<()> {
         if let Some(spans) = &self.spans {
             let mut end = 0;
             let mut left = self.stored;
