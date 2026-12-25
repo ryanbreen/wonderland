@@ -24,6 +24,7 @@ pub struct Screen<W: Write> {
     alternate: bool,
     paste: bool,
     margins: Option<(usize, usize)>,
+    hidden: bool,
 }
 impl<W: Write> Screen<W> {
     pub fn new(mut out: W, color: bool) -> io::Result<Self> {
@@ -38,6 +39,7 @@ impl<W: Write> Screen<W> {
             alternate: false,
             paste: false,
             margins: None,
+            hidden: false,
             out,
             size: (0, 0),
             previous: Vec::new(),
@@ -54,6 +56,15 @@ impl<W: Write> Screen<W> {
         write!(self.out, "\x1b[{row};{col}H")?;
         self.out.flush()
     }
+    /// DECTCEM (XTerm Control Sequences). The cursor is shown again at the end.
+    pub fn show_cursor(&mut self, shown: bool) -> io::Result<()> {
+        if self.hidden == shown {
+            self.hidden = !shown;
+            self.out
+                .write_all(if shown { b"\x1b[?25h" } else { b"\x1b[?25l" })?;
+        }
+        Ok(())
+    }
     pub fn scroll_region(&mut self, top: usize, bottom: usize) -> io::Result<()> {
         self.margins = Some((top, bottom));
         write!(self.out, "\x1b[{top};{bottom}r")?;
@@ -69,6 +80,7 @@ impl<W: Write> Screen<W> {
         self.out.flush()
     }
     fn leave(&mut self) -> io::Result<()> {
+        self.show_cursor(true)?;
         if self.paste {
             self.bracketed_paste(false)?;
         }
@@ -89,7 +101,7 @@ impl<W: Write> Screen<W> {
         self.out.flush()
     }
     pub fn suspend(&mut self, terminal: &Terminal, prompt: bool) -> io::Result<()> {
-        let paste = self.paste;
+        let (paste, hidden) = (self.paste, self.hidden);
         self.leave()?;
         terminal.suspend()?;
         if self.alternate {
@@ -98,6 +110,7 @@ impl<W: Write> Screen<W> {
         if paste {
             self.bracketed_paste(true)?;
         }
+        self.show_cursor(!hidden)?;
         let (rows, cols) = self.size;
         self.invalidate();
         if rows > 0 {

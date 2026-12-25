@@ -1,0 +1,20 @@
+fsck.fat 4.2 (2021-01-31)
+Wrong checksum for long file name "an old long name.txt".
+  (Short name NEW.TXT may have changed without updating the long name)
+1) Delete LFN
+2) Leave it as it is
+3) Fix checksum (attaches to short name NEW.TXT)
+[123?q]? 3
+/B?D.TXT
+  Bad short file name (B?D.TXT).
+1) Drop file
+2) Rename file
+3) Auto-rename
+4) Keep it
+[1234?q]? q
+No changes have been written to the filesystem yet. If you choose
+to quit, it will be left in the same state it was in before you
+started this program.
+1) Quit now
+2) Continue
+[12?]? 1

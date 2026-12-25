@@ -1,0 +1,7 @@
+sleep 1 & sleep 1.1 & sleep 1.2 &
+jobs; disown; echo $?; jobs; disown %1; echo $?; jobs; disown %1; echo $?; disown; echo $?; disown -z; echo $?
+sleep 0.2 & sleep 0.2 & disown -r; jobs; echo $?; sleep 0.2 & disown -a; jobs; sleep 0.2 & disown -h; jobs; disown -h %1; echo $?; disown $!; jobs; disown abc; echo $?; disown -a; echo $?
+sleep 0.4
+set -m; sleep 0.2 & disown %+; jobs; sleep 0.2 | cat & disown $!; echo $?; jobs
+sleep 0.4
+sleep 0.2 & sleep 0.3 & disown %1 %2; jobs; sleep 0.2 & disown -ha; jobs; disown -r %1; jobs

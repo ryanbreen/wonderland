@@ -14,6 +14,16 @@ license is not part of the core, and neither file applies to it.
 The license texts are the SPDX License List 3.27.0 texts of MIT and Apache-2.0
 (https://spdx.org/licenses/), with the copyright line of MIT filled in.
 
+Registries of names and numbers
+-------------------------------
+
+whois/src/tables.rs is made by whois/generate.py from the registries that IANA
+publishes, which are in the public domain
+(https://www.iana.org/help/licensing-terms), and from the report of the
+Number Resource Organization on what the regional registries have allocated
+(https://www.nro.net/about/rirs/statistics/). The head of the file names each
+source and its date.
+
 Unicode data
 ------------
 
@@ -31,7 +41,16 @@ which are in their OBSOLETE folder, and from the Unihan database 3.2.0
 (https://www.unicode.org/Public/3.2-Update/). Where the iconv program of the GNU C
 Library was seen to give another character, that one is there. No source or data file
 of that library was read or copied.
-These terms apply to the data:
+
+The order of text in data/collation comes from the default table of Unicode Technical
+Standard 10, version 17.0.0 (https://www.unicode.org/Public/17.0.0/uca/), whose test
+of conformance is there too, and from the rules for each language in the Unicode
+Common Locale Data Repository, version 48.2 (common/collation in
+https://www.unicode.org/Public/cldr/48.2/). crates/bu-collate/generate.py makes the
+file orders from them. Where the sort program of Debian was seen to put the letters of
+a language in another order, that one is there. No source or locale file of the GNU C
+Library was read or copied.
+These terms apply to all of this data:
 
 UNICODE LICENSE V3
 

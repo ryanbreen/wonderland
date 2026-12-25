@@ -3,6 +3,7 @@
 use crate::{
     arith,
     ast::{Brace, Bytes, Element, Name, Op, Part},
+    builtins,
     input::{Host, Input},
     operations,
     options::option_names,
@@ -10,6 +11,7 @@ use crate::{
     pattern::Charset,
     quote,
     shell::{Flow, Opt, Shell, Unwind},
+    toggles::Toggle,
 };
 use std::{
     collections::{BTreeMap, HashMap},
@@ -67,10 +69,14 @@ pub enum Letters {
 pub enum Own {
     Aliases,
     Argument0,
+    /// The number of arguments of each call, and all of them.
+    ArgumentCounts,
+    Arguments,
     BashOptions,
     Command,
     CallLines,
     Commands,
+    Directories,
     EpochRealTime,
     EpochSeconds,
     Functions,
@@ -103,6 +109,15 @@ pub struct Variable {
     /// It came from the environment, and nothing was assigned to it.
     pub inherited: bool,
     pub own: Option<Own>,
+}
+
+impl Own {
+    /// Whether it cannot be local, and whether it cannot be unset either.
+    pub fn is_fixed(self) -> (bool, bool) {
+        use Own::*;
+        let kept = matches!(self, ArgumentCounts | Arguments | CallLines | Sources);
+        (kept || matches!(self, Functions | Groups), kept)
+    }
 }
 
 impl Variable {
@@ -283,6 +298,14 @@ pub fn split_reference(text: &[u8]) -> Option<(&[u8], Option<&[u8]>)> {
     (is_name(&text[..open]) && !subscript.is_empty()).then_some((&text[..open], Some(subscript)))
 }
 
+pub const CIRCULAR: &str = "circular name reference";
+
+/// The name of a variable outside every function while `local -n name=name`
+/// has its own. No name of a script has a NUL.
+pub fn outside(name: &[u8]) -> Bytes {
+    [name, b"\0"].concat()
+}
+
 impl Shell {
     /// Follow a name reference to the name of a variable, and to a subscript
     /// if the reference is to an element.
@@ -297,6 +320,14 @@ impl Shell {
                 return (now, None);
             };
             match split_reference(next) {
+                Some((next, subscript)) if next == now && self.is_outside(next) => {
+                    self.warn_about(name, CIRCULAR);
+                    if let Some(subscript) = subscript {
+                        return (outside(next), Some(subscript.to_vec()));
+                    }
+                    // The one outside can be a reference too.
+                    now = outside(next);
+                }
                 Some((name, Some(subscript))) => {
                     return (name.to_vec(), Some(subscript.to_vec()));
                 }
@@ -304,8 +335,13 @@ impl Shell {
                 None => return (now, None),
             }
         }
-        self.warn_about(name, "circular name reference");
+        self.warn_about(name, CIRCULAR);
         (Vec::new(), None)
+    }
+
+    /// The names of the variables that a script can see.
+    pub fn names(&self) -> impl Iterator<Item = &Bytes> {
+        self.variables.keys().filter(|name| !name.contains(&0))
     }
 
     fn warn_about(&self, name: &[u8], reason: &str) {
@@ -499,6 +535,11 @@ impl Shell {
                 Value::Map(map)
             }
             Own::Argument0 => Value::Text(self.name.clone()),
+            Own::ArgumentCounts => {
+                let counts = self.argument_stack().map(Vec::len);
+                list(counts.map(|count| count.to_string().into()).collect())
+            }
+            Own::Arguments => list(self.argument_stack().flatten().cloned().collect()),
             Own::BashOptions => Value::Text(self.toggles.names()),
             Own::Command => Value::Text(self.running_command()),
             Own::CallLines => list(self.call_lines()),
@@ -509,6 +550,7 @@ impl Shell {
                 }
                 Value::Map(map)
             }
+            Own::Directories => list(self.directory_stack().into()),
             Own::EpochRealTime => {
                 let now = now();
                 let time = format!("{}.{:06}", now.as_secs(), now.subsec_micros());
@@ -569,6 +611,29 @@ impl Shell {
         }
     }
 
+    /// Set an alias, or where a command is.
+    fn put_meaning(&mut self, own: Own, name: Bytes, value: Bytes) {
+        if own == Own::Commands {
+            if !value.contains(&b'/') || !self.refuses(&value) {
+                self.hashed.insert(name, (value, 0));
+            }
+        } else if builtins::is_alias_name(&name) {
+            self.aliases.insert(name, value);
+        } else {
+            let subject = [b"`", &name[..], b"'"].concat();
+            self.error_about(&subject, "invalid alias name");
+        }
+    }
+
+    /// The same for a word that the shell has expanded already. With
+    /// `assoc_expand_once`, the subscript of an associative array stays.
+    pub fn given_subscript(&mut self, name: &[u8], text: &[u8]) -> Flow<Bytes> {
+        if self.toggles.is(Toggle::ExpandOnce) && self.is_map(name) {
+            return Ok(text.to_vec());
+        }
+        self.subscript_text(name, text)
+    }
+
     /// The text of a subscript in a string such as the operand of `unset`,
     /// with its parameters expanded. A command in it does not run, because
     /// the text can come from anywhere.
@@ -602,7 +667,8 @@ impl Shell {
             }
             return Ok(Key::Name(subscript.to_vec()));
         }
-        if subscript.trim_ascii().is_empty() && !self.bash {
+        let every = matches!(subscript, b"@" | b"*");
+        if every || subscript.trim_ascii().is_empty() && !self.bash {
             return bad(self);
         }
         let index = self.evaluate_text(subscript, b"")?;
@@ -674,7 +740,7 @@ impl Shell {
             });
         };
         let real = self.follow(name).0;
-        let subscript = self.subscript_text(&real, subscript)?;
+        let subscript = self.given_subscript(&real, subscript)?;
         self.place(name, Some(&subscript)).map(Some)
     }
 
@@ -699,6 +765,16 @@ impl Shell {
             .get(name)
             .map_or((false, None, None), |v| (v.integer, v.letters, v.own));
         if let Some(own) = own {
+            if let (Own::Directories, Some(Key::Index(index))) = (own, &place.key) {
+                self.put_directory(*index, &value, append);
+            }
+            if let Own::Aliases | Own::Commands = own {
+                let old = self.place_value(place).filter(|_| append);
+                let value = [old.unwrap_or_default(), value].concat();
+                let name = place.key.as_ref().map_or_else(|| b"0".to_vec(), Key::text);
+                self.put_meaning(own, name, value);
+                return Ok(());
+            }
             self.set_own(own, &value);
             return Ok(());
         }
@@ -768,8 +844,40 @@ impl Shell {
             let value = self.value(name);
             self.move_trace(value.as_deref());
         }
-        self.follow_history(name);
+        self.notice(name);
         Ok(())
+    }
+
+    /// Follow a variable that has a new value, or none.
+    pub fn notice(&mut self, name: &[u8]) {
+        match name {
+            b"HISTSIZE" | b"HISTFILESIZE" => self.follow_history(name),
+            b"GLOBIGNORE" if self.bash && !self.option(Opt::Privileged) => {
+                self.ignored_names = self.value(name);
+                if self
+                    .ignored_names
+                    .as_ref()
+                    .is_none_or(|own| !own.is_empty())
+                {
+                    let on = self.ignored_names.is_some();
+                    self.toggles.set(Toggle::DotGlob, on);
+                }
+            }
+            // One before the name of a program is for that program.
+            b"BASH_COMPAT" if self.trace_scope.is_some() && !self.in_builtin => {}
+            b"BASH_COMPAT" if self.bash => {
+                let level = self.value(name).unwrap_or_default();
+                let reason = match &level[..] {
+                    b"" | b"5.2" | b"52" => return,
+                    b"3.1" | b"3.2" | b"4.0" | b"4.1" | b"4.2" | b"4.3" | b"4.4" | b"5.0"
+                    | b"5.1" | b"31" | b"32" | b"40" | b"41" | b"42" | b"43" | b"44" | b"50"
+                    | b"51" => "this compatibility level is not supported",
+                    _ => "compatibility value out of range",
+                };
+                self.error_about(&[b"BASH_COMPAT: ", &level[..]].concat(), reason);
+            }
+            _ => {}
+        }
     }
 
     /// Whether a variable can change. If it is read-only, that is written.
@@ -794,6 +902,8 @@ impl Shell {
                     | b"BASH_XTRACEFD"
                     | b"HISTSIZE"
                     | b"HISTFILESIZE"
+                    | b"GLOBIGNORE"
+                    | b"BASH_COMPAT"
             );
             if !watched {
                 variable.export |= all;
@@ -845,8 +955,12 @@ impl Shell {
         let all = self.option(Opt::AllExport);
         let variable = self.variable(name);
         variable.export |= all;
-        if variable.own.is_some() {
-            return Ok(());
+        match variable.own {
+            None => {}
+            Some(Own::Directories) => return self.put_directories(&items, append),
+            // The names that are there already stay.
+            Some(Own::Aliases | Own::Commands) => return self.put_map(name, items),
+            Some(_) => return Ok(()),
         }
         variable.make_array(false);
         variable.bare = false;
@@ -869,6 +983,7 @@ impl Shell {
             if let Value::List(list) = &mut variable.value {
                 list.extend((next..).zip(items.into_iter().map(|item| item.value)));
             }
+            self.notice(name);
             return Ok(());
         }
         for item in items {
@@ -939,6 +1054,7 @@ impl Shell {
             (Value::Map(map), Some(Key::Name(key))) => drop(map.entries.remove(key)),
             _ => {}
         }
+        self.notice(&place.name);
     }
 
     /// The exported variables as environment entries.

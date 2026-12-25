@@ -1,0 +1,2 @@
+{prog}: Error: .netrc file is readable by others.
+{prog}: Remove password or make file unreadable by others.

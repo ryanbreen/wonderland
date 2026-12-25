@@ -1,0 +1,13 @@
+Netid State Recv-Q Send-Q Local Address:Port Peer Address:Port
+udp   ESTAB 0      -1         127.0.0.1:1       127.0.0.1:2   
+udp   ESTAB 0      -1         127.0.0.2:3       127.0.0.1:4   
+udp   ESTAB 0      -1     127.100.100.100:12345    127.0.0.1:5   
+udp   ESTAB 0      -1           127.0.0.1:7        127.0.0.1:8   
+tcp   UNCONN 0      0            127.0.0.1:4001     127.0.0.1:4000
+tcp   UNCONN 3      0            127.0.0.1:4000     127.0.0.1:4001
+tcp   UNCONN 0      0            127.0.0.1:4000       0.0.0.0:*   
+tcp   UNCONN 0      0                [::1]:4011         [::1]:4010
+tcp   UNCONN 3      0                [::1]:4010         [::1]:4011
+tcp   UNCONN 0      0                [::1]:4010             *:*   
+udp   ESTAB  0      -1           127.0.0.1:4020     127.0.0.1:4021
+udp   UNCONN 0      -1               [::1]:4030             *:*   

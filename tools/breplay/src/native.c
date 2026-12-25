@@ -207,6 +207,11 @@ int settings(int fd, unsigned *v) {
     for (size_t i=0; i<sizeof initial; i++) {
         unsigned c=slots[i]<0 ? 0 : t.c_cc[slots[i]];
         v[i+7] = (i!=5 && i!=6 && c==_POSIX_VDISABLE) ? 0 : c;
+        // ^O drops the output here, so a program whose key it is turns it off. In Linux
+        // the character does nothing, and the reference leaves it. A program that turns
+        // ^V off too, as less does, turns both off in Linux.
+        if (slots[i]==VDISCARD && !(t.c_lflag & ICANON) && c==_POSIX_VDISABLE
+            && t.c_cc[VLNEXT]!=_POSIX_VDISABLE) v[i+7] = initial[i];
     }
     return 0;
 unsupported:

@@ -2,16 +2,13 @@
 use crate::{
     ast::Bytes,
     builtins::{failed, write_out},
-    shell::{Flow, Opt, Options, Shell, Variable, IGNORED_ENDS, OPTIONS},
+    shell::{Flow, Opt, Options, Shell, Strings, Variable, IGNORED_ENDS, OPTIONS},
     toggles::{self, Toggle},
 };
 use bu_diag::TROUBLE;
 
 const SYNOPSIS: &str = "[-abCefhmnuvx] [-o option-name] [--] [arg ...]";
-const BASH_SYNOPSIS: &str = "[-abefhmntuvxBCEPT] [-o option-name] [--] [-] [arg ...]";
-
-/// These options of bash have no effect here, so they stay off.
-const MISSING: [&str; 2] = ["keyword", "privileged"];
+const BASH_SYNOPSIS: &str = "[-abefhkmnptuvxBCEHPT] [-o option-name] [--] [-] [arg ...]";
 
 /// What the options said besides their settings.
 #[derive(Default)]
@@ -73,6 +70,15 @@ pub fn parse(shell: &mut Shell, words: &[Bytes], known: &[u8]) -> Result<Parsed,
                 };
                 parsed.used += 1;
                 toggles::set_named(shell, name, on)?;
+            } else if letter == b'D' && shell.bash && on && !known.is_empty() {
+                list_strings(shell, Strings::Plain);
+            } else if letter == b'r' && shell.bash && (on || !shell.restricted) {
+                // One that starts waits until its startup files have run.
+                if on && known.is_empty() {
+                    shell.restrict();
+                } else if on {
+                    shell.toggles.set(Toggle::Restricted, true);
+                }
             } else if known.contains(&letter) {
                 if on || letter != b'c' {
                     parsed.invocation.push(letter);
@@ -91,6 +97,13 @@ pub fn parse(shell: &mut Shell, words: &[Bytes], known: &[u8]) -> Result<Parsed,
         }
     }
     Ok(parsed)
+}
+
+/// Only list the strings for translations, and run nothing.
+pub fn list_strings(shell: &mut Shell, how: Strings) {
+    if shell.strings != Some(Strings::Catalog) {
+        shell.strings = Some(how);
+    }
 }
 
 /// The names of the options that are on, for `SHELLOPTS`.
@@ -135,15 +148,16 @@ pub fn set_posix(shell: &mut Shell, on: bool) {
 }
 
 fn change(shell: &mut Shell, index: usize, on: bool, parsed: &mut Parsed) -> Result<(), Bytes> {
-    let name = OPTIONS[index].1;
-    if on && MISSING.contains(&name) {
-        return Err(format!("{name}: cannot turn on this option, which is not supported").into());
+    if index == Opt::Privileged as usize && !on {
+        // A privilege that `-p` kept ends with it.
+        crate::drop_privilege().map_err(|error| Bytes::from(bu_diag::file_error(&error)))?;
     }
     if !on {
         parsed.off.push(index);
     }
     if index == Opt::Monitor as usize {
         parsed.monitor = Some(on);
+        shell.jobs.quiet = shell.bash && !on && !shell.starting;
     }
     if index == Opt::Posix as usize {
         set_posix(shell, on);
@@ -271,7 +285,7 @@ pub fn assignment_line(shell: &Shell, name: &[u8]) -> Option<Bytes> {
 
 /// `set` without operands: every variable, and in bash every function.
 pub fn list_all(shell: &mut Shell, command: &str) -> Flow<i32> {
-    let mut names: Vec<_> = shell.variables.keys().cloned().collect();
+    let mut names: Vec<_> = shell.names().cloned().collect();
     names.sort_unstable();
     let mut text = Vec::new();
     for name in names {
@@ -298,7 +312,8 @@ pub fn set(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
             if message.ends_with(b": invalid option") {
                 let synopsis = if shell.bash { BASH_SYNOPSIS } else { SYNOPSIS };
                 shell.error_text(format!("set: usage: set {synopsis}\n").as_bytes());
-                return failed(shell, TROUBLE);
+                let kept = shell.restricted && message.starts_with(b"+r");
+                return failed(shell, if kept { 1 } else { TROUBLE });
             }
             return failed(shell, TROUBLE);
         }

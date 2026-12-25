@@ -1,0 +1,7 @@
+fsck.fat 4.2 (2021-01-31)
+Volume label 'low label' stored in root directory contains lowercase characters.
+  Auto-changing lowercase characters to uppercase
+
+*** Filesystem was changed ***
+Writing changes.
+disk: 2 files, 1/68 clusters

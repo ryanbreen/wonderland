@@ -1,0 +1,24 @@
+{
+ "entries": [
+  {
+   "path": "escapes",
+   "kind": "file",
+   "text": "x quit 7\n^A goto-line\n\\^\\ \\#\\\\ goto-end\n\\e\\b\\n\\r\\t back-line\n\\40\\101 forw-line\n\\kuo back-screen\n\\kB\\kX\\k1 noaction\nabcdefghijklmnopqrstuvwxyz quit\nq toggle-flag S\\r and \\40\n#line-edit\n\\kL word-left\n^G abort\n#stop\n"
+  },
+  {
+   "path": "variables",
+   "kind": "file",
+   "text": "# a comment\n#env\n\nLESS = -i -M\nA=1\nA += 2\nEMPTY =\nSPACES =  x y  \n"
+  },
+  {
+   "path": "versions",
+   "kind": "file",
+   "text": "#version > 600 a quit\n#version < 600 b quit\n#version == 668 c quit\n#version != 668 d quit\n#version >= 668 e quit\n#version <= 667 f quit\n#version = 668 #env\n#version > 1 X = 1\n"
+  },
+  {
+   "path": "faults",
+   "kind": "file",
+   "text": "x nowhere\ny\n\\kq quit\n#version ~ 6 z quit\n#version > six z quit\n#nothing\n#env\nname value\n#line-edit\n^B goto-end\n"
+  }
+ ]
+}

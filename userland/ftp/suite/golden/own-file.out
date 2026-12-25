@@ -1,0 +1,11 @@
+Connected to {loopback}.
+220 Fixture FTP server ready.
+331 Password required.
+230 Login successful.
+200 OK.
+size lines
+213 8
+Remote system type is UNIX.
+Using binary mode to transfer files.
+213 2
+221 Goodbye.

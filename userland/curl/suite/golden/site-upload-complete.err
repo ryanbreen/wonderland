@@ -1,0 +1,7 @@
+*   Trying 127.0.0.1:29416...
+* Connected to 127.0.0.1 (127.0.0.1) port 29416
+* using HTTP/1.x
+* File already completely uploaded
+* Unable to resume from offset 400
+* Connection #0 to host 127.0.0.1 left intact
+{prog}: (18) File already completely uploaded

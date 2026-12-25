@@ -56,7 +56,7 @@ history -w; cat h
     4  HISTSIZE=100
     5  history -w; cat h
     6  history
-    3  2026-12-24 echo plain
+    3  2023-11-16 echo plain
 echo new history -a
 12
 1

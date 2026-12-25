@@ -179,7 +179,7 @@ pub fn command(
                 ));
             }
         }
-        if case.id.starts_with("ftp-") {
+        if case.id.starts_with("ftp-") || program == "ftp" && port > 29433 {
             // The FTP peer sends data from the port after its own.
             let data = port + 1;
             profile.push_str(&format!(
@@ -214,13 +214,20 @@ pub fn command(
             profile.push_str(r#"(allow file-read-data (literal "/private/etc/hosts"))"#);
         }
     }
+    if program == "bash" && case.id == "redirections-network" {
+        // Nothing listens on the ports that the case names.
+        profile.push_str(r#"(allow network-outbound (remote ip "localhost:*"))"#);
+        profile.push_str(r#"(allow network-bind (local udp "*:*"))"#);
+    }
     if program == "inetd" && case.id == "dispatch" {
         profile.push_str(r#"(allow network-bind network-inbound (local tcp "localhost:*"))"#);
     }
     if program == "nc" && case.id == "listen" {
         profile.push_str(r#"(allow network-bind network-inbound (local tcp "localhost:29388"))"#);
     }
-    if program == "getent" && case.id == "loopback" {
+    if program == "getent" && case.id == "loopback"
+        || program == "ipcalc" && case.id.starts_with("hostname")
+    {
         // The files service reads the address's first host line.
         profile.push_str(r#"(allow file-read-data (literal "/private/etc/hosts"))"#);
     }

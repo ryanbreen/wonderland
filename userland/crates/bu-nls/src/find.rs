@@ -3,6 +3,7 @@ use crate::archive;
 use crate::format::{Category, File, CATEGORIES};
 use std::ffi::{OsStr, OsString};
 use std::io::Read;
+use std::ops::Range;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 use std::{env, fs};
@@ -70,6 +71,29 @@ pub fn normalized(name: &OsStr) -> OsString {
     )
 }
 
+/// The names that a system without files for its locales takes: a language, and
+/// maybe a territory, with UTF-8.
+pub(crate) fn is_language(name: &OsStr) -> bool {
+    let parts = Parts::new(name.as_bytes());
+    let is_letters =
+        |s: &[u8], is_letter: fn(&u8) -> bool| matches!(s.len(), 2 | 3) && s.iter().all(is_letter);
+    let territory = parts.territory.strip_prefix(b"_");
+    is_letters(parts.language, u8::is_ascii_lowercase)
+        && territory.is_none_or(|s| is_letters(s, u8::is_ascii_uppercase))
+        && normalized_codeset(parts.codeset) == b"utf8"
+}
+
+/// The names to look for in a list of languages, the most special first.
+pub fn languages(name: &OsStr) -> [Vec<u8>; 4] {
+    let parts = Parts::new(name.as_bytes());
+    [
+        [parts.language, parts.territory, parts.modifier].concat(),
+        [parts.language, parts.modifier].concat(),
+        [parts.language, parts.territory].concat(),
+        parts.language.to_vec(),
+    ]
+}
+
 /// The character set in the name of a locale.
 pub fn codeset_of_name(name: &OsStr) -> Option<&[u8]> {
     let codeset = Parts::new(name.as_bytes()).codeset;
@@ -98,8 +122,8 @@ pub fn aliases(text: &[u8]) -> impl Iterator<Item = (&[u8], &[u8])> {
 pub struct Locales {
     archive: Option<fs::File>,
     path: Option<Vec<PathBuf>>,
-    /// Whether only what compares text is read of LC_COLLATE.
-    is_lean: bool,
+    /// The elements that are read of LC_COLLATE, or else all of it.
+    part: Option<Range<usize>>,
 }
 
 /// Why a locale cannot be used.
@@ -138,14 +162,14 @@ impl Locales {
         Self {
             archive,
             path,
-            is_lean: false,
+            part: None,
         }
     }
 
-    /// The same, which read only the weights of bytes in LC_COLLATE.
-    pub(crate) fn lean(self) -> Self {
+    /// The same, which read only these elements of LC_COLLATE.
+    pub(crate) fn reading(self, part: Range<usize>) -> Self {
         Self {
-            is_lean: true,
+            part: Some(part),
             ..self
         }
     }
@@ -221,8 +245,8 @@ impl Locales {
 
     /// Read a compiled category that is a part of a file.
     fn parse(&self, file: &fs::File, place: archive::Place, category: Category) -> Option<File> {
-        if self.is_lean && category.name == "LC_COLLATE" {
-            return File::weights(category, place.1, |at, size| {
+        if let Some(part) = self.part.clone().filter(|_| category.name == "LC_COLLATE") {
+            return File::part(category, place.1, part, |at, size| {
                 archive::part(file, (place.0.checked_add(at)?, size)).ok()
             });
         }

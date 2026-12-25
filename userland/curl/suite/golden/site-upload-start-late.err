@@ -1,0 +1,7 @@
+*   Trying 127.0.0.1:29416...
+* Connected to 127.0.0.1 (127.0.0.1) port 29416
+* using HTTP/1.x
+* Could only read 8 bytes from the input
+* Unable to resume from offset 40
+* closing connection #0
+{prog}: (26) Could only read 8 bytes from the input

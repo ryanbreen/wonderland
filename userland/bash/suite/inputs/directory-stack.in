@@ -1,0 +1,19 @@
+T=$PWD; HOME=$T
+t() { local l; while IFS= read -r l; do l=${l//$T/T}; echo "${l//$0/bash}"; done; }
+{
+dirs; echo $?; pushd a; echo $?; pushd b >/dev/null; dirs; dirs -v; dirs -p; dirs -l ; dirs -c; dirs
+pushd "$T/a"; pushd "$T/c"; pushd "$T/d e"; dirs -v; pushd; echo $?; pushd +2; pushd -0; dirs -v; pushd +9; echo $?; pushd -9; echo $?
+dirs +0; dirs +1; dirs -0; dirs -1; dirs +9; echo $?; dirs -9; echo $?; dirs -v +1; dirs -p -1; dirs -l +1 
+popd; echo $?; popd +1; dirs; popd -0; dirs; popd; popd; echo $?; popd +1; echo $?
+pushd; echo $?; pushd nope; echo $?; pushd a b; echo $?; pushd +x; echo $?; pushd -x; echo $?; popd x; echo $?; popd -x; echo $?; dirs x; echo $?; dirs -x; echo $?
+pushd -n a; echo $?; dirs; pushd -n "$T/c"; dirs -v; pwd ; popd -n; dirs; pwd ; popd -n +1; dirs; dirs -c
+pushd a >/dev/null; pushd b >/dev/null; echo "${DIRSTACK[@]}" "${#DIRSTACK[@]}"; echo ~0 ~1 ~+1 ~-0 ~2 ~-1 ~9 ~+ ~- ~1/x "~1" ~1x; DIRSTACK[1]=/tmp; dirs; DIRSTACK[9]=/x; echo $?; dirs; DIRSTACK[0]=/zz; dirs; echo "${DIRSTACK[0]}" "${!DIRSTACK[@]}"; declare -p DIRSTACK 
+x=~2; echo $x ; case ~1 in /tmp) echo y;; esac; unset DIRSTACK; echo "${DIRSTACK[@]}" "${#DIRSTACK[@]}"; dirs; echo ~1
+(pushd /; dirs); dirs; pushd -; echo $?; dirs; pushd -- "$T/d e"; cd "$T/c"; dirs; dirs -c; dirs 
+pushd +0; pushd -n; echo $?; popd -n; echo $?; popd +0; echo $?; popd -0; echo $?; CDPATH=$T/a; pushd b ; popd ; dirs +1 +2; echo $?; dirs -c x; pushd "";echo $?
+cd() { echo "mycd $*"; builtin cd "$@"; }; pushd a; popd
+pushd -n +1; dirs; pushd -n -0; dirs; dirs -lv 
+HOME=/h; echo ~:x ~/a:~/b x=~:~ ~: ~nouser:; x=~:~:/~; echo $x; [[ ~:x == /h:x ]] && echo m
+cd /; cd ""; echo $? $PWD; CDPATH=/dev; cd ""; echo $? $PWD
+CDPATH=; builtin cd "$T"; dirs -c; unset PWD; pushd /; popd; echo $?; pwd; PWD=/nowhere; dirs; pushd a; popd; pwd
+} 2>&1 | t

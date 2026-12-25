@@ -9,6 +9,9 @@ pub trait Variables {
     fn assign(&mut self, name: &[u8], value: i64) -> Result<(), Bytes>;
     /// Whether the name can have a subscript.
     fn is_array(&self, name: &[u8]) -> bool;
+    /// The text of a subscript after its expansions, which text from a string
+    /// has not had.
+    fn expand(&mut self, name: &[u8], subscript: &[u8]) -> Result<Bytes, Bytes>;
     /// What a subscript stands for. There is none if it is out of range.
     fn key(&mut self, name: &[u8], subscript: &[u8]) -> Result<Option<Key>, Bytes>;
     fn element(&mut self, name: &[u8], key: &Key) -> Result<Option<Bytes>, Bytes>;
@@ -34,6 +37,8 @@ struct Reader<'a> {
     /// Which bytes came from expansions, where a bracket ends no subscript.
     /// It is empty if there are none.
     made: &'a [bool],
+    /// Whether the text is a string or a value, which had no expansions.
+    string: bool,
     pos: usize,
     /// The current token, for a message.
     token: usize,
@@ -68,19 +73,25 @@ const OPERATORS: [(&str, u8); 19] = [
 const POWER: u8 = 12;
 
 pub fn evaluate(text: &[u8], variables: &mut dyn Variables) -> Value {
-    evaluate_at(text, &[], variables, 0)
+    evaluate_at(text, None, variables, 0)
 }
 
 /// Evaluate text after its expansions. `made` says which bytes came from them.
 pub fn evaluate_expanded(text: &[u8], made: &[bool], variables: &mut dyn Variables) -> Value {
-    evaluate_at(text, made, variables, 0)
+    evaluate_at(text, Some(made), variables, 0)
 }
 
-fn evaluate_at(text: &[u8], made: &[bool], variables: &mut dyn Variables, depth: usize) -> Value {
+fn evaluate_at(
+    text: &[u8],
+    made: Option<&[bool]>,
+    variables: &mut dyn Variables,
+    depth: usize,
+) -> Value {
     let start = text.len() - text.trim_ascii_start().len();
     let mut reader = Reader {
         text: &text[start..],
-        made: made.get(start..).unwrap_or_default(),
+        made: made.and_then(|made| made.get(start..)).unwrap_or_default(),
+        string: made.is_none(),
         pos: 0,
         token: 0,
         variables,
@@ -360,12 +371,16 @@ impl<'a> Reader<'a> {
                 _ if made(i) => {}
                 _ if quote == Some(b) => {
                     quote = None;
-                    continue;
+                    if !self.string {
+                        continue;
+                    }
                 }
                 _ if quote.is_some() => {}
                 b'\'' | b'"' => {
                     quote = Some(b);
-                    continue;
+                    if !self.string {
+                        continue;
+                    }
                 }
                 b'[' => depth += 1,
                 b']' if depth == 0 => {
@@ -390,6 +405,10 @@ impl<'a> Reader<'a> {
         Ok(match subscript {
             Some(subscript) => {
                 let key = if live {
+                    let subscript = match self.string {
+                        true => self.variables.expand(name, &subscript)?,
+                        false => subscript,
+                    };
                     self.variables.key(name, &subscript)?
                 } else {
                     None
@@ -435,7 +454,7 @@ impl<'a> Reader<'a> {
         if self.depth == MAX_DEPTH {
             return self.fail("expression recursion level exceeded");
         }
-        evaluate_at(text, &[], self.variables, self.depth + 1)
+        evaluate_at(text, None, self.variables, self.depth + 1)
     }
 
     fn number(&mut self) -> Value {

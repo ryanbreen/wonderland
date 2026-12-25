@@ -7,12 +7,51 @@ use std::ops::Range;
 pub const HIDE: u8 = 1;
 pub const SHOW: u8 = 2;
 
+/// The text of a cell. A key makes every cell of the line again, and most of
+/// them have one short character.
+#[derive(Clone, Debug)]
+enum Text {
+    Short([u8; 6], u8),
+    Long(Vec<u8>),
+}
+
+impl Text {
+    fn new(text: &[u8]) -> Self {
+        let mut short = [0; 6];
+        match short.get_mut(..text.len()) {
+            Some(own) => {
+                own.copy_from_slice(text);
+                Self::Short(short, text.len() as u8)
+            }
+            None => Self::Long(text.to_vec()),
+        }
+    }
+
+    fn bytes(&self) -> &[u8] {
+        match self {
+            Self::Short(text, len) => &text[..usize::from(*len)],
+            Self::Long(text) => text,
+        }
+    }
+
+    fn add(&mut self, more: &[u8]) {
+        *self = Self::new(&[self.bytes(), more].concat());
+    }
+}
+
 /// One place of the screen, or two for a wide character.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 struct Cell {
-    text: Vec<u8>,
+    text: Text,
     width: usize,
     marked: bool,
+}
+
+impl PartialEq for Cell {
+    fn eq(&self, other: &Self) -> bool {
+        (self.width, self.marked, self.text.bytes())
+            == (other.width, other.marked, other.text.bytes())
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -71,17 +110,16 @@ impl Layout {
             // It joins the character before it.
             let last = self.rows.last_mut().and_then(|row| row.cells.last_mut());
             if let Some(cell) = last {
-                cell.text.extend(text);
+                cell.text.add(text);
                 return;
             }
         }
         if self.column + width > self.columns {
             self.next(true);
         }
-        let text = text.to_vec();
         if let Some(row) = self.rows.last_mut() {
             row.cells.push(Cell {
-                text,
+                text: Text::new(text),
                 width,
                 marked,
             });
@@ -128,7 +166,7 @@ impl Layout {
                 rest = &rest[len..];
                 let last = self.rows.last_mut().and_then(|row| row.cells.last_mut());
                 match last {
-                    Some(cell) => cell.text.extend(text),
+                    Some(cell) => cell.text.add(&text),
                     None => before.extend(text),
                 }
                 continue;
@@ -154,7 +192,7 @@ impl Layout {
             // Only hidden text: a cell without room has it.
             if let Some(row) = self.rows.last_mut() {
                 row.cells.push(Cell {
-                    text: before,
+                    text: Text::new(&before),
                     width: 0,
                     marked: false,
                 });
@@ -177,6 +215,11 @@ impl Layout {
                 found = Some(self.place());
             }
             let near = &line[offset..line.len().min(offset + 4)];
+            if let (b' '..=b'~', false) = (near[0], mark.contains(&offset)) {
+                self.put(&near[..1], 1, false);
+                offset += 1;
+                continue;
+            }
             let (c, text) = if shape.bytewise {
                 let b = near[0];
                 (if b < 128 { b.into() } else { '\u{fffd}' }, &near[..1])
@@ -322,7 +365,7 @@ impl Screen {
             self.prompt = prompt.to_vec();
             if let Some(first) = self.shown.first_mut() {
                 let blank = Cell {
-                    text: Vec::new(),
+                    text: Text::new(b""),
                     width: 1,
                     marked: false,
                 };
@@ -367,7 +410,7 @@ impl Screen {
                         marked = cell.marked;
                         out.extend(self.color(marked));
                     }
-                    out.extend(&cell.text);
+                    out.extend(cell.text.bytes());
                 }
                 if marked {
                     out.extend(self.color(false));
@@ -431,7 +474,7 @@ impl Screen {
         let all = layout.rows.pop().unwrap_or_default().cells;
         let total: usize = all.iter().map(|cell| cell.width).sum();
         let sign = |text: &[u8]| Cell {
-            text: text.to_vec(),
+            text: Text::new(text),
             width: 1,
             marked: false,
         };
@@ -466,7 +509,7 @@ impl Screen {
                     let mut at = 0;
                     for cell in &row.cells {
                         if at >= from && at < to {
-                            out.extend(&cell.text);
+                            out.extend(cell.text.bytes());
                         }
                         at += cell.width;
                     }
@@ -475,7 +518,7 @@ impl Screen {
             if same < row.cells.len() || same < shown.cells.len() {
                 back(self.cursor.1, before, &row, out);
                 for cell in &row.cells[same..] {
-                    out.extend(&cell.text);
+                    out.extend(cell.text.bytes());
                 }
                 let gone = shown.width().saturating_sub(row.width());
                 out.extend(std::iter::repeat_n(b' ', gone));

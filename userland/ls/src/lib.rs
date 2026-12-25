@@ -319,6 +319,8 @@ struct Listing<'a> {
     colors: bu_color::Stream<'a>,
     all_colors: &'a bu_color::Colors,
     status: u8,
+    /// Messages that wait for what goes before them.
+    errors: Vec<String>,
     position: usize,
     names: Vec<usize>,
     directories: Vec<usize>,
@@ -334,15 +336,19 @@ struct Listing<'a> {
 
 impl Listing<'_> {
     fn fail(&mut self, what: &str, path: &Path, error: &io::Error, status: u8) {
+        let (path, error) = (bu_quote::diagnostic(path), bu_diag::file_error(error));
         self.status = self.status.max(status);
-        self.diag.error(
-            format_args!(
-                "cannot {what} {}: {}",
-                bu_quote::diagnostic(path),
-                bu_diag::file_error(error)
-            ),
-            status,
-        );
+        self.errors.push(format!("cannot {what} {path}: {error}"));
+    }
+    /// Write the messages so far, after all that was listed before them.
+    fn report(&mut self, out: &mut impl Write) -> io::Result<()> {
+        if !self.errors.is_empty() {
+            out.flush()?;
+        }
+        for error in self.errors.drain(..) {
+            self.diag.error(error, self.status);
+        }
+        Ok(())
     }
     fn open(&mut self, dir: &Path, operand: bool) -> Option<File> {
         fs::OpenOptions::new()
@@ -400,6 +406,7 @@ impl Listing<'_> {
                 Err(e) => self.fail("access", p, &e, 2),
             }
         }
+        self.report(out)?;
         let mut separate = !files.is_empty();
         let files = self.o.sort_entries(&self.collation, files);
         let dirs = self.o.sort_entries(&self.collation, dirs);
@@ -424,6 +431,7 @@ impl Listing<'_> {
                 }
             };
             let Some(open) = self.open(&dir, operand) else {
+                self.report(out)?;
                 continue;
             };
             if self.o.recurse {
@@ -431,20 +439,17 @@ impl Listing<'_> {
                 if let Ok(id) = id {
                     if !active.insert(id) {
                         self.status = 2;
-                        self.diag.error(
-                            format_args!(
-                                "{}: not listing already-listed directory",
-                                bu_quote::diagnostic(&dir)
-                            ),
-                            2,
-                        );
+                        let name = bu_quote::Style::ShellEscape;
+                        let name = name.quote_heading(dir.as_os_str().as_bytes());
+                        let name = String::from_utf8_lossy(&name);
+                        let text = format!("{name}: not listing already-listed directory");
+                        self.errors.push(text);
+                        self.report(out)?;
                         continue;
                     }
                     stack.push(Step::Leave(id));
                 }
             }
-            let (names, _open) = self.names(&dir, open);
-            let entries = self.entries(&dir, &names);
             if headers {
                 if separate {
                     self.position += 1;
@@ -467,6 +472,9 @@ impl Listing<'_> {
                 self.position += name.len() + 2;
             }
             separate = true;
+            let (names, _open) = self.names(&dir, open);
+            let entries = self.entries(&dir, &names);
+            self.report(out)?;
             self.render(&entries, &[], Some(&dir), out)?;
             if self.o.recurse {
                 let inner = entries.iter().rev();
@@ -477,6 +485,9 @@ impl Listing<'_> {
                 );
             }
         }
+        let mut last = Vec::new();
+        self.colors.finish(&mut last);
+        out.write_all(&last)?;
         if self.o.dired {
             for (tag, offsets) in [("DIRED", &self.names), ("SUBDIRED", &self.directories)] {
                 if !offsets.is_empty() {
@@ -570,6 +581,9 @@ pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsStr
         diag.error("unparsable value for LS_COLORS environment variable", 1);
         o.color = false;
     }
+    if o.color {
+        o.tab = 0;
+    }
     let colors = colors.unwrap_or_else(|_| bu_color::Colors::parse("").unwrap());
     let has_color = |key| o.color && colors.is_set(key);
     let (orphan_color, missing_color) = (has_color("or"), has_color("mi"));
@@ -601,6 +615,7 @@ pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsStr
         colors: colors.stream(o.color),
         all_colors: &colors,
         status: 0,
+        errors: vec![],
         position: 0,
         names: vec![],
         directories: vec![],
@@ -611,7 +626,10 @@ pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsStr
         } else {
             OsString::new()
         },
-        check_links: o.color && colors.link_target() || orphan_color || missing_color,
+        // The original looks at the target for its color only if these can matter.
+        check_links: has_color("ex") && colors.link_target()
+            || orphan_color
+            || missing_color && o.format == Format::Long,
         link_target: colors.link_target(),
         orphan_color,
         missing_color,

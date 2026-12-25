@@ -51,6 +51,12 @@ and without any of them, each byte is one, and those outside ASCII are in no cla
 have no case.
 Otherwise text is UTF-8, also under a name that the original does not find
 installed and reads as C.
+.TP
+.BR LC_ALL ", " LC_COLLATE ", " LANG
+The first one that is not empty names the locale whose sequence says what is in a range
+such as [a\-c], as
+.BR grep (1)
+says.
 .SH LIMITS
 A search with a back-reference ends with an error when one pattern space takes more
 than 50 million steps, as pattern spaces of many thousand characters can. The original
@@ -62,7 +68,10 @@ that matches nothing matches between characters, and not inside one as in the
 original.
 .PP
 A range with an end outside ASCII, such as one from a-grave to u-umlaut, goes by
-the numbers of the characters. The original refuses it in C.UTF-8.
+the numbers of the characters in C.UTF-8. The original refuses it there.
+.PP
+An equivalence class such as [[=a=]] has its one character alone. In the locale of a
+language, the original also takes that letter in the other case and with accents.
 .PP
 \eb, \eB, \e<, and \e> take no operator such as *. The original accepts one in a
 basic expression, and then finds nothing.

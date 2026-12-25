@@ -8,7 +8,7 @@ use crate::{
     parser::{is_name, Parser},
     shell::{Flow, Shell, Unwind, Value, Variable},
     toggles::Toggle,
-    variables::{split_reference, Item, Key, Letters, Place},
+    variables::{outside, split_reference, Item, Key, Letters, Own, Place, CIRCULAR},
 };
 
 /// What the letters ask for.
@@ -249,7 +249,7 @@ fn settle(shell: &mut Shell, valid: bool) -> Flow<i32> {
 /// List the variables that have one of the attributes.
 fn list(shell: &mut Shell, wanted: &Wanted, command: &str) -> Flow<i32> {
     let letters: Vec<_> = wanted.on.iter().filter(|b| !b"pgI".contains(b)).collect();
-    let mut names: Vec<_> = shell.variables.keys().cloned().collect();
+    let mut names: Vec<_> = shell.names().cloned().collect();
     names.sort_unstable();
     let mut text = Vec::new();
     for name in names {
@@ -303,6 +303,7 @@ fn functions(shell: &mut Shell, wanted: &Wanted, names: &[Bytes]) -> Flow<i32> {
     let attributes = |b: &u8| b"rtx".contains(b);
     let changes = wanted.on.iter().any(attributes) || wanted.off.iter().any(attributes);
     let only_names = wanted.has(b'F');
+    let places = shell.toggles.is(Toggle::ExtDebug);
     let line = |name: &[u8], function: &crate::shell::Function| {
         let letters = [
             (function.readonly, 'r'),
@@ -365,6 +366,12 @@ fn functions(shell: &mut Shell, wanted: &Wanted, names: &[Bytes]) -> Flow<i32> {
             ] {
                 *flag = (*flag || wanted.has(letter)) && !wanted.drops(letter);
             }
+        } else if only_names && wanted.has(b'p') {
+            text.extend(line(name, function));
+        } else if only_names && places {
+            let line = function.line.to_string();
+            let place = [&name[..], line.as_bytes(), &function.file];
+            text.extend([&place.join(&b' ')[..], b"\n"].concat());
         } else if only_names {
             text.extend([&name[..], b"\n"].concat());
         } else {
@@ -499,7 +506,7 @@ fn apply(shell: &mut Shell, wanted: &Wanted, word: &[u8]) -> Flow<bool> {
 }
 
 /// Whether a value can be the target of a name reference.
-fn refers(shell: &Shell, wanted: &Wanted, operand: &Operand) -> bool {
+fn refers(shell: &mut Shell, wanted: &Wanted, operand: &Operand) -> bool {
     let own;
     let target = match &operand.value {
         Given::Text(text) => text,
@@ -526,6 +533,12 @@ fn refers(shell: &Shell, wanted: &Wanted, operand: &Operand) -> bool {
         return false;
     };
     if name == operand.name {
+        if wanted.local {
+            let subject = [wanted.command.as_bytes(), b": warning: ", name].concat();
+            shell.error_about(&subject, CIRCULAR);
+            shell.start_outside(name);
+            return true;
+        }
         let reason = "nameref variable self references not allowed";
         wanted.says(shell, name, reason);
         return false;
@@ -591,19 +604,28 @@ pub fn unset(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         let mut subscript = subscript.map(<[u8]>::to_vec);
         let mut name = name.to_vec();
         if !wanted.has(b'n') {
-            let (target, own) = shell.follow(&name);
-            name = target;
-            subscript = subscript.or(own);
+            // A reference to the same name goes, and not what it is to.
+            if subscript.is_some() || !shell.refers_outside(&name) {
+                let (target, own) = shell.follow(&name);
+                name = target;
+                subscript = own.or(subscript);
+            }
         }
         let Some(variable) = shell.variables.get(&name) else {
             if !wanted.has(b'v') && !wanted.has(b'n') && subscript.is_none() {
                 valid &= unset_function(shell, word);
             }
+            shell.notice(&name);
             continue;
         };
         if variable.readonly {
-            let subject = [b"unset: ", &name[..]].concat();
+            let subject = [&args[0][..], b": ", &name].concat();
             shell.error_about(&subject, "cannot unset: readonly variable");
+            valid = false;
+            continue;
+        }
+        if variable.own.is_some_and(|own| own.is_fixed().1) {
+            shell.error_about(&[&args[0][..], b": ", &name].concat(), "cannot unset");
             valid = false;
             continue;
         }
@@ -611,6 +633,10 @@ pub fn unset(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
             shell.remove_variable(&name);
             continue;
         };
+        if let Some(Own::Directories | Own::Aliases | Own::Commands) = variable.own {
+            // Only `popd`, `unalias`, and `hash -d` take something away.
+            continue;
+        }
         let is_array = variable.is_array();
         let every = matches!(&subscript[..], b"@" | b"*");
         if every && is_array && !shell.is_map(&name) {
@@ -622,7 +648,7 @@ pub fn unset(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
             let index = if every {
                 None
             } else {
-                let subscript = shell.subscript_text(&name, &subscript)?;
+                let subscript = shell.given_subscript(&name, &subscript)?;
                 Some(shell.evaluate_text(&subscript, b"")?)
             };
             if index == Some(0) {
@@ -634,7 +660,7 @@ pub fn unset(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
             }
             continue;
         }
-        let subscript = shell.subscript_text(&name, &subscript)?;
+        let subscript = shell.given_subscript(&name, &subscript)?;
         let key = if shell.is_map(&name) {
             shell.key(&name, &subscript)?
         } else {
@@ -703,6 +729,12 @@ impl Shell {
             self.error_about(&subject, "readonly variable");
             return false;
         }
+        let own = old.as_ref().and_then(|variable| variable.own);
+        if own.is_some_and(|own| own.is_fixed().0) {
+            let subject = [command.as_bytes(), b": ", name].concat();
+            self.error_about(&subject, "variable may not be assigned value");
+            return false;
+        }
         // In `x=1 local x` the name keeps that value, and what the caller gets
         // back is the variable from before the assignment.
         let frame = &mut self.frames[depth];
@@ -731,27 +763,91 @@ impl Shell {
                 export: variable.export,
                 ..Variable::default()
             };
+            self.notice(name);
         }
         true
     }
 
-    /// Do something with the variable that is outside every function.
-    fn at_global<T>(&mut self, name: &[u8], run: impl FnOnce(&mut Self) -> T) -> T {
-        let place = self.frames.iter().enumerate().find_map(|(i, frame)| {
+    /// Where the variable is that is outside every function, if a local one
+    /// hides it: the frame, and the place in its list.
+    fn hidden(&self, name: &[u8]) -> Option<(usize, usize)> {
+        self.frames.iter().enumerate().find_map(|(i, frame)| {
             let entry = frame.outer.iter().position(|(known, _)| known == name)?;
             Some((i, entry))
-        });
-        let Some((frame, entry)) = place else {
+        })
+    }
+
+    /// `local -n name=name` refers to the variable outside every function,
+    /// which needs another name for as long as the function runs.
+    fn start_outside(&mut self, name: &[u8]) {
+        if self.is_outside(name) {
+            return;
+        }
+        if let Some((frame, entry)) = self.hidden(name) {
+            if let Some(variable) = self.frames[frame].outer[entry].1.take() {
+                self.variables.insert(outside(name), variable);
+            }
+            if let Some(frame) = self.frames.last_mut() {
+                frame.outside.push(name.to_vec());
+            }
+        }
+    }
+
+    /// Whether the variable outside every function goes by another name now.
+    pub fn is_outside(&self, name: &[u8]) -> bool {
+        let mut names = self.frames.iter().flat_map(|frame| &frame.outside);
+        names.any(|own| own == name)
+    }
+
+    /// Whether a variable is a reference to the one of the same name that is
+    /// outside every function.
+    fn refers_outside(&self, name: &[u8]) -> bool {
+        let variable = self.variables.get(name).filter(|v| v.reference);
+        let target = variable.and_then(Variable::text);
+        let target = target.and_then(|text| split_reference(text));
+        target.is_some_and(|(target, _)| target == name) && self.is_outside(name)
+    }
+
+    /// Put these variables back when the function ends.
+    pub fn end_outside(&mut self) {
+        let names = self
+            .frames
+            .last_mut()
+            .map(|f| std::mem::take(&mut f.outside));
+        for name in names.unwrap_or_default() {
+            let variable = self.variables.remove(&outside(&name));
+            if let Some((frame, entry)) = self.hidden(&name) {
+                self.frames[frame].outer[entry].1 = variable;
+            }
+        }
+    }
+
+    /// Do something with the variable that is outside every function.
+    fn at_global<T>(&mut self, name: &[u8], run: impl FnOnce(&mut Self) -> T) -> T {
+        let Some((frame, entry)) = self.hidden(name) else {
             return run(self);
         };
+        let moved = self.is_outside(name);
+        if moved {
+            self.frames[frame].outer[entry].1 = self.variables.remove(&outside(name));
+        }
         let inner = self.variables.remove(name);
         if let Some(outer) = self.frames[frame].outer[entry].1.take() {
             self.variables.insert(name.to_vec(), outer);
         }
         let result = run(self);
-        self.frames[frame].outer[entry].1 = self.variables.remove(name);
+        let global = self.variables.remove(name);
+        match global {
+            Some(global) if moved => {
+                self.variables.insert(outside(name), global);
+            }
+            global => self.frames[frame].outer[entry].1 = global,
+        }
         if let Some(inner) = inner {
             self.variables.insert(name.to_vec(), inner);
+        }
+        if name == b"GLOBIGNORE" {
+            self.notice(name);
         }
         result
     }

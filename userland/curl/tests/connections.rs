@@ -1,16 +1,19 @@
 //! Connections the suite's sandbox has no peer for: IPv6 loopback, Unix
 //! sockets, and uploads that fill every buffer on the way.
 use bu_http::h2::{self, hpack, Frame};
+use bu_http3::server::Server;
 use std::{
-    io::{BufRead, BufReader, Read, Write},
+    io::{self, BufRead, BufReader, Read, Write},
     net::{Ipv4Addr, Ipv6Addr, TcpListener, TcpStream},
     os::unix::net::UnixListener,
     process::{Command, Output, Stdio},
     sync::{
         atomic::{AtomicUsize, Ordering::Relaxed},
+        mpsc::Receiver,
         Arc, Barrier,
     },
     thread::{self, JoinHandle},
+    time::Duration,
 };
 
 fn curl(args: &[&str]) -> Output {
@@ -285,22 +288,31 @@ fn a_slow_server_gets_every_request() {
     peer.join().unwrap();
 }
 
-/// The server has its reply before the body, and reads nothing more.
+/// The server ends its reply, and takes the rest of the body a while later.
 #[test]
-fn a_reply_ends_an_upload() {
-    let (leave, wait) = std::sync::mpsc::channel::<()>();
+fn a_reply_does_not_end_an_upload() {
     let (url, peer) = serve(move |mut stream| {
         header(&mut stream);
         let mut out = Vec::new();
-        h2::frame(&mut out, h2::DATA, h2::END, 1, b"enough");
+        h2::frame(&mut out, h2::DATA, h2::END, 1, b"early");
         stream.write_all(&out).unwrap();
-        let _ = wait.recv();
+        thread::sleep(Duration::from_secs(6));
+        let mut count = 0;
+        loop {
+            let next = Frame::read(&mut stream).unwrap();
+            if next.kind == h2::DATA {
+                count += next.payload.len();
+                if next.flags & h2::END != 0 {
+                    break;
+                }
+            }
+        }
+        assert_eq!(count, LARGE);
     });
-    let done = upload("enough", &vec![7; LARGE], &url);
-    assert_eq!(done.stdout, b"enough", "{done:?}");
-    assert_eq!(done.status.code(), Some(0));
-    drop(leave);
+    let done = upload("early", &vec![7; LARGE], &url);
     peer.join().unwrap();
+    assert_eq!(done.stdout, b"early", "{done:?}");
+    assert_eq!(done.status.code(), Some(0));
 }
 
 /// The same over HTTP/1.1. The request after it needs another connection, as
@@ -537,4 +549,214 @@ fn a_refusal_leaves_its_connection() {
     assert!(rows[0][2].parse::<usize>().unwrap() < LARGE, "{text}");
     assert_eq!(rows[1], ["413", "0", "0"], "{text}");
     peer.join().unwrap();
+}
+
+/// The way of a server over QUIC to its first client.
+struct Line(std::net::UdpSocket, Option<std::net::SocketAddr>);
+impl bu_quic::Wire for Line {
+    fn send(&mut self, datagram: &[u8]) -> io::Result<()> {
+        let client = self.1.ok_or(io::ErrorKind::NotConnected)?;
+        self.0.send_to(datagram, client).map(|_| ())
+    }
+    fn receive(&mut self, buffer: &mut [u8], wait: Duration) -> io::Result<Option<usize>> {
+        let wait = wait.clamp(Duration::from_millis(1), Duration::from_secs(20));
+        self.0.set_read_timeout(Some(wait))?;
+        match self.0.recv_from(buffer) {
+            Ok((count, from)) => {
+                self.1 = Some(from);
+                Ok(Some(count))
+            }
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                ) =>
+            {
+                Ok(None)
+            }
+            Err(e) => Err(e),
+        }
+    }
+}
+/// A server for one upload: its URL, the options for it, the body that came,
+/// and word of the first part of it.
+fn taker(
+    version: u8,
+) -> (
+    String,
+    &'static [&'static str],
+    JoinHandle<Vec<u8>>,
+    Receiver<()>,
+) {
+    let (told, first) = std::sync::mpsc::channel();
+    // Take parts until there are no more, and tell of the first one.
+    let gather = move |next: &mut dyn FnMut() -> Option<Vec<u8>>| {
+        let mut body = Vec::new();
+        while let Some(part) = next() {
+            body.extend(part);
+            if body.windows(3).any(|own| own == b"one") {
+                let _ = told.send(());
+            }
+        }
+        body
+    };
+    if version == 3 {
+        let socket = std::net::UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let url = format!("https://{}/", socket.local_addr().unwrap());
+        let peer = thread::spawn(move || {
+            let mut site = bu_tls::fixture::Site::default();
+            site.protocols = &[bu_http3::NAME];
+            let greeting = bu_quic::server::Greeting::Accept;
+            let mut server = Server::accept(Line(socket, None), &site, greeting).unwrap();
+            server.settle(&[]);
+            let id = server.start().unwrap();
+            let body = gather(&mut || loop {
+                let mut part = Vec::new();
+                let read = server.end.connection.read(id, &mut part);
+                if !part.is_empty() {
+                    return Some(part);
+                }
+                if read == bu_quic::Read::End {
+                    return None;
+                }
+                server.end.pump(Duration::from_secs(1)).unwrap();
+            });
+            server.header(id, &[(":status", "200")]);
+            server.body(id, b"ok\n").unwrap();
+            server.finish(id);
+            server.linger();
+            body
+        });
+        return (url, &["-k", "--http3-only"], peer, first);
+    }
+    if version == 2 {
+        let (send, body) = std::sync::mpsc::channel();
+        let (url, peer) = serve(move |mut stream| {
+            let mut ended = false;
+            let body = gather(&mut || loop {
+                if ended {
+                    return None;
+                }
+                let next = Frame::read(&mut stream).unwrap();
+                if next.kind == h2::DATA {
+                    ended = next.flags & h2::END != 0;
+                    return Some(next.payload);
+                }
+            });
+            header(&mut stream);
+            let mut out = Vec::new();
+            h2::frame(&mut out, h2::DATA, h2::END, 1, b"ok\n");
+            stream.write_all(&out).unwrap();
+            send.send(body).unwrap();
+            let _ = stream.read_to_end(&mut Vec::new());
+        });
+        let peer = thread::spawn(move || {
+            peer.join().unwrap();
+            body.recv().unwrap()
+        });
+        return (url, &["--http2-prior-knowledge"], peer, first);
+    }
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let url = format!("http://{}/", listener.local_addr().unwrap());
+    let peer = thread::spawn(move || {
+        let mut stream = BufReader::new(listener.accept().unwrap().0);
+        let mut line = String::new();
+        while line != "\r\n" {
+            line.clear();
+            stream.read_line(&mut line).unwrap();
+        }
+        let body = gather(&mut || {
+            let mut size = String::new();
+            stream.read_line(&mut size).unwrap();
+            let size = usize::from_str_radix(size.trim_end(), 16).unwrap();
+            let mut part = vec![0; size + 2];
+            stream.read_exact(&mut part).unwrap();
+            part.truncate(size);
+            (size > 0).then_some(part)
+        });
+        let reply = b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nok\n";
+        stream.get_mut().write_all(reply).unwrap();
+        body
+    });
+    (url, &["-H", "Expect:"], peer, first)
+}
+
+/// A mail server that tells of the first part of a mail, and gives all of it.
+fn mailbox() -> (String, JoinHandle<Vec<u8>>, Receiver<()>) {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let url = format!("smtp://{}/own", listener.local_addr().unwrap());
+    let (told, first) = std::sync::mpsc::channel();
+    let peer = thread::spawn(move || {
+        let mut stream = BufReader::new(listener.accept().unwrap().0);
+        stream.get_mut().write_all(b"220 own\r\n").unwrap();
+        let mut line = Vec::new();
+        while !line.starts_with(b"DATA") {
+            line.clear();
+            stream.read_until(b'\n', &mut line).unwrap();
+            let reply = if line.starts_with(b"DATA") { 354 } else { 250 };
+            let reply = format!("{reply} own\r\n");
+            stream.get_mut().write_all(reply.as_bytes()).unwrap();
+        }
+        let mut mail = Vec::new();
+        while !mail.ends_with(b"\r\n.\r\n") {
+            let mut byte = [0];
+            stream.read_exact(&mut byte).unwrap();
+            mail.push(byte[0]);
+            if mail == b"one" {
+                told.send(()).unwrap();
+            }
+        }
+        stream.get_mut().write_all(b"250 own\r\n").unwrap();
+        mail
+    });
+    (url, peer, first)
+}
+/// The second part of a mail begins with a dot that ends no line of its own.
+#[test]
+fn a_mail_goes_out_as_it_comes() {
+    let (url, peer, first) = mailbox();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_curl"))
+        .args(["-q", "-sS", "-m", "20", "-T", "-", "--mail-from", "a@b"])
+        .args(["--mail-rcpt", "c@d", &url])
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = child.stdin.take().unwrap();
+    input.write_all(b"one").unwrap();
+    assert!(first.recv_timeout(Duration::from_secs(10)).is_ok());
+    input.write_all(b"\r\n").unwrap();
+    thread::sleep(Duration::from_millis(100));
+    input.write_all(b".two").unwrap();
+    drop(input);
+    assert!(child.wait().unwrap().success());
+    assert_eq!(peer.join().unwrap(), b"one\r\n..two\r\n.\r\n");
+}
+
+/// The second part is there only once the server has the first.
+#[test]
+fn an_upload_goes_out_as_it_comes() {
+    for version in 1..=3 {
+        let (url, own, peer, first) = taker(version);
+        let mut child = Command::new(env!("CARGO_BIN_EXE_curl"))
+            .args(["-q", "-sS", "-m", "20", "-T", "-", &url])
+            .args(own)
+            .env_remove("http_proxy")
+            .env_remove("all_proxy")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut input = child.stdin.take().unwrap();
+        input.write_all(b"one").unwrap();
+        let came = first.recv_timeout(Duration::from_secs(10));
+        assert!(came.is_ok(), "HTTP/{version}");
+        input.write_all(&vec![b'x'; 1 << 20]).unwrap();
+        drop(input);
+        let done = child.wait_with_output().unwrap();
+        assert_eq!(done.status.code(), Some(0), "HTTP/{version}: {done:?}");
+        assert_eq!(done.stdout, b"ok\n");
+        let body = peer.join().unwrap();
+        let count = body.iter().filter(|&&b| b == b'x').count();
+        assert!(count >= 1 << 20 && body.windows(3).any(|own| own == b"one"));
+    }
 }

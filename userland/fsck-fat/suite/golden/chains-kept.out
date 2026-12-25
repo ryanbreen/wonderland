@@ -1,0 +1,24 @@
+fsck.fat 4.2 (2021-01-31)
+/LOOP.TXT
+  Circular cluster chain. Truncating to 3 clusters.
+/SHORT.TXT
+  File size is 3000 bytes, cluster chain length is 1024 bytes.
+  Truncating file to 1024 bytes.
+/BEYOND.TXT
+  Start cluster beyond limit (999 > 69). Truncating file.
+/BEYOND.TXT
+  File size is 900 bytes, cluster chain length is 0 bytes.
+  Truncating file to 0 bytes.
+Reclaimed 3 unused clusters (1536 bytes) in 1 chain.
+Dirty bit is set. Fs was not properly unmounted and some data may be corrupt.
+1) Remove dirty bit
+2) No action
+[12?q]? 1
+
+*** Filesystem was changed ***
+The changes have not yet been written, you can still choose to leave the
+filesystem unmodified:
+1) Write changes
+2) Leave filesystem unchanged
+[12?q]? 1
+disk: 4 files, 8/68 clusters

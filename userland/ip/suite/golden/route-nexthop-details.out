@@ -1,0 +1,7 @@
+unicast 127.5.0.0/24 dev test0 proto kernel scope link src 127.5.0.1 
+unicast 127.9.0.0/16 nhid 1 via 127.5.0.3 dev test0 proto boot scope global 
+	nh_info id 1 via 127.5.0.3 dev test0 scope link proto unspec 
+unicast 127.10.0.0/16 nhid 3 proto static scope global metric 7 
+	nh_info id 3 group 1,2/2,5 scope global proto unspec 
+	nexthop via 127.5.0.3 dev test0 weight 2 
+	nexthop via 127.5.0.4 dev test0 weight 5 

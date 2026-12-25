@@ -4,7 +4,7 @@ use crate::args::*;
 use crate::link::{hexadecimal, pad, Filter, Link};
 use crate::names::Set;
 use crate::out::{Json, Paint};
-use crate::{usage, Ip};
+use crate::{help, Ip};
 use bu_netcfg::kernel::{word, Attrs, Message, Request, CREATE, DUMP, EXCLUSIVE, REPLACE};
 use bu_netcfg::{invalid, Result};
 use std::collections::BTreeSet;
@@ -50,7 +50,7 @@ struct Neighbour<'a> {
 impl<'a> Neighbour<'a> {
     fn parse(m: &'a Message) -> Result<Self> {
         let b = &m.body;
-        if m.kind != NEW && m.kind != DELETE || b.len() < HEADER {
+        if b.len() < HEADER {
             return Err(invalid());
         }
         Ok(Self {
@@ -126,7 +126,7 @@ impl Ip<'_> {
         } else if is("flush") {
             self.neighbour_flush(words)
         } else if is("help") {
-            Err(usage())
+            Err(help::of(help::Object::Neighbour))
         } else {
             Err(unknown(command, "neigh"))
         }
@@ -158,7 +158,7 @@ impl Ip<'_> {
                     let n = self.byte(Set::Protocol, word, "invalid \"protocol\"\n")?;
                     wanted.protocol = Some(n).filter(|&n| n != 0)
                 }
-                b"help" => return Err(usage()),
+                b"help" => return Err(help::of(help::Object::Neighbour)),
                 _ => {
                     let word = if key == b"to" { words.value()? } else { key };
                     wanted.to = Some(Prefix::parse(word, family)?)
@@ -213,13 +213,21 @@ impl Ip<'_> {
     fn neighbour_row(&mut self, m: &Message, with_device: bool) -> Result<()> {
         let n = Neighbour::parse(m)?;
         let mut row = self.out.row();
+        match m.kind {
+            DELETE => row.text("Deleted "),
+            // The kernel asks for one that it has no entry of.
+            GET => row.text("miss "),
+            _ => (),
+        }
         let to = self.address_text(n.to());
         let name = self.link_name(n.index)?;
         let kind = Self::paint(n.to());
         let hardware = n.attrs.get(HARDWARE).map(hexadecimal);
         if self.opt.brief {
-            row.paint(kind, pad(&to, 40));
-            row.put("dst", to);
+            if !to.is_empty() {
+                row.paint(kind, pad(&to, 40));
+                row.put("dst", to)
+            }
             if with_device {
                 row.paint(Some(Paint::Name), pad(&name, 17));
                 row.put("dev", name)
@@ -230,8 +238,11 @@ impl Ip<'_> {
             }
             return self.out.emit(self.w, row);
         }
-        row.paint(kind, [&to[..], b" "].concat());
-        row.put("dst", to);
+        // An entry of a bridge has no address but the hardware's.
+        if !to.is_empty() {
+            row.paint(kind, [&to[..], b" "].concat());
+            row.put("dst", to)
+        }
         if with_device {
             row.text("dev ");
             row.paint(Some(Paint::Name), [&name[..], b" "].concat());
@@ -284,6 +295,13 @@ impl Ip<'_> {
             row.word("protocol", "proto", &name)
         }
         self.out.emit(self.w, row)
+    }
+    pub fn neighbour_event(&mut self, m: &Message) -> Result<()> {
+        self.neighbour_row(m, true)
+    }
+    /// The same of the one device that ip monitor watches.
+    pub fn neighbour_event_here(&mut self, m: &Message) -> Result<()> {
+        self.neighbour_row(m, false)
     }
     fn neighbour_flush(&mut self, mut words: Words) -> Result<()> {
         if words.0.is_empty() {
@@ -366,7 +384,7 @@ impl Ip<'_> {
                     protocol = Some(self.byte(Set::Protocol, word, why)?)
                 }
                 b"dev" => dev = Some(words.value()?),
-                b"help" => return Err(usage()),
+                b"help" => return Err(help::of(help::Object::Neighbour)),
                 _ => {
                     let word = if key == b"to" { words.value()? } else { key };
                     if to.is_some() {
@@ -386,7 +404,12 @@ impl Ip<'_> {
             // Breenix deletes one through arp(7)'s ioctl, and adds none.
             let four: std::result::Result<[u8; 4], _> = to.bytes[..].try_into();
             return match four {
-                Ok(a) if kind == DELETE && bits == 0 => self.net.delete(a.into(), Some(dev)),
+                Ok(a) if kind == DELETE && bits == 0 => {
+                    self.net.delete_neighbor(&bu_netcfg::NeighborRequest {
+                        device: Some(dev),
+                        ..bu_netcfg::NeighborRequest::new(a.into(), 1)
+                    })
+                }
                 _ => Err(unsupported()),
             };
         }

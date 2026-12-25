@@ -212,3 +212,21 @@ fn checked(result: i32) -> io::Result<()> {
     }
     Ok(())
 }
+
+// SAFETY: the signature follows send(2).
+unsafe extern "C" {
+    fn send(fd: i32, buf: *const u8, len: usize, flags: i32) -> isize;
+}
+
+/// Send BYTES on a stream, the last of them as urgent data, which the other end
+/// can see before it reads what came earlier.
+pub fn send_urgent(fd: BorrowedFd<'_>, bytes: &[u8]) -> io::Result<()> {
+    const MSG_OOB: i32 = 1;
+    // SAFETY: the kernel reads the live bytes, within the length given.
+    let sent = unsafe { send(fd.as_raw_fd(), bytes.as_ptr(), bytes.len(), MSG_OOB) };
+    match usize::try_from(sent) {
+        Err(_) => Err(io::Error::last_os_error()),
+        Ok(count) if count < bytes.len() => Err(io::ErrorKind::WriteZero.into()),
+        Ok(_) => Ok(()),
+    }
+}

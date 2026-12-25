@@ -4,7 +4,7 @@ use crate::args::*;
 use crate::kinds;
 use crate::names::{self, Set};
 use crate::out::{Json, Paint, Row};
-use crate::{usage, Ip};
+use crate::{help, Ip};
 use bu_netcfg::kernel::{
     strerror, word, Attrs, Message, Netlink, Request, CREATE, DUMP, EXCLUSIVE, REPLACE,
 };
@@ -28,13 +28,14 @@ const MASTER: u16 = 10;
 pub const QUEUE: u16 = 13;
 pub const STATE: u16 = 16;
 pub const MODE: u16 = 17;
-const INFO: u16 = 18;
+pub const INFO: u16 = 18;
 const NAMESPACE_PID: u16 = 19;
 const ALIAS: u16 = 20;
 pub const STATS: u16 = 23;
 const FAMILIES: u16 = 26;
 pub const GROUP: u16 = 27;
 const NAMESPACE_FD: u16 = 28;
+const EVENT: u16 = 44;
 const MASK: u16 = 29;
 const TX_QUEUES: u16 = 31;
 const RX_QUEUES: u16 = 32;
@@ -49,8 +50,8 @@ const PERMANENT: u16 = 54;
 const PROTODOWN_REASON: u16 = 55;
 const PARENT_DEVICE: u16 = 56;
 // linkinfo attributes.
-const KIND: u16 = 1;
-const DATA: u16 = 2;
+pub const KIND: u16 = 1;
+pub const DATA: u16 = 2;
 const PORT_KIND: u16 = 4;
 const PORT_DATA: u16 = 5;
 
@@ -89,6 +90,16 @@ const STATES: [&str; 7] = [
     "UP",
 ];
 const MODES: [&str; 3] = ["DEFAULT", "DORMANT", "TESTING"];
+/// Why the kernel tells of a link that did not change.
+const EVENTS: [&str; 7] = [
+    "NONE",
+    "REBOOT",
+    "FEATURE CHANGE",
+    "BONDING FAILOVER",
+    "NOTIFY PEERS",
+    "RESEND IGMP",
+    "BONDING OPTION",
+];
 const GENERATION: [&str; 4] = ["eui64", "none", "stable_secret", "random"];
 /// Sizes a link reports with details: attribute, text, and JSON names.
 const SIZES: [(u16, &str, &str); 9] = [
@@ -163,7 +174,7 @@ impl Filter {
             b"master" => self.master = Some(ip.master(words)?),
             b"nomaster" => self.alone = true,
             b"type" => self.kind = Some(words.value()?.into()),
-            b"vrf" => self.master = Some(ip.vrf(words)?),
+            b"vrf" => self.master = Some(ip.vrf(words, NOT_VRF)?),
             _ => return Ok(false),
         }
         Ok(true)
@@ -210,6 +221,8 @@ fn name_attribute(name: &[u8]) -> u16 {
     }
 }
 
+const NOT_VRF: &str = "Not a valid VRF name\n";
+
 impl Ip<'_> {
     pub fn link(&mut self, mut words: Words) -> Result<()> {
         let command = words.next().unwrap_or(b"show");
@@ -227,7 +240,8 @@ impl Ip<'_> {
         } else if is("property") {
             self.link_property(words)
         } else if is("help") {
-            let text = words.next().and_then(kinds::help).ok_or_else(usage)?;
+            let text = words.next().and_then(kinds::help);
+            let text = text.ok_or_else(|| help::of(help::Object::Link))?;
             self.w.write_all(text.as_bytes())
         } else {
             Err(unknown(command, "link"))
@@ -304,9 +318,9 @@ impl Ip<'_> {
         Ok(Link::parse(&m)?.index)
     }
     /// The index of the VRF link that `vrf` names.
-    fn vrf(&mut self, words: &mut Words) -> Result<u32> {
+    pub fn vrf(&mut self, words: &mut Words, why: &str) -> Result<u32> {
         let name = words.value()?;
-        let bad = || wrong(name, "Not a valid VRF name\n");
+        let bad = || wrong(name, why);
         let m = self.find(name)?.ok_or_else(bad)?;
         let l = Link::parse(&m)?;
         let kind = l.attrs.nest(INFO)?.text(KIND);
@@ -347,7 +361,7 @@ impl Ip<'_> {
     pub fn links_matching(&mut self, filter: &Filter) -> Result<Vec<Message>> {
         let list = if let Some(name) = &filter.dev {
             let found = self.find(name)?;
-            vec![found.ok_or_else(|| say(&[b"Device \"", name, b"\" does not exist."], 1))?]
+            vec![found.ok_or_else(|| absent(name))?]
         } else if self.net.netlink() {
             let mut r = self.link_request(DUMP, 0);
             if let Some(m) = filter.master {
@@ -378,7 +392,7 @@ impl Ip<'_> {
         let mut filter = Filter::default();
         while let Some(key) = words.next() {
             if key == b"help" {
-                return Err(usage());
+                return Err(help::of(help::Object::Link));
             }
             if key != b"novf" && !filter.take(self, key, &mut words)? {
                 filter.device(key, &mut words)?
@@ -414,6 +428,41 @@ impl Ip<'_> {
         self.link_stats(&mut row, l)?;
         self.link_alternatives(&mut row, l)?;
         Ok(row)
+    }
+
+    /// The link that a message of ip monitor tells of. Fewer fields print than
+    /// in the list of links.
+    pub fn link_event(&mut self, m: &Message) -> Result<()> {
+        let l = Link::parse(m)?;
+        let mut row = self.out.row();
+        if m.kind == DELETE {
+            row.text("Deleted ")
+        }
+        let queue = l.attrs.0.iter().position(|a| a.0 == QUEUE);
+        let mut l = l;
+        if let Some(i) = queue {
+            l.attrs.0.remove(i);
+        }
+        self.link_heading(&mut row, &l, false)?;
+        if self.opt.brief {
+            return self.out.emit(self.w, row);
+        }
+        row.text(" ");
+        if let Some(n) = l.attrs.u32(EVENT).filter(|&n| n != 0) {
+            let name = match EVENTS.get(n as usize) {
+                Some(name) => name.to_string(),
+                None => n.to_string(),
+            };
+            row.text(format!("event {name} "))
+        }
+        row.text("\n");
+        self.link_hardware(&mut row, &l, false)?;
+        if let Some(alias) = l.attrs.text(ALIAS).filter(|_| self.opt.details) {
+            row.text("\n    alias ");
+            row.text(alias)
+        }
+        self.link_alternatives(&mut row, &l)?;
+        self.out.emit(self.w, row)
     }
 
     /// `NAME`, or `NAME@PARENT` for a link that has one.
@@ -543,11 +592,10 @@ impl Ip<'_> {
             None => format!("[{}]", l.kind),
         };
         row.put("link_type", kind.as_str());
-        row.text(format!("    link/{kind}"));
+        row.text(format!("    link/{kind} "));
         let address = l.attrs.get(ADDRESS);
         if let Some(a) = address {
             let text = hardware_text(l.kind, a);
-            row.text(" ");
             row.paint(Some(Paint::Mac), &text);
             row.put("address", text)
         }
@@ -561,6 +609,12 @@ impl Ip<'_> {
             }
             row.paint(Some(Paint::Mac), &text);
             row.put("broadcast", text)
+        }
+        if let Some(p) = l.attrs.get(PERMANENT).filter(|p| Some(*p) != address) {
+            let text = hardware_text(l.kind, p);
+            row.text(" permaddr ");
+            row.paint(Some(Paint::Mac), &text);
+            row.put("permaddr", text)
         }
         if l.attrs.u8(PROTODOWN).is_some_and(|on| on != 0) {
             row.put("proto_down", true);
@@ -576,12 +630,6 @@ impl Ip<'_> {
                 row.text(">");
                 row.put("proto_down_reason", Json::words(names))
             }
-        }
-        if let Some(p) = l.attrs.get(PERMANENT).filter(|p| Some(*p) != address) {
-            let text = hardware_text(l.kind, p);
-            row.text(" permaddr ");
-            row.paint(Some(Paint::Mac), &text);
-            row.put("permaddr", text)
         }
         if let Some(n) = l.attrs.u32(PARENT_NAMESPACE) {
             row.put("link_netnsid", n);
@@ -847,7 +895,7 @@ impl Ip<'_> {
             Some(b"add") => (NEW_PROPERTY, CREATE | EXCLUSIVE | 0x800),
             Some(b"del") => (DELETE_PROPERTY, 0),
             Some(_) => return Err(say(&[b"Operator required"], 255)),
-            None => return Err(usage()),
+            None => return Err(help::of(help::Object::Link)),
         };
         let (mut dev, mut names) = (None, vec![]);
         while let Some(key) = words.next() {
@@ -1142,7 +1190,7 @@ impl<'a> Changes<'a> {
                     self.attrs.push((PARENT_DEVICE, [name, b"\0"].concat()))
                 }
                 b"vrf" => {
-                    let index = ip.vrf(words)?;
+                    let index = ip.vrf(words, NOT_VRF)?;
                     self.attrs.push((MASTER, index.to_ne_bytes().into()))
                 }
                 b"link-netnsid" => {

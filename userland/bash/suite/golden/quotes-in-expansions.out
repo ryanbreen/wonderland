@@ -1,0 +1,10 @@
+a	b c
+d loc 'q'  A a
+b
+$'a\tb' $'c\nd' 'q' A 
+$'plain' $'no'
+}
+
+[x]
+$'a\tb' A
+extquote       	off

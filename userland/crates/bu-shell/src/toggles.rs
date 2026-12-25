@@ -10,9 +10,12 @@ use crate::{
 #[derive(Clone, Copy, PartialEq)]
 pub enum Toggle {
     AsciiRanges,
+    AutoCd,
     CdableVars,
+    CdSpell,
     /// The shell always checks the files that it remembers.
     CheckHash,
+    CheckJobs,
     CheckWinSize,
     CmdHist,
     Comments,
@@ -20,15 +23,22 @@ pub enum Toggle {
     DirSpell,
     DotGlob,
     ExecFail,
+    /// A subscript in an argument of `unset` and the like is as it stands.
+    ExpandOnce,
     ExpandAliases,
+    ExtDebug,
     ExtGlob,
+    ExtQuote,
     FailGlob,
     ForceIgnore,
+    GlobSkipDots,
     GlobStar,
+    GnuErrors,
     HistAppend,
     HistReedit,
     HistVerify,
     HostComplete,
+    HupOnExit,
     InheritErrExit,
     LastPipe,
     LitHist,
@@ -40,11 +50,17 @@ pub enum Toggle {
     NoCaseGlob,
     NoCaseMatch,
     NoEmptyCommands,
+    NoExpandTranslation,
     NullGlob,
     PatSub,
+    ProgComp,
+    ProgCompAlias,
     PromptVars,
+    /// Like `LoginShell`, for a restricted shell.
+    Restricted,
     ShiftVerbose,
     SourcePath,
+    VarRedirClose,
     XpgEcho,
 }
 const COUNT: usize = Toggle::XpgEcho as usize + 1;
@@ -63,12 +79,12 @@ enum Kind {
 use Kind::{Fixed, Prompt, Told, Works};
 
 const TOGGLES: [(&str, bool, Kind); 57] = [
-    ("autocd", false, Prompt),
-    ("assoc_expand_once", false, Fixed),
+    ("autocd", false, Works(Toggle::AutoCd)),
+    ("assoc_expand_once", false, Works(Toggle::ExpandOnce)),
     ("cdable_vars", false, Works(Toggle::CdableVars)),
-    ("cdspell", false, Prompt),
+    ("cdspell", false, Works(Toggle::CdSpell)),
     ("checkhash", false, Works(Toggle::CheckHash)),
-    ("checkjobs", false, Prompt),
+    ("checkjobs", false, Works(Toggle::CheckJobs)),
     ("checkwinsize", true, Works(Toggle::CheckWinSize)),
     ("cmdhist", true, Works(Toggle::CmdHist)),
     ("compat31", false, Fixed),
@@ -84,20 +100,20 @@ const TOGGLES: [(&str, bool, Kind); 57] = [
     ("dotglob", false, Works(Toggle::DotGlob)),
     ("execfail", false, Works(Toggle::ExecFail)),
     ("expand_aliases", false, Works(Toggle::ExpandAliases)),
-    ("extdebug", false, Fixed),
+    ("extdebug", false, Works(Toggle::ExtDebug)),
     ("extglob", false, Works(Toggle::ExtGlob)),
-    ("extquote", true, Fixed),
+    ("extquote", true, Works(Toggle::ExtQuote)),
     ("failglob", false, Works(Toggle::FailGlob)),
     ("force_fignore", true, Works(Toggle::ForceIgnore)),
     ("globasciiranges", true, Works(Toggle::AsciiRanges)),
-    ("globskipdots", true, Fixed),
+    ("globskipdots", true, Works(Toggle::GlobSkipDots)),
     ("globstar", false, Works(Toggle::GlobStar)),
-    ("gnu_errfmt", false, Fixed),
+    ("gnu_errfmt", false, Works(Toggle::GnuErrors)),
     ("histappend", false, Works(Toggle::HistAppend)),
     ("histreedit", false, Works(Toggle::HistReedit)),
     ("histverify", false, Works(Toggle::HistVerify)),
     ("hostcomplete", true, Works(Toggle::HostComplete)),
-    ("huponexit", false, Prompt),
+    ("huponexit", false, Works(Toggle::HupOnExit)),
     ("inherit_errexit", false, Works(Toggle::InheritErrExit)),
     ("interactive_comments", true, Works(Toggle::Comments)),
     ("lastpipe", false, Works(Toggle::LastPipe)),
@@ -113,16 +129,20 @@ const TOGGLES: [(&str, bool, Kind); 57] = [
     ),
     ("nocaseglob", false, Works(Toggle::NoCaseGlob)),
     ("nocasematch", false, Works(Toggle::NoCaseMatch)),
-    ("noexpand_translation", false, Fixed),
+    (
+        "noexpand_translation",
+        false,
+        Works(Toggle::NoExpandTranslation),
+    ),
     ("nullglob", false, Works(Toggle::NullGlob)),
     ("patsub_replacement", true, Works(Toggle::PatSub)),
-    ("progcomp", true, Prompt),
-    ("progcomp_alias", false, Prompt),
+    ("progcomp", true, Works(Toggle::ProgComp)),
+    ("progcomp_alias", false, Works(Toggle::ProgCompAlias)),
     ("promptvars", true, Works(Toggle::PromptVars)),
-    ("restricted_shell", false, Fixed),
+    ("restricted_shell", false, Told(Toggle::Restricted)),
     ("shift_verbose", false, Works(Toggle::ShiftVerbose)),
     ("sourcepath", true, Works(Toggle::SourcePath)),
-    ("varredir_close", false, Fixed),
+    ("varredir_close", false, Works(Toggle::VarRedirClose)),
     ("xpg_echo", false, Works(Toggle::XpgEcho)),
 ];
 
@@ -176,6 +196,11 @@ impl Toggles {
     }
 }
 
+/// The names of all settings.
+pub fn all_names() -> impl Iterator<Item = &'static str> {
+    TOGGLES.iter().map(|(name, ..)| *name)
+}
+
 /// Change a setting by its name. An error is a message without the name of
 /// the command.
 pub fn set_named(shell: &mut Shell, name: &[u8], on: bool) -> Result<(), Bytes> {
@@ -196,9 +221,28 @@ pub fn set_named(shell: &mut Shell, name: &[u8], on: bool) -> Result<(), Bytes> 
         return Err([name, reason.as_bytes()].concat());
     }
     shell.toggles.change(index, on);
+    if TOGGLES[index].2 == Works(Toggle::ExtDebug) {
+        shell.set_option(Opt::ErrTrace as usize, on);
+        shell.set_option(Opt::FuncTrace as usize, on);
+        if on {
+            // The stack of calls begins with the script.
+            let _ = shell.argument_stack();
+        }
+    }
     if TOGGLES[index].2 == Works(Toggle::Comments) {
         // It is an option of `set` as well.
         shell.set_option(Opt::Comments as usize, on);
+    }
+    if TOGGLES[index].2 == Works(Toggle::HostComplete) {
+        // The sign before a host is a word of its own only with this.
+        if let Some(mut breaks) = shell.value(b"COMP_WORDBREAKS") {
+            if !on {
+                breaks.retain(|&b| b != b'@');
+            } else if !breaks.contains(&b'@') {
+                breaks.insert(0, b'@');
+            }
+            let _ = shell.assign(b"COMP_WORDBREAKS", breaks);
+        }
     }
     Ok(())
 }

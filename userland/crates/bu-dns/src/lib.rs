@@ -161,28 +161,38 @@ impl Client {
         decode(&s.message()?, id, name, ty)
     }
 }
-/// The name of an address: /etc/hosts's, or the one its PTR record gives. Each
-/// name server gets one question. A name that is not printable is none.
+/// The name of an address, if it has one that is known and printable.
 pub fn name_of(ip: IpAddr, timeout: Duration) -> Option<Vec<u8>> {
-    let name = bu_inet::hosts_name(ip).or_else(|| {
-        let question = reverse(ip);
-        let answer = Resolver::load(53).servers.into_iter().find_map(|server| {
-            Client {
-                server,
-                timeout,
-                tcp: false,
-                edns: false,
-            }
-            .ask(&question, 12, true)
-            .ok()
-        })?;
-        let record = answer
-            .records
-            .into_iter()
-            .find(|record| record.section == 0 && record.ty == 12)?;
-        Some(bare(&record.data).to_vec())
-    })?;
-    (!name.is_empty() && name.iter().all(u8::is_ascii_graphic)).then_some(name)
+    find_name(ip, timeout).ok().flatten()
+}
+/// The name of an address: /etc/hosts's, or the one its PTR record gives. Each
+/// name server gets one question until one can tell. It is an error if none
+/// can. A name that is not printable is none.
+pub fn find_name(ip: IpAddr, timeout: Duration) -> Result<Option<Vec<u8>>> {
+    let name = match bu_inet::hosts_name(ip) {
+        Some(name) => Some(name),
+        None => {
+            let question = reverse(ip);
+            let mut servers = Resolver::load(53).servers.into_iter();
+            let answer = servers.find_map(|server| {
+                let client = Client {
+                    server,
+                    timeout,
+                    tcp: false,
+                    edns: false,
+                };
+                // No error (0), or no such name (3).
+                let reply = client.ask(&question, 12, true).ok();
+                reply.filter(|reply| matches!(reply.flags & 15, 0 | 3))
+            });
+            let answer = answer.ok_or_else(|| io::Error::other("no name server can tell"))?;
+            let mut records = answer.records.into_iter();
+            records
+                .find(|record| record.section == 0 && record.ty == 12)
+                .map(|record| bare(&record.data).to_vec())
+        }
+    };
+    Ok(name.filter(|name| !name.is_empty() && name.iter().all(u8::is_ascii_graphic)))
 }
 #[derive(Default)]
 pub struct Resolver {

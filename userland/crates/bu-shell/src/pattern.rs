@@ -5,7 +5,9 @@ pub use bu_bytes::Charset;
 use bu_bytes::Unit;
 use bu_collate::Collation;
 use bu_locale::Class;
-use std::{fs, ops::Range, os::unix::ffi::OsStrExt, path::Path, rc::Rc};
+use std::{
+    borrow::Cow, ffi::OsString, fs, ops::Range, os::unix::ffi::OsStrExt, path::Path, rc::Rc,
+};
 
 #[derive(Clone)]
 enum Token {
@@ -371,6 +373,9 @@ fn group_ends(kind: char, options: &[Vec<Token>], text: &[Unit], at: Places) -> 
 }
 
 pub struct Pattern {
+    /// The whole pattern, when it is text without special characters. It has
+    /// no tokens then.
+    own: Option<Vec<u8>>,
     tokens: Vec<Token>,
     charset: Charset,
     /// Whether the case of letters does not matter.
@@ -407,6 +412,8 @@ pub struct Paths {
     pub dots: bool,
     /// `**` matches directories at any depth.
     pub deep: bool,
+    /// A pattern that begins with a period matches `.` and `..` too.
+    pub itself: bool,
 }
 
 /// A character and whether quoting makes it literal.
@@ -520,10 +527,24 @@ fn marked(text: &Text, charset: Charset) -> Vec<Char> {
 
 impl Pattern {
     pub fn is_empty(&self) -> bool {
-        self.tokens.is_empty()
+        self.own
+            .as_ref()
+            .map_or(self.tokens.is_empty(), Vec::is_empty)
     }
 
     pub fn new(text: &Text, rules: Rules, collation: &dyn Fn() -> Rc<Collation>) -> Self {
+        // A whole character is not a part of another one, which a lone byte
+        // of one can be.
+        let bytes = text.bytes();
+        let whole = || rules.charset == Charset::Bytes || std::str::from_utf8(bytes).is_ok();
+        if !rules.folds && !text.is_special(b"*?[\\(") && whole() {
+            return Self {
+                own: Some(bytes.to_vec()),
+                tokens: Vec::new(),
+                charset: rules.charset,
+                folds: false,
+            };
+        }
         Self::from_chars(marked(text, rules.charset), rules).localized(rules, collation)
     }
 
@@ -545,6 +566,7 @@ impl Pattern {
         let groups = rules.groups && chars.iter().any(|c| *c == (Unit::Scalar('('), false));
         let closings = if groups { closings(&chars) } else { Vec::new() };
         Self {
+            own: None,
             tokens: tokens(&chars, 0..chars.len(), &closings, 0),
             charset: rules.charset,
             folds,
@@ -562,7 +584,10 @@ impl Pattern {
     }
 
     /// The whole pattern as text, when it has no special characters.
-    fn literal(&self) -> Option<Vec<u8>> {
+    fn literal(&self) -> Option<Cow<'_, [u8]>> {
+        if let Some(own) = &self.own {
+            return Some(own.into());
+        }
         let plain = |token: &Token| matches!(token, Token::One(_));
         if self.folds || !self.tokens.iter().all(plain) {
             return None;
@@ -572,7 +597,7 @@ impl Pattern {
             let Token::One(unit) = token else { return None };
             text.push_unit(*unit);
         }
-        Some(text.0)
+        Some(text.0.into())
     }
 
     /// Follow the ways to match side by side, so the time is the product of the
@@ -662,6 +687,13 @@ impl Pattern {
 
     /// The length of the shortest or longest part that matches at one end.
     fn part(&self, text: &[u8], suffix: bool, longest: bool) -> Option<usize> {
+        if let Some(own) = &self.own {
+            let matches = match suffix {
+                true => text.ends_with(own),
+                false => text.starts_with(own),
+            };
+            return matches.then_some(own.len());
+        }
         let mut found = None;
         let accept = |len| {
             found = Some(len);
@@ -987,17 +1019,26 @@ fn walk(
         return;
     }
     if let Some(name) = pattern.literal() {
-        prefix.extend(name);
+        prefix.extend(name.iter());
         paths.push((prefix, end));
         return;
     }
-    let dot = how.dots || starts_with_dot(&pattern.tokens);
+    let asks = starts_with_dot(&pattern.tokens);
+    let dot = how.dots || asks;
     let directory = if prefix.is_empty() { b"." } else { &prefix[..] };
     let Ok(entries) = fs::read_dir(path(directory)) else {
         return;
     };
-    for entry in entries.flatten() {
-        let name = entry.file_name();
+    let names = entries.flatten().map(|entry| {
+        // The last part of a pattern names files of any kind.
+        let kind = (end < bytes.len())
+            .then(|| entry.file_type().ok())
+            .flatten();
+        (entry.file_name(), kind)
+    });
+    let own = [".", ".."].map(|name| (OsString::from(name), None));
+    let own = own.into_iter().filter(|_| how.itself && asks);
+    for (name, kind) in own.chain(names) {
         let name = name.as_bytes();
         if name.starts_with(b".") && !dot || !pattern.matches(name) {
             continue;
@@ -1006,7 +1047,13 @@ fn walk(
         next.extend(name);
         if end == bytes.len() {
             found.push(next);
-        } else if fs::metadata(path(&next)).is_ok_and(|m| m.is_dir()) {
+            continue;
+        }
+        let is_directory = match kind.filter(|kind| !kind.is_symlink()) {
+            Some(kind) => kind.is_dir(),
+            None => fs::metadata(path(&next)).is_ok_and(|m| m.is_dir()),
+        };
+        if is_directory {
             paths.push((next, end));
         }
     }

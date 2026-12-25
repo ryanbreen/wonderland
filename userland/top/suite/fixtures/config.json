@@ -1,0 +1,13 @@
+{
+  "entries": [
+    {
+      "path": ".config",
+      "kind": "directory"
+    },
+    {
+      "path": ".config/none",
+      "kind": "file",
+      "text": ""
+    }
+  ]
+}

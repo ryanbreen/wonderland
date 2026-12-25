@@ -140,6 +140,16 @@ pub fn named() -> impl Iterator<Item = i32> {
     })
 }
 
+/// The conditions that `trap` can have, as `kill -l` spells the signals.
+pub fn conditions() -> Vec<Bytes> {
+    let signals = named().map(|number| format!("SIG{}", name(number)).into_bytes());
+    let others = PSEUDO.iter().map(|(_, name)| name.as_bytes().to_vec());
+    std::iter::once(b"EXIT".to_vec())
+        .chain(signals)
+        .chain(others)
+        .collect()
+}
+
 /// A real-time signal from its distance to either end of their range.
 fn real_time(name: &[u8]) -> Option<i32> {
     let range = signal::real_time();
@@ -567,6 +577,8 @@ impl Shell {
                 SIGINT if self.interactive => {
                     self.error_text(b"\n");
                     self.status = 128 + SIGINT;
+                    self.statuses = vec![self.status];
+                    self.interrupted = true;
                     return Err(Unwind::Interrupt);
                 }
                 number => self.die(number),
@@ -651,6 +663,7 @@ impl Shell {
         self.guarded = guarded;
         self.trapped = outer;
         self.line = line;
+        self.trap_answer = self.status;
         match result {
             // An error of the action's syntax is written, and no more.
             Ok(()) | Err(Unwind::Abort | Unwind::Discard | Unwind::Restart) => {

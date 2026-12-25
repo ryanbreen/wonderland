@@ -10,8 +10,34 @@ use crate::{
     variables::{split_reference, Key},
 };
 use bu_diag::TROUBLE;
+use bu_locale::places::Places;
 use bu_regex::{Options, Regex};
+use std::cell::RefCell;
 use std::cmp::Ordering;
+use std::rc::Rc;
+use std::sync::Arc;
+
+thread_local! {
+    /// The places of the characters while a regular expression is read.
+    static PLACES: RefCell<Option<Rc<Option<Arc<Places>>>>> = RefCell::default();
+}
+
+/// A regular expression, and what else decides how it is read.
+pub struct Expression {
+    text: Bytes,
+    charset: Charset,
+    icase: bool,
+    /// The places of the characters in its ranges.
+    places: Option<Rc<Option<Arc<Places>>>>,
+}
+
+impl Expression {
+    fn is_same(&self, other: &Self) -> bool {
+        let places = |own: &Self| own.places.as_ref().map(Rc::as_ptr);
+        (&self.text, self.charset, self.icase) == (&other.text, other.charset, other.icase)
+            && places(self) == places(other)
+    }
+}
 
 /// Where `=~` puts what its groups matched.
 pub const MATCHES: &[u8] = b"BASH_REMATCH";
@@ -143,7 +169,7 @@ impl Shell {
         };
         let name = self.follow(name).0;
         if self.is_map(&name) {
-            let key = self.subscript_text(&name, subscript)?;
+            let key = self.given_subscript(&name, subscript)?;
             if matches!(&key[..], b"@" | b"*") && !self.elements(&name).is_empty() {
                 return Ok(true);
             }
@@ -195,14 +221,24 @@ impl Shell {
             charset: self.charset(),
             sed: true,
             icase: self.toggles.is(Toggle::NoCaseMatch),
+            places: || PLACES.with_borrow(|places| places.as_deref().cloned().flatten()),
             ..Options::default()
         };
+        let key = Expression {
+            charset: options.charset,
+            icase: options.icase,
+            // Only a set can have a range.
+            places: expression.contains(&b'[').then(|| self.places()),
+            text: expression,
+        };
         // A loop that tests one expression compiles it once.
-        let key = (expression, options.charset, options.icase);
-        let last = self.regex.take().filter(|(own, _)| *own == key);
+        let last = self.regex.take().filter(|(own, _)| own.is_same(&key));
         let regex = match last {
             Some((_, regex)) => Ok(regex),
-            None => Regex::new_bytes(&key.0, options),
+            None => {
+                PLACES.set(key.places.clone());
+                Regex::new_bytes(&key.text, options)
+            }
         };
         let found = regex.and_then(|regex| {
             let found = regex.gnu_captures_at_bytes(text, 0);

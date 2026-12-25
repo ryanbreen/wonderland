@@ -1,0 +1,7 @@
+fsck.fat 4.2 (2021-01-31)
+Dropping DROP.TXT
+Reclaimed 2 unused clusters (1024 bytes) in 1 chain.
+
+*** Filesystem was changed ***
+Writing changes.
+disk: 4 files, 5/68 clusters

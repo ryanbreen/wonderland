@@ -1,0 +1,94 @@
+Timestamp: Tue Nov 14 22:13:20 2023 42 us
+[LINK]40: c0: <> mtu 1500 
+    link/ether 02:00:00:00:00:28
+[LINK]40: c0: <> mtu 1500 event REBOOT 
+    link/ether 02:00:00:00:00:28
+[LINK]40: c0: <> mtu 1500 event FEATURE CHANGE 
+    link/ether 02:00:00:00:00:28
+[LINK]40: c0: <> mtu 1500 event BONDING FAILOVER 
+    link/ether 02:00:00:00:00:28
+[LINK]40: c0: <> mtu 1500 event NOTIFY PEERS 
+    link/ether 02:00:00:00:00:28
+[LINK]40: c0: <> mtu 1500 event RESEND IGMP 
+    link/ether 02:00:00:00:00:28
+[LINK]40: c0: <> mtu 1500 event BONDING OPTION 
+    link/ether 02:00:00:00:00:28
+[LINK]40: c0: <> mtu 1500 event 7 
+    link/ether 02:00:00:00:00:28
+[LINK]40: c0: <> mtu 1500 event 8 
+    link/ether 02:00:00:00:00:28
+[LINK]Deleted 40: c0: <> mtu 1500 
+    link/ether 02:00:00:00:00:28
+[LINK]41: c1: <> mtu 1500 event FEATURE CHANGE 
+    link/ether 02:00:00:00:00:29
+[NETCONF]Deleted inet c1 forwarding on 
+[ADDR]41: c1    inet mcast 224.0.0.9 scope global dynamic 
+       valid_lft 200sec preferred_lft 100sec
+[ADDR]Deleted 41: c1    inet6 mcast ff02::9 scope global dynamic 
+[ADDR]41: c1    inet6 any 2001:db8:: scope global dynamic 
+       valid_lft 200sec preferred_lft 100sec
+[ADDR]Deleted 41: c1    inet6 any 2001:db8:: scope global dynamic 
+[ADDR]77: if77    inet 192.0.2.1/32 scope global dynamic 
+       valid_lft 200sec preferred_lft 100sec
+[PREFIX]prefix 2001:db8:1::/64dev c1 valid 200 preferred 100 
+[PREFIX]prefix 2001:db8:1::/64dev c1 onlink valid 200 preferred 100 
+[PREFIX]prefix 2001:db8:1::/64dev c1 autoconf valid 200 preferred 100 
+[PREFIX]prefix 2001:db8:1::/64dev c1 onlink autoconf valid 200 preferred 100 
+[MROUTE](192.0.2.5,239.1.1.1)            Iif: c1         Oifs: c1 if77(ttl 3)  State: resolved Table: default
+[MROUTE](192.0.2.5,239.1.1.1)            Iif: unresolved  State: resolved Table: default
+[MROUTE](unknown,unknown)                Iif: c1         Oifs: c1  State: resolved Table: 400
+[MROUTE](unknown,239.1.1.1)              Iif: c1         Oifs: c1  State: resolved Table: default
+[MROUTE](192.0.2.5,239.1.1.1)            Iif: c1          State: resolved Table: default
+[MROUTE]Deleted (2001:db8::5,ff0e::1)            Iif: c1         Oifs: c1 c1(ttl 4)  State: resolved Table: main
+[NSID]nsid 5 
+[NSID]Deleted nsid 5 
+[NSID]nsid unassigned 
+[NSID]nsid 5 current-nsid 9 
+[NSID]nsid 5 
+[ADDRLABEL]prefix 2001:db8::/64 label 5 
+[NEIGH]192.0.2.4 dev if77 lladdr 00:00:00:00:00:00 REACHABLE 
+[NEIGH]miss 192.0.2.4 dev c1 REACHABLE 
+[LINK]40: c0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP group default 
+    link/ether 02:00:00:00:00:28 brd ff:ff:ff:ff:ff:ff
+    alias words here
+    altname second-name
+    altname third-name
+[LINK]41: c1@if40: <> mtu 1500 
+    link/ether 02:00:00:00:00:29 link-netnsid 3 promiscuity 1 allmulti 2 minmtu 68 maxmtu 1500 
+    veth numtxqueues 1 numrxqueues 1 
+[LINK]42: c2@c0: <> mtu 1500 master c1 group 7 
+    link/ether 02:00:00:00:00:2a permaddr 02:00:00:00:00:09 protodown on 
+[LINK]Deleted 40: c0: <> mtu 1500 
+    link/ether 02:00:00:00:00:28
+    alias words here
+    altname second-name
+    altname third-name
+[LINK]41: c1: <> mtu 1500 
+    link/ether 02:00:00:00:00:29
+[MROUTE](192.0.2.5,239.1.1.1)            Iif: c1          State: unresolved Table: default
+[MROUTE](192.0.2.5,239.1.1.1)            Iif: c1          State: resolved Table: default
+[MROUTE](192.0.2.0,239.1.1.0)            Iif: c1          State: resolved offload Table: default
+[ROUTE]unicast 10.0.0.0/8 nhid 6  encap mpls  100/200 ttl 32 dev c1 table main proto boot scope global 
+	nh_info id 6 group 1/2 type resilient buckets 4 idle_timer 60 unbalanced_timer 300 unbalanced_time 0 scope global proto unspec 
+[ROUTE]unicast 10.0.0.0/8  encap ip id 77 dst 192.0.2.9 ttl 64 tos 16 key csum seq dev c1 table main proto boot scope global 
+[ROUTE]unicast 2001::/8  encap ip6 id 77 src 2001:db8::8 dst 2001:db8::9 hoplimit 64 tc 16 dev c1 table main proto boot scope global 
+[NEXTHOP]id 5 dev c1 scope global proto unspec dead 
+[NEXTHOP]id 5 dev c1 scope global proto unspec pervasive 
+[NEXTHOP]id 5 dev c1 scope global proto unspec onlink 
+[NEXTHOP]id 5 dev c1 scope global proto unspec offload 
+[NEXTHOP]id 5 dev c1 scope global proto unspec linkdown 
+[NEXTHOP]id 5 dev c1 scope global proto unspec unresolved 
+[NEXTHOP]id 5 dev c1 scope global proto unspec trap 
+[NEXTHOP]id 5 dev c1 scope global proto unspec 
+[NEXTHOP]id 5 dev c1 scope global proto unspec notify 
+[NEXTHOP]Deleted id 5 via 192.0.2.4 dev c1 scope link proto static 
+[ADDRLABEL]prefix 2001:db8::/64 dev c1 label 5 
+[ADDRLABEL]Deleted prefix 2001:db8::/64 dev if77 label 5 
+[ADDRLABEL]prefix 2001:db8::/128 
+[NEIGH]192.0.2.4 dev if77 REACHABLE proto static 
+[NETCONF]inet all forwarding on 
+[NETCONF]mpls c1 
+[NEXTHOP]id 9 group 5,3/6 type resilient buckets 8 idle_timer 12.34 unbalanced_timer 0.05 unbalanced_time 1.5 scope global proto unspec 
+[NEXTHOPBUCKET]id 9 index 8 idle_time 12.34 nhid 5 
+[RULE]40:	from 192.0.2.7 lookup 77
+[RULE]Deleted 41:	from all lookup main

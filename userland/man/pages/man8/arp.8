@@ -1,21 +1,106 @@
 .TH ARP 8 "December 2026" "Wonderland" "System Administration"
 .SH NAME
-arp \- display or delete IPv4 neighbour mappings
+arp \- show or change the table of IPv4 neighbors
 .SH SYNOPSIS
-.B arp [\-an] [\-H TYPE] [\-i IFACE] [ADDRESS]
+.B arp
+[\-vn] [\-H TYPE] [\-i IFACE] [\-a] [HOST]
 .br
-.B arp \-d ADDRESS [\-i IFACE]
+.B arp
+[\-v] [\-i IFACE] \-d HOST [WORD]...
+.br
+.B arp
+[\-v] [\-i IFACE] \-s HOST HWADDR [WORD]...
+.br
+.B arp
+[\-v] [\-i IFACE] \-Ds HOST IFACE [WORD]...
+.br
+.B arp
+[\-vD] [\-i IFACE] \-f [FILE]
 .SH DESCRIPTION
-Read the ARP cache. Use \-a for a line per mapping, \-n to skip local
-name lookup, and \-i to select a device. \-H (or \-t, or \-\-hw\-type)
-names the hardware type: ether is the only one supported, and any other
-name fails with status 255. Use \-d with a numeric IPv4 address
-to remove a mapping. \-s and \-f, which add mappings, are not supported: use
-ip neighbour of ip(8). Deletion requires network administration privileges.
+Show the hardware addresses that the kernel knows for IPv4 hosts, or change
+them. HOST is an address or a name. When there is nothing to show for a HOST,
+an interface, or a type, arp says so, and exits with status 0.
+Changes need network administration privileges.
+.SH OPTIONS
+.TP
+.BR \-a ", " \-\-display
+Show a sentence for each entry in place of the table.
+.TP
+.B \-e
+Show the table, as without this option. Its flags are C for an entry that is
+complete, M for one that stays, and P for an address that this host answers for.
+.TP
+.BR \-s ", " \-\-set
+Add the entry of HOST, or replace it. HWADDR has six octets in hexadecimal, with
+colons between them or in pairs of digits.
+.TP
+.BR \-d ", " \-\-delete
+Delete the entry of HOST: the one of a neighbor or, when there is none, an
+address that this host answers for.
+.TP
+.BR \-f ", " \-\-file
+Add the entries of FILE, or of /etc/ethers. Each line has a host, its hardware
+address, and any words. Empty lines, and lines that begin with #, are skipped. A
+line that fails is named, the rest are still read, and the status stays 0. A word
+that is not one of those below ends the run.
+.TP
+.BR \-i ", " \-\-device " IFACE"
+Show or change the entries of one interface.
+.TP
+.BR \-D ", " \-\-use\-device
+With \-s or \-f, the address is the name of an interface, whose own address is
+taken.
+.TP
+.BR \-n ", " \-\-numeric
+Show addresses in place of names, and look up none.
+.TP
+.BR \-v ", " \-\-verbose
+Count the entries, or say what is done.
+.TP
+.BR \-H ", " \-t ", " \-\-hw\-type " TYPE"
+The type of the hardware address: ether, the default, or ash, ax25, netrom,
+rose, arcnet, dlci, fddi, hippi, irda, x25, or eui64, which only choose what
+is shown.
+.TP
+.BR \-A ", " \-p ", " \-\-protocol " FAMILY"
+The address family. Only inet has such a table.
+.TP
+.BR \-N ", " \-\-symbolic
+Show the same, and say that this option is not supported, as net\-tools does.
+.TP
+.BR \-h ", " \-\-help ", " \-V ", " \-\-version
+Show the help or the version.
+.SH WORDS
+.TP
+.B temp
+Let the kernel forget the entry. Without it, an entry stays.
+.TP
+.B pub
+Answer for this address. Linux needs the interface, from \-i or dev.
+.TP
+.B priv
+Don't, as without pub.
+.TP
+.BI dev " IFACE"
+The interface.
+.TP
+.BI netmask " MASK"
+The mask. Linux takes only 255.255.255.255, which changes nothing, and with pub
+.BR 0.0.0.0 ,
+which makes an interface answer for every address.
+.TP
+.BR trail ", " dontpub
+Set the flag of arp(7). Linux ignores the first and refuses the second.
+.SH EXIT STATUS
+0 when all is well, 3 for a mistake in the options or words, and 255 when a host
+is not known, the kernel refuses, or there is no entry to delete.
+.SH DIFFERENCES
+A hardware address of any length but six octets is refused. The arp of net\-tools
+2.10 takes one that is too short, and sets octets that nobody gave. Only an
+address of the type ether can be set. The word auto is refused.
 .SH HOSTS
-On Linux the live tables come from procfs and changes go through the
-kernel's interface requests and rtnetlink. macOS has neither, so a
-live read or change there fails with "network configuration is not
-supported on this host".
+On Linux and Breenix the table comes from proc(5), and changes go through the
+requests of arp(7). Breenix refuses pub. macOS has neither, so arp fails there
+with "network configuration is not supported on this host".
 .SH SEE ALSO
-ip(8), proc_pid_net(5)
+ip(8), arp(7), ethers(5), proc_pid_net(5)

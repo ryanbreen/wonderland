@@ -22,11 +22,15 @@ use std::{
     ffi::OsStr,
     fs::{self, File, OpenOptions},
     io::{self, Write},
-    os::unix::{
-        ffi::OsStrExt,
-        fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
+    os::{
+        fd::AsFd,
+        unix::{
+            ffi::OsStrExt,
+            fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
+        },
     },
     path::{Path, PathBuf},
+    time::Duration,
 };
 
 /// How many commands the history keeps unless `HISTSIZE` says.
@@ -101,6 +105,47 @@ fn count_lines(text: &[u8]) -> usize {
     text.iter().filter(|&&b| b == b'\n').count()
 }
 
+/// How often a shell looks whether the file is free, and how long it waits
+/// after each time.
+const TRIES: usize = 50;
+const WAIT: Duration = Duration::from_millis(10);
+
+/// Keep other shells from changing the file as long as the result lives. One
+/// that holds it for long, and a file system without locks, do not keep this
+/// shell from its work.
+fn hold(name: &Path) -> Option<File> {
+    for _ in 0..TRIES {
+        if !fs::metadata(name).ok()?.is_file() {
+            return None;
+        }
+        let file = File::open(name).ok()?;
+        match bu_sys::lock_exclusive(file.as_fd()) {
+            Ok(()) => {
+                // Another shell can have put a new file in its place.
+                let place = |file: fs::Metadata| (file.dev(), file.ino());
+                let now = fs::metadata(name).ok().map(place);
+                if now == file.metadata().ok().map(place) {
+                    return Some(file);
+                }
+            }
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => std::thread::sleep(WAIT),
+            Err(_) => return None,
+        }
+    }
+    None
+}
+
+/// Add text to the end of a file.
+fn append(name: &Path, text: &[u8]) -> io::Result<()> {
+    let _held = hold(name);
+    let file = OpenOptions::new()
+        .append(true)
+        .create(true)
+        .mode(0o600)
+        .open(name);
+    file?.write_all(text)
+}
+
 /// Replace the text of a file. Whoever reads it meanwhile, and a failure,
 /// find the old text.
 fn replace(name: &Path, text: &[u8], mode: Option<u32>) -> io::Result<()> {
@@ -143,6 +188,7 @@ fn shorten(name: &Path, most: usize) -> io::Result<()> {
     if !fs::metadata(name)?.is_file() {
         return Ok(());
     }
+    let _held = hold(name);
     let text = fs::read(name)?;
     let all = lines(&text);
     let commands = || all.iter().filter(|line| stamp(line).is_none()).count();
@@ -267,12 +313,7 @@ impl Shell {
     /// Add the new commands to a file.
     fn append_history(&mut self, name: &[u8]) -> io::Result<()> {
         let text = self.history_text(self.past.fresh);
-        let file = OpenOptions::new()
-            .append(true)
-            .create(true)
-            .mode(0o600)
-            .open(path(name));
-        file?.write_all(&text)?;
+        append(&path(name), &text)?;
         self.past.lines += count_lines(&text);
         self.past.fresh = 0;
         Ok(())
@@ -582,7 +623,13 @@ pub fn history(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         return remove(shell, &offset);
     }
     if files > 0 {
-        let name = rest.first().cloned().or_else(|| shell.history_file());
+        let given = rest.first().cloned();
+        if let Some(name) = given.as_ref().filter(|name| name.contains(&b'/')) {
+            if shell.refuses(&[b"history: ", &name[..]].concat()) {
+                return Ok(1);
+            }
+        }
+        let name = given.or_else(|| shell.history_file());
         return with_file(shell, has, name);
     }
     list(shell, rest)
@@ -889,4 +936,32 @@ pub fn logout(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         return Ok(FAILURE.into());
     }
     crate::builtins::leave(shell, args)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{append, shorten};
+    use std::{fs, thread};
+
+    #[test]
+    fn shells_that_shorten_the_file_at_once_lose_no_line() {
+        const LINES: usize = 100;
+        let name = std::env::temp_dir().join(format!("history-{}", std::process::id()));
+        fs::write(&name, "old\n".repeat(4 * LINES)).unwrap();
+        thread::scope(|scope| {
+            for shell in 0..4 {
+                let name = &name;
+                scope.spawn(move || {
+                    for line in 0..LINES {
+                        append(name, format!("{shell} {line}\n").as_bytes()).unwrap();
+                        shorten(name, 4 * LINES).unwrap();
+                    }
+                });
+            }
+        });
+        let text = fs::read_to_string(&name).unwrap();
+        fs::remove_file(&name).unwrap();
+        assert_eq!(text.lines().count(), 4 * LINES);
+        assert!(!text.contains("old"));
+    }
 }

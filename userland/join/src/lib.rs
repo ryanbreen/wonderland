@@ -281,10 +281,20 @@ impl Source<'_> {
     /// Go to the next row, which can have to come after this one, now `last`.
     fn take(&mut self, check: Option<bool>, unpaired: bool) -> io::Result<()> {
         self.advance()?;
+        self.check(None, check, unpaired)
+    }
+    /// Say so if the current row should have come before this one, or else `last`.
+    fn check(
+        &mut self,
+        before: Option<&Row>,
+        check: Option<bool>,
+        unpaired: bool,
+    ) -> io::Result<()> {
+        let before = before.unwrap_or(&self.last).key();
         if self.live
             && !self.warned
             && check.unwrap_or(unpaired)
-            && self.compare(self.last.key(), self.current.key()).is_gt()
+            && self.compare(before, self.current.key()).is_gt()
         {
             // GNU prints the record verbatim, including malformed bytes.
             let mut err = io::stderr().lock();
@@ -574,6 +584,19 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     }
     diag.finish(result.map_err(|e| problem("write", e)), 0)
 }
+/// Put a row after so many in a group, and take one there whose memory is free.
+fn keep(group: &mut Vec<Row>, count: &mut usize, row: &mut Row) {
+    if *count == group.len() {
+        group.push(Row {
+            index: row.index,
+            ..Row::default()
+        });
+    }
+    std::mem::swap(&mut group[*count], row);
+    *count += 1;
+}
+/// How many bytes of the rows on the left with one key wait for the last of them.
+const WAITING: usize = 1 << 20;
 /// Join the rows of both files.
 fn pair(
     sources: &mut [Source],
@@ -598,8 +621,8 @@ fn pair(
         left.advance()?;
         right.advance()?;
     }
-    // The rows on the right with one key, and memory for more of them.
-    let mut group: Vec<Row> = Vec::new();
+    // The rows of each file with one key, and memory for more of them.
+    let mut groups: [Vec<Row>; 2] = Default::default();
     let mut unpaired = false;
     loop {
         let order = match (left.row(), right.row()) {
@@ -609,29 +632,38 @@ fn pair(
             (Some(a), Some(b)) => left.compare(a.key(), b.key()),
         };
         if order.is_eq() {
-            let mut count = 0;
-            left.take(check, unpaired)?;
-            while right.matches(left.last.key()) {
-                right.take(check, unpaired)?;
-                if count == group.len() {
-                    group.push(Row {
-                        index: right.last.index,
-                        ..Row::default()
-                    });
-                }
-                std::mem::swap(&mut group[count], &mut right.last);
-                count += 1;
+            let [mine, others] = &mut groups;
+            let (mut count, mut is_more) = (0, true);
+            while is_more {
+                right.advance()?;
+                is_more = right.matches(right.last.key());
+                keep(others, &mut count, &mut right.last);
             }
-            loop {
+            let others = &others[..count];
+            // With --check-order, nothing is written of a key whose rows end out of
+            // order. So those on the left wait, unless they are too many.
+            let (mut count, mut size, mut is_more) = (0, 0, true);
+            while is_more {
+                left.advance()?;
+                is_more = left.matches(left.last.key());
+                size += size_of::<Row>() + left.last.raw.len();
+                size += size_of_val(&left.last.fields[..]);
+                keep(mine, &mut count, &mut left.last);
+                if !is_more {
+                    // The original reads the left first, so its message is the first.
+                    left.check(mine[..count].last(), check, unpaired)?;
+                    right.check(others.last(), check, unpaired)?;
+                } else if size < WAITING {
+                    continue;
+                }
                 if paired {
-                    for other in &group[..count] {
-                        cfg.emit(out, [Some(&left.last), Some(other)])?
+                    for row in &mine[..count] {
+                        for other in others {
+                            cfg.emit(out, [Some(row), Some(other)])?
+                        }
                     }
                 }
-                if !left.matches(group[0].key()) {
-                    break;
-                }
-                left.take(check, unpaired)?;
+                count = 0;
             }
             continue;
         }

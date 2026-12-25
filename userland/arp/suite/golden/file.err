@@ -1,0 +1,13 @@
+>> 127.5.0.8 02:00:00:00:00:08
+{prog}: SIOCSARP()
+>> 
+>> # a comment
+>> six 02:00:00:00:00:06 temp
+{prog}: SIOCSARP()
+>> 127.5.0.7
+{prog}: format error on line 5 of etherfile ethers !
+>> 127.5.0.9 zz
+{prog}: invalid hardware address
+{prog}: cannot set entry on line 6 of etherfile ethers !
+>> 127.5.0.9 02:00:00:00:00:09 pub dev test0
+{prog}: SIOCSARP()

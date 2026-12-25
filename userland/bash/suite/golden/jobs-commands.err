@@ -1,0 +1,4 @@
+{prog}: line 2: echo a: command not found
+{prog}: line 4: suspend: cannot suspend: no job control
+{prog}: line 4: suspend: -x: invalid option
+suspend: usage: suspend [-f]

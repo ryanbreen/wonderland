@@ -286,6 +286,7 @@ fn shell(program: &str, case: &Case) -> bool {
                     | "sparse"
             ),
             "dc" | "m4" => case.id == "shell",
+            "ftp" => case.id == "alone",
             "ed" => matches!(
                 case.id.as_str(),
                 "shell" | "read-command" | "shell-file-name"
@@ -317,10 +318,21 @@ fn shell(program: &str, case: &Case) -> bool {
             // The fixture editors are shell scripts.
             "vipw" | "vigr" => true,
             "env" | "logsave" | "xargs" | "start-stop-daemon" => case.argv.iter().any(|a| a == "/bin/sh"),
+            // The preprocessor, and the commands that someone types.
             "less" => {
                 case.env.contains_key("LESSOPEN")
                     && !case.env.contains_key("LESSSECURE")
                     && !case.argv.iter().any(|a| a == "-L")
+                    || matches!(
+                        case.id.as_str(),
+                        "shell"
+                            | "shell-quiet"
+                            | "pipe-marks"
+                            | "edit"
+                            | "edit-form"
+                            | "history-file"
+                            | "secure-allow"
+                    )
             }
             "flock" => case.argv.iter().any(|a| a == "-c"),
             "zip" => case.argv.iter().any(|a| a == "-TT"),
@@ -408,7 +420,9 @@ fn unsupported(program: &str, case: &Case, variant: &variants::Variant<'_>) -> O
             && matches!(program, "script" | "scriptlive" | "resize" | "socat");
         // which checks executable metadata without launching the result.
         let lookup = program == "which" && key == "PATH" && value == ".:/bin";
-        (!shell && !lookup).then_some(value)
+        // An absolute name for the case's own directory, for settings that take no other.
+        let own = cfg!(target_os = "linux") && value.as_bytes().starts_with(b"/proc/self/cwd/");
+        (!shell && !lookup && !own).then_some(value)
     });
     let args = case.argv.iter().filter(|arg| {
         // mktemp rejects an absolute template with --tmpdir before creation.

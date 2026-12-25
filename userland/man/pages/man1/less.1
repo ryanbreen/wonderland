@@ -38,6 +38,9 @@ Go a line back, or N lines.
 .B J, ESC-Space
 Go a line or a screen forward, past the end of the text too.
 .TP
+.B K, Y
+Go a line back, past the start of the text too.
+.TP
 .B d, ^D, u, ^U
 Go half a screen forward or back. N lines stay for the next time.
 .TP
@@ -46,6 +49,9 @@ Go to the first line, or to line N.
 .TP
 .B G, >, ESC->
 Go to the last line, or to line N.
+.TP
+.B ESC-G
+Go to the end of what a pipe has sent, and do not wait for the rest.
 .TP
 .B p, %
 Go to the start, or N percent into the text. N can have a point, as in 12.5%.
@@ -62,6 +68,18 @@ Shift to the start or to the end of the longest line on the screen.
 .TP
 .B F
 Go to the end, and show what is added to the file. ^C or ^X stops that.
+.B ESC-F
+stops when a new line matches the last pattern, too.
+.TP
+.B {, (, [
+Find the bracket that closes the one in the first line on the screen, the Nth one if there are several, and
+show its line at the bottom.
+.TP
+.B }, ), ]
+Find the bracket that opens the one in the last line, and show its line at the top.
+.TP
+.BI ESC-^F " XY\fR, \fPESC-^B " XY
+Do so for the brackets X and Y.
 .SS Searching
 .TP
 .BI / PATTERN
@@ -79,10 +97,15 @@ Search again, and go on in the other files.
 .TP
 .B ESC-u, ESC-U
 Hide or show the matches, or stop showing them.
+.TP
+.BI & PATTERN
+Show only the lines that match. Each further & leaves some of those out, and & without a PATTERN shows every
+line again. The prompt has a & while lines are hidden.
 .PP
 These keys in front of a pattern change how it is searched for: ^N or ! finds lines without a match, ^E or *
 goes on in the next files, ^F or @ starts at the first file, ^K stays in place and only shows the matches,
-^R takes the pattern as plain text, and ^W goes around the end.
+^R takes the pattern as plain text, ^W goes around the end, ^S and a digit from 1 to 5 wants something in that
+part of the pattern, and ^L takes the next character as it is. & knows ^N, !, ^R, and ^L.
 .SS Marks and files
 .TP
 .BI m x
@@ -97,8 +120,8 @@ does the same as '.
 .BI ESC-m x
 Remove the mark.
 .TP
-.BI ":e " FILE
-Show another file. E and ^X^V do the same.
+.BI ":e " FILE...
+Show another file. The others go on the list behind it. E and ^X^V do the same.
 .TP
 .B :n, :p
 Go to the next or the previous file, or to the Nth from here.
@@ -114,6 +137,26 @@ Go to a place that the tags file names. t and T go to the next and the previous 
 .TP
 .B =, ^G, :f
 Tell the file, the lines, the bytes, and how far along they are.
+.SS Commands of the shell
+.TP
+.BI ! COMMAND
+Run a command with the shell in SHELL. A % in it stands for the file on the screen, a # for the one before,
+and !! for the last command. ! alone starts a shell. No character of a name is special to the shell, so a % needs
+no quotes, and a name that starts with a \- or a + gets a ./ in front.
+.TP
+.BI # COMMAND
+Do so with the letters of prompts in place of % and #, as in #wc %f. ^P in front of a command does not ask
+for Return at its end.
+.TP
+.BI | "x COMMAND"
+Send a part of the text to a command: the screen for x a point, or what is between the screen and a mark. ^ is
+the start of the file, and $ is the end.
+.TP
+.B v
+Edit the file with the program in VISUAL or EDITOR, or with vi.
+.TP
+.BI s FILE
+Save what a pipe has sent in FILE.
 .SS Options and the rest
 .TP
 .BI \- x
@@ -132,6 +175,9 @@ Tell what the option is set to.
 .BI _\|_ NAME
 takes the long name.
 .TP
+.BI + COMMAND
+Run a command each time that another file comes up.
+.TP
 .B r, ^R, ^L
 Draw the screen again. R reads the file again, too.
 .TP
@@ -140,6 +186,13 @@ Show the help. V tells the version.
 .TP
 .B q, Q, :q, ZZ
 Leave.
+.SS While something is typed
+The arrow keys move, and bring back earlier lines that begin with what is there. Home, End, Delete, and
+Backspace work, too. With Ctrl or after Escape, Left, Right, Backspace, and Delete go by words. ESC-h, l, 0, $,
+b, w, x, X, k, and j do the same as these keys.
+.PP
+Tab fills in the name of a file, and the next one with each more, and Shift-Tab goes back through them. ^L fills
+in all of them. ^V or ^A takes the next key as it is, ^U drops the line, and ^G leaves the command.
 .SH OPTIONS
 .SS Moving and searching
 .TP
@@ -182,6 +235,17 @@ Start every search with these: E, F, K, N, R, and W stand for the control keys a
 .TP
 .B \-\-no-histdups
 Keep a pattern once among the earlier ones.
+.TP
+.B \-\-save-marks
+Keep the marks for the next time, in the history file.
+.TP
+.B \-\-mouse
+Scroll with the wheel of the mouse. A click with the left button sets the mark #, and one with the right button
+goes back to it.
+.B \-\-MOUSE
+turns the direction of the wheel around, and
+.BI \-\-wheel-lines= N
+sets how many lines it moves.
 .TP
 .BI + COMMAND
 Run a command at the start.
@@ -313,15 +377,26 @@ Leave the keypad of the terminal alone.
 .SS Files
 .TP
 .B \-f, \-\-force
-Open devices and other files that are not regular.
+Open devices and other files that are not regular, and do not ask about a file that looks binary.
 .TP
 .BI "\-b " N "\fR,\fP \-\-buffers=" N
 Keep N kilobytes of a pipe.
 .B \-B
 keeps no more than that, so that earlier text is lost.
 .TP
+.BI "\-o " FILE "\fR,\fP \-\-log-file=" FILE
+Copy what comes through a pipe to FILE too, and ask before it writes over a file. less reads the pipe to its end
+before it leaves it, unless ^C ends that.
+.B \-O
+does not ask.
+.B \-\-LOG-FILE
+does, as in the original.
+.TP
 .B \-L, \-\-no-lessopen
 Do not run the command in LESSOPEN.
+.TP
+.B \-\-show-preproc-errors
+Tell when the command in LESSOPEN ends with an error.
 .TP
 .B \-\-follow-name
 With F, open a file of that name again when another one takes its place.
@@ -355,72 +430,118 @@ Print the version.
 .B \-?, \-\-help
 Print a short help.
 .SH "KEY BINDINGS"
-A key file has a line for each binding: the keys, and the name of what they do.
+less reads the keys in ~/.config/lesskey or ~/.lesskey when it starts, and those of the whole system in
+/etc/syslesskey. The variables below name other files.
+.BR lesskey (1)
+has the form of these files, and the names of the actions. A line in one of them looks like this:
 .EX
 #command
 Z       goto-end
-^A      goto-line
 \ekh     toggle-option S\er
-#line-edit
-^B      left
 #env
 LESS = -RS
 .EE
 .PP
-What comes after the name is typed in behind it. A line of #stop turns off all other keys of its part. A key
-file with a wrong line changes nothing, and less tells which lines those are.
+A key file with a wrong line changes nothing, and less tells which lines those are.
 .SH ENVIRONMENT
+A key file can set these as well. Those of the user's file come before the environment, and those of the
+system's file after it.
 .TP
 .B LESS
 Options that come before those of the command line. A $ ends the value of an option.
 .TP
 .B LESSOPEN
-A command that prepares each file, as in "|filter %s".
+A command that prepares each file, with %s for its name. It writes the name of a file to show in its place.
+After a | it writes the text itself, as in "|filter %s", and after || a status of 0 without any text means that
+the file is empty. A \- in front of the command prepares standard input, too.
 .TP
-.B LESSSECURE
-Any value turns off :e, :t, LESSOPEN, and key files.
+.B LESSCLOSE
+A command to run when less is done with a file. The first %s is its name, and the second one is the name that
+LESSOPEN gave, or a \-.
 .TP
-.B HOME
-Holds .less, a key file that
+.BR LESSHISTFILE ", " LESSHISTSIZE
+The file that keeps patterns and commands for the next time, and how many of them. The file is lesshst in
+XDG_STATE_HOME, .local/state, or XDG_DATA_HOME, or .lesshst in the home directory, and it keeps 100. A \- or
+/dev/null keeps nothing. Only its owner can read a new one. A file with something else in it stays as it is.
+.TP
+.BR LESSKEYIN ", " LESSKEY ", " LESSKEY_CONTENT
+A file with keys, one that
 .BR lesskey (1)
-made.
+made, which counts if there is no other, and keys as in \-\-lesskey-content.
 .TP
-.BR VISUAL ", " EDITOR
-What %E in a prompt stands for.
+.BR LESSKEYIN_SYSTEM ", " LESSKEY_SYSTEM
+The same for the keys of the whole system.
+.TP
+.BR LESSSECURE ", " LESSSECURE_ALLOW
+Any value of the first turns off edit (v), examine (:e), glob (patterns and Tab in names), history, lesskey (key
+files), lessopen, logfile (s, \-o), pipe (|), shell (! and #), stop (^Z), and tags. The second lists the names
+of those that stay, with commas between them.
+.TP
+.BR LINES ", " COLUMNS
+The size of a terminal that does not tell its own.
+.BR LESS_LINES " and " LESS_COLUMNS
+go before the size that it tells, and take that much off it if they are negative.
+.TP
+.BR LESSCHARSET ", " LESSCHARDEF
+The character set of the text, such as utf-8, latin1, or ascii, or what each of the 256 bytes is. Without them,
+the text is UTF-8.
+.TP
+.BR LESSBINFMT ", " LESSUTFBINFMT
+How a byte or a character that cannot be shown looks, as in *s<%02X>.
+.TP
+.BR LESSANSIENDCHARS ", " LESSANSIMIDCHARS
+The characters that end a sequence which \-R lets through, and those that can be inside one.
+.TP
+.BR LESS_TERMCAP_md ", " LESS_TERMCAP_us ", " LESS_TERMCAP_so
+The sequence of colors and fonts that starts bold, underlined, and standout text.
+.TP
+.BR VISUAL ", " EDITOR ", " LESSEDIT
+The editor of v, and the command that starts it, in the form of a prompt.
+.TP
+.B SHELL
+Runs the commands of !, #, and |.
 .SH "EXIT STATUS"
 0 after the text was shown, 1 when nothing could be shown on the terminal, 2 after ^C with \-K, or the number
 that the quit action of a key file gives.
 .SH LIMITS
 .IP \(bu 2
-The commands !, #, |, s, v, &, and + are missing. They run a shell, save a pipe, start an editor, show only
-the lines that match, and set a command for each file. less says so.
+The keys that go from link to link and open one, which start with ^O, are missing. less says so. The variables
+LESS_OSC8_xxx, LESSUTFCHARDEF, LESS_UNSUPPORT, LESS_IS_MORE, LESS_DATA_DELAY, LESSGLOBALTAGS, LESSMETACHARS,
+LESSMETAESCAPE, and LESSSEPARATOR are not used. Of LESS_TERMCAP_xx, the three above are, and only if they have
+nothing but colors and fonts in them.
 .IP \(bu 2
-The commands that find brackets, ESC-^F, ESC-^B, ESC-F, and those for links, starting with ^O, are missing
-too, and ring the bell. K and Y do not go past the start of the text.
+A pipe is read on while its first part is on the screen, so the prompt and = tell more than the original does.
+"Waiting for data" shows at once, and not after four seconds.
 .IP \(bu 2
-.BR \-o ,
-.BR \-O ,
-.BR \-\-log-file ,
-.BR \-\-LOG-FILE ,
-.BR \-\-mouse ,
-.BR \-\-MOUSE ,
-.BR \-\-wheel-lines ,
-.BR \-\-save-marks ,
-and
-.B \-\-show-preproc-errors
-do nothing. less says so, and goes on.
+^S and a digit looks at the part of the pattern that has this number. The original looks at another one, and
+finds other lines.
 .IP \(bu 2
-Searches and marks are forgotten when less ends. There is no history file.
+A name for :e or s goes to no shell, so $(COMMAND) and ; in it are characters like others. The original runs
+them.
 .IP \(bu 2
-less does not ask before it shows a file that looks binary.
+In the commands of !, #, |, and v, the original runs what a ; or a $ in the name of a file starts, and an editor
+gets a name such as +x as a command. Here a name that has such a character is in a variable of the command, as in
+"$less_name_1". Inside sh \-c '...', which runs a line of its own, use %g and not % or %f. Tab leaves out
+names with a line break in these commands.
 .IP \(bu 2
-While a pattern, a name, or a value is typed, no key completes a file name, moves by words, or takes the next
-key as it is. The actions of a key file with those names do nothing.
+The original writes its history over any file that LESSHISTFILE names, and over a link. Here a file that is no
+history stays, and no history is kept, and a link stays a link to the history. Marks in a file with a line break in its name are not kept either.
 .IP \(bu 2
-Of the variables, LESSCLOSE, LESSCHARSET, LESSKEY, LESSKEYIN, LESSEDIT, LESSBINFMT, LINES, and COLUMNS are
-not used, and neither are ~/.lesskey and a key file for the whole system.
+A link with one of the control characters U+0080 to U+009F in its address is left out, because some terminals act
+on them. The original sends it.
 .IP \(bu 2
-A message or a prompt that is wider than the screen is cut. The original folds it, and the text moves up.
+Several backspaces in a row are shown as ^H, and do not go back several characters.
+.IP \(bu 2
+While long lines are shifted, the original loses text of a line that starts above the screen. Here all of it
+shows.
+.IP \(bu 2
+The original can write marks to the history file without \-\-save-marks. Here only that option does.
+.IP \(bu 2
+While a pipe in LESSOPEN has written nothing yet, q leaves less at once, and other keys wait for the text. In the
+original q waits as well.
+.IP \(bu 2
+With several names for :e, the original opens each at once, and then a pipe such as the standard input can lose its
+start. Here a pipe is opened when it is its turn.
 .IP \(bu 2
 A tags file has the lines of ctags, with a line number or a pattern. No other editor command in it is run.
 .SH EXAMPLES

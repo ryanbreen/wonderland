@@ -4,10 +4,11 @@
 //! box.
 #![forbid(unsafe_code)]
 use bu_diag::{file_error, Diagnostics, CANNOT_EXECUTE, NOT_FOUND, TROUBLE};
+use bu_sys::signal::SIGINT;
 use input::Input;
 use options::Parsed;
 use script::Script;
-use shell::{Opt, Shell, Unwind};
+use shell::{Opt, Shell, Strings, Unwind};
 use startup::Startup;
 use std::{ffi::OsString, io, os::unix::ffi::OsStringExt, process::ExitCode};
 use toggles::Toggle;
@@ -19,6 +20,7 @@ mod bash;
 mod braces;
 mod builtins;
 mod complete;
+mod compspec;
 mod condition;
 mod declare;
 mod directory;
@@ -26,6 +28,7 @@ mod edit;
 mod exec;
 mod expand;
 mod fc;
+mod help;
 mod history;
 mod input;
 mod interactive;
@@ -37,11 +40,13 @@ mod options;
 mod parser;
 mod pattern;
 mod printer;
+mod programmed;
 mod prompt;
 mod quote;
 mod redirect;
 mod script;
 mod shell;
+mod stack;
 mod startup;
 mod toggles;
 mod traps;
@@ -131,6 +136,10 @@ fn long_options(
             b"noprofile" => startup.no_profile = true,
             b"norc" => startup.no_rc = true,
             b"noediting" => startup.no_editing = true,
+            b"debug" => {}
+            b"debugger" => startup.debugger = true,
+            b"dump-strings" => options::list_strings(shell, Strings::Plain),
+            b"dump-po-strings" => options::list_strings(shell, Strings::Catalog),
             b"rcfile" | b"init-file" => {
                 if words.len() < 2 {
                     return Err([name, b": option requires an argument"].concat());
@@ -138,6 +147,7 @@ fn long_options(
                 startup.rc = Some(words.remove(1));
             }
             b"posix" => options::set_posix(shell, true),
+            b"restricted" => shell.toggles.set(Toggle::Restricted, true),
             b"verbose" => shell.set_option(Opt::Verbose as usize, true),
             _ if double && !name.is_empty() => {
                 return Err([&word[..], b": invalid option"].concat());
@@ -176,9 +186,13 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
     let hyphen = shell.name.starts_with(b"-");
     let last = shell.name.rsplit(|&b| b == b'/').next();
     let named_sh = shell.bash && matches!(last, Some(b"sh" | b"-sh"));
+    if shell.bash && matches!(last, Some(b"rbash" | b"-rbash")) {
+        shell.toggles.set(Toggle::Restricted, true);
+    }
     if named_sh {
         options::set_posix(shell, true);
     }
+    shell.guarded_start = edit::raised();
     let known: &[u8] = if shell.bash { b"cislO" } else { b"cisl" };
     let parsed = match options::parse(shell, &words, known) {
         Ok(parsed) => parsed,
@@ -193,8 +207,10 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
         off,
         ..
     } = parsed;
+    let keeps = shell.option(Opt::Privileged);
+    shell.guarded_start |= keeps;
     if shell.bash {
-        if let Err(error) = drop_privilege() {
+        if let Err(error) = if keeps { Ok(()) } else { drop_privilege() } {
             complain(shell, file_error(&error).as_bytes());
             return 1;
         }
@@ -240,8 +256,12 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
         shell.source.clone_from(&shell.name);
         let script = match open_script(shell) {
             Ok(script) => script,
-            Err((reason, status)) => {
-                let script = std::mem::replace(&mut shell.name, own);
+            Err((reason, status, opened)) => {
+                let script = shell.name.clone();
+                // bash is the script by the time that it reads one.
+                if !shell.bash || !opened {
+                    shell.name = own;
+                }
                 complain(shell, &[&script[..], b": ", reason.as_bytes()].concat());
                 return status.into();
             }
@@ -249,7 +269,11 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
         shell.scripts.push(script);
         (Input::script(), "")
     };
+    let mut input = input;
+    input.lone_ends = shell.bash && label.is_empty();
     shell.parameters = words;
+    // `-O extdebug` came before they were there.
+    shell.first_arguments.take();
     shell.session = shell.interactive;
     shell.traps.locked = !shell.interactive;
     shell.traps.enter(Session {
@@ -263,9 +287,8 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
             let start = format!("cannot set terminal process group ({group}): ");
             let reason = file_error(&io::Error::from_raw_os_error(bu_sys::errno::ENOTTY));
             // These two name the shell without its folder.
-            let name = shell.name.clone();
-            let base = name.iter().rposition(|&b| b == b'/');
-            shell.name.drain(..base.map_or(0, |slash| slash + 1));
+            let short = shell.short_name().to_vec();
+            let name = std::mem::replace(&mut shell.name, short);
             complain(shell, (start + &reason).as_bytes());
             complain(shell, b"no job control in this shell");
             shell.name = name;
@@ -279,8 +302,14 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
         shell.start_history(!startup.no_editing, &off);
     }
     shell.starting = true;
-    let ready = shell.run_startup_files(startup, login, named_sh);
+    let mut ready = shell.run_startup_files(startup, login, named_sh);
     shell.starting = false;
+    if ready.is_continue() && (startup.debugger || shell.toggles.is(Toggle::ExtDebug)) {
+        ready = shell.run_debugger();
+    }
+    if shell.toggles.is(Toggle::Restricted) {
+        shell.restrict();
+    }
     if shell.bash && shell.option(Opt::History) {
         shell.load_history();
     }
@@ -292,7 +321,7 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
         shell.save_history();
     }
     if shell.interactive {
-        shell.hang_up();
+        shell.leave_jobs();
     }
     shell.release_terminal();
     shell.status
@@ -319,6 +348,10 @@ fn read_commands(shell: &mut Shell, mut input: Input, label: &str) {
         let result = shell.run(&mut input, label);
         if matches!(result, Err(Unwind::Restart)) && label != "-c" {
             continue;
+        }
+        // After Ctrl-C in a built-in, the rest of a paste does not run either.
+        if matches!(result, Err(Unwind::Interrupt)) && shell.status == 128 + SIGINT {
+            shell.typing.ahead.clear();
         }
         // A script goes on with its next line after a job that stopped.
         if matches!(result, Err(Unwind::Interrupt)) && (input.is_stdin() || !shell.interactive) {
@@ -356,8 +389,9 @@ fn read_commands(shell: &mut Shell, mut input: Input, label: &str) {
 }
 
 /// Open the script file, trying `PATH` for a name that is not found here.
-/// Messages name the path, and `$0` stays as given.
-fn open_script(shell: &mut Shell) -> Result<Script, (String, u8)> {
+/// Messages name the path, and `$0` stays as given. An error comes with its
+/// status, and with whether the file did open.
+fn open_script(shell: &mut Shell) -> Result<Script, (String, u8, bool)> {
     let script = shell.name.clone();
     let open = |path: &[u8]| {
         let mut script = Script::open(path)?;
@@ -372,8 +406,11 @@ fn open_script(shell: &mut Shell) -> Result<Script, (String, u8)> {
             shell.source = path;
         }
     }
-    let (reason, status) = match result {
-        Ok((true, _)) => ("cannot execute binary file".to_owned(), CANNOT_EXECUTE),
+    let failure = match result {
+        Ok((true, _)) => {
+            let reason = "cannot execute binary file".to_owned();
+            (reason, CANNOT_EXECUTE, true)
+        }
         Ok((false, script)) => return Ok(script),
         Err(error) => {
             let status = if missing(&error) {
@@ -381,10 +418,11 @@ fn open_script(shell: &mut Shell) -> Result<Script, (String, u8)> {
             } else {
                 CANNOT_EXECUTE
             };
-            (file_error(&error), status)
+            let opened = error.kind() == io::ErrorKind::IsADirectory;
+            (file_error(&error), status, opened)
         }
     };
-    Err((reason, status))
+    Err(failure)
 }
 
 /// Give up a privilege that came from the mode of the file, as bash does

@@ -1,0 +1,100 @@
+Connected to {loopback}.
+220 Fixture FTP server ready.
+Remote system type is UNIX.
+Using binary mode to transfer files.
+331 Password required.
+230 Login successful.
+200 PORT command successful.
+150 Opening data connection.
+226 Transfer complete.
+4 bytes sent in {time} seconds ({rate})
+200 PORT command successful.
+150 Opening data connection.
+226 Transfer complete.
+4 bytes received in {time} seconds ({rate})
+250 Deleted.
+200 PORT command successful.
+150 Opening data connection.
+226 Transfer complete.
+4 bytes sent in {time} seconds ({rate})
+Case mapping on.
+local: one.txt remote: ONE.TXT
+200 PORT command successful.
+150 Opening data connection.
+226 Transfer complete.
+4 bytes received in {time} seconds ({rate})
+200 PORT command successful.
+150 Opening data connection.
+226 Transfer complete.
+4 bytes received in {time} seconds ({rate})
+Case mapping off.
+local: l3n2s remote: lines
+200 PORT command successful.
+150 Opening data connection.
+226 Transfer complete.
+8 bytes received in {time} seconds ({rate})
+local: two remote: tw4
+200 PORT command successful.
+150 Opening data connection.
+226 Transfer complete.
+4 bytes sent in {time} seconds ({rate})
+local: lns remote: lines
+200 PORT command successful.
+150 Opening data connection.
+226 Transfer complete.
+8 bytes received in {time} seconds ({rate})
+Ntrans off.
+local: a.b remote: b-a
+200 PORT command successful.
+150 Opening data connection.
+226 Transfer complete.
+3 bytes sent in {time} seconds ({rate})
+local: txt-dir/b remote: dir/b.txt
+200 PORT command successful.
+150 Opening data connection.
+226 Transfer complete.
+502 Command not implemented.
+local: none.a remote: a
+200 PORT command successful.
+150 Opening data connection.
+226 Transfer complete.
+2 bytes received in {time} seconds ({rate})
+Nmap off.
+Receive unique on.
+200 PORT command successful.
+150 Opening data connection.
+226 Transfer complete.
+2 bytes received in {time} seconds ({rate})
+200 PORT command successful.
+150 Opening data connection.
+226 Transfer complete.
+2 bytes received in {time} seconds ({rate})
+Receive unique off.
+Store unique on.
+200 PORT command successful.
+150 Opening data connection.
+226 Transfer complete.
+4 bytes sent in {time} seconds ({rate})
+Store unique off.
+200 PORT command successful.
+150 Opening data connection.
+ONE.TXT
+a
+a1
+b-a
+dir
+lines
+tw4
+226 Transfer complete.
+Connected to {loopback}.
+Connection addressing: any
+No proxy connection.
+Mode: stream; Type: binary; Form: non-print; Structure: file
+Verbose: on; Bell: off; Prompting: on; Globbing: on
+Store unique: off; Receive unique: off
+Case: off; CR stripping: on
+Ntrans: off
+Nmap: off
+Hash mark printing: off; Use of PORT cmds: on
+Use of EPRT/EPSV for IPv4: off
+221 Goodbye.

@@ -4,7 +4,7 @@ import subprocess
 
 paths = {f"ISO-8859-{i}": f"ISO8859/8859-{i}.TXT" for i in range(1, 17) if i != 12}
 paths.update({f"CP{i}": f"VENDORS/MICSFT/WINDOWS/CP{i}.TXT" for i in range(1250, 1259)})
-paths.update({f"CP{i}": f"VENDORS/MICSFT/PC/CP{i}.TXT" for i in [437, 850, 866]})
+paths.update({f"CP{i}": f"VENDORS/MICSFT/PC/CP{i}.TXT" for i in [437, 737, 775, 850, 852, 855, 857, 860, 861, 862, 863, 865, 866, 869, 874]})
 paths.update({f"KOI8-{i}": f"VENDORS/MISC/KOI8-{i}.TXT" for i in "RU"})
 
 out = [

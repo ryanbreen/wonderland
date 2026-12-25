@@ -1,6 +1,6 @@
 //! Public keys that a user knows already (RFC 7469 section 2.4 has the form
 //! of the hash).
-use super::cert::{blocks, decode};
+use bu_cipher::pem::{blocks, decode};
 
 /// The hash of a key, as `Client::public_key` gives it.
 pub fn hash(key: &[u8]) -> Vec<u8> {

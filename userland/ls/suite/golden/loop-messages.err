@@ -1,0 +1,5 @@
+{prog}: 'l/a:b/up': not listing already-listed directory
+{prog}: cannot access 'l/d/none': No such file or directory
+{prog}: l/d/up: not listing already-listed directory
+{prog}: cannot access 'l/to/none': No such file or directory
+{prog}: l/to/up: not listing already-listed directory

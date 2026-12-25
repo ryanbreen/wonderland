@@ -73,6 +73,45 @@
         "-Z"
       ],
       "source": "manual"
+    },
+    {
+      "id": "json",
+      "argv": [
+        "-c",
+        "-o",
+        "JSON"
+      ],
+      "source": "gnu",
+      "env": {
+        "TERM": "xterm",
+        "S_COLORS": "never"
+      },
+      "steps": [
+        {
+          "resize": true,
+          "rows": 40,
+          "cols": 200
+        },
+        {
+          "wait": "{\"sysstat\": {",
+          "row": 1,
+          "col": 1
+        },
+        {
+          "wait": "\"number-of-cpus\": ",
+          "row": 8,
+          "any_col": true
+        },
+        {
+          "wait": "\"avg-cpu\":  {\"user\": ",
+          "row": 12,
+          "any_col": true
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
     }
   ]
 }

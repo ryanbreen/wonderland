@@ -1,0 +1,10 @@
+fsck.fat 4.2 (2021-01-31)
+There are differences between boot sector and its backup.
+This is mostly harmless. Differences: (offset:original/backup)
+  3:6d/44, 4:6b/49, 5:66/53, 6:73/4b, 65:01/00
+  Not automatically fixing this.
+FSINFO sector has bad magic number(s):
+  Offset 0: 0x41615200 != expected 0x41615252
+  Auto-correcting it.
+
+Leaving filesystem unchanged.

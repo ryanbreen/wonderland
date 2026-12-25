@@ -118,7 +118,10 @@ dependencies = [
 name = "arp"
 version = "0.1.1"
 dependencies = [
+ "bu-diag",
+ "bu-dns",
  "bu-netcfg",
+ "bu-opt",
  "libbreenix",
 ]
 
@@ -201,6 +204,7 @@ name = "bash"
 version = "0.1.0"
 dependencies = [
  "bu-shell",
+ "bu-sys",
 ]
 
 [[package]]
@@ -933,6 +937,7 @@ dependencies = [
  "bu-bytes",
  "bu-bzip2",
  "bu-case",
+ "bu-cipher",
  "bu-crc",
  "bu-diag",
  "bu-flate",
@@ -945,7 +950,6 @@ dependencies = [
  "bu-regex",
  "bu-sys",
  "bu-time",
- "bu-tls",
  "bu-walk",
  "bu-xz",
  "bu-zstd",
@@ -984,6 +988,14 @@ name = "bu-choice"
 version = "0.1.0"
 dependencies = [
  "bu-quote",
+]
+
+[[package]]
+name = "bu-cipher"
+version = "0.1.0"
+dependencies = [
+ "bu-hash",
+ "bu-sys",
 ]
 
 [[package]]
@@ -1126,8 +1138,10 @@ name = "bu-fat"
 version = "0.1.0"
 dependencies = [
  "bu-diag",
+ "bu-locale",
  "bu-opt",
  "bu-probe",
+ "bu-screen",
  "bu-sys",
  "bu-time",
 ]
@@ -1149,6 +1163,7 @@ dependencies = [
  "bu-mac",
  "bu-ntlm",
  "bu-quic",
+ "bu-ssh",
  "bu-sys",
  "bu-tls",
 ]
@@ -1180,7 +1195,9 @@ dependencies = [
 name = "bu-ftp"
 version = "0.1.0"
 dependencies = [
+ "bu-diag",
  "bu-inet",
+ "bu-sys",
 ]
 
 [[package]]
@@ -1296,6 +1313,7 @@ dependencies = [
  "bu-bytes",
  "bu-diag",
  "bu-locale",
+ "bu-nls",
  "bu-regex",
  "bu-screen",
  "bu-sys",
@@ -1404,6 +1422,9 @@ dependencies = [
 [[package]]
 name = "bu-nls"
 version = "0.1.0"
+dependencies = [
+ "bu-locale",
+]
 
 [[package]]
 name = "bu-ntlm"
@@ -1484,6 +1505,7 @@ dependencies = [
 name = "bu-prompt"
 version = "0.1.0"
 dependencies = [
+ "bu-color",
  "bu-locale",
 ]
 
@@ -1577,6 +1599,7 @@ dependencies = [
  "bu-collate",
  "bu-diag",
  "bu-fmt",
+ "bu-inet",
  "bu-lines",
  "bu-locale",
  "bu-nls",
@@ -1588,6 +1611,16 @@ dependencies = [
  "bu-time",
  "printf",
  "test",
+]
+
+[[package]]
+name = "bu-ssh"
+version = "0.1.0"
+dependencies = [
+ "bu-cipher",
+ "bu-flate",
+ "bu-hash",
+ "bu-sys",
 ]
 
 [[package]]
@@ -1675,6 +1708,7 @@ dependencies = [
 name = "bu-tls"
 version = "0.1.0"
 dependencies = [
+ "bu-cipher",
  "bu-hash",
  "bu-sys",
 ]
@@ -2831,6 +2865,7 @@ dependencies = [
  "bu-ntlm",
  "bu-quic",
  "bu-roff",
+ "bu-ssh",
  "bu-sys",
  "bu-tftp",
  "bu-time",
@@ -3255,7 +3290,9 @@ name = "expr"
 version = "0.1.5"
 dependencies = [
  "bu-bytes",
+ "bu-collate",
  "bu-diag",
+ "bu-nls",
  "bu-num",
  "bu-opt",
  "bu-quote",
@@ -3398,6 +3435,7 @@ dependencies = [
  "bu-diag",
  "bu-fmt",
  "bu-io",
+ "bu-nls",
  "bu-quote",
  "bu-regex",
  "bu-sys",
@@ -3571,7 +3609,9 @@ dependencies = [
  "bu-diag",
  "bu-ftp",
  "bu-inet",
+ "bu-opt",
  "bu-sys",
+ "bu-walk",
  "libbreenix",
 ]
 
@@ -3735,6 +3775,7 @@ dependencies = [
  "bu-diag",
  "bu-io",
  "bu-locale",
+ "bu-nls",
  "bu-opt",
  "bu-pcre",
  "bu-quote",
@@ -4074,6 +4115,7 @@ dependencies = [
  "bu-inet",
  "bu-netcfg",
  "bu-sys",
+ "bu-time",
  "libbreenix",
 ]
 
@@ -4082,6 +4124,7 @@ name = "ipcalc"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
+ "bu-dns",
  "bu-inet",
  "bu-opt",
  "bu-sys",
@@ -4124,6 +4167,7 @@ name = "ipmaddr"
 version = "0.1.0"
 dependencies = [
  "bu-diag",
+ "bu-netcfg",
  "bu-sys",
 ]
 
@@ -4386,6 +4430,7 @@ version = "0.1.1"
 dependencies = [
  "bu-bytes",
  "bu-diag",
+ "bu-nls",
  "bu-opt",
  "bu-quote",
  "bu-regex",
@@ -4903,6 +4948,7 @@ version = "0.1.1"
 dependencies = [
  "bu-diag",
  "bu-fat",
+ "bu-mount",
  "bu-opt",
  "bu-probe",
  "bu-sys",
@@ -5017,10 +5063,7 @@ dependencies = [
 name = "mpstat"
 version = "0.1.1"
 dependencies = [
- "bu-diag",
- "bu-proc",
- "bu-sys",
- "bu-time",
+ "bu-activity",
 ]
 
 [[package]]
@@ -5961,6 +6004,7 @@ dependencies = [
  "bu-bytes",
  "bu-diag",
  "bu-io",
+ "bu-nls",
  "bu-opt",
  "bu-regex",
  "bu-sys",
@@ -6600,8 +6644,8 @@ version = "0.1.1"
 dependencies = [
  "bu-diag",
  "bu-inet",
+ "bu-opt",
  "bu-sys",
- "bu-telnet",
  "libbreenix",
 ]
 
@@ -6621,6 +6665,7 @@ dependencies = [
 name = "test"
 version = "0.1.5"
 dependencies = [
+ "bu-collate",
  "bu-diag",
  "bu-opt",
  "bu-quote",
@@ -7325,9 +7370,13 @@ dependencies = [
 name = "whois"
 version = "0.1.1"
 dependencies = [
+ "bu-bytes",
  "bu-diag",
+ "bu-http",
  "bu-inet",
+ "bu-locale",
  "bu-opt",
+ "bu-regex",
  "bu-sys",
 ]
 
