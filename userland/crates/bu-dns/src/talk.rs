@@ -1,6 +1,6 @@
 //! What the commands that ask name servers share: the replies over UDP and
 //! TCP, the words for what goes wrong, and where a transfer ends.
-use crate::wire::{Message, Record, SOA};
+use crate::wire::{class_name, name_text, type_name, Message, Record, SOA};
 use std::{
     cell::RefCell,
     io::{self, Read, Write},
@@ -92,9 +92,43 @@ impl Stream {
         Ok(bytes)
     }
 }
+/// What a reply has to repeat: the name, the type, and the class that were
+/// asked for, or nothing after a query without a question.
+#[derive(Clone, Copy)]
+pub struct Asked<'a>(pub Option<(&'a [u8], u16, u16)>);
+impl Asked<'_> {
+    /// Whether a reply is about what was asked. One about something else comes
+    /// from somebody who guesses, or from a server that mixes up its clients.
+    pub fn answered(self, m: &Message) -> bool {
+        let same = |q: &&crate::wire::Question| {
+            self.0.is_some_and(|(name, ty, class)| {
+                q.name.eq_ignore_ascii_case(name) && (q.ty, q.class) == (ty, class)
+            })
+        };
+        if let Some(q) = m.questions.iter().find(|q| !same(q)) {
+            let (ty, class) = (type_name(q.ty), class_name(q.class));
+            let name = name_text(&q.name);
+            let name = crate::wire::undotted(&name);
+            say(&format!(
+                ";; ;; Question section mismatch: got {name}/{ty}/{class}\n"
+            ));
+            return false;
+        }
+        if m.questions.is_empty() && self.0.is_some() {
+            say(";; missing question section\n");
+        }
+        true
+    }
+}
 /// The reply to a query over UDP. Replies to anything else do not count, and
-/// without a time limit the wait has no end.
-pub fn receive(socket: &UdpSocket, id: u16, limit: Option<Duration>) -> io::Result<Vec<u8>> {
+/// neither does one that `fits` turns down. Without a time limit the wait has no
+/// end.
+pub fn receive(
+    socket: &UdpSocket,
+    id: u16,
+    limit: Option<Duration>,
+    fits: impl Fn(&Message) -> bool,
+) -> io::Result<Vec<u8>> {
     let end = limit.map(|limit| Instant::now() + limit);
     let mut packet = vec![0; 65535];
     loop {
@@ -113,6 +147,9 @@ pub fn receive(socket: &UdpSocket, id: u16, limit: Option<Duration>) -> io::Resu
                 ";; Warning: ID mismatch: expected ID {id}, got {}\n",
                 got.id
             ));
+            continue;
+        }
+        if !fits(&got) {
             continue;
         }
         packet.truncate(n);

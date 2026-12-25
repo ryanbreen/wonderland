@@ -123,6 +123,8 @@ pub struct Lookup {
     pub best_effort: bool,
     pub bad_cookie: bool,
     pub tries: u32,
+    /// Whether the caller tells that no server answered.
+    pub quiet: bool,
     pub fuzz: Option<u64>,
 
     /// Whether names can stand in other letters than those of ASCII, if the
@@ -184,6 +186,7 @@ impl Default for Lookup {
             best_effort: true,
             bad_cookie: true,
             tries: 3,
+            quiet: false,
             fuzz: None,
             idn: None,
             show_search: false,
@@ -223,6 +226,10 @@ impl Lookup {
     /// Asking for something in the EDNS record brings the record back.
     fn use_edns(&mut self) {
         self.edns.get_or_insert(0);
+    }
+    /// Whether the query has an EDNS record.
+    pub fn has_edns(&self) -> bool {
+        self.edns.is_some() || self.size.is_some() || self.dnssec || self.subnet.is_some()
     }
     pub fn transfer(&self) -> bool {
         matches!(self.ty, IXFR | wire::AXFR)

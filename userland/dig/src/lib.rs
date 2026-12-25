@@ -22,7 +22,6 @@ use std::{
     process::ExitCode,
 };
 
-
 thread_local! {
     /// The command line that dig shows before its first output.
     static GREETING: RefCell<Option<String>> = const { RefCell::new(None) };
@@ -192,8 +191,7 @@ impl Session {
                 other => return Ok(matches!(other, Outcome::Told)),
             };
             if l.ns_search {
-                self.name_servers(l, &reply.message, &name, &text)?;
-                return Ok(true);
+                return self.name_servers(l, &reply.message, &name, &text);
             }
             // Only a name that does not exist gives way to the next one.
             let failed = reply.message.rcode() == 3;
@@ -215,15 +213,20 @@ impl Session {
         let found = self.families().delegated(m, records, self.port);
         found.map_err(|why| Stop::new(1, why))
     }
-    /// The SOA record that each of a zone's name servers has.
-    fn name_servers(&self, l: &Lookup, m: &Message, name: &[u8], text: &str) -> Result<(), Stop> {
+    /// The SOA record that each of a zone's name servers has. Each is asked
+    /// once, and it is a failure when none answers.
+    fn name_servers(&self, l: &Lookup, m: &Message, name: &[u8], text: &str) -> Result<bool, Stop> {
         let mut soa = l.clone();
         (soa.ty, soa.recurse, soa.ns_search) = (SOA, false, false);
-        for server in self.delegated(m, m.sections[0].iter())? {
+        (soa.tries, soa.quiet) = (1, true);
+        let servers = self.delegated(m, m.sections[0].iter())?;
+        let mut reached = servers.is_empty();
+        for server in servers {
             GREETING.set(None);
             let Outcome::Reply(reply) = self.ask(&soa, name, text, &[server])? else {
                 continue;
             };
+            reached = true;
             let ip = talk::address(reply.server.address);
             let from = format!(" from server {ip} in {}.", self.took(&reply));
             for r in reply.message.sections[0].iter().filter(|r| r.ty == SOA) {
@@ -235,7 +238,10 @@ impl Session {
                 say(&format!("SOA {}{from}\n", text::rdata(r, &layout)));
             }
         }
-        Ok(())
+        if !reached {
+            say(";; NS servers could not be reached\n");
+        }
+        Ok(reached)
     }
     /// Follow the delegations from the root to the servers that know the name.
     fn trace(

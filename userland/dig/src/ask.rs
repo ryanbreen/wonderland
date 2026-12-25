@@ -7,7 +7,7 @@ use crate::{
 use bu_dns::{
     ask::Server,
     now,
-    talk::{self, say, End, Stream},
+    talk::{self, say, Asked, End, Stream},
     text,
     wire::{self, Message, IXFR},
 };
@@ -39,7 +39,7 @@ impl Query {
             | if l.recurse { 0x100 } else { 0 }
             | if l.ad { 0x20 } else { 0 };
         let asked = !l.header_only;
-        let edns = l.edns.is_some() || l.size.is_some() || l.dnssec || l.subnet.is_some();
+        let edns = l.has_edns();
         let changes = l.ty == IXFR && asked;
         let mut bytes = Vec::new();
         for word in [id, flags, asked.into(), 0, changes.into(), edns.into()] {
@@ -135,6 +135,8 @@ pub enum Outcome {
 enum Failure {
     Setup(io::Error),
     Talk(io::Error),
+    /// The reply is about something else, and all is told.
+    Other,
 }
 impl Session {
     fn datagrams(&self, to: SocketAddr) -> io::Result<UdpSocket> {
@@ -153,21 +155,35 @@ impl Session {
         &self,
         l: &Lookup,
         q: &Query,
+        name: &[u8],
         to: SocketAddr,
         tcp: bool,
     ) -> Result<(Vec<u8>, Option<Stream>), Failure> {
+        let asked = Asked((!l.header_only).then_some((name, l.ty, l.class)));
+        // A reply that cannot be read is told about as it is.
+        let fits = |m: &Message| {
+            match m.broken {
+                Some(fault) if !l.best_effort || !fault.mild => return true,
+                Some(_) => say(";; Warning: Message parser reports malformed message packet.\n"),
+                None => {}
+            }
+            asked.answered(m)
+        };
         if !tcp {
             let socket = self.datagrams(to).map_err(Failure::Setup)?;
             self.sending(l, q);
             socket.send(&q.bytes).map_err(Failure::Talk)?;
-            let bytes = talk::receive(&socket, q.id(), Some(self.timeout));
+            let bytes = talk::receive(&socket, q.id(), Some(self.timeout), fits);
             return Ok((bytes.map_err(Failure::Talk)?, None));
         }
         let mut s = self.stream(to).map_err(Failure::Setup)?;
         self.sending(l, q);
         s.send(&q.bytes).map_err(Failure::Talk)?;
         let bytes = s.message().map_err(Failure::Talk)?;
-        Ok((bytes, Some(s)))
+        match fits(&Message::read(&bytes)) {
+            true => Ok((bytes, Some(s))),
+            false => Err(Failure::Other),
+        }
     }
     fn sending(&self, l: &Lookup, q: &Query) {
         if !l.query || self.short {
@@ -193,6 +209,11 @@ impl Session {
         let mut cookie = None;
         let last = servers.len().saturating_sub(1);
         let mut tries = l.tries;
+        let none = || {
+            if !lookup.quiet {
+                say(";; no servers could be reached\n");
+            }
+        };
         for (at, server) in servers.iter().enumerate() {
             let to = server.at(self.port);
             let mut tcp = l.tcp || l.ty == wire::AXFR;
@@ -206,12 +227,12 @@ impl Session {
                 again = tries > 0;
                 let q = Query::new(&l, self, name, cookie.clone());
                 let start = Instant::now();
-                let (bytes, stream) = match self.exchange(&l, &q, to, tcp) {
+                let (bytes, stream) = match self.exchange(&l, &q, name, to, tcp) {
                     Ok(got) => got,
                     Err(Failure::Setup(e)) => {
                         say(&talk::unreachable(to, tcp, text, &e));
                         if again || at == last {
-                            say(";; no servers could be reached\n");
+                            none();
                             if !again {
                                 return Ok(Outcome::Silent);
                             }
@@ -222,6 +243,7 @@ impl Session {
                         say(&talk::trouble(to, &e));
                         continue;
                     }
+                    Err(Failure::Other) => return Ok(Outcome::Told),
                 };
                 let mut check = match &self.key {
                     Some(Some(key)) => Some(Check::new(key, q.mac.clone())),
@@ -244,12 +266,11 @@ impl Session {
                     say(&format!(";; Couldn't verify signature: {why}\n"));
                     reply.verified = false;
                 }
-                if let Some(why) = reply.message.broken {
-                    if !l.best_effort || !why.ends_with("end of input") {
-                        say(&text::packet(&bytes, why));
+                if let Some(fault) = reply.message.broken {
+                    if !l.best_effort || !fault.mild {
+                        say(&text::packet(&bytes, fault.why));
                         return Ok(Outcome::Told);
                     }
-                    say(";; Warning: Message parser reports malformed message packet.\n");
                 }
                 let m = &reply.message;
                 if m.flags & 0x200 != 0 && !l.ignore && !tcp {
@@ -321,7 +342,7 @@ impl Session {
             }
         }
         self.greet();
-        say(";; no servers could be reached\n");
+        none();
         Ok(Outcome::Silent)
     }
     /// Show a zone as it comes, message by message, until its end.
@@ -378,8 +399,8 @@ impl Session {
             };
             reply.message = Message::read(&bytes);
             reply.size = bytes.len();
-            if let Some(why) = reply.message.broken {
-                say(&text::packet(&bytes, why));
+            if let Some(fault) = reply.message.broken {
+                say(&text::packet(&bytes, fault.why));
                 return Outcome::Told;
             }
             if let Err(why) = check

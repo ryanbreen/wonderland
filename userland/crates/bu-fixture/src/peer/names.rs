@@ -301,6 +301,16 @@ fn answer(q: &Query, tcp: bool) -> Reply {
             bad[at] = 40;
             r.sections[0] = vec![record(&name, A, 1, 60, &[192, 0, 2, 8]), bad];
         }
+        // Two addresses, with another record between them.
+        "mute.test." => {
+            r.sections[0] = vec![
+                record(&name, A, 1, 60, &[192, 0, 2, 7]),
+                record(&name, TXT, 1, 60, &text(b"between")),
+                record(&name, A, 1, 60, &[192, 0, 2, 8]),
+            ]
+        }
+        // A server older than EDNS.
+        "old.test." if q.edns.is_some() => r.flags = 1,
         // A name of other letters, whose mail goes to another.
         "xn--bcher-kva.test." => {
             let mail = [numbers(&[5]), wire("xn--mnchen-3ya.test.")].concat();
@@ -411,14 +421,22 @@ fn reply(bytes: &[u8], tcp: bool) -> Option<Vec<u8>> {
         row.extend([extended, known]);
         row.extend(numbers(&[flags & 0x8000, data.len() as u16]));
         row.extend(data);
-        opt = Some(row);
+        opt = Some(row).filter(|_| q.name != b"old.test.");
     }
+    // One name's reply is about another name, and one's says nothing about it.
+    let other = [&wire("next.test.")[..], &numbers(&[A, 1])].concat();
+    let question = match &q.name[..] {
+        b"other.test." => &other[..],
+        b"mute.test." => &[],
+        _ => q.question,
+    };
+    let questions = word(bytes, 4)?.min(question.len() as u16);
     r.sections[2].splice(0..0, opt);
     let head = word(bytes, 2)? & 0x7900 | 0x8000 | r.flags;
     let mut out = bytes[..2].to_vec();
-    out.extend(numbers(&[head, word(bytes, 4)?]));
+    out.extend(numbers(&[head, questions]));
     out.extend(numbers(&r.sections.each_ref().map(|s| s.len() as u16)));
-    out.extend(q.question);
+    out.extend(question);
     out.extend(r.sections.concat().concat());
     sign(&mut out, bytes);
     Some(out)

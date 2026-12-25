@@ -145,12 +145,16 @@ impl Host {
                         Some(class) => (h.rules.class, h.class) = (class, true),
                         None => return stop(2, format!("invalid class: {text}\n")),
                     },
-                    b'C' => h.compare = true,
+                    // A type after -C is what the zone is asked for.
+                    b'C' => (h.compare, h.ty) = (true, Some(NS)),
                     b'd' | b'v' => h.verbose = true,
                     // Reverse lookups once came in more than one form, and -m
                     // was for the original's own memory.
                     b'i' | b'm' | b'n' => {}
-                    b'l' => h.list = true,
+                    b'l' => {
+                        (h.list, h.rules.tcp) = (true, true);
+                        h.ty = if h.compare { Some(AXFR) } else { h.ty };
+                    }
                     b'N' => h.ndots = Some(number(given, "number of dots")? as usize),
                     b'p' => match u16::try_from(number(given, "port")?) {
                         Ok(port) => h.rules.port = port,
@@ -256,6 +260,8 @@ impl Host {
         if reply.message.rcode() != 0 {
             return Ok(1);
         }
+        // After a truncated reply, the next questions go over TCP at once.
+        self.rules.tcp |= reply.rest.is_some();
         if usual {
             // The later questions are about what an alias stands for.
             let target = ask::follow(&reply.message, &name.wire).map(|wire| Name {
@@ -317,7 +323,10 @@ impl Host {
     fn whole(&self, m: &Message, listed: Listed) -> String {
         let style = Style::default();
         let layout = layout(&style);
-        let mut out = text::header(m) + "\n;; QUESTION SECTION:\n";
+        let mut out = text::header(m);
+        if !m.questions.is_empty() {
+            out += "\n;; QUESTION SECTION:\n";
+        }
         for q in &m.questions {
             out.push(';');
             // A list is not about the question's type.
@@ -392,9 +401,16 @@ impl Host {
     }
     /// The SOA record as each of the zone's name servers has it.
     fn compare(&mut self, servers: &[Server], names: &[Name], alone: bool) -> Result<u8> {
-        let Some((reply, at)) = self.rules.search(servers, names, NS, |_, _| {}) else {
+        let ty = self.ty.unwrap_or(NS);
+        let transfer = matches!(ty, AXFR | IXFR);
+        self.rules.tcp |= transfer;
+        let Some((reply, at)) = self.rules.search(servers, names, ty, |_, _| {}) else {
             return Ok(1);
         };
+        // A transfer names no servers to go on with.
+        if transfer {
+            return Ok(1);
+        }
         let (m, name) = (&reply.message, &names[at]);
         let place = |server: &Server| {
             let ip = talk::address(server.address);
@@ -413,13 +429,15 @@ impl Host {
             Ok(found) => found,
             Err(why) => return stop(1, why),
         };
+        // Each server is asked once.
         self.rules.recurse = false;
-        let mut status = 0;
+        (self.rules.tries, self.rules.quiet) = (1, true);
+        let (mut status, mut reached) = (0, false);
         for server in found {
             let Some(reply) = self.rules.ask(&[server], &name.wire, &name.text, SOA) else {
-                status = 1;
                 continue;
             };
+            reached = true;
             self.rules.trying = false;
             let mut out = self.introduction(&servers[0]);
             let m = &reply.message;
@@ -439,6 +457,10 @@ impl Host {
             }
             say(&out);
             self.trailer(&reply, false);
+        }
+        if !reached {
+            say(";; NS servers could not be reached\n");
+            return Ok(1);
         }
         Ok(status)
     }

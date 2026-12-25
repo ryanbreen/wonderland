@@ -403,13 +403,13 @@ impl Ip<'_> {
                         wanted.cached = true;
                         continue;
                     }
-                    wanted.own = false;
                     wanted.table = match word {
                         b"all" => None,
                         _ => Some(self.table(word)?).filter(|&t| t != 0),
                     }
                 }
-                // The later of this word and `table` or `type` holds.
+                // The later of this word and `table`, or `type`, holds. A table does not bring
+                // the local routes back.
                 b"vrf" => {
                     wanted.table = Some(self.vrf_table(words)?);
                     (wanted.kind, wanted.own) = (None, true)

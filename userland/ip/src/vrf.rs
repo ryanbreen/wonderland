@@ -238,20 +238,26 @@ fn before(path: &[u8]) -> &[u8] {
     let at = (0..path.len()).find(|&at| path[at..].starts_with(b"/vrf") && ends(at));
     &path[..at.unwrap_or(path.len())]
 }
-/// The directory for the groups of this network namespace, if it has a name: a
-/// VRF of the same name is another link there.
+/// The directory for the groups of this network namespace, unless it is the one
+/// that the system started in: a VRF of the same name is another link here. It
+/// has the name of the namespace, or its number.
 fn own_directory(net: &Net) -> Result<Option<OsString>> {
-    let name = netns::name_of(net, b"self")?;
-    Ok(name.map(|name| OsString::from_vec([&name[..], NS].concat())))
+    let name = match netns::name_of(net, b"self")? {
+        Some(name) => name,
+        None if netns::shared(net, b"1").unwrap_or(true) => return Ok(None),
+        None => format!("net:[{}]", netns::own_number(net)?).into(),
+    };
+    Ok(Some(OsString::from_vec([&name[..], NS].concat())))
 }
 /// The processes in the groups below `top` for a VRF of this network namespace,
-/// whose own directory is `own`. One without a name has none, so where another
-/// one's directory may precede the group, `here` tells which processes count.
+/// whose own directory is `own`. `here` tells which processes are in it, as far as
+/// that is known. What is not known counts, except where another namespace's
+/// directory may precede the group.
 fn members(
     top: PathBuf,
     own: Option<&OsStr>,
     vrf: &[u8],
-    here: impl Fn(&[u8]) -> bool,
+    here: impl Fn(&[u8]) -> Option<bool>,
 ) -> Vec<Vec<u8>> {
     let suffix = Path::new(own.unwrap_or_default())
         .join(GROUPS)
@@ -271,7 +277,7 @@ fn members(
         let directory = group.ancestors().nth(2).and_then(Path::file_name);
         let theirs = own.is_none() && directory.is_some_and(|name| name.as_bytes().ends_with(NS));
         let list = fs::read(group.join("cgroup.procs")).unwrap_or_default();
-        let counted = lines(&list).filter(|process| !theirs || here(process));
+        let counted = lines(&list).filter(|process| here(process).unwrap_or(!theirs));
         found.extend(counted.map(<[u8]>::to_vec));
     }
     found
@@ -348,6 +354,9 @@ mod tests {
             ("user/vrf/blue/below", "4\n"),
             ("red-ns/vrf/blue", "5\n6\n"),
             ("vrf/green", "7\n"),
+            // These are in another namespace, and one that was made anew has the name `red`.
+            ("vrf/blue/other", "8\n"),
+            ("user/red-ns/vrf/blue", "9\n"),
         ] {
             let group = top.join(group);
             fs::create_dir_all(&group).unwrap();
@@ -355,13 +364,18 @@ mod tests {
         }
         let of = |own: Option<&str>| {
             let own = own.map(OsStr::new);
-            let mut found = members(top.clone(), own, b"blue", |process| process == b"6");
+            let here = |process: &[u8]| match process {
+                b"6" => Some(true),
+                b"3" | b"8" | b"9" => Some(false),
+                _ => None,
+            };
+            let mut found = members(top.clone(), own, b"blue", here);
             found.sort();
             found.concat()
         };
         // Process 6 was started in a group that only has such a name.
         let (usual, red) = (of(None), of(Some("red-ns")));
         fs::remove_dir_all(&top).unwrap();
-        assert_eq!((&usual[..], &red[..]), (&b"1236"[..], &b"56"[..]));
+        assert_eq!((&usual[..], &red[..]), (&b"126"[..], &b"56"[..]));
     }
 }

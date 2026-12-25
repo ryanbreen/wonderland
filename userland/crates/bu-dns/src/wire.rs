@@ -242,9 +242,25 @@ pub struct Message {
     pub tsig: Option<(Record, usize)>,
     /// The bytes after the last thing that could be read.
     pub left: usize,
-    /// Why the rest could not be read.
-    pub broken: Option<&'static str>,
+    pub broken: Option<Fault>,
 }
+/// What is wrong with a message.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Fault {
+    pub why: &'static str,
+    /// Whether dig shows what could be read all the same.
+    pub mild: bool,
+}
+impl From<&'static str> for Fault {
+    fn from(why: &'static str) -> Self {
+        let mild = why.ends_with("end of input");
+        Self { why, mild }
+    }
+}
+const ODD: Fault = Fault {
+    why: "FORMERR",
+    mild: true,
+};
 /// A record's data with the names in it uncompressed. Only the types from RFC
 /// 1035 may compress them, but a server may do so in the later ones too.
 fn expand(ty: u16, r: &mut Reader, end: usize) -> Result<Vec<u8>, &'static str> {
@@ -283,7 +299,7 @@ impl Message {
         m.left = bytes.len() - r.at.min(bytes.len());
         m
     }
-    fn fill(&mut self, r: &mut Reader) -> Result<(), &'static str> {
+    fn fill(&mut self, r: &mut Reader) -> Result<(), Fault> {
         (self.id, self.flags) = (r.word()?, r.word()?);
         for count in &mut self.counts {
             *count = r.word()?;
@@ -295,6 +311,12 @@ impl Message {
                 class: r.word()?,
             });
         }
+        // More than one question may only ask for other types of one name.
+        let odd = self.questions.iter().enumerate().any(|(i, q)| {
+            let mut before = self.questions[..i].iter();
+            before.any(|b| !b.name.eq_ignore_ascii_case(&q.name) || b.ty == q.ty)
+        });
+        let mut own = self.questions.first().map(|q| q.class);
         for section in 0..3 {
             for _ in 0..self.counts[section + 1] {
                 let start = r.at;
@@ -304,6 +326,12 @@ impl Message {
                 let end = Some(r.at + end)
                     .filter(|e| *e <= r.bytes.len())
                     .ok_or("unexpected end of input")?;
+                // All of a message is about one class. An UPDATE's records
+                // have others, for what is to go.
+                let free = matches!(ty, OPT | TSIG) || self.opcode() == 5;
+                if !free && *own.get_or_insert(class) != class {
+                    return Err(ODD);
+                }
                 let data = expand(ty, r, end)?;
                 let record = Record {
                     name,
@@ -322,7 +350,10 @@ impl Message {
                 }
             }
         }
-        Ok(())
+        match odd {
+            true => Err(ODD),
+            false => Ok(()),
+        }
     }
     pub fn opcode(&self) -> u16 {
         self.flags >> 11 & 15
@@ -334,11 +365,13 @@ impl Message {
     }
     /// The records of a section as BIND prints them. The order of a transfer's
     /// has a meaning: in one of changes, the SOA records say what goes and what
-    /// comes. A zone has one, so more of them tell of a transfer too, for a
-    /// server that leaves out the question.
+    /// comes. The later messages of one may come without the question, so the
+    /// order stays when there is none. A zone has one SOA record, so more of them
+    /// tell of a transfer too.
     pub fn records(&self, section: usize) -> Vec<&Record> {
         let records = &self.sections[section];
-        let asked = self.questions.iter().any(|q| matches!(q.ty, IXFR | AXFR));
+        let transfer = |q: &Question| matches!(q.ty, IXFR | AXFR);
+        let asked = self.questions.is_empty() || self.questions.iter().any(transfer);
         match asked || records.iter().filter(|r| r.ty == SOA).count() > 1 {
             true => records.iter().collect(),
             false => grouped(records),

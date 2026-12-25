@@ -1,7 +1,7 @@
 //! Name servers and plain questions to them, for host and nslookup. dig has
 //! questions of its own and shares the servers.
 use crate::{
-    talk::{self, place, say, Stream},
+    talk::{self, place, say, Asked, Stream},
     text,
     wire::{self, Message, Record, NS},
 };
@@ -194,6 +194,8 @@ pub struct Rules {
     pub comments: bool,
     /// Whether to name each question.
     pub trying: bool,
+    /// Whether the caller tells that no server answered.
+    pub quiet: bool,
 }
 pub struct Reply {
     pub message: Message,
@@ -207,6 +209,8 @@ pub struct Reply {
 enum Failure {
     Setup(io::Error),
     Talk(io::Error),
+    /// The reply is about something else, and all is told.
+    Other,
 }
 impl Rules {
     pub fn new(port: u16, tries: u32) -> Self {
@@ -222,6 +226,7 @@ impl Rules {
             resolver: false,
             comments: false,
             trying: false,
+            quiet: false,
         }
     }
     fn query(&self, name: &[u8], ty: u16) -> Vec<u8> {
@@ -238,6 +243,7 @@ impl Rules {
     fn exchange(
         &self,
         q: &[u8],
+        asked: Asked,
         to: SocketAddr,
         tcp: bool,
     ) -> Result<(Vec<u8>, Option<Stream>), Failure> {
@@ -246,18 +252,23 @@ impl Rules {
             Wait::Seconds(n) => Some(Duration::from_secs(n.max(1))),
             Wait::Forever => None,
         };
+        // A reply that cannot be read is told about as it is.
+        let fits = |m: &Message| m.broken.is_some() || asked.answered(m);
         if !tcp {
             let socket = bu_inet::udp(to, limit).map_err(Failure::Setup)?;
             socket.connect(to).map_err(Failure::Setup)?;
             socket.send(q).map_err(Failure::Talk)?;
             let id = u16::from_be_bytes([q[0], q[1]]);
-            let bytes = talk::receive(&socket, id, limit).map_err(Failure::Talk)?;
+            let bytes = talk::receive(&socket, id, limit, fits).map_err(Failure::Talk)?;
             return Ok((bytes, None));
         }
         let mut s = Stream(bu_inet::connect(to, limit).map_err(Failure::Setup)?);
         s.send(q).map_err(Failure::Talk)?;
         let bytes = s.message().map_err(Failure::Talk)?;
-        Ok((bytes, Some(s)))
+        match fits(&Message::read(&bytes)) {
+            true => Ok((bytes, Some(s))),
+            false => Err(Failure::Other),
+        }
     }
     /// Ask the servers in turn, and show what goes wrong on the way. `text`
     /// is the name as the user gave it. Without a reply, all is told.
@@ -268,6 +279,12 @@ impl Rules {
                 say(&format!("Trying \"{}\"\n", wire::undotted(&name)));
             }
         };
+        let none = || {
+            if !self.quiet {
+                say(";; no servers could be reached\n");
+            }
+        };
+        let asked = Asked(Some((name, ty, self.class)));
         trying();
         let last = servers.len().saturating_sub(1);
         let mut tries = self.tries;
@@ -280,12 +297,12 @@ impl Rules {
                 tries = tries.saturating_sub(1);
                 again = tries > 0;
                 let start = Instant::now();
-                let (bytes, rest) = match self.exchange(&self.query(name, ty), to, tcp) {
+                let (bytes, rest) = match self.exchange(&self.query(name, ty), asked, to, tcp) {
                     Ok(got) => got,
                     Err(Failure::Setup(e)) => {
                         say(&talk::unreachable(to, tcp, text, &e));
                         if again || at == last {
-                            say(";; no servers could be reached\n");
+                            none();
                             if !again {
                                 return None;
                             }
@@ -296,12 +313,13 @@ impl Rules {
                         say(&talk::trouble(to, &e));
                         continue;
                     }
+                    Err(Failure::Other) => return None,
                 };
                 let message = Message::read(&bytes);
                 // A reply that stops inside a record is bad even when it says that
                 // it is cut short: unlike dig, the originals do not ask over TCP then.
-                if let Some(why) = message.broken {
-                    say(&text::packet(&bytes, why));
+                if let Some(fault) = message.broken {
+                    say(&text::packet(&bytes, fault.why));
                     return None;
                 }
                 if message.flags & 0x200 != 0 && !tcp {
@@ -345,7 +363,7 @@ impl Rules {
                 });
             }
         }
-        say(";; no servers could be reached\n");
+        none();
         None
     }
     /// Ask for one name after another until one exists, and give the last
@@ -468,8 +486,8 @@ pub fn transfer(
             Ok(bytes) => {
                 reply.size = bytes.len();
                 reply.message = Message::read(&bytes);
-                if let Some(why) = reply.message.broken {
-                    say(&text::packet(&bytes, why));
+                if let Some(fault) = reply.message.broken {
+                    say(&text::packet(&bytes, fault.why));
                     break false;
                 }
             }

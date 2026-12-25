@@ -217,11 +217,15 @@ pub fn name_of(net: &Net, process: &[u8]) -> Result<Option<Vec<u8>>> {
     let same = |name: &Vec<u8>| identity(under(net, &file(name))).is_ok_and(|i| i == wanted);
     Ok(names.into_iter().find(same))
 }
-/// Whether a process is in the namespace of this one, as far as this user can
-/// tell.
-pub fn shared(net: &Net, process: &[u8]) -> bool {
+/// Whether a process is in the namespace of this one, or None where this user cannot tell.
+pub fn shared(net: &Net, process: &[u8]) -> Option<bool> {
     let of = |process| identity(under(net, &network(process))).ok();
-    of(process).is_some_and(|theirs| of(b"self") == Some(theirs))
+    Some(of(process)? == of(b"self")?)
+}
+/// The number of the namespace of this process.
+pub fn own_number(net: &Net) -> Result<u64> {
+    let own = identity(under(net, &network(b"self"))).map_err(|e| unopened(&e))?;
+    Ok(own.1)
 }
 /// A process ID, as a name in proc(5).
 fn process(word: &[u8]) -> bool {

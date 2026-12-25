@@ -496,7 +496,9 @@ starts makes, is bound to the VRF's device. The command takes the place of ip,
 so the exit status is the command's. The name default stands for no VRF. This
 puts the command in the control group vrf/NAME of the version 2 hierarchy, below
 the group that ip is in, and mounts that hierarchy on /run/cgroup2 when it is
-not mounted. It needs root.
+not mounted. In a network namespace other than the system's first, the group is
+SPACE\-ns/vrf/NAME, where SPACE is the namespace's name, or net:[N] with its
+number when it has none. It needs root.
 .PP
 netns exec leaves the VRF first, because the other namespace doesn't have the
 link.
@@ -610,6 +612,10 @@ it, and adds all of the file.
 address, route, and rule restore go on after something that the kernel refuses,
 and route restore adds a route by several next hops, or by nhid, after the routes
 that it needs. The original stops at one, and leaves the rest of the routes out.
+.IP \(bu 2
+vrf exec in a namespace without a name has a control group of its own. The
+original uses the group of the first namespace, and so moves the sockets of that
+namespace's VRF of the same name to another device.
 .IP \(bu 2
 nexthop show and nexthop flush heed every word. The original heeds nothing beside
 id, and takes protocol 0 for any protocol, so its flush deletes more.

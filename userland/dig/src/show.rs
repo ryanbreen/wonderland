@@ -224,6 +224,13 @@ pub fn message(
         out += &header(m, sending);
         if let Some(opt) = &m.opt {
             out += &edns(opt, sent, sending && l.padding > 0);
+        } else if !sending && l.has_edns() && matches!(m.rcode(), 1 | 4) {
+            let code = text::rcode(m.rcode());
+            let first = if l.dnssec { "+nodnssec " } else { "" };
+            let _ = writeln!(
+                out,
+                ";; WARNING: EDNS query returned status {code} - retry with '{first}+noedns'\n"
+            );
         }
     }
     let titles = match m.opcode() {

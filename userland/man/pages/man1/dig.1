@@ -169,7 +169,8 @@ A name with this many dots stands alone. The default is 1, or the number that
 Show the replies on the way too.
 .TP
 .B +nssearch
-Show the SOA record that each name server of the zone has.
+Show the SOA record that each name server of the zone has. Each server is asked
+once. The exit status is 9 when none of them answers.
 .TP
 .B +trace
 Follow the delegations from the root down, up to 32 of them, and show each reply.
@@ -275,7 +276,9 @@ key files, or SIG(0) keys.
 AMTRELAY, ATMA, DOA, EID, NIMLOC, NSAP, SINK, and WKS records are shown in the form for
 unknown types.
 .PP
-+trace and +nssearch ask one server after another, in the order of the reply.
++trace and +nssearch ask one server after another, in the order of the reply. The original asks a
+zone's servers all at once, and the last of them to finish decides what it says: it can report that
+none could be reached after one that answered.
 .PP
 When output is lost, for example on a full disk, the exit status is 10. The original's is not changed.
 For both, a reader that closes the pipe early is no error.

@@ -248,7 +248,7 @@ impl Nslookup {
         };
         let first = ty.unwrap_or(1);
         let mut passed = Vec::new();
-        let rules = self.rules.clone();
+        let mut rules = self.rules.clone();
         let found = rules.search(&self.servers, &names, first, |reply, name| {
             if self.debug {
                 passed.push(
@@ -279,6 +279,8 @@ impl Nslookup {
             self.introduction(&reply)
         };
         let mut any = self.answer(&reply, &names[at], head);
+        // After a truncated reply, the next question goes over TCP at once.
+        rules.tcp |= reply.rest.is_some();
         if ty.is_none() && reply.message.rcode() == 0 {
             // The second question is about what an alias stands for.
             let target = ask::follow(&reply.message, &names[at].wire);

@@ -31,7 +31,9 @@ Like \-a, but leave out RRSIG, NSEC, and NSEC3 records.
 Ask in this class: IN, CH, HS, or ANY. Without \-t, only for an address.
 .TP
 .B \-C
-Ask each name server of the zone NAME for the zone's SOA record, to see whether they agree.
+Ask each name server of the zone NAME once for the zone's SOA record, to see whether they agree.
+The exit status is 1 when none of them answers. A type after \-C is asked for in place of the name
+servers, so then there is nothing to compare, and nothing is shown.
 .TP
 .B \-d, \-v
 Show the whole reply: its header, its sections, its size, and the time that it took.
@@ -109,7 +111,9 @@ The hosts of a zone, from a server that allows it.
 A value that is not a number, and a port above 65535, are errors.
 The original takes a number from what it can, and goes on.
 With \-C, host takes the addresses that come with the name servers. The original looks each server up
-with this host's own resolver, and stops when that knows none of them.
+with this host's own resolver, and stops when that knows none of them. The original asks the servers
+all at once, and the last of them to finish decides what it says: it can report that none could be
+reached after one that answered.
 A server that does not ask others for us still counts for a transfer, where the original goes on to the next.
 A transfer that ends early is reported once with exit status 1. The original tries again, and
 then exits with 0. It also exits with 0 when its output is lost, for example on a full disk.
