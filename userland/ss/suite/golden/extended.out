@@ -1,4 +1,4 @@
-State  Recv-Q Send-Q Local Address:Port   Peer Address:Port                                    
-ESTAB  0      0          {loopback}:40002     {loopback}:domain ino:31139022 sk:fdd3 cgroup:/ <->
-UNCONN 0      0       {loopback}%lo:domain      {wildcard}:*      ino:31139021 sk:5d9b cgroup:/ <->
-UNCONN 0      0              [::1]:ntp            [::]:*      ino:31139023 sk:5d9c cgroup:/ v6only:1 <->
+State  Recv-Q Send-Q Local Address:Port   Peer Address:Port                                     
+ESTAB  0      0          {loopback}:40002     {loopback}:domain ino:32300624 sk:11e96 cgroup:/ <->
+UNCONN 0      0       {loopback}%lo:domain      {wildcard}:*      ino:32300623 sk:11e91 cgroup:/ <->
+UNCONN 0      0              [::1]:ntp            [::]:*      ino:32300625 sk:11e92 cgroup:/ v6only:1 <->

@@ -1791,7 +1791,7 @@
       "argv": [
         "monitor",
         "file",
-        "/dev/stdin"
+        "changes"
       ],
       "source": "gnu",
       "fixture": "objects",
@@ -1806,7 +1806,7 @@
         "monitor",
         "label",
         "file",
-        "/dev/stdin"
+        "changes"
       ],
       "source": "gnu",
       "fixture": "objects",
@@ -1820,7 +1820,7 @@
         "-6",
         "monitor",
         "file",
-        "/dev/stdin"
+        "changes"
       ],
       "source": "gnu",
       "fixture": "objects",
