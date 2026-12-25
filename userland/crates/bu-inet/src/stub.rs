@@ -1,7 +1,8 @@
-//! The addresses of a name, asked for by the rules of resolv.conf(5), for a
-//! program that carries its C library inside. The resolver in that library waits
-//! out its whole time where no server is there or where one says that it cannot
-//! tell, and it knows no `rotate` and no time for each server.
+//! The addresses of a name, asked for by the rules of resolv.conf(5), for
+//! getent(1), and for each program that carries its C library inside. The
+//! resolver in that library waits out its whole time where no server is there or
+//! where one says that it cannot tell, and it knows no `rotate` and no time for
+//! each server.
 //!
 //! The messages are RFC 1035's, TCP is RFC 7766's, and the order of the
 //! addresses is RFC 6724's. What the files leave open goes as Debian 13's
@@ -22,7 +23,7 @@
 //!   name as it is has its place before or after the list in any case.
 use crate::{
     message::{self, Name, Reader},
-    Resolver,
+    Family, Resolver,
 };
 use std::{
     cmp::Reverse,
@@ -40,8 +41,15 @@ use std::{
 const A: u16 = 1;
 const CNAME: u16 = 5;
 const AAAA: u16 = 28;
-/// The canonical name of a host and its addresses.
-pub type Host = (Vec<u8>, Vec<IpAddr>);
+/// What name servers say about a host.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Host {
+    /// The canonical name.
+    pub name: Vec<u8>,
+    /// The names on the way there, the one that was asked for first.
+    pub aliases: Vec<Vec<u8>>,
+    pub addresses: Vec<IpAddr>,
+}
 
 /// The words that the standard library has before the reason of getaddrinfo(3).
 fn failure(why: &str) -> io::Error {
@@ -55,7 +63,8 @@ fn again() -> io::Error {
 }
 
 /// A host by its name or by its address, from the hosts file or a name server.
-pub fn host(name: &[u8]) -> io::Result<Host> {
+#[cfg(any(test, all(target_os = "linux", target_env = "musl")))]
+pub fn host(name: &[u8]) -> io::Result<(Vec<u8>, Vec<IpAddr>)> {
     if let Some(address) = crate::numeric(name, 0) {
         return Ok((name.to_vec(), vec![address.ip()]));
     }
@@ -73,18 +82,23 @@ pub fn host(name: &[u8]) -> io::Result<Host> {
         }
     }
     match first {
-        Some(first) => Ok((first, sorted(found, source))),
+        Some(first) => Ok((first, order(found))),
         None => lookup(name),
     }
 }
 
 /// A host that the hosts file does not list.
-pub fn lookup(name: &[u8]) -> io::Result<Host> {
+#[cfg(any(test, all(target_os = "linux", target_env = "musl")))]
+pub fn lookup(name: &[u8]) -> io::Result<(Vec<u8>, Vec<IpAddr>)> {
     if let Some(ip) = crate::inet_aton(name) {
         return Ok((name.to_vec(), vec![ip.into()]));
     }
+    find(name, &resolver(), Family::Any).map(|host| (host.name, order(host.addresses)))
+}
+/// Where and how names are asked for here: resolv.conf(5), its two words in the
+/// environment, and what holds without a word.
+pub fn resolver() -> Resolver {
     let mut rules = Resolver::load(53);
-    // Both words of the environment are in resolv.conf(5).
     let own = |name| std::env::var_os(name).map(|text| text.into_encoded_bytes());
     if let Some(list) = own("LOCALDOMAIN") {
         rules.search = crate::fields(&list).map(Vec::from).collect();
@@ -98,7 +112,11 @@ pub fn lookup(name: &[u8]) -> io::Result<Host> {
     if rules.servers.is_empty() {
         rules.servers = vec![(Ipv4Addr::LOCALHOST, 53).into()];
     }
-    find(name, &rules).map(|(name, found)| (name, sorted(found, source)))
+    rules
+}
+/// The addresses in the order that RFC 6724 has them tried.
+pub fn order(found: Vec<IpAddr>) -> Vec<IpAddr> {
+    sorted(found, source)
 }
 
 /// Whether a name can be a host's: labels of letters, digits, `-`, and `_`, and
@@ -122,8 +140,9 @@ enum Answer {
     Nowhere,
 }
 
-/// Ask for a name, and for what the search list makes of it.
-fn find(name: &[u8], rules: &Resolver) -> io::Result<Host> {
+/// Ask for a name, and for what the search list makes of it. The addresses come
+/// in the order of the name server, the ones of IPv4 first.
+pub fn find(name: &[u8], rules: &Resolver, family: Family) -> io::Result<Host> {
     let (own, whole) = match name.strip_suffix(b".") {
         Some(own) => (own, true),
         None => (name, false),
@@ -160,7 +179,7 @@ fn find(name: &[u8], rules: &Resolver) -> io::Result<Host> {
         if searched && silent {
             continue;
         }
-        let error = match ask(&name, &wire, rules) {
+        let error = match ask(&name, &wire, rules, family) {
             Answer::Found(host) => return Ok(host),
             Answer::Nowhere => return Err(again()),
             Answer::Bare => {
@@ -278,12 +297,16 @@ impl<'a> Question<'a> {
         }
         // An alias can stand for another (RFC 1034), but in no circle.
         let mut own = self.name;
+        let mut names = Vec::new();
         for _ in 0..aliases.len() {
             match aliases
                 .iter()
                 .find(|(owner, _)| owner.eq_ignore_ascii_case(own))
             {
-                Some((_, target)) => own = target,
+                Some((_, target)) => {
+                    names.push(self.canonical(own));
+                    own = target;
+                }
                 None => break,
             }
         }
@@ -296,7 +319,11 @@ impl<'a> Question<'a> {
             });
         }
         let found = addresses.into_iter().map(|(_, ip)| ip).collect();
-        Ok(Reply::Found((self.canonical(own), found)))
+        Ok(Reply::Found(Host {
+            name: self.canonical(own),
+            aliases: names,
+            addresses: found,
+        }))
     }
     /// The text of a name from an answer, or the name that was asked for when
     /// that one cannot be a host's.
@@ -324,11 +351,17 @@ impl<'a> Question<'a> {
     }
 }
 
-/// Ask the servers in turn for the addresses of both kinds.
-fn ask(text: &[u8], name: &Name, rules: &Resolver) -> Answer {
-    let kinds = if rules.has("no-aaaa") { 1 } else { 2 };
+/// Ask the servers in turn for the addresses of the kinds that are wanted.
+fn ask(text: &[u8], name: &Name, rules: &Resolver, family: Family) -> Answer {
+    let wanted = |kind| match kind {
+        A => family != Family::V6,
+        _ => family != Family::V4 && !rules.has("no-aaaa"),
+    };
     let questions = [A, AAAA].map(|kind| Question::new(kind, text, name, rules));
-    let mut open: Vec<_> = questions.iter().take(kinds).collect();
+    let mut open: Vec<_> = questions.iter().filter(|own| wanted(own.kind)).collect();
+    if open.is_empty() {
+        return Answer::Bare;
+    }
     // Some servers cannot take a second question before the reply to the first,
     // and others not from the same port.
     let reopen = rules.has("single-request-reopen");
@@ -362,9 +395,13 @@ fn ask(text: &[u8], name: &Name, rules: &Resolver) -> Answer {
                         passed.push(kind);
                         continue;
                     }
-                    Reply::Found((name, found)) => {
-                        host.get_or_insert((name, Vec::new())).1.extend(found);
-                    }
+                    Reply::Found(found) => match &mut host {
+                        Some(host) if kind == A => {
+                            host.addresses.splice(..0, found.addresses);
+                        }
+                        Some(host) => host.addresses.extend(found.addresses),
+                        None => host = Some(found),
+                    },
                     Reply::Bare => {}
                     Reply::Unknown => unknown = true,
                 }

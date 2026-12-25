@@ -5,6 +5,10 @@ use std::{
     thread,
 };
 
+/// Both kinds of addresses, in the order to try them.
+fn find(name: &[u8], rules: &Resolver) -> io::Result<(Vec<u8>, Vec<IpAddr>)> {
+    super::find(name, rules, Family::Any).map(|host| (host.name, order(host.addresses)))
+}
 /// The parts of a reply: its flags beside those of every one, and its records.
 type Said = (u16, Vec<(&'static str, u16, Vec<u8>)>);
 /// A name server that says what `rule` has for a name, a kind, and whether the
@@ -241,6 +245,20 @@ fn some_names_need_no_server() {
     let (name, found) = host(b"LOCALHOST").unwrap();
     assert_eq!(name, b"localhost");
     assert!(found.iter().all(IpAddr::is_loopback));
+}
+#[test]
+fn one_kind_of_address_and_the_names_on_the_way() {
+    let peer = Peer::new(usual);
+    let rules = rules(&[peer.address], "");
+    let host = super::find(b"alias.test", &rules, Family::V4).unwrap();
+    assert_eq!(peer.asked(), ["alias.test 1"]);
+    let names = ["alias.test", "mid.test"].map(|name| name.as_bytes().to_vec());
+    assert_eq!(
+        (&host.name[..], &host.aliases[..]),
+        (&b"end.test"[..], &names[..])
+    );
+    super::find(b"four.test", &rules, Family::V6).unwrap_err();
+    assert_eq!(peer.asked(), ["four.test 28", "four.test 28"]);
 }
 /// What two servers say about a name, the questions they get, what comes of it, and
 /// what Debian 13's getaddrinfo(3) makes of the same where that differs. For the
