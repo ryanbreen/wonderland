@@ -2,8 +2,13 @@
 //! number. The one that is edited is in the editor itself, and the others wait in a list,
 //! with their text if an option, a command, or another window keeps it.
 use super::{
-    address::number, commands::Later, files::Disk, maps::WindowCommand, names, recovery, seen,
-    settings::Local, Buffer, Editor, Input, Result, MODIFIED, WRITE,
+    address::number,
+    commands::{words, Later},
+    files::{Disk, Reading},
+    maps::{Side, TabCommand, WindowCommand},
+    names, recovery, seen,
+    settings::Local,
+    Buffer, Editor, Input, Result, MODIFIED, WRITE,
 };
 use std::{collections::BTreeMap, ffi::OsStr, io::Write, os::unix::ffi::OsStrExt};
 
@@ -152,7 +157,7 @@ pub(crate) enum Step {
 }
 
 /// The files that a command works in, one after the other.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum List {
     Buffers,
     Arguments,
@@ -161,10 +166,14 @@ pub(crate) enum List {
 /// A command that runs in several files, or without a list in several windows.
 pub(crate) struct Each {
     pub list: Option<List>,
+    /// Whether it ran in one of them already, before it waited for answers.
+    pub begun: bool,
+    /// Without a list: each tab page, and not each window.
+    pub pages: bool,
     /// The first and the last one where it did not run yet, by their numbers from 1.
     pub range: (usize, usize),
-    /// Text that is not saved stays without a window.
-    pub hide: bool,
+    /// How it leaves each file.
+    pub how: Leaving,
     pub command: Vec<u8>,
 }
 
@@ -354,7 +363,11 @@ impl Editor {
         if !how.write || !self.flag("autowrite") {
             return Err(MODIFIED);
         }
-        self.file_command(b'w', None, b"", false, &mut std::io::sink())
+        // The format that the command names is the one of the next file.
+        let forced = self.forced.take();
+        let result = self.file_command(b'w', None, b"", false, &mut std::io::sink());
+        self.forced = forced;
+        result
     }
     /// Whether there is nothing here yet, so that the next file takes this one's number.
     fn is_vacant(&self) -> bool {
@@ -415,22 +428,31 @@ impl Editor {
         let disk = Disk::now(name);
         let readonly = std::mem::replace(&mut self.options.readonly, self.settings.only_read);
         let read = match name {
-            b"" => Ok((Vec::new(), None)),
-            _ => self.read(name, true, false, out),
+            b"" => Ok(None),
+            _ => self.read(name, true, false, out).map(Some),
         };
         self.options.readonly = readonly;
-        let (data, flags) = read?;
+        let reading = read?;
         let again = number == self.number && self.here().is_some();
         let before = again.then(|| self.buffer.past());
         self.make_room(number, name, keep);
         self.went = None;
-        self.load(name, &data);
+        let (data, format) = match &reading {
+            Some(reading) => (&reading.data[..], reading.format),
+            None => (&b""[..], self.fresh_format()),
+        };
+        self.load(name, data, format);
         if let Some(past) = before.flatten() {
             self.buffer.follow(past);
         }
         self.disk = disk;
-        if let Some(flags) = flags {
-            self.tell_file(name, &flags, (self.buffer.len(), data.len()), "");
+        if let Some(Reading {
+            size,
+            flags: Some(flags),
+            ..
+        }) = reading
+        {
+            self.tell_file(name, &flags, (self.buffer.len(), size), "");
         }
         match self.place.filter(|_| !self.silent()) {
             Some(place) => self.arrive_at(place),
@@ -674,7 +696,7 @@ impl Editor {
     }
 
     /// The numbers of the files that :ls lists.
-    fn listed(&self) -> Vec<usize> {
+    pub(crate) fn listed(&self) -> Vec<usize> {
         let others = self.others.iter().filter(|other| other.listed);
         let mut all: Vec<_> = others.map(|other| other.number).collect();
         if !self.unlisted {
@@ -870,10 +892,7 @@ impl Editor {
     ) -> Result<()> {
         let mut numbers = Vec::new();
         let mut wrong = Ok(());
-        for word in args
-            .split(u8::is_ascii_whitespace)
-            .filter(|w| !w.is_empty())
-        {
+        for word in words(args) {
             match self.named_buffer(word) {
                 Ok(number) => numbers.push(number),
                 Err(error) => {
@@ -1038,7 +1057,8 @@ impl Editor {
         self.unlisted = false;
         Ok(())
     }
-    /// Run a command in each file of a list or in each window, and stay in the last one.
+    /// Run a command in each file of a list or in each window, and stay in the last one. It
+    /// goes on where the command fails, but not where a file cannot be left.
     pub(crate) fn in_each(
         &mut self,
         mut each: Each,
@@ -1048,23 +1068,39 @@ impl Editor {
         if each.command.is_empty() {
             return Err("Argument required");
         }
-        let how = Leaving {
-            hide: each.hide,
-            ..Default::default()
-        };
+        let how = each.how;
+        if each.list.is_some() && !std::mem::replace(&mut each.begun, true) {
+            // Measured: the first file too, though it is the one that is here.
+            self.parting(how)?;
+        }
         let command = std::mem::take(&mut each.command);
-        for at in each.range.0..=each.range.1 {
+        let mut next = Some(each.range.0);
+        while let Some(at) = next.filter(|at| *at <= each.range.1) {
             self.checkpoint()?;
+            next = match each.list {
+                // Measured: the next one is chosen now, and if the command takes it away the
+                // ones after it have no turn.
+                Some(List::Buffers) => self.listed().into_iter().find(|number| *number > at),
+                _ => Some(at + 1),
+            };
             // The command can change the list, take a buffer away, or close windows. So each
             // file is looked up when its turn comes, and an argument by its name.
             let from = self.number;
             match each.list {
+                None if each.pages => {
+                    let go = WindowCommand::Tab(TabCommand::Go(at));
+                    if !self.window_command(go, out)? {
+                        break;
+                    }
+                }
                 None if self.window_command(WindowCommand::Go(at), out)? => {}
                 None => break,
                 Some(List::Buffers) if self.listed().contains(&at) => {
                     self.go_to_buffer(at, how, out)?;
                 }
-                Some(List::Buffers) => continue,
+                // Only the first number can be one that no file has.
+                Some(List::Buffers) if at == each.range.0 => continue,
+                Some(List::Buffers) => break,
                 Some(List::Arguments) => {
                     let Some(name) = self.arguments.get(at - 1).cloned() else {
                         break;
@@ -1098,7 +1134,19 @@ impl Editor {
             if each.list.is_some() {
                 self.went = None;
             }
-            self.execute(&command, input, out)?;
+            if let Err(error) = self.execute(&command, input, out) {
+                self.checkpoint()?;
+                if self.starting {
+                    return Err(error);
+                }
+                self.went = None;
+                if each.list == Some(List::Buffers) && !first.is_empty() && !self.options.script {
+                    // Measured: here what is said of the file comes before the error.
+                    writeln!(out, "{first}").map_err(|_| WRITE)?;
+                    first.clear();
+                }
+                self.report(error, out)?;
+            }
             if each.list.is_some() {
                 let note = self.take_note();
                 if !note.starts_with('"') && !first.is_empty() && !self.options.script {
@@ -1113,7 +1161,7 @@ impl Editor {
             }
             if self.asking.is_some() {
                 // The others wait for the answers.
-                each.range.0 = at + 1;
+                each.range.0 = next.unwrap_or(usize::MAX);
                 each.command = command;
                 self.later.push_back(Later::Each(each));
                 return Ok(());
@@ -1126,7 +1174,7 @@ impl Editor {
     }
     pub(crate) fn make_new(&mut self, keep: bool) {
         self.make_room(0, b"", keep);
-        self.load(b"", b"");
+        self.load(b"", b"", self.fresh_format());
         self.quiet = true;
     }
 
@@ -1174,6 +1222,30 @@ impl Editor {
         };
         self.window_command(command, out)?;
         Ok((first, args))
+    }
+    /// Make a window for a file that no command names, or for a new text.
+    pub fn open_window(
+        &mut self,
+        across: bool,
+        side: Side,
+        name: Option<&[u8]>,
+        out: &mut dyn Write,
+    ) -> Result<()> {
+        self.grouped(|editor| {
+            let from = editor.number;
+            let size = None;
+            editor.window_command(WindowCommand::Split { across, side, size }, out)?;
+            let how = Leaving {
+                hide: true,
+                ..Default::default()
+            };
+            let result = editor.new_buffer(how).and_then(|()| match name {
+                Some(name) => editor.visit(name, Leaving::default(), out),
+                None => Ok(()),
+            });
+            let mut nothing = std::io::empty();
+            editor.settle_window(from, result, None, &mut Input::typed(&mut nothing), out)
+        })
     }
     /// Run the first command in a new window, which goes away again if its file could not
     /// be read. `from` is the file of the window that was split.

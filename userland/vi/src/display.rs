@@ -1,11 +1,12 @@
 //! Horizontal scrolling keeps a long line and its cursor together.
 //! Number field and ruler placement follow the vi and view captures.
-use crate::edit::Visual;
+use crate::edit::{Visual, TEXT};
 use crate::motion::{next, Pos, Shape};
 use crate::rows::Rows;
 use bu_bytes::{ByteSlice, Unit};
 use bu_lines::{coded, Columns, ListChars};
 use bu_screen::Key;
+use std::borrow::Cow;
 
 pub(crate) const PLAIN: Columns = Columns {
     tabstop: 8,
@@ -275,6 +276,18 @@ pub(crate) fn one_row(text: &[u8], from: usize, width: usize) -> Vec<u8> {
     let rows = Rows::plain(width);
     let mut painted = render(&rows, None, text, from, 1, |_, _, _| Mark::None);
     painted.pop().unwrap_or_default().text
+}
+
+/// Text of a message or a command line, whose tabs show as control characters do.
+fn with_carets(text: &[u8]) -> Cow<'_, [u8]> {
+    match text.contains(&b'\t') {
+        true => text
+            .split(|&b| b == b'\t')
+            .collect::<Vec<_>>()
+            .join(&b"^I"[..])
+            .into(),
+        false => text.into(),
+    }
 }
 
 impl Visual {
@@ -613,11 +626,20 @@ impl Visual {
             ruler,
         } = drawn;
         lines.resize(rows, Vec::new());
+        let names = match self.asking {
+            Some(b':') if rows > 1 && self.editor.flag("wildmenu") => self.prompt.names(cols),
+            _ => None,
+        };
         if self.asking == Some(b':') && self.pager.is_none() {
-            if let Some(covered) = &self.covered {
+            if let Some(covered) = self.prompt.listing.as_ref().or(self.covered.as_ref()) {
                 let mut screen: Vec<_> = covered.iter().map(|t| clip(t, cols)).collect();
                 screen.resize(rows, Vec::new());
                 let cursor = self.last_row(&mut screen[rows - 1], &ruler, (rows, cols));
+                if let Some(names) = names {
+                    // It gets a row of its own.
+                    screen.insert(rows - 1, names);
+                    screen.remove(0);
+                }
                 let cursor = cursor.unwrap_or((rows, 1));
                 return (screen, cursor.0, cursor.1);
             }
@@ -636,6 +658,19 @@ impl Visual {
             return (screen, rows, prompt.len().min(cols - 1) + 1);
         }
         self.drawn = lines[..rows - 1].to_vec();
+        if let Some(names) = names {
+            lines[rows - 2] = names;
+        }
+        if self.asking == Some(TEXT) {
+            // The lines that were typed push the text up.
+            let mut screen = std::mem::take(&mut self.drawn);
+            for line in &self.gathered.1 {
+                let line = &with_carets(line);
+                let wide = PLAIN.width(line).max(1).div_ceil(cols);
+                screen.extend((0..wide).map(|row| one_row(line, row * cols, cols)));
+            }
+            lines.splice(..rows - 1, screen.drain(screen.len() + 1 - rows..));
+        }
         if let Some(pos) = self.show_match.take() {
             if (self.top..=self.bottom()).contains(&pos.row) {
                 let (row, col) = self.text_rows(pos, true).1;
@@ -657,11 +692,17 @@ impl Visual {
     ) -> Option<(usize, usize)> {
         let mut pending = self.pending();
         if let Some(c) = self.asking {
-            let column = PLAIN.width(self.prompt.before_cursor()) + 1;
+            let sign = usize::from(c != TEXT);
+            let column = PLAIN.width(&with_carets(self.prompt.before_cursor())) + sign;
             let shift = (column + 1).saturating_sub(cols);
-            let mut text = vec![c];
-            text.extend_from_slice(self.prompt.line());
-            *status = one_row(&text, shift, cols);
+            let mut text = vec![c; sign];
+            text.extend_from_slice(self.prompt.before_cursor());
+            // Ctrl-V and Ctrl-R show that they wait for a key.
+            text.extend(self.prompt.waiting());
+            let shown = text.len() - sign;
+            let rest = self.prompt.line().get(shown..);
+            text.extend_from_slice(rest.unwrap_or_default());
+            *status = one_row(&with_carets(&text), shift, cols);
             return Some((rows, column - shift + 1));
         }
         let question = self.editor.question().map(|(.., replacement)| {
@@ -683,7 +724,7 @@ impl Visual {
             (_, true) => mode.as_bytes().into(),
             (_, false) => self.short_message(),
         };
-        *status = one_row(&msg, 0, cols);
+        *status = one_row(&with_carets(&msg), 0, cols);
         let cursor = question
             .is_some()
             .then_some((rows, PLAIN.width(&msg).min(cols - 1) + 1));

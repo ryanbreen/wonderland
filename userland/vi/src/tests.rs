@@ -400,6 +400,32 @@ fn a_command_for_each_file_waits_for_the_answers() {
 }
 
 #[test]
+fn a_command_for_one_file_ends_with_its_last_answer() {
+    // Two tests cannot save in one folder at once.
+    let folder = std::env::temp_dir().join(format!("vi-one-{}", std::process::id()));
+    std::fs::create_dir(&folder).unwrap();
+    let save = format!(":w {}/doc\r", folder.display());
+    let mut vi = edit(b"old old", save.as_bytes());
+    std::fs::remove_dir_all(folder).unwrap();
+    press(&mut vi, b":bufdo %s/old/new/gc\ryy");
+    assert_eq!(vi.editor.buffer.bytes(), b"new new\n");
+    // It has no turn left, and so nothing to say of the text that is not saved.
+    assert_eq!(vi.message, b"");
+}
+
+#[test]
+fn names_that_all_fit_share_whole_characters() {
+    let ending = |text: &str| bu_lines::Ending {
+        text: text.into(),
+        name: text.into(),
+    };
+    let common = |texts: [&str; 2]| crate::prompt::common(&texts.map(ending));
+    assert_eq!(common(["caf\u{e9}s", "caf\u{e8}s"]), b"caf");
+    assert_eq!(common(["\u{e9}a", "\u{e9}b"]), "\u{e9}".as_bytes());
+    assert_eq!(common(["a\\;b", "a\\&c"]), b"a");
+}
+
+#[test]
 fn a_very_long_word_is_completed_at_once() {
     let mut vi = edit(&b"f".repeat(1 << 20), b"");
     vi.frame(24, 80);

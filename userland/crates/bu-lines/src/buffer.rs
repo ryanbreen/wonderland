@@ -1,11 +1,10 @@
 //! POSIX ed numbers lines from 1 and uses address 0 for insertion at the start.
 //! Marks and global selections follow line identities as offsets change.
-use super::{Result, ADDRESS};
-use std::{
-    collections::BTreeMap,
-    rc::Rc,
-    time::{Duration, Instant},
-};
+use super::{format::Format, Result, ADDRESS};
+use history::{Change, Edit, History};
+use std::{collections::BTreeMap, rc::Rc};
+
+pub(crate) mod history;
 
 pub(crate) type Text = Rc<[u8]>;
 pub(crate) const OLDEST: &str = "Nothing to undo";
@@ -29,50 +28,7 @@ pub(crate) struct Line {
 }
 
 #[derive(Default)]
-struct Change {
-    dot: usize,
-    /// Where a screen editor's cursor was before the change.
-    place: Option<(usize, usize)>,
-    edits: Vec<Edit>,
-    version: u64,
-    partial: bool,
-    /// When it was finished.
-    time: Option<Instant>,
-    /// Its place among all changes, also those that were undone and lost.
-    number: usize,
-    /// It read the file again, so that all of the text is another.
-    whole: bool,
-    /// The ends of the last selection before the change, if it took a line of theirs.
-    selection: Option<[Option<(u64, usize)>; 2]>,
-}
-/// What undoing some changes did, or redoing them.
-pub(crate) struct Travel {
-    pub place: (usize, Option<usize>),
-    /// How many lines changed, though the text has as many as before.
-    pub lines: usize,
-    /// The number of the last change, and how long ago it was made.
-    pub number: usize,
-    pub ago: Duration,
-}
-/// A text with its history, from before its file was read again.
-pub(crate) struct Past {
-    text: Vec<Line>,
-    dot: usize,
-    version: u64,
-    partial: bool,
-    undo: Vec<Change>,
-    made: usize,
-}
-struct Edit {
-    at: usize,
-    remove: usize,
-    insert: Vec<Line>,
-}
-
-#[derive(Default)]
 pub struct Buffer {
-    /// How many changes were ever made.
-    made: usize,
     pub(crate) lines: Vec<Line>,
     pub(crate) dot: usize,
     pub(crate) registers: BTreeMap<u8, (Vec<Text>, RegisterShape)>,
@@ -84,6 +40,9 @@ pub struct Buffer {
     pub(crate) clock: u64,
     version: u64,
     saved: u64,
+    /// How its lines end in its file, and how they did when that was read or written.
+    pub(crate) format: Format,
+    saved_format: Format,
     partial: bool,
     pending: Change,
     /// What the command that runs changed, put in, or copied, for the marks [ and ].
@@ -93,8 +52,7 @@ pub struct Buffer {
     held: Option<usize>,
     /// The version of the text whose last change has set the marks [ and ].
     marked: u64,
-    undo: Vec<Change>,
-    redo: Vec<Change>,
+    history: History,
 }
 
 impl Buffer {
@@ -111,7 +69,11 @@ impl Buffer {
         self.version
     }
     pub fn modified(&self) -> bool {
-        self.version != self.saved
+        self.version != self.saved || self.format != self.saved_format
+    }
+    /// How many bytes end a line in the file.
+    pub fn end(&self) -> usize {
+        self.format.end()
     }
     pub fn line(&self, n: usize) -> Option<&[u8]> {
         self.lines.get(n.checked_sub(1)?).map(|l| l.text.as_ref())
@@ -131,7 +93,12 @@ impl Buffer {
         self.version = self.clock;
     }
     pub(crate) fn saved(&mut self) {
-        self.saved = self.version
+        self.saved = self.version;
+        self.keep_format();
+    }
+    /// The format is the one of the file.
+    pub(crate) fn keep_format(&mut self) {
+        self.saved_format = self.format;
     }
     pub(crate) fn range(&self, lo: usize, hi: usize) -> Vec<u8> {
         let mut bytes = Vec::new();
@@ -152,40 +119,6 @@ impl Buffer {
         self.lines = self.fresh(split(data));
         self.dot = self.len();
         self.partial = partial;
-    }
-    /// What undo needs to go back to this text after the file is read again, if the text is
-    /// not too long. Vim's reference manual, undoreload: 10000 lines.
-    pub(crate) fn past(&mut self) -> Option<Past> {
-        self.finish();
-        (self.len() <= 10_000).then(|| Past {
-            text: self.lines.clone(),
-            dot: self.dot,
-            version: self.version,
-            partial: self.partial,
-            undo: std::mem::take(&mut self.undo),
-            made: self.made,
-        })
-    }
-    /// Make reading this text one change of the text before.
-    pub(crate) fn follow(&mut self, past: Past) {
-        self.alter();
-        self.saved();
-        self.undo = past.undo;
-        self.made = past.made;
-        self.pending = Change {
-            whole: true,
-            place: Some((past.dot, 0)),
-            dot: past.dot,
-            version: past.version,
-            partial: past.partial,
-            edits: vec![Edit {
-                at: 0,
-                remove: self.len(),
-                insert: past.text,
-            }],
-            ..Change::default()
-        };
-        self.close();
     }
     pub(crate) fn fresh(&mut self, lines: Vec<Text>) -> Vec<Line> {
         lines
@@ -233,6 +166,14 @@ impl Buffer {
         }
         self.splice(at, remove, insert)
     }
+    /// Put lines in the place of others so that each takes the place of one, with its marks.
+    pub(crate) fn replace_each(&mut self, at: usize, remove: usize, lines: Vec<Text>) {
+        let mut insert = self.fresh(lines);
+        for (new, old) in insert.iter_mut().zip(&self.lines[at..at + remove]) {
+            new.id = old.id;
+        }
+        self.splice(at, remove, insert)
+    }
     // Record only displaced lines. Replaying the inverse in reverse order
     // builds redo without retaining a buffer snapshot for each keystroke.
     pub(crate) fn splice(&mut self, at: usize, remove: usize, insert: Vec<Line>) {
@@ -244,7 +185,6 @@ impl Buffer {
             self.pending.place = self.place;
             self.pending.version = self.version;
             self.pending.partial = self.partial;
-            self.redo.clear();
         }
         self.alter();
         if at + remove == self.len() && (remove == 0 || insert.is_empty()) {
@@ -292,7 +232,8 @@ impl Buffer {
     }
     /// Screen edits use zero-based splice offsets just like Vec::splice.
     /// Consecutive replacements of the line being typed need only its
-    /// original version for undo, even for a long insertion.
+    /// original version for undo, even for a long insertion. Each line that comes in takes
+    /// the place of one that goes away, as far as there are any.
     pub fn edit(&mut self, at: usize, remove: usize, lines: Vec<Rc<[u8]>>) -> Result<()> {
         if at > self.len() || remove > self.len() - at {
             return Err(ADDRESS);
@@ -309,7 +250,7 @@ impl Buffer {
             self.dot = at + 1;
             self.alter();
         } else {
-            self.replace(at, remove, lines);
+            self.replace_each(at, remove, lines);
         }
         Ok(())
     }
@@ -333,7 +274,7 @@ impl Buffer {
     }
     /// Whether the last change reached the end of the text, so that no line moved for it.
     pub fn ends_changed(&self) -> bool {
-        let last = self.undo.last().and_then(|change| change.edits.last());
+        let last = self.last_change().and_then(|change| change.edits.last());
         last.is_some_and(|edit| edit.at + edit.remove >= self.len())
     }
     /// What a mark is, to be put back later whatever happens to its line.
@@ -466,12 +407,6 @@ impl Buffer {
         self.close();
         true
     }
-    fn close(&mut self) {
-        self.pending.time = Some(Instant::now());
-        self.made += 1;
-        self.pending.number = self.made;
-        self.undo.push(std::mem::take(&mut self.pending));
-    }
     /// Finish the change that has started, also while others are held together with it. What
     /// is undone or counted next starts with it.
     pub(crate) fn settle(&mut self) {
@@ -503,123 +438,6 @@ impl Buffer {
     }
     pub fn is_held(&self) -> bool {
         self.held.is_some()
-    }
-    /// Drop the history, which starts with the file and not before it.
-    pub(crate) fn forget_changes(&mut self) {
-        (self.undo, self.redo, self.made) = (vec![], vec![], 0);
-    }
-    /// How many changes were ever made.
-    pub fn made(&self) -> usize {
-        self.made
-    }
-    /// How many steps go to the change with a number, back or forward, or with 0 to the start.
-    pub(crate) fn steps_to(&self, number: usize) -> Option<isize> {
-        let after = |changes: &[Change]| changes.iter().rev().position(|c| c.number == number);
-        if number == 0 {
-            return Some(-(self.undo.len() as isize));
-        }
-        after(&self.undo)
-            .map(|back| -(back as isize))
-            .or_else(|| after(&self.redo).map(|on| on as isize + 1))
-    }
-    /// The number of the last change that is not undone, and how long ago it was made.
-    pub(crate) fn last_change(&self) -> (usize, Duration) {
-        let ago = |c: &Change| c.time.map_or(Duration::ZERO, |at| at.elapsed());
-        self.undo
-            .last()
-            .map_or((0, Duration::ZERO), |c| (c.number, ago(c)))
-    }
-    /// How many steps go back by some time, or forward.
-    pub(crate) fn changes_within(&self, back: bool, time: Duration, now: Instant) -> isize {
-        if back {
-            let recent = |c: &&Change| c.time.is_some_and(|at| now.duration_since(at) < time);
-            return -(self.undo.iter().rev().take_while(recent).count() as isize);
-        }
-        let start = self.undo.last().and_then(|c| c.time);
-        let soon = |c: &&Change| match (c.time, start) {
-            (Some(at), Some(start)) => at.duration_since(start) <= time,
-            _ => true,
-        };
-        self.redo.iter().rev().take_while(soon).count() as isize
-    }
-    /// Undo some changes, or redo them, as far as there are any.
-    pub(crate) fn travel(&mut self, steps: isize) -> Result<Travel> {
-        let mut done = Err(if steps < 0 { OLDEST } else { NEWEST });
-        let mut lines = 0;
-        let mut ends = None;
-        for _ in 0..steps.unsigned_abs() {
-            let next = if steps < 0 { self.undo() } else { self.redo() };
-            let Ok(place) = next else {
-                break;
-            };
-            let gone = if steps < 0 { &self.redo } else { &self.undo };
-            let Some(change) = gone.last() else {
-                break;
-            };
-            let first = change.edits.iter().map(|e| e.at + 1).min().unwrap_or(1);
-            let last = change.edits.iter().map(|e| e.at + e.remove).max();
-            ends = Some([(first, 0), (last.unwrap_or(1).max(first), 0)]);
-            // The lines that moved count once, and not again where they were.
-            let removed: usize = change.edits.iter().map(|edit| edit.remove).sum();
-            lines += removed.max(1);
-            done = Ok(Travel {
-                place,
-                lines,
-                number: change.number,
-                ago: change.time.map_or(Duration::ZERO, |at| at.elapsed()),
-            });
-        }
-        self.mark_span(ends);
-        done
-    }
-    fn reverse(&mut self, mut change: Change) -> Change {
-        std::mem::swap(&mut self.dot, &mut change.dot);
-        std::mem::swap(&mut self.version, &mut change.version);
-        std::mem::swap(&mut self.partial, &mut change.partial);
-        if let Some(ends) = &mut change.selection {
-            let now = b"<>".map(|key| self.mark_of(key));
-            for (key, end) in b"<>".iter().zip(std::mem::replace(ends, now)) {
-                self.put_mark(*key, end);
-            }
-        }
-        change.edits.reverse();
-        for e in &mut change.edits {
-            let count = e.insert.len();
-            e.insert = self
-                .lines
-                .splice(e.at..e.at + e.remove, std::mem::take(&mut e.insert))
-                .collect();
-            e.remove = count;
-        }
-        change
-    }
-    /// Where to go after a change is undone or done again: to where the cursor was before
-    /// it, if that is the first line that it reached or the one above, and otherwise to
-    /// that first line.
-    fn first_changed(change: &Change) -> (usize, Option<usize>) {
-        let row = change.edits.iter().map(|e| e.at + 1).min().unwrap_or(1);
-        match change.place {
-            Some((0, col)) => (row, Some(col)),
-            Some((line, _)) if change.whole => (line, None),
-            Some((line, col)) if line == row || line + 1 == row => (line, Some(col)),
-            _ => (row, None),
-        }
-    }
-    pub fn undo(&mut self) -> Result<(usize, Option<usize>)> {
-        self.settle();
-        let change = self.undo.pop().ok_or(OLDEST)?;
-        let inverse = self.reverse(change);
-        let place = Self::first_changed(&inverse);
-        self.redo.push(inverse);
-        Ok(place)
-    }
-    pub fn redo(&mut self) -> Result<(usize, Option<usize>)> {
-        self.settle();
-        let change = self.redo.pop().ok_or(NEWEST)?;
-        let inverse = self.reverse(change);
-        let place = Self::first_changed(&inverse);
-        self.undo.push(inverse);
-        Ok(place)
     }
 }
 pub(crate) fn split(data: &[u8]) -> Vec<Text> {

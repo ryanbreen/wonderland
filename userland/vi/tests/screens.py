@@ -38,6 +38,7 @@ while s:next < len(s:cases)
   while s:next < len(s:cases)
     let s:case = s:cases[s:next]
     let s:next += 1
+    silent tabonly!
     silent only!
     silent %bwipeout!
     set wrap nolinebreak showbreak= nolist listchars=eol:$ so=0 siso=0 nonumber norelativenumber
@@ -138,6 +139,13 @@ CASES = [
     ("f", "", [":e g\r", "9G", "\x17^", "\x17\x17"]),
     ("f", "", ["\x17s", "\x17v", "\x17n", "\x17c", "\x17t"]),
     ("f", "", [":sp g\r", ":hide\r", ":sb g\r"]),
+    ("f", "ls=2", [":sp co\t\t\r", ":bel vs a\\ n\t\r"]),
+    # Tab pages.
+    ("f", "", [":tabe g\r", "9G", "dd", ":sp h\r", "gt", ":tab sp\r", "gT"]),
+    ("f", "", [":tabe g\r", ":tabe h\r", ":tabe a\\ name\\ that\\ is\\ long.txt\r", ":tabm 1\r", "g\t"]),
+    ("f", "", [":sp g\r", "9G", "\x17T", ":vs h\r", "gt", "20G", "gT", "\x17l"]),
+    ("f", "", ["20Gzz", ":tabe g\r", ":bd\r"]),
+    ("f", "", [":tabe g\r", ":vs h\r", ":0tabe words\r", ":tabdo windo set nu\r", ":2tabc\r", ":tabs\r"]),
     ("long", "", [":vs\r", "j$"]),
     ("prose", "so=5", ["12G", ":vs\r"]),
     ("prose", "so=5", ["12G", ":vs\r", "\x17c"]),

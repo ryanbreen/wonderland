@@ -55,7 +55,7 @@ pub(crate) enum Edge {
 
 /// A character given by its number after Ctrl-V.
 #[derive(Default)]
-struct Quote {
+pub(crate) struct Quote {
     radix: u32,
     digits: usize,
     value: u32,
@@ -65,7 +65,7 @@ struct Quote {
 
 impl Quote {
     /// Take a key. Returns whether the number can go on.
-    fn digit(&mut self, b: u8) -> bool {
+    pub(crate) fn digit(&mut self, b: u8) -> bool {
         if self.digits == 0 && self.radix == 0 {
             self.radix = match b {
                 b'0'..=b'9' => 10,
@@ -88,19 +88,27 @@ impl Quote {
         let Some(digit) = char::from(b).to_digit(self.radix) else {
             return false;
         };
-        let value = self.value * self.radix + digit;
-        if matches!(self.radix, 8 | 10) && value > 255 || self.digits == 8 {
+        if self.digits == 8 {
             return false;
         }
-        self.value = value;
+        let value = self.value * self.radix + digit;
+        // Measured: a decimal or an octal number is at most 255.
+        self.value = match self.radix {
+            16 => value,
+            _ => value.min(255),
+        };
         self.given = true;
         self.digits += 1;
         true
     }
-    fn full(&self) -> bool {
+    pub(crate) fn full(&self) -> bool {
         self.digits == 8
     }
-    fn text(&self) -> Result<Vec<u8>> {
+    /// Whether there is a number to insert.
+    pub(crate) fn given(&self) -> bool {
+        self.given
+    }
+    pub(crate) fn text(&self) -> Result<Vec<u8>> {
         let c = char::from_u32(self.value).ok_or("No such character")?;
         // A line cannot hold a newline. As in Vim, it stands for a NUL.
         let c = if c == '\n' { '\0' } else { c };

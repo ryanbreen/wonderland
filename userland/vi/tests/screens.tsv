@@ -1420,6 +1420,108 @@ file	code.h	#ifndef CODE_H\nint compute(int column);\n#endif\n
 |f6 text
 |f                         1,1            Top
 @1,1
+= f	ls=2	:sp co\t\t\r	:bel vs a\\ n\t\r
+|#ifndef CODE_H       |x
+|int compute(int colum|~
+|n);                  |~
+|#endif               |~
+|~                    |~
+|~                    |~
+|~                    |~
+|code.h     1,1    All < long.txt 1,1     All
+|f1 text
+|f2 text
+|f3 text
+|f4 text
+|f5 text
+|f6 text
+|f                         1,1            Top
+@1,23
+= f		:tabe g\r	9G	dd	:sp h\r	gt	:tab sp\r	gT
+| f  f  2+ h                                X
+|f1 text
+|f2 text
+|f3 text
+|f4 text
+|f5 text
+|f6 text
+|f7 text
+|f8 text
+|f9 text
+|f10 text
+|f11 text
+|f12 text
+|f13 text
+|f14 text
+@2,1
+= f		:tabe g\r	:tabe h\r	:tabe a\\ name\\ that\\ is\\ long.txt\r	:tabm 1\r	g\t
+| f   long.txt  g  h                        X
+|one
+|two
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@2,1
+= f		:sp g\r	9G	\x17T	:vs h\r	gt	20G	gT	\x17l
+| f  2 g                                    X
+|one                   |g3 other text
+|two                   |g4 other text
+|~                     |g5 other text
+|~                     |g6 other text
+|~                     |g7 other text
+|~                     |g8 other text
+|~                     |g9 other text
+|~                     |g10 other text
+|~                     |g11 other text
+|~                     |g12 other text
+|~                     |g13 other text
+|~                     |g14 other text
+|~                     |g15 other text
+|h          1,1     All g          9,1    11%
+@8,24
+= f		20Gzz	:tabe g\r	:bd\r
+|f13 text
+|f14 text
+|f15 text
+|f16 text
+|f17 text
+|f18 text
+|f19 text
+|f20 text
+|f21 text
+|f22 text
+|f23 text
+|f24 text
+|f25 text
+|f26 text
+|f27 text
+@8,1
+= f		:tabe g\r	:vs h\r	:0tabe words\r	:tabdo windo set nu\r	:2tabc\r	:tabs\r
+| words  2 g                                X
+|  1 one               |  1 g1 other text
+|  2 two               |  2 g2 other text
+|~                     |  3 g3 other text
+|~                     |  4 g4 other text
+|~                     |  5 g5 other text
+|~                     |  6 g6 other text
+|~                     |  7 g7 other text
+|~                     |  8 g8 other text
+|~                     |  9 g9 other text
+|~                     | 10 g10 other text
+|~                     | 11 g11 other text
+|~                     | 12 g12 other text
+|~                     | 13 g13 other text
+|h          1,1     All g          1,1    Top
+@2,28
 = long		:vs\r	j$
 |short                 |short
 |The quick brown fox ju|The quick brown fox j

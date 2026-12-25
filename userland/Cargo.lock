@@ -1342,6 +1342,7 @@ dependencies = [
  "bu-regex",
  "bu-screen",
  "bu-sys",
+ "bu-time",
 ]
 
 [[package]]

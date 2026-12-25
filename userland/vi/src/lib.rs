@@ -11,6 +11,7 @@ mod motion;
 mod object;
 mod operate;
 mod pager;
+mod prompt;
 mod rows;
 #[cfg(test)]
 mod tests;
@@ -30,10 +31,15 @@ use std::{
     process::ExitCode,
     time::Duration,
 };
+use windows::Opening;
 
 const HELP: &str = "Use i to type, Escape to finish, :w to save and :q to quit.
 In ex, enter line commands or type visual to start screen editing.
 view starts read-only. Use :w! for an explicit write.
+  -o[N]        open N windows, or one for each file, one above the other
+               (vi, view)
+  -O[N]        the same, side by side (vi, view)
+  -p[N]        the same, each on a tab page (vi, view)
   -c COMMAND   run COMMAND once the first file is open
   +COMMAND     the same; +LINE goes to that line
   -S FILE      run the commands in FILE once the first file is open
@@ -52,7 +58,7 @@ view starts read-only. Use :w! for an explicit write.
 ";
 // Vim reads -s as a script of typed keys in screen mode and as silent mode in ex.
 macro_rules! options {
-    ($s:expr) => {
+    ($s:expr, $($more:tt)*) => {
         &[
             Spec::short_only("readonly", 'R'),
             $s,
@@ -67,11 +73,17 @@ macro_rules! options {
             Spec::new("tag", Some('t'), Arg::Required),
             Spec::new("help", None, Arg::Flag),
             Spec::new("version", None, Arg::Flag),
+            $($more)*
         ]
     };
 }
-const EX_OPTIONS: &[Spec] = options!(Spec::short_only("silent", 's'));
-const VI_OPTIONS: &[Spec] = options!(Spec::short_value("scriptin", 's'));
+const EX_OPTIONS: &[Spec] = options!(Spec::short_only("silent", 's'),);
+const VI_OPTIONS: &[Spec] = options!(
+    Spec::short_value("scriptin", 's'),
+    Spec::short_optional("rows", 'o'),
+    Spec::short_optional("columns", 'O'),
+    Spec::short_optional("pages", 'p'),
+);
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     run_with_args("vi", env!("CARGO_PKG_VERSION"), argv)
 }
@@ -137,6 +149,7 @@ pub fn run_with_args(
         ..Default::default()
     };
     let mut initial = Vec::new();
+    let mut windows = None;
     for opt in options {
         // A script file name must be its own argument, and a session records
         // to one script output: vim refuses the second before opening it.
@@ -170,7 +183,7 @@ pub fn run_with_args(
                 let flags = if name == "ex" {
                     "[-s|-v] "
                 } else {
-                    "[-s SCRIPT] "
+                    "[-s SCRIPT] [-o[N]|-O[N]|-p[N]] "
                 };
                 return diag.help(
                     &format!("Usage: {name} [-rR] {flags}[-c COMMAND] [-t TAG] [-u FILE] [-w ROWS|-w FILE] [-W FILE] [FILE ...]\n{HELP}"),
@@ -221,6 +234,20 @@ pub fn run_with_args(
             "source" => {
                 let name = Editor::escaped(opt.value.unwrap().as_bytes());
                 initial.push([b"source ", &name[..]].concat());
+            }
+            "rows" | "columns" | "pages" => {
+                let how = match opt.name {
+                    "rows" => Opening::Rows,
+                    "columns" => Opening::Columns,
+                    _ => Opening::Pages,
+                };
+                let count = opt.value.map(|value| value.to_str()?.parse().ok());
+                match count {
+                    Some(None) => {
+                        return diag.error("the number after -o, -O, or -p is not valid", 1);
+                    }
+                    count => windows = Some((how, count.flatten())),
+                }
             }
             "visual" if name == "ex" => visual = true,
             "visual" => return diag.error("-v is an ex option", 1),
@@ -296,7 +323,15 @@ pub fn run_with_args(
         }
     }
     let mut vi = Visual::new(editor);
-    let note = vi.editor.take_note();
+    let mut note = vi.editor.take_note();
+    if let Some((how, count)) = windows {
+        let files: Vec<_> = files.iter().map(|s| s.as_bytes().to_vec()).collect();
+        if let Err(e) = vi.open_windows(how, count, &files) {
+            note = String::from_utf8_lossy(&vi.editor.explain(e)).into();
+        } else if !matches!(how, Opening::Pages) && !vi.message.is_empty() {
+            note = String::from_utf8_lossy(&vi.message).into();
+        }
+    }
     // What is wrong with a startup file counts more than the size of the file.
     let note = if warning.is_empty() || !visual {
         note

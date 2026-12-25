@@ -1,5 +1,5 @@
 //! POSIX.1-2024 ex, Preserve, Recover and -r.
-use super::{seen, Editor, Result, MODIFIED, WRITE};
+use super::{format::Format, seen, Editor, Result, MODIFIED, WRITE};
 use std::{
     ffi::OsStr,
     fs::{self, File, Metadata, OpenOptions},
@@ -14,11 +14,12 @@ use std::{
 
 const SAVE: &str = "Cannot preserve edit buffer";
 const READ: &str = "Cannot read recovery data";
-// Private format v1: signature, Unix nanoseconds (u128 LE), buffer length
-// (u64 LE), absolute pathname terminated by NUL, then exact buffer bytes.
-const MAGIC: &[u8] = b"Wonderland ex recovery 1\n";
-// Earlier builds wrote the same format under this signature.
-const EARLIER: &[u8] = b"Breenix ex recovery 1\n";
+// Private format v2: signature, Unix nanoseconds (u128 LE), length of what comes
+// after the name (u64 LE), absolute pathname terminated by NUL, the first letter
+// of the name of the file's format, then the text with a newline after each line.
+const MAGIC: &[u8] = b"Wonderland ex recovery 2\n";
+// Earlier builds wrote the bytes of the file, without a letter for the format.
+const EARLIER: [&[u8]; 2] = [b"Wonderland ex recovery 1\n", b"Breenix ex recovery 1\n"];
 const PREFIX: &str = ".bu-ex-";
 
 pub(crate) fn same(a: &Metadata, b: &Metadata) -> bool {
@@ -104,6 +105,8 @@ struct Record {
     time: u128,
     name: Vec<u8>,
     size: u64,
+    /// Whether it says what the format is.
+    formatted: bool,
 }
 
 fn read_record(path: &Path) -> io::Result<Record> {
@@ -114,7 +117,8 @@ fn read_record(path: &Path) -> io::Result<Record> {
     (&mut reader)
         .take(longest)
         .read_until(b'\n', &mut signature)?;
-    if signature != MAGIC && signature != EARLIER {
+    let formatted = signature == MAGIC;
+    if !formatted && !EARLIER.contains(&&signature[..]) {
         return Err(io::ErrorKind::InvalidData.into());
     }
     let mut time = [0; size_of::<u128>()];
@@ -135,6 +139,7 @@ fn read_record(path: &Path) -> io::Result<Record> {
         time: u128::from_le_bytes(time),
         name,
         size,
+        formatted,
     })
 }
 
@@ -255,7 +260,8 @@ impl Editor {
             created: Instant::now(),
             retain: false,
         };
-        let data = self.buffer.bytes();
+        // The format could not be told from the bytes of every file, so it goes with them.
+        let data = [&self.value("fileformat")[..1], &self.buffer.bytes()].concat();
         let f = &mut snap.file;
         for part in [
             MAGIC,
@@ -371,8 +377,18 @@ impl Editor {
             return Err(READ);
         }
         let number = self.number_of(&name).unwrap_or(0);
+        let format = match latest.formatted {
+            true if data.is_empty() => return Err(READ),
+            true => {
+                let known = [Format::Unix, Format::Dos, Format::Mac];
+                let letter = data.remove(0);
+                let named = |format: &Format| format.name().as_bytes()[0] == letter;
+                known.into_iter().find(named).ok_or(READ)?
+            }
+            false => self.decode(&mut data, true).0,
+        };
         self.make_room(number, &name, false);
-        self.load(&name, &data);
+        self.load(&name, &data, format);
         self.disk = super::files::Disk::now(&name);
         self.buffer.mark_recovered();
         Ok(())
