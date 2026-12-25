@@ -7,6 +7,7 @@ use super::copies::{load, Loaded, Source};
 use super::maps::{Blocks, Inodes, USED};
 use super::pages::Kept;
 use super::resize::Room;
+use super::worn::Listed;
 use super::{Census, Event, Halt, Mode, Problem, Request, Tell};
 use crate::crc::{crc32c, inode_sum};
 use std::collections::{BTreeMap, BTreeSet};
@@ -65,6 +66,7 @@ pub(super) struct Before {
     remake_journal: bool,
     reseeded: bool,
     in_pieces: Option<usize>,
+    listed: Option<Listed>,
 }
 pub(super) struct Volume<'a> {
     pub f: &'a mut File,
@@ -87,6 +89,14 @@ pub(super) struct Volume<'a> {
     pub tally: Tally,
     /// How many KiB were written before the end.
     pub written: usize,
+    /// The check ends after the journal, unless that asks for more.
+    pub replay: bool,
+    /// Directories are made as short as they can be.
+    pub pack: bool,
+    /// Files get trees of extents.
+    pub convert: bool,
+    /// The list of damaged blocks that takes the place of the old one.
+    pub listed: Option<Listed>,
 
     pub blocks: Blocks,
     /// The blocks that more than one thing uses.
@@ -101,6 +111,8 @@ pub(super) struct Volume<'a> {
     pub counted: bool,
     /// The last pass that was begun, which is not said again.
     pub shown: u8,
+    /// The pass that runs.
+    pub now: u8,
     /// Where to look for free blocks next.
     pub near: usize,
     /// The blocks that were free and are taken by a repair.
@@ -153,6 +165,8 @@ pub(super) struct Volume<'a> {
     /// How many there were before some of them got copies of blocks.
     pub in_pieces: Option<usize>,
     pub census: Census,
+    /// The blocks that a change by hand replaced, as they were staged before.
+    pub replaced: Option<BTreeMap<usize, Option<Vec<u8>>>>,
 }
 impl<'a> Volume<'a> {
     pub fn new(
@@ -181,6 +195,7 @@ impl<'a> Volume<'a> {
             redo: false,
             counted: false,
             shown: 0,
+            now: 0,
             near: disk.first,
             taken: Blocks::new(disk.first, disk.per, disk.count),
             doubtful: false,
@@ -209,6 +224,7 @@ impl<'a> Volume<'a> {
             fragmented: 0,
             in_pieces: None,
             census: Census::default(),
+            replaced: None,
             was: disk.sb.clone(),
             f,
             table,
@@ -221,6 +237,10 @@ impl<'a> Volume<'a> {
             copy,
             old,
             time: request.time,
+            replay: request.replay,
+            pack: request.pack,
+            convert: request.convert,
+            listed: None,
             mode: request.mode,
             tell,
             label,
@@ -290,6 +310,7 @@ impl<'a> Volume<'a> {
             remake_journal: self.remake_journal,
             reseeded: self.reseeded,
             in_pieces: self.in_pieces,
+            listed: self.listed.clone(),
         }
     }
     /// Go back to the repairs of a time when all blocks in use were not yet known,
@@ -312,6 +333,7 @@ impl<'a> Volume<'a> {
         self.remake_journal = before.remake_journal;
         self.reseeded = before.reseeded;
         self.in_pieces = before.in_pieces;
+        self.listed = before.listed.clone();
         self.forget_taken();
         for i in 0..self.learned.len() {
             match self.learned[i] {
@@ -422,15 +444,23 @@ impl<'a> Volume<'a> {
     }
     pub fn stage(&mut self, n: usize, block: Vec<u8>) {
         debug_assert_eq!(block.len(), self.disk.size);
+        if let Some(replaced) = &mut self.replaced {
+            let staged = &self.disk.staged;
+            replaced.entry(n).or_insert_with(|| staged.get(&n).cloned());
+        }
         self.disk.staged.insert(n, block);
     }
     /// The block that holds an inode, and the place in it.
-    fn inode_place(&self, n: usize) -> (usize, usize) {
+    pub fn inode_place(&self, n: usize) -> (usize, usize) {
         let i = (n - 1) % self.disk.ipg * self.disk.inode_bytes();
         let table = self.group((n - 1) / self.disk.ipg).table;
         (table + i / self.disk.size, i % self.disk.size)
     }
     pub fn inode(&mut self, n: usize) -> Result<Vec<u8>> {
+        // An entry of a damaged directory can name any number.
+        if n == 0 || n > self.inodes() {
+            return Err(NO_INODE.into());
+        }
         let (block, at) = self.inode_place(n);
         let end = at + self.disk.inode_bytes();
         Ok(self.block(block)?[at..end].to_vec())
@@ -527,11 +557,19 @@ impl<'a> Volume<'a> {
         (self.tell)(&self.label, Event::Settled(text, done)).map(|_| ())
     }
     pub fn pass(&mut self, n: u8) -> Result<()> {
+        self.now = n;
         if n <= self.shown {
             return Ok(());
         }
         self.shown = n;
         (self.tell)(&self.label, Event::Pass(n)).map(|_| ())
+    }
+    /// Say how much of the pass is done.
+    pub fn step(&mut self, done: usize, all: usize) -> Result<()> {
+        (self.tell)(&self.label, Event::Progress(self.now, done, all)).map(|_| ())
+    }
+    pub fn named(&mut self, text: &str) -> Result<()> {
+        (self.tell)(&self.label, Event::Named(text)).map(|_| ())
     }
     pub fn say(&mut self, text: &str) -> Result<()> {
         (self.tell)(&self.label, Event::Line(text)).map(|_| ())
@@ -664,6 +702,25 @@ impl<'a> Volume<'a> {
         self.write_superblock()?;
         self.f.sync_all()
     }
+    /// Tell the device about the blocks that nothing uses, if a check found
+    /// nothing that it left. A device that does not want to know is no error.
+    pub fn discard(&mut self) -> Result<()> {
+        if self.looks() || self.tally.errors || self.tally.hidden {
+            return Ok(());
+        }
+        let size = self.disk.size;
+        let mut at = self.disk.first;
+        while let Some(run) = self.blocks.gap(at, self.disk.blocks, usize::MAX) {
+            if run.start < at || !crate::make::discard(self.f, run.start * size, run.len() * size) {
+                break;
+            }
+            at = run.end;
+            if at >= self.disk.blocks {
+                break;
+            }
+        }
+        Ok(())
+    }
     /// Write blocks in their order, and wait until they are there. Those that follow
     /// each other are written at once.
     pub fn write_blocks(&mut self, blocks: Vec<(usize, Vec<u8>)>) -> Result<()> {
@@ -715,11 +772,19 @@ impl<'a> Volume<'a> {
         }
         self.written = 0;
     }
-    pub fn write_superblock(&mut self) -> Result<()> {
+    /// Whether anything differs from what was read.
+    pub fn is_changed(&self) -> bool {
+        !self.disk.staged.is_empty() || !self.changed.is_empty() || self.disk.sb != self.was
+    }
+    /// Give the superblock its checksum.
+    pub fn seal(&mut self) {
         if self.disk.has_sums() {
             let sum = superblock_sum(&self.disk.sb);
             put32(&mut self.disk.sb, 1020, sum);
         }
+    }
+    pub fn write_superblock(&mut self) -> Result<()> {
+        self.seal();
         write(self.f, 1024, &self.disk.sb)
     }
 

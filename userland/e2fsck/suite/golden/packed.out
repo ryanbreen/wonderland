@@ -1,0 +1,60 @@
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Entry 'lost+found' in / (2) has deleted/unused inode 11.  Clear? yes
+
+Directory inode 12, block #0, offset 0: directory corrupted
+Salvage? yes
+
+Missing '.' in directory inode 12.
+Fix? yes
+
+Missing '..' in directory inode 12.
+Fix? yes
+
+Pass 3: Checking directory connectivity
+'..' in /docs (12) is <The NULL inode> (0), should be / (2).
+Fix? yes
+
+/lost+found not found.  Create? yes
+
+Pass 3A: Optimizing directories
+Pass 4: Checking reference counts
+Inode 2 ref count is 5, should be 4.  Fix? yes
+
+Unattached inode 14
+Connect to /lost+found? yes
+
+Inode 14 ref count is 2, should be 1.  Fix? yes
+
+Unattached inode 16
+Connect to /lost+found? yes
+
+Inode 16 ref count is 2, should be 1.  Fix? yes
+
+Unattached inode 18
+Connect to /lost+found? yes
+
+Inode 18 ref count is 2, should be 1.  Fix? yes
+
+Pass 5: Checking group summary information
+Block bitmap differences:  -(142--152)
+Fix? yes
+
+Free blocks count wrong for group #0 (328, counted=340).
+Fix? yes
+
+Free blocks count wrong (1575, counted=1587).
+Fix? yes
+
+Free inodes count wrong for group #0 (10, counted=11).
+Fix? yes
+
+Directories count wrong for group #0 (4, counted=3).
+Fix? yes
+
+Free inodes count wrong (106, counted=107).
+Fix? yes
+
+
+disk: ***** FILE SYSTEM WAS MODIFIED *****
+disk: 21/128 files (0.0% non-contiguous), 461/2048 blocks

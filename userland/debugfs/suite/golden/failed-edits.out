@@ -1,0 +1,23 @@
+debugfs: write data note
+debugfs: write data /note/x
+debugfs: write data a//b/
+debugfs: write data "many/a/b"
+debugfs: write large one
+debugfs: mkdir many
+debugfs: mkdir note/x
+debugfs: ln none x
+debugfs: symlink note x
+debugfs: rm many
+debugfs: rm none
+debugfs: rmdir many
+debugfs: rmdir note
+debugfs: undel <12> x
+debugfs: undel <2> x
+debugfs: kill_file <2>
+debugfs: clri none
+debugfs: sif note mtime 20231345
+debugfs: sif note checksum 1
+debugfs: sif none uid 1
+debugfs: ls
+ 2  (12) .    2  (12) ..    11  (20) lost+found    12  (12) big   
+ 13  (16) empty    14  (12) many    16  (928) note   

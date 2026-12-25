@@ -243,6 +243,19 @@ impl Volume<'_> {
         }
         Ok(())
     }
+    /// Have the bitmap and the counts say what is known of one block. One that a
+    /// file has counts again when it is used, as the file gets another for it.
+    pub fn adjust(&mut self, block: usize, used: bool) -> Result<()> {
+        let g = (block - self.disk.first) / self.disk.per;
+        let i = (block - self.disk.first) % self.disk.per;
+        if !used && !bit(&self.stored(g, Of::Blocks)?.map, i) {
+            return Ok(());
+        }
+        let counted = std::mem::replace(&mut self.counted, true);
+        let entered = self.enter(block..block + 1, used);
+        self.counted = counted;
+        entered
+    }
     /// Have the bitmaps say that all blocks that were taken are in use.
     pub fn enter_taken(&mut self) -> Result<()> {
         for g in 0..self.count() {
@@ -312,7 +325,9 @@ impl Volume<'_> {
             Of::Blocks => "Block",
             Of::Inodes => "Inode",
         };
+        let done = if of == Of::Blocks { 0 } else { self.count() };
         for g in 0..self.count() {
+            self.step(done + g, 2 * self.count())?;
             let stored = self.stored(g, of)?;
             let (base, n) = match of {
                 Of::Blocks => (self.disk.span(g).start, self.disk.span(g).len()),
@@ -432,7 +447,8 @@ impl Volume<'_> {
         for (of, name) in kinds {
             self.unsound(of, name)?;
         }
-        self.orphan_file_is_clean()
+        self.orphan_file_is_clean()?;
+        self.step(2 * self.count(), 2 * self.count())
     }
     /// Give the bitmaps that are right their checksums.
     fn unsound(&mut self, of: Of, name: &str) -> Result<()> {
