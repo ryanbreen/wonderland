@@ -1,0 +1,10 @@
+Full Address:	2001:0db8:0000:0000:0000:0000:0000:0005
+Address:	2001:db8::5
+Full Network:	2001:0db8:0000:0000:0000:0000:0000:0000/61
+Network:	2001:db8::/61
+Netmask:	ffff:ffff:ffff:fff8:: = 61
+
+Address space:	Documentation
+HostMin:	2001:db8::
+HostMax:	2001:db8:0:7:ffff:ffff:ffff:ffff
+Hosts/Net:	2^(67) = 147573952589676412928

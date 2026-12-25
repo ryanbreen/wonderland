@@ -45,6 +45,578 @@
         }
       ],
       "source": "gnu"
+    },
+    {
+      "id": "summary",
+      "argv": [
+        {
+          "hex": "3139322e302e322e31372f3237"
+        }
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "summary-v6",
+      "argv": [
+        {
+          "hex": "323030313a6462383a3a352f3631"
+        }
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "summary-host",
+      "argv": [
+        {
+          "hex": "3139322e302e322e3137"
+        }
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "all-info",
+      "argv": [
+        "--all-info",
+        {
+          "hex": "3137322e31362e39332e37372f3230"
+        }
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "all-info-v6",
+      "argv": [
+        "--all-info",
+        {
+          "hex": "323030313a6462383a313a323a333a3a352f3634"
+        }
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "all-info-host",
+      "argv": [
+        "--all-info",
+        {
+          "hex": "3a3a31"
+        }
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "json",
+      "argv": [
+        "-j",
+        "--all-info",
+        {
+          "hex": "3139322e302e322e31372f3233"
+        }
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "json-v6",
+      "argv": [
+        "--json",
+        {
+          "hex": "323030313a6462383a3a352f313235"
+        }
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "json-network",
+      "argv": [
+        "-j",
+        {
+          "hex": "3139382e35312e3130302e302f3234"
+        }
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "every-field",
+      "argv": [
+        "-a",
+        "-b",
+        "-m",
+        "-n",
+        "-p",
+        "--minaddr",
+        "--maxaddr",
+        "--addresses",
+        "--addrspace",
+        "--reverse-dns",
+        {
+          "hex": "3130302e36342e392e392f3132"
+        }
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "every-field-v6",
+      "argv": [
+        "-a",
+        "-b",
+        "-m",
+        "-n",
+        "-p",
+        "--minaddr",
+        "--maxaddr",
+        "--addresses",
+        "--addrspace",
+        "--reverse-dns",
+        {
+          "hex": "323030313a6462383a3a392f313132"
+        }
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "no-decorate",
+      "argv": [
+        "--no-decorate",
+        "--addrspace",
+        "-n",
+        "-b",
+        {
+          "hex": "3230332e302e3131332e392f3238"
+        }
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "info-wins",
+      "argv": [
+        "-i",
+        "-n",
+        {
+          "hex": "3230332e302e3131332e392f3238"
+        }
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "space-prefix",
+      "argv": [
+        "--addrspace",
+        {
+          "hex": "323030313a6462383a3a2f3331"
+        }
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "space-starts",
+      "argv": [
+        "--addrspace",
+        {
+          "hex": "3139322e302e302e3230302f3133"
+        }
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "space-host",
+      "argv": [
+        "--addrspace",
+        {
+          "hex": "3139322e302e302e3130"
+        }
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "check",
+      "argv": [
+        "-c",
+        {
+          "hex": "3139322e302e322e31372f3235352e3235352e3235342e30"
+        }
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "check-bad",
+      "argv": [
+        "--check",
+        {
+          "hex": "3139322e302e322e323536"
+        }
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "check-family",
+      "argv": [
+        "-c",
+        "-4",
+        {
+          "hex": "3a3a31"
+        }
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "check-silent",
+      "argv": [
+        "-c",
+        "-s",
+        {
+          "hex": "3139322e302e32"
+        }
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "both-families",
+      "argv": [
+        "-4",
+        "-6",
+        {
+          "hex": "3139322e302e322e31"
+        }
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "mixed",
+      "argv": [
+        "-c",
+        "-n",
+        {
+          "hex": "3139322e302e322e31"
+        }
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "class-prefix",
+      "argv": [
+        "--class-prefix",
+        "-n",
+        "-p",
+        {
+          "hex": "3137322e31362e392e39"
+        }
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "class-prefix-given",
+      "argv": [
+        "--class-prefix",
+        "-n",
+        "-p",
+        {
+          "hex": "3137322e31362e392e39"
+        },
+        "24"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "octal-prefix",
+      "argv": [
+        "-p",
+        {
+          "hex": "3139322e302e322e31372f303330"
+        }
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "hex-prefix",
+      "argv": [
+        "-p",
+        {
+          "hex": "3139322e302e322e31372f30783138"
+        }
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "bad-mask",
+      "argv": [
+        "-p",
+        {
+          "hex": "3139322e302e322e31372f3235352e3235352e302e323535"
+        }
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "bad-prefix",
+      "argv": [
+        "-p",
+        {
+          "hex": "3139322e302e322e31372f323478"
+        }
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "two-prefixes",
+      "argv": [
+        "-n",
+        {
+          "hex": "3139322e302e322e31372f3234"
+        },
+        "24"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "split",
+      "argv": [
+        "-S",
+        "26",
+        {
+          "hex": "3139322e302e322e31372f3234"
+        }
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "split-mask",
+      "argv": [
+        "-S",
+        {
+          "hex": "3235352e3235352e3235352e313932"
+        },
+        "--no-decorate",
+        {
+          "hex": "3139322e302e322e31372f3234"
+        }
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "split-json",
+      "argv": [
+        "-S",
+        "31",
+        "-j",
+        {
+          "hex": "3139322e302e322e342f3330"
+        }
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "split-v6",
+      "argv": [
+        "--split=64",
+        {
+          "hex": "323030313a6462383a3a2f3632"
+        }
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "split-larger",
+      "argv": [
+        "-S",
+        "24",
+        {
+          "hex": "3139322e302e322e302f3236"
+        }
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "split-mixed",
+      "argv": [
+        "-S",
+        "26",
+        "-n",
+        {
+          "hex": "3139322e302e322e302f3234"
+        }
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "range",
+      "argv": [
+        "-d",
+        {
+          "hex": "3139322e302e322e332d3139322e302e322e3137"
+        }
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "range-spaces",
+      "argv": [
+        "-d",
+        {
+          "hex": "3139322e302e322e33202d203139322e302e322e3137"
+        },
+        "--no-decorate"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "range-json",
+      "argv": [
+        "-d",
+        {
+          "hex": "3139322e302e322e332d3139322e302e322e3137"
+        },
+        "-j"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "range-v6",
+      "argv": [
+        {
+          "hex": "2d2d64656167677265676174653d323030313a6462383a3a312d323030313a6462383a3a313a37"
+        }
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "range-backward",
+      "argv": [
+        "-d",
+        {
+          "hex": "3139322e302e322e392d3139322e302e322e33"
+        }
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "range-half",
+      "argv": [
+        "-d",
+        {
+          "hex": "3139322e302e322e39"
+        }
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "range-kinds",
+      "argv": [
+        "-d",
+        {
+          "hex": "3139322e302e322e392d3a3a31"
+        }
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "range-more",
+      "argv": [
+        "-d",
+        {
+          "hex": "3139322e302e322e332d3139322e302e322e34"
+        },
+        {
+          "hex": "3139322e302e322e39"
+        }
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "random-size",
+      "argv": [
+        "-r",
+        "20",
+        "-p",
+        "-m",
+        "--addresses"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "random-size-v6",
+      "argv": [
+        "-r",
+        "48",
+        "-p",
+        "-m",
+        "--addresses"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "random-bad",
+      "argv": [
+        "-r",
+        "129",
+        "-6"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "random-more",
+      "argv": [
+        "-r",
+        "24",
+        {
+          "hex": "3139322e302e322e39"
+        }
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "hostname",
+      "argv": [
+        "-h",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "hostname-info",
+      "argv": [
+        "-i",
+        "-h",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "hostname-json",
+      "argv": [
+        "-j",
+        "-h",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "lookup",
+      "argv": [
+        "-4",
+        "-o",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "lookup-fields",
+      "argv": [
+        "-4",
+        "-o",
+        {
+          "hex": "3132372e302e302e31"
+        },
+        "-n",
+        "-p"
+      ],
+      "source": "gnu"
     }
   ]
 }

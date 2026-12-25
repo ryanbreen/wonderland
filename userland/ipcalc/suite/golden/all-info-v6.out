@@ -1,0 +1,11 @@
+Full Address:	2001:0db8:0001:0002:0003:0000:0000:0005
+Address:	2001:db8:1:2:3::5
+Full Network:	2001:0db8:0001:0002:0000:0000:0000:0000/64
+Network:	2001:db8:1:2::/64
+Netmask:	ffff:ffff:ffff:ffff:: = 64
+Reverse DNS:	2.0.0.0.1.0.0.0.8.b.d.0.1.0.0.2.ip6.arpa.
+
+Address space:	Documentation
+HostMin:	2001:db8:1:2::
+HostMax:	2001:db8:1:2:ffff:ffff:ffff:ffff
+Hosts/Net:	2^(64) = 18446744073709551616

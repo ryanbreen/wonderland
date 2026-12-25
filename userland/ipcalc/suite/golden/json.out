@@ -1,0 +1,13 @@
+{
+  "ADDRESS":"192.0.2.17",
+  "NETWORK":"192.0.2.0",
+  "NETMASK":"255.255.254.0",
+  "PREFIX":"23",
+  "BROADCAST":"192.0.3.255",
+  "REVERSEDNS":"2-3.0.192.in-addr.arpa.",
+  "ADDRSPACE":"Documentation (TEST-NET-1)",
+  "ADDRCLASS":"Class C",
+  "MINADDR":"192.0.2.1",
+  "MAXADDR":"192.0.3.254",
+  "ADDRESSES":"510"
+}

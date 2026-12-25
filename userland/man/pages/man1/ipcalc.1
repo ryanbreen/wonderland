@@ -1,23 +1,145 @@
 .TH IPCALC 1 "December 2026" "Wonderland" "User Commands"
 .SH NAME
-ipcalc \- calculate network fields for a numeric Internet address
+ipcalc \- calculate the fields of an IPv4 or IPv6 network
 .SH SYNOPSIS
 .B ipcalc
 [OPTION]... ADDRESS[/PREFIX] [MASK]
+.br
+.B ipcalc
+[OPTION]...
+.B \-r
+PREFIX
+.br
+.B ipcalc
+[OPTION]...
+.B \-d
+FIRST\-LAST
 .SH DESCRIPTION
-Use a decimal prefix after a slash or a separate dotted IPv4 mask.
-A bare address describes one host. Each selected field occupies one
-line in NAME=VALUE form. IPv6 has no broadcast field.
+Tell what network an address is in, and which addresses the network has. Without
+options, all fields come out with labels.
+.PP
+PREFIX is the number of bits that all addresses of the network share. For IPv4 it
+can also be a mask, such as 255.255.255.0, and it can be a word of its own. An
+address without it is one host. As in C, 020 is a number in octal, and 0x18 one in
+hexadecimal.
+.PP
+This is the program that Debian calls ipcalc\-ng. Debian's package ipcalc has another
+one, whose options differ.
 .SH OPTIONS
+Only one of
+.BR \-c ", " \-r ", " \-S ", and " \-d
+can be there, and only
+.B \-r
+goes with the options that choose fields.
 .TP
-.B \-n, \-\-network
-Print the network address.
+.B \-c, \-\-check
+Print nothing if the address and the prefix are valid. Otherwise say why not, and
+exit with 1.
 .TP
-.B \-b, \-\-broadcast
-Print the IPv4 broadcast address.
+.BI \-r " PREFIX\fR, " \-\-random\-private= PREFIX
+Choose a network of this size at random, from the private ranges of IPv4
+(10.0.0.0/8, 172.16.0.0/12, and 192.168.0.0/16) that can hold it. With
+.B \-6
+or more than 32 bits, it is a private one of IPv6.
 .TP
-.B \-p, \-\-prefix
-Print the number of mask bits.
+.BI \-S " PREFIX\fR, " \-\-split= PREFIX
+List the networks of this size that the network has, and how many there are.
+.TP
+.BI \-d " FIRST\-LAST\fR, " \-\-deaggregate= FIRST\-LAST
+List the fewest networks that have all addresses from FIRST to LAST and no others.
+.TP
+.B \-i, \-\-info
+Print all fields with labels, also if other options choose some.
+.TP
+.B \-\-all\-info
+The same with the reverse DNS name and the class.
+.SS Fields
+Each prints a line NAME=VALUE. The order is always the same, and a value with a space
+has quotation marks, so that a shell can read the lines.
+.TP
+.B \-a, \-\-address
+The address.
 .TP
 .B \-m, \-\-netmask
-Print the mask in address notation.
+The mask as an address.
+.TP
+.B \-p, \-\-prefix
+The number of bits.
+.TP
+.B \-b, \-\-broadcast
+The broadcast address. IPv6 has none, and prints nothing.
+.TP
+.B \-n, \-\-network
+The address of the network.
+.TP
+.B \-\-reverse\-dns
+The name of the network in the reverse DNS. An IPv4 network that does not end at a
+byte has a range there, as in 80\-95.16.172.in\-addr.arpa. It is an error if there is
+no name: for fewer than 8 bits of IPv4, or for IPv6 bits that do not end at a
+hexadecimal digit.
+.TP
+.B \-\-minaddr, \-\-maxaddr
+The lowest and the highest address for a host.
+.TP
+.B \-\-addrspace
+What the range that the address is in is reserved for.
+.TP
+.B \-\-addresses
+How many hosts there can be.
+.TP
+.B \-h, \-\-hostname
+The name of the host with this address, or the address if it has none.
+.TP
+.BI \-o " NAME\fR, " \-\-lookup\-host= NAME
+The address of a host, which takes the place of ADDRESS.
+.SS Other options
+.TP
+.B \-4, \-\-ipv4; \-6, \-\-ipv6
+Take only addresses of this kind.
+.TP
+.B \-\-class\-prefix
+Take the prefix of an IPv4 address without one from its class: 8 bits for A, 16 for B,
+and 24 for the others.
+.TP
+.B \-\-no\-decorate
+Print only the values of the chosen fields, or only the networks of a list.
+.TP
+.B \-j, \-\-json
+Print all fields, or the list, as a JSON object. All values are strings.
+.TP
+.B \-s, \-\-silent
+Say nothing about errors. The exit status tells.
+.TP
+.B \-?, \-\-help; \-v, \-\-version
+Show the options or the version.
+.SH EXIT STATUS
+0, or 1 after an error.
+.SH LIMITS
+There is no
+.B \-g, \-\-geoinfo
+which needs a database of places. It is an error.
+.SH DIFFERENCES
+ipcalc\-ng 1.0.3 differs here:
+.IP \(bu 2
+\-d with a range up to 255.255.255.255 does not end there, and one with half of all
+IPv6 addresses or more aborts.
+.IP \(bu 2
+\-S shows only the first 31 digits of the number of addresses, and only one half of
+::/0. The number of all IPv6 addresses is missing in all outputs.
+.IP \(bu 2
+\-\-reverse\-dns crashes if there is no name, and gives 0\-255 for a network of 31 bits
+that begins at 0.
+.IP \(bu 2
+A mask with its bits at the wrong end, such as 0.0.0.255, counts there as one of 8 bits.
+Here it is an error.
+.IP \(bu 2
+Addresses that begin with 239 are of class D here, and of class E there. The IPv6 block
+that is discarded is 100::/64, as RFC 6666 has it, and there it begins with 1000:.
+.IP \(bu 2
+Words that are left over, an unknown option, and \-r with \-o are errors here.
+.IP \(bu 2
+A name in the DNS that is not one of a host, such as one with a dollar sign, does not
+count for \-h, because a shell can run the output.
+.SH SEE ALSO
+.BR ip (8),
+.BR host (1)
