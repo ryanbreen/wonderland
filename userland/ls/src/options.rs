@@ -560,9 +560,6 @@ impl Options {
         if o.dired && o.zero {
             return Err(Refusal::plain("--dired and --zero are incompatible".into()));
         }
-        if o.color {
-            o.tab = 0
-        }
         Ok(o)
     }
 }

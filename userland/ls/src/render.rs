@@ -404,7 +404,7 @@ impl Listing<'_> {
             let color = match mode {
                 None if self.missing_color => "mi",
                 None => "or",
-                Some(mode) if mode & KIND != SYMLINK || !self.check_links => {
+                Some(mode) if mode & KIND != SYMLINK || !(self.check_links || self.link_target) => {
                     self.color(mode, look.map_or(1, |look| look.links))
                 }
                 Some(_) => match target() {
@@ -590,6 +590,9 @@ impl Listing<'_> {
                 text.clear();
             }
             let mut wide = 0;
+            let before = text.len();
+            self.colors.normal(&mut text);
+            let has_normal = text.len() != before;
             if o.dired {
                 text.extend_from_slice(b"  ");
                 wide += 2;
@@ -632,7 +635,10 @@ impl Listing<'_> {
                 end: text.len(),
                 width: wide,
                 name: shown.span.len(),
-                color: shown.color,
+                color: match shown.color {
+                    Some(color) if has_normal => Some(before..color.end),
+                    color => color,
+                },
             };
             match o.format {
                 Format::Columns | Format::Across => cells.push(cell),
