@@ -140,7 +140,7 @@ pub fn variable(text: &[u8]) -> Option<(Vec<u8>, usize)> {
             (&text[..end], end)
         }
     };
-    if name.is_empty() || name[0].is_ascii_digit() || !name.iter().all(|c| is_name(c)) {
+    if name.is_empty() || name[0].is_ascii_digit() || !name.iter().all(is_name) {
         return None;
     }
     let value = env::var_os(OsStr::from_bytes(name)).unwrap_or_default();

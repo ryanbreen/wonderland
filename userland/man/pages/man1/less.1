@@ -511,6 +511,12 @@ nothing but colors and fonts in them.
 A pipe is read on while its first part is on the screen, so the prompt and = tell more than the original does.
 "Waiting for data" shows at once, and not after four seconds.
 .IP \(bu 2
+^S and a digit looks at the part of the pattern that has this number. The original looks at another one, and
+finds other lines.
+.IP \(bu 2
+A name for :e or s goes to no shell, so $(COMMAND) and ; in it are characters like others. The original runs
+them.
+.IP \(bu 2
 Several backspaces in a row are shown as ^H, and do not go back several characters.
 .IP \(bu 2
 While long lines are shifted, the original loses text of a line that starts above the screen. Here all of it
