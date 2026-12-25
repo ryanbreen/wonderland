@@ -10,8 +10,8 @@ use bu_sys::{
 };
 use std::{
     ffi::{OsStr, OsString},
-    fs::{self, File},
-    io::{Error, ErrorKind, Result, Write},
+    fs::{self, File, TryLockError},
+    io::{Error, Result, Write},
     os::unix::{ffi::OsStrExt, process::ExitStatusExt},
     path::{Path, PathBuf},
     process::{Command, ExitStatus},
@@ -107,7 +107,7 @@ impl<'a, W: Write> Runner<'a, W> {
     }
     /// Check these volumes, and wait for the last of them.
     pub fn pass(&mut self, mut volumes: Vec<Volume>) -> Result<()> {
-        while !self.canceled {
+        while !self.heed() {
             // One on a disk that is busy lets those behind it go first.
             let Some(next) = volumes.iter().position(|v| self.free(v)) else {
                 if self.jobs.is_empty() {
@@ -123,6 +123,16 @@ impl<'a, W: Write> Runner<'a, W> {
             self.wait()?;
         }
         Ok(())
+    }
+    /// Whether the user ended the run. Then the checkers that run hear of it.
+    fn heed(&mut self) -> bool {
+        if !self.canceled && caught(SIGINT) + caught(SIGTERM) > 0 {
+            self.canceled = true;
+            for job in &self.jobs {
+                let _ = kill(job.pid as i32, SIGTERM);
+            }
+        }
+        self.canceled
     }
     /// The statuses of all checkers together.
     pub fn end(self) -> u8 {
@@ -243,12 +253,7 @@ impl<'a, W: Write> Runner<'a, W> {
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => unreachable!("a sender is in self"),
             }
-            if !self.canceled && caught(SIGINT) + caught(SIGTERM) > 0 {
-                self.canceled = true;
-                for job in &self.jobs {
-                    let _ = kill(job.pid as i32, SIGTERM);
-                }
-            }
+            self.heed();
             self.pass_on();
         };
         let Some(at) = self.jobs.iter().position(|job| job.pid == done.pid) else {
@@ -341,18 +346,19 @@ impl<'a, W: Write> Runner<'a, W> {
             write!(self.out, "Locking disk by {} ... ", path.display())?;
             self.out.flush()?;
         }
-        if file.try_lock().is_err() {
-            if self.way.verbose {
+        let mut waits = false;
+        while let Err(e) = file.try_lock() {
+            if let TryLockError::Error(e) = e {
+                return Err(e);
+            }
+            if self.way.verbose && !std::mem::replace(&mut waits, true) {
                 write!(self.out, "(waiting) ")?;
                 self.out.flush()?;
             }
-            match file.lock() {
-                Err(e) if e.kind() == ErrorKind::Interrupted => {
-                    self.canceled = true;
-                    return Ok(None);
-                }
-                other => other?,
+            if self.heed() {
+                return Ok(None);
             }
+            thread::sleep(LOOK);
         }
         if self.way.verbose {
             writeln!(self.out, "succeeded.")?;

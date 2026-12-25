@@ -401,6 +401,9 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, prog: &OsStr, name: &str) -> Result
                 }
             };
             found.map_err(|e| {
+                if e.get_ref().is_some_and(|e| e.is::<Halt>()) {
+                    return e;
+                }
                 let _ = writeln!(bu_sys::messages(), "{what}{e}");
                 Error::other(Halt::Refused)
             })

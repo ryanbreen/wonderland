@@ -29,9 +29,11 @@ pub(in crate::admin) struct Editor<'a> {
     refused: Option<String>,
     /// The blocks in use were read from the bitmaps.
     loaded: bool,
-    /// Nothing at all is written before the end, for a file that can undo it.
-    pub held_back: bool,
-    /// Nothing else uses the image, so that the contents of files can be written.
+    /// Nothing at all is written before the end, for a file that can undo it and
+    /// has room for so many bytes.
+    pub held_back: Option<usize>,
+    /// Nothing else used the image when this change began, so that the contents of
+    /// files can be written.
     ours: bool,
 }
 impl<'a> Editor<'a> {
@@ -67,7 +69,7 @@ impl<'a> Editor<'a> {
             v,
             refused,
             loaded: false,
-            held_back: false,
+            held_back: None,
             ours: false,
         })
     }
@@ -95,10 +97,11 @@ impl<'a> Editor<'a> {
             return refuse(why.clone());
         }
         self.v.time = now()?;
+        self.ours = false;
         let sb = self.v.disk.sb.clone();
         let (table, changed) = (self.v.table.clone(), self.v.changed.clone());
         self.v.replaced = Some(BTreeMap::new());
-        let done = act(self);
+        let done = act(self).and_then(|done| self.undoable(0).map(|()| done));
         let replaced = self.v.replaced.take().unwrap_or_default();
         if done.is_err() {
             for (n, block) in replaced {
@@ -112,6 +115,19 @@ impl<'a> Editor<'a> {
         }
         self.v.disk.given = Some(self.v.table.clone());
         done
+    }
+    /// Refuse what the file that can undo the session has no room for, with so many
+    /// blocks more. The descriptors and the superblock go there at the end.
+    fn undoable(&self, more: usize) -> Result<()> {
+        let Some(room) = self.held_back else {
+            return Ok(());
+        };
+        let size = self.v.disk.size;
+        let last = self.v.table.len().div_ceil(size) + 2;
+        if self.v.disk.staged.len() + more + last > room / size {
+            return refuse("the session changes more than e2undo can bring back");
+        }
+        Ok(())
     }
     /// Learn from the bitmaps which blocks are in use. After a crash they may not
     /// tell, and what they call free may belong to a file.
@@ -381,7 +397,8 @@ impl<'a> Editor<'a> {
     fn put(&mut self, at: usize, data: &[u8]) -> Result<()> {
         let size = self.v.disk.size;
         let count = data.len() / size;
-        if self.held_back || (at..at + count).any(|n| self.v.spared.has(n)) {
+        if self.held_back.is_some() || (at..at + count).any(|n| self.v.spared.has(n)) {
+            self.undoable(count)?;
             for (i, block) in data.chunks_exact(size).enumerate() {
                 self.v.stage(at + i, block.to_vec());
             }
@@ -586,4 +603,27 @@ fn changeable(f: &mut File, disk: &Disk) -> Result<Vec<u8>> {
         }
     }
     Ok(table)
+}
+
+#[test]
+fn a_session_stays_within_what_can_be_undone() {
+    let (mut f, _, _) = super::tests::volume("undoable");
+    let disk = Disk::load(&mut f).unwrap();
+    let mut ed = Editor::new(&mut f, disk, true).unwrap();
+    ed.held_back = Some(64 << 10);
+    let mut make = |name: &[u8], size| {
+        let data = vec![b'x'; size];
+        ed.change(|ed| ed.make_file(2, name, 0o100644, &mut &data[..]))
+            .is_ok()
+    };
+    assert!(make(b"one", 30 << 10));
+    assert!(!make(b"two", 30 << 10));
+    assert!(make(b"three", 10 << 10));
+    let mut saved = 0;
+    let mut save = |_: &mut File, size, blocks: &BTreeMap<_, _>, _: &[u8]| {
+        saved = size * blocks.len();
+        Ok(())
+    };
+    ed.finish(Some(&mut save)).unwrap();
+    assert!((40 << 10..=64 << 10).contains(&saved));
 }

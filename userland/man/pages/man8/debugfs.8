@@ -76,7 +76,10 @@ block, and \-i those of the block with the inode of FILE, with that inode. \-c
 shows the bytes of the copies. \-O goes on to older transactions, or with \-n
 until it saw COUNT of them. \-S shows the superblock of the journal first. \-s
 finds the journal by the copy of its inode in the superblock, and \-f reads a
-file that holds a journal.
+file that holds a journal. OUTPUT cannot be the image or JOURNAL, also under another name.
+The original empties that file first. The lines about the blocks in an older transaction
+give the number that was expected there, as in the original, and the line before them says
+which one was found.
 .TP
 .B htree_dump DIRECTORY
 Show the index of a directory, and the names in each of its blocks.
@@ -89,7 +92,8 @@ too.
 .SH EDITING
 The image may be a file or a block device. \-w refuses one that is mounted or in
 use, where the reference writes to it. Use \-z LOG to save the
-original blocks to a new undo file.
+original blocks to a new undo file. It holds up to 4 GiB, as much as e2undo takes, and a
+request that changes more than that is refused.
 Edits are staged until exit, and the contents of new files wait in blocks that
 were free. Requests that follow an edit in the same session see it. A request
 that fails changes no file, directory, or count.
@@ -204,7 +208,7 @@ On a terminal, control characters in names, link targets, and labels are spelled
 out, also in error messages.
 .PP
 htree_dump leaves out the hashes of names, because no published description
-defines them.
+defines them. An index that leads to a block twice is an error.
 logdump \-i shows no list of blocks for a file with extents.
 .PP
 Where a request of the original fails halfway, it can leave inodes and blocks

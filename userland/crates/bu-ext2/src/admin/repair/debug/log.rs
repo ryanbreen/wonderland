@@ -151,8 +151,9 @@ impl Journal<'_> {
                 put_high(&mut data, 0, MAGIC);
             }
             if let Some((n, _, offset)) = inode {
-                let inode = &data[offset..offset + d.inode_bytes()];
-                show_logged(d, n, inode, out)?;
+                // A journal of another volume can have smaller blocks.
+                let inode = data.get(offset..offset + d.inode_bytes());
+                show_logged(d, n, inode.ok_or_else(bad)?, out)?;
             }
             if wanted.contents {
                 hex(&data, out)?;
@@ -308,24 +309,31 @@ impl Session {
             [dest] => Some(*dest),
             _ => return Err(usage()),
         };
+        let unopened = |e: &Error, path| during(e, &format!("opening {} for logdump", show(path)));
+        let mut own = match from {
+            Some(path) => {
+                Some(File::open(OsStr::from_bytes(path)).map_err(|e| unopened(&e, path))?)
+            }
+            None => None,
+        };
+        // The output is emptied only when it is neither the image nor the file with
+        // the journal, under any name.
+        let sources: Vec<&File> = std::iter::once(&*f).chain(&own).collect();
         let mut file = match dest {
             Some(dest) => Some(
-                destination(f, OsStr::from_bytes(dest), 0o666)
+                destination(&sources, OsStr::from_bytes(dest), 0o666)
                     .and_then(|file| file.set_len(0).map(|()| file))
-                    .map_err(|e| during(&e, &format!("opening {} for logdump", show(dest))))?,
+                    .map_err(|e| unopened(&e, dest))?,
             ),
             None => None,
         };
-        let mut own;
-        let journal = match from {
-            Some(path) => {
-                own = File::open(OsStr::from_bytes(path))
-                    .map_err(|e| during(&e, &format!("opening {} for logdump", show(path))))?;
-                let start = read(&mut own, 0, 1024)?;
+        let journal = match &mut own {
+            Some(own) => {
+                let start = read(own, 0, 1024)?;
                 let size = high(&start, 12);
-                let places = 0..held(&own, 1024.max(size), 0)?;
+                let places = 0..held(own, 1024.max(size), 0)?.min(high(&start, 16));
                 if size.is_power_of_two() && (1024..=1 << 16).contains(&size) {
-                    Some((&mut own, start, places.collect(), size))
+                    Some((own, start, places.collect(), size))
                 } else {
                     None
                 }

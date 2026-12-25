@@ -1,0 +1,49 @@
+debugfs: logdump -O -a -f older
+Journal starts at block 1, transaction 5
+Found sequence 3 (not 5) at block 1: end of journal.
+Found expected sequence 3, type 1 (descriptor block) at block 1
+Dumping descriptor block, sequence 5, at block 1:
+  FS block 40 logged at journal block 2 (flags 0x0)
+  FS block 41 logged at journal block 3 (flags 0xa)
+Found sequence 3 (not 5) at block 4: end of journal.
+Found expected sequence 3, type 2 (commit block) at block 4
+Found sequence 4 (not 6) at block 5: end of journal.
+Found expected sequence 4, type 5 (revoke table) at block 5
+Dumping revoke block, sequence 6, at block 5:
+  Revoke FS block 40
+  Revoke FS block 42
+Found sequence 4 (not 6) at block 6: end of journal.
+Found expected sequence 4, type 2 (commit block) at block 6
+Found sequence 5 (not 7) at block 7: end of journal.
+Found expected sequence 5, type 1 (descriptor block) at block 7
+Dumping descriptor block, sequence 7, at block 7:
+  FS block 40 logged at journal block 8 (flags 0x0)
+  FS block 41 logged at journal block 9 (flags 0xa)
+Found sequence 5 (not 7) at block 10: end of journal.
+Found expected sequence 5, type 2 (commit block) at block 10
+Found sequence 6 (not 8) at block 11: end of journal.
+Found expected sequence 6, type 5 (revoke table) at block 11
+Dumping revoke block, sequence 8, at block 11:
+  Revoke FS block 40
+  Revoke FS block 42
+Found sequence 6 (not 8) at block 12: end of journal.
+Found expected sequence 6, type 2 (commit block) at block 12
+No magic number at block 13: end of journal.
+debugfs: logdump -O -b 40 -f older
+Journal starts at block 1, transaction 5
+Found sequence 3 (not 5) at block 1: end of journal.
+  FS block 40 logged at sequence 5, journal block 2 (flags 0x0)
+Found sequence 3 (not 5) at block 4: end of journal.
+Found sequence 4 (not 6) at block 5: end of journal.
+  Revoke FS block 40 at block 5, sequence 6
+Found sequence 4 (not 6) at block 6: end of journal.
+Found sequence 5 (not 7) at block 7: end of journal.
+  FS block 40 logged at sequence 7, journal block 8 (flags 0x0)
+Found sequence 5 (not 7) at block 10: end of journal.
+Found sequence 6 (not 8) at block 11: end of journal.
+  Revoke FS block 40 at block 11, sequence 8
+Found sequence 6 (not 8) at block 12: end of journal.
+No magic number at block 13: end of journal.
+debugfs: logdump -f older
+Journal starts at block 1, transaction 5
+Found sequence 3 (not 5) at block 1: end of journal.

@@ -112,8 +112,13 @@ impl Volume<'_> {
         let Some(blocks) = self.blocks_of(n, inode) else {
             return Ok(());
         };
+        let first = self.block(*blocks.first().ok_or_else(bad)?)?;
         let seed = self.seed(n, inode);
-        let mut flaw = self.index_flaw(n, seed, &blocks)?;
+        let mut flaw = None;
+        // A root without these two was asked about in the first pass.
+        if word(&first, 16) == self.disk.size - 12 && first[29] == 8 {
+            flaw = self.index_flaw(n, seed, &blocks)?;
+        }
         if flaw.is_none() && self.reseeded {
             flaw = Some(format!(
                 "Problem in HTREE directory inode {n}: its hashes may be of another seed"
@@ -156,24 +161,36 @@ impl Volume<'_> {
         }
         Ok(())
     }
-    /// Check what the first block of an index says about it.
-    pub fn index_root(&mut self, n: usize, inode: &mut Vec<u8>, first: usize) -> Result<()> {
-        let root = self.block(first)?;
+    /// Why the first block of a directory cannot be the root of an index.
+    pub fn root_flaw(&self, n: usize, root: &[u8]) -> Option<String> {
         let levels = root[30];
         let deep = self.disk.incompat() & LARGE_FOLDERS != 0;
-        let text = if word(&root, 4) != 12
-            || word(&root, 16) != self.disk.size - 12
-            || long(&root, 24) != 0
+        if word(root, 4) != 12
+            || word(root, 16) != self.disk.size - 12
+            || long(root, 24) != 0
             || root[29] != 8
             || root[31] != 0
         {
-            format!("HTREE directory inode {n} has an invalid root node.")
+            Some(format!(
+                "HTREE directory inode {n} has an invalid root node."
+            ))
         } else if root[28] > 5 {
             let version = root[28];
-            format!("HTREE directory inode {n} has an unsupported hash version ({version})")
+            Some(format!(
+                "HTREE directory inode {n} has an unsupported hash version ({version})"
+            ))
         } else if levels > if deep { 2 } else { 1 } {
-            format!("HTREE directory inode {n} has a tree depth ({levels}) which is too big")
+            Some(format!(
+                "HTREE directory inode {n} has a tree depth ({levels}) which is too big"
+            ))
         } else {
+            None
+        }
+    }
+    /// Check what the first block of an index says about it.
+    pub fn index_root(&mut self, n: usize, inode: &mut Vec<u8>, first: usize) -> Result<()> {
+        let root = self.block(first)?;
+        let Some(text) = self.root_flaw(n, &root) else {
             return Ok(());
         };
         self.stage_inode(n, inode.clone())?;
@@ -199,16 +216,14 @@ impl Volume<'_> {
         }
         Some(runs)
     }
+    /// What is wrong with an index, whose root can still have one of the flaws that
+    /// `root_flaw` finds.
     pub fn index_flaw(&mut self, n: usize, seed: u32, blocks: &[usize]) -> Result<Option<String>> {
         let size = self.disk.size;
         let within = |text: &str| Some(format!("Problem in HTREE directory inode {n}: {text}"));
         let first = blocks.first().ok_or_else(bad)?;
         let root = self.block(*first)?;
         let levels = root[30];
-        if word(&root, 16) != size - 12 || root[29] != 8 {
-            // That was asked about before.
-            return Ok(None);
-        }
         let sums = self.disk.has_sums();
         let sound = |b: &[u8], at: usize| {
             !sums || index_sum(b, seed, at).is_some_and(|(sum, tail)| sum == long(b, tail))

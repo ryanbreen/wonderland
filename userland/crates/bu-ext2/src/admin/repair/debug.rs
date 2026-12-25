@@ -877,7 +877,7 @@ impl Session {
         let n = d.resolve(f, self.cwd, path)?;
         let b = d.load_inode(f, n)?;
         let file = copy_out(d, f, (n, &b), dest, |f| {
-            destination(f, OsStr::from_bytes(dest), 0o666)
+            destination(&[f], OsStr::from_bytes(dest), 0o666)
         })?;
         if set.contains('p') {
             keep(&file, &b, 0o7777, dest)?;
@@ -963,7 +963,7 @@ impl Session {
                 let mut made = false;
                 let done = copy_out(d, f, (n, &b), dest, |f| {
                     if older {
-                        destination(f, path, 0o600)?;
+                        destination(&[f], path, 0o600)?;
                     }
                     let file = OpenOptions::new()
                         .write(true)
@@ -1299,6 +1299,7 @@ impl Session {
             "testi" => {
                 let n = d.resolve(f, self.cwd, one()?)?;
                 self.mapped()?;
+                d.inode_offset(f, n)?;
                 let g = (n - 1) / d.ipg;
                 let group = d.group(f, g)?;
                 let used = bit(&d.inode_map(f, g, &group)?, (n - 1) % d.ipg);
@@ -1441,7 +1442,7 @@ pub(super) fn run(d: Disk, f: &mut File, p: &Parsed<'_>, out: &mut impl Write) -
             .map_err(|e| during(&e, &format!("opening {}", show(log.as_bytes()))))?;
     }
     let mut ed = Editor::new(f, d, writable)?;
-    ed.held_back = value(p, "z").is_some();
+    ed.held_back = value(p, "z").map(|_| undo::MOST);
     let mut session = Session {
         cwd: 2,
         writable,
@@ -1606,4 +1607,45 @@ fn an_edit_stays_in_the_table_of_inodes() {
     // It covers the superblock.
     super::write(&mut f, 2048 + 8, &1u32.to_le_bytes()).unwrap();
     assert!(!set(&mut f, |_| ()));
+}
+#[test]
+fn an_entry_can_name_an_impossible_inode() {
+    let (mut f, _, kind) = crate::admin::check::tests::volume("impossible");
+    super::write(&mut f, kind - 7, &5000u32.to_le_bytes()).unwrap();
+    let disk = Disk::load(&mut f).unwrap();
+    let mut ed = Editor::new(&mut f, disk, true).unwrap();
+    let mut session = reader();
+    session.writable = true;
+    for (name, rest) in [
+        ("set_inode_field", &["file", "links_count", "2"][..]),
+        ("clri", &["file"]),
+        ("kill_file", &["file"]),
+        ("undelete", &["file", "new"]),
+        ("rm", &["file"]),
+        ("link", &["file", "new"]),
+        ("testi", &["file"]),
+        ("imap", &["file"]),
+    ] {
+        let rest: Vec<_> = rest.iter().map(|word| word.as_bytes()).collect();
+        let done = session.request(&mut ed, (name, name), &rest, &mut Vec::new());
+        assert!(done.is_err(), "{name}");
+    }
+    assert!(ed.view().0.staged.is_empty());
+}
+#[test]
+fn a_journal_is_not_written_over_by_what_it_holds() {
+    let (mut f, _, _) = crate::admin::check::tests::volume("own-output");
+    let disk = Disk::load(&mut f).unwrap();
+    let top = std::env::temp_dir().join(format!("bu-ext2-log-{}", std::process::id()));
+    fs::create_dir(&top).unwrap();
+    let (log, link) = (top.join("log"), top.join("link"));
+    fs::write(&log, [7; 4096]).unwrap();
+    fs::hard_link(&log, &link).unwrap();
+    for dest in [&log, &link] {
+        let words = [Path::new("-f"), &log, dest].map(|word| word.as_os_str().as_bytes());
+        let done = reader().dump_log(&disk, &mut f, &words, &mut Vec::new());
+        assert!(done.is_err());
+        assert_eq!(fs::read(&log).unwrap(), [7; 4096]);
+    }
+    fs::remove_dir_all(top).unwrap();
 }

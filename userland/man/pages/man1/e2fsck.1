@@ -42,8 +42,9 @@ no volume has is refused.
 .B \-c
 Have badblocks(8) read every block of the device, and list those that are damaged in
 the first inode, so that no file gets them. A file that has one gets a block in its
-place, with what could be read. Given twice, badblocks writes to each block as well,
-and puts back what was there.
+place, with what could be read. Where nothing can be read of a block, the check asks
+whether to go on without it, and the new block then holds zeros. Given twice, badblocks
+writes to each block as well, and puts back what was there.
 .TP
 .BI \-C " FD"
 Write how far the check is to this descriptor, in lines with the number of the pass,
@@ -53,7 +54,8 @@ instead. A minus sign before the number shows nothing until SIGUSR1 comes.
 .B \-D
 Make each directory as short as its names allow. The names in a directory without an
 index are put in the order of their inodes, and in one with an index, neighboring
-blocks become one where their names fit.
+blocks become one where their names fit. A directory whose index is damaged stays as it
+is when that is not repaired.
 .TP
 .BI \-E " WORDS"
 Take these words, separated by commas:
@@ -96,7 +98,14 @@ keep the damaged blocks that are listed already
 .TP
 .BI \-l " FILE"
 List the blocks of FILE as damaged too, with one number at the start of each line, as
-badblocks writes them for the size of the volume's blocks
+badblocks writes them for the size of the volume's blocks. When the list that is there
+cannot be read, nothing can be added to it, also with
+.BR \-k :
+the status is 8, and nothing is changed.
+.B \-L
+and a
+.B \-c
+alone make a new one.
 .TP
 .BI \-L " FILE"
 The same, and list no others
@@ -301,7 +310,8 @@ The user ended the check
 .SH SIGNALS
 SIGUSR1 has a check show how far it is, as
 .B \-C
-says, and SIGUSR2 has it stop that. SIGINT and SIGTERM end the check as Control-C does.
+says, and SIGUSR2 has it stop that. SIGINT and SIGTERM end the check as Control-C does,
+and end badblocks(8) too, which puts back the blocks that it is writing to.
 .SH ENVIRONMENT
 .TP
 .B E2FSCK_TIME
@@ -354,7 +364,9 @@ fragcheck, optimize_extents, and ea_ver=1 of
 .BR \-E .
 .PP
 A damaged block that the volume needs for itself, such as one of its maps, is told and not
-listed. The original lists it, and does not move what is in it either. The original also
+listed. The original lists it, and does not move what is in it either. When such a block,
+or a block of pointers or extents, cannot be read at all, the check ends with status 8, and
+nothing is changed. The original also
 packs directories and trees of extents without being asked, when it finds a long directory
 without an index or a tree with more levels than it needs. This check leaves them, and
 .B \-D

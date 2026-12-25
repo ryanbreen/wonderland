@@ -43,7 +43,7 @@ fn compact(d: &Disk, f: &mut File, path: &OsStr, dest: &OsStr) -> Result<()> {
     };
     // Read it all once, so that a damaged volume costs no older image.
     copy(f, &mut |_, _| Ok(()))?;
-    let mut to = destination(f, dest, 0o600)?;
+    let mut to = destination(&[f], dest, 0o600)?;
     to.set_len(0)?;
     to.set_len(end as u64)?;
     copy(f, &mut |at, data| write(&mut to, at, data))?;
@@ -157,7 +157,7 @@ pub(super) fn run(d: &Disk, f: &mut File, p: &Parsed<'_>, out: &mut impl Write) 
         }
         None
     } else {
-        let to = destination(f, dest, 0o600)?;
+        let to = destination(&[f], dest, 0o600)?;
         if !compare && !dry {
             to.set_len(0)?;
         }

@@ -147,6 +147,11 @@ impl Volume<'_> {
         }
         self.disk.blocks - self.disk.first - self.blocks.len()
     }
+    /// The room for work that can be left undone, which leaves alone the free blocks
+    /// that hold what an interrupted check needs.
+    pub fn spare_room(&self) -> usize {
+        self.room().saturating_sub(self.spared.len())
+    }
     /// End the check because there is no room for copies.
     fn no_room(&mut self, need: usize) -> Result<Error> {
         let free = self.room();
@@ -399,7 +404,11 @@ impl Volume<'_> {
             return self.told("Multiply-claimed blocks already reassigned or cloned.\n");
         }
         if self.ask(Problem::new("").after("").clone_blocks().stop())? {
-            return self.give_copies(*n, parts, segments);
+            let Some(lost) = self.unreadable(&parts, segments)? else {
+                self.tally.hidden = true;
+                return Ok(());
+            };
+            return self.give_copies(*n, parts, segments, &lost);
         }
         if self.ask(Problem::new("").after("").verb("Delete file", "DELETED"))? {
             self.edit_inode(*n, |inode| put(inode, 26, 0))?;
@@ -416,8 +425,55 @@ impl Volume<'_> {
         self.tally.hidden |= open;
         Ok(())
     }
-    /// Lead a file to copies of the blocks that something else still uses.
-    fn give_copies(&mut self, n: usize, parts: Vec<Part>, segments: &mut [Segment]) -> Result<()> {
+    /// Find the blocks that a file gets a copy of and that the device cannot read,
+    /// so that zeros take their place. Nothing means that this is not wanted.
+    fn unreadable(
+        &mut self,
+        parts: &[Part],
+        segments: &[Segment],
+    ) -> Result<Option<BTreeSet<usize>>> {
+        let most = (1 << 20) / self.disk.size;
+        let mut lost = BTreeSet::new();
+        for part in parts
+            .iter()
+            .filter(|part| part.first.is_some() && !part.unwritten)
+        {
+            let range = part.block..part.block + part.count;
+            for segment in &segments[overlaps(segments, &range)] {
+                if !segment.is_shared() {
+                    continue;
+                }
+                let Range { start, end } = segment.range;
+                for at in (start..end).step_by(most) {
+                    let end = end.min(at + most);
+                    if self.run(at, end - at).is_ok() {
+                        continue;
+                    }
+                    for at in at..end {
+                        let Err(e) = self.block(at) else {
+                            continue;
+                        };
+                        let text = format!("Error reading block {at} ({}).", reason(&e));
+                        let problem = Problem::new(text).verb("Ignore error", "IGNORED").stop();
+                        if !self.ask(problem)? {
+                            return Ok(None);
+                        }
+                        lost.insert(at);
+                    }
+                }
+            }
+        }
+        Ok(Some(lost))
+    }
+    /// Lead a file to copies of the blocks that something else still uses. Those that
+    /// are lost become zeros.
+    fn give_copies(
+        &mut self,
+        n: usize,
+        parts: Vec<Part>,
+        segments: &mut [Segment],
+        lost: &BTreeSet<usize>,
+    ) -> Result<()> {
         let extents = has_extents(&self.inode(n)?);
         let g = (n - 1) / self.disk.ipg;
         self.near = self.disk.span(g).start;
@@ -464,7 +520,17 @@ impl Volume<'_> {
                     };
                     self.owed = self.owed.saturating_sub(copy.len());
                     if !part.unwritten {
-                        self.copy(at, copy.start, copy.len());
+                        let mut from = at;
+                        for &gone in lost.range(at..at + copy.len()).chain([&(at + copy.len())]) {
+                            if from < gone {
+                                self.copy(from, copy.start + from - at, gone - from);
+                            }
+                            if gone < at + copy.len() {
+                                let zeros = vec![0; self.disk.size];
+                                self.stage(copy.start + gone - at, zeros);
+                            }
+                            from = gone + 1;
+                        }
                     }
                     keep(at, copy.start, copy.len());
                     at += copy.len();

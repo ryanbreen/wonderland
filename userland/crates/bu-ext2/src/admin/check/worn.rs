@@ -1,9 +1,10 @@
 //! The list of the blocks that the device has damaged, which the first inode
 //! keeps so that no file gets them.
+use super::super::files::has_extents;
 use super::super::*;
 use super::mend::Part;
 use super::volume::Volume;
-use super::Event;
+use super::{Event, Halt};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Blocks that cannot be read or written, for the list that the volume keeps.
@@ -27,7 +28,13 @@ impl Volume<'_> {
     /// pass.
     pub fn look_for_damaged(&mut self, damaged: &mut Damaged) -> Result<()> {
         let inode = self.inode(1)?;
-        let sound = word(&inode, 0) == 0 && word(&inode, 26) == 0;
+        let sound = word(&inode, 0) == 0 && word(&inode, 26) == 0 && !has_extents(&inode);
+        if damaged.more && !(sound && self.disk.map(self.f, 1, &inode).is_ok()) {
+            // What is on it would go back to the free blocks.
+            self.say("The list of damaged blocks cannot be read, so nothing is added to it.")?;
+            self.tally.errors = true;
+            return Err(Error::other(Halt::Refused));
+        }
         let old = if sound {
             self.lead(1, &inode).unwrap_or_default()
         } else {
@@ -131,4 +138,30 @@ impl Volume<'_> {
         self.doubtful |= self.taken.len() > taken;
         left
     }
+}
+
+#[test]
+fn a_list_that_cannot_be_read_gets_no_additions() {
+    use super::{check, tests, Mode, Request};
+    let (mut f, _, _) = tests::volume("worn");
+    let node = long(&read(&mut f, 2048, 32).unwrap(), 8) * 1024;
+    // Block 3500 is on the list, and what leads to the rest of it is damaged.
+    write(&mut f, node + 40, &3500u32.to_le_bytes()).unwrap();
+    write(&mut f, node + 88, &99999u32.to_le_bytes()).unwrap();
+    let before = read(&mut f, 0, 4 << 20).unwrap();
+    let list = |f: &mut File, more| {
+        let find = Box::new(|_, _| Ok(vec![3600]));
+        let request = Request {
+            damaged: Some(Damaged { more, find }),
+            ..tests::asks(Mode::Yes)
+        };
+        check(f, request, |_, _| Ok(true)).unwrap()
+    };
+    assert!(list(&mut f, true).halted == Some(Halt::Refused));
+    assert!(read(&mut f, 0, 4 << 20).unwrap() == before);
+    // A new list takes the place of the old one, and another is added to that.
+    let report = list(&mut f, false);
+    assert!(report.halted.is_none() && report.census.bad == 1);
+    write(&mut f, node + 44, &3601u32.to_le_bytes()).unwrap();
+    assert_eq!(list(&mut f, true).census.bad, 2);
 }

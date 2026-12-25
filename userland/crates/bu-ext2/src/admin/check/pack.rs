@@ -135,7 +135,7 @@ impl Volume<'_> {
             return Ok(());
         }
         // Up to four blocks can lead to the new ones for every one of pointers.
-        if self.room() < pages.len() + pages.len() / (self.disk.size / 4) + 5 {
+        if self.spare_room() < pages.len() + pages.len() / (self.disk.size / 4) + 5 {
             return Ok(());
         }
         let (data, pool): (Vec<_>, Vec<_>) = self
@@ -209,7 +209,8 @@ impl Volume<'_> {
     }
     /// An indexed directory, with neighbors in the order of the hashes in one block
     /// where they fit, so that no hash has to be known. A fifth of each block stays
-    /// free for new names. Nothing means that no block is saved.
+    /// free for new names. Nothing means that no block is saved, or that the index
+    /// is damaged and stays so.
     fn packed_index(
         &mut self,
         n: usize,
@@ -218,10 +219,10 @@ impl Volume<'_> {
     ) -> Result<Option<(Vec<Vec<u8>>, bool)>> {
         let (size, sums) = (self.disk.size, self.disk.has_sums());
         let seed = self.seed(n, inode);
-        if self.index_flaw(n, seed, blocks)?.is_some() {
+        let root = self.block(blocks[0])?;
+        if self.root_flaw(n, &root).is_some() || self.index_flaw(n, seed, blocks)?.is_some() {
             return Ok(None);
         }
-        let root = self.block(blocks[0])?;
         let mut leaves: Vec<Leaf> = Vec::new();
         // The blocks that are left to read, the next one last.
         let mut open = vec![(0, 0, root[30] as usize + 1)];
@@ -318,7 +319,7 @@ impl Volume<'_> {
             .into_iter()
             .partition(|part| part.first.is_some());
         // Every node of the tree leads to more than eighty others.
-        if data.is_empty() || self.room() < data.len() / 40 + 5 {
+        if data.is_empty() || self.spare_room() < data.len() / 40 + 5 {
             return Ok(());
         }
         // The old inode leads to these until the new one is written.
@@ -336,4 +337,41 @@ impl Volume<'_> {
         self.tally.modified = true;
         Ok(())
     }
+}
+
+#[test]
+fn a_damaged_index_that_stays_costs_no_name() {
+    use super::{check, tests, Event, Mode, Request};
+    let (mut f, _, kind) = tests::volume("stale-index");
+    let root = kind - 7 - 44;
+    // The first name after the two dots stands where an index has its depth and how
+    // many blocks it leads to, and this one says that there are none.
+    let entries = [(2, "."), (2, ".."), (12, "a"), (11, "lost+found")].map(|(n, name)| Name {
+        n,
+        kind: if n == 12 { 1 } else { 2 },
+        name: name.into(),
+    });
+    write(&mut f, root, &page(&entries, 1024, false)).unwrap();
+    let compat = read(&mut f, 1024 + 92, 1).unwrap()[0];
+    write(&mut f, 1024 + 92, &[compat | INDEXES as u8]).unwrap();
+    let node = long(&read(&mut f, 2048, 32).unwrap(), 8) * 1024 + 128;
+    write(&mut f, node + 32, &(INDEX as u32).to_le_bytes()).unwrap();
+    let mut asked = 0;
+    let request = Request {
+        pack: true,
+        ..tests::asks(Mode::Ask)
+    };
+    let report = check(&mut f, request, |_, event| {
+        if let Event::Problem(problem) = event {
+            asked += usize::from(problem.text.contains("invalid root node"));
+        }
+        Ok(false)
+    });
+    assert!(report.unwrap().errors);
+    assert_eq!(asked, 1);
+    let left: Vec<_> = names(&read(&mut f, root, 1024).unwrap())
+        .into_iter()
+        .map(|name| name.name)
+        .collect();
+    assert_eq!(left, entries.map(|name| name.name));
 }

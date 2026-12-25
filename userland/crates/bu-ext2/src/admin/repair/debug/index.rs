@@ -10,14 +10,21 @@ struct Index<'a> {
     d: &'a Disk,
     /// Where each block of the directory lies.
     blocks: Vec<usize>,
+    /// Those that were shown.
+    seen: Vec<bool>,
 }
 impl Index<'_> {
-    fn place(&self, n: usize) -> Result<usize> {
-        self.blocks.get(n).copied().ok_or_else(bad)
+    /// Where a block lies that nothing led to before.
+    fn place(&mut self, n: usize) -> Result<usize> {
+        let place = self.blocks.get(n).copied().ok_or_else(bad)?;
+        if std::mem::replace(&mut self.seen[n], true) {
+            return refuse(format!("the index leads to block {n} twice"));
+        }
+        Ok(place)
     }
     /// Show a block of the index, whose room and count are at `at`, and all below it.
     fn node(
-        &self,
+        &mut self,
         f: &mut File,
         block: &[u8],
         at: usize,
@@ -109,7 +116,8 @@ impl Session {
                 blocks.extend(run.block..run.block + run.count);
             }
         }
-        let index = Index { d, blocks };
+        let seen = vec![false; blocks.len()];
+        let mut index = Index { d, blocks, seen };
         let root = d.block(f, index.place(0)?)?;
         let levels = usize::from(root[30]);
         writeln!(

@@ -1,10 +1,18 @@
 //! Where the numbers of damaged blocks come from: a file, or a test of the device.
+use crate::progress::wanted;
+use bu_sys::{process::kill, signal::SIGTERM};
 use std::{
     ffi::OsStr,
     fs::File,
     io::{self, Error, Result},
     process::{Command, Stdio},
+    sync::mpsc::{channel, RecvTimeoutError},
+    thread,
+    time::Duration,
 };
+
+/// How often to look whether a signal ended the check while badblocks runs.
+const LOOK: Duration = Duration::from_millis(100);
 
 /// The number that each line begins with. Other lines say nothing.
 fn numbers(text: &[u8]) -> Vec<usize> {
@@ -42,11 +50,27 @@ pub fn sought(
         test.arg("-s");
     }
     test.arg("--").arg(device).arg((blocks - 1).to_string());
-    let done = test
-        .stdout(Stdio::piped())
-        .spawn()
-        .and_then(|child| child.wait_with_output())
-        .map_err(|e| Error::other(format!("badblocks: {}", bu_diag::file_error(&e))))?;
+    let failed = |e: Error| Error::other(format!("badblocks: {}", bu_diag::file_error(&e)));
+    let child = test.stdout(Stdio::piped()).spawn().map_err(failed)?;
+    let pid = child.id() as i32;
+    let (end, ended) = channel();
+    thread::spawn(move || {
+        let _ = end.send(child.wait_with_output());
+    });
+    let mut told = false;
+    let done = loop {
+        match ended.recv_timeout(LOOK) {
+            Ok(done) => break done.map_err(failed)?,
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => return Err(Error::other("badblocks was lost")),
+        }
+        if !told && wanted().is_err() {
+            // It puts back what it tests before it ends.
+            told = true;
+            let _ = kill(pid, SIGTERM);
+        }
+    };
+    wanted()?;
     if !done.status.success() {
         return Err(Error::other("badblocks did not test all blocks"));
     }

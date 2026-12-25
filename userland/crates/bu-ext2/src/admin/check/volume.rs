@@ -457,6 +457,10 @@ impl<'a> Volume<'a> {
         (table + i / self.disk.size, i % self.disk.size)
     }
     pub fn inode(&mut self, n: usize) -> Result<Vec<u8>> {
+        // An entry of a damaged directory can name any number.
+        if n == 0 || n > self.inodes() {
+            return Err(NO_INODE.into());
+        }
         let (block, at) = self.inode_place(n);
         let end = at + self.disk.inode_bytes();
         Ok(self.block(block)?[at..end].to_vec())
