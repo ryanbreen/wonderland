@@ -219,6 +219,10 @@ impl View {
         let file = entry.file_name().into_encoded_bytes();
         let semaphore = file.strip_prefix(b"sem.");
         let status = fs::metadata(entry.path()).ok()?;
+        // Anybody can make a named pipe in /dev/shm, and to open one waits.
+        if kind != Kind::PosixMemory && !status.is_file() {
+            return None;
+        }
         let access = Access { uid: status.uid(), cuid: status.uid(), cgid: status.gid(), mode: status.mode() };
         let mut object = self.access(&access);
         object.push(("MTIME", self.time(status.mtime() as u64)));

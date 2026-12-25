@@ -68,6 +68,7 @@ fn posix_objects() {
     };
     file("shm/two words", b"hello\n");
     file("shm/sem.five", &[&5u32.to_ne_bytes()[..], &[0; 28]].concat());
+    bu_sys::make_node(&root.join("dev/shm/sem.pipe"), bu_sys::S_IFIFO | 0o644, 0).unwrap();
     file("mqueue/jobs", b"QSIZE:16         NOTIFY:0     SIGNO:0     NOTIFY_PID:0     \n");
     let shown = |line: &str| {
         let args: Vec<OsString> = line.split(' ').map(OsString::from).collect();
