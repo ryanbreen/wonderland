@@ -65,6 +65,8 @@ const MESSAGES: &[(&str, &str, bool)] = &[
         false,
     ),
     (super::format::NO_ENCODING, super::format::NO_ENCODING, true),
+    (super::status::ILLEGAL, "E539: Illegal character", true),
+    (super::status::UNBALANCED, "E542: Unbalanced groups", true),
     (super::files::IGNORED, "E479: No match", false),
     (
         super::files::UNFIT,
@@ -552,15 +554,16 @@ impl Editor {
                 format!("{text} {lines} line{s} --{part}%--")
             }
         };
-        let count = self.arguments.len();
-        if count > 1 {
-            let at = self.index + 1;
-            text += &match self.arguments.get(self.index) == Some(&self.name) {
-                true => format!(" ({at} of {count})"),
-                false => format!(" (({at}) of {count})"),
-            };
+        text + &self.argument_place()
+    }
+    /// Which file of an argument list of several the text is.
+    pub fn argument_place(&self) -> String {
+        let (at, count) = (self.index + 1, self.arguments.len());
+        match self.arguments.get(self.index) == Some(&self.name) {
+            _ if count < 2 => String::new(),
+            true => format!(" ({at} of {count})"),
+            false => format!(" (({at}) of {count})"),
         }
-        text
     }
 
     /// Fail with what the error is about.

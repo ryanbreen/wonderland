@@ -1613,6 +1613,7 @@ impl Visual {
             self.message.clone_from(&before);
         }
         let undone = self.editor.buffer.undone();
+        let (least, equal) = (self.least(), self.editor.flag("equalalways"));
         let result = match name.trim_ascii() {
             b"ju" | b"jum" | b"jump" | b"jumps" => self.list_jumps(out),
             b"changes" => self.list_changes(out),
@@ -1668,6 +1669,14 @@ impl Visual {
         });
         // The name of a mode that :normal started takes its place.
         let selects = !selecting && self.anchor.is_some();
+        if least != self.least() {
+            // Measured: a new winheight counts at once.
+            self.widen();
+        }
+        if !equal && self.editor.flag("equalalways") {
+            let (current, least) = (self.windows.current, self.least());
+            self.layout().equalize(current, None, least);
+        }
         if self.editor.hushed && result.is_ok() {
             self.message = echo.clone();
         }

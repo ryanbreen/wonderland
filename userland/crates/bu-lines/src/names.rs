@@ -391,7 +391,7 @@ fn ending(name: &[u8], count: usize) -> &[u8] {
     &name[start.unwrap_or(name.len())..]
 }
 
-fn absolute(name: &[u8]) -> Vec<u8> {
+pub fn absolute(name: &[u8]) -> Vec<u8> {
     let path = std::path::absolute(OsStr::from_bytes(name));
     let path = path.map(|path| path.into_os_string().as_bytes().to_vec());
     let mut path = path.unwrap_or_else(|_| name.to_vec());

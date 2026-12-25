@@ -781,18 +781,18 @@ impl Visual {
             }
             return cursor;
         };
-        if used + 18 < cols || cols < 36 && used < cols.div_ceil(2) {
-            let start = cols.saturating_sub(18).max(cols.div_ceil(2));
+        let start = ruler.start(cols);
+        if used + ruler.space < cols || cols < 36 && used < cols.div_ceil(2) {
             // The keys of a command that is not complete have 11 columns before that.
-            if !pending.is_empty() && used + 28 < cols {
-                status.resize(status.len() + cols - 28 - used, b' ');
+            if !pending.is_empty() && used + 10 < start {
+                status.resize(status.len() + start - 10 - used, b' ');
                 status.extend(format!("{pending:<10}").bytes());
             } else {
                 status.resize(status.len() + start - used, b' ');
             }
             // On a narrow screen the parts of the ruler are closer.
             let gap = (cols - start).saturating_sub(4).min(14);
-            status.extend(ruler.show(gap).bytes());
+            status.extend(ruler.show(gap));
             if cols < 36 {
                 *status = one_row(status, 0, cols - 1);
             }
@@ -824,7 +824,13 @@ impl Visual {
             (_, 0) => "Bot".into(),
             _ => format!("{:2}%", 100 * above / (above + below)),
         };
-        Ruler { location, progress }
+        Ruler {
+            location,
+            progress,
+            place: (row, column),
+            space: 18,
+            own: None,
+        }
     }
 }
 
@@ -838,17 +844,32 @@ pub(crate) fn cut_middle(text: &[u8], room: usize, start: usize) -> Vec<u8> {
 /// Where the cursor is in a text, and which part of it a window shows.
 pub(crate) struct Ruler {
     location: String,
-    progress: String,
+    pub progress: String,
+    /// The line of the cursor, and its column from 1.
+    pub place: (usize, usize),
+    /// How many columns the ruler takes at the end of a row.
+    pub space: usize,
+    /// What rulerformat makes of it.
+    pub own: Option<Vec<u8>>,
 }
 
 impl Ruler {
-    pub(crate) fn show(&self, gap: usize) -> String {
-        let Self { location, progress } = self;
+    /// The column where it starts in a row of some width.
+    pub(crate) fn start(&self, width: usize) -> usize {
+        width.saturating_sub(self.space).max(width.div_ceil(2))
+    }
+    pub(crate) fn show(&self, gap: usize) -> Vec<u8> {
+        let Self {
+            location, progress, ..
+        } = self;
+        if let Some(own) = &self.own {
+            return own.clone();
+        }
         if location.len() >= gap && gap < 14 {
             // On a narrow screen there is no room for the second part.
-            return location.clone();
+            return location.clone().into_bytes();
         }
-        format!("{location:<gap$.gap$}{progress}")
+        format!("{location:<gap$.gap$}{progress}").into_bytes()
     }
 }
 

@@ -31,6 +31,7 @@ mod replace;
 mod settings;
 mod sources;
 mod startup;
+pub mod status;
 mod substitute;
 mod tabs;
 mod tags;
@@ -49,6 +50,7 @@ pub use interrupt::{begin_work, end_work, interrupted, rest};
 pub use maps::{
     shown as shown_keys, Mapping, Side, Size, TabCommand, Typist, WindowCommand, SPECIAL,
 };
+pub use names::absolute;
 pub use openers::{Answer, Asks, Opener, REFUSED};
 pub use pattern::Pattern;
 pub use settings::{is_key, lengths, ListChars, Local};

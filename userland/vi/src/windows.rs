@@ -6,7 +6,10 @@ use crate::{
     layout::{Layout, Place, Side, Split},
     motion::Pos,
     places::Where,
+    status::{asked_width, show, Value},
 };
+use bu_bytes::{ByteSlice, Unit};
+use bu_lines::status::parse;
 use bu_lines::{Editor, Local, Size, Trail, WindowCommand};
 use std::{collections::BTreeMap, io};
 
@@ -15,7 +18,6 @@ mod tabs;
 pub(crate) use tabs::{Opening, NO_PAGE};
 
 /// Vim's option winwidth: the current window is at least as wide.
-const LEAST_WIDTH: usize = 20;
 const NO_ROOM: &str = "Not enough room";
 const CHANGED: &str = "Other window contains changes";
 const ALONE: &str = "Already only one window";
@@ -190,12 +192,19 @@ impl Visual {
         self.editor.elsewhere = others.chain(pages).collect();
     }
 
-    /// Make the current window at least as wide as it has to be.
-    fn widen(&mut self) {
+    /// The rows and columns that the current window has at least.
+    pub(crate) fn least(&self) -> [usize; 2] {
+        ["winheight", "winwidth"].map(|name| self.editor.num(name))
+    }
+    /// Make the current window at least as large as it has to be.
+    pub(crate) fn widen(&mut self) {
         let current = self.windows.current;
+        let least = self.least();
         let layout = self.layout();
-        if layout.size(current, true) <= LEAST_WIDTH {
-            layout.resize(current, true, LEAST_WIDTH);
+        for (across, least) in [false, true].into_iter().zip(least) {
+            if layout.size(current, across) <= least {
+                layout.resize(current, across, least);
+            }
         }
     }
 
@@ -222,7 +231,7 @@ impl Visual {
             after,
             size,
             equal: self.editor.flag("equalalways"),
-            least: LEAST_WIDTH,
+            least: self.least(),
         };
         let edge = matches!(side, bu_lines::Side::First | bu_lines::Side::Last);
         let (rows, cols) = self.room();
@@ -354,7 +363,8 @@ impl Visual {
         let after = self.after();
         let equal = self.editor.flag("equalalways");
         let current = self.windows.current;
-        let next = self.layout().close(current, after, equal, LEAST_WIDTH);
+        let least = self.least();
+        let next = self.layout().close(current, after, equal, least);
         if let Some(next) = next {
             self.enter(next, Leave::Closed { force, hide }, out)?;
             // The window before this one is gone.
@@ -368,11 +378,12 @@ impl Visual {
         let after = self.after();
         let equal = self.editor.flag("equalalways");
         let current = self.windows.current;
+        let least = self.least();
         let layout = self.layout();
         let across = layout.is_across(id);
-        layout.close(id, after, false, LEAST_WIDTH);
+        layout.close(id, after, false, least);
         if equal {
-            layout.equalize(current, Some(across), LEAST_WIDTH);
+            layout.equalize(current, Some(across), least);
         }
         let closed = self.windows.others.remove(&id);
         self.editor.trails.remove(&id);
@@ -604,7 +615,10 @@ impl Visual {
             b'<' => self.resize(true, Size::More(-(n as isize))),
             b'_' => self.resize(false, count.map_or(Size::Most, Size::Exactly)),
             b'|' => self.resize(true, count.map_or(Size::Most, Size::Exactly)),
-            b'=' => self.layout().equalize(current, None, LEAST_WIDTH),
+            b'=' => {
+                let least = self.least();
+                self.layout().equalize(current, None, least);
+            }
             b'x' => {
                 if let Some(other) = self.layout().exchange(current, count) {
                     self.enter(other, Leave::Open, out)?;
@@ -619,8 +633,9 @@ impl Visual {
                 let equal = self.editor.flag("equalalways");
                 let after = self.after();
                 let side = side(key.to_ascii_lowercase());
+                let least = self.least();
                 let layout = self.layout();
-                if !layout.shift(current, side, equal, LEAST_WIDTH, after) {
+                if !layout.shift(current, side, equal, least, after) {
                     return Err(NO_ROOM);
                 }
                 self.widen();
@@ -800,7 +815,12 @@ impl Visual {
             self.take_place(&own);
         }
         if self.tab_rows() > 0 {
-            drawn.lines.insert(0, self.tab_line(cols));
+            let here = self.pos;
+            let own = self.formatted("tabline", cols, here, &self.ruler(here));
+            let line = own.map(|line| framed(line, cols, None, false));
+            drawn
+                .lines
+                .insert(0, line.unwrap_or_else(|| self.tab_line(cols)));
             drawn.cursor.0 += 1;
             drawn.corner.0 += 1;
         }
@@ -827,14 +847,108 @@ impl Visual {
                 line.extend(b"\x1b[7m|\x1b[27m");
             }
         }
-        let ruler = self.editor.flag("ruler").then(|| self.ruler(here));
+        let width = if place.status {
+            place.width
+        } else {
+            self.screen.1.max(1)
+        };
+        let shown = self.editor.flag("ruler") || !self.editor.value("statusline").is_empty();
+        let ruler = shown.then(|| self.own_ruler(width, place.status, here));
+        let own = ruler.as_ref().filter(|_| place.status);
+        let own = own.and_then(|ruler| self.formatted("statusline", width, here, ruler));
+        let ruler = ruler.filter(|_| self.editor.flag("ruler"));
         if place.status {
-            let line = self.status_line(place.width, beside, current, ruler.as_ref());
+            let line = match own {
+                Some(line) => framed(line, width, beside, current),
+                None => self.status_line(width, beside, current, ruler.as_ref()),
+            };
             drawn.lines[place.row + place.height].extend(line);
         } else if place.col == 0 || current {
             drawn.ruler = ruler;
         }
         cursor
+    }
+
+    /// The value of a field of statusline, rulerformat, or tabline: Vim's reference manual,
+    /// statusline. What there is none of here, such as a file type, has no text.
+    fn field(&self, key: u8, here: Pos, ruler: &Ruler) -> Value {
+        let editor = &self.editor;
+        let name = editor.name_of(editor.number()).unwrap_or_default();
+        let name = |full: bool| match name {
+            b"" => b"[No Name]".to_vec(),
+            _ if full => bu_lines::absolute(name),
+            _ => bu_lines::without_controls(name),
+        };
+        let (changed, fixed) = (editor.buffer.modified(), editor.modifiable().is_err());
+        let changes = [if changed { "+" } else { "" }, if fixed { "-" } else { "" }].concat();
+        let boxed = |text: &str| match text {
+            "" => String::new(),
+            _ => format!("[{text}]"),
+        };
+        let line = self.line(here.row);
+        let code = match line[here.col.min(line.len())..].units().next() {
+            None => 0,
+            Some(Unit::Scalar(c)) => c as usize,
+            Some(Unit::Invalid(b)) => b.into(),
+        };
+        let empty = line.is_empty() && !self.inserting;
+        let (row, column) = ruler.place;
+        let lines = editor.buffer.len();
+        let before = |lines: usize| -> usize {
+            let end = editor.buffer.end();
+            (1..=lines).map(|row| self.line(row).len() + end).sum()
+        };
+        let text = match key {
+            b'f' => return Value::Text(name(false)),
+            b'F' => return Value::Text(name(true)),
+            b't' => {
+                let mut name = name(false);
+                let at = name.iter().rposition(|&b| b == b'/');
+                name.drain(..at.map_or(0, |at| at + 1));
+                return Value::Text(name);
+            }
+            b'm' => boxed(&changes),
+            b'M' if !changes.is_empty() => format!(",{changes}"),
+            b'r' if editor.readonly() => "[RO]".into(),
+            b'R' if editor.readonly() => ",RO".into(),
+            b'a' => editor.argument_place(),
+            b'P' => ruler.progress.clone(),
+            b'V' if empty => "-1".into(),
+            b'V' if column != here.col + 1 => format!("-{column}"),
+            b'n' => return Value::Number(editor.number()),
+            b'l' => return Value::Number(row),
+            b'L' => return Value::Number(lines),
+            b'c' => return Value::Number(if empty { 0 } else { here.col + 1 }),
+            b'v' => return Value::Number(column),
+            b'p' => return Value::Number(100 * row / lines.max(1)),
+            b'b' | b'B' => return Value::Number(code),
+            b'o' | b'O' => {
+                let start = before(here.row.min(lines + 1) - 1);
+                return Value::Number(if lines == 0 { 0 } else { start + here.col + 1 });
+            }
+            _ => String::new(),
+        };
+        Value::Text(text.into_bytes())
+    }
+    /// The line that an option asks for, if it has a format.
+    fn formatted(&self, option: &str, cols: usize, here: Pos, ruler: &Ruler) -> Option<Vec<u8>> {
+        let items = parse(self.editor.value(option)).ok()?;
+        let value = |key| self.field(key, here, ruler);
+        (!items.is_empty()).then(|| show(&items, cols, &value))
+    }
+    /// The ruler, for the last row of the screen or for a row of `width` columns.
+    fn own_ruler(&self, width: usize, status: bool, here: Pos) -> Ruler {
+        let mut ruler = self.ruler(here);
+        if let Ok(items) = parse(self.editor.value("rulerformat")) {
+            if let Some(asked) = asked_width(&items) {
+                ruler.space = asked + 1;
+            }
+            // The last row leaves its last column alone.
+            let taken = ruler.start(width) + usize::from(!status);
+            let room = width.saturating_sub(taken);
+            ruler.own = self.formatted("rulerformat", room, here, &ruler);
+        }
+        ruler
     }
 
     /// The rows of the screen above the last one, and its columns.
@@ -869,7 +983,7 @@ impl Visual {
         if readonly {
             name.extend(b"[RO]");
         }
-        let start = width.saturating_sub(18).max(width.div_ceil(2));
+        let start = ruler.map_or(0, |ruler| ruler.start(width));
         let room = if ruler.is_some() { start } else { width }.saturating_sub(1);
         let cells = PLAIN.width(&name);
         if cells >= room {
@@ -881,18 +995,23 @@ impl Visual {
             let used = PLAIN.width(&line);
             line.resize(line.len() + start.saturating_sub(used), b' ');
             let gap = (width - start).saturating_sub(3).min(15);
-            line.extend(ruler.show(gap).bytes());
+            line.extend(ruler.show(gap));
         }
-        line = one_row(&line, 0, width);
-        let used = PLAIN.width(&line);
-        line.resize(line.len() + width.saturating_sub(used), b' ');
-        line.extend(beside);
-        let (on, off): (&[u8], &[u8]) = match current {
-            true => (b"\x1b[1;7m", b"\x1b[22;27m"),
-            false => (b"\x1b[7m", b"\x1b[27m"),
-        };
-        [on, &line, off].concat()
+        framed(line, width, beside, current)
     }
+}
+
+/// A line of its own below a window or above all of them, as wide as they are.
+fn framed(line: Vec<u8>, width: usize, beside: Option<u8>, current: bool) -> Vec<u8> {
+    let mut line = one_row(&bu_lines::without_controls(&line), 0, width);
+    let used = PLAIN.width(&line);
+    line.resize(line.len() + width.saturating_sub(used), b' ');
+    line.extend(beside);
+    let (on, off): (&[u8], &[u8]) = match current {
+        true => (b"\x1b[1;7m", b"\x1b[22;27m"),
+        false => (b"\x1b[7m", b"\x1b[27m"),
+    };
+    [on, &line, off].concat()
 }
 
 /// What happens to the window that another is entered from.

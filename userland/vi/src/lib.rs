@@ -21,6 +21,7 @@ mod places;
 mod prompt;
 mod reindent;
 mod rows;
+mod status;
 #[cfg(test)]
 mod tests;
 mod typing;

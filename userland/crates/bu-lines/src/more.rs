@@ -99,7 +99,7 @@ pub(crate) enum More {
 }
 
 pub(crate) const SCRIPT: &str = "Vim's script language is not here";
-const COLORS: &str = "Syntax colors are not here";
+pub(crate) const COLORS: &str = "Syntax colors are not here";
 const PLUGINS: &str = "Plug-ins and file types are not here";
 const HELP: &str = "The reference manual is not here; see vi(1)";
 
@@ -247,6 +247,7 @@ const COMMANDS: &[(&str, usize, More)] = &[
     ("tab", 3, More::Tab(Tabs::Placed)),
     ("tabnew", 6, More::Tab(Tabs::New)),
     ("tabedit", 4, More::Tab(Tabs::New)),
+    ("tabfind", 4, More::Tab(Tabs::Find)),
     ("tabnext", 4, More::Tab(Tabs::Next)),
     ("tabprevious", 4, More::Tab(Tabs::Previous)),
     ("tabNext", 4, More::Tab(Tabs::Previous)),
@@ -796,6 +797,20 @@ impl Editor {
         self.more(what, false, Some((which, which)), name, &mut input, out)
     }
 
+    /// The name of a file that the option path leads to, as a command takes it.
+    pub(crate) fn name_in_path(&mut self, args: &[u8], count: usize) -> Result<Vec<u8>> {
+        if args.is_empty() {
+            return Err("Argument required");
+        }
+        let name = self.filename(args)?;
+        let mut found = self.found_in_path(&name)?;
+        if found.len() < count {
+            let why = if found.is_empty() { NOT_FOUND } else { NO_MORE };
+            return Err(self.blame(&name, why));
+        }
+        Ok(Self::escaped(&found.swap_remove(count - 1)))
+    }
+
     /// Run one of these commands. Returns a print suffix, as the others do.
     pub(crate) fn more(
         &mut self,
@@ -1010,17 +1025,7 @@ impl Editor {
                 return self.settle_window(from, result, None, input, out);
             }
             More::Find { split } => {
-                if args.is_empty() {
-                    return Err("Argument required");
-                }
-                let name = self.filename(args)?;
-                let count = range.map_or(1, |r| r.1.max(1));
-                let mut found = self.found_in_path(&name)?;
-                if found.len() < count {
-                    let why = if found.is_empty() { NOT_FOUND } else { NO_MORE };
-                    return Err(self.blame(&name, why));
-                }
-                let name = Self::escaped(&found.swap_remove(count - 1));
+                let name = self.name_in_path(args, range.map_or(1, |r| r.1.max(1)))?;
                 if split {
                     let across = false;
                     let split = More::Split {

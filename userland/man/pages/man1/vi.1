@@ -421,8 +421,8 @@ which :let mapleader sets.
 Change or show an option. :set shows the ones that were changed, and :set all shows all. :setl and :setg set
 the values that WINDOWS AND BUFFERS explains.
 .TP
-.B :find NAME, :sf NAME, :tag NAME, :stag NAME
-Open a file from the folders of the option path, or go to a tag, here or in a new window.
+.B :find NAME, :sf NAME, :tabf NAME, :tag NAME, :stag NAME
+Open a file from the folders of the option path, or go to a tag, here, in a new window, or on a new page.
 .TP
 .B :pre, :rec, :sh, :so, :noh, :undo, :red, :ear, :lat
 Save the edits for \-r, recover them, start a shell, run commands from a file, end the
@@ -513,9 +513,12 @@ starts each row that continues a line. A last line that does not fit shows as ro
 display=lastline or truncate (dy).
 .TP
 .B Windows
-equalalways (ea), hidden (hid), laststatus (ls), showtabline (stal), splitbelow (sb), and splitright (spr). laststatus=0
+cmdwinheight (cwh), equalalways (ea), hidden (hid), laststatus (ls), rulerformat (ruf), showtabline (stal), splitbelow (sb),
+splitright (spr), statusline (stl), tabline (tal), tabpagemax (tpm), winheight (wh), and winwidth (wiw). laststatus=0
 shows no status line for the last window, 1 one where there are several windows, and 2 always. showtabline does
-the same for the line with the names of the pages.
+the same for the line with the names of the pages. winheight and winwidth are the least size of the window with the
+cursor, cmdwinheight is the height of the window of command lines, and tabpagemax how many pages \-p opens. STATUS LINE
+explains statusline, rulerformat, and tabline.
 .TP
 .B Completing
 complete (cpt) names where words come from: . is this text, w the other windows, b, u, and U the other buffers that are
@@ -549,8 +552,33 @@ term, terse, timeout (to), timeoutlen (tm), warn, and writeany (wa)
 A setting that vi always has can be named and changes nothing: noautoread, backspace=2, nobackup,
 nocompatible, nocursorline, encoding=utf-8,
 nolazyredraw, nomodeline, mouse=, nospell, startofline, notitle, ttyfast, noundofile, and
-novisualbell. Any other value for these is refused. belloff can be empty or all,
+novisualbell, winminheight=1, and winminwidth=1. Any other value for these is refused. belloff can be empty or all,
 and nrformats takes only the kinds above.
+.SH STATUS LINE
+statusline is what the line below each window shows, or with :setl the line of one window. rulerformat is for the ruler, and
+tabline for the line of the pages. In :set a blank in them has a \e in front, as in
+:set\ stl=%f\e\ %m%=%l,%c\e\ %P. Each takes text and these items:
+.TP
+.B %f, %F, %t
+The name of the file, its whole path, or the last part of it.
+.TP
+.B %m, %M, %r, %R
+[+] where text is not saved and [\-] without modifiable, or the same as ,+ and ,\-, and [RO] or ,RO for a file that is only read.
+.TP
+.B %l, %L, %c, %v, %V, %o, %O
+The line, how many lines there are, the byte in the line, the column on the screen, \-COLUMN if that is another
+number, and the byte in the text, in decimal or hexadecimal.
+.TP
+.B %b, %B, %p, %P, %n, %a
+The code of the character under the cursor in decimal or hexadecimal, the part of the text above the cursor in percent, the part
+above the window or Top, Bot, or All, the number of the buffer, and (2 of 3) for a file of the argument list.
+.TP
+.B %=, %<, %%
+The rest is at the right end. A line that is too long is cut here, and not at its start. A percent sign.
+.TP
+.B %5l, %\-5l, %05l, %.20f, %(...%)
+An item with a least width, on the left of it, with zeros, with a greatest width, or some items as one, which go away if
+none of them has a value. A group such as %30(...%) at the start of rulerformat gives the ruler its width, which is 18 else.
 .SH FILES
 .TP
 .B /etc/vim/vimrc, /etc/vim/vimrc.local
@@ -591,9 +619,12 @@ let mapleader, and with it <expr> in a mapping, \e= in a replacement, :put =, th
 in text. So are plug-ins and file types,
 syntax colors, highlight, and colorscheme, and the reference manual, :help.
 .IP \(bu 2
-There are no folds and no mouse: the commands with z that fold are refused. So are :tabfind, the options winheight, winwidth,
-statusline, tabline, and tabpagemax, and the keys after Ctrl-W that are not named above. Ctrl-Page Up and
-Ctrl-Page Down do nothing while text is inserted.
+There are no folds and no mouse: the commands with z that fold are refused. So are the keys after Ctrl-W that are not named
+above. Ctrl-Page Up and Ctrl-Page Down do nothing while text is inserted.
+.IP \(bu 2
+winminheight and winminwidth are 1. statusline, rulerformat, and tabline refuse %{EXPRESSION} and %!, which need the script
+language, and %#NAME# and %1*, which are colors. %y, %h, %w, %q, and %k show nothing, because there are no file types, help files,
+previews, lists of errors, or keymaps. The line of the pages follows the cursor, where Vim draws it again only now and then.
 .IP \(bu 2
 On the command line, Ctrl-G, Ctrl-T, and Ctrl-\e do nothing, nor does Ctrl-L in a search. Tab completes no
 tags, mappings, or commands that vi does not have. A line that is longer than the screen moves sideways, where Vim folds it. A list
@@ -610,7 +641,7 @@ The registers "+ and "* are missing, and so are g Ctrl-], :tselect, and :tag /PA
 the first one, and :tn to the next. path refuses * and ;. gf opens no address of the web and no folder, and gd knows the comments of C and of
 common scripts, whatever the file is.
 .IP \(bu 2
-In the window of command lines, Tab completes nothing. ZZ closes it. Its height is 7 rows, and the option cmdwinheight is missing.
+In the window of command lines, Tab completes nothing. ZZ closes it.
 .IP \(bu 2
 cinoptions refuses the letters i, J, N, E, P, *, and #. = and cindent can give another indent than Vim to a line after a JavaScript object, in a macro of several
 lines that opens more than it closes, and after a case with a conditional expression.

@@ -35,6 +35,7 @@ const OPTIONS: &[Entry] = &[
     ("cinoptions", "cino", Text(b"")),
     ("cinscopedecls", "cinsd", Text(b"public,protected,private")),
     ("cinwords", "cinw", Text(b"if,else,while,do,for,switch")),
+    ("cmdwinheight", "cwh", Number(7)),
     ("complete", "cpt", Text(b".,w,b,u,i")),
     ("completeopt", "cot", Text(b"menu,preview")),
     ("digraph", "dg", Flag(false)),
@@ -90,6 +91,7 @@ const OPTIONS: &[Entry] = &[
     ("remap", "", Flag(true)),
     ("report", "", Number(2)),
     ("ruler", "ru", Flag(true)),
+    ("rulerformat", "ruf", Text(b"")),
     ("scroll", "scr", Number(0)),
     ("scrolloff", "so", Number(0)),
     ("sections", "sect", Text(b"SHNHH HUnhsh")),
@@ -110,6 +112,7 @@ const OPTIONS: &[Entry] = &[
     ("softtabstop", "sts", Number(0)),
     ("splitbelow", "sb", Flag(false)),
     ("splitright", "spr", Flag(false)),
+    ("statusline", "stl", Text(b"")),
     (
         "suffixes",
         "su",
@@ -118,6 +121,8 @@ const OPTIONS: &[Entry] = &[
         ),
     ),
     ("swapfile", "swf", Flag(true)),
+    ("tabline", "tal", Text(b"")),
+    ("tabpagemax", "tpm", Number(10)),
     ("tabstop", "ts", Number(8)),
     ("taglength", "tl", Number(0)),
     ("tags", "tag", Text(b"./tags,./TAGS,tags,TAGS")),
@@ -136,6 +141,8 @@ const OPTIONS: &[Entry] = &[
     ("wildmenu", "wmnu", Flag(false)),
     ("wildmode", "wim", Text(b"full")),
     ("window", "", Number(0)),
+    ("winheight", "wh", Number(1)),
+    ("winwidth", "wiw", Number(20)),
     ("wrap", "", Flag(true)),
     ("wrapmargin", "wm", Number(0)),
     ("wrapscan", "ws", Flag(true)),
@@ -161,6 +168,8 @@ const FIXED: &[(&str, &str, &[&str])] = &[
     ("ttyfast", "tf", &[""]),
     ("undofile", "udf", &["no"]),
     ("visualbell", "vb", &["no"]),
+    ("winminheight", "wmh", &["=1"]),
+    ("winminwidth", "wmw", &["=1"]),
 ];
 
 /// The options whose names start with a word, or whose short names do if there are none of
@@ -293,6 +302,8 @@ const OF_WINDOW: &[&str] = &[
 /// default.
 #[derive(Clone, Default)]
 pub struct Local {
+    /// The statusline that only one window has.
+    status: Vec<u8>,
     flags: BTreeMap<&'static str, bool>,
     numbers: BTreeMap<&'static str, usize>,
     strings: BTreeMap<&'static str, Vec<u8>>,
@@ -321,6 +332,8 @@ pub(crate) struct Settings {
     /// The local options of a file that is new, and whether each file is read-only at first.
     fresh: Local,
     pub(crate) only_read: bool,
+    /// The statusline of this window, if :setlocal gave it one.
+    status: Vec<u8>,
     /// What the last command set.
     touched: Vec<&'static str>,
     flags: BTreeMap<&'static str, bool>,
@@ -337,6 +350,7 @@ impl Default for Settings {
         Self {
             fresh: Local::default(),
             only_read: false,
+            status: Vec::new(),
             touched: Vec::new(),
             flags: BTreeMap::new(),
             numbers: BTreeMap::new(),
@@ -410,7 +424,9 @@ impl Editor {
     }
     /// The values of the options that belong to the window.
     pub fn window_options(&self) -> Local {
-        self.some_of(OF_WINDOW)
+        let mut local = self.some_of(OF_WINDOW);
+        local.status.clone_from(&self.settings.status);
+        local
     }
     fn some_of(&self, names: &[&'static str]) -> Local {
         let mut local = Local::default();
@@ -440,6 +456,7 @@ impl Editor {
     /// Use the options of another window.
     pub fn set_window_options(&mut self, local: &Local) {
         self.take_options(local, OF_WINDOW);
+        self.settings.status.clone_from(&local.status);
     }
     fn take_options(&mut self, local: &Local, names: &[&'static str]) {
         for &name in names {
@@ -475,7 +492,21 @@ impl Editor {
             self.buffer.form = self.settings.fresh_form();
         }
         self.settings.touched.clear();
+        let status = self.settings.strings.get("statusline").cloned();
         let result = self.set(args, out);
+        if self.settings.touched.contains(&"statusline") {
+            // The window has one of its own, or the one of all windows.
+            self.settings.status = match scope {
+                Scope::Local => {
+                    let new = self.settings.strings.remove("statusline");
+                    let old = status.unwrap_or_default();
+                    self.settings.strings.insert("statusline", old);
+                    new.unwrap_or_default()
+                }
+                Scope::Both => Vec::new(),
+                Scope::Global => std::mem::take(&mut self.settings.status),
+            };
+        }
         if scope != Scope::Local {
             let mut new = self.local();
             for name in ["fileformat", "fileencoding"] {
@@ -627,6 +658,7 @@ impl Editor {
         match key {
             "fileformat" => return self.buffer.form.ends.name().as_bytes(),
             "fileencoding" => return self.buffer.form.encoding.name().as_bytes(),
+            "statusline" if !self.settings.status.is_empty() => return &self.settings.status,
             _ => {}
         }
         self.settings
@@ -883,6 +915,9 @@ impl Editor {
         if let Some(name) = missing {
             return Err(self.blame(name, NO_ENCODING));
         }
+        if matches!(key, "statusline" | "rulerformat" | "tabline") {
+            super::status::parse(&value)?;
+        }
         if !is_valid(key, &value) {
             return Err(INVALID);
         }
@@ -894,7 +929,8 @@ impl Editor {
     }
 
     pub(crate) fn set_number(&mut self, key: &'static str, n: usize) -> Result<()> {
-        if n == 0 && matches!(key, "tabstop" | "scroll" | "numberwidth") {
+        let sizes = ["cmdwinheight", "winheight", "winwidth", "scroll"];
+        if n == 0 && (sizes.contains(&key) || matches!(key, "tabstop" | "numberwidth")) {
             return Err("Expected positive number");
         }
         // Local resource limit for indentation and display expansion.
