@@ -231,6 +231,7 @@ fn known() -> kerberos::Realm {
         ("HTTP/proxy.example.test", Kind::Aes128Sha1),
         ("HTTP/localhost", Kind::Aes256Sha2),
         ("other/www.example.test", Kind::Aes128Sha2),
+        ("imap/www.example.test", Kind::Aes256Sha1),
     ];
     kerberos::Realm {
         name: "EXAMPLE.TEST".into(),
@@ -238,13 +239,13 @@ fn known() -> kerberos::Realm {
         others: Vec::new(),
     }
 }
-/// Give out tickets until the case is over.
-pub(super) fn realm(socket: &UdpSocket, over: &AtomicBool) -> io::Result<()> {
+/// Give out tickets until the case is over, or hear the questions and say nothing.
+pub(super) fn realm(socket: &UdpSocket, over: &AtomicBool, silent: bool) -> io::Result<()> {
     let realm = known();
     socket.set_read_timeout(Some(Duration::from_millis(100)))?;
     let mut question = vec![0; 1 << 16];
     while !over.load(Relaxed) {
-        if let Ok((size, client)) = socket.recv_from(&mut question) {
+        if let (Ok((size, client)), false) = (socket.recv_from(&mut question), silent) {
             socket.send_to(&realm.answer(&question[..size]), client)?;
         }
     }

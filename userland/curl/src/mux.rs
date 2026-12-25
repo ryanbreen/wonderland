@@ -280,6 +280,8 @@ pub(crate) struct Hub {
 }
 /// How many bytes can wait for threads that wake up.
 const AHEAD: usize = 1 << 20;
+/// How many times one thread reads from the network at most before the others look.
+const STEPS: usize = 32;
 /// How long to wait where no one tells that there is more.
 const LOOK: Duration = Duration::from_millis(10);
 impl Hub {
@@ -321,6 +323,19 @@ impl Hub {
     /// Take what arrived, and wake everyone for whom something did. The result
     /// tells whether there can be more at once.
     fn turn(&self, state: &mut State) -> bool {
+        // What is there already comes in one go, as waking a thread for each small part of
+        // it takes longer than the part does.
+        let mut more = self.step(state);
+        for _ in 1..STEPS {
+            if !more || state.waiting.is_empty() || state.core.unread() > AHEAD / 2 {
+                break;
+            }
+            more = self.step(state);
+        }
+        state.wake();
+        more
+    }
+    fn step(&self, state: &mut State) -> bool {
         if state.lost.is_some() {
             return false;
         }
@@ -345,7 +360,6 @@ impl Hub {
             false
         });
         self.most.store(state.most(), Relaxed);
-        state.wake();
         more
     }
     /// Look until there is something, and let the network go on meanwhile. The

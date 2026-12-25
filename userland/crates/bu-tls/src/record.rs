@@ -454,10 +454,9 @@ impl Traffic {
             return Ok((data[end], 0..end));
         }
         if let Cipher::Cbc(cbc) = &self.cipher {
-            let plain = cbc.open(count, hdr[0], data.to_vec())?;
-            ensure(plain.len() <= 16384)?;
-            data[..plain.len()].copy_from_slice(&plain);
-            return Ok((hdr[0], 0..plain.len()));
+            let size = cbc.open(count, hdr[0], data)?;
+            ensure(size <= 16384)?;
+            return Ok((hdr[0], 0..size));
         }
         if front > 0 {
             // The server chooses this part (RFC 5288 section 3).

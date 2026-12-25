@@ -1335,7 +1335,8 @@ fn download(this: &mut Try, file: &[u8], offset: u64, ascii: bool, c: &mut Contr
         this.info.modified = date
             .and_then(|line| mdtm(line))
             .and_then(|date| bu_http::date::parse(date.as_bytes()));
-        if since.is_some_and(|since| since.excludes(200, this.info.modified)) {
+        let modified = this.info.modified;
+        if since.is_some_and(|since| modified.is_some_and(|m| since.excludes(m))) {
             c.remember();
             return Ok(());
         }

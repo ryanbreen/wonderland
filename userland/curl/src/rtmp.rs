@@ -734,10 +734,20 @@ fn get(this: &mut Try, session: &mut Session, name: &[u8]) -> Result<()> {
             this.info.first = this.info.start.elapsed();
         }
         trace::got(&text);
-        meter::got(text.len());
-        if let Err(error) = out.write_all(&text).and_then(|()| paced.write_all(&text)) {
-            this.info.size = written.get();
-            return Err(told(this, error));
+        // One message can have many tags, and each of them has a time of its own.
+        let mut rest = &text[if text.starts_with(FLV) { FLV.len() } else { 0 }..];
+        let mut at = 0;
+        while at < text.len() {
+            if pick(&mut rest).is_none() {
+                rest = &[];
+            }
+            let tag = &text[at..text.len() - rest.len()];
+            at += tag.len();
+            meter::got(tag.len());
+            if let Err(error) = out.write_all(tag).and_then(|()| paced.write_all(tag)) {
+                this.info.size = written.get();
+                return Err(told(this, error));
+            }
         }
     };
     this.info.size = written.get();

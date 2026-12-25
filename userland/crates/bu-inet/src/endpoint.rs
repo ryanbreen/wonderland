@@ -1,5 +1,3 @@
-#[cfg(not(target_os = "breenix"))]
-use std::net::ToSocketAddrs;
 use std::{
     fs::File,
     io::{self, Read},
@@ -102,11 +100,43 @@ pub fn endpoints(host: &[u8], port: u16) -> io::Result<Vec<SocketAddr>> {
     }
     #[cfg(not(target_os = "breenix"))]
     {
-        addresses.extend((name, port).to_socket_addrs()?);
+        addresses.extend(system(name, port)?);
         if addresses.is_empty() {
             return Err(io::Error::other("no address"));
         }
         Ok(addresses)
+    }
+}
+/// What the system says about a name that the hosts file does not list.
+#[cfg(all(target_os = "linux", target_env = "musl"))]
+fn system(name: &str, port: u16) -> io::Result<impl Iterator<Item = SocketAddr>> {
+    let (_, found) = crate::stub::lookup(name.as_bytes())?;
+    Ok(found.into_iter().map(move |ip| SocketAddr::new(ip, port)))
+}
+#[cfg(not(any(target_os = "breenix", all(target_os = "linux", target_env = "musl"))))]
+fn system(name: &str, port: u16) -> io::Result<impl Iterator<Item = SocketAddr>> {
+    std::net::ToSocketAddrs::to_socket_addrs(&(name, port))
+}
+/// The canonical name of a host and its addresses, with the one first that a
+/// connection would use.
+#[cfg(all(target_os = "linux", target_env = "musl"))]
+pub fn host(name: &[u8]) -> io::Result<(Vec<u8>, Vec<IpAddr>)> {
+    crate::stub::host(name)
+}
+#[cfg(any(
+    all(target_os = "linux", not(target_env = "musl")),
+    target_os = "macos",
+    target_os = "freebsd"
+))]
+pub fn host(name: &[u8]) -> io::Result<(Vec<u8>, Vec<IpAddr>)> {
+    bu_sys::resolve_host(name)
+}
+/// glibc's words for a lookup that failed. Each C library has its own.
+pub fn lookup_reason(error: &io::Error) -> &'static str {
+    let text = error.to_string();
+    match text.contains("Try again") || text.contains("Temporary failure") {
+        true => "Temporary failure in name resolution",
+        false => "Name or service not known",
     }
 }
 pub use bu_sys::errno::reason;

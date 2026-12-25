@@ -319,10 +319,12 @@ impl Peer {
         {
             let listener = TcpListener::bind(addr)?;
             p.listener = Some(listener.try_clone()?);
-            if id.starts_with("web-kerberos") {
-                // It has the same port.
+            if id.contains("-kerberos") {
+                // It has the port of the web servers, which is in the file of those cases.
+                let addr = (Ipv4Addr::LOCALHOST, 29433);
                 let (socket, over) = (UdpSocket::bind(addr)?, p.over.clone());
-                p.realm = Some(thread::spawn(move || web::realm(&socket, &over)));
+                let silent = id.ends_with("-silent");
+                p.realm = Some(thread::spawn(move || web::realm(&socket, &over, silent)));
             }
             p.worker = Some(thread::spawn(move || {
                 let (mut stream, source) = listener.accept()?;

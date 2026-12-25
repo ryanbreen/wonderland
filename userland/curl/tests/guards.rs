@@ -1563,15 +1563,28 @@ fn a_stream_that_is_refused_at_its_end_is_no_success() {
 
 #[test]
 fn a_recording_ends_with_a_whole_tag() {
-    let dir = Dir::new("recording");
-    let port = listen(|mut stream| {
-        let start = media_start("NetStream.Play.Start");
-        let _ = stream.write_all(&[start, media(9, &[7; 30_000]).repeat(9)].concat());
-        let _ = io::copy(&mut stream, &mut io::sink());
-    });
-    let url = format!("rtmp://127.0.0.1:{port}/a/b");
-    let out = dir.curl(&["-m", "1", "--limit-rate", "50000", "-o", "f", &url]);
-    assert_eq!(out.status.code(), Some(28), "{out:?}");
-    let tags = dir.read("f").len() - 13;
-    assert!(tags > 0 && tags % (30_000 + 15) == 0, "{tags}");
+    const SIZE: usize = 15_000 + 15;
+    let own = [
+        &[9, 0, 0x3a, 0x98, 0, 0, 0, 0, 0, 0, 0][..],
+        &[7; 15_000],
+        &[0, 0, 0x3a, 0xa3],
+    ];
+    // Five messages, and one that has all the tags.
+    let each = media(9, &[7; 15_000]).repeat(5);
+    for sent in [each, media(22, &own.concat().repeat(5))] {
+        let dir = Dir::new("recording");
+        let port = listen(move |mut stream| {
+            let start = media_start("NetStream.Play.Start");
+            let _ = stream.write_all(&[&start[..], &sent].concat());
+            let _ = io::copy(&mut stream, &mut io::sink());
+        });
+        let url = format!("rtmp://127.0.0.1:{port}/a/b");
+        let out = dir.curl(&["-m", "1", "--limit-rate", "25000", "-o", "f", &url]);
+        assert_eq!(out.status.code(), Some(28), "{out:?}");
+        let tags = dir.read("f").len() - 13;
+        assert!(
+            (SIZE..5 * SIZE).contains(&tags) && tags % SIZE == 0,
+            "{tags}"
+        );
+    }
 }

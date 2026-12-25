@@ -71,7 +71,9 @@ macro_rules! shared {
             for (i, group) in groups.iter_mut().enumerate() {
                 for row in 0..4 {
                     let word = |at: usize| add(state[at][i], start[at][i]);
-                    let own = across([0, 1, 2, 3].map(|at| word(4 * row + at)));
+                    // No map: it stands outside of this function, and so calls the vectors.
+                    let at = 4 * row;
+                    let own = across([word(at), word(at + 1), word(at + 2), word(at + 3)]);
                     for (block, own) in own.into_iter().enumerate() {
                         let part = &mut group[64 * block + 16 * row..];
                         let part: &mut [u8; 16] = part.first_chunk_mut().unwrap();
