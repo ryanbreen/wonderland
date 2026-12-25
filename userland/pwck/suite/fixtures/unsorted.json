@@ -1,0 +1,26 @@
+{
+  "entries": [
+    {
+      "kind": "directory",
+      "path": "db",
+      "mode": "0755"
+    },
+    {
+      "kind": "directory",
+      "path": "db/etc",
+      "mode": "0755"
+    },
+    {
+      "path": "db/etc/passwd",
+      "kind": "file",
+      "mode": "0644",
+      "text": "sam:x:2100:0::/:/bin/sh\njunk\nann:x:300:0::/:/bin/sh\n+\nkim:x:12:0::/:/bin/sh\n"
+    },
+    {
+      "path": "db/etc/shadow",
+      "kind": "file",
+      "mode": "0600",
+      "text": "junk\nkim:!:1::::::\ngone:!:1::::::\nsam:!:1::::::\nann:!:1::::::\n"
+    }
+  ]
+}

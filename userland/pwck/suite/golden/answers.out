@@ -1,0 +1,14 @@
+duplicate password entry
+delete line 'sam:x:2100:0::/:/bin/sh'? invalid password file entry
+delete line 'junk'? duplicate password entry
+delete line 'sam:x:2101:0::/:/bin/sh'? no matching password file entry in db/etc/shadow
+add user 'ann' in db/etc/shadow? user 'kim': directory '/no/home' does not exist
+user 'kim': program '/no/shell' does not exist
+invalid user name 'b/d': use --badname to ignore
+invalid user ID '4294967295'
+user ned has an entry in db/etc/shadow, but its password field in db/etc/passwd is not set to 'x'
+duplicate shadow password entry
+delete line 'kim:!:18000:0:90:7:::'? no matching password file entry in db/etc/passwd
+delete line 'gone:!:18000::::::'? invalid shadow password file entry
+delete line 'short:!:18000'? user ned: last password change in the future
+pwck: the files have been updated

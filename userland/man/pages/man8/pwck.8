@@ -1,29 +1,58 @@
 .TH PWCK 8 "December 2026" "Wonderland"
 .SH NAME
-pwck \- check account records or sort by user ID
+pwck \- check password files, repair them, or sort them by ID
 .SH SYNOPSIS
-.B pwck [OPTIONS] [PASSWD SHADOW]
+.B pwck [OPTIONS] [PASSWD [SHADOW]]
 .SH DESCRIPTION
-The live database requires root. Database and configuration files are limited to 1 MiB each. An update takes .pwd.lock and the files passwd.lock, shadow.lock, group.lock, and gshadow.lock beside the databases. While another program, such as vipw(8), has one of them, pwck changes nothing and its exit status is 4. A lock file that names a process that is gone is replaced, if the file system can exchange two names. The next update puts back a set of files that a killed one left in part.
-The two file operands must name the standard pair under the same etc directory. The default check reports errors without deleting entries. An invalid line of shadow is named by its number, because the line may have a password hash.
+pwck looks at each line of /etc/passwd and /etc/shadow, or of the files that the operands name.
+It reports what is wrong, and asks a question about what it can repair.
+An answer is a line of standard input. One that starts with y or Y is a yes, and every other answer, or none, is a no.
+With one operand it checks that file alone.
+.PP
+It asks whether to delete a line without the right fields, a line of a user who has another one, and a line of shadow without a user in passwd.
+It asks whether to add a user without a line in shadow, with the password field of passwd and the aging of login.defs(5).
+It also reports a user name that a new account cannot have, user ID 4294967295, a user whose group, home directory, or shell does not exist, a home that is not a directory, a shell that is one, a user in shadow whose password field in passwd is not x, and a password change in the future.
+A line of passwd or shadow that starts with + or \- is for NIS, and is left as it is.
+.PP
+The files are written once, after the last question, and each old file stays beside the new one with \- at the end of its name.
+pwck takes the locks before the first question and lets go of them, so that nobody waits for an answer, and takes them again to write.
+When a file has changed meanwhile, it writes nothing, and the exit status is 5.
+The locks are .pwd.lock and the files passwd.lock, shadow.lock, group.lock, and gshadow.lock for files with the usual names in a directory named etc, and otherwise a file with .lock at the end of the name of each operand.
+While another program, such as vipw(8), has one of them, pwck asks nothing and its exit status is 4.
+.TP
+.B \-b, \-\-badname
+Accept every user name. The original has declared this option obsolete, and so there is a warning.
 .TP
 .B \-r, \-\-read\-only
-Report problems without modifying records.
+Answer no to every question, take no lock, and change nothing.
+There is one exception. If a command was stopped while it wrote these files, pwck first puts them back as they were before it, under the lock, and its exit status is 4 if it cannot.
 .TP
 .B \-s, \-\-sort
-Sort both files by numeric ID.
+Sort passwd by ID, and give shadow the same order, without a question or a report.
+The lines that are not entries follow, and an entry of NIS and what is behind it stay in their places, in shadow too.
+This does not go with \-r.
 .TP
 .B \-R, \-\-root DIR
-Resolve account paths under DIR.
+Resolve every path under DIR.
 .TP
 .B \-q, \-\-quiet
-Suppress warnings.
+Leave out a missing group, a missing or wrong home directory or shell, a password field that is not x, and a password change in the future. They then do not change the exit status.
 .SH EXIT STATUS
-0 when the records are right, 1 when the options or operands are wrong, 2 when a record is wrong or cannot be written, 3 when a file cannot be opened or DIR cannot be reached, and 4 when another program has a lock.
-.SH LIMITS
-\-b (\-\-badname) of the original is missing, and is refused as an unknown
-option.
+0 when the files are right or sorted, 1 when the options or operands are wrong, 2 when something is wrong, repaired or not, 3 when a file cannot be opened or DIR cannot be reached, 4 when a file cannot be locked, and 5 when one cannot be written.
+.SH DIFFERENCES
+A question about a line of shadow has (hidden) in the place of a long field, because the line can have a password hash.
+The original shows the hash.
+.PP
+The original accepts a file as a home, and a directory as a shell.
+.PP
+\-s writes nothing, and no copy, when the files have the right order already.
+.PP
+A lock file of an operand outside an etc directory is never replaced, even when its program is gone. The error names it.
+.PP
+\-s of the original also sorts what is behind an entry of NIS in shadow.
+.PP
+A new file over 1 MiB, which no login reads, is refused with exit status 5.
 .SH HOSTS
 On macOS the accounts are not in /etc/passwd, so pwck refuses there with status 2,
-unless \-R names another tree.
+unless there are operands or \-R names another tree.
 Apple's tools for accounts are dscl(1) and sysadminctl(8).

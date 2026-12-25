@@ -57,9 +57,11 @@ pub fn trusted(root: &Path) -> Result<()> {
         std::env::current_dir().map_err(ioerr)?
     };
     path.push(root);
-    for part in path.ancestors() {
+    for (above, part) in path.ancestors().enumerate() {
         let m = fs::symlink_metadata(part).map_err(ioerr)?;
-        if !m.is_dir() || (uid == 0 && (m.uid() != 0 || m.mode() & 0o022 != 0)) {
+        // In a directory such as /tmp, nobody else renames what root owns.
+        let shared = m.mode() & 0o022 != 0 && (above == 0 || m.mode() & 0o1000 == 0);
+        if !m.is_dir() || (uid == 0 && (m.uid() != 0 || shared)) {
             return Err("unsafe root directory".into());
         }
     }
@@ -86,10 +88,8 @@ pub(super) fn split(bytes: &[u8], name: &str) -> Result<(Table, Kept)> {
                 (ids, matches!(&row[1][..], b"x" | b"*" | b"!"))
             }
             ("shadow", 9) => (numbers(&row[2..]), true),
-            ("group", 4) => {
-                let marked = matches!(&row[1][..], b"x" | b"*" | b"!");
-                (parse::id(&row[2]).is_some(), marked && list(&row[3]))
-            }
+            // The password is in this file where there is no gshadow(5).
+            ("group", 4) => (parse::id(&row[2]).is_some(), list(&row[3])),
             ("gshadow", 4) => (true, list(&row[2]) && list(&row[3])),
             _ => (false, false),
         };
@@ -236,30 +236,6 @@ impl Db {
             kept: all,
             subids: BTreeMap::new(),
         })
-    }
-    pub fn validate(&self) -> Result<()> {
-        self.validate_edit()?;
-        let gids: BTreeSet<_> = self.groups.iter().map(|g| g[2].as_slice()).collect();
-        if self.users.iter().any(|u| !gids.contains(u[3].as_slice())) {
-            return Err("missing primary group".into());
-        }
-        let users: BTreeSet<_> = self.users.iter().map(|u| u[0].as_slice()).collect();
-        if self
-            .groups
-            .iter()
-            .any(|g| members(&g[3]).any(|m| !users.contains(m)))
-            || self
-                .secrets
-                .iter()
-                .flatten()
-                .any(|g| members(&g[2]).any(|m| !users.contains(m)))
-        {
-            return Err("unknown group member".into());
-        }
-        if self.passwords.len() != self.users.len() {
-            return Err("unmatched shadow entry".into());
-        }
-        Ok(())
     }
     pub fn reserve_login(&self, name: &[u8]) -> Result<()> {
         if index(&self.passwords, name).is_some()
