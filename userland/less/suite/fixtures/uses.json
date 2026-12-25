@@ -1,0 +1,84 @@
+{
+ "entries": [
+  {
+   "path": "log",
+   "kind": "file",
+   "text": "01 INFO start\n02 WARN disk 91%\n03 INFO a.b\n04 ERROR disk full\n05 INFO aXb\n06 INFO user {\n07 INFO  (one [two] <three>)\n08 INFO }\n09 WARN fan\n10 ERROR net down\n11 INFO retry\n12 INFO net up\n13 DEBUG disk ok\n14 INFO done\n15 WARN a.b again\n16 ERROR stop\n"
+  },
+  {
+   "path": "other",
+   "kind": "file",
+   "text": "second file\nWARN other\nlast line\n"
+  },
+  {
+   "path": "code",
+   "kind": "file",
+   "text": "int main(void)\n{\n  if (a[1]) {\n    f(b,\n      c);\n  }\n  x = <1,\n    2>;\n  return 0;\n}\n\nend\n"
+  },
+  {
+   "path": "editor",
+   "kind": "file",
+   "text": "echo \"editor: $*\"\necho \"added line\" >> \"$2\"\n"
+  },
+  {
+   "path": "open",
+   "kind": "file",
+   "text": "case $1 in log) echo \"opened $1\" > shown; echo shown;; esac\n"
+  },
+  {
+   "path": "close",
+   "kind": "file",
+   "text": "echo \"closed $*\" >> closed\n"
+  },
+  {
+   "path": "broken",
+   "kind": "file",
+   "text": "echo \"half a text\"\nfor n in 2 3 4 5 6 7 8 9; do echo \"part $n\"; done\nexit 3\n"
+  },
+  {
+   "path": "ends",
+   "kind": "file",
+   "text": "while read l; do first=${first:-$l}; last=$l; done\necho \"$first, $last\"\n"
+  },
+  {
+   "path": "past",
+   "kind": "file",
+   "text": ".less-history-file:\n.search\n\"disk\n\"fan\n.shell\n\"true\n"
+  },
+  {
+   "path": "searches",
+   "kind": "file",
+   "text": ".less-history-file:\n.search\n\"disk\n\"fan\n"
+  },
+  {
+   "path": "keys",
+   "kind": "file",
+   "text": "#command\nx forw-line\nq quit 7\n#stop\ny goto-end\n"
+  },
+  {
+   "path": "bad-keys",
+   "kind": "file",
+   "text": "x nowhere\n#version < 600 y quit\n^ quit\n#env\nA B\n"
+  },
+  {
+   "path": "tags",
+   "kind": "file",
+   "text": "place\tlog\t3\nplace\tlog\t12\nplace\tother\t2\n"
+  },
+  {
+   "path": "latin",
+   "kind": "file",
+   "hex": "636166e9209b20a30a6e61ef76650a"
+  },
+  {
+   "path": "odd",
+   "kind": "file",
+   "hex": "61200120620a63208020640a6e756c200020650a"
+  },
+  {
+   "path": "fonts",
+   "kind": "file",
+   "text": "N\bNA\bAM\bME\bE\n     _\bf_\bo_\bo  _\bb\bb_\ba\ba_\br\br\n x\by plain\n"
+  }
+ ]
+}

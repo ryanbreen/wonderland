@@ -1,6 +1,8 @@
 //! lesskey(1). Wire identifiers and framing observed through bcapture
 //! --linux with less 668, using one binding per documented action.
 #![forbid(unsafe_code)]
+mod source;
+pub use source::{parse, Entry, Fault, Key, Section};
 use std::{
     ffi::{OsStr, OsString},
     io::{self, Read},
@@ -43,6 +45,8 @@ const COMMAND: &[(&str, u8)] = &[
     ("next-tag", 53),
     ("prev-tag", 54),
     ("repaint-flush", 11),
+    ("flush-repaint", 11),
+    ("debug", 8),
     ("clear-search", 70),
     ("back-line-force", 30),
     ("forw-until-hilite", 56),
@@ -63,12 +67,15 @@ const COMMAND: &[(&str, u8)] = &[
     ("index-file", 38),
     ("remove-file", 52),
     ("toggle-option", 47),
+    ("toggle-flag", 47),
     ("display-option", 7),
+    ("display-flag", 7),
     ("pipe", 37),
     ("visual", 32),
     ("shell", 27),
     ("pshell", 69),
     ("firstcmd", 10),
+    ("first-cmd", 10),
     ("version", 31),
     ("digit", 6),
 ];
@@ -80,6 +87,7 @@ const EDIT: &[(&str, u8)] = &[
     ("up", 13),
     ("down", 14),
     ("delete", 8),
+    ("kill-line", 2),
     ("backspace", 1),
     ("abort", 20),
     ("invalid", 102),
@@ -94,196 +102,89 @@ const EDIT: &[(&str, u8)] = &[
     ("word-backspace", 11),
 ];
 const SPECIAL: &[u8] = b" rludUDhexiLRX1tBb";
+/// The code of a line that says `#stop`, and the mark of an extra string.
+const STOP: u8 = 103;
+const EXTRA: u8 = 128;
+const HEAD: &[u8] = b"\0M+G";
+const TAIL: &[u8] = b"xEnd";
+/// What each section starts with. Its size has two digits to the base of 64.
+const TAGS: &[u8] = b"cev";
+const LIMIT: usize = 4096;
 fn bad() -> io::Error {
-    io::Error::other("invalid lesskey binding")
+    io::Error::other("not a lesskey file")
 }
-fn expand(text: &[u8]) -> io::Result<Vec<u8>> {
-    let mut out = Vec::new();
-    let mut it = text.iter().copied().peekable();
-    while let Some(b) = it.next() {
-        let c = match b {
-            b'^' => match it.next().ok_or_else(bad)? {
-                b'?' => 127,
-                n => n & 31,
-            },
-            b'\\' => match it.next().ok_or_else(bad)? {
-                b'n' => 10,
-                b'r' => 13,
-                b't' => 9,
-                b'b' => 8,
-                b'e' => 27,
-                b'k' => {
-                    let k = it.next().ok_or_else(bad)?;
-                    let code = SPECIAL
-                        .iter()
-                        .position(|&x| x == k && x != b' ')
-                        .ok_or_else(bad)?;
-                    out.extend([11, code as u8, 6, 1, 1, 1]);
-                    continue;
-                }
-                n @ b'0'..=b'7' => {
-                    let mut v = n - b'0';
-                    for _ in 0..2 {
-                        if let Some(d) = it.next_if(|d| matches!(d, b'0'..=b'7')) {
-                            v = v.wrapping_mul(8) + (d - b'0')
-                        } else {
-                            break;
-                        }
-                    }
-                    v
-                }
-                n => n,
-            },
-            n => n,
-        };
-        if c == 0 {
-            return Err(bad());
-        }
-        out.push(c)
-    }
-    Ok(out)
-}
-/// Source lines the compiler refused, numbered from 1, with their reasons.
-#[derive(Debug)]
-struct LineErrors(Vec<(usize, String)>);
-impl std::fmt::Display for LineErrors {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{} errors; no output produced", self.0.len())
-    }
-}
-impl std::error::Error for LineErrors {}
-fn missing_action() -> io::Error {
-    io::Error::other("missing action")
-}
-fn compile(source: &[u8]) -> io::Result<Vec<u8>> {
+
+/// The compiled form of a source, or the size of a section that is too long.
+fn compile(entries: &[Entry]) -> Result<Vec<u8>, usize> {
     let mut sections = [Vec::new(), Vec::new(), Vec::new()];
-    let mut index = 0;
-    let mut previous = &[][..];
-    let mut errors = Vec::new();
-    for (number, line) in source.split(|&b| b == b'\n').enumerate() {
-        let mut compile_line = || -> io::Result<()> {
-            let mut line = line.trim_ascii_start();
-            if let Some(rest) = line
-                .strip_prefix(b"#version")
-                .filter(|s| s.first().is_some_and(u8::is_ascii_whitespace))
-            {
-                // Match the less(1) 668 interface targeted by the pager.
-                let rest = rest.trim_ascii_start();
-                let end = rest
-                    .iter()
-                    .position(|b| !matches!(b, b'<' | b'>' | b'=' | b'!'))
-                    .ok_or_else(bad)?;
-                let (op, rest) = rest.split_at(end);
-                let rest = rest.trim_ascii_start();
-                let end = rest
-                    .iter()
-                    .position(u8::is_ascii_whitespace)
-                    .ok_or_else(bad)?;
-                let n = std::str::from_utf8(&rest[..end])
-                    .ok()
-                    .and_then(|s| s.parse::<u32>().ok())
-                    .ok_or_else(bad)?;
-                let applies = match op {
-                    b">" => 668 > n,
-                    b">=" => 668 >= n,
-                    b"<" => 668 < n,
-                    b"<=" => 668 <= n,
-                    b"=" | b"==" => 668 == n,
-                    b"!=" => 668 != n,
-                    _ => return Err(bad()),
+    let mut variables: Vec<(&[u8], Vec<u8>)> = Vec::new();
+    for entry in entries {
+        match entry {
+            Entry::Stop(section) => sections[*section as usize].extend([0, STOP]),
+            Entry::Variable {
+                name,
+                append,
+                value,
+            } => {
+                let earlier = variables.iter_mut().rev().find(|(known, _)| known == name);
+                match earlier.filter(|_| *append) {
+                    Some((_, text)) => text.extend(value),
+                    None => variables.push((name, value.clone())),
+                }
+            }
+            Entry::Binding {
+                section,
+                keys,
+                action,
+                extra,
+            } => {
+                let actions = if *section == Section::Edit {
+                    EDIT
+                } else {
+                    COMMAND
                 };
-                if !applies {
-                    return Ok(());
-                }
-                line = rest[end..].trim_ascii_start();
-            }
-            let mut escaped = false;
-            for (i, &c) in line.iter().enumerate() {
-                if i > 0 && c == b'#' && !escaped {
-                    line = &line[..i];
-                    break;
-                }
-                escaped = c == b'\\' && !escaped;
-            }
-            match line.trim_ascii_end() {
-                b"#command" => index = 0,
-                b"#line-edit" => index = 1,
-                b"#env" => index = 2,
-                b"#stop" if index != 2 => sections[index].extend([0, 103]),
-                [] | [b'#', ..] => (),
-                _ if index == 2 => {
-                    let mut parts = line.splitn(2, |&c| c == b'=');
-                    let name = parts.next().unwrap().trim_ascii_end();
-                    let value = parts.next().ok_or_else(bad)?.trim_ascii_start();
-                    let dst = &mut sections[2];
-                    if name.is_empty() || line.contains(&0) {
-                        return Err(bad());
-                    }
-                    if let Some(key) = name.strip_suffix(b"+") {
-                        if previous != key.trim_ascii_end() || dst.pop() != Some(0) {
-                            return Err(bad());
+                let action = actions.iter().find(|(name, _)| name == action);
+                let action = action.map_or(0, |&(_, code)| code);
+                let out = &mut sections[*section as usize];
+                for key in keys {
+                    match key {
+                        // The keys are a string, which ends here.
+                        Key::Byte(0) => break,
+                        Key::Byte(c) => out.push(*c),
+                        Key::Special(name) => {
+                            let code = SPECIAL.iter().position(|c| c == name).unwrap_or(0);
+                            out.extend([11, code as u8, 6, 1, 1, 1])
                         }
-                    } else {
-                        dst.extend(name);
-                        dst.extend([0, 129]);
-                        previous = name;
                     }
-                    dst.extend(expand(value)?);
-                    dst.push(0)
                 }
-                text => {
-                    let mut escape = false;
-                    let i = text
-                        .iter()
-                        .position(|&b| {
-                            let end = !escape && b.is_ascii_whitespace();
-                            escape = b == b'\\' && !escape;
-                            end
-                        })
-                        .ok_or_else(missing_action)?;
-                    let trigger = expand(&text[..i])?;
-                    if !(1..=15).contains(&trigger.len()) {
-                        return Err(bad());
-                    }
-                    let mut parts = text[i..]
-                        .trim_ascii_start()
-                        .splitn(2, u8::is_ascii_whitespace);
-                    let name = parts.next().unwrap();
-                    let extra = expand(parts.next().unwrap_or_default().trim_ascii_start())?;
-                    let &(_, action) = [COMMAND, EDIT][index]
-                        .iter()
-                        .find(|(key, _)| key.as_bytes() == name)
-                        .ok_or_else(bad)?;
-                    let dst = &mut sections[index];
-                    dst.extend(trigger);
-                    dst.push(0);
-                    if extra.is_empty() {
-                        dst.push(action)
-                    } else {
-                        dst.push(action | 128);
-                        dst.extend(extra);
-                        dst.push(0)
+                out.push(0);
+                match extra {
+                    None => out.push(action),
+                    Some(extra) => {
+                        out.push(action | EXTRA);
+                        out.extend(extra);
+                        out.push(0)
                     }
                 }
             }
-            Ok(())
-        };
-        if let Err(e) = compile_line() {
-            errors.push((number + 1, bu_diag::file_error(&e)));
         }
     }
-    if !errors.is_empty() {
-        return Err(io::Error::other(LineErrors(errors)));
+    for (name, value) in variables {
+        let out = &mut sections[Section::Env as usize];
+        out.extend(name);
+        out.extend([0, 1 | EXTRA]);
+        out.extend(value);
+        out.push(0)
     }
-    let mut bytes = b"\0M+G".to_vec();
-    for (&tag, data) in b"cev".iter().zip(sections) {
-        if data.len() >= 4096 {
-            return Err(bad());
+    let mut bytes = HEAD.to_vec();
+    for (&tag, data) in TAGS.iter().zip(sections) {
+        if data.len() >= LIMIT {
+            return Err(data.len());
         }
         bytes.extend([tag, (data.len() % 64) as u8, (data.len() / 64) as u8]);
         bytes.extend(data)
     }
-    bytes.extend(b"xEnd");
+    bytes.extend(TAIL);
     Ok(bytes)
 }
 fn terminated<'a>(bytes: &mut &'a [u8]) -> io::Result<&'a [u8]> {
@@ -292,73 +193,73 @@ fn terminated<'a>(bytes: &mut &'a [u8]) -> io::Result<&'a [u8]> {
     *bytes = &bytes[n + 1..];
     Ok(value)
 }
-fn quote(out: &mut Vec<u8>, mut s: &[u8]) -> io::Result<()> {
-    while let Some((&c, rest)) = s.split_first() {
-        if let [11, n, 6, 1, 1, 1, tail @ ..] = s {
-            out.extend(b"\\k");
-            out.push(*SPECIAL.get(*n as usize).ok_or_else(bad)?);
-            s = tail
-        } else {
-            out.extend(format!("\\{c:03o}").bytes());
-            s = rest
-        }
-    }
-    Ok(())
-}
-/// Convert a compiled file to the pager's existing byte-oriented input grammar.
-pub fn decode(bytes: &[u8]) -> io::Result<Vec<u8>> {
-    let mut bytes = bytes.strip_prefix(b"\0M+G").ok_or_else(bad)?;
-    let mut text = Vec::new();
-    for (index, &expected) in b"cev".iter().enumerate() {
+/// What a compiled file says.
+pub fn decode(bytes: &[u8]) -> io::Result<Vec<Entry>> {
+    let mut bytes = bytes.strip_prefix(HEAD).ok_or_else(bad)?;
+    let mut entries = Vec::new();
+    let sections = [Section::Command, Section::Edit, Section::Env];
+    for (section, &expected) in sections.into_iter().zip(TAGS) {
         let [tag, lo, hi, rest @ ..] = bytes else {
             return Err(bad());
         };
         if *tag != expected || *lo >= 64 || *hi >= 64 {
             return Err(bad());
         }
-        let (mut section, tail) = rest
+        let (mut data, tail) = rest
             .split_at_checked(usize::from(*lo) + 64 * usize::from(*hi))
             .ok_or_else(bad)?;
         bytes = tail;
-        text.extend(["#command\n", "#line-edit\n", "#env\n"][index].bytes());
-        while !section.is_empty() {
-            let key = terminated(&mut section)?;
-            let (&code, rest) = section.split_first().ok_or_else(bad)?;
-            section = rest;
-            let extra = if code & 128 != 0 {
-                terminated(&mut section)?
+        while !data.is_empty() {
+            let mut name = terminated(&mut data)?;
+            let (&code, rest) = data.split_first().ok_or_else(bad)?;
+            data = rest;
+            let extra = if code & EXTRA != 0 {
+                Some(terminated(&mut data)?.to_vec())
             } else {
-                &[]
+                None
             };
-            if index == 2 {
-                if code != 129 || key.is_empty() || key.contains(&10) || extra.contains(&10) {
-                    return Err(bad());
-                }
-                text.extend(key);
-                text.push(b'=');
-                text.extend(extra)
-            } else if key.is_empty() && code == 103 {
-                text.extend(b"#stop")
-            } else {
-                let &(name, _) = [COMMAND, EDIT][index]
-                    .iter()
-                    .find(|(_, n)| *n == code & 127)
-                    .ok_or_else(bad)?;
-                quote(&mut text, key)?;
-                text.push(b' ');
-                text.extend(name.bytes());
-                if !extra.is_empty() {
-                    text.push(b' ');
-                    quote(&mut text, extra)?
+            if name.is_empty() && code == STOP {
+                entries.push(Entry::Stop(section));
+                continue;
+            }
+            if section == Section::Env {
+                let value = extra.filter(|_| code == 1 | EXTRA && !name.is_empty());
+                entries.push(Entry::Variable {
+                    name: name.to_vec(),
+                    append: false,
+                    value: value.ok_or_else(bad)?,
+                });
+                continue;
+            }
+            let mut keys = Vec::new();
+            while let Some((&c, rest)) = name.split_first() {
+                if let [11, code, 6, 1, 1, 1, rest @ ..] = name {
+                    let name_of = SPECIAL.get(usize::from(*code)).ok_or_else(bad)?;
+                    keys.push(Key::Special(*name_of));
+                    name = rest
+                } else {
+                    keys.push(Key::Byte(c));
+                    name = rest
                 }
             }
-            text.push(10)
+            let actions = if section == Section::Edit {
+                EDIT
+            } else {
+                COMMAND
+            };
+            let action = actions.iter().find(|(_, known)| *known == code & !EXTRA);
+            entries.push(Entry::Binding {
+                section,
+                keys,
+                action: action.ok_or_else(bad)?.0,
+                extra,
+            })
         }
     }
-    if bytes != b"xEnd" {
+    if bytes != TAIL {
         return Err(bad());
     }
-    Ok(text)
+    Ok(entries)
 }
 fn home(name: &str) -> io::Result<PathBuf> {
     Ok(PathBuf::from(std::env::var_os("HOME").ok_or_else(bad)?).join(name))
@@ -371,7 +272,9 @@ enum Failure {
     /// The source file could not be opened, which the reference counts as -1 errors.
     Input,
     /// Lines of the source were refused.
-    Source(PathBuf, LineErrors),
+    Source(PathBuf, Vec<Fault>),
+    /// A section has more bytes than a compiled file can hold.
+    Size(usize),
     /// The compiled file could not be written.
     Output(PathBuf, io::Error),
     Other(io::Error),
@@ -407,6 +310,7 @@ fn run(argv: impl Iterator<Item = OsString>) -> Result<(), Failure> {
                     output = Some(PathBuf::from(args.next().ok_or(Failure::Usage)?));
                     continue;
                 }
+                b"--output=" => return Err(Failure::Usage),
                 s if s.starts_with(b"--output=") || s.starts_with(b"-o") => {
                     output = Some(PathBuf::from(OsStr::from_bytes(if s.starts_with(b"-o") {
                         &s[2..]
@@ -438,23 +342,28 @@ fn run(argv: impl Iterator<Item = OsString>) -> Result<(), Failure> {
             .read_to_end(&mut v)?;
         v
     };
-    let result = compile(&data).map_err(|e| {
-        match e.get_ref().is_some_and(|inner| inner.is::<LineErrors>()) {
-            true => {
-                let inner = e.into_inner().unwrap().downcast::<LineErrors>().unwrap();
-                Failure::Source(path.clone(), *inner)
-            }
-            false => Failure::Other(e),
-        }
-    })?;
+    let entries = parse(&data).map_err(|faults| Failure::Source(path, faults))?;
     let path = match output.or_else(|| std::env::var_os("LESSKEY").map(PathBuf::from)) {
         Some(p) => p,
         None => home(".less")?,
     };
     // The reference prints its notice before it opens the output.
     eprintln!("NOTE: lesskey is deprecated.\n      It is no longer necessary to run lesskey,\n      when using less version 582 and later.");
+    let result = compile(&entries).map_err(Failure::Size)?;
     std::fs::write(&path, result).map_err(|e| Failure::Output(path, e))?;
     Ok(())
+}
+/// A text with its control characters as numbers.
+fn shown(text: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for &c in text {
+        if c.is_ascii_control() {
+            out.extend(format!("\\x{c:02x}").bytes())
+        } else {
+            out.push(c)
+        }
+    }
+    out
 }
 /// Write diagnostic pieces to stderr, keeping file names as bytes.
 fn report(pieces: &[&[u8]]) {
@@ -470,18 +379,21 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         Ok(()) => return ExitCode::SUCCESS,
         Err(Failure::Usage) => report(&[USAGE.as_bytes()]),
         Err(Failure::Input) => report(&[b"-1 errors; no output produced"]),
-        Err(Failure::Source(path, errors)) => {
-            for (line, reason) in &errors.0 {
+        Err(Failure::Size(size)) => {
+            report(&[format!("error: cannot write {size}, max {LIMIT}").as_bytes()])
+        }
+        Err(Failure::Source(path, faults)) => {
+            for Fault { line, what } in &faults {
                 let line = line.to_string();
                 report(&[
                     path.as_os_str().as_bytes(),
                     b": line ",
                     line.as_bytes(),
                     b": ",
-                    reason.as_bytes(),
+                    shown(what).as_slice(),
                 ]);
             }
-            report(&[errors.to_string().as_bytes()]);
+            report(&[format!("{} errors; no output produced", faults.len()).as_bytes()]);
         }
         Err(Failure::Output(path, e)) => report(&[
             path.as_os_str().as_bytes(),
