@@ -14,7 +14,7 @@ mod repair;
 mod report;
 mod update;
 pub(super) mod volumes;
-use record::{Archive, Create, Input, Item};
+use record::{Archive, Create, Input, Item, Onto};
 use volumes::Source;
 #[cfg(test)]
 mod tests;
@@ -172,7 +172,11 @@ _=>"[-tipqs] [-n BYTES] [-r BYTES] [-b DIR] ARCHIVE\nPartition whole members int
     ar.save(
         dest,
         &(0..ar.items.len()).collect::<Vec<_>>(),
-        ar.source.is_some(),
+        if ar.source.is_some() {
+            Onto::Itself
+        } else {
+            Onto::Nothing
+        },
     )?;
     Ok(0)
 }

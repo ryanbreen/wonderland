@@ -6,6 +6,8 @@ zipsplit \- partition a ZIP archive into independent archives
 [ \-tipqs ] [ \-n bytes ] [ \-r bytes ] [ \-b directory ] archive
 .SH DESCRIPTION
 Assign whole entries to numbered ZIP files. Each part has its own directory.
+A part takes the place of an older file of its name, unless that is the archive itself or may not be
+written to. If the name is a link, the file that it leads to stays.
 The entries stay in their order, unless putting the larger ones first saves a part.
 The operation fails with status 6 if a single member cannot fit with its headers.
 .SH OPTIONS

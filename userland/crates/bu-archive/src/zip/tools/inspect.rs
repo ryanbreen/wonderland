@@ -227,7 +227,18 @@ impl Archive {
             let file = a.dir.join(path(&name));
             out.write_all(b"creating: ")?;
             line(&mut out, file.as_os_str().as_bytes())?;
-            if let Err(e) = self.save(&file, &part.indices, false) {
+            // A part of an earlier split goes, but the archive stays, and so does a file that
+            // may not be written to.
+            let older = fs::OpenOptions::new().write(true).open(&file);
+            let kept = match older.and_then(|old| old.metadata()) {
+                Ok(old) => (self.source.as_ref().is_some_and(|archive| archive.is(&old)))
+                    .then(|| io::ErrorKind::AlreadyExists.into()),
+                Err(e) => Some(e).filter(|e| e.kind() != io::ErrorKind::NotFound),
+            };
+            if let Some(cause) = kept {
+                return Err(failed(out, &file, &cause));
+            }
+            if let Err(e) = self.save(&file, &part.indices, Onto::Another) {
                 let Some(Create(cause)) = e.get_ref().and_then(|x| x.downcast_ref()) else {
                     return Err(e);
                 };

@@ -170,3 +170,5 @@ new-file-old-side	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e935
 svn-properties	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
 first-line-endings	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
 verbose-nothing	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+force-quiet	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+batch-turns-deletion	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1

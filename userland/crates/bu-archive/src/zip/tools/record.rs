@@ -120,6 +120,18 @@ pub(super) enum Output<'a> {
     /// can be kept whole when a volume fills up.
     Volumes(&'a mut Volumes, &'a mut File),
 }
+
+/// What a saved archive takes the place of.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Onto {
+    /// Nothing. A file of that name stays, and the save fails.
+    Nothing,
+    /// Another file, if there is one.
+    Another,
+    /// The file that the archive was read from, whose permissions it keeps.
+    Itself,
+}
+
 impl Output<'_> {
     fn writer(&mut self) -> &mut dyn Write {
         match self {
@@ -1182,7 +1194,7 @@ impl Archive {
         }
         Ok(())
     }
-    pub fn save(&mut self, dest: &Path, indices: &[usize], replace: bool) -> Result<()> {
+    pub fn save(&mut self, dest: &Path, indices: &[usize], onto: Onto) -> Result<()> {
         if dest == Path::new("-") {
             return self
                 .write(Output::Stream(&mut bu_sys::stdout()), indices)
@@ -1193,20 +1205,20 @@ impl Archive {
             return Err(bad("reserved temporary path"));
         }
         let (guard, mut f) =
-            bu_sys::ScratchFile::create_with_mode(temp, if replace { 0o600 } else { 0o666 })
+            bu_sys::ScratchFile::create_with_mode(temp, if onto == Onto::Itself { 0o600 } else { 0o666 })
                 .map_err(|e| io::Error::new(e.kind(), Create(e)))?;
         self.write(Output::File(&mut f), indices)?;
-        if replace {
+        if onto == Onto::Itself {
             if let Some(source) = &self.source {
                 f.set_permissions(source.metadata()?.permissions())?
             }
         }
         f.sync_all()?;
         drop(f);
-        if replace {
-            fs::rename(guard.path(), dest)
-        } else {
+        if onto == Onto::Nothing {
             fs::hard_link(guard.path(), dest)
+        } else {
+            fs::rename(guard.path(), dest)
         }
     }
 }

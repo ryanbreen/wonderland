@@ -1066,7 +1066,7 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
             ]
             .concat();
             let choice = if has("force") {
-                s.say(&[&lead, b"Applying it anyway."])?;
+                s.progress(&[&lead, b"Applying it anyway."])?;
                 Direction::Keep
             } else {
                 s.direction(&lead, opt.reverse)?
@@ -1204,6 +1204,8 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
                             heads.swap(0, 1);
                             (creating, dest_null) = (dest_null, creating);
                             mismatch = true;
+                            // The deletion of a file is its creation now, and there is one.
+                            clash = creating && !source.is_empty();
                         }
                     }
                 }
@@ -1267,7 +1269,7 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
                     s.say(&[b"Cannot stat file ", &shown, b", skipping backup"])?;
                 }
                 if dest_null && removes && !source.is_empty() && !skipped {
-                    s.say(&[
+                    s.progress(&[
                         b"Not deleting file ",
                         &shown,
                         b" as content differs from patch",
@@ -1362,7 +1364,7 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
         // With -D the old lines stay, so the file stays too, and the deletion has failed.
         // The ifdef-delete capture shows the reference doing the same.
         if dest_null && removes && !bytes.is_empty() && !failed {
-            s.say(&[
+            s.progress(&[
                 b"Not deleting file ",
                 &shown,
                 b" as content differs from patch",
