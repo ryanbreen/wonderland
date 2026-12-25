@@ -462,6 +462,25 @@ fn another_try_continues_or_starts_over() {
     }
 }
 
+#[test]
+fn another_try_ends_where_the_first_one_said() {
+    // The first reply tells ten bytes, and brings three.
+    for second in [
+        "206 Partial Content\r\nContent-Range: bytes 3-5/*",
+        "206 Partial Content\r\nContent-Range: bytes 3-5/6",
+        "416 Range Not Satisfiable\r\nContent-Range: bytes */3",
+    ] {
+        let site = Site::new(move |_, fields| match fields.contains("Range: bytes=3-") {
+            true => format!("HTTP/1.1 {second}\r\nConnection: close\r\n\r\ndef"),
+            false => "HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nabc".into(),
+        });
+        let url = format!("http://{}/file", site.origin);
+        let dir = format!("-P{}", site.origin);
+        assert_eq!(wget(&["-qt3", "--waitretry=0", &dir, &url]), 4, "{second}");
+        assert_eq!((site.read("file"), site.lines().len()), ("abc".into(), 2));
+    }
+}
+
 /// A pipe keeps the part that it got, so another try has to send it the rest of
 /// the same file. The reference does not look for a change.
 #[test]
@@ -471,6 +490,7 @@ fn another_try_sends_a_pipe_the_rest() {
         let length = body.len();
         format!("HTTP/1.1 200 OK\r\nETag: \"1\"\r\nContent-Length: {length}\r\n\r\n{body}")
     };
+    let endless = |body: &str| format!("HTTP/1.1 200 OK\r\nETag: \"1\"\r\n\r\n{body}");
     let cut = whole("abcdef").replace("def", "");
     let part = |fields: &str| format!("{PART}{fields}\r\n\r\ndef");
     let path = std::env::temp_dir().join(format!("wget-pipe-{}", std::process::id()));
@@ -485,6 +505,9 @@ fn another_try_sends_a_pipe_the_rest() {
         // Another file has that name now.
         (&cut, whole("abXdef"), true, 4, "abc"),
         (&cut, whole("ab"), true, 4, "abc"),
+        // This reply has no length, so its size shows at the end.
+        (&cut, endless("abcdef"), true, 0, "abcdef"),
+        (&cut, endless("abcdefg"), true, 4, "abcdefg"),
         (&cut, whole("abcdef").replace("\"1", "\"2"), true, 4, "abc"),
         (
             &cut,
@@ -1115,6 +1138,122 @@ fn a_changed_page_replaces_no_original_and_never_looks_current() {
     }
 }
 
+/// Site where each request for the page gets the next of these.
+fn versions(pages: &'static [&'static str]) -> Site {
+    let turn = std::cell::Cell::new(0);
+    Site::new(move |line, _| {
+        if line != "GET /page.html" {
+            return status("404 Not Found", "");
+        }
+        let at = turn.get();
+        turn.set(at + 1);
+        let time = format!("\r\nLast-Modified: Fri, 02 Jan 2026 03:04:{at:02} GMT\r\n\r\n");
+        html(pages[at.min(pages.len() - 1)]).replacen("\r\n\r\n", &time, 1)
+    })
+}
+#[test]
+fn a_walk_asks_for_nothing_twice() {
+    for (links, last) in [
+        ("<a href=/p>1</a><a href=/p/>2</a>", "GET /p"),
+        ("<a href=/p/>1</a><a href=/p>2</a>", "GET /p/"),
+    ] {
+        let site = Site::new(move |line, _| match line {
+            "GET /" => html(&format!("{links}<a href=/robots.txt>r</a>")),
+            "GET /robots.txt" => html("Disallow:").replace("html", "plain"),
+            "GET /p" => status("301 Moved", "Location: /p/\r\n"),
+            "GET /p/" => html("page"),
+            _ => status("404 Not Found", ""),
+        });
+        let url = format!("http://{}/", site.origin);
+        assert_eq!(wget(&["-qrk", &url]), 0);
+        let mut lines = site.lines();
+        assert_eq!(lines[..3], ["GET /", "GET /robots.txt", last]);
+        lines.sort();
+        assert_eq!(lines, ["GET /", "GET /p", "GET /p/", "GET /robots.txt"]);
+        // Both links lead to the page, which is there once.
+        let page = site.read("index.html");
+        let names = std::fs::read_dir(site.dir()).unwrap().count();
+        assert_eq!((page.matches("\"p").count(), names), (2, 3), "{page}");
+        assert!(!site.dir().join("p/index.html").exists() || !page.contains("\"p\""));
+    }
+}
+#[test]
+fn the_page_that_robots_txt_leads_to_is_no_file_of_rules() {
+    for moved in [true, false] {
+        let site = Site::new(move |line, _| match line {
+            "GET /" => html("<a href=/home>h</a><a href=/robots.txt>r</a>"),
+            "GET /robots.txt" if moved => status("302 Found", "Location: /home\r\n"),
+            "GET /robots.txt" | "GET /home" => html("<a href=/more>m</a>"),
+            "GET /more" => html("more"),
+            _ => status("404 Not Found", ""),
+        });
+        assert_eq!(wget(&["-qrk", &format!("http://{}/", site.origin)]), 0);
+        assert_eq!(site.read("home"), "<a href=\"more\">m</a>");
+        assert_eq!(site.read("robots.txt"), "<a href=\"more\">m</a>");
+        assert_eq!(site.read("more"), "more");
+        // Without a redirect the rules are the page that the link wants.
+        let asked = site
+            .lines()
+            .iter()
+            .filter(|line| line.ends_with("txt"))
+            .count();
+        assert_eq!(asked, if moved { 2 } else { 1 });
+    }
+}
+#[test]
+fn a_later_walk_reads_a_page_that_an_earlier_one_only_saved() {
+    let site = Site::new(|line, fields| match line {
+        "GET /" => html("<a href=/p/>p</a>"),
+        "GET /p" => status("301 Moved", "Location: /p/\r\n"),
+        "GET /p/" if fields.contains("If-Modified-Since") => status("304 Not Modified", ""),
+        "GET /p/" => html("<a href=a>a</a>").replacen(
+            "\r\n\r\n",
+            "\r\nLast-Modified: Fri, 02 Jan 2026 03:04:05 GMT\r\n\r\n",
+            1,
+        ),
+        "GET /p/a" => html("a"),
+        _ => status("404 Not Found", ""),
+    });
+    let url = format!("http://{}/", site.origin);
+    // In the second run the server has nothing newer.
+    for _ in 0..2 {
+        let from = site.lines().len();
+        assert_eq!(wget(&["-qrN", "-l1", &url, &format!("{url}p")]), 0);
+        assert!(site.lines()[from..].contains(&"GET /p/a".into()));
+        let mut names = std::fs::read_dir(site.dir().join("p")).unwrap();
+        assert!(names.all(|name| name.unwrap().file_name() != "index.html.1"));
+    }
+}
+#[test]
+fn an_original_that_is_gone_hides_no_other() {
+    let site = versions(&["<a href=/1>", "<a href=/2>", "<a href=/3>"]);
+    let dir = format!("-P{}", site.origin);
+    let url = format!("http://{}/page.html", site.origin);
+    let run = || assert_eq!(wget(&["-qNkK", "-nH", &dir, &url]), 0);
+    run();
+    run();
+    std::fs::remove_file(site.dir().join("page.html.orig")).unwrap();
+    run();
+    // The time of the second page went out, and not that of its converted one.
+    let since = "If-Modified-Since: Fri, 02 Jan 2026 03:04:01 GMT";
+    assert_eq!(site.fields().matches(since).count(), 1);
+    assert_eq!(site.read("page.html.orig.1"), "<a href=/2>");
+    assert_eq!(site.read("page.html.orig.2"), "<a href=/3>");
+}
+#[test]
+fn the_last_original_is_that_of_the_page() {
+    let site = versions(&["<a href=/1>", "<a href=/2>", "<a href=/1>"]);
+    let url = format!("http://{}/page.html", site.origin);
+    for _ in 0..4 {
+        assert_eq!(wget(&["-qrkK", "-l1", &url]), 8);
+    }
+    let from = site.lines().len();
+    assert_eq!(wget(&["-qrkKnc", "-l1", &url]), 8);
+    assert_eq!(site.lines()[from..], ["GET /robots.txt", "GET /1"]);
+    assert_eq!(site.read("page.html.orig.2"), "<a href=/1>");
+    assert!(!site.dir().join("page.html.orig.3").exists());
+}
+
 #[test]
 fn a_replaced_file_serves_no_url_that_led_to_it() {
     // Two logins have a page of the name `start`, and the second one comes whole or
@@ -1147,6 +1286,89 @@ fn a_replaced_file_serves_no_url_that_led_to_it() {
         let link = format!("<a href=\"http://{}/alice\">1</a>", site.origin);
         assert_eq!(site.read("d/links"), link);
     }
+}
+
+#[test]
+fn a_link_leads_to_no_other_page_of_the_same_name() {
+    let site = Site::new(|line, _| match line {
+        "GET /" => html("<a href=/x/a.html>1</a><a href=/y/a.html>2</a><a href=/d/>3</a>"),
+        "GET /x/a.html" => html("x"),
+        "GET /y/a.html" => html("y"),
+        "GET /d/" => html("<a href=/d/index.html>4</a>"),
+        "GET /d/index.html" => html("d"),
+        _ => status("404 Not Found", ""),
+    });
+    let dir = format!("-P{}", site.origin);
+    let url = format!("http://{}/", site.origin);
+    assert_eq!(wget(&["-qrk", "-e", "robots=off", &dir, &url]), 0);
+    // The page of a directory has two URLs.
+    let page = std::fs::read_to_string(site.dir().join(&site.origin).join("index.html"));
+    assert!(page.unwrap().contains("<a href=\"d/index.html\">3</a>"));
+    // So has one that a redirect leads to, until another page takes its file.
+    let moved = Site::new(|line, _| match line {
+        "GET /" => html("<a href=/a/p/>1</a><a href=/a/p>2</a><a href=/b/p/>3</a>"),
+        "GET /a/p" => status("301 Moved", "Location: /a/p/\r\n"),
+        "GET /a/p/" => html("a"),
+        "GET /b/p/" => html("b"),
+        _ => status("404 Not Found", ""),
+    });
+    let own = format!("http://{}/", moved.origin);
+    let args = ["-qrk", "--cut-dirs=1", "-e", "robots=off", &own];
+    assert_eq!(wget(&args), 0);
+    let links = format!(
+        "<a href=\"{own}a/p/\">1</a><a href=\"{own}a/p\">2</a><a href=\"p/index.html\">3</a>"
+    );
+    assert_eq!(moved.read("index.html"), links);
+    let page = format!("{url}x/a.html");
+    let cut = [
+        "-qrk",
+        "-nH",
+        "--cut-dirs=1",
+        "-e",
+        "robots=off",
+        "-R",
+        "index.html",
+    ];
+    assert_eq!(wget(&[&cut[..], &[&dir, &url]].concat()), 0);
+    assert_eq!(site.read("a.html"), "y");
+    assert_eq!(wget(&[&cut[..5], &["-X/d", &dir, &url]].concat()), 0);
+    let links =
+        format!("<a href=\"{page}\">1</a><a href=\"a.html\">2</a><a href=\"{url}d/\">3</a>");
+    assert_eq!(site.read("index.html"), links);
+}
+
+#[test]
+fn directories_take_the_place_of_numbers() {
+    let count = std::sync::atomic::AtomicU8::new(0);
+    let site = Site::new(move |line, _| match line {
+        "GET /" => html("<a href=/f>f</a>"),
+        "GET /f" => {
+            let before = count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            html(&before.to_string())
+        }
+        _ => status("404 Not Found", ""),
+    });
+    let dir = format!("-P{}", site.origin);
+    let url = format!("http://{}/", site.origin);
+    let file = format!("{url}f");
+    assert_eq!(wget(&["-qx", &dir, &file, &file]), 0);
+    let tree = site.dir().join(&site.origin);
+    assert_eq!(std::fs::read_to_string(tree.join("f")).unwrap(), "1");
+    assert!(!tree.join("f.1").exists());
+    // A link comes from its page, and only the first request from elsewhere.
+    let walk = [
+        "-qr",
+        "-e",
+        "robots=off",
+        "--referer=http://from/",
+        &dir,
+        &url,
+    ];
+    assert_eq!(wget(&walk), 0);
+    let log = site.log.lock().unwrap();
+    let sent = |at: usize| log[at].1.lines().find(|line| line.starts_with("Referer"));
+    assert_eq!(sent(2), Some("Referer: http://from/"));
+    assert_eq!(sent(3), Some(format!("Referer: {url}").as_str()));
 }
 
 #[test]

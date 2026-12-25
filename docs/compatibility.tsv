@@ -86,7 +86,7 @@ ctrlaltdel	util-linux	2.41.5	util-linux-extra 2.41.5-0+deb13u1	4	https://www.ker
 curl	curl	8.14.1	curl 8.14.1-2+deb13u7	1000	https://curl.se/changes.html	unknown	0	none	8.14.1	curl 8.14.1-2+deb13u7	same
 cut	GNU Coreutils	9.7	coreutils 9.7-3	24	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 cxxfilt	GNU Binutils	2.44	binutils 2.44-3	6	https://ftp.gnu.org/gnu/binutils/	unknown	0	none	2.44	binutils 2.44-3	same
-date	GNU Coreutils	9.7	coreutils 9.7-3	45	https://ftp.gnu.org/gnu/coreutils/	unknown	0	macos 1 (unknown)	9.7	coreutils 9.7-3	same
+date	GNU Coreutils	9.7	coreutils 9.7-3	46	https://ftp.gnu.org/gnu/coreutils/	unknown	0	macos 1 (unknown)	9.7	coreutils 9.7-3	same
 dc	GNU bc	1.07.1	dc 1.07.1-4+b1	40	https://ftp.gnu.org/gnu/bc/	unknown	0	none	1.07.1	dc 1.07.1-4+b1	same
 dd	GNU Coreutils	9.7	coreutils 9.7-3	62	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 deallocvt	kbd	2.7.1	kbd 2.7.1-2	1	https://www.kernel.org/pub/linux/utils/kbd/	unknown	4	none	2.7.1	kbd 2.7.1-2	same
@@ -113,7 +113,7 @@ dump-utmp	GNU Accounting Utilities	6.6.4	acct 6.6.4-8	16	https://ftp.gnu.org/gnu
 dumpe2fs	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	16	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	none	1.47.2	e2fsprogs 1.47.2-3+b12	same
 dumpkeys	kbd	2.7.1	kbd 2.7.1-2	1	https://www.kernel.org/pub/linux/utils/kbd/	unknown	2	none	2.7.1	kbd 2.7.1-2	same
 e2freefrag	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	9	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	none	1.47.2	e2fsprogs 1.47.2-3+b12	same
-e2fsck	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	28	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	none	1.47.2	e2fsprogs 1.47.2-3+b12	same
+e2fsck	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	46	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	none	1.47.2	e2fsprogs 1.47.2-3+b12	same
 e2image	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	3	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	none	1.47.2	e2fsprogs 1.47.2-3+b12	same
 e2label	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	11	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	none	1.47.2	e2fsprogs 1.47.2-3+b12	same
 e2undo	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	3	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	none	1.47.2	e2fsprogs 1.47.2-3+b12	same
@@ -267,7 +267,7 @@ lsattr	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	9	https://www.kernel.org/pub/linu
 lsblk	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	97	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 lsclocks	util-linux	2.42.4	util-linux-extra 2.42.4-1	3	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	none	none	no package
 lscpu	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	38	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	8	x86_64 7 (unknown)	2.41.5	util-linux 2.41.5-0+deb13u1	same
-lsfd	util-linux	2.41.5	util-linux-extra 2.41.5-0+deb13u1	2	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	freebsd 1 (unknown)	2.41.5	util-linux-extra 2.41.5-0+deb13u1	same
+lsfd	util-linux	2.41.5	util-linux-extra 2.41.5-0+deb13u1	20	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	freebsd 1 (unknown)	2.41.5	util-linux-extra 2.41.5-0+deb13u1	same
 lsipc	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	10	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	3	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 lsirq	util-linux	2.41.5	util-linux-extra 2.41.5-0+deb13u1	2	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	2	none	2.41.5	util-linux-extra 2.41.5-0+deb13u1	same
 lslocks	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	2	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
@@ -560,7 +560,7 @@ watch	procps	4.0.4	procps 2:4.0.4-9	11	https://gitlab.com/procps-ng/procps/-/tag
 watchdog	watchdog	5.16	watchdog 5.16-1.1	4	https://sourceforge.net/projects/watchdog/files/watchdog/	unknown	2	none	5.16	watchdog 5.16-1.1	same
 wc	GNU Coreutils	9.7	coreutils 9.7-3	21	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 wdctl	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	17	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
-wget	GNU Wget	1.25.0	wget 1.25.0-2	226	https://ftp.gnu.org/gnu/wget/	unknown	0	none	1.25.0	wget 1.25.0-2	same
+wget	GNU Wget	1.25.0	wget 1.25.0-2	228	https://ftp.gnu.org/gnu/wget/	unknown	0	none	1.25.0	wget 1.25.0-2	same
 whatis	man-db	2.13.1	man-db 2.13.1-1	32	https://download.savannah.nongnu.org/releases/man-db/	2.13.1	0	none	2.13.1	man-db 2.13.1-1	same
 whereis	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	6	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 which	GNU which	2.21	gnu-which 2.21+dfsg-5+b1	8	https://ftp.gnu.org/gnu/which/	unknown	0	none	2.21	gnu-which 2.21+dfsg-5+b1	same

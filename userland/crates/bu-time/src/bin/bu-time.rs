@@ -82,6 +82,9 @@ fn main() {
             for (input, expected) in [
                 ("Sat Dec 12 12:00:00 EST 2026 +6 months", "2027-06-12 17:00"),
                 ("2024-11-02 12:00 EDT 1 day", "2024-11-03 16:00"),
+                // From now, seven in standard time, which is eight in summer.
+                ("6 months", "2024-07-01 12:00:00.000000123"),
+                ("6 months 07:00", "2024-07-01 11:00"),
             ] {
                 assert_eq!(
                     eastern.parse(input, now).unwrap(),
