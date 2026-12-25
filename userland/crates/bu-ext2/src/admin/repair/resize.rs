@@ -104,7 +104,12 @@ pub(super) fn run(args: &[OsString], out: &mut impl Write) -> Result<()> {
             ))
         })?;
     }
-    let disk = match Disk::open(&mut f, How::default()).and_then(|d| d.writable().map(|()| d)) {
+    let whole = |f: &mut File| {
+        let disk = Disk::open(f, How::default())?;
+        disk.writable().and_then(|()| disk.complete(f))?;
+        Ok(disk)
+    };
+    let disk = match whole(&mut f) {
         Ok(disk) => disk,
         Err(e) => return Err(open_failure("resize2fs", (path, None), e, out)),
     };
@@ -124,6 +129,7 @@ pub(super) fn run(args: &[OsString], out: &mut impl Write) -> Result<()> {
         return writeln!(out, "Estimated minimum size of the filesystem: {least}");
     }
     let size = disk.size;
+    // The original leaves out what is less than a page at the end, also of a file.
     let held = bu_probe::size(&f)? as usize / 4096 * 4096 / size;
     let mut asked = match p.operands.get(1) {
         _ if flag(&p, "M") => least,
@@ -186,8 +192,8 @@ pub(super) fn run(args: &[OsString], out: &mut impl Write) -> Result<()> {
         let after = format!(" is now {blocks} ({k}k) blocks long.\n\n");
         about("The filesystem on ", path, &after)
     };
-    if let Some(at) = mounted {
-        grow_mounted(&disk, asked, (path, &at), out)?;
+    if let Some((at, dir)) = mounted {
+        grow_mounted(&disk, asked, (path, &at, dir), out)?;
         return out.write_all(&done(asked));
     }
     let trusted = checked && long(&disk.sb, 232) == 0 && disk.restrict() & ORPHANS == 0;
@@ -241,7 +247,7 @@ pub(super) fn run(args: &[OsString], out: &mut impl Write) -> Result<()> {
 fn grow_mounted(
     disk: &Disk,
     blocks: usize,
-    (path, at): (&OsStr, &OsStr),
+    (path, at, dir): (&OsStr, &OsStr, Result<File>),
     out: &mut impl Write,
 ) -> Result<()> {
     let place = [
@@ -260,7 +266,7 @@ fn grow_mounted(
     let count = (blocks - disk.first).div_ceil(disk.per);
     let (old, new) = (table(disk.count), table(count));
     writeln!(out, "old_desc_blocks = {old}, new_desc_blocks = {new}")?;
-    let grown = File::open(at).and_then(|dir| bu_sys::disk::grow_ext4(dir.as_fd(), blocks as u64));
+    let grown = dir.and_then(|dir| bu_sys::disk::grow_ext4(dir.as_fd(), blocks as u64));
     grown.map_err(|e| {
         let why = bu_diag::file_error(&e);
         refused(format!(

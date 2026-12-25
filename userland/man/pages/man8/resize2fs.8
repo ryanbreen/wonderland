@@ -8,8 +8,10 @@ Give the filesystem on DEVICE, a block device or an image file, another size.
 SIZE counts filesystem blocks, or units with a suffix: s for sectors of 512
 bytes, and K, M, G, and T for binary multiples of a byte. A leading 0x or 0 makes
 it hexadecimal or octal. Without SIZE, the filesystem gets the size of its
-device. An image file is made as long as its filesystem. A device is not changed:
-make a partition larger before, and smaller only after this.
+device or image file, rounded down to a multiple of 4 KiB, as in the original.
+With blocks of 1 or 2 KiB, that can be up to 3 blocks less than it had. An image
+file is made as long as its filesystem. A device is not changed: make a partition
+larger before, and smaller only after this.
 .PP
 A last block group that would hold hardly more than its own metadata is left out,
 so the filesystem can become a little smaller than SIZE.

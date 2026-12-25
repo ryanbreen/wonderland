@@ -3,6 +3,8 @@
 use super::*;
 use std::collections::BTreeMap;
 pub(super) type Changes = BTreeMap<usize, Vec<u8>>;
+/// The bytes that a log can bring back. Growing 8 TiB to 16 takes about 190 MiB.
+const MOST: usize = 4 << 30;
 const KEY_MAGIC: usize = 0xcade_cade;
 
 fn crc(data: &[u8]) -> usize {
@@ -94,7 +96,7 @@ pub(super) fn replay(p: &Parsed<'_>, out: &mut impl Write) -> Result<()> {
         || long(&hdr, 48) != 0
         || long(&hdr, 52) != 0
         || long(&hdr, 56) != 0
-        || count > 65536
+        || count > MOST / 1024
     {
         return Err(bad());
     }
@@ -129,7 +131,7 @@ pub(super) fn replay(p: &Parsed<'_>, out: &mut impl Write) -> Result<()> {
                 || n == 0
                 || n % size != 0
                 || n > limit - block * size
-                || total > 64 << 20
+                || total > MOST
             {
                 return Err(bad());
             }

@@ -212,26 +212,45 @@ fn is_same_device(name: &OsStr, dev: Number) -> bool {
 }
 
 fn mounted(dev: Number) -> bool {
-    mounted_on(dev).is_some()
+    !mounted_on(dev).is_empty()
 }
-fn mounted_on(dev: Number) -> Option<OsString> {
-    let mut rows = bu_mount::mounts().ok()?.into_iter();
-    rows.find(|m| m.device == Some(dev) || is_same_device(&m.source, dev))
+fn mounted_on(dev: Number) -> Vec<OsString> {
+    let rows = bu_mount::mounts().unwrap_or_default().into_iter();
+    rows.filter(|m| m.device == Some(dev) || is_same_device(&m.source, dev))
         .map(|m| m.target)
+        .collect()
+}
+/// A name that a device is mounted on, and the directory. Another file system can
+/// be mounted over it, and then the name leads there instead.
+fn reached(dev: Number) -> Option<(OsString, io::Result<File>)> {
+    let mut first = None;
+    for name in mounted_on(dev) {
+        let dir = File::open(&name).and_then(|dir| {
+            if bu_mount::device(dir.metadata()?.dev()) == dev {
+                return Ok(dir);
+            }
+            Err(io::Error::other("Another filesystem is mounted over it"))
+        });
+        if dir.is_ok() {
+            return Some((name, dir));
+        }
+        first.get_or_insert((name, dir));
+    }
+    first
 }
 
 /// Where a device, or the loop device over an image file, is mounted.
-pub fn mount_point(path: &Path) -> Option<OsString> {
+pub fn mount_point(path: &Path) -> Option<(OsString, io::Result<File>)> {
     let meta = fs::metadata(path).ok()?;
     if is_device(meta.file_type()) {
-        return mounted_on(bu_mount::device(meta.rdev()));
+        return reached(bu_mount::device(meta.rdev()));
     }
     let over = if meta.is_file() {
         loops_over(&meta)
     } else {
         Vec::new()
     };
-    over.into_iter().find_map(|over| mounted_on(over.whole))
+    over.into_iter().find_map(|over| reached(over.whole))
 }
 
 fn swapped(dev: Number) -> bool {

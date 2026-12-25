@@ -303,6 +303,14 @@ impl Volume<'_> {
         Blocks::new(self.disk.first, self.disk.per, self.disk.count)
     }
     fn resize(&mut self, mut order: Order, out: &mut dyn Write) -> Result<()> {
+        // e2fsck would look at these again, and with new checksums it would not.
+        let wrong = |group: Group| group.expected.is_some_and(|sum| sum != group.sum);
+        let list = self.disk.compat() & RESIZE != 0;
+        if (0..self.count()).any(|g| wrong(self.group(g)))
+            || list && (self.inodes() < ROOM || self.places_of_room().is_empty())
+        {
+            return Err(DAMAGED.into());
+        }
         let mut new = reshaped(&self.disk, order.blocks)?;
         if let Some(stride) = order.stride {
             put(&mut new.sb, 0x164, stride);
@@ -870,7 +878,8 @@ impl Volume<'_> {
             }
             let was = self.group(g);
             if g < before && was.inode_map != places[1] && !was.says(INODES_UNUSED) {
-                let map = self.block(was.inode_map)?;
+                // The old place can be past the end of the new volume.
+                let map = read(self.f, was.inode_map * size, size)?;
                 self.stage(places[1], map);
             }
             self.describe(g, |d| {
@@ -1067,7 +1076,7 @@ fn occupied(disk: &Disk, plan: &Plan) -> Result<(Blocks, Vec<[usize; 3]>)> {
             // On an array the bitmaps come after the inodes, in another place for each
             // disk.
             let (table, maps) = (start, start + disk.table);
-            let maps = maps + stride * g % (span.end - maps - 1).max(1);
+            let maps = maps + stride * g % span.end.saturating_sub(maps + 1).max(1);
             [maps, maps + 1, table]
         });
         let [block_map, inode_map, table] = places;

@@ -115,7 +115,11 @@ impl Disk {
             return Err(CORRUPT.into());
         }
         disk.held = disk.blocks;
-        let given = read(f, place(0) + size, disk.count * disk.desc)?;
+        let (from, len) = (place(0) + size, disk.count * disk.desc);
+        if f.metadata()?.is_file() && from + len > bu_probe::size(f)? as usize {
+            return Err(io::ErrorKind::UnexpectedEof.into());
+        }
+        let given = read(f, from, len)?;
         for (g, bytes) in given.chunks_exact(disk.desc).enumerate() {
             let table = disk.described(g, bytes).table;
             let from = tables / size + g * disk.table;
@@ -151,8 +155,10 @@ impl Disk {
             0xe24d_4d50 => Some("MMP: e2fsck being run"),
             0xe24d_4d50.. => Some("MMP: undergoing an unknown operation"),
             _ => {
-                // The original waits as long, at least 11 seconds.
-                let pause = word(&self.sb, 0x166).max(word(&block, 112)).max(5);
+                // The original waits as long, at least 11 seconds. The manual pages
+                // allow intervals up to 300, and more is not believed.
+                let pause = word(&self.sb, 0x166).max(word(&block, 112));
+                let pause = pause.clamp(5, 300);
                 let pause = (2 * pause + 1).min(pause + 60);
                 std::thread::sleep(std::time::Duration::from_secs(pause as u64));
                 let next = self.protector(f, at).map_err(|why| failed(&why, 2))?;
