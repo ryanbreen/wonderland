@@ -58,10 +58,11 @@ to number entries in start order.
 Use x for details, h for help, u to export the staged layout to a new
 sfdisk script, W to save, and q to exit.
 .SH LIMITS
-Supported labels are four-slot DOS and mirrored GPT with 128 entries.
-Script import is unavailable. Logical DOS partitions are shown, but not made or
-changed: a table that has them, or a boot record for them that is damaged, is
-refused by every command that edits. So is a DOS table that hides a GPT, as a
-damaged protective one does. Use \-z to begin with a new table.
+Supported labels are DOS and GPT with 128 entries. Script import is unavailable.
+A partition on a free row inside an extended one is a logical one, and one on
+another row is a primary one. The extended partition can't become smaller than its
+logical ones need. A DOS table whose boot record for a logical partition is
+damaged is refused by every command that edits. So is a DOS table that hides a GPT,
+as a damaged protective one does. Use \-z to begin with a new table.
 .SH SEE ALSO
 fdisk(8), sfdisk(8)

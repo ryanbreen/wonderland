@@ -1,6 +1,7 @@
 //! Log rotation as logrotate(8) does it: numbered or dated archives, scripts, and the
 //! version 2 state file.
 use super::{Timestamp, Zone};
+use bu_acl::Acl;
 use bu_sys::accounts::Table;
 use std::{
     collections::BTreeMap,
@@ -106,15 +107,66 @@ fn joined(path: &Path, tail: &[u8]) -> PathBuf {
     s.push(OsStr::from_bytes(tail));
     s.into()
 }
+/// Whether the file system, or the host, keeps no access control lists.
+fn listless(e: &io::Error) -> bool {
+    // Std has no kind for ENOTSUP of macOS, which differs from EOPNOTSUPP.
+    #[cfg(target_os = "macos")]
+    if e.raw_os_error() == Some(bu_sys::errno::ENOTSUP) {
+        return true;
+    }
+    e.kind() == io::ErrorKind::Unsupported
+}
+/// The access control list (acl(5)) of a file, or `None` where the mode says it all.
+fn list(value: io::Result<Option<Vec<u8>>>) -> io::Result<Option<Acl>> {
+    match value {
+        Ok(Some(value)) => Acl::decode(&value).ok_or_else(invalid).map(Some),
+        Ok(None) => Ok(None),
+        Err(e) if listless(&e) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+/// What a new file allows.
+enum Access<'a> {
+    /// The mode of the configuration. A default list of the folder stays with it.
+    Mode(u32),
+    /// The mode and the list of another file.
+    Like(u32, Option<&'a Acl>),
+}
+/// Give an open file the mode and the list of another one. A file system without lists
+/// keeps the mode alone, and then the group gets only what the list gave it: the mode
+/// of a file with a list shows the mask in the place of the group.
+fn allow(file: &File, access: &Access<'_>) -> io::Result<()> {
+    let set = |mode| file.set_permissions(fs::Permissions::from_mode(mode));
+    let known = |done: io::Result<()>| match done {
+        Err(e) if listless(&e) => Ok(false),
+        done => done.map(|()| true),
+    };
+    match access {
+        Access::Mode(mode) => set(*mode),
+        Access::Like(mode, None) => {
+            known(bu_sys::acl::remove_open(file, false))?;
+            set(*mode)
+        }
+        Access::Like(mode, Some(acl)) => {
+            let group = acl.get(bu_acl::GROUP_OBJ, bu_acl::UNDEFINED);
+            let group = group.map_or(0, |e| e.perm) & acl.mask().unwrap_or(7);
+            set(mode & !0o070)?;
+            if known(bu_sys::acl::set_open(file, false, &acl.encode()))? {
+                return Ok(());
+            }
+            set(mode & !0o070 | u32::from(group & 7) << 3)
+        }
+    }
+}
 /// A new file that nobody else can open before it has its owner and its mode.
-fn create_as(path: &Path, uid: u32, gid: u32, mode: u32) -> io::Result<File> {
+fn create_as(path: &Path, uid: u32, gid: u32, access: &Access<'_>) -> io::Result<File> {
     let file = safe().create_new(true).write(true).mode(0o600).open(path)?;
     let set = || {
         let made = file.metadata()?;
         if (made.uid(), made.gid()) != (uid, gid) {
             std::os::unix::fs::fchown(&file, Some(uid), Some(gid))?;
         }
-        file.set_permissions(fs::Permissions::from_mode(mode))
+        allow(&file, access)
     };
     if let Err(e) = set() {
         fs::remove_file(path)?;
@@ -122,8 +174,11 @@ fn create_as(path: &Path, uid: u32, gid: u32, mode: u32) -> io::Result<File> {
     }
     Ok(file)
 }
-fn create_like(path: &Path, m: &fs::Metadata) -> io::Result<File> {
-    create_as(path, m.uid(), m.gid(), m.mode() & 0o7777)
+fn create_like(path: &Path, from: &File) -> io::Result<File> {
+    let m = from.metadata()?;
+    let acl = list(bu_sys::acl::get_open(from, false))?;
+    let access = Access::Like(m.mode() & 0o7777, acl.as_ref());
+    create_as(path, m.uid(), m.gid(), &access)
 }
 
 const HEADER: &[u8] = b"logrotate state -- version 2";
@@ -814,7 +869,7 @@ impl Runner<'_> {
                 if !rule.links {
                     regular(&src)?;
                 }
-                let mut out = create_like(to, &src.metadata()?)?;
+                let mut out = create_like(to, &src)?;
                 if let Err(e) = io::copy(&mut src, &mut out).and_then(|_| out.sync_all()) {
                     fs::remove_file(to)?;
                     return Err(e);
@@ -885,6 +940,22 @@ impl Runner<'_> {
             log.moved = true;
             return Ok(());
         }
+        // The new log is as open as the old one, unless the configuration says how.
+        let keeps = rule.create.as_ref().is_some_and(|o| o.mode.is_none());
+        let acl = if keeps && !self.opts.debug {
+            match list(bu_sys::acl::get(&log.path, false, false)) {
+                Ok(acl) => acl,
+                Err(e) => {
+                    return self.report.fail(&format!(
+                        "cannot read the access control list of {}: {}",
+                        log.path.display(),
+                        why(&e)
+                    ))
+                }
+            }
+        } else {
+            None
+        };
         let to = if rule.rename_copy {
             Self::holding(log)
         } else {
@@ -927,7 +998,11 @@ impl Runner<'_> {
             log.path.display()
         ));
         if !self.opts.debug {
-            match create_as(&log.path, uid, gid, mode) {
+            let access = match o.mode {
+                Some(mode) => Access::Mode(mode),
+                None => Access::Like(mode, acl.as_ref()),
+            };
+            match create_as(&log.path, uid, gid, &access) {
                 // The program that writes the log has made its own.
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => (),
                 Err(e) => {
@@ -960,7 +1035,9 @@ impl Runner<'_> {
             newest = joined(&newest, &rule.compress_suffix);
         }
         if rule.mail_first && rule.mail.is_some() {
-            self.mail(&newest, rule)?;
+            // A compressed archive goes by the name of the log, as in the reference.
+            let packed = newest != log.archive;
+            self.mail(&newest, if packed { &log.path } else { &newest }, rule)?;
         }
         let mut result = Ok(());
         for old in &log.dispose {
@@ -1016,7 +1093,7 @@ impl Runner<'_> {
         };
         let name = joined(path, &rule.compress_suffix);
         self.clear(&name)?;
-        let mut out = match create_like(&name, &meta) {
+        let mut out = match create_like(&name, &input) {
             Ok(f) => f,
             Err(e) => {
                 return self.report.fail(&format!(
@@ -1089,7 +1166,7 @@ impl Runner<'_> {
         }
         self.delete(path, rule)
     }
-    fn mail(&mut self, path: &Path, rule: &Rule) -> Step {
+    fn mail(&mut self, path: &Path, subject: &Path, rule: &Rule) -> Step {
         let Some(to) = rule.mail.as_deref() else {
             return Ok(());
         };
@@ -1137,7 +1214,7 @@ impl Runner<'_> {
         }
         let mut cmd = Command::new(self.opts.mail);
         cmd.arg("-s")
-            .arg(path)
+            .arg(subject)
             .arg(OsStr::from_bytes(to))
             .stdin(Stdio::piped())
             .stdout(Stdio::null());
@@ -1167,7 +1244,7 @@ impl Runner<'_> {
         let rule = &set.rule;
         let shown = path.display();
         if rule.mail.is_some() && !rule.mail_first {
-            self.mail(path, rule)?;
+            self.mail(path, path, rule)?;
         }
         self.report.tell(&format!("removing old log {shown}"));
         if let Some(text) = &rule.scripts.remove {
@@ -1434,7 +1511,12 @@ impl Runner<'_> {
                 Ok(m) if m.is_file() => fs::remove_file(&temporary)?,
                 _ => (),
             }
-            let mut f = create_as(&temporary, meta.uid(), meta.gid(), meta.mode() & 0o7770)?;
+            let mut f = create_as(
+                &temporary,
+                meta.uid(),
+                meta.gid(),
+                &Access::Mode(meta.mode() & 0o7770),
+            )?;
             f.write_all(&state_bytes(state))?;
             f.sync_all()?;
             if unknown {
@@ -1459,20 +1541,60 @@ impl Runner<'_> {
     }
 }
 /// The file of --log, which scripts get as descriptor 3 unless the caller has
-/// something of its own open there.
+/// something of its own open there. It can be /dev/stdout or another link, as after `>` in
+/// a shell. But where another account can change what the name stands for, it has to be a
+/// plain file with one name, or that account could have any file of root emptied.
 fn log_file(path: &OsStr) -> io::Result<File> {
-    let file = safe()
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .mode(0o600)
-        .open(path)?;
-    regular(&file)?;
-    file.set_len(0)?;
+    let mut path = PathBuf::from(path);
+    let mut links = 0;
+    let file = loop {
+        let mut options = OpenOptions::new();
+        options.write(true).create(true).mode(0o644);
+        let folder = path.parent().filter(|p| !p.as_os_str().is_empty());
+        let folder = folder.unwrap_or(Path::new(".")).canonicalize()?;
+        if !own_folder(&folder)? {
+            if fs::symlink_metadata(&path).is_ok_and(|m| m.is_symlink()) {
+                let text = "a link in a folder that another account can change";
+                return Err(io::Error::other(text));
+            }
+            let flags = bu_sys::OpenFlags::NOFOLLOW | bu_sys::OpenFlags::NONBLOCK;
+            let file = options
+                .truncate(false)
+                .custom_flags(flags as i32)
+                .open(&path)?;
+            regular(&file)?;
+            file.set_len(0)?;
+            break file;
+        }
+        match fs::read_link(&path) {
+            // A link of proc(5) is an open file, and its text need not be a path.
+            Ok(target) if !folder.starts_with("/proc") => path = folder.join(target),
+            _ => break options.truncate(true).open(&path)?,
+        }
+        links += 1;
+        if links > 40 {
+            return Err(io::Error::other("too many levels of symbolic links"));
+        }
+    };
     if file.as_raw_fd() == 3 {
         bu_sys::launch::inherit(3, false)?;
     }
     Ok(file)
+}
+/// Whether only root and the caller can change the names in a folder, whose path has no
+/// links, and lead that path elsewhere.
+fn own_folder(folder: &Path) -> io::Result<bool> {
+    let caller = bu_sys::user_ids().1;
+    for (at, folder) in folder.ancestors().enumerate() {
+        let m = fs::metadata(folder)?;
+        let others = m.mode() & 0o002 != 0 || m.mode() & 0o020 != 0 && m.gid() != 0;
+        // In a sticky folder nobody moves the names of others, but anybody can add some.
+        let kept = !others || at > 0 && m.mode() & 0o1000 != 0;
+        if !kept || ![0, caller].contains(&m.uid()) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 impl Options<'_> {
     /// Rotate what is due. The result is the exit status.
@@ -1756,6 +1878,112 @@ mod tests {
             }
             // The hour can change between the two, but the order stays.
             assert_eq!(saved(), ["first", "second"]);
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    /// `ln -s SUBJECT ADDRESS` keeps what the command of --mail got.
+    #[test]
+    fn a_compressed_archive_is_mailed_under_the_name_of_the_log() {
+        let root = folder("subject");
+        let (log, config, state) = (root.join("log"), root.join("config"), root.join("state"));
+        let sent = root.join("sent");
+        let mut opts = options(&state);
+        (opts.force, opts.mail) = (true, OsStr::new("ln"));
+        for (more, name) in [("compress", "log"), ("", "log.1")] {
+            fs::write(&log, "new").unwrap();
+            let (log, sent) = (log.display(), sent.display());
+            let text = format!("\"{log}\" {{\nrotate 1\nmail {sent}\nmailfirst\n{more}\n}}\n");
+            fs::write(&config, text).unwrap();
+            assert_eq!(opts.execute(&[config.as_os_str()]), 0);
+            let sent = root.join("sent");
+            assert_eq!(fs::read_link(&sent).unwrap(), root.join(name));
+            fs::remove_file(sent).unwrap();
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    /// Everybody may read the file of --log, less the umask, and a link leads to one.
+    #[test]
+    fn the_file_of_log_is_for_all_to_read() {
+        let root = folder("logged");
+        let (file, link) = (root.join("file"), root.join("link"));
+        std::os::unix::fs::symlink("file", &link).unwrap();
+        fs::write(root.join("other"), "").unwrap();
+        let mode = |name: &str| fs::metadata(root.join(name)).unwrap().mode() & 0o777;
+        log_file(link.as_os_str()).unwrap().write_all(b"old").unwrap();
+        assert_eq!(mode("file"), mode("other") & 0o644);
+        log_file(file.as_os_str()).unwrap();
+        assert_eq!(fs::read(&link).unwrap(), b"");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    /// Another account can put a link into this folder, and the file it leads to stays.
+    #[test]
+    fn the_file_of_log_is_no_link_of_another_account() {
+        let root = folder("foreign");
+        let shared = root.join("shared");
+        fs::create_dir(&shared).unwrap();
+        let (kept, log) = (root.join("kept"), shared.join("log"));
+        fs::write(&kept, "text").unwrap();
+        for mode in [0o777, 0o1777] {
+            fs::set_permissions(&shared, fs::Permissions::from_mode(mode)).unwrap();
+            std::os::unix::fs::symlink(&kept, &log).unwrap();
+            // A link of ours that leads to theirs is no better.
+            let ours = root.join("ours");
+            std::os::unix::fs::symlink("shared/log", &ours).unwrap();
+            assert!(log_file(log.as_os_str()).is_err());
+            assert!(log_file(ours.as_os_str()).is_err());
+            fs::remove_file(&log).unwrap();
+            fs::hard_link(&kept, &log).unwrap();
+            assert!(log_file(log.as_os_str()).is_err());
+            assert_eq!(fs::read(&kept).unwrap(), b"text");
+            fs::remove_file(&log).unwrap();
+            log_file(ours.as_os_str()).unwrap();
+            assert!(log.is_file());
+            fs::remove_file(&log).unwrap();
+            fs::remove_file(ours).unwrap();
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    /// The new log, the copy, and the compressed archive have the list of the log, as with
+    /// logrotate 3.22.0. A mode in the configuration has none of it.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn access_lists_follow_the_log() {
+        use bu_acl::{Entry, GROUP_OBJ, MASK, OTHER, UNDEFINED, USER, USER_OBJ};
+        let root = folder("lists");
+        let (log, config) = (root.join("log"), root.join("config"));
+        let state = root.join("state");
+        let of = |path: &Path| list(bu_sys::acl::get(path, false, false)).unwrap();
+        let mode = |path: &Path| fs::metadata(path).unwrap().mode() & 0o777;
+        let entry = |tag, perm| Entry::new(tag, if tag == USER { 1 } else { UNDEFINED }, perm);
+        let acl = [(USER_OBJ, 6), (USER, 6), (GROUP_OBJ, 4), (MASK, 6), (OTHER, 0)];
+        let acl = Acl(acl.map(|(tag, perm)| entry(tag, perm)).to_vec());
+        let mut opts = options(&state);
+        opts.force = true;
+        for (lines, archive, kept) in [
+            ("create\ncompress", "log.1.gz", true),
+            ("copytruncate", "log.1", true),
+            ("renamecopy\ncreate", "log.1", true),
+            ("create 0600", "log.1", false),
+        ] {
+            fs::write(&log, "text").unwrap();
+            if let Err(e) = bu_sys::acl::set(&log, false, false, &acl.encode()) {
+                // A folder in memory may keep no lists.
+                assert!(listless(&e), "{e}");
+                break;
+            }
+            let text = format!("\"{}\" {{\nrotate 1\n{lines}\n}}\n", log.display());
+            fs::write(&config, text).unwrap();
+            assert_eq!(opts.execute(&[config.as_os_str()]), 0);
+            let archive = root.join(archive);
+            assert_eq!(of(&archive).as_ref(), Some(&acl), "{lines}");
+            assert_eq!(of(&log).as_ref(), kept.then_some(&acl), "{lines}");
+            assert_eq!(mode(&log), if kept { 0o660 } else { 0o600 }, "{lines}");
+            fs::remove_file(log.as_path()).unwrap();
+            fs::remove_file(archive).unwrap();
         }
         fs::remove_dir_all(root).unwrap();
     }

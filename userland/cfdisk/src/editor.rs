@@ -44,6 +44,14 @@ fn rows(t: &Table) -> Vec<Row> {
         next = next.max(p.start + p.size);
     }
     gap(&mut rows, next, t.last + 1);
+    // The free areas of an extended partition stand among the logical ones.
+    let free = sfdisk::logical_gaps(t).into_iter();
+    rows.extend(free.map(|(start, size)| Row {
+        slot: None,
+        start,
+        size,
+    }));
+    rows.sort_by_key(|row| row.start);
     rows
 }
 
@@ -217,8 +225,12 @@ impl Ui {
         }
         match key {
             b'n' if row.slot.is_none() => {
-                let slot = table.slots.iter().position(Option::is_none)
-                    .ok_or_else(|| Error::other("no free partition slots"))?;
+                let logical = table.extended().is_some_and(|(_, p)| (p.start..=p.last()).contains(&row.start));
+                let free = table.slots.iter().position(Option::is_none);
+                let slot = free.filter(|_| !logical);
+                if !logical && slot.is_none() {
+                    return Err(Error::other("no free partition slots"));
+                }
                 if let Some(input) = self.prompt(&format!("Partition size [{} bytes]: ", row.size * 512))? {
                     let size = sectors(&input, row.size)?;
                     if size > row.size {
@@ -228,7 +240,10 @@ impl Ui {
                         start: row.start, size, boot: false, kind: sfdisk::kind(table.gpt, "L")?,
                         uuid: bu_part::random()?, name: String::new(), attributes: 0, entry: None,
                     };
-                    replace(table, slot, part)?;
+                    match slot {
+                        Some(slot) => replace(table, slot, part)?,
+                        None => { table.add_logical(part)?; }
+                    }
                 }
             }
             b'b' | b'd' | b'r' | b't' => {
@@ -236,7 +251,7 @@ impl Ui {
                 let mut part = table.slots[slot].clone().unwrap();
                 match key {
                     b'd' => {
-                        table.slots[slot] = None;
+                        table.remove(slot);
                         return Ok("Deleted in memory");
                     }
                     b'b' if table.gpt => return Ok("Boot flags require a DOS label"),
@@ -255,7 +270,7 @@ impl Ui {
                 }
                 replace(table, slot, part)?;
             }
-            b's' => table.slots.sort_by_key(|p| p.as_ref().map_or(usize::MAX, |p| p.start)),
+            b's' => { table.reorder(); }
             b'u' => if let Some(name) = self.prompt("New script file: ")? {
                 super::dump(table, OsStr::from_bytes(&name))?;
                 return Ok("Script saved");

@@ -1,3 +1,5 @@
 D true
 D false
 D set -T
+D set +T
+D trap 'echo "D $BASH_COMMAND"' DEBUG

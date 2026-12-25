@@ -1,0 +1,2 @@
+The device contains 'gpt' signature and it may remain on the device. It is recommended to wipe the device with wipefs(8) or sfdisk --wipe, in order to avoid possible collisions.
+

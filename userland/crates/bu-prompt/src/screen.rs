@@ -431,7 +431,11 @@ impl Screen {
             if width >= self.shape.columns && self.cursor == (i, width) {
                 if row.wraps && i + 1 < rows.len() {
                     // The terminal goes to the next row only with more text.
-                    out.extend(b" \r");
+                    // Text of the row itself loses nothing where the prompt
+                    // did not start at the edge.
+                    if rows[i + 1].cells.is_empty() {
+                        out.extend(b" \r");
+                    }
                     self.made = self.made.max(i + 1);
                     self.cursor = (i + 1, 0);
                     touched = true;

@@ -31,6 +31,10 @@ history 4
 history -s 'added by' hand
 history 2
 history -p '!!:0' '!-1:$'
+HISTCONTROL=ignoreboth HISTIGNORE='secret*'
+history -s same; history -s same; history -s ' blank'; history -s secret word
+history 3
+HISTCONTROL= HISTIGNORE=
 history -d 99; echo $?
 history -d x; echo $?
 history x; echo $?

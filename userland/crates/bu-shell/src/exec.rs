@@ -28,7 +28,7 @@ use std::{
     borrow::Cow,
     ffi::{CString, OsStr},
     fs,
-    io::Read,
+    io::{Read, Write},
     os::{
         fd::{AsRawFd, IntoRawFd, OwnedFd},
         unix::ffi::OsStrExt,
@@ -643,6 +643,7 @@ impl Shell {
         // A `break` or `return` ends at the edge of the child.
         let _ = run(self);
         self.run_exit_trap();
+        self.close_ends(0);
         std::process::exit(self.status & 0xff)
     }
 
@@ -662,7 +663,9 @@ impl Shell {
             self.behind = false;
             return result;
         }
-        let job = if and_or.rest.is_empty() && !and_or.first.bang {
+        let first = &and_or.first;
+        let plain = and_or.rest.is_empty() && !first.bang && first.timed.is_none();
+        let job = if plain {
             self.launch_pipeline(&and_or.first, false)?
         } else {
             self.launch(1, item.text.clone(), false, &|shell, _| {
@@ -768,12 +771,14 @@ impl Shell {
                 return Ok(());
             }
             self.halted = false;
+            self.settles = starts;
             let watched = self.traps.pseudo && self.traps.has(ERR);
             let result = self.simple(simple, &command.redirects, tail);
             if self.ends.len() > ends {
                 self.close_ends(ends);
             }
-            if self.bash {
+            let left = self.halted && matches!(result, Err(Unwind::Exit));
+            if self.bash && !left {
                 self.alone();
             }
             result?;
@@ -795,7 +800,8 @@ impl Shell {
         result
     }
 
-    /// Run a compound command with its redirections.
+    /// Run a compound command with its redirections. In a process of its own
+    /// they stay, so that it does not hold what it had before them.
     #[inline(never)]
     fn redirected(&mut self, command: &Command, starts: bool) -> Flow {
         if self.in_subshell(command) && !starts {
@@ -808,13 +814,17 @@ impl Shell {
             self.line = self.line_of(command.line);
         }
         let result = match opened {
+            Ok(true) if starts => {
+                self.keep(scope);
+                self.compound(command, true, starts)
+            }
             Ok(true) if matches!(command.kind, Kind::Subshell(_)) => {
                 let outer = self.trace_scope.replace(scope);
-                let result = self.compound(command, false, starts);
+                let result = self.compound(command, false, false);
                 self.trace_scope = outer;
                 result
             }
-            Ok(true) => self.compound(command, false, starts),
+            Ok(true) => self.compound(command, false, false),
             Ok(false) => {
                 self.status = FAILURE.into();
                 self.check()
@@ -951,12 +961,12 @@ impl Shell {
 
     #[inline(never)]
     fn subshell(&mut self, command: &Command, list: &List, tail: bool, starts: bool) -> Flow {
-        if tail && !self.stays() {
-            self.traps.nest();
+        if starts || tail && !self.stays() {
+            self.traps.nest(self.bash);
             self.nested = true;
             self.subshells += 1;
             self.substitutes = false;
-            self.jobs.inherited = true;
+            self.jobs.nest(self.bash);
             self.loops = 0;
             return self.list(list, true).or(Err(Unwind::Exit));
         }
@@ -976,6 +986,7 @@ impl Shell {
                 shell.line = shell.line_of(command.line);
             }
             shell.nested = true;
+            shell.jobs.nest(shell.bash);
             shell.list(list, true)
         })?;
         let statuses = self.finish_foreground(job)?;
@@ -1069,10 +1080,15 @@ impl Shell {
             self.status = TROUBLE.into();
             return Err(Unwind::Abort);
         }
+        if self.bash && name.iter().any(|b| b"'\"\\$".contains(b)) {
+            self.check_name("", name);
+            self.status = 1;
+            return self.check();
+        }
         if self.functions.get(name).is_some_and(|f| f.readonly) {
             self.error_about(name, "readonly function");
             self.status = 1;
-            return Ok(());
+            return self.check();
         }
         let function = Function {
             body: body.clone(),
@@ -1673,12 +1689,22 @@ impl Shell {
         let trace = self.option(Opt::XTrace);
         let sign: &[u8] = if assignment.append { b"+=" } else { b"=" };
         match (&assignment.value, &assignment.subscript) {
-            (Assigned::Array { elements, source }, subscript) => {
-                if subscript.is_some() {
-                    let name = [&assignment.name[..], b"[...]"].concat();
-                    self.error_about(&name, "cannot assign list to array member");
-                    return Err(self.abort());
-                }
+            (
+                Assigned::Array {
+                    member: Some(member),
+                    ..
+                },
+                _,
+            ) => {
+                self.error_about(member, "cannot assign list to array member");
+                return Err(self.abort());
+            }
+            (
+                Assigned::Array {
+                    elements, source, ..
+                },
+                _,
+            ) => {
                 let name = self.follow(&assignment.name).0;
                 if trace {
                     self.trace(&[&assignment.name[..], sign, source].concat())?;
@@ -1785,9 +1811,22 @@ impl Shell {
             self.status = FAILURE.into();
             return if special { Err(Unwind::Abort) } else { Ok(()) };
         }
+        let settles = std::mem::take(&mut self.settles);
+        if settles {
+            if assignments.is_empty() {
+                self.keep(scope);
+            }
+            if matches!(run, Run::File) || words[0] == b"command" {
+                self.traps.passes = false;
+            } else if self.traps.passes {
+                self.traps.unmute();
+            }
+        }
         let assignments = if assignments.is_empty() {
             None
         } else {
+            // The trace of these goes to the standard error from before.
+            self.settles = settles;
             let calls = matches!(run, Run::Function(_));
             self.commands += u64::from(!calls);
             Some(Before {
@@ -1876,13 +1915,19 @@ impl Shell {
     ) -> Flow {
         if let Some(assignments) = assignments {
             let outer = self.trace_scope.replace(scope);
+            let settles = std::mem::take(&mut self.settles);
             let special = matches!(run, Run::Builtin(builtin) if builtin.special);
             self.for_program = matches!(run, Run::File);
+            let inner = std::mem::replace(&mut self.before, self.bash.then_some(scope));
             let result = self.assign_for(assignments, special);
+            self.before = inner;
             self.for_program = false;
             let result = result.and_then(|()| self.trace_command(words));
             self.trace_scope = outer;
             result?;
+            if settles {
+                self.keep(scope);
+            }
             self.given.lasts = special && !self.lenient();
         }
         self.outside &= matches!(run, Run::File);
@@ -1910,7 +1955,7 @@ impl Shell {
         if !ends {
             self.status = status;
         }
-        if self.jobs.warned > 0 && self.bash {
+        if self.interactive && self.bash {
             self.jobs.asks_again(&words[0]);
         }
         Ok(())
@@ -1925,6 +1970,8 @@ impl Shell {
         later: &[Redirect],
         tail: bool,
     ) -> Flow {
+        // The next `exit` asks about jobs again.
+        self.jobs.warned = 0;
         if self.restricted && words[0].contains(&b'/') {
             let reason = "restricted: cannot specify `/' in command names";
             self.error_about(&words[0], reason);
@@ -2123,9 +2170,10 @@ impl Shell {
                 shell.exchange_given(command);
                 // The process of a program is no subshell.
                 shell.subshells -= usize::from(stays) + usize::from(outside);
+                let ends = shell.ends.len();
                 let opened = shell.redirect(redirects);
-                // The redirections have opened the names.
-                shell.ends.retain(|end| !end.stays());
+                // The redirections have opened the names of theirs.
+                shell.ends.truncate(ends);
                 if !opened? {
                     shell.status = FAILURE.into();
                     return Ok(());
@@ -2257,6 +2305,9 @@ impl Shell {
         };
         let held = self.hand_over_names()?;
         let session = self.traps.enter(Session::default());
+        if self.traps.passes {
+            self.traps.unmute();
+        }
         self.traps.leave(true);
         self.restore_stack();
         let error = sys::execute(&own_path, &arguments, environment);
@@ -2267,7 +2318,9 @@ impl Shell {
         if error.raw_os_error() == Some(ENOEXEC) {
             return self.run_script(words, &path);
         }
-        drop(held);
+        if let Some(mut held) = held {
+            let _ = held.write_all(b"-");
+        }
         // A failed `exec` leaves the session running, as deep as it is.
         self.traps.enter(session);
         let _ = self.is_too_deep();
@@ -2304,7 +2357,7 @@ impl Shell {
             self.status = CANNOT_EXECUTE.into();
             return Ok(());
         }
-        self.traps.enter_child(false, &[]);
+        self.traps.enter_child(false, false, &[]);
         let mut shell = Shell::new(self.program, path.to_vec(), words[1..].to_vec());
         if self.bash {
             // A new shell does not keep a privilege that `-p` kept here.

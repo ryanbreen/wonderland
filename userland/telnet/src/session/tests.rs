@@ -87,6 +87,25 @@ fn ends_of_lines() {
     assert_eq!(mapped.receive(bytes).unwrap(), b"x\ry\r\nz\nw\nq");
 }
 
+/// A script waits for the answer to its line before it writes more.
+#[test]
+fn a_carriage_return_waits_only_if_its_end_is_not_certain() {
+    let mut session = session();
+    session.typed(b"a\r").unwrap();
+    assert_eq!(session.out, b"a");
+    session.typed(b"\nb\r").unwrap();
+    session.typed(b"c").unwrap();
+    assert_eq!(session.out, b"a\r\nb\r\0c");
+    session.out.clear();
+    session.toggles.newline = true;
+    session.typed(b"d\r").unwrap();
+    assert_eq!(session.out, b"d\r\n");
+    session.typed(b"\n\ne\r").unwrap();
+    session.typed(b"f").unwrap();
+    session.finish_keys();
+    assert_eq!(session.out, b"d\r\n\r\ne\r\nf");
+}
+
 #[test]
 fn an_interruption_hides_text_until_the_server_has_seen_it() {
     let mut session = session();
@@ -172,11 +191,11 @@ fn a_server_sets_the_mode_and_the_keys() {
 }
 
 #[test]
-fn a_mark_that_hurries_is_the_end_of_its_two_bytes() {
+fn a_mark_that_hurries_is_the_last_two_bytes() {
     let mut session = session();
     session.toggles.synch = true;
     session.out.extend(b"text");
     session.interrupt(IP).unwrap();
-    assert_eq!(session.urgent, [session.out.len()]);
+    assert_eq!(session.urgent, [session.out.len() - 2]);
     assert!(session.out.ends_with(&[IAC, DO, MARK, IAC, DM]));
 }

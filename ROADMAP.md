@@ -12,7 +12,7 @@ missing, and how to tell when each stage is done. It is a direction, not a sched
 Breenix has a compiler chain of its own, written in Rust, for x86-64 and ARM64. It
 lives in the Breenix repository, in
 [`toolchain/`](https://github.com/ryanbreen/breenix/tree/4d9c9730ebd4c2b20272523a70ba2f10139f2054/toolchain),
-under Breenix's license. None of it is in this repository yet.
+under the same two licenses as Wonderland. None of it is in this repository yet.
 
 | Tool | What it does | What it does not do |
 |---|---|---|

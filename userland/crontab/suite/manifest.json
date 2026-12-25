@@ -85,6 +85,14 @@
       "source": "gnu"
     },
     {
+      "id": "unsafe-mail",
+      "argv": [
+        "-n",
+        "-"
+      ],
+      "source": "gnu"
+    },
+    {
       "id": "no-newline",
       "argv": [
         "-n",

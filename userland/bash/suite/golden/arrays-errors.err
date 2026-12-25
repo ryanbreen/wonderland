@@ -8,3 +8,4 @@
 {prog}: line 5: m[${k,,}]: bad array subscript
 {prog}: line 5: m[${k:0:1}]: bad array subscript
 {prog}: line 5: ${f%/*}: ambiguous redirect
+{prog}: line 6: a[$x + 1]: cannot assign list to array member

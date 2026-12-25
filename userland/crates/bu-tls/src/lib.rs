@@ -10,7 +10,7 @@ use std::io::{self, Read, Write};
 use std::sync::Arc;
 
 use bu_cipher::{aes, chacha, ct_eq, dh, ec, edwards, gcm, hash, hmac, locked, mlkem, pads};
-use bu_cipher::{poly1305, random, x25519, x448};
+use bu_cipher::{random, x25519, x448};
 
 mod cbc;
 mod cert;

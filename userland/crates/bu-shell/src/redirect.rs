@@ -17,7 +17,7 @@ use bu_sys::{
 use std::{
     ffi::{CString, OsStr},
     fs::{self, File, OpenOptions},
-    io::{self, Read, Seek, Write},
+    io::{self, Seek, Write},
     os::{
         fd::{AsFd, AsRawFd, IntoRawFd, OwnedFd},
         unix::{ffi::OsStrExt, fs::FileTypeExt},
@@ -312,28 +312,40 @@ impl Shell {
 
     /// Before `exec`, leave the names of process substitutions to a process
     /// that removes them after the program. Until then the program has the
-    /// other end of its pipe, which is the result.
-    pub fn hand_over_names(&mut self) -> Flow<Option<OwnedFd>> {
+    /// other end of its pipe, which is the result. A byte from there says that
+    /// no program came, so that the names stay with the shell.
+    pub fn hand_over_names(&mut self) -> Flow<Option<File>> {
         if !self.ends.iter().any(Substitution::stays) {
             return Ok(None);
         }
         let (reader, writer) = self.pipe()?;
         let mut job = self.new_job(std::rc::Rc::default());
+        let shell = std::process::id();
         if let Fork::Child = self.spawn(Some((&mut job, false)))? {
-            drop(writer);
-            // Who reads what the program writes does not wait for this one.
-            (0..=2).for_each(sys::close);
-            let _ = File::from(reader).read_to_end(&mut Vec::new());
-            for end in &mut self.ends {
-                if let Substitution::Named(pipe) = end {
-                    pipe.adopt();
+            // Who reads what the program writes does not wait for this one, so
+            // nothing else stays open. No handle of a number closes it later,
+            // because the process ends here.
+            let _ = sys::replace(reader.as_raw_fd(), 0);
+            (1..3).for_each(sys::close);
+            let _ = bu_sys::accounts::session::close_from(3);
+            let answer = loop {
+                match sys::read(0, &mut [0]) {
+                    Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                    answer => break answer,
                 }
+            };
+            if matches!(answer, Ok(0)) {
+                for end in &mut self.ends {
+                    if let Substitution::Named(pipe) = end {
+                        pipe.adopt(shell);
+                    }
+                }
+                self.ends.clear();
             }
-            self.ends.clear();
             std::process::exit(0);
         }
         let _ = sys::replace(writer.as_raw_fd(), writer.as_raw_fd());
-        Ok(Some(writer))
+        Ok(Some(File::from(writer)))
     }
 
     fn report(&self, fd: i32, result: io::Result<()>) -> bool {

@@ -308,6 +308,11 @@ mail.example toggle crlf
 DEFAULT set escape ^P
         environ export LANG
 .fi
+.SH TEXT THAT NO LONGER MATTERS
+A server can mark a place in its text and hurry the mark, as it does when an
+interrupt ends a program. telnet drops the text ahead of the mark that it has not
+shown yet, and still acts on the options in it. On Breenix, whose sockets have no
+urgent data, such text shows.
 .SH ENVIRONMENT
 HOME has the file above, SHELL runs the command !, and TERM is the type of the
 terminal for the server. DISPLAY, PRINTER, and USER can go to the server.
@@ -315,9 +320,6 @@ terminal for the server. DISPLAY, PRINTER, and USER can go to the server.
 0 at the end of the session, whichever side ended it, 1 when HOST on the command
 line got no connection or an option is refused, and 64 after a wrong option.
 .SH LIMITS
-A server can mark a place in its text and hurry the mark, to say that nothing
-ahead of it matters. Text ahead of such a mark still shows here.
-.PP
 The old form of the option for variables (RFC 1408) is refused. The current one
 is RFC 1572.
 .PP

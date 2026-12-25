@@ -8,3 +8,9 @@ declare -- b
 declare -a c=([0]="1" [1]="2")
 declare -i d="3"
 declare -r e="5"
+declare -a x=()
+declare -a x=([0]="5" [1]="6")
+declare -a y=([1]="4")
+declare -A z=()
+declare -ax v=([0]="2")
+declare -a v=()
