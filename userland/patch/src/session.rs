@@ -612,6 +612,8 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
                 let last = line.last().is_some_and(|c| b"acdi/".contains(c));
                 line.first().is_some_and(u8::is_ascii_digit) && last
             });
+        // What is left of the file is nothing, whatever name the patch gives that.
+        let clears = !ed && (unified || context) && whole[1] && !offsets.is_empty();
         if !ed && !bare && offsets.is_empty() {
             cut_here()?;
             return Err(garbage(&s));
@@ -817,7 +819,8 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
             let best = candidates.iter().filter(there).min_by_key(|f| rank(f));
             // A patch that adds lines to nothing makes the file.
             let adds = (unified || context) && !ed && whole[0] && !candidates.is_empty();
-            found = best.is_some() || creating || dest_null || adds;
+            found =
+                best.is_some() || creating || dest_null || adds || clears && !candidates.is_empty();
             creating |= adds && best.is_none();
             let best = best.or_else(|| candidates.iter().min_by_key(|f| rank(f)));
             best.cloned().unwrap_or_default()
@@ -943,7 +946,7 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
             if exists {
                 source = contents(input)?.0;
             } else {
-                lost = !creating && !dest_null;
+                lost = !creating && !dest_null && !clears;
             }
         } else {
             match meta.and_then(|_| fs::read(input)) {
@@ -951,7 +954,9 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
                     exists = true;
                     source = bytes;
                 }
-                Err(e) if e.kind() == io::ErrorKind::NotFound => lost = !creating && !dest_null,
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                    lost = !creating && !dest_null && !clears
+                }
                 Err(e) => {
                     skipped = output.is_none() && s.refuses(input, read_only)?;
                     if !skipped {
@@ -974,12 +979,15 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
         let mut settled = skipped;
         let mut clash = false;
         let mut unsaved = false;
-        if !skipped && !ed && (occupied || dest_null && !exists && !creating) {
-            let (action, state) = if occupied && source.is_empty() {
+        let gone = !exists && !creating && (dest_null || clears);
+        let emptied = exists && source.is_empty() && clears;
+        if !skipped && !ed && (occupied || gone || emptied) {
+            let (action, state) = if exists && source.is_empty() {
                 ("empty out", "is already empty")
             } else if occupied {
                 ("create", "already exists")
             } else {
+                dest_null = true;
                 ("delete", "does not exist")
             };
             let turned = if opt.reverse { ", when reversed," } else { "" };
@@ -1101,13 +1109,19 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
             };
             let mut result = apply(opt)?;
             let every: Vec<_> = (1..=result.ranges.len()).collect();
-            if !settled && result.rejected.first() == Some(&1) && !has("force") {
+            // Both directions are tried with the least fuzz first, so a hunk that needs less
+            // of it in reverse was applied before.
+            let need = |found: &bu_diff::Partial| match found.rejected.first() {
+                Some(1) => usize::MAX,
+                _ => found.applied.hunks.first().map_or(0, |hunk| hunk.fuzz),
+            };
+            if !settled && need(&result) > 0 && !has("force") {
                 let reverse = PatchOptions {
                     reverse: !opt.reverse,
                     ..opt
                 };
                 let other = apply(reverse)?;
-                if other.rejected.first() != Some(&1) {
+                if need(&other) < need(&result) {
                     let lead: &[u8] = if opt.reverse {
                         b"Unreversed patch detected!  "
                     } else {

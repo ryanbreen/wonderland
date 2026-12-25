@@ -1,0 +1,6 @@
+The next patch would delete the file gone,
+which does not exist!  Assuming -R.
+patching file gone
+The next patch would empty out the file empty,
+which is already empty!  Assuming -R.
+patching file empty
