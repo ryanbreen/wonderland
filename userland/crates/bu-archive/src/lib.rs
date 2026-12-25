@@ -46,13 +46,20 @@ enum Format {
     Crc,
     Odc,
     Bin,
+    /// odc and bin as HP-UX writes them.
+    Hpodc,
+    Hpbin,
 }
 impl Format {
+    /// Whether cpio writes this format as members of tar.
+    fn is_tar(self) -> bool {
+        matches!(self, Self::Ustar | Self::V7)
+    }
     fn align(self) -> u64 {
         match self {
             Self::Newc | Self::Crc => 4,
-            Self::Odc => 1,
-            Self::Bin => 2,
+            Self::Odc | Self::Hpodc => 1,
+            Self::Bin | Self::Hpbin => 2,
             _ => 512,
         }
     }
@@ -216,10 +223,49 @@ struct Input<R> {
     header: u64,
     /// How far the stream was looked at to tell its format, for cpio's count of blocks.
     reach: u64,
+    /// What `peek` took from the stream, and how much of that has been read.
+    ahead: Vec<u8>,
+    used: usize,
+}
+impl<R> Input<R> {
+    fn new(inner: R) -> Self {
+        Self {
+            inner,
+            pos: 0,
+            header: 0,
+            reach: 0,
+            ahead: Vec::new(),
+            used: 0,
+        }
+    }
+}
+impl<R: Read> Input<R> {
+    /// The next bytes, which stay to be read: `n` or more, or all when there are fewer.
+    fn peek(&mut self, n: usize) -> Result<&[u8]> {
+        while self.ahead.len() - self.used < n {
+            self.ahead.drain(..self.used);
+            self.used = 0;
+            let mut chunk = [0; 4096];
+            match self.inner.read(&mut chunk) {
+                Ok(0) => break,
+                Ok(n) => self.ahead.extend_from_slice(&chunk[..n]),
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(&self.ahead[self.used..])
+    }
 }
 impl<R: Read> Read for Input<R> {
     fn read(&mut self, b: &mut [u8]) -> Result<usize> {
-        let n = self.inner.read(b)?;
+        let n = if self.used < self.ahead.len() {
+            let n = b.len().min(self.ahead.len() - self.used);
+            b[..n].copy_from_slice(&self.ahead[self.used..][..n]);
+            self.used += n;
+            n
+        } else {
+            self.inner.read(b)?
+        };
         self.pos += n as u64;
         Ok(n)
     }
@@ -286,18 +332,13 @@ fn read_archive(
     file: Option<&std::fs::File>,
 ) -> Result<ExitCode> {
     let is_tar = opts.tar;
-    let mut input = Input {
-        inner: io::BufReader::with_capacity(
-            opts.blocking.buffer(),
-            progress::Records {
-                inner: stream,
-                options: opts,
-            },
-        ),
-        pos: 0,
-        header: 0,
-        reach: 0,
-    };
+    let mut input = Input::new(io::BufReader::with_capacity(
+        opts.blocking.buffer(),
+        progress::Records {
+            inner: stream,
+            options: opts,
+        },
+    ));
     let res = match opts.op {
         _ if is_tar && (opts.op == b'd' || opts.verify) => tar::compare::run(opts, &mut input),
         tar::TEST_LABEL => tar::test_label(opts, &mut input),

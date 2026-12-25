@@ -14,7 +14,7 @@ mod keywords;
 pub(crate) mod metadata;
 pub(crate) mod sparse;
 pub(super) mod volume;
-mod write;
+pub(crate) mod write;
 pub(super) mod xattrs;
 pub use write::header;
 
@@ -22,8 +22,8 @@ pub use write::header;
 pub(super) const DELETE: u8 = 1;
 pub(super) const TEST_LABEL: u8 = 2;
 
-type Block = [u8; 512];
-fn field(b: &[u8]) -> &[u8] {
+pub(crate) type Block = [u8; 512];
+pub(crate) fn field(b: &[u8]) -> &[u8] {
     b.split(|&c| c == 0).next().unwrap_or_default()
 }
 fn value(b: &[u8]) -> Result<i64> {
@@ -45,15 +45,15 @@ fn value(b: &[u8]) -> Result<i64> {
         number(digits(s, 8)?)
     }
 }
-fn unsigned(b: &[u8]) -> Result<u64> {
+pub(crate) fn unsigned(b: &[u8]) -> Result<u64> {
     value(b)?.try_into().map_err(|_| bad("negative tar field"))
 }
-fn block(r: &mut impl Read) -> Result<Block> {
+pub(crate) fn block(r: &mut impl Read) -> Result<Block> {
     let mut h = [0; 512];
     r.read_exact(&mut h)?;
     Ok(h)
 }
-fn checksum(h: &Block) -> u64 {
+pub(crate) fn checksum(h: &Block) -> u64 {
     h[..148]
         .iter()
         .chain(&h[156..])
@@ -63,7 +63,7 @@ fn checksum(h: &Block) -> u64 {
 }
 // POSIX pax requires an unsigned sum. GNU tar's "Checksumming"
 // compatibility rule also reads historical signed-char checksums.
-pub(super) fn valid(h: &Block) -> bool {
+pub(crate) fn valid(h: &Block) -> bool {
     let Ok(stored) = unsigned(&h[148..156]) else {
         return false;
     };
@@ -78,7 +78,7 @@ pub(super) fn valid(h: &Block) -> bool {
     }
 }
 
-fn old_map(h: &Block, r: &mut impl Read) -> Result<Vec<(u64, u64)>> {
+pub(crate) fn old_map(h: &Block, r: &mut impl Read) -> Result<Vec<(u64, u64)>> {
     let mut map = vec![];
     let mut extension;
     let mut rows = &h[386..482];
@@ -115,8 +115,8 @@ pub struct Pax {
     volume_name: Option<Vec<u8>>,
     volume_size: Option<u64>,
     volume_offset: Option<u64>,
-    path: Option<Vec<u8>>,
-    link: Option<Vec<u8>>,
+    pub(crate) path: Option<Vec<u8>>,
+    pub(crate) link: Option<Vec<u8>>,
     uid: Option<u32>,
     gid: Option<u32>,
     user: Option<Vec<u8>>,
@@ -151,7 +151,7 @@ fn timestamp(s: &[u8]) -> Result<(i64, i64)> {
     Ok((sec.try_into().map_err(|_| bad("pax time overflow"))?, nano))
 }
 impl Pax {
-    fn parse(
+    pub(crate) fn parse(
         &mut self,
         mut b: &[u8],
         rules: Option<&keywords::Keywords>,
@@ -222,7 +222,7 @@ impl Pax {
         }
         Ok(())
     }
-    fn apply(self, e: &mut Entry, r: &mut impl Read) -> Result<()> {
+    pub(crate) fn apply(self, e: &mut Entry, r: &mut impl Read) -> Result<()> {
         if let Some(name) = self.path {
             e.name = name
         }
@@ -295,6 +295,48 @@ fn pax_map(r: &mut impl Read, size: &mut u64) -> Result<Vec<(u64, u64)>> {
         .ok_or_else(|| bad("invalid sparse size"))?;
     skip(r, extra)?;
     Ok(spans)
+}
+/// The member that a header describes, before other headers add to it.
+pub(crate) fn entry(h: &Block) -> Result<Entry> {
+    let mut name = field(&h[..100]).to_vec();
+    if &h[257..263] == b"ustar\0" && h[345] != 0 {
+        name = [field(&h[345..500]), b"/", &name].concat()
+    }
+    let flag = h[156];
+    let kind = match flag {
+        0 | b'0' if name.ends_with(b"/") => DIR,
+        b'2' => SYM,
+        b'3' => CHAR,
+        b'4' => BLOCK,
+        b'5' | b'D' => DIR,
+        b'6' => FIFO,
+        _ => FILE,
+    };
+    let size = unsigned(&h[124..136])?;
+    Ok(Entry {
+        tar_format: match &h[257..263] {
+            b"ustar " => "gnu",
+            b"ustar\0" => "ustar",
+            _ => "v7",
+        },
+        name,
+        mode: kind | (unsigned(&h[100..108])? as u32 & 0o7777),
+        uid: number(unsigned(&h[108..116])?)?,
+        gid: number(unsigned(&h[116..124])?)?,
+        user: field(&h[265..297]).to_vec(),
+        group: field(&h[297..329]).to_vec(),
+        mtime: (value(&h[136..148])?, 0),
+        hard: flag == b'1',
+        link: field(&h[157..257]).to_vec(),
+        rdev: if matches!(kind, CHAR | BLOCK) {
+            cpio::dev(unsigned(&h[329..337])?, unsigned(&h[337..345])?)
+        } else {
+            0
+        },
+        size,
+        stored: size,
+        ..Entry::default()
+    })
 }
 pub fn next(
     r: &mut Input<impl Read>,
@@ -448,48 +490,18 @@ fn scan(
         if !rules.local.is_empty() {
             local.parse(&rules.local, None, None)?;
         }
-        let mut name = field(&h[..100]).to_vec();
-        if &h[257..263] == b"ustar\0" && h[345] != 0 {
-            name = [field(&h[345..500]), b"/", &name].concat()
-        }
-        let kind = match flag {
-            0 | b'0' if name.ends_with(b"/") => DIR,
-            0 | b'0' | b'7' | b'1' | b'S' => FILE,
-            b'2' => SYM,
-            b'3' => CHAR,
-            b'4' => BLOCK,
-            b'5' | b'D' => DIR,
-            b'6' => FIFO,
-            _ => FILE,
-        };
         let mut e = Entry {
             has_xattrs: local.xattrs.is_some(),
             xattrs: local.xattrs.take().unwrap_or_default(),
             labels: std::mem::take(&mut local.labels),
-            tar_format: if local.extended {
-                "posix"
-            } else {
-                match &h[257..263] {
-                    b"ustar " => "gnu",
-                    b"ustar\0" => "ustar",
-                    _ => "v7",
-                }
-            },
             atime: local.atime,
             ctime: local.ctime,
             header_block: long_header.unwrap_or(r.pos / 512 - 1),
-            name,
-            mode: kind | (unsigned(&h[100..108])? as u32 & 0o7777),
-            uid: number(unsigned(&h[108..116])?)?,
-            gid: number(unsigned(&h[116..124])?)?,
-            user: field(&h[265..297]).to_vec(),
-            group: field(&h[297..329]).to_vec(),
-            mtime: (value(&h[136..148])?, 0),
-            hard: flag == b'1',
-            link: field(&h[157..257]).to_vec(),
-            stored: size,
-            ..Entry::default()
+            ..entry(&h)?
         };
+        if local.extended {
+            e.tar_format = "posix";
+        }
         if !matches!(flag, 0 | b'0'..=b'6' | b'D' | b'S') {
             e.letter = Some(flag);
         }
@@ -498,9 +510,6 @@ fn scan(
             if e.offset.checked_add(size).is_none() {
                 return Err(bad("invalid continuation"));
             }
-        }
-        if matches!(kind, CHAR | BLOCK) {
-            e.rdev = cpio::dev(unsigned(&h[329..337])?, unsigned(&h[337..345])?)
         }
         e.dumpdir = local.dumpdir.take();
         local.apply(&mut e, r)?;
@@ -526,7 +535,7 @@ fn scan(
             e.stored = 0;
         }
         if let Some(data) = &e.dumpdir {
-            if kind != DIR || e.spans.is_some() || e.stored != 0 {
+            if e.kind() != DIR || e.spans.is_some() || e.stored != 0 {
                 return Err(bad("invalid dumpdir member"));
             }
             dumpdir::validate(data)?;

@@ -249,7 +249,7 @@ fn interrupted_reply() {
     assert!(!answer(&mut input, &mut io::sink()).unwrap());
 }
 
-fn mode(e: &Entry) -> Vec<u8> {
+fn mode(e: &Entry, hard: bool) -> Vec<u8> {
     let mut s = b"----------".to_vec();
     s[0] = match e.kind() {
         DIR => b'd',
@@ -258,7 +258,7 @@ fn mode(e: &Entry) -> Vec<u8> {
         CHAR => b'c',
         FIFO => b'p',
         SOCKET => b's',
-        _ if e.hard => b'h',
+        _ if hard => b'h',
         _ => match e.letter {
             None => b'-',
             Some(b'M') => b'M',
@@ -311,6 +311,8 @@ pub(super) fn describe(
 ) -> Result<()> {
     o.block_number(block)?;
     let mut out = o.messages();
+    // A listing of cpio shows no hard links.
+    let hard = e.hard && o.tar;
     let detail = if o.op == b't' {
         o.verbose
     } else {
@@ -353,7 +355,7 @@ pub(super) fn describe(
         if volume {
             out.write_all(b"V---------")?;
         } else {
-            out.write_all(&mode(e))?;
+            out.write_all(&mode(e, hard))?;
         }
         if o.xattrs.enabled || o.labels.acls || o.labels.selinux {
             let xattr = if e.xattrs.is_empty() { b' ' } else { b'*' };
@@ -392,7 +394,7 @@ pub(super) fn describe(
             // A cpio record's size field holds a symbolic link's target,
             // which the reader moves into the entry's link.
             let size = match e.kind() {
-                SYM => e.link.len().to_string(),
+                SYM if e.tar_format.is_empty() => e.link.len().to_string(),
                 CHAR | BLOCK => {
                     let (major, minor) = cpio::parts(e.rdev);
                     format!("{major},{minor:4}")
@@ -414,8 +416,8 @@ pub(super) fn describe(
     if o.tar && e.kind() == DIR && !name.ends_with(b"/") {
         out.write_all(b"/")?;
     }
-    if detail && (e.kind() == SYM || e.hard) {
-        out.write_all(if e.hard { b" link to " } else { b" -> " })?;
+    if detail && (e.kind() == SYM || hard) {
+        out.write_all(if hard { b" link to " } else { b" -> " })?;
         out.write_all(&o.quoted(&e.link))?
     }
     match e.letter {

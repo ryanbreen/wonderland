@@ -21,6 +21,15 @@ impl Options {
     }
 }
 
+/// A name of a file with several, which waits until all of them are there.
+struct Waiting {
+    id: Identity,
+    /// The place of the name among those that waited.
+    turn: usize,
+    path: PathBuf,
+    entry: Entry,
+}
+
 struct Link {
     first: Vec<u8>,
     expected: u64,
@@ -39,7 +48,8 @@ pub(super) struct Writer<'a, W> {
     numbered: u64,
     links: BTreeMap<Identity, Link>,
     walk: ignore::Walk,
-    pending: BTreeMap<Identity, Vec<(PathBuf, Entry)>>,
+    pending: BTreeMap<Identity, Vec<Waiting>>,
+    waited: usize,
 }
 impl<W: Write> Writer<'_, W> {
     fn reject(&mut self, err: io::Error) -> Result<()> {
@@ -182,6 +192,11 @@ impl<W: Write> Writer<'_, W> {
                 self.out.write_all(data)?;
                 zeros(&mut self.out, pad(size, 512))?;
             }
+        } else if self.format.is_tar() {
+            match cpio::ustar::header(self.format, &e)? {
+                Some(head) => self.out.write_all(&head)?,
+                None => return Ok(false),
+            }
         } else {
             cpio::header(&mut self.out, self.format, &e)?
         }
@@ -225,7 +240,11 @@ impl<W: Write> Writer<'_, W> {
         if !self.o.tar {
             // A linked file was named when it was read, before its group was complete.
             if !original.is_empty() {
-                cpio::pass::done(self.o, &e, original)?;
+                let mut shown = original.to_vec();
+                if self.format.is_tar() && e.kind() == DIR && !shown.ends_with(b"/") {
+                    shown.push(b'/');
+                }
+                cpio::pass::done(self.o, &e, &shown)?;
             }
         }
         Ok(complete)
@@ -332,8 +351,11 @@ impl<W: Write> Writer<'_, W> {
                 archive_name = b".";
             }
         } else {
-            if self.o.cpio.relative && name.starts_with(b"/") {
+            if self.o.cpio.relative {
                 archive_name = &name[self.o.unrooted(name, false)?..];
+                if archive_name.is_empty() {
+                    archive_name = b".";
+                }
             }
             while let Some(rest) = archive_name.strip_prefix(b"./") {
                 let slashes = rest.iter().take_while(|&&c| c == b'/').count();
@@ -373,7 +395,8 @@ impl<W: Write> Writer<'_, W> {
             stored: size,
             ..Entry::default()
         };
-        let track_link = self.o.tar && !self.o.hard_dereference && kind == FILE && m.nlink() > 1;
+        let tar_members = self.o.tar || self.format.is_tar();
+        let track_link = tar_members && !self.o.hard_dereference && kind == FILE && m.nlink() > 1;
         if self.o.tar {
             self.o.metadata.apply(&mut e, self.o.numeric, &m)?;
             if kind == DIR && !e.name.ends_with(b"/") {
@@ -390,14 +413,25 @@ impl<W: Write> Writer<'_, W> {
                     self.o.unrooted(name, true)?;
                 }
             }
+        } else if tar_members {
+            if kind == DIR && !e.name.ends_with(b"/") {
+                e.name.push(b'/')
+            }
+            // A name too long for a link gets the data once more.
+            let first = self.links.get(&id).filter(|_| track_link);
+            if let Some(old) = first.filter(|old| old.first.len() <= 100) {
+                e.hard = true;
+                e.link = old.first.clone();
+                (e.size, e.stored) = (0, 0);
+            }
         } else {
             // cpio(5) limits old device and inode identities to a word
             // (binary) or six octal digits (odc).
             if self.o.ignore_dev {
                 e.id.0 = 0
-            } else if self.format == Format::Bin {
+            } else if matches!(self.format, Format::Bin | Format::Hpbin) {
                 e.id.0 &= 0xffff
-            } else if self.format == Format::Odc {
+            } else if matches!(self.format, Format::Odc | Format::Hpodc) {
                 e.id.0 &= 0o777777
             }
             if self.o.renumber {
@@ -418,8 +452,8 @@ impl<W: Write> Writer<'_, W> {
                 };
             } else {
                 e.id.1 &= match self.format {
-                    Format::Bin => 65535,
-                    Format::Odc => 0o777777,
+                    Format::Bin | Format::Hpbin => 65535,
+                    Format::Odc | Format::Hpodc => 0o777777,
                     _ => u32::MAX as u64,
                 };
             }
@@ -429,12 +463,24 @@ impl<W: Write> Writer<'_, W> {
                     return self.refuse(name, "open", err);
                 }
                 cpio::pass::done(self.o, &e, name)?;
+                let turn = self.waited;
+                self.waited += 1;
                 let group = self.pending.entry(id).or_default();
-                group.push((p, e));
-                if group.len() as u64 == m.nlink() {
-                    self.group(id)?
+                let last = Waiting {
+                    id,
+                    turn,
+                    path: p,
+                    entry: e,
+                };
+                if (group.len() as u64 + 1) < m.nlink() {
+                    group.push(last);
+                    return Ok(());
                 }
-                return Ok(());
+                // The reference writes the names that waited from the last to the first.
+                let mut group = self.pending.remove(&id).unwrap_or_default();
+                group.reverse();
+                group.push(last);
+                return self.group(group);
             }
         }
         if kind == SYM {
@@ -470,7 +516,6 @@ impl<W: Write> Writer<'_, W> {
         // The time of a folder says only that its entries changed.
         let archived = m.is_dir() && self.previous.holds(&e.name);
         if !edit_dir && !archived && self.previous.older(&e.name, &m) {
-
             // Read the target, but remove only the directory entry originally named.
             let link = if self.o.dereference && self.o.metadata.remove {
                 Some(fs::symlink_metadata(&p)?)
@@ -551,13 +596,13 @@ impl<W: Write> Writer<'_, W> {
         }
         Ok(())
     }
-    fn group(&mut self, id: Identity) -> Result<()> {
-        let items = self.pending.remove(&id).unwrap_or_default();
-        let count = items.len();
-        for (i, (path, mut entry)) in items.into_iter().enumerate() {
-            if i + 1 < count {
-                entry.size = 0;
-                entry.stored = 0
+    /// Write names of files with several. The last name of each file has its data.
+    fn group(&mut self, items: Vec<Waiting>) -> Result<()> {
+        let last: BTreeMap<_, _> = items.iter().map(|item| (item.id, item.turn)).collect();
+        for item in items {
+            let (path, mut entry) = (item.path, item.entry);
+            if last.get(&item.id) != Some(&item.turn) {
+                (entry.size, entry.stored) = (0, 0);
             }
             let name = entry.name.clone();
             if let Err(err) = self.write(&path, entry, &[]) {
@@ -664,6 +709,7 @@ pub(super) fn archive(
         links: BTreeMap::new(),
         walk: ignore::Walk::default(),
         pending: BTreeMap::new(),
+        waited: 0,
     };
     if o.tar && pos == 0 && (o.volume.label.is_some() || format == Format::Pax) {
         tar::volume::header(&mut writer.out, o, 1, None)?;
@@ -697,9 +743,10 @@ pub(super) fn archive(
             }
         }
     }
-    while let Some(&id) = writer.pending.keys().next() {
-        writer.group(id)?
-    }
+    let pending = std::mem::take(&mut writer.pending);
+    let mut waiting: Vec<_> = pending.into_values().flatten().collect();
+    waiting.sort_unstable_by_key(|item| std::cmp::Reverse(item.turn));
+    writer.group(waiting)?;
     if o.check_links {
         for link in writer
             .links
@@ -757,6 +804,7 @@ fn one_file_system_keeps_mount_point_without_children() -> Result<()> {
         links: BTreeMap::new(),
         walk: ignore::Walk::default(),
         pending: BTreeMap::new(),
+        waited: 0,
     };
     let mut stack = Vec::new();
     writer.member(&root, root.name(), Some(dev ^ 1), &mut stack, None)?;

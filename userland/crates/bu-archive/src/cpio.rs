@@ -5,6 +5,7 @@
 use super::*;
 pub mod options;
 pub mod pass;
+pub mod ustar;
 
 const END: &[u8] = b"TRAILER!!!";
 const MAGIC: u16 = 0o70707;
@@ -66,6 +67,15 @@ pub fn parts(dev: u64) -> (u64, u64) {
     ((dev >> 8) & 4095, dev & 255 | ((dev >> 12) & !255))
 }
 
+/// A device number as the odc and bin formats hold it: the number that Linux has.
+fn packed(rdev: u64) -> u64 {
+    let (major, minor) = parts(rdev);
+    major << 8 | minor & 255 | (minor & !255) << 12
+}
+fn unpacked(rdev: u64) -> u64 {
+    dev(rdev >> 8 & 4095, rdev & 255 | rdev >> 12 & !255)
+}
+
 pub fn sum(mut r: impl Read) -> Result<u32> {
     let mut sum = 0u32;
     let mut buf = [0; 16384];
@@ -85,32 +95,57 @@ pub fn next(r: &mut Input<impl Read>, format: &mut Option<Format>) -> Result<Opt
     use Format::*;
     let mut h = [0; 110];
     let unknown = format.is_none();
-    let short = |e: io::Error| match e.kind() {
-        io::ErrorKind::UnexpectedEof if unknown => bad("premature end of archive"),
-        _ => e,
-    };
-    r.read_exact(&mut h[..6]).map_err(short)?;
+    // HP-UX only stores devices differently, and either tar format reads the other.
+    let expected = format.map(|f| match f {
+        Hpodc => Odc,
+        Hpbin => Bin,
+        Ustar => V7,
+        f => f,
+    });
     // The first member settles the format, unless -H did. What is no
     // header of that format is junk, and the next header may start at
     // any byte (skips-junk captures).
     let mut junk = 0u64;
     let f = loop {
-        let found = match &h[..6] {
+        let start = r.peek(6)?;
+        if start.len() < 6 {
+            return Err(if unknown {
+                bad("premature end of archive")
+            } else {
+                io::ErrorKind::UnexpectedEof.into()
+            });
+        }
+        let found = match &start[..6] {
             b"070701" => Some(Newc),
             b"070702" => Some(Crc),
             b"070707" => Some(Odc),
-            _ if h[..2] == MAGIC.to_le_bytes() || h[..2] == MAGIC.to_be_bytes() => Some(Bin),
+            _ if start[..2] == MAGIC.to_le_bytes() || start[..2] == MAGIC.to_be_bytes() => {
+                Some(Bin)
+            }
             _ => None,
         };
         match found {
-            Some(f) if format.is_none_or(|old| old == f) => break f,
+            Some(f) if expected.is_none_or(|old| old == f) => break f,
             _ => {}
         }
-        h.copy_within(1..6, 0);
-        r.read_exact(&mut h[5..6]).map_err(short)?;
+        let tar = expected.is_none_or(|old| old == V7);
+        if let Some(h) = r.peek(if tar { 512 } else { 0 })?.first_chunk::<512>() {
+            if !unknown && junk == 0 && *h == [0; 512] {
+                r.header = r.pos;
+                skip(r, 512)?;
+                return Ok(None);
+            }
+            if tar && tar::valid(h) {
+                break if h[257..262] == *b"ustar" { Ustar } else { V7 };
+            }
+            if tar && !unknown && junk == 0 {
+                eprintln!("cpio: invalid header: checksum error");
+            }
+        }
+        skip(r, 1)?;
         junk += 1;
     };
-    r.header = r.pos - 6;
+    r.header = r.pos;
     if junk != 0 {
         let s = if junk == 1 { "" } else { "s" };
         eprintln!("cpio: warning: skipped {junk} byte{s} of junk");
@@ -119,13 +154,16 @@ pub fn next(r: &mut Input<impl Read>, format: &mut Option<Format>) -> Result<Opt
         // A tar archive would show itself in this many bytes.
         r.reach = junk + 512;
     }
-    *format = Some(f);
+    format.get_or_insert(f);
+    if f.is_tar() {
+        return ustar::member(r).map(Some);
+    }
     let len = match f {
         Bin => 26,
         Odc => 76,
         _ => 110,
     };
-    r.read_exact(&mut h[6..len])?;
+    r.read_exact(&mut h[..len])?;
     let mut e = Entry::default();
     let namesize;
     if matches!(f, Newc | Crc) {
@@ -189,6 +227,11 @@ pub fn next(r: &mut Input<impl Read>, format: &mut Option<Format>) -> Result<Opt
         e.mtime.0 = a[7] as i64;
         namesize = a[8];
         e.size = a[9];
+        // HP-UX has the device number where the size is, and says so here.
+        if matches!(e.kind(), CHAR | BLOCK) && e.rdev == 1 && e.size != 0 {
+            (e.rdev, e.size) = (e.size, 0);
+        }
+        e.rdev = unpacked(e.rdev);
     }
     e.name = bytes(r, namesize, PATH_LIMIT + 1)?;
     if e.name.pop() != Some(0) {
@@ -218,7 +261,14 @@ pub fn header(w: &mut impl Write, f: Format, e: &Entry) -> Result<()> {
     } else {
         e.stored
     };
-    let (devno, ino) = e.id;
+    // HP-UX puts the number of a device where the size is.
+    let hp = matches!(f, Hpodc | Hpbin) && matches!(e.kind(), CHAR | BLOCK | FIFO | SOCKET);
+    let (rdev, size) = if hp {
+        (1, packed(e.rdev))
+    } else {
+        (packed(e.rdev), size)
+    };
+    let (devno, ino) = if hp && f == Hpodc { (1, e.id.1) } else { e.id };
     let fields = [
         devno,
         ino,
@@ -226,7 +276,7 @@ pub fn header(w: &mut impl Write, f: Format, e: &Entry) -> Result<()> {
         e.uid as u64,
         e.gid as u64,
         e.nlink,
-        e.rdev,
+        rdev,
     ];
     let time = u64::try_from(e.mtime.0).map_err(|_| bad("negative cpio time"))?;
     let mut h = Vec::new();
@@ -253,7 +303,7 @@ pub fn header(w: &mut impl Write, f: Format, e: &Entry) -> Result<()> {
                 write!(h, "{:08X}", number::<u32>(v)?)?;
             }
         }
-        Odc => {
+        Odc | Hpodc => {
             write!(h, "070707")?;
             for v in fields {
                 write!(h, "{v:06o}")?
@@ -263,7 +313,7 @@ pub fn header(w: &mut impl Write, f: Format, e: &Entry) -> Result<()> {
                 return Err(bad("odc header overflow"));
             }
         }
-        Bin => {
+        Bin | Hpbin => {
             h.extend_from_slice(&MAGIC.to_le_bytes());
             for v in fields {
                 h.extend_from_slice(&number::<u16>(v)?.to_le_bytes())
@@ -285,6 +335,9 @@ pub fn header(w: &mut impl Write, f: Format, e: &Entry) -> Result<()> {
     Ok(())
 }
 pub fn finish(w: &mut impl Write, f: Format) -> Result<()> {
+    if f.is_tar() {
+        return zeros(w, 1024);
+    }
     header(
         w,
         f,
