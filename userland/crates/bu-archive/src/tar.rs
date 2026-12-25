@@ -214,6 +214,29 @@ fn record<'a>(b: &mut &'a [u8]) -> std::result::Result<Option<(&'a [u8], &'a [u8
     Ok(Some((&row[..eq], value)))
 }
 
+/// Whether a keyword for sparse files comes in records of which the first is malformed. After
+/// such a record, the next one starts on a new line. The text of a value does not count.
+fn names_sparse(mut b: &[u8]) -> bool {
+    while !b.is_empty() {
+        let key = match record(&mut b) {
+            Ok(None) => return false,
+            Ok(Some((key, _))) => key,
+            Err(_) => {
+                let end = b.iter().position(|&c| c == b'\n');
+                let (row, rest) = b.split_at(end.map_or(b.len(), |n| n + 1));
+                b = rest;
+                let length = |c: &&u8| matches!(c, b' ' | b'\t' | b'0'..=b'9');
+                &row[row.iter().take_while(length).count()..]
+            }
+        };
+        if key.starts_with(SPARSE) {
+            return true;
+        }
+    }
+    false
+}
+const SPARSE: &[u8] = b"GNU.sparse.";
+
 fn timestamp(s: &[u8]) -> Result<(i64, i64)> {
     let neg = s.starts_with(b"-");
     let mut parts = s.strip_prefix(b"-").unwrap_or(s).splitn(2, |&c| c == b'.');
@@ -256,14 +279,13 @@ impl Pax {
                 Err(fault) => {
                     // The rest of the header is lost. A header for all
                     // members says so once, and one for a member with it.
-                    let sparse = b"GNU.sparse.";
-                    self.torn |= b.windows(sparse.len()).any(|text| text == sparse);
-                    return if member.is_some() {
-                        self.faults.push(fault);
-                        Ok(())
-                    } else {
-                        Err(told_fault(&fault))
-                    };
+                    if member.is_none() {
+                        self.torn |= names_sparse(b);
+                        return Err(told_fault(&fault));
+                    }
+                    self.torn |= b.windows(SPARSE.len()).any(|text| text == SPARSE);
+                    self.faults.push(fault);
+                    return Ok(());
                 }
             };
             if rules.is_some_and(|r| r.deleted(key)) {
@@ -327,7 +349,7 @@ impl Pax {
                     Ok(())
                 }
             };
-            let sparse = key.starts_with(b"GNU.sparse.");
+            let sparse = key.starts_with(SPARSE);
             self.sparse |= sparse;
             self.torn |= read.is_err() && sparse;
             match read {

@@ -123,6 +123,92 @@ fn a_snapshot_waits_for_a_file_that_cannot_be_read() {
     fs::remove_dir_all(dir).unwrap();
 }
 
+/// The same holds when --ignore-failed-read makes a warning of it. GNU tar loses the file: it
+/// can be read again without a change of its own.
+#[test]
+fn a_snapshot_waits_for_a_file_whose_failure_is_ignored() {
+    use std::{fs, os::unix::fs::PermissionsExt};
+    let dir = std::env::temp_dir().join(format!("tar-ignored-{}", std::process::id()));
+    fs::create_dir_all(dir.join("d/shut")).unwrap();
+    for name in ["d/shut/kept", "d/other"] {
+        fs::write(dir.join(name), name).unwrap();
+    }
+    let run = |args: &[&str]| {
+        let mut tar = Command::new(env!("CARGO_BIN_EXE_tar"));
+        tar.current_dir(&dir).args(args).output().unwrap()
+    };
+    let dump = |archive: &str, names: &[&str], quiet: bool| {
+        let args = ["--ignore-failed-read", "-g", "snap", "-cf", archive];
+        let quiet: &[&str] = if quiet {
+            &["--warning=no-failed-read"]
+        } else {
+            &[]
+        };
+        run(&[&args, quiet, names].concat())
+    };
+    assert!(dump("0", &["d/other"], false).status.success());
+    let before = fs::read(dir.join("snap")).unwrap();
+    // An operand that is missing, a folder that cannot be listed, and one that cannot be entered.
+    let superuser = fs::read("/etc/sudoers").is_ok();
+    for (mode, names) in [
+        (0o755, &["d", "none"][..]),
+        (0o000, &["d"]),
+        (0o400, &["d"]),
+    ] {
+        if superuser && mode != 0o755 {
+            continue;
+        }
+        let shut = dir.join("d/shut");
+        fs::set_permissions(&shut, fs::Permissions::from_mode(mode)).unwrap();
+        let out = [false, true].map(|quiet| dump("1", names, quiet));
+        fs::set_permissions(shut, fs::Permissions::from_mode(0o755)).unwrap();
+        let said = String::from_utf8_lossy(&out[0].stderr);
+        assert!(said.contains("tar: snap: Warning: Not updated"), "{said}");
+        assert_eq!(out[1].stderr, b"");
+        assert!(out.iter().all(|out| out.status.success()));
+        assert_eq!(fs::read(dir.join("snap")).unwrap(), before, "{mode:o}");
+    }
+    assert!(dump("2", &["d"], false).status.success());
+    assert_ne!(fs::read(dir.join("snap")).unwrap(), before);
+    let listed = String::from_utf8(run(&["-tf", "2"]).stdout).unwrap();
+    assert!(listed.contains("d/shut/kept\n"), "{listed}");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// A missing file has status 2, whatever the verification that follows finds.
+#[test]
+fn an_error_keeps_its_status_after_the_verification() {
+    use std::fs;
+    let dir = std::env::temp_dir().join(format!("tar-verified-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    for op in ["-cWf", "-rWf"] {
+        for extra in [&["--remove-files"][..], &[]] {
+            for (date, names, status) in [
+                ("--mtime=@0", &["good", "missing"][..], 2),
+                ("--mtime=@0", &["good"], 1),
+                ("--format=gnu", &["good", "missing"], 2),
+            ] {
+                let _ = fs::remove_file(dir.join("out.tar"));
+                fs::write(dir.join("good"), "good\n").unwrap();
+                let out = Command::new(env!("CARGO_BIN_EXE_tar"))
+                    .current_dir(&dir)
+                    .args([op, "out.tar", date])
+                    .args(extra)
+                    .args(names)
+                    .output()
+                    .unwrap();
+                let said = String::from_utf8(out.stderr).unwrap();
+                let case = format!("{op} {extra:?} {date} {names:?}: {said}");
+                assert_eq!(out.status.code(), Some(status), "{case}");
+                let differs = date == "--mtime=@0";
+                let found = String::from_utf8(out.stdout).unwrap() + &said;
+                assert_eq!(found.contains("good: Mod time differs"), differs, "{case}");
+            }
+        }
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
 /// A tar member with a header of its own kind.
 fn member(name: &str, flag: u8, data: &[u8]) -> Vec<u8> {
     let mut h = vec![0; 512];
@@ -183,6 +269,38 @@ fn a_sparse_file_without_its_size_is_left_out() {
         assert_eq!(fs::read(dir.join("f")).unwrap(), b"whole\n", "{size}");
         assert_eq!(fs::read(dir.join("next")).unwrap(), b"next\n");
         fs::remove_file(dir.join("next")).unwrap();
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// In a header for all members, only a keyword marks the files as sparse, and no text does.
+#[test]
+fn a_global_header_marks_sparse_files_by_keyword() {
+    use std::fs;
+    let dir = std::env::temp_dir().join(format!("tar-global-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    for (records, sparse) in [
+        ("99 comment=about GNU.sparse.size=1\n", false),
+        ("xx comment=a\n30 comment=GNU.sparse.major=1\n", false),
+        ("35 comment=two\n5 GNU.sparse.size=1\n9 comment\n", false),
+        ("99 GNU.sparse.major=1\n", true),
+        ("xx comment=a\n22 GNU.sparse.major=1\n", true),
+        ("GNU.sparse.major=1\n", true),
+    ] {
+        let archive = [
+            member("g", b'g', records.as_bytes()),
+            member("f", b'0', b"data\n"),
+            vec![0; 1024],
+        ];
+        fs::write(dir.join("a.tar"), archive.concat()).unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_tar"))
+            .current_dir(&dir)
+            .args(["-xf", "a.tar"])
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(2), "{records}");
+        assert_eq!(dir.join("f").exists(), !sparse, "{records}");
+        let _ = fs::remove_file(dir.join("f"));
     }
     fs::remove_dir_all(dir).unwrap();
 }

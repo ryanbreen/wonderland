@@ -42,6 +42,8 @@ pub(super) struct Writer<'a, W> {
     format: Format,
     out: Output<W>,
     failure: Option<io::Error>,
+    /// Whether a file could not be read and --ignore-failed-read made that a warning.
+    unread: bool,
     dest: Option<Identity>,
     inodes: BTreeMap<Identity, u64>,
     /// How many files have a new inode number.
@@ -70,6 +72,7 @@ impl<W: Write> Writer<'_, W> {
             return Err(err);
         }
         if self.o.ignore_failed && action != "utime" && err.raw_os_error().is_some() {
+            self.unread = true;
             if self.o.warn("failed-read", true) {
                 let mut out = io::stderr().lock();
                 out.write_all(b"tar: ")?;
@@ -216,6 +219,7 @@ impl<W: Write> Writer<'_, W> {
                 // A short source cannot retract a streamed header. Report
                 // failure and fill its remaining bytes before the next one.
                 if self.o.ignore_failed && !self.out.failed {
+                    self.unread = true;
                     if self.o.warn("failed-read", true) && self.o.warn("file-shrank", true) {
                         io::stderr().write_all(
                             &[
@@ -676,21 +680,23 @@ pub(super) fn run(
         let mut produce = produce;
         produce(&mut standard::Sink::new(o, &mut file))?;
         *status = tar::compare::verify(o, &mut file)?;
-        if *status != ExitCode::SUCCESS {
-            return Ok(());
-        }
     } else {
         filter::write(o, file, produce)?;
     }
-    o.selection.check_position()?;
     // The snapshot would count a file that is not in the archive.
+    let backup = backup.filter(|_| left_out.is_none());
+    // An error keeps its status, whatever the verification finds.
     if let Some(err) = left_out {
         rejected.get_or_insert(err);
+    }
+    if *status != ExitCode::SUCCESS {
         return Ok(());
     }
+    o.selection.check_position()?;
     backup.map_or(Ok(()), |b| b.commit(o))
 }
 
+/// Write the archive. The first error that did not end it goes to `rejected`.
 pub(super) fn archive(
     o: &Options,
     dest: Option<Identity>,
@@ -719,6 +725,7 @@ pub(super) fn archive(
             failed: false,
         },
         failure: None,
+        unread: false,
         dest,
         inodes: BTreeMap::new(),
         numbered: 0,
@@ -732,6 +739,7 @@ pub(super) fn archive(
     }
     if let Some(backup) = backup {
         backup.scan(o, dest, &mut writer)?;
+        backup.unread = writer.unread;
     } else {
         for root in &o.files {
             writer.walk = ignore::Walk::default();
@@ -742,19 +750,12 @@ pub(super) fn archive(
             };
             let mut stack = vec![(name.to_vec(), None)];
             while let Some((item, parent_dev)) = stack.pop() {
-                let start = writer.out.pos;
                 if let Err(err) = writer.member(root, &item, parent_dev, &mut stack, None) {
                     let err = writer.named(&item, err);
                     if err.kind() == io::ErrorKind::BrokenPipe {
                         return Err(err);
                     }
-                    // Defer a rejection before the header until completed members
-                    // are removed. Stream failures still prevent removal.
-                    if o.metadata.remove && !writer.out.failed && writer.out.pos == start {
-                        rejected.get_or_insert(err);
-                    } else {
-                        writer.reject(err)?;
-                    }
+                    writer.reject(err)?;
                 }
             }
         }
@@ -784,8 +785,9 @@ pub(super) fn archive(
         o.blocks(w.pos - o.cpio.resume.map_or(0, |(end, _)| end));
     }
     match writer.failure {
-        // What the archive holds is still removed, unless its names could not be shown.
-        Some(err) if o.metadata.remove && !fatal(&err) => {
+        // What the archive holds is still verified and removed, unless its names could
+        // not be shown.
+        Some(err) if !fatal(&err) => {
             rejected.get_or_insert(err);
             Ok(())
         }
@@ -814,6 +816,7 @@ fn one_file_system_keeps_mount_point_without_children() -> Result<()> {
             failed: false,
         },
         failure: None,
+        unread: false,
         dest: None,
         inodes: BTreeMap::new(),
         numbered: 0,

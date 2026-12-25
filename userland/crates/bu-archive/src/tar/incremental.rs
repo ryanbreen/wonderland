@@ -160,6 +160,8 @@ pub(crate) struct Backup {
     previous: Snapshot,
     output: Vec<u8>,
     file: Option<Identity>,
+    /// Whether the archive lacks a file that could not be read.
+    pub(crate) unread: bool,
 }
 
 fn identity(m: &Metadata) -> Identity {
@@ -224,10 +226,12 @@ impl Backup {
             previous,
             output,
             file,
+            unread: false,
         })
     }
 
-    // Commit only after the filter and archive writer both succeeded.
+    // Commit only after the filter and archive writer both succeeded. A file that could not
+    // be read would count as saved, so then the old snapshot stays.
     pub(crate) fn commit(self, o: &Options) -> Result<()> {
         let Some(dest) = o
             .snapshot
@@ -236,6 +240,14 @@ impl Backup {
         else {
             return Ok(());
         };
+        if self.unread {
+            if o.warn("failed-read", true) {
+                let name = reporting::tar_name(dest.as_os_str().as_bytes());
+                let text = b": Warning: Not updated, so that the next backup takes what could not be read\n";
+                io::stderr().write_all(&[b"tar: ", &name[..], text].concat())?;
+            }
+            return Ok(());
+        }
         // Catch two different spellings of a previously absent file, too.
         if self.file.is_none() && dest.try_exists()? {
             return Err(bad("snapshot appeared during archive creation"));

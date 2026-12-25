@@ -175,7 +175,8 @@ group override.
 .B \-W, \-\-verify
 Rewind the completed archive and compare it with the filesystem
 before removing sources. Use a seekable, uncompressed file on a
-single volume. A difference returns status 1.
+single volume. A difference returns status 1, or 2 when an input file was missing or could not
+be read.
 .TP
 .B \-\-owner=USER, \-\-group=GROUP
 Set the stored owner or group. Use a name, a decimal ID, or a name and ID
@@ -438,8 +439,10 @@ reuse FILE to save new files, files with changed data or status, and
 directory inventories. Keep the snapshot separate from the archive.
 Read snapshot versions 0, 1, and 2. Replace the snapshot in version 2
 after successful creation. When a file could not be read, the snapshot stays as it was,
-also with \-\-remove\-files, so that the next backup has the file. Listing and extraction
-ignore FILE.
+also with \-\-remove\-files or \-\-ignore\-failed\-read, so that the next backup has the
+file. With \-\-ignore\-failed\-read the exit status is 0, and a warning says that the
+snapshot stays. GNU tar writes the snapshot there, and no later backup has the file until
+it changes. Listing and extraction ignore FILE.
 .TP
 .B \-G, \-\-incremental
 Create a full archive with directory inventories without keeping
