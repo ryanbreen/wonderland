@@ -1,9 +1,8 @@
-//! What the pinned image cannot show for xzgrep: a GREP of several words, an
-//! lz4 command, and messages whose text in 5.8.1 depends on its shell. The
+//! What the pinned image cannot show for xzgrep: a GREP of several words, files
+//! of lz4, which the image has not, and messages whose text in 5.8.1 depends on its shell. The
 //! reference also misses damage that follows an early match.
 use std::{
     fs,
-    os::unix::fs::PermissionsExt,
     path::PathBuf,
     process::{Command, Output, Stdio},
 };
@@ -49,18 +48,17 @@ fn grep_variable_holds_words_and_no_shell_text() {
 }
 
 #[test]
-fn lz4_reads_the_file_from_standard_input() {
+fn lz4_files_need_no_other_command() {
+    // Made by lz4 1.10.0 from "packed bravo\n".
+    let packed = b"\x04\x22\x4d\x18\x64\x40\xa7\x0d\0\0\x80packed bravo\n\0\0\0\0\xaa\x6b\xe3\x97";
     let dir = Dir::new("lz4");
-    fs::write(dir.0.join("x;y.lz4"), "packed bravo\n").unwrap();
-    let missing = dir.run("/usr/bin/grep", &["bravo", "x;y.lz4"]);
-    let stub = dir.0.join("lz4");
-    fs::write(&stub, "#!/bin/sh\n[ \"$*\" = -dc ] && exec cat\n").unwrap();
-    fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::write(dir.0.join("x;y.lz4"), packed).unwrap();
     let out = dir.run("/usr/bin/grep", &["-H", "bravo", "x;y.lz4"]);
     assert_eq!(out.stdout, b"x;y.lz4:packed bravo\n");
     assert_eq!(out.status.code(), Some(0));
-    // A host with its own lz4 calls these bytes damaged instead.
-    assert_eq!(missing.status.code(), Some(2));
+    fs::write(dir.0.join("cut.lz4"), &packed[..20]).unwrap();
+    let out = dir.run("/usr/bin/grep", &["bravo", "cut.lz4"]);
+    assert_eq!(out.status.code(), Some(2));
 }
 
 #[test]

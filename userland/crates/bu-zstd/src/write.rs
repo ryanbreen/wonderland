@@ -597,7 +597,7 @@ impl Counts {
 }
 /// The bits that symbols take at best, and `each` more for every one of them
 /// that a table lists.
-fn entropy(counts: &[u32], each: u32) -> u32 {
+pub(super) fn entropy(counts: &[u32], each: u32) -> u32 {
     let (mut total, mut sum, mut distinct) = (0u32, 0u32, 0);
     for &n in counts {
         if n != 0 {

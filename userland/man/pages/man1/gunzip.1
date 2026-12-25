@@ -20,7 +20,9 @@ Encrypted archives, pack, and SCO compress \-H
 are unsupported.
 .PP
 For file output, refuse an existing destination unless forced. Keep the original
-until conversion succeeds. Preserve ordinary access permissions,
+until conversion succeeds. Damaged data or a failed output ends the work, and the files after it
+stay as they are. After a wrong checksum, \-t and \-l go on with the next file, and
+after a wrong checksum of the header, every mode does. Preserve ordinary access permissions,
 file times, and, as far as the caller may set them, the owner and group.
 .SH OPTIONS
 .TP
@@ -59,6 +61,9 @@ Select compression effort. This has no effect when decoding.
 .TP
 .B \-f, \-\-force
 Permit replacement, inputs with multiple hard links, and terminal I/O.
+When two files would get the same name in one run, the first keeps it, and the second stays
+as it is, with a warning. gzip 1.13 loses the first. With \-k, no file is lost, and the
+second replaces it.
 When decoding to standard output, copy unrecognized data unchanged.
 Known formats still undergo integrity checks.
 .TP

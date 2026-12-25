@@ -28,6 +28,7 @@ pub enum Format {
     Gzip,
     Xz,
     Lzma,
+    Lz4,
 }
 impl Format {
     pub fn suffix(self) -> &'static str {
@@ -36,6 +37,7 @@ impl Format {
             Self::Gzip => ".gz",
             Self::Xz => ".xz",
             Self::Lzma => ".lzma",
+            Self::Lz4 => ".lz4",
         }
     }
 }
@@ -79,6 +81,8 @@ pub struct Options {
     pub job: usize,
     pub workers: usize,
     pub rsyncable: bool,
+    /// Whether greedy, lazy, and lazy2 search in rows, and not along chains.
+    pub rows: bool,
     /// Store literals as they are.
     pub plain: bool,
     pub adapt: Option<(i32, i32)>,
@@ -209,7 +213,7 @@ Compression:
       --rsyncable            keep outputs similar when inputs are
   -D DICT                    use a dictionary, for -d also
       --patch-from=FILE      use FILE as a dictionary, for -d also
-      --format=FORMAT        write zstd, gzip, xz, or lzma
+      --format=FORMAT        write zstd, gzip, xz, lzma, or lz4
 
 Dictionaries:
       --train                make a dictionary from the inputs, one sample in
@@ -241,8 +245,9 @@ Frames:
       --size-hint=N          the likely size of standard input
       --target-compressed-block-size=N
                              aim for blocks of N bytes
-      --row-match-finder     search in rows, as greedy, lazy, and lazy2 always
-                             do here
+      --[no-]row-match-finder
+                             search in rows (the default) or along chains, for
+                             greedy, lazy, and lazy2
       --[no-]compress-literals
                              compress what does not repeat (the default)
   -MN, --memory=N            memory limit for -d (default 128MiB)
@@ -252,7 +257,7 @@ Messages:
   -v, --verbose              show more
       --[no-]progress        show or hide progress
 
-N may end in KiB or MiB. -d also reads gzip, xz, and lzma data.
+N may end in KiB or MiB. -d also reads gzip, xz, lzma, and lz4 data.
 ";
 
 /// The number of cores that -T0 uses.
@@ -442,6 +447,7 @@ impl Options {
             job: 0,
             workers: (cores(true) / 4).clamp(1, 4),
             rsyncable: false,
+            rows: true,
             plain: false,
             adapt: None,
             long: None,
@@ -594,12 +600,8 @@ impl Options {
                 (b"--rsyncable", None) => o.rsyncable = true,
                 // This is what every level does.
                 (b"--compress-literals", None) => o.plain = false,
-                // The strategies that can search in rows always do.
-                (b"--row-match-finder", None) => {}
-                (b"--no-row-match-finder", None) => {
-                    let text = "zstd: --no-row-match-finder is not supported: greedy, lazy, and lazy2 always search in rows \n";
-                    return Err(refuse(1, text));
-                }
+                (b"--row-match-finder", None) => o.rows = true,
+                (b"--no-row-match-finder", None) => o.rows = false,
                 (b"--no-compress-literals", None) => o.plain = true,
                 (b"--check", None) => o.check = true,
                 (b"--no-check", None) => o.check = false,
@@ -657,6 +659,7 @@ impl Options {
                         b"gzip" => Format::Gzip,
                         b"xz" => Format::Xz,
                         b"lzma" => Format::Lzma,
+                        b"lz4" => Format::Lz4,
                         _ => return Err(incorrect(b)),
                     }
                 }
@@ -790,6 +793,7 @@ impl Options {
         s.job = self.job;
         s.block = self.block;
         s.rsyncable = self.rsyncable;
+        s.params.rows = self.rows;
         s.plain = self.plain;
         s.adapt = self.adapt.map(|(low, high)| (level, low, high));
         if self.adapt.is_some() {

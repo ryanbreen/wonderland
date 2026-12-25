@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 use bu_xz::{Format, Listing, Meter, Options, MIB};
 use std::{
+    collections::HashSet,
     env,
     ffi::{OsStr, OsString},
     fs::{self, File, FileTimes, Metadata, Permissions},
@@ -355,7 +356,10 @@ fn stdin() -> io::Result<io::Stdin> {
     Ok(io::stdin())
 }
 
-fn process(path: &Path, cmd: &Command, meter: &mut Meter) -> io::Result<()> {
+/// The outputs whose inputs are gone, by device and inode.
+type Only = HashSet<(u64, u64)>;
+
+fn process(path: &Path, cmd: &Command, meter: &mut Meter, only: &mut Only) -> io::Result<()> {
     if (cmd.stdout || path == Path::new("-"))
         && cmd.mode == Mode::Compress
         && io::stdout().is_terminal()
@@ -400,23 +404,32 @@ fn process(path: &Path, cmd: &Command, meter: &mut Meter) -> io::Result<()> {
     if (src.dev(), src.ino()) != (meta.dev(), meta.ino()) {
         return Err(io::Error::other("Input file changed"));
     }
-    // With -f, unlink the destination before exclusive creation.
-    // Unlinking a symlink leaves the referent intact.
+    // Before the conversion, so that a link to the input does not go for nothing.
     if cmd.force && (same(&src, Path::new(&dest)) || same(&link, Path::new(&dest))) {
         return Err(io::Error::other("Input and output are the same file"));
     }
-    if cmd.force && fs::symlink_metadata(&dest).is_ok() {
-        // The old file goes only for a conversion that can start.
-        if cmd.mode == Mode::Compress {
-            bu_xz::check_encode(cmd.opt, &cmd.intervals())?;
-        } else {
-            bu_xz::check_decode(cmd.opt)?;
-            bu_xz::check_format(File::open(path)?, cmd.opt)?;
-        }
-        fs::remove_file(&dest)?;
+    // With -f, an old file stays until the new one is complete, and then the new one
+    // takes its name. A link goes, and what it leads to stays.
+    let dest = Path::new(&dest);
+    let old = cmd.force && fs::symlink_metadata(dest).is_ok();
+    if old && fs::symlink_metadata(dest)?.is_dir() {
+        return Err(Uncreated::wrap(io::Error::other(
+            "Cannot remove: Is a directory",
+        )));
     }
-    let (guard, out) =
-        bu_sys::ScratchFile::create(Path::new(&dest).into()).map_err(Uncreated::wrap)?;
+    // XZ Utils 5.8.1 loses the earlier file here.
+    let earlier = |m: Metadata| only.contains(&(m.dev(), m.ino()));
+    if old && !cmd.keep && fs::symlink_metadata(dest).is_ok_and(earlier) {
+        return Err(Uncreated::wrap(io::Error::other(
+            "Made from an earlier file, not overwritten",
+        )));
+    }
+    let place = if old {
+        dest.with_file_name(format!(".xz-{}.tmp", std::process::id()))
+    } else {
+        dest.to_owned()
+    };
+    let (guard, out) = bu_sys::ScratchFile::create(place).map_err(Uncreated::wrap)?;
     let created = out.metadata()?;
     let mut regrouped = Ok(());
     let result: io::Result<()> = (|| {
@@ -450,12 +463,16 @@ fn process(path: &Path, cmd: &Command, meter: &mut Meter) -> io::Result<()> {
     })();
     drop(out);
     result?;
+    if old {
+        fs::rename(guard.path(), dest).map_err(Uncreated::wrap)?;
+    }
     guard.keep()?;
     if !cmd.keep {
-        if !same(&link, path) || !same(&created, Path::new(&dest)) {
+        if !same(&link, path) || !same(&created, dest) {
             return Err(io::Error::other("File changed during conversion"));
         }
-        fs::remove_file(path)?
+        fs::remove_file(path)?;
+        only.insert((created.dev(), created.ino()));
     }
     regrouped
 }
@@ -464,6 +481,7 @@ struct Run<'a> {
     name: &'a str,
     cmd: &'a Command,
     meter: Meter,
+    only: Only,
     totals: Totals,
     status: u8,
 }
@@ -482,7 +500,7 @@ impl Run<'_> {
             }
             check(Path::new(path), self.cmd).and_then(|()| self.totals.add(path, self.cmd))
         } else {
-            process(Path::new(path), self.cmd, &mut self.meter)
+            process(Path::new(path), self.cmd, &mut self.meter, &mut self.only)
         };
         match result {
             Ok(()) => {}
@@ -603,6 +621,7 @@ pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsStr
         name,
         cmd: &cmd,
         meter: Meter::default(),
+        only: Only::new(),
         totals: Totals::default(),
         status: 0,
     };
