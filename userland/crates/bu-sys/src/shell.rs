@@ -56,6 +56,61 @@ use os::abi::O_CLOEXEC;
 #[cfg(not(target_os = "breenix"))]
 pub use os::abi::{O_APPEND, O_CREAT, O_EXCL, O_TRUNC};
 
+/// open(2) flags of our own kernel, with Linux's numbers: O_CREAT and the others are the
+/// rust-lang libc crate's constants for Linux, the same on x86-64 and ARM64.
+#[cfg(target_os = "breenix")]
+mod open_flags {
+    pub const O_CREAT: u32 = 0o100;
+    pub const O_EXCL: u32 = 0o200;
+    pub const O_TRUNC: u32 = 0o1000;
+    pub const O_APPEND: u32 = 0o2000;
+    pub const O_CLOEXEC: u32 = 0o2000000;
+}
+
+/// The access modes of open(2). They are numbers, not bits, and the four systems agree on
+/// them, as the libc crate's constants for each show.
+pub const O_RDONLY: u32 = 0;
+pub const O_WRONLY: u32 = 1;
+pub const O_RDWR: u32 = 2;
+
+/// The answer of a C call that fails with -1 and `errno`.
+fn check(result: i32) -> io::Result<i32> {
+    if result < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(result)
+}
+
+/// The most bytes to ask for in one call. A longer one is an error on macOS (read(2)
+/// there), and the caller of any read or write takes a short count.
+const LONGEST: usize = i32::MAX as usize;
+
+/// Read once from a number, which may be closed. Nothing is read ahead, since the next
+/// bytes may be a child's, and a signal can interrupt it.
+pub fn read(fd: i32, bytes: &mut [u8]) -> io::Result<usize> {
+    extern "C" {
+        fn read(fd: i32, bytes: *mut u8, count: usize) -> isize;
+    }
+    let count = bytes.len().min(LONGEST);
+    // SAFETY: read(2) writes at most `count` bytes to the exclusive slice, and
+    // checks the number. Std reads only from a descriptor it can borrow.
+    let done = unsafe { read(fd, bytes.as_mut_ptr(), count) };
+    usize::try_from(done).map_err(|_| io::Error::last_os_error())
+}
+
+/// Write once to a number, which may be closed. The count can be short, and a signal can
+/// interrupt it.
+pub fn write(fd: i32, bytes: &[u8]) -> io::Result<usize> {
+    extern "C" {
+        fn write(fd: i32, bytes: *const u8, count: usize) -> isize;
+    }
+    let count = bytes.len().min(LONGEST);
+    // SAFETY: write(2) only reads `count` bytes of the live slice, and checks
+    // the number. Std writes only to a descriptor it can borrow.
+    let done = unsafe { write(fd, bytes.as_ptr(), count) };
+    usize::try_from(done).map_err(|_| io::Error::last_os_error())
+}
+
 /// Close the standard descriptors the caller left closed, which std opens at
 /// startup.
 pub fn close_missing_stdio() {

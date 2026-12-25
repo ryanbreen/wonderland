@@ -1,6 +1,7 @@
 //! Keep the battery clock with the system clock after each step, so the next
 //! boot starts close. rtc(4) keeps UTC as broken-down time with whole seconds,
 //! so the write waits for the system clock's next second edge.
+use bu_sys::klog::rtc_fields as calendar;
 use std::{fs::OpenOptions, io, os::fd::AsFd, path::Path, time::Duration};
 
 /// Write the next whole second of the system clock to `device`. On a host

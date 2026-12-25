@@ -174,11 +174,124 @@ pub fn default_sigchld() -> io::Result<()> {
 /// that has gone is an error, also after `quiet_sigpipe`.
 pub struct DataOutput;
 
+impl Write for DataOutput {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        stdout_ready()?;
+        shell::write(1, bytes)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Fd 1 without a buffer: each write is one write(2), so its error reaches the caller at
+/// once, also when the descriptor was closed at the start. After `quiet_sigpipe`, output
+/// for a reader that has gone counts as written.
+pub struct Stdout;
+
+impl Write for Stdout {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let written = DataOutput.write(bytes);
+        if written.as_ref().is_err_and(stdio::quiet_pipe) {
+            return Ok(bytes.len());
+        }
+        written
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// The status of a command that ends with `result`. An error is told on standard error as
+/// `NAME: REASON`, in one write and with the bytes of the name as they are. If nobody can
+/// read that, the status still says it.
+pub fn finish(name: impl AsRef<std::ffi::OsStr>, result: io::Result<()>) -> ExitCode {
+    let Err(error) = result else {
+        return ExitCode::SUCCESS;
+    };
+    let reason = errno::reason(&error);
+    let name = name.as_ref().as_encoded_bytes();
+    let line = [name, b": ", reason.as_bytes(), b"\n"].concat();
+    let _ = stderr().and_then(|mut messages| messages.write_all(&line));
+    ExitCode::FAILURE
+}
+
+/// Kill every process of the group that `leader` started, as std can only kill one. A
+/// group that has ended is no error. kill(2) gives the numbers 0 and 1 another meaning when
+/// it takes them for a group, all of the caller's own group and all processes, so they are
+/// refused here, like a number that no process can have.
+pub fn kill_process_group(leader: u32) -> io::Result<()> {
+    let group = i32::try_from(leader).ok().filter(|&group| group > 1);
+    let group = group.ok_or(io::ErrorKind::InvalidInput)?;
+    match signal::kill(-group, signal::SIGKILL) {
+        Err(error) if error.raw_os_error() == Some(os::ESRCH) => Ok(()),
+        killed => killed,
+    }
+}
+
+/// Have reads and writes that would wait fail with `WouldBlock`. That holds for the open
+/// file, so also for each descriptor that shares it, in other processes too.
+pub fn nonblocking(fd: std::os::fd::BorrowedFd<'_>) -> io::Result<()> {
+    change_status(fd, OpenFlags::NONBLOCK as i32, 0).map(drop)
+}
+
+/// flock(2) on a number, which may be closed.
+fn lock_descriptor(fd: i32, operation: i32) -> io::Result<()> {
+    #[cfg(target_os = "breenix")]
+    {
+        use libbreenix::syscall::{nr, raw};
+        // SAFETY: flock(2) takes two integers and checks both. Std locks only
+        // a File it owns.
+        let result = unsafe { raw::syscall2(nr::FLOCK, fd as u64, operation as u64) } as i64;
+        if result < 0 {
+            return Err(io::Error::from_raw_os_error(-result as i32));
+        }
+    }
+    #[cfg(not(target_os = "breenix"))]
+    {
+        extern "C" {
+            fn flock(fd: i32, operation: i32) -> i32;
+        }
+        // SAFETY: flock(2) takes two integers and checks both. Std locks only
+        // a File it owns.
+        if unsafe { flock(fd, operation) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    Ok(())
+}
+
+/// Lock an open file against all others that ask for its lock, or fail with `WouldBlock`
+/// if one has it. The lock ends when the last descriptor of the open file is closed.
+pub fn lock_exclusive(fd: std::os::fd::BorrowedFd<'_>) -> io::Result<()> {
+    use std::os::fd::AsRawFd;
+    lock_descriptor(fd.as_raw_fd(), os::LOCK_EX | os::LOCK_NB)
+}
+
+/// What the kernel answers to a reboot(2) that cannot restart anything, because the magic
+/// numbers are 0: -1 (EPERM) to a caller without the right to, and -22 (EINVAL) to others.
+#[cfg(target_os = "breenix")]
+pub fn reboot_probe() -> i64 {
+    use libbreenix::syscall::{nr, raw};
+    // SAFETY: with these magic numbers reboot(2) only fails, and it reads
+    // nothing through the last argument. Std cannot restart the system.
+    unsafe { raw::syscall4(nr::REBOOT, 0, 0, 0, 0) as i64 }
+}
+
 extern "C" {
     fn getuid() -> u32;
     fn geteuid() -> u32;
     fn getgid() -> u32;
     fn getegid() -> u32;
+}
+
+/// The real and the effective user ID.
+pub fn user_ids() -> (u32, u32) {
+    // SAFETY: getuid(2) and geteuid(2) only return an integer and cannot
+    // fail. Std does not report the caller's IDs.
+    unsafe { (getuid(), geteuid()) }
 }
 
 pub fn real_gid() -> u32 {

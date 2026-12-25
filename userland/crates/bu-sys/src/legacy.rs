@@ -181,6 +181,35 @@ extern "C" {
     fn setsid() -> i32;
 }
 
+/// What `prepare_case_child` caps, each by the name that getrlimit(2) gives it.
+#[cfg(target_os = "breenix")]
+#[derive(Clone, Copy)]
+pub enum Resource {
+    /// RLIMIT_CPU
+    CpuSeconds,
+    /// RLIMIT_FSIZE, in bytes
+    FileSize,
+    /// RLIMIT_NPROC
+    ProcessCount,
+    /// RLIMIT_AS, in bytes
+    AddressSpace,
+}
+
+#[cfg(target_os = "breenix")]
+impl Resource {
+    /// Lower the soft and the hard limit of this process to `cap`, where they are higher.
+    fn lower(self, cap: u64) -> io::Result<()> {
+        let which = match self {
+            Self::CpuSeconds => shell::Limit::Cpu,
+            Self::FileSize => shell::Limit::FileSize,
+            Self::ProcessCount => shell::Limit::Processes,
+            Self::AddressSpace => shell::Limit::AddressSpace,
+        };
+        let lower = |now: Option<u64>| Some(now.map_or(cap, |now| now.min(cap)));
+        shell::set_limit(which, shell::limit(which)?.map(lower))
+    }
+}
+
 /// Start a detached session and cap both limits before exec, preserving stricter limits.
 /// Failure of either step fails the spawn.
 #[cfg(target_os = "breenix")]
@@ -197,7 +226,7 @@ pub fn prepare_case_child(command: &mut std::process::Command, caps: &[(Resource
         if unsafe { setsid() } < 0 {
             return Err(io::Error::last_os_error());
         }
-        Ok(())
+        caps.iter().try_for_each(|&(resource, cap)| resource.lower(cap))
     };
     // SAFETY: the callback owns a copy of the limits and only makes system
     // calls on its stack, so it neither allocates nor takes a lock after the

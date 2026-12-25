@@ -1,6 +1,60 @@
 //! Values used by commands. Only the backend handles C layouts and padding.
 use crate::os;
 
+/// A time or a length of time (POSIX `<time.h>`). The nanoseconds are below 1,000,000,000
+/// and count forward, also before 1970.
+#[derive(Debug, Clone, Copy, Default, Eq, PartialEq)]
+pub struct Timespec {
+    pub tv_sec: i64,
+    pub tv_nsec: i64,
+}
+
+/// What a system tells of a file: stat(3type), and POSIX `<sys/stat.h>`. Each field is as
+/// wide as in the widest record of the four systems.
+#[derive(Debug, Clone, Copy, Default, Eq, PartialEq)]
+pub struct Status {
+    pub st_dev: u64,
+    pub st_ino: u64,
+    /// File type and permissions.
+    pub st_mode: u32,
+    pub st_nlink: u64,
+    pub st_uid: u32,
+    pub st_gid: u32,
+    /// The device that a special file stands for.
+    pub st_rdev: u64,
+    pub st_size: i64,
+    pub st_blksize: i64,
+    /// The space that the file takes, in units of 512 bytes.
+    pub st_blocks: i64,
+    pub st_atime: i64,
+    pub st_atime_nsec: i64,
+    pub st_mtime: i64,
+    pub st_mtime_nsec: i64,
+    pub st_ctime: i64,
+    pub st_ctime_nsec: i64,
+}
+
+/// What a system tells of a file system: statfs(2), with the names of Linux.
+#[derive(Debug, Clone, Copy, Default, Eq, PartialEq)]
+pub struct FsStatus {
+    pub f_type: i64,
+    pub f_bsize: i64,
+    /// The unit of the three counts of blocks.
+    pub f_frsize: i64,
+    pub f_blocks: u64,
+    pub f_bfree: u64,
+    /// The free blocks that a user without privileges can have.
+    pub f_bavail: u64,
+    pub f_files: u64,
+    pub f_ffree: u64,
+    pub f_fsid: [i32; 2],
+    pub f_namelen: i64,
+    pub f_flags: i64,
+    /// The name of the type, up to the first NUL.
+    #[cfg(any(target_os = "macos", target_os = "freebsd"))]
+    pub f_fstypename: [u8; 16],
+}
+
 impl Timespec {
     pub fn as_nanos(&self) -> i128 {
         i128::from(self.tv_sec) * 1_000_000_000 + i128::from(self.tv_nsec)

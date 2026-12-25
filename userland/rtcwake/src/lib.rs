@@ -13,7 +13,7 @@
 //! `show` and `disable` (see the suite's README).
 #![forbid(unsafe_code)]
 use bu_opt::{Arg::*, Spec};
-use bu_sys::klog::{RtcAlarm, RtcTime};
+use bu_sys::klog::{rtc_fields, RtcAlarm, RtcTime};
 use bu_time::{Timestamp, Zone};
 use std::{
     ffi::OsString,
@@ -256,6 +256,16 @@ fn days(year: i64, month: i64, day: i64) -> i64 {
 fn utc_seconds(t: &RtcTime) -> i64 {
     let day = days(i64::from(t[5]) + 1900, i64::from(t[4]) + 1, i64::from(t[3]));
     day * 86_400 + i64::from(t[2]) * 3600 + i64::from(t[1]) * 60 + i64::from(t[0])
+}
+
+/// What a clock shows at the epoch second `t`, on UTC or on the zone's time. It keeps no
+/// weekday, day of the year, or daylight time, so those are -1. Of a year that the fields
+/// cannot hold, they say a time that no clock takes.
+fn broken_down(zone: &Zone, local: bool, t: i64) -> RtcTime {
+    let east = if local { offset(zone, t) } else { 0 };
+    let mut fields = rtc_fields(t.saturating_add(east)).unwrap_or([i32::MAX; 9]);
+    fields[6..].fill(-1);
+    fields
 }
 
 /// The zone's offset east of UTC at `t`, in seconds.
