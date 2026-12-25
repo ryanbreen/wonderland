@@ -7,31 +7,27 @@ use std::time::{Duration, Instant};
 pub enum Program {
     Shell,
     Command(Vec<u8>),
-    Sftp,
+    /// The built-in SFTP server, by this command of the configuration.
+    Sftp(Vec<u8>),
     /// Only SFTP is allowed, and the client asked for something else.
     SftpOnly,
 }
 /// What to run when a client asks for ASKED, and the value of
 /// SSH_ORIGINAL_COMMAND when ForceCommand puts its command in the place.
-pub fn program(
-    forced: Option<&[u8]>,
-    asked: Program,
-    subsystem: &[u8],
-) -> (Program, Option<Vec<u8>>) {
+pub fn program(forced: Option<&[u8]>, asked: Program) -> (Program, Option<Vec<u8>>) {
     let Some(forced) = forced else {
         return (asked, None);
     };
     let words = crate::config::words(forced).unwrap_or_default();
     if words.first().is_some_and(|word| word == INTERNAL_SFTP) {
         let program = match asked {
-            Program::Sftp => Program::Sftp,
+            Program::Sftp(_) => Program::Sftp(forced.to_vec()),
             _ => Program::SftpOnly,
         };
         return (program, None);
     }
     let original = match asked {
-        Program::Command(command) => Some(command),
-        Program::Sftp => Some(subsystem.to_vec()),
+        Program::Command(command) | Program::Sftp(command) => Some(command),
         Program::Shell | Program::SftpOnly => None,
     };
     (Program::Command(forced.to_vec()), original)
@@ -74,6 +70,12 @@ impl Pulse {
         self.since = now;
         self.asked = 0;
     }
+    /// How long nothing is due.
+    #[cfg(any(target_os = "linux", target_os = "breenix"))]
+    pub fn left(&self, now: Instant) -> Option<Duration> {
+        let due = self.since + self.interval;
+        (!self.interval.is_zero()).then(|| due.saturating_duration_since(now))
+    }
     pub fn beat(&mut self, now: Instant) -> Beat {
         if self.interval.is_zero() || now.duration_since(self.since) < self.interval {
             return Beat::Quiet;
@@ -94,18 +96,20 @@ mod tests {
     #[test]
     fn a_forced_command_takes_the_place_of_what_the_client_asked() {
         let command = |text: &str| Program::Command(text.as_bytes().to_vec());
-        let run = |forced: &str, asked| program(Some(forced.as_bytes()), asked, b"internal-sftp");
-        assert_eq!(program(None, command("ls"), b""), (command("ls"), None));
+        let sftp = |text: &str| Program::Sftp(text.as_bytes().to_vec());
+        let run = |forced: &str, asked| program(Some(forced.as_bytes()), asked);
+        assert_eq!(program(None, command("ls")), (command("ls"), None));
         assert_eq!(run("x y", Program::Shell), (command("x y"), None));
         assert_eq!(
             run("x", command("ls -l")),
             (command("x"), Some(b"ls -l".to_vec()))
         );
         assert_eq!(
-            run("x", Program::Sftp),
+            run("x", sftp("internal-sftp")),
             (command("x"), Some(b"internal-sftp".to_vec()))
         );
-        assert_eq!(run("internal-sftp -l INFO", Program::Sftp).0, Program::Sftp);
+        let own = "internal-sftp -l INFO";
+        assert_eq!(run(own, sftp("internal-sftp")).0, sftp(own));
         assert_eq!(run("internal-sftp", command("ls")).0, Program::SftpOnly);
         assert_eq!(run("internal-sftp", Program::Shell).0, Program::SftpOnly);
     }

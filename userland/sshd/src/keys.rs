@@ -1,12 +1,10 @@
-//! Host key files: unencrypted Ed25519 keys in the OpenSSH private-key
-//! format. macOS, Linux, and Breenix check the file's permissions and
-//! structure; on Breenix the server also derives the public key from the
-//! seed and checks that it matches
-//! (`libbreenix::ssh::keys::HostKey::from_openssh`).
+//! Host key files: private keys without a password, in the format of OpenSSH or in PEM. A file
+//! has to be the server's alone, and both halves of its key have to belong together.
 use crate::{
     config::{Settings, Task},
     log, Exit,
 };
+use bu_ssh::{wire::Fields, Shut};
 use std::{
     fs,
     io::Read,
@@ -15,134 +13,89 @@ use std::{
         fs::{MetadataExt, OpenOptionsExt},
     },
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
-/// Where the server keeps the key it generates on its first start.
-pub const DEFAULT_HOST_KEY: &str = "/etc/ssh/ssh_host_ed25519_key";
+/// The keys of a server for which nothing names one.
+pub const DEFAULT_HOST_KEYS: [&str; 3] = [
+    "/etc/ssh/ssh_host_rsa_key",
+    "/etc/ssh/ssh_host_ecdsa_key",
+    "/etc/ssh/ssh_host_ed25519_key",
+];
 
-const BEGIN: &[u8] = b"-----BEGIN OPENSSH PRIVATE KEY-----";
-const END: &[u8] = b"-----END OPENSSH PRIVATE KEY-----";
-const MAGIC: &[u8] = b"openssh-key-v1\0";
-const ED25519: &[u8] = b"ssh-ed25519";
-
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 pub struct Key {
     pub path: PathBuf,
-    pub text: Vec<u8>,
+    pub key: Arc<bu_ssh::Key>,
 }
 
-impl Drop for Key {
-    fn drop(&mut self) {
-        bu_sys::wipe(&mut self.text);
-    }
-}
-
-/// The keys that loaded. With no key file named, `generate` lets the server
-/// make the default key on its first start.
+/// The keys that loaded.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 pub struct Loaded {
     pub keys: Vec<Key>,
+    /// Nothing names a key, and the server may make one on its first start.
+    #[cfg_attr(not(target_os = "breenix"), allow(dead_code))]
     pub generate: bool,
 }
 
-pub(crate) fn base64(input: &[u8]) -> Option<Vec<u8>> {
-    let mut out = Vec::with_capacity(input.len() * 3 / 4);
-    let mut bits = 0u32;
-    let mut count = 0;
-    let mut padding = 0;
-    for &byte in input {
-        let value = match byte {
-            b'A'..=b'Z' => byte - b'A',
-            b'a'..=b'z' => byte - b'a' + 26,
-            b'0'..=b'9' => byte - b'0' + 52,
-            b'+' => 62,
-            b'/' => 63,
-            b'=' => {
-                padding += 1;
-                0
-            }
-            _ => return None,
-        };
-        if padding > 0 && byte != b'=' {
-            return None;
+/// The key in a file, whose text does not stay in memory. An error is what the log says of it.
+fn read(path: PathBuf, mut text: Vec<u8>, least: usize) -> Result<Key, PathBuf> {
+    let key = bu_ssh::Key::read(&text, None);
+    bu_sys::wipe(&mut text);
+    let why: &[u8] = match key {
+        Ok(key) if rsa_bits(key.public()).is_some_and(|bits| bits < least) => {
+            let name = path.as_os_str().as_bytes();
+            log(
+                &[&[b"main: Host key ", name, b": Invalid key length"].concat()],
+                0,
+            );
+            return Err(path);
         }
-        bits = bits << 6 | u32::from(value);
-        count += 1;
-        if count == 4 {
-            out.extend_from_slice(&bits.to_be_bytes()[1..4 - padding.min(2)]);
-            bits = 0;
-            count = 0;
+        Ok(key) => {
+            let key = Arc::new(key);
+            return Ok(Key { path, key });
         }
-    }
-    (count == 0 && padding <= 2).then_some(out)
-}
-
-fn take<'a>(data: &mut &'a [u8], len: usize) -> Option<&'a [u8]> {
-    let (head, tail) = (data.get(..len)?, data.get(len..)?);
-    *data = tail;
-    Some(head)
-}
-
-fn number(data: &mut &[u8]) -> Option<u32> {
-    Some(u32::from_be_bytes(take(data, 4)?.try_into().ok()?))
-}
-
-fn string<'a>(data: &mut &'a [u8]) -> Option<&'a [u8]> {
-    let len = number(data)? as usize;
-    take(data, len)
-}
-
-/// Check the structure of an unencrypted OpenSSH Ed25519 private key.
-pub fn check(text: &[u8]) -> bool {
-    let mut lines = text.split(|&b| b == b'\n').map(|l| l.trim_ascii());
-    if !lines.by_ref().any(|line| line == BEGIN) {
-        return false;
-    }
-    let mut encoded = Vec::new();
-    let mut ended = false;
-    for line in lines.by_ref() {
-        if line == END {
-            ended = true;
-            break;
-        }
-        encoded.extend_from_slice(line);
-    }
-    if !ended || lines.any(|line| !line.is_empty()) {
-        return false;
-    }
-    let Some(mut body) = base64(&encoded) else {
-        return false;
+        Err(Shut::Locked | Shut::Sealed) => b"incorrect passphrase supplied to decrypt private key",
+        Err(Shut::Form | Shut::Kind) => b"invalid format",
     };
-    let ok = structure(&body);
-    bu_sys::wipe(&mut body);
-    bu_sys::wipe(&mut encoded);
-    ok.is_some()
+    unable(&path, Some(why));
+    Err(path)
 }
 
-fn structure(body: &[u8]) -> Option<()> {
-    let mut data = body.strip_prefix(MAGIC)?;
-    let none = |data: &mut &[u8]| string(data).filter(|s| *s == b"none").map(|_| ());
-    none(&mut data)?;
-    none(&mut data)?;
-    string(&mut data).filter(|s| s.is_empty())?;
-    (number(&mut data)? == 1).then_some(())?;
-    let mut public_blob = string(&mut data)?;
-    let mut private = string(&mut data)?;
-    if !data.is_empty() || private.len() % 8 != 0 {
+/// How long a public key is, if it is one of RSA.
+pub fn rsa_bits(key: &[u8]) -> Option<usize> {
+    let mut fields = Fields(key);
+    if fields.string().ok()? != b"ssh-rsa" {
         return None;
     }
-    (string(&mut public_blob)? == ED25519).then_some(())?;
-    let public = string(&mut public_blob)?;
-    (public.len() == 32 && public_blob.is_empty()).then_some(())?;
-    (number(&mut private)? == number(&mut private)?).then_some(())?;
-    (string(&mut private)? == ED25519).then_some(())?;
-    (string(&mut private)? == public).then_some(())?;
-    let secret = string(&mut private)?;
-    (secret.len() == 64 && &secret[32..] == public).then_some(())?;
-    string(&mut private)?;
-    private
-        .iter()
-        .enumerate()
-        .all(|(i, &pad)| usize::from(pad) == i + 1)
-        .then_some(())
+    fields.integer().ok()?;
+    let number = fields.integer().ok()?;
+    let first = number.iter().position(|b| *b != 0)?;
+    let zeros = number[first].leading_zeros() as usize;
+    Some((number.len() - first) * 8 - zeros)
+}
+
+/// A public key as the logs name it.
+#[cfg(any(target_os = "linux", target_os = "breenix", test))]
+pub fn fingerprint(key: &[u8]) -> String {
+    const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::from("SHA256:");
+    for chunk in bu_cipher::hash(256, key).chunks(3) {
+        let byte = |at: usize| u32::from(chunk.get(at).copied().unwrap_or(0));
+        let word = byte(0) << 16 | byte(1) << 8 | byte(2);
+        let letters = (0..=chunk.len()).map(|i| LETTERS[(word >> (18 - 6 * i) & 63) as usize]);
+        out.extend(letters.map(char::from));
+    }
+    out
+}
+/// What a kind of key is called there.
+#[cfg(any(target_os = "linux", target_os = "breenix", test))]
+pub fn kind(key: &[u8]) -> &'static str {
+    match Fields(key).string() {
+        Ok(b"ssh-ed25519") => "ED25519",
+        Ok(b"ssh-rsa") => "RSA",
+        _ => "ECDSA",
+    }
 }
 
 pub fn absolute(path: &Path) -> PathBuf {
@@ -196,7 +149,7 @@ fn refusal(
 /// descriptor, so no other file can take its place between the two. The
 /// open does not wait, so a FIFO put in the key's place is refused as not a
 /// regular file rather than holding the server's start.
-fn load_serving(path: PathBuf) -> Option<Key> {
+fn load_serving(path: PathBuf, least: usize) -> Option<Key> {
     let opened = fs::OpenOptions::new()
         .read(true)
         .custom_flags((bu_sys::OpenFlags::NOFOLLOW | bu_sys::OpenFlags::NONBLOCK) as i32)
@@ -221,28 +174,21 @@ fn load_serving(path: PathBuf) -> Option<Key> {
     // Room for the file at its checked size, so reading it does not grow
     // the buffer and leave an unwiped copy of the key behind.
     let size = usize::try_from(metadata.len()).unwrap_or(0);
-    let mut key = Key {
-        path,
-        text: Vec::with_capacity(size.saturating_add(1)),
-    };
-    if file.read_to_end(&mut key.text).is_err() {
-        unable(&key.path, None);
+    let mut text = Vec::with_capacity(size.saturating_add(1));
+    if file.read_to_end(&mut text).is_err() {
+        unable(&path, None);
         return None;
     }
-    if !check(&key.text) {
-        unable(&key.path, Some(b"invalid format"));
-        return None;
-    }
-    Some(key)
+    read(path, text, least).ok()
 }
 
 /// Read one key file, reporting why it cannot serve as a host key. A server
 /// that is to use the key holds it to the default key's rules; -t reports
 /// what the reference reports.
-fn load(path: &Path, serving: bool) -> Option<Key> {
+fn load(path: &Path, serving: bool, least: usize) -> Option<Key> {
     let path = absolute(path);
     if serving {
-        return load_serving(path);
+        return load_serving(path, least);
     }
     let Ok(metadata) = fs::metadata(&path) else {
         unable(&path, None);
@@ -274,33 +220,29 @@ fn load(path: &Path, serving: bool) -> Option<Key> {
         unable(&path, None);
         return None;
     };
-    let key = Key { path, text };
-    if !check(&key.text) {
-        unable(&key.path, Some(b"invalid format"));
-        return None;
-    }
-    Some(key)
+    read(path, text, least).ok()
 }
 
 pub fn load_all(settings: &Settings) -> Result<Loaded, Exit> {
     let named = settings.key_files();
     let serving = settings.task == Task::Serve;
-    let mut loaded = Loaded {
-        keys: Vec::new(),
-        generate: named.is_none() && serving,
+    let generate = cfg!(target_os = "breenix") && named.is_none() && serving;
+    let least = settings.config.values("requiredrsasize", None);
+    let least = least.and_then(|v| std::str::from_utf8(&v[0]).ok()?.parse().ok());
+    let load = |path: &Path| load(path, serving, least.unwrap_or(0));
+    let keys: Vec<Key> = match named {
+        Some(named) => named.iter().filter_map(|path| load(path)).collect(),
+        // One that was never made is no error while there is another.
+        None => {
+            let usual = DEFAULT_HOST_KEYS.iter().map(Path::new);
+            let made = usual.filter(|path| path.exists());
+            // The server looks after the last one itself where it makes it.
+            let own = made.filter(|path| !generate || !path.ends_with("ssh_host_ed25519_key"));
+            own.filter_map(load).collect()
+        }
     };
-    if loaded.generate {
-        return Ok(loaded);
-    }
-    if let Some(named) = named {
-        let keys = named.iter().filter_map(|path| load(path, serving));
-        loaded.keys.extend(keys);
-    } else if Path::new(DEFAULT_HOST_KEY).exists() {
-        // -t with no key named checks the key the server would use, if it
-        // was made. A missing one is no error until no key is left.
-        loaded.keys.extend(load(Path::new(DEFAULT_HOST_KEY), false));
-    }
-    if loaded.keys.is_empty() {
+    let loaded = Loaded { keys, generate };
+    if loaded.keys.is_empty() && !generate {
         return Err(log(&[b"sshd: no hostkeys available -- exiting."], 1));
     }
     Ok(loaded)
@@ -310,10 +252,7 @@ pub fn load_all(settings: &Settings) -> Result<Loaded, Exit> {
 pub(crate) mod tests {
     use super::*;
 
-    fn put(out: &mut Vec<u8>, field: &[u8]) {
-        out.extend_from_slice(&(field.len() as u32).to_be_bytes());
-        out.extend_from_slice(field);
-    }
+    use bu_ssh::wire::Put;
 
     pub fn encode(data: &[u8]) -> Vec<u8> {
         const ALPHABET: &[u8; 64] =
@@ -335,50 +274,52 @@ pub(crate) mod tests {
         out
     }
 
-    /// A key file in the OpenSSH layout check() reads, from fixed bytes: the
-    /// check is structural, so the fields need not form a real key pair.
-    fn key() -> Vec<u8> {
-        let public = [0x11; 32];
+    /// A key file in the format of OpenSSH, with one half changed for `whole` false.
+    fn key(whole: bool) -> Vec<u8> {
+        let seed = [0x22; 32];
+        let public = bu_cipher::edwards::Name::Ed25519.public(&seed);
         let mut blob = Vec::new();
-        put(&mut blob, ED25519);
-        put(&mut blob, &public);
-        let mut private = Vec::new();
-        private.extend_from_slice(&[7, 7, 7, 7, 7, 7, 7, 7]);
-        put(&mut private, ED25519);
-        put(&mut private, &public);
-        put(&mut private, &[[0x22; 32], public].concat());
-        put(&mut private, b"test");
-        let mut pad = 1;
-        while private.len() % 8 != 0 {
-            private.push(pad);
-            pad += 1;
+        blob.string(b"ssh-ed25519");
+        blob.string(&public);
+        if !whole {
+            blob[30] ^= 1;
         }
-        let mut body = MAGIC.to_vec();
-        put(&mut body, b"none");
-        put(&mut body, b"none");
-        put(&mut body, b"");
-        body.extend_from_slice(&1u32.to_be_bytes());
-        put(&mut body, &blob);
-        put(&mut body, &private);
-        let mut text = [BEGIN, b"\n"].concat();
+        let mut private = vec![7; 8];
+        private.string(b"ssh-ed25519");
+        private.string(&public);
+        private.string(&[&seed[..], &public].concat());
+        private.string(b"test");
+        private.extend(1..=(8 - private.len() as u8 % 8) % 8);
+        let mut body = b"openssh-key-v1\0".to_vec();
+        body.string(b"none");
+        body.string(b"none");
+        body.string(b"");
+        body.number(1);
+        body.string(&blob);
+        body.string(&private);
+        let mut text = b"-----BEGIN OPENSSH PRIVATE KEY-----\n".to_vec();
         for line in encode(&body).chunks(70) {
             text.extend_from_slice(line);
             text.push(b'\n');
         }
-        text.extend_from_slice(END);
-        text.push(b'\n');
+        text.extend_from_slice(b"-----END OPENSSH PRIVATE KEY-----\n");
         text
     }
 
     #[test]
-    fn checks_the_key_structure() {
-        let key = key();
-        assert!(check(&key));
-        let mut damaged = key.clone();
-        let at = damaged.len() / 2;
-        damaged[at] = if damaged[at] == b'A' { b'B' } else { b'A' };
-        assert!(!check(&damaged));
-        assert!(!check(b"garbage\n"));
+    fn a_key_is_read_when_its_halves_belong_together() {
+        let read = |text: &[u8]| read("k".into(), text.to_vec(), 0).ok();
+        assert!(read(&key(false)).is_none());
+        assert!(read(b"garbage\n").is_none());
+        let key = read(&key(true)).unwrap().key;
+        assert_eq!(kind(key.public()), "ED25519");
+        let expected = [
+            &b"SHA256:"[..],
+            &encode(&bu_cipher::hash(256, key.public())),
+        ]
+        .concat();
+        let expected = String::from_utf8(expected).unwrap();
+        assert_eq!(fingerprint(key.public()), expected.trim_end_matches('='));
     }
 
     #[test]
@@ -428,9 +369,10 @@ pub(crate) mod tests {
         fs::create_dir_all(&directory).unwrap();
         mode(&directory, 0o700).unwrap();
         let file = directory.join("host_key");
-        fs::write(&file, key()).unwrap();
+        fs::write(&file, key(true)).unwrap();
+        let load = |path: &Path, serving| load(path, serving, 0);
         mode(&file, 0o600).unwrap();
-        assert!(load(&file, true).is_some_and(|loaded| loaded.text == key()));
+        assert!(load(&file, true).is_some_and(|loaded| loaded.path == file));
 
         let link = directory.join("link");
         symlink(&file, &link).unwrap();

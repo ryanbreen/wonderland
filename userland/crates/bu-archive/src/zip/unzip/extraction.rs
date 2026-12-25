@@ -10,6 +10,7 @@ struct Link {
     name: Vec<u8>,
     target: Vec<u8>,
     replace: bool,
+    owner: Option<(u32, u32)>,
 }
 
 /// The targets of all links wait in memory, and may take this many bytes.
@@ -119,12 +120,13 @@ impl Extraction {
         name: &[u8],
         directory: bool,
     ) -> Result<Option<Vec<u8>>> {
-        // Without its control characters a part can turn into a parent, so
-        // they go first.
+        // Without its control characters a part can turn into a parent, or
+        // into nothing, so they go first.
         let keep = |b: &u8| o.controls || !b.is_ascii_control();
         let kept: Vec<u8> = name.iter().copied().filter(keep).collect();
         let told = talk.shown(name);
-        if kept.starts_with(b"/") {
+        let nameless = !directory && (kept.is_empty() || kept.ends_with(b"/"));
+        if name.starts_with(b"/") {
             let text = [b"warning:  stripped absolute path spec from ", &told[..], b"\n"];
             talk.note(&Note(text.concat(), 1))?;
         }
@@ -154,7 +156,7 @@ impl Extraction {
             parts.drain(..parts.len().saturating_sub(1));
         }
         let mapped = parts.join(&b'/');
-        if mapped.is_empty() || mapped.ends_with(b"/") {
+        if nameless || mapped.is_empty() || mapped.ends_with(b"/") {
             if !directory {
                 let text = [b"mapname:  conversion of ", &told[..], b" failed\n"];
                 talk.note(&Note(text.concat(), 2))?;
@@ -206,7 +208,7 @@ impl Extraction {
         };
         let replace = present != Present::Nothing;
         if e.kind == SYM {
-            return self.link(o, talk, data, r, e, name, replace);
+            return self.link(o, talk, data, r, f, name, replace);
         }
         self.file(o, talk, f, data, r, &name, &place, present)
     }
@@ -380,10 +382,11 @@ impl Extraction {
         talk: &mut Talk,
         data: &mut Data,
         r: &mut (impl Read + Seek),
-        e: &Member,
+        f: &Found,
         name: Vec<u8>,
         replace: bool,
     ) -> Result<()> {
+        let e = &f.entry;
         let told = self.dest.named(&name);
         let open = o.quiet == 0;
         let mut target = Vec::new();
@@ -432,6 +435,7 @@ impl Extraction {
             name,
             target,
             replace,
+            owner: f.owner.filter(|_| o.owner),
         });
         said
     }
@@ -465,6 +469,7 @@ impl Extraction {
             name,
             target,
             replace,
+            owner,
         } in &self.links
         {
             let told = self.dest.named(name);
@@ -480,13 +485,17 @@ impl Extraction {
             if o.backup && *replace {
                 result = place.back_up(o.existing == Existing::Replace);
             }
-            if let Err(err) = result.and_then(|()| place.link(target, *replace)) {
-                note(talk, &mut said, &trouble("cannot create", &told, &err));
-            } else {
-                let terminal = io::stdout().is_terminal();
-                let name = column(shown(&told, terminal));
-                let parts = [b"  ", &name[..], b" -> ", &shown(target, terminal), b"\n"];
-                say(talk, &mut said, &parts);
+            match result.and_then(|()| place.link(target, *replace, *owner, &told)) {
+                Err(err) => note(talk, &mut said, &trouble("cannot create", &told, &err)),
+                Ok(kept) => {
+                    let terminal = io::stdout().is_terminal();
+                    let name = column(shown(&told, terminal));
+                    let parts = [b"  ", &name[..], b" -> ", &shown(target, terminal), b"\n"];
+                    say(talk, &mut said, &parts);
+                    if let Some(reason) = kept {
+                        note(talk, &mut said, &reason);
+                    }
+                }
             }
         }
         for reason in self.dest.finish() {

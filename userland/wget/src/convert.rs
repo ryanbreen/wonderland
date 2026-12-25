@@ -441,7 +441,7 @@ impl Saved {
 /// have the name of the place in its own encoding too.
 fn fragment(raw: &[u8], mark: &Mark, letters: Letters) -> Vec<u8> {
     let marked = letters.marked(raw);
-    let start = links::fragment(&marked, mark.css);
+    let start = links::fragment(&marked, mark.css, mark.tag.is_empty());
     let mut out = Vec::new();
     for (&byte, &own) in marked.iter().zip(raw).skip(start) {
         match byte {

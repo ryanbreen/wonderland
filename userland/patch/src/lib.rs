@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 mod files;
 mod headers;
+mod indent;
 mod later;
 mod options;
 mod session;

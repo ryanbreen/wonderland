@@ -78,16 +78,23 @@ const STOPPED: Error = (
 );
 pub(crate) const UNREAD: Error = (26, "Failed to open/read local data from file/application");
 
-/// Seconds that can have a fraction, down to a millisecond. Zero is no limit.
+/// Seconds that can have a fraction, down to a millisecond. Zero is no limit. As in the
+/// reference, what follows the number does not count.
 pub(crate) fn duration(opt: Option<&[u8]>) -> Result<Option<Duration>> {
     let read = |text: &[u8]| {
-        let seconds = std::str::from_utf8(text).ok()?.parse().ok()?;
+        let digits = |text: &[u8]| text.iter().take_while(|b| b.is_ascii_digit()).count();
+        let mut end = digits(text);
+        if text.get(end) == Some(&b'.') {
+            end += 1 + digits(&text[end + 1..]);
+        }
+        let seconds = std::str::from_utf8(&text[..end]).ok()?.parse().ok()?;
         let whole = Duration::try_from_secs_f64(seconds).ok()?;
         u64::try_from(whole.as_millis()).ok()
     };
     let time = opt.map(|text| read(text).ok_or(BAD)).transpose()?;
     Ok(time.filter(|ms| *ms > 0).map(Duration::from_millis))
 }
+const CUT: Error = (18, "transfer closed with outstanding read data remaining");
 pub(crate) fn transport(e: io::Error) -> Error {
     if let Some(large) = e.get_ref().and_then(|e| e.downcast_ref::<Large>()) {
         return message(LARGE.0, large.to_string());
@@ -96,11 +103,27 @@ pub(crate) fn transport(e: io::Error) -> Error {
         return broken;
     }
     if bu_http::Cut::is(&e) {
-        return (18, "transfer closed with outstanding read data remaining");
+        return CUT;
     }
     if let Some(broken) = Malformed::of(&e) {
         return match broken {
             Malformed::Start => (1, "Unsupported HTTP/1 subversion in response"),
+            Malformed::Version => (1, "Unsupported HTTP version in response"),
+            Malformed::Later(own) => {
+                message(8, format!("Version mismatch (from HTTP/1 to HTTP/{own})"))
+            }
+            Malformed::Status => (1, "Unsupported response code in HTTP response"),
+            Malformed::Tail => (8, "Invalid status line"),
+            Malformed::Long => (100, "A value or data field grew larger than allowed"),
+            Malformed::Large(size) => message(
+                56,
+                format!("Too large response headers: {size} > {}", bu_http::HEADER),
+            ),
+            Malformed::Size(byte) => message(
+                56,
+                format!("chunk hex-length char not a hex digit: 0x{byte:x}"),
+            ),
+            Malformed::Chunk => (56, "Malformed encoding found in chunked-encoding"),
             Malformed::Colon => (8, "Header without colon"),
             Malformed::Null => (8, "Nul byte in header"),
             Malformed::Length => (8, "Invalid Content-Length: value"),
@@ -624,7 +647,7 @@ fn prepare(job: &Job) -> Result<Ready<'_>> {
         let mut start = Vec::new();
         let file = File::open(name).ok()?;
         file.take(5).read_to_end(&mut start).ok()?;
-        Some(start == b"HTTP/")
+        Some(bu_http::starts(&start))
     };
     sink.headed = resume > Some(0)
         && sink.exact
@@ -793,13 +816,6 @@ fn keep_time(opts: &Options, path: &OsStr, info: &Report) {
         }
     }
 }
-#[cfg(not(target_os = "breenix"))]
-use bu_sys::xattr::set as set_attribute;
-/// bu-sys sets no attributes on Breenix yet.
-#[cfg(target_os = "breenix")]
-fn set_attribute(_: &File, _: &[u8], _: &[u8]) -> io::Result<()> {
-    Err(io::ErrorKind::Unsupported.into())
-}
 /// Say in the file where it came from, for --xattr.
 fn attributes(path: &OsStr, info: &Report) {
     let parts = Parts::read(None, &info.effective);
@@ -821,7 +837,7 @@ fn attributes(path: &OsStr, info: &Report) {
             continue;
         };
         let file = File::open(path);
-        let set = file.and_then(|file| set_attribute(&file, name.as_bytes(), &value));
+        let set = file.and_then(|file| bu_sys::xattr::set(&file, name.as_bytes(), &value));
         if let Err(error) = set {
             let why = reason(&error);
             console::warn(&format!("Error setting extended attribute '{name}': {why}"));
@@ -1372,9 +1388,8 @@ impl Try<'_, '_> {
                     continue;
                 }
                 Err((_, error)) => {
-                    let end = connect::behind(&headers);
-                    if end > 0 {
-                        self.interim(&headers[..end], &early, include)?;
+                    if !headers.is_empty() {
+                        self.begun(&headers, &early, include)?;
                     }
                     return Err(error);
                 }
@@ -1474,6 +1489,7 @@ impl Try<'_, '_> {
                 }
             };
             if (again || next.is_some()) && self.info.hops == limit {
+                self.info.elsewhere = next.and_then(|next| Some(shown(&next.ok()?)));
                 self.info.size = line.skip(reply, false).map_or(0, |(_, size)| size);
                 return Err(message(47, format!("Maximum ({limit}) redirects followed")));
             }
@@ -1771,9 +1787,9 @@ impl Try<'_, '_> {
         let failing = info.status >= 400 && self.opts.has("fail");
         meter::expect(known.or(info.expected).filter(|_| !failing));
     }
-    /// Show the interim replies of a server that said nothing more, as they are
-    /// all that there is.
-    fn interim(&mut self, headers: &[u8], early: &[u8], include: bool) -> Result<()> {
+    /// Show the interim replies of a server that said nothing more, or the start of a header
+    /// that breaks off, as they are all that there is.
+    fn begun(&mut self, headers: &[u8], early: &[u8], include: bool) -> Result<()> {
         let info = &mut *self.info;
         let last = connect::behind(&headers[..headers.len() - 1]);
         info.header = headers[last..].to_vec();
@@ -1787,6 +1803,9 @@ impl Try<'_, '_> {
         let status = status.get(..3);
         let status = status.and_then(|text| std::str::from_utf8(text).ok()?.parse().ok());
         info.status = status.unwrap_or(0);
+        if let Some(Ok(own)) = bu_http::arrived(&info.header) {
+            (info.version, info.status) = own;
+        }
         info.answered += headers.len() as u64;
         self.tell(headers, (false, false), false);
         self.early(&[early, headers].concat(), include)
@@ -1811,7 +1830,7 @@ impl Try<'_, '_> {
         let old = self.info.version == "1" && !self.info.header.is_empty();
         let rewinds = matches!(self.info.status, 307 | 308) && over && sends;
         for line in headers[self.info.told..].split_inclusive(|b| *b == b'\n') {
-            let first = line.starts_with(b"HTTP/");
+            let first = bu_http::starts(line);
             if first && old {
                 trace::info("HTTP 1.0, assume close after body");
             }
@@ -1839,7 +1858,7 @@ impl Try<'_, '_> {
         let mut out = Vec::new();
         for line in headers.split_inclusive(|b| *b == b'\n') {
             let (name, value) = split(line, b':');
-            if value.is_empty() || line.starts_with(b"HTTP/") || line.starts_with(b"RTSP/") {
+            if value.is_empty() || bu_http::starts(line) || line.starts_with(b"RTSP/") {
                 out.extend(line);
             } else {
                 out.extend([b"\x1b[1m", name, b"\x1b[0m:", value].concat());
@@ -1946,6 +1965,7 @@ impl Try<'_, '_> {
                     let left = all.saturating_sub(consumed);
                     message(18, format!("end of response with {left} bytes missing"))
                 }
+                None if cut => CUT,
                 _ => failure(error),
             }
         })

@@ -1002,6 +1002,24 @@ fn a_new_file_below_a_link_that_goes_is_a_file_of_its_own() {
         &[("h", "new\n"), ("src/g", "G\n")],
     );
 }
+/// GNU patch passes over the names, and says nothing.
+#[test]
+fn a_patch_that_ends_in_the_names_of_a_file_is_not_whole() {
+    let names = "--- a/g\n+++ b/g\n";
+    let start = "--- a/f\n+++ b/f\n@@ -1 +1 @@\n-one\n+two\n";
+    for (end, whole) in [
+        (names.to_string(), false),
+        (format!("diff --git a/g b/g\n{names}\n"), false),
+        (format!("{names}\nProperty changes on: g\n"), true),
+    ] {
+        let tree = Tree::new("names-end", &[("f", "one\n"), ("g", "one\n")]);
+        let (status, said) = tree.patch(&format!("{start}{end}"), &[]);
+        assert_eq!(status, Some(if whole { 0 } else { 2 }), "{said}");
+        assert_eq!(said.contains("unexpected end of file in patch"), !whole, "{said}");
+        tree.check(&[("f", "two\n"), ("g", "one\n")]);
+    }
+}
+
 /// The backup of d/f keeps the directory d, so a file d cannot be made.
 #[test]
 fn a_dry_run_counts_the_backups() {

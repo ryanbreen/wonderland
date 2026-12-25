@@ -444,6 +444,10 @@ pub(crate) fn pieces(opts: &Options) -> Vec<(Vec<u8>, Piece)> {
 type Source<'a> = &'a mut dyn FnMut(&[u8], bool) -> Result<Body>;
 /// What follows "NAME=": @FILES, <FILE, or the value itself.
 fn parse(content: &[u8], usual: Usual, read: Source) -> Result<Vec<Part>> {
+    let shown = |kind: Option<&[u8]>| {
+        let kind = kind.filter(|kind| usual != Usual::Mail || *kind != b"text/plain");
+        kind.map(<[u8]>::to_vec)
+    };
     if let Some(mut rest) = content.strip_prefix(b"@") {
         let mut parts = Vec::new();
         loop {
@@ -463,11 +467,11 @@ fn parse(content: &[u8], usual: Usual, read: Source) -> Result<Vec<Part>> {
             }
             let base = path.rsplit(|b| *b == b'/').next().unwrap_or_default();
             let name = part.file.get_or_insert_with(|| base.to_vec());
-            if part.kind.is_none() && path != b"-" {
+            if part.kind.is_none() {
                 let kind = guess(name).or_else(|| guess(&path));
-                let kind = kind.or(Some(b"application/octet-stream"));
-                let kind = kind.filter(|kind| usual != Usual::Mail || *kind != b"text/plain");
-                part.kind = kind.map(<[u8]>::to_vec);
+                // Nothing tells about standard input but a name that it is given.
+                let kind = kind.or((path != b"-").then_some(b"application/octet-stream"));
+                part.kind = shown(kind);
             }
             parts.push(part);
             match rest.strip_prefix(b",") {
@@ -485,6 +489,13 @@ fn parse(content: &[u8], usual: Usual, read: Source) -> Result<Vec<Part>> {
         value.into()
     };
     attributes(&mut rest, b";", &mut part, read)?;
+    if content.starts_with(b"<") && usual != Usual::Bare {
+        // The text of a file is no file itself.
+        part.file = None;
+    }
+    if let (Some(name), None) = (&part.file, &part.kind) {
+        part.kind = shown(guess(name)).filter(|_| usual != Usual::Bare);
+    }
     Ok(vec![part])
 }
 /// A quoted word, or the trimmed text before any of the `stops`.

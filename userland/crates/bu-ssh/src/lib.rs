@@ -1,7 +1,8 @@
-//! An SSH client: the transport (RFC 4253) with the key exchanges of RFC 4419, RFC 5656, RFC
-//! 8268, RFC 8731, and RFC 10042 and strict key exchange, the logins (RFC 4252 and RFC
-//! 4256), one channel (RFC 4254), and on it SFTP (draft-ietf-secsh-filexfer-02)
-//! and the protocol of scp.
+//! SSH: the transport (RFC 4253) with the key exchanges of RFC 4419, RFC 5656, RFC
+//! 8268, RFC 8731, and RFC 10042 and strict key exchange. For a client there are the logins
+//! (RFC 4252 and RFC 4256), one channel (RFC 4254), and on it SFTP
+//! (draft-ietf-secsh-filexfer-02) and the protocol of scp. A server gets the messages above
+//! the transport as they come (`serve`).
 //!
 //! `Unproven::open` agrees on keys with a server. What comes out has a host key that
 //! signed the exchange, and nothing else can happen until the caller has looked at
@@ -21,11 +22,12 @@ pub mod key;
 mod known;
 mod login;
 pub mod scp;
+pub mod serve;
 pub mod sftp;
 #[cfg(test)]
 mod tests;
 mod transport;
-mod wire;
+pub mod wire;
 
 pub use agent::Agent;
 pub use channel::Session;

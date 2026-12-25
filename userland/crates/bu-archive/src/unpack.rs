@@ -107,7 +107,8 @@ fn link_group(
     }
     failure.map_or(Ok(()), Err)
 }
-pub(super) const METADATA_LIMIT: usize = 16 * 1024 * 1024;
+/// The most memory for what a run has to remember, enough for tens of millions of files.
+pub(super) const METADATA_LIMIT: usize = u32::MAX as usize;
 fn charge(e: &Entry) -> usize {
     // A plain member retains only a name in the ordered set. Include
     // node slack and allocation overhead. Deferred groups also keep
@@ -120,15 +121,14 @@ fn charge(e: &Entry) -> usize {
 }
 
 #[test]
-fn ordinary_files_fit_without_unbounding_long_paths() {
+fn a_backup_of_many_files_fits() {
     let mut file = Entry {
         mode: FILE,
         name: b"f00000".to_vec(),
         ..Entry::default()
     };
-    assert!(50_000 * charge(&file) <= METADATA_LIMIT);
-    file.name.resize(PATH_LIMIT, b'a');
-    assert!(50_000 * charge(&file) > METADATA_LIMIT);
+    file.name.resize(100, b'a');
+    assert!(20_000_000 * charge(&file) <= METADATA_LIMIT);
 }
 
 /// A directory that receives members, and the top directory still to be made in it.
@@ -160,7 +160,10 @@ pub fn run<R: Read>(o: &Options, r: &mut Input<BufReader<R>>, file: Option<&File
     let stream = members(o, r, file, &mut roots, &mut failure);
     // Finalize completed members even if the next header or body was short.
     let mut finish = Ok(());
-    for place in roots {
+    for mut place in roots {
+        if stream.is_ok() && failure.is_none() {
+            finish = finish.and(place.root.finish_inventories(o));
+        }
         finish = finish.and(place.root.finish());
     }
     if stream.is_ok() && finish.is_ok() && !o.tar {
@@ -206,7 +209,7 @@ fn skip_payload(
     skip(r, size - buffered as u64 - jump)
 }
 
-fn destination(o: &Options, name: &[u8]) -> Result<Vec<u8>> {
+pub(super) fn destination(o: &Options, name: &[u8]) -> Result<Vec<u8>> {
     if o.absolute {
         extract::rooted(name, o.strip)
     } else {
@@ -235,6 +238,9 @@ fn members<R: Read>(
         } else {
             cpio::next(r, &mut fmt)?
         };
+        if std::mem::take(&mut r.damaged) {
+            failure.get_or_insert_with(|| io::Error::other(super::Reported));
+        }
         let Some(mut e) = next else { break };
         e.validate()?;
         if !o.tar && !o.numeric {
@@ -290,7 +296,7 @@ fn members<R: Read>(
             None
         };
         let checked = e.check.map(|sum| (sum, e.name.clone()));
-        if o.op == b'x' && o.verify && !o.tar && selected {
+        if o.op == b'x' && o.verify && !o.tar && selected && e.kind() != SYM {
             cpio::pass::done(o, &e, &e.name)?;
         }
         if o.op == b'x' && !o.verify && (selected || pending.is_some()) {
@@ -299,6 +305,9 @@ fn members<R: Read>(
             let result = (|| -> Result<()> {
                 let original =
                     (o.tar && o.verbose && !o.display.transformed).then(|| e.name.clone());
+                if e.dumpdir.is_some() {
+                    e.given.clone_from(&e.name);
+                }
                 let mut root_dir = false;
                 let directory = e.kind() == DIR;
                 let mut given = Vec::new();
@@ -333,11 +342,22 @@ fn members<R: Read>(
                     } else {
                         o.extraction.top.is_some()
                     };
-                    let mut name = destination(o, &name)?;
+                    let spelled = name;
+                    let mut name = destination(o, &spelled)?;
+                    // Messages keep the dot that most archives of a directory start with.
+                    let dotted = spelled.strip_prefix(b"./").map(selection::trim_dir);
+                    if o.tar && !name.is_empty() && dotted == Some(&name) {
+                        given = [b"./", &name[..]].concat();
+                    }
                     root_dir = o.tar && directory && own && name.is_empty();
                     // cpio cannot make a file here, and then says so like for any name.
                     if name.is_empty() && !o.tar && !directory {
                         name.push(b'.');
+                    }
+                    // --strip-components leaves members out, and --transform does not.
+                    if o.tar && !directory && name.is_empty() && o.strip == 0 && !own {
+                        let reason = "the changed name is empty; not extracted";
+                        return Err(extract::refused(true, &label, reason));
                     }
                     Ok(Some(name))
                 };
@@ -367,9 +387,6 @@ fn members<R: Read>(
                     let link = o.rewrite(std::mem::take(&mut e.link), 2)?;
                     let cut = if o.tar { o.unrooted(&link, true)? } else { 0 };
                     e.link = destination(o, &link[cut..])?;
-                    if e.link.is_empty() {
-                        return Ok(());
-                    }
                 } else if e.kind() == SYM {
                     e.link = o.rewrite(std::mem::take(&mut e.link), 1)?
                 }
@@ -400,7 +417,7 @@ fn members<R: Read>(
                             dest.resolve_links(&mut e.name, is_dir)?;
                         }
                     }
-                    if e.hard {
+                    if e.hard && !e.link.is_empty() {
                         o.extraction.relative(&mut e.link);
                         if o.extraction.keep_link && !o.absolute {
                             dest.resolve_links(&mut e.link, false)?;
@@ -409,6 +426,15 @@ fn members<R: Read>(
                 }
                 if root_dir && e.name.is_empty() {
                     e.name.push(b'.');
+                }
+                if o.incremental && e.name.is_empty() && e.dumpdir.is_some() {
+                    if let Some(place) = place.as_mut() {
+                        // Where a later backup is unpacked alone, nothing is there to be moved.
+                        return place.root.restore(o, &e).or_else(|err| match err.kind() {
+                            io::ErrorKind::NotFound => Ok(()),
+                            _ => Err(err),
+                        });
+                    }
                 }
                 if !o.tar && e.name.is_empty() {
                     // The destination is there, and keeps its attributes.
@@ -433,7 +459,7 @@ fn members<R: Read>(
                     if let Some(letter) = e.letter {
                         policy::cast(o, &e.name, letter)?;
                     }
-                    let shown = if o.tar || named { e.name.clone() } else { given };
+                    let shown = if o.tar || named { e.name.clone() } else { given.clone() };
                     let mut swapped;
                     let mut body: &mut dyn Read = if o.tar {
                         &mut body
@@ -449,7 +475,22 @@ fn members<R: Read>(
                             cpio::pass::done(o, &e, &shown)
                         };
                     };
-                    let spelled = if shown == e.name { 0 } else { shown.len() };
+                    if e.hard && e.link.is_empty() {
+                        // What has the data is left out, as its name is empty.
+                        let link = reporting::in_marks(&e.link);
+                        let link = String::from_utf8_lossy(&link);
+                        let reason = format!("Cannot hard link to {link}: No such file or directory");
+                        return Err(extract::refused(o.tar, &e.name, &reason));
+                    }
+                    // A message about a file comes at once, and one about a directory or a
+                    // link can come at the end.
+                    let dotted = o.tar && given.strip_prefix(b"./") == Some(&e.name);
+                    let stays = e.kind() != FILE;
+                    let spelled = match dotted {
+                        true if stays => given.len(),
+                        false if shown != e.name => shown.len(),
+                        _ => 0,
+                    };
                     let Some(left) = budget.checked_sub(charge(&e) + spelled) else {
                         full = true;
                         return Err(bad("extraction metadata limit exceeded"));
@@ -458,7 +499,14 @@ fn members<R: Read>(
                     if o.tar {
                         // A previous directory's failure must not reject this member.
                         dest.restore_before(&e.name, failure);
-                        return dest.add(o, &e, &mut body);
+                        if dotted {
+                            dest.show(&e.name, given);
+                        }
+                        let added = dest.add(o, &e, &mut body);
+                        if dotted && !stays {
+                            dest.forget(&e.name);
+                        }
+                        return added;
                     }
                     if !named {
                         dest.show(&e.name, shown.clone());

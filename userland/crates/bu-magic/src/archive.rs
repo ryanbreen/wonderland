@@ -549,19 +549,43 @@ fn imaging(head: &[u8]) -> Option<Match> {
     Some(Match::new(text, "application/x-ms-wim").extensions(extensions))
 }
 
-/// The xar format page of the project, "The Header".
+/// The xar format page of the project, "The Header" and "The Heap", which has the
+/// checksum of the table of contents first, and then the first file.
 fn xar(head: &[u8]) -> Option<Match> {
     let header = head.strip_prefix(b"xar!")?;
+    let start = be16(header, 0)?;
     let size = u64::from_be_bytes(crate::field(header, 4)?);
-    let check = match be32(header, 20)? {
-        0 => "no",
-        1 => "SHA-1",
-        2 => "MD5",
-        3 => "SHA-256",
-        4 => "SHA-512",
-        _ => "unknown",
-    };
-    let text = format!("xar archive compressed TOC: {size}, {check} checksum");
+    let number = be32(header, 20)?;
+    let checks = [
+        ("no", 0),
+        ("SHA-1", 20),
+        ("MD5", 16),
+        ("SHA-256", 32),
+        ("SHA-512", 64),
+    ];
+    let check = usize::try_from(number).ok().and_then(|n| checks.get(n));
+    let mut text = b"xar archive".to_vec();
+    if start != 28 {
+        say!(text, ", header size {start}");
+    }
+    say!(text, " compressed TOC: {size}, ");
+    match check {
+        Some((name, _)) => say!(text, "{name} checksum"),
+        None => say!(text, "unknown {number:#x} checksum"),
+    }
+    let file = check.and_then(|&(_, sum)| {
+        let at = size.checked_add(u64::from(start) + sum)?;
+        head.get(usize::try_from(at).ok()?..)
+    });
+    if let Some(file) = file {
+        if let Some(found) = zlib(file) {
+            say!(text, ", contains  ");
+            text.extend(found.description);
+        } else if let Some(found) = pack::bzip2(file).or_else(|| pack::xz(file)) {
+            say!(text, ", contains \n- ");
+            text.extend(found.description);
+        }
+    }
     Some(Match::new(text, "application/x-xar").extensions("xar/pkg/xip"))
 }
 

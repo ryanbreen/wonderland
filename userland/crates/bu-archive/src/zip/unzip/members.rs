@@ -1,7 +1,6 @@
 //! Which members are meant, and what happens to each: a test, a copy to
 //! standard output, or a file.
 use super::*;
-use crate::zip::directory::OUTPUT_LIMIT;
 
 /// The members that the patterns name.
 pub(super) struct Chosen {
@@ -307,15 +306,6 @@ pub(super) fn process(
         let text = b"error: invalid zip file with overlapped components (possible zip bomb)\n";
         talk.note(&Note(text.to_vec(), 12))?;
         return Ok(talk.status);
-    }
-    // Each member keeps to the size that it says, so this is all of the output.
-    let sizes = chosen.places.iter().map(|&i| &survey.entries[i]);
-    let sizes = sizes.filter(|f| f.unsupported.is_none() && f.flaw.is_none());
-    let total = sizes.fold(0, |sum: u64, f| sum.saturating_add(f.entry.size));
-    if total > OUTPUT_LIMIT {
-        let text = b"error:  the members to unpack have over 16 GiB in all\n";
-        talk.note(&Note(text.to_vec(), 2))?;
-        return Ok(before.max(talk.status));
     }
     let loud = o.quiet == 0 && o.mode != Mode::Pipe;
     let mut count = Count::default();

@@ -216,12 +216,14 @@ fn an_output_is_never_its_own_temporary_file() {
 }
 
 #[test]
-fn a_closed_output_is_an_error() {
+fn a_closed_output_ends_the_work() {
     let dir = Scratch::new("closed");
     dir.write("a", b"data\n");
     let mut cmd = Command::new("sh");
-    cmd.args(["-c", "exec \"$0\" -c a >&-", env!("CARGO_BIN_EXE_zstd")]);
-    assert!(!cmd.current_dir(&dir.0).status().unwrap().success());
+    cmd.args(["-c", "exec \"$0\" -c a a >&-", env!("CARGO_BIN_EXE_zstd")]);
+    let out = cmd.current_dir(&dir.0).output().unwrap();
+    assert_eq!(out.status.code(), Some(70));
+    assert_eq!(out.stderr.iter().filter(|&&b| b == b'\n').count(), 1);
 }
 
 #[test]

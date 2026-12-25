@@ -28,7 +28,9 @@ The entries of files that cannot be reached stay, as do those below a directory 
 be read. A name matches in any spelling: ./a and .//a are the file a.
 .TP
 .B \-d, \-\-delete
-Delete the entries that match the names or patterns.
+Delete the entries that match the names or patterns. A word such as [Content_Types].xml is a
+name when a file here has it, or when it matches no entry as a pattern. Bytes that a transfer
+has added behind the archive go too, as with every change.
 .TP
 .B \-U, \-\-copy\-entries
 Copy the matching entries to the archive named by \-\-out.
@@ -60,6 +62,7 @@ Descend from the current directory, and take the files that match the patterns.
 .TP
 .B \-i, \-\-include, \-x, \-\-exclude
 Take only the names that match a pattern, or leave them out.
+A pattern is taken without / and ./ in front, as a name is, here and with \-d, \-U, and \-R.
 A name with @ in front is a file of patterns, one on each line.
 The list ends at the next option or at a separate @.
 .TP
@@ -105,6 +108,7 @@ Store files with these suffixes, such as .gif:.zip.
 .TP
 .B \-j, \-\-junk\-paths, \-p, \-\-paths
 Store only the last part of each name, or the whole. The whole is the default.
+The patterns of \-i and \-x are for whole names all the same.
 .TP
 .B \-k, \-\-DOS\-names
 Shorten names to eight characters and three, and mark the entries as made by MS\-DOS.
@@ -254,6 +258,12 @@ themselves. The original writes other bytes there.
 The original ends with status 0 when it cannot list a directory, and with \-FS it deletes the
 entries below it. This zip ends with status 18, and keeps them. It does the same for a name
 that matches an entry whose file cannot be reached.
+.PP
+With \-FS and \-MM, a symbolic link that leads nowhere, or a name whose file is gone, ends the run with status 18,
+and the archive stays, also when an entry has the name. The original deletes the entry.
+.PP
+A name that starts with a slash can also match entries, which have no such slash. zip then takes their files from the
+root directory. The original takes them from the working directory, and with \-m it deletes the wrong files there.
 .PP
 Zip stores no name with a leading ./ or a double slash, but other programs do. Here such an entry
 stands for the same file as the plain name: it is replaced in its place, keeps its name, and

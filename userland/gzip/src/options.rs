@@ -54,6 +54,9 @@ pub(super) struct Options {
     ascii: bool,
 }
 
+/// limits.h(0p): the longest name of a file, in bytes, where ours run.
+const NAME_MAX: usize = 255;
+
 const HELP: &str = "\
   -d, --decompress, --uncompress   Expand compressed input
   -c, --stdout, --to-stdout        Send data to standard output
@@ -359,6 +362,31 @@ impl Options {
         if matches!(name.as_slice(), b"." | b".." | b"") {
             return None;
         }
+        Some(path.with_file_name(OsString::from_vec(name)))
+    }
+    /// The name for a file whose own name leaves no room for the suffix. The gzip
+    /// manual, Overview: the parts between the dots lose their ends, first those of
+    /// more than three bytes. Black-box runs of gzip 1.13 showed that the last part
+    /// goes first, and what is left of the name when all parts are down to one byte.
+    pub fn shortened(&self, path: &Path) -> Option<PathBuf> {
+        let name = path.file_name()?.as_bytes();
+        if name.ends_with(b".tar") {
+            // The same manual: this one gets the extension .tgz instead.
+            return Some(path.with_extension("tgz"));
+        }
+        let room = NAME_MAX.checked_sub(self.suffix.len())?;
+        let mut parts: Vec<_> = name.split(|&b| b == b'.').collect();
+        let mut over = name.len().saturating_sub(room);
+        for least in [3, 2, 1] {
+            for part in parts.iter_mut().rev() {
+                let cut = part.len().saturating_sub(least).min(over);
+                *part = &part[..part.len() - cut];
+                over -= cut;
+            }
+        }
+        let mut name = parts.join(&b'.');
+        name.truncate(room);
+        name.extend_from_slice(self.suffix.as_bytes());
         Some(path.with_file_name(OsString::from_vec(name)))
     }
 }

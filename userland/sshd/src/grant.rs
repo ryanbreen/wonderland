@@ -1,0 +1,309 @@
+//! What a login may do, as the options in front of a key in an authorized_keys file say
+//! (sshd(8), AUTHORIZED_KEYS FILE FORMAT), and the places of a forwarding that these options
+//! and PermitOpen and PermitListen name.
+use crate::{keywords::port_number, patterns};
+use std::net::IpAddr;
+
+/// HOST:PORT, where a `*` stands for any host or port.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Place {
+    host: Vec<u8>,
+    /// None for any port.
+    port: Option<u16>,
+}
+impl Place {
+    /// The place in a text. For a listener the port can stand alone.
+    pub fn read(text: &[u8], listens: bool) -> Option<Self> {
+        let (host, port) = match text.iter().rposition(|b| *b == b':') {
+            Some(at) => (&text[..at], &text[at + 1..]),
+            None if listens => (&b"*"[..], text),
+            None => return None,
+        };
+        let host = match host.strip_prefix(b"[") {
+            Some(inner) => inner.strip_suffix(b"]")?,
+            None if host.contains(&b':') || host.is_empty() => return None,
+            None => host,
+        };
+        let port = match port {
+            b"*" => None,
+            port => Some(port_number(port)?),
+        };
+        Some(Self {
+            host: host.to_vec(),
+            port,
+        })
+    }
+    /// Whether a connection may go to this host and port, as the client names them.
+    fn leads(&self, host: &[u8], port: u16) -> bool {
+        (self.host == b"*" || self.host == host) && self.port.is_none_or(|own| own == port)
+    }
+    /// Whether a listener may have this address, as the client names it.
+    fn hears(&self, host: &[u8], port: u16) -> bool {
+        patterns::list(&self.host, host) && self.port.is_none_or(|own| own == port)
+    }
+}
+/// Whether the values of PermitOpen or PermitListen have a place for this one.
+pub fn permits(values: Option<&Vec<Vec<u8>>>, listens: bool, host: &[u8], port: u16) -> bool {
+    let Some(values) = values else { return true };
+    values.iter().any(|value| {
+        value == b"any"
+            || Place::read(value, listens).is_some_and(|place| place.fits(listens, host, port))
+    })
+}
+impl Place {
+    fn fits(&self, listens: bool, host: &[u8], port: u16) -> bool {
+        match listens {
+            true => self.hears(host, port),
+            false => self.leads(host, port),
+        }
+    }
+}
+
+/// The options of a key.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Grant {
+    pub command: Option<Vec<u8>>,
+    from: Option<Vec<u8>>,
+    /// Up to when the key is good, as 14 digits, and whether that is in UTC.
+    until: Option<(String, bool)>,
+    pub terminal: bool,
+    pub forwards: bool,
+    pub agent: bool,
+    opens: Vec<Place>,
+    listens: Vec<Place>,
+    /// The key is not one to log in with, but one that signs certificates.
+    pub authority: bool,
+}
+impl Default for Grant {
+    fn default() -> Self {
+        Self {
+            command: None,
+            from: None,
+            until: None,
+            terminal: true,
+            forwards: true,
+            agent: true,
+            opens: Vec::new(),
+            listens: Vec::new(),
+            authority: false,
+        }
+    }
+}
+impl Grant {
+    /// Whether a forwarding may go to this place, or listen there.
+    pub fn permits(&self, listens: bool, host: &[u8], port: u16) -> bool {
+        let places = if listens { &self.listens } else { &self.opens };
+        let fits = |place: &Place| place.fits(listens, host, port);
+        self.forwards && (places.is_empty() || places.iter().any(fits))
+    }
+    /// Whether nothing limits the places that a forwarding may go to, or listen on.
+    pub fn anywhere(&self, listens: bool) -> bool {
+        let places = if listens { &self.listens } else { &self.opens };
+        self.forwards && places.is_empty()
+    }
+    /// Why the key is not good for a client at this address now. `now` tells the time as 14
+    /// digits, in UTC or in the zone of the system.
+    pub fn refusal(
+        &self,
+        from: Option<IpAddr>,
+        now: impl FnOnce(bool) -> String,
+    ) -> Option<&'static str> {
+        if let Some(list) = &self.from {
+            if !from.is_some_and(|from| patterns::address(list, from)) {
+                return Some("the key is not for this address");
+            }
+        }
+        let (until, utc) = self.until.as_ref()?;
+        (now(*utc) >= *until).then_some("the key has expired")
+    }
+    /// The options at the start of a line. None when one of them is unknown or wrong: a key
+    /// whose limits are not known is no key.
+    pub fn read(text: &[u8]) -> Option<Self> {
+        let mut this = Self::default();
+        for (name, value) in options(text)? {
+            let name = name.to_ascii_lowercase();
+            match (&name[..], value) {
+                (b"restrict", None) => {
+                    (this.terminal, this.forwards, this.agent) = (false, false, false);
+                }
+                (b"pty", None) => this.terminal = true,
+                (b"no-pty", None) => this.terminal = false,
+                (b"port-forwarding", None) => this.forwards = true,
+                (b"no-port-forwarding", None) => this.forwards = false,
+                (b"agent-forwarding", None) => this.agent = true,
+                (b"no-agent-forwarding", None) => this.agent = false,
+                (b"cert-authority", None) => this.authority = true,
+                // There is no ~/.ssh/rc and no X11 here, and the keys that these two are about,
+                // of security keys, do not log in.
+                (
+                    b"user-rc" | b"no-user-rc" | b"x11-forwarding" | b"no-x11-forwarding"
+                    | b"no-touch-required" | b"verify-required",
+                    None,
+                ) => {}
+                (b"command", Some(value)) if this.command.is_none() => this.command = Some(value),
+                (b"from", Some(value))
+                    if this.from.is_none() && patterns::networks_hold(&value) =>
+                {
+                    this.from = Some(value);
+                }
+                (b"expiry-time", Some(value)) => {
+                    let until = time(&value)?;
+                    // The earliest of several counts.
+                    this.until = Some(match this.until.take() {
+                        Some(old) if old < until => old,
+                        _ => until,
+                    });
+                }
+                (b"permitopen", Some(value)) => this.opens.push(Place::read(&value, false)?),
+                (b"permitlisten", Some(value)) => this.listens.push(Place::read(&value, true)?),
+                // It has no effect while PermitUserEnvironment is no, as it always is.
+                (b"environment", Some(value)) if value.contains(&b'=') => {}
+                // It names the signed names of a certificate.
+                (b"principals", Some(_)) => {}
+                // No tunnel is there to have the number.
+                (b"tunnel", Some(value)) if value.iter().all(u8::is_ascii_digit) => {}
+                _ => return None,
+            }
+        }
+        Some(this)
+    }
+}
+/// A date, or a date and a time, and whether it is in UTC.
+fn time(text: &[u8]) -> Option<(String, bool)> {
+    let text = std::str::from_utf8(text).ok()?;
+    let digits = text.strip_suffix(['Z', 'z']);
+    let (digits, utc) = (digits.unwrap_or(text), digits.is_some());
+    let fits = matches!(digits.len(), 8 | 12 | 14) && digits.bytes().all(|b| b.is_ascii_digit());
+    fits.then(|| (format!("{digits:0<14}"), utc))
+}
+
+type Pair = (Vec<u8>, Option<Vec<u8>>);
+/// NAME and NAME="VALUE", with commas between. A quote in a value has a backslash.
+fn options(text: &[u8]) -> Option<Vec<Pair>> {
+    let mut found = Vec::new();
+    let mut rest = text;
+    loop {
+        let end = rest
+            .iter()
+            .position(|b| b"=,".contains(b))
+            .unwrap_or(rest.len());
+        let name = rest[..end].to_vec();
+        rest = &rest[end..];
+        let mut value = None;
+        if let Some(quoted) = rest.strip_prefix(b"=\"") {
+            let mut bytes = Vec::new();
+            let mut at = 0;
+            loop {
+                match quoted.get(at)? {
+                    b'\\' if quoted.get(at + 1) == Some(&b'"') => {
+                        bytes.push(b'"');
+                        at += 1;
+                    }
+                    b'"' => break,
+                    byte => bytes.push(*byte),
+                }
+                at += 1;
+            }
+            value = Some(bytes);
+            rest = &quoted[at + 1..];
+        }
+        if name.is_empty() {
+            return None;
+        }
+        found.push((name, value));
+        match rest {
+            [] => return Some(found),
+            [b',', more @ ..] => rest = more,
+            _ => return None,
+        }
+    }
+}
+/// Where the options of a line end: at the first space outside of quotes.
+pub fn split(line: &[u8]) -> (&[u8], &[u8]) {
+    let mut quoted = false;
+    let mut before = 0;
+    let end = line.iter().position(|b| {
+        if *b == b'"' && before != b'\\' {
+            quoted = !quoted;
+        }
+        before = *b;
+        !quoted && b.is_ascii_whitespace()
+    });
+    line.split_at(end.unwrap_or(line.len()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn grant(text: &str) -> Grant {
+        Grant::read(text.as_bytes()).unwrap_or_else(|| panic!("{text}"))
+    }
+
+    #[test]
+    fn options_limit_what_a_key_is_good_for() {
+        let one =
+            grant(r#"Command="echo \"a, b\" c",no-pty,permitopen="[::1]:80",permitopen="h:*""#);
+        assert_eq!(one.command.as_deref(), Some(&b"echo \"a, b\" c"[..]));
+        assert!(!one.terminal && one.agent && one.permits(true, b"localhost", 9));
+        assert!(one.permits(false, b"::1", 80) && one.permits(false, b"h", 7));
+        assert!(!one.permits(false, b"::1", 81) && !one.permits(false, b"H", 7));
+        let two = grant("restrict,pty,permitlisten=\"8080\"");
+        assert!(two.terminal && !two.agent && !two.permits(false, b"h", 1));
+    }
+
+    #[test]
+    fn listeners_go_by_a_pattern_of_the_host() {
+        let grant = grant(r#"permitlisten="8080",permitlisten="local*:90""#);
+        assert!(grant.permits(true, b"0.0.0.0", 8080) && grant.permits(true, b"localhost", 90));
+        assert!(!grant.permits(true, b"localhost", 91) && !grant.permits(true, b"::1", 90));
+    }
+
+    // A key with an option that is not known is no key: the option could be a limit.
+    #[test]
+    fn unknown_options_and_wrong_ones_leave_the_key_out() {
+        for text in [
+            "",
+            "no-shell",
+            "command",
+            "command=x",
+            "command=\"x",
+            "pty=\"1\"",
+            "pty,",
+            "restrict pty",
+            "from=\"10.0.0.0/33\"",
+            "expiry-time=\"2026\"",
+            "permitopen=\"80\"",
+            "command=\"a\",command=\"b\"",
+        ] {
+            assert_eq!(Grant::read(text.as_bytes()), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_key_is_good_for_its_addresses_and_until_its_time() {
+        let now = |_| "20261225120000".to_owned();
+        let at = |text: &str| Some(text.parse().unwrap());
+        let from = grant("from=\"10.0.0.0/8,!10.1.1.1\"");
+        assert_eq!(from.refusal(at("10.2.0.1"), now), None);
+        assert!(from.refusal(at("10.1.1.1"), now).is_some());
+        assert!(from.refusal(None, now).is_some());
+        for (time, good) in [
+            ("20261226", true),
+            ("20261225", false),
+            ("202612251201Z", true),
+            ("20261225115959", false),
+        ] {
+            let grant = grant(&format!("expiry-time=\"{time}\""));
+            assert_eq!(grant.refusal(None, now).is_none(), good, "{time}");
+        }
+    }
+
+    #[test]
+    fn options_end_at_a_space_outside_of_quotes() {
+        let line = br#"command="a \" b",pty ssh-ed25519 AAAA x"#;
+        let (options, rest) = split(line);
+        assert_eq!(options, br#"command="a \" b",pty"#);
+        assert_eq!(rest, b" ssh-ed25519 AAAA x");
+    }
+}

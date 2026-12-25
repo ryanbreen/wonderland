@@ -1,0 +1,6 @@
+{"entries": [
+  {"path": "f", "kind": "file", "text": "one\ntwo\nthree\n"},
+  {"path": "g", "kind": "file", "text": "- one\ntwo\n"},
+  {"path": "mail", "kind": "file", "text": "Please apply these.\n\n    --- a/f\t2024-03-01\n    +++ b/f\t2024-03-01\n    @@ -1,3 +1,3 @@\n     one\n    -two\n    +TWO\n     three\n\nThe other file:\n\t*** a/g\t2024-03-01\n\t--- b/g\t2024-03-01\n\t***************\n\t*** 1,2 ****\n\t! - one\n\t  two\n\t--- 1,2 ----\n\t! + one\n\t  two\n\nThanks\n"},
+  {"path": "digest", "kind": "file", "text": "- --- a/f\t2024-03-01\n+++ b/f\t2024-03-01\n@@ -1,3 +1,3 @@\n one\n- -two\n+TWO\n three\n\n*** a/g\t2024-03-01\n- --- b/g\t2024-03-01\n***************\n*** 1,2 ****\n! - one\n  two\n- --- 1,2 ----\n! + one\n  two\n"}
+]}

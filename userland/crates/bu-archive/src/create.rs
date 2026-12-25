@@ -63,7 +63,7 @@ pub(super) struct Writer<'a, W> {
     record: Vec<u8>,
 }
 impl<W: Write> Writer<'_, W> {
-    fn reject(&mut self, err: io::Error) -> Result<()> {
+    pub(super) fn reject(&mut self, err: io::Error) -> Result<()> {
         if self.out.failed {
             return Err(err);
         }
@@ -130,6 +130,13 @@ impl<W: Write> Writer<'_, W> {
         }
         let reason = format!("Cannot {action}: {}", bu_diag::file_error(&err));
         Err(extract::refused(self.o.tar, name, &reason))
+    }
+
+    /// An operand is empty, as a variable without a value leaves it. Joined to the directory
+    /// it would stand for all of that.
+    pub(super) fn nameless(&mut self) -> Result<()> {
+        bu_sys::eprintln!("tar: Substituting `.' for empty member name");
+        self.refuse(b"", "stat", io::ErrorKind::NotFound.into())
     }
 
     /// Report a file that was not still while it was read. The status is then 1.
@@ -257,6 +264,13 @@ impl<W: Write> Writer<'_, W> {
             };
             let now = file.metadata();
             let restored = self.o.metadata.restore(&file, &source);
+            // The state is compared again when the file is removed, or named once more.
+            let again = self.o.metadata.remove || self.o.files.len() > 1 || self.o.op != b'c';
+            if again && self.o.metadata.sets_atime() {
+                if let (Ok(before), Ok(after)) = (&now, file.metadata()) {
+                    self.o.metadata.touched(before, &after);
+                }
+            }
             let short = |err: &io::Error| err.kind() == io::ErrorKind::UnexpectedEof;
             if self.o.tar && !self.out.failed && copy.as_ref().is_err_and(short) {
                 complete = false;
@@ -344,6 +358,9 @@ impl<W: Write> Writer<'_, W> {
         }
         if name.len() > PATH_LIMIT {
             return Err(bad("archive name too long"));
+        }
+        if self.o.tar && name.is_empty() {
+            return self.nameless();
         }
         let p = root.base.join(path(name));
         let cut = if self.o.tar {
@@ -480,15 +497,9 @@ impl<W: Write> Writer<'_, W> {
             && (repeated || m.nlink() > 1);
         // The only name of a file has what is in the archive if the file is as it was.
         // Else it has something new, or is another file with the same number.
-        if m.nlink() == 1 {
-            // Setting the access time back changes the status too.
-            let now = State::of(&m);
-            let same = |old: &State| {
-                old.data() == now.data() && (self.o.metadata.sets_atime() || *old == now)
-            };
-            if self.links.get(&id).is_some_and(|old| !same(&old.found)) {
-                self.links.remove(&id);
-            }
+        let state = self.o.metadata.found(&m);
+        if m.nlink() == 1 && self.links.get(&id).is_some_and(|old| old.found != state) {
+            self.links.remove(&id);
         }
         if self.o.tar {
             self.o.metadata.apply(&mut e, self.o.numeric, &m)?;
@@ -498,6 +509,7 @@ impl<W: Write> Writer<'_, W> {
             if track_link {
                 if let Some(old) = self.links.get(&id) {
                     e.hard = true;
+                    // In the same order as for the name of the member that it leads to.
                     let cut = self.o.unrooted(&old.first, true)?;
                     e.link = self.o.rewrite(old.first[cut..].to_vec(), 2)?;
                     e.stored = 0;
@@ -621,29 +633,29 @@ impl<W: Write> Writer<'_, W> {
         if !edit_dir && !archived && self.previous.older(&e.name, &m) {
             // Read the target, but remove only the directory entry originally named.
             let link = if self.o.dereference && self.o.metadata.remove {
-                Some(fs::symlink_metadata(&p)?)
+                Some(fs::symlink_metadata(&p)?).filter(fs::Metadata::is_symlink)
             } else {
                 None
             };
             if !self.write(&p, e, name)? {
                 return Ok(());
             }
-            let source = link.as_ref().unwrap_or(&m);
-            let mut state = State::of(source);
+            let mut state = state;
             if track_link {
                 let link = self.links.entry(id).or_insert_with(|| Link {
                     first: name.to_vec(),
-                    found: State::of(&m),
+                    found: state,
                     expected: m.nlink(),
                     stored: 0,
                 });
                 link.stored += 1;
                 // A link has no data, so what was added since the first name is not saved.
-                if source.ino() == m.ino() && source.dev() == m.dev() {
-                    state = link.found;
-                }
+                state = link.found;
             }
-            self.o.metadata.remember(&p, name, source, state);
+            match &link {
+                Some(link) => self.o.metadata.remember(&p, name, link, State::of(link)),
+                None => self.o.metadata.remember(&p, name, &m, state),
+            }
         }
         if recurse {
             let mut prefix = name.to_vec();

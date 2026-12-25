@@ -63,6 +63,13 @@ struct Walk {
     excess: Option<bool>,
     /// Leave out what is damaged without a word, and note what is there instead.
     quiet: bool,
+    /// Every list that may be garbled is taken for damaged.
+    strict: bool,
+    /// How many blocks there are then, once that is asked.
+    sound: Option<usize>,
+    /// Lists that were found to be garbled, by how many steps they are above the data.
+    /// Many places can lead to the same one.
+    garbled: BTreeSet<(usize, usize)>,
     parts: Vec<Part>,
 }
 impl Walk {
@@ -430,7 +437,7 @@ impl Volume<'_> {
         // Where only the count of links is wrong, that is set right with the others.
         if n >= first && !self.is_live(n, inode)? {
             let deleted = long(inode, 20);
-            if mode(inode) != 0 && deleted < self.inodes() {
+            if mode(inode) != 0 && (deleted == 0 || self.chains(deleted)) {
                 let fix = if deleted == 0 {
                     let text = format!("Deleted inode {n} has zero dtime.");
                     self.ask(Problem::new(text))?
@@ -448,7 +455,7 @@ impl Volume<'_> {
         }
         let deleted = long(inode, 20);
         if deleted != 0 {
-            let mut done = deleted < self.inodes() && self.was_orphan(n, orphans)?;
+            let mut done = self.chains(deleted) && self.was_orphan(n, orphans)?;
             if !done && n == 2 {
                 let text = "Root inode has dtime set (probably due to old mke2fs).";
                 done = self.ask(Problem::new(text))?;
@@ -589,7 +596,7 @@ impl Volume<'_> {
     /// Whether an inode says that it is no file, or that it was deleted. A small
     /// number in the place of that time is the next one in the chain of orphans,
     /// and some of those are files that were being cut short.
-    fn is_gone(&self, inode: &[u8]) -> bool {
+    pub fn is_gone(&self, inode: &[u8]) -> bool {
         word(inode, 26) == 0 && (mode(inode) == 0 || long(inode, 20) > self.inodes())
     }
     /// Whether an inode is a file. One without links is, unless it has a time of
@@ -603,8 +610,17 @@ impl Volume<'_> {
         if word(inode, 26) != 0 {
             return Ok(true);
         }
+        let deleted = long(inode, 20);
+        let unsure = deleted == 0 || self.chains(deleted);
         let named = self.names()?;
-        Ok(named[n] != 0 || named[0] != 0)
+        Ok(named[n] != 0 || named[0] != 0 && unsure)
+    }
+    /// Whether a time of deletion can only be the next number in the chain of orphans.
+    /// Where the volume has more inodes than its own times have seconds, it is a time.
+    fn chains(&self, deleted: usize) -> bool {
+        let times = [0x2c, 0x30, 0x108].map(|at| long(&self.disk.sb, at));
+        let old = |&time: &usize| time == 0 || time >= self.inodes();
+        deleted < self.inodes() && times.iter().all(old)
     }
     /// The first inode holds the blocks that are damaged on the device.
     fn bad_blocks(&mut self, inode: &[u8]) -> Result<bool> {
@@ -1095,8 +1111,14 @@ impl Volume<'_> {
             }
         }
         // The names in one whose own type is damaged, or whose group says that it
-        // was never used, are missing as well.
-        if (1..named.len()).any(|n| named[n] & 1 << 2 != 0 && !found[n]) {
+        // was never used, are missing as well. Not every volume says in a name that it
+        // is one of a directory.
+        let ipg = self.disk.ipg;
+        let unused = (0..self.count()).map(|g| self.group(g).says(INODES_UNUSED));
+        let unused: Vec<_> = unused.collect();
+        if (1..named.len())
+            .any(|n| named[n] & 1 << 2 != 0 && !found[n] || named[n] != 0 && unused[(n - 1) / ipg])
+        {
             named[0] = 1;
         }
         Ok(named)
@@ -1155,7 +1177,7 @@ impl Volume<'_> {
             twice.claim(run.start, run.len(), |_| {})
         });
     }
-    fn exists(&self, block: usize, count: usize) -> bool {
+    pub fn exists(&self, block: usize, count: usize) -> bool {
         block >= self.disk.first.max(1)
             && block
                 .checked_add(count)
@@ -1240,7 +1262,7 @@ impl Volume<'_> {
     fn is_garbled(&self, list: &[u8]) -> bool {
         let pointers: Vec<_> = list.chunks_exact(4).map(|b| long(b, 0)).collect();
         let good = |&pointer: &usize| pointer != 0 && self.exists(pointer, 1);
-        let (right, wrong): (Vec<usize>, Vec<usize>) = pointers
+        let (right, mut wrong): (Vec<usize>, Vec<usize>) = pointers
             .iter()
             .filter(|&&pointer| pointer != 0)
             .partition(|pointer| good(pointer));
@@ -1248,13 +1270,64 @@ impl Volume<'_> {
             return wrong.len() > 8;
         }
         // The same number again and again fills what was lost.
-        let wrong = BTreeSet::from_iter(wrong).len();
+        wrong.sort_unstable();
+        wrong.dedup();
+        let wrong = wrong.len();
         let near = pointers.windows(2).any(|pair| {
             pair.iter().all(good) && pair[0] != pair[1] && pair[0].abs_diff(pair[1]) < self.disk.per
         });
         // Four times as many as there are in blocks of random numbers.
         let chance = 4 * (right.len() + wrong) * self.disk.blocks >> 32;
         wrong > 8 && !near && right.len() <= chance
+    }
+    /// Whether a list that may be garbled is one of pointers all the same: what it
+    /// leads to was in use, and with that the inode has as many blocks as it says. An
+    /// inode can have a million such lists, so that all the others are counted once.
+    fn adds_up(
+        &mut self,
+        n: usize,
+        (list, depth): (&[u8], usize),
+        walk: &mut Walk,
+    ) -> Result<bool> {
+        if walk.strict {
+            return Ok(false);
+        }
+        let strict = || Walk {
+            quiet: true,
+            strict: true,
+            ..Walk::default()
+        };
+        let inode = self.inode(n)?;
+        let others = match walk.sound {
+            Some(count) => count,
+            None => {
+                let mut all = strict();
+                self.pointer_blocks(n, &inode, &mut all)?;
+                *walk.sound.insert(all.count)
+            }
+        };
+        let mut own = strict();
+        for pointer in list.chunks_exact(4).map(|b| long(b, 0)) {
+            self.follow(n, pointer, depth - 1, 0, &mut own)?;
+        }
+        let attributes = usize::from(attribute_block(&inode) != 0);
+        if others + 1 + own.count + attributes != self.held(&inode) {
+            return Ok(false);
+        }
+        let mut some = false;
+        for pointer in list.chunks_exact(4).map(|b| long(b, 0)) {
+            if self.exists(pointer, 1) {
+                some = true;
+                let g = (pointer - self.disk.first) / self.disk.per;
+                let group = self.group(g);
+                let at = pointer - self.disk.span(g).start;
+                let map = self.disk.block_map(self.f, g, &group);
+                if !map.is_ok_and(|map| bit(&map, at)) {
+                    return Ok(false);
+                }
+            }
+        }
+        Ok(some)
     }
     fn follow(
         &mut self,
@@ -1271,8 +1344,14 @@ impl Volume<'_> {
         let mut good = self.exists(block, 1) && walk.count < self.disk.blocks;
         let mut list = Vec::new();
         if good && depth > 0 {
-            list = self.block(block)?;
-            good = !self.is_garbled(&list);
+            good = !walk.garbled.contains(&(block, depth));
+            if good {
+                list = self.block(block)?;
+                good = !self.is_garbled(&list) || self.adds_up(n, (&list, depth), walk)?;
+            }
+            if !good {
+                walk.garbled.insert((block, depth));
+            }
         }
         if !good {
             if walk.quiet {

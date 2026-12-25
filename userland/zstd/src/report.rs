@@ -241,7 +241,10 @@ pub fn list(files: &[&OsStr], details: bool) -> io::Result<u8> {
             status = 1;
             continue;
         }
-        let l = File::open(file).and_then(|f| bu_zstd::list(&mut BufReader::new(f)))?;
+        let mut l = File::open(file).and_then(|f| bu_zstd::list(&mut BufReader::new(f)))?;
+        if l.frames + l.skipped == 0 {
+            l.fault = l.fault.or(Some(Fault::Unsupported));
+        }
         if let Some(fault) = l.fault {
             status = 1;
             if fault != Fault::Unsupported {

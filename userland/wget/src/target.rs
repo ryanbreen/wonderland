@@ -10,13 +10,7 @@ use std::{
     },
 };
 
-#[cfg(not(target_os = "breenix"))]
 use bu_sys::xattr::set as set_attribute;
-/// bu-sys sets no attributes on Breenix yet.
-#[cfg(target_os = "breenix")]
-fn set_attribute(_: &File, _: &[u8], _: &[u8]) -> Result<()> {
-    Err(io::ErrorKind::Unsupported.into())
-}
 
 /// The name of a file in a message. A byte outside UTF-8 is its number there, as
 /// in a name between quotes.
@@ -263,6 +257,28 @@ impl Write for Onward<'_> {
     }
 }
 
+/// An output that notes with the first byte it takes what the reply said about the file.
+struct Noted<'a, W> {
+    out: W,
+    version: &'a mut Version,
+    coming: &'a mut Version,
+}
+impl<W: Write> Write for Noted<'_, W> {
+    fn write(&mut self, data: &[u8]) -> Result<usize> {
+        let n = self.out.write(data)?;
+        if n > 0 {
+            let coming = std::mem::take(self.coming);
+            for (own, new) in self.version.iter_mut().zip(coming) {
+                *own = own.take().or(new);
+            }
+        }
+        Ok(n)
+    }
+    fn flush(&mut self) -> Result<()> {
+        self.out.flush()
+    }
+}
+
 /// An output that leaves out the start of a file, for --start-pos when the
 /// server sends all of it.
 struct Later<W>(W, u64);
@@ -283,6 +299,10 @@ impl<W: Write> Write for Later<W> {
 /// Errors with the text of the system.
 const ENOENT: i32 = 2;
 const EISDIR: i32 = 21;
+
+/// What replies said about a file: its ETag and Last-Modified fields, which FTP does
+/// not have, and its size.
+type Version = [Option<Vec<u8>>; 3];
 
 #[derive(Default)]
 pub(super) struct Target {
@@ -322,9 +342,10 @@ pub(super) struct Target {
     /// read while it comes.
     stdout: Option<File>,
     taken: Taken,
-    /// The ETag and Last-Modified fields, or what FTP has in their place, and the
-    /// size of the file that the output has a part of.
-    version: [Option<Vec<u8>>; 3],
+    /// Of what version the bytes are that this run has put into the output.
+    version: Version,
+    /// That of the last reply, while no byte of it is there.
+    coming: Version,
     /// Where the file starts in the output of -O.
     start: u64,
     /// The file holds a page named like a directory.
@@ -700,28 +721,37 @@ impl Target {
         };
         Ok(())
     }
-    /// Check that a reply is about the file that the output has a part of. `part`
-    /// says that it goes on with that. One that does not starts a file over.
-    pub fn same(&mut self, size: Option<u64>, marks: [Option<&[u8]>; 2], part: bool) -> Result<()> {
-        // What an earlier run left here has no version.
-        let began = match self.onward {
+    /// Whether the output has bytes of this run that a reply goes on with, or that an
+    /// output without a way back has to get again. `part` says that the reply is the
+    /// rest of a file. What an earlier run left here has no version.
+    fn goes_on(&self, part: bool) -> bool {
+        match self.onward {
             true => self.taken.size > 0,
             false => part && self.written,
-        };
-        if self.onward && began && size.is_some_and(|n| n < self.lead + self.taken.size) {
+        }
+    }
+    /// Check a reply that brings bytes, or says that there are no more: it must be about
+    /// the version that the output has a part of. What it says about the file is kept
+    /// only with the first byte that the output takes, by `Noted`. So a reply that breaks
+    /// off before that changes nothing, and neither does one for a file that starts over
+    /// and then does not come.
+    pub fn same(&mut self, size: Option<u64>, marks: [Option<&[u8]>; 2], part: bool) -> Result<()> {
+        let goes_on = self.goes_on(part);
+        if self.onward && goes_on && size.is_some_and(|n| n < self.lead + self.taken.size) {
             return Err(changed());
         }
         let size = size.map(|n| n.to_string().into_bytes());
-        let version = [marks[0].map(Vec::from), marks[1].map(Vec::from), size];
-        if !began {
-            self.version = version;
-            return Ok(());
-        }
-        let mut pairs = self.version.iter().zip(&version);
-        if pairs.any(|(old, new)| old.is_some() && new.is_some() && old != new) {
+        self.coming = [marks[0].map(Vec::from), marks[1].map(Vec::from), size];
+        let mut pairs = self.version.iter().zip(&self.coming);
+        if goes_on && pairs.any(|(old, new)| old.is_some() && new.is_some() && old != new) {
             return Err(changed());
         }
         Ok(())
+    }
+    /// The size of the whole file that the output has a part of, if a reply told it.
+    fn whole_size(&self) -> Option<u64> {
+        let size = self.version[2].as_deref().or(self.coming[2].as_deref())?;
+        std::str::from_utf8(size).ok()?.parse().ok()
     }
     /// Make the directories.
     pub fn enter(&mut self, job: &mut Job<'_>, url: &Url) -> Result<()> {
@@ -768,13 +798,22 @@ impl Target {
         let opt = job.opt;
         let unlink = opt.unlink || url.scheme.is_ftp() && self.linked();
         let stays = append && opt.resume || self.written || opt.backups == 0 && !unlink;
+        // Older files get the numbers for --backups, and this one gets none.
+        let certain = opt.replaces() || self.fixed || opt.backups > 0;
+        let certain = certain && self.suffix.is_empty();
+        let own = |target: &Self| match certain && opt.in_the_way(&target.dirs, &target.name) {
+            true => Err(io::Error::other("This run writes a file of its own there")),
+            false => Ok(()),
+        };
         if self.ready && self.file.is_some() && stays {
-            return Ok(());
+            // What this run began to write had its turn.
+            return if self.written { Ok(()) } else { own(self) };
         }
         self.enter(job, url)?;
         if self.file.is_none() {
             self.locate(job, url)?;
         }
+        own(self)?;
         if !stays && self.suffix.is_empty() {
             let replaces = opt.replaces() || self.fixed;
             let old = self.file.take().is_some() || replaces && self.linked();
@@ -793,6 +832,9 @@ impl Target {
         let mode = if temporary { 0o600 } else { 0o666 };
         for index in 0.. {
             let own = numbered(&name, index);
+            if !certain && opt.in_the_way(&self.dirs, &own) {
+                continue;
+            }
             match entry(&self.parent, &own).create_new(mode) {
                 Ok(file) => {
                     self.file = Some(file);
@@ -845,7 +887,7 @@ impl Target {
         if old.is_some() && !same && !rotates && !opt.replaces() {
             self.name = self.free(&self.name)?;
         }
-        if !same && self.taken_by_run(opt, &self.name) {
+        if !same && opt.in_the_way(&self.dirs, &self.name) {
             let name = opt.placed(&self.dirs, &self.name);
             opt.note(format_args!(
                 "{name}: no link takes the place of a file that this run writes\n\n"
@@ -886,50 +928,9 @@ impl Target {
         job.saved.replaced(opt, &self.dirs, &self.name);
         Ok(())
     }
-    /// Whether this run itself writes to a file of this name: the output of -O, a log,
-    /// cookies, or an archive. Some of them come only at the end, and a link that a
-    /// server has made by then would say where they go.
-    fn taken_by_run(&self, opt: &Options, name: &OsStr) -> bool {
-        let about = |path: &Path| {
-            let about = std::fs::metadata(path).ok()?;
-            Some((about.dev(), about.ino()))
-        };
-        let folder = |path: &Path| match path.parent() {
-            Some(parent) if !parent.as_os_str().is_empty() => about(parent),
-            _ => about(Path::new(".")),
-        };
-        let place = opt.path(&self.dirs, name);
-        let place = Path::new(OsStr::from_bytes(&place));
-        let (here, inside) = (about(place), folder(place));
-        let beside = |own: &Path| inside.is_some() && folder(own) == inside;
-        let hosts = match &opt.hsts_file {
-            _ if opt.no_hsts => None,
-            Some(name) => Some(name.into()),
-            None => options::home(".wget-hsts"),
-        };
-        let own = [
-            opt.output.as_deref(),
-            opt.log_name.as_ref().map(|(name, _)| &**name),
-            opt.chosen(),
-            opt.rejected_log.as_deref(),
-            opt.save_cookies.as_deref(),
-            hosts.as_ref().map(|path| path.as_os_str()),
-        ];
-        let mut own = own.into_iter().flatten().filter(|own| *own != "-");
-        let is = |own: &OsStr| {
-            let own = Path::new(own);
-            here.is_some() && about(own) == here || own.file_name() == Some(name) && beside(own)
-        };
-        // What starts with the name of an archive can be one of its later files.
-        let archive = opt.warc.file.as_ref().map(Path::new).is_some_and(|own| {
-            let start = own.file_name().map(OsStr::as_bytes);
-            start.is_some_and(|start| name.as_bytes().starts_with(start)) && beside(own)
-        });
-        archive || own.any(is)
-    }
     /// Move the file with this name, and those with a number after it, one
-    /// number up. When a directory would have to move or to make room, nothing
-    /// does.
+    /// number up. When a directory or a file that this run writes itself would have to
+    /// move or to make room, nothing does.
     fn rotate(&self, job: &mut Job<'_>, name: &OsStr, count: u64) -> Result<()> {
         let there = |index| {
             let name = numbered(name, index);
@@ -939,8 +940,8 @@ impl Target {
         if (0..count).any(|index| there(index) && (folder(index) || folder(index + 1))) {
             return Err(io::Error::from_raw_os_error(EISDIR));
         }
-        let next = |index| self.taken_by_run(job.opt, &numbered(name, index + 1));
-        if (0..count).any(|index| there(index) && next(index)) {
+        let own = |index| job.opt.in_the_way(&self.dirs, &numbered(name, index));
+        if (0..count).any(|index| there(index) && (own(index) || own(index + 1))) {
             return Err(io::Error::other(
                 "This run writes to a file with the name of a backup",
             ));
@@ -988,6 +989,10 @@ impl Target {
         if !self.single {
             self.make(job, url, append)?;
             job.saved.replaced(job.opt, &self.dirs, &self.name);
+        }
+        if !self.goes_on(append) {
+            // The output loses the bytes that this was about.
+            self.version = Version::default();
         }
         let first = !std::mem::replace(&mut self.written, true);
         if self.onward {
@@ -1042,11 +1047,15 @@ impl Target {
         if self.onward {
             let again = !append && self.taken.size > 0;
             // The first reply can have told a size, where this one did not.
-            let size = self.version[2].as_ref().filter(|_| again);
-            let size = size.and_then(|size| std::str::from_utf8(size).ok()?.parse::<u64>().ok());
+            let size = self.whole_size().filter(|_| again);
+            let (version, coming) = (&mut self.version, &mut self.coming);
             let onward = Onward {
                 out: match output.or(self.stdout.as_ref()) {
-                    Some(file) => Box::new(file),
+                    Some(out) => Box::new(Noted {
+                        out,
+                        version,
+                        coming,
+                    }),
                     None => Box::new(io::sink()),
                 },
                 taken: &mut self.taken,
@@ -1055,8 +1064,16 @@ impl Target {
             };
             return Box::new(Later(onward, lead));
         }
+        let (version, coming) = (&mut self.version, &mut self.coming);
         match output.or(self.file.as_ref()) {
-            Some(file) => Box::new(Later(file, lead)),
+            Some(out) => Box::new(Later(
+                Noted {
+                    out,
+                    version,
+                    coming,
+                },
+                lead,
+            )),
             None => Box::new(io::sink()),
         }
     }
@@ -1088,13 +1105,8 @@ impl Target {
         ];
         for (name, value) in facts {
             let Some(value) = value else { continue };
-            let set = set_attribute(file, name.as_bytes(), value.as_bytes());
             // Not every file system has them, and that is no news.
-            if set.is_err() && cfg!(target_os = "breenix") {
-                let place = self.shown(job.opt);
-                job.opt
-                    .note(format_args!("{place}: cannot set the attribute {name}\n"));
-            }
+            let _ = set_attribute(file, name.as_bytes(), value.as_bytes());
         }
     }
     /// Give the file the time that the server has for it. Only its owner can, and
