@@ -136,6 +136,10 @@ sign, add it as it is.
 .B \-H, \-\-header FIELD
 Add a header or replace a default. Use a name followed by a colon
 to omit that field. End the name with a semicolon to send an empty value. An argument starting with @ reads lines from a file.
+A name with a blank or another character that no name of a field has ends the command with status 43, where the original
+sends it. A Cookie field takes the place of the text of
+.BR \-b ,
+but the cookies of a file go out too.
 A body whose length is not known goes out in chunks, unless there is a Transfer\-Encoding
 field here: one with chunked in it always gives chunks, and any other never does.
 .TP
@@ -238,7 +242,12 @@ each time from the first byte on. A listing over SFTP and a transfer with scp ta
 .TP
 .B \-b, \-\-cookie DATA|FILE
 Send the cookies in DATA, as in "a=1; b=2". Without an equals sign the
-argument names a cookie file to start from, which can be missing. That also
+argument names a cookie file to start from, which can be missing. It has lines as those that
+.B \-c
+writes, or the header of a reply, such as
+.B \-D
+writes. A Set\-Cookie field in it counts only with a Domain, while the original sends one without it to every address
+of numbers. The option also
 makes later requests send the cookies that replies set. The operations around
 .B \-\-next
 share these, but one without this option or
@@ -246,8 +255,9 @@ share these, but one without this option or
 sends and keeps none.
 .TP
 .B \-c, \-\-cookie-jar FILE
-Keep the cookies that replies set, and write them to FILE at the end. A dash
-selects standard output. A cookie returns only to the host or domain and the path it is for, and a
+Keep the cookies that replies set, and write them to FILE after each transfer. A dash
+selects standard output. A cookie returns only to the host or domain and the path it is for (one for /a/ not to /a,
+where the original sends it), and a
 Secure one only over HTTPS or to this machine. No site can set a cookie for a common shared suffix such as co.uk, but
 there is no full list of those. Like the files of
 .B \-\-hsts
@@ -311,7 +321,7 @@ still write the header, except for a file:// URL.
 Send braces and brackets in the URL as they are.
 .TP
 .B \-L, \-\-location, \-\-max\-redirs N
-Follow redirects, up to a limit of N (default 50, and \-1 for none). A 301, 302,
+Follow redirects, up to a limit of N (default 50, and \-1 for none). Any status from 300 to 399 with a Location field is one. A 301, 302,
 or 303 drops the POST body. An upload goes again, except after a 303. Requests
 that a login needs count as redirects here. A redirect can lead to an FTP server
 too, but to other protocols only if
@@ -404,7 +414,7 @@ and so on for the other protocols, and then all_proxy and ALL_PROXY name the pro
 turns them off.
 .TP
 .B \-p, \-\-proxytunnel, \-\-suppress\-connect\-headers
-Use a tunnel for HTTP too, or leave the reply that opened a tunnel out of what
+Use a tunnel for HTTP too, or leave the reply about a tunnel out of what
 .BR \-i ,
 .BR \-I ,
 and
@@ -412,7 +422,7 @@ and
 write.
 .TP
 .B \-U, \-\-proxy\-user USER:PASSWORD
-Log in to the proxy.
+Log in to the proxy. A login in the URL of the proxy counts before this one.
 .TP
 .B \-\-proxy\-basic, \-\-proxy\-digest, \-\-proxy\-ntlm, \-\-proxy\-negotiate, \-\-proxy\-anyauth
 Send that login with Basic at once (the default), wait for a Digest challenge, start
@@ -481,11 +491,11 @@ the request and the name in the certificate. Abstract names exist only on Linux.
 .TP
 .B \-\-noproxy LIST
 Use no proxy for these hosts, the names below them, and addresses in ranges
-such as 127.0.0.0/8 and fd00::/8. Commas separate them, and * is every host. This replaces
+such as 127.0.0.0/8 and fd00::/8. A dot at the start or the end of a name makes no difference. Commas separate them, and * is every host. This replaces
 no_proxy and NO_PROXY.
 .TP
 .B \-\-connect\-timeout SECONDS, \-m, \-\-max\-time SECONDS
-Limit TCP and TLS setup time or total transfer time, respectively. For FTP and
+Limit the time for the lookup of the name, TCP, and TLS, or total transfer time, respectively. For FTP and
 mail, the setup lasts until the server knows the user. With FTP over TLS, the
 handshake on each data connection then has as much time once more. A TFTP server has that time
 to answer the request, which goes out again now and then. A handshake
@@ -495,8 +505,8 @@ has only the limit of
 .BR \-m .
 .TP
 .B \-Y, \-\-speed\-limit SPEED, \-y, \-\-speed\-time SECONDS
-Give up, with status 28, when fewer than SPEED bytes a second (default 1) arrive
-for SECONDS (default 30).
+Give up, with status 28, when fewer than SPEED bytes a second (default 1) arrive or leave
+for SECONDS (default 30). The header of a request does not count.
 .TP
 .B \-\-limit-rate SPEED
 Keep the average at or below SPEED bytes a second. It counts from the start of the transfer, so data that
@@ -519,7 +529,9 @@ A transfer that fails leaves the others and the connection as they are. When a s
 look at move to another connection. The meter shows one line for all.
 .TP
 .B \-\-fail\-early
-Stop at the first transfer that fails, and return its status.
+Stop at the first transfer that fails, and return its status. With
+.BR \-Z ,
+the others end at once, as failures with status 42. The original can return 42 for all of them, and can wait up to a second.
 .TP
 .B \-\-retry N
 Try up to N more times after a timeout, an FTP reply from 400 to 499, or an
@@ -547,7 +559,10 @@ A password on the command line may be visible to other processes.
 .TP
 .B \-n, \-\-netrc, \-\-netrc\-file FILE, \-\-netrc\-optional
 Select a machine or default login from .netrc in the home directory, or from
-FILE. The last option permits a missing file. A readable file without a match supplies no login.
+FILE. The last option permits a missing file, and a login with a password in the URL counts before the file. A
+readable file without a match supplies no login. A user in the URL gets
+the password of the entry with that login, or else of an entry for the machine, or a default one, without a login. The
+original also sends that user with the password of another one.
 A redirect to another server looks that one up, and sends no login if it is not
 there.
 .TP
@@ -1386,13 +1401,14 @@ the upload ends with status 26 if some of it was still to go out.
 Use the final path component of the original URL. The second does so for each
 URL that has no
 .B \-o
-of its own.
+of its own. A URL without such a component gives the name curl_response.
 .TP
 .B \-J, \-\-remote-header-name
 With
 .BR \-O ,
 use the name that the server gives in Content-Disposition, without any
-directory. A file that already has that name stays, and the transfer fails.
+directory. A file that already has that name stays, and the transfer fails, unless there is
+.BR \-\-clobber .
 This does not combine with \-C and a dash. With \-C and an offset, a server that gives a name ends
 the transfer with status 23.
 .TP
@@ -1489,7 +1505,7 @@ successive URLs. A dash selects standard output.
 .B \-f, \-\-fail, \-\-fail\-with\-body
 Exit 22 for HTTP status 400 or above, without the body, or with it for the second
 option. If a redirect chain ends in an HTTP error, leave the output file
-untouched.
+untouched. The status is 22 too when a proxy refuses a tunnel, and 56 without this option.
 .TP
 .B \-s, \-\-silent, \-S, \-\-show\-error
 Show no progress meter, errors, or warnings. The second restores the errors.
@@ -1532,7 +1548,8 @@ percent sign, and \en, \er, and \et for a new line, a carriage return, and a tab
 %{http_code}, %{response_code}, %{http_connect}, %{http_version}, %{method},
 %{scheme}, %{content_type}, %{redirect_url}, %{referer}, %{url}, %{urlnum},
 %{url_effective}, %{exitcode}, and %{errormsg} tell about the request and how it
-went. Before any response the status is 000.
+went. Before any response the status is 000. After a redirect, the URL has no password, which the original
+shows in it, and in %{redirect_url} too.
 .IP
 %{url.PART} and %{urle.PART} give a part of the URL as given or as last fetched:
 scheme, user, password, options, host, port, path, query, fragment, or zoneid.
@@ -1635,7 +1652,13 @@ is what went out, where the original adds what it still held.
 A server can reset an HTTP/2 stream without an error before its reply ends. When the reply
 names no length, it may be cut off, and the transfer fails with status 92, where
 the original curl reports success. So it does for a header over HTTP/1.1 that has no end, which gives
-status 56 here.
+status 18 here.
+.PP
+The lines of a header over HTTP/1.1 can end in a line feed alone, and go on in a line that starts with a blank.
+A header with a control character ends the transfer with status 56. A Content\-Length that is no number,
+that is too large, or that is there with two values gives status 8, where the original uses the last one or none.
+When the body comes in chunks, no length counts. The query of a URL that ends in a question mark goes out
+without it.
 .PP
 An HTTP/3 connection has the same limits, and like that of the original, it starts anew each time: no TLS
 session is taken up again, and nothing goes out before the handshake is over. When the server ends the connection, the

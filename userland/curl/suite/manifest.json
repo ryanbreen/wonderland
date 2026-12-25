@@ -6376,6 +6376,88 @@
       }
     },
     {
+      "id": "site-redirect-choices",
+      "argv": [
+        "-sSL",
+        "-w",
+        "%{http_code} %{url_effective}\\n",
+        "http://127.0.0.1:29416/to/300"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-careless-reply",
+      "argv": [
+        "-sSi",
+        "-w",
+        "%header{x-long}|\\n",
+        "http://127.0.0.1:29416/careless"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-jar-and-field",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-b",
+        "jar",
+        "-b",
+        "a=1",
+        "-H",
+        "Cookie: z=1",
+        "http://127.0.0.1:29416/echo"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-jar-each",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-c",
+        "-",
+        "http://127.0.0.1:29416/login",
+        "http://127.0.0.1:29416/echo"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-netrc-users",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "--netrc-file",
+        "logins",
+        "http://two@127.0.0.1:29416/echo",
+        "http://three@127.0.0.1:29416/echo"
+      ],
+      "fixture": "logins",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
       "id": "site-redirect-schemes",
       "argv": [
         "-sSL",
@@ -6815,6 +6897,33 @@
         "-U",
         "u:p",
         "http://locked.test/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-tunnel-refused",
+      "argv": [
+        "-sSi",
+        "-A",
+        "t",
+        "-p",
+        "-x",
+        "127.0.0.1:29433",
+        "-w",
+        "%{http_connect} %{exitcode}\\n",
+        "http://locked.test/",
+        "--next",
+        "-sSf",
+        "-A",
+        "t",
+        "-p",
+        "-x",
+        "127.0.0.1:29433",
+        "http://locked.test/"
       ],
       "fixture": "options",
       "source": "gnu",

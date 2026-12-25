@@ -39,6 +39,30 @@ pub(crate) enum Socket {
     /// For QUIC, which takes whole datagrams.
     Udp(UdpSocket),
 }
+/// The end that a failed transfer brings to the others with --fail-early.
+pub(crate) struct Halt {
+    /// Whether that can happen, so that each wait looks after it.
+    pub(crate) can: AtomicBool,
+    pub(crate) is: AtomicBool,
+}
+pub(crate) static HALT: Halt = Halt {
+    can: AtomicBool::new(false),
+    is: AtomicBool::new(false),
+};
+impl Halt {
+    /// How long a wait can be before the next look.
+    fn look(&self) -> Option<Duration> {
+        const LOOK: Duration = Duration::from_millis(50);
+        self.can.load(Relaxed).then_some(LOOK)
+    }
+    /// The error of a transfer that has to end.
+    pub(crate) fn check(&self) -> io::Result<()> {
+        match self.is.load(Relaxed) {
+            true => Err(io::Error::other("stopped")),
+            false => Ok(()),
+        }
+    }
+}
 /// What -Y and -y ask for: at least this many bytes a second, or the transfer
 /// ends after this much time.
 #[derive(Clone, Copy)]
@@ -272,7 +296,7 @@ impl Connection {
         let left = self.remaining()?;
         self.tally(0)?;
         let next = self.floor.get().map(|floor| floor.rest());
-        Ok(left.into_iter().chain(next).min())
+        Ok(left.into_iter().chain(next).chain(HALT.look()).min())
     }
     /// Count some bytes of this transfer for the least speed.
     pub(crate) fn tally(&self, bytes: u64) -> io::Result<()> {
@@ -282,7 +306,14 @@ impl Connection {
         }
         Ok(())
     }
+    /// The header of a request is out. As in the reference, it is not a part of the speed.
+    fn asked(&self) {
+        if let Some(floor) = self.floor.get() {
+            self.floor.set(Some(Floor { bytes: 0, ..floor }));
+        }
+    }
     fn remaining(&self) -> io::Result<Option<Duration>> {
+        HALT.check()?;
         let rival = self.rival.get();
         if rival.as_ref().is_some_and(|rival| rival.load(Relaxed)) {
             return Err(io::Error::other(quic::Overtaken));
@@ -604,7 +635,7 @@ impl Read for Connection {
             let floor = self.floor.get();
             let next = floor.map(|floor| floor.rest());
             const LOOK: Duration = Duration::from_millis(5);
-            let look = self.rival.get().map(|_| LOOK);
+            let look = self.rival.get().map(|_| LOOK).or(HALT.look());
             let time = left.into_iter().chain(next).chain(look).min();
             let read = match many {
                 Some(_) => {
@@ -856,7 +887,10 @@ pub(crate) fn resolve(
             None => {
                 let (found, missed) = match server {
                     Some(server) => doh::lookup(opts, shared, server, (name, port), kinds, end)?,
-                    None => (doh::system(name, port).map_err(|_| dns)?, <_>::default()),
+                    None => {
+                        let found = doh::within(name, port, end).ok_or(TIME)?;
+                        (found.map_err(|_| dns)?, <_>::default())
+                    }
                 };
                 if !literal && trace::on() {
                     found_names(name, port, &found);
@@ -1123,7 +1157,24 @@ fn ask(
     };
     result.map_err(|e| match e.kind() {
         io::ErrorKind::UnexpectedEof => (97, "connection to proxy closed"),
-        io::ErrorKind::Other => message(97, e.to_string()),
+        io::ErrorKind::Other => {
+            let refusal = e.get_ref().and_then(|e| e.downcast_ref());
+            let text = match refusal {
+                Some(socks::Refusal::Status(code)) if old => format!(
+                    "cannot complete SOCKS4 connection to {shown}:{port}. ({code}), \
+                     request rejected or failed."
+                ),
+                Some(socks::Refusal::Status(code)) => {
+                    format!("cannot complete SOCKS5 connection to {shown}. ({code})")
+                }
+                Some(socks::Refusal::Login) if login.is_some() => {
+                    "User was rejected by the SOCKS5 server.".into()
+                }
+                Some(socks::Refusal::Login) => "No authentication method was acceptable.".into(),
+                _ => e.to_string(),
+            };
+            message(97, text)
+        }
         _ if transport(e) == TIME => TIME,
         _ => (97, "the SOCKS proxy failed"),
     })?;
@@ -1133,8 +1184,8 @@ fn ask(
 
 /// What a proxy says to a request for a tunnel.
 enum Answer {
-    /// The tunnel, and the header of the reply.
-    Open(Wire, Vec<u8>),
+    /// The tunnel.
+    Open(Wire),
     /// It wants the login that waits first. The next request can use this
     /// connection, or needs a new one.
     Login(Option<Wire>),
@@ -1142,6 +1193,7 @@ enum Answer {
 
 /// Ask an HTTP proxy for a connection to the server. `gate` has the login that
 /// waits.
+#[allow(clippy::too_many_arguments)]
 fn tunnel(
     opts: &Options,
     (name, port): (&[u8], u16),
@@ -1149,6 +1201,7 @@ fn tunnel(
     gate: Option<(&mut Door, &mut Handshake, &Url)>,
     mut stream: Wire,
     two: bool,
+    headers: &mut Vec<u8>,
     info: &mut Report,
 ) -> Result<Answer> {
     trace::info(&format!(
@@ -1208,7 +1261,7 @@ fn tunnel(
     let shown = String::from_utf8_lossy(&place);
     if two {
         trace::info(&format!("Establish HTTP/2 proxy tunnel to {shown}"));
-        return tunnel_two(&ask, gate, stream, info);
+        return tunnel_two(&ask, gate, stream, headers, info);
     }
     trace::info(&format!("Establish HTTP proxy tunnel to {shown}"));
     stream.write_all(&ask).map_err(sending)?;
@@ -1216,7 +1269,7 @@ fn tunnel(
     info.asked += ask.len() as u64;
     // Read no further than the header, as the server's own bytes follow it.
     let mut head = Vec::new();
-    while !head.ends_with(b"\r\n\r\n") {
+    while !over(&head) {
         let mut byte = [0];
         if head.len() == 65536 || stream.read(&mut byte).map_err(transport)? == 0 {
             return Err((56, "Proxy CONNECT aborted"));
@@ -1227,6 +1280,7 @@ fn tunnel(
         trace::answered(line);
     }
     info.answered += head.len() as u64;
+    headers.extend(&head);
     let reply = Response::read_raw(&mut &head[..], false, &mut Vec::new()).map_err(transport)?;
     info.tunnel = reply.status;
     let status = reply.status;
@@ -1255,9 +1309,17 @@ fn tunnel(
         trace::info("CONNECT phase completed");
         trace::info(&format!("CONNECT tunnel established, response {status}"));
         proven(gate, &reply)?;
-        return Ok(Answer::Open(stream, head));
+        return Ok(Answer::Open(stream));
     }
-    Err(door::shut(status))
+    Err(shut(opts, status))
+}
+
+/// The error of a proxy that opens no tunnel.
+fn shut(opts: &Options, status: u16) -> Error {
+    match opts.has("fail") {
+        true => message(22, format!("The requested URL returned error: {status}")),
+        false => message(56, format!("CONNECT tunnel failed, response {status}")),
+    }
 }
 
 /// Check who a proxy is that opened a tunnel.
@@ -1271,6 +1333,7 @@ fn tunnel_two(
     ask: &[u8],
     gate: Option<(&mut Door, &mut Handshake, &Url)>,
     stream: Wire,
+    headers: &mut Vec<u8>,
     info: &mut Report,
 ) -> Result<Answer> {
     let lost = |e: io::Error| if transport(e) == TIME { TIME } else { LOST };
@@ -1278,13 +1341,14 @@ fn tunnel_two(
     info.asked += ask.len() as u64;
     let (tunnel, reply) = h2::Tunnel::open(stream, ask, &mut head).map_err(lost)?;
     info.answered += head.len() as u64;
+    headers.extend(&head);
     info.tunnel = reply.status;
     if (200..300).contains(&reply.status) {
         let status = reply.status;
         trace::info(&format!("CONNECT tunnel established, response {status}"));
         trace::info("CONNECT phase completed");
         proven(gate, &reply)?;
-        return Ok(Answer::Open(Box::new(tunnel), head));
+        return Ok(Answer::Open(Box::new(tunnel)));
     }
     let gate = gate.filter(|_| reply.status == 407);
     if gate.is_some_and(|(door, shake, url)| door.refused(shake, url, &reply, reply.lasts())) {
@@ -1462,9 +1526,8 @@ pub(crate) fn reach(
             if path.tunneled {
                 loop {
                     let gate = gate.as_mut().map(|gate| (gate, &mut shake, url));
-                    match tunnel(opts, next, proxy, gate, wire, two, info)? {
-                        Answer::Open(stream, reply) => {
-                            *headers = reply;
+                    match tunnel(opts, next, proxy, gate, wire, two, headers, info)? {
+                        Answer::Open(stream) => {
                             wire = stream;
                             two = false;
                             break;
@@ -2276,6 +2339,7 @@ impl Line {
                 info.asked += request.len() as u64;
                 if ahead.is_none() || along.is_none() {
                     show(stream, &mut lead).map_err(sent)?;
+                    self.connection.asked();
                 }
                 (self.rest, self.news, self.fault) = (None, 0, None);
                 let mut agreed = true;
@@ -2368,15 +2432,14 @@ impl Line {
                 }
                 let reply = Response::read_switch(input, head, headers);
                 let reply = reply.map_err(|e| {
-                    let interim = headers[first..].ends_with(b"\r\n\r\n");
-                    (
-                        Again::No,
-                        match interim && e.kind() == io::ErrorKind::InvalidData {
-                            true if bu_http::Cut::is(&e) => (52, "Empty reply from server"),
-                            true => STATUS,
-                            false => failure(e),
-                        },
-                    )
+                    let interim = over(&headers[first..]);
+                    let nothing = interim || headers.len() == first;
+                    let error = match e.kind() {
+                        _ if nothing && bu_http::Cut::is(&e) => (52, "Empty reply from server"),
+                        io::ErrorKind::InvalidData if interim => STATUS,
+                        _ => failure(e),
+                    };
+                    (Again::No, error)
                 })?;
                 if reply.status != 101 || self.switches {
                     if !agreed && !(200..300).contains(&reply.status) {
@@ -2892,8 +2955,7 @@ fn verdict(input: &mut impl BufRead, early: &mut Vec<u8>) -> io::Result<Option<b
         if waiting.is_empty() {
             return Ok(Some(true));
         }
-        let ends = early.windows(4).rposition(|text| text == b"\r\n\r\n");
-        let known = &early[ends.map_or(0, |at| at + 4)..];
+        let known = &early[behind(early)..];
         let row = known.iter().chain(waiting).take(START.len() + 3);
         let row: Vec<u8> = row.copied().collect();
         let most = row.len().min(START.len() - 2);
@@ -2926,7 +2988,7 @@ enum Consent {
 /// `early` has the part that came.
 fn consent(input: &mut impl BufRead, early: &mut Vec<u8>) -> io::Result<Consent> {
     const MOST: usize = 65536;
-    while !early.ends_with(b"\r\n\r\n") {
+    while !over(early) {
         let waiting = input.fill_buf()?;
         if waiting.is_empty() {
             return match early.is_empty() {
@@ -2951,6 +3013,19 @@ fn consent(input: &mut impl BufRead, early: &mut Vec<u8>) -> io::Result<Consent>
         }
     }
     Ok(Consent::Given)
+}
+/// Whether a header is whole. Its lines can end in a line feed alone.
+fn over(header: &[u8]) -> bool {
+    header.ends_with(b"\n\r\n") || header.ends_with(b"\n\n")
+}
+/// Where the text after the last empty line begins, or 0 without such a line.
+pub(crate) fn behind(headers: &[u8]) -> usize {
+    let mut at = 0;
+    let ends = headers.split_inclusive(|b| *b == b'\n').filter_map(|line| {
+        at += line.len();
+        matches!(line, b"\r\n" | b"\n").then_some(at)
+    });
+    ends.last().unwrap_or(0)
 }
 const STATUS: &[u8] = b"HTTP/1.1 100";
 /// Whether a reply starts with 100 or another status before the final one, once

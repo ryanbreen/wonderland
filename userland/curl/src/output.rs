@@ -112,14 +112,18 @@ impl<'a> Sink<'a> {
     pub(crate) fn begins(&mut self) {
         self.skipped = true;
     }
-    /// Take the name that the server gives. No file gives way to it.
+    /// Take the name that the server gives. A file gives way to it only with --clobber.
     pub(crate) fn rename(&mut self, name: OsString) {
         if self.name.as_ref() == Some(&name) && self.out.is_some() {
             // An earlier try made it.
             return;
         }
         let next = matches!(self.how, How::New { next: true });
-        (self.name, self.how, self.out) = (Some(name), How::New { next }, None);
+        let how = match self.opts.has("clobber") {
+            true => How::Replace,
+            false => How::New { next },
+        };
+        (self.name, self.how, self.out) = (Some(name), how, None);
     }
     /// Forget what an earlier try wrote to the file.
     pub(crate) fn again(&mut self) {

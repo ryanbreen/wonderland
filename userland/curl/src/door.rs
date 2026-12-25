@@ -1,6 +1,6 @@
 //! Logins at a server or at an HTTP proxy: which way to log in comes first,
 //! and the ways that take several requests over one connection.
-use super::{message, options::Options, split, ticket::Entry, trace, Error, Result, BAD};
+use super::{options::Options, split, ticket::Entry, trace, Result, BAD};
 use bu_http::{
     auth::{self, Auth, Gate, Login},
     url::Url,
@@ -500,11 +500,6 @@ impl Door {
             false => Err((94, "the server did not prove who it is with Negotiate")),
         }
     }
-}
-
-/// The error of a proxy that no login opens.
-pub(crate) fn shut(status: u16) -> Error {
-    message(56, format!("CONNECT tunnel failed, response {status}"))
 }
 
 /// The login of a proxy, written USER:PASSWORD.

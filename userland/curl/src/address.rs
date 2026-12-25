@@ -248,7 +248,11 @@ pub(crate) fn onward(from: &Url, text: &[u8]) -> Result<Url> {
             _ => out.extend(format!("%{byte:02x}").bytes()),
         }
     }
-    from.resolve_typed(&out).map_err(|_| MALFORMED)
+    let mut next = from.resolve_typed(&out).map_err(|_| MALFORMED)?;
+    if next.target.iter().position(|b| *b == b'?') == Some(next.target.len() - 1) {
+        next.target.pop();
+    }
+    Ok(next)
 }
 /// A URL with the name of its host as DNS has it.
 pub(crate) fn plain(text: &[u8]) -> Vec<u8> {
@@ -288,7 +292,8 @@ pub(crate) fn read(opts: &Options, text: &[u8]) -> Result<(Parts, Url)> {
     } else {
         &parts.path
     };
-    let query = parts.query.as_ref();
+    // As in the reference, a query of nothing goes, and its mark with it.
+    let query = parts.query.as_ref().filter(|query| !query.is_empty());
     let query = query.map_or(Vec::new(), |query| [b"?", &query[..]].concat());
     let zone = parts.zone.as_ref();
     let host = match (zone, place.strip_suffix(b"]")) {

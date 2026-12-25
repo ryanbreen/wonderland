@@ -182,6 +182,34 @@ fn a_file_goes_out_whole_when_the_reply_replaces_it() {
 
 /// A server can end a connection between two transfers, also after a last word.
 #[test]
+fn a_failure_ends_a_transfer_that_waits_for_its_server() {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let place = listener.local_addr().unwrap();
+    let peer = thread::spawn(move || {
+        let mut waiting = Vec::new();
+        for _ in 0..2 {
+            let mut stream = listener.accept().unwrap().0;
+            // The request comes in one part.
+            let _ = stream.read(&mut [0; 4096]).unwrap();
+            waiting.push(stream);
+        }
+        // Only the second one gets a reply, and curl ends the first one.
+        let reply = b"HTTP/1.1 500 No\r\nContent-Length: 0\r\n\r\n";
+        waiting[1].write_all(reply).unwrap();
+        let _ = waiting[0].read(&mut [0]);
+    });
+    let url = format!("http://{place}/");
+    let begin = std::time::Instant::now();
+    let done = curl(&["-Zf", "--fail-early", &url, &url]);
+    let errors = String::from_utf8_lossy(&done.stderr);
+    assert_eq!(done.status.code(), Some(22), "{errors}");
+    assert!(errors.contains("(42)"), "{errors}");
+    // Well before the limit of -m.
+    assert!(begin.elapsed() < Duration::from_secs(8));
+    peer.join().unwrap();
+}
+
+#[test]
 fn a_connection_that_ended_takes_no_transfer() {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     let url = format!("http://{}/", listener.local_addr().unwrap());

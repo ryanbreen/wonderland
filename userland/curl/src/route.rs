@@ -188,7 +188,8 @@ fn proxy(raw: &[u8], way: Way, login: Option<Vec<u8>>) -> Result<Proxy> {
         way,
         host: proxy.host,
         port,
-        login: login.or(own),
+        // As in the original, the one in the URL counts first.
+        login: own.or(login),
         secure,
         old: false,
         waits: false,
@@ -231,7 +232,10 @@ fn matches(list: &[u8], host: &[u8]) -> bool {
                 .strip_prefix(b".")
                 .unwrap_or(entry)
                 .to_ascii_lowercase();
-            host.strip_suffix(&entry[..])
+            // A dot at the end changes no name.
+            let plain = |name: &[u8]| name.strip_suffix(b".").unwrap_or(name).to_vec();
+            plain(host)
+                .strip_suffix(&plain(&entry)[..])
                 .is_some_and(|rest| rest.is_empty() || rest.ends_with(b"."))
         })
 }

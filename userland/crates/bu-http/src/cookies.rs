@@ -78,10 +78,11 @@ fn covers(scope: &[u8], path: &[u8]) -> bool {
 }
 
 impl Cookie {
-    /// RFC 6265 sections 5.2 and 5.3. None for one that has to be ignored.
+    /// RFC 6265 sections 5.2 and 5.3. None for one that has to be ignored. One without the
+    /// URL of a reply comes from a file, and only its own domain tells where it goes.
     fn read(
         field: &[u8],
-        url: &Url,
+        url: Option<&Url>,
         now: i64,
         dialect: Dialect,
         mut alien: impl FnMut(&[u8]),
@@ -92,22 +93,24 @@ impl Cookie {
         }
         let (name, value) = split(pair, b'=');
         let (name, value) = (name.trim_ascii(), value.trim_ascii());
-        if name.is_empty()
+        if name.is_empty() && dialect == Dialect::Wget
             || name.len() + value.len() > SIZE
             || pair.trim_ascii().iter().any(u8::is_ascii_control)
         {
             return None;
         }
-        let own = match url.scheme {
-            Scheme::Http => 80,
-            Scheme::Https => 443,
-            Scheme::Ftp | Scheme::Ftps => return None,
+        let own = match url.map(|url| url.scheme) {
+            Some(Scheme::Http) => 80,
+            Some(Scheme::Https) => 443,
+            Some(Scheme::Ftp | Scheme::Ftps) => return None,
+            None => 0,
         };
         // The default path is the directory of the request.
-        let dir = url.dir();
+        let dir = url.map_or(&b"/"[..], Url::dir);
+        let port = url.map(|url| url.port);
         let mut cookie = Self {
-            host: url.host.clone(),
-            port: Some(url.port).filter(|p| dialect == Dialect::Wget && *p != own),
+            host: url.map_or(Vec::new(), |url| url.host.clone()),
+            port: port.filter(|p| dialect == Dialect::Wget && *p != own),
             subdomains: false,
             path: dir
                 .strip_suffix(b"/")
@@ -147,9 +150,10 @@ impl Cookie {
                         continue;
                     }
                     domain = true;
-                    if name == url.host {
+                    if url.is_none_or(|url| name == url.host) {
                         cookie.subdomains = address(&name).is_none() && !shared(&name);
-                    } else if below(&url.host, &name) && name.contains(&b'.') && !shared(&name) {
+                        cookie.host = name;
+                    } else if below(&cookie.host, &name) && name.contains(&b'.') && !shared(&name) {
                         cookie.subdomains = true;
                         cookie.host = name;
                     } else {
@@ -168,17 +172,24 @@ impl Cookie {
                 .map(|at| at.min(now.saturating_add(400 * 86400)));
         }
         // A plain connection cannot set, or replace, what only a secure one
-        // may send. The two name prefixes promise more (RFC 6265bis).
+        // may send. The two name prefixes promise more (RFC 6265bis), also when a server
+        // that ignores the first equals sign would see them in the value.
+        let name = if name.is_empty() { value } else { name };
         let prefix = |p: &[u8]| name.len() >= p.len() && name[..p.len()].eq_ignore_ascii_case(p);
-        let refused = cookie.secure && !secure(url)
+        let refused = cookie.secure && !url.is_none_or(secure)
+            || cookie.host.is_empty()
             || prefix(b"__Secure-") && !cookie.secure
             || prefix(b"__Host-") && (!cookie.secure || domain || cookie.path != b"/");
         (!refused).then_some(cookie)
     }
 
-    /// One line of a cookie file.
-    fn parse(line: &[u8], dialect: Dialect) -> Option<Self> {
+    /// One line of a cookie file, or of the header of a reply in a file.
+    fn parse(line: &[u8], now: i64, dialect: Dialect) -> Option<Self> {
         let line = line.strip_suffix(b"\r").unwrap_or(line);
+        let (key, field) = split(line, b':');
+        if dialect == Dialect::Curl && key.eq_ignore_ascii_case(b"set-cookie") {
+            return Self::read(field, None, now, dialect, |_| {});
+        }
         let marked = Some(line)
             .filter(|_| dialect == Dialect::Curl)
             .and_then(|l| l.strip_prefix(b"#HttpOnly_"));
@@ -204,7 +215,8 @@ impl Cookie {
         let host = host.strip_prefix(b".").unwrap_or(host).to_ascii_lowercase();
         let expires: i64 = std::str::from_utf8(expires).ok()?.parse().ok()?;
         let fits = |field: &[u8]| !field.iter().any(|b| b.is_ascii_control() || *b == b';');
-        if host.is_empty() || name.is_empty() || !fits(name) || !fits(value) || !fits(path) {
+        let nameless = name.is_empty() && dialect == Dialect::Wget;
+        if host.is_empty() || nameless || !fits(name) || !fits(value) || !fits(path) {
             return None;
         }
         Some(Self {
@@ -275,10 +287,15 @@ impl Jar {
             self.cookies.push(cookie);
         }
     }
+    /// Whether a line of a file of curl has a cookie that ends with the session.
+    pub fn ends(line: &[u8]) -> bool {
+        let line = line.strip_suffix(b"\n").unwrap_or(line);
+        Cookie::parse(line, 0, Dialect::Curl).is_some_and(|cookie| cookie.expires.is_none())
+    }
     /// Add the cookies of a file. Lines that hold none are skipped.
     pub fn load(&mut self, text: &[u8], now: i64) {
         for line in text.split(|b| *b == b'\n') {
-            if let Some(cookie) = Cookie::parse(line, self.dialect) {
+            if let Some(cookie) = Cookie::parse(line, now, self.dialect) {
                 self.insert(cookie, now);
             }
         }
@@ -286,7 +303,7 @@ impl Jar {
     /// The same for the cookies that the jar does not have yet.
     pub fn add(&mut self, text: &[u8], now: i64) {
         for line in text.split(|b| *b == b'\n') {
-            let new = Cookie::parse(line, self.dialect);
+            let new = Cookie::parse(line, now, self.dialect);
             let new = new.filter(|new| self.cookies.iter().all(|old| !old.same(new)));
             if let Some(cookie) = new {
                 self.insert(cookie, now);
@@ -297,7 +314,7 @@ impl Jar {
     /// the server does not speak for.
     pub fn store(&mut self, url: &Url, reply: &Response, now: i64, mut alien: impl FnMut(&[u8])) {
         for field in reply.headers(b"Set-Cookie") {
-            if let Some(cookie) = Cookie::read(field, url, now, self.dialect, &mut alien) {
+            if let Some(cookie) = Cookie::read(field, Some(url), now, self.dialect, &mut alien) {
                 self.insert(cookie, now);
             }
         }
@@ -483,6 +500,24 @@ mod tests {
              example.test:8080\tFALSE\t/\tFALSE\t1050\tk\t2\n"
         );
         assert_eq!(sent(&wget, "http://example.test/"), "");
+    }
+
+    #[test]
+    fn headers_in_a_file() {
+        let text = b"HTTP/1.1 200 OK\r\nset-cookie: a=1; Domain=.Example.test; Secure\r\n\
+            Set-Cookie: b=2\r\nSet-Cookie: c=3; domain=example.test; path=/x\n\
+            Set-Cookie: d=4; domain=example.test; max-age=0\nSet-Cookie: =5; domain=::1\n";
+        let mut own = Jar::new(Dialect::Curl);
+        own.load(text, 1000);
+        assert_eq!(sent(&own, "https://www.example.test/x/y"), "c=3; a=1");
+        assert_eq!(sent(&own, "http://example.test/"), "");
+        assert_eq!(sent(&own, "http://[::1]/"), "=5");
+        let mut other = Jar::new(Dialect::Wget);
+        other.load(text, 1000);
+        assert_eq!(other.lines(true, 1000), b"");
+        let fields = ["=__Host-a=1", "=b"];
+        let own = jar("http://a.test/", &fields, Dialect::Curl);
+        assert_eq!(sent(&own, "http://a.test/"), "=b");
     }
 
     #[test]

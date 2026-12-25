@@ -1,0 +1,9 @@
+{
+  "entries": [
+    {
+      "path": "logins",
+      "kind": "file",
+      "text": "machine 127.0.0.1 login one password 1\nmachine 127.0.0.1 login two password 2\ndefault password 3\n"
+    }
+  ]
+}
