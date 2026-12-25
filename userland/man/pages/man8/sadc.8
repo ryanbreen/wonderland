@@ -14,6 +14,9 @@ there. The short name saDD is reused in a new month. Use \-D for
 saYYYYMMDD. Use \-L to request an exclusive lock and \-f to flush
 the file data. Use \-F only to replace an unrecognized file.
 .PP
+Without \-L a collector still waits for up to a second for another that is writing a
+sample, so that the samples of both stay whole.
+.PP
 Select extra counters with \-S and a comma list of DISK, INT, IPV6, POWER,
 SNMP, and XDISK, which has partitions and file systems too. ALL is every group
 without partitions and file systems, and XALL is every group. An existing file
@@ -28,4 +31,4 @@ out again and is an error, so later samples stay readable.
 .SH ENVIRONMENT
 SA_DIR selects the daily log directory in place of /var/log/sysstat. S_TIME_DEF_TIME=UTC selects UTC for daily names.
 .SH SEE ALSO
-sar(1), sadf(1), sa1(8), sa2(8)
+sar(1), sadf(1), sysstat(5), sa1(8), sa2(8)

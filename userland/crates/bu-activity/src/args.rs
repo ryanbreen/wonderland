@@ -76,7 +76,7 @@ impl Args {
             } else if name == "sadf" {
                 o.export(word, &mut args)?;
             } else {
-                o.collect(name, word, &mut args)?;
+                o.collect(word, &mut args)?;
             }
         }
         if o.numbers.len() > 2
@@ -93,15 +93,8 @@ impl Args {
         o.choice.live = name == "sar" && !saved;
         Ok(o)
     }
-    /// An option of sadc or sa1.
-    fn collect(&mut self, name: &str, word: &[u8], args: &mut Words) -> Result<()> {
-        if let (b"--boot" | b"--sleep" | b"--rotate", "sa1") = (word, name) {
-            self.flags.push(word[2]);
-            if word == b"--rotate" && args.next_if(|arg| arg == "iso").is_some() {
-                self.flags.push(b'D');
-            }
-            return Ok(());
-        }
+    /// An option of sadc.
+    fn collect(&mut self, word: &[u8], args: &mut Words) -> Result<()> {
         for (i, &flag) in word[1..].iter().enumerate() {
             match flag {
                 b'D' | b'F' | b'f' | b'L' => self.flags.push(flag),
@@ -115,6 +108,11 @@ impl Args {
                         return Err(bad());
                     }
                     self.flags.push(flag);
+                    // Each -S adds to those before it.
+                    if let (b'S', Some(list)) = (flag, self.values.get_mut(&flag)) {
+                        list.extend([b",", &value[..]].concat());
+                        break;
+                    }
                     self.values.insert(flag, value);
                     break;
                 }

@@ -199,13 +199,8 @@ impl<'a, W: Write> Printer<'a, W> {
         w.flush()
     }
 }
-/// The day that -1, -2, and so on ask for.
-fn day(o: &Args, now: u64) -> Result<u64> {
-    now.checked_sub(u64::from(o.days.unwrap_or(0)) * 86400)
-        .ok_or_else(bad)
-}
 fn source(o: &Args, now: u64) -> Result<PathBuf> {
-    let now = day(o, now)?;
+    let now = history::local(now, o.days.unwrap_or(0))?;
     let path = o
         .value(b'f')
         .map(|v| PathBuf::from(OsStr::from_bytes(v)))
@@ -344,28 +339,57 @@ fn chosen(o: &Args, time: u64, clock: &str) -> Result<bool> {
 /// The records of a file, up to its end or to the first that is damaged.
 struct Records {
     file: fs::File,
+    /// What the first sample has, or in a file without one, what the start of the file says.
+    sources: BTreeSet<Vec<u8>>,
     ahead: VecDeque<Record>,
     failed: Option<io::Error>,
 }
 impl Records {
     fn open(path: &Path) -> Result<Self> {
+        let (file, sources) = history::open(path)?;
         let mut records = Self {
-            file: history::open(path)?,
+            file,
+            sources: sources
+                .iter()
+                .map(|name| name.as_bytes().to_vec())
+                .collect(),
             ahead: VecDeque::new(),
             failed: None,
         };
-        // Older comments and restarts do not say which system they are from.
         while let Some(r) = records.read() {
-            let named = r.system().is_some() || r.fields.contains_key(b"stat".as_slice());
+            let sample = r.fields.contains_key(b"stat".as_slice());
+            if sample {
+                records.sources = r.fields.keys().cloned().collect();
+            }
             records.ahead.push_back(r);
-            if named {
+            if sample {
                 break;
             }
         }
-        if let [first, .., named] = records.ahead.make_contiguous() {
-            first.complete(named, count(named));
+        // Older comments and restarts do not say which system they are from.
+        let named = |r: &Record| r.system().is_some() || !r.get(b"stat").is_empty();
+        let list = records.ahead.make_contiguous();
+        if let Some(at @ 1..) = list.iter().position(named) {
+            let (first, rest) = list.split_at_mut(1);
+            first[0].complete(&rest[at - 1], count(&rest[at - 1]));
         }
         Ok(records)
+    }
+    /// Whether the file has one of the reports. What the first sample lacks can come later,
+    /// as when the kernel loads a module.
+    fn have(&self, path: &Path, list: &[&activity::Activity]) -> Result<bool> {
+        let sources = || list.iter().flat_map(|activity| activity.sources);
+        if sources().any(|source| self.sources.contains(source.as_bytes())) {
+            return Ok(true);
+        }
+        let (mut file, _) = history::open(path)?;
+        // Damage is for the report to tell of.
+        while let Some(r) = Record::read(&mut file).unwrap_or(None) {
+            if sources().any(|source| r.fields.contains_key(source.as_bytes())) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
     fn read(&mut self) -> Option<Record> {
         if self.failed.is_some() {
@@ -387,12 +411,20 @@ impl Iterator for Records {
 fn count(r: &Record) -> Option<usize> {
     r.cpus().or(Some(cpus(r)).filter(|&n| n > 0))
 }
-fn playback(o: &Args, path: &Path, printer: &mut Printer<'_, impl Write>) -> Result<()> {
+/// The report of a file as text.
+pub(super) fn playback(o: &Args, path: &Path, w: &mut impl Write) -> Result<()> {
+    replay(o, path, &mut Printer::new(w, 0, o))
+}
+fn replay(o: &Args, path: &Path, printer: &mut Printer<'_, impl Write>) -> Result<()> {
     let mut records = Records::open(path)?;
     if records.ahead.is_empty() {
         if let Some(e) = records.failed {
             return Err(e);
         }
+    }
+    // -H is about the file alone.
+    if !o.has(b'H') && !records.have(path, &o.choice.list())? {
+        return Err(io::Error::other(history::FileError::Absent(path.into())));
     }
     let mut prev: Option<Record> = None;
     let mut baseline: Option<Record> = None;
@@ -482,11 +514,16 @@ fn playback(o: &Args, path: &Path, printer: &mut Printer<'_, impl Write>) -> Res
             continue;
         }
         if let Some(ref old) = prev {
-            let dt = r.uptime()? - old.uptime()?;
+            // Two samples can be of the same moment.
+            let dt = match r.uptime()? - old.uptime()? {
+                dt if dt >= 0. => dt.max(0.01),
+                dt => dt,
+            };
             if dt > 0. && dt + 0.5 < spacing as f64 {
                 continue;
             }
             if dt > 0. {
+                r.follow(old);
                 let interval = Interval {
                     choice: &o.choice,
                     old,
@@ -521,7 +558,6 @@ fn playback(o: &Args, path: &Path, printer: &mut Printer<'_, impl Write>) -> Res
                 } else {
                     printer.objects(&r, &tables)?;
                 }
-                r.follow(old);
                 if baseline.is_none() {
                     baseline = prev.take()
                 }
@@ -590,59 +626,6 @@ fn heading(
     }
     Ok(())
 }
-fn summarize(o: &Args, path: &Path, now: u64) -> Result<()> {
-    // A day with no activity file leaves sa2 no samples to summarize: it
-    // then writes no report and succeeds, as the reference does.
-    if !path.try_exists()? {
-        return Ok(());
-    }
-    let dir = history::dir();
-    let mut buf = vec![];
-    // What a damaged file has before the damage is worth a report too.
-    let played = playback(o, path, &mut Printer::new(&mut buf, 0, o));
-    if played.is_err() && buf.is_empty() {
-        return played;
-    }
-    let long = path.file_name().is_some_and(|s| s.as_bytes().len() == 10);
-    let form = if long { "sar%Y%m%d" } else { "sar%d" };
-    let report = dir.join(stamp(day(o, now)?, form)?);
-    let tmp = dir.join(format!(".sar-{}", std::process::id()));
-    let mut file = fs::OpenOptions::new()
-        .create_new(true)
-        .write(true)
-        .open(&tmp)?;
-    let written = file.write_all(&buf).and_then(|_| fs::rename(&tmp, report));
-    if written.is_err() {
-        let _ = fs::remove_file(tmp);
-    }
-    written?;
-    let days = env::var("HISTORY")
-        .ok()
-        .and_then(|s| s.parse::<u64>().ok())
-        .unwrap_or(7);
-    for entry in fs::read_dir(dir)? {
-        let entry = entry?;
-        let name = entry.file_name();
-        let Some(suffix) = name.as_bytes().strip_prefix(b"sar") else {
-            continue;
-        };
-        if !matches!(suffix.len(), 2 | 8)
-            || !suffix.iter().all(u8::is_ascii_digit)
-            || !entry.file_type()?.is_file()
-        {
-            continue;
-        }
-        if entry
-            .metadata()?
-            .modified()?
-            .elapsed()
-            .is_ok_and(|age| age.as_secs() / 86400 > days)
-        {
-            fs::remove_file(entry.path())?
-        }
-    }
-    played
-}
 pub(super) fn run(name: &str, o: &Args, w: &mut impl Write) -> Result<u8> {
     let now = seconds()?;
     if o.operands.len() > usize::from(name == "sadf") || o.has(b'i') && !o.numbers.is_empty() {
@@ -651,9 +634,6 @@ pub(super) fn run(name: &str, o: &Args, w: &mut impl Write) -> Result<u8> {
     if o.has(b'f') && o.has(b'o') {
         return Err(io::Error::other("-f and -o exclude one another"));
     }
-    if name == "sa2" {
-        return summarize(o, &source(o, now)?, now).map(|_| 0);
-    }
     if name == "sadf" || o.has(b'f') || o.days.is_some() || o.numbers.is_empty() {
         let path = source(o, now)?;
         let format = if name == "sadf" {
@@ -661,7 +641,7 @@ pub(super) fn run(name: &str, o: &Args, w: &mut impl Write) -> Result<u8> {
         } else {
             0
         };
-        return playback(o, &path, &mut Printer::new(w, format, o)).map(|_| 0);
+        return replay(o, &path, &mut Printer::new(w, format, o)).map(|_| 0);
     }
     if o.has(b's') || o.has(b'e') || o.has(b'i') {
         return Err(io::Error::other(
@@ -677,11 +657,12 @@ pub(super) fn run(name: &str, o: &Args, w: &mut impl Write) -> Result<u8> {
             .map(|v| PathBuf::from(OsStr::from_bytes(v)))
             .unwrap_or_else(history::dir);
         let daily = path.is_dir();
+        let day = history::local(r.time, 0)?;
         let path = if daily {
-            history::daily(&path, r.time, o.has(b'D'))?
+            history::daily(&path, day, o.has(b'D'))?
         } else {
             path
         };
-        history::append(&path, daily, r.time, o, history::EVERY, |_| Ok(r.clone()))
+        history::append(&path, daily, day, o, history::EVERY, |_| Ok(r.clone()))
     })
 }

@@ -738,8 +738,8 @@ impl Interval<'_> {
     }
     fn interfaces(&self, values: impl Fn(&dyn Fn(usize) -> f64) -> Vec<f64>) -> Vec<Row> {
         let mut rows = Vec::new();
-        let old = net(self.old);
-        for (name, now) in net(self.now) {
+        let old = whole_counters(self.old, "net/dev");
+        for (name, now) in &whole_counters(self.now, "net/dev") {
             if self
                 .choice
                 .interfaces
@@ -748,11 +748,11 @@ impl Interval<'_> {
             {
                 continue;
             }
-            let old = old.iter().find(|(key, _)| *key == name);
+            let old = old.iter().find(|(key, _)| key == name);
             // An interface that went and came back counts from zero.
-            let old = old.filter(|(_, old)| !restarted(&now, old, &[(0, 1), (8, 9)]));
+            let old = old.filter(|(_, old)| !restarted(now, old, &NET_PAIRS));
             let before = |n: usize| old.and_then(|(_, old)| old.get(n)).copied().unwrap_or(0);
-            let rate = |n: usize| growth(now[n], before(n)) as f64 / self.dt;
+            let rate = |n: usize| now[n].saturating_sub(before(n)) as f64 / self.dt;
             let row = Row::new(name, values(&rate));
             if !self.choice.busy || row.values.iter().any(|&n| n > 0.) {
                 rows.push(row);
@@ -763,28 +763,108 @@ impl Interval<'_> {
     /// The columns of the interrupt table: all processors together, and each with its places
     /// in a line of this reading and of the one before. A processor that came since then has
     /// no column yet.
-    fn interrupt_columns(&self) -> Vec<(String, Option<[usize; 2]>)> {
+    fn interrupt_columns(&self) -> Vec<(String, Place)> {
         let [now, old] = [self.now, self.old].map(|record| {
             let head = lines(record.get(b"interrupts")).next();
             words(head.unwrap_or_default()).collect::<Vec<_>>()
         });
         let mut columns = Vec::new();
         if self.choice.cpu(b"all") {
-            columns.push(("all".to_owned(), None));
+            columns.push(("all".to_owned(), Place::All));
         }
+        let shown = |id: &[u8]| parse::<u32>(id).is_ok() && self.choice.cpu(id);
         for (i, name) in now.iter().enumerate() {
             let before = match old.is_empty() || old.get(i) == Some(name) {
                 true => Some(i),
                 false => old.iter().position(|old| old == name),
             };
-            let shown = |id: &[u8]| parse::<u32>(id).is_ok() && self.choice.cpu(id);
             if let Some(before) = before.filter(|_| name.strip_prefix(b"CPU").is_some_and(shown)) {
                 let name = String::from_utf8_lossy(name).into_owned();
-                columns.push((name, Some([i, before])));
+                columns.push((name, Place::At([i, before])));
             }
+        }
+        if self.whole {
+            // One that went is in the averages with what it did until then.
+            for &id in self.now.past.interrupts.keys() {
+                let name = format!("CPU{id}");
+                let before = old.iter().position(|old| *old == name.as_bytes());
+                if let Some(before) = before.filter(|_| shown(id.to_string().as_bytes())) {
+                    columns.push((name, Place::Gone(id, before)));
+                }
+            }
+            let id = |name: &str| {
+                name.strip_prefix("CPU")
+                    .and_then(|id| id.parse::<u32>().ok())
+            };
+            columns.sort_by_key(|(name, _)| id(name));
         }
         columns
     }
+}
+/// Where the counts of a column of interrupts are.
+enum Place {
+    /// All processors together.
+    All,
+    /// In the lines of this reading and of the one before.
+    At([usize; 2]),
+    /// A processor that went, by its number, and its place in the older line.
+    Gone(u32, usize),
+}
+/// The counters that grow together, for `restarted`: the transfers and the sectors that a
+/// disk read, wrote, and discarded, and the bytes and the packets of an interface.
+const DISK_PAIRS: [(usize, usize); 3] = [(0, 2), (4, 6), (11, 13)];
+const NET_PAIRS: [(usize, usize); 2] = [(0, 1), (8, 9)];
+/// The counters of a source as the kernel shows them, by the names of the devices.
+fn raw(record: &Record, source: &str) -> Vec<(Vec<u8>, Vec<u64>)> {
+    let table = lines(record.get(source.as_bytes()));
+    if source == "net/dev" {
+        return table.filter_map(interface).collect();
+    }
+    table.filter_map(disk_counters).collect()
+}
+/// What `now` has to keep of the readings up to `old`, which came before it.
+pub(super) fn past(old: &Record, now: &Record) -> history::Past {
+    let mut past = history::Past::default();
+    for (source, pairs) in [("diskstats", &DISK_PAIRS[..]), ("net/dev", &NET_PAIRS[..])] {
+        let before: BTreeMap<_, _> = raw(old, source).into_iter().collect();
+        for (name, now) in raw(now, source) {
+            let Some(before) = before.get(&name).filter(|old| old.len() == now.len()) else {
+                continue;
+            };
+            if restarted(&now, before, pairs) {
+                continue;
+            }
+            let key = (source, name);
+            let mut wraps = old.past.wraps.get(&key).cloned().unwrap_or_default();
+            wraps.resize(now.len(), 0);
+            for (count, (&now, &old)) in wraps.iter_mut().zip(now.iter().zip(before)) {
+                *count += u64::from(wrapped(now, old));
+            }
+            if wraps.iter().any(|&count| count > 0) {
+                past.wraps.insert(key, wraps);
+            }
+        }
+    }
+    let head = |record: &Record| -> Vec<Option<u32>> {
+        let head = lines(record.get(b"interrupts")).next().unwrap_or_default();
+        words(head)
+            .map(|name| parse(name.strip_prefix(b"CPU")?).ok())
+            .collect()
+    };
+    let (here, there) = (head(now), head(old));
+    past.interrupts = old.past.interrupts.clone();
+    past.interrupts.retain(|id, _| !here.contains(&Some(*id)));
+    if there.iter().any(|id| !here.contains(id)) {
+        for (name, counts) in counters(old.get(b"interrupts")) {
+            for (id, count) in there.iter().zip(counts) {
+                if let Some(id) = id.filter(|_| !here.contains(id)) {
+                    let gone = past.interrupts.entry(id).or_default();
+                    gone.insert(name.clone(), count);
+                }
+            }
+        }
+    }
+    past
 }
 /// Whether a device was replaced, which starts all of its counters over. `pairs` are the
 /// places of counters that only grow together, such as the bytes and the packets that an
@@ -793,25 +873,37 @@ fn restarted(now: &[u64], old: &[u64], pairs: &[(usize, usize)]) -> bool {
     let back = |n: usize| now[n] < old[n];
     pairs.iter().any(|&(a, b)| back(a) && back(b))
 }
-/// What a counter gained, where the kernel or a driver may keep only 32 bits of it, as the
+/// Whether a counter went around. The kernel or a driver may keep only 32 bits of one, as the
 /// kernel's iostats documentation says of the times of a disk.
-fn growth(now: u64, old: u64) -> u64 {
+fn wrapped(now: u64, old: u64) -> bool {
     const HALF: u64 = 1 << 31;
-    let wrapped = now < HALF && (HALF..HALF * 2).contains(&old);
-    let now = if wrapped { now + HALF * 2 } else { now };
-    now.saturating_sub(old)
+    now < HALF && (HALF..HALF * 2).contains(&old)
 }
-/// The interfaces with their counters, a name being all before the last colon.
-fn net(record: &Record) -> Vec<(&[u8], Vec<u64>)> {
-    lines(record.get(b"net/dev"))
-        .filter_map(|line| {
-            let end = line.iter().rposition(|&b| b == b':')?;
-            let values: Vec<_> = words(&line[end + 1..])
-                .map_while(|n| parse(n).ok())
-                .collect();
-            (values.len() >= 16).then(|| (line[..end].trim_ascii(), values))
-        })
-        .collect()
+/// The counters of the devices of a source, each with the times that it went around.
+fn whole_counters(record: &Record, source: &'static str) -> Vec<(Vec<u8>, Vec<u64>)> {
+    let mut table = raw(record, source);
+    for (name, counters) in &mut table {
+        let wraps = record.past.wraps.get(&(source, name.clone()));
+        for (counter, wraps) in counters.iter_mut().zip(wraps.into_iter().flatten()) {
+            *counter = counter.saturating_add(wraps << 32);
+        }
+    }
+    table
+}
+/// A line of an interface with its counters, a name being all before the last colon.
+fn interface(line: &[u8]) -> Option<(Vec<u8>, Vec<u64>)> {
+    let end = line.iter().rposition(|&b| b == b':')?;
+    let values: Vec<_> = words(&line[end + 1..])
+        .map_while(|n| parse(n).ok())
+        .collect();
+    (values.len() >= 16).then(|| (line[..end].trim_ascii().to_vec(), values))
+}
+/// A line of a disk with its counters.
+fn disk_counters(line: &[u8]) -> Option<(Vec<u8>, Vec<u64>)> {
+    let mut fields = words(line);
+    let name = fields.nth(2)?;
+    let values: Vec<u64> = fields.map_while(|n| parse(n).ok()).collect();
+    Some((name.to_vec(), array::<17>(&values).to_vec()))
 }
 fn interfaces(i: &Interval) -> Vec<Row> {
     let speeds: BTreeMap<_, _> = lines(i.now.get(b"net/speed"))
@@ -931,9 +1023,13 @@ fn interrupts(i: &Interval) -> Vec<Row> {
         let at = |row: &[u64], n: usize| row.get(n).copied().unwrap_or(0);
         let values: Vec<f64> = columns
             .iter()
-            .map(|(_, places)| match places {
-                Some([n, before]) => change(at(now, *n), at(old, *before)),
-                None => change(total[0], total[1]),
+            .map(|(_, place)| match place {
+                Place::At([n, before]) => change(at(now, *n), at(old, *before)),
+                Place::Gone(id, before) => {
+                    let last = i.now.past.interrupts.get(id).and_then(|row| row.get(name));
+                    change(last.copied().unwrap_or(0), at(old, *before))
+                }
+                Place::All => change(total[0], total[1]),
             })
             .collect();
         for (sum, n) in totals.iter_mut().zip(total) {
@@ -944,9 +1040,9 @@ fn interrupts(i: &Interval) -> Vec<Row> {
             rows.push(Row::new(name, values));
         }
     }
-    for (sum, (_, places)) in sum.iter_mut().zip(&columns) {
+    for (sum, (_, place)) in sum.iter_mut().zip(&columns) {
         // All together have fewer when a processor went.
-        if places.is_none() {
+        if matches!(place, Place::All) {
             *sum = totals[0].saturating_sub(totals[1]) as f64 / i.dt;
         }
     }
@@ -961,21 +1057,16 @@ fn interrupts(i: &Interval) -> Vec<Row> {
 }
 /// The disks with what each did, in the kernel's order.
 fn disk_table(i: &Interval) -> Vec<(Vec<u8>, Disk, Disk)> {
-    let old = disks(i.old.get(b"diskstats")).unwrap_or_default();
-    lines(i.now.get(b"diskstats"))
-        .filter_map(|line| {
-            let mut fields = words(line);
-            let name = fields.nth(2)?;
-            let now: Vec<u64> = fields.map_while(|n| parse(n).ok()).collect();
-            let now: Disk = array(&now);
-            let before = old.get(name).copied().unwrap_or_default();
-            // The transfers and the sectors that were read, written, and discarded.
-            let again = restarted(&now, &before, &[(0, 2), (4, 6), (11, 13)]);
-            let before = if again { Disk::default() } else { before };
-            let gained = std::array::from_fn(|n| growth(now[n], before[n]));
-            Some((name.to_vec(), now, gained))
-        })
-        .collect()
+    let old: BTreeMap<_, _> = whole_counters(i.old, "diskstats").into_iter().collect();
+    let now = whole_counters(i.now, "diskstats").into_iter();
+    now.map(|(name, now)| {
+        let now: Disk = array(&now);
+        let before: Disk = old.get(&name).map(|old| array(old)).unwrap_or_default();
+        let again = restarted(&now, &before, &DISK_PAIRS);
+        let before = if again { Disk::default() } else { before };
+        (name, now, delta(now, before))
+    })
+    .collect()
 }
 fn transfers(i: &Interval) -> Vec<Row> {
     let physical = i.now.fields.get(history::PHYSICAL);

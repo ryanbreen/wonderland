@@ -381,6 +381,29 @@ fn a_counter_that_goes_back_does_not_bring_the_time_since_boot() {
         ],
         "{text}"
     );
+    // They go around several times in a day, and the averages are of all of it.
+    let late = |time: u64, ms: u64| with(time, "diskstats", &disk(900_000 + time, ms));
+    let records = [
+        late(10, 1000),
+        late(11, 3 << 30),
+        late(12, 500),
+        late(13, 3 << 30),
+        late(14, 700),
+    ];
+    let text = replay("sar", &["-d"], &records).unwrap();
+    // 2^33 - 300 milliseconds for 4 transfers.
+    assert_eq!(
+        rows(&text, "Average:"),
+        ["sda 1.00 4.00 0.00 0.00 4.00 2147483.57 2147483573.00 0.00"],
+        "{text}"
+    );
+    // The idle time of a system that has just begun goes back too.
+    let records = [
+        with(1, "stat", &stat("10 0 0 60 0")),
+        with(2, "stat", &stat("60 0 0 59 0")),
+    ];
+    let text = replay("sadf", &["-p", "--", "-u"], &records).unwrap();
+    assert!(text.contains("%user\t100.00"), "{text}");
     // So do the bytes of some interfaces.
     let net = |bytes: u64, packets: u64| format!("eth0: {bytes} {packets}{}\n", " 0".repeat(14));
     let records = [
@@ -507,9 +530,15 @@ fn the_summary_keeps_items_and_columns_apart() {
     assert_eq!(
         extremes,
         [
-            "sum 490.00 500.00|5 490.00 500.00",
-            "sum 700.00 700.00|5 700.00 700.00"
+            "sum 490.00 10.00 500.00|5 490.00 10.00 500.00",
+            "sum 700.00 10.00 700.00|5 700.00 10.00 700.00"
         ],
+        "{text}"
+    );
+    // Processor 0 did what it did before it went, in the whole time.
+    assert_eq!(
+        rows(&text, "Average:"),
+        ["sum 566.67 3.33 600.00", "5 566.67 3.33 600.00"],
         "{text}"
     );
 }
@@ -646,18 +675,181 @@ ram0             3.00     30.00     0.00   0.00    0.00    10.00    0.00      0.
     assert!(group.contains("\n all "), "{group}");
     assert!(group.trim_end().ends_with(" 28.39"), "{group}");
 }
+/// Settings as a file with `text` has them, and one without it.
+fn settings(dir: &Path, text: &str) -> daily::Settings {
+    let file = dir.join("sysstat");
+    fs::write(&file, text).unwrap();
+    daily::Settings::read(&file).unwrap()
+}
 #[test]
-fn summary_reports_errors_other_than_a_missing_file() {
-    let dir = scratch("sa2");
-    fs::write(dir.join("plain"), b"").unwrap();
-    let missing = dir.join("absent/sa01");
-    let unreadable = dir.join("plain/sa01");
-    let run = |path: &Path| {
-        let argv = vec![OsString::from("-f"), path.into()];
-        report::run("sa2", &Args::parse("sa2", argv).unwrap(), &mut vec![])
+fn the_settings_are_a_shell_script() {
+    let dir = scratch("settings");
+    let s = settings(
+        &dir,
+        "# Settings\nHISTORY=$((4 * 7))\nCOMPRESSAFTER=\"3\" ZIP=/bin/'my zip'\nBASE=/var\n\
+         SA_DIR=${BASE}/sa\nSADC_OPTIONS=\"-S DISK\"\nSADC_OPTIONS=\"$SADC_OPTIONS -S SNMP\"\n\
+         UMASK=u=rwx,go=\nYESTERDAY=no\nREPORTS=false\nexport TZ=UTC5\nS_TIME_DEF_TIME=UTC\necho hello\n",
+    );
+    assert_eq!((s.history, s.compress), (Some(28), Some(3)));
+    assert_eq!(s.zip, "/bin/my zip");
+    assert_eq!(s.dir.as_deref(), Some(Path::new("/var/sa")));
+    assert_eq!(s.options, ["-S", "DISK", "-S", "SNMP"]);
+    assert_eq!((s.umask, s.yesterday, s.reports), (0o077, false, false));
+    // Only what the file exports reaches the programs.
+    assert_eq!(s.exported[0].1, "UTC5");
+    assert_eq!(s.exported[1].1, "");
+    // An empty file is not the same as none.
+    assert!(settings(&dir, "").options.is_empty());
+    let none = daily::Settings::read(&dir.join("none")).unwrap();
+    assert_eq!(none.options, ["-S", "DISK"]);
+    assert_eq!(
+        (none.umask, none.yesterday, none.reports),
+        (0o022, true, true)
+    );
+    // HISTORY that is no number removes nothing.
+    assert_eq!(settings(&dir, "HISTORY=-1").history, None);
+    for text in ["exit 0", "UMASK=zz"] {
+        fs::write(dir.join("sysstat"), text).unwrap();
+        assert!(
+            daily::Settings::read(&dir.join("sysstat")).is_err(),
+            "{text}"
+        );
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+#[test]
+fn sa1_gives_sadc_the_options_of_the_settings() {
+    let dir = scratch("sa1");
+    let line = |text: &str, args: &str| {
+        let args = args.split_whitespace().map(OsString::from).collect();
+        let (words, yesterday) = daily::collector(&settings(&dir, text), args);
+        let words: Vec<_> = words.iter().map(|word| word.to_str().unwrap()).collect();
+        format!("{}{}", words.join(" "), if yesterday { " <" } else { "" })
     };
-    assert!(run(&missing).is_ok());
-    assert!(run(&unreadable).is_err());
+    let (short, long) = ("SADC_OPTIONS='-S INT'", "HISTORY=29");
+    assert_eq!(line(short, ""), "-S INT -L 1 1");
+    assert_eq!(line(short, "60 2 -S IPV6"), "-S INT -L 60 2 -S IPV6");
+    assert_eq!(line(short, "--boot"), "-S INT -L");
+    assert_eq!(
+        line(short, "--sleep pre  suspend"),
+        "-S INT -L -C LINUX SLEEP MODE (pre suspend)"
+    );
+    assert_eq!(line(short, "--rotate"), "-S INT -L 1 1 <");
+    assert_eq!(line(short, "--rotate iso"), "-S INT -L -D 1 1 <");
+    assert_eq!(line(long, ""), "-L -D 1 1");
+    fs::remove_dir_all(dir).unwrap();
+}
+/// Files `age` hours old, in a folder, and in a folder of that.
+fn aged(dir: &Path, names: &str, age: u64) {
+    fs::create_dir_all(dir.join("sub")).unwrap();
+    let time = SystemTime::now() - std::time::Duration::from_secs(age * 3600);
+    for name in names.split_whitespace() {
+        let file = fs::File::create(dir.join(name)).unwrap();
+        file.set_modified(time).unwrap();
+    }
+}
+/// The names of what is there, without the folder and the settings.
+fn names(dir: &Path) -> String {
+    let list = |dir: &Path| -> Vec<_> {
+        let names = fs::read_dir(dir)
+            .unwrap()
+            .map(|item| item.unwrap().file_name());
+        names.map(|name| name.into_string().unwrap()).collect()
+    };
+    let mut names = list(dir);
+    names.extend(
+        list(&dir.join("sub"))
+            .iter()
+            .map(|name| format!("sub/{name}")),
+    );
+    names.retain(|name| !matches!(name.as_str(), "sub" | "sysstat"));
+    names.sort();
+    names.join(" ")
+}
+/// The names and the ages are those that sa2 of sysstat 12.7.5 (Debian 13) removed and
+/// compressed, among them those of files that are not its own.
+#[test]
+fn old_files_go_as_with_the_reference() {
+    let dir = scratch("keep");
+    let ours = "sa01 sa02.xz sar03 sar04.gz sa20260101 sar20260102.bz2 sa123 sa06.Z sa07.lz \
+                sa09.lzo sa2026010 sub/sa13";
+    let others =
+        "foo sa05.bak sa08.zst sa0a sa1 sa11.foo.gz sa202601011 saXX sar1 sar20260103.xz.1 xsa01";
+    aged(&dir, &format!("{ours} {others}"), 20 * 24);
+    daily::keep(&dir, &settings(&dir, "HISTORY=x\nCOMPRESSAFTER=100")).unwrap();
+    assert!(names(&dir).contains("sa01 "), "{}", names(&dir));
+    daily::keep(&dir, &settings(&dir, "HISTORY=7")).unwrap();
+    assert_eq!(names(&dir), others);
+
+    // One day is 24 hours, and a part of a day does not count.
+    let dir = dir.join("sub");
+    for (at, age) in [71, 73, 95, 97, 167, 169, 191, 193].iter().enumerate() {
+        aged(&dir, &format!("sa0{at} sar0{at}.xz"), *age);
+    }
+    // This program for ZIP writes its operands to a file.
+    let zip = dir.join("sub/zip");
+    fs::write(
+        &zip,
+        "#!/bin/sh\nfor f; do echo \"${f##*/}\"; done > \"${0%/*}/list\"\n",
+    )
+    .unwrap();
+    let mode = <fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o755);
+    fs::set_permissions(&zip, mode).unwrap();
+    let text = format!("HISTORY=7\nCOMPRESSAFTER=3\nZIP={}", zip.display());
+    daily::keep(&dir, &settings(&dir, &text)).unwrap();
+    assert_eq!(
+        fs::read_to_string(dir.join("sub/list")).unwrap(),
+        "sa03\nsa04\nsa05\nsa06\n"
+    );
+    assert!(!names(&dir).contains('7'), "{}", names(&dir));
+    let e = daily::keep(
+        &dir,
+        &settings(&dir, "COMPRESSAFTER=3\nZIP=no-such-program"),
+    );
+    assert!(e.unwrap_err().to_string().contains("no-such-program"));
+    fs::remove_dir_all(dir.parent().unwrap()).unwrap();
+}
+#[test]
+fn a_damaged_file_does_not_replace_the_report_of_the_whole_day() {
+    let dir = scratch("sa2");
+    let mut bytes = b"BUSA\x01\0\0\x0019700110\0".to_vec();
+    for time in [777_600, 777_601, 777_602] {
+        one_cpu(time, time * 100).write(&mut bytes).unwrap();
+    }
+    let lines_of = |dir: &Path| {
+        let read = |name: &str| fs::read_to_string(dir.join(name)).unwrap_or_default();
+        ["sar10", "sar19700110"].map(|name| read(name).lines().count())
+    };
+    let run = |text: &str, args: &[&str]| {
+        let args = args.iter().map(OsString::from).collect();
+        let o = Args::parse("sa2", args).unwrap();
+        // The day after, at 12:00 UTC.
+        let result = daily::summarize(&o, &settings(&dir, text), &dir, 777_600 + 43_200 + 86_400);
+        result.map(|_| lines_of(&dir))
+    };
+    fs::create_dir(dir.join("sub")).unwrap();
+    // Nothing was kept on that day.
+    assert_eq!(run("", &[]).unwrap(), [0, 0]);
+    fs::write(dir.join("sa10"), &bytes).unwrap();
+    assert_eq!(run("REPORTS=false", &[]).unwrap(), [0, 0]);
+    assert_eq!(run("YESTERDAY=no", &[]).unwrap(), [0, 0]);
+    assert!(run("", &["-f", "sa10"]).is_err());
+    assert_eq!(run("", &[]).unwrap(), [6, 0]);
+    // The end of the file is lost.
+    fs::write(dir.join("sa10"), &bytes[..bytes.len() - 9]).unwrap();
+    assert!(run("", &[]).is_err());
+    assert_eq!(lines_of(&dir), [6, 0]);
+    // Without an older report, what is left is one.
+    fs::remove_file(dir.join("sar10")).unwrap();
+    assert!(run("", &[]).is_err());
+    assert_eq!(lines_of(&dir), [5, 0]);
+    fs::write(dir.join("sa19700110"), &bytes).unwrap();
+    assert_eq!(run("HISTORY=29", &["-1"]).unwrap(), [5, 6]);
+    // A file that cannot be read is not one that is missing.
+    fs::remove_file(dir.join("sa10")).unwrap();
+    fs::create_dir(dir.join("sa10")).unwrap();
+    assert!(run("", &[]).is_err());
+    assert!(!names(&dir).contains(".sar"), "{}", names(&dir));
     fs::remove_dir_all(dir).unwrap();
 }
 #[test]

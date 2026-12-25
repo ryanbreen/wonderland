@@ -2,22 +2,50 @@
 .SH NAME
 sa1 \- collect the daily activity log
 .SH SYNOPSIS
-.B sa1 [\-\-boot | \-\-rotate [iso] | \-\-sleep | INTERVAL COUNT] [OPTIONS]
+.B sa1 [\-\-boot | \-\-rotate [iso] | \-\-sleep [WORD ...]] [OPTION ...] [INTERVAL COUNT]
 .SH DESCRIPTION
-With no operands, append a single reading. For periodic collection
-give the number of seconds between readings and the number to save.
-Use the sadc options \-S, \-L, and \-f to choose optional counters,
-lock the file, and flush the data. New daily logs include disk
-counters by default, even when the first entry marks a restart.
+Add readings of the system's counters to the daily file, with the settings of
+.BR sysstat (5).
+A timer runs sa1 every few minutes.
 .PP
-Use \-\-boot to mark a counter restart, \-\-sleep to record a
-suspend transition, and \-\-rotate just after midnight to put one
-last reading in the previous day's file. Use \-D, or the word iso after
-\-\-rotate, for daily files with long dates.
+Without operands sa1 adds one reading. With them it adds COUNT readings, INTERVAL seconds
+apart. The options are those of
+.BR sadc (8),
+such as \-S, \-C, and \-D, and come after those of the settings. With options alone sa1
+marks a restart, as sadc does.
+.TP
+.B \-\-boot
+Mark that the system started, and that its counters did so too.
+.TP
+.B \-\-sleep [WORD ...]
+Write a comment that says that the system goes to sleep or comes back, with the WORDs.
+.TP
+.B \-\-rotate [iso]
+Add a last reading to the file of yesterday. This is for a timer just after midnight. With
+the word iso the names of the files have the year and the month too, as with \-D.
+.PP
+While another collector writes to the file, sa1 leaves its reading out, as with \-L of
+sadc.
 .SH ENVIRONMENT
-SA_DIR selects the daily log directory in place of /var/log/sysstat. S_TIME_DEF_TIME=UTC selects UTC for daily names.
+.TP
+.B SA_DIR
+The folder of the daily files, in place of the one of the settings. The original does not
+have this.
+.TP
+.B S_TIME_DEF_TIME
+UTC makes the days of the daily files those of UTC.
+.SH FILES
+.I /etc/sysstat/sysstat
+.br
+.I /var/log/sysstat/saDD
+.br
+.I /var/log/sysstat/saYYYYMMDD
 .SH LIMITS
-sa1 does not read the settings of /etc/sysstat/sysstat. Give the options of sadc on
-its command line.
+A daily file that is not of this program is an error, also one that sadc of another
+sysstat wrote. The original replaces it, and what it had is lost. Move it away, or replace
+it with \-F.
+.PP
+A folder that does not exist is an error, where the original does nothing and reports
+success.
 .SH SEE ALSO
-sar(1), sadf(1), sa2(8), sadc(8)
+sar(1), sadf(1), sysstat(5), sa2(8), sadc(8)

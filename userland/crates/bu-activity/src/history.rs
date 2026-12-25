@@ -30,6 +30,8 @@ pub(super) enum FileError {
     Invalid(PathBuf),
     /// The file ends within a record.
     Torn,
+    /// The file has none of the reports.
+    Absent(PathBuf),
 }
 impl fmt::Display for FileError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -43,6 +45,10 @@ impl FileError {
             Self::Missing(path) => ("Cannot open ", Some(path), ": No such file or directory", 2),
             Self::Invalid(path) => ("Invalid system activity file: ", Some(path), "", 3),
             Self::Torn => ("End of system activity file unexpected", None, "", 2),
+            Self::Absent(path) => {
+                let start = "Requested activities not available in file ";
+                (start, Some(path), "", 1)
+            }
         };
         let path = path.map_or(&b""[..], |path| path.as_os_str().as_bytes());
         let line = [start.as_bytes(), path, end.as_bytes(), b"\n"].concat();
@@ -72,6 +78,15 @@ fn sparse(table: &[u8]) -> bool {
 pub(super) struct Record {
     pub time: u64,
     pub fields: BTreeMap<Vec<u8>, Vec<u8>>,
+    pub past: Past,
+}
+/// What the readings before a record say of its counters. No file has it.
+#[derive(Clone, Default)]
+pub(super) struct Past {
+    /// How many times each counter of a disk or an interface went around at 32 bits.
+    pub wraps: BTreeMap<(&'static str, Vec<u8>), Vec<u64>>,
+    /// The last interrupts of the processors that are off line, by their names.
+    pub interrupts: BTreeMap<u32, BTreeMap<Vec<u8>, u64>>,
 }
 fn take<const N: usize>(r: &mut impl Read) -> Result<[u8; N]> {
     let mut buf = [0; N];
@@ -97,11 +112,13 @@ impl Record {
         if !gone.is_empty() {
             self.fields.insert(GONE.to_vec(), gone);
         }
+        self.past = activity::past(old, self);
     }
     pub fn new(time: u64) -> Self {
         Self {
             time,
             fields: BTreeMap::new(),
+            past: Past::default(),
         }
     }
     pub fn get(&self, key: &[u8]) -> &[u8] {
@@ -305,11 +322,19 @@ pub(super) fn dir() -> PathBuf {
         .map(PathBuf::from)
         .unwrap_or_else(|| "/var/log/sysstat".into())
 }
-pub(super) fn daily(dir: &Path, t: u64, long: bool) -> Result<PathBuf> {
-    Ok(dir.join(format!(
-        "sa{}",
-        stamp(t, if long { "%Y%m%d" } else { "%d" })?
-    )))
+/// The clock here, `days` calendar days ago, in seconds that count as those of UTC do. A day
+/// when the clocks change has not 24 hours.
+pub(super) fn local(time: u64, days: u32) -> Result<u64> {
+    let ahead = parse::<i64>(&offset(time)?)?;
+    let local = time.checked_add_signed(ahead);
+    local
+        .and_then(|local| local.checked_sub(u64::from(days) * 86400))
+        .ok_or_else(bad)
+}
+/// The daily file of a time of `local`.
+pub(super) fn daily(dir: &Path, local: u64, long: bool) -> Result<PathBuf> {
+    let day = export::at(local, if long { "%Y%m%d" } else { "%d" })?;
+    Ok(dir.join(format!("sa{day}")))
 }
 fn read_header(r: &mut impl Read) -> Result<([u8; 8], u8)> {
     if &take::<8>(r)? != MAGIC {
@@ -322,7 +347,8 @@ fn read_header(r: &mut impl Read) -> Result<([u8; 8], u8)> {
     }
     Ok((day, flags))
 }
-pub(super) fn open(path: &Path) -> Result<fs::File> {
+/// Opens a file, and gives the sources that its samples are to have.
+pub(super) fn open(path: &Path) -> Result<(fs::File, BTreeSet<&'static str>)> {
     let mut f = fs::File::open(path).map_err(|e| {
         if e.kind() == io::ErrorKind::NotFound {
             failure(path, false)
@@ -330,8 +356,8 @@ pub(super) fn open(path: &Path) -> Result<fs::File> {
             e
         }
     })?;
-    read_header(&mut f).map_err(|_| failure(path, true))?;
-    Ok(f)
+    let (_, flags) = read_header(&mut f).map_err(|_| failure(path, true))?;
+    Ok((f, Record::sources(flags)))
 }
 fn write_header(w: &mut impl Write, date: &str, flags: u8) -> Result<()> {
     w.write_all(MAGIC)?;
@@ -360,7 +386,7 @@ fn metrics(o: &Args) -> Result<u8> {
 pub(super) fn append(
     path: &Path,
     daily: bool,
-    date: u64,
+    local: u64,
     o: &Args,
     mut flags: u8,
     build: impl FnOnce(u8) -> Result<Record>,
@@ -372,8 +398,19 @@ pub(super) fn append(
         .open(path)?;
     if o.has(b'L') {
         bu_sys::lock_exclusive(file.as_fd())?
+    } else {
+        // Two collectors that begin a file together would both write its start. One that
+        // waits for too long, or that cannot lock here, goes on without.
+        for _ in 0..50 {
+            match bu_sys::lock_exclusive(file.as_fd()) {
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(std::time::Duration::from_millis(20))
+                }
+                _ => break,
+            }
+        }
     }
-    let day = stamp(date, "%Y%m%d")?;
+    let day = export::at(local, "%Y%m%d")?;
     let mut replace = file.metadata()?.len() == 0;
     if !replace {
         match read_header(&mut file) {
@@ -416,50 +453,37 @@ pub(super) fn append(
     }
     Ok(())
 }
-pub(super) fn collect(name: &str, o: &Args, w: &mut impl Write) -> Result<()> {
-    let wrapper = name == "sa1";
-    if o.operands.len() > usize::from(!wrapper)
+/// sadc(8). sa1 gives the folder of the daily files, and whether the file is that of yesterday.
+pub(super) fn collect(o: &Args, daily: Option<(PathBuf, bool)>, w: &mut impl Write) -> Result<()> {
+    if o.operands.len() > usize::from(daily.is_none())
         || (!o.numbers.is_empty() && o.interval() == 0)
-        || [b'b', b's', b'r'].iter().filter(|&&f| o.has(f)).count() > 1
     {
         return Err(bad());
     }
-    // The first cron invocation can be a boot marker. Select disk counters
-    // then, since the header controls every subsequent append that day.
-    let flags = if wrapper && !o.has(b'S') {
-        DISK
-    } else {
-        metrics(o)?
-    };
-    let dest = if wrapper {
-        Some(dir())
-    } else {
-        o.operands
-            .first()
-            .map(|v| if v == "-" { dir() } else { PathBuf::from(v) })
-    };
-    let is_daily = wrapper
-        || o.operands.first().is_some_and(|s| s == "-")
-        || dest.as_ref().is_some_and(|p| p.is_dir());
-    let marker = o.numbers.is_empty() && (!wrapper || o.has(b'b') || o.has(b's') || o.has(b'C'));
+    let flags = metrics(o)?;
+    let yesterday = daily.as_ref().is_some_and(|(_, yesterday)| *yesterday);
+    let mut is_daily = daily.is_some();
+    let dest = daily.map(|(dir, _)| dir).or_else(|| {
+        let name = o.operands.first()?;
+        is_daily = name == "-" || Path::new(name).is_dir();
+        Some(if name == "-" {
+            dir()
+        } else {
+            PathBuf::from(name)
+        })
+    });
+    let marker = o.numbers.is_empty();
     for i in 0..o.count() {
         if i > 0 {
             wait(o.interval())?
         }
         let now = seconds()?;
-        let date = if o.has(b'r') {
-            now.saturating_sub(86400)
-        } else {
-            now
-        };
+        let day = local(now, yesterday.into())?;
         let build = |bits| {
             if !marker {
                 return Record::sample(&root(), now, &Record::sources(bits));
             }
-            let Some(v) = o
-                .value(b'C')
-                .or_else(|| o.has(b's').then_some(b"Sleep mode".as_slice()))
-            else {
+            let Some(v) = o.value(b'C') else {
                 return Record::restart(now);
             };
             // A file may begin with a comment, which then says whose file it is.
@@ -469,11 +493,11 @@ pub(super) fn collect(name: &str, o: &Args, w: &mut impl Write) -> Result<()> {
         };
         if let Some(ref dst) = dest {
             let path = if is_daily {
-                daily(dst, date, o.has(b'D'))?
+                self::daily(dst, day, o.has(b'D'))?
             } else {
                 dst.clone()
             };
-            if let Err(e) = append(&path, is_daily, date, o, flags, build) {
+            if let Err(e) = append(&path, is_daily, day, o, flags, build) {
                 if !(o.has(b'L')
                     && !marker
                     && e.kind() == io::ErrorKind::WouldBlock
@@ -484,7 +508,7 @@ pub(super) fn collect(name: &str, o: &Args, w: &mut impl Write) -> Result<()> {
             }
         } else {
             if i == 0 {
-                write_header(w, &stamp(date, "%Y%m%d")?, flags)?
+                write_header(w, &export::at(day, "%Y%m%d")?, flags)?
             }
             build(flags)?.write(w)?;
             w.flush()?
