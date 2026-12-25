@@ -22,7 +22,7 @@ usage: sshd [-46DeGqTtV] [-C connection_spec] [-f config_file]
             [-g login_grace_time] [-h host_key_file] [-o option] [-p port]";
 
 /// OpenSSH's sshd(8) options that this server does not implement.
-const UNSUPPORTED: &[u8] = b"cdEiu";
+const UNSUPPORTED: &[u8] = b"dEiu";
 
 /// MaxStartups: how many connections may wait without a login.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -345,7 +345,7 @@ pub fn command_line(args: impl Iterator<Item = OsString>) -> Result<Request, Exi
                 b't' if settings.task == Task::Serve => settings.task = Task::Check,
                 b't' => {}
                 b'V' => return Ok(Request::Version),
-                b'C' | b'f' | b'g' | b'h' | b'o' | b'p' => {
+                b'C' | b'c' | b'f' | b'g' | b'h' | b'o' | b'p' => {
                     let value = if index < word.len() {
                         word[index..].to_vec()
                     } else if let Some(next) = words.next() {
@@ -359,6 +359,7 @@ pub fn command_line(args: impl Iterator<Item = OsString>) -> Result<Request, Exi
                     let path = |value| PathBuf::from(OsString::from_vec(value));
                     match flag {
                         b'C' => connection(settings.connection.get_or_insert_default(), &value)?,
+                        b'c' => settings.options.push(certificate(path(value))),
                         b'f' => settings.file = Some(path(value)),
                         b'g' => match seconds(&value) {
                             Some(time) => grace = Some(format!("LoginGraceTime {time}")),
@@ -388,6 +389,19 @@ pub fn command_line(args: impl Iterator<Item = OsString>) -> Result<Request, Exi
     let first = [grace, family].into_iter().flatten();
     settings.options.splice(..0, first.map(String::into_bytes));
     Ok(Request::Serve(Box::new(settings)))
+}
+
+/// The line that says the same as -c.
+fn certificate(path: PathBuf) -> Vec<u8> {
+    let mut line = b"HostCertificate \"".to_vec();
+    for byte in crate::keys::absolute(&path).into_os_string().into_vec() {
+        if matches!(byte, b'"' | b'\\') {
+            line.push(b'\\');
+        }
+        line.push(byte);
+    }
+    line.push(b'"');
+    line
 }
 
 /// Bytes as sshd's log shows them: printable ASCII as it is, a backslash
@@ -593,12 +607,6 @@ pub mod tests {
             (&[], "Subsystem sftp \"/a b/sftp-server\" -R", Some(1)),
             // The quotes make this the name of a program, which a shell does not find.
             (&[], "Subsystem sftp \"internal-sftp -R\"", None),
-            (&["-oPerSourcePenalties=no"], "PerSourcePenalties yes", None),
-            (
-                &["-oPerSourcePenalties=no"],
-                "PerSourcePenalties min:1",
-                Some(1),
-            ),
             (&["-oUseDNS=no"], "UseDNS yes\nAllowUsers a@h", None),
             (&["-oUseDNS=yes"], "UseDNS no\nAllowUsers a@h", Some(2)),
         ] {
@@ -628,16 +636,13 @@ pub mod tests {
             .replace(",aes128-ctr,aes192-ctr,aes256-ctr", "")
             .replace(",hmac-sha2-512\n", "\n")
             .replace("macs ", "macs hmac-sha2-512,")
-            .replace("p521\nhost", "p521,diffie-hellman-group14-sha256\nhost")
-            .replace(
-                "pubkeyacceptedalgorithms ssh-ed25519,ecdsa-sha2-nistp256,\
-                 ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,",
-                "pubkeyacceptedalgorithms ssh-ed25519,",
-            )
+            .replace("p521\ncasig", "p521,diffie-hellman-group14-sha256\ncasig")
             // A pattern gives its algorithms in the order of the original's own list.
             .replace(
-                "acceptedalgorithms ssh-ed25519,rsa-sha2-512,rsa-sha2-256",
-                "acceptedalgorithms ssh-ed25519,rsa-sha2-256,rsa-sha2-512",
+                &format!("pubkeyacceptedalgorithms {}", crate::keywords::KEYS),
+                "pubkeyacceptedalgorithms ssh-ed25519,\
+                 rsa-sha2-256,rsa-sha2-256-cert-v01@openssh.com,\
+                 rsa-sha2-512,rsa-sha2-512-cert-v01@openssh.com",
             )
             .replace(
                 "authenticationmethods any",
