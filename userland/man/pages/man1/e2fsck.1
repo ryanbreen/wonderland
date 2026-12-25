@@ -2,7 +2,7 @@
 .SH NAME
 e2fsck \- check or repair an ext2, ext3, or ext4 file system
 .SH SYNOPSIS
-.B e2fsck [\-cDfktvV] [\-n|\-p|\-y] [\-b BLOCK] [\-B SIZE] [\-C FD] [\-E WORDS] [\-l|\-L FILE] DEVICE
+.B e2fsck [\-cDfktvV] [\-n|\-p|\-y] [\-b BLOCK] [\-B SIZE] [\-C FD] [\-E WORDS] [\-l|\-L FILE] [\-z FILE] DEVICE
 .SH DESCRIPTION
 Check an ext2, ext3, or ext4 file system on a block device or in an image file.
 LABEL=NAME, UUID=ID, and the like name the device that has them.
@@ -137,6 +137,16 @@ Show the version of the original whose words this check uses, and stop
 .TP
 .B \-r
 Nothing. It has no effect in the original either.
+.TP
+.BI \-z " FILE"
+Keep what blocks hold before they are written in the new file FILE, from which
+e2undo(8) brings it back. The command for that is printed. When FILE is an empty word, the file
+is e2fsck\-DEVICE.e2undo in the folder that E2FSPROGS_UNDO_DIR names, or else in
+/var/lib/e2fsprogs. FILE must not be there yet, where the original adds to an older one, and
+when it cannot be made, nothing is changed, where the original goes on without it.
+What was kept is on the disk before anything is written over, so that it also
+serves after a check that was cut short, as e2undo \-f. This option cannot stand with
+\-E discard.
 .TP
 .B \-\-help
 Show this guide

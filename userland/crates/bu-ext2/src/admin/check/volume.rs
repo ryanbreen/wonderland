@@ -167,13 +167,15 @@ pub(super) struct Volume<'a> {
     pub census: Census,
     /// The blocks that a change by hand replaced, as they were staged before.
     pub replaced: Option<BTreeMap<usize, Option<Vec<u8>>>>,
+    /// Gets what blocks hold before they are written.
+    pub log: Option<&'a mut Undo>,
 }
 impl<'a> Volume<'a> {
     pub fn new(
         f: &'a mut File,
         loaded: Loaded,
         source: Source,
-        request: Request,
+        request: Request<'a>,
         tell: Tell<'a>,
     ) -> Self {
         let Loaded {
@@ -225,6 +227,7 @@ impl<'a> Volume<'a> {
             in_pieces: None,
             census: Census::default(),
             replaced: None,
+            log: request.log,
             was: disk.sb.clone(),
             f,
             table,
@@ -626,6 +629,15 @@ impl<'a> Volume<'a> {
         let edits = std::mem::take(&mut self.disk.staged);
         let changed = std::mem::take(&mut self.changed);
         self.written += edits.len() * self.disk.size / 1024 + 1;
+        if self.log.is_some() {
+            let whole = |at: usize| at..at + 1;
+            let copies = copies.iter().map(|(&at, &(_, count))| at..at + count);
+            let tables = changed.iter();
+            let tables = tables.map(|&g| self.disk.descriptor_offset(g) / self.disk.size);
+            let edits = edits.keys().copied().chain(tables).map(whole);
+            let runs: Vec<_> = copies.chain(self.blank.clone()).chain(edits).collect();
+            self.keep(runs)?;
+        }
         if moved {
             self.write_marked()?;
         }
@@ -727,6 +739,7 @@ impl<'a> Volume<'a> {
         if blocks.is_empty() {
             return Ok(());
         }
+        self.keep(blocks.iter().map(|&(n, _)| n..n + 1))?;
         let mut run: (usize, Vec<u8>) = (blocks[0].0, Vec::new());
         for (n, block) in blocks {
             let next = run.0 + run.1.len() / self.disk.size;
@@ -772,10 +785,6 @@ impl<'a> Volume<'a> {
         }
         self.written = 0;
     }
-    /// Whether anything differs from what was read.
-    pub fn is_changed(&self) -> bool {
-        !self.disk.staged.is_empty() || !self.changed.is_empty() || self.disk.sb != self.was
-    }
     /// Give the superblock its checksum.
     pub fn seal(&mut self) {
         if self.disk.has_sums() {
@@ -785,7 +794,16 @@ impl<'a> Volume<'a> {
     }
     pub fn write_superblock(&mut self) -> Result<()> {
         self.seal();
+        let at = 1024 / self.disk.size;
+        self.keep([at..at + 1])?;
         write(self.f, 1024, &self.disk.sb)
+    }
+    /// Have what these blocks hold in the undo file, if there is one.
+    pub fn keep(&mut self, runs: impl IntoIterator<Item = std::ops::Range<usize>>) -> Result<()> {
+        match &mut self.log {
+            Some(log) => log.keep(self.f, self.disk.size, runs),
+            None => Ok(()),
+        }
     }
 
     /// The path of a directory, by what is known of it so far. Where the way up

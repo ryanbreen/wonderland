@@ -350,6 +350,8 @@ pub struct Request<'a> {
     pub convert: bool,
     /// Tell the device which blocks are free when all is well.
     pub discard: bool,
+    /// Gets what blocks hold before they are written.
+    pub log: Option<&'a mut Undo>,
 }
 impl Request<'_> {
     pub fn new(mode: Mode, time: usize) -> Self {
@@ -364,6 +366,7 @@ impl Request<'_> {
             pack: false,
             convert: false,
             discard: false,
+            log: None,
         }
     }
 }

@@ -5,9 +5,8 @@ use std::os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt};
 mod debug;
 mod image;
 mod resize;
-mod undo;
 
-fn flag(p: &Parsed<'_>, name: &str) -> bool {
+pub(super) fn flag(p: &Parsed<'_>, name: &str) -> bool {
     p.options.iter().any(|o| o.name == name)
 }
 pub(super) fn run(

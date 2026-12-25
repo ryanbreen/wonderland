@@ -27,10 +27,12 @@ mod layout;
 mod repair;
 mod report;
 mod tune;
+mod undo;
 pub use check::{check, visible, Damaged, Event, Halt, Mode, Problem, Report, Request};
 pub use header::{feature, history};
 use layout::{Fault, How, JOURNAL_DEVICE, SPARSE, SPARSE_2};
 pub use tune::mount_options;
+pub use undo::Undo;
 pub fn admin(name: &str, version: &str, mut argv: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::quiet_sigpipe();
     let mut out = bu_sys::stdout();
@@ -153,8 +155,8 @@ fn run(name: &str, version_line: &str, args: &[OsString], out: &mut impl Write) 
     }
     let (usage, flags, values) = match name {
         "tune2fs" => (
-            "[-l] [-c MAX] [-C COUNT] [-e POLICY] [-E OPTIONS] [-g GID] [-i INTERVAL] [-L NAME] [-m PERCENT] [-M PATH] [-o OPTIONS] [-r BLOCKS] [-T TIME] [-u UID] [-U UUID] IMAGE\nList the settings of ext2, ext3, or ext4, or change those that the superblock holds.",
-            "l", "cCeEgiLmMorTuU",
+            "[-l] [-c MAX] [-C COUNT] [-e POLICY] [-E OPTIONS] [-g GID] [-i INTERVAL] [-L NAME] [-m PERCENT] [-M PATH] [-o OPTIONS] [-r BLOCKS] [-T TIME] [-u UID] [-U UUID] [-z LOG] IMAGE\nList the settings of ext2, ext3, or ext4, or change those that the superblock holds.",
+            "l", "cCeEgiLmMorTuUz",
         ),
         "dumpe2fs" => (
             "[-b | -h | -g | -m] [-fix] [-o superblock=BLOCK] [-o blocksize=BYTES] IMAGE\nShow the header (-h), group table (-g), or both with free ranges, or the blocks known as bad (-b), or tell whether another host uses it (-m). Use -x for hexadecimal addresses, and -i for an image that e2image wrote.",
@@ -315,11 +317,16 @@ fn run(name: &str, version_line: &str, args: &[OsString], out: &mut impl Write) 
                 if let Some(label) = label {
                     changes = tune::Changes::label(label);
                 }
+                let mut log = None;
+                if let Some(to) = value(&p, "z") {
+                    log = Some(Undo::begin(name, to, path, out)?);
+                }
                 changes.apply(&mut disk, out)?;
                 // These change nothing, and the time of writing stays: a group
                 // that is there already, and no extended option.
                 let idle = |o: &bu_opt::OptionValue<'_>| {
-                    matches!(o.name, "g" | "l") || o.name == "E" && o.value == Some(OsStr::new(""))
+                    matches!(o.name, "g" | "l" | "z")
+                        || o.name == "E" && o.value == Some(OsStr::new(""))
                 };
                 if has("l") {
                     disk.header(out)?;
@@ -328,7 +335,10 @@ fn run(name: &str, version_line: &str, args: &[OsString], out: &mut impl Write) 
                     let time = now()?;
                     put32(&mut disk.sb, 48, time & 0xffff_ffff);
                     disk.sb[0x274] = (time >> 32) as u8;
-                    disk.commit(&mut f, &before)?;
+                    disk.commit(&mut f, &before, log.as_mut())?;
+                }
+                if let Some(log) = log {
+                    log.finish(&mut f)?;
                 }
             } else if name == "e2label" {
                 out.write_all(&displayed(field(&disk.sb[120..136])))?;

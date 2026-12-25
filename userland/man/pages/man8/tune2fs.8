@@ -75,6 +75,13 @@ Record the time of the last check: now, or YYYYMMDD[hh[mm[ss]]].
 .BI \-U " UUID"
 Replace the identifier with a UUID, or with one that random, time, or clear
 makes.
+.TP
+.BI \-z " FILE"
+Keep what blocks hold before they are written in the new file FILE, from which
+e2undo(8) brings it back. The command for that is printed. When FILE is an empty word, the file
+is tune2fs\-DEVICE.e2undo in the folder that E2FSPROGS_UNDO_DIR names, or else in
+/var/lib/e2fsprogs. FILE must not be there yet, where the original adds to an older one, and
+when it cannot be made, nothing is changed, where the original goes on without it.
 .SH LIMITS
 These stop with an error, and leave the image as it was:
 .IP \(bu 2
@@ -90,7 +97,7 @@ that is not known.
 metadata_csum_seed feature, and on one with a journal on another device.
 .IP \(bu 2
 \-O, \-j, \-J, \-Q, and \-I, which add or remove features or make inodes larger,
-\-f, \-z, and the extended options clear_mmp and orphan_file_size.
+\-f, and the extended options clear_mmp and orphan_file_size.
 .IP \(bu 2
 A user or group above 65535, or a stride above 65535. The superblock has no
 room for it, and the reference stores another number.

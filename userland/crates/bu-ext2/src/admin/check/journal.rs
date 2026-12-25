@@ -721,6 +721,7 @@ impl Volume<'_> {
             }
         }
         self.is_ours()?;
+        self.keep(copies.keys().map(|&at| at..at + 1))?;
         for (&target, copy) in copies {
             let data = self.logged(log, copy)?;
             write(self.f, target * size, &data)?;
@@ -743,7 +744,9 @@ impl Volume<'_> {
             };
             put_high(&mut log.head, 0xfc, sum as usize);
         }
-        write(self.f, log.places[0] * self.disk.size, &log.head)?;
+        let at = log.places[0];
+        self.keep([at..at + 1])?;
+        write(self.f, at * self.disk.size, &log.head)?;
         self.written += self.disk.size / 1024;
         self.f.sync_all()
     }

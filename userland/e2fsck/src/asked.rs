@@ -29,6 +29,8 @@ pub struct Asked {
     /// How much is said of what the check costs.
     pub times: usize,
     pub extended: Extended,
+    /// The file for what blocks held before they are written.
+    pub log: Option<OsString>,
 }
 /// What -E asks for.
 #[derive(Default)]
@@ -131,6 +133,7 @@ impl Asked {
             pack: false,
             times: 0,
             extended: Extended::default(),
+            log: None,
         };
         let (mut keep, mut tests, mut list, mut anew) = (false, 0, None, false);
         for o in &p.options {
@@ -189,6 +192,10 @@ impl Asked {
                     }
                     continue;
                 }
+                "z" => {
+                    asked.log = Some(value.into());
+                    continue;
+                }
                 "r" => continue,
                 "b" => {
                     let Some(number) = number(&text) else {
@@ -226,6 +233,12 @@ impl Asked {
                 "-E bmap2extent",
                 "fixes_only",
                 asked.extended.convert && asked.extended.fixes,
+            ),
+            // What the device forgets, nothing can bring back.
+            (
+                "-z",
+                "-E discard",
+                asked.log.is_some() && asked.extended.discard,
             ),
         ] {
             if both {

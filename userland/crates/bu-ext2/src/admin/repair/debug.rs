@@ -1467,12 +1467,16 @@ impl Session {
 /// script or an argument that do not exist here.
 pub(super) fn run(d: Disk, f: &mut File, p: &Parsed<'_>, out: &mut impl Write) -> Result<u8> {
     let writable = flag(p, "w") && !flag(p, "c");
-    if let Some(log) = value(p, "z").filter(|_| writable) {
-        undo::announce(log, &p.operands[0], out)
-            .map_err(|e| during(&e, &format!("opening {}", show(log.as_bytes()))))?;
+    let mut log = None;
+    if let Some(path) = value(p, "z").filter(|_| writable) {
+        log = Some(Undo::begin("debugfs", path, p.operands[0], out)?);
     }
-    let mut ed = Editor::new(f, d, writable)?;
-    ed.held_back = value(p, "z").map(|_| undo::MOST);
+    let ed = Editor::new(f, d, writable, log.as_mut())?;
+    let done = session(ed, writable, p, out);
+    let kept = log.map_or(Ok(()), |log| log.finish(f));
+    done.and_then(|status| kept.map(|()| status))
+}
+fn session(mut ed: Editor, writable: bool, p: &Parsed<'_>, out: &mut impl Write) -> Result<u8> {
     let mut session = Session {
         cwd: 2,
         writable,
@@ -1521,11 +1525,7 @@ pub(super) fn run(d: Disk, f: &mut File, p: &Parsed<'_>, out: &mut impl Write) -
         }
     }
     if writable {
-        let log = value(p, "z");
-        let mut save = |f: &mut File, size, changes: &undo::Changes, after: &[u8]| {
-            log.map_or(Ok(()), |log| undo::save(log, f, size, changes, after))
-        };
-        ed.finish(log.is_some().then_some(&mut save))?;
+        ed.finish()?;
     }
     let scripted = script.is_some() || value(p, "R").is_some();
     Ok(if scripted {
@@ -1623,7 +1623,7 @@ fn an_edit_stays_in_the_table_of_inodes() {
     let set = |f: &mut File, change: fn(&mut Disk)| {
         let mut disk = Disk::open(f, How::default()).unwrap();
         change(&mut disk);
-        let mut ed = Editor::new(f, disk, true).unwrap();
+        let mut ed = Editor::new(f, disk, true, None).unwrap();
         let mut session = reader();
         session.writable = true;
         let words: [&[u8]; 3] = [b"<12>", b"links_count", b"2"];
@@ -1643,7 +1643,7 @@ fn an_entry_can_name_an_impossible_inode() {
     let (mut f, _, kind) = crate::admin::check::tests::volume("impossible");
     super::write(&mut f, kind - 7, &5000u32.to_le_bytes()).unwrap();
     let disk = Disk::open(&mut f, How::default()).unwrap();
-    let mut ed = Editor::new(&mut f, disk, true).unwrap();
+    let mut ed = Editor::new(&mut f, disk, true, None).unwrap();
     let mut session = reader();
     session.writable = true;
     for (name, rest) in [
