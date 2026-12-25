@@ -590,7 +590,7 @@ impl Shell {
         self.with_line(scene, false, |shell| {
             // A failure in it does not end the shell.
             let guarded = std::mem::replace(&mut shell.guarded, true);
-            let result = shell.call(&body, words, Vec::new());
+            let result = shell.call(&body, words);
             shell.guarded = guarded;
             let status = shell.status;
             let names = shell.element_values(b"COMPREPLY");

@@ -225,7 +225,7 @@ for the start of its command, or %?TEXT for any part of it.
 .B trap ACTION CONDITION...
 runs ACTION when the shell gets a signal, or for
 .B EXIT
-when it ends. An empty action ignores the signal, and \- restores the
+when it ends, inside the functions that call exit. An empty action ignores the signal, and \- restores the
 default. Alone,
 .B trap
 lists the actions as commands that restore them. With a condition and no action,

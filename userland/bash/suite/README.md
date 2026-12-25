@@ -109,6 +109,16 @@ cases leave out or avoid. bash(1) here lists the parts of the original that are 
 - `jobs` forgets a job when it has shown its end, so that `wait %1` then finds none.
 - `wait` with the ID of a process that `disown` took off the list, and that a signal ended,
   gives the status of that signal.
+- A program that a function runs never gets a variable whose local one is an array. In the
+  reference this depends on what ran before: it can get the value from outside, and after
+  `x=out f` with `local -a x` it gets the text `x=out`.
+- `declare -g x=2` in `x=1 f` is for the global `x` also when that is an array. The reference
+  then changes the one of the call.
+- In POSIX mode, `x=1 eval '...'` inside a function that was itself called with `x=2` before
+  it leaves `x` with the value 1, as POSIX says. The reference forgets it in some forms.
+- After `set -e` ends the shell in a function that a file of `.` called, the action for EXIT
+  sees that function. The reference sees its caller. After another error, `FUNCNAME` is
+  empty in the action, and `main` in the reference.
 - Function calls that nest too deeply end with a message, after about 16,000 levels with the
   usual limit of the stack. The reference crashes, after fewer.
 

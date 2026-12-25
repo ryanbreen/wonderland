@@ -13,6 +13,7 @@ use crate::{
     parser::{is_name, Dialect},
     pattern::Charset,
     quote,
+    scope::{Given, Layer},
     script::Script,
     toggles::{Toggle, Toggles},
     traps::Traps,
@@ -124,22 +125,13 @@ pub struct Call {
     pub line: usize,
 }
 
-/// A variable that an assignment before a command hides, and what it was.
-pub type Hidden = Option<(Bytes, Option<Variable>)>;
-
 /// What a function call puts back when it ends.
 #[derive(Default)]
 pub struct Frame {
-    /// Variables that only this command has, as in `x=1 function`.
-    pub given: Vec<Bytes>,
-    /// What each `local` name was before.
-    pub outer: Vec<(Bytes, Option<Variable>)>,
     /// The place of `getopts`, when `OPTIND` is local.
     pub getopts: Option<(Bytes, usize)>,
     /// The settings from before `local -`.
     pub options: Option<Options>,
-    /// Where this call's part of `Shell::temporary` begins.
-    pub temporary: usize,
     /// The variables of a name in `local -n name=name`, which are from outside
     /// every function. `Shell::outside` has the name that each goes by.
     pub outside: Vec<Bytes>,
@@ -378,6 +370,10 @@ pub struct Shell {
     /// Where in `saved` a command's own redirections start, while its
     /// assignments are traced to the standard error from before them.
     pub trace_scope: Option<usize>,
+    /// How many functions and built-ins with redirections of their own run,
+    /// and whether a command in them failed after `set -e`.
+    pub redirected: usize,
+    pub failing: bool,
     /// `exec` without a command makes its redirections permanent.
     pub keeps_redirects: bool,
     pub loops: usize,
@@ -385,9 +381,12 @@ pub struct Shell {
     pub returns: usize,
     /// The functions that run, the innermost last.
     pub frames: Vec<Frame>,
-    /// What to put back after the commands that run with assignments of their
-    /// own. `local` takes the entries whose names it makes local.
-    pub temporary: Vec<Hidden>,
+    /// The variables that hide others, those of the latest command last.
+    pub layers: Vec<Layer>,
+    /// What the built-in that runs has from the assignments before it.
+    pub given: Given,
+    /// How many commands had assignments before them.
+    pub commands: u64,
     /// Whether `set -e` is ignored, as in a condition.
     pub guarded: bool,
     /// Whether that was so when `eval` or `.` started. Then an error in its
@@ -548,11 +547,15 @@ impl Shell {
             directories: Vec::new(),
             disabled: BTreeSet::new(),
             trace_scope: None,
+            redirected: 0,
+            failing: false,
             keeps_redirects: false,
             loops: 0,
             returns: 0,
             frames: Vec::new(),
-            temporary: Vec::new(),
+            layers: Vec::new(),
+            given: Given::default(),
+            commands: 0,
             guarded: false,
             excused: false,
             interactive: false,
@@ -1168,6 +1171,7 @@ impl Shell {
         (self.jobs.ends, self.jobs.only) = (0, None);
         self.loops = 0;
         self.trapped = None;
+        self.redirected = 0;
         self.subshells += 1;
         self.random.set(first_random(std::process::id()));
     }

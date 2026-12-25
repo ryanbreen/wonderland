@@ -741,6 +741,14 @@ impl Shell {
 
     /// Run the action for EXIT once, before the process ends.
     pub fn run_exit_trap(&mut self) {
+        self.loops = 0;
+        self.returns = 0;
+        self.run_exit_action();
+    }
+
+    /// The same for `exit`, inside the functions and files that run. So the
+    /// action has their local variables and parameters.
+    pub fn run_exit_action(&mut self) {
         // A signal, or a new action that the old one sets, does not run one
         // again.
         if std::mem::replace(&mut self.traps.exiting, true) {
@@ -749,15 +757,28 @@ impl Shell {
         let Some(action) = self.traps.actions.get(&EXIT).cloned() else {
             return;
         };
-        self.loops = 0;
-        self.returns = 0;
         self.guarded = false;
         let status = self.status;
-        self.trapped = Some((status, 0));
+        self.trapped = Some((status, self.returns));
         let result = self.run(&mut Input::text(action, 1), "exit trap");
-        if !matches!(result, Err(Unwind::Exit | Unwind::Fatal)) {
+        if !matches!(result, Err(Unwind::Exit | Unwind::Fatal | Unwind::Return)) {
             self.status = status;
         }
+    }
+
+    /// The same for a command that fails after `set -e`. The functions that run
+    /// have lost their variables by then, and the action still has their names
+    /// and parameters. A subshell keeps all of it. A function or a built-in
+    /// with redirections ends before the action, with all that runs in it.
+    pub fn run_failure_action(&mut self) {
+        self.failing = self.redirected > 0;
+        if self.failing || self.traps.exiting || !self.traps.actions.contains_key(&EXIT) {
+            return;
+        }
+        if self.subshells == 0 {
+            self.drop_layers();
+        }
+        self.run_exit_action();
     }
 
     /// End as the signal would have ended the shell.

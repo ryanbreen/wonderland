@@ -1,0 +1,23 @@
+cat > lib <<'E'
+trap 'echo "$? [$*] [$v] ${FUNCNAME[*]} ${BASH_LINENO[*]}"' EXIT
+v=outer
+f() {
+  local v=inner
+  g c d
+}
+E
+: > out
+for g in 'exit 3' 'return 4' false 'x=$(exit 5)'; do
+  for call in 'f a' 'f a > out' '{ f a; } > out' '(f a); echo no' 'f a || echo on'; do
+    echo "= $g: $call"
+    bash -e -c ". ./lib; g() { $g; }; $call" name x; echo "$?"
+    [ ! -s out ] || { echo "out: $(< out)"; : > out; }
+  done
+done 2>&1
+echo "= an action that ends in another way"
+for end in 'return 5' 'exit 6' 'false; echo on' 'local v=2; g'; do
+  bash -c "trap 'echo bye \$1; $end' EXIT; g() { echo \"g \$v\"; }; f() { local v=1; exit 3; }; f a"; echo "$?"
+done
+echo "= the file of a function"
+f='f() { local file=$1; trap '\''echo "remove $file"'\'' EXIT; '
+bash -c "$f exit 1; }; f 'a b'"; bash -c "$f }; file=c; f d"

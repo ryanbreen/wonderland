@@ -44,6 +44,7 @@ mod programmed;
 mod prompt;
 mod quote;
 mod redirect;
+mod scope;
 mod script;
 mod shell;
 mod stack;

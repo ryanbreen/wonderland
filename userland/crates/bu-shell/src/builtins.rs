@@ -411,6 +411,8 @@ pub fn leave(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     }
     let status = std::mem::replace(&mut shell.status, before);
     shell.log_out(Some(status));
+    shell.status = status;
+    shell.run_exit_action();
     Err(Unwind::Exit)
 }
 
@@ -887,6 +889,7 @@ fn attribute(shell: &mut Shell, args: &[Bytes], readonly: bool) -> Flow<i32> {
             valid = false;
             continue;
         }
+        let settled = shell.settle_given(name)?;
         if let Some(end) = end {
             shell.assign(name, word[end + 1..].to_vec())?;
         }
@@ -895,6 +898,9 @@ fn attribute(shell: &mut Shell, args: &[Bytes], readonly: bool) -> Flow<i32> {
             variable.readonly = true;
         } else {
             variable.export = !letters.contains(&b'n');
+        }
+        if !settled {
+            shell.keep_given(name, false);
         }
     }
     all_valid(shell, valid)
@@ -959,10 +965,7 @@ fn unset(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
                 valid = false;
             }
             Some(_) => {
-                shell.variables.remove(name);
-                if name == b"PATH" {
-                    shell.hashed.clear();
-                }
+                shell.remove_variable(name);
             }
             // Without an option a name can also be a function's.
             None if letters.is_empty() => drop(shell.functions.remove(name)),
