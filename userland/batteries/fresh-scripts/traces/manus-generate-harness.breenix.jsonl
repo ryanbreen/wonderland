@@ -1,0 +1,964 @@
+{"line":7,"hop":1,"pass":1,"at":0.0,"ms":0.23,"command":"dirname tools/node/dev/generate-harness","status":"0","out":[15,"599a2989aebc","tools/node/dev\n"],"alone":{"ms":0.265}}
+{"line":7,"hop":2,"pass":1,"at":1.18,"command":"pwd","status":"0","out":[6,"d4af26ffb498","/work\n"],"alone":{}}
+{"line":7,"hop":0,"pass":1,"at":1.83,"status":"0","$repo":"/work"}
+{"line":8,"hop":0,"pass":1,"at":2.26,"status":"0","$PWD":"/work"}
+{"line":19,"hop":0,"pass":1,"at":2.67,"status":"0","$template":"/work/docs/spec/harness-projection.md","$out":"/work/.agents/HARNESS.md","$session_out":"/work/.agents/session/ENVELOPE.md","$legacy":"/work/.agents/harness.generated.md"}
+{"line":20,"hop":1,"pass":1,"at":3.58,"ms":0.3,"command":"mkdir -p /work/.agents/session","status":"0","alone":{"ms":0.283}}
+{"line":20,"hop":0,"pass":1,"at":4.41,"status":"0","/work/.agents/session":[10,"2ebea98ca54e","(a folder)"]}
+{"line":21,"hop":1,"pass":1,"at":5.32,"ms":0.24,"command":"mktemp /tmp/idol-harness.XXXXXX","status":"0","out":[30,"5fec9b0deb2a","/tmp/idol-harness.{temporary}\n"],"alone":{"ms":0.274}}
+{"line":21,"hop":0,"pass":1,"at":6.04,"status":"0","$tmp":"/tmp/idol-harness.{temporary}","/tmp/idol-harness.{temporary}":[0,"e3b0c44298fc",""]}
+{"line":22,"hop":1,"pass":1,"at":7.22,"ms":0.24,"command":"mktemp /tmp/idol-session.XXXXXX","status":"0","out":[30,"e7f63da14590","/tmp/idol-session.{temporary}\n"],"alone":{"ms":0.273}}
+{"line":22,"hop":0,"pass":1,"at":8.04,"status":"0","$session_tmp":"/tmp/idol-session.{temporary}","/tmp/idol-session.{temporary}":[0,"e3b0c44298fc",""]}
+{"line":30,"hop":1,"pass":1,"at":9.24,"command":"git rev-parse --short HEAD","status":"127","err":[65,"f96eb6e8ff14","tools/node/dev/generate-harness: line 23"],"differs":{"err":{"at":33,"debian":"23: git: not found\n","this":"line 23: git: command no"}},"alone":{"differs":{"err":{"at":33,"debian":"23: git: not found\n","this":"line 23: git: command no"}}}}
+{"line":30,"hop":2,"pass":1,"at":10.51,"command":"echo unknown","status":"0","out":[8,"7f51b4fb44db","unknown\n"],"alone":{}}
+{"line":31,"hop":1,"pass":1,"at":11.6,"command":"git rev-parse --abbrev-ref HEAD","status":"127","err":[65,"f96eb6e8ff14","tools/node/dev/generate-harness: line 23"],"differs":{"err":{"at":33,"debian":"23: git: not found\n","this":"line 23: git: command no"}},"alone":{"differs":{"err":{"at":33,"debian":"23: git: not found\n","this":"line 23: git: command no"}}}}
+{"line":31,"hop":2,"pass":1,"at":12.77,"command":"echo unknown","status":"0","out":[8,"7f51b4fb44db","unknown\n"],"alone":{}}
+{"line":32,"hop":1,"pass":1,"at":14.55,"command":"git status --short","status":"127","err":[65,"f96eb6e8ff14","tools/node/dev/generate-harness: line 23"],"differs":{"err":{"at":33,"debian":"23: git: not found\n","this":"line 23: git: command no"}},"alone":{"differs":{"err":{"at":33,"debian":"23: git: not found\n","this":"line 23: git: command no"}}}}
+{"line":32,"hop":2,"pass":1,"at":14.9,"ms":0.62,"command":"wc -l","status":"0","out":[2,"9a271f2a916b","0\n"],"alone":{"ms":0.269}}
+{"line":32,"hop":3,"pass":1,"at":15.06,"ms":0.8,"command":"tr -d ' '","status":"0","in":[2,"9a271f2a916b","0\n"],"out":[2,"9a271f2a916b","0\n"],"alone":{"ms":0.266}}
+{"line":32,"hop":0,"pass":1,"at":16.51,"status":"0","$head":"unknown","$branch":"unknown","$dirty":"0"}
+{"line":36,"hop":0,"pass":1,"at":17.05,"status":"0","$gap":"gaps/GAP-030.md"}
+{"line":13,"hop":1,"pass":1,"at":18.4,"ms":0.37,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-030.md","status":"0","out":[34,"6ebb6d8a3fdf","open (measurement, not a defect) \n"],"alone":{"ms":0.351}}
+{"line":13,"hop":2,"pass":1,"at":18.6,"ms":0.25,"command":"head -n 1","status":"0","in":[34,"6ebb6d8a3fdf","open (measurement, not a defect) \n"],"out":[34,"6ebb6d8a3fdf","open (measurement, not a defect) \n"],"alone":{"ms":0.264}}
+{"line":38,"hop":0,"pass":1,"at":19.46,"status":"0","$status":"open (measurement, not a defect) "}
+{"line":13,"hop":1,"pass":2,"at":20.83,"ms":0.29,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-030.md","status":"0","alone":{"ms":0.296}}
+{"line":13,"hop":2,"pass":2,"at":20.92,"ms":0.48,"command":"head -n 1","status":"0","alone":{"ms":0.237}}
+{"line":39,"hop":0,"pass":1,"at":21.93,"status":"0","$priority":""}
+{"line":40,"hop":1,"pass":1,"at":23.08,"command":"printf %s 'open (measurement, not a defect) '","status":"0","out":[33,"f44846118233","open (measurement, not a defect) "],"alone":{}}
+{"line":40,"hop":2,"pass":1,"at":23.35,"ms":0.3,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"0","in":[33,"f44846118233","open (measurement, not a defect) "],"alone":{"ms":0.304}}
+{"line":41,"hop":1,"pass":1,"at":25.04,"command":"printf '%s\\n%s' 'open (measurement, not a defect) ' ''","status":"0","out":[34,"6ebb6d8a3fdf","open (measurement, not a defect) \n"],"alone":{}}
+{"line":41,"hop":2,"pass":1,"at":25.39,"ms":0.28,"command":"grep -Eiq P0","status":"1","in":[34,"6ebb6d8a3fdf","open (measurement, not a defect) \n"],"alone":{"ms":0.301}}
+{"line":36,"hop":0,"pass":2,"at":26.37,"status":"0","$gap":"gaps/GAP-041.md"}
+{"line":13,"hop":1,"pass":3,"at":27.91,"ms":0.31,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-041.md","status":"0","alone":{"ms":0.294}}
+{"line":13,"hop":2,"pass":3,"at":27.98,"ms":0.55,"command":"head -n 1","status":"0","alone":{"ms":0.246}}
+{"line":38,"hop":0,"pass":2,"at":29.2,"status":"0","$status":""}
+{"line":13,"hop":1,"pass":4,"at":30.67,"ms":0.4,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-041.md","status":"0","alone":{"ms":0.296}}
+{"line":13,"hop":2,"pass":4,"at":31.01,"ms":0.35,"command":"head -n 1","status":"0","alone":{"ms":0.237}}
+{"line":39,"hop":0,"pass":2,"at":32.06,"status":"0","$priority":""}
+{"line":40,"hop":1,"pass":2,"at":33.63,"command":"printf %s ''","status":"0","alone":{}}
+{"line":40,"hop":2,"pass":2,"at":33.9,"ms":0.33,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"1","alone":{"ms":0.304}}
+{"line":36,"hop":0,"pass":3,"at":34.85,"status":"0","$gap":"gaps/GAP-043.md"}
+{"line":13,"hop":1,"pass":5,"at":36.34,"ms":0.37,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-043.md","status":"0","alone":{"ms":0.286}}
+{"line":13,"hop":2,"pass":5,"at":36.57,"ms":0.46,"command":"head -n 1","status":"0","alone":{"ms":0.244}}
+{"line":38,"hop":0,"pass":3,"at":37.72,"status":"0","$status":""}
+{"line":13,"hop":1,"pass":6,"at":39.2,"ms":0.32,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-043.md","status":"0","alone":{"ms":0.298}}
+{"line":13,"hop":2,"pass":6,"at":39.28,"ms":0.57,"command":"head -n 1","status":"0","alone":{"ms":0.242}}
+{"line":39,"hop":0,"pass":3,"at":40.53,"status":"0","$priority":""}
+{"line":40,"hop":1,"pass":3,"at":41.83,"command":"printf %s ''","status":"0","alone":{}}
+{"line":40,"hop":2,"pass":3,"at":42.18,"ms":0.32,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"1","alone":{"ms":0.271}}
+{"line":36,"hop":0,"pass":4,"at":43.15,"status":"0","$gap":"gaps/GAP-044.md"}
+{"line":13,"hop":1,"pass":7,"at":44.71,"ms":0.34,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-044.md","status":"0","alone":{"ms":0.292}}
+{"line":13,"hop":2,"pass":7,"at":44.83,"ms":0.54,"command":"head -n 1","status":"0","alone":{"ms":0.253}}
+{"line":38,"hop":0,"pass":4,"at":46.13,"status":"0","$status":""}
+{"line":13,"hop":1,"pass":8,"at":47.56,"ms":0.31,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-044.md","status":"0","alone":{"ms":0.287}}
+{"line":13,"hop":2,"pass":8,"at":47.6,"ms":0.58,"command":"head -n 1","status":"0","alone":{"ms":0.236}}
+{"line":39,"hop":0,"pass":4,"at":48.8,"status":"0","$priority":""}
+{"line":40,"hop":1,"pass":4,"at":50.08,"command":"printf %s ''","status":"0","alone":{}}
+{"line":40,"hop":2,"pass":4,"at":50.19,"ms":0.38,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"1","alone":{"ms":0.278}}
+{"line":36,"hop":0,"pass":5,"at":51.22,"status":"0","$gap":"gaps/GAP-047.md"}
+{"line":13,"hop":1,"pass":9,"at":52.8,"ms":0.44,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-047.md","status":"0","alone":{"ms":0.297}}
+{"line":13,"hop":2,"pass":9,"at":52.88,"ms":0.67,"command":"head -n 1","status":"0","alone":{"ms":0.252}}
+{"line":38,"hop":0,"pass":5,"at":54.32,"status":"0","$status":""}
+{"line":13,"hop":1,"pass":10,"at":55.65,"ms":0.34,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-047.md","status":"0","alone":{"ms":0.298}}
+{"line":13,"hop":2,"pass":10,"at":55.86,"ms":0.57,"command":"head -n 1","status":"0","alone":{"ms":0.239}}
+{"line":39,"hop":0,"pass":5,"at":57.08,"status":"0","$priority":""}
+{"line":40,"hop":1,"pass":5,"at":58.51,"command":"printf %s ''","status":"0","alone":{}}
+{"line":40,"hop":2,"pass":5,"at":58.7,"ms":0.36,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"1","alone":{"ms":0.294}}
+{"line":36,"hop":0,"pass":6,"at":59.68,"status":"0","$gap":"gaps/GAP-048.md"}
+{"line":13,"hop":1,"pass":11,"at":61.19,"ms":0.39,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-048.md","status":"0","out":[6,"964cac09429d","open \n"],"alone":{"ms":0.372}}
+{"line":13,"hop":2,"pass":11,"at":61.36,"ms":0.38,"command":"head -n 1","status":"0","in":[6,"964cac09429d","open \n"],"out":[6,"964cac09429d","open \n"],"alone":{"ms":0.249}}
+{"line":38,"hop":0,"pass":6,"at":62.4,"status":"0","$status":"open "}
+{"line":13,"hop":1,"pass":12,"at":63.85,"ms":0.34,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-048.md","status":"0","alone":{"ms":0.302}}
+{"line":13,"hop":2,"pass":12,"at":64.07,"ms":0.47,"command":"head -n 1","status":"0","alone":{"ms":0.232}}
+{"line":39,"hop":0,"pass":6,"at":65.22,"status":"0","$priority":""}
+{"line":40,"hop":1,"pass":6,"at":66.9,"command":"printf %s 'open '","status":"0","out":[5,"a470b3b91a3c","open "],"alone":{}}
+{"line":40,"hop":2,"pass":6,"at":67.03,"ms":0.39,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"0","in":[5,"a470b3b91a3c","open "],"alone":{"ms":0.308}}
+{"line":41,"hop":1,"pass":2,"at":69.04,"command":"printf '%s\\n%s' 'open ' ''","status":"0","out":[6,"964cac09429d","open \n"],"alone":{}}
+{"line":41,"hop":2,"pass":2,"at":69.23,"ms":0.36,"command":"grep -Eiq P0","status":"1","in":[6,"964cac09429d","open \n"],"alone":{"ms":0.291}}
+{"line":36,"hop":0,"pass":7,"at":70.32,"status":"0","$gap":"gaps/GAP-050.md"}
+{"line":13,"hop":1,"pass":13,"at":73.1,"ms":0.45,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-050.md","status":"0","out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.327}}
+{"line":13,"hop":2,"pass":13,"at":73.34,"ms":0.31,"command":"head -n 1","status":"0","in":[6,"f05b760921f6","OPEN \n"],"out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.261}}
+{"line":38,"hop":0,"pass":7,"at":74.5,"status":"0","$status":"OPEN "}
+{"line":13,"hop":1,"pass":14,"at":76.08,"ms":0.4,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-050.md","status":"0","out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.332}}
+{"line":13,"hop":2,"pass":14,"at":76.32,"ms":0.26,"command":"head -n 1","status":"0","in":[4,"7b1151924ce6","P0 \n"],"out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.248}}
+{"line":39,"hop":0,"pass":7,"at":77.37,"status":"0","$priority":"P0 "}
+{"line":40,"hop":1,"pass":7,"at":78.82,"command":"printf %s 'OPEN '","status":"0","out":[5,"dcef7f87b401","OPEN "],"alone":{}}
+{"line":40,"hop":2,"pass":7,"at":78.89,"ms":0.33,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"0","in":[5,"dcef7f87b401","OPEN "],"alone":{"ms":0.312}}
+{"line":41,"hop":1,"pass":3,"at":80.66,"command":"printf '%s\\n%s' 'OPEN ' 'P0 '","status":"0","out":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{}}
+{"line":41,"hop":2,"pass":3,"at":80.92,"ms":0.38,"command":"grep -Eiq P0","status":"0","in":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{"ms":0.304}}
+{"line":13,"hop":1,"pass":15,"at":83.0,"ms":0.39,"command":"sed -n 's/^|[[:space:]]*title[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-050.md","status":"0","out":[65,"6fa3fa5fcd51","GAP-050 — explicit realization evidence "],"alone":{"ms":0.339}}
+{"line":13,"hop":2,"pass":15,"at":83.08,"ms":0.35,"command":"head -n 1","status":"0","in":[65,"6fa3fa5fcd51","GAP-050 — explicit realization evidence "],"out":[65,"6fa3fa5fcd51","GAP-050 — explicit realization evidence "],"alone":{"ms":0.264}}
+{"line":44,"hop":1,"pass":1,"at":85.75,"ms":0.25,"command":"basename gaps/GAP-050.md .md","status":"0","out":[8,"223efe088f6a","GAP-050\n"],"alone":{"ms":0.274}}
+{"line":46,"hop":0,"pass":1,"at":86.55,"status":"0","$p0_count":"1","$title":"GAP-050 — explicit realization evidence uses shared CWD state ","$id":"GAP-050","$p0_list":"\n- GAP-050: GAP-050 — explicit realization evidence uses shared CWD state "}
+{"line":36,"hop":0,"pass":8,"at":87.0,"status":"0","$gap":"gaps/GAP-051.md"}
+{"line":13,"hop":1,"pass":16,"at":88.55,"ms":0.35,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-051.md","status":"0","alone":{"ms":0.302}}
+{"line":13,"hop":2,"pass":16,"at":88.59,"ms":0.62,"command":"head -n 1","status":"0","alone":{"ms":0.256}}
+{"line":38,"hop":0,"pass":8,"at":89.86,"status":"0","$status":""}
+{"line":13,"hop":1,"pass":17,"at":91.53,"ms":0.33,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-051.md","status":"0","alone":{"ms":0.294}}
+{"line":13,"hop":2,"pass":17,"at":91.59,"ms":0.59,"command":"head -n 1","status":"0","alone":{"ms":0.238}}
+{"line":39,"hop":0,"pass":8,"at":92.88,"status":"0","$priority":""}
+{"line":40,"hop":1,"pass":8,"at":94.2,"command":"printf %s ''","status":"0","alone":{}}
+{"line":40,"hop":2,"pass":8,"at":94.47,"ms":0.31,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"1","alone":{"ms":0.302}}
+{"line":36,"hop":0,"pass":9,"at":95.43,"status":"0","$gap":"gaps/GAP-052.md"}
+{"line":13,"hop":1,"pass":18,"at":96.87,"ms":0.34,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-052.md","status":"0","alone":{"ms":0.304}}
+{"line":13,"hop":2,"pass":18,"at":97.03,"ms":0.48,"command":"head -n 1","status":"0","alone":{"ms":0.238}}
+{"line":38,"hop":0,"pass":9,"at":98.08,"status":"0","$status":""}
+{"line":13,"hop":1,"pass":19,"at":99.47,"ms":0.33,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-052.md","status":"0","alone":{"ms":0.295}}
+{"line":13,"hop":2,"pass":19,"at":99.67,"ms":0.47,"command":"head -n 1","status":"0","alone":{"ms":0.248}}
+{"line":39,"hop":0,"pass":9,"at":100.74,"status":"0","$priority":""}
+{"line":40,"hop":1,"pass":9,"at":102.0,"command":"printf %s ''","status":"0","alone":{}}
+{"line":40,"hop":2,"pass":9,"at":102.32,"ms":0.29,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"1","alone":{"ms":0.296}}
+{"line":36,"hop":0,"pass":10,"at":103.14,"status":"0","$gap":"gaps/GAP-053.md"}
+{"line":13,"hop":1,"pass":20,"at":104.39,"ms":0.29,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-053.md","status":"0","alone":{"ms":0.302}}
+{"line":13,"hop":2,"pass":20,"at":104.59,"ms":0.42,"command":"head -n 1","status":"0","alone":{"ms":0.255}}
+{"line":38,"hop":0,"pass":10,"at":105.57,"status":"0","$status":""}
+{"line":13,"hop":1,"pass":21,"at":106.83,"ms":0.37,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-053.md","status":"0","alone":{"ms":0.307}}
+{"line":13,"hop":2,"pass":21,"at":107.11,"ms":0.37,"command":"head -n 1","status":"0","alone":{"ms":0.236}}
+{"line":39,"hop":0,"pass":10,"at":108.12,"status":"0","$priority":""}
+{"line":40,"hop":1,"pass":10,"at":109.49,"command":"printf %s ''","status":"0","alone":{}}
+{"line":40,"hop":2,"pass":10,"at":109.7,"ms":0.39,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"1","alone":{"ms":0.304}}
+{"line":36,"hop":0,"pass":11,"at":110.64,"status":"0","$gap":"gaps/GAP-079.md"}
+{"line":13,"hop":1,"pass":22,"at":112.09,"ms":0.36,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-079.md","status":"0","out":[12,"0e904086256d","SUPERSEDED \n"],"alone":{"ms":0.323}}
+{"line":13,"hop":2,"pass":22,"at":112.14,"ms":0.33,"command":"head -n 1","status":"0","in":[12,"0e904086256d","SUPERSEDED \n"],"out":[12,"0e904086256d","SUPERSEDED \n"],"alone":{"ms":0.255}}
+{"line":38,"hop":0,"pass":11,"at":113.39,"status":"0","$status":"SUPERSEDED "}
+{"line":13,"hop":1,"pass":23,"at":115.46,"ms":0.28,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-079.md","status":"0","alone":{"ms":0.298}}
+{"line":13,"hop":2,"pass":23,"at":115.53,"ms":0.58,"command":"head -n 1","status":"0","alone":{"ms":0.249}}
+{"line":39,"hop":0,"pass":11,"at":116.8,"status":"0","$priority":""}
+{"line":40,"hop":1,"pass":11,"at":118.41,"command":"printf %s 'SUPERSEDED '","status":"0","out":[11,"f9be2e7367fc","SUPERSEDED "],"alone":{}}
+{"line":40,"hop":2,"pass":11,"at":118.46,"ms":0.35,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"1","in":[11,"f9be2e7367fc","SUPERSEDED "],"alone":{"ms":0.31}}
+{"line":36,"hop":0,"pass":12,"at":119.35,"status":"0","$gap":"gaps/GAP-092.md"}
+{"line":13,"hop":1,"pass":24,"at":120.56,"ms":0.4,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-092.md","status":"0","out":[21,"bac3ed101433","REOPENED 2026-08-10 \n"],"alone":{"ms":0.344}}
+{"line":13,"hop":2,"pass":24,"at":120.75,"ms":0.3,"command":"head -n 1","status":"0","in":[21,"bac3ed101433","REOPENED 2026-08-10 \n"],"out":[21,"bac3ed101433","REOPENED 2026-08-10 \n"],"alone":{"ms":0.243}}
+{"line":38,"hop":0,"pass":12,"at":121.68,"status":"0","$status":"REOPENED 2026-08-10 "}
+{"line":13,"hop":2,"pass":25,"at":123.14,"ms":0.48,"command":"head -n 1","status":"0","in":[4,"7b1151924ce6","P0 \n"],"out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.253}}
+{"line":13,"hop":1,"pass":25,"at":123.2,"ms":0.35,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-092.md","status":"0","out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.35}}
+{"line":39,"hop":0,"pass":12,"at":124.48,"status":"0","$priority":"P0 "}
+{"line":40,"hop":1,"pass":12,"at":125.71,"command":"printf %s 'REOPENED 2026-08-10 '","status":"0","out":[20,"7ee9881b0565","REOPENED 2026-08-10 "],"alone":{}}
+{"line":40,"hop":2,"pass":12,"at":125.99,"ms":0.31,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"0","in":[20,"7ee9881b0565","REOPENED 2026-08-10 "],"alone":{"ms":0.3}}
+{"line":41,"hop":1,"pass":4,"at":127.55,"command":"printf '%s\\n%s' 'REOPENED 2026-08-10 ' 'P0 '","status":"0","out":[24,"a1020a602077","REOPENED 2026-08-10 \nP0 "],"alone":{}}
+{"line":41,"hop":2,"pass":4,"at":127.82,"ms":0.33,"command":"grep -Eiq P0","status":"0","in":[24,"a1020a602077","REOPENED 2026-08-10 \nP0 "],"alone":{"ms":0.286}}
+{"line":13,"hop":1,"pass":26,"at":129.54,"ms":0.36,"command":"sed -n 's/^|[[:space:]]*title[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-092.md","status":"0","out":[66,"e4459e67ce47","GAP-092 — delimiter faces still survive "],"alone":{"ms":0.35}}
+{"line":13,"hop":2,"pass":26,"at":129.76,"ms":0.37,"command":"head -n 1","status":"0","in":[66,"e4459e67ce47","GAP-092 — delimiter faces still survive "],"out":[66,"e4459e67ce47","GAP-092 — delimiter faces still survive "],"alone":{"ms":0.265}}
+{"line":44,"hop":1,"pass":2,"at":131.23,"ms":0.23,"command":"basename gaps/GAP-092.md .md","status":"0","out":[8,"f8505c7a148e","GAP-092\n"],"alone":{"ms":0.272}}
+{"line":46,"hop":0,"pass":2,"at":131.96,"status":"0","$p0_count":"2","$title":"GAP-092 — delimiter faces still survive as semantic call shape ","$id":"GAP-092","$p0_list":"\n- GAP-050: GAP-050 — explicit realization evidence uses shared CWD state \n- GAP-092: GAP-092 — delimiter faces still su"}
+{"line":36,"hop":0,"pass":13,"at":132.34,"status":"0","$gap":"gaps/GAP-098.md"}
+{"line":13,"hop":1,"pass":27,"at":133.67,"ms":0.36,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-098.md","status":"0","out":[55,"6e916fa3693e","OPEN — CONFIRMED from a second direction"],"alone":{"ms":0.348}}
+{"line":13,"hop":2,"pass":27,"at":133.85,"ms":0.27,"command":"head -n 1","status":"0","in":[55,"6e916fa3693e","OPEN — CONFIRMED from a second direction"],"out":[55,"6e916fa3693e","OPEN — CONFIRMED from a second direction"],"alone":{"ms":0.252}}
+{"line":38,"hop":0,"pass":13,"at":134.84,"status":"0","$status":"OPEN — CONFIRMED from a second direction 2026-08-09 "}
+{"line":13,"hop":1,"pass":28,"at":136.06,"ms":0.32,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-098.md","status":"0","alone":{"ms":0.291}}
+{"line":13,"hop":2,"pass":28,"at":136.22,"ms":0.42,"command":"head -n 1","status":"0","alone":{"ms":0.248}}
+{"line":39,"hop":0,"pass":13,"at":137.16,"status":"0","$priority":""}
+{"line":40,"hop":1,"pass":13,"at":138.35,"command":"printf %s 'OPEN — CONFIRMED from a second direction 2026-08-09 '","status":"0","out":[54,"37c1f123a3b1","OPEN — CONFIRMED from a second direction"],"alone":{}}
+{"line":40,"hop":2,"pass":13,"at":138.57,"ms":0.31,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"0","in":[54,"37c1f123a3b1","OPEN — CONFIRMED from a second direction"],"alone":{"ms":0.326}}
+{"line":41,"hop":1,"pass":5,"at":140.14,"command":"printf '%s\\n%s' 'OPEN — CONFIRMED from a second direction 2026-08-09 ' ''","status":"0","out":[55,"6e916fa3693e","OPEN — CONFIRMED from a second direction"],"alone":{}}
+{"line":41,"hop":2,"pass":5,"at":140.4,"ms":0.29,"command":"grep -Eiq P0","status":"1","in":[55,"6e916fa3693e","OPEN — CONFIRMED from a second direction"],"alone":{"ms":0.283}}
+{"line":36,"hop":0,"pass":14,"at":141.19,"status":"0","$gap":"gaps/GAP-105.md"}
+{"line":13,"hop":1,"pass":29,"at":142.64,"ms":0.39,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-105.md","status":"0","out":[68,"3965589b7a25","OPEN — the generated lexer route execute"],"alone":{"ms":0.336}}
+{"line":13,"hop":2,"pass":29,"at":142.88,"ms":0.28,"command":"head -n 1","status":"0","in":[68,"3965589b7a25","OPEN — the generated lexer route execute"],"out":[68,"3965589b7a25","OPEN — the generated lexer route execute"],"alone":{"ms":0.255}}
+{"line":38,"hop":0,"pass":14,"at":143.78,"status":"0","$status":"OPEN — the generated lexer route executes; canonical lexical and "}
+{"line":13,"hop":1,"pass":30,"at":145.09,"ms":0.3,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-105.md","status":"0","alone":{"ms":0.304}}
+{"line":13,"hop":2,"pass":30,"at":145.15,"ms":0.47,"command":"head -n 1","status":"0","alone":{"ms":0.257}}
+{"line":39,"hop":0,"pass":14,"at":146.18,"status":"0","$priority":""}
+{"line":40,"hop":1,"pass":14,"at":147.4,"command":"printf %s 'OPEN — the generated lexer route executes; canonical lexical and '","status":"0","out":[67,"f4fde844c711","OPEN — the generated lexer route execute"],"alone":{}}
+{"line":40,"hop":2,"pass":14,"at":147.71,"ms":0.38,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"0","in":[67,"f4fde844c711","OPEN — the generated lexer route execute"],"alone":{"ms":0.312}}
+{"line":41,"hop":1,"pass":6,"at":149.5,"command":"printf '%s\\n%s' 'OPEN — the generated lexer route executes; canonical lexical and ' ''","status":"0","out":[68,"3965589b7a25","OPEN — the generated lexer route execute"],"alone":{}}
+{"line":41,"hop":2,"pass":6,"at":149.64,"ms":0.39,"command":"grep -Eiq P0","status":"1","in":[68,"3965589b7a25","OPEN — the generated lexer route execute"],"alone":{"ms":0.304}}
+{"line":36,"hop":0,"pass":15,"at":150.56,"status":"0","$gap":"gaps/GAP-107.md"}
+{"line":13,"hop":1,"pass":31,"at":151.93,"ms":0.35,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-107.md","status":"0","out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.343}}
+{"line":13,"hop":2,"pass":31,"at":152.15,"ms":1.46,"command":"head -n 1","status":"0","in":[6,"f05b760921f6","OPEN \n"],"out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.257}}
+{"line":38,"hop":0,"pass":15,"at":154.29,"status":"0","$status":"OPEN "}
+{"line":13,"hop":1,"pass":32,"at":156.47,"ms":0.33,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-107.md","status":"0","out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.346}}
+{"line":13,"hop":2,"pass":32,"at":156.6,"ms":1.38,"command":"head -n 1","status":"0","in":[4,"7b1151924ce6","P0 \n"],"out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.251}}
+{"line":39,"hop":0,"pass":15,"at":159.82,"status":"0","$priority":"P0 "}
+{"line":40,"hop":1,"pass":15,"at":162.1,"command":"printf %s 'OPEN '","status":"0","out":[5,"dcef7f87b401","OPEN "],"alone":{}}
+{"line":40,"hop":2,"pass":15,"at":162.42,"ms":0.3,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"0","in":[5,"dcef7f87b401","OPEN "],"alone":{"ms":0.312}}
+{"line":41,"hop":1,"pass":7,"at":164.12,"command":"printf '%s\\n%s' 'OPEN ' 'P0 '","status":"0","out":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{}}
+{"line":41,"hop":2,"pass":7,"at":164.19,"ms":0.46,"command":"grep -Eiq P0","status":"0","in":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{"ms":0.287}}
+{"line":13,"hop":1,"pass":33,"at":166.05,"ms":0.41,"command":"sed -n 's/^|[[:space:]]*title[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-107.md","status":"0","out":[77,"9916745693d4","GAP-107 — canonical compiler source lack"],"alone":{"ms":0.341}}
+{"line":13,"hop":2,"pass":33,"at":166.26,"ms":0.31,"command":"head -n 1","status":"0","in":[77,"9916745693d4","GAP-107 — canonical compiler source lack"],"out":[77,"9916745693d4","GAP-107 — canonical compiler source lack"],"alone":{"ms":0.246}}
+{"line":44,"hop":1,"pass":3,"at":167.68,"ms":0.24,"command":"basename gaps/GAP-107.md .md","status":"0","out":[8,"ff72566cefaf","GAP-107\n"],"alone":{"ms":0.279}}
+{"line":46,"hop":0,"pass":3,"at":168.4,"status":"0","$p0_count":"3","$title":"GAP-107 — canonical compiler source lacks a graph-owned export projection ","$id":"GAP-107","$p0_list":"\n- GAP-050: GAP-050 — explicit realization evidence uses shared CWD state \n- GAP-092: GAP-092 — delimiter faces still su"}
+{"line":36,"hop":0,"pass":16,"at":168.77,"status":"0","$gap":"gaps/GAP-111.md"}
+{"line":13,"hop":1,"pass":34,"at":170.04,"ms":0.32,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-111.md","status":"0","out":[191,"6d6da5b99ead","PARTIAL (2026-08-20) — sema admits canon"],"alone":{"ms":0.359}}
+{"line":13,"hop":2,"pass":34,"at":170.09,"ms":0.32,"command":"head -n 1","status":"0","in":[191,"6d6da5b99ead","PARTIAL (2026-08-20) — sema admits canon"],"out":[191,"6d6da5b99ead","PARTIAL (2026-08-20) — sema admits canon"],"alone":{"ms":0.276}}
+{"line":38,"hop":0,"pass":16,"at":171.07,"status":"0","$status":"PARTIAL (2026-08-20) — sema admits canonical `xs:map(f)` via foreign-home subject-first resolution (`gate/gap-111-subjec"}
+{"line":13,"hop":1,"pass":35,"at":173.31,"ms":0.31,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-111.md","status":"0","alone":{"ms":0.306}}
+{"line":13,"hop":2,"pass":35,"at":173.4,"ms":0.54,"command":"head -n 1","status":"0","alone":{"ms":0.235}}
+{"line":39,"hop":0,"pass":16,"at":174.6,"status":"0","$priority":""}
+{"line":40,"hop":1,"pass":16,"at":175.82,"command":"printf %s 'PARTIAL (2026-08-20) — sema admits canonical `xs:map(f)` via foreign-home subject-first resolution (`gate/gap","status":"0","out":[190,"f969e9b2ef98","PARTIAL (2026-08-20) — sema admits canon"],"alone":{}}
+{"line":40,"hop":2,"pass":16,"at":176.09,"ms":0.35,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"1","in":[190,"f969e9b2ef98","PARTIAL (2026-08-20) — sema admits canon"],"alone":{"ms":0.329}}
+{"line":36,"hop":0,"pass":17,"at":176.96,"status":"0","$gap":"gaps/GAP-118.md"}
+{"line":13,"hop":1,"pass":36,"at":178.33,"ms":0.37,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-118.md","status":"0","out":[8,"52b246bf250f","CLOSED \n"],"alone":{"ms":0.329}}
+{"line":13,"hop":2,"pass":36,"at":178.44,"ms":0.39,"command":"head -n 1","status":"0","in":[8,"52b246bf250f","CLOSED \n"],"out":[8,"52b246bf250f","CLOSED \n"],"alone":{"ms":0.268}}
+{"line":38,"hop":0,"pass":17,"at":179.55,"status":"0","$status":"CLOSED "}
+{"line":13,"hop":1,"pass":37,"at":180.86,"ms":0.38,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-118.md","status":"0","out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.328}}
+{"line":13,"hop":2,"pass":37,"at":180.97,"ms":0.34,"command":"head -n 1","status":"0","in":[4,"7b1151924ce6","P0 \n"],"out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.252}}
+{"line":39,"hop":0,"pass":17,"at":181.94,"status":"0","$priority":"P0 "}
+{"line":40,"hop":1,"pass":17,"at":183.1,"command":"printf %s 'CLOSED '","status":"0","out":[7,"d95df14eb986","CLOSED "],"alone":{}}
+{"line":40,"hop":2,"pass":17,"at":183.51,"ms":0.28,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"1","in":[7,"d95df14eb986","CLOSED "],"alone":{"ms":0.306}}
+{"line":36,"hop":0,"pass":18,"at":184.32,"status":"0","$gap":"gaps/GAP-119.md"}
+{"line":13,"hop":1,"pass":38,"at":185.76,"ms":0.36,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-119.md","status":"0","out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.344}}
+{"line":13,"hop":2,"pass":38,"at":185.95,"ms":0.34,"command":"head -n 1","status":"0","in":[6,"f05b760921f6","OPEN \n"],"out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.256}}
+{"line":38,"hop":0,"pass":18,"at":186.96,"status":"0","$status":"OPEN "}
+{"line":13,"hop":1,"pass":39,"at":188.35,"ms":0.31,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-119.md","status":"0","out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.327}}
+{"line":13,"hop":2,"pass":39,"at":188.43,"ms":0.27,"command":"head -n 1","status":"0","in":[4,"7b1151924ce6","P0 \n"],"out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.254}}
+{"line":39,"hop":0,"pass":18,"at":189.51,"status":"0","$priority":"P0 "}
+{"line":40,"hop":1,"pass":18,"at":190.73,"command":"printf %s 'OPEN '","status":"0","out":[5,"dcef7f87b401","OPEN "],"alone":{}}
+{"line":40,"hop":2,"pass":18,"at":191.0,"ms":0.28,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"0","in":[5,"dcef7f87b401","OPEN "],"alone":{"ms":0.326}}
+{"line":41,"hop":1,"pass":8,"at":192.49,"command":"printf '%s\\n%s' 'OPEN ' 'P0 '","status":"0","out":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{}}
+{"line":41,"hop":2,"pass":8,"at":192.81,"ms":0.3,"command":"grep -Eiq P0","status":"0","in":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{"ms":0.292}}
+{"line":13,"hop":1,"pass":40,"at":194.46,"ms":0.41,"command":"sed -n 's/^|[[:space:]]*title[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-119.md","status":"0","out":[75,"b8791296cc60","GAP-119 — Process execution lacks subjec"],"alone":{"ms":0.352}}
+{"line":13,"hop":2,"pass":40,"at":194.63,"ms":0.33,"command":"head -n 1","status":"0","in":[75,"b8791296cc60","GAP-119 — Process execution lacks subjec"],"out":[75,"b8791296cc60","GAP-119 — Process execution lacks subjec"],"alone":{"ms":0.251}}
+{"line":44,"hop":1,"pass":4,"at":196.12,"ms":0.22,"command":"basename gaps/GAP-119.md .md","status":"0","out":[8,"f473c72e2a25","GAP-119\n"],"alone":{"ms":0.247}}
+{"line":46,"hop":0,"pass":4,"at":196.86,"status":"0","$p0_count":"4","$title":"GAP-119 — Process execution lacks subject and world semantic vocabulary ","$id":"GAP-119","$p0_list":"\n- GAP-050: GAP-050 — explicit realization evidence uses shared CWD state \n- GAP-092: GAP-092 — delimiter faces still su"}
+{"line":36,"hop":0,"pass":19,"at":197.27,"status":"0","$gap":"gaps/GAP-121.md"}
+{"line":13,"hop":1,"pass":41,"at":198.68,"ms":0.4,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-121.md","status":"0","out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.335}}
+{"line":13,"hop":2,"pass":41,"at":198.8,"ms":0.32,"command":"head -n 1","status":"0","in":[6,"f05b760921f6","OPEN \n"],"out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.256}}
+{"line":38,"hop":0,"pass":19,"at":199.86,"status":"0","$status":"OPEN "}
+{"line":13,"hop":1,"pass":42,"at":201.25,"ms":0.36,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-121.md","status":"0","out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.331}}
+{"line":13,"hop":2,"pass":42,"at":201.36,"ms":0.29,"command":"head -n 1","status":"0","in":[4,"7b1151924ce6","P0 \n"],"out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.271}}
+{"line":39,"hop":0,"pass":19,"at":202.46,"status":"0","$priority":"P0 "}
+{"line":40,"hop":1,"pass":19,"at":203.69,"command":"printf %s 'OPEN '","status":"0","out":[5,"dcef7f87b401","OPEN "],"alone":{}}
+{"line":40,"hop":2,"pass":19,"at":203.98,"ms":0.32,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"0","in":[5,"dcef7f87b401","OPEN "],"alone":{"ms":0.314}}
+{"line":41,"hop":1,"pass":9,"at":205.56,"command":"printf '%s\\n%s' 'OPEN ' 'P0 '","status":"0","out":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{}}
+{"line":41,"hop":2,"pass":9,"at":205.82,"ms":0.29,"command":"grep -Eiq P0","status":"0","in":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{"ms":0.289}}
+{"line":13,"hop":1,"pass":43,"at":207.58,"ms":0.38,"command":"sed -n 's/^|[[:space:]]*title[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-121.md","status":"0","out":[76,"1723aa9d21b3","GAP-121 — Native module initialization b"],"alone":{"ms":0.341}}
+{"line":13,"hop":2,"pass":43,"at":207.85,"ms":0.34,"command":"head -n 1","status":"0","in":[76,"1723aa9d21b3","GAP-121 — Native module initialization b"],"out":[76,"1723aa9d21b3","GAP-121 — Native module initialization b"],"alone":{"ms":0.255}}
+{"line":44,"hop":1,"pass":5,"at":209.34,"ms":0.23,"command":"basename gaps/GAP-121.md .md","status":"0","out":[8,"55009f6ee6d8","GAP-121\n"],"alone":{"ms":0.271}}
+{"line":46,"hop":0,"pass":5,"at":210.13,"status":"0","$p0_count":"5","$title":"GAP-121 — Native module initialization blocks real Idol compiler modules ","$id":"GAP-121","$p0_list":"\n- GAP-050: GAP-050 — explicit realization evidence uses shared CWD state \n- GAP-092: GAP-092 — delimiter faces still su"}
+{"line":36,"hop":0,"pass":20,"at":210.55,"status":"0","$gap":"gaps/GAP-123.md"}
+{"line":13,"hop":1,"pass":44,"at":212.0,"ms":0.38,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-123.md","status":"0","out":[8,"52b246bf250f","CLOSED \n"],"alone":{"ms":0.324}}
+{"line":13,"hop":2,"pass":44,"at":212.1,"ms":0.3,"command":"head -n 1","status":"0","in":[8,"52b246bf250f","CLOSED \n"],"out":[8,"52b246bf250f","CLOSED \n"],"alone":{"ms":0.266}}
+{"line":38,"hop":0,"pass":20,"at":213.16,"status":"0","$status":"CLOSED "}
+{"line":13,"hop":1,"pass":45,"at":214.7,"ms":0.35,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-123.md","status":"0","out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.319}}
+{"line":13,"hop":2,"pass":45,"at":214.77,"ms":0.3,"command":"head -n 1","status":"0","in":[4,"7b1151924ce6","P0 \n"],"out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.267}}
+{"line":39,"hop":0,"pass":20,"at":215.79,"status":"0","$priority":"P0 "}
+{"line":40,"hop":1,"pass":20,"at":217.03,"command":"printf %s 'CLOSED '","status":"0","out":[7,"d95df14eb986","CLOSED "],"alone":{}}
+{"line":40,"hop":2,"pass":20,"at":217.3,"ms":0.35,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"1","in":[7,"d95df14eb986","CLOSED "],"alone":{"ms":0.326}}
+{"line":36,"hop":0,"pass":21,"at":218.31,"status":"0","$gap":"gaps/GAP-124.md"}
+{"line":13,"hop":1,"pass":46,"at":219.64,"ms":0.46,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-124.md","status":"0","out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.347}}
+{"line":13,"hop":2,"pass":46,"at":219.81,"ms":0.32,"command":"head -n 1","status":"0","in":[6,"f05b760921f6","OPEN \n"],"out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.264}}
+{"line":38,"hop":0,"pass":21,"at":220.82,"status":"0","$status":"OPEN "}
+{"line":13,"hop":1,"pass":47,"at":222.09,"ms":0.33,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-124.md","status":"0","out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.329}}
+{"line":13,"hop":2,"pass":47,"at":222.31,"ms":0.33,"command":"head -n 1","status":"0","in":[4,"7b1151924ce6","P0 \n"],"out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.254}}
+{"line":39,"hop":0,"pass":21,"at":223.29,"status":"0","$priority":"P0 "}
+{"line":40,"hop":1,"pass":21,"at":224.68,"command":"printf %s 'OPEN '","status":"0","out":[5,"dcef7f87b401","OPEN "],"alone":{}}
+{"line":40,"hop":2,"pass":21,"at":224.79,"ms":0.41,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"0","in":[5,"dcef7f87b401","OPEN "],"alone":{"ms":0.324}}
+{"line":41,"hop":1,"pass":10,"at":226.56,"command":"printf '%s\\n%s' 'OPEN ' 'P0 '","status":"0","out":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{}}
+{"line":41,"hop":2,"pass":10,"at":226.93,"ms":0.24,"command":"grep -Eiq P0","status":"0","in":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{"ms":0.286}}
+{"line":13,"hop":1,"pass":48,"at":228.67,"ms":0.39,"command":"sed -n 's/^|[[:space:]]*title[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-124.md","status":"0","out":[87,"f4f4a72511cb","GAP-124 — Graph world, subject, vocabula"],"alone":{"ms":0.345}}
+{"line":13,"hop":2,"pass":48,"at":228.88,"ms":0.37,"command":"head -n 1","status":"0","in":[87,"f4f4a72511cb","GAP-124 — Graph world, subject, vocabula"],"out":[87,"f4f4a72511cb","GAP-124 — Graph world, subject, vocabula"],"alone":{"ms":0.246}}
+{"line":44,"hop":1,"pass":6,"at":230.36,"ms":0.21,"command":"basename gaps/GAP-124.md .md","status":"0","out":[8,"e0933c9976d8","GAP-124\n"],"alone":{"ms":0.253}}
+{"line":46,"hop":0,"pass":6,"at":231.22,"status":"0","$p0_count":"6","$title":"GAP-124 — Graph world, subject, vocabulary, sentinel and control canonicality gates ","$id":"GAP-124","$p0_list":"\n- GAP-050: GAP-050 — explicit realization evidence uses shared CWD state \n- GAP-092: GAP-092 — delimiter faces still su"}
+{"line":36,"hop":0,"pass":22,"at":231.66,"status":"0","$gap":"gaps/GAP-125.md"}
+{"line":13,"hop":1,"pass":49,"at":233.16,"ms":0.38,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-125.md","status":"0","out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.333}}
+{"line":13,"hop":2,"pass":49,"at":233.37,"ms":0.39,"command":"head -n 1","status":"0","in":[6,"f05b760921f6","OPEN \n"],"out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.274}}
+{"line":38,"hop":0,"pass":22,"at":234.4,"status":"0","$status":"OPEN "}
+{"line":13,"hop":1,"pass":50,"at":235.68,"ms":0.43,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-125.md","status":"0","out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.328}}
+{"line":13,"hop":2,"pass":50,"at":235.96,"ms":0.51,"command":"head -n 1","status":"0","in":[4,"7b1151924ce6","P0 \n"],"out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.264}}
+{"line":39,"hop":0,"pass":22,"at":237.13,"status":"0","$priority":"P0 "}
+{"line":40,"hop":1,"pass":22,"at":238.56,"command":"printf %s 'OPEN '","status":"0","out":[5,"dcef7f87b401","OPEN "],"alone":{}}
+{"line":40,"hop":2,"pass":22,"at":238.78,"ms":0.3,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"0","in":[5,"dcef7f87b401","OPEN "],"alone":{"ms":0.315}}
+{"line":41,"hop":1,"pass":11,"at":240.78,"command":"printf '%s\\n%s' 'OPEN ' 'P0 '","status":"0","out":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{}}
+{"line":41,"hop":2,"pass":11,"at":241.39,"ms":0.26,"command":"grep -Eiq P0","status":"0","in":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{"ms":0.301}}
+{"line":13,"hop":1,"pass":51,"at":243.48,"ms":0.47,"command":"sed -n 's/^|[[:space:]]*title[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-125.md","status":"0","out":[86,"5a1741327a10","GAP-125 — SH-07 passes a name census, no"],"alone":{"ms":0.327}}
+{"line":13,"hop":2,"pass":51,"at":243.54,"ms":0.47,"command":"head -n 1","status":"0","in":[86,"5a1741327a10","GAP-125 — SH-07 passes a name census, no"],"out":[86,"5a1741327a10","GAP-125 — SH-07 passes a name census, no"],"alone":{"ms":0.247}}
+{"line":44,"hop":1,"pass":7,"at":245.48,"ms":0.24,"command":"basename gaps/GAP-125.md .md","status":"0","out":[8,"94003e4960c0","GAP-125\n"],"alone":{"ms":0.262}}
+{"line":46,"hop":0,"pass":7,"at":246.26,"status":"0","$p0_count":"7","$title":"GAP-125 — SH-07 passes a name census, not the semantic graph required by WORLDGATE ","$id":"GAP-125","$p0_list":"\n- GAP-050: GAP-050 — explicit realization evidence uses shared CWD state \n- GAP-092: GAP-092 — delimiter faces still su"}
+{"line":36,"hop":0,"pass":23,"at":246.68,"status":"0","$gap":"gaps/GAP-126.md"}
+{"line":13,"hop":2,"pass":52,"at":248.18,"ms":0.41,"command":"head -n 1","status":"0","in":[6,"f05b760921f6","OPEN \n"],"out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.273}}
+{"line":13,"hop":1,"pass":52,"at":248.22,"ms":0.35,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-126.md","status":"0","out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.338}}
+{"line":38,"hop":0,"pass":23,"at":249.39,"status":"0","$status":"OPEN "}
+{"line":13,"hop":1,"pass":53,"at":250.72,"ms":0.4,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-126.md","status":"0","out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.34}}
+{"line":13,"hop":2,"pass":53,"at":250.96,"ms":0.36,"command":"head -n 1","status":"0","in":[4,"7b1151924ce6","P0 \n"],"out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.277}}
+{"line":39,"hop":0,"pass":23,"at":252.01,"status":"0","$priority":"P0 "}
+{"line":40,"hop":1,"pass":23,"at":253.47,"command":"printf %s 'OPEN '","status":"0","out":[5,"dcef7f87b401","OPEN "],"alone":{}}
+{"line":40,"hop":2,"pass":23,"at":253.73,"ms":0.32,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"0","in":[5,"dcef7f87b401","OPEN "],"alone":{"ms":0.311}}
+{"line":41,"hop":1,"pass":12,"at":255.43,"command":"printf '%s\\n%s' 'OPEN ' 'P0 '","status":"0","out":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{}}
+{"line":41,"hop":2,"pass":12,"at":255.67,"ms":0.34,"command":"grep -Eiq P0","status":"0","in":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{"ms":0.305}}
+{"line":13,"hop":1,"pass":54,"at":257.51,"ms":0.39,"command":"sed -n 's/^|[[:space:]]*title[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-126.md","status":"0","out":[68,"1aca502ab486","GAP-126 — Typed semantic facts cross a d"],"alone":{"ms":0.351}}
+{"line":13,"hop":2,"pass":54,"at":257.79,"ms":0.3,"command":"head -n 1","status":"0","in":[68,"1aca502ab486","GAP-126 — Typed semantic facts cross a d"],"out":[68,"1aca502ab486","GAP-126 — Typed semantic facts cross a d"],"alone":{"ms":0.262}}
+{"line":44,"hop":1,"pass":8,"at":259.31,"ms":0.22,"command":"basename gaps/GAP-126.md .md","status":"0","out":[8,"e43e8954d67d","GAP-126\n"],"alone":{"ms":0.251}}
+{"line":46,"hop":0,"pass":8,"at":260.15,"status":"0","$p0_count":"8","$title":"GAP-126 — Typed semantic facts cross a dynamic dispatch boundary ","$id":"GAP-126","$p0_list":"\n- GAP-050: GAP-050 — explicit realization evidence uses shared CWD state \n- GAP-092: GAP-092 — delimiter faces still su"}
+{"line":36,"hop":0,"pass":24,"at":260.53,"status":"0","$gap":"gaps/GAP-127.md"}
+{"line":13,"hop":1,"pass":55,"at":261.87,"ms":0.46,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-127.md","status":"0","out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.331}}
+{"line":13,"hop":2,"pass":55,"at":262.13,"ms":0.31,"command":"head -n 1","status":"0","in":[6,"f05b760921f6","OPEN \n"],"out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.274}}
+{"line":38,"hop":0,"pass":24,"at":263.11,"status":"0","$status":"OPEN "}
+{"line":13,"hop":1,"pass":56,"at":264.52,"ms":0.35,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-127.md","status":"0","out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.333}}
+{"line":13,"hop":2,"pass":56,"at":264.81,"ms":0.3,"command":"head -n 1","status":"0","in":[4,"7b1151924ce6","P0 \n"],"out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.252}}
+{"line":39,"hop":0,"pass":24,"at":265.75,"status":"0","$priority":"P0 "}
+{"line":40,"hop":1,"pass":24,"at":267.12,"command":"printf %s 'OPEN '","status":"0","out":[5,"dcef7f87b401","OPEN "],"alone":{}}
+{"line":40,"hop":2,"pass":24,"at":267.45,"ms":0.4,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"0","in":[5,"dcef7f87b401","OPEN "],"alone":{"ms":0.312}}
+{"line":41,"hop":1,"pass":13,"at":269.26,"command":"printf '%s\\n%s' 'OPEN ' 'P0 '","status":"0","out":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{}}
+{"line":41,"hop":2,"pass":13,"at":269.6,"ms":0.32,"command":"grep -Eiq P0","status":"0","in":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{"ms":0.29}}
+{"line":13,"hop":1,"pass":57,"at":271.37,"ms":0.34,"command":"sed -n 's/^|[[:space:]]*title[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-127.md","status":"0","out":[100,"37b8e66650ff","GAP-127 — SHC ledger contract drift make"],"alone":{"ms":0.348}}
+{"line":13,"hop":2,"pass":57,"at":271.58,"ms":0.33,"command":"head -n 1","status":"0","in":[100,"37b8e66650ff","GAP-127 — SHC ledger contract drift make"],"out":[100,"37b8e66650ff","GAP-127 — SHC ledger contract drift make"],"alone":{"ms":0.272}}
+{"line":44,"hop":1,"pass":9,"at":272.95,"ms":0.22,"command":"basename gaps/GAP-127.md .md","status":"0","out":[8,"adbc05ebdefd","GAP-127\n"],"alone":{"ms":0.256}}
+{"line":46,"hop":0,"pass":9,"at":273.67,"status":"0","$p0_count":"9","$title":"GAP-127 — SHC ledger contract drift makes the 100 percent Idol report fail for the wrong reasons ","$id":"GAP-127","$p0_list":"\n- GAP-050: GAP-050 — explicit realization evidence uses shared CWD state \n- GAP-092: GAP-092 — delimiter faces still su"}
+{"line":36,"hop":0,"pass":25,"at":274.09,"status":"0","$gap":"gaps/GAP-128.md"}
+{"line":13,"hop":1,"pass":58,"at":275.69,"ms":0.36,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-128.md","status":"0","out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.321}}
+{"line":13,"hop":2,"pass":58,"at":275.91,"ms":0.41,"command":"head -n 1","status":"0","in":[6,"f05b760921f6","OPEN \n"],"out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.249}}
+{"line":38,"hop":0,"pass":25,"at":277.01,"status":"0","$status":"OPEN "}
+{"line":13,"hop":1,"pass":59,"at":278.38,"ms":1.25,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-128.md","status":"0","out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.315}}
+{"line":13,"hop":2,"pass":59,"at":278.67,"ms":1.24,"command":"head -n 1","status":"0","in":[4,"7b1151924ce6","P0 \n"],"out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.255}}
+{"line":39,"hop":0,"pass":25,"at":280.47,"status":"0","$priority":"P0 "}
+{"line":40,"hop":1,"pass":25,"at":281.84,"command":"printf %s 'OPEN '","status":"0","out":[5,"dcef7f87b401","OPEN "],"alone":{}}
+{"line":40,"hop":2,"pass":25,"at":282.06,"ms":0.33,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"0","in":[5,"dcef7f87b401","OPEN "],"alone":{"ms":0.318}}
+{"line":41,"hop":1,"pass":14,"at":283.9,"command":"printf '%s\\n%s' 'OPEN ' 'P0 '","status":"0","out":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{}}
+{"line":41,"hop":2,"pass":14,"at":284.17,"ms":0.33,"command":"grep -Eiq P0","status":"0","in":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{"ms":0.307}}
+{"line":13,"hop":1,"pass":60,"at":286.16,"ms":0.39,"command":"sed -n 's/^|[[:space:]]*title[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-128.md","status":"0","out":[89,"8286d1c7960c","GAP-128 — Runtime benchmark invokes Idol"],"alone":{"ms":0.322}}
+{"line":13,"hop":2,"pass":60,"at":286.38,"ms":0.3,"command":"head -n 1","status":"0","in":[89,"8286d1c7960c","GAP-128 — Runtime benchmark invokes Idol"],"out":[89,"8286d1c7960c","GAP-128 — Runtime benchmark invokes Idol"],"alone":{"ms":0.253}}
+{"line":44,"hop":1,"pass":10,"at":287.85,"ms":0.23,"command":"basename gaps/GAP-128.md .md","status":"0","out":[8,"c06b6c2a2f25","GAP-128\n"],"alone":{"ms":0.243}}
+{"line":46,"hop":0,"pass":10,"at":288.57,"status":"0","$p0_count":"10","$title":"GAP-128 — Runtime benchmark invokes Idol WASM with obsolete WARD environment contract ","$id":"GAP-128","$p0_list":"\n- GAP-050: GAP-050 — explicit realization evidence uses shared CWD state \n- GAP-092: GAP-092 — delimiter faces still su"}
+{"line":36,"hop":0,"pass":26,"at":288.98,"status":"0","$gap":"gaps/GAP-129.md"}
+{"line":13,"hop":1,"pass":61,"at":290.23,"ms":0.35,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-129.md","status":"0","out":[8,"52b246bf250f","CLOSED \n"],"alone":{"ms":0.331}}
+{"line":13,"hop":2,"pass":61,"at":290.46,"ms":0.29,"command":"head -n 1","status":"0","in":[8,"52b246bf250f","CLOSED \n"],"out":[8,"52b246bf250f","CLOSED \n"],"alone":{"ms":0.244}}
+{"line":38,"hop":0,"pass":26,"at":291.36,"status":"0","$status":"CLOSED "}
+{"line":13,"hop":1,"pass":62,"at":293.07,"ms":0.34,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-129.md","status":"0","out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.32}}
+{"line":13,"hop":2,"pass":62,"at":293.13,"ms":0.32,"command":"head -n 1","status":"0","in":[4,"7b1151924ce6","P0 \n"],"out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.249}}
+{"line":39,"hop":0,"pass":26,"at":294.2,"status":"0","$priority":"P0 "}
+{"line":40,"hop":1,"pass":26,"at":295.51,"command":"printf %s 'CLOSED '","status":"0","out":[7,"d95df14eb986","CLOSED "],"alone":{}}
+{"line":40,"hop":2,"pass":26,"at":295.71,"ms":0.31,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"1","in":[7,"d95df14eb986","CLOSED "],"alone":{"ms":0.296}}
+{"line":36,"hop":0,"pass":27,"at":296.58,"status":"0","$gap":"gaps/GAP-130.md"}
+{"line":13,"hop":1,"pass":63,"at":298.19,"ms":0.34,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-130.md","status":"0","out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.343}}
+{"line":13,"hop":2,"pass":63,"at":298.25,"ms":0.37,"command":"head -n 1","status":"0","in":[6,"f05b760921f6","OPEN \n"],"out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.246}}
+{"line":38,"hop":0,"pass":27,"at":299.57,"status":"0","$status":"OPEN "}
+{"line":13,"hop":1,"pass":64,"at":301.1,"ms":0.34,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-130.md","status":"0","out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.331}}
+{"line":13,"hop":2,"pass":64,"at":301.25,"ms":0.27,"command":"head -n 1","status":"0","in":[4,"7b1151924ce6","P0 \n"],"out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.269}}
+{"line":39,"hop":0,"pass":27,"at":302.18,"status":"0","$priority":"P0 "}
+{"line":40,"hop":1,"pass":27,"at":303.48,"command":"printf %s 'OPEN '","status":"0","out":[5,"dcef7f87b401","OPEN "],"alone":{}}
+{"line":40,"hop":2,"pass":27,"at":303.8,"ms":0.28,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"0","in":[5,"dcef7f87b401","OPEN "],"alone":{"ms":0.317}}
+{"line":41,"hop":1,"pass":15,"at":305.34,"command":"printf '%s\\n%s' 'OPEN ' 'P0 '","status":"0","out":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{}}
+{"line":41,"hop":2,"pass":15,"at":305.63,"ms":0.31,"command":"grep -Eiq P0","status":"0","in":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{"ms":0.29}}
+{"line":13,"hop":1,"pass":65,"at":307.4,"ms":0.35,"command":"sed -n 's/^|[[:space:]]*title[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-130.md","status":"0","out":[85,"17f881c06590","GAP-130 — Idol WASM hot loop remains 18 "],"alone":{"ms":0.346}}
+{"line":13,"hop":2,"pass":65,"at":307.48,"ms":0.29,"command":"head -n 1","status":"0","in":[85,"17f881c06590","GAP-130 — Idol WASM hot loop remains 18 "],"out":[85,"17f881c06590","GAP-130 — Idol WASM hot loop remains 18 "],"alone":{"ms":0.26}}
+{"line":44,"hop":1,"pass":11,"at":308.88,"ms":0.22,"command":"basename gaps/GAP-130.md .md","status":"0","out":[8,"185eeabc4fe0","GAP-130\n"],"alone":{"ms":0.252}}
+{"line":46,"hop":0,"pass":11,"at":309.64,"status":"0","$p0_count":"11","$title":"GAP-130 — Idol WASM hot loop remains 18 percent behind wasmtime in generated code ","$id":"GAP-130","$p0_list":"\n- GAP-050: GAP-050 — explicit realization evidence uses shared CWD state \n- GAP-092: GAP-092 — delimiter faces still su"}
+{"line":36,"hop":0,"pass":28,"at":310.05,"status":"0","$gap":"gaps/GAP-132.md"}
+{"line":13,"hop":1,"pass":66,"at":311.43,"ms":0.34,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-132.md","status":"0","out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.352}}
+{"line":13,"hop":2,"pass":66,"at":311.65,"ms":0.41,"command":"head -n 1","status":"0","in":[6,"f05b760921f6","OPEN \n"],"out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.263}}
+{"line":38,"hop":0,"pass":28,"at":312.64,"status":"0","$status":"OPEN "}
+{"line":13,"hop":1,"pass":67,"at":313.93,"ms":0.29,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-132.md","status":"0","out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.33}}
+{"line":13,"hop":2,"pass":67,"at":314.16,"ms":0.29,"command":"head -n 1","status":"0","in":[4,"7b1151924ce6","P0 \n"],"out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.268}}
+{"line":39,"hop":0,"pass":28,"at":315.06,"status":"0","$priority":"P0 "}
+{"line":40,"hop":1,"pass":28,"at":316.24,"command":"printf %s 'OPEN '","status":"0","out":[5,"dcef7f87b401","OPEN "],"alone":{}}
+{"line":40,"hop":2,"pass":28,"at":316.48,"ms":0.33,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"0","in":[5,"dcef7f87b401","OPEN "],"alone":{"ms":0.312}}
+{"line":41,"hop":1,"pass":16,"at":318.34,"command":"printf '%s\\n%s' 'OPEN ' 'P0 '","status":"0","out":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{}}
+{"line":41,"hop":2,"pass":16,"at":318.64,"ms":0.32,"command":"grep -Eiq P0","status":"0","in":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{"ms":0.296}}
+{"line":13,"hop":1,"pass":68,"at":320.49,"ms":0.35,"command":"sed -n 's/^|[[:space:]]*title[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-132.md","status":"0","out":[80,"54f4d90508fc","GAP-132 - RG0 still accepts aliases and "],"alone":{"ms":0.354}}
+{"line":13,"hop":2,"pass":68,"at":320.71,"ms":0.32,"command":"head -n 1","status":"0","in":[80,"54f4d90508fc","GAP-132 - RG0 still accepts aliases and "],"out":[80,"54f4d90508fc","GAP-132 - RG0 still accepts aliases and "],"alone":{"ms":0.27}}
+{"line":44,"hop":1,"pass":12,"at":322.21,"ms":0.22,"command":"basename gaps/GAP-132.md .md","status":"0","out":[8,"f6d88207a1b2","GAP-132\n"],"alone":{"ms":0.263}}
+{"line":46,"hop":0,"pass":12,"at":322.96,"status":"0","$p0_count":"12","$title":"GAP-132 - RG0 still accepts aliases and the proposed graph proof is not a gate ","$id":"GAP-132","$p0_list":"\n- GAP-050: GAP-050 — explicit realization evidence uses shared CWD state \n- GAP-092: GAP-092 — delimiter faces still su"}
+{"line":36,"hop":0,"pass":29,"at":323.35,"status":"0","$gap":"gaps/GAP-133.md"}
+{"line":13,"hop":1,"pass":69,"at":324.71,"ms":0.36,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-133.md","status":"0","out":[8,"52b246bf250f","CLOSED \n"],"alone":{"ms":0.348}}
+{"line":13,"hop":2,"pass":69,"at":324.92,"ms":0.29,"command":"head -n 1","status":"0","in":[8,"52b246bf250f","CLOSED \n"],"out":[8,"52b246bf250f","CLOSED \n"],"alone":{"ms":0.264}}
+{"line":38,"hop":0,"pass":29,"at":325.94,"status":"0","$status":"CLOSED "}
+{"line":13,"hop":1,"pass":70,"at":327.35,"ms":0.35,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-133.md","status":"0","out":[4,"c1c4b6311b19","P1 \n"],"alone":{"ms":0.346}}
+{"line":13,"hop":2,"pass":70,"at":327.45,"ms":0.29,"command":"head -n 1","status":"0","in":[4,"c1c4b6311b19","P1 \n"],"out":[4,"c1c4b6311b19","P1 \n"],"alone":{"ms":0.267}}
+{"line":39,"hop":0,"pass":29,"at":328.48,"status":"0","$priority":"P1 "}
+{"line":40,"hop":1,"pass":29,"at":329.77,"command":"printf %s 'CLOSED '","status":"0","out":[7,"d95df14eb986","CLOSED "],"alone":{}}
+{"line":40,"hop":2,"pass":29,"at":330.01,"ms":0.33,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"1","in":[7,"d95df14eb986","CLOSED "],"alone":{"ms":0.314}}
+{"line":36,"hop":0,"pass":30,"at":330.86,"status":"0","$gap":"gaps/GAP-136.md"}
+{"line":13,"hop":1,"pass":71,"at":332.41,"ms":0.36,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-136.md","status":"0","out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.339}}
+{"line":13,"hop":2,"pass":71,"at":332.52,"ms":0.3,"command":"head -n 1","status":"0","in":[6,"f05b760921f6","OPEN \n"],"out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.263}}
+{"line":38,"hop":0,"pass":30,"at":333.47,"status":"0","$status":"OPEN "}
+{"line":13,"hop":1,"pass":72,"at":334.75,"ms":0.34,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-136.md","status":"0","out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.336}}
+{"line":13,"hop":2,"pass":72,"at":334.98,"ms":0.31,"command":"head -n 1","status":"0","in":[4,"7b1151924ce6","P0 \n"],"out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.259}}
+{"line":39,"hop":0,"pass":30,"at":335.94,"status":"0","$priority":"P0 "}
+{"line":40,"hop":1,"pass":30,"at":337.38,"command":"printf %s 'OPEN '","status":"0","out":[5,"dcef7f87b401","OPEN "],"alone":{}}
+{"line":40,"hop":2,"pass":30,"at":337.65,"ms":0.32,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"0","in":[5,"dcef7f87b401","OPEN "],"alone":{"ms":0.309}}
+{"line":41,"hop":1,"pass":17,"at":339.31,"command":"printf '%s\\n%s' 'OPEN ' 'P0 '","status":"0","out":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{}}
+{"line":41,"hop":2,"pass":17,"at":339.72,"ms":0.28,"command":"grep -Eiq P0","status":"0","in":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{"ms":0.301}}
+{"line":13,"hop":1,"pass":73,"at":343.55,"ms":0.37,"command":"sed -n 's/^|[[:space:]]*title[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-136.md","status":"0","out":[83,"1625aafc5d38","GAP-136 — relation identity gate accepts"],"alone":{"ms":0.351}}
+{"line":13,"hop":2,"pass":73,"at":343.85,"ms":0.37,"command":"head -n 1","status":"0","in":[83,"1625aafc5d38","GAP-136 — relation identity gate accepts"],"out":[83,"1625aafc5d38","GAP-136 — relation identity gate accepts"],"alone":{"ms":0.265}}
+{"line":44,"hop":1,"pass":13,"at":345.47,"ms":0.23,"command":"basename gaps/GAP-136.md .md","status":"0","out":[8,"ade3a29420e7","GAP-136\n"],"alone":{"ms":0.27}}
+{"line":46,"hop":0,"pass":13,"at":346.24,"status":"0","$p0_count":"13","$title":"GAP-136 — relation identity gate accepts untracked C-only noncanonical evidence ","$id":"GAP-136","$p0_list":"\n- GAP-050: GAP-050 — explicit realization evidence uses shared CWD state \n- GAP-092: GAP-092 — delimiter faces still su"}
+{"line":36,"hop":0,"pass":31,"at":346.64,"status":"0","$gap":"gaps/GAP-138.md"}
+{"line":13,"hop":1,"pass":74,"at":347.98,"ms":0.31,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-138.md","status":"0","out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.33}}
+{"line":13,"hop":2,"pass":74,"at":348.23,"ms":0.27,"command":"head -n 1","status":"0","in":[6,"f05b760921f6","OPEN \n"],"out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.264}}
+{"line":38,"hop":0,"pass":31,"at":349.14,"status":"0","$status":"OPEN "}
+{"line":13,"hop":1,"pass":75,"at":350.49,"ms":0.37,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-138.md","status":"0","out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.332}}
+{"line":13,"hop":2,"pass":75,"at":350.57,"ms":0.33,"command":"head -n 1","status":"0","in":[4,"7b1151924ce6","P0 \n"],"out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.263}}
+{"line":39,"hop":0,"pass":31,"at":351.62,"status":"0","$priority":"P0 "}
+{"line":40,"hop":1,"pass":31,"at":352.97,"command":"printf %s 'OPEN '","status":"0","out":[5,"dcef7f87b401","OPEN "],"alone":{}}
+{"line":40,"hop":2,"pass":31,"at":353.18,"ms":0.33,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"0","in":[5,"dcef7f87b401","OPEN "],"alone":{"ms":0.316}}
+{"line":41,"hop":1,"pass":18,"at":354.94,"command":"printf '%s\\n%s' 'OPEN ' 'P0 '","status":"0","out":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{}}
+{"line":41,"hop":2,"pass":18,"at":355.25,"ms":0.32,"command":"grep -Eiq P0","status":"0","in":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{"ms":0.286}}
+{"line":13,"hop":1,"pass":76,"at":357.12,"ms":0.36,"command":"sed -n 's/^|[[:space:]]*title[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-138.md","status":"0","out":[76,"fe526b512edd","GAP-138 — SHC source traversal has mixed"],"alone":{"ms":0.329}}
+{"line":13,"hop":2,"pass":76,"at":357.34,"ms":0.4,"command":"head -n 1","status":"0","in":[76,"fe526b512edd","GAP-138 — SHC source traversal has mixed"],"out":[76,"fe526b512edd","GAP-138 — SHC source traversal has mixed"],"alone":{"ms":0.262}}
+{"line":44,"hop":1,"pass":14,"at":358.95,"ms":0.22,"command":"basename gaps/GAP-138.md .md","status":"0","out":[8,"6f985e715f37","GAP-138\n"],"alone":{"ms":0.264}}
+{"line":46,"hop":0,"pass":14,"at":359.7,"status":"0","$p0_count":"14","$title":"GAP-138 — SHC source traversal has mixed authority and sentinel contract ","$id":"GAP-138","$p0_list":"\n- GAP-050: GAP-050 — explicit realization evidence uses shared CWD state \n- GAP-092: GAP-092 — delimiter faces still su"}
+{"line":36,"hop":0,"pass":32,"at":360.11,"status":"0","$gap":"gaps/GAP-139.md"}
+{"line":13,"hop":1,"pass":77,"at":361.54,"ms":0.38,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-139.md","status":"0","out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.343}}
+{"line":13,"hop":2,"pass":77,"at":361.76,"ms":0.57,"command":"head -n 1","status":"0","in":[6,"f05b760921f6","OPEN \n"],"out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.256}}
+{"line":38,"hop":0,"pass":32,"at":363.05,"status":"0","$status":"OPEN "}
+{"line":13,"hop":1,"pass":78,"at":364.48,"ms":0.4,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-139.md","status":"0","out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.316}}
+{"line":13,"hop":2,"pass":78,"at":364.63,"ms":0.28,"command":"head -n 1","status":"0","in":[4,"7b1151924ce6","P0 \n"],"out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.262}}
+{"line":39,"hop":0,"pass":32,"at":365.62,"status":"0","$priority":"P0 "}
+{"line":40,"hop":1,"pass":32,"at":367.33,"command":"printf %s 'OPEN '","status":"0","out":[5,"dcef7f87b401","OPEN "],"alone":{}}
+{"line":40,"hop":2,"pass":32,"at":367.57,"ms":0.4,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"0","in":[5,"dcef7f87b401","OPEN "],"alone":{"ms":0.316}}
+{"line":41,"hop":1,"pass":19,"at":369.68,"command":"printf '%s\\n%s' 'OPEN ' 'P0 '","status":"0","out":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{}}
+{"line":41,"hop":2,"pass":19,"at":369.95,"ms":0.32,"command":"grep -Eiq P0","status":"0","in":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{"ms":0.296}}
+{"line":13,"hop":1,"pass":79,"at":371.62,"ms":0.38,"command":"sed -n 's/^|[[:space:]]*title[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-139.md","status":"0","out":[67,"88a1d388e0ce","GAP-139 — compiler B/C basis has no grap"],"alone":{"ms":0.345}}
+{"line":13,"hop":2,"pass":79,"at":371.87,"ms":0.32,"command":"head -n 1","status":"0","in":[67,"88a1d388e0ce","GAP-139 — compiler B/C basis has no grap"],"out":[67,"88a1d388e0ce","GAP-139 — compiler B/C basis has no grap"],"alone":{"ms":0.261}}
+{"line":44,"hop":1,"pass":15,"at":373.27,"ms":0.22,"command":"basename gaps/GAP-139.md .md","status":"0","out":[8,"7508bcefa554","GAP-139\n"],"alone":{"ms":0.266}}
+{"line":46,"hop":0,"pass":15,"at":373.99,"status":"0","$p0_count":"15","$title":"GAP-139 — compiler B/C basis has no graph/world-backed evidence ","$id":"GAP-139","$p0_list":"\n- GAP-050: GAP-050 — explicit realization evidence uses shared CWD state \n- GAP-092: GAP-092 — delimiter faces still su"}
+{"line":36,"hop":0,"pass":33,"at":374.4,"status":"0","$gap":"gaps/GAP-141.md"}
+{"line":13,"hop":1,"pass":80,"at":375.86,"ms":0.4,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-141.md","status":"0","out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.331}}
+{"line":13,"hop":2,"pass":80,"at":375.97,"ms":0.35,"command":"head -n 1","status":"0","in":[6,"f05b760921f6","OPEN \n"],"out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.265}}
+{"line":38,"hop":0,"pass":33,"at":377.05,"status":"0","$status":"OPEN "}
+{"line":13,"hop":1,"pass":81,"at":378.52,"ms":0.38,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-141.md","status":"0","out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.33}}
+{"line":13,"hop":2,"pass":81,"at":378.63,"ms":0.3,"command":"head -n 1","status":"0","in":[4,"7b1151924ce6","P0 \n"],"out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.257}}
+{"line":39,"hop":0,"pass":33,"at":379.68,"status":"0","$priority":"P0 "}
+{"line":40,"hop":1,"pass":33,"at":380.95,"command":"printf %s 'OPEN '","status":"0","out":[5,"dcef7f87b401","OPEN "],"alone":{}}
+{"line":40,"hop":2,"pass":33,"at":381.4,"ms":0.26,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"0","in":[5,"dcef7f87b401","OPEN "],"alone":{"ms":0.314}}
+{"line":41,"hop":1,"pass":20,"at":383.1,"command":"printf '%s\\n%s' 'OPEN ' 'P0 '","status":"0","out":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{}}
+{"line":41,"hop":2,"pass":20,"at":383.48,"ms":0.27,"command":"grep -Eiq P0","status":"0","in":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{"ms":0.309}}
+{"line":13,"hop":1,"pass":82,"at":385.28,"ms":0.37,"command":"sed -n 's/^|[[:space:]]*title[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-141.md","status":"0","out":[78,"91a594b9fa02","GAP-141 - generated runtime reserves a d"],"alone":{"ms":0.342}}
+{"line":13,"hop":2,"pass":82,"at":385.51,"ms":0.28,"command":"head -n 1","status":"0","in":[78,"91a594b9fa02","GAP-141 - generated runtime reserves a d"],"out":[78,"91a594b9fa02","GAP-141 - generated runtime reserves a d"],"alone":{"ms":0.261}}
+{"line":44,"hop":1,"pass":16,"at":387.01,"ms":0.26,"command":"basename gaps/GAP-141.md .md","status":"0","out":[8,"f3227e9b7fa9","GAP-141\n"],"alone":{"ms":0.261}}
+{"line":46,"hop":0,"pass":16,"at":387.81,"status":"0","$p0_count":"16","$title":"GAP-141 - generated runtime reserves a different temporary path than it uses ","$id":"GAP-141","$p0_list":"\n- GAP-050: GAP-050 — explicit realization evidence uses shared CWD state \n- GAP-092: GAP-092 — delimiter faces still su"}
+{"line":36,"hop":0,"pass":34,"at":388.22,"status":"0","$gap":"gaps/GAP-146.md"}
+{"line":13,"hop":1,"pass":83,"at":389.66,"ms":0.39,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-146.md","status":"0","out":[15,"7c2f75cf613f","OWNER-BLOCKED \n"],"alone":{"ms":0.325}}
+{"line":13,"hop":2,"pass":83,"at":389.88,"ms":0.42,"command":"head -n 1","status":"0","in":[15,"7c2f75cf613f","OWNER-BLOCKED \n"],"out":[15,"7c2f75cf613f","OWNER-BLOCKED \n"],"alone":{"ms":0.264}}
+{"line":38,"hop":0,"pass":34,"at":390.92,"status":"0","$status":"OWNER-BLOCKED "}
+{"line":13,"hop":1,"pass":84,"at":392.38,"ms":0.35,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-146.md","status":"0","out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.328}}
+{"line":13,"hop":2,"pass":84,"at":392.48,"ms":0.29,"command":"head -n 1","status":"0","in":[4,"7b1151924ce6","P0 \n"],"out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.264}}
+{"line":39,"hop":0,"pass":34,"at":393.67,"status":"0","$priority":"P0 "}
+{"line":40,"hop":1,"pass":34,"at":395.12,"command":"printf %s 'OWNER-BLOCKED '","status":"0","out":[14,"832fa192bd78","OWNER-BLOCKED "],"alone":{}}
+{"line":40,"hop":2,"pass":34,"at":395.38,"ms":0.34,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"1","in":[14,"832fa192bd78","OWNER-BLOCKED "],"alone":{"ms":0.312}}
+{"line":36,"hop":0,"pass":35,"at":396.33,"status":"0","$gap":"gaps/GAP-147.md"}
+{"line":13,"hop":1,"pass":85,"at":397.74,"ms":0.39,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-147.md","status":"0","out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.333}}
+{"line":13,"hop":2,"pass":85,"at":397.96,"ms":0.35,"command":"head -n 1","status":"0","in":[6,"f05b760921f6","OPEN \n"],"out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.258}}
+{"line":38,"hop":0,"pass":35,"at":398.94,"status":"0","$status":"OPEN "}
+{"line":13,"hop":1,"pass":86,"at":400.33,"ms":0.34,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-147.md","status":"0","out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.324}}
+{"line":13,"hop":2,"pass":86,"at":400.54,"ms":0.32,"command":"head -n 1","status":"0","in":[4,"7b1151924ce6","P0 \n"],"out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.256}}
+{"line":39,"hop":0,"pass":35,"at":401.48,"status":"0","$priority":"P0 "}
+{"line":40,"hop":1,"pass":35,"at":402.88,"command":"printf %s 'OPEN '","status":"0","out":[5,"dcef7f87b401","OPEN "],"alone":{}}
+{"line":40,"hop":2,"pass":35,"at":402.94,"ms":0.36,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"0","in":[5,"dcef7f87b401","OPEN "],"alone":{"ms":0.328}}
+{"line":41,"hop":1,"pass":21,"at":405.82,"command":"printf '%s\\n%s' 'OPEN ' 'P0 '","status":"0","out":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{}}
+{"line":41,"hop":2,"pass":21,"at":405.98,"ms":0.33,"command":"grep -Eiq P0","status":"0","in":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{"ms":0.315}}
+{"line":13,"hop":2,"pass":87,"at":408.81,"ms":0.47,"command":"head -n 1","status":"0","in":[75,"c86bf039f854","GAP-147 — test gate deadlocks when child"],"out":[75,"c86bf039f854","GAP-147 — test gate deadlocks when child"],"alone":{"ms":0.258}}
+{"line":13,"hop":1,"pass":87,"at":408.87,"ms":0.4,"command":"sed -n 's/^|[[:space:]]*title[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-147.md","status":"0","out":[75,"c86bf039f854","GAP-147 — test gate deadlocks when child"],"alone":{"ms":0.333}}
+{"line":44,"hop":1,"pass":17,"at":410.63,"ms":0.23,"command":"basename gaps/GAP-147.md .md","status":"0","out":[8,"0ef6d8d4f93b","GAP-147\n"],"alone":{"ms":0.256}}
+{"line":46,"hop":0,"pass":17,"at":411.38,"status":"0","$p0_count":"17","$title":"GAP-147 — test gate deadlocks when child output fills an undrained pipe ","$id":"GAP-147","$p0_list":"\n- GAP-050: GAP-050 — explicit realization evidence uses shared CWD state \n- GAP-092: GAP-092 — delimiter faces still su"}
+{"line":36,"hop":0,"pass":36,"at":411.79,"status":"0","$gap":"gaps/GAP-151.md"}
+{"line":13,"hop":1,"pass":88,"at":413.26,"ms":0.38,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-151.md","status":"0","out":[46,"f1856f7d264e","OPEN (Blocks AGY FTCFTW Evidence Project"],"alone":{"ms":0.32}}
+{"line":13,"hop":2,"pass":88,"at":413.58,"ms":0.36,"command":"head -n 1","status":"0","in":[46,"f1856f7d264e","OPEN (Blocks AGY FTCFTW Evidence Project"],"out":[46,"f1856f7d264e","OPEN (Blocks AGY FTCFTW Evidence Project"],"alone":{"ms":0.266}}
+{"line":38,"hop":0,"pass":36,"at":414.56,"status":"0","$status":"OPEN (Blocks AGY FTCFTW Evidence Projection) "}
+{"line":13,"hop":1,"pass":89,"at":415.83,"ms":0.34,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-151.md","status":"0","out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.333}}
+{"line":13,"hop":2,"pass":89,"at":416.04,"ms":0.39,"command":"head -n 1","status":"0","in":[4,"7b1151924ce6","P0 \n"],"out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.266}}
+{"line":39,"hop":0,"pass":36,"at":417.18,"status":"0","$priority":"P0 "}
+{"line":40,"hop":1,"pass":36,"at":420.67,"command":"printf %s 'OPEN (Blocks AGY FTCFTW Evidence Projection) '","status":"0","out":[45,"55099008da38","OPEN (Blocks AGY FTCFTW Evidence Project"],"alone":{}}
+{"line":40,"hop":2,"pass":36,"at":420.95,"ms":0.29,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"0","in":[45,"55099008da38","OPEN (Blocks AGY FTCFTW Evidence Project"],"alone":{"ms":0.309}}
+{"line":41,"hop":1,"pass":22,"at":422.64,"command":"printf '%s\\n%s' 'OPEN (Blocks AGY FTCFTW Evidence Projection) ' 'P0 '","status":"0","out":[49,"99b4012ff908","OPEN (Blocks AGY FTCFTW Evidence Project"],"alone":{}}
+{"line":41,"hop":2,"pass":22,"at":422.87,"ms":0.29,"command":"grep -Eiq P0","status":"0","in":[49,"99b4012ff908","OPEN (Blocks AGY FTCFTW Evidence Project"],"alone":{"ms":0.298}}
+{"line":13,"hop":1,"pass":90,"at":424.77,"ms":0.33,"command":"sed -n 's/^|[[:space:]]*title[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-151.md","status":"0","out":[73,"78cc126e724a","GAP-151: Missing Semantic Lineage for Be"],"alone":{"ms":0.332}}
+{"line":13,"hop":2,"pass":90,"at":424.95,"ms":0.28,"command":"head -n 1","status":"0","in":[73,"78cc126e724a","GAP-151: Missing Semantic Lineage for Be"],"out":[73,"78cc126e724a","GAP-151: Missing Semantic Lineage for Be"],"alone":{"ms":0.269}}
+{"line":44,"hop":1,"pass":18,"at":426.48,"ms":0.22,"command":"basename gaps/GAP-151.md .md","status":"0","out":[8,"b8c08276f373","GAP-151\n"],"alone":{"ms":0.268}}
+{"line":46,"hop":0,"pass":18,"at":427.25,"status":"0","$p0_count":"18","$title":"GAP-151: Missing Semantic Lineage for Benchmark Measurement Attribution ","$id":"GAP-151","$p0_list":"\n- GAP-050: GAP-050 — explicit realization evidence uses shared CWD state \n- GAP-092: GAP-092 — delimiter faces still su"}
+{"line":52,"hop":1,"pass":1,"at":428.88,"ms":2.28,"command":"head -1","status":"0","in":[4,"34b90e409dfe","S0 \n"],"out":[4,"34b90e409dfe","S0 \n"],"alone":{"ms":0.26}}
+{"line":13,"hop":1,"pass":91,"at":429.43,"ms":0.27,"command":"sed -n 's/^|[[:space:]]*current stage[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' docs/bootstrap.md","status":"0","out":[4,"34b90e409dfe","S0 \n"],"alone":{"ms":0.363}}
+{"line":13,"hop":2,"pass":91,"at":430.88,"ms":0.2,"command":"head -n 1","status":"0","in":[4,"34b90e409dfe","S0 \n"],"out":[4,"34b90e409dfe","S0 \n"],"alone":{"ms":0.261}}
+{"line":53,"hop":0,"pass":1,"at":431.89,"status":"0","$bootstrap_stage":"S0 "}
+{"line":56,"hop":0,"pass":1,"at":432.31,"status":"0","$shc_frontier":"GAP-145 distinct lexical identities → GAP-134 generated grammar roles + immutable token view → first production parser r"}
+{"line":59,"hop":1,"pass":1,"at":433.15,"command":"/work/tools/node/dev/probe-mcp","status":"127","err":[100,"e8fef4899e8c","tools/node/dev/generate-harness: line 23"],"differs":{"err":{"at":33,"debian":"23: /work/tools/node/dev","this":"line 23: /work/tools/nod"}},"alone":{"differs":{"err":{"at":33,"debian":"23: /work/tools/node/dev","this":"line 23: /work/tools/nod"}}}}
+{"line":63,"hop":0,"pass":1,"at":434.08,"status":"0","$mcphealth":"raw initialize fail"}
+{"line":69,"hop":0,"pass":1,"at":434.51,"status":"0","$hostdebt":"unknown"}
+{"line":71,"hop":1,"pass":1,"at":435.39,"ms":0.41,"command":"date -u +%Y-%m-%dT%H:%M:%SZ","status":"0","out":[21,"09a1f622198d","2026-12-23T22:00:00Z\n"],"alone":{"ms":0.416}}
+{"line":71,"hop":0,"pass":1,"at":436.4,"status":"0","$generated_at":"2026-12-23T22:00:00Z"}
+{"line":74,"hop":1,"pass":1,"at":437.25,"ms":0.21,"command":"cat","status":"0","out":[616,"b48430622739","<!-- GENERATED — do not edit by hand. --"],"alone":{"ms":0.26}}
+{"line":91,"hop":1,"pass":1,"at":438.32,"ms":0.45,"command":"cat /work/docs/spec/harness-projection.md","status":"0","out":[55002,"4d79d1e1c18d","| field | value |\n|---|---|\n| title | Id"],"alone":{"ms":0.299}}
+{"line":92,"hop":0,"pass":1,"at":439.27,"status":"0","/tmp/idol-harness.{temporary}":[55618,"45209ee4c8cc","<!-- GENERATED — do not edit by hand. --"]}
+{"line":95,"hop":1,"pass":1,"at":440.48,"ms":0.23,"command":"cat","status":"0","out":[4992,"16950d41e616","<!-- EPHEMERAL SESSION ENVELOPE -->\n<!--"],"alone":{"ms":0.254}}
+{"line":200,"hop":0,"pass":1,"at":441.33,"status":"0","/tmp/idol-session.{temporary}":[4992,"16950d41e616","<!-- EPHEMERAL SESSION ENVELOPE -->\n<!--"]}
+{"line":223,"hop":1,"pass":1,"at":442.41,"ms":0.38,"command":"cp '/tmp/idol-harness.{temporary}' /work/.agents/HARNESS.md","status":"0","alone":{"ms":0.382}}
+{"line":223,"hop":0,"pass":1,"at":443.33,"status":"0","/work/.agents/HARNESS.md":[55618,"45209ee4c8cc","<!-- GENERATED — do not edit by hand. --"]}
+{"line":224,"hop":1,"pass":1,"at":444.45,"ms":0.32,"command":"cp '/tmp/idol-session.{temporary}' /work/.agents/session/ENVELOPE.md","status":"0","alone":{"ms":0.358}}
+{"line":224,"hop":0,"pass":1,"at":445.21,"status":"0","/work/.agents/session/ENVELOPE.md":[4992,"16950d41e616","<!-- EPHEMERAL SESSION ENVELOPE -->\n<!--"]}
+{"line":228,"hop":1,"pass":1,"at":446.33,"ms":0.18,"command":"cat","status":"0","out":[195,"a0fe7a8b2dd8","| field | value |\n|---|---|\n| title | De"],"alone":{"ms":0.261}}
+{"line":237,"hop":0,"pass":1,"at":446.99,"status":"0","/work/.agents/harness.generated.md":[195,"a0fe7a8b2dd8","| field | value |\n|---|---|\n| title | De"]}
+{"line":239,"hop":1,"pass":1,"at":447.99,"command":"echo 'generated /work/.agents/HARNESS.md'","status":"0","out":[35,"dcd2e3486212","generated /work/.agents/HARNESS.md\n"],"alone":{}}
+{"line":240,"hop":1,"pass":1,"at":448.84,"command":"echo 'generated /work/.agents/session/ENVELOPE.md (ephemeral)'","status":"0","out":[56,"197bae3c6332","generated /work/.agents/session/ENVELOPE"],"alone":{}}
+{"line":241,"hop":1,"pass":1,"at":449.7,"command":"echo 'updated /work/.agents/harness.generated.md (redirect stub)'","status":"0","out":[59,"b74d41881226","updated /work/.agents/harness.generated."],"alone":{}}
+{"line":23,"hop":1,"pass":1,"at":450.68,"ms":0.23,"command":"rm -f '/tmp/idol-harness.{temporary}' '/tmp/idol-session.{temporary}'","status":"0","alone":{"ms":0.279}}
+{"line":7,"hop":1,"pass":2,"at":452.32,"ms":0.24,"command":"dirname tools/node/dev/generate-harness","status":"0","out":[15,"599a2989aebc","tools/node/dev\n"],"alone":{"ms":0.253}}
+{"line":7,"hop":2,"pass":2,"at":453.44,"command":"pwd","status":"0","out":[6,"d4af26ffb498","/work\n"],"alone":{}}
+{"line":7,"hop":0,"pass":2,"at":453.96,"status":"0","$repo":"/work"}
+{"line":8,"hop":0,"pass":2,"at":454.3,"status":"0","$PWD":"/work"}
+{"line":19,"hop":0,"pass":2,"at":454.65,"status":"0","$template":"/work/docs/spec/harness-projection.md","$out":"/work/.agents/HARNESS.md","$session_out":"/work/.agents/session/ENVELOPE.md","$legacy":"/work/.agents/harness.generated.md"}
+{"line":20,"hop":1,"pass":2,"at":455.42,"ms":0.21,"command":"mkdir -p /work/.agents/session","status":"0","alone":{"ms":0.268}}
+{"line":20,"hop":0,"pass":2,"at":456.08,"status":"0","/work/.agents/session":[10,"2ebea98ca54e","(a folder)"]}
+{"line":21,"hop":1,"pass":2,"at":456.94,"ms":0.24,"command":"mktemp /tmp/idol-harness.XXXXXX","status":"0","out":[30,"5fec9b0deb2a","/tmp/idol-harness.{temporary}\n"],"alone":{"ms":0.281}}
+{"line":21,"hop":0,"pass":2,"at":457.65,"status":"0","$tmp":"/tmp/idol-harness.{temporary}","/tmp/idol-harness.{temporary}":[0,"e3b0c44298fc",""]}
+{"line":22,"hop":1,"pass":2,"at":458.81,"ms":0.23,"command":"mktemp /tmp/idol-session.XXXXXX","status":"0","out":[30,"e7f63da14590","/tmp/idol-session.{temporary}\n"],"alone":{"ms":0.273}}
+{"line":22,"hop":0,"pass":2,"at":459.55,"status":"0","$session_tmp":"/tmp/idol-session.{temporary}","/tmp/idol-session.{temporary}":[0,"e3b0c44298fc",""]}
+{"line":30,"hop":1,"pass":2,"at":462.52,"command":"git rev-parse --short HEAD","status":"127","err":[65,"f96eb6e8ff14","tools/node/dev/generate-harness: line 23"],"differs":{"err":{"at":33,"debian":"23: git: not found\n","this":"line 23: git: command no"}},"alone":{"differs":{"err":{"at":33,"debian":"23: git: not found\n","this":"line 23: git: command no"}}}}
+{"line":30,"hop":2,"pass":2,"at":463.89,"command":"echo unknown","status":"0","out":[8,"7f51b4fb44db","unknown\n"],"alone":{}}
+{"line":31,"hop":1,"pass":2,"at":464.93,"command":"git rev-parse --abbrev-ref HEAD","status":"127","err":[65,"f96eb6e8ff14","tools/node/dev/generate-harness: line 23"],"differs":{"err":{"at":33,"debian":"23: git: not found\n","this":"line 23: git: command no"}},"alone":{"differs":{"err":{"at":33,"debian":"23: git: not found\n","this":"line 23: git: command no"}}}}
+{"line":31,"hop":2,"pass":2,"at":466.26,"command":"echo unknown","status":"0","out":[8,"7f51b4fb44db","unknown\n"],"alone":{}}
+{"line":32,"hop":2,"pass":2,"at":468.18,"ms":0.85,"command":"wc -l","status":"0","out":[2,"9a271f2a916b","0\n"],"alone":{"ms":0.26}}
+{"line":32,"hop":1,"pass":2,"at":468.26,"command":"git status --short","status":"127","err":[65,"f96eb6e8ff14","tools/node/dev/generate-harness: line 23"],"differs":{"err":{"at":33,"debian":"23: git: not found\n","this":"line 23: git: command no"}},"alone":{"differs":{"err":{"at":33,"debian":"23: git: not found\n","this":"line 23: git: command no"}}}}
+{"line":32,"hop":3,"pass":2,"at":468.44,"ms":0.93,"command":"tr -d ' '","status":"0","in":[2,"9a271f2a916b","0\n"],"out":[2,"9a271f2a916b","0\n"],"alone":{"ms":0.291}}
+{"line":32,"hop":0,"pass":2,"at":470.01,"status":"0","$head":"unknown","$branch":"unknown","$dirty":"0"}
+{"line":36,"hop":0,"pass":37,"at":470.51,"status":"0","$gap":"gaps/GAP-030.md"}
+{"line":13,"hop":1,"pass":92,"at":471.82,"ms":0.37,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-030.md","status":"0","out":[34,"6ebb6d8a3fdf","open (measurement, not a defect) \n"],"alone":{"ms":0.341}}
+{"line":13,"hop":2,"pass":92,"at":472.08,"ms":0.31,"command":"head -n 1","status":"0","in":[34,"6ebb6d8a3fdf","open (measurement, not a defect) \n"],"out":[34,"6ebb6d8a3fdf","open (measurement, not a defect) \n"],"alone":{"ms":0.258}}
+{"line":38,"hop":0,"pass":37,"at":473.05,"status":"0","$status":"open (measurement, not a defect) "}
+{"line":13,"hop":1,"pass":93,"at":474.36,"ms":0.35,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-030.md","status":"0","alone":{"ms":0.298}}
+{"line":13,"hop":2,"pass":93,"at":474.54,"ms":0.55,"command":"head -n 1","status":"0","alone":{"ms":0.237}}
+{"line":39,"hop":0,"pass":37,"at":475.69,"status":"0","$priority":""}
+{"line":40,"hop":1,"pass":37,"at":477.12,"command":"printf %s 'open (measurement, not a defect) '","status":"0","out":[33,"f44846118233","open (measurement, not a defect) "],"alone":{}}
+{"line":40,"hop":2,"pass":37,"at":477.3,"ms":0.37,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"0","in":[33,"f44846118233","open (measurement, not a defect) "],"alone":{"ms":0.306}}
+{"line":41,"hop":1,"pass":23,"at":479.07,"command":"printf '%s\\n%s' 'open (measurement, not a defect) ' ''","status":"0","out":[34,"6ebb6d8a3fdf","open (measurement, not a defect) \n"],"alone":{}}
+{"line":41,"hop":2,"pass":23,"at":479.37,"ms":0.32,"command":"grep -Eiq P0","status":"1","in":[34,"6ebb6d8a3fdf","open (measurement, not a defect) \n"],"alone":{"ms":0.297}}
+{"line":36,"hop":0,"pass":38,"at":480.24,"status":"0","$gap":"gaps/GAP-041.md"}
+{"line":13,"hop":1,"pass":94,"at":481.78,"ms":0.3,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-041.md","status":"0","alone":{"ms":0.329}}
+{"line":13,"hop":2,"pass":94,"at":481.87,"ms":0.51,"command":"head -n 1","status":"0","alone":{"ms":0.242}}
+{"line":38,"hop":0,"pass":38,"at":483.01,"status":"0","$status":""}
+{"line":13,"hop":1,"pass":95,"at":484.56,"ms":0.32,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-041.md","status":"0","alone":{"ms":0.288}}
+{"line":13,"hop":2,"pass":95,"at":484.62,"ms":0.56,"command":"head -n 1","status":"0","alone":{"ms":0.226}}
+{"line":39,"hop":0,"pass":38,"at":485.81,"status":"0","$priority":""}
+{"line":40,"hop":1,"pass":38,"at":487.06,"command":"printf %s ''","status":"0","alone":{}}
+{"line":40,"hop":2,"pass":38,"at":487.19,"ms":0.34,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"1","alone":{"ms":0.293}}
+{"line":36,"hop":0,"pass":39,"at":488.12,"status":"0","$gap":"gaps/GAP-043.md"}
+{"line":13,"hop":1,"pass":96,"at":489.45,"ms":0.38,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-043.md","status":"0","alone":{"ms":0.311}}
+{"line":13,"hop":2,"pass":96,"at":489.77,"ms":0.41,"command":"head -n 1","status":"0","alone":{"ms":0.252}}
+{"line":38,"hop":0,"pass":39,"at":490.79,"status":"0","$status":""}
+{"line":13,"hop":1,"pass":97,"at":492.27,"ms":0.34,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-043.md","status":"0","alone":{"ms":0.302}}
+{"line":13,"hop":2,"pass":97,"at":492.51,"ms":0.45,"command":"head -n 1","status":"0","alone":{"ms":0.248}}
+{"line":39,"hop":0,"pass":39,"at":493.63,"status":"0","$priority":""}
+{"line":40,"hop":1,"pass":39,"at":495.3,"command":"printf %s ''","status":"0","alone":{}}
+{"line":40,"hop":2,"pass":39,"at":495.61,"ms":0.32,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"1","alone":{"ms":0.302}}
+{"line":36,"hop":0,"pass":40,"at":496.57,"status":"0","$gap":"gaps/GAP-044.md"}
+{"line":13,"hop":1,"pass":98,"at":497.95,"ms":0.32,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-044.md","status":"0","alone":{"ms":0.307}}
+{"line":13,"hop":2,"pass":98,"at":498.19,"ms":0.48,"command":"head -n 1","status":"0","alone":{"ms":0.259}}
+{"line":38,"hop":0,"pass":40,"at":499.33,"status":"0","$status":""}
+{"line":13,"hop":1,"pass":99,"at":500.75,"ms":0.39,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-044.md","status":"0","alone":{"ms":0.298}}
+{"line":13,"hop":2,"pass":99,"at":500.98,"ms":0.5,"command":"head -n 1","status":"0","alone":{"ms":0.236}}
+{"line":39,"hop":0,"pass":40,"at":502.2,"status":"0","$priority":""}
+{"line":40,"hop":1,"pass":40,"at":503.61,"command":"printf %s ''","status":"0","alone":{}}
+{"line":40,"hop":2,"pass":40,"at":503.75,"ms":0.34,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"1","alone":{"ms":0.297}}
+{"line":36,"hop":0,"pass":41,"at":504.73,"status":"0","$gap":"gaps/GAP-047.md"}
+{"line":13,"hop":1,"pass":100,"at":506.3,"ms":0.39,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-047.md","status":"0","alone":{"ms":0.299}}
+{"line":13,"hop":2,"pass":100,"at":506.53,"ms":0.47,"command":"head -n 1","status":"0","alone":{"ms":0.258}}
+{"line":38,"hop":0,"pass":41,"at":507.62,"status":"0","$status":""}
+{"line":13,"hop":1,"pass":101,"at":509.12,"ms":0.41,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-047.md","status":"0","alone":{"ms":0.287}}
+{"line":13,"hop":2,"pass":101,"at":509.27,"ms":0.6,"command":"head -n 1","status":"0","alone":{"ms":0.243}}
+{"line":39,"hop":0,"pass":41,"at":510.65,"status":"0","$priority":""}
+{"line":40,"hop":1,"pass":41,"at":512.12,"command":"printf %s ''","status":"0","alone":{}}
+{"line":40,"hop":2,"pass":41,"at":512.4,"ms":0.33,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"1","alone":{"ms":0.288}}
+{"line":36,"hop":0,"pass":42,"at":513.34,"status":"0","$gap":"gaps/GAP-048.md"}
+{"line":13,"hop":1,"pass":102,"at":514.82,"ms":0.45,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-048.md","status":"0","out":[6,"964cac09429d","open \n"],"alone":{"ms":0.323}}
+{"line":13,"hop":2,"pass":102,"at":515.38,"ms":0.32,"command":"head -n 1","status":"0","in":[6,"964cac09429d","open \n"],"out":[6,"964cac09429d","open \n"],"alone":{"ms":0.262}}
+{"line":38,"hop":0,"pass":42,"at":517.46,"status":"0","$status":"open "}
+{"line":13,"hop":1,"pass":103,"at":519.17,"ms":0.36,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-048.md","status":"0","alone":{"ms":0.294}}
+{"line":13,"hop":2,"pass":103,"at":519.25,"ms":0.64,"command":"head -n 1","status":"0","alone":{"ms":0.224}}
+{"line":39,"hop":0,"pass":42,"at":520.55,"status":"0","$priority":""}
+{"line":40,"hop":1,"pass":42,"at":521.89,"command":"printf %s 'open '","status":"0","out":[5,"a470b3b91a3c","open "],"alone":{}}
+{"line":40,"hop":2,"pass":42,"at":522.3,"ms":0.28,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"0","in":[5,"a470b3b91a3c","open "],"alone":{"ms":0.3}}
+{"line":41,"hop":1,"pass":24,"at":523.98,"command":"printf '%s\\n%s' 'open ' ''","status":"0","out":[6,"964cac09429d","open \n"],"alone":{}}
+{"line":41,"hop":2,"pass":24,"at":524.37,"ms":0.4,"command":"grep -Eiq P0","status":"1","in":[6,"964cac09429d","open \n"],"alone":{"ms":0.289}}
+{"line":36,"hop":0,"pass":43,"at":525.36,"status":"0","$gap":"gaps/GAP-050.md"}
+{"line":13,"hop":1,"pass":104,"at":526.93,"ms":0.36,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-050.md","status":"0","out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.309}}
+{"line":13,"hop":2,"pass":104,"at":527.15,"ms":0.45,"command":"head -n 1","status":"0","in":[6,"f05b760921f6","OPEN \n"],"out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.269}}
+{"line":38,"hop":0,"pass":43,"at":528.26,"status":"0","$status":"OPEN "}
+{"line":13,"hop":2,"pass":105,"at":529.86,"ms":0.98,"command":"head -n 1","status":"0","in":[4,"7b1151924ce6","P0 \n"],"out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.263}}
+{"line":13,"hop":1,"pass":105,"at":529.93,"ms":0.36,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-050.md","status":"0","out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.33}}
+{"line":39,"hop":0,"pass":43,"at":531.7,"status":"0","$priority":"P0 "}
+{"line":40,"hop":1,"pass":43,"at":533.41,"command":"printf %s 'OPEN '","status":"0","out":[5,"dcef7f87b401","OPEN "],"alone":{}}
+{"line":40,"hop":2,"pass":43,"at":533.7,"ms":0.43,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"0","in":[5,"dcef7f87b401","OPEN "],"alone":{"ms":0.311}}
+{"line":41,"hop":1,"pass":25,"at":535.5,"command":"printf '%s\\n%s' 'OPEN ' 'P0 '","status":"0","out":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{}}
+{"line":41,"hop":2,"pass":25,"at":536.05,"ms":0.27,"command":"grep -Eiq P0","status":"0","in":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{"ms":0.309}}
+{"line":13,"hop":1,"pass":106,"at":538.02,"ms":0.36,"command":"sed -n 's/^|[[:space:]]*title[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-050.md","status":"0","out":[65,"6fa3fa5fcd51","GAP-050 — explicit realization evidence "],"alone":{"ms":0.337}}
+{"line":13,"hop":2,"pass":106,"at":538.25,"ms":0.33,"command":"head -n 1","status":"0","in":[65,"6fa3fa5fcd51","GAP-050 — explicit realization evidence "],"out":[65,"6fa3fa5fcd51","GAP-050 — explicit realization evidence "],"alone":{"ms":0.252}}
+{"line":44,"hop":1,"pass":19,"at":539.78,"ms":0.23,"command":"basename gaps/GAP-050.md .md","status":"0","out":[8,"223efe088f6a","GAP-050\n"],"alone":{"ms":0.262}}
+{"line":46,"hop":0,"pass":19,"at":540.57,"status":"0","$p0_count":"1","$title":"GAP-050 — explicit realization evidence uses shared CWD state ","$id":"GAP-050","$p0_list":"\n- GAP-050: GAP-050 — explicit realization evidence uses shared CWD state "}
+{"line":36,"hop":0,"pass":44,"at":541.01,"status":"0","$gap":"gaps/GAP-051.md"}
+{"line":13,"hop":1,"pass":107,"at":542.73,"ms":0.37,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-051.md","status":"0","alone":{"ms":0.314}}
+{"line":13,"hop":2,"pass":107,"at":542.8,"ms":0.61,"command":"head -n 1","status":"0","alone":{"ms":0.25}}
+{"line":38,"hop":0,"pass":44,"at":544.0,"status":"0","$status":""}
+{"line":13,"hop":1,"pass":108,"at":545.52,"ms":0.36,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-051.md","status":"0","alone":{"ms":0.303}}
+{"line":13,"hop":2,"pass":108,"at":545.71,"ms":0.55,"command":"head -n 1","status":"0","alone":{"ms":0.236}}
+{"line":39,"hop":0,"pass":44,"at":546.89,"status":"0","$priority":""}
+{"line":40,"hop":1,"pass":44,"at":548.22,"command":"printf %s ''","status":"0","alone":{}}
+{"line":40,"hop":2,"pass":44,"at":548.49,"ms":1.28,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"1","alone":{"ms":0.283}}
+{"line":36,"hop":0,"pass":45,"at":550.42,"status":"0","$gap":"gaps/GAP-052.md"}
+{"line":13,"hop":1,"pass":109,"at":552.09,"ms":0.38,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-052.md","status":"0","alone":{"ms":0.299}}
+{"line":13,"hop":2,"pass":109,"at":552.28,"ms":0.57,"command":"head -n 1","status":"0","alone":{"ms":0.236}}
+{"line":38,"hop":0,"pass":45,"at":553.48,"status":"0","$status":""}
+{"line":13,"hop":1,"pass":110,"at":554.99,"ms":0.32,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-052.md","status":"0","alone":{"ms":0.306}}
+{"line":13,"hop":2,"pass":110,"at":555.04,"ms":0.59,"command":"head -n 1","status":"0","alone":{"ms":0.257}}
+{"line":39,"hop":0,"pass":45,"at":556.3,"status":"0","$priority":""}
+{"line":40,"hop":1,"pass":45,"at":557.84,"command":"printf %s ''","status":"0","alone":{}}
+{"line":40,"hop":2,"pass":45,"at":558.05,"ms":0.34,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"1","alone":{"ms":0.301}}
+{"line":36,"hop":0,"pass":46,"at":559.05,"status":"0","$gap":"gaps/GAP-053.md"}
+{"line":13,"hop":1,"pass":111,"at":560.5,"ms":0.34,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-053.md","status":"0","alone":{"ms":0.32}}
+{"line":13,"hop":2,"pass":111,"at":560.73,"ms":0.44,"command":"head -n 1","status":"0","alone":{"ms":0.253}}
+{"line":38,"hop":0,"pass":46,"at":561.81,"status":"0","$status":""}
+{"line":13,"hop":1,"pass":112,"at":563.32,"ms":0.36,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-053.md","status":"0","alone":{"ms":0.299}}
+{"line":13,"hop":2,"pass":112,"at":563.55,"ms":0.57,"command":"head -n 1","status":"0","alone":{"ms":0.237}}
+{"line":39,"hop":0,"pass":46,"at":564.73,"status":"0","$priority":""}
+{"line":40,"hop":1,"pass":46,"at":566.29,"command":"printf %s ''","status":"0","alone":{}}
+{"line":40,"hop":2,"pass":46,"at":566.54,"ms":0.35,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"1","alone":{"ms":0.301}}
+{"line":36,"hop":0,"pass":47,"at":567.49,"status":"0","$gap":"gaps/GAP-079.md"}
+{"line":13,"hop":1,"pass":113,"at":569.08,"ms":0.44,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-079.md","status":"0","out":[12,"0e904086256d","SUPERSEDED \n"],"alone":{"ms":0.336}}
+{"line":13,"hop":2,"pass":113,"at":569.39,"ms":0.55,"command":"head -n 1","status":"0","in":[12,"0e904086256d","SUPERSEDED \n"],"out":[12,"0e904086256d","SUPERSEDED \n"],"alone":{"ms":0.253}}
+{"line":38,"hop":0,"pass":47,"at":570.69,"status":"0","$status":"SUPERSEDED "}
+{"line":13,"hop":1,"pass":114,"at":572.01,"ms":0.33,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-079.md","status":"0","alone":{"ms":0.29}}
+{"line":13,"hop":2,"pass":114,"at":572.24,"ms":0.39,"command":"head -n 1","status":"0","alone":{"ms":0.234}}
+{"line":39,"hop":0,"pass":47,"at":573.28,"status":"0","$priority":""}
+{"line":40,"hop":1,"pass":47,"at":574.55,"command":"printf %s 'SUPERSEDED '","status":"0","out":[11,"f9be2e7367fc","SUPERSEDED "],"alone":{}}
+{"line":40,"hop":2,"pass":47,"at":574.92,"ms":0.3,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"1","in":[11,"f9be2e7367fc","SUPERSEDED "],"alone":{"ms":0.309}}
+{"line":36,"hop":0,"pass":48,"at":575.82,"status":"0","$gap":"gaps/GAP-092.md"}
+{"line":13,"hop":1,"pass":115,"at":577.4,"ms":0.44,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-092.md","status":"0","out":[21,"bac3ed101433","REOPENED 2026-08-10 \n"],"alone":{"ms":0.357}}
+{"line":13,"hop":2,"pass":115,"at":577.5,"ms":0.68,"command":"head -n 1","status":"0","in":[21,"bac3ed101433","REOPENED 2026-08-10 \n"],"out":[21,"bac3ed101433","REOPENED 2026-08-10 \n"],"alone":{"ms":0.265}}
+{"line":38,"hop":0,"pass":48,"at":579.16,"status":"0","$status":"REOPENED 2026-08-10 "}
+{"line":13,"hop":1,"pass":116,"at":580.67,"ms":0.4,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-092.md","status":"0","out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.352}}
+{"line":13,"hop":2,"pass":116,"at":580.93,"ms":0.33,"command":"head -n 1","status":"0","in":[4,"7b1151924ce6","P0 \n"],"out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.269}}
+{"line":39,"hop":0,"pass":48,"at":583.11,"status":"0","$priority":"P0 "}
+{"line":40,"hop":1,"pass":48,"at":584.63,"command":"printf %s 'REOPENED 2026-08-10 '","status":"0","out":[20,"7ee9881b0565","REOPENED 2026-08-10 "],"alone":{}}
+{"line":40,"hop":2,"pass":48,"at":584.92,"ms":0.4,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"0","in":[20,"7ee9881b0565","REOPENED 2026-08-10 "],"alone":{"ms":0.345}}
+{"line":41,"hop":1,"pass":26,"at":587.01,"command":"printf '%s\\n%s' 'REOPENED 2026-08-10 ' 'P0 '","status":"0","out":[24,"a1020a602077","REOPENED 2026-08-10 \nP0 "],"alone":{}}
+{"line":41,"hop":2,"pass":26,"at":587.06,"ms":0.38,"command":"grep -Eiq P0","status":"0","in":[24,"a1020a602077","REOPENED 2026-08-10 \nP0 "],"alone":{"ms":0.297}}
+{"line":13,"hop":1,"pass":117,"at":589.11,"ms":0.41,"command":"sed -n 's/^|[[:space:]]*title[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-092.md","status":"0","out":[66,"e4459e67ce47","GAP-092 — delimiter faces still survive "],"alone":{"ms":0.352}}
+{"line":13,"hop":2,"pass":117,"at":589.34,"ms":0.35,"command":"head -n 1","status":"0","in":[66,"e4459e67ce47","GAP-092 — delimiter faces still survive "],"out":[66,"e4459e67ce47","GAP-092 — delimiter faces still survive "],"alone":{"ms":0.26}}
+{"line":44,"hop":1,"pass":20,"at":591.1,"ms":0.27,"command":"basename gaps/GAP-092.md .md","status":"0","out":[8,"f8505c7a148e","GAP-092\n"],"alone":{"ms":0.252}}
+{"line":46,"hop":0,"pass":20,"at":592.01,"status":"0","$p0_count":"2","$title":"GAP-092 — delimiter faces still survive as semantic call shape ","$id":"GAP-092","$p0_list":"\n- GAP-050: GAP-050 — explicit realization evidence uses shared CWD state \n- GAP-092: GAP-092 — delimiter faces still su"}
+{"line":36,"hop":0,"pass":49,"at":592.46,"status":"0","$gap":"gaps/GAP-098.md"}
+{"line":13,"hop":1,"pass":118,"at":593.98,"ms":0.37,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-098.md","status":"0","out":[55,"6e916fa3693e","OPEN — CONFIRMED from a second direction"],"alone":{"ms":0.331}}
+{"line":13,"hop":2,"pass":118,"at":594.23,"ms":0.49,"command":"head -n 1","status":"0","in":[55,"6e916fa3693e","OPEN — CONFIRMED from a second direction"],"out":[55,"6e916fa3693e","OPEN — CONFIRMED from a second direction"],"alone":{"ms":0.261}}
+{"line":38,"hop":0,"pass":49,"at":595.37,"status":"0","$status":"OPEN — CONFIRMED from a second direction 2026-08-09 "}
+{"line":13,"hop":1,"pass":119,"at":597.63,"ms":0.39,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-098.md","status":"0","alone":{"ms":0.3}}
+{"line":13,"hop":2,"pass":119,"at":597.83,"ms":0.48,"command":"head -n 1","status":"0","alone":{"ms":0.247}}
+{"line":39,"hop":0,"pass":49,"at":598.98,"status":"0","$priority":""}
+{"line":40,"hop":1,"pass":49,"at":600.5,"command":"printf %s 'OPEN — CONFIRMED from a second direction 2026-08-09 '","status":"0","out":[54,"37c1f123a3b1","OPEN — CONFIRMED from a second direction"],"alone":{}}
+{"line":40,"hop":2,"pass":49,"at":600.59,"ms":0.4,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"0","in":[54,"37c1f123a3b1","OPEN — CONFIRMED from a second direction"],"alone":{"ms":0.31}}
+{"line":41,"hop":1,"pass":27,"at":602.38,"command":"printf '%s\\n%s' 'OPEN — CONFIRMED from a second direction 2026-08-09 ' ''","status":"0","out":[55,"6e916fa3693e","OPEN — CONFIRMED from a second direction"],"alone":{}}
+{"line":41,"hop":2,"pass":27,"at":602.67,"ms":0.34,"command":"grep -Eiq P0","status":"1","in":[55,"6e916fa3693e","OPEN — CONFIRMED from a second direction"],"alone":{"ms":0.289}}
+{"line":36,"hop":0,"pass":50,"at":603.56,"status":"0","$gap":"gaps/GAP-105.md"}
+{"line":13,"hop":1,"pass":120,"at":605.03,"ms":0.39,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-105.md","status":"0","out":[68,"3965589b7a25","OPEN — the generated lexer route execute"],"alone":{"ms":0.336}}
+{"line":13,"hop":2,"pass":120,"at":605.09,"ms":0.33,"command":"head -n 1","status":"0","in":[68,"3965589b7a25","OPEN — the generated lexer route execute"],"out":[68,"3965589b7a25","OPEN — the generated lexer route execute"],"alone":{"ms":0.265}}
+{"line":38,"hop":0,"pass":50,"at":606.19,"status":"0","$status":"OPEN — the generated lexer route executes; canonical lexical and "}
+{"line":13,"hop":1,"pass":121,"at":607.75,"ms":0.53,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-105.md","status":"0","alone":{"ms":0.297}}
+{"line":13,"hop":2,"pass":121,"at":607.88,"ms":0.92,"command":"head -n 1","status":"0","alone":{"ms":0.244}}
+{"line":39,"hop":0,"pass":50,"at":609.53,"status":"0","$priority":""}
+{"line":40,"hop":1,"pass":50,"at":611.09,"command":"printf %s 'OPEN — the generated lexer route executes; canonical lexical and '","status":"0","out":[67,"f4fde844c711","OPEN — the generated lexer route execute"],"alone":{}}
+{"line":40,"hop":2,"pass":50,"at":611.16,"ms":0.36,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"0","in":[67,"f4fde844c711","OPEN — the generated lexer route execute"],"alone":{"ms":0.311}}
+{"line":41,"hop":1,"pass":28,"at":613.04,"command":"printf '%s\\n%s' 'OPEN — the generated lexer route executes; canonical lexical and ' ''","status":"0","out":[68,"3965589b7a25","OPEN — the generated lexer route execute"],"alone":{}}
+{"line":41,"hop":2,"pass":28,"at":613.4,"ms":0.34,"command":"grep -Eiq P0","status":"1","in":[68,"3965589b7a25","OPEN — the generated lexer route execute"],"alone":{"ms":0.291}}
+{"line":36,"hop":0,"pass":51,"at":614.35,"status":"0","$gap":"gaps/GAP-107.md"}
+{"line":13,"hop":1,"pass":122,"at":615.78,"ms":0.38,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-107.md","status":"0","out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.339}}
+{"line":13,"hop":2,"pass":122,"at":616.05,"ms":0.28,"command":"head -n 1","status":"0","in":[6,"f05b760921f6","OPEN \n"],"out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.253}}
+{"line":38,"hop":0,"pass":51,"at":617.12,"status":"0","$status":"OPEN "}
+{"line":13,"hop":1,"pass":123,"at":618.77,"ms":0.35,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-107.md","status":"0","out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.33}}
+{"line":13,"hop":2,"pass":123,"at":618.98,"ms":0.39,"command":"head -n 1","status":"0","in":[4,"7b1151924ce6","P0 \n"],"out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.274}}
+{"line":39,"hop":0,"pass":51,"at":620.09,"status":"0","$priority":"P0 "}
+{"line":40,"hop":1,"pass":51,"at":621.35,"command":"printf %s 'OPEN '","status":"0","out":[5,"dcef7f87b401","OPEN "],"alone":{}}
+{"line":40,"hop":2,"pass":51,"at":621.69,"ms":0.33,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"0","in":[5,"dcef7f87b401","OPEN "],"alone":{"ms":0.321}}
+{"line":41,"hop":1,"pass":29,"at":623.59,"command":"printf '%s\\n%s' 'OPEN ' 'P0 '","status":"0","out":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{}}
+{"line":41,"hop":2,"pass":29,"at":623.96,"ms":0.32,"command":"grep -Eiq P0","status":"0","in":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{"ms":0.298}}
+{"line":13,"hop":1,"pass":124,"at":626.32,"ms":0.42,"command":"sed -n 's/^|[[:space:]]*title[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-107.md","status":"0","out":[77,"9916745693d4","GAP-107 — canonical compiler source lack"],"alone":{"ms":0.336}}
+{"line":13,"hop":2,"pass":124,"at":626.45,"ms":0.41,"command":"head -n 1","status":"0","in":[77,"9916745693d4","GAP-107 — canonical compiler source lack"],"out":[77,"9916745693d4","GAP-107 — canonical compiler source lack"],"alone":{"ms":0.263}}
+{"line":44,"hop":1,"pass":21,"at":628.21,"ms":0.25,"command":"basename gaps/GAP-107.md .md","status":"0","out":[8,"ff72566cefaf","GAP-107\n"],"alone":{"ms":0.266}}
+{"line":46,"hop":0,"pass":21,"at":629.15,"status":"0","$p0_count":"3","$title":"GAP-107 — canonical compiler source lacks a graph-owned export projection ","$id":"GAP-107","$p0_list":"\n- GAP-050: GAP-050 — explicit realization evidence uses shared CWD state \n- GAP-092: GAP-092 — delimiter faces still su"}
+{"line":36,"hop":0,"pass":52,"at":629.68,"status":"0","$gap":"gaps/GAP-111.md"}
+{"line":13,"hop":1,"pass":125,"at":631.34,"ms":0.41,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-111.md","status":"0","out":[191,"6d6da5b99ead","PARTIAL (2026-08-20) — sema admits canon"],"alone":{"ms":0.349}}
+{"line":13,"hop":2,"pass":125,"at":631.6,"ms":0.52,"command":"head -n 1","status":"0","in":[191,"6d6da5b99ead","PARTIAL (2026-08-20) — sema admits canon"],"out":[191,"6d6da5b99ead","PARTIAL (2026-08-20) — sema admits canon"],"alone":{"ms":0.254}}
+{"line":38,"hop":0,"pass":52,"at":632.94,"status":"0","$status":"PARTIAL (2026-08-20) — sema admits canonical `xs:map(f)` via foreign-home subject-first resolution (`gate/gap-111-subjec"}
+{"line":13,"hop":1,"pass":126,"at":634.73,"ms":0.38,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-111.md","status":"0","alone":{"ms":0.312}}
+{"line":13,"hop":2,"pass":126,"at":634.82,"ms":0.69,"command":"head -n 1","status":"0","alone":{"ms":0.26}}
+{"line":39,"hop":0,"pass":52,"at":636.28,"status":"0","$priority":""}
+{"line":40,"hop":1,"pass":52,"at":637.82,"command":"printf %s 'PARTIAL (2026-08-20) — sema admits canonical `xs:map(f)` via foreign-home subject-first resolution (`gate/gap","status":"0","out":[190,"f969e9b2ef98","PARTIAL (2026-08-20) — sema admits canon"],"alone":{}}
+{"line":40,"hop":2,"pass":52,"at":638.09,"ms":0.41,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"1","in":[190,"f969e9b2ef98","PARTIAL (2026-08-20) — sema admits canon"],"alone":{"ms":0.313}}
+{"line":36,"hop":0,"pass":53,"at":639.2,"status":"0","$gap":"gaps/GAP-118.md"}
+{"line":13,"hop":2,"pass":127,"at":640.95,"ms":0.53,"command":"head -n 1","status":"0","in":[8,"52b246bf250f","CLOSED \n"],"out":[8,"52b246bf250f","CLOSED \n"],"alone":{"ms":0.265}}
+{"line":13,"hop":1,"pass":127,"at":641.03,"ms":0.39,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-118.md","status":"0","out":[8,"52b246bf250f","CLOSED \n"],"alone":{"ms":0.342}}
+{"line":38,"hop":0,"pass":53,"at":642.56,"status":"0","$status":"CLOSED "}
+{"line":13,"hop":1,"pass":128,"at":644.02,"ms":0.8,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-118.md","status":"0","out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.335}}
+{"line":13,"hop":2,"pass":128,"at":644.73,"ms":0.67,"command":"head -n 1","status":"0","in":[4,"7b1151924ce6","P0 \n"],"out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.262}}
+{"line":39,"hop":0,"pass":53,"at":646.3,"status":"0","$priority":"P0 "}
+{"line":40,"hop":1,"pass":53,"at":647.86,"command":"printf %s 'CLOSED '","status":"0","out":[7,"d95df14eb986","CLOSED "],"alone":{}}
+{"line":40,"hop":2,"pass":53,"at":648.14,"ms":0.37,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"1","in":[7,"d95df14eb986","CLOSED "],"alone":{"ms":0.306}}
+{"line":36,"hop":0,"pass":54,"at":650.43,"status":"0","$gap":"gaps/GAP-119.md"}
+{"line":13,"hop":2,"pass":129,"at":652.18,"ms":1.74,"command":"head -n 1","status":"0","in":[6,"f05b760921f6","OPEN \n"],"out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.267}}
+{"line":13,"hop":1,"pass":129,"at":653.3,"ms":0.61,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-119.md","status":"0","out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.343}}
+{"line":38,"hop":0,"pass":54,"at":654.92,"status":"0","$status":"OPEN "}
+{"line":13,"hop":1,"pass":130,"at":656.52,"ms":0.37,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-119.md","status":"0","out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.334}}
+{"line":13,"hop":2,"pass":130,"at":656.61,"ms":0.32,"command":"head -n 1","status":"0","in":[4,"7b1151924ce6","P0 \n"],"out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.278}}
+{"line":39,"hop":0,"pass":54,"at":657.72,"status":"0","$priority":"P0 "}
+{"line":40,"hop":1,"pass":54,"at":659.37,"command":"printf %s 'OPEN '","status":"0","out":[5,"dcef7f87b401","OPEN "],"alone":{}}
+{"line":40,"hop":2,"pass":54,"at":659.59,"ms":0.45,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"0","in":[5,"dcef7f87b401","OPEN "],"alone":{"ms":0.318}}
+{"line":41,"hop":1,"pass":30,"at":661.7,"command":"printf '%s\\n%s' 'OPEN ' 'P0 '","status":"0","out":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{}}
+{"line":41,"hop":2,"pass":30,"at":661.97,"ms":0.33,"command":"grep -Eiq P0","status":"0","in":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{"ms":0.291}}
+{"line":13,"hop":1,"pass":131,"at":664.27,"ms":0.4,"command":"sed -n 's/^|[[:space:]]*title[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-119.md","status":"0","out":[75,"b8791296cc60","GAP-119 — Process execution lacks subjec"],"alone":{"ms":0.34}}
+{"line":13,"hop":2,"pass":131,"at":664.33,"ms":0.41,"command":"head -n 1","status":"0","in":[75,"b8791296cc60","GAP-119 — Process execution lacks subjec"],"out":[75,"b8791296cc60","GAP-119 — Process execution lacks subjec"],"alone":{"ms":0.261}}
+{"line":44,"hop":1,"pass":22,"at":666.1,"ms":0.24,"command":"basename gaps/GAP-119.md .md","status":"0","out":[8,"f473c72e2a25","GAP-119\n"],"alone":{"ms":0.255}}
+{"line":46,"hop":0,"pass":22,"at":667.01,"status":"0","$p0_count":"4","$title":"GAP-119 — Process execution lacks subject and world semantic vocabulary ","$id":"GAP-119","$p0_list":"\n- GAP-050: GAP-050 — explicit realization evidence uses shared CWD state \n- GAP-092: GAP-092 — delimiter faces still su"}
+{"line":36,"hop":0,"pass":55,"at":667.57,"status":"0","$gap":"gaps/GAP-121.md"}
+{"line":13,"hop":1,"pass":132,"at":669.34,"ms":0.54,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-121.md","status":"0","out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.345}}
+{"line":13,"hop":2,"pass":132,"at":669.4,"ms":0.45,"command":"head -n 1","status":"0","in":[6,"f05b760921f6","OPEN \n"],"out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.262}}
+{"line":38,"hop":0,"pass":55,"at":670.67,"status":"0","$status":"OPEN "}
+{"line":13,"hop":1,"pass":133,"at":672.17,"ms":0.43,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-121.md","status":"0","out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.338}}
+{"line":13,"hop":2,"pass":133,"at":672.38,"ms":0.33,"command":"head -n 1","status":"0","in":[4,"7b1151924ce6","P0 \n"],"out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.273}}
+{"line":39,"hop":0,"pass":55,"at":673.56,"status":"0","$priority":"P0 "}
+{"line":40,"hop":1,"pass":55,"at":675.29,"command":"printf %s 'OPEN '","status":"0","out":[5,"dcef7f87b401","OPEN "],"alone":{}}
+{"line":40,"hop":2,"pass":55,"at":675.7,"ms":0.8,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"0","in":[5,"dcef7f87b401","OPEN "],"alone":{"ms":0.339}}
+{"line":41,"hop":1,"pass":31,"at":678.06,"command":"printf '%s\\n%s' 'OPEN ' 'P0 '","status":"0","out":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{}}
+{"line":41,"hop":2,"pass":31,"at":679.22,"ms":0.28,"command":"grep -Eiq P0","status":"0","in":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{"ms":0.286}}
+{"line":13,"hop":1,"pass":134,"at":681.21,"ms":0.38,"command":"sed -n 's/^|[[:space:]]*title[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-121.md","status":"0","out":[76,"1723aa9d21b3","GAP-121 — Native module initialization b"],"alone":{"ms":0.344}}
+{"line":13,"hop":2,"pass":134,"at":681.46,"ms":0.38,"command":"head -n 1","status":"0","in":[76,"1723aa9d21b3","GAP-121 — Native module initialization b"],"out":[76,"1723aa9d21b3","GAP-121 — Native module initialization b"],"alone":{"ms":0.256}}
+{"line":44,"hop":1,"pass":23,"at":683.07,"ms":0.25,"command":"basename gaps/GAP-121.md .md","status":"0","out":[8,"55009f6ee6d8","GAP-121\n"],"alone":{"ms":0.263}}
+{"line":46,"hop":0,"pass":23,"at":683.99,"status":"0","$p0_count":"5","$title":"GAP-121 — Native module initialization blocks real Idol compiler modules ","$id":"GAP-121","$p0_list":"\n- GAP-050: GAP-050 — explicit realization evidence uses shared CWD state \n- GAP-092: GAP-092 — delimiter faces still su"}
+{"line":36,"hop":0,"pass":56,"at":684.47,"status":"0","$gap":"gaps/GAP-123.md"}
+{"line":13,"hop":1,"pass":135,"at":686.27,"ms":0.44,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-123.md","status":"0","out":[8,"52b246bf250f","CLOSED \n"],"alone":{"ms":0.317}}
+{"line":13,"hop":2,"pass":135,"at":686.53,"ms":0.49,"command":"head -n 1","status":"0","in":[8,"52b246bf250f","CLOSED \n"],"out":[8,"52b246bf250f","CLOSED \n"],"alone":{"ms":0.253}}
+{"line":38,"hop":0,"pass":56,"at":687.88,"status":"0","$status":"CLOSED "}
+{"line":13,"hop":1,"pass":136,"at":689.6,"ms":0.43,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-123.md","status":"0","out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.322}}
+{"line":13,"hop":2,"pass":136,"at":689.78,"ms":0.3,"command":"head -n 1","status":"0","in":[4,"7b1151924ce6","P0 \n"],"out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.254}}
+{"line":39,"hop":0,"pass":56,"at":690.93,"status":"0","$priority":"P0 "}
+{"line":40,"hop":1,"pass":56,"at":692.5,"command":"printf %s 'CLOSED '","status":"0","out":[7,"d95df14eb986","CLOSED "],"alone":{}}
+{"line":40,"hop":2,"pass":56,"at":693.87,"ms":0.32,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"1","in":[7,"d95df14eb986","CLOSED "],"alone":{"ms":0.299}}
+{"line":36,"hop":0,"pass":57,"at":694.88,"status":"0","$gap":"gaps/GAP-124.md"}
+{"line":13,"hop":1,"pass":137,"at":696.57,"ms":0.45,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-124.md","status":"0","out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.347}}
+{"line":13,"hop":2,"pass":137,"at":696.81,"ms":0.3,"command":"head -n 1","status":"0","in":[6,"f05b760921f6","OPEN \n"],"out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.256}}
+{"line":38,"hop":0,"pass":57,"at":698.05,"status":"0","$status":"OPEN "}
+{"line":13,"hop":2,"pass":138,"at":700.05,"ms":0.54,"command":"head -n 1","status":"0","in":[4,"7b1151924ce6","P0 \n"],"out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.272}}
+{"line":13,"hop":1,"pass":138,"at":700.13,"ms":0.4,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-124.md","status":"0","out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.327}}
+{"line":39,"hop":0,"pass":57,"at":701.46,"status":"0","$priority":"P0 "}
+{"line":40,"hop":1,"pass":57,"at":703.03,"command":"printf %s 'OPEN '","status":"0","out":[5,"dcef7f87b401","OPEN "],"alone":{}}
+{"line":40,"hop":2,"pass":57,"at":703.42,"ms":0.38,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"0","in":[5,"dcef7f87b401","OPEN "],"alone":{"ms":0.314}}
+{"line":41,"hop":1,"pass":32,"at":705.52,"command":"printf '%s\\n%s' 'OPEN ' 'P0 '","status":"0","out":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{}}
+{"line":41,"hop":2,"pass":32,"at":705.73,"ms":0.39,"command":"grep -Eiq P0","status":"0","in":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{"ms":0.308}}
+{"line":13,"hop":1,"pass":139,"at":707.79,"ms":0.49,"command":"sed -n 's/^|[[:space:]]*title[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-124.md","status":"0","out":[87,"f4f4a72511cb","GAP-124 — Graph world, subject, vocabula"],"alone":{"ms":0.344}}
+{"line":13,"hop":2,"pass":139,"at":708.17,"ms":0.4,"command":"head -n 1","status":"0","in":[87,"f4f4a72511cb","GAP-124 — Graph world, subject, vocabula"],"out":[87,"f4f4a72511cb","GAP-124 — Graph world, subject, vocabula"],"alone":{"ms":0.276}}
+{"line":44,"hop":1,"pass":24,"at":709.9,"ms":0.26,"command":"basename gaps/GAP-124.md .md","status":"0","out":[8,"e0933c9976d8","GAP-124\n"],"alone":{"ms":0.246}}
+{"line":46,"hop":0,"pass":24,"at":710.8,"status":"0","$p0_count":"6","$title":"GAP-124 — Graph world, subject, vocabulary, sentinel and control canonicality gates ","$id":"GAP-124","$p0_list":"\n- GAP-050: GAP-050 — explicit realization evidence uses shared CWD state \n- GAP-092: GAP-092 — delimiter faces still su"}
+{"line":36,"hop":0,"pass":58,"at":711.29,"status":"0","$gap":"gaps/GAP-125.md"}
+{"line":13,"hop":1,"pass":140,"at":712.85,"ms":0.41,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-125.md","status":"0","out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.325}}
+{"line":13,"hop":2,"pass":140,"at":713.11,"ms":1.37,"command":"head -n 1","status":"0","in":[6,"f05b760921f6","OPEN \n"],"out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.258}}
+{"line":38,"hop":0,"pass":58,"at":715.3,"status":"0","$status":"OPEN "}
+{"line":13,"hop":1,"pass":141,"at":716.93,"ms":0.37,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-125.md","status":"0","out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.332}}
+{"line":13,"hop":2,"pass":141,"at":717.18,"ms":0.42,"command":"head -n 1","status":"0","in":[4,"7b1151924ce6","P0 \n"],"out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.253}}
+{"line":39,"hop":0,"pass":58,"at":718.33,"status":"0","$priority":"P0 "}
+{"line":40,"hop":1,"pass":58,"at":719.74,"command":"printf %s 'OPEN '","status":"0","out":[5,"dcef7f87b401","OPEN "],"alone":{}}
+{"line":40,"hop":2,"pass":58,"at":720.05,"ms":0.34,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"0","in":[5,"dcef7f87b401","OPEN "],"alone":{"ms":0.317}}
+{"line":41,"hop":1,"pass":33,"at":722.2,"command":"printf '%s\\n%s' 'OPEN ' 'P0 '","status":"0","out":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{}}
+{"line":41,"hop":2,"pass":33,"at":722.65,"ms":0.29,"command":"grep -Eiq P0","status":"0","in":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{"ms":0.304}}
+{"line":13,"hop":1,"pass":142,"at":725.23,"ms":0.69,"command":"sed -n 's/^|[[:space:]]*title[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-125.md","status":"0","out":[86,"5a1741327a10","GAP-125 — SH-07 passes a name census, no"],"alone":{"ms":0.337}}
+{"line":13,"hop":2,"pass":142,"at":725.3,"ms":0.55,"command":"head -n 1","status":"0","in":[86,"5a1741327a10","GAP-125 — SH-07 passes a name census, no"],"out":[86,"5a1741327a10","GAP-125 — SH-07 passes a name census, no"],"alone":{"ms":0.265}}
+{"line":44,"hop":1,"pass":25,"at":727.5,"ms":0.26,"command":"basename gaps/GAP-125.md .md","status":"0","out":[8,"94003e4960c0","GAP-125\n"],"alone":{"ms":0.268}}
+{"line":46,"hop":0,"pass":25,"at":728.37,"status":"0","$p0_count":"7","$title":"GAP-125 — SH-07 passes a name census, not the semantic graph required by WORLDGATE ","$id":"GAP-125","$p0_list":"\n- GAP-050: GAP-050 — explicit realization evidence uses shared CWD state \n- GAP-092: GAP-092 — delimiter faces still su"}
+{"line":36,"hop":0,"pass":59,"at":728.83,"status":"0","$gap":"gaps/GAP-126.md"}
+{"line":13,"hop":1,"pass":143,"at":730.38,"ms":0.42,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-126.md","status":"0","out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.331}}
+{"line":13,"hop":2,"pass":143,"at":730.58,"ms":0.31,"command":"head -n 1","status":"0","in":[6,"f05b760921f6","OPEN \n"],"out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.265}}
+{"line":38,"hop":0,"pass":59,"at":731.83,"status":"0","$status":"OPEN "}
+{"line":13,"hop":1,"pass":144,"at":733.75,"ms":0.48,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-126.md","status":"0","out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.336}}
+{"line":13,"hop":2,"pass":144,"at":733.91,"ms":0.31,"command":"head -n 1","status":"0","in":[4,"7b1151924ce6","P0 \n"],"out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.254}}
+{"line":39,"hop":0,"pass":59,"at":735.17,"status":"0","$priority":"P0 "}
+{"line":40,"hop":1,"pass":59,"at":736.57,"command":"printf %s 'OPEN '","status":"0","out":[5,"dcef7f87b401","OPEN "],"alone":{}}
+{"line":40,"hop":2,"pass":59,"at":736.94,"ms":0.37,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"0","in":[5,"dcef7f87b401","OPEN "],"alone":{"ms":0.314}}
+{"line":41,"hop":1,"pass":34,"at":739.04,"command":"printf '%s\\n%s' 'OPEN ' 'P0 '","status":"0","out":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{}}
+{"line":41,"hop":2,"pass":34,"at":739.35,"ms":0.36,"command":"grep -Eiq P0","status":"0","in":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{"ms":0.3}}
+{"line":13,"hop":1,"pass":145,"at":741.55,"ms":0.52,"command":"sed -n 's/^|[[:space:]]*title[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-126.md","status":"0","out":[68,"1aca502ab486","GAP-126 — Typed semantic facts cross a d"],"alone":{"ms":0.339}}
+{"line":13,"hop":2,"pass":145,"at":741.86,"ms":0.31,"command":"head -n 1","status":"0","in":[68,"1aca502ab486","GAP-126 — Typed semantic facts cross a d"],"out":[68,"1aca502ab486","GAP-126 — Typed semantic facts cross a d"],"alone":{"ms":0.261}}
+{"line":44,"hop":1,"pass":26,"at":743.56,"ms":0.26,"command":"basename gaps/GAP-126.md .md","status":"0","out":[8,"e43e8954d67d","GAP-126\n"],"alone":{"ms":0.274}}
+{"line":46,"hop":0,"pass":26,"at":744.42,"status":"0","$p0_count":"8","$title":"GAP-126 — Typed semantic facts cross a dynamic dispatch boundary ","$id":"GAP-126","$p0_list":"\n- GAP-050: GAP-050 — explicit realization evidence uses shared CWD state \n- GAP-092: GAP-092 — delimiter faces still su"}
+{"line":36,"hop":0,"pass":60,"at":744.86,"status":"0","$gap":"gaps/GAP-127.md"}
+{"line":13,"hop":1,"pass":146,"at":746.24,"ms":0.38,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-127.md","status":"0","out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.333}}
+{"line":13,"hop":2,"pass":146,"at":746.46,"ms":0.33,"command":"head -n 1","status":"0","in":[6,"f05b760921f6","OPEN \n"],"out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.259}}
+{"line":38,"hop":0,"pass":60,"at":747.57,"status":"0","$status":"OPEN "}
+{"line":13,"hop":1,"pass":147,"at":749.12,"ms":0.36,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-127.md","status":"0","out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.335}}
+{"line":13,"hop":2,"pass":147,"at":749.35,"ms":0.35,"command":"head -n 1","status":"0","in":[4,"7b1151924ce6","P0 \n"],"out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.257}}
+{"line":39,"hop":0,"pass":60,"at":750.5,"status":"0","$priority":"P0 "}
+{"line":40,"hop":1,"pass":60,"at":751.82,"command":"printf %s 'OPEN '","status":"0","out":[5,"dcef7f87b401","OPEN "],"alone":{}}
+{"line":40,"hop":2,"pass":60,"at":752.1,"ms":0.34,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"0","in":[5,"dcef7f87b401","OPEN "],"alone":{"ms":0.306}}
+{"line":41,"hop":1,"pass":35,"at":754.18,"command":"printf '%s\\n%s' 'OPEN ' 'P0 '","status":"0","out":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{}}
+{"line":41,"hop":2,"pass":35,"at":754.6,"ms":0.32,"command":"grep -Eiq P0","status":"0","in":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{"ms":0.303}}
+{"line":13,"hop":1,"pass":148,"at":756.47,"ms":0.4,"command":"sed -n 's/^|[[:space:]]*title[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-127.md","status":"0","out":[100,"37b8e66650ff","GAP-127 — SHC ledger contract drift make"],"alone":{"ms":0.357}}
+{"line":13,"hop":2,"pass":148,"at":756.69,"ms":0.31,"command":"head -n 1","status":"0","in":[100,"37b8e66650ff","GAP-127 — SHC ledger contract drift make"],"out":[100,"37b8e66650ff","GAP-127 — SHC ledger contract drift make"],"alone":{"ms":0.266}}
+{"line":44,"hop":1,"pass":27,"at":758.21,"ms":0.23,"command":"basename gaps/GAP-127.md .md","status":"0","out":[8,"adbc05ebdefd","GAP-127\n"],"alone":{"ms":0.255}}
+{"line":46,"hop":0,"pass":27,"at":759.07,"status":"0","$p0_count":"9","$title":"GAP-127 — SHC ledger contract drift makes the 100 percent Idol report fail for the wrong reasons ","$id":"GAP-127","$p0_list":"\n- GAP-050: GAP-050 — explicit realization evidence uses shared CWD state \n- GAP-092: GAP-092 — delimiter faces still su"}
+{"line":36,"hop":0,"pass":61,"at":759.51,"status":"0","$gap":"gaps/GAP-128.md"}
+{"line":13,"hop":1,"pass":149,"at":760.91,"ms":0.32,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-128.md","status":"0","out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.343}}
+{"line":13,"hop":2,"pass":149,"at":761.06,"ms":0.29,"command":"head -n 1","status":"0","in":[6,"f05b760921f6","OPEN \n"],"out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.279}}
+{"line":38,"hop":0,"pass":61,"at":762.15,"status":"0","$status":"OPEN "}
+{"line":13,"hop":1,"pass":150,"at":763.52,"ms":0.33,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-128.md","status":"0","out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.32}}
+{"line":13,"hop":2,"pass":150,"at":763.79,"ms":0.42,"command":"head -n 1","status":"0","in":[4,"7b1151924ce6","P0 \n"],"out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.249}}
+{"line":39,"hop":0,"pass":61,"at":764.86,"status":"0","$priority":"P0 "}
+{"line":40,"hop":1,"pass":61,"at":766.35,"command":"printf %s 'OPEN '","status":"0","out":[5,"dcef7f87b401","OPEN "],"alone":{}}
+{"line":40,"hop":2,"pass":61,"at":766.7,"ms":0.32,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"0","in":[5,"dcef7f87b401","OPEN "],"alone":{"ms":0.318}}
+{"line":41,"hop":1,"pass":36,"at":768.53,"command":"printf '%s\\n%s' 'OPEN ' 'P0 '","status":"0","out":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{}}
+{"line":41,"hop":2,"pass":36,"at":768.82,"ms":0.32,"command":"grep -Eiq P0","status":"0","in":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{"ms":0.298}}
+{"line":13,"hop":1,"pass":151,"at":770.82,"ms":0.36,"command":"sed -n 's/^|[[:space:]]*title[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-128.md","status":"0","out":[89,"8286d1c7960c","GAP-128 — Runtime benchmark invokes Idol"],"alone":{"ms":0.345}}
+{"line":13,"hop":2,"pass":151,"at":771.06,"ms":0.37,"command":"head -n 1","status":"0","in":[89,"8286d1c7960c","GAP-128 — Runtime benchmark invokes Idol"],"out":[89,"8286d1c7960c","GAP-128 — Runtime benchmark invokes Idol"],"alone":{"ms":0.255}}
+{"line":44,"hop":1,"pass":28,"at":772.67,"ms":0.24,"command":"basename gaps/GAP-128.md .md","status":"0","out":[8,"c06b6c2a2f25","GAP-128\n"],"alone":{"ms":0.28}}
+{"line":46,"hop":0,"pass":28,"at":773.43,"status":"0","$p0_count":"10","$title":"GAP-128 — Runtime benchmark invokes Idol WASM with obsolete WARD environment contract ","$id":"GAP-128","$p0_list":"\n- GAP-050: GAP-050 — explicit realization evidence uses shared CWD state \n- GAP-092: GAP-092 — delimiter faces still su"}
+{"line":36,"hop":0,"pass":62,"at":773.87,"status":"0","$gap":"gaps/GAP-129.md"}
+{"line":13,"hop":1,"pass":152,"at":775.61,"ms":0.39,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-129.md","status":"0","out":[8,"52b246bf250f","CLOSED \n"],"alone":{"ms":0.345}}
+{"line":13,"hop":2,"pass":152,"at":775.74,"ms":0.28,"command":"head -n 1","status":"0","in":[8,"52b246bf250f","CLOSED \n"],"out":[8,"52b246bf250f","CLOSED \n"],"alone":{"ms":0.261}}
+{"line":38,"hop":0,"pass":62,"at":776.85,"status":"0","$status":"CLOSED "}
+{"line":13,"hop":1,"pass":153,"at":778.28,"ms":0.36,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-129.md","status":"0","out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.324}}
+{"line":13,"hop":2,"pass":153,"at":778.56,"ms":0.37,"command":"head -n 1","status":"0","in":[4,"7b1151924ce6","P0 \n"],"out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.27}}
+{"line":39,"hop":0,"pass":62,"at":779.56,"status":"0","$priority":"P0 "}
+{"line":40,"hop":1,"pass":62,"at":781.05,"command":"printf %s 'CLOSED '","status":"0","out":[7,"d95df14eb986","CLOSED "],"alone":{}}
+{"line":40,"hop":2,"pass":62,"at":781.45,"ms":0.31,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"1","in":[7,"d95df14eb986","CLOSED "],"alone":{"ms":0.302}}
+{"line":36,"hop":0,"pass":63,"at":782.32,"status":"0","$gap":"gaps/GAP-130.md"}
+{"line":13,"hop":1,"pass":154,"at":783.73,"ms":0.47,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-130.md","status":"0","out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.34}}
+{"line":13,"hop":2,"pass":154,"at":783.91,"ms":0.36,"command":"head -n 1","status":"0","in":[6,"f05b760921f6","OPEN \n"],"out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.273}}
+{"line":38,"hop":0,"pass":63,"at":784.97,"status":"0","$status":"OPEN "}
+{"line":13,"hop":1,"pass":155,"at":786.61,"ms":0.37,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-130.md","status":"0","out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.345}}
+{"line":13,"hop":2,"pass":155,"at":786.83,"ms":0.43,"command":"head -n 1","status":"0","in":[4,"7b1151924ce6","P0 \n"],"out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.254}}
+{"line":39,"hop":0,"pass":63,"at":787.89,"status":"0","$priority":"P0 "}
+{"line":40,"hop":1,"pass":63,"at":789.42,"command":"printf %s 'OPEN '","status":"0","out":[5,"dcef7f87b401","OPEN "],"alone":{}}
+{"line":40,"hop":2,"pass":63,"at":789.48,"ms":0.39,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"0","in":[5,"dcef7f87b401","OPEN "],"alone":{"ms":0.334}}
+{"line":41,"hop":1,"pass":37,"at":791.39,"command":"printf '%s\\n%s' 'OPEN ' 'P0 '","status":"0","out":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{}}
+{"line":41,"hop":2,"pass":37,"at":791.81,"ms":0.35,"command":"grep -Eiq P0","status":"0","in":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{"ms":0.306}}
+{"line":13,"hop":1,"pass":156,"at":793.9,"ms":0.4,"command":"sed -n 's/^|[[:space:]]*title[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-130.md","status":"0","out":[85,"17f881c06590","GAP-130 — Idol WASM hot loop remains 18 "],"alone":{"ms":0.347}}
+{"line":13,"hop":2,"pass":156,"at":794.12,"ms":0.34,"command":"head -n 1","status":"0","in":[85,"17f881c06590","GAP-130 — Idol WASM hot loop remains 18 "],"out":[85,"17f881c06590","GAP-130 — Idol WASM hot loop remains 18 "],"alone":{"ms":0.266}}
+{"line":44,"hop":1,"pass":29,"at":795.66,"ms":0.24,"command":"basename gaps/GAP-130.md .md","status":"0","out":[8,"185eeabc4fe0","GAP-130\n"],"alone":{"ms":0.265}}
+{"line":46,"hop":0,"pass":29,"at":796.5,"status":"0","$p0_count":"11","$title":"GAP-130 — Idol WASM hot loop remains 18 percent behind wasmtime in generated code ","$id":"GAP-130","$p0_list":"\n- GAP-050: GAP-050 — explicit realization evidence uses shared CWD state \n- GAP-092: GAP-092 — delimiter faces still su"}
+{"line":36,"hop":0,"pass":64,"at":796.95,"status":"0","$gap":"gaps/GAP-132.md"}
+{"line":13,"hop":1,"pass":157,"at":798.54,"ms":0.39,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-132.md","status":"0","out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.343}}
+{"line":13,"hop":2,"pass":157,"at":798.65,"ms":0.37,"command":"head -n 1","status":"0","in":[6,"f05b760921f6","OPEN \n"],"out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.263}}
+{"line":38,"hop":0,"pass":64,"at":799.87,"status":"0","$status":"OPEN "}
+{"line":13,"hop":1,"pass":158,"at":801.27,"ms":0.35,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-132.md","status":"0","out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.332}}
+{"line":13,"hop":2,"pass":158,"at":801.49,"ms":0.34,"command":"head -n 1","status":"0","in":[4,"7b1151924ce6","P0 \n"],"out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.249}}
+{"line":39,"hop":0,"pass":64,"at":802.61,"status":"0","$priority":"P0 "}
+{"line":40,"hop":1,"pass":64,"at":803.82,"command":"printf %s 'OPEN '","status":"0","out":[5,"dcef7f87b401","OPEN "],"alone":{}}
+{"line":40,"hop":2,"pass":64,"at":804.28,"ms":0.36,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"0","in":[5,"dcef7f87b401","OPEN "],"alone":{"ms":0.304}}
+{"line":41,"hop":1,"pass":38,"at":806.1,"command":"printf '%s\\n%s' 'OPEN ' 'P0 '","status":"0","out":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{}}
+{"line":41,"hop":2,"pass":38,"at":806.5,"ms":0.27,"command":"grep -Eiq P0","status":"0","in":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{"ms":0.297}}
+{"line":13,"hop":1,"pass":159,"at":808.62,"ms":0.43,"command":"sed -n 's/^|[[:space:]]*title[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-132.md","status":"0","out":[80,"54f4d90508fc","GAP-132 - RG0 still accepts aliases and "],"alone":{"ms":0.354}}
+{"line":13,"hop":2,"pass":159,"at":808.74,"ms":0.33,"command":"head -n 1","status":"0","in":[80,"54f4d90508fc","GAP-132 - RG0 still accepts aliases and "],"out":[80,"54f4d90508fc","GAP-132 - RG0 still accepts aliases and "],"alone":{"ms":0.268}}
+{"line":44,"hop":1,"pass":30,"at":810.26,"ms":0.25,"command":"basename gaps/GAP-132.md .md","status":"0","out":[8,"f6d88207a1b2","GAP-132\n"],"alone":{"ms":0.258}}
+{"line":46,"hop":0,"pass":30,"at":811.07,"status":"0","$p0_count":"12","$title":"GAP-132 - RG0 still accepts aliases and the proposed graph proof is not a gate ","$id":"GAP-132","$p0_list":"\n- GAP-050: GAP-050 — explicit realization evidence uses shared CWD state \n- GAP-092: GAP-092 — delimiter faces still su"}
+{"line":36,"hop":0,"pass":65,"at":811.5,"status":"0","$gap":"gaps/GAP-133.md"}
+{"line":13,"hop":1,"pass":160,"at":813.06,"ms":0.36,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-133.md","status":"0","out":[8,"52b246bf250f","CLOSED \n"],"alone":{"ms":0.334}}
+{"line":13,"hop":2,"pass":160,"at":813.16,"ms":1.32,"command":"head -n 1","status":"0","in":[8,"52b246bf250f","CLOSED \n"],"out":[8,"52b246bf250f","CLOSED \n"],"alone":{"ms":0.259}}
+{"line":38,"hop":0,"pass":65,"at":815.21,"status":"0","$status":"CLOSED "}
+{"line":13,"hop":1,"pass":161,"at":816.8,"ms":0.4,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-133.md","status":"0","out":[4,"c1c4b6311b19","P1 \n"],"alone":{"ms":0.326}}
+{"line":13,"hop":2,"pass":161,"at":816.89,"ms":1.7,"command":"head -n 1","status":"0","in":[4,"c1c4b6311b19","P1 \n"],"out":[4,"c1c4b6311b19","P1 \n"],"alone":{"ms":0.259}}
+{"line":39,"hop":0,"pass":65,"at":819.34,"status":"0","$priority":"P1 "}
+{"line":40,"hop":1,"pass":65,"at":820.74,"command":"printf %s 'CLOSED '","status":"0","out":[7,"d95df14eb986","CLOSED "],"alone":{}}
+{"line":40,"hop":2,"pass":65,"at":821.17,"ms":0.33,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"1","in":[7,"d95df14eb986","CLOSED "],"alone":{"ms":0.301}}
+{"line":36,"hop":0,"pass":66,"at":822.18,"status":"0","$gap":"gaps/GAP-136.md"}
+{"line":13,"hop":1,"pass":162,"at":824.79,"ms":0.36,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-136.md","status":"0","out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.337}}
+{"line":13,"hop":2,"pass":162,"at":825.03,"ms":0.46,"command":"head -n 1","status":"0","in":[6,"f05b760921f6","OPEN \n"],"out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.27}}
+{"line":38,"hop":0,"pass":66,"at":826.14,"status":"0","$status":"OPEN "}
+{"line":13,"hop":1,"pass":163,"at":827.59,"ms":0.36,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-136.md","status":"0","out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.35}}
+{"line":13,"hop":2,"pass":163,"at":827.83,"ms":0.37,"command":"head -n 1","status":"0","in":[4,"7b1151924ce6","P0 \n"],"out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.261}}
+{"line":39,"hop":0,"pass":66,"at":828.89,"status":"0","$priority":"P0 "}
+{"line":40,"hop":1,"pass":66,"at":830.35,"command":"printf %s 'OPEN '","status":"0","out":[5,"dcef7f87b401","OPEN "],"alone":{}}
+{"line":40,"hop":2,"pass":66,"at":830.67,"ms":0.44,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"0","in":[5,"dcef7f87b401","OPEN "],"alone":{"ms":0.315}}
+{"line":41,"hop":1,"pass":39,"at":832.49,"command":"printf '%s\\n%s' 'OPEN ' 'P0 '","status":"0","out":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{}}
+{"line":41,"hop":2,"pass":39,"at":833.02,"ms":0.28,"command":"grep -Eiq P0","status":"0","in":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{"ms":0.294}}
+{"line":13,"hop":1,"pass":164,"at":834.96,"ms":0.39,"command":"sed -n 's/^|[[:space:]]*title[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-136.md","status":"0","out":[83,"1625aafc5d38","GAP-136 — relation identity gate accepts"],"alone":{"ms":0.339}}
+{"line":13,"hop":2,"pass":164,"at":835.2,"ms":0.43,"command":"head -n 1","status":"0","in":[83,"1625aafc5d38","GAP-136 — relation identity gate accepts"],"out":[83,"1625aafc5d38","GAP-136 — relation identity gate accepts"],"alone":{"ms":0.259}}
+{"line":44,"hop":1,"pass":31,"at":837.95,"ms":0.26,"command":"basename gaps/GAP-136.md .md","status":"0","out":[8,"ade3a29420e7","GAP-136\n"],"alone":{"ms":0.27}}
+{"line":46,"hop":0,"pass":31,"at":838.87,"status":"0","$p0_count":"13","$title":"GAP-136 — relation identity gate accepts untracked C-only noncanonical evidence ","$id":"GAP-136","$p0_list":"\n- GAP-050: GAP-050 — explicit realization evidence uses shared CWD state \n- GAP-092: GAP-092 — delimiter faces still su"}
+{"line":36,"hop":0,"pass":67,"at":839.31,"status":"0","$gap":"gaps/GAP-138.md"}
+{"line":13,"hop":1,"pass":165,"at":841.03,"ms":0.4,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-138.md","status":"0","out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.338}}
+{"line":13,"hop":2,"pass":165,"at":841.16,"ms":0.32,"command":"head -n 1","status":"0","in":[6,"f05b760921f6","OPEN \n"],"out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.265}}
+{"line":38,"hop":0,"pass":67,"at":842.29,"status":"0","$status":"OPEN "}
+{"line":13,"hop":1,"pass":166,"at":843.69,"ms":0.37,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-138.md","status":"0","out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.324}}
+{"line":13,"hop":2,"pass":166,"at":843.92,"ms":0.35,"command":"head -n 1","status":"0","in":[4,"7b1151924ce6","P0 \n"],"out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.265}}
+{"line":39,"hop":0,"pass":67,"at":845.01,"status":"0","$priority":"P0 "}
+{"line":40,"hop":1,"pass":67,"at":846.54,"command":"printf %s 'OPEN '","status":"0","out":[5,"dcef7f87b401","OPEN "],"alone":{}}
+{"line":40,"hop":2,"pass":67,"at":846.83,"ms":0.36,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"0","in":[5,"dcef7f87b401","OPEN "],"alone":{"ms":0.314}}
+{"line":41,"hop":1,"pass":40,"at":848.7,"command":"printf '%s\\n%s' 'OPEN ' 'P0 '","status":"0","out":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{}}
+{"line":41,"hop":2,"pass":40,"at":849.16,"ms":0.29,"command":"grep -Eiq P0","status":"0","in":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{"ms":0.304}}
+{"line":13,"hop":1,"pass":167,"at":851.33,"ms":0.4,"command":"sed -n 's/^|[[:space:]]*title[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-138.md","status":"0","out":[76,"fe526b512edd","GAP-138 — SHC source traversal has mixed"],"alone":{"ms":0.35}}
+{"line":13,"hop":2,"pass":167,"at":851.57,"ms":0.36,"command":"head -n 1","status":"0","in":[76,"fe526b512edd","GAP-138 — SHC source traversal has mixed"],"out":[76,"fe526b512edd","GAP-138 — SHC source traversal has mixed"],"alone":{"ms":0.276}}
+{"line":44,"hop":1,"pass":32,"at":853.22,"ms":0.25,"command":"basename gaps/GAP-138.md .md","status":"0","out":[8,"6f985e715f37","GAP-138\n"],"alone":{"ms":0.269}}
+{"line":46,"hop":0,"pass":32,"at":854.13,"status":"0","$p0_count":"14","$title":"GAP-138 — SHC source traversal has mixed authority and sentinel contract ","$id":"GAP-138","$p0_list":"\n- GAP-050: GAP-050 — explicit realization evidence uses shared CWD state \n- GAP-092: GAP-092 — delimiter faces still su"}
+{"line":36,"hop":0,"pass":68,"at":854.62,"status":"0","$gap":"gaps/GAP-139.md"}
+{"line":13,"hop":1,"pass":168,"at":856.4,"ms":0.41,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-139.md","status":"0","out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.333}}
+{"line":13,"hop":2,"pass":168,"at":856.49,"ms":0.37,"command":"head -n 1","status":"0","in":[6,"f05b760921f6","OPEN \n"],"out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.253}}
+{"line":38,"hop":0,"pass":68,"at":857.86,"status":"0","$status":"OPEN "}
+{"line":13,"hop":1,"pass":169,"at":859.38,"ms":0.42,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-139.md","status":"0","out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.341}}
+{"line":13,"hop":2,"pass":169,"at":859.5,"ms":0.41,"command":"head -n 1","status":"0","in":[4,"7b1151924ce6","P0 \n"],"out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.277}}
+{"line":39,"hop":0,"pass":68,"at":860.81,"status":"0","$priority":"P0 "}
+{"line":40,"hop":1,"pass":68,"at":862.26,"command":"printf %s 'OPEN '","status":"0","out":[5,"dcef7f87b401","OPEN "],"alone":{}}
+{"line":40,"hop":2,"pass":68,"at":862.81,"ms":0.35,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"0","in":[5,"dcef7f87b401","OPEN "],"alone":{"ms":0.323}}
+{"line":41,"hop":1,"pass":41,"at":865.08,"command":"printf '%s\\n%s' 'OPEN ' 'P0 '","status":"0","out":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{}}
+{"line":41,"hop":2,"pass":41,"at":865.2,"ms":0.45,"command":"grep -Eiq P0","status":"0","in":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{"ms":0.322}}
+{"line":13,"hop":1,"pass":170,"at":867.45,"ms":0.42,"command":"sed -n 's/^|[[:space:]]*title[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-139.md","status":"0","out":[67,"88a1d388e0ce","GAP-139 — compiler B/C basis has no grap"],"alone":{"ms":0.347}}
+{"line":13,"hop":2,"pass":170,"at":867.56,"ms":0.34,"command":"head -n 1","status":"0","in":[67,"88a1d388e0ce","GAP-139 — compiler B/C basis has no grap"],"out":[67,"88a1d388e0ce","GAP-139 — compiler B/C basis has no grap"],"alone":{"ms":0.265}}
+{"line":44,"hop":1,"pass":33,"at":869.43,"ms":0.26,"command":"basename gaps/GAP-139.md .md","status":"0","out":[8,"7508bcefa554","GAP-139\n"],"alone":{"ms":0.269}}
+{"line":46,"hop":0,"pass":33,"at":870.34,"status":"0","$p0_count":"15","$title":"GAP-139 — compiler B/C basis has no graph/world-backed evidence ","$id":"GAP-139","$p0_list":"\n- GAP-050: GAP-050 — explicit realization evidence uses shared CWD state \n- GAP-092: GAP-092 — delimiter faces still su"}
+{"line":36,"hop":0,"pass":69,"at":870.82,"status":"0","$gap":"gaps/GAP-141.md"}
+{"line":13,"hop":1,"pass":171,"at":872.42,"ms":0.42,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-141.md","status":"0","out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.342}}
+{"line":13,"hop":2,"pass":171,"at":872.74,"ms":0.47,"command":"head -n 1","status":"0","in":[6,"f05b760921f6","OPEN \n"],"out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.263}}
+{"line":38,"hop":0,"pass":69,"at":873.86,"status":"0","$status":"OPEN "}
+{"line":13,"hop":1,"pass":172,"at":875.42,"ms":0.39,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-141.md","status":"0","out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.327}}
+{"line":13,"hop":2,"pass":172,"at":875.7,"ms":0.56,"command":"head -n 1","status":"0","in":[4,"7b1151924ce6","P0 \n"],"out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.258}}
+{"line":39,"hop":0,"pass":69,"at":877.25,"status":"0","$priority":"P0 "}
+{"line":40,"hop":1,"pass":69,"at":879.2,"command":"printf %s 'OPEN '","status":"0","out":[5,"dcef7f87b401","OPEN "],"alone":{}}
+{"line":40,"hop":2,"pass":69,"at":879.62,"ms":0.35,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"0","in":[5,"dcef7f87b401","OPEN "],"alone":{"ms":0.308}}
+{"line":41,"hop":1,"pass":42,"at":881.7,"command":"printf '%s\\n%s' 'OPEN ' 'P0 '","status":"0","out":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{}}
+{"line":41,"hop":2,"pass":42,"at":881.9,"ms":0.38,"command":"grep -Eiq P0","status":"0","in":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{"ms":0.298}}
+{"line":13,"hop":1,"pass":173,"at":883.94,"ms":0.4,"command":"sed -n 's/^|[[:space:]]*title[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-141.md","status":"0","out":[78,"91a594b9fa02","GAP-141 - generated runtime reserves a d"],"alone":{"ms":0.346}}
+{"line":13,"hop":2,"pass":173,"at":884.24,"ms":0.34,"command":"head -n 1","status":"0","in":[78,"91a594b9fa02","GAP-141 - generated runtime reserves a d"],"out":[78,"91a594b9fa02","GAP-141 - generated runtime reserves a d"],"alone":{"ms":0.252}}
+{"line":44,"hop":1,"pass":34,"at":885.72,"ms":0.22,"command":"basename gaps/GAP-141.md .md","status":"0","out":[8,"f3227e9b7fa9","GAP-141\n"],"alone":{"ms":0.27}}
+{"line":46,"hop":0,"pass":34,"at":886.55,"status":"0","$p0_count":"16","$title":"GAP-141 - generated runtime reserves a different temporary path than it uses ","$id":"GAP-141","$p0_list":"\n- GAP-050: GAP-050 — explicit realization evidence uses shared CWD state \n- GAP-092: GAP-092 — delimiter faces still su"}
+{"line":36,"hop":0,"pass":70,"at":887.01,"status":"0","$gap":"gaps/GAP-146.md"}
+{"line":13,"hop":1,"pass":174,"at":888.54,"ms":1.41,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-146.md","status":"0","out":[15,"7c2f75cf613f","OWNER-BLOCKED \n"],"alone":{"ms":0.335}}
+{"line":13,"hop":2,"pass":174,"at":890.1,"ms":0.31,"command":"head -n 1","status":"0","in":[15,"7c2f75cf613f","OWNER-BLOCKED \n"],"out":[15,"7c2f75cf613f","OWNER-BLOCKED \n"],"alone":{"ms":0.27}}
+{"line":38,"hop":0,"pass":70,"at":891.13,"status":"0","$status":"OWNER-BLOCKED "}
+{"line":13,"hop":1,"pass":175,"at":892.61,"ms":0.35,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-146.md","status":"0","out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.335}}
+{"line":13,"hop":2,"pass":175,"at":892.85,"ms":0.4,"command":"head -n 1","status":"0","in":[4,"7b1151924ce6","P0 \n"],"out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.258}}
+{"line":39,"hop":0,"pass":70,"at":893.97,"status":"0","$priority":"P0 "}
+{"line":40,"hop":1,"pass":70,"at":895.33,"command":"printf %s 'OWNER-BLOCKED '","status":"0","out":[14,"832fa192bd78","OWNER-BLOCKED "],"alone":{}}
+{"line":40,"hop":2,"pass":70,"at":895.59,"ms":0.34,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"1","in":[14,"832fa192bd78","OWNER-BLOCKED "],"alone":{"ms":0.337}}
+{"line":36,"hop":0,"pass":71,"at":896.49,"status":"0","$gap":"gaps/GAP-147.md"}
+{"line":13,"hop":1,"pass":176,"at":897.89,"ms":0.4,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-147.md","status":"0","out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.352}}
+{"line":13,"hop":2,"pass":176,"at":898.12,"ms":1.09,"command":"head -n 1","status":"0","in":[6,"f05b760921f6","OPEN \n"],"out":[6,"f05b760921f6","OPEN \n"],"alone":{"ms":0.252}}
+{"line":38,"hop":0,"pass":71,"at":899.91,"status":"0","$status":"OPEN "}
+{"line":13,"hop":1,"pass":177,"at":901.24,"ms":0.39,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-147.md","status":"0","out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.349}}
+{"line":13,"hop":2,"pass":177,"at":901.48,"ms":0.33,"command":"head -n 1","status":"0","in":[4,"7b1151924ce6","P0 \n"],"out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.254}}
+{"line":39,"hop":0,"pass":71,"at":902.48,"status":"0","$priority":"P0 "}
+{"line":40,"hop":1,"pass":71,"at":903.83,"command":"printf %s 'OPEN '","status":"0","out":[5,"dcef7f87b401","OPEN "],"alone":{}}
+{"line":40,"hop":2,"pass":71,"at":904.09,"ms":0.34,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"0","in":[5,"dcef7f87b401","OPEN "],"alone":{"ms":0.303}}
+{"line":41,"hop":1,"pass":43,"at":906.86,"command":"printf '%s\\n%s' 'OPEN ' 'P0 '","status":"0","out":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{}}
+{"line":41,"hop":2,"pass":43,"at":907.15,"ms":0.37,"command":"grep -Eiq P0","status":"0","in":[9,"7421a7a4f24d","OPEN \nP0 "],"alone":{"ms":0.297}}
+{"line":13,"hop":2,"pass":178,"at":909.2,"ms":0.47,"command":"head -n 1","status":"0","in":[75,"c86bf039f854","GAP-147 — test gate deadlocks when child"],"out":[75,"c86bf039f854","GAP-147 — test gate deadlocks when child"],"alone":{"ms":0.272}}
+{"line":13,"hop":1,"pass":178,"at":909.25,"ms":0.41,"command":"sed -n 's/^|[[:space:]]*title[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-147.md","status":"0","out":[75,"c86bf039f854","GAP-147 — test gate deadlocks when child"],"alone":{"ms":0.351}}
+{"line":44,"hop":1,"pass":35,"at":911.0,"ms":0.23,"command":"basename gaps/GAP-147.md .md","status":"0","out":[8,"0ef6d8d4f93b","GAP-147\n"],"alone":{"ms":0.256}}
+{"line":46,"hop":0,"pass":35,"at":911.76,"status":"0","$p0_count":"17","$title":"GAP-147 — test gate deadlocks when child output fills an undrained pipe ","$id":"GAP-147","$p0_list":"\n- GAP-050: GAP-050 — explicit realization evidence uses shared CWD state \n- GAP-092: GAP-092 — delimiter faces still su"}
+{"line":36,"hop":0,"pass":72,"at":912.18,"status":"0","$gap":"gaps/GAP-151.md"}
+{"line":13,"hop":1,"pass":179,"at":913.68,"ms":0.32,"command":"sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-151.md","status":"0","out":[46,"f1856f7d264e","OPEN (Blocks AGY FTCFTW Evidence Project"],"alone":{"ms":0.331}}
+{"line":13,"hop":2,"pass":179,"at":914.15,"ms":0.31,"command":"head -n 1","status":"0","in":[46,"f1856f7d264e","OPEN (Blocks AGY FTCFTW Evidence Project"],"out":[46,"f1856f7d264e","OPEN (Blocks AGY FTCFTW Evidence Project"],"alone":{"ms":0.266}}
+{"line":38,"hop":0,"pass":72,"at":915.03,"status":"0","$status":"OPEN (Blocks AGY FTCFTW Evidence Projection) "}
+{"line":13,"hop":1,"pass":180,"at":916.33,"ms":0.36,"command":"sed -n 's/^|[[:space:]]*priority[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-151.md","status":"0","out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.33}}
+{"line":13,"hop":2,"pass":180,"at":916.51,"ms":0.39,"command":"head -n 1","status":"0","in":[4,"7b1151924ce6","P0 \n"],"out":[4,"7b1151924ce6","P0 \n"],"alone":{"ms":0.28}}
+{"line":39,"hop":0,"pass":72,"at":917.68,"status":"0","$priority":"P0 "}
+{"line":40,"hop":1,"pass":72,"at":919.15,"command":"printf %s 'OPEN (Blocks AGY FTCFTW Evidence Projection) '","status":"0","out":[45,"55099008da38","OPEN (Blocks AGY FTCFTW Evidence Project"],"alone":{}}
+{"line":40,"hop":2,"pass":72,"at":919.42,"ms":0.32,"command":"grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'","status":"0","in":[45,"55099008da38","OPEN (Blocks AGY FTCFTW Evidence Project"],"alone":{"ms":0.307}}
+{"line":41,"hop":1,"pass":44,"at":921.26,"command":"printf '%s\\n%s' 'OPEN (Blocks AGY FTCFTW Evidence Projection) ' 'P0 '","status":"0","out":[49,"99b4012ff908","OPEN (Blocks AGY FTCFTW Evidence Project"],"alone":{}}
+{"line":41,"hop":2,"pass":44,"at":921.62,"ms":0.29,"command":"grep -Eiq P0","status":"0","in":[49,"99b4012ff908","OPEN (Blocks AGY FTCFTW Evidence Project"],"alone":{"ms":0.299}}
+{"line":13,"hop":1,"pass":181,"at":923.48,"ms":0.4,"command":"sed -n 's/^|[[:space:]]*title[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' gaps/GAP-151.md","status":"0","out":[73,"78cc126e724a","GAP-151: Missing Semantic Lineage for Be"],"alone":{"ms":0.338}}
+{"line":13,"hop":2,"pass":181,"at":923.81,"ms":0.31,"command":"head -n 1","status":"0","in":[73,"78cc126e724a","GAP-151: Missing Semantic Lineage for Be"],"out":[73,"78cc126e724a","GAP-151: Missing Semantic Lineage for Be"],"alone":{"ms":0.27}}
+{"line":44,"hop":1,"pass":36,"at":925.28,"ms":0.21,"command":"basename gaps/GAP-151.md .md","status":"0","out":[8,"b8c08276f373","GAP-151\n"],"alone":{"ms":0.268}}
+{"line":46,"hop":0,"pass":36,"at":926.06,"status":"0","$p0_count":"18","$title":"GAP-151: Missing Semantic Lineage for Benchmark Measurement Attribution ","$id":"GAP-151","$p0_list":"\n- GAP-050: GAP-050 — explicit realization evidence uses shared CWD state \n- GAP-092: GAP-092 — delimiter faces still su"}
+{"line":13,"hop":1,"pass":182,"at":927.93,"ms":0.49,"command":"sed -n 's/^|[[:space:]]*current stage[[:space:]]*|[[:space:]]*\\(.*\\)[[:space:]]*|[[:space:]]*$/\\1/p' docs/bootstrap.md","status":"0","out":[4,"34b90e409dfe","S0 \n"],"alone":{"ms":0.376}}
+{"line":52,"hop":1,"pass":2,"at":928.09,"ms":0.85,"command":"head -1","status":"0","in":[4,"34b90e409dfe","S0 \n"],"out":[4,"34b90e409dfe","S0 \n"],"alone":{"ms":0.263}}
+{"line":13,"hop":2,"pass":182,"at":928.4,"ms":0.47,"command":"head -n 1","status":"0","in":[4,"34b90e409dfe","S0 \n"],"out":[4,"34b90e409dfe","S0 \n"],"alone":{"ms":0.261}}
+{"line":53,"hop":0,"pass":2,"at":929.71,"status":"0","$bootstrap_stage":"S0 "}
+{"line":56,"hop":0,"pass":2,"at":930.15,"status":"0","$shc_frontier":"GAP-145 distinct lexical identities → GAP-134 generated grammar roles + immutable token view → first production parser r"}
+{"line":59,"hop":1,"pass":2,"at":930.97,"command":"/work/tools/node/dev/probe-mcp","status":"127","err":[100,"e8fef4899e8c","tools/node/dev/generate-harness: line 23"],"differs":{"err":{"at":33,"debian":"23: /work/tools/node/dev","this":"line 23: /work/tools/nod"}},"alone":{"differs":{"err":{"at":33,"debian":"23: /work/tools/node/dev","this":"line 23: /work/tools/nod"}}}}
+{"line":63,"hop":0,"pass":2,"at":931.91,"status":"0","$mcphealth":"raw initialize fail"}
+{"line":69,"hop":0,"pass":2,"at":932.33,"status":"0","$hostdebt":"unknown"}
+{"line":71,"hop":1,"pass":2,"at":933.22,"ms":0.41,"command":"date -u +%Y-%m-%dT%H:%M:%SZ","status":"0","out":[21,"09a1f622198d","2026-12-23T22:00:00Z\n"],"alone":{"ms":0.44}}
+{"line":71,"hop":0,"pass":2,"at":934.17,"status":"0","$generated_at":"2026-12-23T22:00:00Z"}
+{"line":74,"hop":1,"pass":2,"at":935.02,"ms":0.23,"command":"cat","status":"0","out":[616,"b48430622739","<!-- GENERATED — do not edit by hand. --"],"alone":{"ms":0.245}}
+{"line":91,"hop":1,"pass":2,"at":936.18,"ms":0.42,"command":"cat /work/docs/spec/harness-projection.md","status":"0","out":[55002,"4d79d1e1c18d","| field | value |\n|---|---|\n| title | Id"],"alone":{"ms":0.293}}
+{"line":92,"hop":0,"pass":2,"at":937.15,"status":"0","/tmp/idol-harness.{temporary}":[55618,"45209ee4c8cc","<!-- GENERATED — do not edit by hand. --"]}
+{"line":95,"hop":1,"pass":2,"at":938.46,"ms":0.23,"command":"cat","status":"0","out":[4992,"16950d41e616","<!-- EPHEMERAL SESSION ENVELOPE -->\n<!--"],"alone":{"ms":0.266}}
+{"line":200,"hop":0,"pass":2,"at":939.2,"status":"0","/tmp/idol-session.{temporary}":[4992,"16950d41e616","<!-- EPHEMERAL SESSION ENVELOPE -->\n<!--"]}
+{"line":208,"hop":1,"pass":1,"at":940.31,"ms":0.53,"command":"sed -E -e '/^\\| generated \\|/d' -e '/^\\| mcp health \\|/d' -e '/^\\| host debt \\|/d' '/tmp/idol-harness.{temporary}'","status":"0","out":[55618,"45209ee4c8cc","<!-- GENERATED — do not edit by hand. --"],"alone":{"ms":0.442}}
+{"line":208,"hop":1,"pass":2,"at":941.89,"ms":0.54,"command":"sed -E -e '/^\\| generated \\|/d' -e '/^\\| mcp health \\|/d' -e '/^\\| host debt \\|/d' /work/.agents/HARNESS.md","status":"0","out":[55618,"45209ee4c8cc","<!-- GENERATED — do not edit by hand. --"],"alone":{"ms":0.435}}
+{"line":215,"hop":0,"pass":1,"at":942.92,"status":"0","/tmp/idol-harness.{temporary}.norm":[55618,"45209ee4c8cc","<!-- GENERATED — do not edit by hand. --"],"/work/.agents/HARNESS.md.norm":[55618,"45209ee4c8cc","<!-- GENERATED — do not edit by hand. --"]}
+{"line":216,"hop":1,"pass":1,"at":944.4,"ms":0.26,"command":"cmp -s '/tmp/idol-harness.{temporary}.norm' /work/.agents/HARNESS.md.norm","status":"0","alone":{"ms":0.278}}
+{"line":219,"hop":0,"pass":1,"at":945.17,"status":"0"}
+{"line":23,"hop":1,"pass":2,"at":946.12,"ms":0.23,"command":"rm -f '/tmp/idol-harness.{temporary}' '/tmp/idol-session.{temporary}'","status":"0","alone":{"ms":0.27}}

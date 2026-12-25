@@ -58,10 +58,10 @@ pub struct Found {
     old: Option<bool>,
     /// The bytes of the partitions of that table, each from the first to the end.
     held: Vec<(u64, u64)>,
-    /// Where the new partitions with a signature start, in sectors, and what goes there.
-    partitions: Vec<(usize, Vec<Signature>)>,
-    /// The same, with what stays there.
-    kept: Vec<(usize, Vec<Signature>)>,
+    /// The new partitions with a signature that goes.
+    partitions: Signed,
+    /// Those with one that stays.
+    kept: Signed,
 }
 
 /// The signatures of a disk or a partition, without those of a table.
@@ -85,6 +85,27 @@ fn erase(mut file: &File, start: usize, signatures: &[&Signature]) -> Result<()>
         }
     }
     Ok(())
+}
+
+/// Partitions with a signature: where each one starts, in sectors, and what is there.
+type Signed = Vec<(usize, Vec<Signature>)>;
+
+/// Put what was found at START on the side of the answer. One signature can end two
+/// partitions, an extended one and the last logical one, and the last answer about it
+/// counts, so that it goes from the other side.
+fn answer(other: &mut Signed, side: &mut Signed, start: usize, found: Vec<Signature>) {
+    let bytes = |start: usize, s: &Signature| {
+        let from = start as u64 * 512 + s.offset;
+        from..from + s.bytes.len() as u64
+    };
+    for (at, signatures) in other {
+        signatures.retain(|s| {
+            let old = bytes(*at, s);
+            let mut new = found.iter().map(|s| bytes(start, s));
+            !new.any(|new| new.start < old.end && old.start < new.end)
+        });
+    }
+    side.push((start, found));
 }
 
 impl Found {
@@ -208,9 +229,9 @@ impl Found {
             if !self.manner.quiet {
                 writeln!(out, "The signature will be removed by a write command.")?;
             }
-            self.partitions.push((p.start, found));
+            answer(&mut self.kept, &mut self.partitions, p.start, found);
         } else {
-            self.kept.push((p.start, found));
+            answer(&mut self.partitions, &mut self.kept, p.start, found);
         }
         Ok(!sure)
     }
@@ -249,5 +270,58 @@ impl Found {
             erase(file, 0, &self.own(t.is_new()).collect::<Vec<_>>())?
         }
         self.lose(t).try_for_each(|(_, start, found)| erase(file, start, &found))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bu_part::Partition;
+
+    /// A yes for the extended partition, and then a no for the logical one that ends with it.
+    /// The original erases the signature.
+    #[test]
+    fn the_last_answer_about_a_shared_signature_counts() {
+        let path = std::env::temp_dir().join(format!("wipe-{}", std::process::id()));
+        let mut options = File::options();
+        let file = options.read(true).write(true).create_new(true).open(&path);
+        let mut file = file.unwrap();
+        std::fs::remove_file(&path).unwrap();
+        file.set_len(83968 * 512).unwrap();
+        // A member of RAID 0.90 ends in the last whole 64 KiB.
+        let at = (83968 - 128) * 512;
+        let magic = [0xfc, 0x4e, 0x2b, 0xa9, 0, 0, 0, 0, 90];
+        file.seek(SeekFrom::Start(at)).unwrap();
+        file.write_all(&magic).unwrap();
+        let mut t = Table::new(83968, false).unwrap();
+        let new = |kind: &str, start, size| Partition {
+            start,
+            size,
+            kind: kind.into(),
+            boot: false,
+            uuid: bu_part::random().unwrap(),
+            name: String::new(),
+            attributes: 0,
+            entry: None,
+        };
+        t.slots[0] = Some(new("5", 2048, 81920));
+        t.add_logical(new("83", 4096, 79872)).unwrap();
+        let manner = Manner {
+            partitions: Wipe::Auto,
+            terminal: true,
+            ..Manner::default()
+        };
+        for (answers, stays) in [([true, false], true), ([false, true], false)] {
+            let mut found = Found::new(&file, None, manner).unwrap();
+            for (n, sure) in [1, 5].into_iter().zip(answers) {
+                let asked = found.partition(&mut Vec::new(), &t, n, |_, _| Ok(sure));
+                assert_eq!(asked.unwrap(), !sure);
+            }
+            found.remove(&t).unwrap();
+            let mut now = [0; 9];
+            file.seek(SeekFrom::Start(at)).unwrap();
+            file.read_exact(&mut now).unwrap();
+            assert_eq!(now == magic, stays, "{answers:?}");
+        }
     }
 }

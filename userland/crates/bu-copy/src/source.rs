@@ -23,6 +23,10 @@ fn whole(path: &Path) -> Place<'_> {
     }
 }
 
+fn replaced() -> io::Error {
+    io::Error::other("another file has taken its name")
+}
+
 /// Open the directory at `place`, or remove anything else. With `expected` it has to be the
 /// directory that was copied.
 fn visit(place: Place, expected: Option<Id>) -> io::Result<Visit> {
@@ -30,7 +34,7 @@ fn visit(place: Place, expected: Option<Id>) -> io::Result<Visit> {
     if !status.is_dir() {
         if expected.is_some() {
             // Nobody has copied what is there now.
-            return Err(io::Error::other("another file has taken its name"));
+            return Err(replaced());
         }
         place.remove(false)?;
         return Ok(Visit::Gone);
@@ -111,7 +115,10 @@ impl Engine {
                     break;
                 }
                 path.pop();
-                let done = levels.pop().is_some_and(|level| level.kept);
+                let (done, seen) = match levels.pop() {
+                    Some(level) => (level.kept, level.id),
+                    None => (true, id(m)),
+                };
                 let above = levels.last().map(|level| {
                     if let Some(dir) = parent.take() {
                         return Ok(dir);
@@ -141,7 +148,15 @@ impl Engine {
                         },
                         None => whole(&path),
                     };
-                    match place.remove(true) {
+                    // Another program can have moved it away and put its own there.
+                    let same =
+                        place
+                            .status()
+                            .and_then(|now| match (now.st_dev, now.st_ino) == seen {
+                                true => Ok(()),
+                                false => Err(replaced()),
+                            });
+                    match same.and_then(|()| place.remove(true)) {
                         Ok(()) => removed(&path, Action::RemovedDirectory),
                         Err(e) => {
                             fail(&path, e);
@@ -193,5 +208,26 @@ mod tests {
         engine.remove_tree(&source, &seen).unwrap();
         assert!(!source.exists());
         fs::remove_dir(&dir).unwrap();
+    }
+
+    /// Another program moves a folder away while its files go, and makes one of its own.
+    #[test]
+    fn a_new_folder_in_the_place_of_one_that_moved_stays() {
+        let dir = folder("moved");
+        let source = dir.join("source");
+        fs::create_dir_all(source.join("a")).unwrap();
+        fs::write(source.join("a/file"), "").unwrap();
+        let seen = fs::symlink_metadata(&source).unwrap();
+        let mut engine = Engine::new(Options::moving());
+        engine.options.report = Some(|path, _, _, _| {
+            if path.ends_with("a/file") {
+                let folder = path.parent().unwrap();
+                fs::rename(folder, folder.with_file_name("elsewhere")).unwrap();
+                fs::create_dir(folder).unwrap();
+            }
+        });
+        engine.remove_tree(&source, &seen).unwrap_err();
+        assert!(source.join("a").is_dir());
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -2,3 +2,4 @@
 # leave their line ends alone, whatever core.autocrlf says.
 userland/*/suite/** -text
 userland/data/** -text
+userland/batteries/fresh-scripts/*/** -text

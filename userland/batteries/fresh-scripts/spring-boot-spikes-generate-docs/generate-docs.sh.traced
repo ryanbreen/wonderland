@@ -1,0 +1,300 @@
+#!/bin/bash
+. /usr/local/lib/real-world/trace.sh
+#
+# generate-docs.sh - Generate documentation structure
+#
+# Creates the documentation directory structure and placeholder files
+# for the CQRS Spike project.
+#
+
+set -e
+
+SCRIPT_DIR="$(cd "$(hop 11.1 dirname "${BASH_SOURCE[0]}")" && hop 11.2 pwd)"
+PROJECT_ROOT="$(hop 12.1 dirname "$SCRIPT_DIR")"
+DOCS_DIR="$PROJECT_ROOT/docs"
+see 13 SCRIPT_DIR PROJECT_ROOT DOCS_DIR
+
+# Colors for output
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+NC='\033[0m' # No Color
+
+echo_info() {
+    hop 22.1 echo -e "${GREEN}[INFO]${NC} $1"
+}
+
+echo_warn() {
+    hop 26.1 echo -e "${YELLOW}[WARN]${NC} $1"
+}
+
+echo_error() {
+    hop 30.1 echo -e "${RED}[ERROR]${NC} $1"
+}
+
+# Create directory structure
+create_directories() {
+    echo_info "Creating documentation directory structure..."
+
+    hop 37.1 mkdir -p "$DOCS_DIR/getting-started"
+    hop 38.1 mkdir -p "$DOCS_DIR/guides"
+    hop 39.1 mkdir -p "$DOCS_DIR/architecture"
+    hop 40.1 mkdir -p "$DOCS_DIR/troubleshooting"
+    hop 41.1 mkdir -p "$DOCS_DIR/reference"
+    see 41 -- "$DOCS_DIR/getting-started" "$DOCS_DIR/guides" "$DOCS_DIR/architecture" "$DOCS_DIR/troubleshooting" "$DOCS_DIR/reference"
+
+    echo_info "Directory structure created"
+}
+
+# Check if documentation exists
+check_documentation() {
+    local missing=0
+
+    echo_info "Checking documentation completeness..."
+
+    # Getting Started
+    local getting_started=(
+        "prerequisites.md"
+        "first-time-setup.md"
+        "quick-start.md"
+        "verification.md"
+    )
+
+    for file in "${getting_started[@]}"; do
+        if [[ ! -f "$DOCS_DIR/getting-started/$file" ]]; then
+            echo_warn "Missing: getting-started/$file"
+            ((missing++))
+        fi
+    done
+    see 65 file missing
+
+    # Guides
+    local guides=(
+        "daily-workflow.md"
+        "secrets-management.md"
+        "database-operations.md"
+        "seeding-data.md"
+        "debugging.md"
+    )
+
+    for file in "${guides[@]}"; do
+        if [[ ! -f "$DOCS_DIR/guides/$file" ]]; then
+            echo_warn "Missing: guides/$file"
+            ((missing++))
+        fi
+    done
+    see 81 file missing
+
+    # Architecture
+    local architecture=(
+        "overview.md"
+        "infrastructure-components.md"
+        "networking.md"
+        "security.md"
+    )
+
+    for file in "${architecture[@]}"; do
+        if [[ ! -f "$DOCS_DIR/architecture/$file" ]]; then
+            echo_warn "Missing: architecture/$file"
+            ((missing++))
+        fi
+    done
+    see 96 file missing
+
+    # Troubleshooting
+    local troubleshooting=(
+        "common-issues.md"
+        "vault-issues.md"
+        "database-issues.md"
+        "docker-issues.md"
+    )
+
+    for file in "${troubleshooting[@]}"; do
+        if [[ ! -f "$DOCS_DIR/troubleshooting/$file" ]]; then
+            echo_warn "Missing: troubleshooting/$file"
+            ((missing++))
+        fi
+    done
+    see 111 file missing
+
+    # Reference
+    local reference=(
+        "commands.md"
+        "environment-variables.md"
+        "ports-and-urls.md"
+        "scripts.md"
+    )
+
+    for file in "${reference[@]}"; do
+        if [[ ! -f "$DOCS_DIR/reference/$file" ]]; then
+            echo_warn "Missing: reference/$file"
+            ((missing++))
+        fi
+    done
+    see 126 file missing
+
+    if [[ $missing -eq 0 ]]; then
+        echo_info "All documentation files present!"
+        return 0
+    else
+        echo_warn "$missing documentation files missing"
+        return 1
+    fi
+}
+
+# Generate table of contents
+generate_toc() {
+    echo_info "Generating table of contents..."
+
+    hop 141.1 cat > "$DOCS_DIR/TOC.md" << 'EOF'
+# Documentation Table of Contents
+
+## Getting Started
+- [Prerequisites](getting-started/prerequisites.md)
+- [First-Time Setup](getting-started/first-time-setup.md)
+- [Quick Start](getting-started/quick-start.md)
+- [Verification](getting-started/verification.md)
+
+## User Guides
+- [Daily Workflow](guides/daily-workflow.md)
+- [Secrets Management](guides/secrets-management.md)
+- [Database Operations](guides/database-operations.md)
+- [Data Seeding](guides/seeding-data.md)
+- [Debugging](guides/debugging.md)
+
+## Architecture
+- [Overview](architecture/overview.md)
+- [Infrastructure Components](architecture/infrastructure-components.md)
+- [Networking](architecture/networking.md)
+- [Security](architecture/security.md)
+
+## Troubleshooting
+- [Common Issues](troubleshooting/common-issues.md)
+- [Vault Issues](troubleshooting/vault-issues.md)
+- [Database Issues](troubleshooting/database-issues.md)
+- [Docker Issues](troubleshooting/docker-issues.md)
+
+## Reference
+- [Commands](reference/commands.md)
+- [Environment Variables](reference/environment-variables.md)
+- [Ports and URLs](reference/ports-and-urls.md)
+- [Scripts](reference/scripts.md)
+EOF
+    see 174 -- "$DOCS_DIR/TOC.md"
+
+    echo_info "Table of contents generated at docs/TOC.md"
+}
+
+# Count documentation statistics
+show_stats() {
+    hop 181.1 echo ""
+    hop 182.1 echo "=== Documentation Statistics ==="
+
+    local total_files=$(hop 184.1 find "$DOCS_DIR" -name "*.md" -type f | stage 184.2 wc -l | stage 184.3 tr -d ' ')
+    see 184 total_files
+    local total_lines=$(hop 185.1 find "$DOCS_DIR" -name "*.md" -type f -exec cat {} \; | stage 185.2 wc -l | stage 185.3 tr -d ' ')
+    see 185 total_lines
+    local total_words=$(hop 186.1 find "$DOCS_DIR" -name "*.md" -type f -exec cat {} \; | stage 186.2 wc -w | stage 186.3 tr -d ' ')
+    see 186 total_words
+
+    hop 188.1 echo "Total Markdown files: $total_files"
+    hop 189.1 echo "Total lines: $total_lines"
+    hop 190.1 echo "Total words: $total_words"
+    hop 191.1 echo ""
+
+    hop 193.1 echo "Files by directory:"
+    for dir in getting-started guides architecture troubleshooting reference; do
+        see 194 dir
+        if [[ -d "$DOCS_DIR/$dir" ]]; then
+            local count=$(hop 196.1 find "$DOCS_DIR/$dir" -name "*.md" -type f | stage 196.2 wc -l | stage 196.3 tr -d ' ')
+            see 196 count
+            hop 197.1 echo "  $dir/: $count files"
+        fi
+    done
+}
+
+# Validate links
+validate_links() {
+    echo_info "Validating internal links..."
+
+    local broken=0
+
+    while IFS= read -r file; do
+        see 208 file
+        # Extract markdown links
+        while IFS= read -r link; do
+            see 210 link
+            # Skip external links and anchors
+            if [[ "$link" =~ ^http ]] || [[ "$link" =~ ^# ]] || [[ -z "$link" ]]; then
+                continue
+            fi
+
+            # Get directory of current file
+            local dir=$(hop 217.1 dirname "$file")
+            local target="$dir/$link"
+            see 218 dir target
+
+            # Normalize path
+            target=$(cd "$dir" 2>/dev/null && hop 221.1 realpath -m "$link" 2>/dev/null || hop 221.2 echo "$target")
+            see 221 target
+
+            if [[ ! -f "$target" ]]; then
+                echo_warn "Broken link in $file: $link"
+                ((broken++))
+                see 225 broken
+            fi
+        done < <(hop 227.1 grep -oE '\[.*\]\(([^)]+)\)' "$file" 2>/dev/null | stage 227.2 grep -oE '\([^)]+\)' | stage 227.3 tr -d '()')
+    done < <(hop 228.1 find "$DOCS_DIR" -name "*.md" -type f)
+    see 228 broken
+
+    if [[ $broken -eq 0 ]]; then
+        echo_info "All internal links valid!"
+    else
+        echo_warn "$broken broken links found"
+    fi
+}
+
+# Main execution
+main() {
+    hop 239.1 echo "=== CQRS Spike Documentation Generator ==="
+    hop 240.1 echo ""
+
+    case "${1:-check}" in
+        create)
+            create_directories
+            ;;
+        check)
+            check_documentation
+            ;;
+        toc)
+            generate_toc
+            ;;
+        stats)
+            show_stats
+            ;;
+        validate)
+            validate_links
+            ;;
+        all)
+            create_directories
+            check_documentation
+            generate_toc
+            show_stats
+            validate_links
+            ;;
+        *)
+            hop 266.1 echo "Usage: $0 {create|check|toc|stats|validate|all}"
+            hop 267.1 echo ""
+            hop 268.1 echo "Commands:"
+            hop 269.1 echo "  create   - Create directory structure"
+            hop 270.1 echo "  check    - Check documentation completeness"
+            hop 271.1 echo "  toc      - Generate table of contents"
+            hop 272.1 echo "  stats    - Show documentation statistics"
+            hop 273.1 echo "  validate - Validate internal links"
+            hop 274.1 echo "  all      - Run all commands"
+            exit 1
+            ;;
+    esac
+}
+
+main "$@"

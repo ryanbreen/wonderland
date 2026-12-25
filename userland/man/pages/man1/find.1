@@ -92,6 +92,10 @@ input is a terminal.
 .B \-fprint, \-fprint0, \-fprintf, \-fls
 Give an output file after the action name. For -fprintf the format follows
 the file name.
+.PP
+On a terminal, \-print, and %f, %h, %l, %p, and %P of \-printf, show a question mark
+for each character of a name that does not print, so that no name can send
+commands to it. Elsewhere, and with \-print0, a name is as it is.
 .SH ENVIRONMENT
 .TP
 .BR LC_ALL ", " LC_CTYPE ", " LANG

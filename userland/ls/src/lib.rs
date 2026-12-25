@@ -36,6 +36,8 @@ struct Entry<'n> {
     link: Option<Box<Link>>,
     /// Whether an access control list adds to what the mode says.
     acl: bool,
+    /// Whether it has capabilities, where those have a color.
+    capable: bool,
 }
 
 /// What a listing shows of a file. The whole of what the system tells takes
@@ -245,6 +247,10 @@ impl Listing<'_> {
             && look.is_some()
             && mode & KIND != SYMLINK
             && (holds(false) || mode & KIND == DIRECTORY && holds(true));
+        let capable = self.capable_color && mode & KIND == REGULAR && {
+            let name = b"security.capability";
+            bu_sys::xattr::path::get(path, !followed, name, &mut []).is_ok_and(|size| size > 0)
+        };
         Ok(Entry {
             name,
             look,
@@ -252,6 +258,7 @@ impl Listing<'_> {
             grouped_dir,
             link,
             acl,
+            capable,
         })
     }
 }
@@ -266,6 +273,7 @@ impl Entry<'_> {
             grouped_dir: false,
             link: None,
             acl: false,
+            capable: false,
         }
     }
 }
@@ -325,6 +333,8 @@ struct Listing<'a> {
     names: Vec<usize>,
     directories: Vec<usize>,
     host: OsString,
+    /// Whether a file with capabilities has a color of its own.
+    capable_color: bool,
     /// Whether the color of a link, or of what it leads to, depends on that.
     check_links: bool,
     link_target: bool,
@@ -407,10 +417,16 @@ impl Listing<'_> {
             }
         }
         self.report(out)?;
-        let mut separate = !files.is_empty();
+        // The line after the files comes even if no directory can be opened.
+        let mut separate = false;
+        let is_split = headers && !files.is_empty() && !dirs.is_empty();
         let files = self.o.sort_entries(&self.collation, files);
         let dirs = self.o.sort_entries(&self.collation, dirs);
         self.render(&files, &dirs, None, out)?;
+        if is_split {
+            self.position += 1;
+            out.write_all(b"\n")?;
+        }
         // Retire an identity only after its last child. Aliases in other branches
         // remain visible, while -RL cannot descend through an ancestor twice.
         enum Step {
@@ -578,6 +594,9 @@ pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsStr
         && env::var_os("TERM").is_none_or(|t| t.is_empty() || t == "dumb");
     o.color &= !plain;
     if o.color && colors.is_err() {
+        if let Err(bu_color::Error::UnknownKey(key)) = &colors {
+            diag.error(format_args!("unrecognized prefix: {}", bu_quote::locale(OsStr::from_bytes(key))), 1);
+        }
         diag.error("unparsable value for LS_COLORS environment variable", 1);
         o.color = false;
     }
@@ -633,6 +652,7 @@ pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsStr
         link_target: colors.link_target(),
         orphan_color,
         missing_color,
+        capable_color: has_color("ca"),
     };
     let result = bu_diag::stdout(|out| listing.list(&paths, out));
     if let Err(e) = &result {

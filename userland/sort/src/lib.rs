@@ -153,6 +153,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
 mod key;
 mod runs;
 
+use bu_sys::{Signal, SignalSet};
 use key::{Key, Order};
 use runs::{exhausted, Rows, Step, Storage};
 use std::ffi::{OsStr, OsString};
@@ -576,9 +577,19 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
     let mut opened = vec![];
     let mut places = vec![];
     store.fan = room_for(store.fan);
-    // A file of -o keeps what it holds until the result is sure. A merge of several files
-    // then goes to a scratch file first.
-    let kept = output.is_some_and(|name| std::fs::metadata(name).is_ok_and(|meta| meta.is_file()));
+    // A file of -o keeps what it holds until the result is sure. A merge of several files,
+    // which writes as it reads, then goes to a scratch file first.
+    let old = output.and_then(|name| std::fs::metadata(name).ok());
+    let old = old.filter(|meta| meta.is_file());
+    let old = old.map(|meta| (meta.dev(), meta.ino()));
+    let kept = old.is_some();
+    // The rows of a file that is sorted onto itself are nowhere else, so the result is whole
+    // in a scratch file from the first byte that goes over them until the last.
+    let itself = kept
+        && files.iter().any(|name| match name == "-" {
+            true => place(io::stdin().as_fd()) == old,
+            false => std::fs::metadata(name).ok().map(|m| (m.dev(), m.ino())) == old,
+        });
     if merge && !shared && (many || !kept) && files.len() <= store.fan {
         for file in std::mem::take(&mut files) {
             let (input, place) = input(&file, "cannot read")?;
@@ -614,9 +625,7 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
     // Unless the output streams, no input is still being read by now.
     // Finish all scratch writes, and all that needs memory for each row,
     // before -o can truncate an input.
-    let send: Sender = if direct && kept {
-        Box::new(store.whole(opened, &order)?)
-    } else if direct {
+    let send: Sender = if direct {
         Box::new(store.direct(opened, &order)?)
     } else if store.spilled() {
         if !rows.is_empty() {
@@ -635,6 +644,20 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
         result
     };
     let result = match output {
+        // A signal that ends the program waits until the file has all of the rows.
+        Some(path) if itself || direct && kept => {
+            let whole = store.whole(send)?;
+            let file = File::options().write(true).open(path);
+            let file = file.map_err(|e| failure("open", path, e))?;
+            let mut held = SignalSet::default();
+            for signal in [Signal::HUP, Signal::INT, Signal::QUIT, Signal::TERM] {
+                held.insert(signal);
+            }
+            let usual = held.block()?;
+            let sent = whole.replace(file, &mut size);
+            usual.restore()?;
+            sent
+        }
         // What sends the lines has its buffer. One more could find no memory.
         Some(path) => {
             let mut file = File::create(path).map_err(|e| failure("open", path, e))?;

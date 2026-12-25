@@ -145,7 +145,8 @@ It includes the time the replay server takes to answer, which is the same for bo
 the ratio toward 1. `cpu ratio` compares processor time alone and has no such help. A script
 on which both take less than 20 ms is marked `too short`: starting a process is most of that,
 and a ratio would say little. A script passes only when `output` is `same`: `ok` beside output
-that differs may mean that ours did less.
+that differs may mean that ours did less. A timed run whose exit status or standard output is
+not that of the first run ends the comparison.
 
 | Column of `results.tsv` | Meaning |
 |---|---|

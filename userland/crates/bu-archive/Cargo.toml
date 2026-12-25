@@ -8,7 +8,11 @@ publish.workspace = true
 [dependencies]
 bu-zstd = { path = "../bu-zstd" }
 bu-quote = { path = "../bu-quote" }
+bzip2 = { path = "../../bzip2" }
 chown = { path = "../../chown" }
+gzip = { path = "../../gzip" }
+xz = { path = "../../xz" }
+zstd = { path = "../../zstd" }
 bu-diag = { path = "../bu-diag" }
 bu-fmt = { path = "../bu-fmt" }
 bu-flate = { path = "../bu-flate" }

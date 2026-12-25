@@ -149,19 +149,6 @@
       }
     },
     {
-      "id": "filter-invalid",
-      "argv": [
-        "--from=:",
-        "0",
-        "src/f"
-      ],
-      "fixture": "tree",
-      "source": "manual",
-      "env": {
-        "LC_ALL": "C"
-      }
-    },
-    {
       "id": "set-id-cleared",
       "argv": [
         "",
@@ -194,7 +181,8 @@
       ],
       "fixture": "program",
       "source": "gnu"
-    }
+    },
+    {"id": "filter-owner", "argv": ["--from=0:0", "0", "src/f"], "source": "gnu", "fixture": "tree"}
   ],
   "provenance": "The denial case runs as the unprivileged suite account. Assigning ID zero would require root."
 }

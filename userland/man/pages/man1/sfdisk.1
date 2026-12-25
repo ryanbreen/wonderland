@@ -118,7 +118,9 @@ Print or change a partition type
 Print or change the UUID of a GPT partition
 .TP
 .B \-r, \-\-reorder DISK
-Number the partitions in the order of their starts
+Number the partitions in the order of their starts. The boot records of logical partitions
+that change their places in the chain go to other sectors before their partitions, if there
+are any, so that no moment of the write leaves one of them out
 .TP
 .B \-\-relocate gpt\-bak\-std DISK
 Write the second copy of a GPT at the end of the disk, as after the disk has grown

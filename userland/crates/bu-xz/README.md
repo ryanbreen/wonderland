@@ -18,6 +18,10 @@ from a compressed stream.
   from the processors' manuals. The rules were then compared with it on
   random bytes, on random instructions, and on programs, in both directions
   and with many start addresses.
+- The room for sizes in the header of a block was found from the headers that
+  xz-utils 5.8.1 writes, with `--block-size` and filters of several lengths. It is what
+  the two sizes of a full block take, where the packed one counts 96 bytes more than
+  the data and 3 for each 64 KiB.
 - Igor Pavlov, [LZMA specification, draft dated 2015-06-14](https://www.7-zip.org/a/lzma-specification.7z),
   document lzma-specification.txt only. The file format, sliding window,
   probability trees, range decoder, symbol state machine, and termination

@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 use bu_diag::Diagnostics;
 use bu_opt::{Arg, Spec};
-use std::process::ExitCode;
+use std::{ffi::OsStr, os::unix::ffi::OsStrExt, process::ExitCode};
 const HELP: &str = "Usage: truncate [OPTION]... FILE...
 Resize files, filling any new space with zero bytes.
   -s --size=SIZE  Use bytes or a scaled count. + and - adjust, < and > bound,
@@ -19,6 +19,53 @@ const OPTIONS: &[Spec] = &[
     Spec::new("help", None, Arg::Flag),
     Spec::new("version", None, Arg::Flag),
 ];
+/// The operation of a size, or `=`, and its number, which keeps a plus or a minus. A size
+/// with two operations has none.
+fn split(size: &[u8]) -> Option<(char, &[u8])> {
+    let blank = |b: &u8| b.is_ascii_whitespace() || *b == 0x0b;
+    let trim = |text: &[u8]| text.iter().take_while(|b| blank(b)).count();
+    let size = &size[trim(size)..];
+    match size.first() {
+        Some(&op @ (b'<' | b'>' | b'/' | b'%')) => {
+            let number = &size[1 + trim(&size[1..])..];
+            let signed = matches!(number.first(), Some(b'+' | b'-'));
+            (!signed).then_some((char::from(op), number))
+        }
+        Some(&op @ (b'+' | b'-')) => Some((char::from(op), size)),
+        _ => Some(('=', size)),
+    }
+}
+/// The bytes that a number with a unit stands for. A unit alone is one of them, but not
+/// after a sign. The error is the reason to show, if there is one.
+fn read(number: &[u8]) -> Result<u64, &'static str> {
+    let unsigned = number.strip_prefix(b"+").or(number.strip_prefix(b"-"));
+    let text = unsigned.unwrap_or(number);
+    let digits = text.iter().take_while(|b| b.is_ascii_digit()).count();
+    let (digits, unit) = text.split_at(digits);
+    if digits.is_empty() && (unit.is_empty() || unsigned.is_some()) {
+        return Err("");
+    }
+    let factor = match unit.split_first() {
+        None => 1,
+        Some((letter, rest)) => {
+            let mut units = b"kK mM gG tT P E Z Y R Q".split(|b| *b == b' ');
+            let power = units.position(|names| names.contains(letter));
+            let base: u128 = match rest {
+                b"" | b"iB" => 1024,
+                b"B" => 1000,
+                _ => return Err(""),
+            };
+            base.pow(power.ok_or("")? as u32 + 1)
+        }
+    };
+    let count = digits.iter().fold(0_u128, |n, b| {
+        n.saturating_mul(10).saturating_add(u128::from(b - b'0'))
+    });
+    let count = if digits.is_empty() { 1 } else { count };
+    i64::try_from(count.saturating_mul(factor))
+        .map(i64::unsigned_abs)
+        .map_err(|_| ": Value too large for defined data type")
+}
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let name = "truncate";
     let diag = Diagnostics(name);
@@ -50,12 +97,40 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let mut blocks = false;
     let mut reference = None;
     let mut size = None;
+    let (mut op, mut count) = ('=', 0);
     for o in parsed.options {
         match o.name {
             "no-create" => create = false,
             "io-blocks" => blocks = true,
             "reference" => reference = o.value,
-            "size" => size = o.value,
+            "size" => {
+                let text = o.value.unwrap_or_default();
+                let (sign, number) = match split(text.as_bytes()) {
+                    // An operation of an earlier size stays, and takes no second sign.
+                    Some(('+' | '-', _)) | None if op != '=' => {
+                        return diag.usage("multiple relative modifiers specified", 1)
+                    }
+                    None => return diag.usage("multiple relative modifiers specified", 1),
+                    Some(parts) => parts,
+                };
+                op = match (sign, op) {
+                    // The number brings its own sign, so only that it is relative stays.
+                    ('=', '-') => '+',
+                    ('=', _) => op,
+                    _ => sign,
+                };
+                count = match read(number) {
+                    Ok(n) => n,
+                    Err(reason) => {
+                        let shown = bu_quote::locale(OsStr::from_bytes(number));
+                        return diag.error(format!("Invalid number: {shown}{reason}"), 1);
+                    }
+                };
+                if count == 0 && matches!(op, '/' | '%') {
+                    return diag.error("division by zero", 1);
+                }
+                size = o.value;
+            }
             _ => {}
         }
     }
@@ -65,36 +140,8 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     if blocks && size.is_none() {
         return diag.usage("you must specify ‘--size’ with ‘--io-blocks’", 1);
     }
-    let mut op = '=';
-    let mut count = 0;
-    if let Some(s) = size {
-        let Some(text) = s.to_str() else {
-            return diag.error(format!("Invalid number: {}", bu_quote::locale(s)), 1);
-        };
-        let mut digits = text.trim_start();
-        if digits.starts_with(['+', '-', '<', '>', '/', '%']) {
-            op = digits.as_bytes()[0] as char;
-            digits = &digits[1..]
-        }
-        count = match digits.parse::<u64>().ok().or_else(|| {
-            let suffix = digits.trim_start_matches('0');
-            let zero =
-                suffix.len() < digits.len() && !suffix.starts_with(|c: char| c.is_ascii_digit());
-            match bu_fmt::BlockSize::parse(if zero { suffix } else { digits }) {
-                Some(bu_fmt::BlockSize::Fixed(..)) if zero => Some(0),
-                Some(bu_fmt::BlockSize::Fixed(n, _)) => n.get().try_into().ok(),
-                _ => None,
-            }
-        }) {
-            Some(n) => n,
-            None => return diag.error(format!("Invalid number: {}", bu_quote::locale(s)), 1),
-        };
-        if count == 0 && matches!(op, '/' | '%') {
-            return diag.error("division by zero", 1);
-        }
-        if reference.is_some() && op == '=' {
-            return diag.usage("you must specify a relative ‘--size’ with ‘--reference’", 1);
-        }
+    if reference.is_some() && size.is_some() && op == '=' {
+        return diag.usage("you must specify a relative ‘--size’ with ‘--reference’", 1);
     }
     if files.is_empty() {
         return diag.usage("missing file operand", 1);

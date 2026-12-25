@@ -18,7 +18,7 @@ use std::{
 mod filter;
 mod options;
 use bu_time::{Timestamp, Zone};
-pub use filter::{comparison_base, filter, page, report, Drain, Input};
+pub use filter::{comparison_base, compress, filter, page, quiet, report, Drain, Input};
 use options::Options;
 use std::time::{Duration, SystemTime};
 
@@ -87,6 +87,27 @@ fn ratio(size: u64, plain: u64, overhead: u64) -> String {
         tenths.abs() / 10,
         tenths.abs() % 10
     )
+}
+
+fn pack<W: Write>(
+    opts: &Options,
+    input: &mut impl Read,
+    out: &mut Count<W>,
+    name: Option<&[u8]>,
+    time: u32,
+) -> io::Result<Conversion> {
+    let mut stats = if opts.rsyncable {
+        bu_flate::encode_rsyncable(input, out, opts.level, name, time)?
+    } else {
+        bu_flate::encode(input, out, Format::Gzip, opts.level, name, time)?
+    };
+    stats.header += 8; // RFC 1952 section 2.3.1, CRC32 and ISIZE.
+    Ok(Conversion {
+        plain: stats.size,
+        compressed: out.size,
+        stats,
+        lzw: false,
+    })
 }
 
 struct Conversion {
@@ -335,18 +356,7 @@ impl Run {
             }
             let time = time.unwrap_or(0);
             let mut reader = BufReader::new(input);
-            let mut stats = if self.opts.rsyncable {
-                bu_flate::encode_rsyncable(&mut reader, out, self.opts.level, name, time)?
-            } else {
-                bu_flate::encode(&mut reader, out, Format::Gzip, self.opts.level, name, time)?
-            };
-            stats.header += 8; // RFC 1952 section 2.3.1, CRC32 and ISIZE.
-            return Ok(Conversion {
-                plain: stats.size,
-                compressed: out.size,
-                stats,
-                lzw: false,
-            });
+            return pack(&self.opts, &mut reader, out, name, time);
         }
         self.work.charge(1)?;
         let mut counted = Count {

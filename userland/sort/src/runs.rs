@@ -43,7 +43,7 @@ fn buffer(size: usize) -> io::Result<Vec<u8>> {
 }
 
 /// Room for any row of a run. A merge gets all of its memory before it
-/// writes, because the file that it writes can be one that was sorted.
+/// writes, so without enough of it a file of -o stays as it was.
 #[derive(Default)]
 struct Held {
     line: Vec<u8>,
@@ -206,10 +206,7 @@ impl Storage {
         reader.next(self.end, order)?;
         Ok(reader)
     }
-    fn create(
-        &mut self,
-        write: impl FnOnce(&mut dyn Write) -> io::Result<()>,
-    ) -> io::Result<ScratchFile> {
+    fn scratch(&mut self) -> io::Result<(ScratchFile, File)> {
         let dir = &self.dirs[self.serial % self.dirs.len()];
         let mut bytes = [0; 8];
         if !matches!(bu_sys::random_bytes(&mut bytes), Ok(8)) {
@@ -221,11 +218,17 @@ impl Storage {
             self.serial
         ));
         self.serial += 1;
-        let (run, f) = ScratchFile::create(path).map_err(|e| {
+        ScratchFile::create(path).map_err(|e| {
             let dir = bu_quote::diagnostic(dir.as_os_str());
             let reason = bu_diag::file_error(&e);
             io::Error::other(format!("cannot create temporary file in {dir}: {reason}"))
-        })?;
+        })
+    }
+    fn create(
+        &mut self,
+        write: impl FnOnce(&mut dyn Write) -> io::Result<()>,
+    ) -> io::Result<ScratchFile> {
+        let (run, f) = self.scratch()?;
         if let Some(cmd) = &self.compressor {
             let mut child = match Command::new(cmd)
                 .stdin(Stdio::piped())
@@ -308,32 +311,21 @@ impl Storage {
         let merge = Merge::new(inputs, Longest::default(), self.end, order)?;
         Ok(move |out: &mut dyn Write| merge.run(out, true))
     }
-    /// Merge ordered files as they are read, all of them before the output begins.
+    /// Have the whole result in a scratch file before the output begins.
     pub fn whole(
         &mut self,
-        files: Vec<(OsString, Box<dyn BufRead>)>,
-        order: &Order,
-    ) -> io::Result<impl FnOnce(&mut dyn Write) -> io::Result<()>> {
-        let merge = self.direct(files, order)?;
+        send: impl FnOnce(&mut dyn Write) -> io::Result<()>,
+    ) -> io::Result<Whole<File>> {
+        let block = buffer(BLOCK)?;
         // It is read once and at once, so it is not worth a compressor.
-        let compressor = self.compressor.take();
-        let result = self.create(|out| merge(out))?;
-        self.compressor = compressor;
-        let mut lines = BufReader::with_capacity(BLOCK, File::open(result.path())?);
-        Ok(move |out: &mut dyn Write| loop {
-            let ready = lines.fill_buf().map_err(|e| temporary("cannot read", e))?;
-            if ready.is_empty() {
-                return Ok(());
-            }
-            if let Err(e) = out.write_all(ready) {
-                // The file holds neither what it held nor the whole result.
-                let name = bu_quote::diagnostic(result.path());
-                result.keep()?;
-                bu_sys::eprintln!("sort: the whole result is in {name}");
-                return Err(e);
-            }
-            let used = ready.len();
-            lines.consume(used);
+        let (scratch, file) = self.scratch()?;
+        let written = bu_io::buffered(file, |out| send(out));
+        written.map_err(|e| temporary("cannot write", e))?;
+        let text = File::open(scratch.path()).map_err(|e| temporary("cannot read", e))?;
+        Ok(Whole {
+            scratch,
+            text,
+            block,
         })
     }
     pub fn spilled(&self) -> bool {
@@ -358,6 +350,41 @@ impl Storage {
         Ok(move |out: &mut dyn Write| merge.run(out, true))
     }
 }
+/// The result, before it goes over what a file held. That can be the only copy of its rows.
+pub struct Whole<R> {
+    scratch: ScratchFile,
+    text: R,
+    block: Vec<u8>,
+}
+impl<R: Read> Whole<R> {
+    /// Put the result in the place of what the file held. The file has neither until that is
+    /// done, so after any error the scratch file stays. `size` is how much was written.
+    pub fn replace(mut self, mut file: File, size: &mut usize) -> io::Result<()> {
+        *size = 0;
+        let copy = || {
+            loop {
+                let mut part = (&mut self.text).take(BLOCK as u64);
+                let part = part.read_to_end(&mut self.block);
+                part.map_err(|e| temporary("cannot read", e))?;
+                if self.block.is_empty() {
+                    break;
+                }
+                *size += self.block.len();
+                file.write_all(&self.block)?;
+                self.block.clear();
+            }
+            file.set_len(*size as u64)?;
+            bu_sys::server::close_checked(file)
+        };
+        copy().or_else(|e| {
+            let name = bu_quote::diagnostic(self.scratch.path());
+            self.scratch.keep()?;
+            bu_sys::eprintln!("sort: the whole result is in {name}");
+            Err(e)
+        })
+    }
+}
+
 fn longest(runs: &[Run]) -> Longest {
     runs.iter()
         .fold(Longest::default(), |longest, run| longest.max(run.longest))
@@ -938,6 +965,59 @@ fn work<T: Send>(threads: usize, jobs: impl Iterator<Item = T> + Send, job: impl
         }
         turn()
     });
+}
+
+/// The error comes when a part of the only copy is overwritten, from the disk that the result
+/// is on, or from the one that it goes to.
+#[test]
+fn an_error_on_either_side_leaves_the_whole_result() -> io::Result<()> {
+    struct Broken;
+    impl Read for Broken {
+        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+            Err(io::Error::from_raw_os_error(bu_sys::errno::EIO))
+        }
+    }
+    let dir = std::env::temp_dir().join(format!("sort-whole-{}", std::process::id()));
+    std::fs::create_dir(&dir)?;
+    let result = (|| {
+        let old = dir.join("rows");
+        let rows = "row\n".repeat(BLOCK);
+        let begin = |rows: &str| {
+            std::fs::write(&old, rows)?;
+            let mut store = Storage::default();
+            store.dirs.push(dir.clone());
+            store.whole(|out| out.write_all(rows.as_bytes()))
+        };
+        let kept = || -> io::Result<String> {
+            let mut names = std::fs::read_dir(&dir)?.filter_map(|entry| Some(entry.ok()?.path()));
+            let Some(name) = names.find(|name| *name != old) else {
+                return Ok(String::new());
+            };
+            let text = std::fs::read_to_string(&name)?;
+            std::fs::remove_file(name)?;
+            Ok(text)
+        };
+        let mut size = 0;
+        let whole = begin(&rows)?;
+        let whole = Whole {
+            scratch: whole.scratch,
+            text: whole.text.take(2 * BLOCK as u64).chain(Broken),
+            block: whole.block,
+        };
+        let file = File::options().write(true).open(&old)?;
+        let error = whole.replace(file, &mut size);
+        assert!(error.is_err_and(|e| e.to_string().starts_with("cannot read temporary file: ")));
+        assert!(size == 2 * BLOCK && kept()? == rows);
+        // A file that takes nothing. It is not read either, as it may not be readable.
+        let error = begin(&rows)?.replace(File::open(&old)?, &mut size);
+        assert!(error.is_err() && kept()? == rows);
+        let file = File::options().write(true).open(&old)?;
+        begin(&rows)?.replace(file, &mut size)?;
+        assert!(kept()?.is_empty() && std::fs::read_to_string(&old)? == rows);
+        Ok(())
+    })();
+    std::fs::remove_dir_all(dir)?;
+    result
 }
 
 #[test]

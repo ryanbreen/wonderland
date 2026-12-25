@@ -220,6 +220,9 @@
     {"id": "color-around", "argv": ["--color=always", "-C", "-w", "60", "n"], "source": "gnu", "fixture": "shown", "env": {"LS_COLORS": "no=01:*.gz=31:di=34"}},
     {"id": "color-around-long", "argv": ["--color=always", "-goF", "--time-style=+", "n/gone", "n/lead", "n/my file.tar.gz"], "source": "gnu", "fixture": "shown", "env": {"LS_COLORS": "no=01:*.gz=31:lc=<:rc=>"}},
     {"id": "color-of-targets-unseen", "argv": ["--color=always", "l"], "source": "gnu", "fixture": "loop", "env": {"LS_COLORS": "ln=target:ex=0:di=34"}},
-    {"id": "loop-messages", "argv": ["-RL", "l"], "source": "gnu", "fixture": "loop"}
-]
+    {"id": "loop-messages", "argv": ["-RL", "l"], "source": "gnu", "fixture": "loop"},
+    {"id": "variables-invalid", "argv": ["-C", "--color=always", "grid"], "source": "gnu", "fixture": "grid", "env": {"COLUMNS": "20k", "TABSIZE": "", "QUOTING_STYLE": "z", "LS_COLORS": "xx=1"}},
+    {"id": "tab-variable", "argv": ["-C", "grid"], "source": "gnu", "fixture": "grid", "env": {"COLUMNS": " 036", "TABSIZE": "4"}},
+    {"id": "columns-of-short-names", "argv": ["-Cd", "-w", "4", ".", "/"], "source": "gnu"}
+  ]
 }

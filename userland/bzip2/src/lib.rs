@@ -102,6 +102,29 @@ impl Read for Input {
 }
 
 impl Options {
+    fn new(name: &'static str, version: &'static str) -> Self {
+        Self {
+            name,
+            version,
+            mode: if name == "bzip2" {
+                Mode::Compress
+            } else {
+                Mode::Decompress
+            },
+            force: false,
+            quiet: false,
+            broken: false,
+            verbosity: 0,
+            width: 0,
+            stdout: false,
+            keep: false,
+            small: false,
+            level: 9,
+            meter: Meter::default(),
+            only: HashSet::new(),
+        }
+    }
+
     fn message(&self, parts: &[&[u8]]) {
         let mut err = io::stderr().lock();
         let _ = write!(err, "{}: ", self.name);
@@ -210,6 +233,16 @@ impl Options {
         input: impl Read,
         out: impl Write,
     ) -> Status {
+        let result = self.convert(source, input, out);
+        self.report(source, target, result)
+    }
+
+    fn convert(
+        &mut self,
+        source: Option<&[u8]>,
+        input: impl Read,
+        out: impl Write,
+    ) -> Result<bool, DecodeError> {
         let name = source.unwrap_or(b"(stdin)");
         if self.verbosity != 0 {
             let mut err = io::stderr().lock();
@@ -222,7 +255,7 @@ impl Options {
                 width = self.width.saturating_sub(name.len())
             );
         }
-        let result = if self.mode == Mode::Test {
+        if self.mode == Mode::Test {
             self.restore(input, io::sink())
         } else if self.mode == Mode::Decompress {
             // Do not flush the final partial buffer after a failed checksum.
@@ -242,7 +275,16 @@ impl Options {
             }
             .map(|_| false)
             .map_err(DecodeError::Io)
-        };
+        }
+    }
+
+    fn report(
+        &mut self,
+        source: Option<&[u8]>,
+        target: Option<&[u8]>,
+        result: Result<bool, DecodeError>,
+    ) -> Status {
+        let name = source.unwrap_or(b"(stdin)");
         if stop::stopped() {
             bu_sys::eprintln!();
             self.message(&[b"Control-C or similar caught, quitting."]);
@@ -472,7 +514,12 @@ impl Options {
         Status::FileError
     }
 
-    fn process(&mut self, argv: impl Iterator<Item = std::ffi::OsString>) -> u8 {
+    /// Take the options in the environment and in `argv`, and return the names of the
+    /// files. An exit status says that nothing is left to do.
+    fn arguments(
+        &mut self,
+        argv: impl Iterator<Item = std::ffi::OsString>,
+    ) -> Result<Vec<OsString>, u8> {
         // Manual §2.3. Split on C whitespace, without shell expansion or UTF-8 conversion.
         let mut args = Vec::new();
         for key in ["BZIP2", "BZIP"] {
@@ -494,7 +541,7 @@ impl Options {
         for arg in &args {
             let bytes = arg.as_bytes();
             if operands || !bytes.starts_with(b"-") {
-                files.push(arg);
+                files.push(arg.clone());
             } else if bytes == b"--" {
                 operands = true;
             } else if bytes.starts_with(b"--") {
@@ -540,7 +587,7 @@ impl Options {
                     b'1'..=b'9' => self.level = flag - b'0',
                     b'h' => {
                         bu_sys::eprint!("Usage: {} {HELP}", self.name);
-                        return 0;
+                        return Err(0);
                     }
                     b'L' | b'V' => {
                         bu_sys::eprint!(
@@ -548,30 +595,52 @@ impl Options {
                             bu_diag::version_line(self.name, self.version),
                             bu_diag::LICENSE
                         );
-                        return 0;
+                        return Err(0);
                     }
                     _ => {
                         self.message(&[b"Bad flag \x60", bytes, b"'"]);
                         bu_sys::eprint!("Usage: {} {HELP}", self.name);
-                        return 1;
+                        return Err(1);
                     }
                 }
             }
         }
+        if self.small {
+            self.level = self.level.min(2);
+        }
+        Ok(files)
+    }
+
+    fn contradicts(&self) -> bool {
+        let both = self.mode == Mode::Test && self.stdout;
+        if both {
+            self.message(&[b"-c and -t cannot be used together."]);
+        }
+        both
+    }
+
+    /// What follows the last message of a test that failed.
+    fn advise(&self, status: u8) {
+        if self.mode == Mode::Test && !self.quiet && status == 2 {
+            bu_sys::eprintln!("\n{RECOVERY}");
+        }
+    }
+
+    fn process(&mut self, argv: impl Iterator<Item = std::ffi::OsString>) -> u8 {
+        let files = match self.arguments(argv) {
+            Ok(files) => files,
+            Err(status) => return status,
+        };
         self.width = files
             .iter()
             .map(|f| f.len())
             .max()
             .unwrap_or(0)
             .max(b"(stdin)".len());
-        if self.mode == Mode::Test && self.stdout {
-            self.message(&[b"-c and -t cannot be used together."]);
+        if self.contradicts() {
             return 1;
         }
         self.stdout |= self.name == "bzcat" && self.mode != Mode::Test;
-        if self.small {
-            self.level = self.level.min(2);
-        }
         if self.mode == Mode::Compress
             && (files.is_empty() || self.stdout)
             && io::stdout().is_terminal()
@@ -685,6 +754,38 @@ pub fn filter(input: impl Read, output: impl Write) -> io::Result<()> {
     Err(io::Error::new(io::ErrorKind::InvalidData, reason))
 }
 
+/// `bzip2`, or `bzip2 -d`, from a pipe, for tar, with the options in BZIP2 and BZIP. An
+/// exit status says that bzip2 has ended with a message, or has only shown its help.
+pub fn piped(decompress: bool, input: impl Read, output: impl Write) -> Result<io::Result<()>, u8> {
+    let mut opts = Options::new("bzip2", "");
+    let argv = ["bzip2", "-d"]
+        .into_iter()
+        .take(1 + usize::from(decompress));
+    let files = opts.arguments(argv.map(OsString::from))?;
+    if let Some(name) = files.first() {
+        // The original converts that file, and tar gets nothing from it.
+        opts.message(&[
+            name.as_bytes(),
+            b": tar takes no file name from BZIP2 or BZIP",
+        ]);
+        return Err(1);
+    }
+    if opts.contradicts() {
+        return Err(1);
+    }
+    let result = match opts.convert(None, input, output) {
+        Err(DecodeError::Io(e)) => return Ok(Err(e)),
+        result => result,
+    };
+    match opts.report(None, None, result).code() {
+        0 => Ok(Ok(())),
+        status => {
+            opts.advise(status);
+            Err(status)
+        }
+    }
+}
+
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     run_with_args("bzip2", env!("CARGO_PKG_VERSION"), argv)
 }
@@ -695,29 +796,8 @@ pub fn run_with_args(
     argv: impl Iterator<Item = std::ffi::OsString>,
 ) -> ExitCode {
     bu_sys::restore_sigpipe();
-    let mut opts = Options {
-        name,
-        version,
-        mode: if name == "bzip2" {
-            Mode::Compress
-        } else {
-            Mode::Decompress
-        },
-        force: false,
-        quiet: false,
-        broken: false,
-        verbosity: 0,
-        width: 0,
-        stdout: false,
-        keep: false,
-        small: false,
-        level: 9,
-        meter: Meter::default(),
-        only: HashSet::new(),
-    };
+    let mut opts = Options::new(name, version);
     let status = opts.process(argv);
-    if opts.mode == Mode::Test && !opts.quiet && status == 2 {
-        bu_sys::eprintln!("\n{RECOVERY}");
-    }
+    opts.advise(status);
     status.into()
 }

@@ -413,6 +413,23 @@ fn signals_stay_in_the_case() -> io::Result<()> {
     Ok(())
 }
 
+/// A program that is larger than the limit still has all of it for its data.
+#[test]
+fn memory_limit_leaves_out_the_image() -> io::Result<()> {
+    let dir = std::env::temp_dir().join(format!("breplay-image-{}", std::process::id()));
+    std::fs::create_dir(&dir)?;
+    let case = r#"{"format":1,"program":"p","binary":"p","cases":[{"id":"c","source":"manual","argv":[]}]}"#;
+    let suite = bu_case::Suite::parse(case).map_err(io::Error::other)?;
+    let sh = Path::new("/bin/sh");
+    let out = command(sh, &dir, &suite.cases[0], "p", None)?
+        .args(["-c", "ulimit -v"])
+        .output();
+    std::fs::remove_dir(dir)?;
+    let allowed = ((64 << 20) + crate::image::image(sh)?) / 1024;
+    assert_eq!(out?.stdout, format!("{allowed}\n").as_bytes());
+    Ok(())
+}
+
 fn restrict(rules: &OwnedFd) -> io::Result<()> {
     // SAFETY: the descriptor is live, and both calls take only integers.
     if unsafe { prctl(NO_NEW_PRIVS, 1usize, 0usize, 0usize, 0usize) } < 0
@@ -443,6 +460,8 @@ pub fn command(
         staged.args(cmd.get_args());
         cmd = staged;
     }
+    let memory = case.fuzz.as_ref().map_or(64 << 20, |f| f.memory);
+    let memory = memory + crate::image::image(binary)?;
     // SAFETY: only system calls and stack storage between fork and exec.
     unsafe { cmd.pre_exec(limit_processes) };
     bu_sys::prepare_case_child(
@@ -450,10 +469,7 @@ pub fn command(
         &[
             (Resource::CpuSeconds, 2),
             (Resource::FileSize, 16 << 20),
-            (
-                Resource::AddressSpace,
-                case.fuzz.as_ref().map_or(64 << 20, |f| f.memory),
-            ),
+            (Resource::AddressSpace, memory),
         ],
     );
     let rules = ruleset()?;
@@ -586,14 +602,13 @@ pub fn command(
         return Ok(cmd);
     }
     let proc_entry = match (program, case.id.as_str()) {
-        ("df", _) => Some((c"/proc/self/mounts", READ_FILE)),
+        // df and umount read their own mount table, proc_pid_mountinfo(5), first.
+        ("df" | "umount", _) => Some((c"/proc/self/mountinfo", READ_FILE)),
         // choom sets its own proc_pid_oom_score_adj(5) before the exec, and
         // its suite reads the value back with cat.
         ("choom", _) => Some((c"/proc/self/oom_score_adj", READ_FILE | WRITE_FILE)),
         // setarch's cases read the persona back, proc_pid_personality(5).
         ("setarch", _) => Some((c"/proc/self/personality", READ_FILE)),
-        // umount reads its own mount table, proc_pid_mountinfo(5), first.
-        ("umount", _) => Some((c"/proc/self/mountinfo", READ_FILE)),
         ("ls", "proc-self-fd" | "fd-color" | "fd-classify" | "fd-recursive") => {
             Some((c"/proc/self/fd", READ_DIR))
         }
@@ -603,7 +618,7 @@ pub fn command(
     unsafe {
         cmd.pre_exec(move || {
             if let Some((path, access)) = proc_entry {
-                // proc_pid_mounts(5) and proc_pid_fd(5). Resolve self after
+                // proc_pid_mountinfo(5) and proc_pid_fd(5). Resolve self after
                 // fork, before applying the child's Landlock rules.
                 // Linux open(2) O_RDONLY, checked by mount_read_is_local_to_df.
                 const O_RDONLY: i32 = 0;

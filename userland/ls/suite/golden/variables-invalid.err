@@ -1,0 +1,5 @@
+{prog}: ignoring invalid width in environment variable COLUMNS: ‘20k’
+{prog}: ignoring invalid tab size in environment variable TABSIZE: ‘’
+{prog}: ignoring invalid value of environment variable QUOTING_STYLE: ‘z’
+{prog}: unrecognized prefix: ‘xx’
+{prog}: unparsable value for LS_COLORS environment variable

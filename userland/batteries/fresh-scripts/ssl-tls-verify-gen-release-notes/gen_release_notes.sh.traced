@@ -1,0 +1,183 @@
+#!/bin/bash
+. /usr/local/lib/real-world/trace.sh
+
+# generate_release_notes.sh - Generate release_notes.md for go-xbuild-go releases
+# Usage: ./generate_release_notes.sh [release_message]
+
+set -e
+
+# Colors for output
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+NC='\033[0m' # No Color
+
+# Check if VERSION file exists
+if [[ ! -f VERSION ]]; then
+    hop 16.1 echo -e "${RED}ERROR: VERSION file not found${NC}"
+    exit 1
+fi
+
+# Read version from VERSION file
+VERSION=$(hop 21.1 cat VERSION | stage 21.2 tr -d '\n' | stage 21.3 tr -d '\r')
+see 21 VERSION
+hop 22.1 echo -e "${GREEN}Generating release notes for version: ${VERSION}${NC}"
+
+# Extract project name from current directory or first binary
+PROJECT_NAME=$(hop 25.1 basename "$(hop 25.2 pwd)")
+see 25 PROJECT_NAME
+BIN_DIR="bin"
+
+if [[ ! -d "$BIN_DIR" ]]; then
+    hop 29.1 echo -e "${RED}ERROR: bin directory not found${NC}"
+    exit 1
+fi
+
+# Try to detect project name from binaries
+FIRST_BINARY=$(hop 34.1 ls "$BIN_DIR"/*.tar.gz 2>/dev/null | stage 34.2 head -1 | stage 34.3 xargs basename)
+see 34 FIRST_BINARY
+if [[ -n "$FIRST_BINARY" ]]; then
+    PROJECT_NAME=$(hop 36.1 echo "$FIRST_BINARY" | stage 36.2 sed -E "s/-$VERSION.*//")
+fi
+see 37 PROJECT_NAME
+
+hop 39.1 echo -e "${YELLOW}Project name: ${PROJECT_NAME}${NC}"
+
+# Release message (can be passed as argument or default)
+RELEASE_MSG="${1:-Bug fixes and improvements}"
+see 42 RELEASE_MSG
+
+# Get list of binaries
+CHECKSUMS_FILE="${PROJECT_NAME}-${VERSION}-checksums.txt"
+see 45 CHECKSUMS_FILE
+
+# Find a sample Windows and Linux binary for examples
+WINDOWS_BINARY=$(hop 48.1 ls "$BIN_DIR"/${PROJECT_NAME}-${VERSION}-windows-amd64.d.zip 2>/dev/null || hop 48.2 echo "")
+see 48 WINDOWS_BINARY
+LINUX_BINARY=$(hop 49.1 ls "$BIN_DIR"/${PROJECT_NAME}-${VERSION}-linux-amd64.d.tar.gz 2>/dev/null || hop 49.2 echo "")
+see 49 LINUX_BINARY
+
+# Generate release_notes.md
+OUTPUT_FILE="/tmp/release_notes.md"
+
+hop 54.1 cat > "$OUTPUT_FILE" << EOF
+# Release ${VERSION}
+
+${RELEASE_MSG}
+
+Please look at [ChangeLog](ChangeLog.md) for what has changed in the current version.
+
+Please do not forget to verify Checksums before installing.
+
+\`\`\`bash
+$ sha256sum -c ${CHECKSUMS_FILE}
+EOF
+see 65 -- "$OUTPUT_FILE"
+
+# Add checksums verification output (simulated)
+if [[ -f "$BIN_DIR/$CHECKSUMS_FILE" ]]; then
+    while IFS= read -r line; do
+        see 69 line
+        if [[ -n "$line" ]]; then
+            FILENAME=$(hop 71.1 echo "$line" | stage 71.2 awk '{print $2}')
+            see 71 FILENAME
+            hop 72.1 echo "${FILENAME}: OK" >> "$OUTPUT_FILE"
+            see 72 -- "$OUTPUT_FILE"
+        fi
+    done < "$BIN_DIR/$CHECKSUMS_FILE"
+fi
+
+hop 77.1 cat >> "$OUTPUT_FILE" << 'EOF'
+```
+
+**Note for Windows users:** Microsoft Edge may flag Go binaries as potentially harmful due to false positives in its virus detection software. This is a known issue with Go-compiled executables. Please use Chrome or Firefox to download, or build from source if you prefer.
+
+Sample content of binary archives is shown below. The `tar` command is available in Windows 10 (1803) and later, or you can use the GUI (right-click → Extract All). After extracting, copy/rename the binary somewhere in your PATH.
+
+EOF
+see 84 -- "$OUTPUT_FILE"
+
+# Add Windows binary listing example if available
+if [[ -n "$WINDOWS_BINARY" ]]; then
+    hop 88.1 cat >> "$OUTPUT_FILE" << EOF
+\`\`\`bash
+➤ tar -tf $(hop 90.1 basename "$WINDOWS_BINARY")
+EOF
+see 91 -- "$OUTPUT_FILE"
+    
+    # Generate example output using tar
+    hop 94.1 tar -tf "$WINDOWS_BINARY" 2>/dev/null >> "$OUTPUT_FILE" || {
+        hop 95.1 echo "${PROJECT_NAME}-${VERSION}-windows-amd64.d/LICENSE" >> "$OUTPUT_FILE"
+        hop 96.1 echo "${PROJECT_NAME}-${VERSION}-windows-amd64.d/README.md" >> "$OUTPUT_FILE"
+        hop 97.1 echo "${PROJECT_NAME}-${VERSION}-windows-amd64.d/platforms.txt" >> "$OUTPUT_FILE"
+        hop 98.1 echo "${PROJECT_NAME}-${VERSION}-windows-amd64.d/${PROJECT_NAME}-${VERSION}-windows-amd64.exe" >> "$OUTPUT_FILE"
+        hop 99.1 echo "${PROJECT_NAME}-${VERSION}-windows-amd64.d/${PROJECT_NAME}.1" >> "$OUTPUT_FILE"
+    }
+    see 100 -- "$OUTPUT_FILE"
+    
+    hop 102.1 cat >> "$OUTPUT_FILE" << 'EOF'
+```
+
+EOF
+    see 105 -- "$OUTPUT_FILE"
+fi
+
+# Add Linux binary listing example if available
+if [[ -n "$LINUX_BINARY" ]]; then
+    hop 110.1 cat >> "$OUTPUT_FILE" << EOF
+\`\`\`bash
+➤ tar -tvf $(hop 112.1 basename "$LINUX_BINARY")
+EOF
+see 113 -- "$OUTPUT_FILE"
+    
+    # Generate example output
+    hop 116.1 tar -tvf "$LINUX_BINARY" 2>/dev/null >> "$OUTPUT_FILE" || {
+        hop 117.1 echo "-rw-r--r--  0 $(hop 117.2 whoami) staff    1072 $(hop 117.3 date '+%b %d %H:%M') ${PROJECT_NAME}-${VERSION}-linux-amd64.d/LICENSE" >> "$OUTPUT_FILE"
+        hop 118.1 echo "-rw-r--r--  0 $(hop 118.2 whoami) staff   43936 $(hop 118.3 date '+%b %d %H:%M') ${PROJECT_NAME}-${VERSION}-linux-amd64.d/README.md" >> "$OUTPUT_FILE"
+        hop 119.1 echo "-rw-r--r--  0 $(hop 119.2 whoami) staff     903 $(hop 119.3 date '+%b %d %H:%M') ${PROJECT_NAME}-${VERSION}-linux-amd64.d/platforms.txt" >> "$OUTPUT_FILE"
+        hop 120.1 echo "-rwxr-xr-x  0 $(hop 120.2 whoami) staff 4763832 $(hop 120.3 date '+%b %d %H:%M') ${PROJECT_NAME}-${VERSION}-linux-amd64.d/${PROJECT_NAME}-${VERSION}-linux-amd64" >> "$OUTPUT_FILE"
+        hop 121.1 echo "-rw-r--r--  0 $(hop 121.2 whoami) staff   46650 $(hop 121.3 date '+%b %d %H:%M') ${PROJECT_NAME}-${VERSION}-linux-amd64.d/${PROJECT_NAME}.1" >> "$OUTPUT_FILE"
+    }
+    see 122 -- "$OUTPUT_FILE"
+    
+    hop 124.1 cat >> "$OUTPUT_FILE" << 'EOF'
+```
+
+EOF
+    see 127 -- "$OUTPUT_FILE"
+fi
+
+# Add installation instructions
+hop 131.1 cat >> "$OUTPUT_FILE" << EOF
+# Install
+
+## Extract (unzip or untar)
+
+Example:
+
+\`\`\`bash
+➤ tar -xvf ${PROJECT_NAME}-${VERSION}-linux-amd64.d.tar.gz
+x ${PROJECT_NAME}-${VERSION}-linux-amd64.d/LICENSE
+x ${PROJECT_NAME}-${VERSION}-linux-amd64.d/README.md
+x ${PROJECT_NAME}-${VERSION}-linux-amd64.d/platforms.txt
+x ${PROJECT_NAME}-${VERSION}-linux-amd64.d/${PROJECT_NAME}-${VERSION}-linux-amd64
+x ${PROJECT_NAME}-${VERSION}-linux-amd64.d/${PROJECT_NAME}.1
+\`\`\`
+
+\`\`\`bash
+➤ sudo /bin/cp ${PROJECT_NAME}-${VERSION}-linux-amd64.d/${PROJECT_NAME}-${VERSION}-linux-amd64 \\
+     /usr/local/bin/${PROJECT_NAME}
+➤ sudo cp ${PROJECT_NAME}-${VERSION}-linux-amd64.d/${PROJECT_NAME}.1 \\
+        /usr/local/share/man/man1/
+➤ ${PROJECT_NAME} -version
+${PROJECT_NAME} ${VERSION}
+https://github.com/muquit/${PROJECT_NAME}
+➤ man ${PROJECT_NAME}
+\`\`\`
+
+Cross-compiled and released with [go-xbuild-go](https://github.com/muquit/go-xbuild-go)
+EOF
+see 159 -- "$OUTPUT_FILE"
+
+hop 161.1 echo -e "${GREEN}✓ Release notes generated: ${OUTPUT_FILE}${NC}"
+hop 162.1 echo -e "${YELLOW}Note: Review and edit the release message and any details as needed${NC}"

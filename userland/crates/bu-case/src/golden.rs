@@ -208,6 +208,15 @@ pub fn normalize_stderr(bytes: &[u8], binary: &Path) -> Vec<u8> {
             normalized.extend_from_slice(b"{prog}");
             line = rest;
         }
+        // Without an answer on the terminal, the next question follows on the same line.
+        for program in [path, name] {
+            let next = [b"? ", program, b": "].concat();
+            while let Some(at) = line.windows(next.len()).position(|w| w == next) {
+                normalized.extend_from_slice(&line[..at]);
+                normalized.extend_from_slice(b"? {prog}");
+                line = &line[at + next.len() - 2..];
+            }
+        }
         // Only rewrite program slots, never arbitrary quoted file operands.
         for (before, after) in [
             ("Try '", " --help'"),
@@ -253,6 +262,11 @@ fn diagnostic_names() {
             b"{prog}: missing operand after '{prog}'\n{prog}: Try '{prog} --help'\nTry '{prog} --help'\n{prog}: 'cmp' is a file\n"
         );
     }
+    let raw = b"/usr/bin/rm: descend into 'd'? /usr/bin/rm: remove 'd/a'? rm: cannot remove 'd'\n";
+    assert_eq!(
+        normalize_stderr(raw, Path::new("/usr/bin/rm")),
+        b"{prog}: descend into 'd'? {prog}: remove 'd/a'? {prog}: cannot remove 'd'\n"
+    );
     let raw = b"runcon: /usr/bin/runcon may be used only on a SELinux kernel\nruncon: /x may be used\n";
     assert_eq!(
         normalize_stderr(raw, Path::new("/usr/bin/runcon")),
