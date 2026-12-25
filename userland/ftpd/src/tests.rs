@@ -7,8 +7,12 @@ use std::{
 
 #[test]
 fn active_store_and_passive_retrieve_binary_path() {
-    let mut path = std::ffi::OsString::from(format!("ftpd-{}-", std::process::id()));
-    path.push(std::ffi::OsStr::from_bytes(b"\xff"));
+    let mut path = std::env::temp_dir().into_os_string();
+    path.push(format!("/ftpd-{}-", std::process::id()));
+    // The file systems of macOS refuse a name that is not UTF-8.
+    if !cfg!(target_os = "macos") {
+        path.push(std::ffi::OsStr::from_bytes(b"\xff"));
+    }
     let name = path.as_bytes();
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     let ctl = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
