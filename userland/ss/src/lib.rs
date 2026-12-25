@@ -13,7 +13,7 @@ use filter::{Filter, Parser, ALL, BOUND, CLOSED, ESTABLISHED, LISTENING, OPEN, S
 use sock::{End, Kind, Socket, Wanted, INET, PACKET, TOLD, UNIX, VSOCK};
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use table::{Column, Printer, Row, COLUMNS};
 
@@ -258,7 +258,14 @@ fn run(net: &mut Net, argv: Args, w: &mut dyn Write) -> Result<()> {
             "filter" if file => return Err(refuse("More than one filter file\n", 255)),
             "filter" => {
                 file = true;
-                text = std::fs::read(OsStr::from_bytes(value)).map_err(|e| {
+                let data = match value {
+                    b"-" => {
+                        let mut data = Vec::new();
+                        std::io::stdin().read_to_end(&mut data).map(|_| data)
+                    }
+                    path => std::fs::read(OsStr::from_bytes(path)),
+                };
+                text = data.map_err(|e| {
                     let why = bu_netcfg::kernel::strerror(e.raw_os_error().unwrap_or(0));
                     refuse(format!("fopen filter file: {why}\n"), 255)
                 })?
@@ -673,7 +680,7 @@ struct Show<'a> {
 impl Show<'_> {
     fn row(&mut self, s: &Socket) -> Row {
         let mut row = Row::default();
-        row[Column::Kind as usize] = s.kind.name().into();
+        row[Column::Kind as usize] = s.name().into();
         let state = STATES.get(s.state as usize).unwrap_or(&STATES[0]);
         row[Column::State as usize] = (*state).into();
         if let Some(state) = s.association {
@@ -716,8 +723,9 @@ impl Show<'_> {
                 let name = Some(*ip)
                     .filter(|_| self.resolve)
                     .and_then(|ip| self.net.host_name(ip.to_canonical()));
-                // The kernel does not say of a socket that has closed.
-                let either = s.only6 == Some(0) || s.gone;
+                // The kernel does not say of a socket that has closed, and a raw one
+                // cannot be for IPv6 alone.
+                let either = s.only6 == Some(0) || s.gone || s.kind == Kind::Raw;
                 let mut address = match (ip, name) {
                     (_, Some(name)) => name,
                     // This one takes connections over either IP version.

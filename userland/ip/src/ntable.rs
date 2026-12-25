@@ -117,7 +117,17 @@ impl Ip<'_> {
         // The kernel gives the row of a table again when the table goes on in
         // another part of the answer.
         let mut before = None;
-        for m in self.dump(GET, &[self.opt.family, 0, 0, 0])? {
+        // Asked for all tables at once, the kernel leaves out devices of the
+        // second one when that begins in another part of the answer.
+        let families = match self.opt.family {
+            0 => vec![INET, INET6],
+            f => vec![f],
+        };
+        let mut list = vec![];
+        for family in families {
+            list.extend(self.dump(GET, &[family, 0, 0, 0])?)
+        }
+        for m in list {
             let attrs = Attrs::parse(m.body.get(HEADER..).ok_or_else(invalid)?)?;
             let own = attrs.nest(PARAMETERS)?.u32(DEVICE);
             let whole = own

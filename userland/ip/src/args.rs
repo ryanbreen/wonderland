@@ -7,6 +7,7 @@ pub const INET: u8 = 2;
 pub const INET6: u8 = 10;
 pub const LINK: u8 = 17;
 pub const BRIDGE: u8 = 7;
+pub const MPLS: u8 = 28;
 
 /// A command line, read one word at a time.
 #[derive(Clone)]
@@ -23,6 +24,14 @@ impl<'a> Words<'a> {
     /// The value of the option just read.
     pub fn value(&mut self) -> Result<&'a [u8]> {
         self.next().ok_or_else(incomplete)
+    }
+    /// The value of an option before the object, called WHAT.
+    pub fn given(&mut self, what: &str) -> Result<&'a [u8]> {
+        let missing = || {
+            let text = format!("Error: argument \"{what}\" is required");
+            say(&[text.as_bytes()], 255)
+        };
+        self.next().ok_or_else(missing)
     }
     pub fn on_off(&mut self, option: &str) -> Result<bool> {
         match self.value()? {
@@ -55,6 +64,8 @@ impl<'a> Words<'a> {
     }
 }
 
+/// What the error of a malformed address says.
+pub const EXPECTED: &[u8] = b" is expected rather than \"";
 pub fn say(parts: &[&[u8]], status: u8) -> io::Error {
     refuse([parts.concat(), b"\n".into()].concat(), status)
 }
@@ -165,7 +176,7 @@ pub fn pair(word: &[u8], by: u8) -> Option<(u32, u32)> {
     }
 }
 
-/// An address and prefix length. `whole` is off when a length was given.
+/// An address and prefix length, or a stack of MPLS labels. `whole` is off when a length was given.
 /// `default`, `any`, and `all` have no family unless the command line names
 /// one, and then `any` and `all` take every address.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -199,6 +210,22 @@ pub fn same(a: &[u8], b: &[u8], len: u8) -> bool {
                 .is_some_and(|(x, y)| (x ^ y) >> (8 - rest) == 0))
 }
 impl Prefix {
+    /// Labels with a slash between them: the first is the outermost, and the last
+    /// has the bit of the end of the stack (RFC 3032).
+    fn labels(word: &[u8]) -> Option<Self> {
+        let labels = word.split(|&b| b == b'/');
+        let labels = labels.map(|l| number(l).filter(|&l| l < 1 << 20));
+        let mut labels = labels.collect::<Option<Vec<u32>>>()?;
+        labels.iter_mut().for_each(|l| *l <<= 12);
+        *labels.last_mut()? |= 1 << 8;
+        Some(Self {
+            family: MPLS,
+            bytes: labels.iter().flat_map(|l| l.to_be_bytes()).collect(),
+            len: 20,
+            whole: true,
+            every: false,
+        })
+    }
     /// Read ADDRESS[/LENGTH]. An IPv4 address may leave out trailing zero
     /// octets when a length follows. `family` is 0 for either one.
     fn read(word: &[u8], family: u8) -> Option<Self> {
@@ -234,6 +261,7 @@ impl Prefix {
         let kind = match family {
             INET => "inet",
             INET6 => "inet6",
+            MPLS => "mpls",
             _ => "any valid",
         };
         say(
@@ -242,7 +270,7 @@ impl Prefix {
                 kind.as_bytes(),
                 b" ",
                 what.as_bytes(),
-                b" is expected rather than \"",
+                EXPECTED,
                 word,
                 b"\".",
             ],
@@ -251,6 +279,13 @@ impl Prefix {
     }
     /// A prefix, or `default`, `any`, or `all` for the zero-length one.
     pub fn parse(word: &[u8], family: u8) -> Result<Self> {
+        if family == MPLS {
+            // One label, with or without its length.
+            let label = Self::labels(word.strip_suffix(b"/20").unwrap_or(word));
+            return label
+                .filter(|l| l.bytes.len() == 4)
+                .ok_or_else(|| Self::expected(word, family, "prefix"));
+        }
         if matches!(word, b"default" | b"any" | b"all") {
             let kind = if family == INET6 { INET6 } else { family };
             let size = if kind == INET6 { 16 } else { 4 };
@@ -266,8 +301,11 @@ impl Prefix {
     }
     /// An address with no length.
     pub fn address(word: &[u8], family: u8) -> Result<Self> {
-        Self::read(word, family)
-            .filter(|p| p.whole)
+        let read = match family {
+            MPLS => Self::labels(word),
+            _ => Self::read(word, family),
+        };
+        read.filter(|p| p.whole)
             .ok_or_else(|| Self::expected(word, family, "address"))
     }
     pub fn contains(&self, bytes: &[u8]) -> bool {

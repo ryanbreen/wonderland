@@ -1,0 +1,19 @@
+raw.test.		60 IN WKS 192.0.2.1 17 0
+raw.test.		60 IN NXT a. A AAAA
+raw.test.		60 IN ATMA +1234
+raw.test.		60 IN A6 64 ::1 a.
+raw.test.		60 IN NSAP 0x47000580005a00
+raw.test.		60 IN EID ( E32C6F78163A9348 )
+raw.test.		60 IN SINK 1 2 3 (
+				BP8= )
+raw.test.		60 IN RKEY 0 3 13 (
+				AQI=
+				); alg = ECDSAP256SHA256 ; key id = 1039
+raw.test.		60 IN DSYNC CDS NOTIFY 53 a.
+raw.test.		60 IN HHIT  (AQIDBA== )
+raw.test.		60 IN TKEY a. 1610612736 1610612737 3 NOERROR 2 (
+				qrs= ) 1 (
+				zA== )
+raw.test.		60 IN DOA 1 2 1 "text" qrs=
+raw.test.		60 IN AMTRELAY 10 1 3 a.
+raw.test.		60 IN AMTRELAY 10 0 1 192.0.2.1

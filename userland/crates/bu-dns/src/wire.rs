@@ -2,6 +2,7 @@
 //! sections that hold them. A record keeps its data without compression.
 
 pub use bu_inet::message::{name, Name, Reader};
+use std::collections::HashSet;
 
 /// Type numbers, their names, and the layout of their data. A layout spells
 /// the fields that `text::rdata` prints one after another; `*` marks a type
@@ -21,7 +22,7 @@ pub const TYPES: &[(u16, &str, &str)] = &[
     (8, "MG", "n"),
     (9, "MR", "n"),
     (10, "NULL", ""),
-    (11, "WKS", ""),
+    (11, "WKS", "*"),
     (12, "PTR", "n"),
     (13, "HINFO", "ss"),
     (14, "MINFO", "nn"),
@@ -32,7 +33,7 @@ pub const TYPES: &[(u16, &str, &str)] = &[
     (19, "X25", "s"),
     (20, "ISDN", "S"),
     (21, "RT", "2n"),
-    (22, "NSAP", ""),
+    (22, "NSAP", "*"),
     (23, "NSAP-PTR", "n"),
     (24, "SIG", "*"),
     (25, "KEY", "*"),
@@ -40,17 +41,17 @@ pub const TYPES: &[(u16, &str, &str)] = &[
     (27, "GPOS", "sss"),
     (28, "AAAA", "A"),
     (29, "LOC", "*"),
-    (30, "NXT", ""),
-    (31, "EID", ""),
-    (32, "NIMLOC", ""),
+    (30, "NXT", "*"),
+    (31, "EID", "*"),
+    (32, "NIMLOC", "*"),
     (33, "SRV", "222n"),
-    (34, "ATMA", ""),
+    (34, "ATMA", "*"),
     (35, "NAPTR", "22sssn"),
     (36, "KX", "2n"),
     (37, "CERT", "*"),
-    (38, "A6", ""),
+    (38, "A6", "*"),
     (39, "DNAME", "n"),
-    (40, "SINK", ""),
+    (40, "SINK", "*"),
     (41, "OPT", ""),
     (42, "APL", "*"),
     (43, "DS", "*"),
@@ -66,7 +67,7 @@ pub const TYPES: &[(u16, &str, &str)] = &[
     (53, "SMIMEA", "*"),
     (55, "HIP", "*"),
     (56, "NINFO", "S"),
-    (57, "RKEY", ""),
+    (57, "RKEY", "*"),
     (58, "TALINK", "nn"),
     (59, "CDS", "*"),
     (60, "CDNSKEY", "*"),
@@ -75,9 +76,9 @@ pub const TYPES: &[(u16, &str, &str)] = &[
     (63, "ZONEMD", "*"),
     (64, "SVCB", "*"),
     (65, "HTTPS", "*"),
-    (66, "DSYNC", ""),
-    (67, "HHIT", ""),
-    (68, "BRID", ""),
+    (66, "DSYNC", "*"),
+    (67, "HHIT", "*"),
+    (68, "BRID", "*"),
     (99, "SPF", "S"),
     (100, "UINFO", ""),
     (101, "UID", ""),
@@ -89,7 +90,7 @@ pub const TYPES: &[(u16, &str, &str)] = &[
     (107, "LP", "2n"),
     (108, "EUI48", "*"),
     (109, "EUI64", "*"),
-    (249, "TKEY", ""),
+    (249, "TKEY", "*"),
     (250, "TSIG", "*"),
     (251, "IXFR", ""),
     (252, "AXFR", ""),
@@ -99,8 +100,8 @@ pub const TYPES: &[(u16, &str, &str)] = &[
     (256, "URI", "*"),
     (257, "CAA", "*"),
     (258, "AVC", "S"),
-    (259, "DOA", ""),
-    (260, "AMTRELAY", ""),
+    (259, "DOA", "*"),
+    (260, "AMTRELAY", "*"),
     (261, "RESINFO", "S"),
     (262, "WALLET", "S"),
     (32768, "TA", "*"),
@@ -110,6 +111,7 @@ pub const NS: u16 = 2;
 pub const CNAME: u16 = 5;
 pub const SOA: u16 = 6;
 pub const PTR: u16 = 12;
+pub const AAAA: u16 = 28;
 pub const OPT: u16 = 41;
 pub const TSIG: u16 = 250;
 pub const IXFR: u16 = 251;
@@ -242,9 +244,25 @@ pub struct Message {
     pub tsig: Option<(Record, usize)>,
     /// The bytes after the last thing that could be read.
     pub left: usize,
-    /// Why the rest could not be read.
-    pub broken: Option<&'static str>,
+    pub broken: Option<Fault>,
 }
+/// What is wrong with a message.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Fault {
+    pub why: &'static str,
+    /// Whether dig shows what could be read all the same.
+    pub mild: bool,
+}
+impl From<&'static str> for Fault {
+    fn from(why: &'static str) -> Self {
+        let mild = why.ends_with("end of input");
+        Self { why, mild }
+    }
+}
+const ODD: Fault = Fault {
+    why: "FORMERR",
+    mild: true,
+};
 /// A record's data with the names in it uncompressed. Only the types from RFC
 /// 1035 may compress them, but a server may do so in the later ones too.
 fn expand(ty: u16, r: &mut Reader, end: usize) -> Result<Vec<u8>, &'static str> {
@@ -283,7 +301,7 @@ impl Message {
         m.left = bytes.len() - r.at.min(bytes.len());
         m
     }
-    fn fill(&mut self, r: &mut Reader) -> Result<(), &'static str> {
+    fn fill(&mut self, r: &mut Reader) -> Result<(), Fault> {
         (self.id, self.flags) = (r.word()?, r.word()?);
         for count in &mut self.counts {
             *count = r.word()?;
@@ -295,6 +313,15 @@ impl Message {
                 class: r.word()?,
             });
         }
+        // More than one question may only ask for other types of one name.
+        let mut types = HashSet::new();
+        let odd = self
+            .questions
+            .iter()
+            .any(|q| !q.name.eq_ignore_ascii_case(&self.questions[0].name) || !types.insert(q.ty));
+        // A question about any class leaves it to the first record.
+        let own = self.questions.first().map(|q| q.class);
+        let mut own = own.filter(|class| *class != ANY);
         for section in 0..3 {
             for _ in 0..self.counts[section + 1] {
                 let start = r.at;
@@ -304,7 +331,15 @@ impl Message {
                 let end = Some(r.at + end)
                     .filter(|e| *e <= r.bytes.len())
                     .ok_or("unexpected end of input")?;
-                let data = expand(ty, r, end)?;
+                // All of a message is about one class. An UPDATE's records
+                // have others, for what is to go.
+                let free = matches!(ty, OPT | TSIG) || self.opcode() == 5;
+                if !free && *own.get_or_insert(class) != class {
+                    return Err(ODD);
+                }
+                // What follows data that cannot be read starts with that data.
+                let whole = r.at;
+                let data = expand(ty, r, end).inspect_err(|_| r.at = whole)?;
                 let record = Record {
                     name,
                     ty,
@@ -316,13 +351,16 @@ impl Message {
                     OPT if section == 2 => self.opt = Some(record),
                     TSIG if section == 2 => self.tsig = Some((record, start)),
                     _ => {
-                        crate::text::check(&record)?;
+                        crate::text::check(&record).inspect_err(|_| r.at = whole)?;
                         self.sections[section].push(record)
                     }
                 }
             }
         }
-        Ok(())
+        match odd {
+            true => Err(ODD),
+            false => Ok(()),
+        }
     }
     pub fn opcode(&self) -> u16 {
         self.flags >> 11 & 15
@@ -334,11 +372,13 @@ impl Message {
     }
     /// The records of a section as BIND prints them. The order of a transfer's
     /// has a meaning: in one of changes, the SOA records say what goes and what
-    /// comes. A zone has one, so more of them tell of a transfer too, for a
-    /// server that leaves out the question.
+    /// comes. The later messages of one may come without the question, so the
+    /// order stays when there is none. A zone has one SOA record, so more of them
+    /// tell of a transfer too.
     pub fn records(&self, section: usize) -> Vec<&Record> {
         let records = &self.sections[section];
-        let asked = self.questions.iter().any(|q| matches!(q.ty, IXFR | AXFR));
+        let transfer = |q: &Question| matches!(q.ty, IXFR | AXFR);
+        let asked = self.questions.is_empty() || self.questions.iter().any(transfer);
         match asked || records.iter().filter(|r| r.ty == SOA).count() > 1 {
             true => records.iter().collect(),
             false => grouped(records),

@@ -3,6 +3,7 @@
 use super::{doh, message, reason, trace, Error, Options, Result};
 use crate::options::ports;
 use bu_http::url::split;
+use bu_inet::Family;
 use bu_sys::socket::{self, Setting};
 use std::{
     io,
@@ -133,7 +134,7 @@ pub(crate) fn owned(name: &[u8]) -> Option<Vec<IpAddr>> {
 }
 /// The system's own lookup, also with --doh-url.
 pub(crate) fn found(name: &[u8]) -> Option<Vec<IpAddr>> {
-    let found = doh::system(name, 0).ok()?;
+    let found = doh::system(name, 0, Family::Any).ok()?;
     Some(found.into_iter().map(|address| address.ip()).collect())
 }
 

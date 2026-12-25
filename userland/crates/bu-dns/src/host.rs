@@ -4,7 +4,6 @@ use crate::{
     talk::{self, say},
     text::{self, Layout, Style},
     wire::{self, Message, Record, ANY, AXFR, IXFR, NS, PTR, SOA},
-    Resolver,
 };
 use std::{
     ffi::OsString,
@@ -145,12 +144,16 @@ impl Host {
                         Some(class) => (h.rules.class, h.class) = (class, true),
                         None => return stop(2, format!("invalid class: {text}\n")),
                     },
-                    b'C' => h.compare = true,
+                    // A type after -C is what the zone is asked for.
+                    b'C' => (h.compare, h.ty) = (true, Some(NS)),
                     b'd' | b'v' => h.verbose = true,
                     // Reverse lookups once came in more than one form, and -m
                     // was for the original's own memory.
                     b'i' | b'm' | b'n' => {}
-                    b'l' => h.list = true,
+                    b'l' => {
+                        (h.list, h.rules.tcp) = (true, true);
+                        h.ty = if h.compare { Some(AXFR) } else { h.ty };
+                    }
                     b'N' => h.ndots = Some(number(given, "number of dots")? as usize),
                     b'p' => match u16::try_from(number(given, "port")?) {
                         Ok(port) => h.rules.port = port,
@@ -212,7 +215,10 @@ impl Host {
         Ok(Some(h))
     }
     fn run(&mut self) -> Result<u8> {
-        let config = Resolver::load(self.rules.port);
+        let config = match ask::configured(self.rules.port) {
+            Ok(config) => config,
+            Err(why) => return stop(1, why),
+        };
         if let (Wait::Usual, Some(n)) = (self.rules.wait, config.timeout) {
             self.rules.wait = Wait::Seconds(n);
         }
@@ -225,16 +231,22 @@ impl Host {
             None => ask::resolver(&config, self.rules.port, self.family),
         };
         // An address stands for the name that its PTR record is at.
-        if let Some(ip) = bu_inet::parse_ip(&self.name).filter(|_| !self.list) {
+        let address = bu_inet::parse_ip(&self.name).filter(|_| !self.list);
+        if let Some(ip) = address {
             self.name = crate::reverse(ip);
             self.ty = Some(PTR);
         }
         let ndots = self.ndots.or(config.ndots).unwrap_or(1);
-        let names = match ask::names(&self.name, ndots, &config.search) {
+        let mut names = match ask::names(&self.name, ndots, &config.search) {
             Ok(names) => names,
             Err(why) => return stop(1, why),
         };
-        let alone = config.search.is_empty() || !ask::few_dots(&self.name, ndots);
+        // This command writes the name for an IPv6 address without the last dot.
+        if address.is_some_and(|ip| ip.is_ipv6()) {
+            names.iter_mut().for_each(|name| name.text = name.own());
+        }
+        let searched = !config.search.is_empty() && ask::few_dots(&self.name, ndots);
+        let alone = address.is_none() && !searched;
         self.family.acceptable(&mut servers);
         if servers.is_empty() {
             return Ok(1);
@@ -256,6 +268,8 @@ impl Host {
         if reply.message.rcode() != 0 {
             return Ok(1);
         }
+        // After a truncated reply, the next questions go over TCP at once.
+        self.rules.tcp |= reply.rest.is_some();
         if usual {
             // The later questions are about what an alias stands for.
             let target = ask::follow(&reply.message, &name.wire).map(|wire| Name {
@@ -263,16 +277,17 @@ impl Host {
                 wire,
             });
             let name = target.as_ref().unwrap_or(name);
+            let mut failed = false;
             for ty in [28, 15, 65] {
+                // The addresses are known, so silence about the rest is no failure.
                 let Some(reply) = self.rules.ask(&servers, &name.wire, &name.text, ty) else {
-                    return Ok(1);
+                    continue;
                 };
                 self.answer(&reply, name, ty, true);
                 self.trailer(&reply, true);
-                if reply.message.rcode() != 0 {
-                    return Ok(1);
-                }
+                failed |= reply.message.rcode() != 0;
             }
+            return Ok(failed.into());
         }
         Ok(0)
     }
@@ -317,7 +332,10 @@ impl Host {
     fn whole(&self, m: &Message, listed: Listed) -> String {
         let style = Style::default();
         let layout = layout(&style);
-        let mut out = text::header(m) + "\n;; QUESTION SECTION:\n";
+        let mut out = text::header(m);
+        if !m.questions.is_empty() {
+            out += "\n;; QUESTION SECTION:\n";
+        }
         for q in &m.questions {
             out.push(';');
             // A list is not about the question's type.
@@ -392,9 +410,16 @@ impl Host {
     }
     /// The SOA record as each of the zone's name servers has it.
     fn compare(&mut self, servers: &[Server], names: &[Name], alone: bool) -> Result<u8> {
-        let Some((reply, at)) = self.rules.search(servers, names, NS, |_, _| {}) else {
+        let ty = self.ty.unwrap_or(NS);
+        let transfer = matches!(ty, AXFR | IXFR);
+        self.rules.tcp |= transfer;
+        let Some((reply, at)) = self.rules.search(servers, names, ty, |_, _| {}) else {
             return Ok(1);
         };
+        // A transfer names no servers to go on with.
+        if transfer {
+            return Ok(1);
+        }
         let (m, name) = (&reply.message, &names[at]);
         let place = |server: &Server| {
             let ip = talk::address(server.address);
@@ -413,13 +438,15 @@ impl Host {
             Ok(found) => found,
             Err(why) => return stop(1, why),
         };
+        // Each server is asked once.
         self.rules.recurse = false;
-        let mut status = 0;
+        (self.rules.tries, self.rules.quiet) = (1, true);
+        let (mut status, mut reached) = (0, false);
         for server in found {
             let Some(reply) = self.rules.ask(&[server], &name.wire, &name.text, SOA) else {
-                status = 1;
                 continue;
             };
+            reached = true;
             self.rules.trying = false;
             let mut out = self.introduction(&servers[0]);
             let m = &reply.message;
@@ -439,6 +466,10 @@ impl Host {
             }
             say(&out);
             self.trailer(&reply, false);
+        }
+        if !reached {
+            say(";; NS servers could not be reached\n");
+            return Ok(1);
         }
         Ok(status)
     }
@@ -464,10 +495,17 @@ fn sentence(r: &Record) -> String {
         NS => "name server",
         wire::CNAME => "is an alias for",
         PTR => "domain name pointer",
+        11 => "has well known services",
         13 => "host information",
         15 => "mail is handled by",
         16 => "descriptive text",
+        19 => "x25 address",
+        20 => "ISDN address",
+        24 => "has signature",
+        25 => "has key",
         28 => "has IPv6 address",
+        29 => "location",
+        65 => "has HTTP service bindings",
         ty => &format!("has {} record", wire::type_name(ty)),
     };
     let name = wire::name_text(&r.name);

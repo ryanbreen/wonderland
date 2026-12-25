@@ -1,6 +1,6 @@
 //! Sequential IPv4 probes. Each owns its reply socket until its deadline.
 #![forbid(unsafe_code)]
-use bu_inet::echo::{destination, Answer, Probe};
+use bu_inet::echo::{named, Answer, Probe};
 use bu_opt::{
     Arg::{Flag, Required},
     Spec,
@@ -119,15 +119,17 @@ fn report(error: Option<(u8, u8)>, icmp: bool, target: bool) -> Hop {
 }
 
 fn run(o: Options) -> io::Result<ExitCode> {
-    let ip = destination(o.host).map_err(|_| io::Error::other("unknown host"))?;
+    let (name, ip) = named(o.host).map_err(|_| io::Error::other("unknown host"))?;
     // A user who may not open the sockets is told so before any output.
     drop(Probe::new(
         SocketAddrV4::new(ip, if o.icmp { 0 } else { 33434 }),
         2,
     )?);
-    trace(o, ip, bu_sys::stdout(), |target, seq, ttl, deadline| {
+    trace(o, (&name, ip), bu_sys::stdout(), |target, seq, ttl, deadline| {
         let mut probe = Probe::new(target, if target.port() == 0 { 32 } else { 2 })?;
-        let sent = probe.send(seq, Some(ttl))?;
+        let sent = probe
+            .send(seq, Some(ttl))
+            .map_err(|e| io::Error::other(format!("sendto: {}", bu_diag::file_error(&e))))?;
         loop {
             match probe.receive(deadline)? {
                 Some(a) if a.seq != seq => continue,
@@ -144,16 +146,17 @@ fn run(o: Options) -> io::Result<ExitCode> {
 
 fn trace(
     o: Options,
-    ip: Ipv4Addr,
+    (name, ip): (&[u8], Ipv4Addr),
     mut out: impl Write,
     mut probe: impl FnMut(SocketAddrV4, u16, u8, Instant) -> io::Result<Option<(Answer, Duration)>>,
 ) -> io::Result<ExitCode> {
     write!(out, "traceroute to ")?;
-    out.write_all(o.host.as_encoded_bytes())?;
+    out.write_all(name)?;
     writeln!(out, " ({ip}), {} hops max", o.max)?;
     let mut seq = 0u16;
     for ttl in 1..=o.max {
-        write!(out, "{ttl:3} ")?;
+        write!(out, "{ttl:3}  ")?;
+        let mut gap = " ";
         let mut last = None;
         let mut done = false;
         let mut reached = false;
@@ -169,7 +172,7 @@ fn trace(
             if let Some((a, elapsed)) = answer {
                 let ms = elapsed.as_secs_f64() * 1000.;
                 if last != Some(a.from) {
-                    write!(out, "  {}", a.from)?;
+                    write!(out, "{gap}{}", a.from)?;
                     last = Some(a.from);
                 }
                 let hint = match report(a.error, o.icmp, a.from == ip) {
@@ -188,8 +191,9 @@ fn trace(
                     write!(out, " {hint}")?
                 }
             } else {
-                write!(out, "  *")?;
+                write!(out, "{gap}*")?;
             }
+            gap = "  ";
             out.flush()?;
         }
         writeln!(out, " ")?;
