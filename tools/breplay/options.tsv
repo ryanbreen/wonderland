@@ -78,6 +78,8 @@ ifquery	--list --state	--list --state -a,--all --allow -v,--verbose
 #witness	tftpd	-s	secure-one	-s	.	extra
 #witness	e2fsck	-y	repair	-fy	disk
 #witness	e2fsck	-p	preen	-fp	disk
+#witness	e2fsck	-b	headless-named-alone	-fy	-b	513	disk
+#witness	e2fsck	-B	headless-named	-fy	-b	1537	-B	1024	disk
 fdisk	-l	-l,--list -b:,--sector-size: -B,--protect-boot -c?,--compatibility? -L?,--color? -x,--list-details --lock? -n,--noauto-pt --nocheck-collisions -o:,--output: --bytes -s,--getsz -t:,--type: -u?,--units? -C:,--cylinders: -H:,--heads: -S:,--sectors: -w:,--wipe: -W:,--wipe-partitions: -V,--version
 sfdisk	-d -l	-d,--dump -l,--list -J,--json -q,--quiet -a,--append -A,--activate -b,--backup --bytes -f,--force -F,--list-free -g,--show-geometry -n,--no-act -N:,--partno: -o:,--output: -s,--show-size -T,--list-types -u:,--unit: -V,--verify -X:,--label: --delete --disk-id --part-type --part-label --part-uuid --part-attrs --no-reread --no-tell-kernel
 tune2fs	-l -L -c -C -m -r	-l -L: -c: -C: -m: -r: -e: -f -i: -I: -j -J: -o: -u: -g: -E: -M: -O: -Q: -T: -U: -z:
