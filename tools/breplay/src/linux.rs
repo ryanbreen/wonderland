@@ -602,14 +602,13 @@ pub fn command(
         return Ok(cmd);
     }
     let proc_entry = match (program, case.id.as_str()) {
-        ("df", _) => Some((c"/proc/self/mounts", READ_FILE)),
+        // df and umount read their own mount table, proc_pid_mountinfo(5), first.
+        ("df" | "umount", _) => Some((c"/proc/self/mountinfo", READ_FILE)),
         // choom sets its own proc_pid_oom_score_adj(5) before the exec, and
         // its suite reads the value back with cat.
         ("choom", _) => Some((c"/proc/self/oom_score_adj", READ_FILE | WRITE_FILE)),
         // setarch's cases read the persona back, proc_pid_personality(5).
         ("setarch", _) => Some((c"/proc/self/personality", READ_FILE)),
-        // umount reads its own mount table, proc_pid_mountinfo(5), first.
-        ("umount", _) => Some((c"/proc/self/mountinfo", READ_FILE)),
         ("ls", "proc-self-fd" | "fd-color" | "fd-classify" | "fd-recursive") => {
             Some((c"/proc/self/fd", READ_DIR))
         }
@@ -619,7 +618,7 @@ pub fn command(
     unsafe {
         cmd.pre_exec(move || {
             if let Some((path, access)) = proc_entry {
-                // proc_pid_mounts(5) and proc_pid_fd(5). Resolve self after
+                // proc_pid_mountinfo(5) and proc_pid_fd(5). Resolve self after
                 // fork, before applying the child's Landlock rules.
                 // Linux open(2) O_RDONLY, checked by mount_read_is_local_to_df.
                 const O_RDONLY: i32 = 0;

@@ -5,7 +5,7 @@ mod action;
 mod output;
 mod parse;
 use action::Exec;
-use bu_bytes::{ByteSlice, Charset};
+use bu_bytes::ByteSlice;
 use bu_diag::Diagnostics;
 use bu_quote::locale;
 use bu_regex::Regex;

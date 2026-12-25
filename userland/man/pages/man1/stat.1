@@ -23,7 +23,11 @@ Request default, always or never caching.
 For files use %n for name, %s for bytes, %i for inode, %a for mode, %U and
 %G for owner and group, %x, %y and %z for access, modification and change
 times. With -f use %T for type and %b, %f and %a for total, free and
-available blocks.
+available blocks. The type has the name that the original gives it, such as
+.B ext2/ext3
+for the three that share one number, or
+.B UNKNOWN
+and the number where it has none.
 .SH ENVIRONMENT
 .TP
 .BR LC_ALL ", " LC_NUMERIC ", " LANG

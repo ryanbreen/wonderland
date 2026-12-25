@@ -1,12 +1,13 @@
 #![forbid(unsafe_code)]
 use bu_diag::Diagnostics;
 use bu_human::{BlockSize, Display, Scale, Units};
+use bu_mount::Mount;
 use bu_nls::Numbers;
 use bu_opt::{Arg, Spec};
 use bu_quote::Style;
-use bu_sys::{FsStatus, Mount};
+use bu_sys::FsStatus;
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{hash_map::Entry, HashMap, HashSet},
     env,
     io::{self, Write},
     path::Path,
@@ -235,6 +236,61 @@ impl Counts {
             .collect()
     }
 }
+/// What takes the place of the figures of a mount that nobody can look at.
+fn blank(fields: &[&str], row: &mut [std::ffi::OsString]) {
+    for (field, cell) in fields.iter().zip(row) {
+        if !matches!(*field, "source" | "target" | "file") {
+            *cell = "-".into();
+        }
+    }
+}
+/// Which mounts nobody can reach, by the parents that the system names. A mount is lost
+/// below one on its own root. So is all that is mounted in a mount whose mount point is
+/// below a later one, or below one on a directory above it, in the same parent.
+fn covered(mounts: &[Mount]) -> Vec<bool> {
+    let above = |i: usize, parent: Option<u64>| {
+        let all = mounts.iter().enumerate();
+        all.filter(move |(j, m)| *j != i && parent.is_some() && m.parent == parent)
+    };
+    let beside: Vec<_> = (0..mounts.len())
+        .map(|i| {
+            let target = &mounts[i].target;
+            above(i, mounts[i].parent).any(|(j, m)| {
+                Path::new(target).starts_with(&m.target) && (m.target != *target || j > i)
+            })
+        })
+        .collect();
+    let covered = |i: usize| {
+        let parents = std::iter::successors(Some(i), |&at| {
+            let parent = mounts[at].parent;
+            mounts.iter().position(|m| parent.is_some() && m.id == parent)
+        });
+        above(i, mounts[i].id).any(|(_, m)| m.target == mounts[i].target)
+            || parents.take(mounts.len()).any(|at| beside[at])
+    };
+    (0..mounts.len()).map(covered).collect()
+}
+
+#[test]
+fn a_mount_below_another_is_covered() {
+    // x on /c, w on /c/s in it, y on /c over both, and v on /c/s in y. A later q on /e
+    // hides p on /e/f.
+    let table = b"1 0 0:1 / / rw - ext4 r rw
+2 1 0:2 / /c rw - tmpfs x rw
+3 2 0:3 / /c/s rw - tmpfs w rw
+4 2 0:4 / /c rw - tmpfs y rw
+5 4 0:5 / /c/s rw - tmpfs v rw
+6 1 0:6 / /cd rw - tmpfs z rw
+7 1 0:7 / /e/f rw - tmpfs p rw
+8 1 0:8 / /e rw - tmpfs q rw
+";
+    let mounts = bu_mount::parse(table, true).unwrap();
+    let covered = covered(&mounts);
+    let shown = mounts.iter().zip(covered).filter(|(_, covered)| !covered);
+    let shown: Vec<_> = shown.map(|(m, _)| m.source.to_str().unwrap()).collect();
+    assert_eq!(shown, ["r", "y", "v", "z", "q"]);
+}
+
 fn percent(used: u128, total: u128) -> String {
     if total == 0 {
         "-".into()
@@ -256,8 +312,16 @@ fn width(s: &std::ffi::OsStr) -> usize {
 fn table(
     out: &mut impl Write,
     fields: &[&str],
-    rows: &[Vec<std::ffi::OsString>],
+    rows: &mut [Vec<std::ffi::OsString>],
 ) -> io::Result<()> {
+    // A line break in a name would look like the end of a row.
+    for cell in rows.iter_mut().flatten() {
+        let bytes = cell.as_encoded_bytes();
+        if bytes.iter().any(u8::is_ascii_control) {
+            let shown = bytes.iter().map(|b| if b.is_ascii_control() { b'?' } else { *b });
+            *cell = std::os::unix::ffi::OsStringExt::from_vec(shown.collect());
+        }
+    }
     let widths: Vec<_> = (0..fields.len())
         .map(|i| {
             rows.iter()
@@ -292,8 +356,10 @@ fn table(
     Ok(())
 }
 
-fn find_mount<'a>(mounts: &'a [Mount], path: &Path) -> io::Result<&'a Mount> {
+fn find_mount<'a>(mounts: &'a [Mount], covered: &[bool], path: &Path) -> io::Result<&'a Mount> {
     let resolved = path.canonicalize()?;
+    #[cfg(any(target_os = "macos", target_os = "freebsd"))]
+    let _ = covered;
     if let Some(device) = mounts.iter().find(|m| Path::new(&m.source) == resolved) {
         return Ok(device);
     }
@@ -308,36 +374,32 @@ fn find_mount<'a>(mounts: &'a [Mount], path: &Path) -> io::Result<&'a Mount> {
     #[cfg(not(any(target_os = "macos", target_os = "freebsd")))]
     mounts
         .iter()
-        .filter(|m| resolved.starts_with(&m.target))
+        .zip(covered)
+        .filter(|(m, covered)| !**covered && resolved.starts_with(&m.target))
+        .map(|(m, _)| m)
         .max_by_key(|m| m.target.len())
         .ok_or_else(|| io::Error::other("no matching mount"))
 }
 
-fn first_mount(
-    seen: &mut HashSet<Result<u64, [i32; 2]>>,
-    target: impl AsRef<Path>,
-    stat: &FsStatus,
-) -> bool {
+/// What two mounts of one filesystem have in common.
+fn identity(target: impl AsRef<Path>, stat: &FsStatus) -> Result<u64, [i32; 2]> {
     use std::os::unix::fs::MetadataExt;
     // Binds have distinct statfs IDs but share the writer's native device.
     // Retain mount identity if only statfs was accessible.
-    seen.insert(
-        std::fs::metadata(target)
-            .map(|m| m.dev())
-            .map_err(|_| stat.f_fsid),
-    )
+    std::fs::metadata(target)
+        .map(|m| m.dev())
+        .map_err(|_| stat.f_fsid)
 }
 
 #[test]
 fn bind_mounts_share_capacity() {
-    let mut seen = HashSet::new();
     let mut stat = FsStatus {
         f_fsid: [1, 0],
         ..FsStatus::default()
     };
-    assert!(first_mount(&mut seen, ".", &stat));
+    let first = identity(".", &stat);
     stat.f_fsid = [2, 0];
-    assert!(!first_mount(&mut seen, "src", &stat));
+    assert_eq!(identity("src", &stat), first);
 }
 
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
@@ -433,7 +495,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             }
         })
     });
-    let mounts = match bu_sys::mounts() {
+    let mounts = match bu_mount::mounts() {
         Ok(m) => m,
         Err(e) => return DIAG.error(format!("cannot read table of mounted file systems: {}", bu_diag::file_error(&e)), 1),
     };
@@ -445,13 +507,14 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         .map(Into::into)
         .collect()];
     let mut total = Counts::default();
-    let mut seen = HashSet::new();
+    let mut seen = HashMap::new();
     let mut selected = Vec::new();
+    let covered = covered(&mounts);
     let explicit = !parsed.operands.is_empty();
     if explicit {
         for operand in parsed.operands {
-            match find_mount(&mounts, Path::new(operand)) {
-                Ok(m) => selected.push((m, operand)),
+            match find_mount(&mounts, &covered, Path::new(operand)) {
+                Ok(m) => selected.push((m, false, operand)),
                 Err(e) => {
                     DIAG.error(
                         format!(
@@ -466,32 +529,67 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             }
         }
     } else {
-        selected.extend(mounts.iter().map(|m| (m, std::ffi::OsStr::new("-"))));
+        let all = mounts.iter().zip(&covered);
+        selected.extend(all.map(|(m, covered)| (m, *covered, std::ffi::OsStr::new("-"))));
     }
     if settings.sync {
         bu_sys::sync_storage();
     }
-    for (mount, file) in selected {
+    for (mount, covered, file) in selected {
         if !settings.selected(mount) {
             continue;
         }
-        let stat = match bu_sys::statfs(Path::new(&mount.target)) {
+        let stat = match covered {
+            // The path leads to what covers it.
+            true => Err(io::ErrorKind::NotFound.into()),
+            false => bu_sys::statfs(Path::new(&mount.target)),
+        };
+        let stat = match stat {
             Ok(s) => s,
+            Err(e)
+                if !explicit
+                    && matches!(
+                        e.kind(),
+                        io::ErrorKind::NotFound | io::ErrorKind::PermissionDenied
+                    ) =>
+            {
+                if settings.all {
+                    let mut row = Counts::default().row(&settings, &unit, &numbers, mount, file);
+                    blank(&settings.fields, &mut row);
+                    rows.push(row);
+                }
+                continue;
+            }
             Err(e) => {
                 DIAG.operand(&mount.target, bu_diag::file_error(&e));
                 status = 1;
                 continue;
             }
         };
-        if !explicit
-            && !settings.all
-            && (stat.f_blocks == 0 || !first_mount(&mut seen, &mount.target, &stat))
-        {
-            continue;
-        }
         let mut counts = Counts::default();
         counts.add(&stat);
-        rows.push(counts.row(&settings, &unit, &numbers, mount, file));
+        let row = counts.row(&settings, &unit, &numbers, mount, file);
+        if !explicit && !settings.all {
+            if stat.f_blocks == 0 {
+                continue;
+            }
+            // Of several mounts of one filesystem the first with the shortest path stands.
+            let length = mount.target.len();
+            match seen.entry(identity(&mount.target, &stat)) {
+                Entry::Vacant(place) => {
+                    place.insert((rows.len(), length));
+                }
+                Entry::Occupied(mut place) => {
+                    let (at, shortest) = *place.get();
+                    if length < shortest {
+                        place.insert((at, length));
+                        rows[at] = row;
+                    }
+                    continue;
+                }
+            }
+        }
+        rows.push(row);
         total.add(&stat);
     }
     if rows.len() == 1 {
@@ -510,11 +608,12 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 "total"
             }
             .into(),
+            ..Mount::default()
         };
         rows.push(total.row(&settings, &unit, &numbers, &label, std::ffi::OsStr::new("-")));
     }
     DIAG.finish(
-        bu_diag::stdout(|out| table(out, &settings.fields, &rows)),
+        bu_diag::stdout(|out| table(out, &settings.fields, &mut rows)),
         status,
     )
 }
