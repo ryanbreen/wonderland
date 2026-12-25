@@ -593,12 +593,6 @@ pub mod tests {
             (&[], "Subsystem sftp \"/a b/sftp-server\" -R", Some(1)),
             // The quotes make this the name of a program, which a shell does not find.
             (&[], "Subsystem sftp \"internal-sftp -R\"", None),
-            (&["-oPerSourcePenalties=no"], "PerSourcePenalties yes", None),
-            (
-                &["-oPerSourcePenalties=no"],
-                "PerSourcePenalties min:1",
-                Some(1),
-            ),
             (&["-oUseDNS=no"], "UseDNS yes\nAllowUsers a@h", None),
             (&["-oUseDNS=yes"], "UseDNS no\nAllowUsers a@h", Some(2)),
         ] {
@@ -628,16 +622,13 @@ pub mod tests {
             .replace(",aes128-ctr,aes192-ctr,aes256-ctr", "")
             .replace(",hmac-sha2-512\n", "\n")
             .replace("macs ", "macs hmac-sha2-512,")
-            .replace("p521\nhost", "p521,diffie-hellman-group14-sha256\nhost")
-            .replace(
-                "pubkeyacceptedalgorithms ssh-ed25519,ecdsa-sha2-nistp256,\
-                 ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,",
-                "pubkeyacceptedalgorithms ssh-ed25519,",
-            )
+            .replace("p521\ncasig", "p521,diffie-hellman-group14-sha256\ncasig")
             // A pattern gives its algorithms in the order of the original's own list.
             .replace(
-                "acceptedalgorithms ssh-ed25519,rsa-sha2-512,rsa-sha2-256",
-                "acceptedalgorithms ssh-ed25519,rsa-sha2-256,rsa-sha2-512",
+                &format!("pubkeyacceptedalgorithms {}", crate::keywords::KEYS),
+                "pubkeyacceptedalgorithms ssh-ed25519,\
+                 rsa-sha2-256,rsa-sha2-256-cert-v01@openssh.com,\
+                 rsa-sha2-512,rsa-sha2-512-cert-v01@openssh.com",
             )
             .replace(
                 "authenticationmethods any",

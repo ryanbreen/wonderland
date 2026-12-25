@@ -2,9 +2,10 @@
 //! has to be the server's alone, and both halves of its key have to belong together.
 use crate::{
     config::{Settings, Task},
+    file::Config,
     log, Exit,
 };
-use bu_ssh::{wire::Fields, Shut};
+use bu_ssh::{certificate::Certificate, wire::Fields, Shut};
 use std::{
     fs,
     io::Read,
@@ -75,18 +76,27 @@ pub fn rsa_bits(key: &[u8]) -> Option<usize> {
     Some((number.len() - first) * 8 - zeros)
 }
 
+/// Base64 with its padding.
+#[cfg(any(target_os = "linux", target_os = "breenix", test))]
+pub fn encode(bytes: &[u8]) -> Vec<u8> {
+    const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = Vec::new();
+    for chunk in bytes.chunks(3) {
+        let byte = |at: usize| u32::from(chunk.get(at).copied().unwrap_or(0));
+        let word = byte(0) << 16 | byte(1) << 8 | byte(2);
+        out.extend((0..4).map(|i| match i <= chunk.len() {
+            true => LETTERS[(word >> (18 - 6 * i) & 63) as usize],
+            false => b'=',
+        }));
+    }
+    out
+}
 /// A public key as the logs name it.
 #[cfg(any(target_os = "linux", target_os = "breenix", test))]
 pub fn fingerprint(key: &[u8]) -> String {
-    const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::from("SHA256:");
-    for chunk in bu_cipher::hash(256, key).chunks(3) {
-        let byte = |at: usize| u32::from(chunk.get(at).copied().unwrap_or(0));
-        let word = byte(0) << 16 | byte(1) << 8 | byte(2);
-        let letters = (0..=chunk.len()).map(|i| LETTERS[(word >> (18 - 6 * i) & 63) as usize]);
-        out.extend(letters.map(char::from));
-    }
-    out
+    let text = encode(&bu_cipher::hash(256, key));
+    let text = String::from_utf8_lossy(&text);
+    format!("SHA256:{}", text.trim_end_matches('='))
 }
 /// What a kind of key is called there.
 #[cfg(any(target_os = "linux", target_os = "breenix", test))]
@@ -96,6 +106,39 @@ pub fn kind(key: &[u8]) -> &'static str {
         Ok(b"ssh-rsa") => "RSA",
         _ => "ECDSA",
     }
+}
+
+/// The certificate of each key, from the files of HostCertificate. The log has those files that
+/// give none.
+pub fn certificates(config: &Config, keys: &[Arc<bu_ssh::Key>]) -> Vec<Option<Vec<u8>>> {
+    let mut found = vec![None; keys.len()];
+    let files = config.every("hostcertificate", None).into_iter().flatten();
+    for file in files.filter(|file| *file != b"none") {
+        let said = |what: &[u8], why: &[u8]| {
+            log(&[&[what, &file[..], why].concat()], 0);
+        };
+        let text = match fs::read(bu_sys::os_str(file)) {
+            Ok(text) => text,
+            Err(e) => {
+                let why = format!("\": {}", bu_diag::file_error(&e));
+                said(b"Could not load host certificate \"", why.as_bytes());
+                continue;
+            }
+        };
+        let line = text.split(|b| *b == b'\n').next().unwrap_or_default();
+        let own = bu_ssh::key::line(line);
+        let own = own.filter(|own| Certificate::is(own));
+        let own = own.and_then(|own| Some((Certificate::read(&own).ok()?.key, own)));
+        let Some((key, own)) = own else {
+            said(b"Certificate file is not a certificate: ", b"");
+            continue;
+        };
+        match keys.iter().position(|known| known.public() == key) {
+            Some(at) => found[at] = Some(own),
+            None => said(b"No matching private key for certificate: ", b""),
+        }
+    }
+    found
 }
 
 pub fn absolute(path: &Path) -> PathBuf {
@@ -241,6 +284,11 @@ pub fn load_all(settings: &Settings) -> Result<Loaded, Exit> {
             own.filter_map(load).collect()
         }
     };
+    // A server looks for the certificates once it has all of its keys.
+    if !serving {
+        let own: Vec<_> = keys.iter().map(|own| own.key.clone()).collect();
+        certificates(&settings.config, &own);
+    }
     let loaded = Loaded { keys, generate };
     if loaded.keys.is_empty() && !generate {
         return Err(log(&[b"sshd: no hostkeys available -- exiting."], 1));
@@ -253,26 +301,6 @@ pub(crate) mod tests {
     use super::*;
 
     use bu_ssh::wire::Put;
-
-    pub fn encode(data: &[u8]) -> Vec<u8> {
-        const ALPHABET: &[u8; 64] =
-            b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-        let mut out = Vec::new();
-        for chunk in data.chunks(3) {
-            let word = chunk
-                .iter()
-                .enumerate()
-                .fold(0u32, |w, (i, &b)| w | u32::from(b) << (16 - 8 * i));
-            for i in 0..4 {
-                out.push(if i <= chunk.len() {
-                    ALPHABET[(word >> (18 - 6 * i) & 63) as usize]
-                } else {
-                    b'='
-                });
-            }
-        }
-        out
-    }
 
     /// A key file in the format of OpenSSH, with one half changed for `whole` false.
     fn key(whole: bool) -> Vec<u8> {

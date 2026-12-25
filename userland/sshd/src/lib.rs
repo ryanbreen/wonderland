@@ -20,6 +20,8 @@ pub(crate) use note;
 
 #[cfg(any(target_os = "linux", target_os = "breenix", test))]
 mod access;
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+mod command;
 mod config;
 #[cfg(any(target_os = "linux", target_os = "breenix"))]
 mod connection;
@@ -41,6 +43,10 @@ mod login;
 mod patterns;
 #[cfg(any(target_os = "breenix", test))]
 mod peer;
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+mod penalty;
+#[cfg(any(target_os = "linux", target_os = "breenix", test))]
+mod revoked;
 #[cfg(any(target_os = "linux", target_os = "breenix"))]
 mod server;
 #[cfg(any(target_os = "linux", target_os = "breenix"))]

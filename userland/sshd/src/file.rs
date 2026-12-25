@@ -476,6 +476,14 @@ impl Config {
         if let Some(line) = stop {
             return self.stop(line);
         }
+        for command in ["AuthorizedKeysCommand", "AuthorizedPrincipalsCommand"] {
+            let name = command.to_ascii_lowercase();
+            let given = |name: &str| self.values(name, None).is_some_and(|v| v[0] != b"none");
+            if given(&name) && !given(&format!("{name}user")) {
+                let line = format!("{command} set without {command}User");
+                return self.stop(line.into_bytes());
+            }
+        }
         let mut dns = self
             .lines
             .iter()
@@ -505,8 +513,7 @@ impl Config {
         let adds = match name {
             "port" | "listenaddress" | "hostkey" => return true,
             "allowusers" | "denyusers" | "allowgroups" | "denygroups" | "acceptenv" => true,
-            // After any line but yes and no, the original has penalties.
-            "persourcepenalties" => !matches!(&line.values[..], [word] if word == b"yes"),
+            "hostcertificate" => return true,
             _ => false,
         };
         let same = |other: &Line| {

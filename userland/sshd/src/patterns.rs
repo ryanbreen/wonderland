@@ -73,6 +73,26 @@ pub fn address(list: &[u8], address: IpAddr) -> bool {
     })
 }
 
+/// An address by the networks of a certificate, which are all it can have.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+pub fn networks(list: &[u8], address: IpAddr) -> bool {
+    let entries = list
+        .split(|b| *b == b',')
+        .map(|entry| match network(entry) {
+            Some(found) => found,
+            None => match std::str::from_utf8(entry).unwrap_or_default().parse() {
+                Ok(base) => Ok((base, 128)),
+                Err(_) => Err(()),
+            },
+        });
+    // With one that is wrong, what the others were meant to say is not known.
+    let entries: Result<Vec<_>, ()> = entries.collect();
+    entries.is_ok_and(|all| {
+        all.into_iter()
+            .any(|(base, bits)| within(address, base, bits))
+    })
+}
+
 /// ADDRESS/BITS, or an error when the bits do not fit the address or leave a
 /// part of it over. None for an entry without a slash.
 fn network(entry: &[u8]) -> Option<Result<(IpAddr, u32), ()>> {
@@ -104,6 +124,16 @@ fn masked(value: u128, width: u32, bits: u32) -> u128 {
         .unwrap_or(0)
         .checked_shl(rest)
         .unwrap_or(0)
+}
+/// The network of BITS bits that has this address.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+pub fn network_of(address: IpAddr, bits: u32) -> IpAddr {
+    let (value, width) = number(address);
+    let value = masked(value, width, bits);
+    match address {
+        IpAddr::V4(_) => IpAddr::V4((value as u32).into()),
+        IpAddr::V6(_) => IpAddr::V6(value.into()),
+    }
 }
 pub fn within(address: IpAddr, base: IpAddr, bits: u32) -> bool {
     let ((a, width), (b, other)) = (number(address), number(base));
