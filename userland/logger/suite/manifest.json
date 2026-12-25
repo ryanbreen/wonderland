@@ -68,6 +68,7 @@
     {"id": "early-parameter", "argv": ["--sd-param", "a=\"x\"", "m"], "source": "gnu"},
     {"id": "bad-entry", "argv": ["--journald"], "source": "gnu"},
     {"id": "show-entry", "argv": ["--journald", "--no-act", "-s"], "source": "gnu"},
-    {"id": "bad-port", "argv": ["-n", "127.0.0.1", "-T", "-P", "nosuch", "m"], "source": "gnu"}
+    {"id": "bad-port", "argv": ["-n", "127.0.0.1", "-T", "-P", "nosuch", "m"], "source": "gnu"},
+    {"id": "no-log", "argv": ["-s", "-u", "scratch.sock", "m"], "source": "gnu"}
   ]
 }

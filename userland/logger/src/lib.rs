@@ -550,13 +550,19 @@ fn run(p: &Parsed<'_>) -> io::Result<u8> {
         let text = [b"tag '", tag.as_bytes(), b"' is too long"].concat();
         return Err(exact(text));
     }
+    let file = file.map(open).transpose()?;
     let place = match (host, path) {
         (Some(host), _) => Place::Server(host, port),
         (None, Some(path)) => Place::Socket(path),
         (None, None) => target::usual(),
     };
-    let strict = errors.unwrap_or_else(|| Path::new("/run/systemd/system").is_dir());
-    let target = Target::new(place, kind, strict, counted)?;
+    // Whoever watches the messages, or only tries them, is told that there is no log.
+    let watched = stderr || !act;
+    let strict =
+        errors.unwrap_or_else(|| watched || Path::new("/run/systemd/system").is_dir());
+    let mut target = Target::new(place, kind, strict, counted)?;
+    // Once the log was there, only --socket-errors=on ends the program at a lost message.
+    target.strict = errors == Some(true);
     let limit = usize::try_from(limit).unwrap_or(usize::MAX - 8);
     let mut logger = Logger {
         priority,
@@ -570,7 +576,6 @@ fn run(p: &Parsed<'_>) -> io::Result<u8> {
         stderr,
         target: act.then_some(target),
     };
-    let file = file.map(open).transpose()?;
     if !p.operands.is_empty() {
         if file.is_some() {
             let text = "--file <file> and <message> are mutually exclusive; file is ignored";

@@ -44,14 +44,16 @@ then writes empty messages without an end.
 Write each message to standard error too, as it is sent.
 .TP
 .B \-\-no\-act
-Do everything but send the messages.
+Do everything but send the messages. The log must be there all the same, unless
+\-\-socket\-errors=off is given.
 .TP
 .B \-u, \-\-socket SOCKET
 Write to this socket. Datagrams are tried first, and then a stream.
 .TP
 .B \-\-socket\-errors on|off|auto
 Choose whether a socket that cannot be opened is an error. With auto, as by default, it is
-one on a system that runs systemd.
+one with \-s or \-\-no\-act, and on a system that runs systemd. Otherwise the messages are
+lost without a word.
 .TP
 .B \-n, \-\-server HOST
 Send to the log server on HOST, with UDP (RFC 5426), or with TCP if UDP cannot be used.
