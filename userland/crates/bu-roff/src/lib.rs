@@ -7,7 +7,7 @@ mod hyphen;
 mod troff;
 
 use bu_bytes::ByteSlice;
-pub use troff::{has_locale, nroff, Device, Settings};
+pub use troff::{has_locale, nroff, Device, Settings, Warnings};
 
 /// The columns that text takes on a terminal.
 pub fn columns(text: &[u8]) -> usize {

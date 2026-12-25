@@ -125,21 +125,15 @@ impl Troff<'_> {
                 if self.tok == Tok::Char(')') {
                     self.next();
                 } else {
-                    self.say("warning: expected ')'");
+                    let got = self.got();
+                    self.warn("syntax", &format!("expected ')', {got}"));
                 }
                 Some(value)
             }
             Tok::Char('0'..='9' | '.') => self.literal(scale),
             _ => {
-                let got = match &self.tok {
-                    Tok::Char(c) => format!("got '{c}'"),
-                    Tok::Newline => "got a newline".into(),
-                    Tok::Space => "got a space".into(),
-                    Tok::Tab => "got a tab".into(),
-                    Tok::Special(name) => format!("got a special character '{name}'"),
-                    _ => "got an escape sequence".into(),
-                };
-                self.say(&format!("warning: expected numeric expression, {got}"));
+                let got = self.got();
+                self.warn("number", &format!("expected numeric expression, {got}"));
                 None
             }
         }
@@ -235,6 +229,18 @@ impl Troff<'_> {
             self.push_text(text("\n"));
         }
         value
+    }
+
+    /// The token in the way of a number, for a message.
+    fn got(&self) -> String {
+        match &self.tok {
+            Tok::Char(c) => format!("got '{c}'"),
+            Tok::Newline => "got a newline".into(),
+            Tok::Space => "got a space".into(),
+            Tok::Tab => "got a tab".into(),
+            Tok::Special(name) => format!("got a special character '{name}'"),
+            _ => "got an escape sequence".into(),
+        }
     }
 
     /// The value of a register that a document may set.

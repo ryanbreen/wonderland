@@ -13,11 +13,13 @@ mod request;
 mod table;
 mod tty;
 mod www;
+mod warning;
 
 use crate::glyphs::GLYPHS;
 use input::{Item, Kind, Text, Tok};
 use layout::{quantum, Env, Glyph, Node};
 pub use locale::has_locale;
+pub use warning::Warnings;
 use std::{
     collections::{HashMap, HashSet},
     io::Write,
@@ -68,6 +70,8 @@ pub struct Settings {
     pub first_page: Option<i64>,
     /// The ranges of pages to print; none for all.
     pub pages: Vec<(i64, i64)>,
+    /// The warnings to give.
+    pub warnings: Warnings,
     /// Another document could not be read, so the last line stays unfinished.
     pub truncated: bool,
 }
@@ -346,6 +350,20 @@ impl<'a> Troff<'a> {
         self.say_as("troff", message);
     }
 
+    /// Report one of the kinds of warnings that -w and -W choose from.
+    fn warn(&mut self, kind: &str, message: &str) {
+        if self.settings.warnings.has(kind) {
+            self.say(&format!("warning: {message}"));
+        }
+    }
+
+    /// The same for something without a definition, which is named once.
+    fn warn_undefined(&mut self, kind: &str, what: &str, name: &str) {
+        if self.settings.warnings.has(kind) && self.unknown.insert(format!("{kind} {name}")) {
+            self.warn(kind, &format!("{what} '{name}' not defined"));
+        }
+    }
+
     fn say_as(&mut self, who: &str, message: &str) {
         let place = match self.file_name() {
             file if file.is_empty() => String::new(),
@@ -567,9 +585,7 @@ impl<'a> Troff<'a> {
     }
 
     fn warn_unknown(&mut self, name: &str) {
-        if self.unknown.insert(name.to_owned()) {
-            self.say(&format!("warning: special character '{name}' not defined"));
-        }
+        self.warn_undefined("char", "special character", name);
     }
 
     /// A special character by its groff_char(7) name.
@@ -635,9 +651,7 @@ impl<'a> Troff<'a> {
         // Whatever the device, no control character reaches the terminal.
         if c.is_ascii_control() {
             let code = c as u32;
-            self.say(&format!(
-                "warning: character with input code {code} not defined"
-            ));
+            self.warn("char", &format!("character with input code {code} not defined"));
             return None;
         }
         // A soft hyphen has no form of its own in the smaller sets.

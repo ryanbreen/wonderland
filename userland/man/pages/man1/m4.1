@@ -45,7 +45,8 @@ Emit #line directives for subsequent files wherever the output leaves the
 order of the input lines.
 .TP
 .BR \-L " N, " \-\-nesting\-limit =N
-Allow N nested calls. Zero removes the limit.
+Allow N nested calls. Zero removes the limit. Without this option it is 200000,
+which is more than the original can nest with a stack of 8 MiB.
 This does not prevent endless rescanning.
 .TP
 .BR \-H " N, " \-\-hashsize =N

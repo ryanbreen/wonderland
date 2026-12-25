@@ -1025,6 +1025,8 @@ impl Troff<'_> {
         if let Some(inner) = self.diversions.last() {
             place += &format!(", div '{}', {}", inner.name, inches(inner.position));
         }
-        self.say(&format!("warning [{place}]: {what}"));
+        if self.settings.warnings.has("break") {
+            self.say(&format!("warning [{place}]: {what}"));
+        }
     }
 }

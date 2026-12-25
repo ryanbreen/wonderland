@@ -11,7 +11,7 @@ use bu_man::{
     encoding, page, search,
 };
 use bu_opt::{Arg::*, Parsed, Spec};
-use bu_roff::Device;
+use bu_roff::{Device, Warnings};
 use find::{Finder, Page, Wanted};
 use std::{
     collections::HashSet,
@@ -64,6 +64,8 @@ Showing pages:
   -r, --prompt=STRING      the prompt for less
   -T, --troff-device=NAME  write what nroff -T NAME does, without a pager; NAME
                            is ascii, latin1, or utf8
+      --warnings[=KINDS]   report problems in the page, of the kinds that nroff -w
+                           knows (default: mac)
 
 Other options:
   -C, --config-file=FILE   read FILE instead of ~/.manpath
@@ -150,7 +152,6 @@ fn unavailable(option: &str) -> Option<&'static str> {
         "catman" => "-c: not supported; catman(8) formats pages ahead of time",
         "debug" => "-d: not supported; manpath -d shows the configuration",
         "update" => "-u: not supported; mandb(8) updates the index",
-        "warnings" => "--warnings: not supported; nroff -man shows a page's problems",
         "where-cat" => "-W: not supported; pages formatted ahead of time are not used",
         "location-cat" => {
             "--location-cat: not supported; pages formatted ahead of time are not used"
@@ -657,6 +658,26 @@ fn run(parsed: &Parsed<'_>) -> Result<u8, ExitCode> {
     output(result.map(|()| session.status))
 }
 
+/// The warnings that --warnings chooses: kinds with commas between, and with a !
+/// before one that is not wanted.
+fn warnings(parsed: &Parsed<'_>) -> Warnings {
+    let mut warnings = Warnings::default();
+    if !parsed.has("warnings") {
+        return warnings;
+    }
+    let list = text(parsed, "warnings").unwrap_or_else(|| "mac".into());
+    for kind in list.split(',').map(str::trim).filter(|k| !k.is_empty()) {
+        let (kind, on) = match kind.strip_prefix('!') {
+            Some(kind) => (kind, false),
+            None => (kind, true),
+        };
+        if !warnings.choose(kind, on) {
+            bu_sys::eprintln!("troff: error: unrecognized warning category '{kind}'");
+        }
+    }
+    warnings
+}
+
 fn session(parsed: &Parsed<'_>, path_only: bool, roots: &[PathBuf]) -> Result<Session, ExitCode> {
     // man(1): eqn, grap, pic, refer, tbl, and vgrind.
     let filters = text(parsed, "preprocessor")
@@ -696,7 +717,7 @@ fn session(parsed: &Parsed<'_>, path_only: bool, roots: &[PathBuf]) -> Result<Se
             hyphenate: !(parsed.has("no-hyphenation") || parsed.has("nh")),
             justify: !(parsed.has("no-justification") || parsed.has("nj")),
             plain: raw.is_none() && !terminal && !kept("MAN_KEEP_FORMATTING"),
-            warnings: !terminal || kept("MAN_KEEP_STDERR"),
+            warnings: (!terminal || kept("MAN_KEEP_STDERR")).then(|| warnings(parsed)),
         },
         terminal,
         ask: terminal && io::stdin().is_terminal(),

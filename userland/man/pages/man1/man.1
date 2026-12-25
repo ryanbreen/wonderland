@@ -119,6 +119,11 @@ Write the page as nroff \-T \fINAME\fR formats it, with the sequences for bold a
 underlined text, 80 columns to a line, and without a pager. \fINAME\fR is ascii, latin1,
 or utf8; no other device is available, nor is \-T without a name.
 .TP
+\fB\-\-warnings\fR[=\fIKIND\fR,...]
+Report problems of these kinds in the page, as \-w of nroff does, and with a ! before
+a kind not those. Without a list the kind is mac. Problems are shown on standard error
+when the text does not go to a terminal, or when MAN_KEEP_STDERR is set.
+.TP
 \fB\-p\fR, \fB\-\-preprocessor\fR=\fILIST\fR
 Only t, for tables, is available, and it is always used.
 .TP
@@ -235,7 +240,7 @@ failed, and 16 when nothing matched. When some pages are missing and others fail
 the status is that of the failure. With \-l, the status is that of the last file.
 .SH LIMITS
 These options are refused with an error: \-c, \-d, \-H, \-t, \-u, \-W, \-X, \-Z,
-\-\-location\-cat, and \-\-warnings. Text for a terminal is the only output. Pages
+and \-\-location\-cat. Text for a terminal is the only output. Pages
 that catman(8) has formatted ahead of time are not used.
 .PP
 Equations, pictures, graphs, bibliographies, and program listings, which other

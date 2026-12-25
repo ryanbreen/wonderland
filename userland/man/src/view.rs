@@ -1,7 +1,7 @@
 //! Turning a page's source into text for a terminal, a file, or a pager.
 use crate::find::Page;
 use bu_man::{encoding, soelim::Expander};
-use bu_roff::{Device, Settings};
+use bu_roff::{Device, Settings, Warnings};
 use std::{
     fs,
     io::{self, Write},
@@ -75,8 +75,8 @@ pub struct Format {
     pub justify: bool,
     /// Leave out bold and underlined text and links.
     pub plain: bool,
-    /// Report what the formatter finds wrong with a page.
-    pub warnings: bool,
+    /// Which problems that the formatter finds with a page to report, if any.
+    pub warnings: Option<Warnings>,
 }
 
 /// Why a page cannot be shown.
@@ -171,6 +171,7 @@ pub fn format(
         man: true,
         mandoc: true,
         tables: true,
+        warnings: how.warnings.clone().unwrap_or_default(),
         ..Settings::default()
     };
     if let Some(columns) = how.width {
@@ -191,7 +192,7 @@ pub fn format(
     }
     // The formatter has the page from man, and its messages say so.
     let document = ("<standard input>".into(), encoding::detect(source, assumed));
-    let mut problems: Box<dyn Write> = if how.warnings {
+    let mut problems: Box<dyn Write> = if how.warnings.is_some() {
         Box::new(bu_sys::messages().lock())
     } else {
         Box::new(io::sink())

@@ -862,6 +862,7 @@
     {"id": "tags-without-filling", "argv": ["-man"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
     {"id": "later-escapes", "argv": ["-man"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
     {"id": "escapes-in-names", "argv": ["-"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
-    {"id": "short-rules", "argv": ["-"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}}
+    {"id": "short-rules", "argv": ["-"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
+    {"id": "warning-kinds", "argv": ["-man", "-ww", "-Wfont", "-wnone"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}}
   ]
 }

@@ -345,6 +345,9 @@ impl Troff<'_> {
                     _ => None,
                 };
                 let name = self.name();
+                if !name.is_empty() && !self.has_register(&name) {
+                    self.warn_undefined("reg", "register", &name);
+                }
                 if let Some(sign) = sign {
                     self.step(&name, sign);
                 }
@@ -372,6 +375,8 @@ impl Troff<'_> {
                 if let Some(value) = self.object(name) {
                     let args = (!args.is_empty()).then_some(args);
                     self.push(value, Kind::Text, name, args);
+                } else if !name.is_empty() {
+                    self.warn_undefined("mac", "macro", name);
                 }
             }
             _ => {
@@ -888,9 +893,9 @@ impl Troff<'_> {
             "4" if !translated => Font::BOTH,
             _ => {
                 if name.bytes().all(|b| b.is_ascii_digit()) {
-                    self.say(&format!("warning: no font mounted at position {name}"));
+                    self.warn("font", &format!("no font mounted at position {name}"));
                 } else {
-                    self.say(&format!("warning: cannot select font '{name}'"));
+                    self.warn("font", &format!("cannot select font '{name}'"));
                     // `\fP` that follows changes nothing.
                     self.env.previous_font = self.env.font;
                 }

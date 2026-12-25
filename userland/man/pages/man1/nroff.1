@@ -67,8 +67,15 @@ Set the tables between .TS and .TE, as tbl(1) does. No other program is needed.
 \fB\-V\fR
 Print the groff command that would do the same, and exit.
 .TP
-\fB\-w\fR \fINAME\fR, \fB\-W\fR \fINAME\fR
-Accepted for compatibility.
+\fB\-w\fR \fIKIND\fR, \fB\-W\fR \fIKIND\fR
+Give warnings of a kind, or none of it. The kinds that are given without \-w are
+break, for a line that cannot be broken or adjusted, char, file, font, number, and
+space, for a request without a space before its argument. The others are mac and reg,
+for macros, strings, and registers without a definition, each of which is named once,
+el, for .el without .ie, and syntax, for a missing parenthesis. The kind all is every one
+but mac and reg, and w is every one. The kinds color, delim, di, escape, ig, input,
+missing, range, right\-brace, scale, and tab are accepted, but nothing is found of
+them, though the original does find some.
 .TP
 \fB\-z\fR
 Print only the diagnostics.

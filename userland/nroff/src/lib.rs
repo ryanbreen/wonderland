@@ -39,6 +39,7 @@ Format each FILE, or standard input, for a terminal.
   -t                  lay out tables, which .TS and .TE enclose
   -T DEVICE           print utf8, latin1, or ascii
   -V                  show the equivalent groff command and exit
+  -w KIND, -W KIND    give warnings of this kind, or none; w is every kind
   -z                  report errors and print nothing
   -v, --version       show the version and exit
       --help          show this help and exit
@@ -60,11 +61,13 @@ const OPTIONS: &[Spec] = &[
     Spec::short_value("r", 'r'),
     Spec::short_value("T", 'T'),
     Spec::short_only("V", 'V'),
+    Spec::short_value("w", 'w'),
+    Spec::short_value("W", 'W'),
     Spec::short_only("z", 'z'),
     Spec::new("version", Some('v'), Flag),
     Spec::new("help", None, Flag),
     // These choose behavior this formatter always has, or lacks nothing by
-    // ignoring: warning categories, search directories, and safer mode.
+    // ignoring, such as search directories and safer mode.
     Spec::short_only("b", 'b'),
     Spec::short_only("e", 'e'),
     Spec::short_only("q", 'q'),
@@ -74,8 +77,6 @@ const OPTIONS: &[Spec] = &[
     Spec::short_only("S", 'S'),
     Spec::short_only("U", 'U'),
     Spec::short_value("M", 'M'),
-    Spec::short_value("w", 'w'),
-    Spec::short_value("W", 'W'),
 ];
 
 /// The preprocessors in groff(1)'s order, with the macros that call for each.
@@ -298,6 +299,11 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
                 "-i" => settings.slanted = true,
                 _ => (),
             },
+            "w" | "W" => {
+                if !settings.warnings.choose(&value, option.name == "w") {
+                    bu_sys::eprintln!("troff: error: unrecognized warning category '{value}'");
+                }
+            }
             "d" => settings.strings.push(assignment(&value)),
             "r" => settings.registers.push(assignment(&value)),
             _ => (),

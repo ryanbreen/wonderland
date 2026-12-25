@@ -402,13 +402,14 @@ impl Troff<'_> {
             }
             None => {
                 let start: String = name.chars().take(2).collect();
-                if name.chars().count() > 2
-                    && self.names.contains_key(&start)
-                    && self.unknown.insert(format!(".{name}"))
-                {
-                    self.say(&format!(
-                        "warning: macro '{name}' not defined (possibly missing space after '{start}')"
-                    ));
+                let joined = name.chars().count() > 2 && self.names.contains_key(&start);
+                if joined && self.settings.warnings.has("space") {
+                    if self.unknown.insert(format!("mac {name}")) {
+                        let about = format!("(possibly missing space after '{start}')");
+                        self.warn("space", &format!("macro '{name}' not defined {about}"));
+                    }
+                } else if !name.is_empty() {
+                    self.warn_undefined("mac", "macro", &name);
                 }
                 self.skip_line();
             }
@@ -435,7 +436,7 @@ impl Troff<'_> {
         if self.ended() {
             1
         } else {
-            self.number('u').unwrap_or(0)
+            self.number('u').unwrap_or(1)
         }
     }
 
@@ -963,7 +964,11 @@ impl Troff<'_> {
                 self.choose(value);
             }
             "el" => {
-                let value = self.conditions.pop() == Some(false);
+                let before = self.conditions.pop();
+                if before.is_none() {
+                    self.warn("el", "unbalanced 'el' request");
+                }
+                let value = before == Some(false);
                 self.choose(value);
             }
             "while" => {
@@ -1386,9 +1391,7 @@ impl Troff<'_> {
             Err(e) if request == "so" => self.cannot_open(file, &e),
             Err(e) if request == "mso" => {
                 let reason = bu_diag::file_error(&e);
-                self.say(&format!(
-                    "warning: can't open macro file '{file}': {reason}"
-                ));
+                self.warn("file", &format!("can't open macro file '{file}': {reason}"));
             }
             Err(_) => (),
         }

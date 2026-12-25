@@ -1,0 +1,1 @@
+{"entries": [{"kind": "file", "path": "x.1", "text": ".TH X 1\n.SH NAME\nx \\- y\n.nosuch\n\\*[none]\\n[noreg]\n\\(zz\n.ft Q\n"}]}

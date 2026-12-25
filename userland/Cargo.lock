@@ -6422,6 +6422,7 @@ dependencies = [
  "bu-choice",
  "bu-collate",
  "bu-diag",
+ "bu-hash",
  "bu-io",
  "bu-locale",
  "bu-nls",

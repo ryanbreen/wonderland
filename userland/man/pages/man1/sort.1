@@ -23,7 +23,8 @@ Compare decimals, floating point values, scaled sizes, months or versions.
 .TP
 .B \-r, \-s, \-u, \-R
 Reverse the order, preserve tied input order, emit one record per key or
-randomize key order. Supply random bytes with --random-source=FILE.
+randomize key order. The first 16 bytes of --random-source=FILE decide the order
+when it is given: the same bytes and the same keys give the same order.
 .TP
 .B \-c, \-C, \-\-debug
 Report the first disorder, check silently or annotate key positions.

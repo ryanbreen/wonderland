@@ -84,6 +84,8 @@ struct Machine {
     scopes: Vec<Scope>,
     functions: HashMap<String, Rc<Function>>,
     voids: HashMap<String, bool>,
+    /// See `parser::parse`.
+    resumed: Option<isize>,
     scale: usize,
     ibase: u32,
     obase: u32,
@@ -706,18 +708,24 @@ Number of vars  = 32767\n"
     /// Run the statements read so far, whose end counts for line `end`.
     fn transaction(&mut self, path: &OsStr, end: usize) -> Result<bool> {
         let lexer = std::mem::take(&mut self.lexer);
-        for &(row, b, _) in &lexer.illegal {
-            let shown = match b {
-                0..=31 => format!("^{}", char::from(b + 64)),
-                32..=126 => char::from(b).into(),
-                _ => format!("\\{b:03o}"),
-            };
-            Self::report(path, row, &format!("illegal character: {shown}"));
-        }
+        let mut illegal = lexer.illegal.iter().peekable();
+        // Those among the first `count` tokens and up to the next.
+        let mut illegals = |count| {
+            while let Some(&(row, b, _)) = illegal.next_if(|(.., at)| *at <= count) {
+                let shown = match b {
+                    0..=31 => format!("^{}", char::from(b + 64)),
+                    32..=126 => char::from(b).into(),
+                    _ => format!("\\{b:03o}"),
+                };
+                Self::report(path, row, &format!("illegal character: {shown}"));
+            }
+        };
         if lexer.tokens.iter().any(|s| s == "quit") {
+            illegals(usize::MAX);
             return Ok(true);
         }
-        let (notes, body) = parser::parse(&lexer, end, &mut self.voids, self.stack);
+        let resumed = &mut self.resumed;
+        let (notes, body) = parser::parse(&lexer, end, &mut self.voids, self.stack, resumed);
         let wrong: Vec<_> = notes
             .iter()
             .map(|note| self.strict || !note.extension)
@@ -725,6 +733,7 @@ Number of vars  = 32767\n"
         let mut stop = !lexer.illegal.is_empty();
         for note in notes {
             let message = note.message;
+            illegals(note.at);
             if !note.extension {
                 stop = true;
                 Self::report(path, note.row, &message);
@@ -735,6 +744,7 @@ Number of vars  = 32767\n"
                 Self::report(path, note.row, &format!("(Warning) {message}"));
             }
         }
+        illegals(usize::MAX);
         // Nothing after statements that nest too deeply is read.
         let Some(body) = body else {
             return Ok(true);

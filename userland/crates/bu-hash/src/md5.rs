@@ -2,6 +2,8 @@
 //! Md5 message digest, specified in RFC 1321.
 //! Provided for protocol interoperability.
 
+use crate::Digest;
+
 pub struct Md5 {
     state: [u32; 4],
     buffer: [u8; 64],
@@ -18,9 +20,33 @@ impl Md5 {
             length: 0,
         }
     }
+
+    pub fn digest(mut self) -> [u8; 16] {
+        let bits = self.length.wrapping_mul(8).to_le_bytes();
+        let mut padding = [0u8; 64];
+        padding[0] = 0x80;
+        let pad_len = if self.used < 56 {
+            56 - self.used
+        } else {
+            120 - self.used
+        };
+        self.update(&padding[..pad_len]);
+        self.update(&bits);
+        let mut result = [0u8; 16];
+        for (out, word) in result.chunks_exact_mut(4).zip(self.state) {
+            out.copy_from_slice(&word.to_le_bytes());
+        }
+        result
+    }
 }
 
-impl crate::Digest for Md5 {
+impl Default for Md5 {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Digest for Md5 {
     fn update(&mut self, mut data: &[u8]) {
         self.length = self.length.wrapping_add(data.len() as u64);
         while !data.is_empty() {
@@ -42,22 +68,8 @@ impl crate::Digest for Md5 {
         }
     }
 
-    fn finish(mut self: Box<Self>) -> Vec<u8> {
-        let bits = self.length.wrapping_mul(8).to_le_bytes();
-        let mut padding = [0u8; 64];
-        padding[0] = 0x80;
-        let pad_len = if self.used < 56 {
-            56 - self.used
-        } else {
-            120 - self.used
-        };
-        self.update(&padding[..pad_len]);
-        self.update(&bits);
-        let mut result = [0u8; 16];
-        for (out, word) in result.chunks_exact_mut(4).zip(self.state) {
-            out.copy_from_slice(&word.to_le_bytes());
-        }
-        result.to_vec()
+    fn finish(self: Box<Self>) -> Vec<u8> {
+        self.digest().to_vec()
     }
 }
 

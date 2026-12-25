@@ -66,6 +66,9 @@ struct Source {
 }
 
 /// The reference gives no reason here.
+/// How deep calls nest without -L. A macro that calls itself without an end
+/// stops here, after some 70 MB.
+const NESTING: usize = 200_000;
 const UNREADABLE_STDIN: &[u8] = b"m4:stdin:1: read error\n";
 
 impl Source {
@@ -209,7 +212,7 @@ impl<W: Write> Processor<W> {
             flags: vec![],
             debug: Box::new(io::stderr()),
             arglen: 0,
-            limit: 1024,
+            limit: NESTING,
             quiet: false,
             sequence: None,
             fatal: 0,

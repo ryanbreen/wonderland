@@ -111,3 +111,5 @@ debug-ignored	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339
 debug-ignored-reverse	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sort	coreutils 9.7-3
 debug-significant-blanks	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sort	coreutils 9.7-3
 debug-no-width	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sort	coreutils 9.7-3
+random-source-order	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sort	coreutils 9.7-3
+random-source-utf8	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sort	coreutils 9.7-3

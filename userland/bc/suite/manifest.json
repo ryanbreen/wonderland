@@ -231,7 +231,8 @@
     {"id": "last-digits", "argv": ["-lq"], "source": "gnu"},
     {"id": "large-scale", "argv": ["-lq"], "env": {"BC_LINE_LENGTH": "0"}, "source": "gnu"},
     {"id": "strings-in-lines", "argv": ["-q"], "source": "gnu", "env": {"BC_LINE_LENGTH": "20"}},
-    {"id": "line-length-no-number", "argv": ["-q"], "source": "gnu", "env": {"BC_LINE_LENGTH": "all"}}
+    {"id": "line-length-no-number", "argv": ["-q"], "source": "gnu", "env": {"BC_LINE_LENGTH": "all"}},
+    {"id": "error-soon-after-another", "argv": ["-q"], "source": "gnu", "env": {"LC_ALL": "C"}}
   ],
   "provenance": "GNU via bcapture. Corpus uses Python Random(4173), 32 triples from [1,999], [1,39], [1,9], in order. Each evaluates (x*y+z)/z at scale 4."
 }

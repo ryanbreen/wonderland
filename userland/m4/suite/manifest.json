@@ -73,6 +73,7 @@
     {"id": "fatal-twice", "argv": ["-EE", "in"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "fatal-twice"},
     {"id": "patsubst-group-tie", "argv": ["in"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "patsubst-group-tie"},
     {"id": "trace-quotes", "argv": ["-dtaeq", "in"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "trace-quotes"},
-    {"id": "debug-file-again", "argv": ["-daeq", "-tlen", "--debugfile=log", "in"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "debug-file-again", "tree": ["log"]}
+    {"id": "debug-file-again", "argv": ["-daeq", "-tlen", "--debugfile=log", "in"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "debug-file-again", "tree": ["log"]},
+    {"id": "nested-deep", "argv": [], "source": "gnu", "env": {"LC_ALL": "C"}}
   ]
 }
