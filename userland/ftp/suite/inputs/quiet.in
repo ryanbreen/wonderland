@@ -1,0 +1,37 @@
+pwd
+user joe secret
+pwd
+rename a b
+rename gone c
+size b
+size gone
+mkdir new
+cd new
+cdup
+rmdir new
+rmdir new
+cd dir
+pwd
+cd ..
+cd gone
+chmod 600 b
+umask
+umask 022
+idle
+idle 60
+site help me
+rstatus
+rhelp
+rhelp size
+quote SIZE b
+quote WHAT now
+system
+account 7
+modtime b
+delete b
+delete b
+reset
+proxy pwd
+open other
+disconnect
+pwd

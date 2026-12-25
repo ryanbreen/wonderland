@@ -96,6 +96,11 @@ impl Mount {
     }
 }
 
+#[cfg(target_os = "breenix")]
+const USERS: &str = "/etc/passwd";
+#[cfg(target_os = "breenix")]
+const GROUPS: &str = "/etc/group";
+
 // Display lookup is not login validation. Keep names as bytes while
 // requiring a complete record and a numeric ID in the expected field.
 #[cfg(any(test, target_os = "breenix"))]
@@ -133,7 +138,6 @@ impl Table {
     }
 }
 
-// Read each account table once per command even for a long directory listing.
 #[cfg(any(test, target_os = "breenix"))]
 fn account_names(path: impl AsRef<Path>, table: Table) -> io::Result<HashMap<u32, OsString>> {
     let mut names = HashMap::new();
@@ -147,45 +151,48 @@ fn account_names(path: impl AsRef<Path>, table: Table) -> io::Result<HashMap<u32
     Ok(names)
 }
 
-// A table that could not be read is read again for the next question.
+// Read each table once per command, even for a long list. One that could not be
+// read is read again for the next question.
 #[cfg(target_os = "breenix")]
-fn find_name(
+fn known_name(
     id: u32,
     known: &OnceLock<HashMap<u32, OsString>>,
     path: &str,
     table: Table,
-) -> io::Result<Option<OsString>> {
+) -> Option<OsString> {
     let names = match known.get() {
         Some(names) => names,
-        None => match account_names(path, table) {
-            Ok(names) => known.get_or_init(|| names),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(e) => return Err(e),
-        },
+        None => {
+            let names = account_names(path, table).ok()?;
+            known.get_or_init(|| names)
+        }
     };
-    Ok(names.get(&id).cloned())
+    names.get(&id).cloned()
 }
 
+/// The name of a user as the accounts are now, or None if no account has the
+/// number. A table that is missing or cannot be read is an error.
 #[cfg(target_os = "breenix")]
 pub fn find_owner(uid: u32) -> io::Result<Option<OsString>> {
-    static USERS: OnceLock<HashMap<u32, OsString>> = OnceLock::new();
-    find_name(uid, &USERS, "/etc/passwd", Table::Users)
+    Ok(account_names(USERS, Table::Users)?.remove(&uid))
 }
 
 #[cfg(target_os = "breenix")]
 pub fn owner_name(uid: u32) -> Option<OsString> {
-    find_owner(uid).ok().flatten()
+    static KNOWN: OnceLock<HashMap<u32, OsString>> = OnceLock::new();
+    known_name(uid, &KNOWN, USERS, Table::Users)
 }
 
+/// `find_owner` for a group.
 #[cfg(target_os = "breenix")]
 pub fn find_group(gid: u32) -> io::Result<Option<OsString>> {
-    static GROUPS: OnceLock<HashMap<u32, OsString>> = OnceLock::new();
-    find_name(gid, &GROUPS, "/etc/group", Table::Groups)
+    Ok(account_names(GROUPS, Table::Groups)?.remove(&gid))
 }
 
 #[cfg(target_os = "breenix")]
 pub fn group_name(gid: u32) -> Option<OsString> {
-    find_group(gid).ok().flatten()
+    static KNOWN: OnceLock<HashMap<u32, OsString>> = OnceLock::new();
+    known_name(gid, &KNOWN, GROUPS, Table::Groups)
 }
 
 #[test]

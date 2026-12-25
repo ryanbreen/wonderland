@@ -1,5 +1,6 @@
 //! Expression evaluator shared by test and its closing-bracket form.
 #![forbid(unsafe_code)]
+use bu_collate::Collation;
 use bu_diag::{Diagnostics, SUCCESS, TROUBLE};
 use bu_opt::Info;
 use bu_quote::Style;
@@ -239,12 +240,22 @@ fn binary(op: &[u8]) -> bool {
         )
 }
 
-fn pair(a: &[u8], op: &[u8], b: &[u8]) -> Condition {
+/// How two texts compare: by the order of the locale, but by bytes in a shell, as
+/// in others.
+fn order(a: &[u8], b: &[u8], shell: bool) -> Ordering {
+    if shell || a == b {
+        a.cmp(b)
+    } else {
+        Collation::current().compare(a, b)
+    }
+}
+
+fn pair(a: &[u8], op: &[u8], b: &[u8], shell: bool) -> Condition {
     Ok(match op {
         b"=" | b"==" => a == b,
         b"!=" => a != b,
-        b"<" => a < b,
-        b">" => a > b,
+        b"<" => order(a, b, shell).is_lt(),
+        b">" => order(a, b, shell).is_gt(),
         b"-ef" | b"-ot" | b"-nt" => file_pair(a, op, b),
         b"-eq" => compare(a, b)?.is_eq(),
         b"-ne" => compare(a, b)?.is_ne(),
@@ -380,13 +391,13 @@ impl<'a> Words<'a, '_> {
         let length = !self.shell && self.left.len() > 1 && self.eat(b"-l");
         let right = self.take()?;
         if !length {
-            pair(left, op, right)
+            pair(left, op, right, self.shell)
         } else if numeric(op) {
-            pair(left, op, right.len().to_string().as_bytes())
+            pair(left, op, right.len().to_string().as_bytes(), self.shell)
         } else {
             // The original then compares the operator itself, and so do we.
             no_length(op)?;
-            pair(op, op, right)
+            pair(op, op, right, self.shell)
         }
     }
 

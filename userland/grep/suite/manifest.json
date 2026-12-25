@@ -897,6 +897,11 @@
     {"id": "class-alpha", "argv": ["-n", "[[:alpha:]]$"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
     {"id": "class-upper", "argv": ["-n", "[[:upper:]]$"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
     {"id": "class-lower", "argv": ["-n", "[[:lower:]]$"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
-    {"id": "class-words", "argv": ["-n", "\\w\\b$"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}}
+    {"id": "class-words", "argv": ["-n", "\\w\\b$"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
+    {"id": "range-places", "argv": ["-n", "^[a-c]$"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY", "LC_CTYPE": "C.UTF-8"}},
+    {"id": "range-places-fold", "argv": ["-in", "^[A-b]$"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY", "LC_CTYPE": "C.UTF-8"}},
+    {"id": "range-places-negated", "argv": ["-n", "[^a-c]"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY", "LC_CTYPE": "C.UTF-8"}},
+    {"id": "range-places-reversed", "argv": ["[A-a]"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY", "LC_CTYPE": "C.UTF-8"}},
+    {"id": "range-without-place", "argv": ["[0-9a-c]"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY", "LC_CTYPE": "C.UTF-8"}}
   ]
 }

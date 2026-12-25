@@ -11,8 +11,10 @@ path = "src/main.rs"
 
 [dependencies]
 bu-bytes = { path = "../crates/bu-bytes" }
+bu-collate = { path = "../crates/bu-collate" }
 bu-sys = { path = "../crates/bu-sys" }
 bu-diag = { path = "../crates/bu-diag" }
+bu-nls = { path = "../crates/bu-nls" }
 bu-opt = { path = "../crates/bu-opt" }
 bu-quote = { path = "../crates/bu-quote" }
 bu-num = { path = "../crates/bu-num" }

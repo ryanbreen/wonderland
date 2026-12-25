@@ -1,0 +1,17 @@
+fsck.fat 4.2 (2021-01-31)
+There are differences between boot sector and its backup.
+This is mostly harmless. Differences: (offset:original/backup)
+  3:6d/44, 4:6b/49, 5:66/53, 6:73/4b, 65:01/00
+  Not automatically fixing this.
+FSINFO sector has bad magic number(s):
+  Offset 0: 0x41615200 != expected 0x41615252
+  Auto-correcting it.
+Reclaimed 2 unused clusters (1024 bytes) in 1 chain.
+Dirty bit is set. Fs was not properly unmounted and some data may be corrupt.
+ Automatically removing dirty bit.
+Free cluster summary uninitialized (should be 68)
+  Auto-setting.
+
+*** Filesystem was changed ***
+Writing changes.
+disk: 2 files, 6/74 clusters

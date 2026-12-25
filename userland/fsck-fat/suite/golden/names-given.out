@@ -1,0 +1,54 @@
+fsck.fat 4.2 (2021-01-31)
+Wrong checksum for long file name "an old long name.txt".
+  (Short name NEW.TXT may have changed without updating the long name)
+1) Delete LFN
+2) Leave it as it is
+3) Fix checksum (attaches to short name NEW.TXT)
+[123?q]? 2
+/B?D.TXT
+  Bad short file name (B?D.TXT).
+1) Drop file
+2) Rename file
+3) Auto-rename
+4) Keep it
+[1234?q]? N
+[1234?q]? E
+[1234?q]? W
+[1234?q]? .
+[1234?q]? N
+[1234?q]? A
+[1234?q]? M
+[1234?q]? 4
+/SAME.TXT
+  Duplicate directory entry.
+  First    Size 10 bytes, date 11:33:02 Dec 15 2025
+  Second   Size 20 bytes, date 11:33:02 Dec 15 2025
+1) Drop first
+2) Drop second
+3) Rename first
+4) Rename second
+5) Auto-rename first
+6) Auto-rename second
+[123456?q]? O
+[123456?q]? T
+[123456?q]? H
+[123456?q]? E
+[123456?q]? R
+[123456?q]? .
+[123456?q]? T
+[123456?q]? X
+[123456?q]? T
+[123456?q]? 1
+/A long directory name
+  Directory has non-zero size. Fixing it.
+/A long directory name
+  Invalid '..' entry in the second slot. Fixing.
+Reclaimed 1 unused cluster (512 bytes).
+
+*** Filesystem was changed ***
+The changes have not yet been written, you can still choose to leave the
+filesystem unmodified:
+1) Write changes
+2) Leave filesystem unchanged
+[12?q]? 1
+disk: 7 files, 9/68 clusters

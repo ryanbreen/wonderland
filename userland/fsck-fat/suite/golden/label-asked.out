@@ -1,0 +1,13 @@
+fsck.fat 4.2 (2021-01-31)
+Volume label 'low label' stored in root directory and label 'OTHER' stored in boot sector and different.
+1) Copy volume label from root directory to boot sector
+2) Copy label from boot sector to root directory
+[12?q]? 2
+
+*** Filesystem was changed ***
+The changes have not yet been written, you can still choose to leave the
+filesystem unmodified:
+1) Write changes
+2) Leave filesystem unchanged
+[12?q]? 1
+disk: 2 files, 1/68 clusters

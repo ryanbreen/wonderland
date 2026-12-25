@@ -1,0 +1,45 @@
+Connected to {loopback}.
+220 Fixture FTP server ready.
+Remote system type is UNIX.
+Using binary mode to transfer files.
+257 "/" is the current directory.
+331 Password required.
+230 Login successful.
+257 "/" is the current directory.
+350 Ready for the new name.
+250 Renamed.
+550 No such file.
+213 2
+550 No such file.
+257 "/new" created.
+250 Directory changed.
+250 Directory changed.
+250 Removed.
+550 No such directory.
+250 Directory changed.
+257 "/dir" is the current directory.
+250 Directory changed.
+550 No such directory.
+200 Done: CHMOD 600 b.
+200 Done: UMASK.
+200 Done: UMASK 022.
+200 Done: IDLE.
+200 Done: IDLE 60.
+200 Done: help me.
+211-Status:
+ Nothing goes on.
+211 End
+214 No help for "".
+214 No help for "size".
+213 2
+502 Command not implemented.
+215 UNIX Type: L8
+200 OK.
+b	01/01/2026 00:00:00 GMT
+250 Deleted.
+550 No such file.
+Not connected
+200 OK.
+Already connected to {loopback}, use close first.
+221 Goodbye.
+Not connected.

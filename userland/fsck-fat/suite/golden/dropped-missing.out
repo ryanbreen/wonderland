@@ -1,0 +1,23 @@
+fsck.fat 4.2 (2021-01-31)
+Wrong checksum for long file name "an old long name.txt".
+  (Short name NEW.TXT may have changed without updating the long name)
+  Not auto-correcting this.
+/B?D.TXT
+  Bad short file name (B?D.TXT).
+  Auto-renaming it.
+  Renamed to FSCK0000.000
+/SAME.TXT
+  Duplicate directory entry.
+  First    Size 10 bytes, date 11:33:02 Dec 15 2025
+  Second   Size 20 bytes, date 11:33:02 Dec 15 2025
+  Auto-renaming second.
+  Renamed to FSCK0000.001
+/A long directory name
+  Directory has non-zero size. Fixing it.
+/A long directory name
+  Invalid '..' entry in the second slot. Fixing.
+Warning: did not drop file NONE.TXT
+
+*** Filesystem was changed ***
+Writing changes.
+disk: 8 files, 10/68 clusters

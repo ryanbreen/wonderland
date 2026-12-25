@@ -1,0 +1,54 @@
+Connected to {loopback}.
+220 Fixture FTP server ready.
+Remote system type is UNIX.
+Using binary mode to transfer files.
+331 Password required.
+230 Login successful.
+Connected to {loopback}.
+220 Fixture FTP server ready.
+Remote system type is UNIX.
+Using binary mode to transfer files.
+{loopback}:331 Password required.
+{loopback}:230 Login successful.
+Connected to {loopback}.
+Connection addressing: any
+Mode: stream; Type: binary; Form: non-print; Structure: file
+Verbose: on; Bell: off; Prompting: on; Globbing: on
+Store unique: off; Receive unique: off
+Case: off; CR stripping: on
+Ntrans: off
+Nmap: off
+Hash mark printing: off; Use of PORT cmds: on
+Use of EPRT/EPSV for IPv4: off
+{loopback}:250 Directory changed.
+{loopback}:200 Type set to I.
+{loopback}:227 Entering Passive Mode (127,0,0,1,114,252).
+{loopback}:200 Type set to I.
+{loopback}:200 PORT command successful.
+{loopback}:150 Opening data connection.
+{loopback}:150 Opening data connection.
+{loopback}:226 Transfer complete.
+{loopback}:226 Transfer complete.
+local: b.txt remote: copy
+{loopback}:227 Entering Passive Mode (127,0,0,1,114,252).
+{loopback}:200 PORT command successful.
+{loopback}:150 Opening data connection.
+{loopback}:150 Opening data connection.
+{loopback}:226 Transfer complete.
+{loopback}:226 Transfer complete.
+local: moved remote: lines
+{loopback}:200 PORT command successful.
+{loopback}:150 Opening data connection.
+b.txt
+moved
+sub
+{loopback}:226 Transfer complete.
+{loopback}:221 Goodbye.
+200 PORT command successful.
+150 Opening data connection.
+a
+copy
+dir
+lines
+226 Transfer complete.
+221 Goodbye.

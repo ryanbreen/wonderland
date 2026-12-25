@@ -101,6 +101,320 @@
       "env": {
         "LOOPBACK_PEER": "1"
       }
+    },
+    {
+      "id": "many",
+      "argv": [
+        "-n",
+        "-v",
+        "127.0.0.1",
+        "29435"
+      ],
+      "fixture": "files",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      },
+      "tree": [
+        "a",
+        "lines",
+        "listing"
+      ]
+    },
+    {
+      "id": "mapped",
+      "argv": [
+        "-n",
+        "-v",
+        "127.0.0.1",
+        "29435"
+      ],
+      "fixture": "files",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      },
+      "tree": [
+        "one.txt",
+        "Same",
+        "l3n2s",
+        "lns",
+        "txt-dir/b",
+        "none.a",
+        "a.1",
+        "a.2"
+      ]
+    },
+    {
+      "id": "macros",
+      "argv": [
+        "-v",
+        "127.0.0.1",
+        "29435"
+      ],
+      "fixture": "login",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "open-file",
+      "argv": [
+        "127.0.0.1",
+        "29435"
+      ],
+      "fixture": "open",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "own-file",
+      "argv": [
+        "-v",
+        "--netrc=own"
+      ],
+      "fixture": "open",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "init-quit",
+      "argv": [
+        "-v",
+        "127.0.0.1",
+        "29435"
+      ],
+      "fixture": "quit",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "resume",
+      "argv": [
+        "-n",
+        "-v",
+        "127.0.0.1",
+        "29435"
+      ],
+      "fixture": "files",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      },
+      "tree": [
+        "part",
+        "half",
+        "new",
+        "fresh"
+      ]
+    },
+    {
+      "id": "modes",
+      "argv": [
+        "-n",
+        "-v",
+        "127.0.0.1",
+        "29435"
+      ],
+      "fixture": "files",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      },
+      "tree": [
+        "a"
+      ]
+    },
+    {
+      "id": "remote",
+      "argv": [
+        "-n",
+        "-v",
+        "127.0.0.1",
+        "29435"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "quiet",
+      "argv": [
+        "-n",
+        "127.0.0.1",
+        "29435"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "alone",
+      "argv": [],
+      "source": "gnu"
+    },
+    {
+      "id": "options",
+      "argv": [
+        "-n",
+        "-d",
+        "-i",
+        "-g",
+        "-p",
+        "127.0.0.1",
+        "29435"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      },
+      "tree": [
+        "a"
+      ]
+    },
+    {
+      "id": "second",
+      "argv": [
+        "-n",
+        "-v",
+        "127.0.0.1",
+        "29435"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "six",
+      "argv": [
+        "-n",
+        "-v",
+        "-6",
+        "::1",
+        "29493"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "typed",
+      "argv": [
+        "-n",
+        "-i",
+        "127.0.0.1",
+        "29435"
+      ],
+      "fixture": "files",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      },
+      "tree": [
+        "a"
+      ],
+      "steps": [
+        {
+          "wait": "ftp>",
+          "row": 5,
+          "any_col": true
+        },
+        {
+          "send": "user joe secret\r"
+        },
+        {
+          "wait": "ftp>",
+          "row": 8,
+          "any_col": true
+        },
+        {
+          "send": "prompt\r"
+        },
+        {
+          "wait": "ftp>",
+          "row": 10,
+          "any_col": true
+        },
+        {
+          "send": "mget a lines\r"
+        },
+        {
+          "wait": "mget a?",
+          "row": 11,
+          "any_col": true
+        },
+        {
+          "send": "y\r"
+        },
+        {
+          "wait": "mget lines?",
+          "row": 16,
+          "any_col": true
+        },
+        {
+          "send": "n\r"
+        },
+        {
+          "wait": "ftp>",
+          "row": 17,
+          "any_col": true
+        },
+        {
+          "send": "delete\r"
+        },
+        {
+          "wait": "(remote-file)",
+          "row": 18,
+          "any_col": true
+        },
+        {
+          "send": "a\r"
+        },
+        {
+          "wait": "ftp>",
+          "row": 20,
+          "any_col": true
+        },
+        {
+          "send": "close\r"
+        },
+        {
+          "wait": "ftp>",
+          "row": 22,
+          "any_col": true
+        },
+        {
+          "send": "quit\r"
+        },
+        {
+          "exit": true
+        }
+      ]
     }
   ]
 }

@@ -1,0 +1,9 @@
+{"entries": [
+  {"path": "l", "kind": "directory"},
+  {"path": "l/a:b", "kind": "directory"},
+  {"path": "l/a:b/up", "kind": "symlink", "target": ".."},
+  {"path": "l/d", "kind": "directory"},
+  {"path": "l/d/none", "kind": "symlink", "target": "nowhere"},
+  {"path": "l/d/up", "kind": "symlink", "target": ".."},
+  {"path": "l/to", "kind": "symlink", "target": "d"}
+]}

@@ -9,6 +9,7 @@ publish.workspace = true
 name = "test_expr"
 
 [dependencies]
+bu-collate = { path = "../crates/bu-collate" }
 bu-diag = { path = "../crates/bu-diag" }
 bu-opt = { path = "../crates/bu-opt" }
 bu-quote = { path = "../crates/bu-quote" }

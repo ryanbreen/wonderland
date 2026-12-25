@@ -1,0 +1,86 @@
+Connected to {loopback}.
+220 Fixture FTP server ready.
+Remote system type is UNIX.
+Using binary mode to transfer files.
+331 Password required.
+230 Login successful.
+200 PORT command successful.
+150 Opening data connection.
+a
+226 Transfer complete.
+2 bytes received in {time} seconds ({rate})
+Passive mode on.
+227 Entering Passive Mode (127,0,0,1,114,252).
+150 Opening data connection.
+a
+226 Transfer complete.
+2 bytes received in {time} seconds ({rate})
+Debugging on (debug=1).
+---> PASV
+227 Entering Passive Mode (127,0,0,1,114,252).
+---> RETR a
+150 Opening data connection.
+a
+226 Transfer complete.
+2 bytes received in {time} seconds ({rate})
+Use of EPRT/EPSV for IPv4: on.
+---> EPSV
+229 Entering Extended Passive Mode (|||29436|).
+---> RETR a
+150 Opening data connection.
+a
+226 Transfer complete.
+2 bytes received in {time} seconds ({rate})
+---> TYPE A
+200 Type set to A.
+---> EPSV
+229 Entering Extended Passive Mode (|||29436|).
+---> LIST dir
+150 Opening data connection.
+-rw-r--r-- 1 ftp ftp        3 Jan 01  2026 b.txt
+drwxr-xr-x 1 ftp ftp     4096 Jan 01  2026 sub
+226 Transfer complete.
+Debugging off (debug=0).
+Passive mode off.
+200 EPRT command successful.
+150 Opening data connection.
+a
+226 Transfer complete.
+2 bytes received in {time} seconds ({rate})
+Using binary mode to transfer files.
+200 Type set to I.
+200 EPRT command successful.
+150 Opening data connection.
+a
+226 Transfer complete.
+2 bytes received in {time} seconds ({rate})
+200 Type set to A.
+Using ascii mode to transfer files.
+200 EPRT command successful.
+150 Opening data connection.
+a
+226 Transfer complete.
+3 bytes received in {time} seconds ({rate})
+200 Type set to I.
+foo: unknown mode
+?Invalid command
+We only support non-print format, sorry.
+We only support stream mode, sorry.
+We only support file structure, sorry.
+Hash mark printing on (1024 bytes/hash mark).
+200 EPRT command successful.
+150 Opening data connection.
+#
+226 Transfer complete.
+4 bytes sent in {time} seconds ({rate})
+Hash mark printing on (2 bytes/hash mark).
+200 EPRT command successful.
+150 Opening data connection.
+###
+226 Transfer complete.
+4 bytes received in {time} seconds ({rate})
+Hash mark printing on (1024 bytes/hash mark).
+Hash mark printing off.
+200 EPRT command successful.
+550 No such file.
+221 Goodbye.
