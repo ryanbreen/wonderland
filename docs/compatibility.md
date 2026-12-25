@@ -13,8 +13,8 @@ Debian's package can differ. The 607 installed names stand like this:
 
 | Names | Compared with |
 |---|---|
-| 580 | Debian stable's version, in every recorded case |
-| 3 | [another version](#commands-on-another-version), or another project's program, in some cases or all |
+| 578 | Debian stable's version, in every recorded case |
+| 5 | [another version](#commands-on-another-version), or another project's program, in some cases or all |
 | 16 | [another source's version](#commands-that-debian-stable-does-not-have), because no package in Debian stable has the command |
 | 7 | [no original yet](#programs-with-no-original-or-no-record-of-one) |
 | 1 | nothing to match: `psh` is Wonderland's own |
@@ -88,8 +88,9 @@ the one that these cases were run from.
 | [psmisc](https://gitlab.com/psmisc/psmisc/-/tags) | 23.7 | same | psmisc 23.7-2 | 35 | `fuser killall peekfd prtstat pslog pstree` |
 | [lsof](https://github.com/lsof-org/lsof/releases) | 4.99.4 | same | lsof 4.99.4+dfsg-2 | 17 | `lsof` |
 | [sysstat](https://github.com/sysstat/sysstat/tags) | 12.7.5 | same | sysstat 12.7.5-2+b2 | 30 | `iostat mpstat pidstat sa2 sadc sadf sar` |
-| [shadow-utils](https://github.com/shadow-maint/shadow/releases) | 4.17.5 | same | passwd 1:4.17.5-0+deb13u1, uidmap 1:4.17.5-0+deb13u1 | 141 | `chage chfn chgpasswd chpasswd chsh expiry getsubids gpasswd groupadd groupdel groupmod grpck grpconv grpunconv newgidmap newuidmap newusers passwd pwck pwconv pwunconv useradd userdel usermod` |
+| [shadow-utils](https://github.com/shadow-maint/shadow/releases) | 4.17.5 | same | passwd 1:4.17.5-0+deb13u1, uidmap 1:4.17.5-0+deb13u1 | 156 | `chage chfn chgpasswd chpasswd chsh expiry getsubids gpasswd groupadd groupdel groupmod grpck grpconv grpunconv newgidmap newuidmap newusers passwd pwck pwconv pwunconv useradd userdel usermod` |
 | [shadow-utils](https://github.com/shadow-maint/shadow/releases) | 4.13.1 | no package | login 1:4.13.1+dfsg1-0+deb12u1, passwd 1:4.13.1+dfsg1-0+deb12u1 | 15 | `faillog groupmems lastlog` |
+| [shadow-utils](https://github.com/shadow-maint/shadow/releases) | 4.17.4 | 4.17.5 | passwd 1:4.17.4-2 | 4 | `grpck pwck` |
 | [adduser](https://tracker.debian.org/pkg/adduser) | 3.152 | same | adduser 3.152 | 22 | `addgroup adduser delgroup deluser` |
 | [sudo](https://www.sudo.ws/releases/stable/) | 1.9.16p2 | same | sudo 1.9.16p2-3+deb13u9 | 96 | `sudo sudoedit sudoreplay visudo` |
 | [cron](https://tracker.debian.org/pkg/cron) | 3.0pl1 | same | cron 3.0pl1-197 | 17 | `cron crontab` |
@@ -114,7 +115,7 @@ the one that these cases were run from.
 | [iputils](https://github.com/iputils/iputils/releases) | 20240905 | same | iputils-arping 3:20240905-3, iputils-clockdiff 3:20240905-3, iputils-ping 3:20240905-3, iputils-tracepath 3:20240905-3 | 57 | `arping clockdiff ping6 tracepath` |
 | [GNU Inetutils](https://ftp.gnu.org/gnu/inetutils/) | 2.6 | same | inetutils-ftp 2:2.6-3+deb13u3, inetutils-ftpd 2:2.6-3+deb13u3, inetutils-inetd 2:2.6-3+deb13u3, inetutils-ping 2:2.6-3+deb13u3, inetutils-syslogd 2:2.6-3+deb13u3, inetutils-telnet 2:2.6-3+deb13u3, inetutils-telnetd 2:2.6-3+deb13u3, inetutils-traceroute 2:2.6-3+deb13u3 | 75 | `ftp ftpd inetd ping syslogd telnet telnetd traceroute` |
 | [BIND 9](https://downloads.isc.org/isc/bind9/) | 9.20.30 | same | bind9-dnsutils 1:9.20.30-1~deb13u1, bind9-host 1:9.20.30-1~deb13u1 | 194 | `dig host nslookup` |
-| [whois](https://tracker.debian.org/pkg/whois) | 5.6.3 | same | whois 5.6.3 | 14 | `mkpasswd whois` |
+| [whois](https://tracker.debian.org/pkg/whois) | 5.6.3 | same | whois 5.6.3 | 30 | `mkpasswd whois` |
 | [OpenBSD netcat](https://tracker.debian.org/pkg/netcat-openbsd) | 1.229 | same | netcat-openbsd 1.229-1 | 38 | `nc` |
 | [socat](http://www.dest-unreach.org/socat/) | 1.8.0.3 | same | socat 1.8.0.3-1+deb13u1 | 36 | `socat` |
 | [tftp-hpa](https://www.kernel.org/pub/software/network/tftp/) | 5.2+20240610 | same | tftp-hpa 5.2+20240610-3, tftpd-hpa 5.2+20240610-3 | 11 | `tftp tftpd` |
@@ -160,6 +161,8 @@ cases are to be captured again from Debian stable's.
 | `chsh` | shadow-utils 4.17.5 (7), util-linux 2.41.6 (1) | 4.17.5 | Debian's `chsh` has no `-l`, so that case ran util-linux's. |
 | `crond` | cron 3.0pl1 (1) | cronie 1.7.2 | Its case ran `cron`, the daemon of Debian's cron, whose `-L` ours has. Debian 13's `crond` is cronie's, which has no `-L`. |
 | `gawk` | GNU Awk 5.2.1 (216), GNU Awk 5.4.2 (1) | 5.2.1 | Debian's `gawk` has no `--csv`, so that case ran 5.4.2 from Homebrew. |
+| `grpck` | shadow-utils 4.17.5 (10), shadow-utils 4.17.4 (2) | 4.17.5 |  |
+| `pwck` | shadow-utils 4.17.5 (10), shadow-utils 4.17.4 (2) | 4.17.5 |  |
 
 ## Commands that Debian stable does not have
 
