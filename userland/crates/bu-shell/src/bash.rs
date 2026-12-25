@@ -4,7 +4,7 @@
 use crate::{
     arith,
     ast::{Bytes, Command},
-    builtins::{letters, usage, write_out},
+    builtins::{all_known, letters, table, usage, write_out},
     exec::Lookup,
     options, quote,
     shell::{read_part, End, Flow, Opt, Shell, Unwind, Value, Variable},
@@ -151,6 +151,7 @@ impl Shell {
             ("BASH_LINENO", Own::CallLines),
             ("BASH_SOURCE", Own::Sources),
             ("BASH_SUBSHELL", Own::Subshell),
+            ("DIRSTACK", Own::Directories),
             ("EPOCHREALTIME", Own::EpochRealTime),
             ("EPOCHSECONDS", Own::EpochSeconds),
             ("FUNCNAME", Own::Functions),
@@ -324,6 +325,49 @@ pub fn builtin(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     }
     shell.run_words(words[1..].to_vec(), &[], &[], Lookup::Builtins, false)?;
     Ok(shell.status)
+}
+
+/// `enable`: turn built-ins on and off.
+pub fn enable(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
+    let synopsis = "[-a] [-dnps] [-f filename] [name ...]";
+    let (letters, names) = match letters(shell, args, b"adfnps", synopsis) {
+        Ok(found) => found,
+        Err(status) => return Ok(status),
+    };
+    let has = |letter| letters.contains(&letter);
+    if has(b'f') {
+        shell.error(b"enable: -f: cannot load a built-in from a file, which is not supported");
+        return Ok(1);
+    }
+    let mut status = 0;
+    if names.is_empty() {
+        let mut text = String::new();
+        for (name, special) in table() {
+            let off = shell.disabled.contains(name.as_bytes());
+            if (has(b'a') || off == has(b'n')) && (special || !has(b's')) {
+                let start = if off { "enable -n" } else { "enable" };
+                text += &format!("{start} {name}\n");
+            }
+        }
+        return write_out(shell, b"enable", text.as_bytes());
+    }
+    for name in names {
+        let reason = if all_known(name, shell).is_none() {
+            "not a shell builtin"
+        } else if has(b'd') {
+            "not dynamically loaded"
+        } else {
+            if has(b'n') {
+                shell.disabled.insert(name.clone());
+            } else {
+                shell.disabled.remove(name);
+            }
+            continue;
+        };
+        shell.error_about(&[b"enable: ", &name[..]].concat(), reason);
+        status = 1;
+    }
+    Ok(status)
 }
 
 /// `caller`: where the function that runs was called.

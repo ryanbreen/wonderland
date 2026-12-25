@@ -1,0 +1,29 @@
+{prog}: line 4: complete: nope: no completion specification
+{prog}: line 12: complete: nope: invalid option name
+{prog}: line 13: complete: nope: invalid action name
+{prog}: line 14: complete: -Z: invalid option
+complete: usage: complete [-abcdefgjksuv] [-pr] [-DEI] [-o option] [-A action] [-G globpat] [-W wordlist] [-F function] [-C command] [-X filterpat] [-P prefix] [-S suffix] [name ...]
+{prog}: line 15: complete: `a b': not a valid identifier
+{prog}: line 15: complete: n7: no completion specification
+{prog}: line 16: complete: `a;b': not a valid identifier
+{prog}: line 16: complete: n7: no completion specification
+{prog}: line 20: complete: name: no completion specification
+{prog}: line 21: complete: _DefaultCmD_: no completion specification
+{prog}: line 22: complete: nope: no completion specification
+{prog}: line 28: complete: q: no completion specification
+{prog}: line 29: complete: q: no completion specification
+complete: usage: complete [-abcdefgjksuv] [-pr] [-DEI] [-o option] [-A action] [-G globpat] [-W wordlist] [-F function] [-C command] [-X filterpat] [-P prefix] [-S suffix] [name ...]
+{prog}: line 32: complete: -o: option requires an argument
+complete: usage: complete [-abcdefgjksuv] [-pr] [-DEI] [-o option] [-A action] [-G globpat] [-W wordlist] [-F function] [-C command] [-X filterpat] [-P prefix] [-S suffix] [name ...]
+{prog}: line 40: compopt: not currently executing completion function
+{prog}: line 41: compopt: not currently executing completion function
+{prog}: line 42: compopt: nope: invalid option name
+{prog}: line 43: compopt: xx: no completion specification
+{prog}: line 48: compopt: nope: invalid option name
+{prog}: line 49: compopt: -Z: invalid option
+compopt: usage: compopt [-o|+o option] [-DEI] [name ...]
+{prog}: line 50: compopt: _DefaultCmD_: no completion specification
+{prog}: line 52: compopt: _EmptycmD_: no completion specification
+{prog}: line 52: compopt: _InitialWorD_: no completion specification
+{prog}: line 53: compopt: nope: no completion specification
+{prog}: line 54: compopt: nope: no completion specification

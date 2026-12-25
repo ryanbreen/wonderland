@@ -48,13 +48,6 @@ switches! {
     VisibleStats "visible-stats" false,
 }
 
-/// What the editor cannot do.
-const MISSING: [Switch; 3] = [
-    Switch::BlinkMatchingParen,
-    Switch::ColoredCompletionPrefix,
-    Switch::ColoredStats,
-];
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Bell {
     None,
@@ -114,8 +107,6 @@ pub enum Change {
     Mode(bool),
     /// `keymap`: which one the next bindings change.
     Keymap,
-    /// The editor does not have what this would turn on.
-    Missing,
     /// The name is none of the editor's.
     Unknown,
     /// The variable does not take this value.
@@ -160,9 +151,6 @@ impl Settings {
         let is = |own: &str| own.as_bytes().eq_ignore_ascii_case(name);
         if let Some(index) = SWITCHES.iter().position(|(own, _)| is(own)) {
             let on = value.is_empty() || value.eq_ignore_ascii_case(b"on") || value == b"1";
-            if on && MISSING.iter().any(|own| *own as usize == index) {
-                return Change::Missing;
-            }
             self.switches[index] = on;
             // These two are one variable.
             if is("meta-flag") || is("input-meta") {

@@ -1,0 +1,9 @@
+{prog}: line 2: enable: nope: not a shell builtin
+{prog}: line 2: enable: nope: not a shell builtin
+{prog}: line 2: enable: -z: invalid option
+enable: usage: enable [-a] [-dnps] [-f filename] [name ...]
+{prog}: line 2: enable: echo: not dynamically loaded
+{prog}: line 3: builtin: echo: not a shell builtin
+{prog}: line 3: cd: command not found
+{prog}: line 4: enable: command not found
+{prog}: line 4: builtin: enable: not a shell builtin

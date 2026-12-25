@@ -21,15 +21,15 @@ impl Dir {
         fs::create_dir(&dir).unwrap();
         Self(dir)
     }
+    fn command(&self, args: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_curl"));
+        command.env_clear().current_dir(&self.0);
+        command.args(["-q", "-sS", "-m", "8"]).args(args);
+        command
+    }
     fn curl(&self, args: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_curl"))
-            .env_clear()
-            .current_dir(&self.0)
-            .args(["-q", "-sS", "-m", "8"])
-            .args(args)
-            .stdin(Stdio::null())
-            .output()
-            .unwrap()
+        let mut command = self.command(args);
+        command.stdin(Stdio::null()).output().unwrap()
     }
     fn write(&self, name: &str, text: impl AsRef<[u8]>) {
         fs::write(self.0.join(name), text).unwrap();
@@ -532,7 +532,7 @@ fn an_ftp_range_can_reach_past_the_end() {
 /// As curl 8.24.0 has it. 8.14.1 gives 42, the status of the other transfer.
 #[test]
 fn the_first_failure_of_many_counts() {
-    let dir = Dir::new("early");
+    let dir = Dir::new("overtaken");
     let port = listen(|stream| {
         let mut input = BufReader::new(&stream);
         if head(&mut input).contains("/none") {
@@ -1379,4 +1379,111 @@ fn a_transfer_that_is_too_slow_ran_out_of_time() {
         let text = String::from_utf8(out.stderr).unwrap();
         assert!(text.contains("Operation too slow"), "{text}");
     }
+}
+
+/// What came through a pipe is gone, so no other request says that it is the
+/// upload. The reference sends an empty one after --retry.
+#[test]
+fn a_pipe_goes_out_once() {
+    let bodies = Log::default();
+    let seen = bodies.clone();
+    let port = listen(move |stream| {
+        let mut input = BufReader::new(&stream);
+        loop {
+            let head = head(&mut input);
+            if head.is_empty() {
+                return;
+            }
+            let mut body = String::new();
+            while !body.ends_with("0\r\n\r\n") {
+                input.read_line(&mut body).unwrap();
+            }
+            seen.lock().unwrap().push(body);
+            let answer = match head.starts_with("PUT /moved") {
+                true => reply("307 Moved", "Location: /new\r\n", ""),
+                false => reply("503 Busy", "", ""),
+            };
+            (&stream).write_all(&answer).unwrap();
+        }
+    });
+    let dir = Dir::new("pipe");
+    for (path, args) in [("moved", &["-L"][..]), ("busy", &["--retry", "3"])] {
+        let url = format!("http://127.0.0.1:{port}/{path}");
+        let mut child = dir.command(&[args, &["-H", "Expect:", "-T", "-", &url]].concat());
+        let mut child = child.stdin(Stdio::piped()).spawn().unwrap();
+        child.stdin.take().unwrap().write_all(b"hi").unwrap();
+        assert_eq!(child.wait().unwrap().code(), Some(65), "{path}");
+        let bodies = std::mem::take(&mut *bodies.lock().unwrap());
+        assert_eq!(bodies, ["2\r\nhi\r\n0\r\n\r\n"], "{path}");
+    }
+}
+
+/// The target of an upload is emptied only when its bytes are safe, whatever name
+/// or option they come by. The reference leaves an empty file, or fills the disk.
+#[test]
+fn standard_input_survives_its_own_url() {
+    let dir = Dir::new("input");
+    let url = format!("file://{}/own", dir.0.display());
+    for (args, left) in [
+        (&[][..], "one\ntwo\n"),
+        (&["--crlf"], "one\r\ntwo\r\n"),
+        (&["-C", "4"], "one\ntwo\ntwo\n"),
+    ] {
+        dir.write("own", "one\ntwo\n");
+        let mut command = dir.command(&[args, &["-T", "-", &url]].concat());
+        let input = fs::File::open(dir.0.join("own")).unwrap();
+        assert!(command.stdin(input).status().unwrap().success());
+        assert_eq!(dir.read("own"), left.as_bytes(), "{args:?}");
+    }
+    let mut command = dir.command(&["-T", "-", &url]);
+    let input = fs::File::open(&dir.0).unwrap();
+    assert_eq!(
+        command.stdin(input).output().unwrap().status.code(),
+        Some(26)
+    );
+}
+
+/// A server that replies and goes away has not taken the upload, unless it said
+/// that it would go.
+#[test]
+fn a_reply_does_not_stand_for_the_rest_of_an_upload() {
+    let port = listen(|mut stream| {
+        let head = head(&mut BufReader::new(&stream));
+        let close = if head.contains("/close") {
+            "Connection: close\r\n"
+        } else {
+            ""
+        };
+        stream.write_all(&reply("200 OK", close, "ok")).unwrap();
+        // What is still to be read makes this a reset.
+        thread::sleep(Duration::from_millis(200));
+    });
+    let dir = Dir::new("half");
+    dir.write("large", vec![b'x'; 20_000_000]);
+    for (path, status) in [("stay", 55), ("close", 0)] {
+        let url = format!("http://127.0.0.1:{port}/{path}");
+        for name in ["-", "large"] {
+            let mut command = dir.command(&["-H", "Expect:", "-T", name, &url]);
+            let input = fs::File::open(dir.0.join("large")).unwrap();
+            let done = command.stdin(input).output().unwrap();
+            assert_eq!(done.status.code(), Some(status), "{path} {name}: {done:?}");
+            assert_eq!(done.stdout, b"ok");
+        }
+    }
+}
+
+/// HTTP/1.0 needs the length of a pipe, which the meter counts as the server does.
+#[test]
+fn the_meter_knows_an_upload_that_was_measured() {
+    let (url, log) = site(|_| reply("200 OK", "Connection: close\r\n", "ok"));
+    let dir = Dir::new("measured");
+    let mut command = dir.command(&["--no-silent", "-0", "-T", "-", &url]);
+    let input = Stdio::piped();
+    let mut child = command.stdin(input).stderr(Stdio::piped()).spawn().unwrap();
+    child.stdin.take().unwrap().write_all(b"four").unwrap();
+    let done = child.wait_with_output().unwrap();
+    assert!(done.status.success(), "{done:?}");
+    assert!(log.lock().unwrap()[0].contains("Content-Length: 4\r\n"));
+    let text = String::from_utf8_lossy(&done.stderr).into_owned();
+    assert!(text.contains("100     6  100     2  100     4"), "{text}");
 }

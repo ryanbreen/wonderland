@@ -1,0 +1,29 @@
+g() { echo "+ $*"; "$@"; echo "s $?"; }
+shopt -s expand_aliases
+alias al1=x al2='y z'; a1=(1 2); declare -A m1; export ex1=1; fn1() { :; }; v1=3
+g compgen -a al
+g compgen -A arrayvar a1
+g compgen -A binding vi-y
+g compgen -b co
+g compgen -A disabled; g compgen -A enabled co
+g compgen -e ex1
+g compgen -A function
+g compgen -A helptopic co
+g compgen -A helptopic f
+printf '127.0.0.1 hosta hostb # c\n' > hosts; HOSTFILE=hosts; g compgen -A hostname hosta
+g compgen -k wh
+g compgen -A setopt e
+g compgen -A shopt no
+g compgen -A signal SIGH
+g compgen -A signal H
+g compgen -v v1
+g compgen -A variable COMP
+g compgen -c fn
+g compgen -A command al
+enable -n umask; g compgen -A disabled; g compgen -A enabled umas; enable umask
+p=$PATH; PATH=/nope; g compgen -c zz; g compgen -c whil; PATH=$p
+g compgen -j; g compgen -A running; g compgen -A stopped
+set -m; sleep 5 & g compgen -j; g compgen -A running s; g compgen -A stopped; kill $!; wait
+printf '%q\n' "$COMP_WORDBREAKS"
+shopt -u hostcomplete; printf '%q\n' "$COMP_WORDBREAKS"
+shopt -s hostcomplete; printf '%q\n' "$COMP_WORDBREAKS"

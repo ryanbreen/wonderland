@@ -41,6 +41,9 @@ opt-level = 3
 [profile.release.package.basenc]
 opt-level = 3
 
+[profile.release.package.bu-prompt]
+opt-level = 3
+
 [profile.release.package.bu-shell]
 opt-level = 3
 
