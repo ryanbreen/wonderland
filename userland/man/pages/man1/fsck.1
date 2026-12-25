@@ -2,30 +2,51 @@
 .SH NAME
 fsck \- check file systems, each with the program for its type
 .SH SYNOPSIS
-.B fsck [\-A] [\-t TYPES] [\-C[FD]] [\-MNRTVs] [CHECKER_OPTIONS] [IMAGE...] [\-\- CHECKER_WORDS]
+.B fsck [\-A] [\-t TYPES] [\-C [FD]] [\-r [FD]] [\-lMNPRsTV] [CHECKER_OPTIONS] [VOLUME...] [\-\- CHECKER_WORDS]
 .SH DESCRIPTION
-Run fsck.TYPE for each image, or for the filesystem table without an image. An image
-is a block device or a file. With
+Run fsck.TYPE for each volume, or without one for each in the filesystem table, one after
+the other. A volume is named by its device, by an image file, by LABEL=NAME, UUID=ID,
+or the like, or by the directory where the table mounts it. When a label or a UUID
+leads to no device, nothing is checked.
+.PP
+fsck reads the volume to find its type. When it tells none, the table says it, and else
 .B \-t
-and one type, that selects the checker. Otherwise fsck reads the image to find its
-type. The table never selects the checker for an image named here. With a type known,
-the checker opens the image and reports an image it cannot open.
+with one type. A table that FSTAB_FILE names does not choose the checker of a device that
+is named here.
+.PP
+Volumes on different disks are checked at the same time. Those on the same disk,
+image files, and devices made of others, such as RAID, wait for each other.
 .PP
 Any fsck.TYPE on PATH is used. That for MINIX is built in.
 .SH OPTIONS
 .TP
 .B \-A
-Walk the filesystem table in pass order. Skip missing images marked nofail,
+Walk the filesystem table in pass order: first the root, then the volumes of each pass
+together, as far as they are on different disks. Skip missing images marked nofail,
 and entries whose type has no checker here. An entry of type auto is read to
 find its type. A missing table lists nothing.
 The table is /etc/fstab, or the file FSTAB_FILE names.
 .TP
 .B \-t TYPES
-Select comma-separated types, or prefix with no to exclude
+Select comma-separated types, or with no or ! before each of them all others. The word
+opts=OPTION selects by an option in the table, noopts=OPTION by its absence, and loop is
+the same as opts=loop.
 .TP
-.B \-C[FD]
-Pass \-C and the number of an open file, or 0, to the checkers of ext2, ext3, and ext4,
-for them to show their progress
+.B \-C [FD]
+Have the checkers of ext2, ext3, and ext4 show their progress as a bar, or write it to
+this descriptor. One of them does so at a time, and the next follows when it ends.
+.TP
+.B \-r [FD]
+When a checker ends, print its status, the most memory that it had in KiB, and the
+seconds that it took by the clock, in the program, and in the kernel. With a descriptor,
+write there the same without the words.
+.TP
+.B \-l
+Hold the lock /run/fsck/DISK.lock during the check, and wait for it first, so that other
+runs with
+.B \-l
+do not slow this one down. That is for one volume, and only for a disk that turns: for
+others there is no lock.
 .TP
 .B \-M
 Pass over what is mounted
@@ -36,8 +57,13 @@ Preview the invocation or show it while running
 .B \-T, \-R
 Omit the heading or skip the root entry with \-A
 .TP
+.B \-P
+With
+.BR \-A ,
+check the root beside the others of its pass, not first and alone
+.TP
 .B \-s
-Check one image at a time. That is always done here.
+Check one volume at a time. Checkers that ask need that, or they ask at the same time.
 .TP
 .B \-h, \-\-help
 Show this guide
@@ -85,26 +111,38 @@ An image could not be checked, or has no checker
 .TP
 .B 16
 The command line is wrong
+.TP
+.B 32
+The user ended a check
+.PP
+SIGINT and SIGTERM end all checkers that run.
+.SH ENVIRONMENT
+.TP
+.B FSTAB_FILE
+A table to use in place of /etc/fstab
+.TP
+.B FSCK_MAX_INST
+How many checkers may run at the same time
+.TP
+.B FSCK_FORCE_ALL_PARALLEL
+When it is there, check all volumes of a pass at the same time, whatever disks they are on
 .SH EXAMPLES
 .nf
 fsck \-fy /dev/sdb1
 fsck \-A \-T \-p
+fsck \-C /home
 fsck \-t ext4 backup.img \-\- \-n
 .fi
 .SH LIMITS
 MINIX images use 1 KiB blocks and zones, at most 1 GiB and 65535 inodes. Block devices and image files are accepted, and one that is mounted or in use is not changed. Structural damage can require manual recovery.
 A mount table of more than 256 MiB is refused.
 .PP
-The options
-.BR \-l ,
-.BR \-P ,
+The original runs the checker of ext2 on a volume of no known type. Here that is an error,
 and
-.B \-r
-of the original are missing, and are refused: images are not locked, are checked one
-after the other, and no statistics are printed. An image is named by its path, and
-not by LABEL=, by UUID=, or by the directory it is mounted on. Wonderland's checker of
-ext2, ext3, and ext4 has no
-.B \-C
-and refuses it.
+.B \-t
+names the type. A type without a checker is an error with status 8, where the original
+passes over the volume with status 0. The original also checks two volumes on one disk at
+the same time when both are named on the command line. The disks are known where there is
+a /sys, and elsewhere volumes wait for each other.
 .SH SEE ALSO
 e2fsck(1), fsck.minix(1), fsck.fat(8), mkfs(1)

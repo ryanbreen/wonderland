@@ -4,18 +4,26 @@ use std::{
     ffi::{OsStr, OsString},
     io::{self, Write},
     os::unix::ffi::{OsStrExt, OsStringExt},
-    path::{Path, PathBuf},
-    process::{Command, ExitCode},
+    path::Path,
+    process::ExitCode,
 };
-const HELP: &str =
-    "Usage: fsck [-A] [-t TYPES] [-C[FD]] [-MNRTVs] [CHECKER_OPTIONS] [IMAGE...] [-- CHECKER_WORDS]
+mod running;
+mod volume;
+use running::{Report, Runner, Way};
+use volume::{Table, Types};
+const HELP: &str = "Usage: fsck [-A] [-t TYPES] [-C [FD]] [-r [FD]] [-lMNPRsTV] [CHECKER_OPTIONS]
+            [VOLUME...] [-- CHECKER_WORDS]
+A VOLUME is a device, an image, LABEL=NAME, UUID=ID, or a directory of the table.
   -A        Walk the filesystem table in pass order
   -t TYPES  Select comma-separated types, or prefix with no to exclude
-  -C[FD]    Have the checkers of ext2, ext3, and ext4 show their progress
+  -C [FD]   Have the checkers of ext2, ext3, and ext4 show their progress
+  -r [FD]   Report the status, memory, and time of each checker
+  -l        Lock the disk against other runs with -l, when it is one that turns
   -M        Pass over what is mounted
   -N, -V    Preview the invocation or show it while running
   -T, -R    Omit the heading or skip the root entry with -A
-  -s        Check one image at a time, as is always done
+  -P        Check the root entry beside others of its pass, not first
+  -s        Check one volume at a time, not those on different disks together
   -h, --help     Show this guide
       --version  Show the version
 Every other option goes to the checker, such as -f, -n, -p, -y, and -v.
@@ -29,7 +37,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         Ok(None) => {}
         Ok(Some("help")) => return diag.help(HELP, 0),
         Ok(Some(_)) => return diag.version(env!("CARGO_PKG_VERSION"), 0),
-        Err(e) => return diag.usage(&e, 1),
+        Err(e) => return diag.usage(&e, 16),
     }
     let mut out = bu_sys::stdout();
     match run(asked, &mut out).and_then(|code| {
@@ -50,8 +58,15 @@ struct Asked {
     rootless: bool,
     verbose: bool,
     unmounted: bool,
-    types: Option<OsString>,
-    progress: Option<OsString>,
+    serial: bool,
+    /// Check the root beside the others of its pass.
+    beside: bool,
+    lock: bool,
+    types: Types,
+    /// The descriptor of -C.
+    progress: Option<i32>,
+    /// Whether -r is there, and its descriptor.
+    report: Option<Option<i32>>,
     images: Vec<OsString>,
     /// What goes to the checker.
     words: Vec<OsString>,
@@ -106,34 +121,33 @@ impl Asked {
                 b'R' => self.rootless = true,
                 b'T' => self.untitled = true,
                 b'V' => self.verbose = true,
-                b's' => {}
+                b's' => self.serial = true,
+                b'P' => self.beside = true,
+                b'l' => self.lock = true,
                 b't' => {
                     let value = if rest.is_empty() {
                         args.next().cloned()
                     } else {
                         Some(OsStr::from_bytes(rest).to_owned())
                     };
-                    self.types = Some(value.ok_or("option requires an argument -- 't'")?);
+                    self.types = Types::new(&value.ok_or("option requires an argument -- 't'")?)?;
                     break;
                 }
                 b'C' => {
-                    let number = |s: &[u8]| !s.is_empty() && s.iter().all(u8::is_ascii_digit);
-                    let mut fd = OsStr::new("0");
-                    if number(rest) {
-                        fd = OsStr::from_bytes(rest);
-                    } else if let Some(next) = args.as_slice().first() {
-                        if rest.is_empty() && number(next.as_bytes()) {
-                            args.next();
-                            fd = next;
-                        }
-                    }
-                    self.progress = Some(joined("-C", fd));
-                    if number(rest) {
+                    let fd = descriptor(rest, args);
+                    self.progress = Some(fd.unwrap_or(0));
+                    if fd.is_some() && !rest.is_empty() {
                         break;
                     }
                 }
-                b'l' | b'P' | b'r' => {
-                    return Err(format!("option not supported -- '{}'", char::from(c)))
+                b'r' => {
+                    let fd = descriptor(rest, args);
+                    self.report = Some(fd);
+                    if fd.is_none() && !rest.is_empty() {
+                        let rest = String::from_utf8_lossy(rest);
+                        return Err(format!("invalid argument of -r: '{rest}'"));
+                    }
+                    break;
                 }
                 _ => kept.push(c),
             }
@@ -146,25 +160,31 @@ impl Asked {
         Ok(open)
     }
 }
+/// The number that can stand behind an option, in the same word or as the next.
+fn descriptor(rest: &[u8], args: &mut std::slice::Iter<'_, OsString>) -> Option<i32> {
+    let number = |s: &[u8]| {
+        let digits = s.iter().all(u8::is_ascii_digit);
+        std::str::from_utf8(s).ok().filter(|_| digits)?.parse().ok()
+    };
+    if !rest.is_empty() {
+        return number(rest);
+    }
+    let fd = number(args.as_slice().first()?.as_bytes());
+    if fd.is_some() {
+        args.next();
+    }
+    fd
+}
 fn joined(first: &str, then: &OsStr) -> OsString {
     let mut all = OsString::from(first);
     all.push(then);
     all
 }
 
-/// The checker of a type, in one of the directories of PATH.
-fn checker(kind: &OsStr) -> Option<PathBuf> {
-    let name = joined("fsck.", kind);
-    std::env::split_paths(&std::env::var_os("PATH")?)
-        .map(|dir| dir.join(&name))
-        .find(|path| path.is_file())
-}
-/// The filesystem types with a checker in Wonderland.
-fn checked(kind: &OsStr) -> bool {
-    matches!(
-        kind.as_bytes(),
-        b"minix" | b"ext2" | b"ext3" | b"ext4" | b"vfat" | b"fat"
-    )
+/// Write a message of this command.
+fn say(parts: &[&[u8]]) -> io::Result<()> {
+    let line = [b"fsck: ", &parts.concat()[..], b"\n"].concat();
+    bu_sys::messages().write_all(&line)
 }
 /// What the checker of MINIX, which is built in, calls these options. It has none
 /// that says to change nothing, so there is no answer when that is asked for with
@@ -189,146 +209,81 @@ fn minix(words: &[OsString]) -> Option<Vec<OsString>> {
     (!read || !repair).then_some(own)
 }
 fn run(asked: Asked, out: &mut impl Write) -> io::Result<u8> {
-    let types = asked.types.as_deref();
+    // Without a volume to check, the table is checked one after the other.
     let all = asked.all || asked.images.is_empty();
     if all && !asked.images.is_empty() {
+        say(&[b"-A checks what the filesystem table lists, and not a volume named beside it"])?;
         return Ok(16);
     }
     if !asked.untitled {
         writeln!(out, "fsck from Wonderland {}", env!("CARGO_PKG_VERSION"))?
     }
-    let mut jobs = Vec::new();
-    if all {
-        // FSTAB_FILE steers this walk; the operand branch below does not read it.
-        let table = std::env::var_os("FSTAB_FILE").unwrap_or_else(|| "/etc/fstab".into());
-        // A missing table gives an empty walk, as for the reference (case no-table).
-        let mut rows = match bu_mount::read(&table, false) {
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Vec::new(),
-            rows => rows?,
-        };
-        rows.sort_by_key(|r| (r.target != "/", r.pass));
-        for row in rows {
-            if row.pass == 0
-                || row.target == "/" && asked.rootless
-                || row.kind == "swap"
-                || row.kind == "ignore"
-                || types.is_some_and(|t| !bu_mount::matches(t, &row.kind))
-                // The walk passes over a type without a checker (case
-                // unknown-type). The probe resolves auto (case auto-entry).
-                || row.kind != "auto" && !checked(&row.kind) && checker(&row.kind).is_none()
-            {
-                continue;
-            }
-            if row
-                .options
-                .as_bytes()
-                .split(|&b| b == b',')
-                .any(|s| s == b"nofail")
-                && matches!(std::fs::metadata(&row.source), Err(e) if e.kind() == io::ErrorKind::NotFound)
-            {
-                continue;
-            }
-            jobs.push((row.source, row.target, row.kind));
-        }
-    } else {
-        // An operand's checker comes from -t or the probe (test operand.rs).
-        for path in &asked.images {
-            let hint = types
-                .filter(|s| {
-                    !s.as_bytes().contains(&b',')
-                        && !s.as_bytes().starts_with(b"no")
-                        && !s.as_bytes().starts_with(b"!")
-                })
-                .unwrap_or(OsStr::new("auto"));
-            jobs.push((path.clone(), path.clone(), hint.to_owned()))
-        }
-    }
-    let mut status = 0;
-    for (i, (path, mount, mut kind)) in jobs.into_iter().enumerate() {
-        if asked.unmounted
-            && bu_probe::in_use(Path::new(&path)).ok().flatten() == Some(bu_probe::Use::Mounted)
-        {
-            continue;
-        }
-        // Only an image of unknown type is opened here, to probe it. With a
-        // known type the checker opens the image and reports a failure
-        // itself (cases missing and missing-bytes).
-        if kind == "auto" {
-            let mut file = match bu_probe::image(Path::new(&path), false) {
-                Ok(f) => f,
+    out.flush()?;
+    let mut way = Way {
+        serial: asked.serial || !asked.all && all,
+        lock: asked.lock,
+        report: match asked.report {
+            None => None,
+            Some(None) => Some(Report::Text),
+            Some(Some(fd)) => match bu_sys::shell::duplicate_number(fd) {
+                Ok(copy) => Some(Report::Fields(copy.into())),
                 Err(e) => {
-                    bu_sys::messages().write_all(
-                        &[
-                            b"fsck: " as &[u8],
-                            path.as_bytes(),
-                            b": ",
-                            bu_diag::file_error(&e).as_bytes(),
-                            b"\n",
-                        ]
-                        .concat(),
-                    )?;
-                    status |= 8;
-                    continue;
+                    let text = bu_diag::file_error(&e);
+                    say(&[format!("invalid argument of -r: {fd}: {text}").as_bytes()])?;
+                    return Ok(8);
                 }
-            };
-            let sig = bu_probe::identify(&mut file)?;
-            let Some(fs) = sig.iter().find(|s| !s.partition) else {
-                status |= 8;
-                continue;
-            };
-            kind = fs.kind.into();
-        }
-        let found = checker(&kind);
-        if !checked(&kind) && found.is_none() {
-            status |= 8;
-            continue;
-        }
-        let mut words = asked.words.clone();
-        if let Some(progress) = &asked.progress {
-            if matches!(kind.as_bytes(), b"ext2" | b"ext3" | b"ext4") {
-                words.push(progress.clone());
+            },
+        },
+        words: asked.words,
+        preview: asked.preview,
+        verbose: asked.verbose,
+        progress: asked.progress,
+    };
+    if way.lock && (all || asked.images.len() > 1) {
+        say(&[b"the -l option can be used with one device only -- ignore"])?;
+        way.lock = false;
+    }
+    // A volume can be checked by its path without the table.
+    let table = match Table::read() {
+        Err(_) if !all => Table::default(),
+        table => table?,
+    };
+    let mut status = 0;
+    let mut passes = if all {
+        table.walk(
+            &asked.types,
+            asked.rootless,
+            asked.beside,
+            out,
+            asked.verbose,
+        )?
+    } else {
+        let mut volumes = Vec::new();
+        for name in &asked.images {
+            match table.volume(name, &asked.types)? {
+                Ok(volume) => volumes.push(volume),
+                // Without its device, this can be the wrong command altogether.
+                Err(code) if bu_probe::tags::split(name).is_some() => return Ok(code),
+                Err(code) => status |= code,
             }
         }
-        let tool = joined("fsck.", &kind);
-        if asked.preview || asked.verbose {
-            let place = found
-                .clone()
-                .unwrap_or_else(|| Path::new("/usr/sbin").join(&tool));
-            out.write_all(b"[")?;
-            out.write_all(place.as_os_str().as_bytes())?;
-            write!(out, " ({}) -- ", i + 1)?;
-            out.write_all(mount.as_bytes())?;
-            out.write_all(b"] ")?;
-            for word in std::iter::once(&tool).chain(&words).chain([&path]) {
-                out.write_all(word.as_bytes())?;
-                out.write_all(b" ")?;
-            }
-            writeln!(out)?;
-            out.flush()?;
-            if asked.preview {
-                continue;
-            }
-        }
-        // A name must not pass for an option.
-        let end = path.as_bytes().starts_with(b"-").then(|| "--".into());
-        let last = end.into_iter().chain([path]);
-        if kind == "minix" {
-            let Some(words) = minix(&words) else {
-                status |= 16;
-                continue;
-            };
-            status |= fsck_minix::execute(std::iter::once(tool).chain(words).chain(last));
-        } else {
-            status |= Command::new(tool)
-                .args(words)
-                .args(last)
-                .status()
-                .ok()
-                .and_then(|s| s.code())
-                .unwrap_or(8) as u8;
+        vec![volumes]
+    };
+    if asked.unmounted {
+        for volumes in &mut passes {
+            volumes.retain(|v| {
+                bu_probe::in_use(Path::new(&v.path)).ok().flatten() != Some(bu_probe::Use::Mounted)
+            });
         }
     }
-    Ok(status)
+    if all && asked.verbose {
+        writeln!(out, "Checking all file systems.")?;
+    }
+    let mut runner = Runner::new(&way, out)?;
+    for volumes in passes {
+        runner.pass(volumes)?;
+    }
+    Ok(status | runner.end())
 }
 
 #[test]
@@ -345,7 +300,7 @@ fn the_words_of_the_checker_are_told_from_our_own() {
     assert_eq!(read("-Tfyt ext4 /dev/x"), got("-fy", "/dev/x"));
     assert_eq!(read("-y -b 8193 /dev/x -v"), got("-y -b 8193 -v", "/dev/x"));
     assert_eq!(read("/dev/x -- -v /y"), got("-v /y", "/dev/x"));
-    assert_eq!(read("-C 5 /dev/x").2, Some("-C5".into()));
+    assert_eq!(read("-C 5 /dev/x").2, Some(5));
     // A file has no need of a slash.
     assert_eq!(read("-fy disk"), got("-fy", "disk"));
     assert_eq!(read("-C disk").1, "disk");

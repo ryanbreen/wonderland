@@ -162,7 +162,7 @@ ed	-s -p	-E,--extended-regexp -G,--traditional -l,--loose-exit-status -p:,--prom
 egrep,fgrep,grep	-r -n -i -E -F -P -v -c -l -L -o -w -x -A -B -C -q -s -z --include --exclude --exclude-dir --color @-NUM	-E,--extended-regexp -F,--fixed-strings -G,--basic-regexp -P,--perl-regexp -e:,--regexp: -f:,--file: -i,--ignore-case,-y,--y --no-ignore-case -v,--invert-match -w,--word-regexp -x,--line-regexp -c,--count --color?,--colour? -L,--files-without-match -l,--files-with-matches -m:,--max-count: -o,--only-matching -q,--quiet,--silent -s,--no-messages -b,--byte-offset -H,--with-filename -h,--no-filename --label: -n,--line-number -T,--initial-tab -Z,--null -z,--null-data -A:,--after-context: -B:,--before-context: -C:,--context: --group-separator: --no-group-separator -a,--text --binary-files: -I,--I -D:,--devices: -d:,--directories: -r,--recursive -R,--dereference-recursive --include: --exclude: --exclude-dir: --exclude-from: --line-buffered -U,--binary @-NUM
 env	-i -u -S -C	-i,--ignore-environment -0,--null -u:,--unset: -C:,--chdir: -a:,--argv0: -S:,--split-string: -v,--debug --env0-from: --block-signal? --default-signal? --ignore-signal? --list-signal-handling
 ex	@file @editing @substitution @write-quit @visual	-c: -w: -t:,--tag: -u: -R -s -v -r @file @editing @substitution @write-quit @visual
-fsck	-A -y -n -t	-A -y -n -t: -N -T -R -s -V -M -P -C?
+fsck	-A -y -n -t	-A -y -n -t: -N -T -R -s -V -M -P -C? -l -r?
 fsck-minix,fsck.minix	-a -r -f	-a,--auto -r,--repair -f,--force
 mkfs	-t	-t:,--type: -V,--verbose --version
 mkfs-minix,mkfs.minix	-c -n -v	-c,--check -n:,--namelength: -v,-2
