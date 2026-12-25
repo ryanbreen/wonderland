@@ -14,6 +14,7 @@ mod line;
 mod links;
 mod log;
 mod names;
+mod netrc;
 mod ntlm;
 mod options;
 mod priority;
@@ -44,6 +45,7 @@ use std::{
     },
     path::Path,
     process::ExitCode,
+    rc::Rc,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use target::{entry, Name, Target};
@@ -70,9 +72,18 @@ fn format_date(t: SystemTime) -> Option<String> {
     let seconds = t.duration_since(UNIX_EPOCH).ok()?.as_secs();
     Some(bu_http::date::format(seconds.try_into().ok()?))
 }
-fn range(value: &[u8], offset: u64) -> Result<u64> {
+/// The size of the part that goes on at an offset, up to the end of the file. A
+/// server can leave the unit out, or not know how long the file is. `known` is what
+/// an earlier reply said about that.
+fn range(value: &[u8], offset: u64, known: Option<u64>) -> Result<u64> {
     let invalid = || io::Error::other("unexpected Content-Range");
-    let (unit, span) = split(value, b' ');
+    let span = match value.get(..5) {
+        Some(unit) if unit.eq_ignore_ascii_case(b"bytes") => {
+            let rest = &value[5..];
+            rest.strip_prefix(b":").unwrap_or(rest).trim_ascii_start()
+        }
+        _ => value,
+    };
     let (bounds, total) = split(span, b'/');
     let (start, end) = split(bounds, b'-');
     let number = |s: &[u8]| {
@@ -81,16 +92,21 @@ fn range(value: &[u8], offset: u64) -> Result<u64> {
             .and_then(|s| s.parse::<u64>().ok())
             .ok_or_else(invalid)
     };
-    let end = number(end)?;
-    if !unit.eq_ignore_ascii_case(b"bytes")
-        || offset == 0
-        || number(start)? != offset
-        || end < offset
-        || end.checked_add(1) != Some(number(total)?)
-    {
+    let end = number(end)?.checked_add(1).ok_or_else(invalid)?;
+    let total = match total {
+        b"*" => None,
+        _ => Some(number(total)?),
+    };
+    if offset == 0 || number(start)? != offset || end <= offset {
         return Err(invalid());
     }
-    Ok(end - offset + 1)
+    if total.is_some_and(|size| size != end) {
+        return Err(invalid());
+    }
+    if known.is_some_and(|size| size != end) {
+        return Err(target::changed());
+    }
+    Ok(end - offset)
 }
 
 /// An error that the log has already.
@@ -130,6 +146,9 @@ fn schemed(link: &[u8]) -> bool {
     name.len() < link.len() && !name.is_empty() && name.iter().all(fits)
 }
 
+/// The links of a page, and the URL that they start from.
+type Leads = (Url, links::Links);
+
 struct Job<'a> {
     opt: &'a Options,
     output: Option<File>,
@@ -148,8 +167,12 @@ struct Job<'a> {
     rules: HashMap<Vec<u8>, Vec<u8>>,
     /// The URLs that --spider found to lead nowhere.
     broken: table::Table<()>,
-    /// A walk takes the files that an earlier one of this run got.
+    /// The run keeps its files and walks, so it asks for none of them twice.
+    remembers: bool,
+    /// A walk takes the files that an earlier one of this run got, with their links.
     shares: bool,
+    /// How many walks began.
+    walks: usize,
     /// The URL as the user gave it, before --use-askpass filled in a login.
     typed: Option<Url>,
 }
@@ -168,7 +191,9 @@ impl<'a> Job<'a> {
             accounts: Vec::new(),
             rules: HashMap::new(),
             broken: table::Table::default(),
+            remembers: false,
             shares: false,
+            walks: 0,
             typed: None,
         }
     }
@@ -238,7 +263,7 @@ impl<'a> Job<'a> {
     fn account(&mut self, url: &Url) -> usize {
         let known = self.accounts.iter().position(|own| own.auth.covers(url));
         known.unwrap_or_else(|| {
-            let login = options::netrc(&url.host).filter(|_| !self.opt.no_netrc);
+            let login = self.opt.kept(url, None).ok().flatten();
             let auth = auth::Auth::new(url.clone(), login);
             self.accounts.push(Account { auth, own: false });
             self.accounts.len() - 1
@@ -311,8 +336,7 @@ impl<'a> Job<'a> {
         let mut url = match web::address(raw, opt) {
             Ok(url) => url,
             Err(text) => {
-                let raw = masked(raw);
-                opt.note(format_args!("{raw}: {text}.\n"));
+                opt.note(format_args!("{text}.\n"));
                 self.note(1);
                 return Ok(());
             }
@@ -351,6 +375,7 @@ impl<'a> Job<'a> {
     }
     fn walk(&mut self, root: Url) {
         let mut walk = spider::Walk::new(root);
+        self.walks += 1;
         while let Some((url, page, depth)) = walk.next(self.opt) {
             if self.over() {
                 return;
@@ -359,6 +384,21 @@ impl<'a> Job<'a> {
                 self.fail(&error)
             }
         }
+    }
+    /// The file that this run has for a URL already, with the links to follow in it,
+    /// if `reads` wants them and this walk does not have them yet.
+    fn reuse(&mut self, url: &Url, reads: bool) -> Option<(Rc<convert::Place>, Option<Leads>)> {
+        let login = self.login(url);
+        let (place, came) = self.saved.earlier(url, &login, self.opt)?;
+        let own = came.walk == self.walks;
+        if own && (came.read || !reads) {
+            return Some((place, None));
+        }
+        if !came.new || !own && !self.shares {
+            return None;
+        }
+        let links = reads.then(|| self.saved.links(&place, self.opt));
+        Some((place, links.flatten()))
     }
     /// Get one file of a walk, and queue its links.
     fn step(
@@ -373,14 +413,13 @@ impl<'a> Job<'a> {
             return ftp::linked(self, url);
         }
         let reads = walk.reads(opt, depth);
-        let login = self.login(url);
-        let earlier = self.saved.earlier(url, &login, opt);
-        if let Some((name, page)) = earlier.filter(|_| self.shares) {
+        if let Some((place, links)) = self.reuse(url, reads) {
+            let name = opt.placed(&place.dirs, &place.name);
             opt.trace(format_args!(
                 "Already downloaded \"{}\", reusing it from \"{name}\".\n",
                 show(url)
             ));
-            return match page.filter(|_| reads) {
+            return match links {
                 Some((base, links)) => self.lead(walk, base, links, depth, &name),
                 None => Ok(()),
             };
@@ -552,8 +591,7 @@ impl<'a> Job<'a> {
                 match whole.map_or_else(|| web::address(&line, opt), Ok) {
                     Ok(url) => found.push(url),
                     Err(text) => {
-                        let url = masked(&line);
-                        opt.note(format_args!("{place}: Invalid URL {url}: {text}\n"));
+                        opt.note(format_args!("{place}: Invalid URL {text}\n"));
                         self.note(1);
                     }
                 }
@@ -576,7 +614,7 @@ impl<'a> Job<'a> {
         let url = match web::address(name, self.opt) {
             Ok(url) => url,
             Err(text) => {
-                self.opt.note(format_args!("{}: {text}.\n", masked(name)));
+                self.opt.note(format_args!("{text}.\n"));
                 self.note(1);
                 return None;
             }
@@ -654,8 +692,9 @@ impl<'a> Job<'a> {
         spider::begin_log(opt)?;
         opt.open_hsts();
         let many = urls.len() != 1 || opt.walks();
-        let stay = !opt.checks() && !opt.delete && opt.output.is_none();
-        self.shares = opt.walks() && stay && (urls.len() > 1 || opt.input.is_some());
+        self.remembers = opt.walks() && !opt.checks() && !opt.delete;
+        let several = urls.len() > 1 || opt.input.is_some();
+        self.shares = self.remembers && several && opt.output.is_none();
         for arg in urls {
             self.fetch(arg.as_bytes())?
         }
@@ -665,7 +704,8 @@ impl<'a> Job<'a> {
         if opt.spider && opt.recursive {
             self.report_broken();
         }
-        if (many || opt.input.is_some()) && self.files > 0 {
+        // Empty files alone are not worth a sum.
+        if (many || opt.input.is_some()) && self.received > 0 {
             self.total(begun.elapsed());
         }
         if let Some(name) = opt.save_cookies.as_ref().filter(|_| !opt.no_cookies) {
@@ -861,6 +901,10 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
                 return ExitCode::FAILURE;
             }
         }
+    }
+    if let Err(e) = opt.log.outlive_the_terminal() {
+        bu_sys::eprintln!("wget: {}", bu_inet::reason(&e));
+        return ExitCode::FAILURE;
     }
     opt.settle();
     for arg in &argv {

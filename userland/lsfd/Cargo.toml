@@ -8,11 +8,12 @@ publish.workspace = true
 [dependencies]
 bu-diag = { path = "../crates/bu-diag" }
 bu-filter = { path = "../crates/bu-filter" }
-bu-mount = { path = "../crates/bu-mount" }
-bu-holds = { path = "../crates/bu-holds" }
+bu-netcfg = { path = "../crates/bu-netcfg" }
+bu-opt = { path = "../crates/bu-opt" }
+bu-privilege = { path = "../crates/bu-privilege" }
 bu-proc = { path = "../crates/bu-proc" }
-bu-regex = { path = "../crates/bu-regex" }
 bu-sys = { path = "../crates/bu-sys" }
+bu-table = { path = "../crates/bu-table" }
 
 [lints]
 workspace = true

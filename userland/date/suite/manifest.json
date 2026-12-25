@@ -117,6 +117,7 @@
     {"id": "clock-changes", "argv": ["-f", "-", "+%F %T %z"], "source": "gnu"},
     {"id": "clock-changes-east", "argv": ["-f", "-", "+%F %T %z"], "source": "gnu"},
     {"id": "date-orders", "argv": ["-u", "-f", "-", "+%F %T %z"], "source": "gnu"},
+    {"id": "number-after-relative", "argv": ["-u", "-f", "-", "+%m-%d %T"], "source": "gnu"},
     {"id": "zone-names", "argv": ["-u", "-f", "-", "+%F %T %z"], "source": "gnu"},
     {"id": "quoted-zone", "argv": ["-d", "TZ=\"Eu\\\"rope\" 2020-07-01 12:00", "+%s"], "source": "gnu"},
     {"id": "last-second", "argv": ["-u", "-d", "@67768036191676799", "+%F %T"], "source": "gnu"},

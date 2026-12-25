@@ -151,12 +151,13 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
                 return diag.usage("no device specified", 1);
             }
             let (commands, devices) = args.split_at(start);
+            let plan = plan(commands);
             devices.iter().try_fold(0, |status, device| {
                 if status != 0 {
                     return Ok(status);
                 }
                 match File::open(device) {
-                    Ok(file) => run(commands, &file, &mut out),
+                    Ok(file) => run(&plan, &file, &mut out),
                     Err(e) => {
                         cannot_open(device, &e);
                         Ok(1)
@@ -179,8 +180,21 @@ fn reason(error: &io::Error) -> String {
     bu_diag::file_error(error)
 }
 
-/// The commands for one device. The first that fails ends it.
-fn run(commands: &[OsString], file: &File, out: &mut impl Write) -> io::Result<u8> {
+struct Step {
+    command: &'static Command,
+    number: i32,
+    verbose: bool,
+}
+
+/// What is wrong with the commands.
+enum Wrong {
+    Unknown(OsString),
+    Number(OsString, &'static str),
+}
+
+/// Read all the commands, so that a wrong one is found before the device changes.
+fn plan(commands: &[OsString]) -> Result<Vec<Step>, Wrong> {
+    let mut steps = Vec::new();
     let mut verbose = false;
     let mut args = commands.iter();
     while let Some(arg) = args.next() {
@@ -190,34 +204,50 @@ fn run(commands: &[OsString], file: &File, out: &mut impl Write) -> io::Result<u
             b"--" => {}
             name => {
                 let Some(command) = COMMANDS.iter().find(|c| c.name.as_bytes() == name) else {
-                    let name = String::from_utf8_lossy(name);
-                    Diagnostics("blockdev").usage(format!("Unknown command: {name}"), 1);
-                    return Ok(1);
+                    return Err(Wrong::Unknown(arg.clone()));
                 };
                 let number = match command.act {
                     Set(n) => n,
-                    Take => match number(args.next().map_or(OsStr::new(""), OsString::as_os_str)) {
-                        Some(n) => n,
-                        None => return Ok(1),
-                    },
+                    Take => number(args.next().map_or(OsStr::new(""), OsString::as_os_str))?,
                     Read | Sectors => 0,
                 };
-                if !one(command, number, verbose, file, out)? {
-                    return Ok(1);
-                }
+                steps.push(Step {
+                    command,
+                    number,
+                    verbose,
+                });
             }
         }
     }
-    Ok(0)
+    Ok(steps)
 }
 
-fn number(text: &OsStr) -> Option<i32> {
+/// The commands for one device. The first that fails ends it.
+fn run(plan: &Result<Vec<Step>, Wrong>, file: &File, out: &mut impl Write) -> io::Result<u8> {
+    match plan {
+        Ok(steps) => {
+            for step in steps {
+                if !one(step.command, step.number, step.verbose, file, out)? {
+                    return Ok(1);
+                }
+            }
+            return Ok(0);
+        }
+        Err(Wrong::Unknown(name)) => {
+            let name = name.to_string_lossy();
+            Diagnostics("blockdev").usage(format!("Unknown command: {name}"), 1);
+        }
+        Err(Wrong::Number(text, why)) => {
+            let what = b"failed to parse command argument: '";
+            complain(&[what, text.as_bytes(), b"'", why.as_bytes()]);
+        }
+    }
+    Ok(1)
+}
+
+fn number(text: &OsStr) -> Result<i32, Wrong> {
     let bytes = text.as_bytes();
-    let wrong = |why: &str| {
-        let what = b"failed to parse command argument: '";
-        complain(&[what, bytes, b"'", why.as_bytes()]);
-        None
-    };
+    let wrong = |why| Err(Wrong::Number(text.into(), why));
     let digits = bytes.trim_ascii_start();
     let digits = match digits {
         [b'+' | b'-', rest @ ..] => rest,
@@ -228,7 +258,7 @@ fn number(text: &OsStr) -> Option<i32> {
     }
     let text = String::from_utf8_lossy(bytes.trim_ascii_start());
     match text.parse() {
-        Ok(n) => Some(n),
+        Ok(n) => Ok(n),
         Err(_) => wrong(": Numerical result out of range"),
     }
 }
@@ -352,4 +382,19 @@ fn row(path: &Path, file: &File, out: &mut impl Write) -> io::Result<()> {
     )?;
     out.write_all(path.as_os_str().as_bytes())?;
     writeln!(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A device must not turn read-only when a later command is wrong.
+    #[test]
+    fn a_wrong_command_is_found_before_the_first_runs() {
+        let plan = |line: &str| plan(&line.split(' ').map(OsString::from).collect::<Vec<_>>());
+        assert!(matches!(plan("--setro --getr0"), Err(Wrong::Unknown(name)) if name == "--getr0"));
+        assert!(matches!(plan("--setro --setra 8k"), Err(Wrong::Number(..))));
+        assert!(plan("--setro -v --setra 8")
+            .is_ok_and(|steps| steps.len() == 2 && steps[1].number == 8));
+    }
 }

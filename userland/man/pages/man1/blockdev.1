@@ -10,7 +10,9 @@ blockdev \- ask the kernel about block devices, and change their settings
 .RI [ DEVICE ... ]
 .SH DESCRIPTION
 Do the commands in order for each device, and print one line for each value. The first
-command that fails, and a device that cannot be opened, end the run. A device is opened for
+command that fails, and a device that cannot be opened, end the run. An unknown command, or a
+number that is not one, is found before the first command runs, so that it leaves the device
+alone; the original does the commands before it. A device is opened for
 reading. A change needs the rights of root, and lasts until the system stops or the device
 goes away, except that of \-\-setbsz.
 .SH OPTIONS

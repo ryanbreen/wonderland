@@ -1158,6 +1158,7 @@ name = "bu-filter"
 version = "0.1.0"
 dependencies = [
  "bu-regex",
+ "bu-table",
 ]
 
 [[package]]
@@ -4619,11 +4620,12 @@ version = "0.1.1"
 dependencies = [
  "bu-diag",
  "bu-filter",
- "bu-holds",
- "bu-mount",
+ "bu-netcfg",
+ "bu-opt",
+ "bu-privilege",
  "bu-proc",
- "bu-regex",
  "bu-sys",
+ "bu-table",
 ]
 
 [[package]]

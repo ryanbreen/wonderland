@@ -112,3 +112,40 @@ fn a_wrong_expression_has_a_reason() {
     assert!(picked(&"(".repeat(4000)).is_err());
     assert!(picked(&"!".repeat(4000)).is_err());
 }
+
+/// As lsfd's --debug-filter prints them.
+#[test]
+fn an_expression_shows_as_json() {
+    let one = parse(b"SIZE > 1 or not (NAME !~ \"a\")", &columns).unwrap_or_else(|e| panic!("{e}"));
+    let all = one
+        .and(Filter::all())
+        .and(parse(b"RO", &columns).unwrap_or_else(|e| panic!("{e}")));
+    let flat: String = all.dump().split_whitespace().collect();
+    assert_eq!(
+        flat,
+        r#"{"expr":{"type":"AND","expr":{"type":"OR","expr":{"type":"GT","param":{"column":"SIZE"},"param":{"number":1}},"#
+            .to_owned()
+            + r#""expr":{"type":"NOT","expr":{"type":"NREG","param":{"column":"NAME"},"param":{"string":"a"}}}},"#
+            + r#""param":{"column":"RO"}}}"#
+    );
+    assert_eq!(Filter::all().dump(), "{\n\n}\n");
+    let escape = parse(b"NAME == \"\x1b\"", &columns).unwrap_or_else(|e| panic!("{e}"));
+    assert!(escape.dump().contains(r#""string": "\u001b""#));
+}
+
+#[test]
+fn a_fraction_without_a_value_is_below_no_number() {
+    let fraction = |_: &[u8]| Ok(("LEFT".to_owned(), Kind::Fraction));
+    for (text, value, passes) in [
+        ("LEFT < 5", "0.5", true),
+        ("LEFT < 5", "", false),
+        ("LEFT < 0.5", "", false),
+    ] {
+        let filter = parse(text.as_bytes(), &fraction).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(
+            filter.test(&|_| value.into()).ok(),
+            Some(passes),
+            "{text} with {value:?}"
+        );
+    }
+}

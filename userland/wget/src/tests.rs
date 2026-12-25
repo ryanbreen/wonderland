@@ -71,10 +71,25 @@ fn timestamps() {
 }
 #[test]
 fn wrong_resume() {
-    assert_eq!(range(b"bytes 3-5/6", 3).unwrap(), 3);
-    for bad in [b"bytes 2-5/6".as_slice(), b"bytes 3-4/6", b"bytes 3-9/6"] {
-        assert!(range(bad, 3).is_err());
+    for good in [
+        b"bytes 3-5/6".as_slice(),
+        b"bytes 3-5/*",
+        b"3-5/6",
+        b"bytes: 3-5/6",
+    ] {
+        assert_eq!(range(good, 3, None).unwrap(), 3);
     }
+    for bad in [
+        b"bytes 2-5/6".as_slice(),
+        b"bytes 3-4/6",
+        b"bytes 3-9/6",
+        b"bytes */6",
+        b"bytes 3-18446744073709551615/*",
+    ] {
+        assert!(range(bad, 3, None).is_err());
+    }
+    assert!(range(b"bytes 3-5/*", 3, Some(6)).is_ok());
+    assert!(range(b"bytes 3-5/*", 3, Some(10)).is_err());
 }
 
 #[test]
