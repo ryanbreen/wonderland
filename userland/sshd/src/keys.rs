@@ -1,7 +1,7 @@
 //! Host key files: private keys without a password, in the format of OpenSSH or in PEM. A file
 //! has to be the server's alone, and both halves of its key have to belong together.
 use crate::{
-    config::{Settings, Task},
+    config::{shown, Settings, Task},
     file::Config,
     log, Exit,
 };
@@ -115,7 +115,7 @@ pub fn certificates(config: &Config, keys: &[Arc<bu_ssh::Key>]) -> Vec<Option<Ve
     let files = config.every("hostcertificate", None).into_iter().flatten();
     for file in files.filter(|file| *file != b"none") {
         let said = |what: &[u8], why: &[u8]| {
-            log(&[&[what, &file[..], why].concat()], 0);
+            log(&[&[what, shown(file).as_bytes(), why].concat()], 0);
         };
         let text = match fs::read(bu_sys::os_str(file)) {
             Ok(text) => text,
