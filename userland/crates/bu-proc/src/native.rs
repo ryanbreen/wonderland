@@ -653,7 +653,7 @@ mod tests {
         assert!(matches!(s.state, b'R' | b'S'));
         let status = p.status(me).unwrap();
         let uid = bu_sys::user_ids().1.to_string();
-        assert!(status[b"Uid".as_slice()].split(|&b| b == b'\t').nth(1) == Some(uid.as_bytes()));
+        assert!(status.get(b"Uid").unwrap().split(|&b| b == b'\t').nth(1) == Some(uid.as_bytes()));
         let argv: Vec<Vec<u8>> = std::env::args_os().map(OsString::into_vec).collect();
         assert_eq!(p.cmdline(me).unwrap(), argv);
         assert_eq!(

@@ -160,7 +160,7 @@ fn run(argv: impl Iterator<Item = OsString>) -> Result<()> {
         records(&o, log, clock, &mut data).map_err(read_error)?;
         return page(&data).map_err(|e| format!("pager: {}", bu_diag::file_error(&e)).into());
     }
-    records(&o, log, clock, bu_diag::FilterOutput).map_err(|e| {
+    bu_diag::stdout(|out| records(&o, log, clock, out)).map_err(|e| {
         if bu_diag::is_write_error(&e) {
             bu_diag::file_error(&e).into()
         } else if let Some(path) = o.file {

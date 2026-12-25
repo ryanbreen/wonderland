@@ -27,7 +27,7 @@ fn snapshot() -> std::io::Result<()> {
     assert_eq!(list[0].field(19), Some(-3));
     assert_eq!(terminal(list[0].tty), "pts/0");
     assert_eq!(r.user(25)?, b"a\xff");
-    assert_eq!(r.status(12)?[b"State".as_slice()], b"Blocked");
+    assert_eq!(r.status(12)?.get(b"State"), Some(&b"Blocked"[..]));
     assert_eq!(r.cmdline(12)?, [b"a\xff".to_vec(), vec![], vec![b'z']]);
     assert_eq!(r.tasks(12)?, [13]);
     assert_eq!(r.fd(12)?[&4].to_str(), Some("socket:[42]"));

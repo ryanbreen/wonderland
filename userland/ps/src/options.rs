@@ -181,10 +181,61 @@ fn terminal(proc: &bu_proc::Proc, name: &[u8]) -> io::Result<Vec<u8>> {
 }
 impl Options {
     pub fn needs(&self, keys: &[&str]) -> bool {
-        self.columns
-            .iter()
-            .chain(self.sort.iter().map(|(c, _)| c))
-            .any(|c| keys.contains(&c.key.as_str()))
+        self.keys().any(|key| keys.contains(&key))
+    }
+    fn keys(&self) -> impl Iterator<Item = &str> {
+        let sorts = self.sort.iter().map(|(c, _)| c);
+        self.columns.iter().chain(sorts).map(|c| c.key.as_str())
+    }
+    /// Whether a column or a sort key can ask for `Details::own`. The usual listings do not,
+    /// and a machine has thousands of processes.
+    pub fn needs_own(&self) -> bool {
+        self.keys().any(|key| {
+            !matches!(
+                key,
+                "pid"
+                    | "ppid"
+                    | "pgid"
+                    | "sid"
+                    | "lwp"
+                    | "nlwp"
+                    | "uid"
+                    | "user"
+                    | "euser"
+                    | "ruser"
+                    | "group"
+                    | "tty"
+                    | "tt"
+                    | "tname"
+                    | "s"
+                    | "state"
+                    | "stat"
+                    | "f"
+                    | "c"
+                    | "%cpu"
+                    | "pcpu"
+                    | "%mem"
+                    | "pmem"
+                    | "vsz"
+                    | "rss"
+                    | "ni"
+                    | "pri"
+                    | "time"
+                    | "bsdtime"
+                    | "etime"
+                    | "etimes"
+                    | "stime"
+                    | "start_time"
+                    | "start"
+                    | "bsdstart"
+                    | "lstart"
+                    | "wchan"
+                    | "comm"
+                    | "args"
+                    | "cmd"
+                    | "command"
+            )
+        })
     }
     fn quick_list(&mut self, option: &str, list: &[u8]) -> io::Result<()> {
         if list.trim_ascii().is_empty() {

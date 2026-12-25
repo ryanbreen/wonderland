@@ -1,6 +1,6 @@
 //! pidstat(1): what each process or thread did.
 use super::*;
-use bu_proc::{Fields, Names, Stat};
+use bu_proc::{Names, Stat, Status};
 use bu_regex::Regex;
 use look::{Ink, Kind, Look};
 use source::{missing, processors, span, ticks, Live, Source};
@@ -186,8 +186,8 @@ struct Reading {
     tasks: Tasks,
 }
 
-fn value(fields: &Fields, k: &[u8]) -> u64 {
-    let first = fields.get(k).and_then(|v| words(v).next());
+fn value(status: &Status, k: &[u8]) -> u64 {
+    let first = status.get(k).and_then(|v| words(v).next());
     first.and_then(|v| parse(v).ok()).unwrap_or(0)
 }
 fn matches(re: &Option<Regex>, name: &[u8]) -> Result<bool> {
@@ -279,7 +279,7 @@ impl View {
                     continue;
                 }
                 let status = p.read(format!("{pid}/task/{tid}/status"));
-                let status = status.ok().map(|data| fields(&data));
+                let status = status.and_then(Status::parse);
                 let key = (pid, Some(tid), stat.field(22).unwrap_or(0));
                 let status = status.unwrap_or_default();
                 let task = self.task(p, pid, Some(tid), &stat, &status, uid);
@@ -321,7 +321,7 @@ impl View {
         pid: u32,
         tid: Option<u32>,
         stat: &Stat,
-        status: &Fields,
+        status: &Status,
         uid: u32,
     ) -> Option<Task> {
         let folder = match tid {
@@ -736,15 +736,6 @@ impl Task {
         }
     }
 }
-/// The keyed lines of a status file.
-fn fields(data: &[u8]) -> Fields {
-    lines(data)
-        .filter_map(|line| {
-            let end = line.iter().position(|&b| b == b':')?;
-            Some((line[..end].to_vec(), line[end + 1..].trim_ascii().to_vec()))
-        })
-        .collect()
-}
 /// A size in kB with the unit that suits it.
 fn human(kb: f64, dec: usize) -> String {
     let dec = dec.min(1);
@@ -797,7 +788,7 @@ impl Cell {
 fn supported(o: &Options, p: &Proc) -> Result<()> {
     let own = std::process::id();
     let there = |file: &str| !p.native() && p.read(format!("{own}/{file}")).is_ok();
-    let status = |key: &[u8]| p.status(own).is_ok_and(|status| status.contains_key(key));
+    let status = |key: &[u8]| p.status(own).is_ok_and(|status| status.get(key).is_some());
     if o.child && p.native() {
         return Err(missing(p, "-T CHILD, the counters of child processes"));
     }

@@ -145,6 +145,11 @@ fn paint(out: &mut Vec<u8>, codes: &[&str], bytes: &[u8]) {
 }
 
 fn escaped(out: &mut Vec<u8>, bytes: &[u8], json: bool) -> io::Result<()> {
+    let is_plain = |&b: &u8| matches!(b, b' '..=b'~') && !(json && matches!(b, b'"' | b'\\'));
+    if bytes.iter().all(is_plain) {
+        out.extend_from_slice(bytes);
+        return Ok(());
+    }
     for chunk in bytes.utf8_chunks() {
         for c in chunk.valid().chars() {
             match c {

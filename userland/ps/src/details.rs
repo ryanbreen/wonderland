@@ -1,7 +1,7 @@
 //! Optional files of a process and its threads. Read what threads share once per PID,
 //! even for thread listings. An unreadable value is distinct from zero.
 use super::{BTreeMap, Options, Proc};
-use bu_proc::{Fields, Names};
+use bu_proc::{Names, Status};
 #[derive(Clone, Default)]
 pub struct Details {
     pub numbers: BTreeMap<&'static str, i128>,
@@ -123,7 +123,7 @@ impl Details {
         proc: &Proc,
         pid: u32,
         opt: &Options,
-        status: &Fields,
+        status: &Status,
         users: &Names,
         groups: &Names,
     ) -> Self {

@@ -79,8 +79,11 @@ pub fn history(bad: bool, version: &str, argv: impl Iterator<Item = OsString>) -
                 files.push(OsStr::new(if bad { db::FAILED } else { db::HISTORY }));
             }
             let mut view = View::new(&p)?;
+            let mut out = io::BufWriter::with_capacity(1 << 16, bu_sys::stdout());
             for path in files {
-                report(path, &p, bad, &mut view)?;
+                let done = report(path, &p, bad, &mut view, &mut out);
+                // What was written stands before the message of an error.
+                out.flush().and(done)?;
             }
             Ok(())
         },
@@ -205,6 +208,10 @@ fn clipped(data: &[u8], wide: bool, width: usize) -> &[u8] {
     }
 }
 fn terminal(out: &mut impl Write, data: &[u8]) -> io::Result<()> {
+    let is_plain = |&b: &u8| matches!(b, b'\n' | b' '..=b'~');
+    if data.iter().all(is_plain) {
+        return out.write_all(data);
+    }
     for &byte in data {
         match byte {
             128.. => write!(out, "\\{byte:03o}")?,
@@ -247,7 +254,13 @@ fn goes_on(r: &Record) -> bool {
         Err(_) => r.pid > 0 && !bu_sys::process_gone(r.pid),
     }
 }
-fn report(path: &OsStr, p: &Parsed<'_>, bad: bool, view: &mut View) -> io::Result<()> {
+fn report(
+    path: &OsStr,
+    p: &Parsed<'_>,
+    bad: bool,
+    view: &mut View,
+    mut out: &mut impl Write,
+) -> io::Result<()> {
     let has = |key| p.options.iter().any(|o| o.name == key);
     let form = view.form;
     let wide = has("fullnames");
@@ -259,7 +272,6 @@ fn report(path: &OsStr, p: &Parsed<'_>, bad: bool, view: &mut View) -> io::Resul
     let len = file.metadata()?.len();
     let mut remaining = len - len % layout.size() as u64;
     let mut block = [0; db::Layout::BLOCK];
-    let mut out = bu_sys::stdout();
     let mut ends = HashMap::<Vec<u8>, i64>::new();
     let mut boundary = None;
     let mut boot = None;

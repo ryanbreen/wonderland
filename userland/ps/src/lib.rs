@@ -105,6 +105,10 @@ fn snapshot(proc: &Proc, me: u32, opt: &Options) -> io::Result<Vec<Row>> {
         .and_then(|rows| rows.into_iter().find(|(key, _)| key == b"btime"))
         .and_then(|(_, values)| values.first().copied());
     let wants_wchan = opt.needs(&["wchan"]);
+    let wants_short = opt.needs(&["stime", "start_time"]);
+    let wants_long = opt.needs(&["lstart"]);
+    let wants_started = opt.needs(&["start"]);
+    let wants_bsdstart = opt.needs(&["bsdstart"]);
     let mut rows = Vec::new();
     let stats = if opt.quick.is_empty() {
         proc.select(|_| true)?
@@ -128,7 +132,7 @@ fn snapshot(proc: &Proc, me: u32, opt: &Options) -> io::Result<Vec<Row>> {
     let empty = Rc::new(Details::default());
     for stat in stats {
         let status = match proc.status(stat.pid) {
-            Ok(status) => status,
+            Ok(status) => Rc::new(status),
             Err(e)
                 if matches!(
                     e.kind(),
@@ -141,7 +145,7 @@ fn snapshot(proc: &Proc, me: u32, opt: &Options) -> io::Result<Vec<Row>> {
             }
             Err(e) => return Err(e),
         };
-        let ids = |status: &bu_proc::Fields, key: &[u8]| {
+        let ids = |status: &bu_proc::Status, key: &[u8]| {
             let mut nums = std::str::from_utf8(status.get(key)?)
                 .ok()?
                 .split_whitespace();
@@ -159,7 +163,7 @@ fn snapshot(proc: &Proc, me: u32, opt: &Options) -> io::Result<Vec<Row>> {
         // processor. The one in proc_pid_status(5) is exact.
         let resident = status
             .get(b"VmRSS".as_slice())
-            .and_then(|v| details::decimal(v))
+            .and_then(details::decimal)
             .and_then(|kb| i64::try_from(kb).ok());
         let cmdline = proc.cmdline(pid).unwrap_or_default().join(&b' ');
         let mut tids = if opt.threads {
@@ -225,7 +229,7 @@ fn snapshot(proc: &Proc, me: u32, opt: &Options) -> io::Result<Vec<Row>> {
                 .then(|| proc.thread(pid, tid).status(pid).ok())
                 .flatten();
             let own = own.filter(|own| ids(own, b"Uid").is_some() && ids(own, b"Gid").is_some());
-            let own = own.unwrap_or_else(|| status.clone());
+            let own = own.map_or_else(|| status.clone(), Rc::new);
             let (ruid, uid) = ids(&own, b"Uid").unwrap_or_default();
             let (rgid, gid) = ids(&own, b"Gid").unwrap_or_default();
             statuses.insert((pid, task.then_some(tid)), own);
@@ -239,29 +243,24 @@ fn snapshot(proc: &Proc, me: u32, opt: &Options) -> io::Result<Vec<Row>> {
             let rss = resident.unwrap_or(f(24) * page / 1024);
             let pmem = rss as f64 * 100. / total.max(1) as f64;
             let start = boot.map_or(now - elapsed / 100, |b| b as i64 + f(22) / 100);
-            let day = date(start, "%Y%m%d");
-            let short = local(
-                start,
-                if today == day {
-                    b"%H:%M"
-                } else if today.get(..4) == day.get(..4) {
-                    b"%b%d"
-                } else {
-                    b"%Y"
-                },
-            );
+            let short = |start| {
+                let day = date(start, "%Y%m%d");
+                let format = match () {
+                    () if today == day => &b"%H:%M"[..],
+                    () if today.get(..4) == day.get(..4) => b"%b%d",
+                    () => b"%Y",
+                };
+                local(start, format)
+            };
+            let short = wants_short.then(|| short(start)).unwrap_or_default();
             // These two have English names in every locale.
-            let started = date(start, if elapsed / 100 < 86400 { "%T" } else { "%b %e" });
-            let bsdstart = date(
-                start,
-                if elapsed / 100 < 86400 {
-                    "%H:%M"
-                } else {
-                    "%b%d"
-                },
-            );
+            let is_new = elapsed / 100 < 86400;
+            let started = if is_new { "%T" } else { "%b %e" };
+            let started = wants_started.then(|| date(start, started));
+            let bsdstart = if is_new { "%H:%M" } else { "%b%d" };
+            let bsdstart = wants_bsdstart.then(|| date(start, bsdstart));
             let long = opt.date.as_deref().unwrap_or(b"%a %b %e %T %Y");
-            let long = local(start, long);
+            let long = wants_long.then(|| local(start, long)).unwrap_or_default();
             let mut args = cmdline.clone();
             if args.is_empty() {
                 args = [b"[".as_slice(), &stat.comm, b"]"].concat();
@@ -292,8 +291,8 @@ fn snapshot(proc: &Proc, me: u32, opt: &Options) -> io::Result<Vec<Row>> {
                 },
                 short,
                 long,
-                started,
-                bsdstart,
+                started: started.unwrap_or_default(),
+                bsdstart: bsdstart.unwrap_or_default(),
                 summary,
                 task,
                 details: empty.clone(),
@@ -320,14 +319,19 @@ fn snapshot(proc: &Proc, me: u32, opt: &Options) -> io::Result<Vec<Row>> {
     }
     // Read optional files only for selected processes, before sorting.
     let mut details = BTreeMap::new();
+    let needs_own = opt.needs_own();
     for row in &mut rows {
         let pid = row.stat.pid;
         let tid = row.task.then_some(row.tid);
         let own = tid.map(|tid| proc.thread(pid, tid));
         let shared = details
             .entry(pid)
-            .or_insert_with(|| Details::shared(proc, pid, opt));
-        row.details = Rc::new(shared.clone().own(
+            .or_insert_with(|| Rc::new(Details::shared(proc, pid, opt)));
+        if !needs_own {
+            row.details = shared.clone();
+            continue;
+        }
+        row.details = Rc::new(Details::clone(shared).own(
             own.as_ref().unwrap_or(proc),
             pid,
             opt,
@@ -591,13 +595,16 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> std::process::ExitCode {
         format: variable("PS_FORMAT"),
         personality: Personality::named(variable),
     };
-    match execute(
+    let mut out = io::BufWriter::with_capacity(1 << 16, bu_sys::stdout());
+    let done = execute(
         &Proc::new("/"),
         std::process::id(),
         words,
         &settings,
-        &mut io::stdout().lock(),
-    ) {
+        &mut out,
+    );
+    // What was written stands before the message of an error.
+    match out.flush().and(done) {
         Ok(true) => std::process::ExitCode::SUCCESS,
         Ok(false) => std::process::ExitCode::FAILURE,
         Err(e) if e.kind() == io::ErrorKind::BrokenPipe => std::process::ExitCode::SUCCESS,

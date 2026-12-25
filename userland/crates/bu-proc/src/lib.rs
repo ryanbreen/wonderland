@@ -62,6 +62,42 @@ fn number<T: FromStr>(s: &[u8]) -> Result<T> {
         .and_then(|v| v.parse().ok())
         .ok_or_else(invalid)
 }
+/// The lines of proc_pid_status(5), found when they are asked for: a list of processes needs
+/// few of the sixty that each one has.
+#[derive(Default)]
+pub struct Status {
+    data: Vec<u8>,
+    /// Where the name ends, and the lines after it start.
+    name: usize,
+}
+impl Status {
+    const NAME: &[u8] = b"Name:\t";
+    pub fn parse(data: Vec<u8>) -> Result<Self> {
+        // Breenix writes Name verbatim, including newlines. Only the last
+        // Pid marker can end it, even if the name itself contains one.
+        let marker = b"\nPid:\t";
+        let name = if data.starts_with(Self::NAME) {
+            data.windows(marker.len()).rposition(|w| w == marker)
+        } else {
+            None
+        };
+        let name = name.unwrap_or(0);
+        if lines(&data[name..]).all(|line| line.contains(&b':')) {
+            Ok(Self { data, name })
+        } else {
+            Err(invalid())
+        }
+    }
+    pub fn get(&self, key: &[u8]) -> Option<&[u8]> {
+        if self.name > 0 && key == b"Name" {
+            return Some(&self.data[Self::NAME.len()..self.name]);
+        }
+        lines(&self.data[self.name..]).find_map(|line| {
+            let value = line.strip_prefix(key)?.strip_prefix(b":")?;
+            Some(value.trim_ascii())
+        })
+    }
+}
 /// A number of proc_pid_stat(5), nearly all of which are short and have no sign.
 fn counter(s: &[u8]) -> Result<i128> {
     if s.len() > 18 || !s.iter().all(u8::is_ascii_digit) {
@@ -92,10 +128,6 @@ fn lines(data: &[u8]) -> impl Iterator<Item = &[u8]> {
 fn pair(s: &[u8], sep: u8) -> Result<(&[u8], &[u8])> {
     let n = s.iter().position(|&b| b == sep).ok_or_else(invalid)?;
     Ok((&s[..n], &s[n + 1..]))
-}
-fn property(line: &[u8]) -> Result<(Vec<u8>, Vec<u8>)> {
-    let (k, v) = pair(line, b':')?;
-    Ok((k.to_vec(), v.trim_ascii().to_vec()))
 }
 fn ids(names: Vec<OsString>) -> Vec<u32> {
     let mut values: Vec<u32> = names
@@ -318,8 +350,9 @@ impl Proc {
         }
         fs::read(self.path(name.as_ref())).map_err(gone)
     }
-    /// The same for a file that the kernel gives whole in one read, as it does the
-    /// `stat`, `statm`, and `status` of a task. They have no size to ask for first.
+    /// The same for a file that the kernel gives whole in one read, as it does the `stat`,
+    /// `statm`, `status`, and `cmdline` of a task, or as much of it as there is room for.
+    /// They have no size to ask for first.
     pub fn record(&self, name: impl AsRef<Path>) -> Result<Vec<u8>> {
         #[cfg(any(target_os = "macos", target_os = "freebsd"))]
         if self.native {
@@ -393,24 +426,11 @@ impl Proc {
         }
         Ok(list)
     }
-    pub fn status(&self, pid: u32) -> Result<Fields> {
-        let data = self.record(format!("{pid}/status"))?;
-        // Breenix writes Name verbatim, including newlines. Only the last
-        // Pid marker can end it, even if the name itself contains one.
-        let marker = b"\nPid:\t";
-        if let Some(rest) = data.strip_prefix(b"Name:\t") {
-            if let Some(end) = rest.windows(marker.len()).rposition(|w| w == marker) {
-                let mut fields = lines(&rest[end + 1..])
-                    .map(property)
-                    .collect::<Result<Fields>>()?;
-                fields.insert(b"Name".to_vec(), rest[..end].to_vec());
-                return Ok(fields);
-            }
-        }
-        lines(&data).map(property).collect()
+    pub fn status(&self, pid: u32) -> Result<Status> {
+        Status::parse(self.record(format!("{pid}/status"))?)
     }
     pub fn cmdline(&self, pid: u32) -> Result<Vec<Vec<u8>>> {
-        let data = self.read(format!("{pid}/cmdline"))?;
+        let data = self.record(format!("{pid}/cmdline"))?;
         if data.is_empty() {
             return Ok(Vec::new());
         }
