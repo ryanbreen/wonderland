@@ -698,6 +698,7 @@
     {"id": "unicode-escaped", "argv": ["-Ul", "z.zip"], "source": "gnu", "fixture": "unicode"},
     {"id": "unicode-ignored", "argv": ["-UUl", "z.zip"], "source": "gnu", "fixture": "unicode"},
     {"id": "unicode", "argv": ["-l", "z.zip"], "source": "gnu", "fixture": "unicode"},
+    {"id": "verbose-doubled", "argv": ["-v", "z.zip"], "source": "gnu", "fixture": "doubled"},
     {"id": "methods", "argv": ["-v", "z.zip"], "source": "gnu", "fixture": "methods"},
     {"id": "set-id", "argv": ["-K", "z.zip", "-d", "dest"], "source": "gnu", "fixture": "set-id", "tree": ["dest"]},
     {"id": "set-id-cleared", "argv": ["z.zip", "-d", "dest"], "source": "gnu", "fixture": "set-id", "tree": ["dest"]},

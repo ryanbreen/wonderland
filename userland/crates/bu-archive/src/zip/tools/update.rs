@@ -14,6 +14,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 /// The type of a socket in a file's mode, as stat(2) has it.
 const SOCKET: u32 = 0o140_000;
 
+const CURRENT: &[u8] = b" up to date";
 pub(super) const NOT_FOUND: &str = "File not found or no read permission";
 const NO_OUTPUT: &str = "Could not create output file";
 const BAD_TEST: &str =
@@ -541,6 +542,15 @@ impl Zip {
                 self.operand(&name)?;
             }
         }
+        for item in &self.archive.items {
+            // -FS says what is up to date only when nothing at all has changed.
+            let edits = matches!(self.o.mode, Mode::Update | Mode::Freshen);
+            if item.lost {
+                self.report.diagnostic(b"", &item.entry.name, b" missing or early")?;
+            } else if edits && item.picked && item.verb == Verb::Keep {
+                self.report.diagnostic(b"", &item.entry.name, CURRENT)?;
+            }
+        }
         if self.o.mode == Mode::Sync && !self.chosen.is_empty() {
             let files = self.chosen.iter().map(|(name, p)| (plain(name), p));
             let files: HashMap<_, _> = files.collect();
@@ -602,20 +612,21 @@ impl Zip {
     /// Add the files whose entries match, or those of every entry, and tell
     /// whether there is such an entry.
     fn named(&mut self, pattern: Option<&[u8]>) -> Result<bool> {
-        let names: Vec<_> = self
-            .archive
-            .items
-            .iter()
-            .map(|i| i.entry.name.clone())
-            .filter(|n| pattern.is_none_or(|p| self.o.matches(p, n)))
+        let names = self.archive.items.iter().map(|i| &i.entry.name).enumerate();
+        let names: Vec<_> = names
+            .filter(|(_, n)| pattern.is_none_or(|p| self.o.matches(p, n)))
+            .map(|(i, n)| (i, n.clone()))
             .collect();
-        for name in &names {
+        for (i, name) in &names {
+            if pattern.is_some() {
+                self.report.diagnostic(b"including ", name, b"")?;
+            }
             let p = path(name.strip_suffix(b"/").unwrap_or(name));
             match self.metadata(p) {
                 Ok(meta) => self.visit(p, meta, &[], false)?,
                 // The entry matches a name that was given, and its file is not gone.
                 Err(e) if pattern.is_some() && !self.absent_name(&e) => self.blocked(&e, name)?,
-                Err(_) => {}
+                Err(_) => self.archive.items[*i].lost = true,
             }
         }
         Ok(!names.is_empty())
@@ -627,12 +638,13 @@ impl Zip {
             // A dangling link, or a file that has gone since its directory was read.
             Err(e) if self.absent_name(&e) => {
                 let name = p.as_os_str().as_bytes();
-                self.miss(
-                    b"name not matched: ",
-                    name.strip_prefix(b"./")
-                        .filter(|_| self.here)
-                        .unwrap_or(name),
-                )
+                let name = name.strip_prefix(b"./").filter(|_| self.here);
+                let name = name.unwrap_or(p.as_os_str().as_bytes());
+                // It was there when the archive was made.
+                if self.named(Some(name))? {
+                    return Ok(());
+                }
+                self.miss(b"name not matched: ", name)
             }
             Err(e) => self.blocked(&e, p.as_os_str().as_bytes()),
         }
@@ -748,6 +760,9 @@ impl Zip {
             None => now().map_or(0, |d| d.as_secs() as i64),
         };
         if meta.is_some() && !self.o.in_time(time) {
+            if let Some(&i) = self.old.get(&name) {
+                self.archive.items[i].lost = true;
+            }
             return Ok(());
         }
         if !self.o.selected(&name) {
@@ -980,6 +995,9 @@ impl Zip {
             } else if self.o.has("o") && self.o.paths.len() == 1 {
                 return Err(self.absent());
             } else if self.o.mode == Mode::Sync && !self.chosen.is_empty() {
+                for item in self.archive.items.iter().filter(|item| item.picked) {
+                    self.report.diagnostic(b"", &item.entry.name, CURRENT)?;
+                }
                 self.report.say(&[b"Archive is current\n"])?;
                 return Ok(0);
             } else if matches!(self.o.mode, Mode::Update | Mode::Freshen) {

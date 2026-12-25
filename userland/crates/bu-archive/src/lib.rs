@@ -233,6 +233,8 @@ struct Input<R> {
     pos: u64,
     /// Where the last cpio header starts, behind the junk that was skipped.
     header: u64,
+    /// Whether a cpio header was no use, so that its member is lost.
+    damaged: bool,
     /// How far the stream was looked at to tell its format, for cpio's count of blocks.
     reach: u64,
     /// What `peek` took from the stream, and how much of that has been read.
@@ -245,6 +247,7 @@ impl<R> Input<R> {
             inner,
             pos: 0,
             header: 0,
+            damaged: false,
             reach: 0,
             ahead: Vec::new(),
             used: 0,
@@ -432,6 +435,8 @@ pub fn run_with_args(
         bu_sys::restore_sigpipe();
         let _ = bu_sys::process::kill(std::process::id() as i32, bu_sys::signal::SIGPIPE);
     }
+    let cut = |e: &io::Error| is_tar && e.kind() == io::ErrorKind::UnexpectedEof;
+    let result = result.map_err(|e| if cut(&e) { bad(CUT) } else { e });
     if let Some(text) = result.as_ref().err().and_then(reason) {
         let _ = writeln!(io::stderr(), "{prog}: {}", bu_quote::marks(&text));
         if is_tar

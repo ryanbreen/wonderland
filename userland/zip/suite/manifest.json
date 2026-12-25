@@ -83,6 +83,8 @@
     {"id": "move-missing", "argv": ["-X0", "-MM", "-m", "out.zip", "text", "absent"], "source": "gnu", "fixture": "files", "tree": ["out.zip", "text"]},
     {"id": "freshen", "argv": ["-X0", "-f", "r.zip"], "source": "gnu", "fixture": "changed", "tree": ["r.zip"]},
     {"id": "sync", "argv": ["-X0", "-b", ".", "-FS", "r.zip", "text", "b"], "source": "gnu", "fixture": "changed", "tree": ["r.zip"]},
+    {"id": "sync-verbose", "argv": ["-X0", "-v", "-b", ".", "-FS", "r.zip", "text", "b"], "source": "gnu", "fixture": "changed"},
+    {"id": "freshen-verbose", "argv": ["-X0", "-v", "-f", "r.zip"], "source": "gnu", "fixture": "changed"},
     {"id": "grow", "argv": ["-3", "-X", "-g", "-v", "-T", "-TT", "test -s", "r.zip", "new"], "source": "gnu", "fixture": "changed", "tree": ["r.zip"]},
     {"id": "difference", "argv": ["-X0", "-DF", "r.zip", "text", "b", "new", "--out", "out.zip"], "source": "gnu", "fixture": "changed", "tree": ["r.zip", "out.zip"]},
     {"id": "copy", "argv": ["-U", "-RE", "r.zip", "[bt]*", "-O", "out.zip"], "source": "gnu", "fixture": "changed", "tree": ["r.zip", "out.zip"]},

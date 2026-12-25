@@ -35,11 +35,17 @@ pub(super) fn saving(size: i128, packed: i128) -> i128 {
     }
 }
 
-/// The same in percent, rounded once more.
+/// The same in percent, rounded once more. unzip has always written the double of a
+/// size without a sign, though other growth has one.
 fn percent(size: u64, packed: u64) -> String {
     let tenths = saving(size.into(), packed.into());
-    let sign = if tenths < 0 { "-" } else { "" };
-    format!("{sign}{}%", (tenths.abs() + 5) / 10)
+    let percent = (tenths.abs() + 5) / 10;
+    let sign = if tenths < 0 && percent != 100 {
+        "-"
+    } else {
+        ""
+    };
+    format!("{sign}{percent}%")
 }
 
 /// A date that the archive has as such is shown as it is, even if there is

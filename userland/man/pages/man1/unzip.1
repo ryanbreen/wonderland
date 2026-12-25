@@ -217,8 +217,7 @@ of members from MS-DOS, OS/2, and version 5.0 of Windows NT go from code page 85
 original. Those that are UTF-8 or have a character that Latin-1 lacks stay as they are, while the
 original changes them to something else.
 .PP
-A directory may take up to 16 MiB and have up to 131072 members, and the members to unpack may have 16 GiB
-in all. LZMA and xz may use 72 MiB of memory. An archive on standard input is kept in memory, and may have
+LZMA and xz may use 72 MiB of memory. An archive on standard input is kept in memory, and may have
 256 MiB. The targets of symbolic links to extract may take up to 64 MiB in all.
 .PP
 Where Info-ZIP's unzip can lose or misplace files, this one is stricter:

@@ -119,6 +119,14 @@ impl Report {
         };
         shown(name, terminal)
     }
+    /// What -v says about an entry whose file is not read.
+    pub fn diagnostic(&mut self, lead: &[u8], name: &[u8], state: &[u8]) -> Result<()> {
+        if !self.verbose {
+            return Ok(());
+        }
+        let name = self.named(name);
+        self.say(&[b"zip diagnostic: ", lead, &name, state, b"\n"])
+    }
     pub fn step(&mut self, parts: &[&[u8]]) -> Result<()> {
         if !self.steps {
             return Ok(());
@@ -275,6 +283,8 @@ pub(super) struct Progress {
     dots: Option<Dots>,
     done: Tally,
     left: Tally,
+    /// -FS -v also names the entries that stay as they are.
+    current: bool,
     /// Entries and bytes added.
     pub added: (u64, u64),
     /// Bytes in the new archive, before and after compression.
@@ -293,6 +303,7 @@ pub(super) struct Progress {
 }
 impl Progress {
     pub fn new(o: &Options, report: Report, items: &[Item]) -> Self {
+        let report_verbose = report.verbose;
         let mut left = Tally::default();
         for item in items.iter().filter(|i| i.verb != Verb::Keep) {
             left.entries += 1;
@@ -324,6 +335,7 @@ impl Progress {
             strict: o.has("MM"),
             unreadable: Tally::default(),
             copied: 0,
+            current: o.mode == super::options::Mode::Sync && report_verbose,
             ask_entries: o.has("c"),
             ask_archive: o.has("z"),
             split: None,
@@ -332,6 +344,10 @@ impl Progress {
     /// The start of an entry's line. `volume` counts from 0.
     pub fn begin(&mut self, item: &Item, volume: u16) -> Result<()> {
         if item.verb == Verb::Keep {
+            if self.current && item.picked {
+                let name = self.report.named(&item.entry.name);
+                self.report.say(&[b"      ok: ", &name, b"\n"])?;
+            }
             return Ok(());
         }
         let size = item.input_size();

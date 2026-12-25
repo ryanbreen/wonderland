@@ -238,6 +238,9 @@ fn members<R: Read>(
         } else {
             cpio::next(r, &mut fmt)?
         };
+        if std::mem::take(&mut r.damaged) {
+            failure.get_or_insert_with(|| io::Error::other(super::Reported));
+        }
         let Some(mut e) = next else { break };
         e.validate()?;
         if !o.tar && !o.numeric {

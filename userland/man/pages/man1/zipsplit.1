@@ -3,10 +3,11 @@
 zipsplit \- partition a ZIP archive into independent archives
 .SH SYNOPSIS
 .B zipsplit
-[ \-ts ] [ \-n bytes ] [ \-b directory ] archive
+[ \-tipqs ] [ \-n bytes ] [ \-r bytes ] [ \-b directory ] archive
 .SH DESCRIPTION
 Assign whole entries to numbered ZIP files. Each part has its own directory.
-The operation fails if a single member cannot fit with its headers.
+The entries stay in their order, unless putting the larger ones first saves a part.
+The operation fails with status 6 if a single member cannot fit with its headers.
 .SH OPTIONS
 .TP
 .B \-n bytes
@@ -15,8 +16,21 @@ Limit each part to this many bytes, headers included. The default is 36000 bytes
 .B \-b directory
 Create parts under this existing directory.
 .TP
+.B \-i
+Also write zipsplit.idx, a list of the entries with the number of the part that has each, and
+leave room for it next to the first part. An older file of that name is replaced.
+.TP
+.B \-p
+Ask for the next disk before each part, and go on after a line on standard input.
+.TP
+.B \-q
+Accepted. It changes nothing in Info-ZIP's zipsplit either.
+.TP
+.B \-r bytes
+Leave this many bytes free next to the first part, which stays empty if no entry fits with them.
+.TP
 .B \-s
-Group consecutive members instead of fitting larger entries first.
+Keep the order of the entries, even if that takes more parts.
 .TP
 .B \-t
 Report the number of parts without writing them.
@@ -26,5 +40,8 @@ Encrypted entries keep the 16 or 24 bytes that stand behind their data, and they
 Info-ZIP's zipsplit 3.0 does not count them, and its parts can be larger than \-n allows.
 If the archive cannot be opened, zipsplit names it with the reason and returns 1. Info-ZIP's zipsplit 3.0 says
 that it was interrupted, and returns 9.
+A number for \-n or \-r that is not one is refused, and room of \-n bytes or more leaves the first part empty.
+Info-ZIP's zipsplit 3.0 takes the digits in front of a letter, and with such room makes parts of any size.
+The options \-v and \-L, which show the version and the license of Info-ZIP's, are refused.
 .SH SEE ALSO
 zip(1), zipinfo(1)
