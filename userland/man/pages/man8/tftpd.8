@@ -51,6 +51,10 @@ in blocks of 512 bytes by default. Negotiated block sizes range from 8 to
 65464 bytes. The initial timeout defaults to one second and accepts
 1 to 5 seconds. Longer valid timeout options are declined. On timeout, resend the packet up to twice, doubling the interval after each retry. The tsize option applies to
 octet transfers.
+.PP
+Only a request gets an answer from the port of the server. An error, or another packet that
+belongs to a transfer, gets none there, and an error from a stranger to a transfer gets none either, so
+that two programs cannot answer each other without end.
 .SH LIMITS
 These options of the original are missing, and are refused:
 \-4, \-6, \-B, \-m, \-p, \-P, \-r, \-R, \-t, \-T, \-u, and \-v.

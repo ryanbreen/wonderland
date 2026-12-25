@@ -129,9 +129,20 @@ pub struct End {
     adding: bool,
 }
 impl End {
-    /// Whether this record is the last. `since` is the serial number after
-    /// which the client asked for changes.
-    pub fn record(&mut self, since: Option<u32>, r: &Record) -> bool {
+    /// Whether the records of the next message end the transfer. `since` is the
+    /// serial number after which the client asked for changes.
+    pub fn message(&mut self, since: Option<u32>, records: &[Record]) -> bool {
+        let started = self.serial.is_some();
+        let over = records.iter().any(|r| self.record(since, r));
+        // One record alone says that the client has the newest zone, and a
+        // number from the later half of all (RFC 1982) counts as a newer one.
+        let new = |since: u32| {
+            self.serial
+                .is_some_and(|last| since.wrapping_sub(last) < 1 << 31)
+        };
+        over || !started && records.len() == 1 && since.is_some_and(new)
+    }
+    fn record(&mut self, since: Option<u32>, r: &Record) -> bool {
         let serial = (r.ty == SOA).then(|| {
             let end = r.data.len().saturating_sub(20);
             r.data[end..]
@@ -142,8 +153,7 @@ impl End {
         self.seen += 1;
         let Some(first) = self.serial else {
             self.serial = serial.filter(|_| self.seen == 1);
-            // One record says that the client has the newest zone.
-            return since.is_some() && serial == since;
+            return false;
         };
         let Some(serial) = serial else {
             return false;

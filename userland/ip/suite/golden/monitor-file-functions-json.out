@@ -1,0 +1,30 @@
+5: e0: <NO-CARRIER,BROADCAST,MULTICAST,UP> mtu 1500 
+    link/ether 02:00:00:00:00:01 brd ff:ff:ff:ff:ff:ff
+    vf 0     link/ether 02:00:00:00:00:07 brd ff:ff:ff:ff:ff:ff, vlan 7, qos 3, vlan protocol 802.1ad, spoof checking on, link-state auto, trust off
+    vf 1     link/ether 02:00:00:00:00:07 brd ff:ff:ff:ff:ff:ff, vlan protocol 802.1ad, spoof checking on, link-state auto, trust off
+    vf 2     link/ether 02:00:00:00:00:07 brd ff:ff:ff:ff:ff:ff, vlan 7, vlan 8, qos 1, vlan protocol 802.1ad, spoof checking on, link-state auto, trust off
+    vf 3     link/ether 02:00:00:00:00:07 brd ff:ff:ff:ff:ff:ff, vlan 7, spoof checking on, link-state auto, trust off
+    vf 4     link/ether 02:00:00:00:00:07 brd ff:ff:ff:ff:ff:ff, qos 3, spoof checking on, link-state auto, trust off
+    vf 5     link/ether 02:00:00:00:00:07 brd ff:ff:ff:ff:ff:ff, vlan 5, qos 3, vlan protocol [4660], spoof checking on, link-state auto, trust off
+    vf 6     link/ether 02:00:00:00:00:07 brd ff:ff:ff:ff:ff:ff, vlan 5, qos 2, spoof checking on, link-state auto, trust off
+5: e1: <NO-CARRIER,BROADCAST,MULTICAST,UP> mtu 1500 
+    link/ether 02:00:00:00:00:01 brd ff:ff:ff:ff:ff:ff
+    vf 0     link/ether 02:00:00:00:00:07 brd ff:ff:ff:ff:ff:ff, min_tx_rate 3Mbps, spoof checking on, link-state auto, trust off
+    vf 1     link/ether 02:00:00:00:00:07 brd ff:ff:ff:ff:ff:ff, tx rate 9 (Mbps), max_tx_rate 9Mbps, min_tx_rate 3Mbps, spoof checking on, link-state auto, trust off
+    vf 2     link/ether 02:00:00:00:00:07 brd ff:ff:ff:ff:ff:ff, tx rate 9 (Mbps), spoof checking on, link-state auto, trust off
+    vf 3     link/ether 02:00:00:00:00:07 brd ff:ff:ff:ff:ff:ff, max_tx_rate 8Mbps, spoof checking on, link-state auto, trust off
+    vf 4     link/ether 02:00:00:00:00:07 brd ff:ff:ff:ff:ff:ff, link-state auto
+    vf 5     link/ether 02:00:00:00:00:07 brd ff:ff:ff:ff:ff:ff, spoof checking off, link-state enable, trust on, query_rss on
+    vf 6     link/ether 02:00:00:00:00:07 brd ff:ff:ff:ff:ff:ff, spoof checking on, link-state disable, trust off, query_rss off
+    vf 7     link/ether 02:00:00:00:00:07, spoof checking on, link-state auto, trust off
+    vf 8     link/ether 02:00:00:00:00:07 brd ff:ff:ff:ff:ff:ff, vlan 5, spoof checking on, link-state auto, trust off
+    vf 9     link/ether 02:00:00:00:00:07 brd ff:ff:ff:ff:ff:ff, spoof checking on, link-state auto, trust off
+    vf 10     link/ether 02:00:00:00:00:07 brd ff:ff:ff:ff:ff:ff, spoof checking on, link-state auto, trust off
+5: e2: <NO-CARRIER,BROADCAST,MULTICAST,UP> mtu 1500 
+    link/ether 02:00:00:00:00:01 brd ff:ff:ff:ff:ff:ff
+    vf 0     link/ether 02:00:00:00:00:07 brd ff:ff:ff:ff:ff:ff, spoof checking on, NODE_GUID 00:11:22:33:44:55:66:77, PORT_GUID 11:11:22:33:44:55:66:77, link-state auto, trust off
+    vf 1     link/ether 02:00:00:00:00:07 brd ff:ff:ff:ff:ff:ff, spoof checking on, link-state auto, trust off
+    vf 2     link/ether 02:00:00:00:00:07 brd ff:ff:ff:ff:ff:ff, spoof checking on, link-state auto, trust off
+5: ib0: <NO-CARRIER,BROADCAST,MULTICAST,UP> mtu 1500 
+    link/infiniband 00:01:02:03:04:05:06:07:08:09:0a:0b:0c:0d:0e:0f:10:11:12:13 brd ff:ff:ff:ff:ff:ff:ff:ff:ff:ff:ff:ff:ff:ff:ff:ff:ff:ff:ff:ff
+    vf 0     link/infiniband 00:01:02:03:04:05:06:07:08:09:0a:0b:0c:0d:0e:0f:10:11:12:13 brd ff:ff:ff:ff:ff:ff:ff:ff:ff:ff:ff:ff:ff:ff:ff:ff:ff:ff:ff:ff, spoof checking on, link-state auto, trust off

@@ -1,10 +1,11 @@
 //! Names of hosts in other letters than those of ASCII, as DNS spells them:
 //! ToASCII of UTS 46, with the Punycode of RFC 3492. As the originals do, it
 //! checks hyphens and the characters that join others, and not the order of
-//! letters that run from right to left.
+//! letters that run from right to left, unless the caller asks a name server.
+#![forbid(unsafe_code)]
 mod tables;
 use std::iter::successors;
-use tables::{CLASSES, JOINS, MARKS, PAIRS, RULES, TEXT};
+use tables::{CLASSES, DIRECTIONS, JOINS, MARKS, PAIRS, RULES, TEXT};
 
 /// What becomes of a character.
 #[derive(Clone, Copy)]
@@ -22,23 +23,65 @@ enum Rule {
 }
 
 /// The name for DNS, or None when it is not UTF-8, is too long, or has what no
-/// name can have.
+/// name can have. ASCII stays as it is: it can be an address in brackets.
 pub fn ascii(name: &[u8]) -> Option<Vec<u8>> {
+    if name.is_ascii() {
+        return Some(name.to_vec());
+    }
+    // Some characters stand for others that end the name in a URL.
+    let fits = |b: u8| b.is_ascii_alphanumeric() || b"-_.".contains(&b);
+    named(name, |_| true).filter(|name| name.iter().copied().all(fits))
+}
+/// The same for the tools that ask name servers. DNS holds a label of any
+/// ASCII, and one in other letters is held to the rules of names of hosts.
+pub fn question(name: &[u8]) -> Option<Vec<u8>> {
+    let fits = |c: char| !c.is_ascii() || c.is_ascii_alphanumeric() || "-_".contains(c);
+    named(name, |label| {
+        label.is_ascii() || label.chars().all(fits) && ordered(label)
+    })
+}
+fn named(name: &[u8], fits: impl Fn(&str) -> bool) -> Option<Vec<u8>> {
     /// A name of 253 letters can take more before some of it goes.
     const LONGEST: usize = 4096;
     if name.is_ascii() {
         return Some(name.to_vec());
     }
     let name = std::str::from_utf8(name).ok();
-    let name = spell(name.filter(|name| name.len() <= LONGEST)?)?;
-    // Some characters stand for others that end the name in a URL.
-    let fits = |b: u8| b.is_ascii_alphanumeric() || b"-_.".contains(&b);
+    let name = spell(name.filter(|name| name.len() <= LONGEST)?, fits)?;
     let size = name.strip_suffix('.').unwrap_or(&name).len();
-    (size <= 253 && name.bytes().all(fits)).then(|| name.into_bytes())
+    (size <= 253).then(|| name.into_bytes())
+}
+/// A label in its own letters, when it stands for some that a name can have.
+pub fn letters(label: &[u8]) -> Option<String> {
+    let label = std::str::from_utf8(label).ok()?;
+    let (start, spelled) = label.split_at_checked(4)?;
+    let fits = |b: u8| b.is_ascii_alphanumeric() || b"-_".contains(&b);
+    if !start.eq_ignore_ascii_case("xn--") || !spelled.bytes().all(fits) {
+        return None;
+    }
+    // The letters of ASCII keep their case, which the digits have no use for.
+    let digits = spelled.rfind('-').map_or(0, |at| at + 1);
+    let (plain, digits) = spelled.split_at(digits);
+    let text = decoded(&(plain.to_owned() + &digits.to_ascii_lowercase()))?;
+    let small = text.to_ascii_lowercase();
+    (!small.is_ascii() && composed(&small) == small && valid(&small)).then_some(text)
+}
+/// The rule of RFC 5893 section 2 for a label with letters that run from right
+/// to left. A label without them has no need of it.
+fn ordered(label: &str) -> bool {
+    let kinds: Vec<u8> = label.chars().map(|char| found(DIRECTIONS, char)).collect();
+    if !kinds.iter().any(|kind| matches!(kind, b'R' | b'N')) {
+        return true;
+    }
+    let last = kinds.iter().rev().find(|kind| **kind != b'M');
+    kinds[0] == b'R'
+        && kinds.iter().all(|kind| b"RNEOM".contains(kind))
+        && last.is_some_and(|kind| b"RNE".contains(kind))
+        && !(kinds.contains(&b'N') && kinds.contains(&b'E'))
 }
 
-/// UTS 46 section 4.2.
-fn spell(name: &str) -> Option<String> {
+/// UTS 46 section 4.2. `fits` has more to say of a label in its own letters.
+fn spell(name: &str, fits: impl Fn(&str) -> bool) -> Option<String> {
     let mut plain = String::new();
     for char in name.chars() {
         change(char, &mut plain)?;
@@ -60,7 +103,7 @@ fn spell(name: &str) -> Option<String> {
             None if label.is_ascii() => (label.to_owned(), label.to_owned()),
             None => (label.to_owned(), format!("xn--{}", punycode(label)?)),
         };
-        (valid(&text) && spelled.len() < 64).then_some(spelled)
+        (valid(&text) && fits(&text) && spelled.len() < 64).then_some(spelled)
     });
     Some(labels.collect::<Option<Vec<_>>>()?.join("."))
 }
@@ -342,7 +385,7 @@ fn published_test() {
         let wrong =
             codes.filter(other).count() > 0 || name.split('.').any(|label| label.len() > 63);
         let want = (!wrong).then_some(name);
-        assert_eq!(spell(&source), want, "{line}");
+        assert_eq!(spell(&source, |_| true), want, "{line}");
         lines += 1;
     }
     assert!(lines > 6000, "{lines}");
@@ -354,6 +397,7 @@ fn names_that_a_url_can_hold() {
     assert_eq!(ascii("bu\u{308}cher.test").unwrap(), "xn--bcher-kva.test");
     assert_eq!(ascii("a\u{323}\u{302}"), ascii("a\u{302}\u{323}"));
     assert_eq!(ascii("\u{ff41}\u{3002}\u{212b}.").unwrap(), "a.xn--5ca.");
+    assert_eq!(ascii("[fe80::1%25eth0]").unwrap(), "[fe80::1%25eth0]");
     // These would begin a path, a query, a login, and a port.
     for name in [
         "a\u{2100}b",
@@ -368,6 +412,57 @@ fn names_that_a_url_can_hold() {
     let soft = "\u{ad}".repeat(1000);
     assert_eq!(ascii(&format!("a{soft}")).unwrap(), "a");
     assert_eq!(ascii(&"\u{e9}.".repeat(60)), None);
+}
+
+/// As Debian's dig 9.20 has them.
+#[test]
+fn names_that_a_name_server_can_hold() {
+    let ask = |name: &str| question(name.as_bytes()).map(|name| String::from_utf8(name).unwrap());
+    for (name, want) in [
+        ("*.b\u{fc}cher.TEST", "*.xn--bcher-kva.test"),
+        ("a b.\u{fc}", "a b.xn--tda"),
+        ("a\\.\u{fc}", "a\\.xn--tda"),
+        ("b_\u{fc}", "xn--b_-yka"),
+        ("\u{5d0}1.x", "xn--1-zhc.x"),
+        ("1.\u{5d0}", "1.xn--4db"),
+        ("WWW.test", "WWW.test"),
+    ] {
+        assert_eq!(ask(name).as_deref(), Some(want), "{name}");
+    }
+    for name in [
+        "*\u{fc}",
+        "a!\u{fc}",
+        "a \u{fc}",
+        "\u{fc}-",
+        "ab--\u{fc}",
+        "a\u{5d0}",
+        "1\u{5d0}",
+        "\u{663}",
+        "\u{5d0}1\u{663}",
+        "\u{5d0}-.\u{fc}",
+        "\u{fc}.xn--a",
+    ] {
+        assert_eq!(ask(name), None, "{name}");
+    }
+}
+#[test]
+fn labels_in_their_own_letters() {
+    for (label, want) in [
+        ("xn--bcher-kva", Some("b\u{fc}cher")),
+        ("XN--BCHER-KVA", Some("B\u{fc}CHER")),
+        ("xn--tda", Some("\u{fc}")),
+        ("bcher", None),
+        ("xn--", None),
+        ("xn--a", None),
+        ("xn--abc-", None),
+        ("xn--9999999999", None),
+        // A mark that comes first, a control character, and a full stop.
+        ("xn--a-ecb", None),
+        ("xn--a-gfa", None),
+        ("xn--a.b-kva", None),
+    ] {
+        assert_eq!(letters(label.as_bytes()).as_deref(), want, "{label}");
+    }
 }
 
 #[test]

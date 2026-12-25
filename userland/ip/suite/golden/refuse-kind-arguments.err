@@ -1,1 +1,1 @@
-{prog}: the arguments of a link of type "vrf" are not supported: "table"
+{prog}: the arguments of a link of type "hsr" are not supported: "slave1"

@@ -1089,7 +1089,9 @@ dependencies = [
 name = "bu-dns"
 version = "0.1.0"
 dependencies = [
+ "bu-bytes",
  "bu-diag",
+ "bu-idn",
  "bu-inet",
  "bu-time",
 ]
@@ -1252,6 +1254,7 @@ dependencies = [
  "bu-damage",
  "bu-flate",
  "bu-hash",
+ "bu-idn",
  "bu-sys",
  "bu-zstd",
 ]
@@ -1274,6 +1277,10 @@ dependencies = [
  "bu-nls",
  "bu-quote",
 ]
+
+[[package]]
+name = "bu-idn"
+version = "0.1.0"
 
 [[package]]
 name = "bu-inet"

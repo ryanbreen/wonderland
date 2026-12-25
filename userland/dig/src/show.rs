@@ -3,7 +3,7 @@
 use crate::options::{prefix_address, Lookup, Session};
 use bu_dns::{
     text::{self, duration, question, rdata, record, Layout},
-    wire::{grouped, name_text, type_name, Message, Question, Reader, Record, SOA},
+    wire::{name_text, type_name, Message, Question, Reader, Record, SOA},
 };
 use std::fmt::Write;
 
@@ -235,9 +235,7 @@ pub fn message(
         false => lines,
     };
     if l.question && (sending || !m.questions.is_empty()) {
-        let line = |q: &Question| {
-            format!(";{}\n", question(&q.name, q.ty, q.class, &l.style))
-        };
+        let line = |q: &Question| format!(";{}\n", question(&q.name, q.ty, q.class, &l.style));
         out += &section(titles[0], m.questions.iter().map(line).collect());
     }
     let mut first = transfer.as_ref().is_none_or(|t| t.first);
@@ -252,7 +250,7 @@ pub fn message(
         }
         let records = match ordered {
             true => records.iter().collect(),
-            false => grouped(records),
+            false => m.records(i),
         };
         let mut lines = String::new();
         for r in records {
@@ -281,12 +279,11 @@ pub fn short(m: &Message, l: &Lookup, s: &Session, after: &str, ordered: bool) -
         short: true,
     };
     let mut out = String::new();
-    let answer = if l.answer { &m.sections[0][..] } else { &[] };
-    // A transfer keeps its order.
-    let records = if ordered {
-        answer.iter().collect()
-    } else {
-        grouped(answer)
+    // A later message of a transfer can lack the question that tells of one.
+    let records = match (l.answer, ordered) {
+        (false, _) => Vec::new(),
+        (_, true) => m.sections[0].iter().collect(),
+        _ => m.records(0),
     };
     for r in records {
         if l.trace {

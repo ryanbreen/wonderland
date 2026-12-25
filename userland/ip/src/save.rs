@@ -39,10 +39,15 @@ impl Ip<'_> {
         Ok(())
     }
     /// Read a file from standard input, and whether its last message is
-    /// whole.
+    /// whole. In a batch the file is what follows the command there.
     fn saved(&mut self, what: Saved) -> Result<(Vec<Message>, bool)> {
         let mut data = vec![];
-        io::stdin().lock().read_to_end(&mut data)?;
+        match &mut self.lines {
+            Some(batch) => data = batch.rest(),
+            None => {
+                io::stdin().lock().read_to_end(&mut data)?;
+            }
+        }
         let (kind, status) = what.kind();
         let mut magic = [0; 4];
         let have = data.len().min(4);

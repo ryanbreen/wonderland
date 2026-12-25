@@ -4,7 +4,7 @@ use crate::args::*;
 use crate::kinds;
 use crate::names::{self, Set};
 use crate::out::{Json, Paint, Row};
-use crate::{help, Ip};
+use crate::{help, vf, Ip};
 use bu_netcfg::kernel::{
     strerror, word, Attrs, Message, Netlink, Request, CREATE, DUMP, EXCLUSIVE, REPLACE,
 };
@@ -205,7 +205,7 @@ impl Filter {
 }
 
 /// struct ifinfomsg.
-fn header(family: u8, index: u32, flags: u32, change: u32) -> [u8; HEADER] {
+pub fn header(family: u8, index: u32, flags: u32, change: u32) -> [u8; HEADER] {
     let mut b = [0; HEADER];
     b[0] = family;
     b[4..8].copy_from_slice(&index.to_ne_bytes());
@@ -221,7 +221,7 @@ fn name_attribute(name: &[u8]) -> u16 {
     }
 }
 
-const NOT_VRF: &str = "Not a valid VRF name\n";
+pub const NOT_VRF: &str = "Not a valid VRF name\n";
 
 impl Ip<'_> {
     pub fn link(&mut self, mut words: Words) -> Result<()> {
@@ -250,15 +250,11 @@ impl Ip<'_> {
 
     /// Ask for links, without their counters unless -statistics needs them.
     fn link_request(&self, flags: u16, index: u32) -> Request {
-        const VF: u32 = 1;
         const SKIP_STATS: u32 = 8;
         let mut r = Request::new(GET, flags, &header(0, index, 0, 0));
-        let mask = if self.opt.stats == 0 {
-            VF | SKIP_STATS
-        } else {
-            VF
-        };
-        r.u32(MASK, mask);
+        let functions = u32::from(!self.plain);
+        let stats = if self.opt.stats == 0 { SKIP_STATS } else { 0 };
+        r.u32(MASK, functions | stats);
         r
     }
     /// The link with this name or alternative name, or the one that a name
@@ -394,7 +390,9 @@ impl Ip<'_> {
             if key == b"help" {
                 return Err(help::of(help::Object::Link));
             }
-            if key != b"novf" && !filter.take(self, key, &mut words)? {
+            if key == b"novf" {
+                self.plain = true
+            } else if !filter.take(self, key, &mut words)? {
                 filter.device(key, &mut words)?
             }
         }
@@ -426,6 +424,7 @@ impl Ip<'_> {
             row.text(alias)
         }
         self.link_stats(&mut row, l)?;
+        self.functions(&mut row, l)?;
         self.link_alternatives(&mut row, l)?;
         Ok(row)
     }
@@ -460,6 +459,9 @@ impl Ip<'_> {
         if let Some(alias) = l.attrs.text(ALIAS).filter(|_| self.opt.details) {
             row.text("\n    alias ");
             row.text(alias)
+        }
+        if self.opt.details {
+            self.functions(&mut row, &l)?
         }
         self.link_alternatives(&mut row, &l)?;
         self.out.emit(self.w, row)
@@ -723,18 +725,17 @@ impl Ip<'_> {
 
     /// The counters of struct rtnl_link_stats64, with -statistics.
     pub fn link_stats(&mut self, row: &mut Row, l: &Link) -> Result<()> {
-        let Some(data) = l.attrs.get(STATS).filter(|_| self.opt.stats > 0) else {
-            return Ok(());
-        };
-        let n = |i: usize| -> u64 {
-            let bytes = data.get(8 * i..8 * i + 8).and_then(|b| b.try_into().ok());
-            bytes.map_or(0, u64::from_ne_bytes)
-        };
-        let changes = l.attrs.u32(35).unwrap_or(0).into();
-        let all = self.opt.stats > 1;
-        // Each column: its heading, the least width, and its counter.
-        type Column = (&'static str, usize, u64);
-        let rx: [Column; 6] = [
+        if let Some(data) = l.attrs.get(STATS).filter(|_| self.opt.stats > 0) {
+            let changes = l.attrs.u32(35).unwrap_or(0).into();
+            self.counters(row, data, self.opt.stats > 1, Some(changes))
+        }
+        Ok(())
+    }
+    /// The same counters, with the errors apart for `all`, and how often the
+    /// link lost its carrier or got it when that is known.
+    pub fn counters(&self, row: &mut Row, data: &[u8], all: bool, changes: Option<u64>) {
+        let n = |i| counter(data, i);
+        let rx = [
             ("bytes", 10, n(2)),
             ("packets", 7, n(0)),
             ("errors", 6, n(4)),
@@ -742,7 +743,7 @@ impl Ip<'_> {
             ("missed", 7, n(15)),
             ("mcast", 7, n(8)),
         ];
-        let tx: [Column; 6] = [
+        let tx = [
             ("bytes", 10, n(3)),
             ("packets", 7, n(1)),
             ("errors", 6, n(5)),
@@ -750,61 +751,20 @@ impl Ip<'_> {
             ("carrier", 7, n(17)),
             ("collsns", 7, n(9)),
         ];
-        let rx_errors: [Column; 5] = [
+        let rx_errors = [
             ("length", 7, n(10)),
             ("crc", 6, n(12)),
             ("frame", 7, n(13)),
             ("fifo", 7, n(14)),
             ("overrun", 7, n(11)),
         ];
-        let tx_errors: [Column; 5] = [
+        let mut tx_errors = vec![
             ("aborted", 7, n(16)),
             ("fifo", 6, n(18)),
             ("window", 7, n(20)),
             ("heartbt", 7, n(19)),
-            ("transns", 7, changes),
         ];
-        let (human, iec) = (self.opt.human, self.opt.iec);
-        let width = |i: usize| {
-            [rx[i], tx[i]]
-                .iter()
-                .map(|c| scaled(c.2, human, iec).len().max(c.1))
-                .max()
-                .unwrap_or(0)
-        };
-        let mut table = |title: &str, columns: &[Column], wide: bool, tail: &str| {
-            let mut heads = format!("\n    {title}");
-            // The first counter of a wide table also fills its title's place.
-            let indent = if wide { 4 } else { 4 + title.len() };
-            let mut values = format!("\n{:indent$}", "");
-            for (i, (head, least, value)) in columns.iter().enumerate() {
-                let value = scaled(*value, human, iec);
-                let w = if wide {
-                    width(i)
-                } else {
-                    value.len().max(*least)
-                };
-                let first = wide && i == 0;
-                let gap = if first { "" } else { " " };
-                let h = if first { w - title.len() } else { w };
-                heads.push_str(&format!("{gap}{head:>h$}"));
-                values.push_str(&format!("{gap}{value:>w$}"));
-            }
-            row.text(heads + tail);
-            row.text(values + " ")
-        };
-        let tail = "           ";
-        table("RX:", &rx, true, tail);
-        if all {
-            table("RX errors:", &rx_errors, false, "")
-        }
-        table("TX:", &tx, true, tail);
-        if all {
-            table("TX errors:", &tx_errors, false, "")
-        }
-        let object = |list: &[(&'static str, u64)]| {
-            Json::Object(list.iter().map(|&(k, v)| (k, v.into())).collect())
-        };
+        tx_errors.extend(changes.map(|n| ("transns", 7, n)));
         let mut received = vec![
             ("bytes", n(2)),
             ("packets", n(0)),
@@ -821,7 +781,17 @@ impl Ip<'_> {
             ("carrier_errors", n(17)),
             ("collisions", n(9)),
         ];
+        let tail = "           ";
+        let widths = self.widths(&rx, &tx);
+        self.count_table(row, "RX:", &rx, &widths, tail);
         if all {
+            self.count_table(row, "RX errors:", &rx_errors, &[], "")
+        }
+        self.count_table(row, "TX:", &tx, &widths, tail);
+        if all {
+            // Without the last of them, the heading keeps its place empty.
+            let tail = if changes.is_some() { "" } else { "        " };
+            self.count_table(row, "TX errors:", &tx_errors, &[], tail);
             received.extend([
                 ("length_errors", n(10)),
                 ("crc_errors", n(12)),
@@ -834,14 +804,45 @@ impl Ip<'_> {
                 ("fifo_errors", n(18)),
                 ("window_errors", n(20)),
                 ("heartbeat_errors", n(19)),
-                ("carrier_changes", changes),
-            ])
+            ]);
+            sent.extend(changes.map(|n| ("carrier_changes", n)))
         }
-        row.put(
-            "stats64",
-            Json::Object(vec![("rx", object(&received)), ("tx", object(&sent))]),
-        );
-        Ok(())
+        row.put("stats64", both_ways(&received, &sent));
+    }
+    /// The widths of columns that two tables share.
+    pub fn widths(&self, rx: &[Column], tx: &[Column]) -> Vec<usize> {
+        let one = |c: &Column| scaled(c.2, self.opt.human, self.opt.iec).len().max(c.1);
+        (0..rx.len().max(tx.len()))
+            .map(|i| rx.get(i).into_iter().chain(tx.get(i)).map(one).max())
+            .map(Option::unwrap_or_default)
+            .collect()
+    }
+    /// Two lines, of headings and of counters. With `widths`, the first counter
+    /// also fills its title's place.
+    pub fn count_table(
+        &self,
+        row: &mut Row,
+        title: &str,
+        columns: &[Column],
+        widths: &[usize],
+        tail: &str,
+    ) {
+        let mut heads = format!("\n    {title}");
+        let wide = !widths.is_empty();
+        let indent = if wide { 4 } else { 4 + title.len() };
+        let mut values = format!("\n{:indent$}", "");
+        for (i, (head, least, value)) in columns.iter().enumerate() {
+            let value = scaled(*value, self.opt.human, self.opt.iec);
+            let w = widths.get(i).copied();
+            let w = w.unwrap_or_else(|| value.len().max(*least));
+            let first = wide && i == 0;
+            let gap = if first { "" } else { " " };
+            let h = if first { w - title.len() } else { w };
+            heads.push_str(&format!("{gap}{head:>h$}"));
+            values.push_str(&format!("{gap}{value:>w$}"));
+        }
+        row.text(heads + tail);
+        row.text(values + " ")
     }
 
     fn link_delete(&mut self, mut words: Words) -> Result<()> {
@@ -923,7 +924,7 @@ impl Ip<'_> {
     fn link_set(&mut self, mut words: Words) -> Result<()> {
         let mut c = Changes::default();
         c.read(self, &mut words, false)?;
-        if c.dev.is_none() && c.group.is_none() {
+        if c.dev.is_none() && (c.group.is_none() || !c.functions.is_empty()) {
             return Err(needs_device());
         }
         if !self.net.netlink() {
@@ -949,6 +950,8 @@ impl Ip<'_> {
             }
         }
         let mut r = c.request(0, index)?;
+        let link = found.as_ref().map(Link::parse).transpose()?;
+        vf::Change::request(&c.functions, link.as_ref(), &mut r)?;
         if let Some(n) = c.index {
             r.u32(NEW_INDEX, n);
         }
@@ -1000,8 +1003,22 @@ pub fn hardware_text(kind: u16, bytes: &[u8]) -> Vec<u8> {
         None => hexadecimal(bytes),
     }
 }
+/// A column of counters: its heading, its least width, and its counter.
+pub type Column = (&'static str, usize, u64);
+/// One counter of a list of 64-bit ones.
+pub fn counter(data: &[u8], i: usize) -> u64 {
+    let bytes = data.get(8 * i..8 * i + 8).and_then(|b| b.try_into().ok());
+    bytes.map_or(0, u64::from_ne_bytes)
+}
+/// What came in and went out, in JSON.
+pub fn both_ways(rx: &[(&'static str, u64)], tx: &[(&'static str, u64)]) -> Json {
+    let object = |list: &[(&'static str, u64)]| {
+        Json::Object(list.iter().map(|&(k, v)| (k, v.into())).collect())
+    };
+    Json::Object(vec![("rx", object(rx)), ("tx", object(tx))])
+}
 /// A counter, with -human-readable in the largest unit it fills.
-fn scaled(n: u64, human: bool, iec: bool) -> String {
+pub fn scaled(n: u64, human: bool, iec: bool) -> String {
     let base = if iec { 1024.0 } else { 1000.0 };
     if !human || (n as f64) < base {
         return n.to_string();
@@ -1073,6 +1090,8 @@ pub struct Changes<'a> {
     peer: Option<Box<Changes<'a>>>,
     /// The index of the link under this one.
     parent: Option<u32>,
+    /// What changes for virtual functions.
+    functions: Vec<vf::Change>,
     /// The other attributes, in the order given.
     attrs: Vec<(u16, Vec<u8>)>,
     generation: Option<u8>,
@@ -1226,9 +1245,13 @@ impl<'a> Changes<'a> {
                     self.kind_settings(ip, words, new)?;
                     break;
                 }
-                // Settings of virtual functions and programs that Breenix's
-                // drivers do not have.
-                b"vf" | b"xdp" | b"xdpgeneric" | b"xdpdrv" | b"xdpoffload" => {
+                b"vf" if new => {
+                    let text = b"vf can be used only for a device that exists.";
+                    return Err(say(&[text], 255));
+                }
+                b"vf" => self.functions.push(vf::Change::read(words)?),
+                // Programs that the network drivers of Breenix cannot run.
+                b"xdp" | b"xdpgeneric" | b"xdpdrv" | b"xdpoffload" => {
                     return Err(say(&[b"ip: link set \"", key, b"\" is not supported"], 1))
                 }
                 _ => {
@@ -1297,6 +1320,7 @@ impl<'a> Changes<'a> {
             && self.broadcast.is_none()
             && self.kind.is_none()
             && self.generation.is_none()
+            && self.functions.is_empty()
             && self.mask & !UP == 0
             && self.attrs.iter().all(|a| a.0 == MTU)
     }
