@@ -42,8 +42,14 @@ impl Drop for Made {
 impl Made {
     /// Remove the old home of one that moved to another file system. That is for
     /// when the account has the new one. The answer is what had to stay there.
-    pub fn leave_old_home(&mut self) -> Vec<String> {
-        self.copied.take().map(Copied::remove).unwrap_or_default()
+    pub fn leave_old_home(&mut self, root: &Path) -> Vec<String> {
+        let Some(copied) = self.copied.take() else {
+            return vec![];
+        };
+        match crate::journal::committed(root) {
+            Ok(()) => copied.remove(),
+            Err(why) => vec![why],
+        }
     }
     pub fn keep(mut self) {
         self.parents.clear();

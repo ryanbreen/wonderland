@@ -341,6 +341,7 @@ fn mistakes_cost_their_line_or_the_policy() {
             Stop,
         ),
         ("Defaults a1", (1, 11), "syntax error", Broken),
+        ("ua ALL=(ALL) NOPASWD: /bin/a", (1, 23), "syntax error", Broken),
         (
             "Defaults badpass_message=\"a\\\\\"",
             (1, 31),
@@ -1273,9 +1274,10 @@ fn includes_are_read_in_place_and_in_order() {
     let wrong: Vec<_> = rules.mistakes.iter().map(|e| &e.file).collect();
     assert_eq!(wrong, [&dir.0.join("d/9"), &dir.0.join("d/nothing")]);
     assert_eq!((rules.files.len(), rules.specs.len()), (4, 5));
-    // What a file that cannot be read says is not known.
+    // So does one that cannot be read, as in the original.
     fs::create_dir(dir.0.join("d/nothing")).unwrap();
-    assert_eq!(load("main").unwrap_err().1[1].kind, Kind::Stop);
+    assert_eq!(load("main").unwrap().mistakes[1].kind, Kind::Broken);
+    assert_eq!(load("d/nothing").unwrap_err().1[0].kind, Kind::Stop);
 }
 
 #[test]

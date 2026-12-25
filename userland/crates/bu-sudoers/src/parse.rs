@@ -911,6 +911,10 @@ impl<'a> Parser<'a> {
             Some((address, bits)) => (address, Some(bits)),
             None => (&text[..], None),
         };
+        // A command behind a name that is no tag, as in `NOPASWD: /bin/ls`.
+        if text.starts_with('/') {
+            return Err("syntax error: a host was expected".into());
+        }
         let wrong = || "the host address is not correct".to_string();
         let address: IpAddr = address.parse().map_err(|_| wrong())?;
         let bits = bits

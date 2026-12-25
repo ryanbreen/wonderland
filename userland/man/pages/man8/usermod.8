@@ -108,7 +108,7 @@ A home with a mount point in it moves nowhere else, because what is mounted ther
 .PP
 -g is allowed while the user has processes, as in the original. A file that such a process puts in the place of another one keeps its owner and group, unless they are the old ones of the account.
 .PP
-If usermod is killed while it gives the files of a home their new numbers, the account has its new ones and the home opens, but some files still have the old ones. chown \-R \-\-from=OLD NEW HOME gives them the new number. If it is killed during \-m, before the account has its new home, the home is at its old place again. An unfinished copy on another file system stays then, for root alone, and can be removed. The original leaves the home at the new place, and the account with the old path.
+If usermod is killed while it gives the files of a home their new numbers, the account has its new ones and the home opens, but some files still have the old ones. chown \-R \-\-from=OLD NEW HOME gives them the new number. If it is killed during \-m, before the account has its new home, the home is at its old place again. An unfinished copy on another file system stays then, for root alone, and can be removed. The next command that changes an account names both places when it finds that copy, or when it cannot give the home its old place again, for example because its file system is not mounted. The original leaves the home at the new place, and the account with the old path.
 .PP
 \-\-selinux\-range of the original is missing, and is refused as an unknown
 option.
