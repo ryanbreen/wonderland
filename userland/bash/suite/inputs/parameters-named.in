@@ -6,3 +6,9 @@ b 'e=; echo ${!e-x}'; b 'z=unset; echo ${!z:-d}'
 f() { echo ${!FUNCN*}; }; f; echo "[${!FUNCN*}]" ${!BASH_VERS*} ${!LINEN*} ${!SECON*}
 a=(1 'b c'); s='x y'; printf '<%s>' "${a[@]@A}"; echo; printf '<%s>' "${s@A}"; echo; set -- 1 '2 3'; printf '<%s>' "${@@A}"; echo
 b 'echo "${x"'; b 'echo ${x"a"'; b 'echo "${x:-a"'
+# Under set -u the length of an element needs the array, and an indirect parameter needs the name.
+b 'set -u; echo ${#nope[0]}'; b 'set -u; declare -a a; echo ${#a[0]}'; b 'set -u; s=x; echo ${#s[0]}'
+b 'set -u; a=(x); echo ${#a[0]} ${#a[3]}; a=(); echo ${#a[0]}'
+b 'set -u; echo ${!1}'; b 'set -u; echo ${!1#x}'; b 'set -u; a=(x); echo ${!a[3]}'; b 'set -u; echo ${!1-word}'
+b 'echo ${!nope[0]}'; b 'echo ${!1?gone}'; b 'z=unset; echo ${!z?gone}'; b 'echo ${!1=word}'
+b 'set -- "${@@A}"; echo $#; set -- "${*@A}"; echo $#'

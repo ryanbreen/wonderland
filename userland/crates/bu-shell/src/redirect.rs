@@ -1,7 +1,7 @@
 //! Redirection, POSIX.1-2024 XCU 2.7. Each change is recorded, so the shell
 //! can undo it after a built-in or compound command.
 use crate::{
-    ast::{Bytes, List, Redirect, Target, Word},
+    ast::{Bytes, List, Part, Redirect, Target, Word},
     builtins::set_reference,
     expand,
     shell::{Flow, Opt, Saved, Shell, Unwind},
@@ -118,10 +118,12 @@ impl Shell {
                 }
                 let number = name.strip_suffix(b"-").unwrap_or(&name);
                 let number = number.iter().all(u8::is_ascii_digit);
-                if !number && *output && redirect.fd.is_none() && self.lenient() {
+                // The sign that moves a descriptor is not in an expansion.
+                let moves = matches!(word.0.last(), Some(Part::Lit(end)) if end.ends_with(b"-"));
+                if !number && *output && fd == 1 && self.bash && !moves {
                     // An older form of `&>`.
                     let target = Target::Both {
-                        word: Word(vec![crate::ast::Part::Quoted(name)]),
+                        word: Word(vec![Part::Quoted(name)]),
                         append: false,
                     };
                     return self.redirect_one(&Redirect {
@@ -136,7 +138,7 @@ impl Shell {
                 {
                     // `n-` moves the descriptor.
                     Some(from) => Ok(self.duplicate_as(fd, from, redirect) && {
-                        let from = std::str::from_utf8(from).ok().and_then(|n| n.parse().ok());
+                        let from = descriptor(from);
                         from.is_none_or(|from| from == fd || self.duplicate(from, b"-"))
                     }),
                     None => Ok(self.duplicate_as(fd, &name, redirect)),
@@ -206,12 +208,12 @@ impl Shell {
 
     /// `{name}>&number` and `{name}>&-`.
     fn duplicate_chosen(&mut self, variable: &[u8], name: &[u8]) -> Flow<bool> {
-        let number = |text: &[u8]| std::str::from_utf8(text).ok().and_then(|n| n.parse().ok());
         if name == b"-" {
             let place = self.place_of(variable)?;
             let value = place.and_then(|place| self.place_value(&place));
             let value = value.unwrap_or_default();
-            let Some(fd) = number(&value) else {
+            // Unlike the word of a redirection, a value can have a sign.
+            let Some(fd) = descriptor(value.strip_prefix(b"+").unwrap_or(&value)) else {
                 self.error_about(variable, "ambiguous redirect");
                 return Ok(false);
             };
@@ -222,8 +224,8 @@ impl Shell {
             return Ok(done);
         }
         let from = name.strip_suffix(b"-").unwrap_or(name);
-        let Some(fd) = number(from) else {
-            self.error_about(name, "ambiguous redirect");
+        let Some(fd) = descriptor(from) else {
+            self.error_about(variable, "ambiguous redirect");
             return Ok(false);
         };
         if let Err(error) = self.unusable(fd) {
@@ -381,7 +383,7 @@ impl Shell {
     /// Do the same for a redirection. Where its word has an expansion, bash
     /// names the word, or a descriptor that is not the usual one.
     fn duplicate_as(&mut self, fd: i32, name: &[u8], redirect: &Redirect) -> bool {
-        let from = std::str::from_utf8(name).ok().and_then(|n| n.parse().ok());
+        let from = descriptor(name);
         // A descriptor to itself changes nothing, not even if it is closed.
         if self.bash && from == Some(fd) {
             return true;
@@ -421,11 +423,7 @@ impl Shell {
             }
             return self.report(fd, saved);
         }
-        let number = std::str::from_utf8(name)
-            .ok()
-            .filter(|s| s.bytes().all(|b| b.is_ascii_digit()))
-            .and_then(|s| s.parse::<i32>().ok());
-        let Some(from) = number else {
+        let Some(from) = descriptor(name) else {
             self.error_about(name, "ambiguous redirect");
             return false;
         };
@@ -502,6 +500,13 @@ fn remote(name: &[u8]) -> Option<(Kind, &[u8], &[u8])> {
     };
     let slash = rest.iter().position(|&b| b == b'/')?;
     Some((kind, &rest[..slash], &rest[slash + 1..]))
+}
+
+/// The number of a descriptor, which has only digits.
+fn descriptor(text: &[u8]) -> Option<i32> {
+    let digits = text.iter().all(u8::is_ascii_digit);
+    let text = std::str::from_utf8(text).ok().filter(|_| digits)?;
+    text.parse().ok()
 }
 
 /// Copy an open descriptor out of the script's way.

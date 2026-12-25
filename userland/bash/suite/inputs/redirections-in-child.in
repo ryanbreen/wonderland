@@ -12,3 +12,11 @@ cat < /dev/null > >(cat); same
 : > >(cat); same
 # wait has the substitutions too.
 echo z > >(sleep .2; cat); wait; echo waited
+# An assignment before a command that is to a name reference hides what this leads to, and neither changes.
+dest=report; declare -n to=dest
+to=records bash -c 'echo "[$to] [$dest]"' > "$dest"; cat report; [ -e records ]; echo "$? $dest ${!to}"
+f() { echo "[$to] [$dest]"; dest=other; }; to=records f > "$dest"; cat report; echo "$dest"
+a=(one two); declare -n to='a[1]'; to=x bash -c 'echo "[$to]"' > "${a[1]}"; cat two; echo "${a[@]}"
+declare -i n=1; n=2+3 bash -c 'echo $n'; echo $n; readonly dest; declare -n to=dest; to=x f; echo $?
+one=1; one=2 export one; one=3 readonly one; declare -p one
+echo x 1>&number; cat number; echo x 8>&+8; echo $?

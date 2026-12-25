@@ -25,3 +25,15 @@ same
 other
 z
 waited
+[] [records]
+1 report dest
+[records] [records]
+report
+[x]
+one two
+2+3
+1
+[report] [report]
+declare -rx one="3"
+x
+1

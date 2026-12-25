@@ -14,3 +14,28 @@ bash: line 1: []=1: bad array subscript
 0
 3
 1
+bash: line 1: [$k]=v: bad array subscript
+bash: line 1: m: bare: must use subscript when assigning associative array
+0
+declare -A m=([ok]="yes" )
+= 0
+0
+declare -A m=([a]="[k]=v" )
+= 0
+bash: line 1: "$k": bad array subscript
+0
+declare -A m=([a]="b" )
+= 0
+bash: line 1: ['']='v': bad array subscript
+bash: line 1: m: '$k': must use subscript when assigning associative array
+bash: line 1: m: '"$k"': must use subscript when assigning associative array
+0
+declare -A m=([ok]="yes" )
+= 0
+[]
+declare -A m=([ok]="yes" )
+= 0
+declare -A m=(["x y"]="v" )
+declare -A m=(["x y"]="w" )
+2
+= 0

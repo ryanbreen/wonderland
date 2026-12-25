@@ -658,19 +658,36 @@ impl Shell {
             }
         }
         let value = match &param.name {
-            Name::Special(b'@' | b'*') => Some(self.parameters.join(&b' ')),
+            Name::Special(b'@' | b'*') => {
+                let list = &self.parameters;
+                (!list.is_empty()).then(|| list.join(&b' '))
+            }
             name => self.parameter(name)?,
         };
         let Some(value) = value else {
-            // The name can be missing in an element, which gives nothing.
-            if matches!(param.name, Name::Element(..) | Name::Positional(_)) {
-                if matches!(param.op, Op::Test { .. }) {
-                    return self.operate(param, &Name::Var(Vec::new()), flags, out);
-                }
-                return Ok(Produced::Something);
+            let mut text = spelled(&param.name);
+            // Nothing can be where the name would be, but only in a variable
+            // that there is.
+            let known = match &param.name {
+                Name::Var(_) => false,
+                Name::Element(name, _) => self.with_variable(name, |_| ()).is_some(),
+                name => matches!(name, Name::Positional(_) | Name::Special(_)),
+            };
+            if known {
+                text.insert(0, b'!');
             }
-            self.error_about(&spelled(&param.name), "invalid indirect expansion");
-            return Err(self.abort());
+            if !known || matches!(param.op, Op::Test { action: b'=', .. }) {
+                self.error_about(&text, "invalid indirect expansion");
+                return Err(self.abort());
+            }
+            if matches!(param.op, Op::Test { .. }) {
+                return self.operate(param, &Name::Var(Vec::new()), flags, out);
+            }
+            if self.option(Opt::NoUnset) {
+                self.error_about(&text, "unbound variable");
+                return Err(self.fail_expansion());
+            }
+            return Ok(Produced::Something);
         };
         let Some(name) = self.named(&value)? else {
             self.error_about(&value, "invalid variable name");
@@ -759,12 +776,15 @@ impl Shell {
         let op = &param.op;
         let quoted = flags & QUOTED != 0;
         let result = if quoted { QUOTED } else { SPLIT };
-        if let (Op::Length, Name::Elements(name, _)) = (op, name) {
-            let has = self.with_variable(name, |v| v.is_array() && !v.bare);
+        if let (Op::Length, Name::Elements(own, _) | Name::Element(own, _)) = (op, name) {
+            // An element can be missing, but not the whole array.
+            let has = self.with_variable(own, |v| v.is_array() && !v.bare);
             if self.option(Opt::NoUnset) && has != Some(true) {
-                self.error_about(name, "unbound variable");
+                self.error_about(own, "unbound variable");
                 return Err(self.abort());
             }
+        }
+        if let (Op::Length, Name::Elements(name, _)) = (op, name) {
             let count = self.element_count(name).to_string();
             out.text.extend(count.as_bytes(), result);
             return Ok(Produced::Something);
@@ -822,7 +842,11 @@ impl Shell {
                             b"parameter not set".to_vec()
                         };
                     }
-                    self.error(&[&spelled(name)[..], b": ", &message].concat());
+                    let mut text = spelled(&param.name);
+                    if param.indirect {
+                        text.insert(0, b'!');
+                    }
+                    self.error(&[&text[..], b": ", &message].concat());
                     return Err(self.fail_expansion());
                 }
                 _ => {}
@@ -832,7 +856,11 @@ impl Shell {
             Values::One(value) => {
                 // Neither has a length without an error in the original.
                 let counted = matches!(op, Op::Length)
-                    && matches!(name, Name::Element(..) | Name::Special(_));
+                    && match name {
+                        Name::Element(..) | Name::Special(_) => true,
+                        Name::Var(name) if self.is_reference(name) => self.follow(name).1.is_some(),
+                        _ => false,
+                    };
                 let excused = counted || matches!(op, Op::Test { .. });
                 if value.is_none() && self.option(Opt::NoUnset) && !excused {
                     let mut text = spelled(&param.name);
@@ -1190,6 +1218,7 @@ impl Shell {
             _ => None,
         };
         match (letter, array) {
+            (b'A', None) if list.is_empty() => Ok(list),
             (b'A', None) => {
                 let words = list.iter().map(|value| quote::always(value, charset));
                 let words: Vec<_> = words.collect();

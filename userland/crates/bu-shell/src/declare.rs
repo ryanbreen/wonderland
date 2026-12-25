@@ -406,6 +406,9 @@ fn apply(shell: &mut Shell, wanted: &Wanted, word: &[u8]) -> Flow<bool> {
     if name.is_empty() {
         return Ok(false);
     }
+    if (wanted.has(b'x') || wanted.has(b'r')) && !wanted.local && !wanted.has(b'g') {
+        shell.keep_value(name)?;
+    }
     let old = shell.variables.get(name);
     let own = old.is_some_and(|v| v.own.is_some());
     let changes = !matches!(operand.value, Given::Nothing) || wanted.drops(b'r');
@@ -443,7 +446,7 @@ fn apply(shell: &mut Shell, wanted: &Wanted, word: &[u8]) -> Flow<bool> {
         let array = kind.is_some_and(|(array, _)| array);
         if operand.subscript.is_none() && (array || wanted.has(b'a') || wanted.has(b'A')) {
             let map = wanted.has(b'A') || kind == Some((true, true));
-            operand.value = compound(shell, operand.value, map)?;
+            operand.value = compound(shell, &name, operand.value, map)?;
         }
     }
     let variable = shell.variable(&name);
@@ -551,7 +554,7 @@ fn refers(shell: &mut Shell, wanted: &Wanted, operand: &Operand) -> bool {
 
 /// The elements of text such as `(1 2)`, which `declare -a` reads like the
 /// source of an array. A command in it does not run.
-fn compound(shell: &mut Shell, value: Given, map: bool) -> Flow<Given> {
+fn compound(shell: &mut Shell, name: &[u8], value: Given, map: bool) -> Flow<Given> {
     let Given::Text(text) = value else {
         return Ok(value);
     };
@@ -572,7 +575,7 @@ fn compound(shell: &mut Shell, value: Given, map: bool) -> Flow<Given> {
     let alone = simple.words.is_empty() && simple.assignments.len() == 1;
     match simple.assignments.pop().filter(|_| alone).map(|a| a.value) {
         Some(Assigned::Array { elements, .. }) if !crate::variables::any_runs(&elements) => {
-            shell.members(&elements, map).map(Given::List)
+            shell.members(name, &elements, map).map(Given::List)
         }
         _ => Ok(Given::Text(text)),
     }
@@ -777,6 +780,24 @@ impl Shell {
             self.notice(name);
         }
         true
+    }
+
+    /// Give a variable the value that an assignment before a command has for
+    /// it, as in `x=1 readonly x`. It stays after the command, and exported.
+    fn keep_value(&mut self, name: &[u8]) -> Flow {
+        let mut assigned = self.temporary.iter_mut().rev();
+        let entry = assigned.find(|entry| matches!(entry, Some((known, _)) if known == name));
+        let changes = |(_, before): &mut (_, Option<Variable>)| {
+            !before.as_ref().is_some_and(|before| before.readonly)
+        };
+        let Some((name, before)) = entry.and_then(|entry| entry.take_if(changes)) else {
+            return Ok(());
+        };
+        let text = self.variables.get(&name).and_then(Variable::text).cloned();
+        self.variables
+            .insert(name.clone(), before.unwrap_or_default());
+        self.variable(&name).export = true;
+        text.map_or(Ok(()), |text| self.assign(&name, text))
     }
 
     /// Where the variable is that is outside every function, if a local one

@@ -16,7 +16,7 @@ use crate::{
     shell::{write_all, Call, Flow, Frame, Function, Hidden, Opt, Shell, Unwind, Variable},
     toggles::Toggle,
     traps::{Session, DEBUG, ERR},
-    variables::Item as Member,
+    variables::{Item as Member, Place, BAD_SUBSCRIPT, NEEDS_SUBSCRIPT},
 };
 use bu_diag::{file_error, CANNOT_EXECUTE, FAILURE, NOT_FOUND, TROUBLE};
 use bu_sys::{
@@ -48,6 +48,31 @@ pub enum Found {
     /// A file exists but cannot be run.
     Denied(Bytes),
     Nothing,
+}
+
+/// The assignments before a command, each with the variable that it is to.
+struct Before<'a> {
+    all: Vec<(Bytes, &'a Assignment)>,
+    /// Whether they stay after the command.
+    lasts: bool,
+}
+
+/// `[key]=value` or `[key]+=value`.
+fn assigned_element(key: &[u8], append: bool, value: &[u8]) -> Bytes {
+    let sign: &[u8] = if append { b"]+=" } else { b"]=" };
+    [b"[", key, sign, value].concat()
+}
+
+/// About how an element was written, for a message.
+fn written_element(element: &Element) -> Bytes {
+    match element {
+        Element::Word(word) => written_all(&word.0),
+        Element::Keyed {
+            subscript,
+            append,
+            value,
+        } => assigned_element(&written_all(subscript), *append, &written_all(&value.0)),
+    }
 }
 
 /// Whether all of a list is the name of a job, as in `%1 &`.
@@ -1336,8 +1361,20 @@ impl Shell {
             }
             Assigned::Array { elements, .. } => {
                 let maps = |word: &Bytes| word.starts_with(b"-") && word.contains(&b'A');
-                let map = words.iter().any(maps) || self.is_map(&assignment.name);
-                let items = self.members(elements, map)?;
+                let given = words.iter().any(maps);
+                let map = given || self.is_map(&assignment.name);
+                let keyed = matches!(elements.first(), Some(Element::Keyed { .. }));
+                let mut items = Vec::new();
+                for element in elements {
+                    match element {
+                        // Only with `-A` is this known before the expansions.
+                        Element::Word(_) if given && keyed => {
+                            items.push(Member::word(written_element(element)));
+                        }
+                        _ if given && !keyed => items.push(self.word_of(element)?),
+                        _ => self.member(element, &mut items)?,
+                    }
+                }
                 if self.option(Opt::XTrace) {
                     let sign: &[u8] = if assignment.append { b"+=" } else { b"=" };
                     let values = items.iter().map(|item| match &item.subscript {
@@ -1351,6 +1388,9 @@ impl Shell {
                     let values = values.collect::<Vec<_>>().join(&b' ');
                     self.trace(&[&word[..], sign, b"(", &values, b")"].concat())?;
                 }
+                if map {
+                    items = self.keyed_members(&assignment.name, items);
+                }
                 let sign = if assignment.append { "+" } else { "" };
                 word.extend(format!("\0{sign}{}", self.compounds.len()).bytes());
                 self.compounds.push(items);
@@ -1359,25 +1399,45 @@ impl Shell {
         Ok(word)
     }
 
-    /// Expand the elements of an array.
-    pub fn members(&mut self, elements: &[Element], map: bool) -> Flow<Vec<Member>> {
+    /// Expand the elements for the array of a name, which is associative if
+    /// `map` says so.
+    pub fn members(&mut self, name: &[u8], elements: &[Element], map: bool) -> Flow<Vec<Member>> {
         let mut items = Vec::new();
-        let mut fields = Vec::new();
+        if !map {
+            for element in elements {
+                self.member(element, &mut items)?;
+            }
+            return Ok(items);
+        }
+        if let Some(Element::Word(_)) = elements.first() {
+            // The first element decides that these are keys and values in turn.
+            for pair in elements.chunks(2) {
+                let key = self.word_of(&pair[0])?;
+                if key.value.is_empty() {
+                    self.error_about(&written_element(&pair[0]), BAD_SUBSCRIPT);
+                    continue;
+                }
+                items.push(key);
+                if let Some(value) = pair.get(1) {
+                    items.push(self.word_of(value)?);
+                }
+            }
+            return Ok(items);
+        }
         for element in elements {
             match element {
-                Element::Word(word) if map => fields.push(self.expand_text(word)?),
-                Element::Word(word) => self.expand_fields(word, &mut fields)?,
+                Element::Word(_) => {
+                    let subject = [name, b": ", &written_element(element)].concat();
+                    self.error_about(&subject, NEEDS_SUBSCRIPT);
+                }
                 Element::Keyed {
                     subscript,
                     append,
                     value,
                 } => {
                     let key = self.expand_subscript(subscript)?;
-                    if map && self.bash && key.is_empty() {
-                        let key = written_all(subscript);
-                        let sign: &[u8] = if *append { b"]+=" } else { b"]=" };
-                        let subject = [b"[", &key[..], sign, &written_all(&value.0)].concat();
-                        self.error_about(&subject, "bad array subscript");
+                    if key.is_empty() {
+                        self.error_about(&written_element(element), BAD_SUBSCRIPT);
                         continue;
                     }
                     items.push(Member {
@@ -1387,18 +1447,85 @@ impl Shell {
                     });
                 }
             }
-            items.extend(fields.drain(..).map(|value| Member {
-                subscript: None,
-                append: false,
-                value,
-            }));
         }
         Ok(items)
     }
 
+    /// Expand an element, which can make several.
+    fn member(&mut self, element: &Element, items: &mut Vec<Member>) -> Flow {
+        match element {
+            Element::Word(word) => {
+                let mut fields = Vec::new();
+                self.expand_fields(word, &mut fields)?;
+                items.extend(fields.into_iter().map(Member::word));
+            }
+            Element::Keyed {
+                subscript,
+                append,
+                value,
+            } => items.push(Member {
+                subscript: Some(self.expand_subscript(subscript)?),
+                append: *append,
+                value: self.expand_text(value)?,
+            }),
+        }
+        Ok(())
+    }
+
+    /// Expand an element that is a key or a value by its place. There a
+    /// subscript is only text.
+    fn word_of(&mut self, element: &Element) -> Flow<Member> {
+        Ok(match element {
+            Element::Word(word) => Member::word(self.expand_text(word)?),
+            Element::Keyed {
+                subscript,
+                append,
+                value,
+            } => Member::word(assigned_element(
+                &self.expand_subscript(subscript)?,
+                *append,
+                &self.expand_text(value)?,
+            )),
+        })
+    }
+
+    /// The elements of `declare` that an associative array can have. It
+    /// expands them all first, and its messages show the results.
+    fn keyed_members(&mut self, name: &[u8], items: Vec<Member>) -> Vec<Member> {
+        let mut kept = Vec::new();
+        if items.first().is_some_and(|item| item.subscript.is_none()) {
+            let mut words = items.into_iter().map(|item| match item.subscript {
+                Some(key) => Member::word(assigned_element(&key, item.append, &item.value)),
+                None => item,
+            });
+            while let Some(key) = words.next() {
+                let value = words.next();
+                if key.value.is_empty() {
+                    self.error_about(b"''", BAD_SUBSCRIPT);
+                    continue;
+                }
+                kept.push(key);
+                kept.extend(value);
+            }
+            return kept;
+        }
+        for item in items {
+            let value = quote::single(&item.value);
+            match &item.subscript {
+                Some(key) if key.is_empty() => {
+                    let subject = assigned_element(b"''", item.append, &value);
+                    self.error_about(&subject, BAD_SUBSCRIPT);
+                }
+                Some(_) => kept.push(item),
+                None => self.error_about(&[name, b": ", &value].concat(), NEEDS_SUBSCRIPT),
+            }
+        }
+        kept
+    }
+
     fn assign_all(&mut self, assignments: &[Assignment]) -> Flow {
         for assignment in assignments {
-            self.assign_one(assignment, false)?;
+            self.assign_one(assignment)?;
         }
         Ok(())
     }
@@ -1406,8 +1533,8 @@ impl Shell {
     /// The assignments before a command. In bash, one to a read-only variable
     /// is only an error to report. Under POSIX rules it ends the line, or the
     /// script if the command is a special built-in.
-    fn assign_for(&mut self, assignments: &[Assignment], special: bool) -> Flow {
-        for assignment in assignments {
+    fn assign_for(&mut self, assignments: &Before, special: bool) -> Flow {
+        for (name, assignment) in &assignments.all {
             if let (true, Some(subscript)) = (self.bash, &assignment.subscript) {
                 let subscript = written_all(subscript);
                 let name = [b"`", &assignment.name[..], b"[", &subscript, b"]'"].concat();
@@ -1415,9 +1542,14 @@ impl Shell {
                 continue;
             }
             let status = self.status;
-            let result = self.assign_one(assignment, true);
+            let result = match &assignment.value {
+                Assigned::Word(value) if !assignments.lasts => {
+                    self.assign_hiding(name, assignment, value)
+                }
+                _ => self.assign_one(assignment),
+            };
             let ends = matches!(result, Ok(()) | Err(Unwind::Exit));
-            let variable = self.variables.get(&assignment.name);
+            let variable = self.variables.get(name);
             if ends || !self.bash || !variable.is_some_and(|v| v.readonly) {
                 result?;
             } else if self.lenient() {
@@ -1433,9 +1565,41 @@ impl Shell {
         Ok(())
     }
 
-    /// One before a command is traced once it is made, so that a
-    /// `BASH_XTRACEFD` there counts for itself.
-    fn assign_one(&mut self, assignment: &Assignment, for_command: bool) -> Flow {
+    /// Give a command a variable of its own, which hides the one that `name`
+    /// has and none of the attributes of that one. It is traced once it is
+    /// made, so that a `BASH_XTRACEFD` there counts for itself.
+    fn assign_hiding(&mut self, name: &Bytes, assignment: &Assignment, value: &Word) -> Flow {
+        let trace = self.option(Opt::XTrace);
+        let append = assignment.append;
+        let value = self.expand_text(value)?;
+        let text = trace.then(|| {
+            let sign: &[u8] = if append { b"+=" } else { b"=" };
+            [&assignment.name[..], sign, &self.assigned(&value)].concat()
+        });
+        let hidden = self.variables.get(name);
+        if hidden.is_some_and(|hidden| hidden.readonly) {
+            self.error_about(&assignment.name, "readonly variable");
+            return Err(self.abort());
+        }
+        let fresh = hidden.is_some_and(|hidden| hidden.own.is_none() && !hidden.is_plain());
+        if fresh && !append {
+            self.variables.insert(name.clone(), Variable::default());
+        }
+        let place = Place {
+            name: name.clone(),
+            key: None,
+        };
+        self.put(&place, value, append)?;
+        if fresh && append {
+            // What it adds to is the old value, with its attributes.
+            let text = self.variables.get(name).and_then(Variable::text).cloned();
+            let own = Variable::new(text.unwrap_or_default());
+            self.variables.insert(name.clone(), own);
+        }
+        text.map_or(Ok(()), |text| self.trace(&text))
+    }
+
+    fn assign_one(&mut self, assignment: &Assignment) -> Flow {
         let trace = self.option(Opt::XTrace);
         let sign: &[u8] = if assignment.append { b"+=" } else { b"=" };
         match (&assignment.value, &assignment.subscript) {
@@ -1446,25 +1610,19 @@ impl Shell {
                     return Err(self.abort());
                 }
                 let name = self.follow(&assignment.name).0;
-                let items = self.members(elements, self.is_map(&name))?;
                 if trace {
                     self.trace(&[&assignment.name[..], sign, source].concat())?;
                 }
+                let items = self.members(&name, elements, self.is_map(&name))?;
                 self.put_array(&name, items, assignment.append)
             }
             (Assigned::Word(value), None) if !assignment.append => {
                 let value = self.expand_text(value)?;
-                let text = trace
-                    .then(|| [&assignment.name[..], b"=", &self.assigned(&value)].concat())
-                    .unwrap_or_default();
-                if trace && !for_command {
+                if trace {
+                    let text = [&assignment.name[..], b"=", &self.assigned(&value)].concat();
                     self.trace(&text)?;
                 }
-                self.assign(&assignment.name, value)?;
-                if trace && for_command {
-                    self.trace(&text)?;
-                }
-                Ok(())
+                self.assign(&assignment.name, value)
             }
             (Assigned::Word(value), subscript) => {
                 let key = match subscript {
@@ -1554,12 +1712,16 @@ impl Shell {
             return if special { Err(Unwind::Abort) } else { Ok(()) };
         }
         let own = self.temporary.len();
+        let assignments = Before {
+            all: self.name_assigned(assignments),
+            lasts: special,
+        };
         if !special {
-            self.keep_assigned(assignments);
+            self.keep_assigned(&assignments);
         }
         let builtin = matches!(run, Run::Builtin(_));
         let in_builtin = std::mem::replace(&mut self.in_builtin, builtin);
-        let result = self.run_with(&words, assignments, scope, run, later, tail);
+        let result = self.run_with(&words, &assignments, scope, run, later, tail);
         self.in_builtin = in_builtin;
         // For `command exec` the redirections belong to `command`.
         if lookup == Lookup::All && std::mem::take(&mut self.keeps_redirects) {
@@ -1571,13 +1733,29 @@ impl Shell {
         result
     }
 
+    /// The variables that the assignments before a command are to. For a name
+    /// reference it is the one that this leads to, or the reference itself if
+    /// that is an element or nothing yet.
+    fn name_assigned<'a>(&self, assignments: &'a [Assignment]) -> Vec<(Bytes, &'a Assignment)> {
+        let named = assignments.iter().map(|assignment| {
+            let mut name = assignment.name.clone();
+            if self.is_reference(&name) {
+                let (target, subscript) = self.follow(&name);
+                if subscript.is_none() && is_name(&target) {
+                    name = target;
+                }
+            }
+            (name, assignment)
+        });
+        named.collect()
+    }
+
     /// Remember the variables that the assignments before a command hide.
     #[inline(never)]
-    fn keep_assigned(&mut self, assignments: &[Assignment]) {
-        for assignment in assignments {
-            let name = assignment.name.clone();
-            let variable = self.variables.get(&name).cloned();
-            self.temporary.push(Some((name, variable)));
+    fn keep_assigned(&mut self, assignments: &Before) {
+        for (name, _) in &assignments.all {
+            let variable = self.variables.get(name).cloned();
+            self.temporary.push(Some((name.clone(), variable)));
         }
     }
 
@@ -1606,14 +1784,15 @@ impl Shell {
     fn run_with(
         &mut self,
         words: &[Bytes],
-        assignments: &[Assignment],
+        assignments: &Before,
         scope: usize,
         run: Run,
         later: &[Redirect],
         tail: bool,
     ) -> Flow {
         let posix = self.option(Opt::Posix);
-        if !assignments.is_empty() {
+        let assigned = assignments.all.len();
+        if assigned > 0 {
             let outer = self.trace_scope.replace(scope);
             let special = matches!(run, Run::Builtin(builtin) if builtin.special);
             self.for_program = matches!(run, Run::File);
@@ -1623,19 +1802,18 @@ impl Shell {
             self.trace_scope = outer;
             result?;
         }
-        for assignment in assignments {
-            let variable = self.variable(&assignment.name);
+        for (name, _) in &assignments.all {
+            let variable = self.variable(name);
             variable.export |= !variable.readonly;
         }
         match run {
             Run::Function(function) => {
-                let given = assignments.iter().map(|a| a.name.clone()).collect();
+                let given = assignments.all.iter().map(|(name, _)| name.clone());
+                let given = given.collect();
                 self.call(&function, words.to_vec(), given)
             }
-            Run::Builtin(builtin) => {
-                self.run_builtin(builtin, words, !assignments.is_empty(), posix)
-            }
-            Run::File => self.run_program(words, assignments, scope, later, posix, tail),
+            Run::Builtin(builtin) => self.run_builtin(builtin, words, assigned > 0, posix),
+            Run::File => self.run_program(words, assigned, scope, later, posix, tail),
         }
     }
 
@@ -1679,7 +1857,7 @@ impl Shell {
     fn run_program(
         &mut self,
         words: &[Bytes],
-        assignments: &[Assignment],
+        assigned: usize,
         scope: usize,
         later: &[Redirect],
         posix: bool,
@@ -1705,7 +1883,7 @@ impl Shell {
             }
         }
         let outer = self.trace_scope.replace(scope);
-        let result = self.external(words, assignments.len(), later, found, tail);
+        let result = self.external(words, assigned, later, found, tail);
         self.trace_scope = outer;
         result
     }
@@ -1929,6 +2107,8 @@ impl Shell {
             let handler = handler.filter(|_| shell.bash && matches!(found, Found::Nothing));
             if let Some(handler) = handler.cloned() {
                 let words = [&[b"command_not_found_handle".to_vec()], words].concat();
+                // It runs in the place of the program.
+                shell.traps.enter(Session::default());
                 return shell.call(&handler, words, Vec::new());
             }
             shell.execute(words, found)
@@ -2111,6 +2291,10 @@ impl Shell {
         }
         shell.foreign = std::mem::take(&mut self.foreign);
         shell.set_startup_variables();
+        shell.traps.enter(Session {
+            own: self.bash,
+            ..Session::default()
+        });
         self.close_own();
         shell.scripts.push(script);
         // Like any command, the file took the place of the process.

@@ -243,7 +243,7 @@
     {"id": "ulimit-all", "source": "gnu", "argv": []},
     {"id": "ulimit-empty", "argv": [], "source": "gnu"},
     {"id": "redirections-in-child", "argv": [], "source": "gnu"},
-    {"id": "signals-in-substitutions", "argv": [], "source": "gnu"},
+    {"id": "signals-in-substitutions", "argv": [], "source": "gnu", "fixture": "starts"},
     {"id": "start-environment", "argv": [], "source": "gnu"},
     {"id": "coprocess-owner", "argv": [], "source": "gnu"},
     {"id": "parameters-named", "argv": [], "source": "gnu"},

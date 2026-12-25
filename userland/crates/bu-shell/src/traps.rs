@@ -442,9 +442,11 @@ impl Traps {
     }
 
     /// Begin a subshell that this process runs in its own place. It has no
-    /// actions to reset then, only signals that it ignores.
+    /// actions to reset then, only signals that it ignores. Those that only
+    /// the shell itself withstands end it.
     pub fn nest(&mut self) {
         self.inherited = Some(self.actions.clone());
+        self.enter(Session::default());
     }
 
     fn find_pseudo(&mut self) {

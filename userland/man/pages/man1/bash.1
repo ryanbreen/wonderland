@@ -1139,6 +1139,11 @@ What a function does to NAME after
 reaches the variable outside, also where that is a reference to another one. The original
 then reads the name of the other one, and can lose a value that is assigned.
 .IP \(bu 2
+While a variable is assigned for one command,
+.B unset
+in that command leaves no value, where the original brings back the one from before. An array
+there is empty, where the original gives the command the text of its elements.
+.IP \(bu 2
 Text that names a subscript, as in
 .BR "read 'a[$(date)]'"
 or in the value of a name reference, does not run commands, and is an error.

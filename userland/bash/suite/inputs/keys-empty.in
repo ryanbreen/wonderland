@@ -7,3 +7,10 @@ b() { bash -c "$1" 2>&1; echo "= $?"; }
 b 'echo $((08 + 1))'; b 'echo $((1 + 2#3 * 4))'; b 'x=1a; echo $((x + 1))'; b 'echo $((3x + 1))'
 b 'declare -A m; m=([]=1)'
 printf '%d\n' 1 x 3; echo $?
+# The first element decides what the others are, even if its own key is empty.
+b 'declare -A m; k=; m=([$k]=v bare [ok]=yes); echo $?; declare -p m'
+b 'declare -A m; m=(a [k]=v); echo $?; declare -p m'
+b 'declare -A m; k=; m=("$k" v a b); echo $?; declare -p m'
+b 'k="x y"; declare -A m=([]=v $k "$k" [ok]=yes); echo $?; declare -p m'
+b 'exec 2>/dev/null; declare -A m; m=([ok]=yes ${x:=ran}); echo "[$x]"; declare -p m'
+b 'k="x y"; declare -A m=($k v); declare -p m; declare m=("$k" w); declare -p m; declare m=($k v z); echo ${#m[@]}'
