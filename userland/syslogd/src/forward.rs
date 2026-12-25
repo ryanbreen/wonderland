@@ -3,7 +3,7 @@
 use std::{
     collections::VecDeque,
     io,
-    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs, UdpSocket},
+    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket},
     sync::mpsc::{sync_channel, Receiver, RecvTimeoutError, SyncSender, TrySendError},
     thread::{Builder, JoinHandle},
     time::{Duration, Instant},
@@ -38,11 +38,10 @@ fn say(name: &[u8], what: &str) {
 /// The host's address, IPv4 first as the usual one for this service, and a socket
 /// of the same family.
 fn open(name: &[u8]) -> io::Result<Target> {
-    let name = std::str::from_utf8(name)
-        .ok()
-        .filter(|n| !n.is_empty())
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "invalid host name"))?;
-    let found: Vec<_> = (name, PORT).to_socket_addrs()?.collect();
+    if name.is_empty() {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid host name"));
+    }
+    let found = bu_inet::endpoints(name, PORT)?;
     let mut last = io::Error::new(io::ErrorKind::NotFound, "no address for the host");
     for wanted in [true, false] {
         for address in found.iter().filter(|a| a.is_ipv4() == wanted) {

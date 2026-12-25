@@ -1452,6 +1452,9 @@ IPv4 address can have fewer than four numbers, which can be octal or hexadecimal
 0x7f000001 are 127.0.0.1. The request, a proxy, and
 .B \-w
 get the usual form.
+.PP
+A name comes from /etc/hosts, or from the name servers in /etc/resolv.conf, by the rules of resolv.conf(5). Built as a static program for Linux, as with
+the musl targets, the command reads neither nsswitch.conf(5) nor gai.conf(5), so no other service gives it a name.
 .SH FILES OF THIS COMPUTER
 .TP
 .B file:///PATH, file://localhost/PATH, file://127.0.0.1/PATH, file:/PATH

@@ -384,7 +384,7 @@ impl Place {
 /// The canonical name of a host, and its addresses.
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))]
 fn resolve(host: &str, _: &str, _: Instant) -> io::Result<(Vec<u8>, Vec<IpAddr>)> {
-    bu_sys::resolve_host(host.as_bytes())
+    bu_inet::host(host.as_bytes())
 }
 /// The same where the system tells only addresses. The name is then the first one of the line
 /// in /etc/hosts that has the host, or the one at the end of the aliases that DNS gives for

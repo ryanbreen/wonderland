@@ -365,7 +365,8 @@ pub fn names(name: &[u8], ndots: usize, search: &[Vec<u8>]) -> Result<Vec<Name>,
     let whole = wire::name(name, &[0]).map_err(legal)?;
     let mut names = Vec::new();
     if few_dots(name, ndots) && !absolute(name) {
-        for origin in search {
+        // BIND takes 8 of them.
+        for origin in search.iter().take(8) {
             let origin = wire::name(origin, &[0]).map_err(legal)?;
             let wire = wire::name(name, &origin).map_err(legal)?;
             let text = wire::undotted(&wire::name_text(&wire)).to_owned();

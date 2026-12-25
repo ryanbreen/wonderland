@@ -258,7 +258,7 @@ impl Default for Session {
             v4: false,
             v6: false,
             micros: false,
-            timeout: Duration::from_secs(5),
+            timeout: Duration::from_secs(bu_dns::Resolver::load(53).timeout.unwrap_or(5).max(1)),
             ndots: None,
             search: false,
             domain: None,

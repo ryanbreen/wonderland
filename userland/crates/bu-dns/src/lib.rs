@@ -9,6 +9,7 @@ pub mod talk;
 pub mod text;
 pub mod wire;
 
+pub use bu_inet::Resolver;
 use std::{
     io,
     net::{IpAddr, SocketAddr},
@@ -115,15 +116,17 @@ pub struct Client {
     pub edns: bool,
 }
 impl Client {
+    /// Ask the servers in turn, each of them `attempts` times.
     pub fn ask_servers(
         &mut self,
+        attempts: u32,
         servers: &[SocketAddr],
         name: &[u8],
         ty: u16,
         rd: bool,
     ) -> Result<Message> {
         let mut last = io::Error::other("no delegation");
-        for _ in 0..3 {
+        for _ in 0..attempts {
             for &server in servers {
                 self.server = server;
                 match self.ask(name, ty, rd) {
@@ -193,49 +196,4 @@ pub fn find_name(ip: IpAddr, timeout: Duration) -> Result<Option<Vec<u8>>> {
         }
     };
     Ok(name.filter(|name| !name.is_empty() && name.iter().all(u8::is_ascii_graphic)))
-}
-#[derive(Default)]
-pub struct Resolver {
-    pub servers: Vec<SocketAddr>,
-    pub search: Vec<Vec<u8>>,
-    /// How many dots let a name do without the search list.
-    pub ndots: Option<usize>,
-    /// How many seconds to wait for a reply.
-    pub timeout: Option<u64>,
-}
-impl Resolver {
-    pub fn load(port: u16) -> Self {
-        let mut r = Self::default();
-        for path in ["/etc/resolv.conf", "/proc/net/pnp"] {
-            if let Ok(data) = bu_inet::config(path) {
-                for line in data.split(|b| *b == 10) {
-                    let mut f = bu_inet::fields(line);
-                    match f.next() {
-                        Some(b"nameserver") if r.servers.len() < 3 => {
-                            r.servers
-                                .extend(f.next().and_then(|a| bu_inet::numeric(a, port)));
-                        }
-                        Some(b"search" | b"domain") => {
-                            r.search = f.take(6).map(Vec::from).collect()
-                        }
-                        Some(b"options") => {
-                            for word in f {
-                                let word = String::from_utf8_lossy(word);
-                                match word.split_once(':') {
-                                    Some(("ndots", n)) => r.ndots = n.parse().ok(),
-                                    Some(("timeout", n)) => r.timeout = n.parse().ok(),
-                                    _ => {}
-                                }
-                            }
-                        }
-                        _ => {}
-                    }
-                }
-            }
-            if !r.servers.is_empty() {
-                break;
-            }
-        }
-        r
-    }
 }
