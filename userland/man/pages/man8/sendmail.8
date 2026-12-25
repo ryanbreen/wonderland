@@ -148,8 +148,9 @@ another address of it by then gets no second copy.
 .PP
 A mail server on this host uses its own aliases. When it puts a recipient off and does not
 answer later, the aliases here also tell who has the message from the recipients that it
-took, and those get no second copy. While one of these aliases cannot be read, the others
-wait. When the server answers again, it gets the recipient, and may send a member of two
+took, as they were at that time, and those get no second copy. If one of these aliases
+could not be read then, it counts as it is later, and the others wait until it can be
+read. When the server answers again, it gets the recipient, and may send a member of two
 aliases a copy for each.
 .SH MAILBOXES
 A message is added to /var/mail/NAME in the mbox format, with >From for a line that starts

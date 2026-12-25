@@ -34,9 +34,11 @@ const ROOM: usize = 16 << 10;
 pub struct Had {
     /// The addresses that it was sent to after the aliases.
     pub ours: Vec<Vec<u8>>,
-    /// The recipients that a mail server of this host took. It has gone through the
-    /// aliases for them, so each stands for all that its alias leads to.
+    /// The recipients that a mail server of this host took while it was not known whom
+    /// their aliases led to. Each stands for all that its alias leads to now.
     pub server: Vec<Vec<u8>>,
+    /// Whom the aliases of the others that it took led to then.
+    pub led: Vec<Vec<u8>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -104,6 +106,9 @@ impl Envelope {
         for address in &self.had.server {
             line(b'B', address);
         }
+        for address in &self.had.led {
+            line(b'C', address);
+        }
         if let Some(notify) = &self.notify {
             line(b'N', notify.as_bytes());
         }
@@ -161,6 +166,7 @@ impl Envelope {
                 }
                 b'A' => envelope.had.ours.push(value.to_vec()),
                 b'B' => envelope.had.server.push(value.to_vec()),
+                b'C' => envelope.had.led.push(value.to_vec()),
                 b'N' => envelope.notify = Some(string(value)),
                 b'H' => envelope.headers = Some(value == b"1"),
                 b'V' => envelope.key = value.to_vec(),
@@ -407,6 +413,7 @@ mod tests {
             had: Had {
                 ours: vec![b"three@c".to_vec()],
                 server: vec![b"four".to_vec()],
+                led: vec![b"five@c".to_vec()],
             },
             notify: Some("NEVER".into()),
             headers: Some(true),

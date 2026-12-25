@@ -191,9 +191,13 @@ impl Site {
             passed.pop();
             return Ok(());
         }
-        let place = match mailbox(&name) {
-            Some(account) => Ok(Place::Mailbox(account)),
-            None => Err(Reply::ours(550, "5.1.1 User unknown")),
+        // Alice and alice are one person when they lead to one account.
+        let (name, place) = match mailbox(&name) {
+            Some(account) => {
+                let name = [&account[..], &name[account.len()..]].concat();
+                (name, Ok(Place::Mailbox(account)))
+            }
+            None => (name, Err(Reply::ours(550, "5.1.1 User unknown"))),
         };
         add(found, Recipient::new(self.qualify(&name), true), place);
         Ok(())
@@ -289,6 +293,12 @@ fn list(path: &Path) -> io::Result<Vec<u8>> {
         return wrong("larger than 1 MiB");
     }
     Ok(text)
+}
+
+/// Who gets the message at this place. /dev/null is nobody, though it goes by the name of
+/// the alias that leads there, which can be that of a mailbox too.
+pub fn person((to, place): &(Recipient, Result<Place, Reply>)) -> Option<&Vec<u8>> {
+    matches!(place, Ok(Place::Mailbox(_) | Place::Away)).then_some(&to.address)
 }
 
 fn add(found: &mut Found, recipient: Recipient, place: Result<Place, Reply>) {
@@ -557,6 +567,19 @@ mod tests {
                 (String::from_utf8(r.address).unwrap(), place)
             })
             .collect()
+    }
+
+    /// macOS takes ROOT for the name of an account too.
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn one_account_is_one_person() {
+        let site = site("all: ROOT, root, Root+List\n");
+        let boxes = [
+            ("root@here.example", "box root"),
+            ("root+List@here.example", "box root"),
+        ];
+        let boxes = boxes.map(|(a, b)| (a.to_string(), b.to_string()));
+        assert_eq!(resolve(&site, "all"), boxes);
     }
 
     /// Nobody of the alias gets the message, and all of it is tried again.

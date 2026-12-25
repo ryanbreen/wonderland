@@ -315,6 +315,57 @@ fn nobody_gets_a_second_copy_when_the_mail_server_goes_away() {
     assert_eq!(post.waiting(), 0);
 }
 
+/// The aliases change after the mail server of this host took a part of the message.
+#[test]
+fn whoever_joins_an_alias_later_has_not_had_the_message() {
+    let aliases = "staff: :include:LIST\nroot: /dev/null\n\
+        4team: one@example.invalid, three@example.invalid, \\root\n";
+    let mut post = Post::new("joined", aliases);
+    post.host = "127.0.0.1";
+    let list = post.folder.join("list");
+    std::fs::write(&list, "one@example.invalid\n").unwrap();
+    let args = ["-i", "-f<>", "staff", "root", "4team"];
+    let got = post.send(&args, b"Subject: s\n\nbody\n");
+    assert_eq!(count(&got, b"RCPT TO:"), 3);
+    std::fs::write(&list, "one@example.invalid\nthree@example.invalid\n").unwrap();
+    // Root would fill the mailbox of root.
+    if bu_sys::user_ids().1 != 0 {
+        // Nobody listens at this port.
+        assert!(post.command(9, &["-q"]).status().unwrap().success());
+        let out = post.command(9, &["-bp"]).output().unwrap();
+        let shown = String::from_utf8(out.stdout).unwrap();
+        assert!(shown.contains("\t <three@example.invalid>\n"), "{shown}");
+        assert!(shown.contains("\t <root@"), "{shown}");
+        assert!(!shown.contains("<one@"), "{shown}");
+    }
+    std::fs::remove_dir_all(&post.folder).unwrap();
+}
+
+/// The limit of the file size is an error that the caller hears of. Its signal would end
+/// the program before a word.
+#[test]
+fn a_message_over_the_file_size_limit_is_refused() {
+    let queue = std::env::temp_dir().join(format!("sendmail-limit-{}", std::process::id()));
+    std::fs::create_dir(&queue).unwrap();
+    let mut child = Command::new("/bin/sh")
+        .args(["-c", "ulimit -f 8; exec \"$@\"", "sh"])
+        .arg(env!("CARGO_BIN_EXE_sendmail"))
+        .args(["-odq", "-i", "-f<>", "one@example.invalid"])
+        .arg(format!("-oQ{}", queue.display()))
+        .stdin(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let text = [&b"Subject: s\n\n"[..], &b"a line\n".repeat(20_000)].concat();
+    let _ = child.stdin.take().unwrap().write_all(&text);
+    let out = child.wait_with_output().unwrap();
+    let said = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(out.status.code(), Some(75), "{said}");
+    assert!(said.ends_with(": File too large\n"), "{said}");
+    assert_eq!(std::fs::read_dir(&queue).unwrap().count(), 0);
+    std::fs::remove_dir_all(queue).unwrap();
+}
+
 /// The sender, postmaster, and root refuse the report.
 #[test]
 fn a_message_that_nobody_takes_back_ends_when_it_is_old() {

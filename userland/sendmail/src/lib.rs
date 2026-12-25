@@ -286,9 +286,9 @@ impl Service {
                 _ => self.site.resolve(&recipient, &mut found),
             }
         }
-        let theirs = theirs.iter().filter(|(_, place)| place.is_ok());
-        let theirs = theirs.map(|(to, _)| &to.address);
-        let had: BTreeSet<_> = envelope.had.ours.iter().chain(theirs).collect();
+        let theirs = theirs.iter().filter_map(address::person);
+        let known = envelope.had.ours.iter().chain(&envelope.had.led);
+        let had: BTreeSet<_> = known.chain(theirs).collect();
         found.retain(|(to, place)| {
             !matches!(place, Ok(Place::Mailbox(_) | Place::Away)) || !had.contains(&to.address)
         });
@@ -299,6 +299,39 @@ impl Service {
             return all.map(|r| (r.clone(), Err(reply.clone()))).collect();
         }
         found
+    }
+
+    /// What to note about the recipients that a mail server of this host took. It goes
+    /// through the aliases as they are at that moment, and they can change before the
+    /// others get the message.
+    fn taken(&self, envelope: &Envelope, found: &Found, sent: &[(Recipient, Option<Fate>)]) -> Had {
+        let mut had = Had::default();
+        for (recipient, _) in sent {
+            let mut led = Vec::new();
+            self.site.resolve(recipient, &mut led);
+            let waits = |(to, place): &(Recipient, Result<Place, Reply>)| {
+                !to.direct && matches!(place, Err(reply) if reply.later())
+            };
+            if led.iter().any(waits) {
+                had.server.push(recipient.address.clone());
+            } else {
+                had.led
+                    .extend(led.iter().filter_map(address::person).cloned());
+            }
+        }
+        had.led.sort();
+        had.led.dedup();
+        // The queue made room for the longer one of these two.
+        let size = |all: &mut dyn Iterator<Item = &Vec<u8>>| all.map(|a| a.len() + 2).sum();
+        let old: usize = size(&mut envelope.recipients.iter().map(|r| &r.address));
+        let new: usize = size(&mut found.iter().map(|(r, _)| &r.address));
+        let gone: usize = size(&mut sent.iter().map(|(r, _)| &r.address));
+        let noted: usize = size(&mut had.led.iter().chain(&had.server));
+        if old - gone + noted > old.max(new) {
+            had.led.clear();
+            had.server = sent.iter().map(|(r, _)| r.address.clone()).collect();
+        }
+        had
     }
 
     fn deliver(&self, envelope: &Envelope, found: Found, message: &mut Saved) -> Outcome {
@@ -313,8 +346,9 @@ impl Service {
             match self.connect(&to) {
                 Ok(relay) => {
                     self.relay(relay, envelope, to, message, &mut outcome);
-                    let sent = outcome.sent.iter();
-                    outcome.had.server = sent.map(|(r, _)| r.address.clone()).collect();
+                    if !outcome.refused.is_empty() {
+                        outcome.had = self.taken(envelope, &found, &outcome.sent);
+                    }
                     return outcome;
                 }
                 Err(reply) => closed = Some(reply),
@@ -937,6 +971,7 @@ impl Envelope {
         self.recipients = later.iter().map(|(r, _)| r.clone()).collect();
         self.had.ours.extend_from_slice(&had.ours);
         self.had.server.extend_from_slice(&had.server);
+        self.had.led.extend_from_slice(&had.led);
         // Only an alias leads to somebody who has it.
         if self.recipients.iter().all(|r| r.direct) {
             self.had = Had::default();
@@ -1055,8 +1090,12 @@ fn detach(args: &[OsString]) -> io::Result<()> {
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
-    // The mail goes its way, whether or not somebody reads what happens to it.
-    let e = match bu_sys::outlive_reader().and_then(|()| start(argv.collect())) {
+    // The mail goes its way, whether or not somebody reads what happens to it. A mailbox or
+    // a queue file at the limit of the file size is an error of a write, and not the end.
+    let ignored = bu_sys::signal::Sigaction::ignore();
+    let ready = bu_sys::outlive_reader()
+        .and_then(|()| bu_sys::signal::sigaction(bu_sys::signal::SIGXFSZ, Some(&ignored), None));
+    let e = match ready.and_then(|()| start(argv.collect())) {
         Ok(status) => return ExitCode::from(status),
         Err(e) => e,
     };
