@@ -191,6 +191,12 @@ impl Place<'_> {
         let before = value(sign.unwrap_or(&text));
         let mut around = sign.is_some() && before.is_some();
         let first = before.filter(|&number| number < last).unwrap_or(0) + 1;
+        if around {
+            // `maxseq` can be higher than when every number had its log. The last
+            // number has none then, and those behind the old end are free.
+            let (log, end) = names.expand(self.file, Some(&path(last)));
+            around = end.is_none_or(|end| way.has(&log, end));
+        }
         let mut next = first;
         let (made, log, number) = loop {
             let number = path(next);
@@ -282,6 +288,17 @@ impl Way<'_> {
     }
     fn failed(&self, name: &OsStr, what: &str, e: &io::Error) -> String {
         format!("unable to {what} {}: {}", self.path.join(name).display(), text(e))
+    }
+    /// Whether the folder of a number is there, or something else in its place. This
+    /// makes nothing. `number` is where the number ends in the path.
+    fn has(&self, file: &[u8], number: usize) -> bool {
+        let rest = file[number..].iter().position(|&b| b == b'/');
+        let folder = relative(&file[..rest.map_or(file.len(), |rest| number + rest)]);
+        let entry = Entry {
+            parent: Some(self.end()),
+            name: folder,
+        };
+        !entry.status().is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
     }
     /// Go to the directory of a log, and make it. `number` is where the number in
     /// its path ends. If the folder of that number is there, and no old log is to
@@ -544,6 +561,11 @@ mod tests {
         let some = [2, 3, 1, 2, 3, 1].map(|number| format!("sh/00/00/0{number}"));
         assert_eq!([(); 6].map(|()| id("%{command}/%{seq}", 3)), some);
         assert_eq!(std::fs::read(&seq).unwrap(), b"+000001");
+        // With a higher end, the numbers behind the old one come first.
+        let more = [4, 5, 1].map(|number| format!("sh/00/00/0{number}"));
+        assert_eq!([(); 3].map(|()| id("%{command}/%{seq}", 5)), more);
+        std::fs::remove_dir_all(root.join("far/00/00/04")).unwrap();
+        std::fs::remove_dir_all(root.join("far/00/00/05")).unwrap();
         // The end of the numbers alone is no reason to replace a log.
         std::fs::remove_dir_all(root.join("far/00/00/02")).unwrap();
         std::fs::write(&seq, "000003\n").unwrap();
