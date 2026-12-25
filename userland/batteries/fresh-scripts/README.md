@@ -162,6 +162,117 @@ repaired first, so no run of the ten was made again.
 | `ratio`, `spread` | ours over Debian's, and the lowest and the highest of the five pairs |
 | the last three | for a difference, the first command that differs, the shortest that shows it, and whose fault it is |
 
+## The traces
+
+A script can give the right result by luck, with an error on the way that nothing shows. So each script has a
+traced copy beside it, `NAME.traced`, that keeps what happens at every step. The originals are not touched.
+
+A copy is its original with three forms added, and a line that reads [trace.sh](../real-world/trace.sh). `run.py`
+takes them away and refuses a copy that is not the original then:
+
+| Form | Where | What it keeps |
+|---|---|---|
+| `hop 41.1 cat "$f"` | before a command that starts a pipe or stands alone, a builtin such as echo too | its arguments, output, errors, status, and time |
+| `\| stage 42.1 tr a b` | before each later stage of a pipe | the same, and what it reads |
+| `see 48 count -- "$list"` | after a line that sets variables or changes files, and at the start of a loop's pass | the status of that line, the variables, and the bytes of the files |
+
+The numbers are the original's line and the command's place in it. Each pass of a loop or a call of a function adds
+one to a count, so `41.1`, pass 3, is the same moment on every machine. Lines in a row that add to one file have one
+look, after the last. Tests such as `[ -f x ]` have none: what the script does next shows how they went.
+
+The trace must not change the script, so:
+
+- A stage that ends early, such as `head -1`, would stop the tap before it. `tee -p` goes on, so the stage
+  before writes all that it has, and the kept bytes are the same each time. The status of that stage can then be 0
+  where the untraced one was ended by a signal. No script here looks at it.
+- Only `stage` reads standard input. `hop` leaves it to the command, and in a loop that reads a file to the loop.
+- `hop` and `stage` return the command's own status, for `set -e`, `||`, and `PIPESTATUS`, and `see` returns 0.
+- They keep counts and statuses in files, because a stage or a `$(...)` is a subshell, whose variables are lost.
+
+On each of the three machines, the traced copy of each of the ten gave the output, files, and status of its
+original there.
+
+### What the results had hidden
+
+On December 25, 2026, with the programs and machines of the first run. A checkpoint is one hop or one look in one pass.
+
+| Machine | Checkpoints | Different | Shown by the final result | Follow from one that was shown | Hidden |
+|---|---|---|---|---|---|
+| Ours on Debian | 5,501 | 33 | 10 | 8 | 15, from 2 causes |
+| Breenix, all but spring-boot-spikes-generate-docs | 4,580 | 33 | 10 | 8 | 15, from the same 2 causes |
+| Breenix, spring-boot-spikes-generate-docs | 1,158 | see below | 0 | 0 | 10 hops, from 1 cause |
+
+Shown, or following from one that was:
+
+- vb-shell-tools-backup, lines 57 and 66: the bytes of the .tar.xz and of its copy.
+- rhesus-shiv-repair-corrupt-fastqs, line 255, four passes: what gzip writes, and the file. Line 256 reads the size of
+  that file, another number for ours, and the script prints it in megabytes: 0 on every side.
+
+Hidden:
+
+| Script | Lines | Checkpoints | What differs | Why nothing showed it |
+|---|---|---|---|---|
+| manus-generate-harness | 30, 31, 32, and 59, twice | 8 | The shell's message for a command that is missing. dash writes `1: git: not found`, and psh `line 1: git: command not found`, as bash does. For a path, dash writes `not found`, and psh `No such file or directory`. The status is 127 on both | The script sends it to /dev/null |
+| rhesus-shiv-repair-corrupt-fastqs | 146, 149, and 308 | 7 | The order of `${!CLEAN_READS[@]}`. Our bash lists the keys of an associative array as they came, and the original in an order without a meaning | The script sorts them |
+| spring-boot-spikes-generate-docs, on Breenix only | 184, 185, 186, 196, and 228 | 10 | The order in which find lists a folder, which is the file system's. The names are the same | The script counts them, or goes through them all |
+
+None of the three is a wrong result. POSIX does not say how a shell words its messages. The order of keys has no meaning
+in the original, and [the notes of our bash](../../bash/suite/README.md) say what ours is. The third one could have shown:
+
+- `validate` goes through the pages in the order of find, and ends at the first broken link. `((broken++))` is 1 when
+  `broken` was 0, and under `set -e` that ends the script. Its last lines, which count the broken links, never run.
+- So Debian's side read 9 pages before it stopped, and Breenix 16, of 24. With two broken links in different pages, the two
+  machines could have reported different ones. That is the script's fault, and it depends on the folder on any system.
+- 1,030 more checkpoints of that script differ on Breenix, and are not counted as hidden. In 8 of them wc reads the
+  list. The others are in the loop over the pages, where the third pass, say, is about another page. The commands of
+  that loop ran with the same 155 sets of arguments and input on both sides, and gave the same output, errors, and status for
+  each. When Breenix goes on with Debian's lists, as below, none of the 1,030 differs.
+
+### Each hop alone
+
+A second run of the traced copies gives each command the input that Debian's programs had, once everything
+before it has ended, and lets the script go on with what Debian's wrote. An early difference then stays in
+its own hop. Only these differ alone: the messages of the shell, the order of the keys, tar, gzip, and on Breenix find.
+
+It also times each program. `hops.tsv` has 248 hops, each the median of ten runs, with the two sides on Debian in
+turns, and Breenix by itself. The time is from the start of the process to its end, as a bash sees it, and all passes of a
+hop are added up. Builtins have none. `ratio` is ours on Debian over Debian's, and `share` is the hop's part of the time of
+all the script's hops with ours. In milliseconds:
+
+| Script | Hops | Debian's | Ours on Debian | Ratio | Breenix |
+|---|---|---|---|---|---|
+| manus-generate-harness | 22 | 363.3 | 212.3 | 0.58 | 160.7 |
+| neil-beat-health | 28 | 228.4 | 142.4 | 0.62 | 92.7 |
+| vb-shell-tools-backup | 8 | 11.6 | 7.2 | 0.62 | 6.1 |
+| sandwormcheck-merge-package-list | 33 | 34.9 | 23.0 | 0.66 | 23.7 |
+| club-quickbox-check-lang | 23 | 101.1 | 69.0 | 0.68 | 48.8 |
+| jsonsettings-generate-llms-txt | 29 | 151.5 | 84.6 | 0.56 | 68.6 |
+| software-engineering-word-counter | 21 | 41.4 | 23.9 | 0.58 | 21.3 |
+| ssl-tls-verify-gen-release-notes | 22 | 18.4 | 10.1 | 0.55 | 8.7 |
+| rhesus-shiv-repair-corrupt-fastqs | 36 | 68.1 | 53.6 | 0.79 | 45.7 |
+| spring-boot-spikes-generate-docs | 26 | 217.5 | 142.5 | 0.66 | 138.9 |
+
+No hop is slow. One passed 1.20 in the ten runs: `sort -u` on line 108 of sandwormcheck-merge-package-list, 1.00 ms
+against 0.76, 4.4% of that script's time. In two more rounds of 30 runs it was 1.16 and 1.10. The Mac was busy with
+other work all the while.
+
+### The records
+
+`traces/SCRIPT.SIDE.jsonl` has a line of JSON for each checkpoint, in the order in which they began, so that a page can
+play the sides next to each other:
+
+| Key | Meaning |
+|---|---|
+| `line`, `hop`, `pass` | the original's line, the command's place in it, or 0 for a look, and the count |
+| `at`, `ms` | when it began, in milliseconds since the first, and how long it took in the traced run. A builtin has no `ms` |
+| `command`, `status` | the arguments, up to 120 characters, and the exit status |
+| `in`, `out`, `err`, and a path | the size, the start of the SHA-256, and the first 40 characters, after the masks. Empty ones are left out |
+| `$NAME` | a variable, up to 120 characters |
+| `differs` | for each part that is not Debian's, the first byte that differs, and 24 bytes of both from there. `reached` is a checkpoint that only one side has |
+| `alone` | the median time of the hop alone, and what differed then |
+
+The whole bytes stay out of the repository. `run.py trace` leaves them in its cache.
+
 ## How the ten were chosen
 
 The search ran on December 25, 2026, and found 17,728 scripts with 241 queries. The first queries were words
@@ -220,8 +331,9 @@ The input is the project's own where it has some:
 [real-world/run.py](../real-world/run.py) runs them, as it runs the real-world scripts: in a container without
 privileges or a way out, as an ordinary user, with the time that `date` tells fixed where a script
 prints it. Two masks in [masks.tsv](../real-world/masks.tsv) are theirs, for the time inside a gzip file and for
-a random name.
+a random name, and two more are for the same things in the traces.
 
     python3 userland/batteries/real-world/run.py check batteries/fresh-scripts      # Debian's programs alone, twice
     python3 userland/batteries/real-world/run.py whole batteries/fresh-scripts      # and ours alone beside them
     python3 userland/batteries/real-world/run.py whole --breenix SSH_CONFIG:HOST    # and a copy of a Breenix
+    python3 userland/batteries/real-world/run.py trace batteries/fresh-scripts      # the traced copies. --breenix too

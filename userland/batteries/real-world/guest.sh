@@ -8,7 +8,9 @@
 # lists commands this machine is to lack, or is -.
 #
 # With no NAME, SIDE is debian, ours, or breenix, and the machine's own shells and commands run
-# everything: box.sh put ours in the place of Debian's, and Breenix has no others.
+# everything: box.sh put ours in the place of Debian's, and Breenix has no others. Then MODE can
+# also be trace, for a copy that keeps its hops in /box/out/trace (see trace.sh). When the tar has a
+# folder .from, with the trace of the original programs, each hop runs alone on what is in it.
 set -eu
 umask 022
 side=$1 mode=$2 seconds=$3 run=$4 absent=$5
@@ -17,6 +19,11 @@ lib=/usr/local/lib/real-world
 if [ "$side" = breenix ]; then find /box /work /home/user /tmp -mindepth 1 -delete; fi
 mkdir /box/first /box/target /box/out
 tar -xf - -C /work
+if [ "$mode" = trace ]; then
+    mkdir /box/out/trace
+    ln -s "$BASH" /box/bash
+    if [ -d /work/.from ]; then mv /work/.from /box/from; mode=timed; fi
+fi
 for name; do
     if [ "$side" = wonderland ]; then program=$lib/bu; else program=$(type -P -- "$name") || continue; fi
     ln -s "$program" "/box/target/$name"
