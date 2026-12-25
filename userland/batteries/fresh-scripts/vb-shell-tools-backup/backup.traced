@@ -88,7 +88,7 @@ remove_backups_keep_newest () {
 	# shellcheck disable=SC2012
 	hop 82.1 ls "${backup_prefix}"*"${backup_suffix}" |
 		stage 83.1 head -n -"$keep_files" | stage 83.2 xargs -d'\n' -r -- rm -v
-	see 83
+	see 83; return "$trace_s"
 }
 
 hop 86.1 echo Removing old backups:
