@@ -502,10 +502,13 @@ pub(super) fn give_ranges(
     root: &Path,
     user: &[u8],
 ) -> std::result::Result<(), (&'static str, Failure)> {
-    for (file, before) in ranges(root).map_err(|why| ("user", why))? {
+    for (file, ..) in subids::FILES {
         let (kind, name) = match file {
             "subuid" => ("user", "UID"),
             _ => ("group", "GID"),
+        };
+        let Some(before) = read(root, file, 0o644).map_err(|why| (kind, why.into()))? else {
+            continue;
         };
         // Others of the same input can have some already.
         let (_, text) = db.subids.entry(file).or_insert_with(|| (before.clone(), before));

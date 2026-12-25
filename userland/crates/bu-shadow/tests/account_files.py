@@ -341,6 +341,20 @@ with tempfile.TemporaryDirectory(dir="/") as temp:
         finally:
             subprocess.run(["umount", root / target], check=True)
         assert (root / "other/part/precious").exists() and b"\nl:" in (root / "etc/passwd").read_bytes()
+    # So does a whole file system that is mounted elsewhere first.
+    data = root / "srv/data"
+    data.mkdir()
+    subprocess.run(["mount", "-t", "tmpfs", "-o", "uid=1303", "none", data], check=True)
+    subprocess.run(["mount", "--bind", data, home], check=True)
+    try:
+        (data / "precious").touch()
+        for tool, option, status in (("userdel", "-r", 1), ("deluser", "--remove-home", 82)):
+            run(tool, option, "l", status=status, says=b"%s is a mount point" % bytes(home))
+        run("usermod", "-m", "-d", "/srv/homes/moved", "l", status=12, says=b"busy")
+        assert (data / "precious").exists() and b"\nl:" in (root / "etc/passwd").read_bytes()
+    finally:
+        subprocess.run(["umount", home], check=True)
+        subprocess.run(["umount", data], check=True)
     # A file system of the home alone is emptied, and stays, as in the original.
     subprocess.run(["mount", "-t", "tmpfs", "-o", "uid=1303", "none", home], check=True)
     try:

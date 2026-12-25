@@ -410,7 +410,8 @@ impl Work<'_> {
             if written.is_err() {
                 let _ = self.with(As::Target, || entry.remove(false));
             }
-            return Ok(written?);
+            written?;
+            return self.still_leads(&draft.path, State::of(&file)?.file);
         };
         let file = self.with(As::Target, || entry.open_write_nofollow())?;
         let source = self.with(As::Target, || entry.open_read_nofollow())?;
@@ -423,7 +424,8 @@ impl Work<'_> {
             if written.is_err() {
                 let _ = file.set_len(0);
             }
-            return Ok(written?);
+            written?;
+            return self.still_leads(&draft.path, old.file);
         }
         let here = |from: &File, size| {
             self.with(As::Target, || {
@@ -445,14 +447,14 @@ impl Work<'_> {
         };
         // Making those takes a while, and somebody else can have saved the file
         // meanwhile, in place or as a new one with its name.
-        let current = self.with(As::Target, || {
-            let named = entry.status()?;
-            Ok(State::of(&file)? == *old && (named.st_dev, named.st_ino) == old.file)
-        });
-        if !matches!(current, Ok(true)) {
+        let current = match State::of(&file) {
+            Ok(now) if now == *old => self.still_leads(&draft.path, old.file),
+            now => Err(now.map_or_else(Bar::Failed, |_| Bar::Changed)),
+        };
+        if current.is_err() {
             new.into_iter().for_each(|new| self.forget(new));
             self.forget(saved);
-            return Err(current.map_or_else(Bar::Failed, |_| Bar::Changed));
+            return current;
         }
         // Within one file system, such a copy can share the room with its source.
         let from = new.as_ref().map_or(&*copy, |new| &new.file);
@@ -464,10 +466,16 @@ impl Work<'_> {
             return Ok(written?);
         }
         self.forget(saved);
-        // Another file can have taken the name during the write, and then nobody who
-        // opens that name sees what the editor saved.
-        match self.with(As::Target, || entry.status()) {
-            Ok(named) if (named.st_dev, named.st_ino) == old.file => Ok(()),
+        self.still_leads(&draft.path, old.file)
+    }
+
+    /// Whether a path leads to this file. Another file can have taken its name, or
+    /// another directory that of one above it, and then nobody who opens the path sees
+    /// what the editor saved. So the way starts at the root once more.
+    fn still_leads(&self, path: &Path, file: (u64, u64)) -> Result<(), Bar> {
+        let spot = self.locate(path).map_err(|_| Bar::Changed)?;
+        match self.with(As::Target, || spot.entry().status()) {
+            Ok(named) if (named.st_dev, named.st_ino) == file => Ok(()),
             _ => Err(Bar::Changed),
         }
     }

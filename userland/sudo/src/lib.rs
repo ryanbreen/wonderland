@@ -838,6 +838,8 @@ impl Call<'_> {
                 return Ok(1);
             };
             self.check_root(choice.value(), b"list")?;
+            let settings = self.settings(&target.person, Some(Task::RunIn(&roots, args)))?;
+            self.check_single(&choice, grant.chroot().or(settings.runchroot.as_deref()))?;
             if request.long {
                 out.extend(list::rule(&grant, &self.defaults.runas_default));
                 out.extend(b"    Matched: ");
@@ -1078,6 +1080,19 @@ impl Call<'_> {
             &[b"you are not permitted to use the -R option with ", command],
         ))
     }
+    /// Refuse a command whose file was found for another root directory than the
+    /// policy gives it, or for one of several.
+    fn check_single(&self, choice: &Choice, value: Option<&[u8]>) -> Result<(), u8> {
+        if !choice.doubt && value == choice.value() {
+            return Ok(());
+        }
+        Err(self.refuse_as(
+            "root-directory",
+            Matter::Other,
+            b"no single root directory",
+            &[b"the policy gives no single root directory for this command"],
+        ))
+    }
     /// What the call names to run.
     fn words(&self, target: &Known) -> Words {
         let request = self.request;
@@ -1152,16 +1167,8 @@ impl Call<'_> {
         let permit = self.permit(db, &target, group.as_ref(), task)?;
         self.check_shell(&target.account)?;
         self.check_root(choice.value(), path.as_os_str().as_bytes())?;
-        // The file and the settings were found for one root directory.
         let value = permit.root.as_ref().or(self.defaults.runchroot.as_ref());
-        if choice.doubt || value.map(Vec::as_slice) != choice.value() {
-            return Err(self.refuse_as(
-                "root-directory",
-                Matter::Other,
-                b"no single root directory",
-                &[b"the policy gives no single root directory for this command"],
-            ));
-        }
+        self.check_single(&choice, value.map(Vec::as_slice))?;
         let directory = self.directory(db, &target.account, &permit, &path)?;
         if let (Some(event), Some(directory)) = (&mut self.event, &directory) {
             event.dir = directory.as_bytes().to_vec();

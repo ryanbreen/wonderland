@@ -26,13 +26,18 @@ pub(super) fn prompt(message: &str) -> Result<Secret> {
 }
 
 /// Like `prompt`, but without a terminal on standard input the answer is the
-/// next line there. Reading by bytes leaves the lines behind it.
+/// next line there.
 fn answer(message: &str) -> Result<Secret> {
-    let stdin = io::stdin();
-    if stdin.is_terminal() {
+    if io::stdin().is_terminal() {
         return prompt(message);
     }
     let _ = io::stderr().write_all(message.as_bytes());
+    next_line()
+}
+/// The next line of standard input, whatever that is. Reading by bytes leaves the
+/// lines behind it.
+fn next_line() -> Result<Secret> {
+    let stdin = io::stdin();
     // A growing buffer would leave copies of the password.
     let mut secret = Secret(Vec::with_capacity(session::MAX_PASSWORD));
     let mut file = fs::File::from(stdin.as_fd().try_clone_to_owned().map_err(ioerr)?);
@@ -144,9 +149,10 @@ pub(super) fn new_password_from(
     }
     Err(unchanged())
 }
-/// The new password of -s: one line of the input, or what there is, unasked.
+/// The new password of -s: one line of the input, or what there is, unasked. That is
+/// so for a terminal too, which need not be the one that /dev/tty names.
 fn given() -> Result<Vec<u8>> {
-    let why = match answer("") {
+    let why = match next_line() {
         Ok(new) if !new.0.is_empty() => return Method::default().hash(&new.0),
         Err(why) if why.kind != Kind::Ended => why.to_string(),
         _ => "No password has been supplied.".into(),

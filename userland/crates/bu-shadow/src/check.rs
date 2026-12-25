@@ -574,7 +574,7 @@ const LIMIT: usize = 1 << 20;
 /// The new contents of a file that they can still read, or that was too long before
 /// and becomes no longer. A file of exactly the limit can lack its last line break,
 /// and then it stays without one: the readers do not need it.
-fn fitting(file: &Lines) -> Result<Vec<u8>> {
+pub fn fitting(file: &Lines) -> Result<Vec<u8>> {
     let mut bytes = file.bytes();
     let limit = LIMIT.max(file.was.len());
     if bytes.len() == limit + 1 {

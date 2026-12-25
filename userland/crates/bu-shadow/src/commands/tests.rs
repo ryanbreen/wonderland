@@ -1450,6 +1450,31 @@ fn pwunconv_loses_no_password() {
     fs::remove_dir_all(root).unwrap();
 }
 
+/// The readers take a file of at most 1 MiB, and the last line break is not needed.
+#[test]
+fn pwconv_makes_a_shadow_that_can_be_read() {
+    let root = tree("conv-limit", true);
+    let file = |name: &str| root.join("etc").join(name);
+    // The hash moves, so its length sets that of the new file, whose end is `:DAY:0:99999:7:::`.
+    let convert = |hash: usize| {
+        let _ = fs::remove_file(file("shadow"));
+        fs::write(file("passwd"), format!("ann:{}:1:10::/:/bin/sh\n", "h".repeat(hash))).unwrap();
+        convert::run(&root, "pwconv", true)
+    };
+    convert(8).unwrap();
+    let rest = fs::read(file("shadow")).unwrap().len() - 8;
+    for (over, size) in [(0, 1 << 20), (1, 1 << 20)] {
+        let hash = (1 << 20) + over - rest;
+        // passwd is too long as well then, and it becomes short.
+        convert(hash).unwrap();
+        assert_eq!(fs::metadata(file("shadow")).unwrap().len(), size, "{over}");
+        let db = ac::Database::read_for_login(&root).unwrap();
+        assert_eq!(db.shadow("ann").unwrap().fields[1].len(), hash);
+    }
+    assert!(convert((1 << 20) + 2 - rest).is_err() && !file("shadow").exists());
+    fs::remove_dir_all(root).unwrap();
+}
+
 /// pwconv makes shadow first, and pwunconv removes it last. A login works when one
 /// of them stops between its two files, and the command can be repeated.
 #[test]

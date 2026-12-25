@@ -2,6 +2,7 @@
 import os
 import fcntl
 from pathlib import Path
+import pty
 import subprocess
 import sys
 import tempfile
@@ -124,6 +125,15 @@ with tempfile.TemporaryDirectory(dir=".") as temp:
     assert shadow.read_bytes() == before
     run("passwd", "--stdin", "b", data=b"abc\nabd\n")
     assert shadow.read_bytes() != before
+    # That is also so where it is a terminal, but not the one that controls passwd.
+    before = shadow.read_bytes()
+    master, slave = pty.openpty()
+    os.write(master, b"abc\n")
+    result = subprocess.run([bins / "passwd", "--root", etc.parent, "-s", "b"], stdin=slave, capture_output=True,
+                            start_new_session=True, timeout=60, check=False)
+    assert result.returncode == 0 and shadow.read_bytes() != before, result
+    os.close(master)
+    os.close(slave)
     run("passwd", "-l", "a")
     assert b"a:!" + hashes[0] in shadow.read_bytes()
     run("passwd", "-u", "a")

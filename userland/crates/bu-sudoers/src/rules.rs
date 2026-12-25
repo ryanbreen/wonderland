@@ -1010,6 +1010,7 @@ impl Policy {
     /// Find who is in the netgroups that the policy names. Without this nobody
     /// is, so whoever acts on the policy needs it first. A netgroup that is not
     /// known is a mistake, which refuses the policy if someone could do more then.
+    /// Otherwise its rule is for nobody, and counts as lost for those before it.
     pub fn find_netgroups(&mut self, root: &Path) -> Result<(), Vec<Error>> {
         if self.grouped.is_empty() {
             return Ok(());
@@ -1036,7 +1037,38 @@ impl Policy {
         if self.mistakes.iter().any(|e| e.kind == super::Kind::Stop) {
             return Err(std::mem::take(&mut self.mistakes));
         }
+        if used {
+            self.lose_unknown();
+        }
         Ok(())
+    }
+    /// Add each rule with an unknown netgroup to what the rules before it have lost,
+    /// also to those of the same entry. If that is among the users, the rule could
+    /// have been for anybody. In an alias it has refused the policy already.
+    fn lose_unknown(&mut self) {
+        let unknown = |list: &[Item<Who>]| {
+            let mut list = list.iter();
+            list.any(|who| matches!(&who.value, Who::Netgroup(name) if !self.netgroups.has(name)))
+        };
+        let mut behind: Vec<Option<Rc<Vec<Item<Who>>>>> = Vec::new();
+        for spec in self.specs.iter_mut().rev() {
+            spec.lost.extend(behind.iter().cloned());
+            let mut hosts = spec.hosts.iter();
+            let mut targets = spec.commands.iter().filter_map(|command| command.runas.as_ref());
+            let own = if unknown(&spec.users) {
+                None
+            } else if hosts.any(|host| {
+                matches!(&host.value, Host::Netgroup(name) if !self.netgroups.has(name))
+            }) || targets.any(|runas| unknown(&runas.users))
+            {
+                Some(Rc::new(spec.users.clone()))
+            } else {
+                continue;
+            };
+            if !behind.contains(&own) {
+                behind.push(own);
+            }
+        }
     }
 
     /// The tags of a command of a rule. A broken rule for the same caller behind

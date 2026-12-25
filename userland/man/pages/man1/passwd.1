@@ -51,7 +51,7 @@ Set the warning interval.
 Omit the message after a change of the other fields.
 .TP
 .B \-s, \-\-stdin
-Take the new password from standard input, without a question: the first line there, or all of it where there is no end of a line. Only root can use this, and the exit status is otherwise 6. Without a password there, nothing changes, and the exit status is 10, where that of the original is 0. With an option that changes another field, or with \-S, nothing is read.
+Take the new password from standard input, without a question: the first line there, or all of it where there is no end of a line. A terminal is read like a file, and shows what is typed. Only root can use this, and the exit status is otherwise 6. Without a password there, nothing changes, and the exit status is 10, where that of the original is 0. With an option that changes another field, or with \-S, nothing is read.
 .TP
 .B \-P, \-\-prefix DIR
 Read and update account files below DIR.

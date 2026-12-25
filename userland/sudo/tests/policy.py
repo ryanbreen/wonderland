@@ -362,6 +362,13 @@ def test_root_directories():
                       ("Defaults runchroot=/srv/two\n" + rule, b"/srv/one\n")):
         policy(text)
         assert plain("cat", "/mark") == (0, out, b""), text
+    # Where the command is another file there, for which the setting is not, there is no answer, for -l either.
+    shutil.copy("/usr/bin/pwd", "/srv/two/usr/bin/moved")
+    put("/srv/first/moved", "#!/bin/sh\n", 0o755)
+    policy("Defaults secure_path=/srv/first:/usr/bin\nDefaults!/srv/first/moved runchroot=/srv/two\n" + every)
+    unclear = b"sudo: the policy gives no single root directory for this command\n"
+    for argv in (("moved",), ("-l", "moved"), ("-ll", "moved")):
+        assert plain(*argv) == (1, b"", unclear), argv
     # Nothing in it helps with a file to edit or with a command that starts no other.
     policy(rule.replace("NOPASSWD:", "NOPASSWD: NOEXEC:"))
     assert plain("bash", "-c", "echo $0; /usr/bin/cat /mark || echo $?")[:2] == (0, b"bash\n126\n")
@@ -384,6 +391,10 @@ def test_netgroups():
         policy(f"{users} ALL=(root) NOPASSWD: ALL\n")
         got, _, err = plain("-n", "true")
         assert got == status and (b"no netgroup \"others\"" in err) == ("others" in users), (users, err)
+    # The rule for the unknown one could have asked for a password.
+    policy("ua ALL=(root) NOPASSWD: ALL\nua +prod=(root) ALL\n")
+    status, _, err = plain("-n", "true")
+    assert status == 1 and b"no netgroup \"prod\"" in err and b"a password is required" in err, err
     os.unlink("/etc/netgroup")
     services.write_text(before)
 
@@ -990,8 +1001,13 @@ def test_sudoedit_sees_a_change_while_it_saves():
     copying = "while ! ls -A | grep -q '^.big'; do :; done; "
     ways = (copying + "echo theirs >> big", copying + "cp big new; echo theirs >> new; mv new big",
             # The file has no blocks until the last write, that into the file itself, begins.
-            f"truncate -s {size} new; echo theirs >> new; while [ $(stat -c %b big) = 0 ]; do :; done; mv new big")
+            f"truncate -s {size} new; echo theirs >> new; while [ $(stat -c %b big) = 0 ]; do :; done; mv new big",
+            # The same with the directory, before that write and during it.
+            "cp -r . ../new; echo theirs >> ../new/big; " + copying + "mv ../edit ../old; mv ../new ../edit",
+            "cp -r . ../new; echo theirs >> ../new/big; while [ $(stat -c %b big) = 0 ]; do :; done; "
+            "mv ../edit ../old; mv ../new ../edit")
     for way in ways:
+        shutil.rmtree("/srv/old", ignore_errors=True)
         editing("ua ALL=(root) NOPASSWD: ALL\n", big="")
         os.truncate("/srv/edit/big", size)
         other = subprocess.Popen(["sh", "-c", way], cwd="/srv/edit")

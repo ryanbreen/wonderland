@@ -124,9 +124,10 @@ fn protect(root: &Path, pair: &Pair, mut public: Lines, hidden: Option<Lines>) -
     check::fits(&files)?;
     if made {
         let [_, hidden] = &mut files;
-        ac::replace(root, pair.private, &hidden.bytes(), 0o600, &mut || Ok(()))?;
+        let bytes = check::fitting(hidden)?;
+        ac::replace(root, pair.private, &bytes, 0o600, &mut || Ok(()))?;
         hidden.changed = false;
-        hidden.was = hidden.bytes();
+        hidden.was = bytes;
     }
     // The receiving copy is durable before any original value goes. When the second
     // write fails, or never comes, the logins take the passwords that are still in

@@ -617,6 +617,47 @@ fn netgroups_are_lists_of_users_and_hosts() {
     assert!(foreign.contains("\"sss\" are not supported"), "{foreign}");
 }
 
+/// A rule with an unknown netgroup can have asked for a password, so the rules before
+/// it lose NOPASSWD for its users, or for everyone if it is not known who they are.
+#[test]
+fn a_rule_with_an_unknown_netgroup_loosens_nothing() {
+    let base = std::env::temp_dir().join(format!("sudoers-unknown-{}", std::process::id()));
+    fs::create_dir_all(base.join("etc")).unwrap();
+    fs::write(base.join("etc/netgroup"), "others (,ub,)\nfar (far,,)\n").unwrap();
+    let ua = person("ua", 2001, &[("staff", 50)]);
+    let free = |later: &str| {
+        let mut rules = policy(&format!("%staff ALL=(ALL) NOPASSWD: SETENV: ALL\n{later}\n"));
+        rules.host = b"box".to_vec();
+        rules.find_netgroups(&base).unwrap();
+        let target = root();
+        let wish = Wish { usual: Some(0), caller: &ua, target: &target, group: None };
+        let grant = rules.decide(&wish, Task::Run(Path::new("/n/a"), Path::new("/n/a"), &[]));
+        let tags = grant.unwrap().unwrap().tags;
+        (tags.get(Tag::Passwd), tags.get(Tag::Setenv))
+    };
+    let (kept, lost) = ((Some(false), Some(true)), (None, None));
+    for (later, wanted) in [
+        ("%staff +prod=(ALL) ALL", lost),
+        ("User_Alias S = %staff\nS +prod=(ALL) ALL", lost),
+        ("ub +prod=(ALL) ALL", kept),
+        ("+contractors ALL=(ALL) ALL", lost),
+        ("%staff ALL=(+owners) ALL", lost),
+        ("%staff box=(ALL) NOPASSWD: SETENV: ALL : +prod=(ALL) ALL", lost),
+        // These are known, and not for this user or this host.
+        ("+others ALL=(ALL) ALL", kept),
+        ("%staff +far=(ALL) ALL", kept),
+        // What stands behind it is as it says.
+        ("%staff +prod=(ALL) ALL\n%staff ALL=(ALL) NOPASSWD: SETENV: ALL", kept),
+        ("Defaults !use_netgroups\n%staff +prod=(ALL) ALL", kept),
+    ] {
+        assert_eq!(free(later), wanted, "{later}");
+    }
+    // Nobody knows who is in one of another service.
+    fs::write(base.join("etc/nsswitch.conf"), "netgroup: files sss\n").unwrap();
+    assert_eq!(free("%staff +far=(ALL) ALL"), lost);
+    fs::remove_dir_all(&base).unwrap();
+}
+
 /// Only the short name of the host is known. A rule that may not be for it
 /// gives nobody more than the author meant.
 #[test]

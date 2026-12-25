@@ -412,7 +412,7 @@ In an include directive, or an included file or directory that sudo cannot read 
 .IP \(bu 2
 An alias that a rule or a Defaults entry uses and that nobody defines. That is also so when its definition is left out because of a mistake, where the original keeps the members in front of the mistake.
 .PP
-A rule that is left out can have asked its users for a password where an earlier one does not. So for the users that it names, the earlier rules lose NOPASSWD, SETENV, EXEC, NOMAIL, and FOLLOW. If sudo cannot tell whom it was for, that goes for everyone.
+A rule that is left out, or that has a netgroup that is not known, can have asked its users for a password where an earlier one does not. So for the users that it names, the earlier rules lose NOPASSWD, SETENV, EXEC, NOMAIL, and FOLLOW. If sudo cannot tell whom it was for, that goes for everyone.
 .PP
 The original goes on without the line in all these cases, whoever then may do more.
 .SH LIMITS
@@ -430,7 +430,7 @@ The settings admin_flag, exec_background, log_format other than sudo, rlimit_loc
 .IP \(bu 2
 Rules, aliases, and Defaults entries with a group of another database (%:NAME). The line is left out, also for its other members, and what MISTAKES says about a line holds for it.
 .PP
-A netgroup that is not known has nobody in it. sudo names it and goes on, but refuses the whole policy when the name stands in an alias, or in a line that MISTAKES says must not be left out, such as one with an exclamation mark. That goes for each netgroup when /etc/nsswitch.conf has another service for them than files, such as sss, or nis with an NIS domain, because sudo asks no server, and for each one in such a line when use_netgroups is off.
+A netgroup that is not known has nobody in it. sudo names it and goes on, and the earlier rules lose what MISTAKES says, for everyone if the name stands among the users of its rule. But it refuses the whole policy when the name stands in an alias, or in a line that MISTAKES says must not be left out, such as one with an exclamation mark. That goes for each netgroup when /etc/nsswitch.conf has another service for them than files, such as sss, or nis with an NIS domain, because sudo asks no server, and for each one in such a line when use_netgroups is off. That setting counts only in a Defaults entry for everyone, or for a host by the name that uname(1) has.
 .PP
 A command with a digest and another root directory runs only if /dev/fd is there too, or with fdexec=never. sudoedit does not edit files in another root directory, and refuses a call for which a rule or a setting has one.
 .SH FILES
