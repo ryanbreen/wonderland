@@ -5,7 +5,7 @@
 //! Field numbers are those of PKWARE APPNOTE 6.3.10. What goes wrong in which
 //! words comes from captures of archives with one field changed.
 use super::*;
-use crate::zip::directory::{at, long, short, take, wide, DESCRIPTOR};
+use crate::zip::directory::{at, last_record, long, short, take, wide, DESCRIPTOR, TAIL};
 use bu_locale::charset::CODE_PAGE_850;
 use std::borrow::Cow;
 use std::io::SeekFrom;
@@ -389,17 +389,11 @@ impl Survey {
         name: &[u8],
     ) -> Result<Option<(u64, u16)>> {
         let eof = r.seek(SeekFrom::End(0))?;
-        let tail_len = eof.min(22 + u64::from(u16::MAX));
+        let tail_len = eof.min(TAIL);
         work.charge(tail_len + 1)?;
         r.seek(SeekFrom::Start(eof - tail_len))?;
-        let tail = bytes(r, tail_len, 22 + usize::from(u16::MAX))?;
-        // The comment should end with the file. Failing that, something was
-        // added behind the archive, and the last record in sight is meant.
-        let mut found = (0..tail.len().saturating_sub(21))
-            .rev()
-            .filter(|&i| tail[i..].starts_with(b"PK\x05\x06"));
-        let whole = |i: &usize| i + 22 + usize::from(short(&tail, i + 20)) == tail.len();
-        let Some(pos) = found.clone().find(whole).or_else(|| found.next()) else {
+        let tail = bytes(r, tail_len, TAIL as usize)?;
+        let Some(pos) = last_record(&tail) else {
             return Ok(None);
         };
         let h = &tail[pos..];

@@ -63,7 +63,7 @@ pub(super) struct Writer<'a, W> {
     record: Vec<u8>,
 }
 impl<W: Write> Writer<'_, W> {
-    fn reject(&mut self, err: io::Error) -> Result<()> {
+    pub(super) fn reject(&mut self, err: io::Error) -> Result<()> {
         if self.out.failed {
             return Err(err);
         }
@@ -130,6 +130,13 @@ impl<W: Write> Writer<'_, W> {
         }
         let reason = format!("Cannot {action}: {}", bu_diag::file_error(&err));
         Err(extract::refused(self.o.tar, name, &reason))
+    }
+
+    /// An operand is empty, as a variable without a value leaves it. Joined to the directory
+    /// it would stand for all of that.
+    pub(super) fn nameless(&mut self) -> Result<()> {
+        bu_sys::eprintln!("tar: Substituting `.' for empty member name");
+        self.refuse(b"", "stat", io::ErrorKind::NotFound.into())
     }
 
     /// Report a file that was not still while it was read. The status is then 1.
@@ -351,6 +358,9 @@ impl<W: Write> Writer<'_, W> {
         }
         if name.len() > PATH_LIMIT {
             return Err(bad("archive name too long"));
+        }
+        if self.o.tar && name.is_empty() {
+            return self.nameless();
         }
         let p = root.base.join(path(name));
         let cut = if self.o.tar {

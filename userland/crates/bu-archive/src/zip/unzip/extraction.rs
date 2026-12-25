@@ -120,12 +120,13 @@ impl Extraction {
         name: &[u8],
         directory: bool,
     ) -> Result<Option<Vec<u8>>> {
-        // Without its control characters a part can turn into a parent, so
-        // they go first.
+        // Without its control characters a part can turn into a parent, or
+        // into nothing, so they go first.
         let keep = |b: &u8| o.controls || !b.is_ascii_control();
         let kept: Vec<u8> = name.iter().copied().filter(keep).collect();
         let told = talk.shown(name);
-        if kept.starts_with(b"/") {
+        let nameless = !directory && (kept.is_empty() || kept.ends_with(b"/"));
+        if name.starts_with(b"/") {
             let text = [b"warning:  stripped absolute path spec from ", &told[..], b"\n"];
             talk.note(&Note(text.concat(), 1))?;
         }
@@ -155,7 +156,7 @@ impl Extraction {
             parts.drain(..parts.len().saturating_sub(1));
         }
         let mapped = parts.join(&b'/');
-        if mapped.is_empty() || mapped.ends_with(b"/") {
+        if nameless || mapped.is_empty() || mapped.ends_with(b"/") {
             if !directory {
                 let text = [b"mapname:  conversion of ", &told[..], b" failed\n"];
                 talk.note(&Note(text.concat(), 2))?;

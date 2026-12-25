@@ -2,6 +2,7 @@ gnu	Breenix tar aarch64-unknown-linux-musl	decoded by sha256:a7c679d587dd8e35557
 ustar	Breenix tar aarch64-unknown-linux-musl	decoded by sha256:a7c679d587dd8e355577e0d2a85306d94dd2bf886b531730f7b952e37487cb01 tar	tar 1.35+dfsg-3.1
 pax	Breenix tar aarch64-unknown-linux-musl	decoded by sha256:a7c679d587dd8e355577e0d2a85306d94dd2bf886b531730f7b952e37487cb01 tar	tar 1.35+dfsg-3.1
 v7	Breenix tar aarch64-unknown-linux-musl	decoded by sha256:a7c679d587dd8e355577e0d2a85306d94dd2bf886b531730f7b952e37487cb01 tar	tar 1.35+dfsg-3.1
+v7-device	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tar	tar 1.35+dfsg-3.1
 unpack-gnu	sha256:a7c679d587dd8e355577e0d2a85306d94dd2bf886b531730f7b952e37487cb01 tar	tar 1.35+dfsg-3.1
 unpack-ustar	sha256:a7c679d587dd8e355577e0d2a85306d94dd2bf886b531730f7b952e37487cb01 tar	tar 1.35+dfsg-3.1
 unpack-pax	sha256:a7c679d587dd8e355577e0d2a85306d94dd2bf886b531730f7b952e37487cb01 tar	tar 1.35+dfsg-3.1
@@ -105,6 +106,10 @@ changed	Breenix tar aarch64-unknown-linux-musl	decoded by sha256:1fc39918d78386b
 blocks	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 tar	tar 1.35+dfsg-3.1
 transform-show	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 tar	tar 1.35+dfsg-3.1
 transform-hide	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 tar	tar 1.35+dfsg-3.1
+transform-directory	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tar	tar 1.35+dfsg-3.1
+empty-operand	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tar	tar 1.35+dfsg-3.1
+empty-request	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tar	tar 1.35+dfsg-3.1
+enter-empty	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tar	tar 1.35+dfsg-3.1
 ask-create	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 tar	tar 1.35+dfsg-3.1
 index	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 tar	tar 1.35+dfsg-3.1
 write-block	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 tar	tar 1.35+dfsg-3.1

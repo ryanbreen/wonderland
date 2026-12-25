@@ -342,7 +342,13 @@ fn members<R: Read>(
                     } else {
                         o.extraction.top.is_some()
                     };
-                    let mut name = destination(o, &name)?;
+                    let spelled = name;
+                    let mut name = destination(o, &spelled)?;
+                    // Messages keep the dot that most archives of a directory start with.
+                    let dotted = spelled.strip_prefix(b"./").map(selection::trim_dir);
+                    if o.tar && !name.is_empty() && dotted == Some(&name) {
+                        given = [b"./", &name[..]].concat();
+                    }
                     root_dir = o.tar && directory && own && name.is_empty();
                     // cpio cannot make a file here, and then says so like for any name.
                     if name.is_empty() && !o.tar && !directory {
@@ -453,7 +459,7 @@ fn members<R: Read>(
                     if let Some(letter) = e.letter {
                         policy::cast(o, &e.name, letter)?;
                     }
-                    let shown = if o.tar || named { e.name.clone() } else { given };
+                    let shown = if o.tar || named { e.name.clone() } else { given.clone() };
                     let mut swapped;
                     let mut body: &mut dyn Read = if o.tar {
                         &mut body
@@ -476,7 +482,15 @@ fn members<R: Read>(
                         let reason = format!("Cannot hard link to {link}: No such file or directory");
                         return Err(extract::refused(o.tar, &e.name, &reason));
                     }
-                    let spelled = if shown == e.name { 0 } else { shown.len() };
+                    // A message about a file comes at once, and one about a directory or a
+                    // link can come at the end.
+                    let dotted = o.tar && given.strip_prefix(b"./") == Some(&e.name);
+                    let stays = e.kind() != FILE;
+                    let spelled = match dotted {
+                        true if stays => given.len(),
+                        false if shown != e.name => shown.len(),
+                        _ => 0,
+                    };
                     let Some(left) = budget.checked_sub(charge(&e) + spelled) else {
                         full = true;
                         return Err(bad("extraction metadata limit exceeded"));
@@ -485,7 +499,14 @@ fn members<R: Read>(
                     if o.tar {
                         // A previous directory's failure must not reject this member.
                         dest.restore_before(&e.name, failure);
-                        return dest.add(o, &e, &mut body);
+                        if dotted {
+                            dest.show(&e.name, given);
+                        }
+                        let added = dest.add(o, &e, &mut body);
+                        if dotted && !stays {
+                            dest.forget(&e.name);
+                        }
+                        return added;
                     }
                     if !named {
                         dest.show(&e.name, shown.clone());

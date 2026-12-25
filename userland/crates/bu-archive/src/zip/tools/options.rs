@@ -412,6 +412,15 @@ impl Options {
             bu_walk::matches_bytes(pattern, name, false)
         }
     }
+    /// Whether the word `pattern` means the entry `name`. `exact` says that it is the
+    /// whole name of an entry, as `[Content_Types].xml` is in an office file.
+    pub fn picks(&self, pattern: &[u8], exact: bool, name: &[u8]) -> bool {
+        if exact {
+            pattern == name
+        } else {
+            self.matches(pattern, name)
+        }
+    }
     pub fn selected(&self, name: &[u8]) -> bool {
         let any = |list: &[Vec<u8>]| list.iter().any(|p| self.matches(p, name));
         (self.include.is_empty() || any(&self.include)) && !any(&self.exclude)

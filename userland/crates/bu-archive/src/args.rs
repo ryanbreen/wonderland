@@ -459,6 +459,8 @@ impl Options {
         Rc::make_mut(&mut self.dir).push(path(name));
         if self.unusable.is_none() {
             let found = std::fs::metadata(&*self.dir).and_then(|m| match m.is_dir() {
+                // No directory has this name. It is what a variable without a value leaves.
+                _ if name.is_empty() => Err(io::ErrorKind::NotFound.into()),
                 true => std::fs::File::open(&*self.dir).map(drop),
                 false => Err(io::ErrorKind::NotADirectory.into()),
             });

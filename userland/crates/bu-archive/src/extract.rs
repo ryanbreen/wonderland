@@ -575,6 +575,9 @@ impl Root {
             self.shown.insert(name.to_vec(), given);
         }
     }
+    pub fn forget(&mut self, name: &[u8]) {
+        self.shown.remove(name);
+    }
     /// How messages show a member.
     pub fn said<'a>(&'a self, name: &'a [u8]) -> Cow<'a, [u8]> {
         match self.shown.get(name) {

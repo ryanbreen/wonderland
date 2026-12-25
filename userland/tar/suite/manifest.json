@@ -69,6 +69,16 @@
       "fixture": "archive-member"
     },
     {
+      "id": "v7-device",
+      "argv": [
+        "-Pcvf",
+        "-",
+        "--format=v7",
+        "/dev/null"
+      ],
+      "source": "gnu"
+    },
+    {
       "id": "unpack-gnu",
       "argv": [
         "-xpf",
@@ -630,6 +640,10 @@
     {"id": "blocks", "argv": ["-tvRf", "-", "--numeric-owner", "--utc", "--full-time", "--checkpoint=1"], "source": "gnu"},
     {"id": "transform-show", "argv": ["-t", "--transform=s,^,dir/new-,", "--strip-components=1", "--show-transformed-names"], "source": "gnu"},
     {"id": "transform-hide", "argv": ["-xv", "--transform=s,^,new-,"], "source": "gnu", "tree": [{"path": "new-member"}]},
+    {"id": "transform-directory", "argv": ["-tf", "-", "--transform=s,^d/,x/,", "--show-transformed-names"], "source": "gnu"},
+    {"id": "empty-operand", "argv": ["-cvf", "/dev/null", "", "one"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "transform-pieces"},
+    {"id": "empty-request", "argv": ["-tf", "-", ""], "source": "gnu"},
+    {"id": "enter-empty", "argv": ["-xf", "-", "-C", ""], "source": "gnu", "env": {"LC_ALL": "C"}},
     {"id": "ask-create", "argv": ["-cvwf", "a.tar", "--transform=s,^,new-,", "member", "member"], "source": "gnu", "fixture": "sample"},
     {"id": "index", "argv": ["-tR", "--index-file=idx"], "source": "gnu", "tree": [{"path": "idx"}]},
     {"id": "write-block", "argv": ["-cvRf", "a.tar", "--checkpoint=1", "--transform=s,^,new-,", "--show-transformed-names", "member"], "source": "gnu", "fixture": "sample"},

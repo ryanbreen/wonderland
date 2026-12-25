@@ -457,6 +457,13 @@ impl Zip {
 
     // ---- Entries of the archive, for -d and -U.
 
+    /// Whether a word is the name of an entry and no pattern: a file here has that name too,
+    /// or it matches nothing as a pattern.
+    fn literal(&self, word: &[u8]) -> bool {
+        let mut names = self.archive.items.iter().map(|i| &i.entry.name);
+        names.clone().any(|n| n == word)
+            && (fs::symlink_metadata(path(word)).is_ok() || !names.any(|n| self.o.matches(word, n)))
+    }
     fn select(&mut self) -> Result<()> {
         let verb = if self.o.mode == Mode::Delete {
             Verb::Delete
@@ -467,9 +474,10 @@ impl Zip {
         let patterns = self.o.paths[1..].to_vec();
         for pattern in patterns {
             let mut found = false;
+            let exact = verb == Verb::Delete && self.literal(&pattern);
             for item in &mut self.archive.items {
                 let e = &item.entry;
-                if !self.o.matches(&pattern, &e.name) {
+                if !self.o.picks(&pattern, exact, &e.name) {
                     continue;
                 }
                 found = true;
@@ -613,8 +621,9 @@ impl Zip {
     /// whether there is such an entry.
     fn named(&mut self, pattern: Option<&[u8]>) -> Result<bool> {
         let names = self.archive.items.iter().map(|i| &i.entry.name).enumerate();
+        let exact = pattern.is_some_and(|p| self.literal(p));
         let names: Vec<_> = names
-            .filter(|(_, n)| pattern.is_none_or(|p| self.o.matches(p, n)))
+            .filter(|(_, n)| pattern.is_none_or(|p| self.o.picks(p, exact, n)))
             .map(|(i, n)| (i, n.clone()))
             .collect();
         for (i, name) in &names {

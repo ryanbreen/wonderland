@@ -28,7 +28,9 @@ The entries of files that cannot be reached stay, as do those below a directory 
 be read. A name matches in any spelling: ./a and .//a are the file a.
 .TP
 .B \-d, \-\-delete
-Delete the entries that match the names or patterns.
+Delete the entries that match the names or patterns. A word such as [Content_Types].xml is a
+name when a file here has it, or when it matches no entry as a pattern. Bytes that a transfer
+has added behind the archive go too, as with every change.
 .TP
 .B \-U, \-\-copy\-entries
 Copy the matching entries to the archive named by \-\-out.

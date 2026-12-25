@@ -36,6 +36,21 @@ pub(super) fn at<const N: usize>(r: &mut (impl Read + Seek), position: u64) -> R
     Ok(buf)
 }
 
+/// How much of a file's end to search for the end record: its size with the longest comment,
+/// and as much again for what a transfer or a tape has added behind it.
+pub(super) const TAIL: u64 = 2 * (22 + u16::MAX as u64);
+
+/// Where the end record is in the last bytes of a file. Its comment should end with the
+/// file. Failing that, something was added behind the archive, and the last record in sight
+/// is meant.
+pub(super) fn last_record(tail: &[u8]) -> Option<usize> {
+    let mut found = (0..tail.len().saturating_sub(21))
+        .rev()
+        .filter(|&i| tail[i..].starts_with(b"PK\x05\x06"));
+    let whole = |i: &usize| i + 22 + usize::from(short(tail, i + 20)) == tail.len();
+    found.clone().find(whole).or_else(|| found.next())
+}
+
 pub(super) struct Directory {
     pub entries: Vec<Member>,
     pub comment: Vec<u8>,
@@ -60,21 +75,16 @@ impl Directory {
         starts: &[u64],
         loose: bool,
     ) -> Result<Self> {
-        // §§4.3.14–16. Only a candidate whose comment ends at EOF can
-        // terminate the archive. The comment length is an unsigned short.
+        // §§4.3.14–16. The comment length is an unsigned short.
         let eof = r.seek(SeekFrom::End(0))?;
-        let tail_len = eof.min(22 + u16::MAX as u64);
+        let tail_len = eof.min(TAIL);
         work.charge(tail_len + 1)?;
         r.seek(SeekFrom::Start(eof - tail_len))?;
-        let tail = bytes(r, tail_len, 22 + u16::MAX as usize)?;
-        let pos = (0..tail.len().saturating_sub(21))
-            .rev()
-            .find(|&i| {
-                tail[i..].starts_with(b"PK\x05\x06")
-                    && i + 22 + short(&tail, i + 20) as usize == tail.len()
-            })
-            .ok_or_else(|| bad(MISSING_END))?;
+        let tail = bytes(r, tail_len, TAIL as usize)?;
+        let pos = last_record(&tail).ok_or_else(|| bad(MISSING_END))?;
         let h = &tail[pos..];
+        let comment = &h[22..];
+        let comment = &comment[..comment.len().min(short(h, 20).into())];
         let mut end = eof - tail_len + pos as u64;
         let volume = usize::from(short(h, 4));
         let single = starts.len() == 1;
@@ -155,7 +165,7 @@ impl Directory {
         }
         Ok(Self {
             entries,
-            comment: h[22..].to_vec(),
+            comment: comment.to_vec(),
             stub: boundary,
             shift,
             mismatched,

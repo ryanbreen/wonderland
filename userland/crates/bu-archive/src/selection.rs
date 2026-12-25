@@ -37,6 +37,11 @@ impl Operand {
         self.pattern.flags.wild
     }
 
+    /// Whether this is the empty name, which stands for all that an archive holds.
+    fn every_member(&self, o: &Options) -> bool {
+        self.name().is_empty() && o.op != tar::DELETE
+    }
+
     pub fn selects(&self, name: &[u8]) -> bool {
         self.pattern.matches(name, false)
     }
@@ -458,7 +463,8 @@ impl<'a> Requests<'a> {
         let mut others = Vec::new();
         for (i, file) in opts.files.iter().enumerate() {
             let flags = file.pattern.flags;
-            if opts.ordered || flags.wild == Some(true) || flags.fold || flags.anchored == Some(false) {
+            let every = file.every_member(opts);
+            if opts.ordered || every || flags.wild == Some(true) || flags.fold || flags.anchored == Some(false) {
                 others.push(i);
             } else {
                 plain.entry(trim_dir(file.name())).or_default().push(i);
@@ -515,7 +521,7 @@ impl<'a> Requests<'a> {
         for i in places {
             let file = &o.files[i];
             let n = &mut self.counts[i];
-            if !file.pattern.matches(&e.name, false) {
+            if !file.every_member(o) && !file.pattern.matches(&e.name, false) {
                 if o.ordered {
                     if *n < o.occurrence.max(1) {
                         break;
@@ -550,6 +556,9 @@ impl<'a> Requests<'a> {
     pub fn finish(self) -> Result<()> {
         let mut warned = false;
         let mut missing = false;
+        if self.opts.files.iter().any(|f| f.every_member(self.opts)) {
+            return Ok(());
+        }
         for (file, count) in self.opts.files.iter().zip(self.counts) {
             if count >= self.opts.occurrence.max(1) {
                 continue;

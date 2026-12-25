@@ -154,6 +154,8 @@
     {"id": "output-without-name", "argv": ["out.zip", "text", "-O"], "source": "gnu", "fixture": "files"},
     {"id": "delete-nowhere", "argv": ["-r", "-d", "none.zip", "text"], "source": "gnu", "fixture": "files"},
     {"id": "fix-names", "argv": ["-F", "r.zip", "text", "-O", "o.zip"], "source": "gnu", "fixture": "changed"},
-    {"id": "link-beside", "argv": ["-X", "-r", "out.zip", "real", "also"], "source": "gnu", "fixture": "beside"}
+    {"id": "link-beside", "argv": ["-X", "-r", "out.zip", "real", "also"], "source": "gnu", "fixture": "beside"},
+    {"id": "delete-literal-name", "argv": ["-d", "z.zip", "[C].xml"], "source": "gnu", "fixture": "literal-name", "tree": ["z.zip"]},
+    {"id": "delete-bytes-behind", "argv": ["-d", "z.zip", "b"], "source": "gnu", "fixture": "bytes-behind", "tree": ["z.zip"]}
   ]
 }

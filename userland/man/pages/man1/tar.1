@@ -76,7 +76,7 @@ Repeat the flag when creating or extracting to get the detailed listing.
 Resolve subsequent input names under DIR or unpack there. Each DIR is
 relative to the one before it. On extraction the members selected by the
 names after a \-C go into its directory. A \-C behind the last name of a new
-archive is reported, with status 2.
+archive is reported, with status 2. An empty DIR is an error.
 .TP
 .B \-T FILE, \-\-files\-from=FILE
 Read one member name per line. Use a dash for standard input.
@@ -115,7 +115,8 @@ Archive each hard link with its own copy of the file data.
 Omit matching paths. Use a single pattern or a file of patterns.
 .TP
 .B \-\-transform=EXPR
-Rewrite paths with a substitution such as s,^old/,new/,.
+Rewrite paths with a substitution such as s,^old/,new/,. The path of a directory has no slash
+at its end, so s,^old,new, changes the directory old too.
 Use g for repeated matches, i to fold case, and x for extended expressions.
 In the replacement, \eU and \eL turn what follows into capitals or small letters
 until \eE, and \eu and \el turn the next letter. \ea, \ef, \en, \er, \et, and \ev
@@ -728,7 +729,10 @@ missing from the archive and an archive that ends inside a member.
 An archive that ends after a member or inside the next header is read up to there,
 without an error.
 A name too long for the format, such as a link's in ustar format, is reported, and
-the member is left out. Status 64 indicates an option that tar does not
+the member is left out. So is a device or a FIFO in v7 format, which has no type for it.
+An empty name, as a variable without a value leaves it, is an error when an archive is written.
+In a list or an extraction it stands for all members. GNU tar passes over it without a word in
+\-r and \-u, and with \-g. Status 64 indicates an option that tar does not
 have, that is ambiguous, or that lacks its value.
 A long option can be shortened to any prefix that fits no other option.
 .SH HOSTS
