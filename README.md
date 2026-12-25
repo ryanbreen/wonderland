@@ -160,8 +160,7 @@ Some of these names are large programs in their own right:
   patterns, process substitution, coprocesses, connections through `/dev/tcp`, a restricted
   mode, and the traps for `ERR`, `DEBUG`, and `RETURN`. At a prompt it reads `~/.bashrc` and
   `~/.inputrc`, edits lines with the keys of Emacs or vi, keeps `~/.bash_history` and
-  expands `!`, and completes words by the rules of `complete`. The `compat` options and
-  `enable -f` are missing.
+  expands `!`, and completes words by the rules of `complete`.
 - **`awk`** follows GNU Awk, with `gensub`, `asort`, `strftime`, CSV input, large integers,
   profiles, editing in place, and a sandbox mode.
 - **`tar`** handles incremental backups, multi-volume archives, sparse files, extended
@@ -183,13 +182,11 @@ Some of these names are large programs in their own right:
   completes words, lines, and file names, indents C code, jumps to files, declarations, and
   tags, and types digraphs. It keeps the line ends of files from Windows, asks before it
   opens a file that another `vi` has open, and reads the settings and key mappings in your
-  vimrc. It has no folds, syntax colors, or Vim scripts, and some commands are missing, such
-  as `:tselect`.
+  vimrc.
 - **`less`** shows only the lines that match a pattern, runs shell commands and your editor,
-  keeps a history, and reads your own key bindings. The keys that open links are missing.
+  keeps a history, and reads your own key bindings.
 - **`top`** has the original's fields, colors, filters, and four windows, and each of the
-  two programs reads the settings file that the other writes. It has no display by memory
-  node.
+  two programs reads the settings file that the other writes.
 - **`nano`** has undo, regular expression search, syntax colors that nanorc files define, a
   file browser, and several open files at once, and it replaces a file only after the new
   text is safely on disk.
@@ -202,10 +199,9 @@ Some of these names are large programs in their own right:
   revocation list can take back. It forwards ports, Unix sockets, and the client's agent, and
   refuses an address for a while after repeated failed logins.
 - **`ftp`** has all 77 commands of the original, with macros, resumed transfers, and
-  transfers between two servers. Its prompt has no line editing or history.
+  transfers between two servers.
 - **`sendmail`** delivers mail to the mailboxes of this host that its caller can write,
-  follows aliases, and queues what a relay does not take. It does not receive mail over the
-  network, and speaks to the relay without encryption or a password.
+  follows aliases, and queues what a relay does not take.
 - **`socat`** joins TCP, UDP, and Unix sockets, files, programs, terminals, and proxies, and
   can serve many clients at once.
 - **`fdisk`** and **`sfdisk`** edit DOS and GPT partition tables, logical partitions
@@ -225,8 +221,7 @@ Some of these names are large programs in their own right:
   and **`e2undo`** puts it back. **`mkfs.fat`** and **`fsck.fat`** make and repair FAT12,
   FAT16, and FAT32 volumes.
 - **`file`** names office documents, electronic books, pictures, sound, video, archives,
-  disk images, databases, fonts, keys, compiled programs, and programming languages. A
-  format that it does not know, such as a Zoo archive, is only `data`.
+  disk images, databases, fonts, keys, compiled programs, and programming languages.
   [docs/file-formats.md](docs/file-formats.md) lists the formats and the specifications they
   were written from.
 - **`localedef`** compiles all 509 locales of Debian's `locales` package to the same bytes
@@ -293,33 +288,71 @@ Wonderland is pre-release, and being on the list does not mean that every option
   `sed`, `sort`, `ls`, `cp`, `dd`, and `wget` have a case for every option listed, `dig` has
   one for 73 of 76, and `curl` for 260 of 269. But `e2fsck` has one for only 10 of 22, and
   `fdisk` for 8 of 20. An option without a case may work, may be missing, or may be wrong.
-- **Limits.** Some commands do much less than their namesakes. `curl` speaks only SMB 1, as
-  the original does, takes a password-protected SSH key in OpenSSH's own format only from
-  the agent, and signs in with Kerberos only from a ticket in a file and, like the original,
-  not over FTP or to a SOCKS proxy. `sudo`, `su`, and `login` check the yescrypt password
-  hashes that Debian makes only on Linux, with the system's libcrypt, and not in a [static
-  build](#a-static-linux-binary). `e2fsck` replays journals, and checks and repairs ext2,
-  ext3, and ext4, but takes a damaged index of a directory away instead of making it again,
-  and refuses volumes with encryption, quotas, case-insensitive names, and some other
-  features, though `mke2fs` can make most of them. `debugfs -w` refuses the same volumes,
-  and so does `resize2fs`, except to make a mounted one larger. `fdisk` and `sfdisk` take
-  only disks with sectors of 512 bytes, and `sfdisk` does not move the data of a partition
-  that it moves. `objdump` disassembles AArch64 only. `man` and `nroff` do not format
-  equations or pictures. `ftpd` accepts connections only on Breenix, and elsewhere checks
-  its command line. `sshd` accepts them on Linux and Breenix, and elsewhere checks its keys
-  and its configuration. It takes no passwords and no keys of security devices, and does not
-  forward X11. It knows every keyword of OpenSSH 10.0, but warns about settings that it
-  cannot carry out, or refuses to start with them. `shutdown`, `reboot`, `halt`, and
-  `poweroff` can stop or restart only Breenix, and refuse to on other systems. The manual
-  pages in [`userland/man/pages`](userland/man/pages) state limits like these.
+- **Limits.** Some commands do much less than their namesakes: see [What's missing](#whats-missing).
 - **Hosts.** Many commands deal with the Linux kernel, and do little or nothing on macOS or
-  FreeBSD. `ps` and `top` work on both, while `free`, `ss`, and `vmstat` work on FreeBSD but not
-  on macOS. On macOS, `sudo`, `su`, and `login` refuse to run, and `passwd`, `useradd`, and the
-  other commands that change accounts refuse to change the system's own. The committed [FreeBSD
-  15.2 record](docs/portable/freebsd-15.2/runtime.tsv), made before this repository existed,
-  covers 161 commands: 2,464 cases passed, and 31 could not run there. For macOS,
-  `docs/portable` holds only the shell's results, and for Linux it holds no results of the
-  suites. [Run them yourself](#run-the-tests) to see what passes.
+  FreeBSD. [Where a command works](#where-a-command-works) has the main differences. The
+  committed [FreeBSD 15.2 record](docs/portable/freebsd-15.2/runtime.tsv), made before this
+  repository existed, covers 161 commands: 2,464 cases passed, and 31 could not run there. For
+  macOS, `docs/portable` holds only the shell's results, and for Linux it holds no results of
+  the suites. [Run them yourself](#run-the-tests) to see what passes.
+
+## What's missing
+
+This is the short list: the largest gaps of the commands that are furthest from their
+namesakes, or that people use most. Each command links to its manual page, and most of those
+pages have the rest, under LIMITS. A limit that the original has too is not here.
+
+| Command | What it does not have |
+|---|---|
+| **Shells, editors, and documents** | |
+| [`bash`](userland/man/pages/man1/bash.1) | The `compat` options, and `enable -f`. |
+| [`vi`](userland/man/pages/man1/vi.1) | Folds, syntax colors, Vim scripts, plug-ins, `:help`, and some commands, such as `:tselect`. |
+| [`nano`](userland/man/pages/man1/nano.1) | Your own key bindings, colors for the bars, and linters. |
+| [`less`](userland/man/pages/man1/less.1) | The keys that open links. |
+| [`man`](userland/man/pages/man1/man.1), [`nroff`](userland/man/pages/man1/nroff.1) | Equations, pictures, and graphs. Output for a printer, or as HTML. |
+| [`iconv`](userland/man/pages/man1/iconv.1) | Some character sets, such as ISO-2022-CN, IBM930, and ARMSCII-8. |
+| [`file`](userland/man/pages/man1/file.1) | Some formats, such as Zoo archives, which are only `data`. |
+| **Network** | |
+| [`curl`](userland/man/pages/man1/curl.1) | SSH keys with a password in OpenSSH's own format, unless the agent has them. Kerberos tickets that are not in a file. |
+| [`sshd`](userland/man/pages/man8/sshd.8) | Logins with passwords or security keys, root logins, and X11 forwarding. It warns about a setting that it cannot carry out, or refuses to start with it. |
+| [`sendmail`](userland/man/pages/man8/sendmail.8) | Receiving mail over the network, and delivery to other domains without a relay. The relay gets no encryption and no password. |
+| [`ip`](userland/man/pages/man8/ip.8) | IPsec, MACsec, MPTCP, and L2TP. Tunnels other than GENEVE and VXLAN. |
+| [`ntpd`](userland/man/pages/man8/ntpd.8) | Serving time to others, answers to `ntpq`, and authentication. It only sets this system's clock. |
+| [`socat`](userland/man/pages/man1/socat.1) | TLS, SCTP, raw IP, and network interfaces. |
+| [`ftp`](userland/man/pages/man1/ftp.1) | Line editing, history, and completion at the prompt. |
+| **Accounts** | |
+| [`sudo`](userland/man/pages/man8/sudo.8), [`su`](userland/man/pages/man1/su.1), [`login`](userland/man/pages/man1/login.1), [`passwd`](userland/man/pages/man1/passwd.1) | PAM. New passwords get a SHA-512 hash. The yescrypt hashes that Debian makes are checked only on Linux, with the system's libcrypt, and not in a [static build](#a-static-linux-binary). |
+| [`adduser`](userland/man/pages/man8/adduser.8), [`deluser`](userland/man/pages/man8/deluser.8) | The settings in `/etc/adduser.conf`, and the backups of `deluser`. |
+| [`last`](userland/man/pages/man1/last.1), [`lslogins`](userland/man/pages/man1/lslogins.1) | The newer login databases of Debian 13, `wtmpdb` and `lastlog2`. |
+| **Disks and file systems** | |
+| [`e2fsck`](userland/man/pages/man1/e2fsck.1), [`debugfs`](userland/man/pages/man8/debugfs.8), [`resize2fs`](userland/man/pages/man8/resize2fs.8) | Volumes with encryption, quotas, case-insensitive names, and some other features. All three refuse these, though `mke2fs` makes most of them, and `resize2fs` can still make a mounted one larger. `e2fsck` takes away a damaged index of a directory, and does not rebuild it. |
+| [`tune2fs`](userland/man/pages/man8/tune2fs.8) | Adding or removing features and journals, and changing a mounted disk. |
+| [`fdisk`](userland/man/pages/man1/fdisk.1), [`sfdisk`](userland/man/pages/man1/sfdisk.1), [`cfdisk`](userland/man/pages/man8/cfdisk.8) | Disks with sectors of other sizes than 512 bytes, and SGI and Sun labels. `sfdisk` does not move a partition's data with it. |
+| **Programs and the system** | |
+| [`stdbuf`](userland/man/pages/man1/stdbuf.1) | Any effect on programs other than Wonderland's own and those built with Breenix's C library. |
+| [`objdump`](userland/man/pages/man1/objdump.1) | Disassembly for processors other than AArch64, and most SVE and SME instructions. |
+| [`ldd`](userland/man/pages/man1/ldd.1) | The loader's cache, so a library that only the cache names is not found. |
+| [`top`](userland/man/pages/man1/top.1) | The display by memory node. |
+| [`watchdog`](userland/man/pages/man8/watchdog.8) | Every health check, such as load, memory, and `ping`. It only feeds the device. |
+| [`runcon`](userland/man/pages/man1/runcon.1) | Running a command in another SELinux context, which is its purpose. |
+| [`fbset`](userland/man/pages/man1/fbset.1) | Changing the screen's mode or timings, except on Breenix, where it selects whole modes. |
+| [`beep`](userland/man/pages/man1/beep.1) | The speaker. It rings the terminal's bell, whatever pitch you ask for. |
+
+### Where a command works
+
+| Command | Linux | macOS | FreeBSD | Breenix |
+|---|---|---|---|---|
+| [`ps`](userland/man/pages/man1/ps.1), [`top`](userland/man/pages/man1/top.1) | yes | with fewer fields | with fewer fields | yes |
+| [`free`](userland/man/pages/man1/free.1), [`ss`](userland/man/pages/man8/ss.8), [`vmstat`](userland/man/pages/man1/vmstat.1) | yes | no | yes | yes |
+| [`ip`](userland/man/pages/man8/ip.8), [`ifconfig`](userland/man/pages/man8/ifconfig.8), [`route`](userland/man/pages/man8/route.8), [`arp`](userland/man/pages/man8/arp.8) | yes | no | no | yes |
+| [`sudo`](userland/man/pages/man8/sudo.8), [`su`](userland/man/pages/man1/su.1), [`login`](userland/man/pages/man1/login.1) | yes | no | without `master.passwd` | yes |
+| [`passwd`](userland/man/pages/man1/passwd.1), [`useradd`](userland/man/pages/man8/useradd.8) | yes | only other trees (`-R`) | without `master.passwd` | yes |
+| [`sshd`](userland/man/pages/man8/sshd.8) | yes | only checks its settings | only checks its settings | yes |
+| [`shutdown`](userland/man/pages/man8/shutdown.8), [`reboot`](userland/man/pages/man8/reboot.8), [`halt`](userland/man/pages/man8/halt.8), [`poweroff`](userland/man/pages/man8/poweroff.8), [`telinit`](userland/man/pages/man8/telinit.8), [`ftpd`](userland/man/pages/man8/ftpd.8) | no | no | no | yes |
+| [`loadkeys`](userland/man/pages/man1/loadkeys.1), [`dumpkeys`](userland/man/pages/man1/dumpkeys.1), [`setfont`](userland/man/pages/man8/setfont.8), [`setkeycodes`](userland/man/pages/man8/setkeycodes.8), [`lsusb`](userland/man/pages/man8/lsusb.8) | no | no | no | yes |
+
+Where the table says no, a command cannot do its main job. FreeBSD keeps its
+passwords in `master.passwd`, which `sudo` and the commands for accounts do not read.
 
 ## How it was built and tested
 
@@ -490,7 +523,7 @@ Breenix.
 [PROVENANCE.md](PROVENANCE.md) gives that comparison, which its script makes file by
 file, and lists for each command and crate the Breenix commits and pull requests that
 changed it. [CLEAN-ROOM.md](CLEAN-ROOM.md) gives the clean-room rule Breenix publishes,
-with a link to it; contributions here follow it too.
+with a link to it; work here follows it too.
 
 ## Roadmap
 
