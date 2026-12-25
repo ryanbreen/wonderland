@@ -645,3 +645,52 @@ fn lost_messages_do_not_cost_the_archive() {
     assert!(said.contains("No space left on device"), "{said}");
     assert!(holds(&dir.read("a.zip"), b"text\n"));
 }
+
+/// A ./ or a second slash does not decide whether an entry stands for a file.
+#[test]
+fn synchronizing_compares_names_in_one_form() {
+    let Some(dir) = blocked("form") else { return };
+    // Entries with the names ./p/shut/kept, ./p/z, .//new, and the like.
+    mode(&dir, "p/shut", 0o755);
+    fs::create_dir(dir.0.join("q")).unwrap();
+    fs::rename(dir.0.join("p"), dir.0.join("q/p")).unwrap();
+    for name in ["q_new", "q/lost"] {
+        dir.write(name, name.as_bytes());
+    }
+    assert!(dir.zip(&["-0r", "form.zip", "q", "q_new"]).status.success());
+    let mut form = dir.read("form.zip");
+    for i in 0..form.len() - 5 {
+        match &form[i..i + 5] {
+            b"q_new" => form[i..i + 5].copy_from_slice(b"//new"),
+            [b'q', b'/', b'p' | b'l', ..] => form[i] = b'.',
+            _ => {}
+        }
+    }
+    fs::rename(dir.0.join("q/p"), dir.0.join("p")).unwrap();
+    dir.write("p/z", b"longer\n");
+    dir.write("new", b"q_new and more\n");
+    mode(&dir, "p/shut", 0);
+    for names in [
+        &["new", "p/z", "p/shut/kept"][..],
+        &["new", "p/z", "./p/shut/kept"],
+        &["new", ".//p//z", "p/./shut//kept"],
+        &["-r", "new", "p"],
+        &["-r", "new", "./p/"],
+    ] {
+        dir.write("form.zip", &form);
+        let out = dir.zip(&[&["-FS0", "form.zip"], names].concat());
+        assert_eq!(out.status.code(), Some(18), "{names:?}");
+        let said = text(&out.stdout);
+        for name in said.lines().filter_map(|l| l.split_once("deleting: ")) {
+            // A folder that is not among the names goes too.
+            let folder = names[0] != "-r" && name.1.ends_with('/');
+            assert!(folder || ["q/", "./lost"].contains(&name.1), "{said}");
+        }
+        let archive = dir.read("form.zip");
+        for data in [&b"kept\n"[..], b"longer\n", b"q_new and more\n"] {
+            assert!(holds(&archive, data), "{names:?}: {said}");
+        }
+        assert!(!holds(&archive, b"last\n") && !holds(&archive, b"q/lost"));
+    }
+    mode(&dir, "p/shut", 0o755);
+}

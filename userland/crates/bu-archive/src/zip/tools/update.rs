@@ -71,6 +71,23 @@ pub(super) fn run(version: &str, argv: Vec<Vec<u8>>) -> Result<u8> {
     Zip::start(o)?.run()
 }
 
+/// The one form in which a name in the archive and that of a file are compared: ./a//b and
+/// /a/b are a/b. A folder keeps the slash at its end.
+fn plain(name: &[u8]) -> Vec<u8> {
+    let parts = name.split(|&b| b == b'/');
+    let parts: Vec<_> = parts.filter(|part| !matches!(part, [] | [b'.'])).collect();
+    let mut plain = parts.join(&b'/');
+    if !plain.is_empty() && name.ends_with(b"/") {
+        plain.push(b'/');
+    }
+    plain
+}
+/// Whether the file at `p` can be read, as far as that can be told without a wait.
+fn opens(p: &Path) -> bool {
+    fs::symlink_metadata(p)
+        .is_ok_and(|m| m.is_dir() || m.is_symlink() || m.is_file() && File::open(p).is_ok())
+}
+
 /// The archive and the choices made so far.
 pub(super) struct Zip {
     pub o: Options,
@@ -84,6 +101,8 @@ pub(super) struct Zip {
     chosen: BTreeMap<Vec<u8>, PathBuf>,
     /// Where the entries of the archive that was read stand, by name.
     old: HashMap<Vec<u8>, usize>,
+    /// The same by the plain forms of their names.
+    alike: HashMap<Vec<u8>, usize>,
     /// The file that the target names, by device and inode, once it matters.
     replaced: OnceCell<Option<(u64, u64)>>,
     directories: BTreeSet<(u64, u64)>,
@@ -278,6 +297,7 @@ impl Zip {
             existed: false,
             chosen: BTreeMap::new(),
             old: HashMap::new(),
+            alike: HashMap::new(),
             replaced: OnceCell::new(),
             directories: BTreeSet::new(),
             here: false,
@@ -319,7 +339,8 @@ impl Zip {
         }
         let source = match Source::open(archive) {
             Ok(source) => source,
-            Err((_, e)) if e.kind() == io::ErrorKind::IsADirectory => {
+            // What reading a directory gives depends on its file system.
+            Err(_) if archive.is_dir() => {
                 return Err(self.invalid(&bad(directory::MISSING_END)));
             }
             Err((file, e)) => {
@@ -417,7 +438,9 @@ impl Zip {
             Mode::Delete | Mode::Copy => self.select()?,
             _ => {
                 for (i, item) in self.archive.items.iter().enumerate() {
-                    self.old.entry(item.entry.name.clone()).or_insert(i);
+                    let name = &item.entry.name;
+                    self.old.entry(name.clone()).or_insert(i);
+                    self.alike.entry(plain(name)).or_insert(i);
                 }
                 self.scan()?
             }
@@ -481,20 +504,15 @@ impl Zip {
             return Err(self.report.fail_file(cause, NOT_FOUND, name, 18));
         }
         report::unread(&[name, b": ", bu_diag::file_error(cause).as_bytes()]);
-        let mut bare = name;
-        while let Some(rest) = bare.strip_prefix(b"./").or(bare.strip_prefix(b"/")) {
-            bare = rest;
-        }
-        while let Some(rest) = bare.strip_suffix(b"/").or(bare.strip_suffix(b"/.")) {
-            bare = rest;
-        }
-        self.unread.push(bare.to_vec());
+        let mut name = plain(name);
+        name.pop_if(|b| *b == b'/');
+        self.unread.push(name);
         Ok(())
     }
-    /// Whether the entry can stand for a file that could not be reached.
+    /// Whether the entry with this plain name can stand for a file that could not be reached.
     fn unknown(&self, entry: &[u8]) -> bool {
         self.unread.iter().any(|name| {
-            matches!(name[..], [] | [b'.'])
+            name.is_empty()
                 || self.o.has("j")
                 || self.o.has("k")
                 || entry
@@ -518,9 +536,16 @@ impl Zip {
             }
         }
         if self.o.mode == Mode::Sync && !self.chosen.is_empty() {
+            let files = self.chosen.iter().map(|(name, p)| (plain(name), p));
+            let files: HashMap<_, _> = files.collect();
             for i in 0..self.archive.items.len() {
-                let name = &self.archive.items[i].entry.name;
-                if !self.chosen.contains_key(name) && !self.unknown(name) {
+                if self.archive.items[i].picked {
+                    continue;
+                }
+                let name = plain(&self.archive.items[i].entry.name);
+                // Another entry can have the file already. This one is then an old copy,
+                // unless the file can't be read.
+                if files.get(&name).is_none_or(|p| opens(p)) && !self.unknown(&name) {
                     self.archive.items[i].verb = Verb::Delete;
                 }
             }
@@ -754,7 +779,18 @@ impl Zip {
             }
         }
         let length = meta.filter(|m| m.is_file()).map_or(0, fs::Metadata::len);
-        let index = self.old.get(&name).copied();
+        let mut index = self.old.get(&name).copied();
+        if index.is_none() {
+            let alike = self.alike.get(&plain(&name)).copied();
+            index = alike.filter(|&i| !self.archive.items[i].picked);
+            // The entry keeps its name.
+            if let Some(i) = index {
+                name = self.archive.items[i].entry.name.clone();
+            }
+        } else if index.is_some_and(|i| self.archive.items[i].picked) {
+            // Another spelling of the name has brought the file.
+            return Ok(());
+        }
         let verb = match index {
             Some(i) => {
                 let item = &mut self.archive.items[i];
