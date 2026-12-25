@@ -163,7 +163,7 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> io::Result<()> {
         if let (Some(dot), false) = (dot, spec.contains(&b':')) {
             let spec = [&spec[..dot], b":", &spec[dot + 1..]].concat();
             if let Ok(identity) = resolve(&spec, list) {
-                eprintln!("chroot: warning: '.' should be ':'");
+                bu_sys::eprintln!("chroot: warning: '.' should be ':'");
                 return identity;
             }
         }

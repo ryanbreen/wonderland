@@ -353,11 +353,11 @@ fn options(
     };
     let last = |name: &str| p.options.iter().rev().find(|a| a.name == name);
     if last("version").is_some() {
-        writeln!(io::stdout(), "{}", bu_diag::version_line(name, version))?;
+        writeln!(bu_sys::stdout(), "{}", bu_diag::version_line(name, version))?;
         return Ok(None);
     }
     if last("help").is_some() {
-        writeln!(io::stdout(), "{HELP}")?;
+        writeln!(bu_sys::stdout(), "{HELP}")?;
         return Ok(None);
     }
     if last("ignorercfiles").is_none() {
@@ -413,7 +413,7 @@ fn options(
     }
     if last("listsyntaxes").is_some() {
         if !o.syntaxes.is_empty() {
-            io::stdout().write_all(&syntax::list(&o.syntaxes))?;
+            bu_sys::stdout().write_all(&syntax::list(&o.syntaxes))?;
         }
         return Ok(None);
     }

@@ -292,11 +292,11 @@ fn run(argv: impl Iterator<Item = OsString>) -> Result<(), Failure> {
         if opts {
             match arg.as_bytes() {
                 b"--help" => {
-                    println!("Usage: lesskey [-o FILE | --output=FILE] [--] [SOURCE]\nCompile pager bindings from SOURCE or ~/.lesskey. Use - for stdin. Output defaults to ~/.less.");
+                    bu_sys::println!("Usage: lesskey [-o FILE | --output=FILE] [--] [SOURCE]\nCompile pager bindings from SOURCE or ~/.lesskey. Use - for stdin. Output defaults to ~/.less.");
                     return Ok(());
                 }
                 b"--version" | b"-V" => {
-                    println!(
+                    bu_sys::println!(
                         "{}",
                         bu_diag::version_line("lesskey", env!("CARGO_PKG_VERSION"))
                     );
@@ -348,7 +348,7 @@ fn run(argv: impl Iterator<Item = OsString>) -> Result<(), Failure> {
         None => home(".less")?,
     };
     // The reference prints its notice before it opens the output.
-    eprintln!("NOTE: lesskey is deprecated.\n      It is no longer necessary to run lesskey,\n      when using less version 582 and later.");
+    bu_sys::eprintln!("NOTE: lesskey is deprecated.\n      It is no longer necessary to run lesskey,\n      when using less version 582 and later.");
     let result = compile(&entries).map_err(Failure::Size)?;
     std::fs::write(&path, result).map_err(|e| Failure::Output(path, e))?;
     Ok(())
@@ -375,6 +375,7 @@ fn report(pieces: &[&[u8]]) {
         .and_then(|_| err.write_all(b"\n"));
 }
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     match run(argv) {
         Ok(()) => return ExitCode::SUCCESS,
         Err(Failure::Usage) => report(&[USAGE.as_bytes()]),

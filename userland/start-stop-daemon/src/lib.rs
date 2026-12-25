@@ -123,7 +123,7 @@ fn say(parts: &[&[u8]]) {
 /// when its output is not a terminal, so scripts never see them.
 fn watch(level: Level, line: impl Display) {
     if level == Level::Verbose && io::stdout().is_terminal() {
-        let _ = writeln!(io::stdout(), "{line}");
+        let _ = writeln!(bu_sys::stdout(), "{line}");
     }
 }
 
@@ -132,12 +132,12 @@ fn warn(message: impl Display) {
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
-    bu_sys::restore_sigpipe();
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let (parsed, result) = bu_opt::getopt_partial(options::TABLE, &args);
     for option in &parsed.options {
         match option.name {
-            "help" => return bu_sys::finish(NAME, writeln!(io::stdout(), "{HELP}")),
+            "help" => return bu_sys::finish(NAME, writeln!(bu_sys::stdout(), "{HELP}")),
             "version" => {
                 return bu_sys::finish(
                     NAME,

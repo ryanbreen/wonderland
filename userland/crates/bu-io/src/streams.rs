@@ -46,7 +46,7 @@ impl<W: Write> Write for Output<W> {
         }
     }
 }
-pub fn stderr() -> io::Result<Output<io::StderrLock<'static>>> {
+pub fn stderr() -> io::Result<Output<bu_sys::Shown<io::StderrLock<'static>>>> {
     Ok(Output::new(bu_sys::stderr()?, "_STDBUF_E", "0"))
 }
 pub fn standard_output<W: Write>(

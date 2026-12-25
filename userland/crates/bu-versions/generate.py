@@ -106,7 +106,7 @@ def generate():
 
     rows = []
     for line in (BU / "src/table.rs").read_text().splitlines():
-        found = re.fullmatch(r'    \("([^"]+)", "[^"]+", Pipe::\w+, ([\w#:]+)\),', line)
+        found = re.fullmatch(r'    \("([^"]+)", "[^"]+", ([\w#:]+)\),', line)
         if not found:
             continue
         # bu answers to bracket as well, but the image installs it only as [.

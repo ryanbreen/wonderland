@@ -286,7 +286,7 @@ impl Session {
         }
         let code = if self.verbose { "421 " } else { "" };
         let text = "Service not available, remote server has closed connection";
-        match writeln!(io::stdout(), "{code}{text}") {
+        match writeln!(bu_sys::stdout(), "{code}{text}") {
             Ok(()) => ConnectionAborted.into(),
             Err(error) => error,
         }
@@ -300,7 +300,7 @@ impl Session {
                 Err(e) => return Err(e),
             }
         }
-        let mut out = io::stdout().lock();
+        let mut out = bu_sys::stdout();
         if show == Show::All {
             return reply(&mut self.control, Labeled(&self.label, true, out));
         }
@@ -348,7 +348,7 @@ impl Session {
             } else {
                 line.clone()
             };
-            io::stdout().write_all(&[b"---> ", &shown[..], b"\n"].concat())?;
+            bu_sys::stdout().write_all(&[b"---> ", &shown[..], b"\n"].concat())?;
         }
         if line.contains(&255) {
             let mut wire = Vec::with_capacity(line.len() + 2);
@@ -455,7 +455,7 @@ impl Session {
     fn prepare(&mut self) -> io::Result<Option<Data>> {
         if self.passive {
             let Some(reply) = self.enter_passive()? else {
-                writeln!(io::stdout(), "Passive mode refused.")?;
+                writeln!(bu_sys::stdout(), "Passive mode refused.")?;
                 return Ok(None);
             };
             let mut peer = self.stream().peer_addr()?;

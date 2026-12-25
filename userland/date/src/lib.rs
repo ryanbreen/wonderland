@@ -79,7 +79,7 @@ fn invalid(input: &[u8]) -> ExitCode {
     if let Some(seconds) = seconds.and_then(|s| s.trim_start().parse::<i64>().ok()) {
         if Timestamp::new(seconds, 0).is_err() {
             // The original has already ended the line of the date by then.
-            println!();
+            bu_sys::println!();
             let seconds = bu_quote::locale(seconds.to_string());
             return DIAG.error(format!("time {seconds} is out of range"), 1);
         }
@@ -130,14 +130,14 @@ impl DisplayDate<'_> {
             if let Some(fields) = calendar {
                 self.trace(fields, result.ok());
             } else if let (Some(n), Ok(time)) = (seconds, result) {
-                eprintln!("date: parsed number of seconds part: number of seconds: {n}");
-                eprintln!("date: input timezone: '@timespec' - always UTC");
+                bu_sys::eprintln!("date: parsed number of seconds part: number of seconds: {n}");
+                bu_sys::eprintln!("date: input timezone: '@timespec' - always UTC");
                 self.trace_result(time);
             } else {
-                eprintln!("date: parsing {}", bu_quote::locale(input));
+                bu_sys::eprintln!("date: parsing {}", bu_quote::locale(input));
                 if let Ok(time) = result {
                     if let Ok(resolved) = self.zone.format(time, "%F %T.%N %:z (%Z)") {
-                        eprintln!(
+                        bu_sys::eprintln!(
                             "date: {resolved} = {} epoch seconds and {} ns",
                             time.seconds(),
                             time.nanoseconds()
@@ -164,34 +164,34 @@ impl DisplayDate<'_> {
         } else {
             self.zone_source()
         };
-        eprintln!("date: parsed date part: {date}");
+        bu_sys::eprintln!("date: parsed date part: {date}");
         if fields.clock.is_some() {
-            eprintln!("date: parsed time part: {clock}");
+            bu_sys::eprintln!("date: parsed time part: {clock}");
         }
-        eprintln!("date: input timezone: {zone}");
+        bu_sys::eprintln!("date: input timezone: {zone}");
         if fields.clock.is_some() {
-            eprintln!("date: using specified time as starting value: '{clock}'");
+            bu_sys::eprintln!("date: using specified time as starting value: '{clock}'");
         } else {
-            eprintln!("date: warning: using midnight as starting time: {clock}");
+            bu_sys::eprintln!("date: warning: using midnight as starting time: {clock}");
         }
         if let Some(t) = time {
             let start = format!("{date} {clock}");
-            eprintln!("date: starting date/time: '{start}'");
+            bu_sys::eprintln!("date: starting date/time: '{start}'");
             // Relative words and a zone in the text move the date from there.
             let found = self
                 .zone
                 .format(t, "(Y-M-D) %Y-%m-%d %H:%M:%S")
                 .unwrap_or_default();
             if found != start {
-                eprintln!("date: after date adjustment,");
-                eprintln!("date:     new date/time = '{found}'");
+                bu_sys::eprintln!("date: after date adjustment,");
+                bu_sys::eprintln!("date:     new date/time = '{found}'");
             }
-            eprintln!("date: '{found}' = {} epoch-seconds", t.seconds());
+            bu_sys::eprintln!("date: '{found}' = {} epoch-seconds", t.seconds());
             self.trace_result(t);
         } else if let Some((year, month, day)) = fields.normalized() {
-            eprintln!("date: error: invalid date/time value:");
-            eprintln!("date:     user provided time: '{date} {clock}'");
-            eprintln!(
+            bu_sys::eprintln!("date: error: invalid date/time value:");
+            bu_sys::eprintln!("date:     user provided time: '{date} {clock}'");
+            bu_sys::eprintln!(
                 "date:        normalized time: '(Y-M-D) {year:04}-{month:02}-{day:02} {clock}'"
             );
             let marks = format!(
@@ -200,13 +200,13 @@ impl DisplayDate<'_> {
                 if m == month { "  " } else { "--" },
                 if d == day { "  " } else { "--" }
             );
-            eprintln!("date: {:33}{}", "", marks.trim_end());
-            eprintln!("date:      possible reasons:");
+            bu_sys::eprintln!("date: {:33}{}", "", marks.trim_end());
+            bu_sys::eprintln!("date:      possible reasons:");
             if (1..=12).contains(&m) && d != day {
-                eprintln!("date:        invalid day/month combination;");
+                bu_sys::eprintln!("date:        invalid day/month combination;");
             }
-            eprintln!("date:        numeric values overflow;");
-            eprintln!("date:        missing timezone");
+            bu_sys::eprintln!("date:        numeric values overflow;");
+            bu_sys::eprintln!("date:        missing timezone");
         }
     }
     /// Where the time zone comes from, in the reference's words.
@@ -221,23 +221,23 @@ impl DisplayDate<'_> {
 
     /// The end of every trace that resolves to a time.
     fn trace_result(&self, t: Timestamp) {
-        eprintln!("date: timezone: {}", self.zone_source());
-        eprintln!(
+        bu_sys::eprintln!("date: timezone: {}", self.zone_source());
+        bu_sys::eprintln!(
             "date: final: {}.{:09} (epoch-seconds)",
             t.seconds(),
             t.nanoseconds()
         );
         if let Ok(value) = Zone::utc().format(t, "%F %T") {
-            eprintln!("date: final: (Y-M-D) {value} (UTC)");
+            bu_sys::eprintln!("date: final: (Y-M-D) {value} (UTC)");
         }
         if let Ok(value) = self.zone.format(t, "%F %T (UTC%:z)") {
-            eprintln!("date: final: (Y-M-D) {}", value.replace(":00)", ")"));
+            bu_sys::eprintln!("date: final: (Y-M-D) {}", value.replace(":00)", ")"));
         }
         self.trace_format();
     }
 
     fn trace_format(&self) {
-        eprintln!(
+        bu_sys::eprintln!(
             "date: output format: {}",
             bu_quote::locale(OsStr::from_bytes(self.format))
         );

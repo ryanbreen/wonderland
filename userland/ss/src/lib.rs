@@ -468,7 +468,7 @@ fn watch(
             Ok(None) => return Ok(()),
             Err(e) if e.kind() == std::io::ErrorKind::OutOfMemory => {
                 w.flush()?;
-                eprintln!("ss: the kernel closed sockets faster than they could be shown");
+                bu_sys::eprintln!("ss: the kernel closed sockets faster than they could be shown");
                 continue;
             }
             Err(e) => return Err(e),

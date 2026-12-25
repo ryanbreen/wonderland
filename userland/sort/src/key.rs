@@ -379,7 +379,7 @@ impl Order {
         let (locale, _) = bu_nls::current("LC_COLLATE");
         let is_installed = bu_nls::is_installed();
         if !is_installed {
-            eprintln!("sort: failed to set locale");
+            bu_sys::eprintln!("sort: failed to set locale");
         }
         let quoted = |mark: u8| match is_installed {
             true => bu_quote::locale(char::from(mark).to_string()),
@@ -389,12 +389,12 @@ impl Order {
         let is_named = self.collation.weights().is_some()
             || is_installed && bu_nls::is_plain(&locale) && locale != "C" && locale != "POSIX";
         if is_named {
-            eprintln!(
+            bu_sys::eprintln!(
                 "sort: text ordering performed using {} sorting rules",
                 bu_quote::locale(&locale)
             )
         } else {
-            eprintln!("sort: text ordering performed using simple byte comparison")
+            bu_sys::eprintln!("sort: text ordering performed using simple byte comparison")
         }
         let mut modes = Vec::new();
         modes.extend(self.flags.mode.filter(|_| self.keys.is_empty()));
@@ -409,12 +409,12 @@ impl Order {
             let is_open = !(k.start.trim || f.blank) && is_text;
             let is_open_end = |e: &Pos| e.column > 0 && !(e.trim || f.blank);
             if k.end.as_ref().is_some_and(|e| e.field < k.start.field) {
-                eprintln!("sort: key {} has zero width and will be ignored", i + 1);
+                bu_sys::eprintln!("sort: key {} has zero width and will be ignored", i + 1);
             } else if self.sep.is_none()
                 && !is_fixed
                 && (is_open || k.end.as_ref().is_some_and(is_open_end))
             {
-                eprintln!(
+                bu_sys::eprintln!(
                     "sort: leading blanks are significant in key {}; consider also specifying 'b'",
                     i + 1
                 );
@@ -423,7 +423,7 @@ impl Order {
                 modes.push(mode);
                 if k.end.as_ref().is_none_or(|e| e.field > k.start.field) {
                     spanning.push(mode);
-                    eprintln!("sort: key {} is numeric and spans multiple fields", i + 1);
+                    bu_sys::eprintln!("sort: key {} is numeric and spans multiple fields", i + 1);
                 }
             }
         }
@@ -432,7 +432,7 @@ impl Order {
         if let Some(sep) = self.sep {
             let mark = |role| {
                 let sep = quoted(sep);
-                eprintln!("sort: field separator {sep} is treated as a {role} in numbers");
+                bu_sys::eprintln!("sort: field separator {sep} is treated as a {role} in numbers");
             };
             if grouped(&spanning) && self.marks.separator == Some(sep) {
                 mark("group separator");
@@ -449,13 +449,13 @@ impl Order {
             }
         }
         if is_clear && modes.iter().any(|mode| matches!(mode, 'n' | 'g' | 'h')) {
-            eprintln!(
+            bu_sys::eprintln!(
                 "sort: numbers use {} as a decimal point in this locale",
                 quoted(self.marks.point)
             );
         }
         if grouped(&modes) && numbers.separator.len() > 1 {
-            eprintln!(
+            bu_sys::eprintln!(
                 "sort: the multi-byte number group separator in this locale is not supported"
             );
         }
@@ -489,11 +489,11 @@ impl Order {
         }
         match ignored.len() {
             0 => {}
-            1 => eprintln!("sort: option '-{ignored}' is ignored"),
-            _ => eprintln!("sort: options '-{ignored}' are ignored"),
+            1 => bu_sys::eprintln!("sort: option '-{ignored}' is ignored"),
+            _ => bu_sys::eprintln!("sort: options '-{ignored}' are ignored"),
         }
         if is_reversed && is_last {
-            eprintln!("sort: option '-r' only applies to last-resort comparison");
+            bu_sys::eprintln!("sort: option '-r' only applies to last-resort comparison");
         }
     }
 

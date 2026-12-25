@@ -8,7 +8,7 @@ fn fail(msg: impl AsRef<std::ffi::OsStr>) -> ! {
     bu_run::fail(NAME, msg, 1)
 }
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
-    bu_sys::restore_sigpipe();
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let p = bu_opt::parse_native(
         &[
@@ -47,7 +47,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     for o in &p.options {
         match o.name {
             "help" => {
-                println!("Usage: prlimit [--RESOURCE[=SOFT:HARD]] [-p PID | COMMAND [ARG]...]\nList process limits or set them before starting COMMAND.\nA single value sets both limits.\nAn empty side keeps its previous value.\nUse -1 or unlimited for infinity.\nUse -p to select a process, -o for columns, --noheadings to omit titles, --raw for space separation, and --verbose for changes.\n--noheadings\n-o ARG,--output ARG\n-p ARG,--pid ARG\n--raw\n--verbose\n-c[=VALUE],--core[=VALUE]\n-d[=VALUE],--data[=VALUE]\n-e[=VALUE],--nice[=VALUE]\n-f[=VALUE],--fsize[=VALUE]\n-i[=VALUE],--sigpending[=VALUE]\n-l[=VALUE],--memlock[=VALUE]\n-m[=VALUE],--rss[=VALUE]\n-n[=VALUE],--nofile[=VALUE]\n-q[=VALUE],--msgqueue[=VALUE]\n-r[=VALUE],--rtprio[=VALUE]\n-s[=VALUE],--stack[=VALUE]\n-t[=VALUE],--cpu[=VALUE]\n-u[=VALUE],--nproc[=VALUE]\n-v[=VALUE],--as[=VALUE]\n-x[=VALUE],--locks[=VALUE]\n-y[=VALUE],--rttime[=VALUE]\n-h,--help\n-V,--version");
+                bu_sys::println!("Usage: prlimit [--RESOURCE[=SOFT:HARD]] [-p PID | COMMAND [ARG]...]\nList process limits or set them before starting COMMAND.\nA single value sets both limits.\nAn empty side keeps its previous value.\nUse -1 or unlimited for infinity.\nUse -p to select a process, -o for columns, --noheadings to omit titles, --raw for space separation, and --verbose for changes.\n--noheadings\n-o ARG,--output ARG\n-p ARG,--pid ARG\n--raw\n--verbose\n-c[=VALUE],--core[=VALUE]\n-d[=VALUE],--data[=VALUE]\n-e[=VALUE],--nice[=VALUE]\n-f[=VALUE],--fsize[=VALUE]\n-i[=VALUE],--sigpending[=VALUE]\n-l[=VALUE],--memlock[=VALUE]\n-m[=VALUE],--rss[=VALUE]\n-n[=VALUE],--nofile[=VALUE]\n-q[=VALUE],--msgqueue[=VALUE]\n-r[=VALUE],--rtprio[=VALUE]\n-s[=VALUE],--stack[=VALUE]\n-t[=VALUE],--cpu[=VALUE]\n-u[=VALUE],--nproc[=VALUE]\n-v[=VALUE],--as[=VALUE]\n-x[=VALUE],--locks[=VALUE]\n-y[=VALUE],--rttime[=VALUE]\n-h,--help\n-V,--version");
                 return ExitCode::SUCCESS;
             }
             "version" => {
@@ -152,7 +152,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
                 ))
             });
             if verbose {
-                println!(
+                bu_sys::println!(
                     "New {resource} limit for pid {}: <{}:{}>",
                     if pid == 0 {
                         std::process::id()
@@ -191,20 +191,20 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         for row in rows {
             for (i, v) in row.iter().enumerate() {
                 if i != 0 {
-                    print!(" ")
+                    bu_sys::print!(" ")
                 }
                 let w = widths[i];
                 if raw {
-                    print!("{v}")
+                    bu_sys::print!("{v}")
                 } else if matches!(cols[i], "SOFT" | "HARD") {
-                    print!("{v:>w$}")
+                    bu_sys::print!("{v:>w$}")
                 } else if i + 1 == cols.len() {
-                    print!("{v}")
+                    bu_sys::print!("{v}")
                 } else {
-                    print!("{v:<w$}")
+                    bu_sys::print!("{v:<w$}")
                 }
             }
-            println!()
+            bu_sys::println!()
         }
     }
     // macOS and FreeBSD answer only for the process that asks.

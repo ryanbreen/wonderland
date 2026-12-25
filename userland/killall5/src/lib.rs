@@ -92,9 +92,10 @@ impl Options {
     }
 }
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let mut args = argv.skip(1).peekable();
     if args.peek().is_some_and(|a| a == "--help") {
-        return bu_sys::finish("killall5",writeln!(io::stdout(),"Usage: killall5 [-SIGNAL] [-o PID[,PID...]]...\nSignal user processes outside this session except init and the listed PIDs."));
+        return bu_sys::finish("killall5",writeln!(bu_sys::stdout(),"Usage: killall5 [-SIGNAL] [-o PID[,PID...]]...\nSignal user processes outside this session except init and the listed PIDs."));
     }
     if args.peek().is_some_and(|a| a == "--version") {
         return bu_sys::finish(

@@ -166,7 +166,7 @@ fn edit_files(tool: &str, args: &Args, root: &Path, target: &[u8], live: bool) -
     ];
     let field = |o: &bu_opt::OptionValue| fields.contains(&o.name);
     if tool == "usermod" && writes.is_empty() && args.0.options.iter().all(field) {
-        println!("usermod: no changes");
+        bu_sys::println!("usermod: no changes");
     }
     let mut made = files.before(root)?;
     if !writes.is_empty() {
@@ -249,11 +249,13 @@ fn execute(tool: &str, args: &Args) -> Result<()> {
 
 /// deluser, addgroup, and delgroup, which have the exit values of their manuals.
 pub fn debian(tool: &str, version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     commands::deluser::main(tool, version, &argv.skip(1).collect::<Vec<_>>())
 }
 
 /// Run a shadow tool; `version` is the command's own.
 pub fn main(tool: &str, version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let argv: Vec<_> = argv.skip(1).collect();
     let diag = bu_diag::Diagnostics(tool);
     let shared = command_options::options(tool);

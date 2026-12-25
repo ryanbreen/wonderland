@@ -42,7 +42,7 @@ impl Listing<'_> {
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
                 w.flush()?;
                 let text = "Warning: cannot open /proc/net/dev (No such file or directory). Limited output.\n";
-                io::stderr().write_all(text.as_bytes())?;
+                bu_sys::messages().write_all(text.as_bytes())?;
                 Counters::new()
             }
             Err(e) => return Err(e),

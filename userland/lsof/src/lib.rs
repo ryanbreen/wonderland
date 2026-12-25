@@ -487,14 +487,11 @@ fn run(p: &Proc, args: &[&[u8]], out: &mut dyn Write, err: &mut dyn Write) -> io
     Ok(u8::from(!missing.is_empty() && !o.quiet))
 }
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> std::process::ExitCode {
-    if let Err(e) = bu_sys::default_sigpipe() {
-        eprintln!("lsof: {}", bu_diag::file_error(&e));
-        return std::process::ExitCode::FAILURE;
-    }
+    bu_sys::quiet_sigpipe();
     let args = argv.skip(1).collect::<Vec<_>>();
     let args = args.iter().map(|a| a.as_bytes()).collect::<Vec<_>>();
-    let mut err = io::stderr().lock();
-    let mut out = io::BufWriter::new(io::stdout().lock());
+    let mut err = bu_sys::messages().lock();
+    let mut out = io::BufWriter::new(bu_sys::stdout());
     let result = run(&Proc::new("/"), &args, &mut out, &mut err).and_then(|status| {
         out.flush()?;
         Ok(status)

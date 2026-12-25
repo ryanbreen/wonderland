@@ -70,7 +70,7 @@ struct List {
 }
 
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
-    bu_sys::restore_sigpipe();
+    bu_sys::quiet_sigpipe();
     let diag = bu_diag::Diagnostics("lspci");
     let args: Vec<_> = argv.skip(1).collect();
     let flags = match bu_opt::parse_native(&OPTIONS, &args, false, |_| false) {

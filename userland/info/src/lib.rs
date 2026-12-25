@@ -102,6 +102,7 @@ fn no_node(name: &str) -> String {
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let args: Vec<OsString> = argv.skip(1).collect();
     let parsed = match bu_opt::getopt_native(OPTIONS, &args) {
         Ok(parsed) => parsed,

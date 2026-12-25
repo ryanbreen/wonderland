@@ -65,10 +65,13 @@ pub fn days(year: i64, month: i64, day: i64) -> i64 {
 /// The time that the fields of a clock in `zone` say. Fields out of range carry over,
 /// as in mktime(3).
 pub fn told(zone: &Zone, fields: &RtcTime) -> Option<i64> {
+    zone.told(wall(fields), None, &mut 0).ok()
+}
+
+/// The seconds to a wall clock's time from the start of 1970 on it.
+pub fn wall(fields: &RtcTime) -> i64 {
     let [second, minute, hour, day, month, year, ..] = fields.map(i64::from);
-    let day = days(year + 1900, month, day);
-    let wall = day * 86400 + hour * 3600 + minute * 60 + second;
-    zone.told(wall, None, &mut 0).ok()
+    days(year + 1900, month, day) * 86400 + hour * 3600 + minute * 60 + second
 }
 
 /// The fields for a clock in `zone` (localtime(3)).

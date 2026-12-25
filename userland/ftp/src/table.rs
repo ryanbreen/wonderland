@@ -132,7 +132,7 @@ pub fn command(text: &[u8]) -> Result<&'static Command, &'static str> {
 /// Without names, list the commands, or those for `proxy`.
 pub fn help(names: &[Vec<u8>], proxy: bool) -> io::Result<()> {
     const COLUMNS: usize = 5;
-    let mut out = io::stdout().lock();
+    let mut out = bu_sys::stdout();
     for name in names {
         match find(name, COMMANDS.iter()) {
             Ok(command) => writeln!(out, "{:<10}\t{}", command.name, command.help)?,

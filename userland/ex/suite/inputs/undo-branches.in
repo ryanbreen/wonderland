@@ -1,0 +1,31 @@
+1s/$/ 1/
+w
+1s/$/ 2/
+w
+undo
+1s/$/ 3/
+earlier 1f
+1p
+later 1f
+1p
+later 1f
+1p
+undo 2
+1p
+undo 1
+1p
+undo 9
+redo
+1p
+1s/$/ 4/
+earlier 2
+1p
+later
+1p
+earlier 1h
+1p
+later 1h
+1p
+earlier 1x
+undolist
+x

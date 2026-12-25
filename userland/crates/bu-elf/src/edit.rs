@@ -172,7 +172,7 @@ fn convert(cmd: &str, args: &Args, data: &[u8], label: &[u8], dest: &[u8]) -> Re
             line.extend([word, file, b"' [", format, b"]"].concat());
         }
         line.push(b'\n');
-        std::io::stdout().lock().write_all(&line)
+        bu_sys::stdout().write_all(&line)
     };
     if args.raw() {
         if args.has("verbose") {
@@ -311,13 +311,13 @@ fn help(cmd: &str) -> &'static str {
 fn execute(cmd: &str, version: &str, argv: impl Iterator<Item = OsString>) -> Result<()> {
     let args = Args::parse(cmd, argv)?;
     if args.has("help") {
-        return std::io::stdout().lock().write_all(help(cmd).as_bytes());
+        return bu_sys::stdout().write_all(help(cmd).as_bytes());
     }
     if args.has("version") {
         return bu_diag::print_version(cmd, version);
     }
     if args.has("info") {
-        return std::io::stdout().lock().write_all(
+        return bu_sys::stdout().write_all(
             b"elf64-littleaarch64\n (header little endian, data little endian)\n  aarch64\n\
               elf64-x86-64\n (header little endian, data little endian)\n  i386:x86-64\n\
               elf64-little\n (header little endian, data little endian)\n  aarch64\n  i386:x86-64\n\
@@ -350,6 +350,7 @@ fn execute(cmd: &str, version: &str, argv: impl Iterator<Item = OsString>) -> Re
 }
 
 pub fn run(cmd: &str, version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     match execute(cmd, version, argv) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {

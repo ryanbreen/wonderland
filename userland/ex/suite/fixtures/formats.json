@@ -1,0 +1,1 @@
+{"entries": [{"kind": "file", "path": "dos", "text": "one\r\ntwo\r\nend\r\n"}, {"kind": "file", "path": "unix", "text": "a\nb\n"}, {"kind": "file", "path": "mixed", "text": "x\r\ny\nz"}, {"kind": "file", "path": "old", "text": "p\rq\r"}]}

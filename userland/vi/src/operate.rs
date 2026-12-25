@@ -179,7 +179,7 @@ impl Visual {
                 };
                 self.pos = from;
                 self.filtering = true;
-                self.prompt.edit(Key::Paste(range.into_bytes()));
+                self.prompt.insert(range.as_bytes());
                 self.asking = Some(b':');
                 return Ok(());
             }
@@ -224,7 +224,7 @@ impl Visual {
         self.store(text, shape, op, large)?;
         if op == b'y' {
             self.pos = from;
-            self.report(rows, "yanked");
+            self.report_copied(rows, "");
             match lines {
                 true => self.editor.buffer.span_lines(from.row, to.row),
                 false => self.span(from, to),
@@ -264,18 +264,27 @@ impl Visual {
         Ok(())
     }
 
-    fn report(&mut self, rows: usize, what: &str) {
+    pub(crate) fn report(&mut self, rows: usize, what: &str) {
         if what == "deleted" && self.editor.buffer.is_empty() {
             self.say("--No lines in buffer--");
-        } else if rows > self.editor.num("report")
-            && (what != "yanked" || self.register != Some(b'_'))
-        {
+        } else if rows > self.editor.num("report") {
             self.say(match what {
                 "deleted" if rows == 1 => "1 line less".to_owned(),
                 "deleted" => format!("{rows} fewer lines"),
                 _ if rows == 1 => format!("1 line {what}"),
                 _ => format!("{rows} lines {what}"),
             });
+        }
+    }
+
+    /// Say how much was copied, and into which register if one was named.
+    fn report_copied(&mut self, rows: usize, of: &str) {
+        if rows > self.editor.num("report") && self.register != Some(b'_') {
+            let lines = if rows == 1 { "line" } else { "lines" };
+            let register = self.register.map(char::from);
+            let into = register.map(|name| format!(" into \"{name}"));
+            let into = into.unwrap_or_default();
+            self.say(format!("{of}{rows} {lines} yanked{into}"));
         }
     }
 
@@ -488,6 +497,10 @@ impl Visual {
                     self.pos = start;
                 } else {
                     self.pos.col = prev(self.line(self.pos.row), self.pos.col);
+                }
+                let more = (data.len() - 1) * n;
+                if more > self.editor.num("report") {
+                    self.say(format!("{more} more lines"));
                 }
             }
             RegisterShape::Lines => {
@@ -820,7 +833,7 @@ impl Visual {
         if op == b'y' {
             self.editor.buffer.span(corners.0, corners.1);
             self.pos = from;
-            self.report(block.bottom - block.top + 1, "yanked");
+            self.report_copied(block.bottom - block.top + 1, "block of ");
             return Ok(());
         }
         let mut changed = Vec::new();
@@ -942,12 +955,17 @@ impl Visual {
             (0 | b'g', b'u' | b'U' | b'~') | (b'g', b'?') => (k, false),
             (b'g', b'q' | b'w') => (k, true),
             (b'g', b'J') => (b'j', false),
+            (0 | b'g', 1 | 24) => (k, false),
             (0, b'I' | b'A') if shape == Shape::Block => (k, false),
             (0, b'I' | b'A') => (k, false),
             _ => return Ok(false),
         };
+        self.origin = self.pos;
         self.end_selection(anchor, shape);
         let mut typed = Vec::new();
+        if count > 0 {
+            typed.extend(count.to_string().bytes().map(Key::Byte));
+        }
         if keys.0 != 0 {
             typed.push(Key::Byte(keys.0));
         }
@@ -957,6 +975,32 @@ impl Visual {
             self.changed_selection(size, typed);
         }
         let (from, end) = (anchor.min(self.pos), anchor.max(self.pos));
+        if matches!(op, 1 | 24) {
+            let block = self.block_between(anchor, self.pos, to_end);
+            let block = (shape == Shape::Block).then_some(block);
+            let places = (from.row..=end.row).map(|row| match block {
+                Some(block) => self.part(row, block).map_or(0..0, |p| p.start..p.end),
+                None if shape == Shape::Lines => 0..self.line(row).len(),
+                None => {
+                    let line = self.line(row).len();
+                    let start = if row == from.row { from.col } else { 0 };
+                    let last = self.selection_end(end);
+                    start..if row == last.row {
+                        last.col.min(line)
+                    } else {
+                        line
+                    }
+                }
+            });
+            let places = places.collect();
+            let mut from = from;
+            if shape == Shape::Lines && anchor.row <= self.pos.row && !self.repeating {
+                from.col = 0;
+            }
+            self.set_place(from);
+            self.add_to_each(from, places, n, k == 24, keys.0 == b'g')?;
+            return Ok(true);
+        }
         if shape == Shape::Block && !matches!(op, b'J' | b'j' | b'p' | b'P') {
             let keep = matches!(k, b'S' | b'R');
             if !keep {

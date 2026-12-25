@@ -122,6 +122,7 @@ fn ask(from: &impl Settings, what: &OsStr, value: Option<&OsStr>) -> Result<Answ
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let args: Vec<OsString> = argv.skip(1).collect();
     run(&args).unwrap_or_else(|status| status)
 }

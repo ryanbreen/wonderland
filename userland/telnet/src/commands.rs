@@ -64,7 +64,7 @@ fn warned(message: &str) -> io::Result<Next> {
     warned_of(message, b"", "")
 }
 fn warned_of(before: &str, word: &[u8], after: &str) -> io::Result<Next> {
-    io::stderr().write_all(&[before.as_bytes(), word, after.as_bytes(), b"\n"].concat())?;
+    bu_sys::messages().write_all(&[before.as_bytes(), word, after.as_bytes(), b"\n"].concat())?;
     Ok(Next::Stay)
 }
 fn unconnected() -> io::Result<Next> {
@@ -319,7 +319,7 @@ impl Client {
                 .arg("-c")
                 .arg(OsStr::from_bytes(&[command, b"\n"].concat()));
         }
-        io::stdout().flush()?;
+        bu_sys::stdout().flush()?;
         let aside = Aside::new()?;
         let ended = child.status();
         drop(aside);
@@ -344,7 +344,7 @@ impl Client {
                 Some(line) => list = words(&line),
                 None => {
                     self.input.again();
-                    eprintln!("?Name of host was not understood.");
+                    bu_sys::eprintln!("?Name of host was not understood.");
                 }
             }
         }

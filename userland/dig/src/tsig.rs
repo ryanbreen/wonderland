@@ -126,7 +126,7 @@ pub fn argument(text: &str) -> Option<Option<Key>> {
     let key = Key::new(name, algorithm, secret);
     if let Err(why) = &key {
         if why.starts_with("algorithm") {
-            eprintln!(";; Warning, ignoring invalid TSIG algorithm {algorithm}");
+            bu_sys::eprintln!(";; Warning, ignoring invalid TSIG algorithm {algorithm}");
         }
         crate::say(&format!(";; Couldn't create key {name}: {why}\n"));
     }

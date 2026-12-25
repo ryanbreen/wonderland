@@ -196,7 +196,7 @@ fn identify(
 
 /// The caller's patterns, or the formats of this program.
 fn inspect(settings: &Settings, input: &Input) -> Result<Report, Vec<u8>> {
-    let trace = |text: String| eprintln!("{text}");
+    let trace = |text: String| bu_sys::eprintln!("{text}");
     let Some(sets) = &settings.patterns else {
         let report = bu_magic::identify(input, settings.tests, &settings.limits);
         if settings.trace {

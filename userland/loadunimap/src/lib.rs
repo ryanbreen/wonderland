@@ -165,6 +165,7 @@ fn run(
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let args: Vec<OsString> = argv.skip(1).collect();
     let start = || {
         let parsed = FRONT.options(OPTIONS, &args)?;
@@ -174,7 +175,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         }
         let console = FRONT.console(last(&parsed, "console"))?;
         let map = parsed.operands.first().copied();
-        let status = run(&console.0, output, map, &mut io::stderr().lock());
+        let status = run(&console.0, output, map, &mut bu_sys::messages().lock());
         Ok(ExitCode::from(status))
     };
     start().unwrap_or_else(|status| status)

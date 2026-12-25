@@ -472,7 +472,7 @@ impl Run<'_> {
         let result = if self.cmd.mode == Mode::List {
             if path == "-" {
                 if self.cmd.verbose > -2 {
-                    eprintln!(
+                    bu_sys::eprintln!(
                         "{}: --list does not support reading from standard input",
                         self.name
                     )
@@ -487,7 +487,7 @@ impl Run<'_> {
         match result {
             Ok(()) => {}
             Err(e) if e.get_ref().is_some_and(|e| e.is::<report::Unprinted>()) => {
-                eprintln!("{}: {}", self.name, bu_diag::file_error(&e));
+                bu_sys::eprintln!("{}: {}", self.name, bu_diag::file_error(&e));
                 self.status = 1;
             }
             Err(e) => self.diagnose(path, e),
@@ -591,7 +591,7 @@ pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsStr
         Ok(c) => c,
         Err(e) => {
             for line in e.lines() {
-                eprintln!("{name}: {line}")
+                bu_sys::eprintln!("{name}: {line}")
             }
             return ExitCode::FAILURE;
         }
@@ -610,7 +610,7 @@ pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsStr
     for path in &cmd.files {
         if listed && path == "-" {
             if cmd.verbose > -2 {
-                eprintln!("{name}: Cannot read data from standard input when reading filenames from standard input");
+                bu_sys::eprintln!("{name}: Cannot read data from standard input when reading filenames from standard input");
             }
             state.status = 1;
         } else {

@@ -82,7 +82,7 @@ impl Input {
     /// Ask for a line on standard output. After an interruption, the next text
     /// goes to a new line.
     pub fn ask(&mut self, prompt: &[u8]) -> io::Result<Option<Vec<u8>>> {
-        let mut out = io::stdout();
+        let mut out = bu_sys::stdout();
         out.write_all(prompt)?;
         out.flush()?;
         let answer = self.line();
@@ -94,7 +94,7 @@ impl Input {
     /// Ask for a line that does not show, at the terminal if there is one.
     pub fn password(&mut self, prompt: &str) -> io::Result<Vec<u8>> {
         let Ok(mut tty) = File::options().read(true).write(true).open("/dev/tty") else {
-            io::stderr().write_all(prompt.as_bytes())?;
+            bu_sys::messages().write_all(prompt.as_bytes())?;
             return Ok(self.line()?.unwrap_or_default());
         };
         // This key would end the program and leave the terminal quiet.

@@ -1,7 +1,7 @@
 //! The options of -E.
 use super::{length, plain};
 use bu_uuid::Uuid;
-use std::io::{self, Error, Result, Write};
+use std::io::{Error, Result, Write};
 
 #[derive(Default)]
 pub struct Extended {
@@ -140,7 +140,7 @@ pub fn parse(lists: &[&str], blocks: usize, size: usize) -> Result<Extended> {
     }
     if e.stride > 0 && !e.stripe.is_multiple_of(e.stride) {
         writeln!(
-            io::stderr(),
+            bu_sys::messages(),
             "\nWarning: RAID stripe-width {} not an even multiple of stride {}.\n",
             e.stripe,
             e.stride

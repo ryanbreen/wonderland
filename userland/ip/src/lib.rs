@@ -327,7 +327,7 @@ fn batch(net: &mut Net, opt: &Options, file: &[u8], w: &mut dyn Write) -> Result
         match e.get_ref().and_then(|x| x.downcast_ref::<Refusal>()) {
             Some(r) if r.status == 255 => return Err(e),
             Some(r) => io::stderr().lock().write_all(&r.text)?,
-            None => eprintln!("ip: {}", bu_diag::file_error(&e)),
+            None => bu_sys::eprintln!("ip: {}", bu_diag::file_error(&e)),
         }
         let mut err = io::stderr().lock();
         err.write_all(&[b"Command failed ", file].concat())?;

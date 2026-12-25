@@ -108,7 +108,8 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
 }
 
 fn print(text: &[u8]) -> ExitCode {
-    let mut out = io::stdout().lock();
+    bu_sys::quiet_sigpipe();
+    let mut out = bu_sys::stdout();
     match out.write_all(text).and_then(|()| out.flush()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {

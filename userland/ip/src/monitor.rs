@@ -139,7 +139,7 @@ impl Ip<'_> {
                 Ok(Some(list)) => list,
                 Ok(None) => return Ok(()),
                 Err(e) if e.kind() == io::ErrorKind::OutOfMemory => {
-                    eprintln!("ip: some messages were lost: they came too fast");
+                    bu_sys::eprintln!("ip: some messages were lost: they came too fast");
                     // The new name of a link may be among them.
                     self.links.clear();
                     self.learn()?;
@@ -212,7 +212,7 @@ impl Ip<'_> {
             nexthop::NEW if m.kind & 3 < 2 => ("NEXTHOP", Self::nexthop_row),
             nexthop::NEW_BUCKET if m.kind & 3 < 2 => ("NEXTHOPBUCKET", Self::bucket_row),
             _ => {
-                eprintln!("ip: unknown message of type {}", m.kind);
+                bu_sys::eprintln!("ip: unknown message of type {}", m.kind);
                 return Ok(());
             }
         };

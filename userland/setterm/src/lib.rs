@@ -225,10 +225,10 @@ fn run(args: &[OsString]) -> Result<(), Failure> {
             }),
         };
         match name {
-            "help" => return Ok(writeln!(io::stdout(), "{HELP}")?),
+            "help" => return Ok(writeln!(bu_sys::stdout(), "{HELP}")?),
             "version" => {
                 return Ok(writeln!(
-                    io::stdout(),
+                    bu_sys::stdout(),
                     "{}",
                     bu_diag::version_line("setterm", env!("CARGO_PKG_VERSION"))
                 )?)
@@ -326,7 +326,7 @@ fn run(args: &[OsString]) -> Result<(), Failure> {
             writeln!(out, "{status}")?
         }
     }
-    Ok(io::stdout().write_all(&bu_terminfo::unpadded(&out))?)
+    Ok(bu_sys::stdout().write_all(&bu_terminfo::unpadded(&out))?)
 }
 
 /// TIOCLINUX on standard input, on Breenix and Linux. macOS has no
@@ -380,6 +380,7 @@ fn blank_requests_and_refusals() {
     assert_eq!(blank_console("", refused), None);
 }
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     if let Err(Failure(message)) = run(&args) {
         let _ = io::stderr()

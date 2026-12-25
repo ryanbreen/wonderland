@@ -107,6 +107,7 @@ impl Logs {
         }
         let timing = match o.timing {
             None => None,
+            // A record, and no message: without a reader it is a failed write.
             Some(p) if p == "/dev/stderr" => {
                 Some(BufWriter::new(Box::new(io::stderr()) as Box<dyn Write>))
             }
@@ -179,7 +180,7 @@ impl Logs {
             }
         }
         if !o.quiet {
-            let mut out = io::stdout().lock();
+            let mut out = bu_sys::stdout();
             write!(out, "Script started")?;
             for (path, label) in [
                 (o.output, "output log file"),

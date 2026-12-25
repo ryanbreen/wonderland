@@ -1,7 +1,13 @@
 //! What ex and vi say: the messages of Vim's reference manual (message.txt), with their
 //! numbers, as a run of Vim shows them.
-use super::{files::Disk, without_controls, Editor, Result, ADDRESS, MODIFIED, NO_MATCH, UNKNOWN};
-use std::time::Duration;
+use super::{
+    buffer::history::{now, Travel},
+    buffer::NEWEST,
+    files::Disk,
+    without_controls, Editor, Result, Spot, ADDRESS, MODIFIED, NO_MATCH, UNKNOWN, WRITE,
+};
+use bu_time::{Timestamp, Zone};
+use std::{ffi::OsStr, io::Write, os::unix::ffi::OsStrExt, path::Path};
 
 /// An error of the editor, Vim's message for it, and whether what the error is about comes
 /// after the message.
@@ -145,6 +151,13 @@ const MESSAGES: &[(&str, &str, bool)] = &[
         false,
     ),
     ("Invalid argument", "E474: Invalid argument", true),
+    ("Invalid time", "E475: Invalid argument", true),
+    (super::tabs::BAD_NUMBER, "E475: Invalid argument", true),
+    (
+        "The last tab page stays",
+        "E784: Cannot close last tab page",
+        false,
+    ),
     ("Invalid command suffix", "E488: Trailing characters", true),
     (
         "Invalid destination",
@@ -219,11 +232,28 @@ const MESSAGES: &[(&str, &str, bool)] = &[
     ),
     ("Too many \\(", "E51: Too many \\(", false),
     ("Trailing characters", "E488: Trailing characters", true),
-    ("Undo number not found", "E830: Undo number not found", true),
     ("Unmatched \\(", "E54: Unmatched \\(", false),
     ("Unmatched \\)", "E55: Unmatched \\)", false),
     ("Unset mark", "E20: Mark not set", false),
 ];
+
+/// When a change was made, in seconds before now, or measured from 100 of them on as the time.
+fn when(time: u64) -> String {
+    let ago = now().saturating_sub(time);
+    if ago >= 100 {
+        let zone = Zone::load(std::env::var("TZ").ok().as_deref());
+        let time = i64::try_from(time)
+            .ok()
+            .and_then(|time| Timestamp::new(time, 0).ok());
+        if let (Some(time), Ok(zone)) = (time, zone) {
+            return zone.format(time, "%H:%M:%S").unwrap_or_default();
+        }
+    }
+    match ago {
+        1 => "1 second ago".to_owned(),
+        _ => format!("{ago} seconds ago"),
+    }
+}
 
 impl Editor {
     /// An error as Vim says it, with the option, the file, or the command that it is about.
@@ -252,6 +282,7 @@ impl Editor {
         text = match error {
             "More files" => [b"E173: ", detail].concat(),
             "No such buffer" => [b"E86: Buffer ", detail, b" does not exist"].concat(),
+            "Undo number not found" => [b"E830: Undo number ", detail, b" not found"].concat(),
             "Buffer not found" => [b"E92: Buffer ", detail, b" not found"].concat(),
             "Buffer not saved" => [
                 b"E89: No write since last change for buffer ",
@@ -283,9 +314,81 @@ impl Editor {
     }
 
     /// Undo some changes, or redo them, and say what that did.
-    pub fn travel(&mut self, steps: isize) -> Result<(usize, Option<usize>)> {
+    pub fn travel(&mut self, steps: isize) -> Result<Spot> {
         let before = self.buffer.len();
         let done = self.buffer.travel(steps)?;
+        self.tell_travel(before, &done);
+        Ok(done.place)
+    }
+    /// Go some states back in the order in which they were made, or on, and say what that
+    /// did. Returns where the last change was, if there was one.
+    pub fn go_by_states(&mut self, back: bool, count: usize) -> Result<Option<Spot>> {
+        self.buffer.settle();
+        let (state, made) = (self.buffer.state(), self.buffer.made());
+        if back {
+            self.go_to_state(state.saturating_sub(count))
+        } else if state == made {
+            Err(NEWEST)
+        } else {
+            self.go_to_state(state.saturating_add(count).min(made))
+        }
+    }
+    /// Go to a state of the text by its number, and say what that did.
+    pub(crate) fn go_to_state(&mut self, state: usize) -> Result<Option<Spot>> {
+        let before = self.buffer.len();
+        if let Some(done) = self.buffer.go_to_state(state) {
+            self.tell_travel(before, &done);
+            return Ok(Some(done.place));
+        }
+        let (back, number, time) = self.buffer.beside();
+        let side = if back { "before" } else { "after" };
+        let when = if number == 0 {
+            String::new()
+        } else {
+            when(time)
+        };
+        self.note = format!("0 changes; {side} #{number}  {when}");
+        Ok(None)
+    }
+    /// Name another change in what was just said.
+    pub(crate) fn name_change(&mut self, number: usize) {
+        if let Some((what, _)) = self.note.split_once('#') {
+            self.note = format!("{what}#{number}  {}", when(self.buffer.time_of(number)));
+        }
+    }
+    /// :undo with a number, which is that of the last change that stays.
+    pub(crate) fn go_to_change(&mut self, number: usize) -> Result<Option<Spot>> {
+        let before = self.buffer.len();
+        let Some(mut done) = self.buffer.go_to_state(number) else {
+            return self.go_to_state(number);
+        };
+        if number > 0 && done.back {
+            (_, done.number, done.time) = self.buffer.beside();
+            done.back = false;
+        }
+        self.tell_travel(before, &done);
+        Ok(Some(done.place))
+    }
+    /// The ends of the ways through the history, for :undolist.
+    pub(crate) fn list_changes(&mut self, out: &mut dyn Write) -> Result<()> {
+        self.buffer.settle();
+        let leaves = self.buffer.leaves();
+        if leaves.is_empty() {
+            self.note = "Nothing to undo".into();
+            return Ok(());
+        }
+        let mut text = "number changes  when               saved\n".to_owned();
+        for leaf in leaves {
+            let row = format!("{:6} {:7}  {}", leaf.number, leaf.depth, when(leaf.time));
+            text += &if leaf.saved == 0 {
+                format!("{row}\n")
+            } else {
+                format!("{row:<33}  {:3}\n", leaf.saved)
+            };
+        }
+        out.write_all(text.as_bytes()).map_err(|_| WRITE)
+    }
+    fn tell_travel(&mut self, before: usize, done: &Travel) {
         let after = self.buffer.len();
         let what = match (after.abs_diff(before), after > before) {
             (0, _) if done.lines == 1 => "1 change".to_owned(),
@@ -295,16 +398,8 @@ impl Editor {
             (n, true) => format!("{n} more lines"),
             (n, false) => format!("{n} fewer lines"),
         };
-        let side = if steps < 0 { "before" } else { "after" };
-        self.tell_travel(&what, side, done.number, done.ago);
-        Ok(done.place)
-    }
-    pub(crate) fn tell_travel(&mut self, what: &str, side: &str, number: usize, ago: Duration) {
-        let ago = match ago.as_secs() {
-            1 => "1 second ago".to_owned(),
-            n => format!("{n} seconds ago"),
-        };
-        self.note = format!("{what}; {side} #{number}  {ago}");
+        let side = if done.back { "before" } else { "after" };
+        self.note = format!("{what}; {side} #{}  {}", done.number, when(done.time));
     }
 
     /// A file's name as messages quote it.
@@ -322,7 +417,13 @@ impl Editor {
 
     /// Say that a file does not exist yet.
     pub(crate) fn tell_new(&mut self, name: &[u8]) {
-        self.note = format!("{} [New]", Self::quoted(name));
+        let folder = Path::new(OsStr::from_bytes(name)).parent();
+        let folder = folder.filter(|folder| !folder.as_os_str().is_empty());
+        let new = match folder.is_some_and(|folder| !folder.exists()) {
+            true => "[New DIRECTORY]",
+            false => "[New]",
+        };
+        self.note = format!("{} {new}", Self::quoted(name));
     }
 
     /// The file's name, its size, and where the cursor is in it, as Ctrl-G shows them.

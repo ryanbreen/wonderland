@@ -29,6 +29,7 @@ fn failed(message: impl std::fmt::Display) -> ExitCode {
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let args: Vec<OsString> = argv.skip(1).collect();
     let printed = match args.as_slice() {
         [only] if only == "--help" || only == "-h" => {

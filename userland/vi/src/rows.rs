@@ -731,6 +731,10 @@ impl Visual {
             true => wanted,
             false => around,
         };
+        if middle && self.top == 1 && 2 * self.between(1, here.row) == height {
+            // Measured: the lower one of the two rows in the middle does too at the start.
+            return;
+        }
         let below = self.between(here.row + 1, end + 1).min(around);
         if self.between(self.top, here.row + 1) + below <= height {
             return;

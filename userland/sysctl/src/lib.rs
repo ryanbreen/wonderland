@@ -390,7 +390,7 @@ fn run(args: &[OsString], root: &Path, out: &mut dyn Write) -> io::Result<bool> 
         sys.load(&files)
     } else if parsed.operands.is_empty() {
         if args.is_empty() {
-            eprintln!("{HELP}");
+            bu_sys::eprintln!("{HELP}");
         } else {
             diagnostic(&[b"no variables specified\nTry \x60sysctl --help' for more information."]);
         }
@@ -414,9 +414,9 @@ fn run(args: &[OsString], root: &Path, out: &mut dyn Write) -> io::Result<bool> 
 }
 
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
-    bu_sys::restore_sigpipe();
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
-    match run(&args, Path::new("/"), &mut io::stdout().lock()) {
+    match run(&args, Path::new("/"), &mut bu_sys::stdout()) {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
         Err(e) => {
