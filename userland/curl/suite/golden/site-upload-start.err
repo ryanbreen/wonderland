@@ -1,0 +1,22 @@
+*   Trying 127.0.0.1:29416...
+* Connected to 127.0.0.1 (127.0.0.1) port 29416
+* using HTTP/1.x
+> PUT /echo HTTP/1.1
+> Host: 127.0.0.1:29416
+> Content-Range: bytes 4-2/3
+> User-Agent: t
+> Accept: */*
+> Transfer-Encoding: chunked
+> Expect: 100-continue
+> 
+< HTTP/1.1 100 Continue
+< 
+} [9 bytes data]
+* upload completely sent off: 14 bytes
+< HTTP/1.1 200 OK
+< Content-Type: text/plain
+< Connection: close
+< Content-Length: 135
+< 
+{ [135 bytes data]
+* shutting down connection #0

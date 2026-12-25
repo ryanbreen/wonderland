@@ -1,0 +1,7 @@
+{
+  "entries": [
+    {"kind":"file","path":"change.sh","text":"ip link add name test0 index 101 address 02:00:00:00:00:03 type dummy\nip link set test0 addrgenmode none\nip link set test0 up\nip addr add 127.5.0.1/24 dev test0\n"},
+    {"kind":"directory","path":"etc"},
+    {"kind":"file","path":"etc/hosts","text":"127.0.0.1 localhost\n127.5.0.5 five.test five\n127.5.0.6 six\n"}
+  ]
+}

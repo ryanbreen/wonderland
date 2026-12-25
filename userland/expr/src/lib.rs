@@ -1,11 +1,12 @@
 //! Parse even skipped operands so short circuiting suppresses only evaluation errors.
 #![forbid(unsafe_code)]
 use bu_bytes::{ByteString, Charset};
+use bu_collate::Collation;
 use bu_diag::Diagnostics;
 use bu_num::Number;
 use bu_quote::Style::Locale;
 use bu_regex::{Options, Regex};
-use std::{io::Write, os::unix::ffi::OsStrExt, process::ExitCode};
+use std::{cmp::Ordering, io::Write, os::unix::ffi::OsStrExt, process::ExitCode};
 
 /// The characters of TEXT, which are those of the locale.
 fn units(text: &[u8]) -> bu_bytes::Units<'_> {
@@ -32,6 +33,8 @@ fn matches(text: &[u8], pattern: &[u8]) -> Result<Vec<u8>, String> {
         Options {
             extended: false,
             charset: Charset::of_locale(),
+            places: bu_nls::own_places,
+            empty_ranges: true,
             ..Default::default()
         },
     )
@@ -50,6 +53,15 @@ fn matches(text: &[u8], pattern: &[u8]) -> Result<Vec<u8>, String> {
             .map_or(0, |r| units(&text[r]).count())
             .to_string()
             .into_bytes())
+    }
+}
+/// How two operands compare: as numbers if both are, or else by the order of the
+/// locale, where texts that it does not tell apart are equal.
+fn compare(a: &[u8], b: &[u8]) -> Ordering {
+    match integer(a).zip(integer(b)) {
+        Some((x, y)) => x.cmp(&y),
+        None if a == b => Ordering::Equal,
+        None => Collation::current().compare(a, b),
     }
 }
 fn apply(op: &str, a: Vec<u8>, b: Vec<u8>) -> Result<Vec<u8>, String> {
@@ -84,9 +96,7 @@ fn apply(op: &str, a: Vec<u8>, b: Vec<u8>) -> Result<Vec<u8>, String> {
             .into_bytes()
         }
         _ => {
-            let c = integer(&a)
-                .zip(integer(&b))
-                .map_or_else(|| a.cmp(&b), |(x, y)| x.cmp(&y));
+            let c = compare(&a, &b);
             u8::from(match op {
                 "=" | "==" => c.is_eq(),
                 "!=" => c.is_ne(),

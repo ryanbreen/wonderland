@@ -176,6 +176,53 @@
         "SOURCE_DATE_EPOCH": "1797803972"
       },
       "source": "gnu"
+    },
+    {
+      "id": "code-page",
+      "argv": [
+        "-c",
+        "437",
+        "disk",
+        "ÉTÉ"
+      ],
+      "source": "gnu",
+      "fixture": "image",
+      "tree": [
+        "disk"
+      ],
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "SOURCE_DATE_EPOCH": "1797803972"
+      }
+    },
+    {
+      "id": "new-id",
+      "argv": [
+        "-i",
+        "-r",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "image",
+      "tree": [
+        "disk"
+      ],
+      "env": {
+        "SOURCE_DATE_EPOCH": "1797803972"
+      }
+    },
+    {
+      "id": "reset-value",
+      "argv": [
+        "-r",
+        "disk",
+        "NEW"
+      ],
+      "source": "gnu",
+      "fixture": "image",
+      "tree": [
+        "disk"
+      ]
     }
   ]
 }

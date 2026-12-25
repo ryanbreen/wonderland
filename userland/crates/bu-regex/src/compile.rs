@@ -3,7 +3,7 @@
 //! relocates local jumps, so bounded repeats can copy the whole fragment.
 use super::{Error, Options};
 use bu_bytes::{Charset, Unit};
-use bu_locale::Class;
+use bu_locale::{places::OfLocale, Class};
 use std::ops::Range;
 type Result<T> = std::result::Result<T, Error>;
 
@@ -64,6 +64,8 @@ pub(crate) enum Item {
     Invalid(u8),
     Scalar(char),
     Range(char, char),
+    /// What a range has in a locale, as runs in order.
+    Runs(Vec<(char, char)>),
     Class(Class),
     Equivalent(char),
 }
@@ -174,6 +176,9 @@ struct Parser<'a> {
     ere: bool,
     sed: bool,
     separator: bool,
+    places: OfLocale,
+    plain_digits: bool,
+    empty_ranges: bool,
     prog: Prog,
     /// Groups opened so far, and which of them are closed (for back-references).
     groups: u32,
@@ -631,6 +636,44 @@ impl Parser<'_> {
         })
     }
 
+    /// Look at the ends of each range, and at what the locale has between them.
+    fn ranges(&self, items: &mut [Item], negate: bool) -> Result<()> {
+        let plain_digits = self.plain_digits && !negate;
+        let is_plain = |item: &Item| match item {
+            Item::Range(lo, hi) => plain_digits && lo.is_ascii_digit() && hi.is_ascii_digit(),
+            _ => true,
+        };
+        let is_plain = self.prog.charset == Charset::Bytes || items.iter().all(is_plain);
+        let places = if is_plain { None } else { (self.places)() };
+        for item in items {
+            let Item::Range(lo, hi) = *item else { continue };
+            let Some(places) = &places else {
+                if lo > hi {
+                    *item = self.nothing()?;
+                }
+                continue;
+            };
+            let place = |c| {
+                let c = if self.prog.icase { super::upper(c) } else { c };
+                places.place(c).ok_or(Error::Collation)
+            };
+            let (first, last) = (place(lo)?, place(hi)?);
+            *item = match first > last {
+                true => self.nothing()?,
+                false => Item::Runs(places.between(first, last)),
+            };
+        }
+        Ok(())
+    }
+
+    /// A range whose end comes before its start.
+    fn nothing(&self) -> Result<Item> {
+        match self.empty_ranges {
+            true => Ok(Item::Runs(Vec::new())),
+            false => Err(Error::Range),
+        }
+    }
+
     fn bracket(&mut self) -> Result<()> {
         let negate = self.peek() == Some(b'^');
         if negate {
@@ -651,15 +694,12 @@ impl Parser<'_> {
                 self.i += 1;
                 let lo = item.endpoint()?;
                 let hi = self.item()?.endpoint()?;
-                if !self.separator
-                    && bu_locale::collate(lo.encode_utf8(&mut [0; 4]), hi.encode_utf8(&mut [0; 4]))
-                        .is_gt()
-                {
-                    return Err(Error::Range);
-                }
                 item = Item::Range(lo, hi);
             }
             items.push(item);
+        }
+        if !self.separator {
+            self.ranges(&mut items, negate)?;
         }
         let index = self.prog.brackets.len() as u32;
         self.prog.brackets.push(Bracket { negate, items });
@@ -674,6 +714,9 @@ pub(super) fn parse(pattern: &[u8], options: Options, separator: bool) -> Result
         ere: options.extended,
         sed: options.sed,
         separator,
+        places: options.places,
+        plain_digits: options.plain_digits,
+        empty_ranges: options.empty_ranges,
         prog: Prog {
             charset: options.charset,
             insts: Vec::new(),

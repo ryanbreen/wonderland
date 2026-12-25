@@ -1,0 +1,30 @@
+user joe secret
+put one BIG.TXT
+get BIG.TXT
+delete BIG.TXT
+put one ONE.TXT
+case
+get ONE.TXT
+get ONE.TXT Same
+case
+ntrans aeio 1234
+get lines
+put two
+ntrans aeio
+get lines
+ntrans
+nmap $1.$2 $2-$1
+put a.b
+get dir/b.txt
+nmap $1.$2 [$2,none].$0
+get a
+nmap
+runique
+get a
+get a
+runique
+sunique
+put one a
+sunique
+nlist
+status

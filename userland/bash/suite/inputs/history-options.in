@@ -49,6 +49,7 @@ history -r
 history
 echo '#1700000000
 echo stamped
+#1700100000
 echo plain' > h2
 history -c
 history -r h2

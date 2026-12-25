@@ -1,0 +1,8 @@
+{
+  "entries": [
+    {"path": "a", "kind": "directory", "mode": "0755"},
+    {"path": "a/b", "kind": "directory", "mode": "0755"},
+    {"path": "c", "kind": "directory", "mode": "0755"},
+    {"path": "d e", "kind": "directory", "mode": "0755"}
+  ]
+}

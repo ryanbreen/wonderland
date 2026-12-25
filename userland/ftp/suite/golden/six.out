@@ -1,0 +1,19 @@
+Connected to ::1.
+220 Fixture FTP server ready.
+Remote system type is UNIX.
+Using binary mode to transfer files.
+331 Password required.
+230 Login successful.
+200 EPRT command successful.
+150 Opening data connection.
+a
+226 Transfer complete.
+2 bytes received in {time} seconds ({rate})
+Passive mode on.
+229 Entering Extended Passive Mode (|||29494|).
+150 Opening data connection.
+a
+226 Transfer complete.
+2 bytes received in {time} seconds ({rate})
+221 Goodbye.
+Selecting addresses: IPv4.

@@ -2,6 +2,8 @@
 use crate::{
     ast::*,
     builtins::{self, number, Builtin},
+    complete::is_directory,
+    directory, help,
     input::Input,
     jobs::Job,
     options,
@@ -40,6 +42,23 @@ pub enum Found {
     /// A file exists but cannot be run.
     Denied(Bytes),
     Nothing,
+}
+
+/// Whether all of a list is the name of a job, as in `%1 &`.
+fn names_job(and_or: &AndOr) -> bool {
+    let [command] = &and_or.first.commands[..] else {
+        return false;
+    };
+    let Kind::Simple(simple) = &command.kind else {
+        return false;
+    };
+    let named = match simple.words.first() {
+        Some(Argument::Word(word)) => {
+            matches!(word.0.first(), Some(Part::Lit(text)) if text.starts_with(b"%"))
+        }
+        _ => false,
+    };
+    named && and_or.rest.is_empty() && !and_or.first.bang
 }
 
 /// What a command that is not a special built-in runs.
@@ -115,7 +134,9 @@ impl Shell {
                         self.runs_typed = true;
                         self.show_start_prompt();
                     }
-                    self.jobs.warned = self.jobs.warned.saturating_sub(1);
+                    if !self.bash {
+                        self.jobs.warned = self.jobs.warned.saturating_sub(1);
+                    }
                     // The last command of `-c` can take the shell's place.
                     let tail = label == "-c" && input.ended();
                     let result = self.list(&list, tail);
@@ -478,6 +499,12 @@ impl Shell {
     fn run_background(&mut self, item: &Item) -> Flow {
         self.poll_jobs();
         let and_or = &item.and_or;
+        if self.bash && self.control && names_job(and_or) {
+            self.behind = true;
+            let result = self.and_or(and_or, false);
+            self.behind = false;
+            return result;
+        }
         let job = if and_or.rest.is_empty() && !and_or.first.bang {
             self.launch_pipeline(&and_or.first, false)?
         } else {
@@ -1024,6 +1051,11 @@ impl Shell {
         } else {
             None
         };
+        if self.bash && self.control && words[0].starts_with(b"%") {
+            // The name of a job alone brings it to the front.
+            let name: &[u8] = if self.behind { b"bg" } else { b"fg" };
+            words.insert(0, name.to_vec());
+        }
         let result = self.run_words(words, &simple.assignments, redirects, Lookup::All, tail);
         self.last_word = last.unwrap_or_default();
         self.restore(scope);
@@ -1279,6 +1311,12 @@ impl Shell {
                 self.call(&function, words.to_vec(), given)
             }
             Run::Builtin(builtin) => {
+                if self.bash && words.get(1).is_some_and(|word| word == b"--help") {
+                    if let Some(shown) = help::for_builtin(self, &words[0]) {
+                        self.status = shown?;
+                        return Ok(());
+                    }
+                }
                 if self.bash && !builtin.special && !assignments.is_empty() {
                     // POSIXLY_CORRECT counts for this command alone.
                     let given = self.option(Opt::Posix);
@@ -1290,6 +1328,9 @@ impl Shell {
                     return Ok(());
                 }
                 self.status = (builtin.run)(self, words)?;
+                if self.jobs.warned > 0 && self.bash {
+                    self.jobs.asks_again(&words[0]);
+                }
                 Ok(())
             }
             Run::File => {
@@ -1297,12 +1338,38 @@ impl Shell {
                     self.set_option(Opt::Posix as usize, posix);
                 }
                 let found = self.look_up(&words[0]);
+                if self.toggles.is(Toggle::AutoCd) && self.is_typed() {
+                    let absent = match &found {
+                        Found::Path(path) => is_directory(path),
+                        _ => is_directory(&words[0]),
+                    };
+                    if absent {
+                        return self.go_there(words, later);
+                    }
+                }
                 let outer = self.trace_scope.replace(scope);
                 let result = self.external(words, later, found, tail);
                 self.trace_scope = outer;
                 result
             }
         }
+    }
+
+    /// Go to a directory whose name stands where a command should be.
+    fn go_there(&mut self, words: &[Bytes], redirects: &[Redirect]) -> Flow {
+        let mut all = vec![b"cd".to_vec(), b"--".to_vec()];
+        all.extend_from_slice(words);
+        let shown: Vec<_> = all.iter().map(|word| quote::word(word)).collect();
+        self.error_text(&[&shown.join(&b' ')[..], b"\n"].concat());
+        if !self.redirect(redirects)? {
+            self.status = 1;
+            return Ok(());
+        }
+        if let Some(own) = self.functions.get(&b"cd"[..]).cloned() {
+            return self.call(&own, all, Vec::new());
+        }
+        self.status = directory::cd(self, &all)?;
+        Ok(())
     }
 
     pub fn put_back(&mut self, name: Bytes, variable: Option<Variable>) {

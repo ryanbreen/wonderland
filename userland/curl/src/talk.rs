@@ -1,6 +1,7 @@
 //! The connection of a protocol that talks in lines, such as SMTP. It can turn
 //! to TLS on the way, and it can serve several transfers.
 use super::{
+    body::PIECE,
     connect::{self, Connection, Place, Reached, Wire},
     door::Ways,
     message, meter,
@@ -492,18 +493,32 @@ impl Talk {
         let wire = self.wire.as_mut().ok_or(io::ErrorKind::NotConnected)?;
         wire.write_all(bytes).and_then(|()| wire.flush())
     }
-    /// Send a body of these pieces.
-    pub(crate) fn upload(&mut self, this: &mut Try, pieces: &[&[u8]]) -> Result<()> {
+    /// Send a body. `next` gives a part of it at a time, and nothing at its end.
+    pub(crate) fn upload(
+        &mut self,
+        this: &mut Try,
+        mut next: impl FnMut(&mut Vec<u8>) -> io::Result<()>,
+    ) -> Result<()> {
         let wire = self.wire.as_mut().ok_or(WEIRD)?;
         let mut paced = Paced::new(wire, this.opts.size("limit-rate"), this.deadline);
         let mut count = 0;
-        for piece in pieces.iter().flat_map(|piece| piece.chunks(1 << 16)) {
-            paced.write_all(piece).map_err(sending)?;
-            trace::sent(piece);
-            meter::sent(piece.len());
-            count += piece.len() as u64;
-            this.info.uploaded = count;
-            this.info.asked = count;
+        let mut part = Vec::new();
+        loop {
+            part.clear();
+            next(&mut part).map_err(sending)?;
+            if part.is_empty() {
+                break;
+            }
+            for piece in part.chunks(PIECE) {
+                paced.write_all(piece).map_err(sending)?;
+                trace::sent(piece);
+                meter::sent(piece.len());
+                count += piece.len() as u64;
+                this.info.uploaded = count;
+                this.info.asked = count;
+            }
+            // The server hears of each part, as the next one can take a while.
+            paced.flush().map_err(sending)?;
         }
         paced.flush().map_err(transport)?;
         trace::info(&match count {

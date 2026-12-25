@@ -1,0 +1,5 @@
+sleep 5 & jobs -x echo %1 a > n; read -r _ x < n; echo "$x"; jobs -x echo %9 %x; echo $?; jobs -x; echo $?; jobs -x false; echo $?
+f() { echo "f $#"; }; jobs -x f %1 %1; jobs -x eval 'echo e'; jobs -x 'echo a' b; echo $?
+kill $!; wait $! 2>/dev/null; echo $?
+suspend; echo $?; suspend -x; echo $?
+set -m; sleep 5 & jobs -x kill %1; wait $! 2>/dev/null; echo $?

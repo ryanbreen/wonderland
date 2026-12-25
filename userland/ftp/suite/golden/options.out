@@ -1,0 +1,21 @@
+---> SYST
+---> USER joe
+---> PASS XXXX
+Connected to {loopback}.
+Connection addressing: any
+No proxy connection.
+Mode: stream; Type: binary; Form: non-print; Structure: file
+Verbose: off; Bell: off; Prompting: off; Globbing: off
+Store unique: off; Receive unique: off
+Case: off; CR stripping: on
+Ntrans: off
+Nmap: off
+Hash mark printing: off; Use of PORT cmds: on
+Use of EPRT/EPSV for IPv4: off
+---> TYPE I
+---> PASV
+---> RETR a
+---> PASV
+---> RETR li*
+No such file.
+---> QUIT

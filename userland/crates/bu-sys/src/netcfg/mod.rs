@@ -71,6 +71,7 @@ const SIOCDIFADDR: u32 = 0x8936;
 /// every other kernel's drivers.
 const DHCP: [u32; 2] = [0x89f0, 0x89f1];
 const SIOCDARP: u32 = 0x8953;
+const SIOCSARP: u32 = 0x8955;
 const SIOCADDRT: u32 = 0x890b;
 const SIOCDELRT: u32 = 0x890c;
 
@@ -122,9 +123,10 @@ pub fn addressed() -> Result<Vec<[u8; 16]>> {
     }
 }
 
-/// Delete one entry from the neighbour cache (arp(7), SIOCDARP).
-pub fn delete_neighbor(arpreq: &mut [u8; ARPREQ]) -> Result<()> {
-    backend::ioctl(Family::Inet, SIOCDARP, arpreq)
+/// Add or delete one entry of the neighbor cache (arp(7)).
+pub fn neighbor(add: bool, arpreq: &mut [u8; ARPREQ]) -> Result<()> {
+    let request = if add { SIOCSARP } else { SIOCDARP };
+    backend::ioctl(Family::Inet, request, arpreq)
 }
 
 /// Add or delete one route through the rtentry ioctl. The record's device
@@ -191,6 +193,20 @@ pub fn netlink(protocol: Netlink, request: &[u8]) -> Result<Vec<u8>> {
         ends(datagram)
     })?;
     Ok(answer)
+}
+
+/// What the kernel tells the multicast groups of a netlink(7) protocol: a
+/// socket that has joined some.
+pub struct Listener(backend::Listener);
+impl Listener {
+    pub fn join(protocol: Netlink, groups: &[u32]) -> Result<Self> {
+        backend::Listener::join(protocol as i32, groups).map(Self)
+    }
+    /// Wait for the next datagram, which holds whole messages.
+    /// ErrorKind::OutOfMemory says that the kernel dropped some before it.
+    pub fn next(&mut self) -> Result<Vec<u8>> {
+        self.0.next()
+    }
 }
 
 /// Whether a datagram of netlink(7) messages holds the answer's last one.

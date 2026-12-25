@@ -3,14 +3,19 @@ Show sockets: the connected ones unless an option or a filter says otherwise.
 
   -a, --all             show sockets in every state
   -l, --listening       show listening and unconnected sockets
+  -B, --bound-inactive  show TCP sockets that are bound, and no more
   -t, -u, -w            show TCP, UDP, or raw sockets (--tcp, --udp, --raw)
+  -M, -S, -d            show MPTCP, SCTP, or DCCP sockets (--mptcp, --sctp,
+                        --dccp)
   -x, -0                show Unix or packet sockets (--unix, --packet)
+      --vsock           show the sockets between virtual machines and hosts
   -4, -6                show one IP version (--ipv4, --ipv6)
-  -f, --family=FAMILY   show inet, inet6, unix, link, or netlink sockets
+  -f, --family=FAMILY   show inet, inet6, unix, link, netlink, or vsock sockets
   -A, --query=KIND,...  show these kinds, less those after a `!': all,
-                        inet, tcp, udp, raw, unix, unix_stream,
-                        unix_dgram, unix_seqpacket, packet, packet_raw,
-                        packet_dgram, and netlink (also --socket)
+                        inet, tcp, mptcp, sctp, dccp, udp, raw, unix,
+                        unix_stream, unix_dgram, unix_seqpacket, packet,
+                        packet_raw, packet_dgram, netlink, vsock,
+                        vsock_stream, and vsock_dgram (also --socket)
   -F, --filter=FILE     read an expression from FILE
   -n, --numeric         show numbers in place of service names
   -r, --resolve         show host names in place of addresses
@@ -19,10 +24,19 @@ Show sockets: the connected ones unless an option or a filter says otherwise.
   -m, --memory          show the memory each socket uses
   -i, --info            show the state of TCP connections
   -p, --processes       show the processes that hold each socket
+  -T, --threads         with -p, show their threads too
+  -b, --bpf             show the packet filter of each packet socket
       --tos             show the type of service
       --cgroup          show the control group
       --inet-sockopt    show the options set on each socket
   -s, --summary         count the sockets
+  -E, --events          show TCP and UDP sockets as they close
+  -K, --kill            close the sockets, and show those that did
+  -D, --diag=FILE       write what the kernel says about TCP sockets to FILE,
+                        and show nothing
+  -N, --net=NAME        show the sockets of a named network namespace
+  -Z, --context         show security contexts, which need SELinux
+  -z, --contexts        show those of the sockets too
   -H, --no-header       leave the headings out
   -Q, --no-queues       leave the queues out
   -O, --oneline         keep the details of a socket on its line
@@ -32,4 +46,4 @@ Show sockets: the connected ones unless an option or a filter says otherwise.
 STATE is a TCP state such as established or listening, or one of all,
 connected, synchronized, bucket, and big. EXPRESSION joins tests with and, or,
 not, and parentheses: src HOST:PORT, dst HOST:PORT, sport = :PORT, dport = :PORT,
-dev DEVICE, and fwmark MARK. ss(8) describes them.
+dev DEVICE, fwmark MARK, cgroup PATH, and autobound. ss(8) describes them.

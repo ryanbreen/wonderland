@@ -1,21 +1,9 @@
 .TH DOSFSLABEL 8 "December 2026" "Wonderland" "System Administration"
 .SH NAME
-dosfslabel \- read or change a FAT volume label or serial number
+dosfslabel \- show or change the label or volume ID of a FAT file system
 .SH SYNOPSIS
-.B dosfslabel [\-i] [\-r] [\-c 850] IMAGE [VALUE]
+.B dosfslabel [OPTIONS] DEVICE [NEW]
 .SH DESCRIPTION
-Read the root directory label or supply VALUE to set it. A label
-occupies at most 11 bytes in the default OEM code page (850). It has a character
-other than a blank, and does not start with one: an empty VALUE is refused, and
-the label on the disk stays.
-\-i or \-\-volume\-id selects the eight\-digit hexadecimal serial number.
-\-r or \-\-reset removes the label or generates a new serial with \-i.
-.PP
-The image may be a file or a block device. Updates refuse one that is mounted
-or in use, where the reference writes to it. Label changes update the
-directory and boot sector, including the FAT32 backup when present.
-SOURCE_DATE_EPOCH sets the directory timestamp in Unix seconds for
-reproducible images. Use \-h for usage or \-V for the interface version.
-.SH EXIT STATUS
-Zero means success. Six means the image could not be opened, and one
-indicates any other failure, including a label longer than 11 characters.
+dosfslabel is another name of fatlabel. fatlabel(8) describes its options, its limits, and its exit status.
+.SH SEE ALSO
+fatlabel(8)

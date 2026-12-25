@@ -140,6 +140,16 @@ pub fn named() -> impl Iterator<Item = i32> {
     })
 }
 
+/// The conditions that `trap` can have, as `kill -l` spells the signals.
+pub fn conditions() -> Vec<Bytes> {
+    let signals = named().map(|number| format!("SIG{}", name(number)).into_bytes());
+    let others = PSEUDO.iter().map(|(_, name)| name.as_bytes().to_vec());
+    std::iter::once(b"EXIT".to_vec())
+        .chain(signals)
+        .chain(others)
+        .collect()
+}
+
 /// A real-time signal from its distance to either end of their range.
 fn real_time(name: &[u8]) -> Option<i32> {
     let range = signal::real_time();

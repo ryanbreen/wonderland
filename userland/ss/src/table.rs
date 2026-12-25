@@ -39,33 +39,44 @@ const RIGHT: [bool; COLUMNS] = [
 ];
 
 pub type Row = [Vec<u8>; COLUMNS];
-pub struct Table {
-    pub shown: [bool; COLUMNS],
-    pub heading: bool,
-    pub rows: Vec<Row>,
+/// Prints rows as they come. A column grows as wide as its widest cell so
+/// far, and the heading goes before the first rows.
+pub struct Printer {
+    shown: [bool; COLUMNS],
+    heading: bool,
+    width: [usize; COLUMNS],
 }
-impl Table {
-    pub fn print(&self, w: &mut dyn Write) -> io::Result<()> {
+impl Printer {
+    pub fn new(shown: [bool; COLUMNS], heading: bool) -> Self {
+        Self {
+            shown,
+            heading,
+            width: [0; COLUMNS],
+        }
+    }
+    pub fn print(&mut self, rows: &[Row], w: &mut dyn Write) -> io::Result<()> {
         let mut heading = HEADINGS.map(|h| h.as_bytes().to_vec());
         if !self.shown[Column::Process as usize] {
             heading[Column::Process as usize].clear()
         }
         let heading = Some(&heading).filter(|_| self.heading);
-        let mut width = [0; COLUMNS];
-        for (i, row) in heading.into_iter().chain(&self.rows).enumerate() {
+        self.heading = false;
+        let count = rows.len() + usize::from(heading.is_some());
+        for (i, row) in heading.into_iter().chain(rows).enumerate() {
             // The very last cell has nothing after it to line up.
-            let last = i + 1 == self.rows.len() + usize::from(self.heading);
-            for (w, cell) in width.iter_mut().zip(row).take(COLUMNS - usize::from(last)) {
+            let last = i + 1 == count;
+            let cells = self.width.iter_mut().zip(row);
+            for (w, cell) in cells.take(COLUMNS - usize::from(last)) {
                 *w = cell.len().max(*w)
             }
         }
-        for row in heading.into_iter().chain(&self.rows) {
+        for row in heading.into_iter().chain(rows) {
             let mut line = vec![];
             for (i, cell) in row.iter().enumerate().filter(|(i, _)| self.shown[*i]) {
                 if APART[i] && !line.is_empty() {
                     line.push(b' ')
                 }
-                let pad = vec![b' '; width[i].saturating_sub(cell.len())];
+                let pad = vec![b' '; self.width[i].saturating_sub(cell.len())];
                 if RIGHT[i] {
                     line.extend(&pad);
                     line.extend(cell)

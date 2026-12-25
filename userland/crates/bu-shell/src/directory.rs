@@ -58,14 +58,19 @@ pub fn canonical(full: &[u8]) -> io::Result<Bytes> {
 }
 
 pub fn cd(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
-    let (letters, operands) = match letters(shell, args, b"LPe", "[-L|-P [-e]] [dir]") {
+    let synopsis = if shell.bash {
+        "[-L|[-P [-e]] [-@]] [dir]"
+    } else {
+        "[-L|-P [-e]] [dir]"
+    };
+    let (letters, operands) = match letters(shell, args, b"LPe", synopsis) {
         Ok(found) => found,
         Err(status) => return Ok(status),
     };
     let last = letters.iter().rfind(|b| b"LP".contains(b));
     let follow = last.map_or(shell.option(Opt::Physical), |letter| *letter == b'P');
     let fail = |shell: &Shell, reason: &str| {
-        shell.error(&[b"cd: ", reason.as_bytes()].concat());
+        shell.error_about(&args[0], reason);
         Ok(1)
     };
     if operands.len() > 1 {
@@ -89,7 +94,9 @@ pub fn cd(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     };
     let first = target.split(|&b| b == b'/').next().unwrap_or_default();
     let mut tries = Vec::new();
-    if !matches!(first, b"" | b"." | b"..") {
+    // An empty name is the working directory in bash.
+    let here = shell.bash && target.is_empty();
+    if here || !matches!(first, b"" | b"." | b"..") {
         let list = shell.value(b"CDPATH").unwrap_or_default();
         for entry in list.split(|&b| b == b':').filter(|_| !list.is_empty()) {
             if entry.is_empty() {
@@ -101,35 +108,51 @@ pub fn cd(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         }
     }
     let found = tries.into_iter().find(|(full, _)| path(full).is_dir());
-    let (directory, named) = found.unwrap_or_else(|| (target.clone(), false));
+    let (directory, named) = found.unwrap_or_else(|| {
+        let own = if here && !follow {
+            b".".to_vec()
+        } else {
+            target.clone()
+        };
+        (own, false)
+    });
     let old = shell.value(b"PWD");
     // A script can unset PWD. OLDPWD still names the directory it was in.
     let before = old.is_none().then(|| physical().ok()).flatten();
-    let mut moved = change(&directory, old.as_deref(), follow);
+    // The value can name another place, which a script gave it.
+    let from = logical(shell).ok().or_else(|| old.clone());
+    let mut moved = change(&directory, from.as_deref(), follow);
     if moved.is_err() && shell.toggles.is(Toggle::CdableVars) {
         // The operand can be a variable with the name of the directory.
         if let Some(value) = shell.value(&target).filter(|value| !value.is_empty()) {
-            let other = change(&value, old.as_deref(), follow);
+            let other = change(&value, from.as_deref(), follow);
             announce |= other.is_ok();
             moved = other.or(moved);
+        }
+    }
+    let mut corrected = None;
+    if moved.is_err() && args[0] == b"cd" && shell.is_typed() && shell.toggles.is(Toggle::CdSpell) {
+        corrected = shell.corrected_path(&target);
+        if let Some(near) = &corrected {
+            moved = change(near, from.as_deref(), follow).or(moved);
         }
     }
     let new = match moved {
         Ok(new) => new,
         Err(error) => {
-            let subject = [b"cd: ", &target[..]].concat();
+            let subject = [&args[0][..], b": ", &target].concat();
             shell.error_about(&subject, &file_error(&error));
             return Ok(1);
         }
     };
-    let text = [&new[..], b"\n"].concat();
+    let text = [corrected.as_ref().unwrap_or(&new), &b"\n"[..]].concat();
     let old = old.or(before);
     let kept = match old {
         Some(old) => export(shell, b"OLDPWD", old)?,
         None => true,
     };
     let set = export(shell, b"PWD", new)? && kept;
-    if announce || named {
+    if announce || named || corrected.is_some() {
         write_out(shell, b"cd", &text)?;
     }
     Ok((!set).into())
@@ -145,7 +168,7 @@ fn export(shell: &mut Shell, name: &[u8], value: Bytes) -> Flow<bool> {
 }
 
 /// Change directory and return the new value of `PWD`.
-fn change(directory: &[u8], old: Option<&[u8]>, follow: bool) -> io::Result<Bytes> {
+fn change(directory: &[u8], from: Option<&[u8]>, follow: bool) -> io::Result<Bytes> {
     if directory.is_empty() {
         return Err(io::ErrorKind::NotFound.into());
     }
@@ -153,8 +176,8 @@ fn change(directory: &[u8], old: Option<&[u8]>, follow: bool) -> io::Result<Byte
         env::set_current_dir(path(directory))?;
         return physical();
     }
-    let new = canonical(&match old {
-        Some(old) if old.starts_with(b"/") => absolute(directory, old),
+    let new = canonical(&match from {
+        Some(from) if from.starts_with(b"/") => absolute(directory, from),
         _ if directory.starts_with(b"/") => directory.to_vec(),
         _ => absolute(directory, &physical()?),
     })?;

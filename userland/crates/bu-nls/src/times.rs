@@ -189,7 +189,7 @@ impl Times {
         match values(get, "LC_TIME", reader) {
             Some(Values::Compiled(file)) => Self::compiled(&file),
             Some(Values::Lines(data)) => Self::lines(&data).unwrap_or_else(|| C.clone()),
-            None => C.clone(),
+            None | Some(Values::Unordered(_)) => C.clone(),
         }
     }
 

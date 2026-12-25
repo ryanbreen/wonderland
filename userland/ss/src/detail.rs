@@ -1,5 +1,5 @@
 //! What the detail options add to a socket's row. ss(8).
-use crate::sock::Socket;
+use crate::sock::{Kind, Packet, Socket};
 use bu_netcfg::kernel::word;
 
 /// The time left on a timer: minutes and seconds, seconds alone, or
@@ -19,6 +19,7 @@ pub fn timer(s: &Socket) -> String {
     let (kind, ms, tries) = s.timer;
     let name = match kind {
         0 => return String::new(),
+        _ if s.kind == Kind::Sctp => "T3_RTX",
         1 => "on",
         2 => "keepalive",
         3 => "timewait",
@@ -73,6 +74,167 @@ pub fn options(data: &[u8]) -> String {
     format!("inet-sockopt: ({set})")
 }
 
+/// The names of an SCTP association's states, by number.
+const ASSOCIATIONS: [&str; 8] = [
+    "CLOSED",
+    "COOKIE_WAIT",
+    "COOKIE_ECHOED",
+    "ESTAB",
+    "SHUTDOWN_PENDING",
+    "SHUTDOWN_SENT",
+    "SHUTDOWN_RECEIVED",
+    "ACK_SENT",
+];
+pub fn association(state: u32) -> &'static str {
+    ASSOCIATIONS.get(state as usize).unwrap_or(&"UNKNOWN")
+}
+/// Fields of a protocol's record that are zero are left out.
+fn fields(list: &[(&str, u64)]) -> String {
+    let set = list.iter().filter(|f| f.1 != 0);
+    set.map(|(name, n)| format!(" {name}:{n}")).collect()
+}
+/// The addresses in a list of struct sockaddr_storage.
+pub fn addresses(list: &[u8]) -> Vec<std::net::IpAddr> {
+    let one = |a: &[u8]| match u16::from_ne_bytes([a[0], a[1]]) {
+        2 => <[u8; 4]>::try_from(&a[4..8]).ok().map(Into::into),
+        10 => <[u8; 16]>::try_from(&a[8..24]).ok().map(Into::into),
+        _ => None,
+    };
+    list.chunks_exact(128).filter_map(one).collect()
+}
+/// An SCTP socket or association: struct sctp_info, by the offset of each
+/// field.
+pub fn sctp(data: &[u8]) -> String {
+    let mut text = String::new();
+    let i = Info(data);
+    let (tag, state) = (i.n(0), i.n(4));
+    if tag != 0 {
+        text += &format!(" tag:{tag:x}")
+    }
+    if state != 0 {
+        text += &format!(" state:{}", association(state))
+    }
+    text += &fields(&[
+        ("rwnd", i.n(8).into()),
+        ("unackdata", i.short(12)),
+        ("penddata", i.short(14)),
+        ("instrms", i.short(16)),
+        ("outstrms", i.short(18)),
+        ("inqueue", i.n(24).into()),
+        ("outqueue", i.n(28).into()),
+        ("overerr", i.n(32).into()),
+        ("maxburst", i.n(36).into()),
+        ("maxseg", i.n(40).into()),
+        ("prwnd", i.n(44).into()),
+    ]);
+    if i.n(48) != 0 {
+        text += &format!(" ptag:{:x}", i.n(48))
+    }
+    text += &fields(&[
+        ("pcapable", i.byte(52)),
+        ("psack", i.byte(53)),
+        ("autoclose", i.n(344).into()),
+        ("adapind", i.n(348).into()),
+        ("pdpoint", i.n(352).into()),
+        ("nodelay", i.byte(356)),
+        ("nofrag", i.byte(357)),
+        ("v4mapped", i.byte(358)),
+        ("fraginl", i.byte(359)),
+    ]);
+    text
+}
+/// struct mptcp_info, by the offset of each field.
+pub fn mptcp(data: &[u8]) -> String {
+    let i = Info(data);
+    let mut text = fields(&[
+        ("subflows", i.byte(0)),
+        ("add_addr_signal", i.byte(1)),
+        ("add_addr_accepted", i.byte(2)),
+        ("subflows_max", i.byte(3)),
+        ("add_addr_signal_max", i.byte(4)),
+        ("add_addr_accepted_max", i.byte(5)),
+    ]);
+    for (bit, name) in [(1, " fallback"), (2, " remote_key")] {
+        if i.n(8) & bit != 0 {
+            text += name
+        }
+    }
+    if i.n(12) != 0 {
+        text += &format!(" token:{:x}", i.n(12))
+    }
+    text += &fields(&[
+        ("write_seq", i.long(16)),
+        ("snd_una", i.long(24)),
+        ("rcv_nxt", i.long(32)),
+        ("local_addr_used", i.byte(40)),
+        ("local_addr_max", i.byte(41)),
+        ("csum_enabled", i.byte(42)),
+        ("retransmits", i.n(44).into()),
+        ("bytes_retrans", i.long(48)),
+        ("bytes_sent", i.long(56)),
+        ("bytes_received", i.long(64)),
+        ("bytes_acked", i.long(72)),
+        ("subflows_total", i.byte(80)),
+        ("last_data_sent", i.n(84).into()),
+        ("last_data_recv", i.n(88).into()),
+        ("last_ack_recv", i.n(92).into()),
+    ]);
+    text
+}
+/// The state of a packet(7) socket, one part a line.
+pub fn packet(p: &Packet, line: &str) -> String {
+    const FLAGS: [&str; 5] = ["running", "auxdata", "origdev", "vnethdr", "loss"];
+    const FANOUTS: [&str; 6] = ["hash", "lb", "cpu", "roll", "random", "qm"];
+    // One that receives nothing has an empty place before the other names.
+    let mut flags = if p.flags & 1 == 0 && p.flags != 0 {
+        vec![""]
+    } else {
+        vec![]
+    };
+    let set = |bit: &usize| p.flags & 1 << bit != 0;
+    flags.extend((0..FLAGS.len()).filter(set).map(|bit| FLAGS[bit]));
+    let rest = hexadecimal(p.flags >> FLAGS.len() << FLAGS.len());
+    if p.flags == 0 || rest != "0" {
+        flags.push(&rest)
+    }
+    let mut text = format!(
+        "{line}ver:{} cpy_thresh:{} flags( {} )",
+        p.version,
+        p.threshold,
+        flags.join(" ")
+    );
+    for (name, ring) in [("rx", &p.receive), ("tx", &p.transmit)] {
+        let Some(ring) = ring else { continue };
+        let n = |i: usize| word(ring, 4 * i).unwrap_or(0);
+        text += &format!(
+            "{line}ring_{name}(blk_size:{},blk_nr:{},frm_size:{},frm_nr:{},tmo:{},features:{})",
+            n(0),
+            n(1),
+            n(2),
+            n(3),
+            n(4),
+            format_args!("{:#x}", n(6))
+        )
+    }
+    if let Some(n) = p.fanout {
+        let (id, kind) = (n & 0xffff, n >> 16);
+        let name = FANOUTS.get(kind as usize);
+        let kind = name.map_or_else(|| format!("{kind:#x}"), |n| (*n).into());
+        text += &format!("{line}fanout(id:{id},type:{kind})")
+    }
+    text
+}
+/// The program that a filter runs: bpf(4) operations of eight bytes.
+pub fn filter(data: &[u8], line: &str) -> String {
+    let mut text = format!("{line}bpf filter ({}): ", data.len() / 8);
+    for operation in data.chunks_exact(8) {
+        let code = u16::from_ne_bytes([operation[0], operation[1]]);
+        let (yes, no) = (operation[2], operation[3]);
+        let n = word(operation, 4).unwrap_or(0);
+        text += &format!(" {code:#04x} {yes} {no} {n},")
+    }
+    text
+}
 /// A number from a thousandth up to a million with so many significant digits
 /// and no trailing zeros, as printf(3) formats `%g`.
 fn short(n: f64, digits: i32) -> String {
@@ -102,6 +264,13 @@ struct Info<'a>(&'a [u8]);
 impl Info<'_> {
     fn n(&self, at: usize) -> u32 {
         word(self.0, at).unwrap_or(0)
+    }
+    fn byte(&self, at: usize) -> u64 {
+        self.0.get(at).copied().unwrap_or(0).into()
+    }
+    fn short(&self, at: usize) -> u64 {
+        let bytes = self.0.get(at..at + 2).and_then(|b| b.try_into().ok());
+        bytes.map_or(0, u16::from_ne_bytes).into()
     }
     fn long(&self, at: usize) -> u64 {
         let bytes = self.0.get(at..at + 8).and_then(|b| b.try_into().ok());
@@ -283,6 +452,42 @@ pub fn tcp(data: &[u8], control: Option<&[u8]>, all: bool, exact: bool) -> Vec<u
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A record whose bytes are all set, and what Debian's ss shows of it.
+    fn record(length: u8) -> Vec<u8> {
+        let mut data: Vec<u8> = (0..=u8::MAX).cycle().take(368).map(|b| b | 1).collect();
+        data[4..8].copy_from_slice(&[3, 0, 0, 0]);
+        data.truncate(if length == 0 { 368 } else { length.into() });
+        data
+    }
+    #[test]
+    fn every_field_of_an_association() {
+        let text = " tag:3030101 state:ESTAB rwnd:185272585 unackdata:3341 penddata:3855 \
+            instrms:4369 outstrms:4883 inqueue:454760729 outqueue:522132765 overerr:589504801 \
+            maxburst:656876837 maxseg:724248873 prwnd:791620909 ptag:33333131 pcapable:53 \
+            psack:53 autoclose:1532713305 adapind:1600085341 pdpoint:1667457377 nodelay:101 \
+            nofrag:101 v4mapped:103 fraginl:103";
+        assert_eq!(sctp(&record(0)), text);
+        // An older kernel has a shorter record.
+        assert_eq!(sctp(&record(12)), " tag:3030101 state:ESTAB rwnd:185272585");
+        let states: Vec<_> = (0..9).map(association).collect();
+        assert_eq!(
+            states[5..],
+            ["SHUTDOWN_SENT", "SHUTDOWN_RECEIVED", "ACK_SENT", "UNKNOWN"]
+        );
+    }
+    #[test]
+    fn every_field_of_a_multipath_connection() {
+        let text = " subflows:1 add_addr_signal:1 add_addr_accepted:3 subflows_max:3 \
+            add_addr_signal_max:3 fallback token:f0f0d0d write_seq:1663821767595200785 \
+            snd_una:2242543150299814169 rcv_nxt:2821264533004427553 local_addr_used:41 \
+            local_addr_max:41 csum_enabled:43 retransmits:791620909 \
+            bytes_retrans:3978707298413654321 bytes_sent:4557428681118267705 \
+            bytes_received:5136150063822881089 bytes_acked:5714871446527494473 \
+            subflows_total:81 last_data_sent:1465341269 last_data_recv:1532713305 \
+            last_ack_recv:1600085341";
+        assert_eq!(mptcp(&record(0)), text);
+    }
 
     #[test]
     fn times_and_ratios() {

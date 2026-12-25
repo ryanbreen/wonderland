@@ -71,6 +71,7 @@ pub enum Own {
     Command,
     CallLines,
     Commands,
+    Directories,
     EpochRealTime,
     EpochSeconds,
     Functions,
@@ -509,6 +510,7 @@ impl Shell {
                 }
                 Value::Map(map)
             }
+            Own::Directories => list(self.directory_stack().into()),
             Own::EpochRealTime => {
                 let now = now();
                 let time = format!("{}.{:06}", now.as_secs(), now.subsec_micros());
@@ -699,6 +701,9 @@ impl Shell {
             .get(name)
             .map_or((false, None, None), |v| (v.integer, v.letters, v.own));
         if let Some(own) = own {
+            if let (Own::Directories, Some(Key::Index(index))) = (own, &place.key) {
+                self.put_directory(*index, &value, append);
+            }
             self.set_own(own, &value);
             return Ok(());
         }
@@ -845,8 +850,10 @@ impl Shell {
         let all = self.option(Opt::AllExport);
         let variable = self.variable(name);
         variable.export |= all;
-        if variable.own.is_some() {
-            return Ok(());
+        match variable.own {
+            None => {}
+            Some(Own::Directories) => return self.put_directories(&items, append),
+            Some(_) => return Ok(()),
         }
         variable.make_array(false);
         variable.bare = false;

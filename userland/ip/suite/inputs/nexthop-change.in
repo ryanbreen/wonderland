@@ -1,0 +1,19 @@
+nexthop add id 1 via 127.5.0.3 dev test0
+nexthop add id 2 via 127.5.0.4 dev test0 onlink proto 4
+nexthop add id 2 blackhole
+nexthop replace id 2 via 127.5.0.5 dev test0
+nexthop add id 3 group 1/2,3
+nexthop add id 5 group 1/2 type resilient buckets 8 idle_timer 90
+nexthop add dev test0
+nexthop add via 127.6.0.1 dev test0
+nexthop show
+route add 127.9.0.0/16 nhid 3
+route add 127.10.0.0/16 nhid 77
+route show
+nexthop del id 1
+nexthop del id 1
+nexthop show
+nexthop flush id 5
+nexthop flush dev test0
+nexthop show
+route show

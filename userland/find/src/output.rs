@@ -10,6 +10,37 @@ pub(super) fn print(out: &mut dyn Write, path: &Path, end: u8, terminal: bool) -
     }
     out.write_all(&[end])
 }
+/// How wide the columns of -ls are that fit what stands in them.
+pub(super) struct Widths {
+    inode: usize,
+    blocks: usize,
+    links: usize,
+    owner: usize,
+    group: usize,
+    size: usize,
+    major: usize,
+    minor: usize,
+}
+impl Default for Widths {
+    fn default() -> Self {
+        Self {
+            inode: 9,
+            blocks: 6,
+            links: 3,
+            owner: 8,
+            group: 8,
+            size: 8,
+            major: 3,
+            minor: 3,
+        }
+    }
+}
+/// A number in its column, which becomes wider with it.
+fn fit(width: &mut usize, number: u64) -> String {
+    let text = format!("{number:width$}");
+    *width = text.len();
+    text
+}
 pub(super) struct Output {
     file: Option<File>,
     name: OsString,
@@ -89,7 +120,7 @@ impl Output {
     /// Whether it shows something that neither the path nor the directory says.
     fn needs_look(&self) -> bool {
         let is_known = |field: &Field| match field {
-            Field::Value { code, .. } => "dfFhHlpPyYZ".contains(*code),
+            Field::Value { code, .. } => "dfhHpPyZ".contains(*code),
             Field::Bytes(_) | Field::Flush => true,
         };
         match &self.style {
@@ -108,7 +139,7 @@ impl Output {
         };
         match &self.style {
             Style::Print(end) => print(out, e.path, *end, terminal),
-            Style::List => list(out, e, s.plan),
+            Style::List => list(out, e, s.plan, &mut s.widths),
             Style::Format(fields) => {
                 for field in fields {
                     match field {
@@ -127,7 +158,16 @@ impl Output {
                                 diag().error(text, 1);
                                 s.failed = true;
                             }
-                            let mut value = value(e, s.plan, *code, *time)?;
+                            let mut value = match value(e, s.plan, *code, *time) {
+                                // A link that is gone leaves its field empty.
+                                Err(err) if *code == 'l' => {
+                                    let (name, reason) = (locale(e.path), bu_diag::file_error(&err));
+                                    diag().error(format!("{name}: {reason}"), 1);
+                                    s.failed = true;
+                                    OsString::new()
+                                }
+                                value => value?,
+                            };
                             if terminal && "fhlpP".contains(*code) {
                                 value = OsString::from_vec(
                                     bu_quote::Style::ShellEscape.quote_bytes(value.as_bytes()),
@@ -308,7 +348,7 @@ fn value(e: &Entry, p: &Plan, k: char, time: Option<char>) -> io::Result<OsStrin
         'h' => e.folder().into(),
         'H' => e.root.into(),
         'P' => e.path.strip_prefix(e.root).unwrap_or(e.path).into(),
-        'l' => e.link(),
+        'l' => e.link()?,
         'd' => e.depth.to_string().into(),
         'y' => kind(e.kind).to_string().into(),
         'Y' => e.kind(true).to_string().into(),
@@ -385,7 +425,17 @@ fn attribute(m: &Metadata, p: &Plan, k: char, time: Option<char>) -> Vec<u8> {
     };
     text.into_bytes()
 }
-fn list(out: &mut dyn Write, e: &Entry, p: &Plan) -> io::Result<()> {
+/// The major and minor numbers of a device.
+fn device(dev: u64) -> (u64, u64) {
+    #[cfg(any(target_os = "macos", target_os = "freebsd"))]
+    return (bu_sys::device::major(dev), bu_sys::device::minor(dev));
+    #[cfg(not(any(target_os = "macos", target_os = "freebsd")))]
+    (
+        ((dev >> 8) & 0xfff) | ((dev >> 32) & 0xfffff000),
+        (dev & 0xff) | ((dev >> 12) & 0xffffff00),
+    )
+}
+fn list(out: &mut dyn Write, e: &Entry, p: &Plan, widths: &mut Widths) -> io::Result<()> {
     let m = e.meta()?;
     let blocks = if env::var_os("POSIXLY_CORRECT").is_some() {
         m.blocks()
@@ -402,23 +452,52 @@ fn list(out: &mut dyn Write, e: &Entry, p: &Plan) -> io::Result<()> {
     let quote = |name: &OsStr| bu_quote::Style::Escape.quote_in(name.as_bytes(), Charset::Bytes);
     write!(
         out,
-        "{:9} {:6} {} {:3} ",
-        m.ino(),
-        blocks,
+        "{} {} {} {} ",
+        fit(&mut widths.inode, m.ino()),
+        fit(&mut widths.blocks, blocks),
         bu_sys::mode_string(m.mode()),
-        m.nlink(),
+        fit(&mut widths.links, m.nlink()),
     )?;
-    for field in [owner(m), group(m)] {
-        out.write_all(field.as_bytes())?;
-        bu_io::pad(&mut &mut *out, b' ', 8usize.saturating_sub(field.len()) + 1)?;
+    // A number of an owner without a name stands in the first width, as in the original,
+    // and makes the column wide enough for itself and the space after it.
+    match bu_sys::listed_owner(m.uid()) {
+        Some(name) => {
+            widths.owner = widths.owner.max(name.len());
+            out.write_all(name.as_bytes())?;
+            bu_io::pad(&mut &mut *out, b' ', widths.owner - name.len() + 1)?;
+        }
+        None => {
+            let number = format!("{:<8} ", m.uid());
+            widths.owner = widths.owner.max(number.len());
+            out.write_all(number.as_bytes())?;
+        }
     }
-    write!(out, "{:8} ", m.len())?;
+    let group = group(m);
+    widths.group = widths.group.max(group.len());
+    out.write_all(group.as_bytes())?;
+    bu_io::pad(&mut &mut *out, b' ', widths.group - group.len() + 1)?;
+    if matches!(kind(m.mode()), 'b' | 'c') {
+        let (major, minor) = device(m.rdev());
+        let major = fit(&mut widths.major, major);
+        write!(out, "{major}, {} ", fit(&mut widths.minor, minor))?;
+    } else {
+        write!(out, "{} ", fit(&mut widths.size, m.len()))?;
+    }
     out.write_all(&date)?;
     out.write_all(b" ")?;
     out.write_all(&quote(e.path.as_os_str()))?;
     if m.is_symlink() {
-        out.write_all(b" -> ")?;
-        out.write_all(&quote(&e.link()))?;
+        match e.link() {
+            Ok(link) => {
+                out.write_all(b" -> ")?;
+                out.write_all(&quote(&link))?;
+            }
+            // The original says so without quotes and does not count it as an error.
+            Err(err) => {
+                let path = e.path.as_os_str().as_bytes().diagnostic().to_string();
+                diag().error(format!("{path}: {}", bu_diag::file_error(&err)), 0);
+            }
+        }
     }
     writeln!(out)
 }

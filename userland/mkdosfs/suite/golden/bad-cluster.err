@@ -1,1 +1,32 @@
-{prog}: sectors per cluster must be a power of two from 1 to 128
+Usage: mkfs.fat [OPTIONS] TARGET [BLOCKS]
+Make a FAT12, FAT16, or FAT32 file system in a block device or an image file.
+BLOCKS is its size in units of 1024 bytes. Without it, it fills TARGET.
+
+  -a              Do not align the tables and the clusters
+  -A              Make the Atari variant, or the standard one if it was chosen
+  -b SECTOR       Put the copy of the FAT32 boot sector here (0 for none)
+  -c              Look for bad blocks first, and leave them out
+  -C              Create the file TARGET, of BLOCKS
+  -D NUMBER       Number of the BIOS drive
+  -f COUNT        Number of file allocation tables, 1 through 4
+  -F SIZE         Bits of an entry: 12, 16, or 32
+  -g HEADS/TRACK  Heads, and sectors in a track
+  -h NUMBER       Number of hidden sectors in front of the file system
+  -i VOLID        Volume ID, a hexadecimal number of 32 bits
+  -I              Use a whole disk although it has partitions
+  -l FILE         Read the numbers of bad blocks from FILE
+  -m FILE         Text for a computer that starts from the volume (- for input)
+  -M TYPE         Type of the medium: 0xf0, or 0xf8 through 0xff
+  --mbr[=y|n|a]   Describe the disk as one partition: yes, no, or as needed
+  -n LABEL        Label of the volume, up to 11 characters
+  --codepage=N    DOS code page of the label (850)
+  -r COUNT        Entries in the root directory, at least
+  -R COUNT        Reserved sectors, at least
+  -s COUNT        Sectors in a cluster: a power of two, up to 128
+  -S SIZE         Bytes in a logical sector: a power of two from 512 to 32768
+  -v              Say what is made
+  --variant=TYPE  Variant of the file system: standard or atari
+  --invariant     Use a fixed volume ID and time
+  --offset=SECTOR Leave this many logical sectors in front
+  --help          Show this help
+  --version       Show the version
