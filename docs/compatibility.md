@@ -92,7 +92,7 @@ the one that these cases were run from.
 | [shadow-utils](https://github.com/shadow-maint/shadow/releases) | 4.13.1 | no package | login 1:4.13.1+dfsg1-0+deb12u1, passwd 1:4.13.1+dfsg1-0+deb12u1 | 15 | `faillog groupmems lastlog` |
 | [adduser](https://tracker.debian.org/pkg/adduser) | 3.152 | same | adduser 3.152 | 22 | `addgroup adduser delgroup deluser` |
 | [sudo](https://www.sudo.ws/releases/stable/) | 1.9.16p2 | same | sudo 1.9.16p2-3+deb13u9 | 97 | `sudo sudoedit sudoreplay visudo` |
-| [cron](https://tracker.debian.org/pkg/cron) | 3.0pl1 | same | cron 3.0pl1-197 | 17 | `cron crontab` |
+| [cron](https://tracker.debian.org/pkg/cron) | 3.0pl1 | same | cron 3.0pl1-197 | 18 | `cron crontab` |
 | [cron](https://tracker.debian.org/pkg/cron) | 3.0pl1 | cronie 1.7.2 | cron 3.0pl1-197 | 1 | `crond` |
 | [cronie](https://github.com/cronie-crond/cronie/releases) | 1.7.2 | same | cronie 1.7.2-4 | 19 | `cronnext` |
 | [anacron](https://tracker.debian.org/pkg/anacron) | 2.3 | same | anacron 2.3-43 | 5 | `anacron` |
