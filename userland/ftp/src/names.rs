@@ -319,6 +319,28 @@ pub fn listed(pattern: &[u8], name: &[u8], alone: bool) -> Option<Found> {
     let sure = fits(false);
     fits(true).then_some(Found { path, sure })
 }
+/// The user of a pattern that starts with `~` or `~NAME`, with that mark.
+pub fn tilde(pattern: &[u8]) -> Option<&[u8]> {
+    let user = pattern.split(|b| *b == b'/').next()?;
+    let plain = !is_wild(user) && !user.contains(&b'{');
+    (user.starts_with(b"~") && plain).then_some(user)
+}
+/// The path in a reply to PWD: RFC 959 doubles each quotation mark in it.
+pub fn quoted(reply: &[u8]) -> Option<Vec<u8>> {
+    let mut rest = &reply[reply.iter().position(|b| *b == b'"')? + 1..];
+    let mut path = Vec::new();
+    loop {
+        let end = rest.iter().position(|b| *b == b'"')?;
+        path.extend(&rest[..end]);
+        rest = &rest[end + 1..];
+        if rest.first() != Some(&b'"') {
+            return path.starts_with(b"/").then_some(path);
+        }
+        path.push(b'"');
+        rest = &rest[1..];
+    }
+}
+
 /// The directory, with its slash, that all the texts of a pattern look in, if
 /// it has no wildcards.
 fn one_folder(texts: &[Vec<u8>]) -> Option<&[u8]> {
