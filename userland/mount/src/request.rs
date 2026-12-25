@@ -1,22 +1,27 @@
 //! One mount: what is asked of the kernel, and what is said when it refuses.
 use crate::{
+    attach::{Job, Refusal},
     image::{self, Image},
-    options::{Options, BIND, MOVE, READ_ONLY, REC, REMOUNT},
+    options::{self, Options, BIND, MOVE, READ_ONLY, REMOUNT},
     say,
 };
 use bu_diag::file_error;
+use bu_mount::helper;
 use bu_probe::tags;
 use std::{
     ffi::{OsStr, OsString},
     fs,
     io::{self, Write},
-    os::unix::{ffi::OsStrExt, fs::DirBuilderExt},
+    os::unix::{
+        ffi::OsStrExt,
+        fs::{DirBuilderExt, PermissionsExt},
+    },
     path::{Path, PathBuf},
 };
 
 /// The errors that mount(2) gives a meaning of its own, by the numbers that
 /// Linux and Breenix share.
-mod errno {
+pub mod errno {
     pub const EPERM: i32 = 1;
     pub const ENOENT: i32 = 2;
     pub const EIO: i32 = 5;
@@ -27,6 +32,7 @@ mod errno {
     pub const ENOTDIR: i32 = 20;
     pub const EINVAL: i32 = 22;
     pub const EROFS: i32 = 30;
+    pub const ERANGE: i32 = 34;
 }
 
 /// Breenix serves SMB shares through smbfsd, which mount runs as its helper.
@@ -35,7 +41,6 @@ pub const SMB_HELPER: &str = "/sbin/smbfsd";
 
 pub enum Failure {
     /// A helper that has already reported its own failure.
-    #[cfg(target_os = "breenix")]
     Helper(u8),
     /// A status and what to say.
     Said(u8, Vec<u8>),
@@ -114,7 +119,14 @@ pub struct Manner<'a> {
     pub quoted: bool,
     /// Say what was done.
     pub verbose: bool,
+    /// The same, with -a too.
+    pub loud: bool,
     pub prefix: Option<&'a OsStr>,
+    /// Leave options that nobody knows alone, which only a helper can do.
+    pub sloppy: bool,
+    /// The namespace that mount came from, and the name of the one that it is in.
+    pub namespace: Option<(fs::File, &'a OsStr)>,
+    pub no_table: bool,
 }
 
 impl Manner<'_> {
@@ -128,32 +140,63 @@ impl Manner<'_> {
     }
 }
 
-/// The filesystem type to use for a source that did not come with one.
-fn detect(source: &OsStr, wanted: &OsStr, target: &OsStr) -> Result<OsString, Failure> {
-    let refuse = |reason: &str| {
-        let text = [target.as_bytes(), b": ", reason.as_bytes()].concat();
-        Failure::Said(32, text)
+/// The filesystem types to try for a source that did not come with one: the one that it
+/// holds, or else those that the kernel has for a device.
+fn detect(
+    source: &OsStr,
+    wanted: &OsStr,
+    kinds: Option<&OsStr>,
+    target: &OsStr,
+) -> Result<Vec<OsString>, Failure> {
+    let fits = |kind: &OsStr| {
+        (wanted.is_empty() || bu_mount::matches(wanted, kind))
+            && kinds.is_none_or(|kinds| bu_mount::matches(kinds, kind))
     };
-    if !Path::new(target).exists() {
-        return Err(refused(target, "mount point does not exist."));
+    if let Ok(mut file) = fs::File::open(source) {
+        let found = bu_probe::identify_as(&mut file, |s| fits(OsStr::new(s.kind)));
+        let mut found = found.unwrap_or_default().into_iter();
+        if let Some(found) = found.find(|s| !s.partition) {
+            return Ok(vec![found.kind.into()]);
+        }
+        // With another filesystem there, or with two that contradict each other, a type
+        // that the kernel happens to take could do damage.
+        let mut all = bu_probe::probe(&mut file).unwrap_or_default().into_iter();
+        if all.any(|s| !s.partition && !s.damaged) {
+            if kinds.is_some() {
+                return Ok(Vec::new());
+            }
+            let shown = source.to_string_lossy();
+            let text = format!("cannot tell the filesystem type of {shown}, so name one with -t.");
+            return Err(Failure::Said(
+                32,
+                [target.as_bytes(), b": ", text.as_bytes()].concat(),
+            ));
+        }
     }
-    let shown = source.to_string_lossy();
-    let mut file = fs::File::open(source).map_err(|e| match e.kind() {
-        io::ErrorKind::NotFound => refuse(&format!("special device {shown} does not exist.")),
-        _ => refuse(&format!("cannot open {shown}: {}.", file_error(&e))),
-    })?;
-    let found = bu_probe::identify_as(&mut file, |s| {
-        wanted.is_empty() || bu_mount::matches(wanted, OsStr::new(s.kind))
-    });
-    let mut found = found.unwrap_or_default().into_iter();
-    found
-        .find(|s| !s.partition)
-        .map(|s| s.kind.into())
-        .ok_or_else(|| {
-            refuse(&format!(
-                "cannot tell the filesystem type of {shown}, so name one with -t."
-            ))
-        })
+    let mut kinds = Vec::new();
+    let mut add = |kind: &str| {
+        let kind = OsString::from(kind);
+        if fits(&kind) && !kinds.contains(&kind) {
+            kinds.push(kind)
+        }
+    };
+    let known = fs::read_to_string("/proc/filesystems").unwrap_or_default();
+    let known = known.lines().filter_map(|line| line.strip_prefix('\t'));
+    // filesystems(5): a list of its own, which a star continues with the kernel's.
+    match fs::read_to_string("/etc/filesystems") {
+        Ok(list) => {
+            for word in list.lines().map(str::trim) {
+                match word {
+                    "*" => known.clone().for_each(&mut add),
+                    "" => {}
+                    word if word.starts_with('#') || word.starts_with("nodev") => {}
+                    word => add(word),
+                }
+            }
+        }
+        Err(_) => known.for_each(add),
+    }
+    Ok(kinds)
 }
 
 impl Request<'_> {
@@ -185,6 +228,23 @@ impl Request<'_> {
             let text = [named.as_bytes(), text.as_bytes()].concat();
             return Err(Failure::Said(1, text));
         }
+        let nonsense = |code: i32| {
+            let text = self.opts.text();
+            let mut text = [named.as_bytes(), UNPARSED, text.as_bytes(), b"'"].concat();
+            if code != 0 {
+                let reason = file_error(&io::Error::from_raw_os_error(code));
+                text.extend([b": ", reason.as_bytes()].concat());
+            }
+            text.push(b'.');
+            Failure::Said(1, text)
+        };
+        if let Some(code) = self.opts.nonsense() {
+            return Err(nonsense(code));
+        }
+        let mapping = match &self.opts.mapping {
+            Some(text) => Some(mapping(text).map_err(nonsense)?),
+            None => None,
+        };
         let source = if tags::split(self.source).is_some() {
             let unknown = || {
                 let mut source = self.source.as_bytes().to_vec();
@@ -197,6 +257,8 @@ impl Request<'_> {
             tags::device(self.source)
                 .ok_or_else(unknown)?
                 .into_os_string()
+        } else if self.opts.literal.0 {
+            self.source.to_owned()
         } else if flags & (BIND | MOVE) != 0 || Path::new(self.source).is_absolute() {
             resolve(self.source)
         } else {
@@ -206,13 +268,12 @@ impl Request<'_> {
             None
         } else {
             Image::of(&source, self.kind, &self.opts).map_err(|word| {
-                let text = b": failed to parse mount options '";
-                let text = [named.as_bytes(), text, word.as_bytes(), b"'."].concat();
+                let text = [named.as_bytes(), UNPARSED, word.as_bytes(), b"'."].concat();
                 Failure::Said(1, text)
             })?
         };
         let device_kind = image.is_some() || image::has_device(self.kind);
-        let mut source = if device_kind && !self.propagation_only {
+        let mut source = if device_kind && !self.propagation_only && !self.opts.literal.0 {
             resolve(&source)
         } else {
             source.clone()
@@ -249,7 +310,11 @@ impl Request<'_> {
                     Failure::Said(32, [named.as_bytes(), text.as_bytes()].concat())
                 })?;
         }
-        let target = resolve(&named);
+        let target = if self.opts.literal.1 {
+            named.clone()
+        } else {
+            resolve(&named)
+        };
         if manner.once
             && !self.propagation_only
             && already_mounted(&bu_mount::mounts()?, &source, &target, flags)
@@ -257,23 +322,32 @@ impl Request<'_> {
             let text = [target.as_bytes(), b": filesystem already mounted."].concat();
             return Err(Failure::Said(32, text));
         }
+        let mut helped = false;
+        if !self.propagation_only {
+            helped = self.attach(&source, &target, mapping.as_ref(), manner, out)?;
+        }
         if !manner.fake {
-            if !self.propagation_only {
-                self.attach(&source, &target, manner, out)?;
-            }
             for &flags in &self.opts.propagation {
                 let none = OsStr::new("");
-                bu_sys::disk::attach(OsStr::new("none"), &target, none, flags, none).map_err(
-                    |e| match e.raw_os_error() {
-                        Some(errno::EINVAL) => refused(&target, "not mount point or bad option."),
-                        _ => explain(e, &source, &target, none, flags),
-                    },
-                )?;
+                let Err(e) = bu_sys::disk::attach(OsStr::new("none"), &target, none, flags, none)
+                else {
+                    continue;
+                };
+                if helped {
+                    let text = b": WARNING: failed to apply propagation flags.";
+                    say(&[target.as_bytes(), text].concat());
+                    continue;
+                }
+                return Err(match e.raw_os_error() {
+                    Some(errno::EINVAL) => refused(&target, "not mount point or bad option."),
+                    _ => explain(e, &source, &target, none, flags),
+                });
             }
+            self.own(&target)?;
         }
         // The mount keeps a loop device from here on.
         drop(held);
-        if manner.verbose {
+        if manner.verbose && !helped {
             let words: [&[u8]; 4] = if self.propagation_only {
                 [
                     b"",
@@ -294,22 +368,50 @@ impl Request<'_> {
         Ok(())
     }
 
+    /// Change who the root of the mount belongs to, and its mode.
+    fn own(&self, target: &OsStr) -> Result<(), Failure> {
+        let id = |asked: &Option<Result<u32, i32>>| {
+            asked.as_ref().and_then(|a| a.as_ref().ok().copied())
+        };
+        let (owner, group) = (id(&self.opts.owner), id(&self.opts.group));
+        let failed = |what: &str, e: io::Error| {
+            let text = format!(
+                ": filesystem was mounted, but failed to change {what}: {}.",
+                file_error(&e)
+            );
+            Failure::Said(2, [target.as_bytes(), text.as_bytes()].concat())
+        };
+        if owner.is_some() || group.is_some() {
+            std::os::unix::fs::chown(target, owner, group).map_err(|e| failed("ownership", e))?;
+        }
+        if let Some(mode) = id(&self.opts.mode) {
+            let mode = fs::Permissions::from_mode(mode);
+            fs::set_permissions(target, mode).map_err(|e| failed("mode", e))?;
+        }
+        Ok(())
+    }
+
+    /// Mount, or have a helper do it, which gives true.
     fn attach(
         &self,
         source: &OsStr,
         target: &OsStr,
+        mapping: Option<&fs::File>,
         manner: &Manner<'_>,
         out: &mut impl Write,
-    ) -> Result<(), Failure> {
+    ) -> Result<bool, Failure> {
         let flags = self.opts.flags;
         let listed = self.kind.as_bytes().contains(&b',');
         let negated = self.kind.as_bytes().starts_with(b"no") && self.kind != "none";
-        let kinds: Vec<OsString> = if flags & (BIND | MOVE | REMOUNT) != 0 {
+        let guess = matches!(self.kind.as_bytes(), b"" | b"auto") || negated;
+        let kinds: Vec<OsString> = if flags & (BIND | MOVE | REMOUNT) != 0 || manner.fake {
             vec![self.kind.to_owned()]
-        } else if negated {
-            vec![detect(source, self.kind, target)?]
-        } else if matches!(self.kind.as_bytes(), b"" | b"auto") {
-            vec![detect(source, OsStr::new(""), target)?]
+        } else if guess {
+            if !Path::new(target).exists() {
+                return Err(refused(target, "mount point does not exist."));
+            }
+            let wanted = if negated { self.kind } else { OsStr::new("") };
+            detect(source, wanted, self.opts.kinds.as_deref(), target)?
         } else if listed {
             let kinds = self.kind.as_bytes().split(|&b| b == b',');
             kinds.map(|k| OsStr::from_bytes(k).to_owned()).collect()
@@ -317,93 +419,203 @@ impl Request<'_> {
             vec![self.kind.to_owned()]
         };
         #[cfg(target_os = "breenix")]
-        if kinds[0] == "smb" && !manner.internal {
+        if kinds.first().is_some_and(|kind| kind == "smb") && !manner.internal {
+            if manner.fake {
+                return Ok(false);
+            }
             if [source, target, self.opts.data.as_os_str()]
                 .iter()
                 .any(|s| s.to_str().is_none())
             {
                 return Err(io::Error::other("invalid SMB configuration encoding").into());
             }
-            return smb_helper(
+            smb_helper(
                 &[OsStr::new("--mount"), source, target, &self.opts.data],
                 out,
-            );
+            )?;
+            return Ok(true);
         }
-        // Only Breenix has a helper to leave out.
-        #[cfg(not(target_os = "breenix"))]
-        let _ = (manner.internal, out);
-        let mut last = Ok(());
+        let mut last = None;
         for kind in &kinds {
-            last = self.attach_or_read(source, target, kind);
-            if last.is_ok() {
+            if !manner.internal && flags & (BIND | MOVE) == 0 {
+                if let Some(program) = helper::find("mount", kind) {
+                    let result = self.help(&program, source, target, kind, manner, out);
+                    return result.map(|()| true);
+                }
+            }
+            if manner.fake {
+                return Ok(false);
+            }
+            let mut other_type = true;
+            let literal = manner.literal;
+            match self.attach_or_read(source, target, kind, mapping, literal, &mut other_type) {
+                Ok(()) => return Ok(false),
+                Err(e) => last = Some(e),
+            }
+            // Only another type of filesystem is worth another try.
+            if guess && !other_type {
                 break;
             }
         }
-        last
+        Err(last.unwrap_or_else(|| {
+            let text: &[u8] = b": no valid filesystem type specified.";
+            Failure::Said(1, [target.as_bytes(), text].concat())
+        }))
+    }
+
+    /// Run mount.TYPE, whose status becomes ours.
+    fn help(
+        &self,
+        program: &helper::Helper,
+        source: &OsStr,
+        target: &OsStr,
+        kind: &OsStr,
+        manner: &Manner<'_>,
+        out: &mut impl Write,
+    ) -> Result<(), Failure> {
+        let mut args = vec![source.to_owned(), target.to_owned()];
+        for (given, flag) in [
+            (manner.sloppy, "-s"),
+            (manner.fake, "-f"),
+            (manner.no_table, "-n"),
+            (manner.loud, "-v"),
+        ] {
+            if given {
+                args.push(flag.into());
+            }
+        }
+        args.extend(["-o".into(), self.opts.for_helper()]);
+        if let Some((_, name)) = &manner.namespace {
+            args.extend(["-N".into(), helper::namespace(name)]);
+        }
+        if program.subtype {
+            args.extend(["-t".into(), kind.to_owned()]);
+        }
+        out.flush()?;
+        let home = manner.namespace.as_ref().map(|(file, _)| file);
+        match program.run(&args, home) {
+            Ok(0) => Ok(()),
+            Ok(status) => Err(Failure::Helper(status)),
+            Err(_) => {
+                let text = b": failed to execute ";
+                let program = program.path.as_os_str().as_bytes();
+                Err(Failure::Said(
+                    126,
+                    [target.as_bytes(), text, program, b"."].concat(),
+                ))
+            }
+        }
     }
 
     /// Mount the source, and read-only if it takes no writes and none were
     /// asked for with -w.
-    fn attach_or_read(&self, source: &OsStr, target: &OsStr, kind: &OsStr) -> Result<(), Failure> {
+    fn attach_or_read(
+        &self,
+        source: &OsStr,
+        target: &OsStr,
+        kind: &OsStr,
+        mapping: Option<&fs::File>,
+        literal: bool,
+        other_type: &mut bool,
+    ) -> Result<(), Failure> {
         let flags = self.opts.flags;
-        let failure = match self.attach_as(source, target, kind, flags) {
+        let mut job = Job {
+            source,
+            target,
+            kind,
+            opts: &self.opts,
+            mapping,
+            protected: false,
+            literal: (self.opts.literal.0, self.opts.literal.1 || literal),
+        };
+        let failure = match job.run() {
             Ok(()) => return Ok(()),
             Err(e) => e,
         };
-        let protected = matches!(failure.raw_os_error(), Some(errno::EACCES | errno::EROFS));
-        let busy = failure.raw_os_error() == Some(errno::EBUSY);
-        let new = flags & (BIND | MOVE | REMOUNT | READ_ONLY) == 0;
+        let code = failure.error.raw_os_error();
+        *other_type = matches!(code, Some(errno::EINVAL | errno::ENODEV));
+        let protected = matches!(code, Some(errno::EACCES | errno::EROFS));
+        let busy = code == Some(errno::EBUSY);
+        let new = flags & (BIND | MOVE | REMOUNT) == 0 && !self.opts.read_only;
         // A filesystem that is mounted read-only elsewhere is busy for another
         // that writes.
         if new && (protected || busy) && !self.opts.writable {
             let warning = b": WARNING: source write-protected, mounted read-only.";
-            let read_only = flags | READ_ONLY;
-            return self
-                .attach_as(source, target, kind, read_only)
+            job.protected = true;
+            return job
+                .run()
                 .map(|()| say(&[target.as_bytes(), warning].concat()))
-                .map_err(|e| explain(e, source, target, kind, read_only));
+                .map_err(|e| job.explain(e));
         }
         let source_name = source.to_string_lossy();
         Err(if new && protected {
             let text = "is write-protected but explicit read-write mode requested.";
             refused(target, &format!("{source_name} {text}"))
-        } else if flags & (BIND | REMOUNT | READ_ONLY) == REMOUNT && protected {
+        } else if flags & (BIND | REMOUNT) == REMOUNT && !self.opts.read_only && protected {
             let text = format!("cannot remount {source_name} read-write, is write-protected.");
             refused(target, &text)
         } else {
-            explain(failure, source, target, kind, flags)
+            job.explain(failure)
         })
     }
+}
 
-    fn attach_as(
-        &self,
-        source: &OsStr,
-        target: &OsStr,
-        kind: &OsStr,
-        flags: u64,
-    ) -> io::Result<()> {
-        let attach = |bits| bu_sys::disk::attach(source, target, kind, bits, &self.opts.data);
-        if flags & BIND == 0 || flags & REMOUNT != 0 || flags & !(BIND | REC) == 0 {
-            return attach(flags);
-        }
-        // The kernel ignores other flags on a new bind mount, so they take a
-        // second call, which changes the top mount alone.
-        attach(flags & (BIND | REC))?;
-        let change = || {
-            let existing = table()?.into_iter().rev().find(|m| m.target == target);
-            attach(self.opts.over(&existing.unwrap_or_default().vfs) | REMOUNT)
+impl Job<'_> {
+    /// What to say of a refusal: the kernel's words if it has some.
+    fn explain(&self, refusal: Refusal) -> Failure {
+        let flags = self.opts.flags | if self.protected { READ_ONLY } else { 0 };
+        let shown = |line: &[u8]| {
+            let safe = |&b: &u8| if b.is_ascii_control() { b'?' } else { b };
+            OsStr::from_bytes(&line.iter().map(safe).collect::<Vec<u8>>())
+                .to_string_lossy()
+                .into_owned()
         };
-        change().inspect_err(|_| {
-            // MNT_DETACH, since other mounts may have come along.
-            let _ = bu_sys::unmount(target, if flags & REC != 0 { 2 } else { 0 });
-        })
+        let warnings: String = refusal
+            .lines(b'w')
+            .map(|l| format!("\n      * {}", shown(l)))
+            .collect();
+        let first = refusal.lines(b'e').next().map(shown);
+        let failure = match first {
+            Some(words) => refused(self.target, &format!("{}: {words}.", refusal.step)),
+            None if refusal.step.contains("mount_setattr")
+                || refusal.step.contains("open_tree") =>
+            {
+                let reason = file_error(&refusal.error);
+                refused(self.target, &format!("{}: {reason}.", refusal.step))
+            }
+            None => explain(refusal.error, self.source, self.target, self.kind, flags),
+        };
+        match failure {
+            Failure::Said(status, mut text) if !warnings.is_empty() => {
+                text.extend(b"\nmount warning:");
+                text.extend(warnings.as_bytes());
+                Failure::Said(status, text)
+            }
+            failure => failure,
+        }
+    }
+}
+
+const UNPARSED: &[u8] = b": failed to parse mount options '";
+
+/// The user namespace that X-mount.idmap names, or one with the mapping that it spells out.
+fn mapping(text: &OsStr) -> Result<fs::File, i32> {
+    let code = |e: io::Error| e.raw_os_error().unwrap_or(errno::EINVAL);
+    if !text.as_bytes().starts_with(b"/") {
+        let [users, groups] = options::maps(text.as_bytes())?;
+        return bu_sys::mounting::user_namespace(&users, &groups).map_err(code);
+    }
+    let file = fs::File::open(text).map_err(code)?;
+    match bu_sys::namespace::kind(&file).map_err(code)? {
+        bu_sys::namespace::NEWUSER => Ok(file),
+        _ => Err(errno::EINVAL),
     }
 }
 
 /// What is mounted now, or nothing where that is not shown to this user: then
 /// the kernel alone decides. A table that is there, and cannot be read whole,
 /// must not count as empty.
-fn table() -> io::Result<Vec<bu_mount::Mount>> {
+pub fn table() -> io::Result<Vec<bu_mount::Mount>> {
     match bu_mount::mounts() {
         Err(e)
             if matches!(
@@ -429,6 +641,12 @@ fn explain(e: io::Error, source: &OsStr, target: &OsStr, kind: &OsStr, flags: u6
         return e.into();
     };
     let from = source.to_string_lossy();
+    let below_shared = || {
+        let table = bu_mount::mounts().unwrap_or_default();
+        let moved = table.iter().rev().find(|m| m.target == source);
+        let parent = moved.and_then(|m| table.iter().find(|p| p.id == m.parent));
+        parent.is_some_and(|p| p.propagation.contains("shared"))
+    };
     let reason = match code {
         errno::EPERM if bu_sys::user_ids().1 != 0 => "must be superuser to use mount.".into(),
         errno::EPERM => "permission denied.".into(),
@@ -437,6 +655,9 @@ fn explain(e: io::Error, source: &OsStr, target: &OsStr, kind: &OsStr, flags: u6
             format!("special device {from} does not exist.")
         }
         errno::EINVAL if flags & REMOUNT != 0 => "mount point not mounted or bad option.".into(),
+        errno::EINVAL if flags & MOVE != 0 && below_shared() => {
+            "bad option; moving a mount residing under a shared mount is unsupported.".into()
+        }
         errno::EINVAL | errno::ENOTDIR => format!(
             "wrong fs type, bad option, bad superblock on {from}, missing codepage or helper \
              program, or other error."

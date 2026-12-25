@@ -6621,6 +6621,7 @@ version = "0.1.0"
 dependencies = [
  "bu-diag",
  "bu-intarg",
+ "bu-mount",
  "bu-opt",
  "bu-swap",
  "bu-sys",

@@ -11,6 +11,8 @@ use std::{
     path::Path,
 };
 pub mod columns;
+pub mod helper;
+pub mod order;
 #[derive(Clone, Default)]
 pub struct Mount {
     pub id: Option<u64>,
@@ -56,6 +58,15 @@ fn number(n: &[u8]) -> io::Result<u64> {
         .and_then(|s| s.parse().ok())
         .ok_or_else(invalid)
 }
+/// A field for dump(8) or fsck(8), where a number below zero says no more than zero does.
+fn pass(field: &[u8]) -> io::Result<u32> {
+    let digits = field.strip_prefix(b"-").unwrap_or(field);
+    let value = number(digits)?;
+    Ok(match digits.len() == field.len() {
+        true => u32::try_from(value).unwrap_or(u32::MAX),
+        false => 0,
+    })
+}
 pub fn parse(data: &[u8], info: bool) -> io::Result<Vec<Mount>> {
     parse_rows(data, info, None)
 }
@@ -80,22 +91,17 @@ fn parse_rows(
         let mut f: Vec<_> = line
             .split(separator)
             .filter(|s| !s.is_empty())
-            .take_while(|s| info || !s.starts_with(b"#"))
             .take(1025)
             .collect();
-        if f.is_empty() {
+        // fstab(5): a comment has a line of its own.
+        if f.is_empty() || !info && f[0].starts_with(b"#") {
             continue;
         }
         if let Some(ignored) = &mut ignored {
             if f.len() == 3 {
                 f.push(b"defaults");
             }
-            if f.len() < 4
-                || f.iter()
-                    .skip(4)
-                    .take(2)
-                    .any(|s| number(s).ok().and_then(|n| u32::try_from(n).ok()).is_none())
-            {
+            if f.len() < 4 || f.iter().skip(4).take(2).any(|s| pass(s).is_err()) {
                 ignored(index + 1);
                 continue;
             }
@@ -163,13 +169,7 @@ fn parse_rows(
                 vfs: field(f[3]),
                 super_options: OsString::new(),
                 propagation: "",
-                pass: f
-                    .get(5)
-                    .map(|s| number(s))
-                    .transpose()?
-                    .unwrap_or(0)
-                    .try_into()
-                    .map_err(|_| invalid())?,
+                pass: f.get(5).map_or(Ok(0), |s| pass(s))?,
             }
         };
         out.push(row);
@@ -179,12 +179,7 @@ fn parse_rows(
 /// For a file that never ends. The kernel keeps 100,000 mounts by default, and
 /// writes several hundred bytes for some.
 const LIMIT: u64 = 1 << 28;
-pub fn read_fstab(path: &OsStr) -> io::Result<Vec<Mount>> {
-    read_fstab_with(path, &mut |line| {
-        bu_sys::eprintln!("mount: parse error at line {line} -- ignored")
-    })
-}
-/// `read_fstab` for a command that reports the lines that do not parse itself.
+/// Read an fstab file. `ignored` gets the number of each line that does not parse.
 pub fn read_fstab_with(path: &OsStr, ignored: &mut dyn FnMut(usize)) -> io::Result<Vec<Mount>> {
     parse_fstab(&load(path)?, ignored)
 }

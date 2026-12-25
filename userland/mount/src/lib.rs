@@ -1,5 +1,6 @@
 //! mount(8), fstab(5), and mount(2).
 #![forbid(unsafe_code)]
+mod attach;
 mod image;
 mod options;
 mod request;
@@ -8,13 +9,13 @@ use bu_mount::Mount;
 use bu_opt::{Arg, Parsed, Spec};
 use bu_probe::tags;
 use options::{Mode, Options, BIND, MOVE, REMOUNT};
-use request::{already_mounted, canonical, refused, Failure, Manner, Request};
+use request::{already_mounted, canonical, Failure, Manner, Request};
 use std::{
     collections::HashSet,
     ffi::{OsStr, OsString},
     io::{self, Write},
     os::unix::ffi::OsStrExt,
-    path::Path,
+    path::{Path, PathBuf},
     process::ExitCode,
 };
 const OPTIONS: &[Spec] = &[
@@ -44,7 +45,10 @@ const OPTIONS: &[Spec] = &[
     Spec::new("mkdir", Some('m'), Arg::Optional),
     Spec::new("onlyonce", None, Arg::Flag),
     Spec::new("namespace", Some('N'), Arg::Required),
+    Spec::new("map-users", None, Arg::Required),
+    Spec::new("map-groups", None, Arg::Required),
     Spec::new("fake", Some('f'), Arg::Flag),
+    Spec::new("", Some('s'), Arg::Flag),
     Spec::new("fork", Some('F'), Arg::Flag),
     Spec::new("verbose", Some('v'), Arg::Flag),
     Spec::new("show-labels", Some('l'), Arg::Flag),
@@ -92,10 +96,14 @@ With no operands, list mounted filesystems.
       --make-rshared, --make-rslave, --make-rprivate, --make-runbindable
                      The same for every mount below it too
       --onlyonce     Refuse what is already mounted there
+      --map-users FROM:TO:COUNT, --map-groups FROM:TO:COUNT
+                     Show the owners FROM and up as TO and up, or as the user
+                     namespace that a path names has them
   -r, --read-only, --ro  Request read-only access
   -w, --rw, --read-write  Request writable access
   -N, --namespace NS  Work in the mount namespace of a process ID or a file
-  -i, --internal-only  Do not run a helper
+  -i, --internal-only  Do not run /sbin/mount.TYPE
+  -s                 Have the helper let unknown options pass
   -c, --no-canonicalize  Keep operand paths as given
   -f, --fake         Plan without changing the mount table
   -n, --no-mtab      Write no /etc/mtab, as in any case
@@ -126,6 +134,11 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             return diag.error(format_args!("mutually exclusive arguments: --{group}"), 1);
         }
     }
+    let maps = |o: &&bu_opt::OptionValue<'_>| o.name.starts_with("map-");
+    let mut maps = p.options.iter().filter(maps).filter_map(|o| o.value);
+    if maps.clone().count() > 1 && maps.any(|v| v.as_bytes().starts_with(b"/")) {
+        return diag.usage("bad usage", 1);
+    }
     let Some(plan) = Plan::new(&p) else {
         return diag.usage("bad usage", 1);
     };
@@ -147,7 +160,6 @@ fn say(text: &[u8]) {
 fn status(result: Result<(), Failure>) -> u8 {
     match result {
         Ok(()) => 0,
-        #[cfg(target_os = "breenix")]
         Err(Failure::Helper(status)) => status,
         Err(Failure::Said(status, text)) => {
             say(&text);
@@ -262,7 +274,10 @@ impl<'a> Plan<'a> {
     }
 
     fn run(&self, out: &mut impl Write) -> io::Result<u8> {
-        if let Some(namespace) = self.value("namespace") {
+        let namespace = self.value("namespace");
+        // A helper runs where mount came from.
+        let home = namespace.and_then(|_| std::fs::File::open("/proc/self/ns/mnt").ok());
+        if let Some(namespace) = namespace {
             if let Err((file, e)) = bu_mount::enter(namespace) {
                 let what = b"failed to set target namespace to ";
                 let error = bu_diag::file_error(&e);
@@ -278,8 +293,15 @@ impl<'a> Plan<'a> {
             quoted: self.has("label") || self.has("uuid"),
             verbose: self.has("verbose") && !self.has("all"),
             prefix: self.value("target-prefix"),
+            loud: self.has("verbose"),
+            sloppy: self.has(""),
+            no_table: self.has("no-mtab"),
+            namespace: home.zip(namespace),
         };
         if self.has("all") {
+            if self.given().flags & (REMOUNT | BIND) == REMOUNT {
+                return self.remount_all(&manner, out);
+            }
             return self.all(&manner, out);
         }
         let nothing = OsStr::new("");
@@ -365,20 +387,36 @@ impl<'a> Plan<'a> {
         if !self.tables.0 {
             return Ok(Vec::new());
         }
-        let path = self.value("fstab").unwrap_or(OsStr::new("/etc/fstab"));
-        match bu_mount::read_fstab(path) {
-            Err(e)
-                if lenient
-                    && self.value("fstab").is_none()
-                    && e.kind() == io::ErrorKind::NotFound =>
-            {
-                Ok(Vec::new())
-            }
-            rows => rows.map_err(|e| {
-                let (path, e) = (path.to_string_lossy(), bu_diag::file_error(&e));
-                io::Error::other(format!("{path}: failed to parse: {e}"))
-            }),
+        let named = self.p.options.iter().filter(|o| o.name == "fstab");
+        let mut files: Vec<OsString> = named.filter_map(|o| o.value).map(Into::into).collect();
+        let mut standard = false;
+        if files.is_empty() {
+            files.push(std::env::var_os("LIBMOUNT_FSTAB").unwrap_or_else(|| {
+                standard = true;
+                "/etc/fstab".into()
+            }));
         }
+        let mut rows = Vec::new();
+        for file in &files {
+            let failed = |e| {
+                let (path, e) = (file.to_string_lossy(), bu_diag::file_error(&e));
+                io::Error::other(format!("{path}: failed to parse: {e}"))
+            };
+            for path in tables_below(file).map_err(failed)? {
+                let mut ignored = |line| {
+                    let text = format!(": parse error at line {line} -- ignored");
+                    // A file of a directory goes by its name alone.
+                    let shown = path.strip_prefix(file).ok().filter(|p| *p != Path::new(""));
+                    let shown = shown.unwrap_or(&path).as_os_str();
+                    say(&[shown.as_bytes(), text.as_bytes()].concat());
+                };
+                match bu_mount::read_fstab_with(path.as_os_str(), &mut ignored) {
+                    Err(e) if lenient && standard && e.kind() == io::ErrorKind::NotFound => {}
+                    all => rows.extend(all.map_err(failed)?),
+                }
+            }
+        }
+        Ok(rows)
     }
 
     /// Whether a row is the one that the operands name.
@@ -436,19 +474,24 @@ impl<'a> Plan<'a> {
                         source: &m.source,
                         target: &m.target,
                         kind: &m.kind,
-                        opts: self.options(&m.vfs),
+                        opts: self.options(&kept(m)),
                         propagation_only: false,
                     };
                     return go(&request, manner, out);
                 }
             }
+        }
+        // Without a table, the kernel still knows what is mounted there.
+        if remount {
             if let Some(target) = self.target.as_deref().or(self.either) {
-                let reason = if Path::new(target).exists() {
-                    "mount point not mounted or bad option."
-                } else {
-                    "mount point does not exist."
+                let request = Request {
+                    source: OsStr::new("none"),
+                    target,
+                    kind: OsStr::new(""),
+                    opts: self.given(),
+                    propagation_only: false,
                 };
-                return Ok(status(Err(refused(&canonical(target), reason))));
+                return go(&request, manner, out);
             }
         }
         // The reference names /etc/fstab here even when -T chose the table.
@@ -464,6 +507,47 @@ impl<'a> Plan<'a> {
         text.extend(b"in /etc/fstab.");
         say(&text);
         Ok(1)
+    }
+
+    /// Remount everything that is mounted and that -t and -O leave in.
+    fn remount_all(&self, manner: &Manner<'_>, out: &mut impl Write) -> io::Result<u8> {
+        let configured = self.configured(true)?;
+        let (mut fine, mut failed) = (false, false);
+        for m in &bu_mount::mounts()? {
+            let wanted = self
+                .value("test-opts")
+                .is_none_or(|list| bu_mount::options_match(list.as_bytes(), m.options.as_bytes()));
+            let note = if !wanted || !self.matches(&m.kind) {
+                "ignored"
+            } else {
+                let row = configured.iter().find(|row| row.target == m.target);
+                let request = Request {
+                    source: &m.source,
+                    target: &m.target,
+                    kind: &m.kind,
+                    opts: self.options(&row.map_or_else(|| kept(m), |row| row.options.clone())),
+                    propagation_only: false,
+                };
+                if status(request.perform(manner, out)) != 0 {
+                    failed = true;
+                    continue;
+                }
+                fine = true;
+                "successfully remounted"
+            };
+            self.report(&m.target, note, out)?;
+        }
+        Ok(outcome(failed, fine))
+    }
+
+    /// The line of -a and -v for one mount point.
+    fn report(&self, target: &OsStr, note: &str, out: &mut impl Write) -> io::Result<()> {
+        if self.has("verbose") {
+            out.write_all(target.as_bytes())?;
+            let width = 25usize.saturating_sub(target.len());
+            writeln!(out, "{:width$}: {note}", "")?;
+        }
+        Ok(())
     }
 
     fn all(&self, manner: &Manner<'_>, out: &mut impl Write) -> io::Result<u8> {
@@ -514,15 +598,7 @@ impl<'a> Plan<'a> {
                     continue;
                 };
             fine |= note == "successfully mounted";
-            if self.has("verbose") {
-                out.write_all(row.target.as_bytes())?;
-                writeln!(
-                    out,
-                    "{:width$}: {note}",
-                    "",
-                    width = 25usize.saturating_sub(row.target.len())
-                )?;
-            }
+            self.report(&row.target, note, out)?;
         }
         out.flush()?;
         // The caller holds the lock of standard output, which a thread must not wait
@@ -566,12 +642,42 @@ impl<'a> Plan<'a> {
                 }
             }
         }
-        Ok(match (failed, fine) {
-            (false, _) => 0,
-            (true, false) => 32,
-            (true, true) => 64,
-        })
+        Ok(outcome(failed, fine))
     }
+}
+
+/// The status of -a.
+fn outcome(failed: bool, fine: bool) -> u8 {
+    match (failed, fine) {
+        (false, _) => 0,
+        (true, false) => 32,
+        (true, true) => 64,
+    }
+}
+
+/// What a remount keeps of a mount: its own options, and ro if the filesystem is
+/// read-only.
+fn kept(m: &Mount) -> OsString {
+    let mut options = m.vfs.as_bytes().to_vec();
+    let read_only = m
+        .super_options
+        .as_bytes()
+        .split(|&b| b == b',')
+        .any(|o| o == b"ro");
+    if read_only && options.starts_with(b"rw") {
+        options[1] = b'o';
+    }
+    OsStr::from_bytes(&options).to_owned()
+}
+
+/// The files that an fstab stands for: itself, or those of a directory.
+fn tables_below(path: &OsStr) -> io::Result<Vec<PathBuf>> {
+    let path = Path::new(path);
+    if !path.is_dir() {
+        return Ok(vec![path.into()]);
+    }
+    let names = bu_mount::order::tables(path)?;
+    Ok(names.into_iter().map(|name| path.join(name)).collect())
 }
 
 /// Do one mount, unless its device is missing and may be.

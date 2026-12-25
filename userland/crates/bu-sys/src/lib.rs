@@ -46,6 +46,7 @@ pub mod icmp6;
 pub mod klog;
 pub mod libcrypt;
 pub mod loopdev;
+pub mod mounting;
 pub mod namespace;
 pub mod netcfg;
 pub mod nis;
