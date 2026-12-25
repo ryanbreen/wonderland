@@ -518,7 +518,8 @@ impl Shell {
             }
             Part::Unparsed { text, line } => {
                 let mut input = Input::text(text.clone(), *line);
-                let text = self.capture(|shell| shell.run(&mut input, "command substitution"))?;
+                let text =
+                    self.capture(true, |shell| shell.run(&mut input, "command substitution"))?;
                 out.text.extend(&text, result);
             }
             Part::Arith(parts) => {
@@ -846,7 +847,10 @@ impl Shell {
             }
             Values::Every(every, mut list) => {
                 match op {
-                    Op::Transform(letter) => list = self.transform_every(name, list, *letter)?,
+                    Op::Transform(letter) => {
+                        let words = every == b'@' && flags & QUOTED != 0;
+                        list = self.transform_every(name, list, *letter, words)?;
+                    }
                     Op::Slice { offset, length } => {
                         list = self.slice_list(name, list, offset, length.as_deref())?;
                     }
@@ -1145,9 +1149,24 @@ impl Shell {
         })
     }
 
-    /// `${array[@]@letter}` and `${@@letter}`.
-    fn transform_every(&mut self, name: &Name, list: Vec<Bytes>, letter: u8) -> Flow<Vec<Bytes>> {
+    /// `${array[@]@letter}` and `${@@letter}`. The command that `A` makes is
+    /// several words if `words` says so.
+    fn transform_every(
+        &mut self,
+        name: &Name,
+        list: Vec<Bytes>,
+        letter: u8,
+        words: bool,
+    ) -> Flow<Vec<Bytes>> {
         let charset = self.charset();
+        let ifs = self.value(b"IFS").unwrap_or_else(|| b" \t\n".to_vec());
+        let split = |text| {
+            if words {
+                command_words(text, &ifs)
+            } else {
+                vec![text]
+            }
+        };
         let array = match name {
             Name::Elements(name, _) => Some(self.follow(name).0),
             _ => None,
@@ -1156,11 +1175,16 @@ impl Shell {
             (b'A', None) => {
                 let words = list.iter().map(|value| quote::always(value, charset));
                 let words: Vec<_> = words.collect();
-                Ok(vec![[&b"set -- "[..], &words.join(&b' ')].concat()])
+                Ok(split([&b"set -- "[..], &words.join(&b' ')].concat()))
             }
             (b'A', Some(array)) => {
+                if self.with_variable(&array, |v| v.is_array()) == Some(false) {
+                    let value = list.into_iter().next();
+                    let text = self.transform_one(name, value, letter)?;
+                    return Ok(text.into_iter().collect());
+                }
                 let text = self.with_variable(&array, |v| v.declaration(&array, charset));
-                Ok(text.into_iter().collect())
+                Ok(text.map_or(Vec::new(), split))
             }
             (b'a', _) => {
                 let attributes = self.attributes(name).unwrap_or_default();
@@ -1305,4 +1329,30 @@ fn written(part: &Part) -> Bytes {
             source.clone()
         }
     }
+}
+
+/// The words of the command that `"${array[@]@A}"` or `"${@@A}"` made.
+fn command_words(command: Bytes, separators: &[u8]) -> Vec<Bytes> {
+    let mut words = vec![Vec::new()];
+    let (mut quote, mut depth) = (None, 0);
+    let mut escaped = false;
+    for b in command {
+        let plain = !std::mem::take(&mut escaped);
+        match (b, quote) {
+            _ if !plain => {}
+            (b'\\', None | Some(b'"')) => escaped = true,
+            (_, Some(end)) if b == end => quote = None,
+            (_, Some(_)) => {}
+            (b'\'' | b'"', None) => quote = Some(b),
+            (b'(', None) => depth += 1,
+            (b')', None) => depth -= 1,
+            _ if depth == 0 && separators.contains(&b) => {
+                words.push(Vec::new());
+                continue;
+            }
+            _ => {}
+        }
+        words.last_mut().into_iter().for_each(|word| word.push(b));
+    }
+    words
 }

@@ -114,6 +114,14 @@ fn signal_text(status: ExitStatus) -> String {
         Some(Signal::TERM) => "Terminated",
         Some(Signal::USR1) => "User defined signal 1",
         Some(Signal::USR2) => "User defined signal 2",
+        Some(Signal::STKFLT) => "Stack fault",
+        Some(Signal::XCPU) => "CPU time limit exceeded",
+        Some(Signal::XFSZ) => "File size limit exceeded",
+        Some(Signal::VTALRM) => "Virtual timer expired",
+        Some(Signal::PROF) => "Profiling timer expired",
+        Some(Signal::IO) => "I/O possible",
+        Some(Signal::PWR) => "Power failure",
+        Some(Signal::SYS) => "Bad system call",
         Some(signal) => signal.name(),
         None => "Unknown signal",
     };
@@ -568,6 +576,7 @@ impl Shell {
             self.traps.enter(Session {
                 interactive: true,
                 control: true,
+                own: self.bash,
             });
         }
         self.control = true;
@@ -582,6 +591,7 @@ impl Shell {
             self.traps.enter(Session {
                 interactive,
                 control: false,
+                own: self.bash && self.subshells == 0,
             });
         }
     }
@@ -765,14 +775,15 @@ impl Shell {
         }
     }
 
-    /// Wait for a process of the shell that is not a job.
-    pub fn wait_child(&mut self, pid: i32) -> Flow<i32> {
+    /// Wait for the process of a command substitution. `whole` says that its
+    /// last program took the place of that process.
+    pub fn wait_child(&mut self, pid: i32, whole: bool) -> Flow<i32> {
         loop {
             match self.await_child(&[pid], false, Traps::ending) {
                 Some((_, state)) => {
                     self.report_death(state);
                     // Ctrl-C ends what waits for the output, too.
-                    if self.bash && state.is_interrupted() {
+                    if self.bash && whole && state.is_interrupted() {
                         // This fails only if the process is gone.
                         let _ = send(std::process::id() as i32, SIGINT);
                         if !self.traps.traps_interrupt() {
@@ -1534,6 +1545,10 @@ fn controlled(shell: &mut Shell, args: &[Bytes], synopsis: &str) -> Result<Vec<B
     }
     shell.poll_jobs();
     if ids.is_empty() {
+        if shell.bash && (shell.jobs.inherited || shell.jobs.find(b"%+").is_err()) {
+            shell.error_about(&[&args[0], &b": current"[..]].concat(), "no such job");
+            return Err(1);
+        }
         return Ok(vec![b"%+".to_vec()]);
     }
     Ok(ids.to_vec())

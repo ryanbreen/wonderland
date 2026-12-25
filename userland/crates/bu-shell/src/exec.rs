@@ -3,7 +3,9 @@ use crate::{
     ast::*,
     builtins::{self, number, Builtin},
     complete::is_directory,
-    directory, help,
+    directory,
+    expand::written_all,
+    help,
     input::Input,
     jobs::Job,
     options,
@@ -624,15 +626,16 @@ impl Shell {
             self.substituted = Some(0);
             return Ok(Vec::new());
         }
-        self.capture(|shell| match list.only_reads() {
+        self.capture(list.ends_in_program(), |shell| match list.only_reads() {
             Some(redirects) => shell.copy_file(redirects),
             None => shell.list(list, true),
         })
     }
 
-    /// Run something in a subshell, and give what it writes.
+    /// Run something in a subshell, and give what it writes. `whole` is that
+    /// of `wait_child`.
     #[inline(never)]
-    pub fn capture(&mut self, run: impl FnOnce(&mut Self) -> Flow) -> Flow<Bytes> {
+    pub fn capture(&mut self, whole: bool, run: impl FnOnce(&mut Self) -> Flow) -> Flow<Bytes> {
         let (reader, writer) = self.pipe()?;
         let pid = match self.spawn(None)? {
             Fork::Child => {
@@ -655,7 +658,7 @@ impl Shell {
         let result = fs::File::from(reader).read_to_end(&mut text);
         // `$?` keeps the status of the last command of this shell, except
         // in bash.
-        let status = self.wait_child(pid)?;
+        let status = self.wait_child(pid, whole)?;
         self.substituted = Some(status);
         if self.bash {
             self.status = status;
@@ -1071,7 +1074,7 @@ impl Shell {
             let parts = if parts.is_empty() { &absent } else { parts };
             shell.line = line;
             if let (Some(_), None) = (&command.text, &shell.trapped) {
-                let text = crate::expand::written_all(parts);
+                let text = written_all(parts);
                 shell.running = Some([b"((", &text[..], b"))"].concat().into());
             }
             let (text, made) = shell.expression(parts)?;
@@ -1367,11 +1370,21 @@ impl Shell {
                     subscript,
                     append,
                     value,
-                } => items.push(Member {
-                    subscript: Some(self.expand_subscript(subscript)?),
-                    append: *append,
-                    value: self.expand_text(value)?,
-                }),
+                } => {
+                    let key = self.expand_subscript(subscript)?;
+                    if map && self.bash && key.is_empty() {
+                        let key = written_all(subscript);
+                        let sign: &[u8] = if *append { b"]+=" } else { b"]=" };
+                        let subject = [b"[", &key[..], sign, &written_all(&value.0)].concat();
+                        self.error_about(&subject, "bad array subscript");
+                        continue;
+                    }
+                    items.push(Member {
+                        subscript: Some(key),
+                        append: *append,
+                        value: self.expand_text(value)?,
+                    });
+                }
             }
             items.extend(fields.drain(..).map(|value| Member {
                 subscript: None,
@@ -1395,7 +1408,7 @@ impl Shell {
     fn assign_for(&mut self, assignments: &[Assignment], special: bool) -> Flow {
         for assignment in assignments {
             if let (true, Some(subscript)) = (self.bash, &assignment.subscript) {
-                let subscript = crate::expand::written_all(subscript);
+                let subscript = written_all(subscript);
                 let name = [b"`", &assignment.name[..], b"[", &subscript, b"]'"].concat();
                 self.error_about(&name, "not a valid identifier");
                 continue;
@@ -1451,7 +1464,16 @@ impl Shell {
                         self.error_about(&subject, "bad array subscript");
                         return Err(self.abort());
                     }
-                    Some(subscript) => Some(self.expand_subscript(subscript)?),
+                    Some(subscript) => {
+                        let key = self.expand_subscript(subscript)?;
+                        if key.is_empty() && self.bash && self.is_map(&assignment.name) {
+                            let written = written_all(subscript);
+                            let subject = [&assignment.name[..], b"[", &written, b"]"].concat();
+                            self.error_about(&subject, "bad array subscript");
+                            return Err(self.abort());
+                        }
+                        Some(key)
+                    }
                     None => None,
                 };
                 let value = self.expand_text(value)?;
@@ -1584,9 +1606,10 @@ impl Shell {
         if !assignments.is_empty() {
             let outer = self.trace_scope.replace(scope);
             let special = matches!(run, Run::Builtin(builtin) if builtin.special);
-            let result = self
-                .assign_for(assignments, special)
-                .and_then(|()| self.trace_command(words));
+            self.for_program = matches!(run, Run::File);
+            let result = self.assign_for(assignments, special);
+            self.for_program = false;
+            let result = result.and_then(|()| self.trace_command(words));
             self.trace_scope = outer;
             result?;
         }

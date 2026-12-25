@@ -844,7 +844,7 @@ impl Shell {
             // The next `getopts` starts over, even at the same number.
             self.getopts.1 = 0;
         }
-        if name == b"BASH_XTRACEFD" && self.bash {
+        if name == b"BASH_XTRACEFD" && self.bash && !self.for_program {
             let value = self.value(name);
             self.move_trace(value.as_deref());
         }

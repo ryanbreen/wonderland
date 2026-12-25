@@ -28,6 +28,7 @@ use bu_sys::{
     terminal_attributes,
 };
 use std::{
+    cell::{Cell, RefCell},
     collections::{BTreeMap, HashMap},
     ffi::{OsStr, OsString},
     fs::File,
@@ -482,6 +483,19 @@ fn bash_eval(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     }
 }
 
+/// What `printf` made and did not write yet.
+#[derive(Default)]
+struct Made(RefCell<Bytes>);
+
+impl io::Write for &Made {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        self.0.borrow_mut().write(data)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
 /// `printf` with `-v` and the conversions that only bash has.
 fn bash_printf(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     const SYNOPSIS: &str = "[-v var] format [arguments]";
@@ -516,6 +530,7 @@ fn bash_printf(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     if words.is_empty() {
         return Ok(usage(shell, "printf", SYNOPSIS));
     }
+    let (made, written) = (Made::default(), Cell::new(0));
     let run = |shell: &Shell, words: Vec<OsString>| {
         let time = |seconds: i64, format: &str| {
             let seconds = match seconds {
@@ -525,7 +540,17 @@ fn bash_printf(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
             };
             shell.format_time(seconds, format.as_bytes())
         };
-        let report = |message: &str| shell.error_about(b"printf", message);
+        let report = |message: &str| {
+            // Whole lines come before the message, and the rest after it.
+            let mut text = made.0.borrow_mut();
+            let end = text.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
+            if end > 0 && target.is_none() {
+                let lines: Bytes = text.drain(..end).collect();
+                let status = write_out(shell, b"printf", &lines);
+                written.set(status.unwrap_or(1).max(written.get()));
+            }
+            shell.error_about(b"printf", message);
+        };
         let own = printf::Shell {
             charset: shell.charset(),
             numbers: shell.numbers(),
@@ -535,11 +560,12 @@ fn bash_printf(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
                 report: &report,
             }),
         };
-        printf::text(&words[0], &words[1..], &own)
+        printf::text(&mut &made, &words[0], &words[1..], &own)
     };
     let words = words.iter().cloned().map(OsString::from_vec).collect();
-    let (text, valid) = run(shell, words);
-    let status = i32::from(!valid);
+    let valid = run(shell, words);
+    let status = i32::from(!valid).max(written.get());
+    let text = made.0.into_inner();
     let Some(target) = target else {
         return Ok(write_out(shell, b"printf", &text)?.max(status));
     };

@@ -664,8 +664,15 @@ pub fn unset(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
             }
             continue;
         }
-        let subscript = shell.given_subscript(&name, &subscript)?;
+        let written = subscript;
+        let subscript = shell.given_subscript(&name, &written)?;
         let key = if shell.is_map(&name) {
+            if shell.bash && subscript.is_empty() {
+                let subject = [b"unset: [", &written[..], b"]"].concat();
+                shell.error_about(&subject, "bad array subscript");
+                valid = false;
+                continue;
+            }
             shell.key(&name, &subscript)?
         } else {
             let index = shell.evaluate_text(&subscript, b"")?;

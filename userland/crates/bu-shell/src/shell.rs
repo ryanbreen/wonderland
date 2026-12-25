@@ -407,6 +407,8 @@ pub struct Shell {
     pub restricted: bool,
     /// Whether a built-in runs, and not a command that it runs in turn.
     pub in_builtin: bool,
+    /// Whether the assignments that run are for a program alone.
+    pub for_program: bool,
     /// `-c`, for the `$-` flags and the trace depth.
     pub from_string: bool,
     /// Whether this is a subshell of more than one command, whose status
@@ -479,6 +481,7 @@ impl Shell {
             restricted: false,
             guarded_start: false,
             in_builtin: false,
+            for_program: false,
             trap_answer: 0,
             interrupted: false,
             arguments: Vec::new(),
@@ -726,6 +729,10 @@ impl Shell {
             }
         }
         self.set_startup_variables();
+        if self.bash {
+            let file = self.value(b"BASH_XTRACEFD");
+            self.move_trace(file.as_deref());
+        }
         if ["LOCPATH", "PATH_LOCALE"].map(std::env::var_os) != [None, None] {
             // They can be relative to this directory, which the shell can leave.
             let _ = (self.numbers(), self.times());

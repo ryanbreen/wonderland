@@ -678,8 +678,10 @@ impl<'a> Parser<'a> {
                         return self.unexpected();
                     }
                     let name = self.input.slice(start).to_vec();
+                    let end = self.input.pos;
                     if self.take("(") && !self.take(")") {
-                        return self.unexpected();
+                        // They can belong to a subshell, which is the body.
+                        self.input.pos = end;
                     }
                     return self.function(line, name);
                 }

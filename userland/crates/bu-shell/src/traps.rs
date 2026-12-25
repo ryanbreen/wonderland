@@ -58,6 +58,8 @@ const KEYS: [i32; 3] = [SIGINT, SIGQUIT, SIGTSTP];
 pub struct Session {
     pub interactive: bool,
     pub control: bool,
+    /// Whether it is bash and no subshell, which no SIGQUIT ends.
+    pub own: bool,
 }
 
 pub struct Traps {
@@ -269,6 +271,7 @@ impl Traps {
         let Session {
             interactive,
             control,
+            own,
         } = self.session;
         let watched = interactive && self.keys.is_some();
         match number {
@@ -276,6 +279,7 @@ impl Traps {
             SIGTSTP if watched && control => Action::Catch,
             SIGINT | SIGHUP if interactive => Action::Catch,
             SIGQUIT | SIGTERM if interactive => Action::Ignore,
+            SIGQUIT if own => Action::Ignore,
             SIGTSTP | SIGTTIN | SIGTTOU if interactive && control => Action::Ignore,
             SIGCHLD if self.children => Action::Catch,
             SIGWINCH if self.window => Action::Catch,
