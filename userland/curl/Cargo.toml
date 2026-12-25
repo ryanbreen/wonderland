@@ -26,6 +26,7 @@ bu-tls = { path = "../crates/bu-tls" }
 bu-sys = { path = "../crates/bu-sys" }
 
 [dev-dependencies]
+bu-damage = { path = "../crates/bu-damage" }
 bu-http3 = { path = "../crates/bu-http3", features = ["fixture"] }
 bu-quic = { path = "../crates/bu-quic", features = ["fixture"] }
 bu-tls = { path = "../crates/bu-tls", features = ["fixture"] }

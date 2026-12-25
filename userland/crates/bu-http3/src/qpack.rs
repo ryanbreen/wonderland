@@ -530,6 +530,35 @@ mod tests {
     }
 
     #[test]
+    fn damaged_blocks() {
+        // The size of the instructions, the instructions, and a block.
+        let good = [
+            "15 3fbd01 c00f 7777 772e 6578 616d 706c 652e 636f 6d 4161 0162 02 \
+             0381 10 11",
+            "10 3fbd01 4a63 7573 746f 6d2d 6b65 790161 0200 80 81 c1 5f 1d 84 1d75 d0ff",
+            "00 0000 d9 5f4d 8821 e98a d9 2a65 2d76 3a03 6162 63",
+        ]
+        .map(hex);
+        bu_damage::run("QPACK", 8_000, 1 << 18, &good, |bytes| {
+            let Some((&size, rest)) = bytes.split_first() else {
+                return;
+            };
+            let (entries, block) = rest.split_at(rest.len().min(size.into()));
+            let mut own = Decoder::new(CAPACITY);
+            for part in entries.chunks(7) {
+                if own.instructions(part).is_err() {
+                    return;
+                }
+                assert!(own.size <= CAPACITY && own.table.len() as u64 <= CAPACITY / 32);
+            }
+            for stream in 0..2 {
+                let _ = own.decode(4 * stream, block);
+            }
+            own.answer();
+        });
+    }
+
+    #[test]
     fn encoded_fields_come_back() {
         let fields = [
             field(":method", "GET"),

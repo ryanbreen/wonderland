@@ -5,6 +5,8 @@
 pub mod auth;
 mod coding;
 pub mod cookies;
+#[cfg(test)]
+mod damaged;
 pub mod date;
 pub mod fields;
 pub mod h2;
