@@ -46,16 +46,22 @@ pub(crate) fn usage(message: &str) -> io::Error {
 }
 
 pub(crate) fn choice(value: &[u8], key: &str, values: &[&str]) -> Result<usize> {
+    if let Some(index) = values.iter().position(|s| s.as_bytes() == value) {
+        return Ok(index);
+    }
     let mut found = values
         .iter()
         .enumerate()
         .filter(|(_, s)| s.as_bytes().starts_with(value));
-    if let (Some((index, _)), None) = (found.next(), found.next()) {
+    let first = found.next();
+    let several = found.next().is_some();
+    if let (Some((index, _)), false) = (first, several) {
         return Ok(index);
     }
     use bu_bytes::ByteSlice;
     let mut text = format!(
-        "invalid argument ‘{}’ for ‘--{key}’\nValid arguments are:",
+        "{} argument ‘{}’ for ‘--{key}’\nValid arguments are:",
+        if several { "ambiguous" } else { "invalid" },
         value.diagnostic()
     );
     for item in values {
@@ -266,10 +272,13 @@ impl Settings {
         names.map(Some)
     }
 
-    pub(crate) fn remember(&self, path: &Path, m: &Metadata) {
-        if self.remove && path.file_name().is_some() {
+    pub(crate) fn remember(&self, path: &Path, name: &[u8], m: &Metadata) {
+        if self.remove && !path.ends_with("..") {
             self.pending.borrow_mut().push(Source {
-                path: path.to_owned(),
+                // rmdir(2) refuses a path that ends in a dot.
+                path: path.components().collect(),
+                name: name.to_vec(),
+                dir: m.is_dir(),
                 id: (m.dev(), m.ino()),
                 time: (m.mtime(), m.mtime_nsec()),
                 size: m.len(),
@@ -281,42 +290,74 @@ impl Settings {
     // deleting sources. A member write can succeed before a later failure.
     pub(crate) fn remove_sources(&mut self) -> Result<()> {
         let mut failure = None;
-        let pending = self.pending.get_mut();
-        pending.sort_by_cached_key(|s| std::cmp::Reverse(s.path.components().count()));
-        for source in pending.drain(..) {
+        for source in removal_order(self.pending.take()) {
+            let mut kept = |reason: String| -> Result<()> {
+                failure = Some(edit::operand_error(&source.name, reason)?);
+                Ok(())
+            };
             let m = match fs::symlink_metadata(&source.path) {
                 Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
-                other => other?,
+                Err(e) => {
+                    kept(format!("Cannot stat: {}", bu_diag::file_error(&e)))?;
+                    continue;
+                }
+                Ok(m) => m,
             };
             if (m.dev(), m.ino()) != source.id
                 || (!m.is_dir()
                     && (m.len() != source.size || (m.mtime(), m.mtime_nsec()) != source.time))
             {
-                return Err(bad("source changed before removal"));
+                kept("changed after it was read; not removed".into())?;
+                continue;
             }
-            if m.is_dir() {
-                if let Err(err) = fs::remove_dir(&source.path) {
-                    let name = source.path.strip_prefix(".").unwrap_or(&source.path);
-                    let reason = if err.kind() == io::ErrorKind::DirectoryNotEmpty {
-                        "Directory not empty".to_owned()
-                    } else {
-                        bu_diag::file_error(&err)
-                    };
-                    failure = Some(edit::operand_error(
-                        name.as_os_str().as_bytes(),
-                        format_args!("Cannot rmdir: {reason}"),
-                    )?);
-                }
+            let (action, result) = if m.is_dir() {
+                ("rmdir", fs::remove_dir(&source.path))
             } else {
-                fs::remove_file(&source.path)?;
+                ("unlink", fs::remove_file(&source.path))
+            };
+            if let Err(err) = result {
+                let reason = if err.kind() == io::ErrorKind::DirectoryNotEmpty {
+                    "Directory not empty".to_owned()
+                } else {
+                    bu_diag::file_error(&err)
+                };
+                kept(format!("Cannot {action}: {reason}"))?;
             }
         }
         failure.map_or(Ok(()), Err)
     }
 }
 
+/// The order of the archive, with each directory after the last name below it.
+fn removal_order(sources: Vec<Source>) -> Vec<Source> {
+    let mut last = std::collections::BTreeMap::new();
+    for (at, source) in sources.iter().enumerate().rev() {
+        for above in source.path.ancestors() {
+            last.entry(above.to_owned()).or_insert(at);
+        }
+    }
+    let mut keyed: Vec<_> = sources
+        .into_iter()
+        .enumerate()
+        .map(|(at, source)| {
+            let depth = source.path.components().count();
+            // Of the directories that end at the same name, the lowest goes first.
+            let key = match source.dir {
+                true => (last[&source.path], 1, std::cmp::Reverse(depth)),
+                false => (at, 0, std::cmp::Reverse(0)),
+            };
+            (key, source)
+        })
+        .collect();
+    keyed.sort_by_key(|(key, _)| *key);
+    keyed.into_iter().map(|(_, source)| source).collect()
+}
+
 struct Source {
     path: PathBuf,
+    /// The name in messages, as it was given.
+    name: Vec<u8>,
+    dir: bool,
     id: Identity,
     time: (i64, i64),
     size: u64,

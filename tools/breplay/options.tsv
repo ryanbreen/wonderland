@@ -115,7 +115,7 @@ e2fsck,fsck-ext2,fsck.ext2,fsck-ext3,fsck.ext3,fsck-ext4,fsck.ext4	-f -y -n -p	-
 #witness	psh	-e	errexit-option	-ec	echo a; false; echo no
 #witness	readlink	-s	silent	-vs	file
 #witness	realpath	-e	existing	-e	absent
-ar	-v -r -c -s -t -x -d	-v -r -c -s -t -x -d -q -m -p -O -a -b,-i -D -U -u -f -P -N -o -S -T,--thin -l:,--record-libdeps: --output: --plugin: --target:
+ar	-v -r -c -s -t -x -d	-v -r -c -s -t -x -d -q -m -p -O -a -b,-i -D -U -u -f -P -N -o -S -T,--thin -l:,--record-libdeps: --output: --plugin: --target: -M
 arch,logname,whoami	@no-args	@no-args
 awk,gawk	-F -f -v -i --csv -M -P	-F:,--field-separator: -f:,--file: -v:,--assign: -i:,--include: --csv,-k -M,--bignum -P,--posix -b,--characters-as-bytes -e:,--source: -E:,--exec: -l:,--load: -m: -r,--re-interval -S,--sandbox -t,--lint-old -W: -O,--optimize -c,--traditional -N,--use-lc-numeric --non-decimal-data,-n --pretty-print?,-o? --lint?,-L? --profile?,-p? -d?,--dump-variables? -g,--gen-pot -D?,--debug? -I,--trace -s,--no-optimize
 b2sum	-c --tag	-c,--check --tag -z,--zero --ignore-missing --quiet --status --strict -w,--warn -b,--binary -t,--text -l:,--length:
@@ -301,7 +301,7 @@ uname	-a -r -m -s -n	-a,--all -A,--all-labeled -s,--kernel-name,--sysname -n,--n
 unexpand	-t -a --first-only @-NUM	-t:,--tabs: -a,--all --first-only @-NUM
 uniq	-c -d -u -i -D -f -s -w @-NUM @+NUM	-c,--count -d,--repeated -D,--duplicates?,--all-repeated? --group? -f:,--skip-fields: -s:,--skip-chars: -w:,--check-chars: -i,--ignore-case -u,--unique -z,--zero-terminated @-NUM @+NUM
 unlink	@file	@file
-unzip	-l -d -o -q -j -p	-l -d: -o -q -j -p -v -t -c -f -u -z -T -Z -n -B -P: -a -b -C -W -L -K -X -D -U -V -^ -M -F -h
+unzip	-l -d -o -q -j -p	-l -d: -o -q -j -p -v -t -c -f -u -z -T -Z -n -B -P: -a -b -C -W -L -K -X -D -U -V -^ -M -F -h -x
 updatedb	--prunepaths --localpaths --output	--findoptions: --localpaths: --netpaths: --prunepaths: --prunefs: --output: --netuser: --localuser: --dbformat:
 users	@input	@input
 utmpdump	-r	-r,--reverse -o:,--output: -f,--follow -V,--version
@@ -475,7 +475,7 @@ tic	-c -o -x -I -1	-0 -1 -a -c -C -D -e: -f -g -G -I -K -L -N -o: -Q? -q -R: -r 
 toe	-s -h -u -U	-a -h -s -u: -U: -v? -V
 #alias	unzstd	zstd	@default-d	replace	-q	-f	--rm	text.zst
 #alias	zstdcat	zstd	@default-dc	concat	text.zst	text.zst
-zip	-r -j -q -0 -9 -d -u -x	-r,--recurse-paths -j,--junk-paths -q,--quiet -0 -1 -2 -3 -4 -5 -6 -7 -8 -9 -d,--delete -u,--update -f,--freshen -g,--grow -D,--no-dir-entries -X,--no-extra -y,--symlinks -z,--archive-comment -x:,--exclude: -i:,--include: -@,--names-stdin -A,--adjust-sfx -AC,--archive-clear -AS,--archive-set -B,--binary -b:,--temp-path: -c,--entry-comments -db,--display-bytes -dc,--display-counts -dd,--display-dots -dg,--display-globaldots -ds:,--dot-size: -du,--display-usize -dv,--display-volume -DF,--difference-archive -e,--encrypt -F,--fix -FF,--fixfix -FI,--fifo -FS,--filesync -h,--help -h2 -ic,--ignore-case -J,--junk-sfx -k,--DOS-names -l,--to-crlf -la,--log-append -lf:,--logfile-path: -li,--log-info -ll,--from-crlf -L,--license -m,--move -MM,--must-match -n:,--suffixes: -nw,--no-wild -o,--latest-time -O:,--output-file: -p,--paths -P:,--password: -R,--recurse-patterns -RE,--regex -s:,--split-size: -sb,--split-bell -sc,--show-command -sf,--show-files -so,--show-options -sp,--split-pause -su,--show-unicode -sU,--show-just-unicode -sv,--split-verbose -t:,--from-date: -tt:,--before-date: -T,--test -TT:,--unzip-command: -U,--copy-entries -UN:,--unicode: -v,--verbose -ws,--wild-stop-dirs -Z:,--compression-method: -fd,--force-descriptors -fz,--force-zip64
+zip	-r -j -q -0 -9 -d -u -x	-r,--recurse-paths -j,--junk-paths -q,--quiet -0 -1 -2 -3 -4 -5 -6 -7 -8 -9 -d,--delete -u,--update -f,--freshen -g,--grow -D,--no-dir-entries -X,--no-extra -y,--symlinks -z,--archive-comment -x:,--exclude: -i:,--include: -@,--names-stdin -A,--adjust-sfx -AC,--archive-clear -AS,--archive-set -B,--binary -b:,--temp-path: -c,--entry-comments -db,--display-bytes -dc,--display-counts -dd,--display-dots -dg,--display-globaldots -ds:,--dot-size: -du,--display-usize -dv,--display-volume -DF,--difference-archive -e,--encrypt -F,--fix -FF,--fixfix -FI,--fifo -FS,--filesync -h,--help -h2 -ic,--ignore-case -J,--junk-sfx -k,--DOS-names -l,--to-crlf -la,--log-append -lf:,--logfile-path: -li,--log-info -ll,--from-crlf -L,--license -m,--move -MM,--must-match -n:,--suffixes: -nw,--no-wild -o,--latest-time -O:,--output-file: -p,--paths -P:,--password: -R,--recurse-patterns -RE,--regex -s:,--split-size: -sb,--split-bell -sc,--show-command -sd,--show-debug -sf,--show-files -so,--show-options -sp,--split-pause -su,--show-unicode -sU,--show-just-unicode -sv,--split-verbose -t:,--from-date: -tt:,--before-date: -T,--test -TT:,--unzip-command: -U,--copy-entries -UN:,--unicode: -v,--verbose -ws,--wild-stop-dirs -Z:,--compression-method: -fd,--force-descriptors -fz,--force-zip64
 zipinfo	-1 -s -t -h -T	-1 -2 -s -m -l -v -h -M -t -T -z -x: -C -U -UU
 funzip	@input	@input @password
 zipnote	-w	-w -b: -h -v -L

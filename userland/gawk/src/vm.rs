@@ -90,6 +90,8 @@ pub(super) struct Vm {
     pub(super) formats: HashMap<Vec<u8>, Rc<Format>>,
     pub(super) last_format: Option<(Vec<u8>, Rc<Format>)>,
     pub(super) seed: u64,
+    /// How far the last time that mktime read was from UTC.
+    pub(super) offset: std::cell::Cell<i64>,
     pub(super) rng: u64,
     pub(super) status: u8,
     pub(super) streams: Streams,
@@ -249,6 +251,7 @@ impl Vm {
             formats: HashMap::new(),
             last_format: None,
             seed: 1,
+            offset: Default::default(),
             rng: 1,
             status: 0,
             streams: Streams::default(),

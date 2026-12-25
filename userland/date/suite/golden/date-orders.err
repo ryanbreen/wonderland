@@ -1,0 +1,4 @@
+{prog}: invalid date ‘2020-may-01’
+{prog}: invalid date ‘may 5,2020’
+{prog}: invalid date ‘2020-05-01 1030 +1’
+{prog}: invalid date ‘1, 5 sec’

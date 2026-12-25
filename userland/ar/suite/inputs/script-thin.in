@@ -1,0 +1,9 @@
+* A comment
+open l.a ; and one more
+
+delete a
+replace b
+addmod e.o, +
+  f.o
+addlib k.a (d none)
+save

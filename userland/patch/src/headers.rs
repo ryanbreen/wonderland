@@ -86,6 +86,8 @@ pub(crate) struct Git {
     pub names: Option<[PathBuf; 2]>,
     /// The mode that the patch gives when applied forward, and in reverse.
     pub modes: [Option<u32>; 2],
+    /// The kind of file that it is afterward, and before.
+    pub kinds: [Option<Kind>; 2],
     /// Whether the file is made (false) or deleted (true).
     pub change: Option<bool>,
     pub moves: Option<Move>,
@@ -95,6 +97,13 @@ pub(crate) struct Git {
     pub header: usize,
     /// The bytes up to the end of the last line that belongs to the header.
     pub known: usize,
+}
+/// What a patch, or a name in a directory, has the text of.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) enum Kind {
+    File,
+    /// The text is where the symbolic link leads.
+    Link,
 }
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Move {
@@ -191,10 +200,25 @@ pub(crate) fn git(chunk: &[u8]) -> io::Result<Option<Git>> {
                 moves[side] = Some(kind);
             }
         }
-        if let Some((bits, reverse)) = git_mode(row)? {
-            git.modes[usize::from(reverse)] = Some(bits);
-            if row.starts_with(b"new file mode ") || row.starts_with(b"deleted file mode ") {
-                git.change = Some(reverse);
+        for (tag, reverse, change) in [
+            (b"old mode ".as_slice(), true, false),
+            (b"new mode ", false, false),
+            (b"new file mode ", false, true),
+            (b"deleted file mode ", true, true),
+        ] {
+            if let Some(mode) = row.strip_prefix(tag) {
+                let side = usize::from(reverse);
+                (git.kinds[side], git.modes[side]) = git_mode(mode);
+                if change {
+                    git.change = Some(reverse);
+                }
+            }
+        }
+        if let Some(rest) = row.strip_prefix(b"index ") {
+            // The mode that a file has before and after.
+            let mode = rest.splitn(2, |&c| c == b' ').nth(1).map(git_mode);
+            if let Some((Some(kind), _)) = mode {
+                git.kinds = [Some(kind); 2];
             }
         }
         const WORDS: [&[u8]; 11] = [
@@ -232,8 +256,12 @@ pub(crate) enum Unusable {
     Link(PathBuf),
 }
 /// The file that a name in the patch stands for. Never let it traverse a link or escape
-/// its root.
-pub(crate) fn relative(p: &Path, strip: Option<usize>, follow: bool) -> Result<PathBuf, Unusable> {
+/// its root. `is_link` tells whether a name is that of a link.
+pub(crate) fn relative(
+    p: &Path,
+    strip: Option<usize>,
+    is_link: impl Fn(&Path) -> bool,
+) -> Result<PathBuf, Unusable> {
     let mut path = PathBuf::new();
     let parts = if let Some(n) = strip {
         p.components().skip(n).collect()
@@ -249,7 +277,7 @@ pub(crate) fn relative(p: &Path, strip: Option<usize>, follow: bool) -> Result<P
             Component::CurDir => continue,
             _ => return Err(Unusable::Dangerous(whole())),
         }
-        link |= path.is_symlink() && !(follow && n == last);
+        link |= n != last && is_link(&path);
     }
     if path.as_os_str().is_empty() {
         Err(Unusable::Short)
@@ -300,23 +328,16 @@ pub(crate) fn hunks(data: &[u8]) -> Vec<usize> {
     }
     offsets
 }
-fn git_mode(row: &[u8]) -> io::Result<Option<(u32, bool)>> {
-    for (tag, reverse) in [
-        (b"old mode ".as_slice(), true),
-        (b"new mode ", false),
-        (b"new file mode ", false),
-        (b"deleted file mode ", true),
-    ] {
-        if let Some(bits) = row.strip_prefix(tag) {
-            let bits = match bits.trim_ascii_end() {
-                b"100644" => 0o644,
-                b"100755" => 0o755,
-                _ => return Err(invalid("unsupported Git file type or mode")),
-            };
-            return Ok(Some((bits, reverse)));
-        }
+/// The kind and the mode that Git writes as six octal digits. A submodule has neither: the
+/// patch is then for a file with the line that names its commit.
+fn git_mode(digits: &[u8]) -> (Option<Kind>, Option<u32>) {
+    let digits = std::str::from_utf8(digits.trim_ascii_end());
+    let mode = digits.ok().and_then(|d| u32::from_str_radix(d, 8).ok());
+    match mode {
+        Some(0o120000) => (Some(Kind::Link), None),
+        Some(mode) if mode & !0o777 == 0o100000 => (Some(Kind::File), Some(mode & 0o777)),
+        _ => (None, None),
     }
-    Ok(None)
 }
 // A removed line beginning "-- " followed by an insertion beginning "++ "
 // resembles file headers. Only recognize headers outside counted hunks.
@@ -337,10 +358,6 @@ pub(crate) fn sections(data: &[u8]) -> io::Result<Vec<&[u8]>> {
             added = line != b".\n";
             pos += line.len();
             continue;
-        }
-        if git_header {
-            // Validate all modes before any section writes a file.
-            git_mode(line)?;
         }
         if old > 0 || new > 0 {
             if line[0] != b'+' && line[0] != b'\\' {
