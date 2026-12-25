@@ -1,0 +1,3 @@
+{prog}: option '-r=log' is ambiguous; possibilities: '-review' '-reset'
+Unrecognized option -r=log
+For valid options, try 'adjtimex --help'

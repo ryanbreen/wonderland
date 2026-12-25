@@ -4,10 +4,10 @@
 //! observed with stand-in clocks.
 #![forbid(unsafe_code)]
 mod adj;
-mod clocks;
+pub mod clocks;
 mod date;
-mod moment;
-mod number;
+pub mod moment;
+pub mod number;
 mod options;
 #[cfg(test)]
 mod tests;

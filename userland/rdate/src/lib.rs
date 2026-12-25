@@ -7,6 +7,7 @@ mod sntp;
 use bu_opt::{Arg, Spec};
 use bu_time::{Timestamp, Zone};
 use fetch::{wall, NS};
+pub use sntp::Sample;
 use std::{
     ffi::{OsStr, OsString},
     io::Write,
@@ -114,14 +115,23 @@ fn apply(target: i128, change: i128, slew: bool) -> Result<(), String> {
         .map_err(|e| format!("Could not set time of day: {}", bu_inet::reason(&e)))
 }
 
+fn estimate(addresses: &[std::net::SocketAddr], program: &str) -> Result<Sample, String> {
+    sntp::offset(addresses, &mut |text| eprintln!("{program}: {text}"))
+        .ok_or_else(|| "Unable to get a reasonable time estimate".into())
+}
+
+/// Ask an NTP server how far its clock is ahead of ours, for another program.
+pub fn ask(host: &OsStr, program: &str) -> Result<Sample, String> {
+    estimate(&fetch::addresses(host, 123, None)?, program)
+}
+
 fn work(host: &OsStr, s: &Settings) -> Result<(), Failure> {
     let port = s.port.unwrap_or(if s.sntp { 123 } else { 37 });
     let addresses = fetch::addresses(host, port, s.six)?;
     let start = Instant::now();
     // RFC 868 has whole seconds, so the change that it asks for has them too.
     let (mut target, mut change) = if s.sntp {
-        let change = sntp::offset(&addresses, &mut |text| eprintln!("rdate: {text}"))
-            .ok_or_else(|| "Unable to get a reasonable time estimate".to_string())?;
+        let change = estimate(&addresses, "rdate")?.offset;
         (wall() + change, change)
     } else {
         let seconds = i128::from(fetch::seconds(&addresses, s.datagram)?);

@@ -22,6 +22,8 @@ pub trait Clocks {
     fn zone(&self) -> Zone;
     /// Open a hardware clock, and give its descriptor's number, for messages.
     fn open(&mut self, device: &OsStr) -> io::Result<i32>;
+    /// Let others open it.
+    fn close(&mut self) {}
     /// What sysfs calls the clock, or nothing where it does not know.
     fn name(&mut self, device: &OsStr) -> Option<String>;
     fn read(&mut self) -> io::Result<RtcTime>;
@@ -86,6 +88,9 @@ impl Clocks for Machine {
         let number = file.as_raw_fd();
         self.device = Some(file);
         Ok(number)
+    }
+    fn close(&mut self) {
+        self.device = None;
     }
     fn name(&mut self, device: &OsStr) -> Option<String> {
         let clock = Path::new("/sys/class/rtc").join(Path::new(device).file_name()?);

@@ -71,6 +71,10 @@ version = "0.1.5"
 dependencies = [
  "bu-diag",
  "bu-sys",
+ "bu-time",
+ "bu-utmp",
+ "hwclock",
+ "rdate",
 ]
 
 [[package]]
