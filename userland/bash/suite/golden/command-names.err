@@ -5,3 +5,4 @@ type: usage: type [-afptP] name [name ...]
 {prog}: line 8: type: zz: not found
 {prog}: line 11: type: cannot: not found
 {prog}: line 11: ./cannot: Permission denied
+{prog}: line 12: type: cannot: not found

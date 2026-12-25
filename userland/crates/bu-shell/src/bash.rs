@@ -790,7 +790,7 @@ impl Shell {
         if !name.is_empty() {
             let mut found = self.commands_in(name, &path);
             // Without `-a`, a file that cannot run counts when none can.
-            if found.is_empty() && !all && !self.option(Opt::Posix) {
+            if found.is_empty() && !path.is_empty() && !all && !self.option(Opt::Posix) {
                 if let exec::Found::Denied(path) = self.search_path(name, &path) {
                     found.push(path);
                 }

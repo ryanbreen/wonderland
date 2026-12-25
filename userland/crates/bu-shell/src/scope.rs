@@ -388,26 +388,43 @@ impl Shell {
 
     /// Do something without the assignments before a command, which come back.
     pub fn without_given<T>(&mut self, command: u64, run: impl FnOnce(&mut Self) -> T) -> T {
-        self.exchange_given(command);
+        let given = self.take_given(command);
         let result = run(self);
-        self.exchange_given(command);
+        self.give_back(given);
         result
     }
 
-    /// Those before a call, which has not begun, have no number.
-    pub fn exchange_given(&mut self, command: u64) {
+    /// Take the assignments before a command away until `give_back`. The
+    /// commands in a redirection can call functions, unset variables, and have
+    /// assignments of their own, and none of that may meet these. Those before
+    /// a call, which has not begun, have no number.
+    pub fn take_given(&mut self, command: u64) -> Vec<Layer> {
         let depth = self.frames.len();
-        let given = self.layers.iter_mut().rev();
-        for layer in given.filter(|layer| match command {
+        let given = |layer: &&Layer| match command {
             0 => layer.depth > depth,
             _ => layer.command == command,
-        }) {
-            let below = layer.hidden.take();
-            layer.hidden = match below {
-                Some(below) => self.variables.insert(layer.name.clone(), below),
-                None => self.variables.remove(&layer.name),
-            };
+        };
+        let count = self.layers.iter().rev().take_while(given).count();
+        let mut taken = self.layers.split_off(self.layers.len() - count);
+        for layer in taken.iter_mut().rev() {
+            self.exchange(layer);
         }
+        taken
+    }
+
+    pub fn give_back(&mut self, mut given: Vec<Layer>) {
+        for layer in &mut given {
+            self.exchange(layer);
+        }
+        self.layers.append(&mut given);
+    }
+
+    /// Swap the variable that has the name now with the one that is kept.
+    fn exchange(&mut self, layer: &mut Layer) {
+        layer.hidden = match layer.hidden.take() {
+            Some(kept) => self.variables.insert(layer.name.clone(), kept),
+            None => self.variables.remove(&layer.name),
+        };
     }
 
     /// Do something with the variable that is outside every function.

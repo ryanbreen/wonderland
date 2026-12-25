@@ -1264,7 +1264,7 @@ impl Shell {
                     self.status = 1;
                     return self.pass_error().map(|()| false);
                 }
-                variable.value = crate::shell::Value::Text(value);
+                self.put_target(name, value);
             }
             Some(variable) if variable.readonly && lenient => {
                 self.can_change(name);
@@ -2210,7 +2210,7 @@ impl Shell {
         }
         self.finish_child(|shell| {
             if !redirects.is_empty() {
-                shell.exchange_given(command);
+                let given = shell.take_given(command);
                 // The process of a program is no subshell.
                 shell.subshells -= usize::from(stays) + usize::from(outside);
                 let (ends, scope) = (shell.ends.len(), shell.saved.len());
@@ -2222,7 +2222,7 @@ impl Shell {
                     return Ok(());
                 }
                 shell.keep(scope);
-                shell.exchange_given(command);
+                shell.give_back(given);
             }
             let handler = shell.functions.get(&b"command_not_found_handle"[..]);
             let handler = handler.filter(|_| shell.bash && matches!(found, Found::Nothing));

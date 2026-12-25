@@ -24,3 +24,12 @@ declare -n q="r"
 declare -n u="v"
 declare -n v="z"
 declare -- z="3"
+red blue x 3
+0
+declare -n shade="colors"
+declare -a colors=([0]="gray")
+declare -nu r="TARGET"
+declare -- TARGET="changed"
+declare -- low="1"
+2
+declare -n small="oneX"

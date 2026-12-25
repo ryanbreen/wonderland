@@ -1221,7 +1221,7 @@ fn describe(
         };
         let mut found = shell.search_path(name, &path);
         // Here a file that cannot run counts when no other is there.
-        let counts = shell.bash && !shell.option(Opt::Posix);
+        let counts = shell.bash && !shell.option(Opt::Posix) && !path.is_empty();
         let denied = matches!(found, Found::Denied(_)) && counts;
         if let (Found::Denied(path), true) = (&found, denied) {
             found = Found::Path(path.clone());
@@ -1232,8 +1232,10 @@ fn describe(
             (_, Found::Path(mut path)) if denied || exec::is_executable(&path) => {
                 // Both reference shells preserve explicit paths for type.
                 // XCU command -v and -V require absolute paths, which bash
-                // gives in POSIX mode only.
-                let explicit = command == b"type" && name.contains(&b'/') || shell.lenient();
+                // gives in POSIX mode only, and for -V without a slash always.
+                let given = name.contains(&b'/');
+                let whole = verbose && command == b"command" && !given;
+                let explicit = command == b"type" && given || shell.lenient() && !whole;
                 if !explicit && !path.starts_with(b"/") {
                     let pwd = match directory::logical(shell) {
                         Ok(pwd) => pwd,

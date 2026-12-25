@@ -919,6 +919,17 @@ impl Shell {
         !readonly && !name.is_empty()
     }
 
+    /// Give a name reference its target, in the letters that `-u` and the like
+    /// ask for.
+    pub fn put_target(&mut self, name: &[u8], target: Bytes) {
+        let charset = self.charset();
+        let variable = self.variable(name);
+        variable.value = Value::Text(match variable.letters {
+            Some(letters) => operations::with_letters(&target, letters, charset),
+            None => target,
+        });
+    }
+
     /// Set a variable. An assignment to a read-only one ends a script.
     pub fn assign(&mut self, name: &[u8], value: Bytes) -> Flow {
         let all = self.option(Opt::AllExport);
@@ -947,7 +958,7 @@ impl Shell {
             let (target, subscript) = self.follow(name);
             if subscript.is_none() && target == name {
                 // It has no target yet, and this is it.
-                self.variable(name).value = Value::Text(value);
+                self.put_target(name, value);
                 return Ok(());
             }
             let place = self.place(name, None)?;
