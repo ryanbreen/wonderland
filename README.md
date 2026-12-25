@@ -250,9 +250,9 @@ their own right:
 
 And some things about the whole pile:
 
-- **The unsafe code lives in one place.** The compiler refuses `unsafe` everywhere except
-  `userland/crates/bu-sys`, the crate that talks to the operating system. Every unsafe
-  block in there has to say why it's okay.
+- **The commands' unsafe code lives in one place.** The compiler refuses `unsafe` in every
+  command and every crate they share, except `userland/crates/bu-sys`, the one that talks
+  to the operating system. Every unsafe block in there has to say why it's okay.
 - **Sometimes we don't match on purpose.** In
   [15 recorded cases](docs/portable/safer-than-gnu.tsv), drawn from 11 CVEs, the version
   we compared against does something risky, so we do something safer. For example, `tar`,
@@ -288,8 +288,8 @@ stand:
   [What's missing](#whats-missing) names names.
 - **Hosts.** Linux gets the most, for [the reason above](#a-closer-look). The saved
   [FreeBSD record](docs/portable/freebsd-15.2/runtime.tsv) covers 161 commands and is
-  older than this repository. For macOS we've saved only the shell's results, and for
-  Linux none, so [run the tests yourself](#run-the-tests).
+  older than this repository. For macOS and Linux we've saved only the shell's results, so
+  [run the tests yourself](#run-the-tests).
 
 ## What's missing
 
@@ -523,8 +523,9 @@ on December 21, 2026. This repository starts with a copy of the code as it stood
 at Breenix commit `e06739edccea6a7ce45b5af9dfafafaf80095038`. The earlier history is all
 still over there, in public.
 
-[PROVENANCE.md](PROVENANCE.md) traces each command and crate back to the Breenix changes
-that made it. [CLEAN-ROOM.md](CLEAN-ROOM.md) has the rules we work by.
+[PROVENANCE.md](PROVENANCE.md) traces each command and crate that came from Breenix back
+to the changes that made it there. [CLEAN-ROOM.md](CLEAN-ROOM.md) has the rules we work
+by.
 
 ## Roadmap
 
