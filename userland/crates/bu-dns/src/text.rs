@@ -646,9 +646,12 @@ fn own(ty: u16, r: &mut Reader, l: &Layout) -> Result<String> {
             let alg = name(r, l)?;
             let time = u64::from(r.word()?) << 32 | u64::from(r.long()?);
             let (fudge, len) = (r.word()?, r.word()?);
-            let mut mac = base64(r.take(len.into())?);
+            let mut mac = l.parts(&base64(r.take(len.into())?));
             if len > 0 {
-                mac.push(' ');
+                mac = match l.multi() {
+                    true => format!("({}{mac} ) ", l.gap()),
+                    false => mac + " ",
+                };
             }
             let (id, error, other) = (r.word()?, r.word()?, r.word()?);
             let error = rcode(error);

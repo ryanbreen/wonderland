@@ -645,6 +645,10 @@ impl<'a> Parser<'a> {
     fn word(&mut self, word: &[u8]) -> Result<()> {
         if self.open {
             let text = String::from_utf8_lossy(word).into_owned();
+            if text.eq_ignore_ascii_case("ixfr") {
+                bu_sys::eprintln!(";; Warning, ixfr requires a serial number");
+                return Ok(());
+            }
             if self.take_type(&text)? || self.take_class(&text) {
                 return Ok(());
             }

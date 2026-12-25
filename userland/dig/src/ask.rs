@@ -38,8 +38,9 @@ impl Query {
         let id = l.id.unwrap_or(random() as u16);
         let flags = l.flags
             | l.opcode << 11
-            | if l.recurse { 0x100 } else { 0 }
-            | if l.ad { 0x20 } else { 0 };
+            // Who has a zone needs no other server for it.
+            | if l.recurse && !l.transfer() { 0x100 } else { 0 }
+            | if l.ad && l.ty != IXFR { 0x20 } else { 0 };
         let asked = !l.header_only;
         let edns = l.has_edns();
         let changes = l.ty == IXFR && asked;
@@ -474,7 +475,7 @@ impl Session {
                 }
             }
             if !fine {
-                note("; Transfer failed.\n");
+                say("; Transfer failed.\n");
                 return Outcome::Told;
             }
             if whole {

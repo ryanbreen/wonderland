@@ -13,7 +13,7 @@ use filter::{Filter, Parser, ALL, BOUND, CLOSED, ESTABLISHED, LISTENING, OPEN, S
 use sock::{End, Kind, Socket, Wanted, INET, PACKET, TOLD, UNIX, VSOCK};
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use table::{Column, Printer, Row, COLUMNS};
 
@@ -258,7 +258,14 @@ fn run(net: &mut Net, argv: Args, w: &mut dyn Write) -> Result<()> {
             "filter" if file => return Err(refuse("More than one filter file\n", 255)),
             "filter" => {
                 file = true;
-                text = std::fs::read(OsStr::from_bytes(value)).map_err(|e| {
+                let data = match value {
+                    b"-" => {
+                        let mut data = Vec::new();
+                        std::io::stdin().read_to_end(&mut data).map(|_| data)
+                    }
+                    path => std::fs::read(OsStr::from_bytes(path)),
+                };
+                text = data.map_err(|e| {
                     let why = bu_netcfg::kernel::strerror(e.raw_os_error().unwrap_or(0));
                     refuse(format!("fopen filter file: {why}\n"), 255)
                 })?

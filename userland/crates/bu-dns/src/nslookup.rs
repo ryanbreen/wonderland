@@ -302,7 +302,7 @@ impl Nslookup {
                 text: String::new(),
             };
             any |= self.answer(&reply, &name, String::new());
-            self.missing(any, given, &reply);
+            self.missing(any, names[at].own().as_bytes(), &reply);
             return Ok(());
         }
         if !quiet {

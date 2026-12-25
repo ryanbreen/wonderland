@@ -228,7 +228,7 @@ pub fn message(
             let _ = writeln!(out, "        - {}", columns(record(r, &layout)));
         }
     }
-    if let Some((tsig, _)) = m.tsig.as_ref().filter(|_| l.additional && l.comments) {
+    if let Some((tsig, _)) = m.tsig.as_ref().filter(|_| l.additional) {
         let line = columns(record(tsig, &layout));
         let _ = writeln!(out, "      TSIG_PSEUDOSECTION:\n      - {line}\n");
     }

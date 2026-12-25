@@ -131,7 +131,11 @@ fn ports(operands: &[Vec<u8>], services: &[u8], proto: &[u8]) -> Result<Vec<u16>
     for text in operands {
         if let Some(port) = lookup_service(services, text, proto) {
             list.push(port);
-        } else if let Some(dash) = text.iter().position(|b| *b == b'-').filter(|&at| at > 0) {
+        } else if let Some(dash) = text
+            .iter()
+            .position(|b| *b == b'-')
+            .filter(|_| text[0].is_ascii_digit())
+        {
             let (low, high) = (port_number(&text[..dash])?, port_number(&text[dash + 1..])?);
             list.extend(low.min(high)..=low.max(high));
         } else {
@@ -487,7 +491,10 @@ fn client(o: &Options) -> Result<()> {
             good = answers(&socket, o.timeout.unwrap_or(Duration::from_secs(3)));
         }
         if good && (o.zero || o.verbose && !o.udp) {
-            let service = service_name(&services, port, proto);
+            let service = match o.numeric {
+                true => b"*".to_vec(),
+                false => service_name(&services, port, proto),
+            };
             report(
                 &[
                     b"Connection to ",
@@ -765,6 +772,7 @@ mod tests {
             ("1-70000", "nc: port number too large: 70000"),
             ("18080-", "nc: port number invalid: "),
             ("abc", "nc: port number invalid: abc"),
+            ("http-alt-3", "nc: port number invalid: http-alt-3"),
         ] {
             let e = ports(&words(&["18080", operand]), services, b"tcp").unwrap_err();
             assert_eq!(e.text, text.as_bytes(), "{operand}");

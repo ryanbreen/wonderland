@@ -1325,6 +1325,50 @@
       }
     },
     {
+      "id": "transfer-key",
+      "argv": [
+        {
+          "hex": "403132372e302e302e31"
+        },
+        "-p",
+        "29461",
+        "+nocmd",
+        "+nostats",
+        "+nocookie",
+        "+qid=7",
+        "+fuzztime",
+        "+qr",
+        "+comments",
+        "+multiline",
+        "-y",
+        "hmac-sha256:key.test:c2VjcmV0IG9mIHRoZSB0ZXN0",
+        "test.",
+        "AXFR"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ixfr-no-serial",
+      "argv": [
+        {
+          "hex": "403132372e302e302e31"
+        },
+        "-p",
+        "29461",
+        "+noall",
+        "+answer",
+        "www.test",
+        "ixfr"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
       "id": "transfer-short",
       "argv": [
         {

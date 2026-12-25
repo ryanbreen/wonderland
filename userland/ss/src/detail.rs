@@ -402,7 +402,7 @@ pub fn tcp(data: &[u8], control: Option<&[u8]>, all: bool, exact: bool) -> Vec<u
     // A listener keeps its queue where a connection counts segments.
     let listener = byte(0) == LISTEN;
     let count = |n: u32| if listener { 0 } else { n };
-    if count(t.n(24)) != 0 {
+    if t.n(24) != 0 {
         say(format!("unacked:{}", t.n(24)))
     }
     if t.n(36) != 0 || t.n(100) != 0 {

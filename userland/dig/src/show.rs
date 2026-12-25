@@ -300,12 +300,18 @@ pub fn message(
         let line = |q: &Question| format!(";{}\n", question(&q.name, q.ty, q.class, &l.style));
         out += &section(titles[0], m.questions.iter().map(line).collect());
     }
+    let zone = transfer.is_some();
     for (i, records) in sections(m, l, transfer) {
         let line = |r: &Record| record(r, &layout) + "\n";
         out += &section(titles[i + 1], records.into_iter().map(line).collect());
     }
-    if let Some((tsig, _)) = m.tsig.as_ref().filter(|_| l.additional && l.comments) {
-        let _ = writeln!(out, ";; TSIG PSEUDOSECTION:\n{}\n", record(tsig, &layout));
+    if let Some((tsig, _)) = m.tsig.as_ref().filter(|_| l.additional) {
+        let line = record(tsig, &layout);
+        // In a zone, the signature is a record like the others.
+        let _ = match l.comments && !zone {
+            true => writeln!(out, ";; TSIG PSEUDOSECTION:\n{line}\n"),
+            false => writeln!(out, "{line}"),
+        };
     }
     out
 }

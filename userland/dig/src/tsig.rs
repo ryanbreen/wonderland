@@ -160,7 +160,7 @@ pub fn file(path: &[u8]) -> Result<Key, String> {
         let at = words.iter().position(|w| w == word)?;
         words.get(at + 1).cloned()
     };
-    let field = |word: &str| after(word).ok_or_else(|| format!("no {word} in it"));
+    let field = |word: &str| after(word).ok_or_else(|| "not found".to_owned());
     let (name, algorithm, secret) = (field("key")?, field("algorithm")?, field("secret")?);
     Key::new(&name, &algorithm, &secret).map_err(Into::into)
 }
