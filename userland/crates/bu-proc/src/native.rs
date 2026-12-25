@@ -573,12 +573,11 @@ pub fn read(name: &Path) -> Result<Vec<u8>> {
                 [b"statm"] => {
                     let task = host::task(pid)?;
                     let c = task.counters.as_ref().ok_or_else(missing)?;
-                    Ok(format!(
-                        "{} {} 0 0 0 0 0\n",
-                        c.virtual_bytes / PAGE,
-                        c.resident_bytes / PAGE
+                    // The parts that the system does not tell are left out.
+                    Ok(
+                        format!("{} {}\n", c.virtual_bytes / PAGE, c.resident_bytes / PAGE)
+                            .into_bytes(),
                     )
-                    .into_bytes())
                 }
                 [b"cmdline"] => {
                     host::task(pid)?;

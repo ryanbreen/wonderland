@@ -524,14 +524,11 @@ gets a name such as +x as a command. Here a name that has such a character is in
 "$less_name_1". Inside sh \-c '...', which runs a line of its own, use %g and not % or %f. Tab leaves out
 names with a line break in these commands.
 .IP \(bu 2
-The original writes its history over any file that LESSHISTFILE names. Here a file that is no history stays, and
-no history is kept. Marks in a file with a line break in its name are not kept either.
+The original writes its history over any file that LESSHISTFILE names, and over a link. Here a file that is no
+history stays, and no history is kept, and a link stays a link to the history. Marks in a file with a line break in its name are not kept either.
 .IP \(bu 2
 A link with one of the control characters U+0080 to U+009F in its address is left out, because some terminals act
 on them. The original sends it.
-.IP \(bu 2
-:e tells of a second or later name that does not open when its turn comes. The original tells at once, and takes
-it off the list.
 .IP \(bu 2
 Several backspaces in a row are shown as ^H, and do not go back several characters.
 .IP \(bu 2
@@ -539,6 +536,12 @@ While long lines are shifted, the original loses text of a line that starts abov
 shows.
 .IP \(bu 2
 The original can write marks to the history file without \-\-save-marks. Here only that option does.
+.IP \(bu 2
+While a pipe in LESSOPEN has written nothing yet, q leaves less at once, and other keys wait for the text. In the
+original q waits as well.
+.IP \(bu 2
+With several names for :e, the original opens each at once, and then a pipe such as the standard input can lose its
+start. Here a pipe is opened when it is its turn.
 .IP \(bu 2
 A tags file has the lines of ctags, with a line number or a pattern. No other editor command in it is run.
 .SH EXAMPLES

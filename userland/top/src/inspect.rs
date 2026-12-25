@@ -1,6 +1,12 @@
-//! top(1) §§4a, 4d, 6b. Pause for Inspect, keep sampling for bottom windows.
-use super::{clip, fields::Process, Options, Prompt};
+//! top(1) §4a Y and §6b: files and commands to look at for one process.
+use super::{
+    line::{Line, Look},
+    window::{HEAD, SUMMARY},
+    Options,
+};
+use bu_diag::Reason;
 use bu_proc::Proc;
+use bu_screen::Key;
 use std::{
     ffi::OsStr,
     fs, io,
@@ -8,82 +14,57 @@ use std::{
     process::{Command, Stdio},
 };
 
-pub(super) struct Inspect {
-    pid: i32,
-    index: usize,
-    open: bool,
-    source: bool,
-    data: Option<Vec<Vec<u8>>>,
-    row: usize,
-    col: usize,
-    search: Vec<u8>,
+/// What there is to look at with no entry in the settings file.
+const ENTRIES: [&[u8]; 3] = [
+    b"file\tStatus\t/proc/%d/status",
+    b"file\tMappings\t/proc/%d/maps",
+    b"file\tI/O\t/proc/%d/io",
+];
+/// The cells that a line moves for Left and Right.
+const STOP: usize = 8;
+/// The rows above the text.
+const ABOVE: usize = 4;
+
+struct Text {
+    lines: Vec<Vec<u8>>,
+    size: usize,
 }
-impl Inspect {
-    pub(super) fn new(pid: i32) -> Self {
-        Self {
-            pid,
-            index: 0,
-            open: false,
-            source: false,
-            data: None,
-            row: 0,
-            col: 0,
-            search: Vec::new(),
+pub(super) struct Inspect {
+    pub pid: u32,
+    index: usize,
+    text: Option<Text>,
+    /// `=` shows where the text is from.
+    source: bool,
+    row: usize,
+    column: usize,
+    pub search: Vec<u8>,
+}
+/// A key that is not for the text itself.
+pub(super) enum Ask {
+    Nothing,
+    End,
+    Locate,
+    Again,
+}
+
+/// How a byte that has no shape is shown, a tab included.
+fn visible(raw: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for (c, bytes) in bu_locale::units(raw) {
+        match bytes {
+            [b @ (0..=31 | 127)] => out.extend([b'^', b ^ 64]),
+            [b @ 128..=255] => out.extend(format!("<{b:02X}>").bytes()),
+            _ if c.is_control() => {
+                out.extend(bytes.iter().flat_map(|b| format!("<{b:02X}>").into_bytes()))
+            }
+            _ => out.extend(bytes),
         }
     }
-    pub(super) fn navigate(&mut self, key: u8, page: usize) {
-        if !self.open {
-            match key {
-                b'A' | b'D' => self.index = self.index.saturating_sub(1),
-                b'B' | b'C' => self.index = self.index.saturating_add(1),
-                _ => (),
-            }
-            return;
-        }
-        match key {
-            b'A' => self.row = self.row.saturating_sub(1),
-            b'B' => self.row = self.row.saturating_add(1),
-            b'D' => self.col = self.col.saturating_sub(1),
-            b'C' => self.col = self.col.saturating_add(1),
-            b'H' => {
-                self.row = 0;
-                self.col = 0;
-            }
-            b'F' => self.row = usize::MAX,
-            b'P' => self.row = self.row.saturating_sub(page),
-            b'N' => self.row = self.row.saturating_add(page),
-            _ => (),
-        }
-    }
-    pub(super) fn find(&mut self, term: Vec<u8>) {
-        if !term.is_empty() {
-            self.search = term;
-            self.row = 0;
-        }
-        if self.search.is_empty() {
-            return;
-        }
-        if let Some(data) = &self.data {
-            if let Some((n, _)) = data
-                .iter()
-                .enumerate()
-                .skip(self.row)
-                .find(|(_, row)| row.windows(self.search.len()).any(|w| w == self.search))
-            {
-                self.row = n;
-            }
-        }
-    }
+    out
 }
 
 // File and pipe entries are opened only after explicit selection.
-fn read_entry(
-    root: &Proc,
-    pid: i32,
-    entry: &[u8],
-    restricted: bool,
-    replay: bool,
-) -> io::Result<Vec<u8>> {
+fn read(root: &Proc, pid: u32, entry: &[u8], o: &Options) -> io::Result<Vec<u8>> {
     let mut fields = entry.splitn(3, |&b| b == b'\t');
     let kind = fields.next();
     let mut raw = fields.nth(1).ok_or(io::ErrorKind::InvalidInput)?;
@@ -95,7 +76,7 @@ fn read_entry(
     }
     bytes.extend(raw);
     if kind == Some(b"pipe") {
-        if restricted || replay {
+        if o.secure || o.readonly {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
         let mut command = Command::new("/bin/sh");
@@ -124,179 +105,247 @@ fn read_entry(
     if let Some(name) = bytes.strip_prefix(b"/proc/") {
         return root.read(OsStr::from_bytes(name));
     }
-    if replay {
+    if o.readonly {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
     fs::read(OsStr::from_bytes(&bytes))
 }
 
-impl Options {
-    pub fn paused(&self) -> bool {
-        self.prompt.is_some()
-            || self.help_page
-            || self.field_cursor.is_some()
-            || self.palette.is_some()
-            || self.inspect.is_some()
+fn entries(o: &Options) -> Vec<&[u8]> {
+    let own = o.entries.iter().map(Vec::as_slice).filter(|entry| {
+        matches!(part(entry, 0), b"file" | b"pipe")
+            && !part(entry, 1).is_empty()
+            && !part(entry, 2).is_empty()
+    });
+    let own = own.collect::<Vec<_>>();
+    if own.is_empty() {
+        ENTRIES.to_vec()
+    } else {
+        own
     }
-    pub fn message(&mut self, bytes: Vec<u8>, width: usize) -> Vec<u8> {
-        if self.messages.len() == 10 {
-            self.messages.remove(0);
+}
+fn part(entry: &[u8], n: usize) -> &[u8] {
+    entry.splitn(3, |&b| b == b'\t').nth(n).unwrap_or_default()
+}
+
+fn find(raw: &[u8], text: &[u8]) -> Option<usize> {
+    (!text.is_empty())
+        .then(|| raw.windows(text.len()).position(|s| s == text))
+        .flatten()
+}
+fn digits(n: usize) -> usize {
+    n.to_string().len()
+}
+
+impl Inspect {
+    pub fn new(pid: u32) -> Self {
+        Self {
+            pid,
+            index: 0,
+            text: None,
+            source: false,
+            row: 0,
+            column: 0,
+            search: Vec::new(),
         }
-        self.messages.push(bytes.clone());
-        self.style(1, clip(&bytes, width))
     }
-    pub(super) fn inspect_key(&mut self, key: u8) {
-        let page = self.page.max(1);
-        let view = self.inspect.as_mut().unwrap();
+    fn open(&mut self, root: &Proc, o: &Options) {
+        let entry = entries(o)[self.index];
+        let bytes = read(root, self.pid, entry, o)
+            .unwrap_or_else(|e| format!("Selection failed with: {}", e.text()).into());
+        let mut lines: Vec<_> = bytes.split(|&b| b == b'\n').map(visible).collect();
+        if lines.len() > 1 && lines.last().is_some_and(Vec::is_empty) {
+            lines.pop();
+        }
+        self.text = Some(Text {
+            lines,
+            size: bytes.len(),
+        });
+        self.row = 0;
+        self.column = 0;
+        self.source = false;
+        self.search.clear();
+    }
+    pub fn key(&mut self, key: &Key, root: &Proc, o: &Options, height: usize) -> Ask {
+        let page = height.saturating_sub(ABOVE).max(1);
+        let Some(text) = &self.text else {
+            match key {
+                Key::Right => self.index = (self.index + 1).min(entries(o).len() - 1),
+                Key::Left => self.index = self.index.saturating_sub(1),
+                Key::Enter => self.open(root, o),
+                Key::Byte(b'q') | Key::Escape => return Ask::End,
+                _ => (),
+            }
+            return Ask::Nothing;
+        };
+        let last = text.lines.len() - 1;
+        // The next key only puts the row back that the entry is on.
+        if std::mem::take(&mut self.source) {
+            return Ask::Nothing;
+        }
         match key {
-            b'q' | 27 if view.open => {
-                view.open = false;
-                view.data = None;
-                view.search.clear();
-                view.row = 0;
-                view.col = 0;
+            Key::Byte(b'q') | Key::Escape => return Ask::End,
+            Key::Enter => self.text = None,
+            Key::Byte(b'=') => self.source = true,
+            Key::Byte(b'/' | b'L') => return Ask::Locate,
+            Key::Byte(b'n' | b'&') => return Ask::Again,
+            Key::Up => self.row = self.row.saturating_sub(1),
+            Key::Down => self.row = (self.row + 1).min(last),
+            Key::PageUp | Key::Byte(b'b') => self.row = self.row.saturating_sub(page),
+            Key::PageDown | Key::Byte(b' ') => self.row = (self.row + page).min(last),
+            Key::Left => self.column = self.column.saturating_sub(STOP),
+            Key::Right => self.column += STOP,
+            Key::Home | Key::Byte(b'g') => (self.row, self.column) = (0, 0),
+            Key::End | Key::Byte(b'G') => {
+                (self.row, self.column) = ((last + 1).saturating_sub(page), 0);
             }
-            b'q' | 27 => self.inspect = None,
-            b'\n' | b'\r' => view.open = true,
-            b'=' => view.source = !view.source,
-            b'/' | b'L' if view.open => self.prompt = Some(Prompt::Find),
-            b'n' | b'&' if view.open => {
-                view.row = view.row.saturating_add(1);
-                view.find(Vec::new());
-            }
-            b' ' => view.navigate(b'N', page),
-            b'b' => view.navigate(b'P', page),
-            b'g' => view.navigate(b'H', page),
-            b'G' => view.navigate(b'F', page),
             _ => (),
         }
+        Ask::Nothing
     }
-    pub(super) fn inspect_lines(&mut self, p: &Proc, width: usize, height: usize) -> Vec<Vec<u8>> {
-        let view = self.inspect.as_mut().unwrap();
-        self.page = height.saturating_sub(2);
-        let mut entries = vec![
-            b"file\tStatus\t/proc/%d/status".as_slice(),
-            b"file\tMappings\t/proc/%d/maps",
-            b"file\tI/O\t/proc/%d/io",
-        ];
-        entries.extend(self.entries.iter().map(Vec::as_slice));
-        view.index = view.index.min(entries.len() - 1);
-        let selected = entries[view.index];
-        let mut lines = vec![
-            clip(
-                format!(
-                    "Inspect PID {} | arrows, Enter open, / find, q back",
-                    view.pid
-                )
-                .as_bytes(),
-                width,
-            ),
-            Vec::new(),
-        ];
-        if view.open {
-            if view.source {
-                lines[0] = clip(selected, width);
-            }
-            let pid = view.pid;
-            if view.data.is_none() {
-                let bytes = read_entry(p, pid, selected, self.secure, self.readonly)
-                    .unwrap_or_else(|e| e.to_string().into_bytes());
-                view.data = Some(
-                    bytes
-                        .split(|&b| b == b'\n' || b == 0)
-                        .map(<[u8]>::to_vec)
-                        .collect(),
-                );
-                // Input may have supplied a search before the first redraw.
-                view.find(Vec::new());
-            }
-            let data = view.data.as_ref().unwrap();
-            view.row = view.row.min(data.len().saturating_sub(1));
-            for line in data.iter().skip(view.row).take(self.page) {
-                let start = bu_locale::units(line)
-                    .take(view.col)
-                    .map(|(_, b)| b.len())
-                    .sum::<usize>();
-                lines.push(clip(&line[start..], width));
-            }
-        } else {
-            for (i, entry) in entries
-                .iter()
-                .enumerate()
-                .skip(view.index.saturating_sub(self.page.saturating_sub(1)))
-            {
-                let mark = if i == view.index { b"> " } else { b"  " };
-                let label = entry.split(|&b| b == b'\t').nth(1).unwrap_or_default();
-                lines.push(clip(&[mark.as_slice(), label].concat(), width));
+    /// Bring the next string to the corner of the text. If there is none, tell whether
+    /// one is in the corner now.
+    pub fn locate(&mut self) -> Result<(), bool> {
+        let Some(text) = self.text.as_ref().filter(|_| !self.search.is_empty()) else {
+            return Ok(());
+        };
+        let mut here = false;
+        for (at, line) in text.lines.iter().enumerate().skip(self.row) {
+            let mut rest = line.as_slice();
+            for (column, (_, unit)) in bu_locale::units(line).enumerate() {
+                let corner = (self.row, self.column);
+                if (at, column) >= corner && rest.starts_with(&self.search) {
+                    if (at, column) > corner {
+                        (self.row, self.column) = (at, column);
+                        return Ok(());
+                    }
+                    here = true;
+                }
+                rest = &rest[unit.len()..];
             }
         }
-        lines
+        Err(here)
     }
-
-    pub(super) fn bottom(
-        &mut self,
-        p: &Proc,
-        proc: Option<&Process>,
-        key: u8,
-        width: usize,
+    /// The rows, and the one for a prompt or a message.
+    pub fn screen(
+        &self,
+        o: &Options,
+        name: &[u8],
         height: usize,
-    ) -> Vec<Vec<u8>> {
-        let (title, data) = match key {
-            12 => ("Messages", self.messages.clone()),
-            15 => ("Filters", self.predicates.iter().map(|f| f.raw()).collect()),
-            11 => ("Command", proc.map(|r| r.args.clone()).unwrap_or_default()),
-            14 => (
-                "Environment",
-                proc.map(|r| r.environ(p).to_vec()).unwrap_or_default(),
-            ),
-            21 => (
-                "Groups",
-                proc.map(|r| {
-                    r.bytes(p, "SUPGRPS")
-                        .split(|&b| b == b',')
-                        .filter(|s| !s.is_empty())
-                        .map(<[u8]>::to_vec)
-                        .collect()
-                })
-                .unwrap_or_default(),
-            ),
-            7 => (
-                "Control groups",
-                proc.and_then(|r| r.own(p).control_groups(r.pid).ok())
-                    .unwrap_or_default(),
-            ),
-            _ => (
-                "Namespaces",
-                proc.map(|r| {
-                    ["cgroup", "ipc", "mnt", "net", "pid", "time", "user", "uts"]
-                        .into_iter()
-                        .filter_map(|name| Some((name, r.own(p).namespace(r.pid, name)?)))
-                        .map(|(name, id)| format!("{name}:[{id}]").into_bytes())
-                        .collect()
-                })
-                .unwrap_or_default(),
-            ),
+        width: usize,
+    ) -> (Vec<Vec<u8>>, usize) {
+        let plain = Look::default();
+        let strong = o.plain_strong();
+        let picked = o.reversed(SUMMARY);
+        let bar = o.reversed(HEAD);
+        let entries = entries(o);
+        let entry = entries[self.index];
+        let row = |parts: &[(Look, &[u8])]| {
+            let mut line = Line::new(width);
+            for &(look, text) in parts {
+                line.put(look, text);
+            }
+            line
         };
-        if data.is_empty() {
-            return vec![clip(format!("{title}: -").as_bytes(), width)];
-        }
-        self.element = if self.element == usize::MAX {
-            data.len() - 1
+        let pid = self.pid.to_string();
+        let Some(text) = &self.text else {
+            let mut names = row(&[(strong, b"Options"), (plain, b": ")]);
+            for (i, entry) in entries.iter().enumerate() {
+                let look = if i == self.index { picked } else { plain };
+                names.put(look, [b" ", &visible(part(entry, 1))[..], b" "].concat());
+            }
+            let lines = vec![
+                row(&[
+                    (strong, b"Inspection"),
+                    (plain, b" Pause at: pid "),
+                    (picked, pid.as_bytes()),
+                    (plain, b", running "),
+                    (picked, name),
+                ])
+                .done(),
+                row(&[
+                    (plain, b"Left and Right choose, "),
+                    (strong, b"Enter"),
+                    (plain, b" opens, and "),
+                    (strong, b"q"),
+                    (plain, b" or "),
+                    (strong, b"Esc"),
+                    (plain, b" goes back"),
+                ])
+                .done(),
+                names.done(),
+                Line::new(width).fill(bar).done(),
+            ];
+            return (lines, ABOVE - 1);
+        };
+        let looking: &[u8] = if self.search.is_empty() {
+            b" N/A "
         } else {
-            self.element % data.len()
+            &self.search
         };
-        // Reserve up to a third of the Breenix display for the panel.
-        let room = (height / 3).max(1);
-        let start = self.element.saturating_sub(room - 1);
-        let mut lines = vec![clip(title.as_bytes(), width)];
-        for (i, item) in data.iter().enumerate().skip(start).take(room) {
-            let line = clip(item, width);
-            lines.push(if i == self.element {
-                [b"\x1b[7m".as_slice(), &line, b"\x1b[m"].concat()
-            } else {
-                line
-            });
+        let status = if self.source {
+            [part(entry, 0), b": ", part(entry, 2)].concat()
+        } else {
+            let (count, last) = (text.lines.len(), self.column + width);
+            let numbers = format!(
+                ": {:lines$}-{count} lines, {:columns$}-{last} columns, {} bytes read",
+                self.row + 1,
+                self.column + 1,
+                text.size,
+                lines = digits(count),
+                columns = digits(last),
+            );
+            [part(entry, 1), numbers.as_bytes()].concat()
+        };
+        let mut lines = vec![
+            row(&[
+                (strong, b"Inspection"),
+                (plain, b" View at pid: "),
+                (plain, pid.as_bytes()),
+                (plain, b", running "),
+                (plain, name),
+                (plain, b".  Locating: "),
+                (picked, &visible(looking)),
+            ])
+            .done(),
+            row(&[
+                (plain, b"The keys that scroll move the text, "),
+                (strong, b"L"),
+                (plain, b" and "),
+                (strong, b"&"),
+                (plain, b" find a string"),
+            ])
+            .done(),
+            row(&[
+                (strong, b"Enter"),
+                (plain, b" goes to the options, and "),
+                (strong, b"q"),
+                (plain, b" or "),
+                (strong, b"Esc"),
+                (plain, b" to the tasks"),
+            ])
+            .done(),
+            row(&[(bar, &visible(&status))]).fill(bar).done(),
+        ];
+        for text in text
+            .lines
+            .iter()
+            .skip(self.row)
+            .take(height - ABOVE.min(height))
+        {
+            let start = bu_locale::units(text)
+                .take(self.column)
+                .map(|(_, b)| b.len())
+                .sum::<usize>();
+            let mut line = Line::new(width);
+            let mut rest = &text[start..];
+            while let Some(at) = find(rest, &self.search) {
+                let end = at + self.search.len();
+                line.put(plain, &rest[..at]).put(picked, &rest[at..end]);
+                rest = &rest[end..];
+            }
+            lines.push(line.put(plain, rest).done());
         }
-        lines
+        (lines, ABOVE - 1)
     }
 }
