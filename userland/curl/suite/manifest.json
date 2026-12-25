@@ -13299,7 +13299,8 @@
       "fixture": "services",
       "source": "gnu",
       "env": {
-        "LOOPBACK_PEER": "1"
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
       }
     },
     {
@@ -13318,7 +13319,8 @@
       "fixture": "services",
       "source": "gnu",
       "env": {
-        "LOOPBACK_PEER": "1"
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
       },
       "tree": [
         "services"
@@ -13585,7 +13587,8 @@
       "fixture": "options",
       "source": "gnu",
       "env": {
-        "LOOPBACK_PEER": "1"
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
       }
     },
     {
@@ -13621,7 +13624,8 @@
       "fixture": "options",
       "source": "gnu",
       "env": {
-        "LOOPBACK_PEER": "1"
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
       }
     },
     {
@@ -13644,7 +13648,8 @@
       "fixture": "options",
       "source": "gnu",
       "env": {
-        "LOOPBACK_PEER": "1"
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
       }
     },
     {
@@ -13697,7 +13702,8 @@
       "fixture": "options",
       "source": "gnu",
       "env": {
-        "LOOPBACK_PEER": "1"
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
       }
     },
     {
@@ -13717,7 +13723,8 @@
       "fixture": "options",
       "source": "gnu",
       "env": {
-        "LOOPBACK_PEER": "1"
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
       }
     },
     {
@@ -13767,7 +13774,8 @@
       "fixture": "options",
       "source": "gnu",
       "env": {
-        "LOOPBACK_PEER": "1"
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
       }
     },
     {
@@ -13791,7 +13799,8 @@
       "fixture": "options",
       "source": "gnu",
       "env": {
-        "LOOPBACK_PEER": "1"
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
       }
     },
     {
@@ -13817,7 +13826,8 @@
       "fixture": "options",
       "source": "gnu",
       "env": {
-        "LOOPBACK_PEER": "1"
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
       }
     },
     {
@@ -13850,7 +13860,8 @@
       "fixture": "options",
       "source": "gnu",
       "env": {
-        "LOOPBACK_PEER": "1"
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
       }
     },
     {
@@ -13874,7 +13885,8 @@
       "fixture": "options",
       "source": "gnu",
       "env": {
-        "LOOPBACK_PEER": "1"
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
       }
     },
     {
@@ -13893,7 +13905,8 @@
       "fixture": "options",
       "source": "gnu",
       "env": {
-        "LOOPBACK_PEER": "1"
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
       }
     },
     {
@@ -13926,7 +13939,8 @@
       "fixture": "options",
       "source": "gnu",
       "env": {
-        "LOOPBACK_PEER": "1"
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
       }
     },
     {
@@ -13978,7 +13992,8 @@
       "fixture": "options",
       "source": "gnu",
       "env": {
-        "LOOPBACK_PEER": "1"
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
       }
     },
     {
@@ -14001,7 +14016,8 @@
       "fixture": "options",
       "source": "gnu",
       "env": {
-        "LOOPBACK_PEER": "1"
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
       }
     },
     {
@@ -14026,7 +14042,8 @@
       "fixture": "options",
       "source": "manual",
       "env": {
-        "LOOPBACK_PEER": "1"
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
       }
     },
     {
@@ -14046,7 +14063,8 @@
       "fixture": "options",
       "source": "manual",
       "env": {
-        "LOOPBACK_PEER": "1"
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
       }
     },
     {
@@ -14067,7 +14085,8 @@
       "fixture": "options",
       "source": "gnu",
       "env": {
-        "LOOPBACK_PEER": "1"
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
       }
     },
     {
@@ -14094,7 +14113,8 @@
       "fixture": "options",
       "source": "gnu",
       "env": {
-        "LOOPBACK_PEER": "1"
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
       }
     },
     {
@@ -14112,7 +14132,8 @@
       "fixture": "options",
       "source": "manual",
       "env": {
-        "LOOPBACK_PEER": "1"
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
       }
     },
     {
@@ -14274,7 +14295,8 @@
       "fixture": "options",
       "source": "gnu",
       "env": {
-        "LOOPBACK_PEER": "1"
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
       }
     },
     {
@@ -14446,7 +14468,8 @@
       "fixture": "options",
       "source": "gnu",
       "env": {
-        "LOOPBACK_PEER": "1"
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
       }
     },
     {

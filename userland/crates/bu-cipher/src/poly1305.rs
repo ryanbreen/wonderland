@@ -25,7 +25,14 @@ impl Poly1305 {
         }
     }
 
+    /// Add whole blocks of the message.
+    #[inline]
+    pub fn whole(&mut self, blocks: &[[u8; 16]]) {
+        self.blocks(blocks, 1);
+    }
+
     /// Add blocks, each with the bit `top` above its last byte.
+    #[inline]
     fn blocks(&mut self, blocks: &[[u8; 16]], top: u64) {
         let product = |a: u64, b: u64| u128::from(a).wrapping_mul(u128::from(b));
         let [r0, r1] = self.r;
