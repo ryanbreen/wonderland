@@ -121,11 +121,12 @@ fn rate(text: &[u8]) -> std::result::Result<Duration, Rate> {
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let args: Vec<_> = argv.skip(1).collect();
-    if args.is_empty() {
-        console::hint();
-        return ExitCode::from(2);
-    }
     ExitCode::from(match options::parse(&args) {
+        // Without any word, the startup file can still name a URL.
+        Ok(operations) if args.is_empty() && operations.iter().all(|o| o.urls.is_empty()) => {
+            console::hint();
+            2
+        }
         Ok(operations) => plan::run(operations),
         Err(Stop::Shown) => 0,
         Err(Stop::Failed(code)) => code,

@@ -95,10 +95,16 @@ impl<'a> Sink<'a> {
     pub(crate) fn made(&self) -> bool {
         self.regular && self.first == 0
     }
+    /// The file that has the name. The way to it can lead through a directory that
+    /// --create-dirs makes.
+    fn there(&self) -> Option<Metadata> {
+        let name = self.name.as_ref()?;
+        let _ = directories(self.opts, name);
+        std::fs::metadata(name).ok()
+    }
     /// Whether opening the output would empty this file.
     pub(crate) fn empties(&self, file: &Metadata) -> bool {
-        let own = self.name.as_ref().filter(|_| self.how == How::Replace);
-        let own = own.and_then(|name| std::fs::metadata(name).ok());
+        let own = (self.how == How::Replace).then(|| self.there()).flatten();
         file.is_file() && own.is_some_and(|own| (own.dev(), own.ino()) == (file.dev(), file.ino()))
     }
     /// Whether a header without its body would replace what a file holds, or go behind a part
@@ -107,9 +113,9 @@ impl<'a> Sink<'a> {
         // An earlier try leaves the file open, with the part that was there before.
         let opened = self.out.is_some() && self.first == 0;
         let new = opened || matches!(self.how, How::New { .. });
-        let own = self.name.as_ref().filter(|_| !new);
-        let own = own.and_then(|name| std::fs::metadata(name).ok());
-        own.is_some_and(|own| own.is_file() && own.len() > 0)
+        !new && self
+            .there()
+            .is_some_and(|own| own.is_file() && own.len() > 0)
     }
     /// Check that the file still is as long as it was for -C -.
     pub(crate) fn same(&self) -> Result<()> {
@@ -139,14 +145,20 @@ impl<'a> Sink<'a> {
         (self.name, self.how, self.out) = (Some(name), how, None);
     }
     /// Forget what an earlier try wrote to the file.
-    pub(crate) fn again(&mut self) {
+    pub(crate) fn again(&mut self) -> Result<()> {
         if let Some(Out::File(file)) = &mut self.out {
+            // Another program can cut the file short, whose first part is gone then.
+            let length = file.metadata().map_or(self.first, |meta| meta.len());
+            if self.regular && length < self.first {
+                return Err(CHANGED);
+            }
             let cut = file.set_len(self.first);
             let _ = cut.and_then(|()| file.seek(SeekFrom::Start(self.first)));
         }
         self.failed = None;
         self.before.clear();
         (self.skip, self.skipped) = (0, false);
+        Ok(())
     }
     /// Close the output. The result is the name of the file, if there is one.
     pub(crate) fn close(&mut self) -> Option<OsString> {

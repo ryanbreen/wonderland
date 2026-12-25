@@ -83,6 +83,35 @@ fn a_check_leaves_the_files_alone() {
     assert_eq!(place.read("f") + &place.read("robots.txt"), "minemine");
 }
 
+/// The rules of a site can get a name that is known only when they come.
+#[test]
+fn a_check_leaves_a_file_alone_that_the_server_names() {
+    let site = Site::new(|line, _| match line.split(' ').nth(1).unwrap() {
+        "/" => html("<a href=/a>a</a>"),
+        "/robots.txt" => {
+            let named = "Content-Disposition: attachment; filename=notes\r\nContent-Type";
+            html("User-agent: *\n").replace("Content-Type", named)
+        }
+        _ => html("text"),
+    });
+    let url = format!("http://{}/", site.origin);
+    for (option, name) in [
+        ("-E", "robots.txt.html"),
+        ("--content-disposition", "notes"),
+    ] {
+        let place = Place::new("named-check");
+        place.put(name, "mine");
+        let dir = format!("-P{}", place.path(""));
+        let args = ["-q", "--spider", "-r", "-nH", option, &dir, &url];
+        assert_eq!(wget(&args), 0, "{option}");
+        assert_eq!(
+            (place.names(), place.read(name)),
+            (vec![name.into()], "mine".into())
+        );
+    }
+    assert!(site.lines().contains(&"GET /robots.txt".to_owned()));
+}
+
 #[test]
 fn older_files_make_room_but_partial_ones_go_on() {
     let site = Site::new(|_, fields| digits(fields));

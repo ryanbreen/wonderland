@@ -315,6 +315,10 @@ pub(super) struct Target {
     /// What a file that does not stay has after its name.
     pub suffix: String,
     pub spare: bool,
+    /// Messages leave that out, unless there is a file with the name that is left.
+    pub brief: bool,
+    /// The name that they have then, once there is a file.
+    alias: Option<OsString>,
     /// The name that -A and -R judge, when it is not that of the file.
     pub judged: Option<OsString>,
     /// The file is the output of -O.
@@ -589,7 +593,10 @@ impl Target {
     pub fn shown(&self, opt: &Options) -> Name {
         match self.single {
             true => opt.shown(&[], &self.name),
-            false => opt.placed(&self.dirs, &self.whole()),
+            false => {
+                let name = self.alias.clone().unwrap_or_else(|| self.whole());
+                opt.placed(&self.dirs, &name)
+            }
         }
     }
     /// Take the name that a reply gives the file.
@@ -838,6 +845,7 @@ impl Target {
             match entry(&self.parent, &own).create_new(mode) {
                 Ok(file) => {
                     self.file = Some(file);
+                    self.alias = (self.brief && !self.exists()).then(|| self.name.clone());
                     self.name = own;
                     self.suffix.clear();
                     break;

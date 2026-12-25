@@ -3,6 +3,7 @@
 use super::client::{allows, answers, proven, request, Jury};
 use super::exchange::Secrets;
 use super::hello::*;
+use super::keylog::Diary;
 use super::*;
 use std::time::Instant;
 
@@ -247,6 +248,7 @@ impl Side for Settled {
 pub struct Client<'a> {
     host: &'a [u8],
     settings: Settings<'a>,
+    diary: Diary,
     jury: Jury<'a>,
     groups: Vec<u16>,
     secrets: Secrets,
@@ -299,7 +301,8 @@ impl<'a> Client<'a> {
             parameters: Some(parameters),
             ticket: None,
         };
-        let hello = offer.message(&secrets, &random()?)?;
+        let random = random()?;
+        let hello = offer.message(&secrets, &random)?;
         let flight = Flight {
             log: hello.clone(),
             ..Flight::default()
@@ -307,6 +310,7 @@ impl<'a> Client<'a> {
         let new = Self {
             host,
             jury: Jury::call(&settings, 0)?,
+            diary: Diary::new(&settings, &random),
             settings,
             groups,
             secrets,
@@ -363,6 +367,7 @@ impl<'a> Client<'a> {
         self.group = group;
         self.flight.log.extend(raw);
         let schedule = Schedule::new(suite, None, &shared, &self.flight.log);
+        self.diary.handshake(&schedule);
         events.push(pair(Level::Handshake, &schedule.client, &schedule.server));
         self.schedule = Some(schedule);
         self.step = Step::Extensions;
@@ -376,6 +381,7 @@ impl<'a> Client<'a> {
         ensure(ct_eq(&raw[4..], &schedule.server.finished(log)))?;
         log.extend(raw);
         let (tx, rx) = schedule.application(log);
+        self.diary.application(schedule, &tx, &rx, log);
         let requested = self.requested.take();
         let own = answers(log, requested, self.settings.identity, &schedule.client)?;
         let session = Session {

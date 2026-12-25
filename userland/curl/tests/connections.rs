@@ -30,6 +30,9 @@ fn curl(args: &[&str]) -> Output {
 
 /// Read one request, answer it, and return its lines.
 fn answer<S: Read + Write>(stream: S) -> Vec<String> {
+    reply(stream, "200 OK\r\nContent-Length: 3\r\n\r\nok\n")
+}
+fn reply<S: Read + Write>(stream: S, text: &str) -> Vec<String> {
     let mut stream = BufReader::new(stream);
     let mut lines = Vec::new();
     loop {
@@ -41,10 +44,8 @@ fn answer<S: Read + Write>(stream: S) -> Vec<String> {
         }
         lines.push(line);
     }
-    stream
-        .get_mut()
-        .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nok\n")
-        .unwrap();
+    let text = format!("HTTP/1.1 {text}");
+    stream.get_mut().write_all(text.as_bytes()).unwrap();
     lines
 }
 
@@ -163,10 +164,17 @@ fn a_file_goes_out_whole_when_the_reply_replaces_it() {
     let path = dir.join("photo");
     let name = path.to_str().unwrap();
     let form = format!("file=@{name}");
-    for args in [["-T", name], ["-F", &form]] {
+    // Before the first transfer, this way to the same file is not there yet.
+    let round = dir.join("new/../photo");
+    let round = round.to_str().unwrap();
+    for (args, to) in [
+        (["-T", name], round),
+        (["-T", name], name),
+        (["-F", &form], name),
+    ] {
         let (url, peer) = echo();
         std::fs::write(&path, &body).unwrap();
-        let own = ["--http2-prior-knowledge", "-o", name, &url];
+        let own = ["--http2-prior-knowledge", "--create-dirs", "-o", to, &url];
         let done = curl(&[&args[..], &own].concat());
         assert_eq!(done.status.code(), Some(0), "{done:?}");
         let back = std::fs::read(&path).unwrap();
@@ -177,7 +185,106 @@ fn a_file_goes_out_whole_when_the_reply_replaces_it() {
     }
     // Nothing else is there.
     std::fs::remove_file(&path).unwrap();
+    std::fs::remove_dir(dir.join("new")).unwrap();
     std::fs::remove_dir(&dir).unwrap();
+}
+
+/// A server that is too busy, and then says that nothing changed.
+#[test]
+fn a_file_stays_when_only_a_later_try_finds_it_current() {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let url = format!("http://{}/", listener.local_addr().unwrap());
+    let peer = thread::spawn(move || {
+        for text in [
+            "503 Busy\r\nConnection: close\r\nContent-Length: 5\r\n\r\nbusy\n",
+            "304 Same\r\n\r\n",
+        ] {
+            reply(listener.accept().unwrap().0, text);
+        }
+    });
+    let path = std::env::temp_dir().join(format!("curl-cache-{}", std::process::id()));
+    std::fs::write(&path, "kept\n").unwrap();
+    let name = path.to_str().unwrap();
+    let done = curl(&[
+        "--retry",
+        "1",
+        "--retry-delay",
+        "1",
+        "-z",
+        name,
+        "-o",
+        name,
+        &url,
+    ]);
+    assert_eq!(done.status.code(), Some(0), "{done:?}");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "kept\n");
+    std::fs::remove_file(&path).unwrap();
+    peer.join().unwrap();
+}
+
+/// The body of an error can take all the time that there was for another try.
+#[test]
+fn an_error_counts_when_the_time_for_another_try_is_over() {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let url = format!("http://{}/", listener.local_addr().unwrap());
+    let peer = thread::spawn(move || {
+        let mut stream = listener.accept().unwrap().0;
+        reply(&stream, "503 Busy\r\nContent-Length: 5\r\n\r\n");
+        thread::sleep(Duration::from_millis(1200));
+        stream.write_all(b"busy\n").unwrap();
+    });
+    let path = std::env::temp_dir().join(format!("curl-late-{}", std::process::id()));
+    std::fs::write(&path, "kept\n").unwrap();
+    let name = path.to_str().unwrap();
+    let retry = ["--fail-with-body", "--retry", "1", "--retry-max-time", "1"];
+    let done = curl(&[&retry[..], &["-z", name, "-o", name, &url]].concat());
+    assert_eq!(done.status.code(), Some(22), "{done:?}");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "kept\n");
+    std::fs::remove_file(&path).unwrap();
+    peer.join().unwrap();
+}
+
+/// The cookies and the Host of the command line go along when a redirect leads the same host
+/// to TLS.
+#[test]
+fn a_redirect_to_tls_takes_the_cookies_to_the_same_host_alone() {
+    for (host, tls, own) in [
+        ("127.0.0.1", true, true),
+        ("127.0.0.1", false, false),
+        ("localhost", true, false),
+    ] {
+        let next = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = next.local_addr().unwrap().port();
+        let first = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let url = format!("http://{}/", first.local_addr().unwrap());
+        let peer = thread::spawn(move || {
+            let scheme = if tls { "https" } else { "http" };
+            let place = format!("Location: {scheme}://{host}:{port}/");
+            let text = format!("302 Found\r\n{place}\r\nContent-Length: 0\r\n\r\n");
+            reply(first.accept().unwrap().0, &text);
+            let there = next.accept().unwrap().0;
+            match tls {
+                true => {
+                    let site = bu_tls::fixture::Site::default();
+                    answer(bu_tls::fixture::accept(there, &site).unwrap())
+                }
+                false => answer(there),
+            }
+        });
+        let known = format!("localhost:{port}:127.0.0.1");
+        let own_fields = ["-b", "a=1", "-H", "Host: site.test", "-u", "me:word"];
+        let more = ["-kL", "--resolve", &known, &url];
+        let done = curl(&[&own_fields[..], &more].concat());
+        assert_eq!(done.stdout, b"ok\n", "{done:?}");
+        let lines = peer.join().unwrap();
+        let has = |line: &str| lines.iter().any(|own| own == line);
+        assert_eq!(has("Cookie: a=1"), own, "{lines:?}");
+        assert_eq!(has("Host: site.test"), own, "{lines:?}");
+        assert!(
+            !lines.iter().any(|own| own.starts_with("Authorization")),
+            "{lines:?}"
+        );
+    }
 }
 
 /// A server can end a connection between two transfers, also after a last word.
@@ -748,6 +855,55 @@ fn taker(
         body
     });
     (url, &["-H", "Expect:"], peer, first)
+}
+
+/// SSLKEYLOGFILE gets the secrets of both kinds of connections, over TCP and QUIC.
+#[test]
+fn the_secrets_of_a_connection_go_to_a_file() {
+    use std::os::unix::fs::PermissionsExt;
+    let path = std::env::temp_dir().join(format!("curl-secrets-{}", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let secrets = |url: &str, args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_curl"))
+            .args(["-q", "-sSk", "-m", "10", "-d", "one", url])
+            .args(args)
+            .env("SSLKEYLOGFILE", &path)
+            .output()
+            .unwrap();
+        assert_eq!(out.stdout, b"ok\n", "{out:?}");
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+        let text = std::fs::read_to_string(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        let lines = text.lines().map(|line| line.split(' ').collect::<Vec<_>>());
+        let lines = lines.map(|words| {
+            assert_eq!((words.len(), words[1].len()), (3, 64), "{text}");
+            words[0].to_owned()
+        });
+        lines.collect::<Vec<_>>()
+    };
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let url = format!("https://{}/", listener.local_addr().unwrap());
+    let peer = thread::spawn(move || {
+        for _ in 0..2 {
+            let stream = listener.accept().unwrap().0;
+            let site = bu_tls::fixture::Site::default();
+            answer(bu_tls::fixture::accept(stream, &site).unwrap());
+        }
+    });
+    let modern = [
+        "CLIENT_HANDSHAKE_TRAFFIC_SECRET",
+        "SERVER_HANDSHAKE_TRAFFIC_SECRET",
+        "EXPORTER_SECRET",
+        "CLIENT_TRAFFIC_SECRET_0",
+        "SERVER_TRAFFIC_SECRET_0",
+    ];
+    assert_eq!(secrets(&url, &[]), modern);
+    assert_eq!(secrets(&url, &["--tls-max", "1.2"]), ["CLIENT_RANDOM"]);
+    peer.join().unwrap();
+    let (url, args, peer, _first) = taker(3);
+    assert_eq!(secrets(&url, args), modern);
+    peer.join().unwrap();
 }
 
 /// A mail server that tells of the first part of a mail, and gives all of it.

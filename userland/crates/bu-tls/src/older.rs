@@ -2,6 +2,7 @@
 //! (RFC 7627).
 use super::client::Jury;
 use super::hello::{chosen, schemes, Reply};
+use super::keylog::Diary;
 use super::premaster::Theirs;
 use super::*;
 use std::time::{Duration, Instant};
@@ -103,6 +104,7 @@ pub(super) fn handshake(
     if let Some(kept) = kept {
         // RFC 7627 section 5.3: both connections or neither.
         ensure(kept.suite == suite && kept.extended == extended)?;
+        Diary::new(settings, random).add("CLIENT_RANDOM", &kept.secret);
         let randoms = [reply.random, random].concat();
         let (tx, rx) = Traffic::older(suite, &kept.secret, &randoms, outside);
         let (mut tx, mut rx) = (hs.keys(tx), hs.keys(rx));
@@ -230,6 +232,7 @@ pub(super) fn handshake(
     let bits = suite.bits;
     let log = extended.then_some(&hs.log[..]);
     let master = master(bits, &shared, log, random, reply.random);
+    Diary::new(settings, random).add("CLIENT_RANDOM", &master);
     if let Some((own, scheme)) = signer {
         let signature = own.sign(scheme, &hs.log)?;
         let verify = message(15, &extension(scheme, &signature));

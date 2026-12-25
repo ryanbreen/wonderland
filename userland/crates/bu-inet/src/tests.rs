@@ -129,8 +129,10 @@ fn a_family_leaves_only_its_own_addresses() {
     assert_eq!(found("127.0.0.1", Family::V6), other);
     assert_eq!(found("::1", Family::V4), other);
     assert_eq!(found("::1", Family::First4), ["[::1]:1"]);
-    // The hosts file has this one.
+    // The hosts file has this one, often with IPv4 on the first line.
     assert_eq!(found("localhost", Family::V4), ["127.0.0.1:1"]);
+    let both = found("localhost", Family::Any);
+    assert!(both.len() == 1 || both[0] == "[::1]:1", "{both:?}");
 }
 
 #[test]

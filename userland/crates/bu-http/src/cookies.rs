@@ -1,8 +1,8 @@
 //! Cookies (RFC 6265), and the tab-separated file that curl, wget, and
-//! browsers exchange them in. There is no public suffix list. A Domain
-//! attribute needs an inner dot, and cannot be a suffix such as co.uk.
+//! browsers exchange them in. A Domain attribute needs an inner dot, and cannot
+//! be a suffix that unrelated sites share, such as co.uk.
 use crate::{
-    date,
+    date, suffixes,
     url::{split, Scheme, Url},
     Response,
 };
@@ -62,15 +62,9 @@ fn below(host: &[u8], domain: &[u8]) -> bool {
             .strip_suffix(domain)
             .is_some_and(|rest| rest.ends_with(b"."))
 }
-/// Whether unrelated sites are likely to share this domain, as they do co.uk
-/// and com.au, or com alone. RFC 6265 section 5.3 calls it a public suffix.
+/// Whether unrelated sites share this domain. RFC 6265 section 5.3 calls it a public suffix.
 fn shared(domain: &[u8]) -> bool {
-    const COMMON: [&[u8]; 15] = [
-        b"ac", b"co", b"com", b"edu", b"go", b"gob", b"gov", b"ltd", b"me", b"mil", b"ne", b"net",
-        b"or", b"org", b"plc",
-    ];
-    let (second, top) = split(domain, b'.');
-    top.len() == 2 && COMMON.contains(&second) || top.is_empty() && !local(domain)
+    !local(domain) && suffixes::shared(domain)
 }
 /// RFC 6265 section 5.1.4.
 fn covers(scope: &[u8], path: &[u8]) -> bool {
@@ -324,18 +318,20 @@ impl Jar {
     }
     /// The Cookie field for a request, or None when no cookie applies.
     pub fn field(&self, url: &Url, now: i64) -> Option<Vec<u8>> {
+        let curl = self.dialect == Dialect::Curl;
         let mut sent: Vec<&Cookie> = self
             .cookies
             .iter()
             .rev()
             .filter(|c| c.live(now) && c.applies(url))
+            // Wget sends a Secure one over HTTPS only.
+            .filter(|c| curl || !c.secure || url.scheme == Scheme::Https)
             .collect();
         // The longest path first, as RFC 6265 section 5.4 asks. The order
         // within a path is each reference's own.
-        if self.dialect == Dialect::Wget {
+        if !curl {
             sent.sort_by(|a, b| a.name.cmp(&b.name));
         }
-        let curl = self.dialect == Dialect::Curl;
         sent.sort_by_key(|c| {
             std::cmp::Reverse((
                 c.path.len(),
@@ -477,6 +473,8 @@ mod tests {
         // Loopback traffic stays on the machine.
         let own = jar("http://localhost/", &fields, Dialect::Curl);
         assert_eq!(sent(&own, "http://localhost/"), "b=2; a=1");
+        let own = jar("http://localhost/", &fields, Dialect::Wget);
+        assert_eq!(sent(&own, "http://localhost/"), "b=2");
     }
 
     #[test]

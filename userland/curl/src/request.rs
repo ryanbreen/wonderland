@@ -100,6 +100,8 @@ pub(crate) struct Ask<'a> {
     /// Whether this server gets the login, the cookies, and the Host that the
     /// options give: the first one does, and others with --location-trusted.
     pub(crate) trusted: bool,
+    /// The same host, now over TLS, which gets the cookies and the Host too.
+    pub(crate) near: bool,
     /// The proxy that gets the whole request, which it does for http.
     pub(crate) proxy: Option<&'a route::Proxy>,
     /// A proxy passes this on without reading it, as it does for https.
@@ -149,11 +151,12 @@ pub(crate) fn host(url: &Url) -> &[u8] {
 }
 
 /// Whether a server gets this field of -H. The name is in small letters.
-pub(crate) fn goes(name: &[u8], trusted: bool, tunneled: bool) -> bool {
+pub(crate) fn goes(name: &[u8], (trusted, near): (bool, bool), tunneled: bool) -> bool {
     match name {
+        b"host" => trusted || near,
         // This is a secret of the proxy, and the server would get it.
         b"proxy-authorization" => trusted && !tunneled,
-        b"authorization" | b"cookie" | b"host" => trusted,
+        b"authorization" | b"cookie" => trusted,
         _ => true,
     }
 }
@@ -214,7 +217,9 @@ pub(crate) fn build(opts: &Options, ask: &Ask) -> Result<(Vec<u8>, bool)> {
         if !bu_http::token(&name) || value.iter().any(|b| b.is_ascii_control() && *b != 9) {
             return Err(BAD);
         }
-        if ask.withheld && name == b"content-length" || !goes(&name, ask.trusted, ask.tunneled) {
+        if ask.withheld && name == b"content-length"
+            || !goes(&name, (ask.trusted, ask.near), ask.tunneled)
+        {
             continue;
         }
         // A server refuses a request with two of these (RFC 9112 section 3.2).
@@ -374,7 +379,7 @@ pub(crate) fn build(opts: &Options, ask: &Ask) -> Result<(Vec<u8>, bool)> {
     if replaced && !cookies.is_empty() {
         field(&mut buf, b"Cookie", &std::mem::take(&mut cookies))?
     }
-    if ask.trusted && ask.socket.is_none() && web {
+    if (ask.trusted || ask.near) && ask.socket.is_none() && web {
         let own: Vec<_> = opts.all("cookie").filter(|c| c.contains(&b'=')).collect();
         if !own.is_empty() {
             if !cookies.is_empty() {
@@ -461,6 +466,7 @@ fn a_tunnel_keeps_the_secret_of_the_proxy() {
         let ask = Ask {
             url: &url,
             trusted: true,
+            near: true,
             proxy: None,
             tunneled,
             used: None,

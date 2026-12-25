@@ -437,6 +437,78 @@ fn a_secret_header_stays_with_its_server() {
 }
 
 #[test]
+fn a_secret_header_goes_to_the_same_host_over_tls() {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let to = format!("Location: https://{}/\r\n", listener.local_addr().unwrap());
+    let peer = std::thread::spawn(move || {
+        let stream = listener.accept().unwrap().0;
+        let own = bu_tls::fixture::Site::default();
+        let mut stream = BufReader::new(bu_tls::fixture::accept(stream, &own).unwrap());
+        let mut fields = String::new();
+        while stream.read_line(&mut fields).unwrap() > 2 {}
+        stream.get_mut().write_all(html("ok").as_bytes()).unwrap();
+        fields
+    });
+    let site = Site::new(move |_, _| status("302 Found", &to));
+    let out = format!("secure-{}", std::process::id());
+    let url = format!("http://{}/", site.origin);
+    let header = "--header=Authorization: Bearer word";
+    let args = [
+        "-q",
+        "--no-check-certificate",
+        "--no-hsts",
+        "-O",
+        &out,
+        header,
+        &url,
+    ];
+    assert_eq!(wget(&args), 0);
+    std::fs::remove_file(out).unwrap();
+    let fields = peer.join().unwrap();
+    assert!(
+        fields.contains("Authorization: Bearer word\r\n"),
+        "{fields}"
+    );
+}
+
+/// The page of an error is not the file that the server tells the time of. A check keeps the
+/// name of the rules, unless a file of the user has it.
+#[test]
+fn the_time_of_an_error_and_the_name_of_the_rules() {
+    let site = Site::new(|line, _| {
+        let old = "Last-Modified: Tue, 14 Nov 2023 22:13:20 GMT\r\n";
+        match line {
+            "GET /" | "HEAD /" => html("<a href=gone>1</a>"),
+            "GET /robots.txt" => status("200 OK", ""),
+            _ => status("404 Not Found", old),
+        }
+    });
+    let url = format!("http://{}/", site.origin);
+    let start = std::time::SystemTime::now() - Duration::from_secs(60);
+    assert_eq!(
+        wget(&["-qx", "--content-on-error", &format!("{url}gone")]),
+        8
+    );
+    let file = std::fs::metadata(site.dir().join("gone")).unwrap();
+    assert!(file.modified().unwrap() > start);
+    let log = format!("rules-{}", std::process::id());
+    let told = |name: &str| {
+        let args = ["-nv", "-r", "--spider", "-o", &log, &url];
+        let (mut opt, urls) = Options::parse(args.iter().map(OsString::from)).unwrap();
+        opt.open_log().unwrap();
+        Job::new(&opt).run(urls).unwrap();
+        let text = std::fs::read_to_string(&log).unwrap();
+        std::fs::remove_file(&log).unwrap();
+        let name = format!("-> \"{}/{name}\"", site.origin);
+        assert!(text.contains(&name), "{text}");
+    };
+    told("robots.txt");
+    std::fs::write(site.dir().join("robots.txt"), "mine").unwrap();
+    told("robots.txt.tmp");
+    assert_eq!(site.read("robots.txt"), "mine");
+}
+
+#[test]
 fn another_try_continues_or_starts_over() {
     // The first reply ends early.
     for (args, second) in [(&["-qt2"][..], "-"), (&["-qct2"], "Range: bytes=3-")] {

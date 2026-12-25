@@ -1,0 +1,3 @@
+GET http://example.test:0/page HTTP/1.1
+Host: example.test:0
+
