@@ -10,7 +10,9 @@ use crate::{
 use bu_inet::{lookup_reason, Family};
 use bu_sys::{
     signal::{kill, sigaction, Sigaction, SIGINT, SIGQUIT, SIGTSTP},
-    socket::{create, send_urgent, set, set_bytes, set_local, set_remote, Kind, Setting},
+    socket::{
+        ahead_of_urgent, create, send_urgent, set, set_bytes, set_local, set_remote, Kind, Setting,
+    },
 };
 use std::{
     io::{self, Read, Write},
@@ -246,10 +248,10 @@ impl Client {
                 .set_write_timeout(Some(Duration::from_secs(1)))?;
         }
         while !session.out.is_empty() {
-            // The mark is two bytes, and only the last one hurries.
-            let next = session.urgent.first().copied();
-            let sent = match next.map(|end| end - 2) {
-                Some(0) => send_urgent(link.stream.as_fd(), &session.out[..2]).map(|()| 2),
+            // The mark is two bytes. The first one goes as urgent, so that the urgent pointer
+            // of TCP names the second one, the last byte that hurries (RFC 1122, 4.2.2.4).
+            let sent = match session.urgent.first().copied() {
+                Some(0) => send_urgent(link.stream.as_fd(), &session.out[..1]).map(|()| 1),
                 limit => (&link.stream).write(&session.out[..limit.unwrap_or(session.out.len())]),
             };
             let count = match sent {
@@ -265,8 +267,8 @@ impl Client {
                 Err(e) => return Err(e),
             };
             let gone: Vec<_> = session.out.drain(..count).collect();
-            session.urgent.retain(|&end| end > count);
-            session.urgent.iter_mut().for_each(|end| *end -= count);
+            session.urgent.retain(|&start| start >= count);
+            session.urgent.iter_mut().for_each(|start| *start -= count);
             if session.trace.network {
                 session.trace.dump('>', &gone)?;
             }
@@ -389,6 +391,8 @@ impl Client {
         let Some(link) = &mut self.link else {
             return Ok(Some(End::Lost));
         };
+        // A server that hurries a mark says that no text ahead of it matters (RFC 854).
+        let stale = ahead_of_urgent(link.stream.as_fd())?;
         let count = match link.stream.read(bytes) {
             Err(e)
                 if matches!(
@@ -405,7 +409,10 @@ impl Client {
         if self.session.trace.network {
             self.session.trace.dump('<', &bytes[..count])?;
         }
-        let text = self.session.receive(&bytes[..count])?;
+        let mut text = self.session.receive(&bytes[..count])?;
+        if stale {
+            text.clear();
+        }
         // The echo goes off before a question for a password shows.
         if !self.settle() {
             return Ok(Some(End::Lost));

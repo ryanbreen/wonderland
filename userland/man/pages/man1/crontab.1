@@ -17,7 +17,7 @@ Use five fields for minute, hour, day of month, month, and day of week, then a s
 .PP
 NAME = value sets a variable for the lines that follow. Matching quotes around the name or the value are removed.
 .PP
-Set CRON_TZ for subsequent schedules and MAILTO for output delivery. An empty MAILTO disables mail.
+Set CRON_TZ for subsequent schedules and MAILTO for output delivery. An empty MAILTO disables mail. An address in MAILTO or MAILFROM starts with a letter or a digit, and has only those and @!:%+\-._,/= after it. A table with another one is refused.
 .PP
 Tables are kept in /var/spool/cron/crontabs, one file for each account. A private directory selected with \-c uses the file crontab and permanently drops installed privileges.
 .PP

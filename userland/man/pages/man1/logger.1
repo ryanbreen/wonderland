@@ -44,14 +44,16 @@ then writes empty messages without an end.
 Write each message to standard error too, as it is sent.
 .TP
 .B \-\-no\-act
-Do everything but send the messages.
+Do everything but send the messages. The log must be there all the same, unless
+\-\-socket\-errors=off is given.
 .TP
 .B \-u, \-\-socket SOCKET
 Write to this socket. Datagrams are tried first, and then a stream.
 .TP
 .B \-\-socket\-errors on|off|auto
 Choose whether a socket that cannot be opened is an error. With auto, as by default, it is
-one on a system that runs systemd.
+one with \-s or \-\-no\-act, and on a system that runs systemd. Otherwise the messages are
+lost without a word.
 .TP
 .B \-n, \-\-server HOST
 Send to the log server on HOST, with UDP (RFC 5426), or with TCP if UDP cannot be used.
@@ -79,6 +81,8 @@ Use the older form, with the time and the name of this host without its domain.
 Use the form of RFC 5424. LIST has commas between its words: notime leaves the time out,
 nohost the name of the host, and notq what is known of the clock. A word that is none of
 these is named on standard error and left out.
+What is known of the clock is whether a time server sets it, and then by how many microseconds
+it can be wrong.
 .TP
 .B \-\-msgid ID
 Set the message ID. It has no space.
@@ -106,8 +110,7 @@ is 1 at the end. The original loses one message each time, and ends with 0. With
 .PP
 Without a journal, \-\-journald is an error. The original ends with 0 and drops the entry.
 .SH LIMITS
-The clock's quality tells whether the clock is set from a time server, but not by how much
-it can be wrong. An entry for the journal must fit into one datagram, which is about 200 KiB
+An entry for the journal must fit into one datagram, which is about 200 KiB
 on Linux. A longer one is refused.
 .SH HOSTS
 macOS has no logging socket for this use. Without \-u and \-n, logger hands the message

@@ -20,7 +20,7 @@ A locked date file keeps concurrent invocations from running the same job.
 The completion date counts even if the command exits with an error.
 .PP
 Commands run in the root folder. Their output is mailed through /usr/sbin/sendmail to MAILTO, or to the caller.
-An empty MAILTO discards it.
+An empty MAILTO discards it. An address that starts with a hyphen gets no mail, because sendmail would take it for an option.
 Progress goes to the system log and, with \-d, to standard error.
 .SH OPTIONS
 .TP

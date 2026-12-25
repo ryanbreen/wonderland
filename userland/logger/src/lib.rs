@@ -4,6 +4,7 @@
 mod journal;
 mod target;
 use bu_opt::{Arg, Parsed, Spec};
+use bu_sys::klog::{adjtimex, Timex};
 use std::{
     ffi::{OsStr, OsString},
     fs::File,
@@ -274,10 +275,9 @@ impl Logger<'_> {
         let own = self.data.iter().any(|(id, _)| *id == b"timeQuality");
         let mut data = Vec::new();
         if time && quality && !own {
-            // STA_UNSYNC of adjtimex(2).
-            let clock = bu_sys::klog::adjust(bu_sys::klog::Request::Read);
-            let synced = u8::from(clock.is_ok_and(|state| state.status & 0x40 == 0));
-            data = format!("[timeQuality tzKnown=\"1\" isSynced=\"{synced}\"]").into_bytes();
+            let mut clock = Timex::default();
+            let known = adjtimex(&mut clock).is_ok();
+            data = clock_quality(known.then_some(clock)).into_bytes();
         }
         for (id, parameters) in self.data.iter().filter(|(_, p)| !p.is_empty()) {
             data.push(b'[');
@@ -550,13 +550,18 @@ fn run(p: &Parsed<'_>) -> io::Result<u8> {
         let text = [b"tag '", tag.as_bytes(), b"' is too long"].concat();
         return Err(exact(text));
     }
+    let file = file.map(open).transpose()?;
     let place = match (host, path) {
         (Some(host), _) => Place::Server(host, port),
         (None, Some(path)) => Place::Socket(path),
         (None, None) => target::usual(),
     };
-    let strict = errors.unwrap_or_else(|| Path::new("/run/systemd/system").is_dir());
-    let target = Target::new(place, kind, strict, counted)?;
+    // Whoever watches the messages, or only tries them, is told that there is no log.
+    let watched = stderr || !act;
+    let strict = errors.unwrap_or_else(|| watched || Path::new("/run/systemd/system").is_dir());
+    let mut target = Target::new(place, kind, strict, counted)?;
+    // Once the log was there, only --socket-errors=on ends the program at a lost message.
+    target.strict = errors == Some(true);
     let limit = usize::try_from(limit).unwrap_or(usize::MAX - 8);
     let mut logger = Logger {
         priority,
@@ -570,7 +575,6 @@ fn run(p: &Parsed<'_>) -> io::Result<u8> {
         stderr,
         target: act.then_some(target),
     };
-    let file = file.map(open).transpose()?;
     if !p.operands.is_empty() {
         if file.is_some() {
             let text = "--file <file> and <message> are mutually exclusive; file is ignored";
@@ -585,9 +589,37 @@ fn run(p: &Parsed<'_>) -> io::Result<u8> {
     Ok(u8::from(logger.target.is_some_and(|target| target.lost)))
 }
 
+/// What RFC 5424, section 7.1, tells of the clock: how many microseconds it can be wrong,
+/// if a time server disciplines it. Breenix does not say by how much, and has 0 there.
+fn clock_quality(clock: Option<Timex>) -> String {
+    let synced = clock.filter(|clock| clock.status & Timex::UNSYNCHRONIZED == 0);
+    let accuracy = match synced.map(|clock| clock.max_error) {
+        Some(error @ 1..) => format!(" syncAccuracy=\"{error}\""),
+        _ => String::new(),
+    };
+    let synced = u8::from(synced.is_some());
+    format!("[timeQuality tzKnown=\"1\" isSynced=\"{synced}\"{accuracy}]")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// As logger 2.41 writes it for the same answers of the kernel.
+    #[test]
+    fn the_clock_says_how_wrong_it_can_be() {
+        let clock = |status, max_error| {
+            clock_quality(Some(Timex {
+                status,
+                max_error,
+                ..Default::default()
+            }))
+        };
+        let start = "[timeQuality tzKnown=\"1\" isSynced=";
+        assert_eq!(clock(1, 777), format!("{start}\"1\" syncAccuracy=\"777\"]"));
+        assert_eq!(clock(0x41, 777), format!("{start}\"0\"]"));
+        assert_eq!(clock_quality(None), format!("{start}\"0\"]"));
+    }
 
     #[test]
     fn structured_data() {

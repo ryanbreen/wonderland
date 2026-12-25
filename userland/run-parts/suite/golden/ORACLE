@@ -11,3 +11,5 @@ test-list	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f583
 last-status	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 run-parts	debianutils 5.23.2
 report-failures	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 run-parts	debianutils 5.23.2
 signal-last	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 run-parts	debianutils 5.23.2
+standard-names	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 run-parts	debianutils 5.23.2
+explained	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 run-parts	debianutils 5.23.2

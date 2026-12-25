@@ -1036,6 +1036,7 @@ dependencies = [
 name = "bu-cron"
 version = "0.1.0"
 dependencies = [
+ "bu-acl",
  "bu-diag",
  "bu-flate",
  "bu-sys",
@@ -6800,10 +6801,13 @@ name = "tftpd"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
+ "bu-inet",
  "bu-opt",
+ "bu-regex",
  "bu-sys",
  "bu-syslog",
  "bu-tftp",
+ "bu-time",
 ]
 
 [[package]]
