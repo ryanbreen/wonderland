@@ -1137,6 +1137,10 @@ impl Vm {
                         continue;
                     }
                     let v = self.scalar(v, || Place::Global(i as usize))?;
+                    if matches!(v, Blank) && !self.lint {
+                        // Reading it makes it a scalar. Lint tells of each time that it is read.
+                        self.globals[i as usize] = Blank;
+                    }
                     self.stack.push(v);
                 }
                 Op::Special(i) => {
@@ -1150,6 +1154,9 @@ impl Vm {
                         continue;
                     }
                     let v = self.scalar(&self.stack[at], || Place::Local(at))?;
+                    if matches!(v, Blank) && !self.lint {
+                        self.stack[at] = Blank;
+                    }
                     self.stack.push(v);
                 }
                 Op::GlobalAny(NF) => {

@@ -9,6 +9,7 @@
 mod attributes;
 mod backup;
 mod failure;
+mod source;
 mod target;
 mod tree;
 pub use backup::Backup;
@@ -96,10 +97,13 @@ pub enum Action {
     Copy,
     Rename,
     Exchange,
+    /// The copy of a move to another file system, and a directory of one.
     CrossDevice,
+    CrossDirectory,
     Parent,
     /// The old destination went away first, or the source of a move last.
     Removed,
+    RemovedDirectory,
     /// How the data were copied, for --debug.
     Method {
         zeros: bool,
@@ -988,11 +992,10 @@ impl Engine {
         }
         if remove_source {
             if m.is_dir() {
-                fs::remove_dir_all(src)
-            } else {
-                fs::remove_file(src)
+                // This and the copy have told of each name in it.
+                return self.remove_tree(src, m).map(|()| Outcome::Done { backup });
             }
-            .map_err(cannot("remove", src))?
+            fs::remove_file(src).map_err(cannot("remove", src))?
         }
         if links && (!out.is_symlink() || m.is_symlink()) {
             self.links.insert(id(m), (dst.to_owned(), id(&out)));
@@ -1000,9 +1003,9 @@ impl Engine {
         if let Some(report) = self.options.report {
             report(
                 src,
-                dst,
+                &self.name(dst),
                 backup.as_deref(),
-                if remove_source {
+                if remove_source || self.stage.is_some() {
                     Action::CrossDevice
                 } else if self.options.exchange {
                     Action::Exchange

@@ -320,10 +320,8 @@ impl<W: Write> Run<'_, W> {
         }
         match o.dirs {
             Dirs::Skip => return Ok(()),
-            Dirs::Read => {
-                self.error(file, io::Error::from_raw_os_error(21));
-                return Ok(());
-            }
+            // The read fails. A name for -L or a count of 0 is written all the same.
+            Dirs::Read => return self.scan(file, file, show, 0),
             Dirs::Recurse => {}
         }
         let tree = Tree {

@@ -15,6 +15,7 @@ use std::{
     os::unix::{
         ffi::OsStrExt,
         fs::{MetadataExt, OpenOptionsExt},
+        process::CommandExt,
     },
     path::Path,
     process::{Command, Stdio},
@@ -254,9 +255,13 @@ impl Editor {
         }
         while let Some((&c, tail)) = rest.split_first() {
             rest = tail;
-            if c == b'\\' && tail.starts_with(b"%") {
+            if c == b'\\' && !tail.is_empty() {
+                // Measured: a backslash goes away in front of a % alone.
+                if tail[0] != b'%' {
+                    text.push(c);
+                }
+                text.push(tail[0]);
                 rest = &tail[1..];
-                text.push(b'%')
             } else if c == b'%' {
                 self.checked(&self.name)?;
                 // A name that the shell would split or act on is quoted as one
@@ -298,7 +303,8 @@ impl Editor {
         out.flush().map_err(|_| WRITE)?;
         self.last_shell = text;
         let mut command = Command::new("/bin/sh");
-        command.arg("-c").arg(OsStr::from_bytes(&self.last_shell));
+        command.arg0("sh").arg("-c");
+        command.arg(OsStr::from_bytes(&self.last_shell));
         Ok(command)
     }
     // POSIX ex Escape. Only user-entered shell text is program source.
@@ -578,6 +584,9 @@ impl Editor {
     }
     pub(crate) fn load(&mut self, name: &[u8], data: &[u8], format: Format) {
         self.toggle = false;
+        // Measured: after e in the command list of ed's g nothing can be undone.
+        (self.side, self.started) = (None, None);
+        self.cut = !self.options.ex && self.in_global;
         self.loaded = true;
         self.buffer.load(
             data,
