@@ -7,7 +7,7 @@ use std::{
 
 pub(super) struct Exec {
     words: Vec<OsString>,
-    local: bool,
+    pub(super) local: bool,
     ask: bool,
     batch: bool,
     dir: Option<Rc<File>>,
@@ -128,6 +128,7 @@ impl Exec {
             }
             self.bytes += name.len() + 1;
             self.pending.push(name);
+            s.waiting |= self.local;
             return Ok(true);
         }
         if self.ask {

@@ -55,12 +55,14 @@ access or status changes.
 Write names with newline or NUL, format fields such as %p and %s, or give a
 long listing. %Z reports missing label data. After an action that removes the
 file, \-ls and each field that needs more than its path and kind, such as %s,
-give an error and no part of the record, as in the original. So write those
-before \-delete.
+give an error and no part of the record, as in the original, unless an earlier test
+such as \-size has read the details of the file or it is a starting point. So write those
+before \-delete. %l of a link that is gone is always an error.
 .TP
 .B \-exec, \-execdir, \-ok, \-okdir
 Substitute {} in a command ending with a quoted semicolon. End -exec with
-{} + to batch names. The dir forms run locally and the ok forms ask first. The
+{} + to batch names. The dir forms run locally and the ok forms ask first. A batch of
+\-execdir runs before the search goes to another level or starting point. The
 dir forms refuse a PATH that is empty or has an entry that is not absolute.
 .TP
 .B \-prune, \-depth, \-delete, \-quit
@@ -116,6 +118,8 @@ or a locale that is not installed, they are in English.
 .BR locale (1)
 says where the files of a locale are.
 .SH LIMITS
+%i of a file that is gone is an error. The original takes the number from the folder.
+.PP
 An age is a decimal number. The original also reads one with an exponent, in
 hexadecimal, or as inf.
 .PP

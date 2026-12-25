@@ -88,6 +88,10 @@ struct State<'a> {
     matched: usize,
     /// The type of the file system on each device so far.
     kinds: HashMap<u64, OsString>,
+    /// Whether an -execdir with + has names that wait for its command.
+    waiting: bool,
+    /// The widths of the columns of -ls, which grow with what they held.
+    widths: output::Widths,
 }
 impl State<'_> {
     fn origin(&self) -> io::Result<&File> {
@@ -189,28 +193,23 @@ impl Entry<'_> {
             Err(_) => '?',
         }
     }
-    fn link(&self) -> OsString {
-        if self.kind == SYMLINK {
-            fs::read_link(self.leaf)
-                .unwrap_or_default()
-                .into_os_string()
-        } else {
-            OsString::new()
+    /// Where a symbolic link leads, and nothing for another file.
+    fn link(&self) -> io::Result<OsString> {
+        match self.kind {
+            SYMLINK => fs::read_link(self.leaf).map(PathBuf::into_os_string),
+            _ => Ok(OsString::new()),
         }
     }
+    /// The type of the file system that has the file, or that had it if it is gone.
     fn filesystem(&self) -> OsString {
-        let base = if self.kind == SYMLINK {
-            Path::new(".")
+        let folder = Path::new(".");
+        let path = if self.kind == SYMLINK || self.leaf.as_os_str().is_empty() {
+            folder
         } else {
             self.leaf
         };
-        let path = if base.as_os_str().is_empty() {
-            Path::new(".")
-        } else {
-            base
-        };
         #[cfg(any(target_os = "macos", target_os = "freebsd", target_os = "linux"))]
-        if let Ok(status) = bu_sys::statfs(path) {
+        if let Ok(status) = bu_sys::statfs(path).or_else(|_| bu_sys::statfs(folder)) {
             if let Some(kind) = status.type_name() {
                 return kind.to_owned();
             }
@@ -343,7 +342,7 @@ impl Expr {
                     "name" => e.name(),
                     "lname" if e.kind != SYMLINK => return Ok(false),
                     "lname" => {
-                        link = e.link();
+                        link = e.link()?;
                         &link
                     }
                     _ => e.path.as_os_str(),
@@ -359,6 +358,7 @@ impl Expr {
             }
             Self::Type(other, types) => {
                 let k = if *other {
+                    e.meta()?;
                     match e.kind(!e.follow) {
                         'N' | 'L' => 'l',
                         k => k,
@@ -495,16 +495,18 @@ impl Expr {
             Self::Exec(cmd) => cmd.run(e, s)?,
         })
     }
-    fn finish(&mut self, s: &mut State) -> io::Result<()> {
+    /// Run the commands of + for the names that they have, only those of -execdir if
+    /// the search goes on.
+    fn finish(&mut self, s: &mut State, is_end: bool) -> io::Result<()> {
         match self {
             Self::And(xs) | Self::Or(xs) | Self::Comma(xs) => {
                 for x in xs {
-                    x.finish(s)?
+                    x.finish(s, is_end)?
                 }
             }
-            Self::Not(x) => x.finish(s)?,
-            Self::Exec(cmd) => cmd.flush(s)?,
-            Self::Output(o) => o.flush()?,
+            Self::Not(x) => x.finish(s, is_end)?,
+            Self::Exec(cmd) if is_end || cmd.local => cmd.flush(s)?,
+            Self::Output(o) if is_end => o.flush()?,
             _ => (),
         }
         Ok(())
@@ -648,6 +650,8 @@ fn search(plan: &Plan, expr: &mut Expr, out: &mut dyn Write) -> io::Result<bool>
         tested: 0,
         matched: 0,
         kinds: HashMap::new(),
+        waiting: false,
+        widths: output::Widths::default(),
         quit: false,
     };
     let terminal = bu_sys::isatty_fd(1);
@@ -727,6 +731,7 @@ fn search(plan: &Plan, expr: &mut Expr, out: &mut dyn Write) -> io::Result<bool>
         let mut frames: Vec<Frame> = Vec::new();
         let mut ancestors = HashSet::new();
         let mut device = None;
+        let mut level = 0;
         while let Some(step) = stack.pop() {
             // Restore the exact directory spelling before a sibling or a
             // postorder visit. PathBuf::pop normalizes trailing /. and //.
@@ -864,6 +869,13 @@ fn search(plan: &Plan, expr: &mut Expr, out: &mut dyn Write) -> io::Result<bool>
                     leaf: &v.leaf,
                     identity,
                 };
+                // An -execdir with + runs before the search goes to another level.
+                if v.depth == 0 || v.depth != level {
+                    level = v.depth;
+                    if std::mem::take(&mut s.waiting) {
+                        expr.finish(&mut s, false)?;
+                    }
+                }
                 s.prune = false;
                 if v.depth >= plan.min && !(descend && plan.depth) {
                     s.tested += 1;
@@ -930,7 +942,7 @@ fn search(plan: &Plan, expr: &mut Expr, out: &mut dyn Write) -> io::Result<bool>
     if plan.trace("rates") {
         eprintln!("rates: expression matched {} of {}", s.matched, s.tested);
     }
-    expr.finish(&mut s)?;
+    expr.finish(&mut s, true)?;
     Ok(!s.failed)
 }
 

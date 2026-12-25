@@ -113,3 +113,7 @@ no-part-of-a-record	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9
 no-part-of-a-lost-record	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 find	findutils 4.10.0-3
 range-places	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 find	findutils 4.10.0-3
 range-reversed	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 find	findutils 4.10.0-3
+execdir-batches	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 find	findutils 4.10.0-3
+gone-link	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 find	findutils 4.10.0-3
+gone-file	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 find	findutils 4.10.0-3
+gone-xtype	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 find	findutils 4.10.0-3
