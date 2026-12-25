@@ -1701,7 +1701,10 @@ pub fn read(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         off |= lflag::ICANON;
     }
     if silent {
-        off |= lflag::ECHO | lflag::ECHOK;
+        off |= lflag::ECHO;
+        if shell.bash {
+            off |= lflag::ECHOK;
+        }
     }
     let result = if edits && terminal {
         let prompt = prompt.unwrap_or_default();

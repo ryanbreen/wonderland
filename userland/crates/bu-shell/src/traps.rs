@@ -570,7 +570,8 @@ impl Shell {
         // One that does not fit on the stack waits for an outer command.
         while !self.deep() {
             // The signal can come before the child can be waited for.
-            let ended = self.jobs.ends > 0
+            let ended = self.bash
+                && self.jobs.ends > 0
                 && !self.traps.busy.contains(&SIGCHLD)
                 && self.traps.actions.contains_key(&SIGCHLD);
             let Some(number) = self.traps.take().or(ended.then_some(SIGCHLD)) else {
