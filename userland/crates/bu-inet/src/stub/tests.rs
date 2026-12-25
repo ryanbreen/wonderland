@@ -98,6 +98,7 @@ fn usual(name: &str, kind: u16, stream: bool) -> Option<Said> {
         ("silent", _) | ("half", AAAA) => return None,
         ("half", _) => own("half.test"),
         ("broken", _) | ("four", AAAA) => (2, vec![]),
+        ("unread", _) => (1, vec![]),
         ("four", _) => own("four.test"),
         ("bare", _) => (0, vec![]),
         ("short", _) if !stream => (0x200, vec![]),
@@ -145,11 +146,17 @@ fn a_lookup_ends_when_no_server_can_tell() {
     );
     assert_eq!(peer.asked(), ["none.test 1", "none.test 28"]);
     assert_eq!(
+        reason("unread.test", &rules(&[peer.address], "")),
+        "Name or service not known"
+    );
+    assert_eq!(peer.asked().len(), 2);
+    assert_eq!(
         reason("bare.test", &rules(&[peer.address], "")),
         "No address associated with hostname"
     );
     // Another server can have what the first does not say.
-    for first in [gone, Peer::new(|_, _, _| Some((5, vec![]))).address] {
+    let says = |code| Peer::new(move |_, _, _| Some((code, vec![]))).address;
+    for first in [gone, says(5), says(1)] {
         let (_, found) = find(b"alias.test", &rules(&[first, peer.address], "")).unwrap();
         assert_eq!(found, [IpAddr::from(FOUR)]);
     }
@@ -191,6 +198,10 @@ fn the_search_list_goes_by_the_dots() {
     assert_eq!(asked("n.x", ""), "n.x,n.x.a.test,n.x.b.test");
     assert_eq!(asked("n.x", "ndots:2"), "n.x.a.test,n.x.b.test,n.x");
     assert_eq!(asked("n.", ""), "n");
+    let root = "ndots:2\nsearch . a.test";
+    assert_eq!(asked("n.x", root), "n.x,n.x.a.test");
+    assert_eq!(asked("n.x", "\nsearch a.test ."), "n.x,n.x.a.test");
+    assert_eq!(asked("n", "no-tld-query\nsearch ."), "n");
     assert_eq!(asked("n", "no-tld-query"), "n.a.test,n.b.test");
     assert_eq!(asked("-n", ""), "");
     assert_eq!(asked("n m", ""), "");
@@ -233,6 +244,32 @@ fn some_names_need_no_server() {
     let (name, found) = host(b"LOCALHOST").unwrap();
     assert_eq!(name, b"localhost");
     assert!(found.iter().all(IpAddr::is_loopback));
+}
+/// The reply for AAAA is cut short and comes first, and TCP says nothing.
+#[test]
+fn a_reply_that_is_cut_short_costs_no_other() {
+    let peer = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let address = peer.local_addr().unwrap();
+    let _quiet = TcpListener::bind(address).unwrap();
+    thread::spawn(move || {
+        let mut asked = [[0; 64]; 2].map(|mut bytes| {
+            let (len, from) = peer.recv_from(&mut bytes).unwrap();
+            (bytes[..len].to_vec(), from)
+        });
+        asked.sort_by_key(|(bytes, _)| bytes[bytes.len() - 3] != AAAA as u8);
+        for ((bytes, from), more) in asked.iter().zip([None, Some(FOUR)]) {
+            let flags = if more.is_none() { 0x83 } else { 0x81 };
+            let head = [&bytes[..2], &[flags, 0x80, 0, 1, 0]].concat();
+            let count = [more.is_some().into(), 0, 0, 0, 0];
+            let record =
+                more.map(|ip| [&[192, 12, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4], &ip[..]].concat());
+            let reply = [&head, &count[..], &bytes[12..], &record.unwrap_or_default()].concat();
+            peer.send_to(&reply, from).unwrap();
+        }
+    });
+    let conf = "options timeout:1 attempts:1\n";
+    let (_, found) = find(b"four.test", &rules(&[address], conf)).unwrap();
+    assert_eq!(found, [IpAddr::from(FOUR)]);
 }
 #[test]
 fn a_late_reply_counts() {
