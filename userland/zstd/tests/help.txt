@@ -74,8 +74,9 @@ Frames:
       --size-hint=N          the likely size of standard input
       --target-compressed-block-size=N
                              aim for blocks of N bytes
-      --row-match-finder     search in rows, as greedy, lazy, and lazy2 always
-                             do here
+      --[no-]row-match-finder
+                             search in rows (the default) or along chains, for
+                             greedy, lazy, and lazy2
       --[no-]compress-literals
                              compress what does not repeat (the default)
   -MN, --memory=N            memory limit for -d (default 128MiB)

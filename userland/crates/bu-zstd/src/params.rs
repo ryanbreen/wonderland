@@ -13,6 +13,8 @@ pub struct Params {
     pub target: u32,
     /// 1 to 9, from fastest to strongest.
     pub strategy: u32,
+    /// Whether strategies 3 to 5 search in rows, and not along chains.
+    pub rows: bool,
 }
 
 pub const MAX_LEVEL: i32 = 22;
@@ -151,6 +153,7 @@ impl Params {
                 row[5]
             },
             strategy: row[6],
+            rows: true,
         };
         if let Some(n) = size {
             // An input smaller than the window needs no larger tables.

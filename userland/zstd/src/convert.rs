@@ -460,6 +460,7 @@ impl<'a> Run<'a> {
         // and so is a link in the directory chosen for the outputs.
         let found = match self.o.dir {
             Some(_) => existing.clone(),
+            None if existing.is_none() => None,
             None => fs::metadata(&path).ok(),
         };
         let device = found.filter(|m| {
@@ -544,14 +545,12 @@ impl<'a> Run<'a> {
             if self.o.remove {
                 file.sync_all()?;
             }
-            // A link fails if another process made the file meanwhile.
-            if target.fresh && !self.o.force {
-                fs::hard_link(guard.path(), &target.path)?;
-            } else {
-                fs::rename(guard.path(), &target.path)?;
-            }
+            // This fails if another process made the file meanwhile.
+            let entry = |name| bu_sys::Entry { parent: None, name };
+            let replace = !target.fresh || self.o.force;
+            entry(guard.path()).publish(&entry(&target.path), replace)?;
+            guard.keep()?;
             // --rm relies on this file, so look once the temporary name is gone.
-            drop(guard);
             let placed = id(&fs::symlink_metadata(&target.path)?);
             if placed != id(&file.metadata()?) {
                 return Err(io::Error::other("replaced by another file"));

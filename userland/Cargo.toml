@@ -161,3 +161,15 @@ opt-level = 3
 
 [profile.release.package.bu-brotli]
 opt-level = 3
+
+[profile.release.package.lzop]
+opt-level = 3
+
+[profile.release.package.zstd]
+opt-level = 3
+
+[profile.release.package.gzip]
+opt-level = 3
+
+[profile.release.package.bzip2]
+opt-level = 3

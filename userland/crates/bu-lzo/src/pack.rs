@@ -139,14 +139,22 @@ fn fast(out: &mut Out, heads: &mut Heads) {
     // The first literal not yet written.
     let mut from = 0;
     let mut at = 1;
-    while at + 8 <= plain.len() {
+    // The last place with the hash of `at`, and whether it can be copied.
+    let mut look = |at: usize| {
         let here = word(plain, at);
-        let head = &mut heads[hash(here)];
-        let mut old = *head as usize;
-        *head = at as u32;
-        if at - old > WINDOW || word(plain, old) != here {
+        let old = std::mem::replace(&mut heads[hash(here)], at as u32) as usize;
+        (old, at - old <= WINDOW && word(plain, old) == here)
+    };
+    while at + 9 <= plain.len() {
+        let (mut old, mut same) = look(at);
+        if !same {
+            // The next place is worth as much.
+            at += 1;
+            (old, same) = look(at);
+        }
+        if !same {
             // Go faster through bytes that have not matched for a while.
-            at += 1 + ((at - from) / 32).min(63);
+            at += 1 + ((at - from) / 16).min(63);
             continue;
         }
         let end = at + 4 + common(plain, old + 4, at + 4);

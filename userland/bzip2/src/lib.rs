@@ -394,15 +394,11 @@ impl Options {
         }
         // Rename replaces the directory entry itself, including symlinks.
         // Leave any old destination intact until the new file is complete.
-        let publish = if self.force {
-            fs::rename(guard.path(), &dest)
-        } else {
-            fs::hard_link(guard.path(), &dest)
-        };
-        if let Err(e) = publish {
+        let place = |name| bu_sys::Entry { parent: None, name };
+        let publish = place(guard.path()).publish(&place(&dest), self.force);
+        if let Err(e) = publish.and_then(|()| guard.keep()) {
             return self.create_error(target, e);
         }
-        drop(guard);
         if !self.keep {
             let there = fs::symlink_metadata(path).is_ok_and(|now| same(&now, &entry));
             if !there || !same_file(&dest, &out) {

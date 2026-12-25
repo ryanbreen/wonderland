@@ -122,9 +122,9 @@ Set single parameters: wlog, clog, hlog, slog, mml, tlen, strat, ovlog, lhlog, l
 .B \-\-show\-default\-cparams
 Show the parameters that the level selects.
 .TP
-.B \-\-row\-match\-finder
-Search with a table of rows, for the strategies greedy, lazy, and lazy2. They always do here, and
-the others have no such table.
+.B \-\-row\-match\-finder, \-\-no\-row\-match\-finder
+Search in rows of positions with the same hash, or along chains of them, for the strategies
+greedy, lazy, and lazy2. Rows, the default, are faster. The other strategies have neither.
 .TP
 .B \-\-format=FORMAT
 Write zstd, gzip, xz, lzma, or lz4. For lz4 the levels end at 12, the blocks always hold
@@ -242,7 +242,5 @@ Results differ in size from those of other encoders. Every Zstandard reader take
 The three ways to train share one method, and choose other dictionaries than those of other programs.
 The older format that lz4 \-l writes is not read, a dictionary is not used for lz4, and a frame of
 another format is refused behind a zstd, gzip, xz, or lzma one.
-\-\-no\-row\-match\-finder is not supported, as there is no other search for
-greedy, lazy, and lazy2.
 .SH SEE ALSO
 unzstd(1), zstdcat(1), zstdmt(1), zstdgrep(1), zstdless(1), tar(1)
