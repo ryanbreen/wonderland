@@ -38,6 +38,21 @@ enum Source {
     Own(Own),
 }
 
+/// A text, and how many bytes were read of it.
+#[derive(Clone)]
+struct Counted<I>(I, usize);
+
+impl<I: Iterator<Item = u8>> Iterator for Counted<I> {
+    type Item = u8;
+
+    #[inline]
+    fn next(&mut self) -> Option<u8> {
+        let b = self.0.next()?;
+        self.1 += 1;
+        Some(b)
+    }
+}
+
 pub struct Weights {
     source: Source,
     levels: usize,
@@ -344,12 +359,20 @@ impl Weights {
                             level = 0;
                         } else if self.first[usize::from(c)] >> 31 != 0 {
                             // What follows can decide which element this is.
-                            let (mut after, mut other) = (x.clone(), y.clone());
+                            let mut after = Counted(x.clone(), 0);
+                            let mut other = Counted(y.clone(), 0);
                             let element = self.element(c, &mut after);
                             if element != self.element(c, &mut other) {
                                 break;
                             }
-                            (x, y) = (after, other);
+                            // In our own order, other bytes with the same weights
+                            // are a difference too, which `part` has to see.
+                            if matches!(self.source, Source::Own(_))
+                                && (after.1 != other.1 || !x.take(after.1).eq(y.take(other.1)))
+                            {
+                                break;
+                            }
+                            (x, y) = (after.0, other.0);
                         }
                     }
                     _ => break,
@@ -1000,6 +1023,51 @@ mod tests {
                     weights.compare_texts(whole.as_bytes(), parts.as_bytes()),
                     Equal
                 );
+            }
+        }
+    }
+
+    /// Texts with the same weights are in the order of their bytes, also where the
+    /// marks after a space or punctuation go with it.
+    #[test]
+    fn only_the_same_text_is_equal_in_our_own_order() {
+        let scratch = Scratch::new("equal");
+        let orders = fs::read(format!("{DATA}/collation/orders")).unwrap();
+        // The hearts of text and of a picture, two forms of one character, and
+        // what no language has a weight for.
+        let parts: [&[u8]; 16] = [
+            b"",
+            b"a",
+            b"B",
+            b"-",
+            b".",
+            b" ",
+            b"\0",
+            b"\x01",
+            b"\xff",
+            b"\xfe",
+            "\u{2764}".as_bytes(),
+            "\u{fe0f}".as_bytes(),
+            "\u{200b}".as_bytes(),
+            "\u{301}".as_bytes(),
+            "\u{f914}".as_bytes(),
+            "\u{f95c}".as_bytes(),
+        ];
+        let pairs = parts.iter().flat_map(|a| parts.map(|b| [a, b].concat()));
+        let mut texts: Vec<_> = pairs
+            .flat_map(|pair| [&b""[..], b"b NY"].map(|end| [b"I ", &pair[..], end].concat()))
+            .collect();
+        for name in ["en_US.UTF-8", "fr_CA.UTF-8"] {
+            let weights = own_of(&scratch, &orders, name).unwrap();
+            texts.sort();
+            texts.dedup();
+            texts.sort_by(|a, b| weights.compare_texts(a, b));
+            for (n, a) in texts.iter().enumerate() {
+                assert_eq!(weights.compare_texts(a, a), Equal);
+                for b in &texts[n + 1..] {
+                    assert_eq!(weights.compare_texts(a, b), Less, "{name}: {a:?} {b:?}");
+                    assert_eq!(weights.compare_texts(b, a), Greater, "{name}: {a:?} {b:?}");
+                }
             }
         }
     }
