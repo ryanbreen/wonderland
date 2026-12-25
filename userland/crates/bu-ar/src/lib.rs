@@ -222,6 +222,16 @@ impl Options {
             .concat();
             return Err(Error(text, FAILURE));
         }
+        if thin && !self.thin && matches!(self.op, b'r' | b'q') {
+            let name = path.as_os_str().as_bytes();
+            let text = [
+                b"Cannot convert existing thin library ",
+                name,
+                b" to normal format",
+            ]
+            .concat();
+            return Err(Error(text, FAILURE));
+        }
         self.thin = thin;
         if thin {
             self.encoder = None;
