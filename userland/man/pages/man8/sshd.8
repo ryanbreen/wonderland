@@ -23,6 +23,7 @@ that AuthorizedKeysFile names. There are no certificates and no keys of security
 devices. There is no password or keyboard-interactive login, unknown users are refused, and
 root does not log in. The account must also pass the checks login makes:
 the account must not be expired, and its shell must be listed in /etc/shells.
+While /etc/nologin exists, nobody logs in, and clients show its text.
 .PP
 A command request runs as the account's shell with \-c and the client's
 command string, byte for byte; a command containing a NUL byte is refused
@@ -189,7 +190,7 @@ detaching server's listeners are ready; 1 for an option or host key error;
 255 for an error in the configuration, or when sshd can listen nowhere.
 .SH FILES
 /etc/ssh/sshd_config, /etc/ssh/ssh_host_ed25519_key, /etc/ssh/ssh_host_ecdsa_key,
-/etc/ssh/ssh_host_rsa_key, ~/.ssh/authorized_keys, /var/log/auth.log
+/etc/ssh/ssh_host_rsa_key, ~/.ssh/authorized_keys, /etc/nologin, /etc/shells, /var/log/auth.log
 .SH SECURITY
 This server has had no outside audit. Do not rely on it to protect secrets, and do not put it in place of the system's own.
 .SH SEE ALSO

@@ -202,6 +202,17 @@ impl<'a> Gate<'a> {
                     continue;
                 }
                 Some(Answer::In(account, grant)) => {
+                    // The file says why nobody may log in now, such as before the system goes
+                    // down. One that the server cannot read keeps them out all the same.
+                    let closed = Path::new("/etc/nologin");
+                    if account.uid != 0 && closed.exists() {
+                        bu_sys::eprintln!("sshd: login of {user:?} refused: /etc/nologin exists");
+                        let text = fs::read(closed).unwrap_or_default();
+                        line.say(&message(BANNER, &[&text, b""]))?;
+                        leave(line, 14, "Logins are not allowed now");
+                        self.user = Some(user);
+                        return Err(Failed::Refused);
+                    }
                     line.say(&[SUCCESS])?;
                     line.enter();
                     self.user = None;
