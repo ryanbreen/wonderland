@@ -3,6 +3,8 @@
 ar \- build, inspect, and extract static libraries
 .SH SYNOPSIS
 .B ar [\-]OP[FLAGS] [OPTIONS] [POSITION] [COUNT] ARCHIVE [MEMBER ...]
+.br
+.B ar \-M [OPTIONS] < SCRIPT
 .SH DESCRIPTION
 Choose an operation letter and combine it with modifiers in either order.
 An initial dash is optional. Other options can stand anywhere before a double
@@ -20,7 +22,7 @@ Replace matching members in place and append new files.
 Append files even if their names already occur. Use qs for replacement.
 .TP
 .B d
-Remove named members.
+Remove named members. Like r, q, and m, it makes an archive that is not there.
 .TP
 .B m
 Move named members to the end or to a position selected below.
@@ -82,8 +84,8 @@ Create a thin archive. Keep the referenced files available relative to
 the archive. Thin archives support printing but cannot be extracted.
 .TP
 .B l LIST, \-\-record\-libdeps LIST
-Store linker arguments in a library dependency record. Quote LIST as
-one argument.
+Store linker arguments in a library dependency record, the member __.LIBDEP. It counts as
+one more file, after the first. Quote LIST as one argument.
 .TP
 .B \-\-output DIR
 Extract under DIR with x.
@@ -94,13 +96,76 @@ after a backslash. If FILE does not open, the word stands for itself.
 .TP
 .B V, \-\-version, h, \-\-help
 Print the version or a usage summary.
+.SH SCRIPTS
+With M, ar follows the commands on standard input, one on a line, and takes no operands.
+A command is in capital or in small letters. Blanks or commas divide names. A line that ends
+with a blank and a + goes on in the next one, and a * or a ; starts a comment.
+.TP
+.B CREATE ARCHIVE, OPEN ARCHIVE
+Start a new archive, or one with the members of an old one. Nothing is written yet.
+.TP
+.B SAVE
+Write the archive that was started. Without this, a script changes no archive. A script
+always writes an archive with the data in it, whatever \-\-thin says, like GNU ar. The members
+of a thin archive are copied from their files.
+.TP
+.B ADDMOD FILE ...
+Add files, before the other members.
+.TP
+.B ADDLIB ARCHIVE [(MEMBER ...)]
+Add the members of another archive, or those that are named, before the others. When all are
+added, the last one comes first.
+.TP
+.B DELETE MEMBER ..., REPLACE FILE ..., CLEAR
+Remove members, put files in the place of the members with their names, or remove all.
+.TP
+.B EXTRACT MEMBER ...
+Write members to files in the current directory.
+.TP
+.B LIST
+List the members so far, those from an archive with their permissions, owners, sizes, and
+dates. The commands after it act as with VERBOSE.
+.TP
+.B DIRECTORY ARCHIVE [(MEMBER ...)] [FILE]
+List the members of any archive, to a file if one is named.
+.TP
+.B VERBOSE
+Turn longer lists and the names of extracted members on, or off again. The option v turns them
+on from the start.
+.TP
+.B END
+End the script.
+.SH EXIT STATUS
+The status is 0 when all went well, 1 for an error, and 9 when an archive, or a file or a
+member that a script names, is missing.
 .SH LIMITS
 The reader accepts BSD extended names and GNU long names.
 Member data streams through the command. The member directory, name
 tables, symbol index, and current object's ELF tables must fit in memory.
 Indexed member offsets must fit in 32 bits.
 The command rejects \-\-plugin and \-\-target because it has no plugin
-loader or BFD target selector, and M, because it does not read scripts.
+loader or BFD target selector.
+.PP
+Some cases differ from GNU ar 2.44, which can lose members in them:
+.TP
+An archive that is cut off
+The members before the cut are listed, printed, and extracted. Then ar says what is wrong, and
+the status is 1. GNU ar is silent when the cut is in a header, and lists a member that is
+not whole without a word. Such an archive is never changed or added to another.
+.TP
+A script with a syntax error
+The script ends there with status 1. GNU ar goes on, and saves the archive without the member
+of that line, with status 0. It also leaves a temporary file behind when a script does not save.
+.TP
+A thin archive whose files have changed
+Where a script copies a member of one, it takes all that the file has now. GNU ar cuts a file
+that has grown to its old size, and one that has shrunk spoils the members after it, both with
+status 0.
+.TP
+Names in a script
+A name can have any character but a blank, a comma, a parenthesis, a quote, a *, or a ;. Quotes
+are passed over. GNU ar passes over most other marks too, which takes them out of the name. On
+a terminal there is no prompt, and an error ends the script.
 .SH EXAMPLES
 .EX
 ar rcs libmath.a sum.o mean.o

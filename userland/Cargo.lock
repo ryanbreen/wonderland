@@ -275,7 +275,6 @@ name = "blockdev"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
- "bu-opt",
  "bu-probe",
  "bu-sys",
 ]
@@ -1051,6 +1050,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bu-damage"
+version = "0.1.0"
+dependencies = [
+ "bu-sys",
+]
+
+[[package]]
 name = "bu-demangle"
 version = "0.1.0"
 
@@ -1195,6 +1201,7 @@ dependencies = [
 name = "bu-ftp"
 version = "0.1.0"
 dependencies = [
+ "bu-damage",
  "bu-diag",
  "bu-inet",
  "bu-sys",
@@ -1233,6 +1240,7 @@ name = "bu-http"
 version = "0.1.0"
 dependencies = [
  "bu-brotli",
+ "bu-damage",
  "bu-flate",
  "bu-hash",
  "bu-sys",
@@ -1243,6 +1251,7 @@ dependencies = [
 name = "bu-http3"
 version = "0.1.0"
 dependencies = [
+ "bu-damage",
  "bu-http",
  "bu-quic",
  "bu-tls",
@@ -1438,6 +1447,9 @@ dependencies = [
 [[package]]
 name = "bu-num"
 version = "0.1.0"
+dependencies = [
+ "bu-fmt",
+]
 
 [[package]]
 name = "bu-opt"
@@ -1522,6 +1534,7 @@ dependencies = [
 name = "bu-quic"
 version = "0.1.0"
 dependencies = [
+ "bu-damage",
  "bu-sys",
  "bu-tls",
 ]
@@ -1619,6 +1632,7 @@ name = "bu-ssh"
 version = "0.1.0"
 dependencies = [
  "bu-cipher",
+ "bu-damage",
  "bu-flate",
  "bu-hash",
  "bu-sys",
@@ -1695,6 +1709,7 @@ dependencies = [
 name = "bu-tftp"
 version = "0.1.0"
 dependencies = [
+ "bu-damage",
  "bu-inet",
 ]
 
@@ -1710,6 +1725,7 @@ name = "bu-tls"
 version = "0.1.0"
 dependencies = [
  "bu-cipher",
+ "bu-damage",
  "bu-hash",
  "bu-sys",
 ]
@@ -2856,6 +2872,7 @@ dependencies = [
 name = "curl"
 version = "0.1.1"
 dependencies = [
+ "bu-damage",
  "bu-diag",
  "bu-dns",
  "bu-ftp",
@@ -4276,8 +4293,10 @@ dependencies = [
 name = "last"
 version = "0.1.1"
 dependencies = [
+ "bu-dns",
  "bu-opt",
  "bu-sys",
+ "bu-time",
  "bu-utmp",
 ]
 
@@ -4445,6 +4464,8 @@ name = "logger"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
+ "bu-inet",
+ "bu-intarg",
  "bu-opt",
  "bu-sys",
  "bu-syslog",
@@ -4596,8 +4617,10 @@ name = "lsipc"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
+ "bu-opt",
  "bu-proc",
  "bu-sys",
+ "bu-table",
  "bu-time",
 ]
 
@@ -5313,6 +5336,9 @@ name = "od"
 version = "0.1.5"
 dependencies = [
  "bu-diag",
+ "bu-fmt",
+ "bu-nls",
+ "bu-num",
  "bu-opt",
  "bu-quote",
  "bu-sys",
@@ -5464,6 +5490,7 @@ dependencies = [
  "bu-opt",
  "bu-sys",
  "bu-utmp",
+ "who",
 ]
 
 [[package]]
@@ -5532,6 +5559,7 @@ dependencies = [
  "bu-fmt",
  "bu-locale",
  "bu-nls",
+ "bu-num",
  "bu-opt",
  "bu-quote",
  "bu-sys",
@@ -6018,6 +6046,7 @@ dependencies = [
  "bu-diag",
  "bu-inet",
  "bu-sys",
+ "bu-syslog",
  "bu-time",
  "libbreenix",
 ]
@@ -6563,6 +6592,8 @@ name = "syslogd"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
+ "bu-dns",
+ "bu-inet",
  "bu-opt",
  "bu-sys",
  "bu-syslog",
@@ -7358,6 +7389,7 @@ dependencies = [
  "bu-opt",
  "bu-sys",
  "bu-utmp",
+ "hostname",
 ]
 
 [[package]]

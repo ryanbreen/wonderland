@@ -500,7 +500,8 @@ impl Talk {
         mut next: impl FnMut(&mut Vec<u8>) -> io::Result<()>,
     ) -> Result<()> {
         let wire = self.wire.as_mut().ok_or(WEIRD)?;
-        let mut paced = Paced::new(wire, this.opts.size("limit-rate"), this.deadline);
+        let mut paced =
+            Paced::new(wire, this.opts.size("limit-rate"), this.deadline).since(this.info.start);
         let mut count = 0;
         let mut part = Vec::new();
         loop {
@@ -534,7 +535,8 @@ impl Talk {
         let opts = this.opts;
         let written = Cell::new(0);
         let counted = Counted::new(&mut *this.sink, opts, &written);
-        let mut paced = Paced::new(counted, opts.size("limit-rate"), this.deadline);
+        let mut paced =
+            Paced::new(counted, opts.size("limit-rate"), this.deadline).since(this.info.start);
         let mut text = Vec::new();
         let result = loop {
             if self.at == self.ahead.len() {

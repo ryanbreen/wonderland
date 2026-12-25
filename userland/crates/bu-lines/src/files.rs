@@ -5,7 +5,7 @@ use super::{
     format::{strip_crlf, Format},
     names,
     names::Pattern,
-    seen, Editor, Result, FILTER_FAILED, MODIFIED, WRITE,
+    seen, Editor, Result, FILTER_FAILED, FOLDER, MODIFIED, UNOPENED, UNREADABLE, WRITE,
 };
 use std::{
     ffi::OsStr,
@@ -61,6 +61,8 @@ fn can_write(name: &[u8]) -> bool {
 /// Why a file is not written: another program wrote it.
 pub(crate) const CHANGED: &str = "The file changed since it was read";
 const EXISTS: &str = "File exists";
+/// Why ed does not write a file: its text would be lost.
+const NOT_READ: &str = "The file was not read";
 
 /// What the file of a text's name was when all of the text was read from it, or was written
 /// to it as a whole. Only then, and while the file is still that, can the text replace it
@@ -72,6 +74,8 @@ pub(crate) enum Disk {
     Unread,
     /// The text came from elsewhere, and got the name later.
     Foreign,
+    /// It is there, and could not be read. In ed the text has its name all the same.
+    Refused,
     Missing,
     /// Its device, its inode, its size, and when it was written.
     File([u64; 3], (i64, i64)),
@@ -91,12 +95,19 @@ impl Disk {
             Err(_) => Self::Unread,
         }
     }
+    /// What a file is that could not be read.
+    pub(crate) fn unreadable(name: &[u8]) -> Self {
+        match Self::now(name) {
+            Self::Missing => Self::Missing,
+            _ => Self::Refused,
+        }
+    }
     /// Why the text cannot take the place of what is there now, if it cannot.
     fn refusal(self, now: Self) -> Option<&'static str> {
         match self {
             Self::File(..) | Self::Special(_) if self == now => None,
             Self::File(..) | Self::Special(_) => Some(CHANGED),
-            Self::Unread | Self::Foreign | Self::Missing => Some(EXISTS),
+            _ => Some(EXISTS),
         }
     }
 }
@@ -159,6 +170,9 @@ impl Editor {
         if name.is_empty() {
             return Err("No current filename");
         }
+        if !self.options.ex && name.ends_with(b"/") && !name.starts_with(b"!") {
+            return Err(FOLDER);
+        }
         // GNU ed(1), --unsafe-names. Shell operands are commands, not paths.
         if !self.options.ex
             && !self.options.unsafe_names
@@ -180,6 +194,26 @@ impl Editor {
     fn io_error(&self, name: &[u8], err: io::Error) {
         if !self.options.quiet && !self.options.ex {
             let _ = diagnostic(name, &bu_diag::file_error(&err));
+        }
+    }
+    /// Notice a file that cannot be written, for the warning that comes with the first
+    /// change of its text. What a command printed leaves the notice of the file before it.
+    pub(crate) fn notice(&mut self, name: &[u8], pipe: bool) {
+        if self.options.ex {
+            return;
+        }
+        let read_only = if pipe {
+            self.read_only.is_some()
+        } else {
+            Path::new(OsStr::from_bytes(name)).is_dir() || !can_write(name)
+        };
+        self.read_only = read_only.then(|| self.buffer.revision());
+    }
+    /// Say once that the changed text came from a file that cannot be written.
+    pub(crate) fn warn_read_only(&mut self) {
+        let changed = |revision: &mut u64| *revision != self.buffer.revision();
+        if self.read_only.take_if(changed).is_some() && !self.options.quiet {
+            let _ = diagnostic(&self.name, "warning: read-only file");
         }
     }
     fn count(&self, n: usize, out: &mut dyn Write) -> Result<()> {
@@ -435,32 +469,28 @@ impl Editor {
                 .map_err(|_| "Cannot open input pipe")?;
             child.stdout
         } else {
-            match fs::read(OsStr::from_bytes(name)) {
-                Ok(data) => data,
+            let mut data = Vec::new();
+            let mut opened = false;
+            let read = fs::File::open(OsStr::from_bytes(name)).and_then(|mut file| {
+                opened = true;
+                file.read_to_end(&mut data)
+            });
+            match read {
+                Ok(_) => data,
                 Err(e) => {
                     let missing = e.kind() == io::ErrorKind::NotFound;
-                    let folder = e.kind() == io::ErrorKind::IsADirectory;
                     self.io_error(name, e);
-                    if startup && missing && self.script_lines.is_none() {
-                        // GNU ed keeps the failure for h and H without
-                        // counting it against the exit status. A script
-                        // (regular-file standard input) ends instead.
-                        if self.options.ex {
-                            self.tell_new(name);
-                        } else {
-                            self.last_error = Some("Cannot open input file");
-                        }
+                    if startup && missing && self.options.ex {
+                        self.tell_new(name);
                         // A new file gets the format that comes first.
                         let mut reading = Reading::text(Vec::new());
-                        if self.options.ex {
-                            reading.format = self.decode(&mut reading.data, true).0;
-                        }
+                        reading.format = self.decode(&mut reading.data, true).0;
                         return Ok(reading);
                     }
-                    if folder && !self.options.ex {
-                        return Err("Cannot read input file");
+                    if opened && !self.options.ex {
+                        return Err(UNREADABLE);
                     }
-                    return Err(self.blame(name, "Cannot open input file"));
+                    return Err(self.blame(name, UNOPENED));
                 }
             }
         };
@@ -474,7 +504,9 @@ impl Editor {
             strip_crlf(&mut data);
         }
         let size = data.len();
-        self.count(size, out)?;
+        if startup {
+            self.count(size, out)?;
+        }
         if !self.options.ex {
             return Ok(Reading::text(data));
         }
@@ -564,6 +596,7 @@ impl Editor {
         let disk = Disk::now(name);
         let reading = self.read(name, true, pipe, out)?;
         self.load(name, &reading.data, Format::Unix);
+        self.notice(name, pipe);
         self.disk = disk;
         Ok(())
     }
@@ -732,7 +765,9 @@ impl Editor {
                 }
                 let disk = Disk::now(&name);
                 let reading = self.read(&name, false, pipe, out)?;
+                self.count(reading.size, out)?;
                 self.load(&name, &reading.data, Format::Unix);
+                self.notice(&name, pipe);
                 self.disk = disk;
             }
             b'r' => {
@@ -744,7 +779,15 @@ impl Editor {
                     },
                     |r| r.1,
                 );
+                // The file names the buffer of ed even if it cannot be read.
+                if !self.options.ex && self.name.is_empty() && !pipe {
+                    self.name = name.clone();
+                    self.disk = Disk::unreadable(&name);
+                }
                 let reading = self.read(&name, false, pipe, out)?;
+                if self.disk == Disk::Refused && self.name == name {
+                    self.disk = Disk::Unread;
+                }
                 let lines = buffer::split(&reading.data);
                 if let Some(flags) = reading.flags {
                     self.tell_file(&name, &flags, (lines.len(), reading.size), "");
@@ -761,6 +804,8 @@ impl Editor {
                     self.buffer.place(place.0, place.1);
                 }
                 self.buffer.replace(at, 0, lines);
+                self.warn_read_only();
+                self.count(reading.size, out)?;
                 if self.ask && self.buffer.len() > at {
                     // Measured: the output of a command leaves the cursor at its end.
                     let row = if pipe { at + count } else { at + 1 };
@@ -800,6 +845,9 @@ impl Editor {
                             return Err("Partial write requires !");
                         }
                     }
+                }
+                if self.disk == Disk::Refused && current && cmd != b'W' && path.is_file() {
+                    return Err(NOT_READ);
                 }
                 if self.options.ex && !pipe && !current {
                     self.not_loaded(&name)?;

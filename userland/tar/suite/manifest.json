@@ -952,7 +952,7 @@
         "-C",
         "dest"
       ],
-      "source": "manual",
+      "source": "gnu",
       "fixture": "cve-2006-6097-names-record",
       "tree": [
         "dest",
@@ -967,7 +967,7 @@
         "-C",
         "dest"
       ],
-      "source": "manual",
+      "source": "gnu",
       "fixture": "cve-2006-0300-record-length",
       "tree": [
         "dest",
@@ -1029,7 +1029,7 @@
         "-C",
         "dest"
       ],
-      "source": "manual",
+      "source": "gnu",
       "fixture": "cve-2023-39804-attribute-name",
       "tree": [
         "dest",
@@ -1186,6 +1186,26 @@
     {"id": "transform-group", "argv": ["-cf", "/dev/null", "--transform=s/a/\\1/", "one"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "transform-pieces"},
     {"id": "format-bogus", "argv": ["-cf", "/dev/null", "--format=bogus", "one"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "transform-pieces"},
     {"id": "unreadable", "argv": ["-cvf", "t.tar", "a", "b", "e"], "env": {"LC_ALL": "C"}, "fixture": "unreadable", "source": "manual"},
-    {"id": "changed-to-nothing", "argv": ["-cvf", "/dev/null", "--transform=s/one//", "one"], "env": {"LC_ALL": "C"}, "fixture": "transform-pieces", "source": "manual"}
+    {"id": "changed-to-nothing", "argv": ["-cvf", "/dev/null", "--transform=s/one//", "one"], "env": {"LC_ALL": "C"}, "fixture": "transform-pieces", "source": "manual"},
+    {"id": "odd-types-list", "argv": ["-tvf", "-"], "source": "gnu"},
+    {"id": "odd-types-extract", "argv": ["-xvf", "-"], "source": "gnu", "tree": ["plain", "contiguous", "other"]},
+    {"id": "second-volume-list", "argv": ["-tvf", "two", "-b4"], "source": "gnu", "fixture": "volumes"},
+    {"id": "second-volume-extract", "argv": ["-xvf", "two", "-b4"], "source": "gnu", "fixture": "volumes", "tree": ["member"]},
+    {"id": "second-volume-first", "argv": ["-tMf", "two", "-b4"], "source": "gnu", "fixture": "volumes"},
+    {"id": "nuls-in-list", "argv": ["-cf", "-", "--owner=0", "--group=0", "--numeric-owner", "--mtime=@946684800", "-T", "nuls"], "source": "gnu", "fixture": "odd-lists"},
+    {"id": "nuls-in-list-quiet", "argv": ["-cf", "-", "--owner=0", "--group=0", "--numeric-owner", "--mtime=@946684800", "--warning=no-filename-with-nuls", "--no-recursion", "-T", "nuls"], "source": "gnu", "fixture": "odd-lists"},
+    {"id": "bad-option-in-list", "argv": ["-cf", "-", "--owner=0", "--group=0", "--numeric-owner", "--mtime=@946684800", "-T", "bad"], "source": "gnu", "fixture": "odd-lists"},
+    {"id": "late-directory", "argv": ["-cf", "-", "--owner=0", "--group=0", "--numeric-owner", "--mtime=@946684800", "d/b", "-C", "d", "-C", "sub"], "source": "gnu", "fixture": "start"},
+    {"id": "names-in-messages", "argv": ["-cf", "archive", "x\ny", "x:y", "x\ty", "x\\\\y", "x\"y", "x y", "é"], "source": "gnu", "fixture": "odd-lists"},
+    {"id": "names-in-messages-list", "argv": ["-tf", "x\ny"], "source": "gnu"},
+    {"id": "remove-below-dot", "argv": ["-cf", "archive", "--sort=name", "--remove-files", "-C", "d", "sub/.", "."], "source": "gnu", "fixture": "start", "tree": ["d"]},
+    {"id": "remove-here", "argv": ["-cf", "/dev/null", "--remove-files", "."], "source": "gnu", "fixture": "odd-lists", "tree": ["a", "b"]},
+    {"id": "warning-ambiguous", "argv": ["-tf", "archive", "--warning=file"], "source": "gnu"},
+    {"id": "pax-unknown-keywords", "argv": ["-tf", "unknown"], "source": "gnu", "fixture": "headers"},
+    {"id": "pax-unknown-quiet", "argv": ["-tf", "unknown", "--warning=no-unknown-keyword"], "source": "gnu", "fixture": "headers"},
+    {"id": "pax-malformed", "argv": ["-xvf", "damaged", "-C", "out"], "source": "gnu", "fixture": "headers", "tree": ["out"]},
+    {"id": "pax-malformed-global", "argv": ["-tvf", "global"], "source": "gnu", "fixture": "headers"},
+    {"id": "pax-malformed-append", "argv": ["-rf", "global", "unknown"], "source": "manual", "fixture": "headers", "tree": ["global"]},
+    {"id": "pax-malformed-map", "argv": ["-xvf", "sparse", "-C", "out"], "source": "manual", "fixture": "headers", "tree": ["out"]}
   ]
 }

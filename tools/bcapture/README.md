@@ -132,7 +132,9 @@ Both sides use the same bu-case recorder, including for non-UTF-8 paths.
 
 Use `"source":"gnu","cross_decode":true` on deterministic encoder rows.
 Provide the uncompressed bytes as `inputs/<id>.in` and choose stdin and
-stdout options for the encoder. For example, run
+stdout options for the encoder. If the archive holds the time of its input, as zip's
+does, put the same bytes in a file of a fixture instead of reading them from stdin.
+For example, run
 
     bcapture --linux --cross-decode gzip userland/gzip/suite
     bcapture --linux --cross-decode zstd userland/zstd/suite

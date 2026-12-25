@@ -560,7 +560,6 @@ impl Streams {
                 format!("cannot redirect to `{}': {}", path.diagnostic(), e.text()).into()
             }
 
-
             e => e,
         })?;
         self.open.push(channel);

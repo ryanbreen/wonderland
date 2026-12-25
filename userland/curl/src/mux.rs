@@ -138,6 +138,13 @@ impl Core {
             Self::Three(mux) => mux.read(id, out),
         }
     }
+    fn unread(&self) -> usize {
+        match self {
+            Self::Two(mux) => mux.unread(),
+            // The bytes of a stream stay in the connection until someone reads them.
+            Self::Three(_) => 0,
+        }
+    }
     fn trailer(&mut self, id: u64) -> Vec<u8> {
         match self {
             Self::Two(mux) => mux.trailer(id as u32),
@@ -222,6 +229,7 @@ impl State {
         }
         self.waiting = waiting;
     }
+
     /// How many streams there can be, as far as this side can tell.
     fn most(&self) -> usize {
         match self.lost.is_none() && self.core.lasts() {
@@ -254,6 +262,8 @@ impl Drop for Last {
 /// A connection that transfers share.
 pub(crate) struct Hub {
     state: Mutex<State>,
+    /// The threads that wait for that.
+    knocks: AtomicUsize,
     /// The socket below, to wait for. As the last of these, it sends what the
     /// others said at their end.
     socket: Last,
@@ -268,6 +278,8 @@ pub(crate) struct Hub {
     /// The list, which has the connection, and ends it with itself.
     trunks: Weak<Trunks>,
 }
+/// How many bytes can wait for threads that wake up.
+const AHEAD: usize = 1 << 20;
 /// How long to wait where no one tells that there is more.
 const LOOK: Duration = Duration::from_millis(10);
 impl Hub {
@@ -299,6 +311,7 @@ impl Hub {
             most: AtomicUsize::new(state.most()),
             three: matches!(state.core, Core::Three(_)),
             state: Mutex::new(state),
+            knocks: AtomicUsize::new(0),
             socket: Last(socket),
             bell,
             settled,
@@ -353,7 +366,7 @@ impl Hub {
         source: Option<BorrowedFd>,
         mut look: impl FnMut(&mut State) -> Option<io::Result<T>>,
     ) -> io::Result<T> {
-        let mut state = held(&self.state);
+        let mut state = self.lock();
         let result = loop {
             if let Some(result) = look(&mut state) {
                 break result;
@@ -365,6 +378,8 @@ impl Hub {
                 Ok(time) => time,
                 Err(error) => break Err(error),
             };
+            // Whoever looks after the connection does not know the source.
+            let nap = time.into_iter().chain(source.map(|_| LOOK)).min();
             if state.driven {
                 // A look can give the socket something, as one through a tunnel
                 // of HTTP/2 does. That goes out only if someone sees to it.
@@ -372,9 +387,14 @@ impl Hub {
                     state.writes = true;
                     self.ring();
                 }
-                // The one that looks after the connection does not know the source.
-                let time = time.into_iter().chain(source.map(|_| LOOK)).min();
-                state = Self::park(state, want, time);
+                state = Self::park(state, want, nap);
+                continue;
+            }
+            // Let the others take what is there, as more would only cost memory. One of
+            // them looks after the connection next, or tells another to.
+            let come = self.knocks.load(Relaxed) > 0 || state.waiting.values().any(|w| w.rung);
+            if come && state.core.unread() > AHEAD {
+                state = Self::park(state, want, nap);
                 continue;
             }
             let more = self.turn(&mut state);
@@ -401,6 +421,13 @@ impl Hub {
         let mut state = self.settle(state);
         self.pass(&mut state, self.socket.0.queued());
         result
+    }
+    /// The state, for a thread that calls `pass` when it is done.
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.knocks.fetch_add(1, Relaxed);
+        let state = held(&self.state);
+        self.knocks.fetch_sub(1, Relaxed);
+        state
     }
     /// Wait for the thread that looks after the connection.
     fn park(mut state: MutexGuard<State>, want: Want, time: Option<Duration>) -> MutexGuard<State> {
@@ -484,7 +511,7 @@ impl Hub {
     }
     /// Do this at once, and let the network have what it made.
     fn now<T>(&self, act: impl FnOnce(&mut State) -> T) -> T {
-        let mut state = held(&self.state);
+        let mut state = self.lock();
         let result = act(&mut state);
         state.flush();
         self.most.store(state.most(), Relaxed);

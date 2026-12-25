@@ -1,0 +1,25 @@
+diff --git a/d/made b/d/made
+new file mode 120000
+index 0000000..1de5659
+--- /dev/null
++++ b/d/made
+@@ -0,0 +1 @@
++../f
+\ No newline at end of file
+diff --git a/l b/l
+index 1111111..2222222 120000
+--- a/l
++++ b/l
+@@ -1 +1 @@
+-old
+\ No newline at end of file
++f
+\ No newline at end of file
+diff --git a/x b/x
+deleted file mode 120000
+index 1de5659..0000000
+--- a/x
++++ /dev/null
+@@ -1 +0,0 @@
+-nowhere
+\ No newline at end of file

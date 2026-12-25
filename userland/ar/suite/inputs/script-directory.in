@@ -1,0 +1,6 @@
+DIRECTORY l.a
+DIRECTORY k.a (c d) out
+VERBOSE
+DIRECTORY k.a (d)
+VERBOSE
+DIRECTORY k.a ()

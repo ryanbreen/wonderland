@@ -9,6 +9,7 @@ publish.workspace = true
 bu-opt = { path = "../crates/bu-opt" }
 bu-sys = { path = "../crates/bu-sys" }
 bu-utmp = { path = "../crates/bu-utmp" }
+hostname = { path = "../hostname" }
 
 [lints]
 workspace = true

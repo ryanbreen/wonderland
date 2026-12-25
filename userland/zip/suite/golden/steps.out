@@ -1,0 +1,19 @@
+sd: Zipfile name 'out.zip'
+sd: Command line read
+sd: Reading archive
+sd: Scanning files
+	zip warning: name not matched: absent
+sd: Applying filters
+sd: Checking dups
+sd: Scanning files to update
+sd: fcount = 2
+sd: Open zip file and create temp file
+sd: Creating new zip file
+sd: Zipping up new entries
+  adding: text (stored 0%)
+  adding: b (stored 0%)
+sd: Get comment if any
+sd: Writing central directory
+sd: Writing end of central directory
+sd: Replacing old zip file
+sd: Setting file type

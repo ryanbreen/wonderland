@@ -2,11 +2,14 @@
 //! original file range until the new archive has been published.
 use super::format::{self, Attributes, Member, Source, FIXED};
 use super::{line, Error, Options, Result};
-use std::fs::File;
+use std::fs::{self, File};
 use std::io::Read;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+
+/// The member with the linker's arguments.
+pub(super) const DEPS: &[u8] = b"__.LIBDEP";
 
 fn relative(path: &Path, archive: &Path) -> Result<Vec<u8>> {
     let parent = archive.parent().unwrap_or(Path::new(""));
@@ -101,6 +104,12 @@ impl Options {
         } else {
             self.key(raw).to_vec()
         };
+        let new = self.member(path, name, &meta);
+        self.add(members, new, meta.mtime(), raw)
+    }
+
+    /// A new member for the file at `path`.
+    pub(super) fn member(&self, path: &Path, name: Vec<u8>, meta: &fs::Metadata) -> Member {
         let attrs = if self.actual {
             Attributes {
                 date: meta.mtime(),
@@ -111,18 +120,29 @@ impl Options {
         } else {
             FIXED
         };
-        self.add(
-            members,
-            Member {
-                name,
-                attrs,
-                size: meta.len(),
-                source: Source::File(path.into()),
-                offset: 0,
-            },
-            meta.mtime(),
-            raw,
-        )
+        Member {
+            name,
+            attrs,
+            size: meta.len(),
+            source: Source::File(path.into()),
+            offset: 0,
+        }
+    }
+
+    /// Add the record of the linker's arguments, with a NUL at its end.
+    fn add_deps(&self, members: &mut Vec<Member>, deps: &[u8]) -> Result<()> {
+        if self.thin {
+            return Err("library dependencies need a regular archive".into());
+        }
+        let data = [deps, b"\0"].concat();
+        let new = Member {
+            name: DEPS.to_vec(),
+            attrs: FIXED,
+            size: data.len() as u64,
+            source: Source::Inline(data),
+            offset: 0,
+        };
+        self.add(members, new, 0, DEPS)
     }
 
     pub(super) fn edit(&self, members: &mut Vec<Member>) -> Result<()> {
@@ -137,7 +157,10 @@ impl Options {
         for input in &self.inputs {
             let raw = input.as_bytes();
             match self.op {
-                b'r' | b'q' => self.add_file(members, Path::new(input))?,
+                b'r' | b'q' => match &self.deps {
+                    Some(deps) if raw == DEPS => self.add_deps(members, deps)?,
+                    _ => self.add_file(members, Path::new(input))?,
+                },
                 b'd' | b'm' => {
                     if let Some(i) = self.find(members, raw) {
                         let m = members.remove(i);
@@ -155,27 +178,6 @@ impl Options {
                 }
                 _ => {}
             }
-        }
-        if let Some(deps) = &self.deps {
-            if self.thin {
-                return Err("library dependencies need a regular archive".into());
-            }
-            // GNU ar(1) l. The deps capture places this NUL-terminated record
-            // after the first ordinary member.
-            let name = b"__.LIBDEP";
-            members.retain(|m| m.name != name);
-            let mut data = deps.clone();
-            data.push(0);
-            members.insert(
-                members.len().min(1),
-                Member {
-                    name: name.to_vec(),
-                    attrs: FIXED,
-                    size: data.len() as u64,
-                    source: Source::Inline(data),
-                    offset: 0,
-                },
-            );
         }
         Ok(())
     }

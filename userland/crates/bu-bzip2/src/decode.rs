@@ -45,13 +45,13 @@ impl Meter {
 
 // §2.1. Unread bits occupy the low end, oldest first. Only Huffman
 // lookahead inside a block reads beyond the next byte boundary.
-struct Bits<'a, R> {
-    input: BufReader<R>,
+struct Bits<'a> {
+    input: BufReader<&'a mut dyn Read>,
     bits: u64,
     left: u32,
     meter: &'a mut Meter,
 }
-impl<R: Read> Bits<'_, R> {
+impl Bits<'_> {
     fn peek(&mut self, n: u32) -> Result<u32> {
         while self.left < n {
             let bytes = self.input.fill_buf()?;
@@ -217,7 +217,7 @@ impl Table {
     // Keep the short-code lookup inside the symbol loop. Use only
     // buffered bytes here and leave refills and EOF to the bit reader.
     #[inline(always)]
-    fn read<R: Read>(&self, bits: &mut Bits<'_, R>) -> Result<usize> {
+    fn read(&self, bits: &mut Bits) -> Result<usize> {
         let width = FAST as u32;
         let prefix = if bits.left + 8 >= width && !bits.input.buffer().is_empty() {
             if bits.left < width {
@@ -238,7 +238,7 @@ impl Table {
         self.long(bits, prefix)
     }
 
-    fn long<R: Read>(&self, bits: &mut Bits<'_, R>, prefix: u32) -> Result<usize> {
+    fn long(&self, bits: &mut Bits, prefix: u32) -> Result<usize> {
         bits.left -= FAST as u32;
         let mut code = prefix;
         for n in FAST + 1..=MAX_BITS {
@@ -268,7 +268,7 @@ fn starts(bytes: impl Iterator<Item = u8>) -> [usize; 256] {
     next
 }
 
-fn expand(rows: &mut [u32], origin: usize, out: &mut impl Write, meter: &mut Meter) -> Result<u32> {
+fn expand(rows: &mut [u32], origin: usize, out: &mut dyn Write, meter: &mut Meter) -> Result<u32> {
     if origin >= rows.len() {
         return Err(Corrupt);
     }
@@ -310,12 +310,7 @@ impl Packed<'_> {
         *slot = (*slot & !(15 << shift)) | (((n >> 16) as u8) << shift);
     }
 }
-fn compact(
-    rows: &mut [u16],
-    origin: usize,
-    out: &mut impl Write,
-    meter: &mut Meter,
-) -> Result<u32> {
+fn compact(rows: &mut [u16], origin: usize, out: &mut dyn Write, meter: &mut Meter) -> Result<u32> {
     let n = rows.len();
     if origin >= n {
         return Err(Corrupt);
@@ -353,7 +348,7 @@ fn compact(
     )
 }
 
-fn runs(bytes: impl Iterator<Item = u8>, out: &mut impl Write, meter: &mut Meter) -> Result<u32> {
+fn runs(bytes: impl Iterator<Item = u8>, out: &mut dyn Write, meter: &mut Meter) -> Result<u32> {
     // §2.2.1.1. The count after four equal bytes may be 255.
     // Stream to a fixed scratch buffer rather than allocating the expansion.
     let mut buffer = [0u8; 16384];
@@ -386,37 +381,45 @@ fn runs(bytes: impl Iterator<Item = u8>, out: &mut impl Write, meter: &mut Meter
 
 /// Decode concatenated members. Returns true for trailing non-member data.
 /// The largest allocation is one 900,000-entry u32 row array.
-pub fn decode(input: impl Read, out: impl Write, meter: &mut Meter) -> Result<bool> {
-    members(input, out, meter, expand, &mut |_, _, _| {})
+pub fn decode(mut input: impl Read, mut out: impl Write, meter: &mut Meter) -> Result<bool> {
+    large(&mut input, &mut out, meter, &mut |_, _, _| {})
 }
 
 /// Decode with 2.5 bytes per BWT row, trading speed for space.
-pub fn decode_small(input: impl Read, out: impl Write, meter: &mut Meter) -> Result<bool> {
-    members(input, out, meter, compact, &mut |_, _, _| {})
+pub fn decode_small(mut input: impl Read, mut out: impl Write, meter: &mut Meter) -> Result<bool> {
+    small(&mut input, &mut out, meter, &mut |_, _, _| {})
 }
 
 /// Report the stored and computed CRC at each block and member end.
 /// A missing block number denotes the member trailer (§2.2.4).
 pub fn decode_observed(
-    input: impl Read,
-    out: impl Write,
+    mut input: impl Read,
+    mut out: impl Write,
     meter: &mut Meter,
-    small: bool,
+    save: bool,
     mut report: impl FnMut(Option<u64>, u32, u32),
 ) -> Result<bool> {
-    if small {
-        members(input, out, meter, compact, &mut report)
-    } else {
-        members(input, out, meter, expand, &mut report)
-    }
+    let decode = if save { small } else { large };
+    decode(&mut input, &mut out, meter, &mut report)
 }
 
-fn members<T: From<u8> + Clone, W: Write>(
-    input: impl Read,
-    mut out: W,
+type Report<'a> = &'a mut dyn FnMut(Option<u64>, u32, u32);
+
+// These two are not generic, so they are compiled here, where the profile asks
+// for speed, and not in the program that calls them.
+fn large(input: &mut dyn Read, out: &mut dyn Write, meter: &mut Meter, r: Report) -> Result<bool> {
+    members(input, out, meter, expand, r)
+}
+fn small(input: &mut dyn Read, out: &mut dyn Write, meter: &mut Meter, r: Report) -> Result<bool> {
+    members(input, out, meter, compact, r)
+}
+
+fn members<T: From<u8> + Clone>(
+    input: &mut dyn Read,
+    out: &mut dyn Write,
     meter: &mut Meter,
-    unpack: impl Fn(&mut [T], usize, &mut W, &mut Meter) -> Result<u32>,
-    report: &mut dyn FnMut(Option<u64>, u32, u32),
+    unpack: impl Fn(&mut [T], usize, &mut dyn Write, &mut Meter) -> Result<u32>,
+    report: Report,
 ) -> Result<bool> {
     let mut bits = Bits {
         input: BufReader::new(input),
@@ -464,7 +467,7 @@ fn members<T: From<u8> + Clone, W: Write>(
                         return Err(Corrupt);
                     }
                     bits.block(limit, &mut rows)?;
-                    let actual = unpack(&mut rows, origin, &mut out, bits.meter)?;
+                    let actual = unpack(&mut rows, origin, out, bits.meter)?;
                     number += 1;
                     report(Some(number), crc, actual);
                     if actual != crc {

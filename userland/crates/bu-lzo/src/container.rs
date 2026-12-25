@@ -1,7 +1,8 @@
 //! Header, blocks, and checksums. Rules C1 to C9 of docs/lzop-format.md.
 //! Integers are big-endian.
-use crate::{stream, Error, Work};
+use crate::{stream, Error, Packer, Work};
 use bu_crc::{adler32, crc32};
+use std::cell::Cell;
 use std::io::{self, Read, Write};
 
 pub const MAGIC: [u8; 9] = *b"\x89LZO\0\r\n\x1a\n";
@@ -258,6 +259,18 @@ pub struct Sizes {
 /// packed bytes.
 type BlockSums = [Option<u32>; 4];
 
+thread_local! {
+    /// The packed and the plain block of the last reader. Many small files take
+    /// less time to unpack than their memory to get.
+    static KEPT: Cell<[Vec<u8>; 2]> = const { Cell::new([Vec::new(), Vec::new()]) };
+}
+
+impl<R> Drop for Reader<R> {
+    fn drop(&mut self) {
+        KEPT.set([&mut self.packed, &mut self.plain].map(std::mem::take));
+    }
+}
+
 /// Reads members block by block. It holds one packed and one plain block.
 pub struct Reader<R> {
     input: R,
@@ -270,13 +283,14 @@ pub struct Reader<R> {
 
 impl<R: Read> Reader<R> {
     pub fn new(input: R, sums: Sums) -> Self {
+        let [packed, plain] = KEPT.take();
         Self {
             input,
             flags: 0,
             filter: 0,
             sums,
-            packed: Vec::new(),
-            plain: Vec::new(),
+            packed,
+            plain,
         }
     }
 
@@ -394,16 +408,23 @@ impl<R: Read> Reader<R> {
     }
 }
 
-/// Write one whole member. It holds one block of input and its stream.
-pub fn encode(mut input: impl Read, out: &mut impl Write, header: &Header) -> io::Result<()> {
+/// Write one whole member, with the `packer` of its level.
+pub fn encode(
+    mut input: impl Read,
+    out: &mut impl Write,
+    header: &Header,
+    packer: &mut Packer,
+) -> io::Result<()> {
     header.write(out)?;
     let flags = header.written_flags();
-    let mut plain = Vec::with_capacity(BLOCK);
+    let mut plain = std::mem::take(&mut packer.plain);
+    plain.reserve(BLOCK);
     loop {
         plain.clear();
         input.by_ref().take(BLOCK as u64).read_to_end(&mut plain)?;
         out.write_all(&(plain.len() as u32).to_be_bytes())?;
         if plain.is_empty() {
+            packer.plain = plain;
             return Ok(());
         }
         let mut sums = Vec::with_capacity(16);
@@ -417,12 +438,12 @@ pub fn encode(mut input: impl Read, out: &mut impl Write, header: &Header) -> io
         if header.filter != 0 {
             filter(&mut plain, header.filter as usize);
         }
-        let packed = stream::compress(&plain, header.level);
-        if let Some(packed) = &packed {
+        let packed = packer.pack(&plain);
+        if let Some(packed) = packed {
             add(ADLER_PACKED, &|| adler32(1, packed));
             add(CRC_PACKED, &|| crc32(0, packed));
         }
-        let data = packed.as_deref().unwrap_or(&plain);
+        let data = packed.unwrap_or(&plain);
         out.write_all(&(data.len() as u32).to_be_bytes())?;
         out.write_all(&sums)?;
         out.write_all(data)?;

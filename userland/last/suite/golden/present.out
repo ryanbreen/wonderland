@@ -1,0 +1,5 @@
+bob      pts/2                         Wed Jan 10 10:00 - 12:30 (2+02:30)
+alice    pts/1        host.example.org Wed Jan 10 09:00 - 11:00  (02:00)
+reboot   system boot  6.1.0-test       Wed Jan 10 08:00 - 00:00 (2+16:00)
+
+week begins Wed Jan 10 08:00:00 2024

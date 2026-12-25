@@ -1,0 +1,2 @@
+{prog}: invalid value (`often' near `often')
+Try '{prog} --help' or 'syslogd --usage' for more information.

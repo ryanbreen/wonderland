@@ -441,7 +441,10 @@ impl Change<'_> {
         let path = place.beside(old);
         place.at(&path).rename(&place.entry()).map_err(|e| {
             let old = old.display();
-            io::Error::other(format!("cannot put the old file {old} back: {}", bu_diag::file_error(&e)))
+            io::Error::other(format!(
+                "cannot put the old file {old} back: {}",
+                bu_diag::file_error(&e)
+            ))
         })?;
         // Rename keeps both names if they still lead to the same file.
         let _ = place.at(&path).remove(false);

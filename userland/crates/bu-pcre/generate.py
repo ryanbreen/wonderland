@@ -1,4 +1,4 @@
-"""Generate the simple case equivalents."""
+"""Generate the simple case equivalents and the properties of characters."""
 from pathlib import Path
 
 here = Path(__file__).resolve().parent
@@ -34,4 +34,158 @@ with (here / "src/folds.rs").open("w") as out:
         members = sorted(group)
         successor = members[(members.index(c) + 1) % len(members)]
         print(f"    (0x{c:x}, 0x{successor:x}),", file=out)
+    print("];", file=out)
+
+# The sets of characters that \p names, and those that \X needs. A set is the distances
+# from the start of one range to its end and to the next start, in 7 bits per byte.
+unicode = here.parents[1] / "data/unicode"
+LIMIT = 0x110000
+
+
+def rows(name):
+    for line in (unicode / name).read_text(encoding="utf-8").splitlines():
+        fields = [field.strip() for field in line.split("#")[0].split(";")]
+        if len(fields) > 1:
+            yield fields
+
+
+def span(text):
+    ends = [int(end, 16) for end in text.split("..")]
+    return range(ends[0], ends[-1] + 1)
+
+
+def key(name):
+    return name.lower().replace("_", "").replace("-", "").replace(" ", "")
+
+
+sets = {}
+general = ["Cn"] * LIMIT
+start = None
+for fields in rows("UnicodeData.txt"):
+    code = int(fields[0], 16)
+    if fields[1].endswith(", First>"):
+        start = code
+        continue
+    for c in range(code if start is None else start, code + 1):
+        general[c] = fields[2]
+    start = None
+for c, name in enumerate(general):
+    for group in (name, name[0], "Any"):
+        sets.setdefault(key(group), set()).add(c)
+letters, numbers = sets["l"], sets["n"]
+sets["l&"] = sets["lc"] = sets["lu"] | sets["ll"] | sets["lt"]
+sets["xan"] = letters | numbers
+sets["xps"] = sets["xsp"] = sets["z"] | set(range(9, 14)) | {0x85, 0x180E}
+sets["xwd"] = sets["xan"] | sets["mn"] | sets["pc"]
+sets["xuc"] = {0x24, 0x40, 0x60} | set(range(0xA0, 0xD800)) | set(range(0xE000, LIMIT))
+sets["ascii"] = set(range(128))
+# What the POSIX classes hold after (*UCP), as pcre2pattern(3) says.
+hidden = {0x61C, 0x180E} | set(range(0x2066, 0x206A))
+marks = sets["m"] | sets["p"] | sets["s"] | sets["cf"] - hidden
+sets["posix:graph"] = sets["xan"] | marks
+sets["posix:print"] = sets["posix:graph"] | sets["zs"]
+sets["posix:punct"] = sets["p"] | {c for c in sets["s"] if c < 128}
+fullwidth = [set(range(c, c + n)) for c, n in ((0xFF10, 10), (0xFF21, 6), (0xFF41, 6))]
+sets["posix:xdigit"] = {ord(c) for c in "0123456789abcdefABCDEF"}.union(*fullwidth)
+# Only a character with a mirror image of its own counts, as in PCRE2.
+mirrored = {int(fields[0], 16) for fields in rows("BidiMirroring.txt")}
+sets["bidimirrored"] = sets["bidim"] = mirrored
+
+# Each name of a script, of a class of direction, and of a property that is true or false.
+long_names = {}
+for fields in rows("PropertyValueAliases.txt"):
+    names = [key(name) for name in fields[1:]]
+    if fields[0] in ("sc", "bc"):
+        for name in names:
+            long_names[fields[0], name] = names
+aliases = {}
+for fields in rows("PropertyAliases.txt"):
+    names = [key(name) for name in fields]
+    for name in names:
+        aliases[name] = names
+
+scripts = {}
+known = set()
+for fields in rows("Scripts.txt"):
+    names = long_names["sc", key(fields[1])]
+    scripts.setdefault(names[0], set()).update(span(fields[0]))
+    known.update(span(fields[0]))
+scripts["zzzz"] = set(range(LIMIT)) - known
+extended = {name: set(chars) for name, chars in scripts.items()}
+for fields in rows("ScriptExtensions.txt"):
+    for name in fields[1].split():
+        extended[long_names["sc", key(name)][0]].update(span(fields[0]))
+for short in scripts:
+    for name in long_names["sc", short]:
+        sets["sc:" + name] = scripts[short]
+        sets["scx:" + name] = extended[short]
+
+# Comments give the class of what has no line of its own, the last one that holds it.
+direction = [None] * LIMIT
+missing = "# @missing: "
+text = (unicode / "DerivedBidiClass.txt").read_text(encoding="utf-8")
+defaults = [line.removeprefix(missing) for line in text.splitlines() if line.startswith(missing)]
+for fields in [line.split("; ") for line in defaults] + list(rows("DerivedBidiClass.txt")):
+    for c in span(fields[0]):
+        direction[c] = long_names["bc", key(fields[1])][0]
+for c, short in enumerate(direction):
+    sets.setdefault("bc:" + short, set()).add(c)
+for name in [name for name in sets if name.startswith("bc:")]:
+    sets["bidi" + name[3:]] = sets[name]
+
+for file in ("PropList.txt", "DerivedCoreProperties.txt", "emoji-data.txt"):
+    properties = {}
+    for fields in rows(file):
+        # PCRE2 does not know what only serves to derive another property.
+        if fields[1] != "InCB" and fields[1] != "Hyphen" and not fields[1].startswith("Other_"):
+            properties.setdefault(fields[1], set()).update(span(fields[0]))
+        elif fields[1] == "InCB":
+            sets.setdefault("incb:" + key(fields[2]), set()).update(span(fields[0]))
+    for name, chars in properties.items():
+        for alias in aliases[key(name)]:
+            sets[alias] = chars
+for fields in rows("GraphemeBreakProperty.txt"):
+    sets.setdefault("gcb:" + key(fields[1]), set()).update(span(fields[0]))
+
+
+def number(n):
+    out = [n & 127]
+    while n > 127:
+        n >>= 7
+        out.insert(0, n & 127 | 128)
+    return bytes(out)
+
+
+def packed(chars):
+    out, at = b"", 0
+    chars = sorted(chars)
+    first = None
+    for i, c in enumerate(chars):
+        if first is None:
+            first = c
+        if i + 1 == len(chars) or chars[i + 1] != c + 1:
+            out += number(first - at) + number(c + 1 - first)
+            at, first = c + 1, None
+    return out
+
+
+def literal(data):
+    plain = lambda b: chr(b) if 32 <= b < 127 and b not in b'"\\' else f"\\x{b:02x}"
+    return 'b"' + "".join(map(plain, data)) + '"'
+
+
+with (here / "src/properties.rs").open("w") as out:
+    print("// Generated by generate.py from the files in data/unicode.", file=out)
+    order = {}
+    for name in sorted(sets):
+        order.setdefault(packed(sets[name]), len(order))
+    print("#[rustfmt::skip]", file=out)
+    print("pub(super) static SETS: &[&[u8]] = &[", file=out)
+    for data in order:
+        print(f"    {literal(data)},", file=out)
+    print("];", file=out)
+    print("#[rustfmt::skip]", file=out)
+    print("pub(super) static NAMES: &[(&str, u16)] = &[", file=out)
+    for name in sorted(sets):
+        print(f'    ("{name}", {order[packed(sets[name])]}),', file=out)
     print("];", file=out)

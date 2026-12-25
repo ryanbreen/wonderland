@@ -158,7 +158,9 @@ fn echo() -> (String, JoinHandle<()>) {
 #[test]
 fn a_file_goes_out_whole_when_the_reply_replaces_it() {
     let body: Vec<u8> = (0..4 << 20).map(|n| (n / 999) as u8).collect();
-    let path = std::env::temp_dir().join(format!("curl-photo-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("curl-photo-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let path = dir.join("photo");
     let name = path.to_str().unwrap();
     let form = format!("file=@{name}");
     for args in [["-T", name], ["-F", &form]] {
@@ -173,7 +175,9 @@ fn a_file_goes_out_whole_when_the_reply_replaces_it() {
         assert!(back[start..].starts_with(&body), "{args:?}");
         peer.join().unwrap();
     }
+    // Nothing else is there.
     std::fs::remove_file(&path).unwrap();
+    std::fs::remove_dir(&dir).unwrap();
 }
 
 /// A server can end a connection between two transfers, also after a last word.

@@ -447,6 +447,7 @@ impl Editor {
             return Err(EMPTY);
         }
         self.buffer.check(lo, hi)?;
+        self.warn_read_only();
         let list = matches!(how, b'l' | NUMBERED_LIST) || self.options.ex && self.flag("list");
         let chars = ListChars::parse(self.value("listchars")).filter(|_| list);
         for i in lo..=hi {

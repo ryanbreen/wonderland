@@ -146,7 +146,7 @@ fn fetch(replies: Vec<u8>) -> io::Result<(String, Vec<u8>, Vec<u8>)> {
         head.extend(input.get_mut().trailer());
     }
     let sent = std::mem::take(&mut input.get_mut().mux.io.1);
-    Ok((String::from_utf8(head).unwrap(), body, sent))
+    Ok((String::from_utf8_lossy(&head).into_owned(), body, sent))
 }
 fn fault(replies: Vec<u8>) -> Fault {
     let error = fetch(replies).unwrap_err();
@@ -818,6 +818,51 @@ fn each_reply_has_a_window_of_its_own() {
     assert!(mux.read(3, &mut Vec::new()).is_ok());
     let error = mux.read(3, &mut Vec::new()).unwrap_err();
     assert_eq!(Fault::of(&error), Some(fault));
+}
+
+#[test]
+fn damaged_frames() {
+    let head = block(&[(":status", "200"), ("content-length", "4"), ("x-a", "b")]);
+    let trailer = block(&[("x-sum", "1")]);
+    let padded = [&[2, 0, 0, 0, 0, 9][..], &head[..3], &[0, 0]].concat();
+    let good = [
+        server(&[
+            (PING, 0, 0, b"12345678"),
+            (WINDOW_UPDATE, 0, 0, &[0, 0, 1, 0]),
+            (HEADERS, PADDED | PRIORITIZED, 1, &padded),
+            (CONTINUATION, END_HEADERS, 1, &head[3..]),
+            (DATA, PADDED, 1, b"\x01ab\0"),
+            (0xbe, 0, 7, b"of an extension"),
+            (GOAWAY, 0, 0, &[0, 0, 0, 1, 0, 0, 0, 0]),
+            (DATA, 0, 1, b"cd"),
+            (HEADERS, END | END_HEADERS, 1, &trailer),
+        ]),
+        server(&[
+            (SETTINGS, 0, 0, &[0, 4, 0, 1, 0, 0, 0, 3, 0, 0, 0, 100]),
+            (HEADERS, END_HEADERS, 1, &block(&[(":status", "103")])),
+            (HEADERS, END_HEADERS, 1, &block(&[(":status", "200")])),
+            (DATA, 0, 1, &[b'a'; 300]),
+            (WINDOW_UPDATE, 0, 1, &[0, 0, 1, 0]),
+            (RST_STREAM, 0, 1, &[0; 4]),
+        ]),
+    ];
+    bu_damage::run("frames", 800, 1 << 20, &good, |bytes| {
+        let _ = fetch(bytes.to_vec());
+        // The reply to a request with a body, among others.
+        let mut mux = Mux::new(Script::new(bytes.to_vec()));
+        let ids = [false, true, false].map(|body| mux.ask(ASK, true, body, |_| ()).unwrap());
+        for _ in 0..100 {
+            if let Some(room) = mux.room(ids[1]) {
+                mux.part(ids[1], &[0; 99][..room.min(99)]);
+            }
+            for id in ids {
+                let _ = mux.read(id, &mut Vec::new());
+            }
+            if mux.flush().is_err() || !mux.turn().unwrap_or(false) {
+                break;
+            }
+        }
+    });
 }
 
 /// Frames that could not go out end the connection, after what the server said

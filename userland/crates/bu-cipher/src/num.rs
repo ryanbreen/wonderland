@@ -65,15 +65,8 @@ impl<const N: usize> Num<N> {
     }
 
     pub fn sub(self, rhs: Self) -> (Self, u64) {
-        let mut borrow = 0;
-        let words = std::array::from_fn(|i| {
-            let d = i128::from(self.0[i])
-                .wrapping_sub(i128::from(rhs.0[i]))
-                .wrapping_sub(borrow);
-            borrow = -(d >> 64);
-            d as u64
-        });
-        (Self(words), borrow as u64)
+        let (words, borrow) = less(&self.0, &rhs.0);
+        (Self(words), u64::from(borrow))
     }
 
     // The full value (top * R + self) is below 2m, where R = 2^(64N).
@@ -103,6 +96,8 @@ pub struct Field<const N: usize> {
     wrap: Num<N>,
     /// R modulo the modulus, which stands for one.
     one: Num<N>,
+    /// The modulus is that of P-256, most of whose bits need no product.
+    p256: bool,
 }
 
 impl<const N: usize> Field<N> {
@@ -135,6 +130,11 @@ impl<const N: usize> Field<N> {
             factor: inv.wrapping_neg(),
             wrap: Num(wrap),
             one: Num(one),
+            p256: N == 4
+                && m.0[0] == u64::MAX
+                && m.0[1] == u64::MAX >> 32
+                && m.0[2] == 0
+                && m.0[3] == P256_TOP,
         }
     }
 
@@ -183,6 +183,9 @@ impl<const N: usize> Field<N> {
     // then a multiple of m that clears the low limb. Shift out that
     // limb unconditionally. The accumulator stays below 2m.
     pub fn mul(&self, a: Num<N>, b: Num<N>) -> Num<N> {
+        if self.p256 {
+            return self.lowered(product(a, b, Num::ZERO));
+        }
         // (2^64-1)^2 + 2(2^64-1) fits exactly. Explicit wrapping
         // operations keep overflow checks out of the secret path.
         fn mac(a: u64, b: u64, c: u64, carry: u128) -> u128 {
@@ -215,7 +218,35 @@ impl<const N: usize> Field<N> {
     }
 
     pub fn square(&self, a: Num<N>) -> Num<N> {
+        if self.p256 {
+            return self.lowered(squared(a));
+        }
         self.mul(a, a)
+    }
+    /// A product divided by R, for P-256. The modulus is 2^256 - 2^224 + 2^192 + 2^96 - 1,
+    /// so the lowest limb is what clears itself, and its multiple takes shifts and one product.
+    fn lowered(&self, (low, high): (Num<N>, Num<N>)) -> Num<N> {
+        let mut t = low.0;
+        let mut carry = 0;
+        for next in high.0 {
+            let q = t[0];
+            let top = u128::from(q) * u128::from(P256_TOP);
+            let add = |a: u64, b: u64, c: u64| {
+                let sum = u128::from(a)
+                    .wrapping_add(u128::from(b))
+                    .wrapping_add(u128::from(c));
+                (sum as u64, (sum >> 64) as u64)
+            };
+            let c;
+            (t[0], c) = add(t[1], q << 32, 0);
+            let (word, c) = add(t[2], q >> 32, c);
+            t[1] = word;
+            let (word, c) = add(t[3], top as u64, c);
+            t[2] = word;
+            // The upper half is below 2^64 - 1, so it takes the carry in.
+            (t[3], carry) = add(next, ((top >> 64) as u64).wrapping_add(c), carry);
+        }
+        Num(t).reduce(carry, self.m)
     }
     pub fn twice(&self, a: Num<N>) -> Num<N> {
         self.add(a, a)
@@ -279,9 +310,7 @@ impl<const N: usize> Field<N> {
             // Every entry is read, so that no address tells which one it is.
             let mut power = powers[0];
             for (i, other) in (0..).zip(&powers) {
-                let differs: u64 = digit ^ i;
-                let same = 1 ^ (differs | differs.wrapping_neg()) >> 63;
-                power = power.select(*other, same);
+                power = power.select(*other, same(digit, i));
             }
             r = self.mul(r, power);
         }
@@ -303,6 +332,71 @@ impl<const N: usize> Field<N> {
     }
 }
 
+/// One if the numbers are the same, or else zero, without a branch.
+pub fn same(a: u64, b: u64) -> u64 {
+    let differs = a ^ b;
+    1 ^ (differs | differs.wrapping_neg()) >> 63
+}
+
+/// The highest limb of the modulus of P-256.
+const P256_TOP: u64 = 0xffff_ffff_0000_0001;
+
+/// The two halves of a square, the lower one first.
+fn squared<const N: usize>(a: Num<N>) -> (Num<N>, Num<N>) {
+    // The products of two different limbs, once.
+    let mut wide = [[0; N]; 2];
+    for i in 0..N {
+        let mut carry = 0u128;
+        for j in i + 1..N {
+            let at = &mut wide[(i + j) / N][(i + j) % N];
+            let v = (u128::from(a.0[i]) * u128::from(a.0[j]))
+                .wrapping_add(u128::from(*at))
+                .wrapping_add(carry);
+            *at = v as u64;
+            carry = v >> 64;
+        }
+        wide[1][i] = carry as u64;
+    }
+    // Twice that, and the squares of the limbs.
+    let (mut bit, mut carry) = (0, 0u128);
+    for i in 0..N {
+        let square = u128::from(a.0[i]) * u128::from(a.0[i]);
+        for (k, part) in [(2 * i, square as u64), (2 * i + 1, (square >> 64) as u64)] {
+            let at = &mut wide[k / N][k % N];
+            let twice = *at << 1 | bit;
+            bit = *at >> 63;
+            let sum = u128::from(twice)
+                .wrapping_add(u128::from(part))
+                .wrapping_add(carry);
+            *at = sum as u64;
+            carry = sum >> 64;
+        }
+    }
+    let [low, high] = wide;
+    (Num(low), Num(high))
+}
+
+/// The two halves of a * b + c, the lower one first.
+pub fn product<const N: usize>(a: Num<N>, b: Num<N>, c: Num<N>) -> (Num<N>, Num<N>) {
+    let (mut low, mut high) = (c.0, [0; N]);
+    for (i, word) in b.0.into_iter().enumerate() {
+        let mut carry = 0u128;
+        for (j, x) in a.0.into_iter().enumerate() {
+            let at = match i + j {
+                k if k < N => &mut low[k],
+                k => &mut high[k - N],
+            };
+            let v = (u128::from(x) * u128::from(word))
+                .wrapping_add(u128::from(*at))
+                .wrapping_add(carry);
+            *at = v as u64;
+            carry = v >> 64;
+        }
+        // Nothing is there yet but what c carries on, which goes into `high` below.
+        high[i] = carry as u64;
+    }
+    (Num(low), Num(high))
+}
 /// The difference modulo R, and whether it is below zero.
 const fn less<const N: usize>(a: &[u64; N], b: &[u64; N]) -> ([u64; N], bool) {
     let mut out = [0; N];
@@ -312,7 +406,7 @@ const fn less<const N: usize>(a: &[u64; N], b: &[u64; N]) -> ([u64; N], bool) {
         let (d, first) = a[i].overflowing_sub(b[i]);
         let (d, second) = d.overflowing_sub(borrow as u64);
         out[i] = d;
-        borrow = first || second;
+        borrow = first | second;
         i += 1;
     }
     (out, borrow)

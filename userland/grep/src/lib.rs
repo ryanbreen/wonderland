@@ -380,7 +380,16 @@ impl<W: Write> Run<'_, W> {
         result
     }
 
+    /// Search a file. A failed match is an error of its own kind, which names the file.
     fn scan(&mut self, file: &OsStr, name: &OsStr, show: bool, size: u64) -> io::Result<()> {
+        self.scan_file(file, name, show, size)
+            .map_err(|e| match e.get_ref() {
+                Some(failed) => io::Error::other(format!("{}: {failed}", name.display())),
+                None => e,
+            })
+    }
+
+    fn scan_file(&mut self, file: &OsStr, name: &OsStr, show: bool, size: u64) -> io::Result<()> {
         // Duplicate seekable stdin so -m can put the shared open file
         // description back just after the last selected record, even with -A.
         let o = self.opts;
@@ -733,6 +742,7 @@ Try 'grep --help' for more information."
     });
     match result {
         Ok(()) => status.into(),
+        Err(e) if e.get_ref().is_some() => diag.error(e, TROUBLE),
         Err(e) => diag.error(write_error(&e), TROUBLE),
     }
 }

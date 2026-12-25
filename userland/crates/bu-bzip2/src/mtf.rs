@@ -43,6 +43,7 @@ impl Dictionary {
         unreachable!("the alphabet contains every block byte")
     }
 
+    #[inline(always)]
     pub(super) fn decode(&mut self, rank: usize) -> u8 {
         let (prefix, rest) = self.0.split_at_mut(rank / 8);
         let shift = (rank % 8 * 8) as u32;

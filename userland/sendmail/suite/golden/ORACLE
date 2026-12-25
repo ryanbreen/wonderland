@@ -4,3 +4,14 @@ stop	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sen
 missing-sender	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sendmail	sendmail-bin 8.18.1-6+b1
 cron	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sendmail	sendmail-bin 8.18.1-6+b1
 cron-quiet	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sendmail	sendmail-bin 8.18.1-6+b1
+bad-notify	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sendmail	sendmail-bin 8.18.1-6+b1
+notify-never-and-more	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sendmail	sendmail-bin 8.18.1-6+b1
+bad-return	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sendmail	sendmail-bin 8.18.1-6+b1
+bad-key	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sendmail	sendmail-bin 8.18.1-6+b1
+bad-mode	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sendmail	sendmail-bin 8.18.1-6+b1
+bad-delivery	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sendmail	sendmail-bin 8.18.1-6+b1
+bad-interval	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sendmail	sendmail-bin 8.18.1-6+b1
+bad-option	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sendmail	sendmail-bin 8.18.1-6+b1
+bad-hops	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sendmail	sendmail-bin 8.18.1-6+b1
+queue-relative	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sendmail	sendmail-bin 8.18.1-6+b1
+envelope	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sendmail	sendmail-bin 8.18.1-6+b1

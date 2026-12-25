@@ -260,7 +260,8 @@ fn undo(coding: Coding, input: impl BufRead, out: impl Write) -> io::Result<()> 
                 first if first & 15 == 8 => bu_flate::Format::Zlib,
                 _ => bu_flate::Format::Raw,
             };
-            let stats = bu_flate::decode(&mut input, &mut out, format, &mut Default::default());
+            let work = &mut Default::default();
+            let stats = bu_flate::decode_live(&mut input, &mut out, format, work);
             stats.and_then(|stats| Ok(!stats.trailing && input.fill_buf()?.is_empty()))
         }
     };

@@ -1,0 +1,34 @@
+{
+  "entries": [
+    {
+      "path": "a",
+      "kind": "file",
+      "mode": "0644",
+      "text": ""
+    },
+    {
+      "path": "b",
+      "kind": "file",
+      "mode": "0644",
+      "text": ""
+    },
+    {
+      "path": "c\nd",
+      "kind": "file",
+      "mode": "0644",
+      "text": ""
+    },
+    {
+      "path": "nuls",
+      "kind": "file",
+      "mode": "0644",
+      "text": "a\nb\u0000c\nd\u0000absent\nx\u0000"
+    },
+    {
+      "path": "bad",
+      "kind": "file",
+      "mode": "0644",
+      "text": "a\n--nope\n-Q\nb\n"
+    }
+  ]
+}

@@ -1,8 +1,12 @@
 #![forbid(unsafe_code)]
 use bu_bytes::{Charset, Unit};
 use bu_diag::{Diagnostics, FAILURE, TROUBLE};
-use bu_fmt::escape::{self, Mode};
+use bu_fmt::{
+    escape::{self, Mode},
+    Real,
+};
 use bu_nls::Numbers;
+use bu_num::Quad;
 use bu_opt::Info;
 use bu_quote::Style;
 use std::{
@@ -15,6 +19,7 @@ use std::{
 };
 
 const DIAG: Diagnostics<'static> = Diagnostics("printf");
+const RANGE: &str = "Numerical result out of range";
 const HELP: &str = "Usage: printf FORMAT [VALUE]...\n\
 Repeat FORMAT until all values are used. Supply widths and precisions with *\n\
 or digits. Select an argument by number with %2$s, for example.\n\
@@ -57,6 +62,8 @@ pub struct Shell<'a> {
     /// That of the variables of the shell.
     pub charset: Charset,
     pub numbers: Rc<Numbers>,
+    /// Numbers with a point are doubles, as in the POSIX mode of bash.
+    pub double: bool,
     pub bash: Option<Bash<'a>>,
 }
 
@@ -77,6 +84,7 @@ struct Arguments<'a> {
     used: usize,
     failed: bool,
     shell: bool,
+    double: bool,
     bash: Option<&'a Bash<'a>>,
     charset: Charset,
     numbers: &'a Numbers,
@@ -92,12 +100,47 @@ impl<'a> Arguments<'a> {
         self.values.get(i).map(|s| s.as_bytes())
     }
 
-    fn numeric(&mut self, index: Option<usize>, kind: char) -> String {
+    /// A number with a point at the front of a text, its length, and whether it is out of
+    /// range.
+    fn real(&self, text: &str) -> (Box<dyn Real>, usize, bool) {
+        let read = |text: &str| {
+            let (value, rest, range): (Box<dyn Real>, _, _) = if self.double {
+                let (value, rest, range) = Quad::read_double(text)?;
+                (Box::new(value), rest, range)
+            } else {
+                let (value, rest, range) = Quad::read(text)?;
+                (Box::new(value), rest, range)
+            };
+            Some((value, range, text.len() - rest.len()))
+        };
+        let read = |text: &str| match read(text) {
+            Some((value, range, length)) => ((value, range), length),
+            None => ((Box::new(0.) as Box<dyn Real>, false), 0),
+        };
+        let mut number = self.numbers.read(text, read);
+        if !self.shell && number.1 != text.len() {
+            // The original takes the form of the C locale too.
+            let plain = read(text);
+            if plain.1 > number.1 {
+                number = plain;
+            }
+        }
+        let ((value, range), length) = number;
+        (value, length, range)
+    }
+
+    /// The value of an argument, which `read` reads as `integer` or `real` does.
+    fn numeric<T>(
+        &mut self,
+        index: Option<usize>,
+        kind: char,
+        read: impl Fn(&Self, &str) -> (T, usize, bool),
+    ) -> T {
         let Some(bytes) = self.get(index) else {
-            return "0".into();
+            return read(self, "0").0;
         };
         if self.shell && matches!(bytes, b"'" | b"\"") {
-            return "0".into();
+            return read(self, "0").0;
         }
         let chunk = bytes.utf8_chunks().next();
         let arg = chunk.as_ref().map_or("", |v| v.valid());
@@ -118,33 +161,14 @@ impl<'a> Arguments<'a> {
                     .concat(),
                 );
             }
-            return code.to_string();
+            return read(self, &code.to_string()).0;
         }
         let text = arg.trim_start_matches(|c: char| c.is_ascii_whitespace() || c == '\x0b');
-        let (value, n) = if "diouxX".contains(kind) {
-            integer(text, matches!(kind, 'd' | 'i'))
-        } else {
-            let local = self.numbers.read(text, floating);
-            if self.shell || local.1 == text.len() {
-                local
-            } else {
-                // The original takes the form of the C locale too.
-                let plain = floating(text);
-                if plain.1 > local.1 {
-                    plain
-                } else {
-                    local
-                }
-            }
-        };
+        let (value, n, range) = read(self, text);
         let reason = if n == 0 {
             "expected a numeric value"
-        } else if value.is_empty()
-            || ("aAeEfFgG".contains(kind)
-                && value.parse::<f64>().is_ok_and(f64::is_infinite)
-                && value.bytes().any(|b| b.is_ascii_digit()))
-        {
-            "Numerical result out of range"
+        } else if range {
+            RANGE
         } else if n != text.len() || arg.len() != bytes.len() {
             "value not completely converted"
         } else {
@@ -152,7 +176,7 @@ impl<'a> Arguments<'a> {
         };
         if let Some(bash) = self.bash {
             let shown = String::from_utf8_lossy(bytes);
-            if value.is_empty() {
+            if reason == RANGE {
                 (bash.report)(&format!("warning: {shown}: {reason}"));
             } else if !bytes.is_empty() {
                 self.failed = true;
@@ -166,7 +190,8 @@ impl<'a> Arguments<'a> {
                 (bash.report)(&format!("{shown}: invalid {kind}number"));
             }
         } else {
-            self.failed = true;
+            // A shell takes the nearest number, and goes on.
+            self.failed |= !self.shell || reason != RANGE;
             DIAG.error(
                 format_args!(
                     "{}: {reason}",
@@ -176,24 +201,18 @@ impl<'a> Arguments<'a> {
                 1,
             );
         }
-        if value.is_empty() {
-            if !matches!(kind, 'd' | 'i') {
-                return u64::MAX.to_string();
-            }
-            return if text.starts_with('-') {
-                i64::MIN
-            } else {
-                i64::MAX
-            }
-            .to_string();
-        }
         value
+    }
+
+    fn whole(&mut self, index: Option<usize>, kind: char) -> String {
+        let signed = matches!(kind, 'd' | 'i');
+        self.numeric(index, kind, |_, text| integer(text, signed))
     }
 
     fn size(&mut self, input: &mut &[u8]) -> io::Result<i32> {
         if let Some(rest) = input.strip_prefix(b"*") {
             *input = rest;
-            let n = self.numeric(position(input)?, 'd');
+            let n = self.whole(position(input)?, 'd');
             n.parse::<i32>()
                 .ok()
                 .filter(|v| v.unsigned_abs() <= 1_000_000)
@@ -228,7 +247,7 @@ impl<'a> Arguments<'a> {
         *input = &input[end + 2..];
         let next = index.unwrap_or(self.next);
         let time = if next < self.values.len() {
-            self.numeric(index, 'd').parse().unwrap_or(-1)
+            self.whole(index, 'd').parse().unwrap_or(-1)
         } else {
             self.get(index);
             -1
@@ -361,7 +380,6 @@ impl<'a> Arguments<'a> {
                 pad(out, data, width, left)?;
             }
             k if "diouxXaAeEfFgG".contains(k) => {
-                let value = self.numeric(index, k);
                 let suffix = precision.map_or_else(String::new, |n| format!(".{n}"));
                 let width = if width == 0 {
                     String::new()
@@ -369,7 +387,12 @@ impl<'a> Arguments<'a> {
                     width.to_string()
                 };
                 let spec = format!("%{flags}{width}{suffix}{k}");
-                let number = bu_fmt::number_in(&spec, &value, self.numbers);
+                let number = if "diouxX".contains(k) {
+                    bu_fmt::number_in(&spec, &self.whole(index, k), self.numbers)
+                } else {
+                    let value = self.numeric(index, k, Self::real);
+                    bu_fmt::real_in(&spec, &*value, self.numbers)
+                };
                 out.write_all(&number.ok_or_else(bad)?)?;
             }
             _ => return Err(bad()),
@@ -558,7 +581,9 @@ fn pad(out: &mut impl Write, data: &[u8], width: usize, left: bool) -> io::Resul
     }
 }
 
-fn integer(text: &str, signed: bool) -> (String, usize) {
+/// The whole number at the front of a text, its length, and whether it is out of range,
+/// which makes it the nearest one.
+fn integer(text: &str, signed: bool) -> (String, usize, bool) {
     let unsigned = text.strip_prefix(['+', '-']).unwrap_or(text);
     let (base, tail) = if (unsigned.starts_with("0x") || unsigned.starts_with("0X"))
         && unsigned
@@ -574,47 +599,17 @@ fn integer(text: &str, signed: bool) -> (String, usize) {
     };
     let count = tail.chars().take_while(|c| c.is_digit(base)).count();
     if count == 0 {
-        return ("0".into(), 0);
+        return ("0".into(), 0, false);
     }
     let end = text.len() - tail.len() + count;
     let number = bu_fmt::number(if signed { "%d" } else { "%u" }, &text[..end]);
-    (number.unwrap_or_default(), end)
-}
-
-fn floating(text: &str) -> (String, usize) {
-    if let Some((value, used)) = bu_fmt::hex_prefix(text) {
-        return (value.to_string(), used);
-    }
-    let mut tail = text.strip_prefix(['+', '-']).unwrap_or(text);
-    for word in ["infinity", "inf", "nan"] {
-        if tail
-            .get(..word.len())
-            .is_some_and(|prefix| prefix.eq_ignore_ascii_case(word))
-        {
-            let n = text.len() - tail.len() + word.len();
-            return (text[..n].to_owned(), n);
-        }
-    }
-    let trim = |c: char| c.is_ascii_digit();
-    let before = tail.trim_start_matches(trim);
-    let mut any = tail.len() != before.len();
-    tail = before;
-    if let Some(rest) = tail.strip_prefix('.') {
-        tail = rest.trim_start_matches(trim);
-        any |= rest.len() != tail.len();
-    }
-    if !any {
-        return ("0".into(), 0);
-    }
-    if let Some(rest) = tail.strip_prefix(['e', 'E']) {
-        let rest = rest.strip_prefix(['+', '-']).unwrap_or(rest);
-        let digits = rest.trim_start_matches(trim);
-        if digits.len() != rest.len() {
-            tail = digits
-        }
-    }
-    let n = text.len() - tail.len();
-    (text[..n].to_owned(), n)
+    let nearest = || match (signed, text.starts_with('-')) {
+        (false, _) => u64::MAX.to_string(),
+        (true, true) => i64::MIN.to_string(),
+        (true, false) => i64::MAX.to_string(),
+    };
+    let range = number.is_none();
+    (number.unwrap_or_else(nearest), end, range)
 }
 
 fn render(
@@ -627,6 +622,7 @@ fn render(
 ) -> io::Result<bool> {
     let mut failed = false;
     let shell = own.is_some();
+    let double = own.is_some_and(|own| own.double);
     let bash = own.and_then(|own| own.bash.as_ref());
     loop {
         let mut args = Arguments {
@@ -635,6 +631,7 @@ fn render(
             used: 0,
             failed,
             shell,
+            double,
             bash,
             charset,
             numbers,

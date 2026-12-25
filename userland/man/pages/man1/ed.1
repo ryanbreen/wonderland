@@ -27,6 +27,9 @@ and leave with q. An unwritten change causes a warning on the first q.
 .PP
 Commands in a file stop at the first error, and those from a pipe go on after
 it. Either way ed then ends with status 1.
+.PP
+A FILE that is not there, or cannot be read, gives the buffer its name, and w writes
+it. The first change to a file that cannot be written brings a warning.
 s/RE/TEXT/ takes the suffixes g, I, a count in place of g, and p, l, and n, each
 once. A match of no characters does not move on, so s/x*/-/g is refused as an
 infinite loop on a line where one stands before the end. s alone repeats the last
@@ -52,7 +55,9 @@ An equivalence class such as [[=a=]] has its one character alone. In the locale 
 language, the original also takes that letter in the other case and with accents.
 .PP
 u and e cannot be used in the command list of g. A file that e cannot read
-leaves the buffer as it is, where the original empties it.
+leaves the buffer as it is, where the original empties it. w does not replace a file that
+is there and could not be read when it gave the buffer its name, where the original
+replaces it, until e or r reads the file. Write to another name, or add to the file with W.
 .SH EXAMPLE
 Change a word throughout the file, print matching lines and save.
 .EX

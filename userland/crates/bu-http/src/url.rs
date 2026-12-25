@@ -273,22 +273,29 @@ impl Url {
         )
     }
     pub fn resolve(&self, reference: &[u8]) -> Result<Self> {
+        self.refer(reference, false)
+    }
+    /// Like resolve, keeping the characters of the reference, as parse_typed does.
+    pub fn resolve_typed(&self, reference: &[u8]) -> Result<Self> {
+        self.refer(reference, true)
+    }
+    fn refer(&self, reference: &[u8], typed: bool) -> Result<Self> {
         let raw = split(reference.trim_ascii(), b'#').0;
         if let Some(rest) = raw.strip_prefix(b"//") {
-            return Self::absolute(self.scheme, rest, false, false);
+            return Self::absolute(self.scheme, rest, false, typed);
         }
         if split(split(raw, b'/').0, b'?').0.contains(&b':') {
             if !raw.windows(3).any(|w| w == b"://") {
                 return Err(invalid());
             }
-            return Self::read(raw, false, false);
+            return Self::read(raw, false, typed);
         }
         let mut new = self.clone();
         new.target = match raw.first() {
             None => self.target.clone(),
-            Some(b'/') => path(raw, false)?,
-            Some(b'?') => path(&[self.path(), raw].concat(), false)?,
-            _ => path(&[self.dir(), raw].concat(), false)?,
+            Some(b'/') => path(raw, typed)?,
+            Some(b'?') => path(&[self.path(), raw].concat(), typed)?,
+            _ => path(&[self.dir(), raw].concat(), typed)?,
         };
         Ok(new)
     }

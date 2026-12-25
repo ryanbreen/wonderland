@@ -12,9 +12,9 @@ use std::{
     ffi::OsStr,
     fmt,
     fs::{File, Metadata},
-    io::{self, Read},
-    os::unix::fs::{FileExt, MetadataExt},
-    path::PathBuf,
+    io::{self, Read, Write},
+    os::unix::fs::{FileExt, MetadataExt, OpenOptionsExt},
+    path::{Path, PathBuf},
     sync::{Arc, Mutex, OnceLock, Weak},
 };
 
@@ -56,25 +56,73 @@ struct Large {
     place: Place,
     size: u64,
     /// The bytes, once an output takes the place of the file.
-    saved: OnceLock<Vec<u8>>,
+    saved: OnceLock<Saved>,
+}
+/// Bytes that lost their file.
+pub(crate) enum Saved {
+    Held(Vec<u8>),
+    /// A file without a name.
+    Aside(File),
+}
+impl Saved {
+    /// Take the bytes of a file from a place on. Many go into a file of their own, next to
+    /// `path`: a system can have its folder for such files in memory. If there is no room for it,
+    /// they are held after all.
+    pub(crate) fn new(file: &File, from: u64, size: u64, path: &Path) -> io::Result<Self> {
+        if size >= LARGE {
+            if let Ok(aside) = aside(file, from, size, path) {
+                return Ok(Self::Aside(aside));
+            }
+        }
+        load(file, from, size).map(Self::Held)
+    }
+    /// Copy some of the bytes. None are left at the end.
+    pub(crate) fn read(&self, at: u64, room: &mut [u8]) -> io::Result<usize> {
+        match self {
+            Self::Held(bytes) => bytes.get(at as usize..).unwrap_or_default().read(room),
+            Self::Aside(file) => read_at(file, at, room),
+        }
+    }
+}
+/// A copy of some of a file, which is gone when the program ends.
+fn aside(file: &File, mut from: u64, size: u64, path: &Path) -> io::Result<File> {
+    let mut word = [0; 8];
+    bu_sys::random_bytes(&mut word)?;
+    let name = path.with_file_name(format!(".{:016x}.tmp", u64::from_ne_bytes(word)));
+    let mut how = File::options();
+    how.read(true).write(true).create_new(true).mode(0o600);
+    let mut copy = how.open(&name)?;
+    std::fs::remove_file(name)?;
+    let mut room = vec![0; 4 * PIECE];
+    let end = from + size;
+    while from < end {
+        let most = room.len().min((end - from) as usize);
+        match read_at(file, from, &mut room[..most])? {
+            0 => break,
+            count => {
+                copy.write_all(&room[..count])?;
+                from += count as u64;
+            }
+        }
+    }
+    Ok(copy)
 }
 /// All of them, for `save`.
 static FILES: Mutex<Vec<Weak<Large>>> = Mutex::new(Vec::new());
-/// Take the bytes of a file that is about to lose them into memory, if some
-/// request still sends them.
-pub(crate) fn save(file: &Metadata) -> io::Result<()> {
+/// Keep the bytes of a file that is about to lose them, if some request still sends them.
+pub(crate) fn save(path: &Path, file: &Metadata) -> io::Result<()> {
     let mut all = held(&FILES);
     all.retain(|own| own.strong_count() > 0);
     let own = all.iter().filter_map(Weak::upgrade);
     for own in own.filter(|own| own.place == place(file) && own.saved.get().is_none()) {
-        let bytes = load(&*own.open()?, 0, own.size)?;
+        let saved = Saved::new(&*own.open()?, 0, own.size, path)?;
         own.close();
-        let _ = own.saved.set(bytes);
+        let _ = own.saved.set(saved);
     }
-    flow::save(file)
+    flow::save(path, file)
 }
 /// This many bytes of a file from a place on, or those that it has.
-pub(crate) fn load(file: &File, from: u64, size: u64) -> io::Result<Vec<u8>> {
+fn load(file: &File, from: u64, size: u64) -> io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
     let size = usize::try_from(size).map_err(|_| io::ErrorKind::OutOfMemory)?;
     bytes.try_reserve_exact(size)?;
@@ -136,7 +184,7 @@ impl Large {
         };
         // The file may have lost them since the first look.
         if let Some(saved) = self.saved.get() {
-            got = saved.get(at as usize..).unwrap_or_default().read(room);
+            got = saved.read(at, room);
         }
         if !matches!(got, Ok(count @ 1..) if at + (count as u64) < self.size) {
             self.close();
@@ -510,10 +558,18 @@ fn files() {
     assert!(!open());
     let copy = path.with_extension("copy");
     std::fs::copy(&path, &copy).unwrap();
-    let saved = Body::join(vec![text("begin"), Body::at(copy.as_os_str()).unwrap()]);
-    save(&copy.metadata().unwrap()).unwrap();
-    std::fs::write(&copy, "short").unwrap();
-    assert_eq!(&*saved.whole().unwrap(), &formed[..5 + bytes.len()]);
+    for (beside, aside) in [(&*copy, true), (Path::new("/dev/null/x"), false)] {
+        let own = Body::at(copy.as_os_str()).unwrap();
+        let saved = Body::join(vec![text("begin"), own.clone()]);
+        save(beside, &copy.metadata().unwrap()).unwrap();
+        std::fs::write(&copy, "short").unwrap();
+        assert_eq!(&*saved.whole().unwrap(), &formed[..5 + bytes.len()]);
+        let Source::File(own) = &own.source else {
+            panic!("not a large file");
+        };
+        assert_eq!(matches!(own.saved.get(), Some(Saved::Aside(_))), aside);
+        std::fs::copy(&path, &copy).unwrap();
+    }
     // Another file of that name is not the one that the request began with.
     std::fs::remove_file(&copy).unwrap();
     std::fs::copy(&path, &copy).unwrap();

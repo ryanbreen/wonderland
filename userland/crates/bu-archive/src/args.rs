@@ -350,9 +350,10 @@ impl Options {
                     _ => "Cannot stat: ",
                 };
                 let err = bu_diag::file_error(&err);
+                let name = reporting::tar_name(file);
                 io::Error::other(format!(
                     "{}: {action}{err}\ntar: Error is not recoverable: exiting now",
-                    String::from_utf8_lossy(file)
+                    String::from_utf8_lossy(&name)
                 ))
             })?)
         };
@@ -367,7 +368,17 @@ impl Options {
         let delimiter = if self.null && !exclude { 0 } else { b'\n' };
         self.has_list |= !exclude;
         let last = buf.iter().filter(|&&b| b == delimiter).count();
-        for (index, line) in buf.split(|&b| b == delimiter).enumerate() {
+        // A NUL in a list of lines ends its name, and from there on all others end so.
+        let nul = buf.iter().position(|&b| b == 0);
+        let nul = nul.filter(|_| self.tar && !exclude && delimiter != 0);
+        if nul.is_some() && self.warn("filename-with-nuls", true) {
+            let text = b": file name read contains nul character\n";
+            let name = &reporting::tar_name(file)[..];
+            io::stderr().write_all(&[b"tar: ", name, text].concat())?;
+        }
+        let rest = nul.map(|at| buf[at + 1..].split(|&b| b == 0));
+        let lines = buf[..nul.unwrap_or(buf.len())].split(|&b| b == delimiter);
+        for (index, line) in lines.chain(rest.into_iter().flatten()).enumerate() {
             if line.is_empty() {
                 if !self.tar && index < last {
                     eprintln!("cpio: blank line ignored");
@@ -384,7 +395,12 @@ impl Options {
                 if let Some(name) = option.strip_prefix(b"add-file=") {
                     self.operand(name.to_vec(), false)?;
                 } else if !self.list_flag(option) {
-                    self.selection.list_option(option)?
+                    match self.selection.list_option(option) {
+                        Err(err) if err.to_string() == selection::NOT_IN_LIST => {
+                            self.refuse_line(file, index)?
+                        }
+                        result => result?,
+                    }
                 }
             } else if self.tar && !self.verbatim && line.starts_with(b"-") {
                 // Only positional options belong in a list. For example,
@@ -396,14 +412,20 @@ impl Options {
                 {
                     self.enter(dir);
                 } else {
-                    let location = [file, b":", (index + 1).to_string().as_bytes()].concat();
-                    self.list_error =
-                        Some(tar::edit::operand_error(&location, "unrecognized option")?);
+                    self.refuse_line(file, index)?
                 }
             } else {
                 self.operand(line.to_vec(), self.verbatim)?
             }
         }
+        Ok(())
+    }
+    /// Report a line of a list that is no option for a list. The other names still count.
+    fn refuse_line(&mut self, file: &[u8], index: usize) -> Result<()> {
+        let mut err = io::stderr().lock();
+        err.write_all(&[b"tar: ", &reporting::tar_name(file)[..]].concat())?;
+        writeln!(err, ":{}: {}", index + 1, selection::NOT_IN_LIST)?;
+        self.list_error = Some(bad(FAILED));
         Ok(())
     }
     pub fn enter(&mut self, name: &[u8]) {
@@ -649,7 +671,11 @@ impl Options {
                             _ => {}
                         }
                     }
-                    b"directory" => o.enter(&arg()?),
+                    b"directory" => {
+                        let dir = arg()?;
+                        o.enter(&dir);
+                        o.selection.entered(&dir);
+                    }
                     b"auto-compress" if tar => o.auto = true,
                     b"no-auto-compress" if tar => o.auto = false,
                     b"gzip" | b"gunzip" | b"ungzip" if tar => o.compress(Codec::Gzip)?,
@@ -764,7 +790,11 @@ impl Options {
                     (true, b'F') => o.volume.script(arg()?),
                     (true, b'V') => o.volume.label = Some(arg()?),
                     (true, b'f') => o.file(arg()?)?,
-                    (true, b'C') => o.enter(&arg()?),
+                    (true, b'C') => {
+                        let dir = arg()?;
+                        o.enter(&dir);
+                        o.selection.entered(&dir);
+                    }
                     (_, b'H') => o.format = Some(fmt(&arg()?)?),
                     (true, b'a') => o.auto = true,
                     (true, b'z') => o.compress(Codec::Gzip)?,
