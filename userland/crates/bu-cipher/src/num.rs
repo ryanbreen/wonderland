@@ -303,6 +303,27 @@ impl<const N: usize> Field<N> {
     }
 }
 
+/// The two halves of a * b + c, the lower one first.
+pub fn product<const N: usize>(a: Num<N>, b: Num<N>, c: Num<N>) -> (Num<N>, Num<N>) {
+    let (mut low, mut high) = (c.0, [0; N]);
+    for (i, word) in b.0.into_iter().enumerate() {
+        let mut carry = 0u128;
+        for (j, x) in a.0.into_iter().enumerate() {
+            let at = match i + j {
+                k if k < N => &mut low[k],
+                k => &mut high[k - N],
+            };
+            let v = (u128::from(x) * u128::from(word))
+                .wrapping_add(u128::from(*at))
+                .wrapping_add(carry);
+            *at = v as u64;
+            carry = v >> 64;
+        }
+        // Nothing is there yet but what c carries on, which goes into `high` below.
+        high[i] = carry as u64;
+    }
+    (Num(low), Num(high))
+}
 /// The difference modulo R, and whether it is below zero.
 const fn less<const N: usize>(a: &[u64; N], b: &[u64; N]) -> ([u64; N], bool) {
     let mut out = [0; N];
@@ -312,7 +333,7 @@ const fn less<const N: usize>(a: &[u64; N], b: &[u64; N]) -> ([u64; N], bool) {
         let (d, first) = a[i].overflowing_sub(b[i]);
         let (d, second) = d.overflowing_sub(borrow as u64);
         out[i] = d;
-        borrow = first || second;
+        borrow = first | second;
         i += 1;
     }
     (out, borrow)
