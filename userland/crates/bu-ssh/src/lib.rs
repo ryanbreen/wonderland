@@ -1,0 +1,87 @@
+//! An SSH client: the transport (RFC 4253) with the key exchanges of RFC 5656, RFC
+//! 8731, and RFC 10042 and strict key exchange, the logins (RFC 4252 and RFC
+//! 4256), one channel (RFC 4254), and on it SFTP (draft-ietf-secsh-filexfer-02)
+//! and the protocol of scp.
+//!
+//! `Unproven::open` agrees on keys with a server. What comes out has a host key that
+//! signed the exchange, and nothing else can happen until the caller has looked at
+//! that key and calls `Unproven::accept`.
+#![forbid(unsafe_code)]
+
+mod agent;
+mod channel;
+mod cipher;
+#[cfg(any(test, feature = "fixture"))]
+pub mod fixture;
+mod host;
+mod kex;
+pub mod key;
+mod known;
+mod login;
+pub mod scp;
+pub mod sftp;
+#[cfg(test)]
+mod tests;
+mod transport;
+mod wire;
+
+pub use agent::Agent;
+pub use channel::Session;
+pub use host::{kind, Kind};
+pub use key::{Key, Shut};
+pub use known::{Known, Verdict};
+pub use login::{Login, Method};
+pub use transport::{Offer, Unproven};
+
+use std::{fmt, io};
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+/// Why a session cannot go on.
+#[derive(Debug)]
+pub enum Error {
+    Io(io::Error),
+    /// The connection ended in the middle.
+    Cut,
+    /// The other side is no SSH server.
+    Foreign,
+    /// Both sides have nothing in common of this kind.
+    Apart(&'static str),
+    /// Something came changed.
+    Altered,
+    /// The server did not prove that it has its key.
+    Unsigned,
+    /// The server broke the protocol.
+    Wrong(&'static str),
+    /// The server ended the session, and said why.
+    Left(String),
+    /// The server refused a channel, or what it was to do.
+    Refused(&'static str),
+}
+impl Error {
+    pub(crate) const SHORT: Self = Self::Wrong("a message that is too short");
+}
+impl From<io::Error> for Error {
+    fn from(error: io::Error) -> Self {
+        match error.kind() {
+            io::ErrorKind::UnexpectedEof => Self::Cut,
+            _ => Self::Io(error),
+        }
+    }
+}
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Io(error) => error.fmt(f),
+            Self::Cut => f.write_str("the connection ended too soon"),
+            Self::Foreign => f.write_str("the server does not speak SSH 2.0"),
+            Self::Apart(what) => write!(f, "the server knows none of our {what}"),
+            Self::Altered => f.write_str("a packet was altered on its way"),
+            Self::Unsigned => f.write_str("the server did not prove that it has its host key"),
+            Self::Wrong(what) => write!(f, "the server sent {what}"),
+            Self::Left(why) => write!(f, "the server ended the session: {why}"),
+            Self::Refused(what) => write!(f, "the server refused {what}"),
+        }
+    }
+}
+impl std::error::Error for Error {}

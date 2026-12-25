@@ -1,6 +1,7 @@
 //! Lists of revoked certificates (RFC 5280 section 5), from a file that the
 //! user names.
-use super::{decode, signature_algorithm, texts, Certificate, Der};
+use super::{signature_algorithm, Certificate, Der};
+use bu_cipher::pem::{decode, texts};
 
 /// The lists of a file.
 pub struct Revocations(Vec<Vec<u8>>);

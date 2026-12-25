@@ -246,6 +246,13 @@ impl Body {
             size: self.size - count,
         }
     }
+    /// What follows this many bytes at a server, which has them as they went out.
+    pub(crate) fn behind(&self, count: u64) -> Self {
+        match self.flow() {
+            Some(flow) => Self::flowing(flow.behind(count)),
+            None => self.after(count),
+        }
+    }
     /// Whether bytes are not in memory.
     pub(crate) fn lies(&self) -> bool {
         !matches!(self.source, Source::Held(_))
@@ -386,6 +393,10 @@ impl Cursor {
     pub(crate) fn left(&self) -> Option<u64> {
         Some(self.body.size - self.at).filter(|_| self.body.size != ENDLESS)
     }
+    /// How many bytes were taken.
+    pub(crate) fn at(&self) -> u64 {
+        self.at
+    }
     pub(crate) fn over(&self) -> bool {
         self.ended || self.left() == Some(0)
     }
@@ -410,6 +421,14 @@ impl Cursor {
     pub(crate) fn consume(&mut self, count: usize) {
         self.at += count as u64;
         self.used += if self.body.lies() { count } else { 0 };
+    }
+}
+
+impl Read for Cursor {
+    fn read(&mut self, room: &mut [u8]) -> io::Result<usize> {
+        let count = self.next(PIECE)?.read(room)?;
+        self.consume(count);
+        Ok(count)
     }
 }
 

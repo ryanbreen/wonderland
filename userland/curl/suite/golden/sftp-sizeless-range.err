@@ -1,0 +1,2 @@
+{prog}: (79) Could not learn how much of the upload the server has: no size
+{prog}: (33) The server does not tell the size of the file, and this range needs it

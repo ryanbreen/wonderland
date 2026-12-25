@@ -133,7 +133,7 @@ fn stretch(password: &[u8], salt: &[u8], out: &mut [u8]) {
 
 /// AES in counter mode, with the code over the encrypted data (RFC 2104).
 struct Counter {
-    cipher: bu_tls::aes::Aes,
+    cipher: bu_cipher::aes::Aes,
     /// The number of the next block, from 1. It starts with its low byte.
     next: u128,
     stream: [[u8; 16]; 64],
@@ -154,7 +154,7 @@ impl Counter {
         let mut inner = bu_hash::new("sha1", None).expect("a name that bu-hash has");
         inner.update(&pad(0x36));
         Self {
-            cipher: bu_tls::aes::Aes::new(cipher),
+            cipher: bu_cipher::aes::Aes::new(cipher),
             next: 1,
             stream: [[0; 16]; 64],
             used: 1024,
