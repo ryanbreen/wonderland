@@ -36,7 +36,7 @@ impl Display {
 
 pub(crate) fn open_error(name: &[u8], err: io::Error) -> io::Error {
     let mut out = io::stderr().lock();
-    let _ = out.write_all(&[b"tar: ", name].concat());
+    let _ = out.write_all(&[b"tar: ", &reporting::tar_name(name)[..]].concat());
     let _ = writeln!(out, ": Cannot open: {}", bu_diag::file_error(&err));
     bad("Error is not recoverable: exiting now")
 }
@@ -119,9 +119,9 @@ impl Options {
             *tty = Some(io::BufReader::new(file));
         }
         let mut out = self.messages();
-        write!(out, "{action} ‘")?;
-        out.write_all(&self.plain(name))?;
-        write!(out, "’?")?;
+        write!(out, "{action} ")?;
+        out.write_all(&reporting::in_marks(&self.plain(name)))?;
+        write!(out, "?")?;
         out.flush()?;
         match tty.as_mut() {
             Some(reader) => answer(reader, &mut out),
@@ -259,7 +259,12 @@ fn mode(e: &Entry) -> Vec<u8> {
         FIFO => b'p',
         SOCKET => b's',
         _ if e.hard => b'h',
-        _ => b'-',
+        _ => match e.letter {
+            None => b'-',
+            Some(b'M') => b'M',
+            Some(b'7') => b'C',
+            Some(_) => b'?',
+        },
     };
     s[1..].copy_from_slice(&permissions(e.mode));
     s
@@ -412,6 +417,15 @@ pub(super) fn describe(
     if detail && (e.kind() == SYM || e.hard) {
         out.write_all(if e.hard { b" link to " } else { b" -> " })?;
         out.write_all(&o.quoted(&e.link))?
+    }
+    match e.letter {
+        Some(b'M') if detail => write!(out, "--Continued at byte {}--", e.offset)?,
+        None | Some(b'M' | b'7') => {}
+        Some(letter) if detail => {
+            let letter = reporting::in_marks(&reporting::tar_name(&[letter]));
+            out.write_all(&[b" unknown file type ", &letter[..]].concat())?
+        }
+        Some(_) => {}
     }
     out.write_all(b"\n")?;
     if o.op == b't' && o.display.detailed {

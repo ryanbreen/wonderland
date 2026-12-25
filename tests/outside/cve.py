@@ -189,7 +189,10 @@ unpack("cve-2007-4131-link-target", "a hard link names a target above the tree a
        status=2, source="gnu")
 unpack("cve-2006-6097-names-record", "an obsolete name table record asks for a link",
        tar(tar_member(b"names", b"Symlink ../outside to link\n", kind=b"N"),
-           tar_member(b"link/victim", BAIT)), dest=None, err=b"{prog}: unknown tar member type\n", status=2)
+           tar_member(b"link/victim", BAIT)),
+       dest={b"dest/link": D(), b"dest/link/victim": F(BAIT),
+             b"dest/names": F(b"Symlink ../outside to link\n")},
+       err=b"{prog}: names: Unknown file type 'N', extracted as normal file\n", source="gnu")
 unpack("cve-2006-0300-record-length", "an extended header record claims more bytes than it has",
        tar(pax(b"99999999999999999999 path=../outside/victim\n"), PLAIN), err=b"{prog}: invalid archive number\n", status=2)
 unpack("cve-2019-9923-sparse-map", "a sparse extended header has a map that is not a number list",

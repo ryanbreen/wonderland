@@ -78,6 +78,11 @@ struct Entry {
     mtime: (i64, i64),
     /// The file's time where --mtime gives the archive another. Listings show this one.
     own_time: Option<(i64, i64)>,
+    /// The type letter of a tar member that is read as a file but is not a plain one:
+    /// M for the rest of a file from an earlier volume, 7, or an unknown type.
+    letter: Option<u8>,
+    /// Where the rest of a file from an earlier volume starts in it.
+    offset: u64,
     precise_time: bool,
     dumpdir: Option<Vec<u8>>,
     // Source access and change times for pax and incremental archives.
@@ -343,7 +348,7 @@ pub fn run_with_args(
         return ExitCode::FAILURE;
     }
     if let Some(text) = result.as_ref().err().and_then(reason) {
-        let _ = writeln!(io::stderr(), "{prog}: {text}");
+        let _ = writeln!(io::stderr(), "{prog}: {}", bu_quote::marks(&text));
         if is_tar
             && matches!(
                 text.as_str(),

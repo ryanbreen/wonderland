@@ -1,5 +1,5 @@
 use super::*;
-use extract::{clean, Root};
+use extract::{clean, policy, Root};
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{BufRead, BufReader, Seek, SeekFrom};
@@ -383,6 +383,13 @@ fn members<R: Read>(
                             e.header_block + 1,
                             original.as_deref().unwrap_or(&e.name),
                         )?;
+                    }
+                    if e.letter == Some(b'M') {
+                        let reason = "Cannot extract -- file is continued from another volume";
+                        return Err(extract::refused(true, &e.name, reason));
+                    }
+                    if let Some(letter) = e.letter {
+                        policy::cast(o, &e.name, letter)?;
                     }
                     let shown = e.name.clone();
                     let mut swapped;

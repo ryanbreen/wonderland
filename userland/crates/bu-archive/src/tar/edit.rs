@@ -126,7 +126,7 @@ pub(crate) fn missing(name: &[u8], action: &str) -> Result<io::Error> {
 pub(crate) fn operand_error(name: &[u8], message: impl std::fmt::Display) -> Result<io::Error> {
     let mut err = io::stderr().lock();
     err.write_all(b"tar: ")?;
-    err.write_all(&reporting::named(name))?;
+    err.write_all(&reporting::tar_name(name))?;
     writeln!(err, ": {message}")?;
     Ok(bad(FAILED))
 }

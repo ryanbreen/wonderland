@@ -405,7 +405,8 @@ fn scan(
             }
         }
         let size = unsigned(&h[124..136])?;
-        let flag = h[156];
+        // Solaris writes X for the pax type x.
+        let flag = if h[156] == b'X' { b'x' } else { h[156] };
         if matches!(flag, b'L' | b'K' | b'g' | b'x' | b'V') {
             let start = r.pos - 512;
             let payload = bytes(r, size, budget)?;
@@ -459,8 +460,7 @@ fn scan(
             b'4' => BLOCK,
             b'5' | b'D' => DIR,
             b'6' => FIFO,
-            b'M' => return Err(bad("unexpected multi-volume continuation")),
-            _ => return Err(bad("unknown tar member type")),
+            _ => FILE,
         };
         let mut e = Entry {
             has_xattrs: local.xattrs.is_some(),
@@ -490,6 +490,15 @@ fn scan(
             stored: size,
             ..Entry::default()
         };
+        if !matches!(flag, 0 | b'0'..=b'6' | b'D' | b'S') {
+            e.letter = Some(flag);
+        }
+        if flag == b'M' {
+            e.offset = unsigned(&h[369..381])?;
+            if e.offset.checked_add(size).is_none() {
+                return Err(bad("invalid continuation"));
+            }
+        }
         if matches!(kind, CHAR | BLOCK) {
             e.rdev = cpio::dev(unsigned(&h[329..337])?, unsigned(&h[337..345])?)
         }

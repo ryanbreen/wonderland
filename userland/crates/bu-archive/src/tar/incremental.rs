@@ -4,7 +4,7 @@ use super::*;
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs::{self, File, Metadata, OpenOptions},
-    os::unix::fs::{MetadataExt, OpenOptionsExt},
+    os::unix::fs::MetadataExt,
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -244,13 +244,11 @@ impl Backup {
         if tmp == dest {
             return Err(bad("snapshot staging name collision"));
         }
-        let mut file = OpenOptions::new()
-            .create_new(true)
-            .write(true)
-            .mode(0o600)
-            .open(&tmp)?;
-        let result = file
-            .write_all(&self.output)
+        let mut file = OpenOptions::new().create_new(true).write(true).open(&tmp)?;
+        let kept = fs::metadata(dest).map(|m| m.permissions());
+        let result = kept
+            .map_or(Ok(()), |mode| file.set_permissions(mode))
+            .and_then(|_| file.write_all(&self.output))
             .and_then(|_| file.sync_all())
             .and_then(|_| fs::rename(&tmp, dest));
         if result.is_err() {
@@ -333,7 +331,8 @@ impl Backup {
                             ("rename-directory", b": Directory has been renamed\n")
                         };
                     if o.warn(class, o.verbose) {
-                        io::stderr().write_all(&[b"tar: ", &name[..], msg].concat())?;
+                        let name = &reporting::tar_name(&name)[..];
+                        io::stderr().write_all(&[b"tar: ", name, msg].concat())?;
                     }
                 }
                 if let Some(tag) = tag {

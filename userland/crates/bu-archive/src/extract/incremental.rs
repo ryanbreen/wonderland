@@ -185,9 +185,8 @@ impl Root {
             if remove {
                 if o.verbose {
                     let mut out = o.messages();
-                    out.write_all("tar: Deleting ‘".as_bytes())?;
-                    out.write_all(&o.plain(&full))?;
-                    writeln!(out, "’")?;
+                    let name = reporting::in_marks(&reporting::tar_name(&full));
+                    out.write_all(&[b"tar: Deleting ", &name[..], b"\n"].concat())?;
                 }
                 purge(&dir, child, &mut budget)?;
             }

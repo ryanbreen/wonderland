@@ -75,10 +75,12 @@ Repeat the flag when creating or extracting to get the detailed listing.
 .B \-C DIR, \-\-directory=DIR
 Resolve subsequent input names under DIR or unpack there. Each DIR is
 relative to the one before it. On extraction the members selected by the
-names after a \-C go into its directory.
+names after a \-C go into its directory. A \-C behind the last name of a new
+archive is reported, with status 2.
 .TP
 .B \-T FILE, \-\-files\-from=FILE
 Read one member name per line. Use a dash for standard input.
+From the first NUL in a list on, names end with a NUL. Tar warns about it.
 An empty list allows creation of an empty archive.
 Each list may contain up to 8 MiB. Across lists and command arguments,
 tar allows 16 MiB for input names, one separator per name, and the
@@ -97,7 +99,7 @@ Take each entry literally, preserving backslashes and treating option
 lines as names. The negative form restores option and escape processing
 without changing the separator.
 In ordinary lists, \-CDIR and \-C DIR change the directory for following
-names. An unsupported short option reports the list and line number.
+names. An option that no list can have is reported with its line number.
 Tar continues reading later names and exits with status 2.
 .TP
 .B \-\-unquote, \-\-no\-unquote
@@ -203,10 +205,12 @@ process ID, %n for the global header number, and %% for a percent sign.
 Enclose a date or reference path in braces to use its timestamp as a value.
 .TP
 .B \-\-remove\-files
-Remove archived sources after output succeeds, even when another operand
-was missing. A failed filter or snapshot commit keeps the sources.
-Remove children before their directories. If unselected contents keep a
-directory in place, report the directory and exit with status 2.
+Remove archived sources after output succeeds, even when another file
+was missing or could not be read. A failed filter or snapshot commit keeps
+the sources. Remove children before their directories. A file that cannot
+be removed, that changed after it was read, or a directory that still has
+contents is reported, and stays. The others go, and the exit status is 2.
+GNU tar also removes a file that changed after it was read.
 .TP
 .B \-\-atime\-preserve[=METHOD]
 Use replace (the default when supplied without a method) to restore
@@ -253,7 +257,9 @@ one \-f per volume, in order. When the names run out, tar prompts before
 reusing the first name. Enter n followed by a new path to switch files,
 q to quit, ! to open a shell, or ? for help. Press Return only after
 changing the medium. Reusing a regular file on output overwrites it.
-Archive edits require a single volume.
+Archive edits require a single volume. Reading can start at a later volume,
+with or without \-M. The rest of a file from the volume before is listed, but
+not extracted.
 .TP
 .B \-L N, \-\-tape\-length=N
 Enable \-M and change volumes after writing N KiB, rounded up to a record
@@ -573,7 +579,8 @@ Leave existing files alone. With \-v, name them.
 .TP
 .B \-\-keep\-newer\-files
 Keep a file whose modification time equals or exceeds the archived time.
-Print a notice when this happens.
+Print a notice when this happens. GNU tar also reports each existing directory as
+an inconsistency, and ends with status 2.
 .TP
 .B \-\-overwrite
 Write in place to a regular file with one link. Replace symbolic links

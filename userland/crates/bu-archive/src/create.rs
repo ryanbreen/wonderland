@@ -63,7 +63,7 @@ impl<W: Write> Writer<'_, W> {
             if self.o.warn("failed-read", true) {
                 let mut out = io::stderr().lock();
                 out.write_all(b"tar: ")?;
-                out.write_all(&self.o.quoted(name))?;
+                out.write_all(&reporting::tar_name(name))?;
                 writeln!(
                     out,
                     ": Warning: Cannot {action}: {}",
@@ -205,7 +205,7 @@ impl<W: Write> Writer<'_, W> {
                         io::stderr().write_all(
                             &[
                                 b"tar: ",
-                                original,
+                                &reporting::tar_name(original)[..],
                                 b": Warning: short read, padding with zeros\n",
                             ]
                             .concat(),
@@ -235,7 +235,7 @@ impl<W: Write> Writer<'_, W> {
             io::stderr().write_all(
                 &[
                     b"tar: ",
-                    name,
+                    &reporting::tar_name(name)[..],
                     b": file is on a different filesystem; not dumped\n",
                 ]
                 .concat(),
@@ -276,7 +276,7 @@ impl<W: Write> Writer<'_, W> {
                 io::stderr().write_all(
                     &[
                         b"tar: ",
-                        &self.o.quoted(name)[..],
+                        &reporting::tar_name(name)[..],
                         b": archive cannot contain itself; not dumped\n",
                     ]
                     .concat(),
@@ -308,6 +308,7 @@ impl<W: Write> Writer<'_, W> {
         // contain a newer file, so leave traversal to the recursion rules.
         if self.o.tar && kind != DIR && !selection.changed(&m) {
             if self.o.warn("file-unchanged", self.o.verbose) {
+                let name = &reporting::tar_name(name)[..];
                 io::stderr()
                     .write_all(&[b"tar: ", name, b": file is unchanged; not dumped\n"].concat())?;
             }
@@ -317,6 +318,7 @@ impl<W: Write> Writer<'_, W> {
             if !self.o.warn("file-ignored", true) {
                 return Ok(());
             }
+            let name = &reporting::tar_name(name)[..];
             io::stderr().write_all(&[b"tar: ", name, b": socket ignored\n"].concat())?;
             return Ok(());
         }
@@ -478,7 +480,8 @@ impl<W: Write> Writer<'_, W> {
             if !self.write(&p, e, name)? {
                 return Ok(());
             }
-            self.o.metadata.remember(&p, link.as_ref().unwrap_or(&m));
+            let source = link.as_ref().unwrap_or(&m);
+            self.o.metadata.remember(&p, name, source);
             if track_link {
                 self.links
                     .entry(id)
@@ -703,10 +706,8 @@ pub(super) fn archive(
             .values()
             .filter(|link| link.stored < link.expected)
         {
-            let mut err = io::stderr().lock();
-            err.write_all("tar: Missing links to ‘".as_bytes())?;
-            err.write_all(&o.quoted(&link.first))?;
-            writeln!(err, "’.")?;
+            let name = reporting::in_marks(&o.quoted(&link.first));
+            io::stderr().write_all(&[b"tar: Missing links to ", &name[..], b".\n"].concat())?;
         }
     }
     let w = &mut writer.out;
@@ -719,7 +720,14 @@ pub(super) fn archive(
         w.flush()?;
         o.blocks(w.pos - o.cpio.resume.map_or(0, |(end, _)| end));
     }
-    writer.failure.map_or(Ok(()), Err)
+    match writer.failure {
+        // What the archive holds is still removed, unless its names could not be shown.
+        Some(err) if o.metadata.remove && !fatal(&err) => {
+            rejected.get_or_insert(err);
+            Ok(())
+        }
+        failure => failure.map_or(Ok(()), Err),
+    }
 }
 
 #[test]
