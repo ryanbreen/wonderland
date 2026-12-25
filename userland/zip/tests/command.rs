@@ -192,14 +192,19 @@ fn moving_keeps_a_file_that_changed_after_it_was_read() {
     }
     // A link gives a folder and its files a second path. The link stays.
     symlink("folder", dir.0.join("also")).unwrap();
+    let before = dir.names();
     for names in [["folder", "also"], ["also", "folder"]] {
         fs::create_dir(dir.0.join("folder")).unwrap();
         dir.write("folder/file", b"first\n");
         let out = dir.zip(&["-rm", "paths.zip", names[0], names[1]]);
         assert!(out.status.success(), "{}", text(&out.stdout));
-        assert!(!text(&out.stdout).contains("warning"), "{}", text(&out.stdout));
-        assert_eq!(dir.names(), ["also", "names.zip", "paths.zip"]);
+        assert!(
+            !text(&out.stdout).contains("warning"),
+            "{}",
+            text(&out.stdout)
+        );
         fs::remove_file(dir.0.join("paths.zip")).unwrap();
+        assert_eq!(dir.names(), before);
     }
 }
 
