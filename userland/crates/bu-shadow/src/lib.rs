@@ -14,7 +14,7 @@ mod store;
 mod subids;
 use bu_accounts::{self as ac, parse};
 pub use commands::{first_password, renew};
-use failure::{Failure, Kind, Result};
+use failure::{denied, Failure, Kind, Result};
 use std::{
     ffi::{OsStr, OsString},
     fs,
@@ -116,7 +116,7 @@ fn root_path(args: &Args) -> Result<PathBuf> {
         return Err(Kind::Combination.with("choose one root"));
     }
     let root = args.get("prefix").or(args.get("root")).map(path);
-    Ok(root.unwrap_or(Path::new("/")).to_owned())
+    behind_links(root.unwrap_or(Path::new("/")))
 }
 
 /// Whether `root` is this system's own. One that cannot be reached is refused.
@@ -143,7 +143,6 @@ fn edit_files(tool: &str, args: &Args, root: &Path, target: &[u8], live: bool) -
     let old = Db::load(root)?;
     let mut db = old.clone();
     let mut files = edit::Files::default();
-    old.validate_edit()?;
     match tool {
         "chage" => age::change(&mut db, args, target)?,
         "groupadd" | "groupdel" | "groupmod" => edit::group(&mut db, tool, args, root, target)?,
@@ -158,6 +157,7 @@ fn edit_files(tool: &str, args: &Args, root: &Path, target: &[u8], live: bool) -
         "home",
         "inactive",
         "login",
+        "move-home",
         "non-unique",
         "prefix",
         "root",
@@ -172,7 +172,7 @@ fn edit_files(tool: &str, args: &Args, root: &Path, target: &[u8], live: bool) -
     if !writes.is_empty() {
         commands::replace(root, &writes, &mut ac::journal::no_hook)?;
     }
-    let kept = made.leave_old_home();
+    let kept = made.leave_old_home(root);
     made.keep();
     files.left_behind(tool, &kept);
     files.after(root, tool)
@@ -195,8 +195,11 @@ fn deferred() -> Result<bu_sys::SignalSet> {
 fn execute(tool: &str, args: &Args) -> Result<()> {
     let (real, effective) = bu_sys::user_ids();
     // The answer must not tell the caller which files only root can see.
-    if real != effective && (args.has("root") || args.has("prefix")) {
-        return Err("root required".into());
+    // Root sees them all, also through Debian's set-group-ID chage.
+    let elevated = real != 0
+        && (real != effective || bu_sys::real_gid() != bu_sys::effective_gid());
+    if elevated && (args.has("root") || args.has("prefix")) {
+        return Err(denied(tool));
     }
     let root = root_path(args)?;
     let live = is_live(&root)?;
@@ -213,12 +216,11 @@ fn execute(tool: &str, args: &Args) -> Result<()> {
     if live {
         commands::has_account_files()?;
     }
-    let own = tool == "chage" && args.has("list") && !args.has("root") && !args.has("prefix");
-    if own && real != 0 && effective == 0 {
-        return age::own(args, real);
+    if tool == "chage" && live && real != 0 {
+        return age::own(args);
     }
     if real != effective || (live && effective != 0) {
-        return Err("root required".into());
+        return Err(denied(tool));
     }
     let target = if defaults {
         b"-".as_slice()
@@ -229,6 +231,18 @@ fn execute(tool: &str, args: &Args) -> Result<()> {
         login.as_bytes()
     };
     trusted(&root)?;
+    // No question waits for its answer under the locks.
+    let answers = match tool == "chage" && age::asks(args) {
+        true => age::questions(&root, args, target)?,
+        false => vec![],
+    };
+    let given = args.0.options.iter().map(|o| (o.name, o.value));
+    let answered = answers.iter().map(|(name, value)| (*name, Some(value.as_os_str())));
+    let options = given.chain(answered).map(|(name, value)| bu_opt::OptionValue { name, value });
+    let args = &Args(bu_opt::Parsed {
+        options: options.collect(),
+        operands: args.0.operands.clone(),
+    });
     // Defer termination through the commit, directory sync, lock release,
     // and audit. The kernel releases the POSIX lock even on abrupt exit.
     let previous = deferred()?;

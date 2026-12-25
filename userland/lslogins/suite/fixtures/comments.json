@@ -1,0 +1,71 @@
+{
+  "entries": [
+    {
+      "kind": "directory",
+      "path": "db",
+      "mode": "0755"
+    },
+    {
+      "kind": "directory",
+      "path": "db/etc",
+      "mode": "0755"
+    },
+    {
+      "kind": "directory",
+      "path": "db/etc/default",
+      "mode": "0755"
+    },
+    {
+      "kind": "directory",
+      "path": "db/home",
+      "mode": "0755"
+    },
+    {
+      "kind": "directory",
+      "path": "db/srv",
+      "mode": "0755"
+    },
+    {
+      "path": "db/etc/login.defs",
+      "kind": "file",
+      "mode": "0644",
+      "text": "USERGROUPS_ENAB yes\nUID_MIN 1000\nUID_MAX 60000\nSYS_UID_MIN 100\nSYS_UID_MAX 999\nGID_MIN 1000\nGID_MAX 60000\nSYS_GID_MIN 100\nSYS_GID_MAX 999\n"
+    },
+    {
+      "path": "db/etc/default/useradd",
+      "kind": "file",
+      "mode": "0644",
+      "text": "SHELL=/bin/sh\n"
+    },
+    {
+      "path": "db/etc/passwd",
+      "kind": "file",
+      "mode": "0644",
+      "text": "one:x:3000:100:Jürgen \\x \"q\" $(id) `id`,1:/:/bin/sh\ntwo:x:3001:100:\ttab  end\\:/:/bin/sh\n"
+    },
+    {
+      "path": "db/etc/shadow",
+      "kind": "file",
+      "mode": "0600",
+      "text": "one:!:20000::::::\ntwo:!:20000::::::\n"
+    },
+    {
+      "path": "db/etc/group",
+      "kind": "file",
+      "mode": "0644",
+      "text": "users:x:100:\n"
+    },
+    {
+      "path": "db/etc/gshadow",
+      "kind": "file",
+      "mode": "0600",
+      "text": "users:!::\n"
+    },
+    {
+      "path": "wtmp",
+      "kind": "file",
+      "mode": "0644",
+      "text": ""
+    }
+  ]
+}

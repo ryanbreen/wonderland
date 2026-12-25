@@ -51,8 +51,6 @@ A lock file of an operand outside an etc directory is never replaced, even when 
 A line of gshadow with more than four fields is reported as damaged. The original takes the rest of the line for a member.
 .PP
 \-s of the original also sorts what is behind an entry of NIS in gshadow.
-.PP
-A new file over 1 MiB, which no login reads, is refused with exit status 5. If only the last line break is too much, it is left out.
 .SH HOSTS
 On macOS the accounts are not in /etc/passwd, so grpck refuses there with status 2,
 unless there are operands or \-R names another tree.

@@ -257,10 +257,8 @@ mod tests {
     fn run(args: &[&str], free: bool, edit: impl FnOnce(&mut Defaults)) -> Result<String, String> {
         let args: Vec<OsString> = args.iter().map(OsString::from).collect();
         let request = request::parse(&args, false).unwrap();
-        let mut defaults = Defaults {
-            secure_path: Some(b"/secure".to_vec()),
-            ..Defaults::default()
-        };
+        let mut defaults = Defaults::default();
+        defaults.secure_path = Some(b"/secure".to_vec());
         edit(&mut defaults);
         let (caller, target) = (account("ua", 2001), account("ub", 2002));
         let scene = Scene {

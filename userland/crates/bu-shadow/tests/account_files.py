@@ -5,6 +5,7 @@ Run as root in a throwaway container that has the LINUX_IMMUTABLE and SYS_ADMIN
 capabilities and can use a loop device, with the directory of the standalone
 binaries as the first argument.
 """
+import contextlib
 import fcntl
 import os
 from pathlib import Path
@@ -41,6 +42,16 @@ while True:
         except OSError:
             pass
 """
+
+
+@contextlib.contextmanager
+def swapping(user, group, folder):
+    with subprocess.Popen([sys.executable, "-c", SWAP], user=user, group=group, extra_groups=(), cwd=folder) as swap:
+        try:
+            yield swap
+        finally:
+            swap.kill()
+
 
 with tempfile.TemporaryDirectory(dir="/") as temp:
     root = Path(temp)
@@ -154,13 +165,12 @@ with tempfile.TemporaryDirectory(dir="/") as temp:
         os.chown(path, 1101, 1100)
     for part in (root, root / "home"):
         assert part.stat().st_mode & 0o7777 == 0o755
-    with subprocess.Popen([sys.executable, "-c", SWAP], user=1101, group=1100, extra_groups=(), cwd=home) as swap:
+    with swapping(1101, 1100, home) as swap:
         for _ in range(40):
             run("usermod", "-g", "crew", "x")
             os.chown(prey, 0, 1500)
             run("usermod", "-g", "x", "x")
             assert ids(prey) == (0, 1500) and swap.poll() is None
-        swap.kill()
 
     # A usermod that is killed while it changes the files leaves a home that opens.
     many = home / "many"
@@ -207,13 +217,12 @@ with tempfile.TemporaryDirectory(dir="/") as temp:
     for path in (prey.parent, space, space / "inner"):
         os.chown(path, 1303, 1500)
     run("usermod", "-d", "/space/inner", "l")
-    with subprocess.Popen([sys.executable, "-c", SWAP], user=1303, group=1500, extra_groups=(), cwd=space) as swap:
+    with swapping(1303, 1500, space) as swap:
         for _ in range(40):
             for group in ("x", "crew"):
                 done = subprocess.run([bins / "usermod", "-R", root, "-g", group, "l"], capture_output=True, check=False)
                 assert done.returncode in (0, 12), done
             assert ids(prey) == (0, 1500) and swap.poll() is None
-        swap.kill()
     run("usermod", "-d", "/linked/l", "-g", "crew", "l")
 
     # usermod -m copies a home to another file system, and removes the old one.
@@ -355,6 +364,29 @@ with tempfile.TemporaryDirectory(dir="/") as temp:
     finally:
         subprocess.run(["umount", home], check=True)
         subprocess.run(["umount", data], check=True)
+    # From inside another root directory, only the list of the first process has the
+    # other place. In a mount namespace of its own nothing tells, so no home that is a
+    # file system goes there.
+    (root / "proc").mkdir()
+    beyond = Path(f"{root}-beyond")
+    beyond.mkdir()
+    tools = put("tools/userdel", (bins / "userdel").read_bytes(), mode=0o755).relative_to(root)
+    script = 'mount -t proc proc "$0/proc" && chroot "$0" "$@"; status=$?; umount "$0/proc"; exit $status'
+    for prefix, shared in (((), True), (("unshare", "-m"), True), (("unshare", "-m"), False)):
+        place = beyond if shared else home
+        subprocess.run(["mount", "-t", "tmpfs", "-o", "uid=1303", "none", place], check=True)
+        if shared:
+            subprocess.run(["mount", "--bind", beyond, home], check=True)
+        try:
+            (home / "precious").touch()
+            done = subprocess.run([*prefix, "sh", "-c", script, root, f"/{tools}", "-r", "l"], capture_output=True,
+                                  check=False, stdin=subprocess.DEVNULL)
+            assert done.returncode == 1 and b"shared home: /srv/homes/l is a mount point" in done.stderr, done
+            assert (home / "precious").exists() and b"\nl:" in (root / "etc/passwd").read_bytes()
+        finally:
+            for path in (home, beyond) if shared else (home,):
+                subprocess.run(["umount", path], check=True)
+    beyond.rmdir()
     # A file system of the home alone is emptied, and stays, as in the original.
     subprocess.run(["mount", "-t", "tmpfs", "-o", "uid=1303", "none", home], check=True)
     try:
@@ -386,7 +418,7 @@ with tempfile.TemporaryDirectory(dir="/") as temp:
             if home:
                 run(tool, option, "svc", status=status, says=b"%s not owned by svc, not removing" % bytes(root))
             else:
-                run(tool, option, "svc", says=b"svc home directory (%s/) not found" % bytes(root))
+                run(tool, option, "svc", says=b"svc home directory () not found")
             assert gone(b"svc") and not (root / "var/mail/svc").exists() and (root / "etc/shadow").exists()
 
     # A mailbox that is a link goes, and what it leads to stays. If that is not the
@@ -404,7 +436,8 @@ with tempfile.TemporaryDirectory(dir="/") as temp:
             elif name == "letters":
                 put(name, b"mail", owner=(owner, 0))
             stays = tool == "userdel" and name == "letters" and owner == 0
-            says = b"not owned by linked" if stays else b"mail spool" if name == "nothing" else b""
+            absent = tool == "userdel" and name == "nothing"
+            says = b"not owned by linked" if stays else b"mail spool" if absent else b""
             run(tool, option, "linked", status=12 if stays else 0, says=says)
             assert os.path.lexists(box) == (stays or name == "nothing"), (tool, owner, name)
             assert gone(b"linked") and not (root / "home/linked").exists()
@@ -460,11 +493,46 @@ with tempfile.TemporaryDirectory(dir="/") as temp:
     # original's manual has for that.
     failures.write_bytes(b"\1" * 32 * 1300)
     before = {name: (root / "etc" / name).read_bytes() for name in ("passwd", "shadow", "group", "gshadow", "subuid")}
-    run("adduser", "--uid", "1200", "--home", "/srv/people/y", "y", status=61, says=b"password unchanged")
+    run("adduser", "--uid", "1200", "--home", "/srv/people/y", "y", status=61, says=b"was not created")
     assert not (root / "var/mail/y").exists() and not (root / "srv/people/y").exists()
     assert failures.read_bytes().count(0) == 0
     assert before == {name: (root / "etc" / name).read_bytes() for name in before}
     run("adduser", "--uid", "1200", "--home", "/srv/people/y", "--disabled-password", "y")
     assert ids(root / "var/mail/y") == (1200, 8) and ids(root / "srv/people/y")[0] == 1200
     assert failures.read_bytes().count(0) == 32
+    # An answer that the files cannot hold brings the questions again, and so does an n.
+    lines = [b"Z:Z", b"", b"", b"", b"", b"Z", b"1", b"", b"", b"", b"n", b"Zed", b"", b"", b"", b"x", b"y"]
+    asked = subprocess.run([bins / "adduser", "-R", root, "--disabled-password", "zed"], check=True, capture_output=True,
+                           input=b"".join(line + b"\n" for line in lines))
+    assert asked.stdout.count(b"Full Name [") == 3 and b"invalid name: 'Z:Z'" in asked.stderr, asked
+    assert b":Zed,1,,,x:/home/zed:" in (root / "etc/passwd").read_bytes()
+
+    # What has the name of a new home stays, with its owner, and gets no files.
+    other = root / "srv/other-home"
+    other.mkdir()
+    os.chown(other, 1234, 1234)
+    (root / "srv/way").symlink_to("other-home")
+    run("useradd", "-m", "-d", "/srv/way", "late", says=b"the home directory /srv/way already exists")
+    assert ids(other) == (1234, 1234) and not list(other.iterdir())
+    (root / "srv/lost").symlink_to("/nowhere")
+    run("useradd", "-m", "-d", "/srv/lost", "lost", status=12, says=b"cannot create directory /srv/lost")
+    assert gone(b"lost")
+
+    # A link leads to the tree of -R only if it is root's.
+    way = Path(f"{root}.way")
+    way.symlink_to(root)
+    try:
+        for owner, status in ((1000, 1), (0, 0)):
+            os.lchown(way, owner, owner)
+            done = subprocess.run([bins / "groupadd", "-R", way, "behind"], capture_output=True, check=False)
+            assert done.returncode == status, (owner, done)
+    finally:
+        way.unlink()
+    assert b"\nbehind:" in (root / "etc/group").read_bytes()
+
+    # date(1) takes a letter for a time zone.
+    run("useradd", "-e", "x", "letter", status=3, says=b"invalid date")
+    # addgroup takes such a name only when told to.
+    run("addgroup", "1abc", status=31, says=b"NAME_REGEX")
+    run("addgroup", "--allow-bad-names", "1abc")
 print("ok")
