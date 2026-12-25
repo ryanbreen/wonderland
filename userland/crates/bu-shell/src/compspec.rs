@@ -12,7 +12,7 @@ use crate::{
     parser::{keywords, Parser},
     pattern::Pattern,
     quote,
-    shell::{Flow, Opt, Shell, Unwind},
+    shell::{Flow, Shell, Unwind},
     traps,
     variables::{Own, Value, Variable},
 };
@@ -380,8 +380,6 @@ impl Shell {
         let separators = self.value(b"IFS").unwrap_or_else(|| b" \t\n".to_vec());
         let words = list_words(list, &separators);
         let mut fields = Vec::new();
-        // The names of files do not come from here.
-        let globs = self.option(Opt::NoGlob);
         for text in words {
             if !text.iter().any(|b| b"\\\"'$`{~".contains(b)) {
                 fields.push(text);
@@ -392,10 +390,8 @@ impl Shell {
                 self.error_about(&text, "bad substitution");
                 continue;
             };
-            self.set_option(Opt::NoGlob as usize, true);
-            let result = self.expand_fields(&word, &mut fields);
-            self.set_option(Opt::NoGlob as usize, globs);
-            result?;
+            // The names of files do not come from here.
+            self.expand_into(&word, &mut fields, false)?;
         }
         Ok(fields)
     }

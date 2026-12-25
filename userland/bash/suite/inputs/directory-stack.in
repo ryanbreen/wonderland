@@ -15,4 +15,5 @@ cd() { echo "mycd $*"; builtin cd "$@"; }; pushd a; popd
 pushd -n +1; dirs; pushd -n -0; dirs; dirs -lv 
 HOME=/h; echo ~:x ~/a:~/b x=~:~ ~: ~nouser:; x=~:~:/~; echo $x; [[ ~:x == /h:x ]] && echo m
 cd /; cd ""; echo $? $PWD; CDPATH=/dev; cd ""; echo $? $PWD
+CDPATH=; builtin cd "$T"; dirs -c; unset PWD; pushd /; popd; echo $?; pwd; PWD=/nowhere; dirs; pushd a; popd; pwd
 } 2>&1 | t

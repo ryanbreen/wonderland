@@ -558,9 +558,11 @@ Say what a name is.
 .B wait [\-fn] [\-p NAME] [JOB | PROCESS]...
 .B \-n
 waits for the first of the jobs that ends, or of all, and gives its status, or 127 if
-there is none.
+there is none. The commands of <( ) and >( ) are no jobs, so they need their number and no
+.BR \-n .
 .B \-p
-puts the number of the process that the status is of into a variable. With job control,
+puts the number of the process that the status is of into a variable, and leaves it unset
+if there is no such process or a signal ended the wait. With job control,
 .B \-f
 waits until a job ends, and not until it stops.
 .PP
@@ -972,6 +974,12 @@ list in order. Commands that complete together do not share what
 .B compopt
 changes later. Specifications also count for a command inside $( ), and after a word such as
 if. The messages of a completion function are below the line, which is then drawn again.
+.IP \(bu 2
+A completion function, a command of
+.BR "bind \-x" ,
+or a trap can ask for a line with
+.B "read \-e"
+while another one is edited, which comes back after that.
 .IP \(bu 2
 The colors of a list come from the value that
 .B LS_COLORS

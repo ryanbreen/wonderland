@@ -429,7 +429,6 @@ impl Editor {
         }
         self.place = history.len();
         self.is_loose = false;
-        history.forget();
         self.seen = history.stamp();
         self.draft.clear();
         self.undone.clear();
@@ -447,12 +446,56 @@ impl Editor {
         self.last = None;
         self.after_kill = false;
         self.menu = None;
+        self.given = None;
         self.vi.start();
         if let Some(next) = self.next.take() {
             if next < history.len() {
                 self.switch(next, history);
             }
         }
+    }
+
+    /// Put the line aside, because a command that runs while the user edits it
+    /// asks for another one.
+    pub fn put_aside(&mut self) -> Self {
+        let mut line = std::mem::take(self);
+        self.share(&mut line);
+        self.mode = line.mode;
+        line
+    }
+
+    /// Go on with a line that was put aside.
+    pub fn go_back(&mut self, mut line: Self) {
+        line.share(self);
+        // The command can have chosen the other set of keys.
+        if line.is_vi() != self.is_vi() {
+            line.mode = self.mode;
+        }
+        *self = line;
+    }
+
+    /// Exchange what does not belong to one line: the settings, the keys, the
+    /// text that was killed, and the input.
+    fn share(&mut self, other: &mut Self) {
+        use std::mem::swap;
+        swap(&mut self.settings, &mut other.settings);
+        swap(&mut self.emacs, &mut other.emacs);
+        swap(&mut self.insert, &mut other.insert);
+        swap(&mut self.command, &mut other.command);
+        swap(&mut self.target, &mut other.target);
+        swap(&mut self.specials, &mut other.specials);
+        swap(&mut self.ready, &mut other.ready);
+        swap(&mut self.located, &mut other.located);
+        swap(&mut self.bytewise, &mut other.bytewise);
+        swap(&mut self.kills, &mut other.kills);
+        swap(&mut self.kill, &mut other.kill);
+        swap(&mut self.searched, &mut other.searched);
+        swap(&mut self.plain, &mut other.plain);
+        swap(&mut self.queue, &mut other.queue);
+        swap(&mut self.macros, &mut other.macros);
+        swap(&mut self.recording, &mut other.recording);
+        swap(&mut self.recorded, &mut other.recorded);
+        swap(&mut self.replays, &mut other.replays);
     }
 
     pub(crate) fn load(&mut self, text: Vec<u8>, changes: Vec<Change>) {

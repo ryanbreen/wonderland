@@ -36,6 +36,7 @@ g compgen -f 'a b'
 g compgen -f .h
 g compgen -f -X '!*.@(gz|bz2)' x
 g compgen -o default f1
+g compgen -W '$(echo f*) f* `echo f*`'
 FIGNORE=1; s compgen -f f; s compgen -G 'f*'; unset FIGNORE
 g compgen -A nope
 g compgen -Z

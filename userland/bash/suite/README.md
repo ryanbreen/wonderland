@@ -11,9 +11,9 @@ from the published Bash Reference Manual and from runs. Nobody read bash's sourc
 tests, or the scripts that it installs.
 
 The `manual` cases are the help and the version, which are our own text, and
-`subscript-commands` and `paste-keys`, where we differ on purpose. bcapture does not
-record a final status over 123, so a script for such a status runs in another bash, whose
-status the case prints.
+`subscript-commands`, `disown-status`, `paste-keys`, and `keys-inside`, where we differ on
+purpose. bcapture does not record a final status over 123, so a script for such a status
+runs in another bash, whose status the case prints.
 
 psh has the same engine, and [its suite](../../psh/suite/README.md) covers what both share:
 the POSIX language and job lines at a prompt. The cases here cover what is only there when
@@ -56,7 +56,8 @@ cases leave out or avoid. bash(1) here lists the parts of the original that are 
 - `compgen -A binding` lists the commands that this editor has, and `compgen -A signal` the
   names that the C library gives to the real-time signals.
 - `compgen -A hostname` also completes `user@name`.
-- A process that `disown` took off the list keeps its status for `wait`.
+- A process that `disown` took off the list keeps its status for `wait`. The case
+  `disown-status` shows it.
 - `jobs -x` finds the jobs of the shell inside `$( )`, and without job control it gives the
   number of the last process. The reference gives the group of the shell itself.
 - `%?text` is not ambiguous when two processes of one job have the text.
@@ -68,7 +69,11 @@ At a terminal:
 - No part of a paste is a key. The reference runs the lines after a Ctrl-C in a paste, and
   takes a paste in vi command mode, or while it waits for a character, as keys. Here the
   text goes into the line, and the rest of a paste after Ctrl-C, Ctrl-\, or Ctrl-Z is
-  dropped, for up to two seconds without a byte of it. The case `paste-keys` shows it.
+  dropped, for up to two seconds without a byte of it. The case `paste-keys` shows it, and
+  `keys-inside` shows it for a key that stops or ends a command of the paste.
+- A completion function, a command of `bind -x`, or a trap can use `read -e` while a line is
+  edited, and that line comes back. In the reference the answer takes its place, so that the
+  next Enter runs the answer as a command. The case `keys-inside` shows it.
 - `M-C-e` keeps words in single quotes, and quotes the values that it puts in. `M-&` and
   `C-x s` quote the names that they put in. The reference does none of these, so a name
   or a value can become a command.

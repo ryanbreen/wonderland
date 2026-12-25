@@ -81,7 +81,9 @@ impl Shell {
     /// The working directory, and then the others from the top on.
     pub fn directory_stack(&self) -> VecDeque<Bytes> {
         let mut all = VecDeque::from(self.directories.clone());
-        all.push_front(self.value(b"PWD").unwrap_or_default());
+        // A script can unset PWD, or change it.
+        let own = directory::logical(self).ok();
+        all.push_front(own.or_else(|| self.value(b"PWD")).unwrap_or_default());
         all
     }
 

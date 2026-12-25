@@ -64,6 +64,8 @@ pub struct Typing {
     pub draft: Option<Bytes>,
     /// Lines that came with the last one.
     pub ahead: VecDeque<Bytes>,
+    /// Whether the user edits a line now.
+    busy: bool,
     /// The rows and columns that `LINES` and `COLUMNS` have.
     size: (usize, usize),
 }
@@ -94,7 +96,10 @@ pub enum Typed {
 
 /// The terminal while the editor has it. The old modes come back with the
 /// end of this value.
-struct Raw(Termios);
+struct Raw {
+    normal: Termios,
+    modes: Termios,
+}
 
 impl Raw {
     fn new(normal: Termios, hidden: bool) -> io::Result<Self> {
@@ -112,15 +117,20 @@ impl Raw {
         {
             modes.c_cc[cc::VDSUSP] = DISABLED;
         }
-        set_terminal_attributes(io::stdin().as_fd(), TCSADRAIN, &modes)?;
-        Ok(Self(normal))
+        let raw = Self { normal, modes };
+        raw.set()?;
+        Ok(raw)
+    }
+
+    fn set(&self) -> io::Result<()> {
+        set_terminal_attributes(io::stdin().as_fd(), TCSADRAIN, &self.modes)
     }
 }
 
 impl Drop for Raw {
     fn drop(&mut self) {
         // If the terminal is gone, the next read says so.
-        let _ = set_terminal_attributes(io::stdin().as_fd(), TCSADRAIN, &self.0);
+        let _ = set_terminal_attributes(io::stdin().as_fd(), TCSADRAIN, &self.normal);
     }
 }
 
@@ -513,18 +523,31 @@ impl Shell {
         self.prepare_keys();
         self.follow_size(false);
         self.traps.watch_window();
+        // A command that runs while the user edits a line can ask for another
+        // one, which must not take its place.
+        let outer = std::mem::replace(&mut self.typing.busy, true);
+        let outer = outer.then(|| self.typing.editor.put_aside());
         let mut editor = Editor::default();
         let mut list = History::default();
         self.lend(&mut editor, &mut list);
+        if outer.is_none() {
+            list.forget();
+        }
         // A signal that ends a script waits until the terminal has its modes
         // back.
         self.traps.hold();
         // A command that a key runs can use `read -e`.
         let watched = self.traps.watches_keys();
         self.traps.watch_keys(true);
-        let result = self.type_with(&mut editor, &mut list, asked);
+        let result = self.type_with(&mut editor, &mut list, asked, outer.is_some());
         self.traps.watch_keys(watched);
         self.lend(&mut editor, &mut list);
+        self.typing.busy = outer.is_some();
+        if let Some(line) = outer {
+            self.typing.editor.go_back(line);
+            // The other one is below it now.
+            self.specs.complained = true;
+        }
         if let Some(number) = self.traps.let_go() {
             self.die(number);
         }
@@ -542,9 +565,12 @@ impl Shell {
         editor: &mut Editor,
         list: &mut History,
         asked: &Asked,
+        inside: bool,
     ) -> io::Result<Typed> {
         let normal = terminal_attributes(io::stdin().as_fd())?;
-        let special = |index: usize| Some(normal.c_cc[index]).filter(|&b| b != DISABLED);
+        // Inside another editor, the terminal has the modes of that one.
+        let usual = self.terminal.edited.map_or(normal, |(usual, _)| usual);
+        let special = |index: usize| Some(usual.c_cc[index]).filter(|&b| b != DISABLED);
         editor.bind_specials([cc::VERASE, cc::VKILL, cc::VLNEXT, cc::VWERASE].map(special));
         editor.follow_locale(self.charset() == Charset::Bytes);
         editor.size = window();
@@ -554,7 +580,8 @@ impl Shell {
         let plain = matches!(&terminal[..], b"" | b"dumb");
         let mut raw = Raw::new(normal, asked.hidden)?;
         let mut drawing = Drawing {
-            paste: !plain && editor.settings.is(Switch::EnableBracketedPaste),
+            // Inside another editor, the terminal does this already.
+            paste: !plain && !inside && editor.settings.is(Switch::EnableBracketedPaste),
             editor,
             screen: Screen::default(),
             out: Vec::new(),
@@ -628,9 +655,15 @@ impl Shell {
                     // A command can write after the line.
                     drawing.draw();
                     drawing.write(self);
+                    self.specs.complained = false;
                     self.lend(drawing.editor, list);
+                    // The terminal stays with the editor, so that keys that
+                    // come in the meantime do not show.
+                    let edited = self.terminal.edited.replace((normal, raw.modes));
                     let found = self.programmed(&line, point, key, how);
+                    self.terminal.edited = edited;
                     self.lend(drawing.editor, list);
+                    raw.set()?;
                     if std::mem::take(&mut self.specs.complained) {
                         drawing.start();
                     }

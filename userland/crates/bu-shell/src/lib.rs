@@ -325,7 +325,7 @@ fn read_commands(shell: &mut Shell, mut input: Input, label: &str) {
         if matches!(result, Err(Unwind::Restart)) && label != "-c" {
             continue;
         }
-        // After Ctrl-C the rest of the lines that were pasted does not run.
+        // After Ctrl-C in a built-in, the rest of a paste does not run either.
         if matches!(result, Err(Unwind::Interrupt)) && shell.status == 128 + SIGINT {
             shell.typing.ahead.clear();
         }

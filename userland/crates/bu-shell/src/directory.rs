@@ -119,11 +119,13 @@ pub fn cd(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     let old = shell.value(b"PWD");
     // A script can unset PWD. OLDPWD still names the directory it was in.
     let before = old.is_none().then(|| physical().ok()).flatten();
-    let mut moved = change(&directory, old.as_deref(), follow);
+    // The value can name another place, which a script gave it.
+    let from = logical(shell).ok().or_else(|| old.clone());
+    let mut moved = change(&directory, from.as_deref(), follow);
     if moved.is_err() && shell.toggles.is(Toggle::CdableVars) {
         // The operand can be a variable with the name of the directory.
         if let Some(value) = shell.value(&target).filter(|value| !value.is_empty()) {
-            let other = change(&value, old.as_deref(), follow);
+            let other = change(&value, from.as_deref(), follow);
             announce |= other.is_ok();
             moved = other.or(moved);
         }
@@ -132,7 +134,7 @@ pub fn cd(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     if moved.is_err() && args[0] == b"cd" && shell.is_typed() && shell.toggles.is(Toggle::CdSpell) {
         corrected = shell.corrected_path(&target);
         if let Some(near) = &corrected {
-            moved = change(near, old.as_deref(), follow).or(moved);
+            moved = change(near, from.as_deref(), follow).or(moved);
         }
     }
     let new = match moved {
@@ -166,7 +168,7 @@ fn export(shell: &mut Shell, name: &[u8], value: Bytes) -> Flow<bool> {
 }
 
 /// Change directory and return the new value of `PWD`.
-fn change(directory: &[u8], old: Option<&[u8]>, follow: bool) -> io::Result<Bytes> {
+fn change(directory: &[u8], from: Option<&[u8]>, follow: bool) -> io::Result<Bytes> {
     if directory.is_empty() {
         return Err(io::ErrorKind::NotFound.into());
     }
@@ -174,8 +176,8 @@ fn change(directory: &[u8], old: Option<&[u8]>, follow: bool) -> io::Result<Byte
         env::set_current_dir(path(directory))?;
         return physical();
     }
-    let new = canonical(&match old {
-        Some(old) if old.starts_with(b"/") => absolute(directory, old),
+    let new = canonical(&match from {
+        Some(from) if from.starts_with(b"/") => absolute(directory, from),
         _ if directory.starts_with(b"/") => directory.to_vec(),
         _ => absolute(directory, &physical()?),
     })?;

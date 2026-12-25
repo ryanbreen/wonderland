@@ -1,3 +1,5 @@
-{prog}: line 2: wait: pid 99999 is not a child of this shell
-{prog}: line 2: wait: pid 99999 is not a child of this shell
-{prog}: line 7: wait: %1: no such job
+{prog}: line 3: wait: pid 99999 is not a child of this shell
+{prog}: line 3: wait: pid 99999 is not a child of this shell
+{prog}: line 8: wait: %1: no such job
+{prog}: line 10: wait: pid 99999 is not a child of this shell
+{prog}: line 11: y: readonly variable

@@ -128,6 +128,13 @@ s 1
 + compgen -o default f1
 f1
 s 0
++ compgen -W $(echo f*) f* `echo f*`
+f1
+f2
+f*
+f1
+f2
+s 0
 + compgen -f f
 f1
 f2

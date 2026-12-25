@@ -1,0 +1,225 @@
+before 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 4 1 visible true
+1|$ (echo go; cat)
+2|echo RAN
+3|go
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 6 3 visible true
+1|$ (echo go; cat)
+2|echo RAN
+3|go
+4|^Z
+5|[1]+  Stopped                 ( echo go; cat )
+6|$
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 11 3 visible true
+1|$ (echo go; cat)
+2|echo RAN
+3|go
+4|^Z
+5|[1]+  Stopped                 ( echo go; cat )
+6|$ { kill -9 %1; disown %1; } 2> /dev/null
+7|$ (echo go; cat)
+8|echo RAN
+9|go
+10|^C
+11|$
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 12 18 visible true
+1|$ (echo go; cat)
+2|echo RAN
+3|go
+4|^Z
+5|[1]+  Stopped                 ( echo go; cat )
+6|$ { kill -9 %1; disown %1; } 2> /dev/null
+7|$ (echo go; cat)
+8|echo RAN
+9|go
+10|^C
+11|$ f() { read -e -p '? ' v; COMPREPLY=("got-$v"); }; complete -F f c
+12|$ echo one; c a?
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 13 23 visible true
+1|$ (echo go; cat)
+2|echo RAN
+3|go
+4|^Z
+5|[1]+  Stopped                 ( echo go; cat )
+6|$ { kill -9 %1; disown %1; } 2> /dev/null
+7|$ (echo go; cat)
+8|echo RAN
+9|go
+10|^C
+11|$ f() { read -e -p '? ' v; COMPREPLY=("got-$v"); }; complete -F f c
+12|$ echo one; c a? two
+13|$ echo one; c got-two
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 17 3 visible true
+1|$ (echo go; cat)
+2|echo RAN
+3|go
+4|^Z
+5|[1]+  Stopped                 ( echo go; cat )
+6|$ { kill -9 %1; disown %1; } 2> /dev/null
+7|$ (echo go; cat)
+8|echo RAN
+9|go
+10|^C
+11|$ f() { read -e -p '? ' v; COMPREPLY=("got-$v"); }; complete -F f c
+12|$ echo one; c a? two
+13|$ echo zero; echo one; c got-two
+14|zero
+15|one
+16|bash: c: command not found
+17|$
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 17 9 visible true
+1|$ (echo go; cat)
+2|echo RAN
+3|go
+4|^Z
+5|[1]+  Stopped                 ( echo go; cat )
+6|$ { kill -9 %1; disown %1; } 2> /dev/null
+7|$ (echo go; cat)
+8|echo RAN
+9|go
+10|^C
+11|$ f() { read -e -p '? ' v; COMPREPLY=("got-$v"); }; complete -F f c
+12|$ echo one; c a? two
+13|$ echo zero; echo one; c got-two
+14|zero
+15|one
+16|bash: c: command not found
+17|$ echo q
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 19 13 visible true
+1|$ (echo go; cat)
+2|echo RAN
+3|go
+4|^Z
+5|[1]+  Stopped                 ( echo go; cat )
+6|$ { kill -9 %1; disown %1; } 2> /dev/null
+7|$ (echo go; cat)
+8|echo RAN
+9|go
+10|^C
+11|$ f() { read -e -p '? ' v; COMPREPLY=("got-$v"); }; complete -F f c
+12|$ echo one; c a? two
+13|$ echo zero; echo one; c got-two
+14|zero
+15|one
+16|bash: c: command not found
+17|$ g() { read -e -p '? ' v; }; bind -x '"\C-t": g'
+18|? no
+19|$ echo three
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 21 3 visible true
+1|$ (echo go; cat)
+2|echo RAN
+3|go
+4|^Z
+5|[1]+  Stopped                 ( echo go; cat )
+6|$ { kill -9 %1; disown %1; } 2> /dev/null
+7|$ (echo go; cat)
+8|echo RAN
+9|go
+10|^C
+11|$ f() { read -e -p '? ' v; COMPREPLY=("got-$v"); }; complete -F f c
+12|$ echo one; c a? two
+13|$ echo zero; echo one; c got-two
+14|zero
+15|one
+16|bash: c: command not found
+17|$ g() { read -e -p '? ' v; }; bind -x '"\C-t": g'
+18|? no
+19|$ echo three!
+20|three!
+21|$
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 23 6 visible true
+1|$ (echo go; cat)
+2|echo RAN
+3|go
+4|^Z
+5|[1]+  Stopped                 ( echo go; cat )
+6|$ { kill -9 %1; disown %1; } 2> /dev/null
+7|$ (echo go; cat)
+8|echo RAN
+9|go
+10|^C
+11|$ f() { read -e -p '? ' v; COMPREPLY=("got-$v"); }; complete -F f c
+12|$ echo one; c a? two
+13|$ echo zero; echo one; c got-two
+14|zero
+15|one
+16|bash: c: command not found
+17|$ g() { read -e -p '? ' v; }; bind -x '"\C-t": g'
+18|? no
+19|$ echo three!
+20|three!
+21|$ h() { (kill $BASHPID); COMPREPLY=(went); }; complete -F h k
+22|$ k Terminated
+23|went
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 23 7 visible true
+1|$ (echo go; cat)
+2|echo RAN
+3|go
+4|^Z
+5|[1]+  Stopped                 ( echo go; cat )
+6|$ { kill -9 %1; disown %1; } 2> /dev/null
+7|$ (echo go; cat)
+8|echo RAN
+9|go
+10|^C
+11|$ f() { read -e -p '? ' v; COMPREPLY=("got-$v"); }; complete -F f c
+12|$ echo one; c a? two
+13|$ echo zero; echo one; c got-two
+14|zero
+15|one
+16|bash: c: command not found
+17|$ g() { read -e -p '? ' v; }; bind -x '"\C-t": g'
+18|? no
+19|$ echo three!
+20|three!
+21|$ h() { (kill $BASHPID); COMPREPLY=(went); }; complete -F h k
+22|$ k Terminated
+23|went x
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+after 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 24 1 visible true
+1|echo RAN
+2|go
+3|^Z
+4|[1]+  Stopped                 ( echo go; cat )
+5|$ { kill -9 %1; disown %1; } 2> /dev/null
+6|$ (echo go; cat)
+7|echo RAN
+8|go
+9|^C
+10|$ f() { read -e -p '? ' v; COMPREPLY=("got-$v"); }; complete -F f c
+11|$ echo one; c a? two
+12|$ echo zero; echo one; c got-two
+13|zero
+14|one
+15|bash: c: command not found
+16|$ g() { read -e -p '? ' v; }; bind -x '"\C-t": g'
+17|? no
+18|$ echo three!
+19|three!
+20|$ h() { (kill $BASHPID); COMPREPLY=(went); }; complete -F h k
+21|$ k Terminated
+22|exit 0
+23|exit

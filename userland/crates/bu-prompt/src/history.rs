@@ -48,7 +48,7 @@ impl History {
     }
 
     /// Begin with a new editor, which asks only about later changes.
-    pub(crate) fn forget(&mut self) {
+    pub fn forget(&mut self) {
         self.gone.clear();
     }
 
