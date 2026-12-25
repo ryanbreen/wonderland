@@ -83,6 +83,54 @@
         }
       ],
       "source": "manual"
+    },
+    {
+      "id": "decode",
+      "argv": [
+        "-v"
+      ],
+      "source": "manual",
+      "fixture": "linux",
+      "env": {
+        "BREENIX_BUS_ROOT": "."
+      }
+    },
+    {
+      "id": "paths",
+      "argv": [
+        "-tvv"
+      ],
+      "source": "manual",
+      "fixture": "linux",
+      "env": {
+        "BREENIX_BUS_ROOT": "."
+      }
+    },
+    {
+      "id": "chosen",
+      "argv": [
+        "-s",
+        "1:",
+        "-d",
+        "046d:"
+      ],
+      "source": "manual",
+      "fixture": "linux",
+      "env": {
+        "BREENIX_BUS_ROOT": "."
+      }
+    },
+    {
+      "id": "node",
+      "argv": [
+        "-D",
+        "dev/bus/usb/001/004"
+      ],
+      "source": "manual",
+      "fixture": "linux",
+      "env": {
+        "BREENIX_BUS_ROOT": "."
+      }
     }
   ]
 }
