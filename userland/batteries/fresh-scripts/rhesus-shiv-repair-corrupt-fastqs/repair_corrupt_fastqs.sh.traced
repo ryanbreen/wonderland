@@ -1,0 +1,377 @@
+#!/bin/bash
+. /usr/local/lib/real-world/trace.sh
+###############################################################################
+# repair_corrupt_fastqs.sh
+#
+# Repairs 10x Chromium FASTQ libraries where file transfer corruption
+# has damaged R1 and/or R2 files. Handles:
+#   - Corrupt gzip streams (decompresses what's valid, discards rest)
+#   - Incomplete FASTQ records (trims to last complete 4-line block)
+#   - Read count mismatches (truncates all files to match shortest)
+#
+# 10x FASTQs are strictly ordered — read N in R1 corresponds to read N
+# in R2, I1, I2. All four files must have identical read counts.
+# Truncating to the minimum preserves all complete mate pairs.
+#
+# Process per file:
+#   1. Decompress (suppressing gzip errors for corrupt files)
+#   2. Trim to last complete FASTQ record (lines % 4 == 0)
+#   3. Count reads
+# Then across all files:
+#   4. Find minimum read count
+#   5. Truncate all to minimum
+#   6. Recompress with gzip
+#   7. Verify
+#
+# Original files are backed up to REPAIR_BACKUP/ before modification.
+#
+# Usage:
+#   bash repair_corrupt_fastqs.sh <library_dir>
+#
+# Examples:
+#   bash repair_corrupt_fastqs.sh /master/zwallis/WORKING/SC/10X_RAW/PROTEIN_LIBRARY_B
+#   bash repair_corrupt_fastqs.sh /master/zwallis/WORKING/SC/10X_RAW/VDJ_RH_LIBRARY_H
+###############################################################################
+
+set +e  # Don't exit on error — we need to handle corrupt files
+
+if [ $# -ne 1 ]; then
+    hop 38.1 echo "Usage: $0 <library_dir>"
+    exit 1
+fi
+
+LIB_DIR="$1"
+LIB_NAME=$(hop 43.1 basename "${LIB_DIR}")
+BACKUP_DIR="${LIB_DIR}/REPAIR_BACKUP"
+TMPDIR_REPAIR="${LIB_DIR}/repair_tmp"
+see 45 LIB_DIR LIB_NAME BACKUP_DIR TMPDIR_REPAIR
+
+hop 47.1 echo "============================================================"
+hop 48.1 echo " FASTQ Repair: ${LIB_NAME}"
+hop 49.1 echo " $(hop 49.2 date)"
+hop 50.1 echo "============================================================"
+hop 51.1 echo ""
+
+if [ ! -d "${LIB_DIR}" ]; then
+    hop 54.1 echo "ERROR: Directory not found: ${LIB_DIR}"
+    exit 1
+fi
+
+# Create backup and temp directories
+hop 59.1 mkdir -p "${BACKUP_DIR}"
+see 59 -- "${BACKUP_DIR}"
+hop 60.1 mkdir -p "${TMPDIR_REPAIR}"
+see 60 -- "${TMPDIR_REPAIR}"
+
+# Find all FASTQ files
+FASTQS=($(hop 63.1 ls "${LIB_DIR}"/*.fastq.gz 2>/dev/null | stage 63.2 sort))
+see 63 "FASTQS=${FASTQS[*]}"
+
+if [ ${#FASTQS[@]} -eq 0 ]; then
+    hop 66.1 echo "ERROR: No FASTQ files found"
+    exit 1
+fi
+
+hop 70.1 echo "Found ${#FASTQS[@]} FASTQ files"
+hop 71.1 echo ""
+
+###############################################################################
+# STEP 1: Backup originals
+###############################################################################
+hop 76.1 echo "--- Step 1: Backing up originals ---"
+for FQ in "${FASTQS[@]}"; do
+    see 77 FQ
+    FNAME=$(hop 78.1 basename "${FQ}")
+    see 78 FNAME
+    if [ ! -f "${BACKUP_DIR}/${FNAME}" ]; then
+        hop 80.1 echo "  Backing up: ${FNAME}"
+        hop 81.1 cp "${FQ}" "${BACKUP_DIR}/${FNAME}"
+        see 81 -- "${BACKUP_DIR}/${FNAME}"
+    else
+        hop 83.1 echo "  Backup exists: ${FNAME}"
+    fi
+done
+hop 86.1 echo ""
+
+###############################################################################
+# STEP 2: Decompress, clean, and count each file
+###############################################################################
+hop 91.1 echo "--- Step 2: Decompress and clean each file ---"
+hop 92.1 echo "(This will take a while for large files)"
+hop 93.1 echo ""
+
+declare -A CLEAN_READS
+declare -A READ_TYPES
+MIN_READS=999999999999
+
+for FQ in "${FASTQS[@]}"; do
+    see 99 FQ
+    FNAME=$(hop 100.1 basename "${FQ}")
+    see 100 FNAME
+    READ_TYPE=$(hop 101.1 echo "${FNAME}" | stage 101.2 grep -oP '(R[12]|I[12])(?=_001)')
+    see 101 READ_TYPE
+    READ_TYPES["${FNAME}"]="${READ_TYPE}"
+    CLEAN_FILE="${TMPDIR_REPAIR}/${FNAME%.gz}"  # remove .gz extension
+    see 103 CLEAN_FILE
+
+    hop 105.1 echo "  Processing ${FNAME} (${READ_TYPE})..."
+
+    # Check gzip integrity first
+    if hop 108.1 gzip -t "${FQ}" 2>/dev/null; then
+        GZ_STATUS="intact"
+        hop 110.1 echo "    Gzip: intact"
+        # Decompress normally
+        hop 112.1 zcat "${FQ}" > "${CLEAN_FILE}" 2>/dev/null
+        see 112 -- "${CLEAN_FILE}"
+    else
+        GZ_STATUS="corrupt"
+        hop 115.1 echo "    Gzip: CORRUPT — decompressing what's recoverable..."
+        # Decompress with error suppression — gets everything before corruption
+        hop 117.1 zcat "${FQ}" > "${CLEAN_FILE}" 2>/dev/null || true
+        see 117 -- "${CLEAN_FILE}"
+    fi
+
+    # Count raw lines
+    RAW_LINES=$(hop 121.1 wc -l < "${CLEAN_FILE}")
+    see 121 RAW_LINES
+    REMAINDER=$((RAW_LINES % 4))
+    see 122 REMAINDER
+
+    if [ "${REMAINDER}" -ne 0 ]; then
+        hop 125.1 echo "    Raw lines: ${RAW_LINES} (${REMAINDER} trailing lines — incomplete record)"
+        # Trim to last complete FASTQ record
+        TRIM_LINES=$((RAW_LINES - REMAINDER))
+        hop 128.1 head -n "${TRIM_LINES}" "${CLEAN_FILE}" > "${CLEAN_FILE}.trimmed"
+        see 128 TRIM_LINES -- "${CLEAN_FILE}.trimmed"
+        hop 129.1 mv "${CLEAN_FILE}.trimmed" "${CLEAN_FILE}"
+        see 129 -- "${CLEAN_FILE}.trimmed" "${CLEAN_FILE}"
+        FINAL_LINES="${TRIM_LINES}"
+        hop 131.1 echo "    Trimmed to: ${FINAL_LINES} lines"
+    else
+        FINAL_LINES="${RAW_LINES}"
+        hop 134.1 echo "    Lines: ${FINAL_LINES} (complete records)"
+    fi
+
+    READS=$((FINAL_LINES / 4))
+    CLEAN_READS["${FNAME}"]="${READS}"
+    see 138 GZ_STATUS FINAL_LINES READS
+    hop 139.1 echo "    Reads: ${READS}"
+
+    if [ "${READS}" -lt "${MIN_READS}" ]; then
+        MIN_READS="${READS}"
+    fi
+    see 143 MIN_READS
+
+    hop 145.1 echo ""
+done
+see 146 "CLEAN_READS=${!CLEAN_READS[*]}: ${CLEAN_READS[*]}" "READ_TYPES=${!READ_TYPES[*]}: ${READ_TYPES[*]}"
+
+hop 148.1 echo "--- Read count summary after cleaning ---"
+for FNAME in $(hop 149.1 echo "${!CLEAN_READS[@]}" | stage 149.2 tr ' ' '\n' | stage 149.3 sort); do
+    see 149 FNAME
+    RT="${READ_TYPES[${FNAME}]}"
+    RC="${CLEAN_READS[${FNAME}]}"
+    see 151 RT RC
+    if [ "${RC}" -eq "${MIN_READS}" ]; then
+        hop 153.1 echo "  ${RT}: ${RC} reads  ← MINIMUM (truncation target)"
+    else
+        DIFF=$((RC - MIN_READS))
+        see 155 DIFF
+        hop 156.1 echo "  ${RT}: ${RC} reads  (${DIFF} reads over minimum)"
+    fi
+done
+hop 159.1 echo ""
+
+###############################################################################
+# STEP 3: Truncate all files to match minimum
+###############################################################################
+TARGET_LINES=$((MIN_READS * 4))
+see 164 TARGET_LINES
+
+hop 166.1 echo "--- Step 3: Truncating all files to ${MIN_READS} reads (${TARGET_LINES} lines) ---"
+hop 167.1 echo ""
+
+for FQ in "${FASTQS[@]}"; do
+    FNAME=$(hop 170.1 basename "${FQ}")
+    see 170 FNAME
+    READ_TYPE="${READ_TYPES[${FNAME}]}"
+    CLEAN_FILE="${TMPDIR_REPAIR}/${FNAME%.gz}"
+    CURRENT_READS="${CLEAN_READS[${FNAME}]}"
+    see 173 READ_TYPE CLEAN_FILE CURRENT_READS
+
+    if [ "${CURRENT_READS}" -eq "${MIN_READS}" ]; then
+        hop 176.1 echo "  ${READ_TYPE}: already at target (${MIN_READS} reads)"
+    else
+        REMOVED=$((CURRENT_READS - MIN_READS))
+        hop 179.1 echo "  ${READ_TYPE}: truncating ${CURRENT_READS} → ${MIN_READS} (removing ${REMOVED} tail reads)"
+        hop 180.1 head -n "${TARGET_LINES}" "${CLEAN_FILE}" > "${CLEAN_FILE}.truncated"
+        see 180 REMOVED -- "${CLEAN_FILE}.truncated"
+        hop 181.1 mv "${CLEAN_FILE}.truncated" "${CLEAN_FILE}"
+        see 181 -- "${CLEAN_FILE}.truncated" "${CLEAN_FILE}"
+    fi
+done
+hop 184.1 echo ""
+
+###############################################################################
+# STEP 4: Verify all files match, then recompress
+###############################################################################
+hop 189.1 echo "--- Step 4: Verifying and recompressing ---"
+hop 190.1 echo ""
+
+ALL_MATCH=true
+
+for FQ in "${FASTQS[@]}"; do
+    FNAME=$(hop 195.1 basename "${FQ}")
+    see 195 FNAME
+    READ_TYPE="${READ_TYPES[${FNAME}]}"
+    CLEAN_FILE="${TMPDIR_REPAIR}/${FNAME%.gz}"
+
+    # Verify line count
+    VERIFY_LINES=$(hop 200.1 wc -l < "${CLEAN_FILE}")
+    VERIFY_READS=$((VERIFY_LINES / 4))
+    VERIFY_REMAINDER=$((VERIFY_LINES % 4))
+    see 202 READ_TYPE CLEAN_FILE VERIFY_LINES VERIFY_READS VERIFY_REMAINDER
+
+    if [ "${VERIFY_READS}" -ne "${MIN_READS}" ] || [ "${VERIFY_REMAINDER}" -ne 0 ]; then
+        hop 205.1 echo "  ${READ_TYPE}: *** VERIFICATION FAILED *** (${VERIFY_READS} reads, ${VERIFY_REMAINDER} remainder)"
+        ALL_MATCH=false
+    else
+        hop 208.1 echo "  ${READ_TYPE}: verified ${VERIFY_READS} reads"
+    fi
+    see 209 ALL_MATCH
+done
+hop 211.1 echo ""
+
+if ! ${ALL_MATCH}; then
+    hop 214.1 echo "ERROR: Verification failed! Files do not match."
+    hop 215.1 echo "Originals preserved in ${BACKUP_DIR}/"
+    hop 216.1 echo "Temp files in ${TMPDIR_REPAIR}/ for inspection."
+    exit 1
+fi
+
+# Spot-check: verify first and last reads look like valid FASTQ
+hop 221.1 echo "  Spot-checking first and last records..."
+for FQ in "${FASTQS[@]}"; do
+    FNAME=$(hop 223.1 basename "${FQ}")
+    see 223 FNAME
+    READ_TYPE="${READ_TYPES[${FNAME}]}"
+    CLEAN_FILE="${TMPDIR_REPAIR}/${FNAME%.gz}"
+
+    FIRST_HEADER=$(hop 227.1 head -1 "${CLEAN_FILE}")
+    see 227 READ_TYPE CLEAN_FILE FIRST_HEADER
+    LAST_HEADER=$(hop 228.1 tail -4 "${CLEAN_FILE}" | stage 228.2 head -1)
+    see 228 LAST_HEADER
+
+    if [[ "${FIRST_HEADER}" != @* ]]; then
+        hop 231.1 echo "  ${READ_TYPE}: *** First record doesn't start with @ ***"
+        ALL_MATCH=false
+    fi
+    if [[ "${LAST_HEADER}" != @* ]]; then
+        hop 235.1 echo "  ${READ_TYPE}: *** Last record doesn't start with @ ***"
+        ALL_MATCH=false
+    fi
+    see 237 ALL_MATCH
+done
+
+if ! ${ALL_MATCH}; then
+    hop 241.1 echo "ERROR: FASTQ format validation failed!"
+    exit 1
+fi
+hop 244.1 echo "  Format OK"
+hop 245.1 echo ""
+
+# Recompress
+hop 248.1 echo "  Recompressing (this will take a while)..."
+for FQ in "${FASTQS[@]}"; do
+    FNAME=$(hop 250.1 basename "${FQ}")
+    see 250 FNAME
+    READ_TYPE="${READ_TYPES[${FNAME}]}"
+    CLEAN_FILE="${TMPDIR_REPAIR}/${FNAME%.gz}"
+
+    hop 254.1 echo -n "    ${READ_TYPE}: compressing... "
+    hop 255.1 gzip -c "${CLEAN_FILE}" > "${FQ}"
+    see 255 -- "${FQ}"
+    NEW_SIZE=$(hop 256.1 stat -c%s "${FQ}" 2>/dev/null || hop 256.2 echo "0")
+    see 256 NEW_SIZE
+    NEW_SIZE_MB=$((NEW_SIZE / 1024 / 1024))
+    see 257 NEW_SIZE_MB
+    hop 258.1 echo "${NEW_SIZE_MB} MB"
+done
+hop 260.1 echo ""
+
+###############################################################################
+# STEP 5: Final verification
+###############################################################################
+hop 265.1 echo "--- Step 5: Final verification ---"
+hop 266.1 echo ""
+
+FINAL_OK=true
+for FQ in "${FASTQS[@]}"; do
+    FNAME=$(hop 270.1 basename "${FQ}")
+    see 270 FNAME
+    READ_TYPE="${READ_TYPES[${FNAME}]}"
+
+    # Gzip integrity
+    if hop 274.1 gzip -t "${FQ}" 2>/dev/null; then
+        GZ_OK="OK"
+    else
+        GZ_OK="FAIL"
+        FINAL_OK=false
+    fi
+    see 279 GZ_OK FINAL_OK
+
+    # Quick read count (from decompressed temp file, should still be there)
+    CLEAN_FILE="${TMPDIR_REPAIR}/${FNAME%.gz}"
+    if [ -f "${CLEAN_FILE}" ]; then
+        FINAL_LINES=$(hop 284.1 wc -l < "${CLEAN_FILE}")
+        FINAL_READS=$((FINAL_LINES / 4))
+    else
+        # Count from compressed file
+        FINAL_READS=$(hop 288.1 zcat "${FQ}" 2>/dev/null | stage 288.2 wc -l)
+        FINAL_READS=$((FINAL_READS / 4))
+    fi
+    see 290 FINAL_LINES FINAL_READS
+
+    hop 292.1 echo "  ${READ_TYPE}: ${FINAL_READS} reads, gzip=${GZ_OK}"
+done
+hop 294.1 echo ""
+
+if ${FINAL_OK}; then
+    hop 297.1 echo "============================================================"
+    hop 298.1 echo " REPAIR SUCCESSFUL"
+    hop 299.1 echo "============================================================"
+    hop 300.1 echo ""
+    hop 301.1 echo "  Library:     ${LIB_NAME}"
+    hop 302.1 echo "  Final reads: ${MIN_READS} per file (all matched)"
+    hop 303.1 echo "  Originals:   ${BACKUP_DIR}/"
+    hop 304.1 echo ""
+
+    # Calculate retention
+    # I1/I2 had the most reads (they were intact)
+    for FNAME in $(hop 308.1 echo "${!CLEAN_READS[@]}" | stage 308.2 tr ' ' '\n' | stage 308.3 sort); do
+        see 308 FNAME
+        RT="${READ_TYPES[${FNAME}]}"
+        see 309 RT
+        if [ "${RT}" = "I1" ]; then
+            ORIGINAL="${CLEAN_READS[${FNAME}]}"
+            see 311 ORIGINAL
+            # Wait, CLEAN_READS has the cleaned count, not original
+            # Use the backup to get original I1 count
+            break
+        fi
+    done
+
+    hop 318.1 echo "  Cleanup: you can remove temp files with:"
+    hop 319.1 echo "    rm -rf ${TMPDIR_REPAIR}"
+    hop 320.1 echo ""
+    hop 321.1 echo "  To restore originals if needed:"
+    hop 322.1 echo "    for f in ${BACKUP_DIR}/*.fastq.gz; do"
+    hop 323.1 echo "      cp \"\$f\" \"${LIB_DIR}/\$(basename \"\$f\")\""
+    hop 324.1 echo "    done"
+else
+    hop 326.1 echo "ERROR: Final verification failed!"
+    hop 327.1 echo "Check temp files in ${TMPDIR_REPAIR}/"
+fi
+
+hop 330.1 echo ""
+hop 331.1 echo "Done: $(hop 331.2 date)"

@@ -37,6 +37,22 @@ pub fn run(name: &str, version: &str, argv: impl Iterator<Item = OsString>) -> E
     }
 }
 
+/// `zstd` from a pipe, for tar, with what ZSTD_CLEVEL and ZSTD_NBTHREADS set. An exit
+/// status says that zstd refused them, and has said so.
+pub fn compress(input: impl Read, output: impl Write) -> Result<io::Result<()>, u8> {
+    let argv = ["zstd"].map(OsString::from);
+    match Options::parse("zstd", "", argv.into_iter()) {
+        Ok(Some(o)) => Ok(convert::Run::new(&o, None)
+            .convert(input, output, None)
+            .map(|_| ())),
+        Ok(None) => Err(0),
+        Err(e) => {
+            let _ = io::stderr().write_all(&e.message);
+            Err(e.status)
+        }
+    }
+}
+
 fn start(name: &str, version: &str, mut o: Options) -> Result<u8, Refusal> {
     let mut linked = 0;
     let named = o.files.len();

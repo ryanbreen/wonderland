@@ -143,3 +143,4 @@ flush-threads	Breenix xz aarch64-unknown-linux-musl	decoded by sha256:e4bb3f8a23
 chains	Breenix xz aarch64-unknown-linux-musl	decoded by sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xz	xz-utils 5.8.1-1+deb13u2
 robot-branches	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xz	xz-utils 5.8.1-1+deb13u2
 bad-filters	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xz	xz-utils 5.8.1-1+deb13u2
+header-room	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xz	xz-utils 5.8.1-1+deb13u2

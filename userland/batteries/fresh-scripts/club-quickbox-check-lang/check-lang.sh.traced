@@ -1,0 +1,160 @@
+#!/bin/sh
+. /usr/local/lib/real-world/trace.sh
+# check-lang.sh -- verify the club-QuickBox skin string catalog.
+#
+# The skin reads its own strings from theUILang under two namespaces: cqb_*
+# and qb<Capital>*. lang/en.js is the catalog of every such string; each other
+# lang/<code>.js is a translation that must mirror en.js key-for-key. The theme
+# plugin never loads the skin's lang/, so init.js loads it; this check keeps the
+# catalog honest for both the base and the translations.
+#
+# PASS requires both:
+#   1. every skin key the modules read (init.js + js/*.js) is assigned in
+#      lang/en.js -- no string renders without a catalog entry;
+#   2. every lang/<code>.js assigns exactly the same key set as lang/en.js --
+#      no missing keys and no stray keys.
+#
+# POSIX sh + grep/sed/sort/comm only; no runtime dependency. Translators run it
+# after adding or editing a lang file.
+#
+#   sh bin/check-lang.sh            # check this theme (exit 0 PASS, 1 FAIL)
+#   sh bin/check-lang.sh <root>     # check the theme at <root>
+#   sh bin/check-lang.sh --selftest # exercise PASS and both FAIL directions
+set -u
+
+# Keys ASSIGNED in a lang file: theUILang.<key> = ...
+keys_of() {
+	hop 26.1 grep -oE 'theUILang\.[A-Za-z_][A-Za-z0-9_]*' "$1" 2>/dev/null \
+		| stage 27.1 sed 's/^theUILang\.//' | stage 27.2 LC_ALL=C sort -u
+}
+
+# Run the two checks against a theme root. Prints findings; returns 0/1.
+run_check() {
+	root=$1
+	lang="$root/lang"
+	t=$(hop 34.1 mktemp -d)
+	rc=0
+	see 35 root lang t rc -- "$t"
+
+	# Keys the modules READ: every cqb_<lower>.. / qb<Upper>.. token in the
+	# source (the underscore separates the cqb_ key namespace from cqb- CSS
+	# classes; qb<Capital> separates the qb keys from qb_theme / qb-* cookies).
+	# A leading-boundary match (start of line or a non-identifier char) keeps
+	# the token from matching the "qb" inside a cqb<Capital> identifier such as
+	# cqbTableReady; the second grep drops that boundary char.
+	hop 43.1 grep -hoE '(^|[^A-Za-z0-9_])(cqb_[a-z][A-Za-z0-9_]*|qb[A-Z][A-Za-z0-9_]*)' \
+		"$root/init.js" "$root"/js/*.js 2>/dev/null \
+		| stage 45.1 grep -oE '(cqb_[a-z][A-Za-z0-9_]*|qb[A-Z][A-Za-z0-9_]*)' \
+		| stage 46.1 LC_ALL=C sort -u > "$t/used"
+	see 46 -- "$t/used"
+
+	keys_of "$lang/en.js" > "$t/en"
+	see 48 -- "$t/en"
+
+	# Check 1: used keys missing from en.js.
+	hop 51.1 comm -23 "$t/used" "$t/en" > "$t/missing"
+	see 51 -- "$t/missing"
+	if [ -s "$t/missing" ]; then
+		rc=1
+		hop 54.1 echo "FAIL: strings read by the skin but missing from lang/en.js:"
+		hop 55.1 sed 's/^/  - /' "$t/missing"
+	fi
+	see 56 rc
+
+	# Check 2: every translation mirrors en.js key-for-key.
+	for f in "$lang"/*.js; do
+		see 59 f
+		[ -f "$f" ] || continue
+		if [ "$f" = "$lang/en.js" ]; then continue; fi
+		keys_of "$f" > "$t/tr"
+		see 62 -- "$t/tr"
+		hop 63.1 comm -13 "$t/en" "$t/tr" > "$t/extra"    # in translation, not in en
+		see 63 -- "$t/extra"
+		hop 64.1 comm -23 "$t/en" "$t/tr" > "$t/absent"   # in en, not in translation
+		see 64 -- "$t/absent"
+		name=$(hop 65.1 basename "$f")
+		see 65 name
+		if [ -s "$t/extra" ] || [ -s "$t/absent" ]; then
+			rc=1
+			hop 68.1 echo "FAIL: lang/$name key set differs from lang/en.js:"
+			if [ -s "$t/absent" ]; then
+				hop 70.1 echo "  missing (in en.js, absent here):"
+				hop 71.1 sed 's/^/    - /' "$t/absent"
+			fi
+			if [ -s "$t/extra" ]; then
+				hop 74.1 echo "  stray (here, not in en.js):"
+				hop 75.1 sed 's/^/    - /' "$t/extra"
+			fi
+		fi
+		see 77 rc
+	done
+
+	if [ "$rc" = 0 ]; then
+		hop 81.1 echo "LANG OK: $(hop 81.2 wc -l < "$t/used" | stage 81.3 tr -d ' ') keys read, $(hop 81.4 wc -l < "$t/en" | stage 81.5 tr -d ' ') in lang/en.js; all translations mirror en.js"
+	fi
+	hop 83.1 rm -rf "$t"
+	see 83 -- "$t"
+	return "$rc"
+}
+
+selftest() {
+	d=$(hop 88.1 mktemp -d); fail=0; ec=0
+	see 88 d -- "$d"
+	hop 89.1 mkdir -p "$d/js" "$d/lang"
+	see 89 -- "$d/js" "$d/lang"
+	hop 90.1 printf ';(function(){ })();\n' > "$d/init.js"
+	hop 91.1 printf 'var a = t("cqb_hello", "Hi"), b = theUILang.qbBye;\n' > "$d/js/m.js"
+	see 91 -- "$d/init.js" "$d/js/m.js"
+
+	# OK: en.js lists exactly the read keys; de.js mirrors it.
+	hop 94.1 printf 'theUILang.cqb_hello = "Hi";\ntheUILang.qbBye = "Bye";\n' > "$d/lang/en.js"
+	hop 95.1 printf 'theUILang.cqb_hello = "Hej";\ntheUILang.qbBye = "Farvel";\n' > "$d/lang/de.js"
+	see 95 -- "$d/lang/en.js" "$d/lang/de.js"
+	ec=0; run_check "$d" >/dev/null 2>&1 || ec=$?
+	see 96 ec
+	[ "$ec" = 0 ] && hop 97.1 echo "selftest ok-case: PASS" || { hop 97.2 echo "selftest ok-case: FAIL ($ec)"; fail=1; }
+	see 97 fail
+
+	# FAIL direction 1: a module reads a key en.js does not list.
+	hop 100.1 printf 'var a = t("cqb_hello", "Hi"), b = theUILang.qbBye, c = t("cqb_gone", "X");\n' > "$d/js/m.js"
+	see 100 -- "$d/js/m.js"
+	ec=0; run_check "$d" >/dev/null 2>&1 || ec=$?
+	see 101 ec
+	[ "$ec" = 1 ] && hop 102.1 echo "selftest missing-used-key: PASS" || { hop 102.2 echo "selftest missing-used-key: FAIL ($ec)"; fail=1; }
+	see 102 fail
+	hop 103.1 printf 'var a = t("cqb_hello", "Hi"), b = theUILang.qbBye;\n' > "$d/js/m.js"
+	see 103 -- "$d/js/m.js"
+
+	# FAIL direction 2a: a translation is missing an en.js key.
+	hop 106.1 printf 'theUILang.cqb_hello = "Hej";\n' > "$d/lang/de.js"
+	see 106 -- "$d/lang/de.js"
+	ec=0; run_check "$d" >/dev/null 2>&1 || ec=$?
+	see 107 ec
+	[ "$ec" = 1 ] && hop 108.1 echo "selftest translation-missing-key: PASS" || { hop 108.2 echo "selftest translation-missing-key: FAIL ($ec)"; fail=1; }
+	see 108 fail
+
+	# FAIL direction 2b: a translation carries a key en.js does not have.
+	hop 111.1 printf 'theUILang.cqb_hello = "Hej";\ntheUILang.qbBye = "Farvel";\ntheUILang.cqb_stray = "Z";\n' > "$d/lang/de.js"
+	see 111 -- "$d/lang/de.js"
+	ec=0; run_check "$d" >/dev/null 2>&1 || ec=$?
+	see 112 ec
+	[ "$ec" = 1 ] && hop 113.1 echo "selftest translation-stray-key: PASS" || { hop 113.2 echo "selftest translation-stray-key: FAIL ($ec)"; fail=1; }
+	see 113 fail
+
+	hop 115.1 rm -rf "$d"
+	see 115 -- "$d"
+	return "$fail"
+}
+
+case "${1:-}" in
+	--selftest) selftest; exit $? ;;
+	-*) echo "usage: $0 [theme-root] | --selftest" >&2; exit 2 ;;
+	*)
+		root=${1:-}
+		if [ -z "$root" ]; then
+			root="$(hop 125.1 dirname "$0")/.."
+		fi
+		see 126 root
+		run_check "$root"; exit $?
+		;;
+esac

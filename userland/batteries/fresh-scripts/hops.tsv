@@ -1,0 +1,251 @@
+# Each program that a hop runs, by itself on the input that Debian's had. Written by run.py trace;
+# README.md says what each column means.
+script	hop	command	passes	debian ms	ours ms	ratio	share	breenix ms
+club-quickbox-check-lang	26.1	grep -oE 'theUILang\.[A-Za-z_][A-Za-z0-9_]*' bin/../lang/en.	18	17.61	10.51	0.60	15.2%	7.07
+club-quickbox-check-lang	27.1	sed 's/^theUILang\.//'	18	15.13	8.68	0.57	12.6%	6.11
+club-quickbox-check-lang	27.2	LC_ALL=C sort -u	18	9.93	9.95	1.00	14.4%	6.26
+club-quickbox-check-lang	34.1	mktemp -d	6	3.30	2.35	0.71	3.4%	1.82
+club-quickbox-check-lang	43.1	grep -hoE '(^|[^A-Za-z0-9_])(cqb_[a-z][A-Za-z0-9_]*|qb[A-Z][	6	5.91	4.09	0.69	5.9%	2.85
+club-quickbox-check-lang	45.1	grep -oE '(cqb_[a-z][A-Za-z0-9_]*|qb[A-Z][A-Za-z0-9_]*)'	6	5.04	3.23	0.64	4.7%	2.09
+club-quickbox-check-lang	46.1	LC_ALL=C sort -u	6	3.24	2.92	0.90	4.2%	1.98
+club-quickbox-check-lang	51.1	comm -23 '/tmp/{temporary}/used' '/tmp/{temporary}/en'	6	3.73	2.61	0.70	3.8%	1.85
+club-quickbox-check-lang	55.1	sed 's/^/ - /' '/tmp/{temporary}/missing'	2	1.71	0.94	0.55	1.4%	0.62
+club-quickbox-check-lang	63.1	comm -13 '/tmp/{temporary}/en' '/tmp/{temporary}/tr'	12	7.22	5.05	0.70	7.3%	3.77
+club-quickbox-check-lang	64.1	comm -23 '/tmp/{temporary}/en' '/tmp/{temporary}/tr'	12	6.96	4.96	0.71	7.2%	3.69
+club-quickbox-check-lang	65.1	basename bin/../lang/da.js	12	7.10	4.75	0.67	6.9%	3.35
+club-quickbox-check-lang	71.1	sed 's/^/ - /' '/tmp/{temporary}/absent'	2	1.64	0.91	0.56	1.3%	0.65
+club-quickbox-check-lang	75.1	sed 's/^/ - /' '/tmp/{temporary}/extra'	2	1.76	0.86	0.49	1.2%	0.64
+club-quickbox-check-lang	81.2	wc -l	2	1.24	0.82	0.66	1.2%	0.58
+club-quickbox-check-lang	81.3	tr -d ' '	2	1.06	0.74	0.70	1.1%	0.58
+club-quickbox-check-lang	81.4	wc -l	2	1.14	0.84	0.73	1.2%	0.59
+club-quickbox-check-lang	81.5	tr -d ' '	2	1.21	0.80	0.67	1.2%	0.59
+club-quickbox-check-lang	83.1	rm -rf '/tmp/{temporary}'	6	3.70	2.40	0.65	3.5%	2.32
+club-quickbox-check-lang	88.1	mktemp -d	1	0.60	0.34	0.57	0.5%	0.31
+club-quickbox-check-lang	89.1	mkdir -p '/tmp/{temporary}/js' '/tmp/{temporary}/lang'	1	0.72	0.40	0.55	0.6%	0.31
+club-quickbox-check-lang	115.1	rm -rf '/tmp/{temporary}'	1	0.66	0.41	0.62	0.6%	0.47
+club-quickbox-check-lang	125.1	dirname bin/check-lang.sh	1	0.53	0.41	0.78	0.6%	0.27
+jsonsettings-generate-llms-txt	7.1	dirname docs/website-src/scripts/generate-llms-txt.sh	1	0.48	0.37	0.78	0.4%	0.28
+jsonsettings-generate-llms-txt	8.1	dirname /work/docs/website-src/scripts	1	0.53	0.39	0.73	0.5%	0.29
+jsonsettings-generate-llms-txt	21.1	awk ' BEGIN { in_frontmatter=0; found=0 } /^---$/ { if (NR==	11	13.92	6.79	0.49	8.0%	4.69
+jsonsettings-generate-llms-txt	35.1	head -2	11	6.05	3.91	0.65	4.6%	3.07
+jsonsettings-generate-llms-txt	35.2	tr '\n' ' '	11	5.93	3.68	0.62	4.3%	3.10
+jsonsettings-generate-llms-txt	35.3	sed 's/ */ /g'	11	8.31	4.20	0.51	5.0%	3.42
+jsonsettings-generate-llms-txt	35.4	head -c 200	11	5.86	3.55	0.61	4.2%	3.13
+jsonsettings-generate-llms-txt	43.1	grep -m1 '^[ \t]*# ' /work/docs/website-src/docs/autosave.md	22	15.65	9.94	0.63	11.7%	7.68
+jsonsettings-generate-llms-txt	43.2	sed 's/^[ \t]*# //'	22	16.79	8.43	0.50	10.0%	7.05
+jsonsettings-generate-llms-txt	43.3	sed 's/[ \t]*$//'	22	16.50	8.06	0.49	9.5%	6.77
+jsonsettings-generate-llms-txt	60.1	cat	1	0.51	0.42	0.82	0.5%	0.26
+jsonsettings-generate-llms-txt	91.1	basename /work/docs/website-src/docs/autosave.md .md	11	5.75	3.40	0.59	4.0%	2.98
+jsonsettings-generate-llms-txt	106.1	grep -m1 '^uid:' /work/docs/website-src/api/Nucs.JsonSetting	6	3.96	2.52	0.64	3.0%	2.09
+jsonsettings-generate-llms-txt	106.2	sed 's/uid: *//'	6	4.39	2.06	0.47	2.4%	1.90
+jsonsettings-generate-llms-txt	107.1	grep -m1 summary: /work/docs/website-src/api/Nucs.JsonSettin	6	4.17	2.55	0.61	3.0%	2.12
+jsonsettings-generate-llms-txt	107.2	sed 's/summary: *//'	6	4.33	2.13	0.49	2.5%	1.83
+jsonsettings-generate-llms-txt	107.3	sed 's/^"//'	6	4.35	2.09	0.48	2.5%	1.77
+jsonsettings-generate-llms-txt	107.4	sed 's/"$//'	6	4.12	1.98	0.48	2.3%	1.76
+jsonsettings-generate-llms-txt	107.5	head -c 120	6	3.03	1.92	0.63	2.3%	1.70
+jsonsettings-generate-llms-txt	119.1	head -20	1	0.46	0.37	0.80	0.4%	0.27
+jsonsettings-generate-llms-txt	122.1	grep -q api/Nucs.JsonSettings /work/docs/website-src/../webs	1	0.70	0.44	0.63	0.5%	0.36
+jsonsettings-generate-llms-txt	131.1	cat	1	0.48	0.37	0.76	0.4%	0.29
+jsonsettings-generate-llms-txt	148.2	wc -l	1	0.44	0.30	0.68	0.4%	0.28
+jsonsettings-generate-llms-txt	173.1	basename /work/docs/website-src/docs/autosave.md	11	5.32	3.61	0.68	4.3%	3.09
+jsonsettings-generate-llms-txt	185.1	basename /work/docs/website-src/docs/autosave.md	11	5.38	3.71	0.69	4.4%	2.95
+jsonsettings-generate-llms-txt	187.1	awk ' BEGIN { in_frontmatter=0 } /^---$/ { if (NR==1) {	11	12.24	6.38	0.52	7.5%	4.64
+jsonsettings-generate-llms-txt	205.2	wc -l	1	0.60	0.34	0.56	0.4%	0.29
+jsonsettings-generate-llms-txt	214.1	cat	1	0.55	0.37	0.66	0.4%	0.28
+jsonsettings-generate-llms-txt	259.1	mkdir -p /work/docs/website-src/../website	1	0.66	0.35	0.53	0.4%	0.29
+manus-generate-harness	7.1	dirname tools/node/dev/generate-harness	2	0.93	0.69	0.73	0.3%	0.52
+manus-generate-harness	13.1	sed -n 's/^|[[:space:]]*status[[:space:]]*|[[:space:]]*\(.*\	182	150.42	78.90	0.52	37.2%	59.95
+manus-generate-harness	13.2	head -n 1	182	95.12	60.93	0.64	28.7%	46.85
+manus-generate-harness	20.1	mkdir -p /work/.agents/session	2	1.38	0.58	0.42	0.3%	0.55
+manus-generate-harness	21.1	mktemp '/tmp/idol-harness.{temporary}'	2	1.07	0.72	0.67	0.3%	0.56
+manus-generate-harness	22.1	mktemp '/tmp/idol-session.{temporary}'	2	1.12	0.68	0.60	0.3%	0.55
+manus-generate-harness	23.1	rm -f '/tmp/idol-harness.{temporary}' '/tmp/idol-session.{te	2	0.99	0.66	0.66	0.3%	0.55
+manus-generate-harness	32.2	wc -l	2	1.07	0.70	0.65	0.3%	0.53
+manus-generate-harness	32.3	tr -d ' '	2	1.02	0.60	0.58	0.3%	0.56
+manus-generate-harness	40.2	grep -Eiq '^(OPEN|REOPENED)([[:space:]·(:—-]|$)'	72	51.64	31.16	0.60	14.7%	22.33
+manus-generate-harness	41.2	grep -Eiq P0	44	29.57	18.32	0.62	8.6%	13.09
+manus-generate-harness	44.1	basename gaps/GAP-050.md .md	36	18.53	11.58	0.62	5.5%	9.45
+manus-generate-harness	52.1	head -1	2	1.05	0.71	0.68	0.3%	0.52
+manus-generate-harness	71.1	date -u +%Y-%m-%dT%H:%M:%SZ	2	1.83	1.43	0.78	0.7%	0.86
+manus-generate-harness	74.1	cat	2	0.92	0.66	0.72	0.3%	0.51
+manus-generate-harness	91.1	cat /work/docs/spec/harness-projection.md	2	1.08	0.70	0.64	0.3%	0.59
+manus-generate-harness	95.1	cat	2	1.08	0.68	0.63	0.3%	0.52
+manus-generate-harness	208.1	sed -E -e '/^\| generated \|/d' -e '/^\| mcp health \|/d' -e	2	1.95	1.07	0.55	0.5%	0.88
+manus-generate-harness	216.1	cmp -s '/tmp/idol-harness.{temporary}.norm' /work/.agents/HA	1	0.52	0.37	0.72	0.2%	0.28
+manus-generate-harness	223.1	cp '/tmp/idol-harness.{temporary}' /work/.agents/HARNESS.md	1	0.87	0.42	0.48	0.2%	0.38
+manus-generate-harness	224.1	cp '/tmp/idol-session.{temporary}' /work/.agents/session/ENV	1	0.74	0.39	0.53	0.2%	0.36
+manus-generate-harness	228.1	cat	1	0.41	0.32	0.78	0.2%	0.26
+neil-beat-health	20.1	wc -l	5	3.29	2.15	0.65	1.5%	1.43
+neil-beat-health	28.1	tail -3 /work/homes/short/.neil/heartbeat_log.json	5	3.08	2.35	0.76	1.6%	1.51
+neil-beat-health	28.2	grep -c '"status":"acted"'	5	3.96	2.55	0.64	1.8%	1.69
+neil-beat-health	29.1	tail -3 /work/homes/short/.neil/heartbeat_log.json	5	3.21	2.31	0.72	1.6%	1.49
+neil-beat-health	29.2	grep -c '"status":"ok"'	5	3.89	2.64	0.68	1.9%	1.65
+neil-beat-health	30.1	tail -3 /work/homes/short/.neil/heartbeat_log.json	5	3.28	2.31	0.71	1.6%	1.45
+neil-beat-health	30.2	grep -c '"status":"unknown"'	5	3.85	2.57	0.67	1.8%	1.62
+neil-beat-health	31.1	tail -3 /work/homes/short/.neil/heartbeat_log.json	5	2.99	2.21	0.74	1.6%	1.48
+neil-beat-health	31.2	grep -c '"status":"error"'	5	4.07	2.45	0.60	1.7%	1.59
+neil-beat-health	44.1	tail -1 /work/homes/short/.neil/heartbeat_log.json	5	3.23	2.19	0.68	1.5%	1.43
+neil-beat-health	44.2	sed 's/.*"status":"\([^"]*\)".*/\1/'	5	4.76	2.63	0.55	1.8%	1.64
+neil-beat-health	46.1	tail -3 /work/homes/short/.neil/heartbeat_log.json	5	2.98	2.09	0.70	1.5%	1.46
+neil-beat-health	46.2	tac	5	2.85	2.06	0.72	1.4%	1.48
+neil-beat-health	47.2	sed 's/.*"status":"\([^"]*\)".*/\1/'	11	9.82	5.62	0.57	3.9%	3.61
+neil-beat-health	55.1	mktemp	5	3.04	2.01	0.66	1.4%	1.40
+neil-beat-health	57.1	tail -3 /work/homes/short/.neil/heartbeat_log.json	5	3.11	2.21	0.71	1.6%	1.48
+neil-beat-health	57.2	tac	5	2.96	1.97	0.67	1.4%	1.48
+neil-beat-health	58.2	sed 's/.*"status":"\([^"]*\)".*/\1/'	11	9.77	5.87	0.60	4.1%	3.60
+neil-beat-health	67.1	cat '/tmp/{temporary}'	5	2.90	2.00	0.69	1.4%	1.38
+neil-beat-health	68.1	rm -f '/tmp/{temporary}'	5	2.97	2.07	0.70	1.5%	1.34
+neil-beat-health	73.1	tail -3 /work/homes/short/.neil/heartbeat_log.json	5	2.96	2.24	0.76	1.6%	1.46
+neil-beat-health	74.2	sed 's/.*"status":"\([^"]*\)".*/\1/'	83	77.86	43.27	0.56	30.4%	27.43
+neil-beat-health	88.1	mktemp	5	3.17	2.17	0.69	1.5%	1.40
+neil-beat-health	92.1	tail -3 /work/homes/short/.neil/heartbeat_log.json	5	3.12	2.26	0.72	1.6%	1.50
+neil-beat-health	92.2	sed 's/.*"status":"\([^"]*\)".*/\1/'	5	5.37	2.71	0.50	1.9%	1.81
+neil-beat-health	93.1	cat '/tmp/{temporary}'	83	49.92	33.53	0.67	23.6%	22.22
+neil-beat-health	106.1	cat '/tmp/{temporary}'	5	3.11	1.98	0.64	1.4%	1.38
+neil-beat-health	107.1	rm -f '/tmp/{temporary}'	5	2.93	1.94	0.66	1.4%	1.33
+rhesus-shiv-repair-corrupt-fastqs	43.1	basename LIB07	1	0.49	0.28	0.57	0.5%	0.29
+rhesus-shiv-repair-corrupt-fastqs	49.2	date	1	0.89	0.65	0.73	1.2%	0.47
+rhesus-shiv-repair-corrupt-fastqs	59.1	mkdir -p LIB07/REPAIR_BACKUP	1	0.58	0.36	0.61	0.7%	0.29
+rhesus-shiv-repair-corrupt-fastqs	60.1	mkdir -p LIB07/repair_tmp	1	0.69	0.31	0.45	0.6%	0.28
+rhesus-shiv-repair-corrupt-fastqs	63.1	ls LIB07/LIB07_S1_L001_I1_001.fastq.gz LIB07/LIB07_S1_L001_I	1	0.70	0.38	0.54	0.7%	0.37
+rhesus-shiv-repair-corrupt-fastqs	63.2	sort	1	0.46	0.40	0.86	0.7%	0.33
+rhesus-shiv-repair-corrupt-fastqs	78.1	basename LIB07/LIB07_S1_L001_I1_001.fastq.gz	4	1.75	1.29	0.73	2.4%	1.10
+rhesus-shiv-repair-corrupt-fastqs	81.1	cp LIB07/LIB07_S1_L001_I1_001.fastq.gz LIB07/REPAIR_BACKUP/L	4	2.53	1.97	0.78	3.7%	1.77
+rhesus-shiv-repair-corrupt-fastqs	100.1	basename LIB07/LIB07_S1_L001_I1_001.fastq.gz	4	1.70	1.36	0.80	2.5%	1.08
+rhesus-shiv-repair-corrupt-fastqs	101.2	grep -oP '(R[12]|I[12])(?=_001)'	4	2.69	1.82	0.68	3.4%	1.42
+rhesus-shiv-repair-corrupt-fastqs	108.1	gzip -t LIB07/LIB07_S1_L001_I1_001.fastq.gz	4	2.86	1.96	0.69	3.7%	1.55
+rhesus-shiv-repair-corrupt-fastqs	112.1	zcat LIB07/LIB07_S1_L001_I1_001.fastq.gz	3	2.63	1.51	0.57	2.8%	1.16
+rhesus-shiv-repair-corrupt-fastqs	117.1	zcat LIB07/LIB07_S1_L001_R2_001.fastq.gz	1	1.26	0.52	0.42	1.0%	0.51
+rhesus-shiv-repair-corrupt-fastqs	121.1	wc -l	4	2.20	1.43	0.65	2.7%	1.16
+rhesus-shiv-repair-corrupt-fastqs	128.1	head -n 3248 LIB07/repair_tmp/LIB07_S1_L001_I1_001.fastq	2	1.06	0.97	0.92	1.8%	0.85
+rhesus-shiv-repair-corrupt-fastqs	129.1	mv LIB07/repair_tmp/LIB07_S1_L001_I1_001.fastq.trimmed LIB07	2	1.35	0.76	0.56	1.4%	0.70
+rhesus-shiv-repair-corrupt-fastqs	149.2	tr ' ' '\n'	1	0.39	0.34	0.88	0.6%	0.31
+rhesus-shiv-repair-corrupt-fastqs	149.3	sort	1	0.46	0.44	0.97	0.8%	0.35
+rhesus-shiv-repair-corrupt-fastqs	170.1	basename LIB07/LIB07_S1_L001_I1_001.fastq.gz	4	1.69	1.31	0.78	2.5%	1.11
+rhesus-shiv-repair-corrupt-fastqs	180.1	head -n 2872 LIB07/repair_tmp/LIB07_S1_L001_I1_001.fastq	3	1.35	1.50	1.11	2.8%	1.09
+rhesus-shiv-repair-corrupt-fastqs	181.1	mv LIB07/repair_tmp/LIB07_S1_L001_I1_001.fastq.truncated LIB	3	1.92	1.15	0.60	2.1%	1.04
+rhesus-shiv-repair-corrupt-fastqs	195.1	basename LIB07/LIB07_S1_L001_I1_001.fastq.gz	4	1.46	1.36	0.93	2.5%	1.11
+rhesus-shiv-repair-corrupt-fastqs	200.1	wc -l	4	1.73	1.42	0.82	2.7%	1.25
+rhesus-shiv-repair-corrupt-fastqs	223.1	basename LIB07/LIB07_S1_L001_I1_001.fastq.gz	4	1.44	1.24	0.86	2.3%	1.14
+rhesus-shiv-repair-corrupt-fastqs	227.1	head -1 LIB07/repair_tmp/LIB07_S1_L001_I1_001.fastq	4	1.50	1.33	0.88	2.5%	1.20
+rhesus-shiv-repair-corrupt-fastqs	228.1	tail -4 LIB07/repair_tmp/LIB07_S1_L001_I1_001.fastq	4	1.79	1.52	0.85	2.8%	1.24
+rhesus-shiv-repair-corrupt-fastqs	228.2	head -1	4	1.51	1.26	0.84	2.4%	1.14
+rhesus-shiv-repair-corrupt-fastqs	250.1	basename LIB07/LIB07_S1_L001_I1_001.fastq.gz	4	1.57	1.21	0.77	2.3%	1.06
+rhesus-shiv-repair-corrupt-fastqs	255.1	gzip -c LIB07/repair_tmp/LIB07_S1_L001_I1_001.fastq	4	17.13	16.71	0.98	31.2%	14.25
+rhesus-shiv-repair-corrupt-fastqs	256.1	stat -c%s LIB07/LIB07_S1_L001_I1_001.fastq.gz	4	2.21	1.31	0.59	2.4%	1.16
+rhesus-shiv-repair-corrupt-fastqs	270.1	basename LIB07/LIB07_S1_L001_I1_001.fastq.gz	4	1.72	1.19	0.70	2.2%	1.12
+rhesus-shiv-repair-corrupt-fastqs	274.1	gzip -t LIB07/LIB07_S1_L001_I1_001.fastq.gz	4	2.64	1.75	0.66	3.3%	1.49
+rhesus-shiv-repair-corrupt-fastqs	284.1	wc -l	4	1.85	1.38	0.75	2.6%	1.24
+rhesus-shiv-repair-corrupt-fastqs	308.2	tr ' ' '\n'	1	0.44	0.30	0.67	0.6%	0.29
+rhesus-shiv-repair-corrupt-fastqs	308.3	sort	1	0.58	0.37	0.63	0.7%	0.31
+rhesus-shiv-repair-corrupt-fastqs	331.2	date	1	0.87	0.52	0.59	1.0%	0.50
+sandwormcheck-merge-package-list	38.1	mktemp -d '/tmp/mergepkg.{temporary}'	1	0.55	0.36	0.66	1.6%	0.30
+sandwormcheck-merge-package-list	39.1	rm -rf '/tmp/mergepkg.{temporary}'	1	0.57	0.41	0.72	1.8%	0.38
+sandwormcheck-merge-package-list	44.1	head -1 signatures/compromised-packages.txt	3	1.58	1.03	0.65	4.5%	0.85
+sandwormcheck-merge-package-list	44.2	grep -qi '^ecosystem,namespace,name,version'	3	1.84	1.32	0.72	5.8%	0.97
+sandwormcheck-merge-package-list	53.1	awk -F, -v 'other=/tmp/mergepkg.{temporary}/skipped-eco' ' N	1	1.20	0.79	0.66	3.4%	0.55
+sandwormcheck-merge-package-list	68.1	wc -l	1	0.58	0.38	0.65	1.7%	0.28
+sandwormcheck-merge-package-list	68.2	tr -d ' '	1	0.58	0.36	0.63	1.6%	0.29
+sandwormcheck-merge-package-list	69.1	sort '/tmp/mergepkg.{temporary}/skipped-eco'	1	0.47	0.48	1.02	2.1%	2.08
+sandwormcheck-merge-package-list	69.2	uniq -c	1	0.45	0.36	0.80	1.6%	0.28
+sandwormcheck-merge-package-list	69.3	awk '{printf " %s(%s)", $2, $1}'	1	1.07	0.45	0.42	1.9%	0.34
+sandwormcheck-merge-package-list	75.1	awk '{ sub(/\r$/, ""); gsub(/^[ \t]+|[ \t]+$/, "") } NF && $	2	2.91	2.06	0.71	9.0%	1.68
+sandwormcheck-merge-package-list	84.1	sort -u	1	0.88	0.72	0.82	3.1%	0.48
+sandwormcheck-merge-package-list	85.1	cp '/tmp/mergepkg.{temporary}/base' '/tmp/mergepkg.{temporar	1	0.80	0.39	0.49	1.7%	0.39
+sandwormcheck-merge-package-list	92.1	sort -u	2	1.17	0.94	0.81	4.1%	0.69
+sandwormcheck-merge-package-list	93.1	wc -l	2	0.96	0.66	0.69	2.9%	0.54
+sandwormcheck-merge-package-list	93.2	tr -d ' '	2	1.00	0.60	0.60	2.6%	0.55
+sandwormcheck-merge-package-list	94.1	comm -13 '/tmp/mergepkg.{temporary}/all' '/tmp/mergepkg.{tem	2	1.55	1.02	0.65	4.4%	0.90
+sandwormcheck-merge-package-list	94.2	wc -l	2	0.95	0.71	0.75	3.1%	0.55
+sandwormcheck-merge-package-list	94.3	tr -d ' '	2	0.95	0.61	0.64	2.6%	0.53
+sandwormcheck-merge-package-list	95.1	comm -23 '/tmp/mergepkg.{temporary}/all' '/tmp/mergepkg.{tem	2	1.71	1.05	0.61	4.6%	1.02
+sandwormcheck-merge-package-list	95.2	wc -l	2	1.02	0.77	0.75	3.3%	0.57
+sandwormcheck-merge-package-list	95.3	tr -d ' '	2	0.90	0.65	0.72	2.8%	0.54
+sandwormcheck-merge-package-list	101.1	sort -u '/tmp/mergepkg.{temporary}/all' '/tmp/mergepkg.{temp	2	2.02	1.98	0.98	8.6%	5.19
+sandwormcheck-merge-package-list	102.1	mv '/tmp/mergepkg.{temporary}/next' '/tmp/mergepkg.{temporar	2	1.55	0.74	0.48	3.2%	0.60
+sandwormcheck-merge-package-list	105.1	wc -l	1	0.54	0.34	0.64	1.5%	0.29
+sandwormcheck-merge-package-list	105.2	tr -d ' '	1	0.52	0.33	0.64	1.4%	0.27
+sandwormcheck-merge-package-list	106.1	wc -l	1	0.56	0.39	0.70	1.7%	0.28
+sandwormcheck-merge-package-list	106.2	tr -d ' '	1	0.55	0.34	0.61	1.5%	0.26
+sandwormcheck-merge-package-list	108.1	sed 's/@[^@]*$//' '/tmp/mergepkg.{temporary}/all'	1	2.97	0.71	0.24	3.1%	0.60
+sandwormcheck-merge-package-list	108.2	sort -u	1	0.76	1.00	1.32	4.4%	0.65
+sandwormcheck-merge-package-list	108.3	wc -l	1	0.60	0.34	0.56	1.5%	0.27
+sandwormcheck-merge-package-list	108.4	tr -d ' '	1	0.59	0.32	0.53	1.4%	0.27
+sandwormcheck-merge-package-list	110.1	cat '/tmp/mergepkg.{temporary}/all'	1	0.56	0.36	0.63	1.6%	0.30
+software-engineering-word-counter	25.1	wc -l	1	0.58	0.34	0.58	1.4%	0.33
+software-engineering-word-counter	26.1	wc -w	1	0.89	0.47	0.53	2.0%	0.49
+software-engineering-word-counter	27.1	wc -c	1	0.50	0.39	0.77	1.6%	0.28
+software-engineering-word-counter	41.1	cat alice_wonderland.txt	1	0.56	0.43	0.77	1.8%	0.34
+software-engineering-word-counter	42.1	tr '[:upper:]' '[:lower:]'	1	0.53	0.41	0.78	1.7%	0.38
+software-engineering-word-counter	43.1	tr -d '[:punct:]'	1	0.69	0.41	0.60	1.7%	0.41
+software-engineering-word-counter	44.1	tr ' ' '\n'	1	0.56	0.38	0.68	1.6%	0.35
+software-engineering-word-counter	45.1	grep -v '^$'	1	1.63	0.67	0.41	2.8%	0.58
+software-engineering-word-counter	46.1	sort	1	5.96	2.99	0.50	12.5%	2.05
+software-engineering-word-counter	47.1	uniq -c	1	1.11	0.76	0.69	3.2%	0.88
+software-engineering-word-counter	48.1	sort -nr	1	1.24	1.30	1.05	5.4%	0.96
+software-engineering-word-counter	51.1	wc -l	1	0.53	0.30	0.57	1.3%	0.29
+software-engineering-word-counter	62.1	head -n 20 temp_words.txt	1	0.47	0.31	0.66	1.3%	0.30
+software-engineering-word-counter	62.2	nl -w 4 -s ' | '	1	0.45	0.32	0.73	1.4%	0.29
+software-engineering-word-counter	74.1	grep -io Alice alice_wonderland.txt	8	7.38	3.53	0.48	14.8%	3.38
+software-engineering-word-counter	74.2	wc -l	8	3.75	2.48	0.66	10.4%	2.27
+software-engineering-word-counter	85.1	cat temp_words.txt	1	0.47	0.30	0.64	1.3%	0.31
+software-engineering-word-counter	89.1	head -n 10	1	0.59	0.34	0.57	1.4%	0.30
+software-engineering-word-counter	98.1	basename chapters/chapter_01.txt .txt	12	5.95	3.57	0.60	14.9%	3.19
+software-engineering-word-counter	99.1	wc -w	12	7.09	3.92	0.55	16.4%	3.62
+software-engineering-word-counter	106.1	rm -f temp_words.txt	1	0.47	0.29	0.62	1.2%	0.30
+spring-boot-spikes-generate-docs	11.1	dirname cqrs-spike/scripts/generate-docs.sh	6	2.68	1.82	0.68	1.3%	1.74
+spring-boot-spikes-generate-docs	12.1	dirname /work/cqrs-spike/scripts	6	2.72	1.77	0.65	1.2%	1.74
+spring-boot-spikes-generate-docs	37.1	mkdir -p /work/cqrs-spike/docs/getting-started	1	0.55	0.27	0.50	0.2%	0.28
+spring-boot-spikes-generate-docs	38.1	mkdir -p /work/cqrs-spike/docs/guides	1	0.50	0.27	0.54	0.2%	0.28
+spring-boot-spikes-generate-docs	39.1	mkdir -p /work/cqrs-spike/docs/architecture	1	0.61	0.27	0.45	0.2%	0.28
+spring-boot-spikes-generate-docs	40.1	mkdir -p /work/cqrs-spike/docs/troubleshooting	1	0.64	0.25	0.39	0.2%	0.29
+spring-boot-spikes-generate-docs	41.1	mkdir -p /work/cqrs-spike/docs/reference	1	0.55	0.27	0.49	0.2%	0.27
+spring-boot-spikes-generate-docs	141.1	cat	1	0.40	0.29	0.73	0.2%	0.29
+spring-boot-spikes-generate-docs	184.1	find /work/cqrs-spike/docs -name '*.md' -type f	1	0.75	0.43	0.58	0.3%	0.51
+spring-boot-spikes-generate-docs	184.2	wc -l	1	0.44	0.31	0.71	0.2%	0.32
+spring-boot-spikes-generate-docs	184.3	tr -d ' '	1	0.43	0.26	0.61	0.2%	0.31
+spring-boot-spikes-generate-docs	185.1	find /work/cqrs-spike/docs -name '*.md' -type f -exec cat '{	1	10.07	4.66	0.46	3.3%	5.80
+spring-boot-spikes-generate-docs	185.2	wc -l	1	0.61	0.35	0.56	0.2%	0.35
+spring-boot-spikes-generate-docs	185.3	tr -d ' '	1	0.47	0.28	0.58	0.2%	0.30
+spring-boot-spikes-generate-docs	186.1	find /work/cqrs-spike/docs -name '*.md' -type f -exec cat '{	1	9.75	4.70	0.48	3.3%	5.59
+spring-boot-spikes-generate-docs	186.2	wc -w	1	0.82	0.46	0.55	0.3%	0.49
+spring-boot-spikes-generate-docs	186.3	tr -d ' '	1	0.45	0.27	0.61	0.2%	0.31
+spring-boot-spikes-generate-docs	196.1	find /work/cqrs-spike/docs/getting-started -name '*.md' -typ	5	3.47	1.94	0.56	1.4%	1.88
+spring-boot-spikes-generate-docs	196.2	wc -l	5	2.30	1.49	0.65	1.0%	1.49
+spring-boot-spikes-generate-docs	196.3	tr -d ' '	5	2.26	1.43	0.64	1.0%	1.50
+spring-boot-spikes-generate-docs	217.1	dirname /work/cqrs-spike/docs/troubleshooting/vault-issues.m	134	59.34	40.45	0.68	28.4%	38.19
+spring-boot-spikes-generate-docs	221.1	realpath -m ../guides/secrets-management.md	134	60.43	42.00	0.69	29.5%	42.39
+spring-boot-spikes-generate-docs	227.1	grep -oE '\[.*\]\(([^)]+)\)' /work/cqrs-spike/docs/troublesh	32	22.43	14.45	0.64	10.1%	12.11
+spring-boot-spikes-generate-docs	227.2	grep -oE '\([^)]+\)'	32	18.92	12.92	0.68	9.1%	11.34
+spring-boot-spikes-generate-docs	227.3	tr -d '()'	32	14.50	9.93	0.69	7.0%	9.80
+spring-boot-spikes-generate-docs	228.1	find /work/cqrs-spike/docs -name '*.md' -type f	2	1.45	1.00	0.69	0.7%	1.01
+ssl-tls-verify-gen-release-notes	21.1	cat VERSION	1	0.55	0.31	0.56	3.0%	0.33
+ssl-tls-verify-gen-release-notes	21.2	tr -d '\n'	1	0.53	0.35	0.66	3.5%	0.31
+ssl-tls-verify-gen-release-notes	21.3	tr -d '\r'	1	0.62	0.28	0.46	2.8%	0.31
+ssl-tls-verify-gen-release-notes	25.1	basename /work	1	0.68	0.32	0.47	3.2%	0.28
+ssl-tls-verify-gen-release-notes	34.1	ls bin/ssl-tls-verify-v1.0.4-darwin-arm64.d.tar.gz bin/ssl-t	1	0.74	0.43	0.58	4.3%	0.35
+ssl-tls-verify-gen-release-notes	34.2	head -1	1	0.40	0.34	0.87	3.4%	0.29
+ssl-tls-verify-gen-release-notes	34.3	xargs basename	1	0.92	0.61	0.67	6.1%	0.53
+ssl-tls-verify-gen-release-notes	36.2	sed -E 's/-v1.0.4.*//'	1	0.85	0.38	0.45	3.8%	0.33
+ssl-tls-verify-gen-release-notes	48.1	ls bin/ssl-tls-verify-v1.0.4-windows-amd64.d.zip	1	0.73	0.40	0.54	3.9%	0.32
+ssl-tls-verify-gen-release-notes	49.1	ls bin/ssl-tls-verify-v1.0.4-linux-amd64.d.tar.gz	1	0.77	0.40	0.52	4.0%	0.30
+ssl-tls-verify-gen-release-notes	54.1	cat	1	0.60	0.38	0.63	3.7%	0.28
+ssl-tls-verify-gen-release-notes	71.2	awk '{print $2}'	4	4.25	1.84	0.43	18.2%	1.42
+ssl-tls-verify-gen-release-notes	77.1	cat	1	0.48	0.34	0.72	3.4%	0.29
+ssl-tls-verify-gen-release-notes	88.1	cat	1	0.46	0.35	0.75	3.4%	0.28
+ssl-tls-verify-gen-release-notes	90.1	basename bin/ssl-tls-verify-v1.0.4-windows-amd64.d.zip	1	0.51	0.34	0.66	3.3%	0.28
+ssl-tls-verify-gen-release-notes	94.1	tar -tf bin/ssl-tls-verify-v1.0.4-windows-amd64.d.zip	1	0.78	0.43	0.56	4.3%	0.42
+ssl-tls-verify-gen-release-notes	102.1	cat	1	0.52	0.36	0.70	3.6%	0.28
+ssl-tls-verify-gen-release-notes	110.1	cat	1	0.58	0.41	0.70	4.1%	0.28
+ssl-tls-verify-gen-release-notes	112.1	basename bin/ssl-tls-verify-v1.0.4-linux-amd64.d.tar.gz	1	0.57	0.36	0.62	3.5%	0.28
+ssl-tls-verify-gen-release-notes	116.1	tar -tvf bin/ssl-tls-verify-v1.0.4-linux-amd64.d.tar.gz	1	1.75	0.84	0.48	8.3%	0.95
+ssl-tls-verify-gen-release-notes	124.1	cat	1	0.53	0.36	0.68	3.6%	0.28
+ssl-tls-verify-gen-release-notes	131.1	cat	1	0.57	0.30	0.53	3.0%	0.27
+vb-shell-tools-backup	42.1	date -u +%Y%m%dT%H%MZ	1	1.12	0.75	0.66	10.3%	0.57
+vb-shell-tools-backup	50.1	mkdir -vp /work/home/backup/customer-access	1	0.66	0.36	0.54	4.9%	0.32
+vb-shell-tools-backup	55.1	tar -ca --checkpoint=250 -f /work/home/backup/customer-acces	1	3.72	2.74	0.74	37.9%	2.23
+vb-shell-tools-backup	65.1	mkdir -vp /work/home/backup-ntt/customer-access	1	0.76	0.32	0.42	4.4%	0.31
+vb-shell-tools-backup	66.1	cp -av /work/home/backup/customer-access/ssh-customers-backu	1	0.85	0.49	0.58	6.7%	0.48
+vb-shell-tools-backup	82.1	ls ssh-customers-backup_20261201T0900Z.tar.xz ssh-customers-	2	1.66	0.82	0.50	11.4%	0.74
+vb-shell-tools-backup	83.1	head -n -3	2	1.11	0.72	0.65	10.0%	0.57
+vb-shell-tools-backup	83.2	xargs '-d\n' -r -- rm -v	2	1.73	1.03	0.60	14.3%	0.85

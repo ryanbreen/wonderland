@@ -1,0 +1,921 @@
+{"line":11,"hop":1,"pass":1,"at":0.0,"ms":0.44,"command":"dirname cqrs-spike/scripts/generate-docs.sh","status":"0","out":[19,"1d9c7ba5f9a5","cqrs-spike/scripts\n"],"alone":{"ms":0.331}}
+{"line":11,"hop":2,"pass":1,"at":2.5,"command":"pwd","status":"0","out":[25,"100015ca5496","/work/cqrs-spike/scripts\n"],"alone":{}}
+{"line":12,"hop":1,"pass":1,"at":5.19,"ms":0.47,"command":"dirname /work/cqrs-spike/scripts","status":"0","out":[17,"44eac3b6895a","/work/cqrs-spike\n"],"alone":{"ms":0.333}}
+{"line":13,"hop":0,"pass":1,"at":7.34,"status":"0","$SCRIPT_DIR":"/work/cqrs-spike/scripts","$PROJECT_ROOT":"/work/cqrs-spike","$DOCS_DIR":"/work/cqrs-spike/docs"}
+{"line":239,"hop":1,"pass":1,"at":9.37,"command":"echo '=== CQRS Spike Documentation Generator ==='","status":"0","out":[43,"08e8cc0e46e7","=== CQRS Spike Documentation Generator ="],"alone":{}}
+{"line":240,"hop":1,"pass":1,"at":11.09,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":22,"hop":1,"pass":1,"at":12.54,"command":"echo -e '\\033[0;32m[INFO]\\033[0m Creating documentation directory structure...'","status":"0","out":[64,"8770e364bd46","\u001b[0;32m[INFO]\u001b[0m Creating documentation"],"alone":{}}
+{"line":37,"hop":1,"pass":1,"at":14.06,"ms":0.29,"command":"mkdir -p /work/cqrs-spike/docs/getting-started","status":"0","alone":{"ms":0.274}}
+{"line":38,"hop":1,"pass":1,"at":16.2,"ms":0.56,"command":"mkdir -p /work/cqrs-spike/docs/guides","status":"0","alone":{"ms":0.271}}
+{"line":39,"hop":1,"pass":1,"at":18.48,"ms":0.48,"command":"mkdir -p /work/cqrs-spike/docs/architecture","status":"0","alone":{"ms":0.272}}
+{"line":40,"hop":1,"pass":1,"at":20.86,"ms":0.39,"command":"mkdir -p /work/cqrs-spike/docs/troubleshooting","status":"0","alone":{"ms":0.251}}
+{"line":41,"hop":1,"pass":1,"at":22.96,"ms":0.52,"command":"mkdir -p /work/cqrs-spike/docs/reference","status":"0","alone":{"ms":0.271}}
+{"line":41,"hop":0,"pass":1,"at":24.86,"status":"0","/work/cqrs-spike/docs/getting-started":[10,"2ebea98ca54e","(a folder)"],"/work/cqrs-spike/docs/guides":[10,"2ebea98ca54e","(a folder)"],"/work/cqrs-spike/docs/architecture":[10,"2ebea98ca54e","(a folder)"],"/work/cqrs-spike/docs/troubleshooting":[10,"2ebea98ca54e","(a folder)"],"/work/cqrs-spike/docs/reference":[10,"2ebea98ca54e","(a folder)"]}
+{"line":22,"hop":1,"pass":2,"at":26.23,"command":"echo -e '\\033[0;32m[INFO]\\033[0m Directory structure created'","status":"0","out":[46,"2ffe8fd381d4","\u001b[0;32m[INFO]\u001b[0m Directory structure cr"],"alone":{}}
+{"line":11,"hop":1,"pass":2,"at":29.61,"ms":0.4,"command":"dirname cqrs-spike/scripts/generate-docs.sh","status":"0","out":[19,"1d9c7ba5f9a5","cqrs-spike/scripts\n"],"alone":{"ms":0.298}}
+{"line":11,"hop":2,"pass":2,"at":32.24,"command":"pwd","status":"0","out":[25,"100015ca5496","/work/cqrs-spike/scripts\n"],"alone":{}}
+{"line":12,"hop":1,"pass":2,"at":34.17,"ms":0.47,"command":"dirname /work/cqrs-spike/scripts","status":"0","out":[17,"44eac3b6895a","/work/cqrs-spike\n"],"alone":{"ms":0.289}}
+{"line":13,"hop":0,"pass":2,"at":36.09,"status":"0","$SCRIPT_DIR":"/work/cqrs-spike/scripts","$PROJECT_ROOT":"/work/cqrs-spike","$DOCS_DIR":"/work/cqrs-spike/docs"}
+{"line":239,"hop":1,"pass":2,"at":37.63,"command":"echo '=== CQRS Spike Documentation Generator ==='","status":"0","out":[43,"08e8cc0e46e7","=== CQRS Spike Documentation Generator ="],"alone":{}}
+{"line":240,"hop":1,"pass":2,"at":39.27,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":22,"hop":1,"pass":3,"at":41.17,"command":"echo -e '\\033[0;32m[INFO]\\033[0m Checking documentation completeness...'","status":"0","out":[57,"7fb7d4b8be86","\u001b[0;32m[INFO]\u001b[0m Checking documentation"],"alone":{}}
+{"line":65,"hop":0,"pass":1,"at":42.53,"status":"0","$file":"verification.md","$missing":"0"}
+{"line":81,"hop":0,"pass":1,"at":43.65,"status":"0","$file":"debugging.md","$missing":"0"}
+{"line":96,"hop":0,"pass":1,"at":44.88,"status":"0","$file":"security.md","$missing":"0"}
+{"line":111,"hop":0,"pass":1,"at":45.74,"status":"0","$file":"docker-issues.md","$missing":"0"}
+{"line":126,"hop":0,"pass":1,"at":46.87,"status":"0","$file":"scripts.md","$missing":"0"}
+{"line":22,"hop":1,"pass":4,"at":48.23,"command":"echo -e '\\033[0;32m[INFO]\\033[0m All documentation files present!'","status":"0","out":[51,"3143b108099e","\u001b[0;32m[INFO]\u001b[0m All documentation file"],"alone":{}}
+{"line":11,"hop":1,"pass":3,"at":50.9,"ms":0.5,"command":"dirname cqrs-spike/scripts/generate-docs.sh","status":"0","out":[19,"1d9c7ba5f9a5","cqrs-spike/scripts\n"],"alone":{"ms":0.276}}
+{"line":11,"hop":2,"pass":3,"at":53.48,"command":"pwd","status":"0","out":[25,"100015ca5496","/work/cqrs-spike/scripts\n"],"alone":{}}
+{"line":12,"hop":1,"pass":3,"at":55.53,"ms":0.45,"command":"dirname /work/cqrs-spike/scripts","status":"0","out":[17,"44eac3b6895a","/work/cqrs-spike\n"],"alone":{"ms":0.283}}
+{"line":13,"hop":0,"pass":3,"at":57.28,"status":"0","$SCRIPT_DIR":"/work/cqrs-spike/scripts","$PROJECT_ROOT":"/work/cqrs-spike","$DOCS_DIR":"/work/cqrs-spike/docs"}
+{"line":239,"hop":1,"pass":3,"at":59.28,"command":"echo '=== CQRS Spike Documentation Generator ==='","status":"0","out":[43,"08e8cc0e46e7","=== CQRS Spike Documentation Generator ="],"alone":{}}
+{"line":240,"hop":1,"pass":3,"at":61.04,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":22,"hop":1,"pass":5,"at":62.69,"command":"echo -e '\\033[0;32m[INFO]\\033[0m Generating table of contents...'","status":"0","out":[50,"1ec6dcfe4694","\u001b[0;32m[INFO]\u001b[0m Generating table of co"],"alone":{}}
+{"line":141,"hop":1,"pass":1,"at":64.54,"ms":0.4,"command":"cat","status":"0","out":[1142,"5504d15ba88d","# Documentation Table of Contents\n\n## Ge"],"alone":{"ms":0.294}}
+{"line":174,"hop":0,"pass":1,"at":66.14,"status":"0","/work/cqrs-spike/docs/TOC.md":[1142,"5504d15ba88d","# Documentation Table of Contents\n\n## Ge"]}
+{"line":22,"hop":1,"pass":6,"at":68.03,"command":"echo -e '\\033[0;32m[INFO]\\033[0m Table of contents generated at docs/TOC.md'","status":"0","out":[61,"0abe428ed576","\u001b[0;32m[INFO]\u001b[0m Table of contents gene"],"alone":{}}
+{"line":11,"hop":1,"pass":4,"at":70.94,"ms":0.39,"command":"dirname cqrs-spike/scripts/generate-docs.sh","status":"0","out":[19,"1d9c7ba5f9a5","cqrs-spike/scripts\n"],"alone":{"ms":0.26}}
+{"line":11,"hop":2,"pass":4,"at":73.24,"command":"pwd","status":"0","out":[25,"100015ca5496","/work/cqrs-spike/scripts\n"],"alone":{}}
+{"line":12,"hop":1,"pass":4,"at":75.93,"ms":0.49,"command":"dirname /work/cqrs-spike/scripts","status":"0","out":[17,"44eac3b6895a","/work/cqrs-spike\n"],"alone":{"ms":0.269}}
+{"line":13,"hop":0,"pass":4,"at":77.91,"status":"0","$SCRIPT_DIR":"/work/cqrs-spike/scripts","$PROJECT_ROOT":"/work/cqrs-spike","$DOCS_DIR":"/work/cqrs-spike/docs"}
+{"line":239,"hop":1,"pass":4,"at":79.75,"command":"echo '=== CQRS Spike Documentation Generator ==='","status":"0","out":[43,"08e8cc0e46e7","=== CQRS Spike Documentation Generator ="],"alone":{}}
+{"line":240,"hop":1,"pass":4,"at":81.41,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":181,"hop":1,"pass":1,"at":83.31,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":182,"hop":1,"pass":1,"at":84.93,"command":"echo '=== Documentation Statistics ==='","status":"0","out":[33,"f6d0c005dd28","=== Documentation Statistics ===\n"],"alone":{}}
+{"line":184,"hop":2,"pass":1,"at":87.47,"ms":1.77,"command":"wc -l","status":"0","in":[1161,"3f60febc86f6","/work/cqrs-spike/docs/troubleshooting/va"],"out":[3,"076320a2a082","23\n"],"alone":{"ms":0.311}}
+{"line":184,"hop":3,"pass":1,"at":87.57,"ms":2.46,"command":"tr -d ' '","status":"0","in":[3,"076320a2a082","23\n"],"out":[3,"076320a2a082","23\n"],"alone":{"ms":0.264}}
+{"line":184,"hop":1,"pass":1,"at":87.86,"ms":0.51,"command":"find /work/cqrs-spike/docs -name '*.md' -type f","status":"0","out":[1161,"3f60febc86f6","/work/cqrs-spike/docs/troubleshooting/va"],"alone":{"ms":0.434}}
+{"line":184,"hop":0,"pass":1,"at":91.71,"status":"0","$total_files":"23"}
+{"line":185,"hop":3,"pass":1,"at":94.24,"ms":10.09,"command":"tr -d ' '","status":"0","in":[5,"fb2a9dc00042","7826\n"],"out":[5,"fb2a9dc00042","7826\n"],"alone":{"ms":0.276}}
+{"line":185,"hop":2,"pass":1,"at":95.03,"ms":8.36,"command":"wc -l","status":"0","in":[164012,"f6fdf5edf986","# Vault Troubleshooting\n\nThis guide cove"],"out":[5,"fb2a9dc00042","7826\n"],"alone":{"ms":0.346}}
+{"line":185,"hop":1,"pass":1,"at":95.07,"ms":7.22,"command":"find /work/cqrs-spike/docs -name '*.md' -type f -exec cat '{}' ';'","status":"0","out":[164012,"f6fdf5edf986","# Vault Troubleshooting\n\nThis guide cove"],"alone":{"ms":4.662}}
+{"line":185,"hop":0,"pass":1,"at":106.16,"status":"0","$total_lines":"7826"}
+{"line":186,"hop":1,"pass":1,"at":108.97,"ms":6.99,"command":"find /work/cqrs-spike/docs -name '*.md' -type f -exec cat '{}' ';'","status":"0","out":[164012,"f6fdf5edf986","# Vault Troubleshooting\n\nThis guide cove"],"alone":{"ms":4.702}}
+{"line":186,"hop":3,"pass":1,"at":109.04,"ms":8.75,"command":"tr -d ' '","status":"0","in":[6,"580dce597f20","19813\n"],"out":[6,"580dce597f20","19813\n"],"alone":{"ms":0.272}}
+{"line":186,"hop":2,"pass":1,"at":109.89,"ms":6.95,"command":"wc -w","status":"0","in":[164012,"f6fdf5edf986","# Vault Troubleshooting\n\nThis guide cove"],"out":[6,"580dce597f20","19813\n"],"alone":{"ms":0.456}}
+{"line":186,"hop":0,"pass":1,"at":119.34,"status":"0","$total_words":"19813"}
+{"line":188,"hop":1,"pass":1,"at":120.74,"command":"echo 'Total Markdown files: 23'","status":"0","out":[25,"1ff64eea4a3a","Total Markdown files: 23\n"],"alone":{}}
+{"line":189,"hop":1,"pass":1,"at":122.58,"command":"echo 'Total lines: 7826'","status":"0","out":[18,"ed7bee870696","Total lines: 7826\n"],"alone":{}}
+{"line":190,"hop":1,"pass":1,"at":124.68,"command":"echo 'Total words: 19813'","status":"0","out":[19,"837ceda7d226","Total words: 19813\n"],"alone":{}}
+{"line":191,"hop":1,"pass":1,"at":126.63,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":193,"hop":1,"pass":1,"at":128.38,"command":"echo 'Files by directory:'","status":"0","out":[20,"848e5d98adf0","Files by directory:\n"],"alone":{}}
+{"line":194,"hop":0,"pass":1,"at":129.62,"status":"0","$dir":"getting-started"}
+{"line":196,"hop":1,"pass":1,"at":132.78,"ms":1.01,"command":"find /work/cqrs-spike/docs/getting-started -name '*.md' -type f","status":"0","out":[220,"b880ccac95f4","/work/cqrs-spike/docs/getting-started/ve"],"alone":{"ms":0.36}}
+{"line":196,"hop":3,"pass":1,"at":133.9,"ms":2.16,"command":"tr -d ' '","status":"0","in":[2,"7de1555df0c2","4\n"],"out":[2,"7de1555df0c2","4\n"],"alone":{"ms":0.291}}
+{"line":196,"hop":2,"pass":1,"at":134.64,"ms":0.42,"command":"wc -l","status":"0","in":[220,"b880ccac95f4","/work/cqrs-spike/docs/getting-started/ve"],"out":[2,"7de1555df0c2","4\n"],"alone":{"ms":0.288}}
+{"line":196,"hop":0,"pass":1,"at":137.63,"status":"0","$count":"4"}
+{"line":197,"hop":1,"pass":1,"at":139.0,"command":"echo '  getting-started/: 4 files'","status":"0","out":[28,"4bbdff433bfb","  getting-started/: 4 files\n"],"alone":{}}
+{"line":194,"hop":0,"pass":2,"at":139.94,"status":"0","$dir":"guides"}
+{"line":196,"hop":1,"pass":2,"at":142.23,"ms":0.53,"command":"find /work/cqrs-spike/docs/guides -name '*.md' -type f","status":"0","out":[237,"472548ac32ac","/work/cqrs-spike/docs/guides/seeding-dat"],"alone":{"ms":0.373}}
+{"line":196,"hop":2,"pass":2,"at":142.36,"ms":1.22,"command":"wc -l","status":"0","in":[237,"472548ac32ac","/work/cqrs-spike/docs/guides/seeding-dat"],"out":[2,"f0b5c2c2211c","5\n"],"alone":{"ms":0.267}}
+{"line":196,"hop":3,"pass":2,"at":143.04,"ms":1.39,"command":"tr -d ' '","status":"0","in":[2,"f0b5c2c2211c","5\n"],"out":[2,"f0b5c2c2211c","5\n"],"alone":{"ms":0.248}}
+{"line":196,"hop":0,"pass":2,"at":145.6,"status":"0","$count":"5"}
+{"line":197,"hop":1,"pass":2,"at":146.99,"command":"echo '  guides/: 5 files'","status":"0","out":[19,"aa34450305b0","  guides/: 5 files\n"],"alone":{}}
+{"line":194,"hop":0,"pass":3,"at":148.26,"status":"0","$dir":"architecture"}
+{"line":196,"hop":1,"pass":3,"at":151.5,"ms":0.47,"command":"find /work/cqrs-spike/docs/architecture -name '*.md' -type f","status":"0","out":[260,"012f0b4a0bbd","/work/cqrs-spike/docs/architecture/secur"],"alone":{"ms":0.421}}
+{"line":196,"hop":3,"pass":3,"at":151.58,"ms":2.76,"command":"tr -d ' '","status":"0","in":[2,"f0b5c2c2211c","5\n"],"out":[2,"f0b5c2c2211c","5\n"],"alone":{"ms":0.309}}
+{"line":196,"hop":2,"pass":3,"at":152.87,"ms":0.4,"command":"wc -l","status":"0","in":[260,"012f0b4a0bbd","/work/cqrs-spike/docs/architecture/secur"],"out":[2,"f0b5c2c2211c","5\n"],"alone":{"ms":0.254}}
+{"line":196,"hop":0,"pass":3,"at":156.31,"status":"0","$count":"5"}
+{"line":197,"hop":1,"pass":3,"at":158.05,"command":"echo '  architecture/: 5 files'","status":"0","out":[25,"a9066652a5de","  architecture/: 5 files\n"],"alone":{}}
+{"line":194,"hop":0,"pass":4,"at":159.23,"status":"0","$dir":"troubleshooting"}
+{"line":196,"hop":1,"pass":4,"at":162.02,"ms":1.36,"command":"find /work/cqrs-spike/docs/troubleshooting -name '*.md' -type f","status":"0","out":[221,"14f9199d904b","/work/cqrs-spike/docs/troubleshooting/va"],"alone":{"ms":0.388}}
+{"line":196,"hop":2,"pass":4,"at":162.02,"ms":2.06,"command":"wc -l","status":"0","in":[221,"14f9199d904b","/work/cqrs-spike/docs/troubleshooting/va"],"out":[2,"7de1555df0c2","4\n"],"alone":{"ms":0.352}}
+{"line":196,"hop":3,"pass":4,"at":162.56,"ms":2.46,"command":"tr -d ' '","status":"0","in":[2,"7de1555df0c2","4\n"],"out":[2,"7de1555df0c2","4\n"],"alone":{"ms":0.302}}
+{"line":196,"hop":0,"pass":4,"at":167.02,"status":"0","$count":"4"}
+{"line":197,"hop":1,"pass":4,"at":168.74,"command":"echo '  troubleshooting/: 4 files'","status":"0","out":[28,"6e00cb9b9027","  troubleshooting/: 4 files\n"],"alone":{}}
+{"line":194,"hop":0,"pass":5,"at":169.68,"status":"0","$dir":"reference"}
+{"line":196,"hop":1,"pass":5,"at":171.16,"ms":1.15,"command":"find /work/cqrs-spike/docs/reference -name '*.md' -type f","status":"0","out":[194,"3dc326bfec3b","/work/cqrs-spike/docs/reference/scripts."],"alone":{"ms":0.395}}
+{"line":196,"hop":2,"pass":5,"at":172.06,"ms":0.99,"command":"wc -l","status":"0","in":[194,"3dc326bfec3b","/work/cqrs-spike/docs/reference/scripts."],"out":[2,"7de1555df0c2","4\n"],"alone":{"ms":0.326}}
+{"line":196,"hop":3,"pass":5,"at":172.2,"ms":1.74,"command":"tr -d ' '","status":"0","in":[2,"7de1555df0c2","4\n"],"out":[2,"7de1555df0c2","4\n"],"alone":{"ms":0.285}}
+{"line":196,"hop":0,"pass":5,"at":175.78,"status":"0","$count":"4"}
+{"line":197,"hop":1,"pass":5,"at":177.2,"command":"echo '  reference/: 4 files'","status":"0","out":[22,"2173abfe9f17","  reference/: 4 files\n"],"alone":{}}
+{"line":11,"hop":1,"pass":5,"at":180.47,"ms":0.39,"command":"dirname cqrs-spike/scripts/generate-docs.sh","status":"0","out":[19,"1d9c7ba5f9a5","cqrs-spike/scripts\n"],"alone":{"ms":0.322}}
+{"line":11,"hop":2,"pass":5,"at":182.46,"command":"pwd","status":"0","out":[25,"100015ca5496","/work/cqrs-spike/scripts\n"],"alone":{}}
+{"line":12,"hop":1,"pass":5,"at":184.71,"ms":0.38,"command":"dirname /work/cqrs-spike/scripts","status":"0","out":[17,"44eac3b6895a","/work/cqrs-spike\n"],"alone":{"ms":0.241}}
+{"line":13,"hop":0,"pass":5,"at":186.43,"status":"0","$SCRIPT_DIR":"/work/cqrs-spike/scripts","$PROJECT_ROOT":"/work/cqrs-spike","$DOCS_DIR":"/work/cqrs-spike/docs"}
+{"line":239,"hop":1,"pass":5,"at":188.03,"command":"echo '=== CQRS Spike Documentation Generator ==='","status":"0","out":[43,"08e8cc0e46e7","=== CQRS Spike Documentation Generator ="],"alone":{}}
+{"line":240,"hop":1,"pass":5,"at":189.61,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":22,"hop":1,"pass":7,"at":191.14,"command":"echo -e '\\033[0;32m[INFO]\\033[0m Validating internal links...'","status":"0","out":[47,"a32e034bb7cc","\u001b[0;32m[INFO]\u001b[0m Validating internal li"],"alone":{}}
+{"line":228,"hop":1,"pass":1,"at":193.1,"ms":0.49,"command":"find /work/cqrs-spike/docs -name '*.md' -type f","status":"0","out":[1161,"3f60febc86f6","/work/cqrs-spike/docs/troubleshooting/va"],"alone":{"ms":0.441}}
+{"line":208,"hop":0,"pass":1,"at":194.23,"status":"0","$file":"/work/cqrs-spike/docs/troubleshooting/vault-issues.md"}
+{"line":227,"hop":3,"pass":1,"at":197.77,"ms":3.44,"command":"tr -d '()'","status":"0","in":[106,"53032c68e80b","(../guides/secrets-management.md)\n(../ar"],"out":[98,"277ee16feda6","../guides/secrets-management.md\n../archi"],"alone":{"ms":0.312}}
+{"line":227,"hop":2,"pass":1,"at":198.24,"ms":2.05,"command":"grep -oE '\\([^)]+\\)'","status":"0","in":[186,"b6b315fadb43","[Secrets Management Guide](../guides/sec"],"out":[106,"53032c68e80b","(../guides/secrets-management.md)\n(../ar"],"alone":{"ms":0.356}}
+{"line":227,"hop":1,"pass":1,"at":198.41,"ms":1.17,"command":"grep -oE '\\[.*\\]\\(([^)]+)\\)' /work/cqrs-spike/docs/troubleshooting/vault-issues.md","status":"0","out":[186,"b6b315fadb43","[Secrets Management Guide](../guides/sec"],"alone":{"ms":0.432}}
+{"line":210,"hop":0,"pass":1,"at":201.89,"status":"0","$link":"../guides/secrets-management.md"}
+{"line":217,"hop":1,"pass":1,"at":203.88,"ms":0.32,"command":"dirname /work/cqrs-spike/docs/troubleshooting/vault-issues.md","status":"0","out":[38,"52c7761e9542","/work/cqrs-spike/docs/troubleshooting\n"],"alone":{"ms":0.292}}
+{"line":218,"hop":0,"pass":1,"at":205.36,"status":"0","$dir":"/work/cqrs-spike/docs/troubleshooting","$target":"/work/cqrs-spike/docs/troubleshooting/../guides/secrets-management.md"}
+{"line":221,"hop":1,"pass":1,"at":207.29,"ms":0.31,"command":"realpath -m ../guides/secrets-management.md","status":"0","out":[51,"f3d816bf99ac","/work/cqrs-spike/docs/guides/secrets-man"],"alone":{"ms":0.323}}
+{"line":221,"hop":0,"pass":1,"at":208.9,"status":"0","$target":"/work/cqrs-spike/docs/guides/secrets-management.md"}
+{"line":210,"hop":0,"pass":2,"at":210.07,"status":"0","$link":"../architecture/security.md"}
+{"line":217,"hop":1,"pass":2,"at":211.94,"ms":0.45,"command":"dirname /work/cqrs-spike/docs/troubleshooting/vault-issues.md","status":"0","out":[38,"52c7761e9542","/work/cqrs-spike/docs/troubleshooting\n"],"alone":{"ms":0.335}}
+{"line":218,"hop":0,"pass":2,"at":213.87,"status":"0","$dir":"/work/cqrs-spike/docs/troubleshooting","$target":"/work/cqrs-spike/docs/troubleshooting/../architecture/security.md"}
+{"line":221,"hop":1,"pass":2,"at":215.89,"ms":0.51,"command":"realpath -m ../architecture/security.md","status":"0","out":[47,"758a8211dcb2","/work/cqrs-spike/docs/architecture/secur"],"alone":{"ms":0.285}}
+{"line":221,"hop":0,"pass":2,"at":217.91,"status":"0","$target":"/work/cqrs-spike/docs/architecture/security.md"}
+{"line":210,"hop":0,"pass":3,"at":218.98,"status":"0","$link":"../../VAULT_SETUP.md"}
+{"line":217,"hop":1,"pass":3,"at":220.89,"ms":0.45,"command":"dirname /work/cqrs-spike/docs/troubleshooting/vault-issues.md","status":"0","out":[38,"52c7761e9542","/work/cqrs-spike/docs/troubleshooting\n"],"alone":{"ms":0.284}}
+{"line":218,"hop":0,"pass":3,"at":222.6,"status":"0","$dir":"/work/cqrs-spike/docs/troubleshooting","$target":"/work/cqrs-spike/docs/troubleshooting/../../VAULT_SETUP.md"}
+{"line":221,"hop":1,"pass":3,"at":224.46,"ms":0.5,"command":"realpath -m ../../VAULT_SETUP.md","status":"0","out":[32,"45059846af2b","/work/cqrs-spike/VAULT_SETUP.md\n"],"alone":{"ms":0.286}}
+{"line":221,"hop":0,"pass":3,"at":226.11,"status":"0","$target":"/work/cqrs-spike/VAULT_SETUP.md"}
+{"line":210,"hop":0,"pass":4,"at":226.98,"status":"0","$link":"common-issues.md"}
+{"line":217,"hop":1,"pass":4,"at":228.97,"ms":0.48,"command":"dirname /work/cqrs-spike/docs/troubleshooting/vault-issues.md","status":"0","out":[38,"52c7761e9542","/work/cqrs-spike/docs/troubleshooting\n"],"alone":{"ms":0.269}}
+{"line":218,"hop":0,"pass":4,"at":230.97,"status":"0","$dir":"/work/cqrs-spike/docs/troubleshooting","$target":"/work/cqrs-spike/docs/troubleshooting/common-issues.md"}
+{"line":221,"hop":1,"pass":4,"at":232.79,"ms":0.34,"command":"realpath -m common-issues.md","status":"0","out":[55,"5039d9046764","/work/cqrs-spike/docs/troubleshooting/co"],"alone":{"ms":0.368}}
+{"line":221,"hop":0,"pass":4,"at":234.52,"status":"0","$target":"/work/cqrs-spike/docs/troubleshooting/common-issues.md"}
+{"line":208,"hop":0,"pass":2,"at":235.4,"status":"0","$file":"/work/cqrs-spike/docs/troubleshooting/docker-issues.md"}
+{"line":227,"hop":1,"pass":2,"at":237.68,"ms":0.64,"command":"grep -oE '\\[.*\\]\\(([^)]+)\\)' /work/cqrs-spike/docs/troubleshooting/docker-issues.md","status":"0","out":[199,"f03e2b06c29d","[Infrastructure Components](../architect"],"alone":{"ms":0.434}}
+{"line":227,"hop":3,"pass":2,"at":238.91,"ms":1.68,"command":"tr -d '()'","status":"0","in":[125,"0ce3d3f9e283","(../architecture/infrastructure-componen"],"out":[117,"850cef3afe0d","../architecture/infrastructure-component"],"alone":{"ms":0.32}}
+{"line":227,"hop":2,"pass":2,"at":239.29,"ms":0.48,"command":"grep -oE '\\([^)]+\\)'","status":"0","in":[199,"f03e2b06c29d","[Infrastructure Components](../architect"],"out":[125,"0ce3d3f9e283","(../architecture/infrastructure-componen"],"alone":{"ms":0.4}}
+{"line":210,"hop":0,"pass":5,"at":241.64,"status":"0","$link":"../architecture/infrastructure-components.md"}
+{"line":217,"hop":1,"pass":5,"at":243.86,"ms":0.49,"command":"dirname /work/cqrs-spike/docs/troubleshooting/docker-issues.md","status":"0","out":[38,"52c7761e9542","/work/cqrs-spike/docs/troubleshooting\n"],"alone":{"ms":0.302}}
+{"line":218,"hop":0,"pass":5,"at":245.63,"status":"0","$dir":"/work/cqrs-spike/docs/troubleshooting","$target":"/work/cqrs-spike/docs/troubleshooting/../architecture/infrastructure-components.md"}
+{"line":221,"hop":1,"pass":5,"at":247.48,"ms":0.57,"command":"realpath -m ../architecture/infrastructure-components.md","status":"0","out":[64,"cc7db249a7fa","/work/cqrs-spike/docs/architecture/infra"],"alone":{"ms":0.297}}
+{"line":221,"hop":0,"pass":5,"at":249.48,"status":"0","$target":"/work/cqrs-spike/docs/architecture/infrastructure-components.md"}
+{"line":210,"hop":0,"pass":6,"at":250.5,"status":"0","$link":"../architecture/networking.md"}
+{"line":217,"hop":1,"pass":6,"at":252.18,"ms":0.34,"command":"dirname /work/cqrs-spike/docs/troubleshooting/docker-issues.md","status":"0","out":[38,"52c7761e9542","/work/cqrs-spike/docs/troubleshooting\n"],"alone":{"ms":0.265}}
+{"line":218,"hop":0,"pass":6,"at":254.05,"status":"0","$dir":"/work/cqrs-spike/docs/troubleshooting","$target":"/work/cqrs-spike/docs/troubleshooting/../architecture/networking.md"}
+{"line":221,"hop":1,"pass":6,"at":255.95,"ms":0.45,"command":"realpath -m ../architecture/networking.md","status":"0","out":[49,"b7b9bccda238","/work/cqrs-spike/docs/architecture/netwo"],"alone":{"ms":0.291}}
+{"line":221,"hop":0,"pass":6,"at":257.99,"status":"0","$target":"/work/cqrs-spike/docs/architecture/networking.md"}
+{"line":210,"hop":0,"pass":7,"at":259.26,"status":"0","$link":"common-issues.md"}
+{"line":217,"hop":1,"pass":7,"at":261.32,"ms":0.52,"command":"dirname /work/cqrs-spike/docs/troubleshooting/docker-issues.md","status":"0","out":[38,"52c7761e9542","/work/cqrs-spike/docs/troubleshooting\n"],"alone":{"ms":0.302}}
+{"line":218,"hop":0,"pass":7,"at":263.31,"status":"0","$dir":"/work/cqrs-spike/docs/troubleshooting","$target":"/work/cqrs-spike/docs/troubleshooting/common-issues.md"}
+{"line":221,"hop":1,"pass":7,"at":265.26,"ms":0.47,"command":"realpath -m common-issues.md","status":"0","out":[55,"5039d9046764","/work/cqrs-spike/docs/troubleshooting/co"],"alone":{"ms":0.283}}
+{"line":221,"hop":0,"pass":7,"at":267.53,"status":"0","$target":"/work/cqrs-spike/docs/troubleshooting/common-issues.md"}
+{"line":210,"hop":0,"pass":8,"at":268.93,"status":"0","$link":"../../docker-compose.yml"}
+{"line":217,"hop":1,"pass":8,"at":270.86,"ms":0.29,"command":"dirname /work/cqrs-spike/docs/troubleshooting/docker-issues.md","status":"0","out":[38,"52c7761e9542","/work/cqrs-spike/docs/troubleshooting\n"],"alone":{"ms":0.293}}
+{"line":218,"hop":0,"pass":8,"at":272.96,"status":"0","$dir":"/work/cqrs-spike/docs/troubleshooting","$target":"/work/cqrs-spike/docs/troubleshooting/../../docker-compose.yml"}
+{"line":221,"hop":1,"pass":8,"at":274.86,"ms":0.54,"command":"realpath -m ../../docker-compose.yml","status":"0","out":[36,"c122ea3710e2","/work/cqrs-spike/docker-compose.yml\n"],"alone":{"ms":0.298}}
+{"line":221,"hop":0,"pass":8,"at":276.61,"status":"0","$target":"/work/cqrs-spike/docker-compose.yml"}
+{"line":208,"hop":0,"pass":3,"at":277.68,"status":"0","$file":"/work/cqrs-spike/docs/troubleshooting/database-issues.md"}
+{"line":227,"hop":1,"pass":3,"at":281.26,"ms":0.57,"command":"grep -oE '\\[.*\\]\\(([^)]+)\\)' /work/cqrs-spike/docs/troubleshooting/database-issues.md","status":"0","out":[197,"593cb072f7ef","[Database Operations Guide](../guides/da"],"alone":{"ms":0.526}}
+{"line":227,"hop":2,"pass":3,"at":281.28,"ms":0.96,"command":"grep -oE '\\([^)]+\\)'","status":"0","in":[197,"593cb072f7ef","[Database Operations Guide](../guides/da"],"out":[112,"316fd4228a2a","(../guides/database-operations.md)\n(../g"],"alone":{"ms":0.433}}
+{"line":227,"hop":3,"pass":3,"at":282.37,"ms":0.46,"command":"tr -d '()'","status":"0","in":[112,"316fd4228a2a","(../guides/database-operations.md)\n(../g"],"out":[104,"58c54f1fc394","../guides/database-operations.md\n../guid"],"alone":{"ms":0.311}}
+{"line":210,"hop":0,"pass":9,"at":283.49,"status":"0","$link":"../guides/database-operations.md"}
+{"line":217,"hop":1,"pass":9,"at":284.91,"ms":0.46,"command":"dirname /work/cqrs-spike/docs/troubleshooting/database-issues.md","status":"0","out":[38,"52c7761e9542","/work/cqrs-spike/docs/troubleshooting\n"],"alone":{"ms":0.441}}
+{"line":218,"hop":0,"pass":9,"at":286.92,"status":"0","$dir":"/work/cqrs-spike/docs/troubleshooting","$target":"/work/cqrs-spike/docs/troubleshooting/../guides/database-operations.md"}
+{"line":221,"hop":1,"pass":9,"at":288.68,"ms":0.45,"command":"realpath -m ../guides/database-operations.md","status":"0","out":[52,"684ac1c99f9c","/work/cqrs-spike/docs/guides/database-op"],"alone":{"ms":0.336}}
+{"line":221,"hop":0,"pass":9,"at":290.57,"status":"0","$target":"/work/cqrs-spike/docs/guides/database-operations.md"}
+{"line":210,"hop":0,"pass":10,"at":291.95,"status":"0","$link":"../guides/seeding-data.md"}
+{"line":217,"hop":1,"pass":10,"at":293.85,"ms":0.37,"command":"dirname /work/cqrs-spike/docs/troubleshooting/database-issues.md","status":"0","out":[38,"52c7761e9542","/work/cqrs-spike/docs/troubleshooting\n"],"alone":{"ms":0.332}}
+{"line":218,"hop":0,"pass":10,"at":295.35,"status":"0","$dir":"/work/cqrs-spike/docs/troubleshooting","$target":"/work/cqrs-spike/docs/troubleshooting/../guides/seeding-data.md"}
+{"line":221,"hop":1,"pass":10,"at":297.43,"ms":0.55,"command":"realpath -m ../guides/seeding-data.md","status":"0","out":[45,"99ac1d755f9f","/work/cqrs-spike/docs/guides/seeding-dat"],"alone":{"ms":0.325}}
+{"line":221,"hop":0,"pass":10,"at":299.61,"status":"0","$target":"/work/cqrs-spike/docs/guides/seeding-data.md"}
+{"line":210,"hop":0,"pass":11,"at":300.62,"status":"0","$link":"../architecture/overview.md"}
+{"line":217,"hop":1,"pass":11,"at":302.4,"ms":0.47,"command":"dirname /work/cqrs-spike/docs/troubleshooting/database-issues.md","status":"0","out":[38,"52c7761e9542","/work/cqrs-spike/docs/troubleshooting\n"],"alone":{"ms":0.291}}
+{"line":218,"hop":0,"pass":11,"at":304.38,"status":"0","$dir":"/work/cqrs-spike/docs/troubleshooting","$target":"/work/cqrs-spike/docs/troubleshooting/../architecture/overview.md"}
+{"line":221,"hop":1,"pass":11,"at":306.3,"ms":0.45,"command":"realpath -m ../architecture/overview.md","status":"0","out":[47,"28d61af313bc","/work/cqrs-spike/docs/architecture/overv"],"alone":{"ms":0.334}}
+{"line":221,"hop":0,"pass":11,"at":308.05,"status":"0","$target":"/work/cqrs-spike/docs/architecture/overview.md"}
+{"line":210,"hop":0,"pass":12,"at":308.81,"status":"0","$link":"common-issues.md"}
+{"line":217,"hop":1,"pass":12,"at":310.69,"ms":0.39,"command":"dirname /work/cqrs-spike/docs/troubleshooting/database-issues.md","status":"0","out":[38,"52c7761e9542","/work/cqrs-spike/docs/troubleshooting\n"],"alone":{"ms":0.303}}
+{"line":218,"hop":0,"pass":12,"at":312.77,"status":"0","$dir":"/work/cqrs-spike/docs/troubleshooting","$target":"/work/cqrs-spike/docs/troubleshooting/common-issues.md"}
+{"line":221,"hop":1,"pass":12,"at":314.57,"ms":0.52,"command":"realpath -m common-issues.md","status":"0","out":[55,"5039d9046764","/work/cqrs-spike/docs/troubleshooting/co"],"alone":{"ms":0.302}}
+{"line":221,"hop":0,"pass":12,"at":316.71,"status":"0","$target":"/work/cqrs-spike/docs/troubleshooting/common-issues.md"}
+{"line":208,"hop":0,"pass":4,"at":317.57,"status":"0","$file":"/work/cqrs-spike/docs/troubleshooting/common-issues.md"}
+{"line":227,"hop":1,"pass":4,"at":320.8,"ms":0.41,"command":"grep -oE '\\[.*\\]\\(([^)]+)\\)' /work/cqrs-spike/docs/troubleshooting/common-issues.md","status":"0","out":[486,"7c6adfa5e71c","[Infrastructure Won't Start](#infrastruc"],"alone":{"ms":0.481}}
+{"line":227,"hop":2,"pass":4,"at":321.4,"ms":1.04,"command":"grep -oE '\\([^)]+\\)'","status":"0","in":[486,"7c6adfa5e71c","[Infrastructure Won't Start](#infrastruc"],"out":[268,"08ac859c2b2d","(#infrastructure-wont-start)\n(#services-"],"alone":{"ms":0.387}}
+{"line":227,"hop":3,"pass":4,"at":322.13,"ms":1.06,"command":"tr -d '()'","status":"0","in":[268,"08ac859c2b2d","(#infrastructure-wont-start)\n(#services-"],"out":[246,"e16966fc470a","#infrastructure-wont-start\n#services-unh"],"alone":{"ms":0.304}}
+{"line":210,"hop":0,"pass":13,"at":324.47,"status":"0","$link":"#infrastructure-wont-start"}
+{"line":210,"hop":0,"pass":14,"at":325.73,"status":"0","$link":"#services-unhealthy"}
+{"line":210,"hop":0,"pass":15,"at":326.73,"status":"0","$link":"#connection-issues"}
+{"line":210,"hop":0,"pass":16,"at":327.65,"status":"0","$link":"#application-issues"}
+{"line":210,"hop":0,"pass":17,"at":328.42,"status":"0","$link":"#performance-problems"}
+{"line":210,"hop":0,"pass":18,"at":329.66,"status":"0","$link":"#data-issues"}
+{"line":210,"hop":0,"pass":19,"at":330.68,"status":"0","$link":"vault-issues.md"}
+{"line":217,"hop":1,"pass":13,"at":332.42,"ms":0.6,"command":"dirname /work/cqrs-spike/docs/troubleshooting/common-issues.md","status":"0","out":[38,"52c7761e9542","/work/cqrs-spike/docs/troubleshooting\n"],"alone":{"ms":0.289}}
+{"line":218,"hop":0,"pass":13,"at":335.17,"status":"0","$dir":"/work/cqrs-spike/docs/troubleshooting","$target":"/work/cqrs-spike/docs/troubleshooting/vault-issues.md"}
+{"line":221,"hop":1,"pass":13,"at":337.28,"ms":0.32,"command":"realpath -m vault-issues.md","status":"0","out":[54,"5244da9bd314","/work/cqrs-spike/docs/troubleshooting/va"],"alone":{"ms":0.293}}
+{"line":221,"hop":0,"pass":13,"at":338.88,"status":"0","$target":"/work/cqrs-spike/docs/troubleshooting/vault-issues.md"}
+{"line":210,"hop":0,"pass":20,"at":340.04,"status":"0","$link":"database-issues.md"}
+{"line":217,"hop":1,"pass":14,"at":341.67,"ms":0.51,"command":"dirname /work/cqrs-spike/docs/troubleshooting/common-issues.md","status":"0","out":[38,"52c7761e9542","/work/cqrs-spike/docs/troubleshooting\n"],"alone":{"ms":0.284}}
+{"line":218,"hop":0,"pass":14,"at":343.62,"status":"0","$dir":"/work/cqrs-spike/docs/troubleshooting","$target":"/work/cqrs-spike/docs/troubleshooting/database-issues.md"}
+{"line":221,"hop":1,"pass":14,"at":345.47,"ms":0.41,"command":"realpath -m database-issues.md","status":"0","out":[57,"5664aef28ef4","/work/cqrs-spike/docs/troubleshooting/da"],"alone":{"ms":0.254}}
+{"line":221,"hop":0,"pass":14,"at":347.31,"status":"0","$target":"/work/cqrs-spike/docs/troubleshooting/database-issues.md"}
+{"line":210,"hop":0,"pass":21,"at":348.15,"status":"0","$link":"docker-issues.md"}
+{"line":217,"hop":1,"pass":15,"at":349.71,"ms":0.52,"command":"dirname /work/cqrs-spike/docs/troubleshooting/common-issues.md","status":"0","out":[38,"52c7761e9542","/work/cqrs-spike/docs/troubleshooting\n"],"alone":{"ms":0.305}}
+{"line":218,"hop":0,"pass":15,"at":352.21,"status":"0","$dir":"/work/cqrs-spike/docs/troubleshooting","$target":"/work/cqrs-spike/docs/troubleshooting/docker-issues.md"}
+{"line":221,"hop":1,"pass":15,"at":354.48,"ms":0.49,"command":"realpath -m docker-issues.md","status":"0","out":[55,"5b2a0d3f9d82","/work/cqrs-spike/docs/troubleshooting/do"],"alone":{"ms":0.327}}
+{"line":221,"hop":0,"pass":15,"at":356.2,"status":"0","$target":"/work/cqrs-spike/docs/troubleshooting/docker-issues.md"}
+{"line":210,"hop":0,"pass":22,"at":357.54,"status":"0","$link":"../architecture/overview.md"}
+{"line":217,"hop":1,"pass":16,"at":359.54,"ms":0.49,"command":"dirname /work/cqrs-spike/docs/troubleshooting/common-issues.md","status":"0","out":[38,"52c7761e9542","/work/cqrs-spike/docs/troubleshooting\n"],"alone":{"ms":0.308}}
+{"line":218,"hop":0,"pass":16,"at":361.66,"status":"0","$dir":"/work/cqrs-spike/docs/troubleshooting","$target":"/work/cqrs-spike/docs/troubleshooting/../architecture/overview.md"}
+{"line":221,"hop":1,"pass":16,"at":363.31,"ms":0.33,"command":"realpath -m ../architecture/overview.md","status":"0","out":[47,"28d61af313bc","/work/cqrs-spike/docs/architecture/overv"],"alone":{"ms":0.333}}
+{"line":221,"hop":0,"pass":16,"at":365.0,"status":"0","$target":"/work/cqrs-spike/docs/architecture/overview.md"}
+{"line":210,"hop":0,"pass":23,"at":366.05,"status":"0","$link":"../architecture/infrastructure-components.md"}
+{"line":217,"hop":1,"pass":17,"at":367.92,"ms":0.48,"command":"dirname /work/cqrs-spike/docs/troubleshooting/common-issues.md","status":"0","out":[38,"52c7761e9542","/work/cqrs-spike/docs/troubleshooting\n"],"alone":{"ms":0.301}}
+{"line":218,"hop":0,"pass":17,"at":369.89,"status":"0","$dir":"/work/cqrs-spike/docs/troubleshooting","$target":"/work/cqrs-spike/docs/troubleshooting/../architecture/infrastructure-components.md"}
+{"line":221,"hop":1,"pass":17,"at":371.3,"ms":0.51,"command":"realpath -m ../architecture/infrastructure-components.md","status":"0","out":[64,"cc7db249a7fa","/work/cqrs-spike/docs/architecture/infra"],"alone":{"ms":0.276}}
+{"line":221,"hop":0,"pass":17,"at":373.11,"status":"0","$target":"/work/cqrs-spike/docs/architecture/infrastructure-components.md"}
+{"line":208,"hop":0,"pass":5,"at":374.11,"status":"0","$file":"/work/cqrs-spike/docs/reference/scripts.md"}
+{"line":227,"hop":1,"pass":5,"at":377.71,"ms":0.72,"command":"grep -oE '\\[.*\\]\\(([^)]+)\\)' /work/cqrs-spike/docs/reference/scripts.md","status":"0","out":[135,"3b9a8681968a","[Commands Reference](commands.md)\n[Daily"],"alone":{"ms":0.464}}
+{"line":227,"hop":2,"pass":5,"at":377.92,"ms":1.22,"command":"grep -oE '\\([^)]+\\)'","status":"0","in":[135,"3b9a8681968a","[Commands Reference](commands.md)\n[Daily"],"out":[82,"3d84f24de774","(commands.md)\n(../guides/daily-workflow."],"alone":{"ms":0.395}}
+{"line":227,"hop":3,"pass":5,"at":379.14,"ms":0.82,"command":"tr -d '()'","status":"0","in":[82,"3d84f24de774","(commands.md)\n(../guides/daily-workflow."],"out":[76,"1a3442d37cf7","commands.md\n../guides/daily-workflow.md\n"],"alone":{"ms":0.264}}
+{"line":210,"hop":0,"pass":24,"at":380.6,"status":"0","$link":"commands.md"}
+{"line":217,"hop":1,"pass":18,"at":381.97,"ms":0.41,"command":"dirname /work/cqrs-spike/docs/reference/scripts.md","status":"0","out":[32,"8205a1799f15","/work/cqrs-spike/docs/reference\n"],"alone":{"ms":0.28}}
+{"line":218,"hop":0,"pass":18,"at":383.83,"status":"0","$dir":"/work/cqrs-spike/docs/reference","$target":"/work/cqrs-spike/docs/reference/commands.md"}
+{"line":221,"hop":1,"pass":18,"at":385.54,"ms":0.45,"command":"realpath -m commands.md","status":"0","out":[44,"177b430b485a","/work/cqrs-spike/docs/reference/commands"],"alone":{"ms":0.304}}
+{"line":221,"hop":0,"pass":18,"at":387.11,"status":"0","$target":"/work/cqrs-spike/docs/reference/commands.md"}
+{"line":210,"hop":0,"pass":25,"at":387.89,"status":"0","$link":"../guides/daily-workflow.md"}
+{"line":217,"hop":1,"pass":19,"at":389.75,"ms":0.34,"command":"dirname /work/cqrs-spike/docs/reference/scripts.md","status":"0","out":[32,"8205a1799f15","/work/cqrs-spike/docs/reference\n"],"alone":{"ms":0.299}}
+{"line":218,"hop":0,"pass":19,"at":391.73,"status":"0","$dir":"/work/cqrs-spike/docs/reference","$target":"/work/cqrs-spike/docs/reference/../guides/daily-workflow.md"}
+{"line":221,"hop":1,"pass":19,"at":393.6,"ms":0.47,"command":"realpath -m ../guides/daily-workflow.md","status":"0","out":[47,"dfab958ec61b","/work/cqrs-spike/docs/guides/daily-workf"],"alone":{"ms":0.327}}
+{"line":221,"hop":0,"pass":19,"at":395.55,"status":"0","$target":"/work/cqrs-spike/docs/guides/daily-workflow.md"}
+{"line":210,"hop":0,"pass":26,"at":396.37,"status":"0","$link":"../troubleshooting/common-issues.md"}
+{"line":217,"hop":1,"pass":20,"at":398.14,"ms":0.39,"command":"dirname /work/cqrs-spike/docs/reference/scripts.md","status":"0","out":[32,"8205a1799f15","/work/cqrs-spike/docs/reference\n"],"alone":{"ms":0.306}}
+{"line":218,"hop":0,"pass":20,"at":400.02,"status":"0","$dir":"/work/cqrs-spike/docs/reference","$target":"/work/cqrs-spike/docs/reference/../troubleshooting/common-issues.md"}
+{"line":221,"hop":1,"pass":20,"at":401.97,"ms":0.4,"command":"realpath -m ../troubleshooting/common-issues.md","status":"0","out":[55,"5039d9046764","/work/cqrs-spike/docs/troubleshooting/co"],"alone":{"ms":0.276}}
+{"line":221,"hop":0,"pass":20,"at":403.7,"status":"0","$target":"/work/cqrs-spike/docs/troubleshooting/common-issues.md"}
+{"line":208,"hop":0,"pass":6,"at":404.87,"status":"0","$file":"/work/cqrs-spike/docs/reference/ports-and-urls.md"}
+{"line":227,"hop":1,"pass":6,"at":408.53,"ms":0.45,"command":"grep -oE '\\[.*\\]\\(([^)]+)\\)' /work/cqrs-spike/docs/reference/ports-and-urls.md","status":"0","out":[215,"b18c5c48fd49","[Commands Reference](commands.md)\n[Envir"],"alone":{"ms":0.427}}
+{"line":227,"hop":2,"pass":6,"at":408.96,"ms":0.9,"command":"grep -oE '\\([^)]+\\)'","status":"0","in":[215,"b18c5c48fd49","[Commands Reference](commands.md)\n[Envir"],"out":[120,"f371d690098d","(commands.md)\n(environment-variables.md)"],"alone":{"ms":0.384}}
+{"line":227,"hop":3,"pass":6,"at":409.73,"ms":0.92,"command":"tr -d '()'","status":"0","in":[120,"f371d690098d","(commands.md)\n(environment-variables.md)"],"out":[112,"421817e038dc","commands.md\nenvironment-variables.md\n../"],"alone":{"ms":0.293}}
+{"line":210,"hop":0,"pass":27,"at":411.37,"status":"0","$link":"commands.md"}
+{"line":217,"hop":1,"pass":21,"at":412.88,"ms":0.33,"command":"dirname /work/cqrs-spike/docs/reference/ports-and-urls.md","status":"0","out":[32,"8205a1799f15","/work/cqrs-spike/docs/reference\n"],"alone":{"ms":0.292}}
+{"line":218,"hop":0,"pass":21,"at":414.6,"status":"0","$dir":"/work/cqrs-spike/docs/reference","$target":"/work/cqrs-spike/docs/reference/commands.md"}
+{"line":221,"hop":1,"pass":21,"at":416.28,"ms":0.33,"command":"realpath -m commands.md","status":"0","out":[44,"177b430b485a","/work/cqrs-spike/docs/reference/commands"],"alone":{"ms":0.33}}
+{"line":221,"hop":0,"pass":21,"at":418.0,"status":"0","$target":"/work/cqrs-spike/docs/reference/commands.md"}
+{"line":210,"hop":0,"pass":28,"at":418.85,"status":"0","$link":"environment-variables.md"}
+{"line":217,"hop":1,"pass":22,"at":421.22,"ms":0.38,"command":"dirname /work/cqrs-spike/docs/reference/ports-and-urls.md","status":"0","out":[32,"8205a1799f15","/work/cqrs-spike/docs/reference\n"],"alone":{"ms":0.29}}
+{"line":218,"hop":0,"pass":22,"at":422.9,"status":"0","$dir":"/work/cqrs-spike/docs/reference","$target":"/work/cqrs-spike/docs/reference/environment-variables.md"}
+{"line":221,"hop":1,"pass":22,"at":424.94,"ms":0.57,"command":"realpath -m environment-variables.md","status":"0","out":[57,"4e9fb086acec","/work/cqrs-spike/docs/reference/environm"],"alone":{"ms":0.31}}
+{"line":221,"hop":0,"pass":22,"at":427.13,"status":"0","$target":"/work/cqrs-spike/docs/reference/environment-variables.md"}
+{"line":210,"hop":0,"pass":29,"at":428.29,"status":"0","$link":"../architecture/networking.md"}
+{"line":217,"hop":1,"pass":23,"at":430.03,"ms":0.47,"command":"dirname /work/cqrs-spike/docs/reference/ports-and-urls.md","status":"0","out":[32,"8205a1799f15","/work/cqrs-spike/docs/reference\n"],"alone":{"ms":0.338}}
+{"line":218,"hop":0,"pass":23,"at":433.24,"status":"0","$dir":"/work/cqrs-spike/docs/reference","$target":"/work/cqrs-spike/docs/reference/../architecture/networking.md"}
+{"line":221,"hop":1,"pass":23,"at":435.31,"ms":0.49,"command":"realpath -m ../architecture/networking.md","status":"0","out":[49,"b7b9bccda238","/work/cqrs-spike/docs/architecture/netwo"],"alone":{"ms":0.334}}
+{"line":221,"hop":0,"pass":23,"at":437.32,"status":"0","$target":"/work/cqrs-spike/docs/architecture/networking.md"}
+{"line":210,"hop":0,"pass":30,"at":438.12,"status":"0","$link":"../architecture/infrastructure-components.md"}
+{"line":217,"hop":1,"pass":24,"at":440.09,"ms":0.56,"command":"dirname /work/cqrs-spike/docs/reference/ports-and-urls.md","status":"0","out":[32,"8205a1799f15","/work/cqrs-spike/docs/reference\n"],"alone":{"ms":0.293}}
+{"line":218,"hop":0,"pass":24,"at":442.07,"status":"0","$dir":"/work/cqrs-spike/docs/reference","$target":"/work/cqrs-spike/docs/reference/../architecture/infrastructure-components.md"}
+{"line":221,"hop":1,"pass":24,"at":443.86,"ms":0.44,"command":"realpath -m ../architecture/infrastructure-components.md","status":"0","out":[64,"cc7db249a7fa","/work/cqrs-spike/docs/architecture/infra"],"alone":{"ms":0.302}}
+{"line":221,"hop":0,"pass":24,"at":446.02,"status":"0","$target":"/work/cqrs-spike/docs/architecture/infrastructure-components.md"}
+{"line":208,"hop":0,"pass":7,"at":447.09,"status":"0","$file":"/work/cqrs-spike/docs/reference/environment-variables.md"}
+{"line":227,"hop":2,"pass":7,"at":449.78,"ms":1.38,"command":"grep -oE '\\([^)]+\\)'","status":"0","in":[144,"6380f2c447ea","[Ports and URLs](ports-and-urls.md)\n[Com"],"out":[81,"d4b325ed56e7","(ports-and-urls.md)\n(commands.md)\n(../ar"],"alone":{"ms":0.412}}
+{"line":227,"hop":1,"pass":7,"at":449.78,"ms":0.7,"command":"grep -oE '\\[.*\\]\\(([^)]+)\\)' /work/cqrs-spike/docs/reference/environment-variables.md","status":"0","out":[144,"6380f2c447ea","[Ports and URLs](ports-and-urls.md)\n[Com"],"alone":{"ms":0.428}}
+{"line":227,"hop":3,"pass":7,"at":450.94,"ms":1.23,"command":"tr -d '()'","status":"0","in":[81,"d4b325ed56e7","(ports-and-urls.md)\n(commands.md)\n(../ar"],"out":[75,"6ab7345393ad","ports-and-urls.md\ncommands.md\n../archite"],"alone":{"ms":0.292}}
+{"line":210,"hop":0,"pass":31,"at":452.95,"status":"0","$link":"ports-and-urls.md"}
+{"line":217,"hop":1,"pass":25,"at":454.87,"ms":0.43,"command":"dirname /work/cqrs-spike/docs/reference/environment-variables.md","status":"0","out":[32,"8205a1799f15","/work/cqrs-spike/docs/reference\n"],"alone":{"ms":0.307}}
+{"line":218,"hop":0,"pass":25,"at":456.62,"status":"0","$dir":"/work/cqrs-spike/docs/reference","$target":"/work/cqrs-spike/docs/reference/ports-and-urls.md"}
+{"line":221,"hop":1,"pass":25,"at":458.28,"ms":0.51,"command":"realpath -m ports-and-urls.md","status":"0","out":[50,"6f5f7118f7e1","/work/cqrs-spike/docs/reference/ports-an"],"alone":{"ms":0.32}}
+{"line":221,"hop":0,"pass":25,"at":460.53,"status":"0","$target":"/work/cqrs-spike/docs/reference/ports-and-urls.md"}
+{"line":210,"hop":0,"pass":32,"at":461.67,"status":"0","$link":"commands.md"}
+{"line":217,"hop":1,"pass":26,"at":463.59,"ms":0.36,"command":"dirname /work/cqrs-spike/docs/reference/environment-variables.md","status":"0","out":[32,"8205a1799f15","/work/cqrs-spike/docs/reference\n"],"alone":{"ms":0.274}}
+{"line":218,"hop":0,"pass":26,"at":465.26,"status":"0","$dir":"/work/cqrs-spike/docs/reference","$target":"/work/cqrs-spike/docs/reference/commands.md"}
+{"line":221,"hop":1,"pass":26,"at":467.27,"ms":0.49,"command":"realpath -m commands.md","status":"0","out":[44,"177b430b485a","/work/cqrs-spike/docs/reference/commands"],"alone":{"ms":0.348}}
+{"line":221,"hop":0,"pass":26,"at":469.02,"status":"0","$target":"/work/cqrs-spike/docs/reference/commands.md"}
+{"line":210,"hop":0,"pass":33,"at":469.8,"status":"0","$link":"../architecture/infrastructure-components.md"}
+{"line":217,"hop":1,"pass":27,"at":471.53,"ms":0.47,"command":"dirname /work/cqrs-spike/docs/reference/environment-variables.md","status":"0","out":[32,"8205a1799f15","/work/cqrs-spike/docs/reference\n"],"alone":{"ms":0.293}}
+{"line":218,"hop":0,"pass":27,"at":473.33,"status":"0","$dir":"/work/cqrs-spike/docs/reference","$target":"/work/cqrs-spike/docs/reference/../architecture/infrastructure-components.md"}
+{"line":221,"hop":1,"pass":27,"at":474.6,"ms":0.32,"command":"realpath -m ../architecture/infrastructure-components.md","status":"0","out":[64,"cc7db249a7fa","/work/cqrs-spike/docs/architecture/infra"],"alone":{"ms":0.285}}
+{"line":221,"hop":0,"pass":27,"at":476.39,"status":"0","$target":"/work/cqrs-spike/docs/architecture/infrastructure-components.md"}
+{"line":208,"hop":0,"pass":8,"at":477.45,"status":"0","$file":"/work/cqrs-spike/docs/reference/commands.md"}
+{"line":227,"hop":1,"pass":8,"at":480.45,"ms":0.76,"command":"grep -oE '\\[.*\\]\\(([^)]+)\\)' /work/cqrs-spike/docs/reference/commands.md","status":"0","out":[118,"0de4e2c9cc50","[Environment Variables](environment-vari"],"alone":{"ms":0.43}}
+{"line":227,"hop":2,"pass":8,"at":480.5,"ms":1.2,"command":"grep -oE '\\([^)]+\\)'","status":"0","in":[118,"0de4e2c9cc50","[Environment Variables](environment-vari"],"out":[60,"3aa7fdc530f6","(environment-variables.md)\n(ports-and-ur"],"alone":{"ms":0.352}}
+{"line":227,"hop":3,"pass":8,"at":481.67,"ms":1.04,"command":"tr -d '()'","status":"0","in":[60,"3aa7fdc530f6","(environment-variables.md)\n(ports-and-ur"],"out":[54,"7a5359116f0a","environment-variables.md\nports-and-urls."],"alone":{"ms":0.237}}
+{"line":210,"hop":0,"pass":34,"at":483.33,"status":"0","$link":"environment-variables.md"}
+{"line":217,"hop":1,"pass":28,"at":485.36,"ms":0.47,"command":"dirname /work/cqrs-spike/docs/reference/commands.md","status":"0","out":[32,"8205a1799f15","/work/cqrs-spike/docs/reference\n"],"alone":{"ms":0.275}}
+{"line":218,"hop":0,"pass":28,"at":487.2,"status":"0","$dir":"/work/cqrs-spike/docs/reference","$target":"/work/cqrs-spike/docs/reference/environment-variables.md"}
+{"line":221,"hop":1,"pass":28,"at":489.11,"ms":0.49,"command":"realpath -m environment-variables.md","status":"0","out":[57,"4e9fb086acec","/work/cqrs-spike/docs/reference/environm"],"alone":{"ms":0.291}}
+{"line":221,"hop":0,"pass":28,"at":490.92,"status":"0","$target":"/work/cqrs-spike/docs/reference/environment-variables.md"}
+{"line":210,"hop":0,"pass":35,"at":491.88,"status":"0","$link":"ports-and-urls.md"}
+{"line":217,"hop":1,"pass":29,"at":493.54,"ms":0.49,"command":"dirname /work/cqrs-spike/docs/reference/commands.md","status":"0","out":[32,"8205a1799f15","/work/cqrs-spike/docs/reference\n"],"alone":{"ms":0.305}}
+{"line":218,"hop":0,"pass":29,"at":495.25,"status":"0","$dir":"/work/cqrs-spike/docs/reference","$target":"/work/cqrs-spike/docs/reference/ports-and-urls.md"}
+{"line":221,"hop":1,"pass":29,"at":497.01,"ms":0.36,"command":"realpath -m ports-and-urls.md","status":"0","out":[50,"6f5f7118f7e1","/work/cqrs-spike/docs/reference/ports-an"],"alone":{"ms":0.335}}
+{"line":221,"hop":0,"pass":29,"at":498.45,"status":"0","$target":"/work/cqrs-spike/docs/reference/ports-and-urls.md"}
+{"line":210,"hop":0,"pass":36,"at":499.29,"status":"0","$link":"scripts.md"}
+{"line":217,"hop":1,"pass":30,"at":501.13,"ms":0.47,"command":"dirname /work/cqrs-spike/docs/reference/commands.md","status":"0","out":[32,"8205a1799f15","/work/cqrs-spike/docs/reference\n"],"alone":{"ms":0.319}}
+{"line":218,"hop":0,"pass":30,"at":503.14,"status":"0","$dir":"/work/cqrs-spike/docs/reference","$target":"/work/cqrs-spike/docs/reference/scripts.md"}
+{"line":221,"hop":1,"pass":30,"at":505.02,"ms":0.57,"command":"realpath -m scripts.md","status":"0","out":[43,"bfc55ca06aa2","/work/cqrs-spike/docs/reference/scripts."],"alone":{"ms":0.291}}
+{"line":221,"hop":0,"pass":30,"at":506.99,"status":"0","$target":"/work/cqrs-spike/docs/reference/scripts.md"}
+{"line":208,"hop":0,"pass":9,"at":507.9,"status":"0","$file":"/work/cqrs-spike/docs/guides/seeding-data.md"}
+{"line":227,"hop":2,"pass":9,"at":511.3,"ms":2.36,"command":"grep -oE '\\([^)]+\\)'","status":"0","in":[129,"64f81c4d5cca","[Database Operations](database-operation"],"out":[72,"e92d50c5364e","(database-operations.md)\n(daily-workflow"],"alone":{"ms":0.384}}
+{"line":227,"hop":3,"pass":9,"at":511.33,"ms":3.26,"command":"tr -d '()'","status":"0","in":[72,"e92d50c5364e","(database-operations.md)\n(daily-workflow"],"out":[66,"293975f4588d","database-operations.md\ndaily-workflow.md"],"alone":{"ms":0.26}}
+{"line":227,"hop":1,"pass":9,"at":512.02,"ms":0.7,"command":"grep -oE '\\[.*\\]\\(([^)]+)\\)' /work/cqrs-spike/docs/guides/seeding-data.md","status":"0","out":[129,"64f81c4d5cca","[Database Operations](database-operation"],"alone":{"ms":0.474}}
+{"line":210,"hop":0,"pass":37,"at":515.49,"status":"0","$link":"database-operations.md"}
+{"line":217,"hop":1,"pass":31,"at":517.25,"ms":0.54,"command":"dirname /work/cqrs-spike/docs/guides/seeding-data.md","status":"0","out":[29,"0df022842770","/work/cqrs-spike/docs/guides\n"],"alone":{"ms":0.275}}
+{"line":218,"hop":0,"pass":31,"at":519.36,"status":"0","$dir":"/work/cqrs-spike/docs/guides","$target":"/work/cqrs-spike/docs/guides/database-operations.md"}
+{"line":221,"hop":1,"pass":31,"at":521.17,"ms":0.42,"command":"realpath -m database-operations.md","status":"0","out":[52,"684ac1c99f9c","/work/cqrs-spike/docs/guides/database-op"],"alone":{"ms":0.315}}
+{"line":221,"hop":0,"pass":31,"at":523.34,"status":"0","$target":"/work/cqrs-spike/docs/guides/database-operations.md"}
+{"line":210,"hop":0,"pass":38,"at":524.38,"status":"0","$link":"daily-workflow.md"}
+{"line":217,"hop":1,"pass":32,"at":526.15,"ms":0.48,"command":"dirname /work/cqrs-spike/docs/guides/seeding-data.md","status":"0","out":[29,"0df022842770","/work/cqrs-spike/docs/guides\n"],"alone":{"ms":0.331}}
+{"line":218,"hop":0,"pass":32,"at":528.01,"status":"0","$dir":"/work/cqrs-spike/docs/guides","$target":"/work/cqrs-spike/docs/guides/daily-workflow.md"}
+{"line":221,"hop":1,"pass":32,"at":529.97,"ms":0.4,"command":"realpath -m daily-workflow.md","status":"0","out":[47,"dfab958ec61b","/work/cqrs-spike/docs/guides/daily-workf"],"alone":{"ms":0.321}}
+{"line":221,"hop":0,"pass":32,"at":531.75,"status":"0","$target":"/work/cqrs-spike/docs/guides/daily-workflow.md"}
+{"line":210,"hop":0,"pass":39,"at":532.75,"status":"0","$link":"../reference/commands.md"}
+{"line":217,"hop":1,"pass":33,"at":534.49,"ms":0.52,"command":"dirname /work/cqrs-spike/docs/guides/seeding-data.md","status":"0","out":[29,"0df022842770","/work/cqrs-spike/docs/guides\n"],"alone":{"ms":0.323}}
+{"line":218,"hop":0,"pass":33,"at":536.09,"status":"0","$dir":"/work/cqrs-spike/docs/guides","$target":"/work/cqrs-spike/docs/guides/../reference/commands.md"}
+{"line":221,"hop":1,"pass":33,"at":537.98,"ms":0.5,"command":"realpath -m ../reference/commands.md","status":"0","out":[44,"177b430b485a","/work/cqrs-spike/docs/reference/commands"],"alone":{"ms":0.298}}
+{"line":221,"hop":0,"pass":33,"at":540.05,"status":"0","$target":"/work/cqrs-spike/docs/reference/commands.md"}
+{"line":208,"hop":0,"pass":10,"at":541.15,"status":"0","$file":"/work/cqrs-spike/docs/guides/secrets-management.md"}
+{"line":227,"hop":1,"pass":10,"at":543.01,"ms":1.91,"command":"grep -oE '\\[.*\\]\\(([^)]+)\\)' /work/cqrs-spike/docs/guides/secrets-management.md","status":"0","out":[192,"a3f95b41e6fc","[VAULT_SETUP.md](../../VAULT_SETUP.md)\n["],"alone":{"ms":0.431}}
+{"line":227,"hop":3,"pass":10,"at":544.43,"ms":1.98,"command":"tr -d '()'","status":"0","in":[120,"c9ceb99f7314","(../../VAULT_SETUP.md)\n(../architecture/"],"out":[112,"5762d59c064f","../../VAULT_SETUP.md\n../architecture/ove"],"alone":{"ms":0.32}}
+{"line":227,"hop":2,"pass":10,"at":544.8,"ms":0.61,"command":"grep -oE '\\([^)]+\\)'","status":"0","in":[192,"a3f95b41e6fc","[VAULT_SETUP.md](../../VAULT_SETUP.md)\n["],"out":[120,"c9ceb99f7314","(../../VAULT_SETUP.md)\n(../architecture/"],"alone":{"ms":0.397}}
+{"line":210,"hop":0,"pass":40,"at":546.91,"status":"0","$link":"../../VAULT_SETUP.md"}
+{"line":217,"hop":1,"pass":34,"at":548.74,"ms":0.41,"command":"dirname /work/cqrs-spike/docs/guides/secrets-management.md","status":"0","out":[29,"0df022842770","/work/cqrs-spike/docs/guides\n"],"alone":{"ms":0.296}}
+{"line":218,"hop":0,"pass":34,"at":550.58,"status":"0","$dir":"/work/cqrs-spike/docs/guides","$target":"/work/cqrs-spike/docs/guides/../../VAULT_SETUP.md"}
+{"line":221,"hop":1,"pass":34,"at":552.48,"ms":0.53,"command":"realpath -m ../../VAULT_SETUP.md","status":"0","out":[32,"45059846af2b","/work/cqrs-spike/VAULT_SETUP.md\n"],"alone":{"ms":0.285}}
+{"line":221,"hop":0,"pass":34,"at":554.38,"status":"0","$target":"/work/cqrs-spike/VAULT_SETUP.md"}
+{"line":210,"hop":0,"pass":41,"at":555.38,"status":"0","$link":"../architecture/overview.md"}
+{"line":217,"hop":1,"pass":35,"at":557.38,"ms":0.46,"command":"dirname /work/cqrs-spike/docs/guides/secrets-management.md","status":"0","out":[29,"0df022842770","/work/cqrs-spike/docs/guides\n"],"alone":{"ms":0.284}}
+{"line":218,"hop":0,"pass":35,"at":559.43,"status":"0","$dir":"/work/cqrs-spike/docs/guides","$target":"/work/cqrs-spike/docs/guides/../architecture/overview.md"}
+{"line":221,"hop":1,"pass":35,"at":560.82,"ms":0.31,"command":"realpath -m ../architecture/overview.md","status":"0","out":[47,"28d61af313bc","/work/cqrs-spike/docs/architecture/overv"],"alone":{"ms":0.308}}
+{"line":221,"hop":0,"pass":35,"at":562.28,"status":"0","$target":"/work/cqrs-spike/docs/architecture/overview.md"}
+{"line":210,"hop":0,"pass":42,"at":563.18,"status":"0","$link":"../architecture/security.md"}
+{"line":217,"hop":1,"pass":36,"at":565.25,"ms":0.4,"command":"dirname /work/cqrs-spike/docs/guides/secrets-management.md","status":"0","out":[29,"0df022842770","/work/cqrs-spike/docs/guides\n"],"alone":{"ms":0.261}}
+{"line":218,"hop":0,"pass":36,"at":567.18,"status":"0","$dir":"/work/cqrs-spike/docs/guides","$target":"/work/cqrs-spike/docs/guides/../architecture/security.md"}
+{"line":221,"hop":1,"pass":36,"at":569.08,"ms":0.52,"command":"realpath -m ../architecture/security.md","status":"0","out":[47,"758a8211dcb2","/work/cqrs-spike/docs/architecture/secur"],"alone":{"ms":0.287}}
+{"line":221,"hop":0,"pass":36,"at":571.18,"status":"0","$target":"/work/cqrs-spike/docs/architecture/security.md"}
+{"line":210,"hop":0,"pass":43,"at":572.29,"status":"0","$link":"../troubleshooting/vault-issues.md"}
+{"line":217,"hop":1,"pass":37,"at":574.26,"ms":0.54,"command":"dirname /work/cqrs-spike/docs/guides/secrets-management.md","status":"0","out":[29,"0df022842770","/work/cqrs-spike/docs/guides\n"],"alone":{"ms":0.303}}
+{"line":218,"hop":0,"pass":37,"at":576.3,"status":"0","$dir":"/work/cqrs-spike/docs/guides","$target":"/work/cqrs-spike/docs/guides/../troubleshooting/vault-issues.md"}
+{"line":221,"hop":1,"pass":37,"at":578.21,"ms":0.54,"command":"realpath -m ../troubleshooting/vault-issues.md","status":"0","out":[54,"5244da9bd314","/work/cqrs-spike/docs/troubleshooting/va"],"alone":{"ms":0.305}}
+{"line":221,"hop":0,"pass":37,"at":580.32,"status":"0","$target":"/work/cqrs-spike/docs/troubleshooting/vault-issues.md"}
+{"line":208,"hop":0,"pass":11,"at":581.27,"status":"0","$file":"/work/cqrs-spike/docs/guides/debugging.md"}
+{"line":227,"hop":1,"pass":11,"at":583.03,"ms":1.21,"command":"grep -oE '\\[.*\\]\\(([^)]+)\\)' /work/cqrs-spike/docs/guides/debugging.md","status":"0","out":[135,"92cd30308b9b","[Daily Workflow](daily-workflow.md)\n[Tro"],"alone":{"ms":0.48}}
+{"line":227,"hop":3,"pass":11,"at":585.15,"ms":1.83,"command":"tr -d '()'","status":"0","in":[88,"9cc2096a3a9c","(daily-workflow.md)\n(../troubleshooting/"],"out":[82,"04a8b903ab4d","daily-workflow.md\n../troubleshooting/com"],"alone":{"ms":0.272}}
+{"line":227,"hop":2,"pass":11,"at":585.5,"ms":0.49,"command":"grep -oE '\\([^)]+\\)'","status":"0","in":[135,"92cd30308b9b","[Daily Workflow](daily-workflow.md)\n[Tro"],"out":[88,"9cc2096a3a9c","(daily-workflow.md)\n(../troubleshooting/"],"alone":{"ms":0.492}}
+{"line":210,"hop":0,"pass":44,"at":587.53,"status":"0","$link":"daily-workflow.md"}
+{"line":217,"hop":1,"pass":38,"at":589.44,"ms":0.67,"command":"dirname /work/cqrs-spike/docs/guides/debugging.md","status":"0","out":[29,"0df022842770","/work/cqrs-spike/docs/guides\n"],"alone":{"ms":0.312}}
+{"line":218,"hop":0,"pass":38,"at":591.71,"status":"0","$dir":"/work/cqrs-spike/docs/guides","$target":"/work/cqrs-spike/docs/guides/daily-workflow.md"}
+{"line":221,"hop":1,"pass":38,"at":593.56,"ms":0.46,"command":"realpath -m daily-workflow.md","status":"0","out":[47,"dfab958ec61b","/work/cqrs-spike/docs/guides/daily-workf"],"alone":{"ms":0.293}}
+{"line":221,"hop":0,"pass":38,"at":595.47,"status":"0","$target":"/work/cqrs-spike/docs/guides/daily-workflow.md"}
+{"line":210,"hop":0,"pass":45,"at":596.19,"status":"0","$link":"../troubleshooting/common-issues.md"}
+{"line":217,"hop":1,"pass":39,"at":598.11,"ms":0.54,"command":"dirname /work/cqrs-spike/docs/guides/debugging.md","status":"0","out":[29,"0df022842770","/work/cqrs-spike/docs/guides\n"],"alone":{"ms":0.278}}
+{"line":218,"hop":0,"pass":39,"at":600.23,"status":"0","$dir":"/work/cqrs-spike/docs/guides","$target":"/work/cqrs-spike/docs/guides/../troubleshooting/common-issues.md"}
+{"line":221,"hop":1,"pass":39,"at":602.54,"ms":0.48,"command":"realpath -m ../troubleshooting/common-issues.md","status":"0","out":[55,"5039d9046764","/work/cqrs-spike/docs/troubleshooting/co"],"alone":{"ms":0.311}}
+{"line":221,"hop":0,"pass":39,"at":604.6,"status":"0","$target":"/work/cqrs-spike/docs/troubleshooting/common-issues.md"}
+{"line":210,"hop":0,"pass":46,"at":605.56,"status":"0","$link":"../architecture/overview.md"}
+{"line":217,"hop":1,"pass":40,"at":607.22,"ms":0.74,"command":"dirname /work/cqrs-spike/docs/guides/debugging.md","status":"0","out":[29,"0df022842770","/work/cqrs-spike/docs/guides\n"],"alone":{"ms":0.333}}
+{"line":218,"hop":0,"pass":40,"at":608.96,"status":"0","$dir":"/work/cqrs-spike/docs/guides","$target":"/work/cqrs-spike/docs/guides/../architecture/overview.md"}
+{"line":221,"hop":1,"pass":40,"at":610.59,"ms":0.36,"command":"realpath -m ../architecture/overview.md","status":"0","out":[47,"28d61af313bc","/work/cqrs-spike/docs/architecture/overv"],"alone":{"ms":0.325}}
+{"line":221,"hop":0,"pass":40,"at":612.31,"status":"0","$target":"/work/cqrs-spike/docs/architecture/overview.md"}
+{"line":208,"hop":0,"pass":12,"at":613.34,"status":"0","$file":"/work/cqrs-spike/docs/guides/database-operations.md"}
+{"line":227,"hop":1,"pass":12,"at":616.25,"ms":0.71,"command":"grep -oE '\\[.*\\]\\(([^)]+)\\)' /work/cqrs-spike/docs/guides/database-operations.md","status":"0","out":[198,"8215fcc8fe9e","[Data Seeding](seeding-data.md)\n[Archite"],"alone":{"ms":0.478}}
+{"line":227,"hop":2,"pass":12,"at":616.47,"ms":1.24,"command":"grep -oE '\\([^)]+\\)'","status":"0","in":[198,"8215fcc8fe9e","[Data Seeding](seeding-data.md)\n[Archite"],"out":[115,"e348e678a629","(seeding-data.md)\n(../architecture/overv"],"alone":{"ms":0.374}}
+{"line":227,"hop":3,"pass":12,"at":617.55,"ms":1.0,"command":"tr -d '()'","status":"0","in":[115,"e348e678a629","(seeding-data.md)\n(../architecture/overv"],"out":[107,"3825e9c2daf4","seeding-data.md\n../architecture/overview"],"alone":{"ms":0.386}}
+{"line":210,"hop":0,"pass":47,"at":619.26,"status":"0","$link":"seeding-data.md"}
+{"line":217,"hop":1,"pass":41,"at":621.08,"ms":0.52,"command":"dirname /work/cqrs-spike/docs/guides/database-operations.md","status":"0","out":[29,"0df022842770","/work/cqrs-spike/docs/guides\n"],"alone":{"ms":0.28}}
+{"line":218,"hop":0,"pass":41,"at":623.26,"status":"0","$dir":"/work/cqrs-spike/docs/guides","$target":"/work/cqrs-spike/docs/guides/seeding-data.md"}
+{"line":221,"hop":1,"pass":41,"at":625.25,"ms":0.52,"command":"realpath -m seeding-data.md","status":"0","out":[45,"99ac1d755f9f","/work/cqrs-spike/docs/guides/seeding-dat"],"alone":{"ms":0.311}}
+{"line":221,"hop":0,"pass":41,"at":627.27,"status":"0","$target":"/work/cqrs-spike/docs/guides/seeding-data.md"}
+{"line":210,"hop":0,"pass":48,"at":628.05,"status":"0","$link":"../architecture/overview.md"}
+{"line":217,"hop":1,"pass":42,"at":629.9,"ms":0.43,"command":"dirname /work/cqrs-spike/docs/guides/database-operations.md","status":"0","out":[29,"0df022842770","/work/cqrs-spike/docs/guides\n"],"alone":{"ms":0.268}}
+{"line":218,"hop":0,"pass":42,"at":631.89,"status":"0","$dir":"/work/cqrs-spike/docs/guides","$target":"/work/cqrs-spike/docs/guides/../architecture/overview.md"}
+{"line":221,"hop":1,"pass":42,"at":634.24,"ms":0.57,"command":"realpath -m ../architecture/overview.md","status":"0","out":[47,"28d61af313bc","/work/cqrs-spike/docs/architecture/overv"],"alone":{"ms":0.326}}
+{"line":221,"hop":0,"pass":42,"at":636.28,"status":"0","$target":"/work/cqrs-spike/docs/architecture/overview.md"}
+{"line":210,"hop":0,"pass":49,"at":637.16,"status":"0","$link":"../troubleshooting/database-issues.md"}
+{"line":217,"hop":1,"pass":43,"at":638.4,"ms":0.5,"command":"dirname /work/cqrs-spike/docs/guides/database-operations.md","status":"0","out":[29,"0df022842770","/work/cqrs-spike/docs/guides\n"],"alone":{"ms":0.286}}
+{"line":218,"hop":0,"pass":43,"at":640.24,"status":"0","$dir":"/work/cqrs-spike/docs/guides","$target":"/work/cqrs-spike/docs/guides/../troubleshooting/database-issues.md"}
+{"line":221,"hop":1,"pass":43,"at":641.74,"ms":0.49,"command":"realpath -m ../troubleshooting/database-issues.md","status":"0","out":[57,"5664aef28ef4","/work/cqrs-spike/docs/troubleshooting/da"],"alone":{"ms":0.28}}
+{"line":221,"hop":0,"pass":43,"at":643.56,"status":"0","$target":"/work/cqrs-spike/docs/troubleshooting/database-issues.md"}
+{"line":210,"hop":0,"pass":50,"at":644.5,"status":"0","$link":"../reference/commands.md"}
+{"line":217,"hop":1,"pass":44,"at":646.23,"ms":0.45,"command":"dirname /work/cqrs-spike/docs/guides/database-operations.md","status":"0","out":[29,"0df022842770","/work/cqrs-spike/docs/guides\n"],"alone":{"ms":0.287}}
+{"line":218,"hop":0,"pass":44,"at":648.14,"status":"0","$dir":"/work/cqrs-spike/docs/guides","$target":"/work/cqrs-spike/docs/guides/../reference/commands.md"}
+{"line":221,"hop":1,"pass":44,"at":650.02,"ms":0.52,"command":"realpath -m ../reference/commands.md","status":"0","out":[44,"177b430b485a","/work/cqrs-spike/docs/reference/commands"],"alone":{"ms":0.312}}
+{"line":221,"hop":0,"pass":44,"at":651.87,"status":"0","$target":"/work/cqrs-spike/docs/reference/commands.md"}
+{"line":208,"hop":0,"pass":13,"at":652.9,"status":"0","$file":"/work/cqrs-spike/docs/guides/daily-workflow.md"}
+{"line":227,"hop":2,"pass":13,"at":656.1,"ms":1.63,"command":"grep -oE '\\([^)]+\\)'","status":"0","in":[171,"527cbbda6f39","[Secrets Management](secrets-management."],"out":[102,"d582132bcf6b","(secrets-management.md)\n(database-operat"],"alone":{"ms":0.383}}
+{"line":227,"hop":1,"pass":13,"at":656.38,"ms":0.44,"command":"grep -oE '\\[.*\\]\\(([^)]+)\\)' /work/cqrs-spike/docs/guides/daily-workflow.md","status":"0","out":[171,"527cbbda6f39","[Secrets Management](secrets-management."],"alone":{"ms":0.458}}
+{"line":227,"hop":3,"pass":13,"at":656.63,"ms":1.95,"command":"tr -d '()'","status":"0","in":[102,"d582132bcf6b","(secrets-management.md)\n(database-operat"],"out":[94,"134e11a22875","secrets-management.md\ndatabase-operation"],"alone":{"ms":0.335}}
+{"line":210,"hop":0,"pass":51,"at":659.65,"status":"0","$link":"secrets-management.md"}
+{"line":217,"hop":1,"pass":45,"at":661.73,"ms":0.41,"command":"dirname /work/cqrs-spike/docs/guides/daily-workflow.md","status":"0","out":[29,"0df022842770","/work/cqrs-spike/docs/guides\n"],"alone":{"ms":0.307}}
+{"line":218,"hop":0,"pass":45,"at":663.71,"status":"0","$dir":"/work/cqrs-spike/docs/guides","$target":"/work/cqrs-spike/docs/guides/secrets-management.md"}
+{"line":221,"hop":1,"pass":45,"at":665.61,"ms":0.4,"command":"realpath -m secrets-management.md","status":"0","out":[51,"f3d816bf99ac","/work/cqrs-spike/docs/guides/secrets-man"],"alone":{"ms":0.362}}
+{"line":221,"hop":0,"pass":45,"at":667.3,"status":"0","$target":"/work/cqrs-spike/docs/guides/secrets-management.md"}
+{"line":210,"hop":0,"pass":52,"at":668.13,"status":"0","$link":"database-operations.md"}
+{"line":217,"hop":1,"pass":46,"at":669.91,"ms":0.3,"command":"dirname /work/cqrs-spike/docs/guides/daily-workflow.md","status":"0","out":[29,"0df022842770","/work/cqrs-spike/docs/guides\n"],"alone":{"ms":0.322}}
+{"line":218,"hop":0,"pass":46,"at":671.66,"status":"0","$dir":"/work/cqrs-spike/docs/guides","$target":"/work/cqrs-spike/docs/guides/database-operations.md"}
+{"line":221,"hop":1,"pass":46,"at":673.68,"ms":0.54,"command":"realpath -m database-operations.md","status":"0","out":[52,"684ac1c99f9c","/work/cqrs-spike/docs/guides/database-op"],"alone":{"ms":0.281}}
+{"line":221,"hop":0,"pass":46,"at":675.72,"status":"0","$target":"/work/cqrs-spike/docs/guides/database-operations.md"}
+{"line":210,"hop":0,"pass":53,"at":676.78,"status":"0","$link":"debugging.md"}
+{"line":217,"hop":1,"pass":47,"at":678.29,"ms":0.47,"command":"dirname /work/cqrs-spike/docs/guides/daily-workflow.md","status":"0","out":[29,"0df022842770","/work/cqrs-spike/docs/guides\n"],"alone":{"ms":0.263}}
+{"line":218,"hop":0,"pass":47,"at":680.17,"status":"0","$dir":"/work/cqrs-spike/docs/guides","$target":"/work/cqrs-spike/docs/guides/debugging.md"}
+{"line":221,"hop":1,"pass":47,"at":681.6,"ms":0.44,"command":"realpath -m debugging.md","status":"0","out":[42,"f11a8de55003","/work/cqrs-spike/docs/guides/debugging.m"],"alone":{"ms":0.29}}
+{"line":221,"hop":0,"pass":47,"at":683.58,"status":"0","$target":"/work/cqrs-spike/docs/guides/debugging.md"}
+{"line":210,"hop":0,"pass":54,"at":684.73,"status":"0","$link":"../troubleshooting/common-issues.md"}
+{"line":217,"hop":1,"pass":48,"at":687.18,"ms":0.48,"command":"dirname /work/cqrs-spike/docs/guides/daily-workflow.md","status":"0","out":[29,"0df022842770","/work/cqrs-spike/docs/guides\n"],"alone":{"ms":0.27}}
+{"line":218,"hop":0,"pass":48,"at":689.07,"status":"0","$dir":"/work/cqrs-spike/docs/guides","$target":"/work/cqrs-spike/docs/guides/../troubleshooting/common-issues.md"}
+{"line":221,"hop":1,"pass":48,"at":690.94,"ms":0.6,"command":"realpath -m ../troubleshooting/common-issues.md","status":"0","out":[55,"5039d9046764","/work/cqrs-spike/docs/troubleshooting/co"],"alone":{"ms":0.285}}
+{"line":221,"hop":0,"pass":48,"at":692.76,"status":"0","$target":"/work/cqrs-spike/docs/troubleshooting/common-issues.md"}
+{"line":208,"hop":0,"pass":14,"at":693.76,"status":"0","$file":"/work/cqrs-spike/docs/getting-started/verification.md"}
+{"line":227,"hop":1,"pass":14,"at":696.39,"ms":1.64,"command":"grep -oE '\\[.*\\]\\(([^)]+)\\)' /work/cqrs-spike/docs/getting-started/verification.md","status":"0","out":[120,"b491b0e2848b","[Quick Start](quick-start.md)\n[Daily Wor"],"alone":{"ms":0.459}}
+{"line":227,"hop":2,"pass":14,"at":697.37,"ms":1.44,"command":"grep -oE '\\([^)]+\\)'","status":"0","in":[120,"b491b0e2848b","[Quick Start](quick-start.md)\n[Daily Wor"],"out":[77,"93de105a76ee","(quick-start.md)\n(../guides/daily-workfl"],"alone":{"ms":0.4}}
+{"line":227,"hop":3,"pass":14,"at":697.67,"ms":2.38,"command":"tr -d '()'","status":"0","in":[77,"93de105a76ee","(quick-start.md)\n(../guides/daily-workfl"],"out":[71,"6affd1c9784b","quick-start.md\n../guides/daily-workflow."],"alone":{"ms":0.26}}
+{"line":210,"hop":0,"pass":55,"at":700.57,"status":"0","$link":"quick-start.md"}
+{"line":217,"hop":1,"pass":49,"at":702.36,"ms":0.41,"command":"dirname /work/cqrs-spike/docs/getting-started/verification.md","status":"0","out":[38,"12e566710a60","/work/cqrs-spike/docs/getting-started\n"],"alone":{"ms":0.244}}
+{"line":218,"hop":0,"pass":49,"at":704.13,"status":"0","$dir":"/work/cqrs-spike/docs/getting-started","$target":"/work/cqrs-spike/docs/getting-started/quick-start.md"}
+{"line":221,"hop":1,"pass":49,"at":705.72,"ms":0.54,"command":"realpath -m quick-start.md","status":"0","out":[53,"5a2c4252ba31","/work/cqrs-spike/docs/getting-started/qu"],"alone":{"ms":0.256}}
+{"line":221,"hop":0,"pass":49,"at":707.71,"status":"0","$target":"/work/cqrs-spike/docs/getting-started/quick-start.md"}
+{"line":210,"hop":0,"pass":56,"at":708.73,"status":"0","$link":"../guides/daily-workflow.md"}
+{"line":217,"hop":1,"pass":50,"at":710.18,"ms":0.57,"command":"dirname /work/cqrs-spike/docs/getting-started/verification.md","status":"0","out":[38,"12e566710a60","/work/cqrs-spike/docs/getting-started\n"],"alone":{"ms":0.277}}
+{"line":218,"hop":0,"pass":50,"at":712.19,"status":"0","$dir":"/work/cqrs-spike/docs/getting-started","$target":"/work/cqrs-spike/docs/getting-started/../guides/daily-workflow.md"}
+{"line":221,"hop":1,"pass":50,"at":713.94,"ms":0.56,"command":"realpath -m ../guides/daily-workflow.md","status":"0","out":[47,"dfab958ec61b","/work/cqrs-spike/docs/guides/daily-workf"],"alone":{"ms":0.274}}
+{"line":221,"hop":0,"pass":50,"at":715.82,"status":"0","$target":"/work/cqrs-spike/docs/guides/daily-workflow.md"}
+{"line":210,"hop":0,"pass":57,"at":716.89,"status":"0","$link":"../architecture/overview.md"}
+{"line":217,"hop":1,"pass":51,"at":718.63,"ms":0.41,"command":"dirname /work/cqrs-spike/docs/getting-started/verification.md","status":"0","out":[38,"12e566710a60","/work/cqrs-spike/docs/getting-started\n"],"alone":{"ms":0.283}}
+{"line":218,"hop":0,"pass":51,"at":720.55,"status":"0","$dir":"/work/cqrs-spike/docs/getting-started","$target":"/work/cqrs-spike/docs/getting-started/../architecture/overview.md"}
+{"line":221,"hop":1,"pass":51,"at":722.34,"ms":0.49,"command":"realpath -m ../architecture/overview.md","status":"0","out":[47,"28d61af313bc","/work/cqrs-spike/docs/architecture/overv"],"alone":{"ms":0.28}}
+{"line":221,"hop":0,"pass":51,"at":724.38,"status":"0","$target":"/work/cqrs-spike/docs/architecture/overview.md"}
+{"line":208,"hop":0,"pass":15,"at":725.27,"status":"0","$file":"/work/cqrs-spike/docs/getting-started/quick-start.md"}
+{"line":227,"hop":1,"pass":15,"at":728.57,"ms":0.64,"command":"grep -oE '\\[.*\\]\\(([^)]+)\\)' /work/cqrs-spike/docs/getting-started/quick-start.md","status":"0","out":[228,"72ed29c96a55","[Prerequisites](prerequisites.md)\n[First"],"alone":{"ms":0.369}}
+{"line":227,"hop":3,"pass":15,"at":728.88,"ms":2.92,"command":"tr -d '()'","status":"0","in":[139,"dfe86ffea504","(prerequisites.md)\n(first-time-setup.md)"],"out":[129,"463a259e81b3","prerequisites.md\nfirst-time-setup.md\n../"],"alone":{"ms":0.308}}
+{"line":227,"hop":2,"pass":15,"at":730.25,"ms":0.61,"command":"grep -oE '\\([^)]+\\)'","status":"0","in":[228,"72ed29c96a55","[Prerequisites](prerequisites.md)\n[First"],"out":[139,"dfe86ffea504","(prerequisites.md)\n(first-time-setup.md)"],"alone":{"ms":0.372}}
+{"line":210,"hop":0,"pass":58,"at":732.95,"status":"0","$link":"prerequisites.md"}
+{"line":217,"hop":1,"pass":52,"at":735.06,"ms":0.55,"command":"dirname /work/cqrs-spike/docs/getting-started/quick-start.md","status":"0","out":[38,"12e566710a60","/work/cqrs-spike/docs/getting-started\n"],"alone":{"ms":0.316}}
+{"line":218,"hop":0,"pass":52,"at":737.03,"status":"0","$dir":"/work/cqrs-spike/docs/getting-started","$target":"/work/cqrs-spike/docs/getting-started/prerequisites.md"}
+{"line":221,"hop":1,"pass":52,"at":738.94,"ms":0.49,"command":"realpath -m prerequisites.md","status":"0","out":[55,"2210b66507bc","/work/cqrs-spike/docs/getting-started/pr"],"alone":{"ms":0.279}}
+{"line":221,"hop":0,"pass":52,"at":740.72,"status":"0","$target":"/work/cqrs-spike/docs/getting-started/prerequisites.md"}
+{"line":210,"hop":0,"pass":59,"at":741.81,"status":"0","$link":"first-time-setup.md"}
+{"line":217,"hop":1,"pass":53,"at":743.89,"ms":0.4,"command":"dirname /work/cqrs-spike/docs/getting-started/quick-start.md","status":"0","out":[38,"12e566710a60","/work/cqrs-spike/docs/getting-started\n"],"alone":{"ms":0.325}}
+{"line":218,"hop":0,"pass":53,"at":745.84,"status":"0","$dir":"/work/cqrs-spike/docs/getting-started","$target":"/work/cqrs-spike/docs/getting-started/first-time-setup.md"}
+{"line":221,"hop":1,"pass":53,"at":747.6,"ms":0.45,"command":"realpath -m first-time-setup.md","status":"0","out":[58,"5c8b93a592f8","/work/cqrs-spike/docs/getting-started/fi"],"alone":{"ms":0.291}}
+{"line":221,"hop":0,"pass":53,"at":749.87,"status":"0","$target":"/work/cqrs-spike/docs/getting-started/first-time-setup.md"}
+{"line":210,"hop":0,"pass":60,"at":751.02,"status":"0","$link":"../guides/daily-workflow.md"}
+{"line":217,"hop":1,"pass":54,"at":753.14,"ms":0.53,"command":"dirname /work/cqrs-spike/docs/getting-started/quick-start.md","status":"0","out":[38,"12e566710a60","/work/cqrs-spike/docs/getting-started\n"],"alone":{"ms":0.287}}
+{"line":218,"hop":0,"pass":54,"at":755.24,"status":"0","$dir":"/work/cqrs-spike/docs/getting-started","$target":"/work/cqrs-spike/docs/getting-started/../guides/daily-workflow.md"}
+{"line":221,"hop":1,"pass":54,"at":756.81,"ms":0.42,"command":"realpath -m ../guides/daily-workflow.md","status":"0","out":[47,"dfab958ec61b","/work/cqrs-spike/docs/guides/daily-workf"],"alone":{"ms":0.288}}
+{"line":221,"hop":0,"pass":54,"at":758.91,"status":"0","$target":"/work/cqrs-spike/docs/guides/daily-workflow.md"}
+{"line":210,"hop":0,"pass":61,"at":760.43,"status":"0","$link":"../architecture/overview.md"}
+{"line":217,"hop":1,"pass":55,"at":762.4,"ms":0.35,"command":"dirname /work/cqrs-spike/docs/getting-started/quick-start.md","status":"0","out":[38,"12e566710a60","/work/cqrs-spike/docs/getting-started\n"],"alone":{"ms":0.294}}
+{"line":218,"hop":0,"pass":55,"at":764.26,"status":"0","$dir":"/work/cqrs-spike/docs/getting-started","$target":"/work/cqrs-spike/docs/getting-started/../architecture/overview.md"}
+{"line":221,"hop":1,"pass":55,"at":766.64,"ms":0.35,"command":"realpath -m ../architecture/overview.md","status":"0","out":[47,"28d61af313bc","/work/cqrs-spike/docs/architecture/overv"],"alone":{"ms":0.285}}
+{"line":221,"hop":0,"pass":55,"at":768.53,"status":"0","$target":"/work/cqrs-spike/docs/architecture/overview.md"}
+{"line":210,"hop":0,"pass":62,"at":769.7,"status":"0","$link":"../troubleshooting/common-issues.md"}
+{"line":217,"hop":1,"pass":56,"at":771.51,"ms":0.41,"command":"dirname /work/cqrs-spike/docs/getting-started/quick-start.md","status":"0","out":[38,"12e566710a60","/work/cqrs-spike/docs/getting-started\n"],"alone":{"ms":0.325}}
+{"line":218,"hop":0,"pass":56,"at":773.38,"status":"0","$dir":"/work/cqrs-spike/docs/getting-started","$target":"/work/cqrs-spike/docs/getting-started/../troubleshooting/common-issues.md"}
+{"line":221,"hop":1,"pass":56,"at":774.91,"ms":0.34,"command":"realpath -m ../troubleshooting/common-issues.md","status":"0","out":[55,"5039d9046764","/work/cqrs-spike/docs/troubleshooting/co"],"alone":{"ms":0.285}}
+{"line":221,"hop":0,"pass":56,"at":776.31,"status":"0","$target":"/work/cqrs-spike/docs/troubleshooting/common-issues.md"}
+{"line":208,"hop":0,"pass":16,"at":777.17,"status":"0","$file":"/work/cqrs-spike/docs/getting-started/prerequisites.md"}
+{"line":227,"hop":1,"pass":16,"at":780.0,"ms":0.54,"command":"grep -oE '\\[.*\\]\\(([^)]+)\\)' /work/cqrs-spike/docs/getting-started/prerequisites.md","status":"0","out":[70,"7461e1fb3ed3","[First-Time Setup](first-time-setup.md)\n"],"alone":{"ms":0.451}}
+{"line":227,"hop":3,"pass":16,"at":780.16,"ms":2.17,"command":"tr -d '()'","status":"0","in":[39,"4e8bf21da1ee","(first-time-setup.md)\n(quick-start.md)\n"],"out":[35,"fd9ecc23451e","first-time-setup.md\nquick-start.md\n"],"alone":{"ms":0.271}}
+{"line":227,"hop":2,"pass":16,"at":780.86,"ms":0.39,"command":"grep -oE '\\([^)]+\\)'","status":"0","in":[70,"7461e1fb3ed3","[First-Time Setup](first-time-setup.md)\n"],"out":[39,"4e8bf21da1ee","(first-time-setup.md)\n(quick-start.md)\n"],"alone":{"ms":0.368}}
+{"line":210,"hop":0,"pass":63,"at":783.03,"status":"0","$link":"first-time-setup.md"}
+{"line":217,"hop":1,"pass":57,"at":784.83,"ms":0.47,"command":"dirname /work/cqrs-spike/docs/getting-started/prerequisites.md","status":"0","out":[38,"12e566710a60","/work/cqrs-spike/docs/getting-started\n"],"alone":{"ms":0.242}}
+{"line":218,"hop":0,"pass":57,"at":786.81,"status":"0","$dir":"/work/cqrs-spike/docs/getting-started","$target":"/work/cqrs-spike/docs/getting-started/first-time-setup.md"}
+{"line":221,"hop":1,"pass":57,"at":788.73,"ms":0.57,"command":"realpath -m first-time-setup.md","status":"0","out":[58,"5c8b93a592f8","/work/cqrs-spike/docs/getting-started/fi"],"alone":{"ms":0.284}}
+{"line":221,"hop":0,"pass":57,"at":790.82,"status":"0","$target":"/work/cqrs-spike/docs/getting-started/first-time-setup.md"}
+{"line":210,"hop":0,"pass":64,"at":792.05,"status":"0","$link":"quick-start.md"}
+{"line":217,"hop":1,"pass":58,"at":794.05,"ms":0.72,"command":"dirname /work/cqrs-spike/docs/getting-started/prerequisites.md","status":"0","out":[38,"12e566710a60","/work/cqrs-spike/docs/getting-started\n"],"alone":{"ms":0.248}}
+{"line":218,"hop":0,"pass":58,"at":796.14,"status":"0","$dir":"/work/cqrs-spike/docs/getting-started","$target":"/work/cqrs-spike/docs/getting-started/quick-start.md"}
+{"line":221,"hop":1,"pass":58,"at":797.82,"ms":0.53,"command":"realpath -m quick-start.md","status":"0","out":[53,"5a2c4252ba31","/work/cqrs-spike/docs/getting-started/qu"],"alone":{"ms":0.254}}
+{"line":221,"hop":0,"pass":58,"at":799.87,"status":"0","$target":"/work/cqrs-spike/docs/getting-started/quick-start.md"}
+{"line":208,"hop":0,"pass":17,"at":800.73,"status":"0","$file":"/work/cqrs-spike/docs/getting-started/first-time-setup.md"}
+{"line":227,"hop":1,"pass":17,"at":803.58,"ms":1.42,"command":"grep -oE '\\[.*\\]\\(([^)]+)\\)' /work/cqrs-spike/docs/getting-started/first-time-setup.md","status":"0","out":[182,"d496fe7f31d4","[Quick Start](quick-start.md)\n[Daily Wor"],"alone":{"ms":0.394}}
+{"line":227,"hop":3,"pass":17,"at":804.67,"ms":2.51,"command":"tr -d '()'","status":"0","in":[115,"dacc296ee58c","(quick-start.md)\n(../guides/daily-workfl"],"out":[107,"28f43e4b3739","quick-start.md\n../guides/daily-workflow."],"alone":{"ms":0.274}}
+{"line":227,"hop":2,"pass":17,"at":805.45,"ms":0.73,"command":"grep -oE '\\([^)]+\\)'","status":"0","in":[182,"d496fe7f31d4","[Quick Start](quick-start.md)\n[Daily Wor"],"out":[115,"dacc296ee58c","(quick-start.md)\n(../guides/daily-workfl"],"alone":{"ms":0.364}}
+{"line":210,"hop":0,"pass":65,"at":808.32,"status":"0","$link":"quick-start.md"}
+{"line":217,"hop":1,"pass":59,"at":810.33,"ms":0.44,"command":"dirname /work/cqrs-spike/docs/getting-started/first-time-setup.md","status":"0","out":[38,"12e566710a60","/work/cqrs-spike/docs/getting-started\n"],"alone":{"ms":0.255}}
+{"line":218,"hop":0,"pass":59,"at":812.21,"status":"0","$dir":"/work/cqrs-spike/docs/getting-started","$target":"/work/cqrs-spike/docs/getting-started/quick-start.md"}
+{"line":221,"hop":1,"pass":59,"at":813.54,"ms":0.47,"command":"realpath -m quick-start.md","status":"0","out":[53,"5a2c4252ba31","/work/cqrs-spike/docs/getting-started/qu"],"alone":{"ms":0.317}}
+{"line":221,"hop":0,"pass":59,"at":815.46,"status":"0","$target":"/work/cqrs-spike/docs/getting-started/quick-start.md"}
+{"line":210,"hop":0,"pass":66,"at":816.62,"status":"0","$link":"../guides/daily-workflow.md"}
+{"line":217,"hop":1,"pass":60,"at":818.48,"ms":0.39,"command":"dirname /work/cqrs-spike/docs/getting-started/first-time-setup.md","status":"0","out":[38,"12e566710a60","/work/cqrs-spike/docs/getting-started\n"],"alone":{"ms":0.265}}
+{"line":218,"hop":0,"pass":60,"at":820.38,"status":"0","$dir":"/work/cqrs-spike/docs/getting-started","$target":"/work/cqrs-spike/docs/getting-started/../guides/daily-workflow.md"}
+{"line":221,"hop":1,"pass":60,"at":821.91,"ms":0.62,"command":"realpath -m ../guides/daily-workflow.md","status":"0","out":[47,"dfab958ec61b","/work/cqrs-spike/docs/guides/daily-workf"],"alone":{"ms":0.274}}
+{"line":221,"hop":0,"pass":60,"at":823.91,"status":"0","$target":"/work/cqrs-spike/docs/guides/daily-workflow.md"}
+{"line":210,"hop":0,"pass":67,"at":825.19,"status":"0","$link":"../architecture/overview.md"}
+{"line":217,"hop":1,"pass":61,"at":827.53,"ms":0.49,"command":"dirname /work/cqrs-spike/docs/getting-started/first-time-setup.md","status":"0","out":[38,"12e566710a60","/work/cqrs-spike/docs/getting-started\n"],"alone":{"ms":0.263}}
+{"line":218,"hop":0,"pass":61,"at":829.95,"status":"0","$dir":"/work/cqrs-spike/docs/getting-started","$target":"/work/cqrs-spike/docs/getting-started/../architecture/overview.md"}
+{"line":221,"hop":1,"pass":61,"at":832.02,"ms":0.48,"command":"realpath -m ../architecture/overview.md","status":"0","out":[47,"28d61af313bc","/work/cqrs-spike/docs/architecture/overv"],"alone":{"ms":0.287}}
+{"line":221,"hop":0,"pass":61,"at":834.06,"status":"0","$target":"/work/cqrs-spike/docs/architecture/overview.md"}
+{"line":210,"hop":0,"pass":68,"at":835.14,"status":"0","$link":"../troubleshooting/common-issues.md"}
+{"line":217,"hop":1,"pass":62,"at":837.06,"ms":0.5,"command":"dirname /work/cqrs-spike/docs/getting-started/first-time-setup.md","status":"0","out":[38,"12e566710a60","/work/cqrs-spike/docs/getting-started\n"],"alone":{"ms":0.242}}
+{"line":218,"hop":0,"pass":62,"at":839.15,"status":"0","$dir":"/work/cqrs-spike/docs/getting-started","$target":"/work/cqrs-spike/docs/getting-started/../troubleshooting/common-issues.md"}
+{"line":221,"hop":1,"pass":62,"at":841.08,"ms":0.57,"command":"realpath -m ../troubleshooting/common-issues.md","status":"0","out":[55,"5039d9046764","/work/cqrs-spike/docs/troubleshooting/co"],"alone":{"ms":0.307}}
+{"line":221,"hop":0,"pass":62,"at":843.0,"status":"0","$target":"/work/cqrs-spike/docs/troubleshooting/common-issues.md"}
+{"line":208,"hop":0,"pass":18,"at":843.83,"status":"0","$file":"/work/cqrs-spike/docs/architecture/security.md"}
+{"line":227,"hop":1,"pass":18,"at":846.42,"ms":0.4,"command":"grep -oE '\\[.*\\]\\(([^)]+)\\)' /work/cqrs-spike/docs/architecture/security.md","status":"0","out":[190,"a96850b91d45","[Secrets Management](../guides/secrets-m"],"alone":{"ms":0.383}}
+{"line":227,"hop":2,"pass":18,"at":846.97,"ms":0.63,"command":"grep -oE '\\([^)]+\\)'","status":"0","in":[190,"a96850b91d45","[Secrets Management](../guides/secrets-m"],"out":[108,"96daf527e0eb","(../guides/secrets-management.md)\n(overv"],"alone":{"ms":0.364}}
+{"line":227,"hop":3,"pass":18,"at":847.23,"ms":1.09,"command":"tr -d '()'","status":"0","in":[108,"96daf527e0eb","(../guides/secrets-management.md)\n(overv"],"out":[100,"6c463593f7e2","../guides/secrets-management.md\noverview"],"alone":{"ms":0.284}}
+{"line":210,"hop":0,"pass":69,"at":849.09,"status":"0","$link":"../guides/secrets-management.md"}
+{"line":217,"hop":1,"pass":63,"at":851.22,"ms":0.43,"command":"dirname /work/cqrs-spike/docs/architecture/security.md","status":"0","out":[35,"41582c5d15e9","/work/cqrs-spike/docs/architecture\n"],"alone":{"ms":0.226}}
+{"line":218,"hop":0,"pass":63,"at":853.21,"status":"0","$dir":"/work/cqrs-spike/docs/architecture","$target":"/work/cqrs-spike/docs/architecture/../guides/secrets-management.md"}
+{"line":221,"hop":1,"pass":63,"at":855.05,"ms":0.52,"command":"realpath -m ../guides/secrets-management.md","status":"0","out":[51,"f3d816bf99ac","/work/cqrs-spike/docs/guides/secrets-man"],"alone":{"ms":0.286}}
+{"line":221,"hop":0,"pass":63,"at":857.42,"status":"0","$target":"/work/cqrs-spike/docs/guides/secrets-management.md"}
+{"line":210,"hop":0,"pass":70,"at":858.64,"status":"0","$link":"overview.md"}
+{"line":217,"hop":1,"pass":64,"at":860.66,"ms":0.56,"command":"dirname /work/cqrs-spike/docs/architecture/security.md","status":"0","out":[35,"41582c5d15e9","/work/cqrs-spike/docs/architecture\n"],"alone":{"ms":0.258}}
+{"line":218,"hop":0,"pass":64,"at":862.71,"status":"0","$dir":"/work/cqrs-spike/docs/architecture","$target":"/work/cqrs-spike/docs/architecture/overview.md"}
+{"line":221,"hop":1,"pass":64,"at":864.77,"ms":0.53,"command":"realpath -m overview.md","status":"0","out":[47,"28d61af313bc","/work/cqrs-spike/docs/architecture/overv"],"alone":{"ms":0.327}}
+{"line":221,"hop":0,"pass":64,"at":866.79,"status":"0","$target":"/work/cqrs-spike/docs/architecture/overview.md"}
+{"line":210,"hop":0,"pass":71,"at":867.78,"status":"0","$link":"../../VAULT_SETUP.md"}
+{"line":217,"hop":1,"pass":65,"at":869.68,"ms":0.54,"command":"dirname /work/cqrs-spike/docs/architecture/security.md","status":"0","out":[35,"41582c5d15e9","/work/cqrs-spike/docs/architecture\n"],"alone":{"ms":0.294}}
+{"line":218,"hop":0,"pass":65,"at":872.03,"status":"0","$dir":"/work/cqrs-spike/docs/architecture","$target":"/work/cqrs-spike/docs/architecture/../../VAULT_SETUP.md"}
+{"line":221,"hop":1,"pass":65,"at":874.35,"ms":0.55,"command":"realpath -m ../../VAULT_SETUP.md","status":"0","out":[32,"45059846af2b","/work/cqrs-spike/VAULT_SETUP.md\n"],"alone":{"ms":0.271}}
+{"line":221,"hop":0,"pass":65,"at":876.69,"status":"0","$target":"/work/cqrs-spike/VAULT_SETUP.md"}
+{"line":210,"hop":0,"pass":72,"at":877.95,"status":"0","$link":"../troubleshooting/vault-issues.md"}
+{"line":217,"hop":1,"pass":66,"at":880.48,"ms":0.46,"command":"dirname /work/cqrs-spike/docs/architecture/security.md","status":"0","out":[35,"41582c5d15e9","/work/cqrs-spike/docs/architecture\n"],"alone":{"ms":0.289}}
+{"line":218,"hop":0,"pass":66,"at":882.44,"status":"0","$dir":"/work/cqrs-spike/docs/architecture","$target":"/work/cqrs-spike/docs/architecture/../troubleshooting/vault-issues.md"}
+{"line":221,"hop":1,"pass":66,"at":884.89,"ms":0.44,"command":"realpath -m ../troubleshooting/vault-issues.md","status":"0","out":[54,"5244da9bd314","/work/cqrs-spike/docs/troubleshooting/va"],"alone":{"ms":0.29}}
+{"line":221,"hop":0,"pass":66,"at":886.92,"status":"0","$target":"/work/cqrs-spike/docs/troubleshooting/vault-issues.md"}
+{"line":208,"hop":0,"pass":19,"at":888.06,"status":"0","$file":"/work/cqrs-spike/docs/architecture/overview.md"}
+{"line":227,"hop":1,"pass":19,"at":890.38,"ms":2.16,"command":"grep -oE '\\[.*\\]\\(([^)]+)\\)' /work/cqrs-spike/docs/architecture/overview.md","status":"0","out":[201,"dd54f6f5f020","[Infrastructure Components](infrastructu"],"alone":{"ms":0.397}}
+{"line":227,"hop":2,"pass":19,"at":892.23,"ms":0.99,"command":"grep -oE '\\([^)]+\\)'","status":"0","in":[201,"dd54f6f5f020","[Infrastructure Components](infrastructu"],"out":[119,"6fa76da505c1","(infrastructure-components.md)\n(networki"],"alone":{"ms":0.374}}
+{"line":227,"hop":3,"pass":19,"at":893.42,"ms":0.27,"command":"tr -d '()'","status":"0","in":[119,"6fa76da505c1","(infrastructure-components.md)\n(networki"],"out":[109,"b99915455c45","infrastructure-components.md\nnetworking."],"alone":{"ms":0.288}}
+{"line":210,"hop":0,"pass":73,"at":894.77,"status":"0","$link":"infrastructure-components.md"}
+{"line":217,"hop":1,"pass":67,"at":896.52,"ms":0.51,"command":"dirname /work/cqrs-spike/docs/architecture/overview.md","status":"0","out":[35,"41582c5d15e9","/work/cqrs-spike/docs/architecture\n"],"alone":{"ms":0.261}}
+{"line":218,"hop":0,"pass":67,"at":898.5,"status":"0","$dir":"/work/cqrs-spike/docs/architecture","$target":"/work/cqrs-spike/docs/architecture/infrastructure-components.md"}
+{"line":221,"hop":1,"pass":67,"at":900.33,"ms":0.5,"command":"realpath -m infrastructure-components.md","status":"0","out":[64,"cc7db249a7fa","/work/cqrs-spike/docs/architecture/infra"],"alone":{"ms":0.295}}
+{"line":221,"hop":0,"pass":67,"at":902.44,"status":"0","$target":"/work/cqrs-spike/docs/architecture/infrastructure-components.md"}
+{"line":210,"hop":0,"pass":74,"at":903.64,"status":"0","$link":"networking.md"}
+{"line":217,"hop":1,"pass":68,"at":905.44,"ms":0.71,"command":"dirname /work/cqrs-spike/docs/architecture/overview.md","status":"0","out":[35,"41582c5d15e9","/work/cqrs-spike/docs/architecture\n"],"alone":{"ms":0.288}}
+{"line":218,"hop":0,"pass":68,"at":907.75,"status":"0","$dir":"/work/cqrs-spike/docs/architecture","$target":"/work/cqrs-spike/docs/architecture/networking.md"}
+{"line":221,"hop":1,"pass":68,"at":910.52,"ms":0.36,"command":"realpath -m networking.md","status":"0","out":[49,"b7b9bccda238","/work/cqrs-spike/docs/architecture/netwo"],"alone":{"ms":0.319}}
+{"line":221,"hop":0,"pass":68,"at":912.59,"status":"0","$target":"/work/cqrs-spike/docs/architecture/networking.md"}
+{"line":210,"hop":0,"pass":75,"at":913.69,"status":"0","$link":"security.md"}
+{"line":217,"hop":1,"pass":69,"at":915.9,"ms":0.53,"command":"dirname /work/cqrs-spike/docs/architecture/overview.md","status":"0","out":[35,"41582c5d15e9","/work/cqrs-spike/docs/architecture\n"],"alone":{"ms":0.281}}
+{"line":218,"hop":0,"pass":69,"at":918.39,"status":"0","$dir":"/work/cqrs-spike/docs/architecture","$target":"/work/cqrs-spike/docs/architecture/security.md"}
+{"line":221,"hop":1,"pass":69,"at":920.58,"ms":0.5,"command":"realpath -m security.md","status":"0","out":[47,"758a8211dcb2","/work/cqrs-spike/docs/architecture/secur"],"alone":{"ms":0.348}}
+{"line":221,"hop":0,"pass":69,"at":922.66,"status":"0","$target":"/work/cqrs-spike/docs/architecture/security.md"}
+{"line":210,"hop":0,"pass":76,"at":923.86,"status":"0","$link":"error-handling.md"}
+{"line":217,"hop":1,"pass":70,"at":925.74,"ms":0.4,"command":"dirname /work/cqrs-spike/docs/architecture/overview.md","status":"0","out":[35,"41582c5d15e9","/work/cqrs-spike/docs/architecture\n"],"alone":{"ms":0.259}}
+{"line":218,"hop":0,"pass":70,"at":927.93,"status":"0","$dir":"/work/cqrs-spike/docs/architecture","$target":"/work/cqrs-spike/docs/architecture/error-handling.md"}
+{"line":221,"hop":1,"pass":70,"at":930.07,"ms":0.51,"command":"realpath -m error-handling.md","status":"0","out":[53,"e4164817b701","/work/cqrs-spike/docs/architecture/error"],"alone":{"ms":0.313}}
+{"line":221,"hop":0,"pass":70,"at":932.26,"status":"0","$target":"/work/cqrs-spike/docs/architecture/error-handling.md"}
+{"line":210,"hop":0,"pass":77,"at":933.32,"status":"0","$link":"../../documentation/CONSTITUTION.md"}
+{"line":217,"hop":1,"pass":71,"at":935.55,"ms":0.6,"command":"dirname /work/cqrs-spike/docs/architecture/overview.md","status":"0","out":[35,"41582c5d15e9","/work/cqrs-spike/docs/architecture\n"],"alone":{"ms":0.317}}
+{"line":218,"hop":0,"pass":71,"at":937.86,"status":"0","$dir":"/work/cqrs-spike/docs/architecture","$target":"/work/cqrs-spike/docs/architecture/../../documentation/CONSTITUTION.md"}
+{"line":221,"hop":1,"pass":71,"at":939.71,"ms":0.86,"command":"realpath -m ../../documentation/CONSTITUTION.md","status":"0","out":[47,"c8182220b21d","/work/cqrs-spike/documentation/CONSTITUT"],"alone":{"ms":0.295}}
+{"line":221,"hop":0,"pass":71,"at":942.2,"status":"0","$target":"/work/cqrs-spike/documentation/CONSTITUTION.md"}
+{"line":208,"hop":0,"pass":20,"at":943.91,"status":"0","$file":"/work/cqrs-spike/docs/architecture/networking.md"}
+{"line":227,"hop":1,"pass":20,"at":947.17,"ms":0.84,"command":"grep -oE '\\[.*\\]\\(([^)]+)\\)' /work/cqrs-spike/docs/architecture/networking.md","status":"0","out":[181,"cc2778059f31","[Infrastructure Components](infrastructu"],"alone":{"ms":0.399}}
+{"line":227,"hop":2,"pass":20,"at":948.16,"ms":1.4,"command":"grep -oE '\\([^)]+\\)'","status":"0","in":[181,"cc2778059f31","[Infrastructure Components](infrastructu"],"out":[97,"560c7ce4a13b","(infrastructure-components.md)\n(overview"],"alone":{"ms":0.371}}
+{"line":227,"hop":3,"pass":20,"at":949.17,"ms":1.41,"command":"tr -d '()'","status":"0","in":[97,"560c7ce4a13b","(infrastructure-components.md)\n(overview"],"out":[89,"4c798f84b93d","infrastructure-components.md\noverview.md"],"alone":{"ms":0.267}}
+{"line":210,"hop":0,"pass":78,"at":951.57,"status":"0","$link":"infrastructure-components.md"}
+{"line":217,"hop":1,"pass":72,"at":953.78,"ms":0.51,"command":"dirname /work/cqrs-spike/docs/architecture/networking.md","status":"0","out":[35,"41582c5d15e9","/work/cqrs-spike/docs/architecture\n"],"alone":{"ms":0.287}}
+{"line":218,"hop":0,"pass":72,"at":956.15,"status":"0","$dir":"/work/cqrs-spike/docs/architecture","$target":"/work/cqrs-spike/docs/architecture/infrastructure-components.md"}
+{"line":221,"hop":1,"pass":72,"at":958.17,"ms":0.59,"command":"realpath -m infrastructure-components.md","status":"0","out":[64,"cc7db249a7fa","/work/cqrs-spike/docs/architecture/infra"],"alone":{"ms":0.304}}
+{"line":221,"hop":0,"pass":72,"at":960.3,"status":"0","$target":"/work/cqrs-spike/docs/architecture/infrastructure-components.md"}
+{"line":210,"hop":0,"pass":79,"at":961.52,"status":"0","$link":"overview.md"}
+{"line":217,"hop":1,"pass":73,"at":963.08,"ms":0.47,"command":"dirname /work/cqrs-spike/docs/architecture/networking.md","status":"0","out":[35,"41582c5d15e9","/work/cqrs-spike/docs/architecture\n"],"alone":{"ms":0.283}}
+{"line":218,"hop":0,"pass":73,"at":965.67,"status":"0","$dir":"/work/cqrs-spike/docs/architecture","$target":"/work/cqrs-spike/docs/architecture/overview.md"}
+{"line":221,"hop":1,"pass":73,"at":967.54,"ms":0.58,"command":"realpath -m overview.md","status":"0","out":[47,"28d61af313bc","/work/cqrs-spike/docs/architecture/overv"],"alone":{"ms":0.291}}
+{"line":221,"hop":0,"pass":73,"at":969.54,"status":"0","$target":"/work/cqrs-spike/docs/architecture/overview.md"}
+{"line":210,"hop":0,"pass":80,"at":970.64,"status":"0","$link":"security.md"}
+{"line":217,"hop":1,"pass":74,"at":972.34,"ms":0.53,"command":"dirname /work/cqrs-spike/docs/architecture/networking.md","status":"0","out":[35,"41582c5d15e9","/work/cqrs-spike/docs/architecture\n"],"alone":{"ms":0.268}}
+{"line":218,"hop":0,"pass":74,"at":974.46,"status":"0","$dir":"/work/cqrs-spike/docs/architecture","$target":"/work/cqrs-spike/docs/architecture/security.md"}
+{"line":221,"hop":1,"pass":74,"at":976.65,"ms":0.47,"command":"realpath -m security.md","status":"0","out":[47,"758a8211dcb2","/work/cqrs-spike/docs/architecture/secur"],"alone":{"ms":0.268}}
+{"line":221,"hop":0,"pass":74,"at":978.69,"status":"0","$target":"/work/cqrs-spike/docs/architecture/security.md"}
+{"line":210,"hop":0,"pass":81,"at":979.65,"status":"0","$link":"../troubleshooting/docker-issues.md"}
+{"line":217,"hop":1,"pass":75,"at":981.31,"ms":0.33,"command":"dirname /work/cqrs-spike/docs/architecture/networking.md","status":"0","out":[35,"41582c5d15e9","/work/cqrs-spike/docs/architecture\n"],"alone":{"ms":0.266}}
+{"line":218,"hop":0,"pass":75,"at":983.19,"status":"0","$dir":"/work/cqrs-spike/docs/architecture","$target":"/work/cqrs-spike/docs/architecture/../troubleshooting/docker-issues.md"}
+{"line":221,"hop":1,"pass":75,"at":984.98,"ms":0.47,"command":"realpath -m ../troubleshooting/docker-issues.md","status":"0","out":[55,"5b2a0d3f9d82","/work/cqrs-spike/docs/troubleshooting/do"],"alone":{"ms":0.318}}
+{"line":221,"hop":0,"pass":75,"at":987.02,"status":"0","$target":"/work/cqrs-spike/docs/troubleshooting/docker-issues.md"}
+{"line":208,"hop":0,"pass":21,"at":988.22,"status":"0","$file":"/work/cqrs-spike/docs/architecture/infrastructure-components.md"}
+{"line":227,"hop":3,"pass":21,"at":991.24,"ms":2.44,"command":"tr -d '()'","status":"0","in":[71,"00f3878390ea","(overview.md)\n(networking.md)\n(security."],"out":[63,"7bc4318ba119","overview.md\nnetworking.md\nsecurity.md\n.."],"alone":{"ms":0.322}}
+{"line":227,"hop":1,"pass":21,"at":991.39,"ms":0.93,"command":"grep -oE '\\[.*\\]\\(([^)]+)\\)' /work/cqrs-spike/docs/architecture/infrastructure-components.md","status":"0","out":[136,"cd59c8b88e5c","[Architecture Overview](overview.md)\n[Ne"],"alone":{"ms":0.397}}
+{"line":227,"hop":2,"pass":21,"at":991.77,"ms":1.22,"command":"grep -oE '\\([^)]+\\)'","status":"0","in":[136,"cd59c8b88e5c","[Architecture Overview](overview.md)\n[Ne"],"out":[71,"00f3878390ea","(overview.md)\n(networking.md)\n(security."],"alone":{"ms":0.367}}
+{"line":210,"hop":0,"pass":82,"at":994.71,"status":"0","$link":"overview.md"}
+{"line":217,"hop":1,"pass":76,"at":996.93,"ms":0.47,"command":"dirname /work/cqrs-spike/docs/architecture/infrastructure-components.md","status":"0","out":[35,"41582c5d15e9","/work/cqrs-spike/docs/architecture\n"],"alone":{"ms":0.319}}
+{"line":218,"hop":0,"pass":76,"at":999.05,"status":"0","$dir":"/work/cqrs-spike/docs/architecture","$target":"/work/cqrs-spike/docs/architecture/overview.md"}
+{"line":221,"hop":1,"pass":76,"at":1001.14,"ms":0.44,"command":"realpath -m overview.md","status":"0","out":[47,"28d61af313bc","/work/cqrs-spike/docs/architecture/overv"],"alone":{"ms":0.3}}
+{"line":221,"hop":0,"pass":76,"at":1003.15,"status":"0","$target":"/work/cqrs-spike/docs/architecture/overview.md"}
+{"line":210,"hop":0,"pass":83,"at":1004.2,"status":"0","$link":"networking.md"}
+{"line":217,"hop":1,"pass":77,"at":1005.75,"ms":0.51,"command":"dirname /work/cqrs-spike/docs/architecture/infrastructure-components.md","status":"0","out":[35,"41582c5d15e9","/work/cqrs-spike/docs/architecture\n"],"alone":{"ms":0.274}}
+{"line":218,"hop":0,"pass":77,"at":1007.87,"status":"0","$dir":"/work/cqrs-spike/docs/architecture","$target":"/work/cqrs-spike/docs/architecture/networking.md"}
+{"line":221,"hop":1,"pass":77,"at":1010.09,"ms":0.41,"command":"realpath -m networking.md","status":"0","out":[49,"b7b9bccda238","/work/cqrs-spike/docs/architecture/netwo"],"alone":{"ms":0.301}}
+{"line":221,"hop":0,"pass":77,"at":1011.98,"status":"0","$target":"/work/cqrs-spike/docs/architecture/networking.md"}
+{"line":210,"hop":0,"pass":84,"at":1013.17,"status":"0","$link":"security.md"}
+{"line":217,"hop":1,"pass":78,"at":1014.68,"ms":0.54,"command":"dirname /work/cqrs-spike/docs/architecture/infrastructure-components.md","status":"0","out":[35,"41582c5d15e9","/work/cqrs-spike/docs/architecture\n"],"alone":{"ms":0.284}}
+{"line":218,"hop":0,"pass":78,"at":1017.04,"status":"0","$dir":"/work/cqrs-spike/docs/architecture","$target":"/work/cqrs-spike/docs/architecture/security.md"}
+{"line":221,"hop":1,"pass":78,"at":1019.15,"ms":0.74,"command":"realpath -m security.md","status":"0","out":[47,"758a8211dcb2","/work/cqrs-spike/docs/architecture/secur"],"alone":{"ms":0.307}}
+{"line":221,"hop":0,"pass":78,"at":1021.78,"status":"0","$target":"/work/cqrs-spike/docs/architecture/security.md"}
+{"line":210,"hop":0,"pass":85,"at":1023.0,"status":"0","$link":"../../docker-compose.yml"}
+{"line":217,"hop":1,"pass":79,"at":1025.27,"ms":0.59,"command":"dirname /work/cqrs-spike/docs/architecture/infrastructure-components.md","status":"0","out":[35,"41582c5d15e9","/work/cqrs-spike/docs/architecture\n"],"alone":{"ms":0.3}}
+{"line":218,"hop":0,"pass":79,"at":1027.88,"status":"0","$dir":"/work/cqrs-spike/docs/architecture","$target":"/work/cqrs-spike/docs/architecture/../../docker-compose.yml"}
+{"line":221,"hop":1,"pass":79,"at":1030.11,"ms":0.67,"command":"realpath -m ../../docker-compose.yml","status":"0","out":[36,"c122ea3710e2","/work/cqrs-spike/docker-compose.yml\n"],"alone":{"ms":0.291}}
+{"line":221,"hop":0,"pass":79,"at":1032.73,"status":"0","$target":"/work/cqrs-spike/docker-compose.yml"}
+{"line":208,"hop":0,"pass":22,"at":1033.92,"status":"0","$file":"/work/cqrs-spike/docs/architecture/error-handling.md"}
+{"line":227,"hop":1,"pass":22,"at":1037.07,"ms":0.91,"command":"grep -oE '\\[.*\\]\\(([^)]+)\\)' /work/cqrs-spike/docs/architecture/error-handling.md","status":"0","out":[103,"ee839c263634","[CONSTITUTION.md](../../documentation/CO"],"alone":{"ms":0.452}}
+{"line":227,"hop":2,"pass":22,"at":1037.23,"ms":1.63,"command":"grep -oE '\\([^)]+\\)'","status":"0","in":[103,"ee839c263634","[CONSTITUTION.md](../../documentation/CO"],"out":[66,"a1bfeee64292","(../../documentation/CONSTITUTION.md)\n(o"],"alone":{"ms":0.456}}
+{"line":227,"hop":3,"pass":22,"at":1037.66,"ms":2.18,"command":"tr -d '()'","status":"0","in":[66,"a1bfeee64292","(../../documentation/CONSTITUTION.md)\n(o"],"out":[60,"37010a200e91","../../documentation/CONSTITUTION.md\nover"],"alone":{"ms":0.288}}
+{"line":210,"hop":0,"pass":86,"at":1040.71,"status":"0","$link":"../../documentation/CONSTITUTION.md"}
+{"line":217,"hop":1,"pass":80,"at":1042.62,"ms":0.67,"command":"dirname /work/cqrs-spike/docs/architecture/error-handling.md","status":"0","out":[35,"41582c5d15e9","/work/cqrs-spike/docs/architecture\n"],"alone":{"ms":0.32}}
+{"line":218,"hop":0,"pass":80,"at":1045.67,"status":"0","$dir":"/work/cqrs-spike/docs/architecture","$target":"/work/cqrs-spike/docs/architecture/../../documentation/CONSTITUTION.md"}
+{"line":221,"hop":1,"pass":80,"at":1047.61,"ms":0.39,"command":"realpath -m ../../documentation/CONSTITUTION.md","status":"0","out":[47,"c8182220b21d","/work/cqrs-spike/documentation/CONSTITUT"],"alone":{"ms":0.364}}
+{"line":221,"hop":0,"pass":80,"at":1049.89,"status":"0","$target":"/work/cqrs-spike/documentation/CONSTITUTION.md"}
+{"line":210,"hop":0,"pass":87,"at":1050.75,"status":"0","$link":"overview.md"}
+{"line":217,"hop":1,"pass":81,"at":1052.73,"ms":0.56,"command":"dirname /work/cqrs-spike/docs/architecture/error-handling.md","status":"0","out":[35,"41582c5d15e9","/work/cqrs-spike/docs/architecture\n"],"alone":{"ms":0.326}}
+{"line":218,"hop":0,"pass":81,"at":1055.04,"status":"0","$dir":"/work/cqrs-spike/docs/architecture","$target":"/work/cqrs-spike/docs/architecture/overview.md"}
+{"line":221,"hop":1,"pass":81,"at":1056.76,"ms":0.51,"command":"realpath -m overview.md","status":"0","out":[47,"28d61af313bc","/work/cqrs-spike/docs/architecture/overv"],"alone":{"ms":0.292}}
+{"line":221,"hop":0,"pass":81,"at":1058.59,"status":"0","$target":"/work/cqrs-spike/docs/architecture/overview.md"}
+{"line":210,"hop":0,"pass":88,"at":1059.61,"status":"0","$link":"security.md"}
+{"line":217,"hop":1,"pass":82,"at":1061.32,"ms":0.5,"command":"dirname /work/cqrs-spike/docs/architecture/error-handling.md","status":"0","out":[35,"41582c5d15e9","/work/cqrs-spike/docs/architecture\n"],"alone":{"ms":0.299}}
+{"line":218,"hop":0,"pass":82,"at":1063.35,"status":"0","$dir":"/work/cqrs-spike/docs/architecture","$target":"/work/cqrs-spike/docs/architecture/security.md"}
+{"line":221,"hop":1,"pass":82,"at":1065.51,"ms":0.55,"command":"realpath -m security.md","status":"0","out":[47,"758a8211dcb2","/work/cqrs-spike/docs/architecture/secur"],"alone":{"ms":0.332}}
+{"line":221,"hop":0,"pass":82,"at":1067.33,"status":"0","$target":"/work/cqrs-spike/docs/architecture/security.md"}
+{"line":208,"hop":0,"pass":23,"at":1068.62,"status":"0","$file":"/work/cqrs-spike/docs/TOC.md"}
+{"line":227,"hop":1,"pass":23,"at":1071.53,"ms":1.75,"command":"grep -oE '\\[.*\\]\\(([^)]+)\\)' /work/cqrs-spike/docs/TOC.md","status":"0","out":[979,"eef4ac025fb6","[Prerequisites](getting-started/prerequi"],"alone":{"ms":0.431}}
+{"line":227,"hop":2,"pass":23,"at":1072.46,"ms":2.57,"command":"grep -oE '\\([^)]+\\)'","status":"0","in":[979,"eef4ac025fb6","[Prerequisites](getting-started/prerequi"],"out":[659,"760891a2235c","(getting-started/prerequisites.md)\n(gett"],"alone":{"ms":0.388}}
+{"line":227,"hop":3,"pass":23,"at":1072.98,"ms":3.28,"command":"tr -d '()'","status":"0","in":[659,"760891a2235c","(getting-started/prerequisites.md)\n(gett"],"out":[617,"4309f9251bc8","getting-started/prerequisites.md\ngetting"],"alone":{"ms":0.32}}
+{"line":210,"hop":0,"pass":89,"at":1077.61,"status":"0","$link":"getting-started/prerequisites.md"}
+{"line":217,"hop":1,"pass":83,"at":1079.55,"ms":0.58,"command":"dirname /work/cqrs-spike/docs/TOC.md","status":"0","out":[22,"b7eccb8df964","/work/cqrs-spike/docs\n"],"alone":{"ms":0.262}}
+{"line":218,"hop":0,"pass":83,"at":1081.66,"status":"0","$dir":"/work/cqrs-spike/docs","$target":"/work/cqrs-spike/docs/getting-started/prerequisites.md"}
+{"line":221,"hop":1,"pass":83,"at":1084.15,"ms":0.63,"command":"realpath -m getting-started/prerequisites.md","status":"0","out":[55,"2210b66507bc","/work/cqrs-spike/docs/getting-started/pr"],"alone":{"ms":0.314}}
+{"line":221,"hop":0,"pass":83,"at":1085.96,"status":"0","$target":"/work/cqrs-spike/docs/getting-started/prerequisites.md"}
+{"line":210,"hop":0,"pass":90,"at":1087.08,"status":"0","$link":"getting-started/first-time-setup.md"}
+{"line":217,"hop":1,"pass":84,"at":1088.93,"ms":0.65,"command":"dirname /work/cqrs-spike/docs/TOC.md","status":"0","out":[22,"b7eccb8df964","/work/cqrs-spike/docs\n"],"alone":{"ms":0.285}}
+{"line":218,"hop":0,"pass":84,"at":1091.28,"status":"0","$dir":"/work/cqrs-spike/docs","$target":"/work/cqrs-spike/docs/getting-started/first-time-setup.md"}
+{"line":221,"hop":1,"pass":84,"at":1093.32,"ms":0.54,"command":"realpath -m getting-started/first-time-setup.md","status":"0","out":[58,"5c8b93a592f8","/work/cqrs-spike/docs/getting-started/fi"],"alone":{"ms":0.275}}
+{"line":221,"hop":0,"pass":84,"at":1095.58,"status":"0","$target":"/work/cqrs-spike/docs/getting-started/first-time-setup.md"}
+{"line":210,"hop":0,"pass":91,"at":1096.72,"status":"0","$link":"getting-started/quick-start.md"}
+{"line":217,"hop":1,"pass":85,"at":1100.23,"ms":0.96,"command":"dirname /work/cqrs-spike/docs/TOC.md","status":"0","out":[22,"b7eccb8df964","/work/cqrs-spike/docs\n"],"alone":{"ms":0.259}}
+{"line":218,"hop":0,"pass":85,"at":1102.86,"status":"0","$dir":"/work/cqrs-spike/docs","$target":"/work/cqrs-spike/docs/getting-started/quick-start.md"}
+{"line":221,"hop":1,"pass":85,"at":1104.84,"ms":0.48,"command":"realpath -m getting-started/quick-start.md","status":"0","out":[53,"5a2c4252ba31","/work/cqrs-spike/docs/getting-started/qu"],"alone":{"ms":0.275}}
+{"line":221,"hop":0,"pass":85,"at":1106.82,"status":"0","$target":"/work/cqrs-spike/docs/getting-started/quick-start.md"}
+{"line":210,"hop":0,"pass":92,"at":1108.04,"status":"0","$link":"getting-started/verification.md"}
+{"line":217,"hop":1,"pass":86,"at":1109.6,"ms":0.38,"command":"dirname /work/cqrs-spike/docs/TOC.md","status":"0","out":[22,"b7eccb8df964","/work/cqrs-spike/docs\n"],"alone":{"ms":0.356}}
+{"line":218,"hop":0,"pass":86,"at":1111.41,"status":"0","$dir":"/work/cqrs-spike/docs","$target":"/work/cqrs-spike/docs/getting-started/verification.md"}
+{"line":221,"hop":1,"pass":86,"at":1112.83,"ms":0.48,"command":"realpath -m getting-started/verification.md","status":"0","out":[54,"30dd3152b76f","/work/cqrs-spike/docs/getting-started/ve"],"alone":{"ms":0.289}}
+{"line":221,"hop":0,"pass":86,"at":1114.82,"status":"0","$target":"/work/cqrs-spike/docs/getting-started/verification.md"}
+{"line":210,"hop":0,"pass":93,"at":1115.96,"status":"0","$link":"guides/daily-workflow.md"}
+{"line":217,"hop":1,"pass":87,"at":1118.35,"ms":0.51,"command":"dirname /work/cqrs-spike/docs/TOC.md","status":"0","out":[22,"b7eccb8df964","/work/cqrs-spike/docs\n"],"alone":{"ms":0.37}}
+{"line":218,"hop":0,"pass":87,"at":1120.71,"status":"0","$dir":"/work/cqrs-spike/docs","$target":"/work/cqrs-spike/docs/guides/daily-workflow.md"}
+{"line":221,"hop":1,"pass":87,"at":1123.19,"ms":0.31,"command":"realpath -m guides/daily-workflow.md","status":"0","out":[47,"dfab958ec61b","/work/cqrs-spike/docs/guides/daily-workf"],"alone":{"ms":0.276}}
+{"line":221,"hop":0,"pass":87,"at":1124.77,"status":"0","$target":"/work/cqrs-spike/docs/guides/daily-workflow.md"}
+{"line":210,"hop":0,"pass":94,"at":1125.88,"status":"0","$link":"guides/secrets-management.md"}
+{"line":217,"hop":1,"pass":88,"at":1128.05,"ms":0.58,"command":"dirname /work/cqrs-spike/docs/TOC.md","status":"0","out":[22,"b7eccb8df964","/work/cqrs-spike/docs\n"],"alone":{"ms":0.28}}
+{"line":218,"hop":0,"pass":88,"at":1130.07,"status":"0","$dir":"/work/cqrs-spike/docs","$target":"/work/cqrs-spike/docs/guides/secrets-management.md"}
+{"line":221,"hop":1,"pass":88,"at":1132.2,"ms":0.49,"command":"realpath -m guides/secrets-management.md","status":"0","out":[51,"f3d816bf99ac","/work/cqrs-spike/docs/guides/secrets-man"],"alone":{"ms":0.268}}
+{"line":221,"hop":0,"pass":88,"at":1134.11,"status":"0","$target":"/work/cqrs-spike/docs/guides/secrets-management.md"}
+{"line":210,"hop":0,"pass":95,"at":1135.26,"status":"0","$link":"guides/database-operations.md"}
+{"line":217,"hop":1,"pass":89,"at":1137.31,"ms":0.52,"command":"dirname /work/cqrs-spike/docs/TOC.md","status":"0","out":[22,"b7eccb8df964","/work/cqrs-spike/docs\n"],"alone":{"ms":0.289}}
+{"line":218,"hop":0,"pass":89,"at":1139.52,"status":"0","$dir":"/work/cqrs-spike/docs","$target":"/work/cqrs-spike/docs/guides/database-operations.md"}
+{"line":221,"hop":1,"pass":89,"at":1141.52,"ms":0.46,"command":"realpath -m guides/database-operations.md","status":"0","out":[52,"684ac1c99f9c","/work/cqrs-spike/docs/guides/database-op"],"alone":{"ms":0.312}}
+{"line":221,"hop":0,"pass":89,"at":1144.12,"status":"0","$target":"/work/cqrs-spike/docs/guides/database-operations.md"}
+{"line":210,"hop":0,"pass":96,"at":1145.18,"status":"0","$link":"guides/seeding-data.md"}
+{"line":217,"hop":1,"pass":90,"at":1147.34,"ms":0.52,"command":"dirname /work/cqrs-spike/docs/TOC.md","status":"0","out":[22,"b7eccb8df964","/work/cqrs-spike/docs\n"],"alone":{"ms":0.278}}
+{"line":218,"hop":0,"pass":90,"at":1149.91,"status":"0","$dir":"/work/cqrs-spike/docs","$target":"/work/cqrs-spike/docs/guides/seeding-data.md"}
+{"line":221,"hop":1,"pass":90,"at":1152.06,"ms":0.6,"command":"realpath -m guides/seeding-data.md","status":"0","out":[45,"99ac1d755f9f","/work/cqrs-spike/docs/guides/seeding-dat"],"alone":{"ms":0.329}}
+{"line":221,"hop":0,"pass":90,"at":1154.42,"status":"0","$target":"/work/cqrs-spike/docs/guides/seeding-data.md"}
+{"line":210,"hop":0,"pass":97,"at":1155.58,"status":"0","$link":"guides/debugging.md"}
+{"line":217,"hop":1,"pass":91,"at":1157.74,"ms":0.5,"command":"dirname /work/cqrs-spike/docs/TOC.md","status":"0","out":[22,"b7eccb8df964","/work/cqrs-spike/docs\n"],"alone":{"ms":0.295}}
+{"line":218,"hop":0,"pass":91,"at":1160.69,"status":"0","$dir":"/work/cqrs-spike/docs","$target":"/work/cqrs-spike/docs/guides/debugging.md"}
+{"line":221,"hop":1,"pass":91,"at":1162.5,"ms":0.45,"command":"realpath -m guides/debugging.md","status":"0","out":[42,"f11a8de55003","/work/cqrs-spike/docs/guides/debugging.m"],"alone":{"ms":0.28}}
+{"line":221,"hop":0,"pass":91,"at":1164.57,"status":"0","$target":"/work/cqrs-spike/docs/guides/debugging.md"}
+{"line":210,"hop":0,"pass":98,"at":1165.84,"status":"0","$link":"architecture/overview.md"}
+{"line":217,"hop":1,"pass":92,"at":1167.91,"ms":0.53,"command":"dirname /work/cqrs-spike/docs/TOC.md","status":"0","out":[22,"b7eccb8df964","/work/cqrs-spike/docs\n"],"alone":{"ms":0.287}}
+{"line":218,"hop":0,"pass":92,"at":1170.23,"status":"0","$dir":"/work/cqrs-spike/docs","$target":"/work/cqrs-spike/docs/architecture/overview.md"}
+{"line":221,"hop":1,"pass":92,"at":1172.34,"ms":0.43,"command":"realpath -m architecture/overview.md","status":"0","out":[47,"28d61af313bc","/work/cqrs-spike/docs/architecture/overv"],"alone":{"ms":0.294}}
+{"line":221,"hop":0,"pass":92,"at":1174.07,"status":"0","$target":"/work/cqrs-spike/docs/architecture/overview.md"}
+{"line":210,"hop":0,"pass":99,"at":1174.85,"status":"0","$link":"architecture/infrastructure-components.md"}
+{"line":217,"hop":1,"pass":93,"at":1177.1,"ms":0.48,"command":"dirname /work/cqrs-spike/docs/TOC.md","status":"0","out":[22,"b7eccb8df964","/work/cqrs-spike/docs\n"],"alone":{"ms":0.299}}
+{"line":218,"hop":0,"pass":93,"at":1178.72,"status":"0","$dir":"/work/cqrs-spike/docs","$target":"/work/cqrs-spike/docs/architecture/infrastructure-components.md"}
+{"line":221,"hop":1,"pass":93,"at":1180.6,"ms":0.53,"command":"realpath -m architecture/infrastructure-components.md","status":"0","out":[64,"cc7db249a7fa","/work/cqrs-spike/docs/architecture/infra"],"alone":{"ms":0.297}}
+{"line":221,"hop":0,"pass":93,"at":1182.99,"status":"0","$target":"/work/cqrs-spike/docs/architecture/infrastructure-components.md"}
+{"line":210,"hop":0,"pass":100,"at":1184.22,"status":"0","$link":"architecture/networking.md"}
+{"line":217,"hop":1,"pass":94,"at":1185.87,"ms":0.33,"command":"dirname /work/cqrs-spike/docs/TOC.md","status":"0","out":[22,"b7eccb8df964","/work/cqrs-spike/docs\n"],"alone":{"ms":0.295}}
+{"line":218,"hop":0,"pass":94,"at":1187.64,"status":"0","$dir":"/work/cqrs-spike/docs","$target":"/work/cqrs-spike/docs/architecture/networking.md"}
+{"line":221,"hop":1,"pass":94,"at":1189.37,"ms":0.51,"command":"realpath -m architecture/networking.md","status":"0","out":[49,"b7b9bccda238","/work/cqrs-spike/docs/architecture/netwo"],"alone":{"ms":0.304}}
+{"line":221,"hop":0,"pass":94,"at":1191.51,"status":"0","$target":"/work/cqrs-spike/docs/architecture/networking.md"}
+{"line":210,"hop":0,"pass":101,"at":1192.51,"status":"0","$link":"architecture/security.md"}
+{"line":217,"hop":1,"pass":95,"at":1194.8,"ms":0.5,"command":"dirname /work/cqrs-spike/docs/TOC.md","status":"0","out":[22,"b7eccb8df964","/work/cqrs-spike/docs\n"],"alone":{"ms":0.305}}
+{"line":218,"hop":0,"pass":95,"at":1197.26,"status":"0","$dir":"/work/cqrs-spike/docs","$target":"/work/cqrs-spike/docs/architecture/security.md"}
+{"line":221,"hop":1,"pass":95,"at":1199.49,"ms":0.44,"command":"realpath -m architecture/security.md","status":"0","out":[47,"758a8211dcb2","/work/cqrs-spike/docs/architecture/secur"],"alone":{"ms":0.299}}
+{"line":221,"hop":0,"pass":95,"at":1201.49,"status":"0","$target":"/work/cqrs-spike/docs/architecture/security.md"}
+{"line":210,"hop":0,"pass":102,"at":1202.31,"status":"0","$link":"troubleshooting/common-issues.md"}
+{"line":217,"hop":1,"pass":96,"at":1204.34,"ms":0.64,"command":"dirname /work/cqrs-spike/docs/TOC.md","status":"0","out":[22,"b7eccb8df964","/work/cqrs-spike/docs\n"],"alone":{"ms":0.317}}
+{"line":218,"hop":0,"pass":96,"at":1206.48,"status":"0","$dir":"/work/cqrs-spike/docs","$target":"/work/cqrs-spike/docs/troubleshooting/common-issues.md"}
+{"line":221,"hop":1,"pass":96,"at":1208.79,"ms":0.56,"command":"realpath -m troubleshooting/common-issues.md","status":"0","out":[55,"5039d9046764","/work/cqrs-spike/docs/troubleshooting/co"],"alone":{"ms":0.294}}
+{"line":221,"hop":0,"pass":96,"at":1210.93,"status":"0","$target":"/work/cqrs-spike/docs/troubleshooting/common-issues.md"}
+{"line":210,"hop":0,"pass":103,"at":1211.84,"status":"0","$link":"troubleshooting/vault-issues.md"}
+{"line":217,"hop":1,"pass":97,"at":1213.67,"ms":0.33,"command":"dirname /work/cqrs-spike/docs/TOC.md","status":"0","out":[22,"b7eccb8df964","/work/cqrs-spike/docs\n"],"alone":{"ms":0.288}}
+{"line":218,"hop":0,"pass":97,"at":1215.22,"status":"0","$dir":"/work/cqrs-spike/docs","$target":"/work/cqrs-spike/docs/troubleshooting/vault-issues.md"}
+{"line":221,"hop":1,"pass":97,"at":1217.1,"ms":0.46,"command":"realpath -m troubleshooting/vault-issues.md","status":"0","out":[54,"5244da9bd314","/work/cqrs-spike/docs/troubleshooting/va"],"alone":{"ms":0.384}}
+{"line":221,"hop":0,"pass":97,"at":1218.83,"status":"0","$target":"/work/cqrs-spike/docs/troubleshooting/vault-issues.md"}
+{"line":210,"hop":0,"pass":104,"at":1219.87,"status":"0","$link":"troubleshooting/database-issues.md"}
+{"line":217,"hop":1,"pass":98,"at":1221.63,"ms":0.4,"command":"dirname /work/cqrs-spike/docs/TOC.md","status":"0","out":[22,"b7eccb8df964","/work/cqrs-spike/docs\n"],"alone":{"ms":0.292}}
+{"line":218,"hop":0,"pass":98,"at":1223.33,"status":"0","$dir":"/work/cqrs-spike/docs","$target":"/work/cqrs-spike/docs/troubleshooting/database-issues.md"}
+{"line":221,"hop":1,"pass":98,"at":1225.38,"ms":0.49,"command":"realpath -m troubleshooting/database-issues.md","status":"0","out":[57,"5664aef28ef4","/work/cqrs-spike/docs/troubleshooting/da"],"alone":{"ms":0.353}}
+{"line":221,"hop":0,"pass":98,"at":1227.27,"status":"0","$target":"/work/cqrs-spike/docs/troubleshooting/database-issues.md"}
+{"line":210,"hop":0,"pass":105,"at":1228.25,"status":"0","$link":"troubleshooting/docker-issues.md"}
+{"line":217,"hop":1,"pass":99,"at":1230.07,"ms":0.41,"command":"dirname /work/cqrs-spike/docs/TOC.md","status":"0","out":[22,"b7eccb8df964","/work/cqrs-spike/docs\n"],"alone":{"ms":0.292}}
+{"line":218,"hop":0,"pass":99,"at":1231.71,"status":"0","$dir":"/work/cqrs-spike/docs","$target":"/work/cqrs-spike/docs/troubleshooting/docker-issues.md"}
+{"line":221,"hop":1,"pass":99,"at":1233.5,"ms":0.56,"command":"realpath -m troubleshooting/docker-issues.md","status":"0","out":[55,"5b2a0d3f9d82","/work/cqrs-spike/docs/troubleshooting/do"],"alone":{"ms":0.329}}
+{"line":221,"hop":0,"pass":99,"at":1235.61,"status":"0","$target":"/work/cqrs-spike/docs/troubleshooting/docker-issues.md"}
+{"line":210,"hop":0,"pass":106,"at":1236.45,"status":"0","$link":"reference/commands.md"}
+{"line":217,"hop":1,"pass":100,"at":1238.37,"ms":0.48,"command":"dirname /work/cqrs-spike/docs/TOC.md","status":"0","out":[22,"b7eccb8df964","/work/cqrs-spike/docs\n"],"alone":{"ms":0.332}}
+{"line":218,"hop":0,"pass":100,"at":1240.13,"status":"0","$dir":"/work/cqrs-spike/docs","$target":"/work/cqrs-spike/docs/reference/commands.md"}
+{"line":221,"hop":1,"pass":100,"at":1242.12,"ms":0.32,"command":"realpath -m reference/commands.md","status":"0","out":[44,"177b430b485a","/work/cqrs-spike/docs/reference/commands"],"alone":{"ms":0.342}}
+{"line":221,"hop":0,"pass":100,"at":1243.73,"status":"0","$target":"/work/cqrs-spike/docs/reference/commands.md"}
+{"line":210,"hop":0,"pass":107,"at":1244.87,"status":"0","$link":"reference/environment-variables.md"}
+{"line":217,"hop":1,"pass":101,"at":1246.7,"ms":0.53,"command":"dirname /work/cqrs-spike/docs/TOC.md","status":"0","out":[22,"b7eccb8df964","/work/cqrs-spike/docs\n"],"alone":{"ms":0.283}}
+{"line":218,"hop":0,"pass":101,"at":1248.63,"status":"0","$dir":"/work/cqrs-spike/docs","$target":"/work/cqrs-spike/docs/reference/environment-variables.md"}
+{"line":221,"hop":1,"pass":101,"at":1250.94,"ms":0.53,"command":"realpath -m reference/environment-variables.md","status":"0","out":[57,"4e9fb086acec","/work/cqrs-spike/docs/reference/environm"],"alone":{"ms":0.317}}
+{"line":221,"hop":0,"pass":101,"at":1253.0,"status":"0","$target":"/work/cqrs-spike/docs/reference/environment-variables.md"}
+{"line":210,"hop":0,"pass":108,"at":1254.17,"status":"0","$link":"reference/ports-and-urls.md"}
+{"line":217,"hop":1,"pass":102,"at":1255.83,"ms":0.54,"command":"dirname /work/cqrs-spike/docs/TOC.md","status":"0","out":[22,"b7eccb8df964","/work/cqrs-spike/docs\n"],"alone":{"ms":0.275}}
+{"line":218,"hop":0,"pass":102,"at":1257.99,"status":"0","$dir":"/work/cqrs-spike/docs","$target":"/work/cqrs-spike/docs/reference/ports-and-urls.md"}
+{"line":221,"hop":1,"pass":102,"at":1259.8,"ms":0.51,"command":"realpath -m reference/ports-and-urls.md","status":"0","out":[50,"6f5f7118f7e1","/work/cqrs-spike/docs/reference/ports-an"],"alone":{"ms":0.417}}
+{"line":221,"hop":0,"pass":102,"at":1261.92,"status":"0","$target":"/work/cqrs-spike/docs/reference/ports-and-urls.md"}
+{"line":210,"hop":0,"pass":109,"at":1263.11,"status":"0","$link":"reference/scripts.md"}
+{"line":217,"hop":1,"pass":103,"at":1264.69,"ms":0.48,"command":"dirname /work/cqrs-spike/docs/TOC.md","status":"0","out":[22,"b7eccb8df964","/work/cqrs-spike/docs\n"],"alone":{"ms":0.299}}
+{"line":218,"hop":0,"pass":103,"at":1266.92,"status":"0","$dir":"/work/cqrs-spike/docs","$target":"/work/cqrs-spike/docs/reference/scripts.md"}
+{"line":221,"hop":1,"pass":103,"at":1269.05,"ms":0.4,"command":"realpath -m reference/scripts.md","status":"0","out":[43,"bfc55ca06aa2","/work/cqrs-spike/docs/reference/scripts."],"alone":{"ms":0.329}}
+{"line":221,"hop":0,"pass":103,"at":1270.83,"status":"0","$target":"/work/cqrs-spike/docs/reference/scripts.md"}
+{"line":228,"hop":0,"pass":1,"at":1271.91,"status":"0","$broken":"0"}
+{"line":22,"hop":1,"pass":8,"at":1273.54,"command":"echo -e '\\033[0;32m[INFO]\\033[0m All internal links valid!'","status":"0","out":[44,"2d278c2531d0","\u001b[0;32m[INFO]\u001b[0m All internal links val"],"alone":{}}
+{"line":11,"hop":1,"pass":6,"at":1276.77,"ms":0.5,"command":"dirname cqrs-spike/scripts/generate-docs.sh","status":"0","out":[19,"1d9c7ba5f9a5","cqrs-spike/scripts\n"],"alone":{"ms":0.336}}
+{"line":11,"hop":2,"pass":6,"at":1279.69,"command":"pwd","status":"0","out":[25,"100015ca5496","/work/cqrs-spike/scripts\n"],"alone":{}}
+{"line":12,"hop":1,"pass":6,"at":1281.75,"ms":0.3,"command":"dirname /work/cqrs-spike/scripts","status":"0","out":[17,"44eac3b6895a","/work/cqrs-spike\n"],"alone":{"ms":0.355}}
+{"line":13,"hop":0,"pass":6,"at":1283.7,"status":"0","$SCRIPT_DIR":"/work/cqrs-spike/scripts","$PROJECT_ROOT":"/work/cqrs-spike","$DOCS_DIR":"/work/cqrs-spike/docs"}
+{"line":239,"hop":1,"pass":6,"at":1285.88,"command":"echo '=== CQRS Spike Documentation Generator ==='","status":"0","out":[43,"08e8cc0e46e7","=== CQRS Spike Documentation Generator ="],"alone":{}}
+{"line":240,"hop":1,"pass":6,"at":1287.8,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":22,"hop":1,"pass":9,"at":1289.32,"command":"echo -e '\\033[0;32m[INFO]\\033[0m Validating internal links...'","status":"0","out":[47,"a32e034bb7cc","\u001b[0;32m[INFO]\u001b[0m Validating internal li"],"alone":{}}
+{"line":228,"hop":1,"pass":2,"at":1291.56,"ms":0.67,"command":"find /work/cqrs-spike/docs -name '*.md' -type f","status":"0","out":[1197,"aad9b30225ae","/work/cqrs-spike/docs/troubleshooting/va"],"alone":{"ms":0.563}}
+{"line":208,"hop":0,"pass":24,"at":1293.16,"status":"0","$file":"/work/cqrs-spike/docs/troubleshooting/vault-issues.md"}
+{"line":227,"hop":1,"pass":24,"at":1296.54,"ms":0.48,"command":"grep -oE '\\[.*\\]\\(([^)]+)\\)' /work/cqrs-spike/docs/troubleshooting/vault-issues.md","status":"0","out":[186,"b6b315fadb43","[Secrets Management Guide](../guides/sec"],"alone":{"ms":0.508}}
+{"line":227,"hop":2,"pass":24,"at":1296.64,"ms":1.64,"command":"grep -oE '\\([^)]+\\)'","status":"0","in":[186,"b6b315fadb43","[Secrets Management Guide](../guides/sec"],"out":[106,"53032c68e80b","(../guides/secrets-management.md)\n(../ar"],"alone":{"ms":0.453}}
+{"line":227,"hop":3,"pass":24,"at":1297.3,"ms":1.99,"command":"tr -d '()'","status":"0","in":[106,"53032c68e80b","(../guides/secrets-management.md)\n(../ar"],"out":[98,"277ee16feda6","../guides/secrets-management.md\n../archi"],"alone":{"ms":0.392}}
+{"line":210,"hop":0,"pass":110,"at":1300.21,"status":"0","$link":"../guides/secrets-management.md"}
+{"line":217,"hop":1,"pass":104,"at":1301.79,"ms":0.38,"command":"dirname /work/cqrs-spike/docs/troubleshooting/vault-issues.md","status":"0","out":[38,"52c7761e9542","/work/cqrs-spike/docs/troubleshooting\n"],"alone":{"ms":0.327}}
+{"line":218,"hop":0,"pass":104,"at":1303.53,"status":"0","$dir":"/work/cqrs-spike/docs/troubleshooting","$target":"/work/cqrs-spike/docs/troubleshooting/../guides/secrets-management.md"}
+{"line":221,"hop":1,"pass":104,"at":1305.38,"ms":0.55,"command":"realpath -m ../guides/secrets-management.md","status":"0","out":[51,"f3d816bf99ac","/work/cqrs-spike/docs/guides/secrets-man"],"alone":{"ms":0.459}}
+{"line":221,"hop":0,"pass":104,"at":1307.35,"status":"0","$target":"/work/cqrs-spike/docs/guides/secrets-management.md"}
+{"line":210,"hop":0,"pass":111,"at":1308.47,"status":"0","$link":"../architecture/security.md"}
+{"line":217,"hop":1,"pass":105,"at":1310.14,"ms":0.4,"command":"dirname /work/cqrs-spike/docs/troubleshooting/vault-issues.md","status":"0","out":[38,"52c7761e9542","/work/cqrs-spike/docs/troubleshooting\n"],"alone":{"ms":0.315}}
+{"line":218,"hop":0,"pass":105,"at":1312.0,"status":"0","$dir":"/work/cqrs-spike/docs/troubleshooting","$target":"/work/cqrs-spike/docs/troubleshooting/../architecture/security.md"}
+{"line":221,"hop":1,"pass":105,"at":1313.75,"ms":0.5,"command":"realpath -m ../architecture/security.md","status":"0","out":[47,"758a8211dcb2","/work/cqrs-spike/docs/architecture/secur"],"alone":{"ms":0.376}}
+{"line":221,"hop":0,"pass":105,"at":1315.82,"status":"0","$target":"/work/cqrs-spike/docs/architecture/security.md"}
+{"line":210,"hop":0,"pass":112,"at":1316.94,"status":"0","$link":"../../VAULT_SETUP.md"}
+{"line":217,"hop":1,"pass":106,"at":1318.89,"ms":0.44,"command":"dirname /work/cqrs-spike/docs/troubleshooting/vault-issues.md","status":"0","out":[38,"52c7761e9542","/work/cqrs-spike/docs/troubleshooting\n"],"alone":{"ms":0.347}}
+{"line":218,"hop":0,"pass":106,"at":1320.72,"status":"0","$dir":"/work/cqrs-spike/docs/troubleshooting","$target":"/work/cqrs-spike/docs/troubleshooting/../../VAULT_SETUP.md"}
+{"line":221,"hop":1,"pass":106,"at":1322.45,"ms":0.38,"command":"realpath -m ../../VAULT_SETUP.md","status":"0","out":[32,"45059846af2b","/work/cqrs-spike/VAULT_SETUP.md\n"],"alone":{"ms":0.415}}
+{"line":221,"hop":0,"pass":106,"at":1324.23,"status":"0","$target":"/work/cqrs-spike/VAULT_SETUP.md"}
+{"line":210,"hop":0,"pass":113,"at":1325.36,"status":"0","$link":"common-issues.md"}
+{"line":217,"hop":1,"pass":107,"at":1327.27,"ms":0.43,"command":"dirname /work/cqrs-spike/docs/troubleshooting/vault-issues.md","status":"0","out":[38,"52c7761e9542","/work/cqrs-spike/docs/troubleshooting\n"],"alone":{"ms":0.367}}
+{"line":218,"hop":0,"pass":107,"at":1329.27,"status":"0","$dir":"/work/cqrs-spike/docs/troubleshooting","$target":"/work/cqrs-spike/docs/troubleshooting/common-issues.md"}
+{"line":221,"hop":1,"pass":107,"at":1331.37,"ms":0.55,"command":"realpath -m common-issues.md","status":"0","out":[55,"5039d9046764","/work/cqrs-spike/docs/troubleshooting/co"],"alone":{"ms":0.329}}
+{"line":221,"hop":0,"pass":107,"at":1333.67,"status":"0","$target":"/work/cqrs-spike/docs/troubleshooting/common-issues.md"}
+{"line":208,"hop":0,"pass":25,"at":1334.83,"status":"0","$file":"/work/cqrs-spike/docs/troubleshooting/docker-issues.md"}
+{"line":227,"hop":1,"pass":25,"at":1337.19,"ms":1.1,"command":"grep -oE '\\[.*\\]\\(([^)]+)\\)' /work/cqrs-spike/docs/troubleshooting/docker-issues.md","status":"0","out":[199,"f03e2b06c29d","[Infrastructure Components](../architect"],"alone":{"ms":0.579}}
+{"line":227,"hop":2,"pass":25,"at":1337.89,"ms":1.15,"command":"grep -oE '\\([^)]+\\)'","status":"0","in":[199,"f03e2b06c29d","[Infrastructure Components](../architect"],"out":[125,"0ce3d3f9e283","(../architecture/infrastructure-componen"],"alone":{"ms":0.508}}
+{"line":227,"hop":3,"pass":25,"at":1338.08,"ms":1.68,"command":"tr -d '()'","status":"0","in":[125,"0ce3d3f9e283","(../architecture/infrastructure-componen"],"out":[117,"850cef3afe0d","../architecture/infrastructure-component"],"alone":{"ms":0.37}}
+{"line":210,"hop":0,"pass":114,"at":1340.72,"status":"0","$link":"../architecture/infrastructure-components.md"}
+{"line":217,"hop":1,"pass":108,"at":1342.86,"ms":0.55,"command":"dirname /work/cqrs-spike/docs/troubleshooting/docker-issues.md","status":"0","out":[38,"52c7761e9542","/work/cqrs-spike/docs/troubleshooting\n"],"alone":{"ms":0.354}}
+{"line":218,"hop":0,"pass":108,"at":1344.71,"status":"0","$dir":"/work/cqrs-spike/docs/troubleshooting","$target":"/work/cqrs-spike/docs/troubleshooting/../architecture/infrastructure-components.md"}
+{"line":221,"hop":1,"pass":108,"at":1346.33,"ms":0.35,"command":"realpath -m ../architecture/infrastructure-components.md","status":"0","out":[64,"cc7db249a7fa","/work/cqrs-spike/docs/architecture/infra"],"alone":{"ms":0.362}}
+{"line":221,"hop":0,"pass":108,"at":1348.09,"status":"0","$target":"/work/cqrs-spike/docs/architecture/infrastructure-components.md"}
+{"line":210,"hop":0,"pass":115,"at":1349.48,"status":"0","$link":"../architecture/networking.md"}
+{"line":217,"hop":1,"pass":109,"at":1354.06,"ms":0.49,"command":"dirname /work/cqrs-spike/docs/troubleshooting/docker-issues.md","status":"0","out":[38,"52c7761e9542","/work/cqrs-spike/docs/troubleshooting\n"],"alone":{"ms":0.381}}
+{"line":218,"hop":0,"pass":109,"at":1355.87,"status":"0","$dir":"/work/cqrs-spike/docs/troubleshooting","$target":"/work/cqrs-spike/docs/troubleshooting/../architecture/networking.md"}
+{"line":221,"hop":1,"pass":109,"at":1357.76,"ms":0.5,"command":"realpath -m ../architecture/networking.md","status":"0","out":[49,"b7b9bccda238","/work/cqrs-spike/docs/architecture/netwo"],"alone":{"ms":0.361}}
+{"line":221,"hop":0,"pass":109,"at":1359.76,"status":"0","$target":"/work/cqrs-spike/docs/architecture/networking.md"}
+{"line":210,"hop":0,"pass":116,"at":1360.73,"status":"0","$link":"common-issues.md"}
+{"line":217,"hop":1,"pass":110,"at":1363.26,"ms":0.45,"command":"dirname /work/cqrs-spike/docs/troubleshooting/docker-issues.md","status":"0","out":[38,"52c7761e9542","/work/cqrs-spike/docs/troubleshooting\n"],"alone":{"ms":0.329}}
+{"line":218,"hop":0,"pass":110,"at":1365.41,"status":"0","$dir":"/work/cqrs-spike/docs/troubleshooting","$target":"/work/cqrs-spike/docs/troubleshooting/common-issues.md"}
+{"line":221,"hop":1,"pass":110,"at":1367.28,"ms":0.42,"command":"realpath -m common-issues.md","status":"0","out":[55,"5039d9046764","/work/cqrs-spike/docs/troubleshooting/co"],"alone":{"ms":0.387}}
+{"line":221,"hop":0,"pass":110,"at":1369.32,"status":"0","$target":"/work/cqrs-spike/docs/troubleshooting/common-issues.md"}
+{"line":210,"hop":0,"pass":117,"at":1370.33,"status":"0","$link":"../../docker-compose.yml"}
+{"line":217,"hop":1,"pass":111,"at":1372.02,"ms":0.34,"command":"dirname /work/cqrs-spike/docs/troubleshooting/docker-issues.md","status":"0","out":[38,"52c7761e9542","/work/cqrs-spike/docs/troubleshooting\n"],"alone":{"ms":0.325}}
+{"line":218,"hop":0,"pass":111,"at":1373.66,"status":"0","$dir":"/work/cqrs-spike/docs/troubleshooting","$target":"/work/cqrs-spike/docs/troubleshooting/../../docker-compose.yml"}
+{"line":221,"hop":1,"pass":111,"at":1375.91,"ms":0.61,"command":"realpath -m ../../docker-compose.yml","status":"0","out":[36,"c122ea3710e2","/work/cqrs-spike/docker-compose.yml\n"],"alone":{"ms":0.344}}
+{"line":221,"hop":0,"pass":111,"at":1378.13,"status":"0","$target":"/work/cqrs-spike/docker-compose.yml"}
+{"line":208,"hop":0,"pass":26,"at":1378.96,"status":"0","$file":"/work/cqrs-spike/docs/troubleshooting/database-issues.md"}
+{"line":227,"hop":1,"pass":26,"at":1382.0,"ms":1.71,"command":"grep -oE '\\[.*\\]\\(([^)]+)\\)' /work/cqrs-spike/docs/troubleshooting/database-issues.md","status":"0","out":[197,"593cb072f7ef","[Database Operations Guide](../guides/da"],"alone":{"ms":0.518}}
+{"line":227,"hop":2,"pass":26,"at":1382.04,"ms":2.5,"command":"grep -oE '\\([^)]+\\)'","status":"0","in":[197,"593cb072f7ef","[Database Operations Guide](../guides/da"],"out":[112,"316fd4228a2a","(../guides/database-operations.md)\n(../g"],"alone":{"ms":0.431}}
+{"line":227,"hop":3,"pass":26,"at":1383.53,"ms":1.94,"command":"tr -d '()'","status":"0","in":[112,"316fd4228a2a","(../guides/database-operations.md)\n(../g"],"out":[104,"58c54f1fc394","../guides/database-operations.md\n../guid"],"alone":{"ms":0.358}}
+{"line":210,"hop":0,"pass":118,"at":1386.81,"status":"0","$link":"../guides/database-operations.md"}
+{"line":217,"hop":1,"pass":112,"at":1388.43,"ms":0.28,"command":"dirname /work/cqrs-spike/docs/troubleshooting/database-issues.md","status":"0","out":[38,"52c7761e9542","/work/cqrs-spike/docs/troubleshooting\n"],"alone":{"ms":0.372}}
+{"line":218,"hop":0,"pass":112,"at":1390.18,"status":"0","$dir":"/work/cqrs-spike/docs/troubleshooting","$target":"/work/cqrs-spike/docs/troubleshooting/../guides/database-operations.md"}
+{"line":221,"hop":1,"pass":112,"at":1391.97,"ms":0.36,"command":"realpath -m ../guides/database-operations.md","status":"0","out":[52,"684ac1c99f9c","/work/cqrs-spike/docs/guides/database-op"],"alone":{"ms":0.3}}
+{"line":221,"hop":0,"pass":112,"at":1393.5,"status":"0","$target":"/work/cqrs-spike/docs/guides/database-operations.md"}
+{"line":210,"hop":0,"pass":119,"at":1394.69,"status":"0","$link":"../guides/seeding-data.md"}
+{"line":217,"hop":1,"pass":113,"at":1396.79,"ms":0.39,"command":"dirname /work/cqrs-spike/docs/troubleshooting/database-issues.md","status":"0","out":[38,"52c7761e9542","/work/cqrs-spike/docs/troubleshooting\n"],"alone":{"ms":0.362}}
+{"line":218,"hop":0,"pass":113,"at":1398.39,"status":"0","$dir":"/work/cqrs-spike/docs/troubleshooting","$target":"/work/cqrs-spike/docs/troubleshooting/../guides/seeding-data.md"}
+{"line":221,"hop":1,"pass":113,"at":1400.41,"ms":0.53,"command":"realpath -m ../guides/seeding-data.md","status":"0","out":[45,"99ac1d755f9f","/work/cqrs-spike/docs/guides/seeding-dat"],"alone":{"ms":0.347}}
+{"line":221,"hop":0,"pass":113,"at":1402.23,"status":"0","$target":"/work/cqrs-spike/docs/guides/seeding-data.md"}
+{"line":210,"hop":0,"pass":120,"at":1403.17,"status":"0","$link":"../architecture/overview.md"}
+{"line":217,"hop":1,"pass":114,"at":1404.76,"ms":0.49,"command":"dirname /work/cqrs-spike/docs/troubleshooting/database-issues.md","status":"0","out":[38,"52c7761e9542","/work/cqrs-spike/docs/troubleshooting\n"],"alone":{"ms":0.387}}
+{"line":218,"hop":0,"pass":114,"at":1406.68,"status":"0","$dir":"/work/cqrs-spike/docs/troubleshooting","$target":"/work/cqrs-spike/docs/troubleshooting/../architecture/overview.md"}
+{"line":221,"hop":1,"pass":114,"at":1408.69,"ms":0.53,"command":"realpath -m ../architecture/overview.md","status":"0","out":[47,"28d61af313bc","/work/cqrs-spike/docs/architecture/overv"],"alone":{"ms":0.348}}
+{"line":221,"hop":0,"pass":114,"at":1410.67,"status":"0","$target":"/work/cqrs-spike/docs/architecture/overview.md"}
+{"line":210,"hop":0,"pass":121,"at":1411.97,"status":"0","$link":"common-issues.md"}
+{"line":217,"hop":1,"pass":115,"at":1413.57,"ms":0.53,"command":"dirname /work/cqrs-spike/docs/troubleshooting/database-issues.md","status":"0","out":[38,"52c7761e9542","/work/cqrs-spike/docs/troubleshooting\n"],"alone":{"ms":0.346}}
+{"line":218,"hop":0,"pass":115,"at":1415.59,"status":"0","$dir":"/work/cqrs-spike/docs/troubleshooting","$target":"/work/cqrs-spike/docs/troubleshooting/common-issues.md"}
+{"line":221,"hop":1,"pass":115,"at":1417.43,"ms":0.38,"command":"realpath -m common-issues.md","status":"0","out":[55,"5039d9046764","/work/cqrs-spike/docs/troubleshooting/co"],"alone":{"ms":0.38}}
+{"line":221,"hop":0,"pass":115,"at":1419.19,"status":"0","$target":"/work/cqrs-spike/docs/troubleshooting/common-issues.md"}
+{"line":208,"hop":0,"pass":27,"at":1420.2,"status":"0","$file":"/work/cqrs-spike/docs/troubleshooting/common-issues.md"}
+{"line":227,"hop":1,"pass":27,"at":1422.78,"ms":1.0,"command":"grep -oE '\\[.*\\]\\(([^)]+)\\)' /work/cqrs-spike/docs/troubleshooting/common-issues.md","status":"0","out":[486,"7c6adfa5e71c","[Infrastructure Won't Start](#infrastruc"],"alone":{"ms":0.491}}
+{"line":227,"hop":2,"pass":27,"at":1423.48,"ms":1.05,"command":"grep -oE '\\([^)]+\\)'","status":"0","in":[486,"7c6adfa5e71c","[Infrastructure Won't Start](#infrastruc"],"out":[268,"08ac859c2b2d","(#infrastructure-wont-start)\n(#services-"],"alone":{"ms":0.471}}
+{"line":227,"hop":3,"pass":27,"at":1423.67,"ms":1.69,"command":"tr -d '()'","status":"0","in":[268,"08ac859c2b2d","(#infrastructure-wont-start)\n(#services-"],"out":[246,"e16966fc470a","#infrastructure-wont-start\n#services-unh"],"alone":{"ms":0.33}}
+{"line":210,"hop":0,"pass":122,"at":1426.03,"status":"0","$link":"#infrastructure-wont-start"}
+{"line":210,"hop":0,"pass":123,"at":1427.02,"status":"0","$link":"#services-unhealthy"}
+{"line":210,"hop":0,"pass":124,"at":1428.29,"status":"0","$link":"#connection-issues"}
+{"line":210,"hop":0,"pass":125,"at":1429.04,"status":"0","$link":"#application-issues"}
+{"line":210,"hop":0,"pass":126,"at":1429.8,"status":"0","$link":"#performance-problems"}
+{"line":210,"hop":0,"pass":127,"at":1430.98,"status":"0","$link":"#data-issues"}
+{"line":210,"hop":0,"pass":128,"at":1431.89,"status":"0","$link":"vault-issues.md"}
+{"line":217,"hop":1,"pass":116,"at":1433.36,"ms":0.36,"command":"dirname /work/cqrs-spike/docs/troubleshooting/common-issues.md","status":"0","out":[38,"52c7761e9542","/work/cqrs-spike/docs/troubleshooting\n"],"alone":{"ms":0.298}}
+{"line":218,"hop":0,"pass":116,"at":1435.14,"status":"0","$dir":"/work/cqrs-spike/docs/troubleshooting","$target":"/work/cqrs-spike/docs/troubleshooting/vault-issues.md"}
+{"line":221,"hop":1,"pass":116,"at":1436.91,"ms":0.47,"command":"realpath -m vault-issues.md","status":"0","out":[54,"5244da9bd314","/work/cqrs-spike/docs/troubleshooting/va"],"alone":{"ms":0.332}}
+{"line":221,"hop":0,"pass":116,"at":1438.67,"status":"0","$target":"/work/cqrs-spike/docs/troubleshooting/vault-issues.md"}
+{"line":210,"hop":0,"pass":129,"at":1439.86,"status":"0","$link":"database-issues.md"}
+{"line":217,"hop":1,"pass":117,"at":1441.51,"ms":0.58,"command":"dirname /work/cqrs-spike/docs/troubleshooting/common-issues.md","status":"0","out":[38,"52c7761e9542","/work/cqrs-spike/docs/troubleshooting\n"],"alone":{"ms":0.328}}
+{"line":218,"hop":0,"pass":117,"at":1443.73,"status":"0","$dir":"/work/cqrs-spike/docs/troubleshooting","$target":"/work/cqrs-spike/docs/troubleshooting/database-issues.md"}
+{"line":221,"hop":1,"pass":117,"at":1445.5,"ms":0.41,"command":"realpath -m database-issues.md","status":"0","out":[57,"5664aef28ef4","/work/cqrs-spike/docs/troubleshooting/da"],"alone":{"ms":0.337}}
+{"line":221,"hop":0,"pass":117,"at":1447.43,"status":"0","$target":"/work/cqrs-spike/docs/troubleshooting/database-issues.md"}
+{"line":210,"hop":0,"pass":130,"at":1448.46,"status":"0","$link":"docker-issues.md"}
+{"line":217,"hop":1,"pass":118,"at":1450.15,"ms":0.5,"command":"dirname /work/cqrs-spike/docs/troubleshooting/common-issues.md","status":"0","out":[38,"52c7761e9542","/work/cqrs-spike/docs/troubleshooting\n"],"alone":{"ms":0.318}}
+{"line":218,"hop":0,"pass":118,"at":1451.99,"status":"0","$dir":"/work/cqrs-spike/docs/troubleshooting","$target":"/work/cqrs-spike/docs/troubleshooting/docker-issues.md"}
+{"line":221,"hop":1,"pass":118,"at":1453.52,"ms":0.3,"command":"realpath -m docker-issues.md","status":"0","out":[55,"5b2a0d3f9d82","/work/cqrs-spike/docs/troubleshooting/do"],"alone":{"ms":0.38}}
+{"line":221,"hop":0,"pass":118,"at":1454.78,"status":"0","$target":"/work/cqrs-spike/docs/troubleshooting/docker-issues.md"}
+{"line":210,"hop":0,"pass":131,"at":1455.59,"status":"0","$link":"../architecture/overview.md"}
+{"line":217,"hop":1,"pass":119,"at":1457.2,"ms":0.46,"command":"dirname /work/cqrs-spike/docs/troubleshooting/common-issues.md","status":"0","out":[38,"52c7761e9542","/work/cqrs-spike/docs/troubleshooting\n"],"alone":{"ms":0.336}}
+{"line":218,"hop":0,"pass":119,"at":1459.27,"status":"0","$dir":"/work/cqrs-spike/docs/troubleshooting","$target":"/work/cqrs-spike/docs/troubleshooting/../architecture/overview.md"}
+{"line":221,"hop":1,"pass":119,"at":1461.2,"ms":0.36,"command":"realpath -m ../architecture/overview.md","status":"0","out":[47,"28d61af313bc","/work/cqrs-spike/docs/architecture/overv"],"alone":{"ms":0.27}}
+{"line":221,"hop":0,"pass":119,"at":1462.62,"status":"0","$target":"/work/cqrs-spike/docs/architecture/overview.md"}
+{"line":210,"hop":0,"pass":132,"at":1463.57,"status":"0","$link":"../architecture/infrastructure-components.md"}
+{"line":217,"hop":1,"pass":120,"at":1465.58,"ms":0.44,"command":"dirname /work/cqrs-spike/docs/troubleshooting/common-issues.md","status":"0","out":[38,"52c7761e9542","/work/cqrs-spike/docs/troubleshooting\n"],"alone":{"ms":0.332}}
+{"line":218,"hop":0,"pass":120,"at":1467.57,"status":"0","$dir":"/work/cqrs-spike/docs/troubleshooting","$target":"/work/cqrs-spike/docs/troubleshooting/../architecture/infrastructure-components.md"}
+{"line":221,"hop":1,"pass":120,"at":1469.32,"ms":0.51,"command":"realpath -m ../architecture/infrastructure-components.md","status":"0","out":[64,"cc7db249a7fa","/work/cqrs-spike/docs/architecture/infra"],"alone":{"ms":0.33}}
+{"line":221,"hop":0,"pass":120,"at":1471.3,"status":"0","$target":"/work/cqrs-spike/docs/architecture/infrastructure-components.md"}
+{"line":208,"hop":0,"pass":28,"at":1472.34,"status":"0","$file":"/work/cqrs-spike/docs/reference/scripts.md"}
+{"line":227,"hop":1,"pass":28,"at":1475.38,"ms":1.0,"command":"grep -oE '\\[.*\\]\\(([^)]+)\\)' /work/cqrs-spike/docs/reference/scripts.md","status":"0","out":[135,"3b9a8681968a","[Commands Reference](commands.md)\n[Daily"],"alone":{"ms":0.446}}
+{"line":227,"hop":3,"pass":28,"at":1475.53,"ms":2.28,"command":"tr -d '()'","status":"0","in":[82,"3d84f24de774","(commands.md)\n(../guides/daily-workflow."],"out":[76,"1a3442d37cf7","commands.md\n../guides/daily-workflow.md\n"],"alone":{"ms":0.321}}
+{"line":227,"hop":2,"pass":28,"at":1476.25,"ms":0.78,"command":"grep -oE '\\([^)]+\\)'","status":"0","in":[135,"3b9a8681968a","[Commands Reference](commands.md)\n[Daily"],"out":[82,"3d84f24de774","(commands.md)\n(../guides/daily-workflow."],"alone":{"ms":0.395}}
+{"line":210,"hop":0,"pass":133,"at":1478.66,"status":"0","$link":"commands.md"}
+{"line":217,"hop":1,"pass":121,"at":1480.32,"ms":0.36,"command":"dirname /work/cqrs-spike/docs/reference/scripts.md","status":"0","out":[32,"8205a1799f15","/work/cqrs-spike/docs/reference\n"],"alone":{"ms":0.305}}
+{"line":218,"hop":0,"pass":121,"at":1482.18,"status":"0","$dir":"/work/cqrs-spike/docs/reference","$target":"/work/cqrs-spike/docs/reference/commands.md"}
+{"line":221,"hop":1,"pass":121,"at":1484.02,"ms":0.36,"command":"realpath -m commands.md","status":"0","out":[44,"177b430b485a","/work/cqrs-spike/docs/reference/commands"],"alone":{"ms":0.333}}
+{"line":221,"hop":0,"pass":121,"at":1486.02,"status":"0","$target":"/work/cqrs-spike/docs/reference/commands.md"}
+{"line":210,"hop":0,"pass":134,"at":1487.22,"status":"0","$link":"../guides/daily-workflow.md"}
+{"line":217,"hop":1,"pass":122,"at":1488.86,"ms":0.37,"command":"dirname /work/cqrs-spike/docs/reference/scripts.md","status":"0","out":[32,"8205a1799f15","/work/cqrs-spike/docs/reference\n"],"alone":{"ms":0.349}}
+{"line":218,"hop":0,"pass":122,"at":1490.71,"status":"0","$dir":"/work/cqrs-spike/docs/reference","$target":"/work/cqrs-spike/docs/reference/../guides/daily-workflow.md"}
+{"line":221,"hop":1,"pass":122,"at":1492.64,"ms":0.53,"command":"realpath -m ../guides/daily-workflow.md","status":"0","out":[47,"dfab958ec61b","/work/cqrs-spike/docs/guides/daily-workf"],"alone":{"ms":0.32}}
+{"line":221,"hop":0,"pass":122,"at":1494.58,"status":"0","$target":"/work/cqrs-spike/docs/guides/daily-workflow.md"}
+{"line":210,"hop":0,"pass":135,"at":1495.67,"status":"0","$link":"../troubleshooting/common-issues.md"}
+{"line":217,"hop":1,"pass":123,"at":1497.42,"ms":0.48,"command":"dirname /work/cqrs-spike/docs/reference/scripts.md","status":"0","out":[32,"8205a1799f15","/work/cqrs-spike/docs/reference\n"],"alone":{"ms":0.308}}
+{"line":218,"hop":0,"pass":123,"at":1499.32,"status":"0","$dir":"/work/cqrs-spike/docs/reference","$target":"/work/cqrs-spike/docs/reference/../troubleshooting/common-issues.md"}
+{"line":221,"hop":1,"pass":123,"at":1501.36,"ms":0.55,"command":"realpath -m ../troubleshooting/common-issues.md","status":"0","out":[55,"5039d9046764","/work/cqrs-spike/docs/troubleshooting/co"],"alone":{"ms":0.301}}
+{"line":221,"hop":0,"pass":123,"at":1503.43,"status":"0","$target":"/work/cqrs-spike/docs/troubleshooting/common-issues.md"}
+{"line":208,"hop":0,"pass":29,"at":1504.46,"status":"0","$file":"/work/cqrs-spike/docs/reference/ports-and-urls.md"}
+{"line":227,"hop":1,"pass":29,"at":1508.09,"ms":1.65,"command":"grep -oE '\\[.*\\]\\(([^)]+)\\)' /work/cqrs-spike/docs/reference/ports-and-urls.md","status":"0","out":[215,"b18c5c48fd49","[Commands Reference](commands.md)\n[Envir"],"alone":{"ms":0.528}}
+{"line":227,"hop":3,"pass":29,"at":1508.31,"ms":3.39,"command":"tr -d '()'","status":"0","in":[120,"f371d690098d","(commands.md)\n(environment-variables.md)"],"out":[112,"421817e038dc","commands.md\nenvironment-variables.md\n../"],"alone":{"ms":0.362}}
+{"line":227,"hop":2,"pass":29,"at":1508.98,"ms":1.85,"command":"grep -oE '\\([^)]+\\)'","status":"0","in":[215,"b18c5c48fd49","[Commands Reference](commands.md)\n[Envir"],"out":[120,"f371d690098d","(commands.md)\n(environment-variables.md)"],"alone":{"ms":0.446}}
+{"line":210,"hop":0,"pass":136,"at":1512.53,"status":"0","$link":"commands.md"}
+{"line":217,"hop":1,"pass":124,"at":1514.2,"ms":0.5,"command":"dirname /work/cqrs-spike/docs/reference/ports-and-urls.md","status":"0","out":[32,"8205a1799f15","/work/cqrs-spike/docs/reference\n"],"alone":{"ms":0.327}}
+{"line":218,"hop":0,"pass":124,"at":1516.2,"status":"0","$dir":"/work/cqrs-spike/docs/reference","$target":"/work/cqrs-spike/docs/reference/commands.md"}
+{"line":221,"hop":1,"pass":124,"at":1517.94,"ms":0.55,"command":"realpath -m commands.md","status":"0","out":[44,"177b430b485a","/work/cqrs-spike/docs/reference/commands"],"alone":{"ms":0.331}}
+{"line":221,"hop":0,"pass":124,"at":1519.88,"status":"0","$target":"/work/cqrs-spike/docs/reference/commands.md"}
+{"line":210,"hop":0,"pass":137,"at":1520.76,"status":"0","$link":"environment-variables.md"}
+{"line":217,"hop":1,"pass":125,"at":1522.8,"ms":0.39,"command":"dirname /work/cqrs-spike/docs/reference/ports-and-urls.md","status":"0","out":[32,"8205a1799f15","/work/cqrs-spike/docs/reference\n"],"alone":{"ms":0.305}}
+{"line":218,"hop":0,"pass":125,"at":1524.74,"status":"0","$dir":"/work/cqrs-spike/docs/reference","$target":"/work/cqrs-spike/docs/reference/environment-variables.md"}
+{"line":221,"hop":1,"pass":125,"at":1526.64,"ms":0.43,"command":"realpath -m environment-variables.md","status":"0","out":[57,"4e9fb086acec","/work/cqrs-spike/docs/reference/environm"],"alone":{"ms":0.323}}
+{"line":221,"hop":0,"pass":125,"at":1528.69,"status":"0","$target":"/work/cqrs-spike/docs/reference/environment-variables.md"}
+{"line":210,"hop":0,"pass":138,"at":1529.75,"status":"0","$link":"../architecture/networking.md"}
+{"line":217,"hop":1,"pass":126,"at":1531.32,"ms":0.46,"command":"dirname /work/cqrs-spike/docs/reference/ports-and-urls.md","status":"0","out":[32,"8205a1799f15","/work/cqrs-spike/docs/reference\n"],"alone":{"ms":0.339}}
+{"line":218,"hop":0,"pass":126,"at":1533.3,"status":"0","$dir":"/work/cqrs-spike/docs/reference","$target":"/work/cqrs-spike/docs/reference/../architecture/networking.md"}
+{"line":221,"hop":1,"pass":126,"at":1535.33,"ms":0.41,"command":"realpath -m ../architecture/networking.md","status":"0","out":[49,"b7b9bccda238","/work/cqrs-spike/docs/architecture/netwo"],"alone":{"ms":0.356}}
+{"line":221,"hop":0,"pass":126,"at":1537.25,"status":"0","$target":"/work/cqrs-spike/docs/architecture/networking.md"}
+{"line":210,"hop":0,"pass":139,"at":1538.15,"status":"0","$link":"../architecture/infrastructure-components.md"}
+{"line":217,"hop":1,"pass":127,"at":1540.05,"ms":0.6,"command":"dirname /work/cqrs-spike/docs/reference/ports-and-urls.md","status":"0","out":[32,"8205a1799f15","/work/cqrs-spike/docs/reference\n"],"alone":{"ms":0.322}}
+{"line":218,"hop":0,"pass":127,"at":1542.3,"status":"0","$dir":"/work/cqrs-spike/docs/reference","$target":"/work/cqrs-spike/docs/reference/../architecture/infrastructure-components.md"}
+{"line":221,"hop":1,"pass":127,"at":1543.93,"ms":0.35,"command":"realpath -m ../architecture/infrastructure-components.md","status":"0","out":[64,"cc7db249a7fa","/work/cqrs-spike/docs/architecture/infra"],"alone":{"ms":0.336}}
+{"line":221,"hop":0,"pass":127,"at":1545.44,"status":"0","$target":"/work/cqrs-spike/docs/architecture/infrastructure-components.md"}
+{"line":208,"hop":0,"pass":30,"at":1546.6,"status":"0","$file":"/work/cqrs-spike/docs/reference/environment-variables.md"}
+{"line":227,"hop":1,"pass":30,"at":1548.66,"ms":2.29,"command":"grep -oE '\\[.*\\]\\(([^)]+)\\)' /work/cqrs-spike/docs/reference/environment-variables.md","status":"0","out":[144,"6380f2c447ea","[Ports and URLs](ports-and-urls.md)\n[Com"],"alone":{"ms":0.431}}
+{"line":227,"hop":3,"pass":30,"at":1550.82,"ms":2.53,"command":"tr -d '()'","status":"0","in":[81,"d4b325ed56e7","(ports-and-urls.md)\n(commands.md)\n(../ar"],"out":[75,"6ab7345393ad","ports-and-urls.md\ncommands.md\n../archite"],"alone":{"ms":0.342}}
+{"line":227,"hop":2,"pass":30,"at":1551.83,"ms":0.47,"command":"grep -oE '\\([^)]+\\)'","status":"0","in":[144,"6380f2c447ea","[Ports and URLs](ports-and-urls.md)\n[Com"],"out":[81,"d4b325ed56e7","(ports-and-urls.md)\n(commands.md)\n(../ar"],"alone":{"ms":0.457}}
+{"line":210,"hop":0,"pass":140,"at":1554.15,"status":"0","$link":"ports-and-urls.md"}
+{"line":217,"hop":1,"pass":128,"at":1555.92,"ms":0.49,"command":"dirname /work/cqrs-spike/docs/reference/environment-variables.md","status":"0","out":[32,"8205a1799f15","/work/cqrs-spike/docs/reference\n"],"alone":{"ms":0.343}}
+{"line":218,"hop":0,"pass":128,"at":1557.84,"status":"0","$dir":"/work/cqrs-spike/docs/reference","$target":"/work/cqrs-spike/docs/reference/ports-and-urls.md"}
+{"line":221,"hop":1,"pass":128,"at":1559.83,"ms":0.37,"command":"realpath -m ports-and-urls.md","status":"0","out":[50,"6f5f7118f7e1","/work/cqrs-spike/docs/reference/ports-an"],"alone":{"ms":0.31}}
+{"line":221,"hop":0,"pass":128,"at":1561.34,"status":"0","$target":"/work/cqrs-spike/docs/reference/ports-and-urls.md"}
+{"line":210,"hop":0,"pass":141,"at":1562.34,"status":"0","$link":"commands.md"}
+{"line":217,"hop":1,"pass":129,"at":1563.72,"ms":0.41,"command":"dirname /work/cqrs-spike/docs/reference/environment-variables.md","status":"0","out":[32,"8205a1799f15","/work/cqrs-spike/docs/reference\n"],"alone":{"ms":0.316}}
+{"line":218,"hop":0,"pass":129,"at":1565.62,"status":"0","$dir":"/work/cqrs-spike/docs/reference","$target":"/work/cqrs-spike/docs/reference/commands.md"}
+{"line":221,"hop":1,"pass":129,"at":1567.68,"ms":0.49,"command":"realpath -m commands.md","status":"0","out":[44,"177b430b485a","/work/cqrs-spike/docs/reference/commands"],"alone":{"ms":0.307}}
+{"line":221,"hop":0,"pass":129,"at":1569.47,"status":"0","$target":"/work/cqrs-spike/docs/reference/commands.md"}
+{"line":210,"hop":0,"pass":142,"at":1570.58,"status":"0","$link":"../architecture/infrastructure-components.md"}
+{"line":217,"hop":1,"pass":130,"at":1572.26,"ms":0.3,"command":"dirname /work/cqrs-spike/docs/reference/environment-variables.md","status":"0","out":[32,"8205a1799f15","/work/cqrs-spike/docs/reference\n"],"alone":{"ms":0.331}}
+{"line":218,"hop":0,"pass":130,"at":1573.5,"status":"0","$dir":"/work/cqrs-spike/docs/reference","$target":"/work/cqrs-spike/docs/reference/../architecture/infrastructure-components.md"}
+{"line":221,"hop":1,"pass":130,"at":1575.49,"ms":0.44,"command":"realpath -m ../architecture/infrastructure-components.md","status":"0","out":[64,"cc7db249a7fa","/work/cqrs-spike/docs/architecture/infra"],"alone":{"ms":0.323}}
+{"line":221,"hop":0,"pass":130,"at":1577.39,"status":"0","$target":"/work/cqrs-spike/docs/architecture/infrastructure-components.md"}
+{"line":208,"hop":0,"pass":31,"at":1578.18,"status":"0","$file":"/work/cqrs-spike/docs/reference/commands.md"}
+{"line":227,"hop":2,"pass":31,"at":1580.96,"ms":2.58,"command":"grep -oE '\\([^)]+\\)'","status":"0","in":[118,"0de4e2c9cc50","[Environment Variables](environment-vari"],"out":[60,"3aa7fdc530f6","(environment-variables.md)\n(ports-and-ur"],"alone":{"ms":0.39}}
+{"line":227,"hop":3,"pass":31,"at":1582.04,"ms":2.45,"command":"tr -d '()'","status":"0","in":[60,"3aa7fdc530f6","(environment-variables.md)\n(ports-and-ur"],"out":[54,"7a5359116f0a","environment-variables.md\nports-and-urls."],"alone":{"ms":0.311}}
+{"line":227,"hop":1,"pass":31,"at":1582.21,"ms":0.49,"command":"grep -oE '\\[.*\\]\\(([^)]+)\\)' /work/cqrs-spike/docs/reference/commands.md","status":"0","out":[118,"0de4e2c9cc50","[Environment Variables](environment-vari"],"alone":{"ms":0.412}}
+{"line":210,"hop":0,"pass":143,"at":1585.73,"status":"0","$link":"environment-variables.md"}
+{"line":217,"hop":1,"pass":131,"at":1587.53,"ms":0.3,"command":"dirname /work/cqrs-spike/docs/reference/commands.md","status":"0","out":[32,"8205a1799f15","/work/cqrs-spike/docs/reference\n"],"alone":{"ms":0.297}}
+{"line":218,"hop":0,"pass":131,"at":1589.42,"status":"0","$dir":"/work/cqrs-spike/docs/reference","$target":"/work/cqrs-spike/docs/reference/environment-variables.md"}
+{"line":221,"hop":1,"pass":131,"at":1591.55,"ms":0.52,"command":"realpath -m environment-variables.md","status":"0","out":[57,"4e9fb086acec","/work/cqrs-spike/docs/reference/environm"],"alone":{"ms":0.339}}
+{"line":221,"hop":0,"pass":131,"at":1593.66,"status":"0","$target":"/work/cqrs-spike/docs/reference/environment-variables.md"}
+{"line":210,"hop":0,"pass":144,"at":1594.71,"status":"0","$link":"ports-and-urls.md"}
+{"line":217,"hop":1,"pass":132,"at":1596.29,"ms":0.49,"command":"dirname /work/cqrs-spike/docs/reference/commands.md","status":"0","out":[32,"8205a1799f15","/work/cqrs-spike/docs/reference\n"],"alone":{"ms":0.313}}
+{"line":218,"hop":0,"pass":132,"at":1598.28,"status":"0","$dir":"/work/cqrs-spike/docs/reference","$target":"/work/cqrs-spike/docs/reference/ports-and-urls.md"}
+{"line":221,"hop":1,"pass":132,"at":1600.02,"ms":0.42,"command":"realpath -m ports-and-urls.md","status":"0","out":[50,"6f5f7118f7e1","/work/cqrs-spike/docs/reference/ports-an"],"alone":{"ms":0.315}}
+{"line":221,"hop":0,"pass":132,"at":1601.97,"status":"0","$target":"/work/cqrs-spike/docs/reference/ports-and-urls.md"}
+{"line":210,"hop":0,"pass":145,"at":1603.17,"status":"0","$link":"scripts.md"}
+{"line":217,"hop":1,"pass":133,"at":1604.87,"ms":0.53,"command":"dirname /work/cqrs-spike/docs/reference/commands.md","status":"0","out":[32,"8205a1799f15","/work/cqrs-spike/docs/reference\n"],"alone":{"ms":0.304}}
+{"line":218,"hop":0,"pass":133,"at":1606.94,"status":"0","$dir":"/work/cqrs-spike/docs/reference","$target":"/work/cqrs-spike/docs/reference/scripts.md"}
+{"line":221,"hop":1,"pass":133,"at":1608.66,"ms":0.37,"command":"realpath -m scripts.md","status":"0","out":[43,"bfc55ca06aa2","/work/cqrs-spike/docs/reference/scripts."],"alone":{"ms":0.347}}
+{"line":221,"hop":0,"pass":133,"at":1610.48,"status":"0","$target":"/work/cqrs-spike/docs/reference/scripts.md"}
+{"line":208,"hop":0,"pass":32,"at":1611.42,"status":"0","$file":"/work/cqrs-spike/docs/guides/new.md"}
+{"line":227,"hop":1,"pass":32,"at":1614.62,"ms":1.17,"command":"grep -oE '\\[.*\\]\\(([^)]+)\\)' /work/cqrs-spike/docs/guides/new.md","status":"0","out":[20,"414cb64d66af","[the plan](plan.md)\n"],"alone":{"ms":0.463}}
+{"line":227,"hop":3,"pass":32,"at":1614.67,"ms":3.05,"command":"tr -d '()'","status":"0","in":[10,"911aa4a2eb8d","(plan.md)\n"],"out":[8,"4f19f6aae2cf","plan.md\n"],"alone":{"ms":0.359}}
+{"line":227,"hop":2,"pass":32,"at":1615.34,"ms":1.43,"command":"grep -oE '\\([^)]+\\)'","status":"0","in":[20,"414cb64d66af","[the plan](plan.md)\n"],"out":[10,"911aa4a2eb8d","(plan.md)\n"],"alone":{"ms":0.398}}
+{"line":210,"hop":0,"pass":146,"at":1618.57,"status":"0","$link":"plan.md"}
+{"line":217,"hop":1,"pass":134,"at":1620.51,"ms":0.47,"command":"dirname /work/cqrs-spike/docs/guides/new.md","status":"0","out":[29,"0df022842770","/work/cqrs-spike/docs/guides\n"],"alone":{"ms":0.314}}
+{"line":218,"hop":0,"pass":134,"at":1622.33,"status":"0","$dir":"/work/cqrs-spike/docs/guides","$target":"/work/cqrs-spike/docs/guides/plan.md"}
+{"line":221,"hop":1,"pass":134,"at":1624.21,"ms":0.4,"command":"realpath -m plan.md","status":"0","out":[37,"ee6e9a6b3248","/work/cqrs-spike/docs/guides/plan.md\n"],"alone":{"ms":0.289}}
+{"line":221,"hop":0,"pass":134,"at":1626.16,"status":"0","$target":"/work/cqrs-spike/docs/guides/plan.md"}
+{"line":26,"hop":1,"pass":1,"at":1627.51,"command":"echo -e '\\033[1;33m[WARN]\\033[0m Broken link in /work/cqrs-spike/docs/guides/new.md: plan.md'","status":"0","out":[78,"9f1b31b1a1d8","\u001b[1;33m[WARN]\u001b[0m Broken link in /work/c"],"alone":{}}

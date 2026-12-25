@@ -1,0 +1,78 @@
+{"line":38,"hop":1,"pass":1,"at":0.0,"ms":0.52,"command":"mktemp -d /tmp/mergepkg.XXXXXX","status":"0","out":[26,"6580ffb1c77e","/tmp/mergepkg.{temporary}\n"],"alone":{"ms":0.359}}
+{"line":38,"hop":0,"pass":1,"at":1.61,"status":"0","$WORK":"/tmp/mergepkg.{temporary}","/tmp/mergepkg.{temporary}":[10,"2ebea98ca54e","(a folder)"]}
+{"line":44,"hop":1,"pass":1,"at":4.86,"ms":0.65,"command":"head -1 signatures/compromised-packages.txt","status":"0","out":[42,"dbb86f86f9ee","@adminide-stack/clock-tik-browser@12.0.2"],"alone":{"ms":0.367}}
+{"line":84,"hop":1,"pass":1,"at":5.13,"ms":5.25,"command":"sort -u","status":"0","in":[75483,"c172c13d112e","@adminide-stack/clock-tik-browser@12.0.2"],"out":[75483,"c172c13d112e","@adminide-stack/clock-tik-browser@12.0.2"],"alone":{"ms":0.722}}
+{"line":44,"hop":2,"pass":1,"at":5.66,"ms":0.47,"command":"grep -qi '^ecosystem,namespace,name,version'","status":"1","in":[42,"dbb86f86f9ee","@adminide-stack/clock-tik-browser@12.0.2"],"alone":{"ms":0.409}}
+{"line":75,"hop":1,"pass":1,"at":7.79,"ms":1.42,"command":"awk '{ sub(/\\r$/, \"\"); gsub(/^[ \\t]+|[ \\t]+$/, \"\") } NF && $0 !~ /^#/ { print }' signatures/compromised-packages.txt","status":"0","out":[75483,"c172c13d112e","@adminide-stack/clock-tik-browser@12.0.2"],"alone":{"ms":1.351}}
+{"line":84,"hop":0,"pass":1,"at":11.95,"status":"0","/tmp/mergepkg.{temporary}/base":[75483,"c172c13d112e","@adminide-stack/clock-tik-browser@12.0.2"]}
+{"line":85,"hop":1,"pass":1,"at":13.86,"ms":0.57,"command":"cp '/tmp/mergepkg.{temporary}/base' '/tmp/mergepkg.{temporary}/all'","status":"0","alone":{"ms":0.391}}
+{"line":85,"hop":0,"pass":1,"at":15.6,"status":"0","/tmp/mergepkg.{temporary}/all":[75483,"c172c13d112e","@adminide-stack/clock-tik-browser@12.0.2"]}
+{"line":87,"hop":0,"pass":1,"at":17.55,"status":"0","$feed":"feeds/feed-a.csv"}
+{"line":44,"hop":1,"pass":2,"at":20.06,"ms":0.65,"command":"head -1 feeds/feed-a.csv","status":"0","out":[41,"85920def2744","ecosystem,namespace,name,version,source\r"],"alone":{"ms":0.322}}
+{"line":92,"hop":1,"pass":1,"at":20.93,"ms":19.41,"command":"sort -u","status":"0","in":[3216,"7d79fd358ee7","@servicetitan/forge@0.5.4\n@servicetitan/"],"out":[3216,"5fa8d72734a4","@example-0/made-up-0@1.0.0\n@example-0/ma"],"alone":{"ms":0.447}}
+{"line":44,"hop":2,"pass":2,"at":21.77,"ms":0.57,"command":"grep -qi '^ecosystem,namespace,name,version'","status":"0","in":[41,"85920def2744","ecosystem,namespace,name,version,source\r"],"alone":{"ms":0.496}}
+{"line":53,"hop":1,"pass":1,"at":24.54,"ms":0.86,"command":"awk -F, -v 'other=/tmp/mergepkg.{temporary}/skipped-eco' '\n\t\t\tNR == 1 { next }\n\t\t\t{\n\t\t\t\teco = $1; ns = $2; nm = $3; ver ","status":"0","out":[3216,"7d79fd358ee7","@servicetitan/forge@0.5.4\n@servicetitan/"],"alone":{"ms":0.788}}
+{"line":65,"hop":0,"pass":1,"at":26.54,"status":"0","/tmp/mergepkg.{temporary}/skipped-eco":[60,"b72838c63e1f","pypi\nrubygems\ncomposer\npypi\nrubygems\ncom"]}
+{"line":68,"hop":2,"pass":1,"at":29.1,"ms":0.89,"command":"tr -d ' '","status":"0","in":[2,"aa67a169b0bb","8\n"],"out":[2,"aa67a169b0bb","8\n"],"alone":{"ms":0.363}}
+{"line":68,"hop":1,"pass":1,"at":29.11,"ms":0.36,"command":"wc -l","status":"0","out":[2,"aa67a169b0bb","8\n"],"alone":{"ms":0.379}}
+{"line":67,"hop":1,"pass":1,"at":31.51,"command":"printf '%s: %s: skipped %s non-npm row(s):' merge-package-list feeds/feed-a.csv 8","status":"0","out":[63,"33bd3b95bfd0","merge-package-list: feeds/feed-a.csv: sk"],"alone":{}}
+{"line":69,"hop":1,"pass":1,"at":33.1,"ms":1.24,"command":"sort '/tmp/mergepkg.{temporary}/skipped-eco'","status":"0","out":[60,"e3548302a5e6","composer\ncomposer\npypi\npypi\npypi\nrubygem"],"alone":{"ms":0.478}}
+{"line":69,"hop":3,"pass":1,"at":34.73,"ms":1.69,"command":"awk '{printf \" %s(%s)\", $2, $1}'","status":"0","in":[47,"646c6fb02a36","      2 composer\n      3 pypi\n      3 ru"],"out":[32,"8390ec5390c0"," composer(2) pypi(3) rubygems(3)"],"alone":{"ms":0.446}}
+{"line":69,"hop":2,"pass":1,"at":35.48,"ms":0.37,"command":"uniq -c","status":"0","in":[60,"e3548302a5e6","composer\ncomposer\npypi\npypi\npypi\nrubygem"],"out":[47,"646c6fb02a36","      2 composer\n      3 pypi\n      3 ru"],"alone":{"ms":0.363}}
+{"line":70,"hop":1,"pass":1,"at":37.8,"command":"printf '\\n%s:   this scanner reads npm manifests and lockfiles only; see docs/references.md\\n' merge-package-list","status":"0","out":[99,"1422e17226af","\nmerge-package-list:   this scanner read"],"alone":{}}
+{"line":71,"hop":0,"pass":1,"at":38.77,"status":"0"}
+{"line":72,"hop":0,"pass":1,"at":39.56,"status":"0","/tmp/mergepkg.{temporary}/skipped-eco":[0,"e3b0c44298fc",""]}
+{"line":92,"hop":0,"pass":1,"at":41.63,"status":"0","/tmp/mergepkg.{temporary}/feed":[3216,"5fa8d72734a4","@example-0/made-up-0@1.0.0\n@example-0/ma"]}
+{"line":93,"hop":1,"pass":1,"at":43.78,"ms":0.38,"command":"wc -l","status":"0","out":[4,"39b8dc3fc8b4","101\n"],"alone":{"ms":0.353}}
+{"line":93,"hop":2,"pass":1,"at":43.78,"ms":0.76,"command":"tr -d ' '","status":"0","in":[4,"39b8dc3fc8b4","101\n"],"out":[4,"39b8dc3fc8b4","101\n"],"alone":{"ms":0.3}}
+{"line":93,"hop":0,"pass":1,"at":45.49,"status":"0","$_n":"101"}
+{"line":94,"hop":1,"pass":1,"at":47.49,"ms":0.51,"command":"comm -13 '/tmp/mergepkg.{temporary}/all' '/tmp/mergepkg.{temporary}/feed'","status":"0","out":[1156,"be662b0cad16","@example-0/made-up-0@1.0.0\n@example-0/ma"],"alone":{"ms":0.475}}
+{"line":94,"hop":3,"pass":1,"at":47.72,"ms":1.75,"command":"tr -d ' '","status":"0","in":[3,"040316eca5e7","41\n"],"out":[3,"040316eca5e7","41\n"],"alone":{"ms":0.31}}
+{"line":94,"hop":2,"pass":1,"at":48.54,"ms":0.27,"command":"wc -l","status":"0","in":[1156,"be662b0cad16","@example-0/made-up-0@1.0.0\n@example-0/ma"],"out":[3,"040316eca5e7","41\n"],"alone":{"ms":0.361}}
+{"line":94,"hop":0,"pass":1,"at":50.63,"status":"0","$_new":"41"}
+{"line":95,"hop":3,"pass":1,"at":52.93,"ms":2.44,"command":"tr -d ' '","status":"0","in":[5,"79fd5d5cbe18","2195\n"],"out":[5,"79fd5d5cbe18","2195\n"],"alone":{"ms":0.341}}
+{"line":95,"hop":1,"pass":1,"at":52.99,"ms":1.01,"command":"comm -23 '/tmp/mergepkg.{temporary}/all' '/tmp/mergepkg.{temporary}/feed'","status":"0","out":[73423,"d3d21a4b971c","@adminide-stack/clock-tik-browser@12.0.2"],"alone":{"ms":0.508}}
+{"line":95,"hop":2,"pass":1,"at":53.62,"ms":0.96,"command":"wc -l","status":"0","in":[73423,"d3d21a4b971c","@adminide-stack/clock-tik-browser@12.0.2"],"out":[5,"79fd5d5cbe18","2195\n"],"alone":{"ms":0.383}}
+{"line":95,"hop":0,"pass":1,"at":56.54,"status":"0","$_absent":"2195"}
+{"line":96,"hop":1,"pass":1,"at":58.2,"command":"printf '%s: %s -> %s pair(s); %s new, %s already-known pair(s) absent from this feed\\n' merge-package-list feeds/feed-a.","status":"0","out":[110,"524b95303c41","merge-package-list: feeds/feed-a.csv -> "],"alone":{}}
+{"line":99,"hop":1,"pass":1,"at":59.93,"command":"printf '%s:   (kept -- no feed is authoritative on its own)\\n' merge-package-list","status":"0","out":[68,"124aa6e8d148","merge-package-list:   (kept -- no feed i"],"alone":{}}
+{"line":101,"hop":1,"pass":1,"at":61.33,"ms":0.99,"command":"sort -u '/tmp/mergepkg.{temporary}/all' '/tmp/mergepkg.{temporary}/feed'","status":"0","out":[76639,"d1ba011cc557","@adminide-stack/clock-tik-browser@12.0.2"],"alone":{"ms":0.96}}
+{"line":101,"hop":0,"pass":1,"at":63.35,"status":"0","/tmp/mergepkg.{temporary}/next":[76639,"d1ba011cc557","@adminide-stack/clock-tik-browser@12.0.2"]}
+{"line":102,"hop":1,"pass":1,"at":65.12,"ms":0.41,"command":"mv '/tmp/mergepkg.{temporary}/next' '/tmp/mergepkg.{temporary}/all'","status":"0","alone":{"ms":0.39}}
+{"line":102,"hop":0,"pass":1,"at":66.53,"status":"0","/tmp/mergepkg.{temporary}/next":[6,"552e423045fc","(none)"],"/tmp/mergepkg.{temporary}/all":[76639,"d1ba011cc557","@adminide-stack/clock-tik-browser@12.0.2"]}
+{"line":87,"hop":0,"pass":2,"at":68.08,"status":"0","$feed":"feeds/feed-b.txt"}
+{"line":92,"hop":1,"pass":2,"at":70.69,"ms":6.37,"command":"sort -u","status":"0","in":[10716,"acff52535665","@servicetitan/eslint-plugin-processors-s"],"out":[10716,"c0564b62b861","@cacheable/memory@2.2.1\n@example-1/made-"],"alone":{"ms":0.496}}
+{"line":44,"hop":1,"pass":3,"at":71.76,"ms":0.69,"command":"head -1 feeds/feed-b.txt","status":"0","out":[41,"32e03df695f2","# A plain list: one name@version a line."],"alone":{"ms":0.337}}
+{"line":44,"hop":2,"pass":3,"at":72.06,"ms":0.95,"command":"grep -qi '^ecosystem,namespace,name,version'","status":"1","in":[41,"32e03df695f2","# A plain list: one name@version a line."],"alone":{"ms":0.417}}
+{"line":75,"hop":1,"pass":2,"at":75.22,"ms":0.92,"command":"awk '{ sub(/\\r$/, \"\"); gsub(/^[ \\t]+|[ \\t]+$/, \"\") } NF && $0 !~ /^#/ { print }' feeds/feed-b.txt","status":"0","out":[10716,"acff52535665","@servicetitan/eslint-plugin-processors-s"],"alone":{"ms":0.707}}
+{"line":92,"hop":0,"pass":2,"at":78.39,"status":"0","/tmp/mergepkg.{temporary}/feed":[10716,"c0564b62b861","@cacheable/memory@2.2.1\n@example-1/made-"]}
+{"line":93,"hop":2,"pass":2,"at":81.19,"ms":1.43,"command":"tr -d ' '","status":"0","in":[4,"053d13be01c6","326\n"],"out":[4,"053d13be01c6","326\n"],"alone":{"ms":0.3}}
+{"line":93,"hop":1,"pass":2,"at":81.46,"ms":0.42,"command":"wc -l","status":"0","out":[4,"053d13be01c6","326\n"],"alone":{"ms":0.308}}
+{"line":93,"hop":0,"pass":2,"at":84.2,"status":"0","$_n":"326"}
+{"line":94,"hop":1,"pass":2,"at":87.44,"ms":0.46,"command":"comm -13 '/tmp/mergepkg.{temporary}/all' '/tmp/mergepkg.{temporary}/feed'","status":"0","out":[580,"fbc83392afdb","made-up-plain-0@3.0.0\nmade-up-plain-10@3"],"alone":{"ms":0.54}}
+{"line":94,"hop":3,"pass":2,"at":88.6,"ms":1.82,"command":"tr -d ' '","status":"0","in":[3,"64aeb9975f23","25\n"],"out":[3,"64aeb9975f23","25\n"],"alone":{"ms":0.298}}
+{"line":94,"hop":2,"pass":2,"at":89.16,"ms":0.45,"command":"wc -l","status":"0","in":[580,"fbc83392afdb","made-up-plain-0@3.0.0\nmade-up-plain-10@3"],"out":[3,"64aeb9975f23","25\n"],"alone":{"ms":0.351}}
+{"line":94,"hop":0,"pass":2,"at":92.13,"status":"0","$_new":"25"}
+{"line":95,"hop":1,"pass":2,"at":94.34,"ms":1.78,"command":"comm -23 '/tmp/mergepkg.{temporary}/all' '/tmp/mergepkg.{temporary}/feed'","status":"0","out":[66503,"eb47aa4463bc","@adminide-stack/clock-tik-browser@12.0.2"],"alone":{"ms":0.538}}
+{"line":95,"hop":3,"pass":2,"at":95.57,"ms":2.13,"command":"tr -d ' '","status":"0","in":[5,"bb9648cea301","1995\n"],"out":[5,"bb9648cea301","1995\n"],"alone":{"ms":0.31}}
+{"line":95,"hop":2,"pass":2,"at":95.89,"ms":1.16,"command":"wc -l","status":"0","in":[66503,"eb47aa4463bc","@adminide-stack/clock-tik-browser@12.0.2"],"out":[5,"bb9648cea301","1995\n"],"alone":{"ms":0.385}}
+{"line":95,"hop":0,"pass":2,"at":98.92,"status":"0","$_absent":"1995"}
+{"line":96,"hop":1,"pass":2,"at":100.59,"command":"printf '%s: %s -> %s pair(s); %s new, %s already-known pair(s) absent from this feed\\n' merge-package-list feeds/feed-b.","status":"0","out":[110,"e0c072b91fb2","merge-package-list: feeds/feed-b.txt -> "],"alone":{}}
+{"line":99,"hop":1,"pass":2,"at":102.35,"command":"printf '%s:   (kept -- no feed is authoritative on its own)\\n' merge-package-list","status":"0","out":[68,"124aa6e8d148","merge-package-list:   (kept -- no feed i"],"alone":{}}
+{"line":101,"hop":1,"pass":2,"at":104.19,"ms":1.11,"command":"sort -u '/tmp/mergepkg.{temporary}/all' '/tmp/mergepkg.{temporary}/feed'","status":"0","out":[77219,"95ef231c9b1f","@adminide-stack/clock-tik-browser@12.0.2"],"alone":{"ms":1.016}}
+{"line":101,"hop":0,"pass":2,"at":106.31,"status":"0","/tmp/mergepkg.{temporary}/next":[77219,"95ef231c9b1f","@adminide-stack/clock-tik-browser@12.0.2"]}
+{"line":102,"hop":1,"pass":2,"at":108.26,"ms":0.39,"command":"mv '/tmp/mergepkg.{temporary}/next' '/tmp/mergepkg.{temporary}/all'","status":"0","alone":{"ms":0.354}}
+{"line":102,"hop":0,"pass":2,"at":109.88,"status":"0","/tmp/mergepkg.{temporary}/next":[6,"552e423045fc","(none)"],"/tmp/mergepkg.{temporary}/all":[77219,"95ef231c9b1f","@adminide-stack/clock-tik-browser@12.0.2"]}
+{"line":105,"hop":1,"pass":1,"at":112.2,"ms":0.56,"command":"wc -l","status":"0","out":[5,"ff31adcf59fd","2255\n"],"alone":{"ms":0.345}}
+{"line":105,"hop":2,"pass":1,"at":112.66,"ms":0.77,"command":"tr -d ' '","status":"0","in":[5,"ff31adcf59fd","2255\n"],"out":[5,"ff31adcf59fd","2255\n"],"alone":{"ms":0.332}}
+{"line":105,"hop":0,"pass":1,"at":114.59,"status":"0","$_before":"2255"}
+{"line":106,"hop":2,"pass":1,"at":116.69,"ms":0.97,"command":"tr -d ' '","status":"0","in":[5,"fceec269fc77","2321\n"],"out":[5,"fceec269fc77","2321\n"],"alone":{"ms":0.338}}
+{"line":106,"hop":1,"pass":1,"at":116.77,"ms":0.4,"command":"wc -l","status":"0","out":[5,"fceec269fc77","2321\n"],"alone":{"ms":0.391}}
+{"line":106,"hop":0,"pass":1,"at":118.97,"status":"0","$_after":"2321"}
+{"line":108,"hop":3,"pass":1,"at":122.46,"ms":3.42,"command":"wc -l","status":"0","in":[12710,"8d5fe7020ea6","@adminide-stack/clock-tik-browser\n@admin"],"out":[4,"a2630ab51724","529\n"],"alone":{"ms":0.336}}
+{"line":108,"hop":4,"pass":1,"at":122.46,"ms":4.0,"command":"tr -d ' '","status":"0","in":[4,"a2630ab51724","529\n"],"out":[4,"a2630ab51724","529\n"],"alone":{"ms":0.317}}
+{"line":108,"hop":1,"pass":1,"at":122.83,"ms":0.98,"command":"sed 's/@[^@]*$//' '/tmp/mergepkg.{temporary}/all'","status":"0","out":[61863,"4dfa272a84a2","@adminide-stack/clock-tik-browser\n@admin"],"alone":{"ms":0.708}}
+{"line":108,"hop":2,"pass":1,"at":123.28,"ms":1.81,"command":"sort -u","status":"0","in":[61863,"4dfa272a84a2","@adminide-stack/clock-tik-browser\n@admin"],"out":[12710,"8d5fe7020ea6","@adminide-stack/clock-tik-browser\n@admin"],"alone":{"ms":1.004}}
+{"line":107,"hop":1,"pass":1,"at":128.5,"command":"printf '%s: %s -> %s pair(s), %s name(s)\\n' merge-package-list 2255 2321 529","status":"0","out":[54,"edced6995152","merge-package-list: 2255 -> 2321 pair(s)"],"alone":{}}
+{"line":110,"hop":1,"pass":1,"at":129.81,"ms":0.31,"command":"cat '/tmp/mergepkg.{temporary}/all'","status":"0","out":[77219,"95ef231c9b1f","@adminide-stack/clock-tik-browser@12.0.2"],"alone":{"ms":0.358}}
+{"line":39,"hop":1,"pass":1,"at":131.23,"ms":0.32,"command":"rm -rf '/tmp/mergepkg.{temporary}'","status":"0","alone":{"ms":0.407}}

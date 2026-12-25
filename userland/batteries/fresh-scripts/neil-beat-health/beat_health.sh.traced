@@ -1,0 +1,175 @@
+#!/bin/sh
+. /usr/local/lib/real-world/trace.sh
+# beat_health.sh -- Analyze heartbeat reliability and surface trends
+# Reads heartbeat_log.json. Outputs a compact health report.
+# Called by observe.sh to give Neil visibility into its own reliability.
+#
+# Metrics:
+#   - Success rate (last N beats)
+#   - Current streak (consecutive successes or failures)
+#   - Failure clustering (multiple failures in a row = worse than spread out)
+#   - Average gap between beats (detect missed crons)
+#   - Recommendation: adapt behavior if degraded
+
+LOG="$HOME/.neil/heartbeat_log.json"
+see 13 LOG
+
+if [ ! -f "$LOG" ] || [ ! -s "$LOG" ]; then
+    hop 16.1 echo "health: unknown (no data)"
+    exit 0
+fi
+
+TOTAL=$(hop 20.1 wc -l < "$LOG")
+see 20 TOTAL
+# Use last 20 beats or all if fewer
+WINDOW=20
+if [ "$TOTAL" -lt "$WINDOW" ]; then
+    WINDOW="$TOTAL"
+fi
+see 25 WINDOW
+
+# Count statuses in window
+ACTED=$(hop 28.1 tail -"$WINDOW" "$LOG" | stage 28.2 grep -c '"status":"acted"')
+OK=$(hop 29.1 tail -"$WINDOW" "$LOG" | stage 29.2 grep -c '"status":"ok"')
+UNKNOWN=$(hop 30.1 tail -"$WINDOW" "$LOG" | stage 30.2 grep -c '"status":"unknown"')
+ERROR=$(hop 31.1 tail -"$WINDOW" "$LOG" | stage 31.2 grep -c '"status":"error"')
+see 31 ACTED OK UNKNOWN ERROR
+
+SUCCESS=$((ACTED + OK))
+FAIL=$((UNKNOWN + ERROR))
+
+if [ "$WINDOW" -gt 0 ]; then
+    # Integer percentage
+    RATE=$((SUCCESS * 100 / WINDOW))
+else
+    RATE=0
+fi
+see 41 SUCCESS FAIL RATE
+
+# Current streak: count consecutive same-status from the end
+LAST_STATUS=$(hop 44.1 tail -1 "$LOG" | stage 44.2 sed 's/.*"status":"\([^"]*\)".*/\1/')
+see 44 LAST_STATUS
+STREAK=0
+hop 46.1 tail -"$WINDOW" "$LOG" | stage 46.2 tac 2>/dev/null | while IFS= read -r line; do
+    see 46 line
+    S=$(hop 47.1 echo "$line" | stage 47.2 sed 's/.*"status":"\([^"]*\)".*/\1/')
+    see 47 S
+    if [ "$S" = "$LAST_STATUS" ]; then
+        STREAK=$((STREAK + 1))
+        see 49 STREAK
+    else
+        break
+    fi
+done
+see 53
+# Shell subshell workaround -- use temp file
+STREAK_FILE=$(hop 55.1 mktemp)
+see 55 STREAK_FILE -- "$STREAK_FILE"
+STREAK=0
+hop 57.1 tail -"$WINDOW" "$LOG" | stage 57.2 tac 2>/dev/null | while IFS= read -r line; do
+    see 57 line
+    S=$(hop 58.1 echo "$line" | stage 58.2 sed 's/.*"status":"\([^"]*\)".*/\1/')
+    see 58 S
+    if [ "$S" = "$LAST_STATUS" ]; then
+        STREAK=$((STREAK + 1))
+        hop 61.1 echo "$STREAK" > "$STREAK_FILE"
+        see 61 STREAK -- "$STREAK_FILE"
+    else
+        hop 63.1 echo "$STREAK" > "$STREAK_FILE"
+        see 63 -- "$STREAK_FILE"
+        break
+    fi
+done
+see 66
+STREAK=$(hop 67.1 cat "$STREAK_FILE" 2>/dev/null || hop 67.2 echo 0)
+see 67 STREAK
+hop 68.1 rm -f "$STREAK_FILE"
+see 68 -- "$STREAK_FILE"
+
+# Failure clustering: count max consecutive failures in window
+MAX_FAIL_RUN=0
+CURRENT_RUN=0
+hop 73.1 tail -"$WINDOW" "$LOG" | while IFS= read -r line; do
+    see 73 line
+    S=$(hop 74.1 echo "$line" | stage 74.2 sed 's/.*"status":"\([^"]*\)".*/\1/')
+    see 74 S
+    case "$S" in
+        unknown|error)
+            CURRENT_RUN=$((CURRENT_RUN + 1))
+            if [ "$CURRENT_RUN" -gt "$MAX_FAIL_RUN" ]; then
+                MAX_FAIL_RUN=$CURRENT_RUN
+            fi
+            ;;
+        *)
+            CURRENT_RUN=0
+            ;;
+    esac
+    see 85 CURRENT_RUN MAX_FAIL_RUN
+done
+see 86
+# Same subshell workaround
+CLUSTER_FILE=$(hop 88.1 mktemp)
+hop 89.1 echo 0 > "$CLUSTER_FILE"
+see 89 CLUSTER_FILE -- "$CLUSTER_FILE"
+MAX_FAIL_RUN=0
+CURRENT_RUN=0
+hop 92.1 tail -"$WINDOW" "$LOG" | stage 92.2 sed 's/.*"status":"\([^"]*\)".*/\1/' | while IFS= read -r S; do
+    see 92 S
+    MAX_FAIL_RUN=$(hop 93.1 cat "$CLUSTER_FILE")
+    see 93 MAX_FAIL_RUN
+    case "$S" in
+        unknown|error)
+            CURRENT_RUN=$((CURRENT_RUN + 1))
+            if [ "$CURRENT_RUN" -gt "$MAX_FAIL_RUN" ]; then
+                hop 98.1 echo "$CURRENT_RUN" > "$CLUSTER_FILE"
+            fi
+            ;;
+        *)
+            CURRENT_RUN=0
+            ;;
+    esac
+    see 104 CURRENT_RUN -- "$CLUSTER_FILE"
+done
+see 105
+MAX_FAIL_RUN=$(hop 106.1 cat "$CLUSTER_FILE" 2>/dev/null || hop 106.2 echo 0)
+see 106 MAX_FAIL_RUN
+hop 107.1 rm -f "$CLUSTER_FILE"
+see 107 -- "$CLUSTER_FILE"
+
+# Determine health grade
+if [ "$RATE" -ge 90 ]; then
+    GRADE="excellent"
+elif [ "$RATE" -ge 70 ]; then
+    GRADE="good"
+elif [ "$RATE" -ge 50 ]; then
+    GRADE="degraded"
+else
+    GRADE="critical"
+fi
+see 118 GRADE
+
+# Output compact report
+hop 121.1 echo "health: $GRADE (${RATE}% success, ${SUCCESS}/${WINDOW} beats)"
+hop 122.1 echo "  last: $LAST_STATUS (streak: $STREAK)"
+hop 123.1 echo "  failures: $FAIL/$WINDOW (max cluster: $MAX_FAIL_RUN consecutive)"
+
+# Actionable recommendations
+if [ "$RATE" -lt 50 ]; then
+    hop 127.1 echo "  WARNING: Critical reliability. Consider reducing prompt complexity."
+elif [ "$RATE" -lt 70 ]; then
+    hop 129.1 echo "  CAUTION: Degraded reliability. Monitor for further decline."
+fi
+
+if [ "$MAX_FAIL_RUN" -ge 3 ]; then
+    hop 133.1 echo "  WARNING: $MAX_FAIL_RUN consecutive failures detected -- systemic issue likely."
+fi
+
+# Check for the new retry binary
+BINARY="$HOME/.neil/tools/autoPrompter/autoprompt"
+SOURCE="$HOME/.neil/tools/autoPrompter/src/autoprompt.c"
+see 138 BINARY SOURCE
+if [ -f "$BINARY" ] && [ -f "$SOURCE" ]; then
+    if [ "$SOURCE" -nt "$BINARY" ]; then
+        hop 141.1 echo "  NOTE: Source newer than binary -- rebuild needed."
+    fi
+fi

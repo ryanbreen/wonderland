@@ -3,7 +3,7 @@
 # it is asked about another. The date program itself, Debian's or ours, still does the work.
 time=$1
 shift
-/usr/bin/mkdir /box/clock
+PATH=/usr/bin:/bin mkdir /box/clock
 printf '#!/bin/bash\nPATH=%q exec date -d @%s "$@"\n' "$PATH" "$time" > /box/clock/date
-/usr/bin/chmod 755 /box/clock/date
+PATH=/usr/bin:/bin chmod 755 /box/clock/date
 PATH=/box/clock:$PATH exec "$@"

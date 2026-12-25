@@ -1,0 +1,481 @@
+{"line":7,"hop":1,"pass":1,"at":0.0,"ms":0.3,"command":"dirname docs/website-src/scripts/generate-llms-txt.sh","status":"0","out":[25,"0913f0a06ce0","docs/website-src/scripts\n"],"alone":{"ms":0.28}}
+{"line":7,"hop":2,"pass":1,"at":1.48,"command":"pwd","status":"0","out":[31,"71b09a852e0d","/work/docs/website-src/scripts\n"],"alone":{}}
+{"line":8,"hop":1,"pass":1,"at":2.79,"ms":0.3,"command":"dirname /work/docs/website-src/scripts","status":"0","out":[23,"733704d709ba","/work/docs/website-src\n"],"alone":{"ms":0.293}}
+{"line":10,"hop":0,"pass":1,"at":3.76,"status":"0","$SCRIPT_DIR":"/work/docs/website-src/scripts","$SRC_DIR":"/work/docs/website-src","$OUTPUT_DIR":"/work/docs/website-src/../website","$SITE_URL":"https://nucs.github.io/JsonSettings"}
+{"line":12,"hop":1,"pass":1,"at":4.63,"command":"echo 'Generating AI-friendly documentation files...'","status":"0","out":[46,"18695cbfe723","Generating AI-friendly documentation fil"],"alone":{}}
+{"line":13,"hop":1,"pass":1,"at":5.65,"command":"echo 'Source: /work/docs/website-src'","status":"0","out":[31,"54c8ef252eab","Source: /work/docs/website-src\n"],"alone":{}}
+{"line":14,"hop":1,"pass":1,"at":6.66,"command":"echo 'Output: /work/docs/website-src/../website'","status":"0","out":[42,"371c80516480","Output: /work/docs/website-src/../websit"],"alone":{}}
+{"line":259,"hop":1,"pass":1,"at":8.02,"ms":0.29,"command":"mkdir -p /work/docs/website-src/../website","status":"0","alone":{"ms":0.287}}
+{"line":259,"hop":0,"pass":1,"at":8.89,"status":"0","/work/docs/website-src/../website":[10,"2ebea98ca54e","(a folder)"]}
+{"line":52,"hop":1,"pass":1,"at":9.88,"command":"echo '# Nucs.JsonSettings'","status":"0","out":[20,"876656be353d","# Nucs.JsonSettings\n"],"alone":{}}
+{"line":53,"hop":1,"pass":1,"at":10.99,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":57,"hop":1,"pass":1,"at":12.06,"command":"echo '> The easiest way to write settings for your .NET app - cross-platform, modular, one-liner, built on Json.NET.'","status":"0","out":[111,"9c936e71eb65","> The easiest way to write settings for "],"alone":{}}
+{"line":58,"hop":1,"pass":1,"at":13.09,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":58,"hop":0,"pass":1,"at":13.63,"status":"0","/work/docs/website-src/../website/llms.txt":[133,"538b4aa537f0","# Nucs.JsonSettings\n\n> The easiest way t"]}
+{"line":60,"hop":1,"pass":1,"at":14.88,"ms":0.31,"command":"cat","status":"0","out":[424,"695de30abf2a","## Installation\n\n```bash\ndotnet add pack"],"alone":{"ms":0.259}}
+{"line":83,"hop":0,"pass":1,"at":15.74,"status":"0","/work/docs/website-src/../website/llms.txt":[557,"0972fdde1efb","# Nucs.JsonSettings\n\n> The easiest way t"]}
+{"line":85,"hop":1,"pass":1,"at":16.96,"command":"echo '## Documentation'","status":"0","out":[17,"d62aa3244719","## Documentation\n"],"alone":{}}
+{"line":86,"hop":1,"pass":1,"at":17.99,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":86,"hop":0,"pass":1,"at":18.55,"status":"0","/work/docs/website-src/../website/llms.txt":[575,"0c48b5710cc3","# Nucs.JsonSettings\n\n> The easiest way t"]}
+{"line":90,"hop":0,"pass":1,"at":19.31,"status":"0","$md_file":"/work/docs/website-src/docs/autosave.md"}
+{"line":91,"hop":1,"pass":1,"at":20.4,"ms":0.27,"command":"basename /work/docs/website-src/docs/autosave.md .md","status":"0","out":[9,"052c410e3318","autosave\n"],"alone":{"ms":0.291}}
+{"line":91,"hop":0,"pass":1,"at":21.24,"status":"0","$filename":"autosave"}
+{"line":43,"hop":1,"pass":1,"at":23.22,"ms":0.51,"command":"grep -m1 '^[ \\t]*# ' /work/docs/website-src/docs/autosave.md","status":"0","out":[11,"ef73bba28a52","# Autosave\n"],"alone":{"ms":0.346}}
+{"line":43,"hop":2,"pass":1,"at":23.27,"ms":0.83,"command":"sed 's/^[ \\t]*# //'","status":"0","in":[11,"ef73bba28a52","# Autosave\n"],"out":[9,"0d42aa0df7cb","Autosave\n"],"alone":{"ms":0.301}}
+{"line":43,"hop":3,"pass":1,"at":23.57,"ms":0.89,"command":"sed 's/[ \\t]*$//'","status":"0","in":[9,"0d42aa0df7cb","Autosave\n"],"out":[9,"0d42aa0df7cb","Autosave\n"],"alone":{"ms":0.308}}
+{"line":92,"hop":0,"pass":1,"at":25.19,"status":"0","$title":"Autosave"}
+{"line":35,"hop":2,"pass":1,"at":28.71,"ms":1.81,"command":"tr '\\n' ' '","status":"0","in":[182,"baf7d1ecf831","Autosave persists your settings automati"],"out":[182,"08feb2330e7c","Autosave persists your settings automati"],"alone":{"ms":0.282}}
+{"line":35,"hop":3,"pass":1,"at":28.82,"ms":2.09,"command":"sed 's/  */ /g'","status":"0","in":[182,"08feb2330e7c","Autosave persists your settings automati"],"out":[182,"08feb2330e7c","Autosave persists your settings automati"],"alone":{"ms":0.323}}
+{"line":35,"hop":1,"pass":1,"at":29.2,"ms":0.84,"command":"head -2","status":"0","in":[182,"baf7d1ecf831","Autosave persists your settings automati"],"out":[182,"baf7d1ecf831","Autosave persists your settings automati"],"alone":{"ms":0.276}}
+{"line":35,"hop":4,"pass":1,"at":29.39,"ms":1.84,"command":"head -c 200","status":"0","in":[182,"08feb2330e7c","Autosave persists your settings automati"],"out":[182,"08feb2330e7c","Autosave persists your settings automati"],"alone":{"ms":0.286}}
+{"line":21,"hop":1,"pass":1,"at":29.49,"ms":0.47,"command":"awk '\n        BEGIN { in_frontmatter=0; found=0 }\n        /^---$/ {\n            if (NR==1) { in_frontmatter=1; next }\n  ","status":"0","out":[182,"baf7d1ecf831","Autosave persists your settings automati"],"alone":{"ms":0.433}}
+{"line":93,"hop":0,"pass":1,"at":32.04,"status":"0","$desc":"Autosave persists your settings automatically whenever a property changes &mdash; no explicit Save() call. Mark a settin"}
+{"line":94,"hop":1,"pass":1,"at":33.01,"command":"echo '- [Autosave](https://nucs.github.io/JsonSettings/docs/autosave.html): Autosave persists your settings automaticall","status":"0","out":[253,"5fe72b195279","- [Autosave](https://nucs.github.io/Json"],"alone":{}}
+{"line":94,"hop":0,"pass":1,"at":33.6,"status":"0","/work/docs/website-src/../website/llms.txt":[828,"ca771b1526cb","# Nucs.JsonSettings\n\n> The easiest way t"]}
+{"line":90,"hop":0,"pass":2,"at":34.48,"status":"0","$md_file":"/work/docs/website-src/docs/converters.md"}
+{"line":91,"hop":1,"pass":2,"at":35.51,"ms":0.27,"command":"basename /work/docs/website-src/docs/converters.md .md","status":"0","out":[11,"6193a56b67b6","converters\n"],"alone":{"ms":0.277}}
+{"line":91,"hop":0,"pass":2,"at":36.41,"status":"0","$filename":"converters"}
+{"line":43,"hop":1,"pass":2,"at":38.24,"ms":0.42,"command":"grep -m1 '^[ \\t]*# ' /work/docs/website-src/docs/converters.md","status":"0","out":[13,"dcd9c5cc0939","# Converters\n"],"alone":{"ms":0.329}}
+{"line":43,"hop":2,"pass":2,"at":38.53,"ms":0.63,"command":"sed 's/^[ \\t]*# //'","status":"0","in":[13,"dcd9c5cc0939","# Converters\n"],"out":[11,"689e4c92ff62","Converters\n"],"alone":{"ms":0.289}}
+{"line":43,"hop":3,"pass":2,"at":38.64,"ms":0.89,"command":"sed 's/[ \\t]*$//'","status":"0","in":[11,"689e4c92ff62","Converters\n"],"out":[11,"689e4c92ff62","Converters\n"],"alone":{"ms":0.307}}
+{"line":92,"hop":0,"pass":2,"at":40.21,"status":"0","$title":"Converters"}
+{"line":21,"hop":1,"pass":2,"at":43.34,"ms":1.85,"command":"awk '\n        BEGIN { in_frontmatter=0; found=0 }\n        /^---$/ {\n            if (NR==1) { in_frontmatter=1; next }\n  ","status":"0","out":[150,"9f15ac7b3b07","Defining converters (or changing seriali"],"alone":{"ms":0.401}}
+{"line":35,"hop":1,"pass":2,"at":44.59,"ms":0.68,"command":"head -2","status":"0","in":[150,"9f15ac7b3b07","Defining converters (or changing seriali"],"out":[150,"9f15ac7b3b07","Defining converters (or changing seriali"],"alone":{"ms":0.272}}
+{"line":35,"hop":2,"pass":2,"at":44.7,"ms":1.08,"command":"tr '\\n' ' '","status":"0","in":[150,"9f15ac7b3b07","Defining converters (or changing seriali"],"out":[150,"38857d2ee710","Defining converters (or changing seriali"],"alone":{"ms":0.276}}
+{"line":35,"hop":3,"pass":2,"at":44.72,"ms":1.51,"command":"sed 's/  */ /g'","status":"0","in":[150,"38857d2ee710","Defining converters (or changing seriali"],"out":[150,"38857d2ee710","Defining converters (or changing seriali"],"alone":{"ms":0.302}}
+{"line":35,"hop":4,"pass":2,"at":44.86,"ms":1.74,"command":"head -c 200","status":"0","in":[150,"38857d2ee710","Defining converters (or changing seriali"],"out":[150,"38857d2ee710","Defining converters (or changing seriali"],"alone":{"ms":0.27}}
+{"line":93,"hop":0,"pass":2,"at":47.3,"status":"0","$desc":"Defining converters (or changing serialization settings globally) can be done by adding a converter to the static JsonSe"}
+{"line":94,"hop":1,"pass":2,"at":48.18,"command":"echo '- [Converters](https://nucs.github.io/JsonSettings/docs/converters.html): Defining converters (or changing seriali","status":"0","out":[225,"60a308e4d26b","- [Converters](https://nucs.github.io/Js"],"alone":{}}
+{"line":94,"hop":0,"pass":2,"at":48.75,"status":"0","/work/docs/website-src/../website/llms.txt":[1053,"3f898ca8a0fe","# Nucs.JsonSettings\n\n> The easiest way t"]}
+{"line":90,"hop":0,"pass":3,"at":49.55,"status":"0","$md_file":"/work/docs/website-src/docs/dynamic-settings-bag.md"}
+{"line":91,"hop":1,"pass":3,"at":50.65,"ms":0.27,"command":"basename /work/docs/website-src/docs/dynamic-settings-bag.md .md","status":"0","out":[21,"595b9b752007","dynamic-settings-bag\n"],"alone":{"ms":0.263}}
+{"line":91,"hop":0,"pass":3,"at":51.51,"status":"0","$filename":"dynamic-settings-bag"}
+{"line":43,"hop":1,"pass":3,"at":53.69,"ms":0.49,"command":"grep -m1 '^[ \\t]*# ' /work/docs/website-src/docs/dynamic-settings-bag.md","status":"0","out":[23,"f00f520d2c9b","# Dynamic Settings Bag\n"],"alone":{"ms":0.335}}
+{"line":43,"hop":3,"pass":3,"at":53.89,"ms":0.98,"command":"sed 's/[ \\t]*$//'","status":"0","in":[21,"1432a8ba5863","Dynamic Settings Bag\n"],"out":[21,"1432a8ba5863","Dynamic Settings Bag\n"],"alone":{"ms":0.286}}
+{"line":43,"hop":2,"pass":3,"at":54.02,"ms":0.53,"command":"sed 's/^[ \\t]*# //'","status":"0","in":[23,"f00f520d2c9b","# Dynamic Settings Bag\n"],"out":[21,"1432a8ba5863","Dynamic Settings Bag\n"],"alone":{"ms":0.305}}
+{"line":92,"hop":0,"pass":3,"at":55.62,"status":"0","$title":"Dynamic Settings Bag"}
+{"line":21,"hop":1,"pass":3,"at":58.17,"ms":1.4,"command":"awk '\n        BEGIN { in_frontmatter=0; found=0 }\n        /^---$/ {\n            if (NR==1) { in_frontmatter=1; next }\n  ","status":"0","out":[260,"36af1f206bae","SettingsBag internally stores a key/valu"],"alone":{"ms":0.407}}
+{"line":35,"hop":2,"pass":3,"at":58.57,"ms":1.7,"command":"tr '\\n' ' '","status":"0","in":[195,"e71feb6e2218","SettingsBag internally stores a key/valu"],"out":[195,"46d4537b5923","SettingsBag internally stores a key/valu"],"alone":{"ms":0.272}}
+{"line":35,"hop":3,"pass":3,"at":59.17,"ms":1.51,"command":"sed 's/  */ /g'","status":"0","in":[195,"46d4537b5923","SettingsBag internally stores a key/valu"],"out":[195,"46d4537b5923","SettingsBag internally stores a key/valu"],"alone":{"ms":0.301}}
+{"line":35,"hop":4,"pass":3,"at":59.22,"ms":1.85,"command":"head -c 200","status":"0","in":[195,"46d4537b5923","SettingsBag internally stores a key/valu"],"out":[195,"46d4537b5923","SettingsBag internally stores a key/valu"],"alone":{"ms":0.283}}
+{"line":35,"hop":1,"pass":3,"at":59.28,"ms":0.48,"command":"head -2","status":"0","in":[260,"36af1f206bae","SettingsBag internally stores a key/valu"],"out":[195,"e71feb6e2218","SettingsBag internally stores a key/valu"],"alone":{"ms":0.275}}
+{"line":93,"hop":0,"pass":3,"at":61.79,"status":"0","$desc":"SettingsBag internally stores a key/value dictionary. Any type of value can be passed as long as Json.NET knows how to s"}
+{"line":94,"hop":1,"pass":3,"at":62.67,"command":"echo '- [Dynamic Settings Bag](https://nucs.github.io/JsonSettings/docs/dynamic-settings-bag.html): SettingsBag internal","status":"0","out":[290,"79d4cc705640","- [Dynamic Settings Bag](https://nucs.gi"],"alone":{}}
+{"line":94,"hop":0,"pass":3,"at":63.21,"status":"0","/work/docs/website-src/../website/llms.txt":[1343,"396b64d6e24a","# Nucs.JsonSettings\n\n> The easiest way t"]}
+{"line":90,"hop":0,"pass":4,"at":63.93,"status":"0","$md_file":"/work/docs/website-src/docs/encryption.md"}
+{"line":91,"hop":1,"pass":4,"at":64.88,"ms":0.3,"command":"basename /work/docs/website-src/docs/encryption.md .md","status":"0","out":[11,"6aa281a473e5","encryption\n"],"alone":{"ms":0.255}}
+{"line":91,"hop":0,"pass":4,"at":65.81,"status":"0","$filename":"encryption"}
+{"line":43,"hop":2,"pass":4,"at":68.0,"ms":0.82,"command":"sed 's/^[ \\t]*# //'","status":"0","in":[13,"7e22c6966e66","# Encryption\n"],"out":[11,"d4236a019089","Encryption\n"],"alone":{"ms":0.314}}
+{"line":43,"hop":3,"pass":4,"at":68.0,"ms":1.15,"command":"sed 's/[ \\t]*$//'","status":"0","in":[11,"d4236a019089","Encryption\n"],"out":[11,"d4236a019089","Encryption\n"],"alone":{"ms":0.298}}
+{"line":43,"hop":1,"pass":4,"at":68.02,"ms":0.49,"command":"grep -m1 '^[ \\t]*# ' /work/docs/website-src/docs/encryption.md","status":"0","out":[13,"7e22c6966e66","# Encryption\n"],"alone":{"ms":0.364}}
+{"line":92,"hop":0,"pass":4,"at":69.82,"status":"0","$title":"Encryption"}
+{"line":21,"hop":1,"pass":4,"at":72.18,"ms":1.7,"command":"awk '\n        BEGIN { in_frontmatter=0; found=0 }\n        /^---$/ {\n            if (NR==1) { in_frontmatter=1; next }\n  ","status":"0","out":[464,"11f8c8307070","Encryption is applied as a [module](modu"],"alone":{"ms":0.423}}
+{"line":35,"hop":1,"pass":4,"at":72.82,"ms":1.2,"command":"head -2","status":"0","in":[464,"11f8c8307070","Encryption is applied as a [module](modu"],"out":[192,"ea829da2e477","Encryption is applied as a [module](modu"],"alone":{"ms":0.273}}
+{"line":35,"hop":4,"pass":4,"at":73.26,"ms":2.53,"command":"head -c 200","status":"0","in":[192,"03e1678a6778","Encryption is applied as a [module](modu"],"out":[192,"03e1678a6778","Encryption is applied as a [module](modu"],"alone":{"ms":0.271}}
+{"line":35,"hop":3,"pass":4,"at":74.16,"ms":1.2,"command":"sed 's/  */ /g'","status":"0","in":[192,"03e1678a6778","Encryption is applied as a [module](modu"],"out":[192,"03e1678a6778","Encryption is applied as a [module](modu"],"alone":{"ms":0.307}}
+{"line":35,"hop":2,"pass":4,"at":74.2,"ms":0.65,"command":"tr '\\n' ' '","status":"0","in":[192,"ea829da2e477","Encryption is applied as a [module](modu"],"out":[192,"03e1678a6778","Encryption is applied as a [module](modu"],"alone":{"ms":0.281}}
+{"line":93,"hop":0,"pass":4,"at":76.6,"status":"0","$desc":"Encryption is applied as a [module](modulation-api.md), so it works with any settings class, hardcoded or [dynamic](dyna"}
+{"line":94,"hop":1,"pass":4,"at":77.58,"command":"echo '- [Encryption](https://nucs.github.io/JsonSettings/docs/encryption.html): Encryption is applied as a [module](modu","status":"0","out":[267,"42846d5d447f","- [Encryption](https://nucs.github.io/Js"],"alone":{}}
+{"line":94,"hop":0,"pass":4,"at":78.17,"status":"0","/work/docs/website-src/../website/llms.txt":[1610,"9faee84ed83b","# Nucs.JsonSettings\n\n> The easiest way t"]}
+{"line":90,"hop":0,"pass":5,"at":78.97,"status":"0","$md_file":"/work/docs/website-src/docs/intro.md"}
+{"line":91,"hop":1,"pass":5,"at":79.99,"ms":0.26,"command":"basename /work/docs/website-src/docs/intro.md .md","status":"0","out":[6,"ff8bccb6a568","intro\n"],"alone":{"ms":0.27}}
+{"line":91,"hop":0,"pass":5,"at":80.91,"status":"0","$filename":"intro"}
+{"line":43,"hop":1,"pass":5,"at":83.16,"ms":0.47,"command":"grep -m1 '^[ \\t]*# ' /work/docs/website-src/docs/intro.md","status":"0","out":[15,"c6afe9bf6019","# Introduction\n"],"alone":{"ms":0.328}}
+{"line":43,"hop":2,"pass":5,"at":83.52,"ms":0.64,"command":"sed 's/^[ \\t]*# //'","status":"0","in":[15,"c6afe9bf6019","# Introduction\n"],"out":[13,"3fa53fc0dab8","Introduction\n"],"alone":{"ms":0.308}}
+{"line":43,"hop":3,"pass":5,"at":83.85,"ms":0.72,"command":"sed 's/[ \\t]*$//'","status":"0","in":[13,"3fa53fc0dab8","Introduction\n"],"out":[13,"3fa53fc0dab8","Introduction\n"],"alone":{"ms":0.3}}
+{"line":92,"hop":0,"pass":5,"at":85.17,"status":"0","$title":"Introduction"}
+{"line":35,"hop":1,"pass":5,"at":88.29,"ms":1.11,"command":"head -2","status":"0","in":[268,"13ee7beb68ce","the serialization capabilities of [Json."],"out":[205,"f52f526b7f15","the serialization capabilities of [Json."],"alone":{"ms":0.282}}
+{"line":35,"hop":4,"pass":5,"at":88.55,"ms":2.07,"command":"head -c 200","status":"0","in":[205,"8b50ae0fd1e5","the serialization capabilities of [Json."],"out":[200,"8d605696e076","the serialization capabilities of [Json."],"alone":{"ms":0.282}}
+{"line":21,"hop":1,"pass":5,"at":88.66,"ms":0.59,"command":"awk '\n        BEGIN { in_frontmatter=0; found=0 }\n        /^---$/ {\n            if (NR==1) { in_frontmatter=1; next }\n  ","status":"0","out":[268,"13ee7beb68ce","the serialization capabilities of [Json."],"alone":{"ms":0.433}}
+{"line":35,"hop":3,"pass":5,"at":88.79,"ms":1.76,"command":"sed 's/  */ /g'","status":"0","in":[205,"8b50ae0fd1e5","the serialization capabilities of [Json."],"out":[205,"8b50ae0fd1e5","the serialization capabilities of [Json."],"alone":{"ms":0.318}}
+{"line":35,"hop":2,"pass":5,"at":88.89,"ms":1.11,"command":"tr '\\n' ' '","status":"0","in":[205,"f52f526b7f15","the serialization capabilities of [Json."],"out":[205,"8b50ae0fd1e5","the serialization capabilities of [Json."],"alone":{"ms":0.279}}
+{"line":93,"hop":0,"pass":5,"at":91.56,"status":"0","$desc":"the serialization capabilities of [Json.NET](https://www.newtonsoft.com/json/help/html/SerializationGuide.htm) to serial"}
+{"line":94,"hop":1,"pass":5,"at":92.47,"command":"echo '- [Introduction](https://nucs.github.io/JsonSettings/docs/intro.html): the serialization capabilities of [Json.NET","status":"0","out":[272,"667ca9d4ea23","- [Introduction](https://nucs.github.io/"],"alone":{}}
+{"line":94,"hop":0,"pass":5,"at":93.05,"status":"0","/work/docs/website-src/../website/llms.txt":[1882,"74c1749eb1c5","# Nucs.JsonSettings\n\n> The easiest way t"]}
+{"line":90,"hop":0,"pass":6,"at":93.76,"status":"0","$md_file":"/work/docs/website-src/docs/modulation-api.md"}
+{"line":91,"hop":1,"pass":6,"at":94.77,"ms":0.25,"command":"basename /work/docs/website-src/docs/modulation-api.md .md","status":"0","out":[15,"59bbc478d9c3","modulation-api\n"],"alone":{"ms":0.283}}
+{"line":91,"hop":0,"pass":6,"at":95.62,"status":"0","$filename":"modulation-api"}
+{"line":43,"hop":2,"pass":6,"at":98.48,"ms":0.86,"command":"sed 's/^[ \\t]*# //'","status":"0","in":[17,"de32734ba7aa","# Modulation API\n"],"out":[15,"f295f1dc95df","Modulation API\n"],"alone":{"ms":0.335}}
+{"line":43,"hop":1,"pass":6,"at":98.5,"ms":0.51,"command":"grep -m1 '^[ \\t]*# ' /work/docs/website-src/docs/modulation-api.md","status":"0","out":[17,"de32734ba7aa","# Modulation API\n"],"alone":{"ms":0.337}}
+{"line":43,"hop":3,"pass":6,"at":98.56,"ms":1.12,"command":"sed 's/[ \\t]*$//'","status":"0","in":[15,"f295f1dc95df","Modulation API\n"],"out":[15,"f295f1dc95df","Modulation API\n"],"alone":{"ms":0.28}}
+{"line":92,"hop":0,"pass":6,"at":100.39,"status":"0","$title":"Modulation API"}
+{"line":35,"hop":1,"pass":6,"at":104.06,"ms":1.46,"command":"head -2","status":"0","in":[188,"1531d9a7a6e8","Every optional behavior in the library &"],"out":[178,"26d75bb8fb53","Every optional behavior in the library &"],"alone":{"ms":0.284}}
+{"line":35,"hop":3,"pass":6,"at":104.63,"ms":1.85,"command":"sed 's/  */ /g'","status":"0","in":[178,"386859aa4fc5","Every optional behavior in the library &"],"out":[178,"386859aa4fc5","Every optional behavior in the library &"],"alone":{"ms":0.303}}
+{"line":21,"hop":1,"pass":6,"at":104.81,"ms":0.62,"command":"awk '\n        BEGIN { in_frontmatter=0; found=0 }\n        /^---$/ {\n            if (NR==1) { in_frontmatter=1; next }\n  ","status":"0","out":[188,"1531d9a7a6e8","Every optional behavior in the library &"],"alone":{"ms":0.432}}
+{"line":35,"hop":2,"pass":6,"at":104.94,"ms":1.19,"command":"tr '\\n' ' '","status":"0","in":[178,"26d75bb8fb53","Every optional behavior in the library &"],"out":[178,"386859aa4fc5","Every optional behavior in the library &"],"alone":{"ms":0.29}}
+{"line":35,"hop":4,"pass":6,"at":105.55,"ms":1.31,"command":"head -c 200","status":"0","in":[178,"386859aa4fc5","Every optional behavior in the library &"],"out":[178,"386859aa4fc5","Every optional behavior in the library &"],"alone":{"ms":0.288}}
+{"line":93,"hop":0,"pass":6,"at":107.64,"status":"0","$desc":"Every optional behavior in the library &mdash; [encryption](encryption.md), Base64, [versioning](versioning.md), [recove"}
+{"line":94,"hop":1,"pass":6,"at":108.56,"command":"echo '- [Modulation API](https://nucs.github.io/JsonSettings/docs/modulation-api.html): Every optional behavior in the l","status":"0","out":[261,"841010e57d07","- [Modulation API](https://nucs.github.i"],"alone":{}}
+{"line":94,"hop":0,"pass":6,"at":109.16,"status":"0","/work/docs/website-src/../website/llms.txt":[2143,"242b10e6b97d","# Nucs.JsonSettings\n\n> The easiest way t"]}
+{"line":90,"hop":0,"pass":7,"at":109.95,"status":"0","$md_file":"/work/docs/website-src/docs/notifications.md"}
+{"line":91,"hop":1,"pass":7,"at":110.96,"ms":0.24,"command":"basename /work/docs/website-src/docs/notifications.md .md","status":"0","out":[14,"d593049a187c","notifications\n"],"alone":{"ms":0.252}}
+{"line":91,"hop":0,"pass":7,"at":111.78,"status":"0","$filename":"notifications"}
+{"line":43,"hop":1,"pass":7,"at":113.78,"ms":0.48,"command":"grep -m1 '^[ \\t]*# ' /work/docs/website-src/docs/notifications.md","status":"0","out":[31,"880e4f02b6db","# Notifications & Data Binding\n"],"alone":{"ms":0.34}}
+{"line":43,"hop":2,"pass":7,"at":113.96,"ms":0.68,"command":"sed 's/^[ \\t]*# //'","status":"0","in":[31,"880e4f02b6db","# Notifications & Data Binding\n"],"out":[29,"0308a36464ae","Notifications & Data Binding\n"],"alone":{"ms":0.332}}
+{"line":43,"hop":3,"pass":7,"at":114.03,"ms":1.0,"command":"sed 's/[ \\t]*$//'","status":"0","in":[29,"0308a36464ae","Notifications & Data Binding\n"],"out":[29,"0308a36464ae","Notifications & Data Binding\n"],"alone":{"ms":0.294}}
+{"line":92,"hop":0,"pass":7,"at":115.69,"status":"0","$title":"Notifications & Data Binding"}
+{"line":21,"hop":1,"pass":7,"at":118.86,"ms":0.87,"command":"awk '\n        BEGIN { in_frontmatter=0; found=0 }\n        /^---$/ {\n            if (NR==1) { in_frontmatter=1; next }\n  ","status":"0","out":[554,"3f2dfd5b76e7","Turn a settings class into an observable"],"alone":{"ms":0.419}}
+{"line":35,"hop":4,"pass":7,"at":118.98,"ms":2.25,"command":"head -c 200","status":"0","in":[177,"23189a4e61f9","Turn a settings class into an observable"],"out":[177,"23189a4e61f9","Turn a settings class into an observable"],"alone":{"ms":0.282}}
+{"line":35,"hop":3,"pass":7,"at":118.99,"ms":1.89,"command":"sed 's/  */ /g'","status":"0","in":[177,"23189a4e61f9","Turn a settings class into an observable"],"out":[177,"23189a4e61f9","Turn a settings class into an observable"],"alone":{"ms":0.311}}
+{"line":35,"hop":1,"pass":7,"at":119.1,"ms":0.69,"command":"head -2","status":"0","in":[554,"3f2dfd5b76e7","Turn a settings class into an observable"],"out":[177,"4dc7b060fa4c","Turn a settings class into an observable"],"alone":{"ms":0.275}}
+{"line":35,"hop":2,"pass":7,"at":119.69,"ms":0.81,"command":"tr '\\n' ' '","status":"0","in":[177,"4dc7b060fa4c","Turn a settings class into an observable"],"out":[177,"23189a4e61f9","Turn a settings class into an observable"],"alone":{"ms":0.288}}
+{"line":93,"hop":0,"pass":7,"at":121.97,"status":"0","$desc":"Turn a settings class into an observable, bindable object. This guide covers producing INotifyPropertyChanged / INotifyP"}
+{"line":94,"hop":1,"pass":7,"at":122.93,"command":"echo '- [Notifications & Data Binding](https://nucs.github.io/JsonSettings/docs/notifications.html): Turn a settings cla","status":"0","out":[273,"8467eee7e037","- [Notifications & Data Binding](https:/"],"alone":{}}
+{"line":94,"hop":0,"pass":7,"at":123.6,"status":"0","/work/docs/website-src/../website/llms.txt":[2416,"9e9c1e29db95","# Nucs.JsonSettings\n\n> The easiest way t"]}
+{"line":90,"hop":0,"pass":8,"at":124.48,"status":"0","$md_file":"/work/docs/website-src/docs/recovery.md"}
+{"line":91,"hop":1,"pass":8,"at":125.59,"ms":0.28,"command":"basename /work/docs/website-src/docs/recovery.md .md","status":"0","out":[9,"920576a4f78b","recovery\n"],"alone":{"ms":0.281}}
+{"line":91,"hop":0,"pass":8,"at":126.48,"status":"0","$filename":"recovery"}
+{"line":43,"hop":1,"pass":8,"at":128.44,"ms":0.47,"command":"grep -m1 '^[ \\t]*# ' /work/docs/website-src/docs/recovery.md","status":"0","out":[11,"bf8cecce4dfa","# Recovery\n"],"alone":{"ms":0.363}}
+{"line":43,"hop":3,"pass":8,"at":128.53,"ms":1.08,"command":"sed 's/[ \\t]*$//'","status":"0","in":[9,"2382fddcaed4","Recovery\n"],"out":[9,"2382fddcaed4","Recovery\n"],"alone":{"ms":0.301}}
+{"line":43,"hop":2,"pass":8,"at":128.67,"ms":0.6,"command":"sed 's/^[ \\t]*# //'","status":"0","in":[11,"bf8cecce4dfa","# Recovery\n"],"out":[9,"2382fddcaed4","Recovery\n"],"alone":{"ms":0.308}}
+{"line":92,"hop":0,"pass":8,"at":130.31,"status":"0","$title":"Recovery"}
+{"line":21,"hop":1,"pass":8,"at":132.61,"ms":1.61,"command":"awk '\n        BEGIN { in_frontmatter=0; found=0 }\n        /^---$/ {\n            if (NR==1) { in_frontmatter=1; next }\n  ","status":"0","out":[192,"c23f99959496","The RecoveryModule provides handling for"],"alone":{"ms":0.415}}
+{"line":35,"hop":3,"pass":8,"at":133.53,"ms":2.17,"command":"sed 's/  */ /g'","status":"0","in":[192,"cd82e319a8f1","The RecoveryModule provides handling for"],"out":[192,"cd82e319a8f1","The RecoveryModule provides handling for"],"alone":{"ms":0.317}}
+{"line":35,"hop":1,"pass":8,"at":133.83,"ms":0.52,"command":"head -2","status":"0","in":[192,"c23f99959496","The RecoveryModule provides handling for"],"out":[192,"c23f99959496","The RecoveryModule provides handling for"],"alone":{"ms":0.282}}
+{"line":35,"hop":2,"pass":8,"at":134.61,"ms":0.68,"command":"tr '\\n' ' '","status":"0","in":[192,"c23f99959496","The RecoveryModule provides handling for"],"out":[192,"cd82e319a8f1","The RecoveryModule provides handling for"],"alone":{"ms":0.284}}
+{"line":35,"hop":4,"pass":8,"at":134.65,"ms":1.43,"command":"head -c 200","status":"0","in":[192,"cd82e319a8f1","The RecoveryModule provides handling for"],"out":[192,"cd82e319a8f1","The RecoveryModule provides handling for"],"alone":{"ms":0.28}}
+{"line":93,"hop":0,"pass":8,"at":136.98,"status":"0","$desc":"The RecoveryModule provides handling for a JsonException thrown while JsonSettings parses the file during loading. On fa"}
+{"line":94,"hop":1,"pass":8,"at":137.92,"command":"echo '- [Recovery](https://nucs.github.io/JsonSettings/docs/recovery.html): The RecoveryModule provides handling for a J","status":"0","out":[263,"43a009fbb65d","- [Recovery](https://nucs.github.io/Json"],"alone":{}}
+{"line":94,"hop":0,"pass":8,"at":138.46,"status":"0","/work/docs/website-src/../website/llms.txt":[2679,"b86a3767e856","# Nucs.JsonSettings\n\n> The easiest way t"]}
+{"line":90,"hop":0,"pass":9,"at":139.16,"status":"0","$md_file":"/work/docs/website-src/docs/serialization-settings.md"}
+{"line":91,"hop":1,"pass":9,"at":140.18,"ms":0.24,"command":"basename /work/docs/website-src/docs/serialization-settings.md .md","status":"0","out":[23,"e8021bb02e0e","serialization-settings\n"],"alone":{"ms":0.272}}
+{"line":91,"hop":0,"pass":9,"at":141.03,"status":"0","$filename":"serialization-settings"}
+{"line":43,"hop":2,"pass":9,"at":143.12,"ms":0.87,"command":"sed 's/^[ \\t]*# //'","status":"0","in":[34,"f7620dcf8e99","# Changing JsonSerializerSettings\n"],"out":[32,"470c598396ec","Changing JsonSerializerSettings\n"],"alone":{"ms":0.329}}
+{"line":43,"hop":1,"pass":9,"at":143.13,"ms":0.43,"command":"grep -m1 '^[ \\t]*# ' /work/docs/website-src/docs/serialization-settings.md","status":"0","out":[34,"f7620dcf8e99","# Changing JsonSerializerSettings\n"],"alone":{"ms":0.334}}
+{"line":43,"hop":3,"pass":9,"at":143.41,"ms":0.94,"command":"sed 's/[ \\t]*$//'","status":"0","in":[32,"470c598396ec","Changing JsonSerializerSettings\n"],"out":[32,"470c598396ec","Changing JsonSerializerSettings\n"],"alone":{"ms":0.289}}
+{"line":92,"hop":0,"pass":9,"at":145.06,"status":"0","$title":"Changing JsonSerializerSettings"}
+{"line":35,"hop":2,"pass":9,"at":148.37,"ms":1.61,"command":"tr '\\n' ' '","status":"0","in":[83,"891fbd1a990f","The default settings are defined on the "],"out":[83,"0ba83a5e220e","The default settings are defined on the "],"alone":{"ms":0.276}}
+{"line":21,"hop":1,"pass":9,"at":148.39,"ms":0.78,"command":"awk '\n        BEGIN { in_frontmatter=0; found=0 }\n        /^---$/ {\n            if (NR==1) { in_frontmatter=1; next }\n  ","status":"0","out":[83,"891fbd1a990f","The default settings are defined on the "],"alone":{"ms":0.421}}
+{"line":35,"hop":4,"pass":9,"at":148.72,"ms":2.14,"command":"head -c 200","status":"0","in":[83,"0ba83a5e220e","The default settings are defined on the "],"out":[83,"0ba83a5e220e","The default settings are defined on the "],"alone":{"ms":0.293}}
+{"line":35,"hop":1,"pass":9,"at":148.79,"ms":0.83,"command":"head -2","status":"0","in":[83,"891fbd1a990f","The default settings are defined on the "],"out":[83,"891fbd1a990f","The default settings are defined on the "],"alone":{"ms":0.285}}
+{"line":35,"hop":3,"pass":9,"at":149.07,"ms":1.36,"command":"sed 's/  */ /g'","status":"0","in":[83,"0ba83a5e220e","The default settings are defined on the "],"out":[83,"0ba83a5e220e","The default settings are defined on the "],"alone":{"ms":0.316}}
+{"line":93,"hop":0,"pass":9,"at":151.58,"status":"0","$desc":"The default settings are defined on the static JsonSettings.SerializationSettings: "}
+{"line":94,"hop":1,"pass":9,"at":152.51,"command":"echo '- [Changing JsonSerializerSettings](https://nucs.github.io/JsonSettings/docs/serialization-settings.html): The def","status":"0","out":[191,"5e65c6c82da2","- [Changing JsonSerializerSettings](http"],"alone":{}}
+{"line":94,"hop":0,"pass":9,"at":153.17,"status":"0","/work/docs/website-src/../website/llms.txt":[2870,"5b4a6b1840db","# Nucs.JsonSettings\n\n> The easiest way t"]}
+{"line":90,"hop":0,"pass":10,"at":153.99,"status":"0","$md_file":"/work/docs/website-src/docs/the-basics.md"}
+{"line":91,"hop":1,"pass":10,"at":154.99,"ms":0.25,"command":"basename /work/docs/website-src/docs/the-basics.md .md","status":"0","out":[11,"6741e1689eed","the-basics\n"],"alone":{"ms":0.272}}
+{"line":91,"hop":0,"pass":10,"at":155.86,"status":"0","$filename":"the-basics"}
+{"line":43,"hop":1,"pass":10,"at":157.85,"ms":0.47,"command":"grep -m1 '^[ \\t]*# ' /work/docs/website-src/docs/the-basics.md","status":"0","out":[13,"fb122960140e","# The Basics\n"],"alone":{"ms":0.344}}
+{"line":43,"hop":3,"pass":10,"at":157.97,"ms":1.01,"command":"sed 's/[ \\t]*$//'","status":"0","in":[11,"2f4a105e94c1","The Basics\n"],"out":[11,"2f4a105e94c1","The Basics\n"],"alone":{"ms":0.305}}
+{"line":43,"hop":2,"pass":10,"at":158.03,"ms":0.66,"command":"sed 's/^[ \\t]*# //'","status":"0","in":[13,"fb122960140e","# The Basics\n"],"out":[11,"2f4a105e94c1","The Basics\n"],"alone":{"ms":0.31}}
+{"line":92,"hop":0,"pass":10,"at":159.62,"status":"0","$title":"The Basics"}
+{"line":35,"hop":2,"pass":10,"at":162.47,"ms":1.82,"command":"tr '\\n' ' '","status":"0","in":[193,"08c3188f6b8d","JsonSettings is the base abstract class "],"out":[193,"a98acea1483b","JsonSettings is the base abstract class "],"alone":{"ms":0.288}}
+{"line":21,"hop":1,"pass":10,"at":162.48,"ms":1.04,"command":"awk '\n        BEGIN { in_frontmatter=0; found=0 }\n        /^---$/ {\n            if (NR==1) { in_frontmatter=1; next }\n  ","status":"0","out":[250,"bd024f647804","JsonSettings is the base abstract class "],"alone":{"ms":0.482}}
+{"line":35,"hop":1,"pass":10,"at":162.88,"ms":0.76,"command":"head -2","status":"0","in":[250,"bd024f647804","JsonSettings is the base abstract class "],"out":[193,"08c3188f6b8d","JsonSettings is the base abstract class "],"alone":{"ms":0.283}}
+{"line":35,"hop":4,"pass":10,"at":163.25,"ms":1.85,"command":"head -c 200","status":"0","in":[193,"a98acea1483b","JsonSettings is the base abstract class "],"out":[193,"a98acea1483b","JsonSettings is the base abstract class "],"alone":{"ms":0.3}}
+{"line":35,"hop":3,"pass":10,"at":163.31,"ms":1.4,"command":"sed 's/  */ /g'","status":"0","in":[193,"a98acea1483b","JsonSettings is the base abstract class "],"out":[193,"a98acea1483b","JsonSettings is the base abstract class "],"alone":{"ms":0.294}}
+{"line":93,"hop":0,"pass":10,"at":165.76,"status":"0","$desc":"JsonSettings is the base abstract class serving as the base class for all settings objects you define. Creation and load"}
+{"line":94,"hop":1,"pass":10,"at":166.71,"command":"echo '- [The Basics](https://nucs.github.io/JsonSettings/docs/the-basics.html): JsonSettings is the base abstract class ","status":"0","out":[268,"42f1c5c593ae","- [The Basics](https://nucs.github.io/Js"],"alone":{}}
+{"line":94,"hop":0,"pass":10,"at":167.29,"status":"0","/work/docs/website-src/../website/llms.txt":[3138,"b4186b88d00e","# Nucs.JsonSettings\n\n> The easiest way t"]}
+{"line":90,"hop":0,"pass":11,"at":168.36,"status":"0","$md_file":"/work/docs/website-src/docs/versioning.md"}
+{"line":91,"hop":1,"pass":11,"at":169.42,"ms":0.26,"command":"basename /work/docs/website-src/docs/versioning.md .md","status":"0","out":[11,"8c424f9b52d1","versioning\n"],"alone":{"ms":0.263}}
+{"line":91,"hop":0,"pass":11,"at":170.29,"status":"0","$filename":"versioning"}
+{"line":43,"hop":2,"pass":11,"at":172.37,"ms":0.97,"command":"sed 's/^[ \\t]*# //'","status":"0","in":[13,"6e64833b95ba","# Versioning\n"],"out":[11,"b9af69c9623b","Versioning\n"],"alone":{"ms":0.326}}
+{"line":43,"hop":1,"pass":11,"at":172.4,"ms":0.45,"command":"grep -m1 '^[ \\t]*# ' /work/docs/website-src/docs/versioning.md","status":"0","out":[13,"6e64833b95ba","# Versioning\n"],"alone":{"ms":0.342}}
+{"line":43,"hop":3,"pass":11,"at":172.66,"ms":1.1,"command":"sed 's/[ \\t]*$//'","status":"0","in":[11,"b9af69c9623b","Versioning\n"],"out":[11,"b9af69c9623b","Versioning\n"],"alone":{"ms":0.309}}
+{"line":92,"hop":0,"pass":11,"at":174.46,"status":"0","$title":"Versioning"}
+{"line":35,"hop":1,"pass":11,"at":177.73,"ms":1.81,"command":"head -2","status":"0","in":[253,"35876e0226f2","VersioningModule<T> gives you the abilit"],"out":[199,"e01de76126c0","VersioningModule<T> gives you the abilit"],"alone":{"ms":0.284}}
+{"line":21,"hop":1,"pass":11,"at":177.86,"ms":1.58,"command":"awk '\n        BEGIN { in_frontmatter=0; found=0 }\n        /^---$/ {\n            if (NR==1) { in_frontmatter=1; next }\n  ","status":"0","out":[253,"35876e0226f2","VersioningModule<T> gives you the abilit"],"alone":{"ms":0.428}}
+{"line":35,"hop":4,"pass":11,"at":178.25,"ms":2.6,"command":"head -c 200","status":"0","in":[199,"8c01994bf9a1","VersioningModule<T> gives you the abilit"],"out":[199,"8c01994bf9a1","VersioningModule<T> gives you the abilit"],"alone":{"ms":0.293}}
+{"line":35,"hop":3,"pass":11,"at":178.26,"ms":2.23,"command":"sed 's/  */ /g'","status":"0","in":[199,"8c01994bf9a1","VersioningModule<T> gives you the abilit"],"out":[199,"8c01994bf9a1","VersioningModule<T> gives you the abilit"],"alone":{"ms":0.329}}
+{"line":35,"hop":2,"pass":11,"at":178.42,"ms":1.66,"command":"tr '\\n' ' '","status":"0","in":[199,"e01de76126c0","VersioningModule<T> gives you the abilit"],"out":[199,"8c01994bf9a1","VersioningModule<T> gives you the abilit"],"alone":{"ms":0.288}}
+{"line":93,"hop":0,"pass":11,"at":181.63,"status":"0","$desc":"VersioningModule<T> gives you the ability to enforce a specific version, so that when new changes are introduced to your"}
+{"line":94,"hop":1,"pass":11,"at":182.58,"command":"echo '- [Versioning](https://nucs.github.io/JsonSettings/docs/versioning.html): VersioningModule<T> gives you the abilit","status":"0","out":[274,"219c479d92b3","- [Versioning](https://nucs.github.io/Js"],"alone":{}}
+{"line":94,"hop":0,"pass":11,"at":183.14,"status":"0","/work/docs/website-src/../website/llms.txt":[3412,"ec9520869057","# Nucs.JsonSettings\n\n> The easiest way t"]}
+{"line":98,"hop":1,"pass":1,"at":184.32,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":100,"hop":1,"pass":1,"at":185.27,"command":"echo '## API Reference'","status":"0","out":[17,"26d0150fee3a","## API Reference\n"],"alone":{}}
+{"line":101,"hop":1,"pass":1,"at":186.26,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":101,"hop":0,"pass":1,"at":186.79,"status":"0","/work/docs/website-src/../website/llms.txt":[3431,"63d01a208e79","# Nucs.JsonSettings\n\n> The easiest way t"]}
+{"line":105,"hop":0,"pass":1,"at":187.92,"status":"0","$yml_file":"/work/docs/website-src/api/Nucs.JsonSettings.Fluent.FluentJsonSettings.yml"}
+{"line":119,"hop":1,"pass":1,"at":188.57,"ms":66.84,"command":"head -20","status":"0","alone":{"ms":0.27}}
+{"line":106,"hop":1,"pass":1,"at":189.73,"ms":0.38,"command":"grep -m1 '^uid:' /work/docs/website-src/api/Nucs.JsonSettings.Fluent.FluentJsonSettings.yml","status":"0","out":[49,"8bbca08b0fa4","uid: Nucs.JsonSettings.Fluent.FluentJson"],"alone":{"ms":0.352}}
+{"line":106,"hop":2,"pass":1,"at":189.96,"ms":0.52,"command":"sed 's/uid: *//'","status":"0","in":[49,"8bbca08b0fa4","uid: Nucs.JsonSettings.Fluent.FluentJson"],"out":[44,"1184993eb8f4","Nucs.JsonSettings.Fluent.FluentJsonSetti"],"alone":{"ms":0.332}}
+{"line":106,"hop":0,"pass":1,"at":191.12,"status":"0","$uid":"Nucs.JsonSettings.Fluent.FluentJsonSettings"}
+{"line":107,"hop":3,"pass":1,"at":193.58,"ms":1.87,"command":"sed 's/^\"//'","status":"0","in":[19,"0ba317dd38c4","Fluent extensions.\n"],"out":[19,"0ba317dd38c4","Fluent extensions.\n"],"alone":{"ms":0.297}}
+{"line":107,"hop":5,"pass":1,"at":194.03,"ms":2.05,"command":"head -c 120","status":"0","in":[19,"0ba317dd38c4","Fluent extensions.\n"],"out":[19,"0ba317dd38c4","Fluent extensions.\n"],"alone":{"ms":0.295}}
+{"line":107,"hop":1,"pass":1,"at":194.25,"ms":0.42,"command":"grep -m1 summary: /work/docs/website-src/api/Nucs.JsonSettings.Fluent.FluentJsonSettings.yml","status":"0","out":[28,"7280e90806c7","summary: Fluent extensions.\n"],"alone":{"ms":0.368}}
+{"line":107,"hop":2,"pass":1,"at":194.27,"ms":0.81,"command":"sed 's/summary: *//'","status":"0","in":[28,"7280e90806c7","summary: Fluent extensions.\n"],"out":[19,"0ba317dd38c4","Fluent extensions.\n"],"alone":{"ms":0.302}}
+{"line":107,"hop":4,"pass":1,"at":194.61,"ms":1.17,"command":"sed 's/\"$//'","status":"0","in":[19,"0ba317dd38c4","Fluent extensions.\n"],"out":[19,"0ba317dd38c4","Fluent extensions.\n"],"alone":{"ms":0.303}}
+{"line":107,"hop":0,"pass":1,"at":196.71,"status":"0","$summary":"Fluent extensions."}
+{"line":105,"hop":0,"pass":2,"at":197.14,"status":"0","$yml_file":"/work/docs/website-src/api/Nucs.JsonSettings.JsonSettings.yml"}
+{"line":106,"hop":1,"pass":2,"at":198.5,"ms":0.4,"command":"grep -m1 '^uid:' /work/docs/website-src/api/Nucs.JsonSettings.JsonSettings.yml","status":"0","out":[36,"15e38862edc7","uid: Nucs.JsonSettings.JsonSettings\n"],"alone":{"ms":0.349}}
+{"line":106,"hop":2,"pass":2,"at":198.78,"ms":0.48,"command":"sed 's/uid: *//'","status":"0","in":[36,"15e38862edc7","uid: Nucs.JsonSettings.JsonSettings\n"],"out":[31,"6b1cd7749d14","Nucs.JsonSettings.JsonSettings\n"],"alone":{"ms":0.322}}
+{"line":106,"hop":0,"pass":2,"at":199.89,"status":"0","$uid":"Nucs.JsonSettings.JsonSettings"}
+{"line":107,"hop":3,"pass":2,"at":202.4,"ms":2.83,"command":"sed 's/^\"//'","status":"0","in":[46,"0fd348635532","\"Abstract base class for hardcoded setti"],"out":[45,"1ba37f946eba","Abstract base class for hardcoded settin"],"alone":{"ms":0.309}}
+{"line":107,"hop":2,"pass":2,"at":203.69,"ms":1.21,"command":"sed 's/summary: *//'","status":"0","in":[55,"3f2d6ca39ba1","summary: \"Abstract base class for hardco"],"out":[46,"0fd348635532","\"Abstract base class for hardcoded setti"],"alone":{"ms":0.318}}
+{"line":107,"hop":4,"pass":2,"at":204.06,"ms":1.56,"command":"sed 's/\"$//'","status":"0","in":[45,"1ba37f946eba","Abstract base class for hardcoded settin"],"out":[44,"4f72ed03e090","Abstract base class for hardcoded settin"],"alone":{"ms":0.311}}
+{"line":107,"hop":1,"pass":2,"at":204.09,"ms":0.46,"command":"grep -m1 summary: /work/docs/website-src/api/Nucs.JsonSettings.JsonSettings.yml","status":"0","out":[55,"3f2d6ca39ba1","summary: \"Abstract base class for hardco"],"alone":{"ms":0.359}}
+{"line":107,"hop":5,"pass":2,"at":204.41,"ms":1.64,"command":"head -c 120","status":"0","in":[44,"4f72ed03e090","Abstract base class for hardcoded settin"],"out":[44,"4f72ed03e090","Abstract base class for hardcoded settin"],"alone":{"ms":0.299}}
+{"line":107,"hop":0,"pass":2,"at":206.75,"status":"0","$summary":"Abstract base class for hardcoded settings."}
+{"line":112,"hop":1,"pass":1,"at":207.76,"command":"echo '- [@Nucs.JsonSettings.JsonSettings](https://nucs.github.io/JsonSettings/api/Nucs.JsonSettings.JsonSettings.html): ","status":"0","out":[158,"1adb509ec04f","- [@Nucs.JsonSettings.JsonSettings](http"],"alone":{}}
+{"line":112,"hop":0,"pass":1,"at":208.37,"status":"0","/work/docs/website-src/../website/llms.txt":[3589,"c5774e05e7f3","# Nucs.JsonSettings\n\n> The easiest way t"]}
+{"line":105,"hop":0,"pass":3,"at":209.21,"status":"0","$yml_file":"/work/docs/website-src/api/Nucs.JsonSettings.Module.yml"}
+{"line":106,"hop":1,"pass":3,"at":211.0,"ms":0.41,"command":"grep -m1 '^uid:' /work/docs/website-src/api/Nucs.JsonSettings.Module.yml","status":"0","out":[30,"9add9bb1dcc5","uid: Nucs.JsonSettings.Module\n"],"alone":{"ms":0.346}}
+{"line":106,"hop":2,"pass":3,"at":211.28,"ms":0.49,"command":"sed 's/uid: *//'","status":"0","in":[30,"9add9bb1dcc5","uid: Nucs.JsonSettings.Module\n"],"out":[25,"8650d20348cc","Nucs.JsonSettings.Module\n"],"alone":{"ms":0.309}}
+{"line":106,"hop":0,"pass":3,"at":212.43,"status":"0","$uid":"Nucs.JsonSettings.Module"}
+{"line":107,"hop":1,"pass":3,"at":215.08,"ms":2.28,"command":"grep -m1 summary: /work/docs/website-src/api/Nucs.JsonSettings.Module.yml","status":"1","alone":{"ms":0.361}}
+{"line":107,"hop":4,"pass":3,"at":215.63,"ms":3.11,"command":"sed 's/\"$//'","status":"0","alone":{"ms":0.279}}
+{"line":107,"hop":2,"pass":3,"at":216.43,"ms":1.57,"command":"sed 's/summary: *//'","status":"0","alone":{"ms":0.283}}
+{"line":107,"hop":3,"pass":3,"at":216.52,"ms":1.87,"command":"sed 's/^\"//'","status":"0","alone":{"ms":0.29}}
+{"line":107,"hop":5,"pass":3,"at":217.47,"ms":1.66,"command":"head -c 120","status":"0","alone":{"ms":0.286}}
+{"line":107,"hop":0,"pass":3,"at":219.82,"status":"0","$summary":""}
+{"line":114,"hop":1,"pass":1,"at":220.67,"command":"echo '- [@Nucs.JsonSettings.Module](https://nucs.github.io/JsonSettings/api/Nucs.JsonSettings.Module.html)'","status":"0","out":[101,"61392f7d5f47","- [@Nucs.JsonSettings.Module](https://nu"],"alone":{}}
+{"line":114,"hop":0,"pass":1,"at":221.74,"status":"0","/work/docs/website-src/../website/llms.txt":[3690,"e9b51fcf4772","# Nucs.JsonSettings\n\n> The easiest way t"]}
+{"line":105,"hop":0,"pass":4,"at":222.49,"status":"0","$yml_file":"/work/docs/website-src/api/Nucs.JsonSettings.SettingsBag.yml"}
+{"line":106,"hop":1,"pass":4,"at":224.33,"ms":0.39,"command":"grep -m1 '^uid:' /work/docs/website-src/api/Nucs.JsonSettings.SettingsBag.yml","status":"0","out":[35,"c4235c34024f","uid: Nucs.JsonSettings.SettingsBag\n"],"alone":{"ms":0.34}}
+{"line":106,"hop":2,"pass":4,"at":224.38,"ms":1.05,"command":"sed 's/uid: *//'","status":"0","in":[35,"c4235c34024f","uid: Nucs.JsonSettings.SettingsBag\n"],"out":[30,"05754ce60cb7","Nucs.JsonSettings.SettingsBag\n"],"alone":{"ms":0.308}}
+{"line":106,"hop":0,"pass":4,"at":226.12,"status":"0","$uid":"Nucs.JsonSettings.SettingsBag"}
+{"line":107,"hop":3,"pass":4,"at":228.97,"ms":1.42,"command":"sed 's/^\"//'","status":"0","in":[174,"64476a395428","A dynamic settings object, whose values "],"out":[174,"64476a395428","A dynamic settings object, whose values "],"alone":{"ms":0.312}}
+{"line":107,"hop":4,"pass":4,"at":229.1,"ms":1.67,"command":"sed 's/\"$//'","status":"0","in":[174,"64476a395428","A dynamic settings object, whose values "],"out":[174,"64476a395428","A dynamic settings object, whose values "],"alone":{"ms":0.3}}
+{"line":107,"hop":1,"pass":4,"at":229.32,"ms":0.45,"command":"grep -m1 summary: /work/docs/website-src/api/Nucs.JsonSettings.SettingsBag.yml","status":"0","out":[183,"55fb8b4858a1","summary: A dynamic settings object, whos"],"alone":{"ms":0.364}}
+{"line":107,"hop":2,"pass":4,"at":229.34,"ms":0.76,"command":"sed 's/summary: *//'","status":"0","in":[183,"55fb8b4858a1","summary: A dynamic settings object, whos"],"out":[174,"64476a395428","A dynamic settings object, whose values "],"alone":{"ms":0.329}}
+{"line":107,"hop":5,"pass":4,"at":229.43,"ms":1.42,"command":"head -c 120","status":"0","in":[174,"64476a395428","A dynamic settings object, whose values "],"out":[120,"102ed42fa46a","A dynamic settings object, whose values "],"alone":{"ms":0.273}}
+{"line":107,"hop":0,"pass":4,"at":231.74,"status":"0","$summary":"A dynamic settings object, whose values are read and written by key, by property, or through a dynamic object, and which"}
+{"line":112,"hop":1,"pass":2,"at":232.76,"command":"echo '- [@Nucs.JsonSettings.SettingsBag](https://nucs.github.io/JsonSettings/api/Nucs.JsonSettings.SettingsBag.html): A ","status":"0","out":[233,"7c684f3a4b92","- [@Nucs.JsonSettings.SettingsBag](https"],"alone":{}}
+{"line":112,"hop":0,"pass":2,"at":233.28,"status":"0","/work/docs/website-src/../website/llms.txt":[3923,"34898b05272e","# Nucs.JsonSettings\n\n> The easiest way t"]}
+{"line":105,"hop":0,"pass":5,"at":234.05,"status":"0","$yml_file":"/work/docs/website-src/api/Nucs.JsonSettings.yml"}
+{"line":106,"hop":1,"pass":5,"at":235.5,"ms":0.42,"command":"grep -m1 '^uid:' /work/docs/website-src/api/Nucs.JsonSettings.yml","status":"0","out":[23,"ca67d1931b28","uid: Nucs.JsonSettings\n"],"alone":{"ms":0.361}}
+{"line":106,"hop":2,"pass":5,"at":235.88,"ms":0.49,"command":"sed 's/uid: *//'","status":"0","in":[23,"ca67d1931b28","uid: Nucs.JsonSettings\n"],"out":[18,"aecb1d9d874d","Nucs.JsonSettings\n"],"alone":{"ms":0.329}}
+{"line":106,"hop":0,"pass":5,"at":237.01,"status":"0","$uid":"Nucs.JsonSettings"}
+{"line":107,"hop":3,"pass":5,"at":239.88,"ms":2.03,"command":"sed 's/^\"//'","status":"0","alone":{"ms":0.272}}
+{"line":107,"hop":5,"pass":5,"at":240.67,"ms":2.12,"command":"head -c 120","status":"0","alone":{"ms":0.268}}
+{"line":107,"hop":1,"pass":5,"at":240.71,"ms":0.43,"command":"grep -m1 summary: /work/docs/website-src/api/Nucs.JsonSettings.yml","status":"1","alone":{"ms":0.341}}
+{"line":107,"hop":2,"pass":5,"at":240.75,"ms":0.77,"command":"sed 's/summary: *//'","status":"0","alone":{"ms":0.289}}
+{"line":107,"hop":4,"pass":5,"at":241.05,"ms":1.33,"command":"sed 's/\"$//'","status":"0","alone":{"ms":0.27}}
+{"line":107,"hop":0,"pass":5,"at":243.49,"status":"0","$summary":""}
+{"line":114,"hop":1,"pass":2,"at":244.41,"command":"echo '- [@Nucs.JsonSettings](https://nucs.github.io/JsonSettings/api/Nucs.JsonSettings.html)'","status":"0","out":[87,"a557eb9f448b","- [@Nucs.JsonSettings](https://nucs.gith"],"alone":{}}
+{"line":114,"hop":0,"pass":2,"at":244.98,"status":"0","/work/docs/website-src/../website/llms.txt":[4010,"d72f4c30670c","# Nucs.JsonSettings\n\n> The easiest way t"]}
+{"line":105,"hop":0,"pass":6,"at":245.7,"status":"0","$yml_file":"/work/docs/website-src/api/toc.yml"}
+{"line":106,"hop":1,"pass":6,"at":247.27,"ms":0.38,"command":"grep -m1 '^uid:' /work/docs/website-src/api/toc.yml","status":"1","alone":{"ms":0.345}}
+{"line":106,"hop":2,"pass":6,"at":247.43,"ms":0.55,"command":"sed 's/uid: *//'","status":"0","alone":{"ms":0.301}}
+{"line":106,"hop":0,"pass":6,"at":248.69,"status":"0","$uid":""}
+{"line":107,"hop":2,"pass":6,"at":252.15,"ms":1.17,"command":"sed 's/summary: *//'","status":"0","alone":{"ms":0.306}}
+{"line":107,"hop":4,"pass":6,"at":252.16,"ms":1.94,"command":"sed 's/\"$//'","status":"0","alone":{"ms":0.293}}
+{"line":107,"hop":1,"pass":6,"at":252.2,"ms":0.66,"command":"grep -m1 summary: /work/docs/website-src/api/toc.yml","status":"1","alone":{"ms":0.331}}
+{"line":107,"hop":3,"pass":6,"at":252.5,"ms":1.23,"command":"sed 's/^\"//'","status":"0","alone":{"ms":0.293}}
+{"line":107,"hop":5,"pass":6,"at":253.16,"ms":1.28,"command":"head -c 120","status":"0","alone":{"ms":0.274}}
+{"line":107,"hop":0,"pass":6,"at":255.17,"status":"0","$summary":""}
+{"line":119,"hop":0,"pass":1,"at":256.06,"status":"0"}
+{"line":122,"hop":1,"pass":1,"at":256.91,"ms":0.3,"command":"grep -q api/Nucs.JsonSettings /work/docs/website-src/../website/llms.txt","status":"0","alone":{"ms":0.361}}
+{"line":129,"hop":1,"pass":1,"at":258.15,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":129,"hop":0,"pass":1,"at":258.86,"status":"0","/work/docs/website-src/../website/llms.txt":[4011,"9ae87884e8fc","# Nucs.JsonSettings\n\n> The easiest way t"]}
+{"line":131,"hop":1,"pass":1,"at":260.07,"ms":0.24,"command":"cat","status":"0","out":[437,"4351f1cc4df7","## Key Concepts\n\n- **JsonSettings**: Inh"],"alone":{"ms":0.29}}
+{"line":140,"hop":0,"pass":1,"at":260.82,"status":"0","/work/docs/website-src/../website/llms.txt":[4448,"9a584706ccb3","# Nucs.JsonSettings\n\n> The easiest way t"]}
+{"line":142,"hop":1,"pass":1,"at":261.99,"command":"echo '## Optional'","status":"0","out":[12,"7dc542747d8e","## Optional\n"],"alone":{}}
+{"line":143,"hop":1,"pass":1,"at":262.86,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":144,"hop":1,"pass":1,"at":263.79,"command":"echo '- [Full API Reference](https://nucs.github.io/JsonSettings/api/): Complete class and method documentation'","status":"0","out":[106,"702004cde4bb","- [Full API Reference](https://nucs.gith"],"alone":{}}
+{"line":145,"hop":1,"pass":1,"at":264.69,"command":"echo '- [GitHub Repository](https://github.com/Nucs/JsonSettings): Source code and issues'","status":"0","out":[84,"cada1fcb79d9","- [GitHub Repository](https://github.com"],"alone":{}}
+{"line":146,"hop":1,"pass":1,"at":265.57,"command":"echo '- [NuGet Package](https://www.nuget.org/packages/Nucs.JsonSettings): Latest releases'","status":"0","out":[85,"2afbe907d9cd","- [NuGet Package](https://www.nuget.org/"],"alone":{}}
+{"line":146,"hop":0,"pass":1,"at":266.07,"status":"0","/work/docs/website-src/../website/llms.txt":[4736,"8c1c3bbea304","# Nucs.JsonSettings\n\n> The easiest way t"]}
+{"line":148,"hop":2,"pass":1,"at":267.31,"ms":0.27,"command":"wc -l","status":"0","out":[3,"95cf32708a31","60\n"],"alone":{"ms":0.285}}
+{"line":148,"hop":1,"pass":1,"at":268.6,"command":"echo 'Generated: /work/docs/website-src/../website/llms.txt (60 lines)'","status":"0","out":[65,"7b12b19decc9","Generated: /work/docs/website-src/../web"],"alone":{}}
+{"line":157,"hop":1,"pass":1,"at":269.58,"command":"echo '# Nucs.JsonSettings - Complete Documentation'","status":"0","out":[45,"4fd1f15be7f8","# Nucs.JsonSettings - Complete Documenta"],"alone":{}}
+{"line":158,"hop":1,"pass":1,"at":270.54,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":159,"hop":1,"pass":1,"at":271.49,"command":"echo '> This file contains the complete Nucs.JsonSettings documentation for AI/LLM ingestion.'","status":"0","out":[88,"f0cf52c50124","> This file contains the complete Nucs.J"],"alone":{}}
+{"line":160,"hop":1,"pass":1,"at":272.45,"command":"echo '> Auto-generated from source markdown files.'","status":"0","out":[45,"50381170ab47","> Auto-generated from source markdown fi"],"alone":{}}
+{"line":161,"hop":1,"pass":1,"at":273.46,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":162,"hop":1,"pass":1,"at":274.46,"command":"echo ---","status":"0","out":[4,"f52d711103d5","---\n"],"alone":{}}
+{"line":163,"hop":1,"pass":1,"at":275.51,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":165,"hop":1,"pass":1,"at":276.56,"command":"echo '## Table of Contents'","status":"0","out":[21,"d35cc8d3065a","## Table of Contents\n"],"alone":{}}
+{"line":166,"hop":1,"pass":1,"at":277.6,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":166,"hop":0,"pass":1,"at":278.25,"status":"0","/work/docs/website-src/../website/llms-full.txt":[207,"bf584f79f741","# Nucs.JsonSettings - Complete Documenta"]}
+{"line":173,"hop":1,"pass":1,"at":279.65,"ms":0.25,"command":"basename /work/docs/website-src/docs/autosave.md","status":"0","out":[12,"9d30bbc9d685","autosave.md\n"],"alone":{"ms":0.282}}
+{"line":173,"hop":0,"pass":1,"at":280.49,"status":"0","$md_file":"/work/docs/website-src/docs/autosave.md"}
+{"line":43,"hop":1,"pass":12,"at":283.57,"ms":0.48,"command":"grep -m1 '^[ \\t]*# ' /work/docs/website-src/docs/autosave.md","status":"0","out":[11,"ef73bba28a52","# Autosave\n"],"alone":{"ms":0.381}}
+{"line":43,"hop":2,"pass":12,"at":283.76,"ms":0.81,"command":"sed 's/^[ \\t]*# //'","status":"0","in":[11,"ef73bba28a52","# Autosave\n"],"out":[9,"0d42aa0df7cb","Autosave\n"],"alone":{"ms":0.352}}
+{"line":43,"hop":3,"pass":12,"at":284.15,"ms":0.81,"command":"sed 's/[ \\t]*$//'","status":"0","in":[9,"0d42aa0df7cb","Autosave\n"],"out":[9,"0d42aa0df7cb","Autosave\n"],"alone":{"ms":0.336}}
+{"line":174,"hop":0,"pass":1,"at":285.7,"status":"0","$title":"Autosave"}
+{"line":175,"hop":1,"pass":1,"at":286.62,"command":"echo '1. Autosave'","status":"0","out":[12,"9ce0792308ae","1. Autosave\n"],"alone":{}}
+{"line":175,"hop":0,"pass":1,"at":287.2,"status":"0","/work/docs/website-src/../website/llms-full.txt":[219,"6949eebc2f7a","# Nucs.JsonSettings - Complete Documenta"]}
+{"line":176,"hop":0,"pass":1,"at":288.02,"status":"0","$toc_num":"2"}
+{"line":173,"hop":1,"pass":2,"at":289.02,"ms":0.28,"command":"basename /work/docs/website-src/docs/converters.md","status":"0","out":[14,"29137893407a","converters.md\n"],"alone":{"ms":0.282}}
+{"line":173,"hop":0,"pass":2,"at":290.54,"status":"0","$md_file":"/work/docs/website-src/docs/converters.md"}
+{"line":43,"hop":1,"pass":13,"at":292.55,"ms":0.49,"command":"grep -m1 '^[ \\t]*# ' /work/docs/website-src/docs/converters.md","status":"0","out":[13,"dcd9c5cc0939","# Converters\n"],"alone":{"ms":0.35}}
+{"line":43,"hop":2,"pass":13,"at":292.56,"ms":0.85,"command":"sed 's/^[ \\t]*# //'","status":"0","in":[13,"dcd9c5cc0939","# Converters\n"],"out":[11,"689e4c92ff62","Converters\n"],"alone":{"ms":0.349}}
+{"line":43,"hop":3,"pass":13,"at":293.05,"ms":0.75,"command":"sed 's/[ \\t]*$//'","status":"0","in":[11,"689e4c92ff62","Converters\n"],"out":[11,"689e4c92ff62","Converters\n"],"alone":{"ms":0.309}}
+{"line":174,"hop":0,"pass":2,"at":294.47,"status":"0","$title":"Converters"}
+{"line":175,"hop":1,"pass":2,"at":295.36,"command":"echo '2. Converters'","status":"0","out":[14,"5d3bf50cefe3","2. Converters\n"],"alone":{}}
+{"line":175,"hop":0,"pass":2,"at":295.88,"status":"0","/work/docs/website-src/../website/llms-full.txt":[233,"1e2f642ffaea","# Nucs.JsonSettings - Complete Documenta"]}
+{"line":176,"hop":0,"pass":2,"at":296.55,"status":"0","$toc_num":"3"}
+{"line":173,"hop":1,"pass":3,"at":297.5,"ms":0.24,"command":"basename /work/docs/website-src/docs/dynamic-settings-bag.md","status":"0","out":[24,"4284f2c57414","dynamic-settings-bag.md\n"],"alone":{"ms":0.291}}
+{"line":173,"hop":0,"pass":3,"at":298.36,"status":"0","$md_file":"/work/docs/website-src/docs/dynamic-settings-bag.md"}
+{"line":43,"hop":1,"pass":14,"at":300.39,"ms":0.47,"command":"grep -m1 '^[ \\t]*# ' /work/docs/website-src/docs/dynamic-settings-bag.md","status":"0","out":[23,"f00f520d2c9b","# Dynamic Settings Bag\n"],"alone":{"ms":0.357}}
+{"line":43,"hop":2,"pass":14,"at":300.51,"ms":0.65,"command":"sed 's/^[ \\t]*# //'","status":"0","in":[23,"f00f520d2c9b","# Dynamic Settings Bag\n"],"out":[21,"1432a8ba5863","Dynamic Settings Bag\n"],"alone":{"ms":0.318}}
+{"line":43,"hop":3,"pass":14,"at":300.56,"ms":0.91,"command":"sed 's/[ \\t]*$//'","status":"0","in":[21,"1432a8ba5863","Dynamic Settings Bag\n"],"out":[21,"1432a8ba5863","Dynamic Settings Bag\n"],"alone":{"ms":0.339}}
+{"line":174,"hop":0,"pass":3,"at":302.31,"status":"0","$title":"Dynamic Settings Bag"}
+{"line":175,"hop":1,"pass":3,"at":303.24,"command":"echo '3. Dynamic Settings Bag'","status":"0","out":[24,"882abaa90f25","3. Dynamic Settings Bag\n"],"alone":{}}
+{"line":175,"hop":0,"pass":3,"at":303.78,"status":"0","/work/docs/website-src/../website/llms-full.txt":[257,"b2c890209a8d","# Nucs.JsonSettings - Complete Documenta"]}
+{"line":176,"hop":0,"pass":3,"at":304.49,"status":"0","$toc_num":"4"}
+{"line":173,"hop":1,"pass":4,"at":305.42,"ms":0.24,"command":"basename /work/docs/website-src/docs/encryption.md","status":"0","out":[14,"843013833cb4","encryption.md\n"],"alone":{"ms":0.279}}
+{"line":173,"hop":0,"pass":4,"at":306.26,"status":"0","$md_file":"/work/docs/website-src/docs/encryption.md"}
+{"line":43,"hop":2,"pass":15,"at":308.25,"ms":1.08,"command":"sed 's/^[ \\t]*# //'","status":"0","in":[13,"7e22c6966e66","# Encryption\n"],"out":[11,"d4236a019089","Encryption\n"],"alone":{"ms":0.334}}
+{"line":43,"hop":3,"pass":15,"at":308.27,"ms":1.42,"command":"sed 's/[ \\t]*$//'","status":"0","in":[11,"d4236a019089","Encryption\n"],"out":[11,"d4236a019089","Encryption\n"],"alone":{"ms":0.328}}
+{"line":43,"hop":1,"pass":15,"at":308.58,"ms":0.32,"command":"grep -m1 '^[ \\t]*# ' /work/docs/website-src/docs/encryption.md","status":"0","out":[13,"7e22c6966e66","# Encryption\n"],"alone":{"ms":0.344}}
+{"line":174,"hop":0,"pass":4,"at":310.32,"status":"0","$title":"Encryption"}
+{"line":175,"hop":1,"pass":4,"at":311.2,"command":"echo '4. Encryption'","status":"0","out":[14,"a3e6dbaf2960","4. Encryption\n"],"alone":{}}
+{"line":175,"hop":0,"pass":4,"at":311.72,"status":"0","/work/docs/website-src/../website/llms-full.txt":[271,"870882bbb5d7","# Nucs.JsonSettings - Complete Documenta"]}
+{"line":176,"hop":0,"pass":4,"at":312.43,"status":"0","$toc_num":"5"}
+{"line":173,"hop":1,"pass":5,"at":313.38,"ms":0.25,"command":"basename /work/docs/website-src/docs/intro.md","status":"0","out":[9,"380f59422246","intro.md\n"],"alone":{"ms":0.265}}
+{"line":173,"hop":0,"pass":5,"at":314.31,"status":"0","$md_file":"/work/docs/website-src/docs/intro.md"}
+{"line":43,"hop":1,"pass":16,"at":316.26,"ms":0.67,"command":"grep -m1 '^[ \\t]*# ' /work/docs/website-src/docs/intro.md","status":"0","out":[15,"c6afe9bf6019","# Introduction\n"],"alone":{"ms":0.358}}
+{"line":43,"hop":2,"pass":16,"at":316.39,"ms":0.87,"command":"sed 's/^[ \\t]*# //'","status":"0","in":[15,"c6afe9bf6019","# Introduction\n"],"out":[13,"3fa53fc0dab8","Introduction\n"],"alone":{"ms":0.335}}
+{"line":43,"hop":3,"pass":16,"at":316.53,"ms":1.05,"command":"sed 's/[ \\t]*$//'","status":"0","in":[13,"3fa53fc0dab8","Introduction\n"],"out":[13,"3fa53fc0dab8","Introduction\n"],"alone":{"ms":0.312}}
+{"line":174,"hop":0,"pass":5,"at":318.27,"status":"0","$title":"Introduction"}
+{"line":175,"hop":1,"pass":5,"at":319.14,"command":"echo '5. Introduction'","status":"0","out":[16,"3180e9f8b594","5. Introduction\n"],"alone":{}}
+{"line":175,"hop":0,"pass":5,"at":319.7,"status":"0","/work/docs/website-src/../website/llms-full.txt":[287,"7cce0ed70fad","# Nucs.JsonSettings - Complete Documenta"]}
+{"line":176,"hop":0,"pass":5,"at":320.43,"status":"0","$toc_num":"6"}
+{"line":173,"hop":1,"pass":6,"at":321.36,"ms":0.25,"command":"basename /work/docs/website-src/docs/modulation-api.md","status":"0","out":[18,"d5704f998f54","modulation-api.md\n"],"alone":{"ms":0.266}}
+{"line":173,"hop":0,"pass":6,"at":322.23,"status":"0","$md_file":"/work/docs/website-src/docs/modulation-api.md"}
+{"line":43,"hop":1,"pass":17,"at":324.28,"ms":0.51,"command":"grep -m1 '^[ \\t]*# ' /work/docs/website-src/docs/modulation-api.md","status":"0","out":[17,"de32734ba7aa","# Modulation API\n"],"alone":{"ms":0.36}}
+{"line":43,"hop":2,"pass":17,"at":324.37,"ms":0.77,"command":"sed 's/^[ \\t]*# //'","status":"0","in":[17,"de32734ba7aa","# Modulation API\n"],"out":[15,"f295f1dc95df","Modulation API\n"],"alone":{"ms":0.296}}
+{"line":43,"hop":3,"pass":17,"at":324.65,"ms":0.83,"command":"sed 's/[ \\t]*$//'","status":"0","in":[15,"f295f1dc95df","Modulation API\n"],"out":[15,"f295f1dc95df","Modulation API\n"],"alone":{"ms":0.295}}
+{"line":174,"hop":0,"pass":6,"at":326.16,"status":"0","$title":"Modulation API"}
+{"line":175,"hop":1,"pass":6,"at":327.02,"command":"echo '6. Modulation API'","status":"0","out":[18,"d85fd68888d1","6. Modulation API\n"],"alone":{}}
+{"line":175,"hop":0,"pass":6,"at":327.55,"status":"0","/work/docs/website-src/../website/llms-full.txt":[305,"21cb7ab6201f","# Nucs.JsonSettings - Complete Documenta"]}
+{"line":176,"hop":0,"pass":6,"at":328.25,"status":"0","$toc_num":"7"}
+{"line":173,"hop":1,"pass":7,"at":329.24,"ms":0.24,"command":"basename /work/docs/website-src/docs/notifications.md","status":"0","out":[17,"429d34cdf22a","notifications.md\n"],"alone":{"ms":0.282}}
+{"line":173,"hop":0,"pass":7,"at":330.02,"status":"0","$md_file":"/work/docs/website-src/docs/notifications.md"}
+{"line":43,"hop":1,"pass":18,"at":332.06,"ms":0.49,"command":"grep -m1 '^[ \\t]*# ' /work/docs/website-src/docs/notifications.md","status":"0","out":[31,"880e4f02b6db","# Notifications & Data Binding\n"],"alone":{"ms":0.373}}
+{"line":43,"hop":3,"pass":18,"at":332.14,"ms":1.1,"command":"sed 's/[ \\t]*$//'","status":"0","in":[29,"0308a36464ae","Notifications & Data Binding\n"],"out":[29,"0308a36464ae","Notifications & Data Binding\n"],"alone":{"ms":0.319}}
+{"line":43,"hop":2,"pass":18,"at":332.19,"ms":0.72,"command":"sed 's/^[ \\t]*# //'","status":"0","in":[31,"880e4f02b6db","# Notifications & Data Binding\n"],"out":[29,"0308a36464ae","Notifications & Data Binding\n"],"alone":{"ms":0.321}}
+{"line":174,"hop":0,"pass":7,"at":333.93,"status":"0","$title":"Notifications & Data Binding"}
+{"line":175,"hop":1,"pass":7,"at":334.81,"command":"echo '7. Notifications & Data Binding'","status":"0","out":[32,"b03421de5b8b","7. Notifications & Data Binding\n"],"alone":{}}
+{"line":175,"hop":0,"pass":7,"at":335.33,"status":"0","/work/docs/website-src/../website/llms-full.txt":[337,"c67bd15d4585","# Nucs.JsonSettings - Complete Documenta"]}
+{"line":176,"hop":0,"pass":7,"at":336.08,"status":"0","$toc_num":"8"}
+{"line":173,"hop":1,"pass":8,"at":337.05,"ms":0.25,"command":"basename /work/docs/website-src/docs/recovery.md","status":"0","out":[12,"8983b591b290","recovery.md\n"],"alone":{"ms":0.294}}
+{"line":173,"hop":0,"pass":8,"at":337.92,"status":"0","$md_file":"/work/docs/website-src/docs/recovery.md"}
+{"line":43,"hop":1,"pass":19,"at":339.88,"ms":0.53,"command":"grep -m1 '^[ \\t]*# ' /work/docs/website-src/docs/recovery.md","status":"0","out":[11,"bf8cecce4dfa","# Recovery\n"],"alone":{"ms":0.339}}
+{"line":43,"hop":2,"pass":19,"at":340.02,"ms":0.85,"command":"sed 's/^[ \\t]*# //'","status":"0","in":[11,"bf8cecce4dfa","# Recovery\n"],"out":[9,"2382fddcaed4","Recovery\n"],"alone":{"ms":0.305}}
+{"line":43,"hop":3,"pass":19,"at":340.23,"ms":1.01,"command":"sed 's/[ \\t]*$//'","status":"0","in":[9,"2382fddcaed4","Recovery\n"],"out":[9,"2382fddcaed4","Recovery\n"],"alone":{"ms":0.316}}
+{"line":174,"hop":0,"pass":8,"at":342.13,"status":"0","$title":"Recovery"}
+{"line":175,"hop":1,"pass":8,"at":343.12,"command":"echo '8. Recovery'","status":"0","out":[12,"b06cda5f4a08","8. Recovery\n"],"alone":{}}
+{"line":175,"hop":0,"pass":8,"at":343.66,"status":"0","/work/docs/website-src/../website/llms-full.txt":[349,"89d6acc737df","# Nucs.JsonSettings - Complete Documenta"]}
+{"line":176,"hop":0,"pass":8,"at":344.41,"status":"0","$toc_num":"9"}
+{"line":173,"hop":1,"pass":9,"at":345.5,"ms":0.26,"command":"basename /work/docs/website-src/docs/serialization-settings.md","status":"0","out":[26,"368155d79f5a","serialization-settings.md\n"],"alone":{"ms":0.294}}
+{"line":173,"hop":0,"pass":9,"at":346.39,"status":"0","$md_file":"/work/docs/website-src/docs/serialization-settings.md"}
+{"line":43,"hop":1,"pass":20,"at":348.15,"ms":0.54,"command":"grep -m1 '^[ \\t]*# ' /work/docs/website-src/docs/serialization-settings.md","status":"0","out":[34,"f7620dcf8e99","# Changing JsonSerializerSettings\n"],"alone":{"ms":0.36}}
+{"line":43,"hop":3,"pass":20,"at":348.46,"ms":1.04,"command":"sed 's/[ \\t]*$//'","status":"0","in":[32,"470c598396ec","Changing JsonSerializerSettings\n"],"out":[32,"470c598396ec","Changing JsonSerializerSettings\n"],"alone":{"ms":0.329}}
+{"line":43,"hop":2,"pass":20,"at":348.51,"ms":0.58,"command":"sed 's/^[ \\t]*# //'","status":"0","in":[34,"f7620dcf8e99","# Changing JsonSerializerSettings\n"],"out":[32,"470c598396ec","Changing JsonSerializerSettings\n"],"alone":{"ms":0.346}}
+{"line":174,"hop":0,"pass":9,"at":350.25,"status":"0","$title":"Changing JsonSerializerSettings"}
+{"line":175,"hop":1,"pass":9,"at":351.2,"command":"echo '9. Changing JsonSerializerSettings'","status":"0","out":[35,"a0de34451359","9. Changing JsonSerializerSettings\n"],"alone":{}}
+{"line":175,"hop":0,"pass":9,"at":351.79,"status":"0","/work/docs/website-src/../website/llms-full.txt":[384,"b4c7c848ea5d","# Nucs.JsonSettings - Complete Documenta"]}
+{"line":176,"hop":0,"pass":9,"at":352.61,"status":"0","$toc_num":"10"}
+{"line":173,"hop":1,"pass":10,"at":353.66,"ms":0.27,"command":"basename /work/docs/website-src/docs/the-basics.md","status":"0","out":[14,"619b77e2275d","the-basics.md\n"],"alone":{"ms":0.281}}
+{"line":173,"hop":0,"pass":10,"at":354.55,"status":"0","$md_file":"/work/docs/website-src/docs/the-basics.md"}
+{"line":43,"hop":2,"pass":21,"at":356.75,"ms":0.94,"command":"sed 's/^[ \\t]*# //'","status":"0","in":[13,"fb122960140e","# The Basics\n"],"out":[11,"2f4a105e94c1","The Basics\n"],"alone":{"ms":0.308}}
+{"line":43,"hop":1,"pass":21,"at":356.88,"ms":0.45,"command":"grep -m1 '^[ \\t]*# ' /work/docs/website-src/docs/the-basics.md","status":"0","out":[13,"fb122960140e","# The Basics\n"],"alone":{"ms":0.354}}
+{"line":43,"hop":3,"pass":21,"at":356.91,"ms":1.18,"command":"sed 's/[ \\t]*$//'","status":"0","in":[11,"2f4a105e94c1","The Basics\n"],"out":[11,"2f4a105e94c1","The Basics\n"],"alone":{"ms":0.301}}
+{"line":174,"hop":0,"pass":10,"at":358.87,"status":"0","$title":"The Basics"}
+{"line":175,"hop":1,"pass":10,"at":359.78,"command":"echo '10. The Basics'","status":"0","out":[15,"28b307955964","10. The Basics\n"],"alone":{}}
+{"line":175,"hop":0,"pass":10,"at":360.3,"status":"0","/work/docs/website-src/../website/llms-full.txt":[399,"b6544de54252","# Nucs.JsonSettings - Complete Documenta"]}
+{"line":176,"hop":0,"pass":10,"at":361.01,"status":"0","$toc_num":"11"}
+{"line":173,"hop":1,"pass":11,"at":362.04,"ms":0.3,"command":"basename /work/docs/website-src/docs/versioning.md","status":"0","out":[14,"324e39ecb1c8","versioning.md\n"],"alone":{"ms":0.27}}
+{"line":173,"hop":0,"pass":11,"at":362.89,"status":"0","$md_file":"/work/docs/website-src/docs/versioning.md"}
+{"line":43,"hop":3,"pass":22,"at":364.92,"ms":1.26,"command":"sed 's/[ \\t]*$//'","status":"0","in":[11,"b9af69c9623b","Versioning\n"],"out":[11,"b9af69c9623b","Versioning\n"],"alone":{"ms":0.309}}
+{"line":43,"hop":1,"pass":22,"at":365.08,"ms":0.4,"command":"grep -m1 '^[ \\t]*# ' /work/docs/website-src/docs/versioning.md","status":"0","out":[13,"6e64833b95ba","# Versioning\n"],"alone":{"ms":0.343}}
+{"line":43,"hop":2,"pass":22,"at":365.27,"ms":0.56,"command":"sed 's/^[ \\t]*# //'","status":"0","in":[13,"6e64833b95ba","# Versioning\n"],"out":[11,"b9af69c9623b","Versioning\n"],"alone":{"ms":0.334}}
+{"line":174,"hop":0,"pass":11,"at":367.0,"status":"0","$title":"Versioning"}
+{"line":175,"hop":1,"pass":11,"at":367.98,"command":"echo '11. Versioning'","status":"0","out":[15,"91dfa45dfc64","11. Versioning\n"],"alone":{}}
+{"line":175,"hop":0,"pass":11,"at":368.55,"status":"0","/work/docs/website-src/../website/llms-full.txt":[414,"1b5f032ea0dd","# Nucs.JsonSettings - Complete Documenta"]}
+{"line":176,"hop":0,"pass":11,"at":369.35,"status":"0","$toc_num":"12"}
+{"line":180,"hop":1,"pass":1,"at":370.24,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":181,"hop":1,"pass":1,"at":371.28,"command":"echo ---","status":"0","out":[4,"f52d711103d5","---\n"],"alone":{}}
+{"line":181,"hop":0,"pass":1,"at":371.84,"status":"0","/work/docs/website-src/../website/llms-full.txt":[419,"f477fab6ac61","# Nucs.JsonSettings - Complete Documenta"]}
+{"line":185,"hop":1,"pass":1,"at":373.2,"ms":0.26,"command":"basename /work/docs/website-src/docs/autosave.md","status":"0","out":[12,"9d30bbc9d685","autosave.md\n"],"alone":{"ms":0.271}}
+{"line":185,"hop":0,"pass":1,"at":374.08,"status":"0","$md_file":"/work/docs/website-src/docs/autosave.md"}
+{"line":186,"hop":1,"pass":1,"at":375.25,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":187,"hop":1,"pass":1,"at":376.22,"ms":0.47,"command":"awk '\n                    BEGIN { in_frontmatter=0 }\n                    /^---$/ {\n                        if (NR==1) { ","status":"0","out":[10062,"094cec9a9a30","# Autosave\n\nAutosave persists your setti"],"alone":{"ms":0.446}}
+{"line":195,"hop":0,"pass":1,"at":377.3,"status":"0","/work/docs/website-src/../website/llms-full.txt":[10482,"1ad10503f9c0","# Nucs.JsonSettings - Complete Documenta"]}
+{"line":196,"hop":1,"pass":1,"at":378.55,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":197,"hop":1,"pass":1,"at":379.47,"command":"echo ---","status":"0","out":[4,"f52d711103d5","---\n"],"alone":{}}
+{"line":197,"hop":0,"pass":1,"at":380.0,"status":"0","/work/docs/website-src/../website/llms-full.txt":[10487,"17f25a395441","# Nucs.JsonSettings - Complete Documenta"]}
+{"line":185,"hop":1,"pass":2,"at":381.3,"ms":0.24,"command":"basename /work/docs/website-src/docs/converters.md","status":"0","out":[14,"29137893407a","converters.md\n"],"alone":{"ms":0.268}}
+{"line":185,"hop":0,"pass":2,"at":382.24,"status":"0","$md_file":"/work/docs/website-src/docs/converters.md"}
+{"line":186,"hop":1,"pass":2,"at":383.15,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":187,"hop":1,"pass":2,"at":384.22,"ms":0.37,"command":"awk '\n                    BEGIN { in_frontmatter=0 }\n                    /^---$/ {\n                        if (NR==1) { ","status":"0","out":[1371,"367ba970cade","# Converters\n\nDefining converters (or ch"],"alone":{"ms":0.403}}
+{"line":195,"hop":0,"pass":2,"at":385.1,"status":"0","/work/docs/website-src/../website/llms-full.txt":[11859,"16840ada906f","# Nucs.JsonSettings - Complete Documenta"]}
+{"line":196,"hop":1,"pass":2,"at":386.28,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":197,"hop":1,"pass":2,"at":387.38,"command":"echo ---","status":"0","out":[4,"f52d711103d5","---\n"],"alone":{}}
+{"line":197,"hop":0,"pass":2,"at":387.92,"status":"0","/work/docs/website-src/../website/llms-full.txt":[11864,"8a1c302546b1","# Nucs.JsonSettings - Complete Documenta"]}
+{"line":185,"hop":1,"pass":3,"at":389.24,"ms":0.24,"command":"basename /work/docs/website-src/docs/dynamic-settings-bag.md","status":"0","out":[24,"4284f2c57414","dynamic-settings-bag.md\n"],"alone":{"ms":0.268}}
+{"line":185,"hop":0,"pass":3,"at":390.1,"status":"0","$md_file":"/work/docs/website-src/docs/dynamic-settings-bag.md"}
+{"line":186,"hop":1,"pass":3,"at":391.02,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":187,"hop":1,"pass":3,"at":392.13,"ms":0.4,"command":"awk '\n                    BEGIN { in_frontmatter=0 }\n                    /^---$/ {\n                        if (NR==1) { ","status":"0","out":[2735,"74193df4ed62","# Dynamic Settings Bag\n\n`SettingsBag` in"],"alone":{"ms":0.4}}
+{"line":195,"hop":0,"pass":3,"at":393.08,"status":"0","/work/docs/website-src/../website/llms-full.txt":[14600,"84283a49ea73","# Nucs.JsonSettings - Complete Documenta"]}
+{"line":196,"hop":1,"pass":3,"at":394.35,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":197,"hop":1,"pass":3,"at":395.43,"command":"echo ---","status":"0","out":[4,"f52d711103d5","---\n"],"alone":{}}
+{"line":197,"hop":0,"pass":3,"at":396.13,"status":"0","/work/docs/website-src/../website/llms-full.txt":[14605,"9a6048f84c2d","# Nucs.JsonSettings - Complete Documenta"]}
+{"line":185,"hop":1,"pass":4,"at":397.54,"ms":0.26,"command":"basename /work/docs/website-src/docs/encryption.md","status":"0","out":[14,"843013833cb4","encryption.md\n"],"alone":{"ms":0.276}}
+{"line":185,"hop":0,"pass":4,"at":398.43,"status":"0","$md_file":"/work/docs/website-src/docs/encryption.md"}
+{"line":186,"hop":1,"pass":4,"at":399.32,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":187,"hop":1,"pass":4,"at":400.43,"ms":0.39,"command":"awk '\n                    BEGIN { in_frontmatter=0 }\n                    /^---$/ {\n                        if (NR==1) { ","status":"0","out":[6347,"781a117d34de","# Encryption\n\nEncryption is applied as a"],"alone":{"ms":0.417}}
+{"line":195,"hop":0,"pass":4,"at":401.37,"status":"0","/work/docs/website-src/../website/llms-full.txt":[20953,"42996fc9abcd","# Nucs.JsonSettings - Complete Documenta"]}
+{"line":196,"hop":1,"pass":4,"at":402.61,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":197,"hop":1,"pass":4,"at":403.67,"command":"echo ---","status":"0","out":[4,"f52d711103d5","---\n"],"alone":{}}
+{"line":197,"hop":0,"pass":4,"at":404.34,"status":"0","/work/docs/website-src/../website/llms-full.txt":[20958,"79d0edc30f0a","# Nucs.JsonSettings - Complete Documenta"]}
+{"line":185,"hop":1,"pass":5,"at":405.73,"ms":0.26,"command":"basename /work/docs/website-src/docs/intro.md","status":"0","out":[9,"380f59422246","intro.md\n"],"alone":{"ms":0.27}}
+{"line":185,"hop":0,"pass":5,"at":407.47,"status":"0","$md_file":"/work/docs/website-src/docs/intro.md"}
+{"line":186,"hop":1,"pass":5,"at":408.37,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":187,"hop":1,"pass":5,"at":409.47,"ms":0.35,"command":"awk '\n                    BEGIN { in_frontmatter=0 }\n                    /^---$/ {\n                        if (NR==1) { ","status":"0","out":[3992,"7ef3b9d9740a","# Introduction\n\n**Nucs.JsonSettings** si"],"alone":{"ms":0.421}}
+{"line":195,"hop":0,"pass":5,"at":410.5,"status":"0","/work/docs/website-src/../website/llms-full.txt":[24951,"4f0f0c177aef","# Nucs.JsonSettings - Complete Documenta"]}
+{"line":196,"hop":1,"pass":5,"at":411.71,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":197,"hop":1,"pass":5,"at":412.79,"command":"echo ---","status":"0","out":[4,"f52d711103d5","---\n"],"alone":{}}
+{"line":197,"hop":0,"pass":5,"at":413.32,"status":"0","/work/docs/website-src/../website/llms-full.txt":[24956,"f5a321c41780","# Nucs.JsonSettings - Complete Documenta"]}
+{"line":185,"hop":1,"pass":6,"at":414.76,"ms":0.27,"command":"basename /work/docs/website-src/docs/modulation-api.md","status":"0","out":[18,"d5704f998f54","modulation-api.md\n"],"alone":{"ms":0.265}}
+{"line":185,"hop":0,"pass":6,"at":415.72,"status":"0","$md_file":"/work/docs/website-src/docs/modulation-api.md"}
+{"line":186,"hop":1,"pass":6,"at":416.65,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":187,"hop":1,"pass":6,"at":417.71,"ms":0.4,"command":"awk '\n                    BEGIN { in_frontmatter=0 }\n                    /^---$/ {\n                        if (NR==1) { ","status":"0","out":[5866,"2b38a1fe76d3","# Modulation API\n\nEvery optional behavio"],"alone":{"ms":0.392}}
+{"line":195,"hop":0,"pass":6,"at":418.67,"status":"0","/work/docs/website-src/../website/llms-full.txt":[30823,"9c5b233a229b","# Nucs.JsonSettings - Complete Documenta"]}
+{"line":196,"hop":1,"pass":6,"at":419.91,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":197,"hop":1,"pass":6,"at":420.95,"command":"echo ---","status":"0","out":[4,"f52d711103d5","---\n"],"alone":{}}
+{"line":197,"hop":0,"pass":6,"at":421.54,"status":"0","/work/docs/website-src/../website/llms-full.txt":[30828,"ad2081590330","# Nucs.JsonSettings - Complete Documenta"]}
+{"line":185,"hop":1,"pass":7,"at":422.97,"ms":0.28,"command":"basename /work/docs/website-src/docs/notifications.md","status":"0","out":[17,"429d34cdf22a","notifications.md\n"],"alone":{"ms":0.252}}
+{"line":185,"hop":0,"pass":7,"at":423.9,"status":"0","$md_file":"/work/docs/website-src/docs/notifications.md"}
+{"line":186,"hop":1,"pass":7,"at":424.85,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":187,"hop":1,"pass":7,"at":425.91,"ms":0.89,"command":"awk '\n                    BEGIN { in_frontmatter=0 }\n                    /^---$/ {\n                        if (NR==1) { ","status":"0","out":[37747,"1a7f5a36b93c","# Notifications & Data Binding\n\nTurn a s"],"alone":{"ms":0.536}}
+{"line":195,"hop":0,"pass":7,"at":427.38,"status":"0","/work/docs/website-src/../website/llms-full.txt":[68576,"550b1fae72ea","# Nucs.JsonSettings - Complete Documenta"]}
+{"line":196,"hop":1,"pass":7,"at":428.72,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":197,"hop":1,"pass":7,"at":429.71,"command":"echo ---","status":"0","out":[4,"f52d711103d5","---\n"],"alone":{}}
+{"line":197,"hop":0,"pass":7,"at":430.25,"status":"0","/work/docs/website-src/../website/llms-full.txt":[68581,"39604f066bce","# Nucs.JsonSettings - Complete Documenta"]}
+{"line":185,"hop":1,"pass":8,"at":431.7,"ms":0.26,"command":"basename /work/docs/website-src/docs/recovery.md","status":"0","out":[12,"8983b591b290","recovery.md\n"],"alone":{"ms":0.283}}
+{"line":185,"hop":0,"pass":8,"at":432.65,"status":"0","$md_file":"/work/docs/website-src/docs/recovery.md"}
+{"line":186,"hop":1,"pass":8,"at":433.65,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":187,"hop":1,"pass":8,"at":434.78,"ms":0.43,"command":"awk '\n                    BEGIN { in_frontmatter=0 }\n                    /^---$/ {\n                        if (NR==1) { ","status":"0","out":[2750,"dc775d7b95d9","# Recovery\n\nThe `RecoveryModule` provide"],"alone":{"ms":0.408}}
+{"line":195,"hop":0,"pass":8,"at":435.83,"status":"0","/work/docs/website-src/../website/llms-full.txt":[71332,"8f5eb853967b","# Nucs.JsonSettings - Complete Documenta"]}
+{"line":196,"hop":1,"pass":8,"at":437.16,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":197,"hop":1,"pass":8,"at":438.18,"command":"echo ---","status":"0","out":[4,"f52d711103d5","---\n"],"alone":{}}
+{"line":197,"hop":0,"pass":8,"at":438.79,"status":"0","/work/docs/website-src/../website/llms-full.txt":[71337,"c888889ff6df","# Nucs.JsonSettings - Complete Documenta"]}
+{"line":185,"hop":1,"pass":9,"at":440.24,"ms":0.28,"command":"basename /work/docs/website-src/docs/serialization-settings.md","status":"0","out":[26,"368155d79f5a","serialization-settings.md\n"],"alone":{"ms":0.284}}
+{"line":185,"hop":0,"pass":9,"at":441.11,"status":"0","$md_file":"/work/docs/website-src/docs/serialization-settings.md"}
+{"line":186,"hop":1,"pass":9,"at":442.1,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":187,"hop":1,"pass":9,"at":443.15,"ms":0.37,"command":"awk '\n                    BEGIN { in_frontmatter=0 }\n                    /^---$/ {\n                        if (NR==1) { ","status":"0","out":[3683,"af5dd09101d0","# Changing JsonSerializerSettings\n\nThe d"],"alone":{"ms":0.403}}
+{"line":195,"hop":0,"pass":9,"at":444.08,"status":"0","/work/docs/website-src/../website/llms-full.txt":[75021,"e7274cbae459","# Nucs.JsonSettings - Complete Documenta"]}
+{"line":196,"hop":1,"pass":9,"at":445.29,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":197,"hop":1,"pass":9,"at":446.29,"command":"echo ---","status":"0","out":[4,"f52d711103d5","---\n"],"alone":{}}
+{"line":197,"hop":0,"pass":9,"at":446.82,"status":"0","/work/docs/website-src/../website/llms-full.txt":[75026,"866f8a8e2ee5","# Nucs.JsonSettings - Complete Documenta"]}
+{"line":185,"hop":1,"pass":10,"at":448.35,"ms":0.26,"command":"basename /work/docs/website-src/docs/the-basics.md","status":"0","out":[14,"619b77e2275d","the-basics.md\n"],"alone":{"ms":0.251}}
+{"line":185,"hop":0,"pass":10,"at":449.26,"status":"0","$md_file":"/work/docs/website-src/docs/the-basics.md"}
+{"line":186,"hop":1,"pass":10,"at":450.16,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":187,"hop":1,"pass":10,"at":451.2,"ms":0.41,"command":"awk '\n                    BEGIN { in_frontmatter=0 }\n                    /^---$/ {\n                        if (NR==1) { ","status":"0","out":[5750,"7b05d22b8a9d","# The Basics\n\n`JsonSettings` is the base"],"alone":{"ms":0.401}}
+{"line":195,"hop":0,"pass":10,"at":452.33,"status":"0","/work/docs/website-src/../website/llms-full.txt":[80777,"f66efe6f023a","# Nucs.JsonSettings - Complete Documenta"]}
+{"line":196,"hop":1,"pass":10,"at":453.62,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":197,"hop":1,"pass":10,"at":454.74,"command":"echo ---","status":"0","out":[4,"f52d711103d5","---\n"],"alone":{}}
+{"line":197,"hop":0,"pass":10,"at":455.29,"status":"0","/work/docs/website-src/../website/llms-full.txt":[80782,"03bb65f8cf50","# Nucs.JsonSettings - Complete Documenta"]}
+{"line":185,"hop":1,"pass":11,"at":456.7,"ms":0.25,"command":"basename /work/docs/website-src/docs/versioning.md","status":"0","out":[14,"324e39ecb1c8","versioning.md\n"],"alone":{"ms":0.257}}
+{"line":185,"hop":0,"pass":11,"at":457.54,"status":"0","$md_file":"/work/docs/website-src/docs/versioning.md"}
+{"line":186,"hop":1,"pass":11,"at":458.41,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":187,"hop":1,"pass":11,"at":459.42,"ms":0.35,"command":"awk '\n                    BEGIN { in_frontmatter=0 }\n                    /^---$/ {\n                        if (NR==1) { ","status":"0","out":[3816,"d25272d2860d","# Versioning\n\n`VersioningModule<T>` give"],"alone":{"ms":0.41}}
+{"line":195,"hop":0,"pass":11,"at":460.3,"status":"0","/work/docs/website-src/../website/llms-full.txt":[84599,"30db1f5901dd","# Nucs.JsonSettings - Complete Documenta"]}
+{"line":196,"hop":1,"pass":11,"at":461.55,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":197,"hop":1,"pass":11,"at":462.55,"command":"echo ---","status":"0","out":[4,"f52d711103d5","---\n"],"alone":{}}
+{"line":197,"hop":0,"pass":11,"at":463.04,"status":"0","/work/docs/website-src/../website/llms-full.txt":[84604,"bef23f502a39","# Nucs.JsonSettings - Complete Documenta"]}
+{"line":202,"hop":1,"pass":1,"at":464.21,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":203,"hop":1,"pass":1,"at":465.17,"command":"echo '*Auto-generated from Nucs.JsonSettings documentation source files*'","status":"0","out":[67,"8348158b4136","*Auto-generated from Nucs.JsonSettings d"],"alone":{}}
+{"line":203,"hop":0,"pass":1,"at":465.68,"status":"0","/work/docs/website-src/../website/llms-full.txt":[84672,"6f19bd76c025","# Nucs.JsonSettings - Complete Documenta"]}
+{"line":205,"hop":2,"pass":1,"at":467.0,"ms":0.29,"command":"wc -l","status":"0","out":[5,"4412dc0cc63c","1724\n"],"alone":{"ms":0.295}}
+{"line":205,"hop":1,"pass":1,"at":468.26,"command":"echo 'Generated: /work/docs/website-src/../website/llms-full.txt (1724 lines)'","status":"0","out":[72,"a1be272c4bef","Generated: /work/docs/website-src/../web"],"alone":{}}
+{"line":214,"hop":1,"pass":1,"at":469.33,"ms":0.24,"command":"cat","status":"0","out":[623,"ae534bebab68","# Nucs.JsonSettings Documentation - robo"],"alone":{"ms":0.285}}
+{"line":250,"hop":0,"pass":1,"at":470.06,"status":"0","/work/docs/website-src/../website/robots.txt":[623,"ae534bebab68","# Nucs.JsonSettings Documentation - robo"]}
+{"line":252,"hop":1,"pass":1,"at":471.18,"command":"echo 'Generated: /work/docs/website-src/../website/robots.txt'","status":"0","out":[56,"bdd7a50f0599","Generated: /work/docs/website-src/../web"],"alone":{}}
+{"line":265,"hop":1,"pass":1,"at":472.11,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":266,"hop":1,"pass":1,"at":473.01,"command":"echo 'AI-friendly documentation generation complete!'","status":"0","out":[47,"0175af78f613","AI-friendly documentation generation com"],"alone":{}}

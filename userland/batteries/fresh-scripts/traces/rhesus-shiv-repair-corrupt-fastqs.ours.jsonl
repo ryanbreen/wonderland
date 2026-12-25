@@ -1,0 +1,344 @@
+{"line":43,"hop":1,"pass":1,"at":0.0,"ms":0.35,"command":"basename LIB07","status":"0","out":[6,"b56c81e1758f","LIB07\n"],"alone":{"ms":0.276}}
+{"line":45,"hop":0,"pass":1,"at":1.91,"status":"0","$LIB_DIR":"LIB07","$LIB_NAME":"LIB07","$BACKUP_DIR":"LIB07/REPAIR_BACKUP","$TMPDIR_REPAIR":"LIB07/repair_tmp"}
+{"line":47,"hop":1,"pass":1,"at":3.09,"command":"echo ============================================================","status":"0","out":[61,"4811a0587ac3","========================================"],"alone":{}}
+{"line":48,"hop":1,"pass":1,"at":4.55,"command":"echo ' FASTQ Repair: LIB07'","status":"0","out":[21,"d05601b54888"," FASTQ Repair: LIB07\n"],"alone":{}}
+{"line":49,"hop":2,"pass":1,"at":6.83,"ms":0.66,"command":"date","status":"0","out":[29,"b90b4c693209","Wed Dec 23 22:00:00 UTC 2026\n"],"alone":{"ms":0.651}}
+{"line":49,"hop":1,"pass":1,"at":8.86,"command":"echo ' Wed Dec 23 22:00:00 UTC 2026'","status":"0","out":[30,"90702fed3959"," Wed Dec 23 22:00:00 UTC 2026\n"],"alone":{}}
+{"line":50,"hop":1,"pass":1,"at":10.51,"command":"echo ============================================================","status":"0","out":[61,"4811a0587ac3","========================================"],"alone":{}}
+{"line":51,"hop":1,"pass":1,"at":12.1,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":59,"hop":1,"pass":1,"at":13.65,"ms":0.63,"command":"mkdir -p LIB07/REPAIR_BACKUP","status":"0","alone":{"ms":0.357}}
+{"line":59,"hop":0,"pass":1,"at":15.59,"status":"0","LIB07/REPAIR_BACKUP":[10,"2ebea98ca54e","(a folder)"]}
+{"line":60,"hop":1,"pass":1,"at":17.16,"ms":0.48,"command":"mkdir -p LIB07/repair_tmp","status":"0","alone":{"ms":0.309}}
+{"line":60,"hop":0,"pass":1,"at":18.88,"status":"0","LIB07/repair_tmp":[10,"2ebea98ca54e","(a folder)"]}
+{"line":63,"hop":1,"pass":1,"at":21.64,"ms":0.57,"command":"ls LIB07/LIB07_S1_L001_I1_001.fastq.gz LIB07/LIB07_S1_L001_I2_001.fastq.gz LIB07/LIB07_S1_L001_R1_001.fastq.gz LIB07/LIB","status":"0","out":[144,"a6cd93f0625b","LIB07/LIB07_S1_L001_I1_001.fastq.gz\nLIB0"],"alone":{"ms":0.38}}
+{"line":63,"hop":2,"pass":1,"at":21.66,"ms":1.52,"command":"sort","status":"0","in":[144,"a6cd93f0625b","LIB07/LIB07_S1_L001_I1_001.fastq.gz\nLIB0"],"out":[144,"a6cd93f0625b","LIB07/LIB07_S1_L001_I1_001.fastq.gz\nLIB0"],"alone":{"ms":0.398}}
+{"line":63,"hop":0,"pass":1,"at":24.78,"status":"0","$FASTQS":"LIB07/LIB07_S1_L001_I1_001.fastq.gz LIB07/LIB07_S1_L001_I2_001.fastq.gz LIB07/LIB07_S1_L001_R1_001.fastq.gz LIB07/LIB07_"}
+{"line":70,"hop":1,"pass":1,"at":26.5,"command":"echo 'Found 4 FASTQ files'","status":"0","out":[20,"27018a13703d","Found 4 FASTQ files\n"],"alone":{}}
+{"line":71,"hop":1,"pass":1,"at":28.23,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":76,"hop":1,"pass":1,"at":30.45,"command":"echo '--- Step 1: Backing up originals ---'","status":"0","out":[37,"3c897a33d4bd","--- Step 1: Backing up originals ---\n"],"alone":{}}
+{"line":77,"hop":0,"pass":1,"at":31.89,"status":"0","$FQ":"LIB07/LIB07_S1_L001_I1_001.fastq.gz"}
+{"line":78,"hop":1,"pass":1,"at":33.74,"ms":0.63,"command":"basename LIB07/LIB07_S1_L001_I1_001.fastq.gz","status":"0","out":[30,"ac0d0cae9c5a","LIB07_S1_L001_I1_001.fastq.gz\n"],"alone":{"ms":0.306}}
+{"line":78,"hop":0,"pass":1,"at":35.69,"status":"0","$FNAME":"LIB07_S1_L001_I1_001.fastq.gz"}
+{"line":80,"hop":1,"pass":1,"at":37.23,"command":"echo '  Backing up: LIB07_S1_L001_I1_001.fastq.gz'","status":"0","out":[44,"ce379be778fd","  Backing up: LIB07_S1_L001_I1_001.fastq"],"alone":{}}
+{"line":81,"hop":1,"pass":1,"at":39.46,"ms":0.52,"command":"cp LIB07/LIB07_S1_L001_I1_001.fastq.gz LIB07/REPAIR_BACKUP/LIB07_S1_L001_I1_001.fastq.gz","status":"0","alone":{"ms":0.517}}
+{"line":81,"hop":0,"pass":1,"at":41.07,"status":"0","LIB07/REPAIR_BACKUP/LIB07_S1_L001_I1_001.fastq.gz":[10829,"639e445736ce","\u001f\\x8b\b\u0000\u0000\u0000\u0000\u0000\u0000\\xff\\x95\\x9d\\xbf\\x92\\xe48\\xa"]}
+{"line":77,"hop":0,"pass":2,"at":42.57,"status":"0","$FQ":"LIB07/LIB07_S1_L001_I2_001.fastq.gz"}
+{"line":78,"hop":1,"pass":2,"at":43.98,"ms":0.3,"command":"basename LIB07/LIB07_S1_L001_I2_001.fastq.gz","status":"0","out":[30,"8fcaa3da47a1","LIB07_S1_L001_I2_001.fastq.gz\n"],"alone":{"ms":0.286}}
+{"line":78,"hop":0,"pass":2,"at":45.31,"status":"0","$FNAME":"LIB07_S1_L001_I2_001.fastq.gz"}
+{"line":80,"hop":1,"pass":2,"at":47.01,"command":"echo '  Backing up: LIB07_S1_L001_I2_001.fastq.gz'","status":"0","out":[44,"be8e2fdf6c26","  Backing up: LIB07_S1_L001_I2_001.fastq"],"alone":{}}
+{"line":81,"hop":1,"pass":2,"at":48.68,"ms":0.53,"command":"cp LIB07/LIB07_S1_L001_I2_001.fastq.gz LIB07/REPAIR_BACKUP/LIB07_S1_L001_I2_001.fastq.gz","status":"0","alone":{"ms":0.506}}
+{"line":81,"hop":0,"pass":2,"at":50.09,"status":"0","LIB07/REPAIR_BACKUP/LIB07_S1_L001_I2_001.fastq.gz":[10623,"dd75dbc6a61f","\u001f\\x8b\b\u0000\u0000\u0000\u0000\u0000\u0000\\xff\\x8d\\x9d\\xbd\\x92츮\\xa5\\xf"]}
+{"line":77,"hop":0,"pass":3,"at":51.52,"status":"0","$FQ":"LIB07/LIB07_S1_L001_R1_001.fastq.gz"}
+{"line":78,"hop":1,"pass":3,"at":53.21,"ms":0.42,"command":"basename LIB07/LIB07_S1_L001_R1_001.fastq.gz","status":"0","out":[30,"2e2b1063d08c","LIB07_S1_L001_R1_001.fastq.gz\n"],"alone":{"ms":0.385}}
+{"line":78,"hop":0,"pass":3,"at":55.52,"status":"0","$FNAME":"LIB07_S1_L001_R1_001.fastq.gz"}
+{"line":80,"hop":1,"pass":3,"at":56.94,"command":"echo '  Backing up: LIB07_S1_L001_R1_001.fastq.gz'","status":"0","out":[44,"b642879c305b","  Backing up: LIB07_S1_L001_R1_001.fastq"],"alone":{}}
+{"line":81,"hop":1,"pass":3,"at":58.23,"ms":0.51,"command":"cp LIB07/LIB07_S1_L001_R1_001.fastq.gz LIB07/REPAIR_BACKUP/LIB07_S1_L001_R1_001.fastq.gz","status":"0","alone":{"ms":0.532}}
+{"line":81,"hop":0,"pass":3,"at":60.01,"status":"0","LIB07/REPAIR_BACKUP/LIB07_S1_L001_R1_001.fastq.gz":[18660,"4b26ab54530c","\u001f\\x8b\b\u0000\u0000\u0000\u0000\u0000\u0000\\xff\\x9d\\x9d˒#\\xbbΝ\\xe7\\xe7)"]}
+{"line":77,"hop":0,"pass":4,"at":61.11,"status":"0","$FQ":"LIB07/LIB07_S1_L001_R2_001.fastq.gz"}
+{"line":78,"hop":1,"pass":4,"at":63.39,"ms":0.57,"command":"basename LIB07/LIB07_S1_L001_R2_001.fastq.gz","status":"0","out":[30,"a1d4a61b8aef","LIB07_S1_L001_R2_001.fastq.gz\n"],"alone":{"ms":0.31}}
+{"line":78,"hop":0,"pass":4,"at":65.37,"status":"0","$FNAME":"LIB07_S1_L001_R2_001.fastq.gz"}
+{"line":80,"hop":1,"pass":4,"at":66.68,"command":"echo '  Backing up: LIB07_S1_L001_R2_001.fastq.gz'","status":"0","out":[44,"4a12a4b4d23d","  Backing up: LIB07_S1_L001_R2_001.fastq"],"alone":{}}
+{"line":81,"hop":1,"pass":4,"at":68.38,"ms":0.52,"command":"cp LIB07/LIB07_S1_L001_R2_001.fastq.gz LIB07/REPAIR_BACKUP/LIB07_S1_L001_R2_001.fastq.gz","status":"0","alone":{"ms":0.414}}
+{"line":81,"hop":0,"pass":4,"at":70.45,"status":"0","LIB07/REPAIR_BACKUP/LIB07_S1_L001_R2_001.fastq.gz":[38774,"9e45702d2427","\u001f\\x8b\b\u0000\u0000\u0000\u0000\u0000\u0000\\xff\\xa4\\xbd˒+\\xbd\\xce\u001c:\\xdf"]}
+{"line":86,"hop":1,"pass":1,"at":72.8,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":91,"hop":1,"pass":1,"at":74.48,"command":"echo '--- Step 2: Decompress and clean each file ---'","status":"0","out":[47,"e4b17acb8b37","--- Step 2: Decompress and clean each fi"],"alone":{}}
+{"line":92,"hop":1,"pass":1,"at":76.19,"command":"echo '(This will take a while for large files)'","status":"0","out":[41,"19b3ce70b66b","(This will take a while for large files)"],"alone":{}}
+{"line":93,"hop":1,"pass":1,"at":77.96,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":99,"hop":0,"pass":1,"at":79.35,"status":"0","$FQ":"LIB07/LIB07_S1_L001_I1_001.fastq.gz"}
+{"line":100,"hop":1,"pass":1,"at":81.33,"ms":0.59,"command":"basename LIB07/LIB07_S1_L001_I1_001.fastq.gz","status":"0","out":[30,"ac0d0cae9c5a","LIB07_S1_L001_I1_001.fastq.gz\n"],"alone":{"ms":0.366}}
+{"line":100,"hop":0,"pass":1,"at":83.36,"status":"0","$FNAME":"LIB07_S1_L001_I1_001.fastq.gz"}
+{"line":101,"hop":1,"pass":1,"at":85.87,"command":"echo LIB07_S1_L001_I1_001.fastq.gz","status":"0","out":[30,"ac0d0cae9c5a","LIB07_S1_L001_I1_001.fastq.gz\n"],"alone":{}}
+{"line":101,"hop":2,"pass":1,"at":85.97,"ms":0.61,"command":"grep -oP '(R[12]|I[12])(?=_001)'","status":"0","in":[30,"ac0d0cae9c5a","LIB07_S1_L001_I1_001.fastq.gz\n"],"out":[3,"eaad9db13bf8","I1\n"],"alone":{"ms":0.427}}
+{"line":101,"hop":0,"pass":1,"at":88.39,"status":"0","$READ_TYPE":"I1"}
+{"line":103,"hop":0,"pass":1,"at":89.47,"status":"0","$CLEAN_FILE":"LIB07/repair_tmp/LIB07_S1_L001_I1_001.fastq"}
+{"line":105,"hop":1,"pass":1,"at":90.92,"command":"echo '  Processing LIB07_S1_L001_I1_001.fastq.gz (I1)...'","status":"0","out":[51,"e0375dc47b61","  Processing LIB07_S1_L001_I1_001.fastq."],"alone":{}}
+{"line":108,"hop":1,"pass":1,"at":92.47,"ms":0.54,"command":"gzip -t LIB07/LIB07_S1_L001_I1_001.fastq.gz","status":"0","alone":{"ms":0.394}}
+{"line":110,"hop":1,"pass":1,"at":94.34,"command":"echo '    Gzip: intact'","status":"0","out":[17,"10834aaa98e2","    Gzip: intact\n"],"alone":{}}
+{"line":112,"hop":1,"pass":1,"at":96.07,"ms":0.59,"command":"zcat LIB07/LIB07_S1_L001_I1_001.fastq.gz","status":"0","out":[57710,"429d418d5d74","@A01:77:HXYZ:1:1101:1000:2000 1:N:0:ACGT"],"alone":{"ms":0.484}}
+{"line":112,"hop":0,"pass":1,"at":97.64,"status":"0","LIB07/repair_tmp/LIB07_S1_L001_I1_001.fastq":[57710,"429d418d5d74","@A01:77:HXYZ:1:1101:1000:2000 1:N:0:ACGT"]}
+{"line":121,"hop":1,"pass":1,"at":99.57,"ms":0.31,"command":"wc -l","status":"0","out":[5,"021947aff7b3","3250\n"],"alone":{"ms":0.314}}
+{"line":121,"hop":0,"pass":1,"at":101.25,"status":"0","$RAW_LINES":"3250"}
+{"line":122,"hop":0,"pass":1,"at":102.31,"status":"0","$REMAINDER":"2"}
+{"line":125,"hop":1,"pass":1,"at":103.56,"command":"echo '    Raw lines: 3250 (2 trailing lines — incomplete record)'","status":"0","out":[61,"e219a6eaefb1","    Raw lines: 3250 (2 trailing lines — "],"alone":{}}
+{"line":128,"hop":1,"pass":1,"at":105.44,"ms":0.6,"command":"head -n 3248 LIB07/repair_tmp/LIB07_S1_L001_I1_001.fastq","status":"0","out":[57652,"140f225d9b7b","@A01:77:HXYZ:1:1101:1000:2000 1:N:0:ACGT"],"alone":{"ms":0.48}}
+{"line":128,"hop":0,"pass":1,"at":107.16,"status":"0","$TRIM_LINES":"3248","LIB07/repair_tmp/LIB07_S1_L001_I1_001.fastq.trimmed":[57652,"140f225d9b7b","@A01:77:HXYZ:1:1101:1000:2000 1:N:0:ACGT"]}
+{"line":129,"hop":1,"pass":1,"at":109.27,"ms":0.53,"command":"mv LIB07/repair_tmp/LIB07_S1_L001_I1_001.fastq.trimmed LIB07/repair_tmp/LIB07_S1_L001_I1_001.fastq","status":"0","alone":{"ms":0.38}}
+{"line":129,"hop":0,"pass":1,"at":110.9,"status":"0","LIB07/repair_tmp/LIB07_S1_L001_I1_001.fastq.trimmed":[6,"552e423045fc","(none)"],"LIB07/repair_tmp/LIB07_S1_L001_I1_001.fastq":[57652,"140f225d9b7b","@A01:77:HXYZ:1:1101:1000:2000 1:N:0:ACGT"]}
+{"line":131,"hop":1,"pass":1,"at":113.18,"command":"echo '    Trimmed to: 3248 lines'","status":"0","out":[27,"b4ef4055e14a","    Trimmed to: 3248 lines\n"],"alone":{}}
+{"line":138,"hop":0,"pass":1,"at":114.42,"status":"0","$GZ_STATUS":"intact","$FINAL_LINES":"3248","$READS":"812"}
+{"line":139,"hop":1,"pass":1,"at":115.78,"command":"echo '    Reads: 812'","status":"0","out":[15,"5dc0468ba66f","    Reads: 812\n"],"alone":{}}
+{"line":143,"hop":0,"pass":1,"at":116.83,"status":"0","$MIN_READS":"812"}
+{"line":145,"hop":1,"pass":1,"at":118.27,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":99,"hop":0,"pass":2,"at":119.19,"status":"0","$FQ":"LIB07/LIB07_S1_L001_I2_001.fastq.gz"}
+{"line":100,"hop":1,"pass":2,"at":120.99,"ms":0.59,"command":"basename LIB07/LIB07_S1_L001_I2_001.fastq.gz","status":"0","out":[30,"8fcaa3da47a1","LIB07_S1_L001_I2_001.fastq.gz\n"],"alone":{"ms":0.346}}
+{"line":100,"hop":0,"pass":2,"at":122.94,"status":"0","$FNAME":"LIB07_S1_L001_I2_001.fastq.gz"}
+{"line":101,"hop":1,"pass":2,"at":124.81,"command":"echo LIB07_S1_L001_I2_001.fastq.gz","status":"0","out":[30,"8fcaa3da47a1","LIB07_S1_L001_I2_001.fastq.gz\n"],"alone":{}}
+{"line":101,"hop":2,"pass":2,"at":125.49,"ms":0.7,"command":"grep -oP '(R[12]|I[12])(?=_001)'","status":"0","in":[30,"8fcaa3da47a1","LIB07_S1_L001_I2_001.fastq.gz\n"],"out":[3,"019b2339437e","I2\n"],"alone":{"ms":0.444}}
+{"line":101,"hop":0,"pass":2,"at":127.39,"status":"0","$READ_TYPE":"I2"}
+{"line":103,"hop":0,"pass":2,"at":128.14,"status":"0","$CLEAN_FILE":"LIB07/repair_tmp/LIB07_S1_L001_I2_001.fastq"}
+{"line":105,"hop":1,"pass":2,"at":129.8,"command":"echo '  Processing LIB07_S1_L001_I2_001.fastq.gz (I2)...'","status":"0","out":[51,"c300fe99d55b","  Processing LIB07_S1_L001_I2_001.fastq."],"alone":{}}
+{"line":108,"hop":1,"pass":2,"at":131.29,"ms":0.43,"command":"gzip -t LIB07/LIB07_S1_L001_I2_001.fastq.gz","status":"0","alone":{"ms":0.382}}
+{"line":110,"hop":1,"pass":2,"at":132.98,"command":"echo '    Gzip: intact'","status":"0","out":[17,"10834aaa98e2","    Gzip: intact\n"],"alone":{}}
+{"line":112,"hop":1,"pass":2,"at":134.91,"ms":0.47,"command":"zcat LIB07/LIB07_S1_L001_I2_001.fastq.gz","status":"0","out":[56800,"7ff00bef0366","@A01:77:HXYZ:1:1101:1000:2000 2:N:0:ACGT"],"alone":{"ms":0.488}}
+{"line":112,"hop":0,"pass":2,"at":136.56,"status":"0","LIB07/repair_tmp/LIB07_S1_L001_I2_001.fastq":[56800,"7ff00bef0366","@A01:77:HXYZ:1:1101:1000:2000 2:N:0:ACGT"]}
+{"line":121,"hop":1,"pass":2,"at":138.73,"ms":0.5,"command":"wc -l","status":"0","out":[5,"569873a1f010","3200\n"],"alone":{"ms":0.339}}
+{"line":121,"hop":0,"pass":2,"at":140.41,"status":"0","$RAW_LINES":"3200"}
+{"line":122,"hop":0,"pass":2,"at":141.43,"status":"0","$REMAINDER":"0"}
+{"line":134,"hop":1,"pass":1,"at":143.06,"command":"echo '    Lines: 3200 (complete records)'","status":"0","out":[35,"5db7deb4b34c","    Lines: 3200 (complete records)\n"],"alone":{}}
+{"line":138,"hop":0,"pass":2,"at":144.13,"status":"0","$GZ_STATUS":"intact","$FINAL_LINES":"3200","$READS":"800"}
+{"line":139,"hop":1,"pass":2,"at":145.67,"command":"echo '    Reads: 800'","status":"0","out":[15,"d97f55643014","    Reads: 800\n"],"alone":{}}
+{"line":143,"hop":0,"pass":2,"at":146.93,"status":"0","$MIN_READS":"800"}
+{"line":145,"hop":1,"pass":2,"at":148.28,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":99,"hop":0,"pass":3,"at":149.18,"status":"0","$FQ":"LIB07/LIB07_S1_L001_R1_001.fastq.gz"}
+{"line":100,"hop":1,"pass":3,"at":150.55,"ms":0.63,"command":"basename LIB07/LIB07_S1_L001_R1_001.fastq.gz","status":"0","out":[30,"2e2b1063d08c","LIB07_S1_L001_R1_001.fastq.gz\n"],"alone":{"ms":0.298}}
+{"line":100,"hop":0,"pass":3,"at":152.34,"status":"0","$FNAME":"LIB07_S1_L001_R1_001.fastq.gz"}
+{"line":101,"hop":1,"pass":3,"at":155.19,"command":"echo LIB07_S1_L001_R1_001.fastq.gz","status":"0","out":[30,"2e2b1063d08c","LIB07_S1_L001_R1_001.fastq.gz\n"],"alone":{}}
+{"line":101,"hop":2,"pass":3,"at":155.37,"ms":0.77,"command":"grep -oP '(R[12]|I[12])(?=_001)'","status":"0","in":[30,"2e2b1063d08c","LIB07_S1_L001_R1_001.fastq.gz\n"],"out":[3,"89132c7603ba","R1\n"],"alone":{"ms":0.469}}
+{"line":101,"hop":0,"pass":3,"at":157.52,"status":"0","$READ_TYPE":"R1"}
+{"line":103,"hop":0,"pass":3,"at":158.52,"status":"0","$CLEAN_FILE":"LIB07/repair_tmp/LIB07_S1_L001_R1_001.fastq"}
+{"line":105,"hop":1,"pass":3,"at":159.99,"command":"echo '  Processing LIB07_S1_L001_R1_001.fastq.gz (R1)...'","status":"0","out":[51,"0c372150d411","  Processing LIB07_S1_L001_R1_001.fastq."],"alone":{}}
+{"line":108,"hop":1,"pass":3,"at":161.61,"ms":0.76,"command":"gzip -t LIB07/LIB07_S1_L001_R1_001.fastq.gz","status":"0","alone":{"ms":0.508}}
+{"line":110,"hop":1,"pass":3,"at":164.22,"command":"echo '    Gzip: intact'","status":"0","out":[17,"10834aaa98e2","    Gzip: intact\n"],"alone":{}}
+{"line":112,"hop":1,"pass":3,"at":165.62,"ms":0.6,"command":"zcat LIB07/LIB07_S1_L001_R1_001.fastq.gz","status":"0","out":[85600,"30a04ea49183","@A01:77:HXYZ:1:1101:1000:2000 1:N:0:ACGT"],"alone":{"ms":0.536}}
+{"line":112,"hop":0,"pass":3,"at":167.68,"status":"0","LIB07/repair_tmp/LIB07_S1_L001_R1_001.fastq":[85600,"30a04ea49183","@A01:77:HXYZ:1:1101:1000:2000 1:N:0:ACGT"]}
+{"line":121,"hop":1,"pass":3,"at":169.72,"ms":0.45,"command":"wc -l","status":"0","out":[5,"569873a1f010","3200\n"],"alone":{"ms":0.421}}
+{"line":121,"hop":0,"pass":3,"at":171.45,"status":"0","$RAW_LINES":"3200"}
+{"line":122,"hop":0,"pass":3,"at":172.24,"status":"0","$REMAINDER":"0"}
+{"line":134,"hop":1,"pass":2,"at":173.45,"command":"echo '    Lines: 3200 (complete records)'","status":"0","out":[35,"5db7deb4b34c","    Lines: 3200 (complete records)\n"],"alone":{}}
+{"line":138,"hop":0,"pass":3,"at":174.4,"status":"0","$GZ_STATUS":"intact","$FINAL_LINES":"3200","$READS":"800"}
+{"line":139,"hop":1,"pass":3,"at":176.25,"command":"echo '    Reads: 800'","status":"0","out":[15,"d97f55643014","    Reads: 800\n"],"alone":{}}
+{"line":143,"hop":0,"pass":3,"at":177.64,"status":"0","$MIN_READS":"800"}
+{"line":145,"hop":1,"pass":3,"at":179.04,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":99,"hop":0,"pass":4,"at":180.07,"status":"0","$FQ":"LIB07/LIB07_S1_L001_R2_001.fastq.gz"}
+{"line":100,"hop":1,"pass":4,"at":181.96,"ms":0.42,"command":"basename LIB07/LIB07_S1_L001_R2_001.fastq.gz","status":"0","out":[30,"a1d4a61b8aef","LIB07_S1_L001_R2_001.fastq.gz\n"],"alone":{"ms":0.346}}
+{"line":100,"hop":0,"pass":4,"at":183.86,"status":"0","$FNAME":"LIB07_S1_L001_R2_001.fastq.gz"}
+{"line":101,"hop":1,"pass":4,"at":185.88,"command":"echo LIB07_S1_L001_R2_001.fastq.gz","status":"0","out":[30,"a1d4a61b8aef","LIB07_S1_L001_R2_001.fastq.gz\n"],"alone":{}}
+{"line":101,"hop":2,"pass":4,"at":186.89,"ms":0.57,"command":"grep -oP '(R[12]|I[12])(?=_001)'","status":"0","in":[30,"a1d4a61b8aef","LIB07_S1_L001_R2_001.fastq.gz\n"],"out":[3,"99c534c1e837","R2\n"],"alone":{"ms":0.483}}
+{"line":101,"hop":0,"pass":4,"at":189.11,"status":"0","$READ_TYPE":"R2"}
+{"line":103,"hop":0,"pass":4,"at":190.01,"status":"0","$CLEAN_FILE":"LIB07/repair_tmp/LIB07_S1_L001_R2_001.fastq"}
+{"line":105,"hop":1,"pass":4,"at":191.52,"command":"echo '  Processing LIB07_S1_L001_R2_001.fastq.gz (R2)...'","status":"0","out":[51,"d38b4294b3a8","  Processing LIB07_S1_L001_R2_001.fastq."],"alone":{}}
+{"line":108,"hop":1,"pass":4,"at":193.21,"ms":0.55,"command":"gzip -t LIB07/LIB07_S1_L001_R2_001.fastq.gz","status":"1","err":[67,"380c84d6738e","\ngzip: LIB07/LIB07_S1_L001_R2_001.fastq."],"alone":{"ms":0.675}}
+{"line":115,"hop":1,"pass":1,"at":195.87,"command":"echo '    Gzip: CORRUPT — decompressing what'\"'\"'s recoverable...'","status":"0","out":[58,"da5eac9d7c9f","    Gzip: CORRUPT — decompressing what's"],"alone":{}}
+{"line":117,"hop":1,"pass":1,"at":197.64,"ms":0.8,"command":"zcat LIB07/LIB07_S1_L001_R2_001.fastq.gz","status":"1","out":[165907,"bd20941bfbbb","@A01:77:HXYZ:1:1101:1000:2000 2:N:0:ACGT"],"err":[67,"380c84d6738e","\ngzip: LIB07/LIB07_S1_L001_R2_001.fastq."],"alone":{"ms":0.524}}
+{"line":117,"hop":0,"pass":1,"at":200.1,"status":"0","LIB07/repair_tmp/LIB07_S1_L001_R2_001.fastq":[165907,"bd20941bfbbb","@A01:77:HXYZ:1:1101:1000:2000 2:N:0:ACGT"]}
+{"line":121,"hop":1,"pass":4,"at":202.25,"ms":0.41,"command":"wc -l","status":"0","out":[5,"2c168e6fb461","2873\n"],"alone":{"ms":0.355}}
+{"line":121,"hop":0,"pass":4,"at":203.89,"status":"0","$RAW_LINES":"2873"}
+{"line":122,"hop":0,"pass":4,"at":204.88,"status":"0","$REMAINDER":"1"}
+{"line":125,"hop":1,"pass":2,"at":206.22,"command":"echo '    Raw lines: 2873 (1 trailing lines — incomplete record)'","status":"0","out":[61,"b456895efd56","    Raw lines: 2873 (1 trailing lines — "],"alone":{}}
+{"line":128,"hop":1,"pass":2,"at":207.83,"ms":0.64,"command":"head -n 2872 LIB07/repair_tmp/LIB07_S1_L001_R2_001.fastq","status":"0","out":[165858,"b6c50c58026b","@A01:77:HXYZ:1:1101:1000:2000 2:N:0:ACGT"],"alone":{"ms":0.494}}
+{"line":128,"hop":0,"pass":2,"at":209.55,"status":"0","$TRIM_LINES":"2872","LIB07/repair_tmp/LIB07_S1_L001_R2_001.fastq.trimmed":[165858,"b6c50c58026b","@A01:77:HXYZ:1:1101:1000:2000 2:N:0:ACGT"]}
+{"line":129,"hop":1,"pass":2,"at":211.25,"ms":0.36,"command":"mv LIB07/repair_tmp/LIB07_S1_L001_R2_001.fastq.trimmed LIB07/repair_tmp/LIB07_S1_L001_R2_001.fastq","status":"0","alone":{"ms":0.379}}
+{"line":129,"hop":0,"pass":2,"at":212.77,"status":"0","LIB07/repair_tmp/LIB07_S1_L001_R2_001.fastq.trimmed":[6,"552e423045fc","(none)"],"LIB07/repair_tmp/LIB07_S1_L001_R2_001.fastq":[165858,"b6c50c58026b","@A01:77:HXYZ:1:1101:1000:2000 2:N:0:ACGT"]}
+{"line":131,"hop":1,"pass":2,"at":214.85,"command":"echo '    Trimmed to: 2872 lines'","status":"0","out":[27,"583d991ae791","    Trimmed to: 2872 lines\n"],"alone":{}}
+{"line":138,"hop":0,"pass":4,"at":216.07,"status":"0","$GZ_STATUS":"corrupt","$FINAL_LINES":"2872","$READS":"718"}
+{"line":139,"hop":1,"pass":4,"at":217.49,"command":"echo '    Reads: 718'","status":"0","out":[15,"0f362235d0a5","    Reads: 718\n"],"alone":{}}
+{"line":143,"hop":0,"pass":4,"at":219.0,"status":"0","$MIN_READS":"718"}
+{"line":145,"hop":1,"pass":4,"at":220.56,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":146,"hop":0,"pass":1,"at":222.1,"status":"0","$CLEAN_READS":"LIB07_S1_L001_I1_001.fastq.gz LIB07_S1_L001_I2_001.fastq.gz LIB07_S1_L001_R1_001.fastq.gz LIB07_S1_L001_R2_001.fastq.gz:","$READ_TYPES":"LIB07_S1_L001_I1_001.fastq.gz LIB07_S1_L001_I2_001.fastq.gz LIB07_S1_L001_R1_001.fastq.gz LIB07_S1_L001_R2_001.fastq.gz:","differs":{"$CLEAN_READS":{"at":15,"debian":"2_001.fastq.gz LIB07_S1_","this":"1_001.fastq.gz LIB07_S1_"},"$READ_TYPES":{"at":15,"debian":"2_001.fastq.gz LIB07_S1_","this":"1_001.fastq.gz LIB07_S1_"}},"alone":{"differs":{"$CLEAN_READS":{"at":15,"debian":"2_001.fastq.gz LIB07_S1_","this":"1_001.fastq.gz LIB07_S1_"},"$READ_TYPES":{"at":15,"debian":"2_001.fastq.gz LIB07_S1_","this":"1_001.fastq.gz LIB07_S1_"}}}}
+{"line":148,"hop":1,"pass":1,"at":223.71,"command":"echo '--- Read count summary after cleaning ---'","status":"0","out":[42,"9834b39d50b1","--- Read count summary after cleaning --"],"alone":{}}
+{"line":149,"hop":1,"pass":1,"at":226.71,"command":"echo LIB07_S1_L001_I1_001.fastq.gz LIB07_S1_L001_I2_001.fastq.gz LIB07_S1_L001_R1_001.fastq.gz LIB07_S1_L001_R2_001.fast","status":"0","out":[120,"9411faa065e4","LIB07_S1_L001_I1_001.fastq.gz LIB07_S1_L"],"differs":{"command":{"at":20,"debian":"2_001.fastq.gz LIB07_S1_","this":"1_001.fastq.gz LIB07_S1_"},"out":{"at":15,"debian":"2_001.fastq.gz LIB07_S1_","this":"1_001.fastq.gz LIB07_S1_"}},"alone":{"differs":{"out":{"at":15,"debian":"2_001.fastq.gz LIB07_S1_","this":"1_001.fastq.gz LIB07_S1_"}}}}
+{"line":149,"hop":3,"pass":1,"at":226.86,"ms":2.46,"command":"sort","status":"0","in":[120,"e92cd33b2ce7","LIB07_S1_L001_I1_001.fastq.gz\nLIB07_S1_L"],"out":[120,"e92cd33b2ce7","LIB07_S1_L001_I1_001.fastq.gz\nLIB07_S1_L"],"differs":{"in":{"at":15,"debian":"2_001.fastq.gz\nLIB07_S1_","this":"1_001.fastq.gz\nLIB07_S1_"}},"alone":{"ms":0.444}}
+{"line":149,"hop":2,"pass":1,"at":227.61,"ms":0.52,"command":"tr ' ' '\\n'","status":"0","in":[120,"9411faa065e4","LIB07_S1_L001_I1_001.fastq.gz LIB07_S1_L"],"out":[120,"e92cd33b2ce7","LIB07_S1_L001_I1_001.fastq.gz\nLIB07_S1_L"],"differs":{"in":{"at":15,"debian":"2_001.fastq.gz LIB07_S1_","this":"1_001.fastq.gz LIB07_S1_"},"out":{"at":15,"debian":"2_001.fastq.gz\nLIB07_S1_","this":"1_001.fastq.gz\nLIB07_S1_"}},"alone":{"ms":0.342}}
+{"line":149,"hop":0,"pass":1,"at":231.46,"status":"0","$FNAME":"LIB07_S1_L001_I1_001.fastq.gz"}
+{"line":151,"hop":0,"pass":1,"at":232.58,"status":"0","$RT":"I1","$RC":"812"}
+{"line":155,"hop":0,"pass":1,"at":233.79,"status":"0","$DIFF":"94"}
+{"line":156,"hop":1,"pass":1,"at":235.71,"command":"echo '  I1: 812 reads  (94 reads over minimum)'","status":"0","out":[41,"eadf24e1e4b1","  I1: 812 reads  (94 reads over minimum)"],"alone":{}}
+{"line":149,"hop":0,"pass":2,"at":237.31,"status":"0","$FNAME":"LIB07_S1_L001_I2_001.fastq.gz"}
+{"line":151,"hop":0,"pass":2,"at":238.91,"status":"0","$RT":"I2","$RC":"800"}
+{"line":155,"hop":0,"pass":2,"at":240.21,"status":"0","$DIFF":"82"}
+{"line":156,"hop":1,"pass":2,"at":241.28,"command":"echo '  I2: 800 reads  (82 reads over minimum)'","status":"0","out":[41,"d2a2dba8499d","  I2: 800 reads  (82 reads over minimum)"],"alone":{}}
+{"line":149,"hop":0,"pass":3,"at":242.54,"status":"0","$FNAME":"LIB07_S1_L001_R1_001.fastq.gz"}
+{"line":151,"hop":0,"pass":3,"at":243.7,"status":"0","$RT":"R1","$RC":"800"}
+{"line":155,"hop":0,"pass":3,"at":244.75,"status":"0","$DIFF":"82"}
+{"line":156,"hop":1,"pass":3,"at":246.29,"command":"echo '  R1: 800 reads  (82 reads over minimum)'","status":"0","out":[41,"83e854b420bd","  R1: 800 reads  (82 reads over minimum)"],"alone":{}}
+{"line":149,"hop":0,"pass":4,"at":247.65,"status":"0","$FNAME":"LIB07_S1_L001_R2_001.fastq.gz"}
+{"line":151,"hop":0,"pass":4,"at":248.63,"status":"0","$RT":"R2","$RC":"718"}
+{"line":153,"hop":1,"pass":1,"at":249.73,"command":"echo '  R2: 718 reads  ← MINIMUM (truncation target)'","status":"0","out":[49,"e91898907e12","  R2: 718 reads  ← MINIMUM (truncation t"],"alone":{}}
+{"line":159,"hop":1,"pass":1,"at":251.56,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":164,"hop":0,"pass":1,"at":252.76,"status":"0","$TARGET_LINES":"2872"}
+{"line":166,"hop":1,"pass":1,"at":254.42,"command":"echo '--- Step 3: Truncating all files to 718 reads (2872 lines) ---'","status":"0","out":[63,"96b256c92b27","--- Step 3: Truncating all files to 718 "],"alone":{}}
+{"line":167,"hop":1,"pass":1,"at":256.46,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":170,"hop":1,"pass":1,"at":258.09,"ms":0.29,"command":"basename LIB07/LIB07_S1_L001_I1_001.fastq.gz","status":"0","out":[30,"ac0d0cae9c5a","LIB07_S1_L001_I1_001.fastq.gz\n"],"alone":{"ms":0.319}}
+{"line":170,"hop":0,"pass":1,"at":259.88,"status":"0","$FNAME":"LIB07_S1_L001_I1_001.fastq.gz"}
+{"line":173,"hop":0,"pass":1,"at":260.81,"status":"0","$READ_TYPE":"I1","$CLEAN_FILE":"LIB07/repair_tmp/LIB07_S1_L001_I1_001.fastq","$CURRENT_READS":"812"}
+{"line":179,"hop":1,"pass":1,"at":262.25,"command":"echo '  I1: truncating 812 → 718 (removing 94 tail reads)'","status":"0","out":[54,"0251c0d74e48","  I1: truncating 812 → 718 (removing 94 "],"alone":{}}
+{"line":180,"hop":1,"pass":1,"at":264.38,"ms":0.58,"command":"head -n 2872 LIB07/repair_tmp/LIB07_S1_L001_I1_001.fastq","status":"0","out":[50978,"76c1d5316e4a","@A01:77:HXYZ:1:1101:1000:2000 1:N:0:ACGT"],"alone":{"ms":0.512}}
+{"line":180,"hop":0,"pass":1,"at":266.01,"status":"0","$REMOVED":"94","LIB07/repair_tmp/LIB07_S1_L001_I1_001.fastq.truncated":[50978,"76c1d5316e4a","@A01:77:HXYZ:1:1101:1000:2000 1:N:0:ACGT"]}
+{"line":181,"hop":1,"pass":1,"at":268.13,"ms":0.4,"command":"mv LIB07/repair_tmp/LIB07_S1_L001_I1_001.fastq.truncated LIB07/repair_tmp/LIB07_S1_L001_I1_001.fastq","status":"0","alone":{"ms":0.399}}
+{"line":181,"hop":0,"pass":1,"at":269.96,"status":"0","LIB07/repair_tmp/LIB07_S1_L001_I1_001.fastq.truncated":[6,"552e423045fc","(none)"],"LIB07/repair_tmp/LIB07_S1_L001_I1_001.fastq":[50978,"76c1d5316e4a","@A01:77:HXYZ:1:1101:1000:2000 1:N:0:ACGT"]}
+{"line":170,"hop":1,"pass":2,"at":272.58,"ms":0.5,"command":"basename LIB07/LIB07_S1_L001_I2_001.fastq.gz","status":"0","out":[30,"8fcaa3da47a1","LIB07_S1_L001_I2_001.fastq.gz\n"],"alone":{"ms":0.4}}
+{"line":170,"hop":0,"pass":2,"at":274.21,"status":"0","$FNAME":"LIB07_S1_L001_I2_001.fastq.gz"}
+{"line":173,"hop":0,"pass":2,"at":275.09,"status":"0","$READ_TYPE":"I2","$CLEAN_FILE":"LIB07/repair_tmp/LIB07_S1_L001_I2_001.fastq","$CURRENT_READS":"800"}
+{"line":179,"hop":1,"pass":2,"at":276.7,"command":"echo '  I2: truncating 800 → 718 (removing 82 tail reads)'","status":"0","out":[54,"75056fb3ba70","  I2: truncating 800 → 718 (removing 82 "],"alone":{}}
+{"line":180,"hop":1,"pass":2,"at":278.52,"ms":0.47,"command":"head -n 2872 LIB07/repair_tmp/LIB07_S1_L001_I2_001.fastq","status":"0","out":[50978,"ad1431dae7eb","@A01:77:HXYZ:1:1101:1000:2000 2:N:0:ACGT"],"alone":{"ms":0.432}}
+{"line":180,"hop":0,"pass":2,"at":280.26,"status":"0","$REMOVED":"82","LIB07/repair_tmp/LIB07_S1_L001_I2_001.fastq.truncated":[50978,"ad1431dae7eb","@A01:77:HXYZ:1:1101:1000:2000 2:N:0:ACGT"]}
+{"line":181,"hop":1,"pass":2,"at":282.47,"ms":0.36,"command":"mv LIB07/repair_tmp/LIB07_S1_L001_I2_001.fastq.truncated LIB07/repair_tmp/LIB07_S1_L001_I2_001.fastq","status":"0","alone":{"ms":0.346}}
+{"line":181,"hop":0,"pass":2,"at":284.08,"status":"0","LIB07/repair_tmp/LIB07_S1_L001_I2_001.fastq.truncated":[6,"552e423045fc","(none)"],"LIB07/repair_tmp/LIB07_S1_L001_I2_001.fastq":[50978,"ad1431dae7eb","@A01:77:HXYZ:1:1101:1000:2000 2:N:0:ACGT"]}
+{"line":170,"hop":1,"pass":3,"at":286.1,"ms":0.32,"command":"basename LIB07/LIB07_S1_L001_R1_001.fastq.gz","status":"0","out":[30,"2e2b1063d08c","LIB07_S1_L001_R1_001.fastq.gz\n"],"alone":{"ms":0.302}}
+{"line":170,"hop":0,"pass":3,"at":287.94,"status":"0","$FNAME":"LIB07_S1_L001_R1_001.fastq.gz"}
+{"line":173,"hop":0,"pass":3,"at":289.01,"status":"0","$READ_TYPE":"R1","$CLEAN_FILE":"LIB07/repair_tmp/LIB07_S1_L001_R1_001.fastq","$CURRENT_READS":"800"}
+{"line":179,"hop":1,"pass":3,"at":290.36,"command":"echo '  R1: truncating 800 → 718 (removing 82 tail reads)'","status":"0","out":[54,"75de61b6dd0d","  R1: truncating 800 → 718 (removing 82 "],"alone":{}}
+{"line":180,"hop":1,"pass":3,"at":292.02,"ms":0.56,"command":"head -n 2872 LIB07/repair_tmp/LIB07_S1_L001_R1_001.fastq","status":"0","out":[76826,"70ec971ac3c0","@A01:77:HXYZ:1:1101:1000:2000 1:N:0:ACGT"],"alone":{"ms":0.555}}
+{"line":180,"hop":0,"pass":3,"at":293.92,"status":"0","$REMOVED":"82","LIB07/repair_tmp/LIB07_S1_L001_R1_001.fastq.truncated":[76826,"70ec971ac3c0","@A01:77:HXYZ:1:1101:1000:2000 1:N:0:ACGT"]}
+{"line":181,"hop":1,"pass":3,"at":296.27,"ms":0.52,"command":"mv LIB07/repair_tmp/LIB07_S1_L001_R1_001.fastq.truncated LIB07/repair_tmp/LIB07_S1_L001_R1_001.fastq","status":"0","alone":{"ms":0.405}}
+{"line":181,"hop":0,"pass":3,"at":298.14,"status":"0","LIB07/repair_tmp/LIB07_S1_L001_R1_001.fastq.truncated":[6,"552e423045fc","(none)"],"LIB07/repair_tmp/LIB07_S1_L001_R1_001.fastq":[76826,"70ec971ac3c0","@A01:77:HXYZ:1:1101:1000:2000 1:N:0:ACGT"]}
+{"line":170,"hop":1,"pass":4,"at":300.03,"ms":0.42,"command":"basename LIB07/LIB07_S1_L001_R2_001.fastq.gz","status":"0","out":[30,"a1d4a61b8aef","LIB07_S1_L001_R2_001.fastq.gz\n"],"alone":{"ms":0.293}}
+{"line":170,"hop":0,"pass":4,"at":302.14,"status":"0","$FNAME":"LIB07_S1_L001_R2_001.fastq.gz"}
+{"line":173,"hop":0,"pass":4,"at":302.97,"status":"0","$READ_TYPE":"R2","$CLEAN_FILE":"LIB07/repair_tmp/LIB07_S1_L001_R2_001.fastq","$CURRENT_READS":"718"}
+{"line":176,"hop":1,"pass":1,"at":304.68,"command":"echo '  R2: already at target (718 reads)'","status":"0","out":[36,"1983aecfa10e","  R2: already at target (718 reads)\n"],"alone":{}}
+{"line":184,"hop":1,"pass":1,"at":306.84,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":189,"hop":1,"pass":1,"at":308.37,"command":"echo '--- Step 4: Verifying and recompressing ---'","status":"0","out":[44,"4effe1b2fec6","--- Step 4: Verifying and recompressing "],"alone":{}}
+{"line":190,"hop":1,"pass":1,"at":309.94,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":195,"hop":1,"pass":1,"at":312.04,"ms":0.37,"command":"basename LIB07/LIB07_S1_L001_I1_001.fastq.gz","status":"0","out":[30,"ac0d0cae9c5a","LIB07_S1_L001_I1_001.fastq.gz\n"],"alone":{"ms":0.298}}
+{"line":195,"hop":0,"pass":1,"at":313.79,"status":"0","$FNAME":"LIB07_S1_L001_I1_001.fastq.gz"}
+{"line":200,"hop":1,"pass":1,"at":315.4,"ms":0.5,"command":"wc -l","status":"0","out":[5,"3002cba10d91","2872\n"],"alone":{"ms":0.364}}
+{"line":202,"hop":0,"pass":1,"at":317.31,"status":"0","$READ_TYPE":"I1","$CLEAN_FILE":"LIB07/repair_tmp/LIB07_S1_L001_I1_001.fastq","$VERIFY_LINES":"2872","$VERIFY_READS":"718","$VERIFY_REMAINDER":"0"}
+{"line":208,"hop":1,"pass":1,"at":318.97,"command":"echo '  I1: verified 718 reads'","status":"0","out":[25,"d464631e933f","  I1: verified 718 reads\n"],"alone":{}}
+{"line":209,"hop":0,"pass":1,"at":320.32,"status":"0","$ALL_MATCH":"true"}
+{"line":195,"hop":1,"pass":2,"at":322.0,"ms":0.48,"command":"basename LIB07/LIB07_S1_L001_I2_001.fastq.gz","status":"0","out":[30,"8fcaa3da47a1","LIB07_S1_L001_I2_001.fastq.gz\n"],"alone":{"ms":0.358}}
+{"line":195,"hop":0,"pass":2,"at":323.5,"status":"0","$FNAME":"LIB07_S1_L001_I2_001.fastq.gz"}
+{"line":200,"hop":1,"pass":2,"at":325.28,"ms":0.52,"command":"wc -l","status":"0","out":[5,"3002cba10d91","2872\n"],"alone":{"ms":0.349}}
+{"line":202,"hop":0,"pass":2,"at":327.5,"status":"0","$READ_TYPE":"I2","$CLEAN_FILE":"LIB07/repair_tmp/LIB07_S1_L001_I2_001.fastq","$VERIFY_LINES":"2872","$VERIFY_READS":"718","$VERIFY_REMAINDER":"0"}
+{"line":208,"hop":1,"pass":2,"at":329.78,"command":"echo '  I2: verified 718 reads'","status":"0","out":[25,"5a77417f926d","  I2: verified 718 reads\n"],"alone":{}}
+{"line":209,"hop":0,"pass":2,"at":331.05,"status":"0","$ALL_MATCH":"true"}
+{"line":195,"hop":1,"pass":3,"at":332.7,"ms":0.43,"command":"basename LIB07/LIB07_S1_L001_R1_001.fastq.gz","status":"0","out":[30,"2e2b1063d08c","LIB07_S1_L001_R1_001.fastq.gz\n"],"alone":{"ms":0.387}}
+{"line":195,"hop":0,"pass":3,"at":334.4,"status":"0","$FNAME":"LIB07_S1_L001_R1_001.fastq.gz"}
+{"line":200,"hop":1,"pass":3,"at":335.98,"ms":0.44,"command":"wc -l","status":"0","out":[5,"3002cba10d91","2872\n"],"alone":{"ms":0.364}}
+{"line":202,"hop":0,"pass":3,"at":337.77,"status":"0","$READ_TYPE":"R1","$CLEAN_FILE":"LIB07/repair_tmp/LIB07_S1_L001_R1_001.fastq","$VERIFY_LINES":"2872","$VERIFY_READS":"718","$VERIFY_REMAINDER":"0"}
+{"line":208,"hop":1,"pass":3,"at":338.91,"command":"echo '  R1: verified 718 reads'","status":"0","out":[25,"8de2b89ff785","  R1: verified 718 reads\n"],"alone":{}}
+{"line":209,"hop":0,"pass":3,"at":340.02,"status":"0","$ALL_MATCH":"true"}
+{"line":195,"hop":1,"pass":4,"at":341.27,"ms":0.34,"command":"basename LIB07/LIB07_S1_L001_R2_001.fastq.gz","status":"0","out":[30,"a1d4a61b8aef","LIB07_S1_L001_R2_001.fastq.gz\n"],"alone":{"ms":0.316}}
+{"line":195,"hop":0,"pass":4,"at":343.55,"status":"0","$FNAME":"LIB07_S1_L001_R2_001.fastq.gz"}
+{"line":200,"hop":1,"pass":4,"at":345.77,"ms":0.5,"command":"wc -l","status":"0","out":[5,"3002cba10d91","2872\n"],"alone":{"ms":0.344}}
+{"line":202,"hop":0,"pass":4,"at":347.73,"status":"0","$READ_TYPE":"R2","$CLEAN_FILE":"LIB07/repair_tmp/LIB07_S1_L001_R2_001.fastq","$VERIFY_LINES":"2872","$VERIFY_READS":"718","$VERIFY_REMAINDER":"0"}
+{"line":208,"hop":1,"pass":4,"at":349.21,"command":"echo '  R2: verified 718 reads'","status":"0","out":[25,"df4a11f61703","  R2: verified 718 reads\n"],"alone":{}}
+{"line":209,"hop":0,"pass":4,"at":350.62,"status":"0","$ALL_MATCH":"true"}
+{"line":211,"hop":1,"pass":1,"at":352.33,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":221,"hop":1,"pass":1,"at":354.17,"command":"echo '  Spot-checking first and last records...'","status":"0","out":[42,"dbf6062d589f","  Spot-checking first and last records.."],"alone":{}}
+{"line":223,"hop":1,"pass":1,"at":356.57,"ms":0.38,"command":"basename LIB07/LIB07_S1_L001_I1_001.fastq.gz","status":"0","out":[30,"ac0d0cae9c5a","LIB07_S1_L001_I1_001.fastq.gz\n"],"alone":{"ms":0.277}}
+{"line":223,"hop":0,"pass":1,"at":358.38,"status":"0","$FNAME":"LIB07_S1_L001_I1_001.fastq.gz"}
+{"line":227,"hop":1,"pass":1,"at":360.33,"ms":0.43,"command":"head -1 LIB07/repair_tmp/LIB07_S1_L001_I1_001.fastq","status":"0","out":[47,"f75879f22dab","@A01:77:HXYZ:1:1101:1000:2000 1:N:0:ACGT"],"alone":{"ms":0.306}}
+{"line":227,"hop":0,"pass":1,"at":362.14,"status":"0","$READ_TYPE":"I1","$CLEAN_FILE":"LIB07/repair_tmp/LIB07_S1_L001_I1_001.fastq","$FIRST_HEADER":"@A01:77:HXYZ:1:1101:1000:2000 1:N:0:ACGTACGTAC"}
+{"line":228,"hop":1,"pass":1,"at":364.57,"ms":0.49,"command":"tail -4 LIB07/repair_tmp/LIB07_S1_L001_I1_001.fastq","status":"0","out":[71,"d1687b7b0ea2","@A01:77:HXYZ:1:1104:6019:4151 1:N:0:ACGT"],"alone":{"ms":0.344}}
+{"line":228,"hop":2,"pass":1,"at":364.63,"ms":0.49,"command":"head -1","status":"0","in":[71,"d1687b7b0ea2","@A01:77:HXYZ:1:1104:6019:4151 1:N:0:ACGT"],"out":[47,"6cc4b150e193","@A01:77:HXYZ:1:1104:6019:4151 1:N:0:ACGT"],"alone":{"ms":0.274}}
+{"line":228,"hop":0,"pass":1,"at":366.7,"status":"0","$LAST_HEADER":"@A01:77:HXYZ:1:1104:6019:4151 1:N:0:ACGTACGTAC"}
+{"line":237,"hop":0,"pass":1,"at":368.07,"status":"0","$ALL_MATCH":"true"}
+{"line":223,"hop":1,"pass":2,"at":370.36,"ms":0.46,"command":"basename LIB07/LIB07_S1_L001_I2_001.fastq.gz","status":"0","out":[30,"8fcaa3da47a1","LIB07_S1_L001_I2_001.fastq.gz\n"],"alone":{"ms":0.293}}
+{"line":223,"hop":0,"pass":2,"at":371.92,"status":"0","$FNAME":"LIB07_S1_L001_I2_001.fastq.gz"}
+{"line":227,"hop":1,"pass":2,"at":373.62,"ms":0.48,"command":"head -1 LIB07/repair_tmp/LIB07_S1_L001_I2_001.fastq","status":"0","out":[47,"1a02823024da","@A01:77:HXYZ:1:1101:1000:2000 2:N:0:ACGT"],"alone":{"ms":0.354}}
+{"line":227,"hop":0,"pass":2,"at":375.38,"status":"0","$READ_TYPE":"I2","$CLEAN_FILE":"LIB07/repair_tmp/LIB07_S1_L001_I2_001.fastq","$FIRST_HEADER":"@A01:77:HXYZ:1:1101:1000:2000 2:N:0:ACGTACGTAC"}
+{"line":228,"hop":1,"pass":2,"at":377.85,"ms":0.47,"command":"tail -4 LIB07/repair_tmp/LIB07_S1_L001_I2_001.fastq","status":"0","out":[71,"0a41f0867d04","@A01:77:HXYZ:1:1104:6019:4151 2:N:0:ACGT"],"alone":{"ms":0.457}}
+{"line":228,"hop":2,"pass":2,"at":377.96,"ms":0.39,"command":"head -1","status":"0","in":[71,"0a41f0867d04","@A01:77:HXYZ:1:1104:6019:4151 2:N:0:ACGT"],"out":[47,"0364dbffc87c","@A01:77:HXYZ:1:1104:6019:4151 2:N:0:ACGT"],"alone":{"ms":0.355}}
+{"line":228,"hop":0,"pass":2,"at":380.09,"status":"0","$LAST_HEADER":"@A01:77:HXYZ:1:1104:6019:4151 2:N:0:ACGTACGTAC"}
+{"line":237,"hop":0,"pass":2,"at":381.5,"status":"0","$ALL_MATCH":"true"}
+{"line":223,"hop":1,"pass":3,"at":383.48,"ms":0.67,"command":"basename LIB07/LIB07_S1_L001_R1_001.fastq.gz","status":"0","out":[30,"2e2b1063d08c","LIB07_S1_L001_R1_001.fastq.gz\n"],"alone":{"ms":0.278}}
+{"line":223,"hop":0,"pass":3,"at":386.01,"status":"0","$FNAME":"LIB07_S1_L001_R1_001.fastq.gz"}
+{"line":227,"hop":1,"pass":3,"at":388.25,"ms":0.67,"command":"head -1 LIB07/repair_tmp/LIB07_S1_L001_R1_001.fastq","status":"0","out":[47,"f75879f22dab","@A01:77:HXYZ:1:1101:1000:2000 1:N:0:ACGT"],"alone":{"ms":0.39}}
+{"line":227,"hop":0,"pass":3,"at":390.15,"status":"0","$READ_TYPE":"R1","$CLEAN_FILE":"LIB07/repair_tmp/LIB07_S1_L001_R1_001.fastq","$FIRST_HEADER":"@A01:77:HXYZ:1:1101:1000:2000 1:N:0:ACGTACGTAC"}
+{"line":228,"hop":1,"pass":3,"at":392.64,"ms":0.67,"command":"tail -4 LIB07/repair_tmp/LIB07_S1_L001_R1_001.fastq","status":"0","out":[107,"02e6dacc4bd1","@A01:77:HXYZ:1:1104:6019:4151 1:N:0:ACGT"],"alone":{"ms":0.37}}
+{"line":228,"hop":2,"pass":3,"at":392.88,"ms":0.64,"command":"head -1","status":"0","in":[107,"02e6dacc4bd1","@A01:77:HXYZ:1:1104:6019:4151 1:N:0:ACGT"],"out":[47,"6cc4b150e193","@A01:77:HXYZ:1:1104:6019:4151 1:N:0:ACGT"],"alone":{"ms":0.284}}
+{"line":228,"hop":0,"pass":3,"at":394.96,"status":"0","$LAST_HEADER":"@A01:77:HXYZ:1:1104:6019:4151 1:N:0:ACGTACGTAC"}
+{"line":237,"hop":0,"pass":3,"at":396.05,"status":"0","$ALL_MATCH":"true"}
+{"line":223,"hop":1,"pass":4,"at":397.97,"ms":0.45,"command":"basename LIB07/LIB07_S1_L001_R2_001.fastq.gz","status":"0","out":[30,"a1d4a61b8aef","LIB07_S1_L001_R2_001.fastq.gz\n"],"alone":{"ms":0.387}}
+{"line":223,"hop":0,"pass":4,"at":399.66,"status":"0","$FNAME":"LIB07_S1_L001_R2_001.fastq.gz"}
+{"line":227,"hop":1,"pass":4,"at":401.65,"ms":0.59,"command":"head -1 LIB07/repair_tmp/LIB07_S1_L001_R2_001.fastq","status":"0","out":[47,"1a02823024da","@A01:77:HXYZ:1:1101:1000:2000 2:N:0:ACGT"],"alone":{"ms":0.278}}
+{"line":227,"hop":0,"pass":4,"at":403.49,"status":"0","$READ_TYPE":"R2","$CLEAN_FILE":"LIB07/repair_tmp/LIB07_S1_L001_R2_001.fastq","$FIRST_HEADER":"@A01:77:HXYZ:1:1101:1000:2000 2:N:0:ACGTACGTAC"}
+{"line":228,"hop":1,"pass":4,"at":406.12,"ms":0.49,"command":"tail -4 LIB07/repair_tmp/LIB07_S1_L001_R2_001.fastq","status":"0","out":[231,"fc0ce2be8c5a","@A01:77:HXYZ:1:1104:6019:4151 2:N:0:ACGT"],"alone":{"ms":0.353}}
+{"line":228,"hop":2,"pass":4,"at":406.2,"ms":0.47,"command":"head -1","status":"0","in":[231,"fc0ce2be8c5a","@A01:77:HXYZ:1:1104:6019:4151 2:N:0:ACGT"],"out":[47,"0364dbffc87c","@A01:77:HXYZ:1:1104:6019:4151 2:N:0:ACGT"],"alone":{"ms":0.349}}
+{"line":228,"hop":0,"pass":4,"at":408.53,"status":"0","$LAST_HEADER":"@A01:77:HXYZ:1:1104:6019:4151 2:N:0:ACGTACGTAC"}
+{"line":237,"hop":0,"pass":4,"at":409.65,"status":"0","$ALL_MATCH":"true"}
+{"line":244,"hop":1,"pass":1,"at":411.25,"command":"echo '  Format OK'","status":"0","out":[12,"27aacd73b597","  Format OK\n"],"alone":{}}
+{"line":245,"hop":1,"pass":1,"at":413.08,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":248,"hop":1,"pass":1,"at":415.12,"command":"echo '  Recompressing (this will take a while)...'","status":"0","out":[44,"fe29734a06ee","  Recompressing (this will take a while)"],"alone":{}}
+{"line":250,"hop":1,"pass":1,"at":417.15,"ms":0.5,"command":"basename LIB07/LIB07_S1_L001_I1_001.fastq.gz","status":"0","out":[30,"ac0d0cae9c5a","LIB07_S1_L001_I1_001.fastq.gz\n"],"alone":{"ms":0.301}}
+{"line":250,"hop":0,"pass":1,"at":419.12,"status":"0","$FNAME":"LIB07_S1_L001_I1_001.fastq.gz"}
+{"line":254,"hop":1,"pass":1,"at":420.37,"command":"echo -n '    I1: compressing... '","status":"0","out":[23,"198338c9398d","    I1: compressing... "],"alone":{}}
+{"line":255,"hop":1,"pass":1,"at":421.96,"ms":2.29,"command":"gzip -c LIB07/repair_tmp/LIB07_S1_L001_I1_001.fastq","status":"0","out":[9311,"98ecc33ae742","\u001f\\x8b\b\b{date}\u0000\u0003LIB07_S1_L001_I1_001.fast"],"differs":{"out":{"at":39,"debian":"\\x95\\x9d\\xbf\\x92\\xe48\\xaf\\xe5\\xfd\\xef)nD\\x99[FJ\\xfc\\x9f\\xd6U0b\\xb8","this":"\\xa5\\x9d\\xbd\\xae\\xf48\\xaf\\xa5\\xf3\\xef*\u0006\\xa8p\u001c\\x94\\xadGc\bhMT"}},"alone":{"ms":1.528,"differs":{"out":{"at":39,"debian":"\\x95\\x9d\\xbf\\x92\\xe48\\xaf\\xe5\\xfd\\xef)nD\\x99[FJ\\xfc\\x9f\\xd6U0b\\xb8","this":"\\xa5\\x9d\\xbd\\xae\\xf48\\xaf\\xa5\\xf3\\xef*\u0006\\xa8p\u001c\\x94\\xadGc\bhMT"}}}}
+{"line":255,"hop":0,"pass":1,"at":425.39,"status":"0","LIB07/LIB07_S1_L001_I1_001.fastq.gz":[9311,"98ecc33ae742","\u001f\\x8b\b\b{date}\u0000\u0003LIB07_S1_L001_I1_001.fast"],"differs":{"LIB07/LIB07_S1_L001_I1_001.fastq.gz":{"at":39,"debian":"\\x95\\x9d\\xbf\\x92\\xe48\\xaf\\xe5\\xfd\\xef)nD\\x99[FJ\\xfc\\x9f\\xd6U0b\\xb8","this":"\\xa5\\x9d\\xbd\\xae\\xf48\\xaf\\xa5\\xf3\\xef*\u0006\\xa8p\u001c\\x94\\xadGc\bhMT"}}}
+{"line":256,"hop":1,"pass":1,"at":427.92,"ms":0.54,"command":"stat -c%s LIB07/LIB07_S1_L001_I1_001.fastq.gz","status":"0","out":[5,"c8f6f88d9c17","9309\n"],"differs":{"out":{"at":1,"debian":"608\n","this":"309\n"}},"alone":{"ms":0.332}}
+{"line":256,"hop":0,"pass":1,"at":429.86,"status":"0","$NEW_SIZE":"9309","differs":{"$NEW_SIZE":{"at":1,"debian":"608","this":"309"}}}
+{"line":257,"hop":0,"pass":1,"at":430.72,"status":"0","$NEW_SIZE_MB":"0"}
+{"line":258,"hop":1,"pass":1,"at":432.3,"command":"echo '0 MB'","status":"0","out":[5,"1cd4f87f6244","0 MB\n"],"alone":{}}
+{"line":250,"hop":1,"pass":2,"at":434.5,"ms":0.53,"command":"basename LIB07/LIB07_S1_L001_I2_001.fastq.gz","status":"0","out":[30,"8fcaa3da47a1","LIB07_S1_L001_I2_001.fastq.gz\n"],"alone":{"ms":0.293}}
+{"line":250,"hop":0,"pass":2,"at":436.57,"status":"0","$FNAME":"LIB07_S1_L001_I2_001.fastq.gz"}
+{"line":254,"hop":1,"pass":2,"at":438.22,"command":"echo -n '    I2: compressing... '","status":"0","out":[23,"57462186c901","    I2: compressing... "],"alone":{}}
+{"line":255,"hop":1,"pass":2,"at":440.16,"ms":2.28,"command":"gzip -c LIB07/repair_tmp/LIB07_S1_L001_I2_001.fastq","status":"0","out":[9311,"998a1c6e4ec7","\u001f\\x8b\b\b{date}\u0000\u0003LIB07_S1_L001_I2_001.fast"],"differs":{"out":{"at":42,"debian":"\\x92캎\\xa5\\xfd\\xfb\u0014\u0013Qf\\x97\\x91\u0012\\xff\\xd3j\u0006#6\\xc7JK\\xc6","this":"\\xd2\\xf4\\xb8n\\xad\\xf3\\xb9\\x8aS\\xd5\\xe1\\xe9@\u0012\\xff\u0015\\x99Ū\\xa1\\xa3\\x8e\u0014\\xd8"}},"alone":{"ms":1.708,"differs":{"out":{"at":42,"debian":"\\x92캎\\xa5\\xfd\\xfb\u0014\u0013Qf\\x97\\x91\u0012\\xff\\xd3j\u0006#6\\xc7JK\\xc6","this":"\\xd2\\xf4\\xb8n\\xad\\xf3\\xb9\\x8aS\\xd5\\xe1\\xe9@\u0012\\xff\u0015\\x99Ū\\xa1\\xa3\\x8e\u0014\\xd8"}}}}
+{"line":255,"hop":0,"pass":2,"at":444.37,"status":"0","LIB07/LIB07_S1_L001_I2_001.fastq.gz":[9311,"998a1c6e4ec7","\u001f\\x8b\b\b{date}\u0000\u0003LIB07_S1_L001_I2_001.fast"],"differs":{"LIB07/LIB07_S1_L001_I2_001.fastq.gz":{"at":42,"debian":"\\x92캎\\xa5\\xfd\\xfb\u0014\u0013Qf\\x97\\x91\u0012\\xff\\xd3j\u0006#6\\xc7JK\\xc6","this":"\\xd2\\xf4\\xb8n\\xad\\xf3\\xb9\\x8aS\\xd5\\xe1\\xe9@\u0012\\xff\u0015\\x99Ū\\xa1\\xa3\\x8e\u0014\\xd8"}}}
+{"line":256,"hop":1,"pass":2,"at":446.81,"ms":0.6,"command":"stat -c%s LIB07/LIB07_S1_L001_I2_001.fastq.gz","status":"0","out":[5,"c8f6f88d9c17","9309\n"],"differs":{"out":{"at":1,"debian":"578\n","this":"309\n"}},"alone":{"ms":0.315}}
+{"line":256,"hop":0,"pass":2,"at":449.02,"status":"0","$NEW_SIZE":"9309","differs":{"$NEW_SIZE":{"at":1,"debian":"578","this":"309"}}}
+{"line":257,"hop":0,"pass":2,"at":450.17,"status":"0","$NEW_SIZE_MB":"0"}
+{"line":258,"hop":1,"pass":2,"at":451.73,"command":"echo '0 MB'","status":"0","out":[5,"1cd4f87f6244","0 MB\n"],"alone":{}}
+{"line":250,"hop":1,"pass":3,"at":454.39,"ms":0.46,"command":"basename LIB07/LIB07_S1_L001_R1_001.fastq.gz","status":"0","out":[30,"2e2b1063d08c","LIB07_S1_L001_R1_001.fastq.gz\n"],"alone":{"ms":0.263}}
+{"line":250,"hop":0,"pass":3,"at":456.69,"status":"0","$FNAME":"LIB07_S1_L001_R1_001.fastq.gz"}
+{"line":254,"hop":1,"pass":3,"at":458.12,"command":"echo -n '    R1: compressing... '","status":"0","out":[23,"9ae94eee2759","    R1: compressing... "],"alone":{}}
+{"line":255,"hop":1,"pass":3,"at":460.21,"ms":4.22,"command":"gzip -c LIB07/repair_tmp/LIB07_S1_L001_R1_001.fastq","status":"0","out":[16545,"04fb8ff1022b","\u001f\\x8b\b\b{date}\u0000\u0003LIB07_S1_L001_R1_001.fast"],"differs":{"out":{"at":39,"debian":"\\x9d\\x9d\\xcbr$=\u000e\\x9d\\xf7\\xf3\u0014\\x8e\\xd0ҵP)\\xef\\xb52\\x83\u0011\\xa2W","this":"\\x9c}\\xcb\\xd2\\xe3H\\xaf\\xdc~\\x9e\\xc2\u0011Z\\x9a\u000bI\\xbc\\xd7\\xca\u0015\u0015\\xf1\\x95W"}},"alone":{"ms":3.723,"differs":{"out":{"at":39,"debian":"\\x9d\\x9d\\xcbr$=\u000e\\x9d\\xf7\\xf3\u0014\\x8e\\xd0ҵP)\\xef\\xb52\\x83\u0011\\xa2W","this":"\\x9c}\\xcb\\xd2\\xe3H\\xaf\\xdc~\\x9e\\xc2\u0011Z\\x9a\u000bI\\xbc\\xd7\\xca\u0015\u0015\\xf1\\x95W"}}}}
+{"line":255,"hop":0,"pass":3,"at":466.08,"status":"0","LIB07/LIB07_S1_L001_R1_001.fastq.gz":[16545,"04fb8ff1022b","\u001f\\x8b\b\b{date}\u0000\u0003LIB07_S1_L001_R1_001.fast"],"differs":{"LIB07/LIB07_S1_L001_R1_001.fastq.gz":{"at":39,"debian":"\\x9d\\x9d\\xcbr$=\u000e\\x9d\\xf7\\xf3\u0014\\x8e\\xd0ҵP)\\xef\\xb52\\x83\u0011\\xa2W","this":"\\x9c}\\xcb\\xd2\\xe3H\\xaf\\xdc~\\x9e\\xc2\u0011Z\\x9a\u000bI\\xbc\\xd7\\xca\u0015\u0015\\xf1\\x95W"}}}
+{"line":256,"hop":1,"pass":3,"at":468.7,"ms":0.47,"command":"stat -c%s LIB07/LIB07_S1_L001_R1_001.fastq.gz","status":"0","out":[6,"2ead15f407d1","16543\n"],"differs":{"out":{"at":2,"debian":"808\n","this":"543\n"}},"alone":{"ms":0.322}}
+{"line":256,"hop":0,"pass":3,"at":471.02,"status":"0","$NEW_SIZE":"16543","differs":{"$NEW_SIZE":{"at":2,"debian":"808","this":"543"}}}
+{"line":257,"hop":0,"pass":3,"at":472.49,"status":"0","$NEW_SIZE_MB":"0"}
+{"line":258,"hop":1,"pass":3,"at":473.96,"command":"echo '0 MB'","status":"0","out":[5,"1cd4f87f6244","0 MB\n"],"alone":{}}
+{"line":250,"hop":1,"pass":4,"at":476.13,"ms":0.46,"command":"basename LIB07/LIB07_S1_L001_R2_001.fastq.gz","status":"0","out":[30,"a1d4a61b8aef","LIB07_S1_L001_R2_001.fastq.gz\n"],"alone":{"ms":0.357}}
+{"line":250,"hop":0,"pass":4,"at":478.1,"status":"0","$FNAME":"LIB07_S1_L001_R2_001.fastq.gz"}
+{"line":254,"hop":1,"pass":4,"at":479.63,"command":"echo -n '    R2: compressing... '","status":"0","out":[23,"39610699f6b6","    R2: compressing... "],"alone":{}}
+{"line":255,"hop":1,"pass":4,"at":481.53,"ms":14.72,"command":"gzip -c LIB07/repair_tmp/LIB07_S1_L001_R2_001.fastq","status":"0","out":[38270,"d3b6678ee0a3","\u001f\\x8b\b\b{date}\u0000\u0003LIB07_S1_L001_R2_001.fast"],"differs":{"out":{"at":39,"debian":"\\xad\\xbd˒#\\xbd\\xce$\\xb8?O1fZ\\xb6\u0016\\x95\\xa5{\\xac\\x9aF\\xb3\\xe4","this":"\\x9c}K\\x92#K\u000e\\xdc~N!\\xb3\\*\u0017U\\xc5\\xac\u0014\u0016f\f\\xad"}},"alone":{"ms":9.753,"differs":{"out":{"at":39,"debian":"\\xad\\xbd˒#\\xbd\\xce$\\xb8?O1fZ\\xb6\u0016\\x95\\xa5{\\xac\\x9aF\\xb3\\xe4","this":"\\x9c}K\\x92#K\u000e\\xdc~N!\\xb3\\*\u0017U\\xc5\\xac\u0014\u0016f\f\\xad"}}}}
+{"line":255,"hop":0,"pass":4,"at":497.92,"status":"0","LIB07/LIB07_S1_L001_R2_001.fastq.gz":[38270,"d3b6678ee0a3","\u001f\\x8b\b\b{date}\u0000\u0003LIB07_S1_L001_R2_001.fast"],"differs":{"LIB07/LIB07_S1_L001_R2_001.fastq.gz":{"at":39,"debian":"\\xad\\xbd˒#\\xbd\\xce$\\xb8?O1fZ\\xb6\u0016\\x95\\xa5{\\xac\\x9aF\\xb3\\xe4","this":"\\x9c}K\\x92#K\u000e\\xdc~N!\\xb3\\*\u0017U\\xc5\\xac\u0014\u0016f\f\\xad"}}}
+{"line":256,"hop":1,"pass":4,"at":500.27,"ms":0.62,"command":"stat -c%s LIB07/LIB07_S1_L001_R2_001.fastq.gz","status":"0","out":[6,"5f56689a512f","38268\n"],"differs":{"out":{"at":2,"debian":"755\n","this":"268\n"}},"alone":{"ms":0.336}}
+{"line":256,"hop":0,"pass":4,"at":502.17,"status":"0","$NEW_SIZE":"38268","differs":{"$NEW_SIZE":{"at":2,"debian":"755","this":"268"}}}
+{"line":257,"hop":0,"pass":4,"at":503.03,"status":"0","$NEW_SIZE_MB":"0"}
+{"line":258,"hop":1,"pass":4,"at":504.98,"command":"echo '0 MB'","status":"0","out":[5,"1cd4f87f6244","0 MB\n"],"alone":{}}
+{"line":260,"hop":1,"pass":1,"at":506.55,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":265,"hop":1,"pass":1,"at":508.19,"command":"echo '--- Step 5: Final verification ---'","status":"0","out":[35,"21f9529e4c54","--- Step 5: Final verification ---\n"],"alone":{}}
+{"line":266,"hop":1,"pass":1,"at":509.89,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":270,"hop":1,"pass":1,"at":511.68,"ms":0.47,"command":"basename LIB07/LIB07_S1_L001_I1_001.fastq.gz","status":"0","out":[30,"ac0d0cae9c5a","LIB07_S1_L001_I1_001.fastq.gz\n"],"alone":{"ms":0.352}}
+{"line":270,"hop":0,"pass":1,"at":513.93,"status":"0","$FNAME":"LIB07_S1_L001_I1_001.fastq.gz"}
+{"line":274,"hop":1,"pass":1,"at":515.48,"ms":0.46,"command":"gzip -t LIB07/LIB07_S1_L001_I1_001.fastq.gz","status":"0","alone":{"ms":0.352}}
+{"line":279,"hop":0,"pass":1,"at":517.25,"status":"0","$GZ_OK":"OK","$FINAL_OK":"true"}
+{"line":284,"hop":1,"pass":1,"at":519.11,"ms":0.58,"command":"wc -l","status":"0","out":[5,"3002cba10d91","2872\n"],"alone":{"ms":0.307}}
+{"line":290,"hop":0,"pass":1,"at":521.62,"status":"0","$FINAL_LINES":"2872","$FINAL_READS":"718"}
+{"line":292,"hop":1,"pass":1,"at":523.02,"command":"echo '  I1: 718 reads, gzip=OK'","status":"0","out":[25,"620d2c521709","  I1: 718 reads, gzip=OK\n"],"alone":{}}
+{"line":270,"hop":1,"pass":2,"at":524.65,"ms":0.39,"command":"basename LIB07/LIB07_S1_L001_I2_001.fastq.gz","status":"0","out":[30,"8fcaa3da47a1","LIB07_S1_L001_I2_001.fastq.gz\n"],"alone":{"ms":0.266}}
+{"line":270,"hop":0,"pass":2,"at":526.58,"status":"0","$FNAME":"LIB07_S1_L001_I2_001.fastq.gz"}
+{"line":274,"hop":1,"pass":2,"at":528.43,"ms":0.52,"command":"gzip -t LIB07/LIB07_S1_L001_I2_001.fastq.gz","status":"0","alone":{"ms":0.473}}
+{"line":279,"hop":0,"pass":2,"at":530.37,"status":"0","$GZ_OK":"OK","$FINAL_OK":"true"}
+{"line":284,"hop":1,"pass":2,"at":531.89,"ms":0.35,"command":"wc -l","status":"0","out":[5,"3002cba10d91","2872\n"],"alone":{"ms":0.364}}
+{"line":290,"hop":0,"pass":2,"at":533.42,"status":"0","$FINAL_LINES":"2872","$FINAL_READS":"718"}
+{"line":292,"hop":1,"pass":2,"at":534.71,"command":"echo '  I2: 718 reads, gzip=OK'","status":"0","out":[25,"601b64a43a5f","  I2: 718 reads, gzip=OK\n"],"alone":{}}
+{"line":270,"hop":1,"pass":3,"at":536.56,"ms":0.65,"command":"basename LIB07/LIB07_S1_L001_R1_001.fastq.gz","status":"0","out":[30,"2e2b1063d08c","LIB07_S1_L001_R1_001.fastq.gz\n"],"alone":{"ms":0.289}}
+{"line":270,"hop":0,"pass":3,"at":538.51,"status":"0","$FNAME":"LIB07_S1_L001_R1_001.fastq.gz"}
+{"line":274,"hop":1,"pass":3,"at":539.78,"ms":0.46,"command":"gzip -t LIB07/LIB07_S1_L001_R1_001.fastq.gz","status":"0","alone":{"ms":0.404}}
+{"line":279,"hop":0,"pass":3,"at":541.06,"status":"0","$GZ_OK":"OK","$FINAL_OK":"true"}
+{"line":284,"hop":1,"pass":3,"at":543.15,"ms":0.77,"command":"wc -l","status":"0","out":[5,"3002cba10d91","2872\n"],"alone":{"ms":0.327}}
+{"line":290,"hop":0,"pass":3,"at":545.82,"status":"0","$FINAL_LINES":"2872","$FINAL_READS":"718"}
+{"line":292,"hop":1,"pass":3,"at":547.53,"command":"echo '  R1: 718 reads, gzip=OK'","status":"0","out":[25,"2caabea74ede","  R1: 718 reads, gzip=OK\n"],"alone":{}}
+{"line":270,"hop":1,"pass":4,"at":549.57,"ms":0.47,"command":"basename LIB07/LIB07_S1_L001_R2_001.fastq.gz","status":"0","out":[30,"a1d4a61b8aef","LIB07_S1_L001_R2_001.fastq.gz\n"],"alone":{"ms":0.287}}
+{"line":270,"hop":0,"pass":4,"at":551.28,"status":"0","$FNAME":"LIB07_S1_L001_R2_001.fastq.gz"}
+{"line":274,"hop":1,"pass":4,"at":552.64,"ms":0.58,"command":"gzip -t LIB07/LIB07_S1_L001_R2_001.fastq.gz","status":"0","alone":{"ms":0.518}}
+{"line":279,"hop":0,"pass":4,"at":554.72,"status":"0","$GZ_OK":"OK","$FINAL_OK":"true"}
+{"line":284,"hop":1,"pass":4,"at":556.57,"ms":0.39,"command":"wc -l","status":"0","out":[5,"3002cba10d91","2872\n"],"alone":{"ms":0.386}}
+{"line":290,"hop":0,"pass":4,"at":557.93,"status":"0","$FINAL_LINES":"2872","$FINAL_READS":"718"}
+{"line":292,"hop":1,"pass":4,"at":559.47,"command":"echo '  R2: 718 reads, gzip=OK'","status":"0","out":[25,"161fe28dd2ca","  R2: 718 reads, gzip=OK\n"],"alone":{}}
+{"line":294,"hop":1,"pass":1,"at":561.02,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":297,"hop":1,"pass":1,"at":563.19,"command":"echo ============================================================","status":"0","out":[61,"4811a0587ac3","========================================"],"alone":{}}
+{"line":298,"hop":1,"pass":1,"at":564.81,"command":"echo ' REPAIR SUCCESSFUL'","status":"0","out":[19,"22c09123cbbe"," REPAIR SUCCESSFUL\n"],"alone":{}}
+{"line":299,"hop":1,"pass":1,"at":566.12,"command":"echo ============================================================","status":"0","out":[61,"4811a0587ac3","========================================"],"alone":{}}
+{"line":300,"hop":1,"pass":1,"at":567.64,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":301,"hop":1,"pass":1,"at":569.2,"command":"echo '  Library:     LIB07'","status":"0","out":[21,"381a336de18f","  Library:     LIB07\n"],"alone":{}}
+{"line":302,"hop":1,"pass":1,"at":570.82,"command":"echo '  Final reads: 718 per file (all matched)'","status":"0","out":[42,"e70707f69d28","  Final reads: 718 per file (all matched"],"alone":{}}
+{"line":303,"hop":1,"pass":1,"at":572.96,"command":"echo '  Originals:   LIB07/REPAIR_BACKUP/'","status":"0","out":[36,"860593dd58fa","  Originals:   LIB07/REPAIR_BACKUP/\n"],"alone":{}}
+{"line":304,"hop":1,"pass":1,"at":574.29,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":308,"hop":3,"pass":1,"at":578.19,"ms":2.35,"command":"sort","status":"0","in":[120,"e92cd33b2ce7","LIB07_S1_L001_I1_001.fastq.gz\nLIB07_S1_L"],"out":[120,"e92cd33b2ce7","LIB07_S1_L001_I1_001.fastq.gz\nLIB07_S1_L"],"differs":{"in":{"at":15,"debian":"2_001.fastq.gz\nLIB07_S1_","this":"1_001.fastq.gz\nLIB07_S1_"}},"alone":{"ms":0.37}}
+{"line":308,"hop":1,"pass":1,"at":578.19,"command":"echo LIB07_S1_L001_I1_001.fastq.gz LIB07_S1_L001_I2_001.fastq.gz LIB07_S1_L001_R1_001.fastq.gz LIB07_S1_L001_R2_001.fast","status":"0","out":[120,"9411faa065e4","LIB07_S1_L001_I1_001.fastq.gz LIB07_S1_L"],"differs":{"command":{"at":20,"debian":"2_001.fastq.gz LIB07_S1_","this":"1_001.fastq.gz LIB07_S1_"},"out":{"at":15,"debian":"2_001.fastq.gz LIB07_S1_","this":"1_001.fastq.gz LIB07_S1_"}},"alone":{"differs":{"out":{"at":15,"debian":"2_001.fastq.gz LIB07_S1_","this":"1_001.fastq.gz LIB07_S1_"}}}}
+{"line":308,"hop":2,"pass":1,"at":579.33,"ms":0.31,"command":"tr ' ' '\\n'","status":"0","in":[120,"9411faa065e4","LIB07_S1_L001_I1_001.fastq.gz LIB07_S1_L"],"out":[120,"e92cd33b2ce7","LIB07_S1_L001_I1_001.fastq.gz\nLIB07_S1_L"],"differs":{"in":{"at":15,"debian":"2_001.fastq.gz LIB07_S1_","this":"1_001.fastq.gz LIB07_S1_"},"out":{"at":15,"debian":"2_001.fastq.gz\nLIB07_S1_","this":"1_001.fastq.gz\nLIB07_S1_"}},"alone":{"ms":0.296}}
+{"line":308,"hop":0,"pass":1,"at":581.9,"status":"0","$FNAME":"LIB07_S1_L001_I1_001.fastq.gz"}
+{"line":309,"hop":0,"pass":1,"at":583.13,"status":"0","$RT":"I1"}
+{"line":311,"hop":0,"pass":1,"at":584.51,"status":"0","$ORIGINAL":"812"}
+{"line":318,"hop":1,"pass":1,"at":585.92,"command":"echo '  Cleanup: you can remove temp files with:'","status":"0","out":[43,"7f3b475aa258","  Cleanup: you can remove temp files wit"],"alone":{}}
+{"line":319,"hop":1,"pass":1,"at":587.74,"command":"echo '    rm -rf LIB07/repair_tmp'","status":"0","out":[28,"d97d2acade76","    rm -rf LIB07/repair_tmp\n"],"alone":{}}
+{"line":320,"hop":1,"pass":1,"at":589.83,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":321,"hop":1,"pass":1,"at":591.49,"command":"echo '  To restore originals if needed:'","status":"0","out":[34,"6e7629c9e287","  To restore originals if needed:\n"],"alone":{}}
+{"line":322,"hop":1,"pass":1,"at":593.22,"command":"echo '    for f in LIB07/REPAIR_BACKUP/*.fastq.gz; do'","status":"0","out":[48,"9219a203a888","    for f in LIB07/REPAIR_BACKUP/*.fastq"],"alone":{}}
+{"line":323,"hop":1,"pass":1,"at":595.0,"command":"echo '      cp \"$f\" \"LIB07/$(basename \"$f\")\"'","status":"0","out":[39,"ceaef6344bbb","      cp \"$f\" \"LIB07/$(basename \"$f\")\"\n"],"alone":{}}
+{"line":324,"hop":1,"pass":1,"at":596.6,"command":"echo '    done'","status":"0","out":[9,"d7c07d5b6965","    done\n"],"alone":{}}
+{"line":330,"hop":1,"pass":1,"at":598.79,"command":"echo ''","status":"0","out":[1,"01ba4719c80b","\n"],"alone":{}}
+{"line":331,"hop":2,"pass":1,"at":601.01,"ms":0.77,"command":"date","status":"0","out":[29,"b90b4c693209","Wed Dec 23 22:00:00 UTC 2026\n"],"alone":{"ms":0.518}}
+{"line":331,"hop":1,"pass":1,"at":603.68,"command":"echo 'Done: Wed Dec 23 22:00:00 UTC 2026'","status":"0","out":[35,"8bcf05cfe57c","Done: Wed Dec 23 22:00:00 UTC 2026\n"],"alone":{}}

@@ -361,12 +361,20 @@ pub fn dictionary(prop: u8) -> usize {
 pub fn property(size: usize) -> u8 {
     (0..=39).find(|&p| dictionary(p) >= size).unwrap_or(40)
 }
-pub fn block_header(o: Options, sizes: Option<(usize, usize)>) -> Vec<u8> {
+/// `sizes` are those of the block, packed and unpacked, and `most` is what a block can
+/// hold. The header has room for the sizes of a full block, as xz-utils 5.8.1 leaves it.
+/// The packed size that it allows for was found from the headers that it writes.
+pub fn block_header(o: Options, sizes: Option<(usize, usize)>, most: usize) -> Vec<u8> {
     let mut h = vec![0, 0];
+    let mut spare = 0;
     if let Some((c, u)) = sizes {
         h[1] = 0xc0;
         put(&mut h, c as u64);
-        put(&mut h, u as u64)
+        put(&mut h, u as u64);
+        let mut full = vec![];
+        put(&mut full, (most + 96 + 3 * most.div_ceil(65536)) as u64);
+        put(&mut full, most as u64);
+        spare = full.len().saturating_sub(h.len() - 2);
     }
     for f in o.filters.into_iter().flatten() {
         h[1] += 1;
@@ -380,6 +388,7 @@ pub fn block_header(o: Options, sizes: Option<(usize, usize)>) -> Vec<u8> {
         }
     }
     h.extend_from_slice(&[0x21, 1, property(o.dict())]);
+    h.resize(h.len() + spare, 0);
     h[0] = h.len().div_ceil(4) as u8;
     finish(&mut h);
     h
@@ -427,7 +436,7 @@ fn a_start_address_must_fit_the_instructions() {
     ] {
         let mut opt = Options::default();
         opt.filters[0] = Some(Filter::Branch(branch, start));
-        let read = block(&block_header(opt, None));
+        let read = block(&block_header(opt, None, 0));
         assert_eq!(read.is_ok(), good, "{branch:?}");
         assert_eq!(encode(&b""[..], vec![], opt).is_ok(), good, "{branch:?}");
     }

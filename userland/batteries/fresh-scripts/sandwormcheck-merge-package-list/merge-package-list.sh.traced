@@ -1,0 +1,126 @@
+#!/bin/sh
+. /usr/local/lib/real-world/trace.sh
+# Merge a vendor package feed into signatures/compromised-packages.txt.
+#
+#   ./tools/merge-package-list.sh FEED [FEED...]
+#
+# FEED is either:
+#   - a Socket-style CSV with an "Ecosystem,Namespace,Name,Version,..." header, or
+#   - a plain text file with one `name@version` per line.
+#
+# The result is the UNION of the existing list and every feed. This is a merge,
+# never a replace, because no single vendor feed is complete: as of 2026-08-04
+# both the Wiz CSV and Socket's CSV omit the entire `@keyv/*` scope -- the
+# campaign's namesake -- which only JFrog published. Overwriting from one feed
+# would silently drop 19 confirmed packages.
+#
+# Prints a summary to stderr and the merged list to stdout, so a refresh is:
+#
+#   curl -sSf 'https://socket.dev/api/public/supply-chain-attacks/keyv-and-cacheable-compromise/packages.csv' \
+#     -o /tmp/socket.csv
+#   ./tools/merge-package-list.sh /tmp/socket.csv > /tmp/merged.txt
+#   mv /tmp/merged.txt signatures/compromised-packages.txt
+#   ./tools/make-package-signatures.sh signatures/compromised-packages.txt \
+#     > signatures/shai-hulud-2026-08-packages.conf
+#
+# This tool makes no network calls of its own: fetch the feed separately so the
+# repository stays usable on an air-gapped host. See docs/signatures.md.
+
+set -eu
+
+PROGNAME="merge-package-list"
+BASE="signatures/compromised-packages.txt"
+
+[ $# -ge 1 ] || {
+	hop 34.1 printf 'usage: %s FEED [FEED...]\n' "$PROGNAME" >&2
+	exit 2
+}
+
+WORK=$(hop 38.1 mktemp -d "${TMPDIR:-/tmp}/mergepkg.XXXXXX")
+see 38 WORK -- "$WORK"
+trap 'hop 39.1 rm -rf "$WORK"' EXIT
+
+# Normalize one feed to name@version, one per line.
+normalize() {
+	# A Socket-style CSV is detected by its header rather than by file extension.
+	if hop 44.1 head -1 "$1" | stage 44.2 grep -qi '^ecosystem,namespace,name,version'; then
+		# Only npm rows are taken. Socket's feed gained a golang section on
+		# 2026-08-05 when the worm moved into the maintainer's Go repositories, and
+		# a Go module version (v0.0.0-20260805040439-27421527967b) is neither valid
+		# in a PKGVER record nor something this scanner reads: PKGVER matches
+		# package.json and npm-family lockfiles only. Ingesting them would either
+		# bloat the signature set with records that can never match, or fail the
+		# generator's validation. Skipped rows are COUNTED and reported, never
+		# dropped in silence -- see docs/references.md for the ecosystem note.
+		hop 53.1 awk -F',' -v other="$WORK/skipped-eco" '
+			NR == 1 { next }
+			{
+				eco = $1; ns = $2; nm = $3; ver = $4
+				gsub(/^[ \t"]+|[ \t"\r]+$/, "", eco)
+				gsub(/^[ \t"]+|[ \t"\r]+$/, "", ns)
+				gsub(/^[ \t"]+|[ \t"\r]+$/, "", nm)
+				gsub(/^[ \t"]+|[ \t"\r]+$/, "", ver)
+				if (nm == "" || ver == "") next
+				if (tolower(eco) != "npm") { print tolower(eco) >> other; next }
+				print (ns == "" ? nm : ns "/" nm) "@" ver
+			}
+		' "$1"
+		see 65 -- "$WORK/skipped-eco"
+		if [ -s "$WORK/skipped-eco" ]; then
+			hop 67.1 printf '%s: %s: skipped %s non-npm row(s):' "$PROGNAME" "$1" \
+				"$(hop 68.1 wc -l <"$WORK/skipped-eco" | stage 68.2 tr -d ' ')" >&2
+			hop 69.1 sort "$WORK/skipped-eco" | stage 69.2 uniq -c | stage 69.3 awk '{printf " %s(%s)", $2, $1}' >&2
+			hop 70.1 printf '\n%s:   this scanner reads npm manifests and lockfiles only; see docs/references.md\n' \
+				"$PROGNAME" >&2
+			see 71
+			: >"$WORK/skipped-eco"
+			see 72 -- "$WORK/skipped-eco"
+		fi
+	else
+		hop 75.1 awk '{ sub(/\r$/, ""); gsub(/^[ \t]+|[ \t]+$/, "") } NF && $0 !~ /^#/ { print }' "$1"
+	fi
+}
+
+[ -f "$BASE" ] || {
+	hop 80.1 printf '%s: base list not found: %s (run from the repository root)\n' "$PROGNAME" "$BASE" >&2
+	exit 1
+}
+
+normalize "$BASE" | stage 84.1 sort -u >"$WORK/base"
+see 84 -- "$WORK/base"
+hop 85.1 cp "$WORK/base" "$WORK/all"
+see 85 -- "$WORK/all"
+
+for feed in "$@"; do
+	see 87 feed
+	[ -f "$feed" ] || {
+		hop 89.1 printf '%s: feed not found: %s\n' "$PROGNAME" "$feed" >&2
+		exit 1
+	}
+	normalize "$feed" | stage 92.1 sort -u >"$WORK/feed"
+	see 92 -- "$WORK/feed"
+	_n=$(hop 93.1 wc -l <"$WORK/feed" | stage 93.2 tr -d ' ')
+	see 93 _n
+	_new=$(hop 94.1 comm -13 "$WORK/all" "$WORK/feed" | stage 94.2 wc -l | stage 94.3 tr -d ' ')
+	see 94 _new
+	_absent=$(hop 95.1 comm -23 "$WORK/all" "$WORK/feed" | stage 95.2 wc -l | stage 95.3 tr -d ' ')
+	see 95 _absent
+	hop 96.1 printf '%s: %s -> %s pair(s); %s new, %s already-known pair(s) absent from this feed\n' \
+		"$PROGNAME" "$feed" "$_n" "$_new" "$_absent" >&2
+	if [ "$_absent" -gt 0 ]; then
+		hop 99.1 printf '%s:   (kept -- no feed is authoritative on its own)\n' "$PROGNAME" >&2
+	fi
+	hop 101.1 sort -u "$WORK/all" "$WORK/feed" >"$WORK/next"
+	see 101 -- "$WORK/next"
+	hop 102.1 mv "$WORK/next" "$WORK/all"
+	see 102 -- "$WORK/next" "$WORK/all"
+done
+
+_before=$(hop 105.1 wc -l <"$WORK/base" | stage 105.2 tr -d ' ')
+see 105 _before
+_after=$(hop 106.1 wc -l <"$WORK/all" | stage 106.2 tr -d ' ')
+see 106 _after
+hop 107.1 printf '%s: %s -> %s pair(s), %s name(s)\n' "$PROGNAME" "$_before" "$_after" \
+	"$(hop 108.1 sed 's/@[^@]*$//' "$WORK/all" | stage 108.2 sort -u | stage 108.3 wc -l | stage 108.4 tr -d ' ')" >&2
+
+hop 110.1 cat "$WORK/all"

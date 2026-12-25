@@ -115,6 +115,7 @@ path that picks it, with the package or command that ties the two.
 It also names the scripts in the real-world folders whose tables list a command the change
 affects. Those are other people's scripts, run against recorded servers;
 [`real-world/README.md`](real-world/README.md) describes them.
+[`fresh-scripts/README.md`](fresh-scripts/README.md) has ten more, chosen blind, and their first run.
 
 `coverage.tsv` lists each (command, option group) the steps use, counted
 against `tools/breplay/options.tsv`. An option that requires an argument

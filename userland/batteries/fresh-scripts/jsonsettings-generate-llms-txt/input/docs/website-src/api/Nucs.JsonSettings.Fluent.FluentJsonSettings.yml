@@ -1,0 +1,7 @@
+### YamlMime:ManagedReference
+uid: Nucs.JsonSettings.Fluent.FluentJsonSettings
+commentId: T:Nucs.JsonSettings.Fluent.FluentJsonSettings
+langs:
+- csharp
+- vb
+summary: Fluent extensions.

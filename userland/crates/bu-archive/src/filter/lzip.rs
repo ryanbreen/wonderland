@@ -54,7 +54,7 @@ fn container_size(bytes: &[u8]) -> u8 {
     size.next_power_of_two().trailing_zeros() as u8
 }
 
-pub(super) fn encode(r: impl Read, w: impl Write, options: bu_xz::Options) -> Result<()> {
+pub(super) fn encode(r: impl Read, w: impl Write) -> Result<()> {
     let mut source = Source {
         inner: r,
         crc: 0,
@@ -64,6 +64,10 @@ pub(super) fn encode(r: impl Read, w: impl Write, options: bu_xz::Options) -> Re
         inner: w,
         header: vec![],
         size: 0,
+    };
+    let options = bu_xz::Options {
+        format: bu_xz::Format::Lzma,
+        ..Default::default()
     };
     bu_xz::encode(&mut source, &mut member, options)?;
     let Member {
