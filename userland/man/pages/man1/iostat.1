@@ -68,14 +68,29 @@ Read the counters from DIR in place of the system's, or in addition to them.
 .TP
 .B \-V
 Print the version.
+.SH ENVIRONMENT
+.TP
+.B POSIXLY_CORRECT
+Show amounts in blocks of 512 bytes.
+.TP
+.B S_COLORS
+never or always. Without it only a terminal gets colors.
+.TP
+.B S_COLORS_SGR
+Codes for the colors, such as N=34;1:Z=34;22, with the letters that sar(1) explains.
+.TP
+.B S_TIME_FORMAT
+ISO makes dates YYYY-MM-DD, and those of \-t also have the time zone.
 .SH LIMITS
-\-G and \-U are additions. S_COLORS, S_TIME_FORMAT, and S_REPEAT_HEADER have
-no effect: the report has no colors, and its date is always month, day, and
-year.
+\-G and \-U are additions.
+.PP
+\-g NAME ALL lists the devices in the order that the kernel does.
+.PP
+The name of a device has a ? in place of each control character.
 .SH HOSTS
 On FreeBSD the disks are those of iostat(8) there, without partitions. FreeBSD
 does not count merged requests, discards, flushes, or time waiting for a disk,
 which show as 0. macOS has no disk counters, so there only \-c works,
 and the other reports say that they are not supported.
 .SH SEE ALSO
-mpstat(1), sar(1)
+mpstat(1), pidstat(1), sar(1)

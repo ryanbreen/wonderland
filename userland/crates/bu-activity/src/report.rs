@@ -1,445 +1,18 @@
-//! Live and archived sar observations share the same rate calculations.
+//! The reports of saved records: those of sar -f and sa2, and the exports of sadf.
 use super::*;
+use activity::{Interval, Table};
+use args::Args;
+use export::{at, Document, Moment};
 use history::Record;
-#[derive(Clone)]
-struct Row {
-    kind: &'static str,
-    label: Vec<u8>,
-    columns: &'static str,
-    values: Vec<f64>,
-}
-type Map = BTreeMap<Vec<u8>, Vec<u64>>;
-fn counters(data: &[u8]) -> Map {
-    lines(data)
-        .filter_map(|line| {
-            let mut it = words(line);
-            let k = it.next()?;
-            Some((
-                k.strip_suffix(b":").unwrap_or(k).to_vec(),
-                it.map_while(|s| parse(s).ok()).collect(),
-            ))
-        })
-        .collect()
-}
-/// The names that start the lines, in the order that the kernel gave them.
-fn names(data: &[u8]) -> impl Iterator<Item = &[u8]> {
-    lines(data)
-        .filter_map(|line| words(line).next())
-        .map(|k| k.strip_suffix(b":").unwrap_or(k))
-}
-fn get(m: &Map, k: &[u8], i: usize) -> u64 {
-    m.get(k).and_then(|v| v.get(i)).copied().unwrap_or_default()
-}
-fn elapsed(r: &Record) -> Result<f64> {
-    let t = parse::<f64>(words(r.get(b"uptime")).next().ok_or_else(invalid)?)?;
-    if t.is_finite() && t > 0. {
-        Ok(t)
-    } else {
-        Err(invalid())
-    }
-}
-fn cpu_match(filter: Option<&[u8]>, id: &[u8]) -> Result<bool> {
-    let Some(f) = filter else {
-        return Ok(id.is_empty());
-    };
-    if f == b"ALL" {
-        return Ok(true);
-    }
-    let mut found = false;
-    for s in f.split(|&b| b == b',') {
-        if s == b"all" {
-            found |= id.is_empty();
-            continue;
-        }
-        let mut parts = s.split(|&b| b == b'-');
-        let a = parse::<u32>(parts.next().ok_or_else(bad)?)?;
-        let b = parts.next().map(parse).transpose()?.unwrap_or(a);
-        if a > b || parts.next().is_some() {
-            return Err(bad());
-        }
-        found |= !id.is_empty() && (a..=b).contains(&parse(id)?)
-    }
-    Ok(found)
-}
-fn rows(o: &Args, prev: &Record, r: &Record, dt: f64) -> Result<Vec<Row>> {
-    let mut out = vec![];
-    let mut add = |kind, label: &[u8], columns, values| {
-        out.push(Row {
-            kind,
-            label: label.to_vec(),
-            columns,
-            values,
-        })
-    };
-    let all = o.has(b'A');
-    let a = counters(prev.get(b"stat"));
-    let b = counters(r.get(b"stat"));
-    let rate =
-        |a: &Map, b: &Map, k: &[u8], i| get(b, k, i).saturating_sub(get(a, k, i)) as f64 / dt;
-    if all || o.has(b'u') || !o.flags.iter().any(|c| b"rdwbqSWBIn".contains(c)) {
-        for k in names(r.get(b"stat")) {
-            let (Some(id), Some(v)) = (k.strip_prefix(b"cpu"), b.get(k)) else {
-                continue;
-            };
-            if !cpu_match(
-                o.value(b'P').or_else(|| all.then_some(b"ALL".as_slice())),
-                id,
-            )? {
-                continue;
-            }
-            if v.len() < 4 {
-                return Err(invalid());
-            }
-            let ticks = cpu(array(v), a.get(k).map_or([0; 10], |x| array(x)));
-            let id = if id.is_empty() { b"all".as_slice() } else { id };
-            let [usr, nice, sys, wait, irq, soft, steal, guest, gnice, idle] = ticks;
-            if all || o.value(b'u').is_some() {
-                add(
-                    "CPU",
-                    id,
-                    "%usr %nice %sys %iowait %steal %irq %soft %guest %gnice %idle",
-                    vec![usr, nice, sys, wait, steal, irq, soft, guest, gnice, idle],
-                )
-            } else {
-                add(
-                    "CPU",
-                    id,
-                    "%user %nice %system %iowait %steal %idle",
-                    compact(ticks).to_vec(),
-                )
-            }
-        }
-    }
-    if all || o.has(b'w') {
-        add(
-            "tasks",
-            b"",
-            "proc/s cswch/s",
-            vec![rate(&a, &b, b"processes", 0), rate(&a, &b, b"ctxt", 0)],
-        )
-    }
-    if all || o.has(b'I') {
-        if o.includes(b'K', b"sum") {
-            add("intr", b"sum", "intr/s", vec![rate(&a, &b, b"intr", 0)])
-        }
-        if all || o.value(b'I') == Some(b"ALL") {
-            let old = counters(prev.get(b"interrupts"));
-            let now = counters(r.get(b"interrupts"));
-            for irq in names(r.get(b"interrupts")) {
-                let v = now.get(irq).map_or(&[][..], |v| v);
-                if !v.is_empty() && o.includes(b'K', irq) {
-                    let sum = (0..v.len())
-                        .map(|i| v[i].saturating_sub(get(&old, irq, i)) as f64)
-                        .sum::<f64>();
-                    add("intr", irq, "intr/s", vec![sum / dt])
-                }
-            }
-        }
-    }
-    if all || o.has(b'q') {
-        let v: Vec<_> = words(r.get(b"loadavg")).collect();
-        if v.len() >= 4 {
-            let mut q = v[3].split(|&b| b == b'/');
-            let mut vals = q.by_ref().map(parse).collect::<Result<Vec<f64>>>()?;
-            if vals.len() != 2 {
-                return Err(invalid());
-            }
-            for part in &v[..3] {
-                vals.push(parse(part)?)
-            }
-            vals.push(get(&b, b"procs_blocked", 0) as f64);
-            add(
-                "queue",
-                b"",
-                "runq-sz plist-sz ldavg-1 ldavg-5 ldavg-15 blocked",
-                vals,
-            )
-        }
-    }
-    if all || o.has(b'r') || o.has(b'S') {
-        let m = counters(r.get(b"meminfo"));
-        let mem = |k: &[u8]| get(&m, k, 0) as f64;
-        if all || o.has(b'r') {
-            let total = mem(b"MemTotal");
-            let free = mem(b"MemFree");
-            let cache = mem(b"Cached");
-            let buf = mem(b"Buffers");
-            let used = (total - free - cache - buf - mem(b"Slab")).max(0.);
-            let commit = mem(b"Committed_AS");
-            add("memory",b"","kbmemfree kbavail kbmemused %memused kbbuffers kbcached kbcommit %commit kbactive kbinact kbdirty",
- vec![free,mem(b"MemAvailable"),used,ratio(used*100.,total),buf,cache,commit,ratio(commit*100.,total+mem(b"SwapTotal")),mem(b"Active"),mem(b"Inactive"),mem(b"Dirty")])
-        }
-        if all || o.has(b'S') {
-            let total = mem(b"SwapTotal");
-            let free = mem(b"SwapFree");
-            let used = total - free;
-            let cache = mem(b"SwapCached");
-            add(
-                "swap",
-                b"",
-                "kbswpfree kbswpused %swpused kbswpcad %swpcad",
-                vec![
-                    free,
-                    used,
-                    ratio(used * 100., total),
-                    cache,
-                    ratio(cache * 100., used),
-                ],
-            )
-        }
-    }
-    if all || o.has(b'B') || o.has(b'W') {
-        let x = counters(prev.get(b"vmstat"));
-        let y = counters(r.get(b"vmstat"));
-        let vm = |k: &[u8]| rate(&x, &y, k, 0);
-        if all || o.has(b'B') {
-            add(
-                "paging",
-                b"",
-                "pgpgin/s pgpgout/s fault/s majflt/s pgfree/s",
-                vec![
-                    vm(b"pgpgin"),
-                    vm(b"pgpgout"),
-                    vm(b"pgfault"),
-                    vm(b"pgmajfault"),
-                    vm(b"pgfree"),
-                ],
-            )
-        }
-        if all || o.has(b'W') {
-            add(
-                "swap-pages",
-                b"",
-                "pswpin/s pswpout/s",
-                vec![vm(b"pswpin"), vm(b"pswpout")],
-            )
-        }
-    }
-    if all || o.has(b'd') || o.has(b'b') {
-        let old = disks(prev.get(b"diskstats"))?;
-        let mut total = [0.; 7];
-        let now = disks(r.get(b"diskstats"))?;
-        let physical = r.fields.get(history::PHYSICAL);
-        for name in lines(r.get(b"diskstats")).filter_map(|line| words(line).nth(2)) {
-            let [d, before] = [&now, &old].map(|m| m.get(name).copied().unwrap_or_default());
-            // A device that has done nothing since the start is left out.
-            if d[0] + d[4] + d[11] == 0 {
-                continue;
-            }
-            let d = delta(d, before);
-            let [tps, rd, wr, dc] = rates(&d, dt, 2.);
-            // A partition's transfers are in its disk's counts too, and those of an array or
-            // a logical volume are in the counts of the disks below it.
-            if match physical {
-                Some(list) => lines(list).any(|disk| disk == name),
-                None => !disk::partition(name, |disk| now.contains_key(disk)),
-            } {
-                for (v, n) in total.iter_mut().zip([
-                    tps,
-                    d[0] as f64 / dt,
-                    d[4] as f64 / dt,
-                    d[11] as f64 / dt,
-                    rd * 2.,
-                    wr * 2.,
-                    dc * 2.,
-                ]) {
-                    *v += n
-                }
-            }
-            if (all || o.has(b'd')) && o.includes(b'D', name) && (!o.has(b'z') || tps > 0.) {
-                add(
-                    "DEV",
-                    name,
-                    "tps rkB/s wkB/s dkB/s areq-sz aqu-sz await %util",
-                    vec![
-                        tps,
-                        rd,
-                        wr,
-                        dc,
-                        ratio(rd + wr + dc, tps),
-                        d[10] as f64 / dt / 1000.,
-                        ratio(d[3] as f64 + d[7] as f64 + d[14] as f64, tps * dt),
-                        d[9] as f64 / dt / 10.,
-                    ],
-                )
-            }
-        }
-        if all || o.has(b'b') {
-            add(
-                "io",
-                b"",
-                "tps rtps wtps dtps bread/s bwrtn/s bdscd/s",
-                total.to_vec(),
-            )
-        }
-    }
-    if all || o.has(b'n') {
-        let x = counters(prev.get(b"net/dev"));
-        let y = counters(r.get(b"net/dev"));
-        for k in names(r.get(b"net/dev")) {
-            let v = y.get(k).map_or(&[][..], |v| v);
-            if v.len() >= 16 && o.includes(b'N', k) {
-                let net = |i| rate(&x, &y, k, i);
-                add(
-                    "IFACE",
-                    k,
-                    "rxpck/s txpck/s rxkB/s txkB/s rxcmp/s txcmp/s rxmcst/s",
-                    vec![
-                        net(1),
-                        net(9),
-                        net(0) / 1024.,
-                        net(8) / 1024.,
-                        net(6),
-                        net(15),
-                        net(7),
-                    ],
-                )
-            }
-        }
-    }
-    Ok(out)
-}
-/// Live reports leave out partitions, whose transfers their disk counts too.
-fn whole_disks(mut rows: Vec<Row>, r: &Record) -> Vec<Row> {
-    let names: BTreeSet<_> = lines(r.get(b"diskstats"))
-        .filter_map(|line| words(line).nth(2))
-        .collect();
-    rows.retain(|row| {
-        row.kind != "DEV" || !disk::partition(&row.label, |disk| names.contains(disk))
-    });
-    rows
-}
-fn escape(w: &mut impl Write, data: &[u8], xml: bool) -> Result<()> {
-    for &b in data {
-        match b {
-            b'&' if xml => write!(w, "&amp;")?,
-            b'<' if xml => write!(w, "&lt;")?,
-            b'"' if xml => write!(w, "&quot;")?,
-            b'"' | b'\\' if !xml => w.write_all(&[b'\\', b])?,
-            0..=31 if !xml => write!(w, "\\u{b:04x}")?,
-            _ => w.write_all(&[b])?,
-        }
-    }
-    Ok(())
-}
-fn precision(key: &str, dec: usize) -> usize {
-    if key.starts_with("kb") || matches!(key, "runq-sz" | "plist-sz" | "blocked") {
-        0
-    } else {
-        dec
-    }
-}
-
-fn structured(
-    w: &mut impl Write,
-    rows: &[Row],
-    time: &str,
-    dt: f64,
-    xml: bool,
-    dec: usize,
-    tz: &str,
-) -> Result<()> {
-    let (date, clock) = time.split_once(' ').ok_or_else(invalid)?;
-    if xml {
-        write!(
-            w,
-            r#"<timestamp date="{date}" time="{clock}" tz="{tz}" interval="{dt:.0}">"#
-        )?;
-    } else {
-        write!(
-            w,
-            r#"{{"timestamp":{{"date":"{date}","time":"{clock}","tz":"{tz}","interval":{dt:.0}}}"#
-        )?;
-    }
-    let group = |row: &Row| match row.kind {
-        "CPU" => "cpu-load",
-        "swap" => "memory",
-        "tasks" => "process-and-context-switch",
-        "DEV" => "disk",
-        "IFACE" => "net-dev",
-        other => other,
-    };
-    for block in rows.chunk_by(|a, b| group(a) == group(b)) {
-        let name = group(&block[0]);
-        let list = !block[0].label.is_empty();
-        let memory = name == "memory";
-        if xml {
-            write!(w, "<{name}")?;
-            if memory {
-                write!(w, " unit=\"kB\">")?;
-            }
-            if list {
-                write!(w, ">")?;
-            }
-        } else {
-            write!(w, ",\"{name}\":{}", if list { "[" } else { "{" })?;
-        }
-        for (i, row) in block.iter().enumerate() {
-            let (element, id) = match row.kind {
-                "CPU" => ("cpu", if xml { "number" } else { "cpu" }),
-                "DEV" => ("disk-device", "disk-device"),
-                "IFACE" => ("net-dev", "iface"),
-                _ => ("irq", "intr"),
-            };
-            if list {
-                if xml {
-                    write!(w, "<{element} {id}=\"")?;
-                } else {
-                    if i > 0 {
-                        write!(w, ",")?;
-                    }
-                    write!(w, "{{\"{id}\":\"")?;
-                }
-                escape(w, &row.label, xml)?;
-                write!(w, "\"")?;
-            }
-            for (j, (key, v)) in row.columns.split_whitespace().zip(&row.values).enumerate() {
-                let digits = precision(key, dec);
-                let mut field = key
-                    .trim_start_matches("kb")
-                    .trim_start_matches('%')
-                    .trim_end_matches("/s")
-                    .to_string();
-                if field == "inact" {
-                    field.push_str("ive");
-                }
-                if key.starts_with('%') && row.kind != "CPU" {
-                    field.push_str("-percent");
-                }
-                if xml && memory {
-                    write!(w, "<{field}>{v:.digits$}</{field}>")?;
-                } else if xml {
-                    write!(w, " {field}=\"{v:.digits$}\"")?;
-                } else {
-                    if list || i + j > 0 {
-                        write!(w, ",")?;
-                    }
-                    write!(w, "\"{field}\":{v:.digits$}")?;
-                }
-            }
-            if list {
-                w.write_all(if xml { b"/>" } else { b"}" })?;
-            }
-        }
-        if xml && (list || memory) {
-            write!(w, "</{name}>")?;
-        } else if xml {
-            write!(w, "/>")?;
-        } else {
-            w.write_all(if list { b"]" } else { b"}" })?;
-        }
-    }
-    w.write_all(if xml { b"</timestamp>" } else { b"}" })
-}
+use look::Ink;
+use sar::Text;
 
 struct Printer<'a, W> {
     w: &'a mut W,
     format: u8,
     options: &'a Args,
-    first: bool,
-    /// The activity of the last row shown; a new one starts with a heading.
-    last: &'static str,
-    gauges: BTreeMap<&'static str, (Vec<f64>, u64)>,
+    text: Text<'a>,
+    document: Document,
     recorded: Option<System>,
 }
 impl<'a, W: Write> Printer<'a, W> {
@@ -447,10 +20,9 @@ impl<'a, W: Write> Printer<'a, W> {
         Self {
             w,
             format,
+            text: Text::new(options),
+            document: Document::new(format == b'j', options.dec),
             options,
-            first: true,
-            last: "",
-            gauges: BTreeMap::new(),
             recorded: None,
         }
     }
@@ -463,48 +35,59 @@ impl<'a, W: Write> Printer<'a, W> {
         }
         self.recorded.clone().map_or_else(live_system, Ok)
     }
-    fn clock(&self, time: u64) -> Result<String> {
-        if self.options.has(b'U') && !matches!(self.format, b'j' | b'x') {
-            Ok(time.to_string())
-        } else if self.format != 0 && !self.options.has(b'T') {
-            bu_time::Zone::utc()
-                .format(
-                    bu_time::Timestamp::new(time.try_into().map_err(|_| invalid())?, 0)
-                        .map_err(|_| invalid())?,
-                    "%Y-%m-%d %T",
-                )
-                .map_err(|_| invalid())
-        } else {
-            stamp(
-                time,
-                if self.format == 0 {
-                    "%T"
-                } else {
-                    "%Y-%m-%d %T"
-                },
-            )
-        }
+    /// The time of a record in the zone where it was taken.
+    fn local(&self, r: &Record, form: &str) -> Result<String> {
+        at(r.time.saturating_add_signed(r.offset().unwrap_or(0)), form)
     }
-    /// The database formats mark UTC times unless -U or -T is given.
-    fn zone(&self) -> &'static str {
-        if self.options.has(b'U') || self.options.has(b'T') {
-            ""
-        } else {
-            " UTC"
-        }
+    /// The time of a record in the zone that -T, -t, or -U asks for.
+    fn moment(&self, r: &Record) -> Result<Moment> {
+        let text = |form| {
+            if self.options.has(b't') {
+                self.local(r, form)
+            } else if self.format == 0 || self.options.has(b'T') {
+                stamp(r.time, form)
+            } else {
+                at(r.time, form)
+            }
+        };
+        Ok(Moment {
+            date: text("%Y-%m-%d")?,
+            clock: text("%T")?,
+            zone: match r.zone() {
+                Some(zone) if self.options.has(b't') => zone,
+                _ if self.options.has(b'T') => text("%Z")?,
+                _ => "UTC".into(),
+            },
+        })
+    }
+    /// The time of a record for the text and for the lines of -d, -p, and -J.
+    fn clock(&self, r: &Record) -> Result<String> {
+        let Moment { date, clock, zone } = self.moment(r)?;
+        Ok(match self.format {
+            0 => clock,
+            _ if self.options.has(b'U') => r.time.to_string(),
+            b'J' => format!("{date} {clock}"),
+            _ => format!("{date} {clock} {zone}"),
+        })
+    }
+    /// The host, the interval, and the time, which start a line of -d or -p.
+    fn lead(&mut self, r: &Record, interval: &str) -> Result<Vec<u8>> {
+        let [_, host, _, _] = self.system(r)?;
+        let time = clean(self.clock(r)?.as_bytes());
+        let sep = if self.format == b'd' { ";" } else { "\t" };
+        let middle = format!("{sep}{interval}{sep}");
+        Ok([&clean(&host), middle.as_bytes(), &time].concat())
     }
     /// A restart or comment line among the rows of a text or database report.
-    fn note(&mut self, r: &Record, text: &[u8]) -> Result<()> {
-        let time = self.clock(r.time)?;
+    fn note(&mut self, r: &Record, text: &[u8], ink: Ink) -> Result<()> {
         if self.format == 0 {
-            write!(self.w, "{time:<11}  ")?;
+            write!(self.w, "{:<11}", self.clock(r)?)?;
+            self.text.look.paint(self.w, ink, &[b"  ", text].concat())?;
         } else {
-            let [_, host, _, _] = self.system(r)?;
-            let sep = if self.format == b'd' { ";" } else { "\t" };
-            self.w.write_all(&host)?;
-            write!(self.w, "{sep}-1{sep}{time}{}{sep}", self.zone())?;
+            let lead = self.lead(r, "-1")?;
+            let sep = if self.format == b'd' { b";" } else { b"\t" };
+            self.w.write_all(&[&lead, &sep[..], text].concat())?;
         }
-        self.w.write_all(text)?;
         writeln!(self.w)
     }
     /// A restart line, with a CPU count only when one was recorded.
@@ -516,190 +99,113 @@ impl<'a, W: Write> Printer<'a, W> {
         };
         write!(self.w, "{gap}")?;
         let count = cpus.map_or_else(String::new, |n| format!("\t({n} CPU)"));
-        self.note(r, format!("{text}{count}").as_bytes())
+        self.note(r, format!("{text}{count}").as_bytes(), Ink::Restart)
     }
-    fn start(&mut self) -> Result<()> {
-        match self.format {
-            b'j' => write!(self.w, "{{\"sysstat\":{{\"hosts\":[{{\"statistics\":["),
-            b'x' => writeln!(
-                self.w,
-                "<sysstat xmlns=\"https://sysstat.github.io\"><host><statistics>"
-            ),
-            _ => Ok(()),
-        }
-    }
-    fn finish(&mut self, events: &[(u64, Vec<u8>)]) -> Result<()> {
-        match self.format {
-            b'j' if !events.is_empty() => {
-                write!(self.w, "],\"events\":[")?;
-                for (i, (time, event)) in events.iter().enumerate() {
-                    if i > 0 {
-                        write!(self.w, ",")?
-                    }
-                    write!(self.w, "{{\"timestamp\":{time},\"name\":\"")?;
-                    escape(self.w, event, false)?;
-                    write!(self.w, "\"}}")?;
-                }
-                writeln!(self.w, "]}}]}}}}")
-            }
-            b'j' => writeln!(self.w, "]}}]}}}}"),
-            b'x' => {
-                write!(self.w, "</statistics>")?;
-                for (time, event) in events {
-                    write!(self.w, "<event timestamp=\"{time}\">")?;
-                    escape(self.w, event, true)?;
-                    write!(self.w, "</event>")?;
-                }
-                writeln!(self.w, "</host></sysstat>")
-            }
-            _ => Ok(()),
-        }
-    }
-    /// Rows for the interval from `start` to sample `r`. A text heading
-    /// carries the interval's start time.
-    fn show(
-        &mut self,
-        r: &Record,
-        start: u64,
-        dt: f64,
-        rows: Vec<Row>,
-        average: bool,
-    ) -> Result<()> {
-        let host = if matches!(self.format, b'd' | b'p') {
-            let [_, host, _, _] = self.system(r)?;
-            host
-        } else {
-            Vec::new()
-        };
-        let time = if average {
-            "Average:".into()
-        } else {
-            self.clock(r.time)?
-        };
-        let head = if average || self.format != 0 {
-            String::new()
-        } else {
-            self.clock(start)?
-        };
-        let zone = self.zone();
-        let w = &mut self.w;
+    /// The readings of a segment as fields, report by report, or with -h all of them on a line.
+    fn fields(&mut self, segment: &[Entry], reports: &[&str]) -> Result<()> {
         let dec = self.options.dec;
-        if matches!(self.format, b'j' | b'x') {
-            if !self.first && self.format == b'j' {
-                write!(w, ",")?;
-            }
-            self.first = false;
-            let tz = if self.options.has(b'T') { "" } else { "UTC" };
-            return structured(w, &rows, &time, dt, self.format == b'x', dec, tz);
-        }
-        for mut row in rows {
-            if self.format == 0 && matches!(row.kind, "memory" | "swap" | "queue") {
-                let (sums, count) = self
-                    .gauges
-                    .entry(row.kind)
-                    .or_insert_with(|| (vec![0.; row.values.len()], 0));
-                if average {
-                    for (value, sum) in row.values.iter_mut().zip(sums) {
-                        *value = *sum / *count as f64;
+        let together = self.format == b'd' && self.options.has(b'h');
+        let reports = if together {
+            vec![reports]
+        } else {
+            reports.chunks(1).collect()
+        };
+        for kinds in reports {
+            let mut headed = self.format != b'd';
+            for entry in segment {
+                let (r, dt, tables) = match entry {
+                    Entry::Interval { r, dt, tables, .. } => (r, dt, tables),
+                    Entry::Comment(r, text) => {
+                        self.note(r, text, Ink::Comment)?;
+                        continue;
                     }
-                } else {
-                    *count += 1;
-                    for (sum, value) in sums.iter_mut().zip(&row.values) {
-                        *sum += value;
+                };
+                let tables: Vec<_> = tables
+                    .iter()
+                    .filter(|t| kinds.contains(&t.activity.kind))
+                    .collect();
+                if tables.is_empty() {
+                    continue;
+                }
+                if !headed {
+                    export::heading(self.w, &tables, together)?;
+                    headed = true;
+                }
+                let lead = self.lead(r, &format!("{dt:.0}"))?;
+                if together {
+                    self.w.write_all(&lead)?;
+                }
+                for table in tables {
+                    for row in &table.rows {
+                        match self.format {
+                            b'p' => export::pattern(
+                                self.w,
+                                &[&lead[..], b"\t"].concat(),
+                                table,
+                                row,
+                                dec,
+                            )?,
+                            _ if together => export::database(self.w, b"", table, row, dec)?,
+                            _ => {
+                                export::database(self.w, &lead, table, row, dec)?;
+                                writeln!(self.w)?;
+                            }
+                        }
                     }
                 }
+                if together {
+                    writeln!(self.w)?;
+                }
             }
-            let kind = row.kind;
-            let label = &row.label;
-            let fields = row.columns.split_whitespace().zip(row.values);
-            match self.format {
-                b'J' => {
-                    write!(
-                        w,
-                        "{{\"timestamp\":\"{time}\",\"type\":\"{kind}\",\"name\":\""
-                    )?;
-                    escape(w, label, false)?;
-                    write!(w, "\"")?;
-                    for (key, v) in fields {
+        }
+        Ok(())
+    }
+    /// A line of JSON for a restart or a comment, for -J.
+    fn event(&mut self, r: &Record, name: &[u8]) -> Result<()> {
+        let time = self.clock(r)?;
+        write!(
+            self.w,
+            "{{\"timestamp\":\"{time}\",\"type\":\"event\",\"name\":\""
+        )?;
+        self.w.write_all(&quoted(name))?;
+        writeln!(self.w, "\"}}")
+    }
+    /// A line of JSON for each row of an interval, for -J.
+    fn objects(&mut self, r: &Record, tables: &[Table]) -> Result<()> {
+        let time = self.clock(r)?;
+        let (w, dec) = (&mut *self.w, self.options.dec);
+        for table in tables {
+            for row in &table.rows {
+                let name = if row.label.is_empty() {
+                    &row.tail
+                } else {
+                    &row.label
+                };
+                write!(
+                    w,
+                    "{{\"timestamp\":\"{time}\",\"type\":\"{}\",\"name\":\"",
+                    table.activity.kind
+                )?;
+                w.write_all(&quoted(name))?;
+                write!(w, "\"")?;
+                for (key, v) in table.columns.split_whitespace().zip(&row.values) {
+                    if !v.is_nan() {
                         write!(w, ",\"{key}\":{v:.dec$}")?;
                     }
-                    writeln!(w, "}}")?;
                 }
-                b'd' => {
-                    if self.last != kind {
-                        write!(w, "# hostname;interval;timestamp")?;
-                        if !label.is_empty() {
-                            write!(w, ";{kind}")?;
-                        }
-                        writeln!(w, ";{}", row.columns.replace(' ', ";"))?;
-                    }
-                    w.write_all(&host)?;
-                    write!(w, ";{dt:.0};{time}{zone}")?;
-                    if !label.is_empty() {
-                        write!(w, ";")?;
-                        w.write_all(if kind == "CPU" && label == b"all" {
-                            b"-1"
-                        } else {
-                            label
-                        })?;
-                    }
-                    for (key, v) in fields {
-                        let digits = precision(key, dec);
-                        write!(w, ";{v:.digits$}")?;
-                    }
-                    writeln!(w)?
-                }
-                b'p' => {
-                    for (key, v) in fields {
-                        w.write_all(&host)?;
-                        write!(w, "\t{dt:.0}\t{time}{zone}\t")?;
-                        if kind == "CPU" && label != b"all" {
-                            write!(w, "cpu")?;
-                        }
-                        w.write_all(if label.is_empty() { b"-" } else { label })?;
-                        let digits = precision(key, dec);
-                        writeln!(w, "\t{key}\t{v:.digits$}")?
-                    }
-                }
-                _ => {
-                    // Device names take a wider column than the others.
-                    let width = if matches!(kind, "DEV" | "IFACE") {
-                        10
-                    } else {
-                        8
-                    };
-                    if self.last != kind {
-                        write!(w, "\n{:<11}", if average { &time } else { &head })?;
-                        if !label.is_empty() {
-                            write!(w, "{kind:>width$}")?
-                        }
-                        for key in row.columns.split_whitespace() {
-                            write!(w, " {key:>9}")?
-                        }
-                        writeln!(w)?
-                    }
-                    write!(w, "{time:<11}")?;
-                    if !label.is_empty() {
-                        write!(w, "{:pad$}", "", pad = width.saturating_sub(label.len()))?;
-                        w.write_all(label)?
-                    }
-                    for (key, v) in fields {
-                        let digits = precision(key, dec);
-                        write!(w, " {v:9.digits$}")?
-                    }
-                    writeln!(w)?
-                }
+                writeln!(w, "}}")?;
             }
-            self.last = kind;
-            self.first = false;
         }
         w.flush()
     }
 }
+/// The day that -1, -2, and so on ask for.
+fn day(o: &Args, now: u64) -> Result<u64> {
+    now.checked_sub(u64::from(o.days.unwrap_or(0)) * 86400)
+        .ok_or_else(bad)
+}
 fn source(o: &Args, now: u64) -> Result<PathBuf> {
-    let now = now
-        .checked_sub(u64::from(o.days.unwrap_or(0)) * 86400)
-        .ok_or_else(bad)?;
+    let now = day(o, now)?;
     let path = o
         .value(b'f')
         .map(|v| PathBuf::from(OsStr::from_bytes(v)))
@@ -727,9 +233,10 @@ fn cpus(r: &Record) -> usize {
 enum Entry {
     Interval {
         r: Record,
-        start: u64,
+        /// The time of the reading before it.
+        start: String,
         dt: f64,
-        rows: Vec<Row>,
+        tables: Vec<Table>,
     },
     Comment(Record, Vec<u8>),
 }
@@ -742,52 +249,151 @@ fn flush(
     segment: &mut Vec<Entry>,
     span: Option<(&Record, &Record)>,
 ) -> Result<()> {
-    let mut kinds: Vec<&'static str> = vec![];
-    for entry in segment.iter() {
-        if let Entry::Interval { rows, .. } = entry {
-            for row in rows {
-                if !kinds.contains(&row.kind) {
-                    kinds.push(row.kind)
-                }
-            }
-        }
-    }
-    if kinds.is_empty() {
+    let list = o.choice.list();
+    let shown: Vec<_> = list
+        .into_iter()
+        .filter(|activity| {
+            segment.iter().any(|entry| {
+                matches!(entry, Entry::Interval { tables, .. }
+                    if tables.iter().any(|table| table.activity.kind == activity.kind))
+            })
+        })
+        .collect();
+    if shown.is_empty() {
         for entry in segment.iter() {
             if let Entry::Comment(r, text) = entry {
-                printer.note(r, text)?
+                printer.note(r, text, Ink::Comment)?
             }
         }
     }
-    let average = match span {
-        Some((first, last)) if printer.format == 0 => {
-            let dt = elapsed(last)? - elapsed(first)?;
-            Some((first, last, dt, rows(o, first, last, dt)?))
-        }
-        _ => None,
-    };
-    for kind in kinds {
-        printer.last = "";
+    if printer.format != 0 {
+        let kinds: Vec<_> = shown.iter().map(|activity| activity.kind).collect();
+        printer.fields(segment, &kinds)?;
+        segment.clear();
+        return Ok(());
+    }
+    for activity in shown {
+        let mut heading = true;
         for entry in segment.iter() {
             match entry {
-                Entry::Interval { r, start, dt, rows } => {
-                    let mine = rows.iter().filter(|x| x.kind == kind).cloned().collect();
-                    printer.show(r, *start, *dt, mine, false)?
+                Entry::Interval {
+                    r, start, tables, ..
+                } => {
+                    let mut own = tables
+                        .iter()
+                        .filter(|table| table.activity.kind == activity.kind);
+                    let Some(table) = own.next() else {
+                        continue;
+                    };
+                    let time = printer.clock(r)?;
+                    printer
+                        .text
+                        .show(printer.w, [start, &time], table, heading)?;
+                    // The columns of interrupts are the processors of the moment.
+                    heading = table.activity.item == "INTR";
                 }
-                Entry::Comment(r, text) => printer.note(r, text)?,
+                Entry::Comment(r, text) => printer.note(r, text, Ink::Comment)?,
             }
         }
-        if let Some((first, last, dt, rows)) = &average {
-            let mine = rows.iter().filter(|x| x.kind == kind).cloned().collect();
-            printer.show(last, first.time, *dt, mine, true)?
+        if let Some((old, now)) = span {
+            let dt = now.since(old)?;
+            let interval = Interval {
+                choice: &o.choice,
+                old,
+                now,
+                dt,
+                whole: true,
+            };
+            let heading =
+                o.numbers.get(1) == Some(&1) || activity.item == "INTR" || printer.text.full();
+            printer
+                .text
+                .end(printer.w, interval.table(activity), heading)?;
         }
     }
-    printer.gauges.clear();
+    printer.text.clear();
     segment.clear();
     Ok(())
 }
+/// Whether -s and -e take a record of the `time` that the report shows as `clock`. A time of
+/// day before that of -s is of the next day.
+fn chosen(o: &Args, time: u64, clock: &str) -> Result<bool> {
+    const EPOCH: u64 = 1_000_000_000;
+    let day = clock.split(':').try_fold(0, |sum, part| {
+        Ok::<_, io::Error>(sum * 60 + parse::<u64>(part.as_bytes())?)
+    })?;
+    let after = |start: u64| {
+        if start >= EPOCH {
+            time >= start
+        } else {
+            day >= start
+        }
+    };
+    let before = |end: u64| {
+        if end >= EPOCH {
+            time <= end
+        } else {
+            day <= end
+        }
+    };
+    Ok(match (o.from, o.until) {
+        (Some(start), Some(end)) if end < start && start < EPOCH => after(start) || before(end),
+        (start, end) => start.is_none_or(after) && end.is_none_or(before),
+    })
+}
+/// The records of a file, up to its end or to the first that is damaged.
+struct Records {
+    file: fs::File,
+    ahead: VecDeque<Record>,
+    failed: Option<io::Error>,
+}
+impl Records {
+    fn open(path: &Path) -> Result<Self> {
+        let mut records = Self {
+            file: history::open(path)?,
+            ahead: VecDeque::new(),
+            failed: None,
+        };
+        // Older comments and restarts do not say which system they are from.
+        while let Some(r) = records.read() {
+            let named = r.system().is_some() || r.fields.contains_key(b"stat".as_slice());
+            records.ahead.push_back(r);
+            if named {
+                break;
+            }
+        }
+        if let [first, .., named] = records.ahead.make_contiguous() {
+            first.complete(named, count(named));
+        }
+        Ok(records)
+    }
+    fn read(&mut self) -> Option<Record> {
+        if self.failed.is_some() {
+            return None;
+        }
+        Record::read(&mut self.file).unwrap_or_else(|e| {
+            self.failed = Some(e);
+            None
+        })
+    }
+}
+impl Iterator for Records {
+    type Item = Record;
+    fn next(&mut self) -> Option<Record> {
+        self.ahead.pop_front().or_else(|| self.read())
+    }
+}
+/// How many processors a record says that its system has.
+fn count(r: &Record) -> Option<usize> {
+    r.cpus().or(Some(cpus(r)).filter(|&n| n > 0))
+}
 fn playback(o: &Args, path: &Path, printer: &mut Printer<'_, impl Write>) -> Result<()> {
-    let mut file = history::open(path)?;
+    let mut records = Records::open(path)?;
+    if records.ahead.is_empty() {
+        if let Some(e) = records.failed {
+            return Err(e);
+        }
+    }
     let mut prev: Option<Record> = None;
     let mut baseline: Option<Record> = None;
     let mut remaining = o.numbers.get(1).copied().unwrap_or(u32::MAX);
@@ -802,10 +408,22 @@ fn playback(o: &Args, path: &Path, printer: &mut Printer<'_, impl Write>) -> Res
     // A restart line names the CPU count its record holds. Restarts written
     // before they held one take the count of the sample after them, if any.
     let mut restart: Option<Record> = None;
-    let mut events = Vec::new();
-    printer.start()?;
-    while let Some(r) = Record::read(&mut file)? {
+    let document = matches!(printer.format, b'j' | b'x');
+    // -H is the start of the document alone.
+    let statistics = !o.has(b'H');
+    for mut r in records.by_ref() {
         let restarted = r.is_restart();
+        // A comment without -C comes first in some files, and says which system it is.
+        printer.system(&r)?;
+        let chosen = chosen(o, r.time, &printer.moment(&r)?.clock)?;
+        if document {
+            printer
+                .document
+                .start(printer.w, &r, count(&r), statistics)?;
+            if !statistics {
+                return printer.document.finish(printer.w, false, false);
+            }
+        }
         if restarted || r.fields.contains_key(b"comment".as_slice()) {
             if restarted {
                 if grouped {
@@ -825,38 +443,32 @@ fn playback(o: &Args, path: &Path, printer: &mut Printer<'_, impl Write>) -> Res
                     if let Some(old) = restart.take() {
                         printer.restart(&old, old.cpus())?
                     }
-                    restart = Some(r);
+                    restart = chosen.then_some(r);
                     baseline = None;
                     prev = None;
                     continue;
                 }
-                printer.gauges.clear();
                 baseline = None;
                 prev = None
             }
-            if restarted || o.has(b'C') {
-                let label = if restarted {
-                    b"LINUX RESTART".to_vec()
-                } else {
-                    r.get(b"comment").to_vec()
-                };
+            if !chosen {
+                continue;
+            }
+            if document && restarted {
+                let time = printer.moment(&r)?;
+                printer.document.restart(&time, r.cpus());
+            } else if restarted {
+                printer.event(&r, b"LINUX RESTART")?;
+            } else if o.has(b'C') {
+                let text = r.get(b"comment").to_vec();
                 if grouped {
-                    segment.push(Entry::Comment(r, [b"COM ".as_slice(), &label].concat()));
-                } else if matches!(printer.format, b'j' | b'x') {
-                    events.push((r.time, label));
+                    let text = [b"COM ".as_slice(), &clean(&text)].concat();
+                    segment.push(Entry::Comment(r, text));
+                } else if document {
+                    let time = printer.moment(&r)?;
+                    printer.document.comment(&time, &text);
                 } else {
-                    printer.show(
-                        &r,
-                        r.time,
-                        0.,
-                        vec![Row {
-                            kind: "event",
-                            label,
-                            columns: "",
-                            values: vec![],
-                        }],
-                        false,
-                    )?
+                    printer.event(&r, &text)?;
                 }
             }
             continue;
@@ -866,29 +478,50 @@ fn playback(o: &Args, path: &Path, printer: &mut Printer<'_, impl Write>) -> Res
         if let Some(old) = restart.take() {
             printer.restart(&old, old.cpus().or(Some(count)))?
         }
-        let time = stamp(r.time, "%T")?;
-        if time.as_bytes() < o.value(b's').unwrap_or(b"00:00:00")
-            || time.as_bytes() > o.value(b'e').unwrap_or(b"23:59:59")
-        {
+        if !chosen {
             continue;
         }
         if let Some(ref old) = prev {
-            let dt = elapsed(&r)? - elapsed(old)?;
+            let dt = r.uptime()? - old.uptime()?;
             if dt > 0. && dt + 0.5 < spacing as f64 {
                 continue;
             }
             if dt > 0. {
-                let rows = rows(o, old, &r, dt)?;
+                let interval = Interval {
+                    choice: &o.choice,
+                    old,
+                    now: &r,
+                    dt,
+                    whole: false,
+                };
+                let mut tables: Vec<_> = o
+                    .choice
+                    .list()
+                    .into_iter()
+                    .map(|a| interval.table(a))
+                    .collect();
+                // What a record does not have was not collected.
+                tables.retain(|table| {
+                    let sources = table.activity.sources.iter();
+                    sources
+                        .into_iter()
+                        .any(|source| r.fields.contains_key(source.as_bytes()))
+                });
                 if grouped {
+                    let start = printer.clock(old)?;
                     segment.push(Entry::Interval {
                         r: r.clone(),
-                        start: old.time,
+                        start,
                         dt,
-                        rows,
+                        tables,
                     })
+                } else if document {
+                    let time = printer.moment(&r)?;
+                    printer.document.reading(printer.w, &time, dt, &tables)?;
                 } else {
-                    printer.show(&r, old.time, dt, rows, false)?
+                    printer.objects(&r, &tables)?;
                 }
+                r.follow(old);
                 if baseline.is_none() {
                     baseline = prev.take()
                 }
@@ -907,7 +540,6 @@ fn playback(o: &Args, path: &Path, printer: &mut Printer<'_, impl Write>) -> Res
                 )?;
                 baseline = None;
             } else {
-                printer.gauges.clear();
                 baseline = None;
             }
         }
@@ -927,7 +559,17 @@ fn playback(o: &Args, path: &Path, printer: &mut Printer<'_, impl Write>) -> Res
             printer.restart(&old, old.cpus())?
         }
     }
-    printer.finish(&events)
+    if document {
+        // A file without a record names this system.
+        printer
+            .document
+            .start(printer.w, &Record::new(seconds()?), None, statistics)?;
+        printer
+            .document
+            .finish(printer.w, statistics, o.has(b'C'))?;
+    }
+    // What comes before the damage is in the report.
+    records.failed.map_or(Ok(()), Err)
 }
 /// The text report's system line, once, before its first row or restart.
 fn heading(
@@ -938,7 +580,12 @@ fn heading(
 ) -> Result<()> {
     if !*headed && printer.format == 0 {
         let system = printer.system(r)?;
-        header(printer.w, r.time, cpus, &system)?;
+        let look = &printer.text.look;
+        let date = match printer.options.has(b't') {
+            true => printer.local(r, look.form())?,
+            false => look.date(r.time)?,
+        };
+        header(printer.w, &date, cpus, &system)?;
         *headed = true
     }
     Ok(())
@@ -951,9 +598,14 @@ fn summarize(o: &Args, path: &Path, now: u64) -> Result<()> {
     }
     let dir = history::dir();
     let mut buf = vec![];
-    playback(o, path, &mut Printer::new(&mut buf, 0, o))?;
+    // What a damaged file has before the damage is worth a report too.
+    let played = playback(o, path, &mut Printer::new(&mut buf, 0, o));
+    if played.is_err() && buf.is_empty() {
+        return played;
+    }
     let long = path.file_name().is_some_and(|s| s.as_bytes().len() == 10);
-    let report = dir.join(stamp(now, if long { "sar%Y%m%d" } else { "sar%d" })?);
+    let form = if long { "sar%Y%m%d" } else { "sar%d" };
+    let report = dir.join(stamp(day(o, now)?, form)?);
     let tmp = dir.join(format!(".sar-{}", std::process::id()));
     let mut file = fs::OpenOptions::new()
         .create_new(true)
@@ -989,95 +641,47 @@ fn summarize(o: &Args, path: &Path, now: u64) -> Result<()> {
             fs::remove_file(entry.path())?
         }
     }
-    Ok(())
+    played
 }
-pub(super) fn run(name: &str, o: &Args, w: &mut impl Write) -> Result<()> {
+pub(super) fn run(name: &str, o: &Args, w: &mut impl Write) -> Result<u8> {
     let now = seconds()?;
-    if o.operands.len() > usize::from(name == "sadf") || o.has(b'f') && o.has(b'o') {
+    if o.operands.len() > usize::from(name == "sadf") || o.has(b'i') && !o.numbers.is_empty() {
         return Err(bad());
     }
+    if o.has(b'f') && o.has(b'o') {
+        return Err(io::Error::other("-f and -o exclude one another"));
+    }
     if name == "sa2" {
-        return summarize(o, &source(o, now)?, now);
+        return summarize(o, &source(o, now)?, now).map(|_| 0);
     }
     if name == "sadf" || o.has(b'f') || o.days.is_some() || o.numbers.is_empty() {
         let path = source(o, now)?;
-        let fmt = if name == "sadf" {
+        let format = if name == "sadf" {
             o.format.unwrap_or(b'p')
         } else {
             0
         };
-        return playback(o, &path, &mut Printer::new(w, fmt, o));
+        return playback(o, &path, &mut Printer::new(w, format, o)).map(|_| 0);
     }
-    let save = |r: &Record| -> Result<()> {
-        if o.has(b'o') {
-            let path = o
-                .value(b'o')
-                .map(|v| PathBuf::from(OsStr::from_bytes(v)))
-                .unwrap_or_else(history::dir);
-            let daily = path.is_dir();
-            let path = if daily {
-                history::daily(&path, r.time, false)?
-            } else {
-                path
-            };
-            history::append(&path, daily, r.time, o, 15, |_| {
-                Ok(Record {
-                    time: r.time,
-                    fields: r.fields.clone(),
-                })
-            })?
-        }
-        Ok(())
-    };
-    let first = Record::sample(15)?;
-    header(
-        w,
-        now,
-        lines(first.get(b"stat"))
-            .filter(|l| l.starts_with(b"cpu"))
-            .count()
-            .saturating_sub(1),
-        &first.system().map_or_else(live_system, Ok)?,
-    )?;
-    save(&first)?;
-    let mut print = Printer::new(w, 0, o);
-    if o.interval() == 0 {
-        let dt = elapsed(&first)?;
-        return print.show(
-            &first,
-            first.time,
-            dt,
-            rows(o, &Record::new(0), &first, dt)?,
-            false,
-        );
+    if o.has(b's') || o.has(b'e') || o.has(b'i') {
+        return Err(io::Error::other(
+            "-s, -e, and -i choose from a file: use -f",
+        ));
     }
-    let mut prev = None;
-    let per_heading = readings_per_heading();
-    for reading in 0..o.count() {
-        wait(o.interval())?;
-        let r = Record::sample(15)?;
-        save(&r)?;
-        let old = prev.as_ref().unwrap_or(&first);
-        let dt = elapsed(&r)? - elapsed(old)?;
-        if dt <= 0. {
-            return Err(invalid());
+    sar::live(o, w, |r| {
+        if !o.has(b'o') {
+            return Ok(());
         }
-        let rows = whole_disks(rows(o, old, &r, dt)?, &r);
-        // One row that has no device to name needs its heading only once.
-        let repeated = rows.len() != 1 || matches!(rows[0].kind, "DEV" | "IFACE");
-        if repeated || reading % per_heading == 0 {
-            print.last = "";
-        }
-        print.show(&r, old.time, dt, rows, false)?;
-        prev = Some(r)
-    }
-    if let Some(r) = prev {
-        let dt = elapsed(&r)? - elapsed(&first)?;
-        let rows = whole_disks(rows(o, &first, &r, dt)?, &r);
-        if rows.len() != 1 || matches!(rows[0].kind, "DEV" | "IFACE") {
-            print.last = "";
-        }
-        print.show(&r, first.time, dt, rows, true)?
-    }
-    Ok(())
+        let path = o
+            .value(b'o')
+            .map(|v| PathBuf::from(OsStr::from_bytes(v)))
+            .unwrap_or_else(history::dir);
+        let daily = path.is_dir();
+        let path = if daily {
+            history::daily(&path, r.time, o.has(b'D'))?
+        } else {
+            path
+        };
+        history::append(&path, daily, r.time, o, history::EVERY, |_| Ok(r.clone()))
+    })
 }

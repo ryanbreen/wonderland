@@ -5039,10 +5039,7 @@ dependencies = [
 name = "mpstat"
 version = "0.1.1"
 dependencies = [
- "bu-diag",
- "bu-proc",
- "bu-sys",
- "bu-time",
+ "bu-activity",
 ]
 
 [[package]]
