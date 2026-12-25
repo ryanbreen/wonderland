@@ -10,7 +10,7 @@ mod damaged;
 pub mod date;
 pub mod fields;
 pub mod h2;
-pub mod idn;
+pub use bu_idn as idn;
 mod pace;
 #[cfg(test)]
 mod tests;

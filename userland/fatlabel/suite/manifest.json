@@ -151,6 +151,23 @@
       "source": "gnu"
     },
     {
+      "id": "bad-second-byte",
+      "argv": [
+        "-c",
+        "1361",
+        "disk",
+        "앞면"
+      ],
+      "source": "gnu",
+      "fixture": "image",
+      "tree": [
+        "disk"
+      ],
+      "env": {
+        "LC_ALL": "C.UTF-8"
+      }
+    },
+    {
       "id": "control-character",
       "argv": [
         "disk",

@@ -50,3 +50,11 @@ link show ve1
 link delete vx0 type vxlan
 link add br1 type bridge ageing_time 10000
 link delete br1 type bridge
+link add gn0 index 122 address 02:00:00:00:00:23 type geneve id 42 remote 127.5.0.9 dstport 6082 ttl 5 tos 0x28 df set udpcsum
+link show gn0
+link set gn0 type geneve id 42 remote 127.5.0.9 ttl auto tos inherit df inherit
+link show gn0
+link add gn1 index 123 address 02:00:00:00:00:24 type geneve external dstport 6083 innerprotoinherit
+link show gn1
+link add gn2 index 124 address 02:00:00:00:00:25 type geneve id 43 remote ::9 dstport 6084 flowlabel 0x5 udp6zerocsumtx noudp6zerocsumrx
+link show gn2

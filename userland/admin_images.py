@@ -1,6 +1,7 @@
 """Check multi-group, FAT32, and failure paths on private regular images."""
 from pathlib import Path
 import os
+import struct
 import subprocess
 import tempfile
 import unittest
@@ -26,6 +27,15 @@ class Administration(unittest.TestCase):
         with self.disk.open("rb") as f:
             f.seek(pos)
             return f.read(count)
+
+    def layout(self):
+        """Where each FAT and the root folder of a FAT16 volume start, as its header says."""
+        sector, _, reserved, fats, entries, _, _, length = struct.unpack(
+            "<HBHBHHBH", self.read_at(11, 13))
+        self.assertEqual((sector, fats), (512, 2))
+        starts = tuple((reserved + length * i) * sector for i in range(fats))
+        root = (reserved + length * fats) * sector
+        return starts, root
 
     def test_free_summary(self):
         self.run_tool("mkfs-msdos", "-F32", "-s1", self.disk)
@@ -58,11 +68,10 @@ class Administration(unittest.TestCase):
 
     def test_file_size(self):
         self.run_tool("mkfs-msdos", "-F16", "-s4", self.disk)
-        length = int.from_bytes(self.read_at(22, 2), "little")
-        root = (1 + 2 * length) * 512
+        fats, root = self.layout()
         with self.disk.open("r+b") as f:
-            for start in (1, 1 + length):
-                f.seek(start * 512 + 4)
+            for start in fats:
+                f.seek(start + 4)
                 f.write(b"\xff\xff")
             f.seek(root)
             f.write(b"FILE    TXT " + bytes(14) + b"\x02\0" + (50000).to_bytes(4, "little"))
@@ -72,12 +81,14 @@ class Administration(unittest.TestCase):
         self.assertEqual(self.read_at(root + 28, 4), (2048).to_bytes(4, "little"))
         self.run_tool("fsck-fat", "-n", self.disk)
         with self.disk.open("r+b") as f:
-            for start in (1, 1 + length):
-                f.seek(start * 512 + 4)
+            for start in fats:
+                f.seek(start + 4)
                 f.write(b"\x03\0\xff\xff")
         self.run_tool("fsck-fat", "-a", self.disk, status=1)
-        for start in (1, 1 + length):
-            self.assertEqual(self.read_at(start * 512 + 4, 4), b"\xff\xff\0\0")
+        # Both programs end the file at its size. The original frees the rest, and ours keeps it.
+        for start in fats:
+            self.assertEqual(self.read_at(start + 4, 4), b"\xf8\xff\xff\xff")
+        self.assertEqual(self.read_at(root + 32, 11), b"FSCK0000REC")
 
     def test_interactive(self):
         import json
@@ -158,19 +169,21 @@ class Administration(unittest.TestCase):
         with self.disk.open("r+b") as f:
             f.seek(32 * 512 + 8)
             f.write(b"\x02\0\0\0")
-        before = self.read_at(0, 1 << 20)
+        length = int.from_bytes(self.read_at(36, 4), "little")
         self.run_tool("fsck-fat", "-a", self.disk, status=1)
-        self.assertEqual(before, self.read_at(0, 1 << 20))
+        # A folder's chain that leads to itself ends there, in both copies.
+        for start in (32, 32 + length):
+            self.assertEqual(self.read_at(start * 512 + 8, 4), b"\xf8\xff\xff\x0f")
+        self.run_tool("fsck-fat", "-n", self.disk)
 
     def test_recover_two_chains(self):
         self.run_tool("mkfs-msdos", "-F16", "-s4", self.disk)
-        length = int.from_bytes(self.read_at(22, 2), "little")
+        fats, root = self.layout()
         with self.disk.open("r+b") as f:
-            for start in (1, 1 + length):
-                f.seek(start * 512 + 4)
+            for start in fats:
+                f.seek(start + 4)
                 f.write(b"\xff\xff\xff\xff")
         self.run_tool("fsck-fat", "-a", self.disk, status=1)
-        root = (1 + 2 * length) * 512
         self.assertEqual(self.read_at(root, 11), b"FSCK0000REC")
         self.assertEqual(self.read_at(root + 32, 11), b"FSCK0001REC")
         self.assertIn(b"2 files, 2/", self.run_tool("fsck-fat", "-n", self.disk))

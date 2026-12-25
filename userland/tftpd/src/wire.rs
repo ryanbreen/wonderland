@@ -17,6 +17,12 @@ const DATA: u8 = 3;
 const ACK: u8 = 4;
 const OACK: u8 = 6;
 
+/// Whether a packet asks for a transfer. Only that gets an answer: two servers
+/// could otherwise send each other errors without end.
+pub(super) fn asks(packet: &[u8]) -> bool {
+    matches!(packet, [0, 1 | 2, ..])
+}
+
 struct Request<'a> {
     path: &'a Path,
     write: bool,
@@ -182,11 +188,15 @@ impl Transfer<'_> {
                 }
                 Err(_) => return Err(0),
             };
+            let failed = buf[..len].starts_with(&[0, ERROR]);
             if source != self.peer {
-                error(&self.socket, source, 5);
+                // RFC 1350 section 5: nothing answers an ERROR.
+                if !failed {
+                    error(&self.socket, source, 5);
+                }
                 continue;
             }
-            if buf[..len].starts_with(&[0, ERROR]) {
+            if failed {
                 return Err(0);
             }
             if len < 4 || len == buf.len() || buf[..2] != [0, op] || (op == ACK && len != 4) {

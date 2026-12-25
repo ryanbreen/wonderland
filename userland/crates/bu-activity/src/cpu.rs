@@ -234,7 +234,8 @@ impl Work {
         // The idle time of a processor that went and came back counts from zero, and cannot
         // be longer than the interval. The two readings are not of quite the same moments.
         let idle = now[3] as f64 + now[4] as f64;
-        let again = now[3] < old[3] && idle <= dt * 110. + 10.;
+        // One that is only a moment behind did not start again, however short its history is.
+        let again = now[3] + 10 < old[3] && idle <= dt * 110. + 10.;
         for i in [3, 4] {
             // The kernel also takes back a little of what it counted, which is no change.
             if now[i] < old[i] {

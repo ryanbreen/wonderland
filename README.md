@@ -217,7 +217,8 @@ Some of these names are large programs in their own right:
   commands follow an installed locale, too: `date` and `ls` write its dates, `printf` writes
   its decimal mark, and `sort`, `ls`, and the shells use its order of text. On macOS and
   FreeBSD, that takes [one more file](#build). **`iconv`** converts Japanese, Chinese, and
-  Korean character sets, such as Shift_JIS, GB18030, Big5, and EUC-KR.
+  Korean character sets, such as Shift_JIS, GB18030, Big5, and EUC-KR, and the sets of older
+  systems, such as EBCDIC, the code pages of DOS, and those of the Macintosh.
 - **`sort`** sorts large inputs in several threads. Their number does not change the output.
 - **`man`** and **`nroff`** format pages, mdoc pages and tables included, with a roff
   formatter written here. `man` also reads compressed pages. 595 manual pages come with the
@@ -494,13 +495,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 14,123 cases. bcapture records the 13,066 marked
-`"source":"gnu"`, and the 1,057 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 13,579 rows, for 580 commands: 13,449 name a pinned reference
-program (438 of them with a `manual:` note, for a case bcapture did not record), 114
+The suites' manifests hold 14,176 cases. bcapture records the 13,118 marked
+`"source":"gnu"`, and the 1,058 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 13,632 rows, for 580 commands: 13,502 name a pinned reference
+program (439 of them with a `manual:` note, for a case bcapture did not record), 114
 record our own build's output checked by decoding it with the reference, and 16 name
-no reference (`none`): Breenix-only cases with no reference golden. 581 of 14,123
-cases have no ORACLE row (581 of the 1,057 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 581 of 14,176
+cases have no ORACLE row (581 of the 1,058 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

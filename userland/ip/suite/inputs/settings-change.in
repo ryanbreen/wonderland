@@ -1,0 +1,9 @@
+token set ::53 dev test0
+token show dev test0
+token set 2001:db8::5 dev lo
+token del dev test0
+token show dev test0
+ntable change name arp_cache dev test0 queue 7 retrans 500 ucast_probes 5 locktime 9
+ntable change name ndisc_cache dev test0 gc_stale 1000 mcast_probes 4 proxy_queue 3
+ntable change name arp_cache dev nosuch0 queue 7
+stats set dev test0 l3_stats on

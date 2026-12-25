@@ -1,0 +1,34 @@
+before 6x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 6x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 6x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 6x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 6x80 cursor 6 9 visible true
+1|alpha
+2|red
+3|THREE
+4|four
+5|five
+6|--More--
+screen 6x80 cursor 6 9 visible true
+1|alpha
+2|red
+3|THREE
+4|four
+5|five
+6|--More--
+during 6x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 6x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 6x80 cursor 6 9 visible true
+1|red fox
+2|seven
+3|eight
+4|nine
+5|red bird
+6|--More--
+after 6x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 6x80 cursor 6 1 visible true
+1|red fox
+2|seven
+3|eight
+4|nine
+5|red bird

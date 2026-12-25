@@ -210,6 +210,11 @@ pub fn is_root(root: &Path, home: &Path) -> Result<bool> {
     }
 }
 
+/// Whether a directory is at the place of a home, or at the end of its links.
+pub fn is_directory(root: &Path, home: &Path) -> bool {
+    Way::new(root).is_ok_and(|mut way| way.walk(home).is_ok())
+}
+
 /// What is at the place of a home, or of a mailbox.
 pub struct Found {
     pub place: PathBuf,

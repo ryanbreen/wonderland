@@ -183,7 +183,12 @@ pub fn file(n: &mut Net, o: &Options, list: &[&[u8]]) -> Result<()> {
         let Err(e) = set(n, o, &words) else { continue };
         match e.get_ref().and_then(|x| x.downcast_ref::<Refusal>()) {
             Some(r) if r.status == 255 => io::stderr().write_all(&r.text)?,
-            _ => return Err(e),
+            // A mistake in the words ends the run, as in the reference.
+            Some(_) => {
+                why("cannot set entry")?;
+                return Err(e);
+            }
+            None => return Err(e),
         }
         why("cannot set entry")?
     }

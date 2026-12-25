@@ -163,11 +163,24 @@ pub fn class_number(text: &str) -> Option<u16> {
 
 /// A name's text, always with its final dot.
 pub fn name_text(name: &[u8]) -> String {
+    shown_name(name, false)
+}
+/// The same, with labels in their own letters where they stand for some.
+pub fn shown_name(name: &[u8], letters: bool) -> String {
     let mut out = String::new();
     let mut at = 0;
     while let Some(&len) = name.get(at).filter(|n| **n != 0) {
         let end = at + 1 + usize::from(len);
-        for &b in &name[at + 1..end] {
+        let label = &name[at + 1..end];
+        let own = letters.then(|| bu_idn::letters(label)).flatten();
+        let label = match &own {
+            Some(own) => {
+                out += own;
+                &[]
+            }
+            None => label,
+        };
+        for &b in label {
             match b {
                 b'"' | b'(' | b')' | b'.' | b';' | b'\\' | b'@' | b'$' => {
                     out.push('\\');
@@ -319,10 +332,22 @@ impl Message {
         let upper = self.opt.as_ref().map_or(0, |o| o.ttl >> 24);
         (upper as u16) << 4 | self.flags & 15
     }
+    /// The records of a section as BIND prints them. The order of a transfer's
+    /// has a meaning: in one of changes, the SOA records say what goes and what
+    /// comes. A zone has one, so more of them tell of a transfer too, for a
+    /// server that leaves out the question.
+    pub fn records(&self, section: usize) -> Vec<&Record> {
+        let records = &self.sections[section];
+        let asked = self.questions.iter().any(|q| matches!(q.ty, IXFR | AXFR));
+        match asked || records.iter().filter(|r| r.ty == SOA).count() > 1 {
+            true => records.iter().collect(),
+            false => grouped(records),
+        }
+    }
 }
 /// The order that BIND prints: a name's records of one type stand together,
 /// where the first of them was.
-pub fn grouped(records: &[Record]) -> Vec<&Record> {
+fn grouped(records: &[Record]) -> Vec<&Record> {
     let covers = |r: &Record| match r.ty {
         24 | 46 => r.data.get(..2).map(<[u8]>::to_vec),
         _ => None,

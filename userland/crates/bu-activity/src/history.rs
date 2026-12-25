@@ -2,9 +2,16 @@
 //! Each sample is length-delimited, including paths and comments.
 use super::*;
 use args::Args;
-use std::{fmt, fs::OpenOptions, io::Read, os::fd::AsFd};
+use std::{
+    fmt,
+    fs::OpenOptions,
+    io::{Read, Seek},
+    os::fd::AsFd,
+};
 const MAGIC: &[u8; 8] = b"BUSA\x01\0\0\0";
 const LIMIT: usize = 16 * 1024 * 1024;
+/// How many seconds to wait for another collector that begins a file.
+const WAIT: u32 = 30;
 const DISK: u8 = 1;
 const INT: u8 = 2;
 const SNMP: u8 = 4;
@@ -30,6 +37,8 @@ pub(super) enum FileError {
     Invalid(PathBuf),
     /// The file ends within a record.
     Torn,
+    /// The file has none of the reports.
+    Absent(PathBuf),
 }
 impl fmt::Display for FileError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -43,6 +52,10 @@ impl FileError {
             Self::Missing(path) => ("Cannot open ", Some(path), ": No such file or directory", 2),
             Self::Invalid(path) => ("Invalid system activity file: ", Some(path), "", 3),
             Self::Torn => ("End of system activity file unexpected", None, "", 2),
+            Self::Absent(path) => {
+                let start = "Requested activities not available in file ";
+                (start, Some(path), "", 1)
+            }
         };
         let path = path.map_or(&b""[..], |path| path.as_os_str().as_bytes());
         let line = [start.as_bytes(), path, end.as_bytes(), b"\n"].concat();
@@ -72,6 +85,15 @@ fn sparse(table: &[u8]) -> bool {
 pub(super) struct Record {
     pub time: u64,
     pub fields: BTreeMap<Vec<u8>, Vec<u8>>,
+    pub past: Past,
+}
+/// What the readings before a record say of its counters. No file has it.
+#[derive(Clone, Default)]
+pub(super) struct Past {
+    /// How many times each counter of a disk or an interface went around at 32 bits.
+    pub wraps: BTreeMap<(&'static str, Vec<u8>), Vec<u64>>,
+    /// The last interrupts of the processors that are off line, by their names.
+    pub interrupts: BTreeMap<u32, BTreeMap<Vec<u8>, u64>>,
 }
 fn take<const N: usize>(r: &mut impl Read) -> Result<[u8; N]> {
     let mut buf = [0; N];
@@ -97,11 +119,13 @@ impl Record {
         if !gone.is_empty() {
             self.fields.insert(GONE.to_vec(), gone);
         }
+        self.past = activity::past(old, self);
     }
     pub fn new(time: u64) -> Self {
         Self {
             time,
             fields: BTreeMap::new(),
+            past: Past::default(),
         }
     }
     pub fn get(&self, key: &[u8]) -> &[u8] {
@@ -178,6 +202,8 @@ impl Record {
                 "net/snmp6" | "net/sockstat6" => IPV6,
                 "mhz" | "freq" | "fan" | "temp" | "in" | "battery" | "usb" => POWER,
                 "filesystems" => VOLUMES,
+                // Only the files of another program have it.
+                "io" => return false,
                 _ => return true,
             };
             flags & bit != 0
@@ -198,6 +224,15 @@ impl Record {
             }
         }
         Ok(rec)
+    }
+    /// Keeps which system the record is of, how far its clock was ahead of UTC and in which
+    /// zone, and how many processors it has.
+    pub fn is_from(&mut self, system: &[u8], ahead: i64, zone: &[u8], cpus: u32) {
+        let [ahead, cpus] = [ahead, cpus.into()].map(|n: i64| n.to_string().into_bytes());
+        let about = [system.to_vec(), ahead, zone.to_vec(), cpus];
+        for (key, value) in [SYSTEM, OFFSET, ZONE, CPUS].into_iter().zip(about) {
+            self.fields.insert(key.to_vec(), value);
+        }
     }
     /// Keeps the zone of the clock here.
     fn place(&mut self) -> Result<()> {
@@ -305,11 +340,19 @@ pub(super) fn dir() -> PathBuf {
         .map(PathBuf::from)
         .unwrap_or_else(|| "/var/log/sysstat".into())
 }
-pub(super) fn daily(dir: &Path, t: u64, long: bool) -> Result<PathBuf> {
-    Ok(dir.join(format!(
-        "sa{}",
-        stamp(t, if long { "%Y%m%d" } else { "%d" })?
-    )))
+/// The clock here, `days` calendar days ago, in seconds that count as those of UTC do. A day
+/// when the clocks change has not 24 hours.
+pub(super) fn local(time: u64, days: u32) -> Result<u64> {
+    let ahead = parse::<i64>(&offset(time)?)?;
+    let local = time.checked_add_signed(ahead);
+    local
+        .and_then(|local| local.checked_sub(u64::from(days) * 86400))
+        .ok_or_else(bad)
+}
+/// The daily file of a time of `local`.
+pub(super) fn daily(dir: &Path, local: u64, long: bool) -> Result<PathBuf> {
+    let day = export::at(local, if long { "%Y%m%d" } else { "%d" })?;
+    Ok(dir.join(format!("sa{day}")))
 }
 fn read_header(r: &mut impl Read) -> Result<([u8; 8], u8)> {
     if &take::<8>(r)? != MAGIC {
@@ -322,16 +365,102 @@ fn read_header(r: &mut impl Read) -> Result<([u8; 8], u8)> {
     }
     Ok((day, flags))
 }
-pub(super) fn open(path: &Path) -> Result<fs::File> {
-    let mut f = fs::File::open(path).map_err(|e| {
-        if e.kind() == io::ErrorKind::NotFound {
-            failure(path, false)
+/// The records of a file, of this program or of sysstat.
+pub(super) struct Samples {
+    file: io::BufReader<fs::File>,
+    other: Option<sysstat::Reader>,
+    path: PathBuf,
+    /// The sources that the samples of a file of this program are to have.
+    pub sources: BTreeSet<&'static str>,
+}
+impl Samples {
+    pub fn open(path: &Path) -> Result<Self> {
+        let file = fs::File::open(path).map_err(|e| match e.kind() {
+            io::ErrorKind::NotFound => failure(path, false),
+            _ => e,
+        })?;
+        let mut samples = Self {
+            file: io::BufReader::new(file),
+            other: None,
+            path: path.into(),
+            sources: BTreeSet::new(),
+        };
+        let file = &mut samples.file;
+        if sysstat::begins(io::BufRead::fill_buf(file)?) {
+            let reader = sysstat::Reader::new(file);
+            samples.other = Some(reader.map_err(|e| match e.kind() {
+                io::ErrorKind::Other => io::Error::other(format!("{}: {e}", path.display())),
+                _ => failure(path, true),
+            })?);
         } else {
-            e
+            let (_, flags) = read_header(file).map_err(|_| failure(path, true))?;
+            samples.sources = Record::sources(flags);
         }
-    })?;
-    read_header(&mut f).map_err(|_| failure(path, true))?;
-    Ok(f)
+        Ok(samples)
+    }
+    /// What sadf -H says of the file before and after its host and its time, and a record of
+    /// its start if it has one.
+    pub fn about(&self) -> ([String; 2], Option<Record>) {
+        if let Some(other) = &self.other {
+            return (other.about(&self.path), Some(other.start()));
+        }
+        let path = self.path.display();
+        let start = format!(
+            "System activity data file: {path}\nFile created by sar/sadc from Wonderland\n"
+        );
+        let mut end = String::from("List of reports:\n");
+        for activity in activity::ACTIVITIES {
+            if activity
+                .sources
+                .iter()
+                .any(|source| self.sources.contains(source))
+            {
+                end += &format!("{:<9} {}\n", activity.option, activity.kind);
+            }
+        }
+        ([start, end], None)
+    }
+    pub fn read(&mut self) -> Result<Option<Record>> {
+        let Some(other) = &mut self.other else {
+            return Record::read(&mut self.file);
+        };
+        let record = other.read(&mut self.file);
+        record.map_err(|e| match e.kind() {
+            io::ErrorKind::UnexpectedEof => io::Error::other(FileError::Torn),
+            _ => e,
+        })
+    }
+    /// Whether the file has one of the reports, where `first` is what its first sample has.
+    pub fn have(&self, first: &BTreeSet<Vec<u8>>, list: &[&activity::Activity]) -> Result<bool> {
+        if let Some(other) = &self.other {
+            return Ok(list.iter().any(|activity| other.has(activity.kind)));
+        }
+        let sources = || list.iter().flat_map(|activity| activity.sources);
+        if sources().any(|source| first.contains(source.as_bytes())) {
+            return Ok(true);
+        }
+        // What the first sample lacks can come later, as when the kernel loads a module.
+        let mut again = Self::open(&self.path)?;
+        // Damage is for the report to tell of.
+        while let Some(r) = again.read().unwrap_or(None) {
+            if sources().any(|source| r.fields.contains_key(source.as_bytes())) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+    /// Whether the samples can have a report. In a file of sysstat two reports can be from
+    /// one source, and each is there or not, whatever the other is.
+    pub fn may_have(&self, activity: &activity::Activity) -> bool {
+        let other = self.other.as_ref();
+        other.is_none_or(|other| other.has(activity.kind))
+    }
+    /// Those of the reports that the file has in a form that is not known.
+    pub fn unknown(&self, list: &[&activity::Activity]) -> Vec<&'static str> {
+        let unknown = self.other.iter().flat_map(sysstat::Reader::unknown);
+        let asked = |kind: &&str| list.iter().any(|activity| activity.kind == *kind);
+        unknown.copied().filter(asked).collect()
+    }
 }
 fn write_header(w: &mut impl Write, date: &str, flags: u8) -> Result<()> {
     w.write_all(MAGIC)?;
@@ -360,30 +489,60 @@ fn metrics(o: &Args) -> Result<u8> {
 pub(super) fn append(
     path: &Path,
     daily: bool,
-    date: u64,
+    local: u64,
     o: &Args,
     mut flags: u8,
-    build: impl FnOnce(u8) -> Result<Record>,
+    build: impl Fn(u8) -> Result<Record>,
 ) -> Result<()> {
     let mut file = OpenOptions::new()
         .create(true)
         .append(true)
         .read(true)
         .open(path)?;
-    if o.has(b'L') {
-        bu_sys::lock_exclusive(file.as_fd())?
-    }
-    let day = stamp(date, "%Y%m%d")?;
-    let mut replace = file.metadata()?.len() == 0;
-    if !replace {
-        match read_header(&mut file) {
-            Ok((prev, _)) if daily && prev[..6] != day.as_bytes()[..6] => replace = true,
-            Ok((_, saved)) => flags = saved,
-            Err(_) if o.has(b'F') => replace = true,
-            Err(_) => return Err(failure(path, true)),
+    let day = export::at(local, "%Y%m%d")?;
+    // Whether the file is to begin again, and otherwise what its samples have.
+    let begin = |file: &mut fs::File| {
+        file.rewind()?;
+        if file.metadata()?.len() == 0 {
+            return Ok(None);
         }
+        match read_header(file) {
+            Ok((prev, _)) if daily && prev[..6] != day.as_bytes()[..6] => Ok(None),
+            Ok((_, saved)) => Ok(Some(saved)),
+            Err(_) if o.has(b'F') => Ok(None),
+            Err(_) => Err(failure(path, true)),
+        }
+    };
+    // Another collector that has the lock may be about to begin the file, which takes away
+    // all that is in it. A file that has its start only grows, so after a second a sample
+    // can go there without the lock.
+    let mut tries = 0;
+    while let Err(e) = bu_sys::lock_exclusive(file.as_fd()) {
+        let busy = e.kind() == io::ErrorKind::WouldBlock;
+        if o.has(b'L') {
+            return Err(e);
+        }
+        // Not every system can lock every file.
+        if !busy || tries >= 50 && begin(&mut file)?.is_some() {
+            break;
+        }
+        if tries >= WAIT * 50 {
+            let text = format!("{}: another collector is making the file", path.display());
+            return Err(io::Error::other(text));
+        }
+        tries += 1;
+        std::thread::sleep(std::time::Duration::from_millis(20));
     }
-    let rec = build(flags)?;
+    let (replace, rec) = loop {
+        let before = file.metadata()?.len();
+        let saved = begin(&mut file)?;
+        flags = saved.unwrap_or(flags);
+        let rec = build(flags)?;
+        // Without a lock another may have begun the file while this one read the counters.
+        if saved.is_some() || file.metadata()?.len() == before {
+            break (saved.is_none(), rec);
+        }
+    };
     let mut bytes = vec![];
     if replace {
         write_header(&mut bytes, &day, flags)?
@@ -416,50 +575,37 @@ pub(super) fn append(
     }
     Ok(())
 }
-pub(super) fn collect(name: &str, o: &Args, w: &mut impl Write) -> Result<()> {
-    let wrapper = name == "sa1";
-    if o.operands.len() > usize::from(!wrapper)
+/// sadc(8). sa1 gives the folder of the daily files, and whether the file is that of yesterday.
+pub(super) fn collect(o: &Args, daily: Option<(PathBuf, bool)>, w: &mut impl Write) -> Result<()> {
+    if o.operands.len() > usize::from(daily.is_none())
         || (!o.numbers.is_empty() && o.interval() == 0)
-        || [b'b', b's', b'r'].iter().filter(|&&f| o.has(f)).count() > 1
     {
         return Err(bad());
     }
-    // The first cron invocation can be a boot marker. Select disk counters
-    // then, since the header controls every subsequent append that day.
-    let flags = if wrapper && !o.has(b'S') {
-        DISK
-    } else {
-        metrics(o)?
-    };
-    let dest = if wrapper {
-        Some(dir())
-    } else {
-        o.operands
-            .first()
-            .map(|v| if v == "-" { dir() } else { PathBuf::from(v) })
-    };
-    let is_daily = wrapper
-        || o.operands.first().is_some_and(|s| s == "-")
-        || dest.as_ref().is_some_and(|p| p.is_dir());
-    let marker = o.numbers.is_empty() && (!wrapper || o.has(b'b') || o.has(b's') || o.has(b'C'));
+    let flags = metrics(o)?;
+    let yesterday = daily.as_ref().is_some_and(|(_, yesterday)| *yesterday);
+    let mut is_daily = daily.is_some();
+    let dest = daily.map(|(dir, _)| dir).or_else(|| {
+        let name = o.operands.first()?;
+        is_daily = name == "-" || Path::new(name).is_dir();
+        Some(if name == "-" {
+            dir()
+        } else {
+            PathBuf::from(name)
+        })
+    });
+    let marker = o.numbers.is_empty();
     for i in 0..o.count() {
         if i > 0 {
             wait(o.interval())?
         }
         let now = seconds()?;
-        let date = if o.has(b'r') {
-            now.saturating_sub(86400)
-        } else {
-            now
-        };
+        let day = local(now, yesterday.into())?;
         let build = |bits| {
             if !marker {
                 return Record::sample(&root(), now, &Record::sources(bits));
             }
-            let Some(v) = o
-                .value(b'C')
-                .or_else(|| o.has(b's').then_some(b"Sleep mode".as_slice()))
-            else {
+            let Some(v) = o.value(b'C') else {
                 return Record::restart(now);
             };
             // A file may begin with a comment, which then says whose file it is.
@@ -469,11 +615,11 @@ pub(super) fn collect(name: &str, o: &Args, w: &mut impl Write) -> Result<()> {
         };
         if let Some(ref dst) = dest {
             let path = if is_daily {
-                daily(dst, date, o.has(b'D'))?
+                self::daily(dst, day, o.has(b'D'))?
             } else {
                 dst.clone()
             };
-            if let Err(e) = append(&path, is_daily, date, o, flags, build) {
+            if let Err(e) = append(&path, is_daily, day, o, flags, build) {
                 if !(o.has(b'L')
                     && !marker
                     && e.kind() == io::ErrorKind::WouldBlock
@@ -484,7 +630,7 @@ pub(super) fn collect(name: &str, o: &Args, w: &mut impl Write) -> Result<()> {
             }
         } else {
             if i == 0 {
-                write_header(w, &stamp(date, "%Y%m%d")?, flags)?
+                write_header(w, &export::at(day, "%Y%m%d")?, flags)?
             }
             build(flags)?.write(w)?;
             w.flush()?

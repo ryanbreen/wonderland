@@ -268,6 +268,9 @@ table! {
 
     "getmntinfo(3), getfsstat(2)" => mounted_volumes { MNT_NOWAIT: i32 = 2; }
     "clock_gettime(2), clock_settime(2)" => realtime_bounds { CLOCK_REALTIME: i32 = 0; }
+    // Not yet run on FreeBSD. The number is O_EXEC's, whose alias O_SEARCH is, in
+    // the bindings of the rust-lang libc crate.
+    "open(2)" => search_only_pin { O_SEARCH: u32 = 0x40000; }
     "open(2), unlinkat(2)" => pinned_entries {
         O_CLOEXEC: u32 = 0x100000;
         AT_REMOVEDIR: i32 = 0x800;

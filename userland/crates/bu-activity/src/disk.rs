@@ -466,12 +466,13 @@ impl Cell {
             }
             Kind::Request => format!(" {:width$.dec$}", self.value),
             Kind::Size => format!(" {:width$.dec$}", self.value / scale),
-            Kind::Total => format!(" {:width$.0}", self.value / scale),
+            // What does not fill a unit is not counted.
+            Kind::Total => format!(" {:width$.0}", (self.value / scale).trunc()),
         }
     }
     fn json(&self, scale: f64) -> String {
         match self.kind {
-            Kind::Total => format!("\"{}\": {:.0}", self.json, self.value / scale),
+            Kind::Total => format!("\"{}\": {:.0}", self.json, (self.value / scale).trunc()),
             Kind::Size => format!("\"{}\": {:.2}", self.json, self.value / scale),
             _ => format!("\"{}\": {:.2}", self.json, self.value),
         }
