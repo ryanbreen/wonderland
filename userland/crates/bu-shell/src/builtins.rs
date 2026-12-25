@@ -102,6 +102,7 @@ static BUILTINS: [Builtin; 40] = [
             let own = printf::Shell {
                 charset: shell.charset(),
                 numbers: shell.numbers(),
+                double: true,
                 bash: None,
             };
             printf::builtin(argv, &own)
@@ -500,6 +501,7 @@ fn bash_printf(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         let own = printf::Shell {
             charset: shell.charset(),
             numbers: shell.numbers(),
+            double: shell.option(Opt::Posix),
             bash: Some(printf::Bash {
                 time: &time,
                 report: &report,

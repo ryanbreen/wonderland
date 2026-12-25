@@ -179,61 +179,90 @@ impl BlockSize {
     }
 }
 
-fn exponent(value: f64, precision: usize, alternate: bool) -> (String, i32) {
-    let raw = format!("{value:.precision$e}");
-    let (mantissa, exp) = raw.split_once('e').unwrap();
-    let dot = if alternate && precision == 0 { "." } else { "" };
-    (format!("{mantissa}{dot}"), exp.parse().unwrap())
+/// A number that has a binary point. The sign is apart from the text, and the text is
+/// exact to its last place, which rounds to even.
+pub trait Real {
+    fn finite(&self) -> bool;
+    fn nan(&self) -> bool;
+    fn negative(&self) -> bool;
+    fn fixed(&self, places: usize) -> String;
+    /// One digit, a number of places, and the exponent: 1.25e-3.
+    fn scientific(&self, places: usize) -> String;
+    /// The bits, of which the last ones fill a number of hexadecimal digits after the
+    /// point, and the power of two of the bit before the point.
+    fn significand(&self) -> (u128, usize, i64);
 }
 
-fn float(value: f64, kind: char, precision: usize, alternate: bool) -> String {
-    if !value.is_finite() {
-        return value.to_string().to_ascii_lowercase();
+impl Real for f64 {
+    fn finite(&self) -> bool {
+        self.is_finite()
+    }
+    fn nan(&self) -> bool {
+        self.is_nan()
+    }
+    fn negative(&self) -> bool {
+        self.is_sign_negative()
+    }
+    fn fixed(&self, places: usize) -> String {
+        format!("{:.places$}", self.abs())
+    }
+    fn scientific(&self, places: usize) -> String {
+        format!("{:.places$e}", self.abs())
+    }
+    fn significand(&self) -> (u128, usize, i64) {
+        let bits = self.abs().to_bits();
+        let biased = bits >> 52;
+        let exponent = if bits == 0 {
+            0
+        } else {
+            biased.max(1) as i64 - 1023
+        };
+        let whole = (bits & ((1 << 52) - 1)) | (u64::from(biased != 0) << 52);
+        (whole.into(), 13, exponent)
+    }
+}
+
+fn float(value: &dyn Real, kind: char, precision: usize, alternate: bool) -> String {
+    if !value.finite() {
+        return if value.nan() { "nan" } else { "inf" }.into();
     }
     let general = kind == 'g';
     let precision = if general { precision.max(1) } else { precision };
-    let (mantissa, exp) = exponent(value, precision - usize::from(general), alternate);
-    let scientific = kind == 'e' || (general && (exp < -4 || exp >= precision as i32));
-    let mut text = if scientific {
-        mantissa
+    let mut text;
+    let mut exponent = None;
+    if kind == 'f' {
+        text = value.fixed(precision);
     } else {
-        let places = if general {
-            (precision as i32 - exp - 1) as usize
+        let raw = value.scientific(precision - usize::from(general));
+        let (mantissa, exp) = raw.split_once('e').unwrap();
+        let exp: i32 = exp.parse().unwrap();
+        if general && exp >= -4 && exp < precision as i32 {
+            text = value.fixed((precision as i32 - exp - 1) as usize);
         } else {
-            precision
-        };
-        let mut fixed = format!("{value:.places$}");
-        if places == 0 && alternate {
-            fixed.push('.');
+            text = mantissa.to_owned();
+            exponent = Some(exp);
         }
-        fixed
-    };
-    if general && !alternate && text.contains('.') {
+    }
+    if alternate && !text.contains('.') {
+        text.push('.');
+    } else if general && !alternate && text.contains('.') {
         text.truncate(text.trim_end_matches('0').trim_end_matches('.').len());
     }
-    if scientific {
+    if let Some(exp) = exponent {
         text.push_str(&format!("e{exp:+03}"));
     }
     text
 }
 
-// A binary64 fraction has exactly thirteen hexadecimal digits. Round the
-// significand before splitting off its leading digit, keeping ties even.
-fn hex_float(value: f64, precision: Option<usize>, alternate: bool) -> String {
-    let bits = value.to_bits();
-    let biased = (bits >> 52) as i32;
-    let exponent = if value == 0.0 {
-        0
-    } else {
-        biased.max(1) - 1023
-    };
-    let significand = (bits & ((1 << 52) - 1)) | (u64::from(biased != 0) << 52);
-    let places = precision.unwrap_or(13);
-    let keep = places.min(13);
-    let unit = 1u64 << (4 * (13 - keep));
+// Round the significand before splitting off its leading digit, keeping ties even.
+fn hex_float(value: &dyn Real, precision: Option<usize>, alternate: bool) -> String {
+    let (significand, all, exponent) = value.significand();
+    let places = precision.unwrap_or(all);
+    let keep = places.min(all);
+    let unit = 1u128 << (4 * (all - keep));
     let high = significand / unit;
     let twice = (significand % unit) * 2;
-    let rounded = high + u64::from(twice > unit || (twice == unit && high % 2 != 0));
+    let rounded = high + u128::from(twice > unit || (twice == unit && high % 2 != 0));
     let mut digits = format!("{rounded:0width$x}", width = keep + 1);
     let leading = digits.remove(0);
     if precision.is_none() {
@@ -286,6 +315,15 @@ pub fn number(spec: &str, input: &str) -> Option<String> {
 /// counts the bytes of an integer and the characters of another number, as
 /// Debian's C library does.
 pub fn number_in(spec: &str, input: &str, numbers: &Numbers) -> Option<Vec<u8>> {
+    field(spec, input, None, numbers)
+}
+
+/// The same for a number that is already read.
+pub fn real_in(spec: &str, value: &dyn Real, numbers: &Numbers) -> Option<Vec<u8>> {
+    field(spec, "", Some(value), numbers)
+}
+
+fn field(spec: &str, input: &str, value: Option<&dyn Real>, numbers: &Numbers) -> Option<Vec<u8>> {
     let rest = spec.strip_prefix('%')?;
     let body = rest.trim_start_matches(['#', '0', '-', '+', ' ', '\'']);
     let flags = &rest[..rest.len() - body.len()];
@@ -314,9 +352,16 @@ pub fn number_in(spec: &str, input: &str, numbers: &Numbers) -> Option<Vec<u8>> 
     let mut zero = flags.contains('0') && !flags.contains('-');
     let mut zeros = 0;
     let digits = if floating {
-        let value = input.parse::<f64>().ok()?;
-        negative = value.is_sign_negative();
-        zero &= value.is_finite();
+        let parsed;
+        let value = match value {
+            Some(value) => value,
+            None => {
+                parsed = input.parse::<f64>().ok()?;
+                &parsed
+            }
+        };
+        negative = value.negative();
+        zero &= value.finite();
         if matches!(kind, 'f' | 'F') && input.parse::<i128>().is_ok() {
             let mut text = input
                 .trim_start_matches(['+', '-'])
@@ -331,12 +376,12 @@ pub fn number_in(spec: &str, input: &str, numbers: &Numbers) -> Option<Vec<u8>> 
                 text.extend(std::iter::repeat_n('0', places));
             }
             text
-        } else if matches!(kind, 'a' | 'A') && value.is_finite() {
+        } else if matches!(kind, 'a' | 'A') && value.finite() {
             prefix = "0x";
-            hex_float(value.abs(), precision, alt)
+            hex_float(value, precision, alt)
         } else {
             float(
-                value.abs(),
+                value,
                 kind.to_ascii_lowercase(),
                 precision.unwrap_or(6),
                 alt,

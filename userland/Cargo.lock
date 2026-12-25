@@ -1427,6 +1427,9 @@ dependencies = [
 [[package]]
 name = "bu-num"
 version = "0.1.0"
+dependencies = [
+ "bu-fmt",
+]
 
 [[package]]
 name = "bu-opt"
@@ -5291,6 +5294,9 @@ name = "od"
 version = "0.1.5"
 dependencies = [
  "bu-diag",
+ "bu-fmt",
+ "bu-nls",
+ "bu-num",
  "bu-opt",
  "bu-quote",
  "bu-sys",
@@ -5510,6 +5516,7 @@ dependencies = [
  "bu-fmt",
  "bu-locale",
  "bu-nls",
+ "bu-num",
  "bu-opt",
  "bu-quote",
  "bu-sys",

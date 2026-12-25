@@ -140,6 +140,11 @@
     {"id": "c-locale-unicode", "argv": ["\\u00e9\\n"], "source": "gnu", "env": {"LC_ALL": "C"}},
     {"id": "c-locale-character", "argv": ["%d %b\\n", "'é", "\\U0001f600"], "env": {"LC_ALL": "C"}, "source": "gnu"},
     {"id": "locale-numbers", "argv": ["%.2f %g %.1f|%'d %'d|%'.2f|%-'12d|%'012d|%e\n", "1,5", "2.5", "-,25", "1234567", "-123", "1234567,891", "12345", "12345", "0,5"], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_NUMERIC": "xx_YY"}},
-    {"id": "locale-both-points", "argv": ["%.2f\n", "1.5,5"], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_NUMERIC": "xx_YY"}}
+    {"id": "locale-both-points", "argv": ["%.2f\n", "1.5,5"], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_NUMERIC": "xx_YY"}},
+    {"id": "long-double", "argv": ["%.40g|%.30f|%.25e|%a|%.4A|%G\n", "0.1", "0.1", "0.1", "0.1", "0.1", "0.1", "-2.5", "-2.5", "-2.5", "-2.5", "-2.5", "-2.5", "1e22", "1e22", "1e22", "1e22", "1e22", "1e22", "123456789012345678901234567890", "123456789012345678901234567890", "123456789012345678901234567890", "123456789012345678901234567890", "123456789012345678901234567890", "123456789012345678901234567890", "0x1.8p-3", "0x1.8p-3", "0x1.8p-3", "0x1.8p-3", "0x1.8p-3", "0x1.8p-3", ".000123", ".000123", ".000123", ".000123", ".000123", ".000123"], "source": "gnu"},
+    {"id": "long-double-range", "argv": ["%.10g|%.2e|%a\n", "1e400", "1e400", "1e400", "1e5000", "1e5000", "1e5000", "-1e5000", "-1e5000", "-1e5000", "1e-5000", "1e-5000", "1e-5000", "1e-4940", "1e-4940", "1e-4940", "0x1p-16494", "0x1p-16494", "0x1p-16494", "inf", "inf", "inf", "-nan", "-nan", "-nan"], "source": "gnu"},
+    {"id": "half-pair", "argv": ["ab\\ud800cd"], "source": "gnu"},
+    {"id": "half-pair-argument", "argv": ["<%b>", "x\\U0000DFFFy"], "source": "gnu"},
+    {"id": "beyond-unicode", "argv": ["\\U00110000 \\Uffffffff\n"], "source": "gnu"}
   ]
 }
