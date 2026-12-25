@@ -320,7 +320,13 @@ and
 still write the header, except for a file:// URL. With
 .BR \-i ,
 a file that holds something stays as it is, where the original puts the header in its place.
-In %{http_code}, a server that ignores the date counts as one that answers 304. A server that refuses with 412, for a date with a dash
+A server that ignores the date is held to it by the Last\-Modified field of its reply, and
+%{http_code} is then 304. Without such a field, or with
+.B \-r
+or
+.BR \-C ,
+what the server sends is what you get. The page of an error, and a redirect, always count as they
+are, where the original takes one with an old date for a 304. A server that refuses with 412, for a date with a dash
 in front, gives 412, and the file stays, where the original writes the page of the error over it.
 .TP
 .B \-g, \-\-globoff

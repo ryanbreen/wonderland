@@ -73,13 +73,22 @@ impl Since {
             field,
         })
     }
+    /// Whether something that changed at this time is not what the user wants.
+    pub(crate) fn excludes(self, modified: i64) -> bool {
+        (modified > self.at) == self.unmodified
+    }
+    /// The same for a file and for a server that takes the date itself. What is as old as the
+    /// date is neither newer nor older there. The date does not count for a part of the whole.
+    pub(crate) fn passes_over(self, modified: Option<i64>, part: bool) -> bool {
+        !part && modified.is_some_and(|m| m == self.at || self.excludes(m))
+    }
     /// Whether the reply has nothing that the user wants. A server that
     /// checks If-Unmodified-Since itself answers 412.
-    pub(crate) fn excludes(self, status: u16, modified: Option<i64>) -> bool {
+    pub(crate) fn unwanted(self, status: u16, modified: Option<i64>, part: bool) -> bool {
         match status {
             304 => true,
             412 => self.unmodified,
-            200 => modified.is_some_and(|m| (m > self.at) == self.unmodified),
+            200..300 => self.passes_over(modified, part),
             _ => false,
         }
     }
