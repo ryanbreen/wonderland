@@ -7,14 +7,14 @@ pub use os::abi::{prepare_case_child, set_terminal_attributes, terminal_attribut
 pub use os::posix::{
     change_directory, check_access, child_directory, directory_names, errno_name, fstatfs, isatty,
     isatty_fd, load_averages, make_node, process_gone, random_bytes, replace_umask, set_file_times,
-    set_link_times_at, statfs, visit_directory, wait_interval, Entry,
+    set_link_times_at, statfs, visit_directory, wait_interval, Directory, Entry,
 };
 #[cfg(target_os = "breenix")]
 pub mod identity;
 #[cfg(target_os = "linux")]
 pub use os::posix::{
-    group_name, identity, interface_addresses, network_interfaces, networks, owner_name,
-    resolve_host, set_hostname, system_fields,
+    find_group, find_owner, group_name, identity, interface_addresses, network_interfaces,
+    networks, owner_name, resolve_host, set_hostname, system_fields,
 };
 pub mod signal;
 pub mod terminal;
@@ -235,10 +235,10 @@ pub mod datetime;
 #[cfg(target_os = "breenix")]
 mod directory;
 #[cfg(target_os = "breenix")]
-pub use directory::{directory_names, Entry};
+pub use directory::{directory_names, Directory, Entry};
 
 #[cfg(target_os = "breenix")]
-pub use file_status::{group_name, owner_name};
+pub use file_status::{find_group, find_owner, group_name, owner_name};
 
 #[cfg(target_os = "breenix")]
 fn os_error(Error::Os(errno): Error) -> io::Error {

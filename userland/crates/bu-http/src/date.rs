@@ -2,13 +2,13 @@
 //! that RFC 6265 section 5.1.1 gives for cookies, which also cover the older
 //! forms. Every date is in UTC.
 
-const MONTHS: [&str; 12] = [
+pub const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
 const DAYS: [&str; 7] = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"];
 
 /// Days since 1970-01-01 in the Gregorian calendar.
-fn days(year: i64, month: i64, day: i64) -> i64 {
+pub fn days(year: i64, month: i64, day: i64) -> i64 {
     // Count years from March, so the leap day ends one.
     let year = if month > 2 { year } else { year - 1 };
     let shifted = (month + 9) % 12;

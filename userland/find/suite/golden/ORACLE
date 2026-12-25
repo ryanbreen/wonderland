@@ -108,3 +108,6 @@ word-that-is-no-file	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e
 folder-of-trailing-slashes	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 find	findutils 4.10.0-3
 loop-at-the-last-depth	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 find	findutils 4.10.0-3
 locale-time	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 find	findutils 4.10.0-3
+record-of-a-deleted-file	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 find	findutils 4.10.0-3
+no-part-of-a-record	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 find	findutils 4.10.0-3
+no-part-of-a-lost-record	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 find	findutils 4.10.0-3

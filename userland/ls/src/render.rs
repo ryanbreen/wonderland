@@ -1,9 +1,16 @@
 use super::*;
-use bu_bytes::ByteSlice;
-use std::os::unix::ffi::OsStringExt;
-use std::os::unix::fs::FileTypeExt;
+use bu_bytes::{ByteSlice, Charset};
+use std::ops::Range;
 
+/// The columns of a terminal that a text takes. In the C locale, a byte that is
+/// not in ASCII is no character that has any.
 pub(super) fn width(s: &[u8]) -> usize {
+    if s.iter().all(|b| matches!(b, b' '..=b'~')) {
+        return s.len();
+    }
+    if Charset::of_locale() == Charset::Bytes {
+        return s.iter().filter(|b| matches!(b, b' '..=b'~')).count();
+    }
     s.units()
         .map(|u| {
             u.scalar()
@@ -12,55 +19,288 @@ pub(super) fn width(s: &[u8]) -> usize {
         .sum()
 }
 
-pub(super) fn quoted_name(style: bu_quote::Style, name: &std::ffi::OsStr) -> Vec<u8> {
-    use std::os::unix::ffi::OsStrExt;
-    style.quote_bytes(name.as_bytes())
+/// A name as the style writes it.
+pub(super) fn quoted_name(style: bu_quote::Style, name: &OsStr) -> Cow<'_, [u8]> {
+    use bu_quote::Style::*;
+    let name = name.as_bytes();
+    // No style of these changes a name that has nothing else in it.
+    let is_plain = |b: &u8| b.is_ascii_alphanumeric() || b"+,-./:@_%".contains(b);
+    let is_kept = match style {
+        Literal => true,
+        Shell | ShellEscape | CMaybe => !name.is_empty() && name.iter().all(is_plain),
+        _ => false,
+    };
+    if is_kept {
+        return name.into();
+    }
+    style.quote_bytes(name).into()
+}
+
+/// A quoted name with ? for each character that moves the cursor, if -q asks
+/// for that.
+pub(super) fn masked<'n>(o: &Options, quoted: Cow<'n, [u8]>) -> Cow<'n, [u8]> {
+    if !o.mask || quoted.iter().all(|b| matches!(b, b' '..=b'~')) {
+        return quoted;
+    }
+    let units = Charset::of_locale().units(&quoted);
+    let text = units.map(|u| u.scalar().unwrap_or('?')).map(|ch| {
+        if bu_locale::wcwidth(ch) < 0 {
+            '?'
+        } else {
+            ch
+        }
+    });
+    text.collect::<String>().into_bytes().into()
+}
+
+/// The same, where the marks that follow the names are escaped in them, so that
+/// none is taken for a mark.
+pub(super) fn marked_name<'n>(o: &Options, name: &'n OsStr) -> Cow<'n, [u8]> {
+    use bu_quote::Style::{self, *};
+    let marks: &[u8] = match o.mark {
+        Indicator::None | Indicator::Slash => b"",
+        Indicator::Type => b"*=>@|",
+        Indicator::Classify => b"=>@|",
+    };
+    let is_mark = |b: &u8| marks.contains(b);
+    let quoted = quoted_name(o.quote, name);
+    if o.quote == Literal || !name.as_bytes().iter().any(is_mark) {
+        return quoted;
+    }
+    let always = |style: Style| style.quote_bytes(name.as_bytes()).into();
+    match o.quote {
+        Shell if *quoted == *name.as_bytes() => always(ShellAlways),
+        ShellEscape if *quoted == *name.as_bytes() => always(ShellEscapeAlways),
+        CMaybe => always(C),
+        Escape | C | Locale | CLocale => {
+            let mut out = Vec::with_capacity(quoted.len() + 4);
+            for b in quoted.iter() {
+                if is_mark(b) {
+                    out.push(b'\\');
+                }
+                out.push(*b);
+            }
+            out.into()
+        }
+        _ => quoted,
+    }
+}
+
+#[test]
+fn marks_in_a_name_are_no_marks_of_the_listing() {
+    use bu_quote::Style::*;
+    let parse = |option| {
+        let option = bu_opt::OptionValue {
+            name: option,
+            value: None,
+        };
+        Options::parse("ls", &[option]).unwrap_or_else(|_| panic!())
+    };
+    // ls -m --quoting-style=STYLE of Debian 13, with -F and with --file-type.
+    for (style, name, all, kinds) in [
+        (Escape, "a*", "a*", r"a\*"),
+        (Escape, "a@", r"a\@", r"a\@"),
+        (C, "a=", r#""a\=""#, r#""a\=""#),
+        (Shell, "a@", "'a@'", "'a@'"),
+        (ShellEscape, "a@", "'a@'", "'a@'"),
+        (CMaybe, "a*", "a*", r#""a*""#),
+        (CMaybe, "a|", r#""a|""#, r#""a|""#),
+        (Literal, "a@", "a@", "a@"),
+    ] {
+        for (option, expected) in [("-F", all), ("file-type", kinds), ("-p", "")] {
+            let mut o = parse(option);
+            o.quote = style;
+            let plain = quoted_name(style, OsStr::new(name));
+            let expected = match option {
+                "-p" => &plain,
+                _ => expected.as_bytes(),
+            };
+            assert_eq!(
+                *marked_name(&o, OsStr::new(name)),
+                *expected,
+                "{option} {name}"
+            );
+        }
+    }
 }
 
 #[test]
 fn non_utf8_names_keep_their_bytes() {
     use bu_quote::Style::*;
-    use std::os::unix::ffi::OsStrExt;
-    let name = std::ffi::OsStr::from_bytes(b"child\xff");
-    assert_eq!(quoted_name(Literal, name), b"child\xff");
-    assert_eq!(quoted_name(Escape, name), br"child\377");
-    assert_eq!(quoted_name(C, name), br#""child\377""#);
-    assert_eq!(quoted_name(ShellEscape, name), br"'child'$'\377'");
+    let name = OsStr::from_bytes(b"child\xff");
+    assert_eq!(*quoted_name(Literal, name), *b"child\xff");
+    assert_eq!(*quoted_name(Escape, name), *br"child\377");
+    assert_eq!(*quoted_name(C, name), *br#""child\377""#);
+    assert_eq!(*quoted_name(ShellEscape, name), *br"'child'$'\377'");
 }
 
-/// The key of a file's color, and its mark.
-fn kind(mode: u32) -> (&'static str, &'static str) {
+/// The mark of a file's kind.
+fn mark(mode: u32) -> &'static str {
     match mode & KIND {
-        DIRECTORY => (
-            match mode & 0o1002 {
-                0o1002 => "tw",
-                0o1000 => "st",
-                2 => "ow",
-                _ => "di",
-            },
-            "/",
-        ),
-        SYMLINK => ("ln", "@"),
-        0o140000 => ("so", "="),
-        0o010000 => ("pi", "|"),
-        0o020000 => ("cd", ""),
-        0o060000 => ("bd", ""),
-        _ if mode & 0o111 == 0 => ("fi", ""),
-        _ if mode & 0o4000 != 0 => ("su", "*"),
-        _ if mode & 0o2000 != 0 => ("sg", "*"),
-        _ => ("ex", "*"),
+        DIRECTORY => "/",
+        SYMLINK => "@",
+        0o140000 => "=",
+        0o010000 => "|",
+        CHARACTERS | BLOCKS => "",
+        _ if mode & 0o111 != 0 => "*",
+        _ => "",
     }
 }
 
+/// The end and the width of a file in the columns, whose texts are together,
+/// and its name, whose color has these bounds.
 struct Cell {
-    bytes: Vec<u8>,
+    end: usize,
     width: usize,
-    span: (usize, usize),
+    name: usize,
+    color: Option<Range<usize>>,
 }
-impl Cell {
-    fn append(&mut self, bytes: &[u8], len: usize) {
-        self.bytes.extend_from_slice(bytes);
-        self.width += len
+
+/// Whether a name with a color goes on in the next line of a terminal. The
+/// length counts bytes, as the original does. What is right of the name has to
+/// lose the color then.
+fn goes_on(start: usize, name: usize, width: usize) -> bool {
+    width != 0 && name != 0 && start / width != (start + name - 1) / width
+}
+
+/// What clears the rest of a line.
+const CLEAR: &[u8] = b"\x1b[K";
+
+/// Write a cell that starts in this column, with `reset` before its color if it
+/// is the first one that has any.
+fn write_cell(
+    out: &mut impl Write,
+    (text, from): (&[u8], usize),
+    cell: &Cell,
+    column: usize,
+    width: usize,
+    reset: &mut Option<Vec<u8>>,
+) -> io::Result<()> {
+    let Some(color) = &cell.color else {
+        return out.write_all(&text[from..cell.end]);
+    };
+    out.write_all(&text[from..color.start])?;
+    out.write_all(&reset.take().unwrap_or_default())?;
+    out.write_all(&text[color.start..color.end])?;
+    if goes_on(column, cell.name, width) {
+        out.write_all(CLEAR)?;
+    }
+    out.write_all(&text[color.end..cell.end])
+}
+
+/// What `Listing::name` wrote: how wide it is, where the line has a use for
+/// that, where the name is, and what its color holds.
+struct Shown {
+    width: usize,
+    span: Range<usize>,
+    color: Option<Range<usize>>,
+}
+
+/// What stands before the names: the text of each field of each file.
+struct Fields {
+    /// Whether each column starts at its left, and how wide it is.
+    columns: Vec<(bool, usize)>,
+    /// The columns of the owner, the group, and the author.
+    accounts: Range<usize>,
+    text: Vec<u8>,
+    /// Where each field ends, how wide it is, and whether it starts at the
+    /// left of its column.
+    ends: Vec<(usize, usize, bool)>,
+}
+
+impl Entry<'_> {
+    fn is_device(&self) -> bool {
+        matches!(self.mode & KIND, CHARACTERS | BLOCKS)
+    }
+}
+
+impl Fields {
+    fn new(o: &Options, rows: usize) -> Self {
+        let long = o.format == Format::Long;
+        let columns: Vec<_> = [
+            (o.inode, false),
+            (o.show_blocks, false),
+            (long, true),
+            (long, false),
+            (long && o.owner, true),
+            (long && o.group, true),
+            (long && o.author, true),
+            (o.context, true),
+            (long, false),
+            (long, true),
+        ]
+        .into_iter()
+        .filter(|column| column.0)
+        .map(|column| (column.1, 0))
+        .collect();
+        Self {
+            ends: Vec::with_capacity(rows * columns.len()),
+            accounts: if long {
+                let start = usize::from(o.inode) + usize::from(o.show_blocks) + 2;
+                let shown = [o.owner, o.group, o.author, o.context];
+                start..start + shown.map(usize::from).into_iter().sum::<usize>()
+            } else {
+                0..0
+            },
+            columns,
+            text: Vec::new(),
+        }
+    }
+    /// End a field that was written to `text`.
+    fn end(&mut self, is_number: bool) {
+        let start = self.ends.last().map_or(0, |end| end.0);
+        let width = width(&self.text[start..]);
+        let column = self.ends.len() % self.columns.len();
+        let (left, room) = &mut self.columns[column];
+        *room = width.max(*room);
+        self.ends
+            .push((self.text.len(), width, *left && !is_number));
+    }
+    fn push(&mut self, text: &[u8]) {
+        self.text.extend_from_slice(text);
+        self.end(false);
+    }
+    fn format(&mut self, text: impl std::fmt::Display) {
+        // Memory takes every write.
+        let _ = write!(self.text, "{text}");
+        self.end(false);
+    }
+    /// A number ends at the right, also in a column of names.
+    fn number(&mut self, number: u64) {
+        let _ = write!(self.text, "{number}");
+        self.end(true);
+    }
+    /// Write the fields of a file, each with the space of its column. Gives
+    /// their width, and how long the ones are that follow the accounts.
+    fn write(&self, row: usize, line: &mut Vec<u8>) -> (usize, usize) {
+        let count = self.columns.len();
+        let mut start = match (row * count).checked_sub(1) {
+            Some(before) if count != 0 => self.ends[before].0,
+            _ => 0,
+        };
+        let mut wide = 0;
+        let mut rest = line.len();
+        for (i, &(_, room)) in self.columns.iter().enumerate() {
+            let (end, width, left) = self.ends[row * count + i];
+            // The last one, which the time is, is as wide as it is.
+            let is_last = left && i + 1 == count;
+            let pad = if is_last { 0 } else { room - width };
+            let spaces = std::iter::repeat_n(b' ', pad);
+            if !left {
+                line.extend(spaces.clone());
+            }
+            line.extend_from_slice(&self.text[start..end]);
+            if left {
+                line.extend(spaces);
+            }
+            line.push(b' ');
+            wide += width + pad + 1;
+            start = end;
+            if self.accounts.contains(&i) {
+                rest = line.len();
+            }
+        }
+        (wide, line.len() - rest)
     }
 }
 
@@ -76,7 +316,6 @@ impl Listing<'_> {
     /// What starts a terminal's link to a file, with every symbolic link in
     /// the path followed. None without --hyperlink.
     pub(super) fn link_start(&self, path: &Path) -> Option<Vec<u8>> {
-        use std::os::unix::ffi::OsStrExt;
         if !self.o.hyperlink {
             return None;
         }
@@ -105,164 +344,181 @@ impl Listing<'_> {
             if b.is_ascii_alphanumeric() || b"/-._~".contains(&b) {
                 start.push(b)
             } else {
-                let _ = write!(start, "%{b:02X}");
+                let _ = write!(start, "%{b:02x}");
             }
         }
         start.push(b'\x07');
         Some(start)
     }
+    /// The key of a file's color. One that has no color is passed over for the
+    /// next one that says less of the file.
+    fn color(&self, mode: u32, links: u64) -> &'static str {
+        let or = |keys: &[(bool, &'static str)], last| {
+            let mut keys = keys.iter().filter(|key| key.0).map(|key| key.1);
+            keys.find(|key| self.all_colors.is_set(key)).unwrap_or(last)
+        };
+        match mode & KIND {
+            DIRECTORY => {
+                let (sticky, open) = (mode & 0o1000 != 0, mode & 2 != 0);
+                or(
+                    &[(sticky && open, "tw"), (open, "ow"), (sticky, "st")],
+                    "di",
+                )
+            }
+            SYMLINK => "ln",
+            0o140000 => "so",
+            0o010000 => "pi",
+            CHARACTERS => "cd",
+            BLOCKS => "bd",
+            _ => {
+                let keys = [
+                    (mode & 0o4000 != 0, "su"),
+                    (mode & 0o2000 != 0, "sg"),
+                    (mode & 0o111 != 0, "ex"),
+                    (links > 1, "mh"),
+                ];
+                or(&keys, "fi")
+            }
+        }
+    }
+    /// Write a name after what the line has already, with its color and mark,
+    /// and `link` around it, which starts a link of the terminal. `column` is
+    /// where it starts, if that is known.
     fn name(
         &mut self,
-        c: &mut Cell,
-        name: &std::ffi::OsStr,
+        line: &mut Vec<u8>,
+        (name, quoted): (&OsStr, &[u8]),
         mode: Option<u32>,
         entry: Option<&Entry>,
-    ) {
-        let path = entry.map(|e| e.path.as_path());
-        let (key, mark) = mode.map_or(("mi", ""), kind);
-        let mut quoted = quoted_name(self.o.quote, name);
-        if self.o.mask {
-            quoted = quoted
-                .units()
-                .map(|u| u.scalar().unwrap_or('?'))
-                .map(|ch| if bu_locale::wcwidth(ch) < 0 { '?' } else { ch })
-                .collect::<String>()
-                .into_bytes()
-        }
-        let mut color = key;
-        if key == "ln" && self.check_links {
-            let target = entry
-                .and_then(|e| e.link.as_deref())
-                .and_then(|link| link.meta.as_ref());
-            color = match target {
-                None if self.orphan_color => "or",
-                Some(m) if self.link_target => kind(m.mode()).0,
-                _ => color,
+        (link, is_aligned): (Option<&[u8]>, bool),
+        column: Option<usize>,
+    ) -> Shown {
+        let mark = mode.map_or("", mark);
+        let start = line.len();
+        // Where the names are aligned, the quotes around one are no part of it.
+        let outer = usize::from(link.is_some() && is_aligned && *quoted != *name.as_bytes());
+        let quoted = masked(self.o, quoted.into());
+        let is_colored = self.o.color && {
+            let target = || entry?.link.as_deref()?.meta.as_ref();
+            let look = entry.and_then(|e| e.look.as_ref());
+            let color = match mode {
+                None if self.missing_color => "mi",
+                None => "or",
+                Some(mode) if mode & KIND != SYMLINK || !self.check_links => {
+                    self.color(mode, look.map_or(1, |look| look.links))
+                }
+                Some(_) => match target() {
+                    None if self.orphan_color || self.link_target => "or",
+                    Some(m) if self.link_target => self.color(m.mode(), m.nlink()),
+                    _ => "ln",
+                },
             };
-        }
-        let link = path.and_then(|p| self.link_start(p));
-        if let Some(start) = &link {
-            c.append(start, 0);
-        }
-        let painted = self.colors.paint(color, &quoted);
-        if self.o.dired && path.is_some() {
-            let start = c.bytes.len()
-                + painted
-                    .windows(quoted.len().max(1))
-                    .position(|w| w == quoted)
-                    .unwrap_or(0);
-            c.span = (start, start + quoted.len());
-        }
-        c.append(&painted, width(&quoted));
+            self.colors.start(line, color, name.as_bytes())
+        };
+        let (before, rest) = quoted.split_at(outer);
+        let (inner, after) = rest.split_at(rest.len() - outer);
+        line.extend_from_slice(before);
+        line.extend_from_slice(link.unwrap_or_default());
+        line.extend_from_slice(inner);
         if link.is_some() {
-            c.append(b"\x1b]8;;\x07", 0)
+            line.extend_from_slice(b"\x1b]8;;\x07");
         }
+        line.extend_from_slice(after);
+        let span = line.len() - quoted.len()..line.len();
+        if is_colored {
+            self.colors.end(line);
+        }
+        let color = is_colored.then_some(start..line.len());
+        if is_colored && column.is_some_and(|at| goes_on(at, quoted.len(), self.o.width)) {
+            line.extend_from_slice(CLEAR);
+        }
+        let has_width = !matches!(self.o.format, Format::One | Format::Long);
+        let mut wide = if has_width { width(&quoted) } else { 0 };
         let show = match self.o.mark {
             Indicator::None => false,
             Indicator::Slash => mark == "/",
             Indicator::Type => mark != "*",
             Indicator::Classify => true,
         };
-        if show && !(mark == "@" && path.is_some() && self.o.format == Format::Long) {
-            c.append(mark.as_bytes(), mark.len())
+        if show && !(mark == "@" && entry.is_some() && self.o.format == Format::Long) {
+            line.extend_from_slice(mark.as_bytes());
+            wide += mark.len();
+        }
+        Shown {
+            width: wide,
+            span,
+            color,
         }
     }
     /// The fields of a file that cannot be looked at.
-    fn unknown(&self, mode: u32) -> Vec<(OsString, bool)> {
+    fn unknown(&self, mode: u32, has_lists: bool, fields: &mut Fields) {
         let o = self.o;
+        let before = usize::from(o.inode) + usize::from(o.show_blocks);
+        let count = fields.columns.len();
         let long = o.format == Format::Long;
-        let mut fields = Vec::new();
-        let mut unknown = |shown: bool, left: bool| {
-            if shown {
-                fields.push(("?".into(), left));
+        for i in 0..count {
+            if long && i == before {
+                // One more where another file shows that it has a list.
+                let list = if has_lists { "?" } else { "" };
+                let kind = &bu_sys::mode_string(mode)[..1];
+                fields.format(format_args!("{kind}?????????{list}"));
+            } else if long && i + 1 == count {
+                // The space that the time of the epoch takes, with ? at its end.
+                let epoch = Timestamp::new(0, 0).ok();
+                let text = epoch.and_then(|t| self.time_text(t)).unwrap_or_default();
+                let room = width(&text);
+                fields.format(format_args!("{:>room$}", "?"));
+            } else {
+                fields.push(b"?");
             }
-        };
-        unknown(o.inode, false);
-        unknown(o.show_blocks, false);
-        unknown(long, false);
-        unknown(long, false);
-        unknown(long && o.owner, true);
-        unknown(long && o.group, true);
-        unknown(long && o.author, true);
-        unknown(o.context, true);
-        unknown(long, false);
-        if long {
-            fields[usize::from(o.inode) + usize::from(o.show_blocks)] = (
-                format!("{}?????????", &bu_sys::mode_string(mode)[..1]).into(),
-                true,
-            );
-            // The space that the time of the epoch takes, with ? at its end.
-            let epoch = Timestamp::new(0, 0).ok();
-            let text = epoch.and_then(|t| self.time_text(t)).unwrap_or_default();
-            let room = width(text.as_encoded_bytes());
-            fields.push((format!("{:>room$}", "?").into(), true));
         }
-        fields
     }
-    fn fields(&self, e: &Entry, minors: usize) -> Vec<(OsString, bool)> {
+    fn fields(&self, e: &Entry, minors: usize, has_lists: bool, fields: &mut Fields) {
         let o = self.o;
-        let Some(m) = &e.meta else {
-            return self.unknown(e.mode);
+        let Some(look) = &e.look else {
+            return self.unknown(e.mode, has_lists, fields);
         };
-        let mut fields = Vec::new();
         if o.inode {
-            fields.push((m.ino().to_string().into(), false))
+            fields.number(look.inode);
         }
         if o.show_blocks {
-            let count = u128::from(m.blocks()) * 512;
-            let count = o.blocks.format(count, &self.numbers);
-            fields.push((OsString::from_vec(count), false))
+            fields.push(&o.blocks.format(look.space, &self.numbers));
         }
         if o.format == Format::Long {
             let mark = if e.acl { "+" } else { "" };
-            fields.push((
-                format!("{}{mark}", bu_sys::mode_string(m.mode())).into(),
-                true,
-            ));
-            fields.push((m.nlink().to_string().into(), false));
-            let owner = || {
-                if o.numeric {
-                    m.uid().to_string().into()
-                } else {
-                    bu_sys::owner_name(m.uid()).unwrap_or_else(|| m.uid().to_string().into())
+            fields.format(format_args!("{}{mark}", bu_sys::mode_string(e.mode)));
+            fields.number(look.links);
+            let mut account = |shown: bool, id: u32, name: fn(u32) -> Option<OsString>| {
+                if !shown {
+                    return;
+                }
+                match (!o.numeric).then(|| name(id)).flatten() {
+                    Some(name) => fields.push(name.as_bytes()),
+                    None => fields.number(id.into()),
                 }
             };
-            if o.owner {
-                fields.push((owner(), true))
-            }
-            if o.group {
-                let group = if o.numeric {
-                    m.gid().to_string().into()
-                } else {
-                    bu_sys::group_name(m.gid()).unwrap_or_else(|| m.gid().to_string().into())
-                };
-                fields.push((group, true))
-            }
-            if o.author {
-                fields.push((owner(), true))
-            }
+            account(o.owner, look.owner, bu_sys::listed_owner);
+            account(o.group, look.group, bu_sys::listed_group);
+            account(o.author, look.owner, bu_sys::listed_owner);
         }
         if o.context {
-            fields.push(("?".into(), true))
+            fields.push(b"?");
         }
         if o.format == Format::Long {
-            let size = if m.file_type().is_char_device() || m.file_type().is_block_device() {
-                let (major, minor) = device(m.rdev());
-                format!("{major}, {minor:>minors$}").into_bytes()
+            if e.is_device() {
+                let (major, minor) = device(look.device);
+                fields.format(format_args!("{major}, {minor:>minors$}"));
             } else {
-                o.size.format(m.len().into(), &self.numbers)
-            };
-            fields.push((OsString::from_vec(size), false));
-            let time = e.timestamp(o.time).and_then(|t| self.time_text(t));
-            let time = time.unwrap_or_else(|| "-".into());
-            fields.push((time, true))
+                fields.push(&o.size.format(look.size.into(), &self.numbers));
+            }
+            let time = look.time.and_then(|t| self.time_text(t));
+            fields.push(&time.unwrap_or_else(|| b"-".into()));
         }
-        fields
     }
-    fn time_text(&self, t: Timestamp) -> Option<OsString> {
+    fn time_text(&self, t: Timestamp) -> Option<Vec<u8>> {
         let format = self.style.choose(t, self.now);
         let write = |format, times| self.zone.format_in(t, format, times).ok();
-        let text = match (&self.aligned, month(format)) {
+        Some(match (&self.aligned, month(format)) {
             (Some(aligned), Some(at)) => {
                 let mut text = write(&format[..at], &self.times)?;
                 text.extend(write(b"%b", aligned)?);
@@ -270,21 +526,24 @@ impl Listing<'_> {
                 text
             }
             _ => write(format, &self.times)?,
-        };
-        Some(OsString::from_vec(text))
+        })
     }
+    /// List the names of a directory, or operands. The columns have room for
+    /// the `others` too, the operands that are directories.
     pub(super) fn render(
         &mut self,
         entries: &[Entry],
-        dir: bool,
+        others: &[Entry],
+        dir: Option<&Path>,
         out: &mut impl Write,
     ) -> io::Result<()> {
         let o = self.o;
-        if dir && (o.format == Format::Long || o.show_blocks) {
+        let long = o.format == Format::Long;
+        if dir.is_some() && (long || o.show_blocks) {
             let bytes = entries
                 .iter()
-                .filter_map(|e| e.meta.as_ref())
-                .map(|m| u128::from(m.blocks()) * 512)
+                .filter_map(|e| e.look.as_ref())
+                .map(|look| look.space)
                 .sum();
             let label: &[u8] = if o.dired { b"  total " } else { b"total " };
             let total = o.blocks.format(bytes, &self.numbers);
@@ -293,114 +552,148 @@ impl Listing<'_> {
             out.write_all(&total)?;
             out.write_all(self.end())?;
         }
+        if entries.is_empty() {
+            return Ok(());
+        }
         // The minor numbers of all devices end in one column, and so do the major ones.
-        let metas = entries.iter().filter_map(|e| e.meta.as_ref());
-        let devices =
-            metas.filter(|m| m.file_type().is_char_device() || m.file_type().is_block_device());
+        let all = || entries.iter().chain(others);
+        let devices = all().filter(|e| long && e.is_device());
         let minors = devices
-            .map(|m| device(m.rdev()).1.to_string().len())
+            .filter_map(|e| e.look.as_ref())
+            .map(|look| device(look.device).1.to_string().len())
             .max()
             .unwrap_or(0);
-        let rows: Vec<_> = entries.iter().map(|e| self.fields(e, minors)).collect();
-        let mut widths = vec![0; rows.first().map_or(0, Vec::len)];
-        for fields in &rows {
-            for ((value, _), w) in fields.iter().zip(&mut widths) {
-                *w = (*w).max(width(value.as_encoded_bytes()))
+        let has_lists = all().any(|e| e.acl);
+        let mut fields = Fields::new(o, entries.len());
+        if !fields.columns.is_empty() {
+            for entry in all() {
+                self.fields(entry, minors, has_lists, &mut fields);
             }
         }
-        let align = matches!(o.format, Format::Columns | Format::Across | Format::Long)
-            && matches!(
-                o.quote,
-                bu_quote::Style::Shell | bu_quote::Style::ShellEscape | bu_quote::Style::CMaybe
-            )
-            && entries
-                .iter()
-                .any(|e| quoted_name(o.quote, &e.name) != e.name.as_encoded_bytes());
+        let names = entries.iter().map(|e| marked_name(o, e.name));
+        let names: Vec<Cow<'_, [u8]>> = names.collect();
+        let is_quoted = |i: usize| *names[i] != *entries[i].name.as_bytes();
+        let align = o.aligns()
+            && ((0..names.len()).any(is_quoted)
+                || others
+                    .iter()
+                    .any(|e| *marked_name(o, e.name) != *e.name.as_bytes()));
+        // In columns, the first name to be shown may be another than here.
+        let in_columns = matches!(o.format, Format::Columns | Format::Across);
+        let is_started = !in_columns || self.colors.replace_started(true);
+        // One file after the other, or all of them where the widths matter first.
+        let mut text = Vec::new();
         let mut cells = Vec::new();
-        for (entry, fields) in entries.iter().zip(rows) {
-            let mut c = Cell {
-                bytes: vec![],
-                width: 0,
-                span: (0, 0),
-            };
+        let mut pos = 0;
+        for (i, entry) in entries.iter().enumerate() {
+            if !in_columns {
+                text.clear();
+            }
+            let mut wide = 0;
             if o.dired {
-                c.append(b"  ", 2)
+                text.extend_from_slice(b"  ");
+                wide += 2;
             }
-            for (i, ((value, left), w)) in fields.iter().zip(&widths).enumerate() {
-                // The time comes last and is as wide as it is.
-                let time = o.format == Format::Long && i + 1 == fields.len();
-                let room = w - width(value.as_encoded_bytes());
-                let pad = " ".repeat(if time { 0 } else { room });
-                if !left {
-                    c.append(pad.as_bytes(), pad.len())
-                }
-                c.append(value.as_encoded_bytes(), width(value.as_encoded_bytes()));
-                if *left {
-                    c.append(pad.as_bytes(), pad.len())
-                }
-                c.append(b" ", 1)
+            let (field_width, rest) = fields.write(i, &mut text);
+            wide += field_width;
+            if align && !is_quoted(i) {
+                text.push(b' ');
+                wide += 1;
             }
-            if align && quoted_name(o.quote, &entry.name) == entry.name.as_encoded_bytes() {
-                c.append(b" ", 1);
-            }
-            self.name(&mut c, &entry.name, Some(entry.mode), Some(entry));
+            let link = o
+                .hyperlink
+                .then(|| self.link_start(&path_of(dir, entry.name)))
+                .flatten();
+            let name = (entry.name, &names[i][..]);
+            let mode = Some(entry.mode);
+            let column = match o.format {
+                Format::One => Some(0),
+                // The original counts from the accounts.
+                Format::Long => Some(rest),
+                _ => None,
+            };
+            let link = (link.as_deref(), align);
+            let shown = self.name(&mut text, name, mode, Some(entry), link, column);
+            wide += shown.width;
             if let Some(Link {
                 target: Some(target),
                 meta,
             }) = entry.link.as_deref()
             {
-                c.append(b" -> ", 4);
-                self.name(
-                    &mut c,
-                    target.as_os_str(),
-                    meta.as_ref().map(MetadataExt::mode),
-                    None,
-                )
+                text.extend_from_slice(b" -> ");
+                let name = target.as_os_str();
+                let name = (name, &marked_name(o, name)[..]);
+                // A link of the terminal leads from here to the same place.
+                let mode = meta.as_ref().map(MetadataExt::mode);
+                let column = Some(rest + names[i].len() + 4);
+                self.name(&mut text, name, mode, None, link, column);
             }
-            cells.push(c);
-        }
-        if cells.is_empty() {
-            return Ok(());
-        }
-        match o.format {
-            Format::Columns | Format::Across => columns(out, &cells, o),
-            Format::Comma => {
-                let mut pos = 0;
-                for (i, c) in cells.iter().enumerate() {
+            let cell = Cell {
+                end: text.len(),
+                width: wide,
+                name: shown.span.len(),
+                color: shown.color,
+            };
+            match o.format {
+                Format::Columns | Format::Across => cells.push(cell),
+                Format::Comma => {
                     if i != 0 {
-                        if o.width != 0 && pos + 2 + c.width >= o.width {
-                            out.write_all(b",\n")?;
+                        if o.width != 0 && pos + 2 + wide >= o.width {
+                            out.write_all(b",")?;
+                            out.write_all(self.end())?;
                             pos = 0
                         } else {
                             out.write_all(b", ")?;
                             pos += 2
                         }
                     }
-                    out.write_all(&c.bytes)?;
-                    pos += c.width;
+                    write_cell(out, (&text, 0), &cell, pos, o.width, &mut None)?;
+                    pos += wide;
                 }
-                out.write_all(self.end())
-            }
-            _ => {
-                for c in cells {
+                Format::One | Format::Long => {
+                    text.extend_from_slice(self.end());
                     if o.dired {
-                        self.names
-                            .extend([self.position + c.span.0, self.position + c.span.1]);
-                        self.position += c.bytes.len() + 1;
+                        self.names.extend([
+                            self.position + shown.span.start,
+                            self.position + shown.span.end,
+                        ]);
+                        self.position += text.len();
                     }
-                    out.write_all(&c.bytes)?;
-                    out.write_all(self.end())?
+                    out.write_all(&text)?;
                 }
-                Ok(())
             }
+        }
+        match o.format {
+            Format::Columns | Format::Across => {
+                let mut reset = Vec::new();
+                if !is_started {
+                    let is_colored = cells.iter().any(|cell| cell.color.is_some());
+                    self.colors.replace_started(is_colored);
+                    self.colors.end(&mut reset);
+                }
+                columns(out, &text, &cells, Some(reset), o)
+            }
+            Format::Comma => out.write_all(self.end()),
+            Format::One | Format::Long => Ok(()),
         }
     }
 }
 
 // Evaluate candidate column counts against display widths, not encoded
 // byte counts. The final column needs neither a gap nor trailing padding.
-fn columns(out: &mut impl Write, cells: &[Cell], o: &Options) -> io::Result<()> {
+// `reset` goes before the first color.
+fn columns(
+    out: &mut impl Write,
+    text: &[u8],
+    cells: &[Cell],
+    mut reset: Option<Vec<u8>>,
+    o: &Options,
+) -> io::Result<()> {
     let n = cells.len();
+    // The one line without an end has no tab stops.
+    let tab = if o.width == 0 { 0 } else { o.tab };
+    // In other lines, a name without a width has a column all the same.
+    let least = usize::from(o.width != 0);
     let limit = if o.width == 0 {
         n
     } else {
@@ -412,9 +705,12 @@ fn columns(out: &mut impl Write, cells: &[Cell], o: &Options) -> io::Result<()> 
         let col = |i: usize| if across { i % cols } else { i / rows };
         let mut widths = vec![0; cols];
         for (i, c) in cells.iter().enumerate() {
-            widths[col(i)] = widths[col(i)].max(c.width)
+            widths[col(i)] = widths[col(i)].max(c.width).max(least)
         }
-        if cols > 1 && o.width != 0 && widths.iter().sum::<usize>() + 2 * (cols - 1) >= o.width {
+        // The last column counts as three at least.
+        let last = 3_usize.saturating_sub(widths[cols - 1]);
+        let total = widths.iter().sum::<usize>() + 2 * (cols - 1) + last;
+        if cols > 1 && o.width != 0 && total >= o.width {
             continue;
         }
         for row in 0..rows {
@@ -429,15 +725,16 @@ fn columns(out: &mut impl Write, cells: &[Cell], o: &Options) -> io::Result<()> 
                 let Some(c) = cells.get(i) else { break };
                 while pos < next {
                     // A tab needs a stop past the next column (case across).
-                    if o.tab != 0 && next / o.tab > (pos + 1) / o.tab {
+                    if tab != 0 && next / tab > (pos + 1) / tab {
                         out.write_all(b"\t")?;
-                        pos += o.tab - pos % o.tab
+                        pos += tab - pos % tab
                     } else {
                         out.write_all(b" ")?;
                         pos += 1
                     }
                 }
-                out.write_all(&c.bytes)?;
+                let start = i.checked_sub(1).map_or(0, |before| cells[before].end);
+                write_cell(out, (text, start), c, pos, o.width, &mut reset)?;
                 pos += c.width;
                 next += w + 2;
             }

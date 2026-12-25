@@ -143,23 +143,52 @@ struct Duplex {
     /// The handshake is still to come, and waits for the server.
     waits: bool,
     /// What the socket has not taken yet. HTTP/2 adds a part of a body only
-    /// when this is empty, so that and the answers to the server are all.
+    /// when this is empty, or short while a thread writes, so that and the
+    /// answers to the server are all.
     queue: Vec<u8>,
+    /// A thread writes to the socket, and takes what others add meanwhile.
+    writes: bool,
+    /// Someone found the queue too long while that thread wrote.
+    crowded: bool,
 }
-impl Duplex {
-    /// Write what the socket takes now. A failure is for the next read to
-    /// report, since the server can have replied before it went away.
-    fn drain(&mut self, socket: &Socket) {
-        let mut done = 0;
-        while done < self.queue.len() {
-            match socket.write(&self.queue[done..]) {
-                Ok(n) if n > 0 => done += n,
-                Err(e) if e.kind() == WouldBlock => break,
-                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
-                _ => done = self.queue.len(),
+/// What arrived for HTTP/2, so that one look at the socket is enough for many
+/// small records and frames.
+#[derive(Default)]
+struct Arrived {
+    bytes: Vec<u8>,
+    at: usize,
+    end: usize,
+    /// The error that came after them.
+    fault: Option<io::Error>,
+    /// Nothing more was there a moment ago.
+    dry: bool,
+    /// That does not count now.
+    doubts: bool,
+}
+impl Arrived {
+    /// Look at the socket, which does not block. The buffer is empty.
+    fn fill(&mut self, socket: &Socket) -> io::Result<usize> {
+        const ROOM: usize = 1 << 16;
+        self.bytes.resize(ROOM, 0);
+        (self.at, self.end) = (0, 0);
+        self.end = socket.read(&mut self.bytes)?;
+        self.dry = (1..ROOM).contains(&self.end);
+        Ok(self.end)
+    }
+    fn read(&mut self, socket: &Socket, b: &mut [u8]) -> io::Result<usize> {
+        if self.at == self.end {
+            if let Some(fault) = self.fault.take() {
+                return Err(fault);
             }
+            if std::mem::take(&mut self.dry) && !self.doubts {
+                return Err(WouldBlock.into());
+            }
+            self.fill(socket)?;
         }
-        self.queue.drain(..done);
+        let count = b.len().min(self.end - self.at);
+        b[..count].copy_from_slice(&self.bytes[self.at..self.at + count]);
+        self.at += count;
+        Ok(count)
     }
 }
 /// A value that all the copies of a connection share, on whatever thread.
@@ -187,6 +216,7 @@ pub(crate) struct Connection {
     pub(crate) deadline: Common<Option<Instant>>,
     /// Set for HTTP/2, whose socket never blocks.
     duplex: Arc<Mutex<Option<Duplex>>>,
+    arrived: Arc<Mutex<Arrived>>,
     floor: Common<Option<Floor>>,
     /// A read takes only what is there already.
     glance: Common<bool>,
@@ -210,6 +240,7 @@ impl Connection {
             free: Common::default(),
             rival: Common::default(),
             duplex: Arc::default(),
+            arrived: Arc::default(),
             remote,
             local,
             origin: Origin::default(),
@@ -355,8 +386,12 @@ impl Connection {
     /// handshake comes first.
     fn duplex(&self, waits: bool) -> io::Result<()> {
         self.socket.set_nonblocking(true)?;
-        let queue = Vec::new();
-        *held(&self.duplex) = Some(Duplex { waits, queue });
+        *held(&self.duplex) = Some(Duplex {
+            waits,
+            queue: Vec::new(),
+            writes: false,
+            crowded: false,
+        });
         Ok(())
     }
     /// From here on, no read waits.
@@ -365,18 +400,88 @@ impl Connection {
             duplex.waits = false;
         }
     }
-    /// Send what waits as far as the network takes it, and tell whether some
-    /// still does.
+    /// Send what waits as far as the network takes it. If another thread does
+    /// so already, it takes this too. The result tells whether someone has to
+    /// see to the rest, or waits for room that is there now. A failure is for
+    /// the next read to report, since the server can have replied before it
+    /// went away.
     pub(crate) fn push(&self) -> bool {
+        let mut own = held(&self.duplex);
+        let mut spare = Vec::new();
+        while let Some(duplex) = own.as_mut().filter(|own| !own.writes) {
+            if duplex.queue.is_empty() {
+                // Keep the larger buffer for the next time.
+                if spare.capacity() > duplex.queue.capacity() {
+                    duplex.queue = spare;
+                }
+                return std::mem::take(&mut duplex.crowded);
+            }
+            let mut out = std::mem::replace(&mut duplex.queue, spare);
+            duplex.writes = true;
+            // Others can add to the queue while the system copies this.
+            drop(own);
+            let mut done = 0;
+            while done < out.len() {
+                match self.socket.write(&out[done..]) {
+                    Ok(n) if n > 0 => done += n,
+                    Err(e) if e.kind() == WouldBlock => break,
+                    Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                    _ => done = out.len(),
+                }
+            }
+            out.drain(..done);
+            own = held(&self.duplex);
+            let Some(duplex) = own.as_mut() else {
+                break;
+            };
+            duplex.writes = false;
+            if !out.is_empty() {
+                out.append(&mut duplex.queue);
+                duplex.queue = out;
+                duplex.crowded = false;
+                return true;
+            }
+            spare = out;
+        }
+        false
+    }
+    /// Whether there is no room for more now.
+    fn crowded(&self) -> bool {
+        self.push();
         held(&self.duplex).as_mut().is_some_and(|duplex| {
-            duplex.drain(&self.socket);
-            !duplex.queue.is_empty()
+            if !duplex.writes {
+                return !duplex.queue.is_empty();
+            }
+            duplex.crowded |= duplex.queue.len() >= PIECE;
+            duplex.crowded
         })
+    }
+    /// Let each read look at the socket, whatever the last one found there, or
+    /// save the looks that find nothing again.
+    pub(crate) fn doubt(&self, on: bool) {
+        held(&self.arrived).doubts = on;
+    }
+    /// The state in which a thread has just sent all that there was, while
+    /// another one found no room.
+    #[cfg(test)]
+    pub(crate) fn crowd(&self) {
+        self.duplex(false).unwrap();
+        held(&self.duplex).as_mut().unwrap().crowded = true;
     }
     /// Whether something waits for the network, without another try.
     pub(crate) fn queued(&self) -> bool {
         let duplex = held(&self.duplex);
-        duplex.as_ref().is_some_and(|own| !own.queue.is_empty())
+        duplex
+            .as_ref()
+            .is_some_and(|own| !own.writes && !own.queue.is_empty())
+    }
+    /// Acknowledge at once what arrives next. A server can hold something short
+    /// back until what came before it is acknowledged, which takes 40 ms when
+    /// nothing else goes out.
+    pub(crate) fn hurry(&self) {
+        if let Socket::Tcp(tcp) = &*self.socket {
+            let _ = socket::set(tcp.as_fd(), Setting::QuickAck, 1);
+        }
     }
     /// Wait until something arrives, or until there is room if `write` asks for
     /// that, or until `bell` rings, which the result tells.
@@ -386,13 +491,27 @@ impl Connection {
         bell: Option<BorrowedFd>,
         time: Option<Duration>,
     ) -> io::Result<bool> {
+        self.hurry();
         let mut all = vec![Ready::new(self.socket.fd(), true, write)];
         all.extend(bell.map(|bell| Ready::new(bell, true, false)));
         match wait_ready(&mut all, time) {
-            Err(e) if e.kind() != io::ErrorKind::Interrupted => Err(e),
-            Err(_) => Ok(false),
-            Ok(_) => Ok(all.get(1).is_some_and(|bell| bell.ready)),
+            Err(e) if e.kind() != io::ErrorKind::Interrupted => return Err(e),
+            Err(_) => return Ok(false),
+            Ok(_) => {}
         }
+        // Take what is there before the others wait for it.
+        if all[0].ready && !matches!(*self.socket, Socket::Udp(_)) {
+            let mut arrived = held(&self.arrived);
+            if arrived.at == arrived.end && arrived.fault.is_none() {
+                match arrived.fill(&self.socket) {
+                    // The next read finds the end again.
+                    Ok(_) => {}
+                    Err(e) if e.kind() == WouldBlock => {}
+                    Err(e) => arrived.fault = Some(e),
+                }
+            }
+        }
+        Ok(all.get(1).is_some_and(|bell| bell.ready))
     }
     /// Whether nothing waits on the connection between two transfers, as
     /// `quiet` finds out while the socket does not block.
@@ -434,10 +553,11 @@ fn limited(set: io::Result<()>) -> io::Result<()> {
 }
 impl Read for Connection {
     fn read(&mut self, b: &mut [u8]) -> io::Result<usize> {
-        if let Some(duplex) = held(&self.duplex).as_mut().filter(|own| !own.waits) {
+        let many = held(&self.duplex).as_ref().map(|own| own.waits);
+        if many == Some(false) {
             // Each of the transfers looks after its own limits.
-            duplex.drain(&self.socket);
-            return self.socket.read(b);
+            self.push();
+            return held(&self.arrived).read(&self.socket, b);
         }
         loop {
             let left = self.remaining()?;
@@ -449,12 +569,12 @@ impl Read for Connection {
             const LOOK: Duration = Duration::from_millis(5);
             let look = self.rival.get().map(|_| LOOK);
             let time = left.into_iter().chain(next).chain(look).min();
-            let read = match &mut *held(&self.duplex) {
-                Some(duplex) => {
-                    duplex.drain(&self.socket);
+            let read = match many {
+                Some(_) => {
+                    self.push();
                     match self.socket.read(b) {
-                        Err(e) if e.kind() == WouldBlock && duplex.waits => {
-                            self.socket.wait(!duplex.queue.is_empty(), time)?;
+                        Err(e) if e.kind() == WouldBlock => {
+                            self.socket.wait(self.queued(), time)?;
                             None
                         }
                         read => Some(read),
@@ -649,6 +769,14 @@ pub(crate) struct Found {
     addresses: Vec<SocketAddr>,
 }
 impl Found {
+    /// An address that needs no lookup.
+    pub(crate) fn one(address: SocketAddr) -> Self {
+        Self {
+            kinds: (true, true),
+            missed: (false, false),
+            addresses: vec![address],
+        }
+    }
     fn covers(&self, needs: (bool, bool)) -> bool {
         // One kind is enough for a transfer that takes either.
         let missed = match needs {
@@ -1373,7 +1501,7 @@ impl Stream for Connection {
         self.read(&mut [0]).is_err_and(|e| e.kind() == WouldBlock)
     }
     fn waits(&mut self) -> bool {
-        self.push()
+        self.crowded()
     }
 }
 impl Stream for h2::Tunnel<Wire> {
@@ -1982,6 +2110,11 @@ impl Line {
             trace::info(&format!("shutting down connection #{id}"));
         }
     }
+    /// Whether another transfer had this connection of HTTP/3 before, though this
+    /// one may have made it.
+    pub(crate) fn later(&self) -> bool {
+        matches!(&self.talk, Talk::Many(streams) if streams.three() && streams.later())
+    }
     /// Take no more transfers on a connection of HTTP/2 or HTTP/3.
     pub(crate) fn retire(&self) {
         if let Talk::Many(streams) = &self.talk {
@@ -2034,6 +2167,7 @@ impl Line {
         headers: &mut Vec<u8>,
         info: &mut Report,
     ) -> std::result::Result<Response, (Again, Error)> {
+        const STATUS: Error = (8, "Invalid status line");
         let silent = |error| (Again::Silent, error);
         let sent = |e: io::Error| silent(sending(e));
         let no = |e: io::Error| (Again::No, failure(e));
@@ -2121,6 +2255,9 @@ impl Line {
                 info.first += info.hop.elapsed();
                 let start = begun.len().min(5);
                 if begun[..start] != b"HTTP/"[..start] {
+                    if headers.len() > first {
+                        return Err((Again::No, STATUS));
+                    }
                     if !ancient {
                         return Err((Again::No, (1, "Received HTTP/0.9 when not allowed")));
                     }
@@ -2133,7 +2270,17 @@ impl Line {
                     return reply.map_err(no);
                 }
                 let reply = Response::read_switch(input, head, headers);
-                let reply = reply.map_err(no)?;
+                let reply = reply.map_err(|e| {
+                    let interim = headers[first..].ends_with(b"\r\n\r\n");
+                    (
+                        Again::No,
+                        match interim && e.kind() == io::ErrorKind::InvalidData {
+                            true if bu_http::Cut::is(&e) => (52, "Empty reply from server"),
+                            true => STATUS,
+                            false => failure(e),
+                        },
+                    )
+                })?;
                 if reply.status != 101 || self.switches {
                     if !agreed && !(200..300).contains(&reply.status) {
                         let status = reply.status;
@@ -2509,9 +2656,14 @@ impl BufRead for Line {
     }
 }
 
-/// Open connections of HTTP/1.1 that wait for another request, the newest last.
+/// Open connections that wait for another transfer, the newest last: those of
+/// HTTP/1.1, of the protocols that talk in lines, and of FTP.
 #[derive(Default)]
-pub(crate) struct Pool(pub(crate) Vec<Line>, pub(crate) Vec<crate::talk::Talk>);
+pub(crate) struct Pool(
+    pub(crate) Vec<Line>,
+    pub(crate) Vec<crate::talk::Talk>,
+    pub(crate) Vec<crate::ftp::Kept>,
+);
 impl Pool {
     /// A connection to this place that can take a request. One that knows a
     /// user is for the same user alone, and best for that one. One that knows
