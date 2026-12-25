@@ -52,7 +52,8 @@ impl Object<'_> {
 
 impl Index {
     pub fn add(&mut self, input: &mut Option<File>, m: &Member, i: usize) -> Result<()> {
-        if m.size < 16 {
+        let size = m.length()?;
+        if size < 16 {
             return Ok(());
         }
         let mut external;
@@ -76,7 +77,7 @@ impl Index {
         let mut obj = Object {
             file,
             start,
-            size: m.size,
+            size,
             little: false,
             wide: false,
         };

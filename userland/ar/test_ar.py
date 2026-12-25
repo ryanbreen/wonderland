@@ -95,6 +95,28 @@ class Archive(unittest.TestCase):
                 self.assertEqual((self.root / "cut.a").read_bytes(), whole[:size])
                 self.assertFalse((self.root / "new.a").exists())
 
+    def test_script_with_a_thin_archive_whose_files_changed(self):
+        # GNU ar cuts a file that has grown, and loses what follows one that has shrunk.
+        for size in (0, 1, 3, 6, 7):
+            (self.root / "m").write_text("abc")
+            (self.root / "n").write_text("next\n")
+            (self.root / "t.a").unlink(missing_ok=True)
+            self.ar("rcT", "t.a", "m", "n")
+            (self.root / "m").write_text("defghij"[:size])
+            whole = b"defghij"[:size]
+            with self.subTest(size=size):
+                self.assertEqual(self.ar("p", "t.a", "m"), whole)
+                for script in ("CREATE o.a\nADDLIB t.a\nSAVE\n", "OPEN t.a\nSAVE\n"):
+                    run = subprocess.run(
+                        [Path(os.environ["AR"]).resolve(), "-M", "--thin"],
+                        cwd=self.root, input=script.encode(), capture_output=True,
+                    )
+                    self.assertEqual((run.returncode, run.stderr), (0, b""))
+                    made = script.split()[1]
+                    self.assertTrue((self.root / made).read_bytes().startswith(b"!<arch>\n"))
+                    self.assertEqual(self.ar("p", made, "m"), whole)
+                    self.assertEqual(self.ar("p", made, "n"), b"next\n")
+
     def test_script_that_stops(self):
         for name in "ab":
             (self.root / name).write_text(name)

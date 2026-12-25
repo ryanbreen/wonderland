@@ -106,7 +106,8 @@ Start a new archive, or one with the members of an old one. Nothing is written y
 .TP
 .B SAVE
 Write the archive that was started. Without this, a script changes no archive. A script
-always writes an archive with the data in it, whatever \-\-thin says, like GNU ar.
+always writes an archive with the data in it, whatever \-\-thin says, like GNU ar. The members
+of a thin archive are copied from their files.
 .TP
 .B ADDMOD FILE ...
 Add files, before the other members.
@@ -155,6 +156,11 @@ not whole without a word. Such an archive is never changed or added to another.
 A script with a syntax error
 The script ends there with status 1. GNU ar goes on, and saves the archive without the member
 of that line, with status 0. It also leaves a temporary file behind when a script does not save.
+.TP
+A thin archive whose files have changed
+Where a script copies a member of one, it takes all that the file has now. GNU ar cuts a file
+that has grown to its old size, and one that has shrunk spoils the members after it, both with
+status 0.
 .TP
 Names in a script
 A name can have any character but a blank, a comma, a parenthesis, a quote, a *, or a ;. Quotes

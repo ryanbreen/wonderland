@@ -64,11 +64,22 @@ impl Member {
             _ => false,
         })
     }
+    /// How long the data is now. A thin archive has the size that a file had once.
+    pub(super) fn length(&self) -> Result<u64> {
+        let Source::File(path) = &self.source else {
+            return Ok(self.size);
+        };
+        let meta = std::fs::metadata(path).map_err(|e| Error::file(path, e))?;
+        Ok(meta.len())
+    }
     pub fn copy(&self, archive: &mut Option<File>, out: &mut dyn Write) -> Result<()> {
+        self.transfer(archive, out).map(drop)
+    }
+    /// Copy the whole member, and return its length.
+    fn transfer(&self, archive: &mut Option<File>, out: &mut dyn Write) -> Result<u64> {
         if self.is_cut(archive)? {
             return Err(self.cut());
         }
-        let mut external;
         let mut kept: &File;
         let input: &mut dyn Read = match &self.source {
             Source::Archive(offset) => {
@@ -82,21 +93,21 @@ impl Member {
                 &mut kept
             }
             Source::File(path) => {
-                external = File::open(path).map_err(|e| Error::file(path, e))?;
+                let mut external = File::open(path).map_err(|e| Error::file(path, e))?;
                 if !external.metadata()?.is_file() {
                     return Err("expected regular file".into());
                 }
-                &mut external
+                return Ok(io::copy(&mut external, out)?);
             }
             Source::Inline(data) => {
                 out.write_all(data)?;
-                return Ok(());
+                return Ok(self.size);
             }
         };
         if io::copy(&mut input.take(self.size), out)? != self.size {
             return Err(self.cut());
         }
-        Ok(())
+        Ok(self.size)
     }
     fn cut(&self) -> Error {
         let text = [&b"error reading "[..], &self.name, b": file truncated"].concat();
@@ -317,7 +328,11 @@ pub(super) fn write<const STRIPPED: bool>(
     let mut fields = Vec::new();
     fields.try_reserve_exact(members.len())?;
     let mut index = elf::Index::default();
+    // A thin archive keeps the sizes that it has.
+    let mut sizes = Vec::new();
+    sizes.try_reserve_exact(members.len())?;
     for (i, m) in members.iter().enumerate() {
+        sizes.push(if thin { m.size } else { m.length()? });
         if indexed {
             index.add(archive, m, i)?;
         }
@@ -349,11 +364,11 @@ pub(super) fn write<const STRIPPED: bool>(
         }
         let mut offsets = Vec::new();
         offsets.try_reserve_exact(members.len())?;
-        for m in members {
+        for size in &sizes {
             offsets.push(u32::try_from(pos).map_err(|_| "archive exceeds 32-bit index limit")?);
             pos += HEADER;
             if !thin {
-                pos += (m.size + m.size % 2) as usize;
+                pos += (size + size % 2) as usize;
             }
         }
         let mut attr = Attributes { mode: 0, ..FIXED };
@@ -371,11 +386,13 @@ pub(super) fn write<const STRIPPED: bool>(
         header(out, b"//", None, table.len() as u64)?;
         out.write_all(&table)?;
     }
-    for (field, m) in fields.iter().zip(members) {
-        header(out, field, Some(m.attrs), m.size)?;
+    for ((field, m), size) in fields.iter().zip(members).zip(sizes) {
+        header(out, field, Some(m.attrs), size)?;
         if !thin {
-            m.copy(archive, out)?;
-            if m.size % 2 != 0 {
+            if m.transfer(archive, out)? != size {
+                return Err(Error::at(&m.name, "file changed as it was read"));
+            }
+            if size % 2 != 0 {
                 out.write_all(b"\n")?;
             }
         }
