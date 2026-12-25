@@ -8,20 +8,22 @@ use std::{
     io::{self, Write},
     os::fd::{AsFd, AsRawFd},
     path::Path,
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 pub trait Clocks {
     /// The system clock, which anything may step at any time.
     fn now(&mut self) -> Moment;
-    /// The system clock when this was first asked, and the time that passed since. No step
-    /// changes it.
+    /// The system clock when this was first asked, and the time that passed since, with the
+    /// time that the machine slept. No step changes it.
     fn steady(&mut self) -> Moment;
     fn sleep(&mut self, time: Duration);
     /// The zone of local time.
     fn zone(&self) -> Zone;
     /// Open a hardware clock, and give its descriptor's number, for messages.
     fn open(&mut self, device: &OsStr) -> io::Result<i32>;
+    /// Let others open it.
+    fn close(&mut self) {}
     /// What sysfs calls the clock, or nothing where it does not know.
     fn name(&mut self, device: &OsStr) -> Option<String>;
     fn read(&mut self) -> io::Result<RtcTime>;
@@ -45,7 +47,7 @@ pub trait Clocks {
 #[derive(Default)]
 pub struct Machine {
     device: Option<File>,
-    start: Option<(Moment, Instant)>,
+    start: Option<(Moment, Moment)>,
 }
 
 impl Machine {
@@ -67,13 +69,11 @@ impl Clocks for Machine {
         }
     }
     fn steady(&mut self) -> Moment {
-        let new = (self.now(), Instant::now());
-        let (start, clock) = *self.start.get_or_insert(new);
-        let passed = clock.elapsed();
-        start.and(Moment::new(
-            passed.as_secs() as i64,
-            passed.subsec_micros().into(),
-        ))
+        let time = klog::boot_time().expect("the clock since the start of the machine");
+        let boot = Moment::new(time.tv_sec, time.tv_nsec / 1000);
+        let now = self.now();
+        let (start, first) = *self.start.get_or_insert((now, boot));
+        start.and(Moment::new(boot.sec - first.sec, boot.micro - first.micro))
     }
     fn sleep(&mut self, time: Duration) {
         std::thread::sleep(time);
@@ -88,6 +88,9 @@ impl Clocks for Machine {
         let number = file.as_raw_fd();
         self.device = Some(file);
         Ok(number)
+    }
+    fn close(&mut self) {
+        self.device = None;
     }
     fn name(&mut self, device: &OsStr) -> Option<String> {
         let clock = Path::new("/sys/class/rtc").join(Path::new(device).file_name()?);

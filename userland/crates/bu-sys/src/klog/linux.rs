@@ -76,9 +76,9 @@ pub fn seek(fd: BorrowedFd<'_>, whence: i32) -> Result<()> {
     result(unsafe { lseek(fd.as_raw_fd(), 0, whence) }).map(|_| ())
 }
 
-pub fn adjtimex(tx: &mut [i64; 26]) -> Result<()> {
+pub fn adjtimex(tx: &mut [i64; 26]) -> Result<i32> {
     // SAFETY: struct timex is 26 native words on 64-bit Linux, the exclusive array.
-    result(unsafe { c::adjtimex(tx.as_mut_ptr()) }.into()).map(|_| ())
+    result(unsafe { c::adjtimex(tx.as_mut_ptr()) }.into()).map(|state| state as i32)
 }
 
 pub fn ioprio(which: u32, who: u32, priority: Option<u32>) -> Result<u32> {
