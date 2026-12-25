@@ -205,7 +205,7 @@
       "source": "gnu"
     },
     {
-      "id": "shared-block-refused",
+      "id": "shared-block",
       "argv": [
         "-fy",
         "disk"
@@ -219,16 +219,16 @@
         "E2FSCK_TIME": "1700000000",
         "TZ": "UTC"
       },
-      "source": "manual"
+      "source": "gnu"
     },
     {
       "id": "not-a-volume",
       "argv": [
-        "-fn",
+        "-fp",
         "disk"
       ],
       "fixture": "words",
-      "source": "manual"
+      "source": "gnu"
     },
     {
       "id": "missing",
@@ -267,6 +267,22 @@
     {"id": "left-preen", "argv": ["-fp", "disk"], "fixture": "left", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
     {"id": "left-unforced", "argv": ["-p", "disk"], "fixture": "left", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
     {"id": "verbose", "argv": ["-fyv", "disk"], "fixture": "typed", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
-    {"id": "verbose-skipped", "argv": ["-nvr", "disk"], "fixture": "left", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"}
+    {"id": "verbose-skipped", "argv": ["-nvr", "disk"], "fixture": "left", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
+    {"id": "shared-read", "argv": ["-fn", "disk"], "fixture": "shared", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
+    {"id": "shared-repair", "argv": ["-fy", "disk"], "fixture": "shared", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
+    {"id": "shared-preen", "argv": ["-fp", "disk"], "fixture": "shared", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
+    {"id": "headless-preen", "argv": ["-fp", "disk"], "fixture": "headless", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
+    {"id": "headless-named", "argv": ["-fy", "-b", "1537", "-B", "1024", "disk"], "fixture": "headless", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
+    {"id": "headless-named-alone", "argv": ["-fy", "-b", "513", "disk"], "fixture": "headless", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
+    {"id": "headless-wrong-block", "argv": ["-fn", "-b", "1025", "disk"], "fixture": "headless", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
+    {"id": "block-no-number", "argv": ["-fp", "-b", "first", "disk"], "fixture": "headless", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
+    {"id": "folders-read", "argv": ["-fn", "disk"], "fixture": "folders", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
+    {"id": "folders-repair", "argv": ["-fy", "disk"], "fixture": "folders", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
+    {"id": "folders-preen", "argv": ["-fp", "disk"], "fixture": "folders", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
+    {"id": "lists-read", "argv": ["-fn", "disk"], "fixture": "lists", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
+    {"id": "lists-repair", "argv": ["-fy", "disk"], "fixture": "lists", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
+    {"id": "lists-preen", "argv": ["-fp", "disk"], "fixture": "lists", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
+    {"id": "orphans-repair", "argv": ["-fy", "disk"], "fixture": "orphans", "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
+    {"id": "other-block-size", "argv": ["-fy", "-b", "1", "-B", "1024", "disk"], "fixture": "large", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"}
   ]
 }

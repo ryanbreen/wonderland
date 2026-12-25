@@ -1,0 +1,51 @@
+Pass 1: Checking inodes, blocks, and sizes
+
+Running additional passes to resolve blocks claimed by more than one inode...
+Pass 1B: Rescanning for multiply-claimed blocks
+Multiply-claimed block(s) in inode 13: 155
+Multiply-claimed block(s) in inode 16: 155
+Multiply-claimed block(s) in inode 18: 173
+Multiply-claimed block(s) in inode 19: 173
+Pass 1C: Scanning directories for inodes with multiply-claimed blocks
+Pass 1D: Reconciling multiply-claimed blocks
+(There are 4 inodes containing multiply-claimed blocks.)
+
+File /one (inode #13, mod time Tue Nov 14 22:13:20 2023) 
+  has 1 multiply-claimed block(s), shared with 1 file(s):
+	/docs/two (inode #16, mod time Tue Nov 14 22:13:20 2023)
+Clone multiply-claimed blocks? no
+
+Delete file? no
+
+File /docs/two (inode #16, mod time Tue Nov 14 22:13:20 2023) 
+  has 1 multiply-claimed block(s), shared with 1 file(s):
+	/one (inode #13, mod time Tue Nov 14 22:13:20 2023)
+Clone multiply-claimed blocks? no
+
+Delete file? no
+
+File /docs/three (inode #18, mod time Tue Nov 14 22:13:20 2023) 
+  has 1 multiply-claimed block(s), shared with 1 file(s):
+	/long (inode #19, mod time Tue Nov 14 22:13:20 2023)
+Clone multiply-claimed blocks? no
+
+Delete file? no
+
+File /long (inode #19, mod time Tue Nov 14 22:13:20 2023) 
+  has 1 multiply-claimed block(s), shared with 1 file(s):
+	/docs/three (inode #18, mod time Tue Nov 14 22:13:20 2023)
+Clone multiply-claimed blocks? no
+
+Delete file? no
+
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+Block bitmap differences:  -166 -172
+Fix? no
+
+
+disk: ********** WARNING: Filesystem still has errors **********
+
+disk: 21/128 files (4.8% non-contiguous), 472/2048 blocks

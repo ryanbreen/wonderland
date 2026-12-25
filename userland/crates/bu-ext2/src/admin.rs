@@ -26,7 +26,7 @@ mod layout;
 mod repair;
 mod report;
 mod tune;
-pub use check::{check, visible, Event, Halt, Mode, Problem, Report};
+pub use check::{check, visible, Event, Halt, Mode, Problem, Report, Request};
 pub use header::{feature, history};
 use layout::{Fault, How, JOURNAL_DEVICE, SPARSE, SPARSE_2};
 pub use tune::mount_options;
@@ -475,6 +475,9 @@ struct Disk {
     /// Blocks an edit changed and has not written yet, by number. `block` and
     /// `inode` read them in place of the image.
     staged: BTreeMap<usize, Vec<u8>>,
+    /// Runs of blocks that will hold what others hold: where each begins, the first
+    /// of the others, and how many there are.
+    copied: BTreeMap<usize, (usize, usize)>,
 }
 impl Disk {
     /// Load a classic image, whose files can be changed as well.
@@ -539,6 +542,7 @@ impl Disk {
             seed: 0,
             unchecked: false,
             staged: BTreeMap::new(),
+            copied: BTreeMap::new(),
         })
     }
     fn base(&self, g: usize) -> usize {

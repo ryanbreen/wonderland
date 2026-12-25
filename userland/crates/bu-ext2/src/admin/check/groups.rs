@@ -211,18 +211,32 @@ impl Volume<'_> {
         }
         own
     }
-    /// Take a free block for a repair, in the bitmaps and the counts as well.
-    pub fn take_block(&mut self, b: usize) -> Result<()> {
-        let g = (b - self.disk.first) / self.disk.per;
-        let i = b - self.disk.span(g).start;
-        self.blocks.claim(b, 1, |_| {});
+    /// Have the bitmaps say that blocks of one group are in use now, or free, and
+    /// the counts as well once they are right.
+    pub fn enter(&mut self, blocks: Range<usize>, used: bool) -> Result<()> {
+        let g = (blocks.start - self.disk.first) / self.disk.per;
+        let start = self.disk.span(g).start;
         let mut stored = self.stored(g, Of::Blocks)?;
-        mark(&mut stored.map, i);
+        for i in blocks.clone().map(|b| b - start) {
+            if used {
+                mark(&mut stored.map, i);
+            } else {
+                stored.map[i / 8] &= !(1 << (i % 8));
+            }
+        }
         self.store(g, Of::Blocks, stored.map);
-        let free = self.group(g).free_blocks.saturating_sub(1);
-        self.describe(g, |d| d.free_blocks(free));
-        let free = self.disk.wide(12, 0x158).saturating_sub(1);
-        self.free_in_all(free);
+        if self.counted {
+            let after = |free: usize| {
+                if used {
+                    free.saturating_sub(blocks.len())
+                } else {
+                    free + blocks.len()
+                }
+            };
+            let free = after(self.group(g).free_blocks);
+            self.describe(g, |d| d.free_blocks(free));
+            self.free_in_all(after(self.disk.wide(12, 0x158)));
+        }
         Ok(())
     }
     pub fn free_in_all(&mut self, free: usize) {
@@ -408,8 +422,7 @@ impl Volume<'_> {
             &name[1..]
         );
         for g in 0..self.count() {
-            let stored = self.stored(g, of)?;
-            if stored.sound {
+            if self.stored(g, of)?.sound {
                 continue;
             }
             let text = format!("Group {g} {name} bitmap does not match checksum.");
@@ -417,31 +430,37 @@ impl Volume<'_> {
                 .line()
                 .latched(std::mem::take(&mut first));
             if self.ask(problem)? {
+                // The others get theirs as well.
+                return self.store_all(g, of);
+            }
+        }
+        Ok(())
+    }
+    /// Give the bitmaps of the groups from one on their padding and checksums.
+    fn store_all(&mut self, from: usize, of: Of) -> Result<()> {
+        for g in from..self.count() {
+            let stored = self.stored(g, of)?;
+            if !stored.absent {
                 self.store(g, of, stored.map);
             }
         }
         Ok(())
     }
     fn padding(&mut self, of: Of, name: &str) -> Result<()> {
-        let mut wrong = Vec::new();
         for g in 0..self.count() {
             let n = match of {
                 Of::Blocks => self.disk.span(g).len(),
                 Of::Inodes => self.disk.ipg,
             };
             let stored = self.stored(g, of)?;
-            if !stored.absent && !padded(&stored.map, n) {
-                wrong.push((g, stored));
+            if stored.absent || padded(&stored.map, n) {
+                continue;
             }
-        }
-        if wrong.is_empty() {
-            return Ok(());
-        }
-        let text = format!("Padding at end of {name} bitmap is not set.");
-        if self.ask(Problem::new(text).after(" "))? {
-            for (g, stored) in wrong {
-                self.store(g, of, stored.map);
+            let text = format!("Padding at end of {name} bitmap is not set.");
+            if self.ask(Problem::new(text).after(" "))? {
+                self.store_all(g, of)?;
             }
+            break;
         }
         Ok(())
     }
@@ -462,15 +481,15 @@ impl Volume<'_> {
             // The kernel does not mount a volume without the file that it names.
             let text = format!("Orphan file (inode {n}) is not in use.");
             if self.ask(Problem::new(text).line().clear())? {
-                let features = self.disk.compat() & !ORPHAN_FILE;
-                put32(&mut self.disk.sb, 92, features);
-                put32(&mut self.disk.sb, 0x280, 0);
-                let features = self.disk.restrict() & !ORPHANS;
-                put32(&mut self.disk.sb, 100, features);
+                self.no_orphan_file();
             }
             return Ok(());
         }
-        let mut clean = true;
+        self.whole_orphan_file(n)?;
+        if self.orphan_file().is_none() {
+            return Ok(());
+        }
+        let (inode, mut clean) = (self.inode(n)?, true);
         for run in self.disk.map(self.f, n, &inode)? {
             let Use::Data(first) = run.place else {
                 continue;
