@@ -89,7 +89,9 @@ Find names and summaries that match, as apropos(1) does.
 Show these files. A FILE of \- is standard input.
 .TP
 \fB\-R\fR, \fB\-\-recode\fR=\fIENCODING\fR
-Write a page's source in this character set.
+Write a page's source in this character set, without the bytes that are no text
+in the page's own (see CHARACTER SETS). The line that names the page's set names the
+new one.
 .TP
 \fB\-w\fR, \fB\-\-path\fR, \fB\-\-where\fR, \fB\-\-location\fR
 Write the name of the page's file. Without PAGE, write the search path.
@@ -100,7 +102,8 @@ Accepted for compatibility, without an effect. For ASCII characters only, use
 \-E ascii.
 .TP
 \fB\-E\fR, \fB\-\-encoding\fR=\fIENCODING\fR
-Use this character set for the text, instead of the locale's.
+Use this character set for the text, instead of the locale's. It does not say what
+the page itself is in.
 .TP
 \fB\-\-no\-hyphenation\fR, \fB\-\-nh\fR
 Do not divide words at the end of a line, except at a hyphen that they have.
@@ -175,6 +178,26 @@ When it is not empty, keep the fonts in output that is not to a terminal.
 .TP
 .B MAN_KEEP_STDERR
 When it is not empty, show the formatter's warnings on a terminal too.
+.SH "CHARACTER SETS"
+A page may name its set in the first line, as manconv(1) shows. Without that, a page
+that is valid UTF-8 is taken as such. Any other one is from before UTF-8, and is
+taken to be in the set that its language had, by the folder that holds its man1:
+.PP
+.EX
+ja       EUC-JP          cs hr hu pl ro sk sl csb   ISO-8859-2
+ko       EUC-KR          mk sr                      ISO-8859-5
+zh_TW    BIG5            el                         ISO-8859-7
+zh_HK    BIG5-HKSCS      tr                         ISO-8859-9
+zh       GBK             lt lv ltg                  ISO-8859-13
+vi       TCVN5712-1      ru                         KOI8-R
+be bg    CP1251          uk                         KOI8-U
+.EE
+.PP
+Every other one has ISO-8859-1. A folder's name may have a country and a set as well,
+as in zh_CN and ja_JP.SJIS, and a set there is the one that counts. For a file
+outside of such a folder, the language of \-L or of the environment is used. The
+original does all of this only in a locale with an old set, and in one with UTF-8 it
+takes every page to be in UTF-8.
 .SH EXAMPLES
 .EX
 man 5 passwd
