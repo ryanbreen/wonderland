@@ -48,6 +48,8 @@ pub enum WindowCommand {
     Key { key: u8, count: Option<usize> },
     /// Go to a window by its number, from 1. Fails if there is none.
     Go(usize),
+    /// Go to the first window that shows a file. Fails if there is none.
+    Find(usize),
 }
 
 /// Where a new window comes.
@@ -83,6 +85,7 @@ impl Editor {
                 WindowCommand::Close { .. }
                 | WindowCommand::Forget(_)
                 | WindowCommand::Go(_)
+                | WindowCommand::Find(_)
                 | WindowCommand::Only { .. } => Ok(false),
                 _ => Err(NO_WINDOWS),
             };

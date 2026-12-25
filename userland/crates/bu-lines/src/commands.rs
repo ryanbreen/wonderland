@@ -646,6 +646,7 @@ impl Editor {
                     | b'g'
                     | b'I'
                     | b'N'
+                    | b'F'
                     | b'T'
                     | b'L'
                     | b'U'
@@ -898,8 +899,8 @@ impl Editor {
                 }
             }
             b'!' => self.escape(range, s, out)?,
-            b'F' if ex => self.show_args(out)?,
-            b'N' | b'L' if ex => {
+            b'F' if ex && s.trim_ascii().is_empty() => self.show_args(out)?,
+            b'N' | b'L' | b'F' if ex => {
                 let mut s = s.trim_ascii();
                 let first = first_command(&mut s)?;
                 let count = range.map_or(1, |r| r.1);
@@ -910,13 +911,21 @@ impl Editor {
                 if !force && self.buffer.modified() && !self.name.starts_with(b"/") {
                     return Err(MODIFIED);
                 }
-                let path = if s.trim_ascii().is_empty() {
-                    std::env::var_os("HOME").ok_or("HOME is unset")?
-                } else {
-                    OsStr::from_bytes(&self.filename(s.trim_ascii())?).to_owned()
+                let path = match s.trim_ascii() {
+                    b"" => std::env::var_os("HOME").ok_or("HOME is unset")?,
+                    b"-" => {
+                        let before = self.last_folder.clone();
+                        before.ok_or("No previous directory")?.into_os_string()
+                    }
+                    path => OsStr::from_bytes(&self.filename(path)?).to_owned(),
                 };
+                let before = std::env::current_dir().ok();
                 std::env::set_current_dir(&path)
                     .map_err(|_| self.blame(path.as_bytes(), "Cannot change directory"))?;
+                self.last_folder = before;
+                if let Some(folder) = std::env::current_dir().ok().filter(|_| self.ask) {
+                    self.note = folder.display().to_string();
+                }
             }
             b'P' if ex => self.preserve()?,
             b'T' if ex => self.recover(&self.filename(s.trim_ascii())?, force)?,

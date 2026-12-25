@@ -155,6 +155,10 @@ impl Visual {
             ..Insertion::default()
         };
         self.inserting = true;
+        if self.expansion > 0 && self.editor.flag("showmode") {
+            // The mode takes the message line, though it is gone before the screen shows it.
+            self.unsay();
+        }
     }
 
     /// Insert at the cursor's line, and with Escape in the other lines of a block.

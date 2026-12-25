@@ -32,7 +32,8 @@ impl Visual {
         Look {
             mode: self.mode(),
             asking: self.asking,
-            window: (self.windows.current, self.height),
+            window: (self.windows.current, self.height, self.cols),
+            made: self.editor.buffer.made(),
             windows: self.windows.count(),
             top: self.top,
             end: self.end(),
@@ -46,7 +47,7 @@ impl Visual {
     /// down.
     fn settle_message(&mut self, before: Look) {
         self.follow(self.pos);
-        let window = (self.windows.current, self.height);
+        let window = (self.windows.current, self.height, self.cols);
         if before.windows != self.windows.count() {
             return;
         }
@@ -62,8 +63,12 @@ impl Visual {
         }
         let last = self.end().checked_sub(before.after);
         let rows = last.map(|last| self.between(before.top, last + 1));
-        let same =
-            before.mode == self.mode() && before.asking == self.asking && rows == Some(before.rows);
+        let at_end = before.after == 0
+            && before.made != self.editor.buffer.made()
+            && self.editor.buffer.ends_changed();
+        let same = before.mode == self.mode()
+            && before.asking == self.asking
+            && (rows == Some(before.rows) || at_end);
         // Measured: how far it can move, which is less for the way up.
         let height = self.height as isize;
         let moved = self.rows_since(before.top);
@@ -201,6 +206,12 @@ impl Visual {
             return;
         }
         let literal = std::mem::replace(&mut self.literal, !mapped);
+        // Vim's help, undo-blocks: one undo takes back what one typed command did, however
+        // many changes the command made.
+        let typed = self.expansion == 0 && !self.editor.buffer.is_held();
+        if typed {
+            self.editor.buffer.hold(true);
+        }
         self.expansion += 1;
         'expand: for _ in 0..count {
             if bu_lines::interrupted() {
@@ -217,6 +228,12 @@ impl Visual {
         }
         self.expansion -= 1;
         self.literal = literal;
+        if typed {
+            self.editor.buffer.hold(false);
+            if !self.inserting {
+                self.editor.buffer.finish();
+            }
+        }
     }
 }
 

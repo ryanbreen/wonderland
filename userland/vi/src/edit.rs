@@ -78,8 +78,10 @@ struct Change {
 pub(crate) struct Look {
     pub(crate) mode: String,
     pub(crate) asking: Option<u8>,
-    /// The window that had the cursor, and its rows.
-    pub(crate) window: (usize, usize),
+    /// The window that had the cursor, and its rows and columns.
+    pub(crate) window: (usize, usize, usize),
+    /// How many changes were made.
+    pub(crate) made: usize,
     pub(crate) windows: usize,
     pub(crate) top: usize,
     /// How many lines are after the last one on the screen, and the rows down to it.
@@ -683,6 +685,7 @@ impl Visual {
         let (row, col) = match self.editor.buffer.marked(mark) {
             // Without a jump before it, the context mark is the start of the text.
             Err("Unset mark") if mark == b'\'' => (1, 0),
+            Err(_) if mark == b'\'' => return Err("Unset mark"),
             found => found?,
         };
         let lines = prefix == b'\'';
@@ -694,7 +697,7 @@ impl Visual {
             Shape::Exclusive
         };
         let start = self.pos;
-        self.apply(op, p, shape, !lines)?;
+        self.operate_far(op, p, shape, !lines)?;
         if op.is_none() {
             self.context(start);
         }
@@ -752,7 +755,7 @@ impl Visual {
         let (op, n) = self.take_count()?;
         let start = self.pos;
         let (p, shape) = self.search_line(kind, &line, n.max(1))?;
-        self.apply(op, p, shape, true)?;
+        self.operate_far(op, p, shape, true)?;
         if op.is_none() {
             self.context(start);
         }
@@ -884,14 +887,16 @@ impl Visual {
         let (p, shape) = self.motion(keys, count, op)?;
         // Vim's help, quote1: these motions always fill the numbered registers.
         let numbered = keys.0 == 0 && b"%(){}nN".contains(&k);
-        self.apply(op, p, shape, numbered)?;
-        if op.is_none()
-            && (matches!(
-                keys,
-                (0, b'G' | b'n' | b'N' | b'*' | b'#' | b'H' | b'M' | b'L')
-            ) || matches!(keys, (0, b'%' | b'(' | b')' | b'{' | b'}'))
-                || matches!(keys, (b'[' | b']', _) | (b'g', b'g' | b'*' | b'#' | b'o')))
-        {
+        let jumps = matches!(
+            keys,
+            (0, b'G' | b'n' | b'N' | b'*' | b'#' | b'H' | b'M' | b'L')
+        ) || matches!(keys, (0, b'%' | b'(' | b')' | b'{' | b'}'))
+            || matches!(keys, (b'[' | b']', _) | (b'g', b'g' | b'*' | b'#' | b'o'));
+        match jumps {
+            true => self.operate_far(op, p, shape, numbered)?,
+            false => self.apply(op, p, shape, numbered)?,
+        }
+        if op.is_none() && jumps {
             self.context(start);
         }
         Ok(())
@@ -1318,6 +1323,25 @@ impl Visual {
             self.editor.leave_jump(from.row, from.col);
             self.jumped = 0;
         }
+    }
+
+    /// Do an operator whose motion is a jump, so that '' and `` go back to where it started.
+    /// They go where they went before if the cursor is there anyway, or if the line is gone.
+    fn operate_far(&mut self, op: Option<u8>, to: Pos, shape: Shape, numbered: bool) -> Result<()> {
+        if op.is_none() {
+            return self.apply(op, to, shape, numbered);
+        }
+        let start = self.pos;
+        let before = self.editor.buffer.mark_of(b'\'');
+        let _ = self.editor.buffer.mark(b'\'', start.row, start.col);
+        self.editor.leave_jump(start.row, start.col);
+        self.jumped = 0;
+        self.apply(op, to, shape, numbered)?;
+        let now = self.editor.buffer.marked(b'\'');
+        if now.is_err() || now == Ok((self.pos.row, self.pos.col)) {
+            self.editor.buffer.put_mark(b'\'', before);
+        }
+        Ok(())
     }
 
     /// Go back in the jump list, or forward with a negative count.

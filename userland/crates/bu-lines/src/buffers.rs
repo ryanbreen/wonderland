@@ -378,9 +378,14 @@ impl Editor {
         };
         self.options.readonly = readonly;
         let (data, flags) = read?;
+        let again = number == self.number && self.here().is_some();
+        let before = again.then(|| self.buffer.past());
         self.make_room(number, name, keep);
         self.went = None;
         self.load(name, &data);
+        if let Some(past) = before.flatten() {
+            self.buffer.follow(past);
+        }
         self.disk = disk;
         if let Some(flags) = flags {
             self.tell_file(name, &flags, (self.buffer.len(), data.len()), "");
@@ -432,6 +437,9 @@ impl Editor {
                 Other::new(self.last_number, name, self.settings.fresh())
             }
         };
+        if let Some((row, _)) = self.here() {
+            self.left_at.insert(self.number, row);
+        }
         let left = self.stash(keep);
         self.other = left.number;
         self.add(left);
@@ -488,6 +496,8 @@ impl Editor {
         self.place = next.place;
         self.left = next.left;
         self.set_local(next.local);
+        // Vim asks about the files that are left until the last one was open.
+        self.all_seen |= self.arguments.len() > 1 && self.arguments.last() == Some(&self.name);
         if let Some(mut text) = next.text {
             text.succeed(&mut self.buffer);
             self.buffer = text;
@@ -768,7 +778,9 @@ impl Editor {
             ];
             let apart = other.apart || self.elsewhere.contains(&other.number);
             let place = other.place.filter(|_| !apart);
-            let row = place.map_or(0, |place| place.0);
+            let row = place.map(|place| place.0);
+            let known = self.left_at.get(&other.number).copied();
+            let row = row.or(known).unwrap_or(0);
             line(other.number, state, &other.name, row);
         }
         let state = [
@@ -848,14 +860,10 @@ impl Editor {
                 return Err(self.blame(text.as_bytes(), "Buffer not saved"));
             }
             // The windows that show it go away too, as long as another one stays.
-            let gone = number == self.number && self.unlisted && what == Deletion::Delete;
-            if !gone && !self.elsewhere.is_empty() {
+            if !self.elsewhere.is_empty() {
                 self.window_command(WindowCommand::Forget(number), out)?;
             }
             if number == self.number {
-                if gone {
-                    continue;
-                }
                 self.leave_buffer(what, out)?;
             } else {
                 let Some(at) = self.others.iter().position(|o| o.number == number) else {
@@ -886,7 +894,13 @@ impl Editor {
                 })
             }
             1 => {}
-            _ => self.note = format!("{done} buffers {verb}"),
+            _ => {
+                let more = format!("{done} buffers {verb}");
+                self.note = match self.note.is_empty() {
+                    true => more,
+                    false => format!("{}\n{more}", self.note),
+                };
+            }
         }
         Ok(())
     }
@@ -1074,9 +1088,10 @@ impl Editor {
         Ok((first, args))
     }
     /// Run the first command in a new window, which goes away again if its file could not
-    /// be read.
+    /// be read. `from` is the file of the window that was split.
     pub(crate) fn settle_window(
         &mut self,
+        from: usize,
         result: Result<()>,
         first: Option<Vec<u8>>,
         out: &mut dyn Write,
@@ -1088,6 +1103,9 @@ impl Editor {
             };
             self.window_command(close, out)?;
             return Err(error);
+        }
+        if from != self.number {
+            self.left_at.remove(&from);
         }
         self.window_command(WindowCommand::Alternate(self.number), out)?;
         self.run_first(first, out)
@@ -1211,7 +1229,11 @@ impl Editor {
             return Ok(());
         };
         let name = self.name_of(number).unwrap_or_default().to_vec();
-        self.enter(number, &name, true, out)?;
+        if !self.elsewhere.contains(&number)
+            || !self.window_command(WindowCommand::Find(number), out)?
+        {
+            self.enter(number, &name, true, out)?;
+        }
         self.note.clear();
         Err(self.blame_file(&name))
     }

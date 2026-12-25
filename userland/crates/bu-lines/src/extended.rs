@@ -107,6 +107,7 @@ impl Editor {
     /// Go to a file of the argument list.
     pub(crate) fn go_to_file(
         &mut self,
+        index: usize,
         file: &[u8],
         force: bool,
         out: &mut dyn Write,
@@ -119,7 +120,10 @@ impl Editor {
             write: true,
             ..Default::default()
         };
+        // What is said about the file has its new number in the list.
+        let before = std::mem::replace(&mut self.index, index);
         self.visit(file, how, out)
+            .inspect_err(|_| self.index = before)
     }
     pub(crate) fn advance(
         &mut self,
@@ -129,9 +133,7 @@ impl Editor {
         args: &[u8],
         out: &mut dyn Write,
     ) -> Result<()> {
-        let replacement = fields(args)
-            .map(|f| self.filename(f))
-            .collect::<Result<Vec<_>>>()?;
+        let replacement = self.filenames(args)?;
         let index = if rewind || !replacement.is_empty() {
             0
         } else {
@@ -147,7 +149,7 @@ impl Editor {
             None if list.len() < 2 => return Err("Only one file"),
             None => return Err("Cannot go beyond last file"),
         };
-        self.go_to_file(&file, force, out)?;
+        self.go_to_file(index, &file, force, out)?;
         if !replacement.is_empty() {
             self.arguments = replacement;
             self.all_seen = false;

@@ -40,6 +40,10 @@ struct Change {
     time: Option<Instant>,
     /// Its place among all changes, also those that were undone and lost.
     number: usize,
+    /// It read the file again, so that all of the text is another.
+    whole: bool,
+    /// The ends of the last selection before the change, if it took a line of theirs.
+    selection: Option<[Option<(u64, usize)>; 2]>,
 }
 /// What undoing some changes did, or redoing them.
 pub(crate) struct Travel {
@@ -49,6 +53,15 @@ pub(crate) struct Travel {
     /// The number of the last change, and how long ago it was made.
     pub number: usize,
     pub ago: Duration,
+}
+/// A text with its history, from before its file was read again.
+pub(crate) struct Past {
+    text: Vec<Line>,
+    dot: usize,
+    version: u64,
+    partial: bool,
+    undo: Vec<Change>,
+    made: usize,
 }
 struct Edit {
     at: usize,
@@ -136,6 +149,40 @@ impl Buffer {
         self.dot = self.len();
         self.partial = partial;
     }
+    /// What undo needs to go back to this text after the file is read again, if the text is
+    /// not too long. Vim's reference manual, undoreload: 10000 lines.
+    pub(crate) fn past(&mut self) -> Option<Past> {
+        self.finish();
+        (self.len() <= 10_000).then(|| Past {
+            text: self.lines.clone(),
+            dot: self.dot,
+            version: self.version,
+            partial: self.partial,
+            undo: std::mem::take(&mut self.undo),
+            made: self.made,
+        })
+    }
+    /// Make reading this text one change of the text before.
+    pub(crate) fn follow(&mut self, past: Past) {
+        self.alter();
+        self.saved();
+        self.undo = past.undo;
+        self.made = past.made;
+        self.pending = Change {
+            whole: true,
+            place: Some((past.dot, 0)),
+            dot: past.dot,
+            version: past.version,
+            partial: past.partial,
+            edits: vec![Edit {
+                at: 0,
+                remove: self.len(),
+                insert: past.text,
+            }],
+            ..Change::default()
+        };
+        self.close();
+    }
     pub(crate) fn fresh(&mut self, lines: Vec<Text>) -> Vec<Line> {
         lines
             .into_iter()
@@ -200,7 +247,8 @@ impl Buffer {
             self.partial = false
         }
         let count = insert.len();
-        let old = self.lines.splice(at..at + remove, insert).collect();
+        let old: Vec<Line> = self.lines.splice(at..at + remove, insert).collect();
+        self.keep_selection(at, count, &old);
         self.pending.edits.push(Edit {
             at,
             remove: count,
@@ -211,6 +259,26 @@ impl Buffer {
         } else {
             at + count
         };
+    }
+    /// Move the ends of the last selection from lines that go away to those that come in
+    /// their place, or to the line after them.
+    fn keep_selection(&mut self, at: usize, count: usize, old: &[Line]) {
+        let ends = b"<>".map(|key| self.mark_of(key));
+        for (key, (id, _)) in b"<>"
+            .iter()
+            .zip(ends)
+            .filter_map(|(k, end)| Some((k, end?)))
+        {
+            let Some(row) = old.iter().position(|line| line.id == id) else {
+                continue;
+            };
+            let place = (at + row.min(count.saturating_sub(1))).min(self.len().max(1) - 1);
+            if self.lines.get(place).is_none_or(|line| line.id == id) {
+                continue;
+            }
+            self.pending.selection.get_or_insert(ends);
+            self.marks.insert(*key, self.lines[place].id);
+        }
     }
     /// The text is another than before. Each edit counts, also in one change, so that what
     /// compares revisions sees what every command of a line did.
@@ -258,6 +326,22 @@ impl Buffer {
         self.marks.insert(key, self.lines[row - 1].id);
         self.columns.insert(key, col);
         Ok(())
+    }
+    /// Whether the last change reached the end of the text, so that no line moved for it.
+    pub fn ends_changed(&self) -> bool {
+        let last = self.undo.last().and_then(|change| change.edits.last());
+        last.is_some_and(|edit| edit.at + edit.remove >= self.len())
+    }
+    /// What a mark is, to be put back later whatever happens to its line.
+    pub fn mark_of(&self, key: u8) -> Option<(u64, usize)> {
+        self.marks.get(&key).map(|id| (*id, self.column(key)))
+    }
+    pub fn put_mark(&mut self, key: u8, mark: Option<(u64, usize)>) {
+        self.marks.remove(&key);
+        if let Some((id, col)) = mark {
+            self.marks.insert(key, id);
+            self.columns.insert(key, col);
+        }
     }
     pub(crate) fn forget_marks(&mut self, which: impl Fn(u8) -> bool) {
         self.marks.retain(|name, _| !which(*name));
@@ -409,9 +493,12 @@ impl Buffer {
     }
     /// Make the changes that follow a part of the one that has started, or stop that.
     /// Returns whether they were before.
-    pub(crate) fn hold(&mut self, on: bool) -> bool {
+    pub fn hold(&mut self, on: bool) -> bool {
         let edits = on.then_some(self.pending.edits.len());
         std::mem::replace(&mut self.held, edits).is_some()
+    }
+    pub fn is_held(&self) -> bool {
+        self.held.is_some()
     }
     /// Drop the history, which starts with the file and not before it.
     pub(crate) fn forget_changes(&mut self) {
@@ -485,6 +572,12 @@ impl Buffer {
         std::mem::swap(&mut self.dot, &mut change.dot);
         std::mem::swap(&mut self.version, &mut change.version);
         std::mem::swap(&mut self.partial, &mut change.partial);
+        if let Some(ends) = &mut change.selection {
+            let now = b"<>".map(|key| self.mark_of(key));
+            for (key, end) in b"<>".iter().zip(std::mem::replace(ends, now)) {
+                self.put_mark(*key, end);
+            }
+        }
         change.edits.reverse();
         for e in &mut change.edits {
             let count = e.insert.len();
@@ -503,6 +596,7 @@ impl Buffer {
         let row = change.edits.iter().map(|e| e.at + 1).min().unwrap_or(1);
         match change.place {
             Some((0, col)) => (row, Some(col)),
+            Some((line, _)) if change.whole => (line, None),
             Some((line, col)) if line == row || line + 1 == row => (line, Some(col)),
             _ => (row, None),
         }

@@ -580,6 +580,7 @@ impl Editor {
                 self.window_command(WindowCommand::Only { force: bang }, out)?;
             }
             More::Split { across, view } => {
+                let from = self.number;
                 let (first, args) = self.make_window(across, range, args, out)?;
                 let own =
                     !args.is_empty() && self.number_of(&self.filename(&args)?) == Some(self.number);
@@ -597,9 +598,10 @@ impl Editor {
                 if view {
                     self.set_flag("readonly", true);
                 }
-                return self.settle_window(result, first, out);
+                return self.settle_window(from, result, first, out);
             }
             More::SplitNew { across } => {
+                let from = self.number;
                 let (first, args) = self.make_window(across, range, args, out)?;
                 let how = Leaving {
                     hide: true,
@@ -609,15 +611,16 @@ impl Editor {
                     b"" => Ok(()),
                     _ => self.file_command(b'e', None, &args, false, out),
                 });
-                return self.settle_window(result, first, out);
+                return self.settle_window(from, result, first, out);
             }
             More::SplitBuffer => {
                 let mut args = args;
                 let first = super::commands::first_command(&mut args)?;
                 let number = self.wanted_buffer(range.map(|r| r.1), args)?;
+                let from = self.number;
                 self.make_window(false, None, b"", out)?;
                 let result = self.go_to_buffer(number, buffer, out);
-                return self.settle_window(result, first, out);
+                return self.settle_window(from, result, first, out);
             }
             More::Beside | More::Placed(_) => {
                 if args.is_empty() {
@@ -1126,7 +1129,7 @@ impl Editor {
             None => return Err("Cannot go beyond last file"),
         };
         let file = file.clone();
-        self.go_to_file(&file, force, out)?;
+        self.go_to_file(index, &file, force, out)?;
         self.go_on_from(index);
         Ok(())
     }

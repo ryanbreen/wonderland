@@ -318,7 +318,8 @@ impl Visual {
             b'$' => {
                 let goal = begin + width - 1;
                 p.col = rows.at_column(line, goal);
-                self.goal = Some(goal);
+                // The last row can end before the window does.
+                self.goal = Some(goal.min(rows.place(line, p.col).end - 1));
                 return Ok(p);
             }
             _ => {}

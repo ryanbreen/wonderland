@@ -41,6 +41,7 @@ struct Window {
     jumped: usize,
     change: Option<usize>,
     alternate: Option<usize>,
+    left_at: BTreeMap<usize, usize>,
     options: Local,
 }
 
@@ -124,6 +125,7 @@ impl Visual {
             jumped: self.jumped,
             change: self.change,
             alternate: self.editor.alternate(),
+            left_at: self.editor.left_at.clone(),
             options: self.editor.window_options(),
         }
     }
@@ -132,6 +134,7 @@ impl Visual {
     fn take_place(&mut self, window: &Window) {
         self.editor.set_window_options(&window.options);
         self.editor.set_alternate(window.alternate);
+        self.editor.left_at = window.left_at.clone();
         self.top = self.find_line(window.top);
         self.pos = Pos::new(self.find_line(window.line), window.col);
         self.pos = self.clamp(self.pos, self.inserting);
@@ -370,6 +373,17 @@ impl Visual {
             WindowCommand::Go(number) => {
                 let ids = self.layout().ids();
                 let Some(&id) = number.checked_sub(1).and_then(|at| ids.get(at)) else {
+                    return Ok(false);
+                };
+                self.enter(id, Leave::Open, out)?;
+            }
+            WindowCommand::Find(file) => {
+                let ids = self.layout().ids();
+                let shows = |id: &usize| {
+                    let window = self.windows.others.get(id);
+                    window.is_some_and(|window| window.file == file)
+                };
+                let Some(id) = ids.into_iter().find(shows) else {
                     return Ok(false);
                 };
                 self.enter(id, Leave::Open, out)?;

@@ -1,6 +1,6 @@
 use super::{
-    buffer, buffers::Leaving, diagnostic, file, seen, Editor, Result, FILTER_FAILED, MODIFIED,
-    WRITE,
+    buffer, buffers::Leaving, diagnostic, file, names, names::Pattern, seen, Editor, Result,
+    FILTER_FAILED, MODIFIED, WRITE,
 };
 use std::{
     ffi::OsStr,
@@ -123,7 +123,7 @@ impl Editor {
         // POSIX ex exits unsuccessfully. GNU ed's hangup capture exits 0.
         u8::from(self.options.ex)
     }
-    fn checked(&self, name: &[u8]) -> Result<()> {
+    pub(crate) fn checked(&self, name: &[u8]) -> Result<()> {
         if name.is_empty() {
             return Err("No current filename");
         }
@@ -235,6 +235,7 @@ impl Editor {
     // and repeated commands. No byte of a pathname enters the script.
     fn ex_shell(&mut self, cmd: &[u8]) -> Result<Command> {
         let mut script = Vec::new();
+        let mut names = Vec::new();
         let mut quote = 0;
         let mut it = cmd.iter().copied().peekable();
         while let Some(b) = it.next() {
@@ -256,19 +257,29 @@ impl Editor {
                     script.push(b);
                 }
                 b'%' | b'#' => {
-                    let (name, var) = if b == b'%' {
-                        (&self.name[..], b"${EX_CURRENT}" as &[u8])
-                    } else {
-                        (self.alternate_name(), b"${EX_ALTERNATE}" as &[u8])
+                    // % is the name in EX_CURRENT, and # the one in EX_ALTERNATE. With more
+                    // after it, it is another name.
+                    let rest: Vec<u8> = it.clone().collect();
+                    let mut rest = &rest[..];
+                    let before = rest.len();
+                    let name = self.name_for(b, &mut rest)?;
+                    let taken = before - rest.len();
+                    let var = match (b, taken) {
+                        (b'%', 0) => "${EX_CURRENT}".to_owned(),
+                        (_, 0) => "${EX_ALTERNATE}".to_owned(),
+                        _ => {
+                            names.push(name);
+                            it.nth(taken - 1);
+                            format!("${{EX_NAME{}}}", names.len())
+                        }
                     };
-                    self.checked(name)?;
                     let delimiter = match quote {
                         b'"' => b"" as &[u8],
                         b'\'' => b"'\"",
                         _ => b"\"",
                     };
                     script.extend_from_slice(delimiter);
-                    script.extend_from_slice(var);
+                    script.extend_from_slice(var.as_bytes());
                     script.extend(delimiter.iter().rev());
                 }
                 b'!' => {
@@ -287,6 +298,9 @@ impl Editor {
             .arg(OsStr::from_bytes(&self.last_shell))
             .env("EX_CURRENT", OsStr::from_bytes(&self.name))
             .env("EX_ALTERNATE", OsStr::from_bytes(self.alternate_name()));
+        for (at, name) in names.iter().enumerate() {
+            command.env(format!("EX_NAME{}", at + 1), OsStr::from_bytes(name));
+        }
         Ok(command)
     }
     pub fn filter(&mut self, lo: usize, hi: usize, cmd: &[u8], out: &mut dyn Write) -> Result<()> {
@@ -498,72 +512,94 @@ impl Editor {
     pub fn escaped(name: &[u8]) -> Vec<u8> {
         let mut text = Vec::new();
         for &b in name {
-            if b" \\%#$~|".contains(&b) {
+            if b" \\%#$~|*?[".contains(&b) {
                 text.push(b'\\');
             }
             text.push(b);
         }
         text
     }
+    /// The one file that a command line names. A pattern that matches none is the name of a
+    /// new file.
     pub(crate) fn filename(&self, arg: &[u8]) -> Result<Vec<u8>> {
-        if !self.options.ex || !arg.iter().any(|b| b"%#\\~$".contains(b)) {
-            return Ok(arg.to_vec());
+        let pattern = self.pattern_of(arg)?;
+        if pattern.wild.is_empty() {
+            return Ok(pattern.text);
         }
-        let mut name = Vec::new();
-        let mut arg = arg;
+        let mut files = pattern.files();
+        // Measured: one of a usual kind wins over any number of the others.
+        let usual = files.iter().filter(|name| !names::is_last(name)).count();
+        match (files.len(), usual) {
+            (0, _) => Ok(pattern.text),
+            (1, _) | (_, 1) => Ok(files.swap_remove(0)),
+            _ => Err("Too many file names"),
+        }
+    }
+    /// The files that a list of names stands for.
+    pub(crate) fn filenames(&self, args: &[u8]) -> Result<Vec<Vec<u8>>> {
+        let mut all = Vec::new();
+        let mut rest = args.trim_ascii();
+        while !rest.is_empty() {
+            // A backslash takes a blank into a name.
+            let mut end = 0;
+            while end < rest.len() && !rest[end].is_ascii_whitespace() {
+                end += 1 + usize::from(rest[end] == b'\\');
+            }
+            let (arg, more) = rest.split_at(end.min(rest.len()));
+            rest = more.trim_ascii_start();
+            let pattern = self.pattern_of(arg)?;
+            match pattern.wild.is_empty() {
+                true => all.push(pattern.text),
+                false => {
+                    let files = pattern.files();
+                    match files.is_empty() {
+                        true => all.push(pattern.text),
+                        false => all.extend(files),
+                    }
+                }
+            }
+        }
+        Ok(all)
+    }
+    fn pattern_of(&self, arg: &[u8]) -> Result<Pattern> {
+        let mut pattern = Pattern::default();
+        if !self.options.ex || !arg.iter().any(|b| b"%#\\~$*?[".contains(b)) {
+            pattern.text = arg.to_vec();
+            return Ok(pattern);
+        }
+        let name = &mut pattern.text;
+        let mut rest = arg;
         // Vim's reference manual, editing.txt: ~ is the home directory.
         if let Some(home) = std::env::var_os("HOME") {
             if arg == b"~" || arg.starts_with(b"~/") {
                 name.extend_from_slice(home.as_bytes());
-                arg = &arg[1..];
+                rest = &arg[1..];
             }
         }
-        let mut bytes = arg.iter().copied().peekable();
-        while let Some(b) = bytes.next() {
+        while let Some((&b, tail)) = rest.split_first() {
+            rest = tail;
             match b {
-                b'#' => {
-                    // A number after it is that of a file.
-                    let mut digits = 0;
-                    let mut number = 0usize;
-                    while let Some(b) = bytes.next_if(u8::is_ascii_digit) {
-                        number = number.saturating_mul(10).saturating_add((b - b'0').into());
-                        digits += 1;
-                    }
-                    let known = match digits {
-                        0 => self.alternate_name(),
-                        _ => self.name_of(number).unwrap_or_default(),
-                    };
-                    if known.is_empty() {
-                        return Err("No name for #");
-                    }
-                    name.extend_from_slice(known);
+                b'%' | b'#' => name.extend(self.name_for(b, &mut rest)?),
+                b'$' => match variable(&mut rest) {
+                    Some(value) => name.extend(value),
+                    None => name.push(b),
+                },
+                b'\\' if rest.first().is_some_and(|b| b"%# \\$~*?[".contains(b)) => {
+                    name.push(rest[0]);
+                    rest = &rest[1..];
                 }
-                b'%' => {
-                    self.checked(&self.name)?;
-                    name.extend_from_slice(&self.name);
-                }
-                b'$' => {
-                    let mut variable = Vec::new();
-                    while let Some(b) = bytes.next_if(|b| b.is_ascii_alphanumeric() || *b == b'_') {
-                        variable.push(b);
-                    }
-                    match std::env::var_os(OsStr::from_bytes(&variable)) {
-                        Some(value) if !variable.is_empty() => {
-                            name.extend_from_slice(value.as_bytes());
-                        }
-                        _ => {
-                            name.push(b);
-                            name.extend(variable);
-                        }
-                    }
-                }
-                b'\\' if matches!(bytes.peek(), Some(b'%' | b'#' | b' ' | b'\\' | b'$' | b'~')) => {
-                    name.push(bytes.next().unwrap());
+                b'*' | b'?' | b'[' => {
+                    pattern.wild.push(name.len());
+                    name.push(b);
                 }
                 _ => name.push(b),
             }
         }
-        Ok(name)
+        // Without its ] a [ stands for itself.
+        let text = &pattern.text;
+        let closes = |at: usize| text[at + 1..].iter().skip(1).any(|&b| b == b']');
+        pattern.wild.retain(|&at| text[at] != b'[' || closes(at));
+        Ok(pattern)
     }
     pub(crate) fn file_command(
         &mut self,
@@ -690,10 +726,11 @@ impl Editor {
                         return Err("File is read-only");
                     }
                     if path.try_exists().map_err(|_| "Cannot check output file")? {
-                        if (!current || self.renamed) && !self.flag("writeany") {
+                        let adds = cmd == b'W';
+                        if !adds && (!current || self.renamed) && !self.flag("writeany") {
                             return Err("File exists");
                         }
-                        if !full {
+                        if !adds && !full {
                             return Err("Partial write requires !");
                         }
                     }
@@ -724,7 +761,8 @@ impl Editor {
                 } else {
                     let result = if cmd == b'W' {
                         fs::OpenOptions::new()
-                            .create(true)
+                            // Vim's reference manual, :w_a: the file has to be there.
+                            .create(force || !self.options.ex)
                             .append(true)
                             .open(path)
                             .and_then(|mut f| f.write_all(&bytes))
@@ -749,11 +787,8 @@ impl Editor {
                         } else {
                             hi + 1 - lo
                         };
-                        let (flag, done) = match (is_new, cmd) {
-                            (true, _) => (" [New]", " written"),
-                            (_, b'W') => ("", " appended"),
-                            _ => ("", " written"),
-                        };
+                        let flag = if is_new { " [New]" } else { "" };
+                        let done = if cmd == b'W' { " appended" } else { " written" };
                         self.tell_file(&name, flag, (lines, bytes.len()), done);
                     }
                     // Text that is added to a file that changed leaves it changed.

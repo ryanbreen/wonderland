@@ -17,6 +17,7 @@ mod interrupt;
 mod maps;
 mod messages;
 mod more;
+mod names;
 pub mod pattern;
 mod recovery;
 mod replace;
@@ -133,6 +134,8 @@ pub struct Editor {
     others: Vec<buffers::Other>,
     /// Those that other windows show.
     pub elsewhere: Vec<usize>,
+    /// The lines where the window that has the cursor left other files, for :ls.
+    pub left_at: BTreeMap<usize, usize>,
     /// The file had its place in another window, so that the screen scrolls there as from
     /// its first line.
     pub apart: bool,
@@ -150,6 +153,8 @@ pub struct Editor {
     /// Whether the last file of the argument list was here, and for how many commands more
     /// one that ends the editor does not fail though it was not.
     all_seen: bool,
+    /// Where :cd - goes back to.
+    last_folder: Option<std::path::PathBuf>,
     asked_more: usize,
     /// Whether the last command printed a table, which comes under its command.
     pub table: bool,

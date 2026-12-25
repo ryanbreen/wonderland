@@ -208,6 +208,12 @@ const MESSAGES: &[(&str, &str, bool)] = &[
         false,
     ),
     ("Tag not found", "E426: Tag not found", true),
+    ("Too many file names", "E77: Too many file names", false),
+    (
+        "No previous directory",
+        "E186: No previous directory",
+        false,
+    ),
     ("Too many \\(", "E51: Too many \\(", false),
     ("Trailing characters", "E488: Trailing characters", true),
     ("Undo number not found", "E830: Undo number not found", true),

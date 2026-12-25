@@ -141,8 +141,8 @@ Put the last text deleted or copied after or before the cursor. gp and gP leave 
 after it.
 .TP
 .B u, Ctrl-R, U, g\-, g+
-Undo, redo, and take back all changes of the last line that was changed. g\- and g+ do the same as u
-and Ctrl-R.
+Undo, redo, and take back all changes of the last line that was changed. All that a macro or a mapping did is one
+change. g\- and g+ do the same as u and Ctrl-R.
 .TP
 .B .\&
 Repeat the last change. g& repeats the last substitution on all lines.
@@ -222,7 +222,7 @@ A command takes the lines that a range names: 5, 2,8, % for all lines, . for thi
 \(aqa for a mark, and /PATTERN/ for a match, each with + and \- to go further.
 .TP
 .B :w, :w!, :w FILE, :w >>FILE, :w !COMMAND, :sav FILE, :up, :wq, :x, ZZ
-Save, also over a read-only file, to another file, at its end, or as the input of a command, save under
+Save, also over a read-only file, to another file, at the end of one that exists, or as the input of a command, save under
 a new name, save if something changed, and save and leave. A command's input is not a saved file. When
 another program changed the file since vi read or wrote it, only :w! writes it.
 .TP
@@ -231,10 +231,14 @@ Leave, and leave without saving.
 .TP
 .B :e FILE, :e!, :e #, :r FILE, :r !COMMAND
 Edit another file, read this one again, go back to the last file, and read a file or the output of a
-command into the text.
+command into the text. u takes back :e!, in a text of up to 10000 lines.
+.br
+Names can have the patterns *, ?, [abc], and **, and % and # with changes such as %:h, which
+.BR ex (1)
+describes under FILE NAMES.
 .TP
 .B :n, :N, :fir, :la, :rew, :args
-Go to the next file, the one before, the first one, or the last one, and list the files.
+Go to the next file, the one before, the first one, or the last one, and list the files. :args NAMES makes a new list.
 .TP
 .B :ls, :b, :bn, :bp, :bf, :bl, :bm
 List the buffers, and go to one by its number or a part of its name, the next one, the one before, the first one, the last
