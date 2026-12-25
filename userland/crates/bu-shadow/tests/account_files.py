@@ -355,6 +355,29 @@ with tempfile.TemporaryDirectory(dir="/") as temp:
     finally:
         subprocess.run(["umount", home], check=True)
         subprocess.run(["umount", data], check=True)
+    # From inside another root directory, only the list of the first process has the
+    # other place. In a mount namespace of its own nothing tells, so no home that is a
+    # file system goes there.
+    (root / "proc").mkdir()
+    beyond = Path(f"{root}-beyond")
+    beyond.mkdir()
+    tools = put("tools/userdel", (bins / "userdel").read_bytes(), mode=0o755).relative_to(root)
+    script = 'mount -t proc proc "$0/proc" && chroot "$0" "$@"; status=$?; umount "$0/proc"; exit $status'
+    for prefix, shared in (((), True), (("unshare", "-m"), True), (("unshare", "-m"), False)):
+        place = beyond if shared else home
+        subprocess.run(["mount", "-t", "tmpfs", "-o", "uid=1303", "none", place], check=True)
+        if shared:
+            subprocess.run(["mount", "--bind", beyond, home], check=True)
+        try:
+            (home / "precious").touch()
+            done = subprocess.run([*prefix, "sh", "-c", script, root, f"/{tools}", "-r", "l"], capture_output=True,
+                                  check=False, stdin=subprocess.DEVNULL)
+            assert done.returncode == 1 and b"shared home: /srv/homes/l is a mount point" in done.stderr, done
+            assert (home / "precious").exists() and b"\nl:" in (root / "etc/passwd").read_bytes()
+        finally:
+            for path in (home, beyond) if shared else (home,):
+                subprocess.run(["umount", path], check=True)
+    beyond.rmdir()
     # A file system of the home alone is emptied, and stays, as in the original.
     subprocess.run(["mount", "-t", "tmpfs", "-o", "uid=1303", "none", home], check=True)
     try:
