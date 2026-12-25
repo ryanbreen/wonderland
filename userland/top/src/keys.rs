@@ -352,14 +352,12 @@ impl Options {
             }
             Ask::Inspect(_) => match number::<i32>(text) {
                 Some(0) => (),
-                Some(n) => match u32::try_from(n)
-                    .ok()
-                    .filter(|&pid| frame.row(pid).is_some())
-                {
-                    Some(pid) => self.session.place = Place::Inspect(Inspect::new(pid)),
-                    None => {
-                        return Say(format!("unable to inspect, pid {n} not found").into());
+                Some(n) => match target(text, None, frame) {
+                    Ok(Some(pid)) if frame.row(pid).is_some() => {
+                        self.session.place = Place::Inspect(Inspect::new(pid))
                     }
+                    Err(refused) => return refused,
+                    _ => return Say(format!("unable to inspect, pid {n} not found").into()),
                 },
                 None => return integer(),
             },

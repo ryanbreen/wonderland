@@ -10,10 +10,13 @@ for new messages alone.
 .TP
 .B \-k, \-u, \-f LIST, \-l LIST
 Select kernel or userspace records, facilities or severity levels. err+
-includes more severe messages and +err includes less severe ones.
+includes more severe messages and +err includes less severe ones. The
+facilities are kern, user, mail, daemon, auth, syslog, lpr, news, uucp, cron,
+authpriv, ftp, res0 to res3, and local0 to local7.
 .TP
 .B \-\-since TIME, \-\-until TIME
-Bound the report with absolute or relative dates.
+Bound the report. TIME has the forms that last(1) lists, or is @ and the
+seconds since 1970.
 .TP
 .B \-T, \-e, \-d, \-t, \-\-time\-format FMT
 Show local time, relative time, gaps or no time. Repeat --time-format to
@@ -21,7 +24,11 @@ combine raw, ctime, reltime, iso, and delta; notime is the same as -t.
 .TP
 .B \-H, \-P, \-L
 Use human-readable times with terminal colors and paging, bypass the pager
-or select --color=auto, always or never.
+or select --color=auto, always or never. The time, the name in front of a
+message, alerts, critical messages, errors, warnings, and the reports of
+segmentation faults have colors of their own. The files dmesg.enable,
+dmesg.disable, enable, and disable of terminal-colors.d(5) are read. The colors in a
+dmesg.scheme file are not.
 .TP
 .B \-x, \-r, \-p, \-J
 Decode facility and level, retain numeric priorities, prefix continuation
@@ -47,7 +54,10 @@ Where the kernel says which thread or processor wrote a message, that comes afte
 time in brackets, T and a number for a thread and C and a number for a processor, and
 -J has it as "caller". In syslog text, other words in brackets there that begin
 with a space, T, or C are taken for the same. Unlike the original, a message that
-has nothing else keeps them, and -J has every message.
+has nothing else keeps them.
+.PP
+An empty message has its time as others do, and -J has it too. The original prints an
+empty line for it, and leaves it out of -J.
 .SH EXAMPLE
 .EX
 dmesg -T -l err+

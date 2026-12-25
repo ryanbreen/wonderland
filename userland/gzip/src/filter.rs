@@ -13,6 +13,30 @@ fn options() -> Options {
     opts
 }
 
+/// The options in GZIP for a gzip that has only `args`. An exit status says that
+/// gzip refused them, and has said so.
+fn piped(args: &[&str]) -> Result<Options, u8> {
+    let argv = ["gzip"].iter().chain(args).map(OsString::from);
+    let parsed = Options::parse("gzip", "", argv);
+    parsed.map(|(opts, _)| opts).map_err(|_| 1)
+}
+
+/// `gzip` from a pipe, for tar.
+pub fn compress(input: &mut impl Read, output: &mut impl Write) -> Result<io::Result<()>, u8> {
+    let opts = piped(&[])?;
+    let mut output = Count {
+        inner: output,
+        size: 0,
+    };
+    let done = pack(&opts, input, &mut output, None, 0);
+    Ok(done.and_then(|done| done.report(&opts, None, None)))
+}
+
+/// Say what `gzip -d` says of GZIP, for tar, and whether GZIP asks for no warnings.
+pub fn quiet() -> Result<bool, u8> {
+    piped(&["-d"]).map(|opts| opts.quiet)
+}
+
 /// Comparisons strip the entire suffix, even for shortened tar names.
 pub fn comparison_base(name: &OsStr) -> Option<&OsStr> {
     let suffix = options().suffix(Path::new(name))?;

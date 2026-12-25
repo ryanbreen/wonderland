@@ -66,6 +66,10 @@ pub(super) fn heading(w: &mut impl Write, tables: &[&Table], together: bool) -> 
     }
     writeln!(w)
 }
+/// Whole seconds, with half a second as one more, as the original rounds them.
+pub(super) fn seconds(dt: f64) -> String {
+    format!("{}", dt.round())
+}
 /// A row's fields after `start`, which has the host, the interval, and the time.
 pub(super) fn database(
     w: &mut impl Write,
@@ -693,7 +697,7 @@ impl Document {
     ) -> Result<()> {
         let json = self.json;
         let mut fields = time.fields(json);
-        fields.raw("interval", format!("{dt:.0}").as_bytes());
+        fields.raw("interval", seconds(dt).as_bytes());
         let mut parts = reports(tables, json, self.dec);
         if json {
             parts.insert(0, object("timestamp", &fields.out));

@@ -4,13 +4,17 @@ df \- report space on mounted filesystems
 .SH SYNOPSIS
 .B df [OPTION]... [FILE]...
 .SH DESCRIPTION
-Without paths, report mounted filesystems. A path selects its containing
-filesystem regardless of the size of the file itself.
+Without paths, report mounted filesystems. Of several mounts of one filesystem
+the one with the shortest path is shown. A path selects its containing
+filesystem regardless of the size of the file itself. A question mark stands for
+each control character of a name, such as a line break.
 .SH OPTIONS
 .TP
 .B \-a, \-l, \-t TYPE, \-x TYPE
 Include empty and duplicate mounts, keep local mounts, select a type or
-exclude a type.
+exclude a type. With \-a, a mount that another one covers, or that may not be looked
+at, has dashes for its type and figures. The original shows the figures of the mount
+on top where both have the same source.
 .TP
 .B \-h, \-H, \-k, \-m, \-B SIZE
 Scale by powers of 1024 or 1000, or count in KiB, MiB or units of SIZE.

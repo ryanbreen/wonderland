@@ -1,6 +1,6 @@
 //! Tab pages: Vim's reference manual, tabpage.txt. The current page is in the windows
 //! themselves, and what the others have waits here.
-use super::{Leave, Visual, Window, ALONE, LEAST_WIDTH, NO_ROOM};
+use super::{Leave, Visual, Window, ALONE, NO_ROOM};
 use crate::{
     display::{one_row, PLAIN},
     edit::Result,
@@ -16,9 +16,6 @@ const LAST_PAGE: &str = "The last tab page stays";
 const ONE_PAGE: &str = "Already only one tab page";
 /// The least columns of a page's name.
 const LEAST_NAME: usize = 6;
-
-/// Vim's option tabpagemax, for the files that -p opens.
-const MOST_PAGES: usize = 10;
 
 /// How the windows of the files on the command line come.
 #[derive(Clone, Copy, Debug)]
@@ -171,7 +168,8 @@ impl Visual {
         let current = self.windows.current;
         let usual = self.after();
         let equal = self.editor.flag("equalalways");
-        let next = self.layout().close(current, usual, equal, LEAST_WIDTH);
+        let least = self.least();
+        let next = self.layout().close(current, usual, equal, least);
         let next = next.ok_or(NO_ROOM)?;
         self.list_page();
         (self.windows.current, self.windows.before) = (next, next);
@@ -261,6 +259,7 @@ impl Visual {
             if at == self.windows.page {
                 continue;
             }
+            let least = self.least();
             let page = &mut self.windows.pages[at];
             let shows = |(id, window): (&usize, &Window)| (window.file == file).then_some(*id);
             let ids: Vec<_> = page.windows.iter().filter_map(shows).collect();
@@ -268,7 +267,7 @@ impl Visual {
                 page.windows.remove(&id);
                 self.editor.trails.remove(&id);
                 let next = page.layout.as_mut();
-                let next = next.and_then(|layout| layout.close(id, after, true, LEAST_WIDTH));
+                let next = next.and_then(|layout| layout.close(id, after, true, least));
                 let next = next.or_else(|| page.windows.keys().next().copied());
                 if page.current == id {
                     page.current = next.unwrap_or(0);
@@ -403,7 +402,7 @@ impl Visual {
         self.fit();
         let count = most.filter(|&most| most > 0).unwrap_or(files.len());
         let count = match how {
-            Opening::Pages => count.min(MOST_PAGES),
+            Opening::Pages => count.min(self.editor.num("tabpagemax").max(1)),
             _ => count,
         };
         let mut result = Ok(());
@@ -424,6 +423,11 @@ impl Visual {
                 result = Ok(());
                 break;
             }
+            if result == Err(bu_lines::REFUSED) && !self.editor.aborted {
+                // Measured: the other files get their windows all the same.
+                result = Ok(());
+                continue;
+            }
             if result.is_err() {
                 break;
             }
@@ -440,7 +444,8 @@ impl Visual {
         }
         if self.windows.are_many() && self.editor.flag("equalalways") {
             let current = self.windows.current;
-            self.layout().equalize(current, None, LEAST_WIDTH);
+            let least = self.least();
+            self.layout().equalize(current, None, least);
         }
         self.fit();
         self.number_window();

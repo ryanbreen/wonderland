@@ -2,7 +2,7 @@
 //! cmdline-editing, cmdline-history, and cmdline-completion.
 use crate::{
     digraph::{Pair, Taken},
-    display::{one_row, PLAIN},
+    display::{cut_middle, one_row, with_carets, PLAIN},
     edit::{control, word, Visual, TEXT},
     insert::{plain_key, Quote},
     motion::{next, prev},
@@ -11,21 +11,38 @@ use bu_bytes::ByteSlice;
 use bu_lines::{Ending, RegisterShape};
 use bu_screen::Key;
 
-/// How many lines a history keeps.
-const KEPT: usize = 200;
-
 #[derive(Default)]
 pub struct Prompt {
     line: Vec<u8>,
     cursor: usize,
     /// The lines of colons, and those of searches, the last one at the end.
-    histories: [Vec<Vec<u8>>; 2],
+    histories: [History; 2],
     /// Which line of a history shows, and what was typed.
     recalled: Option<(usize, Vec<u8>)>,
     wait: Option<Wait>,
     choice: Option<Choice>,
     /// The names that Ctrl-D wrote, with the lines above them.
     pub(crate) listing: Option<Vec<Vec<u8>>>,
+    /// Whether a row of names was under those.
+    pub(crate) raised: bool,
+}
+
+/// The lines that were typed after a sign, the last one at the end.
+#[derive(Default)]
+struct History {
+    lines: Vec<Vec<u8>>,
+    /// The number of each: how many there were ever up to it.
+    numbers: Vec<usize>,
+    made: usize,
+}
+
+/// A line of a list, with dots in its middle where it has no room.
+fn cut_line(line: &[u8], room: usize) -> Vec<u8> {
+    let line = with_carets(line);
+    match PLAIN.width(&line) > room && room > 3 {
+        true => cut_middle(&line, room, (room - 3) / 2),
+        false => line.into_owned(),
+    }
 }
 
 /// What the next key goes to.
@@ -47,6 +64,35 @@ struct Choice {
     selected: Option<usize>,
     /// The first one that the row of names shows.
     first: usize,
+    /// Whether there is a row of names.
+    row: bool,
+    /// How many of the parts of wildmode were for the keys so far.
+    parts: usize,
+}
+
+/// What a Tab does: a part of the option wildmode. Vim's reference manual, wildmode.
+#[derive(Clone, Copy, Default)]
+struct Part {
+    full: bool,
+    longest: bool,
+    list: bool,
+    /// The names show, and none is on the line.
+    unselected: bool,
+}
+
+/// What the Tab after some others does. The last part of wildmode is for all that follow.
+fn part(wildmode: &[u8], at: usize) -> (Part, bool) {
+    let mut parts = wildmode.split(|&b| b == b',');
+    let last = parts.clone().count() - 1;
+    let words = parts.nth(at.min(last)).unwrap_or_default();
+    let has = |wanted: &[u8]| words.split(|&b| b == b':').any(|word| word == wanted);
+    let part = Part {
+        full: has(b"full"),
+        longest: has(b"longest"),
+        list: has(b"list"),
+        unselected: has(b"noselect"),
+    };
+    (part, at > last)
 }
 
 impl Prompt {
@@ -76,15 +122,57 @@ impl Prompt {
     }
     /// The lines of a kind that were typed, the last one at the end.
     pub(crate) fn history(&self, kind: u8) -> &[Vec<u8>] {
-        &self.histories[usize::from(kind != b':')]
+        &self.histories[usize::from(kind != b':')].lines
     }
     /// Keep a line in the history of its kind.
     pub(crate) fn remember(&mut self, kind: u8, line: &[u8]) {
         let history = &mut self.histories[usize::from(kind != b':')];
-        history.retain(|old| old != line);
-        history.push(line.to_vec());
-        let over = history.len().saturating_sub(KEPT);
-        history.drain(..over);
+        if let Some(at) = history.lines.iter().position(|old| old == line) {
+            history.lines.remove(at);
+            history.numbers.remove(at);
+        }
+        history.made += 1;
+        history.lines.push(line.to_vec());
+        history.numbers.push(history.made);
+    }
+    /// Print the lines of a history from a number to another. One below 0 counts from the
+    /// end. Vim's reference manual, :history.
+    pub(crate) fn show_history(
+        &self,
+        searches: bool,
+        first: isize,
+        last: isize,
+        cols: usize,
+    ) -> Vec<u8> {
+        let history = &self.histories[usize::from(searches)];
+        let count = history.lines.len();
+        let number = |end: isize| match end {
+            0.. => end.unsigned_abs(),
+            _ => {
+                let at = count.checked_sub(end.unsigned_abs());
+                at.map_or(0, |at| history.numbers[at])
+            }
+        };
+        let range = number(first)..=number(last);
+        let name = if searches { "search" } else { "cmd" };
+        let mut out = format!("      #  {name} history\n").into_bytes();
+        for (at, (line, number)) in history.lines.iter().zip(&history.numbers).enumerate() {
+            if range.contains(number) {
+                let sign = if at + 1 == count { '>' } else { ' ' };
+                out.extend(format!("{sign}{number:>6}  ").bytes());
+                out.extend(cut_line(line, cols.saturating_sub(10)));
+                out.push(b'\n');
+            }
+        }
+        out
+    }
+    /// Keep as many lines in each history as the option history says.
+    pub(crate) fn forget(&mut self, most: usize) {
+        for history in &mut self.histories {
+            let over = history.lines.len().saturating_sub(most);
+            history.lines.drain(..over);
+            history.numbers.drain(..over);
+        }
     }
     /// Edit a line, from a column on.
     pub(crate) fn start(&mut self, line: Vec<u8>, col: usize) {
@@ -107,6 +195,7 @@ impl Prompt {
         self.wait = None;
         self.choice = None;
         self.listing = None;
+        self.raised = false;
         line
     }
     pub(crate) fn erase(&mut self, start: usize) {
@@ -123,7 +212,7 @@ impl Prompt {
         if kind == TEXT {
             return;
         }
-        let history = &self.histories[usize::from(kind != b':')];
+        let history = &self.histories[usize::from(kind != b':')].lines;
         let count = history.len();
         let (at, typed) = match self.recalled.take() {
             Some((at, typed)) => (at, typed),
@@ -199,6 +288,10 @@ impl Prompt {
         }
         true
     }
+    fn is_unselected(&self) -> bool {
+        let choice = self.choice.as_ref();
+        choice.is_some_and(|choice| choice.selected.is_none())
+    }
     fn select(&mut self, selected: Option<usize>) {
         let Some(choice) = &mut self.choice else {
             return;
@@ -225,7 +318,7 @@ impl Prompt {
     }
     /// The row of names that Tab goes through.
     pub(crate) fn names(&mut self, cols: usize) -> Option<Vec<u8>> {
-        let choice = self.choice.as_mut()?;
+        let choice = self.choice.as_mut().filter(|choice| choice.row)?;
         let wide = |at: usize| PLAIN.width(&choice.endings[at].name) + 2;
         // Two columns at the start are for a <, and one at the end is for a >.
         let last = |first: usize| {
@@ -326,11 +419,16 @@ impl Visual {
                 }
             };
         }
+        self.prompt.forget(self.editor.num("history"));
         let shift_tab = Key::Modified(Box::new(Key::Byte(b'\t')), 1);
-        if self.prompt.choice.is_some() {
-            let row = self.editor.flag("wildmenu");
+        let completes = kind == b':' && self.completes(&key);
+        if let Some(row) = self.prompt.choice.as_ref().map(|choice| choice.row) {
+            if completes {
+                self.next_part();
+                return None;
+            }
             let back = match key {
-                Key::Byte(b'\t' | 14) => Some(false),
+                Key::Byte(14) => Some(false),
                 Key::Byte(16) => Some(true),
                 Key::Right if row => Some(false),
                 Key::Left if row => Some(true),
@@ -352,7 +450,8 @@ impl Visual {
                     }
                     return None;
                 }
-                Key::Byte(5) => {
+                // Without a name on the line Ctrl-Y has nothing to take.
+                Key::Byte(b @ (5 | 25)) if b == 5 || self.prompt.is_unselected() => {
                     self.prompt.select(None);
                     self.prompt.choice = None;
                     return None;
@@ -362,6 +461,10 @@ impl Visual {
             if key == Key::Byte(25) {
                 return None;
             }
+        }
+        // Vim's reference manual, wildchar: in a macro it is a character.
+        if completes && self.complete_line(false) {
+            return None;
         }
         if !matches!(
             key,
@@ -380,12 +483,7 @@ impl Visual {
             Key::Byte(17 | 22) => self.prompt.wait = Some(Wait::Character(Quote::default())),
             Key::Byte(18) => self.prompt.wait = Some(Wait::Register),
             Key::Byte(11) => self.prompt.wait = Some(Wait::Pair(Pair::default())),
-            Key::Byte(b'\t') if kind == b':' => {
-                // Vim's reference manual, wildchar: in a macro it is a character.
-                if self.expansion > 0 || !self.complete_line(false) {
-                    self.prompt.insert(b"\t");
-                }
-            }
+
             ref key if *key == shift_tab && kind == b':' => {
                 self.complete_line(true);
             }
@@ -504,14 +602,81 @@ impl Visual {
             endings,
             selected: None,
             first: 0,
+            row: false,
+            parts: 0,
         });
-        if count > 0 {
-            self.prompt.step(back);
-        }
-        if count < 2 {
-            self.prompt.choice = None;
+        match count {
+            0 => self.prompt.choice = None,
+            1 => {
+                self.prompt.step(false);
+                self.prompt.choice = None;
+            }
+            _ if back => {
+                if part(self.editor.value("wildmode"), 0).0.list {
+                    self.list_endings();
+                }
+                self.prompt.step(true);
+                self.show_row();
+            }
+            _ => self.next_part(),
         }
         true
+    }
+
+    /// Whether a key asks for the names that the last word can have.
+    fn completes(&self, key: &Key) -> bool {
+        let mut bytes = Vec::new();
+        crate::typing::encode(key, &mut bytes);
+        let is = |option| bu_lines::is_key(self.editor.num(option), &bytes);
+        is("wildcharm") || self.expansion == 0 && is("wildchar")
+    }
+
+    /// Show the names in a row, if there is one.
+    fn show_row(&mut self) {
+        let row = self.editor.flag("wildmenu");
+        if let Some(choice) = &mut self.prompt.choice {
+            choice.row = row;
+        }
+    }
+
+    /// Do what the next part of wildmode says.
+    fn next_part(&mut self) {
+        let wildmode = self.editor.value("wildmode").to_vec();
+        let Some(choice) = &mut self.prompt.choice else {
+            return;
+        };
+        let at = choice.parts;
+        choice.parts += 1;
+        let (part, again) = self::part(&wildmode, at);
+        let row = choice.row;
+        if part.longest && !again {
+            let (start, text) = (choice.start, common(&choice.endings));
+            let longer = text.len() > choice.typed.len();
+            if longer {
+                self.prompt.erase(start);
+                self.prompt.insert(&text);
+            } else if at == 0 && !part.full && !part.list {
+                // Measured: where nothing is added, the key counts for the next part, if that
+                // shows something.
+                let next = self::part(&wildmode, 1);
+                if !next.1 && (next.0.list || next.0.full && self.editor.flag("wildmenu")) {
+                    return self.next_part();
+                }
+            }
+        }
+        if part.list && !again && !row {
+            self.list_endings();
+        }
+        if part.longest || part.unselected {
+            if part.full || part.unselected {
+                self.show_row();
+            }
+        } else if part.full {
+            self.prompt.step(false);
+            self.show_row();
+        } else if at == 0 && !part.list {
+            self.prompt.step(false);
+        }
     }
 
     /// Go through the names of the folder that has the one whose names are listed.
@@ -530,6 +695,30 @@ impl Visual {
         }
     }
 
+    /// List the names that keys go through.
+    fn list_endings(&mut self) {
+        if let Some(choice) = self.prompt.choice.take() {
+            self.list(&choice.endings);
+            self.prompt.choice = Some(choice);
+        }
+    }
+
+    /// Put names in columns above the line, and the line as it is above those.
+    fn list(&mut self, endings: &[Ending]) {
+        let (rows, cols) = self.screen;
+        let above = self.prompt.listing.take().or_else(|| self.covered.clone());
+        let mut above = above.unwrap_or_else(|| self.drawn.clone());
+        above.truncate(rows.saturating_sub(1));
+        let line = [b":", self.prompt.line()].concat();
+        let wide = PLAIN.width(&line).div_ceil(cols.max(1));
+        above.extend((0..wide).map(|row| one_row(&line, row * cols, cols)));
+        above.extend(columns(endings, cols.max(1)));
+        let over = (above.len() + 1).saturating_sub(rows);
+        above.drain(..over);
+        self.prompt.listing = Some(above);
+        self.prompt.raised = false;
+    }
+
     /// Ctrl-A puts all names on the line, Ctrl-L what they have in common, and Ctrl-D lists
     /// them.
     fn put_endings(&mut self, how: u8) {
@@ -544,20 +733,7 @@ impl Visual {
                 .collect::<Vec<_>>()
                 .join(&b' '),
             12 => common(&endings),
-            _ => {
-                let (rows, cols) = self.screen;
-                let above = self.prompt.listing.take().or_else(|| self.covered.clone());
-                let mut above = above.unwrap_or_else(|| self.drawn.clone());
-                above.truncate(rows.saturating_sub(1));
-                let line = [b":", self.prompt.line()].concat();
-                let wide = PLAIN.width(&line).div_ceil(cols.max(1));
-                above.extend((0..wide).map(|row| one_row(&line, row * cols, cols)));
-                above.extend(columns(&endings, cols.max(1)));
-                let over = (above.len() + 1).saturating_sub(rows);
-                above.drain(..over);
-                self.prompt.listing = Some(above);
-                return;
-            }
+            _ => return self.list(&endings),
         };
         if how == 1 || text.len() > self.prompt.cursor - start {
             self.prompt.erase(start);

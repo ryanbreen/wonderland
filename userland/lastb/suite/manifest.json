@@ -50,6 +50,7 @@
     },
     {"id": "since", "argv": ["-f", "week", "-s", "2024-01-12"], "source": "gnu", "fixture": "week"},
     {"id": "present", "argv": ["-f", "week", "-p", "2024-01-10 09:00"], "source": "gnu", "fixture": "week"},
-    {"id": "no-times", "argv": ["-f", "week", "--time-format", "notime"], "source": "gnu", "fixture": "week"}
+    {"id": "no-times", "argv": ["-f", "week", "--time-format", "notime"], "source": "gnu", "fixture": "week"},
+    {"id": "cut", "argv": ["-f", "cut"], "source": "manual", "fixture": "cut"}
   ]
 }

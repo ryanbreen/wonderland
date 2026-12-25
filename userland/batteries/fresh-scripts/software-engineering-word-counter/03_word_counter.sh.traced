@@ -1,0 +1,130 @@
+#!/bin/bash
+. /usr/local/lib/real-world/trace.sh
+
+# 03_word_counter.sh - Word counting and statistics script for beginners
+# This script analyzes word frequency and statistics in Alice in Wonderland
+# Learn: text processing, sorting, arrays, and mathematical operations
+
+hop 7.1 echo "=== Alice in Wonderland Word Counter ==="
+hop 8.1 echo "This script analyzes word frequency and creates statistics"
+hop 9.1 echo
+
+# Input file
+INPUT_FILE="alice_wonderland.txt"
+
+# Check if input file exists
+if [ ! -f "$INPUT_FILE" ]; then
+    hop 16.1 echo "Error: $INPUT_FILE not found!"
+    hop 17.1 echo "Please run 01_fetch_text.sh first to download the book."
+    exit 1
+fi
+
+hop 21.1 echo "Analyzing word statistics for $INPUT_FILE..."
+hop 22.1 echo
+
+# Basic statistics
+total_lines=$(hop 25.1 wc -l < "$INPUT_FILE")
+see 25 total_lines
+total_words=$(hop 26.1 wc -w < "$INPUT_FILE")
+see 26 total_words
+total_chars=$(hop 27.1 wc -c < "$INPUT_FILE")
+see 27 total_chars
+
+hop 29.1 echo "Basic Statistics:"
+hop 30.1 echo "  Total lines: $total_lines"
+hop 31.1 echo "  Total words: $total_words"
+hop 32.1 echo "  Total characters: $total_chars"
+hop 33.1 echo "  Average words per line: $((total_words / total_lines))"
+hop 34.1 echo
+
+# Create word frequency list
+hop 37.1 echo "Creating word frequency analysis..."
+temp_words="temp_words.txt"
+
+# Extract all words, convert to lowercase, remove punctuation, sort and count
+hop 41.1 cat "$INPUT_FILE" | \
+    stage 42.1 tr '[:upper:]' '[:lower:]' | \
+    stage 43.1 tr -d '[:punct:]' | \
+    stage 44.1 tr ' ' '\n' | \
+    stage 45.1 grep -v '^$' | \
+    stage 46.1 sort | \
+    stage 47.1 uniq -c | \
+    stage 48.1 sort -nr > "$temp_words"
+see 48 -- "$temp_words"
+
+# Get total unique words
+unique_words=$(hop 51.1 wc -l < "$temp_words")
+see 51 unique_words
+
+hop 53.1 echo "Word Analysis Results:"
+hop 54.1 echo "  Unique words: $unique_words"
+hop 55.1 echo
+
+hop 57.1 echo "Top 20 Most Frequent Words:"
+hop 58.1 echo "  Rank | Count | Word"
+hop 59.1 echo "  -----|-------|----------"
+
+# Display top 20 words with ranking
+hop 62.1 head -n 20 "$temp_words" | stage 62.2 nl -w 4 -s ' | ' | while read -r line; do
+    see 62 line
+    hop 63.1 echo "  $line"
+done
+see 64
+
+hop 66.1 echo
+
+# Find specific character mentions
+hop 69.1 echo "Character Mentions:"
+characters=("Alice" "Rabbit" "Queen" "King" "Hatter" "Duchess" "Caterpillar" "Cheshire")
+
+for character in "${characters[@]}"; do
+    see 72 character
+    # Count mentions (case insensitive)
+    count=$(hop 74.1 grep -io "$character" "$INPUT_FILE" | stage 74.2 wc -l)
+    see 74 count
+    hop 75.1 printf "  %-12s: %3d mentions\n" "$character" "$count"
+done
+
+hop 78.1 echo
+
+# Long words analysis
+hop 81.1 echo "Word Length Analysis:"
+hop 82.1 echo "  Longest words (8+ characters):"
+
+# Find words with 8 or more characters
+hop 85.1 cat "$temp_words" | while read -r count word; do
+    if [ ${#word} -ge 8 ]; then
+        hop 87.1 printf "    %-15s (%d letters, used %d times)\n" "$word" "${#word}" "$count"
+    fi
+done | stage 89.1 head -n 10
+see 89
+
+hop 91.1 echo
+
+# Chapter-specific analysis (if chapters directory exists)
+if [ -d "chapters" ]; then
+    hop 95.1 echo "Chapter Word Counts:"
+    for chapter_file in chapters/chapter_*.txt; do
+        see 96 chapter_file
+        if [ -f "$chapter_file" ]; then
+            chapter_name=$(hop 98.1 basename "$chapter_file" .txt)
+            see 98 chapter_name
+            word_count=$(hop 99.1 wc -w < "$chapter_file")
+            see 99 word_count
+            hop 100.1 printf "  %-12s: %4d words\n" "$chapter_name" "$word_count"
+        fi
+    done
+fi
+
+# Clean up temporary file
+hop 106.1 rm -f "$temp_words"
+see 106 -- "$temp_words"
+
+hop 108.1 echo
+hop 109.1 echo "Tips for further analysis:"
+echo "  - Use 'grep -i alice $INPUT_FILE' to find all Alice mentions"
+echo "  - Use 'grep -o \"[A-Z][a-z]*\" $INPUT_FILE | sort | uniq' to find proper nouns"
+echo "  - Try 'head -n 100 $INPUT_FILE' to read the beginning of the story"
+
+hop 114.1 echo
+hop 115.1 echo "Word analysis complete!"

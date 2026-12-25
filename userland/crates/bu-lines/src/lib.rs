@@ -10,8 +10,10 @@ pub mod classes;
 mod columns;
 pub mod command_line;
 mod commands;
+mod confirm;
 mod digraphs;
 pub mod display;
+mod encoding;
 mod endings;
 mod extended;
 mod file;
@@ -27,9 +29,10 @@ mod openers;
 pub mod pattern;
 mod recovery;
 mod replace;
-mod settings;
+pub mod settings;
 mod sources;
 mod startup;
+pub mod status;
 mod substitute;
 mod tabs;
 mod tags;
@@ -42,16 +45,18 @@ use bu_sys::signal::{SIGHUP, SIGINT, SIGTERM};
 pub use buffer::{Buffer, RegisterShape};
 pub use buffers::{Jump, Trail};
 pub use columns::Columns;
-pub use commands::{global_command, is_substitution, takes_text, Keys};
+pub use commands::{global_command, is_substitution, takes_text};
 pub use endings::Ending;
-pub use interrupt::{begin_work, end_work, interrupted};
+pub use interrupt::{begin_work, end_work, interrupted, rest};
 pub use maps::{
     shown as shown_keys, Mapping, Side, Size, TabCommand, Typist, WindowCommand, SPECIAL,
 };
-pub use openers::Opener;
+pub use names::absolute;
+pub use openers::{Answer, Asks, Opener, REFUSED};
 pub use pattern::Pattern;
-pub use settings::{lengths, ListChars, Local};
-pub use sources::{in_name, names_in, Reader};
+pub use settings::{is_key, lengths, ListChars, Local};
+use sources::names_in;
+pub use sources::{in_name, Reader};
 use std::{
     borrow::Cow,
     collections::{BTreeMap, HashSet, VecDeque},
@@ -110,6 +115,8 @@ pub fn without_controls(text: &[u8]) -> Vec<u8> {
 pub struct Options {
     /// The startup file to use, or NONE.
     pub startup: Option<std::ffi::OsString>,
+    /// That file can have what Vim has and vi has not, from its first line on.
+    pub usual: bool,
     /// The command's release, for the ex version command.
     pub version: &'static str,
     pub ex: bool,
@@ -193,6 +200,15 @@ pub struct Editor {
     asked_more: usize,
     /// Whether the last command printed a table, which comes under its command.
     pub table: bool,
+    /// Whether the last command ran one that says nothing.
+    pub hushed: bool,
+    /// Whether the command that runs is one of :confirm.
+    confirming: bool,
+    /// Whether it asked for the screen to be drawn.
+    pub redrawn: bool,
+    /// Whether :retab gave the lines other blanks, so that the cursor's column holds
+    /// another character.
+    pub refitted: bool,
     arguments: Vec<Vec<u8>>,
     /// Which of them the window has.
     pub index: usize,
@@ -211,6 +227,9 @@ pub struct Editor {
     pub jumped: bool,
     /// Whether the startup files are read now.
     starting: bool,
+    /// Whether the files and the commands of the command line are not done yet. Measured:
+    /// their names count from the folder where the program started, whatever autochdir says.
+    pub opening: bool,
     /// Vim's option compatible, which -s and -u leave on: a sourced line that starts with a
     /// backslash is a line of its own, and :w >> gives a text without a name one.
     compatible: bool,
@@ -229,8 +248,8 @@ pub struct Editor {
     read_only: Option<u64>,
     /// Whether the text can replace the file of its name.
     disk: files::Disk,
-    /// The format that a command names for the file that it reads or writes.
-    forced: Option<format::Format>,
+    /// What a command says about the form of the file that it reads or writes.
+    forced: format::Forced,
     last_pattern: Vec<u8>,
     /// The last pattern in the form that searches, with what it was made from.
     compiled: Option<(Made, Rc<Pattern>)>,
@@ -243,6 +262,11 @@ pub struct Editor {
     /// one that waits for an answer.
     pub ask: bool,
     asking: Option<replace::Asking>,
+    /// Who asks about a file that another editor has open, how many times that happened, and
+    /// whether the last answer ends all that runs.
+    pub asker: Option<Rc<dyn openers::Asks>>,
+    pub asked: usize,
+    pub aborted: bool,
     /// What comes after a substitution that asks, and runs when it has its answers.
     later: VecDeque<commands::Later>,
     /// How many matches a command has substituted, and on how many lines.
@@ -255,6 +279,8 @@ pub struct Editor {
     pub last_insertion: Vec<u8>,
     /// What the last error was about, and what the command had to say before it failed.
     detail: Vec<u8>,
+    /// The letter that an option does not take.
+    letter: Option<u8>,
     ahead: String,
     /// What the last command did, when it did it to more lines than the option report says.
     note: String,
@@ -453,6 +479,10 @@ impl Editor {
     fn diagnose(&mut self, error: &'static str, out: &mut dyn Write) -> Result<()> {
         self.failed = true;
         self.last_error = Some(error);
+        if error == REFUSED {
+            // The user knows.
+            return Ok(());
+        }
         if !self.options.ex {
             writeln!(out, "?").map_err(|_| WRITE)?;
             if self.options.verbose {
@@ -492,16 +522,11 @@ impl Editor {
     ) -> Result<()> {
         self.grouped(|editor| editor.execute(line, input, out))
     }
-    /// Run what is left of a command line that has its answers, up to keys, which the screen
-    /// types.
+    /// Run what is left of a command line that has its answers.
     pub fn go_on(&mut self, out: &mut dyn Write) -> Result<()> {
         let mut steps = std::mem::take(&mut self.later);
         self.grouped(|editor| {
             while let Some(step) = steps.pop_front() {
-                if matches!(step, commands::Later::Keys(_)) {
-                    steps.push_front(step);
-                    break;
-                }
                 editor.step(step, out)?;
                 if editor.quit || editor.waits() {
                     break;
@@ -621,10 +646,14 @@ impl Editor {
         if interrupted() {
             return Err("Interrupted");
         }
-        Ok(())
+        match self.aborted {
+            true => Err(REFUSED),
+            false => Ok(()),
+        }
     }
     pub fn run(&mut self, input: &mut dyn BufRead, out: &mut dyn Write) -> Result<()> {
         while !self.quit && !self.visual {
+            self.aborted = false;
             self.checkpoint()?;
             if self.prompt {
                 out.write_all(self.options.prompt.as_deref().unwrap_or(b"*"))
@@ -656,6 +685,7 @@ impl Editor {
             };
             self.warn_read_only();
             if let Err(err) = result {
+                self.aborted = false;
                 self.checkpoint()?;
                 self.diagnose(err, out)?;
                 // A script in a file stops at its first error even under -l,
@@ -803,7 +833,7 @@ impl Editor {
                 // that cannot be opened does not count against the exit status.
                 self.last_error = Some(err);
                 if [UNOPENED, UNREADABLE].contains(&err) {
-                    self.load(name, b"", format::Format::Unix);
+                    self.load(name, b"", format::Form::default());
                     self.disk = files::Disk::unreadable(name);
                 }
                 if err == UNREADABLE {
@@ -838,7 +868,7 @@ impl Editor {
         let mut initial = initial.iter().map(|text| &text[..]);
         let mut rest = initial.next();
         while let Some(text) = &mut rest {
-            if self.quit || interrupted() {
+            if self.quit || self.aborted || interrupted() {
                 break;
             }
             let result = match command_line(text) {
@@ -855,7 +885,7 @@ impl Editor {
                 }
             };
             if let Err(err) = result {
-                if interrupted() {
+                if self.aborted || interrupted() {
                     break;
                 }
                 if self.diagnose(err, &mut out).is_err() {
@@ -869,6 +899,7 @@ impl Editor {
                 }
             }
         }
+        self.opened();
         if self.options.ex && !self.options.script && !self.quit && !self.visual {
             let _ = writeln!(
                 out,

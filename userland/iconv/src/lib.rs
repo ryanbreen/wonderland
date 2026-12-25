@@ -1,12 +1,13 @@
 #![forbid(unsafe_code)]
 use bu_locale::charset::{self, Charset, Decoder, Encoder, Error};
 use bu_opt::{Arg, Spec};
+use bu_sys::{Signal, SignalSet};
 pub use locale::translit::transliterate;
 use locale::translit::Translit;
 use std::{
     ffi::{OsStr, OsString},
     fs::File,
-    io::{self, Read, Write},
+    io::{self, BufRead, Read, Write},
     os::{
         fd::AsFd,
         unix::{ffi::OsStrExt, fs::MetadataExt},
@@ -241,10 +242,25 @@ fn illegal(pos: u64) -> io::Error {
     io::Error::other(format!("illegal input sequence at position {pos}"))
 }
 
-/// The output, and whether it is one of the inputs too, which are to be read to
-/// their end before it changes. An input that cannot be read ends this before
-/// the output changes, as in the original.
-fn output(path: &OsStr, inputs: &[&OsStr]) -> io::Result<(File, bool)> {
+/// An input, and the file where it is open already.
+type Input<'a> = (&'a OsStr, Option<Box<dyn BufRead>>);
+
+/// The most inputs that are open at a time.
+const OPEN: usize = 64;
+
+/// The descriptors to leave free beside them: for a scratch file, the bytes of its name, and
+/// an input that is opened in its turn.
+const SPARE: usize = 3;
+
+/// The limit of the process, or that of the system (ENFILE).
+fn is_crowded(e: &io::Error) -> bool {
+    matches!(e.raw_os_error(), Some(bu_sys::errno::EMFILE | 23))
+}
+
+/// The output, and whether the whole result has to be there before it changes, because it
+/// is one of the inputs too, or because one of them could still turn out not to open. An
+/// input that cannot be opened ends this before the output changes, as in the original.
+fn output(path: &OsStr, inputs: &mut [Input]) -> io::Result<(File, bool)> {
     // Check the opened file before truncating it. A redirected stdin can
     // refer to the same inode even when no input path was supplied.
     let file = File::options()
@@ -253,25 +269,52 @@ fn output(path: &OsStr, inputs: &[&OsStr]) -> io::Result<(File, bool)> {
         .truncate(false)
         .open(path)
         .map_err(|e| bu_diag::labeled("cannot open output file", e))?;
-    for name in inputs.iter().filter(|name| **name != "-") {
-        const READ: u32 = 4;
-        bu_sys::check_access(name.as_bytes(), READ).map_err(|e| no_input(name, e))?;
-    }
     let dest = file.metadata()?;
-    if dest.is_file() {
-        for name in inputs {
-            let src = if *name == "-" {
-                File::from(io::stdin().as_fd().try_clone_to_owned()?).metadata()
-            } else {
-                std::fs::metadata(name)
-            };
-            if src.is_ok_and(|src| src.dev() == dest.dev() && src.ino() == dest.ino()) {
-                return Ok((file, true));
-            }
+    let holds = dest.is_file() && dest.len() > 0;
+    let mut wait = false;
+    let mut spare = Vec::new();
+    // This takes a descriptor for a moment, so it comes before the inputs take theirs.
+    let stdin = match inputs.iter().any(|(name, _)| *name == "-") {
+        true => {
+            let file = File::from(io::stdin().as_fd().try_clone_to_owned()?);
+            file.metadata().ok()
         }
+        false => None,
+    };
+    for (at, (name, opened)) in inputs.iter_mut().enumerate() {
+        if at == 1 {
+            spare.extend((0..SPARE).map_while(|_| file.try_clone().ok()));
+        }
+        let source = if *name == "-" {
+            stdin.clone()
+        } else {
+            const READ: u32 = 4;
+            let source = std::fs::metadata(&*name);
+            let source = source.and_then(|source| {
+                // A program can fill one pipe before it opens the next, so only the first
+                // of them is opened before the ones ahead of it are read.
+                if at == 0 || at < OPEN && source.is_file() {
+                    *opened = match bu_io::input(&*name) {
+                        Err(e) if at > 0 && is_crowded(&e) => None,
+                        input => Some(input?),
+                    };
+                }
+                if opened.is_none() {
+                    bu_sys::check_access(name.as_bytes(), READ)?;
+                    wait |= holds;
+                }
+                Ok(source)
+            });
+            Some(source.map_err(|e| no_input(name, e))?)
+        };
+        if dest.is_file() {
+            wait |= source.is_some_and(|now| now.dev() == dest.dev() && now.ino() == dest.ino());
+        }
+    }
+    if holds && !wait {
         file.set_len(0)?;
     }
-    Ok((file, false))
+    Ok((file, wait))
 }
 
 fn no_input(name: &OsStr, error: io::Error) -> io::Error {
@@ -290,18 +333,26 @@ fn aside(run: impl FnOnce(&mut dyn Write) -> io::Result<()>) -> io::Result<bu_sy
     Ok(scratch)
 }
 
-/// Put the whole result in the place of what the file held. When that fails, as
-/// on a full disk, the file holds neither, so the result is kept.
+/// Put the whole result in the place of what the file held. Until that is done, the file
+/// holds neither, so a signal that ends the program waits, and the result is kept when it
+/// fails, as on a full disk.
 fn replace(mut file: File, result: bu_sys::ScratchFile) -> io::Result<()> {
     let mut text = File::open(result.path())?;
+    let mut held = SignalSet::default();
+    for signal in [Signal::HUP, Signal::INT, Signal::QUIT, Signal::TERM] {
+        held.insert(signal);
+    }
+    let usual = held.block()?;
     let done = io::copy(&mut text, &mut file).and_then(|length| file.set_len(length));
-    done.or_else(|e| {
+    let placed = done.or_else(|e| {
         let name = result.path().to_owned();
         result.keep()?;
         let name = bu_diag::option_value(name.as_os_str());
         bu_sys::eprintln!("iconv: the whole result is in {name}");
         Err(bu_diag::labeled(WRITING, e))
-    })
+    });
+    usual.restore()?;
+    placed
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
@@ -371,17 +422,19 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     if p.operands.is_empty() {
         p.operands.push(OsStr::new("-"));
     }
-    let mut failed = false;
-    let mut run = |out: &mut dyn Write| -> io::Result<()> {
-        for path in &p.operands {
+    let mut inputs: Vec<Input> = p.operands.iter().map(|&name| (name, None)).collect();
+    let target = val("output").map(|path| output(path, &mut inputs));
+    let (mut failed, mut unread) = (false, false);
+    let run = |out: &mut dyn Write| -> io::Result<()> {
+        for (path, opened) in inputs {
             if has("verbose") {
                 let _ = io::stderr().write_all(&[path.as_bytes(), b":\n"].concat());
             }
-            let input = match bu_io::input(path) {
+            let input = match opened.map_or_else(|| bu_io::input(path), Ok) {
                 Ok(input) => bu_diag::Labeled::new("error while reading the input", input),
                 Err(e) => {
                     diag.error(no_input(path, e), 1);
-                    failed = true;
+                    (failed, unread) = (true, true);
                     continue;
                 }
             };
@@ -404,14 +457,14 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         }
         finish(&mut cv.to, out)
     };
-    let result = match val("output") {
-        Some(path) => match output(path, &p.operands) {
+    let result = match target {
+        Some(target) => match target {
             Ok((file, false)) => {
                 bu_io::buffered(bu_diag::Labeled::new(WRITING, file), |out| run(out))
             }
             Ok((file, true)) => match aside(|out| run(out)) {
                 // An error leaves the file as it was, unless -c asks to go on.
-                Ok(_) if failed && !cv.discard => Ok(()),
+                Ok(_) if unread || failed && !cv.discard => Ok(()),
                 result => result.and_then(|result| replace(file, result)),
             },
             Err(e) => return diag.error(e, 1),

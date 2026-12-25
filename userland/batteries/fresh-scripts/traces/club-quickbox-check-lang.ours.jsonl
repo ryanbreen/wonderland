@@ -1,0 +1,301 @@
+{"line":125,"hop":1,"pass":1,"at":0.0,"ms":0.32,"command":"dirname bin/check-lang.sh","status":"0","out":[4,"47de97e16916","bin\n"],"alone":{"ms":0.415}}
+{"line":126,"hop":0,"pass":1,"at":1.57,"status":"0","$root":"bin/.."}
+{"line":34,"hop":1,"pass":1,"at":3.03,"ms":0.46,"command":"mktemp -d","status":"0","out":[17,"1e0eab01c190","/tmp/{temporary}\n"],"alone":{"ms":0.403}}
+{"line":35,"hop":0,"pass":1,"at":4.85,"status":"0","$root":"bin/..","$lang":"bin/../lang","$t":"/tmp/{temporary}","$rc":"0","/tmp/{temporary}":[10,"2ebea98ca54e","(a folder)"]}
+{"line":45,"hop":1,"pass":1,"at":8.12,"ms":2.29,"command":"grep -oE '(cqb_[a-z][A-Za-z0-9_]*|qb[A-Z][A-Za-z0-9_]*)'","status":"0","in":[2635,"d8a8dc0dbc5e",".qbAppearance\n.qbAppearance\n.qbVariantAu"],"out":[2485,"af213bd151bc","qbAppearance\nqbAppearance\nqbVariantAuto\n"],"alone":{"ms":0.607}}
+{"line":43,"hop":1,"pass":1,"at":8.28,"ms":1.55,"command":"grep -hoE '(^|[^A-Za-z0-9_])(cqb_[a-z][A-Za-z0-9_]*|qb[A-Z][A-Za-z0-9_]*)' bin/../init.js bin/../js/select.js bin/../js/","status":"0","out":[2635,"d8a8dc0dbc5e",".qbAppearance\n.qbAppearance\n.qbVariantAu"],"alone":{"ms":1.068}}
+{"line":46,"hop":1,"pass":1,"at":9.68,"ms":1.69,"command":"LC_ALL=C sort -u","status":"0","in":[2485,"af213bd151bc","qbAppearance\nqbAppearance\nqbVariantAuto\n"],"out":[1547,"ca05933c4db3","cqb_acct_autologin\ncqb_acct_login\ncqb_ac"],"alone":{"ms":0.491}}
+{"line":46,"hop":0,"pass":1,"at":12.89,"status":"0","/tmp/{temporary}/used":[1547,"ca05933c4db3","cqb_acct_autologin\ncqb_acct_login\ncqb_ac"]}
+{"line":27,"hop":2,"pass":1,"at":16.41,"ms":2.88,"command":"LC_ALL=C sort -u","status":"0","in":[4026,"e25202a6bcf4","qbAppearance\nqbVariantAuto\nqbVariantSpec"],"out":[4026,"a6b85a66750f","cqb_acct_autologin\ncqb_acct_login\ncqb_ac"],"alone":{"ms":0.635}}
+{"line":26,"hop":1,"pass":1,"at":16.43,"ms":1.5,"command":"grep -oE 'theUILang\\.[A-Za-z_][A-Za-z0-9_]*' bin/../lang/en.js","status":"0","out":[6426,"bc75db97ca76","theUILang.qbAppearance\ntheUILang.qbVaria"],"alone":{"ms":0.546}}
+{"line":27,"hop":1,"pass":1,"at":17.06,"ms":1.46,"command":"sed 's/^theUILang\\.//'","status":"0","in":[6426,"bc75db97ca76","theUILang.qbAppearance\ntheUILang.qbVaria"],"out":[4026,"e25202a6bcf4","qbAppearance\nqbVariantAuto\nqbVariantSpec"],"alone":{"ms":0.514}}
+{"line":48,"hop":0,"pass":1,"at":20.55,"status":"0","/tmp/{temporary}/en":[4026,"a6b85a66750f","cqb_acct_autologin\ncqb_acct_login\ncqb_ac"]}
+{"line":51,"hop":1,"pass":1,"at":22.21,"ms":0.41,"command":"comm -23 '/tmp/{temporary}/used' '/tmp/{temporary}/en'","status":"0","alone":{"ms":0.495}}
+{"line":51,"hop":0,"pass":1,"at":23.62,"status":"0","/tmp/{temporary}/missing":[0,"e3b0c44298fc",""]}
+{"line":56,"hop":0,"pass":1,"at":24.75,"status":"0","$rc":"0"}
+{"line":59,"hop":0,"pass":1,"at":25.71,"status":"0","$f":"bin/../lang/da.js"}
+{"line":26,"hop":1,"pass":2,"at":27.68,"ms":1.63,"command":"grep -oE 'theUILang\\.[A-Za-z_][A-Za-z0-9_]*' bin/../lang/da.js","status":"0","out":[6426,"bc75db97ca76","theUILang.qbAppearance\ntheUILang.qbVaria"],"alone":{"ms":0.613}}
+{"line":27,"hop":2,"pass":2,"at":29.17,"ms":1.6,"command":"LC_ALL=C sort -u","status":"0","in":[4026,"e25202a6bcf4","qbAppearance\nqbVariantAuto\nqbVariantSpec"],"out":[4026,"a6b85a66750f","cqb_acct_autologin\ncqb_acct_login\ncqb_ac"],"alone":{"ms":0.567}}
+{"line":27,"hop":1,"pass":2,"at":29.17,"ms":0.69,"command":"sed 's/^theUILang\\.//'","status":"0","in":[6426,"bc75db97ca76","theUILang.qbAppearance\ntheUILang.qbVaria"],"out":[4026,"e25202a6bcf4","qbAppearance\nqbVariantAuto\nqbVariantSpec"],"alone":{"ms":0.482}}
+{"line":62,"hop":0,"pass":1,"at":32.27,"status":"0","/tmp/{temporary}/tr":[4026,"a6b85a66750f","cqb_acct_autologin\ncqb_acct_login\ncqb_ac"]}
+{"line":63,"hop":1,"pass":1,"at":34.28,"ms":0.49,"command":"comm -13 '/tmp/{temporary}/en' '/tmp/{temporary}/tr'","status":"0","alone":{"ms":0.452}}
+{"line":63,"hop":0,"pass":1,"at":35.77,"status":"0","/tmp/{temporary}/extra":[0,"e3b0c44298fc",""]}
+{"line":64,"hop":1,"pass":1,"at":37.83,"ms":0.35,"command":"comm -23 '/tmp/{temporary}/en' '/tmp/{temporary}/tr'","status":"0","alone":{"ms":0.385}}
+{"line":64,"hop":0,"pass":1,"at":39.36,"status":"0","/tmp/{temporary}/absent":[0,"e3b0c44298fc",""]}
+{"line":65,"hop":1,"pass":1,"at":41.57,"ms":0.3,"command":"basename bin/../lang/da.js","status":"0","out":[6,"f585a3996dba","da.js\n"],"alone":{"ms":0.36}}
+{"line":65,"hop":0,"pass":1,"at":43.02,"status":"0","$name":"da.js"}
+{"line":77,"hop":0,"pass":1,"at":43.79,"status":"0","$rc":"0"}
+{"line":59,"hop":0,"pass":2,"at":44.58,"status":"0","$f":"bin/../lang/de.js"}
+{"line":26,"hop":1,"pass":3,"at":46.45,"ms":1.4,"command":"grep -oE 'theUILang\\.[A-Za-z_][A-Za-z0-9_]*' bin/../lang/de.js","status":"0","out":[6426,"bc75db97ca76","theUILang.qbAppearance\ntheUILang.qbVaria"],"alone":{"ms":0.581}}
+{"line":27,"hop":1,"pass":3,"at":47.34,"ms":1.92,"command":"sed 's/^theUILang\\.//'","status":"0","in":[6426,"bc75db97ca76","theUILang.qbAppearance\ntheUILang.qbVaria"],"out":[4026,"e25202a6bcf4","qbAppearance\nqbVariantAuto\nqbVariantSpec"],"alone":{"ms":0.441}}
+{"line":27,"hop":2,"pass":3,"at":49.05,"ms":1.17,"command":"LC_ALL=C sort -u","status":"0","in":[4026,"e25202a6bcf4","qbAppearance\nqbVariantAuto\nqbVariantSpec"],"out":[4026,"a6b85a66750f","cqb_acct_autologin\ncqb_acct_login\ncqb_ac"],"alone":{"ms":0.597}}
+{"line":62,"hop":0,"pass":2,"at":51.66,"status":"0","/tmp/{temporary}/tr":[4026,"a6b85a66750f","cqb_acct_autologin\ncqb_acct_login\ncqb_ac"]}
+{"line":63,"hop":1,"pass":2,"at":53.34,"ms":0.37,"command":"comm -13 '/tmp/{temporary}/en' '/tmp/{temporary}/tr'","status":"0","alone":{"ms":0.408}}
+{"line":63,"hop":0,"pass":2,"at":54.61,"status":"0","/tmp/{temporary}/extra":[0,"e3b0c44298fc",""]}
+{"line":64,"hop":1,"pass":2,"at":56.58,"ms":0.38,"command":"comm -23 '/tmp/{temporary}/en' '/tmp/{temporary}/tr'","status":"0","alone":{"ms":0.421}}
+{"line":64,"hop":0,"pass":2,"at":58.03,"status":"0","/tmp/{temporary}/absent":[0,"e3b0c44298fc",""]}
+{"line":65,"hop":1,"pass":2,"at":59.95,"ms":0.29,"command":"basename bin/../lang/de.js","status":"0","out":[6,"9c5e0686daea","de.js\n"],"alone":{"ms":0.344}}
+{"line":65,"hop":0,"pass":2,"at":61.32,"status":"0","$name":"de.js"}
+{"line":77,"hop":0,"pass":2,"at":62.2,"status":"0","$rc":"0"}
+{"line":59,"hop":0,"pass":3,"at":63.11,"status":"0","$f":"bin/../lang/en.js"}
+{"line":59,"hop":0,"pass":4,"at":63.97,"status":"0","$f":"bin/../lang/es.js"}
+{"line":26,"hop":1,"pass":4,"at":65.83,"ms":1.07,"command":"grep -oE 'theUILang\\.[A-Za-z_][A-Za-z0-9_]*' bin/../lang/es.js","status":"0","out":[6426,"bc75db97ca76","theUILang.qbAppearance\ntheUILang.qbVaria"],"alone":{"ms":0.667}}
+{"line":27,"hop":1,"pass":4,"at":67.48,"ms":0.55,"command":"sed 's/^theUILang\\.//'","status":"0","in":[6426,"bc75db97ca76","theUILang.qbAppearance\ntheUILang.qbVaria"],"out":[4026,"e25202a6bcf4","qbAppearance\nqbVariantAuto\nqbVariantSpec"],"alone":{"ms":0.51}}
+{"line":27,"hop":2,"pass":4,"at":68.51,"ms":0.52,"command":"LC_ALL=C sort -u","status":"0","in":[4026,"e25202a6bcf4","qbAppearance\nqbVariantAuto\nqbVariantSpec"],"out":[4026,"a6b85a66750f","cqb_acct_autologin\ncqb_acct_login\ncqb_ac"],"alone":{"ms":0.583}}
+{"line":62,"hop":0,"pass":3,"at":70.39,"status":"0","/tmp/{temporary}/tr":[4026,"a6b85a66750f","cqb_acct_autologin\ncqb_acct_login\ncqb_ac"]}
+{"line":63,"hop":1,"pass":3,"at":71.96,"ms":0.5,"command":"comm -13 '/tmp/{temporary}/en' '/tmp/{temporary}/tr'","status":"0","alone":{"ms":0.381}}
+{"line":63,"hop":0,"pass":3,"at":73.41,"status":"0","/tmp/{temporary}/extra":[0,"e3b0c44298fc",""]}
+{"line":64,"hop":1,"pass":3,"at":74.93,"ms":0.34,"command":"comm -23 '/tmp/{temporary}/en' '/tmp/{temporary}/tr'","status":"0","alone":{"ms":0.415}}
+{"line":64,"hop":0,"pass":3,"at":76.42,"status":"0","/tmp/{temporary}/absent":[0,"e3b0c44298fc",""]}
+{"line":65,"hop":1,"pass":3,"at":78.24,"ms":0.37,"command":"basename bin/../lang/es.js","status":"0","out":[6,"dbc278f16eef","es.js\n"],"alone":{"ms":0.37}}
+{"line":65,"hop":0,"pass":3,"at":79.69,"status":"0","$name":"es.js"}
+{"line":77,"hop":0,"pass":3,"at":80.65,"status":"0","$rc":"0"}
+{"line":59,"hop":0,"pass":5,"at":81.74,"status":"0","$f":"bin/../lang/fr.js"}
+{"line":26,"hop":1,"pass":5,"at":84.61,"ms":0.92,"command":"grep -oE 'theUILang\\.[A-Za-z_][A-Za-z0-9_]*' bin/../lang/fr.js","status":"0","out":[6426,"bc75db97ca76","theUILang.qbAppearance\ntheUILang.qbVaria"],"alone":{"ms":0.641}}
+{"line":27,"hop":1,"pass":5,"at":84.68,"ms":1.81,"command":"sed 's/^theUILang\\.//'","status":"0","in":[6426,"bc75db97ca76","theUILang.qbAppearance\ntheUILang.qbVaria"],"out":[4026,"e25202a6bcf4","qbAppearance\nqbVariantAuto\nqbVariantSpec"],"alone":{"ms":0.468}}
+{"line":27,"hop":2,"pass":5,"at":85.59,"ms":1.7,"command":"LC_ALL=C sort -u","status":"0","in":[4026,"e25202a6bcf4","qbAppearance\nqbVariantAuto\nqbVariantSpec"],"out":[4026,"a6b85a66750f","cqb_acct_autologin\ncqb_acct_login\ncqb_ac"],"alone":{"ms":0.557}}
+{"line":62,"hop":0,"pass":4,"at":88.68,"status":"0","/tmp/{temporary}/tr":[4026,"a6b85a66750f","cqb_acct_autologin\ncqb_acct_login\ncqb_ac"]}
+{"line":63,"hop":1,"pass":4,"at":90.29,"ms":0.32,"command":"comm -13 '/tmp/{temporary}/en' '/tmp/{temporary}/tr'","status":"0","alone":{"ms":0.43}}
+{"line":63,"hop":0,"pass":4,"at":91.35,"status":"0","/tmp/{temporary}/extra":[0,"e3b0c44298fc",""]}
+{"line":64,"hop":1,"pass":4,"at":92.58,"ms":0.5,"command":"comm -23 '/tmp/{temporary}/en' '/tmp/{temporary}/tr'","status":"0","alone":{"ms":0.447}}
+{"line":64,"hop":0,"pass":4,"at":94.04,"status":"0","/tmp/{temporary}/absent":[0,"e3b0c44298fc",""]}
+{"line":65,"hop":1,"pass":4,"at":95.95,"ms":0.32,"command":"basename bin/../lang/fr.js","status":"0","out":[6,"cec277a905f6","fr.js\n"],"alone":{"ms":0.442}}
+{"line":65,"hop":0,"pass":4,"at":97.33,"status":"0","$name":"fr.js"}
+{"line":77,"hop":0,"pass":4,"at":98.08,"status":"0","$rc":"0"}
+{"line":59,"hop":0,"pass":6,"at":98.73,"status":"0","$f":"bin/../lang/pt-br.js"}
+{"line":26,"hop":1,"pass":6,"at":101.19,"ms":1.63,"command":"grep -oE 'theUILang\\.[A-Za-z_][A-Za-z0-9_]*' bin/../lang/pt-br.js","status":"0","out":[6426,"bc75db97ca76","theUILang.qbAppearance\ntheUILang.qbVaria"],"alone":{"ms":0.611}}
+{"line":27,"hop":1,"pass":6,"at":102.08,"ms":1.42,"command":"sed 's/^theUILang\\.//'","status":"0","in":[6426,"bc75db97ca76","theUILang.qbAppearance\ntheUILang.qbVaria"],"out":[4026,"e25202a6bcf4","qbAppearance\nqbVariantAuto\nqbVariantSpec"],"alone":{"ms":0.474}}
+{"line":27,"hop":2,"pass":6,"at":102.15,"ms":2.17,"command":"LC_ALL=C sort -u","status":"0","in":[4026,"e25202a6bcf4","qbAppearance\nqbVariantAuto\nqbVariantSpec"],"out":[4026,"a6b85a66750f","cqb_acct_autologin\ncqb_acct_login\ncqb_ac"],"alone":{"ms":0.609}}
+{"line":62,"hop":0,"pass":5,"at":105.44,"status":"0","/tmp/{temporary}/tr":[4026,"a6b85a66750f","cqb_acct_autologin\ncqb_acct_login\ncqb_ac"]}
+{"line":63,"hop":1,"pass":5,"at":106.89,"ms":0.32,"command":"comm -13 '/tmp/{temporary}/en' '/tmp/{temporary}/tr'","status":"0","alone":{"ms":0.432}}
+{"line":63,"hop":0,"pass":5,"at":108.03,"status":"0","/tmp/{temporary}/extra":[0,"e3b0c44298fc",""]}
+{"line":64,"hop":1,"pass":5,"at":109.69,"ms":0.43,"command":"comm -23 '/tmp/{temporary}/en' '/tmp/{temporary}/tr'","status":"0","alone":{"ms":0.365}}
+{"line":64,"hop":0,"pass":5,"at":111.13,"status":"0","/tmp/{temporary}/absent":[0,"e3b0c44298fc",""]}
+{"line":65,"hop":1,"pass":5,"at":113.17,"ms":0.46,"command":"basename bin/../lang/pt-br.js","status":"0","out":[9,"152983ff2220","pt-br.js\n"],"alone":{"ms":0.435}}
+{"line":65,"hop":0,"pass":5,"at":114.76,"status":"0","$name":"pt-br.js"}
+{"line":77,"hop":0,"pass":5,"at":115.62,"status":"0","$rc":"0"}
+{"line":59,"hop":0,"pass":7,"at":116.41,"status":"0","$f":"bin/../lang/zh-cn.js"}
+{"line":27,"hop":1,"pass":7,"at":119.24,"ms":2.13,"command":"sed 's/^theUILang\\.//'","status":"0","in":[6426,"bc75db97ca76","theUILang.qbAppearance\ntheUILang.qbVaria"],"out":[4026,"e25202a6bcf4","qbAppearance\nqbVariantAuto\nqbVariantSpec"],"alone":{"ms":0.534}}
+{"line":27,"hop":2,"pass":7,"at":119.24,"ms":3.02,"command":"LC_ALL=C sort -u","status":"0","in":[4026,"e25202a6bcf4","qbAppearance\nqbVariantAuto\nqbVariantSpec"],"out":[4026,"a6b85a66750f","cqb_acct_autologin\ncqb_acct_login\ncqb_ac"],"alone":{"ms":0.629}}
+{"line":26,"hop":1,"pass":7,"at":119.81,"ms":0.85,"command":"grep -oE 'theUILang\\.[A-Za-z_][A-Za-z0-9_]*' bin/../lang/zh-cn.js","status":"0","out":[6426,"bc75db97ca76","theUILang.qbAppearance\ntheUILang.qbVaria"],"alone":{"ms":0.619}}
+{"line":62,"hop":0,"pass":6,"at":123.87,"status":"0","/tmp/{temporary}/tr":[4026,"a6b85a66750f","cqb_acct_autologin\ncqb_acct_login\ncqb_ac"]}
+{"line":63,"hop":1,"pass":6,"at":125.4,"ms":0.38,"command":"comm -13 '/tmp/{temporary}/en' '/tmp/{temporary}/tr'","status":"0","alone":{"ms":0.424}}
+{"line":63,"hop":0,"pass":6,"at":126.97,"status":"0","/tmp/{temporary}/extra":[0,"e3b0c44298fc",""]}
+{"line":64,"hop":1,"pass":6,"at":129.0,"ms":0.46,"command":"comm -23 '/tmp/{temporary}/en' '/tmp/{temporary}/tr'","status":"0","alone":{"ms":0.436}}
+{"line":64,"hop":0,"pass":6,"at":130.77,"status":"0","/tmp/{temporary}/absent":[0,"e3b0c44298fc",""]}
+{"line":65,"hop":1,"pass":6,"at":133.05,"ms":0.53,"command":"basename bin/../lang/zh-cn.js","status":"0","out":[9,"19aa65c36825","zh-cn.js\n"],"alone":{"ms":0.377}}
+{"line":65,"hop":0,"pass":6,"at":134.89,"status":"0","$name":"zh-cn.js"}
+{"line":77,"hop":0,"pass":6,"at":135.87,"status":"0","$rc":"0"}
+{"line":81,"hop":3,"pass":1,"at":138.25,"ms":1.54,"command":"tr -d ' '","status":"0","in":[3,"94357f63ecbc","88\n"],"out":[3,"94357f63ecbc","88\n"],"alone":{"ms":0.397}}
+{"line":81,"hop":2,"pass":1,"at":138.62,"ms":0.39,"command":"wc -l","status":"0","out":[3,"94357f63ecbc","88\n"],"alone":{"ms":0.38}}
+{"line":81,"hop":4,"pass":1,"at":142.55,"ms":0.47,"command":"wc -l","status":"0","out":[4,"acbf3426054e","240\n"],"alone":{"ms":0.425}}
+{"line":81,"hop":5,"pass":1,"at":143.46,"ms":0.34,"command":"tr -d ' '","status":"0","in":[4,"acbf3426054e","240\n"],"out":[4,"acbf3426054e","240\n"],"alone":{"ms":0.344}}
+{"line":81,"hop":1,"pass":1,"at":145.64,"command":"echo 'LANG OK: 88 keys read, 240 in lang/en.js; all translations mirror en.js'","status":"0","out":[72,"7704fc71836c","LANG OK: 88 keys read, 240 in lang/en.js"],"alone":{}}
+{"line":83,"hop":1,"pass":1,"at":147.35,"ms":0.35,"command":"rm -rf '/tmp/{temporary}'","status":"0","alone":{"ms":0.416}}
+{"line":83,"hop":0,"pass":1,"at":148.6,"status":"0","/tmp/{temporary}":[6,"552e423045fc","(none)"]}
+{"line":126,"hop":0,"pass":2,"at":150.75,"status":"0","$root":"broken"}
+{"line":34,"hop":1,"pass":2,"at":152.38,"ms":0.42,"command":"mktemp -d","status":"0","out":[17,"1e0eab01c190","/tmp/{temporary}\n"],"alone":{"ms":0.362}}
+{"line":35,"hop":0,"pass":2,"at":153.87,"status":"0","$root":"broken","$lang":"broken/lang","$t":"/tmp/{temporary}","$rc":"0","/tmp/{temporary}":[10,"2ebea98ca54e","(a folder)"]}
+{"line":43,"hop":1,"pass":2,"at":156.41,"ms":1.1,"command":"grep -hoE '(^|[^A-Za-z0-9_])(cqb_[a-z][A-Za-z0-9_]*|qb[A-Z][A-Za-z0-9_]*)' broken/init.js broken/js/table.js","status":"0","out":[15,"7055914ad257","\"cqb_not_there\n"],"alone":{"ms":0.716}}
+{"line":46,"hop":1,"pass":2,"at":156.41,"ms":2.84,"command":"LC_ALL=C sort -u","status":"0","in":[14,"d60a3914c563","cqb_not_there\n"],"out":[14,"d60a3914c563","cqb_not_there\n"],"alone":{"ms":0.492}}
+{"line":45,"hop":1,"pass":2,"at":157.31,"ms":0.95,"command":"grep -oE '(cqb_[a-z][A-Za-z0-9_]*|qb[A-Z][A-Za-z0-9_]*)'","status":"0","in":[15,"7055914ad257","\"cqb_not_there\n"],"out":[14,"d60a3914c563","cqb_not_there\n"],"alone":{"ms":0.512}}
+{"line":46,"hop":0,"pass":2,"at":160.88,"status":"0","/tmp/{temporary}/used":[14,"d60a3914c563","cqb_not_there\n"]}
+{"line":27,"hop":1,"pass":8,"at":163.39,"ms":2.63,"command":"sed 's/^theUILang\\.//'","status":"0","in":[6426,"bc75db97ca76","theUILang.qbAppearance\ntheUILang.qbVaria"],"out":[4026,"e25202a6bcf4","qbAppearance\nqbVariantAuto\nqbVariantSpec"],"alone":{"ms":0.476}}
+{"line":26,"hop":1,"pass":8,"at":163.9,"ms":1.34,"command":"grep -oE 'theUILang\\.[A-Za-z_][A-Za-z0-9_]*' broken/lang/en.js","status":"0","out":[6426,"bc75db97ca76","theUILang.qbAppearance\ntheUILang.qbVaria"],"alone":{"ms":0.625}}
+{"line":27,"hop":2,"pass":8,"at":165.12,"ms":2.19,"command":"LC_ALL=C sort -u","status":"0","in":[4026,"e25202a6bcf4","qbAppearance\nqbVariantAuto\nqbVariantSpec"],"out":[4026,"a6b85a66750f","cqb_acct_autologin\ncqb_acct_login\ncqb_ac"],"alone":{"ms":0.539}}
+{"line":48,"hop":0,"pass":2,"at":168.73,"status":"0","/tmp/{temporary}/en":[4026,"a6b85a66750f","cqb_acct_autologin\ncqb_acct_login\ncqb_ac"]}
+{"line":51,"hop":1,"pass":2,"at":170.35,"ms":0.4,"command":"comm -23 '/tmp/{temporary}/used' '/tmp/{temporary}/en'","status":"0","out":[14,"d60a3914c563","cqb_not_there\n"],"alone":{"ms":0.467}}
+{"line":51,"hop":0,"pass":2,"at":171.68,"status":"0","/tmp/{temporary}/missing":[14,"d60a3914c563","cqb_not_there\n"]}
+{"line":54,"hop":1,"pass":1,"at":173.31,"command":"echo 'FAIL: strings read by the skin but missing from lang/en.js:'","status":"0","out":[60,"ffaf47011bf8","FAIL: strings read by the skin but missi"],"alone":{}}
+{"line":55,"hop":1,"pass":1,"at":174.74,"ms":0.41,"command":"sed 's/^/  - /' '/tmp/{temporary}/missing'","status":"0","out":[18,"fe9808c6a1f8","  - cqb_not_there\n"],"alone":{"ms":0.473}}
+{"line":56,"hop":0,"pass":2,"at":176.28,"status":"0","$rc":"1"}
+{"line":59,"hop":0,"pass":8,"at":177.46,"status":"0","$f":"broken/lang/da.js"}
+{"line":26,"hop":1,"pass":9,"at":180.34,"ms":0.52,"command":"grep -oE 'theUILang\\.[A-Za-z_][A-Za-z0-9_]*' broken/lang/da.js","status":"0","out":[6378,"f20bca5a18e5","theUILang.qbAppearance\ntheUILang.qbVaria"],"alone":{"ms":0.564}}
+{"line":27,"hop":1,"pass":9,"at":180.34,"ms":1.56,"command":"sed 's/^theUILang\\.//'","status":"0","in":[6378,"f20bca5a18e5","theUILang.qbAppearance\ntheUILang.qbVaria"],"out":[3998,"02f022d6cfd8","qbAppearance\nqbVariantAuto\nqbVariantSpec"],"alone":{"ms":0.52}}
+{"line":27,"hop":2,"pass":9,"at":180.97,"ms":1.75,"command":"LC_ALL=C sort -u","status":"0","in":[3998,"02f022d6cfd8","qbAppearance\nqbVariantAuto\nqbVariantSpec"],"out":[3998,"ab94bd661495","cqb_acct_autologin\ncqb_acct_login\ncqb_ac"],"alone":{"ms":0.576}}
+{"line":62,"hop":0,"pass":7,"at":184.21,"status":"0","/tmp/{temporary}/tr":[3998,"ab94bd661495","cqb_acct_autologin\ncqb_acct_login\ncqb_ac"]}
+{"line":63,"hop":1,"pass":7,"at":185.98,"ms":0.46,"command":"comm -13 '/tmp/{temporary}/en' '/tmp/{temporary}/tr'","status":"0","alone":{"ms":0.364}}
+{"line":63,"hop":0,"pass":7,"at":187.63,"status":"0","/tmp/{temporary}/extra":[0,"e3b0c44298fc",""]}
+{"line":64,"hop":1,"pass":7,"at":189.41,"ms":0.42,"command":"comm -23 '/tmp/{temporary}/en' '/tmp/{temporary}/tr'","status":"0","out":[28,"69b203a22fdf","cqb_tracker\nqbVariantSmoked\n"],"alone":{"ms":0.428}}
+{"line":64,"hop":0,"pass":7,"at":190.83,"status":"0","/tmp/{temporary}/absent":[28,"69b203a22fdf","cqb_tracker\nqbVariantSmoked\n"]}
+{"line":65,"hop":1,"pass":7,"at":193.09,"ms":0.38,"command":"basename broken/lang/da.js","status":"0","out":[6,"f585a3996dba","da.js\n"],"alone":{"ms":0.382}}
+{"line":65,"hop":0,"pass":7,"at":194.6,"status":"0","$name":"da.js"}
+{"line":68,"hop":1,"pass":1,"at":196.21,"command":"echo 'FAIL: lang/da.js key set differs from lang/en.js:'","status":"0","out":[50,"3fa94f285f82","FAIL: lang/da.js key set differs from la"],"alone":{}}
+{"line":70,"hop":1,"pass":1,"at":198.22,"command":"echo '  missing (in en.js, absent here):'","status":"0","out":[35,"07bcdaf94c36","  missing (in en.js, absent here):\n"],"alone":{}}
+{"line":71,"hop":1,"pass":1,"at":200.01,"ms":0.45,"command":"sed 's/^/    - /' '/tmp/{temporary}/absent'","status":"0","out":[40,"c33dc75805db","    - cqb_tracker\n    - qbVariantSmoked\n"],"alone":{"ms":0.44}}
+{"line":77,"hop":0,"pass":7,"at":201.56,"status":"0","$rc":"1"}
+{"line":59,"hop":0,"pass":9,"at":202.34,"status":"0","$f":"broken/lang/de.js"}
+{"line":27,"hop":2,"pass":10,"at":204.77,"ms":3.13,"command":"LC_ALL=C sort -u","status":"0","in":[4040,"d2999026982c","qbAppearance\nqbVariantAuto\nqbVariantSpec"],"out":[4040,"f717d270c149","cqb_acct_autologin\ncqb_acct_login\ncqb_ac"],"alone":{"ms":0.665}}
+{"line":26,"hop":1,"pass":10,"at":204.99,"ms":0.71,"command":"grep -oE 'theUILang\\.[A-Za-z_][A-Za-z0-9_]*' broken/lang/de.js","status":"0","out":[6450,"4889bb1856b2","theUILang.qbAppearance\ntheUILang.qbVaria"],"alone":{"ms":0.587}}
+{"line":27,"hop":1,"pass":10,"at":206.25,"ms":0.6,"command":"sed 's/^theUILang\\.//'","status":"0","in":[6450,"4889bb1856b2","theUILang.qbAppearance\ntheUILang.qbVaria"],"out":[4040,"d2999026982c","qbAppearance\nqbVariantAuto\nqbVariantSpec"],"alone":{"ms":0.504}}
+{"line":62,"hop":0,"pass":8,"at":209.33,"status":"0","/tmp/{temporary}/tr":[4040,"f717d270c149","cqb_acct_autologin\ncqb_acct_login\ncqb_ac"]}
+{"line":63,"hop":1,"pass":8,"at":211.01,"ms":0.47,"command":"comm -13 '/tmp/{temporary}/en' '/tmp/{temporary}/tr'","status":"0","out":[14,"7d0d45c540c5","cqb_left_over\n"],"alone":{"ms":0.45}}
+{"line":63,"hop":0,"pass":8,"at":212.57,"status":"0","/tmp/{temporary}/extra":[14,"7d0d45c540c5","cqb_left_over\n"]}
+{"line":64,"hop":1,"pass":8,"at":214.21,"ms":0.35,"command":"comm -23 '/tmp/{temporary}/en' '/tmp/{temporary}/tr'","status":"0","alone":{"ms":0.381}}
+{"line":64,"hop":0,"pass":8,"at":215.5,"status":"0","/tmp/{temporary}/absent":[0,"e3b0c44298fc",""]}
+{"line":65,"hop":1,"pass":8,"at":217.42,"ms":0.42,"command":"basename broken/lang/de.js","status":"0","out":[6,"9c5e0686daea","de.js\n"],"alone":{"ms":0.459}}
+{"line":65,"hop":0,"pass":8,"at":219.13,"status":"0","$name":"de.js"}
+{"line":68,"hop":1,"pass":2,"at":220.68,"command":"echo 'FAIL: lang/de.js key set differs from lang/en.js:'","status":"0","out":[50,"d15f8f9f6fda","FAIL: lang/de.js key set differs from la"],"alone":{}}
+{"line":74,"hop":1,"pass":1,"at":222.54,"command":"echo '  stray (here, not in en.js):'","status":"0","out":[30,"8fa635257625","  stray (here, not in en.js):\n"],"alone":{}}
+{"line":75,"hop":1,"pass":1,"at":224.29,"ms":0.41,"command":"sed 's/^/    - /' '/tmp/{temporary}/extra'","status":"0","out":[20,"e41fd0e7cd39","    - cqb_left_over\n"],"alone":{"ms":0.417}}
+{"line":77,"hop":0,"pass":8,"at":225.72,"status":"0","$rc":"1"}
+{"line":59,"hop":0,"pass":10,"at":226.71,"status":"0","$f":"broken/lang/en.js"}
+{"line":83,"hop":1,"pass":2,"at":228.21,"ms":0.52,"command":"rm -rf '/tmp/{temporary}'","status":"0","alone":{"ms":0.355}}
+{"line":83,"hop":0,"pass":2,"at":230.03,"status":"0","/tmp/{temporary}":[6,"552e423045fc","(none)"]}
+{"line":88,"hop":1,"pass":1,"at":232.6,"ms":0.35,"command":"mktemp -d","status":"0","out":[17,"1e0eab01c190","/tmp/{temporary}\n"],"alone":{"ms":0.344}}
+{"line":88,"hop":0,"pass":1,"at":234.06,"status":"0","$d":"/tmp/{temporary}","/tmp/{temporary}":[10,"2ebea98ca54e","(a folder)"]}
+{"line":89,"hop":1,"pass":1,"at":235.73,"ms":0.31,"command":"mkdir -p '/tmp/{temporary}/js' '/tmp/{temporary}/lang'","status":"0","alone":{"ms":0.398}}
+{"line":89,"hop":0,"pass":1,"at":236.98,"status":"0","/tmp/{temporary}/js":[10,"2ebea98ca54e","(a folder)"],"/tmp/{temporary}/lang":[10,"2ebea98ca54e","(a folder)"]}
+{"line":90,"hop":1,"pass":1,"at":238.44,"command":"printf ';(function(){ })();\\n'","status":"0","out":[20,"2d639f165441",";(function(){ })();\n"],"alone":{}}
+{"line":91,"hop":1,"pass":1,"at":239.84,"command":"printf 'var a = t(\"cqb_hello\", \"Hi\"), b = theUILang.qbBye;\\n'","status":"0","out":[51,"12219a152aac","var a = t(\"cqb_hello\", \"Hi\"), b = theUIL"],"alone":{}}
+{"line":91,"hop":0,"pass":1,"at":240.92,"status":"0","/tmp/{temporary}/init.js":[20,"2d639f165441",";(function(){ })();\n"],"/tmp/{temporary}/js/m.js":[51,"12219a152aac","var a = t(\"cqb_hello\", \"Hi\"), b = theUIL"]}
+{"line":94,"hop":1,"pass":1,"at":243.06,"command":"printf 'theUILang.cqb_hello = \"Hi\";\\ntheUILang.qbBye = \"Bye\";\\n'","status":"0","out":[53,"1004236ba8cd","theUILang.cqb_hello = \"Hi\";\ntheUILang.qb"],"alone":{}}
+{"line":95,"hop":1,"pass":1,"at":244.68,"command":"printf 'theUILang.cqb_hello = \"Hej\";\\ntheUILang.qbBye = \"Farvel\";\\n'","status":"0","out":[57,"c8ce98737f5d","theUILang.cqb_hello = \"Hej\";\ntheUILang.q"],"alone":{}}
+{"line":95,"hop":0,"pass":1,"at":245.58,"status":"0","/tmp/{temporary}/lang/en.js":[53,"1004236ba8cd","theUILang.cqb_hello = \"Hi\";\ntheUILang.qb"],"/tmp/{temporary}/lang/de.js":[57,"c8ce98737f5d","theUILang.cqb_hello = \"Hej\";\ntheUILang.q"]}
+{"line":34,"hop":1,"pass":3,"at":247.67,"ms":0.33,"command":"mktemp -d","status":"0","out":[17,"1e0eab01c190","/tmp/{temporary}\n"],"alone":{"ms":0.441}}
+{"line":35,"hop":0,"pass":3,"at":249.03,"status":"0","$root":"/tmp/{temporary}","$lang":"/tmp/{temporary}/lang","$t":"/tmp/{temporary}","$rc":"0","/tmp/{temporary}":[10,"2ebea98ca54e","(a folder)"]}
+{"line":43,"hop":1,"pass":3,"at":251.84,"ms":1.21,"command":"grep -hoE '(^|[^A-Za-z0-9_])(cqb_[a-z][A-Za-z0-9_]*|qb[A-Z][A-Za-z0-9_]*)' '/tmp/{temporary}/init.js' '/tmp/{temporary}/","status":"0","out":[18,"f5d6ef8461dc","\"cqb_hello\n.qbBye\n"],"alone":{"ms":0.605}}
+{"line":46,"hop":1,"pass":3,"at":252.42,"ms":2.85,"command":"LC_ALL=C sort -u","status":"0","in":[16,"e158ea864f55","cqb_hello\nqbBye\n"],"out":[16,"e158ea864f55","cqb_hello\nqbBye\n"],"alone":{"ms":0.456}}
+{"line":45,"hop":1,"pass":3,"at":253.31,"ms":0.76,"command":"grep -oE '(cqb_[a-z][A-Za-z0-9_]*|qb[A-Z][A-Za-z0-9_]*)'","status":"0","in":[18,"f5d6ef8461dc","\"cqb_hello\n.qbBye\n"],"out":[16,"e158ea864f55","cqb_hello\nqbBye\n"],"alone":{"ms":0.535}}
+{"line":46,"hop":0,"pass":3,"at":257.02,"status":"0","/tmp/{temporary}/used":[16,"e158ea864f55","cqb_hello\nqbBye\n"]}
+{"line":26,"hop":1,"pass":11,"at":259.48,"ms":1.66,"command":"grep -oE 'theUILang\\.[A-Za-z_][A-Za-z0-9_]*' '/tmp/{temporary}/lang/en.js'","status":"0","out":[36,"2840baa3ee67","theUILang.cqb_hello\ntheUILang.qbBye\n"],"alone":{"ms":0.534}}
+{"line":27,"hop":1,"pass":11,"at":260.35,"ms":1.49,"command":"sed 's/^theUILang\\.//'","status":"0","in":[36,"2840baa3ee67","theUILang.cqb_hello\ntheUILang.qbBye\n"],"out":[16,"e158ea864f55","cqb_hello\nqbBye\n"],"alone":{"ms":0.409}}
+{"line":27,"hop":2,"pass":11,"at":260.66,"ms":2.02,"command":"LC_ALL=C sort -u","status":"0","in":[16,"e158ea864f55","cqb_hello\nqbBye\n"],"out":[16,"e158ea864f55","cqb_hello\nqbBye\n"],"alone":{"ms":0.573}}
+{"line":48,"hop":0,"pass":3,"at":263.88,"status":"0","/tmp/{temporary}/en":[16,"e158ea864f55","cqb_hello\nqbBye\n"]}
+{"line":51,"hop":1,"pass":3,"at":265.48,"ms":0.34,"command":"comm -23 '/tmp/{temporary}/used' '/tmp/{temporary}/en'","status":"0","alone":{"ms":0.385}}
+{"line":51,"hop":0,"pass":3,"at":267.18,"status":"0","/tmp/{temporary}/missing":[0,"e3b0c44298fc",""]}
+{"line":56,"hop":0,"pass":3,"at":268.62,"status":"0","$rc":"0"}
+{"line":59,"hop":0,"pass":11,"at":269.78,"status":"0","$f":"/tmp/{temporary}/lang/de.js"}
+{"line":27,"hop":1,"pass":12,"at":272.91,"ms":1.32,"command":"sed 's/^theUILang\\.//'","status":"0","in":[36,"2840baa3ee67","theUILang.cqb_hello\ntheUILang.qbBye\n"],"out":[16,"e158ea864f55","cqb_hello\nqbBye\n"],"alone":{"ms":0.411}}
+{"line":26,"hop":1,"pass":12,"at":273.0,"ms":0.68,"command":"grep -oE 'theUILang\\.[A-Za-z_][A-Za-z0-9_]*' '/tmp/{temporary}/lang/de.js'","status":"0","out":[36,"2840baa3ee67","theUILang.cqb_hello\ntheUILang.qbBye\n"],"alone":{"ms":0.578}}
+{"line":27,"hop":2,"pass":12,"at":274.34,"ms":0.83,"command":"LC_ALL=C sort -u","status":"0","in":[16,"e158ea864f55","cqb_hello\nqbBye\n"],"out":[16,"e158ea864f55","cqb_hello\nqbBye\n"],"alone":{"ms":0.555}}
+{"line":62,"hop":0,"pass":9,"at":276.69,"status":"0","/tmp/{temporary}/tr":[16,"e158ea864f55","cqb_hello\nqbBye\n"]}
+{"line":63,"hop":1,"pass":9,"at":278.53,"ms":0.47,"command":"comm -13 '/tmp/{temporary}/en' '/tmp/{temporary}/tr'","status":"0","alone":{"ms":0.435}}
+{"line":63,"hop":0,"pass":9,"at":280.38,"status":"0","/tmp/{temporary}/extra":[0,"e3b0c44298fc",""]}
+{"line":64,"hop":1,"pass":9,"at":282.27,"ms":0.34,"command":"comm -23 '/tmp/{temporary}/en' '/tmp/{temporary}/tr'","status":"0","alone":{"ms":0.413}}
+{"line":64,"hop":0,"pass":9,"at":283.53,"status":"0","/tmp/{temporary}/absent":[0,"e3b0c44298fc",""]}
+{"line":65,"hop":1,"pass":9,"at":285.88,"ms":0.34,"command":"basename '/tmp/{temporary}/lang/de.js'","status":"0","out":[6,"9c5e0686daea","de.js\n"],"alone":{"ms":0.412}}
+{"line":65,"hop":0,"pass":9,"at":287.38,"status":"0","$name":"de.js"}
+{"line":77,"hop":0,"pass":9,"at":288.34,"status":"0","$rc":"0"}
+{"line":59,"hop":0,"pass":12,"at":289.26,"status":"0","$f":"/tmp/{temporary}/lang/en.js"}
+{"line":81,"hop":2,"pass":2,"at":290.89,"ms":0.43,"command":"wc -l","status":"0","out":[2,"53c234e5e847","2\n"],"alone":{"ms":0.44}}
+{"line":81,"hop":3,"pass":2,"at":292.17,"ms":0.34,"command":"tr -d ' '","status":"0","in":[2,"53c234e5e847","2\n"],"out":[2,"53c234e5e847","2\n"],"alone":{"ms":0.344}}
+{"line":81,"hop":4,"pass":2,"at":294.64,"ms":0.36,"command":"wc -l","status":"0","out":[2,"53c234e5e847","2\n"],"alone":{"ms":0.411}}
+{"line":81,"hop":5,"pass":2,"at":295.07,"ms":0.56,"command":"tr -d ' '","status":"0","in":[2,"53c234e5e847","2\n"],"out":[2,"53c234e5e847","2\n"],"alone":{"ms":0.46}}
+{"line":81,"hop":1,"pass":2,"at":297.18,"command":"echo 'LANG OK: 2 keys read, 2 in lang/en.js; all translations mirror en.js'","status":"0","out":[69,"7420702fac69","LANG OK: 2 keys read, 2 in lang/en.js; a"],"alone":{}}
+{"line":83,"hop":1,"pass":3,"at":298.37,"ms":0.36,"command":"rm -rf '/tmp/{temporary}'","status":"0","alone":{"ms":0.425}}
+{"line":83,"hop":0,"pass":3,"at":299.62,"status":"0","/tmp/{temporary}":[6,"552e423045fc","(none)"]}
+{"line":96,"hop":0,"pass":1,"at":300.57,"status":"0","$ec":"0"}
+{"line":97,"hop":1,"pass":1,"at":302.04,"command":"echo 'selftest ok-case: PASS'","status":"0","out":[23,"f95000618cb7","selftest ok-case: PASS\n"],"alone":{}}
+{"line":97,"hop":0,"pass":1,"at":303.1,"status":"0","$fail":"0"}
+{"line":100,"hop":1,"pass":1,"at":304.63,"command":"printf 'var a = t(\"cqb_hello\", \"Hi\"), b = theUILang.qbBye, c = t(\"cqb_gone\", \"X\");\\n'","status":"0","out":[75,"3ef6a7b3946b","var a = t(\"cqb_hello\", \"Hi\"), b = theUIL"],"alone":{}}
+{"line":100,"hop":0,"pass":1,"at":305.83,"status":"0","/tmp/{temporary}/js/m.js":[75,"3ef6a7b3946b","var a = t(\"cqb_hello\", \"Hi\"), b = theUIL"]}
+{"line":34,"hop":1,"pass":4,"at":307.67,"ms":0.33,"command":"mktemp -d","status":"0","out":[17,"1e0eab01c190","/tmp/{temporary}\n"],"alone":{"ms":0.37}}
+{"line":35,"hop":0,"pass":4,"at":309.58,"status":"0","$root":"/tmp/{temporary}","$lang":"/tmp/{temporary}/lang","$t":"/tmp/{temporary}","$rc":"0","/tmp/{temporary}":[10,"2ebea98ca54e","(a folder)"]}
+{"line":43,"hop":1,"pass":4,"at":312.57,"ms":0.8,"command":"grep -hoE '(^|[^A-Za-z0-9_])(cqb_[a-z][A-Za-z0-9_]*|qb[A-Z][A-Za-z0-9_]*)' '/tmp/{temporary}/init.js' '/tmp/{temporary}/","status":"0","out":[28,"a0a720fe9959","\"cqb_hello\n.qbBye\n\"cqb_gone\n"],"alone":{"ms":0.565}}
+{"line":46,"hop":1,"pass":4,"at":312.63,"ms":1.91,"command":"LC_ALL=C sort -u","status":"0","in":[25,"10bf698815f9","cqb_hello\nqbBye\ncqb_gone\n"],"out":[25,"f96690704ed3","cqb_gone\ncqb_hello\nqbBye\n"],"alone":{"ms":0.506}}
+{"line":45,"hop":1,"pass":4,"at":313.21,"ms":0.69,"command":"grep -oE '(cqb_[a-z][A-Za-z0-9_]*|qb[A-Z][A-Za-z0-9_]*)'","status":"0","in":[28,"a0a720fe9959","\"cqb_hello\n.qbBye\n\"cqb_gone\n"],"out":[25,"10bf698815f9","cqb_hello\nqbBye\ncqb_gone\n"],"alone":{"ms":0.544}}
+{"line":46,"hop":0,"pass":4,"at":315.68,"status":"0","/tmp/{temporary}/used":[25,"f96690704ed3","cqb_gone\ncqb_hello\nqbBye\n"]}
+{"line":27,"hop":2,"pass":13,"at":318.96,"ms":3.06,"command":"LC_ALL=C sort -u","status":"0","in":[16,"e158ea864f55","cqb_hello\nqbBye\n"],"out":[16,"e158ea864f55","cqb_hello\nqbBye\n"],"alone":{"ms":0.463}}
+{"line":27,"hop":1,"pass":13,"at":319.18,"ms":1.98,"command":"sed 's/^theUILang\\.//'","status":"0","in":[36,"2840baa3ee67","theUILang.cqb_hello\ntheUILang.qbBye\n"],"out":[16,"e158ea864f55","cqb_hello\nqbBye\n"],"alone":{"ms":0.511}}
+{"line":26,"hop":1,"pass":13,"at":319.78,"ms":0.59,"command":"grep -oE 'theUILang\\.[A-Za-z_][A-Za-z0-9_]*' '/tmp/{temporary}/lang/en.js'","status":"0","out":[36,"2840baa3ee67","theUILang.cqb_hello\ntheUILang.qbBye\n"],"alone":{"ms":0.518}}
+{"line":48,"hop":0,"pass":4,"at":323.31,"status":"0","/tmp/{temporary}/en":[16,"e158ea864f55","cqb_hello\nqbBye\n"]}
+{"line":51,"hop":1,"pass":4,"at":325.16,"ms":0.37,"command":"comm -23 '/tmp/{temporary}/used' '/tmp/{temporary}/en'","status":"0","out":[9,"9f342a9801e0","cqb_gone\n"],"alone":{"ms":0.472}}
+{"line":51,"hop":0,"pass":4,"at":326.73,"status":"0","/tmp/{temporary}/missing":[9,"9f342a9801e0","cqb_gone\n"]}
+{"line":54,"hop":1,"pass":2,"at":328.71,"command":"echo 'FAIL: strings read by the skin but missing from lang/en.js:'","status":"0","out":[60,"ffaf47011bf8","FAIL: strings read by the skin but missi"],"alone":{}}
+{"line":55,"hop":1,"pass":2,"at":331.19,"ms":0.51,"command":"sed 's/^/  - /' '/tmp/{temporary}/missing'","status":"0","out":[13,"615732db1c36","  - cqb_gone\n"],"alone":{"ms":0.468}}
+{"line":56,"hop":0,"pass":4,"at":333.02,"status":"0","$rc":"1"}
+{"line":59,"hop":0,"pass":13,"at":334.08,"status":"0","$f":"/tmp/{temporary}/lang/de.js"}
+{"line":26,"hop":1,"pass":14,"at":336.41,"ms":1.47,"command":"grep -oE 'theUILang\\.[A-Za-z_][A-Za-z0-9_]*' '/tmp/{temporary}/lang/de.js'","status":"0","out":[36,"2840baa3ee67","theUILang.cqb_hello\ntheUILang.qbBye\n"],"alone":{"ms":0.565}}
+{"line":27,"hop":1,"pass":14,"at":337.65,"ms":1.28,"command":"sed 's/^theUILang\\.//'","status":"0","in":[36,"2840baa3ee67","theUILang.cqb_hello\ntheUILang.qbBye\n"],"out":[16,"e158ea864f55","cqb_hello\nqbBye\n"],"alone":{"ms":0.428}}
+{"line":27,"hop":2,"pass":14,"at":338.52,"ms":1.22,"command":"LC_ALL=C sort -u","status":"0","in":[16,"e158ea864f55","cqb_hello\nqbBye\n"],"out":[16,"e158ea864f55","cqb_hello\nqbBye\n"],"alone":{"ms":0.432}}
+{"line":62,"hop":0,"pass":10,"at":341.0,"status":"0","/tmp/{temporary}/tr":[16,"e158ea864f55","cqb_hello\nqbBye\n"]}
+{"line":63,"hop":1,"pass":10,"at":342.92,"ms":0.51,"command":"comm -13 '/tmp/{temporary}/en' '/tmp/{temporary}/tr'","status":"0","alone":{"ms":0.408}}
+{"line":63,"hop":0,"pass":10,"at":344.74,"status":"0","/tmp/{temporary}/extra":[0,"e3b0c44298fc",""]}
+{"line":64,"hop":1,"pass":10,"at":346.88,"ms":0.43,"command":"comm -23 '/tmp/{temporary}/en' '/tmp/{temporary}/tr'","status":"0","alone":{"ms":0.365}}
+{"line":64,"hop":0,"pass":10,"at":348.48,"status":"0","/tmp/{temporary}/absent":[0,"e3b0c44298fc",""]}
+{"line":65,"hop":1,"pass":10,"at":350.67,"ms":0.48,"command":"basename '/tmp/{temporary}/lang/de.js'","status":"0","out":[6,"9c5e0686daea","de.js\n"],"alone":{"ms":0.399}}
+{"line":65,"hop":0,"pass":10,"at":352.41,"status":"0","$name":"de.js"}
+{"line":77,"hop":0,"pass":10,"at":353.22,"status":"0","$rc":"1"}
+{"line":59,"hop":0,"pass":14,"at":354.2,"status":"0","$f":"/tmp/{temporary}/lang/en.js"}
+{"line":83,"hop":1,"pass":4,"at":355.6,"ms":0.48,"command":"rm -rf '/tmp/{temporary}'","status":"0","alone":{"ms":0.364}}
+{"line":83,"hop":0,"pass":4,"at":357.29,"status":"0","/tmp/{temporary}":[6,"552e423045fc","(none)"]}
+{"line":101,"hop":0,"pass":1,"at":358.16,"status":"0","$ec":"1"}
+{"line":102,"hop":1,"pass":1,"at":359.83,"command":"echo 'selftest missing-used-key: PASS'","status":"0","out":[32,"2e07dddeba8d","selftest missing-used-key: PASS\n"],"alone":{}}
+{"line":102,"hop":0,"pass":1,"at":360.82,"status":"0","$fail":"0"}
+{"line":103,"hop":1,"pass":1,"at":362.22,"command":"printf 'var a = t(\"cqb_hello\", \"Hi\"), b = theUILang.qbBye;\\n'","status":"0","out":[51,"12219a152aac","var a = t(\"cqb_hello\", \"Hi\"), b = theUIL"],"alone":{}}
+{"line":103,"hop":0,"pass":1,"at":363.17,"status":"0","/tmp/{temporary}/js/m.js":[51,"12219a152aac","var a = t(\"cqb_hello\", \"Hi\"), b = theUIL"]}
+{"line":106,"hop":1,"pass":1,"at":365.06,"command":"printf 'theUILang.cqb_hello = \"Hej\";\\n'","status":"0","out":[29,"06d258a9df06","theUILang.cqb_hello = \"Hej\";\n"],"alone":{}}
+{"line":106,"hop":0,"pass":1,"at":366.35,"status":"0","/tmp/{temporary}/lang/de.js":[29,"06d258a9df06","theUILang.cqb_hello = \"Hej\";\n"]}
+{"line":34,"hop":1,"pass":5,"at":368.57,"ms":0.45,"command":"mktemp -d","status":"0","out":[17,"1e0eab01c190","/tmp/{temporary}\n"],"alone":{"ms":0.374}}
+{"line":35,"hop":0,"pass":5,"at":370.34,"status":"0","$root":"/tmp/{temporary}","$lang":"/tmp/{temporary}/lang","$t":"/tmp/{temporary}","$rc":"0","/tmp/{temporary}":[10,"2ebea98ca54e","(a folder)"]}
+{"line":45,"hop":1,"pass":5,"at":373.35,"ms":2.27,"command":"grep -oE '(cqb_[a-z][A-Za-z0-9_]*|qb[A-Z][A-Za-z0-9_]*)'","status":"0","in":[18,"f5d6ef8461dc","\"cqb_hello\n.qbBye\n"],"out":[16,"e158ea864f55","cqb_hello\nqbBye\n"],"alone":{"ms":0.464}}
+{"line":46,"hop":1,"pass":5,"at":373.69,"ms":2.84,"command":"LC_ALL=C sort -u","status":"0","in":[16,"e158ea864f55","cqb_hello\nqbBye\n"],"out":[16,"e158ea864f55","cqb_hello\nqbBye\n"],"alone":{"ms":0.452}}
+{"line":43,"hop":1,"pass":5,"at":374.29,"ms":0.53,"command":"grep -hoE '(^|[^A-Za-z0-9_])(cqb_[a-z][A-Za-z0-9_]*|qb[A-Z][A-Za-z0-9_]*)' '/tmp/{temporary}/init.js' '/tmp/{temporary}/","status":"0","out":[18,"f5d6ef8461dc","\"cqb_hello\n.qbBye\n"],"alone":{"ms":0.534}}
+{"line":46,"hop":0,"pass":5,"at":377.81,"status":"0","/tmp/{temporary}/used":[16,"e158ea864f55","cqb_hello\nqbBye\n"]}
+{"line":27,"hop":2,"pass":15,"at":381.14,"ms":2.92,"command":"LC_ALL=C sort -u","status":"0","in":[16,"e158ea864f55","cqb_hello\nqbBye\n"],"out":[16,"e158ea864f55","cqb_hello\nqbBye\n"],"alone":{"ms":0.444}}
+{"line":26,"hop":1,"pass":15,"at":381.44,"ms":0.64,"command":"grep -oE 'theUILang\\.[A-Za-z_][A-Za-z0-9_]*' '/tmp/{temporary}/lang/en.js'","status":"0","out":[36,"2840baa3ee67","theUILang.cqb_hello\ntheUILang.qbBye\n"],"alone":{"ms":0.515}}
+{"line":27,"hop":1,"pass":15,"at":382.69,"ms":0.55,"command":"sed 's/^theUILang\\.//'","status":"0","in":[36,"2840baa3ee67","theUILang.cqb_hello\ntheUILang.qbBye\n"],"out":[16,"e158ea864f55","cqb_hello\nqbBye\n"],"alone":{"ms":0.563}}
+{"line":48,"hop":0,"pass":5,"at":385.5,"status":"0","/tmp/{temporary}/en":[16,"e158ea864f55","cqb_hello\nqbBye\n"]}
+{"line":51,"hop":1,"pass":5,"at":387.76,"ms":0.4,"command":"comm -23 '/tmp/{temporary}/used' '/tmp/{temporary}/en'","status":"0","alone":{"ms":0.422}}
+{"line":51,"hop":0,"pass":5,"at":389.34,"status":"0","/tmp/{temporary}/missing":[0,"e3b0c44298fc",""]}
+{"line":56,"hop":0,"pass":5,"at":390.88,"status":"0","$rc":"0"}
+{"line":59,"hop":0,"pass":15,"at":391.92,"status":"0","$f":"/tmp/{temporary}/lang/de.js"}
+{"line":27,"hop":2,"pass":16,"at":395.23,"ms":2.69,"command":"LC_ALL=C sort -u","status":"0","in":[10,"356057a7118b","cqb_hello\n"],"out":[10,"356057a7118b","cqb_hello\n"],"alone":{"ms":0.487}}
+{"line":27,"hop":1,"pass":16,"at":395.65,"ms":1.62,"command":"sed 's/^theUILang\\.//'","status":"0","in":[20,"3b23c88b18aa","theUILang.cqb_hello\n"],"out":[10,"356057a7118b","cqb_hello\n"],"alone":{"ms":0.504}}
+{"line":26,"hop":1,"pass":16,"at":396.16,"ms":0.48,"command":"grep -oE 'theUILang\\.[A-Za-z_][A-Za-z0-9_]*' '/tmp/{temporary}/lang/de.js'","status":"0","out":[20,"3b23c88b18aa","theUILang.cqb_hello\n"],"alone":{"ms":0.605}}
+{"line":62,"hop":0,"pass":11,"at":399.26,"status":"0","/tmp/{temporary}/tr":[10,"356057a7118b","cqb_hello\n"]}
+{"line":63,"hop":1,"pass":11,"at":401.14,"ms":0.45,"command":"comm -13 '/tmp/{temporary}/en' '/tmp/{temporary}/tr'","status":"0","alone":{"ms":0.45}}
+{"line":63,"hop":0,"pass":11,"at":402.68,"status":"0","/tmp/{temporary}/extra":[0,"e3b0c44298fc",""]}
+{"line":64,"hop":1,"pass":11,"at":404.67,"ms":0.39,"command":"comm -23 '/tmp/{temporary}/en' '/tmp/{temporary}/tr'","status":"0","out":[6,"17e9b1156fd5","qbBye\n"],"alone":{"ms":0.447}}
+{"line":64,"hop":0,"pass":11,"at":405.94,"status":"0","/tmp/{temporary}/absent":[6,"17e9b1156fd5","qbBye\n"]}
+{"line":65,"hop":1,"pass":11,"at":407.53,"ms":0.31,"command":"basename '/tmp/{temporary}/lang/de.js'","status":"0","out":[6,"9c5e0686daea","de.js\n"],"alone":{"ms":0.38}}
+{"line":65,"hop":0,"pass":11,"at":408.87,"status":"0","$name":"de.js"}
+{"line":68,"hop":1,"pass":3,"at":410.23,"command":"echo 'FAIL: lang/de.js key set differs from lang/en.js:'","status":"0","out":[50,"d15f8f9f6fda","FAIL: lang/de.js key set differs from la"],"alone":{}}
+{"line":70,"hop":1,"pass":2,"at":411.68,"command":"echo '  missing (in en.js, absent here):'","status":"0","out":[35,"07bcdaf94c36","  missing (in en.js, absent here):\n"],"alone":{}}
+{"line":71,"hop":1,"pass":2,"at":413.28,"ms":0.56,"command":"sed 's/^/    - /' '/tmp/{temporary}/absent'","status":"0","out":[12,"eb2cd4439eb5","    - qbBye\n"],"alone":{"ms":0.471}}
+{"line":77,"hop":0,"pass":11,"at":415.06,"status":"0","$rc":"1"}
+{"line":59,"hop":0,"pass":16,"at":415.99,"status":"0","$f":"/tmp/{temporary}/lang/en.js"}
+{"line":83,"hop":1,"pass":5,"at":417.19,"ms":0.48,"command":"rm -rf '/tmp/{temporary}'","status":"0","alone":{"ms":0.448}}
+{"line":83,"hop":0,"pass":5,"at":418.79,"status":"0","/tmp/{temporary}":[6,"552e423045fc","(none)"]}
+{"line":107,"hop":0,"pass":1,"at":419.6,"status":"0","$ec":"1"}
+{"line":108,"hop":1,"pass":1,"at":421.04,"command":"echo 'selftest translation-missing-key: PASS'","status":"0","out":[39,"26de1e25f986","selftest translation-missing-key: PASS\n"],"alone":{}}
+{"line":108,"hop":0,"pass":1,"at":422.07,"status":"0","$fail":"0"}
+{"line":111,"hop":1,"pass":1,"at":423.22,"command":"printf 'theUILang.cqb_hello = \"Hej\";\\ntheUILang.qbBye = \"Farvel\";\\ntheUILang.cqb_stray = \"Z\";\\n'","status":"0","out":[84,"74c385abf822","theUILang.cqb_hello = \"Hej\";\ntheUILang.q"],"alone":{}}
+{"line":111,"hop":0,"pass":1,"at":424.41,"status":"0","/tmp/{temporary}/lang/de.js":[84,"74c385abf822","theUILang.cqb_hello = \"Hej\";\ntheUILang.q"]}
+{"line":34,"hop":1,"pass":6,"at":426.67,"ms":0.53,"command":"mktemp -d","status":"0","out":[17,"1e0eab01c190","/tmp/{temporary}\n"],"alone":{"ms":0.401}}
+{"line":35,"hop":0,"pass":6,"at":428.88,"status":"0","$root":"/tmp/{temporary}","$lang":"/tmp/{temporary}/lang","$t":"/tmp/{temporary}","$rc":"0","/tmp/{temporary}":[10,"2ebea98ca54e","(a folder)"]}
+{"line":46,"hop":1,"pass":6,"at":431.94,"ms":3.6,"command":"LC_ALL=C sort -u","status":"0","in":[16,"e158ea864f55","cqb_hello\nqbBye\n"],"out":[16,"e158ea864f55","cqb_hello\nqbBye\n"],"alone":{"ms":0.524}}
+{"line":43,"hop":1,"pass":6,"at":432.37,"ms":1.63,"command":"grep -hoE '(^|[^A-Za-z0-9_])(cqb_[a-z][A-Za-z0-9_]*|qb[A-Z][A-Za-z0-9_]*)' '/tmp/{temporary}/init.js' '/tmp/{temporary}/","status":"0","out":[18,"f5d6ef8461dc","\"cqb_hello\n.qbBye\n"],"alone":{"ms":0.599}}
+{"line":45,"hop":1,"pass":6,"at":433.81,"ms":0.95,"command":"grep -oE '(cqb_[a-z][A-Za-z0-9_]*|qb[A-Z][A-Za-z0-9_]*)'","status":"0","in":[18,"f5d6ef8461dc","\"cqb_hello\n.qbBye\n"],"out":[16,"e158ea864f55","cqb_hello\nqbBye\n"],"alone":{"ms":0.565}}
+{"line":46,"hop":0,"pass":6,"at":436.91,"status":"0","/tmp/{temporary}/used":[16,"e158ea864f55","cqb_hello\nqbBye\n"]}
+{"line":26,"hop":1,"pass":17,"at":439.95,"ms":1.64,"command":"grep -oE 'theUILang\\.[A-Za-z_][A-Za-z0-9_]*' '/tmp/{temporary}/lang/en.js'","status":"0","out":[36,"2840baa3ee67","theUILang.cqb_hello\ntheUILang.qbBye\n"],"alone":{"ms":0.548}}
+{"line":27,"hop":1,"pass":17,"at":440.84,"ms":1.97,"command":"sed 's/^theUILang\\.//'","status":"0","in":[36,"2840baa3ee67","theUILang.cqb_hello\ntheUILang.qbBye\n"],"out":[16,"e158ea864f55","cqb_hello\nqbBye\n"],"alone":{"ms":0.534}}
+{"line":27,"hop":2,"pass":17,"at":442.02,"ms":1.96,"command":"LC_ALL=C sort -u","status":"0","in":[16,"e158ea864f55","cqb_hello\nqbBye\n"],"out":[16,"e158ea864f55","cqb_hello\nqbBye\n"],"alone":{"ms":0.512}}
+{"line":48,"hop":0,"pass":6,"at":445.44,"status":"0","/tmp/{temporary}/en":[16,"e158ea864f55","cqb_hello\nqbBye\n"]}
+{"line":51,"hop":1,"pass":6,"at":447.65,"ms":0.42,"command":"comm -23 '/tmp/{temporary}/used' '/tmp/{temporary}/en'","status":"0","alone":{"ms":0.371}}
+{"line":51,"hop":0,"pass":6,"at":449.04,"status":"0","/tmp/{temporary}/missing":[0,"e3b0c44298fc",""]}
+{"line":56,"hop":0,"pass":6,"at":450.18,"status":"0","$rc":"0"}
+{"line":59,"hop":0,"pass":17,"at":451.09,"status":"0","$f":"/tmp/{temporary}/lang/de.js"}
+{"line":26,"hop":1,"pass":18,"at":454.07,"ms":0.42,"command":"grep -oE 'theUILang\\.[A-Za-z_][A-Za-z0-9_]*' '/tmp/{temporary}/lang/de.js'","status":"0","out":[56,"e313dbdd7d95","theUILang.cqb_hello\ntheUILang.qbBye\ntheU"],"alone":{"ms":0.591}}
+{"line":27,"hop":1,"pass":18,"at":454.07,"ms":1.23,"command":"sed 's/^theUILang\\.//'","status":"0","in":[56,"e313dbdd7d95","theUILang.cqb_hello\ntheUILang.qbBye\ntheU"],"out":[26,"c74a107b5907","cqb_hello\nqbBye\ncqb_stray\n"],"alone":{"ms":0.396}}
+{"line":27,"hop":2,"pass":18,"at":454.72,"ms":1.34,"command":"LC_ALL=C sort -u","status":"0","in":[26,"c74a107b5907","cqb_hello\nqbBye\ncqb_stray\n"],"out":[26,"55d7defaa70b","cqb_hello\ncqb_stray\nqbBye\n"],"alone":{"ms":0.526}}
+{"line":62,"hop":0,"pass":12,"at":458.02,"status":"0","/tmp/{temporary}/tr":[26,"55d7defaa70b","cqb_hello\ncqb_stray\nqbBye\n"]}
+{"line":63,"hop":1,"pass":12,"at":459.87,"ms":0.36,"command":"comm -13 '/tmp/{temporary}/en' '/tmp/{temporary}/tr'","status":"0","out":[10,"7337590f9070","cqb_stray\n"],"alone":{"ms":0.413}}
+{"line":63,"hop":0,"pass":12,"at":461.2,"status":"0","/tmp/{temporary}/extra":[10,"7337590f9070","cqb_stray\n"]}
+{"line":64,"hop":1,"pass":12,"at":462.89,"ms":0.49,"command":"comm -23 '/tmp/{temporary}/en' '/tmp/{temporary}/tr'","status":"0","alone":{"ms":0.453}}
+{"line":64,"hop":0,"pass":12,"at":464.73,"status":"0","/tmp/{temporary}/absent":[0,"e3b0c44298fc",""]}
+{"line":65,"hop":1,"pass":12,"at":466.34,"ms":0.41,"command":"basename '/tmp/{temporary}/lang/de.js'","status":"0","out":[6,"9c5e0686daea","de.js\n"],"alone":{"ms":0.393}}
+{"line":65,"hop":0,"pass":12,"at":467.94,"status":"0","$name":"de.js"}
+{"line":68,"hop":1,"pass":4,"at":469.08,"command":"echo 'FAIL: lang/de.js key set differs from lang/en.js:'","status":"0","out":[50,"d15f8f9f6fda","FAIL: lang/de.js key set differs from la"],"alone":{}}
+{"line":74,"hop":1,"pass":2,"at":470.91,"command":"echo '  stray (here, not in en.js):'","status":"0","out":[30,"8fa635257625","  stray (here, not in en.js):\n"],"alone":{}}
+{"line":75,"hop":1,"pass":2,"at":472.22,"ms":0.37,"command":"sed 's/^/    - /' '/tmp/{temporary}/extra'","status":"0","out":[16,"f73098ec479a","    - cqb_stray\n"],"alone":{"ms":0.439}}
+{"line":77,"hop":0,"pass":12,"at":473.81,"status":"0","$rc":"1"}
+{"line":59,"hop":0,"pass":18,"at":474.92,"status":"0","$f":"/tmp/{temporary}/lang/en.js"}
+{"line":83,"hop":1,"pass":6,"at":476.52,"ms":0.38,"command":"rm -rf '/tmp/{temporary}'","status":"0","alone":{"ms":0.39}}
+{"line":83,"hop":0,"pass":6,"at":477.97,"status":"0","/tmp/{temporary}":[6,"552e423045fc","(none)"]}
+{"line":112,"hop":0,"pass":1,"at":479.08,"status":"0","$ec":"1"}
+{"line":113,"hop":1,"pass":1,"at":480.44,"command":"echo 'selftest translation-stray-key: PASS'","status":"0","out":[37,"45cb4bb8b79f","selftest translation-stray-key: PASS\n"],"alone":{}}
+{"line":113,"hop":0,"pass":1,"at":481.66,"status":"0","$fail":"0"}
+{"line":115,"hop":1,"pass":1,"at":483.19,"ms":0.38,"command":"rm -rf '/tmp/{temporary}'","status":"0","alone":{"ms":0.409}}
+{"line":115,"hop":0,"pass":1,"at":484.7,"status":"0","/tmp/{temporary}":[6,"552e423045fc","(none)"]}

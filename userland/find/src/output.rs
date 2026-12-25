@@ -1,14 +1,40 @@
 use super::*;
+use bu_bytes::{Charset, Unit};
 use bu_fmt::escape;
 use std::fs::File;
 use std::os::unix::ffi::OsStringExt;
 pub(super) fn print(out: &mut dyn Write, path: &Path, end: u8, terminal: bool) -> io::Result<()> {
+    let name = path.as_os_str().as_bytes();
     if end == b'\n' && terminal {
-        out.write_all(&bu_quote::Style::ShellEscape.quote_bytes(path.as_os_str().as_bytes()))?;
+        out.write_all(&harmless(name, Charset::of_locale()))?;
     } else {
-        out.write_all(path.as_os_str().as_bytes())?;
+        out.write_all(name)?;
     }
     out.write_all(&[end])
+}
+/// A name that sends no commands to a terminal: what does not print is a question mark.
+fn harmless(name: &[u8], charset: Charset) -> Vec<u8> {
+    let mut shown = Vec::with_capacity(name.len());
+    for (at, unit) in charset.unit_indices(name) {
+        match unit {
+            Unit::Scalar(c) if bu_locale::Class::Print.matches(c) => {
+                shown.extend_from_slice(&name[at..at + unit.width()]);
+            }
+            _ => shown.push(b'?'),
+        }
+    }
+    shown
+}
+
+#[test]
+fn a_terminal_gets_only_what_prints() {
+    let name = "a b'\u{1b}[2J\n\u{e9}\u{2028}".as_bytes();
+    let name = [name, b"\xe9"].concat();
+    assert_eq!(
+        harmless(&name, Charset::Utf8),
+        "a b'?[2J?\u{e9}??".as_bytes()
+    );
+    assert_eq!(harmless(&name, Charset::Bytes), b"a b'?[2J???????");
 }
 /// How wide the columns of -ls are that fit what stands in them.
 pub(super) struct Widths {
@@ -169,9 +195,8 @@ impl Output {
                                 value => value?,
                             };
                             if terminal && "fhlpP".contains(*code) {
-                                value = OsString::from_vec(
-                                    bu_quote::Style::ShellEscape.quote_bytes(value.as_bytes()),
-                                );
+                                let shown = harmless(value.as_bytes(), Charset::of_locale());
+                                value = OsString::from_vec(shown);
                             }
                             let numeric = matches!(code, 'm' | 'd');
                             if numeric {

@@ -39,7 +39,8 @@ Mark writable terminals with +, blocked terminals with \-, and unknown ones with
 Select terminated sessions, login prompts, init processes, run levels, or clock changes.
 .TP
 .B \-s
-Select the short session listing.
+Leave out the columns that the other options add, except with -a and -d. Alone it changes
+nothing.
 .SH SOURCES
 Whoever keeps utmp(5) records the boot in it: init, or a systemd that was built with
 utmp. On Linux, when

@@ -357,8 +357,8 @@ fn output_name_is_probed_before_sandboxing() {
 fn mount_read_is_local_to_df() {
     if let Ok(program) = env::var("MOUNT_CHECK") {
         assert!(File::open("/proc/self/status").is_err());
-        assert!(File::open("/proc/self/mountinfo").is_err());
-        assert_eq!(fs::read("/proc/mounts").is_ok(), program == "df");
+        assert!(File::open("/proc/self/mounts").is_err());
+        assert_eq!(fs::read("/proc/self/mountinfo").is_ok(), program == "df");
         return;
     }
     let (_, suite) = suite("df");

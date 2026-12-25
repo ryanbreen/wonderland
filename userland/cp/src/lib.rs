@@ -9,7 +9,7 @@ use std::io::BufRead;
 use std::{
     fs,
     io::{self, Write},
-    os::unix::fs::{self as unix, DirBuilderExt, PermissionsExt},
+    os::unix::fs::{DirBuilderExt, PermissionsExt},
     path::{Path, PathBuf},
     process::ExitCode,
 };
@@ -185,9 +185,14 @@ impl Install {
     fn bits(&self) -> u32 {
         self.mode.unwrap_or(0o755)
     }
-    fn mkdir(&self, path: &Path, verbose: bool) -> io::Result<()> {
+    /// Or what kept it from being made, and why.
+    fn mkdir<'p>(&self, path: &'p Path, verbose: bool) -> Result<(), (&'p Path, io::Error)> {
+        let here = |e| (path, e);
         if path.as_os_str().is_empty() {
-            return Ok(());
+            return match self.directory {
+                true => Err(here(io::ErrorKind::NotFound.into())),
+                false => Ok(()),
+            };
         }
         let old = path.is_dir();
         let mut missing = Vec::new();
@@ -197,30 +202,46 @@ impl Install {
             }
             missing.push(p);
         }
+        let mut fresh = None;
         for p in missing.into_iter().rev() {
-            fs::DirBuilder::new().mode(0o700).create(p)?;
+            // The system does not apply the umask where a default access control list
+            // decides, and one can give a parent less than its mode.
+            let parent = p != path || !self.directory;
+            let umask = bu_sys::replace_umask(0);
+            let mode = if parent { 0o755 } else { 0o700 };
+            let made = match parent {
+                true => fs::DirBuilder::new().mode(mode).create(p),
+                false => chown::Fresh::make(p, mode).map(|made| fresh = Some(made)),
+            };
+            bu_sys::replace_umask(umask);
+            made.map_err(|e| chown::unmade(p, p == path && self.directory, e))?;
             if verbose {
                 REPORTS.with_borrow_mut(|reports| {
                     reports.line(format_args!("install: creating directory {}", quote(p)))
                 })
             }
-            if p != path || !self.directory {
-                let inherited = unix::MetadataExt::mode(&fs::metadata(p)?) & 0o2000;
-                fs::set_permissions(p, fs::Permissions::from_mode(0o755 | inherited))?
-            }
         }
         if self.directory {
-            if self.owner.is_some() || self.group.is_some() {
-                unix::chown(path, self.owner, self.group)
-                    .map_err(|e| io::Error::new(e.kind(), OwnershipError(e)))?
+            // A link to a directory that was there is followed, and none that has come since.
+            let (parent, name) = (None, path);
+            let at = fresh.as_ref().map(chown::Fresh::entry);
+            let at = at.unwrap_or(bu_sys::Entry { parent, name });
+            let found = bu_sys::Found::open(at, fresh.is_none()).map_err(here)?;
+            if !found.look().map_err(here)?.is_dir() {
+                return Err(here(io::ErrorKind::NotADirectory.into()));
             }
-            let now = unix::MetadataExt::mode(&fs::metadata(path)?) & 0o7777;
+            if self.owner.is_some() || self.group.is_some() {
+                found
+                    .chown(self.owner, self.group)
+                    .map_err(|e| here(io::Error::new(e.kind(), OwnershipError(e))))?
+            }
+            let now = found.look().map_err(here)?.mode & 0o7777;
             let bits = match self.made {
                 Some(made) if old => made.again(now),
                 Some(made) => made.full(now),
                 None => 0o755,
             };
-            fs::set_permissions(path, fs::Permissions::from_mode(bits))?;
+            found.set_mode(bits).map_err(here)?;
         }
         Ok(())
     }
@@ -540,7 +561,7 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
             let text = "the strip option may not be used when installing a directory";
             return d.error(text, 1);
         }
-        if target.is_some() || literal {
+        if target.is_some() {
             return d.error(
                 "target directory not allowed when installing a directory",
                 1,
@@ -548,7 +569,7 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
         }
         let mut status = ExitCode::SUCCESS;
         for f in files {
-            if let Err(e) = install.mkdir(Path::new(f), verbose) {
+            if let Err((f, e)) = install.mkdir(Path::new(f), verbose) {
                 let refused = ownership(&e);
                 let what = if NAMES_OWNERSHIP && refused.is_some() {
                     "change owner and permissions of"
@@ -557,7 +578,7 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
                 };
                 let reason = file_error(refused.unwrap_or(&e));
                 status = d.error(
-                    format!("cannot {what} {}: {reason}", quote(Path::new(f))),
+                    format!("cannot {what} {}: {reason}", quote(f)),
                     1,
                 )
             }
@@ -623,8 +644,9 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
         );
     }
     if target.is_some() && install.leading {
-        if let Err(e) = install.mkdir(dest, verbose) {
-            return d.error(file_error(&e), 1);
+        if let Err((at, e)) = install.mkdir(dest, verbose) {
+            let reason = file_error(&e);
+            return d.error(format!("cannot create directory {}: {reason}", quote(at)), 1);
         }
     }
     let directory = !literal && dest.is_dir();
@@ -684,7 +706,7 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
             .parent()
             .filter(|p| !p.as_os_str().is_empty() && install.leading)
         {
-            if let Err(e) = install.mkdir(parent, verbose) {
+            if let Err((parent, e)) = install.mkdir(parent, verbose) {
                 status = d.error(
                     format!(
                         "cannot create directory {}: {}",

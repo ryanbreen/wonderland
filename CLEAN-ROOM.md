@@ -3,7 +3,7 @@
 Wonderland was developed in the Breenix repository up to commit
 `e06739edccea6a7ce45b5af9dfafafaf80095038`, made on 2026-12-21.
 [PROVENANCE.md](PROVENANCE.md) lists the Breenix pull requests behind each command and
-crate. Contributions here follow the clean-room rule below, and each pull request
+crate. Work here follows the clean-room rule below, and each pull request
 attests to it (see [CONTRIBUTING.md](CONTRIBUTING.md)).
 
 ## The rule
@@ -79,26 +79,26 @@ Some goldens are not a reference's output. `scripts/check.py` counts the cases a
 ORACLE rows by what they record, and fails when this text no longer matches them:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 14,495 cases. bcapture records the 13,428 marked
+The suites' manifests hold 14,553 cases. bcapture records the 13,486 marked
 `"source":"gnu"`, and the 1,067 marked `"source":"manual"` are written by hand.
 
-The ORACLE files hold 13,956 rows, for 580 commands.
+The ORACLE files hold 14,014 rows, for 580 commands.
 
-- 13,824 rows name a pinned reference program:
-  - 13,814 by a container image's SHA-256 ID (`sha256:...`);
+- 13,882 rows name a pinned reference program:
+  - 13,872 by a container image's SHA-256 ID (`sha256:...`);
   - 9 by a local image tag (`breenix-p2c-util`);
   - 1 by a Homebrew package.
 
-  452 of these rows carry a `manual:` note: bcapture did not record the case, and the
-  note says why. The other 13,372 name the reference without a note.
+  453 of these rows carry a `manual:` note: bcapture did not record the case, and the
+  note says why. The other 13,429 name the reference without a note.
 - 116 rows, in 13 commands, record our own build's output (`Breenix PROGRAM TARGET`),
   checked by decoding it with the reference that the row names after `decoded by`.
-- 16 of 13,956 rows, in 8 commands (`colcrt`, `crond`, `dircolors`, `ed`, `funzip`,
+- 16 of 14,014 rows, in 8 commands (`colcrt`, `crond`, `dircolors`, `ed`, `funzip`,
   `unzip`, `vi`, and `zip`), name the reference `none`. They are Breenix-only cases
   with no reference golden, so their goldens are not a reference's output. 16 of 16
   say why after `manual:`.
 
-577 of 14,495 cases have no ORACLE row (577 of the 1,067 marked `manual`).
+576 of 14,553 cases have no ORACLE row (576 of the 1,067 marked `manual`).
 <!-- goldens: end -->
 
 ## Rules for the code

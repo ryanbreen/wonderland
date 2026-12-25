@@ -496,6 +496,12 @@ fn a_file_that_starts_with_a_comment_names_the_system_that_wrote_it() {
     assert!(replay("sadf", &["-J", "-H"], &records).is_err());
 }
 #[test]
+fn half_a_second_rounds_the_interval_up() {
+    let records = [(1, "1.00 0\n"), (4, "3.50 0\n")].map(|(time, up)| with(time, "uptime", up));
+    let text = replay("sadf", &["-d"], &records).unwrap();
+    assert!(text.lines().last().unwrap().contains(";3;"), "{text}");
+}
+#[test]
 fn the_times_of_s_and_e_are_those_that_the_report_shows() {
     let records = [0, 1, 2, 3].map(|hour| with(hour * 3600 + 1, "offset", "7200"));
     let shown = |args: &[&str]| {
@@ -882,6 +888,17 @@ fn a_damaged_file_does_not_replace_the_report_of_the_whole_day() {
     assert!(run("", &[]).is_err());
     assert!(!names(&dir).contains(".sar"), "{}", names(&dir));
     fs::remove_dir_all(dir).unwrap();
+}
+#[test]
+fn sadc_takes_the_name_of_one_report() {
+    let flags = |list: &str| {
+        let o = Args::parse("sadc", vec!["-S".into(), list.into()])?;
+        history::metrics(&o)
+    };
+    assert_eq!(flags("A_CPU,").unwrap(), 0);
+    assert_eq!(flags("A_CPU,A_DISK").unwrap(), flags("DISK").unwrap());
+    assert_eq!(flags("A_IRQ,,SNMP").unwrap(), flags("INT,SNMP").unwrap());
+    assert!(flags("A_NONE").is_err() && flags("").is_err());
 }
 /// One that is slow to read the counters for a new file, or for one of the month before, must
 /// not take away what another collector wrote meanwhile.

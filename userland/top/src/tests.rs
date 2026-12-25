@@ -264,10 +264,8 @@ fn threads_have_rows_and_own_files() {
             .to_owned()
     });
     assert_eq!(ids, ["7", "8"]);
-    // Bytes that are no character are kept, and controls are not.
-    assert!(rows
-        .iter()
-        .all(|r| r.contains(&255) && !r.contains(&27) && !r.contains(&10)));
+    // The reference has a mark for bytes that are no character, and for controls.
+    assert!(rows.iter().all(|r| plain(r).contains("run ??[2J")));
 
     for (at, id) in [("ns", 100), ("task/7/ns", 100), ("task/8/ns", 200)] {
         let dir = system.p.process(7).join(at);
@@ -438,6 +436,31 @@ fn the_number_of_a_thread_is_no_pid() {
     assert_eq!(top.keys(b"k\n\n"), Action::Kill(own, 15));
     let refused = said(&format!("{thread} is a thread of PID {own}"));
     assert_eq!(top.keys(format!("r{thread}\n").as_bytes()), refused);
+    assert_eq!(top.keys(format!("Y{thread}\n").as_bytes()), refused);
+}
+
+#[test]
+fn a_number_that_another_process_took_is_left_alone() {
+    let system = System::new("taken");
+    let mut top = system.top(&[]);
+    assert_eq!(top.keys(b"k7\n\n"), Action::Kill(7, 15));
+    let ask = |top: &Top, pid| super::run::allowed(&top.o, &top.frame, pid);
+    top.o.readonly = false;
+    assert!(ask(&top, 7).is_ok() && ask(&top, 4000).is_ok());
+    system.at(0, 2);
+    assert_eq!(ask(&top, 7).unwrap_err().raw_os_error(), Some(3));
+}
+
+// Compared with the reference in both locales.
+#[test]
+fn what_the_terminal_cannot_show_is_marked() {
+    use super::line::cells_in;
+    use bu_bytes::Charset;
+    let text = b"\xc3\xaf \xe6\xbc\xa2\xff\xc2\x85\x1b";
+    let shown = |limit, charset| String::from_utf8(cells_in(text, limit, charset).0).unwrap();
+    assert_eq!(shown(80, Charset::Utf8), "\u{ef} \u{6f22}????");
+    assert_eq!(shown(80, Charset::Bytes), "?? ??????.");
+    assert_eq!(shown(3, Charset::Utf8), "\u{ef} ");
 }
 
 #[test]
@@ -659,7 +682,7 @@ fn panels_show_the_first_task_and_mark_its_elements() {
         lines[at..].split(|&b| b == 27).next().unwrap().to_vec()
     };
     for (key, first, next) in [
-        (14, &b"ONE=two words"[..], &b"TWO=\xff"[..]),
+        (14, &b"ONE=two words"[..], &b"TWO=?"[..]),
         (11, b"one two", b"three"),
     ] {
         top.press(Key::Byte(key));
@@ -700,9 +723,9 @@ fn settings_are_read_as_they_were_saved() {
     let etc = system.root.join("etc");
     let path = system.root.join("home/toprc");
     let load = |args: &[&[u8]]| Options::load(args, Some(path.clone()), &etc, true);
-    load(&[]).unwrap().save().unwrap();
+    load(&[]).unwrap().save(false).unwrap();
     let theirs = fs::read(&path).unwrap();
-    load(&[]).unwrap().save().unwrap();
+    load(&[]).unwrap().save(false).unwrap();
     assert_eq!(
         fs::read_to_string(&path).unwrap(),
         String::from_utf8(theirs.clone()).unwrap()
@@ -715,7 +738,7 @@ fn settings_are_read_as_they_were_saved() {
     top.keys(b"Ag3\nc1SiGMe\n");
     top.keys(b"OPID>5\n");
     assert_eq!(top.keys(b"W"), Action::Save);
-    top.o.save().unwrap();
+    top.o.save(false).unwrap();
     assert!(fs::read(&path).unwrap().ends_with(by_hand));
     let again = load(&[]).unwrap();
     assert!(again.alternate && again.current == 2 && again.name == b"Me");
@@ -728,15 +751,23 @@ fn settings_are_read_as_they_were_saved() {
     let link = system.root.join("home/link");
     std::os::unix::fs::symlink("../dots/top/toprc", &link).unwrap();
     let linked = Options::load(&[], Some(link.clone()), &etc, true).unwrap();
-    linked.save().unwrap();
-    linked.save().unwrap();
+    linked.save(false).unwrap();
+    linked.save(false).unwrap();
     assert!(fs::symlink_metadata(&link).unwrap().is_symlink());
     assert_eq!(
         fs::read(system.root.join("dots/top/toprc")).unwrap(),
         theirs
     );
+    // Root does not follow the link of another user, which this one is unless root runs this.
+    if bu_sys::user_ids().1 != 0 {
+        let error = linked.save(true).unwrap_err();
+        assert_eq!(error.to_string(), "The link belongs to another user");
+    }
     let device = Options::load(&[b"-A"], Some("/dev/null".into()), &etc, true).unwrap();
-    assert_eq!(device.save().unwrap_err().to_string(), "Not a regular file");
+    assert_eq!(
+        device.save(false).unwrap_err().to_string(),
+        "Not a regular file"
+    );
 
     // -A does without the file.
     assert!(!load(&[b"-A"]).unwrap().alternate);

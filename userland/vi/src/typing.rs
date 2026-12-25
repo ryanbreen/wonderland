@@ -1,18 +1,16 @@
 //! How keys come in: as they are typed, from a mapping, from a register, or from :normal.
 use crate::edit::{word, Cut, Look, Result, Visual, ESCAPE, MAX_COUNT};
-use crate::motion::{first, Pos};
+use crate::motion::Pos;
 use bu_bytes::ByteSlice;
-use bu_lines::{Editor, Keys, Typist, WindowCommand};
+use bu_lines::{Editor, Typist, WindowCommand};
 use bu_screen::Key;
 use std::{any::Any, io, time::Duration};
 
 impl Visual {
     /// Take a key as it is typed: record it for a macro, and look for a mapping.
     pub fn key(&mut self, key: Key, out: &mut dyn io::Write) {
-        if self.notices.asks() {
-            return self.answer_notice(&key, out);
-        }
         if self.expansion == 0 {
+            self.editor.aborted = false;
             if let Some((_, keys)) = &mut self.recording {
                 encode(&key, keys);
             }
@@ -102,7 +100,10 @@ impl Visual {
             self.end() != before.end && before.top <= self.pos.row && shown
         };
         let gone = read || filtered;
-        if !self.said && (!same || scrolled) || self.typed && scrolled || gone {
+        if !self.said && (!same || scrolled)
+            || self.typed && scrolled && self.counted.is_empty()
+            || gone
+        {
             self.message.clear();
         }
     }
@@ -110,8 +111,12 @@ impl Visual {
     /// Whether all lines that are new since some time came in front of the line that was at
     /// the top of the screen. Measured: the message line stays then.
     pub(crate) fn pushed(&self, top: usize, first: Option<u64>, lines: usize) -> bool {
-        let now = first.and_then(|id| self.editor.buffer.position(id));
-        self.top == top && now.is_some_and(|now| now > top && now - top + lines == self.end())
+        // Where that line has to be then, so that a long text is not searched for it.
+        let new = self.end().saturating_sub(lines);
+        self.top == top
+            && new > 0
+            && first.is_some()
+            && self.editor.buffer.line_id(top + new) == first
     }
 
     /// The mode whose mappings a key has now, if any.
@@ -140,6 +145,11 @@ impl Visual {
             self.raw_key(key, out);
             return;
         }
+        let plain = !self.literal && !self.is_taking_a_character() && self.asking.is_none();
+        if plain && self.waiting.is_empty() && self.editor.is_paste_key(&bytes) {
+            self.editor.turn_paste();
+            return;
+        }
         if self.map_mode().is_none() && self.waiting.is_empty() {
             self.raw_key(key, out);
             return;
@@ -151,10 +161,25 @@ impl Visual {
     /// How long to wait for the next key: until it comes, unless the keys so far can be a
     /// mapping whose rest may not come.
     pub fn patience(&self) -> Duration {
+        if self.waiting.is_empty() && self.matched {
+            // The cursor comes back from the match: Vim's reference manual, matchtime.
+            return Duration::from_millis(self.editor.num("matchtime") as u64 * 100);
+        }
         if self.waiting.is_empty() || !self.editor.flag("timeout") {
             return Duration::MAX;
         }
         Duration::from_millis(self.editor.num("timeoutlen") as u64)
+    }
+
+    /// How long an Escape waits for the rest of the bytes that some keys send: Vim's
+    /// reference manual, ttimeoutlen. Below 0 it is as short as people do not notice.
+    pub fn key_patience(&self) -> Duration {
+        let long = self.editor.num("ttimeoutlen") as isize;
+        match u64::try_from(long) {
+            Ok(_) if !self.editor.flag("ttimeout") && !self.editor.flag("timeout") => Duration::MAX,
+            Ok(long) => Duration::from_millis(long),
+            Err(_) => Duration::from_millis(50),
+        }
     }
 
     /// Give up on a longer mapping, after some time without a key.
@@ -186,6 +211,7 @@ impl Visual {
             return;
         }
         let mut keys = std::mem::take(&mut self.waiting).into_iter();
+        let asked = self.editor.asked;
         if let Some((taken, mapping)) = found {
             let mut length = 0;
             let mut rest = Vec::new();
@@ -201,46 +227,28 @@ impl Visual {
             // Vim's reference manual, recursive_mapping: when the new keys start with the
             // old ones, the first is not mapped again.
             let skip = mapping.keys.starts_with(&bytes[..taken]);
+            let silent = self.silent;
+            self.silent |= mapping.silent;
             self.expand(&mapping.keys, 1, mapping.again, skip, out);
+            self.silent = silent;
             if !self.failed {
-                self.feed_all(rest.into_iter(), out);
+                self.feed_all(rest.into_iter(), asked, out);
             }
             return;
         }
         if let Some(key) = keys.next() {
             self.raw_key(key, out);
         }
-        self.feed_all(keys, out);
+        self.feed_all(keys, asked, out);
     }
 
-    fn feed_all(&mut self, mut keys: impl Iterator<Item = Key>, out: &mut dyn io::Write) {
-        while !self.editor.is_met() {
-            match keys.next() {
-                Some(key) => self.feed(key, out),
-                None => return,
+    /// Type keys, until there was a question about a file since `asked`.
+    fn feed_all(&mut self, keys: impl Iterator<Item = Key>, asked: usize, out: &mut dyn io::Write) {
+        for key in keys {
+            if self.editor.asked != asked {
+                return;
             }
-        }
-        self.defer_keys(keys, !self.literal);
-    }
-
-    /// Keep keys for when the question about a file has its answer, which they are not.
-    fn defer_keys(&mut self, keys: impl Iterator<Item = Key>, mapped: bool) {
-        let mut bytes = Vec::new();
-        keys.for_each(|key| encode(&key, &mut bytes));
-        self.editor.defer_keys(Keys {
-            bytes,
-            mapped,
-            ends: false,
-        });
-    }
-
-    /// Type the keys that waited for that. One that fails ends them.
-    pub(crate) fn type_rest(&mut self, keys: Keys, out: &mut dyn io::Write) {
-        self.expand(&keys.bytes, 1, keys.mapped, false, out);
-        if keys.ends {
-            self.end_keys(out);
-        } else if self.failed {
-            self.editor.drop_keys();
+            self.feed(key, out);
         }
     }
 
@@ -249,7 +257,12 @@ impl Visual {
         self.expansion += 1;
         self.give_up(out);
         self.expansion -= 1;
-        while !self.idle() && !self.editor.done() {
+        if self.asking.is_some() {
+            // Measured: a command line that is given up empties the message line.
+            self.unsay();
+        }
+        // A selection is not a part of a command, and stays.
+        while !(self.idle() || self.is_selecting()) && !self.editor.done() {
             self.raw_key(Key::Escape, out);
         }
         // One that fails ends the keys of its line, and the next line goes on.
@@ -279,21 +292,17 @@ impl Visual {
             self.editor.buffer.hold(true);
         }
         self.expansion += 1;
-        'expand: for turn in 1..=count {
+        // Measured: a question about a file ends the keys, whatever its answer is.
+        let asked = self.editor.asked;
+        'expand: for _ in 0..count {
             if bu_lines::interrupted() {
                 self.fail("Interrupted");
                 break;
             }
-            let mut keys = decode_all(bytes).into_iter().enumerate();
-            while let Some((i, key)) = keys.next() {
+            for (i, key) in decode_all(bytes).into_iter().enumerate() {
                 self.literal = !mapped || skip && i == 0;
                 self.key(key, out);
-                if self.editor.done() || self.failed {
-                    break 'expand;
-                }
-                if self.editor.is_met() {
-                    let more = decode_all(&bytes.repeat(count - turn));
-                    self.defer_keys(keys.map(|(_, key)| key).chain(more), mapped);
+                if self.editor.done() || self.failed || self.editor.asked != asked {
                     break 'expand;
                 }
             }
@@ -329,16 +338,7 @@ impl Typist for Visual {
         let typed = std::mem::take(&mut self.keys);
         let waiting = std::mem::take(&mut self.waiting);
         self.expand(keys, 1, mapped, false, out);
-        if self.editor.is_met() {
-            // The rest of the keys wait for an answer, and so does their end.
-            self.editor.defer_keys(Keys {
-                bytes: Vec::new(),
-                mapped,
-                ends: true,
-            });
-        } else {
-            self.end_keys(out);
-        }
+        self.end_keys(out);
         self.keys = typed;
         self.waiting = waiting;
         self.editor.buffer.focus(self.pos.row);
@@ -407,7 +407,11 @@ impl Visual {
     pub(crate) fn go(&mut self, (row, col): (usize, Option<usize>)) {
         let there = row.clamp(1, self.end());
         let col = col.filter(|_| there == row);
-        self.pos = Pos::new(there, col.unwrap_or_else(|| first(self.line(there))));
+        let col = match col {
+            Some(col) => col,
+            None => self.landing(there),
+        };
+        self.pos = Pos::new(there, col);
         self.goal = None;
     }
 }

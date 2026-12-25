@@ -1,3 +1,5 @@
+<!-- Visiting? Fork away, but it's hard to imagine accepting code contributions here. A bug report, in any format, would be loved instead: https://github.com/ryanbreen/wonderland/issues/new. This template is for the repository's own pull requests. -->
+
 ## What this changes
 
 <!-- The commands or crates it touches, and what a user sees differently. -->

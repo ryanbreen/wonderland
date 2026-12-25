@@ -19,6 +19,7 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> io::Result<bool> {
     let mut threads = false;
     let mut hidden = false;
     let mut check_root = false;
+    let mut zombies = false;
     let mut sep = b" ".as_slice();
     let args: Vec<_> = argv.skip(1).collect();
     let mut words = args.iter().map(|v| v.as_encoded_bytes());
@@ -31,7 +32,7 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> io::Result<bool> {
             }
             b"--help" | b"-h" => {
                 bu_diag::stdout(|out| {
-                    writeln!(out, "Usage: pidof [-scqtwx] [-o PID,...] [-S SEP] NAME...\n-s one result per name  -c same root  -q status only  -t threads\n-w include empty command lines  -x include interpreted scripts\n-o omit IDs or %PPID  -S or -d choose a separator (empty for NUL)")
+                    writeln!(out, "Usage: pidof [-scnqtwxz] [-o PID,...] [-S SEP] NAME...\n-s one result per name  -c same root  -q status only  -t threads\n-w include empty command lines  -x include interpreted scripts\n-z include zombies  -n accepted: no program's file is read\n-o omit IDs or %PPID  -S or -d choose a separator (empty for NUL)")
                 })?;
                 return Ok(true);
             }
@@ -59,6 +60,9 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> io::Result<bool> {
                 b't' => threads = true,
                 b'w' => hidden = true,
                 b'c' => check_root = true,
+                b'z' => zombies = true,
+                // No program's file is read here, on a network or not.
+                b'n' => (),
                 b'o' | b'S' | b'd' => {
                     let v = if a.len() > i + 1 {
                         &a[i + 1..]
@@ -94,7 +98,7 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> io::Result<bool> {
     };
     let mut groups = vec![Vec::new(); names.len()];
     for stat in proc
-        .select(|s| s.state != b'Z' && !omit.contains(&s.pid))?
+        .select(|s| (zombies || s.state != b'Z') && !omit.contains(&s.pid))?
         .into_iter()
         .rev()
     {
@@ -104,7 +108,7 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> io::Result<bool> {
         let argv = proc.cmdline(stat.pid).unwrap_or_default();
         // An empty argv[0] still belongs to a userspace process. Only
         // a missing command line needs -w.
-        if argv.is_empty() && !hidden {
+        if argv.is_empty() && !hidden && stat.state != b'Z' {
             continue;
         }
         let program = argv.first().map(Vec::as_slice).unwrap_or_default();

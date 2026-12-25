@@ -6,14 +6,17 @@
 //! keyed one. Files with no native counterpart, such as smaps and io, do
 //! not exist here. A task directory is named by the thread's ID, as
 //! pthread_threadid_np(3) reports it on macOS and thr_self(2) on FreeBSD.
-use crate::{Internet, Open, USER_HZ as HZ};
+use crate::{Ask, Internet, Open, USER_HZ as HZ};
 use bu_sys::procinfo as host;
 use std::{
     collections::BTreeMap,
     ffi::OsString,
     fs,
     io::{self, Result},
-    os::unix::ffi::{OsStrExt, OsStringExt},
+    os::unix::{
+        ffi::{OsStrExt, OsStringExt},
+        fs::MetadataExt,
+    },
     path::{Component, Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -302,11 +305,14 @@ fn internet(s: &host::Internet) -> Internet {
     }
 }
 /// Every descriptor's records, from one listing.
-pub fn open_files(pid: u32) -> Result<BTreeMap<u32, Open>> {
+pub fn open_files(pid: u32, ask: Ask<'_>) -> Result<BTreeMap<u32, Open>> {
     let open = |d: &host::Descriptor| {
         let path = link(d);
-        let metadata = status_of(&path).ok();
         let info = Some(fdinfo(d));
+        let file = path.is_absolute();
+        let metadata = file.then(|| ask(&path, info.as_deref(), &path)).flatten();
+        // Another file can have the name by now, and a caller may signal who uses this one.
+        let metadata = metadata.filter(|file| agrees((d.device, d.inode), file));
         (
             d.fd as u32,
             Open {
@@ -612,8 +618,44 @@ pub fn read_link(name: &Path) -> Result<PathBuf> {
     Ok(PathBuf::from(OsString::from_vec(bytes)))
 }
 
+/// The attributes of the file that a link stands for. The kernel gives a name, and the file
+/// of that name can be another one by now.
 pub fn metadata(name: &Path) -> Result<fs::Metadata> {
-    status_of(&read_link(name)?)
+    let file = status_of(&read_link(name)?)?;
+    is_same(name, &file).then_some(file).ok_or_else(missing)
+}
+
+/// Whether a file, found by the name in a link such as `42/exe`, is the one that the process
+/// uses. Where the kernel does not say, it is not.
+pub fn is_same(name: &Path, file: &fs::Metadata) -> bool {
+    let identity = || {
+        let w = words(name)?;
+        let [p, rest @ ..] = &w[..] else {
+            return Err(missing());
+        };
+        let pid = pid(p).ok_or_else(missing)?;
+        match rest.iter().map(Vec::as_slice).collect::<Vec<_>>()[..] {
+            [b"exe"] => host::identity(pid, host::Used::Program),
+            [b"cwd"] => host::identity(pid, host::Used::Directory),
+            [b"root"] => match host::identity(pid, host::Used::Root)? {
+                // It never asked for another one.
+                (_, 0) => fs::metadata("/").map(|root| (root.dev(), root.ino())),
+                own => Ok(own),
+            },
+            [b"fd", n] => host::descriptor(pid, fd(n)?).map(|d| (d.device, d.inode)),
+            _ => Err(missing()),
+        }
+    };
+    identity().is_ok_and(|own| agrees(own, file))
+}
+
+fn agrees((device, inode): (u64, u64), file: &fs::Metadata) -> bool {
+    // macOS has a sign on one of the two numbers for a device.
+    let is_device = match cfg!(target_os = "macos") {
+        true => device as u32 == file.dev() as u32,
+        false => device == file.dev(),
+    };
+    is_device && inode == file.ino()
 }
 
 pub fn entries(name: &Path) -> Result<Vec<OsString>> {
@@ -652,7 +694,7 @@ mod tests {
         assert!(matches!(s.state, b'R' | b'S'));
         let status = p.status(me).unwrap();
         let uid = bu_sys::user_ids().1.to_string();
-        assert!(status[b"Uid".as_slice()].split(|&b| b == b'\t').nth(1) == Some(uid.as_bytes()));
+        assert!(status.get(b"Uid").unwrap().split(|&b| b == b'\t').nth(1) == Some(uid.as_bytes()));
         let argv: Vec<Vec<u8>> = std::env::args_os().map(OsString::into_vec).collect();
         assert_eq!(p.cmdline(me).unwrap(), argv);
         assert_eq!(
@@ -710,7 +752,6 @@ mod tests {
         assert_eq!(p.fd(me).unwrap()[&n], std::env::current_exe().unwrap());
         let info = p.read(format!("{me}/fdinfo/{n}")).unwrap();
         assert!(info.starts_with(b"pos:\t0\nflags:\t00\n"), "{info:?}");
-        use std::os::unix::fs::MetadataExt;
         assert_eq!(
             p.metadata(format!("{me}/fd/{n}")).unwrap().ino(),
             file.metadata().unwrap().ino()
@@ -723,6 +764,32 @@ mod tests {
             open.metadata.as_ref().unwrap().ino(),
             file.metadata().unwrap().ino()
         );
+    }
+
+    /// fuser -k killed the process that had an old file open for one that took its name.
+    #[test]
+    fn a_new_file_is_not_the_one_that_had_its_name() {
+        use std::os::fd::AsRawFd;
+        let path = std::env::temp_dir().join(format!("bu-proc-name-{}", std::process::id()));
+        fs::write(&path, "old").unwrap();
+        let path = path.canonicalize().unwrap();
+        let file = fs::File::open(&path).unwrap();
+        let link = format!("{}/fd/{}", std::process::id(), file.as_raw_fd());
+        let p = Proc::new("/");
+        let open = || p.open_files(std::process::id()).unwrap().remove(&(file.as_raw_fd() as u32));
+        assert!(p.metadata(&link).is_ok() && open().unwrap().metadata.is_some());
+        let new = path.with_extension("new");
+        fs::write(&new, "new").unwrap();
+        fs::rename(&new, &path).unwrap();
+        let other = fs::metadata(&path).unwrap();
+        assert!(!p.is_same(&link, &other));
+        assert!(p.metadata(&link).is_err() && open().unwrap().metadata.is_none());
+        fs::remove_file(&path).unwrap();
+        for link in ["exe", "cwd", "root"] {
+            let link = format!("{}/{link}", std::process::id());
+            assert!(p.metadata(&link).is_ok(), "{link}");
+            assert!(!p.is_same(&link, &other), "{link}");
+        }
     }
 
     #[test]

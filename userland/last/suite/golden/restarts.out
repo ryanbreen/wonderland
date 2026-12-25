@@ -1,0 +1,12 @@
+runlevel (to lvl 3)   6.1.0            Wed Jan 10 12:17   still running
+reboot   system boot  6.1.0            Wed Jan 10 12:16   still running
+reboot   system boot  6.1.0            Wed Jan 10 11:46   still running
+shutdown system down  6.1.0            Wed Jan 10 11:26 - 11:46  (00:20)
+bo       pts/0        h                Wed Jan 10 10:56 - down   (00:30)
+runlevel (to lvl 5)   6.1.0            Wed Jan 10 10:47 - 11:26  (00:39)
+reboot   system boot  6.1.0            Wed Jan 10 10:46 - 11:26  (00:40)
+al       tty1                          Wed Jan 10 09:56 - crash  (00:50)
+runlevel (to lvl 5)   6.1.0            Wed Jan 10 09:47 - 10:47  (01:00)
+reboot   system boot  6.1.0            Wed Jan 10 09:46 - 11:26  (01:40)
+
+restarts begins Wed Jan 10 09:46:40 2024

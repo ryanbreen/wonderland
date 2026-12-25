@@ -9,8 +9,6 @@ use crate::{
 use bu_screen::Key;
 use std::{collections::BTreeMap, io};
 
-/// As many rows as the option cmdwinheight says when nothing sets it.
-const ROWS: usize = 7;
 const NOTICE: &str = "You discovered the command-line window! You can close it with \":q\".";
 
 /// The window of command lines while it is open, and what it changes until it is closed.
@@ -40,7 +38,9 @@ impl Visual {
         let (home, before) = (self.windows.current, self.windows.before);
         let (own, others) = (self.parked(), self.windows.others.clone());
         let layout = self.layout().clone();
-        self.split(false, bu_lines::Side::Last, Some(ROWS))?;
+        let rows = self.editor.num("cmdwinheight");
+        self.split(false, bu_lines::Side::Last, Some(rows))?;
+        self.prompt.forget(self.editor.num("history"));
         let mut text = self.prompt.history(kind).join(&b'\n');
         if !text.is_empty() {
             text.push(b'\n');

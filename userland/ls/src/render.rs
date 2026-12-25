@@ -352,7 +352,7 @@ impl Listing<'_> {
     }
     /// The key of a file's color. One that has no color is passed over for the
     /// next one that says less of the file.
-    fn color(&self, mode: u32, links: u64) -> &'static str {
+    fn color(&self, mode: u32, links: u64, capable: bool) -> &'static str {
         let or = |keys: &[(bool, &'static str)], last| {
             let mut keys = keys.iter().filter(|key| key.0).map(|key| key.1);
             keys.find(|key| self.all_colors.is_set(key)).unwrap_or(last)
@@ -374,6 +374,7 @@ impl Listing<'_> {
                 let keys = [
                     (mode & 0o4000 != 0, "su"),
                     (mode & 0o2000 != 0, "sg"),
+                    (capable, "ca"),
                     (mode & 0o111 != 0, "ex"),
                     (links > 1, "mh"),
                 ];
@@ -405,11 +406,12 @@ impl Listing<'_> {
                 None if self.missing_color => "mi",
                 None => "or",
                 Some(mode) if mode & KIND != SYMLINK || !(self.check_links || self.link_target) => {
-                    self.color(mode, look.map_or(1, |look| look.links))
+                    let capable = entry.is_some_and(|entry| entry.capable);
+                    self.color(mode, look.map_or(1, |look| look.links), capable)
                 }
                 Some(_) => match target() {
                     None if self.orphan_color || self.link_target => "or",
-                    Some(m) if self.link_target => self.color(m.mode(), m.nlink()),
+                    Some(m) if self.link_target => self.color(m.mode(), m.nlink(), false),
                     _ => "ln",
                 },
             };
@@ -703,7 +705,7 @@ fn columns(
     let limit = if o.width == 0 {
         n
     } else {
-        n.min(o.width / 3 + 1)
+        n.min(o.width.div_ceil(3))
     };
     for cols in (1..=limit).rev() {
         let rows = n.div_ceil(cols);
@@ -713,10 +715,11 @@ fn columns(
         for (i, c) in cells.iter().enumerate() {
             widths[col(i)] = widths[col(i)].max(c.width).max(least)
         }
-        // The last column counts as three at least.
+        // The last column counts as three at least. Columns that are all as narrow as
+        // that fit by the limit alone, so 27 of them also in 80.
         let last = 3_usize.saturating_sub(widths[cols - 1]);
         let total = widths.iter().sum::<usize>() + 2 * (cols - 1) + last;
-        if cols > 1 && o.width != 0 && total >= o.width {
+        if cols > 1 && o.width != 0 && total > 3 * cols && total >= o.width {
             continue;
         }
         for row in 0..rows {

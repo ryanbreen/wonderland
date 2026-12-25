@@ -32,6 +32,8 @@ pub struct Proc {
     #[cfg(any(target_os = "macos", target_os = "freebsd"))]
     native: bool,
 }
+/// What gives the attributes of an open file, from its name, its record, and where to ask.
+pub type Ask<'a> = &'a dyn Fn(&Path, Option<&[u8]>, &Path) -> Option<fs::Metadata>;
 /// An open descriptor's link text, the status of the file it refers to, and its
 /// fdinfo record, where each can be read.
 pub struct Open {
@@ -59,6 +61,42 @@ fn number<T: FromStr>(s: &[u8]) -> Result<T> {
         .ok()
         .and_then(|v| v.parse().ok())
         .ok_or_else(invalid)
+}
+/// The lines of proc_pid_status(5), found when they are asked for: a list of processes needs
+/// few of the sixty that each one has.
+#[derive(Default)]
+pub struct Status {
+    data: Vec<u8>,
+    /// Where the name ends, and the lines after it start.
+    name: usize,
+}
+impl Status {
+    const NAME: &[u8] = b"Name:\t";
+    pub fn parse(data: Vec<u8>) -> Result<Self> {
+        // Breenix writes Name verbatim, including newlines. Only the last
+        // Pid marker can end it, even if the name itself contains one.
+        let marker = b"\nPid:\t";
+        let name = if data.starts_with(Self::NAME) {
+            data.windows(marker.len()).rposition(|w| w == marker)
+        } else {
+            None
+        };
+        let name = name.unwrap_or(0);
+        if lines(&data[name..]).all(|line| line.contains(&b':')) {
+            Ok(Self { data, name })
+        } else {
+            Err(invalid())
+        }
+    }
+    pub fn get(&self, key: &[u8]) -> Option<&[u8]> {
+        if self.name > 0 && key == b"Name" {
+            return Some(&self.data[Self::NAME.len()..self.name]);
+        }
+        lines(&self.data[self.name..]).find_map(|line| {
+            let value = line.strip_prefix(key)?.strip_prefix(b":")?;
+            Some(value.trim_ascii())
+        })
+    }
 }
 /// A number of proc_pid_stat(5), nearly all of which are short and have no sign.
 fn counter(s: &[u8]) -> Result<i128> {
@@ -90,10 +128,6 @@ fn lines(data: &[u8]) -> impl Iterator<Item = &[u8]> {
 fn pair(s: &[u8], sep: u8) -> Result<(&[u8], &[u8])> {
     let n = s.iter().position(|&b| b == sep).ok_or_else(invalid)?;
     Ok((&s[..n], &s[n + 1..]))
-}
-fn property(line: &[u8]) -> Result<(Vec<u8>, Vec<u8>)> {
-    let (k, v) = pair(line, b':')?;
-    Ok((k.to_vec(), v.trim_ascii().to_vec()))
 }
 fn ids(names: Vec<OsString>) -> Vec<u32> {
     let mut values: Vec<u32> = names
@@ -242,6 +276,13 @@ fn gone(e: io::Error) -> io::Error {
         _ => e,
     }
 }
+fn arguments(data: &[u8]) -> Vec<Vec<u8>> {
+    if data.is_empty() {
+        return Vec::new();
+    }
+    let data = data.strip_suffix(&[0]).unwrap_or(data);
+    data.split(|&b| b == 0).map(<[u8]>::to_vec).collect()
+}
 impl Proc {
     pub fn new(root: impl Into<PathBuf>) -> Self {
         let root = root.into();
@@ -316,15 +357,36 @@ impl Proc {
         }
         fs::read(self.path(name.as_ref())).map_err(gone)
     }
-    /// The same for a file that the kernel gives whole in one read, as it does the
-    /// `stat`, `statm`, and `status` of a task. They have no size to ask for first.
+    /// The same for a file that the kernel gives whole in one read, as it does the `stat`,
+    /// `statm`, and `status` of a task, or as much of it as there is room for. They have no
+    /// size to ask for first.
     pub fn record(&self, name: impl AsRef<Path>) -> Result<Vec<u8>> {
+        self.start(name.as_ref(), u64::MAX)
+    }
+    /// The start of a file that a process can make as long as it likes: its `cmdline` and its
+    /// `environ` are what it says is there, prctl(2) with PR_SET_MM. Debian's ps and pgrep
+    /// stop at the same length.
+    pub fn text(&self, name: impl AsRef<Path>) -> Result<Vec<u8>> {
+        const MOST: usize = (128 << 10) - 1;
+        let mut text = self.start(name.as_ref(), MOST as u64)?;
+        text.truncate(MOST);
+        Ok(text)
+    }
+    /// All of such a file, or None where it is longer than any program gets: execve(2) takes
+    /// 6 MiB for arguments and environment together. What is chosen by such a text needs its
+    /// end too.
+    pub fn whole_text(&self, name: impl AsRef<Path>) -> Result<Option<Vec<u8>>> {
+        const MOST: usize = 6 << 20;
+        let text = self.start(name.as_ref(), MOST as u64 + 1)?;
+        Ok((text.len() <= MOST).then_some(text))
+    }
+    fn start(&self, name: &Path, most: u64) -> Result<Vec<u8>> {
         #[cfg(any(target_os = "macos", target_os = "freebsd"))]
         if self.native {
-            return native::read(name.as_ref());
+            return native::read(name);
         }
         let read = || {
-            let mut file = fs::File::open(self.path(name.as_ref()))?;
+            let mut file = fs::File::open(self.path(name))?;
             let mut buffer = [0; 4096];
             let n = loop {
                 match file.read(&mut buffer) {
@@ -334,7 +396,7 @@ impl Proc {
             };
             let mut out = buffer[..n].to_vec();
             if n == buffer.len() {
-                file.read_to_end(&mut out)?;
+                file.take(most - n as u64).read_to_end(&mut out)?;
             }
             Ok(out)
         };
@@ -355,6 +417,17 @@ impl Proc {
             return native::metadata(name.as_ref());
         }
         fs::metadata(self.path(name.as_ref()))
+    }
+    /// Whether a file, found by the name in a link such as `42/exe`, is the one that the
+    /// process uses. A link under Linux's proc directory leads to the file itself. macOS and
+    /// FreeBSD give a name, which another file can have by now.
+    pub fn is_same(&self, link: impl AsRef<Path>, file: &fs::Metadata) -> bool {
+        #[cfg(any(target_os = "macos", target_os = "freebsd"))]
+        if self.native {
+            return native::is_same(link.as_ref(), file);
+        }
+        let _ = (link, file);
+        true
     }
     /// The names in a directory under the proc directory, such as `42/fd`.
     pub fn entries(&self, name: impl AsRef<Path>) -> Result<Vec<OsString>> {
@@ -391,33 +464,16 @@ impl Proc {
         }
         Ok(list)
     }
-    pub fn status(&self, pid: u32) -> Result<Fields> {
-        let data = self.record(format!("{pid}/status"))?;
-        // Breenix writes Name verbatim, including newlines. Only the last
-        // Pid marker can end it, even if the name itself contains one.
-        let marker = b"\nPid:\t";
-        if let Some(rest) = data.strip_prefix(b"Name:\t") {
-            if let Some(end) = rest.windows(marker.len()).rposition(|w| w == marker) {
-                let mut fields = lines(&rest[end + 1..])
-                    .map(property)
-                    .collect::<Result<Fields>>()?;
-                fields.insert(b"Name".to_vec(), rest[..end].to_vec());
-                return Ok(fields);
-            }
-        }
-        lines(&data).map(property).collect()
+    pub fn status(&self, pid: u32) -> Result<Status> {
+        Status::parse(self.record(format!("{pid}/status"))?)
     }
     pub fn cmdline(&self, pid: u32) -> Result<Vec<Vec<u8>>> {
-        let data = self.read(format!("{pid}/cmdline"))?;
-        if data.is_empty() {
-            return Ok(Vec::new());
-        }
-        Ok(data
-            .strip_suffix(&[0])
-            .unwrap_or(&data)
-            .split(|&b| b == 0)
-            .map(<[u8]>::to_vec)
-            .collect())
+        Ok(arguments(&self.text(format!("{pid}/cmdline"))?))
+    }
+    /// The same from `whole_text`.
+    pub fn whole_cmdline(&self, pid: u32) -> Result<Option<Vec<Vec<u8>>>> {
+        let data = self.whole_text(format!("{pid}/cmdline"))?;
+        Ok(data.map(|data| arguments(&data)))
     }
     pub fn maps(&self, pid: u32) -> Result<Vec<Mapping>> {
         mappings(&self.read(format!("{pid}/maps"))?, None)
@@ -450,13 +506,19 @@ impl Proc {
     /// lookup of one descriptor from a list of them all, so there one pass reads
     /// every record.
     pub fn open_files(&self, pid: u32) -> Result<BTreeMap<u32, Open>> {
+        self.open_files_asking(pid, &|_, _, at| fs::metadata(at).ok())
+    }
+    /// The same, where `ask` gives the attributes of a file from its name, its record, and
+    /// the path to ask at. A file system that does not answer can hold up a question.
+    pub fn open_files_asking(&self, pid: u32, ask: Ask<'_>) -> Result<BTreeMap<u32, Open>> {
         #[cfg(any(target_os = "macos", target_os = "freebsd"))]
         if self.native {
-            return native::open_files(pid);
+            return native::open_files(pid, ask);
         }
-        let open = |(n, path)| {
-            let metadata = self.metadata(format!("{pid}/fd/{n}")).ok();
+        let open = |(n, path): (u32, PathBuf)| {
             let info = self.read(format!("{pid}/fdinfo/{n}")).ok();
+            let at = self.process(pid).join(format!("fd/{n}"));
+            let metadata = ask(&path, info.as_deref(), &at);
             (
                 n,
                 Open {
@@ -660,10 +722,38 @@ pub fn terminal(dev: u32) -> String {
         #[cfg(target_os = "macos")]
         (16, n) => format!("ttys{n:03}"),
         (5, 1) => "console".into(),
-        (4, n) => format!("tty{n}"),
+        (4, n @ ..64) => format!("tty{n}"),
         (136, n) => format!("pts/{n}"),
-        (m, n) => format!("{m}:{n}"),
+        (m, n) => {
+            static DRIVERS: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+            let drivers =
+                DRIVERS.get_or_init(|| fs::read_to_string("/proc/tty/drivers").unwrap_or_default());
+            driven(drivers, m, n).unwrap_or_else(|| format!("{m}:{n}"))
+        }
     }
+}
+
+/// The name of a serial or virtual terminal from proc(5) tty/drivers: a driver, its files,
+/// their major number, and the range of their minor numbers.
+fn driven(drivers: &str, major: u32, minor: u32) -> Option<String> {
+    drivers.lines().find_map(|line| {
+        let mut words = line.split_whitespace().skip(1);
+        let name = words.next()?.strip_prefix("/dev/")?;
+        let own = words.next()?.parse() == Ok(major);
+        let range = words.next()?;
+        let (first, last) = range.split_once('-').unwrap_or((range, range));
+        let (first, last): (u32, u32) = (first.parse().ok()?, last.parse().ok()?);
+        (own && (first..=last).contains(&minor)).then(|| format!("{name}{}", minor - first))
+    })
+}
+
+#[test]
+fn a_serial_terminal_has_the_name_of_its_driver() {
+    let drivers = "hvc                  /dev/hvc      229 0-7 system\n\
+        serial               /dev/ttyS       4 64-67 serial\n";
+    assert_eq!(driven(drivers, 4, 65).as_deref(), Some("ttyS1"));
+    assert_eq!(driven(drivers, 229, 0).as_deref(), Some("hvc0"));
+    assert_eq!(driven(drivers, 4, 68), None);
 }
 
 pub fn write_table(

@@ -453,7 +453,8 @@ Options that come before those of the command line. A $ ends the value of an opt
 .B LESSOPEN
 A command that prepares each file, with %s for its name. It writes the name of a file to show in its place.
 After a | it writes the text itself, as in "|filter %s", and after || a status of 0 without any text means that
-the file is empty. A \- in front of the command prepares standard input, too.
+the file is empty. A \- in front of the command prepares standard input, too. Ctrl\-C ends the command, and the
+file is shown with what came until then, or as it is.
 .TP
 .B LESSCLOSE
 A command to run when less is done with a file. The first %s is its name, and the second one is the name that

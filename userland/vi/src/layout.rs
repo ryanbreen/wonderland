@@ -46,8 +46,8 @@ pub struct Split {
     pub size: Option<usize>,
     /// The option equalalways.
     pub equal: bool,
-    /// The least columns of the current window, as the option winwidth says.
-    pub least: usize,
+    /// The least rows and columns of the current window, as winheight and winwidth say.
+    pub least: [usize; 2],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -478,13 +478,13 @@ impl Layout {
         self.root.is_across(id)
     }
 
-    pub fn equalize(&mut self, current: usize, across: Option<bool>, least: usize) {
+    pub fn equalize(&mut self, current: usize, across: Option<bool>, least: [usize; 2]) {
         let all = across.is_none();
         if across != Some(true) {
-            self.root.equalize(false, current, 1, all);
+            self.root.equalize(false, current, least[0], all);
         }
         if across != Some(false) {
-            self.root.equalize(true, current, least, all);
+            self.root.equalize(true, current, least[1], all);
         }
     }
 
@@ -495,12 +495,12 @@ impl Layout {
         id: usize,
         before: [bool; 2],
         equal: bool,
-        least: usize,
+        least: [usize; 2],
     ) -> Option<usize> {
         let across = self.root.is_across(id);
         let next = self.root.remove(id, before)?;
         if equal {
-            let own = if across { least } else { 1 };
+            let own = least[usize::from(across)];
             self.root.equalize(across, next, own, true);
         }
         Some(next)
@@ -568,7 +568,7 @@ impl Layout {
         id: usize,
         side: Side,
         equal: bool,
-        least: usize,
+        least: [usize; 2],
         after: [bool; 2],
     ) -> bool {
         let height = self.size(id, false);
@@ -583,7 +583,7 @@ impl Layout {
             return false;
         }
         // Measured: this makes windows equal also without equalalways.
-        let own = |across| if across { least } else { 1 };
+        let own = |across| least[usize::from(across)];
         self.root.share(from, (next, false), own(from), true);
         let last = matches!(side, Side::Right | Side::Down);
         let size = self.root.size(across);
@@ -613,7 +613,7 @@ impl Layout {
         let share = wanted.clamp(LEAST, most);
         self.wall(new, how.across, how.after, share);
         if how.equal && how.size.is_none() {
-            let least = if how.across { how.least } else { 1 };
+            let least = how.least[usize::from(how.across)];
             self.root.equalize(how.across, new, least, true);
         }
         Some(share - 1)
@@ -750,7 +750,7 @@ mod tests {
                         return;
                     }
                     let gone = self.current;
-                    let next = self.layout.close(gone, self.after, self.equal, 20);
+                    let next = self.layout.close(gone, self.after, self.equal, [1, 20]);
                     self.current = next.unwrap();
                     self.widen();
                     return;
@@ -762,7 +762,7 @@ mod tests {
                     after: self.after[usize::from(across)],
                     size: digits.parse().ok(),
                     equal: self.equal,
-                    least: 20,
+                    least: [1, 20],
                 };
                 if self
                     .layout
@@ -793,7 +793,7 @@ mod tests {
                 b'|' => self
                     .layout
                     .resize(self.current, true, count.unwrap_or(9999)),
-                b'=' => self.layout.equalize(self.current, None, 20),
+                b'=' => self.layout.equalize(self.current, None, [1, 20]),
                 key @ (b'x' | b'r' | b'R') => {
                     if key != b'x' {
                         self.layout.rotate(self.current, key == b'R');
@@ -809,7 +809,7 @@ mod tests {
                         _ => Side::Right,
                     };
                     self.layout
-                        .shift(self.current, side, self.equal, 20, self.after);
+                        .shift(self.current, side, self.equal, [1, 20], self.after);
                     self.widen();
                 }
                 key => {

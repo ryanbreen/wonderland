@@ -1,0 +1,286 @@
+services:
+  vault:
+    image: hashicorp/vault:latest
+    container_name: cqrs-vault
+    hostname: vault
+    ports:
+      - "8200:8200"
+    environment:
+      VAULT_DEV_ROOT_TOKEN_ID: ${VAULT_ROOT_TOKEN:-dev-root-token}
+      VAULT_DEV_LISTEN_ADDRESS: "0.0.0.0:8200"
+      VAULT_ADDR: "http://0.0.0.0:8200"
+    cap_add:
+      - IPC_LOCK
+    volumes:
+      # Config not needed in dev mode - dev mode has its own listener
+      # - ./infrastructure/vault/config:/vault/config
+      - ./infrastructure/vault/data:/vault/data
+      - ./infrastructure/vault/scripts:/vault/scripts
+    command: server -dev -dev-root-token-id=${VAULT_ROOT_TOKEN:-dev-root-token}
+    healthcheck:
+      test: ["CMD", "sh", "-c", "VAULT_ADDR='http://127.0.0.1:8200' vault status"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+    networks:
+      - cqrs-network
+    restart: unless-stopped
+    labels:
+      com.example.service: "vault"
+      com.example.description: "Secrets management service"
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+        labels: "service,description"
+
+  vault-init:
+    image: hashicorp/vault:latest
+    container_name: cqrs-vault-init
+    environment:
+      VAULT_ADDR: "http://vault:8200"
+      VAULT_TOKEN: ${VAULT_ROOT_TOKEN:-dev-root-token}
+    volumes:
+      - ./infrastructure/vault/scripts:/vault/scripts
+    command: /bin/sh /vault/scripts/init-secrets.sh
+    depends_on:
+      vault:
+        condition: service_healthy
+    networks:
+      - cqrs-network
+    restart: "no"
+    labels:
+      com.example.service: "vault-init"
+      com.example.description: "Vault initialization service"
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+        labels: "service,description"
+
+  postgres:
+    image: postgres:18-alpine
+    container_name: cqrs-postgres
+    hostname: postgres
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-cqrs_db}
+      POSTGRES_USER: ${POSTGRES_USER:-cqrs_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local_dev_password}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      # Init scripts disabled - schema managed by Flyway migrations
+      # - ./infrastructure/postgres/init:/docker-entrypoint-initdb.d
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-cqrs_user} -d ${POSTGRES_DB:-cqrs_db}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 15s
+    networks:
+      - cqrs-network
+    depends_on:
+      vault:
+        condition: service_healthy
+    restart: unless-stopped
+    labels:
+      com.example.service: "postgres"
+      com.example.description: "PostgreSQL database"
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+        labels: "service,description"
+
+  # Distributed Tracing
+  tempo:
+    image: grafana/tempo:latest
+    container_name: cqrs-tempo
+    command: ["-config.file=/etc/tempo.yaml"]
+    volumes:
+      - ./infrastructure/observability/tempo/tempo.yaml:/etc/tempo.yaml:ro
+      - tempo-data:/var/tempo
+    ports:
+      - "3200:3200"   # Tempo query frontend
+      - "4317:4317"   # OTLP gRPC receiver
+      - "4318:4318"   # OTLP HTTP receiver
+    # Note: Tempo uses a distroless image with no shell or HTTP client tools.
+    # Health check disabled; rely on container running status and restart policy.
+    networks:
+      - cqrs-network
+    restart: unless-stopped
+    labels:
+      com.example.service: "tempo"
+      com.example.description: "Distributed tracing backend"
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+        labels: "service,description"
+
+  # Log Aggregation
+  loki:
+    image: grafana/loki:latest
+    container_name: cqrs-loki
+    command: -config.file=/etc/loki/local-config.yaml
+    volumes:
+      - ./infrastructure/observability/loki/loki.yaml:/etc/loki/local-config.yaml:ro
+      - loki-data:/loki
+    ports:
+      - "3100:3100"
+    healthcheck:
+      test: ["CMD", "/usr/bin/loki", "-config.file=/etc/loki/local-config.yaml", "-verify-config"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 45s
+    networks:
+      - cqrs-network
+    restart: unless-stopped
+    labels:
+      com.example.service: "loki"
+      com.example.description: "Log aggregation system"
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+        labels: "service,description"
+
+  promtail:
+    image: grafana/promtail:latest
+    container_name: cqrs-promtail
+    command: -config.file=/etc/promtail/config.yaml
+    volumes:
+      - ./infrastructure/observability/promtail/promtail.yaml:/etc/promtail/config.yaml:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+    healthcheck:
+      test: ["CMD", "/usr/bin/promtail", "-config.file=/etc/promtail/config.yaml", "-check-syntax"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+    networks:
+      - cqrs-network
+    depends_on:
+      loki:
+        condition: service_healthy
+    restart: unless-stopped
+    labels:
+      com.example.service: "promtail"
+      com.example.description: "Log collector"
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+        labels: "service,description"
+
+  # Metrics Collection
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: cqrs-prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--storage.tsdb.retention.time=7d'
+      - '--web.console.libraries=/etc/prometheus/console_libraries'
+      - '--web.console.templates=/etc/prometheus/consoles'
+      - '--web.enable-lifecycle'
+    volumes:
+      - ./infrastructure/observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "9090:9090"
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:9090/-/healthy"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - cqrs-network
+    restart: unless-stopped
+    labels:
+      com.example.service: "prometheus"
+      com.example.description: "Metrics collection system"
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+        labels: "service,description"
+
+  # Unified Observability UI
+  grafana:
+    image: grafana/grafana:latest
+    container_name: cqrs-grafana
+    environment:
+      - GF_AUTH_ANONYMOUS_ENABLED=true
+      - GF_AUTH_ANONYMOUS_ORG_ROLE=Admin
+      - GF_AUTH_DISABLE_LOGIN_FORM=true
+      - GF_FEATURE_TOGGLES_ENABLE=traceqlEditor
+    volumes:
+      - ./infrastructure/observability/grafana/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./infrastructure/observability/grafana/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "3000:3000"
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:3000/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - cqrs-network
+    depends_on:
+      prometheus:
+        condition: service_healthy
+      loki:
+        condition: service_healthy
+      tempo:
+        condition: service_started
+    restart: unless-stopped
+    labels:
+      com.example.service: "grafana"
+      com.example.description: "Observability visualization platform"
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+        labels: "service,description"
+
+volumes:
+  postgres-data:
+    name: cqrs-postgres-data
+    driver: local
+  tempo-data:
+    name: cqrs-tempo-data
+  loki-data:
+    name: cqrs-loki-data
+  prometheus-data:
+    name: cqrs-prometheus-data
+  grafana-data:
+    name: cqrs-grafana-data
+
+networks:
+  cqrs-network:
+    name: cqrs-network
+    driver: bridge
+    ipam:
+      driver: default
+      config:
+        - subnet: 172.28.0.0/16
+    driver_opts:
+      com.docker.network.bridge.name: br-cqrs
+      com.docker.network.bridge.enable_icc: "true"
+      com.docker.network.bridge.enable_ip_masquerade: "true"

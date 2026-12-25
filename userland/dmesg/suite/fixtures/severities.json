@@ -1,0 +1,9 @@
+{
+  "entries": [
+    {
+      "kind": "file",
+      "path": "log",
+      "text": "<0>[    1.000000] usb 1-1: zero\n<1>[    1.000001] usb 1-1: one: two\n<2>[    1.000002] usb 1-1: critical\n<3>[    1.000003] usb 1-1: error\n<4>[    1.000004] Call Trace:\n<6>[    1.000005] a.out[33]: segfault at 0 ip 0000 sp 0000 error 4\n<6>[    1.000006] a.out[33]: segfault\n<4>[    1.000007] a.out[33]: segfault at 0 ip 0000 sp 0000 error 4\n<97>[    1.000008] x: res0\n<104>[    1.000009] x: res1\n<114>[    1.000010] x: res2\n<127>[    1.000011] x: res3\n<30>[    1.000012] systemd[1]: Started y.\n"
+    }
+  ]
+}

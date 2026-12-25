@@ -162,7 +162,8 @@ impl Visual {
         }
         // Measured: what a command says after more than one line of output comes below that,
         // but the text is back for a command that says nothing, and for a file that is read.
-        let wrote = self.message.ends_with(b" written") || self.message.ends_with(b" appended");
+        let wrote = [&b" written"[..], b" appended", b" [w]", b" [a]"];
+        let wrote = wrote.iter().any(|end| self.message.ends_with(end));
         let from_file = self.cut == Cut::Middle || self.message.starts_with(b"\"") && !wrote;
         let echo = self.message.starts_with(b":") || self.message.is_empty();
         let covered = self.covered.is_some() && !from_file && !echo;
@@ -217,6 +218,9 @@ impl Visual {
         }
         let mut pager = Pager::new(lines, rows);
         pager.shown += usize::from(long);
+        if !self.editor.flag("more") {
+            pager.shown = pager.lines.len();
+        }
         self.pager = Some(pager);
     }
 }

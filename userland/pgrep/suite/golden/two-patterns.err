@@ -1,0 +1,2 @@
+{prog}: only one pattern can be provided
+Try `pgrep --help' for more information.

@@ -165,6 +165,10 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             .rposition(|&b| b != b'/')
             .map_or(bytes.len(), |i| i + 1);
         let path = Path::new(OsStr::from_bytes(&bytes[..end]));
+        // Messages keep one of the slashes at the end.
+        let shown = Path::new(OsStr::from_bytes(&bytes[..bytes.len().min(end + 1)]));
+        // A link with a slash stands for the directory that it leads to.
+        let mut through = None;
         let dots = matches!(
             path.as_os_str().as_bytes().rsplit(|&b| b == b'/').next(),
             Some(b"." | b"..")
@@ -187,6 +191,10 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         if end < bytes.len() {
             let error = match fs::symlink_metadata(path) {
                 Ok(m) if m.is_dir() => None,
+                Ok(m) if m.is_symlink() && fs::metadata(path).is_ok_and(|m| m.is_dir()) => {
+                    through = Some(path.join("."));
+                    None
+                }
                 Ok(_) => Some(io::Error::from_raw_os_error(20)),
                 Err(e) => Some(e),
             };
@@ -194,7 +202,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 if force && absent(&e) {
                     continue;
                 }
-                status = diag.error(failure(Path::new(arg), &e), 1);
+                status = diag.error(failure(shown, &e), 1);
                 continue;
             }
         }
@@ -203,12 +211,12 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 .parent()
                 .filter(|p| !p.as_os_str().is_empty())
                 .unwrap_or(Path::new("."));
-            if let Ok(m) = path.symlink_metadata() {
+            if let Ok(m) = through.as_deref().unwrap_or(path).symlink_metadata() {
                 if !parent.metadata().is_ok_and(|p| p.dev() == m.dev()) {
                     status = diag.error(
                         format!(
-                            "skipping {}, since it is on a different device",
-                            quote(path)
+                            "skipping {}, since it's on a different device\nrm: and --preserve-root=all is in effect",
+                            quote(shown)
                         ),
                         1,
                     );
@@ -216,7 +224,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 }
             }
         }
-        remover.operand(path);
+        remover.operand(shown, through.as_deref().unwrap_or(path), through.is_some());
     }
     remover.reports.finish(
         &diag,
@@ -272,19 +280,21 @@ struct Level {
     path_len: usize,
     status: Status,
     children: std::vec::IntoIter<Child>,
-    /// An entry stays, so the directory must too.
+    /// An entry could not be removed, or a directory in it was declined, so there is no
+    /// question about this one. After a file that was declined there is.
     kept: bool,
 }
 enum Visit {
+    /// It is gone, or a file that the user keeps.
     Removed,
     Kept,
     Descend(File, Box<Level>),
 }
 /// Below the operand, address an entry by name in its open parent.
-fn entry<'a>(parent: Option<&'a File>, path: &'a Path) -> Entry<'a> {
+fn entry<'a>(parent: Option<&'a File>, path: &'a Path, operand: &'a Path) -> Entry<'a> {
     let name = match parent {
         Some(_) => Path::new(path.file_name().unwrap_or_default()),
-        None => path,
+        None => operand,
     };
     Entry { parent, name }
 }
@@ -308,14 +318,18 @@ impl Remover<'_> {
     /// Depth first, with names in byte order. Only the deepest directory is
     /// open. Its parent is reached through dot-dot and must be the directory
     /// that was read before, or the rest of the operand is left alone.
-    fn operand(&mut self, operand: &Path) {
+    ///
+    /// `shown` is the operand's name in messages, and `operand` the one for the system.
+    /// The directory that a link leads to loses its contents, and stays.
+    fn operand(&mut self, shown: &Path, operand: &Path, through_link: bool) {
         let mut ancestors = std::collections::HashSet::new();
         let mut levels: Vec<Level> = Vec::new();
         let mut open = None;
-        let mut path = operand.to_owned();
+        let mut path = shown.to_owned();
         let mut kind = 0;
         loop {
-            let at = entry(open.as_ref(), &path);
+            let at = entry(open.as_ref(), &path, operand);
+            let stays = through_link && levels.is_empty();
             // To look at each file takes longer than to read the directory.
             // Only questions and the check of the device need more than its kind.
             let is_enough = !matches!(kind, 0 | bu_sys::S_IFDIR)
@@ -325,13 +339,10 @@ impl Remover<'_> {
                     st_mode: kind as _,
                     ..Default::default()
                 };
-                self.remove(at, &path, &status)
-                    .map(|removed| match removed {
-                        true => Visit::Removed,
-                        false => Visit::Kept,
-                    })
+                self.remove(at, &path, &status, stays)
+                    .map(|_| Visit::Removed)
             } else {
-                self.visit(at, &path, &levels, &ancestors)
+                self.visit(at, &path, &levels, &ancestors, stays)
             };
             let mut kept = match visit {
                 Ok(Visit::Removed) => false,
@@ -353,6 +364,9 @@ impl Remover<'_> {
                 };
                 if path.as_os_str().len() > level.path_len {
                     path.pop();
+                    if path.as_os_str().len() < level.path_len {
+                        path.push("");
+                    }
                 }
                 level.kept |= kept;
                 if let Some(child) = level.children.next() {
@@ -377,9 +391,11 @@ impl Remover<'_> {
                 } else {
                     open = None;
                 }
+                let stays = through_link && levels.is_empty();
+                let at = entry(open.as_ref(), &path, operand);
                 kept = done.kept
-                    || match self.remove(entry(open.as_ref(), &path), &path, &done.status) {
-                        Ok(removed) => !removed,
+                    || match self.remove(at, &path, &done.status, stays) {
+                        Ok(_) => false,
                         Err(message) => {
                             self.report(message);
                             true
@@ -395,6 +411,7 @@ impl Remover<'_> {
         path: &Path,
         levels: &[Level],
         ancestors: &std::collections::HashSet<(u64, u64)>,
+        stays: bool,
     ) -> Result<Visit, String> {
         let error = |e: io::Error| failure(path, &e);
         let status = match at.status() {
@@ -404,9 +421,13 @@ impl Remover<'_> {
         };
         if Some(id(&status)) == self.root {
             let q = quote(path);
+            let same = match path.as_os_str() == "/" {
+                true => "",
+                false => " (same as '/')",
+            };
             let hint = "use --no-preserve-root to override this failsafe";
             return Err(format!(
-                "it is dangerous to operate recursively on {q}\nrm: {hint}"
+                "it is dangerous to operate recursively on {q}{same}\nrm: {hint}"
             ));
         }
         if self.one_file_system
@@ -427,7 +448,8 @@ impl Remover<'_> {
                 let q = quote(path);
                 return Err(format!("cannot remove {q}: Is a directory"));
             }
-            if self.recursive {
+            // The system is not asked to remove a directory that stays, so see if it is empty.
+            if self.recursive || stays {
                 let dir = match at.open_directory() {
                     Ok(dir) => dir,
                     Err(e)
@@ -435,7 +457,7 @@ impl Remover<'_> {
                     {
                         // rmdir itself checks emptiness without reading children.
                         return self
-                            .remove(at, path, &status)
+                            .remove(at, path, &status, stays)
                             .map(|_| Visit::Removed)
                             .map_err(|_| error(e));
                     }
@@ -443,15 +465,27 @@ impl Remover<'_> {
                 };
                 bu_walk::verify_directory(&dir, id(&status)).map_err(error)?;
                 let children = bu_sys::children(&dir).map_err(error)?;
+                if !self.recursive && !children.is_empty() {
+                    return Err(error(io::ErrorKind::DirectoryNotEmpty.into()));
+                }
                 contents = (!children.is_empty()).then_some((dir, children));
             }
         }
         let Some((dir, children)) = contents else {
-            let removed = self.remove(at, path, &status)?;
-            return Ok(if removed { Visit::Removed } else { Visit::Kept });
+            let removed = self.remove(at, path, &status, stays)?;
+            return Ok(match removed || !status.is_dir() {
+                true => Visit::Removed,
+                false => Visit::Kept,
+            });
         };
-        if self.ask == "always" && !confirm(format!("descend into directory {}", quote(path))) {
-            return Ok(Visit::Kept);
+        if self.ask == "always" || self.guard {
+            let protected = !at.is_writable();
+            let prefix = if protected { "write-protected " } else { "" };
+            if (self.ask == "always" || protected)
+                && !confirm(format!("descend into {prefix}directory {}", quote(path)))
+            {
+                return Ok(Visit::Kept);
+            }
         }
         // Without search permission neither the entries nor dot-dot can be reached.
         let here = Entry {
@@ -473,8 +507,15 @@ impl Remover<'_> {
         Ok(Visit::Descend(dir, Box::new(level)))
     }
 
-    /// Returns false if the user declined.
-    fn remove(&mut self, at: Entry, path: &Path, status: &Status) -> Result<bool, String> {
+    /// Returns false if the user declined. The system does not remove a directory by a
+    /// link to it, which is what `stays` tells.
+    fn remove(
+        &mut self,
+        at: Entry,
+        path: &Path,
+        status: &Status,
+        stays: bool,
+    ) -> Result<bool, String> {
         let directory = status.is_dir();
         if self.ask == "always" || self.guard {
             let protected = !status.is_symlink() && !at.is_writable();
@@ -495,6 +536,12 @@ impl Remover<'_> {
                     return Ok(false);
                 }
             }
+        }
+        if stays && self.ask == "force" {
+            return Ok(true);
+        }
+        if stays {
+            return Err(failure(path, &io::Error::from_raw_os_error(20)));
         }
         match at.remove(directory) {
             Err(e) if self.ask == "force" && e.kind() == io::ErrorKind::NotFound => {

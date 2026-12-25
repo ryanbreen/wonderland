@@ -8,12 +8,20 @@
                                  inventory, is the script's or a mask's to settle
     run.py compare [SCRIPT...]   replay: compare each result, time the programs, and write
                                  results.tsv. --pairs N times N pairs (10), and 0 times none
+    run.py whole [SCRIPT...]     the fresh scripts on whole machines, shells included: Debian's
+                                 programs, then ours alone, and with --breenix SSH_CONFIG:HOST a
+                                 Breenix too. --pairs N times as above (5). The first result of
+                                 each script and side goes to fresh-scripts/results.tsv and stays
+    run.py trace [SCRIPT...]     the traced copies of the fresh scripts, on the same machines: each hop
+                                 compared with Debian's, and then each hop alone, --pairs N times (10).
+                                 fresh-scripts/traces/ gets a file for each script and side
     run.py readme                write the table of scripts in each README
 
 A SCRIPT is a name `list` prints, such as curl/real-world/NAME, or a folder of them.
 """
 import argparse
 import base64
+import contextlib
 import datetime
 import difflib
 import fcntl
@@ -23,6 +31,7 @@ import json
 import os
 import re
 import select
+import shlex
 import shutil
 import statistics
 import struct
@@ -36,7 +45,9 @@ HERE = Path(__file__).resolve().parent
 USERLAND = HERE.parents[1]
 ROOT = USERLAND.parent
 CACHE = Path.home() / "Library/Caches/breenix-wonderland/real-scripts"
-FOLDERS = [USERLAND / "curl/real-world", USERLAND / "wget/real-world", HERE, HERE / "proof"]
+FRESH = HERE.parent / "fresh-scripts"  # These ask nothing of the network, so they have no recordings.
+FOLDERS = [USERLAND / "curl/real-world", USERLAND / "wget/real-world", HERE, HERE / "proof", FRESH]
+GUEST_FILES = ("guest.sh", "at.sh", "trace.sh", "clock.sh")
 TARGET = "aarch64-unknown-linux-musl" if os.uname().machine in ("arm64", "aarch64") else "x86_64-unknown-linux-musl"
 NETWORK, PROXY, GUEST = "real-world", "198.18.77.2", "198.18.77.3"  # the range RFC 2544 sets aside for benchmarks
 BAR = 1.20
@@ -44,6 +55,9 @@ SHORT = 20.0  # milliseconds: when both programs take less, a ratio is not a mea
 PASSES = 2  # live runs of one script, ever
 BEGIN, END = "<!-- scripts: written by run.py readme -->", "<!-- scripts: end -->"
 RESULTS = ["script", "exit", "output", "speed", "reference ms", "ours ms", "ratio", "spread", "cpu ratio", "note"]
+WHOLE = ["script", "side", "wonderland", "exit", "first run", "later wonderland", "later run", "ms",
+         "debian ms", "ratio", "spread", "first command that differs", "shortest command", "fault"]  # the last three are written by hand
+HOPS = ["script", "hop", "command", "passes", "debian ms", "ours ms", "ratio", "share", "breenix ms"]
 RECORDINGS = ["script", "passes", "recorded", "requests", "bytes", "sha256", "hosts"]
 
 
@@ -80,6 +94,12 @@ def docker(*args, **kwargs):
     return subprocess.run(["docker", *args], check=True, stdout=subprocess.PIPE, **kwargs).stdout
 
 
+def programs_commit():
+    return subprocess.run(["git", "log", "-1", "--format=%H", "--", "userland", "libs",
+                           ":!userland/batteries", ":!userland/*/real-world/*"],
+                          check=True, cwd=ROOT, capture_output=True, text=True).stdout.strip()
+
+
 def build():
     env = dict(os.environ, CARGO_TARGET_DIR=str(CACHE / "target"))
     env[f"CARGO_TARGET_{TARGET.upper().replace('-', '_')}_LINKER"] = "rust-lld"
@@ -92,9 +112,7 @@ def build():
     shutil.copy(CACHE / "target" / TARGET / "release/bu", context / "bu")
     for name in ("Dockerfile", "proxy.py", "guest.sh", "at.sh"):
         shutil.copy(HERE / name, context / name)
-    commit = subprocess.run(["git", "log", "-1", "--format=%H", "--", "userland", "libs",
-                             ":!userland/batteries", ":!userland/*/real-world/*"],
-                            check=True, cwd=ROOT, capture_output=True, text=True).stdout.strip()
+    commit = programs_commit()
     for target in ("proxy", "test"):
         subprocess.run(["docker", "build", "-q", "--target", target, "--label", f"wonderland={commit}", "-t",
                         f"real-world-{target}", str(context)], check=True)
@@ -122,11 +140,12 @@ class Proxy:
         docker("rm", "-f", "-v", self.name)
 
 
-def packed(row):
-    """A tar of the work folder: the script at its path in its project, and what is in input/."""
+def packed(row, script=None, trace=()):
+    """A tar of the work folder: the script, or its traced copy SCRIPT, at its path in its project, what is in
+    input/, and the files of TRACE in .from."""
     path, given = row["path"], row["dir"] / "input"
     files = {p.relative_to(given).as_posix(): p for p in given.rglob("*") if p.is_file()} if given.exists() else {}
-    files[path] = row["dir"] / Path(path).name
+    files[path] = script or row["dir"] / Path(path).name
     folders = {parent.as_posix() for name in files for parent in Path(name).parents} - {"."}
     out = io.BytesIO()
     with tarfile.open(fileobj=out, mode="w") as tar:
@@ -141,6 +160,11 @@ def packed(row):
                 data = files[name].read_bytes()
                 info.size, info.mode = len(data), 0o755 if name == path else 0o644
                 tar.addfile(info, io.BytesIO(data))
+        for name, data in trace:
+            info = tarfile.TarInfo(f".from/{name}")
+            info.uid = info.gid = 1000
+            info.size, info.mode = len(data), 0o644
+            tar.addfile(info, io.BytesIO(data))
     return out.getvalue()
 
 
@@ -168,8 +192,49 @@ def call_filter():
     return b"".join(struct.pack("=HBBI", *line) for line in [*code, (give, 0, 0, kill)])
 
 
+class Breenix:
+    """A Breenix that a run may fill and empty, over ssh: a throwaway copy of a virtual machine, never one in use.
+    Whoever makes the copy says so with a file /etc/throwaway in it."""
+
+    def __init__(self, place):
+        config, self.host = place.rsplit(":", 1)
+        self.ssh = ["ssh", "-F", config, "-o", "BatchMode=yes", self.host]
+
+    def __enter__(self):
+        if subprocess.run([*self.ssh, "test -e /etc/throwaway"], stdin=subprocess.DEVNULL).returncode:
+            sys.exit(f"{self.host}: it has no /etc/throwaway, and a run empties /tmp, /work, /box, and /home/user there")
+        # What Breenix's bdev wrote when it put the programs there.
+        self.programs = json.loads(subprocess.run([*self.ssh, "cat /var/lib/btest/userland-sync.json"], check=True,
+                                                  stdin=subprocess.DEVNULL, stdout=subprocess.PIPE).stdout)["programs"]
+        lib = "/usr/local/lib/real-world"
+        folders = f"{lib} /work /box /home/user"
+        subprocess.run([*self.ssh, f"sudo -n mkdir -p {folders} && sudo -n chown 1000:1000 {folders} && "
+                        "sudo -n find /tmp -mindepth 1 -delete"], check=True, stdin=subprocess.DEVNULL)
+        for name in GUEST_FILES:
+            subprocess.run([*self.ssh, f"cat > {lib}/{name} && chmod 755 {lib}/{name}"], check=True,
+                           input=(HERE / name).read_bytes())
+        return self
+
+    def __exit__(self, *_):
+        pass
+
+    def commit(self, row):
+        """The commit of the programs that the script of ROW calls there, or each when they are not from one."""
+        names = {"bash", "psh", *row["commands"]}
+        return " ".join(sorted({self.programs.get(name, {}).get("wonderland", "unknown")[:12] for name in names}))
+
+    def run(self, given, seconds, *args):
+        command = shlex.join(["bash", "/usr/local/lib/real-world/guest.sh", *args[:5]])
+        return subprocess.run([*self.ssh, command], check=True, input=given, stdout=subprocess.PIPE,
+                              timeout=seconds + 60).stdout
+
+
 class Box:
     """The throwaway container that all runs of a comparison share. box.sh gives each run a private space in it."""
+
+    def __init__(self, whole=False):
+        self.image = ["--network", "none", "fresh-scripts"] if whole else [
+            "--network", NETWORK, "--ip", GUEST, "--dns", PROXY, "real-world-test"]
 
     def __enter__(self):
         self.name = f"real-world-test-{os.getpid()}"
@@ -182,10 +247,9 @@ class Box:
         # box.sh needs the capabilities to make the private spaces. No run holds any.
         caps = [f"--cap-add={cap}" for cap in ("SYS_ADMIN", "SETUID", "SETGID", "SETPCAP", "DAC_OVERRIDE")]
         self.process = subprocess.Popen(
-            ["docker", "run", "-i", "--rm", "--name", self.name, "--hostname", "test", "--network", NETWORK,
-             "--ip", GUEST, "--dns", PROXY, "--read-only", *mounts, "--mount", f"type=bind,src={self.share},dst=/mnt",
+            ["docker", "run", "-i", "--rm", "--name", self.name, "--hostname", "test", "--read-only", *mounts, "--mount", f"type=bind,src={self.share},dst=/mnt",
              "--cap-drop", "ALL", *caps, "--security-opt", "no-new-privileges", "--memory", "1g",
-             "--memory-swap", "1g", "--pids-limit", "256", "--cpuset-cpus", "0,1", "real-world-test",
+             "--memory-swap", "1g", "--pids-limit", "256", "--cpuset-cpus", "0,1", *self.image,
              "bash", "/mnt/box.sh"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
         return self
 
@@ -207,9 +271,11 @@ class Box:
         return (self.share / "out").read_bytes()
 
 
-def run(box, row, side, names, mode="plain", seconds=150):
+def run(box, row, side, names, mode="plain", seconds=150, keep=None, given=None):
     """One run in a private space of the container BOX: what the script wrote, made, and asked for."""
-    out = box.run(packed(row), seconds, side, mode, str(seconds), row["run"], row["absent"], " ".join(names))
+    out = box.run(given or packed(row), seconds, side, mode, str(seconds), row["run"], row["absent"], " ".join(names))
+    if keep:
+        keep.write_bytes(out)
     result, made = {}, {}
     with tarfile.open(fileobj=io.BytesIO(out)) as tar:
         members = tar.getmembers()
@@ -225,7 +291,17 @@ def run(box, row, side, names, mode="plain", seconds=150):
         path: (f"{m.mode:04o} {'directory' if m.isdir() else 'link' if m.issym() else 'file'} "
                f"{int(m.mtime) if m.isreg() and m.mtime < started else 'now'}", data)
         for path, (m, data) in made.items()}
-    result["requests"] = json.loads(result["requests"].split(b"\r\n\r\n", 1)[1])
+    result["requests"] = ({"requests": []} if side in ("debian", "ours", "breenix")  # These have no network.
+                          else json.loads(result["requests"].split(b"\r\n\r\n", 1)[1]))
+    return result
+
+
+def timed(box, row, side, names, first):
+    """One timed run. One that did not end as the FIRST of its side did would be the time of other work."""
+    result, name = run(box, row, side, names, "timed"), row["dir"].relative_to(USERLAND).as_posix()
+    for part in ("status", "stdout"):
+        if masked(part, name, result[part]) != masked(part, name, first[part]):
+            sys.exit(f"{name} {side}: the {part} of a timed run is not that of the first run")
     return result
 
 
@@ -245,7 +321,9 @@ def aspects(name, result):
     files = {}
     for path, (kind, data) in result["files"].items():
         data = masked(path, name, masked("files", name, data))
-        files[masked("files", name, path.encode())] = kind.encode() + b"\n" + data
+        files.setdefault(masked("files", name, path.encode()), []).append(kind.encode() + b"\n" + data)
+    # Files whose names are alike after the masks stay apart.
+    files = {path + b" (%d)" % n if n else path: data for path, alike in files.items() for n, data in enumerate(sorted(alike))}
     return {"stdout": masked("stdout", name, result["stdout"]), "stderr": masked("stderr", name, result["stderr"]),
             "status": result["status"], "files": files, "requests": masked("requests", name, requests)}
 
@@ -286,6 +364,9 @@ def busy(result, names):
 
 
 def recording_path(name, row):
+    if row["dir"].parent == FRESH:
+        (CACHE / "none.flows").touch()
+        return CACHE / "none.flows"
     kept = row["dir"] / "recording.flows"
     return kept if kept.exists() else CACHE / "recordings" / (name.replace("/", "-") + ".flows")
 
@@ -349,7 +430,7 @@ def compare(name, row, pairs, every):
     out = dict.fromkeys(RESULTS, "-") | {"script": name}
     path = recording_path(name, row)
     known = {r["script"]: r["sha256"] for r in table(HERE / "recordings.tsv")}
-    if not path.exists() or hashlib.sha256(path.read_bytes()).hexdigest() != known.get(name):
+    if row["dir"].parent != FRESH and (not path.exists() or hashlib.sha256(path.read_bytes()).hexdigest() != known.get(name)):
         print(f"{name}: no recording with the SHA-256 in recordings.tsv")
         return out | {"note": "no recording with the SHA-256 in recordings.tsv"}
     with Proxy(recording=path), Box() as box:
@@ -365,7 +446,7 @@ def compare(name, row, pairs, every):
             sides = {"reference": [], "wonderland": []}
             for i in range(pairs):
                 for side in sorted(sides, reverse=i % 2 == 1):
-                    sides[side].append(busy(run(box, row, side, ours, "timed"), ours))
+                    sides[side].append(busy(timed(box, row, side, ours, reference if side == "reference" else mine), ours))
             wall = {side: [w for w, _ in values] for side, values in sides.items()}
             cpu = {side: statistics.median(c for _, c in values) for side, values in sides.items()}
             left, right = (statistics.median(wall[s]) for s in ("reference", "wonderland"))
@@ -392,8 +473,12 @@ def committed(row):
     return not state.stdout
 
 
-def commands():
-    """Every command of ours, by the names the image's `bu` lists."""
+def commands(fresh=False):
+    """Every command of ours, by the names the image's `bu` lists. For FRESH scripts it is every program of
+    Debian's but the shells, so that their inventory does not say what we lack."""
+    if fresh:
+        names = docker("run", "--rm", "--network", "none", "real-world-test", "ls", "/usr/bin", text=True).split()
+        return [name for name in names if name not in ("bash", "dash", "sh")]
     return docker("run", "--rm", "--network", "none", "real-world-test", "cat",
                   "/usr/local/lib/real-world/names", text=True).split()
 
@@ -402,14 +487,13 @@ def compare_all(chosen, pairs):
     for name, row in chosen.items():
         if not committed(row):
             sys.exit(f"{name}: commit the script and its table before our program runs it")
-    every = commands()
     versions = docker("run", "--rm", "--network", "none", "real-world-test", "dpkg-query", "-W", "-f",
                       "${Package} ${Version}, ", "curl", "wget", text=True).strip(", ")
     commit = docker("image", "inspect", "real-world-test", "--format", '{{index .Config.Labels "wonderland"}}',
                     text=True).strip()
     rows = {r["script"]: r for r in table(HERE / "results.tsv")}
     for name, row in chosen.items():
-        rows[name] = compare(name, row, pairs, every)
+        rows[name] = compare(name, row, pairs, commands(row["dir"].parent == FRESH))
         write_table(HERE / "results.tsv", RESULTS, [rows[k] for k in sorted(rows) if k in scripts()],
                     f"# Written by run.py compare; README.md says what each column means.\n"
                     f"# Last run {datetime.date.today()}: Wonderland {commit[:12]} against Debian's {versions}.\n")
@@ -417,6 +501,232 @@ def compare_all(chosen, pairs):
     print(f"{len(counted)} real-world scripts: {sum(r['output'] == 'same' for r in counted)} the same, "
           f"{sum(r['output'] not in ('same', '-') for r in counted)} different, and "
           f"{sum(r['speed'] == 'slow' for r in counted)} over {BAR:.2f} times the reference's time")
+
+
+def build_whole():
+    """The image of the whole-machine runs: the test image, with our programs for box.sh to put in place."""
+    names = sorted({"bash", "psh", "chmod", "cmp", "env", "md5sum", "tee", "whoami"}.union(
+        *(row["commands"] for row in scripts().values() if row["dir"].parent == FRESH)))
+    env = dict(os.environ, CARGO_TARGET_DIR=str(USERLAND / "target"))
+    env[f"CARGO_TARGET_{TARGET.upper().replace('-', '_')}_LINKER"] = "rust-lld"
+    subprocess.run(["nice", "-n", "15", "cargo", "build", "-j", "4", "--release", "--locked",
+                    *(arg for name in names for arg in ("-p", name)), "--target", TARGET, "--manifest-path",
+                    str(USERLAND / "Cargo.toml")], check=True, env=env, cwd=ROOT)
+    context = CACHE / "whole"
+    shutil.rmtree(context, ignore_errors=True)
+    (context / "programs").mkdir(parents=True)
+    for name in names:
+        shutil.copy(USERLAND / "target" / TARGET / "release" / name, context / "programs")
+    (context / "programs/sh").symlink_to("psh")
+    for name in GUEST_FILES:
+        shutil.copy(HERE / name, context)
+    (context / "Dockerfile").write_text("FROM real-world-test\nCOPY *.sh /usr/local/lib/real-world/\n"
+                                        "COPY programs /programs\n", encoding="utf-8")
+    subprocess.run(["docker", "build", "-q", "--label", f"wonderland={programs_commit()}", "-t", "fresh-scripts",
+                    str(context)], check=True)
+
+
+def whole(chosen, pairs, breenix):
+    """Each script once on each machine, compared with Debian's result, and then the times."""
+    path = FRESH / "results.tsv"
+    rows = {(r["script"], r["side"]): r for r in table(path)}
+    commit = docker("image", "inspect", "fresh-scripts", "--format", '{{index .Config.Labels "wonderland"}}',
+                    text=True).strip()[:12]
+    kept = CACHE / "first"
+    kept.mkdir(exist_ok=True)
+    with Box(whole=True) as box, Breenix(breenix) if breenix else contextlib.nullcontext() as other:
+        machines = {"debian": box, "ours": box} | ({"breenix": other} if breenix else {})
+        results = {}
+        for name, row in chosen.items():
+            for side, machine in machines.items():
+                results[name, side] = run(machine, row, side, [], keep=kept / f"{row['name']}.{side}.tar")
+        for (name, side), result in results.items():
+            reference = results[name, "debian"]
+            differ, text = differences(aspects(name, reference), aspects(name, result), side)
+            (kept / f"{chosen[name]['name']}.{side}.diff").write_text(text, encoding="utf-8")
+            entry = dict.fromkeys(WHOLE, "-") | {
+                "script": chosen[name]["name"], "side": side,
+                "wonderland": {"debian": "-", "ours": commit}.get(side) or other.commit(chosen[name]),
+                "exit": result["status"].decode().strip(),
+                "first run": "the reference" if side == "debian" else "differs: " + ", ".join(differ) if differ else "same"}
+            print("  ".join(entry[c] for c in WHOLE[:5]), flush=True)
+            first = rows.setdefault((entry["script"], side), entry)
+            if side != "debian" and first is not entry:
+                first["later wonderland"], first["later run"] = entry["wonderland"], entry["first run"]
+        write_whole(path, rows)
+        for name, row in chosen.items():
+            times = {side: [] for side in machines}
+            for i in range(pairs):
+                for side in sorted(["debian", "ours"], reverse=i % 2 == 1):
+                    times[side].append(int(timed(box, row, side, [], results[name, side])["elapsed"]) / 1000)
+                if breenix:
+                    times["breenix"].append(int(timed(other, row, "breenix", [], results[name, "breenix"])["elapsed"]) / 1000)
+            for side, taken in times.items() if pairs else ():
+                entry = rows[row["name"], side]
+                if entry["ms"] != "-":
+                    print(f"{row['name']} {side}: {statistics.median(taken):.1f} ms now")
+                    continue
+                left, right = statistics.median(times["debian"]), statistics.median(taken)
+                entry["ms"], entry["debian ms"] = f"{right:.1f}", f"{left:.1f}"
+                if side == "ours":
+                    ratios = sorted(y / x for x, y in zip(times["debian"], taken))
+                    entry["ratio"], entry["spread"] = f"{right / left:.2f}", f"{ratios[0]:.2f}-{ratios[-1]:.2f}"
+                print("  ".join(entry.values()), flush=True)
+            write_whole(path, rows)
+
+
+def write_whole(path, rows):
+    write_table(path, WHOLE, [rows[k] for k in sorted(rows)],
+                "# The first run of each script on each machine, which stays, and the last one since.\n"
+                "# Written by run.py whole, and the last three columns by hand.\n"
+                "# README.md says what each column means.\n")
+
+
+def checkpoints(name, result):
+    """What a traced run kept, by (line, hop, pass), with hop 0 for a look: when it began, its milliseconds,
+    and the parts that are compared, after the masks of the script's output, its files, and its traces."""
+    kept = {path[6:]: data for path, data in result.items() if path.startswith("trace/")}
+
+    def plain(data):
+        for where in ("stdout", "files", "trace"):
+            data = masked(where, name, data)
+        return data
+
+    points = {}
+    for path in [path for path in kept if path.endswith(".time")]:
+        stem = path[:-4]
+        numbers = [int(n) for n in stem.split(".")[:-1]]
+        line, hop, number = numbers if len(numbers) == 3 else (numbers[0], 0, numbers[1])
+        if hop:
+            words = plain(kept[stem + "argv"]).decode("utf-8", "backslashreplace").split("\0")[:-1]
+            parts = {"command": shlex.join(words).encode(), "status": kept[stem + "status"].strip()}
+            parts |= {part: plain(kept[stem + part]) for part in ("in", "out", "err") if stem + part in kept}
+        else:
+            status, *values = plain(kept[stem + "see"]).split(b"\0")[:-1]
+            parts = {"status": status.removeprefix(b"status=")}
+            parts |= {"$" + v.partition(b"=")[0].decode(): v.partition(b"=")[2] for v in values}
+            for k in range(1, 1 + sum(stem + str(k) + ".name" in kept for k in range(1, 20))):
+                file = kept[f"{stem}{k}.name"].decode()
+                parts[plain(file.encode()).decode()] = (
+                    plain(masked(file, name, kept[f"{stem}{k}.file"])) if f"{stem}{k}.file" in kept
+                    else b"(a folder)" if f"{stem}{k}.folder" in kept else b"(none)")
+        start, *end = map(int, kept[path].split())  # A builtin of the shell has no end.
+        points[line, hop, number] = {"start": start, "ms": (end[0] - start) / 1000 if end else None, "parts": parts}
+    return points
+
+
+def unlike(left, right):
+    """The parts in which two checkpoints differ, each with the first byte that does and what follows it there."""
+    if not left or not right:
+        return {"reached": {"at": 0, "debian": "yes" if left else "no", "this": "yes" if right else "no"}}
+    found = {}
+    for part in {**left["parts"], **right["parts"]}:
+        a, b = (side["parts"].get(part, b"(none)") for side in (left, right))
+        if a != b:
+            at = next((i for i, (x, y) in enumerate(zip(a, b)) if x != y), min(len(a), len(b)))
+            found[part] = {"at": at, "debian": a[at:at + 24].decode("utf-8", "backslashreplace"),
+                           "this": b[at:at + 24].decode("utf-8", "backslashreplace")}
+    return found
+
+
+def compared(key, left, right, begin, alone):
+    """One line of a trace: the checkpoint RIGHT beside Debian's, LEFT, and the runs of the hop alone."""
+    point = right or left
+    line = {"line": key[0], "hop": key[1], "pass": key[2]}
+    if right:
+        line["at"] = round((right["start"] - begin) / 1000, 2)
+    if point["ms"] is not None:
+        line["ms"] = round(point["ms"], 2)
+    for part, data in point["parts"].items():
+        text = data.decode("utf-8", "backslashreplace")
+        if part in ("command", "status") or part.startswith("$"):
+            line[part] = text[:120]
+        elif part in ("in", "out", "err") and not data:
+            continue
+        else:
+            line[part] = [len(data), hashlib.sha256(data).hexdigest()[:12], text[:40]]
+    if found := unlike(left, right):
+        line["differs"] = found
+    if not left:  # With what Debian's wrote, a script does not come here.
+        alone = [point for point in alone if point]
+    times = [point["ms"] for point in alone if point and point["ms"] is not None]
+    # What a hop is given is the original's here, but for the words that the shell itself puts together.
+    given = ("command", "in") if key[1] else ()
+    differ = [found for point in alone if (found := {p: d for p, d in unlike(left, point).items() if p not in given})]
+    if key[1] and alone or differ:
+        line["alone"] = {"ms": round(statistics.median(times), 3)} if times else {}
+    if differ:
+        line["alone"]["differs"] = {part: d for found in reversed(differ) for part, d in found.items()}
+        line["alone"]["runs"] = f"{len(differ)} of {len(alone)}"
+    return line
+
+
+def trace(chosen, pairs, breenix):
+    """The traced copy of each script on each machine, its checkpoints beside Debian's, and each hop alone."""
+    kept, folder = CACHE / "traces", FRESH / "traces"
+    kept.mkdir(exist_ok=True)
+    folder.mkdir(exist_ok=True)
+    hops = table(FRESH / "hops.tsv")
+    first = {row["name"] for row in chosen.values()} - {r["script"] for r in hops}  # Their records stay.
+    with Box(whole=True) as box, Breenix(breenix) if breenix else contextlib.nullcontext() as other:
+        machines = {"debian": box, "ours": box} | ({"breenix": other} if breenix else {})
+        for name, row in chosen.items():
+            short, own = row["name"], f"/work/{row['path']}"
+            script = row["dir"] / (Path(row["path"]).name + ".traced")
+            text = re.sub(r"^\s*see \d+.*\n|^\. /usr/local/lib/real-world/trace\.sh\n", "", script.read_text("utf-8"), flags=re.M)
+            if re.sub(r"\b(hop|stage) \d+\.\d+ ", "", text) != (row["dir"] / Path(row["path"]).name).read_text("utf-8"):
+                sys.exit(f"{script}: it is not the original with only hop, stage, and see added")
+            points, raw = {}, {}
+            for side, machine in machines.items():
+                before = run(machine, row, side, [])
+                raw[side] = run(machine, row, side, [], "trace", keep=kept / f"{short}.{side}.tar",
+                                given=packed(row, script))
+                points[side] = checkpoints(name, raw[side])
+                del before["files"][own], raw[side]["files"][own]
+                differ, text = differences(aspects(name, before), aspects(name, raw[side]), "traced")
+                print(f"{short} {side}: {len(points[side])} checkpoints; "
+                      f"the script's own result {'differs: ' + ', '.join(differ) if differ else 'is the same'}", flush=True)
+                (kept / f"{short}.{side}.diff").write_text(text, encoding="utf-8")
+            recorded = [(path[6:], data) for path, data in raw["debian"].items()
+                        if path.startswith("trace/") and path.endswith((".in", ".out", ".err", ".status", ".file"))]
+            given, replays = packed(row, script, recorded), {side: [] for side in machines}
+            for i in range(pairs):
+                for side in [*sorted(("debian", "ours"), reverse=i % 2 == 1), *(["breenix"] if breenix else [])]:
+                    result = run(machines[side], row, side, [], "trace", given=given)
+                    replays[side].append(checkpoints(name, result))
+            total = {}
+            for side in machines:
+                begin = min(p["start"] for p in points[side].values())
+                lines = [compared(key, points["debian"].get(key), points[side].get(key), begin, [a.get(key) for a in replays[side]])
+                         for key in points["debian"].keys() | points[side].keys()]
+                lines.sort(key=lambda line: line.get("at", 0))
+                place = folder / (f"{short}.{side}.jsonl" if short in first else f"{short}.{side}.later.jsonl")
+                (kept / place.name if short not in first and side == "debian" else place).write_text(
+                    "".join(json.dumps(line, ensure_ascii=False, separators=(",", ":")) + "\n" for line in lines), encoding="utf-8")
+                for line in lines:
+                    alone = line.get("alone", {})
+                    for how, found in (("", line.get("differs")), (f" alone, {alone.get('runs')},", alone.get("differs"))):
+                        for part, d in (found or {}).items():
+                            print(f"  {side}{how} {line['line']}.{line['hop']} pass {line['pass']}, {part} at byte {d['at']}: "
+                                  f"{d['debian']!r} {d['this']!r}")
+                    if "ms" in line.get("alone", {}):
+                        hop = total.setdefault((line["line"], line["hop"]), {"command": line["command"], "passes": {}} | dict.fromkeys(machines, 0))
+                        hop[side] += line["alone"]["ms"]
+                        hop["passes"][line["pass"]] = True
+            whole_time = sum(hop["ours"] for hop in total.values())
+            for (line, number), hop in sorted(total.items()):
+                row = {"script": short, "hop": f"{line}.{number}", "command": " ".join(hop["command"].split())[:60],
+                       "passes": len(hop["passes"]), "debian ms": f"{hop['debian']:.2f}", "ours ms": f"{hop['ours']:.2f}",
+                       "ratio": f"{hop['ours'] / hop['debian']:.2f}", "share": f"{100 * hop['ours'] / whole_time:.1f}%",
+                       "breenix ms": f"{hop['breenix']:.2f}" if breenix else "-"}
+                if short in first:
+                    hops.append(row)
+                if hop["ours"] > BAR * hop["debian"]:
+                    print("  slow: " + "  ".join(map(str, row.values())), flush=True)
+            if pairs:
+                write_table(FRESH / "hops.tsv", HOPS, sorted(hops, key=lambda r: r["script"]),
+                            "# Each program that a hop runs, by itself on the input that Debian's had. Written by run.py trace;\n"
+                            "# README.md says what each column means.\n")
 
 
 def readme():
@@ -438,36 +748,48 @@ def readme():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("action", choices=["build", "list", "record", "check", "compare", "readme"])
+    parser.add_argument("action", choices=["build", "list", "record", "check", "compare", "whole", "trace", "readme"])
     parser.add_argument("script", nargs="*")
-    parser.add_argument("--pairs", type=int, default=10)
+    parser.add_argument("--pairs", type=int)
+    parser.add_argument("--breenix", metavar="SSH_CONFIG:HOST", help="a throwaway copy of a virtual machine")
     parser.add_argument("--allow-post", action="store_true", help="record a script whose POST only reads")
     args = parser.parse_args()
     if args.action in ("build", "readme"):
         return {"build": build, "readme": readme}[args.action]()
     found = scripts()
     wanted = [w.rstrip("/") for w in args.script] or ([] if args.action == "record" else [""])
+    if args.action in ("compare", "whole", "trace"):  # The fresh scripts have a runner of their own.
+        found = {n: r for n, r in found.items() if (r["dir"].parent == FRESH) == (args.action != "compare")}
     chosen = {n: r for n, r in found.items() if any(w in ("", n) or n.startswith(w + "/") for w in wanted)}
     if args.action == "list":
         return print("\n".join(chosen))
-    if not chosen:
-        sys.exit("no such script")
+    for w in wanted or [""]:
+        if not any(w in ("", n) or n.startswith(w + "/") for n in chosen):
+            sys.exit(f"{w or 'no script'}: nothing that `{args.action}` runs" + ("" if args.action == "record" else
+                     ". The fresh scripts have `whole` and `trace`, and the others have `compare`"))
     if args.action == "record" and not os.environ.get("PUBLIC_ADDRESS"):
         sys.exit("set PUBLIC_ADDRESS to your address on the Internet: a recording must not hold it")
     CACHE.mkdir(parents=True, exist_ok=True)
     with open(CACHE / "lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)  # one run at a time: they share the network and the timings
+        if args.action in ("whole", "trace"):
+            for name, row in chosen.items():
+                if args.action == "whole" and not committed(row):
+                    sys.exit(f"{name}: commit the script and its table before our programs run it")
+            build_whole()
+            if args.action == "trace":
+                return trace(chosen, 10 if args.pairs is None else args.pairs, args.breenix)
+            return whole(chosen, 5 if args.pairs is None else args.pairs, args.breenix)
         if subprocess.run(["docker", "network", "inspect", NETWORK], capture_output=True).returncode:
             docker("network", "create", "--internal", "--subnet", "198.18.77.0/24", NETWORK)
         if args.action == "record":
             for name, row in chosen.items():
                 record(name, row, args.allow_post)
         elif args.action == "check":
-            every = commands()
             for name, row in chosen.items():
-                check(name, row, every)
+                check(name, row, commands(row["dir"].parent == FRESH))
         else:
-            compare_all(chosen, args.pairs)
+            compare_all(chosen, 10 if args.pairs is None else args.pairs)
 
 
 MASKS = table(HERE / "masks.tsv")

@@ -592,6 +592,9 @@ impl Batch<'_, '_> {
         let mut word = Vec::new();
         let (mut quote, mut escaped, mut started, mut nonblank, mut warned) =
             (None, false, false, false, false);
+        // Whether the last byte is a blank with a backslash. Like another blank at the end
+        // of a line, it joins the next line to it.
+        let mut joins = false;
         'input: loop {
             let ready = match input.fill_buf() {
                 Ok(ready) => ready,
@@ -637,10 +640,11 @@ impl Batch<'_, '_> {
                     word.extend_from_slice(plain);
                     rest = after;
                     started = true;
-                    escaped = false;
+                    (escaped, joins) = (false, false);
                     continue;
                 }
                 rest = after;
+                let joined = std::mem::replace(&mut joins, escaped && matches!(b, b' ' | b'\t'));
                 if b == 0 {
                     word.push(0);
                     if !warned {
@@ -659,7 +663,7 @@ impl Batch<'_, '_> {
                         word.push(b)
                     }
                 } else if b == b'\n' || matches!(b, b' ' | b'\t') && (!replace || !started) {
-                    let complete = started;
+                    let complete = started && !joined;
                     if started {
                         started = false;
                         if !self.item(before_zero(&word))? {

@@ -1232,6 +1232,15 @@
     {"id": "named-twice", "argv": ["-cf", "-", "--owner=0", "--group=0", "--numeric-owner", "--mtime=@946684800", "a", "a"], "source": "gnu", "fixture": "nested-lists"},
     {"id": "no-date", "argv": ["-tvf", "a.tar"], "source": "gnu", "fixture": "no-date"},
     {"id": "name-cut-at-slash", "argv": ["-xvf", "a.tar", "--strip-components=11"], "source": "gnu", "fixture": "name-cut-at-slash", "tree": ["file"]},
-    {"id": "size-without-data", "argv": ["-xvvf", "a.tar"], "source": "gnu", "fixture": "size-without-data", "tree": ["d"]}
+    {"id": "size-without-data", "argv": ["-xvvf", "a.tar"], "source": "gnu", "fixture": "size-without-data", "tree": ["d"]},
+    {"id": "xz-nothing", "argv": ["-cJf", "-", "-T", "/dev/null"], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "xz-variable", "argv": ["-cJf", "-", "-T", "/dev/null"], "source": "gnu", "env": {"LC_ALL": "C", "XZ_DEFAULTS": "--check=crc32", "XZ_OPT": "-0"}},
+    {"id": "xz-variable-wrong", "argv": ["-tf", "wrong.gz"], "source": "gnu", "env": {"LC_ALL": "C", "XZ_OPT": "--frob"}, "fixture": "auto-xz"},
+    {"id": "xz-large-window", "argv": ["-tJf", "-"], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "gzip-variable", "argv": ["-tzf", "-"], "source": "gnu", "env": {"LC_ALL": "C", "GZIP": "-9"}},
+    {"id": "gzip-variable-wrong", "argv": ["-tzf", "-"], "source": "gnu", "env": {"LC_ALL": "C", "GZIP": "x"}},
+    {"id": "gzip-variable-quiet", "argv": ["-tzf", "-"], "source": "gnu", "env": {"LC_ALL": "C", "GZIP": "-q"}},
+    {"id": "bzip2-variable-verbose", "argv": ["-tjf", "-"], "source": "gnu", "env": {"LC_ALL": "C", "BZIP2": "-ct", "BZIP": "-v"}},
+    {"id": "bzip2-variable-force", "argv": ["-tjf", "t.tar"], "source": "gnu", "fixture": "folder", "env": {"LC_ALL": "C", "BZIP2": "-f"}}
   ]
 }

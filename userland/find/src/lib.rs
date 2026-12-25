@@ -5,7 +5,7 @@ mod action;
 mod output;
 mod parse;
 use action::Exec;
-use bu_bytes::{ByteSlice, Charset};
+use bu_bytes::ByteSlice;
 use bu_diag::Diagnostics;
 use bu_quote::locale;
 use bu_regex::Regex;
@@ -103,11 +103,14 @@ impl State<'_> {
     }
 
     fn error(&mut self, path: &Path, error: io::Error) {
+        self.tell(format!("{}: {}", locale(path), bu_diag::file_error(&error)));
+    }
+    /// Report a failure after the names that go before it.
+    fn tell(&mut self, text: String) {
         self.failed = true;
-        diag().error(
-            format!("{}: {}", locale(path), bu_diag::file_error(&error)),
-            1,
-        );
+        // One that cannot be written is told of at the end.
+        let _ = self.out.flush();
+        diag().error(text, 1);
     }
 }
 struct Entry<'a> {
@@ -483,8 +486,7 @@ impl Expr {
                             bu_diag::file_error(&err)
                         };
                         let name = locale(&e.path);
-                        diag().error(format!("cannot delete {name}: {message}"), 1);
-                        s.failed = true;
+                        s.tell(format!("cannot delete {name}: {message}"));
                         false
                     }
                 }
@@ -688,8 +690,7 @@ fn search(plan: &Plan, expr: &mut Expr, out: &mut dyn Write) -> io::Result<bool>
                 Ok(_) => {}
                 Err(e) => {
                     let reason = bu_diag::file_error(&e);
-                    diag().error(format!("{label}: read error: {reason}"), 1);
-                    s.failed = true;
+                    s.tell(format!("{label}: read error: {reason}"));
                     break;
                 }
             }
@@ -698,11 +699,7 @@ fn search(plan: &Plan, expr: &mut Expr, out: &mut dyn Write) -> io::Result<bool>
                 bytes.pop();
             }
             if bytes.is_empty() {
-                diag().error(
-                    format!("{label}:{record}: invalid zero-length file name"),
-                    1,
-                );
-                s.failed = true;
+                s.tell(format!("{label}:{record}: invalid zero-length file name"));
                 continue;
             }
             PathBuf::from(OsString::from_vec(bytes))
@@ -866,8 +863,7 @@ fn search(plan: &Plan, expr: &mut Expr, out: &mut dyn Write) -> io::Result<bool>
                         locale(&display),
                         locale(OsStr::from_bytes(above))
                     );
-                    diag().error(text, 1);
-                    s.failed = true;
+                    s.tell(text);
                     return Ok(());
                 }
                 if descend {

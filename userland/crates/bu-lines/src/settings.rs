@@ -2,7 +2,10 @@
 //! manual (options.txt) that people set most.
 use super::{
     address::number,
-    format::{formats, Format},
+    encoding::{encodings, Encoding},
+    format::{formats, Form, Format, NO_ENCODING},
+    maps,
+    more::{COLORS, PLUGINS, SCRIPT},
     Editor, Result, WRITE,
 };
 use bu_bytes::ByteSlice;
@@ -20,43 +23,69 @@ type Entry = (&'static str, &'static str, DefaultValue);
 // Names, abbreviations, and defaults from Edit Options and from Vim. The unspecified
 // tags path is the local tags file. Use 0 for automatic sizing.
 const OPTIONS: &[Entry] = &[
+    ("autochdir", "acd", Flag(false)),
     ("autoindent", "ai", Flag(false)),
     ("autoprint", "ap", Flag(true)),
     ("autowrite", "aw", Flag(false)),
+    ("autowriteall", "awa", Flag(false)),
+    ("backup", "bk", Flag(false)),
+    ("backupdir", "bdir", Text(b".,~/tmp,~/")),
+    ("backupext", "bex", Text(b"~")),
+    ("backupskip", "bsk", Text(b"/tmp/*")),
     ("beautify", "bf", Flag(false)),
     ("belloff", "bo", Text(b"")),
+    ("binary", "bin", Flag(false)),
+    ("bomb", "", Flag(false)),
     ("breakat", "brk", Text(b" \t!@*-+;:,./?")),
+    ("buflisted", "bl", Flag(true)),
     ("cindent", "cin", Flag(false)),
     ("cinkeys", "cink", Text(b"0{,0},0),0],:,0#,!^F,o,O,e")),
     ("cinoptions", "cino", Text(b"")),
     ("cinscopedecls", "cinsd", Text(b"public,protected,private")),
     ("cinwords", "cinw", Text(b"if,else,while,do,for,switch")),
+    ("cmdwinheight", "cwh", Number(7)),
     ("complete", "cpt", Text(b".,w,b,u,i")),
     ("completeopt", "cot", Text(b"menu,preview")),
+    ("confirm", "cf", Flag(false)),
+    ("cursorline", "cul", Flag(false)),
     ("digraph", "dg", Flag(false)),
     ("directory", "dir", Text(b"")),
     ("display", "dy", Text(b"")),
     ("edcompatible", "ed", Flag(false)),
+    ("endofline", "eol", Flag(true)),
     ("equalalways", "ea", Flag(true)),
     ("equalprg", "ep", Text(b"")),
     ("errorbells", "eb", Flag(false)),
     ("expandtab", "et", Flag(false)),
     ("exrc", "", Flag(false)),
+    ("fileencoding", "fenc", Text(b"")),
+    (
+        "fileencodings",
+        "fencs",
+        Text(b"ucs-bom,utf-8,default,latin1"),
+    ),
     ("fileformat", "ff", Text(b"unix")),
     ("fileformats", "ffs", Text(b"unix,dos")),
+    ("fixendofline", "fixeol", Flag(true)),
     ("gdefault", "gd", Flag(false)),
     ("hidden", "hid", Flag(false)),
+    ("history", "hi", Number(50)),
     ("hlsearch", "hls", Flag(false)),
     ("ignorecase", "ic", Flag(false)),
     ("incsearch", "is", Flag(false)),
     ("joinspaces", "js", Flag(true)),
     ("keywordprg", "kp", Text(b"man")),
     ("laststatus", "ls", Number(1)),
+    ("lazyredraw", "lz", Flag(false)),
     ("linebreak", "lbr", Flag(false)),
     ("list", "", Flag(false)),
     ("listchars", "lcs", Text(b"eol:$")),
     ("magic", "", Flag(true)),
+    ("matchpairs", "mps", Text(b"(:),{:},[:]")),
+    ("matchtime", "mat", Number(5)),
     ("mesg", "", Flag(true)),
+    ("modifiable", "ma", Flag(true)),
+    ("more", "", Flag(true)),
     ("nrformats", "nf", Text(b"bin,octal,hex")),
     ("number", "nu", Flag(false)),
     ("numberwidth", "nuw", Number(4)),
@@ -66,6 +95,7 @@ const OPTIONS: &[Entry] = &[
         Text(b"IPLPPPQPP TPHPLIPpLpItpplpipbp"),
     ),
     ("paste", "", Flag(false)),
+    ("pastetoggle", "pt", Text(b"")),
     ("path", "pa", Text(b".,/usr/include,,")),
     ("prompt", "", Flag(true)),
     ("pumheight", "ph", Number(0)),
@@ -76,12 +106,15 @@ const OPTIONS: &[Entry] = &[
     ("remap", "", Flag(true)),
     ("report", "", Number(2)),
     ("ruler", "ru", Flag(true)),
+    ("rulerformat", "ruf", Text(b"")),
     ("scroll", "scr", Number(0)),
+    ("scrolljump", "sj", Number(1)),
     ("scrolloff", "so", Number(0)),
     ("sections", "sect", Text(b"SHNHH HUnhsh")),
     ("shell", "sh", Text(b"sh")),
     ("shiftround", "sr", Flag(false)),
     ("shiftwidth", "sw", Number(8)),
+    ("shortmess", "shm", Text(b"filnxtToOS")),
     ("showbreak", "sbr", Text(b"")),
     ("showcmd", "sc", Flag(false)),
     ("showmatch", "sm", Flag(false)),
@@ -89,6 +122,7 @@ const OPTIONS: &[Entry] = &[
     ("showtabline", "stal", Number(1)),
     ("sidescroll", "ss", Number(0)),
     ("sidescrolloff", "siso", Number(0)),
+    ("signcolumn", "scl", Text(b"auto")),
     ("slowopen", "slow", Flag(false)),
     ("smartcase", "scs", Flag(false)),
     ("smartindent", "si", Flag(false)),
@@ -96,46 +130,189 @@ const OPTIONS: &[Entry] = &[
     ("softtabstop", "sts", Number(0)),
     ("splitbelow", "sb", Flag(false)),
     ("splitright", "spr", Flag(false)),
+    ("startofline", "sol", Flag(true)),
+    ("statusline", "stl", Text(b"")),
+    (
+        "suffixes",
+        "su",
+        Text(
+            b".bak,~,.swp,.o,.info,.aux,.log,.dvi,.bbl,.blg,.brf,.cb,.ind,.idx,.ilg,.inx,.out,.toc",
+        ),
+    ),
     ("swapfile", "swf", Flag(true)),
+    ("t_vb", "", Text(b"\x1b[?5h\x1b[?5l")),
+    ("tabline", "tal", Text(b"")),
+    ("tabpagemax", "tpm", Number(10)),
     ("tabstop", "ts", Number(8)),
     ("taglength", "tl", Number(0)),
     ("tags", "tag", Text(b"./tags,./TAGS,tags,TAGS")),
     ("term", "", Text(b"")),
     ("terse", "", Flag(false)),
     ("textwidth", "tw", Number(0)),
+    ("tildeop", "top", Flag(false)),
     ("timeout", "to", Flag(true)),
     ("timeoutlen", "tm", Number(1000)),
+    ("title", "", Flag(false)),
+    ("ttimeout", "", Flag(false)),
+    ("ttimeoutlen", "ttm", Number(usize::MAX)),
+    ("ttyfast", "tf", Flag(true)),
+    ("undolevels", "ul", Number(1000)),
+    ("undoreload", "ur", Number(10_000)),
+    ("updatetime", "ut", Number(4000)),
+    ("visualbell", "vb", Flag(false)),
     ("warn", "", Flag(true)),
+    ("whichwrap", "ww", Text(b"b,s")),
+    ("wildchar", "wc", Number(9)),
+    ("wildcharm", "wcm", Number(0)),
+    ("wildignore", "wig", Text(b"")),
+    ("wildignorecase", "wic", Flag(false)),
     ("wildmenu", "wmnu", Flag(false)),
+    ("wildmode", "wim", Text(b"full")),
     ("window", "", Number(0)),
+    ("winheight", "wh", Number(1)),
+    ("winwidth", "wiw", Number(20)),
     ("wrap", "", Flag(true)),
     ("wrapmargin", "wm", Number(0)),
     ("wrapscan", "ws", Flag(true)),
+    ("write", "", Flag(true)),
     ("writeany", "wa", Flag(false)),
+    ("writebackup", "wb", Flag(true)),
 ];
 
 /// Options of Vim that have one value here. Setting that value does nothing, and any other
 /// is refused. A setting is an option's name, with "no" or with its value.
 const FIXED: &[(&str, &str, &[&str])] = &[
+    ("ambiwidth", "ambw", &["=single"]),
     ("autoread", "ar", &["no"]),
     ("backspace", "bs", &["=indent,eol,start", "=2", "=3"]),
-    ("backup", "bk", &["no"]),
+    ("breakindent", "bri", &["no"]),
+    ("bufhidden", "bh", &["="]),
+    ("buftype", "bt", &["="]),
+    ("cmdheight", "ch", &["=1"]),
     ("compatible", "cp", &["no"]),
-    ("cursorline", "cul", &["no"]),
+    ("conceallevel", "cole", &["=0"]),
+    ("copyindent", "ci", &["no"]),
+    ("cpoptions", "cpo", &["=aABceFs"]),
+    ("cryptmethod", "cm", &["=blowfish2"]),
+    ("cursorcolumn", "cuc", &["no"]),
+    ("debug", "", &["="]),
+    ("delcombine", "deco", &["no"]),
+    ("dictionary", "dict", &["="]),
+    ("diff", "", &["no"]),
+    ("emoji", "emo", &[""]),
     ("encoding", "enc", &["=utf-8", "=utf8"]),
-    ("fileencoding", "fenc", &["=", "=utf-8", "=utf8"]),
-    ("fileencodings", "fencs", &["=utf-8", "=utf8"]),
-    ("fixendofline", "fixeol", &[""]),
-    ("lazyredraw", "lz", &["no"]),
+    ("fileignorecase", "fic", &["no"]),
+    ("foldcolumn", "fdc", &["=0"]),
+    ("foldenable", "fen", &["no"]),
+    ("formatprg", "fp", &["="]),
+    ("iminsert", "imi", &["=0"]),
+    ("imsearch", "ims", &["=-1", "=0"]),
+    ("infercase", "inf", &["no"]),
+    ("insertmode", "im", &["no"]),
+    ("keymodel", "km", &["="]),
+    ("langmap", "lmap", &["="]),
+    ("langremap", "lrm", &["no"]),
+    ("lisp", "", &["no"]),
     ("modeline", "ml", &["no"]),
+    ("modelines", "mls", &["=5", "=0"]),
     ("mouse", "", &["="]),
+    ("patchmode", "pm", &["="]),
+    ("preserveindent", "pi", &["no"]),
+    ("previewwindow", "pvw", &["no"]),
+    ("regexpengine", "re", &["=0", "=1", "=2"]),
+    ("revins", "ri", &["no"]),
+    ("rightleft", "rl", &["no"]),
+    ("scrollbind", "scb", &["no"]),
+    ("secure", "", &["no"]),
+    ("selection", "sel", &["=inclusive"]),
+    ("selectmode", "slm", &["="]),
+    ("shortname", "sn", &["no"]),
     ("spell", "", &["no"]),
-    ("startofline", "sol", &[""]),
-    ("title", "", &["no"]),
-    ("ttyfast", "tf", &[""]),
+    ("splitkeep", "spk", &["=cursor"]),
+    ("tagbsearch", "tbs", &[""]),
+    ("tagrelative", "tr", &[""]),
+    ("tagstack", "tgst", &[""]),
+    ("termencoding", "tenc", &["=", "=utf-8", "=utf8"]),
+    ("termguicolors", "tgc", &["no"]),
+    ("thesaurus", "tsr", &["="]),
+    ("titlestring", "", &["="]),
     ("undofile", "udf", &["no"]),
-    ("visualbell", "vb", &["no"]),
+    ("verbose", "vbs", &["=0"]),
+    ("viminfo", "vi", &["="]),
+    ("virtualedit", "ve", &["="]),
+    ("wildoptions", "wop", &["="]),
+    ("winfixheight", "wfh", &["no"]),
+    ("winfixwidth", "wfw", &["no"]),
+    ("winminheight", "wmh", &["=1"]),
+    ("winminwidth", "wmw", &["=1"]),
 ];
+
+/// Options that need what is not here, by the reason.
+const ABSENT: &[(&str, &str)] = &[
+    (
+        FOLDS,
+        "\
+         foldclose fcl foldcolumn fdc foldenable fen foldexpr fde foldignore fdi foldlevel fdl \
+         foldlevelstart fdls foldmarker fmr foldmethod fdm foldminlines fml foldnestmax fdn foldopen \
+         fdo foldtext fdt",
+    ),
+    (
+        COLORS,
+        "\
+         background bg colorcolumn cc cursorcolumn cuc highlight hl synmaxcol smc syntax syn \
+         termguicolors tgc wincolor wcr",
+    ),
+    (
+        PLUGINS,
+        "\
+         filetype ft loadplugins lpl packpath pp runtimepath rtp",
+    ),
+    (
+        SCRIPT,
+        "\
+         balloonexpr bexpr charconvert ccv completefunc cfu diffexpr dex eventignore ei formatexpr \
+         fex includeexpr inex indentexpr inde indentkeys indk omnifunc ofu operatorfunc opfunc \
+         patchexpr pex printexpr pexpr quickfixtextfunc qftf tagfunc tfu thesaurusfunc tsrfu",
+    ),
+];
+
+/// The other options of Vim that are not here.
+const LACKING: &str = "\
+    aleph al allowrevins ari arabic arab arabicshape arshape backupcopy bkc \
+    balloonevalterm bevalterm balloondelay bdlay breakindentopt briopt casemap cmp cdhome cdh \
+    cdpath cd cedit columns co comments com commentstring cms completepopup cpp concealcursor \
+    cocu cscopepathcomp cspc cscopeprg csprg cscopequickfix csqf cscoperelative csre cscopetag \
+    cst cscopetagorder csto cscopeverbose csverb cursorbind crb cursorlineopt culopt define def \
+    diffopt dip eadirection ead errorfile ef errorformat efm esckeys ek fillchars fcs findfunc \
+    ffu formatlistpat flp formatoptions fo fsync fs grepformat gfm grepprg gp helpfile hf \
+    helpheight hh helplang hlg icon iconstring imactivatefunc imaf imcmdline imc imdisable imd \
+    imstatusfunc imsf include inc isfname isf isident isi iskeyword isk isprint isp jumpoptions \
+    jop keymap kmp keyprotocol kpc langmenu lm lines lispwords lw lispoptions lop makeef mef \
+    makeencoding menc makeprg mp maxcombine mco maxfuncdepth mfd maxmapdepth mmd maxmem mm \
+    maxmempattern mmp maxmemtot mmt menuitems mis messagesopt mopt mkspellmem msm modelineexpr \
+    mle modified mod mousemodel mousem mousetime mouset previewheight pvh previewpopup pvp \
+    printdevice pdev printencoding penc printfont pfn printheader pheader printmbcharset pmbcs \
+    printmbfont pmbfn printoptions popt quoteescape qe redrawtime rdt rightleftcmd rlc \
+    scrollopt sbo sessionoptions ssop shellcmdflag shcf shellpipe sp shellquote shq shellredir \
+    srr shelltemp stmp shellxescape sxe shellxquote sxq showcmdloc sloc showfulltag sft \
+    smoothscroll sms spellcapcheck spc spellfile spf spelllang spl spelloptions spo \
+    spellsuggest sps suffixesadd sua swapsync sws switchbuf swb tabclose tcl tagcase tc \
+    termbidi tbidi termwinkey twk termwinscroll twsl termwinsize tws textauto ta textmode tx \
+    titlelen titleold ttybuiltin tbi ttymouse ttym ttyscroll tsl ttytype tty undodir udir \
+    updatecount uc varsofttabstop vsts vartabstop vts verbosefile vfile viewdir vdir \
+    viewoptions vop viminfofile vif weirdinvert wiv winfixbuf wfb writedelay wd xtermcodes";
+
+/// Options that Vim takes for other systems and for windows of a desktop, and that do nothing
+/// in the reference either: Vim's reference manual, hidden-options.
+const HIDDEN: &str = "\
+    antialias anti browsedir bsdir clipboard cb completeslash csl conskey consk guifont gfn \
+    guifontset gfs guifontwide gfw guiheadroom ghr guiligatures gli guioptions go guipty \
+    guitablabel gtl guitabtooltip gtt imactivatekey imak linespace lsp luadll macatsui \
+    mousefocus mousef mousehide mh mousemoveevent mousemev mouseshape mouses mzquantum mzq \
+    mzschemedll mzschemegcdll opendevice odev osfiletype oft perldll pythondll pythonhome \
+    pythonthreedll pythonthreehome pyxversion pyx renderoptions rop rubydll shellslash ssl \
+    shelltype st tcldll toolbar tb toolbariconsize tbis winaltkeys wak altkeymap akm \
+    ballooneval beval imstyle imst scrollfocus scf winptydll";
 
 /// The options whose names start with a word, or whose short names do if there are none of
 /// those. With `flags` only those that are on or off.
@@ -157,6 +334,46 @@ pub(crate) fn names(start: &[u8], flags: bool) -> Vec<&'static str> {
         false => whole,
     };
     found.into_iter().map(|(name, _)| *name).collect()
+}
+
+/// Numbers that can be below 0. The others are never read as such, so these are kept as they
+/// are in two's complement.
+const SIGNED: &[&str] = &["scrolljump", "ttimeoutlen", "undolevels", "undoreload"];
+
+/// Options whose value is a key.
+const KEYS: &[&str] = &["wildchar", "wildcharm"];
+
+/// The number of a key for these: that of its byte, or its two bytes in `maps::SPECIAL`
+/// after a 1.
+fn key_of(name: &[u8]) -> Option<usize> {
+    let keys = match name {
+        [b'^', b] => return Some(usize::from(b & 0x1f)),
+        [b'<', name @ .., b'>'] => maps::named(std::str::from_utf8(name).ok()?)?,
+        _ => name.to_vec(),
+    };
+    match keys[..] {
+        [0x80, a, b] => Some(usize::from_be_bytes([0, 0, 0, 0, 0, 1, a, b])),
+        [b] => Some(b.into()),
+        _ => None,
+    }
+}
+/// Whether an option like wildchar names a key, which is here as mappings have it.
+pub fn is_key(option: usize, key: &[u8]) -> bool {
+    match option.to_be_bytes()[5..] {
+        [1, a, b] => key == [0x80, a, b],
+        [0, 0, 0] => false,
+        [.., b] => key == [b],
+        _ => false,
+    }
+}
+fn shown_key(key: usize) -> Vec<u8> {
+    match key.to_be_bytes()[5..] {
+        [1, a, b] => maps::shown(&[0x80, a, b]),
+        [0, 0, 9] => b"<Tab>".to_vec(),
+        [.., b @ 0..32] => vec![b'^', b | 0x40],
+        [.., b] => vec![b],
+        _ => Vec::new(),
+    }
 }
 
 /// What paste turns off while it is on, so that typed text stays as it is.
@@ -183,17 +400,23 @@ fn lookup(key: &[u8]) -> Option<Entry> {
 }
 
 /// Options that each file has values of its own for, or each window that shows one. The
-/// format is not here, because a text has its own wherever it is.
+/// form is not here, because a text has its own wherever it is.
 const LOCAL: &[&str] = &[
     "autoindent",
+    "cursorline",
+    "matchpairs",
+    "signcolumn",
+    "binary",
     "cindent",
     "cinkeys",
     "cinoptions",
     "cinscopedecls",
     "cinwords",
     "expandtab",
+    "fixendofline",
     "linebreak",
     "list",
+    "modifiable",
     "nrformats",
     "number",
     "numberwidth",
@@ -205,11 +428,14 @@ const LOCAL: &[&str] = &[
     "swapfile",
     "tabstop",
     "textwidth",
+    "undolevels",
     "wrap",
     "wrapmargin",
 ];
 /// Options that each window has values of its own for.
 const OF_WINDOW: &[&str] = &[
+    "cursorline",
+    "signcolumn",
     "linebreak",
     "list",
     "number",
@@ -223,6 +449,8 @@ const OF_WINDOW: &[&str] = &[
 /// default.
 #[derive(Clone, Default)]
 pub struct Local {
+    /// The statusline that only one window has.
+    status: Vec<u8>,
     flags: BTreeMap<&'static str, bool>,
     numbers: BTreeMap<&'static str, usize>,
     strings: BTreeMap<&'static str, Vec<u8>>,
@@ -230,7 +458,10 @@ pub struct Local {
 
 impl Local {
     pub(crate) fn is_readonly(&self) -> bool {
-        self.flags.get("readonly").copied().unwrap_or(false)
+        self.flag("readonly").unwrap_or(false)
+    }
+    pub(crate) fn flag(&self, name: &str) -> Option<bool> {
+        self.flags.get(name).copied()
     }
 }
 
@@ -248,6 +479,8 @@ pub(crate) struct Settings {
     /// The local options of a file that is new, and whether each file is read-only at first.
     fresh: Local,
     pub(crate) only_read: bool,
+    /// The statusline of this window, if :setlocal gave it one.
+    status: Vec<u8>,
     /// What the last command set.
     touched: Vec<&'static str>,
     flags: BTreeMap<&'static str, bool>,
@@ -264,6 +497,7 @@ impl Default for Settings {
         Self {
             fresh: Local::default(),
             only_read: false,
+            status: Vec::new(),
             touched: Vec::new(),
             flags: BTreeMap::new(),
             numbers: BTreeMap::new(),
@@ -280,10 +514,16 @@ impl Default for Settings {
 
 impl Settings {
     /// The options of a file that is new.
-    pub(crate) fn fresh_format(&self) -> Format {
-        let name = self.fresh.strings.get("fileformat");
-        name.and_then(|name| Format::from_name(name))
-            .unwrap_or_default()
+    pub(crate) fn fresh_form(&self) -> Form {
+        let text = |name| self.fresh.strings.get(name);
+        let ends = text("fileformat").and_then(|name| Format::from_name(name));
+        let encoding = text("fileencoding").and_then(|name| Encoding::from_name(name));
+        Form {
+            ends: ends.unwrap_or_default(),
+            open: false,
+            mark: self.fresh.flag("bomb").unwrap_or(false),
+            encoding: encoding.unwrap_or_default(),
+        }
     }
     pub(crate) fn fresh(&self) -> Local {
         let mut fresh = self.fresh.clone();
@@ -291,6 +531,8 @@ impl Settings {
         fresh
     }
 }
+
+pub(crate) const UNMODIFIABLE: &str = "The option modifiable is off";
 
 fn blanks(mut s: &[u8]) -> &[u8] {
     while matches!(s.first(), Some(b' ' | b'\t')) {
@@ -329,7 +571,9 @@ impl Editor {
     }
     /// The values of the options that belong to the window.
     pub fn window_options(&self) -> Local {
-        self.some_of(OF_WINDOW)
+        let mut local = self.some_of(OF_WINDOW);
+        local.status.clone_from(&self.settings.status);
+        local
     }
     fn some_of(&self, names: &[&'static str]) -> Local {
         let mut local = Local::default();
@@ -359,6 +603,7 @@ impl Editor {
     /// Use the options of another window.
     pub fn set_window_options(&mut self, local: &Local) {
         self.take_options(local, OF_WINDOW);
+        self.settings.status.clone_from(&local.status);
     }
     fn take_options(&mut self, local: &Local, names: &[&'static str]) {
         for &name in names {
@@ -368,7 +613,7 @@ impl Editor {
                 }
                 Some((_, _, Number(default))) => {
                     let value = local.numbers.get(name).copied().unwrap_or(default);
-                    self.settings.numbers.insert(name, value);
+                    self.store_number(name, value);
                 }
                 Some((_, _, Text(default))) => {
                     let value = local.strings.get(name).map_or(default, Vec::as_slice);
@@ -386,19 +631,36 @@ impl Editor {
         args: &[u8],
         out: &mut dyn Write,
     ) -> Result<()> {
-        let before = (self.local(), self.buffer.format);
+        let before = (self.local(), self.buffer.form);
+        let own = (self.unlisted, self.buffer.before_binary);
         if scope == Scope::Global {
             // The values of a new file take the place of this one's for a moment.
             let fresh = self.settings.fresh.clone();
             self.set_local(fresh);
-            self.buffer.format = self.settings.fresh_format();
+            self.buffer.form = self.settings.fresh_form();
         }
         self.settings.touched.clear();
+        let status = self.settings.strings.get("statusline").cloned();
         let result = self.set(args, out);
+        if self.settings.touched.contains(&"statusline") {
+            // The window has one of its own, or the one of all windows.
+            self.settings.status = match scope {
+                Scope::Local => {
+                    let new = self.settings.strings.remove("statusline");
+                    let old = status.unwrap_or_default();
+                    self.settings.strings.insert("statusline", old);
+                    new.unwrap_or_default()
+                }
+                Scope::Both => Vec::new(),
+                Scope::Global => std::mem::take(&mut self.settings.status),
+            };
+        }
         if scope != Scope::Local {
             let mut new = self.local();
-            let format = self.value("fileformat").to_vec();
-            new.strings.insert("fileformat", format);
+            for name in ["fileformat", "fileencoding"] {
+                new.strings.insert(name, self.value(name).to_vec());
+            }
+            new.flags.insert("bomb", self.buffer.form.mark);
             for name in std::mem::take(&mut self.settings.touched) {
                 let fresh = &mut self.settings.fresh;
                 if let Some(value) = new.flags.get(name) {
@@ -414,7 +676,8 @@ impl Editor {
         }
         if scope == Scope::Global {
             self.set_local(before.0);
-            self.buffer.format = before.1;
+            self.buffer.form = before.1;
+            (self.unlisted, self.buffer.before_binary) = own;
         }
         result
     }
@@ -427,6 +690,9 @@ impl Editor {
             "number" => self.numbered,
             "ignorecase" => self.ignore_case,
             "readonly" => self.options.readonly,
+            "endofline" => !self.buffer.form.open,
+            "bomb" => self.buffer.form.mark,
+            "buflisted" => !self.unlisted,
             _ => self.settings.flags.get(key).copied().unwrap_or(default),
         }
     }
@@ -486,6 +752,18 @@ impl Editor {
         blanks
     }
 
+    /// A number that can be below 0.
+    pub(crate) fn signed(&self, name: &str) -> isize {
+        self.stored_number(name) as isize
+    }
+
+    fn store_number(&mut self, key: &'static str, n: usize) {
+        self.settings.numbers.insert(key, n);
+        if key == "undolevels" {
+            self.buffer.levels = Some(n as isize);
+        }
+    }
+
     fn stored_number(&self, name: &str) -> usize {
         let Some((key, _, Number(default))) = lookup(name.as_bytes()) else {
             return 0;
@@ -513,11 +791,12 @@ impl Editor {
     }
 
     fn set_text(&mut self, key: &'static str, value: Vec<u8>) {
-        if key == "fileformat" {
-            // It belongs to the text.
-            self.buffer.format = Format::from_name(&value).unwrap_or_default();
-        } else {
-            self.settings.strings.insert(key, value);
+        // These belong to the text.
+        let form = &mut self.buffer.form;
+        match key {
+            "fileformat" => form.ends = Format::from_name(&value).unwrap_or_default(),
+            "fileencoding" => form.encoding = Encoding::from_name(&value).unwrap_or_default(),
+            _ => drop(self.settings.strings.insert(key, value)),
         }
     }
 
@@ -525,8 +804,11 @@ impl Editor {
         let Some((key, _, Text(default))) = lookup(name.as_bytes()) else {
             return b"";
         };
-        if key == "fileformat" {
-            return self.buffer.format.name().as_bytes();
+        match key {
+            "fileformat" => return self.buffer.form.ends.name().as_bytes(),
+            "fileencoding" => return self.buffer.form.encoding.name().as_bytes(),
+            "statusline" if !self.settings.status.is_empty() => return &self.settings.status,
+            _ => {}
         }
         self.settings
             .strings
@@ -564,7 +846,15 @@ impl Editor {
                 if changed_only && n == self.default_number(key, default) {
                     return Ok(());
                 }
-                writeln!(out, "  {key}={n}")
+                match n {
+                    _ if SIGNED.contains(&key) => writeln!(out, "  {key}={}", n as isize),
+                    1.. if KEYS.contains(&key) => {
+                        write!(out, "  {key}=").map_err(|_| WRITE)?;
+                        out.write_all(&shown_key(n)).map_err(|_| WRITE)?;
+                        writeln!(out)
+                    }
+                    _ => writeln!(out, "  {key}={n}"),
+                }
             }
             Text(default) => {
                 let value = self.value(key);
@@ -584,6 +874,9 @@ impl Editor {
             "number" => self.numbered = on,
             "ignorecase" => self.ignore_case = on,
             "readonly" => self.options.readonly = on,
+            "endofline" => return self.buffer.form.open = !on,
+            "bomb" => return self.buffer.form.mark = on,
+            "buflisted" => return self.unlisted = !on,
             "prompt" => {
                 self.prompt = on && !self.options.script;
                 if self.prompt {
@@ -593,6 +886,47 @@ impl Editor {
             _ => {}
         }
         self.settings.flags.insert(key, on);
+        if key == "autochdir" {
+            self.follow_folder();
+        }
+        if matches!(key, "binary" | "fixendofline") {
+            self.buffer.keeps_end = self.flag("binary") || !self.flag("fixendofline");
+        }
+    }
+    /// Turn paste on or off, for the key of pastetoggle.
+    pub fn turn_paste(&mut self) {
+        self.set_flag("paste", !self.stored_flag("paste"));
+    }
+    /// Fail if the option modifiable keeps the text as it is.
+    pub fn modifiable(&self) -> Result<()> {
+        match self.flag("modifiable") {
+            true => Ok(()),
+            false => Err(UNMODIFIABLE),
+        }
+    }
+    /// Vim's reference manual, binary: the options that could change what is written go with
+    /// it, and come back after it.
+    pub(crate) fn set_binary(&mut self, on: bool) {
+        let was = self.flag("binary");
+        self.set_flag("binary", on);
+        let new = match on {
+            true if was => return,
+            true => {
+                let number = |name| self.stored_number(name);
+                let old = (number("textwidth"), number("wrapmargin"));
+                self.buffer.before_binary = Some((old.0, old.1, self.stored_flag("expandtab")));
+                (0, 0, false)
+            }
+            false => match self.buffer.before_binary.take() {
+                Some(old) => old,
+                None => return,
+            },
+        };
+        self.store_number("textwidth", new.0);
+        self.store_number("wrapmargin", new.1);
+        self.set_flag("expandtab", new.2);
+        let names = ["textwidth", "wrapmargin", "expandtab"];
+        self.settings.touched.extend(names);
     }
 
     pub(crate) fn set(&mut self, args: &[u8], out: &mut dyn Write) -> Result<()> {
@@ -607,7 +941,7 @@ impl Editor {
             let end = s.iter().take_while(|b| !blank(b)).count();
             let start = s;
             let result = self.set_one(&mut s, out);
-            if result.is_err() {
+            if result.is_err() && result != Err(NO_ENCODING) {
                 self.detail = start[..end].to_vec();
             }
             result?;
@@ -622,14 +956,17 @@ impl Editor {
 
     /// Set or show one option. Vim's reference manual, set-option.
     fn set_one(&mut self, s: &mut &[u8], out: &mut dyn Write) -> Result<()> {
-        let n = s.iter().take_while(|b| b.is_ascii_alphabetic()).count();
+        let word = |b: &&u8| b.is_ascii_alphabetic() || **b == b'_';
+        let n = s.iter().take_while(word).count();
         let (name, rest) = s.split_at(n);
         let whole = *s;
         *s = rest;
         if let Some(tail) = blanks(rest).strip_prefix(b"?") {
-            let entry = lookup(name).ok_or(UNKNOWN_OPTION)?;
             *s = tail;
-            return self.show_option(entry, false, out);
+            return match lookup(name) {
+                Some(entry) => self.show_option(entry, false, out),
+                None => show_fixed(name, out),
+            };
         }
         if name == b"all" && rest.first().is_none_or(blank) {
             self.table = true;
@@ -645,15 +982,22 @@ impl Editor {
             _ => (None, Turn::On),
         };
         let Some(entry @ (key, _, kind)) = entry else {
-            *s = &whole[whole.iter().take_while(|b| !blank(b)).count()..];
             let name = &whole[..whole.len() - rest.len()];
+            let mut tail = rest;
+            // The value can have blanks with a backslash.
+            string(&mut tail);
+            *s = tail;
             fixed(name, rest)?;
-            self.compatible &= !matches!(name, b"nocompatible" | b"nocp");
+            if matches!(name, b"nocompatible" | b"nocp") {
+                self.compatible = false;
+                // Measured: it takes this to what it was before Debian's settings.
+                self.set_flag("showcmd", false);
+            }
             return Ok(());
         };
         self.settings.touched.push(key);
         if let Some(tail) = rest.strip_prefix(b"&") {
-            *s = tail;
+            *s = tail.strip_prefix(b"vim").unwrap_or(tail);
             return self.set_default(entry);
         }
         if let Flag(_) = kind {
@@ -669,7 +1013,10 @@ impl Editor {
             if s.first().is_some_and(|b| !blank(b)) {
                 return Err(INVALID);
             }
-            self.set_flag(key, on);
+            match key {
+                "binary" => self.set_binary(on),
+                _ => self.set_flag(key, on),
+            }
             return Ok(());
         }
         if !matches!(turn, Turn::On) {
@@ -682,7 +1029,21 @@ impl Editor {
             _ => return Err(INVALID),
         };
         *s = tail;
+        if KEYS.contains(&key) && change == b'=' && !s.first().is_some_and(u8::is_ascii_digit) {
+            let end = s.iter().take_while(|b| !blank(b)).count();
+            let (name, tail) = s.split_at(end);
+            *s = tail;
+            self.store_number(key, key_of(name).ok_or(INVALID)?);
+            return Ok(());
+        }
         if let Number(_) = kind {
+            let below = SIGNED.contains(&key) && s.first() == Some(&b'-');
+            if below {
+                *s = &s[1..];
+            }
+            if !below && matches!(**s, [b'-', b'0'..=b'9', ..]) {
+                return Err("Expected positive number");
+            }
             let n = number(s)
                 .map_err(|_| "Expected a number")?
                 .ok_or("Expected a number")?;
@@ -690,6 +1051,21 @@ impl Editor {
                 return Err("Expected a number");
             }
             let old = self.stored_number(key);
+            if SIGNED.contains(&key) {
+                let (old, n) = (old as isize, n.min(isize::MAX as usize) as isize);
+                let n = if below { -n } else { n };
+                let n = match change {
+                    b'+' => old.saturating_add(n),
+                    b'-' => old.saturating_sub(n),
+                    b'^' => old.saturating_mul(n),
+                    _ => n,
+                };
+                if key == "scrolljump" && n < -100 {
+                    return Err("E49: Invalid scroll size");
+                }
+                self.store_number(key, n as usize);
+                return Ok(());
+            }
             let n = match change {
                 b'+' => old.saturating_add(n),
                 b'-' => old.saturating_sub(n),
@@ -700,6 +1076,28 @@ impl Editor {
         }
         let new = string(s);
         let value = changed(self.value(key), &new, change, LISTS.contains(&key));
+        let missing = match key {
+            "fileencodings" => encodings(&value).err(),
+            "fileencoding" => Some(&value[..]).filter(|name| Encoding::from_name(name).is_none()),
+            _ => None,
+        };
+        if let Some(name) = missing {
+            return Err(self.blame(name, NO_ENCODING));
+        }
+        if matches!(key, "statusline" | "rulerformat" | "tabline") {
+            super::status::parse(&value)?;
+        }
+        let letters: &[u8] = match key {
+            "shortmess" => b"rmfixlnwaWtToOsAIcCqFSu",
+            "whichwrap" => b"bshl<>~[],",
+            _ => b"",
+        };
+        if let Some(&letter) = value
+            .iter()
+            .find(|b| !letters.is_empty() && !letters.contains(b))
+        {
+            return Err(self.blame_letter(letter));
+        }
         if !is_valid(key, &value) {
             return Err(INVALID);
         }
@@ -711,32 +1109,38 @@ impl Editor {
     }
 
     pub(crate) fn set_number(&mut self, key: &'static str, n: usize) -> Result<()> {
-        if n == 0 && matches!(key, "tabstop" | "scroll" | "numberwidth") {
+        let sizes = ["cmdwinheight", "winheight", "winwidth", "scroll"];
+        if n == 0 && (sizes.contains(&key) || matches!(key, "tabstop" | "numberwidth")) {
             return Err("Expected positive number");
         }
         // Local resource limit for indentation and display expansion.
         if matches!(key, "shiftwidth" | "tabstop" | "softtabstop") && n > u16::MAX as usize {
             return Err("Column size too large");
         }
-        if key == "numberwidth" && n > 20 {
+        if key == "numberwidth" && n > 20 || key == "history" && n > 10_000 {
             return Err(INVALID);
         }
         if key == "window" {
             let limit = self.window_limit();
             self.options.window = Some(if n == 0 { limit } else { n.min(limit) });
         } else {
-            self.settings.numbers.insert(key, n);
+            self.store_number(key, n);
         }
         Ok(())
     }
 
     fn set_default(&mut self, (key, _, kind): Entry) -> Result<()> {
         match kind {
+            Flag(on) if key == "binary" => self.set_binary(on),
             Flag(on) => self.set_flag(key, on),
+            Number(n) if key == "undolevels" => self.store_number(key, n),
+            Number(_) if key == "history" => self.store_number(key, 200),
             Number(_) => {
                 self.settings.numbers.remove(key);
             }
-            Text(value) if key == "fileformat" => self.set_text(key, value.to_vec()),
+            Text(value) if matches!(key, "fileformat" | "fileencoding") => {
+                self.set_text(key, value.to_vec());
+            }
             Text(_) => {
                 self.settings.strings.remove(key);
             }
@@ -747,6 +1151,8 @@ impl Editor {
 
 /// Options whose value has parts between commas.
 const LISTS: &[&str] = &[
+    "backupdir",
+    "backupskip",
     "belloff",
     "cinkeys",
     "cinoptions",
@@ -756,11 +1162,17 @@ const LISTS: &[&str] = &[
     "completeopt",
     "directory",
     "display",
+    "fileencodings",
     "fileformats",
     "listchars",
+    "matchpairs",
     "nrformats",
     "path",
+    "suffixes",
     "tags",
+    "whichwrap",
+    "wildignore",
+    "wildmode",
 ];
 
 /// A text option's value after "+=", "-=", "^=", or "=" and some text.
@@ -797,12 +1209,18 @@ fn is_valid(key: &str, value: &[u8]) -> bool {
     match key {
         "fileformat" => Format::from_name(value).is_some(),
         "fileformats" => formats(value).is_some(),
+
         "nrformats" => value
             .split(|&b| b == b',')
             .all(|part| [&b""[..], b"bin", b"octal", b"hex"].contains(&part)),
         "cinoptions" => lengths(value).is_some(),
-        // Folders to search with those in them are not here.
-        "path" => !value.iter().any(|b| b"*;".contains(b)),
+        // Folders above one, as in tags, are not here.
+        "path" => !value.contains(&b';'),
+        "matchpairs" => pairs(value).is_some(),
+        // The sign column has nothing to show, but it can have its place.
+        "signcolumn" => [&b"auto"[..], b"no", b"yes"].contains(&value),
+        "t_vb" => value.is_empty(),
+        "backupext" => !value.is_empty() && !value.contains(&b'/'),
         // Either every bell is off, or none is.
         "belloff" => value.is_empty() || value == b"all",
         "complete" => value
@@ -825,11 +1243,32 @@ fn is_valid(key: &str, value: &[u8]) -> bool {
         "display" => value
             .split(|&b| b == b',')
             .all(|part| [&b""[..], b"lastline", b"truncate"].contains(&part)),
+        // The order of the last use of each file is not here, nor are names in braces.
+        "wildmode" => {
+            let known = [&b""[..], b"full", b"longest", b"list", b"noselect"];
+            let mut parts = value.split(|&b| b == b',');
+            parts.clone().count() <= 4
+                && parts.all(|part| part.split(|&b| b == b':').all(|word| known.contains(&word)))
+        }
+        "wildignore" | "backupskip" => !value.contains(&b'{'),
         "showbreak" => value
             .units()
             .all(|unit| unit.scalar().is_some_and(|c| bu_locale::wcwidth(c) == 1)),
         _ => true,
     }
+}
+
+/// The characters that pair, as matchpairs has them. None if a part is not two characters
+/// with a colon between them.
+pub fn pairs(value: &[u8]) -> Option<Vec<(&[u8], &[u8])>> {
+    let parts = value.split(|&b| b == b',').filter(|part| !part.is_empty());
+    let pair = |part| {
+        let mut units = <[u8]>::unit_indices(part);
+        let open = units.next()?.1.width();
+        let close = open + units.next().filter(|(at, _)| part[*at] == b':')?.1.width();
+        (units.next().is_some() && units.next().is_none()).then(|| (&part[..open], &part[close..]))
+    };
+    parts.map(pair).collect()
 }
 
 /// The lengths in cinoptions: a letter, ten times the number, and whether that counts
@@ -923,6 +1362,9 @@ fn after_comma(rest: &str) -> Option<&str> {
 
 pub(crate) const INVALID: &str = "Invalid option";
 pub(crate) const UNKNOWN_OPTION: &str = "Unknown option";
+pub(crate) const UNSUPPORTED: &str = "Option not supported";
+pub(crate) const ONE_VALUE: &str = "This option has one value here, and it cannot change";
+const FOLDS: &str = "Folds are not here";
 
 fn blank(b: &u8) -> bool {
     matches!(b, b' ' | b'\t')
@@ -935,28 +1377,78 @@ enum Turn {
     Over,
 }
 
+/// An option that has one value here, by its name or its short one.
+fn fixed_named(
+    wanted: &[u8],
+) -> Option<&'static (&'static str, &'static str, &'static [&'static str])> {
+    FIXED.iter().find(|(name, alias, _)| {
+        !wanted.is_empty() && (name.as_bytes() == wanted || alias.as_bytes() == wanted)
+    })
+}
+
+/// Why an option of Vim is not here, or that no option has this name.
+fn absent(name: &[u8]) -> &'static str {
+    let among = |words: &str| {
+        let mut words = words.split_ascii_whitespace();
+        words.any(|word| word.as_bytes() == name)
+    };
+    let reason = ABSENT.iter().find(|(_, words)| among(words));
+    match reason {
+        Some((reason, _)) => reason,
+        None if name == b"t_Co" => COLORS,
+        None if among(LACKING) || name.starts_with(b"t_") => UNSUPPORTED,
+        None => UNKNOWN_OPTION,
+    }
+}
+
 /// Check a setting of an option that has one value here.
 fn fixed(name: &[u8], rest: &[u8]) -> Result<()> {
     let end = rest.iter().take_while(|b| !blank(b)).count();
-    let named = |wanted: &[u8]| {
-        FIXED.iter().find(|(name, alias, _)| {
-            !wanted.is_empty() && (name.as_bytes() == wanted || alias.as_bytes() == wanted)
-        })
-    };
     let bare = name.strip_prefix(b"no").unwrap_or(name);
-    let Some((_, _, values)) = named(name).or_else(|| named(bare)) else {
-        return Err(UNKNOWN_OPTION);
+    let bare = name.strip_prefix(b"inv").unwrap_or(bare);
+    let is = |name: &[u8]| {
+        HIDDEN
+            .split_ascii_whitespace()
+            .any(|word| word.as_bytes() == name)
     };
-    let asked: &[u8] = match named(name) {
+    if is(name) || is(bare) {
+        return Ok(());
+    }
+    let Some((_, _, values)) = fixed_named(name).or_else(|| fixed_named(bare)) else {
+        return Err(match absent(name) {
+            UNKNOWN_OPTION => absent(bare),
+            why => why,
+        });
+    };
+    let asked: &[u8] = match fixed_named(name) {
         Some(_) => &rest[..end],
-        None if end == 0 => b"no",
+        None if end == 0 => &name[..name.len() - bare.len()],
         None => return Err(INVALID),
     };
-    if values.iter().any(|value| value.as_bytes() == asked) {
-        Ok(())
-    } else {
-        Err("This option has one value here, and it cannot change")
+    let default = matches!(asked, b"&" | b"&vim");
+    if default || values.iter().any(|value| value.as_bytes() == asked) {
+        return Ok(());
     }
+    Err(match absent(bare) {
+        UNKNOWN_OPTION => ONE_VALUE,
+        why => why,
+    })
+}
+
+/// Show an option that has one value here.
+fn show_fixed(name: &[u8], out: &mut dyn Write) -> Result<()> {
+    if HIDDEN
+        .split_ascii_whitespace()
+        .any(|word| word.as_bytes() == name)
+    {
+        return Err(UNSUPPORTED);
+    }
+    let (name, _, values) = fixed_named(name).ok_or_else(|| absent(name))?;
+    match values[0] {
+        "no" => writeln!(out, "no{name}"),
+        value => writeln!(out, "  {name}{value}"),
+    }
+    .map_err(|_| WRITE)
 }
 
 #[cfg(test)]

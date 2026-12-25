@@ -956,8 +956,12 @@ dependencies = [
  "bu-walk",
  "bu-xz",
  "bu-zstd",
+ "bzip2",
  "chown",
+ "gzip",
  "libbreenix",
+ "xz",
+ "zstd",
 ]
 
 [[package]]
@@ -1246,6 +1250,8 @@ name = "bu-holds"
 version = "0.1.0"
 dependencies = [
  "bu-diag",
+ "bu-mount",
+ "bu-netcfg",
  "bu-proc",
  "bu-sys",
 ]
@@ -3034,6 +3040,7 @@ dependencies = [
  "bu-diag",
  "bu-human",
  "bu-locale",
+ "bu-mount",
  "bu-nls",
  "bu-opt",
  "bu-quote",
@@ -3302,6 +3309,7 @@ dependencies = [
  "bu-diag",
  "bu-opt",
  "bu-quote",
+ "bu-run",
  "bu-sys",
 ]
 
@@ -3505,6 +3513,7 @@ dependencies = [
  "bu-diag",
  "bu-fmt",
  "bu-io",
+ "bu-locale",
  "bu-nls",
  "bu-quote",
  "bu-regex",
@@ -3716,6 +3725,7 @@ version = "0.1.5"
 dependencies = [
  "bu-diag",
  "bu-holds",
+ "bu-mount",
  "bu-proc",
  "bu-sys",
 ]
@@ -4965,6 +4975,7 @@ dependencies = [
 name = "mkdir"
 version = "0.1.5"
 dependencies = [
+ "bu-acl",
  "bu-diag",
  "bu-opt",
  "bu-quote",
@@ -5500,7 +5511,9 @@ dependencies = [
 name = "pgrep"
 version = "0.1.5"
 dependencies = [
+ "bu-bytes",
  "bu-diag",
+ "bu-locale",
  "bu-opt",
  "bu-proc",
  "bu-quote",
@@ -5655,7 +5668,9 @@ dependencies = [
 name = "ps"
 version = "0.1.5"
 dependencies = [
+ "bu-bytes",
  "bu-diag",
+ "bu-locale",
  "bu-proc",
  "bu-sys",
  "bu-time",
@@ -6860,6 +6875,7 @@ dependencies = [
 name = "top"
 version = "0.1.5"
 dependencies = [
+ "bu-bytes",
  "bu-diag",
  "bu-locale",
  "bu-proc",
@@ -6950,7 +6966,6 @@ name = "truncate"
 version = "0.1.5"
 dependencies = [
  "bu-diag",
- "bu-fmt",
  "bu-opt",
  "bu-quote",
  "bu-sys",

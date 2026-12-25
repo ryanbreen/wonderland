@@ -74,6 +74,14 @@ pub struct Descriptor {
     pub internet: Option<Internet>,
 }
 
+/// A file that a process uses beside its descriptors.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Used {
+    Program,
+    Directory,
+    Root,
+}
+
 /// One mapped region. Protection bits are VM_PROT_READ (1), WRITE (2),
 /// and EXECUTE (4). A file mapping has a path and identity.
 pub struct Region {

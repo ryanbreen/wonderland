@@ -5,7 +5,9 @@ rm \- remove file names and directory trees
 .B rm [OPTION]... FILE...
 .SH DESCRIPTION
 Removing a symbolic link leaves its target in place. The names . and ..
-are refused.
+are refused. A slash after a link means the directory that it leads to: rm \-r LINK/
+removes everything in that directory. The link and the directory itself stay, with an
+error unless \-f is given. rm \-d LINK/ removes nothing.
 .SH OPTIONS
 .TP
 .B \-r, \-R, \-\-recursive
@@ -14,7 +16,10 @@ only.
 .TP
 .B \-i, \-I, \-\-interactive[=WHEN]
 Ask for each removal or ask once for recursion or more than three files.
-WHEN is always, once or never.
+WHEN is always, once, or never. A no for a file still leads to the question about its
+directory, and a yes there fails, because the directory is not empty. Without these
+options, and with a terminal as standard input, rm asks before it removes a file or
+enters a directory that you may not write to.
 .TP
 .B \-f, \-\-force
 Skip missing names without error and turn off prompts. A name below a file

@@ -192,6 +192,16 @@ class Pager(unittest.TestCase):
         self.until(b"\x1b[7mf\x1b[27m")
         self.quit()
 
+    def test_preprocessor_that_is_interrupted(self):
+        # The interrupt ends the command alone, and the keys work after it.
+        for form in ("|sleep 60; cat %s", "sleep 60; echo %s"):
+            for key in (b"\x03", b"\x1c")[: 1 if form[0] == "|" else 2]:
+                self.launch(PAGES, LESSOPEN=form)
+                time.sleep(0.3)
+                os.write(self.master, key)
+                self.until(b"pipe.in")
+                self.quit()
+
     def test_examine_leaves_a_pipe_whole(self):
         with tempfile.TemporaryDirectory() as root:
             fifo = Path(root) / "fifo"
@@ -419,6 +429,23 @@ class Pager(unittest.TestCase):
             self.until(b"other")
             os.write(self.master, b"\x18q")
             self.assertEqual(self.status(), 0)
+
+    def test_follow_name_stopped_before_the_replacement(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "active"
+            replacement = Path(root) / "replacement"
+            path.write_bytes(b"first\n")
+            replacement.write_bytes(b"other\n")
+            slow = "|grep -q other active && sleep 1 && cat %s"
+            self.launch("--follow-name", "+F", "active", folder=root, LESSOPEN=slow)
+            self.until(b"Waiting")
+            replacement.replace(path)
+            time.sleep(0.5)
+            os.write(self.master, b"\x18")
+            time.sleep(1.2)
+            os.write(self.master, b"=")
+            self.assertNotIn(b"other", self.until(b"active lines 1-1"))
+            self.quit()
 
     def test_follow_search_after_replacement(self):
         with tempfile.TemporaryDirectory() as root:

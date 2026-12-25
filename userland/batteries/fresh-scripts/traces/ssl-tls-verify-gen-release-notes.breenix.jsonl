@@ -1,0 +1,73 @@
+{"line":21,"hop":2,"pass":1,"at":0.0,"ms":1.65,"command":"tr -d '\\n'","status":"0","in":[7,"47ae8e548b5a","v1.0.4\n"],"out":[6,"cfcc16aacfc3","v1.0.4"],"alone":{"ms":0.307}}
+{"line":21,"hop":1,"pass":1,"at":0.65,"ms":0.36,"command":"cat VERSION","status":"0","out":[7,"47ae8e548b5a","v1.0.4\n"],"alone":{"ms":0.334}}
+{"line":21,"hop":3,"pass":1,"at":0.95,"ms":1.03,"command":"tr -d '\\r'","status":"0","in":[6,"cfcc16aacfc3","v1.0.4"],"out":[6,"cfcc16aacfc3","v1.0.4"],"alone":{"ms":0.309}}
+{"line":21,"hop":0,"pass":1,"at":2.67,"status":"0","$VERSION":"v1.0.4"}
+{"line":22,"hop":1,"pass":1,"at":3.67,"command":"echo -e '\\033[0;32mGenerating release notes for version: v1.0.4\\033[0m'","status":"0","out":[56,"425f0b77dbcf","\u001b[0;32mGenerating release notes for vers"],"alone":{}}
+{"line":25,"hop":2,"pass":1,"at":5.11,"command":"pwd","status":"0","out":[6,"d4af26ffb498","/work\n"],"alone":{}}
+{"line":25,"hop":1,"pass":1,"at":6.43,"ms":0.3,"command":"basename /work","status":"0","out":[5,"4c7a03f2c9a6","work\n"],"alone":{"ms":0.279}}
+{"line":25,"hop":0,"pass":1,"at":7.37,"status":"0","$PROJECT_NAME":"work"}
+{"line":34,"hop":2,"pass":1,"at":9.72,"ms":0.67,"command":"head -1","status":"0","in":[142,"eef9337b3cb9","bin/ssl-tls-verify-v1.0.4-darwin-arm64.d"],"out":[48,"bccdb3fe1d24","bin/ssl-tls-verify-v1.0.4-darwin-arm64.d"],"alone":{"ms":0.295}}
+{"line":34,"hop":3,"pass":1,"at":9.79,"ms":1.37,"command":"xargs basename","status":"0","in":[48,"bccdb3fe1d24","bin/ssl-tls-verify-v1.0.4-darwin-arm64.d"],"out":[44,"e0acd21f5000","ssl-tls-verify-v1.0.4-darwin-arm64.d.tar"],"alone":{"ms":0.532}}
+{"line":34,"hop":1,"pass":1,"at":9.86,"ms":0.44,"command":"ls bin/ssl-tls-verify-v1.0.4-darwin-arm64.d.tar.gz bin/ssl-tls-verify-v1.0.4-linux-amd64.d.tar.gz bin/ssl-tls-verify-v1.","status":"0","out":[142,"eef9337b3cb9","bin/ssl-tls-verify-v1.0.4-darwin-arm64.d"],"alone":{"ms":0.355}}
+{"line":34,"hop":0,"pass":1,"at":11.94,"status":"0","$FIRST_BINARY":"ssl-tls-verify-v1.0.4-darwin-arm64.d.tar.gz"}
+{"line":36,"hop":1,"pass":1,"at":13.36,"command":"echo ssl-tls-verify-v1.0.4-darwin-arm64.d.tar.gz","status":"0","out":[44,"e0acd21f5000","ssl-tls-verify-v1.0.4-darwin-arm64.d.tar"],"alone":{}}
+{"line":36,"hop":2,"pass":1,"at":13.82,"ms":0.31,"command":"sed -E 's/-v1.0.4.*//'","status":"0","in":[44,"e0acd21f5000","ssl-tls-verify-v1.0.4-darwin-arm64.d.tar"],"out":[15,"7f62859f62c9","ssl-tls-verify\n"],"alone":{"ms":0.326}}
+{"line":37,"hop":0,"pass":1,"at":14.8,"status":"0","$PROJECT_NAME":"ssl-tls-verify"}
+{"line":39,"hop":1,"pass":1,"at":15.69,"command":"echo -e '\\033[1;33mProject name: ssl-tls-verify\\033[0m'","status":"0","out":[40,"37e0b9bb7134","\u001b[1;33mProject name: ssl-tls-verify\u001b[0m\n"],"alone":{}}
+{"line":42,"hop":0,"pass":1,"at":16.37,"status":"0","$RELEASE_MSG":"Checks a chain of certificates"}
+{"line":45,"hop":0,"pass":1,"at":16.82,"status":"0","$CHECKSUMS_FILE":"ssl-tls-verify-v1.0.4-checksums.txt"}
+{"line":48,"hop":1,"pass":1,"at":17.98,"ms":0.33,"command":"ls bin/ssl-tls-verify-v1.0.4-windows-amd64.d.zip","status":"0","out":[46,"614be4c4456e","bin/ssl-tls-verify-v1.0.4-windows-amd64."],"alone":{"ms":0.322}}
+{"line":48,"hop":0,"pass":1,"at":18.9,"status":"0","$WINDOWS_BINARY":"bin/ssl-tls-verify-v1.0.4-windows-amd64.d.zip"}
+{"line":49,"hop":1,"pass":1,"at":19.98,"ms":0.32,"command":"ls bin/ssl-tls-verify-v1.0.4-linux-amd64.d.tar.gz","status":"0","out":[47,"b298127dff91","bin/ssl-tls-verify-v1.0.4-linux-amd64.d."],"alone":{"ms":0.304}}
+{"line":49,"hop":0,"pass":1,"at":21.02,"status":"0","$LINUX_BINARY":"bin/ssl-tls-verify-v1.0.4-linux-amd64.d.tar.gz"}
+{"line":54,"hop":1,"pass":1,"at":22.19,"ms":0.28,"command":"cat","status":"0","out":[257,"575f95016ffb","# Release v1.0.4\n\nChecks a chain of cert"],"alone":{"ms":0.276}}
+{"line":65,"hop":0,"pass":1,"at":22.96,"status":"0","/tmp/release_notes.md":[257,"575f95016ffb","# Release v1.0.4\n\nChecks a chain of cert"]}
+{"line":69,"hop":0,"pass":1,"at":23.9,"status":"0","$line":"5360c1a3b39b7e54540c2e375bf929cf1c3d1c3f5d157c3fdd3cf8fc75fe8c40  ssl-tls-verify-v1.0.4-darwin-arm64.d.tar.gz"}
+{"line":71,"hop":1,"pass":1,"at":25.49,"command":"echo '5360c1a3b39b7e54540c2e375bf929cf1c3d1c3f5d157c3fdd3cf8fc75fe8c40  ssl-tls-verify-v1.0.4-darwin-arm64.d.tar.gz'","status":"0","out":[110,"0f3067bbf4e9","5360c1a3b39b7e54540c2e375bf929cf1c3d1c3f"],"alone":{}}
+{"line":71,"hop":2,"pass":1,"at":25.79,"ms":0.4,"command":"awk '{print $2}'","status":"0","in":[110,"0f3067bbf4e9","5360c1a3b39b7e54540c2e375bf929cf1c3d1c3f"],"out":[44,"e0acd21f5000","ssl-tls-verify-v1.0.4-darwin-arm64.d.tar"],"alone":{"ms":0.361}}
+{"line":71,"hop":0,"pass":1,"at":26.9,"status":"0","$FILENAME":"ssl-tls-verify-v1.0.4-darwin-arm64.d.tar.gz"}
+{"line":72,"hop":1,"pass":1,"at":27.7,"command":"echo 'ssl-tls-verify-v1.0.4-darwin-arm64.d.tar.gz: OK'","status":"0","out":[48,"20f3cea533c7","ssl-tls-verify-v1.0.4-darwin-arm64.d.tar"],"alone":{}}
+{"line":72,"hop":0,"pass":1,"at":28.3,"status":"0","/tmp/release_notes.md":[305,"0962766aba40","# Release v1.0.4\n\nChecks a chain of cert"]}
+{"line":69,"hop":0,"pass":2,"at":29.21,"status":"0","$line":"8fd2f6b3f84bb760c43392d415e7455b521391da5a4c63877e95bdf3497d60d0  ssl-tls-verify-v1.0.4-linux-amd64.d.tar.gz"}
+{"line":71,"hop":1,"pass":2,"at":30.81,"command":"echo '8fd2f6b3f84bb760c43392d415e7455b521391da5a4c63877e95bdf3497d60d0  ssl-tls-verify-v1.0.4-linux-amd64.d.tar.gz'","status":"0","out":[109,"0d09c92689f5","8fd2f6b3f84bb760c43392d415e7455b521391da"],"alone":{}}
+{"line":71,"hop":2,"pass":2,"at":31.2,"ms":0.45,"command":"awk '{print $2}'","status":"0","in":[109,"0d09c92689f5","8fd2f6b3f84bb760c43392d415e7455b521391da"],"out":[43,"f19eed348f3e","ssl-tls-verify-v1.0.4-linux-amd64.d.tar."],"alone":{"ms":0.352}}
+{"line":71,"hop":0,"pass":2,"at":32.39,"status":"0","$FILENAME":"ssl-tls-verify-v1.0.4-linux-amd64.d.tar.gz"}
+{"line":72,"hop":1,"pass":2,"at":33.37,"command":"echo 'ssl-tls-verify-v1.0.4-linux-amd64.d.tar.gz: OK'","status":"0","out":[47,"4c07abc60fb3","ssl-tls-verify-v1.0.4-linux-amd64.d.tar."],"alone":{}}
+{"line":72,"hop":0,"pass":2,"at":34.04,"status":"0","/tmp/release_notes.md":[352,"e1996b9de2f7","# Release v1.0.4\n\nChecks a chain of cert"]}
+{"line":69,"hop":0,"pass":3,"at":34.77,"status":"0","$line":"9aad750fd5cf693927a594b71ede75b24a9e46596952e575af236aa76bc66d3f  ssl-tls-verify-v1.0.4-linux-arm64.d.tar.gz"}
+{"line":71,"hop":1,"pass":3,"at":36.2,"command":"echo '9aad750fd5cf693927a594b71ede75b24a9e46596952e575af236aa76bc66d3f  ssl-tls-verify-v1.0.4-linux-arm64.d.tar.gz'","status":"0","out":[109,"7de4711077bc","9aad750fd5cf693927a594b71ede75b24a9e4659"],"alone":{}}
+{"line":71,"hop":2,"pass":3,"at":36.5,"ms":0.4,"command":"awk '{print $2}'","status":"0","in":[109,"7de4711077bc","9aad750fd5cf693927a594b71ede75b24a9e4659"],"out":[43,"a8a44d52e298","ssl-tls-verify-v1.0.4-linux-arm64.d.tar."],"alone":{"ms":0.349}}
+{"line":71,"hop":0,"pass":3,"at":37.61,"status":"0","$FILENAME":"ssl-tls-verify-v1.0.4-linux-arm64.d.tar.gz"}
+{"line":72,"hop":1,"pass":3,"at":38.65,"command":"echo 'ssl-tls-verify-v1.0.4-linux-arm64.d.tar.gz: OK'","status":"0","out":[47,"bda762bea17b","ssl-tls-verify-v1.0.4-linux-arm64.d.tar."],"alone":{}}
+{"line":72,"hop":0,"pass":3,"at":39.24,"status":"0","/tmp/release_notes.md":[399,"aa5a9b7112ab","# Release v1.0.4\n\nChecks a chain of cert"]}
+{"line":69,"hop":0,"pass":4,"at":40.09,"status":"0","$line":"e5b43988c4793f4137aafaffc0d908907e3de6adade5b9ab4b34d28693ff6154  ssl-tls-verify-v1.0.4-windows-amd64.d.zip"}
+{"line":71,"hop":1,"pass":4,"at":41.91,"command":"echo 'e5b43988c4793f4137aafaffc0d908907e3de6adade5b9ab4b34d28693ff6154  ssl-tls-verify-v1.0.4-windows-amd64.d.zip'","status":"0","out":[108,"fe631b6edde0","e5b43988c4793f4137aafaffc0d908907e3de6ad"],"alone":{}}
+{"line":71,"hop":2,"pass":4,"at":42.19,"ms":0.38,"command":"awk '{print $2}'","status":"0","in":[108,"fe631b6edde0","e5b43988c4793f4137aafaffc0d908907e3de6ad"],"out":[42,"68c029bc9d72","ssl-tls-verify-v1.0.4-windows-amd64.d.zi"],"alone":{"ms":0.359}}
+{"line":71,"hop":0,"pass":4,"at":43.3,"status":"0","$FILENAME":"ssl-tls-verify-v1.0.4-windows-amd64.d.zip"}
+{"line":72,"hop":1,"pass":4,"at":44.14,"command":"echo 'ssl-tls-verify-v1.0.4-windows-amd64.d.zip: OK'","status":"0","out":[46,"5611c135a250","ssl-tls-verify-v1.0.4-windows-amd64.d.zi"],"alone":{}}
+{"line":72,"hop":0,"pass":4,"at":44.77,"status":"0","/tmp/release_notes.md":[445,"76fb8e90bba3","# Release v1.0.4\n\nChecks a chain of cert"]}
+{"line":77,"hop":1,"pass":1,"at":45.94,"ms":0.27,"command":"cat","status":"0","out":[512,"843223629149","```\n\n**Note for Windows users:** Microso"],"alone":{"ms":0.294}}
+{"line":84,"hop":0,"pass":1,"at":46.76,"status":"0","/tmp/release_notes.md":[957,"87c7c03f7f79","# Release v1.0.4\n\nChecks a chain of cert"]}
+{"line":90,"hop":1,"pass":1,"at":48.12,"ms":0.27,"command":"basename bin/ssl-tls-verify-v1.0.4-windows-amd64.d.zip","status":"0","out":[42,"68c029bc9d72","ssl-tls-verify-v1.0.4-windows-amd64.d.zi"],"alone":{"ms":0.278}}
+{"line":88,"hop":1,"pass":1,"at":49.53,"ms":0.31,"command":"cat","status":"0","out":[62,"9d349135f931","```bash\n➤ tar -tf ssl-tls-verify-v1.0.4-"],"alone":{"ms":0.278}}
+{"line":91,"hop":0,"pass":1,"at":50.44,"status":"0","/tmp/release_notes.md":[1019,"d1349f7d6c06","# Release v1.0.4\n\nChecks a chain of cert"]}
+{"line":94,"hop":1,"pass":1,"at":51.76,"ms":0.43,"command":"tar -tf bin/ssl-tls-verify-v1.0.4-windows-amd64.d.zip","status":"2","err":[128,"185fed2d9e23","tar: This does not look like a tar archi"],"alone":{"ms":0.418}}
+{"line":95,"hop":1,"pass":1,"at":53.5,"command":"echo ssl-tls-verify-v1.0.4-windows-amd64.d/LICENSE","status":"0","out":[46,"69d72cdcc562","ssl-tls-verify-v1.0.4-windows-amd64.d/LI"],"alone":{}}
+{"line":96,"hop":1,"pass":1,"at":54.45,"command":"echo ssl-tls-verify-v1.0.4-windows-amd64.d/README.md","status":"0","out":[48,"ca4971c79cf9","ssl-tls-verify-v1.0.4-windows-amd64.d/RE"],"alone":{}}
+{"line":97,"hop":1,"pass":1,"at":55.47,"command":"echo ssl-tls-verify-v1.0.4-windows-amd64.d/platforms.txt","status":"0","out":[52,"282dc59fbe8e","ssl-tls-verify-v1.0.4-windows-amd64.d/pl"],"alone":{}}
+{"line":98,"hop":1,"pass":1,"at":56.48,"command":"echo ssl-tls-verify-v1.0.4-windows-amd64.d/ssl-tls-verify-v1.0.4-windows-amd64.exe","status":"0","out":[78,"5101a26a74a4","ssl-tls-verify-v1.0.4-windows-amd64.d/ss"],"alone":{}}
+{"line":99,"hop":1,"pass":1,"at":57.52,"command":"echo ssl-tls-verify-v1.0.4-windows-amd64.d/ssl-tls-verify.1","status":"0","out":[55,"899e4d9b097b","ssl-tls-verify-v1.0.4-windows-amd64.d/ss"],"alone":{}}
+{"line":100,"hop":0,"pass":1,"at":58.05,"status":"0","/tmp/release_notes.md":[1298,"2f7a914fa248","# Release v1.0.4\n\nChecks a chain of cert"]}
+{"line":102,"hop":1,"pass":1,"at":59.27,"ms":0.27,"command":"cat","status":"0","out":[5,"3b5cd2103897","```\n\n"],"alone":{"ms":0.278}}
+{"line":105,"hop":0,"pass":1,"at":60.09,"status":"0","/tmp/release_notes.md":[1303,"cae5e9615264","# Release v1.0.4\n\nChecks a chain of cert"]}
+{"line":112,"hop":1,"pass":1,"at":61.49,"ms":0.28,"command":"basename bin/ssl-tls-verify-v1.0.4-linux-amd64.d.tar.gz","status":"0","out":[43,"f19eed348f3e","ssl-tls-verify-v1.0.4-linux-amd64.d.tar."],"alone":{"ms":0.281}}
+{"line":110,"hop":1,"pass":1,"at":62.97,"ms":0.3,"command":"cat","status":"0","out":[64,"43338393f4b9","```bash\n➤ tar -tvf ssl-tls-verify-v1.0.4"],"alone":{"ms":0.284}}
+{"line":113,"hop":0,"pass":1,"at":63.85,"status":"0","/tmp/release_notes.md":[1367,"b0a73417a824","# Release v1.0.4\n\nChecks a chain of cert"]}
+{"line":116,"hop":1,"pass":1,"at":65.06,"ms":0.95,"command":"tar -tvf bin/ssl-tls-verify-v1.0.4-linux-amd64.d.tar.gz","status":"0","out":[503,"d68bb1927e1e","-rw-r--r-- user/user      1072 2026-12-0"],"alone":{"ms":0.954}}
+{"line":122,"hop":0,"pass":1,"at":66.69,"status":"0","/tmp/release_notes.md":[1870,"ff64d38c491c","# Release v1.0.4\n\nChecks a chain of cert"]}
+{"line":124,"hop":1,"pass":1,"at":68.0,"ms":0.27,"command":"cat","status":"0","out":[5,"3b5cd2103897","```\n\n"],"alone":{"ms":0.276}}
+{"line":127,"hop":0,"pass":1,"at":68.81,"status":"0","/tmp/release_notes.md":[1875,"0f3c536e844e","# Release v1.0.4\n\nChecks a chain of cert"]}
+{"line":131,"hop":1,"pass":1,"at":70.01,"ms":0.27,"command":"cat","status":"0","out":[833,"db95318daf43","# Install\n\n## Extract (unzip or untar)\n\n"],"alone":{"ms":0.272}}
+{"line":159,"hop":0,"pass":1,"at":70.75,"status":"0","/tmp/release_notes.md":[2708,"a611e605f952","# Release v1.0.4\n\nChecks a chain of cert"]}
+{"line":161,"hop":1,"pass":1,"at":71.95,"command":"echo -e '\\033[0;32m✓ Release notes generated: /tmp/release_notes.md\\033[0m'","status":"0","out":[62,"2e850d516af2","\u001b[0;32m✓ Release notes generated: /tmp/r"],"alone":{}}
+{"line":162,"hop":1,"pass":1,"at":72.93,"command":"echo -e '\\033[1;33mNote: Review and edit the release message and any details as needed\\033[0m'","status":"0","out":[79,"02298f962142","\u001b[1;33mNote: Review and edit the release"],"alone":{}}

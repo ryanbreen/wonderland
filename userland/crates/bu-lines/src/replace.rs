@@ -529,6 +529,11 @@ impl Editor {
                 return Ok(Some(place));
             }
             if !self.ask_next()? {
+                if key == b'a' {
+                    let line = self.buffer.line(place.0).unwrap_or_default();
+                    let text = line.iter().position(|b| !matches!(b, b' ' | b'\t'));
+                    place.1 = text.unwrap_or(line.len().saturating_sub(1));
+                }
                 return Ok(Some(place));
             }
             if key != b'a' {

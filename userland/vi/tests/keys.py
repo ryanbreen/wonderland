@@ -40,6 +40,7 @@ function s:Answer(case)
   call writefile(s:texts[a:case.name], 'doc', 'b')
   set scroll=0 sw=8 ts=8 noai noic noscs ws tw=0 noet sts=0 nosta nosi nosr nogd nojs so=0
   set nf=bin,octal,hex
+  set sol mps& ww& notop cot& cpt&
   set nocindent cinkeys& cinoptions= cinwords& equalprg= nodigraph nopaste
   mapclear | mapclear! | abclear | delmarks! | clearjumps
   silent edit! doc

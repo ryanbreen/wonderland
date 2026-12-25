@@ -379,10 +379,10 @@ kill(2) returns EPERM for a group with only exiting members, and for an
 emptied group that the kernel has not released. Cleanup then accepts the
 group if sysctl(3) lists no member that can still run. Child limits
 cover CPU time, file size, process count, and address space where supported.
-On FreeBSD the address-space limit is the case's memory plus the pages that the
-program's own segments map, which its input cannot change. The combined binary
-maps 22 MiB, and a 32 MiB limit that counted them left malloc(3) no room to
-start, so each command died of SIGSEGV before it read its input.
+On FreeBSD and Linux the address-space limit is the case's memory plus the pages
+that the program's own segments map, which its input cannot change. The combined
+binary maps more than the 32 MiB of a fuzz case, and a limit that counted them
+left no room to start, so each command died of SIGSEGV before it read its input.
 The process allowances on the Mac and Linux account for the invoking account's
 existing processes. Linux counts them per user ID across the host, including
 those in other containers. The runner finds the count before each case by
