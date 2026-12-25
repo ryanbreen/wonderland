@@ -2,20 +2,28 @@
 //! left to do for deleted files, then five passes over the inodes, the entries
 //! of directories, the way to each directory, the links, and the bitmaps. The
 //! format is from the kernel.org ext4 documentation.
+mod copies;
+#[cfg(test)]
+mod damage;
 mod folders;
 mod groups;
 mod inodes;
 mod journal;
 mod maps;
+mod mend;
 mod names;
 mod orphans;
+mod pages;
+mod remade;
 mod tree;
+mod types;
 mod volume;
 
 use super::header::{date, missing};
 use super::layout::*;
 use super::*;
 use crate::crc::inode_sum;
+use copies::{load, Source};
 use std::io::ErrorKind;
 use volume::{End, Volume};
 
@@ -107,8 +115,8 @@ pub enum Event<'a> {
     /// Something that only a check without questions says after the name.
     Told(&'a str),
     Line(&'a str),
-    /// What was asked about before, for all of a kind, and the answer.
-    Settled(&'a str, bool),
+    /// What was asked about before, for all of a kind, and what was done.
+    Settled(&'a str, &'static str),
     /// Something is wrong. The answer says whether to repair it.
     Problem(&'a Problem),
 }
@@ -200,6 +208,14 @@ impl Problem {
     }
     fn clone_blocks(self) -> Self {
         self.verb("Clone multiply-claimed blocks", "CLONED")
+    }
+    /// Take away what is damaged of a list, or all of it where nothing is left.
+    fn sift(self, left: bool) -> Self {
+        if left {
+            self
+        } else {
+            self.clear()
+        }
     }
     fn stop(self) -> Self {
         Self {
@@ -299,27 +315,41 @@ fn understood(sb: &[u8]) -> Result<()> {
         format!("the filesystem has features that this check does not know: {unknown}"),
     ))
 }
-/// Check a volume. `time` stands for now, and `tell` hears what is found and
-/// gives the answers.
+/// What is asked of a check.
+#[derive(Clone, Copy)]
+pub struct Request {
+    pub force: bool,
+    pub mode: Mode,
+    /// What stands for now.
+    pub time: usize,
+    /// The block of the superblock to go by.
+    pub superblock: Option<usize>,
+    /// The size of a block, for the search for a superblock.
+    pub size: Option<usize>,
+}
+/// Check a volume. `tell` hears what is found and gives the answers.
 pub fn check(
     f: &mut File,
-    force: bool,
-    mode: Mode,
-    time: usize,
-    tell: impl FnMut(&[u8], Event) -> Result<bool>,
+    request: Request,
+    mut tell: impl FnMut(&[u8], Event) -> Result<bool>,
 ) -> Result<Report> {
-    let any = How {
-        any: true,
-        ..How::default()
+    let source = Source {
+        asked: request.superblock,
+        size: request.size,
+        seek: request.mode != Mode::Preen,
     };
-    let disk = Disk::open(f, any).map_err(|e| match Fault::of(&e) {
-        // This is about the volume, and not about what was found in it.
-        Some(fault) => Error::new(ErrorKind::InvalidData, fault.0),
-        None => e,
+    let loaded = load(f, source, &mut |event| tell(&[], event)).map_err(|e| {
+        match Fault::of(&e) {
+            // This is about the volume, and not about what was found in it.
+            Some(fault) if e.kind() != ErrorKind::UnexpectedEof => {
+                Error::new(ErrorKind::InvalidData, fault.0)
+            }
+            _ => e,
+        }
     })?;
-    understood(&disk.sb)?;
-    let mut volume = Volume::new(f, disk, mode, time, Box::new(tell))?;
-    let mut end = volume.whole(force);
+    understood(&loaded.disk.sb)?;
+    let mut volume = Volume::new(f, loaded, source, request, Box::new(tell));
+    let mut end = volume.whole(request.force);
     let mut halted = end.as_ref().err().and_then(Halt::of);
     if halted == Some(Halt::Stopped) {
         // What was said to be repaired is.
@@ -368,7 +398,7 @@ impl<'a> Volume<'a> {
             let why = "contains a file system with errors";
             (self.tell)(&self.label, Event::Forced(why))?;
         }
-        force |= settled.is_some();
+        force |= settled.is_some() && !self.old;
         if force {
             self.times()?;
         } else {
@@ -384,13 +414,17 @@ impl<'a> Volume<'a> {
                 return Ok(true);
             }
         }
-        self.tally.repaired |= !self.looks() && word(&self.disk.sb, 58) & 1 == 0;
+        self.tally.repaired |= !self.looks() && (self.old || word(&self.disk.sb, 58) & 1 == 0);
         while let Err(e) = self.passes() {
             if Halt::of(&e) != Some(Halt::Restart) {
                 return Err(e);
             }
             self.say("Restarting e2fsck from the beginning...")?;
+            self.shown = 0;
             self.restart();
+        }
+        if !self.tally.hidden && !self.looks() {
+            self.new_journal()?;
         }
         self.commit(if self.tally.hidden {
             End::Stopped
@@ -408,13 +442,27 @@ impl<'a> Volume<'a> {
             Self::links_pass,
             Self::groups,
         ];
-        for pass in passes {
+        let mut next = 0;
+        let mut rounds = 0;
+        while let Some(pass) = passes.get(next) {
             pass(self)?;
             if self.tally.hidden && !self.looks() {
                 return self.say(
                     "What was left hides which blocks and inodes are in use, and the check ends here.",
                 );
             }
+            if std::mem::take(&mut self.redo) && !self.looks() {
+                // What was found is out of date. The repairs are made by now, so that
+                // nothing is asked again.
+                rounds += 1;
+                if rounds > 6 {
+                    return Err(Error::other("the repairs did not come to an end"));
+                }
+                self.restart();
+                next = 0;
+                continue;
+            }
+            next += 1;
         }
         Ok(())
     }
@@ -486,16 +534,19 @@ impl<'a> Volume<'a> {
     fn unfeatured(&mut self) -> Result<()> {
         let compat = self.disk.compat();
         let room = word(&self.disk.sb, 206);
-        let mut problems = Vec::new();
         if compat & JOURNAL == 0 && long(&self.disk.sb, 224) != 0 {
             let text = "Superblock has_journal flag is clear, but a journal is present.";
-            problems.push(Problem::new(text).line().clear());
+            if self.ask(Problem::new(text).line().clear())? {
+                self.forget_journal(true);
+            }
         }
         if compat & RESIZE == 0 && room != 0 {
             let text = format!(
                 "Filesystem does not have resize_inode enabled, but s_reserved_gdt_blocks\nis {room}; should be zero."
             );
-            problems.push(Problem::new(text));
+            if self.ask(Problem::new(text))? {
+                put(&mut self.disk.sb, 206, 0);
+            }
         }
         let device = long(&self.disk.sb, 0xe4);
         if compat & JOURNAL != 0 && device != 0 && long(&self.disk.sb, 224) != 0 {
@@ -507,11 +558,16 @@ impl<'a> Volume<'a> {
                 put32(&mut self.disk.sb, 0xe4, 0);
             }
         }
-        for problem in problems {
-            if self.looks() {
-                self.ask(problem.small())?;
-            } else {
-                self.leave(problem)?;
+        // How much more than its first 128 bytes the fields of an inode take.
+        let bytes = self.disk.inode_bytes();
+        for (at, what) in [(0x15c, "required"), (0x15e, "desired")] {
+            let extra = word(&self.disk.sb, at);
+            if bytes == 128 || extra == 0 || extra % 4 == 0 && extra <= bytes - 128 {
+                continue;
+            }
+            let text = format!("Bad {what} extra isize in superblock ({extra}).");
+            if self.ask(Problem::new(text).stop().small())? {
+                put(&mut self.disk.sb, at, 32);
             }
         }
         Ok(())
@@ -699,7 +755,7 @@ impl<'a> Volume<'a> {
         Some(
             if state & 2 != 0 || odd || self.disk.held < self.disk.blocks {
                 "contains a file system with errors".to_owned()
-            } else if state & 1 == 0 {
+            } else if state & 1 == 0 || self.old {
                 "was not cleanly unmounted".to_owned()
             } else if (1..32768).contains(&most) && mounts >= most {
                 format!("has been mounted {mounts} times without being checked")
@@ -739,11 +795,20 @@ pub(super) mod tests {
 
     const TIME: usize = 1700000000;
 
+    pub(super) fn asks(mode: Mode) -> Request {
+        Request {
+            force: true,
+            mode,
+            time: TIME,
+            superblock: None,
+            size: None,
+        }
+    }
     /// Check without questions, and say yes to every repair. What is left is an
     /// error.
-    fn repair(f: &mut File) -> Result<Report> {
+    pub(super) fn repair(f: &mut File) -> Result<Report> {
         let mut left = String::new();
-        let report = check(f, true, Mode::Yes, TIME, |_, event| {
+        let report = check(f, asks(Mode::Yes), |_, event| {
             if let Event::Problem(problem) = event {
                 if problem.left {
                     left = problem.text.clone();
@@ -800,7 +865,7 @@ pub(super) mod tests {
     }
 
     /// A new volume of 4 MiB.
-    fn image(name: &str, options: Format) -> File {
+    pub(super) fn image(name: &str, options: Format) -> File {
         let path = std::env::temp_dir().join(format!("bu-ext2-{name}-{}", std::process::id()));
         let mut f = std::fs::OpenOptions::new()
             .create_new(true)
@@ -850,21 +915,16 @@ pub(super) mod tests {
     fn what_no_feature_explains_is_refused() {
         let (mut f, node, _) = volume("settled");
         for (at, value) in [
-            // The superblock: reserved blocks, clusters, the first inode, the
-            // room for groups, a journal elsewhere and here, the group's size, and
-            // quotas.
+            // The superblock: reserved blocks, clusters, the first inode, a
+            // journal elsewhere, the group's size, and quotas.
             (1024 + 8, 2049),
             (1024 + 28, 1),
             (1024 + 36, 100),
             (1024 + 84, 12),
-            (1024 + 204, 0x0101_0000),
             (1024 + 208, 1),
-            (1024 + 224, 12),
             (1024 + 252, 48 << 16),
             (1024 + 372, 32),
             (1024 + 576, 12),
-            // The inode: names without case, which only a directory has.
-            (node + 32, 0x4000_0000),
         ] {
             let was = read(&mut f, at, 4).unwrap();
             write(&mut f, at, &(value as u32).to_le_bytes()).unwrap();
@@ -873,11 +933,24 @@ pub(super) mod tests {
             assert!(all(&mut f) == before);
             write(&mut f, at, &was).unwrap();
         }
-        // What was left is remembered until a check finds nothing.
+        // Room for groups without their feature is taken away, and where a journal
+        // is named, there is one in the end.
+        for (at, value, right) in [(1024 + 206, 0x0101u16, 0), (1024 + 224, 12, 8)] {
+            write(&mut f, at, &value.to_le_bytes()).unwrap();
+            assert!(repair(&mut f).unwrap().repaired);
+            assert!(!repair(&mut f).unwrap().repaired);
+            assert_eq!(read(&mut f, at, 2).unwrap(), [right, 0]);
+        }
+        // So is the flag for names without case, which only a directory has.
+        write(&mut f, node + 32, &0x4000_0000u32.to_le_bytes()).unwrap();
+        // While it is left, that is remembered.
         let state = |f: &mut File| read(f, 1024 + 58, 1).unwrap()[0];
+        let report = check(&mut f, asks(Mode::Ask), |_, _| Ok(false)).unwrap();
+        assert!(report.errors && !report.modified);
         assert_eq!(state(&mut f), 3);
-        assert!(!repair(&mut f).unwrap().repaired);
+        assert!(repair(&mut f).unwrap().repaired);
         assert_eq!(state(&mut f), 1);
+        assert_eq!(read(&mut f, node + 32, 4).unwrap(), [0; 4]);
         // Orphans in a file that there is none of are a mark to take away.
         let features = read(&mut f, 1024 + 100, 4).unwrap();
         write(&mut f, 1024 + 102, &[1]).unwrap();
@@ -888,17 +961,24 @@ pub(super) mod tests {
     #[test]
     fn a_file_with_a_damaged_type_keeps_its_data() {
         let (mut f, node, kind) = volume("type");
-        let mut refused = |mode: u16, typed| {
+        let good = read(&mut f, node, 8).unwrap();
+        // A socket, a directory, a symbolic link, and nothing at all, also when the
+        // entry has no type to compare.
+        for (mode, typed) in [
+            (0o140644u16, 1),
+            (0o140644, 0),
+            (0o040644, 1),
+            (0o120644, 1),
+            (0o644, 1),
+            (0o644, 0),
+        ] {
             write(&mut f, node, &mode.to_le_bytes()).unwrap();
             write(&mut f, kind, &[typed]).unwrap();
-            let before = all(&mut f);
-            let e = repair(&mut f).map(|_| ()).unwrap_err();
-            assert!(e.to_string().starts_with("Inode 12 may"), "{e}");
-            assert!(all(&mut f) == before);
-        };
-        // A socket, also when the entry has no type to compare.
-        refused(0o140644, 1);
-        refused(0o140644, 0);
+            assert!(repair(&mut f).unwrap().modified);
+            assert_eq!(read(&mut f, node, 8).unwrap(), good, "{mode:o} {typed}");
+            assert_eq!(read(&mut f, 3000 * 1024, 2000).unwrap(), [b'x'; 2000]);
+            assert!(!repair(&mut f).unwrap().repaired);
+        }
         // A socket by both, whose size is damaged, is repaired as before.
         write(&mut f, node, &0o140644u16.to_le_bytes()).unwrap();
         write(&mut f, node + 28, &[0; 72]).unwrap();
@@ -919,7 +999,7 @@ pub(super) mod tests {
         write(&mut f, map + 1, &[bits & !(1 << 3)]).unwrap();
         // Whoever only looks changes nothing, whatever the answers are.
         let before = read(&mut f, 0, 4 << 20).unwrap();
-        let report = check(&mut f, true, Mode::Read, TIME, |_, _| Ok(true)).unwrap();
+        let report = check(&mut f, asks(Mode::Read), |_, _| Ok(true)).unwrap();
         assert!(report.errors);
         assert!(read(&mut f, 0, 4 << 20).unwrap() == before);
         assert!(repair(&mut f).unwrap().modified);

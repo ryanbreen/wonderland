@@ -1,0 +1,701 @@
+//! Blocks that more than one thing uses, and lists of blocks that are damaged.
+//! Each file gets a copy of what it shares, and a list is made again from what
+//! could be read of it: a tree of extents or blocks of pointers, as the
+//! kernel.org ext4 documentation describes them.
+use super::super::files::{attribute_block, has_extents};
+use super::super::header::date;
+
+use super::super::*;
+use super::maps::{KIND, USED};
+use super::volume::Volume;
+use super::{Halt, Mode, Problem};
+use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Range;
+
+/// The most blocks of an extent. More stand for one that was never written.
+const LONGEST: usize = 0x8000;
+
+/// Blocks that follow each other, in the order in which an inode leads to them.
+#[derive(Clone, Copy)]
+pub(super) struct Part {
+    /// Which block of the file the first is, or nothing for one that leads to
+    /// others.
+    pub first: Option<usize>,
+    pub block: usize,
+    pub count: usize,
+    pub unwritten: bool,
+}
+/// An inode with blocks that something else uses too.
+struct Claimant {
+    n: usize,
+    shared: Vec<Range<usize>>,
+    /// How it is called in a question.
+    name: String,
+}
+/// Blocks that the same inodes use.
+struct Segment {
+    range: Range<usize>,
+    /// How many times files still lead to it that can have a copy.
+    left: usize,
+    /// Something that stays where it is uses it as well.
+    fixed: bool,
+    /// The filesystem itself does.
+    own: bool,
+    users: Vec<usize>,
+}
+impl Segment {
+    fn is_shared(&self) -> bool {
+        self.left + usize::from(self.fixed) > 1
+    }
+}
+fn overlaps(segments: &[Segment], range: &Range<usize>) -> Range<usize> {
+    let from = segments.partition_point(|s| s.range.end <= range.start);
+    from..from + segments[from..].partition_point(|s| s.range.start < range.end)
+}
+/// Cut what inodes use, and what the filesystem needs of that, into segments.
+fn cut(claims: &[(usize, Range<usize>)], own: &super::maps::Blocks) -> Vec<Segment> {
+    let mut edges: Vec<usize> = claims.iter().flat_map(|(_, r)| [r.start, r.end]).collect();
+    let mut held = Vec::new();
+    for (_, range) in claims {
+        held.extend(own.within(range.clone()));
+    }
+    edges.extend(held.iter().flat_map(|r| [r.start, r.end]));
+    edges.sort_unstable();
+    edges.dedup();
+    let mut segments: Vec<_> = edges
+        .windows(2)
+        .map(|pair| Segment {
+            range: pair[0]..pair[1],
+            left: 0,
+            fixed: false,
+            own: false,
+            users: Vec::new(),
+        })
+        .collect();
+    for (user, range) in claims {
+        for segment in overlaps(&segments, range) {
+            let segment = &mut segments[segment];
+            if segment.users.last() != Some(user) {
+                segment.users.push(*user);
+            }
+        }
+    }
+    // Between two of them can be blocks that only one inode uses.
+    segments.retain(|segment| !segment.users.is_empty());
+    for range in held {
+        for segment in overlaps(&segments, &range) {
+            segments[segment].fixed = true;
+            segments[segment].own = true;
+        }
+    }
+    segments
+}
+
+impl Volume<'_> {
+    /// Make the damaged lists of blocks again, and give each file blocks of its
+    /// own.
+    pub fn settle_blocks(&mut self) -> Result<()> {
+        for n in std::mem::take(&mut self.mend) {
+            let parts = self.parts(n)?;
+            let mut pool = Vec::new();
+            let mut data = Vec::new();
+            for part in parts {
+                match part.first {
+                    Some(_) => data.push(part),
+                    None if !self.twice.has(part.block) => pool.push(part.block),
+                    None => {}
+                }
+            }
+            let mut moved = false;
+            if self.nodes.state(n) & KIND == 2 {
+                let mut next = 0;
+                for part in &mut data {
+                    moved |= part.first.replace(next) != Some(next);
+                    next += part.count;
+                }
+            }
+            // Which blocks are free is not known while something is hidden.
+            self.remake(n, &data, pool, !self.tally.hidden)?;
+            let inode = self.inode(n)?;
+            if moved && self.is_indexed(&inode) {
+                let text = format!("Problem in HTREE directory inode {n}: its blocks moved");
+                self.unindex(n, text)?;
+            }
+            self.redo = true;
+        }
+        if self.tally.hidden && !self.looks() {
+            self.redo = false;
+            return Ok(());
+        }
+        self.claimed_twice()
+    }
+    /// How many blocks nothing uses.
+    pub fn room(&self) -> usize {
+        self.disk.blocks - self.disk.first - self.blocks.len()
+    }
+    /// End the check because there is no room for copies.
+    fn no_room(&mut self, need: usize) -> Result<Error> {
+        let free = self.room();
+        self.forget();
+        self.tally.errors = true;
+        self.say(&format!(
+            "The copies need {need} blocks, and {free} are free, so nothing is changed."
+        ))?;
+        Ok(Error::other(Halt::Stopped))
+    }
+    /// Take blocks that nothing uses, as many as follow each other and are asked
+    /// for.
+    pub fn fresh(&mut self, want: usize) -> Result<Range<usize>> {
+        let Some(found) = self.blocks.gap(self.near, self.disk.blocks, want) else {
+            return Err(self.no_room(want)?);
+        };
+        self.blocks.claim(found.start, found.len(), |_| {});
+        self.near = found.end;
+        self.enter(found.clone(), true)?;
+        Ok(found)
+    }
+    /// Give back a block that nothing uses any more.
+    pub fn release(&mut self, at: usize) -> Result<()> {
+        self.blocks.release(at);
+        self.enter(at..at + 1, false)
+    }
+    /// What an inode leads to, without what is damaged.
+    fn parts(&mut self, n: usize) -> Result<Vec<Part>> {
+        let inode = self.inode(n)?;
+        self.lead(n, &inode)
+    }
+    /// Have blocks hold what others hold now.
+    fn copy(&mut self, from: usize, to: usize, count: usize) {
+        self.disk.copied.insert(to, (from, count));
+        let edits: Vec<_> = self
+            .disk
+            .staged
+            .range(from..from + count)
+            .map(|(&n, block)| (n - from + to, block.clone()))
+            .collect();
+        self.disk.staged.extend(edits);
+    }
+
+    /// List the inodes that use blocks which something else uses too, and give
+    /// each of them a copy.
+    fn claimed_twice(&mut self) -> Result<()> {
+        if self.twice.len() == 0 {
+            return Ok(());
+        }
+        let mut claimants: Vec<Claimant> = Vec::new();
+        let mut claims = Vec::new();
+        // The blocks that a file can have a copy of, and those that it keeps.
+        let (mut loose, mut kept) = (Vec::new(), Vec::new());
+        for g in 0..self.count() {
+            for i in 0..self.nodes.known(g) {
+                let n = g * self.disk.ipg + i + 1;
+                let state = self.nodes.state(n);
+                let used = state & USED != 0 && matches!(state & KIND, 1 | 2 | 7);
+                if !used && !(n == 1 && self.census.bad > 0) {
+                    continue;
+                }
+                let inode = self.inode(n)?;
+                let at = attribute_block(&inode);
+                let mut shared = Vec::new();
+                if at != 0 && self.shared.contains_key(&at) {
+                    shared.extend(self.twice.within(at..at + 1));
+                }
+                let mut fixed = shared.len();
+                for part in self.lead(n, &inode)? {
+                    shared.extend(self.twice.within(part.block..part.block + part.count));
+                }
+                if shared.is_empty() {
+                    continue;
+                }
+                let user = claimants.len();
+                claims.extend(shared.iter().map(|range| (user, range.clone())));
+                if is_kept(n) {
+                    fixed = shared.len();
+                }
+                kept.extend(shared[..fixed].iter().cloned());
+                loose.extend(shared[fixed..].iter().cloned());
+                claimants.push(Claimant {
+                    n,
+                    shared,
+                    name: String::new(),
+                });
+            }
+        }
+        let mut segments = cut(&claims, &self.fixed);
+        for range in &loose {
+            for i in overlaps(&segments, range) {
+                segments[i].left += 1;
+            }
+        }
+        for range in &kept {
+            for i in overlaps(&segments, range) {
+                segments[i].fixed = true;
+            }
+        }
+        // A list of blocks that was made again may have left the only other user.
+        if !segments.iter().any(Segment::is_shared) {
+            return Ok(());
+        }
+        let quiet = self.mode == Mode::Preen;
+        if quiet {
+            self.told("Duplicate or bad block in use!")?;
+        } else {
+            self.say(
+                "\nRunning additional passes to resolve blocks claimed by more than one inode...",
+            )?;
+            self.say("Pass 1B: Rescanning for multiply-claimed blocks")?;
+        }
+        for claimant in claimants.iter().filter(|c| c.n != 1) {
+            let text = format!("Multiply-claimed block(s) in inode {}:", claimant.n);
+            let text = listed(text, &claimant.shared);
+            self.told(&text)?;
+        }
+        if !quiet {
+            self.say("Pass 1C: Scanning directories for inodes with multiply-claimed blocks")?;
+        }
+        let names = self.whereabouts(claimants.iter().map(|c| c.n).collect())?;
+        for claimant in &mut claimants {
+            claimant.name = self.introduce(claimant.n, &names)?;
+        }
+        if !quiet {
+            self.say("Pass 1D: Reconciling multiply-claimed blocks")?;
+        }
+        let files = claimants
+            .iter()
+            .filter(|c| c.n >= self.first_inode())
+            .count();
+        let text = format!("(There are {files} inodes containing multiply-claimed blocks.)\n");
+        self.told(&text)?;
+        let need: usize = segments
+            .iter()
+            .filter(|s| s.is_shared())
+            .map(|s| s.range.len() * (s.left - usize::from(!s.fixed)))
+            .sum();
+        if need > self.room() && !self.looks() && !quiet {
+            return Err(self.no_room(need)?);
+        }
+        for user in 0..claimants.len() {
+            self.reconcile(&claimants, user, &mut segments)?;
+        }
+        Ok(())
+    }
+    /// Ask what becomes of the blocks that one file shares.
+    fn reconcile(
+        &mut self,
+        claimants: &[Claimant],
+        user: usize,
+        segments: &mut [Segment],
+    ) -> Result<()> {
+        let Claimant { n, shared, name } = &claimants[user];
+        if is_kept(*n) {
+            return Ok(());
+        }
+        let count: usize = shared.iter().map(Range::len).sum();
+        let (mut others, mut own) = (BTreeSet::<usize>::new(), false);
+        for range in shared {
+            for segment in &segments[overlaps(segments, range)] {
+                others.extend(segment.users.iter().filter(|&&other| other != user));
+                own |= segment.own;
+            }
+        }
+        let mut text = format!(
+            "File {name} \n  has {count} multiply-claimed block(s), shared with {} file(s):",
+            others.len() + usize::from(own)
+        );
+        self.told(&text)?;
+        if own {
+            text = "\t<filesystem metadata>".into();
+            self.told(&text)?;
+        }
+        for other in others.into_iter().rev() {
+            text = format!("\t{}", claimants[other].name);
+            self.told(&text)?;
+        }
+        let parts = self.parts(*n)?;
+        let mut open = parts.iter().any(|part| {
+            let range = part.block..part.block + part.count;
+            segments[overlaps(segments, &range)]
+                .iter()
+                .any(Segment::is_shared)
+        });
+        if !open {
+            return self.told("Multiply-claimed blocks already reassigned or cloned.\n");
+        }
+        if self.ask(Problem::new("").after("").clone_blocks().stop())? {
+            return self.give_copies(*n, parts, segments);
+        }
+        if self.ask(Problem::new("").after("").verb("Delete file", "DELETED"))? {
+            self.edit_inode(*n, |inode| put(inode, 26, 0))?;
+            let time = self.time;
+            self.edit_inode(*n, |inode| put32(inode, 20, time))?;
+            for part in parts {
+                for i in overlaps(segments, &(part.block..part.block + part.count)) {
+                    segments[i].left -= 1;
+                }
+            }
+            self.redo = true;
+            open = false;
+        }
+        self.tally.hidden |= open;
+        Ok(())
+    }
+    /// Lead a file to copies of the blocks that something else still uses.
+    fn give_copies(&mut self, n: usize, parts: Vec<Part>, segments: &mut [Segment]) -> Result<()> {
+        let g = (n - 1) / self.disk.ipg;
+        self.near = self.disk.span(g).start;
+        let (mut pool, mut data) = (Vec::new(), Vec::new());
+        for part in parts {
+            let end = part.block + part.count;
+            let found = overlaps(segments, &(part.block..end));
+            let Some(first) = part.first else {
+                let mut own = true;
+                for segment in &mut segments[found] {
+                    own = !segment.is_shared();
+                    segment.left -= 1;
+                }
+                if own {
+                    pool.push(part.block);
+                }
+                continue;
+            };
+            let mut at = part.block;
+            let mut keep = |from: usize, block: usize, count: usize| {
+                if count > 0 {
+                    data.push(Part {
+                        first: Some(first + from - part.block),
+                        block,
+                        count,
+                        ..part
+                    });
+                }
+            };
+            for i in found {
+                let Range { start, end } = segments[i].range;
+                let shared = segments[i].is_shared();
+                segments[i].left -= 1;
+                if !shared {
+                    continue;
+                }
+                keep(at, at, start - at);
+                at = start;
+                while at < end {
+                    let copy = self.fresh(end - at)?;
+                    if !part.unwritten {
+                        self.copy(at, copy.start, copy.len());
+                    }
+                    keep(at, copy.start, copy.len());
+                    at += copy.len();
+                }
+            }
+            keep(at, at, end - at);
+        }
+        self.remake(n, &data, pool, true)?;
+        self.redo = true;
+        Ok(())
+    }
+
+    /// Make the list of the blocks of a file again. What leads to them goes to
+    /// blocks of `pool`, and to free ones if `more` may be taken. Without room for
+    /// that nothing is changed. The answer is what was left of the pool.
+    pub fn remake(
+        &mut self,
+        n: usize,
+        data: &[Part],
+        mut pool: Vec<usize>,
+        more: bool,
+    ) -> Result<Vec<usize>> {
+        let mut inode = self.inode(n)?;
+        let blocks: usize = data.iter().map(|part| part.count).sum();
+        let own = usize::from(self.shared.contains_key(&attribute_block(&inode)));
+        let before = pool.len();
+        pool.reverse();
+        let mut taken = 0;
+        if has_extents(&inode) {
+            let extents = joined(data);
+            let mut level: Vec<[u8; 12]> = extents.iter().map(leaf).collect();
+            let (room, mut depth) = ((self.disk.size - 12) / 12, 0usize);
+            let seed = self.seed(n, &inode);
+            // All nodes that are needed, before any of them is written.
+            let (mut nodes, mut count) = (0, level.len());
+            while count > 4 {
+                count = count.div_ceil(room);
+                nodes += count;
+            }
+            if nodes > before && !more {
+                return Ok(Vec::new());
+            }
+            while level.len() > 4 {
+                let mut above = Vec::new();
+                for entries in level.chunks(room) {
+                    let at = self.next_node(&mut pool)?;
+                    taken += 1;
+                    let mut node = vec![0; self.disk.size];
+                    fill(&mut node, entries, room, depth);
+                    self.stage_node(at, node, seed);
+                    let mut index = [0; 12];
+                    index[..4].copy_from_slice(&entries[0][..4]);
+                    put32(&mut index, 4, at & 0xffff_ffff);
+                    put(&mut index, 8, at >> 32);
+                    above.push(index);
+                }
+                level = above;
+                depth += 1;
+            }
+            fill(&mut inode[40..100], &level, 4, depth);
+        } else {
+            let per = self.disk.size / 4;
+            let mut runs: Vec<_> = data.iter().filter(|part| part.first.is_some()).collect();
+            runs.sort_unstable_by_key(|part| part.first);
+            let mut first = 0;
+            let mut places = Vec::new();
+            for i in 0usize..15 {
+                let depth = i.saturating_sub(11);
+                let mut nodes = 0;
+                count_lists(&runs, per, depth, first, &mut nodes);
+                taken += nodes;
+                places.push((depth, first));
+                first += per.pow(depth as u32);
+            }
+            if taken > before && !more {
+                return Ok(Vec::new());
+            }
+            for (i, (depth, first)) in places.into_iter().enumerate() {
+                let at = self.pointers(&runs, depth, first, &mut pool)?;
+                put32(&mut inode, 40 + 4 * i, at);
+            }
+        }
+        self.hold(&mut inode, blocks + taken + own);
+        if n == 8 && self.disk.sb[0xfd] == 1 {
+            // The superblock knows where the journal lies as well.
+            self.disk.sb[0x10c..0x10c + 60].copy_from_slice(&inode[40..100]);
+        }
+        self.stage_inode(n, inode)?;
+        Ok(pool)
+    }
+    fn next_node(&mut self, pool: &mut Vec<usize>) -> Result<usize> {
+        match pool.pop() {
+            Some(at) => Ok(at),
+            None => Ok(self.fresh(1)?.start),
+        }
+    }
+    /// The number that leads to the blocks from `first` on, through so many steps.
+    fn pointers(
+        &mut self,
+        runs: &[&Part],
+        depth: usize,
+        first: usize,
+        pool: &mut Vec<usize>,
+    ) -> Result<usize> {
+        let per = self.disk.size / 4;
+        let runs = among(runs, first..first + per.pow(depth as u32));
+        let Some(run) = runs.first() else {
+            return Ok(0);
+        };
+        if depth == 0 {
+            return Ok(run.block + first - run.first.unwrap_or(first));
+        }
+        let at = self.next_node(pool)?;
+        let span = per.pow(depth as u32 - 1);
+        let mut list = vec![0; self.disk.size];
+        for i in 0..per {
+            let next = self.pointers(runs, depth - 1, first + i * span, pool)?;
+            put32(&mut list, 4 * i, next);
+        }
+        self.stage(at, list);
+        Ok(at)
+    }
+
+    /// The names of inodes, by the first directory that has one.
+    fn whereabouts(&mut self, mut sought: BTreeSet<usize>) -> Result<BTreeMap<usize, String>> {
+        let mut names = BTreeMap::new();
+        if sought.remove(&2) {
+            names.insert(2, "/".to_owned());
+        }
+        for i in 0..self.folders.len() {
+            let dir = self.folders[i].node;
+            let mut found = Vec::new();
+            self.scan(dir, |entry| {
+                if !matches!(&entry.name[..], b"." | b"..") && sought.remove(&entry.inode) {
+                    found.push((entry.inode, super::visible(&entry.name)));
+                }
+                sought.is_empty().then_some(())
+            });
+            if !found.is_empty() {
+                let path = self.path(dir);
+                let path = path.trim_end_matches('/');
+                names.extend(
+                    found
+                        .into_iter()
+                        .map(|(n, name)| (n, format!("{path}/{name}"))),
+                );
+            }
+            if sought.is_empty() {
+                break;
+            }
+        }
+        Ok(names)
+    }
+    /// A file with its number and its time, as the original shows it.
+    fn introduce(&mut self, n: usize, names: &BTreeMap<usize, String>) -> Result<String> {
+        let name = match (n, names.get(&n)) {
+            (_, Some(name)) => name,
+            (1, _) => return Ok("<The bad blocks inode> (inode #1)".into()),
+            (7, _) => "<The group descriptor inode>",
+            (8, _) => "<The journal inode>",
+            _ => "...",
+        };
+        let inode = self.inode(n)?;
+        let more = inode.len() > 128 && word(&inode, 128) >= 12;
+        let epoch = if more { long(&inode, 136) & 3 } else { 0 };
+        let time = date(&zone(), long(&inode, 16) | epoch << 32)?;
+        Ok(format!("{name} (inode #{n}, mod time {time})"))
+    }
+}
+
+/// Whether the blocks of an inode stay where they are: those that the device has
+/// damaged, and the room for more groups.
+fn is_kept(n: usize) -> bool {
+    matches!(n, 1 | 7)
+}
+/// Add runs of blocks to a line.
+fn listed(mut text: String, runs: &[Range<usize>]) -> String {
+    let mut whole: Vec<Range<usize>> = Vec::new();
+    for run in runs {
+        match whole.last_mut() {
+            Some(last) if last.end == run.start => last.end = run.end,
+            _ => whole.push(run.clone()),
+        }
+    }
+    for run in whole {
+        let last = run.end - 1;
+        text += &match run.len() {
+            1 => format!(" {last}"),
+            _ => format!(" {}--{last}", run.start),
+        };
+    }
+    text
+}
+/// The runs that have one of the blocks of a file, of a list in their order.
+fn among<'a, 'b>(runs: &'a [&'b Part], range: Range<usize>) -> &'a [&'b Part] {
+    let place = |part: &Part| part.first.unwrap_or(0);
+    let from = runs.partition_point(|part| place(part) + part.count <= range.start);
+    let to = from + runs[from..].partition_point(|part| place(part) < range.end);
+    &runs[from..to]
+}
+/// How many blocks of pointers the runs need below one place of the inode.
+fn count_lists(runs: &[&Part], per: usize, depth: usize, first: usize, nodes: &mut usize) {
+    let runs = among(runs, first..first + per.pow(depth as u32));
+    if depth == 0 || runs.is_empty() {
+        return;
+    }
+    *nodes += 1;
+    if depth > 1 {
+        let span = per.pow(depth as u32 - 1);
+        (0..per).for_each(|i| count_lists(runs, per, depth - 1, first + i * span, nodes));
+    }
+}
+/// Runs in the order of the file, each as long as an extent can be.
+fn joined(data: &[Part]) -> Vec<Part> {
+    let mut extents: Vec<Part> = Vec::new();
+    let mut data: Vec<Part> = data.to_vec();
+    data.sort_unstable_by_key(|part| part.first);
+    for mut part in data {
+        // Both kinds of extents can have as many blocks as the shorter one.
+        let most = LONGEST - usize::from(part.unwritten);
+        let Some(mut first) = part.first else {
+            continue;
+        };
+        if let Some(last) = extents.last_mut() {
+            let goes_on = last.block + last.count == part.block
+                && last.first == first.checked_sub(last.count)
+                && last.unwritten == part.unwritten;
+            if goes_on {
+                let more = part.count.min(most - last.count.min(most));
+                last.count += more;
+                part.count -= more;
+                part.block += more;
+                first += more;
+            }
+        }
+        while part.count > 0 {
+            let count = part.count.min(most);
+            extents.push(Part {
+                first: Some(first),
+                count,
+                ..part
+            });
+            part.count -= count;
+            part.block += count;
+            first += count;
+        }
+    }
+    extents
+}
+/// An extent as the last level of a tree has it.
+fn leaf(part: &Part) -> [u8; 12] {
+    let mut b = [0; 12];
+    put32(&mut b, 0, part.first.unwrap_or(0));
+    let long = if part.unwritten { LONGEST } else { 0 };
+    put(&mut b, 4, part.count + long);
+    put(&mut b, 6, part.block >> 32);
+    put32(&mut b, 8, part.block & 0xffff_ffff);
+    b
+}
+/// Write a node of a tree of extents.
+fn fill(node: &mut [u8], entries: &[[u8; 12]], room: usize, depth: usize) {
+    node.fill(0);
+    for (at, value) in [(0, 0xf30a), (2, entries.len()), (4, room), (6, depth)] {
+        put(node, at, value);
+    }
+    for (place, entry) in node[12..].chunks_exact_mut(12).zip(entries) {
+        place.copy_from_slice(entry);
+    }
+}
+
+#[test]
+fn runs_become_extents() {
+    let part = |first, block, count| Part {
+        first: Some(first),
+        block,
+        count,
+        unwritten: false,
+    };
+    let found = |data: &[Part]| -> Vec<_> {
+        let extents = joined(data);
+        extents
+            .iter()
+            .map(|p| (p.first.unwrap(), p.block, p.count))
+            .collect()
+    };
+    let parts = [
+        part(9, 109, 1),
+        part(0, 100, 5),
+        part(5, 105, 4),
+        part(20, 110, 40000),
+    ];
+    assert_eq!(
+        found(&parts),
+        [(0, 100, 10), (20, 110, 32768), (32788, 32878, 7232)]
+    );
+}
+#[test]
+fn shared_blocks_are_cut_where_their_users_change() {
+    let mut own = super::maps::Blocks::new(1, 1000, 1);
+    own.claim(12, 1, |_| {});
+    let segments = cut(&[(0, 10..14), (1, 12..20), (1, 13..14)], &own);
+    let found: Vec<_> = segments
+        .iter()
+        .map(|s| (s.range.clone(), s.own, s.users.clone()))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            (10..12, false, vec![0]),
+            (12..13, true, vec![0, 1]),
+            (13..14, false, vec![0, 1]),
+            (14..20, false, vec![1]),
+        ]
+    );
+    assert_eq!(overlaps(&segments, &(11..13)), 0..2);
+    assert_eq!(overlaps(&segments, &(20..30)), 4..4);
+}

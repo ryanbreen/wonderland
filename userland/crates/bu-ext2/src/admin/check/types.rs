@@ -1,0 +1,169 @@
+//! Inodes whose type cannot be right. What the names say, and what the blocks
+//! hold, shows which one it was, so that no file is read as a directory and none
+//! is thrown away because a few bits are wrong.
+use super::super::files::{attribute_block, has_extents, length, mode};
+use super::super::layout::stored_sum;
+use super::super::*;
+use super::folders::entry;
+use super::inodes::{kind, FOREIGN, HOLDS_VALUE};
+use super::volume::Volume;
+use super::Problem;
+use crate::crc::inode_sum;
+
+/// The types as directory entries number them: how a mode has them, and what
+/// they are called.
+const TYPES: [(usize, &str); 8] = [
+    (0, "nothing known"),
+    (8, "a regular file"),
+    (4, "a directory"),
+    (2, "a character device"),
+    (6, "a block device"),
+    (1, "a FIFO"),
+    (12, "a socket"),
+    (10, "a symbolic link"),
+];
+/// Flags that no program sets where the features are missing.
+const UNUSUAL: usize = FOREIGN | HOLDS_VALUE | 0x8000_2000;
+
+/// The mode with another type. Permissions stay unless the mode as a whole is
+/// doubtful: more than one bit of the type was wrong, and nothing says which.
+fn typed(mode: usize, now: u8, right: u8) -> usize {
+    let bits = TYPES[usize::from(right)].0;
+    let few = (mode >> 12 ^ bits).count_ones() == 1 && mode & 0o7000 == 0;
+    let mask = match (now, right) {
+        (0, _) if !few => 0o700,
+        (_, 2) => 0o1777,
+        _ => 0o777,
+    };
+    bits << 12 | mode & mask
+}
+/// Whether a block begins with the entries of a directory for itself and for the
+/// one above it.
+pub(super) fn begins(b: &[u8], n: usize) -> bool {
+    let named =
+        |at, name: &[u8]| entry(b, at).filter(|&(_, _, len)| b[at + 8..at + 8 + len] == *name);
+    named(0, b".").is_some_and(|(own, length, _)| own == n && length == 12)
+        && named(12, b"..").is_some()
+}
+
+impl Volume<'_> {
+    /// Whether an inode that says it is in use holds nothing that can be true.
+    pub fn is_junk(&self, inode: &[u8]) -> bool {
+        let flags = long(inode, 32);
+        let blocks = self.disk.blocks;
+        let tree = word(inode, 40) == 0xf30a;
+        let astray = inode[40..100]
+            .chunks_exact(4)
+            .filter(|pointer| long(pointer, 0) >= blocks)
+            .count();
+        let size = long(inode, 4) | long(inode, 108) << 32;
+        let signs = [
+            kind(inode) == 0,
+            flags & UNUSUAL != 0,
+            long(inode, 20) != 0,
+            self.held(inode) > blocks,
+            size > self.disk.size << 32,
+            long(inode, 112) != 0,
+            match kind(inode) {
+                0..=2 if has_extents(inode) => !tree,
+                0..=2 => astray > 2,
+                _ => has_extents(inode) && !tree,
+            },
+        ];
+        signs.into_iter().filter(|&sign| sign).count() > 2
+    }
+    /// Whether the type of an inode does not fit the rest of it.
+    pub fn is_doubtful(&mut self, n: usize, inode: &[u8]) -> Result<bool> {
+        if self.disk.has_sums() && inode_sum(self.disk.seed, n, inode) != stored_sum(inode) {
+            return Ok(true);
+        }
+        let kind = kind(inode);
+        let size = long(inode, 4);
+        let bare = self.held(inode) == usize::from(attribute_block(inode) != 0);
+        let fast = self.disk.fast_link(inode).is_some();
+        Ok(match kind {
+            0 => true,
+            1 => bare && size < 60 && !has_extents(inode) && inode[40..100].iter().any(|&b| b != 0),
+            2 => size == 0 || !size.is_multiple_of(self.disk.size),
+            7 => !self.is_link(inode, fast)?,
+            _ => size != 0 || !bare,
+        })
+    }
+    /// The type that an inode had, if it is not the one that it has now.
+    pub fn better_type(&mut self, n: usize, inode: &[u8]) -> Result<Option<u8>> {
+        let kind = kind(inode);
+        let names = self.names()?[n] & !1;
+        let named = (names.count_ones() == 1).then(|| names.trailing_zeros() as u8);
+        if named == Some(kind) {
+            return Ok(None);
+        }
+        let weak = matches!(kind, 0 | 3..=6);
+        let folder = self.holds_folder(n, inode)?;
+        if let Some(named) = named {
+            let fits = match named {
+                1 => !folder,
+                2 => folder || weak,
+                7 => {
+                    let mut link = inode.to_vec();
+                    put(&mut link, 0, typed(mode(inode), kind, 7));
+                    let fast = self.disk.fast_link(&link).is_some();
+                    self.is_link(&link, fast)?
+                }
+                _ => {
+                    length(inode) == 0
+                        && self.held(inode) == usize::from(attribute_block(inode) != 0)
+                }
+            };
+            if fits {
+                return Ok(Some(named));
+            }
+        }
+        // Without a name to trust, only what it holds is left.
+        Ok(if !weak {
+            None
+        } else if folder {
+            Some(2)
+        } else {
+            let mut file = inode.to_vec();
+            put(&mut file, 0, typed(mode(inode), kind, 1));
+            let parts = self.lead(n, &file)?;
+            parts.iter().any(|part| part.first.is_some()).then_some(1)
+        })
+    }
+    /// Whether the first block of an inode is that of a directory of this number.
+    pub fn holds_folder(&mut self, n: usize, inode: &[u8]) -> Result<bool> {
+        let mut folder = inode.to_vec();
+        put(&mut folder, 0, 0o40000);
+        let parts = self.lead(n, &folder)?;
+        Ok(match parts.iter().find(|part| part.first == Some(0)) {
+            Some(part) => begins(&self.block(part.block)?, n),
+            None => false,
+        })
+    }
+    /// Ask whether to give an inode the type that it had.
+    pub fn retype(&mut self, n: usize, inode: &mut [u8], right: u8) -> Result<bool> {
+        let (now, was) = (kind(inode), mode(inode));
+        let (_, what) = TYPES[usize::from(right)];
+        let text = if now == 0 {
+            format!("Inode {n} has invalid mode (0{was:o}), and is {what}.")
+        } else {
+            let (_, wrong) = TYPES[usize::from(now)];
+            format!("Inode {n} has the mode of {wrong} (0{was:o}), and is {what}.")
+        };
+        let yes = self.must(Problem::new(text).line().stop())?;
+        if yes {
+            put(inode, 0, typed(was, now, right));
+        }
+        Ok(yes)
+    }
+}
+
+#[test]
+fn a_new_type_does_not_open_a_file() {
+    // One bit was wrong, and the permissions are as good as before.
+    assert_eq!(typed(0o644, 0, 1), 0o100644);
+    // Nothing is known of a mode without a true bit.
+    assert_eq!(typed(0o177777, 0, 1), 0o100700);
+    assert_eq!(typed(0o46755, 2, 1), 0o100755);
+    assert_eq!(typed(0o101777, 1, 2), 0o41777);
+}

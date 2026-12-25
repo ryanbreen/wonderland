@@ -31,6 +31,10 @@ impl Fault {
     pub(super) fn is_checksum(self) -> bool {
         self == SUM || self == SUM_TYPE
     }
+    /// Whether the superblock is damaged, and not one of a kind that is not known.
+    pub(super) fn is_damage(self) -> bool {
+        [MAGIC, SUM, SUM_TYPE, CORRUPT, DESCRIPTOR].contains(&self)
+    }
 }
 const MAGIC: Fault = Fault("Bad magic number in super-block", 19);
 const REVISION: Fault = Fault("Filesystem revision too high", 20);
@@ -109,6 +113,7 @@ const WRITABLE: usize = SPARSE
     | 3 << 15;
 // Compatible features.
 pub(super) const JOURNAL: usize = 1 << 2;
+pub(super) const ATTRIBUTE_BLOCKS: usize = 1 << 3;
 pub(super) const RESIZE: usize = 1 << 4;
 pub(super) const INDEXES: usize = 1 << 5;
 pub(super) const SPARSE_2: usize = 1 << 9;
@@ -173,8 +178,13 @@ pub(super) struct Copies {
 impl Disk {
     pub(super) fn open(f: &mut File, how: How) -> Result<Self> {
         let mut disk = Self::of(read(f, 1024, 1024)?, how)?;
-        disk.held = held(f, disk.size, disk.blocks)?;
+        disk.hold(f)?;
         Ok(disk)
+    }
+    /// Find out how long the device is.
+    pub(super) fn hold(&mut self, f: &File) -> Result<()> {
+        self.held = held(f, self.size, self.blocks)?;
+        Ok(())
     }
     /// What a superblock says, before anything is known of the device.
     pub(super) fn of(sb: Vec<u8>, how: How) -> Result<Self> {
@@ -216,6 +226,7 @@ impl Disk {
             seed,
             unchecked: how.unchecked,
             staged: BTreeMap::new(),
+            copied: BTreeMap::new(),
             sb,
         };
         disk.measure(journal)?;
@@ -492,7 +503,14 @@ impl Disk {
         if let Some(block) = self.staged.get(&n) {
             return Ok(block.clone());
         }
-        read(f, n * self.size, self.size)
+        read(f, self.origin(n) * self.size, self.size)
+    }
+    /// Where the image holds what a block will hold.
+    pub(super) fn origin(&self, n: usize) -> usize {
+        match self.copied.range(..=n).next_back() {
+            Some((&at, &(from, count))) if n < at + count => from + n - at,
+            _ => n,
+        }
     }
     pub(super) fn inode_offset(&self, f: &mut File, n: usize) -> Result<usize> {
         if self.count == 0 {

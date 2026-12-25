@@ -169,7 +169,7 @@ impl Volume<'_> {
         Error::other(Halt::Journal)
     }
     /// The inode of the journal and where its blocks lie, unless it is damaged.
-    fn journal_places(&mut self, n: usize) -> Option<(Vec<u8>, Vec<usize>)> {
+    pub fn journal_places(&mut self, n: usize) -> Option<(Vec<u8>, Vec<usize>)> {
         if n == 0 || n > self.inodes() {
             return None;
         }
@@ -202,12 +202,32 @@ impl Volume<'_> {
             return Err(Error::other(Halt::Elsewhere));
         }
         let needed = self.disk.incompat() & NEEDS_RECOVERY != 0;
-        let named = self.disk.compat() & JOURNAL != 0;
+        let mut named = self.disk.compat() & JOURNAL != 0;
         if needed && !named {
-            return Err(Error::other(
-                "the superblock asks for the replay of a journal, and says that there is none; nothing was changed",
-            ));
+            let n = long(&self.disk.sb, 0xe0);
+            let there = self.journal_in(n)?.is_some() || self.find_journal(n)?.is_some();
+            let problem = if there {
+                // The original clears both flags, and what the journal holds is lost.
+                Problem::new(
+                    "Superblock has_journal flag is clear, but a journal is present, and has to be replayed.",
+                )
+            } else {
+                Problem::new("Superblock needs_recovery flag is set, but no journal is present.")
+                    .clear()
+            };
+            let yes = self.ask(problem.line())?;
+            if !yes && !(there && self.looks()) {
+                return Err(self.no_journal());
+            }
+            let (compat, incompat) = (self.disk.compat(), self.disk.incompat());
+            if there {
+                named = true;
+                put32(&mut self.disk.sb, 92, compat | JOURNAL);
+            } else {
+                put32(&mut self.disk.sb, 96, incompat & !NEEDS_RECOVERY);
+            }
         }
+        let needed = needed && named;
         let n = long(&self.disk.sb, 0xe0);
         if n == 0 && !named {
             return Ok(false);
@@ -220,9 +240,18 @@ impl Volume<'_> {
                 found = None;
             }
         }
+        if found.is_none() {
+            let there = self.journal_places(n).is_some();
+            found = self.find_journal(n)?;
+            let Some((_, places)) = &found else {
+                if !self.drop_journal(n, there)? {
+                    return Err(self.no_journal());
+                }
+                return Ok(true);
+            };
+            head = self.disk.block(self.f, places[0])?;
+        }
         let Some((inode, places)) = found else {
-            let text = format!("Superblock has an invalid journal (inode {n}).");
-            self.hide(Problem::new(text).line().clear())?;
             return Err(self.no_journal());
         };
         if !named {
@@ -320,13 +349,18 @@ impl Volume<'_> {
         }
         // One that is shorter than its file has lost its end.
         let mut forced = users || end != log.places.len();
-        if !needed {
-            let problem =
-                Problem::new("Superblock needs_recovery flag is clear, but journal has data.")
-                    .line()
-                    .run()
-                    .stop()
-                    .quiet();
+        let bare = "Superblock needs_recovery flag is clear, but journal has data.";
+        if !needed && self.copy.is_some() {
+            // That is as old as the copy, and what waits in the journal is not.
+            self.told(bare)?;
+            self.told("Recovery flag not set in backup superblock, so running journal anyway.")?;
+            if self.looks() {
+                self.ask(Problem::new("").after("").verb("Clear journal", "CLEARED"))?;
+                return Ok(false);
+            }
+            forced = true;
+        } else if !needed {
+            let problem = Problem::new(bare).line().run().stop().quiet();
             let problem = if self.looks() {
                 problem.small()
             } else {
