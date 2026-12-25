@@ -727,6 +727,7 @@
     {"id": "option-unknown", "argv": ["-y", "z.zip"], "source": "manual", "fixture": "tree"},
     {"id": "option-together", "argv": ["-n", "-f", "z.zip"], "source": "manual", "fixture": "tree"},
     {"id": "option-pager", "argv": ["-M", "z.zip"], "source": "manual", "fixture": "tree"},
-    {"id": "help", "argv": ["-h"], "source": "manual", "fixture": "tree"}
+    {"id": "help", "argv": ["-h"], "source": "manual", "fixture": "tree"},
+    {"id": "acorn", "argv": ["-Fl", "z.zip"], "source": "gnu", "fixture": "tree"}
   ]
 }
