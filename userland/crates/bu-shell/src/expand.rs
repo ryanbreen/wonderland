@@ -11,8 +11,9 @@ use crate::{
     pattern::{self, Charset, Paths, Pattern, Ranges, Rules},
     prompt::unprotected,
     quote,
-    shell::{Flow, Opt, Shell, Value},
+    shell::{Flow, Opt, Shell, Value, Variable},
     toggles::Toggle,
+    variables::Own,
     variables::{split_reference, Key},
 };
 use bu_bytes::ByteSlice;
@@ -632,7 +633,10 @@ impl Shell {
                     return Ok(Produced::Something);
                 };
                 let set = |name: &&Bytes| {
-                    let set = |v: &crate::shell::Variable| !matches!(v.value, Value::Unset);
+                    let set = |v: &Variable| match v.own {
+                        Some(own) => !matches!(own, Own::Functions) || !self.frames.is_empty(),
+                        None => !matches!(v.value, Value::Unset),
+                    };
                     name.starts_with(prefix) && self.variables.get(*name).is_some_and(set)
                 };
                 let mut names: Vec<_> = self.names().filter(set).cloned().collect();
@@ -658,11 +662,11 @@ impl Shell {
             name => self.parameter(name)?,
         };
         let Some(value) = value else {
-            if matches!(param.op, Op::Test { .. }) {
-                return self.operate(param, &Name::Var(Vec::new()), flags, out);
-            }
             // The name can be missing in an element, which gives nothing.
-            if matches!(param.name, Name::Element(..)) {
+            if matches!(param.name, Name::Element(..) | Name::Positional(_)) {
+                if matches!(param.op, Op::Test { .. }) {
+                    return self.operate(param, &Name::Var(Vec::new()), flags, out);
+                }
                 return Ok(Produced::Something);
             }
             self.error_about(&spelled(&param.name), "invalid indirect expansion");
