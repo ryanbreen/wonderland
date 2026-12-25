@@ -1,77 +1,88 @@
-//! One synchronous SMTP submission (RFC 5321), and the report to the sender
-//! when the relay refuses a recipient (RFC 3464).
+//! Submission of a message to a relay (RFC 5321) or a mailbox of this host, the queue of
+//! those that wait, and the report to the sender (RFC 3464). The options and what they
+//! print follow Sendmail's sendmail(8).
 #![forbid(unsafe_code)]
+mod address;
+mod local;
 mod message;
+mod options;
+mod queue;
 mod relay;
+mod report;
+mod saved;
+use address::{Place, Recipient, Site};
 use message::{addresses, invalid};
-use relay::{data_line, Relay, Reply};
+use options::{Mode, Options, Run};
+use queue::{Envelope, Queue};
+use relay::{Extras, Relay, Reply, Route};
+use report::{Fate, Report};
+use saved::Saved;
 use std::{
-    cell::Cell,
+    cell::RefCell,
+    collections::BTreeSet,
     ffi::OsString,
-    fs::{File, OpenOptions},
-    io::{self, BufWriter, Seek, Write},
-    os::unix::{ffi::OsStrExt, fs::OpenOptionsExt},
+    io::{self, Write},
+    path::Path,
     process::ExitCode,
-    time::SystemTime,
+    time::{Duration, SystemTime},
 };
 
-const HELP: &str = "Usage: sendmail [-t] [-f ADDRESS] [-F NAME] [-B TYPE] [-bm] [-i] [-oOPTION]
-                [RECIPIENT ...]
-Submit standard input to SMTPHOST on SMTPPORT (default local relay, port 25).
-  -t     include recipients from To, Cc, and Bcc fields
-  -f, -r  select the return address for the envelope
-  -F     give the sender's full name, for a message without a From field
-  -B     send the body as 8BITMIME (default) or cut it to 7BIT
-  -bm    submit one message, as without it
-  -i, -oi  read through EOF, even across a single-dot line
-  -oeX   on a refusal, mail a report (m, p, or w), do so and end with status 0
-         (e), or only set the status (q)
-  -odb, -odi, -om  deliver at once, as without them
-Blind addresses are removed from the message. Body lines split at 998 bytes,
-headers up to 64 KiB, and the envelope up to 1024 recipients.";
+const DATE: &str = "%a, %d %b %Y %H:%M:%S %z";
+/// How often mail servers may have handed a message on before it counts as lost in a
+/// loop, and how long a message waits for a host before the sender gets it back.
+const HOPS: usize = 25;
+const PATIENCE: i64 = 5 * 24 * 60 * 60;
 
+/// An error with its exit status. Sendmail writes most of its own to standard output.
+#[derive(Debug)]
+struct Said {
+    text: String,
+    status: u8,
+}
+impl std::fmt::Display for Said {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.text)
+    }
+}
+impl std::error::Error for Said {}
+fn said(text: impl Into<String>, status: u8) -> io::Error {
+    let text = text.into();
+    io::Error::new(io::ErrorKind::InvalidInput, Said { text, status })
+}
 fn usage(message: String) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, message)
 }
-
-struct Options {
-    extract: bool,
-    ignore_dot: bool,
-    seven: bool,
-    /// The letter of -oe.
-    errors: u8,
-    sender: Option<Vec<u8>>,
-    name: Vec<u8>,
-    recipients: Vec<Vec<u8>>,
+fn shown(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).escape_debug().to_string()
 }
 
-/// The host's name as this system's addresses have it: the full name that
-/// /etc/hosts gives for it, or the name itself.
-fn host() -> io::Result<Vec<u8>> {
-    let name = bu_sys::system_fields()?[1].as_bytes().to_vec();
-    if name.is_empty() {
-        return Err(invalid());
-    }
-    if name.contains(&b'.') {
-        return Ok(name);
-    }
-    let hosts = std::fs::read("/etc/hosts").unwrap_or_default();
-    let full = hosts.split(|b| *b == b'\n').find_map(|line| {
-        let names: Vec<_> = bu_inet::fields(line).skip(1).collect();
-        let ours = names.iter().any(|n| n.eq_ignore_ascii_case(&name));
-        names
-            .into_iter()
-            .find(|n| ours && n.contains(&b'.') && !n.starts_with(b"localhost"))
-    });
-    Ok(full.map_or(name, <[u8]>::to_vec))
+/// Whether the caller got the rights of another user or group with the command. The
+/// environment then chooses no files and no hosts.
+fn elevated() -> bool {
+    let (real, effective) = bu_sys::user_ids();
+    real != effective || bu_sys::real_gid() != bu_sys::effective_gid()
 }
 
-fn qualify(address: Vec<u8>, host: &[u8]) -> Vec<u8> {
-    if address.is_empty() || address.contains(&b'@') {
-        address
+fn seconds() -> i64 {
+    SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs().try_into().unwrap_or(0))
+}
+fn moment(seconds: i64, format: &str, utc: bool) -> io::Result<String> {
+    let failed = |e: bu_time::Error| io::Error::other(format!("the date: {e:?}"));
+    let time = bu_time::Timestamp::new(seconds, 0).map_err(failed)?;
+    let zone = std::env::var("TZ").ok().filter(|_| !elevated());
+    let zone = if utc {
+        None
     } else {
-        [&address[..], b"@", host].concat()
-    }
+        bu_time::Zone::load(zone.as_deref()).ok()
+    };
+    zone.unwrap_or_else(bu_time::Zone::utc)
+        .format(time, format)
+        .map_err(failed)
+}
+fn now(format: &str) -> io::Result<String> {
+    moment(seconds(), format, false)
 }
 
 /// A display name (RFC 5322, 3.4), in quotes where it needs them.
@@ -95,19 +106,6 @@ fn phrase(name: &[u8]) -> Vec<u8> {
     quoted
 }
 
-fn date() -> io::Result<String> {
-    let failed = |e: bu_time::Error| io::Error::other(format!("the date: {e:?}"));
-    let now = SystemTime::now()
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
-    let time = bu_time::Timestamp::new(now.try_into().unwrap_or(0), 0).map_err(failed)?;
-    let zone = std::env::var("TZ").ok();
-    bu_time::Zone::load(zone.as_deref())
-        .unwrap_or_else(|_| bu_time::Zone::utc())
-        .format(time, "%a, %d %b %Y %H:%M:%S %z")
-        .map_err(failed)
-}
-
 /// Seven bits of each byte. One that would then end the line, and so let the text
 /// speak to the relay or add a field, becomes a question mark.
 fn seven(line: &[u8]) -> Vec<u8> {
@@ -119,353 +117,870 @@ fn seven(line: &[u8]) -> Vec<u8> {
         .collect()
 }
 
-/// A file without a name, for what the relay took and may still refuse.
-fn nameless() -> io::Result<File> {
-    let stamp = SystemTime::now()
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos());
-    let path = std::env::temp_dir().join(format!("sendmail.{}.{stamp:x}", std::process::id()));
-    let file = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&path)?;
-    std::fs::remove_file(path)?;
-    Ok(file)
+/// The caller's account name and full name, if there is an account.
+fn caller() -> Option<(Vec<u8>, Vec<u8>)> {
+    let uid = bu_sys::user_ids().0;
+    let name = bu_sys::owner_name(uid)?.into_encoded_bytes();
+    if name.is_empty() {
+        return None;
+    }
+    let account = bu_sys::identity::session::account_by_uid(Path::new("/"), uid);
+    let gecos = account.map(|a| a.gecos.into_encoded_bytes());
+    let mut full = Vec::new();
+    // passwd(5): the name ends at the first comma, and an ampersand is the account name.
+    for b in gecos.unwrap_or_default() {
+        match b {
+            b',' => break,
+            b'&' => {
+                full.push(name[0].to_ascii_uppercase());
+                full.extend_from_slice(&name[1..]);
+            }
+            _ => full.push(b),
+        }
+    }
+    Some((name, full))
 }
 
-/// The way to the relay, with a copy for the report. Without room for the copy the
-/// message still goes out.
-struct Copying<'a> {
-    out: &'a mut dyn Write,
-    copy: &'a mut Option<BufWriter<File>>,
+struct Service {
+    site: Site,
+    route: Route,
+    queue: Queue,
+    aliases: bool,
+    verbose: bool,
+    tag: String,
+    /// The relay, which stays open for the next message.
+    open: RefCell<Option<Relay>>,
 }
-impl Write for Copying<'_> {
-    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
-        self.out.write_all(data)?;
-        if let Some(copy) = self.copy {
-            if copy.write_all(data).is_err() {
-                *self.copy = None;
+
+/// What became of a message.
+#[derive(Default)]
+struct Outcome {
+    refused: Vec<(Recipient, Reply)>,
+    /// The recipients that have it, and whether their relay tells no more.
+    sent: Vec<(Recipient, Fate)>,
+}
+
+impl Service {
+    fn new(set: &Options) -> io::Result<Self> {
+        let trusted = !elevated();
+        if let Some(path) = set.queue.as_ref().filter(|p| !p.is_absolute()) {
+            return Err(said(
+                format!("QueuePath {} not absolute", path.display()),
+                78,
+            ));
+        }
+        if !trusted && (set.queue.is_some() || set.aliases.is_some()) {
+            let text = "the queue and the aliases cannot be chosen with the rights of a group";
+            return Err(usage(text.into()));
+        }
+        let directory = set.queue.clone().unwrap_or_else(|| queue::DIRECTORY.into());
+        Ok(Self {
+            site: Site::read(set.aliases.as_deref())?,
+            route: Route::new(trusted)?,
+            queue: Queue { directory },
+            aliases: !set.plain,
+            verbose: set.verbose,
+            tag: set.tag.clone(),
+            open: RefCell::new(None),
+        })
+    }
+
+    fn log(&self, id: &str, address: &[u8], what: &str) {
+        // LOG_MAIL and LOG_INFO. A system without a log still has its mail.
+        let tag = format!("{}[{}]", self.tag, std::process::id());
+        let text = format!("{id}: to=<{}>, stat={what}", shown(address));
+        let _ = bu_syslog::local(22, tag.as_bytes(), text.as_bytes());
+    }
+
+    fn talk(&self, to: &[Recipient], what: &str) -> io::Result<()> {
+        if !self.verbose {
+            return Ok(());
+        }
+        let names: Vec<_> = to.iter().map(|r| shown(&r.address)).collect();
+        writeln!(io::stdout(), "{}... {what}", names.join(","))
+    }
+
+    fn connect(&self, to: &[Recipient]) -> io::Result<Result<Relay, Reply>> {
+        if let Some(mut relay) = self.open.take() {
+            if relay.reset().is_ok() {
+                return Ok(Ok(relay));
             }
         }
-        Ok(data.len())
+        self.talk(to, &format!("Connecting to {} via relay...", self.route))?;
+        Ok(Relay::open(&self.route, self.verbose))
     }
-    fn flush(&mut self) -> io::Result<()> {
-        self.out.flush()
-    }
-}
 
-/// The report to the sender. The whole message follows it, or the header if the
-/// relay took the rest and no copy could be kept.
-struct Report<'a> {
-    host: &'a [u8],
-    sender: &'a [u8],
-    refused: &'a [(Vec<u8>, Reply)],
-    whole: bool,
-}
-impl Report<'_> {
-    fn write(
+    /// Give the message to an open relay.
+    fn relay(
         &self,
-        out: &mut dyn Write,
-        message: impl FnOnce(&mut dyn Write) -> io::Result<()>,
+        mut relay: Relay,
+        envelope: &Envelope,
+        to: Vec<Recipient>,
+        message: &mut Saved,
+        outcome: &mut Outcome,
     ) -> io::Result<()> {
-        let stamp = SystemTime::now()
-            .duration_since(SystemTime::UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos());
-        let boundary = format!("=_{stamp:x}.{:x}", std::process::id());
-        let mut line = |parts: &[&[u8]]| data_line(out, &parts.concat());
-        let date = date()?;
-        line(&[b"Date: ", date.as_bytes()])?;
-        line(&[
-            b"From: Mail Delivery System <MAILER-DAEMON@",
-            self.host,
-            b">",
-        ])?;
-        line(&[b"To: ", self.sender])?;
-        line(&[b"Subject: Undelivered mail returned to sender"])?;
-        line(&[b"Auto-Submitted: auto-replied"])?;
-        line(&[b"MIME-Version: 1.0"])?;
-        line(&[b"Content-Type: multipart/report; report-type=delivery-status;"])?;
-        line(&[b"\tboundary=\"", boundary.as_bytes(), b"\""])?;
-        line(&[b"Content-Transfer-Encoding: 8bit"])?;
-        line(&[])?;
-        line(&[b"--", boundary.as_bytes()])?;
-        line(&[])?;
-        line(&[b"Your message was not delivered to these addresses:"])?;
-        for (address, reply) in self.refused {
-            line(&[])?;
-            line(&[address])?;
-            line(&[b"    ", reply.to_string().as_bytes()])?;
-        }
-        line(&[])?;
-        line(&[b"--", boundary.as_bytes()])?;
-        line(&[b"Content-Type: message/delivery-status"])?;
-        line(&[])?;
-        line(&[b"Reporting-MTA: dns; ", self.host])?;
-        for (address, reply) in self.refused {
-            line(&[])?;
-            line(&[b"Final-Recipient: rfc822; ", address])?;
-            line(&[b"Action: failed"])?;
-            line(&[b"Status: ", reply.status().as_bytes()])?;
-            line(&[b"Diagnostic-Code: smtp; ", reply.to_string().as_bytes()])?;
-        }
-        line(&[])?;
-        line(&[b"--", boundary.as_bytes()])?;
-        line(&[if self.whole {
-            b"Content-Type: message/rfc822".as_slice()
-        } else {
-            b"Content-Type: text/rfc822-headers"
-        }])?;
-        line(&[b"Content-Transfer-Encoding: 8bit"])?;
-        line(&[])?;
-        message(out)?;
-        data_line(out, b"")?;
-        data_line(out, format!("--{boundary}--").as_bytes())
-    }
-}
-
-fn options(mut args: impl Iterator<Item = OsString>) -> io::Result<Option<Options>> {
-    let mut set = Options {
-        extract: false,
-        ignore_dot: false,
-        seven: false,
-        errors: b'p',
-        sender: None,
-        name: Vec::new(),
-        recipients: Vec::new(),
-    };
-    let mut options = true;
-    while let Some(word) = args.next() {
-        let bytes = word.as_bytes();
-        if !options || !bytes.starts_with(b"-") {
-            addresses(bytes, &mut set.recipients)?;
-            continue;
-        }
-        match bytes {
-            b"--version" => {
-                writeln!(
-                    io::stdout(),
-                    "{}",
-                    bu_diag::version_line("sendmail", env!("CARGO_PKG_VERSION"))
-                )?;
-                return Ok(None);
+        let extras = Extras {
+            eight: message.eight,
+            size: message.size,
+            notify: envelope.notify.as_deref(),
+            headers: envelope.headers,
+            id: &envelope.key,
+        };
+        let addresses: Vec<_> = to.iter().map(|r| self.site.qualify(&r.address)).collect();
+        let done = relay.submit(&envelope.sender, &addresses, &extras, |out| {
+            message.send(out, true)
+        });
+        let refused = match done {
+            Ok(refused) => {
+                self.open.replace(Some(relay));
+                refused
             }
-            b"--help" => {
-                println!("{HELP}");
-                return Ok(None);
+            Err(e) => {
+                let text = format!("{}: {}", self.route, bu_diag::file_error(&e));
+                let reply = Reply::trouble(&text);
+                addresses
+                    .iter()
+                    .map(|a| (a.clone(), reply.clone()))
+                    .collect()
             }
-            b"--" => {
-                options = false;
-                continue;
-            }
-            _ => {}
-        }
-        for (i, &flag) in bytes.iter().enumerate().skip(1) {
-            if matches!(flag, b'B' | b'F' | b'b' | b'f' | b'o' | b'r') {
-                let value = if i + 1 == bytes.len() {
-                    let missing = || {
-                        usage(format!(
-                            "option requires an argument -- {}",
-                            char::from(flag)
-                        ))
-                    };
-                    args.next().ok_or_else(missing)?.as_bytes().to_vec()
-                } else {
-                    bytes[i + 1..].to_vec()
-                };
-                set.take(flag, value)?;
-                break;
-            }
-            match flag {
-                b't' => set.extract = true,
-                b'i' => set.ignore_dot = true,
-                _ => return Err(usage(HELP.into())),
-            }
-        }
-    }
-    Ok(Some(set))
-}
-
-impl Options {
-    fn take(&mut self, flag: u8, value: Vec<u8>) -> io::Result<()> {
-        match (flag, value.as_slice()) {
-            (b'F', _) => self.name = value,
-            (b'f' | b'r', _) => self.sender = Some(value),
-            (b'B', kind) if kind.eq_ignore_ascii_case(b"8BITMIME") => self.seven = false,
-            (b'B', kind) if kind.eq_ignore_ascii_case(b"7BIT") => self.seven = true,
-            (b'B', kind) => {
-                let kind = String::from_utf8_lossy(kind);
-                return Err(usage(format!("Illegal body type {kind}")));
-            }
-            (b'b', b"m") | (b'o', b"m" | b"db" | b"di") => {}
-            (b'o', b"i") => self.ignore_dot = true,
-            (b'o', [b'e', how @ (b'e' | b'm' | b'p' | b'q' | b'w')]) => self.errors = *how,
-            _ => {
-                return Err(usage(format!(
-                    "option -{}{} is not supported",
-                    char::from(flag),
-                    String::from_utf8_lossy(&value)
-                )))
+        };
+        for (recipient, address) in to.into_iter().zip(addresses) {
+            match refused.iter().find(|(a, _)| *a == address) {
+                Some((_, reply)) => outcome.refused.push((recipient, reply.clone())),
+                None => {
+                    self.talk(std::slice::from_ref(&recipient), "Sent")?;
+                    outcome.sent.push((recipient, Fate::Relayed));
+                }
             }
         }
         Ok(())
     }
-}
 
-fn run(args: impl Iterator<Item = OsString>) -> io::Result<u8> {
-    let Some(set) = options(args)? else {
-        return Ok(0);
-    };
-    let host = host()?;
-    let user = || {
-        let account = bu_sys::owner_name(bu_sys::user_ids().0).ok_or_else(invalid)?;
-        if account.is_empty() {
+    fn deliver(&self, envelope: &Envelope, message: &mut Saved) -> io::Result<Outcome> {
+        let mut outcome = Outcome::default();
+        let to = envelope.recipients.clone();
+        let mut closed = None;
+        if self.route.here() {
+            match self.connect(&to)? {
+                Ok(relay) => {
+                    self.relay(relay, envelope, to, message, &mut outcome)?;
+                    return Ok(outcome);
+                }
+                Err(reply) => closed = Some(reply),
+            }
+        }
+        // Without a mail server of this host, its mailboxes are ours to fill.
+        let mut found = Vec::new();
+        for recipient in &to {
+            let recipient = Recipient {
+                direct: recipient.direct || !self.aliases,
+                ..recipient.clone()
+            };
+            self.site.resolve(&recipient, &mut found);
+        }
+        let mut away = Vec::new();
+        for (recipient, place) in found {
+            match place {
+                Err(reply) => outcome.refused.push((recipient, reply)),
+                Ok(Place::Away) => away.push(recipient),
+                Ok(Place::Nowhere) => outcome.sent.push((recipient, Fate::Delivered)),
+                Ok(Place::Mailbox(name)) => match self.mailbox(&name, envelope, message) {
+                    Ok(()) => {
+                        self.talk(std::slice::from_ref(&recipient), "Sent")?;
+                        outcome.sent.push((recipient, Fate::Delivered));
+                    }
+                    Err(local::Trouble::Denied(_)) if closed.is_none() => away.push(recipient),
+                    Err(local::Trouble::Denied(reply) | local::Trouble::Other(reply)) => {
+                        outcome.refused.push((recipient, reply));
+                    }
+                },
+            }
+        }
+        if away.is_empty() {
+            return Ok(outcome);
+        }
+        let reply = match closed {
+            Some(reply) => reply,
+            None => match self.connect(&away)? {
+                Ok(relay) => {
+                    self.relay(relay, envelope, away, message, &mut outcome)?;
+                    return Ok(outcome);
+                }
+                Err(reply) => reply,
+            },
+        };
+        let refused = away.into_iter().map(|r| (r, reply.clone()));
+        outcome.refused.extend(refused);
+        Ok(outcome)
+    }
+
+    fn close(&self) -> io::Result<()> {
+        let Some(relay) = self.open.take() else {
+            return Ok(());
+        };
+        if self.verbose {
+            writeln!(io::stdout(), "Closing connection to {}", self.route)?;
+        }
+        relay.quit();
+        Ok(())
+    }
+
+    fn mailbox(
+        &self,
+        name: &[u8],
+        envelope: &Envelope,
+        message: &mut Saved,
+    ) -> Result<(), local::Trouble> {
+        let gone = || local::Trouble::Other(Reply::ours(451, "4.3.0 the account is gone"));
+        let uid = bu_sys::acl::user_id(name).ok_or_else(gone)?;
+        let account = bu_sys::identity::session::account_by_uid(Path::new("/"), uid);
+        let owner = local::Owner {
+            name,
+            uid,
+            gid: account.ok_or_else(gone)?.gid,
+        };
+        local::deliver(
+            Path::new(local::DIRECTORY),
+            &owner,
+            &envelope.sender,
+            message,
+        )
+    }
+
+    /// Try to deliver, and keep the message for those who can still get it later. What is
+    /// left are the recipients that do not get it, and whether some of them wait.
+    fn attempt(&self, envelope: &Envelope, message: &mut Saved) -> io::Result<Settled> {
+        let outcome = self.deliver(envelope, message)?;
+        for (recipient, _) in &outcome.sent {
+            self.log(&envelope.id, &recipient.address, "Sent");
+        }
+        let old = seconds().saturating_sub(envelope.created) > PATIENCE;
+        let (later, never): (Vec<_>, Vec<_>) = outcome
+            .refused
+            .into_iter()
+            .partition(|(_, reply)| reply.later() && !old);
+        for (recipient, reply) in &later {
+            self.log(
+                &envelope.id,
+                &recipient.address,
+                &format!("Deferred: {reply}"),
+            );
+            self.talk(
+                std::slice::from_ref(recipient),
+                &format!("Deferred: {reply}"),
+            )?;
+        }
+        for (recipient, reply) in &never {
+            self.log(&envelope.id, &recipient.address, &reply.to_string());
+            self.talk(std::slice::from_ref(recipient), &reply.to_string())?;
+        }
+        Ok(Settled {
+            sent: outcome.sent,
+            later,
+            never,
+        })
+    }
+
+    /// Tell the sender about some recipients. A report has no sender, so that none
+    /// follows it.
+    fn report(
+        &self,
+        envelope: &Envelope,
+        message: &mut Saved,
+        fate: Fate,
+        recipients: Vec<(Vec<u8>, Option<Reply>)>,
+    ) -> io::Result<bool> {
+        let created = seconds();
+        let id = queue::id(created)?;
+        // A report that cannot be delivered comes to whoever looks after the mail. One
+        // that did not get there either ends here.
+        let lost = envelope.sender.is_empty();
+        let caretaker = |name: &[u8]| matches!(name, b"postmaster" | b"root");
+        let mut names = recipients
+            .iter()
+            .map(|(address, _)| self.site.local(address));
+        if lost && names.all(|name| name.is_some_and(caretaker)) {
+            self.log(
+                &envelope.id,
+                b"postmaster",
+                "Dropped a report that nobody takes",
+            );
+            return Ok(true);
+        }
+        let to = if lost {
+            self.site.qualify(b"postmaster")
+        } else {
+            envelope.sender.clone()
+        };
+        let report = Report {
+            host: &self.site.host,
+            sender: &to,
+            id: &id,
+            key: &envelope.key,
+            fate,
+            recipients: &recipients,
+            whole: fate == Fate::Failed && envelope.headers != Some(true),
+        };
+        let mut text = Saved::new(!elevated(), |out| report.write(out, message))?;
+        let mut own = Envelope {
+            id: id.clone(),
+            created,
+            sender: Vec::new(),
+            recipients: vec![Recipient {
+                address: to.clone(),
+                direct: false,
+            }],
+            notify: None,
+            headers: None,
+            key: Vec::new(),
+            errors: b'q',
+            reason: String::new(),
+        };
+        let mut settled = self.attempt(&own, &mut text)?;
+        if lost && !settled.never.is_empty() {
+            // No account and no alias has that name on many systems.
+            own.recipients[0].address = self.site.qualify(b"root");
+            settled = self.attempt(&own, &mut text)?;
+        }
+        if settled.later.is_empty() {
+            return Ok(settled.never.is_empty());
+        }
+        own.wait_for(&settled.later);
+        Ok(settled.never.is_empty() && self.queue.keep(&own, &mut text).is_ok())
+    }
+
+    /// The reports that the sender wants (-N).
+    fn tell(
+        &self,
+        envelope: &Envelope,
+        message: &mut Saved,
+        settled: &Settled,
+    ) -> io::Result<bool> {
+        let wants = |what| match &envelope.notify {
+            Some(notify) => notify.split(',').any(|n| n == what),
+            None => what == "FAILURE",
+        };
+        if wants("SUCCESS") && !envelope.sender.is_empty() {
+            for fate in [Fate::Delivered, Fate::Relayed] {
+                let names: Vec<_> = settled
+                    .sent
+                    .iter()
+                    .filter(|(_, f)| *f == fate)
+                    .map(|(r, _)| (r.address.clone(), None))
+                    .collect();
+                if !names.is_empty() {
+                    self.report(envelope, message, fate, names)?;
+                }
+            }
+        }
+        if settled.never.is_empty() || !wants("FAILURE") || envelope.errors == b'q' {
+            return Ok(true);
+        }
+        let names = settled
+            .never
+            .iter()
+            .map(|(r, reply)| (self.site.qualify(&r.address), Some(reply.clone())))
+            .collect();
+        self.report(envelope, message, Fate::Failed, names)
+    }
+
+    /// Submit the message on standard input.
+    fn submit(&self, set: Options) -> io::Result<u8> {
+        for address in &set.recipients {
+            check(address)?;
+        }
+        // A user without an account has no address for an answer, and must name one.
+        let (user, full) = match caller() {
+            Some(known) => known,
+            None if set.sender.is_none() => return Err(invalid()),
+            None => (bu_sys::user_ids().0.to_string().into_bytes(), Vec::new()),
+        };
+        let own = set.sender.as_ref().is_none_or(|s| *s == user);
+        let sender = match &set.sender {
+            Some(address) => address,
+            None => &user,
+        };
+        let mut paths = Vec::new();
+        addresses(sender, &mut paths)?;
+        if paths.len() != 1 && !sender.is_empty() && sender != b"<>" {
             return Err(invalid());
         }
-        Ok(account.as_bytes().to_vec())
-    };
-    let sender = match set.sender {
-        Some(address) => address,
-        None => user()?,
-    };
-    let mut paths = Vec::new();
-    addresses(&sender, &mut paths)?;
-    if paths.len() != 1 && !sender.is_empty() && sender != b"<>" {
-        return Err(invalid());
-    }
-    let sender = qualify(paths.pop().unwrap_or_default(), &host);
-    let stdin = io::stdin();
-    let mut input = stdin.lock();
-    let mut message = message::parse(&mut input, set.recipients, set.extract, set.ignore_dot)?;
-    if !message.has(b"from") {
-        let from = if sender.is_empty() {
-            &[&user()?[..], b"@", &host].concat()
-        } else {
-            &sender
-        };
-        let from = if set.name.is_empty() {
-            [b"From: ", &from[..]].concat()
-        } else {
-            let name = if set.seven {
-                seven(&set.name)
-            } else {
-                set.name
+        let host = &self.site.host;
+        let sender = self.site.qualify(&paths.pop().unwrap_or_default());
+        if set.recipients.is_empty() && !set.extract {
+            return Err(said("Recipient names must be specified", 64));
+        }
+        let stdin = io::stdin();
+        let mut input = stdin.lock();
+        let mut mail = message::parse(&mut input, set.recipients, set.extract, set.ignore_dot)?;
+        if mail.recipients.is_empty() {
+            return Err(said("No recipient addresses found in header", 0));
+        }
+        let mut recipients: Vec<Recipient> = Vec::new();
+        for address in std::mem::take(&mut mail.recipients) {
+            check(&address)?;
+            let recipient = Recipient {
+                address: self.site.qualify(&address),
+                direct: false,
             };
-            [b"From: ", &phrase(&name)[..], b" <", from, b">"].concat()
+            if !recipients.contains(&recipient) {
+                recipients.push(recipient);
+            }
+        }
+        let created = seconds();
+        let id = queue::id(created)?;
+        let hops = set.hops + mail.count(b"received");
+        if !set.gateway {
+            mail.complete(host);
+        }
+        let mut added: Vec<Vec<u8>> = Vec::new();
+        let date = now(DATE)?;
+        let to = match &recipients[..] {
+            [one] => [b"\r\n\tfor ", &one.address[..], b"; "].concat(),
+            _ => b";\r\n\t".to_vec(),
         };
-        message.headers.insert(0, from);
-    }
-    if !message.has(b"date") {
-        let field = format!("Date: {}", date()?);
-        message.headers.insert(0, field.into_bytes());
-    }
-    let mut recipients: Vec<Vec<u8>> = Vec::new();
-    for address in std::mem::take(&mut message.recipients) {
-        let address = qualify(address, &host);
-        if !recipients.contains(&address) {
-            recipients.push(address);
+        added.push(
+            [
+                &b"Received: (from "[..],
+                &user,
+                b"@localhost)\r\n\tby ",
+                host,
+                format!(" (Wonderland {}) id {id}", env!("CARGO_PKG_VERSION")).as_bytes(),
+                &to,
+                date.as_bytes(),
+            ]
+            .concat(),
+        );
+        if !mail.has(b"date") {
+            added.push(format!("Date: {date}").into_bytes());
         }
-    }
-    let line = |out: &mut dyn Write, line: &[u8]| {
-        if set.seven {
-            data_line(out, &seven(line))
-        } else {
-            data_line(out, line)
+        if !mail.has(b"from") {
+            let from = if sender.is_empty() {
+                &self.site.qualify(&user)
+            } else {
+                &sender
+            };
+            let name = match &set.name[..] {
+                b"" if own => &full,
+                name => name,
+            };
+            let from = match name {
+                b"" => from.clone(),
+                name => [&phrase(name)[..], b" <", from, b">"].concat(),
+            };
+            added.push([b"From: ", &from[..]].concat());
         }
-    };
-    let header = |out: &mut dyn Write| {
-        message
-            .headers
-            .iter()
-            .try_for_each(|field| line(out, field))
-    };
-    let read = Cell::new(false);
-    let mut whole = |out: &mut dyn Write| -> io::Result<()> {
-        read.set(true);
-        header(out)?;
-        data_line(out, b"")?;
-        if let Some(first) = &message.first {
-            for chunk in first.chunks(998) {
-                line(out, chunk)?;
+        if !mail.has(b"message-id") {
+            let stamp = moment(created, "%Y%m%d%H%M", true)?;
+            let host = String::from_utf8_lossy(host);
+            added.push(format!("Message-Id: <{stamp}.{id}@{host}>").into_bytes());
+        }
+        if !own && bu_sys::user_ids().0 != 0 {
+            let start = b"X-Authentication-Warning: ";
+            let sender = shown(&sender);
+            let user = [&start[..], host, b": ", &user, b" set sender to "].concat();
+            added.push([&user, sender.as_bytes(), b" using -f"].concat());
+        }
+        let cut = |line: &[u8]| {
+            if set.seven {
+                seven(line)
+            } else {
+                line.to_vec()
             }
-        }
-        if !message.done {
-            let mut continued = message.continued;
-            while let Some(bytes) = message::line(&mut input, set.ignore_dot, &mut continued, 998)?
+        };
+        let mut message = Saved::new(!elevated(), |out| {
+            for field in added.iter().chain(&mail.headers) {
+                for part in field.split(|&b| b == b'\n') {
+                    out.write_all(&cut(part.strip_suffix(b"\r").unwrap_or(part)))?;
+                    out.write_all(b"\n")?;
+                }
+            }
+            out.write_all(b"\n")?;
+            if let Some(first) = &mail.first {
+                out.write_all(&cut(first))?;
+                if !mail.continued {
+                    out.write_all(b"\n")?;
+                }
+            }
+            if mail.done {
+                return Ok(());
+            }
+            let mut continued = mail.continued;
+            while let Some(line) = message::line(&mut input, set.ignore_dot, &mut continued, 65536)?
             {
-                line(out, &bytes)?;
+                out.write_all(&cut(&line))?;
+                if !continued {
+                    out.write_all(b"\n")?;
+                }
+            }
+            Ok(())
+        })?;
+        let envelope = Envelope {
+            id,
+            created,
+            sender,
+            recipients,
+            notify: set.notify,
+            headers: set.headers,
+            key: set.key,
+            errors: set.errors,
+            reason: String::new(),
+        };
+        if set.wait {
+            return match self.queue.keep(&envelope, &mut message) {
+                Ok(()) => Ok(0),
+                Err(e) => Err(address::named(&self.queue.directory, &e)),
+            };
+        }
+        let mut settled = if hops > HOPS {
+            let reply = Reply::ours(554, "5.4.6 Too many hops");
+            let all = envelope.recipients.iter();
+            Settled {
+                never: all.map(|r| (r.clone(), reply.clone())).collect(),
+                ..Settled::default()
+            }
+        } else {
+            self.attempt(&envelope, &mut message)?
+        };
+        if !settled.later.is_empty() {
+            let mut waiting = envelope.clone();
+            waiting.wait_for(&settled.later);
+            if self.queue.keep(&waiting, &mut message).is_err() {
+                // The caller hears that nobody keeps the message for these.
+                settled.never.append(&mut settled.later);
             }
         }
-        Ok(())
-    };
-    let mut relay = Relay::open()?;
-    let mut copy = None;
-    let refused = relay.submit(&sender, &recipients, |out| {
-        if set.errors != b'q' && !sender.is_empty() {
-            copy = nameless().ok().map(BufWriter::new);
+        // Without a sender nobody gets a report, and the caller hears of it.
+        let nobody = envelope.sender.is_empty() || envelope.notify.as_deref() == Some("NEVER");
+        let told = !nobody && self.tell(&envelope, &mut message, &settled)?;
+        self.close()?;
+        let Some((_, last)) = settled.never.last() else {
+            return Ok(0);
+        };
+        let status = match last.code {
+            // Whichever came last, a later attempt can still reach somebody.
+            _ if settled.never.iter().any(|(_, reply)| reply.later()) => 75,
+            550 | 551 | 553 if !last.text.starts_with("5.7.") => 67,
+            _ => 69,
+        };
+        if set.errors == b'q' {
+            return Ok(status);
         }
-        let copy = &mut copy;
-        whole(&mut Copying { out, copy })
-    })?;
-    let Some((_, last)) = refused.last() else {
-        relay.quit();
-        return Ok(0);
-    };
-    let status = match last.code {
-        // Whichever came last, a later attempt can still reach somebody.
-        _ if refused.iter().any(|(_, reply)| reply.later()) => 75,
-        550 | 551 | 553 if !last.text.starts_with("5.7.") => 67,
-        _ => 69,
-    };
-    if set.errors == b'q' {
-        relay.quit();
-        return Ok(status);
-    }
-    let mut copy = copy
-        .and_then(|copy| copy.into_inner().ok())
-        .and_then(|mut file| file.rewind().ok().map(|()| file));
-    let report = Report {
-        host: &host,
-        sender: &sender,
-        refused: &refused,
-        whole: copy.is_some() || !read.get(),
-    };
-    let told = !sender.is_empty()
-        && relay.reset().is_ok()
-        && relay
-            .submit(b"", std::slice::from_ref(&sender), |out| {
-                report.write(out, |out| match &mut copy {
-                    Some(copy) => io::copy(copy, out).map(drop),
-                    None if report.whole => whole(out),
-                    None => header(out),
-                })
-            })
-            .is_ok_and(|left| left.is_empty());
-    if told {
-        relay.quit();
-        if report.whole {
+        if told {
             return Ok(if set.errors == b'e' { 0 } else { status });
         }
+        for (recipient, reply) in &settled.never {
+            let from = if reply.remote { "relay returned " } else { "" };
+            eprintln!("sendmail: {}: {from}{reply}", shown(&recipient.address));
+        }
+        Ok(status)
     }
-    for (address, reply) in &refused {
-        eprintln!(
-            "sendmail: {}: relay returned {reply}",
-            String::from_utf8_lossy(address).escape_debug()
-        );
+
+    /// Try each message of the queue once.
+    fn run(&self, run: &Run) -> io::Result<()> {
+        let ids = match self.queue.list() {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+            ids => ids.map_err(|e| address::named(&self.queue.directory, &e))?,
+        };
+        for (i, id) in ids.iter().enumerate() {
+            let chosen = match self.queue.envelope(id) {
+                Ok(envelope) => run.takes(&envelope),
+                // Another user's message is that user's to send.
+                Err(e) if e.kind() == io::ErrorKind::PermissionDenied => false,
+                Err(_) => true,
+            };
+            if !chosen {
+                continue;
+            }
+            if self.verbose {
+                let path = self.queue.directory.join(id);
+                let place = format!("(sequence {} of {})", i + 1, ids.len());
+                writeln!(io::stdout(), "\nRunning {} {place}", path.display())?;
+            }
+            let done = match self.queue.take(id) {
+                Ok(Some((envelope, message, _held))) => self.again(envelope, message),
+                Ok(None) => Ok(()),
+                Err(e) => Err(e),
+            };
+            if let Err(e) = done {
+                let path = self.queue.directory.join(format!("qf{id}"));
+                eprintln!("sendmail: {}", address::named(&path, &e));
+            }
+        }
+        self.close()
     }
+
+    fn again(&self, mut envelope: Envelope, mut message: Saved) -> io::Result<()> {
+        let mut settled = self.attempt(&envelope, &mut message)?;
+        if !settled.sent.is_empty() || !settled.never.is_empty() {
+            // Nobody gets the message twice if this stops before its end.
+            let mut left = envelope.clone();
+            left.recipients.clear();
+            for (recipient, _) in settled.later.iter().chain(&settled.never) {
+                left.recipients.push(recipient.clone());
+            }
+            self.queue.write(&left)?;
+        }
+        // A message without a sender is a report. It goes to whoever looks after the mail.
+        if !self.tell(&envelope, &mut message, &settled)? {
+            settled.later.append(&mut settled.never);
+        }
+        if settled.later.is_empty() {
+            return self.queue.remove(&envelope.id);
+        }
+        envelope.wait_for(&settled.later);
+        self.queue.write(&envelope)
+    }
+
+    /// What mailq(1) shows.
+    fn list(&self) -> io::Result<()> {
+        let directory = self.queue.directory.display();
+        let ids = match self.queue.list() {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Vec::new(),
+            ids => ids.map_err(|e| address::named(&self.queue.directory, &e))?,
+        };
+        let mut out = io::stdout().lock();
+        if ids.is_empty() {
+            writeln!(out, "{directory} is empty")?;
+        } else {
+            let s = if ids.len() == 1 { "" } else { "s" };
+            writeln!(out, "\t\t{directory} ({} request{s})", ids.len())?;
+            writeln!(
+                out,
+                "-----Q-ID----- --Size-- -----Q-Time----- ------------Sender/Recipient-----------"
+            )?;
+        }
+        for id in &ids {
+            let (envelope, size, busy) = match self.queue.envelope(id).and_then(|envelope| {
+                let (size, busy) = self.queue.state(id)?;
+                Ok((envelope, size, busy))
+            }) {
+                Ok(found) => found,
+                Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+                Err(e) => {
+                    writeln!(out, "{id} ({})", bu_diag::file_error(&e))?;
+                    continue;
+                }
+            };
+            let date = moment(envelope.created, "%a %b %e %H:%M", false)?;
+            let busy = if busy { '*' } else { ' ' };
+            writeln!(
+                out,
+                "{id}{busy}{size:>8} {date} <{}>",
+                shown(&envelope.sender)
+            )?;
+            if !envelope.reason.is_empty() {
+                writeln!(out, "{:17}({})", "", envelope.reason)?;
+            }
+            for recipient in &envelope.recipients {
+                writeln!(out, "\t\t\t\t\t <{}>", shown(&recipient.address))?;
+            }
+        }
+        writeln!(out, "\t\tTotal requests: {}", ids.len())
+    }
+
+    /// Say where mail for each address would go.
+    fn verify(&self, set: &Options) -> io::Result<u8> {
+        let mut to = set.recipients.clone();
+        if set.extract {
+            let mut input = io::stdin().lock();
+            to = message::parse(&mut input, to, true, set.ignore_dot)?.recipients;
+        }
+        if to.is_empty() {
+            return Err(if set.extract {
+                said("No recipient addresses found in header", 0)
+            } else {
+                said("Recipient names must be specified", 64)
+            });
+        }
+        let mut status = 0;
+        let mut seen = BTreeSet::new();
+        for address in to {
+            if let Err(e) = check(&address) {
+                println!("{e}");
+                status = 64;
+                continue;
+            }
+            let mut found = Vec::new();
+            let recipient = Recipient {
+                address: address.clone(),
+                direct: !self.aliases,
+            };
+            self.site.resolve(&recipient, &mut found);
+            // A name that leads to itself is shown as it was given.
+            let one = found.len() == 1;
+            for (recipient, place) in found {
+                let name = match self.site.local(&recipient.address) {
+                    Some(name) if !one || name != self.site.local(&address).unwrap_or(b"") => name,
+                    Some(_) => &address,
+                    None => &recipient.address,
+                };
+                if !seen.insert(name.to_vec()) {
+                    continue;
+                }
+                let name = shown(name);
+                match place {
+                    Ok(Place::Mailbox(user)) => {
+                        println!("{name}... deliverable: mailer local, user {}", shown(&user))
+                    }
+                    Ok(Place::Nowhere) => {
+                        println!("/dev/null... deliverable: mailer *file*, user /dev/null");
+                    }
+                    Ok(Place::Away) => println!(
+                        "{name}... deliverable: mailer relay, host {}, user {name}",
+                        self.route
+                    ),
+                    Err(reply) if reply.code == 550 => {
+                        println!("{name}... User unknown");
+                        status = 67;
+                    }
+                    Err(reply) => {
+                        println!("{name}... {reply}");
+                        status = 69;
+                    }
+                }
+            }
+        }
+        Ok(status)
+    }
+}
+
+/// What the recipients of a message came to.
+#[derive(Default)]
+struct Settled {
+    sent: Vec<(Recipient, Fate)>,
+    later: Vec<(Recipient, Reply)>,
+    never: Vec<(Recipient, Reply)>,
+}
+
+impl Envelope {
+    fn wait_for(&mut self, later: &[(Recipient, Reply)]) {
+        self.recipients = later.iter().map(|(r, _)| r.clone()).collect();
+        self.reason = later
+            .last()
+            .map_or_else(String::new, |(_, reply)| format!("Deferred: {reply}"));
+    }
+}
+
+/// Refuse what is no address of a person.
+fn check(address: &[u8]) -> io::Result<()> {
+    let refuse = |what: &str| Err(said(format!("{}... {what}", shown(address)), 64));
+    match address {
+        [b'|', ..] => refuse("Cannot mail directly to programs"),
+        [b'/', ..] => refuse("Cannot mail directly to files"),
+        [.., b'@'] => refuse("Hostname required"),
+        [b'@', ..] => refuse("User address required"),
+        _ => Ok(()),
+    }
+}
+
+/// Read the aliases, and say what is in them. There is no other form of them to make.
+fn count_aliases(path: Option<&Path>) -> io::Result<u8> {
+    let path = path.map_or_else(address::default_aliases, Path::to_path_buf);
+    let shown = path.display();
+    let text = match std::fs::read(&path) {
+        Ok(text) => text,
+        Err(e) => {
+            let e = bu_diag::file_error(&e);
+            return Err(said(format!("newaliases: cannot open {shown}: {e}"), 0));
+        }
+    };
+    let (aliases, wrong) = address::parse(&text);
+    let mut out = io::stdout().lock();
+    let mut status = 0;
+    for (line, what) in wrong {
+        let what = match what {
+            address::Wrong::NoColon => {
+                status = 70;
+                "missing colon".to_string()
+            }
+            address::Wrong::NoValue(name) => {
+                status = 70;
+                format!("{}:... missing value for alias", self::shown(&name))
+            }
+            address::Wrong::Again(name) => {
+                let name = self::shown(&name);
+                format!("{name}... Warning: duplicate alias name {name}")
+            }
+        };
+        writeln!(out, "{shown}: line {line}: {what}")?;
+    }
+    let longest = aliases.values().map(Vec::len).max().unwrap_or(0);
+    let total: usize = aliases
+        .iter()
+        .map(|(name, value)| name.len() + value.len())
+        .sum();
+    let count = aliases.len();
+    writeln!(
+        out,
+        "{shown}: {count} aliases, longest {longest} bytes, {total} bytes total"
+    )?;
     Ok(status)
 }
-pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
-    match run(argv.skip(1)) {
-        Ok(status) => ExitCode::from(status),
-        Err(e) => {
-            eprintln!("sendmail: {}", bu_diag::file_error(&e));
-            ExitCode::from(match e.kind() {
-                io::ErrorKind::InvalidInput => 64,
-                io::ErrorKind::Other => 69,
-                _ => 75,
-            })
-        }
+
+fn start(argv: Vec<OsString>) -> io::Result<u8> {
+    let Some(set) = options::read(&argv)? else {
+        return Ok(0);
+    };
+    match set.mode {
+        Mode::Aliases => count_aliases(set.aliases.as_deref()),
+        Mode::Queue => Service::new(&set)?.list().map(|()| 0),
+        Mode::Verify => Service::new(&set)?.verify(&set),
+        Mode::Deliver => match &set.run {
+            None => Service::new(&set)?.submit(set),
+            Some(Run { every: None, .. }) => {
+                let service = Service::new(&set)?;
+                set.run
+                    .as_ref()
+                    .map_or(Ok(()), |run| service.run(run))
+                    .map(|()| 0)
+            }
+            Some(run) => {
+                Service::new(&set)?;
+                if !run.here {
+                    detach(&argv[1..])?;
+                    return Ok(0);
+                }
+                loop {
+                    // Read what may have changed since the last time.
+                    if let Err(e) = Service::new(&set).and_then(|service| service.run(run)) {
+                        eprintln!("sendmail: {}", bu_diag::file_error(&e));
+                    }
+                    std::thread::sleep(run.every.unwrap_or(Duration::from_secs(60)));
+                }
+            }
+        },
     }
+}
+
+/// Go on in the background, in a session of its own.
+fn detach(args: &[OsString]) -> io::Result<()> {
+    use std::{os::unix::process::CommandExt, process::Stdio};
+    let mut again = std::process::Command::new(std::env::current_exe()?);
+    again
+        .arg0("sendmail")
+        .args(args)
+        .arg("-qf")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    bu_sys::launch::new_session(&mut again, false);
+    again.spawn().map(drop)
+}
+
+pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    let e = match start(argv.collect()) {
+        Ok(status) => return ExitCode::from(status),
+        Err(e) => e,
+    };
+    if let Some(Said { text, status }) = e.get_ref().and_then(|e| e.downcast_ref()) {
+        println!("{text}");
+        return ExitCode::from(*status);
+    }
+    eprintln!("sendmail: {}", bu_diag::file_error(&e));
+    ExitCode::from(match e.kind() {
+        io::ErrorKind::InvalidInput => 64,
+        io::ErrorKind::Other => 69,
+        _ => 75,
+    })
 }

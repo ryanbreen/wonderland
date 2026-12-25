@@ -13,7 +13,7 @@ fn submit(args: &[&str], verdict: &str, input: &[u8]) -> (Option<i32>, Vec<u8>) 
     let relay = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     let port = relay.local_addr().unwrap().port();
     let mut child = Command::new(env!("CARGO_BIN_EXE_sendmail"))
-        .args(["-i", "-f", "me@example.invalid"])
+        .args(["-i", "-f", "me@example.invalid", "-oQ/dev/null/queue"])
         .args(args)
         .envs([
             ("SMTPHOST", Ipv4Addr::LOCALHOST.to_string()),
@@ -109,4 +109,84 @@ fn seven_bits_end_no_line() {
     assert_eq!(status, Some(0));
     let text = b"\r\nSubject: a?X: b\r\n\r\nc??.??RSET?\r\n..d\r\n.\r\nQUIT\r\n";
     assert_eq!(count(&got, text), 1, "{}", got.escape_ascii());
+}
+
+/// A command with a relay at a port where nobody listens, or the one given.
+fn sendmail(queue: &std::path::Path, port: u16, args: &[&str]) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_sendmail"));
+    command
+        .arg(format!("-oQ{}", queue.display()))
+        .args(args)
+        .env("SMTPHOST", Ipv4Addr::LOCALHOST.to_string())
+        .env("SMTPPORT", port.to_string());
+    command
+}
+
+#[test]
+fn a_message_waits_for_the_relay() {
+    let queue = std::env::temp_dir().join(format!("sendmail-wait-{}", std::process::id()));
+    std::fs::create_dir(&queue).unwrap();
+    let relay = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let port = relay.local_addr().unwrap().port();
+    drop(relay);
+    let to = "one@example.invalid";
+    let mut child = sendmail(&queue, port, &["-i", "-f", "me@example.invalid", to])
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let text = b"Subject: s\n\nbody\n.\nend";
+    child.stdin.take().unwrap().write_all(text).unwrap();
+    assert!(child.wait().unwrap().success());
+    let list = || {
+        let out = sendmail(&queue, port, &["-bp"]).output().unwrap();
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let shown = list();
+    assert!(
+        shown.contains("(Deferred: Connection refused by ["),
+        "{shown}"
+    );
+    assert!(shown.contains("\t <one@example.invalid>\n"), "{shown}");
+    assert!(shown.ends_with("\t\tTotal requests: 1\n"), "{shown}");
+
+    // Nobody runs the message that another recipient's name does not select.
+    assert!(sendmail(&queue, port, &["-qRtwo@"])
+        .status()
+        .unwrap()
+        .success());
+    let relay = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).unwrap();
+    let mut child = sendmail(&queue, port, &["-q"]).spawn().unwrap();
+    let (stream, _) = relay.accept().unwrap();
+    let mut lines = BufReader::new(stream);
+    let mut got = Vec::new();
+    let mut data = false;
+    lines.get_mut().write_all(b"220 ready\r\n").unwrap();
+    loop {
+        let start = got.len();
+        if lines.read_until(b'\n', &mut got).unwrap() == 0 {
+            break;
+        }
+        let line = &got[start..];
+        data = (data || line == b"DATA\r\n") && line != b".\r\n";
+        let answer: &[u8] = match line {
+            b"DATA\r\n" => b"354 go on\r\n",
+            _ if data => b"",
+            _ if line.starts_with(b"EHLO") => b"250-here\r\n250-8BITMIME\r\n250 SIZE 10000\r\n",
+            _ => b"250 OK\r\n",
+        };
+        lines.get_mut().write_all(answer).unwrap();
+    }
+    assert!(child.wait().unwrap().success());
+    let shown = String::from_utf8_lossy(&got);
+    assert!(
+        shown.contains("MAIL FROM:<me@example.invalid> SIZE="),
+        "{shown}"
+    );
+    let end = "\r\nSubject: s\r\n\r\nbody\r\n..\r\nend\r\n.\r\nQUIT\r\n";
+    assert!(shown.ends_with(end), "{shown}");
+    assert_eq!(
+        list(),
+        format!("{} is empty\n\t\tTotal requests: 0\n", queue.display())
+    );
+    std::fs::remove_dir(queue).unwrap();
 }

@@ -86,6 +86,17 @@
         "SMTPPORT": "29455"
       },
       "source": "gnu"
-    }
+    },
+    {"id": "bad-notify", "argv": ["-N", "sometimes", "root"], "source": "gnu"},
+    {"id": "notify-never-and-more", "argv": ["-N", "never,success", "root"], "source": "gnu"},
+    {"id": "bad-return", "argv": ["-R", "half", "root"], "source": "gnu"},
+    {"id": "bad-key", "argv": ["-V", "a+b", "root"], "source": "gnu"},
+    {"id": "bad-mode", "argv": ["-bq", "root"], "source": "gnu"},
+    {"id": "bad-delivery", "argv": ["-odz", "root"], "source": "gnu"},
+    {"id": "bad-interval", "argv": ["-q5x"], "source": "gnu"},
+    {"id": "bad-option", "argv": ["-Z", "root"], "source": "gnu"},
+    {"id": "bad-hops", "argv": ["-h", "x", "root"], "source": "gnu"},
+    {"id": "queue-relative", "argv": ["-bp", "-OQueueDirectory=."], "source": "gnu"},
+    {"id": "envelope", "argv": ["-Am", "-i", "-G", "-L", "job", "-N", "failure", "-R", "hdrs", "-V", "key+2B1", "-h", "2", "-n", "-odi", "-OErrorMode=m", "-bm", "-r", "return@example.invalid", "one@example.invalid"], "env": {"LOOPBACK_PEER": "1", "SMTPPORT": "29367"}, "source": "gnu"}
   ]
 }

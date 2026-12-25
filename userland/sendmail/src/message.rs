@@ -14,14 +14,44 @@ pub struct Message {
     pub first: Option<Vec<u8>>,
 }
 
+/// The fields that hold addresses (RFC 5322, sections 3.6.2, 3.6.3, and 3.6.6).
+const ADDRESSES: &[&[u8]] = &[
+    b"from",
+    b"sender",
+    b"reply-to",
+    b"to",
+    b"cc",
+    b"resent-from",
+    b"resent-sender",
+    b"resent-to",
+    b"resent-cc",
+];
+
 impl Message {
-    pub fn has(&self, name: &[u8]) -> bool {
-        self.headers.iter().any(|h| {
-            h.iter()
-                .position(|&b| b == b':')
-                .is_some_and(|i| h[..i].trim_ascii_end().eq_ignore_ascii_case(name))
-        })
+    pub fn count(&self, name: &[u8]) -> usize {
+        self.headers.iter().filter(|h| key_of(h) == name).count()
     }
+    /// Add the host to the addresses of the header that have none.
+    pub fn complete(&mut self, host: &[u8]) {
+        for header in &mut self.headers {
+            let key = key_of(header);
+            if ADDRESSES.contains(&&key[..]) {
+                let value = crate::address::complete(&header[key.len() + 1..], host);
+                header.truncate(key.len() + 1);
+                header.extend(value);
+            }
+        }
+    }
+    pub fn has(&self, name: &[u8]) -> bool {
+        self.count(name) > 0
+    }
+}
+
+/// The name of a field, in small letters. A colon follows it at once: `parse` drops
+/// what stands between them.
+fn key_of(header: &[u8]) -> Vec<u8> {
+    let colon = header.iter().position(|&b| b == b':');
+    header[..colon.unwrap_or(0)].to_ascii_lowercase()
 }
 
 // Split body data without interpreting a trailing fragment as a dot line.
@@ -158,7 +188,7 @@ pub fn parse(
     let mut first_line = true;
     let mut done = false;
     loop {
-        let Some(bytes) = line(input, ignore_dot, &mut continued, 65537)? else {
+        let Some(mut bytes) = line(input, ignore_dot, &mut continued, 65537)? else {
             done = true;
             break;
         };
@@ -172,9 +202,9 @@ pub fn parse(
             break;
         }
         let continuation = matches!(bytes.first(), Some(b' ' | b'\t')) && !headers.is_empty();
-        let field = bytes.iter().position(|&b| b == b':').is_some_and(|i| {
-            i != 0 && bytes[..i].trim_ascii_end().iter().all(u8::is_ascii_graphic)
-        });
+        let colon = bytes.iter().position(|&b| b == b':');
+        let name = colon.map_or(&bytes[..0], |i| bytes[..i].trim_ascii_end());
+        let field = !name.is_empty() && name.iter().all(u8::is_ascii_graphic);
         if !field && !continuation {
             first = Some(bytes);
             break;
@@ -188,14 +218,12 @@ pub fn parse(
             last.extend(b"\r\n");
             last.extend(bytes);
         } else {
+            let name = name.len();
+            bytes.drain(name..colon.unwrap_or(name));
             headers.push(bytes);
         }
     }
     // RFC 5322 section 3.6.6 puts the newest resent block first.
-    let key_of = |header: &Vec<u8>| {
-        let colon = header.iter().position(|&b| b == b':').unwrap();
-        header[..colon].trim_ascii_end().to_ascii_lowercase()
-    };
     let start = headers
         .iter()
         .position(|h| key_of(h).starts_with(b"resent-"));
@@ -222,12 +250,10 @@ pub fn parse(
                 .collect();
             addresses(&value, &mut recipients)?;
         }
-        if !matches!(key.as_slice(), b"bcc" | b"resent-bcc") {
+        // Whoever delivers the message at last says where a report goes.
+        if !matches!(key.as_slice(), b"bcc" | b"resent-bcc" | b"return-path") {
             visible.push(header);
         }
-    }
-    if recipients.is_empty() {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "no recipients"));
     }
     Ok(Message {
         headers: visible,
