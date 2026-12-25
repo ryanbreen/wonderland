@@ -159,9 +159,8 @@ Some of these names are large programs in their own right:
   name references, every parameter expansion, `[[ ]]` with regular expressions, extended
   patterns, process substitution, coprocesses, and the traps for `ERR`, `DEBUG`, and
   `RETURN`. At a prompt it reads `~/.bashrc` and `~/.inputrc`, edits lines with the keys of
-  Emacs or vi, keeps `~/.bash_history` and expands `!`, and completes commands, files,
-  variables, users, and hosts. Some built-in commands and options are missing, such as
-  `complete`, `pushd`, `disown`, and `wait -n`.
+  Emacs or vi, keeps `~/.bash_history` and expands `!`, and completes words by the rules
+  of `complete`. The `compat` options and `enable -f` are missing.
 - **`awk`** follows GNU Awk, with `gensub`, `asort`, `strftime`, CSV input, large integers,
   profiles, editing in place, and a sandbox mode.
 - **`tar`** handles incremental backups, multi-volume archives, sparse files, extended
@@ -170,10 +169,10 @@ Some of these names are large programs in their own right:
   certificate checks included. Both speak FTP over TLS, and log in with Basic, Digest, and
   NTLM. `curl` also speaks HTTP/2 and HTTP/3, looks names up over HTTPS, goes through HTTPS
   and SOCKS proxies, sends forms and mail, reads IMAP and POP3 mailboxes, prints what a
-  WebSocket sends, searches LDAP directories, sends and receives MQTT messages, unpacks
-  brotli and zstd replies, runs transfers in parallel, which share connections over HTTP/2
-  and HTTP/3, and keeps cookies. `wget` downloads recursively, goes through proxies, and
-  writes WARC archives.
+  WebSocket sends, copies files over SSH with SFTP and SCP, searches LDAP directories,
+  sends and receives MQTT messages, unpacks brotli and zstd replies, runs transfers in
+  parallel, which share connections over HTTP/2 and HTTP/3, and keeps cookies. `wget`
+  downloads recursively, goes through proxies, and writes WARC archives.
 - **`objdump`** disassembles AArch64 code, reads DWARF debugging data, and can print the
   source lines beside the instructions.
 - **`vi`** follows Vim's commands, with text objects, registers, macros, visual blocks, and
@@ -260,7 +259,7 @@ Wonderland is pre-release, and being on the list does not mean that every option
   `curl` has one for 258 of 269. But `e2fsck` has one for only 8 of 22, and `fdisk` for 8 of
   20. An option without a case may work, may be missing, or may be wrong.
 - **Limits.** Some commands do much less than their namesakes. `curl` has no Kerberos logins,
-  and does not speak SFTP, SCP, SMB, or RTMP. `sudo`, `su`, and `login` check the yescrypt
+  and does not speak SMB or RTMP. `sudo`, `su`, and `login` check the yescrypt
   password hashes that Debian makes only on Linux, with the system's libcrypt, and not in a
   [static build](#a-static-linux-binary). `e2fsck` replays journals, and checks and repairs
   ext2, ext3, and ext4, but leaves some damage with a word and status 4, such as a block claimed
@@ -479,13 +478,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 13,476 cases. bcapture records the 12,396 marked
-`"source":"gnu"`, and the 1,080 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 12,904 rows, for 580 commands: 12,787 name a pinned reference
-program (433 of them with a `manual:` note, for a case bcapture did not record), 101
+The suites' manifests hold 13,671 cases. bcapture records the 12,588 marked
+`"source":"gnu"`, and the 1,083 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 13,101 rows, for 580 commands: 12,984 name a pinned reference
+program (436 of them with a `manual:` note, for a case bcapture did not record), 101
 record our own build's output checked by decoding it with the reference, and 16 name
-no reference (`none`): Breenix-only cases with no reference golden. 609 of 13,476
-cases have no ORACLE row (609 of the 1,080 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 609 of 13,671
+cases have no ORACLE row (609 of the 1,083 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

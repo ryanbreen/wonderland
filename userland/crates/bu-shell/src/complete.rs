@@ -416,7 +416,7 @@ impl<'a> Word<'a> {
         let name = word.strip_prefix(if braces { &b"${"[..] } else { b"$" });
         let name = name.unwrap_or(word);
         let signs: [&[u8]; 2] = if braces { [b"${", b"}"] } else { [b"$", b""] };
-        let names = shell.variables.keys().filter(|own| own.starts_with(name));
+        let names = shell.names().filter(|own| own.starts_with(name));
         let mut names: Vec<_> = names.cloned().collect();
         let whole = |own: &Bytes| [signs[0], own, signs[1]].concat();
         names.sort_unstable();

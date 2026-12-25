@@ -266,6 +266,33 @@ impl Block {
         b
     }
 
+    /// Write the block with the codes that make it the smallest, or say that it is
+    /// no smaller than `size` bytes that are stored.
+    fn best(&self, size: usize, bits: &mut Bits) -> io::Result<bool> {
+        let fixed = self.cost(&FIXED, &[5; 32]);
+        let lit = lengths(&self.literals, 15);
+        let dist = lengths(&self.distances, 15);
+        let mut header = Bits::default();
+        dynamic_header(&mut header, &lit, &dist)?;
+        header.drain_bytes();
+        let dynamic = header.size() + self.cost(&lit, &dist);
+        if fixed.min(dynamic) >= (size + 4) * 8 {
+            return Ok(false);
+        }
+        if fixed <= dynamic {
+            bits.put(1, 2);
+            self.write(bits, &FIXED, &[5; 32])?;
+        } else {
+            bits.put(2, 2);
+            for b in header.bytes {
+                bits.put(u16::from(b), 8)
+            }
+            bits.put(header.pending as u16, header.count);
+            self.write(bits, &lit, &dist)?;
+        }
+        Ok(true)
+    }
+
     fn cost(&self, l: &[u8], d: &[u8]) -> usize {
         let mut sum = 0;
         for (i, &freq) in self.literals.iter().enumerate() {
@@ -373,6 +400,15 @@ impl Bits {
         self.put(0, (8 - self.count) % 8);
         self.drain_bytes();
     }
+    // The part of a stored block after its kind (§3.2.4).
+    fn stored(&mut self, bytes: &[u8]) {
+        self.align();
+        let len = bytes.len() as u16;
+        self.put(len, 16);
+        self.put(!len, 16);
+        self.drain_bytes();
+        self.bytes.extend_from_slice(bytes);
+    }
     fn size(&self) -> usize {
         self.bytes.len() * 8 + self.count as usize
     }
@@ -476,43 +512,17 @@ pub(super) fn deflate(
         let mut stored = true;
         if level != 0 {
             let block = Block::parse(&data[..end], start, level, &mut chains);
-            let fixed = block.cost(&FIXED, &[5; 32]);
-            let lit = lengths(&block.literals, 15);
-            let dist = lengths(&block.distances, 15);
-            let mut header = Bits::default();
-            dynamic_header(&mut header, &lit, &dist)?;
-            header.drain_bytes();
-            let dynamic = header.size() + block.cost(&lit, &dist);
-            if fixed.min(dynamic) < (bytes.len() + 4) * 8 {
-                stored = false;
-                if fixed <= dynamic {
-                    bits.put(1, 2);
-                    block.write(&mut bits, &FIXED, &[5; 32])?;
-                } else {
-                    bits.put(2, 2);
-                    for b in header.bytes {
-                        bits.put(u16::from(b), 8)
-                    }
-                    bits.put(header.pending as u16, header.count);
-                    block.write(&mut bits, &lit, &dist)?;
-                }
-            }
+            stored = !block.best(bytes.len(), &mut bits)?;
         }
         if stored {
             bits.put(0, 2);
-            bits.align();
-            let len = bytes.len() as u16;
-            bits.put(len, 16);
-            bits.put(!len, 16);
-            bits.bytes.extend_from_slice(bytes);
+            bits.stored(bytes);
         }
         if rsyncable && !last && bits.count != 0 {
             // RFC 1951 §3.2.4. An empty stored block ends on a byte
             // boundary without padding the preceding Huffman block.
             bits.put(0, 3);
-            bits.align();
-            bits.put(0, 16);
-            bits.put(u16::MAX, 16);
+            bits.stored(&[]);
         }
         if last {
             bits.align()
@@ -531,4 +541,86 @@ pub(super) fn deflate(
         start = if rsyncable { 0 } else { WINDOW };
         data.drain(..end - start);
     }
+}
+
+/// Encodes a zlib stream (RFC 1950) that goes out in parts. Each part ends at a whole
+/// byte, and holds all of what went into it.
+#[derive(Default)]
+pub struct Packer {
+    /// The window, once the stream has begun.
+    data: Vec<u8>,
+    chains: Chains,
+    begun: bool,
+}
+impl Packer {
+    pub fn new() -> Self {
+        Self::default()
+    }
+    /// The next part of the stream.
+    pub fn pack(&mut self, part: &[u8]) -> io::Result<Vec<u8>> {
+        const LEVEL: u8 = 6;
+        let mut bits = Bits::default();
+        if !std::mem::replace(&mut self.begun, true) {
+            bits.bytes.extend([0x78, 0x9c]);
+        }
+        for bytes in part.chunks(65535) {
+            let start = self.data.len();
+            self.data.extend_from_slice(bytes);
+            bits.put(0, 1);
+            let block = Block::parse(&self.data, start, LEVEL, &mut self.chains);
+            if !block.best(bytes.len(), &mut bits)? {
+                bits.put(0, 2);
+                bits.stored(bytes);
+            }
+            let old = self.data.len().saturating_sub(WINDOW);
+            self.data.drain(..old);
+        }
+        // An empty block ends at a whole byte, whatever is ahead of it.
+        bits.put(0, 3);
+        bits.stored(&[]);
+        Ok(bits.bytes)
+    }
+}
+
+/// Each part comes back whole, wherever the bytes of the stream are cut, and what
+/// a part has in common with the ones before it costs next to nothing.
+#[test]
+fn parts_of_a_stream() {
+    let noise = |seed: u32, size: usize| -> Vec<u8> {
+        let mut state = seed;
+        let mut next = || {
+            state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+            (state >> 24) as u8
+        };
+        (0..size).map(|_| next()).collect()
+    };
+    let random = noise(1, 70000);
+    let words = |n: usize| (0..n).map(|i| (i * i % 97) as u8).collect::<Vec<_>>();
+    let parts = [
+        b"one".to_vec(),
+        Vec::new(),
+        random.clone(),
+        words(150000),
+        random[60000..].to_vec(),
+        vec![7; 300],
+    ];
+    let (mut packer, mut whole) = (Packer::new(), Unpacker::new());
+    let mut slow = Unpacker::new();
+    for part in &parts {
+        let packed = packer.pack(part).unwrap();
+        assert_eq!(&whole.unpack(&packed, &mut Work::default()).unwrap(), part);
+        let mut all = Vec::new();
+        for piece in packed.chunks(11) {
+            all.extend(slow.unpack(piece, &mut Work::default()).unwrap());
+        }
+        assert_eq!(&all, part);
+    }
+    let again = packer.pack(&vec![7; 30000]).unwrap();
+    assert!(again.len() < 200);
+    // A stream says no more than its part, and has a bound.
+    let mut work = Work::limited(1000);
+    assert!(whole.unpack(&again, &mut work).is_err());
+    assert!(Unpacker::new()
+        .unpack(&[0x79, 0x9c], &mut Work::default())
+        .is_err());
 }

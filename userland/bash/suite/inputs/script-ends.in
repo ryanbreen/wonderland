@@ -1,0 +1,3 @@
+printf 'a\0b\n' > f; bash f; echo $?; bash .; echo $?; bash nosuch; echo $?
+bash -c 'echo last\'; eval 'echo last\'; printf 'echo last\\' > f; bash f; . ./f; printf 'echo a \\' > f; bash f; printf 'echo "a\\' > f; bash f; printf '\\' > f; bash f; echo $?
+echo two\\; echo last\

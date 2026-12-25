@@ -6,10 +6,10 @@ use std::{
 
 pub type Bytes = Vec<u8>;
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Word(pub Vec<Part>);
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum Part {
     /// Text whose quoting is that of its surroundings.
     Lit(Bytes),
@@ -33,7 +33,7 @@ pub enum Part {
     Raw(Bytes),
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum Brace {
     List(Vec<Vec<Part>>),
     /// Numbers with at least so many digits.
@@ -50,7 +50,7 @@ pub enum Brace {
     },
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Param {
     pub name: Name,
     /// `${!name}`, where the value names another parameter.
@@ -58,7 +58,7 @@ pub struct Param {
     pub op: Op,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum Name {
     Var(Bytes),
     Positional(usize),
@@ -70,7 +70,7 @@ pub enum Name {
     Elements(Bytes, u8),
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum Op {
     Value,
     Length,
@@ -266,13 +266,13 @@ pub enum Condition {
     },
 }
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Simple {
     pub assignments: Vec<Assignment>,
     pub words: Vec<Argument>,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Assignment {
     pub name: Bytes,
     pub subscript: Option<Vec<Part>>,
@@ -281,7 +281,7 @@ pub struct Assignment {
     pub value: Assigned,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum Assigned {
     Word(Word),
     /// `(...)`, the elements of an array.
@@ -292,7 +292,7 @@ pub enum Assigned {
     },
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum Element {
     Word(Word),
     /// `[subscript]=value`.
@@ -303,11 +303,11 @@ pub enum Element {
     },
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum Argument {
     Word(Word),
     /// An assignment operand of `export` or `readonly`, which is one field.
-    Assignment(Assignment),
+    Assignment(Box<Assignment>),
 }
 
 #[derive(Debug)]

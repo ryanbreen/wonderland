@@ -15,10 +15,18 @@ pub fn is_pattern(name: &[u8]) -> bool {
     name.iter().any(|c| b"*?[".contains(c))
 }
 
-/// The file that a name leads to, also through a link.
-fn target(name: &OsStr) -> PathBuf {
-    let path = Path::new(name);
-    path.canonicalize().unwrap_or_else(|_| path.to_owned())
+/// The file that a name leads to, also through links, and if there is none yet.
+pub fn target(name: impl AsRef<Path>) -> PathBuf {
+    let mut path = name.as_ref().to_owned();
+    // As many links in a row as Linux follows, path_resolution(7).
+    for _ in 0..40 {
+        if let Ok(path) = path.canonicalize() {
+            return path;
+        }
+        let Ok(to) = path.read_link() else { break };
+        path = path.parent().unwrap_or(Path::new("")).join(to);
+    }
+    path
 }
 
 /// Put names on the list: the first behind the file at `index`, and each other one

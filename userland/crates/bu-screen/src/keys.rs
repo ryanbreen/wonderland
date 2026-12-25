@@ -162,6 +162,11 @@ impl Decoder {
             self.since.get_or_insert_with(Instant::now);
         }
     }
+    /// The same, but these come before the bytes that wait.
+    pub fn push_front(&mut self, bytes: &[u8]) {
+        let typed = std::mem::replace(&mut self.pending, bytes.to_vec());
+        self.push(&typed);
+    }
     /// Whether bytes wait for the rest of a key, which may not come. The text
     /// of a paste does not count.
     pub fn is_waiting(&self) -> bool {

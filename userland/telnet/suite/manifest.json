@@ -15,7 +15,7 @@
       "steps": [
         {
           "wait": "welcome",
-          "row": 4,
+          "row": 5,
           "any_col": true
         },
         {
@@ -23,7 +23,7 @@
         },
         {
           "wait": "telnet>",
-          "row": 6,
+          "row": 7,
           "any_col": true
         },
         {
@@ -35,7 +35,8 @@
       ],
       "env": {
         "LOOPBACK_PEER": "1"
-      }
+      },
+      "fixture": "no-echo-key"
     },
     {
       "id": "refused",
@@ -75,7 +76,7 @@
       "steps": [
         {
           "wait": "welcome",
-          "row": 4,
+          "row": 5,
           "any_col": true
         },
         {
@@ -87,7 +88,221 @@
       ],
       "env": {
         "LOOPBACK_PEER": "1"
+      },
+      "fixture": "no-echo-key"
+    },
+    {
+      "id": "options",
+      "argv": [
+        "-l",
+        "bob",
+        "--",
+        {
+          "hex": "3132372e302e302e31"
+        },
+        "-29488"
+      ],
+      "source": "gnu",
+      "steps": [
+        {
+          "wait": "ready",
+          "row": 10,
+          "any_col": true
+        },
+        {
+          "send": "one\r"
+        },
+        {
+          "exit": true
+        }
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "TERM": "vt100"
       }
+    },
+    {
+      "id": "prompt-connected",
+      "argv": [
+        {
+          "hex": "3132372e302e302e31"
+        },
+        "29360"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "steps": [
+        {
+          "wait": "welcome",
+          "row": 5,
+          "any_col": true
+        },
+        {
+          "send": "\u001d"
+        },
+        {
+          "wait": "telnet>",
+          "row": 7,
+          "any_col": true
+        },
+        {
+          "send": "open other\r"
+        },
+        {
+          "wait": "telnet>",
+          "row": 9,
+          "any_col": true
+        },
+        {
+          "send": "mode edit\r"
+        },
+        {
+          "wait": "telnet>",
+          "row": 12,
+          "any_col": true
+        },
+        {
+          "send": "quit\r"
+        },
+        {
+          "exit": true
+        }
+      ],
+      "fixture": "no-echo-key"
+    },
+    {
+      "id": "startup",
+      "argv": [
+        {
+          "hex": "3132372e302e302e31"
+        },
+        "29360"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "fixture": "startup",
+      "steps": [
+        {
+          "wait": "welcome",
+          "row": 17,
+          "any_col": true
+        },
+        {
+          "send": "\u0010"
+        },
+        {
+          "wait": "telnet>",
+          "row": 19,
+          "any_col": true
+        },
+        {
+          "send": "quit\r"
+        },
+        {
+          "exit": true
+        }
+      ]
+    },
+    {
+      "id": "prompt-words",
+      "argv": [],
+      "source": "gnu"
+    },
+    {
+      "id": "prompt-keys",
+      "argv": [],
+      "source": "gnu"
+    },
+    {
+      "id": "prompt-variables",
+      "argv": [],
+      "source": "gnu"
+    },
+    {
+      "id": "prompt-help",
+      "argv": [],
+      "source": "gnu"
+    },
+    {
+      "id": "prompt-options",
+      "argv": [
+        "-l",
+        "bob",
+        "-K",
+        "-a",
+        "-6",
+        "-E",
+        "-L",
+        "-b",
+        {
+          "hex": "3132372e302e302e31"
+        },
+        "-c",
+        "-d",
+        "-n",
+        "trace",
+        "-r",
+        "-e",
+        "^B",
+        "-X",
+        "NULL",
+        "-8",
+        "-4"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "option-unknown",
+      "argv": [
+        "-Z",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "option-words",
+      "argv": [
+        "a",
+        "b",
+        "c"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "option-port",
+      "argv": [
+        {
+          "hex": "3132372e302e302e31"
+        },
+        "65536"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "option-port-word",
+      "argv": [
+        {
+          "hex": "3132372e302e302e31"
+        },
+        "1x"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "option-service",
+      "argv": [
+        {
+          "hex": "3132372e302e302e31"
+        },
+        "no-such-service"
+      ],
+      "source": "gnu"
     }
   ]
 }

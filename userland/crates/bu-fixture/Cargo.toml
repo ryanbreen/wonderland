@@ -12,6 +12,7 @@ bu-http3 = { path = "../bu-http3", features = ["fixture"] }
 bu-mac = { path = "../bu-mac" }
 bu-ntlm = { path = "../bu-ntlm" }
 bu-quic = { path = "../bu-quic", features = ["fixture"] }
+bu-ssh = { path = "../bu-ssh", features = ["fixture"] }
 bu-sys = { path = "../bu-sys" }
 bu-tls = { path = "../bu-tls", features = ["fixture"] }
 

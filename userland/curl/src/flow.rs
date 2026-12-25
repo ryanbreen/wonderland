@@ -28,26 +28,31 @@ pub(crate) struct Flow {
     source: Arc<Source>,
     /// How many bytes -C leaves out.
     skip: u64,
+    /// Whether those count as they go out, and not as the source has them.
+    sent: bool,
     /// Whether each end of a line goes out as CR LF.
     text: bool,
 }
 struct Source {
     file: File,
-    /// Which file it is, and where it was when the transfer began. It can go
-    /// back there.
-    start: Option<(Place, u64)>,
+    /// Which file it is. A pipe is none, and cannot go back.
+    place: Option<Place>,
     state: Mutex<State>,
 }
 #[derive(Default)]
 struct State {
     /// When the transfer has to be over.
     end: Option<Instant>,
+    /// Where the file is when the first request begins, and goes back to. What
+    /// was read before, such as a password, belongs to someone else.
+    start: u64,
     /// What the file has from its start on, once an output takes its place.
     saved: Option<io::Cursor<Vec<u8>>>,
-    /// A request began, so the source may not be at its start.
+    /// Some of it was read, so the source is not at its start.
     touched: bool,
-    /// How many bytes were left out, as long as none came after them.
-    begun: Option<u64>,
+    /// How many bytes were left out, and whether they count as they go out, as
+    /// long as none came after them.
+    begun: Option<(u64, bool)>,
     /// How many bytes went out.
     at: u64,
     /// The end is reached.
@@ -68,11 +73,11 @@ pub(crate) fn save(file: &Metadata) -> io::Result<()> {
     let mut all = held(&FILES);
     all.retain(|own| own.strong_count() > 0);
     for own in all.iter().filter_map(Weak::upgrade) {
-        let start = own.start.filter(|(place, _)| *place == body::place(file));
         let mut state = held(&own.state);
-        let Some((_, start)) = start.filter(|_| state.saved.is_none()) else {
+        if own.place != Some(body::place(file)) || state.saved.is_some() {
             continue;
-        };
+        }
+        let start = state.start;
         let place = (&own.file).stream_position()?;
         let bytes = body::load(&own.file, start, file.len().saturating_sub(start))?;
         let mut saved = io::Cursor::new(bytes);
@@ -83,16 +88,16 @@ pub(crate) fn save(file: &Metadata) -> io::Result<()> {
 }
 
 impl Flow {
-    pub(crate) fn new(mut file: File) -> Self {
+    pub(crate) fn new(file: File) -> Self {
         // A pipe has no place, and that of a device means nothing.
         let meta = file.metadata().ok().filter(Metadata::is_file);
-        let start = meta.and_then(|meta| Some((body::place(&meta), file.stream_position().ok()?)));
         let source = Arc::new(Source {
-            file,
-            start,
+            place: meta.map(|meta| body::place(&meta)),
             state: Mutex::default(),
+            file,
         });
-        if start.is_some() {
+        held(&source.state).start = source.position();
+        if source.place.is_some() {
             let mut all = held(&FILES);
             all.retain(|own| own.strong_count() > 0);
             all.push(Arc::downgrade(&source));
@@ -100,6 +105,7 @@ impl Flow {
         Self {
             source,
             skip: 0,
+            sent: false,
             text: false,
         }
     }
@@ -108,6 +114,13 @@ impl Flow {
         Self {
             skip: self.skip + count,
             ..self.clone()
+        }
+    }
+    /// The same source behind these bytes, which a server has as they went out.
+    pub(crate) fn behind(&self, count: u64) -> Self {
+        Self {
+            sent: true,
+            ..self.after(count)
         }
     }
     /// The same source as text.
@@ -123,40 +136,45 @@ impl Flow {
     }
     /// Whether this file has the bytes, and each goes out from its own place.
     pub(crate) fn within(&self, file: &Metadata) -> bool {
-        let same = self.source.start == Some((body::place(file), 0));
-        same && self.skip == 0 && !self.text
+        let same = self.source.place == Some(body::place(file));
+        same && held(&self.source.state).start == 0 && self.skip == 0 && !self.text
     }
     /// Get ready for a request that begins with the first byte.
     pub(crate) fn begin(&self) -> Result<()> {
         let mut state = held(&self.source.state);
-        if state.whole.is_some() || state.begun == Some(self.skip) {
+        let start = (self.skip, self.sent && self.text);
+        if state.whole.is_some() || state.begun == Some(start) {
             return Ok(());
         }
         if state.touched {
-            let back = match (&mut state.saved, self.source.start) {
-                (Some(saved), _) => saved.rewind().is_ok(),
-                (None, Some((_, start))) => {
-                    (&self.source.file).seek(SeekFrom::Start(start)).is_ok()
-                }
-                (None, None) => false,
+            let first = SeekFrom::Start(state.start);
+            let back = match &mut state.saved {
+                Some(saved) => saved.rewind().is_ok(),
+                None if self.source.place.is_some() => (&self.source.file).seek(first).is_ok(),
+                None => false,
             };
             if !back {
                 trace::info(SPENT.1);
                 trace::info("rewind of client reader 'cr-in' failed: 65");
                 return Err(SPENT);
             }
+        } else if state.saved.is_none() {
+            state.start = self.source.position();
         }
         *state = State {
             end: state.end,
+            start: state.start,
             saved: state.saved.take(),
-            touched: true,
             ..State::default()
         };
         let mut room = vec![0; self.skip.min(MOST as u64) as usize];
         let mut left = self.skip;
         while left > 0 {
             let most = left.min(MOST as u64) as usize;
-            let got = self.source.take(&mut state, &mut room[..most]);
+            let got = match self.sent {
+                true => self.next(&mut state, &mut room[..most]),
+                false => self.source.take(&mut state, &mut room[..most]),
+            };
             match got.map_err(own)? {
                 0 => break,
                 got => left -= got as u64,
@@ -168,14 +186,14 @@ impl Flow {
             trace::info(&format!("Unable to resume from offset {}", self.skip));
             return Err(message(26, text));
         }
-        state.begun = Some(self.skip);
+        state.begun = Some(start);
         Ok(())
     }
     /// Whether some of it is gone, and it cannot start again.
     pub(crate) fn spent(&self) -> bool {
         let state = held(&self.source.state);
         let gone = state.touched && state.begun.is_none() && state.whole.is_none();
-        gone && self.source.start.is_none()
+        gone && self.source.place.is_none()
     }
     /// Whether a read finds something, or the end, without a wait.
     pub(crate) fn ready(&self) -> bool {
@@ -222,6 +240,9 @@ impl Flow {
             state.rest = lines(&room[..got], &mut state.last);
         }
         let count = state.rest.len().min(room.len());
+        if count > 0 {
+            state.begun = None;
+        }
         room[..count].copy_from_slice(&state.rest[..count]);
         state.rest.drain(..count);
         Ok(count)
@@ -250,9 +271,19 @@ impl Flow {
     }
 }
 impl Source {
+    /// Where a file is now.
+    fn position(&self) -> u64 {
+        let file = Some(&self.file).filter(|_| self.place.is_some());
+        file.map_or(0, |mut file| file.stream_position().unwrap_or(0))
+    }
     /// The next bytes as they are, and none only at the end. A source that fails
     /// has no end: what the server has by then is not all of it.
     fn take(&self, state: &mut State, room: &mut [u8]) -> io::Result<usize> {
+        let got = self.next(state, room)?;
+        state.touched |= got > 0;
+        Ok(got)
+    }
+    fn next(&self, state: &mut State, room: &mut [u8]) -> io::Result<usize> {
         if let Some(saved) = &mut state.saved {
             return saved.read(room);
         }
@@ -335,9 +366,9 @@ fn a_file_starts_again_and_a_pipe_does_not() {
     std::fs::write(&path, "head\na\r\nb\nc").unwrap();
     let mut file = File::open(&path).unwrap();
     std::fs::remove_file(&path).unwrap();
-    // Someone read the first line before.
+    // Someone reads the first line before a request does.
+    let flow = Flow::new(file.try_clone().unwrap());
     file.read_exact(&mut [0; 5]).unwrap();
-    let flow = Flow::new(file);
     for _ in 0..2 {
         flow.begin().unwrap();
         assert_eq!(read(&flow, 0), Ok(b"a\r\nb".to_vec()));
@@ -389,4 +420,38 @@ fn a_source_that_fails_has_no_end() {
     flow.limit(None);
     assert!(later.spent());
     assert_eq!(status(later.begin()), Err(65));
+
+    // A server has the first bytes as they went out, where a line can have one
+    // more, or end in the middle of its end.
+    let path = std::env::temp_dir().join(format!("curl-behind-{}", std::process::id()));
+    std::fs::write(&path, "a\nbc").unwrap();
+    let flow = Flow::new(File::open(&path).unwrap());
+    std::fs::remove_file(&path).unwrap();
+    for (count, want) in [(3, &b"bc"[..]), (2, b"\nbc"), (1, b"\r\nbc"), (5, b"")] {
+        for flow in [flow.text().behind(count), flow.behind(count).text()] {
+            for _ in 0..2 {
+                flow.begin().unwrap();
+                let (mut all, mut room) = (Vec::<u8>::new(), [0; 9]);
+                while let got @ 1.. = flow.read(all.len() as u64, &mut room).unwrap() {
+                    all.extend(&room[..got]);
+                }
+                assert_eq!(all, want, "{count}");
+            }
+        }
+    }
+    assert_eq!(status(flow.text().behind(6).begin()), Err(26));
+    assert_eq!(status(flow.behind(3).begin()), Ok(()));
+    assert_eq!(flow.behind(3).whole(), Ok(b"c".to_vec()));
+
+    // One from which nothing came is as good as new.
+    let (out, mut input) = io::pipe().unwrap();
+    let flow = Flow::new(std::os::fd::OwnedFd::from(out).into());
+    let later = flow.after(1);
+    flow.limit(Instant::now().checked_add(Duration::from_millis(50)));
+    assert_eq!(status(later.begin()), Err(28));
+    assert!(!later.spent());
+    flow.limit(None);
+    io::Write::write_all(&mut input, b"abc").unwrap();
+    drop(input);
+    assert_eq!(later.whole(), Ok(b"bc".to_vec()));
 }
