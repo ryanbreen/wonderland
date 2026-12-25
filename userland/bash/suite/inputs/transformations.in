@@ -4,4 +4,5 @@ echo "${a[@]@a}" ${1@a}; export n; echo ${n@a}; declare -l lo=ABC; declare -u up
 p='\[\e[1m\]b\[\e[0m\] \\'; echo "${p@P}"
 BASH_ARGV0=/bin/sh9; q='\s \#'; echo "${q@P}"
 echo "${q@P}"; echo "${q@P}"
+p=$'a \\\nb \\\\ $((1+1))'; echo "${p@P}"
 echo ${y@X}

@@ -1,0 +1,129 @@
+v=$(see as) bash see prog 4>&-
+  out:  err: as prog  four: as
+  out:  err: as ps4 prog trace  four: as ps4
+v=$(see as) bash see prog 2>&1
+  out: prog  err: as  four: as prog
+  out: prog  err: as ps4 trace  four: as ps4 prog
+v=$(see as) bash see prog 2>> file
+  out:  err: as  four: as prog  file: prog
+  out:  err: as ps4 trace  four: as ps4 prog  file: prog
+v=$(see as) bash see prog 2>> file > $(place) 4>&-
+  out:  err: as  four: as word  file: prog
+  out:  err: as ps4 trace  four: as word ps4  file: prog
+v=$(see as) bash see prog 2>> file < missing
+  out:  err: as  four: as
+  out:  err: as ps4 trace  four: as ps4
+v=$(see as) f 4>&-
+  out:  err: as body  four: as
+  out:  err: as ps4 body trace  four: as ps4
+v=$(see as) f 2>&1
+  out: body  err: as  four: as body
+  out: ps4 body trace  err: as ps4 trace  four: as ps4 body
+v=$(see as) f 2>> file
+  out:  err: as  four: as body  file: body
+  out:  err: as ps4 trace  four: as ps4 body  file: ps4 body trace
+v=$(see as) f 2>> file > $(place) 4>&-
+  out:  err: as  four: as word  file: body
+  out:  err: as ps4 trace  four: as word ps4  file: ps4 body trace
+v=$(see as) f 2>> file < missing
+  out:  err: as  four: as
+  out:  err: as ps4 trace  four: as ps4
+v=$(see as) : $(see arg) 4>&-
+  out:  err: as arg  four: as arg
+  out:  err: as arg ps4 trace  four: as arg ps4
+v=$(see as) : $(see arg) 2>&1
+  out:  err: as arg  four: as arg
+  out:  err: as arg ps4 trace  four: as arg ps4
+v=$(see as) : $(see arg) 2>> file
+  out:  err: as arg  four: as arg
+  out:  err: as arg ps4 trace  four: as arg ps4
+v=$(see as) : $(see arg) 2>> file > $(place) 4>&-
+  out:  err: as arg  four: as arg word
+  out:  err: as arg ps4 trace  four: as arg word ps4
+v=$(see as) : $(see arg) 2>> file < missing
+  out:  err: as arg  four: as arg
+  out:  err: as arg ps4 trace  four: as arg ps4
+v=$(see as) nosuch 4>&-
+  out:  err: as  four: as
+  out:  err: as ps4 trace  four: as ps4
+v=$(see as) nosuch 2>&1
+  out:  err: as  four: as
+  out:  err: as ps4 trace  four: as ps4
+v=$(see as) nosuch 2>> file
+  out:  err: as  four: as
+  out:  err: as ps4 trace  four: as ps4
+v=$(see as) nosuch 2>> file > $(place) 4>&-
+  out:  err: as  four: as word
+  out:  err: as ps4 trace  four: as word ps4
+v=$(see as) nosuch 2>> file < missing
+  out:  err: as  four: as
+  out:  err: as ps4 trace  four: as ps4
+v=$(see as) . ./dot 4>&-
+  out:  err: as dot  four: as
+  out:  err: as ps4 dot trace  four: as ps4
+v=$(see as) . ./dot 2>&1
+  out: as dot  err: as  four: as
+  out: as ps4 dot trace  err: as ps4 trace  four: as ps4
+v=$(see as) . ./dot 2>> file
+  out:  err: as  four: as  file: as dot
+  out:  err: as ps4 trace  four: as ps4  file: as ps4 dot trace
+v=$(see as) . ./dot 2>> file > $(place) 4>&-
+  out:  err: as  four: as word  file: as dot
+  out:  err: as ps4 trace  four: as word ps4  file: as ps4 dot trace
+v=$(see as) . ./dot 2>> file < missing
+  out:  err: as  four: as
+  out:  err: as ps4 trace  four: as ps4
+v=$(see as) exec bash see prog 4>&-
+  out:  err: as prog  four: as
+  out:  err: as ps4 prog trace  four: as ps4
+v=$(see as) exec bash see prog 2>&1
+  out: prog  err: as  four: as prog
+  out: prog  err: as ps4 trace  four: as ps4 prog
+v=$(see as) exec bash see prog 2>> file
+  out:  err: as  four: as prog  file: prog
+  out:  err: as ps4 trace  four: as ps4 prog  file: prog
+v=$(see as) exec bash see prog 2>> file > $(place) 4>&-
+  out:  err: as  four: as word  file: prog
+  out:  err: as ps4 trace  four: as word ps4  file: prog
+v=$(see as) exec bash see prog 2>> file < missing
+  out:  err: as  four: as
+  out:  err: as ps4 trace  four: as ps4
+g
+  out:  err: as two  four: as
+  out:  err: as ps4 two trace  four: as ps4
+g 2>> file
+  out:  err:  four: as  file: as two
+  out:  err: ps4 trace  four: as ps4  file: as ps4 two trace
+{ g; } 2>&1 4>&-
+  out: as two  err:  four:
+  out: as ps4 two trace  err: ps4 trace  four: ps4
+v=$(see as) f 2>&1 4>&- & wait
+  out: body  err: as  four: as
+  out: ps4 body trace  err: as ps4 trace  four: as ps4
+v=$(see as) bash see prog 2>&1 4>&- | cat >> file
+  out:  err: as  four: as  file: prog
+  out:  err: as ps4 trace  four: as ps4  file: prog
+v=$(see as) f 2>&1 4>&- | cat >> file
+  out:  err: as  four: as  file: body
+  out:  err: as ps4 trace  four: as ps4  file: ps4 body trace
+(v=$(see as) f 4>&-) 2>> file
+  out:  err:  four: as  file: as body
+  out:  err: ps4 trace  four: as ps4  file: as ps4 body trace
+v=$(see as) 4>&- 2>> file
+  out:  err: as  four: as
+  out:  err: as ps4 trace  four: as ps4
+v=$(v=$(see as) see prog 2>&1 4>&-)
+  out:  err: as  four: as
+  out:  err: as ps4 prog trace  four: as ps4
+v=${none?<name>} bash see prog 2>> file
+  out:  err: name  four:
+  out:  err: name  four:
+v=${none?<name>} f 2>> file
+  out:  err: name  four:
+  out:  err: name  four:
+trap "see exit" EXIT; v=$(see as) bash see prog 4>&-
+  out:  err: as prog exit  four: as exit
+  out:  err: as ps4 prog exit trace  four: as ps4 exit
+trap "see exit" EXIT; v=$(see as) exit 2>> file
+  out:  err: as  four: as exit  file: exit
+  out:  err: as ps4 trace  four: as ps4 exit  file: ps4 exit trace
