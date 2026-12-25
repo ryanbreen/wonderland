@@ -612,6 +612,9 @@ fn quoted(text: &[u8], quote: Option<u8>, first: bool, breaks: &[u8]) -> Bytes {
     if quote.is_none() && text.contains(&b'\n') {
         return [b"'", &quoted(text, Some(b'\''), first, breaks)[..], b"'"].concat();
     }
+    if quote.is_none() && !needs_quotes(text) {
+        return text.to_vec();
+    }
     let mut out = Vec::new();
     for (i, &b) in text.iter().enumerate() {
         match (quote, b) {
@@ -622,8 +625,8 @@ fn quoted(text: &[u8], quote: Option<u8>, first: bool, breaks: &[u8]) -> Bytes {
                 out.push(b);
             }
             _ => {
-                let special = b" \t\\\"'`$><=;|&({})[]*?!:@^".contains(&b)
-                    || breaks.contains(&b) && !b.is_ascii_alphanumeric() && b != b'/'
+                let special = b" \t\\\"'`$><;|&({})[]*?!^".contains(&b)
+                    || b":=@".contains(&b) && breaks.contains(&b)
                     || first && i == 0 && b"~#".contains(&b);
                 out.extend(special.then_some(b'\\'));
                 out.push(b);
@@ -679,8 +682,8 @@ impl Host for Words<'_> {
             let parts: Vec<_> = parts.map(|part| quoted(part, quote, false, b"")).collect();
             return parts.join(&[b"\"\\", &[event][..], b"\""].concat()[..]);
         }
-        let breaks = self.shell.value(b"COMP_WORDBREAKS").unwrap_or_default();
-        quoted(text, quote, starts, &breaks)
+        let breaks = self.shell.value(b"COMP_WORDBREAKS");
+        quoted(text, quote, starts, breaks.as_deref().unwrap_or(BREAKS))
     }
 
     fn needs_quotes(&mut self, name: &[u8]) -> bool {
@@ -933,8 +936,8 @@ impl Words<'_> {
     }
 
     fn escaped(&self, text: &[u8], starts: bool) -> Bytes {
-        let breaks = self.shell.value(b"COMP_WORDBREAKS").unwrap_or_default();
-        quoted(text, None, starts, &breaks)
+        let breaks = self.shell.value(b"COMP_WORDBREAKS");
+        quoted(text, None, starts, breaks.as_deref().unwrap_or(BREAKS))
     }
 
     /// Replace variables, commands, and arithmetic in a line. What a quote
@@ -946,7 +949,7 @@ impl Words<'_> {
         let mut double = false;
         while let Some(&b) = line.get(at) {
             let next = line.get(at + 1);
-            let starts = b == b'`' || b == b'$' && next.is_some_and(|b| *b != b'\'');
+            let starts = b == b'`' || b == b'$' && next.is_some_and(|b| !b"'\"".contains(b));
             let end = match b {
                 b'"' => {
                     double = !double;

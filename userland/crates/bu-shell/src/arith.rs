@@ -121,9 +121,14 @@ fn is_blank(b: u8) -> bool {
 
 impl<'a> Reader<'a> {
     fn fail<T>(&self, reason: &str) -> Result<T, Bytes> {
-        let mut message = self.text.to_vec();
+        self.fail_before(self.text.len(), reason)
+    }
+
+    /// The same, where the message shows the expression up to a place.
+    fn fail_before<T>(&self, end: usize, reason: &str) -> Result<T, Bytes> {
+        let mut message = self.text[..end].to_vec();
         message.extend(format!(": {reason} (error token is \"").as_bytes());
-        message.extend(&self.text[self.token.min(self.text.len())..]);
+        message.extend(&self.text[self.token.min(end)..end]);
         message.extend(b"\")");
         Err(message)
     }
@@ -285,6 +290,9 @@ impl<'a> Reader<'a> {
             "|" => a | b,
             _ => {
                 if b < 0 {
+                    if self.peek().is_some() {
+                        self.token = self.pos;
+                    }
                     return self.fail("exponent less than 0");
                 }
                 let (mut base, mut power, mut result) = (a, b, 1_i64);
@@ -480,15 +488,15 @@ impl<'a> Reader<'a> {
             },
         };
         if digits.contains(&b'#') {
-            return self.fail("invalid number");
+            return self.fail_before(self.pos, "invalid number");
         }
         if digits.is_empty() && text.ends_with(b"#") {
-            return self.fail("invalid integer constant");
+            return self.fail_before(self.pos, "invalid integer constant");
         }
         let mut value = 0_i64;
         for &b in digits {
             let Some(digit) = digit(b, radix) else {
-                return self.fail("value too great for base");
+                return self.fail_before(self.pos, "value too great for base");
             };
             value = value.wrapping_mul(radix).wrapping_add(digit);
         }
@@ -500,7 +508,7 @@ impl<'a> Reader<'a> {
         let base = std::str::from_utf8(text).ok().and_then(plain_number);
         match base.filter(|base| (2..=64).contains(base)) {
             Some(base) => Ok(base),
-            None => self.fail("invalid arithmetic base"),
+            None => self.fail_before(self.pos, "invalid arithmetic base"),
         }
     }
 }

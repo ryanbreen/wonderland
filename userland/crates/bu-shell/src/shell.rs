@@ -124,6 +124,9 @@ pub struct Call {
     pub line: usize,
 }
 
+/// A variable that an assignment before a command hides, and what it was.
+pub type Hidden = Option<(Bytes, Option<Variable>)>;
+
 /// What a function call puts back when it ends.
 #[derive(Default)]
 pub struct Frame {
@@ -384,7 +387,7 @@ pub struct Shell {
     pub frames: Vec<Frame>,
     /// What to put back after the commands that run with assignments of their
     /// own. `local` takes the entries whose names it makes local.
-    pub temporary: Vec<Option<(Bytes, Option<Variable>)>>,
+    pub temporary: Vec<Hidden>,
     /// Whether `set -e` is ignored, as in a condition.
     pub guarded: bool,
     /// Whether that was so when `eval` or `.` started. Then an error in its
@@ -404,6 +407,8 @@ pub struct Shell {
     pub restricted: bool,
     /// Whether a built-in runs, and not a command that it runs in turn.
     pub in_builtin: bool,
+    /// Whether the assignments that run are for a program alone.
+    pub for_program: bool,
     /// `-c`, for the `$-` flags and the trace depth.
     pub from_string: bool,
     /// Whether this is a subshell of more than one command, whose status
@@ -427,7 +432,32 @@ pub struct Shell {
     pub regex: Option<(Expression, bu_regex::Regex)>,
     /// The `OPTIND` that `getopts` left, and its place within a word.
     pub getopts: (Bytes, usize),
-    stack: (usize, usize),
+    stack: Stack,
+}
+
+/// How much of the stack the shell uses.
+struct Stack {
+    start: usize,
+    most: Cell<usize>,
+    /// The limits that programs get, while this shell has more.
+    given: Cell<Option<[Option<u64>; 2]>>,
+}
+
+/// The usual limit, which is also the most that is used of a larger one.
+const STACK: u64 = 8 << 20;
+/// What deep recursion gets. Linux keeps at least 128 MiB below the stack
+/// free for it.
+#[cfg(target_os = "linux")]
+const WIDE_STACK: u64 = 64 << 20;
+/// The room below the deepest function for the expressions in it.
+const CALL_ROOM: usize = 128 << 10;
+/// The room below everything else for the calls that it makes.
+const ROOM: usize = 1 << 20;
+
+/// How much of a stack with this limit the shell uses.
+fn stack_room(limit: Option<u64>) -> usize {
+    let stack = limit.map_or(STACK, |soft| soft.min(STACK)) as usize;
+    stack - (stack / 4).min(ROOM)
 }
 
 /// The address of a local variable, for the depth of the stack.
@@ -439,11 +469,7 @@ fn stack_address() -> usize {
 
 impl Shell {
     pub fn new(program: &'static Program, name: Bytes, parameters: Vec<Bytes>) -> Self {
-        // Leave room below the deepest level for the system calls it makes.
-        let stack = sys::limit(Limit::Stack)
-            .ok()
-            .and_then(|[soft, _]| soft)
-            .map_or(8 << 20, |soft| soft.min(8 << 20)) as usize;
+        let stack = sys::limit(Limit::Stack).ok().and_then(|[soft, _]| soft);
         let mut options = [false; OPTIONS.len()];
         options[Opt::HashAll as usize] = true;
         options[Opt::BraceExpand as usize] = program.bash;
@@ -476,6 +502,7 @@ impl Shell {
             restricted: false,
             guarded_start: false,
             in_builtin: false,
+            for_program: false,
             trap_answer: 0,
             interrupted: false,
             arguments: Vec::new(),
@@ -541,7 +568,11 @@ impl Shell {
             turns: 0,
             regex: None,
             getopts: (Vec::new(), 0),
-            stack: (stack_address(), stack - (stack / 4).min(1 << 20)),
+            stack: Stack {
+                start: stack_address(),
+                most: Cell::new(stack_room(stack)),
+                given: Cell::new(None),
+            },
         }
     }
 
@@ -723,6 +754,10 @@ impl Shell {
             }
         }
         self.set_startup_variables();
+        if self.bash {
+            let file = self.value(b"BASH_XTRACEFD");
+            self.move_trace(file.as_deref());
+        }
         if ["LOCPATH", "PATH_LOCALE"].map(std::env::var_os) != [None, None] {
             // They can be relative to this directory, which the shell can leave.
             let _ = (self.numbers(), self.times());
@@ -1110,15 +1145,19 @@ impl Shell {
         self.scripts.clear();
     }
 
+    /// Close the pipes to the coprocesses, which only the shell itself has.
+    pub fn leave_coprocesses(&mut self) {
+        let coprocesses = std::mem::take(&mut self.coprocesses);
+        for fd in coprocesses.iter().flat_map(|own| own.ends).flatten() {
+            sys::close(fd);
+        }
+    }
+
     /// Become the copy that runs a subshell. With `muted`, the keyboard does
     /// not reach it.
     pub fn enter_child(&mut self, muted: bool) {
         // A copy of a pipe's end would keep its reader waiting.
         self.close_own();
-        let coprocesses = std::mem::take(&mut self.coprocesses);
-        for fd in coprocesses.iter().flat_map(|own| own.ends).flatten() {
-            sys::close(fd);
-        }
         self.trace_scope = None;
         let kept = self.kept_traps(false);
         self.traps.enter_child(muted, &kept);
@@ -1299,6 +1338,7 @@ impl Host for Shell {
             literal: self.toggles.is(Toggle::NoExpandTranslation),
             lists: self.strings.is_some(),
             no_comments: self.bash && self.interactive && !self.option(Opt::Comments),
+            time_command: !self.lenient(),
             charset: self.charset(),
         }
     }
@@ -1368,7 +1408,78 @@ impl Host for Shell {
     }
 
     fn deep(&self) -> bool {
-        self.stack.0.abs_diff(stack_address()) > self.stack.1
+        self.lacks_stack(0)
+    }
+}
+
+impl Shell {
+    /// Whether one more function no longer fits on the stack.
+    pub fn is_too_deep(&self) -> bool {
+        self.lacks_stack(CALL_ROOM)
+    }
+
+    fn lacks_stack(&self, room: usize) -> bool {
+        let used = self.stack.start.abs_diff(stack_address()) + room;
+        used > self.stack.most.get() && !(self.widen_stack() && used <= self.stack.most.get())
+    }
+
+    /// Take a larger stack, which the kernel gives as it is used.
+    #[cfg(target_os = "linux")]
+    fn widen_stack(&self) -> bool {
+        let Ok(given @ [soft, hard]) = sys::limit(Limit::Stack) else {
+            return false;
+        };
+        let wide = hard.map_or(WIDE_STACK, |hard| hard.min(WIDE_STACK));
+        if self.stack.given.get().is_some() || soft.is_some_and(|soft| soft < STACK) {
+            return false;
+        }
+        let small = soft.is_some_and(|soft| soft < wide);
+        if small && sys::set_limit(Limit::Stack, [Some(wide), hard]).is_err() {
+            return false;
+        }
+        self.stack.given.set(Some(given));
+        self.stack.most.set(wide as usize - ROOM);
+        true
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn widen_stack(&self) -> bool {
+        false
+    }
+
+    /// A limit as the programs of the shell have it.
+    pub fn limit(&self, which: Limit) -> io::Result<[Option<u64>; 2]> {
+        match self.stack.given.get() {
+            Some(given) if matches!(which, Limit::Stack) => Ok(given),
+            _ => sys::limit(which),
+        }
+    }
+
+    pub fn set_limit(&self, which: Limit, next: [Option<u64>; 2]) -> io::Result<()> {
+        if !matches!(which, Limit::Stack) {
+            return sys::set_limit(which, next);
+        }
+        let [soft, hard] = next;
+        if self.stack.given.get().is_some() && soft.is_some() {
+            // The shell itself stays as deep as it is.
+            let own = [sys::limit(which)?[0], hard];
+            sys::set_limit(which, own)?;
+            self.stack.given.set(Some(next));
+            return Ok(());
+        }
+        sys::set_limit(which, next)?;
+        self.stack.most.set(stack_room(soft));
+        Ok(())
+    }
+
+    /// Go back to the limit of the stack that the shell was given, for a
+    /// program that takes its place.
+    pub fn restore_stack(&self) {
+        if let Some(given) = self.stack.given.take() {
+            // It was the limit before, so it can be again.
+            let _ = sys::set_limit(Limit::Stack, given);
+            self.stack.most.set(stack_room(given[0]));
+        }
     }
 }
 

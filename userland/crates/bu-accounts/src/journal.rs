@@ -26,14 +26,19 @@
 //! | `publishing` | The writer may have replaced a database. The file lists the saved files. | Put the originals back, verify them, and rename the file to `settled`. |
 //! | `settled` | A commit, a restore, or that check was verified. | Delete the copies, and this file last. |
 //!
+//! A home that moves is renamed before the first database changes. The file `moved`
+//! says so from before that rename, and every recovery but that of `settled` gives
+//! the home its old place again.
+//!
 //! A saved file gets its name when it is whole, so recovery has no use for a copy
 //! that is cut short. A directory that is not empty and has no state file, or
 //! that lacks any other file that its state implies, is a refusal.
-use crate::store::MAX_DATABASE;
+use crate::store::{MAX_DATABASE, flush, keep_old};
 use crate::{replace_set, Result};
 use std::ffi::OsString;
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
@@ -60,6 +65,8 @@ const PARTIAL: &str = "saving";
 /// A lock file that is being replaced, before its name.
 const STALE: &str = "stale-";
 const PID: &str = "pid";
+/// The old and the new place of a home, and which directory it is.
+const MOVED: &str = "moved";
 const EDITING: &str = "editing";
 const PENDING: &str = "publishing";
 const SETTLED: &str = "settled";
@@ -73,8 +80,12 @@ const TABLES: [(&str, u32); 6] = [
     ("subgid", 0o644),
 ];
 /// Not every system has these, and few sets change them. The journal has a copy
-/// of one only in a set that does.
-const RANGES: [&str; 2] = ["subuid", "subgid"];
+/// of one only in a set that does, and takes its lock only then.
+const RANGES: [(&str, &str); 2] = [("subuid", "subuid.lock"), ("subgid", "subgid.lock")];
+/// The lock of one of those.
+fn lock_of_range(name: &str) -> Option<&'static str> {
+    RANGES.iter().find(|range| range.0 == name).map(|range| range.1)
+}
 
 /// The private directory of this process.
 fn own(root: &Path) -> PathBuf {
@@ -109,7 +120,7 @@ fn list(dir: &Path, hook: Hook) -> Result<Vec<OsString>> {
 
 fn sync(path: &Path, hook: Hook) -> Result<()> {
     hook("sync")
-        .and_then(|()| File::open(path)?.sync_all())
+        .and_then(|()| flush(&File::open(path)?))
         .map_err(failure)
 }
 
@@ -156,7 +167,7 @@ fn survey(root: &Path, dir: &Path, hook: Hook) -> Result<Vec<Table>> {
     for (name, mode) in TABLES {
         let original = copy(&original(dir, name), hook)?;
         let replacement = copy(&replacement(dir, name), hook)?;
-        let apart = RANGES.contains(&name) && original.is_none() && replacement.is_none();
+        let apart = lock_of_range(name).is_some() && original.is_none() && replacement.is_none();
         tables.push(Table {
             name,
             mode,
@@ -213,7 +224,8 @@ impl From<String> for Unopened {
 }
 
 /// Create the private directory of this process, and take the four database
-/// locks. The caller holds .pwd.lock, and calls `reclaim` before it lets go.
+/// locks, without those of the subordinate IDs. The caller holds .pwd.lock, and
+/// calls `reclaim` before it lets go.
 pub fn open(root: &Path, hook: Hook) -> std::result::Result<PathBuf, Unopened> {
     let (etc, dir) = (root.join("etc"), own(root));
     fs::DirBuilder::new()
@@ -338,7 +350,7 @@ fn create(path: &Path, bytes: &[u8], hook: Hook) -> Result<()> {
         .open(path)
         .map_err(failure)?;
     f.write_all(bytes)
-        .and_then(|()| f.sync_all())
+        .and_then(|()| flush(&f))
         .map_err(failure)
 }
 
@@ -359,19 +371,41 @@ fn rename(from: &Path, to: &Path, hook: Hook) -> Result<()> {
 /// Save the databases and the new contents before the first rename of a set.
 /// The copies are on the disk before the new contents are, and those before
 /// `publishing`. That file and the directory are there before a database changes.
-pub fn begin(root: &Path, writes: &[(&str, u32, Vec<u8>, Vec<u8>)], hook: Hook) -> Result<()> {
+pub fn begin(
+    root: &Path,
+    writes: &[(&str, u32, Vec<u8>, Vec<u8>)],
+    hook: Hook,
+) -> std::result::Result<(), Unopened> {
     let dir = own(root);
+    for (_, lock) in RANGES.iter().filter(|range| writes.iter().any(|w| w.0 == range.0)) {
+        take(&dir, &root.join("etc"), lock)?;
+    }
+    save_set(root, &dir, writes, hook).map_err(Unopened::Failed)
+}
+
+fn save_set(
+    root: &Path,
+    dir: &Path,
+    writes: &[(&str, u32, Vec<u8>, Vec<u8>)],
+    hook: Hook,
+) -> Result<()> {
     let mut tables = Vec::new();
     for (name, mode) in TABLES {
-        let new = writes.iter().find(|w| w.0 == name).map(|w| w.2.clone());
+        let write = writes.iter().find(|w| w.0 == name);
+        let new = write.map(|w| w.2.clone());
         // Neither a commit nor a recovery would read it back.
         if new.as_ref().is_some_and(|new| new.len() as u64 > MAX_DATABASE) {
             return Err(format!("{name} would exceed 1 MiB"));
         }
-        if RANGES.contains(&name) && new.is_none() {
+        let range = lock_of_range(name).is_some();
+        if range && new.is_none() {
             continue;
         }
         let now = published(root, name, mode, hook)?;
+        // The new contents were made of these before their lock was taken.
+        if range && now.as_ref() != write.map(|w| &w.3) {
+            return Err(format!("{name} changed in the meantime"));
+        }
         if now.is_none() && (name != "gshadow" || new.is_some()) {
             return Err(format!("missing {name}"));
         }
@@ -385,19 +419,19 @@ pub fn begin(root: &Path, writes: &[(&str, u32, Vec<u8>, Vec<u8>)], hook: Hook) 
     }
     for t in &tables {
         if let Some(bytes) = &t.original {
-            save(&dir, &original(&dir, t.name), bytes, hook)?
+            save(dir, &original(dir, t.name), bytes, hook)?
         }
     }
-    sync(&dir, hook)?;
+    sync(dir, hook)?;
     for t in &tables {
         if let Some(bytes) = &t.replacement {
-            save(&dir, &replacement(&dir, t.name), bytes, hook)?
+            save(dir, &replacement(dir, t.name), bytes, hook)?
         }
     }
-    save(&dir, &dir.join(EDITING), &listing(&tables), hook)?;
-    sync(&dir, hook)?;
+    save(dir, &dir.join(EDITING), &listing(&tables), hook)?;
+    sync(dir, hook)?;
     rename(&dir.join(EDITING), &dir.join(PENDING), hook)?;
-    sync(&dir, hook)?;
+    sync(dir, hook)?;
     sync(&root.join("etc"), hook)
 }
 
@@ -413,6 +447,54 @@ pub fn commit(root: &Path, hook: Hook) -> Result<()> {
     settle(&dir, PENDING, hook)
 }
 
+/// After a commit, keep each database that the set replaced as `NAME-`. The copies
+/// have no other use then. The answer is what could not be kept, which does not
+/// undo the set.
+pub fn keep_originals(root: &Path) -> Vec<String> {
+    let dir = own(root);
+    let replaced = TABLES.iter().filter(|(name, _)| replacement(&dir, name).exists());
+    let kept = replaced.map(|(name, mode)| {
+        keep_old(&root.join("etc"), name, *mode, &original(&dir, name))
+            .map_err(|why| format!("the old {name} is not kept as {name}-: {why}"))
+    });
+    kept.filter_map(|kept| kept.err()).collect()
+}
+
+/// Before the home of an account moves, say where from and where to. Both are below
+/// `root`. Until a commit, the loss of the writer leads to the old place.
+pub fn moving(root: &Path, from: &Path, to: &Path) -> Result<()> {
+    let (dir, m) = (own(root), fs::symlink_metadata(from).map_err(failure)?);
+    let mut text = format!("{} {}", m.dev(), m.ino()).into_bytes();
+    for place in [from, to] {
+        let place = place.strip_prefix(root).map_err(|_| "a home outside of the root directory")?;
+        text.push(0);
+        text.extend(place.as_os_str().as_bytes());
+    }
+    save(&dir, &dir.join(MOVED), &text, &mut no_hook)?;
+    sync(&dir, &mut no_hook)
+}
+
+/// Give a home that a lost writer moved its old place again. One that somebody has
+/// put elsewhere since, or whose old place is taken, stays where it is.
+fn move_back(root: &Path, dir: &Path, hook: Hook) -> Result<()> {
+    let Some(text) = copy(&dir.join(MOVED), hook)? else {
+        return Ok(());
+    };
+    let mut fields = text.split(|b| *b == 0).map(<[u8]>::to_vec).map(OsString::from_vec);
+    let (Some(id), Some(from), Some(to)) = (fields.next(), fields.next(), fields.next()) else {
+        return Err("the account journal has a damaged place of a home".into());
+    };
+    let (from, to) = (root.join(from), root.join(to));
+    let same = |m: fs::Metadata| m.is_dir() && id == *format!("{} {}", m.dev(), m.ino()).as_str();
+    if lookup(&from, hook)?.is_none() && lookup(&to, hook)?.is_some_and(same) {
+        rename(&to, &from, hook)?;
+        for place in [&from, &to] {
+            sync(place.parent().unwrap_or(root), hook)?;
+        }
+    }
+    Ok(())
+}
+
 /// Only for a commit, a restore, or a check that was just verified. One rename
 /// decides it.
 fn settle(dir: &Path, state: &str, hook: Hook) -> Result<()> {
@@ -425,13 +507,20 @@ fn linked(path: &Path, marker: &fs::Metadata, hook: Hook) -> Result<bool> {
     Ok(found.is_some_and(|m| (m.dev(), m.ino()) == (marker.dev(), marker.ino())))
 }
 
-/// Whether the four lock files are still links to the PID file. If one is not,
-/// someone removed it, or another program has that lock and the staged files.
+/// Whether the four lock files are still links to the PID file, and also that of
+/// each other database that the journal has a copy of. If one is not, someone
+/// removed it, or another program has that lock and the staged files.
 fn holds_locks(root: &Path, dir: &Path, hook: Hook) -> Result<bool> {
     let Some(marker) = lookup(&dir.join(PID), hook)? else {
         return Ok(false);
     };
-    for name in LOCKS {
+    let mut locks = LOCKS.to_vec();
+    for (name, lock) in RANGES {
+        if lookup(&original(dir, name), hook)?.is_some() {
+            locks.push(lock);
+        }
+    }
+    for name in locks {
         if !linked(&root.join("etc").join(name), &marker, hook)? {
             return Ok(false);
         }
@@ -459,7 +548,7 @@ fn restore(root: &Path, dir: &Path, hook: Hook) -> Result<()> {
     if !holds_locks(root, dir, hook)? {
         return Err(UNLOCKED.into());
     }
-    scratch(root, hook)?;
+    scratch(root, dir, hook)?;
     replace_set(root, &writes, &mut || hook("publish").map_err(failure))?;
     for t in pending(root, dir, hook)? {
         if t.now != t.original {
@@ -471,6 +560,7 @@ fn restore(root: &Path, dir: &Path, hook: Hook) -> Result<()> {
         }
     }
     sync(&root.join("etc"), hook)?;
+    move_back(root, dir, hook)?;
     settle(dir, PENDING, hook)
 }
 
@@ -513,7 +603,8 @@ fn unused(root: &Path, dir: &Path, names: &[OsString], hook: Hook) -> Result<()>
         }
     }
     if locked {
-        scratch(root, hook)?;
+        scratch(root, dir, hook)?;
+        move_back(root, dir, hook)?;
     }
     settle(dir, EDITING, hook)
 }
@@ -523,7 +614,7 @@ fn discard(root: &Path, dir: &Path, hook: Hook) -> Result<()> {
     let etc = root.join("etc");
     sync(dir, hook)?;
     if let Some(marker) = lookup(&dir.join(PID), hook)? {
-        for name in LOCKS {
+        for name in LOCKS.into_iter().chain(RANGES.map(|range| range.1)) {
             let path = etc.join(name);
             if !give_back(dir, &path, &marker, hook)? && linked(&path, &marker, hook)? {
                 unlink(&path, hook)?
@@ -625,10 +716,18 @@ pub fn reclaim(root: &Path, hook: Hook) -> Result<()> {
     Ok(())
 }
 
-/// Under .pwd.lock, remove the staged files of a lost writer.
-fn scratch(root: &Path, hook: Hook) -> Result<()> {
+/// Under .pwd.lock and the four others, remove the staged files of a lost writer.
+/// Those of the subordinate IDs are another program's, unless it had their lock.
+fn scratch(root: &Path, dir: &Path, hook: Hook) -> Result<()> {
+    let etc = root.join("etc");
+    let marker = lookup(&dir.join(PID), hook)?;
     for (name, _) in TABLES {
-        unlink(&root.join("etc").join(format!("{name}+")), hook)?
+        if let (Some(lock), Some(marker)) = (lock_of_range(name), &marker) {
+            if !linked(&etc.join(lock), marker, hook)? {
+                continue;
+            }
+        }
+        unlink(&etc.join(format!("{name}+")), hook)?
     }
     Ok(())
 }

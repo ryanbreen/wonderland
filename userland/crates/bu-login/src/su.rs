@@ -229,6 +229,7 @@ impl Caller {
             shell_scripts: false,
             tape: None,
             ended: None,
+            root: None,
             directory: None,
             timeout: None,
             name: self.name,

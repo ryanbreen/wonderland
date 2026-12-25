@@ -81,8 +81,12 @@ class Tree:
             assert (self.etc / name).read_bytes() == data, (name, (self.etc / name).read_bytes())
             mode = (self.etc / name).stat().st_mode & 0o777
             assert mode == (0o600 if "shadow" in name else 0o644), (name, oct(mode))
-        # No lock, private directory, or staged file survives.
-        assert sorted(p.name for p in self.etc.iterdir()) == sorted([".pwd.lock", *want])
+        # No lock, private directory, or staged file survives. The old file does.
+        old = {name + "-": data for name, data in self.start.items() if want[name] != data}
+        for name, data in old.items():
+            assert (self.etc / name).read_bytes() == data, name
+        names = {p.name for p in self.etc.iterdir()}
+        assert names - {"gshadow-"} == {".pwd.lock", *want, *old} - {"gshadow-"}, names
 
 
 def published(temp):

@@ -6,11 +6,11 @@ useradd \- create an account, or show or change the defaults for new ones
 .br
 .B useradd \-D [\-b DIR] [\-e DATE] [\-f DAYS] [\-g GROUP] [\-s PATH]
 .SH DESCRIPTION
-The live database requires root. Database and configuration files are limited to 1 MiB each. An update takes .pwd.lock and the files passwd.lock, shadow.lock, group.lock, and gshadow.lock beside the databases. While another program, such as vipw(8), has one of them, useradd changes nothing and its exit status is 1, or 10 for a group file. A lock file that names a process that is gone is replaced, if the file system can exchange two names. The lock files of subuid and subgid are not used. The next update puts back a set of files, those two among them, that a killed one left in part.
+The live database requires root. Database and configuration files are limited to 1 MiB each. An update takes .pwd.lock and the files passwd.lock, shadow.lock, group.lock, and gshadow.lock beside the databases. While another program, such as vipw(8), has one of them, useradd changes nothing and its exit status is 1, or 10 for a group file. A lock file that names a process that is gone is replaced, if the file system can exchange two names. A change to /etc/subuid or /etc/subgid takes subuid.lock or subgid.lock too, and useradd changes nothing with status 16 or 18 while another program has it. The next update puts back a set of files, those two among them, that a killed one left in part. The old contents of a file that changes stay beside it with \- at the end of the name, as passwd(5) describes.
 Dates are UTC calendar dates (YYYY-MM-DD) or day counts since 1970. Use -1 to clear an interval or date.
 The files of a new home come from /etc/skel, and then from /usr/etc/skel those that /etc/skel does not have. A link is copied as a link, and one that leads into the skeleton leads to the same place in the home.
 .PP
-An ordinary account gets a range of subordinate user IDs and one of group IDs if /etc/subuid and /etc/subgid exist. It is the first free range of SUB_UID_COUNT or SUB_GID_COUNT IDs, 65536 unless login.defs(5) has another number, and a count of 0 gives none.
+An ordinary account gets a range of subordinate user IDs and one of group IDs if /etc/subuid and /etc/subgid exist. It is the first free range of SUB_UID_COUNT or SUB_GID_COUNT IDs, 65536 unless login.defs(5) has another number, and a count of 0 gives none. Without a free range, or with a wrong number in login.defs(5), there is no account, and the exit status is 16 for user IDs and 18 for group IDs.
 .TP
 .B \-m, \-\-create\-home
 Create the home, and fill it from the skeleton. Its mode is HOME_MODE of login.defs(5), or what UMASK there leaves, or 0700. Missing directories above it are created for root, with mode 0755.
@@ -85,7 +85,7 @@ Accept any name that a record can hold. The option warns that it is deprecated, 
 Refused, because there is no SELinux.
 .TP
 .B \-D, \-\-defaults
-Without other options, print the defaults for new accounts. With -b, -e, -f, -g, or -s, change those in /etc/default/useradd, whose comments and other lines stay.
+Without other options, print the defaults for new accounts. With -b, -e, -f, -g, or -s, change those in /etc/default/useradd, whose comments and other lines stay. The file as it was before stays beside it as /etc/default/useradd\-.
 .SH FILES
 .TP
 .I /etc/default/useradd

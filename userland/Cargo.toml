@@ -23,6 +23,14 @@ panic = "abort"
 overflow-checks = true
 incremental = false
 
+# The unit tests of the account commands make passwords at the usual cost, which
+# takes many seconds each without the optimizer.
+[profile.dev.package.bu-hash]
+opt-level = 3
+
+[profile.dev.package.bu-crypt]
+opt-level = 3
+
 [profile.release]
 panic = "abort"
 opt-level = "z"

@@ -281,6 +281,7 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
     shell.traps.enter(Session {
         interactive: shell.interactive,
         control: false,
+        own: shell.bash,
     });
     if monitor.unwrap_or(shell.interactive) {
         let on = shell.start_control();

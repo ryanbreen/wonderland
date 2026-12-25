@@ -1,0 +1,22 @@
+# What a program's redirection expands happens in the child, so the shell keeps its variables, its status, and $!.
+b() { bash -c "$1" 2>&1; echo "= $?"; }
+read -s x < /dev/null; echo $?; echo to itself 3<&3-; i=0; cat < /dev/null > out$((i++)); echo $i; (cat) <<< $((i++)); echo $i; { cat; } <<< $((i++)); echo $i
+cat < /dev/null > ${f:=out}; echo "${f-unset}"; : > ${f:=out}; echo "${f-unset}"
+b 'cat > ${nope:?missing}; echo went on $?'
+b '(:) > ${nope:?missing}; echo went on $?'
+b ': > ${nope:?missing}; echo went on $?'
+b 'set -u; cat > $nope; echo went on $?'
+b 'cat > $((1/0)); echo went on $?'
+sleep .01 & p=$!; same() { [[ $! == $p ]] && echo same || echo other; }
+cat < /dev/null > >(cat); same
+: > >(cat); same
+# wait has the substitutions too.
+echo z > >(sleep .2; cat); wait; echo waited
+# An assignment before a command that is to a name reference hides what this leads to, and neither changes.
+dest=report; declare -n to=dest
+to=records bash -c 'echo "[$to] [$dest]"' > "$dest"; cat report; [ -e records ]; echo "$? $dest ${!to}"
+f() { echo "[$to] [$dest]"; dest=other; }; to=records f > "$dest"; cat report; echo "$dest"
+a=(one two); declare -n to='a[1]'; to=x bash -c 'echo "[$to]"' > "${a[1]}"; cat two; echo "${a[@]}"
+declare -i n=1; n=2+3 bash -c 'echo $n'; echo $n; readonly dest; declare -n to=dest; to=x f; echo $?
+one=1; one=2 export one; one=3 readonly one; declare -p one
+echo x 1>&number; cat number; echo x 8>&+8; echo $?

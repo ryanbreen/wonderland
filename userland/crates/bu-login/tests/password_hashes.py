@@ -31,6 +31,9 @@ METHODS = [line.split()[0] for line in subprocess.run(
 def prepare():
     """Keep Debian's programs, and put ours where they were."""
     ORIGINAL.mkdir(exist_ok=True)
+    # Debian's su then answers a wrong password without its wait of two seconds.
+    asks = Path("/etc/pam.d/common-auth")
+    put(asks, asks.read_text().replace("pam_unix.so nullok\n", "pam_unix.so nullok nodelay\n"))
     for name in ("su", "passwd", "chpasswd"):
         kept = ORIGINAL / name
         if not kept.exists():
@@ -69,15 +72,23 @@ def field(name):
     return next(row[1] for row in rows if row[0] == name)
 
 
-def su(password, program="/bin/su", **kw):
+def su(password, program="/bin/su"):
     """Whether ub becomes ua."""
-    t = Terminal(program, "ua", "-c", "echo I am $(id -u)", uid=2002, **kw).password(password)
-    seen = t.end()
-    assert password == b"" or password not in seen, seen
-    entered = b"I am 2001" in seen
-    assert t.child.returncode == (0 if entered else 1), (t.child.returncode, seen)
-    assert entered or any(text in seen for text in (b"Authentication failure", FOREIGN, CLOSED)), seen
-    return entered
+    return su_each((password,), program)[0]
+
+
+def su_each(passwords, program="/bin/su"):
+    """Whether ub becomes ua with each of these, all asked at the same time."""
+    answers = []
+    for password, t in [(password, Terminal(program, "ua", "-c", "echo I am $(id -u)", uid=2002).password(password))
+                        for password in passwords]:
+        seen = t.end()
+        assert password == b"" or password not in seen, seen
+        entered = b"I am 2001" in seen
+        assert t.child.returncode == (0 if entered else 1), (t.child.returncode, seen)
+        assert entered or any(text in seen for text in (b"Authentication failure", FOREIGN, CLOSED)), seen
+        answers.append(entered)
+    return answers
 
 
 def login(password):
@@ -185,11 +196,10 @@ def test_every_method_as_debian():
         stored = made(method)
         shadow("ua", 1, stored)
         # Traditional DES drops what follows the eighth character.
-        for typed in (GOOD, b"First-secret", GOOD[:8], b""):
-            theirs = su(typed, ORIGINAL / "su")
-            right = typed == GOOD or (method, typed) == ("descrypt", GOOD[:8])
-            assert theirs == (right and method != "bsdicrypt"), (method, typed)
-            assert su(typed) == (right and checkable(stored)), (method, typed)
+        typed = (GOOD, b"First-secret", GOOD[:8], b"")
+        right = [password == GOOD or (method, password) == ("descrypt", GOOD[:8]) for password in typed]
+        assert su_each(typed, ORIGINAL / "su") == [r and method != "bsdicrypt" for r in right], method
+        assert su_each(typed) == [r and checkable(stored) for r in right], method
     assert GOOD.decode() not in log()
 
 
@@ -262,10 +272,9 @@ def test_fields_that_nothing_matches():
                whole.replace("$j9T$", "$!!!$"), whole.replace("$y$", "$zz$"), whole.replace("$y$", "$Y$"), "$"]
     for stored in ["", "!", "*", "!!", "!" + whole, "*" + whole, "x", "NP", "*0", bigcrypt()[:-1], *damaged]:
         shadow("ua", 1, stored)
-        for typed in (GOOD, b"", stored.encode()):
-            assert not su(typed), (stored, typed)
+        assert not any(su_each((GOOD, b"", stored.encode()))), stored
         why = "password-hash-not-supported" if stored in damaged else "password"
-        assert f"refused:{why} " in log().splitlines()[-1], (stored, log().splitlines()[-1])
+        assert all(f"refused:{why} " in row for row in log().splitlines()[-3:]), (stored, log().splitlines()[-3:])
         for name in ("login", "sudo", "passwd", "chsh", "vlock as ua", "newgrp"):
             if name == "newgrp" and stored not in damaged:
                 continue
@@ -418,16 +427,18 @@ def test_a_hostile_caller():
         ("LD_PRELOAD", "/tmp/evil/libcrypt.so.1"), ("LD_AUDIT", "/tmp/evil/libcrypt.so.1"))]
     for way in ways:
         start = (*enter, "env", *(f"{k}={v}" for k, v in way.items()))
+        asked = []
         for argv, uid, ask, answer in (
             (("/bin/su", "ua", "-c", "id -u"), 2002, b"Password: ", b"2001"),
             (("/usr/bin/sudo", "-k", "/usr/bin/id", "-u"), 2001, ASK, b"\n0\r"),
         ):
-            assert answer not in Terminal(*start, *argv, uid=uid).password(b"wrong", ask).end(1), (way, argv)
-            seen = Terminal(*start, *argv, uid=uid).password(GOOD, ask).end()
-            assert (answer in seen) == DYNAMIC, (way, argv, seen)
-            assert not mark.exists(), (way, argv)
-        seen = Terminal(*start, "/usr/bin/passwd", uid=2001).password(b"wrong").end(10)
-        assert not mark.exists() and b"New password" not in seen, way
+            asked += [(Terminal(*start, *argv, uid=uid).password(b"wrong", ask), 1, answer),
+                      (Terminal(*start, *argv, uid=uid).password(GOOD, ask), 0 if DYNAMIC else 1, answer)]
+        asked.append((Terminal(*start, "/usr/bin/passwd", uid=2001).password(b"wrong"), 10, b"New password"))
+        for t, status, answer in asked:
+            seen = t.end(status)
+            assert (answer in seen) == (status == 0), (way, t.child.args, seen)
+        assert not mark.exists(), way
     # Without more rights than its caller, a program loads no library if the
     # caller names a search path. It says that it cannot check the password.
     shadow("root", 1, made("yescrypt"))

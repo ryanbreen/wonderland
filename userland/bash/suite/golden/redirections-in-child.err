@@ -1,0 +1,3 @@
+{prog}: line 20: to: readonly variable
+main: line 18: dest: readonly variable
+{prog}: line 22: +8: ambiguous redirect

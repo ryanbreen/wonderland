@@ -149,6 +149,25 @@ impl List {
         first.is_some_and(|command| matches!(command.kind, Kind::Function { .. }))
     }
 
+    /// Whether bash lets the last command take the place of a process that it
+    /// started for the list. A command with redirections has its own process.
+    pub fn ends_in_program(&self) -> bool {
+        let Some(item) = self.0.last().filter(|item| !item.background) else {
+            return false;
+        };
+        let rest = item.and_or.rest.last();
+        let last = rest.map_or(&item.and_or.first, |(_, last)| last);
+        let [command] = &last.commands[..] else {
+            return false;
+        };
+        let Kind::Simple(simple) = &command.kind else {
+            return false;
+        };
+        let replaces = matches!(simple.words.first(),
+            Some(Argument::Word(word)) if matches!(&word.0[..], [Part::Lit(name)] if name == b"exec"));
+        !last.bang && (replaces || command.redirects.is_empty())
+    }
+
     /// The redirection of a list that is no more than `<file`.
     pub fn only_reads(&self) -> Option<&[Redirect]> {
         let [item] = &self.0[..] else { return None };
@@ -348,14 +367,6 @@ pub struct Redirect {
 }
 
 impl Redirect {
-    /// Whether the target is `<(...)` or `>(...)`.
-    pub fn is_process(&self) -> bool {
-        let (Target::Read(word) | Target::Write { word, .. }) = &self.target else {
-            return false;
-        };
-        self.variable.is_none() && matches!(word.0[..], [Part::Process { .. }])
-    }
-
     /// Whether expanding the target cannot fail or change the shell.
     pub fn is_plain(&self) -> bool {
         fn plain(parts: &[Part]) -> bool {

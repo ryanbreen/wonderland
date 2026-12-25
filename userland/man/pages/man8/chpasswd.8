@@ -12,10 +12,13 @@ Database files are limited to 1 MiB. Only a process without elevated IDs may sel
 Take stored password fields, and write them as they are. Any hash can be written, also one that login cannot check. See passwd(5). An empty field, which would let anyone in, is refused. passwd \-d makes one.
 .TP
 .B \-c, \-\-crypt\-method METHOD
-Use SHA512, the default and the only one, where Debian's default is yescrypt. Another method is an error, and the exit status is 2.
+Use METHOD, which is SHA512, SHA256, MD5, or DES. The default is SHA512, whatever ENCRYPT_METHOD in /etc/login.defs says, where Debian's default is yescrypt. MD5 and DES are weak, and DES uses only the first eight bytes of a password. YESCRYPT and NONE of the original, and every name that it does not know, are an error, and the exit status is 2. NONE would store the password itself.
+.TP
+.B \-m, \-\-md5
+The same as \-c MD5.
 .TP
 .B \-s, \-\-sha\-rounds N
-Set the SHA iteration count (default 500000). This needs \-c.
+Set the iteration count of SHA512 or SHA256. The default, also for 0, is 500000, where that of the original is 5000. A number below 1000 counts as 1000, and one above 999999999 as that. MD5 and DES ignore it. This needs \-c.
 .TP
 .B \-P, \-\-prefix DIR
 Read and update account files below DIR.
@@ -25,8 +28,6 @@ Show usage.
 .TP
 .B \-R, \-\-root DIR
 Use an offline account tree owned by the caller.
-.SH LIMITS
-\-m (\-\-md5) of the original is missing, and is refused as an unknown option.
 .SH HOSTS
 On macOS the accounts are not in /etc/passwd, so chpasswd refuses there with status 1,
 unless \-R or \-P names another tree.

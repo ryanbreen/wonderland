@@ -1,0 +1,20 @@
+# An interrupt that the last program of a substitution dies of ends the script, and bash itself ignores QUIT.
+export k='kill -INT $$'
+t() { x=$(bash -c "$1; echo went on \$?" 2>&1); echo "${x//$'\n'/;} $1"; }
+t 'x=$(bash -c "$k")'
+t 'x=$(bash -c "$k"; echo a)'
+t 'x=$(bash -c "$k" | cat)'
+t 'echo a$(bash -c "$k")b'
+t 'trap "echo int" INT; y=$(bash -c "$k"); echo in'
+t 'trap "" INT; y=$(bash -c "$k"); echo in'
+t 'x=$(bash -c "kill -TERM \$\$")'
+bash -c 'kill -QUIT $$; echo alive'
+bash -c '(kill -QUIT $BASHPID; echo alive); echo $?' 2>/dev/null
+bash -c 'trap "echo quit" QUIT; kill -QUIT $$; trap - QUIT; kill -QUIT $$; echo still'
+# A subshell has no such care, not even one that is the last command.
+q() { (bash "$1" "$2"; echo $?) 2>/dev/null; }
+q -c '(kill -QUIT $BASHPID; echo alive)'
+q -c 'true && ( (kill -QUIT $BASHPID; echo alive) )'
+q -c 'command_not_found_handle() { kill -QUIT $BASHPID; echo alive; }; no-such-command'
+q -c '(trap "" QUIT; kill -QUIT $BASHPID; echo alive)'
+echo 'kill -QUIT $BASHPID; echo alive' > c1; q -c ./c1

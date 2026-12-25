@@ -331,13 +331,24 @@ fn delete_user(
     }
     let home = db.users[i][5].clone();
     let none = Args(bu_opt::Parsed::default());
-    edit::user(db, "userdel", &none, root, user, live)?;
+    edit::user(db, "userdel", &none, root, user, live).map_err(|why| match why.kind {
+        // The reference runs userdel and relays its refusal and status.
+        Kind::InUse => {
+            let user = shown(user);
+            let text = format!(
+                "userdel: {why}\n\
+                 fatal: `/usr/sbin/userdel {user}' returned error code 8. Exiting."
+            );
+            Failure::whole(FAILED, text)
+        }
+        _ => why,
+    })?;
     if !a.has("remove-home") {
         return Ok(None);
     }
     let removal = edit::Removal::find("deluser", root, user, &home, uid)?;
-    if removal.shares_home(db, root)? {
-        return refuse(FAILED, "another user has a home in the same directory");
+    if let Some(why) = removal.shares_home(db, root)? {
+        return refuse(FAILED, format!("shared home: {why}"));
     }
     Ok(Some(removal))
 }

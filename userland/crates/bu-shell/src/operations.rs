@@ -112,7 +112,8 @@ pub fn replace(
                 let inside = text.get(done).is_some_and(|byte| byte & 0xc0 == 0x80);
                 done < mixed_end || mixed_end > 0 && inside
             };
-            while let Some((start, end)) = pattern.find(text, done, is_mixed(done)) {
+            let mut search = pattern.search(text);
+            while let Some((start, end)) = search.next(done, is_mixed(done)) {
                 out.extend(&text[done..start]);
                 write(&mut out, &text[start..end]);
                 done = end;

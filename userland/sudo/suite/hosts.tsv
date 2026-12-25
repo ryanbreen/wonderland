@@ -15,7 +15,7 @@ edit	unsupported	privileged
 refuses-askpass	run	unprivileged
 refuses-close-from	unsupported	privileged
 refuses-chdir	unsupported	privileged
-refuses-chroot	run	unprivileged
+refuses-chroot	unsupported	privileged
 refuses-timeout	unsupported	privileged
 invalid-timeout	run	unprivileged
 as-user	unsupported	privileged
