@@ -1,0 +1,37 @@
+db-shm:         SQLite Write-Ahead Log shared memory, counter 7, page size 4096, 11 frames, 12 pages, frame checksum 0x11121314, salt 0x4142434431323334, header checksum 0x51525354, read-mark[0] 0x9, read-mark[1] 0x1, read-mark[2] 0x2, read-mark[3] 0x3, read-mark[4] 0x4
+db-shm.be:      SQLite Write-Ahead Log shared memory, counter 7, page size 4096, 11 frames, 12 pages, frame checksum 0x11121314, salt 0x3132333441424344, header checksum 0x51525354, read-mark[1] 0xffffffff
+db-shm.back:    SQLite Write-Ahead Log shared memory, counter 7, page size 4096, 11 frames, 12 pages, frame checksum 0x11121314, salt 0x4142434431323334, header checksum 0x51525354, 3 backfilled (0 attempts), read-mark[1] 0xffffffff
+note.swp:       Vim swap file, version 8.2, pid 99, user root, host box, file ~root/x y, modified
+clean.swp:      Vim swap file, version 8.2, pid 99, user root, host box, file ~root/x y
+crypt:          Vim encrypted file data with blowfish2 cryptmethod
+t.frm:          MySQL table definition file Version 10, type INNODB, MySQL version 50651
+t.MYI:          MySQL MyISAM index file Version 1, 1 key parts, 0 unique key parts, 1 keys, 5 records, 2 deleted records
+t.MYD:          MySQL MyISAM compressed data file Version 1
+t.MAI:          MySQL Maria index file Version 1
+bin.000001:     MySQL replication log, server id 1 MySQL V5+, server version 8.0.30
+bin.old:        MySQL replication log, server id 7, MySQL V4.0.2-V4.1, server version 4.0.30-log
+book.mobi:      Mobipocket E-book "The Full Name", 12345 bytes uncompressed, codepage 65001
+locked.mobi:    Mobipocket E-book "The Full Name", 12345 bytes uncompressed, codepage 65001, encrypted (type 2)
+book.pdb:       AportisDoc/PalmDOC E-book "My_Book", 12345 bytes uncompressed
+plain.mobi:     Mobipocket E-book "The Full Name", uncompressed, codepage 65001
+jfs:            JFS2 filesystem image (label "disk"), 1000 blocks, blocksize 4096
+jfs.bare:       JFS2 filesystem image, 1000 blocks, blocksize 4096
+reiser35:       ReiserFS V3.5
+reiser36:       ReiserFS V3.6
+reiserj:        ReiserFS V3.6.19 block size 4096 num blocks 1000 r5 hash
+ufs1:           Unix Fast File system [v1] (little-endian), last mounted on /mnt, last written at Tue Nov 14 22:13:20 2023, clean flag 1, number of blocks 10036, number of data blocks 10040, number of cylinder groups 10044, block size 10048, fragment size 10052, minimum percentage of free blocks 10060, rotational delay 10064ms, disk rotational speed 10068rps, TIME optimization
+ufs2:           Unix Fast File system [v2] (big-endian) last mounted on /mnt, volume name vol, last written at Tue Nov 14 22:13:21 2023, clean flag 1, readonly flag 0, number of blocks 47588237650764, number of data blocks 47622597389140, number of cylinder groups 10044, block size 10048, fragment size 10052, average file size 11196, average number of files in dir 11200, pending blocks to free 47691316865892, pending inodes to free 11112, system-wide uuid 29d8000029dc, minimum percentage of free blocks 10060, TIME optimization
+a.sit:          StuffIt Archive (data) : T!
+b.sit:          StuffIt Archive
+c.sitx:         StuffIt Archive
+ebcdic:         EBCDIC text, with NEL line terminators
+ebcdic.c:       C source, EBCDIC text, with NEL line terminators
+ebcdic.accents: International EBCDIC text, with NEL line terminators
+blanks.html:    HTML document, ASCII text
+lines.html:     HTML document, ASCII text
+blanks.xhtml:   XHTML document text (version 1.0), ASCII text
+type.svg:       SVG XML document
+signed.apk:     Android package (APK), with MANIFEST.MF and classes.dex
+table.apk:      Android package (APK), with MANIFEST.MF and resources.arsc
+zip.jar:        Java archive data (JAR)
+wide.docx:      Microsoft Word 2007+

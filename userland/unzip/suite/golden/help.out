@@ -19,6 +19,7 @@ ARCHIVE gets .zip added if there is no such file, and can be a pattern too.
   -D  no times for directories           -DD  nor for files
   -U  escape Unicode names               -UU  ignore them
   -V  keep version numbers such as ;1    -^  keep control characters in names
+  -M  show a screenful at a time
 
 A dash in front of a letter turns the option off, as in -q-q. The variable
 UNZIP, or else UNZIPOPT, can hold options that go first.

@@ -360,6 +360,16 @@ fn markup(text: &[u8]) -> Option<Kind> {
     if text.starts_with(b"<svg") {
         return Some(svg());
     }
+    let drawing = || {
+        let answer = kind("SVG XML document", "image/svg+xml");
+        answer.extensions("svg").end(Bare)
+    };
+    if doctype(text)
+        .flatten()
+        .is_some_and(|name| starts(name, "svg"))
+    {
+        return Some(drawing());
+    }
     if !starts(text, "<?xml") {
         return None;
     }
@@ -373,7 +383,11 @@ fn markup(text: &[u8]) -> Option<Kind> {
             Some(at) => rest = &rest[at..],
             None => break b"",
         }
-        if rest.starts_with(b"<!DOCTYPE") {
+        if let Some(Some(name)) = doctype(rest) {
+            if starts(name, "svg") {
+                return Some(drawing());
+            }
+            public |= starts(name, "html");
             let end = rest.iter().position(|&b| b == b'>').unwrap_or(rest.len());
             public |= has(&rest[..end], "DTD XHTML");
         }
@@ -395,7 +409,7 @@ fn markup(text: &[u8]) -> Option<Kind> {
     Some(match element {
         b"svg" if !prefixed => svg(),
         b"urlset" if !prefixed => kind("XML Sitemap document", "application/xml-sitemap"),
-        b"html" if public || has(tag, "xmlns=") => {
+        _ if public || element == b"html" && has(tag, "xmlns=") => {
             let mut out = b"XHTML document text".to_vec();
             if let Some(version) = version {
                 out.extend(b" (version ");
@@ -809,8 +823,10 @@ fn program(text: &[u8]) -> Vec<Kind> {
     known[DECLARATIONS] &= !known[C];
     // A page comes before the languages in it. If only a tag is first, and not the
     // page itself, it can be a template around one of the clearest ones.
+    let start = opening(text);
+    known[HTML] |= start == Some(true);
     let page = known[HTML]
-        && match opening(text) {
+        && match start {
             Some(true) => true,
             Some(false) => !known[GETTEXT] && !known[PERL] && !lines(text).any(module),
             None => false,
@@ -858,6 +874,20 @@ fn bibtex(line: &[u8]) -> bool {
     .any(|word| starts(line, word))
 }
 
+/// What follows the words that name a document type, if blanks set it apart.
+fn doctype(text: &[u8]) -> Option<Option<&[u8]>> {
+    const WORDS: &str = "<!doctype";
+    let rest = starts(text, WORDS).then(|| &text[WORDS.len()..])?;
+    let blank = rest.first().is_some_and(u8::is_ascii_whitespace);
+    Some(blank.then(|| rest.trim_ascii_start()))
+}
+/// Whether these words say that a page follows.
+fn page_type(text: &[u8]) -> bool {
+    doctype(text)
+        .flatten()
+        .is_some_and(|name| starts(name, "html"))
+}
+
 /// Whether a page starts here, after blanks and comments, or at least a tag.
 fn opening(text: &[u8]) -> Option<bool> {
     let mut rest = text.trim_ascii_start();
@@ -865,7 +895,7 @@ fn opening(text: &[u8]) -> Option<bool> {
         let end = comment.windows(3).position(|part| part == b"-->")?;
         rest = comment[end + 3..].trim_ascii_start();
     }
-    let page = starts(rest, "<!doctype html") || starts(rest, "<html");
+    let page = page_type(rest) || starts(rest, "<html");
     let tag = rest.first() == Some(&b'<') && rest.get(1).is_some_and(u8::is_ascii_alphabetic);
     (page || tag).then_some(page)
 }
@@ -968,11 +998,11 @@ fn language(line: &[u8], at: usize, number: usize, known: &mut [bool]) {
                 let next = rest.get(tag.len());
                 starts(rest, tag)
                     && (*tag == "<a href=" || matches!(next, None | Some(b' ' | b'\t' | b'>')))
-            }) || starts(rest, "<!doctype html")
+            }) || page_type(rest)
         };
         if parts.any(|i| tag(&line[i..])) {
             say("HTML document");
-        } else if has(line, "<!--") || (0..line.len()).any(|i| starts(&line[i..], "<!doctype ")) {
+        } else if has(line, "<!--") || (0..line.len()).any(|i| doctype(&line[i..]).is_some()) {
             say("exported SGML document");
         }
     }

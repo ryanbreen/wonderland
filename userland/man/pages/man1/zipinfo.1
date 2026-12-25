@@ -3,14 +3,14 @@
 zipinfo \- list names and attributes in a ZIP archive
 .SH SYNOPSIS
 .B zipinfo
-.RB [ \-12smlhtzCTUW ]
+.RB [ \-12smlvhtzCMTUW ]
 .I archive
 .RI [ pattern ...]
 .RB [ \-x
 .IR pattern ...]
 .br
 .B unzip \-Z
-.RB [ \-12smlhtzCTUW ]
+.RB [ \-12smlvhtzCMTUW ]
 .I archive
 .RI [ pattern ...]
 .SH DESCRIPTION
@@ -56,6 +56,11 @@ Add how much smaller the data are, in percent.
 .B \-l
 Add the compressed size.
 .TP
+.B \-v
+Describe the end of the archive, and every field and extra field of each member, one on a line. For an extra
+field of a kind that it does not know, zipinfo shows the first bytes. A pattern chooses the members, and leaves
+the end of the archive in.
+.TP
 .B \-h
 Show the archive's name, size, and number of members. Alone, it leaves out the members.
 .TP
@@ -64,6 +69,10 @@ Show how many members there are, their sizes, and the ratio. Alone, it leaves ou
 .TP
 .B \-z
 Include the archive's comment.
+.TP
+.B \-M
+Show a screenful at a time, if standard output is a terminal. At the prompt, Enter shows one more line, Space
+another screenful, and q ends zipinfo. If nobody can answer, the rest comes at once.
 .TP
 .B \-T
 Write dates as digits that can be sorted, with seconds.
@@ -90,16 +99,20 @@ Options that go before the ones on the command line. The second counts if the fi
 empty. Quotes hold words together.
 .SH LIMITS
 The options
-.BR \-v ,
-which describes every field of an archive, and
-.BR \-M ,
-which shows a page at a time, are refused. So are
 .B \-O
 and
 .BR \-I ,
-which name a character set in some versions of zipinfo. Debian's does not have them. Names are shown as
+which name a character set in some versions of zipinfo, are refused. Debian's does not have them. Names are
+shown as
 .BR unzip (1)
-makes them. The permissions of members from Theos look like those of Unix.
+makes them. The permissions of members from Theos look like those of Unix, and with
+.B \-v
+they are hexadecimal digits.
+.PP
+With
+.BR \-v ,
+the extra fields of VMS, of AOS/VS, and of Fred Kantor's MD5 sums are shown as bytes. A system without a name is
+unknown, with its number, where the original writes (null).
 .PP
 Of an archive in several parts, only the last one is looked at. It has the whole directory, unless that starts
 in another part.
