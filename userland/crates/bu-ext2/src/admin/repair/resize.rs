@@ -195,26 +195,20 @@ pub(super) fn run(args: &[OsString], out: &mut impl Write) -> Result<()> {
         about("The filesystem on ", path, &after)
     };
     if let Some((at, dir)) = mounted {
+        if flag(&p, "z") {
+            return no("An undo file cannot hold what the kernel changes".into());
+        }
         grow_mounted(&disk, asked, (path, &at, dir), out)?;
         return out.write_all(&done(asked));
     }
-    if let Some(log) = value(&p, "z").filter(|_| asked > disk.blocks) {
-        undo::announce(log, path, out).map_err(|e| {
-            let why = bu_diag::file_error(&e);
-            refused(about(
-                &format!("resize2fs: {why} while opening "),
-                log,
-                "\n",
-            ))
-        })?;
-    }
+    let mut log = match value(&p, "z") {
+        Some(log) => Some(Undo::begin("resize2fs", log, path, out)?),
+        None => None,
+    };
     let trusted = checked && long(&disk.sb, 232) == 0 && disk.restrict() & ORPHANS == 0;
-    let size_to = |f: &mut File, blocks: usize, shown: usize, out: &mut dyn Write| {
+    let mut size_to = |f: &mut File, blocks: usize, shown: usize, out: &mut dyn Write| {
         let after = format!(" to {shown} ({k}k) blocks.\n");
         let title = about("Resizing the filesystem on ", path, &after);
-        let mut save = |f: &mut File, size, changes: &undo::Changes, after: &[u8]| {
-            value(&p, "z").map_or(Ok(()), |log| undo::save(log, f, size, changes, after))
-        };
         let order = Order {
             blocks,
             trusted,
@@ -222,7 +216,7 @@ pub(super) fn run(args: &[OsString], out: &mut impl Write) -> Result<()> {
             time,
             bars: flag(&p, "p"),
             title: if shown > 0 { &title } else { b"" },
-            log: flag(&p, "z").then_some(&mut save),
+            log: log.as_mut(),
         };
         resize(f, order, out)
     };
@@ -235,12 +229,16 @@ pub(super) fn run(args: &[OsString], out: &mut impl Write) -> Result<()> {
         step *= 2;
         result = size_to(&mut f, asked, asked, out);
     }
-    if let Some(first) = unmoved(&disk).filter(|&first| first < asked && !flag(&p, "z")) {
+    if let Some(first) = unmoved(&disk).filter(|&first| first < asked) {
         if result.as_ref().is_err_and(full) {
             // A full volume gets room for what must move first.
             result =
                 size_to(&mut f, first, asked, out).and_then(|()| size_to(&mut f, asked, 0, out));
         }
+    }
+    if let Some(log) = log {
+        let kept = log.finish(&mut f);
+        result = result.and(kept);
     }
     match result {
         Err(e) if flag(&p, "M") && full(&e) => already(&mut f),

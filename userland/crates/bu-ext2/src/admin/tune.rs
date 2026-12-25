@@ -15,7 +15,7 @@ pub(super) const USAGE: &str =
 	[-T last_check_time] [-u user] [-U UUID] device
 ";
 /// Options of the original that this one lacks: flags, and those with a value.
-pub(super) const ABSENT: [&str; 2] = ["fj", "IJOQz"];
+pub(super) const ABSENT: [&str; 2] = ["fj", "IJOQ"];
 const EXTENDED: &str = "
 Bad options specified.
 
@@ -571,7 +571,12 @@ impl Disk {
     /// Write the superblock to each of its copies, and then to its own place.
     /// All copies are read before the first is written, so that a disk with one
     /// that is not a copy stays as it was.
-    pub(super) fn commit(&mut self, f: &mut File, old: &[u8]) -> Result<()> {
+    pub(super) fn commit(
+        &mut self,
+        f: &mut File,
+        old: &[u8],
+        log: Option<&mut Undo>,
+    ) -> Result<()> {
         let sums = self.has_sums();
         let mut copies = Vec::new();
         for g in (1..self.count).filter(|&g| self.backup(g)) {
@@ -600,6 +605,14 @@ impl Disk {
                 put32(&mut copy, 1020, sum);
             }
             copies.push((at, copy));
+        }
+        if let Some(log) = log {
+            let places = copies.iter().map(|(at, _)| at / self.size);
+            log.keep(
+                f,
+                self.size,
+                places.chain([1024 / self.size]).map(|n| n..n + 1),
+            )?;
         }
         for (at, copy) in copies {
             write(f, at, &copy)?;
@@ -657,7 +670,7 @@ fn copies_past_group_65535_are_written() {
         write(&mut f, place + 90, &(named as u16).to_le_bytes()).unwrap();
         let before = disk.sb.clone();
         disk.sb[120] += 1;
-        assert_eq!(disk.commit(&mut f, &before).is_ok(), good, "{named}");
+        assert_eq!(disk.commit(&mut f, &before, None).is_ok(), good, "{named}");
         let copy = read(&mut f, place, 1024).unwrap();
         assert_eq!(word(&copy, 90), if good { 65535 } else { named });
         assert_eq!(copy[120] == disk.sb[120], good);

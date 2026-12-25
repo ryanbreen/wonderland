@@ -1,0 +1,49 @@
+tune2fs 1.47.2 (1-Jan-2025)
+Overwriting existing filesystem; this can be undone using the command:
+    e2undo log disk
+
+Filesystem volume name:   NEW
+Last mounted on:          <not available>
+Filesystem UUID:          12345678-1234-1234-1234-123456789001
+Filesystem magic number:  0xEF53
+Filesystem revision #:    1 (dynamic)
+Filesystem features:      ext_attr dir_index filetype extent 64bit flex_bg metadata_csum_seed sparse_super large_file huge_file dir_nlink extra_isize metadata_csum
+Filesystem flags:         unsigned_directory_hash 
+Default mount options:    user_xattr acl
+Filesystem state:         clean
+Errors behavior:          Continue
+Filesystem OS type:       Linux
+Inode count:              16
+Block count:              60
+Reserved block count:     3
+Overhead clusters:        9
+Free blocks:              38
+Free inodes:              5
+First block:              1
+Block size:               1024
+Fragment size:            1024
+Group descriptor size:    64
+Blocks per group:         8192
+Fragments per group:      8192
+Inodes per group:         16
+Inode blocks per group:   4
+Flex block group size:    16
+Filesystem created:       Tue Nov 14 22:13:20 2023
+Last mount time:          n/a
+Last write time:          Tue Nov 14 22:13:20 2023
+Mount count:              0
+Maximum mount count:      -1
+Last checked:             Tue Nov 14 22:13:20 2023
+Check interval:           0 (<none>)
+Lifetime writes:          18 kB
+Reserved blocks uid:      0 (user root)
+Reserved blocks gid:      0 (group root)
+First inode:              11
+Inode size:               256
+Required extra isize:     32
+Desired extra isize:      32
+Default directory hash:   half_md4
+Directory Hash Seed:      22345678-1234-1234-1234-123456789001
+Checksum type:            crc32c
+Checksum:                 0x703c48c6
+Checksum seed:            0x235ad1fe
