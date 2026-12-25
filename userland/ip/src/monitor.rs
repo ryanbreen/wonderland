@@ -23,7 +23,7 @@ const OBJECTS: [(&str, &[u32]); 13] = [
     ("link", &[LINKS]),
     ("address", &[5, 9]),
     ("acaddress", &[39]),
-    ("route", &[7, 11]),
+    ("route", &[7, 11, 27]),
     ("rule", &[8, 19]),
     ("maddress", &[37, 38]),
     ("mroute", &[6, 10]),
@@ -46,7 +46,7 @@ fn family_of(group: u32) -> u8 {
     match group {
         5 | 6 | 7 | 8 | 24 | 37 => INET,
         9 | 10 | 11 | 18 | 19 | 25 | 38 | 39 => INET6,
-        29 => netconf::MPLS,
+        27 | 29 => MPLS,
         _ => 0,
     }
 }
@@ -60,6 +60,10 @@ const HELP: &str = "Usage: ip monitor [all | OBJECT]... [label] [dev NAME] [file
 /// What is shown of the messages that arrive.
 struct Watch {
     label: bool,
+    /// Whether to listen to every namespace, and to say which each row is of.
+    everywhere: bool,
+    /// The number of the namespace of these messages, or None for this one.
+    namespace: Option<u32>,
     /// Whether to show links, and not only follow their names.
     links: bool,
     device: Option<u32>,
@@ -69,7 +73,7 @@ struct Watch {
 impl Ip<'_> {
     pub fn monitor(&mut self, mut words: Words) -> Result<()> {
         let mut groups: Vec<u32> = vec![];
-        let mut label = false;
+        let (mut label, mut everywhere) = (false, false);
         let (mut device, mut file) = (None, None);
         while let Some(key) = words.next() {
             let is = |full: &str| !key.is_empty() && full.as_bytes().starts_with(key);
@@ -89,7 +93,7 @@ impl Ip<'_> {
             } else if is("help") {
                 return Err(refuse(HELP, 255));
             } else if is("all-nsid") {
-                return Err(say(&[b"ip: monitor \"", key, b"\" is not supported"], 1));
+                everywhere = true
             } else {
                 return Err(say(
                     &[
@@ -104,8 +108,10 @@ impl Ip<'_> {
         // A watch prints rows as they come, which are no JSON document.
         self.opt.json = false;
         self.out.json = false;
-        let watch = Watch {
+        let mut watch = Watch {
             label,
+            everywhere,
+            namespace: None,
             links: file.is_some() || groups.is_empty() || groups.contains(&LINKS),
             device,
             zone: self.opt.time.map(|_| self.zone()),
@@ -141,6 +147,9 @@ impl Ip<'_> {
             }
             other => other?,
         };
+        if everywhere {
+            events.everywhere()?
+        }
         self.learn()?;
         loop {
             let list = match events.next() {
@@ -155,6 +164,7 @@ impl Ip<'_> {
                 }
                 Err(e) => return Err(e),
             };
+            watch.namespace = events.namespace();
             for m in &list {
                 self.event(m, &watch)?
             }
@@ -168,7 +178,7 @@ impl Ip<'_> {
         let name = std::env::var("TZ").ok();
         Zone::load(name.as_deref()).unwrap_or_else(|_| Zone::utc())
     }
-    /// What precedes a row: the time, and the object's name.
+    /// What precedes a row: the time, the namespace, and the object's name.
     fn lead(&self, watch: &Watch, name: &str) -> Result<Vec<u8>> {
         let mut lead = vec![];
         if let (Some(zone), Some(short)) = (&watch.zone, self.opt.time) {
@@ -183,6 +193,11 @@ impl Ip<'_> {
                 let text = stamp(zone, seconds, "%a %b %e %H:%M:%S %Y")?;
                 writeln!(lead, "Timestamp: {text} {micros} usec")?
             }
+        }
+        match watch.namespace {
+            _ if !watch.everywhere => (),
+            None => lead.extend(b"[nsid current]"),
+            Some(n) => write!(lead, "[nsid {n}]")?,
         }
         if watch.label {
             write!(lead, "[{name}]")?
@@ -231,10 +246,16 @@ impl Ip<'_> {
         {
             return Ok(());
         }
-        if row.0 == "LINK" && family == 0 && m.kind == link::NEW {
+        // Rows name a device as this namespace does, whichever they are of.
+        let own = row.0 == "LINK" && family == 0 && watch.namespace.is_none();
+        if own && m.kind == link::NEW {
             self.remember(m)?
         }
-        let gone = (row.0 == "LINK" && family == 0 && m.kind == link::NEW + 1).then(|| word(b, 4));
+        let gone = (own && m.kind == link::NEW + 1).then(|| word(b, 4));
+        if row.0 == "NSID" {
+            // A namespace may have its name since the last one.
+            self.namespaces = None
+        }
         if row.0 == "LINK" && !watch.links {
             self.forget(gone);
             return Ok(());

@@ -407,7 +407,7 @@ fn layer3(ip: &Ip, row: &mut Row, data: &[u8]) -> Result<()> {
 }
 fn mpls(ip: &Ip, row: &mut Row, data: &[u8]) -> Result<()> {
     const COUNTERS: u16 = 1;
-    let own = Attrs::parse(data)?.nest(crate::netconf::MPLS.into())?;
+    let own = Attrs::parse(data)?.nest(MPLS.into())?;
     if let Some(data) = own.get(COUNTERS) {
         narrow(ip, row, "mpls_stats", data, ["noroute", "noroute"])
     }

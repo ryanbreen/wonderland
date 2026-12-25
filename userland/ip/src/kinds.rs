@@ -5,7 +5,7 @@ use crate::args::*;
 use crate::link::{hexadecimal, Link};
 use crate::names::Set;
 use crate::out::{Fields, Json, Row};
-use crate::Ip;
+use crate::{extra, Ip};
 use bu_netcfg::kernel::{word, Attrs, Request};
 use bu_netcfg::{invalid, refuse, Result};
 use std::net::IpAddr;
@@ -392,21 +392,17 @@ const TUNNELS: [&str; 14] = [
 ];
 /// Kinds with arguments that this ip does not know. The kernel can make most
 /// of them without any.
-const OTHERS: [&str; 14] = [
+const OTHERS: [&str; 10] = [
     "can",
     "dsa",
-    "hsr",
     "ipoib",
     "macsec",
     "netdevsim",
-    "netkit",
     "pfcp",
     "rmnet",
     "team",
     "virt_wifi",
-    "vxcan",
     "wwan",
-    "xfrm",
 ];
 
 /// Refuse a kind of link that this ip cannot make.
@@ -528,7 +524,7 @@ pub fn help(kind: &[u8]) -> Option<String> {
 "
         }
         b"veth" => "\n  peer [[name] NAME] [SETTING]...\n",
-        _ => return None,
+        _ => extra::help(kind)?,
     });
     Some(text)
 }
@@ -537,7 +533,7 @@ pub fn misused(kind: &[u8], line: &[&[u8]]) -> std::io::Error {
     let usage = help(kind).unwrap_or_default();
     refuse([&line.concat()[..], usage.as_bytes()].concat(), 1)
 }
-fn unknown_word(kind: &[u8], what: &str, key: &[u8]) -> std::io::Error {
+pub fn unknown_word(kind: &[u8], what: &str, key: &[u8]) -> std::io::Error {
     if key == b"help" {
         return misused(kind, &[]);
     }
@@ -546,7 +542,7 @@ fn unknown_word(kind: &[u8], what: &str, key: &[u8]) -> std::io::Error {
 }
 
 /// A number in base 0, as `number` reads it, of up to 64 bits.
-fn wide(word: &[u8]) -> Option<u64> {
+pub fn wide(word: &[u8]) -> Option<u64> {
     let (digits, base) = match word {
         [b'0', b'x' | b'X', rest @ ..] => (rest, 16),
         [b'0', rest @ ..] if !rest.is_empty() => (rest, 8),
@@ -745,8 +741,9 @@ fn hosts(words: &mut Words, family: u8) -> Result<Vec<u8>> {
     for word in list.split(|&b| b == b',').filter(|w| !w.is_empty()) {
         let bytes = if family == INET {
             let ip = bu_inet::parse_ip(word).filter(IpAddr::is_ipv4);
-            let bad = b"Error: an IP address is expected rather than \"";
-            ip.map(octets).ok_or_else(|| say(&[bad, word, b"\""], 1))?
+            let bad = b"Error: an IP address";
+            ip.map(octets)
+                .ok_or_else(|| say(&[bad, EXPECTED, word, b"\""], 1))?
         } else {
             Prefix::address(word, family)?.bytes
         };
@@ -767,6 +764,7 @@ pub fn read(ip: &mut Ip, kind: &[u8], words: &mut Words, new: bool) -> Result<Da
         b"geneve" => geneve(ip, words, new),
         b"macvlan" | b"macvtap" => macvlan(kind, words),
         b"ipvlan" | b"ipvtap" => ipvlan(kind, words),
+        b"xfrm" | b"hsr" => extra::read(ip, kind, words),
         _ => match table(kind) {
             Some(table) => settings(ip, kind, table, words),
             None => match words.next() {
@@ -1273,12 +1271,19 @@ pub fn details(
         (b"vrf", _) => shown(ip, row, VRF, &a)?,
         (b"macvlan" | b"macvtap", false) => macvlan_shown(row, &a)?,
         (b"ipvlan" | b"ipvtap", false) => ipvlan_shown(row, &a),
+        (_, false) => return extra::details(ip, row, kind, &a),
         _ => return Ok(None),
     };
     Ok(Some(Json::Object(json)))
 }
 /// Put a value in a row as text, and in JSON.
-fn put(row: &mut Row, json: &mut Fields, key: &'static str, text: &str, value: impl Into<Json>) {
+pub fn put(
+    row: &mut Row,
+    json: &mut Fields,
+    key: &'static str,
+    text: &str,
+    value: impl Into<Json>,
+) {
     row.text(text);
     row.text(" ");
     if !key.is_empty() {

@@ -559,6 +559,19 @@
       }
     },
     {
+      "id": "route-encap",
+      "argv": [
+        "-force",
+        "-b",
+        "-"
+      ],
+      "source": "gnu",
+      "fixture": "route-encap",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
       "id": "route6-change",
       "argv": [
         "-6",
@@ -1714,9 +1727,9 @@
         "add",
         "x0",
         "type",
-        "hsr",
-        "slave1",
-        "test0"
+        "macsec",
+        "port",
+        "5"
       ],
       "source": "manual",
       "fixture": "kinds",
@@ -1850,6 +1863,21 @@
         "monitor",
         "file",
         "functions"
+      ],
+      "source": "gnu",
+      "fixture": "saved",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "monitor-links",
+      "argv": [
+        "-d",
+        "monitor",
+        "link",
+        "file",
+        "links"
       ],
       "source": "gnu",
       "fixture": "saved",
@@ -2310,6 +2338,18 @@
       ],
       "source": "gnu",
       "fixture": "objects",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "route-showdump-encap",
+      "argv": [
+        "route",
+        "showdump"
+      ],
+      "source": "gnu",
+      "fixture": "net",
       "env": {
         "BU_NETCFG_ROOT": "."
       }

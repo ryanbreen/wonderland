@@ -204,6 +204,16 @@ impl Listener {
     pub fn join(protocol: Netlink, groups: &[u32]) -> Result<Self> {
         backend::Listener::join(protocol as i32, groups).map(Self)
     }
+    /// Listen as well to every network namespace that this one has a number
+    /// for (NETLINK_LISTEN_ALL_NSID).
+    pub fn everywhere(&self) -> Result<()> {
+        self.0.everywhere()
+    }
+    /// The number of the namespace that the last datagram came from, or None
+    /// for this one.
+    pub fn namespace(&self) -> Option<u32> {
+        self.0.namespace()
+    }
     /// Wait for the next datagram, which holds whole messages.
     /// ErrorKind::OutOfMemory says that the kernel dropped some before it.
     pub fn next(&mut self) -> Result<Vec<u8>> {

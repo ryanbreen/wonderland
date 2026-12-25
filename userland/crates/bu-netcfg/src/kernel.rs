@@ -285,6 +285,20 @@ pub enum Events {
     Fixture(std::vec::IntoIter<Vec<u8>>),
 }
 impl Events {
+    /// Hear every network namespace that this one has a number for.
+    pub fn everywhere(&self) -> Result<()> {
+        match self {
+            Self::Live(l) => l.everywhere(),
+            Self::Fixture(_) => Ok(()),
+        }
+    }
+    /// The number of the namespace of the last messages, or None for this one.
+    pub fn namespace(&self) -> Option<u32> {
+        match self {
+            Self::Live(l) => l.namespace(),
+            Self::Fixture(_) => None,
+        }
+    }
     /// The messages of the next datagram, or None at a fixture's end.
     /// ErrorKind::OutOfMemory says that the kernel dropped some before it.
     pub fn next(&mut self) -> Result<Option<Vec<Message>>> {

@@ -441,11 +441,22 @@ impl Ip<'_> {
             Err(unknown(command, "rule"))
         }
     }
+    /// ip mrule: the rules that choose a table of multicast routes.
+    pub fn multicast_rule(&mut self, words: Words) -> Result<()> {
+        if !matches!(self.opt.family, 0 | INET | INET6) {
+            let text = b"ip: multicast rules are of the family inet or inet6 alone";
+            return Err(say(&[text], 255));
+        }
+        self.multicast = true;
+        self.rule(words)
+    }
     fn rule_family(&self) -> u8 {
-        if self.opt.family == INET6 {
-            INET6
-        } else {
-            INET
+        match (self.multicast, self.opt.family) {
+            // RTNL_FAMILY_IPMR and RTNL_FAMILY_IP6MR
+            (true, INET6) => 129,
+            (true, _) => 128,
+            (_, INET6) => INET6,
+            _ => INET,
         }
     }
     fn rules(&mut self, spec: &Spec) -> Result<Vec<Message>> {

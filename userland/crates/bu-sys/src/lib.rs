@@ -104,6 +104,7 @@ pub use trust::system_trusts;
 #[cfg_attr(target_os = "freebsd", path = "xattr/freebsd.rs")]
 #[cfg_attr(target_os = "breenix", path = "xattr/breenix.rs")]
 pub mod xattr;
+pub mod watch;
 pub use scratch::ScratchFile;
 use std::io::{self, Write};
 use std::process::ExitCode;

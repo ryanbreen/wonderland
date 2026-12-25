@@ -8,6 +8,7 @@ mod addr;
 mod addrlabel;
 mod args;
 mod encap;
+mod extra;
 mod fallback;
 mod help;
 mod kinds;
@@ -49,8 +50,10 @@ Show, change, or watch the network's links, addresses, routes, and rules.
   route     show|get|add|change|replace|append|del|flush|save|restore|showdump
   neigh     show|get|add|change|replace|del|flush
   rule      show|add|del|flush|save|restore
+  mrule     show|add|del|flush|save|restore
   nexthop   show|get|add|replace|del|flush|bucket
-  netns     list|add|attach|set|delete|identify|pids|exec|list-id
+  netns     list|add|attach|set|delete|identify|pids|exec|list-id|
+            monitor
   tuntap    show|add|del
   maddress  show|add|del
   mroute    show
@@ -64,7 +67,7 @@ Show, change, or watch the network's links, addresses, routes, and rules.
   monitor   [OBJECT]...
 
   -4, -6, -0         use IPv4, IPv6, or link addresses only
-  -f FAMILY          use inet, inet6, link, or bridge
+  -f FAMILY          use inet, inet6, link, bridge, or mpls (-M)
   -s, -d             show statistics (twice for errors), or details
   -h, -iec           print statistics with units, or with powers of 1024
   -br, -o            print brief rows, or each record on one line
@@ -150,6 +153,7 @@ impl Options {
                 b"6" => self.family = INET6,
                 b"0" => self.family = LINK,
                 b"B" => self.family = BRIDGE,
+                b"M" => self.family = MPLS,
                 b"N" | b"Numeric" => self.numeric = true,
                 _ if is("family", 1) => {
                     self.family = match words.value()? {
@@ -157,6 +161,7 @@ impl Options {
                         b"inet6" => INET6,
                         b"link" => LINK,
                         b"bridge" => BRIDGE,
+                        b"mpls" => MPLS,
                         other => return Err(wrong(other, "invalid protocol family")),
                     }
                 }
@@ -208,6 +213,8 @@ struct Ip<'a> {
     /// The named network namespaces that have a number, once one is needed.
     namespaces: Option<Vec<(u32, Vec<u8>)>>,
     /// Leave the virtual functions of links out of what the kernel is asked.
+    /// Whether the rules are those of multicast routes.
+    multicast: bool,
     plain: bool,
     /// The batch that this command is a line of.
     lines: Option<&'a mut Batch>,
@@ -244,6 +251,29 @@ fn command(
 ) -> Result<()> {
     let object = words.next().ok_or_else(usage)?;
     let is = |full: &str| !object.is_empty() && full.as_bytes().starts_with(object);
+    // Labels are what routes hold, and what a device takes in or does not.
+    let names = [
+        "address",
+        "link",
+        "route",
+        "rule",
+        "neighbour",
+        "neighbor",
+        "netns",
+        "netconf",
+        "nexthop",
+        "maddress",
+        "monitor",
+        "vrf",
+        "help",
+    ];
+    let named = names.into_iter().find(|n| is(n));
+    let labels = [
+        "link", "route", "netns", "netconf", "monitor", "vrf", "help",
+    ];
+    if opt.family == MPLS && !named.is_some_and(|n| labels.contains(&n)) {
+        return Err(say(&[b"ip: ", object, b" has no family mpls"], 1));
+    }
     let mut ip = Ip {
         net,
         w,
@@ -262,6 +292,7 @@ fn command(
         links: BTreeMap::new(),
         namespaces: None,
         plain: false,
+        multicast: false,
         lines,
     };
     if is("help") {
@@ -289,14 +320,16 @@ fn command(
         ip.monitor(words)
     } else if is("mroute") {
         ip.mroute(words)
-    } else if object.len() > 3 && is("tuntap") {
+    } else if is("mrule") {
+        ip.multicast_rule(words)
+    } else if object.len() > 3 && is("tuntap") || object.len() > 1 && is("tap") {
         // "tun" is short for the original's tunnel.
         ip.tuntap(words)
     } else if object.len() > 1 && (is("tcp_metrics") || is("tcpmetrics")) {
         ip.tcp_metrics(words)
     } else if object.len() > 1 && is("token") {
         ip.tokens(words)
-    } else if object.len() > 1 && is("ntable") {
+    } else if object.len() > 1 && (is("ntable") || is("ntbl")) {
         ip.tables(words)
     } else if object.len() > 1 && is("stats") {
         // "s" is short for the original's sr.
@@ -346,7 +379,7 @@ fn batch(net: &mut Net, opt: &Options, file: &[u8], w: &mut dyn Write) -> Result
         };
         w.flush()?;
         match e.get_ref().and_then(|x| x.downcast_ref::<Refusal>()) {
-            Some(r) if r.status == 255 => return Err(e),
+            Some(r) if r.status == 255 || malformed(r) => return Err(e),
             Some(r) => io::stderr().lock().write_all(&r.text)?,
             None => bu_sys::eprintln!("ip: {}", bu_diag::file_error(&e)),
         }
@@ -362,6 +395,11 @@ fn batch(net: &mut Net, opt: &Options, file: &[u8], w: &mut dyn Write) -> Result
         return Err(refuse("", 1));
     }
     Ok(())
+}
+
+/// Whether a command had an address that is none.
+fn malformed(r: &Refusal) -> bool {
+    r.text.windows(EXPECTED.len()).any(|w| w == EXPECTED)
 }
 
 /// A batch file: words split at blanks, quotes around a word with blanks, `#`

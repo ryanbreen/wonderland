@@ -13,6 +13,7 @@ use bu_netcfg::kernel::{Attrs, Message, Request, DUMP};
 use bu_netcfg::netns::{self, DIRECTORY};
 pub use bu_netcfg::netns::{file, under};
 use bu_netcfg::{invalid, refuse, Net, Refusal, Result};
+use bu_sys::watch::{Change, Watch};
 use bu_sys::{disk, namespace, process::flock, unmount};
 use std::ffi::OsStr;
 use std::fs::{self, DirBuilder, File, OpenOptions};
@@ -50,6 +51,7 @@ const HELP: &str = "Usage: ip netns [list]
        ip netns identify [PID]
        ip netns pids NAME
        ip [-all] netns exec [NAME] COMMAND [ARGUMENT]...
+       ip netns monitor
        ip netns list-id [target-nsid NUMBER] [nsid NUMBER]
 ";
 
@@ -379,6 +381,8 @@ impl Ip<'_> {
             self.namespace_processes(words)
         } else if is("exec") {
             self.namespace_exec(words)
+        } else if is("monitor") {
+            self.namespace_monitor()
         } else if is("attach") {
             let (Some(name), Some(process)) = (words.next(), words.next()) else {
                 return Err(say(&[b"No netns name and PID specified"], 1));
@@ -391,6 +395,31 @@ impl Ip<'_> {
             create(name, Some(process))
         } else {
             Err(unknown(command, "netns"))
+        }
+    }
+    /// Tell of each name as it is made and as it is deleted, until something
+    /// ends this command.
+    fn namespace_monitor(&mut self) -> Result<()> {
+        real(self.net)?;
+        let directory = Path::new(DIRECTORY);
+        let _ = DirBuilder::new()
+            .recursive(true)
+            .mode(0o755)
+            .create(directory);
+        let failed = |e: io::Error| {
+            let why = file_error(&e);
+            refuse(format!("Cannot watch {DIRECTORY}: {why}\n"), 1)
+        };
+        let mut watch = Watch::new(directory).map_err(failed)?;
+        loop {
+            for (change, name) in watch.next().map_err(failed)? {
+                let what: &[u8] = match change {
+                    Change::Made => b"add ",
+                    Change::Removed => b"delete ",
+                };
+                self.w.write_all(&[what, &name, b"\n"].concat())?
+            }
+            self.w.flush()?
         }
     }
     /// A name made among the mounts that -netns gave this command would be

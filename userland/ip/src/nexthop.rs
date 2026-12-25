@@ -319,7 +319,10 @@ impl<'n> Ip<'n> {
                     protocol = self.byte(Set::Protocol, word, why)?
                 }
                 b"encap" => {
-                    return Err(say(&[b"ip: nexthop \"encap\" is not supported"], 1));
+                    let (kind, data) = crate::encap::read(self, &mut words)?;
+                    r.attr(7, &kind.to_ne_bytes()).nest(8, true, |r| {
+                        r.raw(&data);
+                    });
                 }
                 b"help" => return Err(missing()),
                 _ => return Err(wrong(key, "")),

@@ -1,6 +1,7 @@
 //! ip route: ip-route(8). Attribute numbers are those of the kernel's
 //! published rt-route netlink specification.
 use crate::args::*;
+use crate::encap::labels;
 use crate::names::Set;
 use crate::out::{Json, Paint, Row};
 use crate::save::Saved;
@@ -32,6 +33,9 @@ const EXPIRES: u16 = 23;
 const ENCAP_KIND: u16 = 21;
 const ENCAP: u16 = 22;
 const USER: u16 = 25;
+/// The labels that take the place of a packet's label, and whether the TTL goes on.
+const LABELS: u16 = 19;
+const PROPAGATE: u16 = 26;
 const NEXT_HOP: u16 = 30;
 
 const UNSPECIFIED: u8 = 0;
@@ -51,7 +55,7 @@ const LOOKUP_TABLE: u32 = 0x1000;
 const FIB_MATCH: u32 = 0x2000;
 pub const ONLINK: u8 = 4;
 /// The flags of a route or a next hop, in the order they print.
-const FLAGS: [(u32, &str); 8] = [
+const FLAGS: [(u32, &str); 11] = [
     (1, "dead"),
     (4, "onlink"),
     (2, "pervasive"),
@@ -60,6 +64,9 @@ const FLAGS: [(u32, &str); 8] = [
     (0x100, "notify"),
     (16, "linkdown"),
     (32, "unresolved"),
+    (0x4000, "rt_offload"),
+    (0x8000, "rt_trap"),
+    (0x2000_0000, "rt_offload_failed"),
 ];
 /// Where a cached answer leads, by its flag.
 const CACHED: [(u32, &str); 5] = [
@@ -290,10 +297,11 @@ impl Wanted {
         let via = gateway(&r.attrs);
         let via_family = match via.map(<[u8]>::len) {
             Some(4) => INET,
-            Some(_) => INET6,
+            Some(16) => INET6,
+            Some(_) => LINK,
             None => r.family,
         };
-        Ok(matches!(r.family, INET | INET6)
+        Ok(matches!(r.family, INET | INET6 | MPLS)
             && (self.family == 0 || self.family == r.family)
             && self.cached == (r.flags & CLONED != 0)
             && self.table.is_none_or(|t| t == r.table)
@@ -353,7 +361,13 @@ impl Ip<'_> {
         } else if is("restore") {
             self.restore(Saved::Routes, words)
         } else if is("showdump") {
-            self.show_saved(Saved::Routes, Self::route_echo)
+            self.show_saved(Saved::Routes, |ip, m| {
+                // Routes of the cache have no place among the others.
+                match Route::parse(m)?.flags & CLONED {
+                    0 => ip.route_echo(m),
+                    _ => Ok(()),
+                }
+            })
         } else if is("help") {
             Err(help::of(help::Object::Route))
         } else {
@@ -363,7 +377,7 @@ impl Ip<'_> {
 
     fn route_family(&self) -> u8 {
         match self.opt.family {
-            f @ (INET | INET6) => f,
+            f @ (INET | INET6 | MPLS) => f,
             _ => 0,
         }
     }
@@ -585,7 +599,11 @@ impl Ip<'_> {
             row.put("type", kind)
         }
         let most = r.to().len() as u8 * 8;
-        if r.attrs.get(TO).is_none() || r.to_len == 0 {
+        if r.family == MPLS {
+            let label = labels(r.to());
+            row.text(format!("{label} "));
+            row.put("dst", label)
+        } else if r.attrs.get(TO).is_none() || r.to_len == 0 {
             row.text("default ");
             row.put("dst", "default")
         } else {
@@ -599,15 +617,16 @@ impl Ip<'_> {
             row.text(format!("from 0/{} ", r.from_len));
             row.put("from", format!("0/{}", r.from_len))
         }
+        if let Some(id) = r.attrs.u32(NEXT_HOP) {
+            row.number("nhid", "nhid", id)
+        }
+        route_labels(&mut row, &r.attrs);
+        self.route_encap(&mut row, &r.attrs, ENCAP_KIND, ENCAP)?;
         if r.tos != 0 && wanted.tos.is_none() {
             let name = self.names.name(self.net, Set::Field, r.tos.into())?;
             let name = name.unwrap_or_else(|| format!("{:#04x}", r.tos).into());
             row.word("tos", "tos", &name)
         }
-        if let Some(id) = r.attrs.u32(NEXT_HOP) {
-            row.number("nhid", "nhid", id)
-        }
-        self.route_encap(&mut row, &r.attrs, ENCAP_KIND, ENCAP)?;
         // A filter leaves out no gateway of another family than the route's.
         if r.attrs.get(GATEWAY).is_none() || !fixed(&wanted.via) {
             self.route_gateway(&mut row, &r.attrs)
@@ -709,6 +728,12 @@ impl Ip<'_> {
             row.text(format!("pref {name}"));
             row.put("pref", name)
         }
+        if let Some(on) = r.attrs.u8(PROPAGATE) {
+            // The name has the spelling that programs look for.
+            let word = if on != 0 { "enabled" } else { "disabled" };
+            row.text(format!("ttl-propogate {word}"));
+            row.put("ttl-propogate", on != 0)
+        }
         if let Some(id) = r.attrs.u32(NEXT_HOP).filter(|_| details) {
             self.nexthop_under(&mut row, id)?
         }
@@ -717,6 +742,7 @@ impl Ip<'_> {
             let mut own = self.out.row();
             own.text("\n\tnexthop ");
             self.route_encap(&mut own, &h.attrs, ENCAP_KIND, ENCAP)?;
+            route_labels(&mut own, &h.attrs);
             self.route_gateway(&mut own, &h.attrs);
             self.route_realms(&mut own, &h.attrs)?;
             let name = self.link_name(h.device)?;
@@ -727,7 +753,7 @@ impl Ip<'_> {
             row.text(own.text);
             hops.push(Json::Object(own.json))
         }
-        if !hops.is_empty() {
+        if r.attrs.get(MULTIPATH).is_some() {
             row.put("nexthops", Json::Array(hops))
         }
         self.out.emit(self.w, row)
@@ -747,7 +773,11 @@ impl Ip<'_> {
         let text = self.address_text(bytes);
         row.text("via ");
         if attrs.get(GATEWAY).is_none() {
-            let family = if bytes.len() == 4 { "inet" } else { "inet6" };
+            let family = match bytes.len() {
+                4 => "inet",
+                16 => "inet6",
+                _ => "link",
+            };
             row.text(format!("{family} "));
             let host = Json::Str(text.clone());
             row.put(
@@ -832,7 +862,7 @@ impl Ip<'_> {
         }
         // The kernel takes this flag for IPv4 alone, and names the table of an
         // IPv6 answer without it.
-        if to.family == INET6 {
+        if to.family != INET {
             flags &= !LOOKUP_TABLE
         }
         let from_len = from.as_ref().map_or(0, |f| f.len);
@@ -913,11 +943,13 @@ impl Ip<'_> {
         }
         let index = c.dev.map(|d| self.index(d)).transpose()?;
         let table = c.table.unwrap_or(MAIN);
-        let node = c
-            .kind
-            .unwrap_or(if kind == NEW { UNICAST } else { UNSPECIFIED });
+        let node = c.kind.unwrap_or(if kind == NEW || family == MPLS {
+            UNICAST
+        } else {
+            UNSPECIFIED
+        });
         let scope = c.scope.unwrap_or(match node {
-            _ if family == INET6 => 0,
+            _ if matches!(family, INET6 | MPLS) => 0,
             _ if kind == DELETE => NOWHERE,
             2 | 10 => HOST,
             3..=5 => LINK_SCOPE,
@@ -972,6 +1004,18 @@ impl Ip<'_> {
                 r.u32(attr, n);
             }
         }
+        if let Some((kind, data)) = &c.encap {
+            r.nest(ENCAP, true, |r| {
+                r.raw(data);
+            });
+            r.attr(ENCAP_KIND, &kind.to_ne_bytes());
+        }
+        if let Some(l) = &c.labels {
+            r.attr(LABELS, &l.bytes);
+        }
+        if let Some(on) = c.propagate {
+            r.attr(PROPAGATE, &[on.into()]);
+        }
         if let Some(p) = c.preference {
             r.attr(PREFERENCE, &[p]);
         }
@@ -996,6 +1040,15 @@ impl Ip<'_> {
                 if let Some(f) = h.realms {
                     own.u32(REALMS, f);
                 }
+                if let Some((kind, data)) = &h.encap {
+                    own.nest(ENCAP, true, |r| {
+                        r.raw(data);
+                    });
+                    own.attr(ENCAP_KIND, &kind.to_ne_bytes());
+                }
+                if let Some(l) = &h.labels {
+                    own.attr(LABELS, &l.bytes);
+                }
                 let attrs = own.message().body;
                 data.extend((attrs.len() as u16 + 8).to_ne_bytes());
                 data.extend([h.flags, h.weight]);
@@ -1005,6 +1058,14 @@ impl Ip<'_> {
             r.attr(MULTIPATH, &data);
         }
         self.change(r, Self::route_echo)
+    }
+}
+/// The labels that a packet goes on with.
+fn route_labels(row: &mut Row, attrs: &Attrs) {
+    if let Some(data) = attrs.get(LABELS) {
+        let labels = labels(data);
+        row.text(format!("as to {labels} "));
+        row.put("to", labels)
     }
 }
 /// A gateway, of the route's own family or of another.
@@ -1109,6 +1170,8 @@ struct NextHop<'a> {
     weight: u8,
     flags: u8,
     realms: Option<u32>,
+    encap: Option<(u16, Vec<u8>)>,
+    labels: Option<Prefix>,
 }
 /// What a route command's arguments ask for.
 #[derive(Default)]
@@ -1133,6 +1196,10 @@ struct Change<'a> {
     lock: u32,
     metrics: Vec<(u16, Vec<u8>)>,
     hops: Vec<NextHop<'a>>,
+    encap: Option<(u16, Vec<u8>)>,
+    /// The labels that take the place of the one routed.
+    labels: Option<Prefix>,
+    propagate: Option<bool>,
 }
 impl<'a> Change<'a> {
     /// Whether an rtentry ioctl can say it all.
@@ -1151,6 +1218,9 @@ impl<'a> Change<'a> {
             && self.flags == 0
             && self.metrics.is_empty()
             && self.hops.is_empty()
+            && self.encap.is_none()
+            && self.labels.is_none()
+            && self.propagate.is_none()
     }
     /// `via [FAMILY] ADDRESS`.
     fn gateway(words: &mut Words, family: u8) -> Result<Prefix> {
@@ -1158,8 +1228,21 @@ impl<'a> Change<'a> {
         match word {
             b"inet" => Prefix::address(words.value()?, INET),
             b"inet6" => Prefix::address(words.value()?, INET6),
+            b"link" => Ok(Prefix {
+                family: LINK,
+                bytes: hardware(words.value()?)?,
+                len: 0,
+                whole: true,
+                every: false,
+            }),
             _ => Prefix::address(word, family),
         }
+    }
+    /// `as [to] LABEL[/LABEL]...`.
+    fn labels(words: &mut Words) -> Result<Prefix> {
+        let word = words.value()?;
+        let word = if word == b"to" { words.value()? } else { word };
+        Prefix::address(word, MPLS)
     }
     fn read(&mut self, ip: &mut Ip, words: &mut Words<'a>) -> Result<()> {
         let family = ip.route_family();
@@ -1212,6 +1295,16 @@ impl<'a> Change<'a> {
                     })
                 }
                 b"onlink" => self.flags |= ONLINK,
+                b"encap" => self.encap = Some(crate::encap::read(ip, words)?),
+                b"as" if family == MPLS => self.labels = Some(Self::labels(words)?),
+                b"ttl-propagate" => {
+                    let word = words.value()?;
+                    self.propagate = Some(match word {
+                        b"enabled" => true,
+                        b"disabled" => false,
+                        _ => return Err(wrong(word, "\"ttl-propagate\" value is invalid\n")),
+                    })
+                }
                 b"nexthop" => {
                     // Next hops end the command.
                     let mut hop = Some(NextHop::default());
@@ -1227,6 +1320,8 @@ impl<'a> Change<'a> {
                                     h.weight = (n.ok_or_else(|| wrong(word, why))? - 1) as u8
                                 }
                                 b"onlink" => h.flags |= ONLINK,
+                                b"encap" => h.encap = Some(crate::encap::read(ip, words)?),
+                                b"as" if family == MPLS => h.labels = Some(Self::labels(words)?),
                                 b"realms" | b"realm" => {
                                     h.realms = Some(ip.realms(words.value()?, REALM)?.0)
                                 }

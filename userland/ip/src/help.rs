@@ -54,8 +54,10 @@ const ROUTE: &str = "Usage: ip route [show [SELECTOR]...]
   SELECTOR  [to] [root | match | exact] PREFIX | dev NAME | via PREFIX |
             table TABLE | vrf NAME | proto PROTO | type TYPE | scope SCOPE |
             src PREFIX | from PREFIX | metric NUMBER | tos TOS | realms REALMS
-  HOP       [via ADDRESS] [dev NAME] [weight NUMBER] [onlink] [realms REALMS] |
-            nhid NUMBER
+  HOP       [encap ENCAP] [via ADDRESS] [dev NAME] [weight NUMBER] [onlink]
+            [realms REALMS] | nhid NUMBER
+  ENCAP     mpls LABEL[/LABEL]... [ttl NUMBER] | seg6 mode MODE segs ADDRESS,... |
+            {ip | ip6 | seg6local | ila | xfrm} ... (ip(8) has them all)
 ";
 const NEIGHBOUR: &str = "Usage: ip neigh [show [SELECTOR]...]
        ip neigh get [proxy] ADDRESS dev NAME

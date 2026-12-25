@@ -1,9 +1,9 @@
 //! ip link: ip-link(8). Attribute numbers are those of the kernel's published
 //! rt-link netlink specification and the rust-lang libc crate.
 use crate::args::*;
-use crate::kinds;
 use crate::names::{self, Set};
 use crate::out::{Json, Paint, Row};
+use crate::{extra, kinds};
 use crate::{help, vf, Ip};
 use bu_netcfg::kernel::{
     strerror, word, Attrs, Message, Netlink, Request, CREATE, DUMP, EXCLUSIVE, REPLACE,
@@ -1321,7 +1321,17 @@ impl<'a> Changes<'a> {
     fn kind_settings(&mut self, ip: &mut Ip, words: &mut Words<'a>, new: bool) -> Result<()> {
         let kind = self.kind.unwrap_or_default();
         kinds::makeable(kind)?;
-        if kind != b"veth" {
+        if kind == b"netkit" {
+            let more;
+            (self.data, more) = extra::netkit(words)?;
+            if more {
+                let mut peer = Changes::default();
+                peer.read(ip, words, true)?;
+                self.peer = Some(peer.into())
+            }
+            return Ok(());
+        }
+        if !matches!(kind, b"veth" | b"vxcan") {
             self.data = kinds::read(ip, kind, words, new)?;
             return Ok(());
         }

@@ -9,7 +9,7 @@ hops, tunnel devices, and network namespaces
 .B ip
 [\-force] \-batch FILE
 .SH DESCRIPTION
-OBJECT is address, addrlabel, link, maddress, monitor, mroute, neigh, netconf,
+OBJECT is address, addrlabel, link, maddress, monitor, mroute, mrule, neigh, netconf,
 netns, nexthop, ntable, route, rule, stats, tcp_metrics, token, tuntap, or vrf.
 It and its command may be cut short, as in "ip a" and "ip r s". Without a
 command, ip shows the object, and with the command help, the arguments that the
@@ -22,7 +22,11 @@ Each option may start with one dash or two.
 Use IPv4, IPv6, link addresses, or bridges only.
 .TP
 .BI "\-f, \-family " FAMILY
-Use inet, inet6, link, or bridge.
+Use inet, inet6, link, bridge, or mpls.
+.TP
+.B \-M
+Use MPLS only, whose routes take a label to a next hop. link, route, netns,
+netconf, monitor, and vrf know it.
 .TP
 .BR \-s ", " \-statistics
 Show counters. Give it twice for each kind of error. With flush, report the
@@ -72,7 +76,8 @@ After a restore or showdump in a batch, the rest of the batch is the saved file.
 A quote without its end is an error that ends the run, also with \-force.
 .TP
 .B \-force
-Go on after a command of a batch fails. The exit status is still 1.
+Go on after a command of a batch fails. The exit status is still 1. A command
+with a malformed word ends the batch all the same.
 .TP
 .BI "\-n, \-netns " NAME
 Work in the network namespace NAME, with its files of /etc/netns/NAME. This has
@@ -234,6 +239,12 @@ header. udpcsum, udp6zerocsumtx, and udp6zerocsumrx turn a part on, and off with
 no before the word. link set needs id and remote again, and changes ttl, tos, df,
 and flowlabel.
 .TP
+.B hsr
+slave1 and slave2 are the two devices of the ring, and interlink the one that
+leads to hosts without a ring of their own. supervision is the last byte of the
+address that the ring is watched by. version is 0 or 1, and proto is 0 for HSR or
+1 for PRP.
+.TP
 .B ipvlan\fR, \fBipvtap
 mode is l2, l3, or l3s. bridge, private, and vepa say how the links of one
 device reach each other.
@@ -244,7 +255,13 @@ null. bcqueuelen and bclim are numbers. For the source mode, macaddr add LLADDR,
 macaddr del LLADDR, macaddr set [LLADDR]..., and macaddr flush change the
 addresses that the link takes.
 .TP
-.B veth
+.B netkit
+mode is l3 (the default) or l2. forward or blackhole says what happens to a packet
+that no program decides on. scrub is default or none, which keeps the mark and the
+priority of a packet. After peer, these two are for the other end, and
+[name] NAME [SETTING]... follow. link set changes forward and blackhole alone.
+.TP
+.B veth\fR, \fBvxcan
 peer [name] NAME [SETTING]... is the other end.
 .TP
 .B vlan
@@ -265,6 +282,10 @@ reserved_bits are numbers. ageing is in seconds, or none, and maxaddress is a
 number, or unlimited. gbp and gpe name the extensions. learning, proxy, rsc,
 l2miss, l3miss, udpcsum, udp6zerocsumtx, udp6zerocsumrx, remcsumtx, remcsumrx,
 localbypass, and vnifilter turn a part on, and off with no before the word.
+.TP
+.B xfrm
+if_id is the number that the IPsec policies and states of this link have, and dev
+the device under it. external leaves both to each packet.
 .SH ROUTES
 .TP
 .B route show \fR[[to] [root | match | exact] PREFIX] [dev IFACE] [via [FAMILY] PREFIX] [src PREFIX] [from [root | match | exact] PREFIX] [table TABLE] [proto PROTO] [type TYPE] [scope SCOPE] [metric N] [tos TOS] [realms REALMS] [vrf VRF]
@@ -284,14 +305,19 @@ kernel keeps there. A later type or table takes its place.
 Ask the kernel for the way to ADDRESS. fibmatch shows the route it came from,
 and connected asks again from the source address found.
 .TP
-.B route add\fR|\fBchange\fR|\fBappend\fR|\fBreplace\fR|\fBdel \fR[TYPE] PREFIX [via ADDRESS] [dev IFACE] [src ADDRESS] [from PREFIX] [table TABLE | vrf VRF] [metric N] [proto PROTO] [scope SCOPE] [tos TOS] [realms REALMS] [pref low|medium|high] [expires SECONDS] [onlink] [METRIC]... [nexthop HOP]... [nhid N]
+.B route add\fR|\fBchange\fR|\fBappend\fR|\fBreplace\fR|\fBdel \fR[TYPE] PREFIX [via ADDRESS] [dev IFACE] [src ADDRESS] [from PREFIX] [table TABLE | vrf VRF] [metric N] [proto PROTO] [scope SCOPE] [tos TOS] [realms REALMS] [pref low|medium|high] [expires SECONDS] [onlink] [METRIC]... [encap ENCAP] [ttl\-propagate enabled|disabled] [nexthop HOP]... [nhid N]
 PREFIX may be default. TYPE is unicast, local, broadcast, multicast, anycast,
 blackhole, unreachable, prohibit, or throw. METRIC is mtu, advmss, window, rtt,
 rttvar, reordering, cwnd, ssthresh, rto_min, initcwnd, initrwnd, quickack,
 fastopen_no_cookie, or hoplimit with a number, features ecn, or congctl NAME.
-lock before the number keeps the kernel from changing it. HOP is via ADDRESS,
-dev IFACE, weight N, onlink, and realms REALMS. nhid N sends the route to a next
+lock before the number keeps the kernel from changing it. HOP is encap ENCAP,
+via [FAMILY] ADDRESS, dev IFACE, weight N, onlink, and realms REALMS. nhid N sends the route to a next
 hop, or a group of them, that ip nexthop made.
+.IP
+With \-M, PREFIX is an MPLS label, and as [to] LABEL[/LABEL]... in the route or in a
+HOP puts these labels in its place. via link LLADDR names a neighbour by its
+hardware address. ttl\-propagate says whether the time to live of the label goes on
+to the packet inside.
 .TP
 .B route flush \fR[the words of show]
 Delete every route that show would list. It needs at least one word. With table
@@ -307,6 +333,34 @@ of one. A route with nhid needs the next hop of that number.
 .TP
 .B route showdump
 Show such a file.
+.SH ENCAPSULATION
+encap ENCAP in a route or a next hop puts something around each packet that goes
+that way. Its words come first, and via, dev, and the rest follow.
+.TP
+.B encap mpls \fRLABEL[/LABEL]... [ttl N]
+Put MPLS labels before the packet.
+.TP
+.B encap ip \fR|\fB ip6 \fR[id N] [dst ADDRESS] [src ADDRESS] [tos TOS] [ttl N] [hoplimit N] [tc N] [key] [csum] [seq] [geneve_opts CLASS:TYPE:DATA[,...] | vxlan_opts N | erspan_opts VERSION:INDEX:DIRECTION:HWID]
+Say to an external tunnel device, such as a vxlan, where the packet goes. id is the
+number of the network. ip has ttl and tos, and ip6 hoplimit and tc.
+.TP
+.B encap seg6 mode MODE segs ADDRESS[,ADDRESS]... \fR[hmac KEY]
+Send the packet by way of these IPv6 segments (RFC 8986). MODE is encap, inline,
+l2encap, encap.red, or l2encap.red. hmac is the number of a key.
+.TP
+.B encap seg6local action ACTION \fR[nh4 ADDRESS] [nh6 ADDRESS] [table TABLE] [vrftable TABLE] [iif IFACE] [oif IFACE] [srh segs ADDRESS[,ADDRESS]... [hmac KEY]] [flavors FLAVOR[,FLAVOR]...] [count]
+Do what a segment of this host stands for. ACTION is End, End.X, End.T, End.DX2,
+End.DX4, End.DX6, End.DT4, End.DT6, End.DT46, End.B6, or End.B6.Encaps, and the
+kernel says which words each needs. FLAVOR is psp, usp, usd, or next\-csid, which
+takes lblen N and nflen N. count counts the packets, which route show \-s prints.
+.TP
+.B encap ila \fRLOCATOR [csum\-mode MODE] [ident\-type TYPE] [hook\-type input|output]
+Put another locator in the IPv6 address. csum\-mode is adj\-transport, neutral\-map,
+no\-action, or neutral\-map\-auto. ident\-type is iid, luid, virt\-v4, virt\-uni\-v6,
+virt\-multi\-v6, or nonlocal\-addr.
+.TP
+.B encap xfrm if_id N \fR[link_dev IFACE]
+Give the packet the number of an IPsec policy, for an external xfrm link.
 .SH NEXT HOPS
 A next hop is a way out that many routes can share. A route names it by its
 number, and follows when it changes.
@@ -318,7 +372,7 @@ that were added without a protocol. With \-s, show whether a group counts packet
 .B nexthop get id N
 Show one next hop.
 .TP
-.B nexthop add\fR|\fBreplace \fR[id N] {blackhole | [via ADDRESS] [dev IFACE] [onlink] [fdb]} [protocol PROTO]
+.B nexthop add\fR|\fBreplace \fR[id N] {blackhole | [encap ENCAP] [via ADDRESS] [dev IFACE] [onlink] [fdb]} [protocol PROTO]
 Add a next hop, or change the one with this number. fdb makes it one for the
 forwarding tables of bridges and VXLAN, not for routes.
 .TP
@@ -375,6 +429,9 @@ Delete the rules that rule show would list, except the one of priority 0.
 Write the rules to standard output, or add those of a file from standard input.
 save takes no words. The kernel lets two equal rules stand, so restore
 doubles the rules that are still there.
+.TP
+.B mrule \fR[the words of rule]
+The same for the rules that choose a table of multicast routes.
 .SH NEIGHBOUR TABLES
 .TP
 .B ntable show \fR[dev IFACE] [name TABLE]
@@ -431,7 +488,7 @@ suite adds to the one before it.
 Ask the hardware to count what it routes, or not to.
 .SH MONITOR
 .TP
-.B monitor \fR[all | OBJECT]... [label] [dev IFACE] [file FILE]
+.B monitor \fR[all | OBJECT]... [label] [all\-nsid] [dev IFACE] [file FILE]
 Print each change of the network as the kernel tells of it, until a signal ends
 ip. A row looks as it does in a list, after "Deleted" for something that is gone,
 or after "miss" for a neighbour that the kernel seeks. OBJECT is link, address,
@@ -443,6 +500,11 @@ lost, and ip says so. A device that is renamed goes by its new name from then on
 .TP
 .B label
 Print the kind of each row before it, in brackets. all does too.
+.TP
+.B all\-nsid
+Watch every network namespace that this one has a number for as well, and print
+that number before each row, or current for this one. A row of another namespace
+names a device as this one names the device of the same index.
 .TP
 .BI dev " IFACE"
 Leave out the links, addresses, routes, neighbours, and settings of the other
@@ -565,6 +627,9 @@ Run a command in each namespace that has a name, one after another, with a
 heading before each. The exit status is 0, unless a signal ends a command. That
 also ends the run, with status 1.
 .TP
+.B netns monitor
+Print each name as it is added or deleted, until a signal ends ip.
+.TP
 .B netns list\-id \fR[target\-nsid NUMBER] [nsid NUMBER]
 List the numbers of namespaces, or one of them. With target\-nsid, list the
 numbers that the namespace of that number gives, each with the one it has here.
@@ -580,16 +645,15 @@ A batch that runs with \-n in a namespace that has files in /etc/netns cannot
 add or attach a name, because no other process would see it.
 .PP
 These parts of ip are left out: the other objects, which are fou, ila, ioam, l2tp,
-macsec, mptcp, sr, tunnel, and xfrm; monitor all\-nsid and netns monitor; \-M, \-D, and
-the family mpls; a program for xdp, xdpgeneric, xdpdrv, or xdpoffload; encap for a new route or
-next hop, though one that is there is shown; ttl\-propagate; and extern_valid. Each is refused with an error. Rows of route and nexthop name an
-encapsulation other than mpls, ip, and ip6 without its settings.
+macsec, mptcp, sr, tunnel, and xfrm; a program for xdp, xdpgeneric, xdpdrv, or
+xdpoffload; and, for a new route or next hop, encap bpf, ioam6, and rpl, and
+endpoint of encap seg6local, though one that is there is shown. Each is refused with
+an error.
 .PP
 Of the tunnels, ip makes geneve and vxlan alone: amt, bareudp, erspan, gre, gretap, gtp, ip6erspan,
 ip6gre, ip6gretap, ip6tnl, ipip, sit, vti, and vti6 are refused before the kernel
-is asked. can, dsa, hsr, ipoib, macsec, netdevsim, netkit, pfcp, rmnet, team,
-virt_wifi, vxcan, wwan, and xfrm links take no arguments here, and one is
-refused by name. \-d shows only the name of these kinds, and not their settings.
+is asked. can, dsa, ipoib, macsec, netdevsim, pfcp, rmnet, team, virt_wifi, and
+wwan links take no arguments here, and one is refused by name. \-d shows only the name of these kinds, and not their settings.
 .SH DIFFERENCES
 Where the original program does something else, ip is stricter or says more:
 .IP \(bu 2
@@ -655,6 +719,14 @@ keeps no more. The original keeps the low part.
 tcp_metrics takes source beside an address, which the original calls a
 duplicate. It prints how long ago a Fast Open request was lost in seconds. The
 original divides the time by a thousand too often.
+.IP \(bu 2
+encap seg6 needs mode and segs, and hmac a number. The original sends the kernel an
+empty segment, or no key, in their place. encap mpls may be the last word of a
+route.
+.IP \(bu 2
+\-M with an object that has no part in MPLS is an error. The original shows
+nothing, or passes on an error of the kernel. mrule takes a PREFIX, which the
+original cannot read.
 .IP \(bu 2
 monitor all dev IFACE leaves out the statistics of other devices too, and stats
 show ends its lines with \-o. The original does neither.
