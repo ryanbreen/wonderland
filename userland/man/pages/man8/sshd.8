@@ -1,9 +1,9 @@
 .TH SSHD 8 "December 2026" "Wonderland"
 .SH NAME
-sshd \- serve SSH logins, commands, and file transfers
+sshd \- serve SSH logins, commands, file transfers, and forwarding
 .SH SYNOPSIS
 .B sshd
-.RB [ \-4DeGqTtV ]
+.RB [ \-46DeGqTtV ]
 .RB [ \-C " CONNECTION" "] ..."
 .RB [ \-f " CONFIG" ]
 .RB [ \-g " TIME" ]
@@ -11,21 +11,23 @@ sshd \- serve SSH logins, commands, and file transfers
 .RB [ \-o " LINE" "] ..."
 .RB [ \-p " PORT" "] ..."
 .SH DESCRIPTION
-sshd accepts SSH version 2 connections and runs a shell, a command, or
-the sftp subsystem for each one as the account that logged in.
+sshd accepts SSH version 2 connections. As the account that logged in, it runs
+shells, commands, and the sftp subsystem, and it forwards connections.
+A connection can have many sessions at once, as with ControlMaster of ssh.
 It reads its settings from /etc/ssh/sshd_config, or from the file
 named with \-f, and then the options on its command line, which win.
 .PP
-Logins use public keys only. The client must prove it holds an Ed25519
+Logins use public keys only. The client must prove it holds an Ed25519, ECDSA,
 or RSA key listed in the account's ~/.ssh/authorized_keys, or in the files
-that AuthorizedKeysFile names. There is no
-password or keyboard-interactive login, unknown users are refused, and
+that AuthorizedKeysFile names. There are no certificates and no keys of security
+devices. There is no password or keyboard-interactive login, unknown users are refused, and
 root does not log in. The account must also pass the checks login makes:
 the account must not be expired, and its shell must be listed in /etc/shells.
 .PP
 A command request runs as the account's shell with \-c and the client's
 command string, byte for byte; a command containing a NUL byte is refused
-with status 1.
+with status 1. A program begins with the usual action for every signal, and with
+none held back.
 .PP
 A session with a terminal gets a pseudoterminal owned by the account,
 and it is recorded in utmp, wtmp, and lastlog while it runs.
@@ -43,17 +45,66 @@ The detached server works in / with /dev/null for its standard
 input, output, and error, so its log is discarded.
 A service manager that supervises the server runs it with \-D.
 .PP
-Serving connections needs Breenix, whose SSH transport, accounts, and
-terminals the server uses. On other systems sshd reads its options,
-configuration, and host keys, and only \-t, \-T, and \-G are useful.
+Serving connections needs Linux or Breenix, and root. On other systems sshd reads
+its options, configuration, and host keys, and only \-t, \-T, and \-G are
+useful.
+.PP
+The server names itself OpenSSH_compatible_Wonderland to its clients. Some
+clients use a part of the protocol only with a server whose name begins with
+OpenSSH: ssh(1) then says when nobody reads the output of a command any more, so
+that ssh HOST yes | head \-1 ends.
 .PP
 A session has SSH_CLIENT and SSH_CONNECTION in its environment, which name the
-client's address and port and the server's, and with a terminal SSH_TTY.
+client's address and port and the server's, and with a terminal SSH_TTY. With the
+client's agent it has SSH_AUTH_SOCK, a socket in a directory of the account's own
+below /tmp, which lasts as long as the connection.
+.SS SFTP
+The SFTP server is part of sshd, and serves version 3 of the protocol. Of the
+extensions that sftp(1) and scp(1) of OpenSSH use, it has posix\-rename, which
+replaces a file, statvfs, fstatvfs, hardlink, fsync, lsetstat, limits,
+expand\-path, copy\-data, home\-directory, and users\-groups\-by\-id. The long
+name of a file has the form of a line of ls \-l.
+.SS Forwarding
+sshd connects to hosts, ports, and Unix sockets for the client (ssh \-L, \-D, and
+\-W), listens on ports and Unix sockets for it (ssh \-R), and leads programs to
+its agent (ssh \-A). It does all of that as the account. sshd_config(5) and the
+options of a key say what is allowed. The file of a Unix socket stays when its
+forwarding ends, as with OpenSSH. sshd forwards no X11 connections and makes no
+tunnels.
+.SS authorized_keys
+A line of the file is the type of a key, the key, and a comment. Options can
+stand in front, with commas between them:
+.TP
+.B command="COMMAND"
+Run COMMAND in place of what the client asks for, which is in
+SSH_ORIGINAL_COMMAND. ForceCommand counts for more.
+.TP
+.B from="LIST"
+Only for clients whose address the list has. Its names of hosts match nothing.
+.TP
+.B expiry\-time="TIME"
+Only before this time, YYYYMMDD[Z] or YYYYMMDDHHMM[SS][Z].
+.TP
+.BR no\-pty ", " no\-port\-forwarding ", " no\-agent\-forwarding
+No terminal, no forwarding of ports and Unix sockets, or none of the agent.
+.TP
+.B restrict
+All three of them. pty, port\-forwarding, and agent\-forwarding after it allow one
+again.
+.TP
+.BR permitopen="HOST:PORT" ", " permitlisten="[HOST:]PORT"
+The only places that a forwarding may lead to, or listen on. Each can be
+there several times. They count beside PermitOpen and PermitListen.
+.PP
+no\-user\-rc, no\-X11\-forwarding, user\-rc, and X11\-forwarding change nothing,
+because sshd has neither, and so do no\-touch\-required, verify\-required,
+principals, and tunnel. environment has no effect, as with the default of
+PermitUserEnvironment. A line with cert\-authority logs nobody in, and a line
+with an unknown option is left out.
 .SH OPTIONS
 .TP
-.B \-4
-Listen on IPv4 addresses, whatever AddressFamily says. sshd listens on no others,
-so \-6 is refused.
+.BR \-4 ", " \-6
+Use IPv4 or IPv6 addresses only, whatever AddressFamily says.
 .TP
 .B \-C CONNECTION
 With \-T, print the configuration for a connection: parts with commas between
@@ -79,16 +130,15 @@ Print the configuration as \-T does, without a look at the host keys.
 How long a connection may take to log in, in place of LoginGraceTime.
 .TP
 .B \-h HOST_KEY
-Read the host key from HOST_KEY, an unencrypted Ed25519 key in the
-OpenSSH private key format. To serve with it, the file must be a regular
+Read a host key from HOST_KEY, an Ed25519, ECDSA, or RSA key without a password,
+in the format of OpenSSH or in PEM. To serve with it, the file must be a regular
 file, not a symbolic link, owned by root or the account sshd runs as, and
 no other user may read or write it; its directory must be owned by one of
 those two and writable by no one else. \-t checks only that the caller's
 own key is not readable by others. \-h can be repeated, and replaces the
 HostKey lines of the configuration.
-The server shows clients the first key that it can use, as OpenSSH does with
-several keys of one type. It names the others in its log, and does not
-tell clients about them.
+Of several keys of one type, clients see the first. sshd names the others in its
+log.
 .TP
 .B \-o LINE
 A line as in the configuration file, which counts before those of the file.
@@ -138,8 +188,8 @@ offers. The page lists the lines of both kinds.
 detaching server's listeners are ready; 1 for an option or host key error;
 255 for an error in the configuration, or when sshd can listen nowhere.
 .SH FILES
-/etc/ssh/sshd_config, /etc/ssh/ssh_host_ed25519_key,
-~/.ssh/authorized_keys, /var/log/auth.log
+/etc/ssh/sshd_config, /etc/ssh/ssh_host_ed25519_key, /etc/ssh/ssh_host_ecdsa_key,
+/etc/ssh/ssh_host_rsa_key, ~/.ssh/authorized_keys, /var/log/auth.log
 .SH SECURITY
 This server has had no outside audit. Do not rely on it to protect secrets, and do not put it in place of the system's own.
 .SH SEE ALSO

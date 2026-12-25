@@ -11,8 +11,9 @@ starts with #. Quotes keep the spaces of an argument together, and a
 backslash keeps a quote, a space, or a backslash.
 .PP
 When a keyword is there more than once, its first line counts. Every line of
-Port, ListenAddress, HostKey, AllowUsers, DenyUsers, AllowGroups, and
-DenyGroups counts, and the last one of MaxStartups. The lines of a Match block
+Port, ListenAddress, HostKey, AcceptEnv, AllowUsers, DenyUsers, AllowGroups, and
+DenyGroups counts, the first Subsystem line of each name, and the last line of
+MaxStartups. The lines of a Match block
 count in place of those outside. A keyword that may not be in a block for some
 connections is a setting of the whole server, and its lines after Match all
 count like the lines before.
@@ -50,8 +51,25 @@ A path with another token names nothing.
 .SH SETTINGS THAT SSHD CARRIES OUT
 Those with an asterisk may be in a Match block.
 .TP
-.B AddressFamily inet
-sshd listens on IPv4 addresses only.
+.B AcceptEnv PATTERN ... *
+The variables that a client may set for its sessions, with * and ? in their names
+(default none). Those that sshd sets itself, such as HOME and PATH, stay as they
+are.
+.TP
+.B AddressFamily any|inet|inet6
+Use all addresses, IPv4 ones only, or IPv6 ones only (default any), to listen, and
+for forwardings.
+.TP
+.BR AllowAgentForwarding " yes|no *"
+Whether programs may use the client's agent (default yes).
+.TP
+.BR AllowTcpForwarding " yes|no|local|remote *"
+Whether sshd forwards ports: local allows the connections that it makes for the
+client, and remote those that it accepts (default yes).
+.TP
+.BR AllowStreamLocalForwarding " yes|no|local|remote *"
+The same for Unix sockets. As in OpenSSH, AllowTcpForwarding must allow the
+direction too, and a list of PermitOpen leaves Unix sockets out.
 .TP
 .BR AllowUsers ", " DenyUsers " USER[@ADDRESS] ... *"
 Let only these users in, or keep these out. USER and ADDRESS are lists.
@@ -69,9 +87,18 @@ Where the keys of an account are (default .ssh/authorized_keys and
 \&.ssh/authorized_keys2). A path that is not absolute starts at the home
 directory, and wildcards name several files. none names no file.
 Each part of the path must belong to root or the account, be writable by no
-one else, and be no symbolic link. A line of a file is the type of a key, the
-key, and a comment. A key with options in front is not accepted, because sshd
-does not carry out key options.
+one else, and be no symbolic link. sshd(8) describes the lines of a file.
+.TP
+.B Banner FILE *
+Show this text before the login (default none).
+.TP
+.B ChannelTimeout TYPE=TIME ... *
+Close a channel of this type when nothing came or went for this long (default
+none). TYPE can have * and ?. The types are session:shell, session:command,
+session:subsystem:NAME, direct\-tcpip, direct\-streamlocal@openssh.com,
+forwarded\-tcpip, forwarded\-streamlocal@openssh.com, and agent\-connection. As in
+OpenSSH, session alone counts only before a program runs. global closes all
+channels once all of them have been silent for this long.
 .TP
 .B ChrootDirectory DIRECTORY *
 Make DIRECTORY the root directory of the sessions (default none). Each part
@@ -82,17 +109,27 @@ SFTP needs nothing there.
 .BR ClientAliveInterval " TIME *, " ClientAliveCountMax " N *"
 Ask a client that has been silent for this long for an answer, and end the
 connection after N questions without one (defaults 0, for no questions, and 3).
-With a count of 0 the connection does not end. sshd asks while a session
-is open. For a connection without one there is UnusedConnectionTimeout.
+With a count of 0 the connection does not end.
+.TP
+.B Compression yes|no
+Whether a client may compress the connection (default yes).
+.TP
+.B DisableForwarding yes|no *
+With yes, sshd forwards nothing, whatever the other lines say.
 .TP
 .B ForceCommand COMMAND *
 Run COMMAND in place of what the client asks for (default none). Its shell gets
 the client's command in SSH_ORIGINAL_COMMAND. internal\-sftp allows SFTP
 and nothing else.
 .TP
+.B GatewayPorts yes|no|clientspecified *
+Where a forwarded port listens: on the loopback addresses (no, the default), on
+all addresses (yes), or on the address that the client names.
+.TP
 .B HostKey FILE
 A host key file, as for \-h of sshd. With no HostKey line and no \-h, sshd
-uses /etc/ssh/ssh_host_ed25519_key and generates it from the kernel's
+uses ssh_host_rsa_key, ssh_host_ecdsa_key, and ssh_host_ed25519_key in /etc/ssh,
+those that are there. On Breenix it generates the Ed25519 key from the kernel's
 random pool on the first start that finds none.
 .TP
 .B Include FILE ...
@@ -102,10 +139,9 @@ there is left out. A Match line in FILE ends with it, and in a Match block it
 adds to the conditions of the block.
 .TP
 .B ListenAddress ADDRESS[:PORT]
-An IPv4 address to listen on, or a name that has one (default 0.0.0.0, every
-address). Without a port of its own, sshd listens there on every port that \-p
-or Port gives. sshd warns about an IPv6 address, and does not start when no
-other one is left.
+An address to listen on, or a name for one or several (default every address). An
+IPv6 address with a port has brackets, as in [::1]:22. Without a port of its own,
+sshd listens there on every port that \-p or Port gives.
 .TP
 .B LoginGraceTime TIME
 How long a connection may take to log in (default 2m): seconds, or numbers
@@ -121,6 +157,10 @@ Match all is for every connection.
 .B MaxAuthTries N *
 End a connection once N keys have been refused (default 6).
 .TP
+.B MaxSessions N *
+How many shells, commands, and subsystems a connection may have at a time (default
+10). With 0 there are only forwardings.
+.TP
 .B MaxStartups START[:RATE:FULL]
 How many connections may be waiting to log in (default 10:30:100).
 Once START are, sshd turns away RATE percent of the new ones, more as their
@@ -131,8 +171,17 @@ one from there on.
 How many of them may come from one network of so many address bits (defaults none
 and 32, for one address).
 .TP
+.B PermitListen [HOST:]PORT ... *
+The ports on which sshd may listen for the client (default any). HOST is a
+pattern for the address as the client names it, * stands for every port, and none
+allows none.
+.TP
+.B PermitOpen HOST:PORT ... *
+The places that a forwarding may lead to (default any), as the client names
+them. HOST or PORT can be *, and none allows none.
+.TP
 .B PermitTTY yes|no *
-With no, a session gets no terminal. The client is not told.
+With no, a session gets no terminal.
 .TP
 .B Port N
 A port to listen on (default 22).
@@ -144,8 +193,8 @@ yes). An account with a file ~/.hushlogin sees neither.
 .B PubkeyAcceptedAlgorithms LIST *
 The signatures that a client may log in with. + in front of LIST adds to
 OpenSSH's defaults, \- takes away from them, and ^ puts LIST first. sshd takes
-ssh\-ed25519, rsa\-sha2\-256, and rsa\-sha2\-512, and the last two together or
-not at all. \-T prints none when no key can log in.
+ssh\-ed25519, ecdsa\-sha2\-nistp256, ecdsa\-sha2\-nistp384, ecdsa\-sha2\-nistp521,
+rsa\-sha2\-256, and rsa\-sha2\-512. \-T prints none when no key can log in.
 .TP
 .B PubkeyAuthentication yes|no *
 With no, no login can succeed.
@@ -153,8 +202,12 @@ With no, no login can succeed.
 .B RefuseConnection yes|no *
 End the connection once it is known who logs in.
 .TP
+.B RekeyLimit BYTES [TIME] *
+Agree on new keys after so many bytes, with K, M, or G behind the number, or after
+this time (defaults 1G and none).
+.TP
 .B RequiredRSASize BITS *
-Refuse smaller RSA keys (default 1024).
+Refuse smaller RSA keys, of users and of the host (default 1024).
 .TP
 .B RevokedKeys FILE *
 Refuse the keys in FILE, one on each line. When FILE cannot be read or a line is
@@ -164,22 +217,37 @@ not a key, every key is refused.
 Variables for the sessions. They take the place of others with
 the same name, but for SSH_TTY and SSH_ORIGINAL_COMMAND.
 .TP
-.B Subsystem sftp COMMAND *
-The sftp subsystem is always the server's own, and it is offered with no
-Subsystem line as well. COMMAND is internal\-sftp, or a program whose name ends
-in sftp\-server.
+.B StreamLocalBindMask MODE *
+The bits that the file of a forwarded Unix socket does not have (default 0177).
+.TP
+.B StreamLocalBindUnlink yes|no *
+Whether a Unix socket takes the place of an old one (default no).
+.TP
+.B Subsystem NAME COMMAND *
+A program for a subsystem, which the account's shell runs. When COMMAND is
+internal\-sftp or a program whose name is sftp\-server, the server's own SFTP
+server runs in its place. Quotes keep a path with spaces together, and then
+the arguments stand after the quoted path. Subsystem lines in a Match block take
+the place of all others. With no Subsystem line, sshd offers sftp, which OpenSSH
+does not.
 .TP
 .B TCPKeepAlive yes|no
 Let the system find out that a client is gone (default yes).
 .TP
 .B UnusedConnectionTimeout TIME *
 End a connection that has had no session for this long (default none).
-.PP
-A list of Ciphers, MACs, KexAlgorithms, or HostKeyAlgorithms has no effect
-when it has all of the algorithms that sshd offers to every client:
-chacha20\-poly1305@openssh.com, aes256\-gcm@openssh.com, and aes128\-ctr;
-hmac\-sha2\-256; mlkem768x25519\-sha256 and curve25519\-sha256; and
-ssh\-ed25519.
+.TP
+.BR Ciphers ", " MACs ", " KexAlgorithms ", " HostKeyAlgorithms " LIST"
+What a client can choose from, written like PubkeyAcceptedAlgorithms. sshd uses
+those of a list that it has: the ciphers chacha20\-poly1305@openssh.com,
+aes128\-gcm@openssh.com, aes256\-gcm@openssh.com, aes128\-ctr, aes192\-ctr, and
+aes256\-ctr; the MACs hmac\-sha2\-256 and hmac\-sha2\-512, and the \-etm@openssh.com
+form of both; the exchanges mlkem768x25519\-sha256, curve25519\-sha256,
+ecdh\-sha2\-nistp256, ecdh\-sha2\-nistp384, and ecdh\-sha2\-nistp521, and, when a list
+names them, diffie\-hellman\-group14\-sha256 and
+diffie\-hellman\-group\-exchange\-sha256; and the signatures of
+PubkeyAcceptedAlgorithms. It has no sntrup761x25519\-sha512, no UMAC, and no
+hmac\-sha1, which OpenSSH offers by default.
 .PP
 CASignatureAlgorithms, HostbasedAcceptedAlgorithms, PubkeyAuthOptions, and
 PerSourcePenaltyExemptList restrict what sshd never does, and so always hold.
@@ -196,14 +264,13 @@ There is no PAM. sshd makes its own checks of an account.
 .TP
 .BR X11Forwarding " yes, " X11DisplayOffset ", " X11UseLocalhost ", " XAuthLocation
 .TP
-.BR AllowTcpForwarding ", " AllowStreamLocalForwarding ", " AllowAgentForwarding ", " GatewayPorts ", " PermitTunnel ", " PermitOpen ", " PermitListen ", " StreamLocalBindMask ", " StreamLocalBindUnlink ", " DisableForwarding
-Those that allow a forwarding or shape one. sshd forwards nothing.
+.BR PermitTunnel " yes"
+sshd makes no tunnels.
 .TP
-.BR AcceptEnv ", " PermitUserEnvironment ", " PermitUserRC " yes, " ExposeAuthInfo " yes"
-Sessions do not get variables from the client or from the account's files, and
-~/.ssh/rc is not run.
+.BR PermitUserEnvironment ", " PermitUserRC " yes, " ExposeAuthInfo " yes"
+Sessions do not get variables from the account's files, and ~/.ssh/rc is not run.
 .TP
-.BR Banner ", " VersionAddendum ", " DebianBanner " yes"
+.BR VersionAddendum ", " DebianBanner " yes"
 .TP
 .BR LogLevel ", " LogVerbose ", " SyslogFacility ", " FingerprintHash ", " PidFile
 The log goes to standard error, and has one level of detail and SHA\-256
@@ -219,15 +286,12 @@ sshd has no certificates, and accepts none.
 .TP
 .B GSSAPI* and Kerberos*
 .TP
-.BR Compression ", " IPQoS ", " ModuliFile ", " SecurityKeyProvider ", " SshdSessionPath ", " SshdAuthPath
-.TP
-.BR MaxSessions " above 1"
-A connection has one session at a time.
+.BR IPQoS ", " ModuliFile ", " SecurityKeyProvider ", " SshdSessionPath ", " SshdAuthPath
 .TP
 .BR StrictModes " no"
 sshd always checks the modes and owners of key files.
 .TP
-.BR UseDNS " yes, " AddressFamily " any, and a " Subsystem " other than sftp"
+.BR UseDNS " yes"
 .TP
 .BR \-e ", " \-f ", and " \-l " after the command of Subsystem sftp or internal\-sftp"
 The rest of the line counts. The SFTP server keeps no log of its own.
@@ -237,28 +301,14 @@ such as UsePrivilegeSeparation, and leaves Protocol out without a word.
 .SH LINES THAT STOP THE START
 .TP
 .BR Ciphers ", " MACs ", " KexAlgorithms ", " HostKeyAlgorithms
-A list without an algorithm that sshd offers. The message names it.
-.TP
-.B PubkeyAcceptedAlgorithms
-A list with only one of rsa\-sha2\-256 and rsa\-sha2\-512.
+A list without any algorithm that sshd has. The message names those.
 .TP
 .B AuthenticationMethods
 Lists that all ask for more than one public key.
 .TP
-.B RekeyLimit
-Limits other than default and none. The client can renew the keys, and sshd
-follows.
-.TP
-.B ChannelTimeout
-A limit for session, a kind of it such as session:shell, or global.
-.TP
 .B PerSourcePenalties
 Every value but no. Without the line OpenSSH holds failed logins against an
 address, and sshd does not.
-.TP
-.B MaxSessions 0
-.TP
-.B AddressFamily inet6
 .TP
 .B RevokedKeys
 A key revocation list as ssh\-keygen \-k makes it.
@@ -267,15 +317,12 @@ A key revocation list as ssh\-keygen \-k makes it.
 .TP
 .BR \-R ", " \-P ", " \-p ", " \-u ", " \-d " after the command of Subsystem sftp or internal\-sftp"
 .TP
-.B Subsystem sftp COMMAND
-Every other COMMAND, such as /bin/false or a script around an SFTP server.
-.TP
 .BR UseDNS " yes with a host name in Match Host, AllowUsers, or DenyUsers"
 .PP
 An unknown keyword, a value that is not one, and a Match block with a keyword
 that is for the whole server stop the start too, as in OpenSSH.
 .SH FILES
-/etc/ssh/sshd_config, /etc/ssh/ssh_host_ed25519_key, ~/.ssh/authorized_keys,
+/etc/ssh/sshd_config, /etc/ssh/ssh_host_*_key, ~/.ssh/authorized_keys,
 ~/.hushlogin, /etc/motd
 .SH SEE ALSO
 sshd(8)

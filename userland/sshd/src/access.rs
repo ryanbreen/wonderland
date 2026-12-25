@@ -373,6 +373,7 @@ mod tests {
             .map(|options| format!("{options}{}", line(&key)))
             .concat();
         fs::write(dir.join("limited"), limited).unwrap();
+        mode("limited", 0o644);
         let config = config("AuthorizedKeysFile limited");
         let mut log = Vec::new();
         let grant = authorizes(&config, &bob(), &owner, &key, &mut log).unwrap();

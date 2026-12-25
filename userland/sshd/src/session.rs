@@ -511,3 +511,57 @@ pub fn confined_sftp(args: &[Vec<u8>]) -> ExitCode {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Read;
+
+    /// This program ignores SIGPIPE, as every one in Rust does. A program of a session must not,
+    /// or `yes | head -1` complains.
+    #[test]
+    fn a_program_begins_with_the_usual_signals() {
+        let settings = crate::config::tests::settings(&[], "");
+        let (uid, gid) = (
+            bu_sys::user_ids().0,
+            bu_sys::privilege::ids(true).unwrap()[0],
+        );
+        let own = "127.0.0.1:22".parse().unwrap();
+        let visit = Visit {
+            config: &settings.config,
+            to: Connection::default(),
+            ends: Ends {
+                peer: own,
+                local: own,
+            },
+            account: Account {
+                name: "me".into(),
+                uid,
+                gid,
+                gecos: String::new(),
+                home: "/".into(),
+                shell: "/bin/sh".into(),
+                groups: vec![gid],
+            },
+            grant: Grant::default(),
+            own: Path::new("/none"),
+            target_first: true,
+        };
+        let setting = Setting {
+            variables: &[],
+            terminal: None,
+            agent: None,
+        };
+        let asked = Asked::Command(b"grep -E '^Sig(Blk|Ign)' /proc/self/status".to_vec());
+        let started = start(&visit, asked, setting).unwrap();
+        let (_, status) = shell::wait(started.pid, true, false).unwrap().unwrap();
+        let [Some(mut out), _] = started.outputs else {
+            panic!("no output")
+        };
+        let mut text = String::new();
+        out.read_to_string(&mut text).unwrap();
+        let none = "0000000000000000";
+        assert_eq!(text, format!("SigBlk:\t{none}\nSigIgn:\t{none}\n"));
+        assert!(status.success());
+    }
+}

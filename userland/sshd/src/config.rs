@@ -479,7 +479,7 @@ fn read_all(settings: &mut Settings) -> Result<(), u8> {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
 
     fn parsed(args: &[&str]) -> Box<Settings> {
@@ -493,7 +493,7 @@ mod tests {
         }
         settings
     }
-    fn settings(args: &[&str], text: &str) -> Box<Settings> {
+    pub fn settings(args: &[&str], text: &str) -> Box<Settings> {
         let mut settings = parsed(args);
         let done = settings.config.file(b"c", text.as_bytes());
         done.and_then(|()| settings.config.finish()).unwrap();
