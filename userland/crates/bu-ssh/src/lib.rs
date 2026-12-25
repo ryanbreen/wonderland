@@ -2,7 +2,7 @@
 //! 8268, RFC 8731, and RFC 10042 and strict key exchange. For a client there are the logins
 //! (RFC 4252 and RFC 4256), one channel (RFC 4254), and on it SFTP
 //! (draft-ietf-secsh-filexfer-02) and the protocol of scp. A server gets the messages above
-//! the transport as they come (`serve`).
+//! the transport as they come (`serve`), and can have certificates (`certificate`).
 //!
 //! `Unproven::open` agrees on keys with a server. What comes out has a host key that
 //! signed the exchange, and nothing else can happen until the caller has looked at
@@ -10,6 +10,7 @@
 #![forbid(unsafe_code)]
 
 mod agent;
+pub mod certificate;
 mod channel;
 mod cipher;
 #[cfg(test)]

@@ -1,26 +1,33 @@
 //! Who may log in: the accounts that sshd_config(5) allows and denies, and
 //! the public keys that it finds for one.
 use crate::{
-    config::shown,
+    config::{self, shown},
     file::{Config, Connection},
     grant::{self, Grant},
-    keys::rsa_bits,
-    patterns,
+    keys::{encode, fingerprint, rsa_bits},
+    patterns, revoked,
 };
-use bu_ssh::{key, wire::Fields};
+use bu_ssh::{
+    certificate::{plain, Certificate},
+    key,
+    wire::Fields,
+};
 use std::{
     ffi::{OsStr, OsString},
     fs,
     io::Read,
+    net::SocketAddr,
     os::unix::{
         ffi::{OsStrExt, OsStringExt},
         fs::{MetadataExt, OpenOptionsExt},
     },
     path::{Component, Path, PathBuf},
+    time::{Instant, SystemTime, UNIX_EPOCH},
 };
 
-/// The largest file of keys that is read.
-const MAX_KEYS: u64 = 64 * 1024;
+/// The largest file of an account that is read, and the largest one that the configuration names.
+const MAX_KEYS: u64 = 64 << 10;
+const MAX_LIST: u64 = 64 << 20;
 
 /// Why the lists of users and groups keep a user out, as the log says it.
 pub fn refusal(config: &Config, to: &Connection) -> Option<String> {
@@ -65,23 +72,34 @@ impl Owner<'_> {
     /// A path with the tokens %%, %h, %U, and %u. Another one has no meaning,
     /// so that the path has none.
     pub fn path(&self, text: &[u8]) -> Result<PathBuf, String> {
-        let mut out = Vec::new();
-        let mut bytes = text.iter();
-        while let Some(byte) = bytes.next() {
-            if *byte != b'%' {
-                out.push(*byte);
-                continue;
-            }
-            match bytes.next() {
-                Some(b'%') => out.push(b'%'),
-                Some(b'h') => out.extend_from_slice(self.home.as_bytes()),
-                Some(b'U') => out.extend_from_slice(self.uid.to_string().as_bytes()),
-                Some(b'u') => out.extend_from_slice(self.name.as_bytes()),
-                _ => return Err(format!("{}: unknown token", shown(text))),
-            }
-        }
-        Ok(PathBuf::from(OsString::from_vec(out)))
+        let path = expand(text, |letter| self.token(letter))?;
+        Ok(PathBuf::from(OsString::from_vec(path)))
     }
+    fn token(&self, letter: u8) -> Option<Vec<u8>> {
+        Some(match letter {
+            b'h' => self.home.into(),
+            b'U' => self.uid.to_string().into_bytes(),
+            b'u' => self.name.into(),
+            _ => return None,
+        })
+    }
+}
+/// A text with what `token` says in the place of each `%` and its letter.
+fn expand(text: &[u8], token: impl Fn(u8) -> Option<Vec<u8>>) -> Result<Vec<u8>, String> {
+    let mut out = Vec::new();
+    let mut bytes = text.iter();
+    while let Some(byte) = bytes.next() {
+        if *byte != b'%' {
+            out.push(*byte);
+            continue;
+        }
+        let known = match bytes.next() {
+            Some(b'%') => Some(b"%".to_vec()),
+            letter => letter.and_then(|letter| token(*letter)),
+        };
+        out.extend(known.ok_or_else(|| format!("{}: unknown token", shown(text)))?);
+    }
+    Ok(out)
 }
 
 /// Refuse a path that someone other than the owners could change: each part
@@ -118,7 +136,7 @@ pub fn check_path(path: &Path, owners: [u32; 2], directory: bool) -> Result<(), 
 }
 
 /// The lines of a file of keys, without the empty ones and the comments.
-fn lines(text: &[u8]) -> impl Iterator<Item = &[u8]> {
+pub fn lines(text: &[u8]) -> impl Iterator<Item = &[u8]> {
     let lines = text.split(|b| *b == b'\n').map(<[u8]>::trim_ascii);
     lines.filter(|line| !line.is_empty() && !line.starts_with(b"#"))
 }
@@ -132,12 +150,16 @@ fn granted(line: &[u8]) -> Option<(Vec<u8>, Grant)> {
     Some((key::line(rest)?, Grant::read(options)?))
 }
 
-fn read(path: &Path) -> Result<Vec<u8>, String> {
+/// The text of a file. That of a user can be no link.
+fn read(path: &Path, most: u64, of_user: bool) -> Result<Vec<u8>, String> {
     let name = path.display();
     let reason = |e: std::io::Error| format!("{name}: {}", bu_diag::file_error(&e));
     // The path was checked: nothing may take its place, or keep the server
     // waiting.
-    let flags = bu_sys::OpenFlags::NOFOLLOW | bu_sys::OpenFlags::NONBLOCK;
+    let mut flags = bu_sys::OpenFlags::NONBLOCK;
+    if of_user {
+        flags |= bu_sys::OpenFlags::NOFOLLOW;
+    }
     let file = fs::OpenOptions::new()
         .read(true)
         .custom_flags(flags as i32)
@@ -147,11 +169,9 @@ fn read(path: &Path) -> Result<Vec<u8>, String> {
         return Err(format!("{name} is not a regular file"));
     }
     let mut text = Vec::new();
-    file.take(MAX_KEYS + 1)
-        .read_to_end(&mut text)
-        .map_err(reason)?;
-    if text.len() as u64 > MAX_KEYS {
-        return Err(format!("{name} is larger than {MAX_KEYS} bytes"));
+    file.take(most + 1).read_to_end(&mut text).map_err(reason)?;
+    if text.len() as u64 > most {
+        return Err(format!("{name} is larger than {most} bytes"));
     }
     Ok(text)
 }
@@ -167,67 +187,319 @@ fn now(utc: bool) -> String {
     bu_utmp::date(&zone, seconds, "%Y%m%d%H%M%S")
 }
 
-/// What the key is good for, if the files of AuthorizedKeysFile hold it. The faults of those
-/// that cannot be used are for the log.
-pub fn authorizes(
-    config: &Config,
-    to: &Connection,
-    owner: &Owner,
-    key: &[u8],
-    log: &mut Vec<String>,
-) -> Option<Grant> {
-    let usual = [
-        b".ssh/authorized_keys".to_vec(),
-        b".ssh/authorized_keys2".to_vec(),
-    ];
-    let named = config.values("authorizedkeysfile", Some(to));
-    for file in named.map_or(&usual[..], Vec::as_slice) {
-        if file.eq_ignore_ascii_case(b"none") {
-            continue;
+/// A key that a client offers to log in with.
+pub struct Offered<'a> {
+    /// The name of the signature that is to come.
+    pub algorithm: &'a [u8],
+    /// The key as the client sent it, which can be a certificate, and the key alone.
+    pub sent: &'a [u8],
+    pub key: Vec<u8>,
+    pub certificate: Option<Certificate<'a>>,
+}
+impl<'a> Offered<'a> {
+    pub fn read(algorithm: &'a [u8], sent: &'a [u8]) -> Result<Self, String> {
+        let certificate = match Certificate::is(sent) {
+            true => Some(Certificate::read(sent).map_err(|_| "malformed certificate")?),
+            false => None,
+        };
+        // A certificate comes with the name of one for its signature, and nothing else does.
+        if certificate.is_some() != (plain(algorithm) != algorithm) {
+            return Err("the key is not of the kind that the login names".into());
         }
-        let pattern = match owner.path(file) {
-            Ok(path) => Path::new(owner.home).join(path),
-            Err(why) => {
-                log.push(why);
+        let key = certificate.as_ref().map(|c| c.key.clone());
+        Ok(Self {
+            algorithm,
+            sent,
+            key: key.unwrap_or_else(|| sent.to_vec()),
+            certificate,
+        })
+    }
+    /// What a token of a command stands for, where `principals` says for which of the two.
+    fn token(&self, letter: u8, principals: bool) -> Option<Vec<u8>> {
+        let name = |key: &[u8]| Fields(key).string().unwrap_or_default().to_vec();
+        Some(match letter {
+            b'f' => fingerprint(&self.key).into_bytes(),
+            b'k' => encode(self.sent),
+            b't' => name(self.sent),
+            _ if !principals => return None,
+            letter => {
+                let certificate = self.certificate.as_ref()?;
+                match letter {
+                    b'F' => fingerprint(certificate.authority).into_bytes(),
+                    b'K' => encode(certificate.authority),
+                    b'T' => name(certificate.authority),
+                    b'i' => certificate.id.to_vec(),
+                    b's' => certificate.serial.to_string().into_bytes(),
+                    _ => return None,
+                }
+            }
+        })
+    }
+}
+
+/// A command of the configuration, ready to run.
+pub struct Call {
+    pub words: Vec<Vec<u8>>,
+    pub user: Vec<u8>,
+    /// When the login ends without it.
+    pub until: Option<Instant>,
+}
+/// Runs a command, and hands on each line that it writes.
+pub type Runner<'a> = &'a dyn Fn(&Call, &mut dyn FnMut(&[u8])) -> Result<(), String>;
+
+/// A login with a key, and all that decides about it.
+pub struct Judge<'a> {
+    pub config: &'a Config,
+    pub to: &'a Connection,
+    pub owner: Owner<'a>,
+    pub offered: Offered<'a>,
+    /// This end of the connection, and the client's.
+    pub ends: [SocketAddr; 2],
+    pub until: Option<Instant>,
+    pub run: Runner<'a>,
+}
+/// What a line says about a key: nothing, what it is good for, or why it is good for nothing now.
+type Said = Option<Result<Grant, String>>;
+
+impl Judge<'_> {
+    /// The value of a keyword that is not `none`.
+    fn named(&self, name: &str) -> Option<&[u8]> {
+        let value = self.config.given(name, Some(self.to))?;
+        (!value.eq_ignore_ascii_case(b"none")).then_some(value)
+    }
+
+    /// What the key is good for, as the first line that is good for it says: one of the files of
+    /// AuthorizedKeysFile, then TrustedUserCAKeys for a certificate, and AuthorizedKeysCommand
+    /// last, so that its program keeps nobody out who can log in without it. What kept the key
+    /// out is for the log.
+    pub fn grant(&self, log: &mut Vec<String>) -> Option<Grant> {
+        let usual = [
+            b".ssh/authorized_keys".to_vec(),
+            b".ssh/authorized_keys2".to_vec(),
+        ];
+        let named = self.config.values("authorizedkeysfile", Some(self.to));
+        for file in named.map_or(&usual[..], Vec::as_slice) {
+            if file.eq_ignore_ascii_case(b"none") {
                 continue;
             }
-        };
-        for path in patterns::files(&pattern) {
-            let text = check_path(&path, [0, owner.uid], false).and_then(|()| read(&path));
-            let text = match text {
-                Ok(text) => text,
+            let pattern = match self.owner.path(file) {
+                Ok(path) => Path::new(self.owner.home).join(path),
                 Err(why) => {
                     log.push(why);
                     continue;
                 }
             };
-            let known = lines(&text).filter_map(granted);
-            for (_, grant) in known.filter(|(known, grant)| known == key && !grant.authority) {
-                match grant.refusal(to.address, now) {
-                    None => return Some(grant),
-                    Some(why) => log.push(format!("{}: {why}", path.display())),
+            for path in patterns::files(&pattern) {
+                let text = match self.own_file(&path) {
+                    Ok(text) => text,
+                    Err(why) => {
+                        log.push(why);
+                        continue;
+                    }
+                };
+                for said in lines(&text).filter_map(|line| self.about(line)) {
+                    match said {
+                        Ok(grant) => return Some(grant),
+                        Err(why) => log.push(format!("{}: {why}", path.display())),
+                    }
                 }
             }
         }
+        match self.trusted(log) {
+            Some(Ok(grant)) => return Some(grant),
+            Some(Err(why)) => log.push(why),
+            None => {}
+        }
+        let command = self.named("authorizedkeyscommand")?;
+        self.command(command, false, &|line| self.about(line), log)
     }
-    None
+    /// The text of a file that only root and the account can change.
+    fn own_file(&self, path: &Path) -> Result<Vec<u8>, String> {
+        check_path(path, [0, self.owner.uid], false)?;
+        read(path, MAX_KEYS, true)
+    }
+
+    /// What a line of an authorized_keys file says about the key.
+    fn about(&self, line: &[u8]) -> Said {
+        let (known, grant) = granted(line)?;
+        let Some(certificate) = &self.offered.certificate else {
+            if known != self.offered.key || grant.authority {
+                return None;
+            }
+            // The names are those of certificates, and the line is a mistake: it is not known
+            // what it was to say.
+            return Some(match grant.principals {
+                Some(_) => Err("principals= is for the key of an authority".into()),
+                None => self.now(grant),
+            });
+        };
+        if known != certificate.authority || !grant.authority {
+            return None;
+        }
+        // The account's own line can take a certificate for everyone. That of the system cannot.
+        let user = self.owner.name.as_bytes();
+        let good = match &grant.principals {
+            Some(list) => list
+                .split(|b| *b == b',')
+                .any(|name| certificate.names(name)),
+            None => certificate.principals.is_empty() || certificate.names(user),
+        };
+        Some(match good {
+            true => self.now(grant),
+            false => Err("the certificate is not for this user".into()),
+        })
+    }
+    /// What is left of a grant for this client and at this time.
+    fn now(&self, grant: Grant) -> Result<Grant, String> {
+        if let Some(why) = grant.refusal(self.to.address, now) {
+            return Err(why.into());
+        }
+        match &self.offered.certificate {
+            Some(certificate) => grant.within(certificate, self.to.address),
+            None => Ok(grant),
+        }
+    }
+
+    /// What a certificate is good for by an authority of TrustedUserCAKeys. Where the account has
+    /// a list of principals, the certificate has to have one of those, and otherwise the name of
+    /// the user.
+    fn trusted(&self, log: &mut Vec<String>) -> Said {
+        let certificate = self.offered.certificate.as_ref()?;
+        let path = Path::new(OsStr::from_bytes(self.named("trustedusercakeys")?));
+        let text = match read(path, MAX_LIST, false) {
+            Ok(text) => text,
+            Err(why) => return Some(Err(why)),
+        };
+        // As in the original, nothing counts from a line on that is not a key.
+        let mut known = lines(&text).map_while(key::line);
+        if !known.any(|key| key == certificate.authority) {
+            return None;
+        }
+        let file = self.named("authorizedprincipalsfile");
+        let command = self.named("authorizedprincipalscommand");
+        if file.is_none() && command.is_none() {
+            return Some(match certificate.names(self.owner.name.as_bytes()) {
+                true => self.now(Grant::default()),
+                false => Err("the certificate is not for this user".into()),
+            });
+        }
+        let line = |line: &[u8]| self.principal(line, certificate);
+        if let Some(file) = file {
+            let path = self.owner.path(file);
+            let path = path.map(|path| Path::new(self.owner.home).join(path));
+            match path.and_then(|path| self.own_file(&path)) {
+                Ok(text) => match lines(&text).find_map(line) {
+                    // The first line that has a principal of the certificate decides for the file.
+                    Some(Ok(grant)) => return Some(Ok(grant)),
+                    Some(Err(why)) => log.push(why),
+                    None => {}
+                },
+                Err(why) => log.push(why),
+            }
+        }
+        if let Some(command) = command {
+            if let Some(grant) = self.command(command, true, &line, log) {
+                return Some(Ok(grant));
+            }
+        }
+        Some(Err(
+            "the certificate has no principal that is listed for this user".into(),
+        ))
+    }
+    /// What a line of AuthorizedPrincipalsFile says: options as of a key, and a principal. As in
+    /// the original, the first # begins a comment, also in quotes.
+    fn principal(&self, line: &[u8], certificate: &Certificate) -> Said {
+        let line = line.split(|b| *b == b'#').next()?.trim_ascii();
+        let at = line.iter().rposition(u8::is_ascii_whitespace);
+        let (options, name) = line.split_at(at.map_or(0, |at| at + 1));
+        if !certificate.names(name) {
+            return None;
+        }
+        let grant = match options.trim_ascii() {
+            b"" => Grant::default(),
+            options => Grant::read(options)?,
+        };
+        Some(match grant.authority || grant.principals.is_some() {
+            true => Err("an option of a principal is one for the key of an authority".into()),
+            false => self.now(grant),
+        })
+    }
+
+    /// Run a command, and ask `about` what each line says. The first that says something good
+    /// counts, if the command then ends well.
+    fn command(
+        &self,
+        line: &[u8],
+        principals: bool,
+        about: &dyn Fn(&[u8]) -> Said,
+        log: &mut Vec<String>,
+    ) -> Option<Grant> {
+        let mut found = None;
+        let mut each = |line: &[u8]| {
+            let line = line.trim_ascii();
+            if found.is_some() || line.is_empty() || line.starts_with(b"#") {
+                return;
+            }
+            match about(line) {
+                Some(Ok(grant)) => found = Some(grant),
+                Some(Err(why)) => log.push(why),
+                None => {}
+            }
+        };
+        let done = self
+            .call(line, principals)
+            .and_then(|call| (self.run)(&call, &mut each));
+        if let Err(why) = done {
+            log.push(why);
+            return None;
+        }
+        found
+    }
+    fn call(&self, line: &[u8], principals: bool) -> Result<Call, String> {
+        let name = match principals {
+            true => "authorizedprincipalscommanduser",
+            false => "authorizedkeyscommanduser",
+        };
+        let user = self.named(name).ok_or("a command has no user to run it")?;
+        let token = |letter| match letter {
+            // The original has this end of the connection first, unlike its manual page.
+            b'C' => {
+                let [own, peer] = self.ends.map(|end| format!("{} {}", end.ip(), end.port()));
+                Some(format!("{own} {peer}").into_bytes())
+            }
+            // There are no routing domains.
+            b'D' => Some(Vec::new()),
+            letter => self
+                .owner
+                .token(letter)
+                .or_else(|| self.offered.token(letter, principals)),
+        };
+        let words = config::words(line).ok_or("a command with a quote that does not end")?;
+        let mut words = words
+            .iter()
+            .map(|word| expand(word, token))
+            .collect::<Result<Vec<_>, _>>()?;
+        if words.len() == 1 && !principals {
+            words.push(self.owner.name.into());
+        }
+        Ok(Call {
+            words,
+            user: expand(user, token)?,
+            until: self.until,
+        })
+    }
 }
 
-/// Why no login may use the key with this algorithm for its signature, of all those that a file
-/// could name.
-pub fn unwanted(
-    config: &Config,
-    to: &Connection,
-    algorithm: &[u8],
-    offered: &[u8],
-) -> Option<String> {
+/// Why no login may use the key, of all the reasons that hold whatever a file says about it.
+pub fn unwanted(config: &Config, to: &Connection, offered: &Offered) -> Option<String> {
     let to = Some(to);
-    if Fields(offered).string().is_err() {
+    if Fields(&offered.key).string().is_err() {
         return Some("malformed key".into());
     }
     if !config.says_yes("pubkeyauthentication", to) {
         return Some("PubkeyAuthentication is no".into());
     }
+    let algorithm = offered.algorithm;
     if !patterns::list(config.word("pubkeyacceptedalgorithms", to), algorithm) {
         return Some(format!(
             "key type {} is not in PubkeyAcceptedAlgorithms",
@@ -235,28 +507,55 @@ pub fn unwanted(
         ));
     }
     let least = config.number("requiredrsasize", to) as usize;
-    if let Some(bits) = rsa_bits(offered).filter(|bits| *bits < least) {
-        return Some(format!("RSA key of {bits} bits is under RequiredRSASize"));
+    let certificate = offered.certificate.as_ref();
+    for key in [Some(&offered.key[..]), certificate.map(|c| c.authority)] {
+        if let Some(bits) = key.and_then(rsa_bits).filter(|bits| *bits < least) {
+            return Some(format!("RSA key of {bits} bits is under RequiredRSASize"));
+        }
+    }
+    if let Some(certificate) = certificate {
+        let algorithms = config.word("casignaturealgorithms", to);
+        if let Err(why) = holds(certificate, algorithms) {
+            return Some(why);
+        }
     }
     let file = config.given("revokedkeys", to)?;
     let path = Path::new(OsStr::from_bytes(file));
-    let revoked = match read(path) {
+    let list = match read(path, MAX_LIST, false) {
         Ok(text) => text,
         // Without the list any key could be one of it.
         Err(why) => return Some(format!("cannot read the revoked keys: {why}")),
     };
-    for line in lines(&revoked) {
-        match key::line(line) {
-            Some(known) if known == offered => return Some("key is revoked".into()),
-            Some(_) => {}
-            None => return Some(format!("{}: a line is not a key", path.display())),
-        }
+    match revoked::holds(&list, &offered.key, certificate) {
+        Ok(false) => None,
+        Ok(true) => Some("key is revoked".into()),
+        Err(why) => Some(format!("{}: {why}", path.display())),
     }
-    None
+}
+/// Whether a certificate is one of a user that its authority signed, and that is good now.
+fn holds(certificate: &Certificate, algorithms: &[u8]) -> Result<(), String> {
+    if !certificate.user {
+        return Err("the certificate is not one of a user".into());
+    }
+    let algorithm = certificate.algorithm();
+    let algorithm = algorithm.ok_or("the certificate has no good signature that is known here")?;
+    if !patterns::list(algorithms, algorithm) {
+        return Err(format!(
+            "the certificate is signed with {}, which is not in CASignatureAlgorithms",
+            shown(algorithm)
+        ));
+    }
+    let since = SystemTime::now().duration_since(UNIX_EPOCH);
+    let now = since.map_or(0, |since| since.as_secs());
+    match now {
+        _ if now < certificate.after => Err("the certificate is not good yet".into()),
+        _ if now >= certificate.before => Err("the certificate has expired".into()),
+        _ => Ok(()),
+    }
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::os::unix::fs::{symlink, PermissionsExt};
 
@@ -320,9 +619,42 @@ mod tests {
         }
         out
     }
+    /// One of the keys, certificates, and revocation lists that ssh-keygen made.
+    pub fn made(name: &str) -> Vec<u8> {
+        let text = include_str!("../tests/data/certificates.txt");
+        let mut lines = text.lines().filter_map(|line| line.split_once(' '));
+        let (_, text) = lines.find(|(own, _)| *own == name).expect(name);
+        bu_cipher::pem::decode(text.as_bytes()).unwrap()
+    }
+    /// What the files say about a login of bob with a key or a certificate.
+    fn grant(
+        text: &str,
+        owner: Owner,
+        to: &Connection,
+        sent: &[u8],
+        log: &mut Vec<String>,
+    ) -> Option<Grant> {
+        let name = Fields(sent).string().unwrap();
+        let end = SocketAddr::new(to.address.unwrap(), 22);
+        let judge = Judge {
+            config: &config(text),
+            to,
+            owner,
+            offered: Offered::read(name, sent).unwrap(),
+            ends: [end; 2],
+            until: None,
+            // A command writes its second word, and is only good for a user of its own.
+            run: &|call, each| {
+                each(call.words.get(1).map_or(b"", |word| &word[..]));
+                let known = call.user == b"nobody" && call.until.is_none();
+                known.then_some(()).ok_or("failed".into())
+            },
+        };
+        judge.grant(log)
+    }
     fn line(key: &[u8]) -> String {
         let kind = String::from_utf8_lossy(Fields(key).string().unwrap()).into_owned();
-        let text = String::from_utf8(crate::keys::tests::encode(key)).unwrap();
+        let text = String::from_utf8(encode(key)).unwrap();
         format!("{kind} {text} me@here\n")
     }
 
@@ -350,14 +682,14 @@ mod tests {
         }
         mode("bob.keys", 0o644);
         mode(".ssh/authorized_keys2", 0o600);
-        let owner = Owner {
+        let owner = || Owner {
             name: "bob",
             uid,
             home: dir.to_str().unwrap(),
         };
         let finds = |text: &str, key: &[u8]| {
             let mut log = Vec::new();
-            let found = authorizes(&config(text), &bob(), &owner, key, &mut log);
+            let found = grant(text, owner(), &bob(), key, &mut log);
             (found.is_some(), log.len())
         };
         assert_eq!(finds("", &key), (true, 0));
@@ -367,6 +699,10 @@ mod tests {
         assert_eq!(finds("AuthorizedKeysFile %h/*.keys", &other), (true, 0));
         assert_eq!(finds("AuthorizedKeysFile %x", &other), (false, 1));
         assert_eq!(finds("AuthorizedKeysFile link", &other), (false, 1));
+        // A command that fails is no matter to someone whom a file lets in.
+        let command = "AuthorizedKeysCommand /x\nAuthorizedKeysCommandUser root";
+        assert_eq!(finds(command, &key), (true, 0));
+        assert_eq!(finds(command, &other), (false, 1));
         // The first line that is good for the client counts. One with an unknown option is not.
         let limited = ["no-such ", "from=\"192.0.2.1\" ", "command=\"x y\" ", ""];
         let limited: String = limited
@@ -374,9 +710,15 @@ mod tests {
             .concat();
         fs::write(dir.join("limited"), limited).unwrap();
         mode("limited", 0o644);
-        let config = config("AuthorizedKeysFile limited");
         let mut log = Vec::new();
-        let grant = authorizes(&config, &bob(), &owner, &key, &mut log).unwrap();
+        let grant = grant(
+            "AuthorizedKeysFile limited",
+            owner(),
+            &bob(),
+            &key,
+            &mut log,
+        )
+        .unwrap();
         assert_eq!((grant.command, log.len()), (Some(b"x y".to_vec()), 1));
         mode("bob.keys", 0o664);
         assert_eq!(finds("AuthorizedKeysFile bob.keys", &other), (false, 1));
@@ -384,7 +726,8 @@ mod tests {
         assert_eq!(finds("", &key), (false, 1));
 
         let refused = |text: &str, key: &[u8]| {
-            unwanted(&self::config(text), &bob(), b"ssh-ed25519", key).is_some()
+            let offered = Offered::read(b"ssh-ed25519", key).unwrap();
+            unwanted(&config(text), &bob(), &offered).is_some()
         };
         mode("bob.keys", 0o644);
         let list = dir.join("bob.keys");
@@ -409,7 +752,8 @@ mod tests {
                 true => &b"rsa-sha2-256"[..],
                 false => b"ssh-ed25519",
             };
-            unwanted(&config(text), &bob(), algorithm, key).is_some()
+            let offered = Offered::read(algorithm, key).unwrap();
+            unwanted(&config(text), &bob(), &offered).is_some()
         };
         assert!(!refused("", &small) && !refused("", &ed));
         assert!(!refused("RequiredRSASize 2048", &small));
@@ -424,5 +768,146 @@ mod tests {
         assert!(refused("Match User bob\nPubkeyAuthentication no", &ed));
         assert!(!refused("Match User al\nPubkeyAuthentication no", &ed));
         assert!(refused("", b"\0\0"));
+    }
+
+    // Each answer is that of the original to the same login.
+    #[test]
+    fn certificates_are_good_for_what_they_name() {
+        let kept = |text: &str, sent: &[u8]| {
+            let offered = Offered::read(Fields(sent).string().unwrap(), sent).unwrap();
+            unwanted(&config(text), &bob(), &offered)
+        };
+        for (name, why) in [
+            ("ok", None),
+            ("byec", None),
+            ("host", Some("the certificate is not one of a user")),
+            ("old", Some("the certificate has expired")),
+            ("new", Some("the certificate is not good yet")),
+            (
+                "byrsa1",
+                Some("the certificate has no good signature that is known here"),
+            ),
+        ] {
+            assert_eq!(kept("", &made(name)).as_deref(), why, "{name}");
+        }
+        let ok = made("ok");
+        assert!(kept("CASignatureAlgorithms rsa-sha2-512", &ok).is_some());
+        assert!(kept("PubkeyAcceptedAlgorithms ssh-ed25519", &ok).is_some());
+        assert!(Offered::read(b"ssh-ed25519", &ok).is_err());
+        // Another name than the one that was signed.
+        let mut changed = ok.clone();
+        let at = ok.windows(3).position(|w| w == b"bob").unwrap();
+        changed[at] = b'r';
+        assert!(kept("", &changed).is_some());
+
+        let dir = std::env::current_dir().unwrap();
+        let dir = dir.join(format!("../target/sshd-principals-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let dir = dir.canonicalize().unwrap();
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
+        let uid = fs::metadata(&dir).unwrap().uid();
+        let ask_from = |address: &str, text: &str, name: &str| {
+            let owner = Owner {
+                name: "bob",
+                uid,
+                home: dir.to_str().unwrap(),
+            };
+            let text = text.replace("DIR", dir.to_str().unwrap());
+            let to = Connection {
+                address: Some(address.parse().unwrap()),
+                ..bob()
+            };
+            grant(&text, owner, &to, &made(name), &mut Vec::new())
+        };
+        let ask = |text: &str, name: &str| ask_from("10.1.1.1", text, name);
+        let put = |name: &str, text: &str| {
+            fs::write(dir.join(name), text).unwrap();
+            fs::set_permissions(dir.join(name), fs::Permissions::from_mode(0o644)).unwrap();
+        };
+        let ca = line(&made("ca"));
+        put("cas", &ca);
+        let system = "AuthorizedKeysFile keys\nTrustedUserCAKeys DIR/cas\n";
+        for (name, good) in [
+            ("ok", true),
+            ("two", true),
+            ("none", false),
+            ("by2", false),
+            ("far", true),
+            ("crit", false),
+            ("ext", true),
+            ("u_ed25519", false),
+        ] {
+            assert_eq!(ask(system, name).is_some(), good, "{name}");
+        }
+        // Data that is no string does harm only to what is known here.
+        put("own", &line(&made("own")));
+        for (name, good) in [
+            ("x-raw", true),
+            ("x-twice", true),
+            ("x-ptyraw", false),
+            ("x-fcraw", false),
+            ("x-fctail", false),
+            ("x-fc2", false),
+        ] {
+            let system = system.replace("cas", "own");
+            assert_eq!(ask(&system, name).is_some(), good, "{name}");
+        }
+        assert!(ask_from("127.0.0.1", system, "far").is_none());
+        assert!(ask_from("127.0.0.1", system, "near").is_some());
+        // A command says the same as a file, when it ends well.
+        let command = |args: &str, user: &str| {
+            let text = "AuthorizedKeysFile none\nAuthorizedKeysCommand /x";
+            let text = format!("{text} {args}\nAuthorizedKeysCommandUser {user}");
+            ask(&text, "u_ed25519").is_some()
+        };
+        assert!(command("\"%t %k\"", "nobody"));
+        assert!(!command("\"%t %k\"", "root"));
+        assert!(!command("\"%t %k\" %i", "nobody"));
+        let forced = ask(system, "force").unwrap();
+        assert!(forced.command.unwrap().starts_with(b"echo by cert"));
+        assert!(!ask(system, "nopty").unwrap().terminal);
+        assert!(ask(system, "ok").unwrap().terminal);
+        // The lines of an account, which can say more, or less, than the list of the system.
+        let listed = format!("{system}AuthorizedPrincipalsFile principals");
+        for (keys, principals, name, good) in [
+            ("", "bob\n", "ok", true),
+            ("", "x\n", "ok", false),
+            ("", "x\n", "two", true),
+            ("", "from=\"192.0.2.1\" bob\nx\n", "two", false),
+            ("", "bob # production account\n", "ok", true),
+            ("", "no-pty bob#x\n", "ok", true),
+            ("", "x # bob\n", "ok", false),
+            ("", "cert-authority bob\n", "ok", false),
+            ("", "", "ok", false),
+            (&ca[..], "", "ok", false),
+            (&format!("cert-authority {ca}"), "", "ok", true),
+            (&format!("cert-authority {ca}"), "", "none", true),
+            (&format!("cert-authority {ca}"), "", "by2", false),
+            (
+                &format!("cert-authority,principals=\"al,x\" {ca}"),
+                "",
+                "ok",
+                false,
+            ),
+            (
+                &format!("cert-authority,principals=\"al,x\" {ca}"),
+                "",
+                "two",
+                true,
+            ),
+            (
+                &format!("cert-authority,command=\"echo\" {ca}"),
+                "",
+                "force",
+                false,
+            ),
+            (&format!("cert-authority {ca}"), "", "ca", false),
+        ] {
+            put("keys", keys);
+            put("principals", principals);
+            let found = ask(&listed, name).is_some();
+            assert_eq!(found, good, "{keys}{principals}{name}");
+        }
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

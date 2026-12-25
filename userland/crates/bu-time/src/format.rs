@@ -381,14 +381,11 @@ impl<'a> Moment<'a> {
                 Cow::Owned(text)
             }
             Field::Unknown => {
-                let mut o = *o;
-                // The original does not count the last percent sign.
-                o.width = o.width.map(|w| w + usize::from(c == b'%'));
                 let mut text = literal.to_vec();
                 if o.upper || o.swap && b"bh".contains(&c) {
                     text.make_ascii_uppercase();
                 }
-                pad(out, &text, &o, b' ');
+                pad(out, &text, o, b' ');
                 return Ok(());
             }
         };
@@ -414,6 +411,12 @@ impl<'a> Moment<'a> {
                 pad(out, start, &o, b' ');
                 return Ok(());
             };
+            if self.kind == Kind::Date && c == b'%' && !o.is_plain {
+                // Measured: a percent sign there starts the next conversion.
+                pad(out, &start[..len], &o, b' ');
+                rest = letter;
+                continue;
+            }
             self.convert(out, c, &o, &start[..len + 1])?;
             rest = after;
         }

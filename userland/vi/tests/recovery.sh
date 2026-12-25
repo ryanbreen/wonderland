@@ -51,8 +51,84 @@ recovery_roundtrip() (
     printf 'original\n' | cmp - doc
 )
 
+# Keys in a file go to vi before those of the terminal, so one vi can start another here.
+recovery_question() (
+    vi=$(dirname "$ex")/vi
+    mkdir copies
+    export EXINIT="set directory=$PWD/copies"
+    try() {
+        printf "$1" >keys
+        script -q /dev/null "$vi" -s keys doc >screen </dev/null
+    }
+    asks_nothing() {
+        if grep -q ATTENTION screen; then return 1; fi
+    }
+    printf 'original\n' >doc
+    # Another vi has the file open: q leaves with 1, o only reads it, and e edits it.
+    printf 'q\033:qa!\r' >quit
+    printf 'o\033:set ro?\rx:w\r:q!\r' >only
+    printf 'e:s/original/both/|x\r' >edit
+    try ":!$vi -s quit doc; echo \$? >left\r:!$vi -s only doc\r:!$vi -s edit doc\r:q!\r"
+    grep -q 'STILL RUNNING' screen
+    grep -q '  readonly' screen
+    printf '1\n' | cmp - left
+    printf 'both\n' | cmp - doc
+    # An unchanged copy asks nothing, and the edits of a vi that ended come back with r.
+    try ':q\r'
+    asks_nothing
+    try 'x:preserve\r:q!\r'
+    printf 'both\n' | cmp - doc
+    try 'r\033:x\r'
+    grep -q ATTENTION screen
+    printf 'oth\n' | cmp - doc
+    try 'x:w\r:q\r'
+    asks_nothing
+    try 'd\033:q\r'
+    try ':q\r'
+    asks_nothing
+    printf 'th\n' | cmp - doc
+    # Each copy has its own question, the newest first, and d deletes one.
+    printf 'original\n' >doc
+    try 'x:preserve\r:q!\r'
+    try 'exxx:preserve\r:q!\r'
+    try 'dr\033:x\r'
+    printf 'riginal\n' | cmp - doc
+    test "$(ls -A copies | wc -l)" -eq 1
+)
+
+# What comes after the command that opens the file waits for the answer: q drops it, and
+# with e it goes on. A key that ends "Press ENTER" is not an answer.
+recovery_waits() (
+    vi=$(dirname "$ex")/vi
+    mkdir waiting
+    export EXINIT="set directory=$PWD/waiting"
+    waits() {
+        for answer in q e
+        do
+            printf 'original\n' >doc
+            printf 'other\n' >other
+            printf "$2$answer\033:qa!\r" >inner
+            printf ":!$vi -s inner $1\r:q!\r" >outer
+            script -q /dev/null "$vi" -s outer doc >screen </dev/null
+            grep -q 'STILL RUNNING' screen
+            if test "$answer" = q
+            then printf 'original\n' | cmp - doc
+            else printf "$3\n" | cmp - doc
+            fi
+        done
+        printf "$4\n" | cmp - other
+    }
+    waits other ':e doc|%%s/orig/X/|w\r' Xinal other
+    waits other ':map Z :e doc\026\rxx:w\026\rx\rZ' iginal other
+    waits other ':normal :e doc\026\rxx:w\026\r\r' iginal other
+    waits '-o other doc' ':windo s/^/X/|w\r' Xoriginal Xother
+    waits 'other doc' ':set hidden\r:argdo s/^/X/|w\r\r' Xoriginal Xother
+    waits "-c 's/^/X/|w' doc" '' Xoriginal other
+    waits '-c n -c s/^/X/ -c w other doc' '\r' Xoriginal other
+)
+
 status=0
-for case_name in recovery_startup recovery_roundtrip
+for case_name in recovery_startup recovery_roundtrip recovery_question recovery_waits
 do
     echo "$case_name"
     set +e

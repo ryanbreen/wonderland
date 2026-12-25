@@ -1,11 +1,10 @@
 //! Horizontal scrolling keeps a long line and its cursor together.
 //! Number field and ruler placement follow the vi and view captures.
-use crate::edit::{Visual, TEXT};
+use crate::edit::{Visual, ESCAPE, TEXT};
 use crate::motion::{next, Pos, Shape};
 use crate::rows::Rows;
 use bu_bytes::{ByteSlice, Unit};
 use bu_lines::{coded, Columns, ListChars};
-use bu_screen::Key;
 use std::borrow::Cow;
 
 pub(crate) const PLAIN: Columns = Columns {
@@ -290,6 +289,18 @@ fn with_carets(text: &[u8]) -> Cow<'_, [u8]> {
     }
 }
 
+/// Show what a key waits for in place of the character in a column.
+fn put_sign(line: &mut Vec<u8>, col: usize, sign: &[u8]) {
+    if line.contains(&ESCAPE) {
+        return;
+    }
+    let short = (col + 1).saturating_sub(PLAIN.width(line));
+    line.resize(line.len() + short, b' ');
+    let (at, _) = PLAIN.reach(line, col);
+    let end = next(line, at);
+    line.splice(at..end, sign.iter().copied());
+}
+
 impl Visual {
     /// The mode, as showmode shows it, and the register that a macro goes to.
     pub(crate) fn mode(&self) -> String {
@@ -305,7 +316,10 @@ impl Visual {
             String::new()
         } else if self.inserting {
             let kind = if self.insertion.replacing() {
-                "REPLACE"
+                match self.insertion.over_cells() {
+                    true => "VREPLACE",
+                    false => "REPLACE",
+                }
             } else {
                 "INSERT"
             };
@@ -333,9 +347,9 @@ impl Visual {
         }
         let Some((anchor, shape)) = self.anchor.filter(|_| self.is_between_keys()) else {
             let mut bytes = Vec::new();
-            let quote = self.insertion.waiting().map(Key::Byte);
+            let quote = self.insertion.waiting();
             let keys = match self.inserting {
-                true => quote.as_slice(),
+                true => &quote[..],
                 false => &self.keys[..],
             };
             for key in keys.iter().chain(&self.waiting) {
@@ -546,6 +560,12 @@ impl Visual {
                     line.cells += number;
                 }
             }
+            if let Some(sign) = self.line_sign() {
+                for line in &mut painted {
+                    line.text.insert(0, sign);
+                    line.cells += 1;
+                }
+            }
             if row == here.row {
                 let (down, col) = self.cell(&rows, here);
                 cursor = (out.len() + down + 1, col + 1);
@@ -571,7 +591,7 @@ impl Visual {
     /// Where the cursor is on the screen, from the row where its line starts.
     pub(crate) fn cell(&self, rows: &Rows, here: Pos) -> (usize, usize) {
         let col = self.cursor_column(rows, here);
-        let number = self.number_width();
+        let number = self.margin();
         let skip = if here.row == self.top { self.skip } else { 0 };
         match rows.wrap {
             true => (
@@ -584,7 +604,7 @@ impl Visual {
 
     /// Where the cursor is in its line: at the end of a tab, and at the start of any other
     /// character.
-    fn cursor_column(&self, rows: &Rows, here: Pos) -> usize {
+    pub(crate) fn cursor_column(&self, rows: &Rows, here: Pos) -> usize {
         let line = self.line(here.row);
         match self.inserting {
             true => rows.place(line, here.col).start,
@@ -608,6 +628,9 @@ impl Visual {
         self.editor.set_screen(rows);
         self.editor.cols = Some(cols);
         self.fit();
+        if let Some(asked) = self.question(rows, cols).filter(|_| self.pager.is_none()) {
+            return asked;
+        }
         // While a search is typed, the screen shows where it goes.
         let shown = self.preview();
         if shown.is_some() {
@@ -671,6 +694,12 @@ impl Visual {
             }
             lines.splice(..rows - 1, screen.drain(screen.len() + 1 - rows..));
         }
+        if let Some(sign) = self.insertion.sign().filter(|_| self.inserting) {
+            // A screen of one row with tab pages has no row for the text.
+            if let Some(line) = lines.get_mut(cursor.0 - 1) {
+                put_sign(line, cursor.1 - 1, &with_carets(sign));
+            }
+        }
         if let Some(pos) = self.show_match.take() {
             if (self.top..=self.bottom()).contains(&pos.row) {
                 let (row, col) = self.text_rows(pos, true).1;
@@ -698,7 +727,7 @@ impl Visual {
             let mut text = vec![c; sign];
             text.extend_from_slice(self.prompt.before_cursor());
             // Ctrl-V and Ctrl-R show that they wait for a key.
-            text.extend(self.prompt.waiting());
+            text.extend_from_slice(self.prompt.waiting());
             let shown = text.len() - sign;
             let rest = self.prompt.line().get(shown..);
             text.extend_from_slice(rest.unwrap_or_default());
@@ -717,6 +746,9 @@ impl Visual {
             pending.clear();
         } else if rows < 2 {
             return None;
+        }
+        if self.anchor.is_some() && !self.message.is_empty() {
+            pending.clear();
         }
         let mode = self.mode();
         let msg = match (&question, self.message.is_empty()) {

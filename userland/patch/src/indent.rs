@@ -68,6 +68,10 @@ fn command(line: &[u8]) -> bool {
     };
     side() && side() && sides.next().is_none()
 }
+/// Whether these are the numbers of the lines that a command of an ed script changes.
+fn range(lines: &[u8]) -> bool {
+    lines.first().is_some_and(u8::is_ascii_digit) && lines.iter().all(|c| b"0123456789,".contains(c))
+}
 /// Whether the line is a command of an ed script that adds the lines below it, up to a dot. Only
 /// the first one needs a number.
 fn adds(line: &[u8], script: bool) -> bool {
@@ -211,6 +215,8 @@ pub(crate) fn plain(data: &[u8]) -> Option<Plain> {
     let dot = lines.iter().rposition(|line| *line == b".\n");
     let mut script = false;
     while at < lines.len() {
+        // An ed script can also start with a deletion.
+        script |= lines[at].strip_suffix(b"d\n").is_some_and(range);
         if dot.is_some_and(|dot| at < dot) && adds(lines[at], script) {
             script = true;
             while lines[at] != b".\n" {
@@ -314,6 +320,7 @@ mod tests {
     fn what_an_ed_script_adds_stays() {
         let near = each(PATCH, |l| format!("  {l}"));
         assert_eq!(read(&format!("5a\nas in\n{near}.\n1c\n{near}.\n")), None);
+        assert_eq!(read(&format!("8,9d\na\n{near}.\n")), None);
         // Without the dot it is no script.
         let (text, _) = read(&format!("5a\n{near}")).unwrap();
         assert_eq!(text, format!("5a\n{PATCH}"));

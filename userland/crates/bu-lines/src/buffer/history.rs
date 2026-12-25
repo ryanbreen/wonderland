@@ -10,6 +10,8 @@ pub(super) struct Change {
     pub dot: usize,
     /// Where a screen editor's cursor was before the change.
     pub place: Option<(usize, usize)>,
+    /// Undoing it goes there if it reaches that line, and not only to its first line.
+    pub exact: bool,
     pub edits: Vec<Edit>,
     pub version: u64,
     pub partial: bool,
@@ -46,6 +48,8 @@ pub(super) struct History {
     pub made: usize,
     /// The time of the change that was undone or done again last, if no other was made.
     moved: Option<u64>,
+    /// How many changes were ever undone or done again.
+    reversed: usize,
     /// How many times the file was written, and which of them the text goes by.
     writes: usize,
     write: usize,
@@ -77,6 +81,14 @@ pub(crate) struct Past {
     version: u64,
     partial: bool,
     history: History,
+}
+
+/// The text on the other side of ed's undo, while a global command runs.
+pub(crate) struct Side {
+    text: Vec<Line>,
+    dot: usize,
+    version: u64,
+    partial: bool,
 }
 
 pub(crate) fn now() -> u64 {
@@ -269,9 +281,63 @@ impl Buffer {
             change.saved = history.writes;
         }
     }
+    /// Undo what a global command of ed did so far, which started on line `dot`, or go back to
+    /// the other side of an undo. Returns the side that was left.
+    pub(crate) fn flip(&mut self, side: Option<Side>, dot: Option<usize>) -> Result<Side> {
+        let dot = dot.filter(|_| side.is_some() || !self.pending.edits.is_empty());
+        let dot = dot.ok_or(OLDEST)?;
+        let left = Side {
+            text: self.lines.clone(),
+            dot: self.dot,
+            version: self.version,
+            partial: self.partial,
+        };
+        if let Some(side) = side {
+            self.pending = Change::default();
+            self.lines = side.text;
+            self.dot = side.dot;
+            self.version = side.version;
+            self.partial = side.partial;
+        } else {
+            self.pending.dot = dot;
+            self.undo()?;
+            self.forget_changes();
+        }
+        Ok(left)
+    }
+    /// End a global command of ed that started on line `dot`. Undoing it goes back to there,
+    /// or if it undid something itself, to the other side of that. Without a line there is no
+    /// way back.
+    pub(crate) fn end_global(&mut self, side: Option<Side>, dot: Option<usize>) {
+        if let Some(side) = side {
+            self.pending = Change {
+                dot: side.dot,
+                version: side.version,
+                partial: side.partial,
+                edits: vec![Edit {
+                    at: 0,
+                    remove: self.len(),
+                    insert: side.text,
+                }],
+                ..Change::default()
+            };
+        } else if let Some(dot) = dot.filter(|_| !self.pending.edits.is_empty()) {
+            self.pending.dot = dot;
+        } else {
+            self.pending = Change::default();
+        }
+    }
     /// Drop the history, which starts with the file and not before it.
     pub(crate) fn forget_changes(&mut self) {
         self.history = History::default();
+    }
+    /// How many changes were ever undone or done again.
+    pub fn undone(&self) -> usize {
+        self.history.reversed
+    }
+    /// A number that each change, each undo, and each redo makes another one.
+    pub fn steps(&self) -> usize {
+        self.history.made + self.history.reversed
     }
     /// How many changes were ever made.
     pub fn made(&self) -> usize {
@@ -416,7 +482,15 @@ impl Buffer {
                 .splice(e.at..e.at + e.remove, std::mem::take(&mut e.insert))
                 .collect();
             e.remove = count;
+            if !self.heirs.is_empty() {
+                self.keep_places(e.at, count, &e.insert);
+            }
         }
+        // Undoing and doing again are changes too for the mark . and the change list.
+        if let Some(edit) = change.edits.last() {
+            let _ = self.mark(b'.', (edit.at + 1).min(self.len()), 0);
+        }
+        self.history.reversed += 1;
         self.history.moved = Some(change.time);
         change
     }
@@ -436,7 +510,16 @@ impl Buffer {
         self.settle();
         let change = self.history.undo.pop().ok_or(OLDEST)?;
         let inverse = self.reverse(change);
-        let place = Self::first_changed(&inverse);
+        let reached = |row: usize| {
+            let first = inverse.edits.iter().map(|e| e.at + 1).min();
+            let last = inverse.edits.iter().map(|e| e.at + e.remove + 1).max();
+            first.is_some_and(|first| first <= row) && last.is_some_and(|last| row <= last)
+        };
+        let exact = |place: &(usize, usize)| inverse.exact && reached(place.0);
+        let place = match inverse.place.filter(exact) {
+            Some((row, col)) => (row, Some(col)),
+            None => Self::first_changed(&inverse),
+        };
         if inverse.saved != 0 {
             self.history.write = inverse.saved - 1;
         }

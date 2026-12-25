@@ -3,6 +3,7 @@ use bu_diag::Diagnostics;
 use bu_opt::{Arg, Spec};
 use std::ffi::OsStr;
 use std::io::{self, Write};
+use std::os::unix::ffi::OsStrExt;
 use std::process::ExitCode;
 
 const HELP: &str = r#"Usage: uniq [OPTION]... [INPUT [OUTPUT]]
@@ -208,6 +209,31 @@ fn misuse(text: String) -> io::Error {
     io::Error::other(text + "\nTry 'uniq --help' for more information.")
 }
 
+/// The METHOD of --all-repeated or --group: the start of its name is enough.
+fn choose(option: &str, value: Option<&OsStr>, default: &'static str) -> io::Result<&'static str> {
+    let known: &[&str] = match option {
+        "group" => &["prepend", "append", "separate", "both"],
+        _ => &["none", "prepend", "separate"],
+    };
+    let Some(value) = value else {
+        return Ok(default);
+    };
+    // An empty one is the start of them all.
+    let fault = match known
+        .iter()
+        .find(|name| name.as_bytes().starts_with(value.as_bytes()))
+    {
+        Some(name) if !value.is_empty() => return Ok(name),
+        Some(_) => "ambiguous",
+        None => "invalid",
+    };
+    Err(misuse(format!(
+        "{fault} argument {} for ‘--{option}’\nValid arguments are:\n  - ‘{}’",
+        bu_quote::locale(value),
+        known.join("’\n  - ‘")
+    )))
+}
+
 fn run(p: bu_opt::Parsed) -> io::Result<u8> {
     let mut cmp = Compare {
         charset: Charset::of_locale(),
@@ -216,7 +242,6 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
     let (mut count, mut repeated, mut single, mut all, mut group) =
         (false, false, false, false, false);
     let mut method = "none";
-    let mut method_arg = None;
     let mut end = b'\n';
     for o in p.options {
         let val = o.value.map(|x| x.to_str().unwrap_or_default());
@@ -237,13 +262,11 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
             "repeated" => repeated = true,
             "duplicates" | "all-repeated" => {
                 all = true;
-                method_arg = o.value;
-                method = val.unwrap_or("none")
+                method = choose("all-repeated", o.value, "none")?
             }
             "group" => {
                 group = true;
-                method_arg = o.value;
-                method = val.unwrap_or("separate")
+                method = choose("group", o.value, "separate")?
             }
             "ignore-case" => cmp.fold = Some(Letters::current()),
             "skip-fields" => cmp.fields = number("fields to skip")?,
@@ -252,6 +275,10 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
             "zero-terminated" => end = 0,
             _ => {}
         }
+    }
+    if let Some(extra) = p.operands.get(2) {
+        let extra = bu_quote::locale(extra);
+        return Err(misuse(format!("extra operand {extra}")));
     }
     if group && (count || repeated || single || all) {
         return Err(misuse(
@@ -262,40 +289,6 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
         return Err(misuse(
             "printing all duplicated lines and repeat counts is meaningless".into(),
         ));
-    }
-    let known = ["prepend", "separate", "append", "both", "none"];
-    let full = known
-        .into_iter()
-        .find(|v| !method.is_empty() && v.starts_with(method))
-        .filter(|&v| match v {
-            "prepend" | "separate" => true,
-            "none" => !group,
-            _ => group,
-        });
-    let Some(method) = full else {
-        let (name, choices) = if group {
-            (
-                "group",
-                "  - ‘prepend’\n  - ‘append’\n  - ‘separate’\n  - ‘both’",
-            )
-        } else {
-            ("all-repeated", "  - ‘none’\n  - ‘prepend’\n  - ‘separate’")
-        };
-        let value = method_arg.unwrap_or_default();
-        // An empty one is the start of them all.
-        let fault = if value.is_empty() {
-            "ambiguous"
-        } else {
-            "invalid"
-        };
-        return Err(misuse(format!(
-            "{fault} argument {} for ‘--{name}’\nValid arguments are:\n{choices}",
-            bu_quote::locale(value)
-        )));
-    };
-    if let Some(extra) = p.operands.get(2) {
-        let extra = bu_quote::locale(extra);
-        return Err(misuse(format!("extra operand {extra}")));
     }
     let path = p.operands.first().copied().unwrap_or(OsStr::new("-"));
     let reading = format!("error reading {}", bu_quote::diagnostic(path));

@@ -1,17 +1,19 @@
 //! Logins with public keys (RFC 4252): each key that a client offers is held against the files
 //! of the account, and the one that is good signs the session.
 use crate::{
-    access::{self, Owner},
+    access::{self, Judge, Offered, Owner},
+    command,
     config::shown,
     file::{group_names, Config, Connection},
     grant::Grant,
-    keys::fingerprint,
+    keys::{fingerprint, kind},
     line::Line,
-    note,
+    note, server,
 };
 use bu_accounts::{Account, Database};
 use bu_login::session;
 use bu_ssh::{
+    certificate::{plain, Certificate},
     serve::{
         self,
         number::{DISCONNECT, SERVICE_ACCEPT, SERVICE_REQUEST},
@@ -20,7 +22,7 @@ use bu_ssh::{
     wire::{Fields, Put},
     Error,
 };
-use std::{fs, net::SocketAddr, path::Path};
+use std::{fs, net::SocketAddr, path::Path, time::Instant};
 
 const REQUEST: u8 = 50;
 const FAILURE: u8 = 51;
@@ -66,6 +68,8 @@ pub enum Failed {
     Line(Error),
     /// RefuseConnection keeps the user out.
     Refused,
+    /// Nobody may log in now.
+    Closed,
     /// The client had its tries.
     Many,
 }
@@ -79,14 +83,11 @@ impl From<Error> for Failed {
 pub struct Gate<'a> {
     pub config: &'a Config,
     pub ends: Ends,
+    /// When the time for the login is over.
+    end: Option<Instant>,
     /// The last user who was refused.
     pub user: Option<String>,
     failures: u32,
-}
-/// A request for a login with a key.
-struct Offered<'a> {
-    algorithm: &'a [u8],
-    key: &'a [u8],
 }
 
 fn message(number: u8, parts: &[&[u8]]) -> Vec<u8> {
@@ -104,13 +105,19 @@ pub fn leave(line: &mut Server<Line>, reason: u32, why: &str) {
 }
 
 impl<'a> Gate<'a> {
-    pub fn new(config: &'a Config, ends: Ends) -> Self {
+    pub fn new(config: &'a Config, ends: Ends, end: Option<Instant>) -> Self {
         Self {
             config,
             ends,
+            end,
             user: None,
             failures: 0,
         }
+    }
+
+    /// Whether the client tried anything that did not let it in.
+    pub fn tried(&self) -> bool {
+        self.failures > 0
     }
 
     /// Whether the user may log in with the key, and what the key is good for.
@@ -118,18 +125,19 @@ impl<'a> Gate<'a> {
         &self,
         to: &Connection,
         user: &str,
-        offered: &Offered,
+        algorithm: &[u8],
+        key: &[u8],
     ) -> Result<(Account, Grant), String> {
         let account = session::validate(Path::new("/"), user)?.account;
         may_log_in(&account)?;
         if let Some(why) = access::refusal(self.config, to) {
             return Err(why);
         }
-        let Offered { algorithm, key } = *offered;
         if !serve::known(algorithm) {
             return Err(format!("no signatures of the kind {}", shown(algorithm)));
         }
-        if let Some(why) = access::unwanted(self.config, to, algorithm, key) {
+        let offered = Offered::read(algorithm, key)?;
+        if let Some(why) = access::unwanted(self.config, to, &offered) {
             return Err(why);
         }
         let owner = Owner {
@@ -137,8 +145,17 @@ impl<'a> Gate<'a> {
             uid: account.uid,
             home: &account.home,
         };
+        let judge = Judge {
+            config: self.config,
+            to,
+            owner,
+            offered,
+            ends: [self.ends.local, self.ends.peer],
+            until: self.end,
+            run: &command::run,
+        };
         let mut faults = Vec::new();
-        if let Some(grant) = access::authorizes(self.config, to, &owner, key, &mut faults) {
+        if let Some(grant) = judge.grant(&mut faults) {
             return Ok((account, grant));
         }
         faults.push("no such authorized key".into());
@@ -178,7 +195,8 @@ impl<'a> Gate<'a> {
                     self.user = Some(user);
                     return Err(Failed::Refused);
                 }
-                line.takes(self.config.word("pubkeyacceptedalgorithms", Some(&to)))?;
+                let kinds = self.config.word("pubkeyacceptedalgorithms", Some(&to));
+                line.takes(server::signatures(kinds).as_bytes())?;
                 self.greet(line, &to)?;
             }
             // The client asks with this what there is.
@@ -212,7 +230,7 @@ impl<'a> Gate<'a> {
                         line.say(&message(BANNER, &[&text, b""]))?;
                         leave(line, 14, "Logins are not allowed now");
                         self.user = Some(user);
-                        return Err(Failed::Refused);
+                        return Err(Failed::Closed);
                     }
                     line.say(&[SUCCESS])?;
                     line.enter();
@@ -265,12 +283,9 @@ impl<'a> Gate<'a> {
         mut fields: Fields,
     ) -> Result<Option<Answer>, Error> {
         let signed = fields.flag()?;
-        let offered = Offered {
-            algorithm: fields.string()?,
-            key: fields.string()?,
-        };
+        let (algorithm, key) = (fields.string()?, fields.string()?);
         let peer = self.ends.peer;
-        let (account, grant) = match self.decide(to, user, &offered) {
+        let (account, grant) = match self.decide(to, user, algorithm, key) {
             Ok(found) => found,
             Err(why) => {
                 note!("sshd: login of {user:?} from {peer} refused: {why}");
@@ -278,7 +293,7 @@ impl<'a> Gate<'a> {
             }
         };
         if !signed {
-            let reply = message(KEY_FITS, &[offered.algorithm, offered.key]);
+            let reply = message(KEY_FITS, &[algorithm, key]);
             return Ok(Some(Answer::Fits(reply)));
         }
         // The signature covers the session, and the request up to itself.
@@ -287,15 +302,23 @@ impl<'a> Gate<'a> {
         let mut told = Vec::new();
         told.string(session);
         told.extend(covered);
-        if !serve::signed(offered.key, offered.algorithm, &told, signature) {
+        // The key signs under its own name, also when a certificate comes with it.
+        let certificate = Certificate::read(key).ok();
+        let own = certificate.as_ref().map_or(key, |c| &c.key);
+        if !serve::signed(own, plain(algorithm), &told, signature) {
             note!("sshd: login of {user:?} from {peer} refused: a wrong signature");
             return Ok(None);
         }
-        note!(
-            "sshd: accepted publickey for {user} from {peer}: {} {}",
-            shown(Fields(offered.key).string().unwrap_or_default()),
-            fingerprint(offered.key)
-        );
+        let mut how = format!("{} {}", kind(own), fingerprint(own));
+        if let Some(own) = &certificate {
+            how += &format!(
+                ", certificate \"{}\" (serial {}) of the authority {}",
+                shown(own.id),
+                own.serial,
+                fingerprint(own.authority)
+            );
+        }
+        note!("sshd: accepted publickey for {user} from {peer}: {how}");
         Ok(Some(Answer::In(account, grant)))
     }
 }

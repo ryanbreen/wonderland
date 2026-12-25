@@ -66,6 +66,7 @@ Apply text edits from a file or standard input.
   --help                 display usage    -v, --version  show release
 ";
 const GARBAGE: &str = "Only garbage was found in the patch input.";
+const NO_PATCH: &[u8] = b"Hmm...  I can't seem to find a patch in there anywhere.";
 fn invalid(s: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, s.into())
 }

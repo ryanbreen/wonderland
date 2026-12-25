@@ -23,7 +23,11 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         return diag.error(e, 1);
     }
     let mut args: Vec<_> = argv.skip(1).collect();
+    let mut value = false;
     for arg in args.iter_mut().take_while(|a| *a != "--") {
+        if std::mem::replace(&mut value, arg == "-w" || arg == "--width") {
+            continue;
+        }
         if let Some(s) = arg.to_str().and_then(|s| s.strip_prefix('-')) {
             let flags = s.trim_end_matches(|c: char| c.is_ascii_digit());
             if !flags.is_empty() && flags.len() < s.len() && flags.chars().all(|c| "bs".contains(c))
@@ -65,16 +69,20 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             "spaces" => spaces = true,
             "width" => {
                 let s = o.value.unwrap().to_str().unwrap_or_default();
+                let s = s.trim_start_matches(|c: char| c.is_ascii_whitespace());
                 width = match s.parse::<usize>() {
                     Ok(n) if n > 0 => n,
                     _ => {
+                        let digits = !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+                        let range = ": Numerical result out of range";
                         return diag.error(
                             format!(
-                                "invalid number of columns: ‘{}’",
-                                bu_diag::option_value(o.value.unwrap())
+                                "invalid number of columns: ‘{}’{}",
+                                bu_diag::option_value(o.value.unwrap()),
+                                if digits { range } else { "" }
                             ),
                             1,
-                        )
+                        );
                     }
                 }
             }

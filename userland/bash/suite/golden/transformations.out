@@ -1,3 +1,14 @@
 $'a b\n' 'it'\''s' declare -i n='5' declare -r r='1' declare -a a='1' declare -a a=([0]="1" [1]="2 3") declare -A m=([k]="v w" ) i a A r '1' '2 3' 0 "1" 1 "2 3" k "v w"  0 1 1 2 3 IT'S It's it's '' y='it'\''s' '2 3' declare -a a='2 3'
 '1' 'a b' '1' 'a b' set -- '1' 'a b'
 a	bA
+a a
+ix
+abc ABC l u
+declare -l lo="abc"
+declare -u up="ABC"
+declare -ix n="5"
+declare -r r="1"
+[1mb[0m \
+sh9 5
+sh9 6
+sh9 6

@@ -1,0 +1,19 @@
+set hidden
+argadd a.h
+0argadd my\ file
+r !echo ##
+argdelete b.*
+argdo s/^/x /
+argedit sub/deep.c
+$r !echo ##
+%p
+u
+%argdelete
+argadd b.c a.c b.c
+argdedupe
+$r !echo ##
+%p
+u
+first
+%p
+q!

@@ -3,3 +3,5 @@ f() { echo "f $#"; }; jobs -x f %1 %1; jobs -x eval 'echo e'; jobs -x 'echo a' b
 kill $!; wait $! 2>/dev/null; echo $?
 suspend; echo $?; suspend -x; echo $?
 set -m; sleep 5 & jobs -x kill %1; wait $! 2>/dev/null; echo $?
+# A job that stops is the current one, and stays so when `kill` continues it.
+sleep 5 & sleep 5 & sleep 5 & kill -STOP %1; sleep 0.1; jobs; kill -CONT %1; jobs; kill -STOP %2; sleep 0.1; kill -STOP %3; sleep 0.1; jobs; kill -CONT %2; jobs; bg %3; jobs; kill %1 %2 %3; wait 2> /dev/null

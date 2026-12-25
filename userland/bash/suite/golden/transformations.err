@@ -1,1 +1,1 @@
-{prog}: line 2: ${y@X}: bad substitution
+/bin/sh9: line 7: ${y@X}: bad substitution

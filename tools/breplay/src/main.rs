@@ -268,7 +268,7 @@ fn path_shell(program: &str, case: &Case) -> bool {
         || matches!(
             (program, case.id.as_str()),
             ("vi", "filter-lines")
-                | ("ex", "filter" | "shell-names")
+                | ("ex", "filter" | "list-edits" | "name-changes" | "shell-names")
                 | ("nano", "speller")
                 | ("script" | "scriptlive", "shell-by-name")
         )

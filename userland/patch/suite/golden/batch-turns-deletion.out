@@ -1,0 +1,13 @@
+The next patch would create the file made,
+which already exists!  Assuming -R.
+patching file made
+Hunk #1 FAILED at 1.
+Not deleting file made as content differs from patch
+1 out of 1 hunk FAILED -- saving rejects to file made.rej
+patching file gone
+Reversed (or previously applied) patch detected!  Assuming -R.
+Hunk #1 FAILED at 1.
+1 out of 1 hunk FAILED -- saving rejects to file gone.rej
+The next patch would delete the file lost,
+which does not exist!  Assuming -R.
+patching file lost

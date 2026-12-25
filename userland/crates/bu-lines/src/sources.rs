@@ -42,7 +42,7 @@ impl Editor {
             if part == b"i" && included {
                 let mut files = Included::default();
                 let lines = (1..=self.buffer.len()).filter_map(|row| self.buffer.line(row));
-                lines.for_each(|line| files.follow(&self.name, line));
+                lines.for_each(|line| files.follow(self, &self.name, line));
                 let texts = files.texts.into_iter().enumerate();
                 found.extend(texts.map(|(at, (name, text))| (name, Reader::Stored(text), at > 0)));
                 continue;
@@ -90,30 +90,28 @@ struct Included {
 
 impl Included {
     /// Read the file that a line of a file includes, if it does.
-    fn follow(&mut self, file: &[u8], line: &[u8]) {
+    fn follow(&mut self, editor: &Editor, file: &[u8], line: &[u8]) {
         let Some(name) = included(line) else {
             return;
         };
-        let own = file.iter().rposition(|&b| b == b'/').map_or(0, |at| at + 1);
-        // Vim's reference manual, options.txt: path is ".,/usr/include,,".
-        for folder in [&file[..own], b"/usr/include/", b""] {
+        for folder in editor.path_folders(file) {
             let path = match name[0] {
                 b'/' => name.to_vec(),
-                _ => [folder, name].concat(),
+                _ => [&folder[..], name].concat(),
             };
             let Ok(about) = fs::metadata(OsStr::from_bytes(&path)) else {
                 continue;
             };
             if about.is_file() {
                 if self.seen.insert((about.dev(), about.ino())) {
-                    self.read(&path);
+                    self.read(editor, &path);
                 }
                 return;
             }
         }
     }
 
-    fn read(&mut self, path: &[u8]) {
+    fn read(&mut self, editor: &Editor, path: &[u8]) {
         let Some(text) = stored(path) else {
             return;
         };
@@ -121,7 +119,7 @@ impl Included {
         for line in text.split_inclusive(|&b| b == b'\n') {
             if included(line).is_some() {
                 self.texts.push((path.to_vec(), text[start..at].to_vec()));
-                self.follow(path, line);
+                self.follow(editor, path, line);
                 start = at + line.len();
             }
             at += line.len();

@@ -64,12 +64,38 @@ pub fn host(list: &[u8], name: &[u8]) -> bool {
     self::list(&list.to_ascii_lowercase(), &name.to_ascii_lowercase())
 }
 
-/// An address by a network, or by its text and the wildcards.
+/// The address that this text is, in any of its forms: 2001:0DB8::0001 is 2001:db8::1.
+fn single(text: &[u8]) -> Option<IpAddr> {
+    let four = || bu_inet::inet_aton(text).map(IpAddr::V4);
+    bu_inet::parse_ip(text).or_else(four)
+}
+
+/// An address by a network, by itself, or by its text and the wildcards.
 pub fn address(list: &[u8], address: IpAddr) -> bool {
     let text = address.to_string();
     listed(list, |entry| match network(entry) {
         Some(Ok((base, bits))) => within(address, base, bits),
-        _ => matches(&entry.to_ascii_lowercase(), text.as_bytes()),
+        _ => match single(entry) {
+            Some(base) => base == address,
+            None => matches(&entry.to_ascii_lowercase(), text.as_bytes()),
+        },
+    })
+}
+
+/// An address by the networks of a certificate, which are all it can have.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+pub fn networks(list: &[u8], address: IpAddr) -> bool {
+    let entries = list
+        .split(|b| *b == b',')
+        .map(|entry| match network(entry) {
+            Some(found) => found,
+            None => single(entry).map(|base| (base, 128)).ok_or(()),
+        });
+    // With one that is wrong, what the others were meant to say is not known.
+    let entries: Result<Vec<_>, ()> = entries.collect();
+    entries.is_ok_and(|all| {
+        all.into_iter()
+            .any(|(base, bits)| within(address, base, bits))
     })
 }
 
@@ -77,9 +103,9 @@ pub fn address(list: &[u8], address: IpAddr) -> bool {
 /// part of it over. None for an entry without a slash.
 fn network(entry: &[u8]) -> Option<Result<(IpAddr, u32), ()>> {
     let slash = entry.iter().position(|b| *b == b'/')?;
-    let text = |part: &[u8]| std::str::from_utf8(part).map(str::to_owned).ok();
-    let base = text(&entry[..slash]).and_then(|t| t.parse::<IpAddr>().ok());
-    let bits = text(&entry[slash + 1..])
+    let base = single(&entry[..slash]);
+    let bits = std::str::from_utf8(&entry[slash + 1..])
+        .ok()
         .filter(|t| t.bytes().all(|b| b.is_ascii_digit()))
         .and_then(|t| t.parse::<u32>().ok());
     let (Some(base), Some(bits)) = (base, bits) else {
@@ -104,6 +130,16 @@ fn masked(value: u128, width: u32, bits: u32) -> u128 {
         .unwrap_or(0)
         .checked_shl(rest)
         .unwrap_or(0)
+}
+/// The network of BITS bits that has this address.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+pub fn network_of(address: IpAddr, bits: u32) -> IpAddr {
+    let (value, width) = number(address);
+    let value = masked(value, width, bits);
+    match address {
+        IpAddr::V4(_) => IpAddr::V4((value as u32).into()),
+        IpAddr::V6(_) => IpAddr::V6(value.into()),
+    }
 }
 pub fn within(address: IpAddr, base: IpAddr, bits: u32) -> bool {
     let ((a, width), (b, other)) = (number(address), number(base));
@@ -196,6 +232,17 @@ mod tests {
             ("::1/128", "::1", true),
             ("0.0.0.0/0", "9.9.9.9", true),
             ("0.0.0.0/0", "::1", false),
+            (
+                "2001:0db8:0000:0000:0000:0000:0000:0001",
+                "2001:db8::1",
+                true,
+            ),
+            ("2001:0DB8::1", "2001:db8::1", true),
+            ("*,!2001:0db8::0001", "2001:db8::1", false),
+            ("::ffff:a01:101", "::ffff:10.1.1.1", true),
+            ("::ffff:10.1.1.1", "10.1.1.1", false),
+            ("10.1.257", "10.1.1.1", true),
+            ("010.1.1.1", "10.1.1.1", false),
         ] {
             let client = text.parse().unwrap();
             assert_eq!(

@@ -5,3 +5,4 @@
 {prog}: line 1: declare: -Z: invalid option
 declare: usage: declare [-aAfFgiIlnrtux] [name[=value] ...] or declare -p [-aAfFilnrtux] [name ...]
 {prog}: line 1: rarr: readonly variable
+{prog}: line 4: declare: -i: invalid option

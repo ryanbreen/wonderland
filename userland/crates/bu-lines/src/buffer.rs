@@ -2,7 +2,10 @@
 //! Marks and global selections follow line identities as offsets change.
 use super::{format::Format, Result, ADDRESS};
 use history::{Change, Edit, History};
-use std::{collections::BTreeMap, rc::Rc};
+use std::{
+    collections::{BTreeMap, HashMap},
+    rc::Rc,
+};
 
 pub(crate) mod history;
 
@@ -33,13 +36,20 @@ pub struct Buffer {
     pub(crate) dot: usize,
     pub(crate) registers: BTreeMap<u8, (Vec<Text>, RegisterShape)>,
     place: Option<(usize, usize)>,
+    /// Undoing goes there if the change reaches it, and not only to its first line.
+    exact: bool,
     columns: BTreeMap<u8, usize>,
     pub(crate) marks: BTreeMap<u8, u64>,
     /// Where a screen editor's changes were: their lines and columns.
     pub changes: Vec<(u64, usize)>,
+    /// The lines that lists of places name, each with the one that took its place when it
+    /// went away.
+    heirs: HashMap<u64, Option<u64>>,
     pub(crate) clock: u64,
     version: u64,
     saved: u64,
+    /// Nobody saves it, so that it is never one with changes that can be lost.
+    pub(crate) passing: bool,
     /// How its lines end in its file, and how they did when that was read or written.
     pub(crate) format: Format,
     saved_format: Format,
@@ -52,6 +62,8 @@ pub struct Buffer {
     held: Option<usize>,
     /// The version of the text whose last change has set the marks [ and ].
     marked: u64,
+    /// The mark . goes to the first line that the command that runs changes, not to the last.
+    first: bool,
     history: History,
 }
 
@@ -69,7 +81,7 @@ impl Buffer {
         self.version
     }
     pub fn modified(&self) -> bool {
-        self.version != self.saved || self.format != self.saved_format
+        !self.passing && (self.version != self.saved || self.format != self.saved_format)
     }
     /// How many bytes end a line in the file.
     pub fn end(&self) -> usize {
@@ -135,6 +147,37 @@ impl Buffer {
     pub fn position(&self, id: u64) -> Option<usize> {
         self.lines.iter().position(|l| l.id == id).map(|i| i + 1)
     }
+    /// Remember what takes the place of a line, because a list of places names it.
+    pub fn follow_line(&mut self, id: u64) {
+        self.heirs.entry(id).or_insert(None);
+    }
+    /// The line that a list of places means: the one that it names, or what took its place.
+    pub fn heir(&self, mut id: u64) -> u64 {
+        for _ in 0..self.heirs.len() {
+            match self.heirs.get(&id) {
+                Some(Some(next)) if self.position(id).is_none() => id = *next,
+                _ => break,
+            }
+        }
+        id
+    }
+    /// Give the lines of lists that went away the ones in their place, or after them.
+    pub(crate) fn keep_places(&mut self, at: usize, count: usize, old: &[Line]) {
+        let mut heirs = Vec::new();
+        for (row, line) in old.iter().enumerate() {
+            if let Some(heir) = self.heirs.get_mut(&line.id) {
+                let place = at + row.min(count.saturating_sub(1));
+                let new = self.lines.get(place).or(self.lines.last());
+                if let Some(new) = new.filter(|new| new.id != line.id) {
+                    *heir = Some(new.id);
+                    heirs.push(new.id);
+                }
+            }
+        }
+        for id in heirs {
+            self.follow_line(id);
+        }
+    }
     /// Where a line is, which is probably at a place or after it.
     pub(crate) fn position_near(&self, id: u64, near: usize) -> Option<usize> {
         let start = near.saturating_sub(1).min(self.len());
@@ -183,6 +226,7 @@ impl Buffer {
         if self.pending.edits.is_empty() {
             self.pending.dot = self.dot;
             self.pending.place = self.place;
+            self.pending.exact = self.exact;
             self.pending.version = self.version;
             self.pending.partial = self.partial;
         }
@@ -193,6 +237,9 @@ impl Buffer {
         let count = insert.len();
         let old: Vec<Line> = self.lines.splice(at..at + remove, insert).collect();
         self.keep_selection(at, count, &old);
+        if !self.heirs.is_empty() {
+            self.keep_places(at, count, &old);
+        }
         self.pending.edits.push(Edit {
             at,
             remove: count,
@@ -256,10 +303,15 @@ impl Buffer {
     }
     /// Give a line a step in the undo history, though its text stays as it is.
     pub fn touch(&mut self, line: usize) {
-        if let Some(text) = line.checked_sub(1).and_then(|at| self.lines.get(at)) {
-            let text = text.text.clone();
+        self.touch_lines(line, line);
+    }
+    /// The same for the lines of a range.
+    pub fn touch_lines(&mut self, lo: usize, hi: usize) {
+        let Some(at) = lo.checked_sub(1) else { return };
+        if let Some(lines) = self.lines.get(at..hi) {
+            let lines: Vec<_> = lines.iter().map(|line| line.text.clone()).collect();
             let version = self.version;
-            let _ = self.edit(line - 1, 1, vec![text]);
+            let _ = self.edit(at, lines.len(), lines);
             self.version = version;
         }
     }
@@ -300,19 +352,31 @@ impl Buffer {
                 // These are there from the start.
                 b'\'' | b'"' | b'[' if !self.is_empty() => Ok((1, 0)),
                 b']' if !self.is_empty() => Ok((self.len(), 0)),
-                _ => Err("Unset mark"),
+                b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' => Err("Unset mark"),
+                b'\'' | b'"' | b'[' | b']' | b'<' | b'>' | b'^' | b'.' => Err("Unset mark"),
+                _ => Err("Unknown mark"),
             };
         };
         Ok((self.position(*id).ok_or("Deleted mark")?, self.column(key)))
     }
     /// Remember where the cursor is. Undoing the change that starts next returns to it.
     pub fn place(&mut self, row: usize, col: usize) {
-        self.place = Some((row, col));
+        (self.place, self.exact) = (Some((row, col)), false);
+    }
+    /// Undoing the change that starts next goes to a place, if that is one of the lines that it
+    /// reaches or the one below them.
+    pub fn return_to(&mut self, row: usize, col: usize) {
+        (self.place, self.exact) = (Some((row, col)), true);
+    }
+    /// Put the mark . where the command that runs next makes its first change, and not where
+    /// it makes its last one.
+    pub fn mark_first(&mut self, on: bool) {
+        self.first = on;
     }
     /// Undoing the change that starts next goes to the first line that it reaches: to its
     /// first column, or else to its first text.
     pub fn place_there(&mut self, first_column: bool) {
-        self.place = first_column.then_some((0, 0));
+        (self.place, self.exact) = (first_column.then_some((0, 0)), false);
     }
     /// Put text that was yanked or deleted in the registers. POSIX ex and vi, Buffers, and
     /// Vim's reference manual, registers: a large deletion goes to 1, and moves 1 to 9 on.
@@ -389,15 +453,21 @@ impl Buffer {
         };
         // Without more to go by, the lines that an edit put in are what changed. Nothing is
         // new when the commands of a file have finished one by one.
+        let new = self.marked != self.version;
         let ends = [edit.at + 1, edit.at + edit.remove.max(1)];
-        let ends = (self.marked != self.version).then(|| ends.map(|row| (row, 0)));
+        let ends = new.then(|| ends.map(|row| (row, 0)));
         self.marked = self.version;
         self.mark_span(span.or(ends));
-        let Some(edit) = self.pending.edits.last() else {
+        let edits = &self.pending.edits;
+        let Some(edit) = (if self.first {
+            edits.iter().min_by_key(|edit| edit.at)
+        } else {
+            edits.last()
+        }) else {
             return false;
         };
         // The mark . is where the last change was. A screen editor sets its column.
-        if self.version != self.pending.version {
+        if new && self.version != self.pending.version {
             let _ = self.mark(b'.', (edit.at + 1).min(self.len()), 0);
         }
         if let Some(known) = &mut self.held {

@@ -76,6 +76,12 @@ impl Pulse {
         let due = self.since + self.interval;
         (!self.interval.is_zero()).then(|| due.saturating_duration_since(now))
     }
+    /// How long a wait for the client may be where it cannot be asked for an answer.
+    #[cfg(any(target_os = "linux", target_os = "breenix"))]
+    pub fn patience(&self) -> Option<Duration> {
+        let given = !self.interval.is_zero() && self.most > 0;
+        given.then(|| self.interval * self.most.saturating_add(1))
+    }
     pub fn beat(&mut self, now: Instant) -> Beat {
         if self.interval.is_zero() || now.duration_since(self.since) < self.interval {
             return Beat::Quiet;

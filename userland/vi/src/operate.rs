@@ -184,6 +184,15 @@ impl Visual {
                 return Ok(());
             }
             b'<' | b'>' => return self.shift(from, to.row, op == b'>', 1),
+            b'=' => {
+                let text = first(self.line(from.row));
+                let col = match from.row == to.row {
+                    true => from.col.min(text),
+                    false => from.col,
+                };
+                self.set_place(Pos::new(from.row, col));
+                return self.reindent(from.row, to.row);
+            }
             b'q' | b'w' => return self.format(from.row, to.row, op == b'w'),
             b'u' | b'U' | b'~' | b'?' => {
                 let (a, b) = if lines {
@@ -234,6 +243,9 @@ impl Visual {
         self.set_place(from);
         self.pos = from;
         if !lines {
+            if from == to {
+                self.editor.buffer.touch(from.row);
+            }
             self.span(from, from);
             self.erase(from, to)?;
         } else if op == b'c' {
@@ -249,6 +261,10 @@ impl Visual {
             } else {
                 rows
             };
+            if count > 1 {
+                // Measured: undoing it goes to the second of the lines.
+                self.editor.buffer.return_to(from.row + 1, from.col);
+            }
             self.editor
                 .buffer
                 .edit(from.row - 1, count, vec![indent.into()])?;
@@ -259,6 +275,9 @@ impl Visual {
         }
         if op == b'c' {
             self.begin(1, false);
+            if lines && self.indents_code() {
+                self.indent_typed()?;
+            }
         }
         self.report(rows - usize::from(!lines), "deleted");
         Ok(())
@@ -347,6 +366,9 @@ impl Visual {
             self.editor
                 .buffer
                 .edit(from.row - 1, changed.len(), changed)?;
+        } else {
+            // Measured: an undo that changes nothing takes this back.
+            self.editor.buffer.touch_lines(from.row, to.row);
         }
         Ok(())
     }
@@ -361,13 +383,17 @@ impl Visual {
             self.editor.shift(from.row, last, right)?;
         }
         self.pos = Pos::new(from.row, first(self.line(from.row)));
+        self.changed = Some(Pos::new(from.row, 0));
         let rows = last - from.row + 1;
+        self.report_shift(rows, if right { '>' } else { '<' }, times);
+        Ok(())
+    }
+
+    fn report_shift(&mut self, rows: usize, sign: char, times: usize) {
         if rows > self.editor.num("report") {
-            let sign = if right { '>' } else { '<' };
             let s = if times > 1 { "s" } else { "" };
             self.say(format!("{rows} lines {sign}ed {times} time{s}"));
         }
-        Ok(())
     }
 
     /// Join lines, with a space between the text of two unless `plain` is set.
@@ -390,10 +416,32 @@ impl Visual {
             .edit(from - 1, rows, vec![joined.into()])?;
         self.editor.buffer.span((from, first), (from, end));
         self.pos = Pos::new(from, col);
+        // Measured: the last change is that the lines after it went.
+        self.changed = Some(Pos::new(from + 1, 0));
         Ok(())
     }
 
     /// r replaces characters with one that is typed next.
+    /// gr writes over the columns that a character takes, as gR does.
+    pub(crate) fn replace_cells(&mut self, character: &[u8]) -> Result<()> {
+        let (_, count) = self.take_count()?;
+        let from = self.pos;
+        if from.col >= self.line(from.row).len() {
+            return Err("End of line");
+        }
+        for _ in 0..count.max(1) {
+            let p = self.pos;
+            let (end, blanks) = self.under_cells(character);
+            self.erase(p, Pos::new(p.row, end))?;
+            self.insert(&[character, &b" ".repeat(blanks)].concat())?;
+            self.pos.col -= blanks;
+        }
+        self.span(from, self.pos);
+        self.pos.col = prev(self.line(self.pos.row), self.pos.col);
+        self.unsay();
+        Ok(())
+    }
+
     pub(crate) fn replace_characters(&mut self, character: &[u8], entered: bool) -> Result<()> {
         if self.anchor.is_some() {
             return self.replace_selection(character, entered);
@@ -466,7 +514,8 @@ impl Visual {
         let name = self.register.unwrap_or(b'"');
         let (data, shape) = self
             .contents(name)
-            .map_err(|error| self.editor.blame(&[name], error))?;
+            .map_err(|error| self.editor.blame(&[name], error))
+            .inspect_err(|_| self.editor.buffer.touch(self.pos.row))?;
         self.put_text(&data, shape, after, n, follow)
     }
 
@@ -509,7 +558,11 @@ impl Visual {
                     self.editor.buffer.edit(0, 0, vec![Text::from(&b""[..])])?;
                 }
                 let at = self.pos.row - usize::from(!after);
-                let lines: Vec<_> = (0..n).flat_map(|_| data.iter().cloned()).collect();
+                let shifted = match self.aligned {
+                    true => self.shifted_to(data, self.pos.row),
+                    false => data.to_vec(),
+                };
+                let lines: Vec<_> = (0..n).flat_map(|_| shifted.iter().cloned()).collect();
                 let count = lines.len();
                 self.editor.buffer.edit(at, 0, lines)?;
                 self.editor.buffer.span_lines(at + 1, at + count);
@@ -525,6 +578,23 @@ impl Visual {
             RegisterShape::Block(width) => self.put_block(data, width, after, n, follow)?,
         }
         Ok(())
+    }
+
+    /// Lines with the indent of another one, and what is deeper in them with more.
+    fn shifted_to(&self, data: &[Text], row: usize) -> Vec<Text> {
+        let columns = self.columns();
+        let split = |line: &[u8]| line.iter().take_while(|b| blank(b)).count();
+        let indent = |line: &[u8]| columns.width(&line[..split(line)]);
+        let first = data.first().map_or(0, |line| indent(line));
+        let to = indent(self.line(row));
+        let shift = |line: &Text| {
+            if line.is_empty() {
+                return line.clone();
+            }
+            let width = (indent(line) + to).saturating_sub(first);
+            Text::from([&self.editor.gap(0, width)[..], &line[split(line)..]].concat())
+        };
+        data.iter().map(shift).collect()
     }
 
     fn put_block(
@@ -579,9 +649,18 @@ impl Visual {
         } else {
             old
         };
-        self.editor.buffer.edit(row - 1, old, changed)?;
+        // Measured: undo counts the line below the block too.
+        let below = row + old;
+        if old == data.len() && below <= self.end() {
+            changed.push(self.line(below).into());
+        }
+        let taken = old + changed.len() - data.len();
+        self.editor.buffer.edit(row - 1, taken, changed)?;
         let corner = Pos::new(row, columns.reach(self.line(row), left).0);
         self.span(corner, Pos::new(row + data.len() - 1, end));
+        if data.len() - old > self.editor.num("report") {
+            self.say(format!("{} more lines", data.len() - old));
+        }
         self.pos = if follow {
             Pos::new(row + data.len() - 1, end)
         } else {
@@ -701,7 +780,7 @@ impl Visual {
     }
 
     /// The block between two places. With `to_end` it goes to the ends of the lines.
-    fn block_between(&self, a: Pos, b: Pos, to_end: bool) -> Block {
+    pub(crate) fn block_between(&self, a: Pos, b: Pos, to_end: bool) -> Block {
         let columns = self.columns();
         let span = |p: Pos| {
             let line = self.line(p.row);
@@ -729,6 +808,11 @@ impl Visual {
             }
             _ => None,
         }
+    }
+
+    /// The bytes of a line that a block takes.
+    pub(crate) fn block_part(&self, row: usize, block: Block) -> std::ops::Range<usize> {
+        self.part(row, block).map_or(0..0, |p| p.start..p.end)
     }
 
     fn part(&self, row: usize, block: Block) -> Option<Part> {
@@ -796,7 +880,7 @@ impl Visual {
         };
         let from = corner(self);
         self.set_place(from);
-        if op == b'!' {
+        if matches!(op, b'!' | b'=') {
             return self.operate(op, from, Pos::new(block.bottom, 0), true, false);
         }
         if matches!(op, b'd' | b'c' | b'y') {
@@ -892,8 +976,14 @@ impl Visual {
             b'>' => from,
             _ => corner(self),
         };
+        let count = block.bottom - block.top + 1;
+        match op {
+            b'<' | b'>' => self.report_shift(count, op.into(), n),
+            b'u' | b'U' | b'~' | b'?' => self.report(count, "changed"),
+            _ => (),
+        }
         if op == b'c' {
-            self.begin_block(reached, Edge::Column(block.left), block.left)?;
+            self.begin_block(reached, Edge::Column(block.left), None)?;
         }
         Ok(())
     }
@@ -949,12 +1039,19 @@ impl Visual {
             (0, b'y') => (b'y', false),
             (0, b'Y') => (b'y', true),
             (0, b'c' | b's') => (b'c', false),
-            (0, b'S' | b'R') => (b'c', true),
+            (0, b'S' | b'R') | (b'g', b'R') => (b'c', true),
             (0, b'C') => (b'c', true),
             (0, b'<' | b'>' | b'!' | b'J' | b'p' | b'P') => (k, false),
             (0 | b'g', b'u' | b'U' | b'~') | (b'g', b'?') => (k, false),
+            (0, b'=') => (k, true),
             (b'g', b'q' | b'w') => (k, true),
             (b'g', b'J') => (b'j', false),
+            (b'[' | b']', b'p' | b'P') => {
+                self.aligned = true;
+                let result = self.selection_command((0, b'p'), count);
+                self.aligned = false;
+                return result;
+            }
             (0 | b'g', 1 | 24) => (k, false),
             (0, b'I' | b'A') if shape == Shape::Block => (k, false),
             (0, b'I' | b'A') => (k, false),
@@ -979,7 +1076,7 @@ impl Visual {
             let block = self.block_between(anchor, self.pos, to_end);
             let block = (shape == Shape::Block).then_some(block);
             let places = (from.row..=end.row).map(|row| match block {
-                Some(block) => self.part(row, block).map_or(0..0, |p| p.start..p.end),
+                Some(block) => self.block_part(row, block),
                 None if shape == Shape::Lines => 0..self.line(row).len(),
                 None => {
                     let line = self.line(row).len();
@@ -1010,8 +1107,16 @@ impl Visual {
                     block.right = usize::MAX;
                 }
                 if matches!(op, b'I' | b'A') {
-                    self.set_place(from);
                     let columns = self.columns();
+                    // Measured: undoing it goes to where the text went in.
+                    self.set_place(match op {
+                        b'A' => {
+                            let line = self.line(block.top);
+                            let edge = columns.reach(line, block.right.saturating_add(1)).0;
+                            Pos::new(block.top, edge)
+                        }
+                        _ => from,
+                    });
                     let reached =
                         |&row: &usize| op == b'A' || columns.width(self.line(row)) >= block.left;
                     let rows: Vec<_> = (block.top..=block.bottom).filter(reached).collect();
@@ -1028,7 +1133,7 @@ impl Visual {
                             Edge::Padded(block.right + 1)
                         }
                     };
-                    self.begin_block(rows, edge, block.left)?;
+                    self.begin_block(rows, edge, Some(block.left))?;
                     return Ok(true);
                 }
                 self.operate_block(op, block, n)?;
@@ -1043,6 +1148,7 @@ impl Visual {
         match op {
             b'J' | b'j' => {
                 self.pos = from;
+                self.set_place(from);
                 self.join(from.row, end.row.max(from.row + 1), op == b'j')?;
             }
             b'<' | b'>' => self.shift(from, end.row, op == b'>', n)?,
@@ -1093,7 +1199,7 @@ impl Visual {
 
     /// Up to where a selection goes: past its last character, and past the end of the line
     /// if it went there.
-    fn selection_end(&self, end: Pos) -> Pos {
+    pub(crate) fn selection_end(&self, end: Pos) -> Pos {
         let line = self.line(end.row);
         if end.col < line.len() {
             Pos::new(end.row, next(line, end.col))

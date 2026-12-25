@@ -808,6 +808,23 @@ file	code.h	#ifndef CODE_H\nint compute(int column);\n#endif\n
 |f14 text              |f14 text
 |f          1,1     Top f          1,1    Top
 @1,1
+= words		3G	:sp\r
+|alpha beta alphabet
+|alphonse gamma
+|al
+|beta alpine
+|allow alpha
+|~
+|~
+|words                     3,1            All
+|alpha beta alphabet
+|alphonse gamma
+|al
+|beta alpine
+|allow alpha
+|~
+|words                     3,1            All
+@3,1
 = f		:sp g\r	5j	dd
 |g1 other text
 |g2 other text
@@ -1301,6 +1318,40 @@ file	code.h	#ifndef CODE_H\nint compute(int column);\n#endif\n
 |f60 text
 |f [+]                     59,1           Bot
 @14,1
+= f	so=5	:sp\r	G	dd
+|f54 text
+|f55 text
+|f56 text
+|f57 text
+|f58 text
+|f59 text
+|~
+|f [+]                     59,1           Bot
+|f1 text
+|f2 text
+|f3 text
+|f4 text
+|f5 text
+|f6 text
+|f [+]                     1,1            Top
+@6,1
+= f	so=5	Gzt
+|f55 text
+|f56 text
+|f57 text
+|f58 text
+|f59 text
+|f60 text
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@6,1
 = f		20G	:sp\r	ggOnew\e
 |new
 |f1 text
@@ -2559,3 +2610,20 @@ file	code.h	#ifndef CODE_H\nint compute(int column);\n#endif\n
 |~
 |~
 @3,5
+= f		20G	z4\r	\x04
+|f19 text
+|f20 text
+|f21 text
+|f22 text
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+@4,1

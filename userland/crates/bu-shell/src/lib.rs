@@ -44,6 +44,7 @@ mod programmed;
 mod prompt;
 mod quote;
 mod redirect;
+mod scope;
 mod script;
 mod shell;
 mod stack;
@@ -269,6 +270,7 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
             }
         };
         shell.scripts.push(script);
+        shell.invoked = Some(own);
         (Input::script(), "")
     };
     let mut input = input;

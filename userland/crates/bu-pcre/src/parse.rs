@@ -1,6 +1,7 @@
 use super::{
     behind,
     class::{self, Clusters, Fold, Part, Property, Set},
+    straight::Straight,
     Atom, Branches, Condition, Empty,
     Error::Syntax,
     Flags, Look, Options, Piece, Regex, Result, Verb,
@@ -135,8 +136,11 @@ pub fn compile(pattern: &[u8], options: Options) -> Result<Regex> {
     let mut starts = Box::new([false; 256]);
     let empty = first_bytes(&branches, &mut starts).unwrap_or(true);
     let starts = (!empty && !p.verbs).then_some(starts);
+    let plain = !special && not_empty == Empty::Nowhere;
+    let straight = plain.then(|| Straight::new(&branches, p.charset)).flatten();
     Ok(Regex {
         charset: p.charset,
+        straight,
         branches,
         groups,
         required: required

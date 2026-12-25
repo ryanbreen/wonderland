@@ -164,12 +164,14 @@ impl Disk {
                 }
                 writeln!(out)?;
             }
+            // Of a bitmap that a group starts with this shows +0, and of a table nothing.
+            let place = Some(d.table).filter(|&at| at != span.start);
             writeln!(
                 out,
                 "  Inode table at {}-{}{}",
                 num(d.table),
                 num(d.table.wrapping_add(self.table - 1)),
-                from(d.table)
+                place.map(from).unwrap_or_default()
             )?;
             let unit = if self.restrict() & BIGALLOC != 0 {
                 "clusters"

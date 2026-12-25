@@ -1,0 +1,4 @@
+{prog}: cmd. line:1: warning: reference to uninitialized variable `x'
+{prog}: cmd. line:1: warning: reference to uninitialized variable `y'
+{prog}: cmd. line:1: warning: reference to uninitialized variable `x'
+{prog}: cmd. line:1: fatal: attempt to use scalar `x' as an array

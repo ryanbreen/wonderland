@@ -38,6 +38,10 @@ says where the files of a locale are.
 %E before C, c, X, x, Y, or y asks for the era of the locale, and %O before a number
 for its own digits.
 .SH LIMITS
+A T after a date starts the time, as in 20250601T12:00. The original does so only after a
+date of the form 2025\-06\-01. After another one it takes the T for the military zone,
+seven hours behind UTC. So date refuses 20250601T1200, where the time has no colon.
+.PP
 A count with a sign can end in ago or hence right after a number or a zone, as in
 2024\-01\-10 16 +2 days ago. The original refuses that.
 .PP

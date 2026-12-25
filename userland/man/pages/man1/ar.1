@@ -44,6 +44,7 @@ Extract selected members. Without names, x, p, and t use archive order.
 Extraction requires existing parent directories. Absolute paths, parent
 traversal, and symbolic links in member directory components are rejected.
 A replacement gets a new inode and only ordinary permission bits.
+An archive that may not be written to is not replaced.
 .SH MODIFIERS
 .TP
 .B a, b, i

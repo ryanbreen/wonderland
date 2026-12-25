@@ -17,12 +17,12 @@ pub(crate) fn message(name: &[u8], reason: &str) -> io::Error {
 }
 
 /// Leave the file that is there.
-fn skipped(o: &Options, e: &Entry) -> Result<Action> {
+fn skipped(o: &Options, name: &[u8]) -> Result<Action> {
     if o.warn("existing-file", o.verbose) {
         io::stderr().write_all(
             &[
                 b"tar: ",
-                &reporting::tar_name(e.name.strip_suffix(b"/").unwrap_or(&e.name))[..],
+                &reporting::tar_name(name.strip_suffix(b"/").unwrap_or(name))[..],
                 b": skipping existing file\n",
             ]
             .concat(),
@@ -83,7 +83,7 @@ impl Root {
         let exists = || io::Error::from_raw_os_error(EEXIST);
         if e.kind() == DIR && is_dir && !unlink_first {
             return match p.choice {
-                Some("skip-old-files") => skipped(o, e),
+                Some("skip-old-files") => skipped(o, &self.said(&e.name)),
                 Some("no-overwrite-dir" | "keep-old-files") => Ok(Action::Skip),
                 _ => Ok(Action::Create),
             };
@@ -100,8 +100,11 @@ impl Root {
             Some("keep-old-files") if e.kind() == DIR && old.kind == FILE => {
                 return Ok(Action::Skip);
             }
+            Some("keep-old-files") if o.tar && e.kind() == SYM => {
+                return Err(message(&self.said(&e.name), "Cannot open: File exists"));
+            }
             Some("keep-old-files") => return Err(exists()),
-            Some("skip-old-files") => return skipped(o, e),
+            Some("skip-old-files") => return skipped(o, &self.said(&e.name)),
             Some("keep-newer-files") if !is_dir && old.time >= e.mtime => {
                 if !o.warn("ignore-newer", true) {
                     return Ok(Action::Skip);
@@ -109,7 +112,7 @@ impl Root {
                 writeln!(
                     io::stderr(),
                     "tar: Current {} is newer or same age",
-                    bu_quote::locale(std::ffi::OsStr::from_bytes(&e.name))
+                    bu_quote::locale(std::ffi::OsStr::from_bytes(&self.said(&e.name)))
                 )?;
                 return Ok(Action::Skip);
             }

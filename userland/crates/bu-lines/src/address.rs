@@ -1,7 +1,7 @@
 //! Address expressions from POSIX.1-2024 ed and ex, Extended Description.
 use super::{
     pattern::{self, Context, Pattern, Place},
-    Buffer, Editor, Result, ADDRESS, NO_MATCH,
+    quoted_end, Buffer, Editor, Result, ADDRESS, NO_MATCH,
 };
 use bu_regex::{Options, Regex};
 use std::rc::Rc;
@@ -46,8 +46,8 @@ fn bracket(s: &mut &[u8]) -> Result<()> {
     }
 }
 
-/// A field of an ed command, and whether a delimiter ends it. A quoted delimiter is only
-/// itself.
+/// A field of an ed command, and whether a delimiter ends it. Measured: a quoted delimiter
+/// keeps its backslash, so s|a\|b|c| has two alternatives.
 pub(crate) fn field(s: &mut &[u8], delim: u8, pattern: bool) -> Result<(Vec<u8>, bool)> {
     let mut part = Vec::new();
     while !s.is_empty() {
@@ -61,11 +61,7 @@ pub(crate) fn field(s: &mut &[u8], delim: u8, pattern: bool) -> Result<(Vec<u8>,
             bracket(s)?;
             part.extend_from_slice(&start[..start.len() - s.len()]);
         } else if b == b'\\' && !s.is_empty() {
-            let c = take(s)?;
-            if c == delim {
-                part.pop();
-            }
-            part.push(c);
+            part.push(take(s)?);
         }
     }
     Ok((part, false))
@@ -99,7 +95,11 @@ impl Editor {
     /// The pattern up to a delimiter, and whether one ends it.
     pub fn pattern_field(&self, s: &mut &[u8], delim: u8) -> Result<(Vec<u8>, bool)> {
         if !self.options.ex {
-            return field(s, delim, true);
+            let (text, closed) = field(s, delim, true)?;
+            if !closed && quoted_end(&text) {
+                return Err("Trailing backslash (\\)");
+            }
+            return Ok((text, closed));
         }
         let end = pattern::end(s, delim, self.flag("magic"));
         let mut text = s[..end].to_vec();
@@ -162,7 +162,16 @@ impl Editor {
         self.compile(text, None).ok()
     }
 
-    fn compile(&self, text: &[u8], icase: Option<bool>) -> Result<Pattern> {
+    pub(crate) fn compile(&self, text: &[u8], icase: Option<bool>) -> Result<Pattern> {
+        self.compile_with(text, icase, self.flag("magic"))
+    }
+
+    pub(crate) fn compile_with(
+        &self,
+        text: &[u8],
+        icase: Option<bool>,
+        magic: bool,
+    ) -> Result<Pattern> {
         let mark = |name: u8| {
             let (row, col) = self.buffer.marked(name).ok()?;
             Some(Place { row, col })
@@ -171,7 +180,7 @@ impl Editor {
             text,
             icase,
             &Context {
-                magic: self.flag("magic"),
+                magic,
                 icase: self.ignore_case,
                 smartcase: self.flag("smartcase"),
                 replacement: self.last_sub.as_ref().map(|sub| &sub.replacement[..]),

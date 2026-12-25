@@ -29,3 +29,5 @@ main: line 14: compopt: not currently executing completion function
 main: line 1: compgen: warning: -F option may not work as you expect
 main: line 1: compgen: warning: -F option may not work as you expect
 main: line 1: compgen: warning: -F option may not work as you expect
+main: line 1: compgen: warning: -F option may not work as you expect
+prog a b -1

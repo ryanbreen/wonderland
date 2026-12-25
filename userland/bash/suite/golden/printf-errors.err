@@ -16,3 +16,16 @@ printf: usage: printf [-v var] format [arguments]
 {prog}: line 18: printf: -v: option requires an argument
 printf: usage: printf [-v var] format [arguments]
 printf: usage: printf [-v var] format [arguments]
+{prog}: line 19: printf: 0.05: invalid number
+{prog}: line 19: printf: 08: invalid octal number
+{prog}: line 19: printf: 019: invalid octal number
+{prog}: line 19: printf: 0x: invalid hex number
+{prog}: line 19: printf: 0x: invalid hex number
+{prog}: line 19: printf: 0Xg: invalid number
+{prog}: line 19: printf: 0Xg: invalid number
+{prog}: line 19: printf: 0a: invalid number
+{prog}: line 19: printf: 0a: invalid number
+{prog}: line 19: printf: -08: invalid number
+{prog}: line 19: printf:  09: invalid number
+{prog}: line 19: printf: 1x: invalid number
+{prog}: line 19: printf: 1x: invalid number

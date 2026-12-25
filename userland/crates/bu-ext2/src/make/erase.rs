@@ -61,27 +61,30 @@ pub enum Erased {
     Failed(Error),
 }
 
-/// Discard the first bytes of a file or a device, so that they take no room.
-pub fn erase(f: &File, len: usize) -> Result<Erased> {
+/// Discard bytes of a file or a device, so that they take no room.
+pub fn erase(f: &File, start: usize, len: usize) -> Result<Erased> {
     let about = f.metadata()?;
+    let (start, len) = (start as u64, len as u64);
     if !about.is_file() {
         #[cfg(target_os = "linux")]
-        if let Err(e) = bu_sys::storage::clear(f, bu_sys::storage::Clear::Discard, 0, len as u64) {
+        if let Err(e) = bu_sys::storage::clear(f, bu_sys::storage::Clear::Discard, start, len) {
             return Ok(Erased::Failed(e));
         }
         return Ok(Erased::Unknown);
     }
     #[cfg(target_os = "linux")]
     {
-        if bu_sys::fallocate(f, PUNCH_AND_KEEP_SIZE, 0, len as u64).is_ok() {
+        if bu_sys::fallocate(f, PUNCH_AND_KEEP_SIZE, start, len).is_ok() {
             return Ok(Erased::Zeros);
         }
     }
-    if about.len() > len as u64 {
+    if about.len() > start + len {
         // What follows the filesystem is someone else's.
         return Ok(Erased::Unknown);
     }
-    f.set_len(0)?;
-    f.set_len(about.len())?;
+    if about.len() > start {
+        f.set_len(start)?;
+        f.set_len(about.len())?;
+    }
     Ok(Erased::Zeros)
 }
