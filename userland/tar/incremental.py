@@ -134,6 +134,23 @@ class Incremental(unittest.TestCase):
         self.assertEqual(sorted(os.listdir(self.root / "out")), ["edit", "other", "same"])
         self.assertEqual((self.root / "out/edit").read_bytes(), b"22")
 
+    def test_directories_that_get_one_name(self):
+        # Each inventory of GNU tar 1.35 removes the files of the others.
+        for name in ("a/x/one", "b/x/two", "b/x/gone", "c/old/moved"):
+            (self.d / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.d / name).write_bytes(b"1")
+        self.tar("-cg", "state", "-f", "base", "-C", "d", "a", "b", "c")
+        (self.d / "b/x/gone").unlink()
+        (self.d / "b/x/three").touch()
+        (self.d / "c/old").rename(self.d / "c/new")
+        self.tar("-cg", "state", "-f", "delta", "-C", "d", "a", "b", "c")
+        (self.root / "out").mkdir()
+        for level in ("base", "delta"):
+            self.tar("-xGf", level, "-C", "out", "--strip-components=1")
+        self.assertEqual(sorted(os.listdir(self.root / "out/x")), ["one", "three", "two"])
+        self.assertEqual(os.listdir(self.root / "out/new"), ["moved"])
+        self.assertEqual(sorted(os.listdir(self.root / "out")), ["new", "x"])
+
     def test_snapshot_commit(self):
         self.tar("-cg", "state", "-f", "a", "d")
         original = self.snap.read_bytes()

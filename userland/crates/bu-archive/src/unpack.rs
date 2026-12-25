@@ -107,7 +107,8 @@ fn link_group(
     }
     failure.map_or(Ok(()), Err)
 }
-pub(super) const METADATA_LIMIT: usize = 16 * 1024 * 1024;
+/// The most memory for what a run has to remember, enough for tens of millions of files.
+pub(super) const METADATA_LIMIT: usize = u32::MAX as usize;
 fn charge(e: &Entry) -> usize {
     // A plain member retains only a name in the ordered set. Include
     // node slack and allocation overhead. Deferred groups also keep
@@ -120,15 +121,14 @@ fn charge(e: &Entry) -> usize {
 }
 
 #[test]
-fn ordinary_files_fit_without_unbounding_long_paths() {
+fn a_backup_of_many_files_fits() {
     let mut file = Entry {
         mode: FILE,
         name: b"f00000".to_vec(),
         ..Entry::default()
     };
-    assert!(50_000 * charge(&file) <= METADATA_LIMIT);
-    file.name.resize(PATH_LIMIT, b'a');
-    assert!(50_000 * charge(&file) > METADATA_LIMIT);
+    file.name.resize(100, b'a');
+    assert!(20_000_000 * charge(&file) <= METADATA_LIMIT);
 }
 
 /// A directory that receives members, and the top directory still to be made in it.
@@ -160,7 +160,10 @@ pub fn run<R: Read>(o: &Options, r: &mut Input<BufReader<R>>, file: Option<&File
     let stream = members(o, r, file, &mut roots, &mut failure);
     // Finalize completed members even if the next header or body was short.
     let mut finish = Ok(());
-    for place in roots {
+    for mut place in roots {
+        if stream.is_ok() && failure.is_none() {
+            finish = finish.and(place.root.finish_inventories(o));
+        }
         finish = finish.and(place.root.finish());
     }
     if stream.is_ok() && finish.is_ok() && !o.tar {
@@ -206,7 +209,7 @@ fn skip_payload(
     skip(r, size - buffered as u64 - jump)
 }
 
-fn destination(o: &Options, name: &[u8]) -> Result<Vec<u8>> {
+pub(super) fn destination(o: &Options, name: &[u8]) -> Result<Vec<u8>> {
     if o.absolute {
         extract::rooted(name, o.strip)
     } else {
@@ -299,6 +302,9 @@ fn members<R: Read>(
             let result = (|| -> Result<()> {
                 let original =
                     (o.tar && o.verbose && !o.display.transformed).then(|| e.name.clone());
+                if e.dumpdir.is_some() {
+                    e.given.clone_from(&e.name);
+                }
                 let mut root_dir = false;
                 let directory = e.kind() == DIR;
                 let mut given = Vec::new();
@@ -409,6 +415,15 @@ fn members<R: Read>(
                 }
                 if root_dir && e.name.is_empty() {
                     e.name.push(b'.');
+                }
+                if e.name.is_empty() && e.dumpdir.is_some() {
+                    if let Some(place) = place.as_mut() {
+                        // Where a later backup is unpacked alone, nothing is there to be moved.
+                        return place.root.restore(o, &e).or_else(|err| match err.kind() {
+                            io::ErrorKind::NotFound => Ok(()),
+                            _ => Err(err),
+                        });
+                    }
                 }
                 if !o.tar && e.name.is_empty() {
                     // The destination is there, and keeps its attributes.

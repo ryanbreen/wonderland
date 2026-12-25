@@ -69,12 +69,29 @@ class Volumes(unittest.TestCase):
         p = self.tar("-xMO", "-Ftrue", "-fa", "-fn3", status=2)
         self.assertIn(b"exiting now", p.stderr)
 
-    def test_standard_output_after_a_file(self):
-        (self.root / "folder").mkdir()
-        p = self.tar("-cML20", "-fa", "-ffolder", "member", data=b"n -\n")
-        (self.root / "b").write_bytes(p.stdout)
-        self.assertEqual(self.tar("-xMO", "-fa", "-fb").stdout, self.data)
+    def test_later_volume_is_no_stream(self):
+        # As with GNU tar 1.35, so no list gets between the parts of an archive.
+        p = self.tar("-cvML20", "-fa", "member", data=b"n -\n", status=2)
+        self.assertEqual(p.stdout, b"member\n")
+        self.assertIn(b"tar: -: Cannot write: Bad file descriptor\n", p.stderr)
+        first = (self.root / "a").read_bytes()
+        p = self.tar("-tM", "-f-", "-Ftrue", data=first, status=2)
+        self.assertIn(b"tar: -: Cannot open: Bad file descriptor\n", p.stderr)
         self.assertFalse((self.root / "-").exists())
+
+    def test_script_that_changes_nothing(self):
+        # The volume ends behind a member, so nothing says which one has to follow.
+        # GNU tar 1.35 reads it for ever.
+        self.tar("-cf", "whole", "--format=gnu", "--owner=0", "member")
+        whole = (self.root / "whole").read_bytes()
+        (self.root / "a").write_bytes(whole[:512 + -(-len(self.data) // 512) * 512])
+        for script in ("true", "echo a >&$TAR_FD", "echo gone >&$TAR_FD"):
+            with self.subTest(script=script):
+                p = self.tar("-tM", "-fa", "-F", script, status=2)
+                self.assertEqual(p.stdout, b"member\n")
+        # The same name can have the next volume in it.
+        script = "tail -c +%d whole >a" % ((self.root / "a").stat().st_size + 1)
+        self.assertEqual(self.tar("-tM", "-fa", "-F", script).stdout, b"member\n")
 
     def test_wrong_volume(self):
         src = Path(__file__).parent / "suite/fixtures/volumes.json"

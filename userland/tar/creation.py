@@ -58,6 +58,27 @@ class Creation(unittest.TestCase):
         self.tar("-cf", "a", *args, "log", "d/file", "other", "log", status=2)
         self.assertEqual(log.read_bytes(), b"one\ntwo\ntwo\n")
 
+    def test_hidden_change_keeps_every_name(self):
+        # The size and the time are as before, so only the status tells. GNU tar 1.35
+        # removes both names, and what was written last is lost.
+        os.link(self.member, self.d / "other")
+        (self.root / "large").write_bytes(b"x" * 10240)
+        edit = "touch -r d/file t; printf DATA >d/file; touch -r t d/file"
+        args = ["-b1", "--remove-files", "--checkpoint=1",
+                "--checkpoint-action=exec=[ $TAR_CHECKPOINT = 5 ] && { %s; }; true" % edit]
+        p = self.tar("-cf", "a", *args, "d/file", "large", "d/other", status=2)
+        self.assertEqual(p.stderr.count(b"changed after it was read; not removed"), 2)
+        self.assertEqual(self.member.read_bytes(), b"DATA")
+        # What tar does to the status itself is no change.
+        self.tar("-cf", "a", "--remove-files", "--atime-preserve", "--hard-dereference", "d")
+        self.assertFalse(self.d.exists())
+
+    def test_link_to_a_folder_goes_after_what_it_leads_to(self):
+        (self.root / "alias").symlink_to("d")
+        self.tar("-cf", "a", "--remove-files", "alias", "alias/file")
+        self.assertEqual(sorted(os.listdir(self.root)), ["a", "d"])
+        self.assertEqual(os.listdir(self.d), [])
+
     def test_link_count(self):
         os.link(self.member, self.d / "other")
         p = self.tar("-clf", "a", "d/file")

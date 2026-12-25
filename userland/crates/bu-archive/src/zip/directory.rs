@@ -3,11 +3,6 @@
 use super::*;
 use std::io::SeekFrom;
 
-// Local resource policy. Stream payloads, including large Zip64 members.
-// Limit bookkeeping independently of the size of the input file.
-pub(super) const DIRECTORY_LIMIT: u64 = 16 << 20;
-pub(super) const MEMBER_LIMIT: u64 = 131072;
-pub(super) const OUTPUT_LIMIT: u64 = 16 << 30;
 /// No end-of-central-directory record: not a ZIP file, or a damaged one.
 pub(super) const MISSING_END: &str = "missing ZIP end record";
 
@@ -128,24 +123,19 @@ impl Directory {
         check(!single || short(h, 8) == short(h, 10))?;
         check(shift == 0 || loose && single)?;
         start += shift;
-        if size > DIRECTORY_LIMIT || count > MEMBER_LIMIT || count > size / 46 {
-            return Err(bad("ZIP directory exceeds limit"));
-        }
+        // Each entry takes 46 bytes, and all of them are in the file.
+        check(count <= size / 46)?;
         work.charge(size)?;
         r.seek(SeekFrom::Start(start))?;
-        let central = bytes(r, size, DIRECTORY_LIMIT as usize)?;
+        let central = bytes(r, size, usize::MAX)?;
         let mut rest = &central[..];
         let mut entries = Vec::with_capacity(count as usize);
-        let mut remaining = OUTPUT_LIMIT;
         for _ in 0..count {
             let mut member = central_entry(&mut rest, starts)?;
             member.offset = member
                 .offset
                 .checked_add(shift)
                 .ok_or_else(|| bad("invalid ZIP directory"))?;
-            remaining = remaining
-                .checked_sub(member.size)
-                .ok_or_else(|| bad("ZIP output size exceeds limit"))?;
             entries.push(member);
         }
         check(rest.is_empty())?;

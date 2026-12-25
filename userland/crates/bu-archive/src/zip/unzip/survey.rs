@@ -5,8 +5,7 @@
 //! Field numbers are those of PKWARE APPNOTE 6.3.10. What goes wrong in which
 //! words comes from captures of archives with one field changed.
 use super::*;
-use crate::zip::directory::{at, long, short, take, wide};
-use crate::zip::directory::{DESCRIPTOR, DIRECTORY_LIMIT, MEMBER_LIMIT};
+use crate::zip::directory::{at, long, short, take, wide, DESCRIPTOR};
 use bu_locale::charset::CODE_PAGE_850;
 use std::borrow::Cow;
 use std::io::SeekFrom;
@@ -504,9 +503,6 @@ impl Survey {
         o: &Options,
     ) -> Result<()> {
         let size = end - self.start;
-        if size > DIRECTORY_LIMIT {
-            return Err(bad("the directory of the archive is over 16 MiB"));
-        }
         work.charge(size)?;
         r.seek(SeekFrom::Start(self.start))?;
         let mut data = Vec::new();
@@ -514,9 +510,6 @@ impl Survey {
         let mut rest = &data[..];
         while rest.starts_with(b"PK\x01\x02") {
             let number = self.entries.len() + 1;
-            if number as u64 > MEMBER_LIMIT {
-                return Err(bad("the archive has over 131072 members"));
-            }
             let Some(found) = member(&mut rest, number, &self.starts, o) else {
                 break;
             };

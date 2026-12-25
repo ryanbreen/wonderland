@@ -94,6 +94,8 @@ struct Entry {
     offset: u64,
     precise_time: bool,
     dumpdir: Option<Vec<u8>>,
+    /// The name that the archive has for a directory with an inventory.
+    given: Vec<u8>,
     // Source access and change times for pax and incremental archives.
     times: Option<[(i64, i64); 2]>,
     id: Identity,
@@ -217,8 +219,12 @@ fn bytes(r: &mut impl Read, n: u64, max: usize) -> Result<Vec<u8>> {
     if n > max as u64 {
         return Err(bad("archive metadata too large"));
     }
-    let mut data = vec![0; n as usize];
-    r.read_exact(&mut data)?;
+    // An archive can give any size, so only what is there takes memory.
+    let mut data = Vec::new();
+    r.take(n).read_to_end(&mut data)?;
+    if data.len() as u64 != n {
+        return Err(io::ErrorKind::UnexpectedEof.into());
+    }
     Ok(data)
 }
 

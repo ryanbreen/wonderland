@@ -8,7 +8,6 @@ use names::Transform;
 use std::os::unix::ffi::OsStringExt;
 use std::{collections::VecDeque, path::PathBuf, rc::Rc};
 
-const LIST_LIMIT: usize = 8 * 1024 * 1024;
 const COMMAND_LINE: &[u8] = b"command line";
 
 /// The words of TAR_OPTIONS. Blanks and newlines end a word outside quotes, and
@@ -120,7 +119,6 @@ pub struct Options {
     pub(crate) lists: Vec<(Identity, Vec<u8>)>,
     pub(super) list_error: Option<io::Error>,
     pub(super) unusable: Option<(Vec<u8>, Rc<PathBuf>, io::Error)>,
-    pub(super) operand_bytes: usize,
     pub dereference: bool,
     pub check_links: bool,
     pub ignore_failed: bool,
@@ -312,19 +310,6 @@ impl Options {
         if self.tar && !literal && !self.no_unquote {
             names::unquote(&mut name);
         }
-        if self.tar {
-            // Count input bytes and a separator per name. The first operand
-            // after -C retains the directory shared by subsequent operands.
-            let mut charge = name.capacity() + 1;
-            if Rc::strong_count(&self.dir) == 1 {
-                charge += self.dir.as_os_str().len();
-            }
-            self.operand_bytes = self
-                .operand_bytes
-                .checked_add(charge)
-                .filter(|&size| size <= 2 * LIST_LIMIT)
-                .ok_or_else(|| bad("file list too large"))?;
-        }
         self.files
             .push(self.selection.operand(self.dir.clone(), name));
         Ok(())
@@ -391,13 +376,7 @@ impl Options {
             })?)
         };
         let mut buf = vec![];
-        input
-            .by_ref()
-            .take(LIST_LIMIT as u64 + 1)
-            .read_to_end(&mut buf)?;
-        if buf.len() > LIST_LIMIT {
-            return Err(bad("file list too large"));
-        }
+        input.read_to_end(&mut buf)?;
         let delimiter = if self.null && !exclude { 0 } else { b'\n' };
         self.has_list |= !exclude;
         let last = buf.iter().filter(|&&b| b == delimiter).count();

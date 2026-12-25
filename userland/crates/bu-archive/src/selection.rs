@@ -3,7 +3,7 @@
 //! lengths of the exclusion lists, so later options cannot affect earlier roots.
 use super::*;
 use bu_bytes::ByteSlice;
-use std::{fs, os::unix::fs::MetadataExt, path::PathBuf, rc::Rc};
+use std::{collections::HashMap, fs, os::unix::fs::MetadataExt, path::PathBuf, rc::Rc};
 
 #[derive(Clone, Copy, Default)]
 struct Flags {
@@ -434,6 +434,10 @@ impl Selection {
 pub(super) struct Requests<'a> {
     opts: &'a Options,
     counts: Vec<u64>,
+    /// The plain names, each with its places in the list, and the places of all others. A
+    /// long list is not searched for each member.
+    plain: HashMap<&'a [u8], Vec<usize>>,
+    others: Vec<usize>,
     current: usize,
     remaining: usize,
     pub matched: bool,
@@ -441,9 +445,21 @@ pub(super) struct Requests<'a> {
 
 impl<'a> Requests<'a> {
     pub fn new(opts: &'a Options) -> Self {
+        let mut plain = HashMap::<_, Vec<_>>::new();
+        let mut others = Vec::new();
+        for (i, file) in opts.files.iter().enumerate() {
+            let flags = file.pattern.flags;
+            if opts.ordered || flags.wild == Some(true) || flags.fold || flags.anchored == Some(false) {
+                others.push(i);
+            } else {
+                plain.entry(trim_dir(file.name())).or_default().push(i);
+            }
+        }
         Self {
             opts,
             counts: vec![0; opts.files.len()],
+            plain,
+            others,
             current: 0,
             remaining: opts.files.len(),
             matched: false,
@@ -480,7 +496,14 @@ impl<'a> Requests<'a> {
             return (o.op != tar::DELETE).then_some(o.dir.as_path());
         }
         let mut base = None;
-        for i in self.current..o.files.len() {
+        // A name stands for itself and for all below it.
+        let name = trim_dir(&e.name);
+        let slashes = name.iter().enumerate().filter(|(_, &c)| c == b'/');
+        let ends = slashes.map(|(i, _)| i).chain([name.len()]);
+        let plain = ends.filter_map(|end| self.plain.get(&name[..end])).flatten();
+        let mut places: Vec<_> = plain.chain(&self.others[self.current..]).copied().collect();
+        places.sort_unstable();
+        for i in places {
             let file = &o.files[i];
             let n = &mut self.counts[i];
             if !file.pattern.matches(&e.name, false) {

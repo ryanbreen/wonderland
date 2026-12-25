@@ -12,7 +12,7 @@ use std::{
     io::{BufRead, Seek},
     os::{
         fd::{AsFd, AsRawFd},
-        unix::fs::{FileTypeExt, MetadataExt, PermissionsExt},
+        unix::fs::{MetadataExt, PermissionsExt},
     },
     process::Command,
 };
@@ -350,8 +350,11 @@ struct Media<'a> {
     /// The names of -f. One that the user or the script gives takes the place of the one
     /// that it was asked for.
     names: Vec<Vec<u8>>,
-    /// The names that the script gave for this volume.
-    tried: Vec<Vec<u8>>,
+    /// The first block of the volume that is being read.
+    first: Vec<u8>,
+    /// What cannot be this volume: the one before, and those that were refused, each with its
+    /// first block, or the reason why it could not be opened.
+    tried: Vec<(Vec<u8>, Vec<u8>)>,
     /// The place in the list of names. Unlike the volume's number, it goes on after a
     /// volume that is not the right one.
     turn: usize,
@@ -407,6 +410,7 @@ impl<'a> Media<'a> {
                 o.volume.files.clone()
             },
             tried: Vec::new(),
+            first: Vec::new(),
             turn: 0,
             ordinal: 1,
             number,
@@ -454,6 +458,9 @@ impl<'a> Media<'a> {
             .checked_add(1)
             .ok_or_else(|| bad("volume number overflow"))?;
         self.tried.clear();
+        if !self.first.is_empty() {
+            self.tried.push((self.name.clone(), std::mem::take(&mut self.first)));
+        }
         self.choose(false)
     }
 
@@ -468,18 +475,16 @@ impl<'a> Media<'a> {
             if let Some(command) = &self.o.volume.command {
                 self.save()?;
                 self.script(command)?;
-                // A script that gives a file again could do so for ever. In the same drive
-                // there can be another tape.
-                if self.tried.contains(&self.name) {
-                    return Err(bad(EXITING));
-                }
-                if !drive(&self.name) {
-                    self.tried.push(self.name.clone());
-                }
             } else {
                 self.prompt()?;
             }
             self.names[index].clone_from(&self.name);
+        }
+        // The descriptor went away with the volume before.
+        if self.name == b"-" {
+            let action = if self.o.op == b'c' { "write" } else { "open" };
+            let reason = format!("-: Cannot {action}: Bad file descriptor\n{FATAL}");
+            return Err(io::Error::other(reason));
         }
         if !self.o.volume.force_local {
             local(&self.name)?;
@@ -487,9 +492,22 @@ impl<'a> Media<'a> {
         Ok(())
     }
 
+    /// Whether a script gave a volume that cannot be this one, which it could do for ever.
+    fn unchanged(&self) -> bool {
+        let same = |(name, first): &(_, _)| *name == self.name && *first == self.first;
+        self.o.volume.command.is_some() && self.tried.iter().any(same)
+    }
+
     /// Say why the volume cannot be used, and choose another for the same number.
     fn refuse(&mut self, err: &io::Error, unopened: bool) -> Result<()> {
         let reason = bu_diag::file_error(err);
+        if unopened {
+            self.first = reason.clone().into_bytes();
+        }
+        if self.unchanged() {
+            return Err(bad(EXITING));
+        }
+        self.tried.push((self.name.clone(), std::mem::take(&mut self.first)));
         if unopened {
             let name = reporting::tar_name(&self.name);
             let end = format!(": Warning: Cannot open: {reason}\n");
@@ -638,8 +656,7 @@ impl Writer<'_> {
         if self.used >= self.capacity {
             return Err(bad("volume too small for continuation and data"));
         }
-        // The answer to a file that cannot be opened can be standard output, too.
-        while self.media.name != b"-" {
+        loop {
             o.backup.archive(o, path(&self.media.name))?;
             match output(path(&self.media.name)) {
                 Ok(mut f) => {
@@ -652,7 +669,6 @@ impl Writer<'_> {
                 Err(err) => self.media.refuse(&err, true)?,
             }
         }
-        Stdout::archive(true).write_all(&prefix)
     }
 
     fn send(&mut self, buf: &[u8]) -> Result<usize> {
@@ -764,15 +780,6 @@ fn open(name: &[u8]) -> Result<Box<dyn Read>> {
     }
 }
 
-/// Whether a name can lead to something else the next time that it is opened.
-fn drive(name: &[u8]) -> bool {
-    name == b"-"
-        || std::fs::metadata(path(name)).is_ok_and(|m| {
-            let kind = m.file_type();
-            kind.is_char_device() || kind.is_block_device() || kind.is_fifo()
-        })
-}
-
 impl Reader<'_> {
     fn next(&mut self) -> Result<()> {
         self.source = Box::new(io::empty());
@@ -796,7 +803,12 @@ impl Reader<'_> {
     /// Read the headers of a volume up to the data that goes on from the last one. An
     /// error means that this is not the next volume, and leaves everything as it was.
     fn enter(&mut self) -> Result<()> {
+        self.media.first.clear();
         let mut h = block(&mut self.source)?;
+        self.media.first.extend_from_slice(&h);
+        if self.media.unchanged() {
+            return Err(bad(EXITING));
+        }
         let config = &self.media.o.volume;
         let body = config.body.borrow();
         let part = body.as_ref().and_then(|b| b.part(self.media.pos));
@@ -944,6 +956,7 @@ pub(crate) fn read(o: &Options, consume: impl FnOnce(&mut dyn Read) -> Result<()
     if matches!(h[156], b'g' | b'x') {
         media.format = "posix"
     }
+    media.first.extend_from_slice(&h);
     let mut r = Reader {
         media,
         source,
