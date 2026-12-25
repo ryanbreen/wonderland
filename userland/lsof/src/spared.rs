@@ -1,10 +1,12 @@
 //! -b, -e, and +e: file systems that may not answer. Nothing asks for the attributes of a
 //! file on one, so what shows of it is only what proc(5) says.
-use crate::{
-    options::refuse,
-    table::{remote, Mounts},
+use crate::options::refuse;
+use bu_holds::{
+    escaped,
+    mounts::{remote, Mounts},
+    patience::{Ask, Patience},
+    File,
 };
-use bu_holds::{escaped, File};
 use bu_mount::Mount;
 use bu_proc::Proc;
 use std::{
@@ -28,6 +30,8 @@ pub struct Spared {
     pub careful: bool,
     /// What this process sees mounted.
     pub mounts: Mounts,
+    /// -S and -O.
+    pub patience: Patience,
 }
 pub fn unavailable() -> io::Error {
     io::Error::other("Resource temporarily unavailable")
@@ -70,20 +74,29 @@ impl Spared {
             .find(|dir| path.starts_with(&dir.path))
     }
     pub fn any(&self) -> bool {
-        self.careful || !self.dirs.is_empty()
+        self.careful || !self.dirs.is_empty() || self.patience.any()
     }
     /// Whether to ask nothing of a mount. A file system can be mounted elsewhere too, and in
     /// a container it has another path.
     pub fn silent(&self, mount: &Mount) -> bool {
         let named = |dir: &Dir| dir.device.is_some() && dir.device == mount.device;
-        self.careful && remote(mount) || self.dirs.iter().any(named)
+        self.careful && remote(mount) || self.dirs.iter().any(named) || self.patience.silent(mount)
     }
     fn blocks(&self, path: &Path) -> bool {
         self.by(path).is_some() || self.mounts.has(path, &|mount| self.silent(mount))
     }
     /// stat(2), or an error if the path leads through a file system to spare.
     pub fn stat(&self, path: &Path) -> io::Result<Metadata> {
-        fs::metadata(self.follow(path, true)?)
+        let path = self.follow(path, true)?;
+        self.ask(fs::metadata, &path)
+    }
+    /// The attributes of a link itself.
+    pub fn lstat(&self, path: &Path) -> io::Result<Metadata> {
+        self.ask(fs::symlink_metadata, path)
+    }
+    /// What `ask` says of a path, within the limit.
+    pub fn ask<T: Send + 'static>(&self, ask: Ask<T>, path: &Path) -> io::Result<T> {
+        self.patience.name(ask, path, &self.mounts)
     }
     /// Whether the name itself can be looked at, without the file that a link leads to.
     pub fn reach(&self, path: &Path) -> io::Result<()> {
@@ -102,6 +115,9 @@ impl Spared {
         // such as /proc/1/cwd, only the way leads to the directory itself.
         let (mut way, mut name) = (PathBuf::from("/"), PathBuf::from("/"));
         let mut links = 0;
+        // Whether a link of proc(5) has been followed, which leads to a file by itself and
+        // not by its text. Those after it are ordinary.
+        let mut inside = false;
         while let Some(part) = ahead.pop() {
             if part.as_os_str() == ".." {
                 way.push(part);
@@ -116,7 +132,7 @@ impl Spared {
             if ahead.is_empty() && !last {
                 return Ok(link);
             }
-            if !fs::symlink_metadata(&link)?.is_symlink() {
+            if !self.lstat(&link)?.is_symlink() {
                 way = link;
                 continue;
             }
@@ -124,9 +140,10 @@ impl Spared {
             if links > LINKS {
                 return Err(io::Error::from_raw_os_error(bu_sys::errno::ELOOP));
             }
-            let text = fs::read_link(&link)?;
-            if link.starts_with("/proc") {
-                way = link;
+            let text = self.ask(fs::read_link, &link)?;
+            let kind = text.as_os_str().as_bytes().contains(&b':');
+            if !inside && link.starts_with("/proc") && (text.is_absolute() || kind) {
+                (way, inside) = (link, true);
                 if text.is_absolute() {
                     name = text;
                     if self.blocks(&name) {
@@ -137,6 +154,7 @@ impl Spared {
             }
             if text.is_absolute() {
                 (way, name) = (PathBuf::from("/"), PathBuf::from("/"));
+                inside = false;
             } else {
                 name.pop();
             }
@@ -163,7 +181,8 @@ impl Spared {
         let device = |dir: &&Dir| dir.device.is_some() && dir.device == file.system;
         let dir = self.by(&file.path).or(self.dirs.iter().rev().find(device));
         let Some(dir) = dir else {
-            return b" (-b)".to_vec();
+            let option = if self.careful { " (-b)" } else { " (-S)" };
+            return option.into();
         };
         let path = escaped(dir.path.as_os_str().as_bytes());
         [format!(" ({}e ", dir.sign).as_bytes(), &path, b")"].concat()

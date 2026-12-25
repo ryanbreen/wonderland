@@ -236,6 +236,11 @@ impl Terminal {
         };
         (dimension("LINES", height), dimension("COLUMNS", width))
     }
+    /// Let these signals end the program in order too, so that it leaves the screen fit for
+    /// use. Without this, they end the process at once.
+    pub fn end_on(&self, signals: &[i32]) {
+        guard::end_on(signals)
+    }
     pub fn stopping(&self) -> bool {
         guard::stopping()
     }

@@ -5,7 +5,7 @@
 //! part of kinfo_file that differs by type opaque, so the offsets there come
 //! from observation on FreeBSD 15.2, with files, pipes, and sockets that std
 //! describes. The tests repeat the comparison.
-use super::{Counters, Descriptor, Internet, Region, Strings, Task, Thread};
+use super::{Counters, Descriptor, Internet, Region, Strings, Task, Thread, Used};
 use crate::sysctl::{self, named, number, u16_at, u32_at, u64_at};
 use std::{
     collections::HashMap,
@@ -303,6 +303,25 @@ pub fn directories(pid: u32) -> io::Result<(Vec<u8>, Vec<u8>)> {
     // A zombie or a process of the kernel has no directories.
     let cwd = find(file::CWD).ok_or(io::ErrorKind::NotFound)?;
     Ok((cwd, find(file::ROOT).unwrap_or_else(|| b"/".to_vec())))
+}
+
+/// The device and the inode of a file that a process uses, as the kernel has them. Its name
+/// can lead to another file by now.
+pub fn identity(pid: u32, used: Used) -> io::Result<(u64, u64)> {
+    let missing = || io::Error::from(io::ErrorKind::NotFound);
+    let fd = match used {
+        Used::Directory => file::CWD,
+        Used::Root => file::ROOT,
+        Used::Program => {
+            let path = executable(pid)?;
+            let regions = regions(pid)?;
+            let program = regions.iter().find(|r| r.path == path);
+            return program.map(|r| (r.device, r.inode)).ok_or_else(missing);
+        }
+    };
+    let data = table(FILEDESC, pid)?;
+    let r = records(&data).find(|r| u32_at(r, file::FD) as i32 == fd).ok_or_else(missing)?;
+    Ok((u64_at(r, file::DEVICE), u64_at(r, file::INODE)))
 }
 
 const AF_INET: u32 = 2;

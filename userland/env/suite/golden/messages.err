@@ -1,0 +1,8 @@
+{prog}: ‘no such’: No such file or directory
+{prog}: use -[v]S to pass options in shebang lines
+{prog}: invalid option -- ' '
+{prog}: use -[v]S to pass options in shebang lines
+Try '{prog} --help' for more information.
+{prog}: only ${VARNAME} expansion is supported, error at: $A 'x\y
+chdir:    "/no'such"
+{prog}: cannot change directory to "/no'such": No such file or directory

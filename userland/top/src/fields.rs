@@ -245,7 +245,7 @@ impl Process {
     // proc_pid_environ(5) and proc_pid_cmdline(5) use NUL boundaries.
     pub fn environ(&self, p: &Proc) -> &[Vec<u8>] {
         self.env.get_or_init(|| {
-            p.read(format!("{}/environ", self.pid))
+            p.text(format!("{}/environ", self.pid))
                 .unwrap_or_default()
                 .split(|&b| b == 0)
                 .filter(|s| !s.is_empty())
@@ -422,7 +422,10 @@ impl Row {
             "COMMAND" => {
                 let args = if w.args { process.args(p) } else { &[] };
                 Text(if !args.is_empty() {
-                    args.join(&b' ')
+                    let mut text = args.join(&b' ');
+                    let lines = text.iter_mut().filter(|b| **b == b'\n');
+                    lines.for_each(|b| *b = b' ');
+                    text
                 } else if w.args {
                     // A task of the kernel, or one that has ended, has none.
                     let end: &[u8] = if self.stat.state == b'Z' {

@@ -21,8 +21,10 @@ and after that it is an error.
 .PP
 Select extra counters with \-S and a comma list of DISK, INT, IPV6, POWER,
 SNMP, and XDISK, which has partitions and file systems too. ALL is every group
-without partitions and file systems, and XALL is every group. An existing file
-keeps its original selection.
+without partitions and file systems, and XALL is every group. The name of one
+report, such as A_DISK or A_PWR_TEMP, as \fBsadf \-H\fP lists them, selects the group that has
+it. Names such as A_CPU, whose counters are always there, select nothing more.
+An existing file keeps its original selection.
 .SH FORMAT
 Wonderland files begin with BUSA, a format version, the creation
 date, and a selection mask. Lengths delimit each sample and its

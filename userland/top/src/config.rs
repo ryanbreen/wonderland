@@ -10,7 +10,10 @@ use std::{
     ffi::OsString,
     fs,
     io::{self, Write as _},
-    os::unix::{ffi::OsStringExt, fs::OpenOptionsExt},
+    os::unix::{
+        ffi::OsStringExt,
+        fs::{MetadataExt, OpenOptionsExt},
+    },
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -117,13 +120,17 @@ impl Options {
     }
 
     /// Write the settings, and return where they are.
-    pub fn save(&self) -> io::Result<&Path> {
+    pub fn save(&self, root: bool) -> io::Result<&Path> {
         let path = self.path.as_deref().ok_or(io::ErrorKind::NotFound)?;
         // The file that a link leads to is the one to replace, also if there is none yet.
         // As many links in a row as Linux follows, path_resolution(7).
         let mut real = path.to_path_buf();
         for _ in 0..40 {
             let Ok(to) = fs::read_link(&real) else { break };
+            // Root may have another user's HOME, whose link could name any file.
+            if root && fs::symlink_metadata(&real)?.uid() != 0 {
+                return Err(io::Error::other("The link belongs to another user"));
+            }
             real = real.parent().unwrap_or(Path::new("")).join(to);
         }
         // A device such as /dev/null stays.
