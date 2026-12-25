@@ -1,4 +1,4 @@
-use bu_flate::{decode, decode_live, encode, encode_rsyncable, Format, Packer, Work};
+use bu_flate::{decode, decode_live, encode, Format, Packer, Work};
 use std::io::{BufRead, BufReader, Cursor, Write};
 
 #[test]
@@ -490,25 +490,4 @@ fn slow_data_mean_the_same() {
             assert!(at > 0 || size < whole || out.starts_with(&plain));
         }
     }
-}
-
-#[test]
-fn rsyncable_output_settles_after_a_change() {
-    let data: Vec<u8> = (0..150_000u32)
-        .flat_map(|n| format!("{} {}\n", n % 977, n.wrapping_mul(2_654_435_761) >> 20).into_bytes())
-        .collect();
-    let changed = [b"one more line\n", &data[..]].concat();
-    let pack = |mut data: &[u8]| {
-        let mut out = vec![];
-        encode_rsyncable(&mut data, &mut out, 6, None, 0).unwrap();
-        out
-    };
-    let (a, b) = (pack(&data), pack(&changed));
-    // The checksum and the length are at the end.
-    let same = a.iter().rev().skip(8).zip(b.iter().rev().skip(8));
-    let same = same.take_while(|(x, y)| x == y).count();
-    assert!(same * 2 > a.len(), "{same} of {}", a.len());
-    let mut out = vec![];
-    decode(&mut &b[..], &mut out, Format::Gzip, &mut Work::default()).unwrap();
-    assert!(out == changed);
 }

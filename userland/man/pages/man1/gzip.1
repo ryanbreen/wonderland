@@ -91,8 +91,7 @@ Warn unless quiet. Leave line endings unchanged.
 .TP
 .B \-\-rsyncable
 Choose byte-aligned restart points from the input during compression.
-A local edit then leaves later compressed blocks unchanged, so that a program
-such as rsync has less to send. The result is slightly larger.
+A local edit can then leave later compressed blocks unchanged.
 .TP
 .B \-\-synchronous
 Sync file contents and the destination directory before deleting input.

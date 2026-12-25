@@ -460,7 +460,7 @@ impl Options {
         }
     }
 
-    fn to_stdout(&mut self) {
+    fn use_stdout(&mut self) {
         self.output = Output::Stdout;
         self.stdout = true;
     }
@@ -514,7 +514,7 @@ impl Options {
                         b'z' => o.mode = Mode::Compress,
                         b't' => o.mode = Mode::Test,
                         b'l' => o.mode = Mode::List,
-                        b'c' => o.to_stdout(),
+                        b'c' => o.use_stdout(),
                         b'o' => o.output = Output::File(following(&mut args)?),
                         b'D' => o.dictionary = Some(following(&mut args)?),
                         b'k' => o.remove = false,
@@ -557,7 +557,7 @@ impl Options {
                 (b"--decompress" | b"--uncompress", None) => o.mode = Mode::Decompress,
                 (b"--test", None) => o.mode = Mode::Test,
                 (b"--list", None) => o.mode = Mode::List,
-                (b"--stdout" | b"--to-stdout", None) => o.to_stdout(),
+                (b"--stdout" | b"--to-stdout", None) => o.use_stdout(),
                 (b"--force", None) => o.force = true,
                 (b"--keep", None) => o.remove = false,
                 (b"--rm", None) => o.remove = true,

@@ -144,8 +144,8 @@ fn lazy_probe_must_beat_the_current_match() {
     }
 }
 
-impl Chains {
-    fn index(&mut self, data: &[u8]) {
+impl Block {
+    fn parse(data: &[u8], start: usize, level: u8, chains: &mut Chains) -> Self {
         // Index one block plus the previous window. Each chain only
         // points backwards. An all-ones index terminates the chain.
         // Our base-257 hash uses one more than the byte alphabet size,
@@ -156,7 +156,7 @@ impl Chains {
         // The bucket heads are empty between blocks, and the link storage
         // is reused. The loop overwrites prev[i] before a search can reach
         // position i.
-        let Self { heads, prev } = self;
+        let Chains { heads, prev } = chains;
         heads.resize(1 << 16, u32::MAX);
         if prev.len() < data.len() {
             prev.resize(data.len(), u32::MAX);
@@ -173,18 +173,6 @@ impl Chains {
         } else {
             heads.fill(u32::MAX);
         }
-    }
-}
-
-impl Block {
-    fn parse(data: &[u8], start: usize, level: u8, chains: &mut Chains) -> Self {
-        chains.index(data);
-        Self::indexed(data, start, level, chains)
-    }
-
-    /// The block from `start` to the end of `data`. The index may know of more.
-    fn indexed(data: &[u8], start: usize, level: u8, chains: &Chains) -> Self {
-        let prev = &chains.prev[..];
         // The greedy level has no pending match or lookahead. Give its
         // short chain a constant bound in the token loop.
         if level == 1 {
@@ -467,20 +455,17 @@ fn dynamic_header(w: &mut Bits, l: &[u8], d: &[u8]) -> io::Result<()> {
 }
 
 // GNU gzip manual, --rsyncable. Our boundary policy selects the
-// strongest fingerprint in a 4 to 16 KiB range, and at each boundary a new
-// block begins at a whole byte. Matches may reach back past it, so after a
-// change the output settles once the window is past. Shifting one bit per
+// strongest fingerprint in a 4 to 16 KiB range. Shifting one bit per
 // byte forgets the prefix after 32 bytes. An insertion before the range
 // then usually selects the same byte. The multiplier is the fractional
 // golden ratio scaled to a u32 (multiplicative hashing).
-const FARTHEST: usize = 16 * 1024;
 fn restart(data: &[u8]) -> usize {
     let mut hash = 0u32;
     let mut best = 0;
     let mut end = data.len();
-    for (i, &byte) in data.iter().take(FARTHEST).enumerate() {
+    for (i, &byte) in data.iter().take(16 * 1024).enumerate() {
         hash = (hash << 1).wrapping_add(u32::from(byte).wrapping_mul(0x9e3779b9));
-        if i + 1 >= 4 * 1024 && hash >= best {
+        if i + 1 >= 4 * 1024 && hash > best {
             best = hash;
             end = i + 1;
         }
@@ -515,45 +500,30 @@ pub(super) fn deflate(
         input
             .take((target - data.len()) as u64)
             .read_to_end(&mut data)?;
-        let mut end = data.len().min(start + BLOCK);
-        let mut last = end == data.len();
+        let end = if rsyncable {
+            restart(&data[..data.len().min(BLOCK)])
+        } else {
+            data.len().min(start + BLOCK)
+        };
+        let last = end == data.len();
+        let bytes = &data[start..end];
+        stats.update(format, bytes);
+        bits.put(u16::from(last), 1);
+        let mut stored = true;
         if level != 0 {
-            chains.index(&data[..end]);
+            let block = Block::parse(&data[..end], start, level, &mut chains);
+            stored = !block.best(bytes.len(), &mut bits)?;
         }
-        let limit = end;
-        loop {
-            if rsyncable {
-                end = start + restart(&data[start..limit]);
-            }
-            let ends = last && end == limit;
-            let bytes = &data[start..end];
-            stats.update(format, bytes);
-            bits.put(u16::from(ends), 1);
-            let mut stored = true;
-            if level != 0 {
-                let block = Block::indexed(&data[..end], start, level, &chains);
-                stored = !block.best(bytes.len(), &mut bits)?;
-            }
-            if stored {
-                bits.put(0, 2);
-                bits.stored(bytes);
-            }
-            if rsyncable && !ends && bits.count != 0 {
-                // RFC 1951 §3.2.4. An empty stored block ends on a byte
-                // boundary without padding the preceding Huffman block.
-                bits.put(0, 3);
-                bits.stored(&[]);
-            }
-            if end == limit {
-                break;
-            }
-            start = end;
-            if !last && limit - start < FARTHEST {
-                // The next boundary needs more text to choose from.
-                break;
-            }
+        if stored {
+            bits.put(0, 2);
+            bits.stored(bytes);
         }
-        last &= end == limit;
+        if rsyncable && !last && bits.count != 0 {
+            // RFC 1951 §3.2.4. An empty stored block ends on a byte
+            // boundary without padding the preceding Huffman block.
+            bits.put(0, 3);
+            bits.stored(&[]);
+        }
         if last {
             bits.align()
         }
@@ -568,7 +538,7 @@ pub(super) fn deflate(
             });
             return Ok(());
         }
-        start = end.min(WINDOW);
+        start = if rsyncable { 0 } else { WINDOW };
         data.drain(..end - start);
     }
 }
