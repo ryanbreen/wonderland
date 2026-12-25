@@ -6,9 +6,9 @@ commands you type at a Unix prompt, from `ls` and `grep` to `tar`, `awk`, `curl`
 
 - **590 commands.** 589 stand in for programs from 88 existing packages, and the other
   is a new POSIX shell. [Every one is listed below](#every-command).
-- **639,000 lines of Rust**, tests included, not counting blank lines and comments. No
+- **685,000 lines of Rust**, tests included, not counting blank lines and comments. No
   command uses a third-party crate.
-- **More than 13,600 test cases.** For more than 12,500 of them, the expected output was
+- **More than 14,000 test cases.** For more than 12,900 of them, the expected output was
   recorded by running the real tool.
 
 It is pre-release: there is no release yet, and [plenty is unfinished](#status).
@@ -168,19 +168,20 @@ Some of these names are large programs in their own right:
   attributes, access control lists, and SELinux contexts.
 - **`curl`** and **`wget`** share a TLS 1.2 and 1.3 client written here, ciphers and
   certificate checks included. Both speak FTP over TLS, and log in with Basic, Digest, and
-  NTLM. `curl` also speaks HTTP/2 and HTTP/3, looks names up over HTTPS, goes through HTTPS
-  and SOCKS proxies, sends forms and mail, reads IMAP and POP3 mailboxes, prints what a
-  WebSocket sends, copies files over SSH with SFTP and SCP, searches LDAP directories,
-  sends and receives MQTT messages, unpacks brotli and zstd replies, runs transfers in
-  parallel, which share connections over HTTP/2 and HTTP/3, and keeps cookies. `wget`
-  downloads recursively, goes through proxies, and writes WARC archives.
+  NTLM. `curl` also signs in with a Kerberos ticket, speaks HTTP/2 and HTTP/3, looks names
+  up over HTTPS, goes through HTTPS and SOCKS proxies, sends forms and mail, reads IMAP and
+  POP3 mailboxes, prints what a WebSocket sends, copies files over SSH with SFTP and SCP,
+  searches LDAP directories, sends and receives MQTT messages, unpacks brotli and zstd
+  replies, runs transfers in parallel, which share connections over HTTP/2 and HTTP/3, and
+  keeps cookies. `wget` downloads recursively, goes through proxies, and writes WARC
+  archives.
 - **`objdump`** disassembles AArch64 code, reads DWARF debugging data, and can print the
   source lines beside the instructions.
 - **`vi`** follows Vim's commands, with text objects, registers, macros, visual blocks, and
-  recovery of edits that were never saved. It splits the screen into windows, completes
-  words, lines, and file names, and reads the settings and key mappings in your vimrc. It has
-  no tab pages, folds, syntax colors, or Vim scripts, and some commands are missing, such as
-  `=`.
+  recovery of edits that were never saved. It has windows, tab pages, and undo branches,
+  completes words, lines, and file names, keeps the line ends of files from Windows, and
+  reads the settings and key mappings in your vimrc. It has no folds, syntax colors, or Vim
+  scripts, and some commands are missing, such as `=`.
 - **`less`** shows only the lines that match a pattern, runs shell commands and your editor,
   keeps a history, and reads your own key bindings. The keys that open links are missing.
 - **`top`** has the original's fields, colors, filters, and four windows, and each of the
@@ -193,6 +194,9 @@ Some of these names are large programs in their own right:
   TSIG keys. `host` can list a zone, too, and `nslookup` takes questions at a prompt.
 - **`ftp`** has all 77 commands of the original, with macros, resumed transfers, and
   transfers between two servers. Its prompt has no line editing or history.
+- **`sendmail`** delivers mail to the mailboxes of this host that its caller can write,
+  follows aliases, and queues what a relay does not take. It does not receive mail over the
+  network, and speaks to the relay without encryption or a password.
 - **`socat`** joins TCP, UDP, and Unix sockets, files, programs, terminals, and proxies, and
   can serve many clients at once.
 - **`fdisk`** and **`sfdisk`** edit DOS and GPT partition tables, on disks and in image files.
@@ -200,8 +204,9 @@ Some of these names are large programs in their own right:
 - **`mke2fs`** makes ext2, ext3, and ext4 file systems by `/etc/mke2fs.conf`, and
   **`tune2fs`** changes their settings. **`dumpe2fs`** and **`debugfs`** read them,
   checksums and extents included, and `debugfs` copies files and whole directories out of
-  them. After a crash, **`e2fsck`** replays the journal and repairs what is left.
-  **`mkfs.fat`** and **`fsck.fat`** make and repair FAT12, FAT16, and FAT32 volumes.
+  them. After a crash, **`e2fsck`** replays the journal and repairs what is left. It finds a
+  copy of a lost superblock by itself, and gives files that claim the same block a copy
+  each. **`mkfs.fat`** and **`fsck.fat`** make and repair FAT12, FAT16, and FAT32 volumes.
 - **`file`** names office documents, pictures, sound, video, archives, disk images, databases,
   fonts, keys, compiled programs, and programming languages. A format that it does not know,
   such as a Mobipocket book, is only `data`. [docs/file-formats.md](docs/file-formats.md) lists
@@ -260,26 +265,27 @@ Wonderland is pre-release, and being on the list does not mean that every option
   with. Of the 607 names, second spellings included, 580 were compared with Debian stable's
   version in every recorded case, 19 with another in some cases or all, and 7 with no original
   yet. The other is `psh`.
-- **Options.** [`tools/breplay/options.tsv`](tools/breplay/options.tsv) lists 8,731 options
-  and modes for these commands. 5,190 of them, or 59.4%, are used by at least one test case.
-  Of the 2,235 marked as being in daily use, 2,035 are, or 91%. `tar`, `find`, `grep`,
+- **Options.** [`tools/breplay/options.tsv`](tools/breplay/options.tsv) lists 8,766 options
+  and modes for these commands. 5,254 of them, or 59.9%, are used by at least one test case.
+  Of the 2,235 marked as being in daily use, 2,032 are, or 91%. `tar`, `find`, `grep`,
   `sed`, `sort`, `ls`, `cp`, `dd`, `dig`, and `wget` have a case for every option listed, and
-  `curl` has one for 258 of 269. But `e2fsck` has one for only 10 of 22, and `fdisk` for 8
+  `curl` has one for 260 of 269. But `e2fsck` has one for only 10 of 22, and `fdisk` for 8
   of 20. An option without a case may work, may be missing, or may be wrong.
 - **Limits.** Some commands do much less than their namesakes. `curl` does not speak SMB or
   RTMP, takes a password-protected SSH key in OpenSSH's own format only from the agent, and
-  signs in with Kerberos over HTTP but not over mail protocols or FTP. `sudo`, `su`, and `login` check the yescrypt password hashes that Debian
-  makes only on Linux, with the system's libcrypt, and not in a [static
-  build](#a-static-linux-binary). `e2fsck` replays journals, and checks and repairs ext2, ext3,
-  and ext4, but does not look for bad blocks or show progress, and takes a damaged index of a
-  directory away instead of making it again. `resize2fs` and `debugfs` change only ext2.
-  `fdisk` and `sfdisk` show logical partitions, but do not change them. `objdump` disassembles
-  AArch64 only. `man` and `nroff` do not format equations or pictures. `sshd` and `ftpd` accept
-  connections only on Breenix, where `sshd` takes only public-key logins and forwards no ports.
-  Elsewhere `sshd` checks its keys and its configuration, and `ftpd` its command line. `sshd`
-  knows every keyword of OpenSSH 10.0, but warns about settings that it cannot carry out, or
-  refuses to start with them. `shutdown`, `reboot`, `halt`, and `poweroff` can stop or restart
-  only Breenix, and refuse to on other systems. The manual pages in
+  signs in with Kerberos over HTTP, from a ticket in a file, but not over mail protocols or FTP.
+  `sudo`, `su`, and `login` check the yescrypt password hashes that Debian makes only on Linux,
+  with the system's libcrypt, and not in a [static build](#a-static-linux-binary). `e2fsck`
+  replays journals, and checks and repairs ext2, ext3, and ext4, but refuses volumes with
+  encryption or quotas, does not look for bad blocks, and takes a damaged index of a directory
+  away instead of making it again. `resize2fs` and `debugfs` change only ext2. `fdisk` and
+  `sfdisk` show logical partitions, but do not change them. `objdump` disassembles AArch64 only.
+  `man` and `nroff` do not format equations or pictures. `sshd` and `ftpd` accept connections
+  only on Breenix, where `sshd` takes only public-key logins and forwards no ports. Elsewhere
+  `sshd` checks its keys and its configuration, and `ftpd` its command line. `sshd` knows every
+  keyword of OpenSSH 10.0, but warns about settings that it cannot carry out, or refuses to
+  start with them. `shutdown`, `reboot`, `halt`, and `poweroff` can stop or restart only
+  Breenix, and refuse to on other systems. The manual pages in
   [`userland/man/pages`](userland/man/pages) state limits like these.
 - **Hosts.** Many commands deal with the Linux kernel, and do little or nothing on macOS or
   FreeBSD. `ps` and `top` work on both, while `free`, `ss`, and `vmstat` work on FreeBSD but not
@@ -356,7 +362,7 @@ they would break builds of C code, including the C code in Rust crates.
 
 A command is also a package with its own binary, so
 `cargo build --manifest-path userland/Cargo.toml --release --locked -p sort` builds
-one, and `--workspace` builds the 690 workspace members.
+one, and `--workspace` builds the 692 workspace members.
 
 ### A static Linux binary
 
