@@ -101,9 +101,69 @@ fn a_name_is_for_one_connection() {
         let end = [b"\0USER", value.as_bytes(), b"\xff\xf0"].concat();
         assert!(text.ends_with(&end), "{options}: {text:?}");
         script.write_all(b"\x1dclose\n").unwrap();
+        // telnet ends when the server closes first, so wait for it to do that.
+        stream.read_to_end(&mut text).unwrap();
     }
     drop(script);
     assert!(child.wait_with_output().unwrap().status.success());
+}
+
+/// RFC 854: the server drops what it has not read, up to the mark. A server that keeps
+/// urgent data apart is left with the second byte of the mark, which does nothing.
+#[test]
+fn a_mark_leaves_no_half_of_a_command() {
+    let (port, server) = server(|mut stream| {
+        let mut text = Vec::new();
+        stream.read_to_end(&mut text).unwrap();
+        text
+    });
+    telnet(&["127.0.0.1", &port], "one\n\x1dsend synch\ntwo\n");
+    assert_eq!(server.join().unwrap(), b"one\r\n\xf2two\r\n");
+}
+
+/// The text that a program wrote before Control-C reached it must not scroll by.
+#[test]
+fn text_ahead_of_a_mark_does_not_show() {
+    use std::os::fd::AsFd;
+    let (go, wait) = std::sync::mpsc::channel();
+    let (port, server) = server(move |mut stream| {
+        stream.write_all(b"first ").unwrap();
+        wait.recv().unwrap();
+        // Telnet is stopped, so all of this waits for it.
+        stream.write_all(&[b'x'; 5000]).unwrap();
+        stream.write_all(b"\xff\xfb\x01").unwrap();
+        bu_sys::socket::send_urgent(stream.as_fd(), b"\xff").unwrap();
+        stream.write_all(b"\xf2last").unwrap();
+        stream
+    });
+    let mut child = command(&["127.0.0.1", &port]).spawn().unwrap();
+    let mut out = child.stdout.take().unwrap();
+    let mut shown = Vec::new();
+    let mut byte = [0];
+    while !shown.ends_with(b"first ") {
+        out.read_exact(&mut byte).unwrap();
+        shown.push(byte[0]);
+    }
+    let signal = |name: &str| {
+        let pid = child.id().to_string();
+        assert!(Command::new("kill")
+            .args([name, &pid])
+            .status()
+            .unwrap()
+            .success());
+    };
+    signal("-STOP");
+    go.send(()).unwrap();
+    let mut stream = server.join().unwrap();
+    signal("-CONT");
+    // The option ahead of the mark counts all the same.
+    let mut answer = [0; 3];
+    stream.read_exact(&mut answer).unwrap();
+    assert_eq!(answer, *b"\xff\xfd\x01");
+    drop(stream);
+    out.read_to_end(&mut shown).unwrap();
+    child.wait().unwrap();
+    assert!(shown.ends_with(b"first last"), "{} bytes", shown.len());
 }
 
 #[test]

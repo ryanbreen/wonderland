@@ -3,14 +3,14 @@
 tftpd \- serve files over TFTP
 .SH SYNOPSIS
 .B tftpd
-[\-lLc] [\-a ADDRESS] DIRECTORY ...
+[OPTIONS] DIRECTORY ...
 .br
 .B tftpd
-[\-lLc] [\-a ADDRESS] \-s DIRECTORY
+[OPTIONS] \-s DIRECTORY
 .SH DESCRIPTION
 By default, accept up to eight concurrent requests from the UDP socket on standard input
 and exit after the transfers finish and the listener has been idle for
-at least two seconds. Use a datagram wait entry in inetd.conf.
+at least the time of \-t. Use a datagram wait entry in inetd.conf.
 .PP
 Both modes allow seven transfers per source address. At either limit, a new
 request can replace the oldest request still waiting for its first valid
@@ -21,7 +21,12 @@ Choose a directory containing only files intended for public transfer.
 .PP
 Relative paths are resolved under the export directories in order.
 Absolute paths must begin with an export directory.
-Requests may not follow symbolic links or traverse a parent directory.
+Without \-s, a request may not name a parent directory.
+Symbolic links are followed, to a depth of 40, as long as they stay in the export directories.
+A link that leads out of them is answered with "Forbidden directory".
+With \-s, the directory is the root of the file system, so that a link to
+/boot/kernel names boot/kernel in it, and a parent directory never leads out.
+.PP
 Downloads require a publicly readable regular file.
 Uploads require a publicly writable regular file unless creating a new file
 with \-c. A failed upload can leave a partial file.
@@ -34,33 +39,195 @@ Bind UDP port 69 and detach. Serve at most eight transfers concurrently.
 Run the standalone listener in the foreground.
 .TP
 .B \-a, \-\-address=ADDRESS
-Set a standalone listener's numeric address, optional colon and port,
-or just a colon and port. Enclose IPv6 addresses with a port in brackets.
+Where a standalone listener listens: an address or the name of a host, with
+a colon and a port after it if it is not port 69, or
+just a colon and a port. The port is a number or the name of a service.
+Enclose an IPv6 address with a port in brackets.
+.TP
+.B \-4, \-\-ipv4
+Listen on an IPv4 address, which is what the server does without an address.
+.TP
+.B \-6, \-\-ipv6
+Listen on an IPv6 address. Without an address, that is every one.
+Another server can serve IPv4 at the same port.
+.TP
+.B \-P, \-\-pidfile=FILE
+Write the process ID of a standalone listener to
+.I FILE
+before giving up the rights of root.
+A file that cannot be written is reported in the system log, and the server goes on.
+The file stays when the server ends. Choose a folder that only root can write, such as /run.
+.TP
+.B \-t, \-\-timeout=SECONDS
+From inetd, exit when no request came for so long and no transfer is left. The default is 2 seconds.
 .TP
 .B \-s, \-\-secure
 Use chroot to make the one export directory the filesystem root.
-This requires privilege. After changing root or binding the socket,
-a privileged daemon clears supplementary groups and assumes an unprivileged
-identity before opening exported files.
+This requires privilege.
+.TP
+.B \-u, \-\-user=USER
+A server that root started takes the user ID, the group ID, and the other groups of
+.I USER
+before it opens the exported directories. The default is nobody.
+A server that another user started keeps its own identity.
 .TP
 .B \-c, \-\-create
-Allow uploads to create new files with mode 0666 in writable directories.
+Allow uploads to create new files in directories that the user of the server may write.
+The mode is 0666, unless \-U or \-p says otherwise.
+.TP
+.B \-U, \-\-umask=MASK
+Take the bits of the octal
+.I MASK
+off the mode of a new file.
+.TP
+.B \-p, \-\-permissive
+Serve whatever the system allows the user of the server to read or to write, public or not.
+New files take the umask that the server was started with.
+.TP
+.B \-m, \-\-map-file=FILE
+Rewrite the names of requests by the rules in
+.IR FILE ,
+which is read once, before the root changes. See
+.BR "REWRITING NAMES" .
+.TP
+.B \-r, \-\-refuse=OPTION
+Leave
+.I OPTION
+out of every answer:
+.BR blksize ", " blksize2 ", " tsize ", " timeout ", " utimeout ", or " rollover .
+Repeat it for more than one.
+.TP
+.B \-B, \-\-blocksize=SIZE
+Agree to no blocks above
+.I SIZE
+bytes, from 512 to 65464. A block that fits one packet of the network needs no reassembly:
+1468 bytes on Ethernet.
+.TP
+.B \-R, \-\-port-range=LOW:HIGH
+Send each transfer from the first free port of this range.
+.TP
+.B \-T, \-\-retransmit=MICROSECONDS
+Send a packet again when no answer came for this time, from 10000 to 255000000.
+The default is a second.
+.TP
+.B \-v, \-\-verbose
+Write each request to the system log, with the facility
+.B daemon
+and the level
+.BR notice .
+A second \-v adds each error that a client gets, and a third one what each rule of \-m did.
+.TP
+.B \-\-verbosity=LEVEL
+The same as
+.I LEVEL
+times \-v.
+.SH "REWRITING NAMES"
+Each line of the file of \-m holds a rule: letters that say what to do, an extended regular expression
+.RB ( regex (7)),
+and a replacement, separated by white space.
+White space or
+.B #
+in the last two follows a backslash. A line, or the rest of one, after
+.B #
+is a comment. Each rule is tried once, from the first to the last, on what the rules before it left.
+.TP
+.B r
+Replace what the expression matched.
+.TP
+.B g
+With
+.BR r ,
+replace again while the expression matches the new name.
+.B gg
+goes on after what it replaced.
+.TP
+.B i
+Take capitals and small letters as the same.
+.TP
+.B e
+If the rule matched, the name is ready.
+.TP
+.B s
+If the rule matched, start over with the first one. This does nothing beside
+.BR r .
+.TP
+.B a
+If the rule matched, refuse the request. A replacement is the text of the error.
+.TP
+.BR G ", " P
+Only for downloads, or only for uploads.
+.TP
+.BR 4 ", " 6
+Only for clients with an IPv4 address, or with an IPv6 address.
+.TP
+.B ~
+The rule applies if the expression does not match. This does not go with
+.BR r .
+.TP
+.B E
+As
+.BR e ,
+but only if a file that can be downloaded has the name that the rule leaves.
+Without one, the name stays as it was, and the next rule gets it.
+This does not go with one
+.BR g .
+.PP
+In a replacement,
+.B \e0
+is what matched,
+.B \e1
+to
+.B \e9
+are the groups,
+.B \ei
+is the address of the client,
+.B \ex
+is that address in hexadecimal, and
+.BR \eU ", " \eL ", and " \eE
+turn what follows into capitals, into small letters, and back.
+A name longer than 4096 bytes, or a rule tried 4096 times, ends the request with "Remap table failure".
 .SH PROTOCOL
 Requests are limited to 512 bytes. Transfers stream octet or netascii data
 in blocks of 512 bytes by default. Negotiated block sizes range from 8 to
-65464 bytes. The initial timeout defaults to one second and accepts
-1 to 5 seconds. Longer valid timeout options are declined. On timeout, resend the packet up to twice, doubling the interval after each retry. The tsize option applies to
-octet transfers.
+65464 bytes, and a larger one is answered with the largest;
+.B blksize2
+is rounded down to a power of two.
+The initial timeout defaults to one second and accepts up to 5 seconds, from
+.B timeout
+in seconds or
+.B utimeout
+in microseconds. Longer valid timeout options are declined.
+A packet without an answer is sent six times in all, with the wait doubled after each one.
+The tsize option applies to octet transfers.
+.B rollover
+says whether block 0 or block 1 follows block 65535. Without it, block 0 does.
+An option that is not known, or whose value is not a number, is left out of the answer.
+An option that is given twice or that is out of its range ends the request with an error.
 .PP
 Only a request gets an answer from the port of the server. An error, or another packet that
 belongs to a transfer, gets none there, and an error from a stranger to a transfer gets none either, so
 that two programs cannot answer each other without end.
+.SH "EXIT STATUS"
+0 on success, 64 for a bad value of an option, 66 for an address or a file that cannot be used,
+67 for an unknown user, 74 for an unknown option, 78 for a bad rule, and 1 for anything else.
+Failures but the last two kinds go to the system log.
+With \-s, the server keeps the folder of the log's socket open, so that it also reaches a log
+daemon that starts again.
 .SH LIMITS
-These options of the original are missing, and are refused:
-\-4, \-6, \-B, \-m, \-p, \-P, \-r, \-R, \-t, \-T, \-u, and \-v.
-Names cannot be rewritten as they come in, and the server drops root's
-identity for that of nobody.
-The original takes relative names only with \-s.
+The original also serves these, and this one does not:
+.IP \(bu 2
+A link that leads out of the export directories without \-s.
+.IP \(bu 2
+The whole file system, when the command line names no directory. This server refuses to start.
+.IP \(bu 2
+A timeout above 5 seconds, because it would hold one of the eight places.
+.PP
+The original takes relative names only with \-s, waits 15 minutes for the next request from
+inetd without \-t, sends from any free port of the range of \-R, listens on IPv6 as well without \-a,
+and removes the file of \-P when it ends.
+With
+.B gg
+and a group in the replacement, the original takes the group from the wrong place after the first match.
 .SH SEE ALSO
 .BR tftp (1),
 .BR inetd (8),

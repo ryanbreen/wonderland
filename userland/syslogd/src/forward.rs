@@ -4,7 +4,11 @@ use std::{
     collections::VecDeque,
     io,
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket},
-    sync::mpsc::{sync_channel, Receiver, RecvTimeoutError, SyncSender, TrySendError},
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        mpsc::{sync_channel, Receiver, RecvTimeoutError, SyncSender, TrySendError},
+        Arc,
+    },
     thread::{Builder, JoinHandle},
     time::{Duration, Instant},
 };
@@ -12,6 +16,8 @@ use std::{
 const PORT: u16 = 514;
 /// The messages that wait for a host's address before new ones are dropped.
 const WAITING: usize = 1024;
+/// The bytes of those messages, as a long record can be as large as many short ones.
+const ROOM: usize = 1024 * 1024;
 /// The time between two lookups of a host. An address that was found can change too.
 const AGAIN: Duration = Duration::from_secs(30);
 /// How long messages wait for a new address before they go to the old one.
@@ -25,6 +31,8 @@ pub struct Forward {
     name: Vec<u8>,
     queue: SyncSender<Option<Vec<u8>>>,
     worker: JoinHandle<()>,
+    /// The bytes of the messages that are not sent yet.
+    held: Arc<AtomicUsize>,
     full: bool,
 }
 
@@ -39,7 +47,10 @@ fn say(name: &[u8], what: &str) {
 /// of the same family.
 fn open(name: &[u8]) -> io::Result<Target> {
     if name.is_empty() {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid host name"));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "invalid host name",
+        ));
     }
     let found = bu_inet::endpoints(name, PORT)?;
     let mut last = io::Error::new(io::ErrorKind::NotFound, "no address for the host");
@@ -74,7 +85,7 @@ fn ask(look_up: LookUp, name: &[u8]) -> Receiver<io::Result<Target>> {
 
 /// Send the queue's messages to the host until the queue is closed. `None` asks for
 /// the address anew.
-fn work(host: &[u8], queue: &Receiver<Option<Vec<u8>>>, look_up: LookUp) {
+fn work(host: &[u8], queue: &Receiver<Option<Vec<u8>>>, held: &AtomicUsize, look_up: LookUp) {
     let mut waiting = VecDeque::new();
     let mut target: Option<Target> = None;
     let mut asked = None;
@@ -89,8 +100,13 @@ fn work(host: &[u8], queue: &Receiver<Option<Vec<u8>>>, look_up: LookUp) {
         let closed = matches!(got, Err(RecvTimeoutError::Disconnected));
         match got {
             Ok(Some(message)) if waiting.len() < WAITING => waiting.push_back(message),
-            Ok(None) => (next, told) = (Instant::now(), false),
-            _ => {}
+            Ok(Some(message)) => _ = held.fetch_sub(message.len(), Ordering::Relaxed),
+            // An answer from before this can be out of date.
+            Ok(None) => (asked, next, told) = (None, Instant::now(), false),
+            Err(_) => {}
+        }
+        if closed && waiting.is_empty() {
+            return;
         }
         if asked.is_none() && Instant::now() >= next {
             asked = Some((Instant::now(), ask(look_up, host)));
@@ -120,6 +136,7 @@ fn work(host: &[u8], queue: &Receiver<Option<Vec<u8>>>, look_up: LookUp) {
         }
         if let Some((socket, address)) = &target {
             for message in waiting.drain(..) {
+                held.fetch_sub(message.len(), Ordering::Relaxed);
                 if let Err(e) = socket.send_to(&message, address) {
                     say(host, &bu_diag::file_error(&e));
                 }
@@ -138,11 +155,14 @@ impl Forward {
     fn with(name: &[u8], look_up: LookUp) -> Self {
         let (queue, messages) = sync_channel(WAITING);
         let host = name.to_vec();
-        let worker = std::thread::spawn(move || work(&host, &messages, look_up));
+        let held = Arc::new(AtomicUsize::new(0));
+        let count = Arc::clone(&held);
+        let worker = std::thread::spawn(move || work(&host, &messages, &count, look_up));
         Self {
             name: name.to_vec(),
             queue,
             worker,
+            held,
             full: false,
         }
     }
@@ -151,10 +171,15 @@ impl Forward {
     }
     /// Hand a message over without waiting.
     pub fn send(&mut self, message: &[u8]) {
-        let full = matches!(
-            self.queue.try_send(Some(message.to_vec())),
-            Err(TrySendError::Full(_))
-        );
+        let size = message.len();
+        let mut full = self.held.fetch_add(size, Ordering::Relaxed) + size > ROOM;
+        if !full {
+            let sent = self.queue.try_send(Some(message.to_vec()));
+            full = matches!(sent, Err(TrySendError::Full(_)));
+        }
+        if full {
+            self.held.fetch_sub(size, Ordering::Relaxed);
+        }
         if full && !self.full {
             say(&self.name, "too many messages wait for this host; dropping");
         }
@@ -185,6 +210,49 @@ mod tests {
         let address = *ADDRESS.lock().unwrap();
         let address = address.ok_or(io::ErrorKind::NotFound)?;
         Ok((UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))?, address))
+    }
+
+    static ASKED: AtomicUsize = AtomicUsize::new(0);
+    static ANSWERS: Mutex<()> = Mutex::new(());
+    fn count(_: &[u8]) -> io::Result<Target> {
+        ASKED.fetch_add(1, Ordering::Relaxed);
+        drop(ANSWERS.lock());
+        Err(io::ErrorKind::NotFound.into())
+    }
+
+    #[test]
+    fn a_host_costs_no_more_than_its_messages_need() {
+        let limit = Duration::from_secs(10);
+        let asked = |number| {
+            let end = Instant::now() + limit;
+            while ASKED.load(Ordering::Relaxed) < number && Instant::now() < end {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            assert_eq!(ASKED.load(Ordering::Relaxed), number);
+        };
+        // A queue that got nothing asks for no address.
+        Forward::with(b"host", count).finish(limit);
+        asked(0);
+        // A reload asks again, whether or not an answer from before it came.
+        let forward = Forward::with(b"host", count);
+        forward.renew();
+        asked(1);
+        std::thread::sleep(Duration::from_millis(20));
+        forward.renew();
+        asked(2);
+        forward.finish(limit);
+        // Long messages leave no room before there are many.
+        let held = ANSWERS.lock().unwrap();
+        let mut forward = Forward::with(b"host", count);
+        for _ in 0..100 {
+            forward.send(&[b'x'; 60_000]);
+        }
+        assert!(forward.full);
+        assert_eq!(forward.held.load(Ordering::Relaxed), ROOM / 60_000 * 60_000);
+        forward.send(b"short");
+        assert!(!forward.full);
+        drop(held);
+        forward.finish(limit);
     }
 
     #[test]

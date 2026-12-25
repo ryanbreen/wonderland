@@ -53,6 +53,7 @@ fn session(folder: &Path, input: &str, data: &[(&str, &str, &str)]) -> (Vec<Stri
     let mut out = stream.try_clone().unwrap();
     let mut asked = Vec::new();
     let mut waiting = None;
+    let mut place = "/srv/\"a\"";
     out.write_all(b"220 ready\r\n").unwrap();
     for line in BufReader::new(stream).lines().map_while(Result::ok) {
         let verb = line.split(' ').next().unwrap();
@@ -68,6 +69,23 @@ fn session(folder: &Path, input: &str, data: &[(&str, &str, &str)]) -> (Vec<Stri
                 format!("227 there (127,0,0,1,{high},{low})")
             }
             "REST" => "350 go on".to_string(),
+            "PWD" => format!("257 \"{}\" is here", place.replace('"', "\"\"")),
+            "CWD" => {
+                let homes = [
+                    ("CWD ~", "/home/me"),
+                    ("CWD ~root", "/"),
+                    ("CWD ~gone", "/gone"),
+                    ("CWD /srv/\"a\"", "/srv/\"a\""),
+                ];
+                let known = homes.iter().filter(|_| place != "/gone");
+                match known.into_iter().find(|(command, _)| *command == line) {
+                    Some((_, home)) => {
+                        place = home;
+                        "250 done".to_string()
+                    }
+                    None => "550 no such directory".to_string(),
+                }
+            }
             "NLST" | "RETR" => match data.iter().find(|(command, ..)| *command == line) {
                 Some((_, bytes, end)) => {
                     out.write_all(b"150 here it comes\r\n").unwrap();
@@ -137,6 +155,74 @@ fn mget_takes_each_name_that_braces_give() {
     assert_eq!(err, "");
     assert_eq!(folder.names(), ["one.txt", "two.txt"]);
     assert_eq!(fs::read(folder.0.join("two.txt")).unwrap(), b"2");
+}
+
+// A server names the files of a home by their whole paths.
+#[test]
+fn patterns_in_a_home_find_its_files() {
+    let folder = Folder::new("home");
+    let files = [
+        (
+            "NLST ~/*.txt",
+            "/home/me/a.txt\r\n/etc/b.txt\r\n",
+            "226 done",
+        ),
+        ("RETR /home/me/a.txt", "1", "226 done"),
+        ("NLST ~/z*", "/home/me/z1\r\n/home/me/z/2\r\n", "226 done"),
+        ("NLST ~you/*", "/home/you/c\r\n", "226 done"),
+        ("NLST x", "x\r\n", "226 done"),
+    ];
+    let input = "mget ~/*.txt\nmdelete ~/z*\nmget ~you/*\nmdelete x\n";
+    let (asked, err) = session(&folder.0, input, &files);
+    let wanted = [
+        "NLST ~/*.txt",
+        "RETR /home/me/a.txt",
+        "NLST ~/z*",
+        "DELE /home/me/z1",
+        "NLST ~you/*",
+        "NLST x",
+        "DELE x",
+    ];
+    assert_eq!(asked, wanted);
+    let not = "not a name that";
+    assert_eq!(
+        err,
+        format!(
+            "ftp: /etc/b.txt: {not} ~/*.txt stands for\nftp: /home/me/z/2: {not} ~/z* stands for\n\
+             ftp: /home/you/c: {not} ~you/* stands for\n"
+        )
+    );
+    assert_eq!(folder.names(), ["a.txt"]);
+}
+
+#[test]
+fn a_home_can_be_the_root() {
+    let folder = Folder::new("root");
+    let files = [
+        ("NLST ~root/*.txt", "/a.txt\r\n//b.txt\r\n", "226 done"),
+        ("NLST ~root", "/c\r\n", "226 done"),
+        ("RETR /a.txt", "1", "226 done"),
+        ("RETR //b.txt", "2", "226 done"),
+        ("RETR /c", "3", "226 done"),
+    ];
+    let (_, err) = session(&folder.0, "mget ~root/*.txt ~root\n", &files);
+    assert_eq!(err, "");
+    assert_eq!(folder.names(), ["a.txt", "b.txt", "c"]);
+}
+
+// A relative name would mean a file of the home from then on, also in the next command.
+#[test]
+fn without_a_way_back_from_a_home_nothing_is_deleted() {
+    let folder = Folder::new("gone");
+    let lists = [
+        ("NLST *.tmp", "a.tmp\r\n", "226 done"),
+        ("NLST ~gone/*", "/gone/b\r\n", "226 done"),
+    ];
+    let input = "mdelete *.tmp ~gone/*\ndelete a.tmp\n";
+    let (asked, err) = session(&folder.0, input, &lists);
+    assert_eq!(asked, ["NLST *.tmp", "NLST ~gone/*"]);
+    let why = "cannot go back to /srv/\\\"a\\\" on the server, so the connection ends";
+    assert_eq!(err, format!("ftp: {why}\n"));
 }
 
 #[test]

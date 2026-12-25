@@ -132,13 +132,65 @@ fn create_and_split_netascii() {
 fn directory_escape_denied() {
     let root = Export::new("deny");
     fs::create_dir(root.0.join("dir")).unwrap();
-    symlink("..", root.0.join("dir/link")).unwrap();
+    symlink("../..", root.0.join("dir/link")).unwrap();
     for name in [b"dir/link/data".as_slice(), b"dir/../data"] {
         let mut c = Client::request(&root.0, &["-c"], &[b"\0\x02", name, b"\0octet\0"].concat());
         assert_eq!(&c.receive()[..4], b"\0\x05\0\x02");
         c.finish();
     }
     assert!(!root.0.join("data").exists());
+}
+
+// A boot folder names its kernels and menus through links.
+#[test]
+fn links_lead_to_files_that_are_served() {
+    let root = Export::new("links");
+    fs::create_dir(root.0.join("v2")).unwrap();
+    fs::set_permissions(root.0.join("v2"), fs::Permissions::from_mode(0o777)).unwrap();
+    let file = root.0.join("v2/kernel");
+    fs::write(&file, b"x").unwrap();
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o666)).unwrap();
+    symlink("v2", root.0.join("current")).unwrap();
+    symlink("../current/kernel", root.0.join("v2/up")).unwrap();
+    symlink(&file, root.0.join("whole")).unwrap();
+    symlink("round", root.0.join("round")).unwrap();
+    symlink("v2/new", root.0.join("made")).unwrap();
+    for name in ["current/kernel", "v2/up", "whole"] {
+        let q = [b"\0\x01", name.as_bytes(), b"\0octet\0"].concat();
+        let mut c = Client::request(&root.0, &[], &q);
+        assert_eq!(c.receive(), b"\0\x03\0\x01x", "{name}");
+        c.send(b"\0\x04\0\x01");
+        c.finish();
+    }
+    let mut c = Client::request(&root.0, &[], b"\0\x01round\0octet\0");
+    assert_eq!(
+        c.receive(),
+        b"\0\x05\0\0Too many levels of symbolic links\0"
+    );
+    c.finish();
+    let mut c = Client::request(&root.0, &["-c"], b"\0\x02made\0octet\0");
+    assert_eq!(c.receive(), b"\0\x04\0\0");
+    c.send(b"\0\x03\0\x01y");
+    assert_eq!(c.receive(), b"\0\x04\0\x01");
+    c.finish();
+    assert_eq!(fs::read(root.0.join("v2/new")).unwrap(), b"y");
+}
+
+// --retransmit sets the wait, and six packets go out in all.
+#[test]
+fn a_silent_client_gets_six_packets() {
+    let root = Export::new("six");
+    let file = root.0.join("data");
+    fs::write(&file, b"x").unwrap();
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
+    let mut c = Client::request(&root.0, &["-T", "10000", "-t", "0"], b"\0\x01data\0octet\0");
+    for _ in 0..6 {
+        assert_eq!(c.receive(), b"\0\x03\0\x01x");
+    }
+    c.finish();
+    let quiet = Some(Duration::from_millis(50));
+    c.socket.set_read_timeout(quiet).unwrap();
+    assert!(c.socket.recv_from(&mut [0; 9]).is_err());
 }
 
 #[test]

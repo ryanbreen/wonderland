@@ -17,11 +17,14 @@ const OPTIONS: &[Spec] = &[
     Spec::new("exit-on-error", None, Arg::Flag),
     Spec::new("arg", Some('a'), Arg::Required),
     Spec::new("umask", Some('u'), Arg::Required),
+    Spec::new("debug", None, Arg::Flag),
+    Spec::new("stdin", None, Arg::Flag),
+    Spec::new("lsbsysinit", None, Arg::Flag),
     Spec::new("new-session", None, Arg::Flag),
     Spec::new("help", Some('h'), Arg::Flag),
     Spec::new("version", Some('V'), Arg::Flag),
 ];
-const HELP:&str="Usage: run-parts [OPTIONS] DIRECTORY\nExecute matching files in byte order. The default names contain letters, digits, underscores, and hyphens.\n--test print executable paths   --list include non-executables   --regex ERE select names\n--report identify scripts that write output   --reverse   --exit-on-error\n-v announce every invocation   -a ARG append an argument   -u MASK set the octal umask   --new-session";
+const HELP:&str="Usage: run-parts [OPTIONS] DIRECTORY...\nExecute matching files in byte order. The default names contain letters, digits, underscores, and hyphens.\n--test print executable paths   --list include non-executables   --regex ERE select names\n--report identify scripts that write output   --reverse   --exit-on-error\n-v announce every invocation   -a ARG append an argument   -u MASK set the octal umask   --new-session\n--lsbsysinit take the names that the Linux Standard Base allows\n--stdin give each file all of standard input   --debug explain which files are chosen";
 fn bad(s: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, s.to_owned())
 }
@@ -85,10 +88,10 @@ fn regex_error(e: bu_regex::Error) -> String {
 }
 
 use std::{
-    collections::BTreeMap,
+    collections::BTreeSet,
     fs,
-    io::Read,
-    path::Path,
+    io::{Read, Seek},
+    path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::atomic::{AtomicBool, Ordering},
 };
@@ -124,6 +127,84 @@ fn report(cmd: &mut Command, path: &Path) -> io::Result<std::process::ExitStatus
     copy?;
     Ok(status)
 }
+/// Which names are taken, and what --debug says about each. The words are the original's.
+enum Names {
+    Usual,
+    Chosen(bu_regex::Regex),
+    Lsb,
+}
+impl Names {
+    fn take(&self, name: &[u8]) -> io::Result<(bool, &'static str)> {
+        let word = |b: &u8| b.is_ascii_alphanumeric() || b"_-".contains(b);
+        Ok(match self {
+            Names::Usual if name.iter().all(word) => (true, "classicalre pass"),
+            Names::Usual => (false, "classicalre fail"),
+            Names::Chosen(regex) => {
+                match regex
+                    .is_match_bytes(name)
+                    .map_err(|_| bad("matching failed"))?
+                {
+                    true => (true, "customre pass"),
+                    false => (false, "customre fail"),
+                }
+            }
+            Names::Lsb => lsb(name),
+        })
+    }
+}
+
+/// The names that run-parts(8) gives for --lsbsysinit: those that LANANA assigns and
+/// those of cron scripts, or the reserved and the hierarchical ones, which have a hyphen
+/// before their last part, without the endings of dpkg.
+fn lsb(name: &[u8]) -> (bool, &'static str) {
+    let small = |b: &u8| b.is_ascii_lowercase() || b.is_ascii_digit();
+    let mut parts = name.rsplit(|b| *b == b'-');
+    let last = parts
+        .next()
+        .is_some_and(|s| !s.is_empty() && s.iter().all(small));
+    let mut parts = parts.peekable();
+    let some = parts.peek().is_some();
+    let rest = parts.all(|s| !s.is_empty() && s.iter().all(|b| small(b) || b"_.".contains(b)));
+    if !(last && some && rest) {
+        let own = name.first().is_some_and(small);
+        return match own && name.iter().all(|b| small(b) || b"_-".contains(b)) {
+            true => (true, "tradre pass"),
+            false => (false, "tradre fail"),
+        };
+    }
+    let left = [".dpkg-old", ".dpkg-dist", ".dpkg-new", ".dpkg-tmp"];
+    match left.iter().any(|end| name.ends_with(end.as_bytes())) {
+        true => (false, "hierre pass, excsre fail"),
+        false => (true, "hierre pass, excsre pass"),
+    }
+}
+
+/// What is left of standard input, in a file without a name.
+fn input() -> io::Result<fs::File> {
+    let failed = |what: &'static str| {
+        move |e: io::Error| io::Error::new(e.kind(), format!("{what}: {}", bu_diag::file_error(&e)))
+    };
+    let clock = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    let seed = clock.map_or(0, |t| t.as_nanos());
+    let made = (0..64).find_map(|n| {
+        let name = format!("run-parts.{}.{}", std::process::id(), seed + n);
+        let path = std::env::temp_dir().join(name);
+        let mut options = fs::OpenOptions::new();
+        options.read(true).write(true).create_new(true);
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        match options.open(&path) {
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => None,
+            opened => Some(opened.and_then(|file| fs::remove_file(path).map(|()| file))),
+        }
+    });
+    let mut file = made
+        .unwrap_or_else(|| Err(io::ErrorKind::AlreadyExists.into()))
+        .map_err(failed("cannot make a temporary file"))?;
+    let mut source = bu_sys::stdin_file().map_err(failed("cannot read standard input"))?;
+    io::copy(&mut source, &mut file).map_err(failed("cannot copy standard input"))?;
+    Ok(file)
+}
+
 fn run(p: Parsed<'_>) -> io::Result<u8> {
     let has = |key| p.options.iter().any(|o| o.name == key);
     let value = |key| {
@@ -144,17 +225,29 @@ fn run(p: Parsed<'_>) -> io::Result<u8> {
     .filter(|m| *m <= 0o777)
     .ok_or_else(|| bad("bad umask value"))?;
     bu_sys::replace_umask(mask);
-    let regex = match value("regex")
-        .map(|expr| bu_regex::Regex::new_bytes(expr.as_bytes(), Default::default()))
-        .transpose()
-    {
-        Ok(regex) => regex,
-        Err(e) => {
-            writeln!(bu_sys::messages(), "{}", regex_error(e))?;
-            return Ok(1);
-        }
+    // The last of the two options holds.
+    let rule = p
+        .options
+        .iter()
+        .rev()
+        .find(|o| ["regex", "lsbsysinit"].contains(&o.name));
+    let names = match rule.map(|o| o.value.filter(|_| o.name == "regex")) {
+        None => Names::Usual,
+        Some(None) => Names::Lsb,
+        Some(Some(expr)) => match bu_regex::Regex::new_bytes(expr.as_bytes(), Default::default()) {
+            Ok(regex) => Names::Chosen(regex),
+            Err(e) => {
+                writeln!(bu_sys::messages(), "{}", regex_error(e))?;
+                return Ok(1);
+            }
+        },
     };
-    let mut files = BTreeMap::new();
+    let explain = |parts: &[&[u8]]| match has("debug") {
+        true => bu_sys::messages().write_all(&parts.concat()),
+        false => Ok(()),
+    };
+    let mut found = BTreeSet::new();
+    let mut directories = Vec::new();
     for dir in &p.operands {
         // The reference skips a directory that is absent or is not a
         // directory without a diagnostic (suite cases missing-dir, not-dir).
@@ -169,31 +262,53 @@ fn run(p: Parsed<'_>) -> io::Result<u8> {
             }
             entries => entries?,
         };
+        directories.push(Path::new(dir));
         for entry in entries {
-            let entry = entry?;
-            let name = entry.file_name();
-            let b = name.as_bytes();
-            let matched = match &regex {
-                Some(r) => r.is_match_bytes(b).map_err(|_| bad("matching failed"))?,
-                None => b
-                    .iter()
-                    .all(|c| c.is_ascii_alphanumeric() || b"_-".contains(c)),
-            };
-            let path = entry.path();
-            if matched
-                && path.is_file()
-                && (has("list") || bu_sys::check_access(path.as_os_str().as_bytes(), 1).is_ok())
-            {
-                files.entry(name).or_insert(path);
+            let name = entry?.file_name();
+            let (taken, why) = names.take(name.as_bytes())?;
+            explain(&[b"\"", name.as_bytes(), b"\": ", why.as_bytes(), b"\n"])?;
+            if taken {
+                found.insert(name);
             }
         }
     }
+    if !directories.is_empty() {
+        explain(&[b"list of unique basenames:\n"])?;
+    }
+    for name in &found {
+        explain(&[b" - ", name.as_bytes(), b"\n"])?;
+    }
+    // A name stands for what the first directory that has it holds, so one without the
+    // execute permission there hides the others.
+    let mut files: std::collections::VecDeque<PathBuf> = Default::default();
+    for name in &found {
+        for dir in &directories {
+            let path = dir.join(name);
+            let there = fs::metadata(&path).is_ok();
+            let told: &[u8] = if there {
+                b"... found\n"
+            } else {
+                b"... not found\n"
+            };
+            explain(&[b"checking ", path.as_os_str().as_bytes(), told])?;
+            if there {
+                files.push_back(path);
+                break;
+            }
+        }
+    }
+    let mut kept = None;
     let mut status = 0;
-    while let Some((_, path)) = if has("reverse") {
-        files.pop_last()
+    while let Some(path) = if has("reverse") {
+        files.pop_back()
     } else {
-        files.pop_first()
+        files.pop_front()
     } {
+        explain(&[b"processing: ", path.as_os_str().as_bytes(), b"\n"])?;
+        let runs = || bu_sys::check_access(path.as_os_str().as_bytes(), 1).is_ok();
+        if !path.is_file() || !has("list") && !runs() {
+            continue;
+        }
         if has("list") || has("test") {
             let mut out = bu_sys::stdout();
             out.write_all(path.as_os_str().as_bytes())?;
@@ -207,6 +322,14 @@ fn run(p: Parsed<'_>) -> io::Result<u8> {
                 .filter(|o| o.name == "arg")
                 .filter_map(|o| o.value),
         );
+        if has("stdin") {
+            let file = match &mut kept {
+                Some(file) => file,
+                None => kept.insert(input()?),
+            };
+            file.rewind()?;
+            cmd.stdin(file.try_clone()?);
+        }
         if has("new-session") {
             bu_sys::launch::new_session(&mut cmd, false)
         }
@@ -258,7 +381,45 @@ fn run(p: Parsed<'_>) -> io::Result<u8> {
 
 #[cfg(test)]
 mod tests {
-    use super::regex_error;
+    use super::{lsb, regex_error};
+
+    /// The answers of Debian 13's run-parts --debug, but for the last two names, which it
+    /// runs because it does not look for the endings of dpkg behind a dot or a _.
+    #[test]
+    fn names_of_the_standard_base() {
+        for name in ["9", "a", "x_y", "a-", "0--_", "a_-b_"] {
+            assert_eq!(lsb(name.as_bytes()), (true, "tradre pass"), "{name}");
+        }
+        for name in [
+            "b-1",
+            "_a.b-c",
+            ".a-0",
+            "a.dpkg-bak",
+            "a-dpkg-old",
+            "_.-a",
+            "_-a",
+            "..-a",
+            "a.b-c-d",
+        ] {
+            assert_eq!(
+                lsb(name.as_bytes()),
+                (true, "hierre pass, excsre pass"),
+                "{name}"
+            );
+        }
+        for name in [
+            "", "-", "-a", "_a", "A", "a.b", "a.b-", "a.b-C", "a.b--c", "a b-c",
+        ] {
+            assert_eq!(lsb(name.as_bytes()), (false, "tradre fail"), "{name}");
+        }
+        for name in ["a.dpkg-old", "a-b.dpkg-tmp", "_a.dpkg-new", ".a.dpkg-dist"] {
+            assert_eq!(
+                lsb(name.as_bytes()),
+                (false, "hierre pass, excsre fail"),
+                "{name}"
+            );
+        }
+    }
 
     fn wording(expr: &[u8]) -> String {
         let e = bu_regex::Regex::new_bytes(expr, Default::default()).err();
