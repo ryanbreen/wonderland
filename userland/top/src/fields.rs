@@ -1,16 +1,59 @@
-//! top(1) §3a. Keep numbers unscaled for sorting. Each process owns one
-//! lazily populated set of expensive records, shared by its threads and windows.
+//! top(1) §3a: what each field shows. Numbers stay unscaled for sorting. What costs a
+//! read is read when it is first shown, and a process and its threads share it.
 //! What a thread can have of its own is read for each thread.
-use super::{number, window, Window};
+use super::{
+    columns::{Kind, FIELDS},
+    number, Window,
+};
 use bu_proc::{Fields, Proc, Stat};
-use std::{cell::OnceCell, collections::BTreeMap, rc::Rc};
+use std::{
+    cell::{OnceCell, RefCell},
+    collections::BTreeMap,
+    rc::Rc,
+};
+
+type Names = RefCell<BTreeMap<u32, Vec<u8>>>;
+/// Where to read, and the names that were read before.
+pub(super) struct Source {
+    pub proc: Proc,
+    users: Rc<Names>,
+    groups: Rc<Names>,
+}
+impl Source {
+    pub fn new(proc: Proc) -> Self {
+        Self {
+            proc,
+            users: Rc::default(),
+            groups: Rc::default(),
+        }
+    }
+    /// The same names, for another place.
+    pub fn at(&self, proc: Proc) -> Self {
+        Self {
+            proc,
+            users: self.users.clone(),
+            groups: self.groups.clone(),
+        }
+    }
+    fn name(&self, group: bool, id: u32) -> Vec<u8> {
+        let cache = if group { &self.groups } else { &self.users };
+        let read = || {
+            let name = if group {
+                self.proc.group(id)
+            } else {
+                self.proc.user(id)
+            };
+            name.unwrap_or_else(|_| id.to_string().into_bytes())
+        };
+        cache.borrow_mut().entry(id).or_insert_with(read).clone()
+    }
+}
 
 pub(super) struct Process {
     shared: Rc<Shared>,
     /// Where to read what the thread has of its own.
     thread: Option<Proc>,
-    user: Vec<u8>,
-    status: Fields,
+    status: OnceCell<Option<Vec<u8>>>,
     io: OnceCell<Fields>,
 }
 impl std::ops::Deref for Process {
@@ -21,45 +64,28 @@ impl std::ops::Deref for Process {
 }
 pub(super) struct Shared {
     pub pid: u32,
-    pub args: Vec<Vec<u8>>,
-    pages: Vec<u64>,
+    args: OnceCell<Vec<Vec<u8>>>,
+    pages: OnceCell<Vec<u64>>,
     env: OnceCell<Vec<Vec<u8>>>,
     exe: OnceCell<Vec<u8>>,
     maps: OnceCell<BTreeMap<&'static str, u64>>,
 }
 fn value(fields: &Fields, key: &[u8], n: usize) -> Option<u64> {
+    item(fields.get(key)?, n)
+}
+fn item(raw: &[u8], n: usize) -> Option<u64> {
     number(
-        fields
-            .get(key)?
-            .split(u8::is_ascii_whitespace)
+        raw.split(u8::is_ascii_whitespace)
             .filter(|b| !b.is_empty())
             .nth(n)?,
     )
 }
 impl Process {
-    pub fn read(
-        p: &Proc,
-        shared: &Rc<Shared>,
-        tid: Option<u32>,
-        users: &mut BTreeMap<u32, Vec<u8>>,
-    ) -> Self {
-        let pid = shared.pid;
-        let thread = tid.map(|tid| p.thread(pid, tid));
-        let status = thread.as_ref().unwrap_or(p).status(pid).unwrap_or_default();
-        let user = value(&status, b"Uid", 1)
-            .map(|n| {
-                let id = n as u32;
-                users
-                    .entry(id)
-                    .or_insert_with(|| p.user(id).unwrap_or_else(|_| id.to_string().into_bytes()))
-                    .clone()
-            })
-            .unwrap_or_else(|| b"?".to_vec());
+    pub fn new(p: &Proc, shared: &Rc<Shared>, tid: Option<u32>) -> Self {
         Self {
             shared: shared.clone(),
-            thread,
-            user,
-            status,
+            thread: tid.map(|tid| p.thread(shared.pid, tid)),
+            status: OnceCell::new(),
             io: OnceCell::new(),
         }
     }
@@ -67,31 +93,65 @@ impl Process {
     pub fn own<'a>(&'a self, p: &'a Proc) -> &'a Proc {
         self.thread.as_ref().unwrap_or(p)
     }
-    pub fn matches(&self, w: &Window) -> bool {
+    /// A line of proc_pid_status(5), without its name. Most tasks need a few of the
+    /// many lines, which are found in the text and not taken apart.
+    fn status(&self, p: &Proc, key: &[u8]) -> Option<&[u8]> {
+        self.text(p)?
+            .split(|&b| b == b'\n')
+            .find_map(|line| line.strip_prefix(key)?.strip_prefix(b":"))
+    }
+    fn text(&self, p: &Proc) -> Option<&Vec<u8>> {
+        let read = || {
+            let mut text = self.own(p).record(format!("{}/status", self.pid)).ok()?;
+            // The name of a process can hold anything, and is above its Pid.
+            let marker = b"\nPid:\t";
+            let from = text.windows(marker.len()).rposition(|w| w == marker);
+            text.drain(..from.unwrap_or(0));
+            Some(text)
+        };
+        self.status.get_or_init(read).as_ref()
+    }
+    /// Item `i` of a line of proc_pid_status(5).
+    fn entry(&self, p: &Proc, key: &[u8], i: usize) -> Option<u64> {
+        item(self.status(p, key)?, i)
+    }
+    /// Whether the process ended before what it shows was read.
+    pub fn gone(&self, p: &Proc) -> bool {
+        self.text(p).is_none() && self.own(p).stat(self.pid).is_err()
+    }
+    pub fn matches(&self, p: &Proc, w: &Window) -> bool {
         w.filter.as_ref().is_none_or(|f| {
-            (0..4)
-                .any(|i| (f.any || i == 1) && value(&self.status, b"Uid", i) == Some(f.uid.into()))
+            (0..4).any(|i| (f.any || i == 1) && self.entry(p, b"Uid", i) == Some(f.uid.into()))
                 != f.invert
         })
     }
 }
 impl Shared {
-    pub fn read(p: &Proc, pid: u32) -> Self {
-        let pages = p
-            .read(format!("{pid}/statm"))
-            .unwrap_or_default()
-            .split(u8::is_ascii_whitespace)
-            .filter(|v| !v.is_empty())
-            .map_while(number)
-            .collect();
+    pub fn new(pid: u32) -> Self {
         Self {
             pid,
-            pages,
-            args: p.cmdline(pid).unwrap_or_default(),
+            pages: OnceCell::new(),
+            args: OnceCell::new(),
             env: OnceCell::new(),
             exe: OnceCell::new(),
             maps: OnceCell::new(),
         }
+    }
+    pub fn args(&self, p: &Proc) -> &[Vec<u8>] {
+        self.args
+            .get_or_init(|| p.cmdline(self.pid).unwrap_or_default())
+    }
+    /// Item `i` of proc_pid_statm(5), in KiB.
+    fn pages(&self, p: &Proc, i: usize) -> Option<u64> {
+        let pages = self.pages.get_or_init(|| {
+            p.record(format!("{}/statm", self.pid))
+                .unwrap_or_default()
+                .split(u8::is_ascii_whitespace)
+                .filter(|v| !v.is_empty())
+                .map_while(number)
+                .collect()
+        });
+        Some(pages.get(i)?.checked_mul(p.page())? / 1024)
     }
     // proc_pid_smaps(5). Breenix maps::report emits Anonymous as the whole
     // mapping's Rss for anonymous VMAs. Split those by the maps p/s flag.
@@ -141,16 +201,14 @@ impl Shared {
 }
 impl Process {
     fn counter(&self, p: &Proc, name: &str) -> Option<u64> {
-        let get = |key: &[u8], i| value(&self.status, key, i);
-        // proc_pid_statm(5) counts pages.
-        let pages = |i: usize| Some(self.pages.get(i)?.checked_mul(p.page())? / 1024);
+        let get = |key: &[u8], i| self.entry(p, key, i);
+        let pages = |i| self.pages(p, i);
         let total = |key: &str| self.maps.get_or_init(|| self.totals(p)).get(key).copied();
         match name {
             "UID" => get(b"Uid", 1),
             "GID" => get(b"Gid", 1),
             "RUID" => get(b"Uid", 0),
             "SUID" => get(b"Uid", 2),
-            "nFD" => get(b"FdCount", 0),
             "CODE" => get(b"VmCode", 0).or_else(|| pages(3)),
             "DATA" => pages(5).or_else(|| get(b"VmData", 0)?.checked_add(get(b"VmStk", 0)?)),
             "SHR" => pages(2),
@@ -195,28 +253,25 @@ impl Process {
                 .collect()
         })
     }
-    pub fn bytes(&self, p: &Proc, name: &str) -> Vec<u8> {
-        let group = |id| p.group(id).unwrap_or_else(|_| id.to_string().into_bytes());
+    pub fn bytes(&self, s: &Source, name: &str) -> Vec<u8> {
+        let p = &s.proc;
+        let named = |group, key: &[u8], i| {
+            self.entry(p, key, i)
+                .map_or_else(|| b"?".to_vec(), |id| s.name(group, id as u32))
+        };
         match name {
-            "USER" => self.user.clone(),
-            "RUSER" | "SUSER" => value(&self.status, b"Uid", if name == "RUSER" { 0 } else { 2 })
-                .map(|id| {
-                    p.user(id as u32)
-                        .unwrap_or_else(|_| id.to_string().into_bytes())
-                })
-                .unwrap_or_default(),
-            "GROUP" => value(&self.status, b"Gid", 1)
-                .map(|id| group(id as u32))
-                .unwrap_or_default(),
+            "USER" => named(false, b"Uid", 1),
+            "RUSER" => named(false, b"Uid", 0),
+            "SUSER" => named(false, b"Uid", 2),
+            "GROUP" => named(true, b"Gid", 1),
             "SUPGIDS" | "SUPGRPS" => self
-                .status
-                .get(b"Groups".as_slice())
+                .status(p, b"Groups")
                 .into_iter()
                 .flat_map(|s| s.split(u8::is_ascii_whitespace))
                 .filter_map(number::<u32>)
                 .map(|n| {
                     if name == "SUPGRPS" {
-                        group(n)
+                        s.name(true, n)
                     } else {
                         n.to_string().into_bytes()
                     }
@@ -274,21 +329,32 @@ pub(super) enum Value {
     Text(Vec<u8>),
 }
 impl Row {
-    // proc_pid_stat(5) one-based field numbers and Breenix pid_stat::USER_HZ.
-    pub fn value(&self, p: &Proc, w: &Window, name: &str) -> Value {
+    /// proc_pid_stat(5) numbers its fields from 1. USER_HZ is 100.
+    pub fn value(&self, s: &Source, w: &Window, field: usize) -> Value {
         use Value::*;
+        let p = &s.proc;
         let stat = |i| self.stat.field(i).map_or(Missing, Number);
+        let process = &self.process;
         // Linux keeps the count of proc_pid_stat(5) in batches for each processor.
         // The one in proc_pid_status(5) is exact.
-        let rss = value(&self.process.status, b"VmRSS", 0)
-            .map(i128::from)
-            .or_else(|| {
-                self.stat
-                    .field(24)
-                    .map(|n| n.max(0) * i128::from(p.page()) / 1024)
-            });
-        let process = &self.process;
+        let rss = || {
+            let exact = process.entry(p, b"VmRSS", 0).map(i128::from);
+            exact.or_else(|| {
+                let pages = self.stat.field(24)?.max(0);
+                Some(pages * i128::from(p.page()) / 1024)
+            })
+        };
+        let name = FIELDS[field].name;
+        // macOS and FreeBSD count threads, times, sizes, and faults for all or for none.
+        let untold = p.native() && self.stat.field(20) == Some(0);
         match name {
+            "P" | "Flags" if p.native() => Missing,
+            "nTH" | "VIRT" | "RES" | "%MEM" | "USED" | "nMin" | "nMaj" | "vMn" | "vMj" | "TIME"
+            | "TIME+" | "%CPU" | "%CUU" | "%CUC"
+                if untold =>
+            {
+                Missing
+            }
             "PID" => stat(1),
             "PPID" => stat(4),
             "PGRP" => stat(5),
@@ -304,7 +370,6 @@ impl Row {
             "STARTED" => stat(22),
             "VIRT" => stat(23),
             "P" => stat(39),
-            "CLS" => stat(41),
             "TGID" => Number(process.pid.into()),
             "vMn" => Number(self.faults[0].into()),
             "vMj" => Number(self.faults[1].into()),
@@ -350,20 +415,31 @@ impl Row {
                     };
                 Percent((100. * ticks / self.age.max(1.)).to_bits())
             }
-            "%MEM" | "RES" => rss.map_or(Missing, Number),
-            "USED" => rss
+            "%MEM" | "RES" => rss().map_or(Missing, Number),
+            "USED" => rss()
                 .zip(process.counter(p, "SWAP"))
                 .map_or(Missing, |(r, s)| Number(r + s as i128)),
-            "COMMAND" => Text(if w.args && !process.args.is_empty() {
-                process.args.join(&b' ')
-            } else {
-                self.stat.comm.clone()
-            }),
+            "COMMAND" => {
+                let args = if w.args { process.args(p) } else { &[] };
+                Text(if !args.is_empty() {
+                    args.join(&b' ')
+                } else if w.args {
+                    // A task of the kernel, or one that has ended, has none.
+                    let end: &[u8] = if self.stat.state == b'Z' {
+                        b" <defunct>"
+                    } else {
+                        b""
+                    };
+                    [b"[", self.stat.comm.as_slice(), b"]", end].concat()
+                } else {
+                    self.stat.comm.clone()
+                })
+            }
             name if name.starts_with("ns") => process
                 .own(p)
                 .namespace(process.pid, &name[2..].to_ascii_lowercase())
                 .map_or(Missing, |id| Number(id.into())),
-            name if window::text(name) => Text(process.bytes(p, name)),
+            _ if FIELDS[field].kind == Kind::Text => Text(process.bytes(s, name)),
             _ => process
                 .counter(p, name)
                 .map_or(Missing, |n| Number(n.into())),
@@ -389,75 +465,81 @@ fn interval(ticks: i128, mut scale: usize, width: usize) -> String {
     }
 }
 
+/// As many of the decimals as the field has room for.
+fn decimals(x: f64, most: usize, width: usize) -> String {
+    let mut text = format!("{x:.most$}");
+    for n in (0..most).rev() {
+        if text.len() <= width {
+            break;
+        }
+        text = format!("{x:.n$}");
+    }
+    text
+}
+
+/// `n` in units of 1024, from `scale` on, and the first with which it fits.
+pub(super) fn scaled(n: u64, width: usize, scale: usize, units: &str, precision: usize) -> String {
+    let mut text = n.to_string();
+    let mut value = n as f64;
+    for (level, suffix) in units.chars().enumerate() {
+        if level >= scale && text.len() <= width {
+            break;
+        }
+        value /= 1024.;
+        text = format!("{value:.precision$}{suffix}");
+    }
+    text
+}
+
 impl Value {
+    pub fn is_zero(&self) -> bool {
+        matches!(self, Self::Number(0) | Self::Percent(0))
+    }
     pub fn format(
         self,
-        name: &str,
+        field: usize,
         width: usize,
         o: &super::Options,
         total: u64,
         cores: usize,
     ) -> Vec<u8> {
+        let name = FIELDS[field].name;
         match self {
             Self::Missing if matches!(name, "NU" | "LOGID" | "AGID") => "-1".to_owned(),
             Self::Missing => "-".to_owned(),
-            Self::Text(bytes) => {
-                return if bytes.is_empty() {
-                    b"-".to_vec()
-                } else {
-                    bytes
-                }
-            }
+            Self::Text(bytes) if bytes.is_empty() => "-".to_owned(),
+            Self::Text(bytes) => return bytes,
             Self::Percent(bits) => {
                 let x = f64::from_bits(bits);
-                if name == "%CPU" {
-                    format!("{:.1}", if o.solaris { x / cores as f64 } else { x })
-                } else {
-                    format!("{x:.2}")
+                match name {
+                    "%CPU" if o.solaris => decimals(x / cores as f64, 1, width),
+                    "%CPU" => decimals(x, 1, width),
+                    _ => decimals(x, 3, width),
                 }
             }
             Self::Number(n) => match name {
                 "S" => return vec![n as u8],
                 "PR" if n == -100 => "rt".to_owned(),
                 "TTY" => bu_proc::terminal(n as u32),
-                // top(1) §3a names and Breenix chrt SCHED_* numbers.
-                "CLS" => match n {
-                    0 => "TS",
-                    1 => "FF",
-                    2 => "RR",
-                    3 => "B",
-                    5 => "IDL",
-                    _ => "?",
-                }
-                .to_owned(),
                 "Flags" => format!("{n:08x}").replace('0', "."),
                 "TIME+" | "TIME" | "STARTED" | "ELAPSED" => {
                     let min = match name {
                         "TIME+" => 0,
-                        "ELAPSED" => 2,
-                        _ => 1,
+                        "TIME" => 1,
+                        _ => 2,
                     };
                     interval(n, o.task_time.max(min), width)
                 }
-                "%MEM" => format!("{:.1}", super::frame::percent(n as u64, total)),
+                "%MEM" => decimals(super::sample::percent(n as u64, total), 1, width),
                 // top(1) §5e. Use six cells for bytes and four for counts
                 // as procps 4.0.4 does.
-                "ioR" | "ioW" => super::frame::scaled(n as u64, width, 0, "kmgtpe", 1),
-                name if window::counter(name) => {
-                    super::frame::scaled(n as u64, width.min(4), 0, "kmgtpe", 0)
-                }
-                name if window::memory(name) => super::frame::scaled(
-                    if name == "VIRT" {
-                        (n / 1024) as u64
-                    } else {
-                        n as u64
-                    },
-                    width,
-                    o.task_scale,
-                    "mgtpe",
-                    1,
-                ),
-                _ => n.to_string(),
+                "ioR" | "ioW" => scaled(n as u64, width, 0, "kmgtpe", 1),
+                "VIRT" => scaled((n / 1024) as u64, width, o.task_scale, "mgtpe", 1),
+                _ => match FIELDS[field].kind {
+                    Kind::Counter => scaled(n as u64, width.min(4), 0, "kmgtpe", 0),
+                    Kind::Memory => scaled(n as u64, width, o.task_scale, "mgtpe", 1),
+                    _ => n.to_string(),
+                },
             },
         }
         .into_bytes()

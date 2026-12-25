@@ -147,6 +147,17 @@ pub fn bounds(size: usize, offset: i64, length: Option<i64>) -> Result<(usize, u
     Ok((start as usize, end as usize))
 }
 
+/// The number of characters.
+pub fn count(text: &[u8], charset: Charset) -> usize {
+    if charset == Charset::Bytes {
+        return text.len();
+    }
+    match std::str::from_utf8(text) {
+        Ok(text) => text.chars().count(),
+        Err(_) => charset.units(text).count(),
+    }
+}
+
 /// Part of a value, counted in characters.
 pub fn slice(
     text: &[u8],
@@ -158,7 +169,7 @@ pub fn slice(
     let size = if ascii {
         text.len()
     } else {
-        charset.units(text).count()
+        count(text, charset)
     };
     let (start, end) = bounds(size, offset, length)?;
     if ascii {

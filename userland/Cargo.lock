@@ -204,6 +204,7 @@ name = "bash"
 version = "0.1.0"
 dependencies = [
  "bu-shell",
+ "bu-sys",
 ]
 
 [[package]]
@@ -1609,6 +1610,7 @@ dependencies = [
  "bu-collate",
  "bu-diag",
  "bu-fmt",
+ "bu-inet",
  "bu-lines",
  "bu-locale",
  "bu-nls",
@@ -4137,6 +4139,7 @@ name = "ipcalc"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
+ "bu-dns",
  "bu-inet",
  "bu-opt",
  "bu-sys",
@@ -6656,8 +6659,8 @@ version = "0.1.1"
 dependencies = [
  "bu-diag",
  "bu-inet",
+ "bu-opt",
  "bu-sys",
- "bu-telnet",
  "libbreenix",
 ]
 

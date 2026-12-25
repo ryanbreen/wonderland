@@ -1,0 +1,9 @@
+ADDRESS=2001:db8::9
+NETMASK=ffff:ffff:ffff:ffff:ffff:ffff:ffff:0
+PREFIX=112
+NETWORK=2001:db8::
+REVERSEDNS=0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.8.b.d.0.1.0.0.2.ip6.arpa.
+MINADDR=2001:db8::
+MAXADDR=2001:db8::ffff
+ADDRSPACE=Documentation
+ADDRESSES=65536

@@ -1,0 +1,16 @@
+shopt -s extdebug; echo $-; r3() { return 3; }; two() { return 2; }
+f() { echo "$FUNCNAME ${BASH_ARGC[*]} / ${BASH_ARGV[*]}"; }; g() { f 1 "$@"; }
+f x y; g 5 6; set -- p q; f z; echo "${BASH_ARGC[*]} / ${BASH_ARGV[*]}"; . /dev/stdin a b <<< 'f'; . /dev/stdin <<< 'f'; x=$(f s); echo "$x"
+shopt -u extdebug; f no; echo $-; shopt -s extdebug
+BASH_ARGV=5; echo $?; unset BASH_ARGC; echo $?; h() { local BASH_ARGV=3; echo "$? ${BASH_ARGV[*]}"; }; h 1
+bash -c 'f() { echo "[$BASH_ARGV]"; }; f 1; echo "$BASH_ARGV $BASH_ARGC"; f 1; declare -p BASH_ARGC BASH_ARGV' name a b
+declare -F f g no; declare -F
+trap '[[ $BASH_COMMAND != skip* ]]' DEBUG
+r3; skip; echo "a $?"; skip | cat; skip & wait $!; echo "b $?"; skip || echo no; ! skip; echo "c $?"; if skip; then echo then; fi
+trap '[[ $BASH_COMMAND != "for "* && $BASH_COMMAND != "case "* && $BASH_COMMAND != "[["* && $BASH_COMMAND != "((a"* ]]' DEBUG
+r3; case a in a) echo cased;; esac; echo "d $?"; r3; [[ a == b ]]; echo "e $?"; r3; ((a=0)); echo "f $? $a"; for i in 1 2; do echo $i; done; echo "g $?"
+trap '[[ $BASH_COMMAND != skip* ]] || two' DEBUG
+skip; echo "h $?"; o() { for i in 1 2; do skip; echo no; done; echo no; }; o; echo "i $?"; o() { skip | cat; echo no; }; o; echo "j $?"
+o() { (skip; echo no); echo "after $?"; }; o; o() { eval 'skip; echo no'; echo no; }; o; echo "k $?"; echo 'skip; echo no' > lib; . ./lib; echo "l $?"
+n=0; trap '((n++ != 1))' DEBUG; g 1; echo "m $?"; trap - DEBUG; set -T; shopt -u extdebug; echo $-
+bash --debugger -c 'echo "$1"; shopt extdebug' s a

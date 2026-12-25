@@ -8,7 +8,7 @@ use std::{
     collections::BTreeMap,
     ffi::OsString,
     fs,
-    io::{self, Result},
+    io::{self, Read, Result},
     net::SocketAddrV4,
     path::{Path, PathBuf},
     str::FromStr,
@@ -59,6 +59,14 @@ fn number<T: FromStr>(s: &[u8]) -> Result<T> {
         .ok()
         .and_then(|v| v.parse().ok())
         .ok_or_else(invalid)
+}
+/// A number of proc_pid_stat(5), nearly all of which are short and have no sign.
+fn counter(s: &[u8]) -> Result<i128> {
+    if s.len() > 18 || !s.iter().all(u8::is_ascii_digit) {
+        return number(s);
+    }
+    let n = s.iter().fold(0, |n: u64, b| n * 10 + u64::from(b - b'0'));
+    Ok(n.into())
 }
 fn hex(s: &[u8]) -> Result<u64> {
     u64::from_str_radix(std::str::from_utf8(s).map_err(|_| invalid())?, 16).map_err(|_| invalid())
@@ -141,7 +149,7 @@ impl Stat {
         let values = rest
             .split(u8::is_ascii_whitespace)
             .filter(|s| !s.is_empty())
-            .map(number)
+            .map(counter)
             .collect::<Result<Vec<i128>>>()?;
         if values.len() < 4 {
             return Err(invalid());
@@ -308,6 +316,30 @@ impl Proc {
         }
         fs::read(self.path(name.as_ref())).map_err(gone)
     }
+    /// The same for a file that the kernel gives whole in one read, as it does the
+    /// `stat`, `statm`, and `status` of a task. They have no size to ask for first.
+    pub fn record(&self, name: impl AsRef<Path>) -> Result<Vec<u8>> {
+        #[cfg(any(target_os = "macos", target_os = "freebsd"))]
+        if self.native {
+            return native::read(name.as_ref());
+        }
+        let read = || {
+            let mut file = fs::File::open(self.path(name.as_ref()))?;
+            let mut buffer = [0; 4096];
+            let n = loop {
+                match file.read(&mut buffer) {
+                    Err(e) if e.kind() == io::ErrorKind::Interrupted => (),
+                    result => break result?,
+                }
+            };
+            let mut out = buffer[..n].to_vec();
+            if n == buffer.len() {
+                file.read_to_end(&mut out)?;
+            }
+            Ok(out)
+        };
+        read().map_err(gone)
+    }
     /// The target of a link under the proc directory, such as `42/cwd`.
     pub fn read_link(&self, name: impl AsRef<Path>) -> Result<PathBuf> {
         #[cfg(any(target_os = "macos", target_os = "freebsd"))]
@@ -335,10 +367,10 @@ impl Proc {
             .collect()
     }
     pub fn stat(&self, pid: u32) -> Result<Stat> {
-        Stat::parse(&self.read(format!("{pid}/stat"))?)
+        Stat::parse(&self.record(format!("{pid}/stat"))?)
     }
     pub fn task_stat(&self, pid: u32, tid: u32) -> Result<Stat> {
-        Stat::parse(&self.read(format!("{pid}/task/{tid}/stat"))?)
+        Stat::parse(&self.record(format!("{pid}/task/{tid}/stat"))?)
     }
     pub fn tasks(&self, pid: u32) -> Result<Vec<u32>> {
         Ok(ids(self.entries(format!("{pid}/task"))?))
@@ -360,7 +392,7 @@ impl Proc {
         Ok(list)
     }
     pub fn status(&self, pid: u32) -> Result<Fields> {
-        let data = self.read(format!("{pid}/status"))?;
+        let data = self.record(format!("{pid}/status"))?;
         // Breenix writes Name verbatim, including newlines. Only the last
         // Pid marker can end it, even if the name itself contains one.
         let marker = b"\nPid:\t";

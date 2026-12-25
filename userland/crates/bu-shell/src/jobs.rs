@@ -2,7 +2,7 @@
 //! `fg`, `jobs`, `kill`, and `wait`.
 use crate::{
     ast::Bytes,
-    builtins::{letters, number, operands, usage, write_out},
+    builtins::{letters, number, operands, set_reference, usage, write_out},
     declare::{check_reference, unset},
     exec::Lookup,
     parser::is_name,
@@ -61,6 +61,11 @@ impl State {
             Self::Stopped(signal) => 128 + signal,
             Self::Ended(status) => status.map_or(NOT_FOUND.into(), exit_status),
         }
+    }
+
+    /// Whether SIGINT ended the process.
+    fn is_interrupted(self) -> bool {
+        matches!(self, Self::Ended(Some(status)) if status.signal() == Some(SIGINT))
     }
 
     fn text(self) -> String {
@@ -781,14 +786,19 @@ impl Shell {
         let Some(signal) = status.signal() else {
             return;
         };
+        // Nobody asked a subshell of a session, or turned job control off, to
+        // hear of its commands.
+        let silent = self.session && (!self.interactive || self.jobs.quiet);
         if self.captured
+            || silent
             || [Signal::INT, Signal::PIPE]
                 .map(Signal::number)
                 .contains(&signal)
         {
             return;
         }
-        let text = if signal == SIGTERM || self.traps.has(signal) {
+        let short = self.interactive || signal == SIGTERM || self.traps.has(signal);
+        let text = if short {
             format!("{}\n", death(status)).into_bytes()
         } else {
             let commands = self.job_commands(&job.text, job.processes.len());
@@ -864,7 +874,9 @@ impl Shell {
         }
         let state = job.state();
         self.status = state.status();
-        if self.interactive && by_key(state) {
+        // With job control the key reaches each process of a pipeline.
+        let mut states = job.processes.iter().map(|process| process.state);
+        if self.interactive && states.any(by_key) {
             // The rest of the lines that were pasted does not run.
             self.typing.ahead.clear();
         }
@@ -873,6 +885,7 @@ impl Shell {
             self.follow_size(true);
         }
         if let State::Stopped(_) = state {
+            self.interrupted = false;
             // One that `fg` resumed keeps the directory where it began.
             if self.bash && job.place.is_empty() {
                 job.place = self.shown_directory();
@@ -887,13 +900,31 @@ impl Shell {
             }
             // The rest of the list does not run without this command.
             return Err(Unwind::Interrupt);
-        } else if self.interactive && !self.traps.traps_interrupt() {
+        } else if self.interactive {
+            let trapped = self.traps.traps_interrupt();
             // Without job control the keyboard reached the shell as well.
-            self.traps.forget_interrupt();
-            if self.status == 128 + SIGINT
-                && matches!(state, State::Ended(Some(s)) if s.signal().is_some())
-            {
+            let reached = control || self.traps.interrupting() == Some(SIGINT);
+            if !trapped {
+                self.traps.forget_interrupt();
+            }
+            let interrupted = if self.bash {
+                // The end of any process of a pipeline counts.
+                reached
+                    && job
+                        .processes
+                        .iter()
+                        .any(|process| process.state.is_interrupted())
+            } else {
+                !trapped && state.is_interrupted()
+            };
+            if interrupted && (control || !trapped) {
                 self.error_text(b"\n");
+            }
+            if interrupted && !trapped {
+                if self.bash {
+                    self.statuses = job.statuses();
+                }
+                self.interrupted = true;
                 return Err(Unwind::Interrupt);
             }
         }
@@ -1653,10 +1684,7 @@ pub fn wait(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         wait_for(shell, ids, how.ends, &mut last)?
     };
     if let (Some(name), Some(pid)) = (&how.name, last) {
-        if let Some(place) = shell.place_of(name)? {
-            let result = shell.put(&place, pid.to_string().into(), false);
-            shell.went_on(result, status)?;
-        }
+        set_reference(shell, name, pid.to_string().into())?;
     }
     shell.drop_coprocesses();
     Ok(status)
@@ -1716,6 +1744,9 @@ fn wait_for(shell: &mut Shell, ids: &[Bytes], ends: bool, last: &mut Option<i32>
     if ids.is_empty() {
         shell.jobs.disown();
         let last = shell.background;
+        // The last job stays for a later `wait` of bash if it ended before its
+        // turn came.
+        let mut kept = None;
         let own = |job: &&Job| !job.hidden || last.is_some_and(|last| job.is(last));
         let numbers: Vec<_> = shell
             .jobs
@@ -1725,6 +1756,13 @@ fn wait_for(shell: &mut Shell, ids: &[Bytes], ends: bool, last: &mut Option<i32>
             .map(|job| job.number)
             .collect();
         for number in numbers {
+            let own = |job: &&Job| job.number == number;
+            let own = shell.jobs.list.iter().find(own).filter(|_| shell.bash);
+            if own.is_some_and(|job| !job.hidden && Some(job.last()) == last) {
+                shell.poll_jobs();
+                let own = |job: &Job| job.number == number && job.ended();
+                kept = shell.jobs.list.iter().any(own).then_some(number);
+            }
             if let Some((id, _)) = shell.held_job(number).filter(|_| !ends) {
                 let text = format!("wait: warning: job {number}[{id}] stopped");
                 shell.error(text.as_bytes());
@@ -1733,7 +1771,7 @@ fn wait_for(shell: &mut Shell, ids: &[Bytes], ends: bool, last: &mut Option<i32>
             }
         }
         shell.tell_changes();
-        shell.drop_ended(|_| true);
+        shell.drop_ended(|job| Some(job.number) != kept);
         shell.jobs.past.clear();
         return Ok(0);
     }
@@ -1763,7 +1801,7 @@ fn wait_for(shell: &mut Shell, ids: &[Bytes], ends: bool, last: &mut Option<i32>
                     continue;
                 }
                 // `disown` took it away, and the process still runs.
-                if shell.jobs.gone.contains(&pid) {
+                if !shell.jobs.inherited && shell.jobs.gone.contains(&pid) {
                     let Some((_, state)) = shell.await_child(&[pid], false, Traps::ending_wait)
                     else {
                         return Ok(128 + shell.traps.ending_wait().unwrap_or(0));

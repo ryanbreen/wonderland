@@ -103,7 +103,7 @@ pub fn value(text: &[u8], charset: Charset) -> Vec<u8> {
 
 /// The key of an associative array, which needs quotes less often.
 pub fn key(text: &[u8], charset: Charset) -> Vec<u8> {
-    if is_plain(text) && !has_controls(text, charset) {
+    if text != b"@" && is_plain(text) && !has_controls(text, charset) {
         text.to_vec()
     } else {
         value(text, charset)

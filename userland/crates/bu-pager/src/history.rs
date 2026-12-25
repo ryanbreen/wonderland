@@ -1,7 +1,7 @@
 //! less(1) LESSHISTFILE: the searches and the shell commands of earlier
 //! sessions, and the marks with --save-marks. Read anew when it is saved, so
 //! that sessions that run at the same time keep each other's lines.
-use super::{options::Options, secure::Feature};
+use super::{names, options::Options, secure::Feature};
 use std::{
     fs::{self, File, OpenOptions},
     io::{self, Write},
@@ -192,7 +192,7 @@ impl History {
 
     fn write(&self, path: &Path, opt: &Options, marks: &[Mark]) -> io::Result<()> {
         // A link stays a link, and nothing but a history is replaced.
-        let path = path.canonicalize().unwrap_or_else(|_| path.to_owned());
+        let path = names::target(path);
         let Some(mut parts) = Parts::read(&path) else {
             return Ok(());
         };
@@ -246,6 +246,7 @@ fn replace(path: &Path, text: &[u8]) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::symlink;
 
     #[test]
     fn only_a_history_is_replaced() {
@@ -270,6 +271,12 @@ mod tests {
         assert_eq!(save("empty", Some("")), new);
         assert_eq!(save("history", Some(".less-history-file:\n")), new);
         assert_eq!(save("letter", Some("Dear reader\n")), "Dear reader\n");
+        symlink("later", folder.join("link")).unwrap();
+        assert_eq!(save("link", None), new);
+        assert_eq!(
+            fs::read_link(folder.join("link")).unwrap(),
+            Path::new("later")
+        );
         fs::remove_dir_all(folder).unwrap();
     }
 

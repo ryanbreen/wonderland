@@ -1,0 +1,9 @@
+Address:	192.0.2.17
+Network:	192.0.2.0/27
+Netmask:	255.255.255.224 = 27
+Broadcast:	192.0.2.31
+
+Address space:	Documentation (TEST-NET-1)
+HostMin:	192.0.2.1
+HostMax:	192.0.2.30
+Hosts/Net:	30

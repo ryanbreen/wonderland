@@ -1,0 +1,4 @@
+f: f: cannot execute binary file
+.: .: Is a directory
+{prog}: nosuch: No such file or directory
+f: line 1: unexpected EOF while looking for matching `"'

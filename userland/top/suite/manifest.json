@@ -306,7 +306,7 @@
       "env": {
         "BTEST_TERMINAL": "1",
         "TOP_SNAPSHOTS": ".",
-        "COLUMNS": "5"
+        "COLUMNS": "60"
       }
     },
     {
@@ -335,57 +335,23 @@
         "COLUMNS": "5"
       }
     },
-    {
-      "id": "inspect-shell",
-      "argv": [
-        "-d",
-        "30"
-      ],
-      "source": "manual",
-      "env": {
-        "TERM": "linux"
-      },
-      "steps": [
-        {
-          "wait": "Tasks:",
-          "row": 2,
-          "col": 1
-        },
-        {
-          "send": "Y"
-        },
-        {
-          "wait": "Inspect PID",
-          "row": 6,
-          "any_col": true
-        },
-        {
-          "send": "1\n"
-        },
-        {
-          "wait": "Shell",
-          "row": 6,
-          "any_col": true
-        },
-        {
-          "send": {
-            "hex": "1b5b421b5b421b5b420a"
-          }
-        },
-        {
-          "wait": "a  b 1",
-          "row": 3,
-          "col": 1
-        },
-        {
-          "send": "qqq"
-        },
-        {
-          "exit": true,
-          "terminal_only": true
-        }
-      ],
-      "fixture": "inspect"
-    }
+    {"id": "width-small", "argv": ["-bn1", "-w2"], "source": "gnu"},
+    {"id": "width-word", "argv": ["-b", "-w", "x"], "source": "gnu"},
+    {"id": "ambiguous", "argv": ["--batch", "--scale=g"], "source": "gnu"},
+    {"id": "no-value", "argv": ["--batch=1"], "source": "gnu"},
+    {"id": "pid-list", "argv": ["-b", "-p1,,5"], "source": "gnu"},
+    {"id": "after-options", "argv": ["-b", "--", "x"], "source": "gnu"},
+    {"id": "question-kill", "argv": ["-d", "30"], "source": "gnu", "env": {"TERM": "linux"}, "steps": [{"resize": true, "rows": 24, "cols": 80}, {"wait": "Tasks:", "row": 2, "col": 1}, {"send": "k"}, {"wait": "PID to signal/kill [default pid = ", "row": 6, "any_col": true}, {"send": "x\r"}, {"wait": "Unacceptable integer", "row": 6, "any_col": true}, {"send": "k"}, {"wait": "PID to signal/kill [default pid = ", "row": 6, "any_col": true}, {"send": "1\r"}, {"wait": "Send pid 1 signal [15/sigterm]", "row": 6, "any_col": true}, {"send": "bad\r"}, {"wait": "Invalid signal", "row": 6, "any_col": true}, {"send": "q"}, {"exit": true, "terminal_only": true}]},
+    {"id": "question-nice", "argv": ["-d", "30"], "source": "gnu", "env": {"TERM": "linux"}, "steps": [{"resize": true, "rows": 24, "cols": 80}, {"wait": "Tasks:", "row": 2, "col": 1}, {"send": "r"}, {"wait": "PID to renice [default pid = ", "row": 6, "any_col": true}, {"send": "1\r"}, {"wait": "Renice PID 1 to value", "row": 6, "any_col": true}, {"send": "x\r"}, {"wait": "Unacceptable integer", "row": 6, "any_col": true}, {"send": "%"}, {"wait": "Unknown command - try 'h' for help", "row": 6, "any_col": true}, {"send": "q"}, {"exit": true, "terminal_only": true}]},
+    {"id": "question-limit", "argv": ["-d", "30"], "source": "gnu", "env": {"TERM": "linux"}, "steps": [{"resize": true, "rows": 24, "cols": 80}, {"wait": "Tasks:", "row": 2, "col": 1}, {"send": "n"}, {"wait": "Maximum tasks = 0, change to (0 is unlimited)", "row": 6, "any_col": true}, {"send": "-1\r"}, {"wait": "Invalid maximum", "row": 6, "any_col": true}, {"send": "d"}, {"wait": "Change delay from 30.0 to", "row": 6, "any_col": true}, {"send": "x\r"}, {"wait": "Unacceptable floating point", "row": 6, "any_col": true}, {"send": "q"}, {"exit": true, "terminal_only": true}]},
+    {"id": "question-user", "argv": ["-d", "30"], "source": "gnu", "env": {"TERM": "linux"}, "steps": [{"resize": true, "rows": 24, "cols": 80}, {"wait": "Tasks:", "row": 2, "col": 1}, {"send": "u"}, {"wait": "Which user (blank for all)", "row": 6, "any_col": true}, {"send": "nosuchuser\r"}, {"wait": "Invalid user", "row": 6, "any_col": true}, {"send": "X"}, {"wait": "width incr is 0, change to (0 default, -1 auto)", "row": 6, "any_col": true}, {"send": "x\r"}, {"wait": "Unacceptable integer", "row": 6, "any_col": true}, {"send": "q"}, {"exit": true, "terminal_only": true}]},
+    {"id": "question-string", "argv": ["-d", "30"], "source": "gnu", "env": {"TERM": "linux"}, "steps": [{"resize": true, "rows": 24, "cols": 80}, {"wait": "Tasks:", "row": 2, "col": 1}, {"send": "L"}, {"wait": "Locate string", "row": 6, "any_col": true}, {"send": "nowhere\r"}, {"wait": "\"nowhere\" not found", "row": 6, "any_col": true}, {"send": "q"}, {"exit": true, "terminal_only": true}]},
+    {"id": "filters", "argv": ["-d", "30"], "source": "gnu", "env": {"TERM": "linux"}, "steps": [{"resize": true, "rows": 24, "cols": 80}, {"wait": "Tasks:", "row": 2, "col": 1}, {"send": "o"}, {"wait": "add filter #1 (ignoring case) as: [!]FLD?VAL", "row": 6, "any_col": true}, {"send": "x\r"}, {"wait": "'include' filter delimiter is missing", "row": 6, "any_col": true}, {"send": "O"}, {"wait": "add filter #1 (case sensitive) as: [!]FLD?VAL", "row": 6, "any_col": true}, {"send": "COMMAND=top\r"}, {"wait": " top", "row": 8, "any_col": true}, {"send": "\u000f"}, {"wait": "filters:", "row": 6, "any_col": true}, {"wait": "'COMMAND=top'", "row": 6, "any_col": true}, {"send": "\u0003"}, {"exit": true, "terminal_only": true}]},
+    {"id": "summary", "argv": ["-d", "30"], "source": "gnu", "env": {"TERM": "linux"}, "steps": [{"resize": true, "rows": 24, "cols": 80}, {"wait": "Tasks:", "row": 2, "col": 1}, {"send": "l"}, {"wait": "Tasks:", "row": 1, "col": 1}, {"send": "l"}, {"wait": "Tasks:", "row": 2, "col": 1}, {"send": "t"}, {"wait": "%Cpu(s):", "row": 3, "col": 1}, {"wait": "[", "row": 3, "any_col": true}, {"send": "m"}, {"wait": "MiB Mem", "row": 4, "col": 1}, {"wait": "[", "row": 4, "any_col": true}, {"send": "E"}, {"wait": "GiB Mem", "row": 4, "col": 1}, {"send": "E"}, {"wait": "TiB Mem", "row": 4, "col": 1}, {"send": "E"}, {"wait": "PiB Mem", "row": 4, "col": 1}, {"send": "E"}, {"wait": "EiB Mem", "row": 4, "col": 1}, {"send": "E"}, {"wait": "KiB Mem", "row": 4, "col": 1}, {"send": "H"}, {"wait": "Threads:", "row": 2, "col": 1}, {"send": "q"}, {"exit": true, "terminal_only": true}]},
+    {"id": "windows", "argv": ["-d", "30", "-p", "1"], "source": "gnu", "env": {"TERM": "linux"}, "steps": [{"resize": true, "rows": 30, "cols": 80}, {"wait": "Tasks:", "row": 2, "col": 1}, {"send": "A"}, {"wait": "1:Def - ", "row": 1, "col": 1}, {"wait": "1    PID USER", "row": 7, "col": 1}, {"wait": "4    PID", "row": 13, "col": 1}, {"send": "a"}, {"wait": "2:Job - ", "row": 1, "col": 1}, {"send": "G"}, {"wait": "Rename window 'Job' to (1-3 chars)", "row": 6, "any_col": true}, {"send": "abc\r"}, {"wait": "2:abc - ", "row": 1, "col": 1}, {"send": "g"}, {"wait": "Choose field group (1 - 4)", "row": 6, "any_col": true}, {"send": "4\r"}, {"wait": "4:Usr - ", "row": 1, "col": 1}, {"send": "w"}, {"wait": "3:Mem - ", "row": 1, "col": 1}, {"send": "-"}, {"wait": "4 ", "row": 11, "col": 1}, {"send": "x"}, {"wait": "Command disabled, activate 3:Mem with '-' or '_'", "row": 6, "any_col": true}, {"send": "-"}, {"wait": "4 ", "row": 13, "col": 1}, {"send": "A"}, {"wait": "top - ", "row": 1, "col": 1}, {"wait": "PID  %MEM", "row": 7, "any_col": true}, {"send": "q"}, {"exit": true, "terminal_only": true}]},
+    {"id": "fields-toggled", "argv": ["-d", "30"], "source": "gnu", "env": {"TERM": "linux"}, "steps": [{"resize": true, "rows": 24, "cols": 80}, {"wait": "Tasks:", "row": 2, "col": 1}, {"send": "f"}, {"wait": "for window 1:Def", "row": 1, "any_col": true}, {"wait": "* %CPU     = ", "row": 13, "col": 1}, {"send": " "}, {"wait": "  %CPU     = ", "row": 13, "col": 1}, {"send": "q"}, {"wait": "SHR S  %MEM", "row": 7, "any_col": true}, {"send": "f"}, {"wait": "  %CPU     = ", "row": 13, "col": 1}, {"send": "d"}, {"wait": "* %CPU     = ", "row": 13, "col": 1}, {"send": "a"}, {"wait": "for window 2:Job", "row": 1, "any_col": true}, {"send": "q"}, {"wait": "PID    PPID", "row": 7, "col": 5}, {"send": "q"}, {"exit": true, "terminal_only": true}]},
+    {"id": "settings", "argv": ["-d", "30"], "source": "gnu", "fixture": "config", "env": {"TERM": "linux", "XDG_CONFIG_HOME": "/proc/self/cwd/.config"}, "tree": [".config/procps/toprc"], "steps": [{"resize": true, "rows": 40, "cols": 80}, {"wait": "Tasks:", "row": 2, "col": 1}, {"send": "E"}, {"wait": "GiB Mem", "row": 4, "col": 1}, {"send": "t"}, {"wait": "[", "row": 3, "any_col": true}, {"send": "m"}, {"wait": "[", "row": 4, "any_col": true}, {"send": "H"}, {"wait": "Threads:", "row": 2, "col": 1}, {"send": "J"}, {"wait": "PID ", "row": 7, "col": 1}, {"send": "j"}, {"wait": " USER PR ", "row": 7, "any_col": true}, {"send": "O"}, {"wait": "add filter #1 (case sensitive) as: [!]FLD?VAL", "row": 6, "any_col": true}, {"send": "COMMAND=top\r"}, {"wait": " top", "row": 8, "any_col": true}, {"send": "I"}, {"wait": "Irix mode Off", "row": 6, "any_col": true}, {"send": "A"}, {"wait": "1:Def - ", "row": 1, "col": 1}, {"send": "a"}, {"wait": "2:Job - ", "row": 1, "col": 1}, {"send": "W"}, {"wait": "Wrote configuration to", "row": 6, "any_col": true}, {"send": "q"}, {"exit": true, "terminal_only": true}]},
+    {"id": "settings-kept", "argv": ["-c"], "source": "gnu", "fixture": "settings", "env": {"TERM": "linux", "XDG_CONFIG_HOME": "/proc/self/cwd/.config"}, "tree": [".config/procps/toprc"], "steps": [{"resize": true, "rows": 24, "cols": 80}, {"wait": "Tasks:", "row": 2, "col": 1}, {"send": "W"}, {"wait": "Wrote configuration to", "row": 6, "any_col": true}, {"send": "q"}, {"exit": true, "terminal_only": true}]},
+    {"id": "inspect-shell", "argv": ["-d", "30"], "source": "gnu", "fixture": "inspect", "env": {"TERM": "linux", "XDG_CONFIG_HOME": "/proc/self/cwd/.config"}, "tree": [".config/procps/toprc"], "steps": [{"resize": true, "rows": 24, "cols": 80}, {"wait": "Tasks:", "row": 2, "col": 1}, {"send": "Y"}, {"wait": "inspect at PID [default pid = ", "row": 6, "any_col": true}, {"send": "1\r"}, {"wait": "Inspection Pause at: pid 1, running ", "row": 1, "col": 1}, {"wait": "Options:  Shell  None", "row": 3, "col": 1}, {"send": "\r"}, {"wait": "Inspection View at pid: 1, running ", "row": 1, "col": 1}, {"wait": ".  Locating:  N/A", "row": 1, "any_col": true}, {"wait": "Shell: 1-2 lines,  1-80 columns, 11 bytes read", "row": 4, "col": 1}, {"wait": "a  b 1", "row": 5, "col": 1}, {"wait": "two", "row": 6, "col": 1}, {"send": "L"}, {"wait": "Locate string", "row": 4, "any_col": true}, {"send": "b\r"}, {"wait": "Shell: 1-2 lines,  4-83 columns, 11 bytes read", "row": 4, "col": 1}, {"wait": "b 1", "row": 5, "col": 1}, {"send": "="}, {"wait": "pipe: ", "row": 4, "any_col": true}, {"send": " "}, {"wait": "Shell: 1-2 lines", "row": 4, "col": 1}, {"send": "\r"}, {"wait": "Inspection Pause at: pid 1, running ", "row": 1, "col": 1}, {"send": "q"}, {"wait": "Tasks:", "row": 2, "col": 1}, {"send": "q"}, {"exit": true, "terminal_only": true}]}
   ]
 }

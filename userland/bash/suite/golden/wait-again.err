@@ -1,0 +1,3 @@
+{prog}: line 7: x[@]: bad array subscript
+{prog}: line 7: declare: x: not found
+{prog}: line 7: x[*]: bad array subscript
