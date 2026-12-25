@@ -10,3 +10,5 @@ HOME=$top/d; cd; here
 (unset HOME; cd; echo $?)
 [ "$(pwd)" = "$PWD" ] && echo same; [ "$(pwd -P)" = "$PWD" ] && echo physical
 cd /; pwd; cd //; cd /usr/../; pwd
+# `..` leaves the link, and not the directory that it is to.
+cd "$top"; cd link/../e; echo $?; here; cd link; cd ../e; echo $?; here

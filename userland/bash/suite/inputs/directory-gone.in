@@ -1,0 +1,4 @@
+# A working directory that is not there any more still has its name.
+top=$PWD; last() { read -r d; echo "${d##*/}"; }
+mkdir -p a/d; cd a/d; rmdir ../d; pwd | last; pwd -P; echo $?; cd . 2>/dev/null; echo $?; pwd | last; cd nosuch; echo $?; cd ..; echo $?; cd "$top"
+mkdir a/d; cd a/d; rmdir ../d; bash -c 'pwd; echo $?; dirs; cd "$1" && echo back' _ "$top"; pushd "$top" > /dev/null; echo $?; popd > /dev/null 2>&1; echo $?; cd "$top"

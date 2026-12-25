@@ -14,7 +14,7 @@ use std::io::{BufRead, Write};
 
 #[derive(Clone, Default)]
 pub(crate) struct Substitution {
-    pattern: Vec<u8>,
+    pub(crate) pattern: Vec<u8>,
     pub(crate) replacement: Vec<u8>,
     charset: Charset,
     global: bool,
@@ -23,6 +23,9 @@ pub(crate) struct Substitution {
     /// Whether case counts, if a flag says so.
     icase: Option<bool>,
     print: Option<u8>,
+    /// Only count the matches, and say nothing where there is none: the flags n and e.
+    count: bool,
+    quiet: bool,
 }
 impl Substitution {
     /// ed's replacement: & and \1 to \9.
@@ -113,22 +116,39 @@ pub(crate) struct Confirmation<'a> {
     silent: bool,
     /// Whether there was something to ask about.
     asked: bool,
+    /// The answer to all the matches that are left, after a, l, or q.
+    rest: Option<bool>,
     error: Option<&'static str>,
 }
 
 impl Confirmation<'_> {
     fn accept(&mut self, prefix: &[u8], rest: &[u8], matched: usize) -> bool {
-        // Defer the error until confirmed edits (even on this line) are saved.
-        match self.ask(prefix, rest, matched) {
-            Ok(answer) => answer,
-            Err(error) => {
-                self.error = Some(error);
-                false
+        if let Some(answer) = self.rest {
+            return answer;
+        }
+        loop {
+            // Defer the error until confirmed edits (even on this line) are saved.
+            let answer = match self.ask(prefix, rest, matched) {
+                Ok(answer) => answer,
+                Err(error) => {
+                    self.error = Some(error);
+                    return false;
+                }
+            };
+            // Measured: the first character of a line is the answer, an empty line ends the
+            // command, and another character asks again.
+            match answer {
+                Some(b'y') => return true,
+                Some(b'n') => return false,
+                Some(b'a') => self.rest = Some(true),
+                Some(b'l' | b'q') | None => self.rest = Some(false),
+                Some(_) => continue,
             }
+            return matches!(answer, Some(b'a' | b'l'));
         }
     }
 
-    fn ask(&mut self, prefix: &[u8], rest: &[u8], matched: usize) -> Result<bool> {
+    fn ask(&mut self, prefix: &[u8], rest: &[u8], matched: usize) -> Result<Option<u8>> {
         let columns = |bytes: &[u8], mut col: usize| -> Result<usize> {
             for (i, part) in bytes.split(|&b| b == b'\t').enumerate() {
                 if i != 0 {
@@ -159,8 +179,7 @@ impl Confirmation<'_> {
             writeln!(self.out).map_err(|_| WRITE)?;
             self.out.flush().map_err(|_| WRITE)?;
         }
-        // Affirmative initial in the POSIX locale.
-        Ok(read_line(self.answers)?.is_some_and(|line| matches!(line.first(), Some(b'y' | b'Y'))))
+        Ok(read_line(self.answers)?.and_then(|line| line.first().copied()))
     }
 }
 
@@ -366,19 +385,31 @@ impl Editor {
                 ..Default::default()
             }
         };
-        let mut s = &flags[..];
-        let keep = s.starts_with(b"&") || self.flag("edcompatible");
-        match before.filter(|_| keep) {
-            Some(before) => {
-                (sub.global, sub.confirm, sub.icase) =
-                    (before.global, before.confirm, before.icase);
-                s = s.strip_prefix(b"&").unwrap_or(s);
-            }
-            None => (sub.global, sub.confirm, sub.icase) = (self.flag("gdefault"), false, None),
-        }
-        sub.print = None;
-        let (mut count_only, mut quiet) = (false, false);
         let mut pattern = sub.pattern.clone();
+        let mut s = &flags[..];
+        if repeat && s.starts_with(b"r&") {
+            pattern.clear();
+            s = &s[1..];
+        }
+        let kept = s.strip_prefix(b"&");
+        match before.filter(|_| kept.is_some() || self.flag("edcompatible")) {
+            Some(before) => {
+                sub = Substitution {
+                    pattern: sub.pattern,
+                    replacement: sub.replacement,
+                    ..before
+                };
+                s = kept.unwrap_or(s);
+            }
+            None => {
+                sub = Substitution {
+                    pattern: sub.pattern,
+                    replacement: sub.replacement,
+                    global: self.flag("gdefault"),
+                    ..Default::default()
+                };
+            }
+        }
         while !s.is_empty() {
             match s[0] {
                 b'0'..=b'9' => {
@@ -395,8 +426,8 @@ impl Editor {
                 b'g' => sub.global = !sub.global,
                 b'I' => sub.icase = Some(false),
                 b'i' => sub.icase = Some(true),
-                b'n' => count_only = true,
-                b'e' => quiet = true,
+                b'n' => sub.count = true,
+                b'e' => sub.quiet = true,
                 b'p' | b'l' | b'#' => sub.print = Some(s[0]),
                 b'r' if repeat => pattern.clear(),
                 b'"' => break,
@@ -404,6 +435,7 @@ impl Editor {
             }
             s = &s[1..];
         }
+        let (count_only, quiet) = (sub.count, sub.quiet);
         let re = self.pattern(&pattern, sub.icase)?;
         sub.pattern.clone_from(&self.last_pattern);
         self.last_sub = Some(sub.clone());
@@ -414,7 +446,9 @@ impl Editor {
             let id = |row| self.buffer.line_id(row).unwrap_or_default();
             let asking = Asking::new(re, &sub, sub.global, (id(lo), id(hi)));
             self.asking = Some(asking);
-            if self.ask_next()? || self.in_global || quiet {
+            let found = self.ask_next()?;
+            self.jumped |= found;
+            if found || self.in_global || quiet {
                 return Ok(None);
             }
             return Err(NO_MATCH);
@@ -424,6 +458,7 @@ impl Editor {
             out,
             silent: self.silent(),
             asked: false,
+            rest: None,
             tabstop: self.num("tabstop"),
             error: None,
         };
@@ -441,7 +476,7 @@ impl Editor {
         }
         let made = sub.made();
         let mut changes = Vec::new();
-        let (mut row, mut count) = (lo, 0);
+        let (mut row, mut count, mut asked) = (lo, 0, None);
         while row <= hi {
             if let Err(error) = self.checkpoint() {
                 if !sub.confirm {
@@ -451,6 +486,9 @@ impl Editor {
                 break;
             }
             let accept = |before: &[u8], rest: &[u8], matched: usize| {
+                if sub.confirm && prompt.rest.is_none() {
+                    asked = Some(row);
+                }
                 !sub.confirm || prompt.error.is_none() && prompt.accept(before, rest, matched)
             };
             let changed = made.replace(&re, &self.buffer, sub.global, (row, hi), accept)?;
@@ -460,11 +498,12 @@ impl Editor {
                 to = changed.to;
                 changes.push((row, to, changed.text));
             }
-            if prompt.error.is_some() {
+            if prompt.error.is_some() || prompt.rest == Some(false) {
                 break;
             }
             row = to + 1;
         }
+        self.jumped |= count > 0 || asked.is_some();
         if count_only {
             if count == 0 {
                 return if quiet { Ok(None) } else { Err(NO_MATCH) };
@@ -480,6 +519,9 @@ impl Editor {
         }
         let error = prompt.error;
         if changes.is_empty() && error.is_none() {
+            if let Some(asked) = asked {
+                self.buffer.focus(asked);
+            }
             // Measured: to leave every match as it is is no failure.
             return if self.in_global || quiet || prompt.asked {
                 Ok(None)
@@ -489,7 +531,12 @@ impl Editor {
         }
         self.substituted.0 += count;
         self.substituted.1 += changes.len();
+        let last = changes.last().map_or(0, |change| change.1);
         self.replace_lines(changes);
+        if let Some(asked) = asked.filter(|asked| *asked > last) {
+            // Measured: the last question has the cursor.
+            self.buffer.focus(self.buffer.dot + asked - last);
+        }
         if !self.in_global {
             self.tell_substitutions();
         }

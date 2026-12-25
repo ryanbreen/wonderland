@@ -563,13 +563,14 @@ impl Screen {
     }
 
     /// Move the cursor to the row after the line, which stays.
-    pub fn finish(&mut self, ended: bool, out: &mut Vec<u8>) {
+    pub fn finish(&mut self, out: &mut Vec<u8>) {
         let last = self.shown.len().saturating_sub(1);
+        let free = self.shown.last().is_some_and(|row| row.cells.is_empty());
         if !self.shape.plain {
             self.move_to((last, self.cursor.1), out);
         }
-        // The row after a newline at the end of the line is free.
-        out.extend(if ended && last > 0 {
+        // The row after a newline or a full row at the end of the line is free.
+        out.extend(if free && last > 0 {
             &b"\r"[..]
         } else {
             b"\r\n"

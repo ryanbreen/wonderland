@@ -264,18 +264,17 @@ fn only_a_complete_magic_starts_another_gzip_member() {
         Ok::<_, std::io::Error>((stats, out))
     };
     let plain = include_bytes!("../../../zcat/suite/golden/stdin.out");
-    for tail in [b"\x1fXYZ".as_slice(), b"\x1f"] {
-        let (stats, out) = decode_tail(tail).unwrap();
-        assert!(stats.trailing);
-        assert_eq!(out, plain);
-    }
+    let (stats, out) = decode_tail(b"\x1fXYZ").unwrap();
+    assert!(stats.trailing);
+    assert_eq!(out, plain);
     let (stats, out) = decode_tail(member).unwrap();
     assert_eq!(stats.members, 2);
     assert_eq!(out, plain.repeat(2));
-    assert_eq!(
-        decode_tail(b"\x1f\x8b\x08").unwrap_err().kind(),
-        std::io::ErrorKind::UnexpectedEof
-    );
+    // One byte is too short to be told from a cut member. The reference says so.
+    for cut in [b"\x1f\x8b\x08".as_slice(), b"\x1f"] {
+        let error = decode_tail(cut).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::UnexpectedEof);
+    }
 }
 
 #[test]

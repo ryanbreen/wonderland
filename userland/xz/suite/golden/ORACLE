@@ -19,6 +19,15 @@ flip-2	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 x
 length-0	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xz	xz-utils 5.8.1-1+deb13u2
 length-1	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xz	xz-utils 5.8.1-1+deb13u2
 length-2	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xz	xz-utils 5.8.1-1+deb13u2
+x86	Breenix xz aarch64-unknown-linux-musl	decoded by sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xz	xz-utils 5.8.1-1+deb13u2
+powerpc	Breenix xz aarch64-unknown-linux-musl	decoded by sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xz	xz-utils 5.8.1-1+deb13u2
+ia64	Breenix xz aarch64-unknown-linux-musl	decoded by sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xz	xz-utils 5.8.1-1+deb13u2
+arm	Breenix xz aarch64-unknown-linux-musl	decoded by sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xz	xz-utils 5.8.1-1+deb13u2
+armthumb	Breenix xz aarch64-unknown-linux-musl	decoded by sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xz	xz-utils 5.8.1-1+deb13u2
+sparc	Breenix xz aarch64-unknown-linux-musl	decoded by sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xz	xz-utils 5.8.1-1+deb13u2
+arm64	Breenix xz aarch64-unknown-linux-musl	decoded by sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xz	xz-utils 5.8.1-1+deb13u2
+riscv	Breenix xz aarch64-unknown-linux-musl	decoded by sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xz	xz-utils 5.8.1-1+deb13u2
+bcj	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xz	xz-utils 5.8.1-1+deb13u2
 as-lzma	Breenix xz aarch64-unknown-linux-musl	decoded by sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xz	xz-utils 5.8.1-1+deb13u2
 encode-0	Breenix xz aarch64-unknown-linux-musl	decoded by sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xz	xz-utils 5.8.1-1+deb13u2
 encode-6	Breenix xz aarch64-unknown-linux-musl	decoded by sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xz	xz-utils 5.8.1-1+deb13u2
@@ -130,3 +139,7 @@ folder-readonly	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e93573
 long-tail	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xz	xz-utils 5.8.1-1+deb13u2
 bad-next-header	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xz	xz-utils 5.8.1-1+deb13u2
 cut-padding	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xz	xz-utils 5.8.1-1+deb13u2
+flush-threads	Breenix xz aarch64-unknown-linux-musl	decoded by sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xz	xz-utils 5.8.1-1+deb13u2
+chains	Breenix xz aarch64-unknown-linux-musl	decoded by sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xz	xz-utils 5.8.1-1+deb13u2
+robot-branches	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xz	xz-utils 5.8.1-1+deb13u2
+bad-filters	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xz	xz-utils 5.8.1-1+deb13u2

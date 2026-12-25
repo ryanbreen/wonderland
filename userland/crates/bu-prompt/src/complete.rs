@@ -75,6 +75,9 @@ pub struct Menu {
     old: Vec<u8>,
     index: usize,
     shown: usize,
+    /// Whether the text that shows has the quote in it that was after the
+    /// cursor.
+    closed: bool,
 }
 
 /// A list that needs an answer, or has more pages.
@@ -83,6 +86,8 @@ pub struct Pager {
     rows: Vec<Vec<u8>>,
     at: usize,
     asks: bool,
+    /// The answer rings the bell, as no match comes into the line.
+    rings: bool,
 }
 
 /// The start that all names have.
@@ -160,22 +165,54 @@ impl Editor {
         text
     }
 
-    /// What comes after the only match, for the text that follows it.
-    fn after_match(&self, matches: &Matches) -> Vec<u8> {
-        let rest = &self.line[self.point..];
-        if matches.suffix == b"/" {
-            return if rest.starts_with(b"/") {
-                Vec::new()
-            } else {
-                b"/".to_vec()
-            };
+    /// The start that all matches have, for the text that they replace.
+    fn shared(&self, matches: &Matches, old: &[u8]) -> Vec<u8> {
+        let any_case = self.settings.is(Switch::CompletionIgnoreCase);
+        let start = common(&matches.names, any_case);
+        if any_case {
+            // The first name whose case is that of the line gives the text.
+            let typed = old.get(matches.head.len()..).unwrap_or_default();
+            let quote = typed.first().filter(|b| b"'\"".contains(b));
+            let typed = &typed[quote.into_iter().len()..];
+            if let Some(name) = matches.names.iter().find(|name| name.starts_with(typed)) {
+                return name[..start.len()].to_vec();
+            }
         }
-        let quote = matches.quote.filter(|q| !rest.starts_with(&[*q]));
-        let mut text: Vec<u8> = quote.into_iter().collect();
-        if rest.is_empty() {
-            text.extend(&matches.suffix);
+        start
+    }
+
+    /// What comes after a match, for the text that follows it, and whether that
+    /// takes the place of the quote with which this text begins.
+    fn after_match(
+        &self,
+        name: &[u8],
+        matches: &Matches,
+        host: &mut dyn Host,
+        rest: &[u8],
+    ) -> (Vec<u8>, bool) {
+        let path = [&matches.directory[..], name].concat();
+        let mut suffix = &matches.suffix[..];
+        if matches.files && matches.names.len() > 1 && !name.ends_with(b"/") {
+            let typed = name.len() == matches.typed;
+            suffix = host.slash(&path, typed, &self.settings).unwrap_or(suffix);
         }
-        text
+        if suffix == b"/" {
+            // The quote ends before the slash where the name needs it.
+            let quote = matches.quote.filter(|_| host.needs_quotes(&path));
+            let mut text: Vec<u8> = quote.into_iter().collect();
+            let after = rest.strip_prefix(&text[..]).unwrap_or(rest);
+            let taken = after.len() < rest.len();
+            text.extend((!after.starts_with(b"/")).then_some(b'/'));
+            return (text, taken);
+        }
+        let mut text: Vec<u8> = matches.quote.into_iter().collect();
+        // The cursor goes over the quote that ends the word.
+        let taken = !text.is_empty() && rest == text && suffix == b" ";
+        if !taken && !rest.is_empty() {
+            return (Vec::new(), false);
+        }
+        text.extend(suffix);
+        (text, taken)
     }
 
     pub(crate) fn complete(&mut self, how: Function, kind: Kind, host: &mut dyn Host) -> Done {
@@ -185,7 +222,7 @@ impl Editor {
         let menu = matches!(how, MenuComplete | MenuCompleteBackward | OldMenuComplete);
         let back = (how == MenuCompleteBackward) != (self.times() < 0);
         if menu && self.menu.is_some() && self.last.is_some_and(is_menu) {
-            return self.next_match(back, host);
+            return self.next_match(back, false, host);
         }
         self.menu = None;
         // A key that changed the word is the first one for the new word.
@@ -219,25 +256,36 @@ impl Editor {
                 self.replace(start..self.point, &text);
                 return Fine;
             }
-            _ if menu => {
+            // The only match is no menu, and the next key completes again.
+            _ if menu && matches.names.len() > 1 => {
+                let lists = self.settings.is(Switch::ShowAllIfAmbiguous);
+                let list = lists.then(|| self.list(&matches, host));
+                if let Pending::Pager(pager @ Pager { asks: true, .. }) = &mut self.pending {
+                    pager.rings = true;
+                    // The line stays, and the next key asks again.
+                    return list.unwrap_or(Alert);
+                }
+                let late = list.is_some();
                 self.menu = Some(Menu {
                     shown: old.len(),
                     old,
                     index: usize::MAX,
+                    closed: false,
                     matches,
                 });
-                if self.settings.is(Switch::MenuCompleteDisplayPrefix) {
+                if how != OldMenuComplete && self.settings.is(Switch::MenuCompleteDisplayPrefix) {
                     if let Some(menu) = self.menu.clone() {
-                        let any = self.settings.is(Switch::CompletionIgnoreCase);
-                        let text = common(&menu.matches.names, any);
+                        let text = self.shared(&menu.matches, &menu.old);
                         let text = self.quoted(&text, &menu.matches, host);
-                        if text != menu.old && text.len() >= menu.old.len() {
-                            self.put_match(&text);
-                            return Alert;
+                        if text.len() >= menu.old.len() {
+                            self.put_match(&text, late, false);
                         }
+                        self.ring();
+                        return list.unwrap_or(Fine);
                     }
                 }
-                return self.next_match(back, host);
+                let done = self.next_match(back, late, host);
+                return list.unwrap_or(done);
             }
             _ => {}
         }
@@ -252,13 +300,13 @@ impl Editor {
                 end += pairs.take_while(|(a, b)| a == b).count();
                 self.delete(self.point..end);
             }
-            // The cursor goes over the quote that ends the word.
-            let quote = matches.quote.filter(|_| matches.suffix == b" ");
-            let mut after = self.after_match(&matches);
-            if let Some(quote) = quote.filter(|q| self.line[self.point..] == [*q]) {
+            let rest = &self.line[self.point..];
+            let (mut after, taken) = self.after_match(name, &matches, host, rest);
+            if taken {
                 self.delete(self.point..self.point + 1);
-                text.push(quote);
-                after.clone_from(&matches.suffix);
+                if matches.suffix == b" " {
+                    text.push(after.remove(0));
+                }
             }
             self.completed = text != old || !after.is_empty();
             if text != old {
@@ -270,8 +318,7 @@ impl Editor {
             }
             return Fine;
         }
-        let any_case = self.settings.is(Switch::CompletionIgnoreCase);
-        let start_of_all = common(&matches.names, any_case);
+        let start_of_all = self.shared(&matches, &old);
         let mut text = self.quoted(&start_of_all, &matches, host);
         // Quotes around nothing stay.
         let empty = start_of_all.is_empty() && old.starts_with(&matches.head);
@@ -293,7 +340,8 @@ impl Editor {
         if at_once || again && !changed {
             return self.list(&matches, host);
         }
-        if changed && self.settings.is(Switch::ShowAllIfUnmodified) {
+        let quiet = changed && self.settings.is(Switch::ShowAllIfUnmodified);
+        if quiet || self.is_vi() {
             Fine
         } else {
             Alert
@@ -313,17 +361,31 @@ impl Editor {
         }
     }
 
-    fn put_match(&mut self, text: &[u8]) {
-        let start = self.point - self.menu.as_ref().map_or(0, |menu| menu.shown);
-        self.replace(start..self.point, text);
-        if let Some(menu) = &mut self.menu {
-            menu.shown = text.len();
+    /// Show a match of a menu, at once or after the list below the line. With
+    /// `taken`, it has the quote in it that was after the cursor. That one
+    /// comes back with the next match that does not have it.
+    fn put_match(&mut self, text: &[u8], late: bool, taken: bool) {
+        let Some(menu) = &mut self.menu else {
+            return;
+        };
+        let start = self.point - menu.shown;
+        let was_taken = std::mem::replace(&mut menu.closed, taken);
+        menu.shown = text.len();
+        let quote = menu.matches.quote.filter(|_| was_taken && !taken);
+        let range = start..self.point + usize::from(taken && !was_taken);
+        if late {
+            self.later = Some((range, text.to_vec()));
+        } else if let Some(quote) = quote {
+            self.replace(range, &[text, &[quote]].concat());
+            self.point -= 1;
+        } else {
+            self.replace(range, text);
         }
     }
 
     /// Show the next match of a menu. After the last one comes the start that
     /// all of them have.
-    fn next_match(&mut self, back: bool, host: &mut dyn Host) -> Done {
+    fn next_match(&mut self, back: bool, late: bool, host: &mut dyn Host) -> Done {
         let Some(mut menu) = self.menu.take() else {
             return Alert;
         };
@@ -339,22 +401,27 @@ impl Editor {
                 (index, true) => index - 1,
             };
         }
+        let mut taken = false;
         let text = match menu.matches.names.get(menu.index) {
             Some(name) => {
                 let mut text = self.quoted(name, &menu.matches, host);
-                text.extend(self.after_match(&menu.matches));
+                let quote = menu.matches.quote.filter(|_| menu.closed);
+                let mut rest: Vec<u8> = quote.into_iter().collect();
+                rest.extend(&self.line[self.point..]);
+                let after;
+                (after, taken) = self.after_match(name, &menu.matches, host, &rest);
+                text.extend(after);
                 text
             }
             None if menu.matches.pattern => menu.old.clone(),
             None => {
-                let any = self.settings.is(Switch::CompletionIgnoreCase);
-                let start = common(&menu.matches.names, any);
+                let start = self.shared(&menu.matches, &menu.old);
                 self.quoted(&start, &menu.matches, host)
             }
         };
         let ended = menu.index == usize::MAX;
         self.menu = Some(menu);
-        self.put_match(&text);
+        self.put_match(&text, late, taken);
         if ended {
             Alert
         } else {
@@ -419,10 +486,20 @@ impl Editor {
         let asks = limit > 0 && shown.len() as i64 >= limit;
         if asks {
             let question = format!("Display all {} possibilities? (y or n)", shown.len());
-            self.pending = Pending::Pager(Pager { rows, at: 0, asks });
+            self.pending = Pending::Pager(Pager {
+                rows,
+                at: 0,
+                asks,
+                rings: false,
+            });
             return Ask(Step::Print(question.into()));
         }
-        self.page(Pager { rows, at: 0, asks })
+        self.page(Pager {
+            rows,
+            at: 0,
+            asks,
+            rings: false,
+        })
     }
 
     /// The file whose color a name in a list has.
@@ -464,6 +541,9 @@ impl Editor {
     pub(crate) fn pager_key(&mut self, mut pager: Pager, byte: u8) -> Done {
         self.now = None;
         let erase = b"\r        \r";
+        if pager.asks && pager.rings && b"yY nNqQ\x7f\x07".contains(&byte) {
+            self.ring();
+        }
         match byte {
             b'y' | b'Y' | b' ' => {
                 let start: &[u8] = if pager.asks { b"\n" } else { erase };

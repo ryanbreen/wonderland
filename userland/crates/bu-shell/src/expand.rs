@@ -9,6 +9,7 @@ use crate::{
     operations,
     parser::{is_name, Parser},
     pattern::{self, Charset, Paths, Pattern, Ranges, Rules},
+    prompt::unprotected,
     quote,
     shell::{Flow, Opt, Shell, Value},
     toggles::Toggle,
@@ -268,6 +269,7 @@ impl Shell {
         let reference = |name: &Bytes| self.variables.get(name).is_some_and(|v| v.reference);
         let single = |part: &Part| match part {
             Part::Lit(_) | Part::Quoted(_) | Part::Command(_) | Part::Arith(_) => true,
+            Part::Unparsed { .. } => true,
             Part::Param(param) => {
                 let plain = match &param.name {
                     Name::Var(name) => !reference(name),
@@ -438,6 +440,27 @@ impl Shell {
                 (self.status, self.substituted) = (status, substituted);
                 prompt
             }
+            Err(error) if self.bash => {
+                let shown = unprotected(text);
+                let open = |b| {
+                    error
+                        .message
+                        .ends_with(&[b"matching `", &[b][..], b"'"].concat())
+                };
+                let message = if open(b'`') {
+                    let quote = shown.iter().rposition(|&b| b == b'`').unwrap_or(0);
+                    [b"bad substitution: no closing \"`\" in ", &shown[quote..]].concat()
+                } else if open(b'}') || open(b'"') {
+                    [&shown[..], b": bad substitution"].concat()
+                } else {
+                    [b"command substitution: ", &error.message[..]].concat()
+                };
+                self.error(&message);
+                let status = self.status;
+                let ends = self.abort();
+                self.status = status;
+                Err(ends)
+            }
             Err(_) => Ok(text),
         }
     }
@@ -489,6 +512,11 @@ impl Shell {
             }
             Part::Command(list) => {
                 let text = self.substitute(list)?;
+                out.text.extend(&text, result);
+            }
+            Part::Unparsed { text, line } => {
+                let mut input = Input::text(text.clone(), *line);
+                let text = self.capture(|shell| shell.run(&mut input, "command substitution"))?;
                 out.text.extend(&text, result);
             }
             Part::Arith(parts) => {
@@ -629,6 +657,10 @@ impl Shell {
         let Some(value) = value else {
             if matches!(param.op, Op::Test { .. }) {
                 return self.operate(&Name::Var(Vec::new()), &param.op, flags, out);
+            }
+            // The name can be missing in an element, which gives nothing.
+            if matches!(param.name, Name::Element(..)) {
+                return Ok(Produced::Something);
             }
             self.error_about(&spelled(&param.name), "invalid indirect expansion");
             return Err(self.abort());
@@ -793,6 +825,8 @@ impl Shell {
                 }
                 let value = match op {
                     Op::Transform(letter) => self.transform_one(name, value, *letter)?,
+                    // The numbers do not count without a value.
+                    Op::Slice { .. } if self.bash && value.is_none() => None,
                     _ => {
                         // Nothing is not even a place for a replacement.
                         let kept = value.is_some() || !matches!(op, Op::Replace { .. });
@@ -898,8 +932,9 @@ impl Shell {
             } => {
                 let pattern = self.expand_pattern(pattern)?;
                 let pieces = self.replacement(text)?;
+                let charset = self.charset();
                 for value in values {
-                    *value = operations::replace(value, *place, &pattern, &pieces);
+                    *value = operations::replace(value, *place, &pattern, &pieces, charset);
                 }
             }
             Op::Case {
@@ -1257,15 +1292,15 @@ fn written(part: &Part) -> Bytes {
             (name, _) => [&b"${"[..], &spelled(name), b"}"].concat(),
         },
         Part::Command(_) => b"$(...)".to_vec(),
+        Part::Unparsed { text, .. } => [&b"`"[..], text, b"`"].concat(),
         Part::Arith(parts) => [&b"$(("[..], &written_all(parts), b"))"].concat(),
         Part::Process { read, .. } => if *read { b"<(...)" } else { b">(...)" }.to_vec(),
         Part::Brace(Brace::List(list)) => {
             let words: Vec<_> = list.iter().map(|parts| written_all(parts)).collect();
             [&b"{"[..], &words.join(&b','), b"}"].concat()
         }
-        Part::Brace(Brace::Numbers { first, last, .. }) => format!("{{{first}..{last}}}").into(),
-        Part::Brace(Brace::Letters { first, last, .. }) => {
-            [b"{", &[*first][..], b"..", &[*last], b"}"].concat()
+        Part::Brace(Brace::Numbers { source, .. } | Brace::Letters { source, .. }) => {
+            source.clone()
         }
     }
 }

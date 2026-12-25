@@ -156,20 +156,24 @@ fn proxies_from_the_environment() {
 #[test]
 fn files_that_stay() {
     let site = Site::new(|head| {
+        let name = "Content-Disposition: attachment; filename=../got\r\n";
         if head.contains("If-Modified-Since") {
-            return reply("304 Not Modified", "", "");
+            return reply("304 Not Modified", name, "");
         }
-        reply(
-            "200 OK",
-            "Content-Disposition: attachment; filename=../got\r\n",
-            "new",
-        )
+        reply("200 OK", name, "new")
     });
     let got = site.dir.join("got");
     fs::write(&got, "old").unwrap();
-    let out = site.curl(&["-s", "-z", "got", "-o", "got", &site.url("/a")]);
-    assert_eq!(out.status.code(), Some(0));
-    assert_eq!(fs::read_to_string(&got).unwrap(), "old");
+    for args in [
+        &["-o", "got"][..],
+        &["-i", "-o", "got"],
+        &["-OJ", "--clobber"],
+        &["-iOJ", "--clobber"],
+    ] {
+        let out = site.curl(&[&["-s", "-z", "got"], args, &[&site.url("/a")]].concat());
+        assert_eq!(out.status.code(), Some(0), "{args:?}");
+        assert_eq!(fs::read_to_string(&got).unwrap(), "old", "{args:?}");
+    }
     // The server's name loses its directory, and does not replace a file.
     let named = ["-s", "-O", "-J", &site.url("/a")];
     assert_eq!(site.curl(&named).status.code(), Some(23));
@@ -178,6 +182,32 @@ fn files_that_stay() {
     assert_eq!(site.curl(&named).status.code(), Some(0));
     assert_eq!(fs::read_to_string(&got).unwrap(), "new");
     assert_eq!(fs::read_dir(&site.dir).unwrap().count(), 1);
+}
+
+/// The original puts the header of the refusal in the place of the file.
+#[test]
+fn a_refused_tunnel_keeps_the_file() {
+    let proxy = Site::new(|head| match head.starts_with("CONNECT") {
+        true => reply("403 Forbidden", "", ""),
+        false => reply("302 Found", "Location: https://b.test/\r\n", ""),
+    });
+    let file = proxy.dir.join("file");
+    for (args, code) in [(&["-f"][..], 22), (&[], 56), (&["-C", "-"], 56)] {
+        for old in ["old", ""] {
+            fs::write(&file, old).unwrap();
+            let way = format!("http://{}", proxy.addr);
+            let common = ["-siL", "-o", "file", "-x", &way];
+            // With -C, a redirect comes too late.
+            let url = ["http://a.test/", "https://b.test/"][usize::from(args.len() > 1)];
+            let out = proxy.curl(&[&common, args, &[url]].concat());
+            assert_eq!(out.status.code(), Some(code), "{args:?}");
+            let left = fs::read_to_string(&file).unwrap();
+            match old {
+                "" => assert!(left.starts_with("HTTP/1.1 403 "), "{args:?} {left}"),
+                _ => assert_eq!(left, old, "{args:?}"),
+            }
+        }
+    }
 }
 
 #[test]

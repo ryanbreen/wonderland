@@ -41,7 +41,7 @@ pub(crate) fn ws(this: &mut Try, url: &Url, name: &'static str) -> Result<()> {
     };
     let signs = opts.has("aws-sigv4");
     let login = known.clone().filter(|_| !signs);
-    let mut door = Door::server(opts, &url, login, !this.away);
+    let mut door = Door::server(opts, &url, login, !this.away).until(this.deadline);
     let verb = opts.get("request").unwrap_or(match this.body {
         _ if head => b"HEAD",
         Some(_) if this.put => b"PUT",
@@ -145,6 +145,9 @@ pub(crate) fn ws(this: &mut Try, url: &Url, name: &'static str) -> Result<()> {
     let reply = line.exchange(&text, load, shape, limits, &mut headers, this.info);
     let reply = reply.map_err(|(_, error): (Again, _)| error)?;
     this.note(&reply, &headers);
+    if reply.status != 401 {
+        door.proven(&url, &reply)?;
+    }
     if let Some(file) = &mut *held(&this.job.plan.dump) {
         let written = file
             .write_all(&early)

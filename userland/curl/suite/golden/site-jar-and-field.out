@@ -1,0 +1,6 @@
+GET /echo HTTP/1.1
+Cookie: visit=7; user=ann
+Cookie: z=1
+Host: {loopback}:29416
+User-Agent: t
+
