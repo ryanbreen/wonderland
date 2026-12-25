@@ -144,5 +144,10 @@ that looks like a row is shown as one, so a socket in this list may be made up.
 On Linux the tables come from procfs, and the addresses of interfaces from the
 kernel's interface requests. macOS has neither, so a live read there fails with
 "network configuration is not supported on this host".
+.SH EXAMPLE
+List the TCP and UDP ports that wait for others, with their programs.
+.EX
+netstat \-tulnp
+.EE
 .SH SEE ALSO
 ss(8), ip(8), route(8), ifconfig(8), proc_pid_net(5)

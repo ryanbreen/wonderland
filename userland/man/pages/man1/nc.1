@@ -162,13 +162,30 @@ A listener with
 replaces a socket that is already there. The reference also removes any
 other file of that name, which stays here.
 .SH EXAMPLES
-.nf
+Wait for a connection, and save what arrives.
+.EX
 nc \-l 8080 > file
+.EE
+.PP
+Send a file to that port.
+.EX
 nc \-N host 8080 < file
+.EE
+.PP
+See which of these ports are open.
+.EX
 nc \-zv host 20-30
+.EE
+.PP
+Ask a web server for its first page.
+.EX
 printf 'GET / HTTP/1.0\en\en' | nc \-C host 80
+.EE
+.PP
+Connect through a proxy.
+.EX
 nc \-x proxy:1080 host 22
-.fi
+.EE
 .SH SEE ALSO
 .BR socat (1),
 .BR ss (8)

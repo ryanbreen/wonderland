@@ -552,28 +552,35 @@ SIMPLE_BACKUP_SUFFIX or uses a tilde. A suffix cannot contain a slash.
 A member named . gives its mode, time, and lists to the extraction directory
 itself, once everything else is in place. With \-k, \-\-skip\-old\-files,
 \-\-keep\-newer\-files, or \-\-no\-overwrite\-dir the directory keeps its own.
+.PP
 Leading slashes are removed. A member whose name has a parent component is
 refused, and tar goes on and ends with status 2. By default, directory
 traversal rejects symbolic links.
+.PP
 With \-P, a member goes exactly where its name says, including to an absolute
 path, above the directory, or through an existing link to a directory. Use it
 only with an archive you trust.
+.PP
 The target of a hard link is a file that is already in place, from the archive or
 from before. When it is missing, tar reports the link, and with \-U it keeps the
 file that has the link's name. A link that would take the place of its own target, as
 \-\-strip\-components can make it, leaves the file as it is. GNU tar removes the file
 with \-U.
+.PP
 Tar warns about a time stamp in the future or before 1970, except with \-m or
 \-\-warning=no\-timestamp.
 Of a member that the archive cuts short, tar keeps the part that came.
+.PP
 A number in a header that is damaged is named, and the status is 2. The member is still read: with
 rights for its owner alone, where GNU tar gives every right to everyone, or with a time before
 1970. After a damaged size, tar looks for the next header.
+.PP
 When a record of an extended header is malformed, tar says so, reads the member without it,
 and goes on. The status is 2. A sparse file with a damaged map is left out, where GNU tar
 writes a file with other contents. Keywords that tar does not know are named, except with
 \-\-warning=no\-unknown\-keyword.
 \-r, \-u, \-A, and \-\-delete do not change an archive with a malformed extended header.
+.PP
 Symbolic links are created after data
 writes. Normally tar restores directory modes and
 times as it leaves each subtree. A directory awaiting a symbolic link
@@ -701,16 +708,49 @@ Drop matching names after applying the include list, regardless of option
 order. Either filter enables extended attributes. Quote patterns to keep
 the shell from expanding them.
 .SH EXAMPLES
+Make an archive, compressed as its name says.
 .EX
 tar -caf work.tar.gz -C project src
+.EE
+.PP
+List what is in it.
+.EX
 tar -tf work.tar.gz
+.EE
+.PP
+List only the text files.
+.EX
 tar -tf work.tar.gz --wildcards --no-anchored '*.txt'
+.EE
+.PP
+Unpack it into another directory, with the permissions that it has.
+.EX
 tar -xpf work.tar.gz -C copy
+.EE
+.PP
+Unpack one with its extended attributes, except some.
+.EX
 tar -x --xattrs --xattrs-exclude='user.cache.*' -f work.tar -C copy
+.EE
+.PP
+Add the files that are newer than those in the archive.
+.EX
 tar -uf work.tar -C project src
+.EE
+.PP
+Compare the archive with the files.
+.EX
 tar -df work.tar -C project src
+.EE
+.PP
+Save everything once, and later only what has changed.
+.EX
 tar -g history -cf base.tar src
 tar -g history -cf changes.tar src
+.EE
+.PP
+Restore both, the full one first.
+.EX
 tar -xGf base.tar -C restore
 tar -xGf changes.tar -C restore
 .EE

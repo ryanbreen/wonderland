@@ -1,0 +1,26 @@
+<!-- Written by `python3 scripts/command-pages.py` from userland/man/pages/man8/watchdog.8. Do not edit it by hand. -->
+
+# watchdog
+
+Feed a watchdog device.
+
+Compared with **watchdog 5.16**, the version in Debian 13, in 4 of its [6 test cases](../../userland/watchdog/suite).
+
+> [!NOTE]
+> **What's missing:** Every health check, such as load, memory, and `ping`. It only feeds the device.
+
+## Usage
+
+```
+watchdog [-Fq] [-c FILE] [-X COUNT]
+```
+
+Use `-F` or `--foreground` to stay attached and `-q` or `--no-action` to run without opening the device. Use `-X` or `--loop-exit` to limit the number of cycles. A normal exit sends the magic close byte.
+
+The optional `/etc/watchdog.conf` file accepts one setting per line, with a name, an equals sign, and a value. The supported settings are watchdog-device, interval, and watchdog-timeout. Defaults are `/dev/watchdog`, one second, and sixty seconds. The input limit is 64 KiB. Other settings produce a warning and are ignored. The feeder does not change scheduling priority or perform system health checks. Use `-c` or `--config-file` to require a specific file.
+
+The interval and timeout are positive integers in seconds. The interval must be shorter than the actual timeout returned by the driver. A process killed without closing the device can leave the reset timer armed.
+
+As the reference refuses them, `-t` is refused with a message naming the configuration file to set the interval in, and `-T`, `--interval`, and `--watchdog-timeout` are unknown options. Each refusal and every other option error prints the usage on stderr and exits 1.
+
+[Manual page](../../userland/man/pages/man8/watchdog.8) · [All commands](README.md)

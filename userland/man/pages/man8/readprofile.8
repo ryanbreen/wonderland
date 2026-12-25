@@ -64,6 +64,7 @@ Show the version and exit.
 0 on success, and 1 when a file cannot be read, the map does not match the
 buffer, or a write to /proc/profile fails.
 .SH EXAMPLE
+Show where the kernel spends its time.
 .EX
 readprofile -m /boot/System.map | sort -nr | head
 .EE

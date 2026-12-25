@@ -22,10 +22,19 @@ Put ./ before a file with such a name.
 .SH EXIT STATUS
 Return 0 if every complete block was written. Return 1 if no block was found, a
 file could not be read or written, or the number of operands is not one.
-.SH EXAMPLE
+.SH EXAMPLES
+Save each block of a damaged file in a file of its own.
 .EX
 bzip2recover damaged.bz2
+.EE
+.PP
+See which of them are sound.
+.EX
 bzip2 -t rec*damaged.bz2
+.EE
+.PP
+Remove those that are not, and join the text of the others.
+.EX
 bzip2 -dc rec*damaged.bz2 > recovered
 .EE
 .SH SEE ALSO

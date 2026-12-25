@@ -36,9 +36,15 @@ child input to the terminal.
 .B \-e[WORD], \-i[TEXT], \-l[N]
 These forms take attached optional values. Omission clears the end marker,
 selects {} as the replacement, or sets one logical line per invocation.
-.SH EXAMPLE
+.SH EXAMPLES
+Count the lines of all files here, whatever their names are.
 .EX
 find . -type f -print0 | xargs -0 -r wc -l
+.EE
+.PP
+Fetch the addresses in a list, four at a time.
+.EX
+xargs \-n 1 \-P 4 curl \-sSO < urls.txt
 .EE
 .SH SEE ALSO
 find(1)

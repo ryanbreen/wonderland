@@ -731,6 +731,27 @@ original cannot read.
 .IP \(bu 2
 monitor all dev IFACE leaves out the statistics of other devices too, and stats
 show ends its lines with \-o. The original does neither.
+.SH EXAMPLES
+Show the addresses of every device in a short form.
+.EX
+ip \-br address
+.EE
+.PP
+Turn a device on, and give it an address.
+.EX
+ip link set eth0 up
+ip address add 192.0.2.10/24 dev eth0
+.EE
+.PP
+Send what is for other networks through a router.
+.EX
+ip route add default via 192.0.2.1
+.EE
+.PP
+Ask which way a packet to an address takes.
+.EX
+ip route get 198.51.100.7
+.EE
 .SH HOSTS
 On Linux ip uses rtnetlink(7). Breenix has no netlink, so there ip reads proc(5)
 tables and interface requests. It shows addresses, links, neighbours, and IPv4

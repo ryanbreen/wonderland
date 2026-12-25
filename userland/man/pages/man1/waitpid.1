@@ -23,6 +23,7 @@ Stop once this many of the processes have exited.
 0 when the processes exited, 1 on an error, 2 when the system cannot
 watch processes, and 3 when the time ran out.
 .SH EXAMPLE
+Wait for a process to end, but for no more than 30 seconds.
 .EX
 waitpid \-t 30 1234
 .EE

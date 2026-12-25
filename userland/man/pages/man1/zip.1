@@ -292,5 +292,10 @@ All volumes go to the directory of the archive, so \-sp accepts no other directo
 .PP
 Other unzip programs may read only single files. Join the volumes for them:
 zip \-s 0 big.zip \-\-out whole.zip
+.SH EXAMPLE
+Pack a directory.
+.EX
+zip \-r docs.zip docs
+.EE
 .SH SEE ALSO
 unzip(1), zipinfo(1), zipnote(1), zipsplit(1)

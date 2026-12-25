@@ -216,9 +216,15 @@ not keep, such as signals, the wait channel, the processor, and I/O counts,
 show as zero or a hyphen. The kernel's idle process has the state I. Names are
 cut to 15 bytes, as on Linux. The kernel is process 0, and with \-\-forest its
 children stand alone, as those of init do.
-.SH EXAMPLE
+.SH EXAMPLES
+List all processes with their parents, the newest numbers first.
 .EX
 ps -eo pid,ppid,comm --sort=-pid
+.EE
+.PP
+List the processes that use the most memory.
+.EX
+ps \-eo pid,rss,comm \-\-sort=\-rss | head
 .EE
 .SH SEE ALSO
 top(1), pgrep(1), pstree(1)

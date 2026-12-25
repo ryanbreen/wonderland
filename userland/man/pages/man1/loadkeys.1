@@ -10,6 +10,7 @@ separate keyboard layout. Select us, uk, de, fr or dvorak by name,
 or supply paths to text maps. A dash or no map reads standard input.
 The entire input is parsed before any changes are made. Assignments
 use the Breenix action numbers listed by dumpkeys.
+.SH OPTIONS
 .TP
 .B \-C DEVICE
 Use the specified console for keyboard requests.
@@ -31,7 +32,7 @@ Parse the map without installing it.
 .TP
 .B \-q
 Suppress routine progress messages.
-.PP
+.SH LIMITS
 XKB conversion needs libxkbcommon. Binary BusyBox keymaps are unsupported.
 .SH NOTES
 The keymap tables hold Breenix's own action codes, so loadkeys reads and writes them on Breenix only; on Linux it reports the request as unsupported, and macOS has no console. When no console can be found it prints "Couldn't get a file descriptor referring to the console." and exits 1; a \-C device that is not a console is named instead, as "Couldn't open" followed by the device.

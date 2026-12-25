@@ -36,3 +36,8 @@ lets only root open one, so there traceroute needs root.
 !T reports a type-of-service failure or a reassembly timeout.
 .SH EXIT STATUS
 Zero indicates arrival. Failure to reach the destination returns a nonzero status.
+.SH EXAMPLE
+Show the way to a host, with at most 20 hops.
+.EX
+traceroute \-m 20 example.com
+.EE

@@ -63,11 +63,11 @@ Append what is typed to FILE, or replace FILE with it.
 .B \-\-help, \-\-version
 Show a summary, or the version.
 .SH LINES
-A line is a number, . for the current one, $ for the last, \(aqx for a mark, /PATTERN/ for the next
-match, or ?PATTERN? for the one before. + and \- with a number go further, and a pattern after a line
-searches from there, as in $?END?. \e/ and \e? search for the last pattern, and \e& for that of the last
+A line is a number, \fB.\fR for the current one, \fB$\fR for the last, \fB\(aqx\fR for a mark, \fB/PATTERN/\fR for the next
+match, or \fB?PATTERN?\fR for the one before. \fB+\fR and \fB\-\fR with a number go further, and a pattern after a line
+searches from there, as in \fB$?END?\fR. \fB\e/\fR and \fB\e?\fR search for the last pattern, and \fB\e&\fR for that of the last
 substitution. Two lines with a comma
-make a range, with a semicolon the first one becomes the current line, and % is the whole text.
+make a range, with a semicolon the first one becomes the current line, and \fB%\fR is the whole text.
 .SH COMMANDS
 Names can be shortened to the letters before the brackets.
 .TP

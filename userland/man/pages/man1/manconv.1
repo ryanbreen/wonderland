@@ -55,6 +55,7 @@ text could not be converted. Nothing is written then.
 .SH LIMITS
 A compressed page that expands to more than 64 MiB cannot be read.
 .SH EXAMPLE
+Print a page in UTF-8. If it is not UTF-8 already, read it as ISO-8859-1.
 .EX
 manconv -f UTF-8:ISO-8859-1 -t UTF-8 old.1
 .EE

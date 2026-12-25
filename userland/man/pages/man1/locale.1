@@ -77,9 +77,14 @@ The compiled files of one locale.
 .TP
 .B /usr/share/locale/locale.alias
 Other names of locales.
-.SH EXAMPLE
+.SH EXAMPLES
+Show the character set and how numbers are written.
 .EX
 locale \-ck charmap decimal_point thousands_sep
+.EE
+.PP
+Print the names of the days in French.
+.EX
 LC_ALL=fr_FR.UTF\-8 locale day
 .EE
 .SH SEE ALSO

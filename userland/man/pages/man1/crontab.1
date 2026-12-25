@@ -36,5 +36,15 @@ Where it is installed set\-group\-ID, as Debian does with the group crontab and 
 macOS has no folder /var/spool/cron/crontabs at first, and crontab says so. Root makes it
 with mode 0700, and then sets the tables with \-u. cron(8) runs them. Apple's own cron
 does not read them, and this command does not show Apple's.
+.SH EXAMPLES
+Edit your table of timed commands.
+.EX
+crontab \-e
+.EE
+.PP
+Print it.
+.EX
+crontab \-l
+.EE
 .SH SEE ALSO
 cron(8)

@@ -25,10 +25,15 @@ Show the version
 .SH "EXIT STATUS"
 That of mkfs.TYPE, or 1 when there is no such program or no image is named
 .SH EXAMPLES
-.nf
+Make an ext4 file system with a label.
+.EX
 mkfs \-t ext4 \-L data /dev/sdb1
+.EE
+.PP
+Show which command would make a FAT file system, and run nothing.
+.EX
 mkfs \-VV \-t vfat stick.img
-.fi
+.EE
 .SH LIMITS
 MINIX images use 1 KiB blocks and zones, at most 1 GiB and 65535 inodes. Block devices and image files are accepted, and one that is mounted or in use is not changed.
 What a type can hold is in the page of its mkfs.TYPE.

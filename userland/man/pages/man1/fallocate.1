@@ -36,5 +36,10 @@ With \-v or \-\-verbose, the command says how many bytes it reserved, cleared,
 or moved.
 .SH EXIT STATUS
 Success returns 0. Errors return 1.
+.SH EXAMPLE
+Reserve 1 GiB for a file at once.
+.EX
+fallocate \-l 1GiB disk.img
+.EE
 .SH SEE ALSO
 fallocate(2)

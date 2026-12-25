@@ -1,0 +1,225 @@
+<!-- Written by `python3 scripts/command-pages.py` from userland/man/pages/man8/sudo.8. Do not edit it by hand. -->
+
+# sudo
+
+Run a command as another user.
+
+Compared with **sudo 1.9.16p2**, the version in Debian 13, in 18 of its [33 test cases](../../userland/sudo/suite).
+
+**[Where it works](#where-it-works):** Linux: yes · macOS: no · FreeBSD: cannot check the system's passwords · Breenix: yes
+
+> [!NOTE]
+> **What's missing:** PAM. New passwords get a SHA-512 hash. The yescrypt hashes that Debian makes are checked only on Linux, with the system's libcrypt, and not in a [static build](../../README.md#a-static-linux-binary).
+
+> [!WARNING]
+> This command has had no outside audit. Outside Breenix, do not install it set-user-ID or set-group-ID, and do not put it in place of the system's own.
+
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Terminals](#terminals) · [Environment](#environment) · [Records](#records) · [Files](#files) · [Exit status](#exit-status) · [Where it works](#where-it-works) · [Related](#related)
+
+## Examples
+
+List a directory as the user www with the primary group adm.
+
+```sh
+sudo -u www -g adm ls /srv
+```
+
+Work in root's login shell.
+
+```sh
+sudo -i
+```
+
+Let root's shell, not the caller's, open the output file.
+
+```sh
+sudo sh -c 'du -s /home/* | sort -n > /root/usage'
+```
+
+## Usage
+
+```
+sudo [OPTION]... [VAR=VALUE]... COMMAND [ARGUMENT]...
+sudo [OPTION]... [VAR=VALUE]... -i|-s [COMMAND [ARGUMENT]...]
+sudo -l [-U USER] [-u USER] [-g GROUP] [COMMAND [ARGUMENT]...]
+sudo -e [OPTION]... FILE...
+sudo -v | -k | -K | -V | -h
+```
+
+sudo runs COMMAND with the IDs of another user, root by default, when a rule in `/etc/sudoers` allows it. [sudoers(5)](sudoers.5.md) describes the rules.
+
+Unless the rule says otherwise, sudo asks for the caller's own password, not the target's. The settings rootpw, runaspw, and targetpw of [sudoers(5)](sudoers.5.md) change that. The answer is remembered for five minutes for the same user on the same terminal and in the same session. Without a terminal it is remembered for the same parent process. root, and a caller who asks to stay the same user, are not asked.
+
+sudo checks passwords hashed with SHA512 (`$6$`), SHA256, bcrypt, scrypt, MD5, DES, or the NT hash in every build. Only a Linux build that is not static also checks the yescrypt (`$y$`) that Debian's passwd writes, with the system's libcrypt. With any other hash, sudo says that it cannot check the password, and does not ask again. [passwd(5)](passwd.5.md) says more.
+
+A mistake in a file of the policy is named with its line and column at every call, and sudo goes on without that line, unless somebody could then do more than the policy means. In that case it refuses everyone. [sudoers(5)](sudoers.5.md) describes this under MISTAKES. [visudo(8)](visudo.md) finds mistakes before they count.
+
+The rules judge the path of the command after the symbolic links in its directory are resolved, and sudo runs that path. So a script gets the whole path as its name, and `SUDO_COMMAND` has it too, also after sudo ./script, where the original keeps what was written. A name without a slash is searched for in the `secure_path` of the policy, or else in PATH, with the current directory last.
+
+A file without a #! line that is no program runs with `/bin/sh`, as in the original.
+
+A caller whose account has expired, or whose password is past its grace period, cannot use sudo. One whose password is due for a change chooses a new one after the password, and the command runs then. A rule without a password does not ask for that.
+
+## Options
+
+- **`-u`**, **`--user=USER`**\
+  Run as USER, a name or # and a user ID. The account has to exist.
+
+- **`-g`**, **`--group=GROUP`**\
+  Run with the primary group GROUP, a name or # and a group ID. Without `-u` the user stays the same.
+
+- **`-i`**, **`--login`**\
+  Run the target's login shell, from the password database, as a login shell in the target's home directory. COMMAND goes to the shell's `-c` option, with every character escaped except letters, digits, underscores, hyphens, and dollar signs. The rule has to allow the shell with those arguments.
+
+- **`-s`**, **`--shell`**\
+  Run the shell that SHELL names, or else the caller's login shell. COMMAND is passed on as with `-i`.
+
+- **`-E`**, **`--preserve-env`**\
+  Keep the caller's environment. The rule has to have the SETENV tag or the command ALL, or the policy the setenv setting.
+
+- **`--preserve-env=LIST`**\
+  Keep the variables in LIST, separated by commas. Each one needs the same permission, unless the policy keeps it anyway. The option can be repeated.
+
+- **`-H`**, **`--set-home`**\
+  Set HOME to the target's home directory even where the policy or `-E` would keep the caller's.
+
+- **`-P`**, **`--preserve-groups`**\
+  Keep the caller's supplementary groups.
+
+- **`-b`**, **`--background`**\
+  Run COMMAND in the background. The password is read first. No shell can continue or stop the command as a job.
+
+- **`-C`**, **`--close-from=NUM`**\
+  Close the descriptors from NUM up before COMMAND runs, and not those from the policy's closefrom setting up. NUM is at least 3. A NUM other than that setting needs the `closefrom_override` setting.
+
+- **`-D`**, **`--chdir=DIRECTORY`**\
+  Run COMMAND in DIRECTORY, an absolute path, or one that starts with \~ or \~USER. The rule has to have `CWD=*`, or the policy the setting `runcwd=*`. If COMMAND cannot get into DIRECTORY, it does not run.
+
+- **`-R`**, **`--chroot=DIRECTORY`**\
+  Run COMMAND with the root directory DIRECTORY, an absolute path, or one that starts with \~ or \~USER. The rule has to have `CHROOT=*`, or the policy the setting `runchroot=*`. COMMAND is looked for in there, by an absolute path or in PATH, and starts in the top of it, or in the DIRECTORY of `-D` there. With `-l` and no COMMAND, and with `-v`, only the setting counts. If the settings for single commands give COMMAND no single root directory, sudo refuses it, also with `-l`.
+
+- **`-T`**, **`--command-timeout=TIME`**\
+  End COMMAND after TIME, a number of seconds, or numbers with the units d, h, m, and s, as in 1h30m. The policy has to have the `user_command_timeouts` setting, and a shorter time of the policy counts. COMMAND gets SIGHUP and SIGTERM, and two seconds later SIGKILL. On a terminal of its own, the programs of its process group get them too. Without one, only COMMAND itself does, as in the original, so a program that a script started can go on and keep a pipe open.
+
+- **`-e`**, **`--edit`**\
+  Edit each FILE instead of running a command. [sudoedit(8)](sudoedit.md) does the same and describes it. `-b`, `-D`, `-E`, `-H`, `-i`, `-P`, `-R`, `-s`, and `VAR=VALUE` do not go with it.
+
+- **`-l`**, **`--list`**\
+  List the rules of the caller. With a COMMAND, print its path and arguments if they are allowed, and exit with status 1 if not. As in the original, the word sudoedit is no exception there: it names a program, so a rule that allows only sudoedit, and not ALL, gives status 1. `-l` without a COMMAND shows such a rule. `-ll` gives each rule in a longer form.
+
+- **`-U`**, **`--other-user=USER`**\
+  With `-l`, list the rules of USER. This takes root, or a rule that allows ALL as root or as USER. The settings of [sudoers(5)](sudoers.5.md), `runas_default` among them, are those for you and not for USER, as in the original. So if USER has a `runas_default` of their own, name that user with `-u`.
+
+- **`-h`**, **`--host=HOST`**\
+  With `-l`, list the rules for HOST. The policy is that of this machine.
+
+- **`-v`**, **`--validate`**\
+  Authenticate if necessary, and remember it for another five minutes. No command runs. If no password was necessary, there is nothing to remember, and a command that needs one asks for it.
+
+- **`-k`**, **`--reset-timestamp`**\
+  Forget the authentication of this session, and one that `timestamp_type=global` in [sudoers(5)](sudoers.5.md) made for all sessions. This needs no password. With a COMMAND, or with `-l` or `-v`, ask for the password whatever is remembered, and do not remember the answer.
+
+- **`-K`**, **`--remove-timestamp`**\
+  Forget all of the caller's authentications. No other option or command goes with it.
+
+- **`-N`**, **`--no-update`**\
+  Do not remember this authentication.
+
+- **`-n`**, **`--non-interactive`**\
+  Fail with an error where sudo would ask for a password.
+
+- **`-p`**, **`--prompt=PROMPT`**\
+  Ask with PROMPT. %H is the host name, %h is its first part, %u is the caller, %U is the target, %p is the user whose password is asked for, which rootpw, runaspw, and targetpw in [sudoers(5)](sudoers.5.md) can change, and %% is a percent sign.
+
+- **`-S`**, **`--stdin`**\
+  Write the prompt to standard error and read the password from standard input. It does not go with `-A`.
+
+- **`-A`**, **`--askpass`**\
+  Let a program ask for the password, also when there is a terminal: the one that `SUDO_ASKPASS` names, or else the one in `/etc/sudo.conf`. It runs as the caller, gets the prompt as its argument, and writes the password to its standard output, where a line end ends it. sudo waits for the program to end. One that still runs when the time of `passwd_timeout` in [sudoers(5)](sudoers.5.md) is over, or when a signal ends sudo, gets SIGTERM, where the original goes on waiting. sudo does this without `-A` too if there is no terminal, such a program is named, and DISPLAY is set.
+
+- **`-B`**, **`--bell`**\
+  Ring the bell with the prompt.
+
+- **`-h`**, **`--help`**\
+  Show help. The short form works only as the sole argument.
+
+- **`-V`**, **`--version`**\
+  Show the version.
+
+- **`--`**\
+  End the options. A word behind it that has an equals sign is a command.
+
+`-b`, `-D`, `-E`, `--preserve-env=LIST`, `-H`, and `-P` are errors with `-l` or `-v`, and with `-k` when no command follows.
+
+`-r` (role) and `-t` (type) are for SELinux, and are not options here.
+
+## Terminals
+
+With the policy's `use_pty` setting, and when the caller has a terminal, the command runs on a new pseudo-terminal that belongs to the target user. It starts with the size and the modes of the caller's terminal, and follows a change of the size. Its standard streams that were terminals are the new one. A pipe or a file goes to the command as it is.
+
+sudo stays behind and copies what is typed and what is shown. When the command stops, for example at Control-Z, sudo stops with the caller's whole job, and the shell can continue it in the foreground or in the background. In a pipeline, or behind "sudo COMMAND &", the command gets the keyboard when it first asks for it. With `-b` its standard input is empty if it was the terminal.
+
+sudo passes the signals HUP, INT, QUIT, TERM, TSTP, USR1, USR2, and ALRM on to the command, except those that the caller ignores, and including one that the command itself sent. If the command ends by a signal, sudo ends by the same one. If sudo is killed, the command gets HUP, then TERM, and then KILL.
+
+Without a terminal, or with `use_pty` off, the command takes the place of sudo, unless the setting `mail_always` or `log_exit_status`, a limit for its time, or a log of the session needs sudo to wait for its end. With such a log, a command in a terminal always gets the new pseudo-terminal, and a stream that is logged and is no terminal becomes a pipe between sudo and the command. Then sudo passes on the same signals, and TTIN and TTOU, but not one that the command itself sent, nor one that the terminal sent to the whole job, such as INT, QUIT, and TSTP for its keys, which the command gets anyway. On macOS, which does not tell a key from another process, that is every INT, QUIT, TSTP, TTIN, and TTOU when there is a terminal. sudo stops only when the command does. The time goes on then, and a command that is still stopped when it is over is killed two seconds later.
+
+While sudo waits for a command, on either kind of terminal, or without one, only root can send it a signal, and the keys of the terminal can. The original lets callers do so without a terminal of its own, and then they can end or stop the sudo that keeps the time. sudo adds no utmp(5) record for the new terminal.
+
+## Environment
+
+The command gets a fresh environment. HOME, LOGNAME, MAIL, SHELL, and USER describe the target. PATH is the policy's `secure_path`. The variables that `env_keep` names come from the caller, and the settings `env_file` and `restricted_env_file` can add those of a file. `VAR=VALUE` words add variables, with the permission that `--preserve-env=LIST` needs.
+
+sudo adds `SUDO_COMMAND`, `SUDO_GID`, `SUDO_HOME`, `SUDO_TTY`, `SUDO_UID`, and `SUDO_USER`.
+
+- **`SHELL`**\
+  The shell of `-s`.
+
+- **`SUDO_ASKPASS`**\
+  The program for `-A`. sudo looks for it at this path, not through PATH.
+
+- **`SUDO_PROMPT`**\
+  The prompt when `-p` gives none.
+
+- **`SUDO_PS1`**\
+  PS1 for the command, if the rule lets the caller choose variables.
+
+## Records
+
+sudo writes a record of each command and each refusal to the authentication log, and sends one to [syslogd(8)](syslogd.md). The log file and the mail of the settings in [sudoers(5)](sudoers.5.md) are further ones. If the policy logs the session, with `log_output` for example, the record has the ID of that log as TSID, which [sudoreplay(8)](sudoreplay.md) takes. When a refusal has been mailed, sudo says that the incident has been reported to the administrator.
+
+## Files
+
+- **`/etc/sudoers`**\
+  The policy.
+
+- **`/etc/sudo.conf`**\
+  A line "Path askpass FILE" names the program for `-A`, and the last such line counts. sudo takes nothing else from this file: it has no plugins and no debug files, and it does not say that it left such a line out. A file that is not root's own, or that others can write, does not count, with a message.
+
+- **`/run/sudo/sessions`**\
+  The remembered authentications. They do not survive a restart.
+
+- **`/var/lib/sudo/lectured`**\
+  One empty file for each user who has had the lecture, named by the user ID.
+
+- **`/var/log/auth.log`**\
+  One record for each command and each refusal. A missing file is created with mode 0640. A command whose record cannot be written does not run.
+
+- **`/var/log/sudo-io`**\
+  The logs of sessions, for [sudoreplay(8)](sudoreplay.md).
+
+- **`/etc/hosts`**\
+  Where sudo looks up the full name of this machine for the rules.
+
+## Exit status
+
+The status of the command. If a signal ended the command, as at the end of its time, sudo ends by the same one. The status is 1 when sudo itself refuses or fails.
+
+## Where it works
+
+On macOS sudo refuses at the start with status 1. Passwords and sessions belong to Apple's own login system there. Use Apple's sudo(8).
+
+## Related
+
+[sudoers(5)](sudoers.5.md), [sudoedit(8)](sudoedit.md), [sudoreplay(8)](sudoreplay.md), [visudo(8)](visudo.md), [su(1)](su.md), [passwd(5)](passwd.5.md)
+
+[Manual page](../../userland/man/pages/man8/sudo.8) · [All commands](README.md)

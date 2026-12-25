@@ -17,9 +17,15 @@ delimiter with -s.
 .TP
 .B \-\-complement, \-\-output\-delimiter=TEXT, \-z
 Invert the selection, choose an output separator or process NUL records.
-.SH EXAMPLE
+.SH EXAMPLES
+Print the names and the numbers of the accounts.
 .EX
 cut -d: -f1,3 /etc/passwd
+.EE
+.PP
+Print the first ten characters of each line.
+.EX
+cut \-c1\-10 log
 .EE
 .SH SEE ALSO
 paste(1), join(1)

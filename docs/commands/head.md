@@ -1,0 +1,46 @@
+<!-- Written by `python3 scripts/command-pages.py` from userland/man/pages/man1/head.1. Do not edit it by hand. -->
+
+# head
+
+Read the beginning of a file or stream.
+
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [16 test cases](../../userland/head/suite).
+
+## Examples
+
+Print all but the last two lines.
+
+```sh
+head -n -2 notes
+```
+
+Print the first five lines of each file.
+
+```sh
+head -n 5 *.txt
+```
+
+## Usage
+
+```
+head [OPTION]... [FILE]...
+```
+
+Print ten lines from each input unless given a count. A dash or no file selects standard input.
+
+## Options
+
+- **`-n N`**, **`-c N`**\
+  Count lines or bytes. A negative N withholds that many from the end, so `-n` `-2` drops the final two lines.
+
+- **`-z`**, **`--zero-terminated`**\
+  Count NUL-delimited records instead of lines.
+
+- **`-q`**, **`--silent`**, **`-v`**\
+  Hide file headings or request them even for one file.
+
+## Related
+
+[tail(1)](tail.md)
+
+[Manual page](../../userland/man/pages/man1/head.1) · [All commands](README.md)

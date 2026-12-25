@@ -71,5 +71,10 @@ Accepted for compatibility, without effect.
 .SH LIMITS
 This command reads little-endian ELF64 files. It has no plugins, so the
 symbols of objects for link-time optimization are those of their symbol table.
+.SH EXAMPLE
+List the symbols that a program looks for elsewhere.
+.EX
+nm \-u app.o
+.EE
 .SH SEE ALSO
 objdump(1), readelf(1), strip(1)

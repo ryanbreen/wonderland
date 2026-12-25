@@ -38,3 +38,8 @@ Try to grant owner write access if opening fails for lack of permission.
 .TP
 .B \-\-random\-source FILE
 Read the overwrite bytes from FILE.
+.SH EXAMPLE
+Overwrite a file, and then remove it.
+.EX
+shred \-u secrets
+.EE

@@ -248,10 +248,23 @@ When the caller ignores SIGPIPE and the reader of standard output goes away, \-p
 with an error, because the reader did not get the whole of the members. The original says
 nothing and ends with status 0. Lists and messages that nobody reads are no error in either.
 .SH EXAMPLES
+List what is in an archive.
 .EX
 unzip \-l docs.zip
+.EE
+.PP
+Unpack one directory without its backups, somewhere else.
+.EX
 unzip \-q docs.zip 'notes/*' \-x '*.bak' \-d copy
+.EE
+.PP
+Print one file.
+.EX
 unzip \-p docs.zip notes/intro
+.EE
+.PP
+Check all archives here.
+.EX
 unzip \-t '*.zip'
 .EE
 .SH EXIT STATUS

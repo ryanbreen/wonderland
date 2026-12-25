@@ -113,10 +113,15 @@ Show the version and exit.
 A kernel without swap support answers
 .RB \(lq "Function not implemented" \(rq,
 which swapon reports for each area.
-.SH EXAMPLE
+.SH EXAMPLES
+Prepare a swap file, and use it with a priority.
 .EX
 mkswap /var/swap
 swapon -p 5 /var/swap
+.EE
+.PP
+List what is in use.
+.EX
 swapon --show
 .EE
 .SH SEE ALSO

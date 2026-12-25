@@ -118,8 +118,13 @@ the machine's type, and the names of processors other than x86 and Arm are not i
 the summary. The columns for books, drawers, polarization, addresses, and
 configuration are there.
 .SH EXAMPLES
+Show which core and socket each processor belongs to.
 .EX
 lscpu -e=CPU,CORE,SOCKET
+.EE
+.PP
+Describe the caches in JSON.
+.EX
 lscpu -J -C
 .EE
 .SH SEE ALSO

@@ -110,9 +110,14 @@ files of \-p but not to those of \-\-system, and exits with 1 when \-r takes
 no assignment. Here \-r applies to both, and taking none is no error. With
 \-\-system it says nothing about a missing or empty /proc/sys, or about a directory in the
 place of a file.
-.SH EXAMPLE
+.SH EXAMPLES
+Print the names of all settings.
 .EX
 sysctl -a -N
+.EE
+.PP
+Show what the system's files would set, and set nothing.
+.EX
 sysctl --dry-run --system
 .EE
 .SH SEE ALSO

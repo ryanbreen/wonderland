@@ -112,5 +112,15 @@ appear as .inst with their encoding, and
 sections of other machines are not disassembled.
 Stabs are written as they are stored, without decoding their types.
 Private reports by name (\-P) have no form for ELF files.
+.SH EXAMPLES
+Show the instructions of an object file.
+.EX
+objdump \-d app.o
+.EE
+.PP
+List its sections.
+.EX
+objdump \-h app.o
+.EE
 .SH SEE ALSO
 readelf(1), nm(1), objcopy(1), addr2line(1)

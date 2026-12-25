@@ -97,10 +97,19 @@ namespaces, so \-N fails and \-S shows nothing, and there are no labels for \-Z.
 .PP
 On FreeBSD the kernel is process 0 and the parent of init, so \-s starts there.
 Without an operand the tree still starts at init.
-.SH EXAMPLE
+.SH EXAMPLES
+Show the tree below process 1, with the numbers of the processes.
 .EX
 pstree -p 1
+.EE
+.PP
+Show the parents of a process, with their arguments and changes of user.
+.EX
 pstree -sau 4711
+.EE
+.PP
+Sort by age, and leave threads out.
+.EX
 pstree -TC age
 .EE
 .SH SEE ALSO

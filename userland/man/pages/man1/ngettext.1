@@ -88,8 +88,9 @@ a damaged catalog, and one of more than 16 MiB.
 .SH EXIT STATUS
 Exit 0 on success, and 1 after an error.
 .SH EXAMPLE
-.nf
+Print the right form for a number, such as 1 file or 5 files.
+.EX
 printf "$(ngettext '%d file' '%d files' "$n")\\n" "$n"
-.fi
+.EE
 .SH SEE ALSO
 gettext(1), printf(1)

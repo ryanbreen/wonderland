@@ -31,3 +31,8 @@ A letter outside ASCII in a name of a day or month is written as the locale has 
 original writes it in ISO 8859\-1, whatever the character set of the locale is.
 .PP
 %% is a percent sign wherever it stands. The original puts microseconds into %%.S.
+.SH EXAMPLE
+Put the time before each line of a build.
+.EX
+make 2>&1 | ts '%H:%M:%S'
+.EE

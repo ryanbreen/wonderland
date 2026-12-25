@@ -1,0 +1,65 @@
+<!-- Written by `python3 scripts/command-pages.py` from userland/man/pages/man1/mv.1. Do not edit it by hand. -->
+
+# mv
+
+Rename files or move them between directories.
+
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [36 test cases](../../userland/mv/suite).
+
+> [!NOTE]
+> See [Limits](#limits) for what is missing or different.
+
+## Examples
+
+Rename a file, ask before replacing another, and say what was done.
+
+```sh
+mv -iv draft report
+```
+
+## Usage
+
+```
+mv [OPTION]... SOURCE... DEST
+```
+
+With several sources DEST must be a directory. Across filesystems the move copies data before removing the source.
+
+## Options
+
+- **`--no-copy`**\
+  Fail if the move cannot be done by renaming.
+
+- **`--exchange`**\
+  Give SOURCE and DEST each other's names in one step, whatever kinds of file they are. Both must exist, on one file system that can do this. Use `-T` when DEST is a directory that is to change places itself.
+
+- **`-i`**, **`-n`**, **`-f`**\
+  Prompt before overwriting, leave existing files alone or force replacement.
+
+- **`-u`**, **`--update[=WHEN]`**\
+  Replace only older files by default. Choose all, none or none-fail to replace unconditionally, skip or fail on a skip.
+
+- **`--strip-trailing-slashes`**\
+  Trim slashes from the ends of source names.
+
+- **`-t DIR`**, **`-T`**\
+  Use DIR as the destination directory or treat DEST as the exact output name.
+
+- **`-b`**, **`--backup[=CONTROL]`**, **`-S TEXT`**\
+  Save replaced entries. Choose simple or numbered backups. Set the simple suffix with `-S`. The backup also makes room for a directory where a file was, and for a file where a directory was. A backup that would replace or move a link through which SOURCE was named is refused; the original then loses the link.
+
+- **`-v`**, **`--verbose`**\
+  Report each completed operation.
+
+- **`--debug`**\
+  Report each operation as `-v` does, and add how the contents were copied. A move across filesystems copies with plain reads and writes, so that line always says no. A directory that moves is one operation, without that line.
+
+## Limits
+
+A move to another file system copies extended attributes and access control lists. On FreeBSD it does not copy the lists, and only the extended attributes of the user namespace go along. File flags, chflags(1), are not copied on any system. Where the other one keeps no extended attributes, mv says that they are lost and goes on; the original says nothing. When one cannot be copied for another reason, such as a full file system or a directory that refuses attributes, mv fails and the source stays; the original gives a message and removes it. Only an attribute that the system keeps for itself, such as a capability when you are not root, is left out with a message. Where it keeps no access control lists, mv says so, and gives the file's group only what the list allowed it. The original gives it all that the list's mask allows. Where the group cannot go along, the new group and others get only the permissions that both had, and the original gives the new group all that the first one had. A backup that would replace a file that the same command just moved is refused; the original replaces it. Combining `--backup` with `--no-clobber` fails. Wonderland sets no security labels. `-Z` has no effect and `--context=LABEL` gives a warning.
+
+## Related
+
+[cp(1)](cp.md), [ln(1)](ln.md)
+
+[Manual page](../../userland/man/pages/man1/mv.1) · [All commands](README.md)

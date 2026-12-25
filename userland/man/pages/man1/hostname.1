@@ -62,5 +62,15 @@ which \-I prints. No other source of names is asked for \-A: on macOS,
 a name known only to the local network's multicast DNS is not found.
 On Breenix, \-I and \-A list IPv4 addresses only.
 The \-y, \-\-yp, and \-\-nis options are missing; use nisdomainname(1).
+.SH EXAMPLES
+Print the name of this host up to the first dot.
+.EX
+hostname \-s
+.EE
+.PP
+Print its addresses.
+.EX
+hostname \-I
+.EE
 .SH SEE ALSO
 uname(1), hosts(5)

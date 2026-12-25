@@ -161,11 +161,24 @@ and an output file that cannot be written, are reported with this status too.
 .TP
 1
 The manual, the node, or the menu entry was not found, or an option is wrong.
-.SH EXAMPLE
+.SH EXAMPLES
+Read the manual of tar.
 .EX
 info tar
+.EE
+.PP
+Read one chapter of the manual of sed.
+.EX
 info \-n Invoking\e sed sed | less
+.EE
+.PP
+Save a whole manual as text.
+.EX
 info \-\-subnodes \-o tar.txt tar
+.EE
+.PP
+Look for a subject in the indices of all manuals.
+.EX
 info \-k "exit status"
 .EE
 .SH NOTES

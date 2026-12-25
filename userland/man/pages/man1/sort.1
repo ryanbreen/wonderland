@@ -136,8 +136,19 @@ At most 64 threads run, however large --parallel is. Only the sort of the
 records in memory is in threads: one reads them, merges runs, and writes. A merge
 reads at most 32 runs at once, however large --batch-size is.
 .SH EXAMPLE
+Sort the accounts by their number, which is the third field between colons.
 .EX
-sort -t: -k3,3n /etc/passwd
+sort \-t: \-k3,3n /etc/passwd
+.EE
+.PP
+Show the ten largest things in a directory.
+.EX
+du \-sh * | sort \-rh | head
+.EE
+.PP
+Sort lines and keep one of each.
+.EX
+sort \-u names.txt
 .EE
 .SH SEE ALSO
 uniq(1), join(1), comm(1)

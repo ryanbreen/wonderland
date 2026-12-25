@@ -78,5 +78,10 @@ List the formats, and exit.
 The editor handles little-endian ELF64 objects for AArch64 and x86-64.
 The result must fit in memory. Thin archive editing, plugin loading,
 and note coalescing (\-M) are unavailable.
+.SH EXAMPLE
+Take the symbols out of a program, into a second file.
+.EX
+strip \-o app.small app
+.EE
 .SH SEE ALSO
 objcopy(1), readelf(1)

@@ -119,9 +119,18 @@ in another part.
 .PP
 An archive on standard input may have up to 256 MiB.
 .SH EXAMPLES
+List what is in an archive, with details.
 .EX
 zipinfo docs.zip
+.EE
+.PP
+Print only the names of the text files.
+.EX
 zipinfo \-1 docs.zip '*.txt'
+.EE
+.PP
+Print only the heading and the totals.
+.EX
 zipinfo \-ht docs.zip
 .EE
 .SH EXIT STATUS

@@ -157,10 +157,19 @@ Where a list of names in LC_TIME is too short, only its own line is reported.
 A category that is copied from another locale does not change the LC_CTYPE of the
 locale. The GNU localedef writes the LC_CTYPE of that other locale for some locales in
 character sets other than UTF\-8, such as fr_CH.
-.SH EXAMPLE
+.SH EXAMPLES
+Make the French locale, in UTF-8.
 .EX
 localedef \-i fr_FR \-f UTF\-8 fr_FR.UTF\-8
+.EE
+.PP
+Make one with another character set, in a directory of your own.
+.EX
 localedef \-i fr_FR \-f ISO\-8859\-15 ./locales/fr_FR@euro
+.EE
+.PP
+Use the locale from there.
+.EX
 LOCPATH=$PWD/locales LC_ALL=fr_FR@euro locale \-k LC_TIME
 .EE
 .SH SEE ALSO

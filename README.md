@@ -32,120 +32,120 @@ the project's test tools and shared libraries.
 
 | Package | Count | Commands |
 |---|---:|---|
-| **GNU Coreutils**<br>files, text, checksums, and the rest of the basics | 105 | `[ arch b2sum base32 base64 basename basenc cat chcon chgrp chmod chown chroot cksum comm cp csplit cut date dd df dir dircolors dirname du echo env expand expr factor false fmt fold groups head hostid id install join link ln logname ls md5sum mkdir mkfifo mknod mktemp mv nice nl nohup nproc numfmt od paste pathchk pinky pr printenv printf ptx pwd readlink realpath rm rmdir runcon seq sha1sum sha224sum sha256sum sha384sum sha512sum shred shuf sleep sort split stat stdbuf stty sum sync tac tail tee test timeout touch tr true truncate tsort tty uname unexpand uniq unlink users vdir wc who whoami yes` |
-| **GNU Grep** | 3 | `egrep fgrep grep` |
-| **GNU sed** | 1 | `sed` |
-| **GNU Awk** | 2 | `awk gawk` |
-| **GNU Findutils** | 4 | `find locate updatedb xargs` |
-| **GNU Diffutils** | 4 | `cmp diff diff3 sdiff` |
-| **GNU patch** | 1 | `patch` |
-| **GNU bc**<br>arbitrary-precision calculators | 2 | `bc dc` |
-| **GNU M4**<br>macro processor | 1 | `m4` |
-| **GNU which** | 1 | `which` |
-| **GNU Time** | 1 | `time` |
-| **file** | 1 | `file` |
-| **tree** | 1 | `tree` |
-| **pv**<br>pipe progress | 1 | `pv` |
-| **moreutils** | 1 | `ts` |
-| **dos2unix** | 2 | `dos2unix unix2dos` |
+| **GNU Coreutils**<br>files, text, checksums, and the rest of the basics | 105 | [`[`](docs/commands/bracket.md) [`arch`](docs/commands/arch.md) [`b2sum`](docs/commands/b2sum.md) [`base32`](docs/commands/base32.md) [`base64`](docs/commands/base64.md) [`basename`](docs/commands/basename.md) [`basenc`](docs/commands/basenc.md) [`cat`](docs/commands/cat.md) [`chcon`](docs/commands/chcon.md) [`chgrp`](docs/commands/chgrp.md) [`chmod`](docs/commands/chmod.md) [`chown`](docs/commands/chown.md) [`chroot`](docs/commands/chroot.md) [`cksum`](docs/commands/cksum.md) [`comm`](docs/commands/comm.md) [`cp`](docs/commands/cp.md) [`csplit`](docs/commands/csplit.md) [`cut`](docs/commands/cut.md) [`date`](docs/commands/date.md) [`dd`](docs/commands/dd.md) [`df`](docs/commands/df.md) [`dir`](docs/commands/dir.md) [`dircolors`](docs/commands/dircolors.md) [`dirname`](docs/commands/dirname.md) [`du`](docs/commands/du.md) [`echo`](docs/commands/echo.md) [`env`](docs/commands/env.md) [`expand`](docs/commands/expand.md) [`expr`](docs/commands/expr.md) [`factor`](docs/commands/factor.md) [`false`](docs/commands/false.md) [`fmt`](docs/commands/fmt.md) [`fold`](docs/commands/fold.md) [`groups`](docs/commands/groups.md) [`head`](docs/commands/head.md) [`hostid`](docs/commands/hostid.md) [`id`](docs/commands/id.md) [`install`](docs/commands/install.md) [`join`](docs/commands/join.md) [`link`](docs/commands/link.md) [`ln`](docs/commands/ln.md) [`logname`](docs/commands/logname.md) [`ls`](docs/commands/ls.md) [`md5sum`](docs/commands/md5sum.md) [`mkdir`](docs/commands/mkdir.md) [`mkfifo`](docs/commands/mkfifo.md) [`mknod`](docs/commands/mknod.md) [`mktemp`](docs/commands/mktemp.md) [`mv`](docs/commands/mv.md) [`nice`](docs/commands/nice.md) [`nl`](docs/commands/nl.md) [`nohup`](docs/commands/nohup.md) [`nproc`](docs/commands/nproc.md) [`numfmt`](docs/commands/numfmt.md) [`od`](docs/commands/od.md) [`paste`](docs/commands/paste.md) [`pathchk`](docs/commands/pathchk.md) [`pinky`](docs/commands/pinky.md) [`pr`](docs/commands/pr.md) [`printenv`](docs/commands/printenv.md) [`printf`](docs/commands/printf.md) [`ptx`](docs/commands/ptx.md) [`pwd`](docs/commands/pwd.md) [`readlink`](docs/commands/readlink.md) [`realpath`](docs/commands/realpath.md) [`rm`](docs/commands/rm.md) [`rmdir`](docs/commands/rmdir.md) [`runcon`](docs/commands/runcon.md) [`seq`](docs/commands/seq.md) [`sha1sum`](docs/commands/sha1sum.md) [`sha224sum`](docs/commands/sha224sum.md) [`sha256sum`](docs/commands/sha256sum.md) [`sha384sum`](docs/commands/sha384sum.md) [`sha512sum`](docs/commands/sha512sum.md) [`shred`](docs/commands/shred.md) [`shuf`](docs/commands/shuf.md) [`sleep`](docs/commands/sleep.md) [`sort`](docs/commands/sort.md) [`split`](docs/commands/split.md) [`stat`](docs/commands/stat.md) [`stdbuf`](docs/commands/stdbuf.md) [`stty`](docs/commands/stty.md) [`sum`](docs/commands/sum.md) [`sync`](docs/commands/sync.md) [`tac`](docs/commands/tac.md) [`tail`](docs/commands/tail.md) [`tee`](docs/commands/tee.md) [`test`](docs/commands/test.md) [`timeout`](docs/commands/timeout.md) [`touch`](docs/commands/touch.md) [`tr`](docs/commands/tr.md) [`true`](docs/commands/true.md) [`truncate`](docs/commands/truncate.md) [`tsort`](docs/commands/tsort.md) [`tty`](docs/commands/tty.md) [`uname`](docs/commands/uname.md) [`unexpand`](docs/commands/unexpand.md) [`uniq`](docs/commands/uniq.md) [`unlink`](docs/commands/unlink.md) [`users`](docs/commands/users.md) [`vdir`](docs/commands/vdir.md) [`wc`](docs/commands/wc.md) [`who`](docs/commands/who.md) [`whoami`](docs/commands/whoami.md) [`yes`](docs/commands/yes.md) |
+| **GNU Grep** | 3 | [`egrep`](docs/commands/egrep.md) [`fgrep`](docs/commands/fgrep.md) [`grep`](docs/commands/grep.md) |
+| **GNU sed** | 1 | [`sed`](docs/commands/sed.md) |
+| **GNU Awk** | 2 | [`awk`](docs/commands/awk.md) [`gawk`](docs/commands/gawk.md) |
+| **GNU Findutils** | 4 | [`find`](docs/commands/find.md) [`locate`](docs/commands/locate.md) [`updatedb`](docs/commands/updatedb.md) [`xargs`](docs/commands/xargs.md) |
+| **GNU Diffutils** | 4 | [`cmp`](docs/commands/cmp.md) [`diff`](docs/commands/diff.md) [`diff3`](docs/commands/diff3.md) [`sdiff`](docs/commands/sdiff.md) |
+| **GNU patch** | 1 | [`patch`](docs/commands/patch.md) |
+| **GNU bc**<br>arbitrary-precision calculators | 2 | [`bc`](docs/commands/bc.md) [`dc`](docs/commands/dc.md) |
+| **GNU M4**<br>macro processor | 1 | [`m4`](docs/commands/m4.md) |
+| **GNU which** | 1 | [`which`](docs/commands/which.md) |
+| **GNU Time** | 1 | [`time`](docs/commands/time.md) |
+| **file** | 1 | [`file`](docs/commands/file.md) |
+| **tree** | 1 | [`tree`](docs/commands/tree.md) |
+| **pv**<br>pipe progress | 1 | [`pv`](docs/commands/pv.md) |
+| **moreutils** | 1 | [`ts`](docs/commands/ts.md) |
+| **dos2unix** | 2 | [`dos2unix`](docs/commands/dos2unix.md) [`unix2dos`](docs/commands/unix2dos.md) |
 
 ### Archives and compression
 
 | Package | Count | Commands |
 |---|---:|---|
-| **GNU tar** | 1 | `tar` |
-| **GNU Gzip** | 14 | `gunzip gzexe gzip uncompress zcat zcmp zdiff zegrep zfgrep zforce zgrep zless zmore znew` |
-| **bzip2** | 11 | `bunzip2 bzcat bzcmp bzdiff bzegrep bzfgrep bzgrep bzip2 bzip2recover bzless bzmore` |
-| **XZ Utils** | 23 | `lzcat lzcmp lzdiff lzegrep lzfgrep lzgrep lzless lzma lzmadec lzmainfo lzmore unlzma unxz xz xzcat xzcmp xzdec xzdiff xzegrep xzfgrep xzgrep xzless xzmore` |
-| **Zstandard** | 6 | `unzstd zstd zstdcat zstdgrep zstdless zstdmt` |
-| **Zip** | 3 | `zip zipnote zipsplit` |
-| **UnZip** | 3 | `funzip unzip zipinfo` |
-| **GNU cpio** | 1 | `cpio` |
-| **lzop** | 1 | `lzop` |
-| **GNU Sharutils**<br>shell archives and uuencoding | 4 | `shar unshar uudecode uuencode` |
+| **GNU tar** | 1 | [`tar`](docs/commands/tar.md) |
+| **GNU Gzip** | 14 | [`gunzip`](docs/commands/gunzip.md) [`gzexe`](docs/commands/gzexe.md) [`gzip`](docs/commands/gzip.md) [`uncompress`](docs/commands/uncompress.md) [`zcat`](docs/commands/zcat.md) [`zcmp`](docs/commands/zcmp.md) [`zdiff`](docs/commands/zdiff.md) [`zegrep`](docs/commands/zegrep.md) [`zfgrep`](docs/commands/zfgrep.md) [`zforce`](docs/commands/zforce.md) [`zgrep`](docs/commands/zgrep.md) [`zless`](docs/commands/zless.md) [`zmore`](docs/commands/zmore.md) [`znew`](docs/commands/znew.md) |
+| **bzip2** | 11 | [`bunzip2`](docs/commands/bunzip2.md) [`bzcat`](docs/commands/bzcat.md) [`bzcmp`](docs/commands/bzcmp.md) [`bzdiff`](docs/commands/bzdiff.md) [`bzegrep`](docs/commands/bzegrep.md) [`bzfgrep`](docs/commands/bzfgrep.md) [`bzgrep`](docs/commands/bzgrep.md) [`bzip2`](docs/commands/bzip2.md) [`bzip2recover`](docs/commands/bzip2recover.md) [`bzless`](docs/commands/bzless.md) [`bzmore`](docs/commands/bzmore.md) |
+| **XZ Utils** | 23 | [`lzcat`](docs/commands/lzcat.md) [`lzcmp`](docs/commands/lzcmp.md) [`lzdiff`](docs/commands/lzdiff.md) [`lzegrep`](docs/commands/lzegrep.md) [`lzfgrep`](docs/commands/lzfgrep.md) [`lzgrep`](docs/commands/lzgrep.md) [`lzless`](docs/commands/lzless.md) [`lzma`](docs/commands/lzma.md) [`lzmadec`](docs/commands/lzmadec.md) [`lzmainfo`](docs/commands/lzmainfo.md) [`lzmore`](docs/commands/lzmore.md) [`unlzma`](docs/commands/unlzma.md) [`unxz`](docs/commands/unxz.md) [`xz`](docs/commands/xz.md) [`xzcat`](docs/commands/xzcat.md) [`xzcmp`](docs/commands/xzcmp.md) [`xzdec`](docs/commands/xzdec.md) [`xzdiff`](docs/commands/xzdiff.md) [`xzegrep`](docs/commands/xzegrep.md) [`xzfgrep`](docs/commands/xzfgrep.md) [`xzgrep`](docs/commands/xzgrep.md) [`xzless`](docs/commands/xzless.md) [`xzmore`](docs/commands/xzmore.md) |
+| **Zstandard** | 6 | [`unzstd`](docs/commands/unzstd.md) [`zstd`](docs/commands/zstd.md) [`zstdcat`](docs/commands/zstdcat.md) [`zstdgrep`](docs/commands/zstdgrep.md) [`zstdless`](docs/commands/zstdless.md) [`zstdmt`](docs/commands/zstdmt.md) |
+| **Zip** | 3 | [`zip`](docs/commands/zip.md) [`zipnote`](docs/commands/zipnote.md) [`zipsplit`](docs/commands/zipsplit.md) |
+| **UnZip** | 3 | [`funzip`](docs/commands/funzip.md) [`unzip`](docs/commands/unzip.md) [`zipinfo`](docs/commands/zipinfo.md) |
+| **GNU cpio** | 1 | [`cpio`](docs/commands/cpio.md) |
+| **lzop** | 1 | [`lzop`](docs/commands/lzop.md) |
+| **GNU Sharutils**<br>shell archives and uuencoding | 4 | [`shar`](docs/commands/shar.md) [`unshar`](docs/commands/unshar.md) [`uudecode`](docs/commands/uudecode.md) [`uuencode`](docs/commands/uuencode.md) |
 
 ### Shell, editors, pagers, and manuals
 
 | Package | Count | Commands |
 |---|---:|---|
-| **psh**<br>Wonderland's own POSIX shell, with no counterpart package | 1 | `psh` |
-| **GNU Bash** | 1 | `bash` |
-| **Vim** | 4 | `ex vi view xxd` |
-| **GNU nano** | 2 | `nano rnano` |
-| **GNU ed** | 2 | `ed red` |
-| **hexedit** | 1 | `hexedit` |
-| **GNU less** | 3 | `less lessecho lesskey` |
-| **man-db**<br>manual pages, their index, and their search | 11 | `accessdb apropos catman lexgrog man man-recode manconv mandb manpath whatis zsoelim` |
-| **GNU groff** | 1 | `nroff` |
-| **GNU Texinfo** | 1 | `info` |
+| **psh**<br>Wonderland's own POSIX shell, with no counterpart package | 1 | [`psh`](docs/commands/psh.md) |
+| **GNU Bash** | 1 | [`bash`](docs/commands/bash.md) |
+| **Vim** | 4 | [`ex`](docs/commands/ex.md) [`vi`](docs/commands/vi.md) [`view`](docs/commands/view.md) [`xxd`](docs/commands/xxd.md) |
+| **GNU nano** | 2 | [`nano`](docs/commands/nano.md) [`rnano`](docs/commands/rnano.md) |
+| **GNU ed** | 2 | [`ed`](docs/commands/ed.md) [`red`](docs/commands/red.md) |
+| **hexedit** | 1 | [`hexedit`](docs/commands/hexedit.md) |
+| **GNU less** | 3 | [`less`](docs/commands/less.md) [`lessecho`](docs/commands/lessecho.md) [`lesskey`](docs/commands/lesskey.md) |
+| **man-db**<br>manual pages, their index, and their search | 11 | [`accessdb`](docs/commands/accessdb.md) [`apropos`](docs/commands/apropos.md) [`catman`](docs/commands/catman.md) [`lexgrog`](docs/commands/lexgrog.md) [`man`](docs/commands/man.md) [`man-recode`](docs/commands/man-recode.md) [`manconv`](docs/commands/manconv.md) [`mandb`](docs/commands/mandb.md) [`manpath`](docs/commands/manpath.md) [`whatis`](docs/commands/whatis.md) [`zsoelim`](docs/commands/zsoelim.md) |
+| **GNU groff** | 1 | [`nroff`](docs/commands/nroff.md) |
+| **GNU Texinfo** | 1 | [`info`](docs/commands/info.md) |
 
 ### Processes, users, and the running system
 
 | Package | Count | Commands |
 |---|---:|---|
-| **util-linux**<br>disks, mounts, logins, namespaces, scheduling, and more | 119 | `addpart agetty bits blkdiscard blkid blockdev cal cfdisk chcpu chmem choom chrt col colcrt colrm column coresched ctrlaltdel delpart dmesg enosys exch fadvise fallocate fdisk fincore findfs findmnt flock fsck fsck.minix fsfreeze fstrim getino getopt getty hardlink hd hexdump hwclock i386 ionice ipcmk ipcrm ipcs irqtop isosize last lastb linux32 linux64 logger login look losetup lsblk lsclocks lscpu lsfd lsipc lsirq lslocks lslogins lsmem lsns mcookie mesg mkfs mkfs.minix mkswap more mount mountpoint namei newgrp nologin nsenter partx pipesz prlimit readprofile rename renice resizepart rev rtcwake runuser script scriptlive scriptreplay setarch setpgid setpriv setsid setterm sfdisk sg su sulogin swaplabel swapoff swapon switch_root taskset uclampset ul umount uname26 unshare utmpdump uuidgen uuidparse waitpid wall wdctl whereis wipefs write x86_64` |
-| **procps**<br>processes and memory | 19 | `free hugetop kill pgrep pidwait pkill pmap ps pwdx skill slabtop snice sysctl tload top uptime vmstat w watch` |
-| **psmisc** | 6 | `fuser killall peekfd prtstat pslog pstree` |
-| **lsof** | 1 | `lsof` |
-| **sysstat**<br>performance history | 8 | `iostat mpstat pidstat sa1 sa2 sadc sadf sar` |
-| **shadow-utils**<br>accounts, groups, and passwords | 30 | `chage chfn chgpasswd chpasswd chsh expiry faillog getsubids gpasswd groupadd groupdel groupmems groupmod grpck grpconv grpunconv lastlog logoutd newgidmap newuidmap newusers passwd pwck pwconv pwunconv useradd userdel usermod vigr vipw` |
-| **adduser** | 4 | `addgroup adduser delgroup deluser` |
-| **sudo** | 4 | `sudo sudoedit sudoreplay visudo` |
-| **cron** | 2 | `cron crontab` |
-| **cronie** | 2 | `crond cronnext` |
-| **anacron** | 1 | `anacron` |
-| **logrotate** | 1 | `logrotate` |
-| **sysvinit** | 8 | `halt killall5 pidof poweroff reboot runlevel shutdown telinit` |
-| **GNU Accounting Utilities**<br>login and process accounting | 6 | `ac accton dump-acct dump-utmp lastcomm sa` |
-| **sysklogd**<br>kernel log | 1 | `klogd` |
-| **dpkg** | 1 | `start-stop-daemon` |
-| **debianutils** | 1 | `run-parts` |
-| **watchdog** | 1 | `watchdog` |
-| **adjtimex** | 1 | `adjtimex` |
-| **GNU C Library**<br>locales, time zones, and system queries | 9 | `getconf getent iconv ldd locale localedef tzselect zdump zic` |
-| **GNU gettext** | 3 | `envsubst gettext ngettext` |
+| **util-linux**<br>disks, mounts, logins, namespaces, scheduling, and more | 119 | [`addpart`](docs/commands/addpart.md) [`agetty`](docs/commands/agetty.md) [`bits`](docs/commands/bits.md) [`blkdiscard`](docs/commands/blkdiscard.md) [`blkid`](docs/commands/blkid.md) [`blockdev`](docs/commands/blockdev.md) [`cal`](docs/commands/cal.md) [`cfdisk`](docs/commands/cfdisk.md) [`chcpu`](docs/commands/chcpu.md) [`chmem`](docs/commands/chmem.md) [`choom`](docs/commands/choom.md) [`chrt`](docs/commands/chrt.md) [`col`](docs/commands/col.md) [`colcrt`](docs/commands/colcrt.md) [`colrm`](docs/commands/colrm.md) [`column`](docs/commands/column.md) [`coresched`](docs/commands/coresched.md) [`ctrlaltdel`](docs/commands/ctrlaltdel.md) [`delpart`](docs/commands/delpart.md) [`dmesg`](docs/commands/dmesg.md) [`enosys`](docs/commands/enosys.md) [`exch`](docs/commands/exch.md) [`fadvise`](docs/commands/fadvise.md) [`fallocate`](docs/commands/fallocate.md) [`fdisk`](docs/commands/fdisk.md) [`fincore`](docs/commands/fincore.md) [`findfs`](docs/commands/findfs.md) [`findmnt`](docs/commands/findmnt.md) [`flock`](docs/commands/flock.md) [`fsck`](docs/commands/fsck.md) [`fsck.minix`](docs/commands/fsck.minix.md) [`fsfreeze`](docs/commands/fsfreeze.md) [`fstrim`](docs/commands/fstrim.md) [`getino`](docs/commands/getino.md) [`getopt`](docs/commands/getopt.md) [`getty`](docs/commands/getty.md) [`hardlink`](docs/commands/hardlink.md) [`hd`](docs/commands/hd.md) [`hexdump`](docs/commands/hexdump.md) [`hwclock`](docs/commands/hwclock.md) [`i386`](docs/commands/setarch.md) [`ionice`](docs/commands/ionice.md) [`ipcmk`](docs/commands/ipcmk.md) [`ipcrm`](docs/commands/ipcrm.md) [`ipcs`](docs/commands/ipcs.md) [`irqtop`](docs/commands/irqtop.md) [`isosize`](docs/commands/isosize.md) [`last`](docs/commands/last.md) [`lastb`](docs/commands/lastb.md) [`linux32`](docs/commands/setarch.md) [`linux64`](docs/commands/setarch.md) [`logger`](docs/commands/logger.md) [`login`](docs/commands/login.md) [`look`](docs/commands/look.md) [`losetup`](docs/commands/losetup.md) [`lsblk`](docs/commands/lsblk.md) [`lsclocks`](docs/commands/lsclocks.md) [`lscpu`](docs/commands/lscpu.md) [`lsfd`](docs/commands/lsfd.md) [`lsipc`](docs/commands/lsipc.md) [`lsirq`](docs/commands/lsirq.md) [`lslocks`](docs/commands/lslocks.md) [`lslogins`](docs/commands/lslogins.md) [`lsmem`](docs/commands/lsmem.md) [`lsns`](docs/commands/lsns.md) [`mcookie`](docs/commands/mcookie.md) [`mesg`](docs/commands/mesg.md) [`mkfs`](docs/commands/mkfs.md) [`mkfs.minix`](docs/commands/mkfs.minix.md) [`mkswap`](docs/commands/mkswap.md) [`more`](docs/commands/more.md) [`mount`](docs/commands/mount.md) [`mountpoint`](docs/commands/mountpoint.md) [`namei`](docs/commands/namei.md) [`newgrp`](docs/commands/newgrp.md) [`nologin`](docs/commands/nologin.md) [`nsenter`](docs/commands/nsenter.md) [`partx`](docs/commands/partx.md) [`pipesz`](docs/commands/pipesz.md) [`prlimit`](docs/commands/prlimit.md) [`readprofile`](docs/commands/readprofile.md) [`rename`](docs/commands/rename.md) [`renice`](docs/commands/renice.md) [`resizepart`](docs/commands/resizepart.md) [`rev`](docs/commands/rev.md) [`rtcwake`](docs/commands/rtcwake.md) [`runuser`](docs/commands/runuser.md) [`script`](docs/commands/script.md) [`scriptlive`](docs/commands/scriptlive.md) [`scriptreplay`](docs/commands/scriptreplay.md) [`setarch`](docs/commands/setarch.md) [`setpgid`](docs/commands/setpgid.md) [`setpriv`](docs/commands/setpriv.md) [`setsid`](docs/commands/setsid.md) [`setterm`](docs/commands/setterm.md) [`sfdisk`](docs/commands/sfdisk.md) [`sg`](docs/commands/sg.md) [`su`](docs/commands/su.md) [`sulogin`](docs/commands/sulogin.md) [`swaplabel`](docs/commands/swaplabel.md) [`swapoff`](docs/commands/swapoff.md) [`swapon`](docs/commands/swapon.md) [`switch_root`](docs/commands/switch_root.md) [`taskset`](docs/commands/taskset.md) [`uclampset`](docs/commands/uclampset.md) [`ul`](docs/commands/ul.md) [`umount`](docs/commands/umount.md) [`uname26`](docs/commands/setarch.md) [`unshare`](docs/commands/unshare.md) [`utmpdump`](docs/commands/utmpdump.md) [`uuidgen`](docs/commands/uuidgen.md) [`uuidparse`](docs/commands/uuidparse.md) [`waitpid`](docs/commands/waitpid.md) [`wall`](docs/commands/wall.md) [`wdctl`](docs/commands/wdctl.md) [`whereis`](docs/commands/whereis.md) [`wipefs`](docs/commands/wipefs.md) [`write`](docs/commands/write.md) [`x86_64`](docs/commands/setarch.md) |
+| **procps**<br>processes and memory | 19 | [`free`](docs/commands/free.md) [`hugetop`](docs/commands/hugetop.md) [`kill`](docs/commands/kill.md) [`pgrep`](docs/commands/pgrep.md) [`pidwait`](docs/commands/pidwait.md) [`pkill`](docs/commands/pkill.md) [`pmap`](docs/commands/pmap.md) [`ps`](docs/commands/ps.md) [`pwdx`](docs/commands/pwdx.md) [`skill`](docs/commands/skill.md) [`slabtop`](docs/commands/slabtop.md) [`snice`](docs/commands/snice.md) [`sysctl`](docs/commands/sysctl.md) [`tload`](docs/commands/tload.md) [`top`](docs/commands/top.md) [`uptime`](docs/commands/uptime.md) [`vmstat`](docs/commands/vmstat.md) [`w`](docs/commands/w.md) [`watch`](docs/commands/watch.md) |
+| **psmisc** | 6 | [`fuser`](docs/commands/fuser.md) [`killall`](docs/commands/killall.md) [`peekfd`](docs/commands/peekfd.md) [`prtstat`](docs/commands/prtstat.md) [`pslog`](docs/commands/pslog.md) [`pstree`](docs/commands/pstree.md) |
+| **lsof** | 1 | [`lsof`](docs/commands/lsof.md) |
+| **sysstat**<br>performance history | 8 | [`iostat`](docs/commands/iostat.md) [`mpstat`](docs/commands/mpstat.md) [`pidstat`](docs/commands/pidstat.md) [`sa1`](docs/commands/sa1.md) [`sa2`](docs/commands/sa2.md) [`sadc`](docs/commands/sadc.md) [`sadf`](docs/commands/sadf.md) [`sar`](docs/commands/sar.md) |
+| **shadow-utils**<br>accounts, groups, and passwords | 30 | [`chage`](docs/commands/chage.md) [`chfn`](docs/commands/chfn.md) [`chgpasswd`](docs/commands/chgpasswd.md) [`chpasswd`](docs/commands/chpasswd.md) [`chsh`](docs/commands/chsh.md) [`expiry`](docs/commands/expiry.md) [`faillog`](docs/commands/faillog.md) [`getsubids`](docs/commands/getsubids.md) [`gpasswd`](docs/commands/gpasswd.md) [`groupadd`](docs/commands/groupadd.md) [`groupdel`](docs/commands/groupdel.md) [`groupmems`](docs/commands/groupmems.md) [`groupmod`](docs/commands/groupmod.md) [`grpck`](docs/commands/grpck.md) [`grpconv`](docs/commands/grpconv.md) [`grpunconv`](docs/commands/grpunconv.md) [`lastlog`](docs/commands/lastlog.md) [`logoutd`](docs/commands/logoutd.md) [`newgidmap`](docs/commands/newgidmap.md) [`newuidmap`](docs/commands/newuidmap.md) [`newusers`](docs/commands/newusers.md) [`passwd`](docs/commands/passwd.md) [`pwck`](docs/commands/pwck.md) [`pwconv`](docs/commands/pwconv.md) [`pwunconv`](docs/commands/pwunconv.md) [`useradd`](docs/commands/useradd.md) [`userdel`](docs/commands/userdel.md) [`usermod`](docs/commands/usermod.md) [`vigr`](docs/commands/vigr.md) [`vipw`](docs/commands/vipw.md) |
+| **adduser** | 4 | [`addgroup`](docs/commands/addgroup.md) [`adduser`](docs/commands/adduser.md) [`delgroup`](docs/commands/delgroup.md) [`deluser`](docs/commands/deluser.md) |
+| **sudo** | 4 | [`sudo`](docs/commands/sudo.md) [`sudoedit`](docs/commands/sudoedit.md) [`sudoreplay`](docs/commands/sudoreplay.md) [`visudo`](docs/commands/visudo.md) |
+| **cron** | 2 | [`cron`](docs/commands/cron.md) [`crontab`](docs/commands/crontab.md) |
+| **cronie** | 2 | [`crond`](docs/commands/crond.md) [`cronnext`](docs/commands/cronnext.md) |
+| **anacron** | 1 | [`anacron`](docs/commands/anacron.md) |
+| **logrotate** | 1 | [`logrotate`](docs/commands/logrotate.md) |
+| **sysvinit** | 8 | [`halt`](docs/commands/halt.md) [`killall5`](docs/commands/killall5.md) [`pidof`](docs/commands/pidof.md) [`poweroff`](docs/commands/poweroff.md) [`reboot`](docs/commands/reboot.md) [`runlevel`](docs/commands/runlevel.md) [`shutdown`](docs/commands/shutdown.md) [`telinit`](docs/commands/telinit.md) |
+| **GNU Accounting Utilities**<br>login and process accounting | 6 | [`ac`](docs/commands/ac.md) [`accton`](docs/commands/accton.md) [`dump-acct`](docs/commands/dump-acct.md) [`dump-utmp`](docs/commands/dump-utmp.md) [`lastcomm`](docs/commands/lastcomm.md) [`sa`](docs/commands/sa.md) |
+| **sysklogd**<br>kernel log | 1 | [`klogd`](docs/commands/klogd.md) |
+| **dpkg** | 1 | [`start-stop-daemon`](docs/commands/start-stop-daemon.md) |
+| **debianutils** | 1 | [`run-parts`](docs/commands/run-parts.md) |
+| **watchdog** | 1 | [`watchdog`](docs/commands/watchdog.md) |
+| **adjtimex** | 1 | [`adjtimex`](docs/commands/adjtimex.md) |
+| **GNU C Library**<br>locales, time zones, and system queries | 9 | [`getconf`](docs/commands/getconf.md) [`getent`](docs/commands/getent.md) [`iconv`](docs/commands/iconv.md) [`ldd`](docs/commands/ldd.md) [`locale`](docs/commands/locale.md) [`localedef`](docs/commands/localedef.md) [`tzselect`](docs/commands/tzselect.md) [`zdump`](docs/commands/zdump.md) [`zic`](docs/commands/zic.md) |
+| **GNU gettext** | 3 | [`envsubst`](docs/commands/envsubst.md) [`gettext`](docs/commands/gettext.md) [`ngettext`](docs/commands/ngettext.md) |
 
 ### Networking
 
 | Package | Count | Commands |
 |---|---:|---|
-| **curl** | 1 | `curl` |
-| **GNU Wget** | 1 | `wget` |
-| **OpenSSH**<br>serves connections on Linux and Breenix | 1 | `sshd` |
-| **iproute2** | 2 | `ip ss` |
-| **net-tools** | 7 | `arp ifconfig ipmaddr iptunnel nameif netstat route` |
-| **iputils** | 4 | `arping clockdiff ping6 tracepath` |
-| **GNU Inetutils**<br>`ftpd` serves connections only on Breenix | 8 | `ftp ftpd inetd ping syslogd telnet telnetd traceroute` |
-| **BIND 9**<br>DNS lookups | 3 | `dig host nslookup` |
-| **whois** | 2 | `mkpasswd whois` |
-| **OpenBSD netcat** | 1 | `nc` |
-| **socat** | 1 | `socat` |
-| **tftp-hpa** | 2 | `tftp tftpd` |
-| **hostname** | 5 | `dnsdomainname domainname hostname nisdomainname ypdomainname` |
-| **ifupdown** | 3 | `ifdown ifquery ifup` |
-| **ipcalc-ng** | 1 | `ipcalc` |
-| **NTPsec** | 1 | `ntpd` |
-| **rdate** | 1 | `rdate` |
-| **Sendmail** | 1 | `sendmail` |
+| **curl** | 1 | [`curl`](docs/commands/curl.md) |
+| **GNU Wget** | 1 | [`wget`](docs/commands/wget.md) |
+| **OpenSSH**<br>serves connections on Linux and Breenix | 1 | [`sshd`](docs/commands/sshd.md) |
+| **iproute2** | 2 | [`ip`](docs/commands/ip.md) [`ss`](docs/commands/ss.md) |
+| **net-tools** | 7 | [`arp`](docs/commands/arp.md) [`ifconfig`](docs/commands/ifconfig.md) [`ipmaddr`](docs/commands/ipmaddr.md) [`iptunnel`](docs/commands/iptunnel.md) [`nameif`](docs/commands/nameif.md) [`netstat`](docs/commands/netstat.md) [`route`](docs/commands/route.md) |
+| **iputils** | 4 | [`arping`](docs/commands/arping.md) [`clockdiff`](docs/commands/clockdiff.md) [`ping6`](docs/commands/ping6.md) [`tracepath`](docs/commands/tracepath.md) |
+| **GNU Inetutils**<br>`ftpd` serves connections only on Breenix | 8 | [`ftp`](docs/commands/ftp.md) [`ftpd`](docs/commands/ftpd.md) [`inetd`](docs/commands/inetd.md) [`ping`](docs/commands/ping.md) [`syslogd`](docs/commands/syslogd.md) [`telnet`](docs/commands/telnet.md) [`telnetd`](docs/commands/telnetd.md) [`traceroute`](docs/commands/traceroute.md) |
+| **BIND 9**<br>DNS lookups | 3 | [`dig`](docs/commands/dig.md) [`host`](docs/commands/host.md) [`nslookup`](docs/commands/nslookup.md) |
+| **whois** | 2 | [`mkpasswd`](docs/commands/mkpasswd.md) [`whois`](docs/commands/whois.md) |
+| **OpenBSD netcat** | 1 | [`nc`](docs/commands/nc.md) |
+| **socat** | 1 | [`socat`](docs/commands/socat.md) |
+| **tftp-hpa** | 2 | [`tftp`](docs/commands/tftp.md) [`tftpd`](docs/commands/tftpd.md) |
+| **hostname** | 5 | [`dnsdomainname`](docs/commands/dnsdomainname.md) [`domainname`](docs/commands/domainname.md) [`hostname`](docs/commands/hostname.md) [`nisdomainname`](docs/commands/nisdomainname.md) [`ypdomainname`](docs/commands/ypdomainname.md) |
+| **ifupdown** | 3 | [`ifdown`](docs/commands/ifdown.md) [`ifquery`](docs/commands/ifquery.md) [`ifup`](docs/commands/ifup.md) |
+| **ipcalc-ng** | 1 | [`ipcalc`](docs/commands/ipcalc.md) |
+| **NTPsec** | 1 | [`ntpd`](docs/commands/ntpd.md) |
+| **rdate** | 1 | [`rdate`](docs/commands/rdate.md) |
+| **Sendmail** | 1 | [`sendmail`](docs/commands/sendmail.md) |
 
 ### Binaries, file systems, and hardware
 
 | Package | Count | Commands |
 |---|---:|---|
-| **GNU Binutils**<br>object files and archives | 12 | `addr2line ar c++filt elfedit nm objcopy objdump ranlib readelf size strings strip` |
-| **e2fsprogs**<br>Making, tuning, checking, and repairing ext2, ext3, and ext4 | 22 | `badblocks chattr debugfs dumpe2fs e2freefrag e2fsck e2image e2label e2undo filefrag fsck.ext2 fsck.ext3 fsck.ext4 logsave lsattr mke2fs mkfs.ext2 mkfs.ext3 mkfs.ext4 mklost+found resize2fs tune2fs` |
-| **dosfstools**<br>FAT file systems | 10 | `dosfsck dosfslabel fatlabel fsck.fat fsck.msdos fsck.vfat mkdosfs mkfs.fat mkfs.msdos mkfs.vfat` |
-| **GNU Parted** | 1 | `partprobe` |
-| **acl** | 3 | `chacl getfacl setfacl` |
-| **attr** | 3 | `attr getfattr setfattr` |
-| **pciutils** | 1 | `lspci` |
-| **usbutils** | 1 | `lsusb` |
-| **GNU ncurses**<br>terminal descriptions | 10 | `captoinfo clear infocmp infotocap reset tabs tic toe tput tset` |
-| **kbd**<br>keyboard, fonts, and virtual consoles | 25 | `chvt deallocvt dumpkeys fgconsole getkeycodes kbd_mode kbdinfo kbdrate loadkeys loadunimap mapscrn openvt psfaddtable psfgettable psfstriptable psfxtable resizecons setfont setkeycodes setleds setvtrgb showconsolefont showkey unicode_start unicode_stop` |
-| **vlock**<br>console locking | 1 | `vlock` |
-| **fbset** | 1 | `fbset` |
-| **beep** | 1 | `beep` |
-| **xterm** | 1 | `resize` |
+| **GNU Binutils**<br>object files and archives | 12 | [`addr2line`](docs/commands/addr2line.md) [`ar`](docs/commands/ar.md) [`c++filt`](docs/commands/c++filt.md) [`elfedit`](docs/commands/elfedit.md) [`nm`](docs/commands/nm.md) [`objcopy`](docs/commands/objcopy.md) [`objdump`](docs/commands/objdump.md) [`ranlib`](docs/commands/ranlib.md) [`readelf`](docs/commands/readelf.md) [`size`](docs/commands/size.md) [`strings`](docs/commands/strings.md) [`strip`](docs/commands/strip.md) |
+| **e2fsprogs**<br>Making, tuning, checking, and repairing ext2, ext3, and ext4 | 22 | [`badblocks`](docs/commands/badblocks.md) [`chattr`](docs/commands/chattr.md) [`debugfs`](docs/commands/debugfs.md) [`dumpe2fs`](docs/commands/dumpe2fs.md) [`e2freefrag`](docs/commands/e2freefrag.md) [`e2fsck`](docs/commands/e2fsck.md) [`e2image`](docs/commands/e2image.md) [`e2label`](docs/commands/e2label.md) [`e2undo`](docs/commands/e2undo.md) [`filefrag`](docs/commands/filefrag.md) [`fsck.ext2`](docs/commands/fsck.ext2.md) [`fsck.ext3`](docs/commands/fsck.ext3.md) [`fsck.ext4`](docs/commands/fsck.ext4.md) [`logsave`](docs/commands/logsave.md) [`lsattr`](docs/commands/lsattr.md) [`mke2fs`](docs/commands/mke2fs.md) [`mkfs.ext2`](docs/commands/mkfs.ext2.md) [`mkfs.ext3`](docs/commands/mkfs.ext3.md) [`mkfs.ext4`](docs/commands/mkfs.ext4.md) [`mklost+found`](docs/commands/mklost+found.md) [`resize2fs`](docs/commands/resize2fs.md) [`tune2fs`](docs/commands/tune2fs.md) |
+| **dosfstools**<br>FAT file systems | 10 | [`dosfsck`](docs/commands/dosfsck.md) [`dosfslabel`](docs/commands/dosfslabel.md) [`fatlabel`](docs/commands/fatlabel.md) [`fsck.fat`](docs/commands/fsck.fat.md) [`fsck.msdos`](docs/commands/fsck.msdos.md) [`fsck.vfat`](docs/commands/fsck.vfat.md) [`mkdosfs`](docs/commands/mkdosfs.md) [`mkfs.fat`](docs/commands/mkfs.fat.md) [`mkfs.msdos`](docs/commands/mkfs.msdos.md) [`mkfs.vfat`](docs/commands/mkfs.vfat.md) |
+| **GNU Parted** | 1 | [`partprobe`](docs/commands/partprobe.md) |
+| **acl** | 3 | [`chacl`](docs/commands/chacl.md) [`getfacl`](docs/commands/getfacl.md) [`setfacl`](docs/commands/setfacl.md) |
+| **attr** | 3 | [`attr`](docs/commands/attr.md) [`getfattr`](docs/commands/getfattr.md) [`setfattr`](docs/commands/setfattr.md) |
+| **pciutils** | 1 | [`lspci`](docs/commands/lspci.md) |
+| **usbutils** | 1 | [`lsusb`](docs/commands/lsusb.md) |
+| **GNU ncurses**<br>terminal descriptions | 10 | [`captoinfo`](docs/commands/captoinfo.md) [`clear`](docs/commands/clear.md) [`infocmp`](docs/commands/infocmp.md) [`infotocap`](docs/commands/infotocap.md) [`reset`](docs/commands/reset.md) [`tabs`](docs/commands/tabs.md) [`tic`](docs/commands/tic.md) [`toe`](docs/commands/toe.md) [`tput`](docs/commands/tput.md) [`tset`](docs/commands/tset.md) |
+| **kbd**<br>keyboard, fonts, and virtual consoles | 25 | [`chvt`](docs/commands/chvt.md) [`deallocvt`](docs/commands/deallocvt.md) [`dumpkeys`](docs/commands/dumpkeys.md) [`fgconsole`](docs/commands/fgconsole.md) [`getkeycodes`](docs/commands/getkeycodes.md) [`kbd_mode`](docs/commands/kbd_mode.md) [`kbdinfo`](docs/commands/kbdinfo.md) [`kbdrate`](docs/commands/kbdrate.md) [`loadkeys`](docs/commands/loadkeys.md) [`loadunimap`](docs/commands/loadunimap.md) [`mapscrn`](docs/commands/mapscrn.md) [`openvt`](docs/commands/openvt.md) [`psfaddtable`](docs/commands/psfaddtable.md) [`psfgettable`](docs/commands/psfgettable.md) [`psfstriptable`](docs/commands/psfstriptable.md) [`psfxtable`](docs/commands/psfxtable.md) [`resizecons`](docs/commands/resizecons.md) [`setfont`](docs/commands/setfont.md) [`setkeycodes`](docs/commands/setkeycodes.md) [`setleds`](docs/commands/setleds.md) [`setvtrgb`](docs/commands/setvtrgb.md) [`showconsolefont`](docs/commands/showconsolefont.md) [`showkey`](docs/commands/showkey.md) [`unicode_start`](docs/commands/unicode_start.md) [`unicode_stop`](docs/commands/unicode_stop.md) |
+| **vlock**<br>console locking | 1 | [`vlock`](docs/commands/vlock.md) |
+| **fbset** | 1 | [`fbset`](docs/commands/fbset.md) |
+| **beep** | 1 | [`beep`](docs/commands/beep.md) |
+| **xterm** | 1 | [`resize`](docs/commands/resize.md) |
 
 ## A closer look
 
@@ -299,64 +299,64 @@ Wonderland is pre-release, and being on the list does not mean that every option
 ## What's missing
 
 This is the short list: the largest gaps of the commands that are furthest from their
-namesakes, or that people use most. Each command links to its manual page, and most of those
-pages have the rest, under LIMITS. A limit that the original has too is not here.
+namesakes, or that people use most. Each command links to its page, and most of those pages
+have the rest, under Limits. A limit that the original has too is not here.
 
 | Command | What it does not have |
 |---|---|
 | **Shells, editors, and documents** | |
-| [`bash`](userland/man/pages/man1/bash.1) | The `compat` options, and `enable -f`. |
-| [`vi`](userland/man/pages/man1/vi.1) | Folds, syntax colors, Vim scripts, plug-ins, `:help`, and some commands, such as `:tselect`. |
-| [`nano`](userland/man/pages/man1/nano.1) | Your own key bindings, colors for the bars, and linters. |
-| [`less`](userland/man/pages/man1/less.1) | The keys that open links. |
-| [`man`](userland/man/pages/man1/man.1), [`nroff`](userland/man/pages/man1/nroff.1) | Equations, pictures, and graphs. Output for a printer, or as HTML. |
-| [`iconv`](userland/man/pages/man1/iconv.1) | Some character sets, such as ISO-2022-CN, IBM930, and ARMSCII-8. |
-| [`file`](userland/man/pages/man1/file.1) | Some formats, such as Zoo archives, which are only `data`. |
-| [`awk`](userland/man/pages/man1/awk.1) | The debugger, tracing with `-I`, and network connections through `/inet`. |
-| [`column`](userland/man/pages/man1/column.1) | Trees, the properties of columns, wrapping and cutting, and `-m`. |
-| [`dos2unix`](userland/man/pages/man1/dos2unix.1), [`unix2dos`](userland/man/pages/man1/unix2dos.1) | UTF-16, except on standard input. Code pages, and the report of `-i`. |
+| [`bash`](docs/commands/bash.md) | The `compat` options, and `enable -f`. |
+| [`vi`](docs/commands/vi.md) | Folds, syntax colors, Vim scripts, plug-ins, `:help`, and some commands, such as `:tselect`. |
+| [`nano`](docs/commands/nano.md) | Your own key bindings, colors for the bars, and linters. |
+| [`less`](docs/commands/less.md) | The keys that open links. |
+| [`man`](docs/commands/man.md), [`nroff`](docs/commands/nroff.md) | Equations, pictures, and graphs. Output for a printer, or as HTML. |
+| [`iconv`](docs/commands/iconv.md) | Some character sets, such as ISO-2022-CN, IBM930, and ARMSCII-8. |
+| [`file`](docs/commands/file.md) | Some formats, such as Zoo archives, which are only `data`. |
+| [`awk`](docs/commands/awk.md) | The debugger, tracing with `-I`, and network connections through `/inet`. |
+| [`column`](docs/commands/column.md) | Trees, the properties of columns, wrapping and cutting, and `-m`. |
+| [`dos2unix`](docs/commands/dos2unix.md), [`unix2dos`](docs/commands/unix2dos.md) | UTF-16, except on standard input. Code pages, and the report of `-i`. |
 | **Network** | |
-| [`curl`](userland/man/pages/man1/curl.1) | SSH keys with a password in OpenSSH's own format, unless the agent has them. Kerberos tickets that are not in a file. |
-| [`sshd`](userland/man/pages/man8/sshd.8) | Logins with passwords or security keys, root logins, and X11 forwarding. It warns about a setting that it cannot carry out, or refuses to start with it. |
-| [`sendmail`](userland/man/pages/man8/sendmail.8) | Receiving mail over the network, and delivery to other domains without a relay. The relay gets no encryption and no password. |
-| [`ip`](userland/man/pages/man8/ip.8) | IPsec, MACsec, MPTCP, and L2TP. Tunnels other than GENEVE and VXLAN. |
-| [`ntpd`](userland/man/pages/man8/ntpd.8) | Serving time to others, answers to `ntpq`, and authentication. It only sets this system's clock. |
-| [`socat`](userland/man/pages/man1/socat.1) | TLS, SCTP, raw IP, and network interfaces. |
-| [`ftp`](userland/man/pages/man1/ftp.1) | Line editing, history, and completion at the prompt. |
-| [`traceroute`](userland/man/pages/man1/traceroute.1) | The names of the hops, and options for the first hop, the port, and the type of service. |
+| [`curl`](docs/commands/curl.md) | SSH keys with a password in OpenSSH's own format, unless the agent has them. Kerberos tickets that are not in a file. |
+| [`sshd`](docs/commands/sshd.md) | Logins with passwords or security keys, root logins, and X11 forwarding. It warns about a setting that it cannot carry out, or refuses to start with it. |
+| [`sendmail`](docs/commands/sendmail.md) | Receiving mail over the network, and delivery to other domains without a relay. The relay gets no encryption and no password. |
+| [`ip`](docs/commands/ip.md) | IPsec, MACsec, MPTCP, and L2TP. Tunnels other than GENEVE and VXLAN. |
+| [`ntpd`](docs/commands/ntpd.md) | Serving time to others, answers to `ntpq`, and authentication. It only sets this system's clock. |
+| [`socat`](docs/commands/socat.md) | TLS, SCTP, raw IP, and network interfaces. |
+| [`ftp`](docs/commands/ftp.md) | Line editing, history, and completion at the prompt. |
+| [`traceroute`](docs/commands/traceroute.md) | The names of the hops, and options for the first hop, the port, and the type of service. |
 | **Accounts** | |
-| [`sudo`](userland/man/pages/man8/sudo.8), [`su`](userland/man/pages/man1/su.1), [`login`](userland/man/pages/man1/login.1), [`passwd`](userland/man/pages/man1/passwd.1) | PAM. New passwords get a SHA-512 hash. The yescrypt hashes that Debian makes are checked only on Linux, with the system's libcrypt, and not in a [static build](#a-static-linux-binary). |
-| [`adduser`](userland/man/pages/man8/adduser.8), [`deluser`](userland/man/pages/man8/deluser.8) | The settings in `/etc/adduser.conf` and `/etc/deluser.conf`, and the backups of `deluser`. |
-| [`last`](userland/man/pages/man1/last.1), [`lslogins`](userland/man/pages/man1/lslogins.1) | The newer login databases of Debian 13, `wtmpdb` and `lastlog2`. |
-| [`getent`](userland/man/pages/man1/getent.1) | The rules of `/etc/nsswitch.conf`, so accounts on a directory server are not found. The databases `aliases` and `netgroup`. |
+| [`sudo`](docs/commands/sudo.md), [`su`](docs/commands/su.md), [`login`](docs/commands/login.md), [`passwd`](docs/commands/passwd.md) | PAM. New passwords get a SHA-512 hash. The yescrypt hashes that Debian makes are checked only on Linux, with the system's libcrypt, and not in a [static build](#a-static-linux-binary). |
+| [`adduser`](docs/commands/adduser.md), [`deluser`](docs/commands/deluser.md) | The settings in `/etc/adduser.conf` and `/etc/deluser.conf`, and the backups of `deluser`. |
+| [`last`](docs/commands/last.md), [`lslogins`](docs/commands/lslogins.md) | The newer login databases of Debian 13, `wtmpdb` and `lastlog2`. |
+| [`getent`](docs/commands/getent.md) | The rules of `/etc/nsswitch.conf`, so accounts on a directory server are not found. The databases `aliases` and `netgroup`. |
 | **Disks and file systems** | |
-| [`e2fsck`](userland/man/pages/man1/e2fsck.1), [`debugfs`](userland/man/pages/man8/debugfs.8), [`resize2fs`](userland/man/pages/man8/resize2fs.8) | Volumes with encryption, quotas, case-insensitive names, and some other features, though `mke2fs` makes most of them. `e2fsck` refuses these, `debugfs` only reads them, and `resize2fs` can only make a mounted one larger. `e2fsck` takes away a damaged index of a directory, and does not rebuild it. |
-| [`tune2fs`](userland/man/pages/man8/tune2fs.8) | Adding or removing features and journals, and changing a mounted disk. |
-| [`fdisk`](userland/man/pages/man1/fdisk.1), [`sfdisk`](userland/man/pages/man1/sfdisk.1), [`cfdisk`](userland/man/pages/man8/cfdisk.8) | Disks with sectors of other sizes than 512 bytes, and SGI and Sun labels. `sfdisk` does not move a partition's data with it. |
+| [`e2fsck`](docs/commands/e2fsck.md), [`debugfs`](docs/commands/debugfs.md), [`resize2fs`](docs/commands/resize2fs.md) | Volumes with encryption, quotas, case-insensitive names, and some other features, though `mke2fs` makes most of them. `e2fsck` refuses these, `debugfs` only reads them, and `resize2fs` can only make a mounted one larger. `e2fsck` takes away a damaged index of a directory, and does not rebuild it. |
+| [`tune2fs`](docs/commands/tune2fs.md) | Adding or removing features and journals, and changing a mounted disk. |
+| [`fdisk`](docs/commands/fdisk.md), [`sfdisk`](docs/commands/sfdisk.md), [`cfdisk`](docs/commands/cfdisk.md) | Disks with sectors of other sizes than 512 bytes, and SGI and Sun labels. `sfdisk` does not move a partition's data with it. |
 | **Programs and the system** | |
-| [`objdump`](userland/man/pages/man1/objdump.1) | Disassembly for processors other than AArch64, and most SVE and SME instructions. |
-| [`ldd`](userland/man/pages/man1/ldd.1) | The loader's cache, so a library that only the cache names is not found. |
-| [`top`](userland/man/pages/man1/top.1) | The display by memory node. |
-| [`sadc`](userland/man/pages/man8/sadc.8) | The file format of sysstat. It writes its own, which only Wonderland's `sar` and `sadf` can read. |
-| [`lspci`](userland/man/pages/man8/lspci.8) | Decoded registers and capabilities: `-vv` and `-vvv` print what `-v` does. |
-| [`tic`](userland/man/pages/man1/tic.1), [`captoinfo`](userland/man/pages/man1/captoinfo.1), [`infotocap`](userland/man/pages/man1/infotocap.1) | The options `-a`, `-f`, `-g`, `-G`, `-R`, `-t`, `-v`, and `-W`. |
-| [`watchdog`](userland/man/pages/man8/watchdog.8) | Every health check, such as load, memory, and `ping`. It only feeds the device. |
-| [`runcon`](userland/man/pages/man1/runcon.1) | Running a command in another SELinux context, which is its purpose. |
-| [`fbset`](userland/man/pages/man1/fbset.1) | Changing the screen's mode or timings, except on Breenix, where it selects whole modes. |
-| [`beep`](userland/man/pages/man1/beep.1) | The speaker. It rings the terminal's bell, whatever pitch you ask for. |
+| [`objdump`](docs/commands/objdump.md) | Disassembly for processors other than AArch64, and most SVE and SME instructions. |
+| [`ldd`](docs/commands/ldd.md) | The loader's cache, so a library that only the cache names is not found. |
+| [`top`](docs/commands/top.md) | The display by memory node. |
+| [`sadc`](docs/commands/sadc.md) | The file format of sysstat. It writes its own, which only Wonderland's `sar` and `sadf` can read. |
+| [`lspci`](docs/commands/lspci.md) | Decoded registers and capabilities: `-vv` and `-vvv` print what `-v` does. |
+| [`tic`](docs/commands/tic.md), [`captoinfo`](docs/commands/captoinfo.md), [`infotocap`](docs/commands/infotocap.md) | The options `-a`, `-f`, `-g`, `-G`, `-R`, `-t`, `-v`, and `-W`. |
+| [`watchdog`](docs/commands/watchdog.md) | Every health check, such as load, memory, and `ping`. It only feeds the device. |
+| [`runcon`](docs/commands/runcon.md) | Running a command in another SELinux context, which is its purpose. |
+| [`fbset`](docs/commands/fbset.md) | Changing the screen's mode or timings, except on Breenix, where it selects whole modes. |
+| [`beep`](docs/commands/beep.md) | The speaker. It rings the terminal's bell, whatever pitch you ask for. |
 
 ### Where a command works
 
 | Command | Linux | macOS | FreeBSD | Breenix |
 |---|---|---|---|---|
-| [`ps`](userland/man/pages/man1/ps.1), [`top`](userland/man/pages/man1/top.1) | yes | with fewer fields | with fewer fields | yes |
-| [`free`](userland/man/pages/man1/free.1), [`ss`](userland/man/pages/man8/ss.8), [`vmstat`](userland/man/pages/man1/vmstat.1) | yes | no | yes | yes |
-| [`ip`](userland/man/pages/man8/ip.8), [`ifconfig`](userland/man/pages/man8/ifconfig.8), [`route`](userland/man/pages/man8/route.8), [`arp`](userland/man/pages/man8/arp.8) | yes | no | no | yes |
-| [`sudo`](userland/man/pages/man8/sudo.8), [`su`](userland/man/pages/man1/su.1), [`login`](userland/man/pages/man1/login.1) | yes | no | cannot check the system's passwords | yes |
-| [`passwd`](userland/man/pages/man1/passwd.1), [`useradd`](userland/man/pages/man8/useradd.8) | yes | only other trees (`-R`) | only other trees (`-R`) | yes |
-| [`sshd`](userland/man/pages/man8/sshd.8) | yes | only checks its settings | only checks its settings | yes |
-| [`shutdown`](userland/man/pages/man8/shutdown.8), [`reboot`](userland/man/pages/man8/reboot.8), [`halt`](userland/man/pages/man8/halt.8), [`poweroff`](userland/man/pages/man8/poweroff.8), [`telinit`](userland/man/pages/man8/telinit.8), [`ftpd`](userland/man/pages/man8/ftpd.8) | no | no | no | yes |
-| [`loadkeys`](userland/man/pages/man1/loadkeys.1), [`dumpkeys`](userland/man/pages/man1/dumpkeys.1), [`setfont`](userland/man/pages/man8/setfont.8), [`setkeycodes`](userland/man/pages/man8/setkeycodes.8), [`lsusb`](userland/man/pages/man8/lsusb.8) | no | no | no | yes |
+| [`ps`](docs/commands/ps.md), [`top`](docs/commands/top.md) | yes | with fewer fields | with fewer fields | yes |
+| [`free`](docs/commands/free.md), [`ss`](docs/commands/ss.md), [`vmstat`](docs/commands/vmstat.md) | yes | no | yes | yes |
+| [`ip`](docs/commands/ip.md), [`ifconfig`](docs/commands/ifconfig.md), [`route`](docs/commands/route.md), [`arp`](docs/commands/arp.md) | yes | no | no | yes |
+| [`sudo`](docs/commands/sudo.md), [`su`](docs/commands/su.md), [`login`](docs/commands/login.md) | yes | no | cannot check the system's passwords | yes |
+| [`passwd`](docs/commands/passwd.md), [`useradd`](docs/commands/useradd.md) | yes | only other trees (`-R`) | only other trees (`-R`) | yes |
+| [`sshd`](docs/commands/sshd.md) | yes | only checks its settings | only checks its settings | yes |
+| [`shutdown`](docs/commands/shutdown.md), [`reboot`](docs/commands/reboot.md), [`halt`](docs/commands/halt.md), [`poweroff`](docs/commands/poweroff.md), [`telinit`](docs/commands/telinit.md), [`ftpd`](docs/commands/ftpd.md) | no | no | no | yes |
+| [`loadkeys`](docs/commands/loadkeys.md), [`dumpkeys`](docs/commands/dumpkeys.md), [`setfont`](docs/commands/setfont.md), [`setkeycodes`](docs/commands/setkeycodes.md), [`lsusb`](docs/commands/lsusb.md) | no | no | no | yes |
 
 Where the table says no, a command cannot do its main job. FreeBSD keeps its
 accounts and passwords in `master.passwd`, which none of these commands reads or changes.
@@ -418,7 +418,7 @@ sudo install -m 644 userland/data/collation/orders /usr/local/share/wonderland/o
 
 To use it without installing it, set `WONDERLAND_ORDERS` to its path. On Breenix it is
 `/usr/share/wonderland/orders`. Linux uses the tables of its own locales. The page
-[`sort(1)`](userland/man/pages/man1/sort.1) says how the two orders differ.
+[`sort(1)`](docs/commands/sort.md) says how the two orders differ.
 
 On macOS, `ar`, `nm`, `objcopy`, `objdump`, `ranlib`, `readelf`, `size`, and `strip` get no
 link either, unless you add `--object-tools`. They handle ELF files. Apple's linker rejects
@@ -455,7 +455,7 @@ CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld \
 A static binary cannot load the system's libcrypt. So `su`, `sudo`, `login`, `passwd`, and
 the other commands that ask for a password check most hashes of `crypt(5)` in it, and refuse
 the yescrypt ones that Debian makes. The build above, for a system with the GNU C library,
-checks those too. [`passwd(5)`](userland/man/pages/man5/passwd.5) has the details.
+checks those too. [`passwd(5)`](docs/commands/passwd.5.md) has the details.
 
 ## Run the tests
 
@@ -515,6 +515,8 @@ The Rust tests of a command or a crate run with
 - `libs/libvt/`: the terminal emulator library that breplay uses to play back
   terminal output.
 - `tools/`: bcapture and breplay.
+- `docs/commands/`: a page for each command, which `scripts/command-pages.py` makes from its
+  manual page.
 - `docs/portable/`: notes and records for the hosts and for releases.
 - `libs/libbreenix/`: a placeholder (see [Breenix](#breenix)).
 

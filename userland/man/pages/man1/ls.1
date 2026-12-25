@@ -124,6 +124,7 @@ digits.
 says where the files of a locale are. If they are not installed, numbers are
 those of the C locale.
 .SH LIMITS
+Outside Linux, sorting in the order of a language needs a file of its own.
 .BR sort (1)
 says where the order of a language comes from on each system. Without its file, the
 bytes decide in every locale.
@@ -140,8 +141,19 @@ The offsets of \-D are those of the names in what is written, also with \-\-colo
 and \-\-hyperlink. Those of the GNU program leave the bytes of colors and links
 out. \-D with \-\-zero is an error.
 .SH EXAMPLE
+Show everything about each file, hidden ones too, with sizes that are easy to read, and directories first.
 .EX
-ls -lhA --group-directories-first
+ls \-lhA \-\-group\-directories\-first
+.EE
+.PP
+Show the files that changed last at the end.
+.EX
+ls \-ltr
+.EE
+.PP
+Show the largest files first, with one name in each line.
+.EX
+ls \-1S
 .EE
 .SH SEE ALSO
 dir(1), vdir(1), stat(1), dircolors(1)

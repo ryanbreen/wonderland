@@ -39,6 +39,7 @@ With \-\-get, print a header line; otherwise report each size set.
 Breenix allows at most 1 MiB without privilege, and refuses to shrink a
 buffer below the bytes it holds.
 .SH EXAMPLE
+Give the pipe between two commands a buffer of 1 MiB.
 .EX
 producer | pipesz \-s 1M \-\- consumer
 .EE

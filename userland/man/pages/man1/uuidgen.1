@@ -36,3 +36,13 @@ Read NAME as pairs of hexadecimal digits.
 Generate N identifiers.
 .SH STANDARDS
 RFC 9562.
+.SH EXAMPLES
+Print a random identifier.
+.EX
+uuidgen
+.EE
+.PP
+Print the one that always belongs to a name.
+.EX
+uuidgen \-s \-n @dns \-N example.com
+.EE

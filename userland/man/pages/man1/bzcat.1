@@ -65,9 +65,14 @@ Use \-\- before a file name that begins with a dash.
 .SH EXIT STATUS
 Exit 0 on success, 1 for an option or file error, and 2 for invalid
 compressed data. The randomized blocks of old versions of bzip2 are read too.
-.SH EXAMPLE
+.SH EXAMPLES
+Join the text of two compressed files.
 .EX
 bzcat first.bz2 second.bz2 > joined
+.EE
+.PP
+Check a file without writing anything.
+.EX
 bzcat -t input.bz2
 .EE
 .SH SEE ALSO

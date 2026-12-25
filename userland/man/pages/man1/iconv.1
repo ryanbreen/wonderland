@@ -165,6 +165,7 @@ HP\-GREEK8, HP\-TURKISH8, MAC\-SAMI, WIN\-SAMI\-2, and EBCDIC\-IS\-FRISS.
 Zero indicates success. Failure includes an incomplete character at end
 of input and a conversion that discarded data.
 .SH EXAMPLE
+Turn a file from Windows into UTF-8.
 .EX
 iconv \-f WINDOWS\-1252 \-t UTF\-8 \-o notes.utf8 notes.txt
 .EE

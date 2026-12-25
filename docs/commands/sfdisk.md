@@ -1,0 +1,184 @@
+<!-- Written by `python3 scripts/command-pages.py` from userland/man/pages/man1/sfdisk.1. Do not edit it by hand. -->
+
+# sfdisk
+
+Change partition tables from scripts.
+
+Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [88 test cases](../../userland/sfdisk/suite).
+
+> [!NOTE]
+> **What's missing:** Disks with sectors of other sizes than 512 bytes, and SGI and Sun labels. `sfdisk` does not move a partition's data with it. [Limits](#limits) has more.
+
+## Usage
+
+```
+sfdisk [OPTIONS] DISK
+sfdisk COMMAND DISK [PARTITION [VALUE]]
+```
+
+Read a partition script from standard input and write the table that it describes to DISK, a block device or an image file.
+
+Use label: dos or label: gpt before the partition lines. Each line gives a start, a size, a type, and an optional \* for a bootable partition, separated by commas or blanks, or names them, as in `size=1G`, `type=L`, `name="data"`, and `uuid=UUID`. A value with a comma or a blank in it goes in quotes. An omitted start or size takes the first free area, or the largest one on a GPT disk. With a size and no start, a DOS partition takes the first free area that holds it.
+
+A size is a number of sectors, which is used as given, or it ends in K, M, G, T, P, or E, or in KB, MB, and so on for units of 1000. It may have a fraction, as in 1.5G. A size with a unit is rounded to a multiple of 1 MiB where that leaves something. A size of + takes all that is free. A number is hexadecimal after 0x, binary after 0b, and octal after 0, so 010M is 8 MiB, and 08 is refused.
+
+In a script with label: dos, a partition whose start lies in the extended one is a logical one, and so is each one without a start when the primary ones are used up, or when its name has a number from 5 on.
+
+With `--partno`, a start or a size after + or `-` counts from the one that the partition has: a size of +2M makes it 2 MiB larger, and a start of `-1M` moves it 1 MiB down. A partition that would then overlap another one, leave the disk, or have no sectors stays as it was. For a new partition the sign says nothing, as in the reference.
+
+A type is a code, a GPT type UUID, a name that `--list-types` shows, of which only the letters and digits count and not their case, or one of these letters: L for Linux, S for swap, U for an EFI system partition, H for home (GPT only), X for a Linux extended partition, E for an extended partition (DOS only), R for Linux RAID, and V for LVM.
+
+The output of `--dump` is a script. In a name, \\x and two hexadecimal digits stand for a byte. A list and a dump show each control character in this way, so that the name of a partition cannot change the terminal. So do `--part-label` and the messages, where the reference prints it as it is.
+
+These words, each on a line of its own, are commands:
+
+- **`print`**\
+  Show the partitions
+
+- **`write`**\
+  Write the table and end
+
+- **`quit`**\
+  End as the end of the input does. When standard input is a terminal, sfdisk shows the table and asks whether to write it. Otherwise nobody can answer, and the table is written, as the reference does: use abort to give up
+
+- **`abort`**\
+  End with status 1, and leave the disk as it was
+
+- **`help`**\
+  Show a short guide
+
+Once every partition of the table is in use, sfdisk writes it and reads no further, as the reference does. An abort after the line that fills the table comes too late: to try a script, use `--no-act`.
+
+A script without a partition line and without label: makes no new table. The one on the disk stays, and a disk without one is left alone with status 1.
+
+Before a disk is changed, sfdisk checks that nobody is using it or its partitions, and refuses otherwise. Afterward it has the kernel read the new table.
+
+A disk may hold a file system or something else of its own beside its table, and so may the place of a new partition. sfdisk names what it finds, and `--wipe` and `--wipe-partitions` say what becomes of it.
+
+## Options
+
+- **`-a`**, **`--append`**\
+  Keep the partitions that are there and add those of the script. The table keeps its label and its identifier, whatever `--label` and the script's headers say. A disk without a table is refused
+
+- **`-b`**, **`--backup`**\
+  Before a change, copy the sectors of the table to files, which only their owner can read. Each part of the table, such as the DOS table, the boot record of a logical partition, also of one that is gone, or a header of a GPT, gets a file `~/sfdisk-DISK-OFFSET.bak`, and one that is there already is replaced. OFFSET is where the part starts, in bytes, as in 0x00000200. This puts it back: `dd if=FILE of=DISK bs=1 seek=$((OFFSET)) conv=notrunc`. If a file can't be written, the disk stays as it was. On a disk that has grown, the second copy of a GPT is taken from where it is, where the reference copies the new end of the disk. What `--wipe` removes is not copied
+
+- **`-O`**, **`--backup-file PATH`**\
+  The same, with files PATH-DISK-OFFSET.bak
+
+- **`--bytes`**\
+  Show sizes in bytes with `--list` and `--list-free`
+
+- **`-f`**, **`--force`**\
+  Write to a disk that is in use
+
+- **`-N`**, **`--partno N`**\
+  Change this partition alone, keeping the fields that the script omits. A size of + extends it to the next partition or to the end of the disk. A start or a size with a sign changes the old one by so much: ", +1G" makes the partition 1 GiB larger, and `"-1M,"` moves its start back by 1 MiB. The data in the partition is not moved. `-N` wins over `--append`, and a disk without a table is refused
+
+- **`-n`**, **`--no-act`**\
+  Do everything except write
+
+- **`--no-reread`**\
+  Do not check whether the disk is in use
+
+- **`--no-tell-kernel`**\
+  Do not have the kernel read the new table
+
+- **`-o`**, **`--output LIST`**\
+  Show these columns with `--list`, separated by commas; +LIST adds to the usual ones. [fdisk(1)](fdisk.md) names them
+
+- **`-q`**, **`--quiet`**\
+  Omit progress messages, and with `--list` and `--list-free` the lines on the disk
+
+- **`-w`**, **`--wipe always|never|auto`**\
+  Erase the signatures of file systems, RAID members, and swap areas that the disk itself holds. auto, the default, does so for a user at a terminal. What lies in one of the disk's partitions is not the disk's own and stays, such as the superblock of a RAID member in the last partition, which the reference takes for one of the disk and erases. A script for a new table gives up the old partitions, and so removes that as well. Except with never, a new DOS table also removes the headers of an old GPT. With always, a new table clears the boot code in the first sector, which is kept otherwise
+
+- **`-W`**, **`--wipe-partitions always|never|auto`**\
+  Erase the signatures in a partition that the script makes. auto, the default, asks a user at a terminal, and otherwise leaves them. A partition that `--partno` changes keeps what it holds, and an old partition table inside a new partition is not named and stays, as in the reference
+
+- **`-X`**, **`--label TYPE`**\
+  Create a dos or gpt table when the script names none
+
+- **`-h`**, **`--help`**\
+  Show this guide
+
+- **`-v`**, **`--version`**\
+  Show the version
+
+## Commands
+
+- **`-A`**, **`--activate DISK [N...]`**\
+  List the bootable partitions, or make these the bootable ones. A `-` clears all
+
+- **`--delete DISK [N...]`**\
+  Delete these partitions, or all. Every N is a number that the disk has now, in any order. The reference counts again after each logical partition, so that 5 6 deletes 5 and 7. One that is not there, or given twice, is an error, and nothing is written
+
+- **`-d`**, **`--dump DISK`**\
+  Print a reusable script
+
+- **`-F`**, **`--list-free DISK...`**\
+  Show the unpartitioned areas
+
+- **`-g`**, **`--show-geometry DISK...`**\
+  Show cylinders, heads, and sectors
+
+- **`-J`**, **`--json DISK`**\
+  Describe the table in JSON
+
+- **`-l`**, **`--list [DISK...]`**\
+  Display partitions, of every disk by default
+
+- **`-s`**, **`--show-size [DISK...]`**\
+  Show sizes in units of 1024 bytes
+
+- **`-T`**, **`--list-types`**\
+  List the partition types, of GPT with `-X` gpt
+
+- **`-V`**, **`--verify DISK...`**\
+  Check the table
+
+- **`--disk-id DISK [ID]`**\
+  Print or change the disk identifier
+
+- **`--part-attrs DISK N [LIST]`**\
+  Print or change the attributes of a GPT partition
+
+- **`--part-label DISK N [NAME]`**\
+  Print or change the name of a GPT partition
+
+- **`--part-type DISK N [TYPE]`**\
+  Print or change a partition type
+
+- **`--part-uuid DISK N [UUID]`**\
+  Print or change the UUID of a GPT partition
+
+- **`-r`**, **`--reorder DISK`**\
+  Number the partitions in the order of their starts. The boot records of logical partitions that change their places in the chain go to other sectors before their partitions, if there are any, so that no moment of the write leaves one of them out
+
+- **`--relocate gpt-bak-std DISK`**\
+  Write the second copy of a GPT at the end of the disk, as after the disk has grown
+
+- **`--backup-pt-sectors DISK`**\
+  Copy the sectors of the table to files, and change nothing. `--backup` says how
+
+## Limits
+
+Disks must have sectors of 512 bytes. A DOS table has four primary partitions, of which one may be extended, with at most 60 logical ones in it. A logical partition needs one free sector before it for its boot record; the reference refuses some starts that are closer than 1 MiB to another partition. A second extended partition is refused, and so is a change that moves the extended partition, takes its type away, or leaves a logical one outside: the reference does all of this, and loses the logical partitions. When a boot record is damaged, the table can only be shown, dumped, and replaced by a new one.
+
+A GPT has 128 entries. When one of its copies is damaged, the other one is used, and the next change writes both. When its protective DOS table is damaged so that it looks like another one, the disk is shown as a DOS disk with a warning. Such a table can't be changed, not even with `--delete`; the reference changes it. A script for a new table still replaces it.
+
+A partition with data in its first sector does not become an extended one, whose boot record goes there. Delete it first.
+
+`--list-free` counts the boot record of a logical partition as used, where the reference counts it, and one more sector, as free. `--verify` also reports a primary partition that overlaps an extended one without logical partitions, which the reference passes.
+
+Scripts are limited to 64 KiB. GPT names use up to 36 units of UTF-16. A size of 0 and a type that is not known are refused before anything is written, where the reference makes a partition of one sector, or of type 0. `--activate` does not edit the protective DOS table of a GPT disk, and the GPT commands refuse a DOS table.
+
+The reference also takes a partition number after DISK, and changes the partition one above it. That is refused here: use `--partno`.
+
+These options are not supported: `--color`, `--discard-free`, `--label-nested`, `--lock`, `--move-data`, `--sector-size`, and `--relocate` with gpt-bak-mini. `--list` and `--show-size` without a DISK leave out RAM disks.
+
+## Related
+
+[fdisk(1)](fdisk.md), [lsblk(1)](lsblk.md), [partx(8)](partx.md)
+
+[Manual page](../../userland/man/pages/man1/sfdisk.1) · [All commands](README.md)
