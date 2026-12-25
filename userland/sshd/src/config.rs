@@ -9,7 +9,7 @@ use crate::{
 use std::{
     ffi::OsString,
     fs, io,
-    net::{Ipv4Addr, SocketAddrV4},
+    net::{Ipv4Addr, Ipv6Addr, SocketAddr},
     os::unix::ffi::{OsStrExt, OsStringExt},
     path::PathBuf,
     sync::atomic::Ordering,
@@ -18,7 +18,7 @@ use std::{
 pub const DEFAULT_CONFIG: &str = "/etc/ssh/sshd_config";
 
 const USAGE: &[u8] = b"\
-usage: sshd [-4DeGqTtV] [-C connection_spec] [-f config_file]
+usage: sshd [-46DeGqTtV] [-C connection_spec] [-f config_file]
             [-g login_grace_time] [-h host_key_file] [-o option] [-p port]";
 
 /// OpenSSH's sshd(8) options that this server does not implement.
@@ -66,7 +66,7 @@ impl Startups {
     /// Whether to turn a connection away when `waiting` others have not logged
     /// in. Between the start and the full number, more and more of them are,
     /// by `chance`, a random number below 100.
-    #[cfg(any(target_os = "breenix", test))]
+    #[cfg(any(target_os = "linux", target_os = "breenix", test))]
     pub fn refuse(self, waiting: usize, chance: u32) -> bool {
         let waiting = u32::try_from(waiting).unwrap_or(u32::MAX);
         if waiting < self.start {
@@ -132,7 +132,7 @@ pub struct Settings {
     /// -p ports, which replace the Port lines.
     command_ports: Vec<u16>,
     /// -o lines, which count before those of the file, and the lines that -g
-    /// and -4 stand for before them.
+    /// and -4 or -6 stand for before them.
     options: Vec<Vec<u8>>,
     /// -C: the connection to print the configuration for.
     pub connection: Option<Connection>,
@@ -156,22 +156,39 @@ impl Settings {
     }
 
     /// Where to listen: at each address, on its own port or on every port.
-    pub fn listen(&self) -> Vec<SocketAddrV4> {
+    pub fn listen(&self) -> Vec<SocketAddr> {
         let ports = self.ports();
-        let mut addresses = self.config.addresses();
-        if addresses.is_empty() {
-            addresses.push((Ipv4Addr::UNSPECIFIED, None));
-        }
+        let addresses = self.config.addresses();
         let mut found = Vec::new();
-        for (address, own) in addresses {
-            let ports = own.as_ref().map_or(&ports[..], std::slice::from_ref);
-            found.extend(ports.iter().map(|port| SocketAddrV4::new(address, *port)));
+        for address in &addresses {
+            let own = [address.port()];
+            for port in if own == [0] { &ports[..] } else { &own } {
+                let mut address = *address;
+                address.set_port(*port);
+                found.push(address);
+            }
+        }
+        if addresses.is_empty() {
+            let family = self.config.family();
+            for port in ports {
+                if family != Some(false) {
+                    found.push((Ipv6Addr::UNSPECIFIED, port).into());
+                }
+                if family != Some(true) {
+                    found.push((Ipv4Addr::UNSPECIFIED, port).into());
+                }
+            }
         }
         found
     }
+    /// Whether nothing says where to listen, and a system need not have every address.
+    #[cfg(any(target_os = "linux", target_os = "breenix"))]
+    pub fn listens_anywhere(&self) -> bool {
+        self.config.family().is_none() && self.config.addresses().is_empty()
+    }
 
     /// The host key files, of -h or else of the HostKey lines. None when
-    /// nothing names one, for the default key.
+    /// nothing names one, for the default keys.
     pub fn key_files(&self) -> Option<Vec<PathBuf>> {
         if !self.command_keys.is_empty() {
             return Some(self.command_keys.clone());
@@ -190,10 +207,8 @@ pub enum Request {
     Serve(Box<Settings>),
     Help,
     Version,
-    Sftp {
-        target_first: bool,
-    },
-    #[cfg(target_os = "breenix")]
+    Sftp,
+    #[cfg(any(target_os = "linux", target_os = "breenix"))]
     ConfinedSftp(Vec<Vec<u8>>),
 }
 
@@ -240,15 +255,8 @@ pub fn command_line(args: impl Iterator<Item = OsString>) -> Result<Request, Exi
     match args.first().map(Vec::as_slice) {
         Some(b"--help") if args.len() == 1 => return Ok(Request::Help),
         Some(b"--version") if args.len() == 1 => return Ok(Request::Version),
-        Some(b"--sftp-server") if args.len() == 1 => {
-            return Ok(Request::Sftp {
-                target_first: false,
-            })
-        }
-        Some(b"--sftp-server-openssh") if args.len() == 1 => {
-            return Ok(Request::Sftp { target_first: true })
-        }
-        #[cfg(target_os = "breenix")]
+        Some(b"--sftp-server") if args.len() == 1 => return Ok(Request::Sftp),
+        #[cfg(any(target_os = "linux", target_os = "breenix"))]
         Some(b"--confined-sftp-server") => return Ok(Request::ConfinedSftp(args)),
         _ => {}
     }
@@ -265,7 +273,7 @@ pub fn command_line(args: impl Iterator<Item = OsString>) -> Result<Request, Exi
         lease: None,
     };
     let mut grace = None;
-    let mut four = None;
+    let mut family = None;
     let mut shows = false;
     let mut words = args.into_iter();
     while let Some(word) = words.next() {
@@ -322,11 +330,8 @@ pub fn command_line(args: impl Iterator<Item = OsString>) -> Result<Request, Exi
             let flag = word[index];
             index += 1;
             match flag {
-                b'4' => four = Some("AddressFamily inet".into()),
-                b'6' => {
-                    let line = b"sshd: -6: this server listens on IPv4 addresses only";
-                    return Err(report(&[line], 1));
-                }
+                b'4' => family = Some("AddressFamily inet".into()),
+                b'6' => family = Some("AddressFamily inet6".into()),
                 b'D' => settings.foreground = true,
                 b'e' => {}
                 b'q' => crate::QUIET.store(true, Ordering::Relaxed),
@@ -380,7 +385,7 @@ pub fn command_line(args: impl Iterator<Item = OsString>) -> Result<Request, Exi
         let line = b"Config test connection parameter (-C) provided without test mode (-T)";
         return Err(log(&[line], 255));
     }
-    let first = [grace, four].into_iter().flatten();
+    let first = [grace, family].into_iter().flatten();
     settings.options.splice(..0, first.map(String::into_bytes));
     Ok(Request::Serve(Box::new(settings)))
 }
@@ -465,7 +470,7 @@ fn read_all(settings: &mut Settings) -> Result<(), u8> {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
 
     fn parsed(args: &[&str]) -> Box<Settings> {
@@ -479,13 +484,13 @@ mod tests {
         }
         settings
     }
-    fn settings(args: &[&str], text: &str) -> Box<Settings> {
+    pub fn settings(args: &[&str], text: &str) -> Box<Settings> {
         let mut settings = parsed(args);
         let done = settings.config.file(b"c", text.as_bytes());
         done.and_then(|()| settings.config.finish()).unwrap();
         settings
     }
-    fn at(addresses: &[&str]) -> Vec<SocketAddrV4> {
+    fn at(addresses: &[&str]) -> Vec<SocketAddr> {
         addresses.iter().map(|a| a.parse().unwrap()).collect()
     }
 
@@ -502,9 +507,12 @@ mod tests {
             settings(&[], &text).listen(),
             at(&["127.0.0.1:2201", "127.0.0.1:2202", "127.0.0.2:99"])
         );
-        let both = settings(&["-oPort=7"], ports).listen();
+        let both = settings(&["-4oPort=7"], ports).listen();
         assert_eq!(both, at(&["0.0.0.0:7", "0.0.0.0:2201", "0.0.0.0:2202"]));
-        assert_eq!(settings(&[], "").listen(), at(&["0.0.0.0:22"]));
+        assert_eq!(settings(&[], "").listen(), at(&["[::]:22", "0.0.0.0:22"]));
+        assert_eq!(settings(&["-6"], "").listen(), at(&["[::]:22"]));
+        let six = "ListenAddress [::1]:99\nListenAddress ::1\n";
+        assert_eq!(settings(&[], six).listen(), at(&["[::1]:99", "[::1]:22"]));
     }
 
     // The original shows the same with -T.
@@ -534,23 +542,43 @@ mod tests {
     #[test]
     fn a_line_stops_the_start_only_when_it_counts() {
         for (args, text, line) in [
-            (&["-oMaxSessions=1"][..], "MaxSessions 0", None),
-            (&[], "MaxSessions 10\nMaxSessions 0", None),
-            (&[], "MaxSessions 0\nMaxSessions 1", Some(1)),
-            (&[], "MaxSessions 0\nMatch all\nMaxSessions 1", None),
-            (&[], "MaxSessions 1\nMatch all\nMaxSessions 0", Some(3)),
-            (
-                &["-oMaxSessions=1"],
-                "Match User bob\nMaxSessions 0",
-                Some(2),
-            ),
-            (&[], "MaxSessions 0\nMatch User bob\nMaxSessions 1", Some(1)),
+            (&["-oMACs=+hmac-md5"][..], "MACs hmac-md5", None),
+            (&[], "MACs hmac-sha2-256\nMACs hmac-md5", None),
+            (&[], "MACs hmac-md5\nMACs hmac-sha2-256", Some(1)),
             (
                 &[],
-                "Match User bob\nMaxSessions 1\nMaxSessions 0\nMatch User al\nMaxSessions 0",
+                "ForceCommand internal-sftp -R\nMatch all\nForceCommand x",
+                None,
+            ),
+            (
+                &[],
+                "ForceCommand x\nMatch all\nForceCommand internal-sftp -R",
+                Some(3),
+            ),
+            (
+                &["-oForceCommand=x"],
+                "Match User bob\nForceCommand internal-sftp -R",
+                Some(2),
+            ),
+            (
+                &[],
+                "ForceCommand internal-sftp -R\nMatch User bob\nForceCommand x",
+                Some(1),
+            ),
+            (
+                &[],
+                "Match User bob\nForceCommand x\nForceCommand internal-sftp -R\n\
+                 Match User al\nForceCommand internal-sftp -R",
                 Some(5),
             ),
-            (&["-oCiphers=+aes256-ctr"], "Ciphers aes128-ctr", None),
+            // A second block with the conditions of one before it.
+            (
+                &[],
+                "Match User bob\nForceCommand x\nMatch User al\nForceCommand x\n\
+                 Match User bob\nForceCommand internal-sftp -R\n\
+                 Match User al Address 10.0.0.0/8\nForceCommand internal-sftp -R",
+                None,
+            ),
             (&["-4"], "AddressFamily inet6", None),
             (
                 &["-oSubsystem=sftp internal-sftp"],
@@ -562,18 +590,15 @@ mod tests {
                 "Subsystem sftp internal-sftp -R",
                 Some(1),
             ),
-            (&[], "Subsystem sftp \"internal-sftp -R\"", Some(1)),
-            (&[], "Subsystem sftp /bin/false", Some(1)),
-            (&[], "ChannelTimeout session:shell=5m", Some(1)),
+            (&[], "Subsystem sftp \"/a b/sftp-server\" -R", Some(1)),
+            // The quotes make this the name of a program, which a shell does not find.
+            (&[], "Subsystem sftp \"internal-sftp -R\"", None),
             (&["-oPerSourcePenalties=no"], "PerSourcePenalties yes", None),
             (
                 &["-oPerSourcePenalties=no"],
                 "PerSourcePenalties min:1",
                 Some(1),
             ),
-            (&["-oRekeyLimit=0 0"], "RekeyLimit 1G 1h", None),
-            (&["-oRekeyLimit=0"], "RekeyLimit 1G", None),
-            (&["-oRekeyLimit=0"], "RekeyLimit 1G 1h", Some(1)),
             (&["-oUseDNS=no"], "UseDNS yes\nAllowUsers a@h", None),
             (&["-oUseDNS=yes"], "UseDNS no\nAllowUsers a@h", Some(2)),
         ] {
@@ -592,19 +617,34 @@ mod tests {
 
     #[test]
     fn the_settings_show_what_a_client_can_choose_from() {
-        let text = "Ciphers +aes256-ctr\nMACs ^hmac-sha1\nKexAlgorithms +ecdh-sha2-nistp256\n\
-            HostKeyAlgorithms +ssh-rsa\nPubkeyAcceptedAlgorithms ssh-ed25519,ecdsa*\n\
+        let text =
+            "Ciphers -aes*\nMACs ^hmac-sha2-512\nKexAlgorithms +diffie-hellman-group14-sha256\n\
+            HostKeyAlgorithms +ssh-rsa\nPubkeyAcceptedAlgorithms ssh-ed25519,rsa*\n\
             AuthenticationMethods publickey,password publickey\n";
         let shown =
             |text| String::from_utf8(crate::show::text(&settings(&[], text), None)).unwrap();
         let expected = shown("")
-            .replace("ssh-ed25519,rsa-sha2-256,rsa-sha2-512", "ssh-ed25519")
+            .replace(",aes128-gcm@openssh.com,aes256-gcm@openssh.com", "")
+            .replace(",aes128-ctr,aes192-ctr,aes256-ctr", "")
+            .replace(",hmac-sha2-512\n", "\n")
+            .replace("macs ", "macs hmac-sha2-512,")
+            .replace("p521\nhost", "p521,diffie-hellman-group14-sha256\nhost")
+            .replace(
+                "pubkeyacceptedalgorithms ssh-ed25519,ecdsa-sha2-nistp256,\
+                 ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,",
+                "pubkeyacceptedalgorithms ssh-ed25519,",
+            )
+            // A pattern gives its algorithms in the order of the original's own list.
+            .replace(
+                "acceptedalgorithms ssh-ed25519,rsa-sha2-512,rsa-sha2-256",
+                "acceptedalgorithms ssh-ed25519,rsa-sha2-256,rsa-sha2-512",
+            )
             .replace(
                 "authenticationmethods any",
                 "authenticationmethods publickey",
             );
         assert_eq!(shown(text), expected);
-        let none = shown("PubkeyAcceptedAlgorithms ecdsa*");
+        let none = shown("PubkeyAcceptedAlgorithms sk-*");
         assert!(none.contains("pubkeyacceptedalgorithms none\n"));
     }
 

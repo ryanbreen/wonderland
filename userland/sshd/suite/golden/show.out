@@ -1,13 +1,15 @@
 port 22
-addressfamily inet
+addressfamily any
+listenaddress [::]:22
 listenaddress 0.0.0.0:22
 usepam no
 logingracetime 120
 maxauthtries 3
-maxsessions 1
+maxsessions 10
 clientaliveinterval 300
 clientalivecountmax 2
 requiredrsasize 2048
+streamlocalbindmask 0177
 unusedconnectiontimeout 3600
 permitrootlogin no
 ignorerhosts yes
@@ -26,20 +28,21 @@ permituserrc no
 strictmodes yes
 tcpkeepalive no
 permitemptypasswords no
-compression no
+compression yes
 gatewayports no
 usedns no
-allowtcpforwarding no
-allowagentforwarding no
-disableforwarding yes
-allowstreamlocalforwarding no
+allowtcpforwarding yes
+allowagentforwarding yes
+disableforwarding no
+allowstreamlocalforwarding yes
+streamlocalbindunlink no
 fingerprinthash SHA256
 exposeauthinfo no
 refuseconnection no
 debianbanner no
 pidfile none
-ciphers chacha20-poly1305@openssh.com,aes256-gcm@openssh.com,aes128-ctr
-macs hmac-sha2-256
+ciphers chacha20-poly1305@openssh.com,aes128-gcm@openssh.com,aes256-gcm@openssh.com,aes128-ctr,aes192-ctr,aes256-ctr
+macs hmac-sha2-256-etm@openssh.com,hmac-sha2-512-etm@openssh.com,hmac-sha2-256,hmac-sha2-512
 banner none
 forcecommand none
 chrootdirectory none
@@ -52,8 +55,8 @@ authorizedkeyscommanduser none
 authorizedprincipalscommand none
 authorizedprincipalscommanduser none
 hostkeyagent none
-kexalgorithms mlkem768x25519-sha256,curve25519-sha256
-hostkeyalgorithms ssh-ed25519
+kexalgorithms mlkem768x25519-sha256,curve25519-sha256,curve25519-sha256@libssh.org,ecdh-sha2-nistp256,ecdh-sha2-nistp384,ecdh-sha2-nistp521
+hostkeyalgorithms ssh-ed25519,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,rsa-sha2-512,rsa-sha2-256
 pubkeyacceptedalgorithms ssh-ed25519
 loglevel INFO
 authorizedkeysfile .ssh/authorized_keys /etc/ssh/keys/%u
@@ -73,7 +76,7 @@ persourcenetblocksize 24:0
 permittunnel no
 ipqos none none
 rekeylimit 0 0
-permitopen none
-permitlisten none
+permitopen any
+permitlisten any
 permituserenvironment no
 persourcepenalties no

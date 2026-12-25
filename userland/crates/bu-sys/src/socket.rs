@@ -7,7 +7,11 @@ use std::{
     ffi::c_void,
     io,
     net::{SocketAddr, TcpStream},
-    os::fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd},
+    os::{
+        fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd},
+        unix::{ffi::OsStrExt, net::UnixStream},
+    },
+    path::Path,
     time::Duration,
 };
 
@@ -130,6 +134,59 @@ fn create_for(address: SocketAddr, kind: i32, protocol: i32) -> io::Result<Owned
     Ok(fd)
 }
 
+/// A new stream socket for a path, which does not wait. Std makes and connects one in one step,
+/// and waits then while the other end has no room for it.
+pub fn create_local() -> io::Result<OwnedFd> {
+    // SAFETY: socket takes scalar arguments and returns a new descriptor.
+    let fd = unsafe { socket(LOCAL, Kind::Stream as i32, 0) };
+    if fd < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: the descriptor is new, so nothing else owns it.
+    let fd = unsafe { OwnedFd::from_raw_fd(fd) };
+    crate::launch::inherit(fd.as_raw_fd(), true)?;
+    let socket = UnixStream::from(fd);
+    socket.set_nonblocking(true)?;
+    Ok(socket.into())
+}
+/// AF_UNIX, and the room for a path in its address (unix(7)).
+const LOCAL: i32 = 1;
+const PATH: usize = if cfg!(any(target_os = "linux", target_os = "breenix")) {
+    108
+} else {
+    104
+};
+/// The address of a path, with its length: two bytes for the family, and the path with a zero at
+/// its end.
+fn local(path: &Path) -> io::Result<([u8; 2 + PATH], u32)> {
+    let path = path.as_os_str().as_bytes();
+    if path.is_empty() || path.contains(&0) || path.len() >= PATH {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let mut bytes = [0; 2 + PATH];
+    let size = 2 + path.len() + 1;
+    let head = if cfg!(any(target_os = "linux", target_os = "breenix")) {
+        (LOCAL as u16).to_ne_bytes()
+    } else {
+        [size as u8, LOCAL as u8]
+    };
+    bytes[..2].copy_from_slice(&head);
+    bytes[2..size - 1].copy_from_slice(path);
+    Ok((bytes, size as u32))
+}
+/// Give a socket of `create_local` its path.
+pub fn bind_local(fd: BorrowedFd<'_>, path: &Path) -> io::Result<()> {
+    let (bytes, size) = local(path)?;
+    // SAFETY: the address is initialized and live for the call, which reads `size` bytes of it.
+    checked(unsafe { bind(fd.as_raw_fd(), bytes.as_ptr(), size) })
+}
+/// Connect it to a path. It fails when that takes a wait.
+pub fn connect_local(fd: BorrowedFd<'_>, path: &Path) -> io::Result<()> {
+    let (bytes, size) = local(path)?;
+    // SAFETY: the address is initialized and live for the call, which reads `size` bytes of it.
+    checked(unsafe { connect(fd.as_raw_fd(), bytes.as_ptr(), size) })
+}
+
 /// Set an option that takes an integer.
 pub fn set(fd: BorrowedFd<'_>, setting: Setting, value: i32) -> io::Result<()> {
     let (level, option) = setting.numbers().ok_or(io::ErrorKind::Unsupported)?;
@@ -189,12 +246,7 @@ pub fn set_remote(
     // its length is the one of its family.
     let result = checked(unsafe { connect(fd.as_raw_fd(), bytes.0.as_ptr(), length(address)) });
     if let (Err(error), Some(limit)) = (&result, timeout) {
-        let pending = if cfg!(any(target_os = "linux", target_os = "breenix")) {
-            115
-        } else {
-            36
-        };
-        if error.raw_os_error() == Some(pending) {
+        if error.raw_os_error() == Some(PENDING) {
             crate::tcp::wait(&stream, limit)?;
             if let Some(error) = stream.take_error()? {
                 return Err(error);
@@ -205,6 +257,25 @@ pub fn set_remote(
     result?;
     stream.set_nonblocking(false)
 }
+
+/// Begin to connect a stream that does not wait. Whether it is connected already; if not, it can
+/// be written once it is, or once it has an error.
+pub fn begin_remote(fd: BorrowedFd<'_>, address: SocketAddr) -> io::Result<bool> {
+    let bytes = Address::of(address);
+    // SAFETY: the address is aligned, initialized, and live for the call, and
+    // its length is the one of its family.
+    let result = checked(unsafe { connect(fd.as_raw_fd(), bytes.0.as_ptr(), length(address)) });
+    match result {
+        Err(error) if error.raw_os_error() == Some(PENDING) => Ok(false),
+        result => result.map(|()| true),
+    }
+}
+/// The error of a connection that is not there yet, EINPROGRESS.
+const PENDING: i32 = if cfg!(any(target_os = "linux", target_os = "breenix")) {
+    115
+} else {
+    36
+};
 
 fn checked(result: i32) -> io::Result<()> {
     if result < 0 {
