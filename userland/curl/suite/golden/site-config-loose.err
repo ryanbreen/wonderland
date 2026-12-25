@@ -1,0 +1,9 @@
+Warning: settings:2: warning: 'user-agent' uses unquoted whitespace
+Warning: This may cause side-effects. Consider using double quotes?
+Warning: settings:3: warning: '-H' uses unquoted whitespace
+Warning: This may cause side-effects. Consider using double quotes?
+{prog}: settings:6: '--no-max-time' the given option cannot be reversed with a 
+{prog}: --no- prefix
+{prog}: cannot read config from 'settings'
+{prog}: option -K: error encountered when reading a file
+{prog}: try 'curl --help' or 'curl --manual' for more information

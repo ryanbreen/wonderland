@@ -62,8 +62,10 @@ impl Path {
     }
 }
 
+/// The first of these variables that says something.
 fn variable(names: &[&str]) -> Option<Vec<u8>> {
-    let found = names.iter().find_map(std::env::var_os);
+    let mut found = names.iter().filter_map(std::env::var_os);
+    let found = found.find(|value| !value.is_empty());
     found.map(|v| v.as_bytes().to_vec())
 }
 

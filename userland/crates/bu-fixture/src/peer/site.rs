@@ -361,6 +361,12 @@ fn reply(request: &Request, port: u16) -> Reply {
             }
         }
         "/long" => ("200 OK", String::new(), vec![b'x'; 100_000]),
+        // Nothing is behind the end, but the page about that is long.
+        "/past" => (
+            "416 Range Not Satisfiable",
+            "Content-Range: bytes */4\r\n".into(),
+            vec![b'x'; 100_000],
+        ),
         "/fields" => (
             "200 OK",
             "Content-Type: text/plain; charset=utf-8\r\nX-Two: one\r\nx-two: \"2\"\r\n".into(),
@@ -415,6 +421,10 @@ pub(super) fn serve(stream: TcpStream, listener: TcpListener, port: u16) -> io::
         let odd: &[u8] = match &request.target[..] {
             "/bare" => b"no header at all\n",
             "/short" => b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nshort",
+            "/past-short" => {
+                b"HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */4\r\n\
+                  Content-Length: 10\r\n\r\nshort"
+            }
             "/wrong-length" => b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nmore than three\n",
             "/careless" => {
                 b"HTTP/1.1 200 OK\nX-Long: one\n two\nX y: 1\nContent-Length: 9\n\ncareless\n"

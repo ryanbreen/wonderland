@@ -1616,6 +1616,9 @@ impl Try<'_, '_> {
                 self.sink.same()?;
                 if status == 416 {
                     // What the server says about it counts, but goes nowhere.
+                    if opts.has("ignore-content-length") {
+                        reply.to_end();
+                    }
                     self.copy(reply, &mut line, false)?;
                     let lasts = line.finish(lasts);
                     line.tally(self.info);
@@ -1928,7 +1931,7 @@ impl Try<'_, '_> {
         let raw = opts.has("raw");
         let decoded = opts.has("compressed") && !raw && wanted;
         let (kept, consumed) = (RefCell::default(), Cell::new(0));
-        let rate = opts.size("limit-rate").filter(|_| wanted);
+        let rate = opts.size("limit-rate");
         let three = line.three().filter(|_| rate.is_some());
         let mut tap = Tap {
             line: &mut *line,

@@ -1,0 +1,7 @@
+{
+  "entries": [
+    {"path": ".curlrc", "kind": "file", "text": "url = \"http://127.0.0.1:29416/echo\"\nsilent\nuser-agent == my agent\nversion\nnext\nurl: \"http://127.0.0.1:29416/files/a\"\ndata = k=v\nnonsuch = 1\nurl = \"http://127.0.0.1:29416/files/late\"\n"},
+    {"path": "settings", "kind": "file", "text": "next\nuser-agent = my agent\n-H X-One:1 two\nreferer = here # a comment\ncookie = \"a b\" c\n--no-max-time\n"},
+    {"path": "spaces", "kind": "file", "text": " silent\n"}
+  ]
+}

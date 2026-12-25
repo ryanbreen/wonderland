@@ -5,7 +5,7 @@ use bu_http::{auth::Login, Request, Response};
 use bu_inet::Family;
 use bu_sys::socket;
 use bu_tls::{
-    pin, Authorities, Client, Doubts, Fault, Identity, IdentityError, Revocations, Session,
+    pin, Authorities, Client, Doubts, Fault, Identity, IdentityError, KeyLog, Revocations, Session,
     Settings, Trust, Version, Watch,
 };
 use priority::Refusal;
@@ -275,6 +275,7 @@ impl Security {
             suites: secret.as_ref().map_or(&[], |own| &own.suites),
             session: way.session.as_ref(),
             watch: way.watch.as_ref(),
+            keys: KeyLog::environment(),
             ..Settings::default()
         };
         let settings = match &priority {

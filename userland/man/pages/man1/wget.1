@@ -818,6 +818,12 @@ With TLSv1_3, use nothing older. The names auto, PFS, TLSv1, TLSv1_1, and
 TLSv1_2 all allow TLS 1.2 and 1.3, and SSLv2 and SSLv3 are refused. PFS does
 without the RSA key exchange, where whoever learns the key of the server later
 can read what was recorded.
+.IP
+The variable SSLKEYLOGFILE can name a file that gets the secrets of each connection, in the
+lines of RFC 9850, for a program that shows what someone recorded on the network.
+The lines go to the end of the file. Whoever reads it can read those connections, so a new one is
+for its owner alone, where GNU wget leaves that to umask(1). Nothing tells that it
+cannot be written.
 .TP
 .B \-\-no\-check\-certificate
 Go on, with a warning for each fault, when no authority vouches for the
@@ -1035,6 +1041,6 @@ record of the arguments has no other text after them, and with
 .B \-\-no\-warc\-digests
 no record has a field for a digest.
 .SH REFERENCES
-RFC 3492, RFC 4217, RFC 5246, RFC 5280, RFC 5890, RFC 6265, RFC 6797, RFC 7616, RFC 7617, RFC 8305, RFC 8446, RFC 9110, RFC 9112, RFC 9309, and MS\-NLMP.
+RFC 3492, RFC 4217, RFC 5246, RFC 5280, RFC 5890, RFC 6265, RFC 6797, RFC 7616, RFC 7617, RFC 8305, RFC 8446, RFC 9110, RFC 9112, RFC 9309, RFC 9850, and MS\-NLMP.
 .SH SEE ALSO
 .BR ftp (1)

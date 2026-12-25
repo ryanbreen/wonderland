@@ -18544,6 +18544,78 @@
       "env": {
         "LOOPBACK_PEER": "1"
       }
+    },
+    {
+      "id": "site-startup-mistakes",
+      "argv": [],
+      "fixture": "startup-mistakes",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-config-loose",
+      "argv": [
+        "-q",
+        "-K",
+        "settings",
+        "http://127.0.0.1:29416/echo"
+      ],
+      "fixture": "startup-mistakes",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-config-space",
+      "argv": [
+        "-q",
+        "-K",
+        "spaces",
+        "http://127.0.0.1:29416/echo"
+      ],
+      "fixture": "startup-mistakes",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-past-short",
+      "argv": [
+        "-sS",
+        "-C",
+        "4",
+        "--ignore-content-length",
+        "-w",
+        "%{http_code} %{size_download}\\n",
+        "http://127.0.0.1:29416/past-short"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-past-rate",
+      "argv": [
+        "-s",
+        "-C",
+        "4",
+        "--limit-rate",
+        "20k",
+        "-m",
+        "1",
+        "-w",
+        "%{http_code} %{exitcode}\\n",
+        "http://127.0.0.1:29416/past"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
     }
   ]
 }

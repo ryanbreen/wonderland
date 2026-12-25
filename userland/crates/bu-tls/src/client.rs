@@ -1,6 +1,7 @@
 use super::cert::Judge;
 use super::exchange::Secrets;
 use super::hello::*;
+use super::keylog::Diary;
 use super::*;
 use std::cell::Cell;
 use std::ops::Range;
@@ -152,6 +153,8 @@ pub struct Settings<'a> {
     /// take it, which `Client::early` tells.
     pub early: Option<&'a [u8]>,
     pub watch: Option<&'a Arc<dyn Watch>>,
+    /// Where the secrets of the connection go, for whoever may read them.
+    pub keys: Option<&'static KeyLog>,
     /// The name and the password for a login by SRP (RFC 5054), which only TLS 1.2
     /// has. It needs one of its suites. Some of these have no certificate of the
     /// server, which proves itself by the password alone. `Client::certificates`
@@ -194,6 +197,7 @@ impl Default for Settings<'_> {
             session: None,
             early: None,
             watch: None,
+            keys: None,
             login: None,
         }
     }
@@ -409,12 +413,14 @@ impl<S: Read + Write> Client<S> {
             ticket: ticket.map(|ticket| (ticket, ahead > 0)),
         };
         let own_random = random()?;
+        let diary = Diary::new(settings, &own_random);
         hs.log = offer.message(&secrets, &own_random)?;
         let mut early = None;
         if let Some(ticket) = ticket.filter(|_| ahead > 0) {
             let bits = ticket.suite.bits;
             let secret = session::early(bits, &ticket.secret);
             let secret = derive(bits, &secret, b"c e traffic", &hs.log);
+            diary.add("CLIENT_EARLY_TRAFFIC_SECRET", &secret);
             let mut keys = Traffic::new(ticket.suite, secret);
             let mut out = Vec::new();
             hs.say(&mut out, 1, &hs.log)?;
@@ -491,6 +497,7 @@ impl<S: Read + Write> Client<S> {
         hs.log.extend(&hello);
         let secret = ticket.map(|ticket| &ticket.secret[..]);
         let mut keys = Schedule::new(suite, secret, &shared, &hs.log);
+        diary.handshake(&keys);
         keys.client.watch.clone_from(&hs.watch);
         keys.server.watch.clone_from(&hs.watch);
 
@@ -514,6 +521,7 @@ impl<S: Read + Write> Client<S> {
         ensure(hs.pending.is_empty() && ct_eq(&finished[4..], &keys.server.finished(&hs.log)))?;
         hs.log.extend(finished);
         let (tx, rx) = keys.application(&hs.log);
+        diary.application(&keys, &tx, &rx, &hs.log);
 
         let mut out = Vec::new();
         if promised.is_none() && early.is_none() {

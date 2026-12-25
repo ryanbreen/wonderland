@@ -750,6 +750,55 @@ fn taker(
     (url, &["-H", "Expect:"], peer, first)
 }
 
+/// SSLKEYLOGFILE gets the secrets of both kinds of connections, over TCP and QUIC.
+#[test]
+fn the_secrets_of_a_connection_go_to_a_file() {
+    use std::os::unix::fs::PermissionsExt;
+    let path = std::env::temp_dir().join(format!("curl-secrets-{}", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let secrets = |url: &str, args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_curl"))
+            .args(["-q", "-sSk", "-m", "10", "-d", "one", url])
+            .args(args)
+            .env("SSLKEYLOGFILE", &path)
+            .output()
+            .unwrap();
+        assert_eq!(out.stdout, b"ok\n", "{out:?}");
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+        let text = std::fs::read_to_string(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        let lines = text.lines().map(|line| line.split(' ').collect::<Vec<_>>());
+        let lines = lines.map(|words| {
+            assert_eq!((words.len(), words[1].len()), (3, 64), "{text}");
+            words[0].to_owned()
+        });
+        lines.collect::<Vec<_>>()
+    };
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let url = format!("https://{}/", listener.local_addr().unwrap());
+    let peer = thread::spawn(move || {
+        for _ in 0..2 {
+            let stream = listener.accept().unwrap().0;
+            let site = bu_tls::fixture::Site::default();
+            answer(bu_tls::fixture::accept(stream, &site).unwrap());
+        }
+    });
+    let modern = [
+        "CLIENT_HANDSHAKE_TRAFFIC_SECRET",
+        "SERVER_HANDSHAKE_TRAFFIC_SECRET",
+        "EXPORTER_SECRET",
+        "CLIENT_TRAFFIC_SECRET_0",
+        "SERVER_TRAFFIC_SECRET_0",
+    ];
+    assert_eq!(secrets(&url, &[]), modern);
+    assert_eq!(secrets(&url, &["--tls-max", "1.2"]), ["CLIENT_RANDOM"]);
+    peer.join().unwrap();
+    let (url, args, peer, _first) = taker(3);
+    assert_eq!(secrets(&url, args), modern);
+    peer.join().unwrap();
+}
+
 /// A mail server that tells of the first part of a mail, and gives all of it.
 fn mailbox() -> (String, JoinHandle<Vec<u8>>, Receiver<()>) {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();

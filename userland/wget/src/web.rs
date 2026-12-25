@@ -42,7 +42,8 @@ pub(super) fn address(text: &[u8], opt: &Options) -> std::result::Result<Url, St
         full = [b"http://", text].concat();
         // As in the original, this is no part of the log, and -q leaves it.
         if !opt.background {
-            bu_sys::eprintln!("Prepended http:// to '{}'", masked(text));
+            let text = log::harmless(&masked(text));
+            bu_sys::eprintln!("Prepended http:// to '{text}'");
         }
     } else if slashes.is_none_or(|at| !spoken(&text[..at])) {
         let letter = |b: &u8| b.is_ascii_alphanumeric() || b"+-".contains(b);
