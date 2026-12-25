@@ -165,9 +165,6 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<Option<u8>> {
         };
         let table = table.filter(|t| only.is_none_or(|gpt| gpt == t.gpt));
         sfdisk::notes(table.as_ref())?;
-        if table.as_ref().is_some_and(|t| t.sectors != len / 512) {
-            writeln!(bu_sys::messages(), "GPT backup is not at the end of the image")?;
-        }
         sfdisk::list(out, path.as_bytes(), len, table.as_ref(), view)?
     }
     Ok(Some(status))
@@ -220,11 +217,7 @@ fn start(
             "This disk is currently in use - repartitioning is probably a bad idea.\nIt's recommended to umount all file systems, and swapoff all swap\npartitions on this disk.\n"
         )?;
     }
-    let sectors = bu_probe::size(&f)? as usize / 512;
-    let table = Table::load(&mut f)?;
-    if table.as_ref().is_some_and(|t| t.sectors != sectors) {
-        return Err(Error::other("cannot edit a displaced GPT backup"));
-    }
+    let table = sfdisk::load_grown(&mut f)?;
     sfdisk::notes(table.as_ref())?;
     if let (Some(gpt), Some(t)) = (only, &table) {
         if gpt != t.gpt {

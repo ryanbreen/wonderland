@@ -2,7 +2,7 @@
 //! with the boot record of its first logical partition, and each record links
 //! to the next. Nothing is refused for being odd, since a table that has to
 //! be repaired has to be seen first; [`Table::validate`] judges what is saved.
-use super::{long, read, Partition, Table};
+use super::{invalid, long, put32, read, write, Partition, Table};
 use bu_uuid::Uuid;
 use std::{
     fs::File,
@@ -22,7 +22,7 @@ pub struct Entry {
     packed: Packed,
 }
 
-/// The number of partitions past which nothing is read.
+/// The number of partitions past which nothing is read or made.
 const MOST: usize = 60;
 
 fn partition(e: &[u8], base: usize) -> Option<Partition> {
@@ -58,7 +58,7 @@ pub(super) fn load(f: &mut File, m: &[u8], t: &mut Table) -> Result<()> {
             t.notes.push(note);
             let at = p.start;
             if at < t.sectors {
-                t.chained |= read(f, at * 512 + 446, 64)?.iter().any(|&b| b != 0);
+                t.odd |= read(f, at * 512 + 446, 64)?.iter().any(|&b| b != 0);
             }
         } else {
             outer = Some((i, p.start));
@@ -67,22 +67,35 @@ pub(super) fn load(f: &mut File, m: &[u8], t: &mut Table) -> Result<()> {
     let Some((_, base)) = outer else {
         return Ok(());
     };
+    chain(f, base, t)?;
+    // The record of a partition that is gone keeps the link to the next one
+    // where the extended partition starts, until the table is written again.
+    if let Some(first) = t.records.first_mut() {
+        *first = base;
+    }
+    Ok(())
+}
+
+/// Read the boot records from the one in sector BASE on. What a new chain would
+/// not have makes the table an odd one.
+fn chain(f: &mut File, base: usize, t: &mut Table) -> Result<()> {
     let mut at = base;
     let mut seen = Vec::new();
     loop {
         // A chain that leaves the disk ends there.
         if at >= t.sectors {
+            t.odd = true;
             return Ok(());
         }
         let record = read(f, at * 512, 512)?;
         let number = t.slots.len() + 1;
         let used = record[446..510].iter().any(|&b| b != 0);
-        t.chained |= used;
         if record[510..] != [85, 170] {
             // The first record of an extended partition that nobody used.
             if at == base && !used {
                 return Ok(());
             }
+            t.odd = true;
             let note = format!("The boot record of partition {number} has no signature.");
             t.notes.push(note);
         }
@@ -91,13 +104,16 @@ pub(super) fn load(f: &mut File, m: &[u8], t: &mut Table) -> Result<()> {
         let (mut data, mut link) = (None, None);
         for e in record[446..510].chunks_exact(16) {
             if matches!(e[4], 5 | 15 | 0x85) {
-                link = link.or(Some(base + long(e, 8)).filter(|_| long(e, 12) != 0));
+                let next = Some(base + long(e, 8)).filter(|_| long(e, 12) != 0);
+                t.odd |= link.is_some() && next.is_some();
+                link = link.or(next);
             } else if let Some(p) = partition(e, at) {
                 if data.is_none() {
                     data = Some(p);
                 } else {
                     let note = format!("Ignoring extra data in partition table {number}.");
                     t.notes.push(note);
+                    t.odd = true;
                 }
             }
         }
@@ -116,20 +132,131 @@ pub(super) fn load(f: &mut File, m: &[u8], t: &mut Table) -> Result<()> {
         if seen.contains(&next) {
             let note = "The logical partitions are linked in a circle, and end here.";
             t.notes.push(note.into());
+            t.odd = true;
             return Ok(());
         }
         if t.slots.len() >= MOST || seen.len() >= 256 {
             t.notes.push(format!("Omitting partitions after #{MOST}."));
+            t.odd = true;
             return Ok(());
         }
         at = next;
     }
 }
 
+/// What a table with logical partitions needs beyond every other one: their
+/// boot records in free sectors of the extended partition, each one before its
+/// partition.
+pub(super) fn validate(t: &Table) -> Result<()> {
+    if t.gpt || t.slots.len() == 4 {
+        return Ok(());
+    }
+    let wrong = |i: usize, what: &str| Err(Error::other(format!("logical partition {i} {what}")));
+    let Some((_, outer)) = t.extended() else {
+        return wrong(5, "has no extended partition around it");
+    };
+    if t.records.len() != t.slots.len() - 4 || t.slots.len() > MOST {
+        return Err(invalid());
+    }
+    for (k, &at) in t.records.iter().enumerate() {
+        let Some(p) = &t.slots[4 + k] else {
+            return Err(invalid());
+        };
+        if p.start < outer.start || p.last() > outer.last() {
+            return wrong(5 + k, "is not entirely in the extended one");
+        }
+        let taken = |(_, q): (usize, &Partition)| (q.start..=q.last()).contains(&at);
+        let elsewhere = match k {
+            0 => at != outer.start,
+            _ => at <= outer.start || t.records[..k].contains(&at),
+        };
+        if elsewhere || at >= p.start || t.parts().filter(|(i, _)| *i > 4).any(taken) {
+            return wrong(5 + k, "has no room for its boot record");
+        }
+    }
+    Ok(())
+}
+
+/// The 16 bytes that P has in the boot record in sector BASE.
+pub(super) fn entry(p: &Partition, base: usize) -> Result<[u8; 16]> {
+    let [first, last] = positions(p);
+    let mut e = [0; 16];
+    e[0] = if p.boot { 128 } else { 0 };
+    e[1..4].copy_from_slice(&first);
+    e[4] = u8::from_str_radix(&p.kind, 16).map_err(|_| invalid())?;
+    e[5..8].copy_from_slice(&last);
+    put32(&mut e, 8, p.start - base);
+    put32(&mut e, 12, p.size);
+    Ok(e)
+}
+
+/// Write the boot records of the extended partition. One that the disk has
+/// already keeps what comes before its entries.
+pub(super) fn save(f: &mut File, t: &Table) -> Result<()> {
+    let Some((_, outer)) = t.extended() else {
+        return Ok(());
+    };
+    // The records of the table that this one was read from.
+    let mut old = Vec::new();
+    if t.loaded {
+        old = Table::load(f)?.map(|t| t.records).unwrap_or_default();
+    }
+    if outer.kept() {
+        old.push(outer.start);
+    }
+    if t.records.is_empty() {
+        let mut record = [0; 72];
+        record[70..].copy_from_slice(&[85, 170]);
+        let place = outer.start * 512 + 440;
+        // An unused record stays as it is, without a signature too.
+        if outer.kept() && read(f, place + 6, 64)?.iter().all(|&b| b == 0) {
+            return Ok(());
+        }
+        return match outer.kept() {
+            true => write(f, place + 6, &record[6..]),
+            false => write(f, place, &record),
+        };
+    }
+    for (k, &at) in t.records.iter().enumerate() {
+        let had = read(f, at * 512, 512)?;
+        let mut record = [0; 512];
+        if old.contains(&at) {
+            record[..446].copy_from_slice(&had[..446]);
+        }
+        let part = |k: usize| t.slots.get(4 + k).and_then(Option::as_ref);
+        let p = part(k).ok_or_else(invalid)?;
+        record[446..462].copy_from_slice(&entry(p, at)?);
+        if let (Some(&next), Some(q)) = (t.records.get(k + 1), part(k + 1)) {
+            // The link has the next record and all that follows, up to the end
+            // of the next partition, and counts from the extended partition.
+            let link = Partition {
+                start: next,
+                size: q.start + q.size - next,
+                kind: "5".into(),
+                boot: false,
+                entry: None,
+                ..q.clone()
+            };
+            let link = entry(&link, outer.start)?;
+            let same = |e: &&[u8]| {
+                matches!(e[4], 5 | 15 | 0x85) && e[8..] == link[8..] && old.contains(&at)
+            };
+            let kept = had[446..510].chunks_exact(16).find(same);
+            record[462..478].copy_from_slice(kept.unwrap_or(&link));
+        }
+        record[510..].copy_from_slice(&[85, 170]);
+        if had != record {
+            write(f, at * 512, &record)?;
+        }
+    }
+    Ok(())
+}
+
 /// An extended partition starts with a boot record. Don't write one over the
-/// first sector of what the disk still calls a partition with data.
+/// first sector of what the disk still calls a partition with data, unless a
+/// new table takes the place of all of them.
 pub(super) fn check(f: &mut File, t: &Table) -> Result<()> {
-    for (i, p) in t.parts().filter(|(_, p)| !t.gpt && p.extended()) {
+    for (i, p) in t.parts().filter(|(i, p)| !t.gpt && *i <= 4 && p.extended()) {
         let sector = read(f, p.start * 512, 512)?;
         if sector.iter().all(|&b| b == 0) {
             continue;
@@ -184,7 +311,136 @@ impl Partition {
     }
 }
 
+/// Why a partition cannot be made or changed as asked.
+pub const ANOTHER: &str = "Extended partition already exists.";
+const IN_USE: &str = "Cannot change type of the extended partition which is already used by logical partitions. Delete logical partitions first.";
+const NO_MORE: &str = "The maximum number of partitions has been created.";
+
 impl Table {
+    /// The extended partition of a DOS table and its place among the slots. It
+    /// is the first one of that type.
+    pub fn extended(&self) -> Option<(usize, &Partition)> {
+        let mut primary = self.parts().take_while(|(i, _)| !self.gpt && *i <= 4);
+        primary.find(|(_, p)| p.extended()).map(|(i, p)| (i - 1, p))
+    }
+    /// Whether slot I is for a logical partition.
+    pub fn is_logical(&self, i: usize) -> bool {
+        !self.gpt && i >= 4
+    }
+    /// The sector after the last one that a partition from START on can have:
+    /// that is where the next partition starts, or the next boot record.
+    pub fn limit(&self, start: usize, logical: bool) -> usize {
+        let used = self
+            .parts()
+            .filter(|(i, _)| self.gpt || (*i > 4) == logical);
+        let mut stops: Vec<_> = used.map(|(_, p)| p.start).collect();
+        let mut end = self.last + 1;
+        if logical {
+            stops.extend(&self.records);
+            end = self.extended().map_or(0, |(_, p)| p.last() + 1).min(end);
+        }
+        let next = stops.into_iter().filter(|&at| at > start).min();
+        next.unwrap_or(end).min(end)
+    }
+    /// Where the boot record of a new logical partition at START goes: as far
+    /// before it as partitions are aligned, or right behind what is there.
+    /// `None` means that there is no room for both.
+    pub fn record_for(&self, start: usize) -> Option<usize> {
+        let (_, outer) = self.extended()?;
+        if start <= outer.start || start > outer.last().min(self.last) {
+            return None;
+        }
+        if self.records.is_empty() {
+            return Some(outer.start);
+        }
+        let logical = self.parts().filter(|(i, _)| *i > 4);
+        let ends = logical
+            .filter(|(_, p)| p.start <= start)
+            .map(|(_, p)| p.last() + 1);
+        let records = self.records.iter().filter(|&&at| at <= start);
+        let low = ends.chain(records.map(|at| at + 1)).max();
+        let low = low.unwrap_or(outer.start + 1);
+        (low < start).then(|| low.max(start.saturating_sub(self.grain())))
+    }
+    /// Add a logical partition behind the others, and give its place among the
+    /// slots.
+    pub fn add_logical(&mut self, p: Partition) -> Result<usize> {
+        self.room_for_another()?;
+        let start = p.start;
+        let at = self.record_for(start);
+        let at = at.ok_or_else(|| Error::other(format!("Start sector {start} out of range.")))?;
+        self.records.push(at);
+        self.slots.push(Some(p));
+        Ok(self.slots.len() - 1)
+    }
+    /// Refuse one more logical partition than there can be.
+    pub fn room_for_another(&self) -> Result<()> {
+        if self.slots.len() < MOST {
+            return Ok(());
+        }
+        Err(Error::other(NO_MORE))
+    }
+    /// Delete the partition in slot I, and tell whether there was one. The
+    /// logical partitions after one of them move up, and they all go with the
+    /// extended partition.
+    pub fn remove(&mut self, i: usize) -> bool {
+        let outer = self.extended().map(|(at, p)| (at, p.start));
+        let Some(Some(_)) = self.slots.get(i) else {
+            return false;
+        };
+        if self.is_logical(i) {
+            self.slots.remove(i);
+            self.records.remove(i - 4);
+            if let (Some(first), Some((_, start))) = (self.records.first_mut(), outer) {
+                *first = start;
+            }
+            return true;
+        }
+        self.slots[i] = None;
+        if outer.is_some_and(|(at, _)| at == i) {
+            self.slots.truncate(4);
+            self.records.clear();
+        }
+        true
+    }
+    /// Whether the partition in slot I can get the type KIND: there is one
+    /// extended partition at most, and it stays one while it is in use.
+    pub fn retype(&self, i: usize, kind: &str) -> Result<()> {
+        let extended = matches!(kind, "5" | "f" | "85");
+        match self.extended() {
+            Some((at, _)) if at == i && !extended && self.slots.len() > 4 => {
+                Err(Error::other(IN_USE))
+            }
+            Some((at, _)) if at != i && extended => Err(Error::other(ANOTHER)),
+            _ => Ok(()),
+        }
+    }
+    /// Number the partitions in the order that they have on the disk, and tell
+    /// whether that changed anything. Primary ones keep the numbers in use, and
+    /// those of a GPT lose the gaps between them.
+    pub fn reorder(&mut self) -> bool {
+        let sort = |slots: &mut [Option<Partition>], close: bool| {
+            let mut parts: Vec<_> = slots.iter().flatten().cloned().collect();
+            if parts.is_sorted_by_key(|p| p.start) {
+                return false;
+            }
+            parts.sort_by_key(|p| p.start);
+            let mut parts = parts.into_iter();
+            for slot in slots.iter_mut().filter(|slot| close || slot.is_some()) {
+                *slot = parts.next();
+            }
+            true
+        };
+        if self.gpt {
+            return sort(&mut self.slots, true);
+        }
+        let (primary, logical) = self.slots.split_at_mut(4);
+        let moved = sort(logical, false);
+        if moved {
+            self.records.sort_unstable();
+        }
+        sort(primary, false) || moved
+    }
     /// What a check finds wrong with the partitions of a DOS table.
     pub fn problems(&self) -> Vec<String> {
         let mut found = Vec::new();
@@ -265,7 +521,7 @@ mod tests {
 
     // The layouts and what sfdisk -d and -V of util-linux 2.41.5 say of them.
     #[test]
-    fn logical_partitions_are_read_and_not_changed() {
+    fn logical_partitions_are_read() {
         let mut f = disk(
             "chain",
             &[
@@ -294,7 +550,6 @@ mod tests {
         assert_eq!(t.records, [22528, 34816, 57344]);
         assert!(t.notes.is_empty() && t.problems().is_empty());
         assert_eq!(t.sectors - t.taken(), 73725);
-        assert!(t.changeable().is_err() && t.save(&mut f).is_err());
     }
 
     #[test]
@@ -396,20 +651,105 @@ mod tests {
         t.slots[0].as_mut().unwrap().boot = false;
         assert!(t.changeable().is_err() && t.save(&mut f).is_err());
         assert!(bytes(&mut f) == before);
-        // What a record has that is no partition counts too, and so does the
-        // record of a second extended partition.
+        // So is a link to a record that is none, and what a second extended
+        // partition has.
         let only_link = [slot(0, 0, 0, 0), slot(0, 5, 12288, 22528)];
         let mut f = disk("link", &[(22528, &only_link)]);
         assert!(Table::load(&mut f).unwrap().unwrap().changeable().is_err());
-        let mut f = disk("second", &[(2048, &[slot(0, 0x83, 8, 8)])]);
-        put(&mut f, 0, 450, &[5]);
-        put(&mut f, 0, 466, &[0x83]);
-        assert!(Table::load(&mut f).unwrap().unwrap().changeable().is_err());
-        put(&mut f, 0, 466, &[5]);
-        assert!(Table::load(&mut f).unwrap().unwrap().changeable().is_err());
-        put(&mut f, 0, 466, &[15]);
-        put(&mut f, 0, 450, &[0x83]);
+        let mut f = disk("second", &[(22528, &[slot(0, 0x83, 8, 8)])]);
         assert!(Table::load(&mut f).unwrap().unwrap().changeable().is_ok());
+        put(&mut f, 0, 450, &[5]);
+        assert!(Table::load(&mut f).unwrap().unwrap().changeable().is_err());
+    }
+
+    /// The boot records of a disk from sector 22528 on, each one with its first
+    /// byte and the types, starts, and sizes in it.
+    type Record = (usize, u8, Vec<(u8, usize, usize)>);
+    fn records(f: &mut File) -> Vec<Record> {
+        let mut found = Vec::new();
+        let mut at = 22528;
+        loop {
+            let b = read(f, at * 512, 512).unwrap();
+            assert_eq!(b[510..], [85, 170]);
+            let used = b[446..510].chunks_exact(16).filter(|e| e[4] != 0);
+            let entries: Vec<_> = used.map(|e| (e[4], long(e, 8), long(e, 12))).collect();
+            let next = entries.iter().find(|e| e.0 == 5).map(|e| 22528 + e.1);
+            found.push((at, b[0], entries));
+            match next {
+                Some(next) => at = next,
+                None => return found,
+            }
+        }
+    }
+
+    // The records are those of sfdisk 2.41.5 after the same changes.
+    #[test]
+    fn logical_partitions_are_deleted_added_and_sorted() {
+        let chain: &[(u64, &[Vec<u8>])] = &[
+            (
+                22528,
+                &[slot(0, 0x83, 2048, 16384), slot(0, 5, 18432, 12288)],
+            ),
+            (
+                40960,
+                &[slot(0, 0x82, 2048, 10240), slot(0, 5, 30720, 8192)],
+            ),
+            (53248, &[slot(0, 0x83, 2048, 6144)]),
+        ];
+        let mut f = disk("edit", chain);
+        put(&mut f, 22528, 0, &[7]);
+        put(&mut f, 40960, 0, &[8]);
+        let mut t = Table::load(&mut f).unwrap().unwrap();
+        assert!(t.remove(4) && !t.remove(6));
+        t.save(&mut f).unwrap();
+        // The next one takes the place of the first, with its record.
+        let first = (22528, 7, vec![(0x82, 20480, 10240), (5, 30720, 8192)]);
+        let last = (53248, 0, vec![(0x83, 2048, 6144)]);
+        assert_eq!(records(&mut f), [first, last]);
+
+        let mut t = Table::load(&mut f).unwrap().unwrap();
+        let new = |start, size| Partition {
+            entry: None,
+            ..partition(&slot(0, 0x83, start, size), 0).unwrap()
+        };
+        assert!(t.add_logical(new(22528, 100)).is_err());
+        assert!(t.add_logical(new(53248, 100)).is_err());
+        assert_eq!(t.add_logical(new(24576, 16384)).unwrap(), 6);
+        assert_eq!(t.records, [22528, 53248, 22529]);
+        assert!(t.reorder() && !t.reorder());
+        t.save(&mut f).unwrap();
+        assert_eq!(
+            records(&mut f),
+            [
+                (22528, 7, vec![(0x83, 2048, 16384), (5, 1, 30719)]),
+                (22529, 0, vec![(0x82, 20479, 10240), (5, 30720, 8192)]),
+                (53248, 0, vec![(0x83, 2048, 6144)]),
+            ]
+        );
+        let t = Table::load(&mut f).unwrap().unwrap();
+        assert_eq!(
+            numbers(&t)[2..],
+            [(5, 24576, 16384), (6, 43008, 10240), (7, 55296, 6144)]
+        );
+
+        // Nothing may cover a boot record or leave the extended partition,
+        // which stays while it is in use.
+        let refused = |change: fn(&mut Table)| {
+            let mut t = Table::load(&mut disk("refused", chain)).unwrap().unwrap();
+            change(&mut t);
+            assert!(t.validate().is_err());
+        };
+        refused(|t| t.slots[5].as_mut().unwrap().size = 10241);
+        refused(|t| t.slots[1].as_mut().unwrap().size = 38911);
+        refused(|t| t.slots[1].as_mut().unwrap().start = 22527);
+        refused(|t| t.slots[1].as_mut().unwrap().kind = "83".into());
+        assert!(t.retype(1, "83").is_err() && t.retype(1, "f").is_ok());
+        assert!(t.retype(4, "5").is_err());
+
+        let mut t = Table::load(&mut f).unwrap().unwrap();
+        (4..7).for_each(|_| assert!(t.remove(4)));
+        t.save(&mut f).unwrap();
+        assert_eq!(records(&mut f), [(22528, 7, vec![])]);
     }
 
     #[test]
@@ -451,7 +791,6 @@ mod tests {
             (Some(0xef), &header[..]),
             (None, &header),
             (Some(0xef), &[0; 512]),
-            (Some(0xee), &[0; 512]),
         ] {
             put(&mut f, 0, 0, &mbr);
             put(&mut f, 1, 0, first);

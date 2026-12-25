@@ -3,7 +3,7 @@ use bu_diag::Diagnostics;
 use bu_opt::{Arg, Parsed, Spec};
 use std::{
     ffi::{OsStr, OsString},
-    io::{self, Write},
+    io::{self, Seek, Write},
     os::unix::ffi::OsStrExt,
     path::Path,
     process::ExitCode,
@@ -70,6 +70,21 @@ fn inspect(path: &OsStr, summary: bool, dry: bool, out: &mut impl Write) -> io::
     });
     if let Some(problem) = problems.into_iter().next() {
         return Err(io::Error::other(problem));
+    }
+    if let Some(t) = table.as_ref().filter(|t| t.gpt) {
+        for note in t.notes.iter().filter(|note| note.contains("corrupt")) {
+            writeln!(bu_sys::messages(), "Error: {note}")?;
+        }
+        if t.displaced {
+            let more = f.seek(io::SeekFrom::End(0))? / 512 - t.sectors as u64;
+            let start = b"Warning: Not all of the space available to ";
+            let line = [&start[..], std::fs::canonicalize(path)?.as_os_str().as_bytes()].concat();
+            bu_sys::messages().write_all(&line)?;
+            writeln!(
+                bu_sys::messages(),
+                " appears to be used, you can fix the GPT to use all of the space (an extra {more} blocks) or continue with the current setting? "
+            )?;
+        }
     }
     if ty.is_block_device() && !dry {
         Block::Reread.apply(f.as_fd())?;

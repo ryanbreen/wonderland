@@ -217,12 +217,23 @@ fn last_sector(t: &Table, answer: &str, start: usize, end: usize) -> Option<usiz
     }
     let n = usize::try_from(units::parse(rest)?.div_ceil(512)).ok()?;
     // The first sector after the partition.
-    let exact = match sign {
-        '+' => start.checked_add(n)?,
-        _ => (end + 1).checked_sub(n)?,
+    let grain = t.grain();
+    if sign == '-' {
+        let exact = end.checked_sub(n)?;
+        let most = start + sfdisk::whole(t, start, end) - 1;
+        let near = match (exact + grain / 2) / grain * grain {
+            near if near > most => most / grain * grain,
+            near => near,
+        };
+        return if near > start { near } else { exact + 1 }.checked_sub(1);
+    }
+    let exact = start.checked_add(n)?;
+    let near = (exact + grain / 2) / grain * grain;
+    let next = match t.gpt {
+        false => start + sfdisk::rounded(t, start, n),
+        true if near > start => near,
+        true => exact,
     };
-    let near = (exact + t.grain() / 2) / t.grain() * t.grain();
-    let next = if near > start { near } else { exact };
     // Rounding must not turn the size of the free area into one too large.
     let next = if exact <= end + 1 {
         next.min(end + 1)
@@ -419,23 +430,28 @@ impl<'a, W: Write> Editor<'a, W> {
         let free: Vec<_> = (1..=self.table.slots.len())
             .filter(|i| self.table.slots[i - 1].is_none())
             .collect();
-        let extended = self.table.parts().filter(|(_, p)| p.extended()).count();
+        let extended = usize::from(self.table.extended().is_some());
         let gpt = self.table.gpt;
         let Some(&next) = free.first() else {
-            let text = match (gpt, extended) {
-                (true, _) => "All partition entries are in use.",
-                (_, 0) => {
-                    "To create more partitions, first replace a primary with an extended partition."
+            match (gpt, extended) {
+                (true, _) => self.say("All partition entries are in use.")?,
+                (_, 0) => self.say(
+                    "To create more partitions, first replace a primary with an extended partition.",
+                )?,
+                _ => {
+                    self.say("All primary partitions are in use.")?;
+                    return self.create_logical();
                 }
-                _ => "All primary partitions are in use, and logical ones can't be made here.",
-            };
-            self.say(text)?;
+            }
             return Ok(());
         };
         let mut kind = "";
         if !gpt {
             if sfdisk::gaps(&self.table).is_empty() {
                 self.say("All space for primary partitions is in use.")?;
+                if extended > 0 {
+                    return self.create_logical();
+                }
                 return Ok(());
             }
             let primary = 4 - free.len() - extended;
@@ -443,9 +459,10 @@ impl<'a, W: Write> Editor<'a, W> {
                 "   p   primary ({primary} primary, {extended} extended, {} free)\n",
                 free.len()
             );
-            if extended == 0 {
-                menu += "   e   extended (container for logical partitions)\n"
-            }
+            menu += match extended {
+                0 => "   e   extended (container for logical partitions)\n",
+                _ => "   l   logical (numbered from 5)\n",
+            };
             let default = if free.len() == 1 && extended == 0 {
                 "e"
             } else {
@@ -467,9 +484,9 @@ impl<'a, W: Write> Editor<'a, W> {
                 match answer {
                     "p" => {}
                     "e" if extended == 0 => kind = "5",
-                    "l" => {
-                        self.warn("Logical partitions can't be made here.")?;
-                        continue;
+                    "l" if extended > 0 => {
+                        self.lead()?;
+                        return self.create_logical();
                     }
                     _ => {
                         self.warn(RANGE)?;
@@ -485,23 +502,47 @@ impl<'a, W: Write> Editor<'a, W> {
         } else {
             self.choose(&free, next)?
         };
-        let Ok((usual, _)) = sfdisk::space(&self.table) else {
-            return self.refuse("No enough free sectors available.");
+        let kind = match kind {
+            "" => sfdisk::kind(gpt, "")?,
+            kind => kind.into(),
         };
-        let gaps = sfdisk::gaps(&self.table);
-        let low = gaps.first().map_or(usual, |gap| gap.0);
-        let high = self.table.last;
-        let taken: Vec<_> = self.table.parts().map(|(_, p)| (p.start, p.size)).collect();
+        self.place(number - 1, kind)
+    }
+
+    /// Add a logical partition, which gets the next number.
+    fn create_logical(&mut self) -> Step<()> {
+        if let Err(e) = self.table.room_for_another() {
+            return self.refuse(&e.to_string());
+        }
+        let i = self.table.slots.len();
+        writeln!(self.out, "Adding logical partition {}", i + 1)?;
+        self.asked = 0;
+        self.place(i, sfdisk::kind(false, "")?)
+    }
+
+    /// Ask where the new partition in slot I goes, and make it.
+    fn place(&mut self, i: usize, kind: String) -> Step<()> {
+        let logical = self.table.is_logical(i);
+        let Some(usual) = sfdisk::place(&self.table, 1, logical) else {
+            return self.refuse(sfdisk::full(&self.table));
+        };
+        let (low, high) = match self.table.extended() {
+            Some((_, outer)) if logical => (usual, outer.last().min(self.table.last)),
+            _ => {
+                let first = sfdisk::gaps(&self.table).first().map(|gap| gap.0);
+                (first.unwrap_or(usual), self.table.last)
+            }
+        };
         let text = format!("First sector ({low}-{high}, default {usual}): ");
-        let start = self.number(&text, usual, |n| {
-            (low..=high).contains(&n) && taken.iter().all(|&(at, size)| n < at || n >= at + size)
-        })?;
-        let end = taken
-            .iter()
-            .filter(|(at, _)| *at > start)
-            .map(|(at, _)| at - 1)
-            .min()
-            .unwrap_or(high);
+        let start = loop {
+            let answer = self.ask(&text)?;
+            match answer.parse() {
+                _ if answer.is_empty() => break usual,
+                Ok(n) if n >= low && sfdisk::is_free(&self.table, n, logical) => break n,
+                _ => self.warn(RANGE)?,
+            }
+        };
+        let end = self.table.limit(start, logical) - 1;
         let default = start + sfdisk::whole(&self.table, start, end) - 1;
         let text = format!(
             "Last sector, +/-sectors or +/-size{{K,M,G,T,P}} ({start}-{end}, default {default}): "
@@ -523,18 +564,20 @@ impl<'a, W: Write> Editor<'a, W> {
         let new = Partition {
             start,
             size: last - start + 1,
-            kind: match kind {
-                "" => sfdisk::kind(gpt, "")?,
-                kind => kind.into(),
-            },
+            kind,
             uuid: bu_part::random()?,
             name: String::new(),
             boot: false,
             attributes: 0,
             entry: None,
         };
-        let text = change::added(gpt, number, &new);
-        self.change(number - 1, new)?;
+        let text = change::added(self.table.gpt, i + 1, &new);
+        if logical {
+            self.table.add_logical(new)?;
+            self.changed = true;
+        } else {
+            self.change(i, new)?;
+        }
         self.say(&text)?;
         Ok(())
     }
@@ -569,6 +612,11 @@ impl<'a, W: Write> Editor<'a, W> {
             self.say(&format!("Type of partition {} is unchanged: {was}.", i + 1))?;
             return Ok(());
         };
+        if let Err(e) = self.table.retype(i, &code) {
+            self.warn(&e.to_string())?;
+            self.say(&format!("Type of partition {} is unchanged: {was}.", i + 1))?;
+            return Ok(());
+        }
         let now = sfdisk::description(gpt, &code);
         new.kind = code;
         self.change(i, new)?;
@@ -579,14 +627,8 @@ impl<'a, W: Write> Editor<'a, W> {
     fn resize(&mut self) -> Step<()> {
         let i = self.select()?;
         let mut new = self.part(i)?.clone();
-        let end = self
-            .table
-            .parts()
-            .filter(|(_, p)| p.start > new.start)
-            .map(|(_, p)| p.start - 1)
-            .min()
-            .unwrap_or(self.table.last);
-        let most = end - new.start + 1;
+        let limit = self.table.limit(new.start, self.table.is_logical(i));
+        let most = limit - new.start;
         let answer = match self.ask(&format!(
             "\nNew <size>{{K,M,G,T,P}} in bytes or <size>S in sectors (default {}): ",
             sfdisk::human(most * 512, false)
@@ -777,13 +819,9 @@ impl<'a, W: Write> Editor<'a, W> {
             }
             "p" => self.print(true)?,
             "f" => {
-                let starts: Vec<_> = self.table.parts().map(|(_, p)| p.start).collect();
-                if starts.is_sorted() {
+                if !self.table.reorder() {
                     self.say("Nothing to do. Ordering is correct already.")?;
                 } else {
-                    self.table
-                        .slots
-                        .sort_by_key(|p| p.as_ref().map_or(usize::MAX, |p| p.start));
                     self.changed = true;
                     self.say("Partitions order fixed.")?
                 }
@@ -876,7 +914,7 @@ impl<'a, W: Write> Editor<'a, W> {
             "n" => self.create()?,
             "d" => {
                 let i = self.select()?;
-                self.table.slots[i] = None;
+                self.table.remove(i);
                 self.changed = true;
                 self.say(&format!("Partition {} has been deleted.", i + 1))?
             }
@@ -1044,6 +1082,8 @@ fn last_sectors_follow_the_reference() {
     assert_eq!(last("-4M", 51200), Some(122879));
     assert_eq!(last("60000", 51200), Some(60000));
     assert_eq!(last("+zz", 51200), None);
-    // The reference makes one sector of this.
-    assert_eq!(last("+3K", 51200), Some(51205));
+    // One sector more than asked for, as in sfdisk.
+    assert_eq!(last("+3K", 51200), Some(51206));
+    // More is left behind the partition than asked for, and not less.
+    assert_eq!(last("-3K", 51200), Some(129023));
 }

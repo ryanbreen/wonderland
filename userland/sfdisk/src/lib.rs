@@ -23,6 +23,9 @@ Commands:
   -s, --show-size [DISK...]      Show sizes in units of 1024 bytes
   -T, --list-types               List the partition types, of GPT with -X gpt
   -V, --verify DISK...           Check the table
+  -r, --reorder DISK             Number the partitions as they lie on the disk
+      --relocate gpt-bak-std DISK
+                                 Move the second GPT to the end of the disk
       --disk-id DISK [ID]        Print or change the disk identifier
       --part-attrs DISK N [LIST] Print or change GPT attributes
       --part-label DISK N [NAME] Print or change a GPT partition name
@@ -67,6 +70,8 @@ const OPTIONS: &[Spec] = &[
     Spec::new("part-uuid", None, Arg::Flag),
     Spec::new("partno", Some('N'), Arg::Required),
     Spec::new("quiet", Some('q'), Arg::Flag),
+    Spec::new("relocate", None, Arg::Required),
+    Spec::new("reorder", Some('r'), Arg::Flag),
     Spec::new("show-geometry", Some('g'), Arg::Flag),
     Spec::new("show-size", Some('s'), Arg::Flag),
     Spec::new("verify", Some('V'), Arg::Flag),
@@ -179,37 +184,69 @@ pub fn description(gpt: bool, s: &str) -> &'static str {
     bu_part::types::name(gpt, s).unwrap_or("unknown")
 }
 pub fn sectors(s: &str) -> Result<usize> {
-    let s = s.trim_start_matches('+');
-    let pos = s.bytes().take_while(u8::is_ascii_digit).count();
-    let n = s[..pos].parse::<usize>().map_err(|_| invalid())?;
-    let mult = match s[pos..].to_ascii_lowercase().as_str() {
-        "" => 1,
-        "k" | "kib" => 2,
-        "m" | "mib" => 2048,
-        "g" | "gib" => 2097152,
-        "t" | "tib" => 2147483648,
-        _ => return Err(invalid()),
+    amount(s.trim_start_matches('+')).map(|(n, _)| n)
+}
+/// A number of sectors, and whether it was given as one: a size with a unit
+/// leaves the last sector to the alignment. Numbers can be hexadecimal after 0x
+/// and octal after 0.
+fn amount(s: &str) -> Result<(usize, bool)> {
+    let digits = |s: &str, radix| usize::from_str_radix(s, radix).ok();
+    let plain = match s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
+        _ if s.starts_with(['+', '-']) => None,
+        Some(hex) => digits(hex, 16),
+        None if s.len() > 1 && s.starts_with('0') => digits(s, 8),
+        None => digits(s, 10),
     };
-    n.checked_mul(mult).ok_or_else(invalid)
+    if let Some(n) = plain {
+        return Ok((n, true));
+    }
+    let lower = s.to_ascii_lowercase();
+    let decimal = lower.strip_suffix('b').map(|s| format!("{s}B"));
+    let binary = lower.strip_suffix("ib").or(decimal.as_deref());
+    let bytes = bu_part::units::parse(binary.unwrap_or(s)).ok_or_else(invalid)?;
+    Ok(((bytes / 512).try_into().map_err(|_| invalid())?, false))
 }
 /// A start or a size of a script line. With a sign it is a distance from the
 /// value of the partition that the line changes.
-fn moved(s: &str, old: Option<usize>) -> Result<usize> {
-    let n = sectors(s.strip_prefix('-').unwrap_or(s))?;
+fn moved(s: &str, old: Option<usize>) -> Result<(usize, bool)> {
+    let (n, exact) = amount(s.strip_prefix(['+', '-']).unwrap_or(s))?;
     // For a new partition there is nothing to count from, and the sign says
     // nothing, as in the reference.
-    let Some(old) = old else { return Ok(n) };
+    let Some(old) = old else {
+        return Ok((n, exact));
+    };
     // A distance out of the table is a value that `validate` refuses.
-    Ok(match s.as_bytes().first() {
+    let n = match s.as_bytes().first() {
         Some(b'+') => old.saturating_add(n),
         Some(b'-') => old.saturating_sub(n),
         _ => n,
-    })
+    };
+    Ok((n, true))
+}
+/// The sectors that a size of N sectors, given with a unit, makes of a new
+/// partition from START on: it ends at the closest multiple of the alignment,
+/// if it is that long. One of a DOS table that is shorter has one sector more,
+/// as in the reference.
+pub fn rounded(t: &Table, start: usize, n: usize) -> usize {
+    let grain = t.grain();
+    if grain == 1 {
+        return n;
+    }
+    let stop = start.saturating_add(n).saturating_sub(t.gpt.into());
+    if stop - start < grain {
+        return stop - start + 1;
+    }
+    (stop.saturating_add(grain / 2) / grain * grain).saturating_sub(start)
 }
 /// The sectors that a new partition takes from `start` through `last`. At the
-/// end of a GPT disk it stops at a multiple of the alignment, as in the
-/// reference.
+/// end of a GPT disk it stops at a multiple of the alignment, and before a
+/// logical partition it leaves room for a boot record, as in the reference.
 pub fn whole(t: &Table, start: usize, last: usize) -> usize {
+    let mut logical = t.parts().filter(|(i, _)| t.is_logical(i - 1));
+    let room = last + 1 - start;
+    if room > t.grain() && logical.any(|(_, p)| p.start == last + 1) {
+        return room - t.grain();
+    }
     let end = last - last % t.grain();
     if t.gpt && last == t.last && end > start {
         end - start
@@ -217,21 +254,28 @@ pub fn whole(t: &Table, start: usize, last: usize) -> usize {
         (last + 1).saturating_sub(start)
     }
 }
-/// The first and last sector that a new partition gets by default: those of the
-/// first free area, or of the largest one on a GPT disk.
-pub fn space(t: &Table) -> Result<(usize, usize)> {
-    space_for(t, 1)
-}
-/// The same, where the first free area must hold `size` sectors.
-fn space_for(t: &Table, size: usize) -> Result<(usize, usize)> {
-    let gaps = gaps(t);
+/// Where a new partition of SIZE sectors starts by default: at the first free
+/// area that holds it, or at the largest one on a GPT disk. A logical partition
+/// goes into the extended one.
+pub fn place(t: &Table, size: usize, logical: bool) -> Option<usize> {
+    let gaps = match logical {
+        true => logical_gaps(t),
+        false => gaps(t),
+    };
     let best = if t.gpt {
         gaps.iter().rev().max_by_key(|(_, n)| *n)
     } else {
         gaps.iter().find(|(_, n)| *n >= size)
     };
-    let &(start, n) = best.ok_or_else(|| Error::other("no free sectors available"))?;
-    Ok((start, start + n - 1))
+    best.map(|(start, _)| *start)
+}
+/// Whether a new partition can start in sector AT.
+pub fn is_free(t: &Table, at: usize, logical: bool) -> bool {
+    if logical {
+        return t.record_for(at).is_some();
+    }
+    let mut used = t.parts().filter(|(i, _)| t.gpt || *i <= 4);
+    (t.first..=t.last).contains(&at) && !used.any(|(_, p)| (p.start..=p.last()).contains(&at))
 }
 pub const FLAGS: [&str; 3] = [
     "RequiredPartition",
@@ -291,15 +335,18 @@ fn attribute_names(value: usize) -> Result<String> {
     Ok(names.join(" "))
 }
 fn fields(line: &str) -> Result<Vec<&str>> {
+    // Blanks part the fields of a line without a comma.
+    let blanks = !line.contains([',', ';']);
     let mut quoted = false;
     let parts = line
         .split(|c| {
             if c == '"' {
                 quoted = !quoted
             }
-            matches!(c, ',' | ';') && !quoted
+            (matches!(c, ',' | ';') || (blanks && c.is_whitespace())) && !quoted
         })
         .map(str::trim)
+        .filter(|field| !(blanks && field.is_empty()))
         .collect();
     if quoted {
         Err(invalid())
@@ -307,24 +354,25 @@ fn fields(line: &str) -> Result<Vec<&str>> {
         Ok(parts)
     }
 }
-/// Add the partition a script line describes, and give its number. `was` is the
-/// partition the line changes, whose fields it keeps where it is silent. `None`
-/// means that the partition cannot have the place that the line gives it.
-fn add(
-    t: &mut Table,
-    slot: Option<usize>,
-    was: Option<Partition>,
-    line: &str,
-) -> Result<Option<usize>> {
-    let i = slot
-        .or_else(|| t.slots.iter().position(Option::is_none))
-        .unwrap_or(t.slots.len());
-    if !t.gpt && i >= t.slots.len() {
-        return Err(Error::other("logical partitions can't be made here"));
+/// What became of the partition that a script line describes.
+enum Made {
+    /// It has this number.
+    Number(usize),
+    /// It cannot have the place that the line gives it, or anything else that
+    /// is told here first.
+    No(Option<String>, &'static str),
+}
+const INVALID: &str = "Invalid argument";
+const RANGE: &str = "Numerical result out of range";
+const NO_SPACE: &str = "No space left on device";
+impl Made {
+    fn no(text: impl Into<String>, why: &'static str) -> Result<Self> {
+        Ok(Self::No(Some(text.into()), why))
     }
-    if t.slots.get(i).is_none_or(Option::is_some) {
-        return Err(invalid());
-    }
+}
+/// Add the partition that a script line describes. `was` is the partition the
+/// line changes, whose fields it keeps where it is silent.
+fn add(t: &mut Table, slot: Option<usize>, was: Option<Partition>, line: &str) -> Result<Made> {
     let mut p = match &was {
         Some(p) => p.clone(),
         None => Partition {
@@ -343,11 +391,7 @@ fn add(
     let named = line.contains('=');
     let mut start = None;
     let mut size = None;
-    let mut parts = fields(line)?;
-    if !named && parts.len() == 1 {
-        parts = line.split_whitespace().collect()
-    }
-    for (j, field) in parts.into_iter().enumerate() {
+    for (j, field) in fields(line)?.into_iter().enumerate() {
         if j == 1 && !named && field == "+" {
             fill = true;
         }
@@ -368,7 +412,7 @@ fn add(
         };
         match key {
             "start" | "size" if v == "-" => {}
-            "start" => start = Some(moved(v, was.as_ref().map(|p| p.start))?),
+            "start" => start = Some(moved(v, was.as_ref().map(|p| p.start))?.0),
             "size" if v == "+" => fill = true,
             "size" => size = Some(moved(v, was.as_ref().map(|p| p.size))?),
             "type" | "Id" => p.kind = kind(t.gpt, v)?,
@@ -384,37 +428,126 @@ fn add(
             _ => return Err(invalid()),
         }
     }
-    p.start = match (start, &was) {
-        (Some(n), _) => n,
-        (None, Some(was)) => was.start,
-        _ => space_for(t, size.unwrap_or(1))?.0,
+    let Some(was) = was else {
+        return new(t, slot, p, start, size);
     };
-    let end = t
-        .parts()
-        .filter_map(|(_, q)| (q.start > p.start).then_some(q.start))
-        .min()
-        .unwrap_or(t.last.saturating_add(1));
-    p.size = match size {
-        Some(size) => size,
+    let i = slot.ok_or_else(invalid)?;
+    p.start = start.unwrap_or(p.start);
+    if let Some((size, _)) = size {
+        p.size = size;
+    } else if fill {
         // A partition that is there may end off the grain, as one that takes
         // the last sectors does, and must not shrink.
-        None if fill && was.is_some() => end.saturating_sub(p.start),
-        None if fill => whole(t, p.start, end - 1),
-        None => p.size,
-    };
+        p.size = t.limit(p.start, t.is_logical(i)).saturating_sub(p.start);
+    }
     // The first MiB of a DOS disk often holds a boot loader, so a partition does
     // not move down into it.
-    if was
-        .as_ref()
-        .is_some_and(|was| !t.gpt && p.start < was.start.min(t.grain()))
-    {
-        return Ok(None);
+    if !t.gpt && p.start < was.start.min(t.grain()) {
+        return Ok(Made::No(None, INVALID));
     }
-    let place = (p.start, p.size);
+    let same = (p.start, p.size) == (was.start, was.size);
+    let kind = std::mem::replace(&mut p.kind, was.kind.clone());
     t.slots[i] = Some(p);
+    if let Err(e) = t.retype(i, &kind) {
+        return Ok(Made::No(Some(e.to_string()), INVALID));
+    }
+    t.slots[i].as_mut().ok_or_else(invalid)?.kind = kind;
     match t.validate() {
-        Err(_) if was.is_some_and(|was| place != (was.start, was.size)) => Ok(None),
-        done => done.map(|()| Some(i + 1)),
+        Err(_) if !same => Ok(Made::No(None, INVALID)),
+        done => done.map(|()| Made::Number(i + 1)),
+    }
+}
+/// Give the new partition P its place: the one asked for, or the default.
+fn new(
+    t: &mut Table,
+    slot: Option<usize>,
+    mut p: Partition,
+    start: Option<usize>,
+    size: Option<(usize, bool)>,
+) -> Result<Made> {
+    let free = t.slots.iter().position(Option::is_none);
+    let logical = match (slot, t.extended()) {
+        _ if t.gpt => false,
+        (Some(i), _) if i < 4 => false,
+        (Some(_), None) => {
+            let text = "Extended partition does not exists. Failed to add logical partition.";
+            return Made::no(text, INVALID);
+        }
+        (Some(_), _) => true,
+        (None, None) => false,
+        // A start tells where. Without one, primary partitions come first.
+        (None, Some((_, outer))) => match start {
+            Some(at) if at > outer.start && at <= outer.last() => true,
+            _ => free.is_none() || gaps(t).is_empty(),
+        },
+    };
+    if logical {
+        if let Err(e) = t.room_for_another() {
+            return Made::no(e.to_string(), INVALID);
+        }
+    }
+    if p.extended() && (logical || t.extended().is_some()) {
+        return Made::no(bu_part::ANOTHER, INVALID);
+    }
+    let least = size.map_or(1, |(n, _)| n);
+    p.start = match start {
+        Some(at) if is_free(t, at, logical) => at,
+        Some(at) => {
+            let text = match t.gpt {
+                true => format!("Sector {at} already used."),
+                false => format!("Start sector {at} out of range."),
+            };
+            return Made::no(text, RANGE);
+        }
+        None => match place(t, least, logical) {
+            Some(at) => at,
+            None => return Made::no(full(t), NO_SPACE),
+        },
+    };
+    let end = t.limit(p.start, logical);
+    let room = end - p.start;
+    p.size = match size {
+        None => whole(t, p.start, end - 1),
+        Some((n, _)) if n > room && !t.gpt => return Made::no(full(t), NO_SPACE),
+        // A size with a unit is as good as the room allows, and ends before the
+        // last multiple of the alignment that is free.
+        Some((n, exact)) if n > room => {
+            let grain = t.grain();
+            let last = p.start + whole(t, p.start, end - 1) - 1;
+            let stop = last / grain * grain;
+            if !exact && grain > 1 && stop > p.start {
+                stop - p.start
+            } else {
+                let wrong = format!("Sector {end} already used.");
+                if end <= t.last {
+                    return Made::no(wrong, RANGE);
+                }
+                let asked = p.start.saturating_add(n) - 1;
+                let wrong = "The last usable GPT sector is";
+                let wrong = format!("{wrong} {}, but {asked} is requested.", t.last);
+                return Made::no(wrong, INVALID);
+            }
+        }
+        Some((n, true)) => n,
+        Some((0, false)) => return Err(invalid()),
+        Some((n, false)) => rounded(t, p.start, n).min(room),
+    };
+    let i = if logical {
+        t.add_logical(p)?
+    } else {
+        let i = slot.or(free).ok_or_else(invalid)?;
+        let slot = t.slots.get_mut(i).filter(|slot| slot.is_none());
+        *slot.ok_or_else(invalid)? = Some(p);
+        i
+    };
+    t.validate()?;
+    Ok(Made::Number(i + 1))
+}
+/// What is said when no free area is large enough.
+pub fn full(t: &Table) -> &'static str {
+    match t.gpt {
+        true => "No enough free sectors available.",
+        false => "No free sectors available.",
     }
 }
 pub fn node(path: &[u8], i: usize) -> Vec<u8> {
@@ -729,7 +862,7 @@ pub fn cell(
         "Start" => unit(p.start).to_string(),
         "End" => unit(last).to_string(),
         "Sectors" => p.size.to_string(),
-        "Cylinders" => (last / CYLINDER - p.start / CYLINDER + 1).to_string(),
+        "Cylinders" => p.size.div_ceil(CYLINDER).to_string(),
         "Size" if view.bytes => (p.size * 512).to_string(),
         "Size" => human(p.size * 512, false),
         "Id" => p.kind.clone(),
@@ -812,17 +945,35 @@ pub fn verify(out: &mut impl Write, t: &Table) -> Result<()> {
         let many = if problems.len() == 1 { "" } else { "s" };
         return writeln!(out, "{} error{many} detected.", problems.len());
     }
+    if t.displaced {
+        return writeln!(
+            out,
+            "MyLBA mismatch with real position at backup header.\n1 error detected."
+        );
+    }
     writeln!(out, "No errors detected.")?;
     if t.gpt {
-        let gaps = gaps(t);
-        let left: usize = gaps.iter().map(|(_, n)| n).sum();
-        writeln!(
+        // Every free sector counts here, aligned or not.
+        let mut taken: Vec<_> = t.parts().map(|(_, p)| (p.start, p.start + p.size)).collect();
+        taken.sort_unstable();
+        taken.push((t.last + 1, t.last + 1));
+        let (mut free, mut at) = (Vec::new(), t.first);
+        for (start, end) in taken {
+            free.extend((start > at).then(|| start - at));
+            at = at.max(end);
+        }
+        let left: usize = free.iter().sum();
+        write!(
             out,
-            "Header version: 1.0\nUsing {} out of 128 partitions.\nA total of {left} free sectors is available in {} segment{}.",
+            "Header version: 1.0\nUsing {} out of 128 partitions.\nA total of {left} free sectors is available in {} segment",
             t.parts().count(),
-            gaps.len(),
-            if gaps.len() == 1 { "" } else { "s" }
-        )
+            free.len(),
+        )?;
+        if free.len() == 1 {
+            return writeln!(out, ".");
+        }
+        let most = free.iter().max().copied().unwrap_or(0) as u64 * 512;
+        writeln!(out, "s (the largest is {}).", bu_part::units::long(most))
     } else {
         let (all, taken) = (t.sectors, t.taken());
         match all.cmp(&taken) {
@@ -880,6 +1031,15 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
                     }
                 }
             }
+            "relocate" if o.value.is_none_or(|v| v != "gpt-bak-std") => {
+                let known = o.value.is_some_and(|v| v == "gpt-bak-mini");
+                let text: &[u8] = match known {
+                    true => b"moving the second GPT behind the last partition is not supported",
+                    false => b"unsupported relocation operation",
+                };
+                report(name, &[text])?;
+                return Ok(1);
+            }
             other if action.is_empty() || action == other => action = other,
             _ => return Err(Error::other("only one command may be given")),
         }
@@ -904,7 +1064,7 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
             }
             return Ok(0);
         }
-        "delete" | "activate" | "disk-id" | "part-type" | "part-label" | "part-uuid"
+        "delete" | "activate" | "disk-id" | "reorder" | "relocate" | "part-type" | "part-label" | "part-uuid"
         | "part-attrs" => return change::action(name, action, &p.operands, mode, out),
         _ => {}
     }
@@ -934,13 +1094,11 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
         let Some(mut f) = change::open_disk(name, path, mode, true, out)? else {
             return Ok(1);
         };
-        let table = Table::load(&mut f)?;
-        if table
-            .as_ref()
-            .is_some_and(|t| t.sectors as u64 != bu_probe::size(&f).unwrap_or(0) / 512)
-        {
-            return Err(Error::other("cannot edit a displaced GPT backup"));
-        }
+        let table = match load_grown(&mut f) {
+            // A new table takes the place of one that is damaged too.
+            Err(_) if matches!(plan, change::Plan::Replace(_)) => None,
+            table => table?,
+        };
         notes(table.as_ref())?;
         if let Some(t) = table
             .as_ref()
@@ -998,6 +1156,16 @@ pub fn list_disks(name: &str, view: View<'_>, out: &mut impl Write) -> Result<()
     }
     Ok(())
 }
+/// Read the table of a disk that is to be changed. It gets all of a disk that
+/// has grown.
+pub fn load_grown(f: &mut std::fs::File) -> Result<Option<Table>> {
+    let sectors = bu_probe::size(f)? as usize / 512;
+    let mut table = Table::load(f)?;
+    if let Some(t) = &mut table {
+        t.grow(sectors);
+    }
+    Ok(table)
+}
 /// Tell what is odd about a table that was read.
 pub fn notes(t: Option<&Table>) -> Result<()> {
     for note in t.into_iter().flat_map(|t| &t.notes) {
@@ -1022,9 +1190,21 @@ pub fn open(name: &str, path: &OsStr, write: bool) -> Result<Option<std::fs::Fil
 fn report_open(
     name: &str,
     path: &OsStr,
-    opened: Result<std::fs::File>,
+    file: Result<std::fs::File>,
 ) -> Result<Option<std::fs::File>> {
-    match opened {
+    // A file shorter than a sector is no disk.
+    let file = file.and_then(|f| match bu_probe::size(&f)? {
+        ..512 => Err(Error::from_raw_os_error(22)),
+        _ => Ok(f),
+    });
+    opened(name, path, file)
+}
+fn opened(
+    name: &str,
+    path: &OsStr,
+    file: Result<std::fs::File>,
+) -> Result<Option<std::fs::File>> {
+    match file {
         Ok(f) => Ok(Some(f)),
         Err(e) if e.raw_os_error().is_some() => {
             let reason = bu_diag::file_error(&e);
@@ -1045,15 +1225,18 @@ fn process(
     view: View<'_>,
     out: &mut impl Write,
 ) -> Result<u8> {
+    if action == "show-size" {
+        let Some(f) = opened(name, path, bu_probe::image(Path::new(path), false))? else {
+            return Ok(1);
+        };
+        writeln!(out, "{}", bu_probe::size(&f)? / 1024)?;
+        return Ok(0);
+    }
     let Some(mut f) = open(name, path, false)? else {
         return Ok(1);
     };
     let len = bu_probe::size(&f)? as usize;
     let path = path.as_bytes();
-    if action == "show-size" {
-        writeln!(out, "{}", len / 1024)?;
-        return Ok(0);
-    }
     if action == "show-geometry" {
         out.write_all(path)?;
         let cylinders = len / 512 / (255 * 63);
@@ -1061,13 +1244,14 @@ fn process(
         return Ok(0);
     }
     let table = Table::load(&mut f)?;
-    if table.as_ref().is_some_and(|t| t.sectors != len / 512) {
-        writeln!(bu_sys::messages(), "GPT backup is not at the end of the image")?;
-    }
     notes(table.as_ref())?;
     let Some(t) = &table else {
         if action == "list" {
             return list(out, path, len, None, view).map(|_| 0);
+        }
+        // There is nothing between partitions that are not there.
+        if action == "list-free" {
+            return Ok(0);
         }
         // Cases no-table and json-no-table.
         report(
@@ -1090,35 +1274,45 @@ fn process(
     Ok(0)
 }
 /// The free areas, as (start, sectors), from their first aligned sector. One at
-/// the end of the disk that is no larger than the alignment is left out.
+/// the end of the disk that is smaller than the alignment is left out.
 /// An extended partition takes all of its sectors here, so a primary one can
 /// go into each area.
 pub fn gaps(t: &Table) -> Vec<(usize, usize)> {
     let grain = t.grain();
     let used = t.parts().filter(|(i, p)| p.size > 0 && (t.gpt || *i <= 4));
     let taken = used.map(|(_, p)| (p.start, p.start + p.size)).collect();
-    between(taken, t.first.max(grain), t.last + 1, grain, |end| end)
-}
-/// The same, and the areas in an extended partition. Those leave room for the
-/// boot record of a new logical one, and end before the next boot record.
-fn all_gaps(t: &Table) -> Vec<(usize, usize)> {
-    let grain = t.grain();
-    let mut found = gaps(t);
-    let used = || t.parts().filter(|(_, p)| p.size > 0);
-    let outer = used().find(|(_, p)| !t.gpt && p.extended());
-    if let Some((_, outer)) = outer {
-        let end = (outer.start + outer.size).min(t.last + 1);
-        let next = |end| end + grain;
-        let logical = used().filter(|(i, _)| *i > 4).map(|(_, p)| p);
-        let mut taken: Vec<_> = logical.map(|p| (p.start, p.start + p.size)).collect();
-        // The first record is there without a logical partition too.
-        let records = t.records.iter().filter(|&&at| at != outer.start);
-        taken.extend(records.map(|&at| (at, at)));
-        let first = next(outer.start).next_multiple_of(grain);
-        found.extend(between(taken, first, end, grain, next));
-        found.sort_unstable()
-    }
+    let mut found = between(taken, t.first.max(grain), t.last + 1, grain, |end| end);
+    found.retain(|&(start, n)| n >= grain || start + n <= t.last);
     found
+}
+/// The same, and the areas in an extended partition, as they are listed: one at
+/// the end that is only as large as the alignment is left out too.
+fn all_gaps(t: &Table) -> Vec<(usize, usize)> {
+    let mut found = gaps(t);
+    found.extend(logical_gaps(t));
+    let ends = [Some(t.last), t.extended().map(|(_, p)| p.last())];
+    found.retain(|&(start, n)| n > t.grain() || !ends.contains(&Some(start + n - 1)));
+    found.sort_unstable();
+    found
+}
+/// The free areas of an extended partition. They leave room for the boot record
+/// of a new logical one, and end before the next boot record.
+pub fn logical_gaps(t: &Table) -> Vec<(usize, usize)> {
+    let grain = t.grain();
+    let Some((_, outer)) = t.extended().filter(|(_, p)| p.size > 0) else {
+        return Vec::new();
+    };
+    let end = (outer.start + outer.size).min(t.last + 1);
+    let next = |end| end + grain;
+    let logical = t.parts().filter(|(i, p)| *i > 4 && p.size > 0);
+    let mut taken: Vec<_> = logical
+        .map(|(_, p)| (p.start, p.start + p.size))
+        .collect();
+    // The first record is there without a logical partition too.
+    let records = t.records.iter().filter(|&&at| at != outer.start);
+    taken.extend(records.map(|&at| (at, at)));
+    let first = next(outer.start).next_multiple_of(grain);
+    between(taken, first, end, grain, next)
 }
 /// The areas from START to END that TAKEN, of first sectors and ends, leaves.
 /// NEXT gives the first sector that can be used after an end.
@@ -1133,13 +1327,11 @@ fn between(
     taken.push((end, end));
     let mut found = Vec::new();
     for (at, stop) in taken {
-        let last = at >= end;
-        let at = at.min(end);
-        if start < at && (!last || at - start > grain) {
-            found.push((start, at - start))
+        if start < at.min(end) {
+            found.push((start, at.min(end) - start))
         }
         start = start.max(next(stop).next_multiple_of(grain));
-        if last {
+        if at >= end {
             break;
         }
     }

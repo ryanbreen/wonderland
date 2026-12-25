@@ -131,12 +131,13 @@ pub fn created(t: &Table) -> String {
 pub fn changeable(name: &str, path: &OsStr, table: Option<&Table>, n: usize) -> Result<bool> {
     let why = match table {
         None => "no partition table was found".to_string(),
-        Some(t) if n > t.slots.len() => {
+        // The next logical partition can be made, after the four primary ones.
+        Some(t) if n > t.slots.len() + usize::from(!t.gpt) => {
             let most = t.slots.len();
             format!("partition table contains only {most} partitions")
         }
         Some(t) => {
-            if t.slots[n - 1].is_none() {
+            if t.slots.get(n - 1).is_none_or(Option::is_none) {
                 let lines = [b"warning: ".as_slice(), path.as_bytes(), b": partition "].concat();
                 bu_sys::messages().write_all(&lines)?;
                 writeln!(bu_sys::messages(), "{n} is not defined yet")?;
@@ -299,6 +300,19 @@ impl Header {
         Ok(true)
     }
 
+    /// What keeps the headers from making a table of N sectors.
+    fn refused(&self, n: usize, other: bool) -> Option<&'static str> {
+        if !self.label.unwrap_or(other) || n < 68 {
+            return None;
+        }
+        let good = |at: Option<usize>| at.is_none_or(|at| (34..=n - 34).contains(&at));
+        match (good(self.first), good(self.last)) {
+            (false, _) => Some("First LBA specified by script is out of range."),
+            (_, false) => Some("Last LBA specified by script is out of range."),
+            _ => None,
+        }
+    }
+
     fn table(&self, n: usize, other: bool) -> Result<Table> {
         let mut t = Table::new(n, self.label.unwrap_or(other))?;
         if let Some(id) = &self.id {
@@ -357,6 +371,7 @@ pub fn script<W: Write>(
     };
     let mut input = io::Read::take(input, 65537);
     let mut line = Vec::new();
+    let mut count = 0;
     loop {
         // Nothing fits into a full table, so what follows is not read. With an
         // extended partition, the lines for logical ones can follow.
@@ -375,6 +390,7 @@ pub fn script<W: Write>(
         if input.limit() == 0 {
             return Err(Error::other("script exceeds 64 KiB"));
         }
+        count += 1;
         let mut bytes = line.trim_ascii();
         if read > 0 && (bytes.is_empty() || bytes.starts_with(b"#")) {
             continue;
@@ -388,6 +404,9 @@ pub fn script<W: Write>(
             }
             // A label by itself makes an empty table.
             if replace && table.is_none() && header.label.is_some() {
+                if let Some(why) = header.refused(n, other) {
+                    return give_up(out, &[why, NO_HEADERS], quiet);
+                }
                 let t = header.table(n, other)?;
                 if !quiet {
                     out.write_all(created(&t).as_bytes())?;
@@ -409,15 +428,10 @@ pub fn script<W: Write>(
                 sure: false,
             }));
         }
-        let leave = |out: &mut W| {
-            if quiet {
-                return Ok(None);
-            }
-            writeln!(out, "Leaving.\n").map(|()| None)
-        };
         if bytes == b"abort" {
-            return leave(out);
+            return give_up(out, &[], quiet);
         }
+        let unknown = format!("line {count}: unsupported command");
         if bytes == b"print" || bytes == b"help" {
             if quiet {
                 continue;
@@ -469,7 +483,10 @@ pub fn script<W: Write>(
             }
             // A table that stays keeps its own label, whatever the headers of
             // a dump say.
-            if header.take(key.trim(), v.trim())? {
+            let Ok(known) = header.take(key.trim(), v.trim()) else {
+                return give_up(out, &[&unknown], quiet);
+            };
+            if known {
                 if !quiet {
                     writeln!(out, "Script header accepted.")?;
                 }
@@ -482,6 +499,9 @@ pub fn script<W: Write>(
         }
         let line = std::str::from_utf8(bytes).map_err(|_| invalid())?;
         if replace && table.is_none() {
+            if let Some(why) = header.refused(n, other) {
+                return give_up(out, &[why, NO_HEADERS], quiet);
+            }
             let t = header.table(n, other)?;
             if !quiet {
                 out.write_all(created(&t).as_bytes())?;
@@ -493,25 +513,32 @@ pub fn script<W: Write>(
         }
         // There is nothing to add to, and no label was asked for.
         let Some(t) = &mut table else {
-            out.flush()?;
-            writeln!(
-                bu_sys::messages(),
-                "Failed to add #{next} partition: Invalid argument"
-            )?;
-            return leave(out);
+            let text = format!("Failed to add #{next} partition: Invalid argument");
+            return give_up(out, &[&text], quiet);
         };
         let was = match plan {
             Plan::One(i) => {
                 slot = Some(i - 1);
-                t.slots.get_mut(i - 1).ok_or_else(invalid)?.take()
+                t.slots.get_mut(i - 1).and_then(Option::take)
             }
             _ => None,
         };
         let changed = was.is_some();
-        let Some(i) = add(t, slot, was, line)? else {
-            out.flush()?;
-            writeln!(bu_sys::messages(), "Failed to resize partition #{next}.")?;
-            return leave(out);
+        let i = match add(t, slot, was, line) {
+            Ok(Made::Number(i)) => i,
+            Ok(Made::No(text, why)) => {
+                let end = match plan {
+                    Plan::One(_) if text.is_some() => None,
+                    Plan::One(_) => Some(format!("Failed to resize partition #{next}.")),
+                    _ => Some(format!("Failed to add #{next} partition: {why}")),
+                };
+                let said: Vec<_> = text.iter().chain(&end).map(String::as_str).collect();
+                return give_up(out, &said, quiet);
+            }
+            Err(e) if e.to_string() == invalid().to_string() => {
+                return give_up(out, &[&unknown], quiet);
+            }
+            Err(e) => return Err(e),
         };
         if !changed && !quiet {
             let p = t.slots[i - 1].as_ref().ok_or_else(invalid)?;
@@ -522,6 +549,21 @@ pub fn script<W: Write>(
         }
         next = i + 1;
     }
+}
+
+/// What follows the reason why the headers of a script make no table.
+const NO_HEADERS: &str = "Failed to apply script headers, disk label not created: Numerical result out of range";
+
+/// Tell why a script ends here, and that nothing is written.
+fn give_up(out: &mut impl Write, why: &[&str], quiet: bool) -> Result<Option<Done>> {
+    out.flush()?;
+    for text in why {
+        writeln!(bu_sys::messages(), "{text}")?
+    }
+    if !quiet {
+        writeln!(out, "Leaving.\n")?
+    }
+    Ok(None)
 }
 
 /// The numbers of the partitions an option names.
@@ -556,7 +598,7 @@ pub fn action(
         return Ok(1);
     };
     let modify = match what {
-        "delete" => true,
+        "delete" | "reorder" | "relocate" => true,
         "activate" | "disk-id" => !rest.is_empty(),
         _ => rest.len() > 1,
     };
@@ -580,7 +622,11 @@ pub fn action(
         report(name, &[&[path.as_bytes(), b": "], parts].concat())?;
         Ok(1)
     };
-    let Some(mut t) = Table::load(&mut f)? else {
+    let table = match modify {
+        true => load_grown(&mut f)?,
+        false => Table::load(&mut f)?,
+    };
+    let Some(mut t) = table else {
         return refuse(&[b"does not contain a recognized partition table"]);
     };
     notes(Some(&t))?;
@@ -603,10 +649,26 @@ pub fn action(
                 t.clear();
             }
             for n in list {
-                if t.slots.get_mut(n - 1).and_then(Option::take).is_none() {
+                if !t.remove(n - 1) {
                     let which = format!("partition {n}: failed to delete");
                     return refuse(&[which.as_bytes()]);
                 }
+            }
+        }
+        "reorder" | "relocate" if !rest.is_empty() => {
+            report(name, &[b"unexpected arguments"])?;
+            return Ok(1);
+        }
+        // The table was given the whole disk above.
+        "relocate" => {}
+        "reorder" => {
+            let text = match t.reorder() {
+                true => "Partitions order fixed.",
+                false => "Nothing to do. Ordering is correct already.",
+            };
+            say(out, text.into())?;
+            if text.starts_with('N') {
+                return Ok(0);
             }
         }
         "activate" => {
@@ -683,6 +745,12 @@ pub fn action(
             let most = t.slots.len();
             if n > most {
                 return refuse(&format!("partition table contains only {most} partitions"));
+            }
+            if let ("part-type", Some(Ok(kind))) = (what, value.map(|v| kind(gpt, v))) {
+                if let Err(e) = t.retype(n - 1, &kind) {
+                    writeln!(bu_sys::messages(), "{e}")?;
+                    return refuse("failed to set partition type");
+                }
             }
             let Some(p) = t.slots.get_mut(n - 1).and_then(Option::as_mut) else {
                 return refuse("partition is unused");

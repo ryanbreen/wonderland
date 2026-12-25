@@ -13,9 +13,12 @@ a size, a type, and an optional * for a bootable partition, separated by commas,
 or names them, as in size=1G, type=L, name="data", and uuid=UUID. An omitted
 start or size takes the first free area, or the largest one on a GPT disk.
 With a size and no start, a DOS partition takes the first free area that holds it.
-A size is used as given, or refused when it does not fit: the reference may round
-it to its alignment, or take less.
-Sizes are sectors, or end in K, M, G, or T.
+A size is a number of sectors, which is used as given, or it ends in K, M, G, T, P, or
+E, or in KB, MB, and so on for units of 1000. It may have a fraction, as in 1.5G. A size
+with a unit is rounded to a multiple of 1 MiB where that leaves something. A size of +
+takes all that is free. In a script with label: dos, a partition whose start lies in
+the extended one is a logical one, and so is each one without a start when the
+primary ones are used up, or when its name has a number from 5 on.
 With \-\-partno, a start or a size after + or \- counts from the one that the
 partition has: a size of +2M makes it 2 MiB larger, and a start of \-1M moves it
 1 MiB down. A partition that would then overlap another one, leave the disk, or
@@ -101,6 +104,12 @@ Print or change a partition type
 .TP
 .B \-\-part\-uuid DISK N [UUID]
 Print or change the UUID of a GPT partition
+.TP
+.B \-r, \-\-reorder DISK
+Number the partitions in the order of their starts
+.TP
+.B \-\-relocate gpt\-bak\-std DISK
+Write the second copy of a GPT at the end of the disk, as after the disk has grown
 .SH OPTIONS
 .TP
 .B \-a, \-\-append
@@ -146,16 +155,17 @@ Show this guide
 .B \-v, \-\-version
 Show the version
 .SH LIMITS
-Disks must have sectors of 512 bytes. A DOS table has four primary partitions:
-one of them can have the type of an extended partition. The logical ones in it
-are shown, dumped, and checked, but not made or changed. On a disk that has them,
-\-\-append, \-\-partno, and the commands that change one field are refused. So is a
-script that asks for them, such as the dump of such a disk, before anything is
-written. A script without them replaces the whole table, and \-\-delete without a
-number deletes every partition. This holds too when the boot record of an extended
-partition is damaged, or has nothing but a link.
-A GPT has 128 entries. When its protective DOS table is damaged so that it looks like
-another one, or the first header is damaged, the disk is shown as a DOS disk with a
+Disks must have sectors of 512 bytes. A DOS table has four primary partitions, of
+which one may be extended, with at most 60 logical ones in it. A logical partition
+needs one free sector before it for its boot record; the reference refuses some
+starts that are closer than 1 MiB to another partition. A second extended
+partition is refused, and so is a change that moves the extended partition, takes
+its type away, or leaves a logical one outside: the reference does all of this, and
+loses the logical partitions. When a boot record is damaged, the table can only be
+shown, dumped, and replaced by a new one.
+A GPT has 128 entries. When one of its copies is damaged, the other one is used, and
+the next change writes both. When its protective DOS table is damaged so that it
+looks like another one, the disk is shown as a DOS disk with a
 warning. Such a table can't be changed, not even with \-\-delete; the reference
 changes it. A script for a new table still replaces it.
 A partition with data in its first sector does not become an extended one, whose
@@ -165,14 +175,15 @@ reference counts it, and one more sector, as free. \-\-verify also reports a pri
 partition that overlaps an extended one without logical partitions, which the
 reference passes. A new DOS table removes the headers of an old GPT.
 Scripts are limited to 64 KiB. GPT names use up to 36 units of UTF\-16.
-A size of 0 is refused, where the reference makes a partition without sectors, and
-so are MB and the other units of 1000, a fraction such as 1.5M, and a start of +.
-A script with an unknown type word, a size larger than the disk, or a line that
-is not understood is refused before anything is written, where the reference may
-go on. \-\-activate does not edit the protective DOS table of a GPT disk, and the
+A size of 0 and a type that is not known are refused before anything is written,
+where the reference makes a partition of one sector, or of type 0. \-\-activate does not edit the protective DOS table of a GPT disk, and the
 GPT commands refuse a DOS table.
 The reference also takes a partition number after DISK, and changes the partition
 one above it. That is refused here: use \-\-partno.
+These options are not supported: \-\-backup, \-\-backup\-file,
+\-\-backup\-pt\-sectors, \-\-color, \-\-discard\-free, \-\-label\-nested,
+\-\-lock, \-\-move\-data, \-\-sector\-size, \-\-wipe, \-\-wipe\-partitions, and
+\-\-relocate with gpt\-bak\-mini.
 \-\-list and \-\-show\-size without a DISK leave out RAM disks.
 .SH SEE ALSO
 fdisk(1), lsblk(1), partx(8)

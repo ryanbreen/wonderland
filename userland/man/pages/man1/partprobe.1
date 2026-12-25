@@ -5,7 +5,7 @@ partprobe \- refresh partition information
 .B partprobe [\-ds] [DEVICE ...]
 .SH DESCRIPTION
 Tell the kernel to refresh partition tables. Image files are read only.
-The summary reads classic MBR or mirrored GPT tables with 512-byte sectors.
+The summary reads classic MBR or GPT tables with 512-byte sectors.
 The reader accepts an MBR with logical partitions, or 128 GPT entries. The
 summary puts the numbers of the logical partitions in angle brackets after the
 extended one that holds them. A table whose partitions overlap is refused.

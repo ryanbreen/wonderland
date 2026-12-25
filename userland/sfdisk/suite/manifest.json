@@ -874,6 +874,64 @@
         "disk"
       ],
       "source": "gnu"
+    },
+    {
+      "id": "logical-restore",
+      "argv": [
+        "-q",
+        "disk"
+      ],
+      "fixture": "small-blank",
+      "tree": [
+        "disk"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "logical-delete",
+      "argv": [
+        "-q",
+        "--delete",
+        "disk",
+        "5"
+      ],
+      "fixture": "logical",
+      "tree": [
+        "disk"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "logical-append",
+      "argv": [
+        "-a",
+        "-n",
+        "disk"
+      ],
+      "fixture": "logical",
+      "source": "gnu"
+    },
+    {
+      "id": "size-units",
+      "argv": [
+        "disk"
+      ],
+      "fixture": "blank",
+      "tree": [
+        "disk"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "tiny-file",
+      "argv": [
+        "disk"
+      ],
+      "fixture": "tiny",
+      "tree": [
+        "disk"
+      ],
+      "source": "gnu"
     }
   ]
 }
