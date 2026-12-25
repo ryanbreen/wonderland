@@ -652,3 +652,148 @@ fn a_deleted_buffer_asks_for_its_text_and_leaves_its_marks() {
         assert!(run(e, "b2").is_err());
     });
 }
+
+#[test]
+fn only_a_text_that_is_the_whole_file_replaces_it() {
+    // The ways to write. ZZ is x, and the commands after Q are these too.
+    let ways = [
+        "w",
+        "wq",
+        "x",
+        "wall",
+        "update",
+        "wnext",
+        "set autowrite|next",
+        "set autowrite|!true",
+        "argdo update",
+    ];
+    // What was done before, and the file then. More than one append gives no right either.
+    let done = [
+        (
+            "enew!|r DIR/doc|w >>DIR/old|w >>DIR/old",
+            "keep\none\ntwo\none\ntwo\n",
+        ),
+        ("f DIR/old|w >>|w >>", "keep\none\ntwo\none\ntwo\n"),
+        ("f DIR/old|1w!", "one\n"),
+        ("e DIR/old|w >>|w >>", "keep\nkeep\nkeep\n"),
+        ("e DIR/old|s/$/ it/|1w >>", "keep\nkeep it\n"),
+        ("e DIR/old|!echo more >>DIR/old", "keep\nmore\n"),
+    ];
+    for (before, left) in done {
+        for way in ways {
+            with_file("whole", b"one\ntwo\n", |e, dir| {
+                let at = dir.display().to_string();
+                let old = dir.join("old");
+                fs::write(&old, "keep\n").unwrap();
+                // Then :w >> gives the text the name.
+                e.compatible = true;
+                run(e, before.replace("DIR", &at)).unwrap();
+                e.arguments = vec![
+                    e.name.clone(),
+                    dir.join("doc").as_os_str().as_bytes().into(),
+                ];
+                run(e, "s/$/!/").unwrap();
+                let text = e.buffer.bytes();
+                assert!(run(e, way).is_err(), "{before}, then {way}");
+                assert_eq!(
+                    fs::read_to_string(&old).unwrap(),
+                    left,
+                    "{before}, then {way}"
+                );
+                assert!(!e.done() && e.buffer.bytes() == text);
+                // All of it has gone there, and it can go there again.
+                run(e, "w!").unwrap();
+                run(e, "s/$/!/").unwrap();
+                let text = e.buffer.bytes();
+                // The editor does not leave yet, because of the file that nobody has seen.
+                let _ = run(e, way);
+                assert_eq!(fs::read(&old).unwrap(), text, "{before}, then {way}");
+            });
+        }
+    }
+}
+
+/// The files a, b, and c in the argument list, each with its name as its text.
+fn with_list(name: &str, test: impl FnOnce(&mut Editor)) {
+    with_file(name, b"", |e, dir| {
+        let mut names = String::new();
+        for name in ["a", "b", "c"] {
+            fs::write(dir.join(name), format!("{name}\n")).unwrap();
+            names += &format!(" {}", dir.join(name).display());
+        }
+        run(e, format!("args{names}")).unwrap();
+        test(e);
+    });
+}
+/// The texts of the files in the argument list.
+fn listed_texts(e: &Editor) -> Vec<String> {
+    let read = |name: &Vec<u8>| fs::read_to_string(std::ffi::OsStr::from_bytes(name)).unwrap();
+    e.arguments.iter().map(read).collect()
+}
+
+#[test]
+fn a_file_of_the_list_whose_buffer_is_gone_gets_another() {
+    with_list("gone", |e| {
+        run(e, "bwipeout b").unwrap();
+        run(e, "argdo s/$/!/|w").unwrap();
+        assert_eq!(listed_texts(e), ["a!\n", "b!\n", "c!\n"]);
+        // Measured: this is no end of the list either.
+        run(e, "argdo s/!/?/|w|bwipeout").unwrap();
+        assert_eq!(listed_texts(e), ["a?\n", "b?\n", "c?\n"]);
+    });
+}
+
+#[test]
+fn the_place_in_the_list_moves_only_with_the_file() {
+    with_list("place", |e| {
+        run(e, "bwipeout b").unwrap();
+        run(e, "s/$/!/").unwrap();
+        assert_eq!(run(e, "2argdo 1p"), Err(MODIFIED));
+        assert_eq!((e.index, e.buffer.bytes()), (0, b"a!\n".to_vec()));
+        // Measured: a file that was not reached gets no buffer.
+        assert!(run(e, "buffer b").is_err());
+        run(e, "w").unwrap();
+        run(e, "next").unwrap();
+        assert_eq!((e.index, e.buffer.bytes()), (1, b"b\n".to_vec()));
+    });
+}
+
+#[test]
+fn a_command_in_another_gets_the_answers_to_its_questions() {
+    with_list("answers", |e| {
+        for (line, mut answers, texts) in [
+            (
+                "argdo s/$/!/c|w",
+                &b"y\nn\ny\n"[..],
+                ["a!\n", "b\n", "c!\n"],
+            ),
+            ("hide s/$/?/c|w", b"y\n", ["a!\n", "b\n", "c!?\n"]),
+            ("rewind +s/$/1/c|w", b"y\n", ["a!1\n", "b\n", "c!?\n"]),
+            // The text of :append is in the list of :g, and the answers are not.
+            (
+                "g/a/a\nnew\n.\ns/new/old/c\nw",
+                b"y\n",
+                ["a!1\nold\n", "b\n", "c!?\n"],
+            ),
+        ] {
+            let line = line.as_bytes();
+            e.command(line, &mut answers, &mut io::sink()).unwrap();
+            assert_eq!(
+                (answers, &listed_texts(e)[..]),
+                (&b""[..], &texts.map(String::from)[..])
+            );
+        }
+    });
+}
+
+#[test]
+fn a_shell_command_that_fails_to_start_leaves_the_last_one() {
+    with_file("again", b"", |e, dir| {
+        let out = dir.join("out");
+        run(e, format!("!echo %:t >>{}", out.display())).unwrap();
+        // There is no other file for the #.
+        assert!(run(e, "!! #").is_err());
+        run(e, "!!").unwrap();
+        assert_eq!(fs::read_to_string(&out).unwrap(), "doc\ndoc\n");
+    });
+}

@@ -1,6 +1,6 @@
 //! What ex and vi say: the messages of Vim's reference manual (message.txt), with their
 //! numbers, as a run of Vim shows them.
-use super::{without_controls, Editor, Result, ADDRESS, MODIFIED, NO_MATCH, UNKNOWN};
+use super::{files::Disk, without_controls, Editor, Result, ADDRESS, MODIFIED, NO_MATCH, UNKNOWN};
 use std::time::Duration;
 
 /// An error of the editor, Vim's message for it, and whether what the error is about comes
@@ -335,7 +335,7 @@ impl Editor {
         let mut text = name;
         for (on, flag) in [
             (self.buffer.modified(), " [Modified]"),
-            (self.renamed, " [Not edited]"),
+            (self.disk == Disk::Foreign, " [Not edited]"),
             (self.options.readonly, " [readonly]"),
         ] {
             if on {

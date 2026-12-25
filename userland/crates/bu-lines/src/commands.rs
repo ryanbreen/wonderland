@@ -8,12 +8,12 @@ use super::{
     more, read_line, seen,
     settings::{ListChars, Scope},
     substitute::replacement_field,
-    Editor, Result, ADDRESS, EMPTY, MODIFIED, UNKNOWN, WRITE,
+    Editor, Input, Result, ADDRESS, EMPTY, MODIFIED, UNKNOWN, WRITE,
 };
 use bu_bytes::{ByteSlice, Unit};
 use std::{
     ffi::OsStr,
-    io::{self, BufRead, Write},
+    io::{self, Write},
     os::unix::ffi::OsStrExt,
 };
 
@@ -295,9 +295,14 @@ impl Later {
 
 impl Editor {
     /// Run commands with one on each line, until one asks something.
-    fn run_list(&mut self, list: &mut &[u8], out: &mut dyn Write) -> Result<()> {
+    fn run_list(
+        &mut self,
+        list: &mut &[u8],
+        input: &mut Input<'_>,
+        out: &mut dyn Write,
+    ) -> Result<()> {
         while let Some(line) = command_line(list)? {
-            self.execute(&line, list, out)?;
+            self.execute(&line, &mut input.within(list), out)?;
             if self.quit {
                 break;
             }
@@ -326,21 +331,25 @@ impl Editor {
     }
     /// Run some of the commands that a substitution kept waiting.
     pub(crate) fn step(&mut self, step: Later, out: &mut dyn Write) -> Result<()> {
+        // Only a screen keeps commands waiting, and there keys are the answers.
+        let mut nothing = io::empty();
+        let mut input = Input::typed(&mut nothing);
         match step {
-            Later::Each(each) => self.in_each(each, out),
+            Later::Each(each) => self.in_each(each, &mut input, out),
             Later::Lines(text, global) => {
                 let before = std::mem::replace(&mut self.in_global, global);
-                let result = self.run_list(&mut &text[..], out);
+                let result = self.run_list(&mut &text[..], &mut input, out);
                 self.in_global = before;
                 result
             }
-            Later::Global(ids, text) => self.over_lines(ids, b'g', &text, &mut io::empty(), out),
+            Later::Global(ids, text) => self.over_lines(ids, b'g', &text, &mut input, out),
         }
     }
     /// Run the command that came with a file's name.
     pub(crate) fn run_first(
         &mut self,
         command: Option<Vec<u8>>,
+        input: &mut Input<'_>,
         out: &mut dyn Write,
     ) -> Result<()> {
         let Some(command) = command else {
@@ -360,7 +369,9 @@ impl Editor {
             // The first line counts too for a pattern.
             self.buffer.dot = self.buffer.len();
         }
-        if let Err(error) = self.execute(&command, &mut io::empty(), out) {
+        // Measured: nothing comes after the command that it could take for its text.
+        let mut nothing = io::empty();
+        if let Err(error) = self.execute(&command, &mut input.within(&mut nothing), out) {
             (self.buffer.dot, self.went) = before;
             self.ahead = note;
             return Err(error);
@@ -567,7 +578,7 @@ impl Editor {
         range: (usize, usize),
         kind: u8,
         mut s: &[u8],
-        input: &mut dyn BufRead,
+        input: &mut Input<'_>,
         out: &mut dyn Write,
     ) -> Result<()> {
         if self.in_global {
@@ -605,7 +616,7 @@ impl Editor {
         ids: Vec<u64>,
         kind: u8,
         s: &[u8],
-        input: &mut dyn BufRead,
+        input: &mut Input<'_>,
         out: &mut dyn Write,
     ) -> Result<()> {
         self.in_global = true;
@@ -624,7 +635,7 @@ impl Editor {
                 if kind.is_ascii_uppercase() {
                     self.print(row, row, b'p', out)?;
                     out.flush().map_err(|_| WRITE)?;
-                    let line = command_line(input)?.ok_or("Unexpected end of file")?;
+                    let line = command_line(input.text())?.ok_or("Unexpected end of file")?;
                     if line.is_empty() {
                         continue;
                     }
@@ -636,7 +647,7 @@ impl Editor {
                     }
                     list = &previous;
                 }
-                self.run_list(&mut list, out)?;
+                self.run_list(&mut list, input, out)?;
                 if self.asking.is_some() {
                     self.later
                         .push_back(Later::Global(ids.collect(), s.to_vec()));
@@ -654,13 +665,13 @@ impl Editor {
         }
         result
     }
-    fn source(&mut self, path: &[u8], out: &mut dyn Write) -> Result<()> {
+    fn source(&mut self, path: &[u8], input: &mut Input<'_>, out: &mut dyn Write) -> Result<()> {
         if self.in_global {
             return Err("Invalid global command");
         }
         // Measured: all of the file is one change for undo.
         let held = self.buffer.hold(true);
-        let result = self.source_file(path, &mut Vec::new(), out);
+        let result = self.source_file(path, &mut Vec::new(), input, out);
         self.buffer.hold(held);
         // Each command has said what it did.
         self.quiet = true;
@@ -669,7 +680,7 @@ impl Editor {
     pub(crate) fn execute(
         &mut self,
         line: &[u8],
-        input: &mut dyn BufRead,
+        input: &mut Input<'_>,
         out: &mut dyn Write,
     ) -> Result<()> {
         let mut next = Some(line);
@@ -738,7 +749,7 @@ impl Editor {
         &mut self,
         line: &'a [u8],
         next: &mut Option<&'a [u8]>,
-        input: &mut dyn BufRead,
+        input: &mut Input<'_>,
         out: &mut dyn Write,
     ) -> Result<()> {
         let ex = self.options.ex;
@@ -793,9 +804,9 @@ impl Editor {
             *next = end.map(|end| &s[end + 1..]);
             let args = &s[..end.unwrap_or(s.len())];
             if what.only_tells() && self.silent() {
-                return self.more(what, bang, range, args, &mut io::sink());
+                return self.more(what, bang, range, args, input, &mut io::sink());
             }
-            return self.more(what, bang, range, args, out);
+            return self.more(what, bang, range, args, input, out);
         }
         let exit_if_clean = ex && (s.starts_with(b"x") || s.starts_with(b"exi"));
         let (mut cmd, flag) = if ex {
@@ -925,7 +936,7 @@ impl Editor {
                 };
                 let mut data = Vec::new();
                 loop {
-                    match read_line(input) {
+                    match read_line(input.text()) {
                         Ok(Some(mut text)) if text != b"." => {
                             if ex && self.flag("beautify") {
                                 text.retain(|b| !b.is_ascii_control() || *b == b'\t');
@@ -1105,7 +1116,7 @@ impl Editor {
                     false => None,
                 };
                 self.file_command(cmd, range, s, force, out)?;
-                self.run_first(first, out)?;
+                self.run_first(first, input, out)?;
                 if cmd == b'X' {
                     // Measured: wq does not leave text that its file does not have, in ed
                     // and in ex.
@@ -1120,7 +1131,7 @@ impl Editor {
                 let first = first_command(&mut s)?;
                 let count = range.map_or(1, |r| r.1);
                 self.advance(cmd == b'L', force, count, s, out)?;
-                self.run_first(first, out)?;
+                self.run_first(first, input, out)?;
             }
             b'I' if ex => {
                 if !force && self.buffer.modified() && !self.name.starts_with(b"/") {
@@ -1171,7 +1182,7 @@ impl Editor {
                 let text = self.macro_bytes(*s.trim_ascii().first().ok_or("Missing buffer")?)?;
                 self.depth += 1;
                 let mut list = text.as_slice();
-                let result = self.run_list(&mut list, out);
+                let result = self.run_list(&mut list, input, out);
                 self.depth -= 1;
                 result?;
             }
@@ -1228,7 +1239,7 @@ impl Editor {
                 self.leave_text(force || cmd == b'Q', out)?;
             }
             b'S' if ex => self.set_options(Scope::Both, s, out)?,
-            b'@' if ex => self.source(&self.filename(s.trim_ascii_start())?, out)?,
+            b'@' if ex => self.source(&self.filename(s.trim_ascii_start())?, input, out)?,
             b'z' if ex => self.window(range.map(|_| hi), s, out)?,
             b'z' => {
                 if s.starts_with(b"0") {

@@ -92,7 +92,8 @@ Open, read, and write files, and leave. r !COMMAND reads from a command, and w !
 which saves nothing. w >>FILE adds to a file that exists, and w! >>FILE makes one too. wq and x do not leave while the file being edited lacks
 changes, such as after wq OTHER. With ! they all go on where changes would be lost, those that another
 program made to the file too. A text without a name takes the one of a file that it is written to, except with >>. With \-s
-or \-u it does so with >> too, and then only w! replaces that file.
+or \-u it does so with >> too. Without ! a text replaces a file only if all of it was read from that file or written
+there, and the file has not changed since, not even by >>.
 .TP
 .B n[ext], rew[ind], ar[gs]
 Go to the next file or the first one, and list them. N[ext] and prev[ious] go to the one before,

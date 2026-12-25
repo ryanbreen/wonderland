@@ -8,7 +8,7 @@ use super::{
     pattern::Pattern,
     seen,
     settings::Scope,
-    Editor, RegisterShape, Result, ADDRESS, WRITE,
+    Editor, Input, RegisterShape, Result, ADDRESS, WRITE,
 };
 use bu_bytes::ByteSlice;
 use std::{
@@ -643,6 +643,7 @@ impl Editor {
         bang: bool,
         range: Option<(usize, usize)>,
         args: &[u8],
+        input: &mut Input<'_>,
         out: &mut dyn Write,
     ) -> Result<()> {
         let args = if matches!(what, More::Normal) {
@@ -726,7 +727,6 @@ impl Editor {
                 if name != self.name || own.is_empty() {
                     self.rename(name, true)?;
                     self.buffer.saved();
-                    self.renamed = false;
                     self.disk = files::Disk::now(&self.name);
                 }
             }
@@ -742,7 +742,7 @@ impl Editor {
                 let first = super::commands::first_command(&mut args)?;
                 let number = self.wanted_buffer(range.map(|r| r.1), args)?;
                 self.go_to_buffer(number, buffer, out)?;
-                return self.run_first(first, out);
+                return self.run_first(first, input, out);
             }
             More::Step(step) => {
                 let count = number(&mut &args[..])?.or(range.map(|r| r.1)).unwrap_or(1);
@@ -763,7 +763,7 @@ impl Editor {
                     hide: bang || self.flag("hidden"),
                     command: args.to_vec(),
                 };
-                return self.in_each(each, out);
+                return self.in_each(each, input, out);
             }
             More::Hide if args.is_empty() => {
                 // Closing the window hides its text.
@@ -791,13 +791,13 @@ impl Editor {
                         self.note = self.describe();
                         Ok(())
                     }
-                    _ if view => self.more(More::View, false, None, &args, out),
+                    _ if view => self.more(More::View, false, None, &args, input, out),
                     _ => self.file_command(b'e', None, &args, false, out),
                 };
                 if view && result.is_ok() {
                     self.set_flag("readonly", true);
                 }
-                return self.settle_window(from, result, first, out);
+                return self.settle_window(from, result, first, input, out);
             }
             More::SplitNew { across } => {
                 let from = self.number;
@@ -810,7 +810,7 @@ impl Editor {
                     b"" => Ok(()),
                     _ => self.file_command(b'e', None, &args, false, out),
                 });
-                return self.settle_window(from, result, first, out);
+                return self.settle_window(from, result, first, input, out);
             }
             More::SplitBuffer => {
                 let mut args = args;
@@ -819,7 +819,7 @@ impl Editor {
                 let from = self.number;
                 self.make_window(false, None, b"", out)?;
                 let result = self.go_to_buffer(number, buffer, out);
-                return self.settle_window(from, result, first, out);
+                return self.settle_window(from, result, first, input, out);
             }
             More::Beside | More::Placed(_) => {
                 if args.is_empty() {
@@ -834,7 +834,7 @@ impl Editor {
                 if let Some((_, count)) = range {
                     line.splice(0..0, count.to_string().bytes());
                 }
-                let result = self.execute(&line, &mut std::io::empty(), out);
+                let result = self.execute(&line, input, out);
                 self.shape = before;
                 return result;
             }
@@ -877,12 +877,12 @@ impl Editor {
                     hide: self.flag("hidden"),
                     command: args.to_vec(),
                 };
-                return self.in_each(each, out);
+                return self.in_each(each, input, out);
             }
             More::Hide => {
                 let hidden = self.flag("hidden");
                 self.set_flag("hidden", true);
-                let result = self.execute(args, &mut std::io::empty(), out);
+                let result = self.execute(args, input, out);
                 self.set_flag("hidden", hidden);
                 return result;
             }
@@ -895,7 +895,7 @@ impl Editor {
                 self.settings.only_read = before;
                 result?;
                 self.set_flag("readonly", true);
-                return self.run_first(first, out);
+                return self.run_first(first, input, out);
             }
             More::Set(scope) => return self.set_options(scope, args, out),
             More::Previous => {

@@ -189,8 +189,7 @@ pub struct Editor {
     last_macro: Option<u8>,
     recovering: bool,
     open_mode: bool,
-    renamed: bool,
-    /// The file of that name when it was read or written last.
+    /// Whether the text can replace the file of its name.
     disk: files::Disk,
     last_pattern: Vec<u8>,
     /// The last pattern in the form that searches, with what it was made from.
@@ -328,6 +327,35 @@ impl<R: BufRead> BufRead for Recorder<'_, R> {
     }
 }
 
+/// What a command reads. Measured: the text of :append is on the lines after it, and in a
+/// list of commands, such as those of :g or of a file, those are in the list. The answers to
+/// a substitution that asks always come from the user.
+struct Input<'a> {
+    list: Option<&'a mut dyn BufRead>,
+    answers: &'a mut dyn BufRead,
+}
+impl<'a> Input<'a> {
+    fn typed(answers: &'a mut dyn BufRead) -> Self {
+        Self {
+            list: None,
+            answers,
+        }
+    }
+    /// For the commands of a list.
+    fn within<'b>(&'b mut self, list: &'b mut dyn BufRead) -> Input<'b> {
+        Input {
+            list: Some(list),
+            answers: &mut *self.answers,
+        }
+    }
+    fn text(&mut self) -> &mut dyn BufRead {
+        match &mut self.list {
+            Some(list) => &mut **list,
+            None => &mut *self.answers,
+        }
+    }
+}
+
 fn read_line(input: &mut dyn BufRead) -> Result<Option<Vec<u8>>> {
     let mut line = Vec::new();
     if input
@@ -400,6 +428,14 @@ impl Editor {
         &mut self,
         line: &[u8],
         input: &mut dyn BufRead,
+        out: &mut dyn Write,
+    ) -> Result<()> {
+        self.command_from(line, &mut Input::typed(input), out)
+    }
+    fn command_from(
+        &mut self,
+        line: &[u8],
+        input: &mut Input<'_>,
         out: &mut dyn Write,
     ) -> Result<()> {
         self.grouped(|editor| editor.execute(line, input, out))

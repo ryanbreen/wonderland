@@ -3,7 +3,7 @@
 //! with their text if an option, a command, or another window keeps it.
 use super::{
     address::number, commands::Later, files::Disk, maps::WindowCommand, names, recovery, seen,
-    settings::Local, Buffer, Editor, Result, MODIFIED, WRITE,
+    settings::Local, Buffer, Editor, Input, Result, MODIFIED, WRITE,
 };
 use std::{collections::BTreeMap, ffi::OsStr, io::Write, os::unix::ffi::OsStrExt};
 
@@ -96,7 +96,6 @@ pub(crate) struct Other {
     /// The window that had it is another one, or gone, so that :ls does not know its line.
     apart: bool,
     disk: Disk,
-    renamed: bool,
     recovery: recovery::Recovery,
     local: Local,
 }
@@ -111,8 +110,7 @@ impl Other {
             left: Left::default(),
             place: None,
             apart: false,
-            disk: Disk::Unknown,
-            renamed: false,
+            disk: Disk::Unread,
             recovery: Default::default(),
             local,
         }
@@ -497,7 +495,7 @@ impl Editor {
     /// Where the cursor is, if there is a text.
     fn here(&self) -> Option<(usize, usize)> {
         // A file of the argument list whose text nobody has wanted yet has no place.
-        let known = self.name.is_empty() || self.disk != Disk::Unknown || !self.buffer.is_empty();
+        let known = self.name.is_empty() || self.disk != Disk::Unread || !self.buffer.is_empty();
         known.then_some((self.buffer.dot.max(1), self.cursor))
     }
     /// Take the file that is edited out of the editor.
@@ -521,7 +519,6 @@ impl Editor {
             place,
             apart: false,
             disk: std::mem::take(&mut self.disk),
-            renamed: std::mem::take(&mut self.renamed),
             recovery: match keep {
                 true => std::mem::take(&mut self.recovery),
                 false => {
@@ -540,7 +537,6 @@ impl Editor {
         self.unlisted = !next.listed;
         self.name = next.name;
         self.disk = next.disk;
-        self.renamed = next.renamed;
         self.recovery = next.recovery;
         self.place = next.place;
         self.left = next.left;
@@ -1028,8 +1024,27 @@ impl Editor {
         self.make_new(keep);
         Ok(())
     }
+    /// Go to a file by the name that it has in a list. If its buffer went away it gets
+    /// another one, and :ls lists it again. Measured: all of that waits until this one can
+    /// be left.
+    fn go_to_listed(&mut self, name: &[u8], how: Leaving, out: &mut dyn Write) -> Result<()> {
+        match self.number_of(name) {
+            Some(number) => self.go_to_buffer(number, how, out)?,
+            None => {
+                let keep = self.parting(how)?;
+                self.enter(0, name, keep, out)?;
+            }
+        }
+        self.unlisted = false;
+        Ok(())
+    }
     /// Run a command in each file of a list or in each window, and stay in the last one.
-    pub(crate) fn in_each(&mut self, mut each: Each, out: &mut dyn Write) -> Result<()> {
+    pub(crate) fn in_each(
+        &mut self,
+        mut each: Each,
+        input: &mut Input<'_>,
+        out: &mut dyn Write,
+    ) -> Result<()> {
         if each.command.is_empty() {
             return Err("Argument required");
         }
@@ -1040,29 +1055,36 @@ impl Editor {
         let command = std::mem::take(&mut each.command);
         for at in each.range.0..=each.range.1 {
             self.checkpoint()?;
-            // The command can change the list, or close windows.
-            let number = match each.list {
-                None if self.window_command(WindowCommand::Go(at), out)? => self.number,
+            // The command can change the list, take a buffer away, or close windows. So each
+            // file is looked up when its turn comes, and an argument by its name.
+            let from = self.number;
+            match each.list {
+                None if self.window_command(WindowCommand::Go(at), out)? => {}
                 None => break,
-                Some(List::Buffers) if self.listed().contains(&at) => at,
+                Some(List::Buffers) if self.listed().contains(&at) => {
+                    self.go_to_buffer(at, how, out)?;
+                }
                 Some(List::Buffers) => continue,
                 Some(List::Arguments) => {
                     let Some(name) = self.arguments.get(at - 1).cloned() else {
                         break;
                     };
-                    let number = self.number_of(&name).unwrap_or(0);
+                    let here = self.number_of(&name) == Some(self.number);
                     // To read the file again would lose the text, as for :rewind.
-                    if number == self.number && self.index != at - 1 && self.buffer.modified() {
+                    if here && self.index != at - 1 && self.buffer.modified() {
                         return Err(MODIFIED);
                     }
-                    self.index = at - 1;
-                    self.expect(&name, None);
-                    number
+                    // What is said about the file has its place in the list, which stays if
+                    // this one cannot be left.
+                    let before = std::mem::replace(&mut self.index, at - 1);
+                    if !here {
+                        self.go_to_listed(&name, how, out)
+                            .inspect_err(|_| self.index = before)?;
+                    }
                 }
-            };
+            }
             let mut first = String::new();
-            if number != self.number {
-                self.go_to_buffer(number, how, out)?;
+            if each.list.is_some() && from != self.number {
                 let note = self.take_note();
                 let note = note
                     .replace(" 1L, ", " 1 line, ")
@@ -1076,7 +1098,7 @@ impl Editor {
             if each.list.is_some() {
                 self.went = None;
             }
-            self.execute(&command, &mut std::io::empty(), out)?;
+            self.execute(&command, input, out)?;
             if each.list.is_some() {
                 let note = self.take_note();
                 if !note.starts_with('"') && !first.is_empty() && !self.options.script {
@@ -1160,6 +1182,7 @@ impl Editor {
         from: usize,
         result: Result<()>,
         first: Option<Vec<u8>>,
+        input: &mut Input<'_>,
         out: &mut dyn Write,
     ) -> Result<()> {
         if let Err(error) = result {
@@ -1174,7 +1197,7 @@ impl Editor {
             self.left_at.remove(&from);
         }
         self.window_command(WindowCommand::Alternate(self.number), out)?;
-        self.run_first(first, out)
+        self.run_first(first, input, out)
     }
     /// Make the file of another window the one that is edited. The text that was here goes
     /// away, unless a window or the option hidden keeps it, or `hide`, or it is not saved

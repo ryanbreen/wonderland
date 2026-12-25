@@ -226,8 +226,10 @@ A command takes the lines that a range names: 5, 2,8, % for all lines, . for thi
 .TP
 .B :w, :w!, :w FILE, :w >>FILE, :w !COMMAND, :sav FILE, :up, :wq, :x, ZZ
 Save, also over a read-only file, to another file, at the end of one that exists, or as the input of a command, save under
-a new name, save if something changed, and save and leave. A command's input is not a saved file. When
-another program changed the file since vi read or wrote it, only :w! writes it.
+a new name, save if something changed, and save and leave. A command's input is not a saved file. Without ! a text
+replaces a file only if all of it was read from that file or saved there, and the file has not changed since. So
+only :w! writes it after another program changed it, after :f with a name that exists, and after :w >> or a
+part of the text went there.
 .TP
 .B :q, :q!, :qa, ZQ
 Leave, and leave without saving.
@@ -398,7 +400,8 @@ With linebreak and showbreak both set, a row next to a tab can end a word earlie
 Nothing is said when a file is opened that another vi has open. The one that saves last is told that the file
 has changed.
 .IP \(bu 2
-:g cannot run :so.
+:g cannot run :so. :argdo, :bufdo, and :windo end when their command fails in one of the files, where Vim goes on. After Q, a
+:s that asks takes y, and every other answer is n.
 .IP \(bu 2
 A number in front of :clo, :hid, :on, and :q can only be the one of the window with the cursor. After Q, :sp and the other
 commands that open a window are refused. A range that goes backwards is refused, where Vim asks to turn it around.

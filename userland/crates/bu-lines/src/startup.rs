@@ -1,7 +1,7 @@
 //! What ex and vi read when they start: Vim's reference manual, starting.txt, and POSIX's
 //! Initialization in ex and vi. A line that this editor cannot use gives one warning, and
 //! the lines after it still run.
-use super::{recovery, seen, Editor, Result, WRITE};
+use super::{recovery, seen, Editor, Input, Result, WRITE};
 use std::{
     env,
     ffi::OsStr,
@@ -287,12 +287,25 @@ impl Editor {
         }
     }
 
-    /// Run the commands of a file, and collect what is wrong with it.
+    /// Run the commands of a startup file. Nobody is there yet to answer questions.
     fn run_file(
         &mut self,
         name: &[u8],
         text: &[u8],
         wrong: &mut Vec<Vec<u8>>,
+        out: &mut dyn Write,
+    ) -> Result<()> {
+        let mut nobody = io::empty();
+        self.run_lines(name, text, wrong, &mut Input::typed(&mut nobody), out)
+    }
+
+    /// Run the commands of a file, and collect what is wrong with it.
+    fn run_lines(
+        &mut self,
+        name: &[u8],
+        text: &[u8],
+        wrong: &mut Vec<Vec<u8>>,
+        input: &mut Input<'_>,
         out: &mut dyn Write,
     ) -> Result<()> {
         let mut joined = !self.compatible;
@@ -319,15 +332,15 @@ impl Editor {
             // Text for :append and the like is on the lines that follow.
             let rest = lines[at + 1..].iter().map(|(_, line)| line.as_slice());
             let rest: Vec<u8> = rest.flat_map(|line| [line, b"\n"].concat()).collect();
-            let mut input = &rest[..];
+            let mut after = &rest[..];
             if let Some(source) = self.sources.last_mut() {
                 source.1 = *number;
             }
             let result = match self.sourced(line) {
-                Some(path) => self.source_file(&path, wrong, out),
-                None => self.command(line, &mut input, out),
+                Some(path) => self.source_file(&path, wrong, input, out),
+                None => self.command_from(line, &mut input.within(&mut after), out),
             };
-            let taken = &rest[..rest.len() - input.len()];
+            let taken = &rest[..rest.len() - after.len()];
             count = count.max(1 + taken.iter().filter(|&&b| b == b'\n').count());
             match result {
                 Err(error) => {
@@ -435,6 +448,7 @@ impl Editor {
         &mut self,
         path: &[u8],
         wrong: &mut Vec<Vec<u8>>,
+        input: &mut Input<'_>,
         out: &mut dyn Write,
     ) -> Result<()> {
         if self.sources.len() >= DEPTH {
@@ -449,7 +463,7 @@ impl Editor {
             Ok(whole) if !self.starting => whole.as_os_str().as_bytes(),
             _ => path,
         };
-        self.run_file(name, &text, wrong, out)
+        self.run_lines(name, &text, wrong, input, out)
     }
 }
 

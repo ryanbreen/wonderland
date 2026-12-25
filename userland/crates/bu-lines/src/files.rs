@@ -44,16 +44,23 @@ fn can_write(name: &[u8]) -> bool {
 
 /// Why a file is not written: another program wrote it.
 pub(crate) const CHANGED: &str = "The file changed since it was read";
+const EXISTS: &str = "File exists";
 
-/// What a file was when it was read or written last.
+/// What the file of a text's name was when all of the text was read from it, or was written
+/// to it as a whole. Only then, and while the file is still that, can the text replace it
+/// without !. Text that is added to a file, and a part of the text, change nothing here.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) enum Disk {
-    /// It was not looked at.
+    /// It was not read yet, or nobody can look at it.
     #[default]
-    Unknown,
+    Unread,
+    /// The text came from elsewhere, and got the name later.
+    Foreign,
     Missing,
     /// Its device, its inode, its size, and when it was written.
     File([u64; 3], (i64, i64)),
+    /// The device and the inode of something else, such as a terminal.
+    Special([u64; 2]),
 }
 
 impl Disk {
@@ -63,8 +70,17 @@ impl Disk {
     pub(crate) fn now(name: &[u8]) -> Self {
         match fs::metadata(OsStr::from_bytes(name)) {
             Ok(m) if m.is_file() => Self::of(&m),
+            Ok(m) => Self::Special([m.dev(), m.ino()]),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Self::Missing,
-            _ => Self::Unknown,
+            Err(_) => Self::Unread,
+        }
+    }
+    /// Why the text cannot take the place of what is there now, if it cannot.
+    fn refusal(self, now: Self) -> Option<&'static str> {
+        match self {
+            Self::File(..) | Self::Special(_) if self == now => None,
+            Self::File(..) | Self::Special(_) => Some(CHANGED),
+            Self::Unread | Self::Foreign | Self::Missing => Some(EXISTS),
         }
     }
 }
@@ -237,7 +253,7 @@ impl Editor {
         let mut script = Vec::new();
         // Measured: the last command has the names that it had when it ran.
         let mut names = match cmd.contains(&b'!') {
-            true => std::mem::take(&mut self.last_names),
+            true => self.last_names.clone(),
             false => Vec::new(),
         };
         let mut quote = 0;
@@ -478,8 +494,7 @@ impl Editor {
             data,
             !self.options.ex && !data.is_empty() && !data.ends_with(b"\n"),
         );
-        self.renamed = false;
-        self.disk = Disk::Unknown;
+        self.disk = Disk::Unread;
         if self.options.ex {
             self.fasten();
         } else if !name.starts_with(b"!") {
@@ -629,8 +644,11 @@ impl Editor {
                         "Invalid redirection"
                     });
                 }
-                self.renamed |= self.name != name;
+                let foreign = self.name != name;
                 self.rename(name, false)?;
+                if foreign {
+                    self.disk = Disk::Foreign;
+                }
                 if self.ask {
                     self.note = self.describe();
                     return Ok(());
@@ -699,7 +717,6 @@ impl Editor {
                     self.went = Some((row, None));
                 }
                 if self.name.is_empty() && !pipe && !self.options.ex {
-                    self.renamed = true;
                     self.name = name
                 } else if !pipe {
                     self.mention(&name);
@@ -714,29 +731,24 @@ impl Editor {
                 }
                 let full = lo == 1 && hi == self.buffer.len();
                 let current = self.name == name;
-                // Whether the file is still what the text came from, or went to last. One
-                // that is gone can be written again.
-                let now = Disk::now(&name);
-                let fresh =
-                    !current || [Disk::Unknown, now].contains(&self.disk) || now == Disk::Missing;
+                // What is added to a file takes nothing from it.
+                let adds = self.options.ex && cmd == b'W';
                 if self.options.ex && !force && !pipe {
                     if self.options.readonly {
                         return Err("File is read-only");
                     }
-                    if path.try_exists().map_err(|_| "Cannot check output file")? {
-                        let adds = cmd == b'W';
-                        if !adds && (!current || self.renamed) && !self.flag("writeany") {
-                            return Err("File exists");
+                    let exists = path.try_exists().map_err(|_| "Cannot check output file")?;
+                    if exists && !adds {
+                        let refusal = match current {
+                            true => self.disk.refusal(Disk::now(&name)),
+                            false => Some(EXISTS),
+                        };
+                        if let Some(error) = refusal.filter(|_| !self.flag("writeany")) {
+                            return Err(error);
                         }
-                        if !adds && !full {
+                        if !full {
                             return Err("Partial write requires !");
                         }
-                    }
-                    if !fresh && !self.flag("writeany") {
-                        return Err(match self.disk {
-                            Disk::Missing => "File exists",
-                            _ => CHANGED,
-                        });
                     }
                 }
                 if self.options.ex && !pipe && !current {
@@ -778,9 +790,7 @@ impl Editor {
                         self.io_error(&name, e);
                         self.blame(&name, "Cannot open output file")
                     })?;
-                    if full
-                        && (!self.options.ex || cmd != b'W' && (current || self.name.is_empty()))
-                    {
+                    if full && (!self.options.ex || !adds && (current || self.name.is_empty())) {
                         self.buffer.saved()
                     }
                     if self.options.ex {
@@ -790,20 +800,17 @@ impl Editor {
                             hi + 1 - lo
                         };
                         let flag = if is_new { " [New]" } else { "" };
-                        let done = if cmd == b'W' { " appended" } else { " written" };
+                        let done = if adds { " appended" } else { " written" };
                         self.tell_file(&name, flag, (lines, bytes.len()), done);
                     }
-                    // Text that is added to a file that changed leaves it changed.
-                    let known = current && (fresh || cmd != b'W');
                     // Measured: a file that has other text too is not the one of this text.
                     // Where Vim is compatible it is, but only :w! writes it.
-                    let adds = self.options.ex && cmd == b'W';
                     let adopts = self.name.is_empty()
                         && (!self.options.ex || full && (!adds || self.compatible));
-                    if adopts && adds {
-                        self.renamed = true;
-                    } else if adopts || known {
+                    if full && !adds && (adopts || current) {
                         self.disk = Disk::now(&name);
+                    } else if adopts {
+                        self.disk = Disk::Foreign;
                     }
                     if adopts {
                         self.name = name;
@@ -812,9 +819,6 @@ impl Editor {
                         }
                     } else if !current {
                         self.mention(&name);
-                    }
-                    if current {
-                        self.renamed = false
                     }
                 }
                 self.count(bytes.len(), out)?;
