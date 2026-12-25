@@ -13,6 +13,7 @@ bu-nls = { path = "../bu-nls" }
 bu-regex = { path = "../bu-regex" }
 bu-screen = { path = "../bu-screen" }
 bu-sys = { path = "../bu-sys" }
+bu-time = { path = "../bu-time" }
 
 [lints]
 workspace = true
