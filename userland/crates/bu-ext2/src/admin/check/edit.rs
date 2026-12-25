@@ -608,7 +608,7 @@ fn changeable(f: &mut File, disk: &Disk) -> Result<Vec<u8>> {
 #[test]
 fn a_session_stays_within_what_can_be_undone() {
     let (mut f, _, _) = super::tests::volume("undoable");
-    let disk = Disk::load(&mut f).unwrap();
+    let disk = Disk::open(&mut f, How::default()).unwrap();
     let mut ed = Editor::new(&mut f, disk, true).unwrap();
     ed.held_back = Some(64 << 10);
     let mut make = |name: &[u8], size| {

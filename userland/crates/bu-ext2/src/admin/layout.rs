@@ -131,6 +131,9 @@ pub(super) const INODES_UNUSED: usize = 1;
 pub(super) const BLOCKS_UNUSED: usize = 2;
 pub(super) const TABLE_ZEROED: usize = 4;
 
+/// What a node of a tree of extents begins with.
+pub(super) const EXTENT_NODE: usize = 0xf30a;
+
 /// How far to go with an image that is damaged or not understood.
 #[derive(Clone, Copy, Default)]
 pub(super) struct How {

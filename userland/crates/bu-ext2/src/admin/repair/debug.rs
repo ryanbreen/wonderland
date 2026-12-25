@@ -1550,7 +1550,7 @@ fn a_dump_of_a_damaged_file_leaves_the_destination() {
     let dest = std::env::temp_dir().join(format!("bu-ext2-dest-{}", std::process::id()));
     fs::write(&dest, "older").unwrap();
     let dump = |f: &mut File| {
-        let disk = Disk::load(f).unwrap();
+        let disk = Disk::open(f, How::default()).unwrap();
         let done = reader().dump(&disk, f, &[b"file", dest.as_os_str().as_bytes()]);
         (done.is_ok(), fs::read(&dest).unwrap())
     };
@@ -1568,7 +1568,7 @@ fn a_copied_tree_stays_inside_its_destination() {
     let dest = top.join("dest");
     fs::create_dir_all(&dest).unwrap();
     let copy = |f: &mut File| {
-        let disk = Disk::load(f).unwrap();
+        let disk = Disk::open(f, How::default()).unwrap();
         reader()
             .dump_tree(&disk, f, &[b"/", dest.as_os_str().as_bytes()])
             .unwrap();
@@ -1594,7 +1594,7 @@ fn a_copied_tree_replaces_and_repeats_nothing_it_should_not() {
     let dest = top.join("dest");
     fs::create_dir_all(&dest).unwrap();
     let copy = |f: &mut File, sources: &[&[u8]]| {
-        let disk = Disk::load(f).unwrap();
+        let disk = Disk::open(f, How::default()).unwrap();
         let words = [sources, &[dest.as_os_str().as_bytes()]].concat();
         reader().dump_tree(&disk, f, &words).unwrap();
         fs::read_dir(&dest).unwrap().count()
@@ -1621,7 +1621,7 @@ fn a_copied_tree_replaces_and_repeats_nothing_it_should_not() {
 fn an_edit_stays_in_the_table_of_inodes() {
     let (mut f, _, _) = crate::admin::check::tests::volume("table");
     let set = |f: &mut File, change: fn(&mut Disk)| {
-        let mut disk = Disk::load(f).unwrap();
+        let mut disk = Disk::open(f, How::default()).unwrap();
         change(&mut disk);
         let mut ed = Editor::new(f, disk, true).unwrap();
         let mut session = reader();
@@ -1642,7 +1642,7 @@ fn an_edit_stays_in_the_table_of_inodes() {
 fn an_entry_can_name_an_impossible_inode() {
     let (mut f, _, kind) = crate::admin::check::tests::volume("impossible");
     super::write(&mut f, kind - 7, &5000u32.to_le_bytes()).unwrap();
-    let disk = Disk::load(&mut f).unwrap();
+    let disk = Disk::open(&mut f, How::default()).unwrap();
     let mut ed = Editor::new(&mut f, disk, true).unwrap();
     let mut session = reader();
     session.writable = true;
@@ -1665,7 +1665,7 @@ fn an_entry_can_name_an_impossible_inode() {
 #[test]
 fn a_journal_is_not_written_over_by_what_it_holds() {
     let (mut f, _, _) = crate::admin::check::tests::volume("own-output");
-    let disk = Disk::load(&mut f).unwrap();
+    let disk = Disk::open(&mut f, How::default()).unwrap();
     let top = std::env::temp_dir().join(format!("bu-ext2-log-{}", std::process::id()));
     fs::create_dir(&top).unwrap();
     let (log, link) = (top.join("log"), top.join("link"));

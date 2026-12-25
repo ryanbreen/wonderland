@@ -1,204 +1,692 @@
+//! Images that e2image writes: the metadata packed together, or in the places where
+//! it lies on the volume, or that in the QCOW2 format. What counts as metadata, what
+//! is said, and the layout of the packed form are as Debian 13's e2image has them.
+use super::super::dump::Choice;
+use super::super::files::{attribute_block, has_extents, is_inline, mode};
+use super::super::layout::{How, EXTENT_NODE, INODES_UNUSED};
 use super::*;
+use std::collections::BTreeSet;
+use std::ops::Range;
+use std::time::Instant;
+mod qcow;
 
-// The compact image stores the superblock, descriptors, concatenated inode
-// tables, and packed bitmaps. Leave machine identification fields blank.
-fn compact(d: &Disk, f: &mut File, path: &OsStr, dest: &OsStr) -> Result<()> {
+const USAGE: &str =
+    "Usage: e2image [ -r|-Q ] [ -af ] [ -b superblock ] [ -B blocksize ] device image-file
+       e2image -r [ -acfnp ] [ -b superblock ] [ -B blocksize ] device image-file
+";
+const IN_USE: &str = "
+Running e2image on a R/W mounted filesystem can result in an
+inconsistent image which will not be useful for debugging purposes.
+Use -f option if you really want to do that.
+";
+/// How much is read at once.
+const CHUNK: usize = 1 << 20;
+
+fn refused(text: impl Into<Vec<u8>>) -> Error {
+    reported(text.into(), 1)
+}
+
+/// Part of a volume, and where its bytes lie in the source. Without a place it is
+/// all zeros.
+struct Piece {
+    at: usize,
+    from: Option<usize>,
+    len: usize,
+}
+
+/// Read as much as can be read. What is left out is told, by its number, and noted.
+struct Source<'a> {
+    f: &'a mut File,
+    size: usize,
+    failed: bool,
+}
+impl Source<'_> {
+    /// The blocks from a place on, each of them if it could be read.
+    fn blocks(&mut self, at: usize, piece: &Piece) -> Result<Vec<Option<Vec<u8>>>> {
+        let size = self.size;
+        let Some(from) = piece.from else {
+            return Ok(vec![Some(vec![0; size]); piece.len / size]);
+        };
+        if let Ok(data) = read(self.f, from, piece.len) {
+            return Ok(data.chunks(size).map(|b| Some(b.to_vec())).collect());
+        }
+        let mut found = Vec::new();
+        for i in 0..piece.len / size {
+            found.push(match read(self.f, from + i * size, size) {
+                Ok(data) => Some(data),
+                Err(e) => {
+                    let (why, n) = (reason(&e), at / size + i);
+                    writeln!(bu_sys::messages(), "e2image: {why} error reading block {n}")?;
+                    self.failed = true;
+                    None
+                }
+            });
+        }
+        Ok(found)
+    }
+}
+
+/// The blocks that an image of a volume has.
+struct Chosen<'a> {
+    disk: &'a Disk,
+    source: Source<'a>,
+    /// Those of files as well.
+    data: bool,
+    runs: Vec<Range<usize>>,
+    /// The ends of the tables of inodes, which were never used.
+    idle: Vec<Range<usize>>,
+    /// Blocks that lead to others, and how many steps they are above the data.
+    seen: BTreeSet<(usize, usize)>,
+}
+impl Chosen<'_> {
+    fn add(&mut self, first: usize, count: usize) {
+        let end = first.saturating_add(count).min(self.disk.blocks);
+        if first >= end || first < self.disk.first.min(1) {
+            return;
+        }
+        match self.runs.last_mut() {
+            Some(last) if last.end == first => last.end = end,
+            _ => self.runs.push(first..end),
+        }
+    }
+    fn block(&mut self, n: usize) -> Result<Option<Vec<u8>>> {
+        let size = self.disk.size;
+        let piece = Piece {
+            at: n * size,
+            from: Some(n * size),
+            len: size,
+        };
+        Ok(self.source.blocks(piece.at, &piece)?.pop().flatten())
+    }
+    /// A block that leads to others, unless it was read before or cannot be one.
+    fn leads(&mut self, n: usize, depth: usize) -> Result<Option<Vec<u8>>> {
+        if n == 0 || n >= self.disk.blocks || !self.seen.insert((n, depth)) {
+            return Ok(None);
+        }
+        self.add(n, 1);
+        self.block(n)
+    }
+    fn pointers(&mut self, n: usize, depth: usize, data: bool) -> Result<()> {
+        if depth == 0 {
+            if data && n != 0 {
+                self.add(n, 1);
+            }
+            return Ok(());
+        }
+        if depth == 1 && !data {
+            if n != 0 {
+                self.add(n, 1);
+            }
+            return Ok(());
+        }
+        let block = self.leads(n, depth)?.unwrap_or_default();
+        for next in block.chunks_exact(4) {
+            self.pointers(long(next, 0), depth - 1, data)?;
+        }
+        Ok(())
+    }
+    /// What a node of a tree of extents leads to. A damaged one leads nowhere.
+    fn extents(&mut self, node: &[u8], most: usize, data: bool) -> Result<()> {
+        let depth = word(node, 6);
+        if word(node, 0) != EXTENT_NODE || depth > most {
+            return Ok(());
+        }
+        for entry in node[12..].chunks_exact(12).take(word(node, 2)) {
+            if depth == 0 {
+                let len = word(entry, 4);
+                let count = if len > 0x8000 { len - 0x8000 } else { len };
+                if data {
+                    self.add(long(entry, 8) | word(entry, 6) << 32, count);
+                }
+                continue;
+            }
+            let next = long(entry, 4) | word(entry, 8) << 32;
+            if let Some(child) = self.leads(next, depth)? {
+                self.extents(&child, depth - 1, data)?;
+            }
+        }
+        Ok(())
+    }
+    fn inode(&mut self, n: usize, inode: &[u8]) -> Result<()> {
+        let kind = mode(inode) >> 12;
+        if word(inode, 26) == 0 || mode(inode) == 0 {
+            return Ok(());
+        }
+        let attributes = attribute_block(inode);
+        if attributes != 0 {
+            self.add(attributes, 1);
+        }
+        if matches!(kind, 1 | 2 | 6 | 12) || is_inline(inode) {
+            return Ok(());
+        }
+        if self.disk.fast_link(inode).is_some() {
+            return Ok(());
+        }
+        // What the volume keeps in files of its own, among them the list of orphans and
+        // the quotas of projects, is metadata, but for the room for more descriptors,
+        // and so are directories and the targets of links.
+        let sb = &self.disk.sb;
+        let first = if long(sb, 76) == 0 { 11 } else { long(sb, 84) };
+        let own = n < first || [0x280, 620].iter().any(|&at| long(sb, at) == n);
+        let data = self.data || (kind != 8 || own) && n != 7;
+        if has_extents(inode) {
+            return self.extents(&inode[40..100], 5, data);
+        }
+        for i in 0usize..15 {
+            self.pointers(long(inode, 40 + i * 4), i.saturating_sub(11), data)?;
+        }
+        Ok(())
+    }
+    /// What a group keeps for itself, and what its inodes lead to.
+    fn group(&mut self, g: usize) -> Result<()> {
+        let disk = self.disk;
+        let group = disk.group(self.source.f, g)?;
+        if disk.places(g, group.block_map, 1) {
+            self.add(group.block_map, 1);
+        }
+        if disk.places(g, group.inode_map, 1) && !group.says(INODES_UNUSED) {
+            self.add(group.inode_map, 1);
+        }
+        if !disk.places(g, group.table, disk.table) {
+            return Ok(());
+        }
+        let used = if group.says(INODES_UNUSED) {
+            0
+        } else if group.expected == Some(group.sum) {
+            disk.ipg.saturating_sub(group.unused)
+        } else {
+            disk.ipg
+        };
+        let (size, bytes) = (disk.size, disk.inode_bytes());
+        let count = (used * bytes).div_ceil(size);
+        self.add(group.table, count);
+        self.idle
+            .push(group.table + count..group.table + disk.table);
+        for first in (0..count).step_by(CHUNK / size) {
+            let at = (group.table + first) * size;
+            let piece = Piece {
+                at,
+                from: Some(at),
+                len: (count - first).min(CHUNK / size) * size,
+            };
+            let table = self.source.blocks(at, &piece)?;
+            for (i, block) in table.iter().enumerate() {
+                let n = g * disk.ipg + (first + i) * (size / bytes) + 1;
+                for (i, inode) in block.iter().flat_map(|b| b.chunks_exact(bytes)).enumerate() {
+                    self.inode(n + i, inode)?;
+                }
+            }
+        }
+        Ok(())
+    }
+    /// Every block that is in use, but for those that the device has lost and the idle
+    /// ones. Of a group whose bitmap cannot be read, that is all of them.
+    fn in_use(&mut self) -> Result<()> {
+        let disk = self.disk;
+        let owned = std::mem::take(&mut self.runs);
+        for g in 0..disk.count {
+            let (group, span) = (disk.group(self.source.f, g)?, disk.span(g));
+            let Ok(map) = disk.block_map(self.source.f, g, &group) else {
+                self.add(span.start, span.len());
+                continue;
+            };
+            for i in (0..span.len().div_ceil(disk.ratio)).filter(|&i| bit(&map, i)) {
+                let first = span.start + i * disk.ratio;
+                self.add(first, disk.ratio.min(span.end - first));
+            }
+        }
+        let used = std::mem::replace(&mut self.runs, owned);
+        let bad = disk.bad_blocks(self.source.f).unwrap_or_default();
+        let bad = bad.iter().map(|run| run.block..run.block + run.count);
+        let mut without: Vec<_> = self.idle.drain(..).chain(bad).collect();
+        without.sort_unstable_by_key(|run| run.start);
+        let mut without = without.into_iter().peekable();
+        for run in used {
+            let mut start = run.start;
+            while start < run.end {
+                while without.next_if(|out| out.end <= start).is_some() {}
+                let out = without.peek().cloned().unwrap_or(run.end..run.end);
+                self.add(start, out.start.min(run.end).saturating_sub(start));
+                start = if out.start < run.end {
+                    out.end
+                } else {
+                    run.end
+                };
+            }
+        }
+        Ok(())
+    }
+}
+/// The parts of the volume that go into an image, in order.
+fn chosen(
+    disk: &Disk,
+    f: &mut File,
+    copy: Option<usize>,
+    data: bool,
+) -> Result<(Vec<Piece>, bool)> {
+    let size = disk.size;
+    let mut chosen = Chosen {
+        disk,
+        source: Source {
+            f,
+            size,
+            failed: false,
+        },
+        data,
+        runs: Vec::new(),
+        idle: Vec::new(),
+        seen: BTreeSet::new(),
+    };
+    // The first superblock and its descriptors, and the copy that was asked for.
+    chosen.add(disk.start(0), 1);
+    for g in (0..disk.count).step_by(size / disk.desc) {
+        chosen.add(disk.descriptor_offset(g) / size, 1);
+    }
+    if let Some(copy) = copy {
+        let copies = disk.copies(copy.saturating_sub(disk.first) / disk.per);
+        chosen.add(copy, 1);
+        let (first, count) = copies.descriptors.unwrap_or_default();
+        chosen.add(first, count);
+    }
+    if let Some(at) = disk.protected() {
+        chosen.add(at, 1);
+    }
+    for g in 0..disk.count {
+        chosen.group(g)?;
+    }
+    if data {
+        chosen.in_use()?;
+    }
+    let mut runs = std::mem::take(&mut chosen.runs);
+    runs.sort_unstable_by_key(|run| run.start);
+    let mut pieces: Vec<Piece> = Vec::new();
+    for run in runs {
+        let (at, end) = (run.start * size, run.end * size);
+        match pieces.last_mut() {
+            Some(last) if at <= last.at + last.len => last.len = last.len.max(end - last.at),
+            _ => pieces.push(Piece {
+                at,
+                from: Some(at),
+                len: end - at,
+            }),
+        }
+    }
+    Ok((pieces, chosen.source.failed))
+}
+
+/// The packed form: a header, the superblock, the descriptors, the tables of inodes,
+/// and the bitmaps, without the gaps between them. Who made it, and where, stays blank.
+fn pack(d: &Disk, f: &mut File, path: &OsStr, dest: &OsStr) -> Result<()> {
     let mut header = vec![0; d.size];
-    put32(&mut header, 0, 0x7f2bb710);
+    put32(&mut header, 0, 0x7f2b_b710);
     store(&mut header[4..20], b"Ext2 Image 1.0");
     store(&mut header[124..188], path.as_bytes());
     header[188..204].copy_from_slice(&d.sb[104..120]);
     put32(&mut header, 204, d.size);
     put32(&mut header, 248, now()?);
-    let desc = (d.count * 32).div_ceil(d.size);
-    let tables = (2 + desc) * d.size;
+    let bits = d.per / d.ratio;
+    let round = |bytes: usize| bytes.next_multiple_of(d.size);
+    let tables = 2 * d.size + round(d.count * d.desc);
     let blocks = tables + d.count * d.table * d.size;
-    let inodes = blocks + (d.per * d.count).div_ceil(8 * d.size) * d.size;
-    let end = inodes + (d.ipg * d.count).div_ceil(8 * d.size) * d.size;
-    if end > u32::MAX as usize || d.per % 8 != 0 || d.ipg % 8 != 0 {
-        return Err(bad());
+    let inodes = blocks + round((bits * d.count).div_ceil(8));
+    let end = inodes + round((d.ipg * d.count).div_ceil(8));
+    if inodes > u32::MAX as usize || !d.ipg.is_multiple_of(8) {
+        return Err(refused(
+            "e2image: the volume is too large for a packed image; use -r or -Q\n",
+        ));
     }
     for (i, v) in [d.size, tables, inodes, blocks].into_iter().enumerate() {
         put32(&mut header, 284 + i * 4, v)
     }
-    let copy = |f: &mut File, put: &mut dyn FnMut(usize, &[u8]) -> Result<()>| -> Result<()> {
-        put(0, &header)?;
-        put(d.size, &d.sb)?;
-        for i in 0..desc {
-            put((2 + i) * d.size, &d.block(f, d.first + 1 + i)?)?
-        }
-        for g in 0..d.count {
-            let gd = d.descriptor(f, g)?;
-            for i in 0..d.table {
-                put(
-                    tables + (g * d.table + i) * d.size,
-                    &d.block(f, long(&gd, 8) + i)?,
-                )?;
+    let mut table = Vec::new();
+    for g in 0..d.count {
+        table.extend(read(f, d.descriptor_offset(g), d.desc)?);
+    }
+    let mut parts = Vec::new();
+    for g in 0..d.count {
+        let group = d.described(g, &table[g * d.desc..][..d.desc]);
+        let bytes = [bits / 8, d.ipg / 8];
+        for (place, count) in [
+            (group.table, d.table),
+            (group.block_map, 1),
+            (group.inode_map, 1),
+        ] {
+            if !d.places(g, place, count) || place + count > d.held {
+                return Err(refused(format!(
+                    "e2image: group {g} is damaged; use -r or -Q\n"
+                )));
             }
-            for (off, start, bytes) in [(0, blocks, d.per / 8), (4, inodes, d.ipg / 8)] {
-                put(start + g * bytes, &d.block(f, long(&gd, off))?[..bytes])?;
-            }
         }
-        Ok(())
-    };
-    // Read it all once, so that a damaged volume costs no older image.
-    copy(f, &mut |_, _| Ok(()))?;
+        parts.push((tables + g * d.table * d.size, group.table, d.table * d.size));
+        parts.push((blocks + g * bytes[0], group.block_map, bytes[0]));
+        parts.push((inodes + g * bytes[1], group.inode_map, bytes[1]));
+    }
     let mut to = destination(&[f], dest, 0o600)?;
     to.set_len(0)?;
     to.set_len(end as u64)?;
-    copy(f, &mut |at, data| write(&mut to, at, data))?;
+    write(&mut to, d.size, &d.sb)?;
+    write(&mut to, 2 * d.size, &table)?;
+    for (at, block, len) in parts {
+        for first in (0..len).step_by(CHUNK) {
+            let data = read(f, block * d.size + first, CHUNK.min(len - first))?;
+            if data.iter().any(|&b| b != 0) {
+                write(&mut to, at + first, &data)?;
+            }
+        }
+    }
+    // Until it has its header, it is no image.
+    write(&mut to, 0, &header)?;
     to.sync_all()
 }
 
-// Mark direct directory data, indirect maps, and external attribute blocks.
-// Limit recursion to the three levels defined by classic ext2.
-fn collect(
-    d: &Disk,
-    f: &mut File,
-    map: &mut [u8],
-    block: usize,
-    level: usize,
-    dir: bool,
-) -> Result<()> {
-    if block == 0 || (level == 0 && !dir) {
-        return Ok(());
-    }
-    if block >= d.blocks {
-        return Err(bad());
-    }
-    if bit(map, block) {
-        return Ok(());
-    }
-    mark(map, block);
-    if level > 0 && (level > 1 || dir) {
-        for ptr in d.block(f, block)?.chunks_exact(4) {
-            collect(d, f, map, long(ptr, 0), level - 1, dir)?
+/// Where an image goes.
+enum Target {
+    Stream(usize),
+    File(File),
+    Packed(qcow::Writer),
+}
+/// What is done with the blocks, and what was done.
+struct Copy<'a> {
+    size: usize,
+    to: Target,
+    /// Zeros are there already.
+    fresh: bool,
+    compare: bool,
+    dry: bool,
+    out: &'a mut dyn Write,
+    same: usize,
+}
+impl Copy<'_> {
+    fn blocks(&mut self, at: usize, blocks: &[Option<Vec<u8>>]) -> Result<()> {
+        let size = self.size;
+        let old = match &mut self.to {
+            Target::File(to) if self.compare => read(to, at, blocks.len() * size).ok(),
+            _ => None,
+        };
+        let mut ready = Vec::new();
+        for (i, block) in blocks.iter().enumerate() {
+            let same = |block: &Vec<u8>| match &old {
+                Some(old) => old[i * size..][..size] == **block,
+                None => self.fresh && block.iter().all(|&b| b == 0),
+            };
+            let block = block.as_ref().filter(|block| !same(block));
+            self.same += usize::from(old.is_some() && block.is_none());
+            match block {
+                Some(_) if self.dry => writeln!(self.out, "Writing block {}", at / size + i)?,
+                Some(block) => {
+                    ready.extend_from_slice(block);
+                    continue;
+                }
+                None => {}
+            }
+            self.write(at + i * size - ready.len(), &ready)?;
+            ready.clear();
         }
+        self.write(at + blocks.len() * size - ready.len(), &ready)
+    }
+    fn write(&mut self, at: usize, data: &[u8]) -> Result<()> {
+        if data.is_empty() {
+            return Ok(());
+        }
+        match &mut self.to {
+            Target::Stream(sent) => {
+                fill(sent, at)?;
+                *sent += data.len();
+                bu_sys::DataOutput.write_all(data)
+            }
+            Target::File(to) => write(to, at, data),
+            Target::Packed(to) => to.put(at, data),
+        }
+    }
+}
+/// Send zeros up to a place.
+fn fill(sent: &mut usize, to: usize) -> Result<()> {
+    let zeros = vec![0; CHUNK.min(to - *sent)];
+    while *sent < to {
+        let n = zeros.len().min(to - *sent);
+        bu_sys::DataOutput.write_all(&zeros[..n])?;
+        *sent += n;
     }
     Ok(())
 }
 
-fn selected(d: &Disk, f: &mut File, all: bool) -> Result<Vec<u8>> {
-    if d.blocks * d.size > 1usize << 32 {
-        return Err(bad());
+/// The file or the device for the image, which is not the source.
+fn target(source: &File, path: &OsStr, size: usize, change: bool) -> Result<(File, bool)> {
+    let new = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path);
+    let to = match new {
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+            bu_probe::image(Path::new(path), true)?
+        }
+        other => other?,
+    };
+    let (a, b) = (source.metadata()?, to.metadata()?);
+    let device = !b.is_file();
+    if (a.dev(), a.ino()) == (b.dev(), b.ino()) || device && a.rdev() == b.rdev() {
+        return Err(Error::other("input and output are the same file"));
     }
-    let mut map = vec![0; d.blocks.div_ceil(8)];
-    for g in 0..d.count {
-        let gd = d.descriptor(f, g)?;
-        let start = d.base(g);
-        if all {
-            let m = d.block(f, long(&gd, 0))?;
-            for i in 0..d.per.min(d.blocks - start) {
-                if bit(&m, i) {
-                    mark(&mut map, start + i)
-                }
-            }
-            continue;
+    if device {
+        if (bu_probe::size(&to)? as usize) < size {
+            return Err(Error::other("the device is smaller than the volume"));
         }
-        if d.backup(g) {
-            for b in start..start + 1 + (d.count * 32).div_ceil(d.size) + word(&d.sb, 206) {
-                if b >= d.blocks {
-                    return Err(bad());
-                }
-                mark(&mut map, b)
-            }
-        }
-        mark(&mut map, long(&gd, 0));
-        mark(&mut map, long(&gd, 4));
-        let used = d.block(f, long(&gd, 4))?;
-        for i in 0..d.table {
-            let table = long(&gd, 8) + i;
-            let bytes = d.block(f, table)?;
-            for (j, inode) in bytes.chunks_exact(d.inode_bytes()).enumerate() {
-                let n = i * (d.size / d.inode_bytes()) + j;
-                if n >= d.ipg || !bit(&used, n) {
-                    continue;
-                }
-                mark(&mut map, table);
-                let kind = word(inode, 0) >> 12;
-                collect(d, f, &mut map, long(inode, 104), 0, true)?;
-                if matches!(kind, 4 | 8 | 10) && long(inode, 28) > 0 {
-                    for slot in 0usize..15 {
-                        collect(
-                            d,
-                            f,
-                            &mut map,
-                            long(inode, 40 + 4 * slot),
-                            slot.saturating_sub(11),
-                            kind != 8,
-                        )?
-                    }
-                }
-            }
-        }
+    } else if change {
+        to.set_len(0)?;
+        to.set_len(size as u64)?;
+    } else if (b.len() as usize) < size {
+        to.set_len(size as u64)?;
     }
-    Ok(map)
+    Ok((to, device))
 }
 
-pub(super) fn run(d: &Disk, f: &mut File, p: &Parsed<'_>, out: &mut impl Write) -> Result<()> {
-    let dest = p.operands[1];
-    if !flag(p, "r") {
-        if p.options
-            .iter()
-            .any(|o| matches!(o.name, "a" | "c" | "n" | "p"))
-            || dest == "-"
-        {
-            return Err(Error::other("raw mode required"));
+/// How far the copy is, once a second where that was asked for.
+struct Progress {
+    total: usize,
+    began: Instant,
+    told: u64,
+}
+impl Progress {
+    fn say(&mut self, done: usize) -> Result<()> {
+        let seconds = self.began.elapsed().as_secs();
+        if done == 0 || seconds > self.told {
+            self.told = seconds;
+            let (total, turn) = (self.total, if done == 0 { "" } else { "\r" });
+            let percent = done * 100 / total.max(1);
+            let text = format!("{turn}Copying {done} / {total} blocks ({percent}%)");
+            bu_sys::messages().write_all(text.as_bytes())?;
         }
-        return compact(d, f, p.operands[0], dest);
+        Ok(())
     }
-    let selected = selected(d, f, flag(p, "a"))?;
-    let compare = flag(p, "c");
-    let dry = flag(p, "n");
-    let size = d.blocks * d.size;
-    let mut file = if dest == "-" {
-        if dry || compare {
-            return Err(Error::other("file output required"));
+    fn end(&self, size: usize) -> Result<()> {
+        let (total, spent) = (self.total, self.began.elapsed().as_secs());
+        let (h, m, s) = (spent / 3600, spent / 60 % 60, spent % 60);
+        let mut text = format!("\rCopied {total} / {total} blocks (100%) in {h:02}:{m:02}:{s:02} ");
+        if spent > 0 {
+            let speed = (total * size) as f64 / (1 << 20) as f64 / spent as f64;
+            text += &format!("at {speed:.2} MB/s");
         }
-        None
-    } else {
-        let to = destination(&[f], dest, 0o600)?;
-        if !compare && !dry {
-            to.set_len(0)?;
-        }
-        if !dry || to.metadata()?.len() == 0 {
-            to.set_len(size as u64)?
-        }
-        Some(to)
+        writeln!(bu_sys::messages(), "{text}       ")
+    }
+}
+
+/// Whether the volume can change while it is read.
+fn is_changing(path: &OsStr) -> bool {
+    let Some((name, _)) = bu_probe::mount_point(Path::new(path)) else {
+        return false;
     };
-    let zeros = vec![0; d.size];
-    let mut count = 0;
-    for i in 0..d.blocks {
-        if !bit(&selected, i) {
-            if file.is_none() {
-                bu_sys::DataOutput.write_all(&zeros)?
-            }
-            continue;
+    let rows = bu_mount::mounts().unwrap_or_default();
+    let mut rows = rows.iter().filter(|row| row.target == name);
+    rows.any(|row| bu_mount::options_match(b"rw", row.options.as_bytes()))
+}
+
+pub(super) fn run(args: &[OsString], out: &mut impl Write) -> Result<()> {
+    if args.first().is_some_and(|a| a == "--help") {
+        return out.write_all(USAGE.as_bytes());
+    }
+    writeln!(bu_sys::messages(), "e2image {VERSION}")?;
+    let specs = [
+        ("r", Arg::Flag),
+        ("Q", Arg::Flag),
+        ("a", Arg::Flag),
+        ("f", Arg::Flag),
+        ("c", Arg::Flag),
+        ("n", Arg::Flag),
+        ("p", Arg::Flag),
+        ("b", Arg::Required),
+        ("B", Arg::Required),
+        ("I", Arg::Flag),
+        ("s", Arg::Flag),
+        ("o", Arg::Required),
+        ("O", Arg::Required),
+    ];
+    let specs = specs.map(|(name, arg)| Spec::new(name, name.chars().next(), arg));
+    let p = bu_opt::getopt_native(&specs, args)
+        .map_err(|e| refused(format!("e2image: {}\n{USAGE}", spelled(e.as_bytes()))))?;
+    let lacks = |o: &&bu_opt::OptionValue<'_>| matches!(o.name, "I" | "s" | "o" | "O");
+    if let Some(o) = p.options.iter().find(lacks) {
+        return Err(Error::other(format!("option -{} is not supported", o.name)));
+    }
+    let [path, dest] = p.operands[..] else {
+        return Err(refused(USAGE));
+    };
+    let (raw, packed) = (flag(&p, "r"), flag(&p, "Q"));
+    if raw && packed {
+        return Err(refused(USAGE));
+    }
+    for name in ["a", "b"] {
+        if !raw && !packed && (flag(&p, name) || value(&p, name).is_some()) {
+            return Err(refused(format!(
+                "e2image: -{name} option can only be used with raw or QCOW2 images.\n"
+            )));
         }
-        let buf = d.block(f, i)?;
-        let pos = i * d.size;
-        if let Some(to) = &mut file {
-            if buf == zeros && !compare {
-                continue;
-            }
-            if compare && read(to, pos, d.size)? == buf {
-                continue;
-            }
-            if dry {
-                writeln!(out, "Writing block {i}")?
-            } else {
-                write(to, pos, &buf)?
-            }
+    }
+    for name in ["p", "c", "n"] {
+        if !raw && flag(&p, name) {
+            return Err(refused(format!(
+                "The -{name} option only supported in raw mode\n"
+            )));
+        }
+    }
+    let streams = dest == "-";
+    if streams && flag(&p, "c") {
+        return Err(refused(
+            "The -c option not supported when writing to stdout\n",
+        ));
+    }
+    let device = std::fs::metadata(dest).is_ok_and(|m| m.file_type().is_block_device());
+    if !raw && (streams || device) {
+        let kind = if packed { "QCOW2" } else { "packed" };
+        let to = if streams { "the stdout!" } else { "a device" };
+        return Err(refused(format!(
+            "e2image: {kind} image can not be written to {to}\n"
+        )));
+    }
+    let choice = Choice {
+        superblock: value(&p, "b").map(number).transpose()?,
+        size: value(&p, "B").map(number).transpose()?,
+    };
+    if (raw || packed) && !flag(&p, "f") && is_changing(path) {
+        return Err(refused(IN_USE));
+    }
+    let mut f = File::open(path).map_err(|e| open_failure("e2image", (path, None), e, out))?;
+    let (dry, compare, shown) = (flag(&p, "n"), flag(&p, "c"), flag(&p, "p"));
+    let told = |on: bool| {
+        if on {
+            writeln!(bu_sys::messages(), "Scanning inodes...")?;
+        }
+        Ok::<(), Error>(())
+    };
+    // An image in the QCOW2 format is made a raw one again.
+    let (size, len, pieces, mut failed) = if raw && qcow::is_one(&mut f)? {
+        if choice.superblock.is_some() || choice.size.is_some() {
+            return Err(refused("e2image: a QCOW2 image takes no -b or -B\n"));
+        }
+        let image = qcow::read_map(&mut f)?;
+        (image.cluster, image.size, image.pieces, false)
+    } else {
+        let disk = choice
+            .open(&mut f, How::default())
+            .map_err(|e| open_failure("e2image", (path, Some(&mut f)), e, out))?;
+        if !raw && !packed {
+            return pack(&disk, &mut f, path, dest)
+                .map_err(|e| open_failure("e2image", (dest, None), e, &mut io::sink()));
+        }
+        told(shown)?;
+        let copy = choice.superblock.filter(|_| disk.given.is_some());
+        let (pieces, failed) = chosen(&disk, &mut f, copy, flag(&p, "a"))?;
+        (disk.size, disk.blocks * disk.size, pieces, failed)
+    };
+    let (to, device) = if streams {
+        (Target::Stream(0), false)
+    } else {
+        let opened = target(&f, dest, if packed { 0 } else { len }, !dry && !compare);
+        let (to, device) =
+            opened.map_err(|e| open_failure("e2image", (dest, None), e, &mut io::sink()))?;
+        if packed {
+            (Target::Packed(qcow::Writer::new(to, size, len)?), false)
         } else {
-            bu_sys::DataOutput.write_all(&buf)?
+            (Target::File(to), device)
         }
-        count += 1
+    };
+    let mut progress = shown.then(|| Progress {
+        total: pieces.iter().map(|piece| piece.len.div_ceil(size)).sum(),
+        began: Instant::now(),
+        told: 0,
+    });
+    let mut copy = Copy {
+        size,
+        to,
+        fresh: !device && !compare,
+        compare,
+        dry,
+        out,
+        same: 0,
+    };
+    let mut source = Source {
+        f: &mut f,
+        size,
+        failed: false,
+    };
+    let mut done = 0;
+    if let Some(progress) = &mut progress {
+        progress.say(0)?;
     }
-    if flag(p, "p") {
-        writeln!(bu_sys::messages(), "Copied {count} blocks")?
+    // A cluster can be larger than what is read at once.
+    let chunk = CHUNK.max(size);
+    for piece in &pieces {
+        for first in (0..piece.len).step_by(chunk) {
+            let part = Piece {
+                at: piece.at + first,
+                from: piece.from.map(|from| from + first),
+                len: chunk.min(piece.len - first),
+            };
+            copy.blocks(part.at, &source.blocks(part.at, &part)?)?;
+            done += part.len / size;
+            if let Some(progress) = &mut progress {
+                progress.say(done)?;
+            }
+        }
     }
-    if let Some(to) = file {
-        to.sync_all()?
+    failed |= source.failed;
+    let (to, same) = (copy.to, copy.same);
+    match to {
+        Target::Stream(_) if dry => {}
+        Target::Stream(mut sent) => fill(&mut sent, len)?,
+        Target::File(to) => to.sync_all()?,
+        Target::Packed(to) => to.finish()?,
+    }
+    if let Some(progress) = &progress {
+        progress.end(size)?;
+    }
+    if compare {
+        writeln!(out, "{same} blocks already contained the data to be copied")?;
+    }
+    if failed {
+        // Each block that is missing was told.
+        return Err(refused(""));
     }
     Ok(())
 }

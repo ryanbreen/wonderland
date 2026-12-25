@@ -126,7 +126,7 @@ fn open_failure(
     text.extend_from_slice(path.as_bytes());
     text.push(b'\n');
     let mut said = Ok(());
-    if name == "dumpe2fs" || name == "resize2fs" {
+    if matches!(name, "dumpe2fs" | "resize2fs" | "e2image") {
         said = bu_sys::messages()
             .write_all(&std::mem::take(&mut text))
             .and_then(|()| writeln!(out, "Couldn't find valid filesystem superblock."));
@@ -474,73 +474,6 @@ struct Disk {
     saved: Option<dump::Saved>,
 }
 impl Disk {
-    /// Load a classic image, whose files can be changed as well.
-    fn load(f: &mut File) -> Result<Self> {
-        let sb = read(f, 1024, 1024)?;
-        let log = long(&sb, 24);
-        if word(&sb, 56) != 0xef53
-            || log > 2
-            || long(&sb, 28) != log
-            || long(&sb, 76) > 1
-            || long(&sb, 96) & !2 != 0
-            || long(&sb, 100) & !7 != 0
-            || long(&sb, 92) & !0x3b != 0
-        {
-            return Err(bad());
-        }
-        let size = 1024 << log;
-        let first = long(&sb, 20);
-        let blocks = long(&sb, 4);
-        let per = long(&sb, 32);
-        let ipg = long(&sb, 40);
-        let inode = if long(&sb, 76) == 0 {
-            128
-        } else {
-            word(&sb, 88)
-        };
-        if first != usize::from(size == 1024)
-            || blocks <= first
-            || per == 0
-            || per > 8 * size
-            || ipg == 0
-            || ipg > 8 * size
-            || !inode.is_power_of_two()
-            || !(128..=size).contains(&inode)
-            || long(&sb, 12) > blocks
-            || long(&sb, 16) > long(&sb, 0)
-        {
-            return Err(bad());
-        }
-        let count = (blocks - first).div_ceil(per);
-        let table = (inode * ipg).div_ceil(size);
-        let meta = f.metadata()?;
-        if count * ipg != long(&sb, 0)
-            || count > 131072
-            || table + 3 + (count * 32).div_ceil(size) > per
-            || (meta.is_file() && blocks * size > meta.len() as usize)
-        {
-            return Err(bad());
-        }
-        Ok(Self {
-            sb,
-            size,
-            blocks,
-            held: layout::held(f, size, blocks)?,
-            first,
-            per,
-            ipg,
-            table,
-            count,
-            desc: 32,
-            ratio: 1,
-            seed: 0,
-            unchecked: false,
-            staged: BTreeMap::new(),
-            copied: BTreeMap::new(),
-            given: None,
-            saved: None,
-        })
-    }
     fn base(&self, g: usize) -> usize {
         self.first + g * self.per
     }
@@ -558,17 +491,5 @@ impl Disk {
                 }
                 v == 1
             })
-    }
-    fn descriptor(&self, f: &mut File, g: usize) -> Result<Vec<u8>> {
-        let d = read(f, (self.first + 1) * self.size + g * 32, 32)?;
-        let start = self.base(g);
-        let end = (start + self.per).min(self.blocks);
-        for pos in [0, 4, 8] {
-            let b = long(&d, pos);
-            if !(start..end).contains(&b) || pos == 8 && b + self.table > end {
-                return Err(bad());
-            }
-        }
-        Ok(d)
     }
 }
