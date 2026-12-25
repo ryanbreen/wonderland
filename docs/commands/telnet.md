@@ -240,7 +240,7 @@ DEFAULT set escape ^P
 
 ## Text that no longer matters
 
-A server can mark a place in its text and hurry the mark, as it does when an interrupt ends a program. telnet drops the text ahead of the mark that it has not shown yet, and still acts on the options in it. On Breenix, whose sockets have no urgent data, such text shows.
+A server can mark a place in its text and hurry the mark, as it does when an interrupt ends a program. telnet drops the text ahead of the mark that it has not shown yet, and still acts on the options in it.
 
 ## Environment
 
