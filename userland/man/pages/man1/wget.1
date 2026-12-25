@@ -293,7 +293,8 @@ If the server ignores the offset, replace the file.
 Use this only when the local prefix belongs to the remote file. A local file
 that is as long as that of the server, or longer, counts as complete and stays
 as it is, even when the server has a shorter one now. What comes with an error
-status is never a part of the file. A header that an earlier run saved with
+status is never a part of the file. A part that ends before the file does is an error, where
+GNU wget keeps it and reports success. A header that an earlier run saved with
 .B \-\-save\-headers
 counts as a part of the file.
 .IP
