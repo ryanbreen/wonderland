@@ -647,6 +647,9 @@
     {"id": "locale-big-numbers", "argv": ["-M", "-N", "BEGIN { n = 98765; printf \"%.2f %'.2f %'.8g %'.3g %'.12G %'20.8g|%'d\\n\", n, n, n, n, 2 ^ 70, n, 2 ^ 70 }"], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_NUMERIC": "xx_YY"}},
     {"id": "locale-large-numbers", "argv": ["BEGIN { printf \"%'.1f %'.8g %#.0f\\n\", 2 ^ 70, 1234567, 2 ^ 70 }"], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_NUMERIC": "xx_YY"}},
     {"id": "mktime-fold", "argv": ["BEGIN { ENVIRON[\"TZ\"] = \"GMT0BST,M3.5.0/1,M10.5.0\"; f = \"2024 10 27 1 30 0\"; print mktime(f), mktime(f \" 1\"); print mktime(\"2024 7 1 0 0 0\"), mktime(f); print mktime(\"2024 1 1 0 0 0\"), mktime(f); print mktime(\"2024 3 31 1 30 0\") }"], "source": "gnu"},
-    {"id": "unknown-zones", "argv": ["BEGIN { n = split(\"Bogus/Zone||A/B|UTC|ABC-3DEF|EST5EDT,garbage|<A>3|5|Etc/\", z, \"|\"); for (i = 1; i <= n; i++) { ENVIRON[\"TZ\"] = z[i]; print z[i], strftime(\"%F %T %Z %z\", 1720000000) } }"], "source": "gnu"}
+    {"id": "unknown-zones", "argv": ["BEGIN { n = split(\"Bogus/Zone||A/B|UTC|ABC-3DEF|EST5EDT,garbage|<A>3|5|Etc/\", z, \"|\"); for (i = 1; i <= n; i++) { ENVIRON[\"TZ\"] = z[i]; print z[i], strftime(\"%F %T %Z %z\", 1720000000) } }"], "source": "gnu"},
+    {"id": "parameter-called", "argv": ["function f(and) { return and() } BEGIN { print f(1) }"], "source": "gnu"},
+    {"id": "namespace-reserved", "argv": ["BEGIN { print report::length }"], "source": "gnu"},
+    {"id": "environment-copied-path", "argv": ["BEGIN { ENVIRON[\"X\"] = ENVIRON[\"AWKPATH\"]; system(\"echo $X\") }"], "source": "gnu"}
   ]
 }

@@ -1,4 +1,4 @@
-//! The character sets of Japan, China, Taiwan, Hong Kong, and Korea.
+//! The character sets of Japan, China, Taiwan, Hong Kong, and Korea. korean.rs has two more.
 //!
 //! A set has a grid of cells, with a formula from bytes to a cell and back.
 //! The grids are packed (see generate_east_asian.py, which names their
@@ -24,6 +24,8 @@ const CNS_11643: &[u8] = include_bytes!("east_asian/cns.bin");
 const PLANE: u32 = 94 * 94;
 /// The cells of GB 18030 with two bytes. Those with four come after them.
 const DOUBLE: u32 = 126 * 190;
+/// Where the cells of three bytes start in EUC-JP-MS.
+const THIRD: u32 = 2 * PLANE;
 /// What a layer has where the ones below it do not count.
 const REMOVED: u32 = 0xffff;
 
@@ -41,6 +43,7 @@ enum Shape {
     EucKr,
     Uhc,
     EucTw,
+    EucJpMs,
 }
 use Shape::*;
 
@@ -88,7 +91,7 @@ const fn set(
 
 /// The names that `iconv -l` of Debian 13 lists, for each of SETS. They are apart
 /// from it so that a program that only lists them has no grids.
-pub const NAMES: [&[&str]; 12] = [
+pub const NAMES: [&[&str]; 13] = [
     &["SHIFT_JIS", "SHIFT-JIS", "SJIS", "MS_KANJI", "CSSHIFTJIS"],
     &[
         "WINDOWS-31J",
@@ -114,9 +117,10 @@ pub const NAMES: [&[&str]; 12] = [
     &["EUC-KR", "EUCKR", "CSEUCKR", "OSF0004000A"],
     &["CP949", "UHC", "MSCP949", "OSF100203B5"],
     &["EUC-TW", "EUCTW", "OSF0005000A"],
+    &["EUC-JP-MS", "EUCJP-MS", "EUCJP-OPEN", "EUCJP-WIN"],
 ];
 
-pub static SETS: [Set; 12] = [
+pub static SETS: [Set; 13] = [
     set(
         NAMES[0],
         ShiftJis,
@@ -195,6 +199,31 @@ pub static SETS: [Set; 12] = [
         // Plane 1 has this one too.
         &[(2 * PLANE + 23, 2 * PLANE + 23)],
         &[],
+    ),
+    set(
+        NAMES[12],
+        EucJpMs,
+        &[(0, JIS_X_0208), (0, CP932), (THIRD, JIS_X_0212)],
+        // Those that row 13 has twice, and those that it has too.
+        &[
+            (1207, 1209),
+            (1212, 1214),
+            (1217, 1219),
+            (THIRD + 116, THIRD + 116),
+            (THIRD + 174, THIRD + 174),
+            (THIRD + 7800, THIRD + 7809),
+            (THIRD + 7812, THIRD + 7814),
+        ],
+        &[
+            ('\u{a2}', 80),
+            ('\u{a3}', 81),
+            ('\u{a6}', THIRD + 128),
+            ('\u{ac}', 137),
+            ('\u{2014}', 28),
+            ('\u{2016}', 33),
+            ('\u{2212}', 60),
+            ('\u{301c}', 32),
+        ],
     ),
 ];
 
@@ -297,7 +326,7 @@ impl Iterator for Steps<'_> {
 }
 
 /// Unpack a grid over the ones below it.
-fn unpack(chars: &mut Vec<u32>, start: u32, packed: &[u8]) {
+pub fn unpack(chars: &mut Vec<u32>, start: u32, packed: &[u8]) {
     let mut at = start as usize;
     let mut last = 0u32;
     for (kind, number) in Steps::new(packed) {
@@ -339,7 +368,7 @@ impl Set {
     /// The most bytes that a character has.
     pub fn max_bytes(&self) -> usize {
         match self.shape {
-            EucJp => 3,
+            EucJp | EucJpMs => 3,
             Gb18030 | EucTw => 4,
             _ => 2,
         }
@@ -394,6 +423,30 @@ impl Set {
                 keep(|row, column| row >= 0x20 && column >= 0x60);
                 chars[0x21 * 190 + 0xa7] = 0x327e;
             }
+            EucJpMs => {
+                // The characters of IBM that no other row has come after JIS X 0212,
+                // and then the private ones of both planes.
+                let start = 114 * 94;
+                let known = chars[THIRD as usize..].to_vec();
+                let is_apart = |&(at, c): &(usize, u32)| match at {
+                    0..28 => ![0, 0xffe2, 0xffe4, 0x2235].contains(&c),
+                    _ => c != 0 && !known.contains(&c),
+                };
+                let ibm = chars[start..THIRD as usize].iter().copied().enumerate();
+                let ibm: Vec<u32> = ibm.filter(is_apart).map(|(_, c)| c).collect();
+                chars.resize(3 * PLANE as usize, 0);
+                chars[PLANE as usize..THIRD as usize].fill(0);
+                chars[THIRD as usize + 128] = 0xffe4;
+                let at = THIRD as usize + 82 * 94 + 82;
+                chars[at..at + ibm.len()].copy_from_slice(&ibm);
+                for (plane, first) in [(0, 0xe000), (THIRD, 0xe3ac)] {
+                    let start = plane as usize + 84 * 94;
+                    chars[start..start + 940]
+                        .iter_mut()
+                        .zip(first..)
+                        .for_each(|(cell, c)| *cell = c);
+                }
+            }
             Gb18030 => {
                 let mut double = vec![false; 0x10000];
                 for &c in chars.iter() {
@@ -437,9 +490,9 @@ impl Set {
             (_, ..0x80) => Some(char::from(first)),
             (ShiftJis | Cp932, 0xa1..=0xdf) => char::from_u32(0xff61 - 0xa1 + u32::from(first)),
             (Gbk, 0x80) => Some('\u{20ac}'),
-            (EucJp, 0x80..=0x8d | 0x90..=0x9f) | (EucKr, 0x80..=0x9f) | (Big5 | Hkscs, 0x80) => {
-                Some(char::from(first))
-            }
+            (EucJp | EucJpMs, 0x80..=0x8d | 0x90..=0x9f)
+            | (EucKr, 0x80..=0x9f)
+            | (Big5 | Hkscs, 0x80) => Some(char::from(first)),
             _ => None,
         };
         if let Some(c) = single {
@@ -449,6 +502,7 @@ impl Set {
             ShiftJis => matches!(first, 0x81..=0x9f | 0xe0..=0xea),
             Cp932 => matches!(first, 0x81..=0x9f | 0xe0..=0xfc),
             EucJp => matches!(first, 0x8e | 0x8f | 0xa0..=0xfe),
+            EucJpMs => matches!(first, 0x8e | 0x8f | 0xa1..=0xfe),
             Gb2312 => matches!(first, 0x8e | 0x8f | 0xa1..=0xfe),
             Gbk | Gb18030 | Hkscs => matches!(first, 0x81..=0xfe),
             Big5 => matches!(first, 0xa1..=0xf9),
@@ -467,14 +521,14 @@ impl Set {
                 let row = row - if row < 0xa0 { 0x81 } else { 0xc1 };
                 Some(row * 188 + column - 0x40 - u32::from(column > 0x7f))
             }
-            (EucJp, 0xa1..=0xdf) if first == 0x8e => {
+            (EucJp | EucJpMs, 0xa1..=0xdf) if first == 0x8e => {
                 let kana = char::from_u32(0xff61 - 0xa1 + column);
                 return kana.map(|c| (c, 2)).ok_or(Error::Invalid(1));
             }
-            (EucJp | EucTw, 0xa1..=0xfe) if first >= 0xa1 => {
+            (EucJp | EucJpMs | EucTw, 0xa1..=0xfe) if first >= 0xa1 => {
                 Some((row - 0xa1) * 94 + column - 0xa1)
             }
-            (EucJp, 0xa1..=0xfe) if first == 0x8f => return self.third(input),
+            (EucJp, 0xa1..=0xfe) | (EucJpMs, 0xa1..) if first == 0x8f => return self.third(input),
             (EucTw, 0xa1..=0xb0) if first == 0x8e => return self.plane(input),
             (Gb18030, b'0'..=b'9') => return self.four(input),
             (Gb2312, 0xa1..=0xfe) | (Gbk | Gb18030, 0x40..=0x7e | 0x80..=0xfe) if first > 0x80 => {
@@ -515,17 +569,19 @@ impl Set {
     /// Three bytes of EUC-JP, for JIS X 0212.
     fn third(&self, input: &[u8]) -> Result<(char, usize), Error> {
         // The rows that it has are from 2 to 77.
-        if !(0xa2..=0xed).contains(&input[1]) {
-            return Err(Error::Invalid(1));
-        }
+        let (plane, length) = match self.shape {
+            EucJpMs => (THIRD, 3),
+            _ if !(0xa2..=0xed).contains(&input[1]) => return Err(Error::Invalid(1)),
+            _ => (PLANE, 1),
+        };
         let third = *input.get(2).ok_or(Error::Short)?;
         let row = u32::from(input[1] - 0xa1);
         (0xa1..=0xfe)
             .contains(&third)
-            .then(|| self.read(PLANE + row * 94 + u32::from(third - 0xa1)))
+            .then(|| self.read(plane + row * 94 + u32::from(third - 0xa1)))
             .flatten()
             .map(|c| (c, 3))
-            .ok_or(Error::Invalid(1))
+            .ok_or(Error::Invalid(length))
     }
 
     /// Four bytes of EUC-TW, with the number of a plane.
@@ -572,16 +628,16 @@ impl Set {
         let byte = |b: u32| Some(([b as u8, 0, 0, 0], 1));
         match (self.shape, code) {
             (_, ..0x80) => return byte(code),
-            (ShiftJis | Cp932 | EucJp, 0xa5) => return byte(0x5c),
-            (ShiftJis | Cp932 | EucJp, 0x203e) => return byte(0x7e),
+            (ShiftJis | Cp932 | EucJp | EucJpMs, 0xa5) => return byte(0x5c),
+            (ShiftJis | Cp932 | EucJp | EucJpMs, 0x203e) => return byte(0x7e),
             (ShiftJis | Cp932, 0xff61..=0xff9f) => return byte(code - 0xff61 + 0xa1),
-            (EucJp, 0xff61..=0xff9f) => {
+            (EucJp | EucJpMs, 0xff61..=0xff9f) => {
                 return Some(([0x8e, (code - 0xff61 + 0xa1) as u8, 0, 0], 2))
             }
             (Gbk, 0x20ac) => return byte(0x80),
-            (EucJp, 0x80..=0x8d | 0x90..=0x9f) | (EucKr, 0x80..=0x9f) | (Big5 | Hkscs, 0x80) => {
-                return byte(code)
-            }
+            (EucJp | EucJpMs, 0x80..=0x8d | 0x90..=0x9f)
+            | (EucKr, 0x80..=0x9f)
+            | (Big5 | Hkscs, 0x80) => return byte(code),
             (Gb18030, 0x10000..) => return Some((four(code - 0x10000 + 189_000), 4)),
             _ => (),
         }
@@ -594,12 +650,12 @@ impl Set {
                 let lead = row + if row < 31 { 0x81 } else { 0xc1 };
                 double(lead, column + 0x40 + u32::from(column >= 0x3f))
             }
-            EucJp if plane == 1 => ([0x8f, row as u8, column as u8, 0], 3),
+            EucJp | EucJpMs if plane > 0 => ([0x8f, row as u8, column as u8, 0], 3),
             EucTw if plane > 0 => {
                 let plane = if plane == 7 { 0xaf } else { 0xa1 + plane };
                 ([0x8e, plane as u8, row as u8, column as u8], 4)
             }
-            EucJp | EucTw => double(row, column),
+            EucJp | EucJpMs | EucTw => double(row, column),
             Iso2022Jp => double(row - 0x80, column - 0x80),
             Gb18030 if cell >= DOUBLE => (four(cell - DOUBLE), 4),
             Gb2312 | Gbk | Gb18030 => {

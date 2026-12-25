@@ -16,10 +16,14 @@ fn sequences(name: &str) -> Vec<u8> {
         line(&[a]);
     }
     for a in 0x80..=255 {
-        (0x20..=255).for_each(|b| line(&[a, b]));
+        let last = match (name, a) {
+            ("EUC-JP-MS", 0x8e) => 0xdf,
+            _ => 255,
+        };
+        (0x20..=last).for_each(|b| line(&[a, b]));
     }
     match name {
-        "EUC-JP" => {
+        "EUC-JP" | "EUC-JP-MS" => {
             for a in 0xa0..=255 {
                 (0xa0..=255).for_each(|b| line(&[0x8f, a, b]));
             }
@@ -35,8 +39,12 @@ fn sequences(name: &str) -> Vec<u8> {
                 halves().for_each(|[c, d]| line(&[a, b, c, d]));
             }
         }
-        "ISO-2022-JP" => {
-            line(b"\x1b$B");
+        "ISO-2022-JP" | "ISO-2022-KR" => {
+            line(if name == "ISO-2022-JP" {
+                b"\x1b$B"
+            } else {
+                b"\x0e"
+            });
             for a in 0x21..=0x7e {
                 (0x21..=0x7e).for_each(|b| line(&[a, b]));
             }

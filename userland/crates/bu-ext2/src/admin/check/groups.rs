@@ -40,7 +40,7 @@ fn differences(list: &mut String, base: usize, n: usize, stored: &[u8], live: &[
         i += 1;
     }
 }
-fn ones(map: &[u8], n: usize) -> usize {
+pub(super) fn ones(map: &[u8], n: usize) -> usize {
     let whole: usize = map[..n / 8].iter().map(|b| b.count_ones() as usize).sum();
     whole + (n / 8 * 8..n).filter(|&i| bit(map, i)).count()
 }
@@ -214,6 +214,10 @@ impl Volume<'_> {
     /// Have the bitmaps say that blocks of one group are in use now, or free, and
     /// the counts as well once they are right.
     pub fn enter(&mut self, blocks: Range<usize>, used: bool) -> Result<()> {
+        if self.free.is_some() {
+            // The bitmaps are written once, when all is known.
+            return Ok(());
+        }
         let g = (blocks.start - self.disk.first) / self.disk.per;
         let start = self.disk.span(g).start;
         let mut stored = self.stored(g, Of::Blocks)?;
@@ -236,6 +240,22 @@ impl Volume<'_> {
             let free = after(self.group(g).free_blocks);
             self.describe(g, |d| d.free_blocks(free));
             self.free_in_all(after(self.disk.wide(12, 0x158)));
+        }
+        Ok(())
+    }
+    /// Have the bitmaps say that all blocks that were taken are in use.
+    pub fn enter_taken(&mut self) -> Result<()> {
+        for g in 0..self.count() {
+            let taken = self.taken.map(g, self.disk.size);
+            if taken.iter().any(|&b| b != 0) {
+                let mut stored = self.stored(g, Of::Blocks)?;
+                stored
+                    .map
+                    .iter_mut()
+                    .zip(taken)
+                    .for_each(|(b, more)| *b |= more);
+                self.store(g, Of::Blocks, stored.map);
+            }
         }
         Ok(())
     }

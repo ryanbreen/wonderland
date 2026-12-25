@@ -99,21 +99,12 @@ impl Ruler<'_> {
             Unit::Scalar('\r') if cr == Processing::Raw => plain(0),
             // less(1), NATIONAL CHARACTER SETS and -D (C).
             Unit::Scalar(c) if c.is_ascii_control() && !opt.raw => {
-                if opt.more {
-                    code(vec![b'^', bytes[0] ^ 0x40], None)
-                } else {
-                    code(caret(bytes[0]), Some(b'C'))
-                }
+                code(caret(bytes[0]), Some(b'C'))
             }
-            // The less 668 capture shows both as codes, and more(1) shows neither.
-            Unit::Scalar(c) if unprintable(c) && !opt.raw && !opt.more => {
-                code(opt.charset.point(c), Some(b'B'))
-            }
-            Unit::Invalid(b) if !opt.more && !opt.charset.is_text(b) => {
-                code(opt.charset.byte(b), Some(b'C'))
-            }
-            _ if !opt.more
-                && bs == Processing::Normal
+            // The less 668 capture shows both as codes.
+            Unit::Scalar(c) if unprintable(c) && !opt.raw => code(opt.charset.point(c), Some(b'B')),
+            Unit::Invalid(b) if !opt.charset.is_text(b) => code(opt.charset.byte(b), Some(b'C')),
+            _ if bs == Processing::Normal
                 && tail.get(bytes.len()) == Some(&8)
                 && tail.len() > bytes.len() + 1 =>
             {

@@ -4,18 +4,21 @@ use std::{ffi::OsStr, fs, os::unix::ffi::OsStrExt, process::Command};
 fn raw_arguments_names_and_backup() {
     let dir = std::env::temp_dir().join(format!("sed-bytes-{}", std::process::id()));
     fs::create_dir(&dir).unwrap();
-    let name = OsStr::from_bytes(b"in\xff");
+    // The file systems of macOS refuse a name that is not UTF-8.
+    let is_mac = cfg!(target_os = "macos");
+    let name = OsStr::from_bytes(if is_mac { b"in" } else { b"in\xff" });
+    let suffix: &[u8] = if is_mac { b"." } else { b".\xfe" };
     let original = b"\xe9 x\n\xffx\xe2\x82";
     fs::write(dir.join(name), original).unwrap();
     let result = Command::new(env!("CARGO_BIN_EXE_sed"))
         .current_dir(&dir)
-        .arg(OsStr::from_bytes(b"-i*.\xfe"))
+        .arg(OsStr::from_bytes(&[b"-i*", suffix].concat()))
         .arg(OsStr::from_bytes(b"-es/\xff/\x80/g;s/x/y/"))
         .arg(name)
         .output()
         .unwrap();
     let edited = fs::read(dir.join(name));
-    let backup = fs::read(dir.join(OsStr::from_bytes(b"in\xff.\xfe")));
+    let backup = fs::read(dir.join(OsStr::from_bytes(&[name.as_bytes(), suffix].concat())));
     fs::remove_dir_all(dir).unwrap();
     assert!(result.status.success(), "{result:?}");
     assert_eq!(edited.unwrap(), b"\xe9 y\n\x80y\xe2\x82");

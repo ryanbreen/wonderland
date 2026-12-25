@@ -307,15 +307,21 @@ fn check(file: &OsStr, order: &Order, end: u8, quiet: bool) -> io::Result<u8> {
     Ok(1)
 }
 /// Whether the output can begin before the inputs, which are in these places,
-/// end. A file of -o keeps what it holds until the result is sure, and an input
-/// that grows by what is written to it has no end.
-fn streams(output: Option<&OsStr>, inputs: &[Option<Place>]) -> bool {
-    if output.is_some_and(|name| std::fs::metadata(name).is_ok_and(|meta| meta.is_file())) {
-        return false;
-    }
+/// end. An input that grows by what is written to it has no end.
+fn streams(inputs: &[Option<Place>]) -> bool {
     // The name of -o can stand for standard output too.
     let place = place(io::stdout().as_fd());
     place.is_none() || !inputs.contains(&place)
+}
+/// How many files can be merged at once: this many are wanted, but a limit of
+/// descriptors (ulimit -n) leaves room for fewer. Beside them are the three
+/// standard streams, the result, and two for a moment: a look at standard output, and
+/// random bytes for the name of a scratch file.
+fn room_for(files: usize) -> usize {
+    use bu_sys::shell::{limit, Limit};
+    let most = limit(Limit::Files).ok().and_then(|[soft, _]| soft);
+    let most = most.map_or(usize::MAX, |most| most as usize);
+    files.min(most.saturating_sub(6)).max(2)
 }
 /// The memory to use for these files. Their size limits it, so it can be
 /// large. Nothing limits what comes from a pipe.
@@ -569,14 +575,17 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
     let shared = files.iter().filter(|name| *name == "-").count() > 1;
     let mut opened = vec![];
     let mut places = vec![];
-    if merge && !shared && files.len() <= store.fan {
+    store.fan = room_for(store.fan);
+    // A file of -o keeps what it holds until the result is sure.
+    let kept = output.is_some_and(|name| std::fs::metadata(name).is_ok_and(|meta| meta.is_file()));
+    if merge && !shared && !kept && files.len() <= store.fan {
         for file in std::mem::take(&mut files) {
             let (input, place) = input(&file, "cannot read")?;
             opened.push((file, input));
             places.push(place);
         }
     }
-    let direct = !opened.is_empty() && streams(output, &places);
+    let direct = !opened.is_empty() && streams(&places);
     let rest = if direct {
         vec![]
     } else {

@@ -67,7 +67,13 @@ impl Family {
         } else {
             name
         };
-        let mut found = bu_inet::endpoints(host, port).map_err(|_| bad(b"failure"))?;
+        // No name server knows a name with other letters than those of ASCII.
+        let why: &[u8] = if host.is_ascii() {
+            b"failure"
+        } else {
+            b"not found"
+        };
+        let mut found = bu_inet::endpoints(host, port).map_err(|_| bad(why))?;
         found.sort_by_key(|a| *a != SocketAddr::new(Ipv6Addr::LOCALHOST.into(), port));
         let mut servers: Vec<Server> = Vec::new();
         for address in found {
@@ -171,6 +177,8 @@ pub enum Wait {
 /// How host and nslookup ask.
 #[derive(Clone)]
 pub struct Rules {
+    /// The serial number after which IXFR asks for changes.
+    pub serial: u32,
     pub port: u16,
     pub class: u16,
     pub tcp: bool,
@@ -179,7 +187,10 @@ pub struct Rules {
     pub wait: Wait,
     /// Whether a SERVFAIL reply counts, though another server could be asked.
     pub fail: bool,
-    /// Whether to tell about SERVFAIL replies and truncated ones.
+    /// Whether the servers are those of the resolver. One of them that does not
+    /// ask others for us is passed over while another is left.
+    pub resolver: bool,
+    /// Whether to tell about truncated replies, and servers that are passed over.
     pub comments: bool,
     /// Whether to name each question.
     pub trying: bool,
@@ -200,6 +211,7 @@ enum Failure {
 impl Rules {
     pub fn new(port: u16, tries: u32) -> Self {
         Self {
+            serial: 0,
             port,
             class: 1,
             tcp: false,
@@ -207,6 +219,7 @@ impl Rules {
             tries,
             wait: Wait::Usual,
             fail: false,
+            resolver: false,
             comments: false,
             trying: false,
         }
@@ -214,8 +227,13 @@ impl Rules {
     fn query(&self, name: &[u8], ty: u16) -> Vec<u8> {
         let id = RandomState::new().hash_one((name, ty)) as u16;
         // A transfer comes from the server's own zone.
-        let recurse = self.recurse && ty != wire::AXFR;
-        crate::question(id, name, ty, self.class, recurse)
+        let recurse = self.recurse && !matches!(ty, wire::AXFR | wire::IXFR);
+        let mut q = crate::question(id, name, ty, self.class, recurse);
+        if ty == wire::IXFR {
+            q[9] = 1;
+            q.extend(crate::held(self.class, self.serial));
+        }
+        q
     }
     fn exchange(
         &self,
@@ -295,12 +313,21 @@ impl Rules {
                     (tries, again) = (tries + 1, true);
                     continue;
                 }
-                if message.rcode() == 2 && !self.fail {
+                let transfer = matches!(ty, wire::AXFR | wire::IXFR);
+                let alone = self.resolver && self.recurse && !transfer;
+                let why = if message.rcode() == 2 && !self.fail {
+                    Some("SERVFAIL reply")
+                } else if message.flags & 0x80 == 0 && alone {
+                    Some("recursion not available")
+                } else {
+                    None
+                };
+                if let Some(why) = why {
                     let next = at < last;
                     if self.comments {
                         let ip = talk::address(to);
                         let next = if next { ", trying next server" } else { "" };
-                        say(&format!(";; Got SERVFAIL reply from {ip}{next}\n"));
+                        say(&format!(";; Got {why} from {ip}{next}\n"));
                     }
                     if next {
                         break;
@@ -347,6 +374,12 @@ pub struct Name {
     pub wire: wire::Name,
     pub text: String,
 }
+impl Name {
+    /// The text of the labels, without the final dot.
+    pub fn own(&self) -> String {
+        wire::undotted(&wire::name_text(&self.wire)).to_owned()
+    }
+}
 /// Whether a name has so few dots that the search list is for it.
 pub fn few_dots(name: &[u8], ndots: usize) -> bool {
     name.iter().filter(|b| **b == b'.').count() < ndots
@@ -357,16 +390,35 @@ pub fn absolute(name: &[u8]) -> bool {
     let after = |origin| wire::name(name, origin).ok();
     after(&[0]) == after(b"\x01x\0")
 }
+/// Whether names can stand in other letters than those of ASCII: in a locale
+/// that has them, and with no IDN_DISABLE in the environment, whatever it says.
+pub fn letters() -> bool {
+    std::env::var_os("IDN_DISABLE").is_none() && wide()
+}
+/// Whether the locale has other letters than those of ASCII.
+pub fn wide() -> bool {
+    bu_bytes::Charset::of_locale() == bu_bytes::Charset::Utf8
+}
+/// A name as DNS spells it. One that cannot be spelled so is asked for as it is.
+pub fn spelled(name: &[u8]) -> Vec<u8> {
+    bu_idn::question(name).unwrap_or_else(|| name.to_vec())
+}
 /// The names that one stands for. One with enough dots stands alone, and
 /// another goes through the search list first.
 pub fn names(name: &[u8], ndots: usize, search: &[Vec<u8>]) -> Result<Vec<Name>, Vec<u8>> {
     let text = String::from_utf8_lossy(name).into_owned();
     let legal = |why: &str| format!("'{text}' is not a legal name ({why})").into_bytes();
+    let letters = letters();
+    let own = |name: &[u8]| match letters {
+        true => spelled(name),
+        false => name.to_vec(),
+    };
+    let name = &own(name)[..];
     let whole = wire::name(name, &[0]).map_err(legal)?;
     let mut names = Vec::new();
     if few_dots(name, ndots) && !absolute(name) {
         for origin in search {
-            let origin = wire::name(origin, &[0]).map_err(legal)?;
+            let origin = wire::name(&own(origin), &[0]).map_err(legal)?;
             let wire = wire::name(name, &origin).map_err(legal)?;
             let text = wire::undotted(&wire::name_text(&wire)).to_owned();
             names.push(Name { wire, text });
@@ -387,13 +439,17 @@ pub fn follow(m: &Message, name: &[u8]) -> Option<wire::Name> {
 }
 /// The messages of a transfer as they come. `each` shows one, and the result
 /// tells whether the zone was whole, with the last one's size and the time that
-/// all took.
-pub fn transfer(mut reply: Reply, mut each: impl FnMut(&Reply)) -> (bool, Reply) {
+/// all took. `since` is the serial number after which changes were asked for.
+pub fn transfer(
+    mut reply: Reply,
+    since: Option<u32>,
+    mut each: impl FnMut(&Reply),
+) -> (bool, Reply) {
     let start = Instant::now() - reply.elapsed;
     let mut end = talk::End::default();
     let whole = loop {
         let m = &reply.message;
-        let over = m.sections[0].iter().any(|r| end.record(None, r));
+        let over = end.message(since, &m.sections[0]);
         let fine = m.rcode() == 0 && end.serial.is_some();
         each(&reply);
         if !fine {
@@ -485,10 +541,22 @@ mod tests {
             data: data.into(),
         };
         let soa = || record(SOA, &[&[0, 0][..], &[1; 20]].concat());
-        for (records, whole) in [
-            (vec![soa(), record(1, &[192, 0, 2, 1]), soa()], true),
-            (vec![soa(), record(1, &[192, 0, 2, 1])], false),
-            (vec![record(1, &[192, 0, 2, 1])], false),
+        // The serial number of each is 0x01010101. After a later one there is
+        // no change, and after an earlier one the zone is to follow.
+        let since = 0x0101_0101;
+        for (records, since, whole) in [
+            (vec![soa(), record(1, &[192, 0, 2, 1]), soa()], None, true),
+            (vec![soa(), record(1, &[192, 0, 2, 1])], None, false),
+            (vec![record(1, &[192, 0, 2, 1])], None, false),
+            (vec![soa()], None, false),
+            (vec![soa()], Some(since), true),
+            (vec![soa()], Some(since + 5), true),
+            (vec![soa()], Some(since - 1), false),
+            (
+                vec![soa(), record(1, &[192, 0, 2, 1])],
+                Some(since + 5),
+                false,
+            ),
         ] {
             let reply = Reply {
                 message: Message {
@@ -500,7 +568,7 @@ mod tests {
                 size: 0,
                 rest: None,
             };
-            assert_eq!(transfer(reply, |_| {}).0, whole);
+            assert_eq!(transfer(reply, since, |_| {}).0, whole);
         }
     }
 }

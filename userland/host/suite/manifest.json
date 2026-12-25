@@ -669,6 +669,43 @@
       }
     },
     {
+      "id": "changes",
+      "argv": [
+        "-p",
+        "29461",
+        "-t",
+        "IXFR=2026122300",
+        "test.",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "letters",
+      "argv": [
+        "-p",
+        "29461",
+        "-t",
+        "MX",
+        {
+          "hex": "62c3bc636865722e74657374"
+        },
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "LC_ALL": "C.UTF-8"
+      }
+    },
+    {
       "id": "compare",
       "argv": [
         "-p",

@@ -139,6 +139,23 @@
     {"id": "replaced-in-japanese", "argv": ["-f", "UTF-8", "-t", "EUC-JP//TRANSLIT"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
     {"id": "shifts-between-files", "argv": ["-f", "ISO-2022-JP", "-t", "UTF-8", "one", "two"], "source": "gnu", "fixture": "shifted"},
     {"id": "unknown-pair", "argv": ["-f", "NO-SUCH-SET", "-t", "NOR-THIS"], "source": "gnu"},
-    {"id": "roman-and-controls", "argv": ["-f", "UTF-8", "-t", "ISO-2022-JP"], "source": "gnu"}
+    {"id": "roman-and-controls", "argv": ["-f", "UTF-8", "-t", "ISO-2022-JP"], "source": "gnu"},
+    {"id": "to-utf-7", "argv": ["-f", "UTF-8", "-t", "UTF-7"], "source": "gnu"},
+    {"id": "from-utf-7", "argv": ["-f", "UTF-7", "-t", "UTF-8"], "source": "gnu"},
+    {"id": "cut-utf-7", "argv": ["-f", "UTF-7", "-t", "UTF-8"], "source": "gnu"},
+    {"id": "to-mailbox-name", "argv": ["-f", "UTF-8", "-t", "UTF-7-IMAP"], "source": "gnu"},
+    {"id": "from-mailbox-name", "argv": ["-f", "UTF-7-IMAP", "-t", "UTF-8"], "source": "gnu"},
+    {"id": "to-unicode", "argv": ["-f", "UTF-8", "-t", "UNICODE"], "source": "gnu"},
+    {"id": "from-unicode", "argv": ["-f", "UNICODE", "-t", "UTF-8"], "source": "gnu"},
+    {"id": "to-ucs-2", "argv": ["-f", "UTF-8", "-t", "UCS-2BE"], "source": "gnu"},
+    {"id": "from-iso-2022-kr", "argv": ["-f", "ISO-2022-KR", "-t", "UTF-8"], "source": "gnu"},
+    {"id": "to-iso-2022-kr", "argv": ["-f", "UTF-8", "-t", "ISO-2022-KR"], "source": "gnu"},
+    {"id": "from-vietnamese", "argv": ["-f", "CP1258", "-t", "UTF-8"], "source": "gnu"},
+    {"id": "to-vietnamese", "argv": ["-f", "UTF-8", "-t", "windows-1258"], "source": "gnu"},
+    {"id": "from-tcvn", "argv": ["-f", "TCVN", "-t", "UTF-8"], "source": "gnu"},
+    {"id": "from-hebrew", "argv": ["-f", "CP1255", "-t", "UTF-8"], "source": "gnu"},
+    {"id": "to-hebrew", "argv": ["-f", "UTF-8", "-t", "CP1255"], "source": "gnu"},
+    {"id": "to-mainframe", "argv": ["-f", "UTF-8", "-t", "IBM037"], "source": "gnu"},
+    {"id": "replaced-in-mainframe", "argv": ["-f", "UTF-8", "-t", "IBM290//TRANSLIT"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}}
   ]
 }

@@ -160,12 +160,14 @@ impl Host {
                     b'R' => h.rules.tries = number(given, "number of tries")?.max(1) + 1,
                     b's' => h.rules.fail = true,
                     b't' => match wire::type_number(&text) {
-                        Some(IXFR) => return incremental(),
-                        Some(ty) => h.ty = Some(ty),
-                        None if text.to_ascii_uppercase().starts_with("IXFR=") => {
-                            return incremental()
-                        }
-                        None => return stop(2, format!("invalid type: {text}\n")),
+                        Some(ty) => (h.ty, h.rules.serial) = (Some(ty), 0),
+                        None => match text.split_once('=') {
+                            Some((ty, serial)) if ty.eq_ignore_ascii_case("IXFR") => {
+                                h.rules.serial = number(serial.as_bytes(), "serial number")?;
+                                h.ty = Some(IXFR);
+                            }
+                            _ => return stop(2, format!("invalid type: {text}\n")),
+                        },
                     },
                     b'T' => h.rules.tcp = true,
                     b'U' => h.rules.tcp = false,
@@ -214,6 +216,7 @@ impl Host {
         if let (Wait::Usual, Some(n)) = (self.rules.wait, config.timeout) {
             self.rules.wait = Wait::Seconds(n);
         }
+        self.rules.resolver = self.server.is_none();
         let mut servers = match &self.server {
             Some(name) => match self.family.resolve(name, self.rules.port) {
                 Ok(found) => found,
@@ -239,7 +242,7 @@ impl Host {
         if self.compare {
             return self.compare(&servers, &names, alone);
         }
-        if self.list || self.ty == Some(AXFR) {
+        if self.list || matches!(self.ty, Some(AXFR | IXFR)) {
             return Ok(self.transfer(&servers, &names).into());
         }
         let usual = self.ty.is_none() && !self.class;
@@ -292,9 +295,9 @@ impl Host {
         } else if self.verbose {
             out += &self.whole(m, Listed::All);
         } else if m.sections[0].is_empty() && !usual {
-            let _ = writeln!(out, "{} has no {} record", name.text, wire::type_name(ty));
+            let _ = writeln!(out, "{} has no {} record", name.own(), wire::type_name(ty));
         } else {
-            for r in wire::grouped(&m.sections[0]) {
+            for r in m.records(0) {
                 out += &sentence(r);
             }
         }
@@ -361,10 +364,15 @@ impl Host {
             (true, Some(ANY)) => Listed::Type(1),
             (true, Some(ty)) => Listed::Type(ty),
         };
-        let Some((reply, at)) = self.rules.search(servers, names, AXFR, |_, _| {}) else {
+        // -l lists all of a zone, whatever type it is to show.
+        let changes = !self.list && self.ty == Some(IXFR);
+        let ty = if changes { IXFR } else { AXFR };
+        self.rules.tcp = true;
+        let Some((reply, at)) = self.rules.search(servers, names, ty, |_, _| {}) else {
             return true;
         };
-        let (whole, reply) = ask::transfer(reply, |reply| {
+        let since = changes.then_some(self.rules.serial);
+        let (whole, reply) = ask::transfer(reply, since, |reply| {
             let mut out = self.introduction(&reply.server);
             let m = &reply.message;
             if m.rcode() != 0 {
@@ -426,7 +434,7 @@ impl Host {
                 let lines: Vec<_> = soa.map(sentence).collect();
                 out += &lines.join("\t");
                 if lines.is_empty() {
-                    let _ = writeln!(out, "{} has no SOA record", name.text);
+                    let _ = writeln!(out, "{} has no SOA record", name.own());
                 }
             }
             say(&out);
@@ -435,13 +443,13 @@ impl Host {
         Ok(status)
     }
 }
-fn incremental<T>() -> Result<T> {
-    stop(1, "type IXFR is not available (dig -t IXFR=SERIAL has it)")
-}
 fn failure(m: &Message, name: &Name) -> String {
     let code = m.rcode();
     let what = text::rcode(code);
-    format!("{} not found: {code}({what})\n", name.text)
+    // A name that does not exist is shown as the user gave it.
+    let own = name.own();
+    let name = if code == 3 { &name.text } else { &own };
+    format!("{name} not found: {code}({what})\n")
 }
 fn layout(style: &Style) -> Layout<'_> {
     Layout {

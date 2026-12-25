@@ -91,7 +91,7 @@ impl Request {
 
 /// Whether a request only asks: rtnetlink(7) numbers each object's NEW, DEL,
 /// GET, and SET from a multiple of four, and every request of sock_diag(7)
-/// but one asks.
+/// but one asks. A generic one does when it looks up a family, or dumps.
 /// Every interface request whose name begins with SIOCG asks.
 fn question(protocol: u32, request: &[u8]) -> bool {
     match protocol {
@@ -114,12 +114,16 @@ fn question(protocol: u32, request: &[u8]) -> bool {
             let kind = u16::from_ne_bytes([request[4], request[5]]);
             if protocol == Netlink::SockDiag as u32 {
                 kind != SOCK_DESTROY
+            } else if protocol == Netlink::Generic as u32 {
+                kind == CONTROL || u16::from_ne_bytes([request[6], request[7]]) & DUMP == DUMP
             } else {
                 kind & 3 == 2
             }
         }
     }
 }
+/// The generic family that knows the numbers of the others.
+const CONTROL: u16 = 16;
 /// The request of sock_diag(7) that closes a socket.
 pub const SOCK_DESTROY: u16 = 21;
 /// SIOCGIFCONF, whose answer in a transcript is the names, of 16 bytes each.
@@ -542,6 +546,23 @@ impl Net {
         Ok(Events::Live(bu_sys::netcfg::Listener::join(
             protocol, groups,
         )?))
+    }
+    /// The number of a generic netlink family, or none when the kernel has no
+    /// such family.
+    pub fn family(&mut self, name: &[u8]) -> Result<Option<u16>> {
+        const GET_FAMILY: u8 = 3;
+        const NUMBER: u16 = 1;
+        const NAME: u16 = 2;
+        let mut r = Request::new(CONTROL, 0, &[GET_FAMILY, 1, 0, 0]);
+        r.name(NAME, name);
+        let answer = self.ask(Netlink::Generic, r)?;
+        if answer.error.as_ref().is_some_and(|e| e.errno == 2) {
+            return Ok(None);
+        }
+        let list = answer.check()?;
+        let body = list.first().and_then(|m| m.body.get(4..));
+        let number = Attrs::parse(body.ok_or_else(invalid)?)?.u16(NUMBER);
+        number.ok_or_else(invalid).map(Some)
     }
     /// Send one request and read its whole answer.
     pub fn ask(&mut self, protocol: Netlink, request: Request) -> Result<Answer> {

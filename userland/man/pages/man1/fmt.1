@@ -8,7 +8,8 @@ fmt \- fill lines of prose
 Read files in order. A dash or an empty file list selects standard input.
 Keep blank lines, indentation, and spacing between words. Start a new
 paragraph when the indentation changes. A word too long for a line
-stays intact.
+stays intact. A carriage return, a form feed, or a vertical tab starts a new
+word, so a line can break before it.
 .PP
 Line breaks are chosen for up to 998 words, or 5000 bytes of them, at a time. Of a
 longer paragraph, the first lines are printed when that much is read, and the breaks of
@@ -26,7 +27,8 @@ Aim for N columns. With only a goal, allow ten more columns for the width.
 .TP
 .BR \-p " TEXT, " \-\-prefix= TEXT
 Reflow lines that have TEXT following any initial blanks.
-Restore the prefix on each output line.
+Restore the prefix on each output line. Other lines keep their breaks and their text,
+and the blanks before it become tabs once the file has shown a tab.
 .TP
 .BR \-u ", " \-\-uniform\-spacing
 Leave one space between words and two between sentences.
@@ -40,6 +42,7 @@ Keep the initial margin and use the second input margin for later lines.
 .BR \-t ", " \-\-tagged\-paragraph
 Use crown margins. If the first two margins match, treat the first
 line separately.
+With \-s, both \-c and \-t have no effect, and with \-c, \-t has none.
 .TP
 .BR \-\-help ", " \-\-version
 Show usage or the release.

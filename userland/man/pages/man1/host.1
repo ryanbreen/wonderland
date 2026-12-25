@@ -12,7 +12,8 @@ When NAME is an IPv4 or IPv6 address, show the name that it belongs to.
 .PP
 SERVER is an address or a name, and every address of a name is tried in turn.
 Without one, host asks the servers in /etc/resolv.conf, or this host when it lists none.
-A server that fails is passed over for the next one.
+A server that fails is passed over for the next one, and so is one from that file that does not ask
+other servers for us. The last one's reply is taken as it is.
 .PP
 Options come before NAME, and one after it is taken for SERVER.
 .SH OPTIONS
@@ -53,11 +54,13 @@ Do not ask the server to ask other servers.
 Ask again this often when no reply comes over UDP. The default is 1.
 .TP
 .B \-s
-Take a server's failure (SERVFAIL) as the answer, and ask no other server.
+Take a server's failure (SERVFAIL) as the answer, and ask no other server. As in the original, a failure
+from a server of /etc/resolv.conf that does not ask other servers for us is still passed over, unless \-r is given.
 .TP
 .B \-t TYPE
 Ask for this type, by its name or as TYPE and a number.
 AXFR shows the whole zone, as \-l \-v does for every type.
+IXFR=SERIAL shows what changed in the zone since that serial number, over TCP. The number is 0 without one.
 .TP
 .B \-T, \-U
 Ask over TCP, or over UDP. UDP is the default, except for a transfer.
@@ -77,6 +80,10 @@ Show the version.
 .TP
 .B \-\-help
 Show a summary of the options.
+.SH INTERNATIONAL NAMES
+International names are for a UTF\-8 locale, and not when IDN_DISABLE is in the environment, whatever its
+value. A name with other letters than those of ASCII is then asked for in its xn\-\- form (UTS 46), and one
+that has no such form as it is. The names in replies are shown in their xn\-\- form.
 .SH EXIT STATUS
 0 when a server answered, also when it has no record of the type, 1 when the name does not exist,
 the server failed, no server replied, an option is wrong, or some output could not be written,
@@ -99,11 +106,11 @@ The name of an address.
 .B host \-l example.com 192.0.2.1
 The hosts of a zone, from a server that allows it.
 .SH LIMITS
-\-t IXFR is refused. \*(lqdig \-t IXFR=SERIAL\*(rq has it.
-International names are not converted.
-.PP
 A value that is not a number, and a port above 65535, are errors.
 The original takes a number from what it can, and goes on.
+With \-C, host takes the addresses that come with the name servers. The original looks each server up
+with this host's own resolver, and stops when that knows none of them.
+A server that does not ask others for us still counts for a transfer, where the original goes on to the next.
 A transfer that ends early is reported once with exit status 1. The original tries again, and
 then exits with 0. It also exits with 0 when its output is lost, for example on a full disk.
 For both, a reader that closes the pipe early is no error.
