@@ -310,13 +310,20 @@ impl Visual {
         let equal = self.editor.flag("equalalways");
         let current = self.windows.current;
         let layout = self.layout();
+        let across = layout.is_across(id);
         layout.close(id, after, false, LEAST_WIDTH);
         if equal {
-            layout.equalize(current, None, LEAST_WIDTH);
+            layout.equalize(current, Some(across), LEAST_WIDTH);
         }
-        self.windows.others.remove(&id);
+        let closed = self.windows.others.remove(&id);
         self.editor.window_jumps.remove(&id);
         self.tell_files();
+        let shown = |window: &Window| self.editor.elsewhere.contains(&window.file);
+        if let Some(window) = closed.filter(shown) {
+            // Measured: :ls knows the line of a file that another window still shows.
+            let row = window.line.row;
+            self.editor.left_at.entry(window.file).or_insert(row);
+        }
     }
 
     /// Close all other windows, except those whose text would be lost.

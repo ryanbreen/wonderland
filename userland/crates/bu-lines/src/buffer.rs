@@ -8,8 +8,8 @@ use std::{
 };
 
 pub(crate) type Text = Rc<[u8]>;
-const OLDEST: &str = "Nothing to undo";
-const NEWEST: &str = "Nothing to redo";
+pub(crate) const OLDEST: &str = "Nothing to undo";
+pub(crate) const NEWEST: &str = "Nothing to redo";
 
 /// How a register's text goes back into the buffer.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

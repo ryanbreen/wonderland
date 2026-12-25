@@ -261,6 +261,8 @@ pub fn run_with_args(
         return ExitCode::SUCCESS;
     }
     let warning = editor.take_note();
+    // A file starts at its first line on the screen, and at its last one without it.
+    editor.ask = visual;
     editor.arguments(
         files.iter().map(|s| s.as_bytes().to_vec()).collect(),
         recover,
@@ -278,19 +280,14 @@ pub fn run_with_args(
         if let Err(e) = result {
             return diag.operand(file, e);
         }
-        if visual {
-            editor.buffer.focus(1);
-        }
     }
     if script {
         editor.typist = Some(Box::new(Visual::typist()));
         return editor.session(None, &initial).into();
     }
-    if visual {
-        if files.len() > 1 {
-            if let Err(e) = writeln!(io::stdout(), "{} files to edit", files.len()) {
-                return diag.error(bu_diag::write_error(&e), 1);
-            }
+    if files.len() > 1 {
+        if let Err(e) = writeln!(io::stdout(), "{} files to edit", files.len()) {
+            return diag.error(bu_diag::write_error(&e), 1);
         }
     }
     let mut vi = Visual::new(editor);

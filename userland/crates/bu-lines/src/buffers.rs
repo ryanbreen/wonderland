@@ -390,8 +390,13 @@ impl Editor {
         if let Some(flags) = flags {
             self.tell_file(name, &flags, (self.buffer.len(), data.len()), "");
         }
-        match self.place {
+        match self.place.filter(|_| !self.silent()) {
             Some(place) => self.arrive_at(place),
+            // POSIX ex: without a screen the last line is the current one.
+            None if !self.ask => {
+                self.buffer.focus(self.buffer.len());
+                self.cursor = self.first_text();
+            }
             None => {
                 self.buffer.focus(1);
                 let line = self.buffer.line(1).unwrap_or_default();

@@ -13,6 +13,9 @@ Read editing commands from a terminal, a script, or a pipe. They are the command
 takes after a colon, and a colon in front of one changes nothing. A command can take a range of
 lines, and several commands on a line are separated by |. On a terminal, ex prints the line
 that a change leaves, and visual starts vi on the same text.
+.PP
+A file starts at its last line. A range without a command prints its lines, and an empty line goes to the
+next line and prints it.
 .SH OPTIONS
 .TP
 .BI \-c " COMMAND\fR, \fP" + COMMAND
@@ -27,7 +30,9 @@ FILE, list the edits that can be recovered.
 Start read-only. Only w! writes the file.
 .TP
 .B \-s
-Leave out prompts and notices, for a script. Input that is not a terminal does the same.
+Leave out prompts and notices, for a script. Input that is not a terminal does the same. Then only
+p, l, #, nu, z, set, and !COMMAND write something. What =, args, ls, reg, marks, f, messages, pwd, map, ver, and
+w !COMMAND would show is left out.
 .TP
 .BI \-t " TAG"
 Open the file that defines TAG, and go to the definition.
@@ -73,8 +78,14 @@ match, \e1 to \e9 are its groups, \er splits the line, and \eu, \el, \eU, \eL, a
 Run COMMAND on the lines that match, or on those that do not. g! is v.
 .TP
 .B p[rint], nu[mber], #, l[ist], =, z
-Print lines, with their numbers, or with the characters that do not show. = prints a line's number, and
-z a screen of lines, which z\-, z., z=, z^, and z+ place differently.
+Print lines, with their numbers, or with the characters that do not show. p, l, and # after another command print
+the line it leaves, in any order. Tabs become blanks, a control character shows as ^A, and an empty line is one
+blank. = prints a line's number.
+.TP
+.BR z [ ! "][" # "][" + | \- | ^ | . | = "][" COUNT ]
+Print COUNT lines from a line on, or twice as many as the option scroll says. z+ starts after the line, z\- ends at it,
+z^ prints those before that, z. puts it in the middle, and z= does so and draws a rule above and below it on a terminal. More + or \- go further.
+# numbers the lines, and ! prints as many as the terminal has.
 .TP
 .B e[dit], r[ead], w[rite], wq, x[it], q[uit], f[ile]
 Open, read, and write files, and leave. r !COMMAND reads from a command, and w !COMMAND writes to one,
@@ -97,7 +108,7 @@ Run a command for each file that was named, or for each buffer.
 Name a line with a letter.
 .TP
 .B u[ndo], red[o], ea[rlier], lat[er]
-Undo the last change, and take that back. undo N goes to the state after change N, and earlier and later
+Undo the last change, and take that back. A second u takes back the first one, as in the first editors. undo N goes to the state after change N, and earlier and later
 take a number of changes, or a time such as 10m.
 .TP
 .B norm[al] KEYS
@@ -167,14 +178,14 @@ All punctuation is special after \ev, and only the backslash after \eV. \ec igno
 .PP
 \eZ and \ez( are refused, and a pattern with \e1 that takes too long stops with an error. Ctrl-C ends a search.
 .SH EXIT STATUS
-0 if all went well, and 1 if a command failed. 2 if a file for \-s, \-w, or \-W cannot be opened.
+0 if all went well, and 1 if a command failed or left a text without lines. 2 if a file for \-s, \-w, or \-W cannot be opened.
 .SH LIMITS
 Vim's commands beyond these are missing, among them command, execute, and all that need scripts. The commands for
 windows are refused until visual starts vi. sort takes no l. The changes :s, :gs, and :S of a file name are refused, {a,b} in
 one is plain text, and argadd and argdelete are missing. There is no line editing on a terminal. The LIMITS of
 .BR vi (1)
-apply too. ex shows control characters as codes only on a terminal, where Vim sends U+0080 to U+009F
-as they are. To a file or a pipe it writes them unchanged.
+apply too. On a terminal, ex shows U+0080 to U+009F and bytes that are not UTF-8 as codes such as <9b>, where Vim sends
+them as they are. To a file or a pipe it writes them unchanged.
 .SH EXAMPLES
 Capitalize one word, remove the lines with another, and save the file.
 .EX

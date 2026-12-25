@@ -123,7 +123,9 @@ const MESSAGES: &[(&str, &str, bool)] = &[
     ),
     ("Cannot open command file", "E484: Can't open file", true),
     ("Cannot open input file", "E484: Can't open file", true),
-    ("Deleted mark", "E19: Mark has invalid line number", false),
+    ("Deleted mark", "E20: Mark not set", false),
+    ("At the last line", "E501: At end-of-file", false),
+    (super::EMPTY, "E749: Empty buffer", false),
     ("Empty \\%[]", "E70: Empty \\%[]", false),
     ("File exists", "E13: File exists (add ! to override)", false),
     (

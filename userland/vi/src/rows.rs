@@ -86,13 +86,10 @@ impl Rows {
         line[from..].unit_indices().map(move |(at, unit)| {
             let at = from + at;
             let start = self.start(col);
-            // Marks do not move the places that a tab goes to.
-            let marks = if self.wrap {
-                start / width * self.marked
-            } else {
-                0
-            };
-            let cells = self.columns.cells(unit, start - marks.min(start));
+            // Marks count for the places that a tab goes to, but not the one right before it.
+            let first = self.wrap && start > width && start % width == self.marked;
+            let marks = if first { self.marked } else { 0 };
+            let cells = self.columns.cells(unit, start - marks);
             // A character that combines stays with the one before it.
             let mut start = if cells == 0 { col } else { start };
             let wide = cells == 2 && matches!(unit, Unit::Scalar(c) if !c.is_ascii());

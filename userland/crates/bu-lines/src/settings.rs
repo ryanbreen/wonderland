@@ -567,7 +567,7 @@ impl Editor {
             _ => (None, Turn::On),
         };
         let Some(entry @ (key, _, kind)) = entry else {
-            *s = blanks(&whole[whole.iter().take_while(|b| !blank(b)).count()..]);
+            *s = &whole[whole.iter().take_while(|b| !blank(b)).count()..];
             return fixed(&whole[..whole.len() - rest.len()], rest);
         };
         self.settings.touched.push(key);

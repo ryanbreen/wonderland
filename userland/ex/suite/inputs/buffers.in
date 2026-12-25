@@ -1,0 +1,13 @@
+ls
+n
+1d
+set hidden
+b 1
+p
+b doc
+ls
+bn
+p
+bd!
+ls
+q!

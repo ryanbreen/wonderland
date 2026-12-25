@@ -473,6 +473,11 @@ impl Layout {
         Some(share - 1)
     }
 
+    /// Whether a window is in a row of windows.
+    pub fn is_across(&self, id: usize) -> bool {
+        self.root.is_across(id)
+    }
+
     pub fn equalize(&mut self, current: usize, across: Option<bool>, least: usize) {
         let all = across.is_none();
         if across != Some(true) {

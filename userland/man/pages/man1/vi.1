@@ -376,7 +376,7 @@ takes a copy, vi says so and goes on. noswapfile keeps none.
 .SH LIMITS
 .IP \(bu 2
 The script language is refused: autocmd, call, command, echo, execute, function, if, and let, except for
-let mapleader, and with it <expr> in a mapping and \e= in a replacement. So are plug-ins and file types,
+let mapleader, and with it <expr> in a mapping, \e= in a replacement, and :put =. So are plug-ins and file types,
 syntax colors, highlight, and colorscheme, and the reference manual, :help.
 .IP \(bu 2
 There are no tab pages, no folds, and no mouse: :tabnew and its relatives, Ctrl-W T, and the commands with z that fold are
@@ -388,6 +388,8 @@ included are looked for in the folder of the file, in /usr/include, and in the c
 .IP \(bu 2
 The operator =, the commands K, gd, gf, gR, ]p, and q:, the registers "+ and "*, and digraphs with Ctrl-K
 are missing. Each says so.
+.IP \(bu 2
+With linebreak and showbreak both set, a row next to a tab can end a word earlier or later than in Vim.
 .IP \(bu 2
 Nothing is said when a file is opened that another vi has open. The one that saves last is told that the file
 has changed.

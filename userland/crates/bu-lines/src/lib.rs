@@ -53,6 +53,7 @@ const MODIFIED: &str = "Warning: buffer modified";
 pub const FILTER_FAILED: &str = "Filter failed";
 const WRITE: &str = "Write error";
 const UNKNOWN: &str = "Unknown command";
+const EMPTY: &str = "Empty buffer";
 const NO_MATCH: &str = "No match";
 
 /// Vim shows U+0080 to U+009F, and a byte that is no character, as <9b>. A terminal could
@@ -426,7 +427,7 @@ impl Editor {
         let after = self.buffer.len();
         let changed = before.abs_diff(after);
         let quiet = std::mem::take(&mut self.quiet);
-        if self.options.ex && after == 0 && before > 0 && self.note.is_empty() && !quiet {
+        if self.ask && after == 0 && before > 0 && self.note.is_empty() && !quiet {
             self.note = "--No lines in buffer--".to_owned();
         }
         if self.note.is_empty() && !quiet && changed > self.num("report") {
@@ -466,6 +467,10 @@ impl Editor {
     /// What the last command did to many lines.
     pub fn take_note(&mut self) -> String {
         std::mem::take(&mut self.note)
+    }
+    /// ex -s writes what commands print and what options have, and nothing else.
+    pub(crate) fn silent(&self) -> bool {
+        self.options.ex && self.options.script
     }
     pub fn numbered(&self) -> bool {
         self.numbered
@@ -510,7 +515,13 @@ impl Editor {
                 break;
             };
             let previous = self.buffer.revision();
-            if let Err(err) = self.command(&line, input, out) {
+            let blank = line.iter().all(|b| b" \t:".contains(b));
+            let result = if self.options.ex && blank {
+                self.next_line(out)
+            } else {
+                self.command(&line, input, out)
+            };
+            if let Err(err) = result {
                 self.checkpoint()?;
                 self.diagnose(err, out)?;
                 // A script in a file stops at its first error even under -l,
@@ -519,6 +530,12 @@ impl Editor {
                 if !self.options.ex && self.script_lines.is_some() {
                     return Err(err);
                 }
+            } else if self.options.ex
+                && self.buffer.is_empty()
+                && previous != self.buffer.revision()
+            {
+                // Measured: a line that leaves no text ends like this, also in a script.
+                self.diagnose(EMPTY, out)?;
             } else if self.options.ex && !self.options.script {
                 let note = self.take_note();
                 let filtered = note.ends_with("filtered");
@@ -540,6 +557,18 @@ impl Editor {
             }
         }
         Ok(())
+    }
+    /// An empty line at ex's prompt goes to the next line and shows it.
+    fn next_line(&mut self, out: &mut dyn Write) -> Result<()> {
+        let next = self.buffer.dot + 1;
+        if next > self.buffer.len() {
+            return Err("At the last line");
+        }
+        self.buffer.dot = next;
+        if self.silent() {
+            return Ok(());
+        }
+        self.print(next, next, b'p', out)
     }
     /// Run a command-line editor. GNU ed(1) distinguishes command errors
     /// (1) from an unexpected end of input on a modified buffer (2).
@@ -634,6 +663,12 @@ impl Editor {
                     return 1;
                 }
             }
+        }
+        if self.options.ex && !self.options.script && !self.quit && !self.visual {
+            let _ = writeln!(
+                out,
+                "Entering Ex mode.  Type \"visual\" to go to Normal mode."
+            );
         }
         let result = loop {
             let result = self.run(input, &mut out);

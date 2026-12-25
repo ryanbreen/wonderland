@@ -87,7 +87,7 @@ pub(crate) enum More {
     Refused(&'static str),
 }
 
-const SCRIPT: &str = "Vim's script language is not here";
+pub(crate) const SCRIPT: &str = "Vim's script language is not here";
 const COLORS: &str = "Syntax colors are not here";
 const PLUGINS: &str = "Plug-ins and file types are not here";
 const HELP: &str = "The reference manual is not here; see vi(1)";
@@ -294,6 +294,20 @@ pub(crate) fn numbered(s: &mut &[u8]) -> Option<(usize, usize)> {
 }
 
 impl More {
+    /// Whether what the command writes is only for a person who looks. Measured: Vim's ex -s
+    /// says nothing for these.
+    pub(crate) fn only_tells(self) -> bool {
+        matches!(
+            self,
+            More::Map(_)
+                | More::Registers
+                | More::Marks
+                | More::Buffers
+                | More::Messages
+                | More::Directory
+        )
+    }
+
     /// Whether a bar is a part of the command, and does not end it.
     pub(crate) fn takes_bars(self) -> bool {
         matches!(
@@ -502,14 +516,29 @@ impl Editor {
             }
             More::Normal => return self.normal(range, args, bang, out),
             More::Sort => return self.sort(range.unwrap_or(all), args, bang),
-            More::Align(side) => return self.align(range.unwrap_or(here), side, args),
+            More::Align(side) => {
+                let row = self.buffer.dot;
+                self.align(range.unwrap_or(here), side, args)?;
+                if !self.ask {
+                    // Measured: without a screen the current line stays.
+                    self.went = None;
+                    self.buffer.focus(row);
+                }
+                return Ok(());
+            }
             More::Retab => return self.retab(range.unwrap_or(all), args, bang),
             More::Registers => return self.show_registers(args, out),
             More::Marks => return self.show_marks(args, out),
             More::DeleteMarks => return self.delete_marks(args, bang),
             More::Undo | More::Earlier | More::Later => {
-                if let Some(to) = self.undo_by(what, args)? {
-                    self.went = Some(to);
+                match self.undo_by(what, args) {
+                    Ok(None) => {}
+                    Ok(Some(to)) => self.went = Some(to),
+                    // Measured: that there is nothing to undo is no failure.
+                    Err(e @ (super::buffer::OLDEST | super::buffer::NEWEST)) if !self.ask => {
+                        self.note = String::from_utf8_lossy(&self.explain(e)).into();
+                    }
+                    Err(e) => return Err(e),
                 }
                 return Ok(());
             }

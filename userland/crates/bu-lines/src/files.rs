@@ -638,11 +638,11 @@ impl Editor {
                 if self.ask {
                     self.note = self.describe();
                     return Ok(());
-                } else if self.options.ex && !self.options.script {
+                } else if self.silent() {
+                    return Ok(());
+                } else if self.options.ex {
                     out.write_all(self.describe().as_bytes())
                         .map_err(|_| WRITE)?;
-                } else if self.options.ex {
-                    out.write_all(&seen(&self.name)).map_err(|_| WRITE)?;
                 } else {
                     for &b in &self.name {
                         if b.is_ascii_control() {
@@ -708,6 +708,8 @@ impl Editor {
                 } else if !pipe {
                     self.mention(&name);
                 }
+                // Measured: ex shows no line after the output of a command.
+                self.shown |= pipe;
             }
             _ => {
                 let (lo, hi) = range.unwrap_or((1, self.buffer.len()));
@@ -747,8 +749,12 @@ impl Editor {
                 let bytes = self.buffer.range(lo, hi);
                 let is_new = self.options.ex && !pipe && !path.exists();
                 if pipe {
-                    let mut child = self
-                        .shell(&name[1..], out)?
+                    let mut command = self.shell(&name[1..], out)?;
+                    if self.silent() {
+                        // Measured: what the command writes is a message here.
+                        command.stdout(Stdio::null());
+                    }
+                    let mut child = command
                         .stdin(Stdio::piped())
                         .spawn()
                         .map_err(|_| "Cannot open output pipe")?;
