@@ -111,7 +111,7 @@ the project's test tools and shared libraries.
 |---|---:|---|
 | **curl** | 1 | `curl` |
 | **GNU Wget** | 1 | `wget` |
-| **OpenSSH**<br>serves connections only on Breenix | 1 | `sshd` |
+| **OpenSSH**<br>serves connections on Linux and Breenix | 1 | `sshd` |
 | **iproute2** | 2 | `ip ss` |
 | **net-tools** | 7 | `arp ifconfig ipmaddr iptunnel nameif netstat route` |
 | **iputils** | 4 | `arping clockdiff ping6 tracepath` |
@@ -288,13 +288,14 @@ Wonderland is pre-release, and being on the list does not mean that every option
   of a directory away instead of making it again. `debugfs -w` refuses
   the same volumes, and so does `resize2fs`, except to make a mounted one larger. `fdisk`
   and `sfdisk` show logical partitions, but do not change them. `objdump` disassembles
-  AArch64 only. `man` and `nroff` do not format equations or pictures. `sshd` and `ftpd`
-  accept connections only on Breenix, where `sshd` takes only public-key logins and
-  forwards no ports. Elsewhere `sshd` checks its keys and its configuration, and `ftpd`
-  its command line. `sshd` knows every keyword of OpenSSH 10.0, but warns about settings
-  that it cannot carry out, or refuses to start with them. `shutdown`, `reboot`, `halt`,
-  and `poweroff` can stop or restart only Breenix, and refuse to on other systems. The
-  manual pages in [`userland/man/pages`](userland/man/pages) state limits like these.
+  AArch64 only. `man` and `nroff` do not format equations or pictures. `ftpd` accepts
+  connections only on Breenix, and elsewhere checks its command line. `sshd` accepts them on
+  Linux and Breenix, and elsewhere checks its keys and its configuration. It takes only
+  public-key logins, without certificates, and forwards ports, Unix sockets, and the client's
+  agent, but not X11. It knows every keyword of OpenSSH 10.0, but warns about settings that it
+  cannot carry out, or refuses to start with them. `shutdown`, `reboot`, `halt`, and
+  `poweroff` can stop or restart only Breenix, and refuse to on other systems. The manual
+  pages in [`userland/man/pages`](userland/man/pages) state limits like these.
 - **Hosts.** Many commands deal with the Linux kernel, and do little or nothing on macOS or
   FreeBSD. `ps` and `top` work on both, while `free`, `ss`, and `vmstat` work on FreeBSD but not
   on macOS. On macOS, `sudo`, `su`, and `login` refuse to run, and `passwd`, `useradd`, and the

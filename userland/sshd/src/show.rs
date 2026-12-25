@@ -3,7 +3,7 @@
 use crate::{
     config::Settings,
     file::Connection,
-    keys::{absolute, DEFAULT_HOST_KEY},
+    keys::{absolute, DEFAULT_HOST_KEYS},
     keywords::TABLE,
 };
 use std::os::unix::ffi::OsStrExt;
@@ -39,9 +39,13 @@ pub fn text(settings: &Settings, to: Option<&Connection>) -> Vec<u8> {
                         line(&[absolute(&file).as_os_str().as_bytes()]);
                     }
                 }
-                None => line(&[DEFAULT_HOST_KEY.as_bytes()]),
+                None => {
+                    for file in DEFAULT_HOST_KEYS {
+                        line(&[file.as_bytes()]);
+                    }
+                }
             },
-            "allowusers" | "denyusers" | "allowgroups" | "denygroups" => {
+            "allowusers" | "denyusers" | "allowgroups" | "denygroups" | "acceptenv" => {
                 for value in config.every(name, to).into_iter().flatten() {
                     line(&[value]);
                 }
@@ -51,14 +55,24 @@ pub fn text(settings: &Settings, to: Option<&Connection>) -> Vec<u8> {
                     line(&[value]);
                 }
             }
-            // sftp is the only subsystem, and its command one value.
-            "subsystem" => match config.values(name, to) {
-                Some(values) => line(&[&values[0], &values[1]]),
-                None => line(&[usual]),
-            },
+            // The command is one value, and of several for a name the first counts.
+            "subsystem" => {
+                let mut known: Vec<&[u8]> = Vec::new();
+                for values in config.every(name, to) {
+                    if !known.contains(&&values[0][..]) {
+                        known.push(&values[0]);
+                        line(&[&values[0], &values[1]]);
+                    }
+                }
+                if known.is_empty() {
+                    line(&[usual]);
+                }
+            }
             _ if usual.is_empty() => {}
-            // The server starts with no other limit.
-            "rekeylimit" => line(&[usual]),
+            "rekeylimit" => {
+                let (bytes, seconds) = config.renewal(to);
+                line(&[format!("{bytes} {seconds}").as_bytes()]);
+            }
             _ => match config.values(name, to) {
                 Some(values) => line(&values.iter().map(Vec::as_slice).collect::<Vec<_>>()),
                 None => line(&[usual]),
