@@ -1,0 +1,8 @@
+Linux 7.0.14-linuxkit (made-up) 	12/25/26 	_aarch64_	(3 CPU)
+
+09:07:05    kbswpfree kbswpused  %swpused  kbswpcad   %swpcad
+09:07:06      1515001    484999     24.25      1213      0.25
+09:07:07      1530002    469998     23.50      1226      0.26
+Average:      1522502    477498     23.87      1220      0.26
+
+09:07:08     LINUX RESTART	(3 CPU)
