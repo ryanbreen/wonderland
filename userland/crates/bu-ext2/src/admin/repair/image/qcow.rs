@@ -271,6 +271,35 @@ fn the_list_of_bad_blocks_is_metadata() {
     assert!(raw[3500 << 10..3513 << 10].iter().all(|&b| b == 0));
 }
 
+/// The one of macOS, which tests can set there with a program of the system.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_new_image_keeps_the_access_control_list() {
+    let (mut f, _, _) = crate::admin::check::tests::volume("kept");
+    let whole = read(&mut f, 0, 4 << 20).unwrap();
+    let [disk, image, model] = ["disk", "image", "model"].map(|name| {
+        std::env::temp_dir().join(format!("bu-ext2-kept-{name}-{}", std::process::id()))
+    });
+    std::fs::write(&disk, &whole).unwrap();
+    for file in [&image, &model] {
+        std::fs::write(file, "older").unwrap();
+        let mut chmod = std::process::Command::new("/bin/chmod");
+        let done = chmod
+            .args(["+a", "group:daemon deny read"])
+            .arg(file)
+            .status();
+        assert!(done.unwrap().success());
+    }
+    let args = [disk.clone().into(), image.clone().into()];
+    run(&args, &mut Vec::new()).unwrap();
+    let new = bu_sys::acl::Held::from(File::open(&image).unwrap());
+    assert!(std::fs::metadata(&image).unwrap().len() > 1024);
+    assert!(new.same_extended(&model).unwrap());
+    for file in [disk, image, model] {
+        std::fs::remove_file(file).unwrap();
+    }
+}
+
 #[test]
 fn an_image_leads_back_to_the_volume() {
     let (mut f, _, _) = crate::admin::check::tests::volume("images");

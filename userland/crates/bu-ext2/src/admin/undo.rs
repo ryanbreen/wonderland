@@ -245,11 +245,12 @@ pub(super) fn replay(p: &Parsed<'_>, out: &mut impl Write) -> Result<()> {
     let now = read(&mut image, offset + 1024, 1024)?;
     // A replay that was cut short left its mark, which goes when this one ends.
     let half = known && now == marked(expected.clone());
+    let fits = known && now == expected || half;
     if !flag(p, "f") {
         if !known {
             return Err(bad());
         }
-        if now != expected && !half {
+        if !fits {
             return Err(Error::other("filesystem does not match the undo log"));
         }
     }
@@ -315,7 +316,7 @@ pub(super) fn replay(p: &Parsed<'_>, out: &mut impl Write) -> Result<()> {
         size,
         unit,
         records,
-        whole,
+        sound: whole && fits,
     };
     from.restore(&mut image, offset, if half { expected } else { now })?;
     again.map_or(Ok(()), |again| again.finish(&mut image))
@@ -329,7 +330,8 @@ struct Kept {
     unit: usize,
     /// Where blocks go, with their place in the log and their length in bytes.
     records: BTreeMap<usize, (usize, usize)>,
-    whole: bool,
+    /// Whether the volume is the one that the tool left, after it did all it wanted.
+    sound: bool,
 }
 impl Kept {
     /// Write it to a volume, whose superblock has a mark until all the rest is there, so
@@ -356,8 +358,9 @@ impl Kept {
             }
         }
         image.sync_all()?;
-        if !self.whole {
-            // The tool was cut short, and the next check looks at all.
+        if !self.sound {
+            // What was written since, or was never written, does not go with what is
+            // here now, and the next check looks at all.
             let sb = 1024 - place..2048 - place;
             let changed = marked(last[sb.clone()].to_vec());
             last[sb].copy_from_slice(&changed);
@@ -475,7 +478,7 @@ fn a_volume_that_is_half_restored_is_checked() {
         unit: 1024,
         // The log has two blocks for the header, and one with keys.
         records: [(1, (3, 1024)), (3000, (4, 1024)), (3001, (last, 1024))].into(),
-        whole: true,
+        sound: true,
     };
     // Reading stops after the end of the log.
     assert!(kept(99).restore(&mut f, 0, now.clone()).is_err());
@@ -510,6 +513,34 @@ fn a_second_replay_takes_the_mark_away() {
     }
     done.unwrap();
     assert!(after == before);
+}
+#[test]
+fn a_forced_replay_leaves_the_mark() {
+    let (mut f, _, _) = super::check::tests::volume("forced");
+    let before = read(&mut f, 0, 4 << 20).unwrap();
+    let log = env::temp_dir().join(format!("bu-ext2-forced-{}", std::process::id()));
+    let disk = log.with_extension("disk");
+    // One tool wrote the superblock, and one did not. Then the volume changed again.
+    for first in [1, 3000] {
+        let mut undo = Undo::new(log.as_os_str()).unwrap();
+        undo.keep(&mut f, 1024, [first..first + 1; 1]).unwrap();
+        undo.finish(&mut f).unwrap();
+        let mut changed = before.clone();
+        changed[1024 + 120] ^= 1;
+        fs::write(&disk, &changed).unwrap();
+        let undo = |args: &[&str]| {
+            let args = args.iter().map(OsString::from);
+            let args: Vec<_> = args
+                .chain([log.clone().into(), disk.clone().into()])
+                .collect();
+            repair::run("e2undo", "", &args, &mut io::sink()).map(|()| fs::read(&disk).unwrap())
+        };
+        assert!(undo(&[]).is_err());
+        let after = undo(&["-f"]).unwrap();
+        assert_eq!(word(&after, 1024 + 58) & 3, 2, "{first}");
+        fs::remove_file(&log).unwrap();
+    }
+    fs::remove_file(disk).unwrap();
 }
 #[test]
 fn a_damaged_superblock_comes_back() {
