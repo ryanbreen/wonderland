@@ -576,8 +576,18 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
     let mut opened = vec![];
     let mut places = vec![];
     store.fan = room_for(store.fan);
-    // A file of -o keeps what it holds until the result is sure.
-    let kept = output.is_some_and(|name| std::fs::metadata(name).is_ok_and(|meta| meta.is_file()));
+    // A file of -o keeps what it holds until the result is sure, unless it is no input,
+    // and all inputs are files whose lines will not fail to come.
+    let kept = output
+        .and_then(|name| std::fs::metadata(name).ok())
+        .filter(|kept| kept.is_file())
+        .is_some_and(|kept| {
+            let apart = |meta: std::fs::Metadata| {
+                meta.is_file() && (meta.dev(), meta.ino()) != (kept.dev(), kept.ino())
+            };
+            let apart = |name| std::fs::metadata(name).is_ok_and(apart);
+            !files.iter().all(|name| name != "-" && apart(name))
+        });
     if merge && !shared && !kept && files.len() <= store.fan {
         for file in std::mem::take(&mut files) {
             let (input, place) = input(&file, "cannot read")?;

@@ -48,6 +48,14 @@ fn identity(file: &fs::File) -> Option<(u64, u64)> {
     m.is_file().then_some((m.dev(), m.ino()))
 }
 
+/// Whether standard output is the null device.
+fn unseen() -> io::Result<bool> {
+    use std::os::unix::fs::MetadataExt;
+    let out = File::from(io::stdout().as_fd().try_clone_to_owned()?).metadata()?;
+    let null = fs::metadata("/dev/null")?;
+    Ok((out.dev(), out.ino()) == (null.dev(), null.ino()))
+}
+
 fn report(path: &OsStr, message: &str) {
     let mut err = io::stderr().lock();
     let _ = err.write_all(b"grep: ");
@@ -145,7 +153,7 @@ fn a_block_is_valid_as_a_string_is() {
 /// the number of lines before. With CHECK, text that is not UTF-8 is left out.
 /// The result is the number of lines with a match.
 fn scan_matches(
-    re: &bu_regex::Union,
+    re: search::Lines,
     block: &[u8],
     check: bool,
     number: &mut usize,
@@ -154,12 +162,12 @@ fn scan_matches(
     let mut count = 0;
     let mut pos = 0;
     let mut counted = 0;
-    while let Some(range) = re.candidate(block, pos).map_err(io::Error::other)? {
+    while let Some(range) = re.candidate(block, pos)? {
         pos = range.end + 1;
         let line = &block[range.clone()];
         let mut from = 0;
         let mut hit = false;
-        while let Some(span) = re.find_at_bytes(line, from).map_err(io::Error::other)? {
+        while let Some(span) = re.find(line, from)? {
             if !hit && printer.opts.number {
                 *number += newlines(&block[counted..range.start]) + 1;
                 counted = pos;
@@ -230,7 +238,7 @@ fn write_lines(lines: &[u8], check: bool, printer: &mut Output<impl Write>) -> i
 /// can copy the whole gap between two. NUMBER is the number of lines before.
 /// With CHECK, lines that are not UTF-8 are left out.
 fn scan_lines(
-    re: &bu_regex::Union,
+    re: search::Lines,
     block: &[u8],
     check: bool,
     number: &mut usize,
@@ -243,14 +251,20 @@ fn scan_lines(
     // Lines side by side are written together.
     let mut ready = 0..0;
     while pos < block.len() {
-        let hit = re.line(block, pos).map_err(io::Error::other)?;
+        let hit = match re.line(block, pos) {
+            Ok(hit) => hit,
+            Err(e) => {
+                write_lines(&block[ready], check, printer)?;
+                return Err(e);
+            }
+        };
         let (start, end) = hit.map_or((block.len(), block.len()), |r| (r.start, r.end + 1));
         let selected = if o.invert { pos..start } else { start..end };
         if o.number && !o.invert {
             *number += newlines(&block[pos..start]);
         }
         if !selected.is_empty() {
-            if o.quiet || o.list.is_some() {
+            if printer.first {
                 return Ok(1);
             }
             if o.count {
@@ -415,6 +429,9 @@ impl<W: Write> Run<'_, W> {
             }
             return Ok(());
         }
+        // One match says all there is to say of a file. A pipe is read to its end.
+        let plain = f.metadata().is_ok_and(|m| m.is_file());
+        let first = o.quiet || o.list.is_some() || o.unseen && plain && o.max.is_none();
         let start = if file == "-" && o.max.is_some() {
             f.stream_position().ok()
         } else {
@@ -446,6 +463,7 @@ impl<W: Write> Run<'_, W> {
             width,
             previous: 0,
             suppressed: false,
+            first,
             printed: &mut self.printed,
         };
         let mut history = VecDeque::new();
@@ -530,7 +548,7 @@ impl<W: Write> Run<'_, W> {
                             let hits = scan(re, block, check, &mut number, &mut printer)?;
                             self.matched |= hits != 0;
                             count += hits;
-                            if hits != 0 && (o.quiet || o.list.is_some()) {
+                            if hits != 0 && printer.first {
                                 break 'records;
                             }
                             let used = block.len();
@@ -543,7 +561,7 @@ impl<W: Write> Run<'_, W> {
                 if let Some(re) = skip.filter(|_| near == 0 && trailing == 0) {
                     let block = &buf[..buf.len().saturating_sub(partial)];
                     if len == 0 && !binary && !block.is_empty() {
-                        let line = re.line(block, 0).map_err(io::Error::other)?;
+                        let line = re.line(block, 0)?;
                         let (start, end) =
                             line.map_or((block.len(), block.len()), |r| (r.start, r.end + 1));
                         let start = step_back(&block[..start], o.before);
@@ -600,7 +618,7 @@ impl<W: Write> Run<'_, W> {
                 if count == limit {
                     resume = Some(offset)
                 }
-                if o.quiet || o.list.is_some() {
+                if printer.first {
                     break;
                 }
                 if !ordinary {
@@ -655,7 +673,7 @@ pub fn run_with_args(
     if let Err(e) = bu_sys::default_sigpipe() {
         return diag.error(e, TROUBLE);
     }
-    let o = match Options::parse(name, &options::arguments(argv.skip(1))) {
+    let mut o = match Options::parse(name, &options::arguments(argv.skip(1))) {
         Ok(o) => o,
         Err(options::ParseError::File(path, e)) => {
             report(&path, &file_error(&e));
@@ -703,6 +721,7 @@ Try 'grep --help' for more information."
     {
         return ExitCode::FAILURE;
     }
+    o.unseen = unseen().unwrap_or(false);
     let search = match Search::new(&o) {
         Ok(s) => s,
         Err(e) => return diag.error(e, TROUBLE),

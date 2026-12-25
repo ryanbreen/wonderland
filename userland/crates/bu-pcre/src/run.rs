@@ -1,3 +1,4 @@
+use super::straight::{Step, Straight};
 use super::Captures;
 use super::{class, Atom, Branches, Condition, Empty, Error, Look, Piece, Regex, Result, Verb};
 use bu_bytes::{Charset, Unit};
@@ -207,6 +208,15 @@ pub fn search<'t>(
     let mut earliest = offset;
     if let Some((literal, bound)) = &re.required {
         let mut at = offset;
+        if let ([class::Part::Literal(c)], class::Fold::None) = (&literal.parts[..], literal.fold) {
+            // No other character has a byte of ASCII in it.
+            if c.is_ascii() {
+                match text[at..].iter().position(|&b| b == *c as u8) {
+                    Some(n) => at += n,
+                    None => return Ok(None),
+                }
+            }
+        }
         loop {
             let Some(c) = state.after(at) else {
                 return Ok(None);
@@ -249,6 +259,10 @@ pub fn search<'t>(
         }
     }
     let mut start = earliest;
+    let mut straight = re.straight.as_ref();
+    if straight.is_some() {
+        state.steps = steps.min(text.len().saturating_mul(64).saturating_add(4096));
+    }
     loop {
         if let Some(starts) = &re.starts {
             while start < text.len() && !starts[usize::from(text[start])] {
@@ -281,6 +295,25 @@ pub fn search<'t>(
             }
             start = next;
             continue;
+        }
+        if let Some(quick) = straight {
+            match state.straight(quick, start) {
+                Ok(Ok(end)) => return Ok(Some(state.finish(start, end))),
+                Ok(Err(jump)) => {
+                    start = jump.max(next);
+                    if start > text.len() {
+                        break;
+                    }
+                    continue;
+                }
+                // The other way remembers where it was, and may need fewer steps.
+                Err(_) => {
+                    straight = None;
+                    state.steps = steps;
+                    state.slots.fill(None);
+                    state.undo.clear();
+                }
+            }
         }
         let mut resume = next;
         if re.not_empty == Empty::Anywhere || re.not_empty == Empty::AtStart && start == offset {
@@ -351,6 +384,113 @@ impl<'a> State<'a> {
         let start = self.slots[0].as_ref().map_or(start, |r| r.start);
         self.slots[0] = Some(start..end);
         std::mem::take(&mut self.slots)
+    }
+    /// Match a pattern that never goes back from START. The result is the end of the
+    /// match, or a place that the next match does not start before.
+    fn straight(
+        &mut self,
+        straight: &'a Straight,
+        start: usize,
+    ) -> Result<std::result::Result<usize, usize>> {
+        self.slots.fill(None);
+        self.undo.clear();
+        let mut run = None;
+        let end = self.steps(&straight.steps, start, &mut run)?;
+        Ok(end.ok_or(run.filter(|_| straight.jump).unwrap_or(start)))
+    }
+    /// Go over STEPS from POS. RUN becomes the end of the first run of characters.
+    fn steps(
+        &mut self,
+        steps: &'a [Step],
+        mut pos: usize,
+        run: &mut Option<usize>,
+    ) -> Result<Option<usize>> {
+        for (i, step) in steps.iter().enumerate() {
+            match step {
+                Step::Char(set, min, max) => {
+                    let (from, mut count) = (pos, 0);
+                    while count < *max {
+                        let Some(next) = self.step(set, pos) else {
+                            break;
+                        };
+                        pos = next;
+                        count += 1;
+                    }
+                    self.spend((pos - from) / 16 + 1)?;
+                    run.get_or_insert(pos);
+                    if count < *min {
+                        return Ok(None);
+                    }
+                }
+                Step::Lazy(set, min, max) => {
+                    let mut count = 0;
+                    loop {
+                        self.tick()?;
+                        if count >= *min {
+                            if let Some(end) = self.steps(&steps[i + 1..], pos, &mut Some(0))? {
+                                return Ok(Some(end));
+                            }
+                        }
+                        match self.step(set, pos) {
+                            Some(next) if count < *max => pos = next,
+                            _ => return Ok(None),
+                        }
+                        count += 1;
+                    }
+                }
+                Step::Atom(atom) => match self.consume(atom, pos)? {
+                    Some(end) => pos = end,
+                    None => return Ok(None),
+                },
+                Step::Beside(side) => {
+                    self.tick()?;
+                    if side
+                        .branches
+                        .iter()
+                        .any(|sets| self.beside(sets, side.behind, pos))
+                        != side.positive
+                    {
+                        return Ok(None);
+                    }
+                }
+                Step::Open(id) => self.slots[*id] = Some(pos..pos),
+                Step::Close(id) => {
+                    if let Some(span) = &mut self.slots[*id] {
+                        span.end = pos
+                    }
+                }
+            }
+        }
+        Ok(Some(pos))
+    }
+    /// The place after the character at POS, if it is in SET.
+    fn step(&self, set: &class::Set, pos: usize) -> Option<usize> {
+        let b = *self.text.get(pos)?;
+        if b.is_ascii() {
+            return set.has_ascii(b).then_some(pos + 1);
+        }
+        let c = self.after(pos)?;
+        super::character(c, self.charset)
+            .filter(|c| set.matches(*c))
+            .map(|_| pos + c.width())
+    }
+    /// Whether the characters after POS, or before it, are in SETS.
+    fn beside(&self, sets: &[class::Set], behind: bool, mut pos: usize) -> bool {
+        if behind {
+            return sets.iter().rev().all(|set| {
+                let c = self.before(pos);
+                pos -= c.map_or(0, Unit::width);
+                let c = c.and_then(|c| super::character(c, self.charset));
+                c.is_some_and(|c| set.matches(c))
+            });
+        }
+        sets.iter().all(|set| match self.step(set, pos) {
+            Some(next) => {
+                pos = next;
+                true
+            }
+            None => false,
+        })
     }
     // For the first start in a run, try exits in quantifier order. Once
     // the window is full, shifting it one scalar exposes just one new exit.
@@ -429,7 +569,10 @@ impl<'a> State<'a> {
         Ok(super::character(c, self.charset).is_some_and(|c| set.matches(c)))
     }
     fn tick(&mut self) -> Result<()> {
-        self.steps = self.steps.checked_sub(1).ok_or(Error::Limit)?;
+        self.spend(1)
+    }
+    fn spend(&mut self, steps: usize) -> Result<()> {
+        self.steps = self.steps.checked_sub(steps).ok_or(Error::Limit)?;
         Ok(())
     }
     fn set(&mut self, id: usize, span: Option<Range<usize>>) {
@@ -1003,6 +1146,13 @@ impl<'a> State<'a> {
                 let Some(span) = ids.iter().find_map(|&id| self.slots[id].clone()) else {
                     return Ok(None);
                 };
+                let known = &self.text[span.clone()];
+                if *fold == class::Fold::None && rest.starts_with(known) {
+                    let end = pos + known.len();
+                    if self.charset.is_boundary(self.text, end) {
+                        return Ok(Some(end));
+                    }
+                }
                 let mut input = self.charset.units(rest);
                 for c in self.charset.units(&self.text[span]) {
                     self.tick()?;
