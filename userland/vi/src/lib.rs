@@ -11,6 +11,7 @@ mod motion;
 mod object;
 mod operate;
 mod pager;
+mod prompt;
 mod rows;
 #[cfg(test)]
 mod tests;

@@ -1420,6 +1420,23 @@ file	code.h	#ifndef CODE_H\nint compute(int column);\n#endif\n
 |f6 text
 |f                         1,1            Top
 @1,1
+= f	ls=2	:sp co\t\t\r	:bel vs a\\ n\t\r
+|#ifndef CODE_H       |x
+|int compute(int colum|~
+|n);                  |~
+|#endif               |~
+|~                    |~
+|~                    |~
+|~                    |~
+|code.h     1,1    All < long.txt 1,1     All
+|f1 text
+|f2 text
+|f3 text
+|f4 text
+|f5 text
+|f6 text
+|f                         1,1            Top
+@1,23
 = f		:tabe g\r	9G	dd	:sp h\r	gt	:tab sp\r	gT
 | f  f  2+ h                                X
 |f1 text

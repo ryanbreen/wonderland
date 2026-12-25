@@ -58,7 +58,8 @@ impl Visual {
     /// Format whole lines, and leave the cursor at the last of them, or with `stay` where
     /// it was.
     pub(crate) fn format(&mut self, from: usize, to: usize, stay: bool) -> Result<()> {
-        let cursor = self.pos;
+        // The word that the cursor is in, by its number, and how far in it.
+        let mut place = None;
         let width = match self.editor.num("textwidth") {
             0 => self.width().saturating_sub(1).clamp(1, 79),
             width => width,
@@ -88,7 +89,8 @@ impl Visual {
                 }
                 last += 1;
             }
-            self.fill(row, last, &leader, width, &mut out);
+            let found = self.fill(row, last, &leader, width, &mut out);
+            place = place.or(found.filter(|_| stay));
             row = last + 1;
         }
         let before = self.end();
@@ -105,7 +107,10 @@ impl Visual {
             self.editor.buffer.edit(from - 1, count, out)?;
         }
         self.pos = match stay {
-            true => self.clamp(cursor, false),
+            true => {
+                let place = place.map(|at: Pos| Pos::new(from + at.row, at.col));
+                self.clamp(place.unwrap_or(self.origin), false)
+            }
             false => Pos::new(last, first(self.line(last))),
         };
         self.goal = None;
@@ -117,8 +122,16 @@ impl Visual {
         Ok(())
     }
 
-    /// Fill lines with the text of a paragraph.
-    fn fill(&self, from: usize, to: usize, leader: &Leader, width: usize, out: &mut Vec<Text>) {
+    /// Fill lines with the text of a paragraph. Returns where in them the character is that
+    /// the cursor was at when the operator was typed.
+    fn fill(
+        &self,
+        from: usize,
+        to: usize,
+        leader: &Leader,
+        width: usize,
+        out: &mut Vec<Text>,
+    ) -> Option<Pos> {
         let columns = Columns {
             list: false,
             ..self.columns()
@@ -135,6 +148,8 @@ impl Visual {
             Vec::new()
         };
         let mut words: Vec<(&[u8], usize)> = Vec::new();
+        // The word that has the cursor, and how far in it that is.
+        let mut cursor = None;
         for row in from..=to {
             let line = self.line(row);
             let mut rest = &line[Leader::of(line).bytes..];
@@ -146,6 +161,10 @@ impl Visual {
             }
             while !rest.is_empty() {
                 let length = rest.iter().take_while(|b| !blank(b)).count();
+                let at = line.len() - rest.len();
+                if row == self.origin.row && (at..).contains(&self.origin.col) {
+                    cursor = Some((words.len(), self.origin.col - at));
+                }
                 words.push((&rest[..length], gap));
                 rest = &rest[length..];
                 gap = rest.iter().take_while(|b| blank(b)).count();
@@ -154,7 +173,8 @@ impl Visual {
         }
         let mut line = start.to_vec();
         let mut alone = true;
-        for (word, gap) in words {
+        let mut place = None;
+        for (number, (word, gap)) in words.into_iter().enumerate() {
             let end = columns.width(&line) + gap + columns.width(word);
             if !alone && end > width {
                 out.push(std::mem::replace(&mut line, next.clone()).into());
@@ -163,9 +183,13 @@ impl Visual {
             if !alone {
                 line.resize(line.len() + gap, b' ');
             }
+            if let Some((_, within)) = cursor.filter(|(at, _)| *at == number) {
+                place = Some(Pos::new(out.len(), line.len() + within));
+            }
             line.extend_from_slice(word);
             alone = false;
         }
         out.push(line.into());
+        place
     }
 }

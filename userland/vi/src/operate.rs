@@ -179,7 +179,7 @@ impl Visual {
                 };
                 self.pos = from;
                 self.filtering = true;
-                self.prompt.edit(Key::Paste(range.into_bytes()));
+                self.prompt.insert(range.as_bytes());
                 self.asking = Some(b':');
                 return Ok(());
             }
@@ -488,6 +488,10 @@ impl Visual {
                     self.pos = start;
                 } else {
                     self.pos.col = prev(self.line(self.pos.row), self.pos.col);
+                }
+                let more = (data.len() - 1) * n;
+                if more > self.editor.num("report") {
+                    self.say(format!("{more} more lines"));
                 }
             }
             RegisterShape::Lines => {
@@ -946,6 +950,7 @@ impl Visual {
             (0, b'I' | b'A') => (k, false),
             _ => return Ok(false),
         };
+        self.origin = self.pos;
         self.end_selection(anchor, shape);
         let mut typed = Vec::new();
         if keys.0 != 0 {

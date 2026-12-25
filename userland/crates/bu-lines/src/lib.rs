@@ -10,6 +10,7 @@ mod columns;
 pub mod command_line;
 mod commands;
 pub mod display;
+mod endings;
 mod extended;
 mod file;
 mod files;
@@ -36,7 +37,8 @@ use bu_sys::signal::{SIGHUP, SIGINT, SIGTERM};
 pub use buffer::{Buffer, RegisterShape};
 pub use buffers::Jump;
 pub use columns::Columns;
-pub use commands::is_substitution;
+pub use commands::{is_substitution, takes_text};
+pub use endings::Ending;
 pub use interrupt::{begin_work, end_work, interrupted};
 pub use maps::{Mapping, Side, Size, TabCommand, Typist, WindowCommand, SPECIAL};
 pub use pattern::Pattern;
@@ -726,11 +728,28 @@ impl Editor {
                 }
             }
         }
-        for cmd in initial {
+        // Each has one command line, or several with newlines between them. The text after
+        // :append and the like is on the lines that follow, and not in the input.
+        let mut initial = initial.iter().map(|text| &text[..]);
+        let mut rest = initial.next();
+        while let Some(text) = &mut rest {
             if self.quit || interrupted() {
                 break;
             }
-            if let Err(err) = self.command(cmd, input, &mut out) {
+            let result = match command_line(text) {
+                Ok(Some(line)) => {
+                    self.command_from(&line, &mut Input::typed(input).within(text), &mut out)
+                }
+                Ok(None) => {
+                    rest = initial.next();
+                    continue;
+                }
+                Err(error) => {
+                    *text = b"";
+                    Err(error)
+                }
+            };
+            if let Err(err) = result {
                 if interrupted() {
                     break;
                 }

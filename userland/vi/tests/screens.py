@@ -139,6 +139,7 @@ CASES = [
     ("f", "", [":e g\r", "9G", "\x17^", "\x17\x17"]),
     ("f", "", ["\x17s", "\x17v", "\x17n", "\x17c", "\x17t"]),
     ("f", "", [":sp g\r", ":hide\r", ":sb g\r"]),
+    ("f", "ls=2", [":sp co\t\t\r", ":bel vs a\\ n\t\r"]),
     # Tab pages.
     ("f", "", [":tabe g\r", "9G", "dd", ":sp h\r", "gt", ":tab sp\r", "gT"]),
     ("f", "", [":tabe g\r", ":tabe h\r", ":tabe a\\ name\\ that\\ is\\ long.txt\r", ":tabm 1\r", "g\t"]),

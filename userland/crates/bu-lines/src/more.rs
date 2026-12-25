@@ -235,6 +235,22 @@ const COMMANDS: &[(&str, usize, More)] = &[
     ("tabs", 4, More::Tab(Tabs::List)),
 ];
 
+/// The names of those that do something here.
+pub(crate) fn names() -> impl Iterator<Item = &'static str> {
+    let here = COMMANDS
+        .iter()
+        .filter(|(.., more)| !matches!(more, More::Refused(_)));
+    here.map(|(name, ..)| *name)
+}
+
+/// The whole name of one of these commands.
+pub(crate) fn name_of(name: &[u8]) -> Option<&'static str> {
+    let mut all = COMMANDS.iter();
+    let known =
+        all.find(|(full, least, _)| name.len() >= *least && full.as_bytes().starts_with(name));
+    known.map(|(full, ..)| *full)
+}
+
 /// Read the name of one of these commands, and the ! after it.
 pub(crate) fn command(s: &mut &[u8]) -> Option<(More, bool)> {
     let n = s.iter().take_while(|b| b.is_ascii_alphabetic()).count();

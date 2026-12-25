@@ -950,3 +950,10 @@ abcdef\nq\n  xy\nabcdef	d/xy\r``x
 abcdef\nq\n  xy\nabcdef	jVjy1G2jddgvd
 abcdef\nq\n  xy\nabcdef	Vjj\x1b1GddgvrZ
 a\nb\nc\nd	ddddu:s/$/x/\ruAy\x1bg-g-g-g-g+g+
+a,b	:s/,/\x16\t/\r
+a,b	:s/,/xy\x17\x16u00e9\x1665-/\r
+ab cd-ef	w:s/\x12\x17/<\x12\x01>/\r
+aXb aXb\naXb aXb	:s/b/Q/n\rj:&&\r
+the quick brown fox. jumps over the lazy dog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	11lgwip	tw=20
+two one two one two	/two/+0\rnrX
+two one two one two	:a\rxx\r yy\r.\rrZ

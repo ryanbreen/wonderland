@@ -655,7 +655,7 @@ impl Editor {
         }
         Ok(all)
     }
-    fn pattern_of(&self, arg: &[u8]) -> Result<Pattern> {
+    pub(crate) fn pattern_of(&self, arg: &[u8]) -> Result<Pattern> {
         let mut pattern = Pattern::default();
         if !self.options.ex || !arg.iter().any(|b| b"%#\\~$*?[".contains(b)) {
             pattern.text = arg.to_vec();

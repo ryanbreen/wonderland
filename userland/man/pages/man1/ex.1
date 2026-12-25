@@ -20,7 +20,8 @@ next line and prints it.
 .TP
 .BI \-c " COMMAND\fR, \fP" + COMMAND
 Run COMMAND once the first file is open. +LINE goes to that line, and + alone to the last one.
-Several of them run in the order in which they are given.
+Several of them run in the order in which they are given. One can have several lines, and the text for append comes from
+those, never from the input.
 .TP
 .B \-r
 Recover the edits of FILE that were saved when the editor or the system stopped. Without

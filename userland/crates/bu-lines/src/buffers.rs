@@ -694,7 +694,7 @@ impl Editor {
     }
 
     /// The numbers of the files that :ls lists.
-    fn listed(&self) -> Vec<usize> {
+    pub(crate) fn listed(&self) -> Vec<usize> {
         let others = self.others.iter().filter(|other| other.listed);
         let mut all: Vec<_> = others.map(|other| other.number).collect();
         if !self.unlisted {

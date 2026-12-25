@@ -23,6 +23,9 @@ pub(crate) struct Substitution {
     /// Whether case counts, if a flag says so.
     icase: Option<bool>,
     print: Option<u8>,
+    /// Only count the matches, and say nothing where there is none: the flags n and e.
+    count: bool,
+    quiet: bool,
 }
 impl Substitution {
     /// ed's replacement: & and \1 to \9.
@@ -382,19 +385,31 @@ impl Editor {
                 ..Default::default()
             }
         };
-        let mut s = &flags[..];
-        let keep = s.starts_with(b"&") || self.flag("edcompatible");
-        match before.filter(|_| keep) {
-            Some(before) => {
-                (sub.global, sub.confirm, sub.icase) =
-                    (before.global, before.confirm, before.icase);
-                s = s.strip_prefix(b"&").unwrap_or(s);
-            }
-            None => (sub.global, sub.confirm, sub.icase) = (self.flag("gdefault"), false, None),
-        }
-        sub.print = None;
-        let (mut count_only, mut quiet) = (false, false);
         let mut pattern = sub.pattern.clone();
+        let mut s = &flags[..];
+        if repeat && s.starts_with(b"r&") {
+            pattern.clear();
+            s = &s[1..];
+        }
+        let kept = s.strip_prefix(b"&");
+        match before.filter(|_| kept.is_some() || self.flag("edcompatible")) {
+            Some(before) => {
+                sub = Substitution {
+                    pattern: sub.pattern,
+                    replacement: sub.replacement,
+                    ..before
+                };
+                s = kept.unwrap_or(s);
+            }
+            None => {
+                sub = Substitution {
+                    pattern: sub.pattern,
+                    replacement: sub.replacement,
+                    global: self.flag("gdefault"),
+                    ..Default::default()
+                };
+            }
+        }
         while !s.is_empty() {
             match s[0] {
                 b'0'..=b'9' => {
@@ -411,8 +426,8 @@ impl Editor {
                 b'g' => sub.global = !sub.global,
                 b'I' => sub.icase = Some(false),
                 b'i' => sub.icase = Some(true),
-                b'n' => count_only = true,
-                b'e' => quiet = true,
+                b'n' => sub.count = true,
+                b'e' => sub.quiet = true,
                 b'p' | b'l' | b'#' => sub.print = Some(s[0]),
                 b'r' if repeat => pattern.clear(),
                 b'"' => break,
@@ -420,6 +435,7 @@ impl Editor {
             }
             s = &s[1..];
         }
+        let (count_only, quiet) = (sub.count, sub.quiet);
         let re = self.pattern(&pattern, sub.icase)?;
         sub.pattern.clone_from(&self.last_pattern);
         self.last_sub = Some(sub.clone());

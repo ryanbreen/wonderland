@@ -165,6 +165,8 @@
 =	text 152	x^b\na^b\na$b\na\nb\nb$c\nab$\nb^x
 =	text 153	  foo\nq
 =	text 154	foo\nfoo\nfoo\nfoo
+=	text 155	a,b
+=	text 156	ab cd-ef
 text 1	1	1		:s+a\\+b+X+\r	a+b X a\\+b\n	1	1	
 text 2	1	1		:s|a\\|b|X|\r	=	1	1	
 text 3	1	1		:s.a\\.b.X.\r	X axb\n	1	1	
@@ -1117,6 +1119,13 @@ text 148	1	1		d/xy\r``x	y\nabcdef\n	1	1	x
 text 148	1	1		jVjy1G2jddgvd	abcdef\n	1	1	q\nabcdef\n
 text 148	1	1		Vjj\e1GddgvrZ	Z\nZZZZ\nabcdef\n	1	1	abcdef\n
 text 74	1	1		ddddu:s/$/x/\ruAy\eg-g-g-g-g+g+	c\nd\n	1	1	b\n
+text 155	1	1		:s/,/\x16\t/\r	a\tb\n	1	1	
+text 155	1	1		:s/,/xy\x17\x16u00e9\x1665-/\r	aéA-b\n	1	1	
+text 156	1	1		w:s/\x12\x17/<\x12\x01>/\r	ab <cd-ef>-ef\n	1	1	
+text 20	1	1		:s/b/Q/n\rj:&&\r	=	2	1	
+text 136	1	1	tw=20	11lgwip	the quick brown fox.\njumps over the lazy\ndog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	1	12	
+text 115	1	1		/two/+0\rnrX	Xwo one two one two\n	1	1	
+text 115	1	1		:a\rxx\r yy\r.\rrZ	two one two one two\nxx\n Zy\n	3	2	
 words	1	1		h	=	1	1	
 words	2	3		2h	=	2	1	
 words	3	7		3h	=	3	4	

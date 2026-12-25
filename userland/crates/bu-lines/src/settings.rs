@@ -97,6 +97,7 @@ const OPTIONS: &[Entry] = &[
     ("timeout", "to", Flag(true)),
     ("timeoutlen", "tm", Number(1000)),
     ("warn", "", Flag(true)),
+    ("wildmenu", "wmnu", Flag(false)),
     ("window", "", Number(0)),
     ("wrap", "", Flag(true)),
     ("wrapmargin", "wm", Number(0)),
@@ -127,6 +128,28 @@ const FIXED: &[(&str, &str, &[&str])] = &[
     ("undofile", "udf", &["no"]),
     ("visualbell", "vb", &["no"]),
 ];
+
+/// The options whose names start with a word, or whose short names do if there are none of
+/// those. With `flags` only those that are on or off.
+pub(crate) fn names(start: &[u8], flags: bool) -> Vec<&'static str> {
+    let ours = OPTIONS
+        .iter()
+        .filter(|(.., kind)| !flags || matches!(kind, Flag(_)))
+        .map(|(name, short, _)| (*name, *short));
+    let fixed = FIXED
+        .iter()
+        .filter(|(.., values)| !flags || matches!(values, ["" | "no"]))
+        .map(|(name, short, _)| (*name, *short));
+    let mut all: Vec<_> = ours.chain(fixed).collect();
+    all.sort_unstable();
+    let starts = |name: &str| name.as_bytes().starts_with(start);
+    let whole: Vec<_> = all.iter().filter(|(name, _)| starts(name)).collect();
+    let found = match whole.is_empty() {
+        true => all.iter().filter(|(_, short)| starts(short)).collect(),
+        false => whole,
+    };
+    found.into_iter().map(|(name, _)| *name).collect()
+}
 
 /// What paste turns off while it is on, so that typed text stays as it is.
 const PASTED: &[&str] = &[
@@ -494,6 +517,17 @@ impl Editor {
             .strings
             .get(key)
             .map_or_else(|| self.default_text(key, default), Vec::as_slice)
+    }
+
+    /// What an option can be set to: its names for a file's format, and what it is now for
+    /// the others.
+    pub(crate) fn values_of(&self, name: &[u8]) -> Vec<Vec<u8>> {
+        match lookup(name) {
+            Some(("fileformat", ..)) => vec![b"unix".to_vec(), b"dos".to_vec()],
+            Some((name, _, Number(_))) => vec![self.num(name).to_string().into_bytes()],
+            Some((name, _, Text(_))) => vec![self.value(name).to_vec()],
+            _ => Vec::new(),
+        }
     }
 
     fn show_option(

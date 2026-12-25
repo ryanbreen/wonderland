@@ -773,14 +773,12 @@ impl Visual {
             }
             (0, b'n' | b'N') => {
                 let back = self.backward ^ (keys.1 == b'N');
-                let from = self.behind(p, back);
-                (p, shape) = self.search_from(from, &[], back, n)?;
+                (p, shape) = self.search_from(p, &[], back, n)?;
             }
             (0 | b'g', b'*' | b'#') => {
                 let pattern = self.word_pattern(keys.0 == 0)?;
                 self.backward = keys.1 == b'#';
                 self.offset = Offset::default();
-                self.offset_text.clear();
                 // The search starts at the word, not inside it.
                 let from = self.word_start();
                 if op.is_none() {
@@ -894,14 +892,12 @@ impl Visual {
         mut n: usize,
     ) -> Result<(Pos, Shape)> {
         let mut kind = kind;
-        let mut from = self.behind(self.pos, kind == b'?');
+        let mut from = self.pos;
         loop {
             let mut rest = line;
             let (pattern, closed) = self.editor.pattern_field(&mut rest, kind)?;
             if closed || !pattern.is_empty() {
-                let text = rest;
                 self.offset = Offset::parse(&mut rest)?;
-                self.offset_text = text[..text.len() - rest.len()].to_vec();
             }
             self.backward = kind == b'?';
             let found = self.search_from(from, &pattern, self.backward, n)?;
@@ -912,19 +908,6 @@ impl Visual {
                 [] => return Ok(found),
                 _ => return Err("Text after the search"),
             }
-        }
-    }
-
-    /// Where a search starts. After an offset in lines, the whole line that it led to is
-    /// behind the search.
-    fn behind(&self, from: Pos, back: bool) -> Pos {
-        let line = self.line(from.row);
-        match self.offset {
-            Offset::Line(lines) if lines >= 0 && !back => {
-                Pos::new(from.row, prev(line, line.len()))
-            }
-            Offset::Line(lines) if lines <= 0 && back => Pos::new(from.row, 0),
-            _ => from,
         }
     }
 
@@ -942,9 +925,17 @@ impl Visual {
         let re = self.editor.pattern(pattern, None)?;
         let sign = if back { b'?' } else { b'/' };
         let mut echo = [&[sign], self.editor.last_pattern()].concat();
-        if !self.offset_text.is_empty() {
+        // Measured: b shows as s, and + and - without a number as +1 and +-1.
+        let shown = match self.offset {
+            Offset::Start(0) => String::new(),
+            Offset::Start(n) => format!("s{n:+}"),
+            Offset::End(0) => "e".to_owned(),
+            Offset::End(n) => format!("e{n:+}"),
+            Offset::Line(n) => format!("+{n}"),
+        };
+        if !shown.is_empty() {
             echo.push(sign);
-            echo.extend_from_slice(&self.offset_text);
+            echo.extend(shown.bytes());
         }
         self.say(echo);
         self.typed = true;

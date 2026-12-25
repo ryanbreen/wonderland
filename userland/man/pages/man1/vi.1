@@ -232,13 +232,25 @@ name of the file with the cursor. X at the end does nothing. Closing the last wi
 .TP
 .B gt, gT, g Tab
 Go to the next page, or to the one that the count names, go back by as many as the count, and go to the page where you
-were. They work after Ctrl-W too.
+were. They work after Ctrl-W too. Ctrl-Page Down is gt, and Ctrl-Page Up is gT.
 .TP
 .B Ctrl-W T
 Move the window to a page of its own.
 .SH COMMAND LINE
 A command takes the lines that a range names: 5, 2,8, % for all lines, . for this one, $ for the last,
 \(aqa for a mark, and /PATTERN/ for a match, each with + and \- to go further.
+.PP
+Tab completes a command, the name of a file, a folder, a buffer, or an option, and what comes after :! and :set
+OPTION=. Where several fit, Tab and Ctrl-N go to the next one, Shift-Tab and Ctrl-P to the one before, Ctrl-E brings back
+what was typed, and any other key takes the name and does what it always does. With the option wildmenu, a row shows the
+names, the right and left arrows go through them, the down arrow goes into a folder, and the up arrow leaves it. Ctrl-D lists
+the names, Ctrl-A puts all of them on the line, and Ctrl-L what they have in common.
+.PP
+The up and down arrows go to earlier and later lines that start with what was typed, and Ctrl-P and Ctrl-N to all of them.
+Searches have a list of their own. Ctrl-B and Ctrl-E go to the start and the end of the line, and Shift with an arrow
+goes over a word. Ctrl-W and Ctrl-U erase a word and all before the cursor. Ctrl-V takes the next key as it is, or a character by its
+number. Ctrl-R and a register's name put its text there, and Ctrl-R Ctrl-W, Ctrl-A, Ctrl-F, and Ctrl-L the word,
+the text between blanks, the file's name, and the line at the cursor. These keys work in a search too, except for those that complete.
 .TP
 .B :w, :w!, :w FILE, :w >>FILE, :w !COMMAND, :sav FILE, :up, :wq, :x, ZZ
 Save, also over a read-only file, to another file, at the end of one that exists, or as the input of a command, save under
@@ -317,6 +329,10 @@ List the registers, the marks, the jumps, the changes, and the messages so far.
 .B :d, :y, :pu, :co, :m, :j, :>, :<
 Delete, copy to a register, put, copy, move, join, and shift lines.
 .TP
+.B :a, :i, :c
+Add text after a line or in front of it, or put it in place of lines. The text is typed on the lines after the command,
+and a line with only a dot, or Escape, ends it. After a |, as in :$a|TEXT, the text is on the command line.
+.TP
 .B :!COMMAND, :RANGE!COMMAND
 Run a command, or pass lines through one.
 .TP
@@ -392,7 +408,7 @@ the same for the line with the names of the pages.
 complete (cpt) names where words come from: . is this text, w the other windows, b, u, and U the other buffers that are
 loaded, not loaded, and not listed, and i the files that this one includes with #include. completeopt (cot) takes menu,
 menuone, longest, noinsert, noselect, and preview, which shows nothing. pumheight (ph) and pumwidth (pw) are the
-greatest height and the least width of the list.
+greatest height and the least width of the list. wildmenu (wmnu) is for the command line.
 .TP
 .B Text
 beautify (bf), edcompatible (ed), joinspaces (js), nrformats (nf), paragraphs (para), paste, sections
@@ -417,7 +433,7 @@ Settings for all users, which come first.
 Your settings, one command on a line. The first that there is of these is read: the commands in the
 variable VIMINIT, the first two files, the third one, where the variable XDG_CONFIG_HOME can name another
 folder than ~/.config, the commands in the variable EXINIT, and ~/.exrc. Without any of them, vi has the
-settings of Debian's: incsearch, showcmd, scrolloff=5, nrformats=bin,hex, and Q for gq.
+settings of Debian's: incsearch, showcmd, wildmenu, scrolloff=5, nrformats=bin,hex, and Q for gq.
 .TP
 .B .exrc
 With the option exrc, the one of the current directory runs too.
@@ -440,7 +456,11 @@ syntax colors, highlight, and colorscheme, and the reference manual, :help.
 .IP \(bu 2
 There are no folds and no mouse: the commands with z that fold are refused. So are :tabfind, the options winheight, winwidth,
 statusline, tabline, and tabpagemax, and the keys after Ctrl-W that are not named above. Ctrl-Page Up and
-Ctrl-Page Down do not go to another page.
+Ctrl-Page Down do nothing while text is inserted.
+.IP \(bu 2
+On the command line, Ctrl-F, Ctrl-G, Ctrl-K, Ctrl-T, and Ctrl-\e do nothing, nor does Ctrl-L in a search. Tab completes no
+tags, mappings, or commands that vi does not have. A line that is longer than the screen moves sideways, where Vim folds it. A list
+of names that is longer than the screen shows its end.
 .IP \(bu 2
 Completion does not take words from tags, a dictionary, a thesaurus, definitions, commands, spelling, or a
 function. Each of these keys after Ctrl-X says so, and complete refuses k, s, t, ], and d. infercase is refused. Files that are
@@ -454,14 +474,14 @@ With linebreak and showbreak both set, a row next to a tab can end a word earlie
 Nothing is said when a file is opened that another vi has open. The one that saves last is told that the file
 has changed.
 .IP \(bu 2
-:g cannot run :so. On the command line, :append, :insert, and :change take only the text after a |, and not the lines
-that are typed after them.
+:g cannot run :so. The text of :append, :insert, and :change gets no indentation of its own on the command line, and one that
+comes after another command and a |, as in :2ka|a, takes its text only from after a second one. A " in text after a | is
+kept, where Vim drops it and the rest.
 .IP \(bu 2
 A number in front of :clo, :hid, :on, and :q can only be the one of the window with the cursor. After Q, :sp and the other
 commands that open a window are refused. A range that goes backwards is refused, where Vim asks to turn it around.
 .IP \(bu 2
 A mapping takes no <buffer>, <unique>, or <script>, and one that maps to itself stops after 32 steps.
-
 .IP \(bu 2
 Of the arguments with ++ only ++ff is there, and ++enc=utf-8. ++bin, ++bad, ++edit, and other values of ++enc are refused.
 A character that takes the place of a line's end in the format mac shows as ^M.

@@ -157,6 +157,17 @@ const COMMANDS: &[(&str, usize, u8)] = &[
     ("yank", 1, b'y'),
     ("z", 1, b'z'),
 ];
+/// The names of these commands.
+pub(crate) fn names() -> impl Iterator<Item = &'static str> {
+    COMMANDS.iter().map(|(name, ..)| *name)
+}
+/// The whole name of one of them.
+pub(crate) fn name_of(name: &[u8]) -> Option<&'static str> {
+    let mut all = COMMANDS.iter();
+    let known =
+        all.find(|(full, least, _)| name.len() >= *least && full.as_bytes().starts_with(name));
+    known.map(|(full, ..)| *full)
+}
 /// Read the name of one of these commands, and the flag that can be a part of it.
 fn ex_command(s: &mut &[u8]) -> Result<(u8, Option<u8>)> {
     let n = s.iter().take_while(|c| c.is_ascii_alphabetic()).count();
@@ -185,7 +196,7 @@ fn ex_command(s: &mut &[u8]) -> Result<(u8, Option<u8>)> {
 
 // POSIX ex Command Line Parsing. A shell or global command consumes
 // the remainder. In a substitution the bars inside either field are data.
-fn separator(editor: &Editor, cmd: u8, args: &[u8]) -> Result<Option<usize>> {
+pub(crate) fn separator(editor: &Editor, cmd: u8, args: &[u8]) -> Result<Option<usize>> {
     // The text of :append and the like starts after the bar.
     if matches!(cmd, b'!' | b'g' | b'v' | b'a' | b'i' | b'c')
         || matches!(cmd, b'w' | b'r')
@@ -252,6 +263,39 @@ fn moves(line: &[u8]) -> bool {
         )
         || line.ends_with(b"=");
     line.first().is_some_and(address) && !stays
+}
+
+/// What is left of a command line after the lines that it names, or none if it ends in a
+/// pattern.
+pub(crate) fn after_address(line: &[u8]) -> Option<&[u8]> {
+    let mut s = line;
+    loop {
+        s = match s {
+            [b'\'', _, rest @ ..] | [b'\\', b'/' | b'?' | b'&', rest @ ..] => rest,
+            [end @ (b'/' | b'?'), rest @ ..] => {
+                let mut at = 0;
+                while at < rest.len() && rest[at] != *end {
+                    at += 1 + usize::from(rest[at] == b'\\');
+                }
+                rest.get(at + 1..)?
+            }
+            [b, rest @ ..] if b" \t:.$%,;+-".contains(b) || b.is_ascii_digit() => rest,
+            _ => return Some(s),
+        };
+    }
+}
+
+/// Whether a command line is :append, :insert, or :change, which take the lines that are typed
+/// after it.
+pub fn takes_text(line: &[u8]) -> bool {
+    let Some(s) = after_address(line) else {
+        return false;
+    };
+    let (name, rest) = s.split_at(s.iter().take_while(|b| b.is_ascii_alphabetic()).count());
+    let rest = rest.strip_prefix(b"!").unwrap_or(rest).trim_ascii_start();
+    let names: [&[u8]; 3] = [b"append", b"insert", b"change"];
+    let known = !name.is_empty() && names.iter().any(|whole| whole.starts_with(name));
+    known && matches!(rest.first(), None | Some(b'|' | b'"'))
 }
 
 /// The command after a + in front of a file's name, which runs in that file.
@@ -1020,9 +1064,9 @@ impl Editor {
                 let data = self
                     .buffer
                     .register(reg.unwrap_or(b'"'))
-                    .ok_or("Nothing in the register")?
-                    .0
-                    .to_vec();
+                    .map(|(data, _)| data.to_vec());
+                let data = data.ok_or("Nothing in the register");
+                let data = data.map_err(|error| self.blame(&[reg.unwrap_or(b'"')], error))?;
                 if self.has_own_line() && range.is_none() && !force {
                     hi = 1;
                 }

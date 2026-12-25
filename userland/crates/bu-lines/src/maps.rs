@@ -288,6 +288,50 @@ fn shown(keys: &[u8]) -> Vec<u8> {
     out
 }
 
+/// The names that `command` reads.
+pub(crate) const NAMES: [&str; 40] = [
+    "map",
+    "noremap",
+    "unmap",
+    "mapclear",
+    "nmap",
+    "nnoremap",
+    "nunmap",
+    "nmapclear",
+    "vmap",
+    "vnoremap",
+    "vunmap",
+    "vmapclear",
+    "xmap",
+    "xnoremap",
+    "xunmap",
+    "xmapclear",
+    "omap",
+    "onoremap",
+    "ounmap",
+    "omapclear",
+    "imap",
+    "inoremap",
+    "iunmap",
+    "imapclear",
+    "cmap",
+    "cnoremap",
+    "cunmap",
+    "cmapclear",
+    "abbreviate",
+    "noreabbrev",
+    "unabbreviate",
+    "abclear",
+    "iabbreviate",
+    "inoreabbrev",
+    "iunabbreviate",
+    "iabclear",
+    "cabbreviate",
+    "cnoreabbrev",
+    "cunabbreviate",
+    "cabclear",
+];
+
 /// What a command of the :map or the :abbreviate family does.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct MapCommand {
@@ -309,8 +353,8 @@ pub(crate) fn command(name: &[u8], bang: bool) -> Option<MapCommand> {
         (b"v", b"v", [2, 2, 3]),
         (b"x", b"v", [2, 2, 3]),
         (b"o", b"o", [2, 2, 3]),
-        (b"i", b"i", [2, 3, 3]),
-        (b"c", b"c", [2, 3, 3]),
+        (b"i", b"i", [2, 2, 3]),
+        (b"c", b"c", [2, 2, 3]),
     ];
     for (prefix, modes, [map, noremap, unmap]) in kinds {
         let Some(rest) = name.strip_prefix(prefix) else {
