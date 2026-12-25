@@ -1,6 +1,17 @@
 # Contributing to Wonderland
 
-Pull requests merge here, with merge commits. Before you open one, run
+Fork away, and do what you like with it, but it's hard to imagine a world in which I would
+accept code contributions: it's easier to write the code than to find a stopping point to
+review and merge it. What I would love is
+[bug reports](https://github.com/ryanbreen/wonderland/issues/new/choose), without any source
+code from the original program. To report a vulnerability, see [SECURITY.md](SECURITY.md).
+
+The rest of this page is the conventions that this repository's own work follows. They
+should be useful to a fork too.
+
+## Pull requests
+
+This repository's own pull requests merge with merge commits. Before opening one, run
 
 ```sh
 python3 scripts/check.py
@@ -72,7 +83,7 @@ Apache License, Version 2.0, provides.
 
 ## Clean room
 
-Read [CLEAN-ROOM.md](CLEAN-ROOM.md) before you start. Nobody reads the source of any
+Read [CLEAN-ROOM.md](CLEAN-ROOM.md) before you start. Nobody may read the source of any
 program that Wonderland stands in for. Each pull request attests, in the pull request
 template, that its author:
 
