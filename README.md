@@ -177,9 +177,10 @@ Some of these names are large programs in their own right:
 - **`objdump`** disassembles AArch64 code, reads DWARF debugging data, and can print the
   source lines beside the instructions.
 - **`vi`** follows Vim's commands, with text objects, registers, macros, visual blocks, and
-  recovery of edits that were never saved. It reads the settings and key mappings in your
-  vimrc. It has no windows, folds, syntax colors, or Vim scripts, and some commands are
-  missing, such as `=` and the completion of words with Ctrl-N.
+  recovery of edits that were never saved. It splits the screen into windows, completes
+  words, lines, and file names, and reads the settings and key mappings in your vimrc. It has
+  no tab pages, folds, syntax colors, or Vim scripts, and some commands are missing, such as
+  `=`.
 - **`less`** shows only the lines that match a pattern, runs shell commands and your editor,
   keeps a history, and reads your own key bindings. The keys that open links are missing.
 - **`top`** has the original's fields, colors, filters, and four windows, and each of the
@@ -486,12 +487,12 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 13,671 cases. bcapture records the 12,588 marked
+The suites' manifests hold 13,690 cases. bcapture records the 12,607 marked
 `"source":"gnu"`, and the 1,083 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 13,101 rows, for 580 commands: 12,984 name a pinned reference
+ORACLE files hold 13,120 rows, for 580 commands: 13,003 name a pinned reference
 program (436 of them with a `manual:` note, for a case bcapture did not record), 101
 record our own build's output checked by decoding it with the reference, and 16 name
-no reference (`none`): Breenix-only cases with no reference golden. 609 of 13,671
+no reference (`none`): Breenix-only cases with no reference golden. 609 of 13,690
 cases have no ORACLE row (609 of the 1,083 marked `manual`).
 <!-- goldens: end -->
 

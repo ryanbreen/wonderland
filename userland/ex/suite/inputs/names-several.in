@@ -1,0 +1,5 @@
+e *.c
+p
+e! none*
+f
+q!

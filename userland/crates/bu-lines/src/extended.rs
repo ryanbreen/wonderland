@@ -1,5 +1,5 @@
 //! POSIX.1-2024 ex, command descriptions and argument list processing.
-use super::{seen, Editor, RegisterShape, Result, ADDRESS, MODIFIED, WRITE};
+use super::{buffers::Leaving, seen, Editor, RegisterShape, Result, ADDRESS, WRITE};
 use std::{
     ffi::OsStr,
     io::{self, Write},
@@ -74,44 +74,70 @@ impl Editor {
         self.arguments = args;
         self.recovering = recovering;
         self.index = 0;
+        self.list_arguments();
     }
     pub(crate) fn show_args(&self, out: &mut dyn Write) -> Result<()> {
-        for (i, name) in self.arguments.iter().enumerate() {
-            if i > 0 {
-                out.write_all(b" ").map_err(|_| WRITE)?;
+        let names: Vec<_> = (self.arguments.iter().enumerate())
+            .map(|(i, name)| match i == self.index {
+                true => [b"[", name.as_slice(), b"]"].concat(),
+                false => name.clone(),
+            })
+            .map(|name| seen(&name).into_owned())
+            .collect();
+        // Measured: they go down the columns, one after the other.
+        let cells = |name: &Vec<u8>| String::from_utf8_lossy(name).chars().count();
+        let width = names.iter().map(cells).max().unwrap_or(0) + 1;
+        let columns = self
+            .cols
+            .or_else(|| Some(self.terminal.as_ref()?.window().1));
+        let count = ((columns.unwrap_or(80) + 1) / width).max(1);
+        let rows = names.len().div_ceil(count).max(1);
+        for row in 0..rows {
+            let mut line = Vec::new();
+            for (i, name) in names.iter().skip(row).step_by(rows).enumerate() {
+                let gap = (i * width).saturating_sub(cells(&line));
+                line.resize(line.len() + gap, b' ');
+                line.extend_from_slice(name);
             }
-            let data = if i == self.index {
-                [b"[", name.as_slice(), b"]"].concat()
-            } else {
-                name.clone()
-            };
-            out.write_all(&seen(&data)).map_err(|_| WRITE)?;
-        }
-        writeln!(out).map_err(|_| WRITE)
-    }
-    pub(crate) fn leave(&mut self, force: bool) -> Result<()> {
-        if !force && self.buffer.modified() {
-            if !self.flag("autowrite") {
-                return Err(MODIFIED);
-            }
-            self.file_command(b'w', None, b"", false, &mut io::sink())?;
+            line.push(b'\n');
+            out.write_all(&line).map_err(|_| WRITE)?;
         }
         Ok(())
+    }
+    /// Go to a file of the argument list.
+    pub(crate) fn go_to_file(
+        &mut self,
+        index: usize,
+        file: &[u8],
+        force: bool,
+        out: &mut dyn Write,
+    ) -> Result<()> {
+        if self.recovering {
+            return self.recover(file, force);
+        }
+        let how = Leaving {
+            force,
+            write: true,
+            ..Default::default()
+        };
+        // What is said about the file has its new number in the list.
+        let before = std::mem::replace(&mut self.index, index);
+        self.visit(file, how, out)
+            .inspect_err(|_| self.index = before)
     }
     pub(crate) fn advance(
         &mut self,
         rewind: bool,
         force: bool,
+        count: usize,
         args: &[u8],
         out: &mut dyn Write,
     ) -> Result<()> {
-        let replacement = fields(args)
-            .map(|f| self.filename(f))
-            .collect::<Result<Vec<_>>>()?;
+        let replacement = self.filenames(args)?;
         let index = if rewind || !replacement.is_empty() {
             0
         } else {
-            self.index + 1
+            self.index + count
         };
         let list = if replacement.is_empty() {
             &self.arguments
@@ -123,18 +149,33 @@ impl Editor {
             None if list.len() < 2 => return Err("Only one file"),
             None => return Err("Cannot go beyond last file"),
         };
-        self.leave(force)?;
-        if self.recovering {
-            self.recover(&file, true)?;
-        } else {
-            self.open(&file, out)?;
-        }
+        self.go_to_file(index, &file, force, out)?;
         if !replacement.is_empty() {
             self.arguments = replacement;
+            self.all_seen = false;
+            self.list_arguments();
         }
-        self.index = index;
-        self.buffer.focus(1);
+        self.go_on_from(index);
         Ok(())
+    }
+    /// Remember which file of the argument list this is, and whether there were all of them.
+    pub(crate) fn go_on_from(&mut self, index: usize) {
+        self.index = index;
+        self.all_seen |= index + 1 >= self.arguments.len();
+    }
+    /// Fail once if there are files of the argument list that nobody has seen.
+    pub(crate) fn check_arguments(&mut self) -> Result<()> {
+        let more = self.arguments.len().saturating_sub(self.index + 1);
+        if !self.options.ex || self.all_seen || more == 0 || self.asked_more > 0 {
+            return Ok(());
+        }
+        // Only the next command can end the editor all the same.
+        self.asked_more = 2;
+        let s = if more == 1 { "" } else { "s" };
+        Err(self.blame(
+            format!("{more} more file{s} to edit").as_bytes(),
+            "More files",
+        ))
     }
     pub fn tag(&mut self, tag: &[u8], force: bool) -> Result<()> {
         // POSIX ctags output. Parse the third field as an address.
@@ -159,8 +200,13 @@ impl Editor {
                     continue;
                 }
                 if self.name != path {
-                    self.leave(force)?;
-                    self.open(path, &mut io::sink())?;
+                    let how = Leaving {
+                        force,
+                        write: true,
+                        ..Default::default()
+                    };
+                    self.visit(path, how, &mut io::sink())?;
+                    self.went = None;
                 }
                 let mut rest = addr;
                 let row = self.address(&mut rest)?.ok_or(ADDRESS)?;
@@ -175,9 +221,6 @@ impl Editor {
     }
     pub fn current_name(&self) -> &[u8] {
         &self.name
-    }
-    pub fn alternate_name(&self) -> &[u8] {
-        &self.alternate
     }
     pub fn last_pattern(&self) -> &[u8] {
         &self.last_pattern
