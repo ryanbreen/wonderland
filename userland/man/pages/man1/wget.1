@@ -62,7 +62,10 @@ A proxy that ftps_proxy names fetches an ftps:// URL itself, so the login and th
 file go to it and come from it in clear text.
 A server without a login here gets that of ~/.netrc, unless
 .B \-\-no\-netrc
-is given.
+is given, and so does a name without a password. In that file, quotes hold a word
+with spaces, a backslash takes the next character as it is, a word that starts with #
+starts a comment, and only FTP uses the entry
+.IR default .
 .SH OPTIONS
 .TP
 .B \-h, \-\-help

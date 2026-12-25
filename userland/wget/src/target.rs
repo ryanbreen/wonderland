@@ -4,7 +4,10 @@ use super::*;
 use std::{
     cell::RefCell,
     collections::{hash_map, HashMap},
-    os::unix::{ffi::OsStringExt, fs::PermissionsExt},
+    os::{
+        fd::AsFd,
+        unix::{ffi::OsStringExt, fs::PermissionsExt},
+    },
 };
 
 #[cfg(not(target_os = "breenix"))]
@@ -308,6 +311,9 @@ pub(super) struct Target {
     /// The output is standard output, a pipe, or a character device. It takes
     /// nothing back, so another try sends it only the rest.
     onward: bool,
+    /// Standard output without a buffer, as a stream can be a slow one that is
+    /// read while it comes.
+    stdout: Option<File>,
     taken: Taken,
     /// The ETag and Last-Modified fields, or what FTP has in their place, and the
     /// size of the file that `taken` is a part of.
@@ -387,6 +393,8 @@ impl Target {
                 } else if !target.onward {
                     target.start = (&*file).stream_position()?;
                 }
+            } else if target.onward {
+                target.stdout = Some(io::stdout().as_fd().try_clone_to_owned()?.into());
             }
             return Ok(target);
         }
@@ -844,12 +852,10 @@ impl Target {
             return Ok(());
         }
         self.header = Some(header.len() as u64);
-        match output.filter(|_| self.single) {
-            None if self.onward => io::stdout().lock().write_all(header),
-            output => match output.or(self.file.as_ref()) {
-                Some(mut file) => file.write_all(header),
-                None => Ok(()),
-            },
+        let output = output.filter(|_| self.single).or(self.stdout.as_ref());
+        match output.or(self.file.as_ref()) {
+            Some(mut file) => file.write_all(header),
+            None => Ok(()),
         }
     }
     /// Where the bytes of the file go. `append` is that of `open`.
@@ -870,9 +876,9 @@ impl Target {
             let size = self.version[2].as_ref().filter(|_| again);
             let size = size.and_then(|size| std::str::from_utf8(size).ok()?.parse::<u64>().ok());
             let onward = Onward {
-                out: match output {
+                out: match output.or(self.stdout.as_ref()) {
                     Some(file) => Box::new(file),
-                    None => Box::new(io::stdout().lock()),
+                    None => Box::new(io::sink()),
                 },
                 taken: &mut self.taken,
                 again: again.then(Taken::default),

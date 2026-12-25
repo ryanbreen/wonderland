@@ -521,6 +521,9 @@ impl<'a> Fetch<'_, '_, 'a> {
     }
     fn keep(&mut self, tell: bool, kind: Option<Kind>) -> Result<()> {
         if tell {
+            if self.tries == 0 {
+                self.opt.patterns(&self.url);
+            }
             let name = self.opt.shown(&self.target.dirs, &self.target.name);
             let name = bu_quote::locale(name);
             self.opt.say(format_args!(
@@ -622,6 +625,9 @@ impl<'a> Fetch<'_, '_, 'a> {
             ));
             self.url = url.clone();
             self.plain = Some(plain);
+        }
+        if self.tries == 1 && !self.whole {
+            opt.patterns(&url);
         }
         if mode == Mode::Check && !self.whole {
             opt.say(format_args!(

@@ -1223,6 +1223,40 @@ fn a_replaced_file_serves_no_url_that_led_to_it() {
 }
 
 #[test]
+fn a_link_leads_to_no_other_page_of_the_same_name() {
+    let site = Site::new(|line, _| match line {
+        "GET /" => html("<a href=/x/a.html>1</a><a href=/y/a.html>2</a><a href=/d/>3</a>"),
+        "GET /x/a.html" => html("x"),
+        "GET /y/a.html" => html("y"),
+        "GET /d/" => html("<a href=/d/index.html>4</a>"),
+        "GET /d/index.html" => html("d"),
+        _ => status("404 Not Found", ""),
+    });
+    let dir = format!("-P{}", site.origin);
+    let url = format!("http://{}/", site.origin);
+    assert_eq!(wget(&["-qrk", "-e", "robots=off", &dir, &url]), 0);
+    // The page of a directory has two URLs.
+    let page = std::fs::read_to_string(site.dir().join(&site.origin).join("index.html"));
+    assert!(page.unwrap().contains("<a href=\"d/index.html\">3</a>"));
+    let page = format!("{url}x/a.html");
+    let cut = [
+        "-qrk",
+        "-nH",
+        "--cut-dirs=1",
+        "-e",
+        "robots=off",
+        "-R",
+        "index.html",
+    ];
+    assert_eq!(wget(&[&cut[..], &[&dir, &url]].concat()), 0);
+    assert_eq!(site.read("a.html"), "y");
+    assert_eq!(wget(&[&cut[..5], &["-X/d", &dir, &url]].concat()), 0);
+    let links =
+        format!("<a href=\"{page}\">1</a><a href=\"a.html\">2</a><a href=\"{url}d/\">3</a>");
+    assert_eq!(site.read("index.html"), links);
+}
+
+#[test]
 fn another_login_gets_its_own_file() {
     let site = Site::new(|_, fields| match fields.split_once("Basic ") {
         Some((_, login)) => html(&login[..4]),

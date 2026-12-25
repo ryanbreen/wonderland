@@ -3,6 +3,8 @@ use std::{
     io::{Read, Write},
     net::{Ipv4Addr, TcpListener},
     process::{Command, Stdio},
+    sync::mpsc,
+    time::Duration,
 };
 
 /// Serve one small file, and return its URL.
@@ -30,6 +32,30 @@ fn the_run_ends_with_the_reader_of_the_log() {
     let run = wget().arg(site()).stderr(writer).output().unwrap();
     assert_eq!(run.status.code(), Some(1));
     assert!(run.stdout.is_empty());
+}
+
+#[test]
+fn a_pipe_gets_what_is_there_of_a_slow_stream() {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let url = format!("http://{}/a", listener.local_addr().unwrap());
+    let (seen, wait) = mpsc::channel();
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let _ = stream.read(&mut [0; 4096]);
+        stream.write_all(b"HTTP/1.0 200 OK\r\n\r\na").unwrap();
+        // The rest comes only after a reader had the start.
+        wait.recv_timeout(Duration::from_secs(60)).is_ok()
+    });
+    let mut run = wget()
+        .args(["-q", &url])
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut first = [0];
+    run.stdout.as_mut().unwrap().read_exact(&mut first).unwrap();
+    let _ = seen.send(());
+    assert_eq!((first, server.join().unwrap()), (*b"a", true));
+    assert!(run.wait().unwrap().success());
 }
 
 #[test]

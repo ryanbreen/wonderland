@@ -14,6 +14,7 @@ mod line;
 mod links;
 mod log;
 mod names;
+mod netrc;
 mod ntlm;
 mod options;
 mod priority;
@@ -244,7 +245,7 @@ impl<'a> Job<'a> {
     fn account(&mut self, url: &Url) -> usize {
         let known = self.accounts.iter().position(|own| own.auth.covers(url));
         known.unwrap_or_else(|| {
-            let login = options::netrc(&url.host).filter(|_| !self.opt.no_netrc);
+            let login = self.opt.kept(url, None).ok().flatten();
             let auth = auth::Auth::new(url.clone(), login);
             self.accounts.push(Account { auth, own: false });
             self.accounts.len() - 1

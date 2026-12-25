@@ -276,6 +276,8 @@ struct Session<'a> {
     home: Vec<u8>,
     here: Option<Vec<u8>>,
 }
+/// What an FTP server gets from a user without a password.
+pub(super) const PASSWORD: &str = "-wget@";
 /// What a reply means that is not what was hoped for.
 fn broken(opt: &Options) -> io::Error {
     opt.note(format_args!("Error in server response. Closing.\n"));
@@ -325,7 +327,7 @@ impl<'a> Session<'a> {
                 let name = Some(url::decode(name))
                     .filter(|name| !name.is_empty())
                     .or_else(|| Some(given?.as_bytes().to_vec()));
-                (name.unwrap_or(b"anonymous".to_vec()), b"-wget@".to_vec())
+                (name.unwrap_or(b"anonymous".to_vec()), PASSWORD.into())
             }
         };
         let shown = String::from_utf8_lossy(&user).into_owned();

@@ -100,6 +100,9 @@ pub(super) struct Saved {
     /// The URLs that lead to files and did not give them their names, by the paths
     /// of the files.
     led: HashMap<Vec<u8>, Vec<Vec<u8>>>,
+    /// The URLs that gave the files their names, by the paths of the files, and
+    /// whether something else went there since.
+    gave: HashMap<Vec<u8>, (Vec<Url>, bool)>,
     /// The files that this run asked for and has whole, by their paths.
     fresh: HashMap<Vec<u8>, Fresh>,
     pages: Table<Page>,
@@ -108,6 +111,17 @@ pub(super) struct Saved {
 fn key(url: &Url) -> Vec<u8> {
     let port = url.port.to_be_bytes();
     [&url.host[..], &port, &url.target].concat()
+}
+/// Whether two URLs name the same page of a site, as `/d/` and `/d/index.html` do.
+fn same_page(a: &Url, b: &Url, opt: &Options) -> bool {
+    let page = opt.names.page.as_deref().unwrap_or(b"index.html");
+    let whole = |url: &Url| {
+        let (all, query) = split(&url.target, b'?');
+        let path = all.strip_suffix(page).filter(|rest| rest.ends_with(b"/"));
+        let path = path.unwrap_or(all).to_vec();
+        (self::place(url), path, query.to_vec())
+    };
+    whole(a) == whole(b)
 }
 impl Saved {
     /// Note a file for the URLs that lead to it. `css` tells the kind of a
@@ -121,14 +135,32 @@ impl Saved {
     ) {
         let name = opt.path(&place.dirs, &place.name);
         let place = Rc::new(place);
+        let own = match () {
+            _ if opt.given_name => None,
+            _ if opt.last_name => Some(last),
+            _ => Some(asked),
+        };
+        if let Some(own) = own {
+            let (gave, over) = self.gave.entry(name.clone()).or_default();
+            if std::mem::take(over) {
+                // Without a host or a folder in the names, different pages can have
+                // the same one, and the last page has it.
+                let other = |url: &mut Url| !same_page(url, own, opt);
+                for url in gave.extract_if(.., other) {
+                    let place = self.files.get(&key(&url));
+                    if place.is_some_and(|place| opt.path(&place.dirs, &place.name) == name) {
+                        self.files.remove(&key(&url));
+                    }
+                }
+            }
+            if !gave.iter().any(|url| key(url) == key(own)) {
+                gave.push(own.clone());
+            }
+        }
         for url in [asked, last] {
             self.files.insert(key(url), place.clone());
         }
-        let own = match () {
-            _ if opt.given_name => None,
-            _ if opt.last_name => Some(key(last)),
-            _ => Some(key(asked)),
-        };
+        let own = own.map(key);
         for url in [asked, last].map(key) {
             if own.as_ref() != Some(&url) {
                 let led = self.led.entry(name.clone()).or_default();
@@ -174,7 +206,11 @@ impl Saved {
             }
         }
         self.fresh.remove(path);
-        // The URL that gave the file its name leads here with whatever is in it.
+        // The URL that gave the file its name leads here still, if what comes now is
+        // the same page.
+        if let Some((_, over)) = self.gave.get_mut(path) {
+            *over = true;
+        }
         for url in self.led.remove(path).unwrap_or_default() {
             let place = self.files.get(&url);
             if place.is_some_and(|place| opt.path(&place.dirs, &place.name) == path) {

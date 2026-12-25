@@ -3,7 +3,7 @@ use super::*;
 use bu_inet::Family;
 use bu_locale::charset::Charset;
 use line::{Protocol, Security};
-use std::cell::{RefCell, RefMut};
+use std::cell::{OnceCell, RefCell, RefMut};
 
 pub(super) const HELP: &str = include_str!("help.txt");
 pub(super) const USAGE: &str = "Usage: wget [OPTION]... [URL]...\n";
@@ -251,6 +251,7 @@ pub(super) struct Options {
     pub ftp_user: Option<OsString>,
     pub ftp_password: Option<OsString>,
     pub no_netrc: bool,
+    pub netrc: OnceCell<Vec<netrc::Entry>>,
     /// Send the login with the first request.
     pub eager: bool,
     /// The body of a POST, given inline or named as a file.
@@ -885,8 +886,15 @@ impl Options {
         let user = user.as_ref().or(self.user.as_ref()).filter(|_| own);
         let password = password.as_ref().or(self.password.as_ref());
         let password = password.filter(|_| own);
-        if url.login.is_none() && user.is_none() && !self.no_netrc {
-            if let Some(login) = netrc(&url.host) {
+        let given = url.login.as_deref().map(|login| split(login, b':').0);
+        let name = given.filter(|name| !name.is_empty()).map(url::decode);
+        let name = name.or_else(|| user.map(|user| user.as_bytes().to_vec()));
+        let secret = url
+            .login
+            .as_ref()
+            .is_some_and(|login| login.contains(&b':'));
+        if name.is_none() || !secret && password.is_none() {
+            if let Some(login) = self.kept(url, name.as_deref())? {
                 return Ok(Some(login));
             }
         }
@@ -1259,32 +1267,4 @@ fn setting(name: &[u8]) -> Option<&'static str> {
 pub(super) fn home(name: &str) -> Option<std::path::PathBuf> {
     let home = std::env::var_os("HOME").filter(|home| !home.is_empty())?;
     Some(Path::new(&home).join(name))
-}
-/// The login that ~/.netrc has for a host.
-pub(super) fn netrc(host: &[u8]) -> Option<auth::Login> {
-    let text = std::fs::read(home(".netrc")?).ok()?;
-    let mut words = text
-        .split(|b| *b == b'\n')
-        .filter(|line| !line.trim_ascii_start().starts_with(b"#"))
-        .flat_map(|line| line.split(u8::is_ascii_whitespace))
-        .filter(|word| !word.is_empty());
-    let mut here = false;
-    let (mut user, mut password) = (None, None);
-    while let Some(word) = words.next() {
-        match word {
-            b"machine" | b"default" => {
-                if here && user.is_some() {
-                    break;
-                }
-                here = word == b"default" || words.next()?.eq_ignore_ascii_case(host);
-            }
-            b"login" if here => user = words.next(),
-            b"password" if here => password = words.next(),
-            _ => {}
-        }
-    }
-    Some(auth::Login {
-        user: user?.to_vec(),
-        password: password.unwrap_or_default().to_vec(),
-    })
 }

@@ -98,6 +98,13 @@ impl Options {
     pub fn columns(&self) -> Option<u16> {
         self.log.columns()
     }
+    /// Say that HTTP has no patterns for a URL that looks like one.
+    pub fn patterns(&self, url: &Url) {
+        let pattern = url.path().iter().any(|b| b"*[]".contains(b));
+        if pattern && !self.no_glob && !url.scheme.is_ftp() {
+            self.say(format_args!("Warning: wildcards not supported in HTTP.\n"));
+        }
+    }
     /// The first line about a request.
     pub fn head(&self, url: &Url, tries: u64) {
         let turn = match tries {
