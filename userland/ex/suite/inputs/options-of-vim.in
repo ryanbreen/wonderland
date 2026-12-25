@@ -1,0 +1,9 @@
+silent 1d
+g/e/d _
+reg "
+silent! nosuch
+$pu "
+pu _
+0pu %
+d _
+wq

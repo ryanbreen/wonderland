@@ -1,6 +1,6 @@
 //! POSIX ed numbers lines from 1 and uses address 0 for insertion at the start.
 //! Marks and global selections follow line identities as offsets change.
-use super::{format::Format, Result, ADDRESS};
+use super::{format::Form, Result, ADDRESS};
 use history::{Change, Edit, History};
 use std::{
     collections::{BTreeMap, HashMap},
@@ -45,14 +45,20 @@ pub struct Buffer {
     /// The lines that lists of places name, each with the one that took its place when it
     /// went away.
     heirs: HashMap<u64, Option<u64>>,
+    /// The option undolevels, if it was set.
+    pub(crate) levels: Option<isize>,
     pub(crate) clock: u64,
     version: u64,
     saved: u64,
     /// Nobody saves it, so that it is never one with changes that can be lost.
     pub(crate) passing: bool,
-    /// How its lines end in its file, and how they did when that was read or written.
-    pub(crate) format: Format,
-    saved_format: Format,
+    /// The form of its file, and what it was when that was read or written.
+    pub(crate) form: Form,
+    saved_form: Form,
+    /// A last line without an end stays so in the file.
+    pub(crate) keeps_end: bool,
+    /// What the options were that binary changed: textwidth, wrapmargin, and expandtab.
+    pub(crate) before_binary: Option<(usize, usize, bool)>,
     partial: bool,
     pending: Change,
     /// What the command that runs changed, put in, or copied, for the marks [ and ].
@@ -81,11 +87,15 @@ impl Buffer {
         self.version
     }
     pub fn modified(&self) -> bool {
-        !self.passing && (self.version != self.saved || self.format != self.saved_format)
+        let (mut form, saved) = (self.form, self.saved_form);
+        if !self.keeps_end {
+            form.open = saved.open;
+        }
+        !self.passing && (self.version != self.saved || form != saved)
     }
     /// How many bytes end a line in the file.
     pub fn end(&self) -> usize {
-        self.format.end()
+        self.form.ends.end()
     }
     pub fn line(&self, n: usize) -> Option<&[u8]> {
         self.lines.get(n.checked_sub(1)?).map(|l| l.text.as_ref())
@@ -104,13 +114,17 @@ impl Buffer {
         self.clock += 1;
         self.version = self.clock;
     }
+    /// The text is in no file, though nothing has changed it.
+    pub(crate) fn unsaved(&mut self) {
+        self.saved = self.version.wrapping_sub(1);
+    }
     pub(crate) fn saved(&mut self) {
         self.saved = self.version;
-        self.keep_format();
+        self.keep_form();
     }
-    /// The format is the one of the file.
-    pub(crate) fn keep_format(&mut self) {
-        self.saved_format = self.format;
+    /// The form is the one of the file.
+    pub(crate) fn keep_form(&mut self) {
+        self.saved_form = self.form;
     }
     pub(crate) fn range(&self, lo: usize, hi: usize) -> Vec<u8> {
         let mut bytes = Vec::new();
@@ -125,6 +139,9 @@ impl Buffer {
     pub(crate) fn load(&mut self, data: &[u8], partial: bool) {
         *self = Self {
             clock: self.clock,
+            levels: self.levels,
+            keeps_end: self.keeps_end,
+            before_binary: self.before_binary,
             registers: std::mem::take(&mut self.registers),
             ..Self::default()
         };
@@ -152,16 +169,18 @@ impl Buffer {
         self.heirs.entry(id).or_insert(None);
     }
     /// The line that a list of places means: the one that it names, or what took its place.
+    /// This looks at no other lines, because in a long text that would cost every change.
     pub fn heir(&self, mut id: u64) -> u64 {
         for _ in 0..self.heirs.len() {
             match self.heirs.get(&id) {
-                Some(Some(next)) if self.position(id).is_none() => id = *next,
+                Some(Some(next)) => id = *next,
                 _ => break,
             }
         }
         id
     }
-    /// Give the lines of lists that went away the ones in their place, or after them.
+    /// Give the lines of lists that went away the ones in their place, or after them, and
+    /// forget what took the place of lines that are back.
     pub(crate) fn keep_places(&mut self, at: usize, count: usize, old: &[Line]) {
         let mut heirs = Vec::new();
         for (row, line) in old.iter().enumerate() {
@@ -176,6 +195,11 @@ impl Buffer {
         }
         for id in heirs {
             self.follow_line(id);
+        }
+        for line in &self.lines[at..at + count] {
+            if let Some(heir) = self.heirs.get_mut(&line.id) {
+                *heir = None;
+            }
         }
     }
     /// Where a line is, which is probably at a place or after it.
@@ -217,12 +241,8 @@ impl Buffer {
         }
         self.splice(at, remove, insert)
     }
-    // Record only displaced lines. Replaying the inverse in reverse order
-    // builds redo without retaining a buffer snapshot for each keystroke.
-    pub(crate) fn splice(&mut self, at: usize, remove: usize, insert: Vec<Line>) {
-        if remove == 0 && insert.is_empty() {
-            return;
-        }
+    /// Keep what an undo has to bring back, before the first edit of a change.
+    fn start_change(&mut self) {
         if self.pending.edits.is_empty() {
             self.pending.dot = self.dot;
             self.pending.place = self.place;
@@ -230,6 +250,14 @@ impl Buffer {
             self.pending.version = self.version;
             self.pending.partial = self.partial;
         }
+    }
+    // Record only displaced lines. Replaying the inverse in reverse order
+    // builds redo without retaining a buffer snapshot for each keystroke.
+    pub(crate) fn splice(&mut self, at: usize, remove: usize, insert: Vec<Line>) {
+        if remove == 0 && insert.is_empty() {
+            return;
+        }
+        self.start_change();
         self.alter();
         if at + remove == self.len() && (remove == 0 || insert.is_empty()) {
             self.partial = false
@@ -250,6 +278,61 @@ impl Buffer {
         } else {
             at + count
         };
+    }
+    /// Take lines out of the text as one edit. They come in the order that they have in it,
+    /// from a row on. With `registers` the last ones go where deleted lines go.
+    pub(crate) fn remove_lines(&mut self, ids: &[u64], near: usize, registers: bool) {
+        let first = ids.first().and_then(|&id| self.position_near(id, near));
+        let Some(at) = first.map(|row| row - 1) else {
+            return;
+        };
+        let mut left = ids.iter().peekable();
+        let (mut kept, mut gone, mut end) = (Vec::new(), Vec::new(), at);
+        while let Some((id, line)) = left.peek().zip(self.lines.get(end)) {
+            if line.id == **id {
+                left.next();
+                // The place of the line that comes in its place.
+                gone.push((line.id, at + kept.len()));
+            } else {
+                kept.push(line.clone());
+            }
+            end += 1;
+        }
+        if registers {
+            // More than nine would push the first ones out again.
+            for (id, _) in &gone[gone.len().saturating_sub(9)..] {
+                let line = self.lines[at..end].iter().rfind(|line| line.id == *id);
+                let text = line.map(|line| line.text.clone()).into_iter().collect();
+                self.store(None, text, RegisterShape::Lines, Some(true));
+            }
+        }
+        self.start_change();
+        self.alter();
+        let count = kept.len();
+        let old: Vec<Line> = self.lines.splice(at..end, kept).collect();
+        let ends = b"<>".map(|key| self.mark_of(key));
+        for (id, place) in gone {
+            let Some(new) = self.lines.get(place).or(self.lines.last()) else {
+                break;
+            };
+            let new = new.id;
+            for (key, end) in b"<>".iter().zip(ends) {
+                if end.is_some_and(|(marked, _)| marked == id) {
+                    self.pending.selection.get_or_insert(ends);
+                    self.marks.insert(*key, new);
+                }
+            }
+            if let Some(heir) = self.heirs.get_mut(&id) {
+                *heir = Some(new);
+                self.follow_line(new);
+            }
+        }
+        self.pending.edits.push(Edit {
+            at,
+            remove: count,
+            insert: old,
+        });
+        self.dot = (at + count + 1).min(self.len());
     }
     /// Move the ends of the last selection from lines that go away to those that come in
     /// their place, or to the line after them.
@@ -479,7 +562,7 @@ impl Buffer {
     }
     /// Finish the change that has started, also while others are held together with it. What
     /// is undone or counted next starts with it.
-    pub(crate) fn settle(&mut self) {
+    pub fn settle(&mut self) {
         self.finish();
         if self.held.is_some() && !self.pending.edits.is_empty() {
             self.close();

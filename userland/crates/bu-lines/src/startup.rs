@@ -1,7 +1,10 @@
 //! What ex and vi read when they start: Vim's reference manual, starting.txt, and POSIX's
 //! Initialization in ex and vi. A line that this editor cannot use gives one warning, and
 //! the lines after it still run.
-use super::{commands::trimmed, recovery, seen, Editor, Input, Result, WRITE};
+use super::{
+    commands::{trimmed, Later},
+    recovery, seen, Editor, Input, Result, REFUSED, WRITE,
+};
 use std::{
     env,
     ffi::OsStr,
@@ -153,7 +156,8 @@ impl Editor {
     /// Run the startup files. `visual` keeps what is wrong with them for the screen, which
     /// has it in one line and in :messages.
     pub fn initialize(&mut self, visual: bool, out: &mut dyn Write) -> Result<()> {
-        self.compatible = self.options.script || self.options.startup.is_some();
+        let bare = self.options.script || self.options.startup.is_some();
+        self.compatible = bare && !self.options.usual;
         if !self.options.ex || self.options.script {
             return Ok(());
         }
@@ -163,7 +167,7 @@ impl Editor {
         self.starting = false;
         self.sources.clear();
         self.buffer.forget_changes();
-        self.buffer.keep_format();
+        self.buffer.keep_form();
         for line in &wrong {
             if visual {
                 self.messages.push(line.clone());
@@ -232,7 +236,7 @@ impl Editor {
         }
         if !found {
             // Vim starts a user who has no file of his own with these.
-            let defaults = b"set display=truncate incsearch nrformats=bin,hex scrolloff=5 showcmd wildmenu\nnoremap Q gq";
+            let defaults = b"set display=truncate incsearch nrformats=bin,hex scrolloff=5 showcmd wildmenu history=200\nnoremap Q gq\ninoremap <C-U> <C-G>u<C-U>";
             self.run_file(b"", defaults, wrong, out)?;
             self.explains = true;
         }
@@ -298,20 +302,21 @@ impl Editor {
         out: &mut dyn Write,
     ) -> Result<()> {
         let mut nobody = io::empty();
-        self.run_lines(name, text, wrong, &mut Input::typed(&mut nobody), out)
+        self.run_lines(name, text, 1, wrong, &mut Input::typed(&mut nobody), out)
     }
 
-    /// Run the commands of a file, and collect what is wrong with it.
-    fn run_lines(
+    /// Run the commands of a file from a line on, and collect what is wrong with it.
+    pub(crate) fn run_lines(
         &mut self,
         name: &[u8],
         text: &[u8],
+        first: usize,
         wrong: &mut Vec<Vec<u8>>,
         input: &mut Input<'_>,
         out: &mut dyn Write,
     ) -> Result<()> {
         let mut joined = !self.compatible;
-        let mut lines = logical_lines(text, 1, joined);
+        let mut lines = logical_lines(text, first, joined);
         let mut at = 0;
         // Whether a command said something. How many lines came or went is only said first.
         let mut told = false;
@@ -378,9 +383,10 @@ impl Editor {
             }
             at += count;
             if self.waits() {
-                let rest = lines[at.min(lines.len())..].iter();
-                let rest: Vec<_> = rest.map(|(_, line)| line.as_slice()).collect();
-                self.defer(&rest.join(&b'\n'));
+                if let Some((next, _)) = lines.get(at) {
+                    let rest = Later::Script(text.to_vec(), *next, self.sources.clone());
+                    self.later.push_back(rest);
+                }
                 break;
             }
         }
@@ -391,7 +397,7 @@ impl Editor {
     /// Say what is wrong with a command that others come after, and where it is in a file
     /// whose commands run.
     pub(crate) fn report(&mut self, error: &'static str, out: &mut dyn Write) -> Result<()> {
-        if !self.ask {
+        if !self.ask || error == REFUSED {
             return self.diagnose(error, out);
         }
         let error = self.explain(error);
@@ -472,7 +478,7 @@ impl Editor {
             Ok(whole) if !self.starting => whole.as_os_str().as_bytes(),
             _ => path,
         };
-        self.run_lines(name, &text, wrong, input, out)
+        self.run_lines(name, &text, 1, wrong, input, out)
     }
 }
 

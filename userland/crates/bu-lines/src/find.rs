@@ -1,6 +1,6 @@
 //! Where a name in a text leads: the folders of the option path, and the files with tags.
 //! Vim's reference manual, gf, path, and tags-option.
-use super::{recovery::same, Editor, Result};
+use super::{names::matches, recovery::same, Editor, Result};
 use std::{ffi::OsStr, fs, os::unix::ffi::OsStrExt, path::Path};
 
 /// The folder of a file, with a slash, or nothing for the current one.
@@ -85,6 +85,58 @@ pub(crate) fn tag_files(option: &[u8], file: &[u8]) -> Vec<Vec<u8>> {
     found
 }
 
+/// The folders that a part of path with a star stands for: Vim's reference manual,
+/// file-searching. "**" is any folders below one, up to 30 of them deep or as many as a number
+/// after it says, and "*" is a part of one name.
+fn below(pattern: &[u8]) -> Vec<Vec<u8>> {
+    let inner = |folder: &[u8]| {
+        let own = if folder.is_empty() { b"." } else { folder };
+        let found = fs::read_dir(OsStr::from_bytes(own)).into_iter().flatten();
+        let folders = found.flatten().filter(|entry| {
+            // A link could lead back to where it is.
+            entry.file_type().is_ok_and(|kind| kind.is_dir()) && !super::interrupted()
+        });
+        let mut names: Vec<Vec<u8>> = folders
+            .map(|entry| entry.file_name().as_bytes().to_vec())
+            .collect();
+        names.sort_unstable();
+        names
+    };
+    let mut all = vec![Vec::new()];
+    for part in pattern.split_inclusive(|&b| b == b'/') {
+        let name = part.strip_suffix(b"/").unwrap_or(part);
+        if let Some(depth) = name.strip_prefix(b"**") {
+            let depth = std::str::from_utf8(depth).ok();
+            let depth = depth.and_then(|depth| depth.parse().ok()).unwrap_or(30);
+            let mut level = all.clone();
+            for _ in 0..depth {
+                let under = |folder: &Vec<u8>| {
+                    let names = inner(folder).into_iter();
+                    let whole = names.map(|name| [folder, &name[..], b"/"].concat());
+                    whole.collect::<Vec<_>>()
+                };
+                level = level.iter().flat_map(under).collect();
+                if level.is_empty() {
+                    break;
+                }
+                all.extend(level.iter().cloned());
+            }
+        } else if name.contains(&b'*') {
+            let every: Vec<_> = (0..name.len()).collect();
+            let fitting = |folder: &Vec<u8>| {
+                let names = inner(folder).into_iter();
+                let names = names.filter(|found| matches(name, &every, found));
+                let whole = names.map(|name| [folder, &name[..], b"/"].concat());
+                whole.collect::<Vec<_>>()
+            };
+            all = all.iter().flat_map(fitting).collect();
+        } else {
+            all.iter_mut().for_each(|folder| folder.extend(part));
+        }
+    }
+    all
+}
+
 /// A full name as it is from the current folder, if it is below that.
 fn from_here(name: &[u8]) -> Vec<u8> {
     let here = std::env::current_dir().and_then(|here| here.canonicalize());
@@ -123,17 +175,21 @@ impl Editor {
     /// The folders of the option path, each with a slash at its end.
     pub(crate) fn path_folders(&self, file: &[u8]) -> Vec<Vec<u8>> {
         let parts = self.value("path").split(|&b| b == b',');
-        let folders = parts.map(|part| match part {
-            b"" => Vec::new(),
-            b"." => folder(file).to_vec(),
+        let folders = parts.flat_map(|part| match part {
+            b"" => vec![Vec::new()],
+            b"." => vec![folder(file).to_vec()],
             _ => {
                 let part = match part.strip_prefix(b"./") {
                     Some(rest) => [folder(file), rest].concat(),
                     None => part.to_vec(),
                 };
-                match part.ends_with(b"/") {
+                let part = match part.ends_with(b"/") {
                     true => part,
                     false => [&part[..], b"/"].concat(),
+                };
+                match part.contains(&b'*') {
+                    true => below(&part),
+                    false => vec![part],
                 }
             }
         });

@@ -97,7 +97,7 @@ recovery_question() (
 )
 
 # What comes after the command that opens the file waits for the answer: q drops it, and
-# with e it goes on. A key that ends "Press ENTER" is not an answer.
+# with e it goes on.
 recovery_waits() (
     vi=$(dirname "$ex")/vi
     mkdir waiting
@@ -107,7 +107,7 @@ recovery_waits() (
         do
             printf 'original\n' >doc
             printf 'other\n' >other
-            printf "$2$answer\033:qa!\r" >inner
+            printf "$2$answer\033${5-}:qa!\r" >inner
             printf ":!$vi -s inner $1\r:q!\r" >outer
             script -q /dev/null "$vi" -s outer doc >screen </dev/null
             grep -q 'STILL RUNNING' screen
@@ -119,12 +119,14 @@ recovery_waits() (
         printf "$4\n" | cmp - other
     }
     waits other ':e doc|%%s/orig/X/|w\r' Xinal other
-    waits other ':map Z :e doc\026\rxx:w\026\rx\rZ' iginal other
-    waits other ':normal :e doc\026\rxx:w\026\r\r' iginal other
-    waits '-o other doc' ':windo s/^/X/|w\r' Xoriginal Xother
-    waits 'other doc' ':set hidden\r:argdo s/^/X/|w\r\r' Xoriginal Xother
+    # Measured: an answer drops the keys of a mapping or of :normal that are still to come.
+    waits other ':map Z :e doc\026\rxx:w\026\rx\rZ' original other
+    waits other ':normal :e doc\026\rxx:w\026\r\r' original other
+    # A window's file is opened, and asked about, before the first key.
+    waits '-o other doc' '' Xoriginal Xother ':windo s/^/X/|w\r'
+    waits 'other doc' ':set hidden\r:argdo s/^/X/|w\r' Xoriginal Xother
     waits "-c 's/^/X/|w' doc" '' Xoriginal other
-    waits '-c n -c s/^/X/ -c w other doc' '\r' Xoriginal other
+    waits '-c n -c s/^/X/ -c w other doc' '' Xoriginal other
 )
 
 status=0

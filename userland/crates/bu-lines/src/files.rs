@@ -3,9 +3,8 @@ use super::{
     buffers::Leaving,
     commands::words,
     diagnostic, file,
-    format::{strip_crlf, Format},
-    names,
-    names::Pattern,
+    format::{strip_crlf, Forced, Form},
+    names::{Pattern, Rules},
     seen, Editor, Result, FILTER_FAILED, FOLDER, MODIFIED, UNOPENED, UNREADABLE, WRITE,
 };
 use std::{
@@ -27,7 +26,9 @@ pub(crate) struct Reading {
     pub data: Vec<u8>,
     /// How many bytes the file has.
     pub size: usize,
-    pub format: Format,
+    pub form: Form,
+    /// Some of its bytes are not in the text, because ++bad= says so.
+    pub lossy: bool,
     /// What to say about a file of ex.
     pub flags: Option<String>,
 }
@@ -38,11 +39,16 @@ impl Reading {
         Self {
             size: data.len(),
             data,
-            format: Format::Unix,
+            form: Form::default(),
+            lossy: false,
             flags: None,
         }
     }
 }
+
+pub(crate) const UNWRITTEN: &str = "The option write is off";
+pub(crate) const UNFIT: &str = "The encoding of the file lacks a character";
+pub(crate) const IGNORED: &str = "No file that wildignore leaves";
 
 /// Whether the user can write a file. Nothing is written to find out.
 fn can_write(name: &[u8]) -> bool {
@@ -153,7 +159,11 @@ impl Editor {
             let _ = self.preserve_all();
         }
         if dirty && !self.buffer.is_empty() {
-            let bytes = self.buffer.format.encode(self.buffer.bytes());
+            let text = self.buffer.bytes();
+            // A copy with other characters than the file is better than none.
+            let ends = self.buffer.form.ends;
+            let bytes = self.in_form(self.buffer.form, text.clone(), true);
+            let bytes = bytes.unwrap_or_else(|_| ends.encode(text));
             let current = Path::new(OsStr::from_bytes(&self.name));
             let save = |dir: &Path| file::save_recovery(dir, current, &bytes);
             if save(Path::new(".")).is_err()
@@ -224,14 +234,14 @@ impl Editor {
         }
         Ok(())
     }
+    /// Whether a command that leaves the text writes it.
+    pub(crate) fn writes_first(&self) -> bool {
+        self.flag("autowrite") || self.flag("autowriteall")
+    }
     fn shell(&mut self, cmd: &[u8], out: &mut dyn Write) -> Result<Command> {
         if self.options.ex {
-            if self.buffer.modified() && self.flag("autowrite") {
-                // What ++ff= asks for is for the command, and not for this file.
-                let forced = self.forced.take();
-                let written = self.file_command(b'w', None, b"", false, out);
-                self.forced = forced;
-                written?;
+            if self.buffer.modified() && self.writes_first() {
+                self.save(out)?;
             }
             out.flush().map_err(|_| WRITE)?;
             return self.ex_shell(cmd);
@@ -457,7 +467,7 @@ impl Editor {
             return Ok(());
         }
         let warn = self.options.ex && !self.options.script && self.flag("warn");
-        if warn && self.buffer.modified() && !self.flag("autowrite") {
+        if warn && self.buffer.modified() && !self.writes_first() {
             writeln!(out, "[No write since last change]").map_err(|_| WRITE)?;
         }
         let status = self
@@ -476,9 +486,17 @@ impl Editor {
     fn for_command(&self, lo: usize, hi: usize) -> Vec<u8> {
         let text = self.buffer.range(lo, hi);
         match self.options.ex && !self.compatible {
-            true => self.buffer.format.encode(text),
+            true => self.buffer.form.ends.encode(text),
             false => text,
         }
+    }
+    /// What a file gets of the text, which has its last line or not. Fails, and says where,
+    /// if the encoding lacks one of the characters. Vim writes another one there.
+    fn in_form(&self, form: Form, mut text: Vec<u8>, last: bool) -> Result<Vec<u8>> {
+        if form.open && last && text.ends_with(b"\n") {
+            text.pop();
+        }
+        form.encode(text).map_err(|_| UNFIT)
     }
     /// What a file or a command holds, and for a file of ex what to say about it.
     pub(crate) fn read(
@@ -517,7 +535,11 @@ impl Editor {
                         self.tell_new(name);
                         // A new file gets the format that comes first.
                         let mut reading = Reading::text(Vec::new());
-                        reading.format = self.decode(&mut reading.data, true).0;
+                        let (form, ..) = self.decode(&mut reading.data, true);
+                        let encoding = self.forced.encoding;
+                        reading.form = self.fresh_form();
+                        reading.form.ends = form.ends;
+                        reading.form.encoding = encoding.unwrap_or(reading.form.encoding);
                         return Ok(reading);
                     }
                     if opened && !self.options.ex {
@@ -548,17 +570,10 @@ impl Editor {
             self.options.readonly |= !can_write(name);
         }
         if self.options.readonly && startup {
-            flags.push("[readonly]");
+            flags.push("[RO]");
         }
-        let (format, missing) = self.decode(&mut data, startup);
-        if !missing.is_empty() {
-            flags.push(missing);
-        } else if !data.is_empty() && !data.ends_with(b"\n") {
-            flags.push("[noeol]");
-        }
-        if size > 0 {
-            flags.push(format.flag());
-        }
+        let (form, said, size, lossy) = self.decode(&mut data, startup);
+        flags.push(&said);
         let mut flags = flags.concat();
         if !flags.is_empty() {
             flags.insert(0, ' ');
@@ -566,7 +581,8 @@ impl Editor {
         Ok(Reading {
             data,
             size,
-            format,
+            form,
+            lossy,
             flags: Some(flags),
         })
     }
@@ -592,6 +608,21 @@ impl Editor {
         }
         Ok(data)
     }
+    /// The form of what the command that runs writes.
+    fn form_to_write(&self) -> Form {
+        let mut form = self.buffer.form;
+        form.open &= self.forced.binary.unwrap_or(self.buffer.keeps_end);
+        if self.binary() {
+            // Vim's reference manual, binary: the bytes are what the text has.
+            form = Form {
+                open: form.open,
+                ..Form::default()
+            };
+        }
+        form.ends = self.forced.ends.unwrap_or(form.ends);
+        form.encoding = self.forced.encoding.unwrap_or(form.encoding);
+        form
+    }
     /// Give an empty text the one empty line that it has in ex. Returns whether it did.
     pub(crate) fn has_own_line(&mut self) -> bool {
         let empty = self.options.ex && self.buffer.is_empty();
@@ -600,7 +631,7 @@ impl Editor {
         }
         empty
     }
-    pub(crate) fn load(&mut self, name: &[u8], data: &[u8], format: Format) {
+    pub(crate) fn load(&mut self, name: &[u8], data: &[u8], form: Form) {
         self.toggle = false;
         // Measured: after e in the command list of ed's g nothing can be undone.
         (self.side, self.started) = (None, None);
@@ -612,8 +643,8 @@ impl Editor {
         );
         self.disk = Disk::Unread;
         if self.options.ex {
-            self.buffer.format = format;
-            self.buffer.keep_format();
+            self.buffer.form = form;
+            self.buffer.keep_form();
             self.fasten();
         } else if !name.starts_with(b"!") {
             self.name = name.to_vec()
@@ -631,10 +662,22 @@ impl Editor {
         // A change that comes while the file is read counts as one after it.
         let disk = Disk::now(name);
         let reading = self.read(name, true, pipe, out)?;
-        self.load(name, &reading.data, Format::Unix);
+        self.load(name, &reading.data, Form::default());
         self.notice(name, pipe);
         self.disk = disk;
         Ok(())
+    }
+    /// Make what another program gives the text, which has no name and is not saved.
+    pub fn open_input(&mut self, mut data: Vec<u8>) {
+        let (form, said, size, _) = self.decode(&mut data, true);
+        self.load(b"", &data, form);
+        self.buffer.focus(1);
+        if !self.readonly() {
+            self.buffer.unsaved();
+        }
+        let space = if said.is_empty() { "" } else { " " };
+        let flags = format!("{space}{said}");
+        self.tell_file(b"-stdin-", &flags, (self.buffer.len(), size), "");
     }
     /// A file name as a command line takes it: the opposite of what filename does. At its
     /// start some characters would be more than a part of a name.
@@ -655,12 +698,15 @@ impl Editor {
         if pattern.wild.is_empty() {
             return Ok(pattern.text);
         }
-        let mut files = pattern.files();
-        self.checkpoint()?;
+        let rules = self.file_rules();
+        let Some(mut files) = self.files_of(&pattern, &rules)? else {
+            return Ok(pattern.text);
+        };
         // Measured: one of a usual kind wins over any number of the others.
-        let usual = files.iter().filter(|name| !names::is_last(name)).count();
+        let usual = files.iter().filter(|name| !rules.is_last(name)).count();
         match (files.len(), usual) {
-            (0, _) => Ok(pattern.text),
+            // Vim says nothing then, and stays in its file.
+            (0, _) => Err(IGNORED),
             (1, _) | (_, 1) => Ok(files.swap_remove(0)),
             _ => Err("Too many file names"),
         }
@@ -668,6 +714,9 @@ impl Editor {
     /// The files that a list of names stands for.
     pub(crate) fn filenames(&self, args: &[u8]) -> Result<Vec<Vec<u8>>> {
         let mut all = Vec::new();
+        // Measured: a list of files does not mind wildignorecase.
+        let mut rules = self.file_rules();
+        rules.any_case = false;
         for arg in words(args) {
             if self.options.ex && arg == b"##" {
                 all.extend_from_slice(self.listed_names(b'#', &mut &arg[1..])?.unwrap_or(&[]));
@@ -676,17 +725,28 @@ impl Editor {
             let pattern = self.pattern_of(arg)?;
             match pattern.wild.is_empty() {
                 true => all.push(pattern.text),
-                false => {
-                    let files = pattern.files();
-                    self.checkpoint()?;
-                    match files.is_empty() {
-                        true => all.push(pattern.text),
-                        false => all.extend(files),
-                    }
-                }
+                false => match self.files_of(&pattern, &rules)? {
+                    None => all.push(pattern.text),
+                    Some(files) => all.extend(files),
+                },
             }
         }
-        Ok(all)
+        match all.is_empty() && !args.trim_ascii().is_empty() {
+            true => Err(IGNORED),
+            false => Ok(all),
+        }
+    }
+    /// The files that a pattern stands for without those of wildignore, or None if it has
+    /// none at all.
+    fn files_of(&self, pattern: &Pattern, rules: &Rules) -> Result<Option<Vec<Vec<u8>>>> {
+        let files = pattern.files(rules);
+        self.checkpoint()?;
+        let all = Rules {
+            any_case: rules.any_case,
+            ..Default::default()
+        };
+        let none = files.is_empty() && pattern.files(&all).is_empty();
+        Ok((!none).then_some(files))
     }
     pub(crate) fn pattern_of(&self, arg: &[u8]) -> Result<Pattern> {
         let mut pattern = Pattern::default();
@@ -756,7 +816,11 @@ impl Editor {
         } else {
             self.filename(arg)?
         };
-        self.checked(&name)?;
+        // :f alone also describes a text that has no name.
+        let nameless = self.options.ex && cmd == b'f' && name.is_empty();
+        if !nameless {
+            self.checked(&name)?;
+        }
         let path = Path::new(OsStr::from_bytes(&name));
         match cmd {
             b'f' => {
@@ -768,7 +832,9 @@ impl Editor {
                     });
                 }
                 let foreign = self.name != name;
-                self.rename(name, false)?;
+                if !nameless {
+                    self.rename(name, false)?;
+                }
                 if foreign {
                     self.disk = Disk::Foreign;
                 }
@@ -806,11 +872,14 @@ impl Editor {
                 let disk = Disk::now(&name);
                 let reading = self.read(&name, false, pipe, out)?;
                 self.count(reading.size, out)?;
-                self.load(&name, &reading.data, Format::Unix);
+                self.load(&name, &reading.data, Form::default());
                 self.notice(&name, pipe);
                 self.disk = disk;
             }
             b'r' => {
+                if self.forced.edit {
+                    return Err("++edit is not here for :read");
+                }
                 let at = range.map_or(
                     if self.options.ex {
                         self.buffer.dot
@@ -830,7 +899,7 @@ impl Editor {
                 }
                 let lines = buffer::split(&reading.data);
                 if let Some(flags) = reading.flags {
-                    self.tell_file(&name, &flags, (lines.len(), reading.size), "");
+                    self.tell_file(&name, &flags, (lines.len(), reading.size), " read");
                 }
                 let count = lines.len();
                 // Measured: ex takes a file into an empty text without the empty line.
@@ -860,6 +929,9 @@ impl Editor {
                 self.shown |= pipe;
             }
             _ => {
+                if self.options.ex && !pipe && !self.flag("write") {
+                    return Err(UNWRITTEN);
+                }
                 let (lo, hi) = range.unwrap_or((1, self.buffer.len()));
                 if range.is_some() {
                     self.buffer.check(lo, hi)?
@@ -870,7 +942,12 @@ impl Editor {
                 let adds = self.options.ex && cmd == b'W';
                 if self.options.ex && !force && !pipe {
                     if self.options.readonly {
-                        return Err("File is read-only");
+                        let start = b"'readonly' option is set for \"";
+                        let end = b"\".\nDo you wish to write anyway?";
+                        let question = [&start[..], &name, end].concat();
+                        if !self.asks_whether(&question, false)? {
+                            return Err("File is read-only");
+                        }
                     }
                     let exists = path.try_exists().map_err(|_| "Cannot check output file")?;
                     if exists && !adds {
@@ -878,10 +955,15 @@ impl Editor {
                             true => self.disk.refusal(Disk::now(&name)),
                             false => Some(EXISTS),
                         };
-                        if let Some(error) = refusal.filter(|_| !self.flag("writeany")) {
+                        let refusal = refusal.filter(|_| !self.flag("writeany"));
+                        let question = [b"Overwrite existing file \"", &name[..], b"\"?"].concat();
+                        let asked =
+                            refusal == Some(EXISTS) && self.asks_whether(&question, false)?;
+                        if let Some(error) = refusal.filter(|_| !asked) {
                             return Err(error);
                         }
-                        if !full {
+                        let question = b"Write partial file?";
+                        if !full && !asked && !self.asks_whether(question, false)? {
                             return Err("Partial write requires !");
                         }
                     }
@@ -900,10 +982,13 @@ impl Editor {
                 if self.options.ex && !pipe && !current {
                     self.not_loaded(&name)?;
                 }
-                let format = self.forced.unwrap_or(self.buffer.format);
-                let bytes = match pipe && self.forced.is_none() {
+                let mut form = self.form_to_write();
+                // Measured: the mark is only at the start of a file.
+                form.mark &= !(adds && path.exists());
+                let last = hi == self.buffer.len();
+                let bytes = match pipe && self.forced == Forced::default() {
                     true => self.for_command(lo, hi),
-                    false => format.encode(self.buffer.range(lo, hi)),
+                    false => self.in_form(form, self.buffer.range(lo, hi), last)?,
                 };
                 let is_new = self.options.ex && !pipe && !path.exists();
                 if pipe {
@@ -938,6 +1023,10 @@ impl Editor {
                             .open(path)
                             .and_then(|mut f| f.write_all(&bytes))
                     } else {
+                        if self.options.ex {
+                            let kept = self.back_up(path);
+                            kept.or_else(|why| if force { Ok(()) } else { Err(why) })?;
+                        }
                         file::replace(path, |f| f.write_all(&bytes))
                     };
                     result.map_err(|e| {
@@ -956,15 +1045,29 @@ impl Editor {
                         } else {
                             hi + 1 - lo
                         };
-                        let mut flags = format.flag().to_owned();
-                        if is_new {
-                            flags.insert_str(0, "[New]");
+                        let converted = form.encoding.converts();
+                        let mut flags = String::from(" ");
+                        for (on, flag) in [
+                            (converted, "[converted]"),
+                            (is_new, "[New]"),
+                            (form.open && last, "[noeol]"),
+                            (true, form.ends.flag()),
+                        ] {
+                            flags += if on { flag } else { "" };
                         }
-                        if !flags.is_empty() {
-                            flags.insert(0, ' ');
+                        let mut size = bytes.len();
+                        if converted {
+                            // Measured: the characters count as the editor has them.
+                            let text = form.ends.encode(self.buffer.range(lo, hi));
+                            size = text.len() - usize::from(form.open && last);
+                            size += if form.mark {
+                                form.encoding.mark().len()
+                            } else {
+                                0
+                            };
                         }
                         let done = if adds { " appended" } else { " written" };
-                        self.tell_file(&name, &flags, (lines, bytes.len()), done);
+                        self.tell_file(&name, flags.trim_end(), (lines, size), done);
                     }
                     // Measured: a file that has other text too is not the one of this text.
                     // Where Vim is compatible it is, but only :w! writes it.
@@ -974,6 +1077,9 @@ impl Editor {
                         // What it holds is still not in the text.
                     } else if full && !adds && (adopts || current) {
                         self.disk = Disk::now(&name);
+                        if force && current && !self.compatible {
+                            self.options.readonly = false;
+                        }
                     } else if adopts {
                         self.disk = Disk::Foreign;
                     }
