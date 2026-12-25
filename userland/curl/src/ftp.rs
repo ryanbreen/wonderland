@@ -1404,8 +1404,9 @@ fn download(this: &mut Try, file: &[u8], offset: u64, ascii: bool, c: &mut Contr
     let mut input = Shown { data };
     let written = Cell::new(0);
     let counted = Counted::new(&mut *this.sink, opts, &written);
-    let mut paced =
-        bu_http::Paced::new(counted, opts.size("limit-rate"), this.deadline).since(this.info.start).whole();
+    let mut paced = bu_http::Paced::new(counted, opts.size("limit-rate"), this.deadline)
+        .since(this.info.start)
+        .whole();
     let copied = match limit {
         Some(n) => io::copy(&mut (&mut input).take(n), &mut paced),
         None if ascii => bu_ftp::ascii(&mut input, &mut paced, false),

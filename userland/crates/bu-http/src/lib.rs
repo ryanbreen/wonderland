@@ -165,7 +165,7 @@ pub enum Malformed {
     Null,
     /// The length of the body is not a number, or there are two of them.
     Length,
-    /// The header has more lines than `ROWS`.
+    /// The header has more fields than `ROWS`.
     Rows,
     /// This byte stands where the length of a chunk has to.
     Size(u8),
@@ -197,7 +197,7 @@ impl From<Malformed> for io::Error {
 /// asked for the reply.
 const LINE: u64 = 102_399;
 pub const HEADER: usize = 307_200;
-/// How many lines it can have, with those of interim replies.
+/// How many fields it can have, with those of interim replies.
 pub const ROWS: usize = 5000;
 /// The version, the status, and the reason of a first line as careless servers write it: a
 /// version of HTTP/2 or 3 or in small letters for one of HTTP/1.0, a tab for a blank, and no
@@ -374,8 +374,9 @@ impl Response {
         })
     }
     /// Like read_raw, but status 101 is a reply, after which the server speaks
-    /// another protocol if the request asked for one, and a reply can have other transfer codings than chunks,
-    /// which `copy_decoded` undoes. The headers keep the ends of their lines.
+    /// another protocol until the connection ends, and a reply can have other transfer
+    /// codings than chunks, which `copy_decoded` undoes. The headers keep the ends of
+    /// their lines.
     pub fn read_switch(
         input: &mut impl BufRead,
         head: bool,
@@ -465,14 +466,16 @@ impl Response {
                         Ok(_) if form == Form::Switch && rows == ROWS => {
                             return Err(Malformed::Rows.into());
                         }
-                        Ok((key, value)) => fields.push((key.to_vec(), value.to_vec())),
+                        Ok((key, value)) => {
+                            fields.push((key.to_vec(), value.to_vec()));
+                            rows += 1;
+                        }
                         // wget reads on after a line that is no field.
                         Err(_) if form == Form::One => {}
                         Err(e) => return Err(e),
                     },
                 }
                 display(&row, end)?;
-                rows += 1;
             }
             let mut length = None;
             let mut chunked = false;
@@ -513,6 +516,9 @@ impl Response {
             }
             let framing = if head || matches!(status, 204 | 304) {
                 Framing::Empty
+            } else if switched {
+                // What the other protocol sends has none of the framing of HTTP.
+                Framing::Close
             } else if let Some(chunked) = transfer {
                 match chunked {
                     true => Framing::Chunked,

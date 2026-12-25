@@ -83,6 +83,8 @@ pub struct Paced<W> {
     pace: Pace,
     /// Whether what waits still goes out when the time is over.
     whole: bool,
+    /// They did.
+    over: bool,
 }
 impl<W: Write> Paced<W> {
     pub fn new(out: W, rate: Option<u64>, deadline: Option<Instant>) -> Self {
@@ -91,6 +93,7 @@ impl<W: Write> Paced<W> {
             out,
             pace,
             whole: false,
+            over: false,
         }
     }
     /// The bytes are here already, and only the rate holds them. So none is lost at the
@@ -107,8 +110,13 @@ impl<W: Write> Paced<W> {
 }
 impl<W: Write> Write for Paced<W> {
     fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        if self.over {
+            // A BufWriter gives the bytes of a failed write once more when it goes.
+            return Err(io::ErrorKind::TimedOut.into());
+        }
         let result = self.pace.write(data, |data| self.out.write(data));
         if self.whole && matches!(&result, Err(e) if e.kind() == io::ErrorKind::TimedOut) {
+            self.over = true;
             self.out.write_all(data)?;
         }
         result
@@ -151,7 +159,13 @@ fn rate_and_deadline() {
     // What has come goes out all the same, where the caller asks for that.
     let mut late = Paced::new(Vec::new(), Some(10), Some(end)).whole();
     let error = late.write_all(&[7; 1000]).unwrap_err();
-    assert_eq!((error.kind(), late.out), (io::ErrorKind::TimedOut, vec![7; 1000]));
+    assert_eq!(
+        (error.kind(), late.out.len()),
+        (io::ErrorKind::TimedOut, 1000)
+    );
+    // They go out only once, also when a buffer in front tries again.
+    assert!(late.write_all(&[7; 1000]).is_err());
+    assert_eq!(late.out, [7; 1000]);
     // A deadline that is closer than the shortest pause counts too.
     let end = Instant::now() + SHORT / 2;
     let mut late = Paced::new(io::sink(), Some(100), Some(end));

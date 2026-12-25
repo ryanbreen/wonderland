@@ -153,6 +153,8 @@ fn versions(text: &[u8]) -> Vec<Item> {
             (whole && !name.is_empty()).then_some(name)
         });
         if let Some(name) = name {
+            // It can look like a date.
+            words.next();
             let dir = name.len().checked_sub(4).filter(|&at| at > 0);
             let dir = dir.filter(|&at| name[at..].eq_ignore_ascii_case(b".DIR"));
             let (kind, mode) = match dir {
@@ -1756,12 +1758,13 @@ fn listing_lines() {
         assert!(read(&line).is_none_or(|item| !proper(&item)), "{name}");
     }
     assert!(items(b"").is_some_and(|items| items.is_empty()));
-    // Of OpenVMS: an older version, a long name, a directory, and a file without rights.
+    // Of OpenVMS: an older version, a long name, one like a date, a directory, and a file without rights.
     let found = items(
         b"\r\nDirectory DISK$USER:[ANON]\r\n\r\n\
         LOGIN.COM;3    2/4   1-JAN-2025 00:00:00  [ANON,FTP]  (RWED,RWED,RE,)\r\n\
         LOGIN.COM;2    2/4   1-JAN-2024 00:00:00  [ANON,FTP]  (RWED,RWED,RE,)\r\n\
         A_RATHER_LONG_NAME.DAT;1\r\n          12   1-JAN-2025 00:00  [ANON]  (RWED,,,)\r\n\
+        A-B-C.TXT;1    2/4   1-JAN-2025 00:00:00  [ANON,FTP]  (RWED,RWED,RE,)\r\n\
         SUB.DIR;1      1/1   1-JAN-2025 00:00:00  [ANON,FTP]  (RWE,RWE,RE,)\r\n\
         SECRET.LIS;1   %RMS-E-PRV, insufficient privilege\r\n\r\nTotal of 5 files, 6/12 blocks.\r\n",
     );
@@ -1770,9 +1773,10 @@ fn listing_lines() {
         let dir = item.kind == Kind::Directory;
         (&item.name[..], dir, item.time.is_some_and(|at| at == start))
     });
-    let expected: [(&[u8], bool, bool); 4] = [
+    let expected: [(&[u8], bool, bool); 5] = [
         (b"LOGIN.COM", false, true),
         (b"A_RATHER_LONG_NAME.DAT", false, true),
+        (b"A-B-C.TXT", false, true),
         (b"SUB", true, true),
         (b"SECRET.LIS", false, false),
     ];
