@@ -492,6 +492,24 @@ impl Visual {
         }
     }
 
+    /// Whether the window has room for the lines from `bottom` + 1 to `row`, and for as many
+    /// lines below `row`. If it does, the window moves no further than it must to show `row`.
+    fn reaches(&self, row: usize, bottom: usize) -> bool {
+        let mut used = self.tall(row);
+        for step in 1..row.saturating_sub(bottom) {
+            used += self.tall(row - step);
+            used += if row + step > self.end() {
+                1
+            } else {
+                self.tall(row + step)
+            };
+            if used > self.height {
+                return false;
+            }
+        }
+        true
+    }
+
     /// Go up from a line until scrolloff has its rows above it, with as many lines below.
     /// Returns the line, and whether all of them fit in the window.
     fn upward(&self, row: usize) -> (usize, bool) {
@@ -686,10 +704,17 @@ impl Visual {
         };
         let bottom = self.over(self.top, height) - 1;
         let hidden = self.between(bottom + 1, here.row);
+        let far = !self.reaches(here.row, bottom);
         self.top = if middle && !fits {
             low
-        } else if hidden >= height.div_ceil(2) {
-            self.centered(here.row, true, end, hidden + around > height)
+        } else if far {
+            let near = here.row - bottom - 1 <= height;
+            let most = if around > 0 {
+                hidden + around > height
+            } else {
+                !near
+            };
+            self.centered(here.row, around > 0 || near, end, most)
         } else if fits {
             self.under(high + 1, height).max(self.top).min(here.row)
         } else if high <= bottom {
@@ -836,6 +861,7 @@ impl Visual {
         let n = count.max(1);
         let before = self.top;
         let mut row = self.pos.row;
+        let mut page = 0;
         match key {
             5 | 25 => {
                 let top = match key {
@@ -882,7 +908,7 @@ impl Visual {
                     } else {
                         self.between(before, there)
                     };
-                    row = self.over(row, far).max(row + 1);
+                    row = self.over(row, far);
                 } else {
                     let there = self.under(self.top, distance);
                     self.top = there.min(self.top - 1).max(1);
@@ -896,12 +922,13 @@ impl Visual {
                         false => above,
                     };
                 }
-                row = self.within(row.clamp(1, end));
+                row = row.clamp(1, end);
+                if self.around() > 0 {
+                    row = self.within(row);
+                    self.scrolled = Some((self.top, row));
+                }
             }
             _ => {
-                // Two lines of the last page stay in view.
-                let page = self.editor.num("window").min(height);
-                let page = page.saturating_sub(2).max(page.min(3));
                 if self.top == if key == 6 { end } else { 1 } {
                     return Err("No more lines");
                 }
@@ -909,6 +936,7 @@ impl Visual {
                     // From the last full page it goes to the last line.
                     let last = self.bottom() == end;
                     for _ in 0..n.min(end) {
+                        page = self.page(self.over(self.top, height) as isize, -1);
                         self.top = self.over(self.top, page).max(self.top + 1).min(end);
                     }
                     if last {
@@ -917,8 +945,9 @@ impl Visual {
                     row = self.top;
                 } else {
                     // Measured: from past the last full page, the empty rows count too.
-                    let page = page + (self.top + 2).saturating_sub(end);
+                    let more = (self.top + 2).saturating_sub(end);
                     for _ in 0..n.min(end) {
+                        page = self.page(self.top as isize - 1, 1) + more;
                         self.top = self.under(self.top, page).min(self.top - 1).max(1);
                     }
                     row = self.bottom();
@@ -934,7 +963,7 @@ impl Visual {
             4 | 6 => {
                 let distance = match key {
                     4 => self.distance(),
-                    _ => height.saturating_sub(2),
+                    _ => page,
                 };
                 folded(self.top)
                     && self.over(before, distance) == self.top
@@ -944,6 +973,28 @@ impl Visual {
         };
         self.said |= stays;
         Ok(Pos::new(row, first(self.line(row))))
+    }
+
+    /// How many rows Ctrl-F and Ctrl-B go. Two lines of the old page stay in view, or one or
+    /// none where they are so tall that they would leave too little room. Measured: what
+    /// counts are the first line outside the page and the three lines after it, on the way
+    /// back into the page.
+    fn page(&self, outside: isize, way: isize) -> usize {
+        let height = self.editor.num("window").min(self.height.max(1));
+        let tall = |n: isize| match usize::try_from(outside + n * way) {
+            Ok(row) if (1..=self.end()).contains(&row) => self.tall(row),
+            _ => 0,
+        };
+        let [next, first, second, third] = [0, 1, 2, 3].map(tall);
+        let fit = |rows: usize| rows + 2 <= height;
+        let kept = if fit(next + first + second) && fit(first + second + third) {
+            2
+        } else if fit(next + first) && fit(first + second) {
+            1
+        } else {
+            0
+        };
+        height.saturating_sub(kept).max(1)
     }
 
     /// How far Ctrl-D and Ctrl-U go.

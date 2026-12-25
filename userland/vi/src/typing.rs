@@ -33,6 +33,7 @@ impl Visual {
             mode: self.mode(),
             asking: self.asking,
             window: (self.windows.current, self.height),
+            windows: self.windows.count(),
             top: self.top,
             end: self.end(),
             after: self.end().saturating_sub(bottom),
@@ -46,6 +47,9 @@ impl Visual {
     fn settle_message(&mut self, before: Look) {
         self.follow(self.pos);
         let window = (self.windows.current, self.height);
+        if before.windows != self.windows.count() {
+            return;
+        }
         if before.window != window && self.windows.are_many() {
             if before.window.0 == window.0 {
                 return;
@@ -64,12 +68,14 @@ impl Visual {
         let height = self.height as isize;
         let moved = self.rows_since(before.top);
         let scrolled = moved != 0 && (3 - height..height).contains(&moved);
-        // Measured: what :r says goes when the lines below it move on the screen.
+        // Measured: what :r says goes when the lines below it move on the screen, but not
+        // when all of them do.
         let read = self.cut == Cut::Middle && self.said && {
             let new = self.end().saturating_sub(before.end);
-            let below = before.end.saturating_sub(before.after);
-            let room = below.saturating_sub(self.pos.row.saturating_sub(1));
-            self.top != before.top || (1..room.saturating_sub(1)).contains(&new)
+            let above = self.pos.row.saturating_sub(1);
+            let room = (before.top + self.height).saturating_sub(above + 1);
+            let moves = (1..room.saturating_sub(1)).contains(&new);
+            self.top != before.top || moves && (1..before.end).contains(&above)
         };
         if !self.said && (!same || scrolled) || self.typed && scrolled || read {
             self.message.clear();

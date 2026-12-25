@@ -70,6 +70,7 @@ FILES = {
     "h": "one\ntwo\n",
     "long": f"short\n{LONG}\n\n\tafter a tab {LONG}\nx\n{LONG * 9}\nlast\n",
     "wide": "a\u4e16\u754c" + "\u4e16" * 40 + "\ne\u0301" * 3 + "x" * 41 + "\u754c\u754c\nend\n",
+    "prose": "".join(f"p{n}" + " some words" * (n * 7 % 16) + "\n" for n in range(1, 40)),
     "a name that is long.txt": "x\n",
     "words": "alpha beta alphabet\nalphonse gamma\nal\nbeta alpine\nallow alpha\n",
     "more": "alps aloe\nalarm alpha\nAlto\n",
@@ -132,6 +133,15 @@ CASES = [
     ("f", "", ["\x17s", "\x17v", "\x17n", "\x17c", "\x17t"]),
     ("f", "", [":sp g\r", ":hide\r", ":sb g\r"]),
     ("long", "", [":vs\r", "j$"]),
+    ("prose", "so=5", ["12G", ":vs\r"]),
+    ("prose", "so=5", ["12G", ":vs\r", "\x17c"]),
+    ("prose", "", ["12G5l", ":sp prose\r", "\x17j"]),
+    ("prose", "", ["12G5l", ":sp g\r"]),
+    # Pages and half pages over folded lines.
+    *[("prose", options, steps) for options in ["", "so=5"]
+      for steps in [["\x06"], ["\x06", "\x06"], ["\x06", "\x06", "\x06"], ["30G", "\x02"],
+                    ["30G", "\x02", "\x02"], ["\x04"], ["\x04", "\x04"], ["9G", "\x04", "\x04"],
+                    ["30G", "\x15"], ["30G", "\x15", "\x15"], ["30Gzt", "\x15"]]],
     # Completion. Its list is on the screen until insert mode ends, so <F5> looks before that.
     *[("words", options, [steps + "<F5>"]) for options, steps in [
         ("", f"3GA{N}"), ("", f"3GA{N}{N}"), ("", f"3GA{P}"), ("", f"3GA{N}{P}"),

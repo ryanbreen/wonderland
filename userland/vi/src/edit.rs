@@ -80,6 +80,7 @@ pub(crate) struct Look {
     pub(crate) asking: Option<u8>,
     /// The window that had the cursor, and its rows.
     pub(crate) window: (usize, usize),
+    pub(crate) windows: usize,
     pub(crate) top: usize,
     /// How many lines are after the last one on the screen, and the rows down to it.
     pub(crate) after: usize,

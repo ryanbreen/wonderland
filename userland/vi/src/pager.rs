@@ -136,9 +136,7 @@ impl Visual {
         if room < 4 || self.message[0] == b'"' && self.cut != Cut::Middle {
             return [b"<", &from(width + 1 - room)[..]].concat().into();
         }
-        let end = (room - 3) / 2;
-        let start = crate::display::one_row(&self.message, 0, room - 3 - end);
-        [&start, &b"..."[..], &from(width - end)].concat().into()
+        crate::display::cut_middle(&self.message, room, (room - 2) / 2).into()
     }
 
     /// Show a message that is too long for its line on several.
@@ -154,6 +152,9 @@ impl Visual {
         }
         let covered = self.covered.is_some() && self.failed;
         if !self.said || self.pager.is_some() || self.is_cut() {
+            return;
+        }
+        if self.editor.question().is_some() {
             return;
         }
         if self.message.len() < room && !covered {

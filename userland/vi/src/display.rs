@@ -655,7 +655,7 @@ impl Visual {
         ruler: &Option<Ruler>,
         (rows, cols): (usize, usize),
     ) -> Option<(usize, usize)> {
-        let pending = self.pending();
+        let mut pending = self.pending();
         if let Some(c) = self.asking {
             let column = PLAIN.width(self.prompt.before_cursor()) + 1;
             let shift = (column + 1).saturating_sub(cols);
@@ -664,20 +664,29 @@ impl Visual {
             *status = one_row(&text, shift, cols);
             return Some((rows, column - shift + 1));
         }
-        if let Some((.., replacement)) = self.editor.question() {
+        let question = self.editor.question().map(|(.., replacement)| {
             let text = [b"replace with ", replacement, b" (y/n/a/q/l/^E/^Y)?"].concat();
-            *status = one_row(&text, 0, cols);
-            return Some((rows, PLAIN.width(&text).min(cols - 1) + 1));
-        }
-        if rows < 2 {
+            let room = cols.saturating_sub(if ruler.is_some() { 29 } else { 12 });
+            match PLAIN.width(&text) > room && room > 3 {
+                true => cut_middle(&text, room, (room - 3) / 2),
+                false => text,
+            }
+        });
+        if question.is_some() {
+            pending.clear();
+        } else if rows < 2 {
             return None;
         }
         let mode = self.mode();
-        let msg = match self.message.is_empty() {
-            true => mode.as_bytes().into(),
-            false => self.short_message(),
+        let msg = match (&question, self.message.is_empty()) {
+            (Some(question), _) => question.into(),
+            (_, true) => mode.as_bytes().into(),
+            (_, false) => self.short_message(),
         };
         *status = one_row(&msg, 0, cols);
+        let cursor = question
+            .is_some()
+            .then_some((rows, PLAIN.width(&msg).min(cols - 1) + 1));
         // view/suite readonly: reserve 18 columns for position and progress.
         let used = PLAIN.width(status);
         let Some(ruler) = ruler else {
@@ -685,7 +694,7 @@ impl Visual {
                 status.resize(status.len() + cols - 11 - used, b' ');
                 status.extend(pending.bytes());
             }
-            return None;
+            return cursor;
         };
         if used + 18 < cols || cols < 36 && used < cols.div_ceil(2) {
             let start = cols.saturating_sub(18).max(cols.div_ceil(2));
@@ -703,7 +712,7 @@ impl Visual {
                 *status = one_row(status, 0, cols - 1);
             }
         }
-        None
+        cursor
     }
 
     /// Where the cursor is in the text, and which part of it the screen shows.
@@ -732,6 +741,13 @@ impl Visual {
         };
         Ruler { location, progress }
     }
+}
+
+/// The first cells of a line and the last ones, with dots for those between them.
+pub(crate) fn cut_middle(text: &[u8], room: usize, start: usize) -> Vec<u8> {
+    let width = PLAIN.width(text);
+    let end = one_row(text, width + 3 + start - room, width);
+    [&one_row(text, 0, start), &b"..."[..], &end].concat()
 }
 
 /// Where the cursor is in a text, and which part of it a window shows.

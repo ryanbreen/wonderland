@@ -56,6 +56,10 @@ Left, down, up, and right. The arrow keys, Home, End, Page Up, and Page Down wor
 The start of the line, its first character that is not blank, its end, its last character
 that is not blank, and the column that the count names.
 .TP
+.B gj, gk, g0, g^, gm, g$
+Move by the rows of the screen where a long line is folded: the row below or above, and the start,
+the first character that is not blank, the middle, and the end of the row. gM goes to the middle of the line.
+.TP
 .B w, b, e, ge
 The next word, the start of this word or the one before it, the end of this word, and the end
 of the word before it. W, B, E, and gE count everything between blanks as one word.
@@ -89,7 +93,8 @@ describes what a pattern can have.
 Select the next match, or the one before. As a motion, cgn changes the next match.
 .TP
 .B m, \(aq, \(ga
-mx names the cursor's place x. \(aqx goes to that line, and \(gax to the exact place. \(aq\(aq and \(ga\(ga
+mx names the cursor's place x. \(aqx goes to that line, and \(gax to the exact place. A place named with a
+capital letter can be in another file, which is then opened. \(aq\(aq and \(ga\(ga
 return to where the last jump started, \(ga. goes to the last change, \(ga[ and \(ga] to the start and the end of the text that was changed,
 put, or copied last, and \(ga< and \(ga> to the ends of the last selection.
 .TP
@@ -173,6 +178,45 @@ line. Ctrl-R inserts a register, Ctrl-A the last insertion, and Ctrl-E and Ctrl-
 or above. Ctrl-V inserts the next key as it is, or a character by its number, as in Ctrl-V u20ac.
 Ctrl-O runs one command. Text that the terminal pastes goes in as it is, without
 indentation or mappings.
+.SS Completing
+Ctrl-N completes the word before the cursor with the next word that starts like it, and Ctrl-P with the one
+before. They look in the files that the option complete names. Ctrl-X and then another key completes something
+else: Ctrl-L a whole line, Ctrl-F the name of a file, and Ctrl-N or Ctrl-P a word of this file, after which
+Ctrl-X Ctrl-N goes on with the word that follows it there.
+.PP
+Where several fit, a list shows them. Ctrl-N, Ctrl-P, and the arrow keys go through it, Page Up and Page Down by
+almost a page of it. Ctrl-Y takes the word that is chosen, and Ctrl-E brings back what was typed. Ctrl-L adds a
+character of the word, and Backspace takes one away. Any other key takes the word and does what it always does.
+.PP
+Ctrl-X Ctrl-E and Ctrl-X Ctrl-Y scroll the text by a line.
+.SH WINDOWS AND BUFFERS
+A buffer is a file that vi has read, with its marks and its undo. It has a number, and :ls lists them all. In that
+list % is the one in this window, # the one before it, which Ctrl-^ goes to, a one that a window shows, h one that is hidden,
+\- one that is read-only, and + one with changes. The option hidden, or :hide in front of a command, lets a text
+with changes wait without a window. Otherwise vi asks to save it first.
+.PP
+A window shows one buffer, and several can show the same one. Each has its own cursor, and its own values of list, number,
+wrap, and the other options that say how text is shown. Options such as shiftwidth belong to a buffer. :set changes
+the value here and the one for files that are opened later, :setlocal only the first, and :setglobal only the second.
+.TP
+.B Ctrl-W s, v, n, ^
+Divide the window into one above the other or side by side, or open one with an empty text or the file before.
+.TP
+.B Ctrl-W h, j, k, l, w, W, t, b, p
+Go to the window on the left, below, above, or on the right, to the next one or the one before, the first one, the
+last one, and the one where you were.
+.TP
+.B Ctrl-W q, c, o
+Leave the window, close it, or close all others. Leaving the last one leaves vi.
+.TP
+.B Ctrl-W +, \-, _, <, >, |, =
+Make the window taller, shorter, or as tall as the count, narrower, wider, or as wide as the count, and give all
+windows the same size.
+.TP
+.B Ctrl-W x, r, R, H, J, K, L
+Exchange two windows, move them around, and move this one to an edge of the screen.
+.PP
+The second key can be typed with Ctrl too.
 .SH COMMAND LINE
 A command takes the lines that a range names: 5, 2,8, % for all lines, . for this one, $ for the last,
 \(aqa for a mark, and /PATTERN/ for a match, each with + and \- to go further.
@@ -191,6 +235,26 @@ command into the text.
 .TP
 .B :n, :N, :fir, :la, :rew, :args
 Go to the next file, the one before, the first one, or the last one, and list the files.
+.TP
+.B :ls, :b, :bn, :bp, :bf, :bl, :bm
+List the buffers, and go to one by its number or a part of its name, the next one, the one before, the first one, the last
+one, or the next with changes. :ls! lists those that were deleted too.
+.TP
+.B :bad FILE, :bd, :bun, :bw
+Add a file to the list, take a buffer off it, forget its text but keep it listed, and forget all of it. With ! they drop
+changes. They take numbers, names, and a range.
+.TP
+.B :sp, :vs, :new, :vne, :sv, :sb
+Divide the window, one above the other or side by side, and open the file that is named, with :sv read-only.
+:new and :vne start an empty text, and :sb shows a buffer. A count is the size. :vert, :abo, :bel, :to, and :bo in
+front say where the new window goes.
+.TP
+.B :clo, :hid, :on, :res, :winc KEY
+Close this window, close it and keep its text, close the others, set its height or with :vert its width, and do what
+Ctrl-W KEY does.
+.TP
+.B :bufdo, :argdo, :windo
+Run a command in each buffer, for each file that was named, or in each window.
 .TP
 .B :s/PATTERN/TEXT/FLAGS
 Replace the first match in each line, or all of them with g. c asks before each: y replaces it, n does not,
@@ -223,7 +287,8 @@ forgets all. Special keys have names such as <CR>, <Esc>, <Space>, <C-W>, <F2>, 
 which :let mapleader sets.
 .TP
 .B :set OPTION, :set noOPTION, :set OPTION=VALUE, :set OPTION?
-Change or show an option. :set shows the ones that were changed, and :set all shows all.
+Change or show an option. :set shows the ones that were changed, and :set all shows all. :setl and :setg set
+the values that WINDOWS AND BUFFERS explains.
 .TP
 .B :pre, :rec, :sh, :so, :tag, :noh, :undo, :red, :ear, :lat
 Save the edits for \-r, recover them, start a shell, run commands from a file, go to a tag, end the
@@ -250,6 +315,22 @@ gdefault (gd), hlsearch (hls), ignorecase (ic), incsearch (is), magic, smartcase
 list, listchars (lcs), number (nu), numberwidth (nuw), relativenumber (rnu), report, ruler (ru), scroll
 (scr), scrolloff (so), showcmd (sc), showmatch (sm), showmode (smd), and window
 .TP
+.B Long lines
+wrap folds a line that is longer than the screen, and with nowrap the screen moves sideways, as sidescroll (ss) and
+sidescrolloff (siso) say. linebreak (lbr) folds at the characters of breakat (brk), and showbreak (sbr) is text that
+starts each row that continues a line. A last line that does not fit shows as rows of @, or in part with
+display=lastline or truncate (dy).
+.TP
+.B Windows
+equalalways (ea), hidden (hid), laststatus (ls), splitbelow (sb), and splitright (spr). laststatus=0
+shows no status line for the last window, 1 one where there are several windows, and 2 always.
+.TP
+.B Completing
+complete (cpt) names where words come from: . is this text, w the other windows, b, u, and U the other buffers that are
+loaded, not loaded, and not listed, and i the files that this one includes with #include. completeopt (cot) takes menu,
+menuone, longest, noinsert, noselect, and preview, which shows nothing. pumheight (ph) and pumwidth (pw) are the
+greatest height and the least width of the list.
+.TP
 .B Text
 beautify (bf), edcompatible (ed), joinspaces (js), nrformats (nf), paragraphs (para), paste, sections
 (sect), textwidth (tw), and wrapmargin (wm)
@@ -261,8 +342,8 @@ term, terse, timeout (to), timeoutlen (tm), warn, and writeany (wa)
 .PP
 A setting that vi always has can be named and changes nothing: noautoread, backspace=2, nobackup,
 nocindent, nocompatible, nocursorline, encoding=utf-8, fileencoding=utf-8, fileformat=unix, fixendofline,
-nohidden, laststatus=1, nolazyredraw, nomodeline, mouse=, nospell, startofline, notitle, ttyfast,
-noundofile, novisualbell, and nowrap. Any other value for these is refused. belloff can be empty or all,
+nolazyredraw, nomodeline, mouse=, nospell, startofline, notitle, ttyfast, noundofile, and
+novisualbell. Any other value for these is refused. belloff can be empty or all,
 and nrformats takes only the kinds above.
 .SH FILES
 .TP
@@ -290,22 +371,24 @@ file. The first one that exists and that no other user can change is used, and e
 takes a copy, vi says so and goes on. noswapfile keeps none.
 .SH LIMITS
 .IP \(bu 2
-A line longer than the screen is not folded, and wrap is refused. The screen moves sideways with the cursor.
-.IP \(bu 2
 The script language is refused: autocmd, call, command, echo, execute, function, if, and let, except for
 let mapleader, and with it <expr> in a mapping and \e= in a replacement. So are plug-ins and file types,
 syntax colors, highlight, and colorscheme, and the reference manual, :help.
 .IP \(bu 2
-There is one window: :split, :vsplit, :new, :tabnew, and Ctrl-W are refused, and there are no buffers beyond
-the last two files, no folds, no mouse, and no status line.
+There are no tab pages, no folds, and no mouse: :tabnew and its relatives, Ctrl-W T, and the commands with z that fold are
+refused. So are the options \-o, \-O, and \-p, the options winheight, winwidth, and statusline, and the keys after Ctrl-W that are not named above.
 .IP \(bu 2
-The operator =, the commands K, gd, gf, gR, ]p, and q:, the registers "+ and "*, digraphs with Ctrl-K, and
-the completion of words with Ctrl-N, Ctrl-P, and Ctrl-X are missing. Each says so.
+Completion does not take words from tags, a dictionary, a thesaurus, definitions, commands, spelling, or a
+function. Each of these keys after Ctrl-X says so, and complete refuses k, s, t, ], and d. infercase is refused. Files that are
+included are looked for in the folder of the file, in /usr/include, and in the current folder.
+.IP \(bu 2
+The operator =, the commands K, gd, gf, gR, ]p, and q:, the registers "+ and "*, and digraphs with Ctrl-K
+are missing. Each says so.
 .IP \(bu 2
 Nothing is said when a file is opened that another vi has open. The one that saves last is told that the file
 has changed.
 .IP \(bu 2
-Marks belong to one file, with capital letters too.
+:g cannot run :so.
 .IP \(bu 2
 A mapping takes no <buffer>, <unique>, or <script>, and one that maps to itself stops after 32 steps.
 .IP \(bu 2

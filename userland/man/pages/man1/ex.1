@@ -86,6 +86,13 @@ program made to the file too.
 Go to the next file or the first one, and list them. N[ext] and prev[ious] go to the one before,
 la[st] to the last one, and wn[ext] saves first.
 .TP
+.B ls, b[uffer], bn[ext], bp[revious], bad[d], bd[elete], bun[load], bw[ipeout]
+List the files that were read, go to one by its number or a part of its name, add one, and take one off the list. With the
+option hidden, or hid[e] in front of a command, a text with changes waits while another file is edited.
+.TP
+.B argdo, bufdo
+Run a command for each file that was named, or for each buffer.
+.TP
 .B k, ma[rk]
 Name a line with a letter.
 .TP
@@ -153,8 +160,8 @@ All punctuation is special after \ev, and only the backslash after \eV. \ec igno
 .SH EXIT STATUS
 0 if all went well, and 1 if a command failed. 2 if a file for \-s, \-w, or \-W cannot be opened.
 .SH LIMITS
-Vim's commands beyond these are missing, among them ls, command, execute, and all that need windows or
-scripts. sort takes no l. There is no line editing on a terminal. The LIMITS of
+Vim's commands beyond these are missing, among them command, execute, and all that need scripts. The commands for
+windows are refused until visual starts vi. sort takes no l. There is no line editing on a terminal. The LIMITS of
 .BR vi (1)
 apply too. ex shows control characters as codes only on a terminal, where Vim sends U+0080 to U+009F
 as they are. To a file or a pipe it writes them unchanged.

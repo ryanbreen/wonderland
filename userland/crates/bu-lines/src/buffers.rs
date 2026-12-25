@@ -387,12 +387,17 @@ impl Editor {
         }
         match self.place {
             Some(place) => self.arrive_at(place),
-            None => self.buffer.focus(1),
+            None => {
+                self.buffer.focus(1);
+                let line = self.buffer.line(1).unwrap_or_default();
+                let blanks = line.iter().take_while(|b| b.is_ascii_whitespace());
+                self.cursor = blanks.count().min(line.len().saturating_sub(1));
+            }
         }
         Ok(())
     }
     /// Put the cursor where it was, or where a command wants it.
-    fn arrive_at(&mut self, (row, col): (usize, usize)) {
+    pub(crate) fn arrive_at(&mut self, (row, col): (usize, usize)) {
         self.buffer.focus(row);
         self.cursor = if self.buffer.dot == row { col } else { 0 };
         self.went = Some((self.buffer.dot, Some(self.cursor)));

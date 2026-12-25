@@ -94,7 +94,8 @@ fn filename_never_becomes_shell_syntax() {
     ed.open(name, &mut io::sink()).unwrap();
     ed.command(br#"r !printf '\%s' "%""#, &mut io::empty(), &mut io::sink())
         .unwrap();
-    assert_eq!(ed.buffer.line(1), Some(name.as_slice()));
+    // What is read goes below the one empty line of a new text.
+    assert_eq!(ed.buffer.line(2), Some(name.as_slice()));
 }
 
 fn edit(text: &[u8], keys: &[u8]) -> Visual {

@@ -69,6 +69,10 @@ pub(crate) struct Windows {
 }
 
 impl Windows {
+    pub fn count(&self) -> usize {
+        self.others.len() + 1
+    }
+
     pub fn are_many(&self) -> bool {
         !self.others.is_empty()
     }
@@ -199,6 +203,7 @@ impl Visual {
         let first = first.ok_or(NO_ROOM)?;
         let left = layout.size(old, false) - 1;
         let made = layout.size(new, false) - 1;
+        let width = layout.size(new, true) - 1;
         // The old window has the cursor while it gets its size, so scrolloff counts there.
         let (alone, before) = (!self.windows.are_many(), self.parked());
         self.resized(left, self.cols);
@@ -210,10 +215,19 @@ impl Visual {
         }
         self.aim.resized = alone || first != made;
         self.take_aim();
-        let own = self.parked();
+        let mut own = self.parked();
         self.take_place(&before);
         let first = if across { made } else { first };
         self.resized(first, self.cols);
+        if across {
+            // Measured: a line that is folded now moves the text in both windows alike.
+            self.cols = width;
+            self.follow(self.pos);
+            self.aim.resized = false;
+            self.take_aim();
+            let place = self.parked();
+            (own.top, own.skip, own.aim) = (place.top, place.skip, place.aim);
+        }
         if first == made {
             self.aim.part = (0, 0);
         } else if self.aim.row != before.aim.row {
@@ -556,19 +570,19 @@ impl Visual {
 
     /// Give the current window its size. The cursor stays as far down in it as it was.
     fn resized(&mut self, height: usize, cols: usize) {
-        self.cols = cols;
         let old = std::mem::replace(&mut self.height, height);
         let (part, whole) = self.aim.part;
-        if old == height || whole == 0 {
-            return;
+        if old != height && whole != 0 {
+            self.editor.window_changed(height);
+            let row = (part * height).div_ceil(whole).max(1) - 1;
+            let within = self.row_in_line(self.pos);
+            // Measured: the lines are folded as before, and only then get their width.
+            self.top = self.under(self.pos.row, row.saturating_sub(within));
+            self.skip = 0;
+            self.aim.row = row;
+            self.aim.resized = !std::mem::take(&mut self.aim.made);
         }
-        self.editor.window_changed(height);
-        let row = (part * height).div_ceil(whole).max(1) - 1;
-        let within = self.row_in_line(self.pos);
-        self.top = self.under(self.pos.row, row.saturating_sub(within));
-        self.skip = 0;
-        self.aim.row = row;
-        self.aim.resized = !std::mem::take(&mut self.aim.made);
+        self.cols = cols;
     }
 
     /// The files that the other windows show.

@@ -783,6 +783,9 @@ impl Editor {
                     .ok_or("Nothing in the register")?
                     .0
                     .to_vec();
+                if self.has_own_line() && range.is_none() && !force {
+                    hi = 1;
+                }
                 let last = hi + data.len();
                 self.buffer.replace(hi, 0, data);
                 self.buffer.span_lines(hi + 1, last);

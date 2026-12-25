@@ -345,6 +345,10 @@ impl Editor {
         out: &mut dyn Write,
     ) -> Result<()> {
         if let Some((lo, hi)) = range.filter(|_| self.options.ex) {
+            let (lo, hi) = match self.has_own_line() {
+                true => (1, 1),
+                false => (lo, hi),
+            };
             self.filter(lo, hi, cmd, out)?;
             self.note(hi - lo + 1, "filtered");
             return Ok(());
@@ -450,6 +454,14 @@ impl Editor {
             self.note = format!("shell returned {}", status.code().unwrap_or(-1));
         }
         Ok(data)
+    }
+    /// Give an empty text the one empty line that it has in ex. Returns whether it did.
+    pub(crate) fn has_own_line(&mut self) -> bool {
+        let empty = self.options.ex && self.buffer.is_empty();
+        if empty {
+            self.buffer.replace(0, 0, buffer::split(b"\n"));
+        }
+        empty
     }
     pub(crate) fn load(&mut self, name: &[u8], data: &[u8]) {
         self.toggle = false;
@@ -638,13 +650,23 @@ impl Editor {
                     self.tell_file(&name, &flags, (lines.len(), data.len()), "");
                 }
                 let count = lines.len();
+                // Measured: ex takes a file into an empty text without the empty line.
+                let below = count > 0 && (pipe || self.ask) && self.has_own_line();
+                let at = usize::from(below && range.is_none()).max(at);
+                if self.ask {
+                    // Measured: undoing it goes to the line above it, or for a file to where
+                    // the cursor was, if that is there.
+                    let (row, col) = (self.buffer.dot, self.cursor);
+                    let place = if pipe { (at, 0) } else { (row, col) };
+                    self.buffer.place(place.0, place.1);
+                }
                 self.buffer.replace(at, 0, lines);
                 if self.ask && self.buffer.len() > at {
                     // Measured: the output of a command leaves the cursor at its end.
                     let row = if pipe { at + count } else { at + 1 };
                     self.went = Some((row, None));
                 }
-                if self.name.is_empty() && !pipe {
+                if self.name.is_empty() && !pipe && !self.options.ex {
                     self.renamed = true;
                     self.name = name
                 } else if !pipe {
@@ -740,7 +762,10 @@ impl Editor {
                         self.disk = Disk::now(&name);
                     }
                     if self.name.is_empty() {
-                        self.name = name
+                        self.name = name;
+                        if self.options.ex {
+                            self.set_alternate(None);
+                        }
                     } else if !current {
                         self.mention(&name);
                     }

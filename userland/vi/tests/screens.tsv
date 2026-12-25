@@ -3,6 +3,7 @@ file	g	g1 other text\ng2 other text\ng3 other text\ng4 other text\ng5 other text
 file	h	one\ntwo\n
 file	long	short\nThe quick brown fox jumps over the lazy dog, and then it sleeps in the sun until noon.\n\n\tafter a tab The quick brown fox jumps over the lazy dog, and then it sleeps in the sun until noon.\nx\nThe quick brown fox jumps over the lazy dog, and then it sleeps in the sun until noon.The quick brown fox jumps over the lazy dog, and then it sleeps in the sun until noon.The quick brown fox jumps over the lazy dog, and then it sleeps in the sun until noon.The quick brown fox jumps over the lazy dog, and then it sleeps in the sun until noon.The quick brown fox jumps over the lazy dog, and then it sleeps in the sun until noon.The quick brown fox jumps over the lazy dog, and then it sleeps in the sun until noon.The quick brown fox jumps over the lazy dog, and then it sleeps in the sun until noon.The quick brown fox jumps over the lazy dog, and then it sleeps in the sun until noon.The quick brown fox jumps over the lazy dog, and then it sleeps in the sun until noon.\nlast\n
 file	wide	a世界世世世世世世世世世世世世世世世世世世世世世世世世世世世世世世世世世世世世世世世世\né\né\néxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx界界\nend\n
+file	prose	p1 some words some words some words some words some words some words some words\np2 some words some words some words some words some words some words some words some words some words some words some words some words some words some words\np3 some words some words some words some words some words\np4 some words some words some words some words some words some words some words some words some words some words some words some words\np5 some words some words some words\np6 some words some words some words some words some words some words some words some words some words some words\np7 some words\np8 some words some words some words some words some words some words some words some words\np9 some words some words some words some words some words some words some words some words some words some words some words some words some words some words some words\np10 some words some words some words some words some words some words\np11 some words some words some words some words some words some words some words some words some words some words some words some words some words\np12 some words some words some words some words\np13 some words some words some words some words some words some words some words some words some words some words some words\np14 some words some words\np15 some words some words some words some words some words some words some words some words some words\np16\np17 some words some words some words some words some words some words some words\np18 some words some words some words some words some words some words some words some words some words some words some words some words some words some words\np19 some words some words some words some words some words\np20 some words some words some words some words some words some words some words some words some words some words some words some words\np21 some words some words some words\np22 some words some words some words some words some words some words some words some words some words some words\np23 some words\np24 some words some words some words some words some words some words some words some words\np25 some words some words some words some words some words some words some words some words some words some words some words some words some words some words some words\np26 some words some words some words some words some words some words\np27 some words some words some words some words some words some words some words some words some words some words some words some words some words\np28 some words some words some words some words\np29 some words some words some words some words some words some words some words some words some words some words some words\np30 some words some words\np31 some words some words some words some words some words some words some words some words some words\np32\np33 some words some words some words some words some words some words some words\np34 some words some words some words some words some words some words some words some words some words some words some words some words some words some words\np35 some words some words some words some words some words\np36 some words some words some words some words some words some words some words some words some words some words some words some words\np37 some words some words some words\np38 some words some words some words some words some words some words some words some words some words some words\np39 some words\n
 file	a name that is long.txt	x\n
 file	words	alpha beta alphabet\nalphonse gamma\nal\nbeta alpine\nallow alpha\n
 file	more	alps aloe\nalarm alpha\nAlto\n
@@ -1351,6 +1352,448 @@ file	code.h	#ifndef CODE_H\nint compute(int column);\n#endif\n
 |@                     |x
 |long       2,86    Top long       1,1    Top
 @5,20
+= prose	so=5	12G	:vs\r
+|p10 some words some wo|p10 some words some w
+|rds some words some wo|ords some words some
+|rds some words some wo|words some words some
+|rds                   | words
+|p11 some words some wo|p11 some words some w
+|rds some words some wo|ords some words some
+|rds some words some wo|words some words some
+|rds some words some wo| words some words som
+|rds some words some wo|e words some words so
+|rds some words some wo|me words some words s
+|rds some words        |ome words some words
+|p12 some words some wo|p12 some words some w
+|rds some words some wo|ords some words some
+|rds                   |words
+|prose      12,1    25% prose      12,1   25%
+@12,1
+= prose	so=5	12G	:vs\r	\x17c
+|p10 some words some words some words some wo
+|rds some words some words
+|p11 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words
+|p12 some words some words some words some wo
+|rds
+|p13 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words
+|p14 some words some words
+|p15 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words
+@7,1
+= prose		12G5l	:sp prose\r	\x17j
+|p1 some words some words some words some wor
+|ds some words some words some words
+|p2 some words some words some words some wor
+|ds some words some words some words some wor
+|ds some words some words some words some wor
+|ds some words some words
+|@
+|prose                     1,1            Top
+|p12 some words some words some words some wo
+|rds
+|p13 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words
+|p14 some words some words
+|prose                     12,6           30%
+@9,6
+= prose		12G5l	:sp g\r
+|g1 other text
+|g2 other text
+|g3 other text
+|g4 other text
+|g5 other text
+|g6 other text
+|g7 other text
+|g                         1,1            Top
+|p12 some words some words some words some wo
+|rds
+|p13 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words
+|p14 some words some words
+|prose                     12,6           30%
+@1,1
+= prose		\x06
+|p6 some words some words some words some wor
+|ds some words some words some words some wor
+|ds some words some words
+|p7 some words
+|p8 some words some words some words some wor
+|ds some words some words some words some wor
+|ds
+|p9 some words some words some words some wor
+|ds some words some words some words some wor
+|ds some words some words some words some wor
+|ds some words some words some words
+|p10 some words some words some words some wo
+|rds some words some words
+|@
+|@
+@1,1
+= prose		\x06	\x06
+|p11 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words
+|p12 some words some words some words some wo
+|rds
+|p13 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words
+|p14 some words some words
+|p15 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words
+|p16
+|@
+@1,1
+= prose		\x06	\x06	\x06
+|p16
+|p17 some words some words some words some wo
+|rds some words some words some words
+|p18 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words
+|p19 some words some words some words some wo
+|rds some words
+|p20 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words some wo
+|rds
+|p21 some words some words some words
+|@
+@1,1
+= prose		30G	\x02
+|p24 some words some words some words some wo
+|rds some words some words some words some wo
+|rds
+|p25 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words
+|p26 some words some words some words some wo
+|rds some words some words
+|p27 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words
+|p28 some words some words some words some wo
+|rds
+@14,1
+= prose		30G	\x02	\x02
+|p19 some words some words some words some wo
+|rds some words
+|p20 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words some wo
+|rds
+|p21 some words some words some words
+|p22 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words
+|p23 some words
+|p24 some words some words some words some wo
+|rds some words some words some words some wo
+|rds
+|@
+@12,1
+= prose		\x04
+|p3 some words some words some words some wor
+|ds some words
+|p4 some words some words some words some wor
+|ds some words some words some words some wor
+|ds some words some words some words some wor
+|ds
+|p5 some words some words some words
+|p6 some words some words some words some wor
+|ds some words some words some words some wor
+|ds some words some words
+|p7 some words
+|p8 some words some words some words some wor
+|ds some words some words some words some wor
+|ds
+|@
+@1,1
+= prose		\x04	\x04
+|p6 some words some words some words some wor
+|ds some words some words some words some wor
+|ds some words some words
+|p7 some words
+|p8 some words some words some words some wor
+|ds some words some words some words some wor
+|ds
+|p9 some words some words some words some wor
+|ds some words some words some words some wor
+|ds some words some words some words some wor
+|ds some words some words some words
+|p10 some words some words some words some wo
+|rds some words some words
+|@
+|@
+@1,1
+= prose		9G	\x04	\x04
+|p11 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words
+|p12 some words some words some words some wo
+|rds
+|p13 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words
+|p14 some words some words
+|p15 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words
+|p16
+|@
+@5,1
+= prose		30G	\x15
+|p26 some words some words some words some wo
+|rds some words some words
+|p27 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words
+|p28 some words some words some words some wo
+|rds
+|p29 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words
+|p30 some words some words
+|p31 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words
+@3,1
+= prose		30G	\x15	\x15
+|p24 some words some words some words some wo
+|rds some words some words some words some wo
+|rds
+|p25 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words
+|p26 some words some words some words some wo
+|rds some words some words
+|p27 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words
+|p28 some words some words some words some wo
+|rds
+@1,1
+= prose		30Gzt	\x15
+|p28 some words some words some words some wo
+|rds
+|p29 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words
+|p30 some words some words
+|p31 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words
+|p32
+|p33 some words some words some words some wo
+|rds some words some words some words
+|@
+|@
+|@
+@1,1
+= prose	so=5	\x06
+|p6 some words some words some words some wor
+|ds some words some words some words some wor
+|ds some words some words
+|p7 some words
+|p8 some words some words some words some wor
+|ds some words some words some words some wor
+|ds
+|p9 some words some words some words some wor
+|ds some words some words some words some wor
+|ds some words some words some words some wor
+|ds some words some words some words
+|p10 some words some words some words some wo
+|rds some words some words
+|@
+|@
+@5,1
+= prose	so=5	\x06	\x06
+|p11 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words
+|p12 some words some words some words some wo
+|rds
+|p13 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words
+|p14 some words some words
+|p15 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words
+|p16
+|@
+@7,1
+= prose	so=5	\x06	\x06	\x06
+|p16
+|p17 some words some words some words some wo
+|rds some words some words some words
+|p18 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words
+|p19 some words some words some words some wo
+|rds some words
+|p20 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words some wo
+|rds
+|p21 some words some words some words
+|@
+@8,1
+= prose	so=5	30G	\x02
+|p24 some words some words some words some wo
+|rds some words some words some words some wo
+|rds
+|p25 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words
+|p26 some words some words some words some wo
+|rds some words some words
+|p27 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words
+|p28 some words some words some words some wo
+|rds
+@8,1
+= prose	so=5	30G	\x02	\x02
+|p19 some words some words some words some wo
+|rds some words
+|p20 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words some wo
+|rds
+|p21 some words some words some words
+|p22 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words
+|p23 some words
+|p24 some words some words some words some wo
+|rds some words some words some words some wo
+|rds
+|@
+@7,1
+= prose	so=5	\x04
+|p3 some words some words some words some wor
+|ds some words
+|p4 some words some words some words some wor
+|ds some words some words some words some wor
+|ds some words some words some words some wor
+|ds
+|p5 some words some words some words
+|p6 some words some words some words some wor
+|ds some words some words some words some wor
+|ds some words some words
+|p7 some words
+|p8 some words some words some words some wor
+|ds some words some words some words some wor
+|ds
+|@
+@7,1
+= prose	so=5	\x04	\x04
+|p6 some words some words some words some wor
+|ds some words some words some words some wor
+|ds some words some words
+|p7 some words
+|p8 some words some words some words some wor
+|ds some words some words some words some wor
+|ds
+|p9 some words some words some words some wor
+|ds some words some words some words some wor
+|ds some words some words some words some wor
+|ds some words some words some words
+|p10 some words some words some words some wo
+|rds some words some words
+|@
+|@
+@5,1
+= prose	so=5	9G	\x04	\x04
+|p11 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words
+|p12 some words some words some words some wo
+|rds
+|p13 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words
+|p14 some words some words
+|p15 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words
+|p16
+|@
+@7,1
+= prose	so=5	30G	\x15
+|p26 some words some words some words some wo
+|rds some words some words
+|p27 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words
+|p28 some words some words some words some wo
+|rds
+|p29 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words
+|p30 some words some words
+|p31 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words
+@7,1
+= prose	so=5	30G	\x15	\x15
+|p24 some words some words some words some wo
+|rds some words some words some words some wo
+|rds
+|p25 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words
+|p26 some words some words some words some wo
+|rds some words some words
+|p27 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words
+|p28 some words some words some words some wo
+|rds
+@8,1
+= prose	so=5	30Gzt	\x15
+|p26 some words some words some words some wo
+|rds some words some words
+|p27 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words
+|p28 some words some words some words some wo
+|rds
+|p29 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words some words some words
+|p30 some words some words
+|p31 some words some words some words some wo
+|rds some words some words some words some wo
+|rds some words
+@7,1
 = words		3GA\x0e
 |alpha beta alphabet
 |alphonse gamma

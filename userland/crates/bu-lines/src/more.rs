@@ -581,8 +581,16 @@ impl Editor {
             }
             More::Split { across, view } => {
                 let (first, args) = self.make_window(across, range, args, out)?;
+                let own =
+                    !args.is_empty() && self.number_of(&self.filename(&args)?) == Some(self.number);
                 let result = match &args[..] {
                     b"" => Ok(()),
+                    _ if own => {
+                        // Measured: a window that asks for its own file starts at the top.
+                        self.arrive_at((1, 0));
+                        self.note = self.describe();
+                        Ok(())
+                    }
                     _ if view => self.more(More::View, false, None, &args, out),
                     _ => self.file_command(b'e', None, &args, false, out),
                 };
