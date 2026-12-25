@@ -106,8 +106,9 @@ fn headers_with_other_lines_than_the_standard_has() {
     }
     let broken = "HTTP/1.1 200 OK\r\nBroken line\r\n\r\n";
     assert!(read(broken, 2).is_err());
-    let steers = "HTTP/1.1 200 OK\r\nX: \x1b[2K\r\nContent-Length: 2\r\n\r\nok";
-    assert!(read(steers, 1).is_err());
+    // Whoever shows such a character has to escape it.
+    let steers = "HTTP/1.1 200 O\x1b[2K\r\nX: \x1b[2K\r\nContent-Length: 2\r\n\r\nok";
+    assert_eq!(read(steers, 1).unwrap().1.as_deref(), Some("\x1b[2K"));
     assert!(read(steers, 2).is_ok());
 }
 

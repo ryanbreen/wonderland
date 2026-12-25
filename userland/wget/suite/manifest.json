@@ -274,7 +274,7 @@
           "hex": "687474703a2f2f3132372e302e302e313a32393432372f6e6f7465"
         }
       ],
-      "source": "manual",
+      "source": "gnu",
       "fixture": "cve-2004-1488-header-escape",
       "env": {
         "LOOPBACK_PEER": "1"

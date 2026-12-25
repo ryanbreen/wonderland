@@ -99,7 +99,7 @@ fn moment(month: &str, day: &str, last: &str) -> Option<SystemTime> {
     } else {
         read(last.parse().ok()?, "00:00")?
     };
-    UNIX_EPOCH.checked_add(Duration::from_secs(seconds.try_into().ok()?))
+    instant(seconds)
 }
 
 /// A name as a URL has it, where every character that means something in one is
@@ -145,12 +145,7 @@ fn index(url: &Url, items: &[Item]) -> Vec<u8> {
     );
     for item in items {
         let time = item.time.and_then(|time| {
-            let time = time
-                .duration_since(UNIX_EPOCH)
-                .ok()?
-                .as_secs()
-                .try_into()
-                .ok()?;
+            let time = seconds(time)?;
             let form = if time % 86400 == 0 {
                 "%Y %b %d"
             } else {

@@ -237,7 +237,7 @@ fn offered(field: &[u8]) -> Option<Vec<u8>> {
     let names = [coded, parts.map(|parts| decoded(&parts)), plain];
     names.into_iter().flatten().find_map(|name| {
         let name = name.rsplit(|b| matches!(b, b'/' | b'\\')).next()?;
-        let usable = !matches!(name, b"" | b"." | b"..") && !name.iter().any(u8::is_ascii_control);
+        let usable = !matches!(name, b"" | b"." | b"..");
         usable.then(|| name.to_vec())
     })
 }
@@ -296,7 +296,7 @@ fn names_that_servers_offer() {
         ("filename*=UTF-8''..%2F..; filename=../x", "x"),
         ("filename*0=..; filename*1=/..; filename=..", ""),
         ("filename=\"a", ""),
-        ("filename=%01", ""),
+        ("filename=%01", "\u{1}"),
         ("name=x", ""),
     ] {
         let found = offered(format!("attachment; {field}").as_bytes()).unwrap_or_default();

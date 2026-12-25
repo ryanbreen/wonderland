@@ -1001,6 +1001,8 @@ impl Options {
         let mut opt = Self::default();
         let mut urls = Vec::new();
         let mut words = Vec::new();
+        // POSIX has no options after the first operand.
+        let strict = std::env::var_os("POSIXLY_CORRECT").is_some();
         while let Some(arg) = args.pop_front() {
             let raw = arg.as_bytes();
             if raw == b"--" {
@@ -1088,6 +1090,10 @@ impl Options {
                 }
             } else {
                 urls.push(arg);
+                if strict {
+                    urls.extend(args);
+                    break;
+                }
             }
         }
         for (_, setting, _) in &words {

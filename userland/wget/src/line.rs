@@ -1016,8 +1016,12 @@ pub(super) fn send<'a>(
             "\n---response begin---\n{text}---response end---\n"
         ));
     }
+    // A server can send others before the last header, which only -d and an archive show.
+    let end = raw.len().saturating_sub(4);
+    let last = raw[..end].windows(4).rposition(|row| row == b"\r\n\r\n");
+    let last = last.map_or(0, |at| at + 4);
     if opt.show && !raw.is_empty() {
-        let text = String::from_utf8_lossy(&raw);
+        let text = String::from_utf8_lossy(&raw[last..]);
         let rows = text.split("\r\n").filter(|row| !row.is_empty());
         let rows: String = rows.map(|row| format!("  {row}\n")).collect();
         opt.say(format_args!("\n"));
@@ -1051,10 +1055,7 @@ pub(super) fn send<'a>(
         let text = String::from_utf8_lossy(&reply.reason);
         opt.say(format_args!("{} {text}\n", reply.status));
     }
-    // A server can send others before the last header.
-    let end = raw.len().saturating_sub(4);
-    let last = raw[..end].windows(4).rposition(|row| row == b"\r\n\r\n");
-    let raw = raw.split_off(last.map_or(0, |at| at + 4));
+    let raw = raw.split_off(last);
     let lasts = reply.lasts() && (user.stays || !opt.once());
     let mut tape = None;
     if let (Some(archive), Some(request)) = (&opt.archive, written) {

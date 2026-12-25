@@ -481,6 +481,26 @@ fn another_try_ends_where_the_first_one_said() {
     }
 }
 
+#[test]
+fn a_server_that_sends_parts_gets_a_request_for_each() {
+    for (tries, code, whole) in [("-t3", 0, "abcdefgh"), ("-t2", 4, "abcdef")] {
+        let site = Site::new(|_, fields| {
+            let from = fields.split_once("bytes=").unwrap().1[..1].parse().unwrap();
+            let part: &str = &"abcdefgh"[from..from + 2];
+            let to = from + 1;
+            format!(
+                "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {from}-{to}/8\r\n\r\n{part}"
+            )
+        });
+        std::fs::create_dir(site.dir()).unwrap();
+        std::fs::write(site.dir().join("file"), "ab").unwrap();
+        let url = format!("http://{}/file", site.origin);
+        let dir = format!("-P{}", site.origin);
+        assert_eq!(wget(&["-qc", tries, &dir, &url]), code);
+        assert_eq!(site.read("file"), whole);
+    }
+}
+
 /// A pipe keeps the part that it got, so another try has to send it the rest of
 /// the same file. The reference does not look for a change.
 #[test]
@@ -1286,6 +1306,39 @@ fn a_replaced_file_serves_no_url_that_led_to_it() {
         let link = format!("<a href=\"http://{}/alice\">1</a>", site.origin);
         assert_eq!(site.read("d/links"), link);
     }
+}
+
+#[test]
+fn a_page_that_comes_again_keeps_the_links_to_it() {
+    // One name of the page moves, and the other brings it once more.
+    let site = Site::new(|line, _| match line {
+        "GET /" => html("<a href=/p/>1</a><a href=/p>2</a><a href=/p/index.html>3</a>"),
+        "GET /p" => status("301 Moved", "Location: /p/\r\n"),
+        "GET /p/" | "GET /p/index.html" => html("p"),
+        // The home page of a site that has no rules.
+        "GET /robots.txt" => status("302 Found", "Location: /\r\n"),
+        _ => status("404 Not Found", ""),
+    });
+    let url = format!("http://{}/", site.origin);
+    assert_eq!(wget(&["-qrk", "--trust-server-names", &url]), 0);
+    let links = [1, 2, 3].map(|n| format!("<a href=\"p/index.html\">{n}</a>"));
+    assert_eq!(site.read("index.html"), links.concat());
+}
+
+#[test]
+fn rules_that_are_a_page_have_no_links_of_others() {
+    let site = Site::new(|line, _| match line {
+        "GET /d/" => html("<a href=one>1</a><a href=/robots.txt>r</a>"),
+        "GET /robots.txt" => html("<a href=/two>2</a>"),
+        "GET /d/one" | "GET /two" => html("text"),
+        _ => status("404 Not Found", ""),
+    });
+    std::fs::create_dir(site.dir()).unwrap();
+    let all = format!("{}/all", site.origin);
+    let url = format!("http://{}/d/", site.origin);
+    assert_eq!(wget(&["-qr", "-O", &all, &url]), 0);
+    let asked = ["GET /d/", "GET /robots.txt", "GET /d/one", "GET /two"];
+    assert_eq!(site.lines(), asked);
 }
 
 #[test]

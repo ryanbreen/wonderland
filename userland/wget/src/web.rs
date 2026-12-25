@@ -119,6 +119,8 @@ struct Ask<'a> {
     body: Option<&'a [u8]>,
     /// The user gave the body, which can be empty.
     given: bool,
+    /// A cache between here and the server shall ask the server again.
+    fresh: bool,
     referer: Option<&'a Url>,
 }
 
@@ -162,7 +164,7 @@ fn request(
     if ask.offset > 0 {
         request.set(b"Range", format!("bytes={}-", ask.offset).as_bytes())?;
     }
-    if opt.fresh {
+    if opt.fresh || ask.fresh {
         request.set(b"Cache-Control", b"no-cache")?;
         request.set(b"Pragma", b"no-cache")?;
     }
@@ -230,9 +232,13 @@ fn known(reply: &Response) -> bool {
 }
 /// One request and its reply. A 401 is answered here if there is a login for
 /// the server, so callers see the reply to an authorized request.
-fn exchange<'a>(job: &mut Job<'a>, url: &Url, ask: &Ask) -> Result<(Reply, Body<'a>)> {
+fn exchange<'a>(
+    job: &mut Job<'a>,
+    url: &Url,
+    proxy: Option<Url>,
+    ask: &Ask,
+) -> Result<(Reply, Body<'a>)> {
     let opt = job.opt;
-    let proxy = opt.proxy(url)?;
     let account = job.account(url);
     let who = job.accounts[account].auth.login(url).cloned();
     let mut ntlm = Handshake::default();
@@ -423,6 +429,8 @@ enum Step {
     Next,
     /// The server refuses to give the header alone.
     Whole,
+    /// A part came that ends before the file does.
+    Rest,
 }
 struct Fetch<'j, 'w, 'a> {
     job: &'j mut Job<'a>,
@@ -472,7 +480,7 @@ pub(super) fn get(job: &mut Job<'_>, first: &Url, want: &Want) -> Result<Got> {
     };
     let checks = opt.checks() && !want.rules;
     let target = Target::new(job, first, suffix(opt, want, first))?;
-    let looks = opt.timestamp && opt.no_since && target.file.is_some()
+    let looks = opt.timestamp && opt.no_since && target.compares()
         || opt.given_name && (opt.timestamp || opt.resume);
     let looks = looks && !want.rules;
     let mut fetch = Fetch {
@@ -551,9 +559,10 @@ impl<'a> Fetch<'_, '_, 'a> {
         self.reread(kind)
     }
     /// Whether /robots.txt led to another page. That page is not in the file of the
-    /// rules for those who want it.
+    /// rules for those who want it, unless the file has the page's own name.
     fn strays(&self) -> bool {
-        self.want.rules && convert::key(&self.url) != convert::key(&self.first)
+        let moved = || convert::key(&self.url) != convert::key(&self.first);
+        self.want.rules && !self.opt.last_name && moved()
     }
     /// Note the file for links that lead to it.
     fn note(&mut self, css: Option<bool>) {
@@ -584,7 +593,7 @@ impl<'a> Fetch<'_, '_, 'a> {
             let came = convert::Came {
                 walk: self.job.walks,
                 new,
-                read: self.want.reads,
+                read: self.want.reads && !self.want.rules,
             };
             self.job.saved.came(path, urls, came);
         }
@@ -617,6 +626,15 @@ impl<'a> Fetch<'_, '_, 'a> {
                 Ok(Step::Done) => return Ok(()),
                 Ok(Step::Next) => self.tries = 0,
                 Ok(Step::Whole) => {}
+                Ok(Step::Rest) => {
+                    // The server did not fail, so there is no pause.
+                    if self.tries >= opt.attempts() {
+                        opt.say(format_args!("Giving up.\n\n"));
+                        return Err(told(4));
+                    }
+                    opt.say(format_args!("Retrying.\n\n"));
+                    self.target.again(self.job, false)?;
+                }
                 Err(error) => {
                     let whole = opt.decode && self.target.written;
                     if !self.job.again(&error, self.tries, self.target.stuck(whole)) {
@@ -649,6 +667,11 @@ impl<'a> Fetch<'_, '_, 'a> {
             self.url = url.clone();
             self.plain = Some(plain);
         }
+        // What there is to say about a proxy was said the first time.
+        opt.log.mute(self.tries > 1);
+        let proxy = opt.proxy(&url);
+        opt.log.mute(false);
+        let proxy = proxy?;
         if self.tries == 1 && !self.whole {
             opt.patterns(&url);
         }
@@ -671,9 +694,11 @@ impl<'a> Fetch<'_, '_, 'a> {
             since: since.as_deref(),
             body: self.body.as_deref().or(empty).filter(|_| !head),
             given: self.body.is_some(),
+            // The one that a proxy kept can be what failed.
+            fresh: self.tries > 1 && proxy.is_some(),
             referer: self.want.referer,
         };
-        let (reply, input) = exchange(self.job, &url, &ask)?;
+        let (reply, input) = exchange(self.job, &url, proxy, &ask)?;
         let status = reply.head.status;
         if moves(status) {
             return self.follow(reply.head, input, head);
@@ -771,7 +796,8 @@ impl<'a> Fetch<'_, '_, 'a> {
             // The page of a directory that is here already, as /p leads to /p/. In a
             // file of its own it would be there twice.
             if let Some((place, links)) = self.job.reuse(&self.url, self.want.reads) {
-                self.job.saved.lead(opt, &self.first, place);
+                let way = (&self.first, &self.url);
+                self.job.saved.lead(opt, way, place);
                 if let Some((url, links)) = links {
                     (self.url, self.links) = (url, Some(links));
                 }
@@ -1007,18 +1033,17 @@ impl<'a> Fetch<'_, '_, 'a> {
         if fine && !partial && fresh && had > 0 && length.is_some_and(|n| n <= had) {
             return self.complete(kind);
         }
-        let rest = if partial {
+        let start = if partial { had } else { 0 };
+        let (rest, whole) = if partial {
             let field = reply.header(b"Content-Range").unwrap_or_default();
-            let size = range(field, had, self.size)?;
+            let (size, whole) = range(field, had, self.size)?;
             if length.is_some_and(|n| n != size) {
                 return Err(io::Error::other("invalid partial content length"));
             }
-            Some(size)
+            (Some(size), Some(whole))
         } else {
-            length
+            (length, length)
         };
-        let start = if partial { had } else { 0 };
-        let whole = rest.map(|n| n + start);
         let marks = [&b"ETag"[..], b"Last-Modified"].map(|name| reply.header(name));
         let size = whole.filter(|_| !opt.ignore_length);
         self.target.same(size, marks)?;
@@ -1038,7 +1063,8 @@ impl<'a> Fetch<'_, '_, 'a> {
             }
         }
         if fine {
-            self.measure(&reply, rest.filter(|_| partial).map(|rest| (had, rest)));
+            let left = whole.filter(|_| partial).map(|whole| (had, whole - had));
+            self.measure(&reply, left);
         }
         let dated = opt.timestamp && !self.timeless && !self.want.rules;
         let trouble = match field {
@@ -1134,6 +1160,15 @@ impl<'a> Fetch<'_, '_, 'a> {
         if fine {
             self.job.received = self.job.received.saturating_add(wire);
         }
+        let here = start + size;
+        if let Some(whole) = whole.filter(|whole| partial && here < *whole) {
+            let speed = speed(wire, spent, opt.progress.bits);
+            opt.say(format_args!(
+                "{} ({speed}) - The server sent only a part, up to byte {here}/{whole}. ",
+                clock()
+            ));
+            return Ok(Step::Rest);
+        }
         self.target.stamp(self.job, time);
         if !fine {
             self.opt.brief(format_args!("{}:\n", show(&self.url)));
@@ -1149,7 +1184,7 @@ impl<'a> Fetch<'_, '_, 'a> {
         if opt.xattr {
             self.describe();
         }
-        self.finish(start + size, total.filter(|_| !packed), wire, spent);
+        self.finish(here, total.filter(|_| !packed), wire, spent);
         let css = kind.filter(|kind| *kind != Kind::Other);
         self.note(css.map(|kind| kind == Kind::Css));
         self.came(true);
@@ -1300,7 +1335,7 @@ impl<'a> Fetch<'_, '_, 'a> {
                 verb,
                 ..Ask::default()
             };
-            let (reply, input) = exchange(self.job, &url, &ask)?;
+            let (reply, input) = exchange(self.job, &url, self.opt.proxy(&url)?, &ask)?;
             let reply = reply.head;
             let place = reply.header(b"Location").filter(|_| moves(reply.status));
             let Some(place) = place else {

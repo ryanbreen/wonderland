@@ -126,6 +126,10 @@ fn identity(file: &File) -> Result<(u64, u64)> {
     let meta = file.metadata()?;
     Ok((meta.dev(), meta.ino()))
 }
+/// A link that nobody asked to replace.
+fn barred() -> io::Error {
+    io::Error::other("A symbolic link has this name, and only --unlink replaces it")
+}
 fn numbered(name: &OsStr, index: u64) -> OsString {
     let mut name = name.to_owned();
     if index > 0 {
@@ -298,6 +302,9 @@ pub(super) struct Target {
     /// The file belongs to this program, so another run replaces it.
     fixed: bool,
     pub file: Option<File>,
+    /// What a link in the place of the file leads to, or a file with other names too.
+    /// It can be current, and nothing is written there.
+    foreign: Option<File>,
     /// How much of the file is there already.
     pub offset: u64,
     /// Where the output begins in the file, for --start-pos.
@@ -462,8 +469,14 @@ impl Target {
             match entry(&self.parent, &self.name).open_write_nofollow() {
                 Ok(file) => {
                     let meta = file.metadata()?;
-                    if !meta.is_file() || meta.nlink() != 1 && !opt.unlink {
-                        return Err(io::Error::other("unsafe output file"));
+                    if !meta.is_file() {
+                        return Err(io::Error::other("Not a regular file"));
+                    }
+                    if meta.nlink() != 1 && !opt.unlink {
+                        self.compare(opt, Some(file))?;
+                        return Err(io::Error::other(
+                            "The file has other names too, and only --unlink replaces it",
+                        ));
                     }
                     if !shares || !job.kept.holds(&file, self.nested)? {
                         self.file = Some(file);
@@ -482,10 +495,24 @@ impl Target {
                     self.dirs.push(name);
                     self.nested = true;
                 }
+                Err(_) if self.linked() => {
+                    if folder(&self.parent, &self.name) {
+                        return Err(io::Error::from_raw_os_error(EISDIR));
+                    }
+                    let own = entry(&self.parent, &self.name).open_read(true, false);
+                    self.compare(opt, own.ok())?;
+                    return Err(barred());
+                }
                 Err(e) => return Err(e),
             }
         }
-        if let Some(file) = &self.file {
+        self.compare(opt, None)
+    }
+    /// Learn what -N and -c want to know about the file that is here. `foreign` is one
+    /// that must not change.
+    fn compare(&mut self, opt: &Options, foreign: Option<File>) -> Result<()> {
+        self.foreign = foreign.filter(|file| file.metadata().is_ok_and(|about| about.is_file()));
+        if let Some(file) = self.file.as_ref().or(self.foreign.as_ref()) {
             if opt.resume {
                 self.offset = file.metadata()?.len()
             }
@@ -543,6 +570,7 @@ impl Target {
         }
         self.name = name;
         self.file = None;
+        self.foreign = None;
         self.modified = None;
         self.offset = self.lead;
         if self.ready {
@@ -554,6 +582,10 @@ impl Target {
         let about = entry(&self.parent, &self.name).status();
         self.ready && about.is_ok_and(|about| about.is_symlink())
     }
+    /// Whether there is a file here that -N can compare with.
+    pub fn compares(&self) -> bool {
+        self.file.is_some() || self.foreign.is_some()
+    }
     /// Whether there is a file of this name. A directory is none.
     pub fn exists(&self) -> bool {
         self.ready
@@ -564,6 +596,9 @@ impl Target {
     pub fn read(&self) -> Result<File> {
         if !self.ready {
             return Err(io::ErrorKind::NotFound.into());
+        }
+        if let Some(file) = &self.foreign {
+            return file.try_clone();
         }
         let file = entry(&self.parent, &self.whole()).open_read_nofollow()?;
         if let Some(saved) = &self.file {
@@ -622,7 +657,8 @@ impl Target {
     /// The size to compare with the server's.
     pub fn size(&self, opt: &Options) -> Option<u64> {
         let original = self.original(opt);
-        let file = original.as_ref().or(self.file.as_ref())?;
+        let own = self.file.as_ref().or(self.foreign.as_ref());
+        let file = original.as_ref().or(own)?;
         Some(file.metadata().ok()?.len())
     }
     /// Whether another try can ask for the rest. What was a list or compressed

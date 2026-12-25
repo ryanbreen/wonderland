@@ -13,7 +13,8 @@ FTP uses passive binary transfers, and FTPS is FTP over TLS. Cookies that a repl
 site in later requests of the same run.
 .PP
 Settings come from /etc/wgetrc, then from the file that WGETRC names or
-~/.wgetrc, and then from the options. A line of such a file has the form
+~/.wgetrc, and then from the options. With POSIXLY_CORRECT set, the options end
+at the first URL. A line of such a file has the form
 .IR "NAME = VALUE" ,
 and a name is that of an option, with or without hyphens and underscores. The
 variables http_proxy, https_proxy, ftp_proxy, ftps_proxy, and no_proxy name
@@ -297,8 +298,11 @@ If the server ignores the offset, replace the file.
 Use this only when the local prefix belongs to the remote file. A local file
 that is as long as that of the server, or longer, counts as complete and stays
 as it is, even when the server has a shorter one now. What comes with an error
-status is never a part of the file. A part that ends before the file does is an error, where
-GNU wget keeps it and reports success. A header that an earlier run saved with
+status is never a part of the file. When a server sends only a part of the rest,
+another try asks for what comes next, until the file is whole or the tries of
+.B \-\-tries
+are used up. GNU wget keeps the first part there and reports success. A header that an
+earlier run saved with
 .B \-\-save\-headers
 counts as a part of the file.
 .IP
@@ -321,6 +325,12 @@ For HTTP, send If-Modified-Since when a local copy exists. With
 a HEAD request asks for the time and the size instead. A recursive run follows the links
 of a page that is here already in either case. GNU wget does so only with that option.
 A combined output file disables timestamping.
+.IP
+A symbolic link to a file is compared as the file that it leads to, and so is a file
+with other names. When the server has a newer one, the download fails and changes
+nothing, unless
+.B \-\-unlink
+is there to put a file of its own in that place. GNU wget writes through the link.
 .TP
 .BI "\-\-user=" NAME ", \-\-password=" WORD
 Log in to HTTP and FTP servers with this name and password.
@@ -446,8 +456,7 @@ Look a name up again for each connection.
 .BI "\-t, \-\-tries=" N
 Try each file up to N times when a connection breaks or times out. Use 0 or
 inf for no limit. The default is 20. Another try asks for the rest of the file.
-If that rest does not end where the first reply said that the file does, the
-download fails, where GNU wget reports success.
+If the server then tells another size than in the first reply, the download fails, where GNU wget reports success.
 .IP
 Standard output, a pipe, and a character device take nothing back, so another
 try asks for the rest of the file. From a server that sends all of it again,
@@ -927,8 +936,9 @@ The log is that of GNU wget 1.25.0, with these differences. With
 it leaves out the notes of GNU wget about its own workings, such as its sockets. It hides the
 password of a URL or an option, and the page that an FTP directory becomes leaves
 the login out. Control characters from a server show as escapes, such as \e033, and
-so does a byte outside UTF-8 in the name of a file. A header that has one other than
-a tab or a carriage return ends the download. A download over FTP that goes on
+so does a byte outside UTF-8 in the name of a file. That is so with
+.B \-d
+too, where GNU wget sends them to the terminal. A download over FTP that goes on
 from a part of a file, and whose size the server does not give, shows no percentage.
 An address
 that has not answered when the next one starts gets the words "no answer yet." A

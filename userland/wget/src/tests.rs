@@ -68,6 +68,11 @@ fn timestamps() {
     let t = http_date(d).unwrap();
     assert_eq!(t.duration_since(UNIX_EPOCH).unwrap().as_secs(), 784111777);
     assert_eq!(format_date(t).unwrap().as_bytes(), d);
+    let early = b"Wed, 31 Dec 1969 23:59:50 GMT";
+    let t = http_date(early).unwrap();
+    assert_eq!(t, UNIX_EPOCH - Duration::from_secs(10));
+    assert_eq!(format_date(t).unwrap().as_bytes(), early);
+    assert_eq!(seconds(t + Duration::from_millis(1)), Some(-10));
 }
 #[test]
 fn wrong_resume() {
@@ -77,12 +82,14 @@ fn wrong_resume() {
         b"3-5/6",
         b"bytes: 3-5/6",
     ] {
-        assert_eq!(range(good, 3, None).unwrap(), 3);
+        assert_eq!(range(good, 3, None).unwrap(), (3, 6));
     }
+    // Another request gets the rest.
+    assert_eq!(range(b"bytes 3-4/6", 3, Some(6)).unwrap(), (2, 6));
     for bad in [
         b"bytes 2-5/6".as_slice(),
-        b"bytes 3-4/6",
         b"bytes 3-9/6",
+        b"bytes 3-2/6",
         b"bytes */6",
         b"bytes 3-18446744073709551615/*",
     ] {

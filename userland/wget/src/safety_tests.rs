@@ -115,6 +115,39 @@ fn older_files_make_room_but_partial_ones_go_on() {
 }
 
 #[test]
+fn a_file_with_another_name_is_compared_and_stays() {
+    let site =
+        Site::new(
+            |_, fields| match fields.contains("If-Modified-Since: Thu, 01 Jan 1970") {
+                true => status("304 Not Modified", ""),
+                false => digits(fields),
+            },
+        );
+    let url = format!("http://{}/f", site.origin);
+    for link in [true, false] {
+        let place = Place::new("other");
+        place.put("real", "0123456789");
+        let (real, f) = (place.path("real"), place.path("f"));
+        match link {
+            true => std::os::unix::fs::symlink("real", &f).unwrap(),
+            false => std::fs::hard_link(&real, &f).unwrap(),
+        }
+        let dir = format!("-P{}", place.path(""));
+        let own = std::fs::File::open(&real).unwrap();
+        own.set_modified(UNIX_EPOCH).unwrap();
+        assert_eq!(wget(&["-qN", &dir, &url]), 0);
+        // The server has a newer one.
+        place.put("real", "old");
+        own.set_modified(UNIX_EPOCH + Duration::from_secs(86400))
+            .unwrap();
+        assert_eq!(wget(&["-qN", &dir, &url]), 3);
+        assert_eq!(place.read("f"), "old");
+        assert_eq!(wget(&["-qN", "--unlink", &dir, &url]), 0);
+        assert_eq!(place.read("f") + &place.read("real"), "0123456789old");
+    }
+}
+
+#[test]
 fn an_error_page_is_no_part_of_a_file() {
     let site = Site::new(|_, _| status("404 Not Found", "").replace(": 0", ": 4") + "gone");
     let place = Place::new("error");
