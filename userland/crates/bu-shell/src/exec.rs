@@ -194,7 +194,7 @@ impl Shell {
                     }
                 }
                 Err(error) => {
-                    let light = error.light && self.bash;
+                    let light = error.light && self.bash && !self.watched();
                     // The end of the input inside quotes leaves the status of
                     // the command before it, which ends a script.
                     let own = self.bash && self.levels == 0 && matches!(label, "" | "-c");
@@ -206,6 +206,9 @@ impl Shell {
                     input.ran = true;
                     if light {
                         continue;
+                    }
+                    if self.bash && self.watched() {
+                        return Err(Unwind::Exit);
                     }
                     if !self.interactive {
                         return Err(Unwind::Abort);
@@ -249,8 +252,13 @@ impl Shell {
             [&prefix[..], place.as_bytes()].concat()
         };
         let mut text = Vec::new();
+        // After `set -e` the first line of bash is its last.
+        let brief = self.bash && self.watched();
         for (line, message) in &error.reasons {
             text.extend([&start(*line)[..], message, b"\n"].concat());
+            if brief {
+                return self.error_text(&text);
+            }
         }
         let prefix = start(error.line);
         let token = error.message.strip_prefix(UNEXPECTED);
@@ -259,7 +267,7 @@ impl Shell {
         } else {
             text.extend([&prefix[..], &error.message, b"\n"].concat());
         }
-        if let Some(source) = error.source.filter(|_| lines) {
+        if let Some(source) = error.source.filter(|_| lines && !brief) {
             text.extend([&prefix[..], b"`", &source, b"'\n"].concat());
         }
         self.error_text(&text);

@@ -727,7 +727,9 @@ impl Editor {
             .place
             .checked_sub(1)
             .and_then(|place| history.text(place));
-        let words = text.map(expansion::words).unwrap_or_default();
+        let words = text
+            .map(|line| expansion::words(line, history.comment))
+            .unwrap_or_default();
         let last = words.len() as i64 - 1;
         // Those that count from the end start with the word before the last.
         let index = match self.times() {
@@ -790,7 +792,7 @@ impl Editor {
         argument.place = place;
         let words = history
             .text(place)
-            .map(expansion::words)
+            .map(|line| expansion::words(line, history.comment))
             .unwrap_or_default();
         let last = words.len() as i64 - 1;
         let index = match argument.word {

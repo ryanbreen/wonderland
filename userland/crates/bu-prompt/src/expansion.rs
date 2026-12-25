@@ -76,14 +76,17 @@ fn word_end(line: &[u8], start: usize) -> usize {
     i
 }
 
-/// The words of a line, as the shell would read them.
-pub fn words(line: &[u8]) -> Vec<Vec<u8>> {
+/// The words of a line, as the shell would read them, up to a comment.
+pub fn words(line: &[u8], comment: u8) -> Vec<Vec<u8>> {
     let mut words = Vec::new();
     let mut i = 0;
     while i < line.len() {
         if is_blank(line[i]) {
             i += 1;
             continue;
+        }
+        if line[i] == comment {
+            break;
         }
         let end = word_end(line, i).max(i + 1);
         words.push(line[i..end].to_vec());
@@ -424,7 +427,7 @@ impl Reader<'_> {
         let found = places.find_map(|place| self.history.text(place).filter(|text| has(text)));
         let found = found.ok_or_else(error)?.to_vec();
         // The search went backward, so it is the last word that has it.
-        let mut list = words(&found).into_iter();
+        let mut list = words(&found, self.rules.comment).into_iter();
         let word = list.rfind(|word| has(&&word[..]));
         self.memory.found = word;
         self.memory.searched = Some(wanted);
@@ -444,7 +447,12 @@ impl Reader<'_> {
         let mut chosen = vec![line];
         if names {
             self.at += usize::from(colon);
-            let all = words(&chosen[0]);
+            let all = words(&chosen[0], self.rules.comment);
+            if all.is_empty() && designator == Some(b'$') {
+                // A line without words is the last one itself.
+                self.at += 1;
+                return self.modify(chosen, start);
+            }
             let range = self.range(all.len());
             let bad = |reader: &Self| failed(&reader.line[from..reader.at], "bad word specifier");
             chosen = match range {
@@ -508,8 +516,10 @@ impl Reader<'_> {
                     Some(b'0'..=b'9') => self.number()?,
                     // `x-` leaves the last word out, also where it is `x`.
                     _ => {
-                        let end = last.checked_sub(1)?;
-                        return (first <= last).then_some(Chosen::Words(first, end));
+                        return match last.checked_sub(1) {
+                            Some(end) => (first <= last).then_some(Chosen::Words(first, end)),
+                            None => (first == 0).then_some(Chosen::Words(1, 0)),
+                        };
                     }
                 };
                 (first <= end && end <= last).then_some(Chosen::Words(first, end))
@@ -732,6 +742,8 @@ mod tests {
             ("x !#", "x x "),
             ("!no", "!no: event not found"),
             ("!ls:9", ":9: bad word specifier"),
+            ("x!make:-", "x"),
+            ("!make:1-", ":1-: bad word specifier"),
             ("!ls:s/no/a/", ":s/no/a/: substitution failed"),
         ];
         for (line, wanted) in cases {

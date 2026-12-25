@@ -30,3 +30,8 @@ try 'x=$(r=2; echo sub)'
 # A condition around eval excuses its errors.
 bash -c 'set -e; readonly r=1; if eval "r=2"; then :; else echo else; fi; echo after'; echo "= $?"
 bash -c 'set -e; trap "echo err" ERR; trap "echo exit \$?" EXIT; readonly r=1; r=2; echo no'; echo "= $?"
+# An error of the syntax ends the shell after its first line.
+for text in '[[ a b ]]' 'echo 1; fi' 'x=$(echo; fi)' 'a=(1 (2))' 'eval "fi"; echo no' 'f() { eval "fi"; echo no; }; f || echo k' 'trap fi ERR; false'; do
+  bash -c "set -e; trap 'echo end \$?' EXIT
+$text"; echo $?
+done

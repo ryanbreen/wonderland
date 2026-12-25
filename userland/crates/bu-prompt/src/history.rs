@@ -31,6 +31,8 @@ pub struct History {
     /// The places of the commands that went since `forget`, one change after
     /// the other.
     gone: Vec<Range<usize>>,
+    /// What starts a comment, which has no words, or 0.
+    pub comment: u8,
 }
 
 /// What an editor compares to see that the places of the commands changed.

@@ -14,6 +14,9 @@ pub struct Incremental {
     pub back: bool,
     pub text: Vec<u8>,
     failed: bool,
+    /// Whether it looked at all commands from here on, so that the next look
+    /// leaves out this one.
+    spent: bool,
     /// The keys of a sequence that is not complete.
     pub keys: Vec<u8>,
     /// The next character goes into the text as it is.
@@ -351,6 +354,7 @@ impl Editor {
             back,
             text: Vec::new(),
             failed: false,
+            spent: false,
             keys: Vec::new(),
             quoted: false,
             paste: None,
@@ -374,6 +378,21 @@ impl Editor {
         let shown = self.line.clone();
         let mut place = self.place;
         let mut from = Some(self.point);
+        let on = |place: usize| {
+            if search.back {
+                place.checked_sub(1)
+            } else {
+                Some(place + 1).filter(|&place| place <= history.len())
+            }
+        };
+        if search.spent {
+            let Some(other) = on(place) else {
+                search.failed = true;
+                self.region = Region::default();
+                return Alert;
+            };
+            (place, from) = (other, None);
+        }
         let found = loop {
             let text = self.text_at(place, history);
             // Another command with the same text is not another match.
@@ -406,22 +425,19 @@ impl Editor {
                 break Some((place, at));
             }
             from = None;
-            let other = if search.back {
-                place.checked_sub(1)
-            } else {
-                Some(place + 1).filter(|&place| place <= history.len())
-            };
-            match other {
+            match on(place) {
                 Some(other) => place = other,
                 None => break None,
             }
         };
         let Some((place, at)) = found else {
             search.failed = true;
+            // A match at the start of the line is found again.
+            search.spent = !search.back || self.point > 0;
             self.region = Region::default();
             return Alert;
         };
-        search.failed = false;
+        (search.failed, search.spent) = (false, false);
         self.switch(place, history);
         self.point = at;
         self.region = Region(at..at + wanted.len());
@@ -494,11 +510,9 @@ impl Editor {
             }
             Some(BackwardDeleteChar) => {
                 search.keys.clear();
-                if search.text.is_empty() {
-                    self.pending = Pending::Incremental(search);
-                    return Alert;
+                if search.text.pop().is_none() {
+                    self.ring();
                 }
-                search.text.pop();
                 while !self.bytewise && std::str::from_utf8(&search.text).is_err() {
                     if search.text.pop().is_none() {
                         break;

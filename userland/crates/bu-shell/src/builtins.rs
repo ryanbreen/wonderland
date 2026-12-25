@@ -1030,7 +1030,11 @@ fn echo(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
 
 /// An alias as `alias` lists it. Only bash writes a command.
 fn alias_line(shell: &Shell, name: &[u8], value: &[u8]) -> Bytes {
-    let prefix: &[u8] = if shell.lenient() { b"alias " } else { b"" };
+    let prefix: &[u8] = match (shell.lenient(), name.first()) {
+        (true, Some(b'-')) => b"alias -- ",
+        (true, _) => b"alias ",
+        _ => b"",
+    };
     [prefix, name, b"=", &quote::single(value), b"\n"].concat()
 }
 

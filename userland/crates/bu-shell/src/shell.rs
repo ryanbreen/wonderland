@@ -919,10 +919,15 @@ impl Shell {
         Charset::named(|name| self.variables.get(name.as_bytes())?.text())
     }
 
+    /// Whether `set -e` ends the shell at an error here.
+    pub fn watched(&self) -> bool {
+        self.option(Opt::ErrExit) && !self.excused
+    }
+
     /// The status of an error that ends the shell. Where bash is lenient it
     /// ends the line, but after `set -e` the shell, also in a condition.
     pub fn abort(&mut self) -> Unwind {
-        let ends = self.lenient() && self.option(Opt::ErrExit) && !self.excused;
+        let ends = self.lenient() && self.watched();
         match self.discard() {
             Unwind::Discard if ends => Unwind::Exit,
             unwind => unwind,

@@ -44,3 +44,7 @@ echo !!
 history
 set +H
 echo !!
+echo a #note b
+echo !$ !* '!!:0'
+#only words
+echo 1 !*

@@ -23,3 +23,11 @@
 {prog}: line 2: r: readonly variable
 {prog}: line 1: r: readonly variable
 {prog}: line 1: r: readonly variable
+{prog}: -c: line 2: conditional binary operator expected
+{prog}: -c: line 2: syntax error near unexpected token `fi'
+{prog}: -c: line 2: syntax error near unexpected token `fi'
+{prog}: -c: line 2: syntax error near unexpected token `('
+{prog}: eval: line 2: syntax error near unexpected token `fi'
+environment: eval: line 2: syntax error near unexpected token `fi'
+environment: eval: line 2: `fi'
+{prog}: error trap: line 2: syntax error near unexpected token `fi'
