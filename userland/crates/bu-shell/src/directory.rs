@@ -190,10 +190,12 @@ pub fn cd(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         None => true,
     };
     let set = export(shell, b"PWD", new)? && kept;
+    let mut shown = 0;
     if announce || named || told.is_some() {
-        write_out(shell, b"cd", &text)?;
+        shown = write_out(shell, b"cd", &text)?;
     }
-    Ok((!set || unknown && letters.contains(&b'e') && follow).into())
+    let failed = !set || unknown && letters.contains(&b'e') && follow;
+    Ok(shown.max(failed.into()))
 }
 
 /// Change directory as bash does, and return the new value of `PWD` if

@@ -314,10 +314,13 @@ enum Missing {
 }
 
 impl Jobs {
-    /// In bash the warning about jobs counts until another built-in runs.
+    /// In bash the warning about jobs counts until another built-in runs, and
+    /// who has just seen the list needs none.
     pub fn asks_again(&mut self, builtin: &[u8]) {
-        if ![&b"exit"[..], b"jobs", b"logout"].contains(&builtin) {
-            self.warned = 0;
+        match builtin {
+            b"exit" | b"logout" => {}
+            b"jobs" => self.warned = 2,
+            _ => self.warned = 0,
         }
     }
 

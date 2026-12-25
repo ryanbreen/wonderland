@@ -104,6 +104,8 @@ cases leave out or avoid. bash(1) here lists the parts of the original that are 
 - In `{a..C}`, the backslash between the letters of the two cases stands for itself, and in
   `{$,x}i` the `$` does. The reference drops the one, and expands `$i` for the other.
 - A command that `hash` remembers and that is gone is looked for again.
+- `printf` writes the whole date of a `%(...)T` with many parts. The reference writes nothing
+  for one of more than about 128 bytes.
 - Without `PATH` in the environment, the path has no `.` at its end, so that a program in
   the current folder does not run by accident.
 - A locale that does not exist gives no warning.
@@ -133,6 +135,8 @@ cases leave out or avoid. bash(1) here lists the parts of the original that are 
 
 At a terminal:
 
+- Ctrl-C while the condition of an `if` runs ends the whole command. The reference then runs
+  what comes after `else`.
 - No part of a paste is a key. The reference runs the lines after a Ctrl-C in a paste, and
   takes a paste in vi command mode, or while it waits for a character, as keys. Here the
   text goes into the line, and the rest of a paste after Ctrl-C, Ctrl-\, or Ctrl-Z is

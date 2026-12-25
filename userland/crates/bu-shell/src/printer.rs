@@ -593,7 +593,8 @@ impl Shell {
         };
         if let [item] = &list.0[..] {
             let first = &item.and_or.first;
-            if item.and_or.rest.is_empty() && first.commands.len() == count && !first.bang {
+            let whole = first.bang || first.timed.is_some();
+            if item.and_or.rest.is_empty() && first.commands.len() == count && !whole {
                 let commands = first.commands.iter().map(|command| {
                     let mut printer = Printer::default();
                     printer.command(command);

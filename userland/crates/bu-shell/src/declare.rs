@@ -6,7 +6,7 @@ use crate::{
     input::Input,
     options,
     parser::{is_name, Parser},
-    shell::{Flow, Shell, Unwind, Value, Variable},
+    shell::{Flow, Opt, Shell, Unwind, Value, Variable},
     toggles::Toggle,
     variables::{outside, split_reference, Item, Key, Letters, Own, Place, CIRCULAR},
 };
@@ -242,9 +242,36 @@ fn attribute(shell: &mut Shell, wanted: &Wanted, names: &[Bytes]) -> Flow<i32> {
     }
     let mut valid = true;
     for word in names {
+        // `simple` has traced a list, and refused an element of an array.
+        if shell.bash && !word.contains(&0) && !announce(shell, wanted, word)? {
+            valid = false;
+            continue;
+        }
         valid &= apply(shell, wanted, word)?;
     }
     settle(shell, valid)
+}
+
+/// Trace the assignment of an operand, or refuse an element of an array.
+fn announce(shell: &mut Shell, wanted: &Wanted, word: &[u8]) -> Flow<bool> {
+    let Some(own) = operand(shell, word) else {
+        return Ok(true);
+    };
+    if own.subscript.is_some() {
+        let end = word.windows(2).position(|w| w == b"]=" || w == b"]+");
+        let target = &word[..end.map_or(word.len(), |end| end + 1)];
+        let start = [wanted.command.as_bytes(), b": `", target].concat();
+        shell.error(&[&start[..], b"': not a valid identifier"].concat());
+        return Ok(false);
+    }
+    if let (Given::Text(value), true) = (&own.value, shell.option(Opt::XTrace)) {
+        if !wanted.has(b'a') && !wanted.has(b'A') {
+            let sign: &[u8] = if own.append { b"+=" } else { b"=" };
+            let text = [&own.name[..], sign, &shell.assigned(value)].concat();
+            shell.trace(&text)?;
+        }
+    }
+    Ok(true)
 }
 
 /// The end of a special built-in that tried each operand. Only in psh does

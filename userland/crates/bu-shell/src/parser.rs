@@ -2357,6 +2357,9 @@ impl<'a> Parser<'a> {
         let opened = self.input.line;
         if colon {
             self.skip(1);
+            if self.at(0) == Some(b'}') {
+                return Ok(None);
+            }
             let offset = self.word(Mode::Slice)?;
             let mut length = None;
             if self.at(0) == Some(b':') {

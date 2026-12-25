@@ -1928,7 +1928,7 @@ impl Shell {
         if !ends {
             self.status = status;
         }
-        if self.jobs.warned > 0 && self.bash {
+        if self.interactive && self.bash {
             self.jobs.asks_again(&words[0]);
         }
         Ok(())
