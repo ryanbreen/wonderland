@@ -447,8 +447,15 @@ impl Extraction {
         };
         let note = |talk: &mut Talk, said: &mut Result<()>, note: &Note| {
             let noted = talk.note(note);
+            let quit = |err: &io::Error| {
+                let exit = err.get_ref().and_then(|err| err.downcast_ref::<Exit>());
+                matches!(exit, Some(Exit(0)))
+            };
             if said.is_ok() {
                 *said = noted;
+            } else if said.as_ref().is_err_and(quit) {
+                // It is an answer at a prompt, and says nothing about what fails after it.
+                *said = Err(io::Error::other(Exit(note.1)));
             }
         };
         if !self.links.is_empty() {

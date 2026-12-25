@@ -1,11 +1,13 @@
 //! Shell patterns, POSIX.1-2024 XCU 2.14. Text matches by character of the
 //! locale. Where the pattern or the text is not valid UTF-8, it matches byte
 //! by byte.
+mod program;
 use crate::expand::Text;
 pub use bu_bytes::Charset;
 use bu_bytes::Unit;
 use bu_collate::Collation;
 use bu_locale::Class;
+use program::Program;
 use std::{
     borrow::Cow, cell::OnceCell, ffi::OsString, fs, ops::Range, os::unix::ffi::OsStrExt,
     path::Path, rc::Rc,
@@ -180,6 +182,13 @@ fn tokens(chars: &[Char], range: Range<usize>, closings: &[usize], depth: usize)
             i = close + 1;
             continue;
         }
+        // From a group without an end on, a pattern is ordinary text.
+        let open = chars.get(i) == Some(&(Unit::Scalar('('), false));
+        if kind.is_some() && open && closings.get(i) == Some(&0) {
+            let rest = &chars[i - 1..range.end];
+            tokens.extend(rest.iter().map(|(unit, _)| Token::One(*unit)));
+            break;
+        }
         tokens.push(match special {
             Some('*') => {
                 if matches!(tokens.last(), Some(Token::Many)) {
@@ -252,139 +261,6 @@ fn fold(unit: Unit) -> Unit {
     }
 }
 
-/// Places in a text, each before the character with its number, as a set of
-/// bits. Those of a short text need no memory of their own.
-#[derive(Clone)]
-struct Places {
-    /// The place at the end of the text.
-    last: usize,
-    first: u64,
-    others: Vec<u64>,
-}
-
-impl Places {
-    fn none(last: usize) -> Self {
-        Self {
-            last,
-            first: 0,
-            others: vec![0; last / 64],
-        }
-    }
-    fn only(last: usize, place: usize) -> Self {
-        let mut own = Self::none(last);
-        own.add(place);
-        own
-    }
-    fn words(&mut self) -> impl Iterator<Item = &mut u64> {
-        std::iter::once(&mut self.first).chain(&mut self.others)
-    }
-    fn word(&self, index: usize) -> u64 {
-        match index {
-            0 => self.first,
-            _ => self.others[index - 1],
-        }
-    }
-    fn add(&mut self, place: usize) {
-        let bit = 1 << (place % 64);
-        match place / 64 {
-            0 => self.first |= bit,
-            index => self.others[index - 1] |= bit,
-        }
-    }
-    fn add_all(&mut self, other: &Self) {
-        for (index, word) in self.words().enumerate() {
-            *word |= other.word(index);
-        }
-    }
-    fn remove_all(&mut self, other: &Self) {
-        for (index, word) in self.words().enumerate() {
-            *word &= !other.word(index);
-        }
-    }
-    fn has(&self, place: usize) -> bool {
-        self.word(place / 64) >> (place % 64) & 1 != 0
-    }
-    /// The places in order.
-    fn iter(&self) -> impl Iterator<Item = usize> + '_ {
-        (0..=self.others.len()).flat_map(|index| {
-            let mut word = self.word(index);
-            std::iter::from_fn(move || {
-                let place = word.trailing_zeros() as usize;
-                word &= word.checked_sub(1)?;
-                Some(index * 64 + place)
-            })
-        })
-    }
-}
-
-/// Where a match of the tokens can end in the text, when it can start in the
-/// places of `at`.
-fn ends(tokens: &[Token], text: &[Unit], mut at: Places) -> Places {
-    for token in tokens {
-        let Some(first) = at.iter().next() else {
-            break;
-        };
-        at = match token {
-            Token::Many => {
-                (first..=at.last).for_each(|place| at.add(place));
-                at
-            }
-            Token::Group { kind, options } => group_ends(*kind, options, text, at),
-            token => {
-                let mut next = Places::none(at.last);
-                for place in at.iter() {
-                    if text.get(place).is_some_and(|unit| token.matches(*unit)) {
-                        next.add(place + 1);
-                    }
-                }
-                next
-            }
-        };
-    }
-    at
-}
-
-fn group_ends(kind: char, options: &[Vec<Token>], text: &[Unit], at: Places) -> Places {
-    let once = |at: &Places| {
-        let mut all = Places::none(at.last);
-        for tokens in options {
-            all.add_all(&ends(tokens, text, at.clone()));
-        }
-        all
-    };
-    match kind {
-        '@' => once(&at),
-        '?' => {
-            let mut all = once(&at);
-            all.add_all(&at);
-            all
-        }
-        '!' => {
-            let mut all = Places::none(at.last);
-            for start in at.iter() {
-                let ends = once(&Places::only(at.last, start));
-                let others = (start..=at.last).filter(|&end| !ends.has(end));
-                others.for_each(|end| all.add(end));
-            }
-            all
-        }
-        _ => {
-            let mut all = Places::none(at.last);
-            if kind == '*' {
-                all.add_all(&at);
-            }
-            let mut new = at;
-            while new.iter().next().is_some() {
-                new = once(&new);
-                // Only a place that is new can lead to others.
-                new.remove_all(&all);
-                all.add_all(&new);
-            }
-            all
-        }
-    }
-}
-
 pub struct Pattern {
     /// The whole pattern, when it is text without special characters. It has
     /// no tokens then.
@@ -397,6 +273,8 @@ pub struct Pattern {
     source: Vec<Char>,
     /// The same pattern for the bytes of a text.
     bytes: OnceCell<Box<Pattern>>,
+    /// What follows a pattern with groups, from its start and from its end.
+    programs: [OnceCell<Program>; 2],
 }
 
 /// What decides which characters a range such as `a-z` has.
@@ -558,6 +436,7 @@ impl Pattern {
                 folds: false,
                 source: Vec::new(),
                 bytes: OnceCell::new(),
+                programs: Default::default(),
             };
         }
         Self::from_chars(marked(text, rules.charset), rules).localized(rules, collation)
@@ -593,6 +472,7 @@ impl Pattern {
             folds,
             source,
             bytes: OnceCell::new(),
+            programs: Default::default(),
         }
     }
 
@@ -677,50 +557,39 @@ impl Pattern {
     /// that are valid match by character, and the others by byte.
     fn mixed_parts(&self, text: &[u8], suffix: bool) -> Vec<usize> {
         let ends = |pattern: &Self| {
-            let units = pattern.units(text);
-            let units: Vec<_> = if suffix {
-                units.rev().collect()
-            } else {
-                units.collect()
-            };
-            let start = Places::only(units.len(), 0);
-            if suffix {
-                ends(&reversed(&pattern.tokens), &units, start)
-            } else {
-                ends(&pattern.tokens, &units, start)
-            }
+            let mut ends = Vec::new();
+            pattern.scan(text, suffix, |len, _| {
+                ends.push(len);
+                false
+            });
+            ends
         };
         let (chars, bytes) = (ends(self), ends(self.bytes()));
         let mut widths: Vec<_> = self.charset.units(text).collect();
         if suffix {
             widths.reverse();
         }
-        let valid = widths.iter().take_while(|unit| unit.scalar().is_some());
-        let mut valid = valid.scan(0, |len, unit| {
-            *len += unit.width();
-            Some(*len)
-        });
-        let mut parts: Vec<_> = chars.has(0).then_some(0).into_iter().collect();
-        let (mut place, mut next) = (0, valid.next());
-        for len in 1..=text.len() {
-            let has = if next == Some(len) {
-                next = valid.next();
-                place += 1;
-                chars.has(place)
-            } else {
-                bytes.has(len)
-            };
-            if has {
-                parts.push(len);
-            }
+        let mut valid = vec![0];
+        let mut end = 0;
+        for unit in widths.iter().take_while(|unit| unit.scalar().is_some()) {
+            end += unit.width();
+            valid.push(end);
         }
-        parts
+        let matches = |len: &usize| {
+            let ends = match valid.binary_search(len) {
+                Ok(_) => &chars,
+                Err(_) => &bytes,
+            };
+            ends.binary_search(len).is_ok()
+        };
+        (0..=text.len()).filter(matches).collect()
     }
 
-    fn units<'a>(&self, text: &'a [u8]) -> impl DoubleEndedIterator<Item = Unit> + 'a {
+    /// The characters of a text, each with the width that it has there.
+    fn units<'a>(&self, text: &'a [u8]) -> impl DoubleEndedIterator<Item = (Unit, usize)> + 'a {
         let folds = self.folds;
         let units = self.charset.units(text);
-        units.map(move |unit| if folds { fold(unit) } else { unit })
+        units.map(move |unit| (if folds { fold(unit) } else { unit }, unit.width()))
     }
 
     fn has_groups(&self) -> bool {
@@ -745,14 +614,59 @@ impl Pattern {
     }
 
     /// Follow the ways to match side by side, so the time is the product of the
-    /// lengths. `accept` gets the length of each prefix that matches, in
-    /// order, and stops the scan by returning true.
-    fn scan(
+    /// lengths. `accept` gets the length of each part at one end that matches,
+    /// in order, and whether all that are longer match too. It stops the scan
+    /// by returning true. The result is how much of the text it saw.
+    fn scan(&self, text: &[u8], suffix: bool, accept: impl FnMut(usize, bool) -> bool) -> usize {
+        let units = self.units(text);
+        match (self.has_groups(), suffix) {
+            (true, false) => self.scan_groups(units, false, accept),
+            (true, true) => self.scan_groups(units.rev(), true, accept),
+            (false, false) => self.scan_tokens(units, false, accept),
+            (false, true) => self.scan_tokens(units.rev(), true, accept),
+        }
+    }
+
+    fn program(&self, reverse: bool) -> &Program {
+        self.programs[usize::from(reverse)].get_or_init(|| {
+            if reverse {
+                Program::new(&reversed(&self.tokens))
+            } else {
+                Program::new(&self.tokens)
+            }
+        })
+    }
+
+    fn scan_groups(
         &self,
-        units: impl Iterator<Item = Unit>,
+        units: impl Iterator<Item = (Unit, usize)>,
+        reverse: bool,
+        mut accept: impl FnMut(usize, bool) -> bool,
+    ) -> usize {
+        let program = self.program(reverse);
+        let mut state = program.start();
+        let mut next = state.clone();
+        let mut len = 0;
+        if state.is_match() && accept(0, program.is_full(&state)) {
+            return 0;
+        }
+        for (unit, width) in units {
+            len += width;
+            program.step(&state, unit, &mut next);
+            std::mem::swap(&mut state, &mut next);
+            if state.is_match() && accept(len, program.is_full(&state)) || state.is_dead() {
+                break;
+            }
+        }
+        len
+    }
+
+    fn scan_tokens(
+        &self,
+        units: impl Iterator<Item = (Unit, usize)>,
         reversed: bool,
-        mut accept: impl FnMut(usize) -> bool,
-    ) {
+        mut accept: impl FnMut(usize, bool) -> bool,
+    ) -> usize {
         let count = self.tokens.len();
         let token = |i: usize| &self.tokens[if reversed { count - 1 - i } else { i }];
         // A position stands for the tokens before it. `*` also matches an
@@ -764,16 +678,18 @@ impl Pattern {
                 }
             }
         };
+        let ends_open = count > 0 && matches!(token(count - 1), Token::Many);
+        let is_full = |states: &[bool]| ends_open && states[count - 1];
         let mut states = vec![false; count + 1];
         states[0] = true;
         reach(&mut states);
         let mut len = 0;
-        if states[count] && accept(0) {
-            return;
+        if states[count] && accept(0, is_full(&states)) {
+            return 0;
         }
         let mut next = vec![false; count + 1];
-        for unit in units {
-            len += unit.width();
+        for (unit, width) in units {
+            len += width;
             next.fill(false);
             let mut alive = false;
             for i in 0..count {
@@ -784,14 +700,15 @@ impl Pattern {
                 }
             }
             if !alive {
-                return;
+                break;
             }
             reach(&mut next);
             std::mem::swap(&mut states, &mut next);
-            if states[count] && accept(len) {
-                return;
+            if states[count] && accept(len, is_full(&states)) {
+                break;
             }
         }
+        len
     }
 
     /// A pattern in which only a backslash quotes.
@@ -820,14 +737,10 @@ impl Pattern {
         if self.is_mixed(text) {
             return self.bytes().matches(text);
         }
-        if self.has_groups() {
-            let units: Vec<_> = self.units(text).collect();
-            return self.matches_units(&units);
-        }
         let mut whole = false;
-        self.scan(self.units(text), false, |len| {
-            whole = len == text.len();
-            false
+        self.scan(text, false, |len, full| {
+            whole = full || len == text.len();
+            full
         });
         whole
     }
@@ -846,72 +759,17 @@ impl Pattern {
             let end = if longest { parts.last() } else { parts.first() };
             return end.copied();
         }
-        let mut found = None;
-        let accept = |len| {
-            found = Some(len);
-            !longest
-        };
-        if self.has_groups() {
-            let mut units: Vec<_> = self.units(text).collect();
-            let turned;
-            let mut tokens = &self.tokens;
-            if suffix {
-                units.reverse();
-                turned = reversed(&self.tokens);
-                tokens = &turned;
-            }
-            let ends = ends(tokens, &units, Places::only(units.len(), 0));
-            let mut ends = ends.iter();
-            let end = if longest { ends.last() } else { ends.next() };
-            // The width of the text itself, which can have another case.
-            let own = self.charset.units(text);
-            return end.map(|count| {
-                if suffix {
-                    own.rev().take(count).map(Unit::width).sum()
-                } else {
-                    own.take(count).map(Unit::width).sum()
-                }
-            });
-        }
-        if self.folds && !text.is_ascii() {
-            // The scan counts the bytes that it sees, which must be the text's.
-            let mut ends = vec![0];
-            let mut total = 0;
-            let mut widths: Vec<_> = self.charset.units(text).map(Unit::width).collect();
-            let count = widths.len();
-            if suffix {
-                widths.reverse();
-            }
-            for width in widths {
-                total += width;
-                ends.push(total);
-            }
-            let units: Vec<_> = self.units(text).collect();
-            let fits = |len: &usize| {
-                self.matches_units(if suffix {
-                    &units[count - len..]
-                } else {
-                    &units[..*len]
-                })
-            };
-            let len = if longest {
-                (0..=count).rev().find(fits)
-            } else {
-                (0..=count).find(fits)
-            };
-            return len.map(|len| ends[len]);
-        }
-        if suffix {
-            self.scan(self.units(text).rev(), true, accept);
-        } else {
-            self.scan(self.units(text), false, accept);
-        }
-        found
+        self.end(text, suffix, longest).0
     }
 
-    fn matches_units(&self, units: &[Unit]) -> bool {
-        let start = Places::only(units.len(), 0);
-        ends(&self.tokens, units, start).has(units.len())
+    /// The same for a text that is not mixed, with how much of it was seen.
+    fn end(&self, text: &[u8], suffix: bool, longest: bool) -> (Option<usize>, usize) {
+        let mut found = None;
+        let seen = self.scan(text, suffix, |len, full| {
+            found = Some(if longest && full { text.len() } else { len });
+            !longest || full
+        });
+        (found, seen)
     }
 
     /// Remove the shortest or longest part that matches at one end.
@@ -937,49 +795,110 @@ impl Pattern {
         )
     }
 
+    /// Look for the pattern in a text, from its start on.
+    pub fn search<'a>(&'a self, text: &'a [u8]) -> Search<'a> {
+        Search {
+            pattern: self,
+            text,
+            tried: 0,
+            starts: None,
+        }
+    }
+
+    /// For each place in the text whether a match starts there, in one pass
+    /// from its end.
+    fn starts(&self, text: &[u8]) -> Vec<bool> {
+        let program = self.program(true);
+        let mut starts = vec![false; text.len() + 1];
+        let mut state = program.start();
+        let mut next = state.clone();
+        let mut at = text.len();
+        for (unit, width) in self.units(text).rev() {
+            at -= width;
+            program.step(&state, unit, &mut next);
+            program.begin(&mut next);
+            std::mem::swap(&mut state, &mut next);
+            starts[at] = state.is_match();
+        }
+        starts
+    }
+
+    /// The length of the text that single characters match from its start.
+    fn fits(&self, text: &[u8]) -> Option<usize> {
+        let mut len = 0;
+        let mut units = self.units(text);
+        for token in &self.tokens {
+            let (_, width) = units.next().filter(|(unit, _)| token.matches(*unit))?;
+            len += width;
+        }
+        Some(len)
+    }
+}
+
+/// A search for one match of a pattern after the other.
+pub struct Search<'a> {
+    pattern: &'a Pattern,
+    text: &'a [u8],
+    /// How much of the text was seen without a match.
+    tried: usize,
+    /// The places where matches start, once looking for them pays.
+    starts: Option<Vec<bool>>,
+}
+
+impl Search<'_> {
     /// The first place from `start` on where the pattern matches, and where the
     /// longest match there ends. The match can be empty, but not at the end of
     /// the text. In a `mixed` text, parts match byte by byte.
-    pub fn find(&self, text: &[u8], start: usize, mixed: bool) -> Option<(usize, usize)> {
-        if let Some(own) = self.literal() {
+    pub fn next(&mut self, start: usize, mixed: bool) -> Option<(usize, usize)> {
+        let (pattern, text) = (self.pattern, self.text);
+        if let Some(own) = pattern.literal() {
             let at = find_text(&text[start..], &own)?;
             return Some((start + at, start + at + own.len()));
         }
         // A pattern of single characters has only one length to try.
         let single = |t: &Token| !matches!(t, Token::Many | Token::Group { .. });
-        let fixed = self.tokens.iter().all(single);
+        let fixed = pattern.tokens.iter().all(single);
         // Where the first character does not match, nothing does.
-        let first = self.tokens.first().filter(|token| single(token));
+        let first = pattern.tokens.first().filter(|token| single(token));
         if mixed {
-            let width = self.mixed_width();
-            let bytes = self.bytes();
+            let width = pattern.mixed_width();
+            let bytes = pattern.bytes();
             let first_byte = bytes.tokens.first().filter(|token| single(token));
-            let fits = |pattern: &Self, first: Option<&Token>, rest| {
-                let unit = pattern.units(rest).next();
-                first.is_none_or(|token| unit.is_some_and(|unit| token.matches(unit)))
+            let fits = |own: &Pattern, first: Option<&Token>, rest| {
+                let unit = own.units(rest).next();
+                first.is_none_or(|token| unit.is_some_and(|(unit, _)| token.matches(unit)))
             };
             return (start..text.len()).find_map(|at| {
                 let rest = &text[at..];
-                if !fits(self, first, rest) && !fits(bytes, first_byte, rest) {
+                if !fits(pattern, first, rest) && !fits(bytes, first_byte, rest) {
                     return None;
                 }
                 let len = match width {
-                    Some(width) => rest.get(..width).filter(|part| self.matches(part))?.len(),
-                    None => self.prefix(rest)?,
+                    Some(width) => rest
+                        .get(..width)
+                        .filter(|part| pattern.matches(part))?
+                        .len(),
+                    None => pattern.prefix(rest)?,
                 };
                 Some((at, at + len))
             });
         }
         let mut at = start;
         while at < text.len() {
+            if self.tried > 4 * text.len() + 4096 {
+                // Most of the text was seen again and again without a match.
+                let starts = self.starts.get_or_insert_with(|| pattern.starts(text));
+                at += starts[at..].iter().position(|starts| *starts)?;
+            }
             let rest = &text[at..];
-            let width = self.charset.first(rest);
-            let unit = self.units(rest).next()?;
+            let (unit, width) = pattern.units(rest).next()?;
             if first.is_none_or(|token| token.matches(unit)) {
                 let end = if fixed {
-                    self.fits(rest)
+                    pattern.fits(rest)
                 } else {
-                    self.prefix(rest)
+                    let (end, seen) = pattern.end(rest, false, true);
+                    self.tried += end.map_or(seen, |end| seen.saturating_sub(end));
+                    end
                 };
                 if let Some(end) = end {
                     return Some((at, at + end));
@@ -988,18 +907,6 @@ impl Pattern {
             at += width;
         }
         None
-    }
-
-    /// The length of the text that single characters match from its start.
-    fn fits(&self, text: &[u8]) -> Option<usize> {
-        let mut len = 0;
-        let mut units = self.units(text).zip(self.charset.units(text));
-        for token in &self.tokens {
-            let (unit, own) = units.next().filter(|(unit, _)| token.matches(*unit))?;
-            debug_assert!(self.folds || unit == own);
-            len += own.width();
-        }
-        Some(len)
     }
 }
 

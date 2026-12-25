@@ -1,0 +1,5 @@
+{
+  "entries": [
+    {"path": "f", "kind": "file", "mode": "0644", "text": "a  \nb \t c\nd\n"}
+  ]
+}

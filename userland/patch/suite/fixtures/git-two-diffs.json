@@ -1,0 +1,6 @@
+{
+  "entries": [
+    {"path": "a", "kind": "file", "mode": "0644", "text": "a\n1\n"},
+    {"path": "b", "kind": "file", "mode": "0644", "text": "b\n2\n"}
+  ]
+}

@@ -11,13 +11,13 @@ mod replace;
 pub(crate) fn refused(tar: bool, name: &[u8], reason: &str) -> io::Error {
     let speaker = Speaker {
         tar,
-        prefix: b"",
-        name,
+        name: name.into(),
     };
     speaker.say(reason)
 }
 pub(crate) mod zip;
 use std::{
+    borrow::Cow,
     cell::OnceCell,
     collections::{BTreeMap, BTreeSet},
     ffi::{CStr, CString, OsStr},
@@ -208,18 +208,16 @@ impl Trouble<'_> {
 /// What a message about a member starts with.
 struct Speaker<'a> {
     tar: bool,
-    prefix: &'a [u8],
-    name: &'a [u8],
+    name: Cow<'a, [u8]>,
 }
 impl Speaker<'_> {
     fn say(&self, text: &str) -> io::Error {
         if self.tar {
-            return replace::message(self.name, text);
+            return replace::message(&self.name, text);
         }
         report(&[
             b"cpio: ",
-            &reporting::named(self.prefix),
-            &reporting::named(self.name),
+            &reporting::named(&self.name),
             b": ",
             text.as_bytes(),
             b"\n",
@@ -259,7 +257,7 @@ impl Attr {
         }
         if let Some(acls) = &self.acls {
             let is_dir = file.metadata().is_ok_and(|m| m.is_dir());
-            acls.restore_acls(member.name, file, mode, is_dir);
+            acls.restore_acls(&member.name, file, mode, is_dir);
         }
         trouble.end()
     }
@@ -443,8 +441,12 @@ pub struct Root {
     clock: Option<bu_time::Zone>,
     dirs: BTreeMap<Vec<u8>, Attr>,
     active: Vec<Vec<u8>>,
+    /// The directory of the last member, if that was a file.
+    last: Option<(Vec<u8>, Rc<File>)>,
     /// Where the next member of copy-pass mode comes from, with links resolved.
     pub source: Option<std::path::PathBuf>,
+    /// How messages show the members of cpio whose names have another spelling here.
+    shown: BTreeMap<Vec<u8>, Vec<u8>>,
     /// What messages put before a member's name.
     pub prefix: Vec<u8>,
     /// Whether the last member stayed out because a file is as new.
@@ -474,7 +476,9 @@ impl Root {
                 .then(|| opts.zone().clone()),
             dirs: BTreeMap::new(),
             active: vec![],
+            last: None,
             source: None,
+            shown: BTreeMap::new(),
             prefix: vec![],
             skipped: false,
         })
@@ -498,7 +502,26 @@ impl Root {
             dir = component(&dir, &CString::new(part)?, true, true, |err| err)?;
         }
         self.root = dir;
+        self.last = None;
         Ok(())
+    }
+    /// The directory of a member that is a file. It stays open for the next one, because
+    /// an archive has the files of a directory in a row. Any other kind of member can put
+    /// something else in its place, so it closes the directory.
+    fn near(&mut self, e: &Entry) -> Result<(Rc<File>, CString)> {
+        let slash = e.name.iter().rposition(|&b| b == b'/');
+        let (above, leaf) = e.name.split_at(slash.map_or(0, |at| at + 1));
+        let last = self.last.take();
+        let plain = e.kind() == FILE && !e.hard && !leaf.is_empty();
+        if let Some(last) = last.filter(|last| plain && last.0 == above) {
+            let dir = last.1.clone();
+            self.last = Some(last);
+            return Ok((dir, CString::new(leaf)?));
+        }
+        let (dir, leaf) = self.parent(&e.name, self.parents)?;
+        let dir = Rc::new(dir);
+        self.last = plain.then(|| (above.to_vec(), dir.clone()));
+        Ok((dir, leaf))
     }
     fn parent(&self, name: &[u8], create: bool) -> Result<(File, CString)> {
         let rooted = self.follow && name.starts_with(b"/");
@@ -541,9 +564,34 @@ impl Root {
     fn speaker<'a>(&'a self, name: &'a [u8]) -> Speaker<'a> {
         Speaker {
             tar: self.tar,
-            prefix: &self.prefix,
-            name,
+            name: self.said(name),
         }
+    }
+    /// Show a member as `given`, which is how the archive or the command line spells it.
+    pub fn show(&mut self, name: &[u8], given: Vec<u8>) {
+        if given != name {
+            self.shown.insert(name.to_vec(), given);
+        }
+    }
+    /// How messages show a member.
+    pub fn said<'a>(&'a self, name: &'a [u8]) -> Cow<'a, [u8]> {
+        match self.shown.get(name) {
+            Some(given) => given.into(),
+            None if self.prefix.is_empty() => name.into(),
+            None => [&self.prefix[..], name].concat().into(),
+        }
+    }
+    /// Make room for a member of cpio.
+    fn clear(&self, name: &[u8], parent: &File, leaf: &CStr) -> Result<()> {
+        unlink(parent, leaf, true).map_err(|err| {
+            report(&[
+                b"cpio: cannot remove current ",
+                &reporting::named(&self.said(name)),
+                b": ",
+                bu_diag::file_error(&err).as_bytes(),
+                b"\n",
+            ])
+        })
     }
     /// Say that a directory above a member cannot be made, and return what the member
     /// meets then. tar names the whole path that it needs, and cpio the first part of
@@ -572,13 +620,13 @@ impl Root {
             return err;
         }
         if e.hard && !self.tar {
-            let (from, to) = (reporting::named(&e.link), reporting::named(&e.name));
+            let (from, to) = (self.said(&e.link), self.said(&e.name));
             let why = bu_diag::file_error(&err);
             return report(&[
                 b"cpio: cannot link ",
-                &from,
+                &reporting::named(&from),
                 b" to ",
-                &to,
+                &reporting::named(&to),
                 b": ",
                 why.as_bytes(),
                 b"\n",
@@ -673,7 +721,9 @@ impl Root {
     fn mode(&self, o: &Options, e: &Entry) -> u32 {
         let mut mode = e.mode & 0o7777;
         if !self.privileged || !o.preserve || o.no_owner {
-            mode &= !0o6000
+            // The files made in a shared directory get its group. That runs nothing.
+            let shared = e.kind() == DIR && !self.privileged;
+            mode &= if shared { !0o4000 } else { !0o6000 }
         }
         if self.masked(o) {
             mode &= 0o777 & !self.mask
@@ -737,12 +787,18 @@ impl Root {
         if newer {
             report(&[
                 b"cpio: ",
-                &reporting::named(&self.prefix),
-                &reporting::named(&e.name),
+                &reporting::named(&self.said(&e.name)),
                 b" not created: newer or same age version exists\n",
             ]);
         }
         Ok(newer)
+    }
+    /// Whether a newer file stays, for a name that waits for its data.
+    pub fn stays(&self, o: &Options, e: &Entry) -> Result<bool> {
+        match self.parent(&e.name, false) {
+            Ok((parent, leaf)) => self.newer(o, e, &parent, &leaf),
+            Err(_) => Ok(false),
+        }
     }
     /// Whether this run made the file.
     pub fn created(&self, name: &[u8]) -> bool {
@@ -755,6 +811,7 @@ impl Root {
             .map_err(|err| self.unmade(e, err))
     }
     fn link_source(&mut self, o: &Options, e: &Entry, source: &Path) -> Result<Option<bool>> {
+        self.last = None;
         let (parent, leaf) = self.parent(&e.name, self.parents)?;
         if self.newer(o, e, &parent, &leaf)? {
             return Ok(Some(false));
@@ -766,7 +823,7 @@ impl Root {
         };
         // Nothing to do, and nothing to lose, when the link is there already.
         if !identity(&parent, &leaf).is_ok_and(|(id, _)| id == e.id) {
-            unlink(&parent, &leaf, true)?;
+            self.clear(&e.name, &parent, &leaf)?;
             if source.link_to(&entry(&parent, &leaf)).is_err() {
                 return Ok(None);
             }
@@ -781,7 +838,7 @@ impl Root {
     }
     fn make(&mut self, o: &Options, e: &Entry, r: &mut impl Read) -> Result<()> {
         self.skipped = false;
-        let (parent, leaf) = self.parent(&e.name, self.parents)?;
+        let (parent, leaf) = self.near(e)?;
         self.skipped = self.newer(o, e, &parent, &leaf)?;
         if self.skipped {
             return Ok(());
@@ -791,8 +848,8 @@ impl Root {
         let restore_owner = (self.privileged || o.extraction.same_owner) && !o.no_owner;
         let owner = if o.tar && restore_owner && !o.numeric {
             (
-                self.users.resolve(Table::Users, &e.user, e.uid),
-                self.groups.resolve(Table::Groups, &e.group, e.gid),
+                self.users.resolve(Table::Users, &e.accounts[0], e.uid),
+                self.groups.resolve(Table::Groups, &e.accounts[1], e.gid),
             )
         } else if o.tar {
             (e.uid, e.gid)
@@ -899,12 +956,12 @@ impl Root {
                     self.files.insert(e.name.clone());
                     return Ok(());
                 }
-                unlink(&parent, &leaf, true)?;
+                self.clear(&e.name, &parent, &leaf)?;
             }
             hard_link(&source, &old, &parent, &leaf)?;
         } else if e.kind() == FILE {
             if !self.tar {
-                unlink(&parent, &leaf, true)?;
+                self.clear(&e.name, &parent, &leaf)?;
             }
             let clear_old = existing.is_some() && e.has_xattrs;
             let mut file = match existing {
@@ -936,6 +993,11 @@ impl Root {
                 return Err(if source.failed || err.raw_os_error().is_none() {
                     io::Error::new(err.kind(), err)
                 } else {
+                    // Like the original, cpio ends here. A full disk has no room for the rest.
+                    if !self.tar {
+                        let reason = bu_diag::file_error(&err);
+                        return Err(io::Error::other(format!("write error: {reason}")));
+                    }
                     self.speaker(&e.name).tell("Cannot write", &err)
                 });
             }
@@ -946,13 +1008,15 @@ impl Root {
             // The file is there, whatever else it lacks.
             self.files.insert(e.name.clone());
             self.doubt(&e.name, &attr)?;
-            return attr.apply_member(&file, &self.speaker(&e.name));
+            let applied = attr.apply_member(&file, &self.speaker(&e.name));
+            tar::xattrs::restore_capabilities(o, &file, e);
+            return applied;
         } else {
             if !matches!(e.kind(), CHAR | BLOCK | FIFO | SOCKET) {
                 return Err(bad("unknown special file"));
             }
             if !self.tar {
-                unlink(&parent, &leaf, true)?;
+                self.clear(&e.name, &parent, &leaf)?;
             }
             // Only the extraction thread creates files. Apply the masked mode
             // at creation to avoid a symlink-following chmod.
@@ -975,7 +1039,7 @@ impl Root {
                 let (parent, leaf) = self.parent(&name, false)?;
                 let target = CString::new(link.target.as_slice())?;
                 if !self.tar {
-                    unlink(&parent, &leaf, true)?;
+                    self.clear(&name, &parent, &leaf)?;
                 }
                 if let Some(first) = link.installed.get() {
                     let (dir, old) = self.parent(first, false)?;

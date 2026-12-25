@@ -42,7 +42,7 @@ around when it is already applied. With \-f, apply it as it is.
 .TP
 .B \-F N, \-l
 Allow N lines of context to differ (2 by default), or ignore differences in
-spaces and tabs.
+spaces and tabs, also at the end of a line.
 .TP
 .B \-\-binary
 Keep the carriage returns of a patch whose headers end in them. Otherwise
@@ -61,14 +61,22 @@ here, because the old lines stay. It is reported, and the exit status is 1.
 Set the time of each patched file from its header, which \-Z reads as UTC and
 \-T as local time. A file whose time or contents do not match the old header
 keeps the current time, unless you also give \-f.
+.PP
+A line "Prereq: WORD" in front of a patch means that the file must have that word. If it does not, patch
+asks whether to go on. With \-f it goes on with a warning, and with \-t it ends with status 2.
 .SS Git patches
 A patch that git made can also rename or copy a file, make or delete an empty one,
 and set the mode. None of these needs a hunk. The mode changes when some hunks are
 rejected, but not when all are. The names in a patch that renames or copies are the
 names before any of it, so two files can change places. Text between two parts, such
 as the next message in a mailbox, starts another commit, which sees the results
-of the first. So does a patch that renames a file after a part that changes it. With
-\-R a copy stays, and the change goes to the file it came from.
+of the first. The output of
+.B git show \-\-format=
+for several commits has no such text. There, another commit starts where the names go back in the
+alphabet, if a later part copies or renames a file that an earlier one makes, or renames one that it
+changes. With
+\-R a copy stays, and the change goes to the file it came from. If that file is gone, the copy is
+copied back.
 .PP
 A folder that a rename or a deletion leaves empty is removed. The parts that follow find
 the names free, so a patch can delete the link d and make d/file, or empty the folder d and

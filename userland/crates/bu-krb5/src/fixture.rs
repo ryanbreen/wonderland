@@ -91,6 +91,7 @@ struct Shown {
     own: Option<Key>,
     sum: Vec<u8>,
     time: message::Moment,
+    number: u32,
 }
 fn shown(bytes: &[u8], usage: u32) -> Option<Shown> {
     let mut der = open(bytes, message::SHOW)?;
@@ -108,6 +109,7 @@ fn shown(bytes: &[u8], usage: u32) -> Option<Shown> {
     let time = (read_time(&mut der, 5)?, part);
     let own = next(&mut der, 6).and_then(read_pair);
     let own = own.and_then(|(kind, bytes)| Key::new(kind, bytes));
+    let number = read_number(&mut der, 7).unwrap_or(0);
     same.then_some(Shown {
         client,
         owner,
@@ -115,6 +117,7 @@ fn shown(bytes: &[u8], usage: u32) -> Option<Shown> {
         own,
         sum,
         time,
+        number,
     })
 }
 
@@ -253,29 +256,33 @@ pub struct Guest {
     pub bound: bool,
     pub context: Context,
 }
-/// Take a token of a client, with its negotiation or without, and give the answer.
+/// Take a token of a client, with its negotiation or without, and give the answer, which is
+/// empty for a client that asks for none.
 pub fn accept(token: &[u8], binding: &[u8]) -> Option<(Guest, Vec<u8>)> {
     let offered = spnego::offered(token);
     let who = shown(gss::opened(offered.unwrap_or(token))?, usage::AUTHENTICATOR)?;
     let (bound_to, rest) = who.sum.get(4..)?.split_at_checked(16)?;
     let (wishes, rest) = rest.split_first_chunk()?;
     let wishes = u32::from_le_bytes(*wishes);
-    if wishes & wish::MUTUAL == 0 {
+    let mutual = wishes & wish::MUTUAL != 0;
+    if !mutual && offered.is_some() {
         return None;
     }
     let gave = wishes & wish::GIVE != 0 && {
         let gift = message::given(rest.get(4..)?, &who.session)?;
         gift.client == who.client && gift.server.grants().is_some()
     };
-    let proof = Proof {
+    let key = Key::random(who.session.kind()).ok()?;
+    let proof = mutual.then_some(Proof {
         time: who.time,
-        own: Some(Key::random(who.session.kind()).ok()?),
+        own: Some(key),
         number: 7,
-    };
-    let context = Context::serving(who.session, who.own?, proof);
+    });
+    let context = Context::serving(who.session, who.own?, proof, who.number);
     let answer = match offered {
         Some(_) => spnego::answer(&context, false),
-        None => context.prove(),
+        None if mutual => context.prove(),
+        None => Ok(Vec::new()),
     };
     let guest = Guest {
         client: who.client.to_string(),

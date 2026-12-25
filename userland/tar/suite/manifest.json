@@ -1206,6 +1206,13 @@
     {"id": "pax-malformed", "argv": ["-xvf", "damaged", "-C", "out"], "source": "gnu", "fixture": "headers", "tree": ["out"]},
     {"id": "pax-malformed-global", "argv": ["-tvf", "global"], "source": "gnu", "fixture": "headers"},
     {"id": "pax-malformed-append", "argv": ["-rf", "global", "unknown"], "source": "manual", "fixture": "headers", "tree": ["global"]},
-    {"id": "pax-malformed-map", "argv": ["-xvf", "sparse", "-C", "out"], "source": "manual", "fixture": "headers", "tree": ["out"]}
+    {"id": "pax-malformed-map", "argv": ["-xvf", "sparse", "-C", "out"], "source": "manual", "fixture": "headers", "tree": ["out"]},
+    {"id": "label-pattern", "argv": ["--test-label", "--wildcards", "-vf", "-", "build-?", "build-*"], "source": "gnu"},
+    {"id": "global-again", "argv": ["-tvvf", "-", "--utc"], "source": "gnu"},
+    {"id": "numbers-damaged", "argv": ["-tvf", "-", "--utc"], "source": "gnu"},
+    {"id": "top-times", "argv": ["-xpf", "-", "--one-top-level=q", "--strip-components=1"], "source": "gnu", "tree": [{"path": "q", "mtime": true}]},
+    {"id": "list-in-list", "argv": ["-cf", "-", "--owner=0", "--group=0", "--numeric-owner", "--mtime=@946684800", "-T", "outer"], "source": "gnu", "fixture": "nested-lists"},
+    {"id": "list-read-twice", "argv": ["-cvf", "/dev/null", "-T", "inner", "-T", "inner"], "source": "gnu", "fixture": "nested-lists"},
+    {"id": "named-twice", "argv": ["-cf", "-", "--owner=0", "--group=0", "--numeric-owner", "--mtime=@946684800", "a", "a"], "source": "gnu", "fixture": "nested-lists"}
   ]
 }

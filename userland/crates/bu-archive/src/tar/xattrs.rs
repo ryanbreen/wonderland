@@ -129,8 +129,16 @@ impl Attribute {
 
 pub(crate) fn restore(o: &Options, file: &File, e: &Entry) {
     e.labels.restore_context(&e.name, file);
+    set_all(o, file, e, false);
+}
+/// Linux takes the capabilities from a file that gets an owner, so they come last.
+pub(crate) fn restore_capabilities(o: &Options, file: &File, e: &Entry) {
+    set_all(o, file, e, true);
+}
+fn set_all(o: &Options, file: &File, e: &Entry, capabilities: bool) {
+    let chosen = |attr: &&Attribute| (attr.name == b"security.capability") == capabilities;
     // A refused attribute must not prevent later sets, metadata, or hard links.
-    for attr in &e.xattrs {
+    for attr in e.xattrs.iter().filter(chosen) {
         if let Err(err) = fd::set(file, &attr.name, &attr.value) {
             if o.xattrs.quiet {
                 continue;

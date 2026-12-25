@@ -91,15 +91,28 @@ impl Shell {
         } else {
             own.unwrap_or_else(|| self.program.name.into())
         };
-        self.last_word.clone_from(&own);
+        // The program that started this one can have left the word.
+        self.last_word = self.value(b"_").unwrap_or_else(|| own.clone());
+        // A folder that is gone is not one to go back to.
+        let before = self.value(b"OLDPWD");
+        if !before.is_some_and(|old| Path::new(OsStr::from_bytes(&old)).is_dir()) {
+            let unset = Variable {
+                export: true,
+                ..Variable::default()
+            };
+            self.variables.insert(b"OLDPWD".to_vec(), unset);
+        }
         let text = |text: &str| Value::Text(text.into());
         let level = inherited(self, b"SHLVL");
         let level = std::str::from_utf8(&level)
             .ok()
             .and_then(|n| n.parse::<i64>().ok());
-        // One that is too high starts over, as the original's does.
-        let level = level.map_or(1, |level| level.saturating_add(1).max(0));
-        let level = if level >= 1000 { 1 } else { level };
+        let mut level = level.map_or(1, |level| level.saturating_add(1).max(0));
+        if level >= 1000 {
+            let what = format!("warning: shell level ({level}) too high, resetting to 1");
+            self.error(what.as_bytes());
+            level = 1;
+        }
         let plain = |value| Variable {
             value,
             ..Variable::default()
@@ -255,6 +268,7 @@ impl Shell {
         let mut job = self.new_job(self.text.clone());
         match self.spawn(Some((&mut job, false)))? {
             Fork::Child => {
+                self.leave_coprocesses();
                 drop((from, to));
                 let _ = sys::replace(input.as_raw_fd(), 0);
                 let _ = sys::replace(output.as_raw_fd(), 1);
@@ -264,11 +278,15 @@ impl Shell {
             Fork::Parent(pid) => job.join(pid),
         }
         self.finish_background(job);
-        for own in self.coprocesses.iter_mut().filter(|own| own.name == name) {
-            own.named = false;
-        }
         let refused = element.is_some()
             || name != given && self.variables.get(name).is_some_and(|v| v.readonly);
+        for own in self
+            .coprocesses
+            .iter_mut()
+            .filter(|own| !refused && own.name == name)
+        {
+            own.named = false;
+        }
         let pid = self.background.unwrap_or(0);
         let ends = [from, to].map(|end| sys::duplicate(end.as_raw_fd(), sys::FIRST_COPY));
         self.coprocesses.push(Coprocess {

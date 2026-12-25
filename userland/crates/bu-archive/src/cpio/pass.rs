@@ -21,10 +21,15 @@ pub fn run(o: &Options) -> Result<()> {
     root.prefix = [target, b"/".as_slice()].concat();
     let mut links = BTreeMap::new();
     let mut failure = None;
+    let mut end = Ok(());
     let mut copied = 0;
     for file in &o.files {
         match copy(o, &mut root, &mut links, &file.base, file.name()) {
             Ok(size) => copied += size,
+            Err(e) if fatal(&e) => {
+                end = Err(e);
+                break;
+            }
             Err(e) => {
                 // A plain error needs the name of the file it is about.
                 let e = match reason(&e) {
@@ -35,7 +40,9 @@ pub fn run(o: &Options) -> Result<()> {
             }
         }
     }
+    // What is there gets its links and modes, whatever ended the copying.
     let finish = root.finish();
+    end?;
     o.blocks(copied);
     failure.map_or(finish, Err)
 }
@@ -85,6 +92,7 @@ fn copy(
         _ => fs::canonicalize(&source)?,
     };
     root.source = Some(real.clone());
+    root.show(&e.name, shown.clone());
     if o.cpio.link && !matches!(e.kind(), DIR | SYM) {
         match root.link(o, &e, &real)? {
             Some(true) => {
@@ -133,7 +141,7 @@ fn copy(
     }
     if e.hard {
         if o.verbose {
-            linked(&[&root.prefix[..], &e.link].concat(), &shown);
+            linked(&root.said(&e.link), &shown);
         }
     } else if e.kind() == FILE {
         links.insert(e.id, e.name.clone());

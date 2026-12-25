@@ -1,0 +1,28 @@
+inherit_errexit	on
+inherit_errexit	on
+bash: line 1: time: command not found
+= 127
+0
+1
+0
+= 0
+sub
+2
+= 0
+1) a
+2) b
+> a
+1) a
+2) b
+> b
+1) a
+2) b
+> 1) a
+2) b
+> a
+1) a
+2) b
+> 
+
+R f
+R f

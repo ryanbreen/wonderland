@@ -3999,6 +3999,7 @@ name = "hostid"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
+ "bu-inet",
  "bu-opt",
  "bu-quote",
  "bu-sys",
@@ -4010,6 +4011,7 @@ version = "0.1.5"
 dependencies = [
  "bu-diag",
  "bu-dns",
+ "bu-inet",
  "bu-opt",
  "bu-sys",
  "libbreenix",
@@ -6452,6 +6454,7 @@ version = "0.1.2"
 dependencies = [
  "bu-accounts",
  "bu-diag",
+ "bu-inet",
  "bu-netcfg",
  "bu-sys",
  "bu-utmp",

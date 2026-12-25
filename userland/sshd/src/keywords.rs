@@ -9,7 +9,7 @@ use crate::{
 };
 use std::{
     ffi::OsString,
-    net::{IpAddr, Ipv4Addr, ToSocketAddrs},
+    net::{IpAddr, Ipv4Addr},
     os::unix::ffi::{OsStrExt, OsStringExt},
     path::{Path, PathBuf},
 };
@@ -1128,8 +1128,8 @@ fn listen_address(words: &Words) -> Result<Values, Fault> {
     let addresses: Vec<IpAddr> = match name.parse() {
         Ok(address) => vec![address],
         Err(_) if name.is_empty() => return unknown("Name or service not known"),
-        Err(_) => match (name, 0u16).to_socket_addrs() {
-            Ok(found) => found.map(|address| address.ip()).collect(),
+        Err(_) => match bu_inet::endpoints(host, 0) {
+            Ok(found) => found.iter().map(|address| address.ip()).collect(),
             Err(_) => return unknown("Name or service not known"),
         },
     };

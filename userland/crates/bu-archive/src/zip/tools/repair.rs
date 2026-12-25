@@ -133,8 +133,12 @@ impl Zip {
         let whole = Archive::open_with(first, true);
         let ended = !matches!(&whole, Err(e) if e.to_string() == directory::MISSING_END);
         if ended {
-            self.report
-                .say(&[b" Found end record (EOCDR) - says expect single disk archive\n"])?;
+            let expect = match source.starts().len() {
+                1 => "single disk archive".into(),
+                n => format!("{n} splits"),
+            };
+            let text = format!(" Found end record (EOCDR) - says expect {expect}\n");
+            self.report.say(&[text.as_bytes()])?;
         } else {
             self.report.warn(&[
                 b"Missing end (EOCDR) signature - either this archive\n                     is not readable or the end is damaged",
@@ -150,6 +154,18 @@ impl Zip {
         }
         let len = source.len();
         self.report.say(&[b"Scanning for entries...\n"])?;
+        let starts = source.starts();
+        if starts.len() > 1 {
+            // §8.5.3: the first volume of several starts with this.
+            source.seek(SeekFrom::Start(0))?;
+            let mut mark = Vec::new();
+            (&mut source).take(4).read_to_end(&mut mark)?;
+            if mark == b"PK\x07\x08" {
+                self.report.say(&[
+                    b"  Found spanning marker - expected as this is split (multi-disk) archive...\n",
+                ])?;
+            }
+        }
         let mut items: Vec<Item> = Vec::new();
         let mut directory = false;
         let mut at = 0;
@@ -174,7 +190,7 @@ impl Zip {
                     }
                     // The directory knows what the local headers don't.
                     source.seek(SeekFrom::Start(found))?;
-                    let c = match Member::central(&mut source, len - found) {
+                    let c = match Member::central(&mut source, len - found, &starts) {
                         Ok(c) => c,
                         Err(e) => {
                             self.report
@@ -202,7 +218,9 @@ impl Zip {
                     }
                 }
                 Record::End => {
-                    let text = format!("EOCDR found ({:2} {found:6})...\n", 1);
+                    let disk = starts.partition_point(|&start| start <= found);
+                    let place = found - starts[disk - 1];
+                    let text = format!("EOCDR found ({disk:2} {place:6})...\n");
                     self.report.say(&[text.as_bytes()])?;
                 }
             }

@@ -1,0 +1,18 @@
+ x=$(bash -c "$k")
+went on 0 x=$(bash -c "$k"; echo a)
+went on 0 x=$(bash -c "$k" | cat)
+ echo a$(bash -c "$k")b
+int;in;went on 0 trap "echo int" INT; y=$(bash -c "$k"); echo in
+in;went on 0 trap "" INT; y=$(bash -c "$k"); echo in
+went on 143 x=$(bash -c "kill -TERM \$\$")
+alive
+131
+quit
+still
+131
+131
+131
+alive
+0
+alive
+0

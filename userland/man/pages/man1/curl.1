@@ -320,7 +320,13 @@ and
 still write the header, except for a file:// URL. With
 .BR \-i ,
 a file that holds something stays as it is, where the original puts the header in its place.
-In %{http_code}, a server that ignores the date counts as one that answers 304. A server that refuses with 412, for a date with a dash
+A server that ignores the date is held to it by the Last\-Modified field of its reply, and
+%{http_code} is then 304. Without such a field, or with
+.B \-r
+or
+.BR \-C ,
+what the server sends is what you get. The page of an error, and a redirect, always count as they
+are, where the original takes one with an old date for a 304. A server that refuses with 412, for a date with a dash
 in front, gives 412, and the file stays, where the original writes the page of the error over it.
 .TP
 .B \-g, \-\-globoff
@@ -690,7 +696,9 @@ transfer with status 94, so give kinit(1) a name with FILE there.
 curl only reads the cache. The tickets that it asks for serve one run, where the original stores them.
 The search for a ticket keeps to
 .BR \-m ,
-also where the original waits longer for a name server that does not answer.
+and for mail and a directory to
+.B \-\-connect\-timeout
+too, also where the original waits longer for a name server or a KDC that does not answer.
 .PP
 The configuration is /etc/krb5.conf, or what
 .B KRB5_CONFIG
@@ -972,7 +980,7 @@ waits, for as long as \-m lets it.
 .TP
 .B \-\-krb LEVEL
 Log in with GSSAPI alone. The command cannot do that, so it ends with status 8 before it sends a
-password, and as the original does when the server refuses.
+password. The original ends the same way with every server, as it gets a ticket and then does not send it.
 .SH SFTP AND SCP
 Both go over SSH, at port 22 unless the URL names another. A path starts at the root of the server, and one that starts
 with /~/ at the home of the user. sftp://HOST/DIR/ lists a directory, in the words of the server, and
@@ -1140,16 +1148,27 @@ overrides it, before or after it. A server that says more than its go-ahead
 before TLS starts ends the transfer. A later mail with the same login can go over
 a connection that has TLS, even if it does not ask for TLS.
 .PP
-With a login, the command takes the first of EXTERNAL, DIGEST\-MD5, CRAM\-MD5, NTLM,
+With a login, the command takes the first of EXTERNAL, GSSAPI, DIGEST\-MD5, CRAM\-MD5, NTLM,
 PLAIN, and LOGIN that the server offers, or OAUTHBEARER or XOAUTH2 with
 .BR \-\-oauth2\-bearer .
+.BR \-\-negotiate ,
 .BR \-\-digest ,
 .BR \-\-ntlm ,
 and
 .B \-\-basic
-with one of them leave only DIGEST\-MD5, NTLM, or PLAIN and LOGIN.
+with one of them leave only GSSAPI, DIGEST\-MD5, NTLM, or PLAIN and LOGIN.
 EXTERNAL needs a URL or an option that asks for it, and no password. PLAIN and
 LOGIN show the password to anyone on the way when there is no TLS.
+.PP
+GSSAPI shows a ticket of Kerberos (see
+.BR KERBEROS ),
+and counts only for
+.B \-u
+with nothing in front of the colon, as the ticket says who the user is. The transfer ends with status 94 when there is no
+ticket for the server, whatever else that offers. A server whose first word after the ticket does not prove who it is
+gets no more than a cancel, and the transfer ends with status 67. The original goes on with the next mechanism
+that the server offers, without a user, so it can end up in another account. GSSAPI only signs the login: the
+mail itself is as open as it was, unless there is TLS.
 .TP
 .B \-\-login\-options AUTH=NAME
 Use only this mechanism, or any for AUTH=*. A URL can say so too, as in
@@ -1159,10 +1178,10 @@ smtp://user;AUTH=PLAIN@host.
 Start the login in the first command instead of waiting for the server to ask.
 .TP
 .B \-\-service\-name NAME
-Ask for the login to this service in DIGEST\-MD5 (default smtp, imap, pop, or ldap).
+Ask for the login to this service in DIGEST\-MD5 and GSSAPI (default smtp, imap, pop, or ldap).
 .TP
 .B \-\-sasl\-authzid NAME
-Act as another user, which PLAIN can ask for.
+Act as another user, which PLAIN and GSSAPI can ask for.
 .SH MAILBOXES
 IMAP and POP3 read the mail that a server keeps for a user, on the ports 143 and 110.
 The schemes imaps and pop3s start with TLS, on the ports 993 and 995. The options about
@@ -1292,6 +1311,7 @@ which go out as they are. With
 .BR \-\-anyauth ,
 .BR \-\-digest ,
 .BR \-\-ntlm ,
+.BR \-\-negotiate ,
 or
 .BR \-\-oauth2\-bearer ,
 the login uses SASL, as MAIL says, and
@@ -1452,6 +1472,9 @@ IPv4 address can have fewer than four numbers, which can be octal or hexadecimal
 0x7f000001 are 127.0.0.1. The request, a proxy, and
 .B \-w
 get the usual form.
+.PP
+A name comes from /etc/hosts, or from the name servers in /etc/resolv.conf, by the rules of resolv.conf(5). Built as a static program for Linux, as with
+the musl targets, the command reads neither nsswitch.conf(5) nor gai.conf(5), so no other service gives it a name.
 .SH FILES OF THIS COMPUTER
 .TP
 .B file:///PATH, file://localhost/PATH, file://127.0.0.1/PATH, file:/PATH
@@ -1777,8 +1800,7 @@ URL and no redirect starts with a new connection, so it sends the request once
 over HTTP/1.1. An FTP session that ends without an answer to the first command of a transfer, or with the
 reply 421, gives way to a new one in the same way, where the original fails with status 56 or 28.
 .PP
-A login to a mail server cannot use GSSAPI, not even with a ticket for it. SCRAM is not there either, as
-in Debian's build of the original. The command refuses an address with a control
+A login to a mail server cannot use SCRAM, as in Debian's build of the original. The command refuses an address with a control
 character in it, and a line of the server that is longer than 64 KiB. It takes the
 words of a server in small letters too, and it waits two minutes for each reply.
 .PP

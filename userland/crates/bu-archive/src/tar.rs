@@ -38,12 +38,62 @@ fn value(b: &[u8]) -> Result<i64> {
         }
         return n.try_into().map_err(|_| bad("base-256 overflow"));
     }
-    let s = field(b).trim_ascii();
-    if s.is_empty() {
-        Ok(0)
+    let s = field(b).trim_ascii_start();
+    // What follows the blank that ends a number is not part of it.
+    let end = s.iter().position(u8::is_ascii_whitespace);
+    let s = &s[..end.unwrap_or(s.len())];
+    // No number of up to 20 octal digits is too large.
+    if s.len() <= 20 && s.iter().all(|b| matches!(b, b'0'..=b'7')) {
+        Ok(s.iter().fold(0, |n, b| n * 8 + i64::from(b - b'0')))
     } else {
         number(digits(s, 8)?)
     }
+}
+/// Put a value that can be read in the place of each number of a header that cannot, and
+/// name those in the original's words. Without a size, the header is of no use.
+fn mend(h: &mut Block, o: &Options, failure: &mut Option<io::Error>) -> bool {
+    let named = |at: usize| h[at] != 0 && &h[257..262] == b"ustar";
+    let (user, group) = (named(265), named(297));
+    let mut whole = true;
+    for (range, kind, told) in [
+        (100..108, "mode_t", true),
+        (136..148, "time_t", true),
+        // A name stands for the number.
+        (108..116, "uid_t", !user || o.numeric),
+        (116..124, "gid_t", !group || o.numeric),
+        (124..136, "off_t", true),
+    ] {
+        let dest = &mut h[range];
+        let fits = match kind {
+            "time_t" => value(dest).is_ok(),
+            "uid_t" | "gid_t" => unsigned(dest).and_then(number::<u32>).is_ok(),
+            _ => unsigned(dest).is_ok(),
+        };
+        if fits {
+            continue;
+        }
+        if told {
+            let text = b" where numeric ";
+            let shown = reporting::in_marks(&reporting::named(field(dest)));
+            let end = [text, kind.as_bytes(), b" value expected\n"].concat();
+            report(&[b"tar: Archive contains ", &shown, &end]);
+            failure.get_or_insert_with(|| bad(FAILED));
+        }
+        dest.fill(0);
+        match kind {
+            // One second before 1970, and the owner that stands for no owner.
+            "time_t" => dest.fill(255),
+            "uid_t" | "gid_t" => {
+                dest[0] = 128;
+                dest[4..].fill(255);
+            }
+            // The original gives every right to everyone. Only the owner gets any here.
+            "mode_t" => dest[..7].copy_from_slice(b"0000600"),
+            "off_t" => whole = false,
+            _ => {}
+        }
+    }
+    whole
 }
 pub(crate) fn unsigned(b: &[u8]) -> Result<u64> {
     value(b)?.try_into().map_err(|_| bad("negative tar field"))
@@ -54,12 +104,12 @@ pub(crate) fn block(r: &mut impl Read) -> Result<Block> {
     Ok(h)
 }
 pub(crate) fn checksum(h: &Block) -> u64 {
-    h[..148]
-        .iter()
-        .chain(&h[156..])
-        .map(|&b| u64::from(b))
-        .sum::<u64>()
-        + 8 * 32
+    // Each of the four parts of a word adds 128 bytes, which 16 bits hold.
+    const PARTS: u64 = 0x00ff_00ff_00ff_00ff;
+    let words = h.chunks_exact(8).map(|word| u64::from_ne_bytes(word.try_into().unwrap()));
+    let parts: u64 = words.map(|w| (w & PARTS) + (w >> 8 & PARTS)).sum();
+    let all: u64 = (0..4).map(|part| parts >> (16 * part) & 0xffff).sum();
+    all + 8 * 32 - h[148..156].iter().map(|&b| u64::from(b)).sum::<u64>()
 }
 // POSIX pax requires an unsigned sum. GNU tar's "Checksumming"
 // compatibility rule also reads historical signed-char checksums.
@@ -393,8 +443,15 @@ impl Pax {
         if let Some(group) = self.group {
             e.group = group
         }
-        e.uid = self.uid.unwrap_or(e.uid);
-        e.gid = self.gid.unwrap_or(e.gid);
+        // The number of a pax record counts for more than any name.
+        if let Some(uid) = self.uid {
+            e.uid = uid;
+            e.accounts[0].clear();
+        }
+        if let Some(gid) = self.gid {
+            e.gid = gid;
+            e.accounts[1].clear();
+        }
         e.precise_time = self.time.is_some();
         e.mtime = self.time.unwrap_or(e.mtime);
         e.stored = self.size.unwrap_or(e.stored);
@@ -475,6 +532,11 @@ pub(crate) fn entry(h: &Block) -> Result<Entry> {
         _ => FILE,
     };
     let size = unsigned(&h[124..136])?;
+    // An older header has no names, whatever bytes are there.
+    let account = |at: usize| match &h[257..262] {
+        b"ustar" => field(&h[at..at + 32]).to_vec(),
+        _ => Vec::new(),
+    };
     Ok(Entry {
         tar_format: match &h[257..263] {
             b"ustar " => "gnu",
@@ -482,11 +544,12 @@ pub(crate) fn entry(h: &Block) -> Result<Entry> {
             _ => "v7",
         },
         name,
+        accounts: [account(265), account(297)],
         mode: kind | (unsigned(&h[100..108])? as u32 & 0o7777),
         uid: number(unsigned(&h[108..116])?)?,
         gid: number(unsigned(&h[116..124])?)?,
-        user: field(&h[265..297]).to_vec(),
-        group: field(&h[297..329]).to_vec(),
+        user: account(265),
+        group: account(297),
         mtime: (value(&h[136..148])?, 0),
         hard: flag == b'1',
         link: field(&h[157..257]).to_vec(),
@@ -529,6 +592,7 @@ fn scan(
     let mut budget = EXT_LIMIT;
     loop {
         let start = r.pos;
+        o.volume.header.set(true);
         let mut h = match block(r) {
             Err(e)
                 if e.kind() == io::ErrorKind::UnexpectedEof
@@ -567,18 +631,19 @@ fn scan(
             }
             return Ok(None);
         }
-        if !valid(&h) {
+        if !valid(&h) || !mend(&mut h, o, failure) {
             o.block_number(r.pos / 512)?;
-            if r.pos == 512 {
-                let error =
-                    bad("This does not look like a tar archive\ntar: Skipping to next header");
-                // Reject an unrecognized archive before extraction.
-                if o.op != b't' {
-                    return Err(error);
-                }
-                failure.get_or_insert(error);
+            // An archive that is about to change must be one.
+            if r.pos == 512 && !matches!(o.op, b't' | b'x' | b'd') {
+                return Err(bad(
+                    "This does not look like a tar archive\ntar: Skipping to next header",
+                ));
             }
-            failure.get_or_insert_with(|| bad("Skipping to next header"));
+            if r.pos == 512 {
+                bu_sys::eprintln!("tar: This does not look like a tar archive");
+            }
+            bu_sys::eprintln!("tar: Skipping to next header");
+            failure.get_or_insert_with(|| bad(FAILED));
             // The size and per-member extensions belong to a lost header.
             // Scan aligned blocks without trusting that size or seeking.
             extensions.clear();
@@ -589,7 +654,7 @@ fn scan(
                 h = match block(r) {
                     Err(e) if e.kind() == io::ErrorKind::UnexpectedEof && r.pos == start => {
                         o.marker(start / 512, "End of File")?;
-                        return Err(e);
+                        return Ok(None);
                     }
                     result => result?,
                 };
@@ -603,11 +668,12 @@ fn scan(
                         return Ok(None);
                     }
                 }
-                if valid(&h) {
+                if valid(&h) && mend(&mut h, o, failure) {
                     break;
                 }
             }
         }
+        o.volume.header.set(false);
         let size = unsigned(&h[124..136])?;
         // Solaris writes X for the pax type x.
         let flag = if h[156] == b'X' { b'x' } else { h[156] };
@@ -627,6 +693,11 @@ fn scan(
             }
             match flag {
                 b'g' => {
+                    // This header takes the place of the last one, all of it.
+                    *global = Pax::default();
+                    if !rules.global.is_empty() {
+                        global.parse(&rules.global, None, None)?;
+                    }
                     // Only per-member headers supply xattrs (x-global) and labels.
                     if let Err(error) = global.parse(&payload, Some(rules), None) {
                         if !told(&error) {
@@ -634,6 +705,8 @@ fn scan(
                         }
                         failure.get_or_insert(error);
                     }
+                    // The original reads the records of such a header from the last one.
+                    global.faults.reverse();
                     if global.dumpdir.is_some() {
                         return Err(bad("global dumpdir is unsafe"));
                     }
@@ -768,7 +841,11 @@ pub(super) fn test_label(o: &Options, r: &mut impl Read) -> Result<ExitCode> {
             out.write_all(b"\n")?;
         }
     }
-    if o.files.is_empty() || o.files.iter().any(|p| Some(p.name()) == label.as_deref()) {
+    let asked = |p: &selection::Operand| match &label {
+        Some(label) => p.wild() == Some(true) && p.selects(label) || p.name() == label,
+        None => false,
+    };
+    if o.files.is_empty() || o.files.iter().any(asked) {
         return Ok(ExitCode::SUCCESS);
     }
     if o.verbose {
@@ -776,7 +853,7 @@ pub(super) fn test_label(o: &Options, r: &mut impl Read) -> Result<ExitCode> {
     }
     if o.files
         .iter()
-        .any(|p| p.name().iter().any(|c| b"*?[".contains(c)))
+        .any(|p| p.wild().is_none() && p.name().iter().any(|c| b"*?[".contains(c)))
     {
         bu_sys::eprintln!("tar: Pattern matching characters used in file names");
         bu_sys::eprintln!("tar: Use --wildcards to enable pattern matching, or --no-wildcards to suppress this warning");

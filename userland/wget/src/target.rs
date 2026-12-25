@@ -126,6 +126,10 @@ fn identity(file: &File) -> Result<(u64, u64)> {
     let meta = file.metadata()?;
     Ok((meta.dev(), meta.ino()))
 }
+/// A link that nobody asked to replace.
+fn barred() -> io::Error {
+    io::Error::other("A symbolic link has this name, and only --unlink replaces it")
+}
 fn numbered(name: &OsStr, index: u64) -> OsString {
     let mut name = name.to_owned();
     if index > 0 {
@@ -298,6 +302,9 @@ pub(super) struct Target {
     /// The file belongs to this program, so another run replaces it.
     fixed: bool,
     pub file: Option<File>,
+    /// What a link in the place of the file leads to, or a file with other names too.
+    /// It can be current, and nothing is written there.
+    foreign: Option<File>,
     /// How much of the file is there already.
     pub offset: u64,
     /// Where the output begins in the file, for --start-pos.
@@ -310,13 +317,13 @@ pub(super) struct Target {
     pub written: bool,
     /// The output is standard output, a pipe, or a character device. It takes
     /// nothing back, so another try sends it only the rest.
-    onward: bool,
+    pub onward: bool,
     /// Standard output without a buffer, as a stream can be a slow one that is
     /// read while it comes.
     stdout: Option<File>,
     taken: Taken,
     /// The ETag and Last-Modified fields, or what FTP has in their place, and the
-    /// size of the file that `taken` is a part of.
+    /// size of the file that the output has a part of.
     version: [Option<Vec<u8>>; 3],
     /// Where the file starts in the output of -O.
     start: u64,
@@ -462,8 +469,16 @@ impl Target {
             match entry(&self.parent, &self.name).open_write_nofollow() {
                 Ok(file) => {
                     let meta = file.metadata()?;
-                    if !meta.is_file() || meta.nlink() != 1 && !opt.unlink {
-                        return Err(io::Error::other("unsafe output file"));
+                    if !meta.is_file() {
+                        return Err(io::Error::other("Not a regular file"));
+                    }
+                    if meta.nlink() != 1 && !opt.unlink {
+                        // Its links count too, so it has to be open to read.
+                        let own = entry(&self.parent, &self.name).open_read_nofollow();
+                        self.compare(opt, own.ok())?;
+                        return Err(io::Error::other(
+                            "The file has other names too, and only --unlink replaces it",
+                        ));
                     }
                     if !shares || !job.kept.holds(&file, self.nested)? {
                         self.file = Some(file);
@@ -482,10 +497,29 @@ impl Target {
                     self.dirs.push(name);
                     self.nested = true;
                 }
+                Err(_) if self.linked() => {
+                    if folder(&self.parent, &self.name) {
+                        return Err(io::Error::from_raw_os_error(EISDIR));
+                    }
+                    let own = entry(&self.parent, &self.name).open_read(true, false);
+                    self.compare(opt, own.ok())?;
+                    if !url.scheme.is_ftp() {
+                        return Err(barred());
+                    }
+                    // A file of an FTP server takes the place of the link.
+                    self.offset = self.lead;
+                    return Ok(());
+                }
                 Err(e) => return Err(e),
             }
         }
-        if let Some(file) = &self.file {
+        self.compare(opt, None)
+    }
+    /// Learn what -N and -c want to know about the file that is here. `foreign` is one
+    /// that must not change.
+    fn compare(&mut self, opt: &Options, foreign: Option<File>) -> Result<()> {
+        self.foreign = foreign.filter(|file| file.metadata().is_ok_and(|about| about.is_file()));
+        if let Some(file) = self.file.as_ref().or(self.foreign.as_ref()) {
             if opt.resume {
                 self.offset = file.metadata()?.len()
             }
@@ -495,6 +529,7 @@ impl Target {
                 // page again, as the time of a wrong one could hide a change.
                 let original = self.original(opt);
                 self.modified = match self.originals(opt).len() {
+                    _ if web::converted(opt, self) => None,
                     0 | 1 => Some(original.as_ref().unwrap_or(file).metadata()?.modified()?),
                     _ => None,
                 }
@@ -543,6 +578,7 @@ impl Target {
         }
         self.name = name;
         self.file = None;
+        self.foreign = None;
         self.modified = None;
         self.offset = self.lead;
         if self.ready {
@@ -554,6 +590,10 @@ impl Target {
         let about = entry(&self.parent, &self.name).status();
         self.ready && about.is_ok_and(|about| about.is_symlink())
     }
+    /// Whether there is a file here that -N can compare with.
+    pub fn compares(&self) -> bool {
+        self.file.is_some() || self.foreign.is_some()
+    }
     /// Whether there is a file of this name. A directory is none.
     pub fn exists(&self) -> bool {
         self.ready
@@ -564,6 +604,12 @@ impl Target {
     pub fn read(&self) -> Result<File> {
         if !self.ready {
             return Err(io::ErrorKind::NotFound.into());
+        }
+        if let Some(file) = &self.foreign {
+            // An earlier reader left it at another place.
+            let mut file = file.try_clone()?;
+            file.rewind()?;
+            return Ok(file);
         }
         let file = entry(&self.parent, &self.whole()).open_read_nofollow()?;
         if let Some(saved) = &self.file {
@@ -622,7 +668,8 @@ impl Target {
     /// The size to compare with the server's.
     pub fn size(&self, opt: &Options) -> Option<u64> {
         let original = self.original(opt);
-        let file = original.as_ref().or(self.file.as_ref())?;
+        let own = self.file.as_ref().or(self.foreign.as_ref());
+        let file = original.as_ref().or(own)?;
         Some(file.metadata().ok()?.len())
     }
     /// Whether another try can ask for the rest. What was a list or compressed
@@ -653,17 +700,20 @@ impl Target {
         };
         Ok(())
     }
-    /// Check that a reply is about the file that the output has a part of.
-    pub fn same(&mut self, size: Option<u64>, marks: [Option<&[u8]>; 2]) -> Result<()> {
-        if !self.onward {
-            return Ok(());
-        }
-        if size.is_some_and(|n| n < self.lead + self.taken.size) && self.taken.size > 0 {
+    /// Check that a reply is about the file that the output has a part of. `part`
+    /// says that it goes on with that. One that does not starts a file over.
+    pub fn same(&mut self, size: Option<u64>, marks: [Option<&[u8]>; 2], part: bool) -> Result<()> {
+        // What an earlier run left here has no version.
+        let began = match self.onward {
+            true => self.taken.size > 0,
+            false => part && self.written,
+        };
+        if self.onward && began && size.is_some_and(|n| n < self.lead + self.taken.size) {
             return Err(changed());
         }
         let size = size.map(|n| n.to_string().into_bytes());
         let version = [marks[0].map(Vec::from), marks[1].map(Vec::from), size];
-        if self.taken.size == 0 {
+        if !began {
             self.version = version;
             return Ok(());
         }
@@ -716,7 +766,8 @@ impl Target {
     /// --unlink and --backups, unless the reply goes on with that one.
     fn make(&mut self, job: &mut Job<'_>, url: &Url, append: bool) -> Result<()> {
         let opt = job.opt;
-        let stays = append && opt.resume || self.written || opt.backups == 0 && !opt.unlink;
+        let unlink = opt.unlink || url.scheme.is_ftp() && self.linked();
+        let stays = append && opt.resume || self.written || opt.backups == 0 && !unlink;
         if self.ready && self.file.is_some() && stays {
             return Ok(());
         }
@@ -725,8 +776,9 @@ impl Target {
             self.locate(job, url)?;
         }
         if !stays && self.suffix.is_empty() {
-            let old = self.file.take().is_some() || opt.replaces() && self.linked();
-            if opt.unlink && opt.backups == 0 && old {
+            let replaces = opt.replaces() || self.fixed;
+            let old = self.file.take().is_some() || replaces && self.linked();
+            if unlink && opt.backups == 0 && old {
                 entry(&self.parent, &self.name).remove(false)?;
             }
         }
@@ -764,6 +816,117 @@ impl Target {
         }
         Ok(())
     }
+    /// Make a symbolic link of this name, for --no-retr-symlinks. Nothing that this
+    /// program writes goes through one.
+    pub fn link(&mut self, job: &mut Job<'_>, url: &Url, to: &[u8]) -> Result<()> {
+        let opt = job.opt;
+        let quoted = |name: &OsStr| bu_quote::locale(name).to_string();
+        if opt.checks() || opt.delete || to.is_empty() {
+            let name = quoted(self.shown(opt).as_ref());
+            opt.say(format_args!("Skipping symlink {name}.\n"));
+            return Ok(());
+        }
+        if opt.no_clobber && self.exists() {
+            let name = quoted(self.shown(opt).as_ref());
+            opt.say(format_args!("File {name} already there; not retrieving.\n"));
+            return Ok(());
+        }
+        self.file = None;
+        self.foreign = None;
+        self.enter(job, url)?;
+        let to = OsStr::from_bytes(to);
+        let old = entry(&self.parent, &self.name).status();
+        let old = old.ok().map(|about| about.is_symlink());
+        let same = old == Some(true) && {
+            let own = entry(&self.parent, &self.name).read_link(to.len() + 1)?;
+            own == to.as_bytes()
+        };
+        let rotates = old.is_some() && !same && opt.backups > 0;
+        if old.is_some() && !same && !rotates && !opt.replaces() {
+            self.name = self.free(&self.name)?;
+        }
+        if !same && self.taken_by_run(opt, &self.name) {
+            let name = opt.placed(&self.dirs, &self.name);
+            opt.note(format_args!(
+                "{name}: no link takes the place of a file that this run writes\n\n"
+            ));
+            return Err(told(3));
+        }
+        let name = quoted(opt.placed(&self.dirs, &self.name).as_ref());
+        let what = if same {
+            "Already have correct"
+        } else {
+            "Creating"
+        };
+        opt.say(format_args!("{what} symlink {name} -> {}\n", quoted(to)));
+        if same {
+            opt.say(format_args!("\n"));
+            return Ok(());
+        }
+        let place = entry(&self.parent, &self.name);
+        let made = if rotates {
+            let moved = self.rotate(job, &self.name, opt.backups.into());
+            moved.and_then(|()| place.symlink(to))
+        } else if old.is_some() && opt.replaces() {
+            // The old file stays until there is a link to take its place.
+            let free = self.free(&self.name)?;
+            let next = entry(&self.parent, &free);
+            next.symlink(to).and_then(|()| {
+                let moved = next.rename(&place);
+                moved.inspect_err(|_| drop(next.remove(false)))
+            })
+        } else {
+            place.symlink(to)
+        };
+        made.map_err(|error| {
+            opt.note(format_args!("symlink: {}\n\n", bu_inet::reason(&error)));
+            told(3)
+        })?;
+        opt.say(format_args!("\n"));
+        job.saved.replaced(opt, &self.dirs, &self.name);
+        Ok(())
+    }
+    /// Whether this run itself writes to a file of this name: the output of -O, a log,
+    /// cookies, or an archive. Some of them come only at the end, and a link that a
+    /// server has made by then would say where they go.
+    fn taken_by_run(&self, opt: &Options, name: &OsStr) -> bool {
+        let about = |path: &Path| {
+            let about = std::fs::metadata(path).ok()?;
+            Some((about.dev(), about.ino()))
+        };
+        let folder = |path: &Path| match path.parent() {
+            Some(parent) if !parent.as_os_str().is_empty() => about(parent),
+            _ => about(Path::new(".")),
+        };
+        let place = opt.path(&self.dirs, name);
+        let place = Path::new(OsStr::from_bytes(&place));
+        let (here, inside) = (about(place), folder(place));
+        let beside = |own: &Path| inside.is_some() && folder(own) == inside;
+        let hosts = match &opt.hsts_file {
+            _ if opt.no_hsts => None,
+            Some(name) => Some(name.into()),
+            None => options::home(".wget-hsts"),
+        };
+        let own = [
+            opt.output.as_deref(),
+            opt.log_name.as_ref().map(|(name, _)| &**name),
+            opt.chosen(),
+            opt.rejected_log.as_deref(),
+            opt.save_cookies.as_deref(),
+            hosts.as_ref().map(|path| path.as_os_str()),
+        ];
+        let mut own = own.into_iter().flatten().filter(|own| *own != "-");
+        let is = |own: &OsStr| {
+            let own = Path::new(own);
+            here.is_some() && about(own) == here || own.file_name() == Some(name) && beside(own)
+        };
+        // What starts with the name of an archive can be one of its later files.
+        let archive = opt.warc.file.as_ref().map(Path::new).is_some_and(|own| {
+            let start = own.file_name().map(OsStr::as_bytes);
+            start.is_some_and(|start| name.as_bytes().starts_with(start)) && beside(own)
+        });
+        archive || own.any(is)
+    }
     /// Move the file with this name, and those with a number after it, one
     /// number up. When a directory would have to move or to make room, nothing
     /// does.
@@ -775,6 +938,12 @@ impl Target {
         let folder = |index| folder(&self.parent, &numbered(name, index));
         if (0..count).any(|index| there(index) && (folder(index) || folder(index + 1))) {
             return Err(io::Error::from_raw_os_error(EISDIR));
+        }
+        let next = |index| self.taken_by_run(job.opt, &numbered(name, index + 1));
+        if (0..count).any(|index| there(index) && next(index)) {
+            return Err(io::Error::other(
+                "This run writes to a file with the name of a backup",
+            ));
         }
         for index in (0..count).rev() {
             let (old, new) = (numbered(name, index), numbered(name, index + 1));

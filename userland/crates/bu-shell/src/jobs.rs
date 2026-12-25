@@ -114,6 +114,16 @@ fn signal_text(status: ExitStatus) -> String {
         Some(Signal::TERM) => "Terminated",
         Some(Signal::USR1) => "User defined signal 1",
         Some(Signal::USR2) => "User defined signal 2",
+        #[cfg(not(target_os = "macos"))]
+        Some(Signal::STKFLT) => "Stack fault",
+        Some(Signal::XCPU) => "CPU time limit exceeded",
+        Some(Signal::XFSZ) => "File size limit exceeded",
+        Some(Signal::VTALRM) => "Virtual timer expired",
+        Some(Signal::PROF) => "Profiling timer expired",
+        Some(Signal::IO) => "I/O possible",
+        #[cfg(not(target_os = "macos"))]
+        Some(Signal::PWR) => "Power failure",
+        Some(Signal::SYS) => "Bad system call",
         Some(signal) => signal.name(),
         None => "Unknown signal",
     };
@@ -160,6 +170,8 @@ pub struct Job {
     told: bool,
     /// A process substitution, which is a job only to `wait`.
     hidden: bool,
+    /// The rest of a pipeline that the shell left, which `wait` leaves alone.
+    left: bool,
     /// Whether `disown -h` keeps the end of the session from it.
     kept: bool,
 }
@@ -566,6 +578,7 @@ impl Shell {
             self.traps.enter(Session {
                 interactive: true,
                 control: true,
+                own: self.bash,
             });
         }
         self.control = true;
@@ -580,6 +593,7 @@ impl Shell {
             self.traps.enter(Session {
                 interactive,
                 control: false,
+                own: self.bash && self.subshells == 0,
             });
         }
     }
@@ -682,6 +696,7 @@ impl Shell {
             changed: false,
             told: false,
             hidden: false,
+            left: false,
             kept: false,
         }
     }
@@ -762,12 +777,21 @@ impl Shell {
         }
     }
 
-    /// Wait for a process of the shell that is not a job.
-    pub fn wait_child(&mut self, pid: i32) -> Flow<i32> {
+    /// Wait for the process of a command substitution. `whole` says that its
+    /// last program took the place of that process.
+    pub fn wait_child(&mut self, pid: i32, whole: bool) -> Flow<i32> {
         loop {
             match self.await_child(&[pid], false, Traps::ending) {
                 Some((_, state)) => {
                     self.report_death(state);
+                    // Ctrl-C ends what waits for the output, too.
+                    if self.bash && whole && state.is_interrupted() {
+                        // This fails only if the process is gone.
+                        let _ = send(std::process::id() as i32, SIGINT);
+                        if !self.traps.traps_interrupt() {
+                            self.run_traps()?;
+                        }
+                    }
                     return Ok(state.status());
                 }
                 None => self.run_traps()?,
@@ -1062,7 +1086,7 @@ impl Shell {
 
     /// Let the rest of a pipeline run on without the shell, which left it.
     pub fn leave(&mut self, mut job: Job) {
-        job.hidden = true;
+        (job.hidden, job.left) = (true, true);
         self.jobs.add(job);
     }
 
@@ -1523,6 +1547,10 @@ fn controlled(shell: &mut Shell, args: &[Bytes], synopsis: &str) -> Result<Vec<B
     }
     shell.poll_jobs();
     if ids.is_empty() {
+        if shell.bash && (shell.jobs.inherited || shell.jobs.find(b"%+").is_err()) {
+            shell.error_about(&[&args[0], &b": current"[..]].concat(), "no such job");
+            return Err(1);
+        }
         return Ok(vec![b"%+".to_vec()]);
     }
     Ok(ids.to_vec())
@@ -1863,7 +1891,10 @@ fn wait_for(shell: &mut Shell, ids: &[Bytes], ends: bool, last: &mut Option<i32>
         // The last job stays for a later `wait` of bash if it ended before its
         // turn came.
         let mut kept = None;
-        let own = |job: &&Job| !job.hidden || last.is_some_and(|last| job.is(last));
+        // Bash waits for every process substitution that it still knows.
+        let own = |job: &&Job| {
+            !job.hidden || shell.bash && !job.left || last.is_some_and(|last| job.is(last))
+        };
         let numbers: Vec<_> = shell
             .jobs
             .list

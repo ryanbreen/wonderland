@@ -11,7 +11,7 @@ use super::{
     Result,
 };
 use bu_http::url::{decode, Url};
-use std::os::unix::ffi::OsStrExt;
+use std::{os::unix::ffi::OsStrExt, time::Instant};
 
 /// What the server can do (`Talk::flags`).
 const SIZE: u32 = 1;
@@ -211,6 +211,9 @@ impl sasl::Channel for Exchange<'_, '_, '_> {
     fn answer(&mut self, text: &[u8]) -> Result<Turn> {
         self.talk.say(text)?;
         self.turn()
+    }
+    fn limit(&self) -> Option<Instant> {
+        self.talk.limit()
     }
 }
 
