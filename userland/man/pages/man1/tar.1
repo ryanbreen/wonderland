@@ -293,7 +293,8 @@ The command receives TAR_ARCHIVE, TAR_VOLUME, TAR_FORMAT, TAR_SUBCOMMAND,
 TAR_BLOCKING_FACTOR, TAR_VERSION, and TAR_FD. Write a new path followed
 by a newline to descriptor TAR_FD, or leave it empty to reuse the path.
 A failed command stops the operation. When reading, so does one that gives a wrong volume twice, or the
-volume that was just read, where GNU tar goes on forever. A file that changed since then is another volume.
+volume that was just read, where GNU tar goes on forever. A file that changed since then is another volume, but
+tar also stops behind a volume with the same data as an earlier one.
 .PP
 For example, to split a file over two volumes and restore it, use
 .nf

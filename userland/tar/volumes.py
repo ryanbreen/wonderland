@@ -93,6 +93,27 @@ class Volumes(unittest.TestCase):
         script = "tail -c +%d whole >a" % ((self.root / "a").stat().st_size + 1)
         self.assertEqual(self.tar("-tM", "-fa", "-F", script).stdout, b"member\n")
 
+    def test_script_that_copies_the_same_volumes(self):
+        # Each copy is a new file, or one that changed. GNU tar 1.35 reads them for ever.
+        for name in "ab":
+            self.tar("-cf", "whole", "--format=gnu", "--owner=0", "--transform=s/m/%s/" % name, "member")
+            whole = (self.root / "whole").read_bytes()
+            (self.root / name).write_bytes(whole[:512 + -(-len(self.data) // 512) * 512])
+        p = self.tar("-tM", "-fa", "-F", "cp a c; cp b a; cp c b", status=2)
+        self.assertEqual(p.stdout, b"aember\nbember\naember\n")
+
+    def test_archive_in_a_pipe_that_stays_open(self):
+        (self.root / "empty").write_bytes(b"")
+        self.tar("-cM", "-b1", "-L100", "-fa", "empty")
+        for name in ("-f-", "-f/dev/fd/0"):
+            r, w = os.pipe()
+            os.write(w, (self.root / "a").read_bytes())
+            with self.subTest(name=name):
+                p = subprocess.run([TAR, "-tM", "-b1", name], stdin=r, capture_output=True, timeout=5)
+                self.assertEqual(p.stdout, b"empty\n", p.stderr)
+            os.close(r)
+            os.close(w)
+
     def test_volumes_with_one_name_and_one_first_block(self):
         # The names have one length, so the headers of the long names are the same.
         names = [c * 150 for c in "xy"]
