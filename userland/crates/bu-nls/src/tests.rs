@@ -1,5 +1,5 @@
 use crate::find::is_language;
-use crate::{current_in, order, Letters, Numbers, Order, Reader, Times};
+use crate::{current_in, is_yes_in, order, Letters, Numbers, Order, Reader, Times};
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::{env, fs, process};
@@ -255,4 +255,23 @@ fn the_first_variable_with_a_value_counts() {
         time(&[("LC_ALL", "c"), ("LC_TIME", "b")]),
         ("c".into(), false)
     );
+}
+
+/// A yes is what the expression of LC_MESSAGES has, and always a y.
+#[test]
+fn an_answer_is_a_yes_by_the_locale() {
+    let scratch = Scratch::new("answers");
+    fs::create_dir_all(scratch.0.join("xx_YY/LC_MESSAGES")).unwrap();
+    let is_yes = |expression: &[u8], answer: &str| {
+        let data = compiled(0x2003_1110, &[expression, b"\0", b"\0", b"\0", b"UTF-8\0"]);
+        scratch.file("LC_MESSAGES/SYS_LC_MESSAGES", &data);
+        is_yes_in(&scratch.variables(&["LC_MESSAGES"]), answer.as_bytes())
+    };
+    let answers = ["y\n", "Yes", "1", "+", "д", "n", "0", "]", "\n", ""];
+    let yes = |expression: &str| answers.map(|answer| is_yes(expression.as_bytes(), answer));
+    let (t, f) = (true, false);
+    assert_eq!(yes("^[+1yY]\0"), [t, t, t, t, f, f, f, f, f, f]);
+    assert_eq!(yes("^[+1дДyY]\0"), [t, t, t, t, t, f, f, f, f, f]);
+    assert_eq!(yes("yes|1\0"), [t, t, f, f, f, f, f, f, f, f]);
+    assert!(!is_yes_in(&|_| None, b"1"));
 }

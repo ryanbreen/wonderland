@@ -4,7 +4,7 @@
 
 Draw a directory hierarchy with entry counts.
 
-Compared with **tree 2.2.1**, the version in Debian 13, in all of its [58 test cases](../../userland/tree/suite).
+Compared with **tree 2.2.1**, the version in Debian 13, in 58 of its [59 test cases](../../userland/tree/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -102,7 +102,7 @@ HTML has a style sheet of its own, with the usual class names. Its links encode 
 ## Order
 
 - **`-v`**, **`-t`**, **`-c`**, **`-U`**, **`--sort WORD`**\
-  Sort by version, by modification, by status change, or not at all. WORD is name, version, size, mtime, ctime, or none. Names sort by their bytes, sizes with the largest first, and times with the oldest first.
+  Sort by version, by modification, by status change, or not at all. WORD is name, version, size, mtime, ctime, or none. Names sort as in [ls(1)](ls.md), in the order of the locale, sizes with the largest first, and times with the oldest first.
 
 - **`-r`**, **`--dirsfirst`**, **`--filesfirst`**\
   Reverse the order, and put directories or files ahead either way.

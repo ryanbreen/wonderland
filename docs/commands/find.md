@@ -73,7 +73,7 @@ Start with the given paths or . and visit their descendants. Adjacent tests mean
   Write names with newline or NUL, format fields such as %p and %s, or give a long listing. %Z reports missing label data. After an action that removes the file, `-ls` and each field that needs more than its path and kind, such as %s, give an error and no part of the record, as in the original, unless an earlier test such as `-size` has read the details of the file or it is a starting point. So write those before `-delete`. %l of a link that is gone is always an error.
 
 - **`-exec`**, **`-execdir`**, **`-ok`**, **`-okdir`**\
-  Substitute {} in a command ending with a quoted semicolon. End `-exec` with {} + to batch names. The dir forms run locally and the ok forms ask first. A batch of `-execdir` runs before the search goes to another level or starting point. The dir forms refuse a PATH that is empty or has an entry that is not absolute.
+  Substitute {} in a command ending with a quoted semicolon. End `-exec` with {} + to batch names. The dir forms run locally and the ok forms ask first, where [rm(1)](rm.md) says which answers are a yes. A batch of `-execdir` runs before the search goes to another level or starting point. The dir forms refuse a PATH that is empty or has an entry that is not absolute.
 
 - **`-prune`**, **`-depth`**, **`-delete`**, **`-quit`**\
   Skip a subtree, process children first, remove matches, or stop the walk. Deletion implies depth order, so pruning cannot protect the children.

@@ -78,7 +78,8 @@ pub enum Order {
 /// Whether this system has no compiled weights of its own. Linux has them for
 /// each locale that is installed, and the order of any other one is that of C.
 const NO_WEIGHTS: bool = !cfg!(target_os = "linux");
-/// Whether this system has no files for its locales at all.
+/// Whether a locale can lack files here: Breenix takes the classes and the order of
+/// characters in each language from its programs.
 const NO_FILES: bool = cfg!(target_os = "breenix");
 
 struct System<'a> {
@@ -213,6 +214,37 @@ pub fn places(get: &Variables, reader: Reader) -> Option<Arc<Places>> {
         Values::Compiled(file) => Places::new(file.words(PLACES.start).collect()).map(Arc::new),
         _ => None,
     }
+}
+
+/// Whether an answer to a question starts with a yes. POSIX has LC_MESSAGES say what a
+/// yes is, in an expression such as `^[+1yY]`. Of any other form, only a y counts.
+pub fn is_yes(answer: &[u8]) -> bool {
+    is_yes_in(&|key| env::var_os(key), answer)
+}
+
+fn is_yes_in(get: &Variables, answer: &[u8]) -> bool {
+    let first = |text: &[u8]| {
+        let valid = text.utf8_chunks().next().map_or("", |chunk| chunk.valid());
+        valid.chars().next()
+    };
+    let Some(answer) = first(answer) else {
+        return false;
+    };
+    if matches!(answer, 'y' | 'Y') {
+        return true;
+    }
+    let Some(Values::Compiled(file)) = values(get, "LC_MESSAGES", Reader::Program) else {
+        return false;
+    };
+    let letters = str::from_utf8(file.string(0)).ok();
+    let letters = letters.and_then(|yes| yes.strip_prefix("^[")?.strip_suffix(']'));
+    letters.is_some_and(|letters| letters.contains(answer))
+}
+
+/// Whether this system has the classes or the order of characters of a locale in its
+/// programs, and not in a compiled file of the locale.
+pub fn is_built_in(name: &OsStr, category: Category) -> bool {
+    NO_FILES && matches!(category.name, "LC_CTYPE" | "LC_COLLATE") && find::is_language(name)
 }
 
 /// `places` for the environment of this program, which reads them only once.

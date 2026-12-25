@@ -64,7 +64,7 @@ Copy one file to a new name or collect sources in a directory. A directory sourc
   With `-r`, when a directory goes where a symbolic link to a directory is, follow that link and copy into the directory. Without it, cp does not replace the link and fails. The version of the original that Debian 13 has does this only with `--copy-contents`, and fails otherwise. A link that the same command made is not followed.
 
 - **`-i`**, **`-n`**, **`-f`**\
-  Prompt before overwriting, leave existing files alone or force replacement.
+  Prompt before overwriting, leave existing files alone or force replacement. [rm(1)](rm.md) says which answers are a yes.
 
 - **`-u`**, **`--update[=WHEN]`**\
   Replace only older files by default. Choose all, none or none-fail to replace unconditionally, skip or fail on a skip.

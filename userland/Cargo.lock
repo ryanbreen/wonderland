@@ -2839,6 +2839,7 @@ dependencies = [
  "bu-choice",
  "bu-copy",
  "bu-diag",
+ "bu-nls",
  "bu-opt",
  "bu-quote",
  "bu-sys",
@@ -4461,6 +4462,7 @@ version = "0.1.5"
 dependencies = [
  "bu-copy",
  "bu-diag",
+ "bu-nls",
  "bu-opt",
  "bu-quote",
  "bu-sys",
@@ -4490,6 +4492,7 @@ dependencies = [
 name = "locale"
 version = "0.1.1"
 dependencies = [
+ "bu-collate",
  "bu-diag",
  "bu-flate",
  "bu-locale",
@@ -5951,6 +5954,7 @@ version = "0.1.5"
 dependencies = [
  "bu-choice",
  "bu-diag",
+ "bu-nls",
  "bu-opt",
  "bu-quote",
  "bu-sys",
@@ -6947,6 +6951,7 @@ dependencies = [
 name = "tree"
 version = "0.1.5"
 dependencies = [
+ "bu-collate",
  "bu-diag",
  "bu-io",
  "bu-opt",

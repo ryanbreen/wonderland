@@ -34,7 +34,7 @@ With several sources DEST must be a directory. Across filesystems the move copie
   Give SOURCE and DEST each other's names in one step, whatever kinds of file they are. Both must exist, on one file system that can do this. Use `-T` when DEST is a directory that is to change places itself.
 
 - **`-i`**, **`-n`**, **`-f`**\
-  Prompt before overwriting, leave existing files alone or force replacement.
+  Prompt before overwriting, leave existing files alone or force replacement. [rm(1)](rm.md) says which answers are a yes.
 
 - **`-u`**, **`--update[=WHEN]`**\
   Replace only older files by default. Choose all, none or none-fail to replace unconditionally, skip or fail on a skip.

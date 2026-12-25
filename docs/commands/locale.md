@@ -34,7 +34,7 @@ Without operands, print the language variables and the locale of each category. 
 
 A NAME such as `LC_TIME` stands for all keywords of a category, and one such as day for a single keyword. The values appear in the order of the operands. The command stops at the first name that it does not know.
 
-The values come from the compiled files of the locale, which [localedef(1)](localedef.md) writes and Debian installs. If a locale is missing, a warning names the variable that asks for it, and the values are those of the C locale. The locales C, POSIX, and C.UTF-8 are built in.
+The values come from the compiled files of the locale, which [localedef(1)](localedef.md) writes and Debian installs. If a locale is missing, a warning names the variable that asks for it, and the values are those of the C locale. The locales C, POSIX, and C.UTF-8 are built in. On Breenix, a locale with UTF-8 needs no file for `LC_CTYPE` or `LC_COLLATE`, because the commands know the classes and the order of characters themselves.
 
 ## Options
 
@@ -69,7 +69,7 @@ The values come from the compiled files of the locale, which [localedef(1)](loca
 
 ## Other commands
 
-date, ls, sort, printf, and the other commands that write dates or numbers read the same files, and only for the categories that they need. On macOS and FreeBSD they also read the files `LC_TIME` and `LC_NUMERIC` in `/usr/share/locale/NAME`, which the system has as text. As in the original, one category without a file gives the program the C locale in all of them, but for the shells, which [bash(1)](bash.md) describes. The locales C, POSIX, and C.UTF-8 need no file, and a system without any, such as Breenix, has only those until [localedef(1)](localedef.md) writes one.
+date, ls, sort, printf, and the other commands that write dates or numbers read the same files, and only for the categories that they need. On macOS and FreeBSD they also read the files `LC_TIME` and `LC_NUMERIC` in `/usr/share/locale/NAME`, which the system has as text. As in the original, one category without a file gives the program the C locale in all of them, but for the shells, which [bash(1)](bash.md) describes. The locales C, POSIX, and C.UTF-8 need no file, and a system without any has only those until [localedef(1)](localedef.md) writes one. Breenix comes with `en_US.UTF-8`.
 
 ## Files
 

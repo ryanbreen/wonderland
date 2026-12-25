@@ -142,7 +142,7 @@ impl Exec {
             err.flush()?;
             let mut reply = Vec::new();
             io::stdin().lock().read_until(b'\n', &mut reply)?;
-            if !matches!(reply.first(), Some(b'y' | b'Y')) {
+            if !bu_nls::is_yes(&reply) {
                 return Ok(false);
             }
         }

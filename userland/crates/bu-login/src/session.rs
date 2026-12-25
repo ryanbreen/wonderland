@@ -377,6 +377,33 @@ pub fn login_environment(account: &Account, term: Option<&str>) -> Vec<String> {
     environment
 }
 
+/// The variables that a file such as /etc/default/locale sets, a line for each. A value
+/// can be in quotes, and `export` before the name counts for nothing.
+fn variables(text: &str) -> impl Iterator<Item = (&str, &str)> {
+    text.lines().filter_map(|line| {
+        let line = line.split('#').next()?.trim();
+        let (name, value) = line.strip_prefix("export ").unwrap_or(line).split_once('=')?;
+        let is_name = !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+        let bare = |quote| value.strip_prefix(quote)?.strip_suffix(quote);
+        is_name.then(|| (name, bare('"').or_else(|| bare('\'')).unwrap_or(value)))
+    })
+}
+
+/// The variables that the system gives each session, whatever the caller or the client has:
+/// those of /etc/default/locale, as Debian's login, su, and sshd set them. On Breenix also
+/// the time zone of its desktop, where no /etc/localtime says it to every program.
+pub fn system_variables() -> Vec<(String, String)> {
+    let text = fs::read_to_string("/etc/default/locale").unwrap_or_default();
+    let mut found: Vec<_> =
+        variables(&text).map(|(name, value)| (name.to_owned(), value.to_owned())).collect();
+    if cfg!(target_os = "breenix") && !Path::new("/etc/localtime").exists() {
+        let zone = fs::read_to_string("/etc/desktop-zone").unwrap_or_default();
+        let zone = Some(zone.trim()).filter(|zone| !matches!(*zone, "" | "UTC"));
+        found.extend(zone.map(|zone| ("TZ".into(), zone.into())));
+    }
+    found
+}
+
 /// Enter the home. When it is unavailable, login and sulogin go to `/`, and the
 /// other programs stay where they are, each with the message of its original.
 pub fn enter_home(program: &str, account: &Account, home: &OsStr) -> Result<()> {
@@ -407,6 +434,15 @@ mod tests {
         assert_eq!((defs.umask, defs.root_login, defs.fail_delay), (Some(0o027), Some(true), 3));
         let defs = LoginDefs::parse("UMASK 99\nUMASK 1022\nROOT_LOGIN Yes\nFAIL_DELAY -1\nROOT_LOGIN yes extra\n");
         assert_eq!(defs, LoginDefs { root_login: Some(false), ..LoginDefs::default() });
+    }
+
+    #[test]
+    fn the_locale_file_sets_variables() {
+        let text = "# system\nLANG=en_US.UTF-8\nLC_TIME=\"C.UTF-8\" # 24 hours\nexport LC_PAPER='C'\n\
+                    LC_NAME = no\nLC_ADDRESS=\nno\n=no\n";
+        let expected =
+            [("LANG", "en_US.UTF-8"), ("LC_TIME", "C.UTF-8"), ("LC_PAPER", "C"), ("LC_ADDRESS", "")];
+        assert_eq!(variables(text).collect::<Vec<_>>(), expected);
     }
 
     #[test]
