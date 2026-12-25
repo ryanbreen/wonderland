@@ -1,14 +1,13 @@
 use super::{
+    behind,
     class::{self, Clusters, Fold, Part, Property, Set},
     Atom, Branches, Condition, Empty,
     Error::Syntax,
     Flags, Look, Options, Piece, Regex, Result, Verb,
 };
 use bu_bytes::{Charset, Unit};
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::OnceLock};
 
-/// The least and the greatest number of characters that something matches.
-type Width = Option<(usize, usize)>;
 /// The groups of each name.
 type Names<'a> = HashMap<&'a str, Vec<usize>>;
 
@@ -26,15 +25,19 @@ struct Parser<'a> {
     /// The number of the next group.
     next: usize,
     names: Names<'a>,
-    widths: Vec<Width>,
+    /// The greatest number of a group so far.
+    groups: usize,
     highest_ref: usize,
-    /// What a first reading found, for what stands before the group it names.
-    known: Option<(Names<'a>, Vec<Width>)>,
+    /// The names that a first reading found, for what stands before the group it names.
+    known: Option<Names<'a>>,
     /// Whether the pattern needs a second reading.
     again: bool,
     /// Whether it has what a search cannot take a short way around.
     special: bool,
     verbs: bool,
+    looks_behind: bool,
+    /// Whether groups can have the same number.
+    reset: bool,
     /// Whether a call runs the whole pattern.
     whole_called: bool,
 }
@@ -54,12 +57,14 @@ pub fn compile(pattern: &[u8], options: Options) -> Result<Regex> {
         assertions: 0,
         next: 1,
         names: Names::new(),
-        widths: vec![None],
+        groups: 0,
         highest_ref: 0,
         known: None,
         again: false,
         special: false,
         verbs: false,
+        looks_behind: false,
+        reset: false,
         whole_called: false,
     };
     let mut optimize = true;
@@ -93,12 +98,16 @@ pub fn compile(pattern: &[u8], options: Options) -> Result<Regex> {
     let (start, flags) = (p.rest, p.flags);
     let mut branches = p.whole()?;
     if p.again {
-        p.known = Some((
-            std::mem::take(&mut p.names),
-            std::mem::replace(&mut p.widths, vec![None]),
-        ));
+        p.known = Some(std::mem::take(&mut p.names));
         (p.rest, p.flags, p.quoted, p.next, p.highest_ref) = (start, flags, false, 1, 0);
         branches = p.whole()?;
+    }
+    let groups = p.groups;
+    if p.highest_ref > groups {
+        return Err(Syntax(NO_GROUP));
+    }
+    if p.looks_behind {
+        behind::measure(&branches, groups, p.charset, p.reset)?;
     }
     if possess && p.whole_called {
         settle_ends(&mut branches);
@@ -107,10 +116,6 @@ pub fn compile(pattern: &[u8], options: Options) -> Result<Regex> {
         let edge = |c| Piece::once(Atom::Anchor(c, false));
         let whole = Piece::once(Atom::Group(branches, None));
         branches = vec![vec![edge('A'), whole, edge('z')]];
-    }
-    let groups = p.widths.len() - 1;
-    if p.highest_ref > groups {
-        return Err(Syntax(NO_GROUP));
     }
     let special = p.special || p.verbs;
     if p.highest_ref == 0 && !special {
@@ -244,14 +249,6 @@ fn assign_memo_ids(branches: &mut Branches, mut next: usize) -> usize {
     next
 }
 
-fn has_byte(seq: &[Piece]) -> bool {
-    seq.iter().any(|piece| match &piece.atom {
-        Atom::Byte => true,
-        Atom::Group(b, _) | Atom::Atomic(b) | Atom::Cond(_, b) => b.iter().any(|seq| has_byte(seq)),
-        _ => false,
-    })
-}
-
 impl Piece {
     fn once(atom: Atom) -> Self {
         Self {
@@ -275,7 +272,6 @@ const NO_ESCAPE: &str = r"\ at end of pattern";
 const UNCLOSED: &str = "missing terminating ] for character class";
 const NO_GROUP: &str = "reference to non-existent subpattern";
 const REPEATED: &str = "quantifier does not follow a repeatable item";
-const NOT_FIXED: &str = "length of lookbehind assertion is not limited";
 const ASSERTION: &str = "(*alpha_assertion) not recognized";
 impl<'a> Parser<'a> {
     /// A limit at the start of the pattern. Those of the memory do nothing in the
@@ -529,7 +525,7 @@ impl<'a> Parser<'a> {
         if name.starts_with(|c: char| c.is_ascii_digit()) {
             return Err(Syntax("subpattern name must start with a non-digit"));
         }
-        if let Some((names, _)) = &self.known {
+        if let Some(names) = &self.known {
             return names.get(name).cloned().ok_or(Syntax(NO_GROUP));
         }
         self.again = true;
@@ -561,16 +557,7 @@ impl<'a> Parser<'a> {
         };
         self.special = true;
         self.whole_called |= id == 0;
-        // The widths of groups that come later matter in a lookbehind.
-        self.again |= self.known.is_none();
-        if id
-            >= self
-                .known
-                .as_ref()
-                .map_or(usize::MAX, |known| known.1.len())
-        {
-            return Err(Syntax(NO_GROUP));
-        }
+        self.highest_ref = self.highest_ref.max(id);
         Ok(Atom::Call(id))
     }
     /// The text of a callout, which nothing here hears.
@@ -886,7 +873,8 @@ impl<'a> Parser<'a> {
                 let s = self.until(')')?;
                 return self.reference(s).map(Some);
             } else if self.eat("|") {
-                reset = true
+                reset = true;
+                self.reset = true;
             } else if self.eat(">") {
                 atomic = true
             } else if self.eat("=") {
@@ -914,6 +902,7 @@ impl<'a> Parser<'a> {
         let id = if capture || name.is_some() {
             let id = self.next;
             self.next += 1;
+            self.groups = self.groups.max(id);
             if let Some(name) = name {
                 self.name(name, id)?;
             }
@@ -923,10 +912,6 @@ impl<'a> Parser<'a> {
         };
         self.assertions += usize::from(look.is_some());
         self.depth += 1;
-        let again = id.is_some_and(|id| id < self.widths.len());
-        if id.is_some() && !again {
-            self.widths.push(None);
-        }
         let branches = self.branches(reset)?;
         self.depth -= 1;
         self.assertions -= usize::from(look.is_some());
@@ -934,21 +919,12 @@ impl<'a> Parser<'a> {
             return Err(Syntax("missing closing parenthesis"));
         }
         self.flags = outer;
-        if let Some(id) = id {
-            let width = self.either(&branches);
-            // Two groups can have one number.
-            self.widths[id] = width.filter(|_| !again || self.widths[id] == width);
-        }
         Ok(Some(if let Some((positive, back, settled)) = look {
-            let behind = if back {
-                Some(self.behind(&branches)?)
-            } else {
-                None
-            };
+            self.looks_behind |= back;
             Atom::Look(Look {
                 positive,
                 branches,
-                behind,
+                behind: back.then(OnceLock::new),
                 settled,
             })
         } else if atomic {
@@ -986,75 +962,6 @@ impl<'a> Parser<'a> {
         }
         Ok(())
     }
-    /// How far back the branches of a lookbehind start.
-    fn behind(&self, branches: &Branches) -> Result<Vec<(usize, usize)>> {
-        let width = |seq: &Vec<Piece>| {
-            if self.charset == Charset::Utf8 && has_byte(seq) {
-                return Err(Syntax(
-                    "\\C is not allowed in a lookbehind assertion in UTF-8 mode",
-                ));
-            }
-            match self.width(seq).ok_or(Syntax(NOT_FIXED))? {
-                (least, most) if least != most && most > 255 => Err(Syntax(
-                    "branch too long in variable-length lookbehind assertion",
-                )),
-                (_, 65536..) => Err(Syntax("lookbehind assertion is too long")),
-                width => Ok(width),
-            }
-        };
-        branches.iter().map(width).collect()
-    }
-    /// The widths of all branches together.
-    fn either(&self, branches: &Branches) -> Width {
-        let mut widths = branches.iter().map(|seq| self.width(seq));
-        let first = widths.next()??;
-        widths.try_fold(first, |(least, most), width| {
-            width.map(|(a, b)| (least.min(a), most.max(b)))
-        })
-    }
-    fn width(&self, seq: &[Piece]) -> Width {
-        let of_group = |id: usize| {
-            let known = self
-                .known
-                .as_ref()
-                .and_then(|known| known.1.get(id).copied().flatten());
-            self.widths.get(id).copied().flatten().or(known)
-        };
-        seq.iter().try_fold((0usize, 0usize), |sum, p| {
-            if p.max == 0 {
-                return Some(sum);
-            }
-            let (least, most) = match &p.atom {
-                Atom::Char(_) | Atom::Invalid(_) | Atom::Byte => (1, 1),
-                Atom::Group(b, _) | Atom::Atomic(b) => self.either(b)?,
-                Atom::Cond(Condition::Define, _) => (0, 0),
-                Atom::Cond(_, b) if b.len() == 1 => (0, self.either(b)?.1),
-                Atom::Cond(_, b) => self.either(b)?,
-                Atom::Newline(_) => (1, 2),
-                Atom::Cluster(_) => return None,
-                Atom::Ref(ids, _) => match ids[..] {
-                    [id] => of_group(id)?,
-                    _ => return None,
-                },
-                // In a first reading, a group may come later.
-                Atom::Call(_) if self.known.is_none() => (0, 0),
-                Atom::Call(id) => of_group(*id)?,
-                _ => (0, 0),
-            };
-            if most != 0 && p.max == usize::MAX {
-                return None;
-            }
-            Some((
-                sum.0.checked_add(least.checked_mul(p.min)?)?,
-                sum.1.checked_add(if most == 0 {
-                    0
-                } else {
-                    most.checked_mul(p.max)?
-                })?,
-            ))
-        })
-    }
-
     fn reference(&mut self, s: &str) -> Result<Atom> {
         let ids = if Self::is_number(s) {
             vec![self
@@ -1382,7 +1289,8 @@ impl<'a> Parser<'a> {
         self.bump().map(Part::Literal)
     }
     fn class(&mut self) -> Result<Atom> {
-        let inverted = self.eat("^");
+        self.skip(true);
+        let inverted = !self.quoted && self.eat("^");
         let mut parts = vec![];
         loop {
             self.skip(true);
@@ -1394,8 +1302,13 @@ impl<'a> Parser<'a> {
             }
             let first = self.part()?;
             self.skip(true);
-            if !self.quoted && !self.rest.starts_with(b"-]") && self.eat("-") {
+            if !self.quoted && self.eat("-") {
                 self.skip(true);
+                // Before the end of the class it stands for itself.
+                if !self.quoted && self.rest.starts_with(b"]") {
+                    parts.extend([first, Part::Literal('-')]);
+                    continue;
+                }
                 if self.rest.is_empty() {
                     return Err(Syntax(UNCLOSED));
                 }

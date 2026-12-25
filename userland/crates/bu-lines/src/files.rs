@@ -45,6 +45,8 @@ fn can_write(name: &[u8]) -> bool {
 /// Why a file is not written: another program wrote it.
 pub(crate) const CHANGED: &str = "The file changed since it was read";
 const EXISTS: &str = "File exists";
+/// Why ed does not write a file: its text would be lost.
+const NOT_READ: &str = "The file was not read";
 
 /// What the file of a text's name was when all of the text was read from it, or was written
 /// to it as a whole. Only then, and while the file is still that, can the text replace it
@@ -56,6 +58,8 @@ pub(crate) enum Disk {
     Unread,
     /// The text came from elsewhere, and got the name later.
     Foreign,
+    /// It is there, and could not be read. In ed the text has its name all the same.
+    Refused,
     Missing,
     /// Its device, its inode, its size, and when it was written.
     File([u64; 3], (i64, i64)),
@@ -75,12 +79,19 @@ impl Disk {
             Err(_) => Self::Unread,
         }
     }
+    /// What a file is that could not be read.
+    pub(crate) fn unreadable(name: &[u8]) -> Self {
+        match Self::now(name) {
+            Self::Missing => Self::Missing,
+            _ => Self::Refused,
+        }
+    }
     /// Why the text cannot take the place of what is there now, if it cannot.
     fn refusal(self, now: Self) -> Option<&'static str> {
         match self {
             Self::File(..) | Self::Special(_) if self == now => None,
             Self::File(..) | Self::Special(_) => Some(CHANGED),
-            Self::Unread | Self::Foreign | Self::Missing => Some(EXISTS),
+            _ => Some(EXISTS),
         }
     }
 }
@@ -434,17 +445,22 @@ impl Editor {
                 .map_err(|_| "Cannot open input pipe")?;
             child.stdout
         } else {
-            match fs::read(OsStr::from_bytes(name)) {
-                Ok(data) => data,
+            let mut data = Vec::new();
+            let mut opened = false;
+            let read = fs::File::open(OsStr::from_bytes(name)).and_then(|mut file| {
+                opened = true;
+                file.read_to_end(&mut data)
+            });
+            match read {
+                Ok(_) => data,
                 Err(e) => {
                     let missing = e.kind() == io::ErrorKind::NotFound;
-                    let folder = e.kind() == io::ErrorKind::IsADirectory;
                     self.io_error(name, e);
                     if startup && missing && self.options.ex {
                         self.tell_new(name);
                         return Ok((Vec::new(), None));
                     }
-                    if folder && !self.options.ex {
+                    if opened && !self.options.ex {
                         return Err(UNREADABLE);
                     }
                     return Err(self.blame(name, UNOPENED));
@@ -718,8 +734,12 @@ impl Editor {
                 // The file names the buffer of ed even if it cannot be read.
                 if !self.options.ex && self.name.is_empty() && !pipe {
                     self.name = name.clone();
+                    self.disk = Disk::unreadable(&name);
                 }
                 let (data, flags) = self.read(&name, false, pipe, out)?;
+                if self.disk == Disk::Refused && self.name == name {
+                    self.disk = Disk::Unread;
+                }
                 let lines = buffer::split(&data);
                 if let Some(flags) = flags {
                     self.tell_file(&name, &flags, (lines.len(), data.len()), "");
@@ -777,6 +797,9 @@ impl Editor {
                             return Err("Partial write requires !");
                         }
                     }
+                }
+                if self.disk == Disk::Refused && current && cmd != b'W' && path.is_file() {
+                    return Err(NOT_READ);
                 }
                 if self.options.ex && !pipe && !current {
                     self.not_loaded(&name)?;

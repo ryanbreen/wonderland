@@ -684,6 +684,7 @@ impl Editor {
                 self.last_error = Some(err);
                 if [UNOPENED, UNREADABLE].contains(&err) {
                     self.load(name, b"");
+                    self.disk = files::Disk::unreadable(name);
                 }
                 if err == UNREADABLE {
                     self.notice(name, false);

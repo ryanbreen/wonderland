@@ -209,6 +209,8 @@ struct Items {
     weekday: Option<(i64, i64)>,
     offset: Option<i64>,
     dst: Option<bool>,
+    /// Whether the zone J, which is the local one, was there.
+    local: bool,
     months: i128,
     days: i128,
     elapsed: i128,
@@ -488,7 +490,8 @@ impl<'a> Input<'a> {
                 return Err(Bad);
             }
             self.pop()?;
-            if a == "j" && x.offset.is_none() && x.dst.is_none() {
+            if a == "j" && !x.local {
+                x.local = true;
                 continue;
             }
             if digits(a) {
@@ -531,7 +534,8 @@ impl<'a> Input<'a> {
             }
             once(&mut x.offset, offset)?
         }
-        if x.dst.is_some() && x.offset.is_some() {
+        let zones = [x.dst.is_some(), x.offset.is_some(), x.local];
+        if zones.into_iter().filter(|there| *there).count() > 1 {
             return Err(Bad);
         }
         Ok(x)

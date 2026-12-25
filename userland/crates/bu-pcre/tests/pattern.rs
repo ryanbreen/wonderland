@@ -161,6 +161,9 @@ fn reject_invalid_patterns() {
         "(?<a>x)(?<a>y)",
         "a*?+",
         r"(?=\K)",
+        // A lookbehind that holds a group which contains itself.
+        r"(?<n>a(?<=\k<n>))",
+        "(?<=(?&a))(?<a>(?&b))(?<b>x(?&a)?)",
     ] {
         assert!(Regex::new(p).is_err(), "{p}");
     }

@@ -5,8 +5,9 @@
 //! Match offsets are bytes. Reuse a compiled pattern across records.
 #![forbid(unsafe_code)]
 use bu_bytes::Charset;
-use std::{fmt, ops::Range};
+use std::{fmt, ops::Range, sync::OnceLock};
 
+mod behind;
 mod class;
 mod folds;
 mod parse;
@@ -84,8 +85,9 @@ enum Atom {
 struct Look {
     positive: bool,
     branches: Branches,
-    /// The least and the greatest number of characters to go back for each branch.
-    behind: Option<Vec<(usize, usize)>>,
+    /// The least and the greatest number of characters to go back for each branch, which
+    /// are known once all groups are.
+    behind: Option<OnceLock<Vec<(usize, usize)>>>,
     /// Whether nothing goes back into it once it matched.
     settled: bool,
 }

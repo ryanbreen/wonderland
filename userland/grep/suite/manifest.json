@@ -945,6 +945,12 @@
     {"id": "perl-bytes-property", "argv": ["-oaP", "\\p{L}+"], "env": {"LC_ALL": "C"}, "source": "gnu"},
     {"id": "perl-setting", "argv": ["-P", "(*CRLF)a"], "env": {"LC_ALL": "C.UTF-8"}, "source": "manual"},
     {"id": "perl-script-run", "argv": ["-P", "(*sr:a)"], "env": {"LC_ALL": "C.UTF-8"}, "source": "manual"},
-    {"id": "perl-set-class", "argv": ["-P", "(?[[a]+[b]])"], "env": {"LC_ALL": "C.UTF-8"}, "source": "manual"}
+    {"id": "perl-set-class", "argv": ["-P", "(?[[a]+[b]])"], "env": {"LC_ALL": "C.UTF-8"}, "source": "manual"},
+    {"id": "perl-set-space-not", "argv": ["-nP", "(?xx)^[ ^0-9 ]+$"], "env": {"LC_ALL": "C.UTF-8"}, "source": "gnu"},
+    {"id": "perl-set-space-dash", "argv": ["-nP", "(?xx)^[ a - ]+$"], "env": {"LC_ALL": "C.UTF-8"}, "source": "gnu"},
+    {"id": "perl-behind-name", "argv": ["-nP", "^(\\w+):(?<sep>[|;]).*(?<=\\k<sep>)$"], "env": {"LC_ALL": "C.UTF-8"}, "source": "gnu"},
+    {"id": "perl-behind-calls", "argv": ["-noP", "(?<=(?&a))x(?:(?<a>(?&b))(?<b>c(?&d))(?<d>d))?"], "env": {"LC_ALL": "C.UTF-8"}, "source": "gnu"},
+    {"id": "perl-behind-same-number", "argv": ["-nP", "(?|(a)|(b)).(?<=\\1)"], "env": {"LC_ALL": "C.UTF-8"}, "source": "gnu"},
+    {"id": "perl-not-empty-reset", "argv": ["-nP", "(*NOTEMPTY_ATSTART)^key:\\K.*"], "env": {"LC_ALL": "C.UTF-8"}, "source": "gnu"}
   ]
 }

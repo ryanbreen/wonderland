@@ -33,8 +33,8 @@ enum Task<'a> {
     Restore(Levels),
     /// Go on, if the text is at this place.
     At(usize),
-    /// The end of a match that must not be empty.
-    Not(usize),
+    /// The end of a match that must not be empty, there or anywhere.
+    Not(usize, Empty),
     /// A verb that the way back meets.
     Verb(Stop),
 }
@@ -144,8 +144,15 @@ struct State<'t> {
     undo: Vec<Undo>,
 }
 
+/// The least and the greatest number of characters to go back for each branch of an
+/// assertion, if it looks behind.
+fn widths(look: &Look) -> &[(usize, usize)] {
+    let widths = look.behind.as_ref().and_then(|widths| widths.get());
+    widths.map_or(&[], Vec::as_slice)
+}
+
 /// Note the branches of each group, the first one with each number.
-fn list<'a>(branches: &'a Branches, groups: &mut Vec<Option<&'a Branches>>) {
+pub(super) fn list<'a>(branches: &'a Branches, groups: &mut Vec<Option<&'a Branches>>) {
     for piece in branches.iter().flatten() {
         let mut inner = |branches| list(branches, groups);
         match &piece.atom {
@@ -277,7 +284,7 @@ pub fn search<'t>(
         }
         let mut resume = next;
         if re.not_empty == Empty::Anywhere || re.not_empty == Empty::AtStart && start == offset {
-            stack.push(Task::Not(start));
+            stack.push(Task::Not(start, re.not_empty));
         }
         match state.run(Task::Branch(&re.branches, 0), start, &mut stack)? {
             Ok(end) => return Ok(Some(state.finish(start, end))),
@@ -550,7 +557,7 @@ impl<'a> State<'a> {
                     stack.push(Seq(&branches[i]));
                 }
                 Back(look, i, count) => {
-                    let widths = look.behind.as_deref().unwrap_or_default();
+                    let widths = widths(look);
                     if count > widths[i].0 {
                         stack.save(Back(look, i, count - 1), pos, self.undo.len());
                     } else if let Some(width) = widths.get(i + 1) {
@@ -588,9 +595,11 @@ impl<'a> State<'a> {
                 }
                 Restore(levels) => self.go(levels),
                 At(place) => stop = (pos != place).then_some(Stop::No),
-                Not(start) => {
-                    let start = self.slots[0].as_ref().map_or(start, |r| r.start);
-                    stop = (pos == start).then_some(Stop::No);
+                Not(start, empty) => {
+                    // The place where \K left the start of the match.
+                    let reset = self.slots[0].as_ref().map_or(start, |r| r.start);
+                    let counts = pos != reset || empty == Empty::AtStart && reset != start;
+                    stop = (!counts).then_some(Stop::No);
                 }
                 Verb(verb) => stop = Some(verb),
                 Take(p, n) => {
@@ -874,9 +883,9 @@ impl<'a> State<'a> {
                 ..self.levels
             });
         }
-        stack.push(match look.behind.as_deref() {
-            Some(widths) => Task::Back(look, 0, widths[0].1),
-            None => Task::Branch(&look.branches, 0),
+        stack.push(match widths(look) {
+            [first, ..] => Task::Back(look, 0, first.1),
+            [] => Task::Branch(&look.branches, 0),
         });
     }
 
@@ -886,7 +895,7 @@ impl<'a> State<'a> {
         while let Some(task) = stack.pop() {
             match task {
                 Task::Close(id, start) => self.set(id, Some(start..pos)),
-                Task::Held { .. } | Task::Denied(_) | Task::Return | Task::Not(_) => {
+                Task::Held { .. } | Task::Denied(_) | Task::Return | Task::Not(..) => {
                     stack.push(task);
                     break;
                 }
