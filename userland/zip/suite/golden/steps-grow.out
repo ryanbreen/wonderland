@@ -1,0 +1,16 @@
+sd: Zipfile name 'r.zip'
+sd: Command line read
+sd: Reading archive
+sd: Scanning files
+sd: Applying filters
+sd: Checking dups
+sd: Scanning files to update
+sd: fcount = 1
+sd: Open zip file and create temp file
+sd: Going through old zip file
+sd: Zipping up new entries
+  adding: new (stored 0%)
+sd: Get comment if any
+sd: Writing central directory
+sd: Writing end of central directory
+sd: Setting file type

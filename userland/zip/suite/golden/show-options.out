@@ -53,7 +53,7 @@ available options:
  n   suffixes            req   suffixes to store
  nw  no-wild                   take names and patterns literally
  o   latest-time               use the newest entry's time
- O   output-file         req   write a new archive
+ O   output-file         req   set out zipfile different than in zipfile
  p   paths                     store names with directories
  P   password            req   encrypt entries, option value is password
  q   quiet                     say less
@@ -63,6 +63,7 @@ available options:
  s   split-size          req   bytes in each volume
  sb  split-bell                ring the bell for each volume
  sc  show-command              show the command line
+ sd  show-debug                show each step
  sf  show-files          neg   list the entries to work on
  so  show-options              list the options
  sp  split-pause               wait before each volume

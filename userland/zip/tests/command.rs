@@ -521,3 +521,93 @@ fn an_archive_that_cannot_be_written_ends_with_status_14() {
     assert_eq!(out.status.code(), Some(14));
     assert_eq!(text(&out.stderr), reason("Bad file descriptor"));
 }
+
+/// A folder with a file, and one below it that only the superuser can list.
+/// None if this test runs as the superuser.
+fn blocked(name: &str) -> Option<Scratch> {
+    let dir = Scratch::new(name);
+    fs::create_dir_all(dir.0.join("p/shut")).unwrap();
+    dir.write("p/shut/kept", b"kept\n");
+    dir.write("p/z", b"last\n");
+    assert!(dir.zip(&["-qr0", "old.zip", "p"]).status.success());
+    mode(&dir, "p/shut", 0);
+    if fs::read_dir(dir.0.join("p/shut")).is_ok() {
+        mode(&dir, "p/shut", 0o755);
+        return None;
+    }
+    Some(dir)
+}
+
+fn mode(dir: &Scratch, name: &str, mode: u32) {
+    fs::set_permissions(dir.0.join(name), fs::Permissions::from_mode(mode)).unwrap();
+}
+
+fn holds(archive: &[u8], data: &[u8]) -> bool {
+    archive.windows(data.len()).any(|w| w == data)
+}
+
+#[test]
+fn a_folder_that_cannot_be_read_is_named_and_the_rest_stored() {
+    let Some(dir) = blocked("shut") else { return };
+    for quiet in ["-r0", "-qr0"] {
+        let _ = fs::remove_file(dir.0.join("new.zip"));
+        let out = dir.zip(&[quiet, "new.zip", "p"]);
+        assert_eq!(out.status.code(), Some(18), "{quiet}");
+        let said = "zip warning: p/shut: Permission denied\n";
+        assert_eq!(text(&out.stderr), said, "{quiet}");
+        assert!(holds(&dir.read("new.zip"), b"last\n"));
+    }
+    // Nothing is lost when a pattern leaves out what the folder holds.
+    let out = dir.zip(&["-r0", "third.zip", "p", "-x", "p/shut/*"]);
+    assert_eq!((out.status.code(), &out.stderr[..]), (Some(0), &b""[..]));
+    assert_eq!(
+        dir.zip(&["-r0", "-MM", "fourth.zip", "p"]).status.code(),
+        Some(18)
+    );
+    assert!(!dir.exists("fourth.zip"));
+    mode(&dir, "p/shut", 0o755);
+}
+
+#[test]
+fn synchronizing_keeps_the_entries_of_a_folder_that_cannot_be_read() {
+    let Some(dir) = blocked("sync") else { return };
+    dir.write("p/new", b"new\n");
+    fs::remove_file(dir.0.join("p/z")).unwrap();
+    let out = dir.zip(&["-FSr0", "old.zip", "p"]);
+    mode(&dir, "p/shut", 0o755);
+    assert_eq!(out.status.code(), Some(18));
+    let archive = dir.read("old.zip");
+    assert!(holds(&archive, b"kept\n") && holds(&archive, b"new\n"));
+    assert!(!holds(&archive, b"last\n"));
+}
+
+#[test]
+fn what_a_quiet_archive_lacks_is_named_on_standard_error() {
+    let dir = Scratch::new("lacks");
+    dir.write("a", b"text\n");
+    let _socket = std::os::unix::net::UnixListener::bind(dir.0.join("s")).unwrap();
+    let out = dir.zip(&["-q", "a.zip", "a", "s", "absent"]);
+    assert_eq!(out.status.code(), Some(18));
+    let said = text(&out.stderr);
+    assert_eq!(said.lines().count(), 2, "{said}");
+    assert!(
+        said.contains("zip warning: name not matched: absent\n"),
+        "{said}"
+    );
+    assert!(said.contains("zip warning: s: "), "{said}");
+    assert!(holds(&dir.read("a.zip"), b"text\n"));
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn lost_messages_do_not_cost_the_archive() {
+    let dir = Scratch::new("messages");
+    dir.write("a", b"text\n");
+    let full = fs::OpenOptions::new().write(true).open("/dev/full");
+    let mut cmd = dir.command(&["a.zip", "a"]);
+    let out = cmd.stdout(full.unwrap()).output().unwrap();
+    assert!(out.status.success());
+    let said = text(&out.stderr);
+    assert!(said.contains("No space left on device"), "{said}");
+    assert!(holds(&dir.read("a.zip"), b"text\n"));
+}
