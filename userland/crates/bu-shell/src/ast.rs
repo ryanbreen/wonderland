@@ -334,6 +334,8 @@ pub enum Assigned {
         elements: Vec<Element>,
         /// Their text, with the parentheses.
         source: Rc<[u8]>,
+        /// `a[1]` as it is written, which cannot have a list.
+        member: Option<Rc<[u8]>>,
     },
 }
 

@@ -1,0 +1,7 @@
+{prog}: line 3: `a'b c'': not a valid identifier
+{prog}: line 3: `"a"': not a valid identifier
+{prog}: line 3: `a$x': not a valid identifier
+{prog}: line 3: a: command not found
+{prog}: line 4: export: readonly function
+{prog}: line 4: `"a"': not a valid identifier
+{prog}: line 4: `"a"': not a valid identifier

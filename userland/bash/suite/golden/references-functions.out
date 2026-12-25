@@ -5,3 +5,13 @@ declare -- x="5"
 k=v
 b c
 new
+declare -a w=([0]="1")
+declare -- w="keep"
+declare -ai w=([0]="2" [1]="q")
+declare -- w="keep"
+declare -ai w=([0]="2" [1]="q")
+declare -- w="mid"
+declare -r w="keep"
+0
+own new
+keep

@@ -27,3 +27,8 @@ for c in 'exit 3 > out' 'command exit 3 > out' 'eval exit 3 > out' '{ exit 3; } 
   echo "= $c"; bash -c ". ./t; $c" name x y; echo "$?"
   [ ! -s out ] || { echo "out: $(< out)"; : > out; }
 done 2>&1
+echo "= the statuses of the pipeline before exit"
+echo 'false | true; exit 7' > end
+for c in 'false | true; exit 7' 'false | true; eval "exit 7"' '. ./end' '(false | true; exit 7); false | true | false; exit' 'set -u; false | true; echo $no' 'false | true; exit x'; do
+  bash -c "trap 'echo \"\$? \${PIPESTATUS[*]}\"' EXIT; $c"
+done 2>&1

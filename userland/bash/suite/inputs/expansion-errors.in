@@ -47,3 +47,8 @@ bash <<'END'; echo "= $?"
 set -u; echo $zz; echo same
 echo next
 END
+bash <<'END'; echo "= $?"
+echo ${@: }; echo same
+echo ${x:}; echo same
+echo next
+END

@@ -9,3 +9,8 @@ trap 'echo "D $BASH_COMMAND" >&2' DEBUG
 f() { cat; }
 ! true | false
 set -T
+# A file does not have the action, but one that it sets stays.
+set +T; trap 'echo "D $BASH_COMMAND"' DEBUG
+echo 'x=1; trap; f < /dev/null' > file; . ./file; trap
+echo "trap 'echo new' DEBUG; x=2" > file; . ./file; x=3
+set -T; echo 'x=4' > file; . ./file

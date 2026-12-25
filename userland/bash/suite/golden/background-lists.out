@@ -1,0 +1,30 @@
+130
+130
+on
+130
+f 130
+130
+130
+alive
+0
+alive
+0
+130
+trap -- '' SIGINT
+trap -- 'echo own' SIGINT
+trap -- 'echo own' SIGINT
+trap -- 'echo own' SIGINT
+[1]+  Running                 time : &
+0
+10
+[1]+  Exit 6                  ( exit 6 )
+6
+127
+1
+[1]+  Running                 "$BASH" -c 'exec sleep 5' &
+143
+127
+127
+127
+127
+4
