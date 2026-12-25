@@ -489,7 +489,7 @@ Read or write bzip2 data.
 .TP
 .B \-J, \-\-xz, \-\-lzma
 Choose xz with \-J or \-\-xz, or the older LZMA stream with \-\-lzma.
-The decoder has a 128 MiB memory budget.
+Large archives use several processors, as xz does.
 .TP
 .B \-a, \-\-auto\-compress
 On creation, choose a filter by suffix, such as .tgz,
@@ -722,6 +722,10 @@ them. Quotes hold them together, and outside single quotes a backslash escapes
 the next character, or gives a byte by name, such as \et, in octal, or in
 hexadecimal after x. Names and operands are errors here.
 .TP
+.BR GZIP ", " BZIP2 ", " BZIP ", " XZ_DEFAULTS ", " XZ_OPT ", " ZSTD_CLEVEL ", " ZSTD_NBTHREADS
+Settings for the compressors, as gzip(1), bzip2(1), xz(1), and zstd(1) describe. Set
+XZ_OPT to \-9 for a smaller .tar.xz, for example.
+.TP
 .B TAPE
 The archive when there is no \-f option. Standard input or output is the
 archive when neither is given.
@@ -742,4 +746,4 @@ A long option can be shortened to any prefix that fits no other option.
 On macOS the names of owners come from the directory service. A device file whose number is too
 large for macOS is reported, and is not made.
 .SH SEE ALSO
-bzip2(1), cpio(1), gzip(1), xz(1)
+bzip2(1), cpio(1), gzip(1), xz(1), zstd(1)

@@ -372,7 +372,7 @@ pub fn write(
                 break;
             }
             let (size, o) = split.next();
-            let h = block_header(o, None);
+            let h = block_header(o, None, 0);
             w.write_all(&h)?;
             let stats = chunks(r.by_ref().take(size), &mut w, o)?;
             trailer(&mut w, &mut records, h.len(), stats)?;
@@ -387,7 +387,7 @@ pub fn write(
         };
         let mut put = |packed: Packed| -> Result<()> {
             let (bytes, stats, o) = packed?;
-            let h = block_header(o, Some((stats.0, stats.1)));
+            let h = block_header(o, Some((stats.0, stats.1)), max);
             w.write_all(&h)?;
             w.write_all(&bytes)?;
             count += 1;

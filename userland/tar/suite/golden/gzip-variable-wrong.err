@@ -1,0 +1,4 @@
+gzip: x: non-option in GZIP environment variable
+Try `gzip --help' for more information.
+{prog}: Child returned status 1
+{prog}: Error is not recoverable: exiting now

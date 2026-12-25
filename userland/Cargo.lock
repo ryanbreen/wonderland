@@ -956,8 +956,12 @@ dependencies = [
  "bu-walk",
  "bu-xz",
  "bu-zstd",
+ "bzip2",
  "chown",
+ "gzip",
  "libbreenix",
+ "xz",
+ "zstd",
 ]
 
 [[package]]

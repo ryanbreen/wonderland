@@ -1,0 +1,4 @@
+5360c1a3b39b7e54540c2e375bf929cf1c3d1c3f5d157c3fdd3cf8fc75fe8c40  ssl-tls-verify-v1.0.4-darwin-arm64.d.tar.gz
+8fd2f6b3f84bb760c43392d415e7455b521391da5a4c63877e95bdf3497d60d0  ssl-tls-verify-v1.0.4-linux-amd64.d.tar.gz
+9aad750fd5cf693927a594b71ede75b24a9e46596952e575af236aa76bc66d3f  ssl-tls-verify-v1.0.4-linux-arm64.d.tar.gz
+e5b43988c4793f4137aafaffc0d908907e3de6adade5b9ab4b34d28693ff6154  ssl-tls-verify-v1.0.4-windows-amd64.d.zip
