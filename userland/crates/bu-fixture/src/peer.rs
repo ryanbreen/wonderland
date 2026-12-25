@@ -116,6 +116,7 @@ pub fn port(program: &str, id: &str) -> Option<u16> {
         ("curl", "redirect" | "netrc") => 29412,
         ("whois", "lookup") => 29413,
         ("whois", "local") => 29415,
+        ("whois", "words" | "long" | "notice" | "verbose" | "letters") => 29456,
         ("curl", "fail" | "fail-shown") => 29414,
         ("curl", "found") => 29401,
         ("curl", "authority") => 29405,
@@ -267,7 +268,7 @@ impl Peer {
             p.worker = Some(thread::spawn(move || names::serve(listener, sockets)));
             return Ok(p);
         }
-        if matches!(port, 29355 | 29357 | 29360 | 29363..=29368 | 29386 | 29387 | 29401..=29407 | 29409..=29418 | 29421..=29430 | 29433 | 29434 | 29439 | 29440 | 29441 | 29451 | 29453..=29455 | 29470..=29481 | 29483..=29486)
+        if matches!(port, 29355 | 29357 | 29360 | 29363..=29368 | 29386 | 29387 | 29401..=29407 | 29409..=29418 | 29421..=29430 | 29433 | 29434 | 29439 | 29440 | 29441 | 29451 | 29453..=29456 | 29470..=29481 | 29483..=29486)
         {
             let listener = TcpListener::bind(addr)?;
             p.listener = Some(listener.try_clone()?);
@@ -281,6 +282,19 @@ impl Peer {
                         stream.read_exact(&mut query)?;
                         check(&query == b"-r object\r\n")?;
                         stream.write_all(b"key: local\r\n")
+                    }
+                    // It repeats the question, between lines with either end.
+                    29456 => {
+                        let mut query = Vec::new();
+                        let mut reader = io::BufReader::new(&stream).take(200);
+                        io::BufRead::read_until(&mut reader, b'\n', &mut query)?;
+                        check(query.ends_with(b"\r\n"))?;
+                        stream.write_all(b"asked: ")?;
+                        stream.write_all(&query)?;
+                        stream.write_all(
+                            b"\nAccess to CCTLD WHOIS information is provided to assist persons in\r\n\
+                            finding this.\r\n\r\nend",
+                        )
                     }
                     29413 => {
                         let mut query = [0; 8];

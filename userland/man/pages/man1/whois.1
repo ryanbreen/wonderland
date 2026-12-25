@@ -1,41 +1,230 @@
 .TH WHOIS 1 "December 2026" "Wonderland"
 .SH NAME
-whois \- query a registration directory
+whois \- ask a registry about a domain, an address, or a handle
 .SH SYNOPSIS
 .B whois
-[OPTIONS] OBJECT ...
+[\fIOPTION\fR]... \fIOBJECT\fR...
 .SH DESCRIPTION
-Send a single line over TCP and read until the registry closes the connection.
-The query and reply travel in clear text. Each referral repeats the original
-query at the indicated server. A repeated server ends the chain.
-Limit each reply to 16 MiB and each chain to eight servers.
+Send one question over TCP to the server of the registry that knows the object, and
+copy its answer. Both travel in clear text. The words of the object are joined with
+spaces, and the last one is sent in small letters. In a UTF-8 locale, a name in
+other letters than those of ASCII is sent as DNS spells it.
+.SH WHICH SERVER IS ASKED
+These come first, in this order: the server that
+.B \-h
+names, whois.iana.org with
+.BR \-I ,
+whois.ripe.net with one of the options for it, and the server that
+.I /etc/whois.conf
+names for the object. Otherwise the object decides:
+.TP
+.BR example.com ", " example.net
+The server of Verisign, which has these domains. Its answer names the server of the
+registrar, which is asked next and knows more.
+.TP
+.B example.dev
+A generic domain that ICANN has added since 2013 has its server at
+.BI whois.nic. DOMAIN\fR,
+as its agreement with the registry says. If that host has no address, the next rule
+holds.
+.TP
+.B example.org, example.co.uk
+For any other top-level domain, whois.iana.org is asked for the server of the
+registry, and then that server for the object. IANA gets only the last part of the
+name. If it names no server,
+.BI whois.nic. DOMAIN
+is asked if there is such a host.
+.TP
+.B com
+A top-level domain by itself is known to IANA.
+.TP
+.BR 192.0.2.1 ", " 192.0.2.0/24 ", " 2001:db8::1 ", " AS64496
+The regional registry that has the address, the network, or the number, by the
+registries that IANA publishes and by the report of the regional registries
+themselves on what each of them has allocated. IANA is asked about what it keeps
+for a special use. When ARIN's answer says that a network has gone to another
+registry, that one is asked next.
+.TP
+.BR 2.0.192.in-addr.arpa ", " 8.b.d.0.1.0.0.2.ip6.arpa
+The registry of that network.
+.TP
+.BR 2002:c000:201::1 ", " 2001:0:...
+For 6to4 and Teredo, the registry of the IPv4 address inside the IPv6 address.
+.TP
+.BR AB1\-RIPE ", " EXAMPLE\-MNT ", " AS\-EXAMPLE
+RIPE, for these endings and for the names of sets of RFC 2622. The endings \-AP,
+\-ARIN, \-AFRINIC, and \-LACNIC choose those registries.
+.TP
+.B NET\-192\-0\-2\-0\-1
+The server in
+.BR WHOIS_SERVER ,
+or whois.arin.net for a word with a hyphen.
+.PP
+The tables were made in December 2026. Networks move between registries, so an
+answer can say that another one has it. Name that one with
+.BR \-h .
+.PP
+Zones below a top-level domain can belong to somebody else, such as uk.com or
+eu.org. Their servers are not in the tables. Name them with
+.B \-h
+or in
+.IR /etc/whois.conf .
 .SH OPTIONS
 .TP
-.B \-h, \-\-server SERVER
-Choose the initial server. Otherwise address and autonomous system queries
-start at the address registry. Other queries use WHOIS_SERVER when set
-and the IANA referral service otherwise.
+.BR \-h ", " \-\-host " \fIHOST\fR[\fB:\fIPORT\fR]"
+Ask this server. Write an IPv6 address with a port as
+.BI [ ADDRESS ]: PORT\fR.
+When
+.B \-p
+is given too, all of HOST is a name.
 .TP
-.B \-p PORT
-Set the initial service name or TCP port. The default is 43.
+.BR \-p ", " \-\-port " \fIPORT\fR"
+Connect to this port, or to this service in
+.IR /etc/services .
+The default is 43. With
+.B \-I
+it is the port of the server that IANA names.
+.TP
+.B \-I
+Ask whois.iana.org about the object, show its answer, and then ask the server that it
+refers to. The status is 1 if it names none.
 .TP
 .B \-H
-Hide recognized legal notice paragraphs. Setting WHOIS_HIDE also enables this.
+Leave out the legal notices of these registries and registrars: Verisign, Nominet,
+CIRA, Afilias, the Public Interest Registry, NeuStar, CentralNic, GoDaddy, Tucows,
+and Register.com. Other notices stay. A notice that stands last hides all
+that follows it.
 .TP
-.B \-r, \-R
-Ask for a nonrecursive search or the local object, respectively.
-Both stop referral processing.
+.B \-\-verbose
+Name each server before asking it, and show the question.
 .TP
-.B \-V, \-\-verbose
-Show the destination before each connection.
-.SH REGISTRY OPTIONS
-The registry interprets search switches. Use \-a to search all sources,
-\-s LIST to choose sources, \-i LIST for inverse matches, and \-T LIST
-to select object types. Use \-l or \-L for less specific matches and
-\-m or \-M for more specific matches. Capitals select all levels.
-Use \-x for exact matches, \-S for plain results, and \-F for fast raw
-results without recursion. Use \-g RANGE for updates, \-q INFO for server
-information, and \-t TYPE for a template.
+.B \-\-no\-recursion
+Do not go on to the server that Verisign's or ARIN's answer names.
+.TP
+.BR \-\-help ", " \-\-version
+Show the usage or the version, and end.
+.SH OPTIONS FOR THE RIPE DATABASE
+These are sent before the object, in the order given. whois.apnic.net and
+whois.afrinic.net know them too. Another server gets them as well, after a warning.
+.TP
+.BR \-l ", " \-L
+The next larger network, or every larger one.
+.TP
+.BR \-m ", " \-M
+The next smaller networks, or every smaller one.
+.TP
+.B \-x
+Only a network that is the same.
+.TP
+.B \-c
+The smallest network that names an incident response team.
+.TP
+.B \-b
+Only the range of addresses and the contact for abuse.
+.TP
+.B \-B
+Show every attribute, with email addresses.
+.TP
+.B \-d
+Also show the domains for looking up names backwards.
+.TP
+.B \-G
+Do not group objects that belong together.
+.TP
+.B \-K
+Show only the primary keys.
+.TP
+.B \-r
+Do not look up the contacts.
+.TP
+.B \-R
+Show the domain that this database has, also if it refers to another one.
+.TP
+.B \-a
+Search all databases that the server mirrors.
+.TP
+.BI \-s " SOURCE\fR[,\fISOURCE\fR]..."
+Search these databases.
+.TP
+.BI \-i " ATTRIBUTE\fR[,\fIATTRIBUTE\fR]..."
+Search for objects in which one of these attributes has the value.
+.TP
+.BI \-T " TYPE\fR[,\fITYPE\fR]..."
+Search only for objects of these types.
+.TP
+.BI \-g " SOURCE:FIRST\-LAST"
+Show the changes of a database between two serial numbers.
+.TP
+.BI \-t " TYPE\fR, " \-v " TYPE"
+Show the template of a type, or the long one with explanations. No object is needed.
+.TP
+.BR "\-q version" ", " "\-q types" ", " "\-q sources"
+Show what the server says of itself. No object is needed.
+.SH THE QUESTION
+Some servers want more than the object. ARIN gets
+.B n +
+before an address,
+.B r + =
+before a network, and
+.B a
+before the digits of an AS number, and an object with a space goes as it is. DENIC
+gets
+.B \-T dn,ace
+before a domain, and Punktum dk
+.BR \-\-show\-handles .
+JPRS and JPNIC get
+.B /e
+after the object, for an answer in English, unless the locale is Japanese.
+The databases of RIPE, APNIC, and AFRINIC are told the name and version of this
+program, as RIPE asks. Verisign gets
+.B domain
+before a name of two parts, so that it shows no hosts of similar names.
+.SH THE ANSWER
+Lines end as Unix ends them. In a UTF-8 locale, a line that is not UTF-8 is read as
+ISO 8859-1, and the answers of JPNIC and JPRS as ISO-2022-JP. In the C locale the
+bytes stay as they came. A connection, or a pause in the answer, may last
+60 seconds.
+.SH FILES
+.TP
+.I /etc/whois.conf
+Each line has an extended regular expression, white space, and the server for the
+objects that match it, with
+.BI : PORT
+if it is not 43. Capitals make no difference. The first line that matches
+counts. Empty lines and those that start with # do not. For example:
+.IP
+.nf
+\e.uk\e.com$    whois.centralnic.com
+^as645[0-9]+$ whois.example.net:4343
+.fi
+.SH ENVIRONMENT
+.TP
+.B WHOIS_OPTIONS
+Options that come before those of the command line.
+.TP
+.B WHOIS_SERVER
+The server for an object that no rule knows.
+.TP
+.B WHOIS_HIDE
+If set, the same as
+.BR \-H .
+.TP
+.BR LC_ALL ", " LC_CTYPE ", " LANG
+The characters of the terminal.
+.TP
+.BR LC_MESSAGES ", " LANG
+The language of the answers of JPRS and JPNIC.
 .SH EXIT STATUS
-Zero means that the exchange completed. Invalid queries and transport
-errors return one.
+.TP
+.B 0
+The server has answered. An answer may say that it knows no such object.
+.TP
+.B 1
+No server is known for the object, a server that should name another one named none,
+as Verisign's does for a name that is free, or the usage was wrong.
+.TP
+.B 2
+A server could not be found or reached, or the configuration has an error.
+.SH SEE ALSO
+.BR host (1),
+.BR dig (1)
