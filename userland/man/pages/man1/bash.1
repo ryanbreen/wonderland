@@ -148,10 +148,11 @@ The shell sets
 and
 .BR UID .
 It uses
-.BR BASH_ENV ", " BASH_XTRACEFD ", " CDPATH ", " COMP_WORDBREAKS ", " EDITOR ,
-.BR EXECIGNORE ", " FCEDIT ", " FIGNORE ", " FUNCNEST ", " GLOBIGNORE ,
+.BR BASH_ENV ", " BASH_XTRACEFD ", " CDPATH ", " COMP_WORDBREAKS ", " DIRSTACK ,
+.BR EDITOR ", " EXECIGNORE ", " FCEDIT ", " FIGNORE ", " FUNCNEST ", " GLOBIGNORE ,
 .BR HISTCONTROL ", " HISTFILE ", " HISTFILESIZE ", " HISTIGNORE ", " HISTSIZE ,
 .BR HISTTIMEFORMAT ", " HOME ", " HOSTFILE ", " IFS ", " IGNOREEOF ", " INPUTRC ,
+.BR LS_COLORS ,
 .BR MAIL ", " MAILCHECK ", " MAILPATH ", " OPTERR ", " PATH ", " POSIXLY_CORRECT ,
 .BR PROMPT_COMMAND ", " PROMPT_DIRTRIM ", " PS0 ", " PS1 ", " PS2 ", " PS3 ,
 .BR PS4 ", " TERM ", " TIMEFORMAT ", " TMOUT ,
@@ -233,6 +234,14 @@ The name of a file that reads from the commands or writes to them.
 .B PWD
 and
 .BR OLDPWD .
+.TP
+.BR ~N ", " ~+N ", " ~\-N
+An entry of the directory stack, as
+.B "dirs +N"
+or
+.B "dirs \-N"
+shows it. A colon also ends the word after a tilde, so ~:/usr has the home directory in
+it.
 .PP
 Pathname patterns are those of
 .BR psh (1).
@@ -299,10 +308,16 @@ Move a descriptor.
 Those of
 .BR psh (1),
 and
-.BR bind ", " builtin ", " caller ", " declare ", " history ", " let ", " logout ,
-.BR mapfile ", " readarray ", " shopt ,
+.BR bind ", " builtin ", " caller ", " compgen ", " complete ", " compopt ,
+.BR declare ", " dirs ", " disown ", " enable ", " help ", " history ", " let ,
+.BR logout ", " mapfile ", " popd ", " pushd ", " readarray ", " shopt ", " suspend ,
 and
 .BR typeset .
+Each of them shows what it does after
+.BR \-\-help ,
+except for a few such as
+.B echo
+whose words mean nothing more.
 An error in a special one does not end a script, except with
 .BR \-\-posix .
 .TP
@@ -353,6 +368,55 @@ and that of the mark in
 A numeric argument is in
 .BR READLINE_ARGUMENT .
 .TP
+.B cd [\-L | \-P [\-e]] [DIRECTORY]
+As in
+.BR psh (1).
+An empty name leaves the shell where it is. At a prompt,
+.B "shopt \-s cdspell"
+corrects one wrong, missing, or extra letter, or two that changed places, and shows the
+name that it took.
+.TP
+.B compgen [OPTIONS] [WORD]
+.TQ
+.B complete [OPTIONS] [NAME]...
+.TQ
+.B compopt [\-o OPTION | +o OPTION] [\-DEI] [NAME]...
+Say what TAB makes of the words after a command, and show it. See COMPLETION.
+.TP
+.B dirs [\-clpv] [+N] [\-N]
+Show the directory stack, whose first entry is the working directory.
+.B \-c
+clears the rest,
+.B \-l
+writes the home directory out,
+.B \-p
+puts each entry on a line of its own, and
+.B \-v
+does that with its number. +N is one entry, counted from the left, and \-N from the right,
+both from 0. The array
+.B DIRSTACK
+has the entries too, and a script can change all but the first one there.
+.TP
+.B disown [\-h] [\-ar] [JOB | PROCESS]...
+Forget jobs, or the current one. With
+.BR \-h ,
+the shell keeps them, and only leaves them out when it sends SIGHUP.
+.B \-a
+is for all jobs, and
+.B \-r
+for the running ones.
+.TP
+.B enable [\-a] [\-nps] [NAME]...
+.B \-n
+turns a built-in off, so that a file of that name runs, and a name alone turns it on
+again. Without names, show the built-ins that are on, with
+.B \-n
+those that are off, with
+.B \-a
+both, and with
+.B \-s
+only the special ones.
+.TP
 .B fc [\-e EDITOR] [\-lnr] [FIRST] [LAST]
 .TQ
 .B fc \-s [OLD=NEW] [COMMAND]
@@ -368,6 +432,16 @@ or else the command
 .B editor
 or
 .BR vi .
+.TP
+.B help [\-dms] [PATTERN]...
+Tell what a built-in or a part of the language does. A pattern shows every subject that
+it matches. Without one, list them all.
+.B \-d
+gives one line for each,
+.B \-m
+the form of a manual page, and
+.B \-s
+only how to write it.
 .TP
 .B history [N]
 Show the history, or its last N lines, each after its number. A star follows the
@@ -395,6 +469,9 @@ shows what ! expansion makes of the words, and
 .B \-s
 puts the words into the history as one command.
 .TP
+.B jobs \-x COMMAND [ARGUMENT]...
+Run a command, with the process number of a job in place of each argument that names one.
+.TP
 .B logout [N]
 Leave a login shell.
 .TP
@@ -402,6 +479,18 @@ Leave a login shell.
 Read lines into an array.
 .B readarray
 is the same.
+.TP
+.B pushd [\-n] [+N | \-N | DIRECTORY]
+.TQ
+.B popd [\-n] [+N | \-N]
+.B pushd
+goes to a directory and puts it on the stack, or, without one, changes the places of the
+first two. +N and \-N turn the stack until that entry is the first.
+.B popd
+takes the first entry off, or the one with that number, and goes to the one that is
+first then. With
+.BR \-n ,
+only the stack changes.
 .TP
 .B printf [\-v NAME] FORMAT [ARGUMENT]...
 .B \-v
@@ -423,16 +512,32 @@ starts it with TEXT. The others are as in
 .TP
 .B shopt [\-pqsu] [\-o] [NAME]...
 Show the options, or turn them on or off. These have an effect:
-.BR cdable_vars ", " checkhash ", " checkwinsize ", " cmdhist ,
+.BR autocd ", " cdable_vars ", " cdspell ", " checkhash ", " checkjobs ", " checkwinsize ,
+.BR cmdhist ,
 .BR direxpand ", " dirspell ", " dotglob ", " execfail ,
 .BR expand_aliases ", " extglob ", " failglob ", " force_fignore ,
 .BR globstar ", " histappend ", " histreedit ", " histverify ", " hostcomplete ,
+.BR huponexit ,
 .BR inherit_errexit ", " interactive_comments ", " lastpipe ", " lithist ,
 .BR localvar_inherit ", " localvar_unset ", " mailwarn ", " no_empty_cmd_completion ,
 .BR nocaseglob ", " nocasematch ", " nullglob ", " patsub_replacement ,
-.BR promptvars ", " shift_verbose ", " sourcepath ,
+.BR progcomp ", " progcomp_alias ", " promptvars ", " shift_verbose ", " sourcepath ,
 and
 .BR xpg_echo .
+.IP
+At a prompt,
+.B autocd
+goes to a directory whose name is the whole command,
+.B checkjobs
+makes
+.B exit
+list the running jobs too, and leave only when it is given again, and
+.B huponexit
+makes a login shell send SIGHUP to its jobs when it ends. Without it, they go on.
+.TP
+.B suspend [\-f]
+Stop the shell until SIGCONT comes. A login shell, and one without job control, needs
+.BR \-f .
 .TP
 .B trap ACTION CONDITION...
 Besides signals and
@@ -449,6 +554,15 @@ after a function or a file of
 .TP
 .B type [\-afptP] NAME...
 Say what a name is.
+.TP
+.B wait [\-fn] [\-p NAME] [JOB | PROCESS]...
+.B \-n
+waits for the first of the jobs that ends, or of all, and gives its status, or 127 if
+there is none.
+.B \-p
+puts the number of the process that the status is of into a variable. With job control,
+.B \-f
+waits until a job ends, and not until it stops.
 .PP
 .B "export \-f"
 gives a function to the bash commands that the shell starts. A shell takes a
@@ -673,43 +787,132 @@ has the ends of file names to leave out,
 .B HOSTFILE
 the file with the hosts, which is /etc/hosts without it, and
 .B COMP_WORDBREAKS
-the characters that divide words.
+the characters that divide words. A pattern such as *.c shows the files that it matches,
+and the only one takes its place.
+.PP
+With these variables of the editor, set as in KEYS AND INPUTRC, a list has the colors of
+.BR LS_COLORS :
+.B colored\-stats
+for the kinds of files, and
+.B colored\-completion\-prefix
+for the part that all names share, in the color for sockets or for
+\&.readline\-colored\-completion\-prefix as an ending.
+.B blink\-matching\-paren
+shows the other parenthesis, bracket, or brace for half a second when one is closed.
+.PP
+.B complete
+says which words follow a command:
+.TP
+.BI \-F " FUNCTION"
+Those that a function puts into the array
+.BR COMPREPLY .
+It gets the name of the command, the word, and the word before it. The words of the line
+are in
+.BR COMP_WORDS ,
+the number of this one in
+.BR COMP_CWORD ,
+and the line in
+.BR COMP_LINE ,
+with the place of the cursor in
+.BR COMP_POINT .
+.B COMP_KEY
+is the key, and
+.B COMP_TYPE
+what it asked for: 9 for TAB, 63 for the list after more of them, 33 and 64 for a list at
+once, and 37 for a menu. If it gives 124, the completion starts again with the
+specification that it made.
+.TP
+.BI \-C " COMMAND"
+The lines that a command writes. It gets the same arguments and variables.
+.TP
+.BI \-W " WORDS"
+The words of a text, after its expansions, that begin as the word does.
+.TP
+.BI \-G " PATTERN"
+The files that match.
+.TP
+.BI \-A " ACTION"
+Names of one kind: alias
+.RB ( \-a ),
+arrayvar, binding, builtin
+.RB ( \-b ),
+command
+.RB ( \-c ),
+directory
+.RB ( \-d ),
+disabled, enabled, export
+.RB ( \-e ),
+file
+.RB ( \-f ),
+function, group
+.RB ( \-g ),
+helptopic, hostname, job
+.RB ( \-j ),
+keyword
+.RB ( \-k ),
+running, service
+.RB ( \-s ),
+setopt, shopt, signal, stopped, user
+.RB ( \-u ),
+or variable
+.RB ( \-v ).
+.TP
+.BI \-X " PATTERN"
+Leave out the words that match, where & is the word. After !, leave out the others.
+.TP
+.BI \-P " TEXT" "\fR,\fP \-S" " TEXT"
+Text before and after each word.
+.TP
+.BI \-o " OPTION"
+.B filenames
+treats the words as files, with quotes and a slash,
+.B noquote
+leaves the quotes out,
+.B nospace
+the blank after the word, and
+.B nosort
+the order. Without a word that fits,
+.B dirnames
+tries directories,
+.B default
+files, and
+.B bashdefault
+what TAB does without a specification.
+.B plusdirs
+adds directories.
+.TP
+.BR \-D ", " \-E ", " \-I
+For commands without a specification, for an empty line, and for the first word.
+.TP
+.BR \-p ", " \-r
+Show specifications in a form that the shell can read again, and remove them.
+.PP
+.B compgen
+takes the same options, and writes the words that begin with its operand.
+.B compopt
+changes the options of a specification, or, in a completion function, those of the one
+that runs.
+.B "shopt \-u progcomp"
+turns all of this off, and
+.B "shopt \-s progcomp_alias"
+goes by the command that an alias stands for.
+.PP
+.EX
+greet() { COMPREPLY=($(compgen \-W 'hello welcome' \-\- "$2")); }
+complete \-F greet say
+.EE
 .SH LIMITS
 These parts of bash are not there. An option that is not there gives an error,
 and a command that is not there is not found.
 .PP
-At a prompt: completion that a person writes, with
-.BR complete ", " compgen ,
-and
-.BR compopt ,
-and the
-.B shopt
-options
-.BR autocd ", " cdspell ", " checkjobs ", " huponexit ,
-and
-.BR progcomp_alias .
 .B complete_fullquote
-and
-.B progcomp
-cannot be turned off. The variables
-.BR blink\-matching\-paren ", " colored\-completion\-prefix ,
-and
-.B colored\-stats
-of the editor cannot be turned on. In a script, the options of
-.B shopt
-for a prompt can be set, and have no effect.
+cannot be turned off at a prompt.
 .PP
 Commands:
-.BR dirs ", " disown ", " enable ", " help ", " popd ", " pushd ,
-and
-.BR suspend .
+.BR "enable \-f" ,
+which reads a built-in from a file.
 .PP
 Options:
-.BR "wait \-f" ", " \-n ,
-and
-.BR \-p ;
-.BR "jobs \-x" ;
-.BR "cd \-@" ;
 .B "set \-k"
 and
 .BR \-p ;
@@ -725,18 +928,21 @@ those that begin with
 .BR compat ,
 .BR extdebug ", " gnu_errfmt ", " noexpand_translation ,
 and
-.BR varredir_close ;
-and, when bash starts,
+.BR varredir_close ,
+which cannot be turned on, and
+.B extquote
+and
+.BR globskipdots ,
+which cannot be turned off; and, when bash starts,
 .BR \-D ", " \-p ", " \-r ", " \-\-debugger ", " \-\-dump\-strings ,
-.BR \-\-dump\-po\-strings ,
+.BR \-\-dump\-po\-strings ", " \-\-pretty\-print ,
 and
 .BR \-\-restricted .
 .PP
 Variables:
-.BR BASH_ARGC ", " BASH_ARGV ", " BASH_COMPAT ", " BASH_LOADABLES_PATH ,
-.B DIRSTACK
-with ~N, and those that a completion function reads, such as
-.BR COMP_WORDS .
+.BR BASH_ARGC ", " BASH_ARGV ", " BASH_COMPAT ,
+and
+.BR BASH_LOADABLES_PATH .
 .PP
 Different from bash:
 .IP \(bu 2
@@ -754,6 +960,30 @@ puts in the line, also for M\-& and for the correction of C\-x s.
 .IP \(bu 2
 Lists of names, \ew, \eW, and the lines about jobs show the control characters of a name as
 ^X or in octal, so that a name cannot send commands to the terminal.
+.IP \(bu 2
+A name of a directory that TAB completes inside a quote leaves the quote open, so that
+the path can go on.
+.IP \(bu 2
+.BR complete ,
+.BR compgen ,
+and
+.B dirs
+list in order. Commands that complete together do not share what
+.B compopt
+changes later. Specifications also count for a command inside $( ), and after a word such as
+if. The messages of a completion function are below the line, which is then drawn again.
+.IP \(bu 2
+The colors of a list come from the value that
+.B LS_COLORS
+has when the list is shown. If a part of it is no color, the list has none.
+.IP \(bu 2
+A process that
+.B disown
+took off the list keeps its status for
+.BR wait .
+The number of a job without job control, for
+.BR "jobs \-x" ,
+is that of its last process.
 .IP \(bu 2
 .B RANDOM
 gives other numbers for the same seed.

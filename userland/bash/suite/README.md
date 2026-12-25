@@ -3,7 +3,7 @@
 Each `gnu` case comes from `bcapture --linux`, which runs Debian 13's bash as a black box.
 `golden/ORACLE` has the version. Most cases read their script from `inputs/ID.in` on
 standard input, and one case has many small commands about one part of the language.
-Eighteen cases type keys at a terminal, and compare the screen after each step, the settings
+The cases that type keys at a terminal compare the screen after each step, the settings
 of the terminal, and the history file. The
 options are those of
 [bash(1)](https://manpages.debian.org/trixie/bash/bash.1.en.html), and the details come
@@ -50,6 +50,16 @@ cases leave out or avoid. bash(1) here lists the parts of the original that are 
   reference lists its options. A usage line names only the options that are there.
 - `hash -d` of a name that is not remembered always gives 1.
 - `wait %N` for a job whose end was already shown gives 127.
+- `complete`, `compgen`, and `dirs` list in order, and in the reference the order of
+  `complete -p` has no meaning. Commands that one `complete` names do not share what
+  `compopt` changes later.
+- `compgen -A binding` lists the commands that this editor has, and `compgen -A signal` the
+  names that the C library gives to the real-time signals.
+- `compgen -A hostname` also completes `user@name`.
+- A process that `disown` took off the list keeps its status for `wait`.
+- `jobs -x` finds the jobs of the shell inside `$( )`, and without job control it gives the
+  number of the last process. The reference gives the group of the shell itself.
+- `%?text` is not ambiguous when two processes of one job have the text.
 - After `set -m` without a terminal, jobs still have their own process groups. The
   reference turns job control off when it starts so.
 
@@ -81,6 +91,19 @@ At a terminal:
 - `output-meta off` shows every byte of a character in octal.
 - The words of `M-*` keep their quotes, Ctrl-G at the question about many completions ends
   it, and a trailing blank does not follow a unique match inside `"$(`.
+- The first word after `$(`, a backtick, or `(`, and after a word such as `if` or `!`, is a
+  command, whose own specification counts.
+- A completion function that prints does so on a line of its own, below what was typed.
+- With `-o filenames`, a `$` in a name is always quoted.
+- A directory that is completed inside a quote leaves the quote open, and a pattern inside a
+  quote lists nothing.
+- The colors of a list come from the value that `LS_COLORS` has when it is shown. When part
+  of it is not a color, the list has none, and there is no message. Endings match as in our
+  `ls`, and a dangling link with `ln=target` has no color.
+- `autocd` and `cdspell` count for a command of the shell itself, and not in a pipeline or
+  with `&`.
+- `read -e -N` that ends in a backslash adds no byte, and an `~/.inputrc` that includes
+  itself is read once.
 - `${!x}` in a line is never an event of the history.
 - A line that is refused in `~/.inputrc` gives a message with the name of the option and
   says that it is not supported.
