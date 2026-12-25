@@ -7326,9 +7326,13 @@ dependencies = [
 name = "whois"
 version = "0.1.1"
 dependencies = [
+ "bu-bytes",
  "bu-diag",
+ "bu-http",
  "bu-inet",
+ "bu-locale",
  "bu-opt",
+ "bu-regex",
  "bu-sys",
 ]
 
