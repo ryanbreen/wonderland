@@ -277,6 +277,11 @@ impl Input {
         self.entry.extend(self.ahead.drain(..).flatten());
     }
 
+    /// Whether the current line has not been read to its end.
+    pub fn newline_waits(&self) -> bool {
+        self.buf[self.pos..].contains(&b'\n')
+    }
+
     /// Go on after a signal interrupted a command that was being read.
     pub fn resume(&mut self) {
         self.failed = None;
@@ -462,6 +467,24 @@ impl Input {
             .map_or(0, |i| i + 1);
         let rest = &self.buf[start..];
         &rest[..rest.iter().position(|&b| b == b'\n').unwrap_or(rest.len())]
+    }
+
+    /// The text that ends at a position, or before it if that is a blank, back
+    /// to a blank or an operator, as messages about `[[` quote it.
+    pub fn text_before(&self, pos: usize) -> &[u8] {
+        let line = self.line_around(pos.min(self.buf.len()));
+        let start = line.as_ptr() as usize - self.buf.as_ptr() as usize;
+        let blank = |b: u8| matches!(b, b' ' | b'\t');
+        let Some(last) = (0..line.len().min(pos + 1 - start)).rfind(|&i| !blank(line[i])) else {
+            return b"";
+        };
+        let stops = |b: u8| blank(b) || matches!(b, b';' | b'|' | b'&');
+        let first = match line[..=last].iter().rposition(|&b| stops(b)) {
+            Some(i) if i < last && blank(line[i]) => i + 1,
+            Some(i) => i,
+            None => 0,
+        };
+        &line[first..=last]
     }
 
     fn splice(&mut self, start: usize, end: usize, text: &[u8]) {

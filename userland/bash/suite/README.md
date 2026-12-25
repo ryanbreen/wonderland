@@ -104,8 +104,7 @@ At a terminal:
   leave the older entries as they were. In some orders of keys, the reference puts the
   changed text into another entry. After `history -d` of old entries, it can also leave new
   commands out of the file.
-- In vi mode, a find with a count that has too few matches does nothing, and neither does a
-  change whose motion fails. The reference moves or erases part of the way.
+- In vi mode, a change whose motion fails does nothing. The reference erases a part.
 - A trap that prints during `read -e` prints below the line, which is then drawn again. A
   notice of `set -b` also draws the prompt again.
 - A line taller than the screen shows other rows of its start, and with

@@ -115,6 +115,7 @@ impl Shell {
                 return Err(Unwind::Abort);
             }
             if command.is_err() {
+                input.line += usize::from(input.newline_waits());
                 input.discard_line();
             }
             if kept && input.entry.len() > recorded {
@@ -158,9 +159,13 @@ impl Shell {
                     }
                 }
                 Err(error) => {
+                    let light = error.light && self.bash;
                     self.syntax_error(error, label);
-                    self.status = TROUBLE.into();
+                    self.status = if light { FAILURE } else { TROUBLE }.into();
                     input.ran = true;
+                    if light {
+                        continue;
+                    }
                     if !self.interactive {
                         return Err(Unwind::Abort);
                     }
@@ -193,16 +198,21 @@ impl Shell {
             prefix.extend(format!(": {label}").as_bytes());
         }
         let lines = file || !self.session || self.prompts;
-        if lines {
-            let gnu = self.toggles.is(Toggle::GnuErrors);
-            let start = if gnu { ":" } else { ": line " };
-            prefix.extend(format!("{start}{}", error.line).as_bytes());
-        }
-        prefix.extend(b": ");
+        let gnu = self.toggles.is(Toggle::GnuErrors);
+        let start = |line: usize| {
+            let place = match (lines, gnu) {
+                (false, _) => ": ".to_owned(),
+                (_, true) => format!(":{line}: "),
+                _ => format!(": line {line}: "),
+            };
+            [&prefix[..], place.as_bytes()].concat()
+        };
         let mut text = Vec::new();
-        for message in error.reason.iter().chain([&error.message]) {
-            text.extend([&prefix[..], message, b"\n"].concat());
+        for (line, message) in &error.reasons {
+            text.extend([&start(*line)[..], message, b"\n"].concat());
         }
+        let prefix = start(error.line);
+        text.extend([&prefix[..], &error.message, b"\n"].concat());
         if let Some(source) = error.source.filter(|_| lines) {
             text.extend([&prefix[..], b"`", &source, b"'\n"].concat());
         }
@@ -301,9 +311,15 @@ impl Shell {
     /// Run the traps that a finished command kept waiting, and then apply
     /// `set -e` to it.
     pub fn check(&mut self) -> Flow {
+        self.check_for(self.traps.pseudo)
+    }
+
+    /// The same, with the trap for ERR only if it was there already when the
+    /// command began, which can be a function that sets it.
+    fn check_for(&mut self, watched: bool) -> Flow {
         self.check_signals()?;
         if self.status != 0 && !self.guarded {
-            if self.traps.pseudo {
+            if watched {
                 self.run_pseudo(ERR)?;
             }
             if self.option(Opt::ErrExit) {
@@ -594,6 +610,14 @@ impl Shell {
             self.substituted = Some(0);
             return Ok(Vec::new());
         }
+        self.capture(|shell| match list.only_reads() {
+            Some(redirects) => shell.copy_file(redirects),
+            None => shell.list(list, true),
+        })
+    }
+
+    /// Run something in a subshell, and give what it writes.
+    pub fn capture(&mut self, run: impl FnOnce(&mut Self) -> Flow) -> Flow<Bytes> {
         let (reader, writer) = self.pipe()?;
         let pid = match self.spawn(None)? {
             Fork::Child => {
@@ -606,10 +630,7 @@ impl Shell {
                 self.nested = true;
                 let _ = sys::replace(writer.as_raw_fd(), 1);
                 drop(writer);
-                self.finish_child(|shell| match list.only_reads() {
-                    Some(redirects) => shell.copy_file(redirects),
-                    None => shell.list(list, true),
-                });
+                self.finish_child(run);
             }
             Fork::Parent(pid) => pid,
         };
@@ -667,6 +688,7 @@ impl Shell {
                 return Ok(());
             }
             self.halted = false;
+            let watched = self.traps.pseudo && self.traps.has(ERR);
             let result = self.simple(simple, &command.redirects, tail);
             if self.ends.len() > ends {
                 self.close_ends(ends);
@@ -679,7 +701,7 @@ impl Shell {
                 // The shell that started the process sees the failure.
                 return self.check_signals();
             }
-            return self.check();
+            return self.check_for(watched);
         }
         if command.redirects.is_empty() {
             let result = self.compound(command, tail, starts);
@@ -1749,7 +1771,12 @@ impl Shell {
                 return Ok(());
             }
             Found::Nothing => {
-                self.error_about(&words[0], "command not found");
+                let charset = self.charset();
+                if self.bash && quote::has_controls(&words[0], charset) {
+                    self.error_about(&quote::ansi(&words[0], charset), "command not found");
+                } else {
+                    self.error_about(&words[0], "command not found");
+                }
                 self.status = NOT_FOUND.into();
                 return Ok(());
             }

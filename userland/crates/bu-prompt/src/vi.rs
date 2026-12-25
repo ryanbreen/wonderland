@@ -174,9 +174,11 @@ impl Editor {
 
     /// Which way a command moves, with `big` for the words between blanks.
     fn repeat_motion(&mut self, go: fn(&mut Self, bool) -> bool, big: bool) -> Done {
+        let start = self.point;
         for _ in 0..self.times().max(0) {
             if !go(self, big) {
-                return Alert;
+                // Going part of the way is enough.
+                return if self.point == start { Alert } else { Fine };
             }
         }
         Fine
@@ -264,10 +266,17 @@ impl Editor {
     pub(crate) fn operate(&mut self, operator: Operator, motion: Function, moved: bool) -> Done {
         let start = operator.start;
         let end = std::mem::replace(&mut self.point, start);
+        let search = motion == ViCharSearch;
+        if !moved && motion != ViGotoMark && (start == end || search) {
+            self.ring();
+        }
+        // `t` and the character that is next. A change takes that one.
+        let next = moved && start == end && search;
+        if next && operator.act != Act::Change {
+            self.end_change();
+            return Alert;
+        }
         if !moved && start == end {
-            if motion != ViGotoMark {
-                self.ring();
-            }
             if operator.act == Act::Change {
                 // The change goes on with nothing deleted.
                 self.remember(Change::Begin);
@@ -282,7 +291,10 @@ impl Editor {
         if whole {
             range = 0..self.line.len();
         }
-        let included = matches!(motion, ViEndWord | ViCharSearch | ViMatch) && end > start;
+        let included = matches!(motion, ViEndWord | ViCharSearch | ViMatch)
+            && (end > start || moved && start == end);
+        // A search that found too few ends before the last one that it found.
+        let included = included && (moved || !search);
         if included {
             range.end += self.after(range.end);
         }
@@ -325,10 +337,9 @@ impl Editor {
     }
 
     fn find_character(&mut self, key: u8, text: &[u8]) -> Done {
-        let old = self.point;
         let back = key.is_ascii_uppercase();
+        // With a count that is too large, this is the last one.
         if !matches!(self.find(text, back), Fine) {
-            self.point = old;
             return Alert;
         }
         match key {
@@ -462,11 +473,13 @@ impl Editor {
 
     /// Do the last change again.
     fn redo(&mut self, history: &mut History, host: &mut dyn Host) -> Done {
-        let repeat = self.vi.repeat.clone();
+        let mut repeat = self.vi.repeat.clone();
         let Some(function) = repeat.function else {
             return Alert;
         };
-        let count = self.count.or(repeat.count);
+        let given = self.count;
+        let count = given.or(repeat.count);
+        repeat.count = count;
         self.count = count;
         self.vi.typed = repeat.clone();
         self.vi.repeating = true;
@@ -490,7 +503,17 @@ impl Editor {
                 let end = (self.point + text.len()).min(self.line.len());
                 self.delete(self.point..end);
             }
-            self.insert_text(text);
+            let inserts = matches!(
+                function,
+                ViInsertionMode
+                    | ViAppendMode
+                    | ViAppendEol
+                    | ViInsertBeg
+                    | ViOverstrike
+                    | ViReplace
+            );
+            let times = given.filter(|_| inserts).unwrap_or(1).clamp(1, 1 << 16);
+            self.insert_text(&text.repeat(times as usize));
             let place = self.point;
             self.movement();
             if matches!(function, ViChangeTo | ViSubst) {
@@ -589,7 +612,11 @@ impl Editor {
             ViPrevWord => self.repeat_motion(Self::word_start, big),
             ViBackwardWord | ViBword => self.repeat_motion(Self::word_start, false),
             ViBackwardBigword | ViBWord => self.repeat_motion(Self::word_start, true),
-            ViEndWord => self.repeat_motion(Self::word_end, big),
+            ViEndWord => {
+                // At the end of the line, that is where the word ends.
+                self.repeat_motion(Self::word_end, big);
+                Fine
+            }
             ViEword => self.repeat_motion(Self::word_end, false),
             ViEndBigword | ViEWord => self.repeat_motion(Self::word_end, true),
             ViFirstPrint | ViBackToIndent => {

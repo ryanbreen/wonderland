@@ -42,6 +42,20 @@ impl Expression {
 /// Where `=~` puts what its groups matched.
 pub const MATCHES: &[u8] = b"BASH_REMATCH";
 
+/// Whether a word shows the bracket of a subscript, outside of single quotes.
+/// Its expansions are then those of the subscript.
+fn names_element(parts: &[Part]) -> bool {
+    fn bracket(parts: &[Part]) -> Option<bool> {
+        parts.iter().find_map(|part| match part {
+            Part::Lit(text) => text.contains(&b'[').then_some(true),
+            Part::Quoted(text) => text.contains(&b'[').then_some(false),
+            Part::Double(parts) => bracket(parts),
+            _ => None,
+        })
+    }
+    bracket(parts) == Some(true)
+}
+
 impl Shell {
     /// Decide an expression: 0 for true, 1 for false, and 2 for a regular
     /// expression that is not valid.
@@ -76,7 +90,7 @@ impl Shell {
                 let text = self.expand_text(word)?;
                 self.trace_test(negated, &[&[b'-', *operator], shown(&text)])?;
                 let found = match operator {
-                    b'v' => self.has_value(&text)?,
+                    b'v' => self.is_there(&text, names_element(&word.0))?,
                     _ => self.unary(*operator, &text),
                 };
                 (!found).into()
@@ -158,6 +172,11 @@ impl Shell {
     /// Whether the variable, the positional parameter, or the element that
     /// this names is set.
     pub fn has_value(&mut self, name: &[u8]) -> Flow<bool> {
+        self.is_there(name, false)
+    }
+
+    /// The same. An `expanded` subscript is not expanded once more.
+    fn is_there(&mut self, name: &[u8], expanded: bool) -> Flow<bool> {
         if let Ok(Ok(number)) = std::str::from_utf8(name).map(str::parse::<usize>) {
             return Ok(number <= self.parameters.len());
         }
@@ -169,7 +188,14 @@ impl Shell {
         };
         let name = self.follow(name).0;
         if self.is_map(&name) {
-            let key = self.given_subscript(&name, subscript)?;
+            let key = if expanded {
+                subscript.to_vec()
+            } else {
+                self.given_subscript(&name, subscript)?
+            };
+            if key.is_empty() {
+                self.error_about(&name, "bad array subscript");
+            }
             if matches!(&key[..], b"@" | b"*") && !self.elements(&name).is_empty() {
                 return Ok(true);
             }
@@ -178,7 +204,11 @@ impl Shell {
         if matches!(subscript, b"@" | b"*") {
             return Ok(self.element_count(&name) > 0);
         }
-        let subscript = self.subscript_text(&name, subscript)?;
+        let subscript = if expanded {
+            subscript.to_vec()
+        } else {
+            self.subscript_text(&name, subscript)?
+        };
         let index = self.evaluate_text(&subscript, b"")?;
         let index = self.index(&name, index);
         if index.is_none() {

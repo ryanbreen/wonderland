@@ -19,6 +19,11 @@ pub enum Part {
     Tilde(Bytes),
     Param(Box<Param>),
     Command(Rc<List>),
+    /// Commands in backquotes that have an error, and their line.
+    Unparsed {
+        text: Bytes,
+        line: usize,
+    },
     Arith(Vec<Part>),
     Double(Vec<Part>),
     /// `{a,b}` or `{1..5}`, which makes several words of its word.
@@ -346,7 +351,9 @@ impl Redirect {
                 Part::Lit(_) | Part::Quoted(_) | Part::Tilde(_) => true,
                 Part::Double(parts) => plain(parts),
                 Part::Param(_) | Part::Command(_) | Part::Arith(_) => false,
-                Part::Brace(_) | Part::Process { .. } | Part::Raw(_) => false,
+                Part::Brace(_) | Part::Process { .. } | Part::Raw(_) | Part::Unparsed { .. } => {
+                    false
+                }
             })
         }
         if self.variable.is_some() {

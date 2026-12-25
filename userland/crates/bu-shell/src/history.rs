@@ -452,7 +452,9 @@ impl Shell {
         let Some(entry) = self.past.list.get_mut(last) else {
             return;
         };
-        let dropped = text.is_empty() && !open.inside && !(keeps && open.ended);
+        let comment = !keeps && text.trim_ascii_start().starts_with(b"#");
+        let empty = text.is_empty() && !open.commented && !(keeps && open.ended);
+        let dropped = (empty || comment) && !open.inside;
         if !self.past.recorded || dropped {
             return;
         }

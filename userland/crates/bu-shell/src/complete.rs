@@ -210,7 +210,7 @@ impl Shell {
                 _ => false,
             },
             Part::Command(_) | Part::Arith(_) | Part::Brace(_) => false,
-            Part::Process { .. } | Part::Raw(_) => false,
+            Part::Process { .. } | Part::Raw(_) | Part::Unparsed { .. } => false,
         })
     }
 

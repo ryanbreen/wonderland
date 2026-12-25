@@ -27,6 +27,8 @@ pub struct Open {
     pub ended: bool,
     /// Whether the last word is the name after `for` or `select`.
     pub named: bool,
+    /// Whether the last line ends with a comment after something else.
+    pub commented: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -82,7 +84,11 @@ pub struct Lines {
     /// The next word is the name of a function, or it can be one of a
     /// coprocess.
     named: Option<bool>,
+    /// Whether the last line ends with a comment, and has nothing else.
     commented: bool,
+    alone: bool,
+    /// Whether empty lines came after such a line.
+    parted: bool,
     joins: bool,
 }
 
@@ -99,6 +105,8 @@ impl Default for Lines {
             names: None,
             named: None,
             commented: false,
+            alone: false,
+            parted: false,
             joins: false,
         }
     }
@@ -112,6 +120,13 @@ impl Lines {
     /// Take another line, with its newline.
     pub fn add(&mut self, line: &[u8]) {
         self.text.extend(line);
+        let line = line.trim_ascii_start();
+        if !line.is_empty() {
+            (self.commented, self.parted) = (false, false);
+        } else if self.commented {
+            (self.commented, self.parted) = (false, true);
+        }
+        self.alone = line.starts_with(b"#");
         while let Some(b) = self.peek(0) {
             if self.reading {
                 if !self.pass_document() {
@@ -152,6 +167,8 @@ impl Lines {
             Between::Nothing
         } else if inside || self.commented {
             Between::Newline
+        } else if self.parted {
+            Between::Blank
         } else {
             match (self.levels.last(), self.last) {
                 (Some(Level::Math | Level::Condition | Level::Brace), _) => Between::Semicolon,
@@ -166,6 +183,7 @@ impl Lines {
             inside,
             ended: !self.reading && self.last == Last::Document,
             named: self.names == Some((1, false)),
+            commented: self.commented && !self.alone,
         }
     }
 

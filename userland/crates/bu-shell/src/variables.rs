@@ -267,7 +267,7 @@ pub struct Item {
 /// value.
 fn runs(parts: &[Part]) -> bool {
     parts.iter().any(|part| match part {
-        Part::Command(_) | Part::Process { .. } | Part::Raw(_) => true,
+        Part::Command(_) | Part::Unparsed { .. } | Part::Process { .. } | Part::Raw(_) => true,
         Part::Double(parts) | Part::Arith(parts) => runs(parts),
         Part::Param(param) => {
             let hides = matches!(&param.name, Name::Element(_, subscript) if runs(subscript));

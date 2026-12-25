@@ -444,8 +444,13 @@ impl Shell {
             .value(b"TMOUT")
             .and_then(|limit| crate::builtins::seconds(&limit));
         let limit = limit.filter(|limit| first && !limit.is_zero());
+        let prompt = self.prompt(first);
+        if first {
+            // A command in the prompt can outlive a job.
+            self.notify();
+        }
         let asked = Asked {
-            prompt: self.prompt(first),
+            prompt,
             start: self.typing.draft.take().unwrap_or_default(),
             command: true,
             hidden: false,
@@ -454,7 +459,13 @@ impl Shell {
             delimiter: Some(b'\n'),
         };
         match self.type_line(&asked)? {
-            Typed::Line(line) => Ok(Some([&line[..], b"\n"].concat())),
+            Typed::Line(line) => {
+                if let Err(unwind) = self.run_traps() {
+                    self.unwind = Some(unwind);
+                    return Err(io::ErrorKind::Interrupted.into());
+                }
+                Ok(Some([&line[..], b"\n"].concat()))
+            }
             Typed::End => Ok(None),
             Typed::Time => {
                 self.error_text(b"\x07timed out waiting for input: auto-logout\n");
@@ -814,6 +825,14 @@ impl Shell {
         if !pastes && window() != drawing.editor.size && window().1 != 0 {
             drawing.editor.size = window();
             self.follow_size(false);
+            if asked.command && self.traps.follows_window() {
+                // What the action writes comes at the cursor, and the line
+                // stays as it was.
+                if let Err(unwind) = self.run_traps() {
+                    self.unwind = Some(unwind);
+                }
+                return Ok(Waited::Again);
+            }
             drawing.erase();
             return Ok(Waited::Again);
         }

@@ -16,12 +16,15 @@ use std::{
 pub struct SyntaxError {
     pub line: usize,
     pub message: Bytes,
-    /// What a message before that one says.
-    pub reason: Option<Bytes>,
+    /// The messages before that one, with their lines.
+    pub reasons: Vec<(usize, Bytes)>,
+    /// Whether a script goes on with the next line.
+    pub light: bool,
     /// The text of the offending line.
     pub source: Option<Bytes>,
 }
 
+const AT_END: &[u8] = b"syntax error: unexpected end of file";
 const UNEXPECTED: &[u8] = b"syntax error near unexpected token `";
 
 type Parsed<T> = Result<T, SyntaxError>;
@@ -140,6 +143,13 @@ fn is_plain(b: u8) -> bool {
     b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b',' | b'%') || !b.is_ascii()
 }
 
+fn lighter(error: SyntaxError) -> SyntaxError {
+    SyntaxError {
+        light: true,
+        ..error
+    }
+}
+
 /// What `[[` needs where it finds something else.
 enum Needs {
     Expression,
@@ -176,6 +186,8 @@ pub struct Parser<'a> {
     alias_at: Option<(usize, usize)>,
     /// Whether words are only their source.
     keeps: bool,
+    /// The line of the last `((` that no parentheses end.
+    endless: Option<usize>,
     /// Where the first line of the last loop or `case` ends.
     header: usize,
 }
@@ -211,6 +223,7 @@ impl<'a> Parser<'a> {
             word_at: None,
             alias_at: None,
             keeps: false,
+            endless: None,
             header: 0,
         }
     }
@@ -219,6 +232,7 @@ impl<'a> Parser<'a> {
     pub fn keeping(input: &'a mut Input, host: &'a mut dyn Host) -> Self {
         Self {
             keeps: true,
+            endless: None,
             ..Self::new(input, host)
         }
     }
@@ -250,7 +264,8 @@ impl<'a> Parser<'a> {
         Err(SyntaxError {
             line: self.input.line,
             message: message.into(),
-            reason: None,
+            reasons: Vec::new(),
+            light: false,
             source: None,
         })
     }
@@ -259,7 +274,8 @@ impl<'a> Parser<'a> {
         Err(SyntaxError {
             line,
             message: format!("unexpected EOF while looking for matching `{close}'").into(),
-            reason: None,
+            reasons: Vec::new(),
+            light: false,
             source: None,
         })
     }
@@ -272,8 +288,9 @@ impl<'a> Parser<'a> {
         let Some(first) = self.at(0) else {
             return Err(SyntaxError {
                 line,
-                message: b"syntax error: unexpected end of file".to_vec(),
-                reason: None,
+                message: AT_END.to_vec(),
+                reasons: Vec::new(),
+                light: false,
                 source: None,
             });
         };
@@ -292,7 +309,8 @@ impl<'a> Parser<'a> {
         Err(SyntaxError {
             line,
             message,
-            reason: None,
+            reasons: Vec::new(),
+            light: false,
             source: Some(self.input.line_around(start).to_vec()),
         })
     }
@@ -682,11 +700,9 @@ impl<'a> Parser<'a> {
         } else if let Some(kind) = self.arithmetic_command()? {
             kind
         } else if self.take("(") {
-            let body = self.some_commands()?;
-            if !self.take(")") {
-                return self.unexpected();
-            }
-            Kind::Subshell(body)
+            let endless = self.endless.take();
+            let body = self.subshell();
+            Kind::Subshell(body.map_err(|error| self.or_endless(error, endless))?)
         } else {
             return self.simple(line, aliased);
         };
@@ -715,6 +731,15 @@ impl<'a> Parser<'a> {
             redirects,
             text,
         })
+    }
+
+    /// The rest of `(commands)`.
+    fn subshell(&mut self) -> Parsed<List> {
+        let body = self.some_commands()?;
+        if !self.take(")") {
+            return self.unexpected();
+        }
+        Ok(body)
     }
 
     /// `((expression))`, or nothing if this is not one.
@@ -832,6 +857,7 @@ impl<'a> Parser<'a> {
 
     /// The rest of `for ((first; condition; step))`.
     fn count(&mut self) -> Parsed<Kind> {
+        let whole = self.input.pos;
         self.skip(2);
         let mut parts: [Vec<Part>; 3] = Default::default();
         for (i, part) in parts.iter_mut().enumerate() {
@@ -845,7 +871,7 @@ impl<'a> Parser<'a> {
             }
             let end: &[u8] = if i < 2 { b";" } else { b"))" };
             if !self.is_at(0, end) {
-                return self.unexpected();
+                return self.count_error(whole);
             }
             self.skip(end.len());
         }
@@ -853,6 +879,37 @@ impl<'a> Parser<'a> {
         self.linebreak()?;
         let body = self.do_group()?;
         Ok(Kind::Count { parts, body })
+    }
+
+    /// Report what is wrong in `((...))` that is not three expressions.
+    fn count_error<T>(&mut self, whole: usize) -> Parsed<T> {
+        let line = self.input.line;
+        let more = self.at(0) == Some(b';');
+        while self.at(0) == Some(b';') {
+            self.skip(1);
+            self.word(Mode::Count)?;
+        }
+        if !self.is_at(0, b"))") {
+            self.skip(1);
+            self.skip_blank();
+            let next = self.at(0).map_or(b'\n', |b| b);
+            let near = if next == b'\n' { b')' } else { next };
+            let source = Some(self.input.line_around(whole).to_vec());
+            let failed = self.fail([&b"syntax error near `"[..], &[near], b"'"].concat());
+            return failed.map_err(|error| SyntaxError { source, ..error });
+        }
+        self.skip(2);
+        let reason: &[u8] = if more {
+            b"syntax error: `;' unexpected"
+        } else {
+            b"syntax error: arithmetic expression required"
+        };
+        let text = [b"syntax error: `", self.input.slice(whole), b"'"].concat();
+        self.fail(text).map_err(|mut error| {
+            error.line = line;
+            error.reasons.push((line, reason.to_vec()));
+            error
+        })
     }
 
     fn case(&mut self) -> Parsed<Kind> {
@@ -908,10 +965,11 @@ impl<'a> Parser<'a> {
 
     /// The expression of `[[ ... ]]`.
     fn test(&mut self) -> Parsed<Condition> {
+        let line = self.input.line;
         self.skip(2);
         let condition = self.any_of()?;
         if !self.ends_test() {
-            return self.test_error(Needs::End);
+            return self.test_error(Needs::End, line);
         }
         self.skip(2);
         Ok(condition)
@@ -950,9 +1008,13 @@ impl<'a> Parser<'a> {
         }
         let condition = if self.take("(") {
             self.nest()?;
-            let condition = self.any_of()?;
+            let line = self.input.line;
+            let condition = self.any_of().map_err(|mut error| {
+                error.reasons.push((line, b"expected `)'".to_vec()));
+                error
+            })?;
             if !self.take(")") {
-                return self.test_error(Needs::Parenthesis);
+                return self.test_error(Needs::Parenthesis, line);
             }
             self.newlines()?;
             if self.keeps {
@@ -976,13 +1038,14 @@ impl<'a> Parser<'a> {
             "=", "==", "!=", "=~", "<", ">", "-eq", "-ne", "-lt", "-le", "-gt", "-ge", "-nt",
             "-ot", "-ef",
         ];
+        let line = self.input.line;
         if self.ends_test() {
-            return self.test_error(Needs::Expression);
+            return self.test_error(Needs::Expression, line);
         }
         let start = self.input.pos;
         let mut left = self.word(Mode::Word)?;
         if left.is_empty() {
-            return self.test_error(Needs::Expression);
+            return self.test_error(Needs::Expression, line);
         }
         mark_tildes(&mut left, false);
         let source = self.input.slice(start);
@@ -1006,7 +1069,7 @@ impl<'a> Parser<'a> {
         let Some(operator) = operator else {
             let ends = matches!(self.operator(), Some("&&" | "||" | ")")) || self.ends_test();
             if !ends {
-                return self.test_error(Needs::Operator);
+                return self.test_error(Needs::Operator, line);
             }
             return Ok(Condition::Unary {
                 operator: b'n',
@@ -1029,34 +1092,43 @@ impl<'a> Parser<'a> {
     }
 
     fn test_operand(&mut self, operator: &'static str, mode: Mode) -> Parsed<Word> {
+        let line = self.input.line;
         if self.ends_test() {
-            return self.test_error(Needs::Operand(operator));
+            return self.test_error(Needs::Operand(operator), line);
         }
         let start = self.input.pos;
         let mut parts = self.word(mode)?;
         if parts.is_empty() {
-            return self.test_error(Needs::Operand(operator));
+            return self.test_error(Needs::Operand(operator), line);
         }
         mark_tildes(&mut parts, false);
         Ok(self.finish(start, parts))
     }
 
-    /// Report the token here, which `[[` cannot have.
-    fn test_error<T>(&mut self, needs: Needs) -> Parsed<T> {
+    /// Report the token here, which `[[` cannot have. The first message names
+    /// a line.
+    fn test_error<T>(&mut self, needs: Needs, line: usize) -> Parsed<T> {
         self.skip_blank();
-        let word = self.at(0).is_some_and(|b| !ends_word(b));
+        let ends = matches!(needs, Needs::Parenthesis) && self.ends_test();
+        let word = !ends && self.at(0).is_some_and(|b| !ends_word(b));
         let unexpected = self.unexpected::<T>();
         let Err(mut error) = unexpected else {
             return unexpected;
         };
         let Some(token) = error.message.strip_prefix(UNEXPECTED) else {
+            let reason = match needs {
+                Needs::Expression => "unexpected token `EOF' in conditional command",
+                Needs::Parenthesis => "unexpected token `EOF', expected `)'",
+                _ => "unexpected EOF while looking for `]]'",
+            };
+            error.reasons.push((line, reason.into()));
             return Err(error);
         };
         let token = token.to_vec();
         let quoted = |before: &str, after: &str| {
             Some([before.as_bytes(), b" `", &token, after.as_bytes()].concat())
         };
-        error.reason = match (needs, word) {
+        let reason = match (needs, word) {
             (Needs::Expression, true) => None,
             (Needs::Expression, _) => quoted("unexpected token", " in conditional command"),
             (Needs::Operator, true) => Some(b"conditional binary operator expected".to_vec()),
@@ -1067,6 +1139,7 @@ impl<'a> Parser<'a> {
                 "unexpected argument",
                 &format!(" to conditional {kind} operator"),
             ),
+            (Needs::Parenthesis, true) => Some(b"expected `)'".to_vec()),
             (Needs::Parenthesis, _) => quoted("unexpected token", ", expected `)'"),
             (Needs::End, true) => Some(b"syntax error in conditional expression".to_vec()),
             (Needs::End, _) => quoted(
@@ -1074,7 +1147,10 @@ impl<'a> Parser<'a> {
                 "",
             ),
         };
-        error.message = [b"syntax error near `", &token[..]].concat();
+        error.reasons.extend(reason.map(|reason| (line, reason)));
+        // The word has been read, and another token with it.
+        let near = self.input.text_before(self.input.pos);
+        error.message = [b"syntax error near `", near, b"'"].concat();
         Err(error)
     }
 
@@ -1275,7 +1351,7 @@ impl<'a> Parser<'a> {
             self.newlines()?;
             start = self.input.pos;
             let Some(b) = self.at(0) else {
-                return self.unclosed(line, ')');
+                return self.unclosed(line, ')').map_err(lighter);
             };
             if b == b')' {
                 self.skip(1);
@@ -1310,18 +1386,12 @@ impl<'a> Parser<'a> {
             }
             match self.operand()? {
                 Some(word) => elements.push(Element::Word(word)),
-                None => return self.unexpected(),
+                None => return self.unexpected().map_err(lighter),
             }
         }
     }
 
     fn function(&mut self, line: usize, name: Bytes) -> Parsed<Command> {
-        if name.iter().any(|b| b"'\"\\$`".contains(b)) {
-            let mut message = b"`".to_vec();
-            message.extend(name);
-            message.extend(b"': not a valid identifier");
-            return self.fail(message);
-        }
         self.linebreak()?;
         if !self.is_compound() {
             return self.unexpected();
@@ -1329,6 +1399,11 @@ impl<'a> Parser<'a> {
         let start = self.input.pos;
         let waiting = self.pending.len();
         let body = self.command()?;
+        if name.iter().any(|b| b"'\"\\$`".contains(b)) {
+            let message = [&b"`"[..], &name, b"': not a valid identifier"].concat();
+            let failed = self.fail(message).map_err(lighter);
+            return failed.map_err(|error| SyntaxError { line, ..error });
+        }
         let source = Rc::new(RefCell::new(Bytes::new()));
         if self.dialect.bash {
             source.borrow_mut().extend(self.input.slice(start));
@@ -1593,7 +1668,8 @@ impl<'a> Parser<'a> {
                         return Err(SyntaxError {
                             line: pending.line,
                             message,
-                            reason: None,
+                            reasons: Vec::new(),
+                            light: false,
                             source: None,
                         });
                     }
@@ -1711,7 +1787,7 @@ impl<'a> Parser<'a> {
                     Mode::Double => self.unclosed(opened, '"'),
                     Mode::Pattern | Mode::Regex if depth == 0 => Ok(parts),
                     Mode::Arith | Mode::Pattern | Mode::Regex => self.unclosed(opened, ')'),
-                    Mode::Index => self.unclosed(opened, ']'),
+                    Mode::Index => self.unclosed(opened, '}'),
                     _ => self.unclosed(opened, '}'),
                 };
             };
@@ -1902,15 +1978,24 @@ impl<'a> Parser<'a> {
                 self.braced(mode)?
             }
             Some(b'(') => {
-                let parts = if self.at(2) == Some(b'(') {
+                let begins = self.at(2) == Some(b'(');
+                let parts = if begins {
                     self.nest()?;
                     self.arithmetic(3)?
                 } else {
                     None
                 };
+                let endless = self.endless.take();
                 match parts {
                     Some(parts) => Part::Arith(parts),
-                    None => Part::Command(Rc::new(self.substitution()?)),
+                    None => {
+                        let line = self.input.line;
+                        let list = self.substitution();
+                        let ends = endless.is_none() && self.at(0).is_none();
+                        let endless = if ends && begins { Some(line) } else { endless };
+                        let list = list.map_err(|error| self.or_endless(error, endless))?;
+                        Part::Command(Rc::new(list))
+                    }
                 }
             }
             Some(b'\'') if !quoted || mode == Mode::QuotedBrace && self.dialect.inner_quotes => {
@@ -1985,10 +2070,15 @@ impl<'a> Parser<'a> {
         self.skip(2);
         // A here-document inside belongs to the inner commands.
         let outer = std::mem::take(&mut self.pending);
-        let list = self.commands()?;
-        if self.at(0).is_none() {
-            return self.unclosed(self.input.line, ')');
+        let list = self.commands();
+        // The end of the text is the end of this first.
+        let ends = |error: &SyntaxError| error.message == AT_END;
+        if self.at(0).is_none() && list.as_ref().err().is_none_or(ends) {
+            let reasons = list.err().map_or(Vec::new(), |error| error.reasons);
+            let failed = self.unclosed(self.input.line, ')');
+            return failed.map_err(|error| SyntaxError { reasons, ..error });
         }
+        let list = list?;
         if !self.take(")") {
             return self.unexpected();
         }
@@ -2016,6 +2106,7 @@ impl<'a> Parser<'a> {
         self.skip(len);
         let start = self.input.pos;
         let parts = self.word(Mode::Arith).ok();
+        let endless = parts.is_none() && self.at(0).is_none();
         let parts = parts.map(|parts| self.expression(start, parts));
         self.pending = outer;
         // Text inside is read again with its outer command, and must not
@@ -2027,7 +2118,17 @@ impl<'a> Parser<'a> {
             Some(_) => self.input.keep(mark),
             None => self.input.rewind(mark),
         }
+        if endless && self.dialect.bash {
+            self.endless = Some(self.input.line);
+        }
         Ok(parts)
+    }
+
+    /// The error of commands that begin with two parentheses, or that their
+    /// text ends in an expression.
+    fn or_endless(&self, error: SyntaxError, endless: Option<usize>) -> SyntaxError {
+        let unclosed = |line| self.unclosed::<()>(line, ')').err();
+        endless.and_then(unclosed).unwrap_or(error)
     }
 
     /// An expression that began at `start` and ended with two parentheses, or
@@ -2300,15 +2401,25 @@ impl<'a> Parser<'a> {
                 _ => text.push(b),
             }
         }
+        // Bash finds an error in it only when it runs.
+        let source = self.dialect.bash.then(|| text.clone());
         let mut input = Input::inner(text, line);
         let mut parser = Parser::new(&mut input, self.host);
         parser.dialect.lists = false;
-        let list = parser.commands()?;
-        parser.here_documents()?;
-        if parser.at(0).is_some() {
-            return parser.unexpected();
+        match (parser.whole(), source) {
+            (Err(_), Some(text)) => Ok(Part::Unparsed { text, line }),
+            (list, _) => Ok(Part::Command(Rc::new(list?))),
         }
-        Ok(Part::Command(Rc::new(list)))
+    }
+
+    /// The commands of all of the text.
+    fn whole(&mut self) -> Parsed<List> {
+        let list = self.commands()?;
+        self.here_documents()?;
+        if self.at(0).is_some() {
+            return self.unexpected();
+        }
+        Ok(list)
     }
 
     /// The rest of `$'...'`.

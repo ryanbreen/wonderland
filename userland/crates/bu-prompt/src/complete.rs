@@ -271,7 +271,16 @@ impl Editor {
             return Fine;
         }
         let any_case = self.settings.is(Switch::CompletionIgnoreCase);
-        let start_of_all = common(&matches.names, any_case);
+        let mut start_of_all = common(&matches.names, any_case);
+        if any_case {
+            // The first name whose case is that of the line gives the text.
+            let typed = old.get(matches.head.len()..).unwrap_or_default();
+            let typed = typed.strip_prefix(b"'").or(typed.strip_prefix(b"\""));
+            let typed = typed.unwrap_or(old.get(matches.head.len()..).unwrap_or_default());
+            if let Some(name) = matches.names.iter().find(|name| name.starts_with(typed)) {
+                start_of_all = name[..start_of_all.len()].to_vec();
+            }
+        }
         let mut text = self.quoted(&start_of_all, &matches, host);
         // Quotes around nothing stay.
         let empty = start_of_all.is_empty() && old.starts_with(&matches.head);

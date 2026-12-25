@@ -1621,7 +1621,7 @@ pub fn read(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     // A time that the clock cannot hold is as good as no limit.
     reading.deadline = time.and_then(|time| Instant::now().checked_add(time));
     let mut off = 0;
-    if reading.count.is_some() {
+    if reading.count.is_some() || shell.bash && reading.delimiter != b'\n' {
         off |= lflag::ICANON;
     }
     if silent {

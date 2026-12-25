@@ -268,6 +268,7 @@ impl Shell {
         let reference = |name: &Bytes| self.variables.get(name).is_some_and(|v| v.reference);
         let single = |part: &Part| match part {
             Part::Lit(_) | Part::Quoted(_) | Part::Command(_) | Part::Arith(_) => true,
+            Part::Unparsed { .. } => true,
             Part::Param(param) => {
                 let plain = match &param.name {
                     Name::Var(name) => !reference(name),
@@ -491,6 +492,11 @@ impl Shell {
                 let text = self.substitute(list)?;
                 out.text.extend(&text, result);
             }
+            Part::Unparsed { text, line } => {
+                let mut input = Input::text(text.clone(), *line);
+                let text = self.capture(|shell| shell.run(&mut input, "command substitution"))?;
+                out.text.extend(&text, result);
+            }
             Part::Arith(parts) => {
                 let value = self.calculate(parts)?;
                 out.text.extend(value.to_string().as_bytes(), result);
@@ -629,6 +635,10 @@ impl Shell {
         let Some(value) = value else {
             if matches!(param.op, Op::Test { .. }) {
                 return self.operate(&Name::Var(Vec::new()), &param.op, flags, out);
+            }
+            // The name can be missing in an element, which gives nothing.
+            if matches!(param.name, Name::Element(..)) {
+                return Ok(Produced::Something);
             }
             self.error_about(&spelled(&param.name), "invalid indirect expansion");
             return Err(self.abort());
@@ -1258,6 +1268,7 @@ fn written(part: &Part) -> Bytes {
             (name, _) => [&b"${"[..], &spelled(name), b"}"].concat(),
         },
         Part::Command(_) => b"$(...)".to_vec(),
+        Part::Unparsed { text, .. } => [&b"`"[..], text, b"`"].concat(),
         Part::Arith(parts) => [&b"$(("[..], &written_all(parts), b"))"].concat(),
         Part::Process { read, .. } => if *read { b"<(...)" } else { b">(...)" }.to_vec(),
         Part::Brace(Brace::List(list)) => {

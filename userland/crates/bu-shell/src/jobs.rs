@@ -280,6 +280,8 @@ pub struct Jobs {
     gone: Vec<i32>,
     /// A subshell can list the jobs of its parent, but they are not its own.
     pub inherited: bool,
+    /// How many processes ended since the action for SIGCHLD ran, or was set.
+    pub ends: usize,
     /// Whether the user turned job control off, and with it the news.
     pub quiet: bool,
     /// Above 0 if `exit` warned about jobs in this command or the one before
@@ -309,6 +311,15 @@ impl Jobs {
     fn touch(&mut self, number: usize) {
         self.recent.retain(|&n| n != number);
         self.recent.push(number);
+    }
+
+    /// Let the running job with the highest number be the last one used.
+    fn sort_running(&mut self) {
+        let runs = |n: &usize| self.index(*n).map(|i| self.list[i].state()) == Some(State::Running);
+        let (mut order, stopped): (Vec<_>, Vec<_>) = self.recent.iter().partition(|&n| runs(n));
+        order.sort_unstable();
+        order.extend(stopped);
+        self.recent = order;
     }
 
     fn add(&mut self, mut job: Job) -> usize {
@@ -354,7 +365,10 @@ impl Jobs {
         for pid in std::mem::take(&mut self.gone) {
             match sys::wait(pid, false, false) {
                 Ok(None) => self.gone.push(pid),
-                Ok(Some((_, status))) => self.keep(pid, State::new(status)),
+                Ok(Some((_, status))) => {
+                    self.keep(pid, State::new(status));
+                    self.ends += 1;
+                }
                 Err(_) => {}
             }
         }
@@ -676,6 +690,7 @@ impl Shell {
         if let ([pid], false) = (pids, self.traps.handles_any()) {
             loop {
                 if let Some(found) = look(*pid, true) {
+                    self.jobs.ends += 1;
                     return Some(found);
                 }
             }
@@ -702,7 +717,20 @@ impl Shell {
             let _ = old.suspend_without(handled);
         };
         let _ = old.restore();
+        if let Some((_, State::Ended(Some(_)))) = result {
+            self.jobs.ends += 1;
+        }
         result
+    }
+
+    /// What finds the signal that interrupts `wait`. In bash the end of a child
+    /// does not, whatever its action is.
+    fn wakes(&self) -> fn(&Traps) -> Option<i32> {
+        if self.bash {
+            Traps::interrupting
+        } else {
+            Traps::ending_wait
+        }
     }
 
     /// Wait for a process of the shell that is not a job.
@@ -1025,6 +1053,7 @@ impl Shell {
             let before = job.state();
             let control = job.group.is_some();
             for process in &mut job.processes {
+                let running = !matches!(process.state, State::Ended(_));
                 while !matches!(process.state, State::Ended(_)) {
                     process.state = match sys::wait(process.pid, false, control) {
                         Ok(Some((_, status))) => State::new(status),
@@ -1032,6 +1061,8 @@ impl Shell {
                         Err(_) => State::Ended(None),
                     };
                 }
+                let ended = running && matches!(process.state, State::Ended(Some(_)));
+                self.jobs.ends += usize::from(ended);
             }
             job.changed |= job.state() != before;
         }
@@ -1215,6 +1246,17 @@ impl Shell {
         match found {
             Ok(index) => return Some(index),
             Err(Missing::Job) => self.error_about(&subject, "no such job"),
+            Err(Missing::Ambiguous) if self.bash => {
+                // The message has the text without the characters that say how
+                // it names a job.
+                let text = id.strip_prefix(b"%").unwrap_or(id);
+                let text = text.strip_prefix(b"?").unwrap_or(text);
+                let short = [command.as_bytes(), b": ", text].concat();
+                self.error_about(&short, "ambiguous job spec");
+                if ["jobs", "disown"].contains(&command) {
+                    self.error_about(&subject, "no such job");
+                }
+            }
             Err(Missing::Ambiguous) => self.error_about(&subject, "ambiguous job spec"),
         }
         None
@@ -1503,7 +1545,8 @@ pub fn bg(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         }
         let job = &shell.jobs.list[index];
         let line = if shell.bash {
-            let start = format!("[{number}]{} ", shell.jobs.mark(job));
+            let mark = shell.jobs.mark(job).to_string();
+            let start = format!("[{number}]{} ", mark.trim());
             let place = shell.job_place(job, b"  ");
             let text = shell.job_text(job);
             [start.as_bytes(), &text, b" &", &place, b"\n"].concat()
@@ -1517,7 +1560,11 @@ pub fn bg(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
             status = 1;
             continue;
         }
-        shell.jobs.touch(number);
+        if shell.bash {
+            shell.jobs.sort_running();
+        } else {
+            shell.jobs.touch(number);
+        }
         shell.background = Some(pid);
     }
     Ok(status)
@@ -1552,8 +1599,8 @@ impl Shell {
                 return Ok(one.map_or(job.state(), |p| p.state).status());
             };
             let (child, control) = (job.processes[process].pid, job.group.is_some());
-            let Some((_, state)) = self.await_child(&[child], control, Traps::ending_wait) else {
-                return Err(self.traps.ending_wait().unwrap_or(0));
+            let Some((_, state)) = self.await_child(&[child], control, self.wakes()) else {
+                return Err(self.wakes()(&self.traps).unwrap_or(0));
             };
             self.child_changed(child, state);
             let job = &self.jobs.list[index];
@@ -1741,9 +1788,9 @@ fn wait_next(shell: &mut Shell, ids: &[Bytes], last: &mut Option<i32>) -> Flow<i
             return Ok(NOT_FOUND.into());
         }
         let control = shell.control;
-        match shell.await_child(&pids, control, Traps::ending_wait) {
+        match shell.await_child(&pids, control, shell.wakes()) {
             Some((pid, state)) => shell.child_changed(pid, state),
-            None => return Ok(128 + shell.traps.ending_wait().unwrap_or(0)),
+            None => return Ok(128 + shell.wakes()(&shell.traps).unwrap_or(0)),
         }
     }
 }
@@ -1810,9 +1857,8 @@ fn wait_for(shell: &mut Shell, ids: &[Bytes], ends: bool, last: &mut Option<i32>
                 }
                 // `disown` took it away, and the process still runs.
                 if !shell.jobs.inherited && shell.jobs.gone.contains(&pid) {
-                    let Some((_, state)) = shell.await_child(&[pid], false, Traps::ending_wait)
-                    else {
-                        return Ok(128 + shell.traps.ending_wait().unwrap_or(0));
+                    let Some((_, state)) = shell.await_child(&[pid], false, shell.wakes()) else {
+                        return Ok(128 + shell.wakes()(&shell.traps).unwrap_or(0));
                     };
                     shell.jobs.gone.retain(|own| *own != pid);
                     shell.jobs.keep(pid, state);

@@ -262,13 +262,18 @@ impl Editor {
             return Alert;
         };
         self.plain_place = place;
+        if self.is_vi() {
+            self.switch(place, history);
+            self.point = 0;
+            return Fine;
+        }
         // The line changes, and not the place in the history.
         let text = history.text(place).unwrap_or_default().to_vec();
         let end = self.line.len();
         self.replace(0..end, &text);
         self.point = 0;
         self.mark = self.line.len();
-        let at = contains(&self.line, &wanted).filter(|&at| at > 0 && !self.is_vi());
+        let at = contains(&self.line, &wanted).filter(|&at| at > 0);
         if let Some(at) = at {
             self.point = at;
             self.mark = self.point + wanted.len();
@@ -472,6 +477,10 @@ impl Editor {
                 search.back = function == Some(ReverseSearchHistory);
                 if search.text.is_empty() {
                     search.text = self.searched.clone();
+                    if search.text.is_empty() {
+                        self.pending = Pending::Incremental(search);
+                        return Fine;
+                    }
                     return self.go_on(search, false, history);
                 }
                 self.go_on(search, true, history)
