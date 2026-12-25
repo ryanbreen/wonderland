@@ -531,8 +531,10 @@ impl Response {
                 words.any(|own| own.trim_ascii().eq_ignore_ascii_case(word))
             };
             let lasts = !says(b"close") && (version != "1" || says(b"keep-alive"));
+            // Status 101 has no body in HTTP, so its end is not that of the connection.
+            let ends = matches!(framing, Framing::Close) && status != 101;
             return Ok(Self {
-                lasts: lasts && !both && !matches!(framing, Framing::Close),
+                lasts: lasts && !both && !ends,
                 version,
                 status,
                 reason: reason.to_vec(),
