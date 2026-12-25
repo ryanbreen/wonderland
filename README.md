@@ -170,10 +170,10 @@ Some of these names are large programs in their own right:
   certificate checks included. Both speak FTP over TLS, and log in with Basic, Digest, and
   NTLM. `curl` also speaks HTTP/2 and HTTP/3, looks names up over HTTPS, goes through HTTPS
   and SOCKS proxies, sends forms and mail, reads IMAP and POP3 mailboxes, prints what a
-  WebSocket sends, searches LDAP directories, sends and receives MQTT messages, unpacks
-  brotli and zstd replies, runs transfers in parallel, which share connections over HTTP/2
-  and HTTP/3, and keeps cookies. `wget` downloads recursively, goes through proxies, and
-  writes WARC archives.
+  WebSocket sends, copies files over SSH with SFTP and SCP, searches LDAP directories,
+  sends and receives MQTT messages, unpacks brotli and zstd replies, runs transfers in
+  parallel, which share connections over HTTP/2 and HTTP/3, and keeps cookies. `wget`
+  downloads recursively, goes through proxies, and writes WARC archives.
 - **`objdump`** disassembles AArch64 code, reads DWARF debugging data, and can print the
   source lines beside the instructions.
 - **`vi`** follows Vim's commands, with text objects, registers, macros, visual blocks, and
@@ -260,7 +260,7 @@ Wonderland is pre-release, and being on the list does not mean that every option
   `curl` has one for 258 of 269. But `e2fsck` has one for only 8 of 22, and `fdisk` for 8 of
   20. An option without a case may work, may be missing, or may be wrong.
 - **Limits.** Some commands do much less than their namesakes. `curl` has no Kerberos logins,
-  and does not speak SFTP, SCP, SMB, or RTMP. `sudo`, `su`, and `login` check the yescrypt
+  and does not speak SMB or RTMP. `sudo`, `su`, and `login` check the yescrypt
   password hashes that Debian makes only on Linux, with the system's libcrypt, and not in a
   [static build](#a-static-linux-binary). `e2fsck` replays journals, and checks and repairs
   ext2, ext3, and ext4, but leaves some damage with a word and status 4, such as a block claimed

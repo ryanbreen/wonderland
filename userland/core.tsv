@@ -657,6 +657,7 @@ crates/bu-run
 crates/bu-sched
 crates/bu-screen
 crates/bu-shadow
+crates/bu-ssh
 crates/bu-subid
 crates/bu-sudoers
 crates/bu-swap
