@@ -42,12 +42,12 @@ the one that these cases were run from.
 
 | Project | Version | Debian 13 | Package it was run from | Cases | Commands |
 |---|---|---|---|---|---|
-| [GNU Coreutils](https://ftp.gnu.org/gnu/coreutils/) | 9.7 | same | coreutils 9.7-3 | 1,866 | `[ arch b2sum base32 base64 basename basenc bracket cat chcon chgrp chmod chown chroot cksum comm cp csplit cut date dd df dir dircolors dirname du echo env expand expr factor false fmt fold groups head hostid id install join link ln logname ls md5sum mkdir mkfifo mknod mktemp mv nice nl nohup nproc numfmt od paste pathchk pinky pr printenv printf ptx pwd readlink realpath rm rmdir runcon seq sha1sum sha224sum sha256sum sha384sum sha512sum shred shuf sleep sort split stat stdbuf stty sum sync tac tail tee test timeout touch tr true truncate tsort tty uname unexpand uniq unlink users vdir wc who whoami yes` |
-| [GNU Grep](https://ftp.gnu.org/gnu/grep/) | 3.11 | same | grep 3.11-4+b1 | 144 | `egrep fgrep grep` |
-| [GNU sed](https://ftp.gnu.org/gnu/sed/) | 4.9 | same | sed 4.9-2+deb13u1 | 127 | `sed` |
+| [GNU Coreutils](https://ftp.gnu.org/gnu/coreutils/) | 9.7 | same | coreutils 9.7-3 | 1,879 | `[ arch b2sum base32 base64 basename basenc bracket cat chcon chgrp chmod chown chroot cksum comm cp csplit cut date dd df dir dircolors dirname du echo env expand expr factor false fmt fold groups head hostid id install join link ln logname ls md5sum mkdir mkfifo mknod mktemp mv nice nl nohup nproc numfmt od paste pathchk pinky pr printenv printf ptx pwd readlink realpath rm rmdir runcon seq sha1sum sha224sum sha256sum sha384sum sha512sum shred shuf sleep sort split stat stdbuf stty sum sync tac tail tee test timeout touch tr true truncate tsort tty uname unexpand uniq unlink users vdir wc who whoami yes` |
+| [GNU Grep](https://ftp.gnu.org/gnu/grep/) | 3.11 | same | grep 3.11-4+b1 | 149 | `egrep fgrep grep` |
+| [GNU sed](https://ftp.gnu.org/gnu/sed/) | 4.9 | same | sed 4.9-2+deb13u1 | 128 | `sed` |
 | [GNU Awk](https://ftp.gnu.org/gnu/gawk/) | 5.2.1 | same | gawk 1:5.2.1-2+b2 | 234 | `awk gawk` |
 | [GNU Awk](https://ftp.gnu.org/gnu/gawk/) | 5.4.2 | 5.2.1 | unknown (Homebrew) | 1 | `gawk` |
-| [GNU Findutils](https://ftp.gnu.org/gnu/findutils/) | 4.10.0 | same | findutils 4.10.0-3, locate 4.10.0-3 | 207 | `find locate updatedb xargs` |
+| [GNU Findutils](https://ftp.gnu.org/gnu/findutils/) | 4.10.0 | same | findutils 4.10.0-3, locate 4.10.0-3 | 215 | `find locate updatedb xargs` |
 | [GNU Diffutils](https://ftp.gnu.org/gnu/diffutils/) | 3.10 | same | diffutils 1:3.10-4 | 219 | `cmp diff diff3 sdiff` |
 | [GNU patch](https://ftp.gnu.org/gnu/patch/) | 2.8 | same | patch 2.8-2+deb13u1 | 137 | `patch` |
 | [GNU bc](https://ftp.gnu.org/gnu/bc/) | 1.07.1 | same | bc 1.07.1-4+b1, dc 1.07.1-4+b1 | 88 | `bc dc` |
@@ -69,10 +69,10 @@ the one that these cases were run from.
 | [GNU cpio](https://ftp.gnu.org/gnu/cpio/) | 2.15 | same | cpio 2.15+dfsg-2 | 122 | `cpio` |
 | [lzop](https://www.lzop.org/) | 1.04 | same | lzop 1.04-2+b1 | 97 | `lzop` |
 | [GNU Sharutils](https://ftp.gnu.org/gnu/sharutils/) | 4.15.2 | same | sharutils 1:4.15.2-12 | 79 | `shar unshar uudecode uuencode` |
-| [GNU Bash](https://ftp.gnu.org/gnu/bash/) | 5.2.37 | same | bash 5.2.37-2+b10 | 204 | `bash` |
+| [GNU Bash](https://ftp.gnu.org/gnu/bash/) | 5.2.37 | same | bash 5.2.37-2+b10 | 206 | `bash` |
 | [Vim](https://github.com/vim/vim/tags) | 9.1.1230 | same | vim 2:9.1.1230-2+deb13u2, xxd 2:9.1.1230-2+deb13u2 | 121 | `ex vi view xxd` |
 | [GNU nano](https://ftp.gnu.org/gnu/nano/) | 8.4 | same | nano 8.4-1+deb13u1 | 118 | `nano rnano` |
-| [GNU ed](https://ftp.gnu.org/gnu/ed/) | 1.21.1 | same | ed 1.21.1-1 | 61 | `ed red` |
+| [GNU ed](https://ftp.gnu.org/gnu/ed/) | 1.21.1 | same | ed 1.21.1-1 | 62 | `ed red` |
 | [hexedit](https://github.com/pixel/hexedit/tags) | 1.6 | same | hexedit 1.6-2 | 7 | `hexedit` |
 | [GNU less](https://www.greenwoodsoftware.com/less/) | 668 | same | less 668-1 | 171 | `less lessecho lesskey` |
 | [man-db](https://download.savannah.nongnu.org/releases/man-db/) | 2.13.1 | same | man-db 2.13.1-1 | 321 | `accessdb apropos catman lexgrog man man-recode manconv mandb manpath whatis zsoelim` |
@@ -252,7 +252,7 @@ written by hand.
 | `dircolors` | none | 12 | `bterm` |
 | `dnsdomainname` | hostname 3.25 | 4 | `refuse` |
 | `dumpkeys` | kbd 2.7.1 | 1 | `long compose` |
-| `ed` | none | 58 | `cve-2008-3916-long-name` |
+| `ed` | none | 59 | `cve-2008-3916-long-name` |
 | `fbset` | fbset 2.1 | 2 | `info show mode database timing unknown` |
 | `fgconsole` | kbd 2.7.1 | 3 | `active next` |
 | `funzip` | none | 26 | `password-ask` |

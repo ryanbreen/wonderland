@@ -762,6 +762,7 @@
     {"id": "plus-first-address", "argv": ["+1p"], "source": "gnu"},
     {"id": "newline-delimiter", "argv": ["s\na\nb\n"], "source": "gnu"},
     {"id": "reference-from-other-branch", "argv": ["s/\\(a\\)\\|b\\1/x/g"], "source": "gnu"},
-    {"id": "newline-delimiter-address", "argv": ["\\\na\np"], "source": "gnu"}
+    {"id": "newline-delimiter-address", "argv": ["\\\na\np"], "source": "gnu"},
+    {"id": "range-places", "argv": ["s/[b-d]/<&>/g;s/[E-é]/(&)/Ig"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY", "LC_CTYPE": "C.UTF-8"}}
   ]
 }

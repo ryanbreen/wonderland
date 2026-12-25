@@ -14,7 +14,7 @@ use std::{
 };
 mod pattern;
 pub use pattern::{
-    matches, matches_bytes, matches_in, matches_components, matches_path_suffix, matches_with_case,
+    matches, matches_bytes, matches_components, matches_in, matches_in_locale, matches_path_suffix,
 };
 
 /// A name can be replaced between lookup and open. Check the handle before use.
