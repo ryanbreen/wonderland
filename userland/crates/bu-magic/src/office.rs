@@ -365,9 +365,9 @@ fn drawing(head: &[u8]) -> Option<Match> {
     Some(Match::new(text, "image/vnd.dwg"))
 }
 
-/// Palm, "Palm File Format Specification", "Palm Database Files": the type, the
-/// creator, and the places of the records. The first record of a book is the
-/// PalmDOC header and the MOBI header of the MobileRead wiki's page "MOBI".
+/// The MobileRead wiki, "PDB": the type, the creator, and the places of the
+/// records; and "MOBI": the first record of a book has the PalmDOC header and the
+/// MOBI header.
 fn book(head: &[u8]) -> Option<Match> {
     const MOBI: (&str, &str) = ("Mobipocket", "application/x-mobipocket-ebook");
     let (name, mime) = match head.get(60..68)? {

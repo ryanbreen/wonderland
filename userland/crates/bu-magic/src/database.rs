@@ -210,8 +210,9 @@ fn shared(head: &[u8]) -> Option<Match> {
     Some(answer.extensions("sqlite-shm/db-shm/db3-shm/dbx-shm/aup3-shm/srd-shm"))
 }
 
-/// The MySQL Internals Manual: "MySQL .frm File Format", "The .MYI file", and
-/// "Binary Log Event Structure". MariaDB has the numbers after these.
+/// Tables, indexes, and logs that MariaDB 11.8 wrote, and its manual, "Binlog
+/// Event Header". What older logs and ISAM files are called comes from runs of
+/// the reference.
 fn mysql(head: &[u8]) -> Option<Match> {
     let mut out = Vec::new();
     if let Some(event) = head.strip_prefix(b"\xfebin") {
@@ -254,13 +255,13 @@ fn mysql(head: &[u8]) -> Option<Match> {
     Some(Match::new(out, ""))
 }
 
-/// The same manual, on the file that defines a table.
+/// The files with which MariaDB 11.8 defines tables.
 fn table(head: &[u8]) -> Option<Match> {
     let header = head.strip_prefix(b"\xfe\x01")?;
     let version = *header
         .first()
         .filter(|version| (6..=12).contains(*version))?;
-    // The storage engines by their old numbers.
+    // The reference's answer for each number of a storage engine.
     const ENGINES: [&str; 28] = [
         "UNKNOWN",
         "DIAM_ISAM",
@@ -303,7 +304,7 @@ fn table(head: &[u8]) -> Option<Match> {
 /// two numbers of the file, its process, and three names.
 fn swap(head: &[u8]) -> Option<Match> {
     if let Some(number) = head.strip_prefix(b"VimCrypt~") {
-        // Vim's manual, "'cryptmethod'".
+        // Files that Vim wrote with each value of 'cryptmethod'.
         let method = match number.get(..3)? {
             b"01!" => " with zip cryptmethod",
             b"02!" => " with blowfish cryptmethod",

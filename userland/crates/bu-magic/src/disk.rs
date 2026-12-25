@@ -288,7 +288,7 @@ fn linux(head: &[u8]) -> Option<Vec<u8>> {
         .or_else(|| ufs(head))
 }
 
-/// IBM, "JFS Layout", "Superblocks".
+/// Images that mkfs.jfs wrote, with and without a label.
 fn jfs(head: &[u8]) -> Option<Vec<u8>> {
     let block = head.get(0x8000..)?.strip_prefix(b"JFS1")?;
     let mut out = b"JFS2 filesystem image".to_vec();
@@ -307,7 +307,8 @@ fn jfs(head: &[u8]) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// Florian Buchholz, "The structure of the Reiser file system", "Superblock".
+/// Images that mkreiserfs wrote, in both formats, with journals of two sizes and
+/// with each hash.
 fn reiser(head: &[u8]) -> Option<Vec<u8>> {
     let block = head.get(65536..)?;
     let magic = block.get(52..)?;
@@ -336,8 +337,8 @@ fn reiser(head: &[u8]) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// FreeBSD's fs(5), "struct fs". The first version is 8 KiB from the start, and
-/// the second one 64.
+/// FreeBSD's manual page fs(5), and images that makefs wrote. The first version is
+/// 8 KiB from the start, and the second one 64.
 fn ufs(head: &[u8]) -> Option<Vec<u8>> {
     let magic = |at, number: u32| {
         let bytes: [u8; 4] = field(head, at + 1372)?;

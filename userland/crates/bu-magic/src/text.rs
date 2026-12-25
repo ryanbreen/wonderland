@@ -21,7 +21,8 @@ enum Encoding {
     Ebcdic { letters: bool },
 }
 
-/// POSIX, "dd", conv=ascii, for EBCDIC. The bytes that ASCII has no character
+/// What Debian's dd conv=ascii makes of each byte of EBCDIC, which POSIX, "dd",
+/// describes. The bytes that ASCII has no character
 /// for get the numbers over 127, and the new line of EBCDIC gets that of NEL.
 const EBCDIC: [u8; 256] = [
     0x00, 0x01, 0x02, 0x03, 0x9c, 0x09, 0x86, 0x7f, 0x97, 0x8d, 0x8e, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f,
