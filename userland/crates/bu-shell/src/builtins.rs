@@ -1364,7 +1364,8 @@ impl Reading {
         let (mut line, mut escaped) = (Vec::new(), Vec::new());
         let mut backslash = false;
         let charset = shell.charset();
-        let mut asked = Asked {
+        // Each line starts with the prompt and the text again.
+        let asked = Asked {
             prompt: prompt.to_vec(),
             start: start.to_vec(),
             command: false,
@@ -1391,7 +1392,6 @@ impl Reading {
             if !self.take(text, end, &mut line, &mut escaped, &mut backslash) {
                 return Ok((line, escaped, end));
             }
-            (asked.prompt, asked.start) = (Vec::new(), Vec::new());
         }
     }
 

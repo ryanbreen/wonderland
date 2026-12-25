@@ -1,0 +1,150 @@
+~
+0
+~/a ~
+0
+~/a/b ~/a ~
+ 0  ~/a/b
+ 1  ~/a
+ 2  ~
+~/a/b
+~/a
+~
+T/a/b T/a T
+~/a/b
+~/a ~/a/b
+~/c ~/a ~/a/b
+~/d e ~/c ~/a ~/a/b
+ 0  ~/d e
+ 1  ~/c
+ 2  ~/a
+ 3  ~/a/b
+~/c ~/d e ~/a ~/a/b
+0
+~/a ~/a/b ~/c ~/d e
+~/d e ~/a ~/a/b ~/c
+ 0  ~/d e
+ 1  ~/a
+ 2  ~/a/b
+ 3  ~/c
+bash: line 5: pushd: +9: directory stack index out of range
+1
+bash: line 5: pushd: -9: directory stack index out of range
+1
+~/d e
+~/a
+~/c
+~/a/b
+bash: line 6: dirs: 9: directory stack index out of range
+1
+bash: line 6: dirs: 9: directory stack index out of range
+1
+ 1  ~/a
+~/a/b
+T/a
+~/a ~/a/b ~/c
+0
+~/a ~/c
+~/a ~/c
+~/a
+~/a
+bash: line 7: popd: directory stack empty
+bash: line 7: popd: directory stack empty
+1
+bash: line 7: popd: directory stack empty
+1
+bash: line 8: pushd: no other directory
+1
+bash: line 8: pushd: nope: No such file or directory
+1
+bash: line 8: pushd: too many arguments
+1
+bash: line 8: pushd: +x: invalid number
+pushd: usage: pushd [-n] [+N | -N | dir]
+2
+bash: line 8: pushd: -x: invalid number
+pushd: usage: pushd [-n] [+N | -N | dir]
+2
+bash: line 8: popd: x: invalid argument
+popd: usage: popd [-n] [+N | -N]
+2
+bash: line 8: popd: -x: invalid number
+popd: usage: popd [-n] [+N | -N]
+2
+bash: line 8: dirs: x: invalid option
+dirs: usage: dirs [-clpv] [+N] [-N]
+2
+bash: line 8: dirs: -x: invalid number
+dirs: usage: dirs [-clpv] [+N] [-N]
+2
+~/a a
+0
+~/a a
+~/a ~/c a
+ 0  ~/a
+ 1  ~/c
+ 2  a
+T/a
+~/a a
+~/a a
+T/a
+~/a
+~/a
+bash: line 10: pushd: a: No such file or directory
+T/a/b T/a 2
+T/a/b T/a T/a T/a ~2 T/a/b ~9 T/a/b T/a T/a/x ~1 ~1x
+~/a/b /tmp
+0
+~/a/b /tmp
+~/a/b /tmp
+T/a/b 0 1
+declare -a DIRSTACK=([0]="T/a/b" [1]="/tmp")
+~2
+y
+0
+~/a/b /tmp
+/tmp
+/ ~/a/b /tmp
+/ ~/a/b /tmp
+~/a/b /tmp
+T/a
+~/a ~/a/b /tmp
+0
+~/a ~/a/b /tmp
+~/d e ~/a ~/a/b /tmp
+~/c ~/a ~/a/b /tmp
+~/c
+~/c
+0
+bash: line 13: popd: directory stack empty
+1
+bash: line 13: popd: directory stack empty
+1
+bash: line 13: popd: directory stack empty
+1
+T/a/b
+~/a/b ~/c
+~/c
+bash: line 13: dirs: directory stack empty
+1
+bash: line 13: dirs: x: invalid option
+dirs: usage: dirs [-clpv] [+N] [-N]
+T/a
+~/a ~/c
+0
+bash: line 14: pushd: a: No such file or directory
+~/c
+bash: line 15: pushd: directory stack empty
+~/c
+~/c
+bash: line 15: dirs: -lv: invalid number
+dirs: usage: dirs [-clpv] [+N] [-N]
+/h:x /h/a:~/b x=/h:/h /h: ~nouser:
+/h:/h:/~
+m
+mycd /
+mycd 
+T/a
+0 T/a
+mycd 
+/dev
+0 /dev

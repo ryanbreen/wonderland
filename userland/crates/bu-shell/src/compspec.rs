@@ -908,6 +908,9 @@ pub fn compgen(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         made => made?,
     };
     let mut names = made.names;
+    if names.is_empty() && !made.again && spec.is(How::BashDefault) {
+        names = shell.usual_words(&scene.word);
+    }
     if names.is_empty() && !made.again && spec.is(How::Default) {
         names = shell.paths(&scene, false, |_| true);
     }
@@ -991,6 +994,7 @@ pub fn compopt(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     }
     for name in names {
         let Some(spec) = shell.specs.all.get_mut(name) else {
+            write_out(shell, b"compopt", &std::mem::take(&mut text))?;
             status = missing(shell, "compopt", name);
             continue;
         };

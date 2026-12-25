@@ -1,0 +1,44 @@
+sorted() { local a b i j; mapfile -t a; for ((i = 1; i < ${#a[@]}; i++)); do b=${a[i]}; for ((j = i; j > 0; j--)); do [[ ${a[j-1]} > $b ]] || break; a[j]=${a[j-1]}; done; a[j]=$b; done; ((${#a[@]})) && printf '%s\n' "${a[@]}"; }
+g() { echo "+ $*"; "$@"; echo "s $?"; }
+g compgen
+g compgen -W 'one two three' t
+g compgen -W 'one two three' x
+g compgen -W 'one two three' t o
+g compgen -W 'b a c b'
+g compgen -P '<' -S '>' -W 'one two' o
+g compgen -W 'one two three' -X 't*'
+g compgen -W 'one two three' -X '!t*'
+g compgen -W 'one two three' -X '&*' t
+g compgen -W 'one t& three' -X 't\&' t
+g compgen -W 'a b c' -X '!&' a
+v='x y'; g compgen -W '$v "$v" {a,b}c `echo q r` $((1+2))'
+IFS=:; g compgen -W 'a b:c d:$x:"e:f"'; IFS=$' \t\n'
+g compgen -W "'a b' \"c d\" e\\ f"
+g compgen -W 'a;b a|c a<d a(e a#f #g a&h a*' a
+g compgen -W 'a "b'
+g compgen -W $'a\nb\tc'
+g compgen -W '-a -b' -- -a
+shopt -s nocasematch; g compgen -W 'ab AB' -X 'a*'; shopt -u nocasematch
+s() { echo "+ $*"; "$@" | sorted; }
+s compgen -f
+s compgen -f f
+g compgen -f d/
+g compgen -f ./d/
+s compgen -d
+g compgen -o dirnames -W a d
+s compgen -o plusdirs -W a
+s compgen -G 'f*' zz
+g compgen -G 'nope*'
+g compgen -f '~/x'
+g compgen -f '"a'
+g compgen -f 'a\ '
+g compgen -f 'a b'
+g compgen -f .h
+g compgen -f -X '!*.@(gz|bz2)' x
+g compgen -o default f1
+FIGNORE=1; s compgen -f f; s compgen -G 'f*'; unset FIGNORE
+g compgen -A nope
+g compgen -Z
+g compgen -o nope
+g compgen -p
+g compgen -D

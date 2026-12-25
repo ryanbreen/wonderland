@@ -1,0 +1,146 @@
++ compgen
+s 0
++ compgen -W one two three t
+two
+three
+s 0
++ compgen -W one two three x
+s 1
++ compgen -W one two three t o
+two
+three
+s 0
++ compgen -W b a c b
+b
+a
+c
+b
+s 0
++ compgen -P < -S > -W one two o
+<one>
+s 0
++ compgen -W one two three -X t*
+one
+s 0
++ compgen -W one two three -X !t*
+two
+three
+s 0
++ compgen -W one two three -X &* t
+s 1
++ compgen -W one t& three -X t\& t
+three
+s 0
++ compgen -W a b c -X !& a
+a
+s 0
++ compgen -W $v "$v" {a,b}c `echo q r` $((1+2))
+x
+y
+x y
+ac
+bc
+q
+r
+3
+s 0
++ compgen:-W:a b:c d:$x:"e:f"
+a b
+c d
+e:f
+s 0
++ compgen -W 'a b' "c d" e\ f
+a b
+c d
+e f
+s 0
++ compgen -W a;b a|c a<d a(e a#f #g a&h a* a
+a;b
+a|c
+a<d
+a(e
+a#f
+a&h
+a*
+s 0
++ compgen -W a "b
+a
+b
+s 0
++ compgen -W a
+b	c
+a
+b
+c
+s 0
++ compgen -W -a -b -- -a
+-a
+s 0
++ compgen -W ab AB -X a*
+s 1
++ compgen -f
+.hid
+a b
+d
+f1
+f2
+l
+x.gz
++ compgen -f f
+f1
+f2
++ compgen -f d/
+d/x
+s 0
++ compgen -f ./d/
+./d/x
+s 0
++ compgen -d
+d
+l
++ compgen -o dirnames -W a d
+d
+s 0
++ compgen -o plusdirs -W a
+a
+d
+l
++ compgen -G f* zz
+f1
+f2
++ compgen -G nope*
+s 1
++ compgen -f ~/x
+~/x.gz
+s 0
++ compgen -f "a
+s 1
++ compgen -f a\ 
+s 1
++ compgen -f a b
+a b
+s 0
++ compgen -f .h
+.hid
+s 0
++ compgen -f -X !*.@(gz|bz2) x
+s 1
++ compgen -o default f1
+f1
+s 0
++ compgen -f f
+f1
+f2
++ compgen -G f*
+f1
+f2
++ compgen -A nope
+s 2
++ compgen -Z
+s 2
++ compgen -o nope
+s 2
++ compgen -p
+s 2
++ compgen -D
+s 2

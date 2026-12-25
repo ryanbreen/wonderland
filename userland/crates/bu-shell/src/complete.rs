@@ -296,13 +296,12 @@ impl Shell {
                 shown && starts(name, typed, settings)
             })
             .collect();
-        self.drop_ignored(&mut names);
         names.sort_unstable();
         names
     }
 
     /// Take the names out that `FIGNORE` does not want.
-    fn drop_ignored(&self, names: &mut Vec<Bytes>) {
+    pub fn drop_ignored(&self, names: &mut Vec<Bytes>) {
         let ignored = self.value(b"FIGNORE").unwrap_or_default();
         let ends: Vec<_> = ignored
             .split(|&b| b == b':')
@@ -541,7 +540,8 @@ impl<'a> Word<'a> {
 
     fn files(&self, shell: &mut Shell) -> Option<Matches> {
         let (head, directory) = self.directory(shell);
-        let names = shell.file_names(&directory, &self.typed, self.settings);
+        let mut names = shell.file_names(&directory, &self.typed, self.settings);
+        shell.drop_ignored(&mut names);
         let mut found = self.matches(names, b" ");
         found.head = head;
         found.directory = directory;
@@ -875,10 +875,20 @@ impl Words<'_> {
             word.files(shell)
         };
         match some(found) {
-            // More than one name for a pattern could only lose the pattern.
-            None if magic => word
-                .pattern(shell, b"")
-                .filter(|found| found.names.len() == 1),
+            None if magic => {
+                let mut found = word.pattern(shell, b"")?;
+                shell.drop_ignored(&mut found.names);
+                if word.place.command {
+                    let usable = |name: &Bytes| is_directory(name) || is_executable(name);
+                    found.names.retain(usable);
+                }
+                found.pattern = true;
+                if let [name] = &found.names[..] {
+                    let suffix = if is_directory(name) { b"/" } else { b" " };
+                    found.suffix = suffix.to_vec();
+                }
+                Some(found)
+            }
             found => found,
         }
     }

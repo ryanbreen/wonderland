@@ -42,6 +42,9 @@ pub struct Matches {
     pub files: bool,
     /// They are commands, which can be files in the directories of `PATH`.
     pub commands: bool,
+    /// The word is a pattern that finds them. It stays while more than one
+    /// does.
+    pub pattern: bool,
     /// They need no quotes.
     pub ready: bool,
     /// What follows the only match, which is a blank for most of them.
@@ -49,6 +52,10 @@ pub struct Matches {
 }
 
 impl Matches {
+    pub fn is_variable(&self) -> bool {
+        self.names.iter().any(|name| name.starts_with(b"$"))
+    }
+
     /// Names that only a list shows.
     pub(crate) fn plain(names: Vec<Vec<u8>>) -> Self {
         Self {
@@ -268,7 +275,7 @@ impl Editor {
         let mut text = self.quoted(&start_of_all, &matches, host);
         // Quotes around nothing stay.
         let empty = start_of_all.is_empty() && old.starts_with(&matches.head);
-        if start_of_all.len() < matches.typed || empty {
+        if start_of_all.len() < matches.typed || empty || matches.pattern {
             text.clone_from(&old);
         }
         let changed = text != old;
@@ -338,6 +345,7 @@ impl Editor {
                 text.extend(self.after_match(&menu.matches));
                 text
             }
+            None if menu.matches.pattern => menu.old.clone(),
             None => {
                 let any = self.settings.is(Switch::CompletionIgnoreCase);
                 let start = common(&menu.matches.names, any);

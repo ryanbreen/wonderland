@@ -398,6 +398,26 @@ impl Shell {
         self.specs.complained = true;
     }
 
+    /// What a word that is no command completes to without a specification,
+    /// unless that is only the start of a file.
+    pub fn usual_words(&mut self, word: &[u8]) -> Vec<Bytes> {
+        let settings = self.typing.editor.settings.clone();
+        let mut words = Words {
+            shell: self,
+            command: word.starts_with(b"$("),
+        };
+        let found = words.matches(word, word.len(), Kind::Any, &settings);
+        let Some(found) = found.filter(|found| !found.files || found.pattern) else {
+            return Vec::new();
+        };
+        let start = &word[..found.start];
+        if !start.is_empty() && !start.starts_with(b"$(") {
+            return Vec::new();
+        }
+        let whole = |name: &Bytes| [start, &found.head[..], name].concat();
+        found.names.iter().map(whole).collect()
+    }
+
     /// Give the editor the words that a specification made.
     fn matched(
         &mut self,
@@ -408,6 +428,9 @@ impl Shell {
         mut made: Made,
     ) -> Option<Matches> {
         let settings = self.typing.editor.settings.clone();
+        if made.files {
+            self.drop_ignored(&mut made.names);
+        }
         if !made.is(How::NoSort) {
             made.names.sort_unstable();
             made.names.dedup();
@@ -422,9 +445,14 @@ impl Shell {
                 found.filter(|found| !found.names.is_empty())
             };
             let own = made.is(How::BashDefault).then(|| find(Kind::Any)).flatten();
-            let own = own.filter(|found| !found.files);
+            let own = own.filter(|found| !found.files || found.pattern);
             let files = || made.is(How::Default).then(|| find(Kind::Files)).flatten();
-            return own.or_else(files);
+            let mut found = own.or_else(files)?;
+            // A directory has its slash all the same, but not in a variable.
+            if made.is(How::NoSpace) && (found.suffix == b" " || found.is_variable()) {
+                found.suffix.clear();
+            }
+            return Some(found);
         }
         if matches!(&made.names[..], [name] if name.is_empty()) {
             // It does not take the text away.
