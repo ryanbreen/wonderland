@@ -41,3 +41,4 @@ refuse-family	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339
 no-table	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 route -46	net-tools 2.10-1.3; manual: the kernel's own tables cannot be taken away in a capture; the reference printed this with an empty directory bound over /proc/net
 delete-net-32	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 route del -net 0.0.0.0/32 dev test0	net-tools 2.10-1.3; manual: the reference drops the length and deletes the default route
 refuse-host-zero	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 route del 127.6.0.1/0	net-tools 2.10-1.3; manual: the reference drops the length and deletes the route to the host
+add6-flags	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 route	net-tools 2.10-1.3

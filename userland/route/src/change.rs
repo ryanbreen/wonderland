@@ -226,10 +226,12 @@ fn change6(n: &mut Net, add: bool, words: Args) -> Result<Result<()>> {
             (host6(n, address)?, length.ok_or_else(|| mistake(why))?)
         }
     };
-    let (mut gateway, mut metric, mut dev) = (None, None, None);
+    let (mut gateway, mut metric, mut dev, mut flags) = (None, None, None, 0);
     let mut rest = Words(rest.iter());
     while let Some(&word) = rest.0.next() {
         match word {
+            b"mod" => flags |= MODIFIED,
+            b"dyn" => flags |= DYNAMIC,
             b"gw" | b"gateway" => once(&mut gateway, word, host6(n, rest.value(word)?)?)?,
             b"metric" => once(&mut metric, word, rest.number(word, i32::MAX as u32)?)?,
             _ => once(&mut dev, b"dev", rest.device(word)?)?,
@@ -248,6 +250,7 @@ fn change6(n: &mut Net, add: bool, words: Args) -> Result<Result<()>> {
         gateway,
         metric: metric.unwrap_or(1),
         index,
+        flags,
     };
     Ok(n.route6(add, &route))
 }

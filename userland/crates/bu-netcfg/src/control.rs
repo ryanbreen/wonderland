@@ -498,8 +498,10 @@ impl Net {
         record[52..54].copy_from_slice(&u16::from(route.length).to_ne_bytes());
         record[56..60].copy_from_slice(&route.metric.to_ne_bytes());
         // Up, through a gateway, and to one host.
-        let flags =
-            1 | u32::from(route.gateway.is_some()) << 1 | u32::from(route.length == 128) << 2;
+        let flags = 1
+            | u32::from(route.gateway.is_some()) << 1
+            | u32::from(route.length == 128) << 2
+            | u32::from(route.flags);
         record[72..76].copy_from_slice(&flags.to_ne_bytes());
         record[76..].copy_from_slice(&route.index.to_ne_bytes());
         let op = if add { 0x890b } else { 0x890c };
@@ -568,6 +570,8 @@ pub struct Route6 {
     pub gateway: Option<Ipv6Addr>,
     pub metric: u32,
     pub index: u32,
+    /// More flags of route(7), such as RTF_DYNAMIC.
+    pub flags: u16,
 }
 /// Refuse live network work on a host whose kernel takes none of these
 /// requests and publishes no proc(5) network tables.
