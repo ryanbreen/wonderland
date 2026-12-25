@@ -1099,3 +1099,4 @@ ab cd\nefghij\nk\n	A1\x07u2\x07j3\x07k4\x1buu
 ab cd\n	3ia\x07ub\x1bu
 ab cd\nef\n	A x\x07uy\x1bj.
 \ta\tb\n	l:set et|ret\rx
+a\nb\na\nb\nc\na\nc\n	:g/a/d _\rp:g/b/d\ruP

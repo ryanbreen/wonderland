@@ -263,6 +263,11 @@ const MESSAGES: &[(&str, &str, bool)] = &[
     ),
     ("No such abbreviation", "E24: No such abbreviation", false),
     ("No such mapping", "E31: No such mapping", false),
+    (
+        "No previous command line",
+        "E30: No previous command line",
+        false,
+    ),
     ("Nothing in the register", "E353: Nothing in register", true),
     (
         "Only one file",

@@ -115,6 +115,8 @@ pub fn without_controls(text: &[u8]) -> Vec<u8> {
 pub struct Options {
     /// The startup file to use, or NONE.
     pub startup: Option<std::ffi::OsString>,
+    /// That file can have what Vim has and vi has not, from its first line on.
+    pub usual: bool,
     /// The command's release, for the ex version command.
     pub version: &'static str,
     pub ex: bool,

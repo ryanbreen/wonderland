@@ -772,6 +772,25 @@ impl Editor {
         }
         result.map(|()| print)
     }
+    /// The lines that :put takes from a register.
+    fn lines_of(&self, name: u8) -> Result<Vec<Text>> {
+        let (text, none) = match name {
+            b'_' => return Ok(vec![Text::from(&b""[..])]),
+            b'%' => (&self.name, "No current filename"),
+            b':' => (&self.last_command, "No previous command line"),
+            b'.' => (&self.last_insertion, "No inserted text yet"),
+            b'/' => (&self.last_pattern, "No previous regular expression"),
+            _ => {
+                let found = self.buffer.register(name);
+                let found = found.map(|(data, _)| data.to_vec());
+                return found.ok_or("Nothing in the register");
+            }
+        };
+        match text.is_empty() {
+            true => Err(none),
+            false => Ok(text.split(|&b| b == b'\n').map(Text::from).collect()),
+        }
+    }
     /// Put lines in the place of others as a whole. A mark stays on its row, but for :g the
     /// old lines are gone.
     pub(crate) fn rework(&mut self, lo: usize, hi: usize, lines: Vec<Text>) {
@@ -795,6 +814,13 @@ impl Editor {
             let mut previous = Vec::new();
             let mut hint = 1;
             let mut ids = ids.into_iter();
+            let word = s.trim_ascii();
+            // As in d _, which leaves the registers alone.
+            let bare = word.strip_suffix(b"_").filter(|_| self.options.ex);
+            let (word, keeps) = (bare.unwrap_or(word).trim_ascii(), bare.is_none());
+            let deletes = kind.is_ascii_lowercase()
+                && !word.is_empty()
+                && (word == b"d" || self.options.ex && b"delete".starts_with(word));
             while let Some(id) = ids.next() {
                 self.checkpoint()?;
                 if self.passed.contains(&id) {
@@ -829,6 +855,14 @@ impl Editor {
                 }
                 if self.quit || self.cut {
                     break;
+                }
+                if deletes && ids.len() > 1 {
+                    // The lines between the first and the last one go at once, because each
+                    // that goes alone moves all the lines after it.
+                    let last = ids.next_back();
+                    self.buffer
+                        .remove_lines(ids.as_slice(), hint, self.options.ex && keeps);
+                    ids = Vec::from_iter(last).into_iter();
                 }
             }
             Ok(())
@@ -1071,12 +1105,18 @@ impl Editor {
         let mut reg = None;
         if ex && matches!(cmd, b'd' | b'y' | b'x' | b'p' | b'n' | b'l' | b'j' | b'c') {
             s = s.trim_ascii_start();
-            if matches!(cmd, b'd' | b'y' | b'x')
-                && s.first()
-                    .is_some_and(|b| b.is_ascii_alphabetic() || cmd == b'x' && b.is_ascii_digit())
-            {
-                reg = Some(take(&mut s)?);
-                s = s.trim_ascii_start();
+            let known = |b: &u8| match b {
+                b'0'..=b'9' | b'%' | b':' | b'.' | b'/' => cmd == b'x',
+                b => b.is_ascii_alphabetic() || matches!(b, b'_' | b'-'),
+            };
+            if matches!(cmd, b'd' | b'y' | b'x') {
+                if s.first().is_some_and(known) {
+                    reg = Some(take(&mut s)?);
+                    s = s.trim_ascii_start();
+                } else if s.starts_with(b"\"") {
+                    // It is the unnamed register, or a comment, which comes to the same.
+                    s = &[];
+                }
             }
             if let Some(n) = number(&mut s)? {
                 if n == 0 {
@@ -1214,11 +1254,7 @@ impl Editor {
                     // pu! puts above the line.
                     hi = hi.saturating_sub(1);
                 }
-                let data = self
-                    .buffer
-                    .register(reg.unwrap_or(b'"'))
-                    .map(|(data, _)| data.to_vec());
-                let data = data.ok_or("Nothing in the register");
+                let data = self.lines_of(reg.unwrap_or(b'"'));
                 let data = data.map_err(|error| self.blame(&[reg.unwrap_or(b'"')], error))?;
                 if self.has_own_line() && range.is_none() && !force {
                     hi = 1;

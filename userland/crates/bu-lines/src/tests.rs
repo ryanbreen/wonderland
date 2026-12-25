@@ -1274,3 +1274,49 @@ fn an_option_that_is_not_here_is_refused_by_a_plain_message() {
     // The one value that an option has can be set.
     run(&mut e, "set mouse= nomodeline nospell").unwrap();
 }
+
+#[test]
+fn text_from_a_pipe_has_no_name_and_is_not_saved() {
+    with_file("piped", b"old\n", |e, _| {
+        run(e, "enew").unwrap();
+        e.open_input(b"one\r\ntwo\r\n".to_vec());
+        assert_eq!(e.buffer.len(), 2);
+        assert!(e.current_name().is_empty() && e.buffer.modified());
+        assert_eq!(run(e, "q"), Err(super::MODIFIED));
+        assert_eq!(run(e, "w"), Err("No current filename"));
+        assert_eq!(printed(e, "set ff?"), "  fileformat=dos\n");
+        run(e, "1d").unwrap();
+        run(e, "undo").unwrap();
+        assert!(e.buffer.modified());
+    });
+}
+
+/// The lines between the first and the last one go at once, and it must not show.
+#[test]
+fn deleting_with_global_leaves_what_single_deletions_do() {
+    let text: String = (1..=40).map(|n| format!("{n}\n")).collect();
+    for (pattern, command) in [("g/[1-4]$/", "d"), ("v/7/", "delete"), ("g/./", "d")] {
+        // A second command on the line keeps the deletions apart.
+        let results = [command.to_owned(), format!("{command}|nohlsearch")].map(|command| {
+            let mut result = Vec::new();
+            with_file("global-deletions", text.as_bytes(), |e, _| {
+                for (name, row) in [(b'a', 3), (b'b', 17), (b'<', 12), (b'>', 24)] {
+                    e.buffer.mark(name, row, 0).unwrap();
+                }
+                run(e, format!("{pattern}{command}")).unwrap();
+                for undo in ["", "undo", "redo"] {
+                    run(e, undo).unwrap();
+                    let marks = b"ab<>.[]".map(|name| e.buffer.marked(name).ok());
+                    result.push((
+                        e.buffer.range(1, e.buffer.len()),
+                        e.buffer.dot,
+                        format!("{marks:?}"),
+                        printed(e, "reg 123456789"),
+                    ));
+                }
+            });
+            result
+        });
+        assert_eq!(results[0], results[1], "{pattern}{command}");
+    }
+}

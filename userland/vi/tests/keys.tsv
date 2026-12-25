@@ -218,6 +218,11 @@
 =	text 205	f(a <b <c>> d)\n
 =	text 206	f=a; g=(b;c);\n
 =	text 207	a b\n
+=	text 208	ab cd\nefghij\nk\n
+=	text 209	ab cd\n
+=	text 210	ab cd\nef\n
+=	text 211	\ta\tb\n
+=	text 212	a\nb\na\nb\nc\na\nc\n
 text 1	1	1		:s+a\\+b+X+\r	a+b X a\\+b\n	1	1	
 text 2	1	1		:s|a\\|b|X|\r	=	1	1	
 text 3	1	1		:s.a\\.b.X.\r	X axb\n	1	1	
@@ -1315,6 +1320,11 @@ text 205	1	1	mps=<:>	fci(\e0f<d%	f(a  d)\n	1	5	<b <(c>>
 text 206	1	1	mps+==:;	%x	f=a g=(b;c);\n	1	4	;
 text 207	1	1		:nn <buffer> x dd\ryyp:nn x P\rx	=	1	1	a b\n
 text 207	1	1		:nn <buffer> x dd\ryyp:nun <buffer> x\rx	a b\n b\n	2	1	a
+text 208	1	1		A1\x07u2\x07j3\x07k4\euu	ab cd12\nefghij\nk\n	2	6	
+text 209	1	1		3ia\x07ub\eu	aab cd\n	1	2	
+text 210	1	1		A x\x07uy\ej.	ab cd xy\nef xy\n	2	5	
+text 211	1	1		l:set et|ret\rx	               b\n	1	9	a
+text 212	1	1		:g/a/d _\rp:g/b/d\ruP	b\nb\nb\nc\nc\n	1	1	b\n
 words	1	1		h	=	1	1	
 words	2	3		2h	=	2	1	
 words	3	7		3h	=	3	4	

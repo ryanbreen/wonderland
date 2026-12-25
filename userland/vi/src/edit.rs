@@ -196,6 +196,9 @@ pub struct Visual {
     pub show_match: Option<Pos>,
     /// Which of the matches the last search went to, where shortmess wants that.
     pub counted: String,
+    /// Whether a key was typed after the message, so that with showcmd it ends before the
+    /// room for the keys of a command.
+    pub(crate) clipped: bool,
     /// The cursor is at that place now.
     pub matched: bool,
     /// :noh keeps hlsearch quiet until the next search.
@@ -386,6 +389,7 @@ impl Visual {
     /// Put something on the message line.
     pub(crate) fn say(&mut self, text: impl Into<Vec<u8>>) {
         self.message = text.into();
+        self.clipped = false;
         self.counted.clear();
         (self.said, self.typed, self.cut) = (true, false, Cut::Usual);
     }
@@ -438,6 +442,7 @@ impl Visual {
         let once = self.insertion.once.is_some();
         if self.keys.is_empty() && self.editor.question().is_none() {
             self.place();
+            self.clipped = true;
         }
         // Ctrl-J is Enter, except as a motion.
         let entered = key == Key::Byte(10) && (self.inserting || self.asking.is_some());
@@ -497,6 +502,15 @@ impl Visual {
         if before != made {
             self.leave_change(before.0 != made.0);
         }
+        finished
+    }
+
+    /// Close the undo group here, also within the keys of a mapping, which are one otherwise.
+    pub(crate) fn split_change(&mut self) -> bool {
+        let finished = self.close_change();
+        self.editor.buffer.settle();
+        self.made = (self.editor.buffer.made(), self.editor.buffer.steps());
+        self.place();
         finished
     }
 
@@ -561,7 +575,7 @@ impl Visual {
     }
 
     /// Tell the buffer where the cursor is, so that undoing the next change returns here.
-    fn place(&mut self) {
+    pub(crate) fn place(&mut self) {
         self.editor.buffer.place(self.pos.row, self.pos.col);
     }
 
@@ -1294,6 +1308,10 @@ impl Visual {
             (0, b'Y' | b'S') => {
                 let row = (self.pos.row + n - 1).min(self.end());
                 let op = if k == b'Y' { b'y' } else { b'c' };
+                if k == b'S' {
+                    // As with cc, undoing it goes to the first text.
+                    self.pos.col = first(self.line(self.pos.row));
+                }
                 self.apply(Some(op), Pos::new(row, self.pos.col), Shape::Lines, false)?;
             }
             (0, b'x' | b's' | b'X') => {
@@ -1324,7 +1342,7 @@ impl Visual {
                 self.keys.clear();
             }
             (0, b'.') => self.repeat(count, out)?,
-            (0, b'Q') => self.line_mode = true,
+            (0 | b'g', b'Q') => self.line_mode = true,
             (0, b'&') => self.ex(b"s", out)?,
             (0 | b'g', b'J') => {
                 let hi = self.pos.row + n.max(2) - 1;
@@ -1643,7 +1661,7 @@ impl Visual {
             _ => (),
         }
         let old = (self.editor.buffer.current(), self.editor.buffer.revision());
-        let mut start = self.pos;
+        let start = self.pos;
         let place = self.editor.buffer.line_id(start.row);
         let window = self.windows.current;
         let (lines, echo) = (self.editor.buffer.len(), [b":", line].concat());
@@ -1704,11 +1722,12 @@ impl Visual {
         let undone = undone != self.editor.buffer.undone();
         if result.is_ok() && !loaded && (searches || undone || self.editor.jumped) {
             let row = place.and_then(|id| self.editor.buffer.position(id));
-            start = match row {
-                Some(row) => Pos::new(row, start.col),
-                None => Pos::new(start.row.min(self.end()), 0),
-            };
-            self.context(start);
+            match row {
+                Some(row) => self.context(Pos::new(row, start.col)),
+                // Measured: '' goes where it went before if the line is gone.
+                None if self.editor.jumped && !undone => {}
+                None => self.context(Pos::new(start.row.min(self.end()), 0)),
+            }
         }
         self.typed |= self.message == echo;
         let same = !loaded && window == self.windows.current;

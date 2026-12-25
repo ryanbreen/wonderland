@@ -47,6 +47,8 @@ pub struct Insertion {
     going: bool,
     /// Ctrl-G U was typed: an arrow that comes next stays in the change.
     joined: bool,
+    /// Such arrows, and after how much of the typed text they came.
+    turns: Vec<(usize, Key)>,
     /// Ctrl-G u ended a change, and the keys before it are still a part of what . repeats.
     pub(crate) parted: bool,
     /// Ctrl-X has asked for a kind of completion.
@@ -152,7 +154,8 @@ impl Insertion {
         let asked = self.quote.is_some() || self.pair.is_some() || self.register.is_some();
         asked || self.going
     }
-    /// The keys that wait for the next one: Ctrl-V, Ctrl-R, Ctrl-G, or Ctrl-K and a character.
+    /// The keys that wait for the next one: Ctrl-V, Ctrl-R, or Ctrl-K and a character. Vim
+    /// does not show Ctrl-G.
     pub(crate) fn waiting(&self) -> Vec<Key> {
         if let Some(pair) = &self.pair {
             return pair.keys();
@@ -161,9 +164,7 @@ impl Insertion {
             let typed = quote.typed.iter().copied();
             return [22].into_iter().chain(typed).map(Key::Byte).collect();
         }
-        let register = self.register.map(|_| Key::Byte(18));
-        let going = self.going.then_some(Key::Byte(7));
-        register.or(going).into_iter().collect()
+        self.register.iter().map(|_| Key::Byte(18)).collect()
     }
     /// What the screen shows at the cursor while a key is to come.
     pub(crate) fn sign(&self) -> Option<&[u8]> {
@@ -513,6 +514,7 @@ impl Visual {
                         _ => Pos::new(p.row + 1, 0),
                     };
                     self.insertion.start = self.pos;
+                    self.place();
                     self.goal = None;
                     return Ok(());
                 }
@@ -528,10 +530,12 @@ impl Visual {
                 }
                 if joined && matches!(key, Key::Left | Key::Right) {
                     self.pos.col = col;
+                    self.insertion.turns.push((self.insertion.typed.len(), key));
                 } else {
                     self.pause();
                     self.pos.col = col;
                     self.insertion.start = self.pos;
+                    self.place();
                 }
                 self.goal = None;
             }
@@ -565,6 +569,7 @@ impl Visual {
                 };
                 self.pos = Pos::new(row, col);
                 self.insertion.start = self.pos;
+                self.place();
                 self.goal = Some(goal);
                 return Ok(());
             }
@@ -588,7 +593,7 @@ impl Visual {
             // The text before and after is undone apart, and . types all of it.
             Key::Byte(b'u') => {
                 self.keys.truncate(self.keys.len().saturating_sub(2));
-                self.insertion.parted |= self.close_change();
+                self.insertion.parted |= self.split_change();
             }
             Key::Byte(b'U') => self.insertion.joined = true,
             Key::Byte(b'j' | 10) | Key::Down if self.pos.row < self.end() => {
@@ -613,6 +618,7 @@ impl Visual {
         self.pause();
         self.pos = Pos::new(row, col);
         self.insertion.start = self.pos;
+        self.place();
         self.goal = None;
     }
 
@@ -1153,7 +1159,8 @@ impl Visual {
         if abbreviations {
             self.abbreviate()?;
         }
-        let text = self.insertion.typed.clone();
+        let mut text = self.insertion.typed.clone();
+        let turns = std::mem::take(&mut self.insertion.turns);
         let copies = std::mem::replace(&mut self.insertion.copies, 1).max(1) - 1;
         if text.len().saturating_mul(copies) > MOST_TEXT {
             return Err(TOO_LONG);
@@ -1161,7 +1168,7 @@ impl Visual {
         let indents = self.indents() || self.editor.num("softtabstop") > 0;
         let wraps = self.editor.num("textwidth") + self.editor.num("wrapmargin") > 0;
         let plain = !indents && !wraps && !self.editor.flag("expandtab") && !self.insertion.replace;
-        if copies > 0 && plain && (!text.is_empty() || self.insertion.open) {
+        if copies > 0 && plain && turns.is_empty() && (!text.is_empty() || self.insertion.open) {
             let one = if self.insertion.open {
                 [b"\n", text.as_slice()].concat()
             } else {
@@ -1173,12 +1180,27 @@ impl Visual {
                 if self.insertion.open {
                     self.open_line(true)?;
                 }
-                self.type_text(&text)?;
+                let mut from = 0;
+                for (at, key) in &turns {
+                    let at = (*at).clamp(from, text.len());
+                    self.type_text(&text[from..at])?;
+                    let line = self.line(self.pos.row);
+                    self.pos.col = match key {
+                        Key::Left => prev(line, self.pos.col),
+                        _ => next(line, self.pos.col),
+                    };
+                    from = at;
+                }
+                self.type_text(&text[from..])?;
             }
         }
         self.trim_indent()?;
         if let Some((rows, edge)) = self.insertion.block.take() {
             let start = self.insertion.start;
+            if !turns.is_empty() {
+                let line = self.line(start.row).get(start.col..).unwrap_or_default();
+                text = line[..text.len().min(line.len())].to_vec();
+            }
             if !text.contains(&b'\n') {
                 for row in rows.into_iter().skip(1) {
                     let Some(col) = self.edge(row, edge)? else {

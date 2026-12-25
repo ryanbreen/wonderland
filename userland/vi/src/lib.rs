@@ -36,7 +36,7 @@ use edit::Visual;
 use pager::After;
 use std::{
     ffi::{OsStr, OsString},
-    io::{self, IsTerminal, Write},
+    io::{self, IsTerminal, Read, Write},
     os::unix::ffi::OsStrExt,
     process::ExitCode,
     rc::Rc,
@@ -55,20 +55,25 @@ view starts read-only. Use :w! for an explicit write.
   -S FILE      run the commands in FILE once the first file is open
   -r           recover saved edits, or list available recovery files
   -t TAG       open the definition named by TAG
+  -e           start in ex, where -s suppresses prompts and notices (vi, view)
+  -i NONE      keep no history of commands between sessions, which is always so
   -b           read and write files as they are, without a newline that is missing
                at the end, line ends of other systems, or encodings
+  -n           keep no copy of unsaved text for -r
+  -N           take the lines of the -u file as those of the other startup files
   -m           do not write files, until the option write is set
   -M           the same, and do not change text, until modifiable is set
   -R           require an explicit override to write the current file
   -s           suppress prompts and notices (ex)
   -s SCRIPT    read typed keys from SCRIPT first (vi, view)
   -u FILE      read FILE at the start and no other startup file; NONE reads none
-  -v           start in screen mode (ex)
+  -v           start in screen mode, as vi does
   -w ROWS      set the scrolling window
   -w FILE      append typed keys to FILE
   -W FILE      write typed keys to FILE
   --help       show this guide
   --version    identify this build
+The file - is the text that comes through a pipe (vi, view). In ex, - is -s.
 ";
 // Vim reads -s as a script of typed keys in screen mode and as silent mode in ex.
 macro_rules! options {
@@ -84,6 +89,12 @@ macro_rules! options {
             Spec::short_value("window", 'w'),
             Spec::short_only("visual", 'v'),
             Spec::short_only("binary", 'b'),
+            Spec::short_only("line", 'e'),
+            Spec::short_only("nocopy", 'n'),
+            Spec::short_only("usual", 'N'),
+            // There is no connection to an X server.
+            Spec::short_only("local", 'X'),
+            Spec::short_value("history", 'i'),
             Spec::short_only("unwritten", 'm'),
             Spec::short_only("unchanged", 'M'),
             Spec::short_only("recover", 'r'),
@@ -103,6 +114,34 @@ const VI_OPTIONS: &[Spec] = options!(
 );
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     run_with_args("vi", env!("CARGO_PKG_VERSION"), argv)
+}
+
+/// Whether -e comes before any -s, which is another option in line mode.
+fn has_line_mode(args: &[OsString]) -> bool {
+    let mut args = args.iter().map(|word| word.as_bytes());
+    while let Some(word) = args.next().filter(|&word| word != b"--") {
+        let Some(letters) = word
+            .strip_prefix(b"-")
+            .filter(|rest| !rest.starts_with(b"-"))
+        else {
+            continue;
+        };
+        for (at, letter) in letters.iter().enumerate() {
+            match letter {
+                b'e' => return true,
+                b's' => return false,
+                b'o' | b'O' | b'p' => break,
+                b'W' | b'u' | b'c' | b'S' | b'w' | b't' | b'i' => {
+                    if at + 1 == letters.len() {
+                        args.next();
+                    }
+                    break;
+                }
+                _ => {}
+            }
+        }
+    }
+    false
 }
 
 type Words<'a> = (Vec<OptionValue<'a>>, Vec<&'a OsStr>);
@@ -134,6 +173,10 @@ fn words<'a>(table: &[Spec], args: &'a [OsString]) -> Result<Words<'a>, OsString
                     _ => OsStr::from_bytes(command),
                 }),
             }),
+            None if word == "-" => options.push(OptionValue {
+                name: "input",
+                value: Some(word),
+            }),
             None => files.push(word),
         }
         rest = &rest[at + 1..];
@@ -147,14 +190,16 @@ pub fn run_with_args(
 ) -> ExitCode {
     bu_sys::quiet_sigpipe();
     let diag = Diagnostics(name);
-    let mut visual = name != "ex";
+    let args: Vec<_> = argv.skip(1).collect();
+    let line_mode = name == "ex" || has_line_mode(&args);
+    let mut visual = !line_mode;
+    let mut input = false;
     let mut silent = false;
     let mut recover = false;
     let mut tag = None;
     let mut keys = Vec::new();
     let mut record = None;
-    let args: Vec<_> = argv.skip(1).collect();
-    let table = if name == "ex" { EX_OPTIONS } else { VI_OPTIONS };
+    let table = if line_mode { EX_OPTIONS } else { VI_OPTIONS };
     let (options, files) = match words(table, &args) {
         Ok(words) => words,
         Err(err) => return diag.usage_os(&err, 1),
@@ -198,13 +243,13 @@ pub fn run_with_args(
         }
         match opt.name {
             "help" => {
-                let flags = if name == "ex" {
-                    "[-s|-v] "
+                let flags = if line_mode {
+                    "[-s|-|-v] "
                 } else {
                     "[-s SCRIPT] [-o[N]|-O[N]|-p[N]] "
                 };
                 return diag.help(
-                    &format!("Usage: {name} [-rR] {flags}[-c COMMAND] [-t TAG] [-u FILE] [-w ROWS|-w FILE] [-W FILE] [FILE ...]\n{HELP}"),
+                    &format!("Usage: {name} [-bemMnNrRX] {flags}[-c COMMAND] [-t TAG] [-u FILE] [-w ROWS|-w FILE] [-W FILE] [FILE ...|-]\n{HELP}"),
                     0,
                 );
             }
@@ -214,6 +259,15 @@ pub fn run_with_args(
             "unwritten" => settings.push("set nowrite"),
             "unchanged" => settings.push("set nowrite nomodifiable"),
             "silent" => silent = true,
+            "input" if line_mode => silent = true,
+            "input" if input => return too_many(&diag, "-"),
+            "input" => input = true,
+            "line" => visual = false,
+            "nocopy" => settings.push("set noswapfile"),
+            "usual" => opts.usual = true,
+            "local" => {}
+            "history" if opt.value == Some(OsStr::new("NONE")) => {}
+            "history" => return diag.error("-i takes only NONE: no history is kept", 1),
             "startup" => opts.startup = opt.value.map(OsStr::to_owned),
             "scriptin" => {
                 let path = opt.value.unwrap();
@@ -270,8 +324,7 @@ pub fn run_with_args(
                     count => windows = Some((how, count.flatten())),
                 }
             }
-            "visual" if name == "ex" => visual = true,
-            "visual" => return diag.error("-v is an ex option", 1),
+            "visual" => visual = true,
             "recover" => recover = true,
             "tag" if tag.is_none() => tag = opt.value,
             "tag" => return diag.error("Only one -t tag is allowed", 1),
@@ -279,6 +332,9 @@ pub fn run_with_args(
         }
     }
 
+    if let Some(file) = files.first().filter(|_| input) {
+        return too_many(&diag, file);
+    }
     // Text that is not saved is kept when nobody reads the output any more.
     if let Err(e) = bu_sys::ignore_sigpipe() {
         return diag.error(e, 1);
@@ -350,6 +406,16 @@ pub fn run_with_args(
                 None => diag.operand(file, e),
             };
         }
+    }
+    if input {
+        if io::stdin().is_terminal() {
+            println!("{name}: Reading the text from the terminal, up to Ctrl-D");
+        }
+        let mut data = Vec::new();
+        if let Err(e) = io::stdin().lock().read_to_end(&mut data) {
+            return diag.error(bu_diag::file_error(&e), 1);
+        }
+        editor.open_input(data);
     }
     if script {
         editor.typist = Some(Box::new(Visual::typist()));
@@ -627,6 +693,13 @@ fn joined<'a>(
         let bytes = word.as_bytes();
         bytes.as_ptr_range().contains(&value.as_ptr()) && !std::ptr::eq(bytes, value)
     })
+}
+
+fn too_many(diag: &Diagnostics, file: impl AsRef<OsStr>) -> ExitCode {
+    let mut reason = b"too many files with -: \"".to_vec();
+    reason.extend_from_slice(file.as_ref().as_bytes());
+    reason.push(b'"');
+    diag.usage_os(OsStr::from_bytes(&reason), 1)
 }
 
 // Vim names a script file it cannot open in the quoted form, with status 2.

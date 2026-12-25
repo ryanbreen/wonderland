@@ -4,7 +4,7 @@ vi \- edit text on a terminal screen
 .SH SYNOPSIS
 .B vi
 [\-R] [\-u VIMRC] [\-c COMMAND | +COMMAND] [\-t TAG] [\-o[N] | \-O[N] | \-p[N]] [\-w ROWS] [\-s SCRIPT]
-[\-w FILE | \-W FILE] [FILE ...]
+[\-w FILE | \-W FILE] [FILE ... | \-]
 .br
 .B vi \-r
 [FILE]
@@ -14,6 +14,9 @@ gaps that LIMITS names. A count before a command repeats it or gives its size: 3
 deletes three lines, and 20G goes to line 20. Press i to insert text and Escape to
 return to command mode. A colon starts a command line, as in :w to save, :q to leave, and
 :q! to leave without saving.
+.PP
+In place of a file, \- is the text that comes through a pipe or from a file, as in ls | vi \-. It has no name, and :q
+asks for a ! until it is saved with :w FILE. The keys come from the terminal. After \-\-, \- is a file of that name.
 .SH OPTIONS
 .TP
 .BI \-c " COMMAND\fR, \fP" + COMMAND
@@ -27,8 +30,22 @@ N is how many to open. \-o and \-O open as many as there is room for, and \-p op
 .B \-b
 Turn the option binary on for every file, as LINE ENDS explains.
 .TP
+.B \-e
+Start in
+.BR ex (1).
+A \-s that comes after it is that of ex, as in vi \-es.
+.TP
+.B \-i NONE
+Keep no history between sessions. That is always so, and any other name is refused.
+.TP
 .B \-m, \-M
 Write no file until the option write is set, and with \-M change no text until modifiable is set.
+.TP
+.B \-n
+Keep no copy of the edits for \-r, as with :set noswapfile.
+.TP
+.B \-N
+A line of the file of \-u that starts with \e continues the one before from the start, as in the other startup files.
 .TP
 .B \-r
 Recover the edits of FILE that were saved when the editor or the system stopped. Without
@@ -55,6 +72,9 @@ Append each key that is typed to FILE, for a value that is not a number.
 .TP
 .BI \-W " FILE"
 Write each key that is typed to FILE, replacing what it had.
+.TP
+.B \-X
+Make no connection to an X server, which vi never does.
 .TP
 .B \-\-help, \-\-version
 Show a summary, or the version.
@@ -144,6 +164,11 @@ the lines pass through that command instead.
 Fill lines up to the width of the option textwidth, or 79 characters without one. The marks of a
 comment, a quotation, or a list stay in front of the text. gw leaves the cursor where it is. In
 Debian's settings, Q is gq.
+.TP
+.B gQ
+Go on in line mode, as
+.BR ex (1)
+has it, until :vi. Q does so too where it is not gq.
 .TP
 .B gu, gU, g~, g?
 Make lowercase or uppercase, swap the case, and apply ROT13. ~ swaps the case of a character.

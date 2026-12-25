@@ -986,7 +986,11 @@ impl Editor {
             string(&mut tail);
             *s = tail;
             fixed(name, rest)?;
-            self.compatible &= !matches!(name, b"nocompatible" | b"nocp");
+            if matches!(name, b"nocompatible" | b"nocp") {
+                self.compatible = false;
+                // Measured: it takes this to what it was before Debian's settings.
+                self.set_flag("showcmd", false);
+            }
             return Ok(());
         };
         self.settings.touched.push(key);

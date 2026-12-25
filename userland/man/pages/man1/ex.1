@@ -3,7 +3,7 @@
 ex \- edit text with line commands
 .SH SYNOPSIS
 .B ex
-[\-R] [\-s | \-v] [\-u VIMRC] [\-c COMMAND | +COMMAND] [\-t TAG] [\-w ROWS] [\-w FILE | \-W FILE] [FILE ...]
+[\-nNR] [\-s | \- | \-v] [\-u VIMRC] [\-c COMMAND | +COMMAND] [\-t TAG] [\-w ROWS] [\-w FILE | \-W FILE] [FILE ...]
 .br
 .B ex \-r
 [FILE]
@@ -34,10 +34,14 @@ FILE, list the edits that can be recovered.
 .B \-R
 Start read-only. Only w! writes the file.
 .TP
-.B \-s
-Leave out prompts and notices, for a script. Input that is not a terminal does the same. Then only
+.B \-s, \-
+Leave out prompts and notices, for a script. A lone \- does so too. Input that is not a terminal does the same. Then only
 p, l, #, nu, z, set, and !COMMAND write something. What =, args, ls, reg, marks, f, messages, pwd, map, ver, and
 w !COMMAND would show is left out.
+.TP
+.B \-n, \-N, \-e, \-X, \-i NONE
+What they do in
+.BR vi (1).
 .TP
 .BI \-t " TAG"
 Open the file that defines TAG, and go to the definition.
@@ -73,7 +77,7 @@ dot. The first of them can come after a bar, as in a|TEXT. With ! they turn auto
 .TP
 .B d[elete], y[ank], pu[t], co[py], t, m[ove], j[oin], >, <
 Delete lines, copy them to a register, put a register below a line or above it with !, copy and move
-lines to below another, join them, and shift them.
+lines to below another, join them, and shift them. After :d, _ leaves the registers as they are, as in g/PATTERN/d _.
 .TP
 .B s[ubstitute]/PATTERN/TEXT/FLAGS, &, ~
 Replace the first match on each line. The flags are g for all matches, c to ask before each, i and I to

@@ -156,7 +156,8 @@ impl Editor {
     /// Run the startup files. `visual` keeps what is wrong with them for the screen, which
     /// has it in one line and in :messages.
     pub fn initialize(&mut self, visual: bool, out: &mut dyn Write) -> Result<()> {
-        self.compatible = self.options.script || self.options.startup.is_some();
+        let bare = self.options.script || self.options.startup.is_some();
+        self.compatible = bare && !self.options.usual;
         if !self.options.ex || self.options.script {
             return Ok(());
         }

@@ -836,7 +836,13 @@ impl Visual {
             (_, true) => mode.as_bytes().into(),
             (_, false) => self.short_message(),
         };
-        *status = one_row(&with_carets(&msg), 0, cols);
+        let keys = ruler.as_ref().map_or(cols + 1, |ruler| ruler.start(cols));
+        let shown = self.clipped && question.is_none() && !self.message.is_empty();
+        let room = match shown && self.editor.flag("showcmd") && cols >= 36 {
+            true => keys.saturating_sub(if ruler.is_some() { 10 } else { 12 }),
+            false => cols,
+        };
+        *status = one_row(&with_carets(&msg), 0, room);
         if !self.counted.is_empty() && question.is_none() && !self.message.is_empty() {
             // Which match it is comes at the right end of the room for messages.
             let room = ruler.as_ref().map_or(cols, |ruler| ruler.start(cols) + 1);
@@ -861,7 +867,7 @@ impl Visual {
         let start = ruler.start(cols);
         if used + ruler.space < cols || cols < 36 && used < cols.div_ceil(2) {
             // The keys of a command that is not complete have 11 columns before that.
-            if !pending.is_empty() && used + 10 < start {
+            if !pending.is_empty() && used + 10 <= start {
                 status.resize(status.len() + start - 10 - used, b' ');
                 status.extend(format!("{pending:<10}").bytes());
             } else {

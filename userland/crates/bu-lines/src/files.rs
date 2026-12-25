@@ -663,6 +663,18 @@ impl Editor {
         self.disk = disk;
         Ok(())
     }
+    /// Make what another program gives the text, which has no name and is not saved.
+    pub fn open_input(&mut self, mut data: Vec<u8>) {
+        let (form, said, size) = self.decode(&mut data, true);
+        self.load(b"", &data, form);
+        self.buffer.focus(1);
+        if !self.readonly() {
+            self.buffer.unsaved();
+        }
+        let space = if said.is_empty() { "" } else { " " };
+        let flags = format!("{space}{said}");
+        self.tell_file(b"-stdin-", &flags, (self.buffer.len(), size), "");
+    }
     /// A file name as a command line takes it: the opposite of what filename does. At its
     /// start some characters would be more than a part of a name.
     pub fn escaped(name: &[u8]) -> Vec<u8> {
@@ -800,7 +812,11 @@ impl Editor {
         } else {
             self.filename(arg)?
         };
-        self.checked(&name)?;
+        // :f alone also describes a text that has no name.
+        let nameless = self.options.ex && cmd == b'f' && name.is_empty();
+        if !nameless {
+            self.checked(&name)?;
+        }
         let path = Path::new(OsStr::from_bytes(&name));
         match cmd {
             b'f' => {
@@ -812,7 +828,9 @@ impl Editor {
                     });
                 }
                 let foreign = self.name != name;
-                self.rename(name, false)?;
+                if !nameless {
+                    self.rename(name, false)?;
+                }
                 if foreign {
                     self.disk = Disk::Foreign;
                 }

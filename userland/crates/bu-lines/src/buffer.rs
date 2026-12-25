@@ -114,6 +114,10 @@ impl Buffer {
         self.clock += 1;
         self.version = self.clock;
     }
+    /// The text is in no file, though nothing has changed it.
+    pub(crate) fn unsaved(&mut self) {
+        self.saved = self.version.wrapping_sub(1);
+    }
     pub(crate) fn saved(&mut self) {
         self.saved = self.version;
         self.keep_form();
@@ -237,12 +241,8 @@ impl Buffer {
         }
         self.splice(at, remove, insert)
     }
-    // Record only displaced lines. Replaying the inverse in reverse order
-    // builds redo without retaining a buffer snapshot for each keystroke.
-    pub(crate) fn splice(&mut self, at: usize, remove: usize, insert: Vec<Line>) {
-        if remove == 0 && insert.is_empty() {
-            return;
-        }
+    /// Keep what an undo has to bring back, before the first edit of a change.
+    fn start_change(&mut self) {
         if self.pending.edits.is_empty() {
             self.pending.dot = self.dot;
             self.pending.place = self.place;
@@ -250,6 +250,14 @@ impl Buffer {
             self.pending.version = self.version;
             self.pending.partial = self.partial;
         }
+    }
+    // Record only displaced lines. Replaying the inverse in reverse order
+    // builds redo without retaining a buffer snapshot for each keystroke.
+    pub(crate) fn splice(&mut self, at: usize, remove: usize, insert: Vec<Line>) {
+        if remove == 0 && insert.is_empty() {
+            return;
+        }
+        self.start_change();
         self.alter();
         if at + remove == self.len() && (remove == 0 || insert.is_empty()) {
             self.partial = false
@@ -270,6 +278,61 @@ impl Buffer {
         } else {
             at + count
         };
+    }
+    /// Take lines out of the text as one edit. They come in the order that they have in it,
+    /// from a row on. With `registers` the last ones go where deleted lines go.
+    pub(crate) fn remove_lines(&mut self, ids: &[u64], near: usize, registers: bool) {
+        let first = ids.first().and_then(|&id| self.position_near(id, near));
+        let Some(at) = first.map(|row| row - 1) else {
+            return;
+        };
+        let mut left = ids.iter().peekable();
+        let (mut kept, mut gone, mut end) = (Vec::new(), Vec::new(), at);
+        while let Some((id, line)) = left.peek().zip(self.lines.get(end)) {
+            if line.id == **id {
+                left.next();
+                // The place of the line that comes in its place.
+                gone.push((line.id, at + kept.len()));
+            } else {
+                kept.push(line.clone());
+            }
+            end += 1;
+        }
+        if registers {
+            // More than nine would push the first ones out again.
+            for (id, _) in &gone[gone.len().saturating_sub(9)..] {
+                let line = self.lines[at..end].iter().rfind(|line| line.id == *id);
+                let text = line.map(|line| line.text.clone()).into_iter().collect();
+                self.store(None, text, RegisterShape::Lines, Some(true));
+            }
+        }
+        self.start_change();
+        self.alter();
+        let count = kept.len();
+        let old: Vec<Line> = self.lines.splice(at..end, kept).collect();
+        let ends = b"<>".map(|key| self.mark_of(key));
+        for (id, place) in gone {
+            let Some(new) = self.lines.get(place).or(self.lines.last()) else {
+                break;
+            };
+            let new = new.id;
+            for (key, end) in b"<>".iter().zip(ends) {
+                if end.is_some_and(|(marked, _)| marked == id) {
+                    self.pending.selection.get_or_insert(ends);
+                    self.marks.insert(*key, new);
+                }
+            }
+            if let Some(heir) = self.heirs.get_mut(&id) {
+                *heir = Some(new);
+                self.follow_line(new);
+            }
+        }
+        self.pending.edits.push(Edit {
+            at,
+            remove: count,
+            insert: old,
+        });
+        self.dot = (at + count + 1).min(self.len());
     }
     /// Move the ends of the last selection from lines that go away to those that come in
     /// their place, or to the line after them.
@@ -499,7 +562,7 @@ impl Buffer {
     }
     /// Finish the change that has started, also while others are held together with it. What
     /// is undone or counted next starts with it.
-    pub(crate) fn settle(&mut self) {
+    pub fn settle(&mut self) {
         self.finish();
         if self.held.is_some() && !self.pending.edits.is_empty() {
             self.close();
