@@ -3000,12 +3000,13 @@ impl BufRead for Line {
 }
 
 /// Open connections that wait for another transfer, the newest last: those of
-/// HTTP/1.1, of the protocols that talk in lines, and of FTP.
+/// HTTP/1.1, of the protocols that talk in lines, of FTP, and of SSH.
 #[derive(Default)]
 pub(crate) struct Pool(
     pub(crate) Vec<Line>,
     pub(crate) Vec<crate::talk::Talk>,
     pub(crate) Vec<crate::ftp::Kept>,
+    pub(crate) Vec<crate::ssh::Kept>,
 );
 impl Pool {
     /// A connection to this place that can take a request. One that knows a

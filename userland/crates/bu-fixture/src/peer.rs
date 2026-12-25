@@ -14,6 +14,7 @@ pub mod names;
 mod ntp;
 mod quic;
 mod site;
+mod ssh;
 #[path = "../../../rdate/suite/peer.rs"]
 mod clock;
 mod socket;
@@ -43,6 +44,8 @@ const NAMES: u16 = 29461;
 const CLOCK: u16 = 29491;
 /// The server with HTTP/3 of curl's cases, which has no TCP.
 const DATAGRAMS: u16 = 29482;
+/// curl's cases of SFTP and scp.
+const SESSIONS: u16 = 29487;
 fn check(ok: bool) -> io::Result<()> {
     if ok {
         Ok(())
@@ -198,6 +201,7 @@ pub fn port(program: &str, id: &str) -> Option<u16> {
         ("curl", id) if id.starts_with("ldap-") => 29485,
         ("curl", id) if id.starts_with("ldaps-") => 29486,
         ("curl", id) if id.starts_with("h3-") => DATAGRAMS,
+        ("curl", id) if id.starts_with("sftp-") || id.starts_with("scp-") => SESSIONS,
         ("curl" | "wget", id) if id.starts_with("refused-") => CLOSED,
         ("whois" | "telnet" | "rdate", "refused") => CLOSED,
         ("rdate", id) if id.starts_with("refused-") => CLOSED,
@@ -252,6 +256,12 @@ impl Peer {
                     }
                 }
             }));
+            return Ok(p);
+        }
+        if port == SESSIONS {
+            let listener = TcpListener::bind(addr)?;
+            p.listener = Some(listener.try_clone()?);
+            p.worker = Some(thread::spawn(move || ssh::sessions(&listener, &id)));
             return Ok(p);
         }
         if port == DATAGRAMS {

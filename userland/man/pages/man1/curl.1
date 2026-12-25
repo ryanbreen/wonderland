@@ -6,7 +6,7 @@ curl \- transfer data to or from a URL
 [OPTIONS] URL ...
 .SH DESCRIPTION
 Fetch each URL. With no output option, the body goes to standard output. The
-schemes are http, https, ftp, ftps, tftp, smtp, smtps, imap, imaps, pop3, pop3s,
+schemes are http, https, ftp, ftps, sftp, scp, tftp, smtp, smtps, imap, imaps, pop3, pop3s,
 ws, wss, dict, gopher, gophers, ldap, ldaps, telnet, mqtt, rtsp, file, ipfs, and ipns. A URL
 without one uses HTTP, or DICT, FTP, IMAP, LDAP, POP3, or SMTP when the first name of its host is
 dict, ftp, imap, ldap, pop3, or smtp.
@@ -177,13 +177,13 @@ Send binary data with JSON request and response media types.
 Append the data to the query instead of sending a body.
 .TP
 .B \-T, \-\-upload-file FILE
-Send FILE, or standard input for a dash, with PUT, STOR, or a TFTP write.
+Send FILE, or standard input for a dash, with PUT, STOR, SFTP, scp, or a TFTP write.
 A URL that ends in a slash gets the name of the file.
 The name can be a pattern, as in {one,two}. A dot sends standard input too. The length of a
 file goes ahead of it, and one that gets shorter on the way ends the transfer with status 26.
 .IP
 Standard input, a pipe, and a device have no length, and go out as they are read: in chunks over HTTP/1.1,
-in frames over HTTP/2 and HTTP/3, in blocks over TFTP, and as they are to an FTP or a mail server. The reply shows while the upload is still on its
+in frames over HTTP/2 and HTTP/3, in blocks over TFTP, and as they are to an FTP, an SFTP, or a mail server. The reply shows while the upload is still on its
 way. For standard input, this is so with a dash and with a dot, and
 .B \-s
 hides the progress meter with either, where the original shows it with a dot. When you know the length, give it with
@@ -197,7 +197,7 @@ input. For HTTP/1.0 the original ends with status 25, for that field it sends an
 that of an empty body. An IMAP server has to know the length of a mail, so the input ends with status 25 there.
 .IP
 A read error ends the transfer with status 26, and no server hears that the upload is complete, except over
-FTP, which has no way to say so: there, the server keeps what came before the error. A directory is refused before anything
+FTP and SFTP, which have no way to say so: there, the server keeps what came before the error. A directory is refused before anything
 goes out. The original takes an error for the end, and sends a directory as an empty file.
 .B \-m
 counts for the wait for input too. Input from a file that is also the target of a file:// URL, or the output,
@@ -228,10 +228,10 @@ A body of more than a megabyte asks first, and so does one with an
 .TP
 .B \-A, \-\-user\-agent STRING, \-e, \-\-referer URL, \-r, \-\-range RANGE
 Set the user agent, referring URL, or byte range. After ;auto, the referring URL
-follows the redirects. Over FTP, a range that ends beyond the file gives what
-there is, and one that starts beyond it ends with status 36. A listing has no start to choose, as
+follows the redirects. Over FTP and SFTP, a range that ends beyond the file gives what
+there is, and one that starts beyond it ends with status 36. A listing over FTP has no start to choose, as
 in the original: A\-B gives as many bytes as that range holds, \-N gives N, and A\- gives everything,
-each time from the first byte on.
+each time from the first byte on. A listing over SFTP and a transfer with scp take no range at all.
 .TP
 .B \-b, \-\-cookie DATA|FILE
 Send the cookies in DATA, as in "a=1; b=2". Without an equals sign the
@@ -894,6 +894,119 @@ waits, for as long as \-m lets it.
 .B \-\-krb LEVEL
 Log in with GSSAPI alone. The command cannot do that, so it ends with status 8 before it sends a
 password, and as the original does when the server refuses.
+.SH SFTP AND SCP
+Both go over SSH, at port 22 unless the URL names another. A path starts at the root of the server, and one that starts
+with /~/ at the home of the user. sftp://HOST/DIR/ lists a directory, in the words of the server, and
+.B \-l
+gives the names alone. With sftp come
+.BR \-r ,
+.BR \-C ,
+.BR \-a ,
+.BR \-R ,
+.BR \-T ,
+.BR \-\-ftp\-create\-dirs ,
+and
+.B \-\-create\-file\-mode
+with their usual meaning.
+.B \-I
+tells by the status whether something is there.
+.PP
+scp copies a whole file one way or the other, and the server runs its own program of that name for it. As in the
+original, the options
+.BR \-r ,
+.BR \-a ,
+.BR \-l ,
+.BR \-z ,
+.BR \-R ,
+and
+.B \-Q
+mean nothing to it, nor does
+.B \-C
+for a download. It has to know the size of an upload, so standard input and a pipe end with status 25.
+.SS The key of the server
+Before the login, the server has to prove that it has a key that the file ~/.ssh/known_hosts lists for it. A key that is not there,
+or that is another one, ends the transfer with status 60, and nothing about the user goes out. Without that file,
+the status is 2. The file is only read, and ssh(1) can add a server to it.
+.PP
+A line there has the names of a host, separated by commas, the kind of the key, and the key in Base64. A name can be hashed,
+have a port as in [host]:2222, or hold the patterns * and ?, and one after an exclamation mark takes a host out again. A name without a port
+stands for each port, as in the original. A line that starts with @revoked ends any transfer from a server with its key,
+also when another line lists that key, where the original goes on then. Lines with @cert\-authority do not count.
+.PP
+The keys can be Ed25519, ECDSA with P-256, P-384, or P-521, or RSA of 1024 to 8192 bits with SHA-256 or SHA-512.
+.TP
+.B \-\-hostpubsha256 SUM, \-\-hostpubmd5 SUM
+Go on only if the key of the server has this SHA-256 digest, in Base64, or this MD5 digest, in 32 hexadecimal digits, and end with
+status 60 otherwise, even with
+.BR \-k .
+The file of known hosts does not count then. With both, both have to fit. MD5 is broken, so prefer the first.
+.TP
+.B \-k, \-\-insecure
+Take any key. This lets someone in between read all that goes over the connection, the password included.
+.SS The login
+The name and the password come from
+.BR \-u ,
+the URL, or
+.BR \-n .
+A key comes first, then the password, then a key of the agent whose socket SSH_AUTH_SOCK names, and then the answers to
+what the server asks, for which the password stands. When none of them works, the status is 67.
+.TP
+.B \-\-key FILE
+The private key. Without this, it is the first that exists of ~/.ssh/id_rsa, ~/.ssh/id_dsa, id_rsa, and id_dsa, as in the original, so
+a key with another name needs the option. It can be of the same kinds, in the format of OpenSSH or in PEM.
+.TP
+.B \-\-pubkey FILE
+The public key that belongs to it. The private one tells it too, so this only makes sure that the two belong together.
+.TP
+.B \-\-pass PASSWORD
+The password of a private key in PEM. There is no question for one that is missing. An encrypted key in the format of OpenSSH, which
+begins with "BEGIN OPENSSH PRIVATE KEY", is refused, and the message says so. The agent can hold it
+instead, and "ssh\-keygen \-p \-m PKCS8" can turn a copy of it into PEM.
+.TP
+.B \-\-compressed\-ssh
+Compress what goes both ways, if the server agrees. This helps on a slow line only.
+.SS Commands
+.TP
+.B \-Q, \-\-quote COMMAND
+Do something on the server over SFTP before the transfer, or after it when COMMAND starts with a dash. After a star, which comes behind the
+dash, it can fail. Otherwise a failure ends with status 21. A name
+with spaces needs quotes, and between them a backslash keeps the next letter as it is. Commands are in lower case, except
+for pwd. A plus sign in front is for FTP, and such a command is left out, as in the original.
+.RS
+.TP
+.B mkdir DIR, rmdir DIR, rm FILE, rename OLD NEW
+Make or remove a directory, remove a file, or give it another name.
+.TP
+.B ln TARGET LINK, symlink TARGET LINK
+Make a symbolic link. The original makes it too, but reports a failure.
+.TP
+.B chmod MODE FILE, chown UID FILE, chgrp GID FILE
+Change the permissions, in octal, the owner, or the group, by number. The original leaves the group as it is.
+.TP
+.B atime DATE FILE, mtime DATE FILE
+Set the time of the last access or change to a date as
+.B \-z
+takes it.
+.TP
+.B statvfs PATH, pwd
+Write the numbers about the file system of PATH, or the path of the URL, to the file of
+.BR \-D .
+.RE
+.IP
+A command that lacks a word ends with status 21, where the original never ends.
+.SS Limits
+Transfers with the same server and login share a session, and up to five wait for later transfers. With
+.BR \-\-parallel ,
+those at the same time have one each.
+.PP
+The session uses the key exchanges mlkem768x25519\-sha256, curve25519\-sha256, and ecdh\-sha2\-nistp256, the ciphers
+chacha20\-poly1305, AES in GCM, and AES in CTR, and HMAC with SHA-256 or SHA-512. It has none of the Diffie-Hellman groups, SHA-1, CBC, or
+DSA, and a server that has nothing else ends the transfer with status 2. After a gigabyte each way, or when the server asks, both
+agree on new keys. Certificates for hosts and for users have no support: a server that has a key as well shows that one, and a certificate for
+.B \-\-pubkey
+is refused with a message. From a server that wants both, the login works with the key first and then the password, not the other way around.
+.PP
+A connection that is lost in the middle gives status 79 over SFTP and 18 with scp. What arrived stays in the output.
 .SH MAIL
 A URL of smtp or smtps names the server that takes a mail, and its path is the
 name that this machine gives itself there. Without a path that is the name of
@@ -1230,7 +1343,7 @@ and
 in DIR, even one whose name starts with a slash.
 .TP
 .B \-R, \-\-remote-time
-Give the file the modification time that the server reports. For an upload over FTP, the command only
+Give the file the modification time that the server reports, which scp does not do. For an upload over FTP, the command only
 asks for the time of the file there, as the original does, and changes none.
 .TP
 .B \-\-no\-clobber, \-\-skip\-existing
@@ -1243,8 +1356,8 @@ still writes its text.
 Remove the output file when the transfer fails, if it is a regular file.
 .TP
 .B \-\-create\-file\-mode MODE
-Give a file that \-T makes at a file:// URL these permissions, in octal (default 0644), without
-those that the umask takes away. With 000, nobody but the superuser can open it, where the original
+Give a file that \-T makes at a file://, sftp://, or scp:// URL these permissions, in octal (default 0644), without
+those that the umask takes away there. With 000, nobody but the superuser can open it, where the original
 takes that for the default and lets everyone read it. The files of \-o and \-O have the usual ones.
 .TP
 .B \-\-libcurl FILE
@@ -1271,7 +1384,7 @@ umask, when opening the output file.
 .TP
 .B \-C, \-\-continue-at OFFSET
 Skip OFFSET bytes of the source, and append the rest to the output. With a
-dash, resume a download from the length of the local file, and an upload over FTP from the length of
+dash, resume a download from the length of the local file, and an upload over FTP or SFTP from the length of
 the file on the server. An upload that is there in whole sends nothing, and one to a server that names
 no length starts over. Over HTTP, a dash sends all of the file, and an OFFSET at the end of the file or behind it ends
 with status 18. When standard input or a pipe ends before OFFSET, the status is 26, or 31 over FTP. With
@@ -1439,7 +1552,7 @@ goes unseen. A gzip body can have several members, as gzip(1) writes them, where
 original stops after the first one with status 23. Decompressed gzip and deflate data go out in
 parts of 128 KiB, so a stream of events shows late, even with \-N.
 .PP
-Up to five connections of HTTP/1.1, as many of the later versions, and as many of FTP stay open for later requests. One that
+Up to five connections of HTTP/1.1, as many of the later versions, as many of FTP, and as many of SSH stay open for later requests. One that
 holds bytes past the end of its last HTTP/1.1 reply is closed. Each request over HTTP/2 can have
 a reply header of up to 64 KiB and interim replies of up to 64 KiB together, and no server
 push. A reply with status 300 or higher ends a body that is still on
@@ -1519,7 +1632,7 @@ carriage return counts, and is not a part of the output. In the parameters of an
 .B \-v
 shows a dot for each control character.
 .PP
-The original has more protocols: rtmp, scp, sftp, smb, and smbs. A URL
+The original has more protocols: rtmp, smb, and smbs. A URL
 with one of them ends with status 1.
 .PP
 When an LDAP server names another server that has more, the output goes on with the next entry, where the
@@ -1618,7 +1731,7 @@ Change nothing.
 .B \-\-tcp\-nodelay, \-\-no\-tcp\-nodelay
 Send small pieces at once, which is the default, or let the system gather them.
 .TP
-.B \-\-compressed\-ssh, \-\-delegation LEVEL, \-\-hostpubmd5 SUM, \-\-hostpubsha256 SUM, \-\-pubkey KEY, \-\-socks5\-gssapi\-nec, \-\-socks5\-gssapi\-service NAME
+.B \-\-delegation LEVEL, \-\-socks5\-gssapi\-nec, \-\-socks5\-gssapi\-service NAME
 Change nothing.
 .TP
 .B \-\-proxy\-ca\-native, \-\-proxy\-service\-name NAME, \-\-proxy\-ssl\-allow\-beast, \-\-proxy\-ssl\-auto\-client\-cert, \-\-proxy\-tlsv1
@@ -1629,9 +1742,9 @@ Do nothing anymore, in the original curl either.
 .SH REFERENCES
 RFC 854, RFC 855, RFC 856, RFC 858, RFC 1034, RFC 1035, RFC 1073, RFC 1091, RFC 1096, RFC 1143, RFC 1350, RFC 1436, RFC 1572,
 RFC 1928, RFC 1929, RFC 1939, RFC 2195, RFC 2229, RFC 2326, RFC 2347, RFC 2348, RFC 2349, RFC 2449, RFC 2474, RFC 2595, RFC 2597,
-RFC 2831, RFC 3168, RFC 3207, RFC 3246, RFC 3492, RFC 3501, RFC 3596, RFC 4217, RFC 4266, RFC 4422, RFC 4511,
-RFC 4512, RFC 4513, RFC 4515, RFC 4516, RFC 4954, RFC 5034, RFC 5092, RFC 5246, RFC 5280, RFC 5321, RFC 5865, RFC 6066, RFC 6455, RFC 6761, RFC 6960, RFC 7292, RFC 7366, RFC 7541, RFC 7628, RFC 7838,
-RFC 7914, RFC 7932, RFC 8018, RFC 8305, RFC 8446, RFC 8484, RFC 8622, RFC 8684, RFC 8878, RFC 8999, RFC 9000, RFC 9001, RFC 9002, RFC 9110, RFC 9112, RFC 9113, RFC 9114, RFC 9204, the OASIS standard MQTT 3.1.1, and Microsoft's
+RFC 2831, RFC 3168, RFC 3207, RFC 3246, RFC 3492, RFC 3501, RFC 3596, RFC 4217, RFC 4251, RFC 4252, RFC 4253, RFC 4254, RFC 4256, RFC 4266, RFC 4344, RFC 4422, RFC 4511,
+RFC 4512, RFC 4513, RFC 4515, RFC 4516, RFC 4954, RFC 5034, RFC 5092, RFC 5246, RFC 5280, RFC 5321, RFC 5647, RFC 5656, RFC 5865, RFC 6066, RFC 6455, RFC 6668, RFC 6761, RFC 6960, RFC 7292, RFC 7366, RFC 7468, RFC 7541, RFC 7628, RFC 7838,
+RFC 7914, RFC 7932, RFC 8018, RFC 8305, RFC 8308, RFC 8332, RFC 8446, RFC 8484, RFC 8622, RFC 8684, RFC 8709, RFC 8731, RFC 8878, RFC 8999, RFC 9000, RFC 9001, RFC 9002, RFC 9110, RFC 9112, RFC 9113, RFC 9114, RFC 9204, RFC 9987, RFC 10042, the drafts draft\-ietf\-secsh\-filexfer\-02, draft\-ietf\-sshm\-strict\-kex, and draft\-ietf\-sshm\-chacha20\-poly1305 of the IETF, the OASIS standard MQTT 3.1.1, and Microsoft's
 MS-NLMP.
 .SH SEE ALSO
 .BR wget (1)

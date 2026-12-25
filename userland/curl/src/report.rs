@@ -353,7 +353,7 @@ impl Report {
             "remote_port" => port(self.remote.1),
             "scheme" => Text(self.scheme.map(|scheme| match scheme {
                 // As the reference has them.
-                "ws" | "wss" => scheme.to_ascii_uppercase().into(),
+                "scp" | "sftp" | "ws" | "wss" => scheme.to_ascii_uppercase().into(),
                 _ => scheme.into(),
             })),
             "size_download" => size(self.size),

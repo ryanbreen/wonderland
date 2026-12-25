@@ -1160,6 +1160,7 @@ dependencies = [
  "bu-mac",
  "bu-ntlm",
  "bu-quic",
+ "bu-ssh",
  "bu-sys",
  "bu-tls",
 ]
@@ -1604,6 +1605,16 @@ dependencies = [
  "bu-time",
  "printf",
  "test",
+]
+
+[[package]]
+name = "bu-ssh"
+version = "0.1.0"
+dependencies = [
+ "bu-cipher",
+ "bu-flate",
+ "bu-hash",
+ "bu-sys",
 ]
 
 [[package]]
@@ -2848,6 +2859,7 @@ dependencies = [
  "bu-ntlm",
  "bu-quic",
  "bu-roff",
+ "bu-ssh",
  "bu-sys",
  "bu-tftp",
  "bu-time",

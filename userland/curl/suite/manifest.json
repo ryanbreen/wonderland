@@ -16127,6 +16127,1387 @@
       "env": {
         "LOOPBACK_PEER": "1"
       }
+    },
+    {
+      "id": "sftp-get",
+      "argv": [
+        "-sS",
+        "sftp://user:secret@127.0.0.1:29487/~/a.txt"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-get-whole-name",
+      "argv": [
+        "-sS",
+        "sftp://user:secret@127.0.0.1:29487/etc/motd"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-get-large",
+      "argv": [
+        "-sS",
+        "-o",
+        "out",
+        "sftp://user:secret@127.0.0.1:29487/~/big"
+      ],
+      "tree": [
+        "out"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-get-several",
+      "argv": [
+        "-sS",
+        "-o",
+        "#1.out",
+        "sftp://user:secret@127.0.0.1:29487/~/{a.txt,link}",
+        "-w",
+        "%{num_connects}\n"
+      ],
+      "tree": [
+        "a.txt.out",
+        "link.out"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-get-empty",
+      "argv": [
+        "-sS",
+        "-o",
+        "out",
+        "sftp://user:secret@127.0.0.1:29487/~/empty",
+        "-w",
+        "%{size_download} %{exitcode}\n"
+      ],
+      "tree": [
+        "out"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-get-link",
+      "argv": [
+        "-sS",
+        "sftp://user:secret@127.0.0.1:29487/~/link"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-get-spaces",
+      "argv": [
+        "-sS",
+        "sftp://user:secret@127.0.0.1:29487/~/it's%20a%20file"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-missing",
+      "argv": [
+        "-sS",
+        "sftp://user:secret@127.0.0.1:29487/~/none",
+        "sftp://user:secret@127.0.0.1:29487/~/a.txt"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-missing-dir",
+      "argv": [
+        "-sS",
+        "sftp://user:secret@127.0.0.1:29487/~/none/"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-denied",
+      "argv": [
+        "-sS",
+        "sftp://user:secret@127.0.0.1:29487/~/locked"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-not-a-file",
+      "argv": [
+        "-sS",
+        "sftp://user:secret@127.0.0.1:29487/~/dir"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-list",
+      "argv": [
+        "-sS",
+        "sftp://user:secret@127.0.0.1:29487/~/"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-list-dir",
+      "argv": [
+        "-sS",
+        "sftp://user:secret@127.0.0.1:29487/~/dir/"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-list-names",
+      "argv": [
+        "-sS",
+        "-l",
+        "sftp://user:secret@127.0.0.1:29487/~/"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-list-root",
+      "argv": [
+        "-sS",
+        "sftp://user:secret@127.0.0.1:29487/"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-range",
+      "argv": [
+        "-sS",
+        "-r",
+        "1-3",
+        "sftp://user:secret@127.0.0.1:29487/~/a.txt"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-range-last",
+      "argv": [
+        "-sS",
+        "-r",
+        "-3",
+        "sftp://user:secret@127.0.0.1:29487/~/a.txt"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-range-rest",
+      "argv": [
+        "-sS",
+        "-r",
+        "2-",
+        "sftp://user:secret@127.0.0.1:29487/~/a.txt"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-range-beyond",
+      "argv": [
+        "-sS",
+        "-r",
+        "9-",
+        "sftp://user:secret@127.0.0.1:29487/~/a.txt"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-continue",
+      "argv": [
+        "-sS",
+        "-C",
+        "2",
+        "sftp://user:secret@127.0.0.1:29487/~/a.txt"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-continue-file",
+      "argv": [
+        "-sS",
+        "-C",
+        "-",
+        "-o",
+        "up",
+        "sftp://user:secret@127.0.0.1:29487/~/big"
+      ],
+      "tree": [
+        "up"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-continue-beyond",
+      "argv": [
+        "-sS",
+        "-C",
+        "9",
+        "sftp://user:secret@127.0.0.1:29487/~/a.txt"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-head",
+      "argv": [
+        "-sS",
+        "-I",
+        "sftp://user:secret@127.0.0.1:29487/~/a.txt",
+        "sftp://user:secret@127.0.0.1:29487/~/none"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-include",
+      "argv": [
+        "-sS",
+        "-i",
+        "sftp://user:secret@127.0.0.1:29487/~/a.txt"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-max-filesize",
+      "argv": [
+        "-sS",
+        "--max-filesize",
+        "3",
+        "sftp://user:secret@127.0.0.1:29487/~/a.txt"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-since",
+      "argv": [
+        "-sS",
+        "-z",
+        "1 Jan 2027",
+        "sftp://user:secret@127.0.0.1:29487/~/a.txt"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-upload",
+      "argv": [
+        "-sS",
+        "-T",
+        "up",
+        "sftp://user:secret@127.0.0.1:29487/~/new",
+        "--next",
+        "-sS",
+        "sftp://user:secret@127.0.0.1:29487/~/new",
+        "sftp://user:secret@127.0.0.1:29487/~/"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-upload-name",
+      "argv": [
+        "-sS",
+        "-T",
+        "up",
+        "sftp://user:secret@127.0.0.1:29487/~/dir/",
+        "--next",
+        "-sS",
+        "sftp://user:secret@127.0.0.1:29487/~/dir/"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-upload-mode",
+      "argv": [
+        "-sS",
+        "--create-file-mode",
+        "0600",
+        "-T",
+        "up",
+        "sftp://user:secret@127.0.0.1:29487/~/dir/n",
+        "--next",
+        "-sS",
+        "sftp://user:secret@127.0.0.1:29487/~/dir/"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-upload-stdin",
+      "argv": [
+        "-sS",
+        "-T",
+        "-",
+        "sftp://user:secret@127.0.0.1:29487/~/new",
+        "--next",
+        "-sS",
+        "sftp://user:secret@127.0.0.1:29487/~/new"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-upload-crlf",
+      "argv": [
+        "-sS",
+        "--crlf",
+        "-T",
+        "up",
+        "sftp://user:secret@127.0.0.1:29487/~/new",
+        "--next",
+        "-sS",
+        "sftp://user:secret@127.0.0.1:29487/~/new"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-append",
+      "argv": [
+        "-sS",
+        "-a",
+        "-T",
+        "up",
+        "sftp://user:secret@127.0.0.1:29487/~/a.txt",
+        "--next",
+        "-sS",
+        "sftp://user:secret@127.0.0.1:29487/~/a.txt"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-upload-rest",
+      "argv": [
+        "-sS",
+        "-C",
+        "-",
+        "-T",
+        "up",
+        "sftp://user:secret@127.0.0.1:29487/~/a.txt",
+        "--next",
+        "-sS",
+        "sftp://user:secret@127.0.0.1:29487/~/a.txt"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-upload-from",
+      "argv": [
+        "-sS",
+        "-C",
+        "4",
+        "-T",
+        "up",
+        "sftp://user:secret@127.0.0.1:29487/~/a.txt",
+        "--next",
+        "-sS",
+        "sftp://user:secret@127.0.0.1:29487/~/a.txt"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-upload-from-nowhere",
+      "argv": [
+        "-sS",
+        "-C",
+        "4",
+        "-T",
+        "up",
+        "sftp://user:secret@127.0.0.1:29487/~/new"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-upload-nowhere",
+      "argv": [
+        "-sS",
+        "-T",
+        "up",
+        "sftp://user:secret@127.0.0.1:29487/~/x/y/new"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-upload-dirs",
+      "argv": [
+        "-sS",
+        "--ftp-create-dirs",
+        "-T",
+        "up",
+        "sftp://user:secret@127.0.0.1:29487/~/x/y/new",
+        "--next",
+        "-sS",
+        "sftp://user:secret@127.0.0.1:29487/~/x/y/",
+        "sftp://user:secret@127.0.0.1:29487/~/x/"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-upload-denied",
+      "argv": [
+        "-sS",
+        "-T",
+        "up",
+        "sftp://user:secret@127.0.0.1:29487/~/locked"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-upload-over-dir",
+      "argv": [
+        "-sS",
+        "-T",
+        "up",
+        "sftp://user:secret@127.0.0.1:29487/~/dir"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-quote",
+      "argv": [
+        "-sS",
+        "-Q",
+        "mkdir new",
+        "-Q",
+        "rename a.txt new/b",
+        "-Q",
+        "chmod 640 new/b",
+        "-Q",
+        "rm empty",
+        "-Q",
+        "-rmdir dir/none",
+        "sftp://user:secret@127.0.0.1:29487/~/new/",
+        "-w",
+        "%{exitcode}\n"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-quote-after",
+      "argv": [
+        "-sS",
+        "-Q",
+        "-rm a.txt",
+        "sftp://user:secret@127.0.0.1:29487/~/a.txt",
+        "--next",
+        "-sS",
+        "sftp://user:secret@127.0.0.1:29487/~/a.txt"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-quote-star",
+      "argv": [
+        "-sS",
+        "-Q",
+        "*rm none",
+        "-Q",
+        "*mkdir dir",
+        "-Q",
+        "-*rm none",
+        "sftp://user:secret@127.0.0.1:29487/~/a.txt"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-quote-fails",
+      "argv": [
+        "-sS",
+        "-Q",
+        "mkdir dir",
+        "sftp://user:secret@127.0.0.1:29487/~/a.txt"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-quote-unknown",
+      "argv": [
+        "-sS",
+        "-Q",
+        "*bogus a",
+        "sftp://user:secret@127.0.0.1:29487/~/a.txt"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-quote-words",
+      "argv": [
+        "-sS",
+        "-Q",
+        "mkdir \"a b\"",
+        "-Q",
+        "mkdir 'c d'",
+        "-Q",
+        "mkdir \"q\\\"r\"",
+        "-Q",
+        "mkdir  e f",
+        "-l",
+        "sftp://user:secret@127.0.0.1:29487/~/"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-quote-one-word",
+      "argv": [
+        "-sS",
+        "-Q",
+        "rename a.txt",
+        "sftp://user:secret@127.0.0.1:29487/~/a.txt"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-quote-mode-bad",
+      "argv": [
+        "-sS",
+        "-Q",
+        "chmod rw a.txt",
+        "sftp://user:secret@127.0.0.1:29487/~/a.txt"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-quote-owner-bad",
+      "argv": [
+        "-sS",
+        "-Q",
+        "chown user a.txt",
+        "sftp://user:secret@127.0.0.1:29487/~/a.txt"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-quote-time-bad",
+      "argv": [
+        "-sS",
+        "-Q",
+        "mtime never a.txt",
+        "sftp://user:secret@127.0.0.1:29487/~/a.txt"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-quote-time",
+      "argv": [
+        "-sS",
+        "-R",
+        "-o",
+        "out",
+        "-w",
+        "%{exitcode}\n",
+        "-Q",
+        "mtime 20200101 a.txt",
+        "-Q",
+        "atime 20210101 a.txt",
+        "sftp://user:secret@127.0.0.1:29487/~/a.txt"
+      ],
+      "tree": [
+        "out"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-quote-missing",
+      "argv": [
+        "-sS",
+        "-Q",
+        "chmod 600 none",
+        "sftp://user:secret@127.0.0.1:29487/~/a.txt"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-quote-pwd",
+      "argv": [
+        "-sS",
+        "-D",
+        "head",
+        "-Q",
+        "pwd",
+        "-Q",
+        "PWD",
+        "sftp://user:secret@127.0.0.1:29487/~/a.txt"
+      ],
+      "tree": [
+        "head"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-quote-upload",
+      "argv": [
+        "-sS",
+        "-Q",
+        "mkdir up",
+        "-Q",
+        "-rename up/f up/g",
+        "-T",
+        "up",
+        "sftp://user:secret@127.0.0.1:29487/~/up/f",
+        "--next",
+        "-sS",
+        "-l",
+        "sftp://user:secret@127.0.0.1:29487/~/up/"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-write-out",
+      "argv": [
+        "-sS",
+        "sftp://user:secret@127.0.0.1:29487/~/a.txt",
+        "-w",
+        "%{scheme} %{http_code} %{size_download} %{size_header} %{num_connects} %{ftp_entry_path} %{method}\n"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-compressed",
+      "argv": [
+        "-sS",
+        "--compressed-ssh",
+        "-o",
+        "out",
+        "sftp://user:secret@127.0.0.1:29487/~/big"
+      ],
+      "tree": [
+        "out"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-parallel",
+      "argv": [
+        "-sS",
+        "-Z",
+        "-o",
+        "#1",
+        "sftp://user:secret@127.0.0.1:29487/~/{a.txt,big,empty}"
+      ],
+      "tree": [
+        "a.txt",
+        "big",
+        "empty"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-protocol-refused",
+      "argv": [
+        "-sS",
+        "--proto",
+        "=http",
+        "sftp://user:secret@127.0.0.1:29487/~/a.txt"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-key-usual",
+      "argv": [
+        "-sS",
+        "sftp://user@127.0.0.1:29487/~/a.txt"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-key-given",
+      "argv": [
+        "-sS",
+        "--key",
+        "ed25519",
+        "sftp://user@127.0.0.1:29487/~/a.txt"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-key-public",
+      "argv": [
+        "-sS",
+        "--key",
+        "ed25519",
+        "--pubkey",
+        "ed25519.pub",
+        "sftp://user@127.0.0.1:29487/~/a.txt"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-key-public-other",
+      "argv": [
+        "-sS",
+        "--key",
+        "ed25519",
+        "--pubkey",
+        "rsa.pub",
+        "sftp://user@127.0.0.1:29487/~/a.txt"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-key-unknown",
+      "argv": [
+        "-sS",
+        "--key",
+        "other",
+        "sftp://user@127.0.0.1:29487/~/a.txt"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-key-absent",
+      "argv": [
+        "-sS",
+        "--key",
+        "none",
+        "sftp://user@127.0.0.1:29487/~/a.txt"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-key-then-password",
+      "argv": [
+        "-sS",
+        "--key",
+        "other",
+        "sftp://user:secret@127.0.0.1:29487/~/a.txt"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-login-wrong",
+      "argv": [
+        "-sS",
+        "--key",
+        "none",
+        "sftp://user:bad@127.0.0.1:29487/~/a.txt"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-login-option",
+      "argv": [
+        "-sS",
+        "-u",
+        "user:secret",
+        "sftp://127.0.0.1:29487/~/a.txt"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-asked",
+      "argv": [
+        "-sS",
+        "sftp://user:secret@127.0.0.1:29487/~/a.txt"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-asked-wrong",
+      "argv": [
+        "-sS",
+        "sftp://user:bad@127.0.0.1:29487/~/a.txt"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-host-hashed",
+      "argv": [
+        "-sS",
+        "sftp://user:secret@127.0.0.1:29487/~/a.txt"
+      ],
+      "fixture": "service-ssh-hashed",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-host-changed",
+      "argv": [
+        "-sS",
+        "sftp://user:secret@127.0.0.1:29487/~/a.txt"
+      ],
+      "fixture": "service-ssh-changed",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-host-changed-insecure",
+      "argv": [
+        "-sS",
+        "-k",
+        "sftp://user:secret@127.0.0.1:29487/~/a.txt"
+      ],
+      "fixture": "service-ssh-changed",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-host-revoked",
+      "argv": [
+        "-sS",
+        "sftp://user:secret@127.0.0.1:29487/~/a.txt"
+      ],
+      "fixture": "service-ssh-revoked",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-host-no-file",
+      "argv": [
+        "-sS",
+        "sftp://user:secret@127.0.0.1:29487/~/a.txt"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-host-no-file-insecure",
+      "argv": [
+        "-sS",
+        "-k",
+        "sftp://user:secret@127.0.0.1:29487/~/a.txt"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-host-md5",
+      "argv": [
+        "-sS",
+        "--hostpubmd5",
+        "4ff3e92732a72f2e2d7ceb768ea53890",
+        "sftp://user:secret@127.0.0.1:29487/~/a.txt"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-host-md5-other",
+      "argv": [
+        "-sS",
+        "-k",
+        "--hostpubmd5",
+        "00000000000000000000000000000000",
+        "sftp://user:secret@127.0.0.1:29487/~/a.txt"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-host-md5-short",
+      "argv": [
+        "-sS",
+        "--hostpubmd5",
+        "0000000000000000000000000000000",
+        "sftp://user:secret@127.0.0.1:29487/~/a.txt"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-host-sha256",
+      "argv": [
+        "-sS",
+        "--hostpubsha256",
+        "oGm1ftHzMuqINSEnAiD5mfG2bSAYandkSifAjymdh2o=",
+        "sftp://user:secret@127.0.0.1:29487/~/a.txt"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-host-sha256-bare",
+      "argv": [
+        "-sS",
+        "--hostpubsha256",
+        "oGm1ftHzMuqINSEnAiD5mfG2bSAYandkSifAjymdh2o",
+        "sftp://user:secret@127.0.0.1:29487/~/a.txt"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sftp-host-sha256-other",
+      "argv": [
+        "-sS",
+        "-k",
+        "--hostpubsha256",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sftp://user:secret@127.0.0.1:29487/~/a.txt"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "scp-get",
+      "argv": [
+        "-sS",
+        "scp://user:secret@127.0.0.1:29487/~/a.txt",
+        "scp://user:secret@127.0.0.1:29487/~/dir/b.txt"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "scp-get-large",
+      "argv": [
+        "-sS",
+        "-o",
+        "out",
+        "scp://user:secret@127.0.0.1:29487/~/big"
+      ],
+      "tree": [
+        "out"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "scp-get-spaces",
+      "argv": [
+        "-sS",
+        "scp://user:secret@127.0.0.1:29487/~/it's%20a%20file"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "scp-get-from",
+      "argv": [
+        "-sS",
+        "-C",
+        "2",
+        "-r",
+        "0-1",
+        "scp://user:secret@127.0.0.1:29487/~/a.txt"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "scp-missing",
+      "argv": [
+        "-sS",
+        "scp://user:secret@127.0.0.1:29487/~/none",
+        "scp://user:secret@127.0.0.1:29487/~/a.txt"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "scp-not-a-file",
+      "argv": [
+        "-sS",
+        "scp://user:secret@127.0.0.1:29487/~/dir"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "scp-upload",
+      "argv": [
+        "-sS",
+        "-T",
+        "up",
+        "scp://user:secret@127.0.0.1:29487/~/new",
+        "-w",
+        "%{size_upload}\n",
+        "--next",
+        "-sS",
+        "scp://user:secret@127.0.0.1:29487/~/new"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "scp-upload-mode",
+      "argv": [
+        "-sS",
+        "--create-file-mode",
+        "0600",
+        "-T",
+        "up",
+        "scp://user:secret@127.0.0.1:29487/~/dir/n",
+        "--next",
+        "-sS",
+        "sftp://user:secret@127.0.0.1:29487/~/dir/"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "scp-upload-append",
+      "argv": [
+        "-sS",
+        "-a",
+        "-T",
+        "up",
+        "scp://user:secret@127.0.0.1:29487/~/a.txt",
+        "--next",
+        "-sS",
+        "scp://user:secret@127.0.0.1:29487/~/a.txt"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "scp-upload-nowhere",
+      "argv": [
+        "-sS",
+        "-T",
+        "up",
+        "scp://user:secret@127.0.0.1:29487/~/x/new"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "scp-upload-stdin",
+      "argv": [
+        "-sS",
+        "-T",
+        "-",
+        "scp://user:secret@127.0.0.1:29487/~/new"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "scp-quote",
+      "argv": [
+        "-sS",
+        "-Q",
+        "rm a.txt",
+        "scp://user:secret@127.0.0.1:29487/~/a.txt"
+      ],
+      "fixture": "service-ssh",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
     }
   ]
 }

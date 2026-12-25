@@ -21,7 +21,7 @@ use super::{
     route, rtsp,
     sample::{Case, Depth, Sample},
     services::{authority, Services},
-    sign, smtp, split,
+    sign, smtp, split, ssh,
     store::{self, Strict},
     telnet,
     tls::{self, Sessions},
@@ -410,6 +410,8 @@ pub(crate) fn fetch(job: &Job, shared: &Shared, pool: &mut Pool, board: Option<&
                 ftp::LEVEL.1,
                 tls::UNKNOWN.1,
                 file::UNSENT.1,
+                ssh::DENIED.1,
+                ssh::UNTRUSTED.1,
                 super::quic::SOCKET.1,
             ];
             let told = !mute.contains(&error.1) && *error != super::shown::RESET;
@@ -610,7 +612,16 @@ fn converted(job: &Job, body: &Payload, place: u64) -> Result<Option<Payload>> {
     let opts = &job.plan.opts;
     let text = opts.has("crlf");
     let scheme = Parts::read(Some(opts), &job.url).scheme;
-    let web = [&b"http"[..], b"https", b"imap", b"imaps", b"smtp", b"smtps"];
+    let web = [
+        &b"http"[..],
+        b"https",
+        b"imap",
+        b"imaps",
+        b"scp",
+        b"sftp",
+        b"smtp",
+        b"smtps",
+    ];
     // A proxy that reads an address of FTP gets a request of HTTP for it.
     let read = || {
         let (_, url) = address::read(opts, &job.url).ok()?;
@@ -926,11 +937,22 @@ impl Try<'_, '_> {
     /// Transfer with a protocol that is not HTTP.
     fn other(&mut self, name: &'static str, url: &Url) -> Result<()> {
         let opts = self.opts;
-        // A server that cannot begin in the middle sends all of it. FTP can, and
-        // the others hold a conversation, which has no start to leave out.
+        // A server that cannot begin in the middle sends all of it. FTP and SFTP can,
+        // the original leaves nothing out with scp, and the others hold a
+        // conversation, which has no start to leave out.
         let whole = !matches!(
             name,
-            "ftp" | "ftps" | "ldap" | "ldaps" | "mqtt" | "rtsp" | "telnet" | "ws" | "wss"
+            "ftp"
+                | "ftps"
+                | "ldap"
+                | "ldaps"
+                | "mqtt"
+                | "rtsp"
+                | "scp"
+                | "sftp"
+                | "telnet"
+                | "ws"
+                | "wss"
         );
         self.sink.skip = match self.sink.how {
             How::Resume(offset) if whole && !self.put => offset,
@@ -951,6 +973,7 @@ impl Try<'_, '_> {
             "mqtt" => mqtt::mqtt(self, url),
             "pop3" | "pop3s" => pop3::pop3(self, url, name),
             "rtsp" => rtsp::rtsp(self, url),
+            "scp" | "sftp" => ssh::ssh(self, url, name),
             "ws" | "wss" => ws::ws(self, url, name),
             _ => smtp::smtp(self, url, name),
         }
