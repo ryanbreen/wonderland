@@ -131,6 +131,9 @@ pub(super) const INODES_UNUSED: usize = 1;
 pub(super) const BLOCKS_UNUSED: usize = 2;
 pub(super) const TABLE_ZEROED: usize = 4;
 
+/// What a node of a tree of extents begins with.
+pub(super) const EXTENT_NODE: usize = 0xf30a;
+
 /// How far to go with an image that is damaged or not understood.
 #[derive(Clone, Copy, Default)]
 pub(super) struct How {
@@ -185,9 +188,15 @@ impl Disk {
         disk.hold(f)?;
         Ok(disk)
     }
-    /// Find out how long the device is.
+    /// Find out how long the device is. Every group has two bitmaps and a table of
+    /// inodes, so that a number of groups that the device has no room for is wrong,
+    /// and would take much memory. The start of a large volume that was copied can
+    /// still be read.
     pub(super) fn hold(&mut self, f: &File) -> Result<()> {
         self.held = held(f, self.size, self.blocks)?;
+        if self.count > 1 << 20 && self.count.saturating_mul(self.table + 2) > self.held {
+            return Err(CORRUPT.into());
+        }
         Ok(())
     }
     /// What a superblock says, before anything is known of the device.
@@ -603,4 +612,18 @@ pub(super) fn stored_sum(inode: &[u8]) -> usize {
         0
     };
     word(inode, 0x7c) | high << 16
+}
+
+#[test]
+fn groups_that_the_device_has_no_room_for_are_not_believed() {
+    let (mut f, _, _) = super::check::tests::volume("groups");
+    let open = |f: &mut File, groups: usize| {
+        // One inode for each group, and eight blocks.
+        for (at, value) in [(0, groups), (4, 8 * groups + 1), (32, 8), (36, 8), (40, 1)] {
+            write(f, 1024 + at, &(value as u32).to_le_bytes()).unwrap();
+        }
+        Disk::open(f, How::default()).map(|disk| disk.count).ok()
+    };
+    assert_eq!(open(&mut f, 1 << 20), Some(1 << 20));
+    assert_eq!(open(&mut f, 1 << 24), None);
 }

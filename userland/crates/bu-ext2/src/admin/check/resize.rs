@@ -33,10 +33,6 @@ const BAD_BLOCK: Fault = Fault(
     "A damaged block of the device lies where the group descriptors must go",
     1,
 );
-pub(in crate::admin) const NOT_KEPT: Fault = Fault(
-    "An undo file cannot hold what moves files or cuts the filesystem short",
-    1,
-);
 const TWICE: Fault = Fault("Two things would have the same block", 1);
 
 /// Free blocks that may be taken, by how many follow each other.
@@ -80,12 +76,8 @@ pub(in crate::admin) struct Order<'a> {
     /// What to print once it is known that the volume can have this size.
     pub title: &'a [u8],
     /// Keeps what blocks held, before anything is written.
-    pub log: Option<&'a mut Log<'a>>,
+    pub log: Option<&'a mut Undo>,
 }
-/// Gets the size of a block, the blocks that change, and the superblock to come.
-pub(in crate::admin) type Log<'a> =
-    dyn FnMut(&mut File, usize, &BTreeMap<usize, Vec<u8>>, &[u8]) -> Result<()> + 'a;
-
 /// How many blocks of descriptors a number of groups has.
 fn descriptors(disk: &Disk, count: usize) -> usize {
     (count * disk.desc).div_ceil(disk.size)
@@ -223,11 +215,14 @@ pub(in crate::admin) fn estimate(disk: &Disk) -> usize {
 }
 
 /// Give a volume the number of blocks that was asked for.
-pub(in crate::admin) fn resize(f: &mut File, order: Order, out: &mut dyn Write) -> Result<()> {
+pub(in crate::admin) fn resize(f: &mut File, mut order: Order, out: &mut dyn Write) -> Result<()> {
     let source = Source::default();
     let loaded = load(f, source, &mut |_| Ok(true))?;
     understood(&loaded.disk.sb)?;
-    let request = Request::new(Mode::Read, order.time);
+    let request = Request {
+        log: order.log.take(),
+        ..Request::new(Mode::Read, order.time)
+    };
     let mut volume = Volume::new(f, loaded, source, request, Box::new(|_, _| Ok(true)));
     volume.resize(order, out).map_err(|e| {
         // Only the search for a free block ends like that.
@@ -325,10 +320,6 @@ impl Volume<'_> {
             .map(|g| (g, self.group(g).table, plan.places[g][2]))
             .filter(|(_, from, to)| from != to)
             .collect();
-        let moves = outside || blocked || !tables.is_empty();
-        if order.log.is_some() && (moves || new.blocks < self.disk.blocks) {
-            return Err(NOT_KEPT.into());
-        }
         if outside || blocked || !order.trusted {
             match self.whole(true, None) {
                 Ok(_) if !self.tally.errors && !self.tally.hidden => {}
@@ -820,6 +811,7 @@ impl Volume<'_> {
         let all = copies.values().map(|&(_, count)| count).sum::<usize>() + new.len();
         let mut bar = Bar::new(out, bars, pass, label, all)?;
         let (most, mut done) = ((1 << 20) / self.disk.size, 0);
+        self.keep(copies.iter().map(|(&at, &(_, count))| at..at + count))?;
         for (at, (from, count)) in copies {
             for i in (0..count).step_by(most) {
                 let bytes = most.min(count - i) * self.disk.size;
@@ -837,6 +829,8 @@ impl Volume<'_> {
         for g in std::mem::take(&mut self.changed) {
             let (at, len) = (g * self.disk.desc, self.disk.desc);
             let place = self.disk.descriptor_offset(g);
+            let block = place / self.disk.size;
+            self.keep([block..block + 1])?;
             write(self.f, place, &self.table[at..at + len])?;
         }
         self.f.sync_all()
@@ -976,17 +970,23 @@ impl Volume<'_> {
                 second.extend(self.copy_of_superblock(g));
             }
         }
-        if let Some(log) = &mut order.log {
-            let mut all: BTreeMap<_, _> = first.clone();
-            all.extend(second.clone());
-            all.extend(third.clone());
-            all.extend(last.clone());
-            all.retain(|&n, _| n < old);
-            all.entry(1024 / size).or_default();
-            for block in all.values_mut() {
-                block.resize(size, 0);
+        if self.log.is_some() {
+            let written = [&first, &second, &third, &last];
+            let mut runs: Vec<_> = blank
+                .iter()
+                .map(|&table| table..table + self.disk.table)
+                .collect();
+            for &g in &fresh {
+                let map = self.group(g).block_map;
+                let copies = copies(&self.disk, g);
+                runs.extend(copies.into_iter().chain([map..map + 1]));
             }
-            log(self.f, size, &all, &self.disk.sb)?;
+            runs.extend(
+                written
+                    .into_iter()
+                    .flat_map(|all| all.keys().map(|&n| n..n + 1)),
+            );
+            self.keep(runs)?;
         }
         let now = std::mem::replace(&mut self.disk.sb, marked);
         self.write_marked()?;
@@ -1020,7 +1020,8 @@ impl Volume<'_> {
         self.write_blocks(last.into_iter().collect())?;
         self.write_superblock()?;
         self.f.sync_all()?;
-        if regular && self.disk.blocks < old {
+        // What an undo file brings back needs the place where it was.
+        if regular && self.disk.blocks < old && self.log.is_none() {
             self.f.set_len((self.disk.blocks * size) as u64)?;
             self.f.sync_all()?;
         }

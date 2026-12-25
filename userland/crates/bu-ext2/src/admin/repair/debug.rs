@@ -4,7 +4,7 @@ use super::super::check::{kind_of, Editor};
 use super::super::files::*;
 use super::super::layout::*;
 use super::*;
-use std::collections::{btree_map::Entry, BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::BufRead;
 use std::os::unix::fs::{fchown, lchown, symlink, PermissionsExt};
 use std::time::Duration;
@@ -738,6 +738,27 @@ pub(super) fn open(
     Ok(disk)
 }
 
+/// How many blocks of a range a bitmap has as free, where a bit stands for `ratio`
+/// of them.
+fn clear(map: &[u8], blocks: std::ops::Range<usize>, ratio: usize) -> usize {
+    let (mut at, mut free) = (blocks.start, 0);
+    while at < blocks.end {
+        let i = at / ratio;
+        // Eight clusters at once, where they are all wanted.
+        let whole = i.is_multiple_of(8) && at.is_multiple_of(ratio) && at + 8 * ratio <= blocks.end;
+        let end = if whole { i + 8 } else { i + 1 } * ratio;
+        let end = end.min(blocks.end);
+        free += if whole {
+            map[i / 8].count_zeros() as usize * ratio
+        } else if bit(map, i) {
+            0
+        } else {
+            end - at
+        };
+        at = end;
+    }
+    free
+}
 /// What a request to copy a tree made so far.
 #[derive(Default)]
 struct Copied {
@@ -1193,6 +1214,8 @@ impl Session {
             _ => return Err(usage()),
         };
         self.mapped()?;
+        // The bitmaps of the groups that the files before had blocks in.
+        const MAPS: usize = 1024;
         let mut maps = BTreeMap::new();
         let mut found = Vec::new();
         d.each(f, ("lsdel", false), |f, n, inode| {
@@ -1204,17 +1227,24 @@ impl Session {
             // What comes before a damaged place still counts.
             let _ = d.walk(f, n, inode, &mut runs);
             let (mut all, mut free) = (0, 0);
-            for block in runs.iter().flat_map(|run| run.block..run.block + run.count) {
-                all += 1;
-                let Some(at) = block.checked_sub(d.first) else {
-                    continue;
-                };
-                let g = at / d.per;
-                if let Entry::Vacant(place) = maps.entry(g) {
-                    let group = d.group(f, g)?;
-                    place.insert(d.block_map(f, g, &group)?);
+            for run in &runs {
+                all += run.count;
+                let end = run.block + run.count;
+                let mut at = run.block.max(d.first);
+                while at < end {
+                    let g = (at - d.first) / d.per;
+                    let span = d.span(g);
+                    let stop = span.end.min(end);
+                    if !maps.contains_key(&g) {
+                        if maps.len() == MAPS {
+                            maps.clear();
+                        }
+                        let group = d.group(f, g)?;
+                        maps.insert(g, d.block_map(f, g, &group)?);
+                    }
+                    free += clear(&maps[&g], at - span.start..stop - span.start, d.ratio);
+                    at = stop;
                 }
-                free += usize::from(!bit(&maps[&g], at % d.per / d.ratio));
             }
             if all > 0 {
                 let line = format!(
@@ -1437,12 +1467,16 @@ impl Session {
 /// script or an argument that do not exist here.
 pub(super) fn run(d: Disk, f: &mut File, p: &Parsed<'_>, out: &mut impl Write) -> Result<u8> {
     let writable = flag(p, "w") && !flag(p, "c");
-    if let Some(log) = value(p, "z").filter(|_| writable) {
-        undo::announce(log, &p.operands[0], out)
-            .map_err(|e| during(&e, &format!("opening {}", show(log.as_bytes()))))?;
+    let mut log = None;
+    if let Some(path) = value(p, "z").filter(|_| writable) {
+        log = Some(Undo::begin("debugfs", path, p.operands[0], out)?);
     }
-    let mut ed = Editor::new(f, d, writable)?;
-    ed.held_back = value(p, "z").map(|_| undo::MOST);
+    let ed = Editor::new(f, d, writable, log.as_mut())?;
+    let done = session(ed, writable, p, out);
+    let kept = log.map_or(Ok(()), |log| log.finish(f));
+    done.and_then(|status| kept.map(|()| status))
+}
+fn session(mut ed: Editor, writable: bool, p: &Parsed<'_>, out: &mut impl Write) -> Result<u8> {
     let mut session = Session {
         cwd: 2,
         writable,
@@ -1491,11 +1525,7 @@ pub(super) fn run(d: Disk, f: &mut File, p: &Parsed<'_>, out: &mut impl Write) -
         }
     }
     if writable {
-        let log = value(p, "z");
-        let mut save = |f: &mut File, size, changes: &undo::Changes, after: &[u8]| {
-            log.map_or(Ok(()), |log| undo::save(log, f, size, changes, after))
-        };
-        ed.finish(log.is_some().then_some(&mut save))?;
+        ed.finish()?;
     }
     let scripted = script.is_some() || value(p, "R").is_some();
     Ok(if scripted {
@@ -1520,7 +1550,7 @@ fn a_dump_of_a_damaged_file_leaves_the_destination() {
     let dest = std::env::temp_dir().join(format!("bu-ext2-dest-{}", std::process::id()));
     fs::write(&dest, "older").unwrap();
     let dump = |f: &mut File| {
-        let disk = Disk::load(f).unwrap();
+        let disk = Disk::open(f, How::default()).unwrap();
         let done = reader().dump(&disk, f, &[b"file", dest.as_os_str().as_bytes()]);
         (done.is_ok(), fs::read(&dest).unwrap())
     };
@@ -1538,7 +1568,7 @@ fn a_copied_tree_stays_inside_its_destination() {
     let dest = top.join("dest");
     fs::create_dir_all(&dest).unwrap();
     let copy = |f: &mut File| {
-        let disk = Disk::load(f).unwrap();
+        let disk = Disk::open(f, How::default()).unwrap();
         reader()
             .dump_tree(&disk, f, &[b"/", dest.as_os_str().as_bytes()])
             .unwrap();
@@ -1564,7 +1594,7 @@ fn a_copied_tree_replaces_and_repeats_nothing_it_should_not() {
     let dest = top.join("dest");
     fs::create_dir_all(&dest).unwrap();
     let copy = |f: &mut File, sources: &[&[u8]]| {
-        let disk = Disk::load(f).unwrap();
+        let disk = Disk::open(f, How::default()).unwrap();
         let words = [sources, &[dest.as_os_str().as_bytes()]].concat();
         reader().dump_tree(&disk, f, &words).unwrap();
         fs::read_dir(&dest).unwrap().count()
@@ -1591,9 +1621,9 @@ fn a_copied_tree_replaces_and_repeats_nothing_it_should_not() {
 fn an_edit_stays_in_the_table_of_inodes() {
     let (mut f, _, _) = crate::admin::check::tests::volume("table");
     let set = |f: &mut File, change: fn(&mut Disk)| {
-        let mut disk = Disk::load(f).unwrap();
+        let mut disk = Disk::open(f, How::default()).unwrap();
         change(&mut disk);
-        let mut ed = Editor::new(f, disk, true).unwrap();
+        let mut ed = Editor::new(f, disk, true, None).unwrap();
         let mut session = reader();
         session.writable = true;
         let words: [&[u8]; 3] = [b"<12>", b"links_count", b"2"];
@@ -1612,8 +1642,8 @@ fn an_edit_stays_in_the_table_of_inodes() {
 fn an_entry_can_name_an_impossible_inode() {
     let (mut f, _, kind) = crate::admin::check::tests::volume("impossible");
     super::write(&mut f, kind - 7, &5000u32.to_le_bytes()).unwrap();
-    let disk = Disk::load(&mut f).unwrap();
-    let mut ed = Editor::new(&mut f, disk, true).unwrap();
+    let disk = Disk::open(&mut f, How::default()).unwrap();
+    let mut ed = Editor::new(&mut f, disk, true, None).unwrap();
     let mut session = reader();
     session.writable = true;
     for (name, rest) in [
@@ -1635,7 +1665,7 @@ fn an_entry_can_name_an_impossible_inode() {
 #[test]
 fn a_journal_is_not_written_over_by_what_it_holds() {
     let (mut f, _, _) = crate::admin::check::tests::volume("own-output");
-    let disk = Disk::load(&mut f).unwrap();
+    let disk = Disk::open(&mut f, How::default()).unwrap();
     let top = std::env::temp_dir().join(format!("bu-ext2-log-{}", std::process::id()));
     fs::create_dir(&top).unwrap();
     let (log, link) = (top.join("log"), top.join("link"));
@@ -1648,4 +1678,15 @@ fn a_journal_is_not_written_over_by_what_it_holds() {
         assert_eq!(fs::read(&log).unwrap(), [7; 4096]);
     }
     fs::remove_dir_all(top).unwrap();
+}
+
+#[test]
+fn free_blocks_are_counted_by_the_range() {
+    let mut map = vec![0b0000_0001, 0xff, 0, 0b1000_0000];
+    assert_eq!(clear(&map, 0..32, 1), 22);
+    assert_eq!(clear(&map, 3..27, 1), 16);
+    // Four blocks for each bit.
+    assert_eq!(clear(&map, 2..7, 4), 3);
+    map.fill(0);
+    assert_eq!(clear(&map, 3..100, 4), 97);
 }

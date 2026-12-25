@@ -286,6 +286,7 @@
     {"id": "other-block-size", "argv": ["-fy", "-b", "1", "-B", "1024", "disk"], "fixture": "large", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
     {"id": "progress", "argv": ["-fn", "-C", "1", "disk"], "fixture": "folders", "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
     {"id": "damaged-blocks", "argv": ["-fp", "-L", "list", "disk"], "fixture": "image", "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
-    {"id": "packed", "argv": ["-fyD", "disk"], "fixture": "folders", "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"}
+    {"id": "packed", "argv": ["-fyD", "disk"], "fixture": "folders", "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
+    {"id": "undo", "argv": ["-fy", "-z", "log", "disk"], "source": "gnu", "fixture": "typed", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000"}}
   ]
 }
