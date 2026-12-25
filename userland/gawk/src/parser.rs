@@ -271,6 +271,29 @@ pub fn word(s: &str) -> &str {
     };
     &s[..len]
 }
+/// Refuse a word of awk's own as a part of a name with a namespace. The words that
+/// gawk added are free there.
+fn parts(id: &str) -> Parsed<()> {
+    let Some((space, id)) = id.split_once("::") else {
+        return Ok(());
+    };
+    let (word, role) = if own_word(space) {
+        (space, "a namespace")
+    } else if own_word(id) {
+        (id, "second component of a qualified name")
+    } else {
+        return Ok(());
+    };
+    Err(format!(
+        "error: using reserved identifier `{word}' as {role} is not allowed"
+    ))
+}
+/// Whether awk has this word or function, and not only gawk.
+pub fn own_word(name: &str) -> bool {
+    !NEW.contains(&name)
+        && !matches!(name, "default" | "eval" | "include" | "load" | "namespace")
+        && (KEYWORDS.contains(&name) || super::code::builtin(name).is_some())
+}
 /// Names in capitals belong to awk in every namespace.
 pub fn shared(id: &str) -> bool {
     id.bytes().all(|b| b.is_ascii_uppercase())
@@ -474,6 +497,7 @@ impl<'a> Parser<'a> {
     fn ident(&mut self) -> Parsed<String> {
         if name(self.tok) {
             let id = self.pop();
+            parts(id)?;
             Ok(self.qualified(id))
         } else {
             Err("expected identifier".into())
@@ -707,6 +731,7 @@ impl<'a> Parser<'a> {
                         vec![Expr::Str(self.literal(false)?)],
                     ));
                 }
+                parts(s)?;
                 let full = s;
                 let s = s.strip_prefix("awk::").unwrap_or(s);
                 let builtin = matches!(
@@ -759,6 +784,11 @@ impl<'a> Parser<'a> {
                     self.note(s)?;
                 }
                 if (builtin || !self.space) && self.eat("(") {
+                    if self.params.iter().any(|p| p == full) {
+                        return Err(format!(
+                            "error: attempt to use non-function `{full}' in function call"
+                        ));
+                    }
                     let args = self.expr_list(")")?;
                     if matches!(s, "and" | "or" | "xor") && builtin && args.len() < 2 {
                         return Err(format!("fatal: {s}: called with less than two arguments"));
@@ -1332,6 +1362,7 @@ impl<'a> Parser<'a> {
                 "error: namespace name `{id}' must meet identifier naming rules"
             ));
         }
+        parts(&format!("{id}::_"))?;
         self.literal(false)?;
         self.space_name = if id == "awk" { "" } else { id };
         Ok(())

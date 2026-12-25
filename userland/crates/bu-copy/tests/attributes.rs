@@ -4,7 +4,14 @@ use bu_acl::{Acl, GROUP_OBJ, UNDEFINED, USER};
 use bu_copy::{Engine, Options, Preserve, Xattr};
 use bu_sys::acl;
 use bu_xattr::native::{get, set};
-use std::{fs, io::Write, os::unix::fs::PermissionsExt, path::Path};
+use std::{fs, io::Write, os::unix::fs::PermissionsExt, path::Path, sync};
+
+/// An engine learns the umask of the process by a change to it, which the files of
+/// another test in this process would feel.
+fn alone() -> sync::MutexGuard<'static, ()> {
+    static ALONE: sync::Mutex<()> = sync::Mutex::new(());
+    ALONE.lock().unwrap_or_else(sync::PoisonError::into_inner)
+}
 
 fn attribute(path: &Path, name: &[u8]) -> Option<Vec<u8>> {
     let mut buffer = vec![0; 100_000];
@@ -26,6 +33,7 @@ fn copy(source: &Path, dest: &Path, preserve: Preserve) {
 
 #[test]
 fn attributes_go_with_a_copy() {
+    let _alone = alone();
     let dir = std::env::temp_dir().join(format!("bu-copy-attributes-{}", std::process::id()));
     fs::create_dir(&dir).unwrap();
     let [source, dest, tree, copied] = ["source", "dest", "tree", "copied"].map(|n| dir.join(n));
@@ -65,6 +73,7 @@ fn attributes_go_with_a_copy() {
 
 #[test]
 fn an_access_control_list_is_part_of_the_mode() {
+    let _alone = alone();
     let dir = std::env::temp_dir().join(format!("bu-copy-acl-{}", std::process::id()));
     fs::create_dir(&dir).unwrap();
     let [source, dest] = ["source", "dest"].map(|n| dir.join(n));
@@ -81,6 +90,9 @@ fn an_access_control_list_is_part_of_the_mode() {
         assert_eq!(copied.get(GROUP_OBJ, UNDEFINED).unwrap().perm, 4);
         copy(&source, &dest, Preserve::default());
         assert_eq!(acl::get(&dest, false, true).unwrap(), None);
+        // The mask, 7, is not for the group.
+        let mode = fs::metadata(&dest).unwrap().permissions().mode();
+        assert_eq!(mode & 0o070 & !0o040, 0);
         // A list that the source lacks does not stay on an old destination, or
         // come from its directory, for the users that it names could read on.
         acl::remove(&source, false, true).unwrap();
@@ -106,10 +118,36 @@ fn an_access_control_list_is_part_of_the_mode() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
+/// A program with a set-ID bit does not become one of the user who copies it.
+#[test]
+fn a_copy_of_another_owner_has_no_set_id_bits() {
+    let _alone = alone();
+    let dest = std::env::temp_dir().join(format!("bu-copy-set-id-{}", std::process::id()));
+    let theirs = |path: &&Path| {
+        use std::os::unix::fs::MetadataExt;
+        let m = fs::metadata(path);
+        m.is_ok_and(|m| m.mode() & 0o4000 != 0 && m.uid() != bu_sys::user_ids().1)
+            && fs::File::open(path).is_ok()
+    };
+    let programs = ["/usr/bin/su", "/usr/bin/newgrp", "/usr/bin/crontab"];
+    let Some(program) = programs.iter().map(Path::new).find(theirs) else {
+        return;
+    };
+    let mode = Preserve {
+        mode: true,
+        ..Preserve::default()
+    };
+    copy(program, &dest, mode);
+    let copied = fs::metadata(&dest).unwrap().permissions().mode();
+    fs::remove_file(&dest).unwrap();
+    assert_eq!(copied & 0o6000, 0);
+}
+
 /// The reference leaves an old file as open as it was until the end, and people
 /// who may not read the source can read it there.
 #[test]
 fn a_copy_is_closed_until_it_is_finished() {
+    let _alone = alone();
     let dir = std::env::temp_dir().join(format!("bu-copy-closed-{}", std::process::id()));
     fs::create_dir(&dir).unwrap();
     let [pipe, dest] = ["pipe", "dest"].map(|n| dir.join(n));
@@ -190,11 +228,13 @@ fn tree_of(pipe: &Path) -> Options {
 /// of the copy, which must not get the owner, the mode, or the times.
 #[test]
 fn a_link_in_place_of_a_copy_leads_to_no_change() {
+    let _alone = alone();
     let dir = std::env::temp_dir().join(format!("bu-copy-swapped-{}", std::process::id()));
     fs::create_dir(&dir).unwrap();
     let [tree, dest, moved, other] = ["tree", "dest", "moved", "other"].map(|n| dir.join(n));
     let pipe = tree.join("pipe");
-    fs::create_dir(&tree).unwrap();
+    fs::create_dir_all(tree.join("sub")).unwrap();
+    fs::write(tree.join("sub/new"), "new").unwrap();
     bu_sys::make_node(&pipe, 0o010600, 0).unwrap();
     let chmod = |path: &Path, mode| fs::set_permissions(path, fs::Permissions::from_mode(mode));
     chmod(&pipe, 0o644).unwrap();
@@ -238,13 +278,14 @@ fn a_link_in_place_of_a_copy_leads_to_no_change() {
             fs::create_dir(&dest).unwrap();
         }
         let out = dest.join("pipe");
-        let error = during(tree_of(&pipe), [&pipe, &tree, &dest, &out], swap).unwrap_err();
-        let text = error.to_string();
-        assert!(
-            text.contains("Another file has taken its name"),
-            "{old} {text}"
-        );
+        let error = during(tree_of(&pipe), [&pipe, &tree, &dest, &out], swap).err();
+        // What came after the swap went to the directory of the copy, and only an
+        // old one is looked up again for its attributes.
+        let text = error.map(|e| e.to_string());
+        let taken = text.is_some_and(|text| text.contains("Another file has taken its name"));
+        assert_eq!(taken, old);
         assert_eq!(state(&other), before);
+        assert_eq!(fs::read(moved.join("sub/new")).unwrap(), b"new");
         assert_eq!(state(&moved.join("pipe")).0, 0o644);
         fs::remove_file(&dest).unwrap();
         fs::remove_dir_all(&moved).unwrap();
@@ -257,6 +298,7 @@ fn a_link_in_place_of_a_copy_leads_to_no_change() {
 /// of it too, also before the end. One that people use stays open to them.
 #[test]
 fn an_old_directory_is_no_more_open_than_its_source() {
+    let _alone = alone();
     let dir = std::env::temp_dir().join(format!("bu-copy-narrow-{}", std::process::id()));
     fs::create_dir(&dir).unwrap();
     let [tree, dest] = ["tree", "dest"].map(|n| dir.join(n));
@@ -296,6 +338,7 @@ fn an_old_directory_is_no_more_open_than_its_source() {
 /// gives a message and removes it.
 #[test]
 fn a_move_that_loses_an_attribute_keeps_the_source() {
+    let _alone = alone();
     // tmpfs takes a value that ext4 and overlayfs over it have no room for.
     let from = Path::new("/dev/shm").join(format!("bu-copy-room-{}", std::process::id()));
     let to = std::env::temp_dir().join(format!("bu-copy-room-{}", std::process::id()));
@@ -331,6 +374,7 @@ fn a_move_that_loses_an_attribute_keeps_the_source() {
 #[cfg(target_os = "macos")]
 #[test]
 fn a_refused_attribute_of_a_program_keeps_the_source() {
+    let _alone = alone();
     let dir = std::env::temp_dir().join(format!("bu-copy-refused-{}", std::process::id()));
     let to = dir.join("to");
     fs::create_dir_all(&to).unwrap();
@@ -365,6 +409,7 @@ fn a_refused_attribute_of_a_program_keeps_the_source() {
 #[cfg(target_os = "macos")]
 #[test]
 fn a_list_of_macos_goes_with_the_mode() {
+    let _alone = alone();
     let run = |program: &str, args: &[&str], path: &Path| {
         let command = std::process::Command::new(program)
             .args(args)

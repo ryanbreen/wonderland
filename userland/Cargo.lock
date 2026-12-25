@@ -1492,6 +1492,7 @@ dependencies = [
  "bu-bytes",
  "bu-diag",
  "bu-locale",
+ "bu-opt",
  "bu-regex",
  "bu-screen",
  "bu-sys",
