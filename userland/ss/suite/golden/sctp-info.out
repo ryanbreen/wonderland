@@ -1,0 +1,13 @@
+State    Recv-Q Send-Q Local Address:Port  Peer Address:Port                                                                                                
+LISTEN   0      5          localhost:m2ua       0.0.0.0:*    
+	 skmem:(r0,rb212992,t0,tb212992,f0,w0,o0,bl0,d0) locals:localhost,second                     
+ESTAB    2      5          localhost:m2ua     localhost:40010
+	 skmem:(r237,rb212992,t0,tb212992,f3859,w0,o0,bl0,d0) locals:localhost,second                
+`- ESTAB 237    0       localhost%lo:m2ua     localhost:40010
+	 skmem:(r237,rb212992,t0,tb212992,f3859,w0,o0,bl0,d0) locals:localhost,second peers:localhost
+ESTAB    0      0          localhost:40010    localhost:m2ua 
+	 skmem:(r0,rb212992,t0,tb212992,f0,w0,o0,bl0,d0) locals:localhost                            
+`- ESTAB 0      0       localhost%lo:40010    localhost:m2ua 
+	 skmem:(r0,rb212992,t0,tb212992,f0,w0,o0,bl0,d0) locals:localhost peers:localhost,second     
+LISTEN   0      2              [::1]:5001             *:*    
+	 skmem:(r0,rb212992,t0,tb212992,f0,w0,o0,bl0,d0) locals:::1                                  

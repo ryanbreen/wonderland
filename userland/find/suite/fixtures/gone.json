@@ -1,0 +1,8 @@
+{"entries": [
+  {"path": "e", "kind": "directory"},
+  {"path": "e/1", "kind": "file", "hex": ""},
+  {"path": "e/2", "kind": "file", "hex": ""},
+  {"path": "e/l", "kind": "symlink", "target": "1"},
+  {"path": "e/s", "kind": "directory"},
+  {"path": "e/s/x", "kind": "file", "hex": ""}
+]}

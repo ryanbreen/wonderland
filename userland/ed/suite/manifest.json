@@ -258,6 +258,7 @@
     {"id": "letters-delimit", "argv": ["-s", "f"], "fixture": "two-words", "source": "gnu"},
     {"id": "expression-message", "argv": ["-sv", "f"], "fixture": "two-words", "source": "gnu"},
     {"id": "open-bracket-message", "argv": ["-sv", "f"], "fixture": "two-words", "source": "gnu"},
-    {"id": "quit-address", "argv": ["-sv", "f"], "fixture": "two-words", "source": "gnu"}
+    {"id": "quit-address", "argv": ["-sv", "f"], "fixture": "two-words", "source": "gnu"},
+    {"id": "range-places", "argv": ["-s", "text"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY", "LC_CTYPE": "C.UTF-8"}}
   ]
 }

@@ -150,6 +150,10 @@
     {"id": "no-locale", "argv": ["substr", "aéb", "2", "2"], "env": {"LC_ALL": ""}, "source": "gnu"},
     {"id": "open-group", "argv": ["(", "1"], "source": "gnu"},
     {"id": "open-group-word", "argv": ["(", "1", "2"], "source": "gnu"},
-    {"id": "invalid-expressions", "argv": ["ab", ":", "\\(a\\)\\|b\\1"], "source": "gnu"}
+    {"id": "invalid-expressions", "argv": ["ab", ":", "\\(a\\)\\|b\\1"], "source": "gnu"},
+    {"id": "range-places", "argv": ["áAbBc1", ":", "[a-c]*"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY", "LC_CTYPE": "C.UTF-8"}},
+    {"id": "range-reversed", "argv": ["b", ":", "[c-ab]"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY", "LC_CTYPE": "C.UTF-8"}},
+    {"id": "order-less", "argv": ["a", "<", "B"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY", "LC_CTYPE": "C.UTF-8"}},
+    {"id": "order-greater", "argv": ["B", ">=", "á"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY", "LC_CTYPE": "C.UTF-8"}}
   ]
 }

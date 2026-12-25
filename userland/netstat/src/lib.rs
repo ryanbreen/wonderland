@@ -24,7 +24,7 @@ What to show:
   -g, --groups          the multicast groups
   -s, --statistics      the counters of each protocol
 Which sockets:
-  -t, --tcp  -u, --udp  -U, --udplite  -w, --raw  -x, --unix
+  -t, --tcp  -u, --udp  -U, --udplite  -S, --sctp  -w, --raw  -x, --unix
   -4, --inet, --ip, --tcpip  -6, --inet6
   -A, --protocol FAMILY[,FAMILY]
                         inet, inet6, or unix
@@ -42,11 +42,11 @@ How to show them:
   -F, --fib             the routes, as without it
   -C, --cache           the cache of routes, which Linux keeps empty
   -v, --verbose         also say which families are not there
-  -N, --symbolic        accepted, with nothing to change
+  -N, --symbolic        the hosts of SCTP sockets as numbers
   -V, --version         show the version
   -h, --help            show this text
-Refused: -M, -Z, -2, -f, --masquerade, --context, --l2cap, --rfcomm,
-  --bluetooth, --ipx, --ax25, --x25, --netrom, --rose, and -S, --sctp without -s.
+The options -M, -Z, -2, -f, --masquerade, --context, --l2cap, --rfcomm,
+  --bluetooth, --ipx, --ax25, --x25, --netrom, and --rose are refused.
 The families --appletalk and --ddp are accepted, and show nothing.";
 
 const fn flag(name: &'static str, short: Option<char>) -> Spec {
@@ -195,7 +195,13 @@ fn run(n: &mut Net, a: Args, w: &mut dyn Write) -> Result<()> {
         ));
     }
     if o.has("context") {
-        return Err(refuse("netstat: security contexts are not supported\n", 1));
+        let on = n.root.join("sys/fs/selinux/enforce").exists();
+        let text = if on {
+            "netstat: security contexts are not supported\n"
+        } else {
+            "SELinux is not enabled on this machine.\n"
+        };
+        return Err(refuse(text, 1));
     }
     if o.has("masquerade") {
         return Err(unsupported("ip_masquerade"));

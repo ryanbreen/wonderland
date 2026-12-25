@@ -1,27 +1,142 @@
 .TH MKFS.FAT 1 "December 2026" "Wonderland" "User Commands"
 .SH NAME
-mkfs.fat \- create a FAT filesystem in an image
+mkfs.fat, mkdosfs, mkfs.msdos, mkfs.vfat \- make a FAT file system
 .SH SYNOPSIS
-.B mkfs.fat [\-F BITS] [\-n LABEL] [\-s SECTORS] IMAGE [KIB]
+.B mkfs.fat [OPTIONS] TARGET [BLOCKS]
 .SH DESCRIPTION
-Format a block device or an image file with two FAT copies and 512-byte sectors.
+Make a FAT12, FAT16, or FAT32 file system on a block device or in an image file.
+What was there is lost. BLOCKS is the size in units of 1024 bytes. Without it, the
+file system fills TARGET.
+.PP
+A target that is mounted, also through a loop device, or in use is refused.
+.SH OPTIONS
 .TP
-.B \-F BITS
-Select FAT12, FAT16, or FAT32 using 12, 16, or 32
+.B \-a
+Do not align the tables and the data to clusters
 .TP
-.B \-n LABEL
-Set the volume name (up to 11 bytes)
+.B \-A
+Make the Atari variant, like \-\-variant=atari. After that one, choose the standard variant
 .TP
-.B \-s SECTORS
-Use a power of two from 1 through 128 per cluster
+.B \-b SECTOR
+Put the copy of the FAT32 boot sector in this reserved sector. 0 makes none
 .TP
-.B \-i HEX
-Supply the 32\-bit volume identifier
+.B \-c
+Look for bad blocks first, and mark their clusters
+.TP
+.B \-C
+Create the file TARGET, which needs BLOCKS. A file that exists is refused
+.TP
+.B \-D NUMBER
+Number of the BIOS drive
+.TP
+.B \-f COUNT
+Number of file allocation tables, 1 through 4 (2)
+.TP
+.B \-F SIZE
+Bits of an entry of the table: 12, 16, or 32. Without it, the size of the target decides
+.TP
+.B \-g HEADS/TRACK
+Number of heads, and of sectors in a track
+.TP
+.B \-h NUMBER
+Number of hidden sectors, those in front of the partition
+.TP
+.B \-i VOLID
+Volume ID, a hexadecimal number of 32 bits. Without it, the time makes one
 .TP
 .B \-I
-Format a whole disk although it has partitions, which are lost
+Use a whole disk although it has partitions, which are lost
+.TP
+.B \-l FILE
+Read the numbers of bad blocks of 1024 bytes from FILE, one on each line
+.TP
+.B \-m FILE
+Take the text that a computer shows when it starts from this volume from FILE, or from the standard input if FILE is \-. 418 bytes fit, 390 with FAT32, and 70 fewer with a partition from \-\-mbr. A longer text is cut, and a warning says so
+.TP
+.B \-M TYPE
+Type of the medium: 0xf0, or 0xf8 through 0xff
+.TP
+.B \-\-mbr[=y|n|a]
+Describe the disk as one partition that covers it, in the boot sector: y for yes, n for no, or a for what the disk needs, which is a built\-in disk without partitions
+.TP
+.B \-n LABEL
+Label of the volume, up to 11 characters
+.TP
+.B \-\-codepage=N
+DOS code page of the label: 437, 737, 775, 850, 852, 855, 857, 858, 860 through 863, 865, 866, 869, 874, or a Windows page (850)
+.TP
+.B \-r COUNT
+Entries that the root directory of FAT12 or FAT16 has room for, at least. The number is
+rounded up to whole sectors, and to whole clusters without \-a
+.TP
+.B \-R COUNT
+Reserved sectors, at least. The number is rounded up to whole clusters without \-a
+.TP
+.B \-s COUNT
+Sectors in a cluster: a power of two, 1 through 128
+.TP
+.B \-S SIZE
+Bytes in a logical sector: a power of two, 512 through 32768
+.TP
+.B \-v
+Say what is made
+.TP
+.B \-\-variant=TYPE
+Variant of the file system: standard or atari
+.TP
+.B \-\-invariant
+Use a fixed volume ID and a fixed time, so that two runs make the same bytes
+.TP
+.B \-\-offset=SECTOR
+Leave this many logical sectors in front of the file system
 .TP
 .B \-\-help
-Show this guide
+Show a short guide
+.TP
+.B \-\-version
+Show the version
+.SH ENVIRONMENT
+.TP
+.B SOURCE_DATE_EPOCH
+Time of the label and of the volume ID, in seconds since 1970 UTC
+.SH EXIT STATUS
+0 if the file system was made, and 1 if not.
 .SH LIMITS
-The image must be a block device or an existing file with at most 4294967295 sectors. One that is mounted, even through a loop device, or in use is refused. So is a disk on which the kernel knows partitions or mappings, unless \-I is given; a table inside an image file is not looked for, as in the reference. The kernel tells of partitions through /sys. Where /sys is not mounted, as in some recovery environments, a disk with partitions is formatted without \-I, also as in the reference, unless one of them is in use. An explicit block count is in KiB. Formatting replaces filesystem metadata. A forced FAT32 volume below 65525 clusters may be unreadable on other systems.
+With the same options, a volume has the same bytes as that of the reference,
+except in these cases, where the reference makes a volume that is damaged, or
+stops:
+.IP \(bu 2
+Cluster 2 is bad: the root directory of FAT32 begins in the first good cluster.
+.IP \(bu 2
+A bad block is far into a volume with sectors of more than 512 bytes, or belongs
+to no cluster: the first is marked, and the second is no error.
+.IP \(bu 2
+A volume that would not fit in the target is refused.
+.IP \(bu 2
+\-c works with \-\-offset, and also reads the first and the last sector of the clusters
+where they are only a part of a block.
+.IP \(bu 2
+A root directory whose entries do not fill its sectors, which \-r and \-S can ask for:
+the number is rounded up.
+.IP \(bu 2
+More than 65535 reserved sectors or entries of the root directory after they were
+aligned are refused. \-a does not align them.
+.IP \(bu 2
+Bad clusters are not counted as free ones in FAT32.
+.IP \(bu 2
+\-A gives a floppy disk of 360 KiB entries of 12 bits, as the others have, and \-C
+makes room for an offset in the sectors that \-A chooses.
+.IP \(bu 2
+\-r is at most 32768.
+.PP
+The label on the command line is UTF\-8 in every locale. Code page 864 is refused.
+.PP
+A volume that is mounted, or whose image file is behind a loop device in use, is
+refused with every option. The kernel tells of partitions through /sys. Where /sys
+is not mounted, a disk with partitions is formatted without \-I, as with the
+reference, unless one of them is in use.
+.PP
+A FAT32 volume with fewer than 65525 clusters, which \-F 32 and \-s can make, may
+be unreadable on other systems. A warning says so.
+.SH SEE ALSO
+fatlabel(8), fsck.fat(8)

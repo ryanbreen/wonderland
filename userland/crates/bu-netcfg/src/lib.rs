@@ -3,10 +3,14 @@
 //! socket operation.
 #![forbid(unsafe_code)]
 mod control;
+pub mod groups;
 mod interfaces;
 pub mod kernel;
+mod local;
+pub mod netns;
 mod routes;
 pub use interfaces::Listing;
+pub use local::*;
 pub use routes::*;
 mod wire;
 pub use bu_inet::Cidr;
@@ -243,6 +247,8 @@ impl<'a> Route<'a> {
 }
 pub struct Neighbor<'a> {
     pub dev: &'a [u8],
+    /// The hardware type.
+    pub kind: u32,
     pub ip: Ip,
     pub flags: u32,
     pub mac: &'a [u8],
@@ -252,17 +258,29 @@ impl<'a> Neighbor<'a> {
         let mut f = fields(row);
         let mut next = || f.next().ok_or_else(invalid);
         let ip = ipv4(next()?)?;
-        hex(next()?)?;
+        let kind = hex(next()?)?;
         let flags = hex(next()?)?;
         let mac = next()?;
         next()?;
         Ok(Self {
             ip,
+            kind,
             flags,
             mac,
             dev: name(next()?)?,
         })
     }
+}
+/// Text that another user chose, with a question mark for each control
+/// character and for each byte that is no UTF-8: a terminal obeys them.
+pub fn printable(text: &[u8]) -> Vec<u8> {
+    let mut out = String::with_capacity(text.len());
+    for chunk in text.utf8_chunks() {
+        let shown = |c: char| if c.is_control() { '?' } else { c };
+        out.extend(chunk.valid().chars().map(shown));
+        out.extend(chunk.invalid().iter().map(|_| '?'));
+    }
+    out.into()
 }
 /// Match a shell pattern: `*`, `?`, and `[...]`. ip-address(8) and ss(8).
 pub fn glob(pattern: &[u8], text: &[u8]) -> bool {

@@ -378,6 +378,9 @@ impl Parser<'_> {
                 word_edges: bu_regex::WordEdges::Sed,
                 latin1_icase: false,
                 charset: self.config.charset,
+                places: bu_nls::own_places,
+                plain_digits: true,
+                empty_ranges: false,
             },
         )
         .map_err(|e| regex_error(e, &source))?;

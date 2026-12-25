@@ -1,0 +1,96 @@
+3
+Not connected.
+Connection addressing: any
+No proxy connection.
+Mode: ; Type: ; Form: ; Structure: 
+Verbose: off; Bell: off; Prompting: on; Globbing: on
+Store unique: off; Receive unique: off
+Case: off; CR stripping: on
+Ntrans: off
+Nmap: off
+Hash mark printing: off; Use of PORT cmds: on
+Use of EPRT/EPSV for IPv4: off
+Bell mode on.
+Case mapping on.
+Carriage Return stripping off.
+Debugging on (debug=1).
+Debugging on (debug=3).
+-1: bad debugging value.
+Debugging off (debug=0).
+Use of EPRT/EPSV for IPv4: on.
+Globbing off.
+Hash mark printing on (1024 bytes/hash mark).
+Hash mark printing on (512 bytes/hash mark).
+Selecting addresses: IPv4.
+Selecting addresses: IPv6.
+Selecting addresses: any.
+Passive mode on.
+Interactive mode off.
+Receive unique on.
+Use of PORT cmds off.
+Store unique on.
+Packet tracing on.
+Packet tracing off.
+Verbose mode on.
+Not connected.
+Connection addressing: any
+No proxy connection.
+Mode: ; Type: ; Form: ; Structure: 
+Verbose: on; Bell: on; Prompting: off; Globbing: off
+Store unique: on; Receive unique: on
+Case: on; CR stripping: off
+Ntrans: (in) a (out) b
+Nmap: (in) $1 (out) $2
+Hash mark printing: on; Use of PORT cmds: off
+Use of EPRT/EPSV for IPv4: on
+Commands may be abbreviated.  Commands are:
+
+!		dir		macdef		proxy		site
+$		disconnect	mdelete		sendport	size
+account		epsv4		mdir		put		status
+append		form		mget		pwd		struct
+ascii		get		mkdir		quit		system
+bell		glob		mls		quote		sunique
+binary		hash		mode		recv		tenex
+bye		help		modtime		reget		trace
+case		idle		mput		rstatus		type
+cd		image		newer		rhelp		user
+cdup		ipany		nmap		rename		umask
+chmod		ipv4		nlist		reset		verbose
+close		ipv6		ntrans		restart		?
+cr		lcd		open		rmdir
+delete		lpwd		passive		runique
+debug		ls		prompt		send
+get       	receive file
+open      	connect to remote tftp
+get       	receive file
+?Invalid help command x
+close     	terminate ftp session
+proxy     	issue command on alternate connection
+Not connected.
+?Invalid command
+Not connected.
+verbose
+Verbose mode off.
+?Invalid command: 'bogus'.
+'three' macro not found.
+Not connected, needed for 'pwd'.
+Not connected.
+Connection addressing: any
+No proxy connection.
+Mode: ; Type: ; Form: ; Structure: 
+Verbose: off; Bell: on; Prompting: off; Globbing: off
+Store unique: on; Receive unique: on
+Case: on; CR stripping: off
+Ntrans: (in) a (out) b
+Nmap: (in) $1 (out) $2
+Hash mark printing: on; Use of PORT cmds: off
+Use of EPRT/EPSV for IPv4: on
+Macros:
+	one
+	two
+?Invalid proxy command
+Not connected
+Not connected.
+Not connected.
+?Invalid command

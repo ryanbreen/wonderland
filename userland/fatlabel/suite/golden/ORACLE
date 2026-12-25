@@ -13,3 +13,6 @@ leading-blank	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339
 bad-character	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 fatlabel	dosfstools 4.2-1.2
 control-character	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 fatlabel	dosfstools 4.2-1.2
 lowercase	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 fatlabel	dosfstools 4.2-1.2
+code-page	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 fatlabel	dosfstools 4.2-1.2
+new-id	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 fatlabel	dosfstools 4.2-1.2
+reset-value	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 fatlabel	dosfstools 4.2-1.2

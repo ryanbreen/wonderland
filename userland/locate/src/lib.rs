@@ -278,7 +278,8 @@ fn run(p: Parsed) -> io::Result<u8> {
         let s = arg.as_bytes();
         patterns.push(if has("regex") {
             Pattern::Regex(Box::new(
-                bu_regex::in_syntax(syntax, s, fold).map_err(|e| io::Error::other(e.regcomp(s)))?,
+                bu_regex::in_syntax(syntax, s, fold, bu_nls::own_places)
+                    .map_err(|e| io::Error::other(e.regcomp(s)))?,
             ))
         } else if s.iter().any(|c| b"*?[\\".contains(c)) {
             Pattern::Glob(s)

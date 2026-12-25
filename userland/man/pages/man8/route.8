@@ -81,7 +81,7 @@ Set the flag M, D, or R. The kernel may not keep it.
 Send packets by this interface. The word dev, or device, may be left out at the
 end.
 .PP
-An IPv6 route takes gw, metric, and dev alone.
+An IPv6 route takes gw, metric, mod, dyn, and dev alone.
 .SH FILES
 .TP
 .I /proc/net/route
@@ -104,7 +104,10 @@ which the net\-tools route refuses too.
 Where the words of the net\-tools route would be used in part or passed over,
 route refuses them with status 3: a number with other characters after it or
 that does not fit, an option that is not known, a word given twice, the length 0
-for a host, and for IPv6 a word other than gw, metric, and dev.
+for a host, and for IPv6 a word that it does not take.
+.PP
+A name may stand for the gateway of an IPv6 route, where the net\-tools route
+takes a number alone.
 .PP
 After \-net, the length 32 is the mask of one address. The net\-tools route
 drops it there, so its

@@ -39,7 +39,7 @@ impl Shared {
             front: None,
         }
     }
-    /// The server of curl's and wget's cases.
+    /// The server of the cases of curl, wget, and ftp.
     pub(crate) fn covered(data: TcpListener, cover: Cover) -> Self {
         Self {
             cover,
@@ -309,7 +309,7 @@ fn discard_waiting(listener: &TcpListener) -> io::Result<()> {
     result
 }
 
-/// The directory and the files that curl's and wget's cases read.
+/// The directory and the files that the cases of curl, wget, and ftp read.
 pub(crate) fn files() -> Tree {
     let mut tree = Tree::default();
     for (name, text) in [
@@ -352,6 +352,7 @@ pub(crate) fn session(stream: TcpStream, shared: &Shared) -> io::Result<bool> {
     let mut binary = false;
     let mut data = Data::None;
     let (mut user, mut rest, mut talked) = (String::new(), 0, false);
+    let mut old = None;
     loop {
         let mut line = Vec::new();
         match input.by_ref().take(4096).read_until(b'\n', &mut line) {
@@ -418,6 +419,35 @@ pub(crate) fn session(stream: TcpStream, shared: &Shared) -> io::Result<bool> {
                 shared.tree.lock().unwrap().dirs.insert(path);
                 reply
             }
+            "RMD" => {
+                let path = resolve(&cwd, arg);
+                if shared.tree.lock().unwrap().dirs.remove(&path) {
+                    b"250 Removed.\r\n".to_vec()
+                } else {
+                    b"550 No such directory.\r\n".to_vec()
+                }
+            }
+            "RNFR" => {
+                let path = resolve(&cwd, arg);
+                old = Some(path).filter(|p| shared.tree.lock().unwrap().files.contains_key(p));
+                match old {
+                    Some(_) => b"350 Ready for the new name.\r\n".to_vec(),
+                    None => b"550 No such file.\r\n".to_vec(),
+                }
+            }
+            "RNTO" => {
+                let mut tree = shared.tree.lock().unwrap();
+                match old.take().and_then(|path| tree.files.remove(&path)) {
+                    Some(bytes) => {
+                        tree.files.insert(resolve(&cwd, arg), bytes);
+                        b"250 Renamed.\r\n".to_vec()
+                    }
+                    None => b"503 Use RNFR first.\r\n".to_vec(),
+                }
+            }
+            "SITE" => format!("200 Done: {arg}.\r\n").into_bytes(),
+            "STAT" => b"211-Status:\r\n Nothing goes on.\r\n211 End\r\n".to_vec(),
+            "HELP" => format!("214 No help for {arg:?}.\r\n").into_bytes(),
             "ACCT" | "NOOP" | "MODE" | "STRU" | "ALLO" => b"200 OK.\r\n".to_vec(),
             "OPTS" => b"200 OK.\r\n".to_vec(),
             "SYST" => b"215 UNIX Type: L8\r\n".to_vec(),
@@ -483,7 +513,7 @@ pub(crate) fn session(stream: TcpStream, shared: &Shared) -> io::Result<bool> {
                     b"550 No such file.\r\n".to_vec()
                 }
             }
-            "LIST" | "NLST" | "RETR" | "STOR" | "APPE" => {
+            "LIST" | "NLST" | "RETR" | "STOR" | "STOU" | "APPE" => {
                 let odd = shared.odd(&resolve(&cwd, arg)).filter(|_| verb == "RETR");
                 let payload = match transfer(&verb, arg, &cwd, binary, shared) {
                     Ok(payload) => payload,
@@ -492,18 +522,28 @@ pub(crate) fn session(stream: TcpStream, shared: &Shared) -> io::Result<bool> {
                         continue;
                     }
                 };
-                let connection = match std::mem::replace(&mut data, Data::None) {
-                    Data::Passive => shared.data.accept()?.0,
-                    Data::Open(stream) => stream,
+                let data = std::mem::replace(&mut data, Data::None);
+                if matches!(data, Data::None) {
+                    put(&mut input, b"425 Use PORT or PASV first.\r\n")?;
+                    continue;
+                }
+                let waits = matches!(data, Data::Passive);
+                let begins: &[u8] = b"150 Opening data connection.\r\n";
+                let connection = match data {
                     Data::Active(addr) => TcpStream::connect(addr)?,
-                    Data::None => {
-                        put(&mut input, b"425 Use PORT or PASV first.\r\n")?;
-                        continue;
+                    Data::Open(stream) => stream,
+                    // Another server can be the one that connects, once the
+                    // client knows that this one waits.
+                    _ => {
+                        put(&mut input, begins)?;
+                        shared.data.accept()?.0
                     }
                 };
                 connection.set_read_timeout(Some(crate::fixture::IDLE))?;
                 connection.set_write_timeout(Some(crate::fixture::IDLE))?;
-                put(&mut input, b"150 Opening data connection.\r\n")?;
+                if !waits {
+                    put(&mut input, begins)?;
+                }
                 if odd == Some(Odd::Stall) {
                     // The client gives up first.
                     let _ = io::copy(&mut &connection, &mut io::sink());
@@ -541,8 +581,11 @@ pub(crate) fn session(stream: TcpStream, shared: &Shared) -> io::Result<bool> {
                         server.close()?;
                     }
                     let bytes = if binary { bytes } else { from_crlf(&bytes) };
-                    let path = resolve(&cwd, arg);
+                    let mut path = resolve(&cwd, arg);
                     let mut tree = shared.tree.lock().unwrap();
+                    while verb == "STOU" && tree.files.contains_key(&path) {
+                        path += "1";
+                    }
                     let file = tree.files.entry(path).or_default();
                     if verb == "STOR" {
                         file.clear();
@@ -600,8 +643,8 @@ fn transfer(
                 to_crlf(bytes)
             }))
         }
-        "STOR" | "APPE" if arg.is_empty() => Err(b"501 Missing file name.\r\n"),
-        "STOR" | "APPE" => Ok(None),
+        "STOR" | "STOU" | "APPE" if arg.is_empty() => Err(b"501 Missing file name.\r\n"),
+        "STOR" | "STOU" | "APPE" => Ok(None),
         _ => {
             let (dir, pattern) = match arg.rsplit_once('/') {
                 _ if arg.is_empty() => (cwd.to_owned(), None),

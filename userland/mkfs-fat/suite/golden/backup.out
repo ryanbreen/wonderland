@@ -1,0 +1,10 @@
+mkfs.fat 4.2 (2021-01-31)
+disk has 2 heads and 16 sectors per track,
+hidden sectors 0x0000;
+logical sector size is 512,
+using 0xf8 media descriptor, with 4096 sectors;
+drive number 0x80;
+filesystem has 2 32-bit FATs and 1 sector per cluster.
+FAT size is 32 sectors, and provides 4024 clusters.
+There are 8 reserved sectors.
+Volume ID is 1234abcd, no volume label.

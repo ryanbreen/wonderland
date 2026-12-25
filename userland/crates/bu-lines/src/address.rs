@@ -200,6 +200,7 @@ impl Editor {
                 extended: self.options.extended,
                 icase: icase.unwrap_or(false),
                 charset: self.options.charset,
+                places: bu_nls::own_places,
                 ..Options::default()
             },
         );

@@ -1,7 +1,9 @@
-//! Character encodings and the UTF-8 locale. Collation has no language tailoring.
+//! Character encodings and the UTF-8 locale. `collate` goes by the numbers of the
+//! characters, and `places` has those of a locale for ranges.
 #![forbid(unsafe_code)]
 pub mod charset;
 mod east_asian;
+pub mod places;
 mod tables;
 mod width;
 use core::cmp::Ordering;

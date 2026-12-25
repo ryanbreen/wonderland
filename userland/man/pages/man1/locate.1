@@ -75,6 +75,12 @@ below 0 turns the warning off.
 .TP
 .B \-m, \-\-mmap, \-s, \-\-stdio
 Accepted for other versions of locate. They change nothing, as in GNU locate.
+.SH ENVIRONMENT
+.TP
+.BR LC_ALL ", " LC_COLLATE ", " LANG
+The first one that is not empty names the locale whose sequence says what is in a range
+such as [a\-c], as in
+.BR find (1).
 .SH LIMITS
 Only the LOCATE02 format is read. The older format of locate and that of slocate
 are refused.

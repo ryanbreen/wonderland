@@ -1,0 +1,16 @@
+{
+  "entries": [
+    {
+      "path": ".netrc",
+      "kind": "file",
+      "text": "machine 127.0.0.1 login joe password secret\n",
+      "mode": "0644"
+    },
+    {
+      "path": "own",
+      "kind": "file",
+      "text": "default login \"ann\" password \"se cret\" account 7\nmacdef init\nsize lines\n\n",
+      "mode": "0600"
+    }
+  ]
+}
