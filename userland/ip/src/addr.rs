@@ -4,7 +4,8 @@ use crate::args::*;
 use crate::link::{Filter, Link};
 use crate::names::Set;
 use crate::out::{Json, Row};
-use crate::{usage, Ip};
+use crate::save::Saved;
+use crate::{help, Ip};
 use bu_netcfg::kernel::{word, Attrs, Message, Request, CREATE, EXCLUSIVE, REPLACE};
 use bu_netcfg::{glob, invalid, Result};
 use std::collections::BTreeSet;
@@ -19,6 +20,7 @@ const LOCAL: u16 = 2;
 pub const LABEL: u16 = 3;
 pub const BROADCAST: u16 = 4;
 const ANYCAST: u16 = 5;
+const MULTICAST: u16 = 7;
 pub const LIFETIMES: u16 = 6;
 const FLAGS: u16 = 8;
 const METRIC: u16 = 9;
@@ -61,7 +63,7 @@ struct Address<'a> {
 impl<'a> Address<'a> {
     fn parse(m: &'a Message) -> Result<Self> {
         let b = &m.body;
-        if m.kind != NEW && m.kind != DELETE || b.len() < HEADER {
+        if b.len() < HEADER {
             return Err(invalid());
         }
         let attrs = Attrs::parse(&b[HEADER..])?;
@@ -119,6 +121,12 @@ impl Wanted {
             && self.protocol.is_none_or(|p| a.attrs.u8(PROTOCOL).is_none_or(|have| have == p))
     }
 }
+/// Whether a message tells that an address, a multicast group, or an anycast
+/// address is gone: each has an odd number, one more than its counterpart.
+fn gone(m: &Message) -> bool {
+    m.kind & 1 == 1
+}
+
 impl Ip<'_> {
     pub fn address(&mut self, mut words: Words) -> Result<()> {
         let command = words.next().unwrap_or(b"show");
@@ -127,7 +135,7 @@ impl Ip<'_> {
             self.address_change(NEW, CREATE | EXCLUSIVE, words)
         } else if matches!(command, b"change" | b"chg") {
             self.address_change(NEW, REPLACE, words)
-        } else if command == b"replace" {
+        } else if is("replace") {
             self.address_change(NEW, CREATE | REPLACE, words)
         } else if is("delete") {
             self.address_change(DELETE, 0, words)
@@ -135,8 +143,14 @@ impl Ip<'_> {
             self.address_show(words)
         } else if is("flush") {
             self.address_flush(words)
+        } else if is("save") {
+            self.address_save(words)
+        } else if is("restore") {
+            self.restore(Saved::Addresses)
+        } else if is("showdump") {
+            self.show_saved(Saved::Addresses, Self::address_saved)
         } else if is("help") {
-            Err(usage())
+            Err(help::of(help::Object::Address))
         } else {
             Err(unknown(command, "address"))
         }
@@ -178,7 +192,7 @@ impl Ip<'_> {
                 b"-dynamic" => wanted.set |= PERMANENT,
                 b"primary" => wanted.clear |= SECONDARY,
                 b"-primary" => wanted.set |= SECONDARY,
-                b"help" => return Err(usage()),
+                b"help" => return Err(help::of(help::Object::Address)),
                 _ => {
                     let negated = key.strip_prefix(b"-").and_then(flag);
                     if let Some(bit) = flag(key) {
@@ -321,23 +335,27 @@ impl Ip<'_> {
         };
         own.text(format!("    {family} "));
         own.put("family", family);
-        let local = self.address_text(a.local);
-        own.paint(Self::paint(a.local), &local);
-        own.put("local", local);
-        if let Some(p) = a.peer {
-            let peer = self.address_text(p);
-            own.text(" peer ");
-            own.paint(Self::paint(p), &peer);
-            own.put("address", peer)
+        // What ip monitor shows of a multicast group has no local address.
+        if !a.local.is_empty() {
+            let local = self.address_text(a.local);
+            own.paint(Self::paint(a.local), &local);
+            own.put("local", local);
+            if let Some(p) = a.peer {
+                let peer = self.address_text(p);
+                own.text(" peer ");
+                own.paint(Self::paint(p), &peer);
+                own.put("address", peer)
+            }
+            own.text(format!("/{} ", a.len));
+            own.put("prefixlen", u32::from(a.len));
         }
-        own.text(format!("/{} ", a.len));
-        own.put("prefixlen", u32::from(a.len));
         if let Some(m) = a.attrs.u32(METRIC) {
             own.number("metric", "metric", m)
         }
         for (attr, word, key) in [
             (BROADCAST, "brd ", "broadcast"),
             (ANYCAST, "any ", "anycast"),
+            (MULTICAST, "mcast ", "multicast"),
         ] {
             if let Some(b) = a.attrs.get(attr) {
                 let text = self.address_text(b);
@@ -396,11 +414,61 @@ impl Ip<'_> {
     fn address_echo(&mut self, m: &Message) -> Result<()> {
         let a = Address::parse(m)?;
         let mut row = self.out.row();
-        if m.kind == DELETE {
+        if gone(m) {
             row.text("Deleted ");
             row.put("deleted", true)
         }
         self.address_line(&mut row, &a)?;
+        self.out.emit(self.w, row)
+    }
+
+    /// Print the address that a message of ip monitor tells of.
+    pub fn address_event(&mut self, m: &Message) -> Result<()> {
+        if !self.opt.brief {
+            return self.address_echo(m);
+        }
+        let a = Address::parse(m)?;
+        let mut row = self.out.row();
+        if gone(m) {
+            row.text("Deleted ")
+        }
+        self.address_brief(&mut row, &a)?;
+        self.out.emit(self.w, row)
+    }
+    fn address_save(&mut self, mut words: Words) -> Result<()> {
+        let (filter, wanted) = self.address_filter(&mut words)?;
+        if !self.net.netlink() {
+            return Err(unsupported());
+        }
+        let mut indexes = BTreeSet::new();
+        for m in self.links_matching(&filter)? {
+            indexes.insert(Link::parse(&m)?.index);
+        }
+        let mut list = vec![];
+        for m in self.addresses(wanted.family)? {
+            let a = Address::parse(&m)?;
+            let name = self.links.get(&a.index).map_or(&[][..], |l| &l.0);
+            if indexes.contains(&a.index) && wanted.passes(&a, name) {
+                list.push(m)
+            }
+        }
+        self.save(Saved::Addresses, &list)
+    }
+    /// An address of a file. Its device has the number that it had when the
+    /// file was made, which may be another device's now.
+    fn address_saved(&mut self, m: &Message) -> Result<()> {
+        let a = Address::parse(m)?;
+        let mut row = self.out.row();
+        row.text(format!("if{}:\n", a.index));
+        if self.opt.brief && !self.out.json {
+            self.address_brief(&mut row, &a)?;
+            return self.out.emit(self.w, row);
+        }
+        let Json::Object(fields) = self.address_fields(&mut row, &a)? else {
+            return Err(invalid());
+        };
+        row.put("index", a.index);
+        row.json.extend(fields);
         self.out.emit(self.w, row)
     }
 

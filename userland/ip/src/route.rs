@@ -3,18 +3,19 @@
 use crate::args::*;
 use crate::names::Set;
 use crate::out::{Json, Paint, Row};
-use crate::{usage, Ip};
+use crate::save::Saved;
+use crate::{help, Ip};
 use bu_netcfg::kernel::{word, Attrs, Message, Request, APPEND, CREATE, DUMP, EXCLUSIVE, REPLACE};
 use bu_netcfg::{invalid, Result};
 
 pub const NEW: u16 = 24;
 const DELETE: u16 = 25;
-const GET: u16 = 26;
+pub const GET: u16 = 26;
 /// The size of struct rtmsg.
-const HEADER: usize = 12;
+pub const HEADER: usize = 12;
 pub const TO: u16 = 1;
-const FROM: u16 = 2;
-const INPUT: u16 = 3;
+pub const FROM: u16 = 2;
+pub const INPUT: u16 = 3;
 pub const DEVICE: u16 = 4;
 pub const GATEWAY: u16 = 5;
 pub const METRIC: u16 = 6;
@@ -23,16 +24,19 @@ const METRICS: u16 = 8;
 const MULTIPATH: u16 = 9;
 const REALMS: u16 = 11;
 const CACHE: u16 = 12;
-const TABLE: u16 = 15;
+pub const TABLE: u16 = 15;
 const MARK: u16 = 16;
 const VIA: u16 = 18;
 const PREFERENCE: u16 = 20;
 const EXPIRES: u16 = 23;
+const ENCAP_KIND: u16 = 21;
+const ENCAP: u16 = 22;
 const USER: u16 = 25;
+const NEXT_HOP: u16 = 30;
 
 const UNSPECIFIED: u8 = 0;
 const UNICAST: u8 = 1;
-const MAIN: u32 = 254;
+pub const MAIN: u32 = 254;
 const BOOT: u8 = 3;
 const HOST: u8 = 254;
 const LINK_SCOPE: u8 = 253;
@@ -42,14 +46,17 @@ const NOWHERE: u8 = 255;
 const CLONED: u32 = 0x200;
 const LOOKUP_TABLE: u32 = 0x1000;
 const FIB_MATCH: u32 = 0x2000;
-const ONLINK: u8 = 4;
+pub const ONLINK: u8 = 4;
 /// The flags of a route or a next hop, in the order they print.
-const FLAGS: [(u32, &str); 5] = [
+const FLAGS: [(u32, &str); 8] = [
     (1, "dead"),
     (4, "onlink"),
     (2, "pervasive"),
     (8, "offload"),
+    (0x40, "trap"),
+    (0x100, "notify"),
     (16, "linkdown"),
+    (32, "unresolved"),
 ];
 /// Where a cached answer leads, by its flag.
 const CACHED: [(u32, &str); 4] = [
@@ -113,20 +120,20 @@ const METRIC_NAMES: [(u16, &str, &str, Unit); 16] = [
 
 const REALM: &str = "\"realm\" value is invalid\n";
 
-struct Route<'a> {
+pub struct Route<'a> {
     family: u8,
     to_len: u8,
     from_len: u8,
     tos: u8,
-    table: u32,
+    pub table: u32,
     protocol: u8,
     scope: u8,
     kind: u8,
-    flags: u32,
-    attrs: Attrs<'a>,
+    pub flags: u32,
+    pub attrs: Attrs<'a>,
 }
 impl<'a> Route<'a> {
-    fn parse(m: &'a Message) -> Result<Self> {
+    pub fn parse(m: &'a Message) -> Result<Self> {
         let b = &m.body;
         if m.kind != NEW && m.kind != DELETE || b.len() < HEADER {
             return Err(invalid());
@@ -145,7 +152,7 @@ impl<'a> Route<'a> {
             attrs,
         })
     }
-    fn hops(&self) -> Result<Vec<Hop<'a>>> {
+    pub fn hops(&self) -> Result<Vec<Hop<'a>>> {
         let mut data = self.attrs.get(MULTIPATH).unwrap_or_default();
         let mut list = vec![];
         // struct rtnexthop: length, flags, hops, and interface.
@@ -173,11 +180,15 @@ impl<'a> Route<'a> {
         })
     }
 }
-struct Hop<'a> {
+pub struct Hop<'a> {
     flags: u8,
-    weight: u32,
-    device: u32,
+    pub weight: u32,
+    pub device: u32,
     attrs: Attrs<'a>,
+}
+/// Whether a route goes through a gateway, which another route leads to.
+pub fn leads_on(m: &Message) -> Result<bool> {
+    Ok(gateway(&Route::parse(m)?.attrs).is_some())
 }
 /// A gateway's address: RTA_GATEWAY, or RTA_VIA after its family.
 fn gateway<'a>(attrs: &Attrs<'a>) -> Option<&'a [u8]> {
@@ -285,7 +296,7 @@ impl Ip<'_> {
             self.route_change(NEW, CREATE, words)
         } else if is("change") || command == b"chg" {
             self.route_change(NEW, REPLACE, words)
-        } else if command == b"replace" {
+        } else if is("replace") {
             self.route_change(NEW, CREATE | REPLACE, words)
         } else if is("delete") {
             self.route_change(DELETE, 0, words)
@@ -295,8 +306,19 @@ impl Ip<'_> {
             self.route_get(words)
         } else if is("flush") {
             self.route_flush(words)
+        } else if is("save") {
+            let wanted = self.route_filter(&mut words)?;
+            if !self.net.netlink() {
+                return Err(unsupported());
+            }
+            let list = self.routes(&wanted)?;
+            self.save(Saved::Routes, &list)
+        } else if is("restore") {
+            self.restore(Saved::Routes)
+        } else if is("showdump") {
+            self.show_saved(Saved::Routes, Self::route_echo)
         } else if is("help") {
-            Err(usage())
+            Err(help::of(help::Object::Route))
         } else {
             Err(unknown(command, "route"))
         }
@@ -308,7 +330,7 @@ impl Ip<'_> {
             _ => 0,
         }
     }
-    fn table(&mut self, word: &[u8]) -> Result<u32> {
+    pub fn table(&mut self, word: &[u8]) -> Result<u32> {
         self.numbered(Set::Table, word, "table id value is invalid\n")
     }
     /// Realms, 16 bits each with FROM above TO, and the bits that a filter
@@ -406,7 +428,7 @@ impl Ip<'_> {
                         wanted.from_within = Some(p)
                     }
                 }
-                b"help" => return Err(usage()),
+                b"help" => return Err(help::of(help::Object::Route)),
                 _ => {
                     let mut word = if key == b"to" { words.value()? } else { key };
                     let how = matches!(word, b"root" | b"match" | b"exact").then_some(word);
@@ -495,7 +517,7 @@ impl Ip<'_> {
         })
     }
 
-    fn route_echo(&mut self, m: &Message) -> Result<()> {
+    pub fn route_echo(&mut self, m: &Message) -> Result<()> {
         self.route_row(m, &Wanted::default())
     }
     fn route_row(&mut self, m: &Message, wanted: &Wanted) -> Result<()> {
@@ -532,6 +554,10 @@ impl Ip<'_> {
             let name = name.unwrap_or_else(|| format!("{:#04x}", r.tos).into());
             row.word("tos", "tos", &name)
         }
+        if let Some(id) = r.attrs.u32(NEXT_HOP) {
+            row.number("nhid", "nhid", id)
+        }
+        self.route_encap(&mut row, &r.attrs, ENCAP_KIND, ENCAP)?;
         // A filter leaves out no gateway of another family than the route's.
         if r.attrs.get(GATEWAY).is_none() || !fixed(&wanted.via) {
             self.route_gateway(&mut row, &r.attrs)
@@ -633,10 +659,14 @@ impl Ip<'_> {
             row.text(format!("pref {name}"));
             row.put("pref", name)
         }
+        if let Some(id) = r.attrs.u32(NEXT_HOP).filter(|_| details) {
+            self.nexthop_under(&mut row, id)?
+        }
         let mut hops = vec![];
         for h in r.hops()? {
             let mut own = self.out.row();
             own.text("\n\tnexthop ");
+            self.route_encap(&mut own, &h.attrs, ENCAP_KIND, ENCAP)?;
             self.route_gateway(&mut own, &h.attrs);
             self.route_realms(&mut own, &h.attrs)?;
             let name = self.link_name(h.device)?;
@@ -738,7 +768,7 @@ impl Ip<'_> {
                 b"fibmatch" => flags |= FIB_MATCH,
                 b"connected" => connected = true,
                 b"notify" => flags |= 0x100,
-                b"help" => return Err(usage()),
+                b"help" => return Err(help::of(help::Object::Route)),
                 _ => {
                     let word = if key == b"to" { words.value()? } else { key };
                     to = Some(Prefix::parse(word, family)?)
@@ -792,13 +822,13 @@ impl Ip<'_> {
 
     fn route_change(&mut self, kind: u16, flags: u16, mut words: Words) -> Result<()> {
         if words.0.is_empty() {
-            return Err(usage());
+            return Err(help::of(help::Object::Route));
         }
         let mut c = Change::default();
         c.read(self, &mut words)?;
         let to = match c.to.take() {
             Some(p) => p,
-            None => return Err(usage()),
+            None => return Err(help::of(help::Object::Route)),
         };
         let family = [Some(to.family), c.via.as_ref().map(|v| v.family)]
             .into_iter()
@@ -841,7 +871,11 @@ impl Ip<'_> {
             2 | 10 => HOST,
             3..=5 => LINK_SCOPE,
             // A route with no gateway reaches its own link.
-            UNSPECIFIED | UNICAST if c.via.is_none() && c.hops.is_empty() => LINK_SCOPE,
+            UNSPECIFIED | UNICAST
+                if c.via.is_none() && c.hops.is_empty() && c.next_hop.is_none() =>
+            {
+                LINK_SCOPE
+            }
             _ => 0,
         });
         let header = [
@@ -877,7 +911,12 @@ impl Ip<'_> {
         if let Some(s) = &c.source {
             r.attr(SOURCE, &s.bytes);
         }
-        for (attr, value) in [(METRIC, c.metric), (REALMS, c.realms), (EXPIRES, c.expires)] {
+        for (attr, value) in [
+            (METRIC, c.metric),
+            (REALMS, c.realms),
+            (EXPIRES, c.expires),
+            (NEXT_HOP, c.next_hop),
+        ] {
             if let Some(n) = value {
                 r.u32(attr, n);
             }
@@ -926,7 +965,7 @@ fn via(r: &mut Request, gateway: &Prefix, family: u8) {
         r.attr(VIA, &[&kind[..], &gateway.bytes].concat());
     }
 }
-fn flag_list(row: &mut Row, flags: u32) -> Json {
+pub fn flag_list(row: &mut Row, flags: u32) -> Json {
     let list: Vec<_> = FLAGS
         .iter()
         .filter(|f| flags & f.0 != 0)
@@ -1036,6 +1075,8 @@ struct Change<'a> {
     metric: Option<u32>,
     realms: Option<u32>,
     expires: Option<u32>,
+    /// The number of one that ip nexthop made.
+    next_hop: Option<u32>,
     preference: Option<u8>,
     flags: u8,
     lock: u32,
@@ -1054,6 +1095,7 @@ impl<'a> Change<'a> {
             && self.tos == 0
             && self.realms.is_none()
             && self.expires.is_none()
+            && self.next_hop.is_none()
             && self.preference.is_none()
             && self.flags == 0
             && self.metrics.is_empty()
@@ -1087,6 +1129,7 @@ impl<'a> Change<'a> {
                 b"from" => self.from = Some(Prefix::parse(words.value()?, family)?),
                 b"dev" | b"oif" => self.dev = Some(words.value()?),
                 b"table" => self.table = Some(ip.table(words.value()?)?),
+                b"nhid" => self.next_hop = Some(words.number("\"id\" value is invalid\n")?),
                 b"proto" | b"protocol" => {
                     let word = words.value()?;
                     let why = "\"protocol\" value is invalid\n";

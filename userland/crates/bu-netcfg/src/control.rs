@@ -342,6 +342,13 @@ impl Net {
         buf[16..18].copy_from_slice(&flags.to_ne_bytes());
         self.interface(0x8914, &mut buf)
     }
+    /// SIOCADDMULTI and SIOCDELMULTI: listen to an address of the link layer,
+    /// or stop.
+    pub fn set_group(&mut self, dev: &[u8], add: bool, mac: &[u8; 6]) -> Result<()> {
+        let mut buf = ifreq(dev)?;
+        buf[18..24].copy_from_slice(mac);
+        self.interface(if add { 0x8931 } else { 0x8932 }, &mut buf)
+    }
     /// SIOCSIFTXQLEN: the most packets that wait to leave.
     pub fn set_queue(&mut self, dev: &[u8], length: u32) -> Result<()> {
         let mut buf = ifreq(dev)?;

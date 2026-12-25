@@ -3,6 +3,7 @@
 //! socket operation.
 #![forbid(unsafe_code)]
 mod control;
+pub mod groups;
 mod interfaces;
 pub mod kernel;
 mod local;

@@ -5,35 +5,54 @@
 //! ioctls, so one printer serves both.
 #![forbid(unsafe_code)]
 mod addr;
+mod addrlabel;
 mod args;
+mod encap;
 mod fallback;
+mod help;
 mod kinds;
 mod link;
+mod maddress;
+mod monitor;
+mod mroute;
 mod names;
 mod neigh;
+mod netconf;
 mod netns;
+mod nexthop;
 mod out;
 mod route;
 mod rule;
+mod save;
+mod tuntap;
+mod vrf;
 
 use args::*;
 use bu_netcfg::kernel::{Message, Netlink, Request, DUMP};
 use bu_netcfg::{entry, refuse, Args, Net, Refusal, Result};
 use names::{Names, Set};
-use out::{Paint, Printer};
+use out::{Json, Paint, Printer};
 use std::collections::BTreeMap;
 use std::io::{self, IsTerminal, Read, Write};
 
 const HELP: &str = "Usage: ip [OPTION]... OBJECT [COMMAND [ARGUMENT]...]
        ip [-force] -batch FILE
-Show or change network links, addresses, routes, neighbours, and rules.
+Show, change, or watch the network's links, addresses, routes, and rules.
 
-  address show|add|change|replace|del|flush
-  link    show|set|add|del|property
-  route   show|get|add|change|replace|append|del|flush
-  neigh   show|get|add|change|replace|del|flush
-  rule    show|add|del|flush
-  netns   list|add|attach|set|delete|identify|pids|exec|list-id
+  address   show|add|change|replace|del|flush|save|restore|showdump
+  link      show|set|add|del|property
+  route     show|get|add|change|replace|append|del|flush|save|restore|showdump
+  neigh     show|get|add|change|replace|del|flush
+  rule      show|add|del|flush|save|restore
+  nexthop   show|get|add|replace|del|flush|bucket
+  netns     list|add|attach|set|delete|identify|pids|exec|list-id
+  tuntap    show|add|del
+  maddress  show|add|del
+  mroute    show
+  netconf   show
+  addrlabel list|add|del|flush
+  vrf       show|identify
+  monitor   [OBJECT]...
 
   -4, -6, -0         use IPv4, IPv6, or link addresses only
   -f FAMILY          use inet, inet6, link, or bridge
@@ -44,13 +63,14 @@ Show or change network links, addresses, routes, neighbours, and rules.
   -c[=WHEN]          colour the output: always, auto, or never
   -r, -N             print host names, or numbers in place of names
   -echo              print what the kernel recorded for a change
+  -t, -ts            print the time before each row of monitor
   -l COUNT           flush in at most COUNT rounds
   -n NETNS           work in the network namespace of this name
   -a                 delete or exec in every named network namespace
   -b FILE, -force    run commands from FILE, and go on after a failure
   -V                 print the version
 
-ip(8) lists the arguments of each command.";
+ip OBJECT help lists the arguments of an object's commands.";
 
 pub fn main(args: impl Iterator<Item = std::ffi::OsString>) -> std::process::ExitCode {
     entry("ip", env!("CARGO_PKG_VERSION"), HELP, args, run)
@@ -71,6 +91,8 @@ struct Options {
     numeric: bool,
     resolve: bool,
     echo: bool,
+    /// Whether ip monitor prints the time, and in its short form.
+    time: Option<bool>,
     force: bool,
     loops: Option<u32>,
     batch: Option<Vec<u8>>,
@@ -142,8 +164,8 @@ impl Options {
                 _ if is("color", 1) => self.color = true,
                 _ if is("resolve", 1) => self.resolve = true,
                 _ if is("echo", 3) => self.echo = true,
-                // Only ip monitor prints a time, and this ip has none.
-                _ if is("timestamp", 1) || is("tshort", 2) => (),
+                _ if is("timestamp", 1) => self.time = Some(false),
+                _ if is("tshort", 2) => self.time = Some(true),
                 // The answer is read into a buffer that always holds it.
                 _ if is("rcvbuf", 2) => {
                     let size = words.value()?;
@@ -223,6 +245,7 @@ fn command(net: &mut Net, opt: Options, mut words: Words, w: &mut dyn Write) -> 
     };
     if is("help") {
         Err(usage())
+    // An object goes by the first of these names that starts with its letters.
     } else if is("address") {
         ip.address(words)
     } else if is("link") {
@@ -235,6 +258,23 @@ fn command(net: &mut Net, opt: Options, mut words: Words, w: &mut dyn Write) -> 
         ip.neighbour(words)
     } else if is("netns") {
         ip.namespaces(words)
+    } else if is("netconf") {
+        ip.netconf(words)
+    } else if is("nexthop") {
+        ip.nexthop(words)
+    } else if is("maddress") {
+        ip.maddress(words)
+    } else if is("monitor") {
+        ip.monitor(words)
+    } else if is("mroute") {
+        ip.mroute(words)
+    } else if object.len() > 3 && is("tuntap") {
+        // "tun" is short for the original's tunnel.
+        ip.tuntap(words)
+    } else if is("vrf") {
+        ip.vrfs(words)
+    } else if object.len() > 4 && is("addrlabel") {
+        ip.labels(words)
     } else {
         Err(say(
             &[b"Object \"", object, b"\" is unknown, try \"ip help\"."],

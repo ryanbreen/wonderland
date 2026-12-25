@@ -1,0 +1,1 @@
+inet test0 forwarding on rp_filter off mc_forwarding off proxy_neigh off ignore_routes_with_linkdown off 

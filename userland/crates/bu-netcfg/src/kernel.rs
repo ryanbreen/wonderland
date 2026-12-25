@@ -244,18 +244,35 @@ impl Answer {
         }
     }
 }
-/// The messages of a datagram that no request asked for.
-fn told(mut data: &[u8]) -> Result<Vec<Message>> {
+impl Message {
+    /// The message as a program saves it: its header, with no sequence number
+    /// or port, and the body.
+    pub fn bytes(&self) -> Vec<u8> {
+        let length = HEADER + self.body.len();
+        let mut b = (length as u32).to_ne_bytes().to_vec();
+        b.extend(self.kind.to_ne_bytes());
+        b.extend([0; 10]);
+        b.extend(&self.body);
+        b.resize(length.next_multiple_of(4), 0);
+        b
+    }
+}
+/// Messages that no request asked for: of a datagram, or of a file that a
+/// program saved. False comes with the ones before a message that is cut
+/// short.
+pub fn messages(mut data: &[u8]) -> (Vec<Message>, bool) {
     let mut list = vec![];
     while !data.is_empty() {
-        let length = wire::length(data)?;
+        let Ok(length) = wire::length(data) else {
+            return (list, false);
+        };
         list.push(Message {
             kind: u16::from_ne_bytes([data[4], data[5]]),
             body: data[HEADER..length].into(),
         });
         data = &data[length.next_multiple_of(4).min(data.len())..];
     }
-    Ok(list)
+    (list, true)
 }
 /// What the kernel tells some multicast groups: live, or the datagrams in a
 /// fixture's `events` file, one line of hexadecimal digits each.
@@ -274,7 +291,8 @@ impl Events {
                 None => return Ok(None),
             },
         };
-        told(&data).map(Some)
+        let (list, whole) = messages(&data);
+        whole.then_some(Some(list)).ok_or_else(invalid)
     }
 }
 /// The message attribute of an extended acknowledgement (netlink(7),

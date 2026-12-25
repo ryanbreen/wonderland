@@ -29,7 +29,7 @@ even on missing files and malformed replies. Paths below are relative to the roo
   wrote over them, or the four bytes of its errno.
   A question may repeat, and a change must come in its recorded turn. Without
   this file, ip and ss read the tables and ioctl replies, as they do on Breenix.
-- events holds what a command hears while it waits, as `ss -E` does: each line
+- events holds what a command hears while it waits, as `ss -E` and `ip monitor` do: each line
   is a datagram in hexadecimal, and the end of the file ends the command.
 
 A mismatch fails immediately. A successful command must also have consumed

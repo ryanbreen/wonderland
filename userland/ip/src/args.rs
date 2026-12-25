@@ -132,6 +132,9 @@ pub const LONGEST: usize = 15;
 pub fn no_device(name: &[u8]) -> io::Error {
     say(&[b"Cannot find device \"", name, b"\""], 1)
 }
+pub fn absent(name: &[u8]) -> io::Error {
+    say(&[b"Device \"", name, b"\" does not exist."], 1)
+}
 /// A change that the kernel cannot be asked for without netlink(7).
 pub fn unsupported() -> io::Error {
     refuse("RTNETLINK answers: Operation not supported\n", 2)
