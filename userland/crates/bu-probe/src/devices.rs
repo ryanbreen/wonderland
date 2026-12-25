@@ -69,35 +69,40 @@ pub fn list(root: &Path) -> io::Result<Vec<Device>> {
     }
     Ok(items)
 }
+/// The first device that TAG names.
 pub fn resolve(root: &Path, tag: &OsStr) -> io::Result<Option<PathBuf>> {
-    let b = tag.as_bytes();
-    let (uuid, key) = if let Some(k) = b.strip_prefix(b"UUID=") {
-        (true, k)
-    } else if let Some(k) = b.strip_prefix(b"LABEL=") {
-        (false, k)
-    } else {
-        return Ok(None);
+    Ok(named(root, tag)?.next())
+}
+/// Each device that TAG names: UUID= or LABEL= for what is on it, and PARTUUID= or
+/// PARTLABEL= for what the table of its disk says of it.
+pub fn named<'a>(root: &'a Path, tag: &'a OsStr) -> io::Result<impl Iterator<Item = PathBuf> + 'a> {
+    let tag = tag.as_bytes();
+    let end = tag.iter().position(|&b| b == b'=').unwrap_or(tag.len());
+    let (tag, key) = (&tag[..end], tag.get(end + 1..).unwrap_or_default());
+    let known = matches!(tag, b"UUID" | b"LABEL" | b"PARTUUID" | b"PARTLABEL");
+    let devices = match known && !key.is_empty() {
+        true => list(root)?,
+        false => Vec::new(),
     };
-    if key.is_empty() {
-        return Ok(None);
-    }
-    for dev in list(root)? {
-        let Ok(mut f) = File::open(dev.path(root)) else {
-            continue;
-        };
-        let Ok(sigs) = super::identify(&mut f) else {
-            continue;
-        };
-        if sigs.iter().any(|s| {
-            !s.partition
-                && if uuid {
-                    s.uuid.as_bytes().eq_ignore_ascii_case(key)
-                } else {
-                    s.label == key
-                }
-        }) {
-            return Ok(Some(dev.path(Path::new("/"))));
+    let fits = move |dev: &Device| -> Option<bool> {
+        if tag.starts_with(b"PART") {
+            let found = super::entry::entry(root, dev.major.into(), dev.minor.into())?;
+            return Some(match tag {
+                b"PARTUUID" => found.uuid.as_bytes().eq_ignore_ascii_case(key),
+                _ => found.name.as_bytes() == key,
+            });
         }
-    }
-    Ok(None)
+        let found = super::identify(&mut File::open(dev.path(root)).ok()?).ok()?;
+        Some(found.iter().any(|s| {
+            !s.partition
+                && match tag {
+                    b"UUID" => s.uuid.as_bytes().eq_ignore_ascii_case(key),
+                    _ => s.label == key,
+                }
+        }))
+    };
+    Ok(devices
+        .into_iter()
+        .filter(move |dev| fits(dev) == Some(true) && dev.path(root).exists())
+        .map(|dev| dev.path(Path::new("/"))))
 }

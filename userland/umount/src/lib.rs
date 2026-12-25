@@ -432,6 +432,9 @@ fn dispatch(p: &Parsed<'_>, out: &mut impl Write, system: &mut impl System) -> i
     // Each failure adds to the status, which stops at 255.
     let mut code = 0;
     for &arg in &p.operands {
+        // A tag such as LABEL=home names a device.
+        let device = bu_probe::tags::device(arg);
+        let arg = device.as_deref().map_or(arg, Path::as_os_str);
         let table = system.mounts();
         let on = |path: &OsStr| {
             let mut rows = table.as_deref().unwrap_or_default().iter();

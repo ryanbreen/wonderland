@@ -20,6 +20,22 @@ const fn uuid(name: &'static str) -> Column {
     }
 }
 
+/// Text that is cut where the terminal is too narrow.
+const fn cut(name: &'static str) -> Column {
+    Column {
+        cut: true,
+        ..Column::text(name)
+    }
+}
+
+/// Text that runs over there, and takes the rest of its row to the next line.
+const fn spill(name: &'static str) -> Column {
+    Column {
+        spill: true,
+        ..Column::text(name)
+    }
+}
+
 /// The columns that only --poll fills.
 pub const POLLED: [&str; 3] = ["ACTION", "OLD-TARGET", "OLD-OPTIONS"];
 
@@ -27,12 +43,10 @@ pub const POLLED: [&str; 3] = ["ACTION", "OLD-TARGET", "OLD-OPTIONS"];
 pub const COLUMNS: &[(Column, &str)] = &[
     (Column::text("ACTION"), "what --poll saw happen"),
     (right("AVAIL", 5), "size that is free for users"),
-    (
-        Column::text("FSROOT"),
-        "root of the mount in its file system",
-    ),
-    (Column::text("FSTYPE"), "type of the file system"),
-    (Column::text("FS-OPTIONS"), "options of the file system"),
+    (Column::number("FREQ", 1), "days between dumps, from fstab"),
+    (spill("FSROOT"), "root of the mount in its file system"),
+    (cut("FSTYPE"), "type of the file system"),
+    (cut("FS-OPTIONS"), "options of the file system"),
     (Column::number("ID", 2), "number of the mount"),
     (right("INO.AVAIL", 5), "number of free inodes"),
     (right("INO.TOTAL", 5), "number of inodes"),
@@ -41,14 +55,15 @@ pub const COLUMNS: &[(Column, &str)] = &[
     (Column::text("LABEL"), "label of the file system"),
     (Column::text("MAJ:MIN"), "numbers of the device"),
     (
-        Column::text("OLD-OPTIONS"),
+        cut("OLD-OPTIONS"),
         "options before the change that --poll saw",
     ),
     (
         Column::text("OLD-TARGET"),
         "mount point before the change that --poll saw",
     ),
-    (Column::text("OPTIONS"), "all options"),
+    (cut("OPTIONS"), "all options"),
+    (cut("OPT-FIELDS"), "peer group and master of the mount"),
     (Column::number("PARENT", 2), "number of the mount above"),
     (Column::text("PARTLABEL"), "label of the partition"),
     (uuid("PARTUUID"), "UUID of the partition"),
@@ -58,12 +73,24 @@ pub const COLUMNS: &[(Column, &str)] = &[
     ),
     (Column::text("PROPAGATION"), "how mounts below spread"),
     (right("SIZE", 5), "size of the file system"),
-    (Column::text("SOURCE"), "device, or other source"),
-    (Column::text("TARGET"), "mount point"),
+    (spill("SOURCE"), "device, or other source"),
+    (
+        Column {
+            kind: bu_table::Kind::Lines,
+            ..Column::text("SOURCES")
+        },
+        "every device that fits the source",
+    ),
+    (spill("TARGET"), "mount point"),
+    (Column::number("TID", 4), "process whose mounts these are"),
+    (
+        Column::number("UNIQ-ID", 10),
+        "number that no other mount gets, which stays empty here",
+    ),
     (right("USED", 5), "size in use"),
     (right("USE%", 3), "size in use, in percent"),
     (uuid("UUID"), "UUID of the file system"),
-    (Column::text("VFS-OPTIONS"), "options of the mount"),
+    (cut("VFS-OPTIONS"), "options of the mount"),
 ];
 
 /// Whether a column asks the file system at the mount point how full it is.
@@ -85,6 +112,8 @@ pub struct Show {
     pub no_root: bool,
     pub canonical: bool,
     pub evaluate: bool,
+    /// The process whose mounts the kernel tells.
+    pub task: Option<u64>,
     /// Name every option of the mount, those with their usual value too.
     pub every: bool,
 }
@@ -110,6 +139,10 @@ impl Show {
             "ID" => number(m.id).unwrap_or_default(),
             "PARENT" => number(m.parent).unwrap_or_default(),
             "PASSNO" if m.id.is_none() => m.pass.to_string().into(),
+            "FREQ" if m.id.is_none() => m.dump.to_string().into(),
+            "TID" if m.id.is_some() => number(self.task).unwrap_or_default(),
+            "OPT-FIELDS" => m.optional.as_bytes().to_vec(),
+            "SOURCES" => self.sources(m),
             "MAJ:MIN" => match m.device {
                 Some((major, minor)) if self.padded => format!("{major:>3}:{minor:<3}").into(),
                 Some((major, minor)) => format!("{major}:{minor}").into(),
@@ -144,6 +177,15 @@ impl Show {
             source = [&source[..], b"[", m.root.as_bytes(), b"]"].concat();
         }
         source
+    }
+
+    fn sources(&self, m: &Mount) -> Vec<u8> {
+        if tags::split(&m.source).is_none() || !self.evaluate {
+            return self.path(&m.source);
+        }
+        let devices = tags::devices(&m.source);
+        let names: Vec<_> = devices.iter().map(|d| d.as_os_str().as_bytes()).collect();
+        names.join(&b'\n')
     }
 
     fn space(&self, column: &str, m: &Mount) -> Vec<u8> {

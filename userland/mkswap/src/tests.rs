@@ -315,14 +315,21 @@ fn time_and_random_uuids_carry_their_versions() {
 }
 
 #[test]
-fn the_device_check_reads_every_page() {
+fn the_device_check_finds_the_pages_that_cannot_be_read() {
     let s = Scratch::new();
     let path = s.file("pages", &[b'Z'; 40960], 0o600);
     let mut file = File::open(&path).unwrap();
-    assert!(check(&mut file, 0, 10, 4096).is_ok());
-    // Past the end, the eleventh page cannot be read.
-    let (page, e) = check(&mut file, 0, 11, 4096).unwrap_err();
-    assert_eq!((page, e.kind()), (10, io::ErrorKind::UnexpectedEof));
+    assert_eq!(check(&mut file, 0, 10, 4096, 2), Some(vec![]));
+    // Past the end no page can be read.
+    assert_eq!(check(&mut file, 0, 12, 4096, 2), Some(vec![10, 11]));
+    assert_eq!(check(&mut file, 0, 13, 4096, 2), None);
+    // The words that the reference wrote for them, in the other byte order too.
+    let header = |big_endian| Header { last_page: 11, uuid: [0; 16], label: [0; 16], big_endian };
+    let page = header(false).page_without(4096, &[10, 11]);
+    assert_eq!(page[8..12], [2, 0, 0, 0]);
+    assert_eq!(page[512..524], [10, 0, 0, 0, 11, 0, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(header(true).page_without(4096, &[10])[512..516], [0, 0, 0, 10]);
+    assert_eq!(bu_swap::bad_max(4096), 637);
 }
 
 #[test]

@@ -4,7 +4,8 @@ umount \- detach mounted filesystems
 .SH SYNOPSIS
 .B umount [OPTIONS] TARGET... | \-a [\-t TYPES] [\-O OPTIONS]
 .SH DESCRIPTION
-Detach what is mounted on each TARGET, which is a directory or a source. A disk
+Detach what is mounted on each TARGET, which is a directory or a source. The source
+is a device, or LABEL=, UUID=, PARTLABEL=, or PARTUUID= with what names it. A disk
 image is the source if just one loop device shows it. Where mounts are stacked on a
 directory, the one on top goes.
 .TP

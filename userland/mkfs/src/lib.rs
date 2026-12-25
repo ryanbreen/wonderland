@@ -9,6 +9,7 @@ use std::{
 const HELP: &str = "Usage: mkfs [-V] [-t TYPE] [OPTIONS] IMAGE [BLOCKS]
   -t, --type TYPE  Select mkfs.TYPE (default ext2)
   -V, --verbose    Show the command. Twice prints it without running it.
+                   Alone, -V shows the version.
 Filesystem options follow the type, and go to mkfs.TYPE as they are.
   -h, --help     Show this guide
       --version  Show the version
@@ -53,6 +54,9 @@ impl<'a> Asked<'a> {
             verbose: 0,
             rest: args,
         };
+        if args == ["-V"] {
+            return Err("version");
+        }
         while let [word, rest @ ..] = asked.rest {
             let word = word.as_bytes();
             let mut kind = word.strip_prefix(b"--type=").filter(|k| !k.is_empty());
@@ -147,4 +151,5 @@ fn the_type_ends_the_words_of_mkfs() {
     assert_eq!(read("-VV -text3 -- disk 40"), got("ext3", 2, "disk 40"));
     assert_eq!(read("--type=vfat disk"), got("vfat", 0, "disk"));
     assert_eq!(read("-tV"), got("V", 0, ""));
+    assert_eq!(Asked::read(&["-V".into()]).err(), Some("version"));
 }

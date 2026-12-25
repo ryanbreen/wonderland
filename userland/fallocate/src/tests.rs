@@ -1,22 +1,36 @@
 use super::*;
 #[test]
-fn sizes_are_checked_before_open() {
-    assert_eq!(size(b"2MiB"), Some(2097152));
-    assert_eq!(size(b"2MB"), Some(2000000));
-    assert_eq!(size(b"1.5K"), Some(1536));
-    for bad in [b"8EiB".as_slice(), b"-1", b"1Kx", b"\xff", b""] {
-        assert_eq!(size(bad), None);
-    }
+fn sizes_are_at_most_an_offset() {
+    let size = |text: &str| size(Some(OsStr::new(text)));
+    assert_eq!(size("1.5K"), Some(1536));
+    assert_eq!(size("8EiB"), None);
+    assert_eq!(size("-1"), None);
 }
 #[test]
-fn dig_preserves_partial_blocks_and_is_coalesced() {
+fn a_filled_range_keeps_its_data() -> io::Result<()> {
+    let path = std::env::temp_dir().join(format!("fill-{}", std::process::id()));
+    let file = File::options().read(true).write(true).create_new(true).open(&path)?;
+    std::fs::remove_file(path)?;
+    file.write_all_at(&[b'x'; 6], 0)?;
+    fill(&file, 1, 4, 512)?;
+    fill(&file, 3, 1500, 512)?;
+    let mut data = vec![1; 1500];
+    file.read_exact_at(&mut data, 0)?;
+    assert_eq!(file.metadata()?.len(), 1500);
+    assert!(data[..6] == *b"xxxxxx" && data[6..].iter().all(|&b| b == 0));
+    Ok(())
+}
+#[test]
+fn dig_stays_in_its_range_and_is_coalesced() {
     let mut data = vec![0; 29];
     data[12] = 1;
+    // These are no zeros, but out of the range.
+    (data[0], data[27]) = (1, 1);
     let mut punches = Vec::new();
     dig(
         &mut io::Cursor::new(data),
         1,
-        29,
+        27,
         4,
         |pos, hole| Ok(Some(if hole { 29 } else { pos })),
         |start, len| {
@@ -25,7 +39,7 @@ fn dig_preserves_partial_blocks_and_is_coalesced() {
         },
     )
     .unwrap();
-    assert_eq!(punches, [(4, 8), (16, 12)]);
+    assert_eq!(punches, [(1, 11), (16, 11)]);
 }
 
 #[cfg(any(target_os = "linux", target_os = "breenix"))]

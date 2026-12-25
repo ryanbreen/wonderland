@@ -2,10 +2,11 @@
 #![forbid(unsafe_code)]
 use bu_opt::{Arg, Parsed, Spec};
 use std::{
-    ffi::OsString,
+    cell::Cell,
+    ffi::{OsStr, OsString},
     fs::File,
     io::{self, Read, Seek, SeekFrom, Write},
-    os::unix::fs::MetadataExt,
+    os::unix::fs::{FileExt, MetadataExt},
     process::ExitCode,
 };
 
@@ -36,40 +37,33 @@ fn allocate(file: &File, mode: u32, start: u64, len: u64) -> io::Result<()> {
     #[cfg(not(any(target_os = "breenix", target_os = "linux")))]
     {
         let _ = (file, mode, start, len);
-        Err(io::Error::other("requires fallocate(2)"))
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "requires fallocate(2)",
+        ))
     }
 }
 
-// Compute in integers so suffix scaling cannot round an offset into adjacent data.
-fn size(bytes: &[u8]) -> Option<u64> {
-    let s = std::str::from_utf8(bytes).ok()?.trim_start();
-    let s = s.strip_prefix('+').unwrap_or(s);
-    let end = s
-        .find(|c: char| !c.is_ascii_digit() && c != '.')
-        .unwrap_or(s.len());
-    let (n, suffix) = s.split_at(end);
-    let (whole, part) = n.split_once('.').unwrap_or((n, ""));
-    let scale = if suffix.is_empty() {
-        1
-    } else {
-        let mut chars = suffix.chars();
-        let power = "KMGTPEZY".find(chars.next()?.to_ascii_uppercase())? + 1;
-        let base: u128 = match chars.as_str() {
-            "" | "iB" => 1024,
-            "B" => 1000,
-            _ => return None,
-        };
-        base.pow(power as u32)
-    };
-    let mut value = whole.parse::<u128>().ok()?.checked_mul(scale)?;
-    if !part.is_empty() {
-        if suffix.is_empty() || !part.bytes().all(|c| c.is_ascii_digit()) {
-            return None;
+/// A size of at most what an offset holds.
+fn size(value: Option<&OsStr>) -> Option<u64> {
+    let value = bu_intarg::size(value?).ok()?;
+    (value <= i64::MAX as u64).then_some(value)
+}
+
+/// Write a zero into each block of a range that may have none, as
+/// posix_fallocate(3) does where the filesystem cannot reserve space. What the
+/// range holds stays, if no other program writes to it meanwhile.
+fn fill(file: &File, start: u64, end: u64, block: u64) -> io::Result<()> {
+    let len = file.metadata()?.len();
+    let mut at = start + (end - start - 1) % block;
+    while at < end {
+        let mut byte = [0];
+        if at >= len || file.read_at(&mut byte, at)? == 0 || byte == [0] {
+            file.write_all_at(&[0], at)?;
         }
-        let divisor = 10u128.checked_pow(part.len() as u32)?;
-        value = value.checked_add(part.parse::<u128>().ok()?.checked_mul(scale)? / divisor)?;
+        at += block;
     }
-    (value <= i64::MAX as u128).then_some(value as u64)
+    Ok(())
 }
 
 #[cfg(any(target_os = "breenix", target_os = "linux"))]
@@ -80,7 +74,9 @@ fn seek_extent(_: &File, _: u64, _: bool) -> io::Result<Option<u64>> {
     Err(io::ErrorKind::Unsupported.into())
 }
 
-// Only complete filesystem blocks wholly inside the selected range can be freed.
+/// Punch the zeros of a range, one filesystem block at a time. At the ends of
+/// the range only its own part of a block counts, and the rest of the block
+/// stays as it is.
 fn dig(
     input: &mut (impl Read + Seek),
     start: u64,
@@ -92,11 +88,7 @@ fn dig(
     if !(1..=1 << 20).contains(&block) {
         return Err(io::Error::other("unsupported filesystem block size"));
     }
-    let mut pos = start.div_ceil(block) * block;
-    let end = end / block * block;
-    if pos >= end {
-        return Ok(());
-    }
+    let mut pos = start;
     let mut data = vec![0; block as usize];
     while pos < end {
         let limit = match extent(pos, false) {
@@ -109,7 +101,7 @@ fn dig(
                 if start < pos || hole <= start {
                     return Err(io::Error::other("invalid file extent"));
                 }
-                pos = start / block * block;
+                pos = pos.max(start / block * block);
                 end.min(hole.div_ceil(block) * block)
             }
             Err(e)
@@ -127,14 +119,16 @@ fn dig(
         input.seek(SeekFrom::Start(pos))?;
         let mut run = pos;
         while pos < limit {
-            input.read_exact(&mut data)?;
+            let next = limit.min((pos / block + 1) * block);
+            let data = &mut data[..(next - pos) as usize];
+            input.read_exact(data)?;
             if data.iter().any(|&b| b != 0) {
                 if pos > run {
                     punch(run, pos - run)?;
                 }
-                run = pos + block;
+                run = next;
             }
-            pos += block;
+            pos = next;
         }
         if pos > run {
             punch(run, pos - run)?;
@@ -144,32 +138,45 @@ fn dig(
 }
 
 fn run(parsed: Parsed) -> io::Result<ExitCode> {
-    let bad = |s: &'static str| io::Error::other(s);
+    let bad = |s: &str| io::Error::other(s);
     let (mut offset, mut length, mut keep, mut action) = (0, None, false, None);
+    let mut verbose = false;
     for o in parsed.options {
-        let number = || size(o.value?.as_encoded_bytes());
         match o.name {
-            "offset" => offset = number().ok_or_else(|| bad("invalid offset value specified"))?,
+            "offset" => {
+                offset = size(o.value).ok_or_else(|| bad("invalid offset value specified"))?
+            }
             "length" => {
                 length = Some(
-                    number()
+                    size(o.value)
                         .filter(|&n| n > 0)
                         .ok_or_else(|| bad("invalid length value specified"))?,
                 )
             }
             "keep-size" => keep = true,
+            "verbose" => verbose = true,
             name => {
                 if action.replace(name).is_some_and(|old| old != name) {
-                    return Err(bad("conflicting range operations"));
+                    return Err(bad(
+                        "mutually exclusive arguments: --collapse-range --dig-holes \
+                         --insert-range --punch-hole --posix --zero-range",
+                    ));
                 }
             }
         }
+        if keep && matches!(action, Some("collapse-range" | "insert-range" | "posix")) {
+            return Err(bad(
+                "mutually exclusive arguments: --collapse-range --insert-range --keep-size --posix",
+            ));
+        }
     }
+    let path = match parsed.operands.as_slice() {
+        [path] => path,
+        [] => return Err(bad("no filename specified")),
+        _ => return Err(bad("unexpected number of arguments")),
+    };
     let digging = action == Some("dig-holes");
     let mode = match action {
-        Some("collapse-range" | "insert-range") if keep => {
-            return Err(bad("cannot keep file size when moving a range"))
-        }
         Some("collapse-range") => COLLAPSE,
         Some("insert-range") => INSERT,
         Some("zero-range") => ZERO,
@@ -183,9 +190,6 @@ fn run(parsed: Parsed) -> io::Result<ExitCode> {
             .ok_or_else(|| bad("range exceeds file offset limit"))?,
         None if digging => i64::MAX as u64,
         None => return Err(bad("no length argument specified")),
-    };
-    let [path] = parsed.operands.as_slice() else {
-        return Err(bad("expected one file name"));
     };
     let file = match File::options()
         // Both ways, so that a FIFO opens and then fails at once.
@@ -205,23 +209,59 @@ fn run(parsed: Parsed) -> io::Result<ExitCode> {
             return Ok(ExitCode::FAILURE);
         }
     };
+    let done = Cell::new(0);
     let apply = |at, n| {
-        allocate(&file, mode, at, n)
-            .map_err(|e| io::Error::other(format!("fallocate failed: {}", bu_diag::file_error(&e))))
+        let mut result = allocate(&file, mode, at, n);
+        let lacking = result.as_ref().is_err_and(|e| e.kind() == io::ErrorKind::Unsupported);
+        if lacking && action == Some("posix") {
+            let block = file.metadata()?.blksize().clamp(512, 4096);
+            result = fill(&file, at, at + n, block);
+        }
+        result.map_err(|e| {
+            let reason = match mode & KEEP {
+                0 => bu_diag::file_error(&e),
+                _ if lacking => "keep size mode is unsupported".into(),
+                _ => bu_diag::file_error(&e),
+            };
+            io::Error::other(format!("fallocate failed: {reason}"))
+        })
     };
     if digging {
         let meta = file.metadata()?;
+        let (len, block) = (meta.len(), meta.blksize());
         dig(
             &mut &file,
             offset,
-            end.min(meta.len()),
-            meta.blksize(),
+            end.min(len),
+            block,
             |at, hole| seek_extent(&file, at, hole),
-            apply,
+            |at, n| {
+                done.set(done.get() + n);
+                // Nothing follows the end of the file, so its last block goes
+                // as a whole.
+                let whole = at + n == len;
+                apply(at, if whole { len.next_multiple_of(block) - at } else { n })
+            },
         )
     } else {
+        done.set(end - offset);
         apply(offset, end - offset)
     }?;
+    if verbose {
+        let bytes = done.get();
+        let what = match action {
+            Some("dig-holes") => "converted to sparse holes",
+            Some("punch-hole") => "hole created",
+            Some("collapse-range") => "removed",
+            Some("insert-range") => "inserted",
+            Some("zero-range") => "zeroed",
+            _ => "allocated",
+        };
+        let mut out = bu_sys::stdout();
+        out.write_all(path.as_encoded_bytes())?;
+        writeln!(out, ": {} ({bytes} bytes) {what}.", bu_part::units::long(bytes))?;
+        out.flush()?;
+    }
     Ok(ExitCode::SUCCESS)
 }
 
@@ -236,6 +276,8 @@ Reserve space, or select one operation on a byte range.
   -z, --zero-range     Reserve space and clear the range
   -c, --collapse-range Remove the range and shift the tail left
   -i, --insert-range   Move the tail right to make a hole
+  -x, --posix          Reserve space on any filesystem, by writing if need be
+  -v, --verbose        Say what was done
   -h, --help           Show usage
   -V, --version        Show the release
 ";
@@ -248,6 +290,8 @@ const OPTIONS: &[Spec] = &[
     Spec::new("zero-range", Some('z'), Arg::Flag),
     Spec::new("collapse-range", Some('c'), Arg::Flag),
     Spec::new("insert-range", Some('i'), Arg::Flag),
+    Spec::new("posix", Some('x'), Arg::Flag),
+    Spec::new("verbose", Some('v'), Arg::Flag),
     Spec::new("help", Some('h'), Arg::Flag),
     Spec::new("version", Some('V'), Arg::Flag),
 ];

@@ -26,6 +26,10 @@ pub struct Mount {
     pub vfs: OsString,
     pub super_options: OsString,
     pub propagation: &'static str,
+    /// The words of mountinfo that tell the peer group and the master.
+    pub optional: OsString,
+    /// The field of an fstab for dump(8).
+    pub dump: u32,
     pub pass: u32,
 }
 /// Decode the octal escapes that fstab(5) and the kernel's tables write for
@@ -152,6 +156,8 @@ fn parse_rows(
                 vfs: field(f[5]),
                 super_options: field(f[sep + 3]),
                 propagation,
+                optional: field(&tags.join(&b' ')),
+                dump: 0,
                 kind: field(f[sep + 1]),
                 source: field(f[sep + 2]),
                 pass: 0,
@@ -169,6 +175,8 @@ fn parse_rows(
                 vfs: field(f[3]),
                 super_options: OsString::new(),
                 propagation: "",
+                optional: OsString::new(),
+                dump: f.get(4).map_or(Ok(0), |s| pass(s))?,
                 pass: f.get(5).map_or(Ok(0), |s| pass(s))?,
             }
         };
@@ -221,6 +229,8 @@ pub fn mounts() -> io::Result<Vec<Mount>> {
             vfs: OsString::new(),
             super_options: OsString::new(),
             propagation: "",
+            optional: OsString::new(),
+            dump: 0,
             pass: 0,
         })
         .collect())

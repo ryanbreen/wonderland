@@ -11,7 +11,7 @@ use std::{
     io::{self, Read, Seek, SeekFrom, Write},
     os::unix::{
         ffi::OsStrExt,
-        fs::{FileTypeExt, OpenOptionsExt, PermissionsExt},
+        fs::{FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt},
     },
     path::Path,
     process::ExitCode,
@@ -22,7 +22,8 @@ const NAME: &str = "mkswap";
 const HELP: &str = "Usage: mkswap [options] device [size]
 Set up a Linux swap area.
 
-  -c, --check               check the device for unreadable pages first
+  -c, --check               find the unreadable pages of a device, and mark
+                            them as not to be used
   -f, --force               allow a size larger than the device, and erase
                             the boot sectors of a partitioned device
   -p, --pagesize SIZE       use pages of SIZE bytes, not the system's
@@ -223,6 +224,9 @@ pub fn run(args: &[OsString], system: &mut dyn System, out: &mut dyn Write, err:
             },
             _ => {}
         }
+        if o.check && o.quiet {
+            fail!(err, "mutually exclusive arguments: --check --quiet");
+        }
     }
     if let Err(reason) = result {
         return usage(err, reason.to_string_lossy());
@@ -378,10 +382,18 @@ pub fn run(args: &[OsString], system: &mut dyn System, out: &mut dyn Write, err:
             let _ = writeln!(err, "{NAME}: {text}");
         }
     };
+    let mut bad = Vec::new();
     if o.check {
         if block {
-            if let Err((page, e)) = check(&mut file, o.offset, pages, page_size) {
-                fail!(err, "{shown}: cannot read page {page}: {}", bu_diag::file_error(&e));
+            let most = bu_swap::bad_max(page_size);
+            match check(&mut file, o.offset, pages, page_size, most) {
+                Some(pages) => bad = pages,
+                None => fail!(err, "too many bad pages: {most}"),
+            }
+            let s = if bad.len() == 1 { "" } else { "s" };
+            let _ = writeln!(out, "{} bad page{s}", bad.len());
+            if pages - (bad.len() as u64) < MIN_PAGES {
+                fail!(err, "Unable to set up swap-space: unreadable");
             }
         } else {
             warn(err, format_args!("warning: checking bad blocks from swap file is not supported: {shown}"));
@@ -392,6 +404,10 @@ pub fn run(args: &[OsString], system: &mut dyn System, out: &mut dyn Write, err:
     let (allowed, right) = if block { (0o770, "0660") } else { (0o700, "0600") };
     if mode & !allowed != 0 {
         warn(err, format_args!("{shown}: insecure permissions {mode:04o}, fix with: chmod {right} {shown}"));
+    }
+    if !block && meta.uid() != 0 && bu_sys::user_ids().0 == 0 {
+        let owner = meta.uid();
+        warn(err, format_args!("{shown}: insecure file owner {owner}, fix with: chown 0:0 {shown}"));
     }
     if !block && !o.quiet {
         let holes = holes(&file, size);
@@ -437,14 +453,14 @@ pub fn run(args: &[OsString], system: &mut dyn System, out: &mut dyn Write, err:
         };
         // Old signatures go first, so that the new area alone identifies
         // the device.
-        for found in bu_swap::scan(&mut file, o.offset)? {
+        for found in bu_swap::scan(&mut Readable(&file), o.offset)? {
             if matches!(found, Found::Area { .. } | Found::Old { .. }) {
                 file.seek(SeekFrom::Start(o.offset + found.page_size() - 10))?;
                 file.write_all(&[0; 10])?;
                 warn(err, format_args!("{shown}: warning: wiping old swap signature."));
             }
         }
-        let signatures = bu_probe::probe(&mut file)?;
+        let signatures = bu_probe::probe(&mut Readable(&file))?;
         // The boot sector of NTFS and exFAT ends as a DOS table does.
         let boot = signatures.iter().any(|s| matches!(s.kind, "ntfs" | "exfat"));
         let table = signatures.iter().find(|s| s.partition && !(boot && s.kind == "dos"));
@@ -471,7 +487,7 @@ pub fn run(args: &[OsString], system: &mut dyn System, out: &mut dyn Write, err:
         }
         let header = Header { last_page, uuid: uuid.0, label, big_endian };
         file.seek(SeekFrom::Start(o.offset + HEADER))?;
-        file.write_all(&header.page(page_size))?;
+        file.write_all(&header.page_without(page_size, &bad))?;
         file.sync_all()
     })();
     if truncated {
@@ -481,7 +497,7 @@ pub fn run(args: &[OsString], system: &mut dyn System, out: &mut dyn Write, err:
         fail!(err, "{shown}: cannot write the swap header: {}", bu_diag::file_error(&e));
     }
     if !o.quiet {
-        let bytes = (pages - 1) * page_size;
+        let bytes = (pages - 1 - bad.len() as u64) * page_size;
         let _ = writeln!(out, "Setting up swapspace version 1, size = {} ({bytes} bytes)", human(bytes));
         match o.label {
             Some(_) => {
@@ -578,16 +594,50 @@ fn lock(file: &File, mode: Lock) -> io::Result<()> {
     }
 }
 
-/// Read every page of the area. The header has no room this command fills
-/// for a list of bad pages, so a page that cannot be read stops it.
-fn check(file: &mut File, offset: u64, pages: u64, page_size: u64) -> Result<(), (u64, io::Error)> {
-    let mut page = vec![0; page_size as usize];
-    for n in 0..pages {
-        file.seek(SeekFrom::Start(offset + n * page_size))
-            .and_then(|_| file.read_exact(&mut page))
-            .map_err(|e| (n, e))?;
+/// A device whose unreadable sectors read as zeros, for a signature there cannot
+/// be found, nor need it be erased.
+struct Readable<'a>(&'a File);
+impl Read for Readable<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let at = self.0.stream_position()?;
+        let lost = |e: &io::Error| !matches!(e.kind(), io::ErrorKind::Interrupted);
+        match self.0.read(buf) {
+            Err(e) if lost(&e) => {
+                // One sector at a time, so that the good ones are read.
+                let n = buf.len().min(512 - (at % 512) as usize);
+                self.0.seek(SeekFrom::Start(at))?;
+                if self.0.read_exact(&mut buf[..n]).is_err() {
+                    buf[..n].fill(0);
+                    self.0.seek(SeekFrom::Start(at + n as u64))?;
+                }
+                Ok(n)
+            }
+            result => result,
+        }
     }
-    Ok(())
+}
+impl Seek for Readable<'_> {
+    fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
+        self.0.seek(to)
+    }
+}
+
+/// Read every page of the area, and find those that cannot be read. There is
+/// no answer for more than `most`, which is what the header holds.
+fn check(file: &mut File, offset: u64, pages: u64, page_size: u64, most: usize) -> Option<Vec<u32>> {
+    let mut page = vec![0; page_size as usize];
+    let mut bad = Vec::new();
+    for n in 0..pages {
+        let at = file.seek(SeekFrom::Start(offset + n * page_size));
+        if at.and_then(|_| file.read_exact(&mut page)).is_err() {
+            if bad.len() == most {
+                return None;
+            }
+            // The number of the last page is one of 32 bits.
+            bad.push(n as u32);
+        }
+    }
+    Some(bad)
 }
 
 /// Where each hole of a regular file starts, before `size`.
