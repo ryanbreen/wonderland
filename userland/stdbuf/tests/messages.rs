@@ -94,5 +94,10 @@ fn other_programs_run_after_a_warning() {
     }
     let ours = run(&[env!("CARGO_BIN_EXE_stdbuf"), "--version"]);
     assert!(ours.status.success() && ours.stderr.is_empty());
+    // Breenix's loader gives a program the C library that reads them.
+    std::fs::write(script, b"\x7fELF /lib/ld-breenix.so").unwrap();
+    let linked = run(&[script]);
+    let text = String::from_utf8(linked.stderr).unwrap();
+    assert!(!text.contains("does not read the settings"), "{text}");
     std::fs::remove_dir_all(root).unwrap();
 }

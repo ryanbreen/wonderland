@@ -47,8 +47,9 @@ fn mode(value: &OsStr) -> Result<String, &'static str> {
 }
 
 /// Whether the program is sure to ignore the settings. Wonderland's programs
-/// and Breenix's C library hold one of two names, and a script is judged by its
-/// interpreter. What cannot be read or started, such as a pipe, is left to exec.
+/// and Breenix's C library hold one of two names, a program that names Breenix's
+/// loader has that library loaded, and a script is judged by its interpreter.
+/// What cannot be read or started, such as a pipe, is left to exec.
 fn ignores(command: &OsStr) -> bool {
     let Some(path) = locate(command) else {
         return false;
@@ -65,7 +66,8 @@ fn ignores(command: &OsStr) -> bool {
         program = contents(Path::new(&interpreter));
     }
     let holds = |name: &[u8]| program.windows(name.len()).any(|part| part == name);
-    !program.is_empty() && !holds(b"(Wonderland)") && !holds(b"_STDBUF_")
+    let reads = [&b"(Wonderland)"[..], b"_STDBUF_", b"/lib/ld-breenix.so"];
+    !program.is_empty() && !reads.into_iter().any(holds)
 }
 
 /// The file that exec would run.
