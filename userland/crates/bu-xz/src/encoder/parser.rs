@@ -317,10 +317,14 @@ pub(super) struct Parser {
     pub(super) tokens: Vec<Token>,
 }
 impl Parser {
-    pub(super) fn new(o: Options) -> Result<Self> {
+    /// The input has no more than `most` bytes.
+    pub(super) fn new(o: Options, most: usize) -> Result<Self> {
+        let quick = Quick::new(o, most);
+        // The quick mode has tables of its own.
+        let most = if quick.is_some() { 0 } else { most };
         Ok(Self {
-            quick: Quick::new(o),
-            finder: Finder::new(o),
+            quick,
+            finder: Finder::new(o, most),
             model: Model::new(o.prop, true)?,
             state: State::default(),
             soon: 48,
@@ -330,13 +334,6 @@ impl Parser {
             states: vec![],
             tokens: vec![],
         })
-    }
-    // The input has no more than this.
-    pub(super) fn fit(&mut self, len: usize) {
-        self.finder.fit(len);
-        if let Some(quick) = &mut self.quick {
-            quick.fit(len);
-        }
     }
     // Shortest path over a bounded lookahead, retaining the cheapest
     // history per position. End the search early at a long match.
@@ -701,7 +698,7 @@ fn check_prices<const SPLIT: bool>(tree: bool) {
             data.push(if random(16) == 0 { 99 } else { data[k] });
         }
     }
-    let mut parser = Parser::new(Options::default()).unwrap();
+    let mut parser = Parser::new(Options::default(), usize::MAX).unwrap();
     parser.finder.tree = tree;
     parser.finder.split = SPLIT;
     let mut rc = Range::new();
@@ -744,7 +741,7 @@ fn table_prices_agree_with_individual_decisions() {
 #[test]
 fn a_pair_repeated_after_4_gib_is_not_a_match() {
     for tree in [false, true] {
-        let mut parser = Parser::new(Options::default()).unwrap();
+        let mut parser = Parser::new(Options::default(), usize::MAX).unwrap();
         parser.finder.tree = tree;
         for base in [0, 1 << 32] {
             assert_eq!(parser.search::<true>(b"AB", 0, base), 2);

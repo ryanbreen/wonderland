@@ -125,6 +125,14 @@ impl<R: Read> Source<R> {
             }),
         }
     }
+    // As many bytes as there can be, once the first ones are read.
+    fn most(&self) -> usize {
+        if self.base == 0 && self.dry {
+            self.data.len()
+        } else {
+            usize::MAX
+        }
+    }
     fn fill(&mut self) -> Result<bool> {
         if self.at < self.data.len() {
             return Ok(true);
@@ -169,17 +177,16 @@ fn legacy(input: impl Read, w: &mut impl Write, o: Options) -> Result<()> {
         w.write_all(&u64::MAX.to_le_bytes())?;
     }
     let mut source = Source::new(input, o);
-    let mut parser = Parser::new(o)?;
+    let mut more = source.fill()?;
+    let mut parser = Parser::new(o, source.most())?;
     let mut rc = Range::new();
-    while source.fill()? {
-        if source.base == 0 && source.at == 0 && source.dry {
-            parser.fit(source.data.len());
-        }
+    while more {
         source.at = parser.parse(&mut rc, &source.data, source.at, source.base)?;
         if rc.len() >= PACKET {
             w.write_all(&rc.bytes)?;
             rc.bytes.clear()
         }
+        more = source.fill()?;
     }
     symbol(
         &mut parser.model,
@@ -201,7 +208,7 @@ const PACKET: usize = (64 << 10) - 7 * finder::HORIZON;
 // Leave headroom for a complete parser step and range finalization.
 fn chunks(input: impl Read, w: &mut impl Write, o: Options) -> Result<(usize, usize, Vec<u8>)> {
     let mut src = Source::new(input, o);
-    let mut parser = Parser::new(o)?;
+    let mut parser = None;
     let mut props = true;
     let mut packed = 0;
     loop {
@@ -219,9 +226,10 @@ fn chunks(input: impl Read, w: &mut impl Write, o: Options) -> Result<(usize, us
         }
         let first = packed == 0;
         let start = src.at;
-        if first && src.dry {
-            parser.fit(src.data.len());
-        }
+        let parser = match &mut parser {
+            Some(parser) => parser,
+            none => none.insert(Parser::new(o, src.most())?),
+        };
         let mut rc = Range::new();
         let store = parser.finder.incompressible(&src.data, start, src.base);
         if store {
@@ -403,11 +411,11 @@ fn early_match_indexes_only_the_consumed_prefix() {
     let mut data: Vec<u8> = (0..70).collect();
     data.extend_from_within(..9);
     data.extend(100..=250);
-    let mut parser = Parser::new(Options::default()).unwrap();
+    let mut parser = Parser::new(Options::default(), usize::MAX).unwrap();
     parser.finder.tree = true;
     parser.finder.nice = 8;
     parser.soon = 256;
-    let mut expected = Finder::new(Options::default());
+    let mut expected = Finder::new(Options::default(), usize::MAX);
     expected.tree = true;
     expected.nice = 8;
     let mut start = 0;
@@ -431,7 +439,7 @@ fn early_match_indexes_only_the_consumed_prefix() {
 fn match_crossing_the_lookahead_is_kept() {
     let mut data: Vec<u8> = (0..250).collect();
     data.extend_from_within(..32);
-    let mut parser = Parser::new(Options::default()).unwrap();
+    let mut parser = Parser::new(Options::default(), usize::MAX).unwrap();
     parser.finder.tree = true;
     parser.soon = 256;
     let end = parser.parse(&mut Range::new(), &data, 0, 0).unwrap();
@@ -445,7 +453,7 @@ fn distant_match_can_resume_after_one_different_byte() {
     data[..12].copy_from_slice(b"abcdX1234567");
     data[8180..8183].copy_from_slice(b"abc");
     data.extend_from_slice(b"abcdY1234567");
-    let mut parser = Parser::new(Options::default()).unwrap();
+    let mut parser = Parser::new(Options::default(), usize::MAX).unwrap();
     parser.finder.tree = true;
     parser.state.reps[0] = 12;
     for i in 0..8192 {
@@ -469,7 +477,7 @@ fn distant_match_can_resume_after_one_different_byte() {
 #[test]
 fn short_prefixes_do_not_exhaust_the_long_match_budget() {
     let data = b"abcde\xff!abcdX!abcY!abcde\xff";
-    let mut finder = Finder::new(Options::default());
+    let mut finder = Finder::new(Options::default(), usize::MAX);
     finder.tree = true;
     finder.depth = 1;
     let at = data.len() - 6;
@@ -485,7 +493,7 @@ fn tree_orders_suffixes_at_word_and_tail_mismatches() {
     // when a later byte orders the opposite way from the first mismatch.
     for prefix in [3, 7, 8, 15, 16, 21] {
         let mut data = Vec::new();
-        let mut finder = Finder::new(Options::default());
+        let mut finder = Finder::new(Options::default(), usize::MAX);
         finder.tree = true;
         for b in [1u8, 3, 2, 2, 1, 3] {
             let at = data.len();
@@ -509,14 +517,15 @@ fn tree_keeps_neighbours_of_a_replaced_suffix() {
     // The newer "aaaa" replaces the older root at the nice length.
     // "aaab" must remain reachable through the root's right subtree.
     let data = b"aaabXaaaaYaaaaZaaab";
-    let mut finder = Finder::new(Options {
+    let options = Options {
         search: Search {
             finder: Some(FinderKind::Bt2),
             nice: 4,
             ..Search::default()
         },
         ..Options::default()
-    });
+    };
+    let mut finder = Finder::new(options, usize::MAX);
     for at in 0..=15 {
         finder.index::<true>(data, at, at);
     }

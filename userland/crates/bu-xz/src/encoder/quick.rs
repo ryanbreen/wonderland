@@ -72,7 +72,8 @@ fn common(data: &[u8], old: usize, at: usize, end: usize) -> usize {
 }
 
 impl Quick {
-    pub(super) fn new(o: Options) -> Option<Self> {
+    /// The input has no more than `most` bytes.
+    pub(super) fn new(o: Options, most: usize) -> Option<Self> {
         let (fast, nice, finder, depth) = o.settings();
         let mask = match finder {
             FinderKind::Hc3 => 0xff_ffff,
@@ -80,10 +81,12 @@ impl Quick {
             _ => return None,
         };
         let dict = o.dict();
+        let size = most.clamp(1 << 10, 1 << 31).next_power_of_two();
+        let heads = (dict / 2).next_power_of_two().clamp(1 << 15, 1 << 22);
         fast.then(|| Self {
-            heads: vec![0; (dict / 2).next_power_of_two().clamp(1 << 15, 1 << 22)],
-            short: vec![0; 1 << SHORT],
-            links: vec![0; dict.next_power_of_two()],
+            heads: vec![0; heads.min(size)],
+            short: vec![0; size.min(1 << SHORT)],
+            links: vec![0; dict.next_power_of_two().min(size)],
             dict,
             depth: if depth == 0 { 48 } else { depth },
             nice,
@@ -94,13 +97,6 @@ impl Quick {
         })
     }
 
-    /// The input has no more than this, and nothing is filed yet.
-    pub(super) fn fit(&mut self, len: usize) {
-        let size = len.next_power_of_two().max(1 << 10);
-        self.heads.truncate(size);
-        self.short.truncate(size);
-        self.links.truncate(size);
-    }
     #[inline(always)]
     fn see(&mut self, data: &[u8], at: usize) -> [u32; 2] {
         let v = half(data, at);

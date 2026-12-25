@@ -77,7 +77,10 @@ fn swap(entry: &mut u32, now: u32) -> u32 {
 }
 
 impl Finder {
-    pub(super) fn new(o: Options) -> Self {
+    /// No position will be further than `most` from the start. A short input
+    /// needs no large tables, whose memory takes longer to get than the input
+    /// to search.
+    pub(super) fn new(o: Options, most: usize) -> Self {
         // Search budgets are local tuning choices. xz(1) gives the preset
         // order, the dictionary sizes, and the range of useful nice lengths.
         let k = o.level as usize;
@@ -107,6 +110,7 @@ impl Finder {
         } else {
             o.search.nice
         };
+        let size = most.clamp(1 << 9, 1 << 30).next_power_of_two() * 2;
         use FinderKind::*;
         let automatic_tree = o.search.finder.is_none() && (k >= 4 || o.extreme);
         let (tree, width) = match o.search.finder.unwrap_or(Hc3) {
@@ -127,10 +131,16 @@ impl Finder {
             },
             horizon: if o.settings().0 { 32 } else { HORIZON },
             pairs: vec![0; 65536],
-            heads: vec![0; (o.dict() / 2).next_power_of_two().clamp(1 << 15, 1 << 23)],
+            heads: vec![
+                0;
+                (o.dict() / 2)
+                    .next_power_of_two()
+                    .clamp(1 << 15, 1 << 23)
+                    .min(size)
+            ],
             split: automatic_tree && o.search.dict == 0,
             prefixes: vec![],
-            shorts: 1 << 19,
+            shorts: size.min(1 << 19),
             links: vec![],
             dict: o.dict(),
             depth,
@@ -142,15 +152,6 @@ impl Finder {
             }; STAGE],
             staged: 0..0,
         }
-    }
-    // A short input needs no large tables, whose memory takes longer to get
-    // than the input to search. Nothing is in them yet.
-    pub(super) fn fit(&mut self, len: usize) {
-        let size = (2 * len).next_power_of_two().max(1 << 10);
-        if size < self.heads.len() {
-            self.heads.truncate(size);
-        }
-        self.shorts = self.shorts.min(size);
     }
     #[inline(always)]
     fn hash(&self, word: u32) -> usize {
@@ -484,7 +485,7 @@ fn candidates_survive_suffixes_cut_short_by_a_refill() {
         data.push((seed >> 29 == 0) as u8);
     }
     for split in [false, true] {
-        let mut finder = Finder::new(Options::default());
+        let mut finder = Finder::new(Options::default(), usize::MAX);
         finder.tree = true;
         finder.split = split;
         finder.nice = 24;
@@ -508,7 +509,7 @@ fn candidates_survive_suffixes_cut_short_by_a_refill() {
 fn a_tree_edge_4_gib_old_is_not_a_match() {
     let data = b"abcdefabcdeg";
     let base = 1 << 32;
-    let mut finder = Finder::new(Options::default());
+    let mut finder = Finder::new(Options::default(), usize::MAX);
     finder.tree = true;
     for at in 0..6 {
         finder.index::<true>(data, at, base + at);
