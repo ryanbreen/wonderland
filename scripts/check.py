@@ -24,7 +24,8 @@ The policy checks:
   names its reference in a form this script knows, each case in the suites' manifests
   has a source, and the counts in README.md and CLEAN-ROOM.md between their `goldens`
   markers are the counts the manifests and rows give now. `goldens --write` rewrites
-  the text between the markers.
+  the text between the markers;
+- manual pages: userland/man/install.py stages every page and the whatis index.
 
 The Python tests are tests/*_test.py and userland/batteries/*_test.py.
 """
@@ -33,6 +34,7 @@ import json
 import re
 import subprocess
 import sys
+import tempfile
 import textwrap
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -330,10 +332,19 @@ def write_goldens():
     return not problems
 
 
+def check_manual_pages(problems):
+    with tempfile.TemporaryDirectory() as folder:
+        run = subprocess.run([sys.executable, ROOT / "userland/man/install.py", folder],
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    if run.returncode:
+        last = (run.stdout.strip().splitlines() or ["no message"])[-1]
+        problems.append(f"userland/man/install.py: {last}")
+
+
 def policy():
     problems = []
     for check in (check_licenses, check_crates, check_libbreenix, check_unsafe,
-                  check_private_paths, check_goldens):
+                  check_private_paths, check_goldens, check_manual_pages):
         before = len(problems)
         check(problems)
         print(f"check: {check.__name__.removeprefix('check_')}: "

@@ -1,6 +1,7 @@
 //! The motions of POSIX.1-2024 vi, and those that Vim adds (its reference manual,
 //! motion.txt). Where the two differ, Vim's are followed; tests/keys.py records them.
 //! Rows use ex addresses. Columns are byte offsets at scalar or malformed-byte boundaries.
+use crate::display::PLAIN;
 use crate::edit::{Result, Visual, NOT_HERE};
 use bu_bytes::{ByteSlice, Unit};
 use bu_lines::{classes::class, Pattern};
@@ -83,11 +84,31 @@ impl Offset {
 /// A motion's keys. The first is 0 for a motion of one key.
 pub type Keys = (u8, u8);
 
+/// Whether a character combines with the one before it, and so is a part of it.
+pub(crate) fn combines(unit: Unit) -> bool {
+    unit.width() > 1 && PLAIN.cells(unit, 0) == 0
+}
+
+/// Where the next character starts, with those that combine as a part of their base.
 pub fn next(line: &[u8], i: usize) -> usize {
-    i + line[i..].units().next().map_or(0, Unit::width)
+    let mut end = i + line[i..].units().next().map_or(0, Unit::width);
+    while line.get(end).is_some_and(|b| !b.is_ascii()) {
+        match line[end..].units().next() {
+            Some(unit) if combines(unit) => end += unit.width(),
+            _ => break,
+        }
+    }
+    end
 }
 pub fn prev(line: &[u8], i: usize) -> usize {
-    i - line[..i].units().next_back().map_or(0, Unit::width)
+    let mut start = i;
+    while let Some(unit) = line[..start].units().next_back() {
+        start -= unit.width();
+        if !combines(unit) {
+            break;
+        }
+    }
+    start
 }
 pub fn first(line: &[u8]) -> usize {
     line.iter()
@@ -533,187 +554,6 @@ impl Visual {
         Ok((p, Exclusive))
     }
 
-    /// How many lines scrolloff keeps in view above and below the cursor.
-    fn around(&self) -> usize {
-        let most = self.height.saturating_sub(1) / 2;
-        self.editor.num("scrolloff").min(most)
-    }
-
-    /// The nearest line that the cursor can be on where the screen is now. The first line
-    /// and the last one need no others around them.
-    fn within(&self, row: usize) -> usize {
-        let (around, bottom) = (self.around(), self.bottom());
-        let low = if self.top == 1 { 1 } else { self.top + around };
-        let high = match bottom == self.end() {
-            true => bottom,
-            false => bottom.saturating_sub(around),
-        };
-        row.min(high).max(low).min(bottom)
-    }
-
-    fn bottom(&self) -> usize {
-        (self.top + self.height.saturating_sub(1)).min(self.end())
-    }
-
-    /// Scroll as little as brings a line into view, or put it in the middle if it is far
-    /// away. Measured: how far that is, and where the middle is.
-    pub(crate) fn follow(&mut self, here: Pos) {
-        let height = self.height.max(1);
-        let end = self.end();
-        let around = self.around();
-        let above = here.row.saturating_sub(around).max(1);
-        let below = (here.row + around).min(end);
-        let bottom = self.top + height - 1;
-        // The last line can be alone on the screen.
-        let alone = self.top == end && here.row == end;
-        if above < self.top && !alone {
-            self.top = if self.top - above > (height / 2).saturating_sub(2).max(1) {
-                here.row.saturating_sub((height - 1) / 2).max(1)
-            } else {
-                above
-            };
-        } else if below > bottom {
-            let lines = below - bottom;
-            self.top = if lines > height.div_ceil(2) {
-                let middle = if lines <= height + 1 {
-                    height
-                } else {
-                    height - 1
-                } / 2;
-                let last = (end + 1).saturating_sub(height).max(1);
-                here.row.saturating_sub(middle).clamp(1, last)
-            } else {
-                self.top + lines
-            };
-        }
-    }
-
-    /// The commands after z. The count before z is a line, and the dispatcher takes the
-    /// size of the window that can follow it.
-    pub fn reposition(&mut self, key: u8, count: usize) -> Result<()> {
-        self.follow(self.pos);
-        let span = self.height.saturating_sub(1);
-        let mut row = match count {
-            0 => self.pos.row,
-            _ => count.min(self.end()),
-        };
-        let top = match key {
-            10 | 13 | b't' => row,
-            b'.' | b'z' => row.saturating_sub(span / 2),
-            b'-' | b'b' => row.saturating_sub(span),
-            b'+' => {
-                if count == 0 {
-                    row = (self.top + span + 1).min(self.end());
-                }
-                row
-            }
-            b'^' => {
-                // The line above the window, or above the one that ends with the count's line.
-                row = match count {
-                    0 => self.top.saturating_sub(1),
-                    _ => row.saturating_sub(span),
-                }
-                .max(1);
-                row.saturating_sub(span)
-            }
-            _ => return Err("Invalid z command"),
-        };
-        self.top = top.max(1);
-        let line = self.line(row);
-        let col = match key {
-            // These keep the column.
-            b't' | b'z' | b'b' if row == self.pos.row => self.pos.col,
-            b't' | b'z' | b'b' => {
-                let columns = self.columns();
-                let goal = columns.column(self.line(self.pos.row), self.pos.col);
-                columns.at_column(line, goal)
-            }
-            _ => first(line),
-        };
-        self.pos = Pos::new(row, col);
-        self.goal = None;
-        Ok(())
-    }
-
-    // ASCII Ctrl-B/F (pages), D/U (scroll count), E/Y (lines).
-    fn scroll_screen(&mut self, key: u8, count: usize) -> Result<Pos> {
-        self.say("");
-        self.follow(self.pos);
-        let height = self.height.max(1);
-        let end = self.end();
-        let n = count.max(1);
-        let mut row = self.pos.row;
-        match key {
-            5 | 25 => {
-                let top = match key {
-                    5 => self.top.saturating_add(n).min(end),
-                    _ => self.top.saturating_sub(n).max(1),
-                };
-                if top == self.top {
-                    return Err("No more lines");
-                }
-                let columns = self.columns();
-                let goal = self
-                    .goal
-                    .unwrap_or_else(|| columns.column(self.line(row), self.pos.col));
-                self.goal = Some(goal);
-                self.top = top;
-                let there = self.within(row);
-                if there == row {
-                    return Ok(self.pos);
-                }
-                return Ok(Pos::new(there, columns.at_column(self.line(there), goal)));
-            }
-            4 | 21 => {
-                if row == if key == 4 { end } else { 1 } {
-                    return Err("No more lines");
-                }
-                if count != 0 {
-                    // The next Ctrl-D and Ctrl-U go as far.
-                    self.editor.command(
-                        format!("set scroll={}", count.min(height)).as_bytes(),
-                        &mut std::io::empty(),
-                        &mut std::io::sink(),
-                    )?;
-                }
-                let distance = match self.editor.num("scroll") {
-                    0 => (height / 2).max(1),
-                    set => set.min(height),
-                };
-                if key == 4 {
-                    row = (row + distance).min(end);
-                    let last = (end + 1).saturating_sub(height).max(self.top);
-                    self.top = (self.top + distance).min(last);
-                } else {
-                    row = row.saturating_sub(distance).max(1);
-                    self.top = self.top.saturating_sub(distance).max(1);
-                }
-                row = self.within(row);
-            }
-            _ => {
-                // Two lines of the last page stay in view.
-                let page = height.saturating_sub(2).max(1);
-                if self.top == if key == 6 { end } else { 1 } {
-                    return Err("No more lines");
-                }
-                if key == 6 {
-                    // From the last full page it goes to the last line.
-                    let last = self.top + height > end;
-                    let top = self.top.saturating_add(page.saturating_mul(n));
-                    self.top = if last { end } else { top.min(end) };
-                    row = self.top;
-                } else {
-                    // Measured: from past the last full page, the empty rows count too.
-                    let page = page + (self.top + 2).saturating_sub(end);
-                    self.top = self.top.saturating_sub(page.saturating_mul(n)).max(1);
-                    row = self.bottom();
-                }
-                row = self.within(row);
-            }
-        }
-        Ok(Pos::new(row, first(self.line(row))))
-    }
-
     /// Where a motion goes, and what an operator takes on the way.
     pub fn motion(&mut self, keys: Keys, count: usize, op: Option<u8>) -> Result<(Pos, Shape)> {
         if matches!(keys, (0, b'H' | b'M' | b'L')) {
@@ -724,10 +564,24 @@ impl Visual {
         let line = self.line(p.row);
         let mut shape = Exclusive;
         match keys {
-            (0 | b'g', b'0') => p.col = 0,
-            (0 | b'g', b'^') => p.col = first(line),
-            (0, b'|') => p.col = self.columns().at_column(line, n - 1),
-            (b'g', b'm') => p.col = self.columns().at_column(line, self.width() / 2),
+            (0, b'0') => p.col = 0,
+            (b'g', b'0' | b'^' | b'm') => p = self.move_in_rows(keys.1, 1, false)?,
+            (b'g', b'$') if n == 1 => {
+                p = self.move_in_rows(b'$', 1, false)?;
+                shape = Inclusive;
+            }
+            (b'g', b'j' | b'k') if self.editor.flag("wrap") => {
+                p = self.move_in_rows(keys.1, n, op.is_some())?;
+            }
+            (0, b'^') => p.col = first(line),
+            (0, b'|') => p.col = self.rows().at_column(line, n - 1),
+            (b'g', b'M') => {
+                // The middle of the line, or a percentage of it.
+                let part = if count == 0 { 50 } else { count.min(100) };
+                let rows = self.rows();
+                let width = rows.place(line, line.len()).start;
+                p.col = rows.at_column(line, width.saturating_mul(part) / 100);
+            }
             (0, b'%') if count > 0 => {
                 if count > 100 {
                     return Err("No such percentage");
@@ -865,11 +719,11 @@ impl Visual {
                 } else {
                     p.row.saturating_add(n).min(self.end())
                 };
-                let columns = self.columns();
-                let goal = self.goal.unwrap_or_else(|| columns.column(line, p.col));
+                let rows = self.rows();
+                let goal = self.goal.unwrap_or_else(|| rows.column(line, p.col));
                 let line = self.line(p.row);
-                p.col = columns.at_column(line, goal);
-                if self.anchor.is_some() && columns.width(line) <= goal {
+                p.col = rows.at_column(line, goal);
+                if self.anchor.is_some() && rows.place(line, line.len()).start <= goal {
                     // A selection takes the end of a shorter line too.
                     p.col = line.len();
                 }
@@ -905,7 +759,7 @@ impl Visual {
                         let row = self.bottom().saturating_sub(n - 1).max(self.top);
                         op.map_or_else(|| self.within(row), |_| row)
                     }
-                    b'M' => self.top + self.bottom().saturating_sub(self.top) / 2,
+                    b'M' => self.middle(),
                     _ => p.row.saturating_add(n),
                 }
                 .clamp(1, self.end());
@@ -932,16 +786,6 @@ impl Visual {
                     self.pos = from;
                 }
                 p = self.search_from(from, &pattern, self.backward, n)?.0;
-            }
-            (0, 15 | 9) => {
-                (p, shape) = (
-                    self.jump(if keys.1 == 15 {
-                        n as isize
-                    } else {
-                        -(n as isize)
-                    })?,
-                    Exclusive,
-                )
             }
             (b'g', b';' | b',') => {
                 let back = keys.1 == b';';
@@ -1102,6 +946,7 @@ impl Visual {
             echo.extend_from_slice(&self.offset_text);
         }
         self.say(echo);
+        self.typed = true;
         let offset = self.offset;
         let ends = matches!(offset, Offset::End(_));
         // The search starts where the cursor would be without the offset, which can be
@@ -1317,7 +1162,7 @@ mod tests {
     #[test]
     fn scrolling_keeps_the_cursor_on_the_screen() {
         let mut v = visual(&[b"a", b" b", b"c", b"d", b"e", b"f"]);
-        v.frame(5, 40, None);
+        v.frame(5, 40);
         v.pos = go(&mut v, 5, 1);
         assert_eq!((v.top, v.pos), (2, Pos::new(2, 0)));
         assert_eq!(go(&mut v, b'M', 0), Pos::new(3, 0));
@@ -1335,6 +1180,6 @@ mod tests {
             .command(b"set list", &mut &b""[..], &mut Vec::new())
             .unwrap();
         // Vim shows <ff> for the byte.
-        assert_eq!(v.frame(3, 40, None).0[0], b"a^I<ff>$");
+        assert_eq!(v.frame(3, 40).0[0], b"a^I<ff>$");
     }
 }
