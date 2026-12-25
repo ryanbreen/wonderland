@@ -1,24 +1,26 @@
 //! Logins at a server or at an HTTP proxy: which way to log in comes first,
 //! and the ways that take several requests over one connection.
-use super::{message, options::Options, split, trace, Error, Result, BAD};
+use super::{message, options::Options, split, ticket::Entry, trace, Error, Result, BAD};
 use bu_http::{
     auth::{self, Auth, Gate, Login},
     url::Url,
     Response,
 };
 use bu_ntlm::{Challenge, Wrong};
-use std::time::SystemTime;
+use std::time::{Instant, SystemTime};
 
 /// A way to log in, the best one first. Of those that the options allow and
 /// that the server offers, the best one counts.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum Way {
+    Negotiate,
     Bearer,
     Digest,
     Ntlm,
     Basic,
 }
-const WAYS: [(Way, &str, &str); 3] = [
+const WAYS: [(Way, &str, &str); 4] = [
+    (Way::Negotiate, "negotiate", "proxy-negotiate"),
     (Way::Digest, "digest", "proxy-digest"),
     (Way::Ntlm, "ntlm", "proxy-ntlm"),
     (Way::Basic, "basic", "proxy-basic"),
@@ -40,7 +42,8 @@ impl Ways {
         });
         let mut own: Vec<_> = own.map(|(way, ..)| *way).collect();
         if opts.has("oauth2-bearer") {
-            own.insert(0, Way::Bearer);
+            let at = usize::from(own.first() == Some(&Way::Negotiate));
+            own.insert(at, Way::Bearer);
         }
         Self::or_basic(own)
     }
@@ -49,7 +52,8 @@ impl Ways {
         if opts.has("proxy-anyauth") {
             return Self(WAYS.iter().map(|(way, ..)| *way).collect());
         }
-        let own = [Way::Ntlm, Way::Digest].into_iter().find(|way| {
+        let all = [Way::Negotiate, Way::Ntlm, Way::Digest];
+        let own = all.into_iter().find(|way| {
             let known = WAYS.iter().find(|(own, ..)| own == way);
             known.is_some_and(|(.., name)| opts.has(name))
         });
@@ -110,8 +114,12 @@ enum Step {
     Known,
 }
 #[derive(Default)]
-pub(crate) struct Handshake(Step);
+pub(crate) struct Handshake(Step, Vec<u8>);
 impl Handshake {
+    /// One on a connection that has this binding, which is empty without TLS.
+    pub(crate) fn over(binding: Vec<u8>) -> Self {
+        Self(Step::Fresh, binding)
+    }
     /// The message for the next request, or None once the connection knows
     /// the user.
     fn message(&mut self, login: &Login) -> Result<Option<Vec<u8>>> {
@@ -191,6 +199,12 @@ pub(crate) struct Door {
     plain: Plain,
     /// Whether NTLM is the way.
     ntlm: bool,
+    /// Whether Negotiate is the way. Each request has its own token.
+    negotiates: bool,
+    /// The sign-in for it, if the server may know the user.
+    entry: Option<Entry>,
+    /// The name of the proxy.
+    host: Vec<u8>,
     /// The answers with Digest so far.
     answers: usize,
     /// Whether the server refused a login already.
@@ -222,18 +236,36 @@ impl Door {
             auth.send_basic();
         }
         let token = opts.get("oauth2-bearer").filter(|_| trusted);
+        let entry = ways.has(Way::Negotiate) && trusted;
         Self {
             token: token.map(|token| [b"Bearer ", token].concat()),
+            entry: entry.then(|| Entry::new(opts, "service-name", "HTTP")),
             ..Self::new(ways, login, Plain::Server(Box::new(auth)))
         }
     }
-    pub(crate) fn proxy(opts: &Options, login: Login) -> Self {
+    pub(crate) fn proxy(opts: &Options, login: Login, host: &[u8]) -> Self {
         let gate = Gate::new(login.clone());
-        Self::new(Ways::proxy(opts), Some(login), Plain::Proxy(gate))
+        let ways = Ways::proxy(opts);
+        let entry = ways.has(Way::Negotiate);
+        Self {
+            entry: entry.then(|| Entry::new(opts, "proxy-service-name", "HTTP")),
+            host: host.to_vec(),
+            ..Self::new(ways, Some(login), Plain::Proxy(gate))
+        }
+    }
+    /// Look for tickets until this time at most.
+    pub(crate) fn until(mut self, until: Option<Instant>) -> Self {
+        if let Some(entry) = &mut self.entry {
+            entry.until = until;
+        }
+        self
     }
     fn new(ways: Ways, login: Option<Login>, plain: Plain) -> Self {
         Self {
             ntlm: ways.only() == Some(Way::Ntlm) && login.is_some(),
+            negotiates: ways.only() == Some(Way::Negotiate),
+            entry: None,
+            host: Vec::new(),
             token: None,
             bears: ways.only() == Some(Way::Bearer),
             ways,
@@ -270,14 +302,23 @@ impl Door {
     /// Whose connection a request to this URL can use, if the connection knows
     /// anyone.
     pub(crate) fn owner(&self, url: &Url) -> Option<Owner> {
-        let login = self.login.as_ref();
-        let login = login.filter(|_| self.ways.has(Way::Ntlm) && self.covers(url))?;
-        Some((login.user.clone(), login.password.clone()))
+        let covers = self.covers(url);
+        if let Some(login) = self.login.as_ref().filter(|_| covers) {
+            let whole = self.ways.has(Way::Ntlm) || self.entry.is_some();
+            return whole.then(|| (login.user.clone(), login.password.clone()));
+        }
+        // A ticket needs no name.
+        self.signs(url).then(Owner::default)
     }
     /// Whether the login is one of a whole connection, which only HTTP/1.1
     /// has.
     pub(crate) fn binds(&self, url: &Url) -> bool {
         self.ntlm && !self.open && self.covers(url)
+    }
+    /// Whether requests to this URL carry a token of Kerberos. A server can take that for a
+    /// login of the whole connection.
+    pub(crate) fn signs(&self, url: &Url) -> bool {
+        self.negotiates && self.entry.is_some() && self.covers(url)
     }
     /// Whether the next request only opens a handshake, or asks for the
     /// challenge of Digest where that is the only way. Its body would go out
@@ -297,6 +338,26 @@ impl Door {
         if self.bears {
             return Ok(Pass {
                 field: self.token.clone(),
+                ..Pass::default()
+            });
+        }
+        if self.signs(url) {
+            let (whose, host) = match self.plain {
+                Plain::Server(_) => ("Server", &url.host),
+                Plain::Proxy(_) => ("Proxy", &self.host),
+            };
+            let entry = self.entry.as_mut();
+            let token = entry.map(|entry| entry.token(host, &shake.1)).transpose()?;
+            let user = self.login.as_ref().map(|login| &login.user[..]);
+            let user = String::from_utf8_lossy(user.unwrap_or_default());
+            trace::info(&format!("{whose} auth using Negotiate with user '{user}'"));
+            let text = token.flatten().map(|token| {
+                let token = auth::base64(&bu_krb5::spnego::offer(&token));
+                [b"Negotiate ", &token[..]].concat()
+            });
+            return Ok(Pass {
+                field: text,
+                firm: true,
                 ..Pass::default()
             });
         }
@@ -350,6 +411,21 @@ impl Door {
             Plain::Proxy(_) => b"Proxy-Authenticate",
         };
         let offered = |way: &[u8]| auth::offered(reply, field, way);
+        if let Some(entry) = &mut self.entry {
+            let token = offered(b"Negotiate");
+            if self.negotiates {
+                // A token is all that there is to say.
+                entry.check(&token.unwrap_or_default());
+                entry.tell();
+                return false;
+            }
+            let fresh = !self.bears && !self.ntlm && !self.asked && self.answers == 0;
+            let known = self.login.is_some() || self.token.is_some();
+            if token.is_some() && fresh && known {
+                self.negotiates = true;
+                return true;
+            }
+        }
         if self.token.is_some() && offered(b"Bearer").is_some() {
             if self.bears {
                 trace::info("Bearer authentication problem, ignoring.");
@@ -407,6 +483,25 @@ impl Door {
     }
 }
 
+impl Door {
+    /// Check a reply that refuses nothing. The original goes on even if the server did not
+    /// prove who it is.
+    pub(crate) fn proven(&mut self, url: &Url, reply: &Response) -> Result<()> {
+        if !self.signs(url) {
+            return Ok(());
+        }
+        let field: &[u8] = match self.plain {
+            Plain::Server(_) => b"WWW-Authenticate",
+            Plain::Proxy(_) => b"Proxy-Authenticate",
+        };
+        let token = auth::offered(reply, field, b"Negotiate").unwrap_or_default();
+        match self.entry.as_mut().is_none_or(|entry| entry.check(&token)) {
+            true => Ok(()),
+            false => Err((94, "the server did not prove who it is with Negotiate")),
+        }
+    }
+}
+
 /// The error of a proxy that no login opens.
 pub(crate) fn shut(status: u16) -> Error {
     message(56, format!("CONNECT tunnel failed, response {status}"))
@@ -435,16 +530,23 @@ fn ways() {
         ("--ntlm --basic", &[Ntlm, Basic], &[Basic]),
         ("--ntlm --digest", &[Digest, Ntlm], &[Basic]),
         ("--ntlm --no-ntlm", &[Basic], &[Basic]),
-        ("--anyauth", &[Digest, Ntlm, Basic], &[Basic]),
+        ("--anyauth", &[Negotiate, Digest, Ntlm, Basic], &[Basic]),
         ("--oauth2-bearer x", &[Bearer], &[Basic]),
         ("--oauth2-bearer x --basic", &[Bearer, Basic], &[Basic]),
-        ("--anyauth --no-ntlm", &[Digest, Basic], &[Basic]),
+        ("--anyauth --no-ntlm", &[Negotiate, Digest, Basic], &[Basic]),
+        ("--negotiate", &[Negotiate], &[Basic]),
+        (
+            "--negotiate --oauth2-bearer x --digest",
+            &[Negotiate, Bearer, Digest],
+            &[Basic],
+        ),
+        ("--proxy-ntlm --proxy-negotiate", &[Basic], &[Negotiate]),
         ("--proxy-ntlm --proxy-digest", &[Basic], &[Ntlm]),
         ("--proxy-digest --proxy-basic", &[Basic], &[Digest]),
         (
             "--proxy-ntlm --proxy-anyauth",
             &[Basic],
-            &[Digest, Ntlm, Basic],
+            &[Negotiate, Digest, Ntlm, Basic],
         ),
     ] {
         assert_eq!(ways(args), (server.to_vec(), proxy.to_vec()), "{args}");

@@ -1,0 +1,90 @@
+//! Logins with a Kerberos ticket that the user already has: one sign-in at a server or at
+//! a proxy. All the transfers of a run share the tickets.
+use super::{
+    message,
+    options::Options,
+    trace,
+    transfer::{held, TIME},
+    Result,
+};
+use bu_krb5::{gss::Context, Ask, Client, Error, Give};
+use std::{sync::Mutex, time::Instant};
+
+/// The tickets, once a transfer needed them.
+static TICKETS: Mutex<Option<Client>> = Mutex::new(None);
+
+/// Whom a sign-in is for, and how far it is.
+pub(crate) struct Entry {
+    /// The first part of the server's name in its realm.
+    service: String,
+    give: Give,
+    pub(crate) until: Option<Instant>,
+    context: Option<Context>,
+    /// Why there was no token.
+    trouble: Option<String>,
+}
+impl Entry {
+    /// `name` is the option with the name of the service.
+    pub(crate) fn new(opts: &Options, name: &str, usual: &str) -> Self {
+        let service = opts.get(name).map(String::from_utf8_lossy);
+        Self {
+            service: service.map_or(usual.into(), Into::into),
+            give: match opts.get("delegation") {
+                Some(b"always") => Give::Always,
+                Some(b"policy") => Give::Policy,
+                _ => Give::Never,
+            },
+            until: None,
+            context: None,
+            trouble: None,
+        }
+    }
+    /// The first token for a host, or None if the user has no ticket for it. A cache that
+    /// is not supported ends the transfer, as the user would look for the reason elsewhere.
+    pub(crate) fn token(&mut self, host: &[u8], binding: &[u8]) -> Result<Option<Vec<u8>>> {
+        let ask = Ask {
+            service: &self.service,
+            host: &String::from_utf8_lossy(host),
+            give: self.give,
+            binding,
+            until: self.until,
+        };
+        let mut tickets = held(&TICKETS);
+        let begun = match &mut *tickets {
+            Some(client) => client.begin(&ask),
+            None => Client::new().and_then(|client| tickets.insert(client).begin(&ask)),
+        };
+        drop(tickets);
+        (self.context, self.trouble) = (None, None);
+        match begun {
+            Ok((context, token)) => {
+                self.context = Some(context);
+                Ok(Some(token))
+            }
+            Err(Error::Refused(text)) => Err(message(94, text)),
+            Err(_) if self.until.is_some_and(|until| until <= Instant::now()) => Err(TIME),
+            Err(error) => {
+                self.trouble = Some(error.to_string());
+                self.tell();
+                Ok(None)
+            }
+        }
+    }
+    /// Say why there is no token, or what is wrong with that of the server.
+    pub(crate) fn tell(&self) {
+        if let Some(text) = &self.trouble {
+            trace::info(&format!("gss_init_sec_context() failed: {text}. "));
+        }
+    }
+    /// Take the answer of the server, if there is one. The reason of an error stays for
+    /// `tell`.
+    pub(crate) fn check(&mut self, answer: &[u8]) -> bool {
+        let Some(context) = self.context.as_mut().filter(|_| !answer.is_empty()) else {
+            return true;
+        };
+        let answer = bu_http::auth::unbase64(answer);
+        let done = bu_krb5::spnego::finish(context, &answer.unwrap_or_default());
+        self.trouble = done.err().map(|error| error.to_string());
+        self.trouble.is_none()
+    }
+}

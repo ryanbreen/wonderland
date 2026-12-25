@@ -1048,7 +1048,8 @@ impl Try<'_, '_> {
         // The login for the server of this request.
         let mut known = login.clone();
         let asked = |known: &Option<Login>| known.clone().filter(|_| !signs);
-        let mut door = Door::server(opts, &origin, asked(&known), trusted);
+        let end = self.deadline;
+        let mut door = Door::server(opts, &origin, asked(&known), trusted).until(end);
         // The login of a proxy that has to ask.
         let mut gate: Option<Door> = None;
         let mut speech = match web {
@@ -1134,7 +1135,7 @@ impl Try<'_, '_> {
                 let ntlm = Ways::proxy(opts).has(Way::Ntlm);
                 self.pool.take(&place, whose.as_ref(), ntlm)
             };
-            gate = gate.or_else(|| place.path.reader()?.door(opts));
+            gate = gate.or_else(|| Some(place.path.reader()?.door(opts)?.until(end)));
             let binds = door.binds(&url) || gate.as_ref().is_some_and(|gate| gate.binds(&url));
             // Others can have such a connection for the same place.
             let (kept, maker) = match kept {
@@ -1247,7 +1248,7 @@ impl Try<'_, '_> {
                 None if signs => Pass::default(),
                 None => door.pass(&mut line.login, &url, what)?,
             };
-            if door.binds(&url) {
+            if door.binds(&url) || door.signs(&url) {
                 line.owner = door.owner(&url);
             }
             let ask = Ask {
@@ -1363,16 +1364,26 @@ impl Try<'_, '_> {
             }
             let next = next.filter(|_| follows);
             let mut again = false;
+            let mut proven = Ok(());
             match status {
                 401 if !signs => again = door.refused(&mut line.login, &url, &reply, reply.lasts()),
-                _ => line.login.passed(),
+                _ => {
+                    line.login.passed();
+                    proven = proven.and(door.proven(&url, &reply));
+                }
             }
             match (status, &mut *gate) {
                 (407, Some(gate)) => {
                     again = gate.refused(&mut line.entry, &url, &reply, reply.lasts())
                 }
-                _ => line.entry.passed(),
+                (_, gate) => {
+                    line.entry.passed();
+                    if let Some(gate) = gate {
+                        proven = proven.and(gate.proven(&url, &reply));
+                    }
+                }
             }
+            proven?;
             let refused = status == 417 && asks && request::expects(&req);
             // No one asks for the login, so the body is still to be sent.
             // Behind a proxy, the reference forgets it, so an empty one goes
@@ -1491,7 +1502,7 @@ impl Try<'_, '_> {
                     } else {
                         login::beyond(opts, &next)?
                     };
-                    door = Door::server(opts, &next, asked(&known), trusted);
+                    door = Door::server(opts, &next, asked(&known), trusted).until(end);
                 }
                 if auto {
                     referer = Some(from(moves));
@@ -1508,8 +1519,6 @@ impl Try<'_, '_> {
                     gate.turn();
                 }
                 self.over(line, reply, body, false)?;
-                // As in the reference, what went out is that of the last request.
-                self.info.uploaded = 0;
                 continue;
             }
 

@@ -1,0 +1,7 @@
+connection 1, request 1
+GET http://www.example.test/negotiate HTTP/1.1
+Host: www.example.test
+proxy-authorization: Negotiate alice@EXAMPLE.TEST for HTTP/proxy.example.test@EXAMPLE.TEST
+Accept: */*
+Proxy-Connection: Keep-Alive
+

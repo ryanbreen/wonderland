@@ -35,7 +35,8 @@ pub(crate) fn rtsp(this: &mut Try, url: &Url) -> Result<()> {
     };
     let signs = opts.has("aws-sigv4");
     let signer = known.as_ref().filter(|_| signs);
-    let mut door = Door::server(opts, &all, known.clone().filter(|_| !signs), !this.away);
+    let login = known.clone().filter(|_| !signs);
+    let mut door = Door::server(opts, &all, login, !this.away).until(this.deadline);
     // How far NTLM is, if the user asks for it.
     let mut shake = Handshake::default();
     loop {

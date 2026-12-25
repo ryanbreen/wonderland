@@ -37,8 +37,11 @@ impl Proxy {
     }
     /// The login that waits.
     pub(crate) fn door(&self, opts: &Options) -> Option<Door> {
-        let login = self.login.as_deref().filter(|_| self.waits)?;
-        Some(Door::proxy(opts, door::read(login)))
+        // A ticket needs no name.
+        let ticket = Ways::proxy(opts).only() == Some(door::Way::Negotiate);
+        let login = self.login.as_deref().or(ticket.then_some(b""));
+        let login = login.filter(|_| self.waits)?;
+        Some(Door::proxy(opts, door::read(login), &self.host))
     }
 }
 

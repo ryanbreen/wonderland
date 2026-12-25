@@ -7021,6 +7021,175 @@
       "fixture": "options"
     },
     {
+      "id": "web-kerberos",
+      "argv": [
+        "-K",
+        "config",
+        "--negotiate",
+        "-u",
+        ":",
+        "http://www.example.test:29433/negotiate",
+        "-d",
+        "a=b",
+        "http://www.example.test:29433/negotiate/2"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "KRB5_CONFIG": "krb5.conf",
+        "KRB5CCNAME": "FILE:tickets"
+      },
+      "fixture": "kerberos"
+    },
+    {
+      "id": "web-kerberos-any",
+      "argv": [
+        "-K",
+        "config",
+        "--anyauth",
+        "-u",
+        "u:p",
+        "-d",
+        "a=b",
+        "http://www.example.test:29433/negotiate-any",
+        "-w",
+        "%{num_connects} %{http_code} %{size_upload}\\n"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "KRB5_CONFIG": "krb5.conf",
+        "KRB5CCNAME": "FILE:tickets"
+      },
+      "fixture": "kerberos"
+    },
+    {
+      "id": "web-kerberos-give",
+      "argv": [
+        "-K",
+        "config",
+        "--negotiate",
+        "--service-name",
+        "other",
+        "--delegation",
+        "policy",
+        "http://www.example.test:29433/negotiate"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "KRB5_CONFIG": "krb5.conf",
+        "KRB5CCNAME": "FILE:tickets"
+      },
+      "fixture": "kerberos"
+    },
+    {
+      "id": "web-kerberos-tls",
+      "argv": [
+        "-K",
+        "config",
+        "--negotiate",
+        "-k",
+        "https://localhost:29433/negotiate"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "KRB5_CONFIG": "krb5.conf",
+        "KRB5CCNAME": "FILE:tickets"
+      },
+      "fixture": "kerberos"
+    },
+    {
+      "id": "web-kerberos-proxy",
+      "argv": [
+        "-K",
+        "config",
+        "--proxy-negotiate",
+        "-x",
+        "http://proxy.example.test:29433",
+        "http://www.example.test/negotiate"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "KRB5_CONFIG": "krb5.conf",
+        "KRB5CCNAME": "FILE:tickets"
+      },
+      "fixture": "kerberos"
+    },
+    {
+      "id": "web-kerberos-tunnel",
+      "argv": [
+        "-K",
+        "config",
+        "--proxy-negotiate",
+        "-p",
+        "-x",
+        "http://proxy.example.test:29433",
+        "http://negotiate.test/x"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "KRB5_CONFIG": "krb5.conf",
+        "KRB5CCNAME": "FILE:tickets"
+      },
+      "fixture": "kerberos"
+    },
+    {
+      "id": "web-kerberos-without",
+      "argv": [
+        "-K",
+        "config",
+        "--anyauth",
+        "-u",
+        "u:p",
+        "http://www.example.test:29433/negotiate-any",
+        "-w",
+        "%{num_connects} %{http_code}\\n"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "KRB5_CONFIG": "krb5.conf",
+        "KRB5CCNAME": "FILE:none"
+      },
+      "fixture": "kerberos"
+    },
+    {
+      "id": "web-kerberos-false",
+      "argv": [
+        "-K",
+        "config",
+        "--negotiate",
+        "http://www.example.test:29433/negotiate-false"
+      ],
+      "source": "manual",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "KRB5_CONFIG": "krb5.conf",
+        "KRB5CCNAME": "FILE:tickets"
+      },
+      "fixture": "kerberos"
+    },
+    {
+      "id": "web-kerberos-keyring",
+      "argv": [
+        "-K",
+        "config",
+        "--negotiate",
+        "http://www.example.test:29433/negotiate"
+      ],
+      "source": "manual",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "KRB5_CONFIG": "krb5.conf",
+        "KRB5CCNAME": "KEYRING:session:x"
+      },
+      "fixture": "kerberos"
+    },
+    {
       "id": "web-ntlm-long",
       "argv": [
         "--no-progress-meter",
@@ -10528,22 +10697,6 @@
         "http://h.test/"
       ],
       "source": "gnu"
-    },
-    {
-      "id": "lacks-negotiate",
-      "argv": [
-        "--negotiate",
-        "http://h.test/"
-      ],
-      "source": "manual"
-    },
-    {
-      "id": "lacks-proxy-negotiate",
-      "argv": [
-        "--proxy-negotiate",
-        "http://h.test/"
-      ],
-      "source": "manual"
     },
     {
       "id": "smtp-mail",

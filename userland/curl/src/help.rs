@@ -54,6 +54,7 @@ Credentials and TLS
  -n, --netrc     read the initial login from .netrc
  --digest        require a Digest challenge before sending credentials
  --ntlm          log in with NTLM
+ --negotiate     log in with a ticket of Kerberos
  --oauth2-bearer TOKEN
                  send a bearer token
  --cacert FILE   trust the certificate authorities in FILE (--capath DIR)
@@ -89,7 +90,7 @@ Connections
 ";
 const VERSION: &str = "
 Protocols: dict file ftp ftps gopher gophers http https imap imaps ipfs ipns ldap ldaps mqtt pop3 pop3s rtsp scp sftp smtp smtps telnet tftp ws wss
-Features: alt-svc brotli HSTS HTTP2 HTTP3 HTTPS-proxy IPv6 Largefile libz NTLM SSL UnixSockets zstd
+Features: alt-svc brotli GSS-API HSTS HTTP2 HTTP3 HTTPS-proxy IPv6 Kerberos Largefile libz NTLM SPNEGO SSL UnixSockets zstd
 ";
 const MANUAL: &[u8] = include_bytes!("../../man/pages/man1/curl.1");
 

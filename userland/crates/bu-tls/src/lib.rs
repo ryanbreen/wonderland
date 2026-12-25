@@ -31,7 +31,7 @@ mod record;
 mod session;
 mod srp;
 pub use bu_cipher::locked::Shut;
-pub use cert::{printable, Naming, Revocations, Sheet, Status};
+pub use cert::{endpoint, printable, Naming, Revocations, Sheet, Status};
 pub use client::{Authorities, Client, Grounds, Settings, Trust, Version};
 pub use identity::{Identity, IdentityError};
 pub use met::Met;

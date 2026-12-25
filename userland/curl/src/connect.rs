@@ -231,6 +231,8 @@ pub(crate) struct Connection {
     pub(crate) local: End,
     /// How another connection for the same transfer starts.
     origin: Origin,
+    /// What ties a login to the TLS with the server, and to that with a proxy.
+    pub(crate) bindings: Common<(Vec<u8>, Vec<u8>)>,
 }
 impl Connection {
     fn new(socket: Socket, end: Option<Instant>, (remote, local): (End, End)) -> Self {
@@ -246,6 +248,7 @@ impl Connection {
             remote,
             local,
             origin: Origin::default(),
+            bindings: Common::default(),
         }
     }
     fn tcp(stream: TcpStream, remote: io::Result<SocketAddr>, limit: Option<Instant>) -> Self {
@@ -1227,11 +1230,10 @@ fn tunnel(
     let reply = Response::read_raw(&mut &head[..], false, &mut Vec::new()).map_err(transport)?;
     info.tunnel = reply.status;
     let status = reply.status;
-    let mut gate = gate.filter(|_| status == 407);
     let refused = |(door, shake, url): &mut (&mut Door, &mut Handshake, &Url)| {
         door.refused(shake, url, &reply, reply.lasts())
     };
-    if gate.as_mut().is_some_and(refused) {
+    if status == 407 && gate.as_mut().is_some_and(refused) {
         // The next request follows the body, unless that is long and a new
         // connection does as well.
         let needed = gate.is_some_and(|(door, _, url)| door.binds(url));
@@ -1252,11 +1254,16 @@ fn tunnel(
     if (200..300).contains(&reply.status) {
         trace::info("CONNECT phase completed");
         trace::info(&format!("CONNECT tunnel established, response {status}"));
+        proven(gate, &reply)?;
         return Ok(Answer::Open(stream, head));
     }
     Err(door::shut(status))
 }
 
+/// Check who a proxy is that opened a tunnel.
+fn proven(gate: Option<(&mut Door, &mut Handshake, &Url)>, reply: &Response) -> Result<()> {
+    gate.map_or(Ok(()), |(door, _, url)| door.proven(url, reply))
+}
 /// A proxy that gave no tunnel over HTTP/2.
 pub(crate) const LOST: Error = (56, "Failure when receiving data from the peer");
 /// The same over HTTP/2, where the tunnel is one stream.
@@ -1276,6 +1283,7 @@ fn tunnel_two(
         let status = reply.status;
         trace::info(&format!("CONNECT tunnel established, response {status}"));
         trace::info("CONNECT phase completed");
+        proven(gate, &reply)?;
         return Ok(Answer::Open(Box::new(tunnel), head));
     }
     let gate = gate.filter(|_| reply.status == 407);
@@ -1397,7 +1405,10 @@ pub(crate) fn reach(
     };
     let name = String::from_utf8_lossy(&first.host);
     let dns = message(5, format!("Could not resolve proxy: {name}"));
-    let mut gate = path.proxies.last().and_then(|proxy| proxy.door(opts));
+    let mut gate = path
+        .proxies
+        .last()
+        .and_then(|proxy| Some(proxy.door(opts)?.until(Some(end))));
     // It stays for the next connection, so a proxy that closes each one does
     // not get another for ever.
     let mut shake = Handshake::default();
@@ -1443,6 +1454,9 @@ pub(crate) fn reach(
                 };
                 let tls = tls::secure(opts, &peer, wire, info)?;
                 two = tls.protocol() == Some(b"h2");
+                let binding = tls::binding(tls.certificates());
+                shake = Handshake::over(binding.clone());
+                connection.bindings.set((Vec::new(), binding));
                 wire = Box::new(tls);
             }
             if path.tunneled {
@@ -1682,6 +1696,10 @@ impl Begun {
         } = reached;
         introduce(opts, connection.ends(), &mut wire)?;
         let mut ahead = None;
+        let bind = |certificates: &[Vec<u8>]| {
+            let (_, proxy) = connection.bindings.get();
+            connection.bindings.set((tls::binding(certificates), proxy));
+        };
         let (wire, two): (Wire, bool) = if url.scheme == Scheme::Https {
             let peer = tls::Peer {
                 side: tls::Side::Server,
@@ -1699,6 +1717,7 @@ impl Begun {
             match session {
                 Some(session) if fits(&session) => {
                     let two = session.protocol() == Some(b"h2");
+                    bind(session.certificates());
                     let (wire, waits) = ahead::wait(opts, &peer, session, wire)?;
                     ahead = Some(waits);
                     (wire, two)
@@ -1706,6 +1725,7 @@ impl Begun {
                 session => {
                     let tls = tls::resume(opts, &peer, session, wire, info)?;
                     info.secure += info.hop.elapsed();
+                    bind(tls.certificates());
                     let two = tls.protocol() == Some(b"h2");
                     (Box::new(tls), two)
                 }
@@ -1772,6 +1792,8 @@ impl Begun {
             quic::Won::Tcp(begun) => begun,
             quic::Won::Quic(won) => {
                 let (three, connection) = *won;
+                let binding = tls::binding(&info.certificates);
+                connection.bindings.set((binding, Vec::new()));
                 Self {
                     spoken: Spoken::Many(Core::Three(Box::new(three))),
                     connection,
@@ -2036,6 +2058,7 @@ impl Line {
             bound,
             ahead,
         } = begun;
+        let bindings = connection.bindings.get();
         let shown = String::from_utf8_lossy(&name);
         let (address, port) = &connection.remote;
         let address = String::from_utf8_lossy(address);
@@ -2072,8 +2095,8 @@ impl Line {
             news: 0,
             fault: None,
             bound,
-            login: Handshake::default(),
-            entry: Handshake::default(),
+            login: Handshake::over(bindings.0),
+            entry: Handshake::over(bindings.1),
             owner: None,
             ahead,
             switches: false,
@@ -2118,6 +2141,7 @@ impl Line {
             mux::Found::Line(line) => *line,
             mux::Found::Make(maker) => return Ok((None, maker)),
         };
+        let bindings = handle.view().bindings.get();
         let line = Self {
             place: place.clone(),
             connection: handle.view().clone(),
@@ -2133,8 +2157,8 @@ impl Line {
             news: 0,
             fault: None,
             bound: false,
-            login: Handshake::default(),
-            entry: Handshake::default(),
+            login: Handshake::over(bindings.0),
+            entry: Handshake::over(bindings.1),
             owner: None,
             ahead: None,
             switches: false,
@@ -2236,6 +2260,8 @@ impl Line {
         let no = |e: io::Error| (Again::No, failure(e));
         self.told = None;
         (info.told, info.stopped) = (0, None);
+        // As in the reference, what went out is that of the last request.
+        info.uploaded = 0;
         info.ready += info.hop.elapsed();
         let first = headers.len();
         let own = (self.secure, self.idle);
