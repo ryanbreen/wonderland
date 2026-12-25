@@ -1,6 +1,6 @@
 //! Namespaces: unshare(2), setns(2), the ioctl_ns(2) relations, and process
 //! descriptors (pidfd_open(2) and pidfd_getfd(2)), for unshare, nsenter,
-//! lsns, and getino.
+//! lsns, and getino. kcmp(2) tells lsfd what threads share.
 //!
 //! The flags and requests are the rust-lang libc crate's `CLONE_NEW*` and
 //! `NS_GET_*` constants. A host without these calls answers ENOSYS, or
@@ -59,6 +59,23 @@ pub fn take_descriptor(process: BorrowedFd<'_>, fd: i32) -> io::Result<OwnedFd> 
     // SAFETY: the call takes a live descriptor and two integers, no pointer,
     // and returns a new descriptor.
     unsafe { descriptor(call(shared::PIDFD_GETFD, args)) }
+}
+
+/// What kcmp(2) can compare.
+#[derive(Clone, Copy)]
+pub enum Resource {
+    /// The table of descriptors.
+    Files = 2,
+    /// The working directory and the root directory.
+    Directories = 3,
+}
+
+/// Whether two threads share a resource, not only equal ones: kcmp(2).
+pub fn shares(one: u32, other: u32, resource: Resource) -> io::Result<bool> {
+    // SAFETY: the call takes integers alone, and changes nothing. Std has no
+    // such comparison.
+    let order = unsafe { call(number::KCMP, [one as usize, other as usize, resource as usize, 0, 0, 0]) }?;
+    Ok(order == 0)
 }
 
 /// The type of the filesystem that holds an open file: fstatfs(2) `f_type`.

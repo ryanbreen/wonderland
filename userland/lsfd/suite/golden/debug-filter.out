@@ -1,0 +1,44 @@
+{
+   "expr": {
+      "type": "AND",
+      "expr": {
+         "type": "AND",
+         "expr": {
+            "type": "OR",
+            "expr": {
+               "type": "EQ",
+               "param": {
+                  "column": "PID"
+               },
+               "param": {
+                  "number": 1
+               }
+            },
+            "expr": {
+               "type": "REG",
+               "param": {
+                  "column": "NAME"
+               },
+               "param": {
+                  "string": "a.*"
+               }
+            }
+         },
+         "expr": {
+            "type": "NOT",
+            "param": {
+               "column": "DELETED"
+            }
+         }
+      },
+      "expr": {
+         "type": "LT",
+         "param": {
+            "column": "TIMERFD.REMAINING"
+         },
+         "param": {
+            "float": 0.5
+         }
+      }
+   }
+}

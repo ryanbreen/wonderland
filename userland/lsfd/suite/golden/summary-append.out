@@ -1,0 +1,58 @@
+{
+   "lsfd": [
+
+   ]
+}
+{
+   "lsfd-summary": [
+      {
+         "value": 0,
+         "counter": "processes"
+      },{
+         "value": 0,
+         "counter": "root owned processes"
+      },{
+         "value": 0,
+         "counter": "kernel threads"
+      },{
+         "value": 0,
+         "counter": "open files"
+      },{
+         "value": 0,
+         "counter": "RO open files"
+      },{
+         "value": 0,
+         "counter": "WO open files"
+      },{
+         "value": 0,
+         "counter": "shared mappings"
+      },{
+         "value": 0,
+         "counter": "RO shared mappings"
+      },{
+         "value": 0,
+         "counter": "WO shared mappings"
+      },{
+         "value": 0,
+         "counter": "regular files"
+      },{
+         "value": 0,
+         "counter": "directories"
+      },{
+         "value": 0,
+         "counter": "sockets"
+      },{
+         "value": 0,
+         "counter": "fifos/pipes"
+      },{
+         "value": 0,
+         "counter": "character devices"
+      },{
+         "value": 0,
+         "counter": "block devices"
+      },{
+         "value": 0,
+         "counter": "unknown types"
+      }
+   ]
+}
