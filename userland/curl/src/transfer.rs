@@ -257,7 +257,7 @@ impl Shared {
                 .to_vec();
             text.extend(jar.lines(true, now()));
             let done = if name == b"-" {
-                io::stdout().write_all(&text)
+                bu_sys::DataOutput.write_all(&text)
             } else {
                 store::replace(name, &text)
             };

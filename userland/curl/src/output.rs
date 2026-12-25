@@ -156,11 +156,9 @@ impl<'a> Sink<'a> {
     }
     fn start(&mut self) -> io::Result<Out> {
         let Some(name) = &self.name else {
-            return Ok(Out::Other(if self.opts.lacks("buffer") {
-                Box::new(Direct)
-            } else {
-                Box::new(io::stdout())
-            }));
+            // Each write goes out at once, also without -N, so all that shares standard output
+            // stays in order.
+            return Ok(Out::Other(Box::new(bu_sys::DataOutput)));
         };
         directories(self.opts, name)?;
         let file = match self.how {
@@ -266,12 +264,7 @@ impl Write for Sink<'_> {
         let Some(out) = &mut self.out else {
             return Ok(0);
         };
-        // Without this, what arrives would go to /dev/null in silence.
-        let ready = match self.name {
-            Some(_) => Ok(()),
-            None => bu_sys::stdout_ready(),
-        };
-        match ready.and_then(|()| out.writer().write(data)) {
+        match out.writer().write(data) {
             Ok(n) => Ok(n),
             Err(error) if error.kind() == io::ErrorKind::Interrupted => Err(error),
             Err(error) => {
@@ -285,19 +278,6 @@ impl Write for Sink<'_> {
             Some(out) => out.writer().flush(),
             None => Ok(()),
         }
-    }
-}
-
-/// Standard output without a buffer, for -N.
-struct Direct;
-impl Write for Direct {
-    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
-        let mut out = io::stdout();
-        let n = out.write(data)?;
-        out.flush().map(|()| n)
-    }
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
     }
 }
 
@@ -327,7 +307,7 @@ pub(crate) fn side(name: &[u8]) -> io::Result<Box<dyn Write + Send>> {
     use std::os::unix::ffi::OsStrExt;
     Ok(if name == b"-" {
         bu_sys::stdout_ready()?;
-        Box::new(io::stdout())
+        Box::new(bu_sys::DataOutput)
     } else {
         Box::new(create(OsStr::from_bytes(name))?)
     })

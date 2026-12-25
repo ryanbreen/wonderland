@@ -116,8 +116,7 @@ pub(crate) fn show(name: &str, next: Option<Text>) {
             None => HELP.into(),
         },
     };
-    let mut out = io::stdout();
-    let _ = out.write_all(&text).and_then(|()| out.flush());
+    let _ = bu_sys::DataOutput.write_all(&text);
 }
 
 fn page(text: &[u8]) -> Vec<u8> {
