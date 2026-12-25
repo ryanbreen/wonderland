@@ -36,6 +36,8 @@ const CLOSE: f64 = 0.002;
 /// A failure whose message is written.
 struct Failed;
 type Outcome<T = ()> = Result<T, Failed>;
+/// What the clock said as a second of it started, and the system time then.
+type Tick = (io::Result<bu_sys::klog::RtcTime>, Moment);
 
 struct Hwclock<'a> {
     options: Options<'a>,
@@ -446,8 +448,7 @@ impl Hwclock<'_> {
     }
 
     /// Wait for a second to start, and read the clock.
-    #[allow(clippy::type_complexity)]
-    fn tick(&mut self) -> Outcome<(io::Result<bu_sys::klog::RtcTime>, Moment)> {
+    fn tick(&mut self) -> Outcome<Tick> {
         let device = self.device().to_string();
         if let Err(e) = self.clocks.ticks(true) {
             let call = format!("ioctl({}, RTC_UIE_ON, 0)", self.number);
@@ -473,8 +474,7 @@ impl Hwclock<'_> {
     }
 
     /// Read the clock until its second changes.
-    #[allow(clippy::type_complexity)]
-    fn glance(&mut self) -> Outcome<(io::Result<bu_sys::klog::RtcTime>, Moment)> {
+    fn glance(&mut self) -> Outcome<Tick> {
         let start = self.clocks.now();
         let first = match self.clocks.read() {
             Ok(fields) => fields[0],
