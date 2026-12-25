@@ -1977,7 +1977,12 @@ impl Shell {
         let result = self.assign_for(assignments, special);
         self.for_program = false;
         self.assigning = assigning;
-        result.and_then(|()| self.trace_command(words))
+        result?;
+        if self.bash && self.option(Opt::XTrace) {
+            // One of them can be PS4, which is for the command alone.
+            return self.without_given(assignments.command, |shell| shell.trace_command(words));
+        }
+        self.trace_command(words)
     }
 
     #[inline(never)]

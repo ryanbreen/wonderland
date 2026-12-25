@@ -339,6 +339,8 @@ pub struct Shell {
     /// The lines before the function that runs, which bash does not count for
     /// one that a command typed at a prompt calls.
     pub lines_before: usize,
+    /// How many lines of the command that is read are there.
+    pub typed_lines: usize,
     pub parameters: Vec<Bytes>,
     /// Whether `set` replaced them since the function or file began.
     pub replaced: bool,
@@ -546,6 +548,7 @@ impl Shell {
             line: 0,
             fixed_line: None,
             lines_before: 0,
+            typed_lines: 0,
             parameters,
             replaced: false,
             variables: Names::default(),
@@ -1418,7 +1421,18 @@ impl Host for Shell {
 
     fn read_line(&mut self, first: bool, starts: bool) -> io::Result<Option<Bytes>> {
         if self.bash {
-            self.read_command(first, starts)
+            // PS2 is on the line that it asks for.
+            let line = self.line;
+            if first {
+                self.typed_lines = 0;
+            }
+            self.line += self.typed_lines;
+            let read = self.read_command(first, starts);
+            self.line = line;
+            if let Ok(Some(lines)) = &read {
+                self.typed_lines += lines.iter().filter(|&&b| b == b'\n').count();
+            }
+            read
         } else if self.interactive && self.edits() {
             self.edit_line(first)
         } else {
