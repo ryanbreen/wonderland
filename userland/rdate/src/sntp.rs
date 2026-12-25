@@ -24,7 +24,7 @@ pub(crate) enum Bad {
 /// How far the server's clock is ahead of ours, and the round trip that the
 /// measurement took, both in nanoseconds.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Sample {
+pub struct Sample {
     pub offset: i128,
     pub delay: i128,
 }
@@ -109,13 +109,13 @@ fn ask(socket: &UdpSocket) -> Result<Option<Result<Sample, Bad>>, String> {
     }
 }
 
-/// The offset of the server's clock, from the first address that gives a good
+/// The best measurement of the server's clock, from the first address that gives a good
 /// reply. Each problem goes to `say` when it is met.
-pub(crate) fn offset(addresses: &[SocketAddr], say: &mut dyn FnMut(&str)) -> Option<i128> {
+pub(crate) fn offset(addresses: &[SocketAddr], say: &mut dyn FnMut(&str)) -> Option<Sample> {
     addresses.iter().find_map(|&address| measure(address, say))
 }
 
-fn measure(address: SocketAddr, say: &mut dyn FnMut(&str)) -> Option<i128> {
+fn measure(address: SocketAddr, say: &mut dyn FnMut(&str)) -> Option<Sample> {
     let socket = match connect(address, REPLY) {
         Ok(socket) => socket,
         Err(e) => {
@@ -156,7 +156,7 @@ fn measure(address: SocketAddr, say: &mut dyn FnMut(&str)) -> Option<i128> {
             return None;
         }
     }
-    best.map(|sample| sample.offset)
+    best
 }
 
 #[cfg(test)]
@@ -225,7 +225,7 @@ mod tests {
         let mut said = Vec::new();
         let addresses = [servers[0].0, servers[1].0];
         let offset = offset(&addresses, &mut |text| said.push(text.to_string())).unwrap();
-        assert!((wall() + offset - 3600 * NS).abs() < 60 * NS);
+        assert!((wall() + offset.offset - 3600 * NS).abs() < 60 * NS);
         assert_eq!(said, ["NTP server refused the request: no reason"]);
         for (_, server) in servers {
             server.join().unwrap();

@@ -7,7 +7,7 @@ addgroup	adduser	3.152	adduser 3.152	5	https://tracker.debian.org/pkg/adduser	un
 addpart	util-linux	2.41.6	util-linux 2.41.6-1.fc43	8	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	none	none	no package
 addr2line	GNU Binutils	2.44	binutils 2.44-3	4	https://ftp.gnu.org/gnu/binutils/	unknown	0	none	2.44	binutils 2.44-3	same
 adduser	adduser	3.152	adduser 3.152	3	https://tracker.debian.org/pkg/adduser	unknown	0	none	3.152	adduser 3.152	same
-adjtimex	adjtimex	1.29	adjtimex 1.29-12	2	https://tracker.debian.org/pkg/adjtimex	unknown	0	none	1.29	adjtimex 1.29-12	same
+adjtimex	adjtimex	1.29	adjtimex 1.29-12	5	https://tracker.debian.org/pkg/adjtimex	unknown	0	none	1.29	adjtimex 1.29-12	same
 agetty	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	9	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 anacron	anacron	2.3	anacron 2.3-43	5	https://tracker.debian.org/pkg/anacron	unknown	0	none	2.3	anacron 2.3-43	same
 apropos	man-db	2.13.1	man-db 2.13.1-1	40	https://download.savannah.nongnu.org/releases/man-db/	2.13.1	0	none	2.13.1	man-db 2.13.1-1	same
