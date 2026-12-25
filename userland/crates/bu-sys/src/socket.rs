@@ -189,12 +189,7 @@ pub fn set_remote(
     // its length is the one of its family.
     let result = checked(unsafe { connect(fd.as_raw_fd(), bytes.0.as_ptr(), length(address)) });
     if let (Err(error), Some(limit)) = (&result, timeout) {
-        let pending = if cfg!(any(target_os = "linux", target_os = "breenix")) {
-            115
-        } else {
-            36
-        };
-        if error.raw_os_error() == Some(pending) {
+        if error.raw_os_error() == Some(PENDING) {
             crate::tcp::wait(&stream, limit)?;
             if let Some(error) = stream.take_error()? {
                 return Err(error);
@@ -205,6 +200,25 @@ pub fn set_remote(
     result?;
     stream.set_nonblocking(false)
 }
+
+/// Begin to connect a stream that does not wait. Whether it is connected already; if not, it can
+/// be written once it is, or once it has an error.
+pub fn begin_remote(fd: BorrowedFd<'_>, address: SocketAddr) -> io::Result<bool> {
+    let bytes = Address::of(address);
+    // SAFETY: the address is aligned, initialized, and live for the call, and
+    // its length is the one of its family.
+    let result = checked(unsafe { connect(fd.as_raw_fd(), bytes.0.as_ptr(), length(address)) });
+    match result {
+        Err(error) if error.raw_os_error() == Some(PENDING) => Ok(false),
+        result => result.map(|()| true),
+    }
+}
+/// The error of a connection that is not there yet, EINPROGRESS.
+const PENDING: i32 = if cfg!(any(target_os = "linux", target_os = "breenix")) {
+    115
+} else {
+    36
+};
 
 fn checked(result: i32) -> io::Result<()> {
     if result < 0 {

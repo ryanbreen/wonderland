@@ -94,11 +94,22 @@ fn replies(input: Vec<u8>, target_first: bool) -> (io::Result<()>, Vec<Vec<u8>>)
     (result, frames)
 }
 
+/// The version, and then the extensions with theirs.
+fn offers(output: &[Vec<u8>]) {
+    let [version] = output else {
+        panic!("{output:?}")
+    };
+    assert_eq!(version[..5], [2, 0, 0, 0, 3]);
+    let first = [string(b"posix-rename@openssh.com"), string(b"1")].concat();
+    assert!(version[5..].starts_with(&first));
+}
+
 fn session(requests: &[Vec<u8>], target_first: bool) -> Vec<Vec<u8>> {
     let init = frame(1, &[&u32_field(3)]);
     let (result, mut output) = replies([init, requests.concat()].concat(), target_first);
     result.unwrap();
-    assert_eq!(output.remove(0), [2, 0, 0, 0, 3]);
+    offers(&output[..1]);
+    output.remove(0);
     assert_eq!(output.len(), requests.len());
     for (sent, received) in requests.iter().zip(&output) {
         assert_eq!(received[1..5], sent[5..9]);
@@ -153,7 +164,7 @@ fn negotiates_v3_and_bounds_packet_lengths() {
     let init = frame(1, &[&u32_field(7), &string(b"vendor"), &string(b"data")]);
     let (result, output) = replies(init, false);
     result.unwrap();
-    assert_eq!(output, [vec![2, 0, 0, 0, 3]]);
+    offers(&output);
 
     let extension = string(b"test");
     let padding = vec![0; MAX_BODY - 5 - extension.len()];
@@ -172,7 +183,7 @@ fn negotiates_v3_and_bounds_packet_lengths() {
     ] {
         let (result, output) = replies([init.clone(), malformed].concat(), false);
         assert!(result.is_err());
-        assert_eq!(output, [vec![2, 0, 0, 0, 3]]);
+        offers(&output);
     }
 
     for malformed_init in [
@@ -347,10 +358,17 @@ fn lists_renames_and_removes_without_overwriting() {
     status(&output[1], FAILURE);
     status(&output[2], OK);
     assert_eq!(reply_payload(&output[3], 102), handle(1));
-    let (short, long, attrs) = name(&output[4]);
-    assert_eq!(short, "é".as_bytes());
-    assert!(long.ends_with(short));
-    assert_eq!(attrs[4..12], 6u64.to_be_bytes());
+    let body = reply_payload(&output[4], 104);
+    assert_eq!(body[..4], u32_field(3));
+    let mut fields = &body[4..];
+    for expected in [".", "..", "é"] {
+        let (short, long) = (take_string(&mut fields), take_string(&mut fields));
+        assert_eq!(short, expected.as_bytes());
+        assert!(long.ends_with(short));
+        let size = u64::from_be_bytes(fields[4..12].try_into().unwrap());
+        assert!(expected != "é" || size == 6);
+        fields = &fields[32..];
+    }
     status(&output[5], EOF);
     for response in &output[6..] {
         status(response, OK);
@@ -422,11 +440,96 @@ fn kernel_denies_write_access_to_another_users_file_through_symlink() {
 #[test]
 fn long_names_keep_the_name_bytes() {
     let scratch = Scratch::new("long-name");
-    let metadata = fs::metadata(&scratch.0).unwrap();
-    assert!(super::long_name(b"file-\xff", &metadata).ends_with(b" file-\xff"));
-    assert!(
-        super::long_name(b"\x1b]0;x\x07\x7f-\xc3\xa9", &metadata).ends_with(b" ?]0;x??-\xc3\xa9")
+    let file = scratch.path("f");
+    fs::write(&file, b"four").unwrap();
+    bu_sys::server::set_path_times(&file, 0, 1_000_000_000).unwrap();
+    let metadata = fs::metadata(&file).unwrap();
+    let (utc, mut owners) = (bu_time::Zone::utc(), super::Owners::default());
+    owners.0 = [(0, b"al"), (1, b"us")].map(|(kind, name)| {
+        let id = [metadata.uid(), metadata.gid()][kind];
+        [(id, name.to_vec())].into()
+    });
+    let mut long = |name: &[u8], now| super::long_name(name, &metadata, &mut owners, &utc, now);
+    // The original's lines have these columns.
+    let line = String::from_utf8(long(b"f", 1_000_000_060)).unwrap();
+    assert_eq!(
+        line[10..],
+        *"    1 al       us              4 Sep  9 01:46 f"
     );
+    assert!(long(b"f", 2_000_000_000).ends_with(b" Sep  9  2001 f"));
+    let mut long_name = |name: &[u8]| long(name, 0);
+    assert!(long_name(b"file-\xff").ends_with(b" file-\xff"));
+    assert!(long_name(b"\x1b]0;x\x07\x7f-\xc3\xa9").ends_with(b" ?]0;x??-\xc3\xa9"));
     // C1 controls, encoded and as stray bytes; other invalid bytes stay.
-    assert!(super::long_name(b"a\xc2\x9b2J\x9b\xff\xc3", &metadata).ends_with(b" a?2J?\xff\xc3"));
+    assert!(long_name(b"a\xc2\x9b2J\x9b\xff\xc3").ends_with(b" a?2J?\xff\xc3"));
+}
+
+// The answers are those of the original to the same requests.
+#[test]
+fn extensions_answer_as_clients_expect() {
+    let scratch = Scratch::new("extensions");
+    let file = |name: &str| path(&scratch.path(name));
+    fs::write(scratch.path("a"), b"hello").unwrap();
+    fs::write(scratch.path("b"), b"other").unwrap();
+    unix::symlink("a", scratch.path("ln")).unwrap();
+    let more = |id, name: &str, fields: &[&[u8]]| {
+        request(200, id, &[&string(name.as_bytes()), &fields.concat()])
+    };
+    let (zero, one, three) = (0u64.to_be_bytes(), 1u64.to_be_bytes(), 3u64.to_be_bytes());
+    let times = [u32_field(8), u32_field(5), u32_field(6)].concat();
+    let mode = [u32_field(4), u32_field(0o600)].concat();
+    let ids = string(&[u32_field(0), u32_field(u32::MAX - 7)].concat());
+    let output = session(
+        &[
+            more(1, "posix-rename@openssh.com", &[&file("b"), &file("a")]),
+            more(2, "hardlink@openssh.com", &[&file("a"), &file("c")]),
+            more(3, "hardlink@openssh.com", &[&file("a"), &file("c")]),
+            more(4, "lsetstat@openssh.com", &[&file("ln"), &times]),
+            more(5, "lsetstat@openssh.com", &[&file("ln"), &mode]),
+            more(6, "limits@openssh.com", &[]),
+            more(7, "statvfs@openssh.com", &[&file("")]),
+            more(8, "expand-path@openssh.com", &[&string(b"~no-such-user/x")]),
+            more(9, "expand-path@openssh.com", &[&string(b"~//new")]),
+            more(10, "expand-path@openssh.com", &[&file("none/new")]),
+            more(
+                11,
+                "users-groups-by-id@openssh.com",
+                &[&ids, &string(&u32_field(0))],
+            ),
+            request(3, 12, &[&file("a"), &u32_field(1), &u32_field(0)]),
+            request(3, 13, &[&file("new"), &u32_field(0x0a), &u32_field(0)]),
+            more(
+                14,
+                "copy-data",
+                &[&handle(1), &one, &three, &handle(2), &one],
+            ),
+            more(
+                15,
+                "copy-data",
+                &[&handle(1), &zero, &zero, &handle(1), &zero],
+            ),
+            more(16, "fsync@openssh.com", &[&handle(2)]),
+            more(17, "fsync@openssh.com", &[&handle(2), &zero]),
+        ],
+        true,
+    );
+    let codes = [OK, OK, FAILURE, OK, FAILURE];
+    for (response, code) in output.iter().zip(codes) {
+        status(response, code);
+    }
+    let link = fs::symlink_metadata(scratch.path("ln")).unwrap();
+    assert_eq!((link.atime(), link.mtime()), (5, 6));
+    assert_eq!(reply_payload(&output[5], 201).len(), 4 * 8);
+    assert_eq!(reply_payload(&output[6], 201).len(), 11 * 8);
+    status(&output[7], NO_SUCH_FILE);
+    let own = std::env::current_dir().unwrap().join("new");
+    assert_eq!(name(&output[8]).0, own.as_os_str().as_bytes());
+    status(&output[9], NO_SUCH_FILE);
+    let names = [string(&[string(b"root"), string(b"")].concat())].concat();
+    assert!(reply_payload(&output[10], 201).starts_with(&names));
+    status(&output[13], OK);
+    status(&output[14], FAILURE);
+    status(&output[15], OK);
+    status(&output[16], BAD_MESSAGE);
+    assert_eq!(fs::read(scratch.path("new")).unwrap(), b"\0the");
 }

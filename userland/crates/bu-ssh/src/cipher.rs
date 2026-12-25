@@ -8,7 +8,7 @@ use bu_cipher::{aes::Aes, chacha, ct_eq, gcm::Gcm, poly1305::Poly1305};
 /// The most that a packet can have here. Section 6.1 asks for 35000 bytes.
 pub(crate) const MOST: usize = 256 * 1024;
 
-pub(crate) const CIPHERS: [&str; 6] = [
+pub const CIPHERS: [&str; 6] = [
     "chacha20-poly1305@openssh.com",
     "aes128-gcm@openssh.com",
     "aes256-gcm@openssh.com",
@@ -16,7 +16,7 @@ pub(crate) const CIPHERS: [&str; 6] = [
     "aes192-ctr",
     "aes256-ctr",
 ];
-pub(crate) const MACS: [&str; 4] = [
+pub const MACS: [&str; 4] = [
     "hmac-sha2-256-etm@openssh.com",
     "hmac-sha2-512-etm@openssh.com",
     "hmac-sha2-256",

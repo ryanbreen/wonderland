@@ -1,8 +1,9 @@
 //! The listeners, and the limit on connections that have not logged in yet.
 use crate::{config::Startups, file::Config, patterns};
+use bu_sys::socket::{self, Kind, Setting};
 use std::{
     io::{self, PipeReader, Read, Write},
-    net::{IpAddr, SocketAddr, SocketAddrV4, TcpListener, TcpStream},
+    net::{SocketAddr, TcpListener, TcpStream},
     os::fd::AsFd,
     thread::sleep,
     time::Duration,
@@ -15,16 +16,16 @@ const FULL: &[u8] = b"Not allowed at this time\r\n";
 #[derive(Clone, Copy)]
 pub struct Limits {
     pub startups: Startups,
-    /// How many from one network of so many bits.
+    /// How many from one network of so many bits, for IPv4 and for IPv6.
     pub source: Option<u32>,
-    pub bits: u32,
+    pub bits: [u32; 2],
 }
 impl Default for Limits {
     fn default() -> Self {
         Self {
             startups: Startups::DEFAULT,
             source: None,
-            bits: 32,
+            bits: [32, 128],
         }
     }
 }
@@ -32,15 +33,16 @@ impl Limits {
     pub fn new(config: &Config) -> Self {
         let source = config.given("persourcemaxstartups", None);
         let size = config.word("persourcenetblocksize", None);
-        let bits = size.split(|b| *b == b':').next().unwrap_or_default();
+        let mut bits = size.split(|b| *b == b':').map(std::str::from_utf8);
+        let mut bits = |most| {
+            let bits = bits.next().and_then(Result::ok);
+            bits.and_then(|text| text.parse().ok()).unwrap_or(most)
+        };
         Self {
             startups: Startups::parse(config.word("maxstartups", None))
                 .unwrap_or(Startups::DEFAULT),
             source: source.map(|_| config.number("persourcemaxstartups", None)),
-            bits: std::str::from_utf8(bits)
-                .ok()
-                .and_then(|text| text.parse().ok())
-                .unwrap_or(32),
+            bits: [bits(32), bits(128)],
         }
     }
 }
@@ -56,32 +58,28 @@ pub struct Door {
 }
 struct Guest {
     pipe: PipeReader,
-    peer: SocketAddrV4,
+    peer: SocketAddr,
 }
 /// What ended a wait.
 pub enum Event {
-    Client(TcpStream, SocketAddrV4),
+    Client(TcpStream, SocketAddr),
     /// The connection of this peer ended before a login.
-    Gone(SocketAddrV4),
+    Gone(SocketAddr),
     /// Nothing within the time that the caller gave.
     Quiet,
 }
 
 impl Door {
     /// Listen on each address. One that cannot be had is reported, and is no
-    /// reason to stop while another is left.
-    pub fn open(addresses: &[SocketAddrV4], limits: Limits) -> Option<Self> {
+    /// reason to stop while another is left. When they are only all there could be, a family that
+    /// the system does not have is nothing to report.
+    pub fn open(addresses: &[SocketAddr], anywhere: bool, limits: Limits) -> Option<Self> {
         let mut listeners = Vec::new();
-        for address in addresses {
-            // Std's listener sets SO_REUSEADDR: a restarted server binds while
-            // its predecessor's sessions, and connections in TIME_WAIT, still
-            // use the port. A second listener is still refused.
-            let bound = TcpListener::bind(address).and_then(|listener| {
-                // A client can be gone again before it is accepted.
-                listener.set_nonblocking(true).map(|()| listener)
-            });
+        for &address in addresses {
+            let bound = listen(address, 128);
             match bound {
                 Ok(listener) => listeners.push(listener),
+                Err(_) if anywhere && address.is_ipv6() => {}
                 Err(e) => bu_sys::eprintln!(
                     "sshd: Bind to port {} on {} failed: {}.",
                     address.port(),
@@ -101,18 +99,18 @@ impl Door {
         self.listeners.iter().filter_map(|l| l.local_addr().ok())
     }
     /// Count a connection until its process writes to the pipe, or ends.
-    pub fn count(&mut self, pipe: PipeReader, peer: SocketAddrV4) {
+    pub fn count(&mut self, pipe: PipeReader, peer: SocketAddr) {
         self.waiting.push(Guest { pipe, peer });
     }
     /// The limit that a new connection of this peer is over.
-    fn full(&self, peer: SocketAddrV4) -> Option<&'static str> {
+    fn full(&self, peer: SocketAddr) -> Option<&'static str> {
         let limits = &self.limits;
         if limits.startups.refuse(self.waiting.len(), chance()) {
             return Some("MaxStartups");
         }
         let near = |guest: &&Guest| {
-            let (one, other) = (IpAddr::V4(*guest.peer.ip()), IpAddr::V4(*peer.ip()));
-            patterns::within(one, other, limits.bits)
+            let bits = limits.bits[usize::from(peer.is_ipv6())];
+            patterns::within(guest.peer.ip(), peer.ip(), bits)
         };
         let source = self.waiting.iter().filter(near).count();
         let over = |most| u32::try_from(source).unwrap_or(u32::MAX) >= most;
@@ -150,7 +148,7 @@ impl Door {
             };
             self.turn = at + 1;
             let (mut client, peer) = match self.listeners[at].accept() {
-                Ok((client, SocketAddr::V4(peer))) => (client, peer),
+                Ok(ends) => ends,
                 Err(e) if e.kind() != io::ErrorKind::WouldBlock => {
                     bu_sys::eprintln!("sshd: accept: {}", bu_diag::file_error(&e));
                     // Too many open files do not go away at once.
@@ -174,6 +172,21 @@ impl Door {
         }
     }
 }
+/// A listener that does not wait. One for IPv6 leaves IPv4 to its own.
+pub fn listen(address: SocketAddr, backlog: i32) -> io::Result<TcpListener> {
+    let socket = socket::create(address, Kind::Stream)?;
+    // A restarted server binds while its predecessor's sessions, and connections in TIME_WAIT,
+    // still use the port. A second listener is still refused.
+    socket::set(socket.as_fd(), Setting::ReuseAddress, 1)?;
+    if address.is_ipv6() {
+        socket::set(socket.as_fd(), Setting::OnlySix, 1)?;
+    }
+    socket::set_local(socket.as_fd(), address)?;
+    socket::set_listening(socket.as_fd(), backlog)?;
+    let socket = TcpListener::from(socket);
+    // A client can be gone again before it is accepted.
+    socket.set_nonblocking(true).map(|()| socket)
+}
 /// A number below 100. Without a random one, a connection that might be
 /// dropped is.
 fn chance() -> u32 {
@@ -189,20 +202,17 @@ mod tests {
     use super::*;
     use std::net::Ipv4Addr;
 
-    fn free() -> SocketAddrV4 {
+    fn free() -> SocketAddr {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-        match listener.local_addr().unwrap() {
-            SocketAddr::V4(address) => address,
-            SocketAddr::V6(_) => unreachable!(),
-        }
+        listener.local_addr().unwrap()
     }
-    fn client(door: &mut Door) -> SocketAddrV4 {
+    fn client(door: &mut Door) -> SocketAddr {
         match door.next(5000).unwrap() {
             Event::Client(_, peer) => peer,
             _ => panic!("no client"),
         }
     }
-    fn dial(to: SocketAddrV4) -> (TcpStream, SocketAddrV4) {
+    fn dial(to: SocketAddr) -> (TcpStream, SocketAddr) {
         let stream = TcpStream::connect(to).unwrap();
         let own = stream.local_addr().unwrap().to_string().parse().unwrap();
         (stream, own)
@@ -213,13 +223,13 @@ mod tests {
         let taken = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let busy = taken.local_addr().unwrap().to_string().parse().unwrap();
         let (one, two) = (free(), free());
-        let mut door = Door::open(&[one, busy, two], Limits::default()).unwrap();
+        let mut door = Door::open(&[one, busy, two], false, Limits::default()).unwrap();
         for to in [two, one, two] {
             let (_stream, own) = dial(to);
             assert_eq!(client(&mut door), own);
         }
         assert!(matches!(door.next(0).unwrap(), Event::Quiet));
-        assert!(Door::open(&[busy], Limits::default()).is_none());
+        assert!(Door::open(&[busy], false, Limits::default()).is_none());
     }
 
     #[test]
@@ -233,7 +243,7 @@ mod tests {
             },
             ..Limits::default()
         };
-        let mut door = Door::open(&[to], limit).unwrap();
+        let mut door = Door::open(&[to], false, limit).unwrap();
         let (_first, own) = dial(to);
         assert_eq!(client(&mut door), own);
         let (pipe, mut login) = io::pipe().unwrap();
@@ -261,12 +271,16 @@ mod tests {
     #[test]
     fn one_source_can_be_limited_on_its_own() {
         let mut config = Config::default();
-        let text = b"PerSourceMaxStartups 2\nPerSourceNetBlockSize 24\nMaxStartups 9";
+        let text = b"PerSourceMaxStartups 2\nPerSourceNetBlockSize 24:64\nMaxStartups 9";
         config.file(b"c", text).unwrap();
-        let mut door = Door::open(&[free()], Limits::new(&config)).unwrap();
-        let peer = |text: &str| -> SocketAddrV4 { text.parse().unwrap() };
+        let mut door = Door::open(&[free()], false, Limits::new(&config)).unwrap();
+        let peer = |text: &str| -> SocketAddr { text.parse().unwrap() };
         let mut kept = Vec::new();
-        for guest in ["10.0.0.1:5", "10.0.0.2:5", "10.0.1.1:5"] {
+        let six = ["[2001:db8::1]:5", "[2001:db8::2]:5"];
+        for guest in ["10.0.0.1:5", "10.0.0.2:5", "10.0.1.1:5"]
+            .into_iter()
+            .chain(six)
+        {
             assert_eq!(door.full(peer(guest)), None);
             let (pipe, login) = io::pipe().unwrap();
             door.count(pipe, peer(guest));
@@ -275,6 +289,8 @@ mod tests {
         let over = Some("PerSourceMaxStartups");
         assert_eq!(door.full(peer("10.0.0.3:5")), over);
         assert_eq!(door.full(peer("10.0.1.3:5")), None);
+        assert_eq!(door.full(peer("[2001:db8::3]:5")), over);
+        assert_eq!(door.full(peer("[2001:db8:0:1::3]:5")), None);
         door.limits.source = Some(0);
         assert_eq!(door.full(peer("9.9.9.9:5")), over);
     }

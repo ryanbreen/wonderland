@@ -1,28 +1,55 @@
 //! sshd(8), the SSH server.
 //!
 //! The command line and sshd_config(5) are read on macOS, Linux, and
-//! Breenix, and `-t` checks them and the host keys there. Serving
-//! connections needs Breenix,
-//! whose SSH transport, accounts, and terminals the server uses
-//! (`server.rs`); elsewhere sshd stops after the check with a diagnostic.
+//! Breenix, and `-t` checks them and the host keys there. Linux and Breenix
+//! serve connections (`server.rs`); elsewhere sshd stops after the check
+//! with a diagnostic.
 #![forbid(unsafe_code)]
 
-#[cfg(any(target_os = "breenix", test))]
+/// A line on standard output for whoever runs the server, which goes on when nobody
+/// can read it.
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+macro_rules! note {
+    ($($line:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stdout(), $($line)*);
+    }};
+}
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+pub(crate) use note;
+
+#[cfg(any(target_os = "linux", target_os = "breenix", test))]
 mod access;
 mod config;
-#[cfg(any(target_os = "breenix", test))]
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+mod connection;
+#[cfg(any(target_os = "linux", target_os = "breenix", test))]
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 mod door;
 mod file;
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+mod forward;
+#[cfg(any(target_os = "linux", target_os = "breenix", test))]
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+mod grant;
 mod keys;
 mod keywords;
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+mod line;
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+mod login;
 mod patterns;
 #[cfg(any(target_os = "breenix", test))]
 mod peer;
-#[cfg(target_os = "breenix")]
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
 mod server;
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+mod session;
 mod sftp;
 mod show;
-#[cfg(any(target_os = "breenix", test))]
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+mod terminal;
+#[cfg(any(target_os = "linux", target_os = "breenix", test))]
 mod visit;
 
 use config::{Settings, Task};
@@ -34,12 +61,12 @@ use std::{
 };
 
 const HELP: &str = "\
-Usage: sshd [-4DeGqTtV] [-C CONNECTION] [-f CONFIG] [-g TIME] [-h HOST_KEY]
+Usage: sshd [-46DeGqTtV] [-C CONNECTION] [-f CONFIG] [-g TIME] [-h HOST_KEY]
             [-o LINE] [-p PORT]
-Serve SSH logins, commands, and SFTP for the accounts on this system.
+Serve SSH logins, commands, SFTP, and forwarding for the accounts on this system.
 Logins use public keys only, from each account's ~/.ssh/authorized_keys.
 
-  -4             listen on IPv4 addresses, as it always does
+  -4, -6         listen on IPv4 or on IPv6 addresses only
   -C CONNECTION  with -T, show the configuration for a connection, such as
                  user=NAME,addr=ADDRESS
   -D             stay in the foreground instead of detaching
@@ -47,7 +74,7 @@ Logins use public keys only, from each account's ~/.ssh/authorized_keys.
   -f CONFIG      read CONFIG instead of /etc/ssh/sshd_config
   -G             show the configuration without a look at the host keys
   -g TIME        give a login this long instead of LoginGraceTime
-  -h HOST_KEY    read the host key from HOST_KEY (an Ed25519 key)
+  -h HOST_KEY    read a host key from HOST_KEY (Ed25519, ECDSA, or RSA)
   -o LINE        use LINE before those of the configuration file
   -p PORT        listen on PORT instead of the configured ports (22)
   -q             say nothing about the configuration and the host keys
@@ -57,7 +84,7 @@ Logins use public keys only, from each account's ~/.ssh/authorized_keys.
       --help     show this help and exit
       --version  show the version and exit
 
-Only Breenix can serve connections. Elsewhere, use -t, -T, or -G.
+Linux and Breenix can serve connections. Elsewhere, use -t, -T, or -G.
 ";
 
 /// -q: the log says nothing.
@@ -97,8 +124,8 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             return print(format!("{line}\n").as_bytes());
         }
         Ok(config::Request::Sftp { target_first }) => return sftp_worker(target_first),
-        #[cfg(target_os = "breenix")]
-        Ok(config::Request::ConfinedSftp(args)) => return server::confined_sftp(&args),
+        #[cfg(any(target_os = "linux", target_os = "breenix"))]
+        Ok(config::Request::ConfinedSftp(args)) => return session::confined_sftp(&args),
         Err(Exit(status)) => return ExitCode::from(status),
     };
     match run(settings) {
@@ -149,15 +176,15 @@ fn run(mut settings: Settings) -> Result<(), Exit> {
     }
 }
 
-#[cfg(target_os = "breenix")]
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
 fn serve(settings: Settings, keys: keys::Loaded) -> Result<(), Exit> {
     server::run(settings, keys)
 }
 
-#[cfg(not(target_os = "breenix"))]
+#[cfg(not(any(target_os = "linux", target_os = "breenix")))]
 fn serve(_: Settings, _: keys::Loaded) -> Result<(), Exit> {
     Err(report(
-        &[b"sshd: serving SSH connections needs Breenix; only -t, -T, and -G run on this system"],
+        &[b"sshd: serving SSH connections needs Linux or Breenix; only -t, -T, and -G run on this system"],
         1,
     ))
 }

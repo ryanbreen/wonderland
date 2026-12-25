@@ -5,7 +5,7 @@ use super::{
     host::{self, Kind},
     kex::EXCHANGES,
     key, scp, sftp,
-    transport::Transport,
+    transport::{Own, Transport},
     Agent, Error, Key, Known, Method, Offer, Session, Shut, Unproven, Verdict,
 };
 use std::{
@@ -456,7 +456,7 @@ fn compression_lasts_through_the_login() {
         let mut line = Transport::new(theirs, offer());
         line.serves = true;
         line.versions[1] = b"SSH-2.0-other".to_vec();
-        line.own = vec![Arc::new(known_key(Kind::Ed25519).unwrap())];
+        line.own = vec![Own::new(Arc::new(known_key(Kind::Ed25519).unwrap()))];
         line.greet().unwrap();
         line.exchange(None).unwrap();
         for _ in 0..4 {
@@ -618,7 +618,7 @@ fn after_the_login(
         let mut line = Transport::new(theirs, offer);
         line.serves = true;
         line.versions[1] = b"SSH-2.0-other".to_vec();
-        line.own = vec![Arc::new(known_key(Kind::Ed25519).unwrap())];
+        line.own = vec![Own::new(Arc::new(known_key(Kind::Ed25519).unwrap()))];
         line.greet().unwrap();
         line.exchange(None).unwrap();
         // A client that has enough of it leaves.
