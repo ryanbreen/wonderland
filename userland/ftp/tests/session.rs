@@ -71,8 +71,14 @@ fn session(folder: &Path, input: &str, data: &[(&str, &str, &str)]) -> (Vec<Stri
             "REST" => "350 go on".to_string(),
             "PWD" => format!("257 \"{}\" is here", place.replace('"', "\"\"")),
             "CWD" => {
-                let homes = [("CWD ~", "/home/me"), ("CWD /srv/\"a\"", "/srv/\"a\"")];
-                match homes.iter().find(|(command, _)| *command == line) {
+                let homes = [
+                    ("CWD ~", "/home/me"),
+                    ("CWD ~root", "/"),
+                    ("CWD ~gone", "/gone"),
+                    ("CWD /srv/\"a\"", "/srv/\"a\""),
+                ];
+                let known = homes.iter().filter(|_| place != "/gone");
+                match known.into_iter().find(|(command, _)| *command == line) {
                     Some((_, home)) => {
                         place = home;
                         "250 done".to_string()
@@ -187,6 +193,36 @@ fn patterns_in_a_home_find_its_files() {
         )
     );
     assert_eq!(folder.names(), ["a.txt"]);
+}
+
+#[test]
+fn a_home_can_be_the_root() {
+    let folder = Folder::new("root");
+    let files = [
+        ("NLST ~root/*.txt", "/a.txt\r\n//b.txt\r\n", "226 done"),
+        ("NLST ~root", "/c\r\n", "226 done"),
+        ("RETR /a.txt", "1", "226 done"),
+        ("RETR //b.txt", "2", "226 done"),
+        ("RETR /c", "3", "226 done"),
+    ];
+    let (_, err) = session(&folder.0, "mget ~root/*.txt ~root\n", &files);
+    assert_eq!(err, "");
+    assert_eq!(folder.names(), ["a.txt", "b.txt", "c"]);
+}
+
+// A relative name would mean a file of the home from then on, also in the next command.
+#[test]
+fn without_a_way_back_from_a_home_nothing_is_deleted() {
+    let folder = Folder::new("gone");
+    let lists = [
+        ("NLST *.tmp", "a.tmp\r\n", "226 done"),
+        ("NLST ~gone/*", "/gone/b\r\n", "226 done"),
+    ];
+    let input = "mdelete *.tmp ~gone/*\ndelete a.tmp\n";
+    let (asked, err) = session(&folder.0, input, &lists);
+    assert_eq!(asked, ["NLST *.tmp", "NLST ~gone/*"]);
+    let why = "cannot go back to /srv/\\\"a\\\" on the server, so the connection ends";
+    assert_eq!(err, format!("ftp: {why}\n"));
 }
 
 #[test]

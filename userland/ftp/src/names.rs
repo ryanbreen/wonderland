@@ -327,6 +327,9 @@ pub fn tilde(pattern: &[u8]) -> Option<&[u8]> {
 }
 /// The path in a reply to PWD: RFC 959 doubles each quotation mark in it.
 pub fn quoted(reply: &[u8]) -> Option<Vec<u8>> {
+    if !reply.starts_with(b"2") {
+        return None;
+    }
     let mut rest = &reply[reply.iter().position(|b| *b == b'"')? + 1..];
     let mut path = Vec::new();
     loop {

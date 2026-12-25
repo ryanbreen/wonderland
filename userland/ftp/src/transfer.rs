@@ -729,7 +729,8 @@ impl Client {
     }
 
     /// The home on the server that `~` or `~NAME` stands for. Only the server knows it, so
-    /// this goes there and comes back.
+    /// this goes there and comes back. The path has no slash at its end, so that of the root
+    /// is empty.
     fn home(&mut self, user: &[u8]) -> io::Result<Option<Vec<u8>>> {
         let Some(here) = names::quoted(&self.quietly(b"PWD", None)?) else {
             return Ok(None);
@@ -738,8 +739,20 @@ impl Client {
             return Ok(None);
         }
         let home = names::quoted(&self.quietly(b"PWD", None)?);
-        self.command(b"CWD", Some(&here))?;
-        Ok(home)
+        let back = self.command(b"CWD", Some(&here));
+        if !back.as_ref().is_ok_and(|reply| reply[0] == b'2') {
+            // Each relative name, also one of a later command, would mean a file of the home.
+            self.leave();
+            back?;
+            let here = String::from_utf8_lossy(&here).escape_debug().to_string();
+            let text = format!("cannot go back to {here} on the server, so the connection ends");
+            return Err(io::Error::other(text));
+        }
+        Ok(home.map(|mut home| {
+            let end = home.iter().rposition(|b| *b != b'/').map_or(0, |at| at + 1);
+            home.truncate(end);
+            home
+        }))
     }
     /// The names that patterns stand for on the server, each with the one that the file gets
     /// here. `sure` leaves out those that could be of another file.
@@ -782,6 +795,11 @@ impl Client {
                 let home = match user {
                     Some(user) => self.home(user)?.map(|home| {
                         let whole = [&home, &pattern[user.len()..]].concat();
+                        let whole = if whole.is_empty() {
+                            b"/".to_vec()
+                        } else {
+                            whole
+                        };
                         (home, whole)
                     }),
                     None => None,
@@ -791,7 +809,9 @@ impl Client {
                     match names::listed(wanted, name, alone) {
                         Some(found) if found.sure || !sure => {
                             let below = home.as_ref().and_then(|(home, _)| {
-                                found.path.strip_prefix(&home[..])?.strip_prefix(b"/")
+                                let below = found.path.strip_prefix(&home[..])?;
+                                let start = below.iter().position(|b| *b != b'/')?;
+                                (start > 0).then(|| &below[start..])
                             });
                             let here = below.unwrap_or(&found.path).to_vec();
                             names.push((found.path, here));

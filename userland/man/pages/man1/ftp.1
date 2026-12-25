@@ -120,7 +120,8 @@ Get, put, or delete each file that the names and patterns stand for. A
 directory of the server stands for the files in it, and a pattern only for the
 names that it fits. mget does not tell capital letters from small ones there,
 because some servers do not, and mdelete does. ~ and ~NAME stand for a home on
-the server: ftp goes there and back to learn its path, and mget puts the files
+the server: ftp goes there and back to learn its path, and ends the connection if
+it cannot go back, before it gets or deletes a file. mget puts the files
 below the current directory, as if they had been named from the home. A question comes before each file,
 and n skips it. After the interrupt key, ftp asks whether to go on with the
 other files.

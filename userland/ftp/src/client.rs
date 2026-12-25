@@ -350,7 +350,7 @@ impl Client {
         }
     }
     /// Forget the server.
-    fn leave(&mut self) {
+    pub fn leave(&mut self) {
         self.main = None;
         if self.proxied {
             self.labels = false;
