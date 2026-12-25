@@ -89,6 +89,9 @@ pub fn main(program: &'static Program, argv: impl Iterator<Item = OsString>) -> 
         },
         _ => start(&mut shell, words, &startup),
     };
+    // The process ends, so nothing has to be given back piece by piece. That
+    // takes a third of the time of a script with thousands of functions.
+    std::mem::forget(shell);
     ExitCode::from((status & 0xff) as u8)
 }
 
@@ -229,8 +232,7 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
     shell.from_string = has(b'c');
     let from_stdin = !has(b'c') && (has(b's') || words.is_empty());
     shell.from_stdin = from_stdin;
-    shell.interactive =
-        has(b'i') || from_stdin && words.is_empty() && bu_sys::isatty_fd(0) && bu_sys::isatty_fd(2);
+    shell.interactive = has(b'i') || from_stdin && bu_sys::isatty_fd(0) && bu_sys::isatty_fd(2);
     if shell.interactive {
         shell.toggles.set(Toggle::ExpandAliases, true);
     }
@@ -369,7 +371,9 @@ fn read_commands(shell: &mut Shell, mut input: Input, label: &str) {
         };
         entries = shell.entries;
         if shell.ignored_ends() >= ends && bu_sys::isatty_fd(0) {
-            shell.error_text(b"Use \"exit\" to leave the shell.\n");
+            let login = shell.bash && shell.toggles.is(Toggle::LoginShell);
+            let word = if login { "logout" } else { "exit" };
+            shell.error_text(format!("Use \"{word}\" to leave the shell.\n").as_bytes());
             input = Input::stdin(input.line + 1);
             continue;
         }

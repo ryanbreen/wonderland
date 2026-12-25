@@ -331,7 +331,7 @@
     {
       "id": "extra-list",
       "argv": [
-        "-lv"
+        "-lvM"
       ],
       "source": "gnu"
     },
@@ -463,6 +463,13 @@
      "steps": [{"send": "no\n"}, {"send": "Yes\n"}, {"exit": true}]},
     {"id": "ask-unpack", "argv": ["-dN", "a.gz"], "source": "gnu", "env": {"LC_ALL": "C", "TERM": "xterm"}, "fixture": "in-the-way", "tree": ["a", "a.gz", "b", "b.gz"],
      "steps": [{"send": "\n"}, {"exit": true}]},
-    {"id": "in-the-way", "argv": ["-n", "a"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "in-the-way", "tree": ["a","a.gz","b","b.gz"]}
+    {"id": "in-the-way", "argv": ["-n", "a"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "in-the-way", "tree": ["a","a.gz","b","b.gz"]},
+    {"id": "zip-several", "argv": ["-dc"], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "zip-unchanged", "argv": ["-d", "two.gz"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "several", "tree": ["two.gz"]},
+    {"id": "recursive-test", "argv": ["-rtv", "d"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "several"},
+    {"id": "totals-of-one", "argv": ["-l", "s.gz", "none.gz"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "several"},
+    {"id": "one-more", "argv": ["-dc"], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "unknown-method", "argv": ["-dc"], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "no-time", "argv": ["-k", "a"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "no-time", "tree": ["a"]}
   ]
 }

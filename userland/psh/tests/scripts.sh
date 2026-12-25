@@ -4,7 +4,7 @@
 # usage: scripts.sh BINARIES [IMAGE]
 # BINARIES is the release directory of a static Linux build of the packages
 # psh, bunzip2, bzcat, bzip2, ed, ex, gzip, lsipc, start-stop-daemon, tload,
-# uudecode, and vi, with btest's example bcapture-pty. IMAGE is the reference
+# uudecode, vi, xz, and zstd, with btest's example bcapture-pty. IMAGE is the reference
 # image, which tools/bcapture/README.md shows how to build.
 # The scripts of btest/ need Breenix, whose own test tool runs them.
 set -u
@@ -43,6 +43,8 @@ for case in hangup fallback stale current term cancel; do
     run "ed $case" 65534 1m /bin/sh /userland/ed/tests/signals.sh "$case"
 done
 run gzip 0 1m /bin/sh /userland/gzip/tests/ownership.sh /bins/gzip
+run xz 0 1m /bin/sh /userland/xz/tests/ownership.sh /bins/xz
+run zstd 0 1m /bin/sh /userland/zstd/tests/ownership.sh /bins/zstd
 run lsipc 65534 1m /bin/sh /userland/lsipc/check-populated.sh /bins/lsipc
 run start-stop-daemon 0 1m /bin/sh /userland/start-stop-daemon/tests/lifecycle.sh /bins/start-stop-daemon
 run tload 65534 1m /bin/sh /userland/tload/check-scale.sh /bins/tload

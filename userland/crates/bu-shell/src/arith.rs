@@ -87,7 +87,8 @@ fn evaluate_at(
     variables: &mut dyn Variables,
     depth: usize,
 ) -> Value {
-    let start = text.len() - text.trim_ascii_start().len();
+    let start = text.iter().position(|&b| !is_blank(b));
+    let start = start.unwrap_or(text.len());
     let mut reader = Reader {
         text: &text[start..],
         made: made.and_then(|made| made.get(start..)).unwrap_or_default(),
@@ -114,6 +115,10 @@ fn evaluate_at(
     Ok(value)
 }
 
+fn is_blank(b: u8) -> bool {
+    matches!(b, b' ' | b'\t' | b'\n')
+}
+
 impl<'a> Reader<'a> {
     fn fail<T>(&self, reason: &str) -> Result<T, Bytes> {
         let mut message = self.text.to_vec();
@@ -124,7 +129,7 @@ impl<'a> Reader<'a> {
     }
 
     fn peek(&mut self) -> Option<u8> {
-        while self.text.get(self.pos).is_some_and(u8::is_ascii_whitespace) {
+        while self.text.get(self.pos).is_some_and(|&b| is_blank(b)) {
             self.pos += 1;
         }
         self.text.get(self.pos).copied()

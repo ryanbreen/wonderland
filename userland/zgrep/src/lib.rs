@@ -164,7 +164,7 @@ impl Search {
                         }
                         b'l' => self.without_match = false,
                         b'L' => self.without_match = true,
-                        b'V' if self.kind.family().is_some() => {
+                        b'V' if self.kind != Kind::Zstd => {
                             info(format_args!("{}", bu_diag::version_line(name, version)))?;
                             std::process::exit(0)
                         }
@@ -217,7 +217,13 @@ impl Search {
         if !self.patterns {
             if files.is_empty() {
                 return Err(match self.kind {
-                    Kind::Gzip | Kind::Zstd => "missing pattern".into(),
+                    Kind::Gzip => "missing pattern".into(),
+                    // The status of the reference (case no-pattern). A search that
+                    // fails gives 2, to be told from one without a match.
+                    Kind::Zstd => {
+                        bu_sys::eprintln!("{name}: missing pattern");
+                        std::process::exit(1)
+                    }
                     Kind::Xz => format!("Missing pattern; try '{name} --help' for help").into(),
                     Kind::Bzip2 => {
                         // bzgrep 1.0.8 answers on standard output.

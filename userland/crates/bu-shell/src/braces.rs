@@ -1,8 +1,8 @@
 //! Brace expansion, as bash(1) describes it. The parser finds the braces, and
 //! each command that runs makes the words.
 use crate::{
-    ast::{Brace, Bytes, Part, Word},
-    parser::{mark_tildes, push},
+    ast::{Brace, Bytes, Name, Param, Part, Word},
+    parser::{mark_tildes, name_byte, push},
 };
 
 /// Braces inside this many others are ordinary text.
@@ -123,6 +123,7 @@ fn sequence(pieces: &[Option<Piece>]) -> Option<Brace> {
             _ => return None,
         }
     }
+    let source = [b"{", &text[..], b"}"].concat();
     let text = String::from_utf8(text).ok()?;
     let mut ends = text.split("..");
     let (first, last, step) = (ends.next()?, ends.next()?, ends.next());
@@ -139,6 +140,7 @@ fn sequence(pieces: &[Option<Piece>]) -> Option<Brace> {
                 first: *a,
                 last: *b,
                 step,
+                source,
             });
         }
     }
@@ -156,6 +158,7 @@ fn sequence(pieces: &[Option<Piece>]) -> Option<Brace> {
         last: number(last)?,
         step,
         width,
+        source,
     })
 }
 
@@ -187,12 +190,15 @@ fn texts<E>(brace: &Brace, mut each: impl FnMut(Bytes) -> Result<(), E>) -> Resu
             last,
             step,
             width,
+            ..
         } => {
             for n in steps(first, last, step) {
                 each(format!("{n:0width$}").into())?;
             }
         }
-        Brace::Letters { first, last, step } => {
+        Brace::Letters {
+            first, last, step, ..
+        } => {
             for n in steps(first.into(), last.into(), step) {
                 each(vec![n as u8])?;
             }
@@ -206,6 +212,44 @@ fn texts<E>(brace: &Brace, mut each: impl FnMut(Bytes) -> Result<(), E>) -> Resu
 enum Made<'a> {
     Part(&'a Part),
     Text(Bytes),
+    /// A parameter whose name goes on with what a brace expansion gave.
+    Longer(Param),
+}
+
+/// Give the text after `$name` to the name, since the braces come first.
+fn lengthen(made: Vec<Made<'_>>) -> Vec<Made<'_>> {
+    let mut joined = Vec::with_capacity(made.len());
+    for part in made {
+        let text = match &part {
+            Made::Part(Part::Lit(text)) | Made::Text(text) => &text[..],
+            _ => b"",
+        };
+        let more = text.iter().take_while(|&&b| name_byte(b)).count();
+        let last = match joined.last() {
+            Some(Made::Part(Part::Param(param))) => Some(&**param),
+            Some(Made::Longer(param)) => Some(param),
+            _ => None,
+        };
+        let last = last.filter(|param| more > 0 && param.bare);
+        let Some((param, Name::Var(name))) = last.map(|param| (param, &param.name)) else {
+            // Nothing keeps a name from the text after it.
+            if !matches!(&part, Made::Part(Part::Lit(text)) | Made::Text(text) if text.is_empty()) {
+                joined.push(part);
+            }
+            continue;
+        };
+        let longer = Param {
+            name: Name::Var([&name[..], &text[..more]].concat()),
+            ..param.clone()
+        };
+        let rest = text[more..].to_vec();
+        joined.pop();
+        joined.push(Made::Longer(longer));
+        if !rest.is_empty() {
+            joined.push(Made::Text(rest));
+        }
+    }
+    joined
 }
 
 /// Call `each` with every word that the braces of a word make, in order.
@@ -215,9 +259,10 @@ pub fn expand<E>(word: &Word, mut each: impl FnMut(&[&Part]) -> Result<(), E>) -
         return texts(brace, |text| each(&[&Part::Lit(text)]));
     }
     for made in words(&word.0) {
+        let made = lengthen(made);
         let text = |made: &Made| match made {
             Made::Part(Part::Lit(text)) | Made::Text(text) => Some(text.clone()),
-            Made::Part(_) => None,
+            Made::Part(_) | Made::Longer(_) => None,
         };
         // The literal text at the start can be a tilde prefix now.
         let start: Vec<_> = made.iter().map_while(text).collect();
@@ -226,7 +271,7 @@ pub fn expand<E>(word: &Word, mut each: impl FnMut(&[&Part]) -> Result<(), E>) -
             let mut parts = vec![Part::Lit(start.concat())];
             let rest = made[start.len()..].iter().filter_map(|made| match made {
                 Made::Part(part) => Some(*part),
-                Made::Text(_) => None,
+                Made::Text(_) | Made::Longer(_) => None,
             });
             let rest: Vec<_> = rest.collect();
             let slash = matches!(&parts[0], Part::Lit(text) if text.contains(&b'/'));
@@ -246,6 +291,7 @@ pub fn expand<E>(word: &Word, mut each: impl FnMut(&[&Part]) -> Result<(), E>) -
             .map(|made| match made {
                 Made::Part(part) => (Some(part), None),
                 Made::Text(text) => (None, Some(Part::Lit(text))),
+                Made::Longer(param) => (None, Some(Part::Param(Box::new(param)))),
             })
             .collect();
         let parts: Vec<&Part> = own

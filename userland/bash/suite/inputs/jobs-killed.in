@@ -1,0 +1,13 @@
+# Jobs that a signal ended, ones that ended before a `wait`, and the only job.
+exec 2>&1
+sleep 5 & kill $!; wait $! 2>/dev/null; echo $?; jobs > j; read -r a b c < j; echo $a $b $c; echo; jobs
+sleep 5 & kill %-; wait %1 2>/dev/null; echo $?
+(exit 3) & (exit 4) &
+sleep 0.3; wait; (sleep 0.1; exit 7) & wait -n; echo $?; wait -n; echo $?
+# The trap for CHLD runs once for each child, and one for ERR that a function
+# sets counts from its return.
+bash -c 'trap "echo c" CHLD; cat < /dev/null; (exit 1); x=$(cat < /dev/null); for i in {1..99}; do kill -0 $$; done'
+bash -c 'f() { trap "echo e" ERR; return 2; }; f; echo m; false'
+# A signal with an action does not end what reads, and one without leaves $? to EXIT.
+bash -c 'trap "echo u" USR1; read x < <(sleep 0.2; kill -USR1 $$; sleep 0.2; echo line); echo "[$x]"'
+bash -c 'trap "echo bye \$?" EXIT; (sleep 0.2; kill -TERM $$) & (exit 3); wait; echo no'; bash -c 'trap "echo bye" EXIT; kill -TERM $$'; echo $?
