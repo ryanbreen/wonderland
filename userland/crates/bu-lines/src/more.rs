@@ -9,6 +9,7 @@ use super::{
     seen,
     settings::Scope,
     tabs::Tabs,
+    tags::Tags,
     Editor, Input, RegisterShape, Result, Spot, ADDRESS, WRITE,
 };
 use bu_bytes::ByteSlice;
@@ -46,6 +47,7 @@ pub(crate) enum More {
     First,
     Last,
     WriteNext,
+    SplitTag,
     /// Go to a buffer by its number or its name, or list them.
     Buffer,
     Step(Step),
@@ -75,6 +77,11 @@ pub(crate) enum More {
     WindowKey,
     EachWindow,
     Tab(Tabs),
+    Tag(Tags),
+    /// Open a file that the option path leads to, in this window or in another.
+    Find {
+        split: bool,
+    },
     Set(Scope),
     Let,
     Messages,
@@ -235,6 +242,18 @@ const COMMANDS: &[(&str, usize, More)] = &[
     ("tabmove", 4, More::Tab(Tabs::Move)),
     ("tabdo", 4, More::Tab(Tabs::Each)),
     ("tabs", 4, More::Tab(Tabs::List)),
+    ("tag", 2, More::Tag(Tags::Go)),
+    ("tags", 4, More::Tag(Tags::List)),
+    ("tnext", 2, More::Tag(Tags::Next)),
+    ("tprevious", 2, More::Tag(Tags::Previous)),
+    ("tNext", 2, More::Tag(Tags::Previous)),
+    ("tfirst", 2, More::Tag(Tags::First)),
+    ("trewind", 2, More::Tag(Tags::First)),
+    ("tlast", 2, More::Tag(Tags::Last)),
+    ("pop", 2, More::Tag(Tags::Back)),
+    ("stag", 3, More::SplitTag),
+    ("find", 3, More::Find { split: false }),
+    ("sfind", 2, More::Find { split: true }),
 ];
 
 /// The names of those that do something here.
@@ -416,6 +435,8 @@ fn within(range: Option<(usize, usize)>, last: usize) -> Result<(usize, usize)> 
     }
 }
 
+const NOT_FOUND: &str = "Cannot find the file in path";
+const NO_MORE: &str = "No more such files in path";
 const NO_RANGE: &str = "No range allowed";
 const ONE_WINDOW: &str = "Only the current window can be closed by its number";
 
@@ -430,6 +451,9 @@ impl More {
             More::Tab(Tabs::First | Tabs::Last | Tabs::List) => None,
             More::Tab(_) => Some(Unit::Page),
             More::Step(_)
+            | More::Tag(_)
+            | More::SplitTag
+            | More::Find { .. }
             | More::Split { .. }
             | More::SplitNew { .. }
             | More::Placed(_)
@@ -467,6 +491,7 @@ impl More {
             | More::Directory
             | More::Digraphs
             | More::Tab(Tabs::First | Tabs::Last | Tabs::List)
+            | More::Tag(Tags::List)
             | More::Nothing => Err(NO_RANGE),
             // A mark or a pattern names a line.
             _ if !counted && !matches!(self.unit(), None | Some(Unit::Count)) => Err(ADDRESS),
@@ -503,6 +528,7 @@ impl More {
                 | More::Directory
                 | More::Digraphs
                 | More::Changes
+                | More::Tag(Tags::List)
         )
     }
 
@@ -682,6 +708,23 @@ impl Key {
 }
 
 impl Editor {
+    /// Go to the tag of a name, in this window or in a new one.
+    pub fn find_tag(
+        &mut self,
+        name: &[u8],
+        which: usize,
+        window: bool,
+        out: &mut dyn Write,
+    ) -> Result<()> {
+        let what = match window {
+            true => More::SplitTag,
+            false => More::Tag(Tags::Go),
+        };
+        let mut nothing = std::io::empty();
+        let mut input = Input::typed(&mut nothing);
+        self.more(what, false, Some((which, which)), name, &mut input, out)
+    }
+
     /// Run one of these commands. Returns a print suffix, as the others do.
     pub(crate) fn more(
         &mut self,
@@ -873,6 +916,35 @@ impl Editor {
                     _ => self.file_command(b'e', None, &args, false, out),
                 });
                 return self.settle_window(from, result, first, input, out);
+            }
+            More::Tag(what) => return self.tags(what, args, range.map(|r| r.1), bang, out),
+            More::SplitTag => {
+                let from = self.number;
+                self.make_window(false, None, b"", out)?;
+                let result = self.tags(Tags::Go, args, range.map(|r| r.1), bang, out);
+                return self.settle_window(from, result, None, input, out);
+            }
+            More::Find { split } => {
+                if args.is_empty() {
+                    return Err("Argument required");
+                }
+                let name = self.filename(args)?;
+                let count = range.map_or(1, |r| r.1.max(1));
+                let mut found = self.found_in_path(&name)?;
+                if found.len() < count {
+                    let why = if found.is_empty() { NOT_FOUND } else { NO_MORE };
+                    return Err(self.blame(&name, why));
+                }
+                let name = Self::escaped(&found.swap_remove(count - 1));
+                if split {
+                    let across = false;
+                    let split = More::Split {
+                        across,
+                        view: false,
+                    };
+                    return self.more(split, false, None, &name, input, out);
+                }
+                self.file_command(b'e', None, &name, bang, out)?;
             }
             More::SplitBuffer => {
                 let mut args = args;

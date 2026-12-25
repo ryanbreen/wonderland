@@ -21,8 +21,11 @@ pub struct Insertion {
     /// Each copy goes on a new line.
     open: bool,
     replace: bool,
-    /// The characters that replace mode wrote over, or nothing where it added one.
-    replaced: Vec<Vec<u8>>,
+    /// Replace mode writes over the columns of the screen, and not over characters.
+    cells: bool,
+    /// What replace mode wrote over for each character, or nothing where it added one, and
+    /// how many blanks it put after that.
+    replaced: Vec<(Vec<u8>, usize)>,
     /// The text so far, as it was typed.
     typed: Vec<u8>,
     /// The line has only the blanks that autoindent put there.
@@ -33,7 +36,6 @@ pub struct Insertion {
     kept: Option<Vec<u8>>,
     /// The other lines of a block that get the same text.
     block: Option<(Vec<usize>, Edge)>,
-    /// The column that the cursor goes to after that.
     /// The column of a block at which the cursor ends, or None to leave it as it is.
     left: Option<usize>,
     quote: Option<Quote>,
@@ -156,10 +158,14 @@ impl Insertion {
     pub(crate) fn replacing(&self) -> bool {
         self.replace
     }
+    pub(crate) fn over_cells(&self) -> bool {
+        self.cells
+    }
     /// What the last characters of replace mode wrote over.
     pub(crate) fn covered(&self, count: usize) -> Vec<u8> {
         let from = self.replaced.len().saturating_sub(count);
-        self.replaced[from..].concat()
+        let taken = self.replaced[from..].iter().map(|(text, _)| &text[..]);
+        taken.collect::<Vec<_>>().concat()
     }
     /// Forget typed text that was erased.
     fn forget(&mut self, mut erased: &[u8]) {
@@ -246,7 +252,7 @@ impl Visual {
         let line = self.line(self.pos.row);
         match keys {
             (b'g', b'I') => self.pos.col = 0,
-            (b'g', _) => {
+            (b'g', b'i') => {
                 if let Ok((row, col)) = self.editor.buffer.marked(b'^') {
                     self.pos = self.clamp(Pos::new(row, col), true);
                 }
@@ -264,8 +270,9 @@ impl Visual {
             self.set_place(self.pos);
         }
         self.begin(n, matches!(keys, (0, b'o' | b'O')));
-        if keys == (0, b'R') {
+        if keys.1 == b'R' {
             self.insertion.replace = true;
+            self.insertion.cells = keys.0 == b'g';
         }
         Ok(())
     }
@@ -337,10 +344,20 @@ impl Visual {
                 self.pos.col = line.len();
             }
         }
-        let replace = self.insertion.replace;
+        self.begin_again();
+    }
+
+    /// Start another insertion of the same kind.
+    fn begin_again(&mut self) {
+        let (replace, cells) = (self.insertion.replace, self.insertion.cells);
         self.begin(1, false);
-        self.insertion.replace = replace;
-        self.keys = vec![Key::Byte(if replace { b'R' } else { b'i' })];
+        (self.insertion.replace, self.insertion.cells) = (replace, cells);
+        let keys: &[u8] = match (replace, cells) {
+            (_, true) => b"gR",
+            (true, _) => b"R",
+            _ => b"i",
+        };
+        self.keys = keys.iter().copied().map(Key::Byte).collect();
     }
 
     /// End the change so far, for a cursor key: what comes after it is another.
@@ -348,10 +365,7 @@ impl Visual {
         self.keys.pop();
         self.keys.push(Key::Escape);
         self.remember_change();
-        let replace = self.insertion.replace;
-        self.begin(1, false);
-        self.insertion.replace = replace;
-        self.keys = vec![Key::Byte(if replace { b'R' } else { b'i' })];
+        self.begin_again();
     }
 
     /// Take a key of insert or replace mode.
@@ -457,7 +471,10 @@ impl Visual {
                 self.erase(p, Pos::new(p.row, next(line, p.col)))?
             }
             Key::Delete if p.row < self.end() => self.erase(p, Pos::new(p.row + 1, 0))?,
-            Key::Insert => self.insertion.replace = !self.insertion.replace,
+            Key::Insert => {
+                self.insertion.replace = !self.insertion.replace;
+                self.insertion.cells = false;
+            }
             Key::Left | Key::Right | Key::Home | Key::End => {
                 let col = match key {
                     Key::Left => prev(line, p.col),
@@ -515,6 +532,7 @@ impl Visual {
 
     /// Say why a key does nothing, and stay in insert mode.
     pub(crate) fn refuse(&mut self, why: &str) -> Result<()> {
+        let why = self.editor.explain(why);
         self.say(why);
         self.alert = self.editor.flag("errorbells");
         Ok(())
@@ -629,11 +647,15 @@ impl Visual {
             while !rest.is_empty() {
                 let (character, tail) = rest.split_at(next(rest, 0));
                 let p = self.pos;
-                let line = self.line(p.row);
-                let end = Pos::new(p.row, next(line, p.col));
-                self.insertion.replaced.push(line[p.col..end.col].to_vec());
-                self.erase(p, end)?;
-                self.insert(character)?;
+                let (end, blanks) = match self.insertion.cells {
+                    true => self.under_cells(character),
+                    false => (next(self.line(p.row), p.col), 0),
+                };
+                let old = self.line(p.row)[p.col..end].to_vec();
+                self.insertion.replaced.push((old, blanks));
+                self.erase(p, Pos::new(p.row, end))?;
+                self.insert(&[character, &b" ".repeat(blanks)].concat())?;
+                self.pos.col -= blanks;
                 rest = tail;
             }
         } else {
@@ -641,6 +663,27 @@ impl Visual {
         }
         self.insertion.typed.extend_from_slice(text);
         Ok(())
+    }
+
+    /// Where the text ends that a character takes the columns of, and how many blanks have to
+    /// follow it, because it is narrower than the last one of that.
+    pub(crate) fn under_cells(&self, character: &[u8]) -> (usize, usize) {
+        let line = self.line(self.pos.row);
+        let columns = self.columns();
+        let before = &line[..self.pos.col];
+        let from = columns.width(before);
+        let to = columns.width(&[before, character].concat());
+        let (mut end, mut col) = (self.pos.col, from);
+        while end < line.len() && col < to {
+            let after = next(line, end);
+            col = columns.width(&line[..after]);
+            if col > to && line[end] == b'\t' {
+                // A tab gets narrower, and what comes after it stays.
+                return (end, 0);
+            }
+            end = after;
+        }
+        (end, col.saturating_sub(to))
     }
 
     /// What a Tab adds at the cursor.
@@ -775,6 +818,19 @@ impl Visual {
         if indented && head.iter().all(blank) {
             head = b"";
         }
+        if self.insertion.cells {
+            // The rest of the line is written over, and then the next line.
+            let head = Text::from(head);
+            self.insertion.replaced.clear();
+            let lines = if p.row < self.end() { 1 } else { 2 };
+            let new = [head, Text::from(&b""[..])];
+            self.editor
+                .buffer
+                .edit(p.row - 1, 1, new[..lines].to_vec())?;
+            self.pos = Pos::new(p.row + 1, 0);
+            self.insertion.typed.push(b'\n');
+            return Ok(());
+        }
         if self.indents() {
             tail = &tail[tail.iter().take_while(|b| blank(b)).count()..];
         }
@@ -815,14 +871,14 @@ impl Visual {
         if self.insertion.replace {
             let replaced = self.insertion.replaced.pop();
             let line = self.line(p.row);
-            let Some(old) = replaced else {
+            let Some((old, blanks)) = replaced else {
                 self.pos.col = prev(line, p.col);
                 self.insertion.start = self.insertion.start.min(self.pos);
                 return Ok(());
             };
             let start = Pos::new(p.row, prev(line, p.col));
             let erased = line[start.col..p.col].to_vec();
-            self.erase(start, p)?;
+            self.erase(start, Pos::new(p.row, p.col + blanks))?;
             self.insert(&old)?;
             self.pos = start;
             self.insertion.forget(&erased);

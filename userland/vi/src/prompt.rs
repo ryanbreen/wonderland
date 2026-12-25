@@ -74,21 +74,39 @@ impl Prompt {
             .splice(self.cursor..self.cursor, text.iter().copied());
         self.cursor += text.len();
     }
+    /// The lines of a kind that were typed, the last one at the end.
+    pub(crate) fn history(&self, kind: u8) -> &[Vec<u8>] {
+        &self.histories[usize::from(kind != b':')]
+    }
+    /// Keep a line in the history of its kind.
+    pub(crate) fn remember(&mut self, kind: u8, line: &[u8]) {
+        let history = &mut self.histories[usize::from(kind != b':')];
+        history.retain(|old| old != line);
+        history.push(line.to_vec());
+        let over = history.len().saturating_sub(KEPT);
+        history.drain(..over);
+    }
+    /// Edit a line, from a column on.
+    pub(crate) fn start(&mut self, line: Vec<u8>, col: usize) {
+        self.cursor = col.min(line.len());
+        self.line = line;
+    }
     /// Take the line away. The history of its kind keeps it.
     pub(crate) fn finish(&mut self, kind: u8) -> Vec<u8> {
+        let line = self.drop_line();
+        if kind != TEXT && !line.is_empty() {
+            self.remember(kind, &line);
+        }
+        line
+    }
+    /// Take the line away.
+    pub(crate) fn drop_line(&mut self) -> Vec<u8> {
         let line = std::mem::take(&mut self.line);
         self.cursor = 0;
         self.recalled = None;
         self.wait = None;
         self.choice = None;
         self.listing = None;
-        if kind != TEXT && !line.is_empty() {
-            let history = &mut self.histories[usize::from(kind != b':')];
-            history.retain(|old| *old != line);
-            history.push(line.clone());
-            let over = history.len().saturating_sub(KEPT);
-            history.drain(..over);
-        }
         line
     }
     pub(crate) fn erase(&mut self, start: usize) {
@@ -372,8 +390,8 @@ impl Visual {
                 self.complete_line(true);
             }
             Key::Byte(b @ (1 | 4 | 12)) if kind == b':' => self.put_endings(b),
-            // Ctrl-F, Ctrl-G, Ctrl-L, Ctrl-T, Ctrl-\, Ctrl-], and Ctrl-^
-            Key::Byte(6 | 7 | 12 | 20 | 28 | 29 | 30) => {}
+            // Ctrl-G, Ctrl-L, Ctrl-T, Ctrl-\, Ctrl-], and Ctrl-^
+            Key::Byte(7 | 12 | 20 | 28 | 29 | 30) => {}
             Key::Byte(_) => self.prompt.insert(character),
             Key::Paste(data) => {
                 // A carriage return stands for the end of a line in the text.

@@ -3,9 +3,11 @@
 //! types the command's keys again at the new cursor, so it is not tied to the old range.
 use crate::digraph::{Pair, Taken};
 use crate::insert::{plain_key, Insertion, Quote};
+use crate::line_window::LineWindow;
 use crate::motion::{first, next, prev, Keys, Offset, Pos, Shape};
 use crate::operate::{Selection, Size};
 use crate::pager::Pager;
+use crate::places::Where;
 use crate::prompt::Prompt;
 use crate::rows::Measured;
 use crate::windows::{Aim, Windows};
@@ -35,6 +37,8 @@ pub const MAX_COUNT: usize = 100_000;
 const WINDOW: u8 = control(b'W');
 /// Ctrl-W and g after it, as a prefix.
 const WINDOW_G: u8 = WINDOW | 0x80;
+/// gr, which waits for a character.
+const OVER: u8 = b'r' | 0x80;
 /// The most that a command which goes to a line or a column in one step takes.
 const FARTHEST: usize = 999_999_999;
 /// A key that has no meaning here.
@@ -167,6 +171,9 @@ pub struct Visual {
     pub(crate) covered: Option<Vec<Vec<u8>>>,
     pub prompt: Prompt,
     pub asking: Option<u8>,
+    pub(crate) line_window: Option<LineWindow>,
+    /// The cursor can be after the last character of its line until the next key.
+    pub(crate) beyond: bool,
     /// The command line that takes text, and the lines of it so far. Each comes at a prompt
     /// without a sign, whose name in `asking` is TEXT.
     pub(crate) gathered: (Vec<u8>, Vec<Vec<u8>>),
@@ -183,6 +190,8 @@ pub struct Visual {
     pub show_match: Option<Pos>,
     /// :noh keeps hlsearch quiet until the next search.
     pub(crate) unlit: bool,
+    /// Lines that are put get the indent of the cursor's line.
+    pub(crate) aligned: bool,
     /// The register that q records in, and the keys so far.
     pub recording: Option<(u8, Vec<u8>)>,
     /// The command line is that of the operator !, which dot repeats.
@@ -380,6 +389,7 @@ impl Visual {
         self.failed = false;
         self.moved = false;
         self.naming = false;
+        self.beyond = false;
         let once = self.insertion.once.is_some();
         if self.keys.is_empty() && self.editor.question().is_none() {
             self.place();
@@ -393,6 +403,7 @@ impl Visual {
         };
         self.keys.push(key.clone());
         let result = self.assemble(key, out);
+        let result = result.and_then(|()| self.settle_line_window(out));
         if let Err(e) = result {
             self.fail(e);
         }
@@ -400,7 +411,7 @@ impl Visual {
             self.sized = None;
         }
         // A selection can reach the end of its line, past the last character.
-        let past = self.inserting || self.anchor.is_some();
+        let past = self.inserting || self.anchor.is_some() || self.beyond;
         self.pos = self.clamp(self.pos, past);
         if self.idle() {
             self.remember_change();
@@ -519,6 +530,9 @@ impl Visual {
     }
 
     fn dispatch(&mut self, key: Key, character: &[u8], out: &mut dyn io::Write) -> Result<()> {
+        if self.line_window_key(&key, out)? {
+            return Ok(());
+        }
         if self.inserting {
             return self.input_key(key, character);
         }
@@ -581,10 +595,15 @@ impl Visual {
             self.count = (self.count * 10 + usize::from(k - b'0')).min(FARTHEST);
             return Ok(());
         }
-        if self.prefix.is_some_and(|prefix| b"rfFtT".contains(&prefix)) {
+        if self
+            .prefix
+            .is_some_and(|prefix| b"rfFtT\xf2".contains(&prefix))
+        {
             self.awaited = match k {
                 11 => Some(Awaited::Pair(Pair::default())),
-                22 if self.prefix == Some(b'r') => Some(Awaited::Quote(Quote::default())),
+                22 if matches!(self.prefix, Some(b'r' | OVER)) => {
+                    Some(Awaited::Quote(Quote::default()))
+                }
                 _ => None,
             };
             if self.awaited.is_some() {
@@ -594,7 +613,7 @@ impl Visual {
         if let Some(prefix) = self.prefix.take() {
             let entered = matches!(self.keys.last(), Some(Key::Enter));
             // An arrow stands for a command, and not for a character or a name.
-            if character.is_empty() && !entered && b"rfFtTm'`\"@q".contains(&prefix) {
+            if character.is_empty() && !entered && b"rfFtTm'`\"@q\xf2".contains(&prefix) {
                 return Err(NO_CHARACTER);
             }
             return self.prefixed(prefix, k, character, entered, out);
@@ -748,14 +767,25 @@ impl Visual {
                 self.recording = Some((r, Vec::new()));
                 Ok(())
             }
+            (b'q', b':' | b'/' | b'?') if self.anchor.is_none() => self.open_line_window(k, b"", 0),
             (b'r', _) => {
                 self.replace_characters(character, entered)?;
                 self.goal = None;
                 Ok(())
             }
+            (OVER, _) if entered => self.replace_characters(character, entered),
+            (OVER, _) => self.replace_cells(character),
+            (b'g', b'r') if self.anchor.is_none() && self.op.is_none() => {
+                self.prefix = Some(OVER);
+                Ok(())
+            }
             (WINDOW, b'g') => {
                 self.prefix = Some(WINDOW_G);
                 Ok(())
+            }
+            (WINDOW_G, b'f' | b'F') => {
+                let (_, count) = self.take_count()?;
+                self.open_named(Where::Page, k == b'F', count, out)
             }
             (WINDOW_G, b't' | b'T' | 9) => self.command((b'g', k), out),
             (WINDOW, _) => {
@@ -824,6 +854,14 @@ impl Visual {
     fn answer(&mut self, key: Key, character: &[u8], out: &mut dyn io::Write) -> Result<()> {
         let kind = self.asking.unwrap_or(b':');
         if !self.prompt.quoting() {
+            if key == Key::Byte(6) && kind != TEXT {
+                let (line, col) = (
+                    self.prompt.line().to_vec(),
+                    self.prompt.before_cursor().len(),
+                );
+                self.prompt.drop_line();
+                return self.open_line_window(kind, &line, col);
+            }
             let empty = self.prompt.line().is_empty();
             let leaves = matches!(key, Key::Escape | Key::Byte(3));
             let erases = matches!(key, Key::Backspace | Key::Delete) && empty;
@@ -862,6 +900,16 @@ impl Visual {
         if kind == b':' && !self.filtering && self.op.is_some() {
             return self.operate_to_command(&line, out);
         }
+        self.run_line(kind, line, out)
+    }
+
+    /// Do what a command line or a search says.
+    pub(crate) fn run_line(
+        &mut self,
+        kind: u8,
+        line: Vec<u8>,
+        out: &mut dyn io::Write,
+    ) -> Result<()> {
         if kind == b':' && !self.filtering && bu_lines::takes_text(&line) {
             self.locate();
             self.editor.check_lines(&line)?;
@@ -1004,7 +1052,7 @@ impl Visual {
                     || matches!(keys, (0, b'D' | b'Y' | b'C' | b'S'))
                     || matches!(keys, (b'g', b'u' | b'U' | b'~' | b'?' | b'q' | b'w')));
         let inserts = matches!(keys, (0, b'i' | b'a' | b'A' | b'I' | b'o' | b'O' | b'R'))
-            || matches!(keys, (b'g', b'i' | b'I'));
+            || matches!(keys, (b'g', b'i' | b'I' | b'R'));
         let most = if one_step { FARTHEST } else { MAX_COUNT };
         if inserts && self.op.is_none() && self.anchor.is_none() && self.count > most {
             // What is typed next is text, and never commands.
@@ -1035,7 +1083,8 @@ impl Visual {
             return self.apply(op, Pos::new(row, col), Shape::Lines, false);
         }
         if op.is_none() {
-            if self.anchor.is_some() && !matches!(keys, (b'g', b't' | b'T' | 9)) {
+            let places = matches!(keys, (b'g', b't' | b'T' | 9 | b'f' | b'F') | (0, 29 | b'K'));
+            if self.anchor.is_some() && !places {
                 if self.selection_command(keys, count)? {
                     return Ok(());
                 }
@@ -1051,7 +1100,10 @@ impl Visual {
             keys,
             (0, b'G' | b'n' | b'N' | b'*' | b'#' | b'H' | b'M' | b'L')
         ) || matches!(keys, (0, b'%' | b'(' | b')' | b'{' | b'}'))
-            || matches!(keys, (b'[' | b']', _) | (b'g', b'g' | b'*' | b'#' | b'o'));
+            || matches!(
+                keys,
+                (b'[' | b']', _) | (b'g', b'g' | b'*' | b'#' | b'o' | b'd' | b'D')
+            );
         match jumps {
             true if keys.0 == 0 && matches!(k, b'n' | b'N' | b'*' | b'#') => {
                 self.operate_after_search(op, p, shape)?;
@@ -1136,8 +1188,14 @@ impl Visual {
                 let (p, shape) = self.motion((0, if back { b'h' } else { b'l' }), n, Some(op))?;
                 self.apply(Some(op), p, shape, false)?;
             }
-            (0, b'i' | b'a' | b'A' | b'I' | b'o' | b'O' | b'R') | (b'g', b'i' | b'I') => {
+            (0, b'i' | b'a' | b'A' | b'I' | b'o' | b'O' | b'R') | (b'g', b'i' | b'I' | b'R') => {
                 self.insert_command(keys, n)?;
+            }
+            (b'[' | b']', b'p' | b'P') => {
+                self.aligned = true;
+                let result = self.put(keys == (b']', b'p'), n, false);
+                self.aligned = false;
+                result?;
             }
             (0 | b'g', b'p' | b'P') => self.put(k == b'p', n, keys.0 == b'g')?,
             (0, b'u' | 18) => {
@@ -1212,19 +1270,11 @@ impl Visual {
                 self.go_to_buffer(number, None, out)?;
             }
             (0, 29) => {
-                let line = self.line(self.pos.row);
-                let mut start = self.pos.col;
-                let mut end = start;
-                while start > 0 && word(line[start - 1]) {
-                    start -= 1;
-                }
-                while end < line.len() && word(line[end]) {
-                    end += 1;
-                }
-                let tag = line[start..end].to_vec();
-                self.editor.tag(&tag, false)?;
-                self.sync();
+                self.tag_key(false, count, false, out)?;
             }
+            (0, 20) => self.tag_key(true, count, false, out)?,
+            (b'g', b'f' | b'F') => self.open_named(Where::Here, k == b'F', count, out)?,
+            (0, b'K') => self.open_manual(count, out)?,
             _ => return Ok(false),
         }
         Ok(true)

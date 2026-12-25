@@ -120,7 +120,17 @@ impl Visual {
 
     /// The columns that a message has before the ruler and the keys of a command.
     fn message_room(&self, cols: usize) -> usize {
-        let ruler = if self.editor.flag("ruler") { 18 } else { 0 };
+        let status = match self.editor.num("laststatus") {
+            0 => false,
+            1 => self.windows.are_many(),
+            _ => true,
+        };
+        // Measured: the ruler is in the status line if there is one.
+        let ruler = match status {
+            true => 1,
+            false if self.editor.flag("ruler") => 18,
+            false => 0,
+        };
         let keys = if self.editor.flag("showcmd") { 11 } else { 0 };
         cols.saturating_sub(ruler + keys)
     }

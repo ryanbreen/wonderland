@@ -316,7 +316,10 @@ impl Visual {
             String::new()
         } else if self.inserting {
             let kind = if self.insertion.replacing() {
-                "REPLACE"
+                match self.insertion.over_cells() {
+                    true => "VREPLACE",
+                    false => "REPLACE",
+                }
             } else {
                 "INSERT"
             };
@@ -557,6 +560,12 @@ impl Visual {
                     line.cells += number;
                 }
             }
+            if let Some(sign) = self.line_sign() {
+                for line in &mut painted {
+                    line.text.insert(0, sign);
+                    line.cells += 1;
+                }
+            }
             if row == here.row {
                 let (down, col) = self.cell(&rows, here);
                 cursor = (out.len() + down + 1, col + 1);
@@ -582,7 +591,7 @@ impl Visual {
     /// Where the cursor is on the screen, from the row where its line starts.
     pub(crate) fn cell(&self, rows: &Rows, here: Pos) -> (usize, usize) {
         let col = self.cursor_column(rows, here);
-        let number = self.number_width();
+        let number = self.margin();
         let skip = if here.row == self.top { self.skip } else { 0 };
         match rows.wrap {
             true => (

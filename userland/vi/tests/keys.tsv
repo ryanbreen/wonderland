@@ -191,6 +191,10 @@
 =	text 178	ab ä\n
 =	text 179	abcd\n
 =	text 180	abcdef\nabcdef\nabcdef\n
+=	text 181	int count;\n// count\nint f(int count)\n{\n    char *s = "count"; int xcount;\n    x = 'c' + count; /* count */ int COUNT;\n    // count\n    y = count;\n}\n\nint count2;\nint g(void)\n{\n    return COUNT + count;\n}\n
+=	text 182	// foo\n\n{\n  "foo" 'foo' foo\nfoo\n
+=	text 183	if a\n    one two\n        three\nb\n\tt\n
+=	text 184	a\n
 text 1	1	1		:s+a\\+b+X+\r	a+b X a\\+b\n	1	1	
 text 2	1	1		:s|a\\|b|X|\r	=	1	1	
 text 3	1	1		:s.a\\.b.X.\r	X axb\n	1	1	
@@ -1208,6 +1212,37 @@ text 176	1	1	dg	Aa\x08:o\x08:x\x08y	abäöy\n	1	7
 text 179	1	1		r\x16065lr\x16x42lr\x16u20ac	AB€d\n	1	3	
 text 176	1	1		A\x1665x\x161x2\x16x41x\x16u41u\x16o101o	abA\x12AxAAo\n	1	9	
 text 180	1	1		l\x16jlcXYZ\e.	aXYXYZef\naXYXYZef\nabcdef\n	1	6	Zd\nZd
+text 181	1	1		8Gwwgdx	int count;\n// count\nint f(int ount)\n{\n    char *s = "count"; int xcount;\n    x = 'c' + count; /* count */ int COUNT;\n    // count\n    y = count;\n}\n\nint count2;\nint g(void)\n{\n    return COUNT + count;\n}\n	3	11	c
+text 181	1	1		8GwwgDx	int ount;\n// count\nint f(int count)\n{\n    char *s = "count"; int xcount;\n    x = 'c' + count; /* count */ int COUNT;\n    // count\n    y = count;\n}\n\nint count2;\nint g(void)\n{\n    return COUNT + count;\n}\n	1	5	c
+text 181	1	1		8Gwwgdnx	int count;\n// count\nint f(int count)\n{\n    char *s = "ount"; int xcount;\n    x = 'c' + count; /* count */ int COUNT;\n    // count\n    y = count;\n}\n\nint count2;\nint g(void)\n{\n    return COUNT + count;\n}\n	5	16	c
+text 181	1	1		8Gwwgd``x	int count;\n// count\nint f(int count)\n{\n    char *s = "count"; int xcount;\n    x = 'c' + count; /* count */ int COUNT;\n    // count\n    y = ount;\n}\n\nint count2;\nint g(void)\n{\n    return COUNT + count;\n}\n	8	9	c
+text 181	1	1	ic	14Gwwgdx	int count;\n// count\nint f(int count)\n{\n    char *s = "count"; int xcount;\n    x = 'c' + count; /* count */ int COUNT;\n    // count\n    y = count;\n}\n\nint count2;\nint g(void)\n{\n    return COUNT  count;\n}\n	14	18	+
+text 181	1	1		14Gwwgdx	int count;\n// count\nint f(int count)\n{\n    char *s = "count"; int xcount;\n    x = 'c' + count; /* count */ int COUNT;\n    // count\n    y = count;\n}\n\nint count2;\nint g(void)\n{\n    return COUNT  count;\n}\n	14	18	+
+text 181	1	1		14Gwwd2gDx	int  count;\n}\n	1	5	+
+text 181	1	1		8Gwwdgd	int count;\n// count\nint f(int count;\n}\n\nint count2;\nint g(void)\n{\n    return COUNT + count;\n}\n	3	11	count)\n{\n    char *s = "count"; int xcount;\n    x = 'c' + count; /* count */ int COUNT;\n    // count\n    y = 
+text 182	1	1		Ggdx	// foo\n\n{\n  "foo" 'foo' oo\nfoo\n	4	15	f
+text 183	1	1		yyjj]p	if a\n    one two\n        three\n\tif a\nb\n\tt\n	4	2	if a\n
+text 183	1	1		jyjG]p	if a\n    one two\n        three\nb\n\tt\n\tone two\n\t    three\n	6	2	    one two\n        three\n
+text 183	1	1		jyjG[p	if a\n    one two\n        three\nb\n\tone two\n\t    three\n\tt\n	5	2	    one two\n        three\n
+text 183	1	1		jyjgg2]p	if a\none two\n    three\none two\n    three\n    one two\n        three\nb\n\tt\n	2	1	    one two\n        three\n
+text 183	1	1		jyjG[P	if a\n    one two\n        three\nb\n\tone two\n\t    three\n\tt\n	5	2	    one two\n        three\n
+text 183	1	1	et sw=4	jyjG]p	if a\n    one two\n        three\nb\n\tt\n        one two\n            three\n	6	9	    one two\n        three\n
+text 183	1	1		jwyw3G]p	if a\n    one two\n        tone hree\nb\n\tt\n	3	13	one 
+text 183	1	1		3Gyy2G]p;.	if a\n    one two\n    three\n    three\n        three\nb\n\tt\n	4	5	        three\n
+text 183	1	1		jyyjV]p	if a\n    one two\none two\nb\n\tt\n	3	1	        three\n
+text 183	1	1		2G0gRXYZ\e	if a\nXYZ one two\n        three\nb\n\tt\n	2	3	
+text 183	1	1		5G0gRXY\e	if a\n    one two\n        three\nb\nXY\tt\n	5	2	
+text 183	1	1		5G0gRXYabcdefgh\e	if a\n    one two\n        three\nb\nXYabcdefgh\n	5	10	
+text 183	1	1		5G0gRa\tb\e	if a\n    one two\n        three\nb\na\tb\n	5	3	
+text 183	1	1		5G0gRab\x08\x08\e	=	5	1	
+text 183	1	1		2G0gRab\rcd\e	if a\nab\ncd      three\nb\n\tt\n	3	2	
+text 183	1	1		2GwgRlongerthantheline\e	if a\n    one longerthantheline\n        three\nb\n\tt\n	2	25	
+text 183	1	1		2G02gRab\e	if a\nababone two\n        three\nb\n\tt\n	2	4	
+text 183	1	1		2G0gRab\ej.	if a\nab  one two\n ab     three\nb\n\tt\n	3	3	
+text 183	1	1		5G0grx	if a\n    one two\n        three\nb\nx\tt\n	5	1	
+text 183	1	1		5G02grx	if a\n    one two\n        three\nb\nxx\tt\n	5	2	
+text 183	1	1		2GvgRx\e	if a\nx\n        three\nb\n\tt\n	2	1	    one two\n
+text 184	1	1		:r !echo 'a\\\\!b' "\\"\\\\%c"\r	a\na\\!b "\\%c\n	2	1	
 words	1	1		h	=	1	1	
 words	2	3		2h	=	2	1	
 words	3	7		3h	=	3	4	

@@ -146,7 +146,6 @@ const COMMANDS: &[(&str, usize, u8)] = &[
     ("substitute", 1, b's'),
     ("suspend", 3, b'K'),
     ("t", 1, b't'),
-    ("tag", 2, b'U'),
     ("undo", 1, b'u'),
     ("version", 2, b'J'),
     ("vglobal", 1, b'v'),
@@ -954,7 +953,6 @@ impl Editor {
                     | b'F'
                     | b'T'
                     | b'L'
-                    | b'U'
                     | b'K'
                     | b'x'
                     | b'a'
@@ -1282,7 +1280,6 @@ impl Editor {
             }
             b'P' if ex => self.preserve()?,
             b'T' if ex => self.recover(&self.filename(trimmed(s))?, force)?,
-            b'U' if ex => self.tag(s.trim_ascii(), force)?,
             b'J' if self.silent() => {}
             b'J' if ex => {
                 writeln!(out, "Wonderland ex {}", self.options.version).map_err(|_| WRITE)?

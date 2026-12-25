@@ -808,6 +808,23 @@ file	code.h	#ifndef CODE_H\nint compute(int column);\n#endif\n
 |f14 text              |f14 text
 |f          1,1     Top f          1,1    Top
 @1,1
+= words		3G	:sp\r
+|alpha beta alphabet
+|alphonse gamma
+|al
+|beta alpine
+|allow alpha
+|~
+|~
+|words                     3,1            All
+|alpha beta alphabet
+|alphonse gamma
+|al
+|beta alpine
+|allow alpha
+|~
+|words                     3,1            All
+@3,1
 = f		:sp g\r	5j	dd
 |g1 other text
 |g2 other text

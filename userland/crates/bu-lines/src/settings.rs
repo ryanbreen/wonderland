@@ -50,6 +50,7 @@ const OPTIONS: &[Entry] = &[
     ("ignorecase", "ic", Flag(false)),
     ("incsearch", "is", Flag(false)),
     ("joinspaces", "js", Flag(true)),
+    ("keywordprg", "kp", Text(b"man")),
     ("laststatus", "ls", Number(1)),
     ("linebreak", "lbr", Flag(false)),
     ("list", "", Flag(false)),
@@ -65,6 +66,7 @@ const OPTIONS: &[Entry] = &[
         Text(b"IPLPPPQPP TPHPLIPpLpItpplpipbp"),
     ),
     ("paste", "", Flag(false)),
+    ("path", "pa", Text(b".,/usr/include,,")),
     ("prompt", "", Flag(true)),
     ("pumheight", "ph", Number(0)),
     ("pumwidth", "pw", Number(15)),
@@ -97,7 +99,7 @@ const OPTIONS: &[Entry] = &[
     ("swapfile", "swf", Flag(true)),
     ("tabstop", "ts", Number(8)),
     ("taglength", "tl", Number(0)),
-    ("tags", "tag", Text(b"tags")),
+    ("tags", "tag", Text(b"./tags,./TAGS,tags,TAGS")),
     ("term", "", Text(b"")),
     ("terse", "", Flag(false)),
     ("textwidth", "tw", Number(0)),
@@ -304,12 +306,8 @@ fn string(s: &mut &[u8]) -> Vec<u8> {
             break;
         }
         *s = rest;
-        if b == b'\\'
-            && matches!(
-                rest.first(),
-                Some(b' ' | b'\t' | b'\\' | b'|' | b'"' | b'\n')
-            )
-        {
+        if b == b'\\' && !rest.is_empty() {
+            // Measured: it goes away in front of any character.
             value.push(rest[0]);
             *s = &rest[1..];
         } else {
@@ -761,6 +759,8 @@ const LISTS: &[&str] = &[
     "fileformats",
     "listchars",
     "nrformats",
+    "path",
+    "tags",
 ];
 
 /// A text option's value after "+=", "-=", "^=", or "=" and some text.
@@ -801,6 +801,8 @@ fn is_valid(key: &str, value: &[u8]) -> bool {
             .split(|&b| b == b',')
             .all(|part| [&b""[..], b"bin", b"octal", b"hex"].contains(&part)),
         "cinoptions" => lengths(value).is_some(),
+        // Folders to search with those in them are not here.
+        "path" => !value.iter().any(|b| b"*;".contains(b)),
         // Either every bell is off, or none is.
         "belloff" => value.is_empty() || value == b"all",
         "complete" => value

@@ -1015,3 +1015,34 @@ ab\n	Aa\x08:o\x08:x\x08y	dg
 abcd\n	r\x16065lr\x16x42lr\x16u20ac
 ab\n	A\x1665x\x161x2\x16x41x\x16u41u\x16o101o
 abcdef\nabcdef\nabcdef\n	l\x16jlcXYZ\x1b.
+int count;\n// count\nint f(int count)\n{\n    char *s = "count"; int xcount;\n    x = 'c' + count; /* count */ int COUNT;\n    // count\n    y = count;\n}\n\nint count2;\nint g(void)\n{\n    return COUNT + count;\n}\n	8Gwwgdx
+int count;\n// count\nint f(int count)\n{\n    char *s = "count"; int xcount;\n    x = 'c' + count; /* count */ int COUNT;\n    // count\n    y = count;\n}\n\nint count2;\nint g(void)\n{\n    return COUNT + count;\n}\n	8GwwgDx
+int count;\n// count\nint f(int count)\n{\n    char *s = "count"; int xcount;\n    x = 'c' + count; /* count */ int COUNT;\n    // count\n    y = count;\n}\n\nint count2;\nint g(void)\n{\n    return COUNT + count;\n}\n	8Gwwgdnx
+int count;\n// count\nint f(int count)\n{\n    char *s = "count"; int xcount;\n    x = 'c' + count; /* count */ int COUNT;\n    // count\n    y = count;\n}\n\nint count2;\nint g(void)\n{\n    return COUNT + count;\n}\n	8Gwwgd``x
+int count;\n// count\nint f(int count)\n{\n    char *s = "count"; int xcount;\n    x = 'c' + count; /* count */ int COUNT;\n    // count\n    y = count;\n}\n\nint count2;\nint g(void)\n{\n    return COUNT + count;\n}\n	14Gwwgdx	ic
+int count;\n// count\nint f(int count)\n{\n    char *s = "count"; int xcount;\n    x = 'c' + count; /* count */ int COUNT;\n    // count\n    y = count;\n}\n\nint count2;\nint g(void)\n{\n    return COUNT + count;\n}\n	14Gwwgdx
+int count;\n// count\nint f(int count)\n{\n    char *s = "count"; int xcount;\n    x = 'c' + count; /* count */ int COUNT;\n    // count\n    y = count;\n}\n\nint count2;\nint g(void)\n{\n    return COUNT + count;\n}\n	14Gwwd2gDx
+int count;\n// count\nint f(int count)\n{\n    char *s = "count"; int xcount;\n    x = 'c' + count; /* count */ int COUNT;\n    // count\n    y = count;\n}\n\nint count2;\nint g(void)\n{\n    return COUNT + count;\n}\n	8Gwwdgd
+// foo\n\n{\n  "foo" 'foo' foo\nfoo\n	Ggdx
+if a\n    one two\n        three\nb\n\tt\n	yyjj]p
+if a\n    one two\n        three\nb\n\tt\n	jyjG]p
+if a\n    one two\n        three\nb\n\tt\n	jyjG[p
+if a\n    one two\n        three\nb\n\tt\n	jyjgg2]p
+if a\n    one two\n        three\nb\n\tt\n	jyjG[P
+if a\n    one two\n        three\nb\n\tt\n	jyjG]p	et sw=4
+if a\n    one two\n        three\nb\n\tt\n	jwyw3G]p
+if a\n    one two\n        three\nb\n\tt\n	3Gyy2G]p;.
+if a\n    one two\n        three\nb\n\tt\n	jyyjV]p
+if a\n    one two\n        three\nb\n\tt\n	2G0gRXYZ\x1b
+if a\n    one two\n        three\nb\n\tt\n	5G0gRXY\x1b
+if a\n    one two\n        three\nb\n\tt\n	5G0gRXYabcdefgh\x1b
+if a\n    one two\n        three\nb\n\tt\n	5G0gRa\tb\x1b
+if a\n    one two\n        three\nb\n\tt\n	5G0gRab\x08\x08\x1b
+if a\n    one two\n        three\nb\n\tt\n	2G0gRab\rcd\x1b
+if a\n    one two\n        three\nb\n\tt\n	2GwgRlongerthantheline\x1b
+if a\n    one two\n        three\nb\n\tt\n	2G02gRab\x1b
+if a\n    one two\n        three\nb\n\tt\n	2G0gRab\x1bj.
+if a\n    one two\n        three\nb\n\tt\n	5G0grx
+if a\n    one two\n        three\nb\n\tt\n	5G02grx
+if a\n    one two\n        three\nb\n\tt\n	2GvgRx\x1b
+a\n	:r !echo 'a\\\\!b' "\\"\\\\%c"\r

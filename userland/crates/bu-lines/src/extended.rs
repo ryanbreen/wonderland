@@ -1,14 +1,7 @@
 //! POSIX.1-2024 ex, command descriptions and argument list processing.
 use super::{buffers::Leaving, seen, Editor, RegisterShape, Result, ADDRESS, WRITE};
-use std::{
-    ffi::OsStr,
-    io::{self, Write},
-    os::unix::ffi::OsStrExt,
-};
+use std::io::Write;
 
-fn fields(s: &[u8]) -> impl Iterator<Item = &[u8]> {
-    s.split(u8::is_ascii_whitespace).filter(|s| !s.is_empty())
-}
 impl Editor {
     pub fn macro_bytes(&mut self, key: u8) -> Result<Vec<u8>> {
         let reg = if key == b'@' {
@@ -176,48 +169,6 @@ impl Editor {
             format!("{more} more file{s} to edit").as_bytes(),
             "More files",
         ))
-    }
-    pub fn tag(&mut self, tag: &[u8], force: bool) -> Result<()> {
-        // POSIX ctags output. Parse the third field as an address.
-        let limit = self.num("taglength");
-        for file in fields(self.value("tags").to_vec().as_slice()) {
-            let Ok(data) = std::fs::read(OsStr::from_bytes(file)) else {
-                continue;
-            };
-            for line in data.split(|b| *b == b'\n') {
-                let mut parts = line.splitn(3, |b| *b == b'\t');
-                let (Some(key), Some(path), Some(addr)) =
-                    (parts.next(), parts.next(), parts.next())
-                else {
-                    continue;
-                };
-                if key != tag
-                    && (limit == 0
-                        || key.len() < limit
-                        || tag.len() < limit
-                        || key[..limit] != tag[..limit])
-                {
-                    continue;
-                }
-                if self.name != path {
-                    let how = Leaving {
-                        force,
-                        write: true,
-                        ..Default::default()
-                    };
-                    self.visit(path, how, &mut io::sink())?;
-                    self.went = None;
-                }
-                let mut rest = addr;
-                let row = self.address(&mut rest)?.ok_or(ADDRESS)?;
-                if !rest.is_empty() && !rest.starts_with(b";\"") {
-                    return Err(ADDRESS);
-                }
-                self.buffer.focus(row);
-                return Ok(());
-            }
-        }
-        Err(self.blame(tag, "Tag not found"))
     }
     pub fn current_name(&self) -> &[u8] {
         &self.name

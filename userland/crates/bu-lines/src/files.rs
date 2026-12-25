@@ -312,18 +312,20 @@ impl Editor {
             false => Vec::new(),
         };
         let mut quote = 0;
+        let mut escapes = false;
         let mut it = cmd.iter().copied().peekable();
         while let Some(b) = it.next() {
+            let escaped = std::mem::take(&mut escapes);
             match b {
-                b'\\' => {
-                    if !matches!(it.peek(), Some(b'%' | b'#' | b'!')) {
+                b'\\' => match it.next_if(|b| matches!(b, b'%' | b'#' | b'!')) {
+                    // Measured: this is so after another backslash too.
+                    Some(sign) => script.push(sign),
+                    None => {
                         script.push(b);
+                        escapes = !escaped && quote != b'\'';
                     }
-                    if let Some(next) = it.next() {
-                        script.push(next);
-                    }
-                }
-                b'\'' | b'"' => {
+                },
+                b'\'' | b'"' if !escaped => {
                     if quote == b {
                         quote = 0;
                     } else if quote == 0 {
@@ -706,6 +708,9 @@ impl Editor {
         force: bool,
         out: &mut dyn Write,
     ) -> Result<()> {
+        if arg.is_empty() || cmd == b'f' {
+            self.not_aside()?;
+        }
         // Decide whether this is a shell command before expanding a
         // pathname. The current file's name may itself begin with '!'.
         // Measured: of the commands of ex only :w and :r take a shell command. :wq, :x, :up,

@@ -124,6 +124,13 @@ Undo the last change, and take that back. A second u takes back the first one, a
 the text after change N, also if that was undone before another change was made, and undolist lists the last change of
 each such branch. earlier and later take a number of changes, a time such as 10m, or a number of writes such as 1f.
 .TP
+.B ta[g] NAME, po[p], tags, tn[ext], tp[revious], tf[irst], tr[ewind], tl[ast]
+Go to the definition of a name that a file of the option tags has, and back to where the tag command was given, list the way
+back, and go through the definitions of a name that has several.
+.TP
+.B fin[d] NAME
+Edit the first file of this name in the folders of the option path, or with a number before it a later one.
+.TP
 .B norm[al] KEYS
 Type KEYS as commands of vi, once or on each line of the range. With ! they are used without mappings.
 .TP
@@ -151,8 +158,8 @@ Run a command, or pass a range of lines through it, start a shell, and stop the 
 .B se[t], map, unm[ap], ab[breviate], una[bbreviate]
 Show and change options, and define keys and abbreviations for vi, which describes them.
 .TP
-.B so[urce], @, ta[g], cd, pre[serve], rec[over], ve[rsion], vi[sual], o[pen]
-Run the commands in a file or in a register, go to a tag, change the directory, or with cd \- go back to the one before,
+.B so[urce], @, cd, pre[serve], rec[over], ve[rsion], vi[sual], o[pen]
+Run the commands in a file or in a register, change the directory, or with cd \- go back to the one before,
 save the edits for \-r, recover them, show the version, and start vi, with one line for open. A line of a file that starts
 with \e continues the one before, but not with \-s or \-u until set nocompatible.
 .SH FILE NAMES

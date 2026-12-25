@@ -246,6 +246,11 @@ impl Rows {
 
 impl Visual {
     /// The columns of the numbers beside the text.
+    /// The columns before the text: the sign of a command line, and the line's number.
+    pub(crate) fn margin(&self) -> usize {
+        usize::from(self.line_sign().is_some()) + self.number_width()
+    }
+
     pub(crate) fn number_width(&self) -> usize {
         if !self.editor.numbered() && !self.editor.flag("relativenumber") {
             return 0;
@@ -258,7 +263,7 @@ impl Visual {
     pub(crate) fn rows(&self) -> Rows {
         let wrap = self.editor.flag("wrap");
         let mark = self.editor.value("showbreak").to_vec();
-        let width = (self.width() - self.number_width()).max(1);
+        let width = (self.width() - self.margin()).max(1);
         let marked = self.columns().width(&mark);
         let marked = if wrap && marked < width { marked } else { 0 };
         let breaks = self.editor.flag("linebreak").then(|| {

@@ -398,6 +398,26 @@ impl Visual {
     }
 
     /// r replaces characters with one that is typed next.
+    /// gr writes over the columns that a character takes, as gR does.
+    pub(crate) fn replace_cells(&mut self, character: &[u8]) -> Result<()> {
+        let (_, count) = self.take_count()?;
+        let from = self.pos;
+        if from.col >= self.line(from.row).len() {
+            return Err("End of line");
+        }
+        for _ in 0..count.max(1) {
+            let p = self.pos;
+            let (end, blanks) = self.under_cells(character);
+            self.erase(p, Pos::new(p.row, end))?;
+            self.insert(&[character, &b" ".repeat(blanks)].concat())?;
+            self.pos.col -= blanks;
+        }
+        self.span(from, self.pos);
+        self.pos.col = prev(self.line(self.pos.row), self.pos.col);
+        self.unsay();
+        Ok(())
+    }
+
     pub(crate) fn replace_characters(&mut self, character: &[u8], entered: bool) -> Result<()> {
         if self.anchor.is_some() {
             return self.replace_selection(character, entered);
@@ -513,7 +533,11 @@ impl Visual {
                     self.editor.buffer.edit(0, 0, vec![Text::from(&b""[..])])?;
                 }
                 let at = self.pos.row - usize::from(!after);
-                let lines: Vec<_> = (0..n).flat_map(|_| data.iter().cloned()).collect();
+                let shifted = match self.aligned {
+                    true => self.shifted_to(data, self.pos.row),
+                    false => data.to_vec(),
+                };
+                let lines: Vec<_> = (0..n).flat_map(|_| shifted.iter().cloned()).collect();
                 let count = lines.len();
                 self.editor.buffer.edit(at, 0, lines)?;
                 self.editor.buffer.span_lines(at + 1, at + count);
@@ -529,6 +553,23 @@ impl Visual {
             RegisterShape::Block(width) => self.put_block(data, width, after, n, follow)?,
         }
         Ok(())
+    }
+
+    /// Lines with the indent of another one, and what is deeper in them with more.
+    fn shifted_to(&self, data: &[Text], row: usize) -> Vec<Text> {
+        let columns = self.columns();
+        let split = |line: &[u8]| line.iter().take_while(|b| blank(b)).count();
+        let indent = |line: &[u8]| columns.width(&line[..split(line)]);
+        let first = data.first().map_or(0, |line| indent(line));
+        let to = indent(self.line(row));
+        let shift = |line: &Text| {
+            if line.is_empty() {
+                return line.clone();
+            }
+            let width = (indent(line) + to).saturating_sub(first);
+            Text::from([&self.editor.gap(0, width)[..], &line[split(line)..]].concat())
+        };
+        data.iter().map(shift).collect()
     }
 
     fn put_block(
@@ -953,13 +994,19 @@ impl Visual {
             (0, b'y') => (b'y', false),
             (0, b'Y') => (b'y', true),
             (0, b'c' | b's') => (b'c', false),
-            (0, b'S' | b'R') => (b'c', true),
+            (0, b'S' | b'R') | (b'g', b'R') => (b'c', true),
             (0, b'C') => (b'c', true),
             (0, b'<' | b'>' | b'!' | b'J' | b'p' | b'P') => (k, false),
             (0 | b'g', b'u' | b'U' | b'~') | (b'g', b'?') => (k, false),
             (0, b'=') => (k, true),
             (b'g', b'q' | b'w') => (k, true),
             (b'g', b'J') => (b'j', false),
+            (b'[' | b']', b'p' | b'P') => {
+                self.aligned = true;
+                let result = self.selection_command((0, b'p'), count);
+                self.aligned = false;
+                return result;
+            }
             (0 | b'g', 1 | 24) => (k, false),
             (0, b'I' | b'A') if shape == Shape::Block => (k, false),
             (0, b'I' | b'A') => (k, false),
@@ -1098,7 +1145,7 @@ impl Visual {
 
     /// Up to where a selection goes: past its last character, and past the end of the line
     /// if it went there.
-    fn selection_end(&self, end: Pos) -> Pos {
+    pub(crate) fn selection_end(&self, end: Pos) -> Pos {
         let line = self.line(end.row);
         if end.col < line.len() {
             Pos::new(end.row, next(line, end.col))

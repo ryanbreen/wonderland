@@ -114,6 +114,15 @@ impl Editor {
         command: WindowCommand,
         out: &mut dyn Write,
     ) -> Result<bool> {
+        if self.aside.is_some() {
+            return match command {
+                WindowCommand::Close { .. } => {
+                    self.aside_closes = true;
+                    Ok(true)
+                }
+                _ => self.not_aside().map(|()| false),
+            };
+        }
         if !self.ask {
             // Q leaves the windows of the screen there, and they can go away without it.
             let many = !self.elsewhere.is_empty();

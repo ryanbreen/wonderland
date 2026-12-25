@@ -9,10 +9,12 @@ mod edit;
 mod format;
 mod insert;
 mod layout;
+mod line_window;
 mod motion;
 mod object;
 mod operate;
 mod pager;
+mod places;
 mod prompt;
 mod reindent;
 mod rows;
@@ -303,7 +305,7 @@ pub fn run_with_args(
         recover,
     );
     if let Some(tag) = tag {
-        if let Err(e) = editor.tag(tag.as_bytes(), false) {
+        if let Err(e) = editor.go_to_tag(tag.as_bytes(), 1, false, &mut io::sink()) {
             return diag.error(e, 1);
         }
     } else if let Some(file) = files.first() {

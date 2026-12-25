@@ -113,6 +113,11 @@ Scroll by a page, by half of one, or by a line, down and up.
 .B zt, zz, zb, z Return, z., z\-, z+, z^
 Put the cursor's line at the top, in the middle, or at the bottom of the screen, and show the
 page after or before this one.
+.TP
+.B q:, q/, q?
+Open a window with the command lines that were typed, or with the searches. They can be edited like any text. Enter runs the one with the
+cursor, :q closes the window, and Ctrl-C takes the line back to the command line, where Ctrl-F opens the window
+with the line that is being typed.
 .SH CHANGING TEXT
 An operator takes the text that a motion crosses: dw deletes to the next word, d$ to the end
 of the line, and dj this line and the next. Typed twice it takes lines, as in dd and yy. An
@@ -137,17 +142,18 @@ Debian's settings, Q is gq.
 .B gu, gU, g~, g?
 Make lowercase or uppercase, swap the case, and apply ROT13. ~ swaps the case of a character.
 .TP
-.B i, a, I, A, o, O, gi, gI, R
+.B i, a, I, A, o, O, gi, gI, R, gR
 Insert before or after the cursor, at the start or the end of the line, on a new line below or
-above, where the last insertion ended, or in the first column. R replaces.
+above, where the last insertion ended, or in the first column. R replaces the characters, and gR the columns of the
+screen, so that the text after a tab keeps its place.
 .TP
-.B x, X, s, S, r, J, gJ
+.B x, X, s, S, r, gr, J, gJ
 Delete a character or the one before it, substitute a character or a line, replace a
-character, and join lines, with gJ without a space.
+character, or with gr a column of the screen, and join lines, with gJ without a space.
 .TP
-.B p, P, gp, gP
+.B p, P, gp, gP, ]p, [p
 Put the last text deleted or copied after or before the cursor. gp and gP leave the cursor
-after it.
+after it. ]p and [p put lines below or above with the indent of the cursor's line.
 .TP
 .B u, Ctrl-R, U, g\-, g+
 Undo, redo, and take back all changes of the last line that was changed. All that a macro or a mapping did is one
@@ -190,6 +196,25 @@ line. Ctrl-R inserts a register, Ctrl-A the last insertion, and Ctrl-E and Ctrl-
 or above. Ctrl-V inserts the next key as it is, or a character by its number, as in Ctrl-V u20ac.
 Ctrl-O runs one command. Text that the terminal pastes goes in as it is, without
 indentation or mappings.
+.SS Files, declarations, and tags
+.TP
+.B gf, gF, Ctrl-W f, Ctrl-W F, Ctrl-W gf, Ctrl-W gF
+Open the file whose name is at the cursor, here, in a new window, or in a new tab page. With F the cursor goes to the line that
+the number after the name says, as in main.c:12. The name is looked for in the folders of the option path, where . is the
+folder of this file and an empty one is the current folder. A count takes a later file of that name. In a selection the name is what is selected.
+.TP
+.B gd, gD
+Go to where the word at the cursor is declared in this function, or to the first place in the file, past comments and
+strings. n goes on from there.
+.TP
+.B K
+Open the manual page for the word at the cursor or for the selection. The option keywordprg names another program than man. A count goes to the
+program before the word, as the section 3 does in 3K.
+.TP
+.B Ctrl-], Ctrl-T, Ctrl-W ]
+Go to the definition of the word at the cursor or of the selection, which a file of the option tags names, and back to where Ctrl-] was
+typed. Each goes as many steps back as its count. Ctrl-W ] opens a window for the definition. :tag NAME, :pop, and :tags do the same and
+list the way back, and :tn, :tp, :tfirst, and :tlast go through the definitions of a name that has several.
 .SS Digraphs
 Ctrl-K and two characters insert one that the keyboard lacks, as in Ctrl-K a : for \(:a, Ctrl-K E u for the Euro
 sign, and Ctrl-K \- > for an arrow. They are those of RFC 1345 and some of Vim's, in either order. Ctrl-K works on the command
@@ -384,8 +409,11 @@ which :let mapleader sets.
 Change or show an option. :set shows the ones that were changed, and :set all shows all. :setl and :setg set
 the values that WINDOWS AND BUFFERS explains.
 .TP
-.B :pre, :rec, :sh, :so, :tag, :noh, :undo, :red, :ear, :lat
-Save the edits for \-r, recover them, start a shell, run commands from a file, go to a tag, end the
+.B :find NAME, :sf NAME, :tag NAME, :stag NAME
+Open a file from the folders of the option path, or go to a tag, here or in a new window.
+.TP
+.B :pre, :rec, :sh, :so, :noh, :undo, :red, :ear, :lat
+Save the edits for \-r, recover them, start a shell, run commands from a file, end the
 highlighting, undo, and redo. All that a command line did is one change, except that the answers
 to a :s that asks make one for each line.
 .TP
@@ -458,7 +486,7 @@ beautify (bf), digraph (dg), edcompatible (ed), joinspaces (js), nrformats (nf),
 .TP
 .B Files and commands
 autoprint (ap), autowrite (aw), belloff (bo), directory (dir), errorbells (eb), exrc, fileformat (ff), fileformats
-(ffs), mesg, prompt, readonly (ro), redraw, remap, shell (sh), slowopen (slow), swapfile (swf), taglength (tl), tags (tag),
+(ffs), keywordprg (kp), mesg, path (pa), prompt, readonly (ro), redraw, remap, shell (sh), slowopen (slow), swapfile (swf), taglength (tl), tags (tag),
 term, terse, timeout (to), timeoutlen (tm), warn, and writeany (wa)
 .PP
 A setting that vi always has can be named and changes nothing: noautoread, backspace=2, nobackup,
@@ -500,15 +528,19 @@ There are no folds and no mouse: the commands with z that fold are refused. So a
 statusline, tabline, and tabpagemax, and the keys after Ctrl-W that are not named above. Ctrl-Page Up and
 Ctrl-Page Down do nothing while text is inserted.
 .IP \(bu 2
-On the command line, Ctrl-F, Ctrl-G, Ctrl-T, and Ctrl-\e do nothing, nor does Ctrl-L in a search. Tab completes no
+On the command line, Ctrl-G, Ctrl-T, and Ctrl-\e do nothing, nor does Ctrl-L in a search. Tab completes no
 tags, mappings, or commands that vi does not have. A line that is longer than the screen moves sideways, where Vim folds it. A list
 of names that is longer than the screen shows its end.
 .IP \(bu 2
 Completion does not take words from tags, a dictionary, a thesaurus, definitions, commands, spelling, or a
 function. Each of these keys after Ctrl-X says so, and complete refuses k, s, t, ], and d. infercase is refused. Files that are
-included are looked for in the folder of the file, in /usr/include, and in the current folder.
+included are looked for in the folders of the option path.
 .IP \(bu 2
-The commands K, gd, gf, gR, ]p, and q:, and the registers "+ and "* are missing. Each says so.
+The registers "+ and "* are missing, and so are g Ctrl-], :tselect, and :tag /PATTERN. Each says so. A tag that has several definitions goes to
+the first one, and :tn to the next. path refuses * and ;. gf opens no address of the web and no folder, and gd knows the comments of C and of
+common scripts, whatever the file is.
+.IP \(bu 2
+In the window of command lines, Tab completes nothing. ZZ closes it. Its height is 7 rows, and the option cmdwinheight is missing.
 .IP \(bu 2
 cinoptions refuses the letters i, J, N, E, P, *, and #. = and cindent can give another indent than Vim to a line after a JavaScript object, in a macro of several
 lines that opens more than it closes, and after a case with a conditional expression.

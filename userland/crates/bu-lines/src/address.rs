@@ -162,7 +162,7 @@ impl Editor {
         self.compile(text, None).ok()
     }
 
-    fn compile(&self, text: &[u8], icase: Option<bool>) -> Result<Pattern> {
+    pub(crate) fn compile(&self, text: &[u8], icase: Option<bool>) -> Result<Pattern> {
         let mark = |name: u8| {
             let (row, col) = self.buffer.marked(name).ok()?;
             Some(Place { row, col })

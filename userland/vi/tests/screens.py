@@ -103,6 +103,7 @@ CASES = [
     # Windows and their status lines.
     ("f", "", [":sp\r"]),
     ("f", "", [":vs\r"]),
+    ("words", "", ["3G", ":sp\r"]),
     ("f", "", [":sp g\r", "5j", "dd"]),
     ("f", "", [":vs g\r", "12G", "\x17l"]),
     ("f", "", [":new\r", "iabc\x1b"]),

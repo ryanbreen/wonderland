@@ -234,6 +234,7 @@ impl Editor {
             // Vim starts a user who has no file of his own with these.
             let defaults = b"set display=truncate incsearch nrformats=bin,hex scrolloff=5 showcmd wildmenu\nnoremap Q gq";
             self.run_file(b"", defaults, wrong, out)?;
+            self.explains = true;
         }
         if !self.done() && self.flag("exrc") {
             let here = fs::metadata(".").map_err(|_| "Cannot read the current directory")?;

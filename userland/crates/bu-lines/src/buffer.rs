@@ -40,6 +40,8 @@ pub struct Buffer {
     pub(crate) clock: u64,
     version: u64,
     saved: u64,
+    /// Nobody saves it, so that it is never one with changes that can be lost.
+    pub(crate) passing: bool,
     /// How its lines end in its file, and how they did when that was read or written.
     pub(crate) format: Format,
     saved_format: Format,
@@ -69,7 +71,7 @@ impl Buffer {
         self.version
     }
     pub fn modified(&self) -> bool {
-        self.version != self.saved || self.format != self.saved_format
+        !self.passing && (self.version != self.saved || self.format != self.saved_format)
     }
     /// How many bytes end a line in the file.
     pub fn end(&self) -> usize {

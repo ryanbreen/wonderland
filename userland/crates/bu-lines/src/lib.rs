@@ -15,6 +15,7 @@ mod endings;
 mod extended;
 mod file;
 mod files;
+mod find;
 mod format;
 mod interrupt;
 mod maps;
@@ -29,6 +30,7 @@ mod sources;
 mod startup;
 mod substitute;
 mod tabs;
+mod tags;
 #[cfg(test)]
 mod tests;
 
@@ -146,6 +148,13 @@ pub struct Editor {
     unlisted: bool,
     /// The other files that are open, by their numbers.
     others: Vec<buffers::Other>,
+    /// The number of a text that has a window for a while and is no file. While it is
+    /// edited no command goes to a file or another window.
+    aside: Option<usize>,
+    /// A command such as :q wants to leave that text.
+    pub aside_closes: bool,
+    /// The user has no startup file, so that what is seldom meant is explained.
+    pub explains: bool,
     /// Those that other windows show, on all tab pages.
     pub elsewhere: Vec<usize>,
     /// The number of the window that has the cursor, how many there are on its tab page, the
@@ -222,6 +231,7 @@ pub struct Editor {
     compiled: Option<(Made, Rc<Pattern>)>,
     /// A screen editor's column, and the text that it has selected.
     pub cursor: usize,
+    tag_stack: tags::TagStack,
     pub area: Option<pattern::Area>,
     last_sub: Option<substitute::Substitution>,
     /// Whether the screen asks before each change of a substitution that wants it, and the

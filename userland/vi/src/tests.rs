@@ -85,6 +85,17 @@ fn ex_shell_repeats_history_inside_arguments() {
 }
 
 #[test]
+fn selected_text_is_one_word_for_the_manual_program() {
+    let path = std::env::temp_dir().join(format!("vi-manual-{}", std::process::id()));
+    let text = br"it's; `x` $HOME 100%\\!# \\% \'";
+    let keys = format!(":set kp=printf\\ \\\\%s\\ >{}\rv$hK", path.display());
+    edit(text, keys.as_bytes());
+    let got = std::fs::read(&path);
+    let _ = std::fs::remove_file(&path);
+    assert_eq!(got.unwrap(), text);
+}
+
+#[test]
 fn filename_never_becomes_shell_syntax() {
     let mut ed = Editor::new(Options {
         ex: true,

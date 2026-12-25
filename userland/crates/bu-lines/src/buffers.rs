@@ -349,6 +349,7 @@ impl Editor {
 
     /// Decide whether the text stays when another file takes its place, or fail.
     fn parting(&mut self, how: Leaving) -> Result<bool> {
+        self.not_aside()?;
         if how.hide || self.flag("hidden") || self.elsewhere.contains(&self.number) {
             return Ok(true);
         }
@@ -411,6 +412,7 @@ impl Editor {
     }
     /// Make a file the one that is edited: a known one by its number, or with 0 a new one.
     fn enter(&mut self, number: usize, name: &[u8], keep: bool, out: &mut dyn Write) -> Result<()> {
+        self.not_aside()?;
         self.quiet = true;
         let there = self
             .other_file(number)
@@ -890,6 +892,7 @@ impl Editor {
         args: &[u8],
         out: &mut dyn Write,
     ) -> Result<()> {
+        self.not_aside()?;
         let mut numbers = Vec::new();
         let mut wrong = Ok(());
         for word in words(args) {
@@ -1178,6 +1181,35 @@ impl Editor {
         self.quiet = true;
     }
 
+    /// Fail while the text that is edited is no file, and has its window for a while only.
+    pub fn not_aside(&self) -> Result<()> {
+        match self.aside {
+            Some(_) => Err("Not in the window of command lines"),
+            None => Ok(()),
+        }
+    }
+    /// Edit a text that is no file, with a name for :ls. The one that was edited stays.
+    pub fn open_aside(&mut self, name: &[u8], text: &[u8]) {
+        self.make_room(0, name, true);
+        self.load(b"", text, Default::default());
+        self.buffer.passing = true;
+        (self.loaded, self.went) = (false, None);
+        self.unlisted = false;
+        (self.aside, self.aside_closes) = (Some(self.number), false);
+    }
+    /// End that. Returns the number of the text, for `forget_aside` once another file is
+    /// edited.
+    pub fn close_aside(&mut self) -> Option<usize> {
+        self.aside_closes = false;
+        self.aside.take()
+    }
+    pub fn forget_aside(&mut self, number: Option<usize>) {
+        let at = self.others.iter().position(|o| Some(o.number) == number);
+        if let Some(at) = at {
+            self.empty_other(at, Deletion::Wipe);
+        }
+    }
+
     /// Close the window, or fail if it is the last one or its text would be lost.
     pub(crate) fn close_window(
         &mut self,
@@ -1390,7 +1422,9 @@ impl Editor {
             return Ok(());
         };
         let name = self.name_of(number).unwrap_or_default().to_vec();
-        if !self.elsewhere.contains(&number)
+        if self.aside.is_some() {
+            // The text that is not saved can be seen when this one is closed.
+        } else if !self.elsewhere.contains(&number)
             || !self.window_command(WindowCommand::Find(number), out)?
         {
             self.enter(number, &name, true, out)?;
