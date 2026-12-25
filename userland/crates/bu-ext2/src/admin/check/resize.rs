@@ -227,13 +227,7 @@ pub(in crate::admin) fn resize(f: &mut File, order: Order, out: &mut dyn Write) 
     let source = Source::default();
     let loaded = load(f, source, &mut |_| Ok(true))?;
     understood(&loaded.disk.sb)?;
-    let request = Request {
-        force: true,
-        mode: Mode::Read,
-        time: order.time,
-        superblock: None,
-        size: None,
-    };
+    let request = Request::new(Mode::Read, order.time);
     let mut volume = Volume::new(f, loaded, source, request, Box::new(|_, _| Ok(true)));
     volume.resize(order, out).map_err(|e| {
         // Only the search for a free block ends like that.
@@ -336,7 +330,7 @@ impl Volume<'_> {
             return Err(NOT_KEPT.into());
         }
         if outside || blocked || !order.trusted {
-            match self.whole(true) {
+            match self.whole(true, None) {
                 Ok(_) if !self.tally.errors && !self.tally.hidden => {}
                 Err(e) if Halt::of(&e).is_none() => return Err(e),
                 _ => return Err(DAMAGED.into()),

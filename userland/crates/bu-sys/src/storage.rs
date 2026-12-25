@@ -494,6 +494,17 @@ fn swap(old: &std::ffi::CStr, new: &std::ffi::CStr) -> io::Result<()> {
 
 #[cfg(target_os = "linux")]
 fn swap(old: &std::ffi::CStr, new: &std::ffi::CStr) -> io::Result<()> {
+    const RENAME_EXCHANGE: u32 = 2;
+    rename_as(old, new, RENAME_EXCHANGE)
+}
+
+/// renameat2(2) with `flags`.
+#[cfg(target_os = "linux")]
+pub(crate) fn rename_as(
+    old: &std::ffi::CStr,
+    new: &std::ffi::CStr,
+    flags: u32,
+) -> io::Result<()> {
     extern "C" {
         fn syscall(number: i64, ...) -> i64;
     }
@@ -502,7 +513,6 @@ fn swap(old: &std::ffi::CStr, new: &std::ffi::CStr) -> io::Result<()> {
     #[cfg(target_arch = "aarch64")]
     const SYS_RENAMEAT2: i64 = 276;
     const AT_FDCWD: i64 = -100;
-    const RENAME_EXCHANGE: u32 = 2;
     // SAFETY: both terminated names outlive the call, which only reads them.
     let ret = unsafe {
         syscall(
@@ -511,7 +521,7 @@ fn swap(old: &std::ffi::CStr, new: &std::ffi::CStr) -> io::Result<()> {
             old.as_ptr(),
             AT_FDCWD,
             new.as_ptr(),
-            RENAME_EXCHANGE,
+            flags,
         )
     };
     if ret < 0 {

@@ -185,6 +185,7 @@
     {"id": "own-look-alikes", "argv": ["journal-none.img", "journal-none-unclean.img", "journal-none-ext2.img", "folder-word.zip", "folder-xl.zip", "record.ntfs", "long.tif", "b.tif", "e.tif"], "source": "manual", "fixture": "own-look-alikes"},
     {"id": "own-more", "argv": ["-f", "LIST"], "source": "manual", "fixture": "own-more"},
     {"id": "own-more-mime", "argv": ["-i", "-f", "LIST"], "source": "manual", "fixture": "own-more"},
-    {"id": "own-uncompress-text", "argv": ["-z", "airports.csv", "square.txt", "bzhello.txt"], "source": "manual", "fixture": "own-look-alikes"}
+    {"id": "own-uncompress-text", "argv": ["-z", "airports.csv", "square.txt", "bzhello.txt"], "source": "manual", "fixture": "own-look-alikes"},
+    {"id": "old-cpio", "argv": ["linked", "device"], "source": "gnu", "fixture": "old-cpio"}
   ]
 }

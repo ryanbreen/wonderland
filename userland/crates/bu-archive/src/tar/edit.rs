@@ -327,11 +327,13 @@ pub(crate) fn run(
     status: &mut ExitCode,
 ) -> Result<()> {
     if o.compression.is_some() {
-        return Err(bad("Cannot update compressed archives\nTry 'tar --help' or '/usr/bin/tar --usage' for more information."));
+        return Err(metadata::usage("Cannot update compressed archives"));
     }
     if o.archive == b"-" {
         if o.op != DELETE {
-            return Err(bad("Options '-Aru' are incompatible with '-f -'\nTry 'tar --help' or '/usr/bin/tar --usage' for more information."));
+            return Err(metadata::usage(
+                "Options '-Aru' are incompatible with '-f -'",
+            ));
         }
         let mut stdin = io::stdin().lock();
         let prefix = probe(&mut stdin)?;

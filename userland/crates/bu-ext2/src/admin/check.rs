@@ -5,6 +5,7 @@
 mod copies;
 #[cfg(test)]
 mod damage;
+mod edit;
 mod folders;
 mod groups;
 mod inodes;
@@ -13,21 +14,27 @@ mod maps;
 mod mend;
 mod names;
 mod orphans;
+mod pack;
 mod pages;
 mod remade;
 mod resize;
 mod tree;
 mod types;
 mod volume;
+mod worn;
 
 use super::header::{date, missing};
 use super::layout::*;
 use super::*;
 use crate::crc::inode_sum;
 pub(super) use copies::{load, Source};
+pub(super) use edit::Editor;
+pub(super) use inodes::kind as kind_of;
+pub(super) use journal::{high, put_high, Log, COMMIT, DESCRIPTOR, ESCAPED, MAGIC, REVOKE};
 pub(super) use resize::{estimate, resize, unmoved, usable, Order, DAMAGED, NO_ROOM, TOO_MANY};
 use std::io::ErrorKind;
 use volume::{End, Volume};
+pub use worn::Damaged;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Mode {
@@ -78,6 +85,8 @@ pub enum Halt {
     Refused,
     /// The check begins again, with what was found so far.
     Restart,
+    /// Whoever asked for the check does not want it any more.
+    Canceled,
 }
 impl std::fmt::Display for Halt {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -109,6 +118,10 @@ pub enum Event<'a> {
     /// Why a check that was not asked for runs all the same.
     Forced(&'a str),
     Pass(u8),
+    /// How much of a pass is done: the pass, a count, and what it goes up to.
+    Progress(u8, usize, usize),
+    /// Another program may write next, when it looks for damaged blocks.
+    Search,
     /// A repair too small to ask about. The answer says whether to make it.
     Note(&'a str),
     /// Something to say before the name of the volume, or after it.
@@ -318,8 +331,7 @@ fn understood(sb: &[u8]) -> Result<()> {
     ))
 }
 /// What is asked of a check.
-#[derive(Clone, Copy)]
-pub struct Request {
+pub struct Request<'a> {
     pub force: bool,
     pub mode: Mode,
     /// What stands for now.
@@ -328,11 +340,37 @@ pub struct Request {
     pub superblock: Option<usize>,
     /// The size of a block, for the search for a superblock.
     pub size: Option<usize>,
+    /// What has to go on the list of damaged blocks.
+    pub damaged: Option<Damaged<'a>>,
+    /// Without `force`, nothing but the journal is looked at.
+    pub replay: bool,
+    /// Make directories as short as they can be.
+    pub pack: bool,
+    /// Give files with blocks of pointers trees of extents.
+    pub convert: bool,
+    /// Tell the device which blocks are free when all is well.
+    pub discard: bool,
+}
+impl Request<'_> {
+    pub fn new(mode: Mode, time: usize) -> Self {
+        Self {
+            force: false,
+            mode,
+            time,
+            superblock: None,
+            size: None,
+            damaged: None,
+            replay: false,
+            pack: false,
+            convert: false,
+            discard: false,
+        }
+    }
 }
 /// Check a volume. `tell` hears what is found and gives the answers.
 pub fn check(
     f: &mut File,
-    request: Request,
+    mut request: Request,
     mut tell: impl FnMut(&[u8], Event) -> Result<bool>,
 ) -> Result<Report> {
     let source = Source {
@@ -350,8 +388,10 @@ pub fn check(
         }
     })?;
     understood(&loaded.disk.sb)?;
+    let (force, discard) = (request.force, request.discard);
+    let mut damaged = request.damaged.take();
     let mut volume = Volume::new(f, loaded, source, request, Box::new(tell));
-    let mut end = volume.whole(request.force);
+    let mut end = volume.whole(force, damaged.as_mut());
     let mut halted = end.as_ref().err().and_then(Halt::of);
     if halted == Some(Halt::Stopped) {
         // What was said to be repaired is.
@@ -363,6 +403,9 @@ pub fn check(
         Err(_) if halted.is_some() => false,
         Err(e) => return Err(e),
     };
+    if discard && !skipped && halted.is_none() {
+        volume.discard()?;
+    }
     let disk = &volume.disk;
     let (mounts, most) = (word(&disk.sb, 52), word(&disk.sb, 54));
     let left = most.saturating_sub(mounts).max(1);
@@ -389,9 +432,12 @@ pub fn check(
 impl<'a> Volume<'a> {
     /// The whole check. The answer says whether the volume was clean and nothing
     /// asked for more.
-    fn whole(&mut self, force: bool) -> Result<bool> {
+    fn whole(&mut self, force: bool, damaged: Option<&mut Damaged>) -> Result<bool> {
         self.device()?;
         let mut force = self.journal()? || force;
+        if self.replay && !force {
+            return Ok(true);
+        }
         self.superblock()?;
         let settled = self.descriptors()?;
         force |= self.orphans()?;
@@ -401,6 +447,10 @@ impl<'a> Volume<'a> {
             (self.tell)(&self.label, Event::Forced(why))?;
         }
         force |= settled.is_some() && !self.old;
+        if let Some(damaged) = damaged {
+            self.look_for_damaged(damaged)?;
+            force = true;
+        }
         if force {
             self.times()?;
         } else {
@@ -799,13 +849,10 @@ pub(super) mod tests {
 
     const TIME: usize = 1700000000;
 
-    pub(super) fn asks(mode: Mode) -> Request {
+    pub(super) fn asks(mode: Mode) -> Request<'static> {
         Request {
             force: true,
-            mode,
-            time: TIME,
-            superblock: None,
-            size: None,
+            ..Request::new(mode, TIME)
         }
     }
     /// Check without questions, and say yes to every repair. What is left is an

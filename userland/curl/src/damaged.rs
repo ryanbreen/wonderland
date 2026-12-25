@@ -1,5 +1,9 @@
 //! What a server sends, damaged, to each protocol, and to the parsers that no such transfer gets to.
-use super::{options, plan, services::Services};
+use super::{
+    options, plan,
+    services::Services,
+    smb::{CLOSE, NEGOTIATE, OPEN, READ, SETUP, TREE, UNTREE},
+};
 use bu_damage::run;
 use bu_http::{auth::base64, url::Url, Response};
 use std::{
@@ -153,6 +157,90 @@ fn damaged_streams() {
               \xff\xfd\x27\xff\xfa\x27\x01\xff\xf0\xff\xfc\x01bye\r\n",
         )],
     );
+}
+
+#[test]
+fn damaged_shares() {
+    let reply = |command: u8, words: &[u8], data: &[u8]| {
+        let head = [
+            &b"\xffSMB"[..],
+            &[command, 0, 0, 0, 0, 0x88, 1, 0],
+            &[0; 20],
+        ]
+        .concat();
+        let count = (words.len() / 2) as u8;
+        let size = (data.len() as u16).to_le_bytes();
+        let message = [&head, &[count][..], words, &size, data].concat();
+        [&(message.len() as u32).to_be_bytes()[..], &message].concat()
+    };
+    let mut hello = [0; 34];
+    hello[2] = 3;
+    hello[7..11].copy_from_slice(&0x4000_u32.to_le_bytes());
+    let mut opened = [0; 68];
+    opened[55] = 4;
+    let mut read = [0; 24];
+    (read[10], read[12]) = (4, 60);
+    let answer = |opened: &[u8], end: &[u8]| {
+        let parts = [
+            reply(NEGOTIATE, &hello, b"12345678"),
+            reply(SETUP, &[0; 6], b"\0"),
+            reply(TREE, &[0; 6], b"A:\0"),
+            reply(OPEN, opened, b""),
+            reply(READ, &read, b"\0text"),
+            end.to_vec(),
+            reply(CLOSE, b"", b""),
+            reply(UNTREE, b"", b""),
+        ];
+        parts.concat()
+    };
+    let whole = answer(&opened, b"");
+    opened[55] = 9;
+    let short = answer(&opened, &reply(READ, &[0; 24], b""));
+    let good = [(0, &whole[..]), (56, &whole[..200]), (18, &short)];
+    transfers("smb", "smb://ann:pw@h.test/a/b", 1000, &good);
+}
+
+#[test]
+fn damaged_media() {
+    let message = |kind: u8, body: &[u8]| {
+        let head = [
+            &b"\x03\0\0\x05\0\0"[..],
+            &[body.len() as u8, kind],
+            b"\x01\0\0\0",
+        ];
+        [&head.concat(), body].concat()
+    };
+    let word = |text: &str| [&[2, 0, text.len() as u8], text.as_bytes()].concat();
+    let number = |value: f64| [&[0], &value.to_be_bytes()[..]].concat();
+    let status = |code: &str| {
+        let code = [b"\x05\x03\0\x04code", &word(code)[..], b"\0\0\x09"].concat();
+        message(20, &[word("onStatus"), number(0.0), code].concat())
+    };
+    let answer = |number: &[u8]| message(20, &[&word("_result")[..], number, b"\x05\x05"].concat());
+    let made = [word("_result"), number(2.0), vec![5], number(1.0)].concat();
+    let start = [
+        [&[3], &[0; 2 * 1536][..]].concat(),
+        message(1, b"\0\0\0\x60"),
+        answer(&number(1.0)),
+        message(20, &made),
+        status("NetStream.Play.Start"),
+    ]
+    .concat();
+    let whole = [
+        start.clone(),
+        message(8, b"\xaf\x01one"),
+        message(22, b"\x09\0\0\x02\0\0\x07\0\0\0\0ab\0\0\0\x0d"),
+        status("NetStream.Play.Stop"),
+    ]
+    .concat();
+    let refused = [&start[..], &status("NetStream.Play.Failed")].concat();
+    let good = [
+        (0, &whole[..]),
+        (18, &whole[..start.len() + 17]),
+        (2, &refused),
+        (2, &start),
+    ];
+    transfers("rtmp", "rtmp://h.test/a/b", 3000, &good);
 }
 
 #[test]

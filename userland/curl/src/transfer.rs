@@ -18,10 +18,10 @@ use super::{
     reason,
     report::{unfolded, Report},
     request::{self, Ask},
-    route, rtsp,
+    route, rtmp, rtsp,
     sample::{Case, Depth, Sample},
     services::{authority, Services},
-    sign, smtp, split, ssh,
+    sign, smb, smtp, split, ssh,
     store::{self, Strict},
     telnet,
     tls::{self, Sessions},
@@ -257,7 +257,7 @@ impl Shared {
                 .to_vec();
             text.extend(jar.lines(true, now()));
             let done = if name == b"-" {
-                io::stdout().write_all(&text)
+                bu_sys::DataOutput.write_all(&text)
             } else {
                 store::replace(name, &text)
             };
@@ -729,7 +729,18 @@ fn timed(error: Error, info: &Report) -> Error {
     // The first connection is not there before its TLS is.
     let secure = matches!(
         info.scheme,
-        Some("https" | "ftps" | "gophers" | "imaps" | "ldaps" | "pop3s" | "smtps" | "wss")
+        Some(
+            "https"
+                | "ftps"
+                | "gophers"
+                | "imaps"
+                | "ldaps"
+                | "pop3s"
+                | "rtmps"
+                | "smbs"
+                | "smtps"
+                | "wss"
+        )
     ) && !info.proxied;
     let half = info.connects == 1 && secure && info.secure.is_zero();
     let waits = (info.connects == 0 || half) && !info.waited;
@@ -963,8 +974,8 @@ impl Try<'_, '_> {
     /// Transfer with a protocol that is not HTTP.
     fn other(&mut self, name: &'static str, url: &Url) -> Result<()> {
         let opts = self.opts;
-        // A server that cannot begin in the middle sends all of it. FTP and SFTP can,
-        // the original leaves nothing out with scp, and the others hold a
+        // A server that cannot begin in the middle sends all of it. FTP, SFTP, and SMB
+        // can, the original leaves nothing out with scp, and the others hold a
         // conversation, which has no start to leave out.
         let whole = !matches!(
             name,
@@ -976,6 +987,8 @@ impl Try<'_, '_> {
                 | "rtsp"
                 | "scp"
                 | "sftp"
+                | "smb"
+                | "smbs"
                 | "telnet"
                 | "ws"
                 | "wss"
@@ -998,8 +1011,10 @@ impl Try<'_, '_> {
             "ldap" | "ldaps" => ldap::ldap(self, url, name),
             "mqtt" => mqtt::mqtt(self, url),
             "pop3" | "pop3s" => pop3::pop3(self, url, name),
+            "rtmp" | "rtmps" => rtmp::rtmp(self, url, name),
             "rtsp" => rtsp::rtsp(self, url),
             "scp" | "sftp" => ssh::ssh(self, url, name),
+            "smb" | "smbs" => smb::smb(self, url, name),
             "ws" | "wss" => ws::ws(self, url, name),
             _ => smtp::smtp(self, url, name),
         }
@@ -1597,8 +1612,17 @@ impl Try<'_, '_> {
             {
                 return Err(LARGE);
             }
-            let unwanted = since.is_some_and(|since| since.excludes(status, self.info.modified))
-                || status == 304 && tag.is_some();
+            let part = offset > 0 || opts.has("range");
+            let old = since.is_some_and(|since| since.unwanted(status, self.info.modified, part));
+            let unwanted = old || status == 304 && tag.is_some();
+            // A server can ignore the date, or not know it for this resource. What a script asks
+            // for with %{http_code} is the same either way. A 412 is an answer about the date.
+            let ignored = old && !matches!(status, 304 | 412);
+            if ignored {
+                self.info.status = 304;
+            }
+            // A server also says that nothing changed to a header of the user.
+            let nothing = unwanted || status == 304;
             if (200..400).contains(&status) {
                 self.info.tag = store::take_tag(opts, &reply);
             }
@@ -1610,17 +1634,20 @@ impl Try<'_, '_> {
                     let inside = name.strip_prefix(b"'").and_then(|n| n.strip_suffix(b"'"));
                     let name = inside.filter(|n| !n.is_empty()).unwrap_or(&name);
                     self.sink.rename(within(opts, name));
-                    if head || !unwanted || !self.sink.harms() {
+                    if head || !nothing || !self.sink.harms() {
                         let opened = self.sink.open(offered_by(&headers));
                         opened.map_err(|_| self.sink.cause(FULL))?;
                     }
                 }
             }
-            if !waiting.is_empty() && (head || !unwanted || !self.sink.harms()) {
+            if !waiting.is_empty() && (head || !nothing || !self.sink.harms()) {
                 self.put(&waiting)?;
             }
             if unwanted && !head {
                 trace::info("The requested document is not new enough");
+                if ignored {
+                    trace::info("Simulate an HTTP 304 response");
+                }
                 let many = !line.old();
                 if !many {
                     // What is left of an upload still goes out.
@@ -1663,7 +1690,9 @@ impl Try<'_, '_> {
                     }
                 }
                 line.over();
-                self.sink.finish()?;
+                if !nothing {
+                    self.sink.finish()?;
+                }
                 meter::last();
                 line.leave(lasts, self.pool);
             }

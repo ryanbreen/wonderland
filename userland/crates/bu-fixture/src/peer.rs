@@ -9,10 +9,12 @@ mod download;
 mod early;
 mod mail;
 mod mailbox;
+mod media;
 pub mod names;
 #[path = "../../../ntpd/suite/peer.rs"]
 mod ntp;
 mod quic;
+mod share;
 mod site;
 mod ssh;
 #[path = "../../../rdate/suite/peer.rs"]
@@ -206,6 +208,9 @@ pub fn port(program: &str, id: &str) -> Option<u16> {
         ("curl", id) if id.starts_with("rtsp-") => 29484,
         ("curl", id) if id.starts_with("ldap-") => 29485,
         ("curl", id) if id.starts_with("ldaps-") => 29486,
+        ("curl", id) if id.starts_with("rtmp-") => 29492,
+        ("curl", id) if id.starts_with("smb-") => 29489,
+        ("curl", id) if id.starts_with("smbs-") => 29490,
         ("curl", id) if id.starts_with("h3-") => DATAGRAMS,
         ("curl", id) if id.starts_with("sftp-") || id.starts_with("scp-") => SESSIONS,
         ("curl" | "wget", id) if id.starts_with("refused-") => CLOSED,
@@ -310,14 +315,16 @@ impl Peer {
             p.worker = Some(thread::spawn(move || names::serve(listener, sockets)));
             return Ok(p);
         }
-        if matches!(port, 29355 | 29357 | 29360 | 29363..=29368 | 29386 | 29387 | 29401..=29407 | 29409..=29418 | 29421..=29430 | 29433 | 29434 | 29439 | 29440 | 29441 | 29451 | 29453..=29456 | 29470..=29481 | 29483..=29486 | 29488)
+        if matches!(port, 29355 | 29357 | 29360 | 29363..=29368 | 29386 | 29387 | 29401..=29407 | 29409..=29418 | 29421..=29430 | 29433 | 29434 | 29439 | 29440 | 29441 | 29451 | 29453..=29456 | 29470..=29481 | 29483..=29486 | 29488..=29490 | 29492)
         {
             let listener = TcpListener::bind(addr)?;
             p.listener = Some(listener.try_clone()?);
-            if id.starts_with("web-kerberos") {
-                // It has the same port.
+            if id.contains("-kerberos") {
+                // It has the port of the web servers, which is in the file of those cases.
+                let addr = (Ipv4Addr::LOCALHOST, 29433);
                 let (socket, over) = (UdpSocket::bind(addr)?, p.over.clone());
-                p.realm = Some(thread::spawn(move || web::realm(&socket, &over)));
+                let silent = id.ends_with("-silent");
+                p.realm = Some(thread::spawn(move || web::realm(&socket, &over, silent)));
             }
             p.worker = Some(thread::spawn(move || {
                 let (mut stream, source) = listener.accept()?;
@@ -361,7 +368,9 @@ impl Peer {
                     29410 => bu_tls::fixture::serve_retry(stream, 32).map(drop),
                     29363..=29365 => submission::ftp(stream, port),
                     29451 => submission::ftp_remove(stream),
-                    29470..=29481 | 29483..=29486 => mail::serve(stream, &listener, &id),
+                    29470..=29481 | 29483..=29486 | 29489 | 29490 | 29492 => {
+                        mail::serve(stream, &listener, &id)
+                    }
                     29453 => clients::telnet_silent(stream),
                     29454 => clients::telnet_hangup(stream),
                     29488 => clients::telnet_options(stream),

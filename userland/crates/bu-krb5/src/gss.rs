@@ -1,5 +1,6 @@
 //! The Kerberos mechanism of GSS-API (RFC 4121): the first token of a client, the proof
-//! that the server answers with, and its signature of a text.
+//! that the server answers with, its signature of a text, and the texts that both sides
+//! send in tokens after that.
 use crate::{
     crypt::Key,
     der::{value, APPLICATION},
@@ -26,6 +27,15 @@ pub(crate) mod wish {
 /// The server has to prove itself too.
 pub(crate) const MUTUAL: u32 = 1 << 29;
 
+/// The flags of a token (RFC 4121 section 4.2.2).
+const BY_SERVER: u8 = 1;
+const HIDDEN: u8 = 2;
+const SERVER_KEY: u8 = 4;
+/// The start of a token with a signature, and of one with a text.
+const SIGNED: [u8; 2] = [4, 4];
+const WRAPPED: [u8; 2] = [5, 4];
+const HEAD: usize = 16;
+
 /// A token with the frame of RFC 2743 section 3.1.
 pub(crate) fn frame(kind: [u8; 2], inside: &[u8]) -> Vec<u8> {
     value(APPLICATION, &[&MECHANISM, &kind, inside])
@@ -51,17 +61,29 @@ pub struct Context {
     own: Key,
     time: Moment,
     proof: Option<Proof>,
+    /// Whether this is the server's side.
+    serves: bool,
+    /// The number of the next token that goes out, and of the next that comes in. Without a
+    /// proof, the first one tells where the server starts.
+    next: u64,
+    due: Option<u64>,
 }
 
 impl Context {
+    /// `mutual` asks the server for a proof at once. Without it, the first token with a text
+    /// of the server is one.
     pub(crate) fn new(
         ticket: &Ticket,
         gift: Option<&Ticket>,
         binding: &[u8],
         time: Moment,
+        mutual: bool,
     ) -> Result<(Self, Vec<u8>), Error> {
         let session = ticket.session()?;
-        let mut flags = wish::MUTUAL | wish::REPLAY | wish::SECRET | wish::WHOLE;
+        let mut flags = wish::REPLAY | wish::SECRET | wish::WHOLE;
+        if mutual {
+            flags |= wish::MUTUAL;
+        }
         let mut more = Vec::new();
         if let Some(gift) = gift {
             flags |= wish::GIVE;
@@ -85,12 +107,16 @@ impl Context {
             number,
             time,
         };
-        let shown = message::show(ticket, &claim, usage::AUTHENTICATOR, MUTUAL)?;
+        let options = if mutual { MUTUAL } else { 0 };
+        let shown = message::show(ticket, &claim, usage::AUTHENTICATOR, options)?;
         let context = Self {
             session,
             own,
             time,
             proof: None,
+            serves: false,
+            next: number.into(),
+            due: None,
         };
         Ok((context, frame(OPEN, &shown)))
     }
@@ -102,6 +128,7 @@ impl Context {
         let proof = unframe(token, PROVE).and_then(|inside| message::proof(inside, &self.session));
         match proof.filter(|proof| proof.time == self.time) {
             Some(proof) => {
+                self.due = Some(proof.number.into());
                 self.proof = Some(proof);
                 Ok(())
             }
@@ -114,34 +141,111 @@ impl Context {
     }
     /// The server's first signature (RFC 4121 section 4.2.6.1).
     pub(crate) fn sign(&self, text: &[u8]) -> Vec<u8> {
-        const SIGNED: [u8; 2] = [4, 4];
-        const BY_SERVER: u8 = 1;
-        const SERVER_KEY: u8 = 4;
         const USAGE: u32 = 23;
-        let proof = self.proof.as_ref();
-        let number = proof.map_or(0, |proof| proof.number);
-        let theirs = proof.and_then(|proof| proof.own.as_ref());
-        let chosen = theirs.map_or(0, |_| SERVER_KEY);
+        let number = self.proof.as_ref().map_or(0, |proof| proof.number);
+        let (key, chosen) = self.key();
         let head = [
             &SIGNED[..],
             &[BY_SERVER | chosen, 0xff, 0xff, 0xff, 0xff, 0xff],
+            &u64::from(number).to_be_bytes(),
         ]
         .concat();
-        let head = [&head[..], &u64::from(number).to_be_bytes()].concat();
-        let sum = theirs.unwrap_or(&self.own).sum(USAGE, &[text, &head]);
+        let sum = key.sum(USAGE, &[text, &head]);
         [head, sum].concat()
+    }
+    /// The key for the texts, and the flag that names it.
+    fn key(&self) -> (&Key, u8) {
+        let theirs = self.proof.as_ref().and_then(|proof| proof.own.as_ref());
+        theirs.map_or((&self.own, 0), |key| (key, SERVER_KEY))
+    }
+    /// What the key is for in a token with a text of the server or of the client.
+    fn usage(server: bool) -> u32 {
+        if server {
+            22
+        } else {
+            24
+        }
+    }
+    /// Put a text in a token (RFC 4121 section 4.2.6.2), which no one can change on the way.
+    /// With `hide`, no one can read it either.
+    pub fn wrap(&mut self, text: &[u8], hide: bool) -> Result<Vec<u8>, Error> {
+        let (key, chosen) = self.key();
+        let by = if self.serves { BY_SERVER } else { 0 };
+        let hidden = if hide { HIDDEN } else { 0 };
+        let number = self.next.to_be_bytes();
+        let head = |extra: u16| {
+            let [high, low] = extra.to_be_bytes();
+            let flags = by | hidden | chosen;
+            [&WRAPPED[..], &[flags, 0xff, high, low, 0, 0], &number].concat()
+        };
+        let usage = Self::usage(self.serves);
+        let (first, plain) = (head(0), if hide { &b""[..] } else { text });
+        let rest = match hide {
+            true => key.seal(usage, &[text, &first].concat())?,
+            false => key.sum(usage, &[text, &first]),
+        };
+        let extra = if hide { 0 } else { rest.len() as u16 };
+        self.next = self.next.wrapping_add(1);
+        Ok([&head(extra), plain, &rest].concat())
+    }
+    /// The text in a token of the other side, and whether it was hidden.
+    pub fn unwrap(&mut self, token: &[u8]) -> Result<(Vec<u8>, bool), Error> {
+        let Some((head, rest)) = token.split_at_checked(HEAD) else {
+            return failed("Invalid token was supplied. Token header is malformed or corrupt");
+        };
+        let (key, chosen) = self.key();
+        let word = |at: usize| usize::from(u16::from_be_bytes([head[at], head[at + 1]]));
+        let (flags, extra, turned) = (head[2], word(4), word(6));
+        let by = if self.serves { 0 } else { BY_SERVER };
+        if head[..2] != WRAPPED || head[3] != 0xff || flags & !HIDDEN != by | chosen {
+            return failed("Invalid token was supplied. Token header is malformed or corrupt");
+        }
+        let mut rest = rest.to_vec();
+        // The sender can turn it to the right, so that the end comes first.
+        let turn = turned % rest.len().max(1);
+        rest.rotate_left(turn);
+        let mut first = head.to_vec();
+        first[6..8].fill(0);
+        let usage = Self::usage(!self.serves);
+        let hidden = flags & HIDDEN != 0;
+        let mut read = || {
+            if hidden {
+                let mut text = key.open(usage, &rest)?;
+                let size = text.len().checked_sub(HEAD)?;
+                (text[size..] == first).then_some(())?;
+                text.truncate(size.checked_sub(extra)?);
+                return Some(text);
+            }
+            let size = rest.len().checked_sub(extra)?;
+            let (text, sum) = rest.split_at(size);
+            first[4..6].fill(0);
+            bu_mac::same(sum, &key.sum(usage, &[text, &first])).then(|| text.to_vec())
+        };
+        let Some(text) = read() else {
+            return failed("A token had an invalid Message Integrity Check (MIC)");
+        };
+        let number = u64::from_be_bytes(std::array::from_fn(|at| head[8 + at]));
+        if self.due.is_some_and(|due| due != number) {
+            return failed("A token came twice, or not in its turn");
+        }
+        self.due = Some(number.wrapping_add(1));
+        Ok((text, hidden))
     }
 }
 
 /// The server's side.
 #[cfg(any(test, feature = "fixture"))]
 impl Context {
-    pub(crate) fn serving(session: Key, own: Key, proof: Proof) -> Self {
+    /// Without a proof, the numbers of both start where the client says.
+    pub(crate) fn serving(session: Key, own: Key, proof: Option<Proof>, number: u32) -> Self {
         Self {
             session,
             own,
-            time: proof.time,
-            proof: Some(proof),
+            time: (0, 0),
+            next: proof.as_ref().map_or(number, |proof| proof.number).into(),
+            proof,
+            serves: true,
+            due: Some(number.into()),
         }
     }
     /// The answer to the first token.

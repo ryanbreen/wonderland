@@ -864,36 +864,13 @@ impl<'a> Run<'a> {
 
     /// The reference's words for a failure, where a capture shows them.
     fn explain(&self, name: &[u8], e: &io::Error) -> Failure {
-        let decoding = |reason: &str| {
-            let text = format!(" : Decoding error (36) : {reason} \n");
-            line(&[name, text.as_bytes()])
-        };
         match fault_of(e) {
-            Some(Fault::Unsupported | Fault::Trailing) => {
-                line(&[b"zstd: ", name, b": unsupported format \n"])
-            }
-            Some(Fault::Short) => line(&[b"zstd: ", name, b": unknown header \n"]),
-            Some(Fault::Empty) => line(&[b"zstd: ", name, b": unexpected end of file \n"]),
-            Some(Fault::Truncated) => line(&[name, b" : Read error (39) : premature end \n"]),
-            Some(Fault::Checksum) => decoding("Restored data doesn't match checksum"),
-            Some(Fault::Dictionary) => decoding("Dictionary mismatch"),
-            Some(Fault::Corrupt) => decoding("Data corruption detected"),
-            Some(Fault::Window { need, limit }) => {
-                let log = 64 - need.saturating_sub(1).leading_zeros();
-                let more = need.div_ceil(1 << 20);
-                let text = format!(" : Window size larger than maximum : {need} > {limit} \n");
-                let advice = format!(" : Use --long={log} or --memory={more}MB \n");
-                line(&[
-                    name,
-                    b" : Decoding error (36) : Frame requires too much memory for decoding \n",
-                    name,
-                    text.as_bytes(),
-                    name,
-                    advice.as_bytes(),
-                ])
-            }
-            Some(Fault::Size) => {
-                Failure::Status(11, b"zstd: error 11 : Src size is incorrect \n".to_vec())
+            Some(fault) => {
+                let text = bu_zstd::complaint(OsStr::from_bytes(name), fault);
+                match fault {
+                    Fault::Size => Failure::Status(11, text),
+                    _ => line(&[&text]),
+                }
             }
             None => failed(name, e),
         }

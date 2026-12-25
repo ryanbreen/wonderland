@@ -29,6 +29,34 @@ ssv FIELD VALUE, or ssv -l to list the fields
     Change the superblock (set_super_value, ssv).
 sif FILE FIELD VALUE, or sif -l to list the fields
     Change an inode (set_inode_field, sif).
+write SOURCE FILE
+    Copy a file of the system into the image (write).
+mkdir DIRECTORY
+    Make a directory (mkdir).
+symlink FILE TARGET
+    Make a symbolic link (symlink).
+mknod FILE p, or mknod FILE b|c MAJOR MINOR
+    Make a pipe or a device (mknod).
+ln FILE NAME
+    Give a file one more name, and leave its count of links (link, ln).
+unlink FILE
+    Take a name away, and leave the file and its count of links (unlink).
+rm FILE
+    Take a name away, and free the file with the last one (rm).
+rmdir DIRECTORY
+    Remove an empty directory (rmdir).
+kill_file FILE
+    Free a file, and leave its names (kill_file).
+clri FILE
+    Fill an inode with zeros (clri).
+undel INODE [FILE]
+    Bring a deleted file back, and give it a name (undelete, undel).
+lsdel [SECONDS]
+    List deleted files, or those of the last SECONDS (list_deleted_inodes, lsdel).
+logdump [-acsOS] [-n COUNT] [-b BLOCK] [-i FILE] [-f JOURNAL] [OUTPUT]
+    Show what the journal holds (logdump).
+htree_dump DIRECTORY
+    Show the index of a directory (htree_dump, htree).
 bmap FILE NUMBER
     Find where a block of a file is stored (bmap).
 imap FILE
@@ -45,10 +73,36 @@ debugfs: icheck
 debugfs: dump -p note
 debugfs: sif
 debugfs: sif -l
-uid           0 to 4294967295
-gid           0 to 4294967295
-links_count   0 to 65535
-generation    0 to 4294967295
+Inode fields supported by the set_inode command:
+	mode                     	unsigned integer
+	uid[_hi|_lo]             	unsigned integer
+	size[_hi|_lo]            	unsigned integer
+	atime[_hi|_lo]           	date/time
+	ctime[_hi|_lo]           	date/time
+	mtime[_hi|_lo]           	date/time
+	dtime                    	date/time
+	gid[_hi|_lo]             	unsigned integer
+	links_count              	unsigned integer
+	blocks[_hi|_lo]          	unsigned integer
+	flags                    	unsigned integer
+	version[_hi|_lo]         	unsigned integer
+	translator               	unsigned integer
+	block[12]                	unsigned integer
+	block[IND]               	unsigned integer
+	block[DIND]              	unsigned integer
+	block[TIND]              	unsigned integer
+	generation               	unsigned integer
+	file_acl[_hi|_lo]        	unsigned integer
+	faddr                    	unsigned integer
+	frag                     	unsigned integer
+	fsize                    	unsigned integer
+	extra_isize              	unsigned integer
+	ctime_extra              	unsigned integer
+	mtime_extra              	unsigned integer
+	atime_extra              	unsigned integer
+	crtime[_hi|_lo]          	date/time
+	crtime_extra             	unsigned integer
+	projid                   	unsigned integer
 debugfs: ssv
 debugfs: ssv -l
 mnt_count       0 to 65535
@@ -56,7 +110,7 @@ max_mnt_count   -32768 to 32767
 volume_name     at most 16 bytes
 last_mounted    at most 64 bytes
 debugfs: stats -z
-debugfs: rm note
+debugfs: zap_block note
 debugfs: stat <0>
 debugfs: testb 79 2
 Block 79 not in use

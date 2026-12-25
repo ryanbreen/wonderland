@@ -442,6 +442,14 @@ pub fn command(
             allow(&rules, settings, READ_FILE)?;
         }
     }
+    if matches!(program, "sa1" | "sa2") {
+        // sysstat(5): a shell reads the settings, where the system has them.
+        let settings = Path::new("/etc/sysstat/sysstat");
+        if settings.exists() {
+            allow(&rules, settings, READ_FILE)?;
+            allow(&rules, Path::new("/bin/sh"), READ_FILE | EXECUTE)?;
+        }
+    }
     if matches!(program, "nameif" | "ipmaddr" | "iptunnel") {
         // nameif and iptunnel list interfaces from /proc/net/dev, and ipmaddr
         // reads the multicast tables beside it. /proc/net is a link through

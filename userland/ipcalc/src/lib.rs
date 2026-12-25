@@ -408,21 +408,17 @@ fn private(size: &[u8], family: Family) -> Result<Cidr> {
 /// The first address of a host that is of the right kind.
 fn resolve(name: &[u8], family: Family) -> Option<IpAddr> {
     #[cfg(target_os = "breenix")]
-    let found = bu_inet::endpoints(name, 0).ok()?.into_iter();
+    let found = bu_inet::endpoints(name, 0).ok()?;
+    #[cfg(target_os = "breenix")]
+    let mut found = found.into_iter().map(|found| found.ip());
     // The system puts the address first that a connection would use.
     #[cfg(not(target_os = "breenix"))]
-    let found = std::net::ToSocketAddrs::to_socket_addrs(&(std::str::from_utf8(name).ok()?, 0));
-    #[cfg(not(target_os = "breenix"))]
-    let mut found = found.ok()?;
-    #[cfg(target_os = "breenix")]
-    let mut found = found;
-    found
-        .find(|found| match family {
-            Family::Any => true,
-            Family::V4 => found.is_ipv4(),
-            Family::V6 => found.is_ipv6(),
-        })
-        .map(|found| found.ip())
+    let mut found = bu_inet::host(name).ok()?.1.into_iter();
+    found.find(|found| match family {
+        Family::Any => true,
+        Family::V4 => found.is_ipv4(),
+        Family::V6 => found.is_ipv6(),
+    })
 }
 
 /// The name of an address, or the address if it has none. The output is for a

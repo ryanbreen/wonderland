@@ -93,6 +93,7 @@ fn ask(host: &str) -> Ask<'_> {
         host,
         give: Give::Never,
         binding: b"",
+        mutual: true,
         until: None,
     }
 }
@@ -139,6 +140,47 @@ fn a_false_server_proves_nothing() {
         assert!(spnego::finish(&mut own, &signed).is_err());
     });
 }
+#[test]
+fn texts_in_tokens() {
+    realms("", |mut client| {
+        for (at, (name, kind)) in HOSTS.into_iter().enumerate() {
+            let host = name.strip_prefix("HTTP/").unwrap();
+            let mutual = at % 2 == 0;
+            let asked = Ask {
+                mutual,
+                ..ask(host)
+            };
+            let (mut own, token) = client.begin(&asked).unwrap();
+            let (mut guest, answer) = accept(&token, b"").unwrap();
+            assert_eq!(answer.is_empty(), !mutual);
+            if mutual {
+                own.finish(&answer).unwrap();
+            }
+            for (text, hide) in [(&b"one"[..], false), (b"", true), (&[7; 5000], true)] {
+                let token = guest.context.wrap(text, hide).unwrap();
+                assert_eq!(token.windows(3).any(|w| w == b"one"), !hide);
+                for byte in 0..token.len().min(90) {
+                    let mut changed = token.clone();
+                    changed[byte] ^= 2;
+                    assert!(own.unwrap(&changed).is_err(), "{kind:?} {byte}");
+                    assert!(own.unwrap(&token[..byte]).is_err());
+                }
+                // Turned to the right by 3 bytes, as some senders do.
+                let mut turned = token.clone();
+                turned[7] = 3;
+                turned[16..].rotate_right(3);
+                assert_eq!(own.unwrap(&turned).unwrap(), (text.to_vec(), hide));
+                // Not again.
+                assert!(own.unwrap(&token).is_err());
+                // What this side said comes back.
+                let said = own.wrap(text, hide).unwrap();
+                assert!(own.unwrap(&said).is_err());
+                assert_eq!(guest.context.unwrap(&said).unwrap(), (text.to_vec(), hide));
+            }
+        }
+    });
+}
+
 /// The size of the token of Kerberos in an answer.
 fn own_size(answer: &[u8]) -> usize {
     let start = answer.iter().position(|b| *b == 0x60).unwrap();

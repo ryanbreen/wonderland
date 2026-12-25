@@ -41,11 +41,14 @@ pub struct Ask<'a> {
     pub give: Give,
     /// What ties the token to the connection under it, if anything does.
     pub binding: &'a [u8],
+    /// Whether the server has to prove itself before anything else.
+    pub mutual: bool,
     /// When to give up.
     pub until: Option<Instant>,
 }
 
 /// A user with tickets. It keeps the new ones that it gets for as long as it lives.
+#[derive(Clone)]
 pub struct Client {
     conf: Conf,
     caches: Vec<Cache>,
@@ -60,6 +63,16 @@ impl Client {
     #[cfg(test)]
     pub(crate) fn of(conf: Conf, caches: Vec<Cache>) -> Self {
         Self { conf, caches }
+    }
+    /// Take the tickets that another copy of this one got since.
+    pub fn learn(&mut self, other: Self) {
+        for (own, other) in self.caches.iter_mut().zip(other.caches) {
+            for ticket in other.tickets {
+                if !own.tickets.iter().any(|old| old.bytes == ticket.bytes) {
+                    own.tickets.push(ticket);
+                }
+            }
+        }
     }
     /// Get a ticket for a server, and make the first token from it.
     pub fn begin(&mut self, ask: &Ask) -> Result<(Context, Vec<u8>), Error> {
@@ -80,7 +93,7 @@ impl Client {
                         _ => None,
                     };
                     let time = self.time(at);
-                    return Context::new(&ticket, gift.as_ref(), ask.binding, time);
+                    return Context::new(&ticket, gift.as_ref(), ask.binding, time, ask.mutual);
                 }
                 Err(error) => trouble = trouble.or(Some(error)),
             }
@@ -373,7 +386,7 @@ impl Place {
 /// The canonical name of a host, and its addresses.
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))]
 fn resolve(host: &str, _: &str, _: Instant) -> io::Result<(Vec<u8>, Vec<IpAddr>)> {
-    bu_sys::resolve_host(host.as_bytes())
+    bu_inet::host(host.as_bytes())
 }
 /// The same where the system tells only addresses. The name is then the first one of the line
 /// in /etc/hosts that has the host, or the one at the end of the aliases that DNS gives for

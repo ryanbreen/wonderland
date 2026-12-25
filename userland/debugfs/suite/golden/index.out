@@ -1,0 +1,57 @@
+debugfs: htree_dump many
+Root node dump:
+	 Reserved zero: 0
+	 Hash Version: 1
+	 Info length: 8
+	 Indirect levels: 0
+	 Flags: 0
+Number of entries (count): 3
+Number of entries (limit): 123
+Checksum: 0x9f5b7f7f
+Entry #0: Hash 0x00000000, block 1
+Entry #1: Hash 0x815e1446, block 2
+Entry #2: Hash 0xeae0b322, block 3
+
+Entry #0: Hash 0x00000000, block 1
+Reading directory block 1, phys 47
+15 (32) a-long-name-number-35   15 (32) a-long-name-number-43   
+15 (32) a-long-name-number-19   15 (28) a-long-name-number-8   
+15 (28) a-long-name-number-4   15 (32) a-long-name-number-14   
+15 (32) a-long-name-number-56   15 (32) a-long-name-number-10   
+15 (32) a-long-name-number-57   15 (32) a-long-name-number-38   
+15 (32) a-long-name-number-21   15 (32) a-long-name-number-50   
+15 (32) a-long-name-number-49   15 (32) a-long-name-number-16   
+15 (32) a-long-name-number-42   15 (32) a-long-name-number-13   
+15 (32) a-long-name-number-40   15 (32) a-long-name-number-59   
+15 (32) a-long-name-number-18   15 (32) a-long-name-number-39   
+15 (32) a-long-name-number-47   15 (32) a-long-name-number-29   
+15 (28) a-long-name-number-7   15 (32) a-long-name-number-53   
+15 (32) a-long-name-number-25   15 (224) a-long-name-number-1   
+leaf block checksum: 0x83fc2306  
+Entry #1: Hash 0x815e1446, block 2
+Reading directory block 2, phys 49
+15 (32) a-long-name-number-41   15 (32) a-long-name-number-15   
+15 (32) a-long-name-number-20   15 (32) a-long-name-number-30   
+15 (32) a-long-name-number-52   15 (32) a-long-name-number-55   
+15 (32) a-long-name-number-46   15 (28) a-long-name-number-9   
+15 (32) a-long-name-number-37   15 (28) a-long-name-number-6   
+15 (32) a-long-name-number-58   15 (32) a-long-name-number-12   
+15 (32) a-long-name-number-28   15 (32) a-long-name-number-54   
+15 (32) a-long-name-number-26   15 (28) a-long-name-number-5   
+15 (32) a-long-name-number-31   15 (32) a-long-name-number-51   
+15 (32) a-long-name-number-11   15 (32) a-long-name-number-60   
+15 (32) a-long-name-number-24   15 (32) a-long-name-number-44   
+15 (32) a-long-name-number-33   15 (32) a-long-name-number-27   
+15 (28) a-long-name-number-2   15 (228) a-long-name-number-34   
+leaf block checksum: 0xd978d62d  
+Entry #2: Hash 0xeae0b322, block 3
+Reading directory block 3, phys 50
+15 (32) a-long-name-number-22   15 (28) a-long-name-number-3   
+15 (32) a-long-name-number-23   15 (32) a-long-name-number-48   
+15 (32) a-long-name-number-45   15 (32) a-long-name-number-32   
+15 (32) a-long-name-number-17   15 (32) a-long-name-number-36   15 (760) e   
+leaf block checksum: 0x422975a1  
+---------------------
+debugfs: htree note
+debugfs: htree none
+debugfs: htree /

@@ -59,6 +59,9 @@ impl Output {
             chars.extend(c);
             rest = &rest[length..];
         }
+        if decoder.is_cut() {
+            return None;
+        }
         let mut out = Vec::with_capacity(text.len());
         let mut encoder = Encoder::new(to);
         if self.mark {

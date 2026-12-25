@@ -1,7 +1,7 @@
 //! DNS messages (RFC 1035, RFC 3597, and RFC 6891): names, records, and the
 //! sections that hold them. A record keeps its data without compression.
 
-pub type Name = Vec<u8>;
+pub use bu_inet::message::{name, Name, Reader};
 
 /// Type numbers, their names, and the layout of their data. A layout spells
 /// the fields that `text::rdata` prints one after another; `*` marks a type
@@ -161,68 +161,26 @@ pub fn class_number(text: &str) -> Option<u16> {
     known.map(|n| n.1).or_else(|| numbered(text, "CLASS"))
 }
 
-/// A name as its labels, from text with RFC 1035's escapes. A name without a
-/// final dot is relative, and `origin` completes it.
-pub fn name(text: &[u8], origin: &[u8]) -> Result<Name, &'static str> {
-    if text == b"." {
-        return Ok(vec![0]);
-    }
-    let mut out = Vec::new();
-    let mut label = Vec::new();
-    let mut ended = false;
-    let mut rest = text.iter().copied();
-    if text.is_empty() {
-        return Err("unexpected end of input");
-    }
-    while let Some(b) = rest.next() {
-        ended = b == b'.';
-        if ended {
-            if label.is_empty() {
-                return Err("empty label");
-            }
-            out.push(label.len() as u8);
-            out.append(&mut label);
-            continue;
-        }
-        let byte = if b != b'\\' {
-            b
-        } else {
-            match rest.next().ok_or("unexpected end of input")? {
-                d @ b'0'..=b'9' => {
-                    let mut value = u32::from(d - b'0');
-                    for _ in 0..2 {
-                        let digit = rest.next().filter(u8::is_ascii_digit).ok_or("bad escape")?;
-                        value = value * 10 + u32::from(digit - b'0');
-                    }
-                    u8::try_from(value).map_err(|_| "bad escape")?
-                }
-                c => c,
-            }
-        };
-        label.push(byte);
-        if label.len() > 63 {
-            return Err("label too long");
-        }
-    }
-    if ended {
-        out.push(0);
-    } else {
-        out.push(label.len() as u8);
-        out.extend(label);
-        out.extend(origin);
-    }
-    if out.len() > 255 {
-        return Err("ran out of space");
-    }
-    Ok(out)
-}
 /// A name's text, always with its final dot.
 pub fn name_text(name: &[u8]) -> String {
+    shown_name(name, false)
+}
+/// The same, with labels in their own letters where they stand for some.
+pub fn shown_name(name: &[u8], letters: bool) -> String {
     let mut out = String::new();
     let mut at = 0;
     while let Some(&len) = name.get(at).filter(|n| **n != 0) {
         let end = at + 1 + usize::from(len);
-        for &b in &name[at + 1..end] {
+        let label = &name[at + 1..end];
+        let own = letters.then(|| bu_idn::letters(label)).flatten();
+        let label = match &own {
+            Some(own) => {
+                out += own;
+                &[]
+            }
+            None => label,
+        };
+        for &b in label {
             match b {
                 b'"' | b'(' | b')' | b'.' | b';' | b'\\' | b'@' | b'$' => {
                     out.push('\\');
@@ -255,70 +213,6 @@ pub fn name_len(data: &[u8]) -> Option<usize> {
         at += 1 + len;
         if len == 0 {
             return Some(at);
-        }
-    }
-}
-
-const SHORT: &str = "unexpected end of input";
-pub struct Reader<'a> {
-    pub bytes: &'a [u8],
-    pub at: usize,
-}
-impl<'a> Reader<'a> {
-    pub fn take(&mut self, n: usize) -> Result<&'a [u8], &'static str> {
-        let part = self.bytes.get(self.at..self.at + n).ok_or(SHORT)?;
-        self.at += n;
-        Ok(part)
-    }
-    pub fn byte(&mut self) -> Result<u8, &'static str> {
-        Ok(self.take(1)?[0])
-    }
-    pub fn word(&mut self) -> Result<u16, &'static str> {
-        let b = self.take(2)?;
-        Ok(u16::from_be_bytes([b[0], b[1]]))
-    }
-    pub fn long(&mut self) -> Result<u32, &'static str> {
-        let b = self.take(4)?;
-        Ok(u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
-    }
-    pub fn rest(&mut self) -> &'a [u8] {
-        let rest = &self.bytes[self.at..];
-        self.at = self.bytes.len();
-        rest
-    }
-    /// A name, with its compression undone. A pointer must go backwards.
-    pub fn name(&mut self) -> Result<Name, &'static str> {
-        let mut out = Vec::new();
-        let mut at = self.at;
-        let mut limit = at;
-        let mut end = None;
-        loop {
-            let len = *self.bytes.get(at).ok_or(SHORT)?;
-            match len {
-                0 => {
-                    out.push(0);
-                    self.at = end.unwrap_or(at + 1);
-                    return Ok(out);
-                }
-                1..=63 => {
-                    let next = at + 1 + usize::from(len);
-                    out.extend(self.bytes.get(at..next).ok_or(SHORT)?);
-                    at = next;
-                }
-                192.. => {
-                    let low = *self.bytes.get(at + 1).ok_or(SHORT)?;
-                    end.get_or_insert(at + 2);
-                    at = usize::from(len & 63) << 8 | usize::from(low);
-                    if at >= limit {
-                        return Err("bad compression pointer");
-                    }
-                    limit = at;
-                }
-                _ => return Err("bad label type"),
-            }
-            if out.len() > 254 {
-                return Err("name too long");
-            }
         }
     }
 }
@@ -409,7 +303,7 @@ impl Message {
                 let end = usize::from(r.word()?);
                 let end = Some(r.at + end)
                     .filter(|e| *e <= r.bytes.len())
-                    .ok_or(SHORT)?;
+                    .ok_or("unexpected end of input")?;
                 let data = expand(ty, r, end)?;
                 let record = Record {
                     name,
@@ -438,10 +332,22 @@ impl Message {
         let upper = self.opt.as_ref().map_or(0, |o| o.ttl >> 24);
         (upper as u16) << 4 | self.flags & 15
     }
+    /// The records of a section as BIND prints them. The order of a transfer's
+    /// has a meaning: in one of changes, the SOA records say what goes and what
+    /// comes. A zone has one, so more of them tell of a transfer too, for a
+    /// server that leaves out the question.
+    pub fn records(&self, section: usize) -> Vec<&Record> {
+        let records = &self.sections[section];
+        let asked = self.questions.iter().any(|q| matches!(q.ty, IXFR | AXFR));
+        match asked || records.iter().filter(|r| r.ty == SOA).count() > 1 {
+            true => records.iter().collect(),
+            false => grouped(records),
+        }
+    }
 }
 /// The order that BIND prints: a name's records of one type stand together,
 /// where the first of them was.
-pub fn grouped(records: &[Record]) -> Vec<&Record> {
+fn grouped(records: &[Record]) -> Vec<&Record> {
     let covers = |r: &Record| match r.ty {
         24 | 46 => r.data.get(..2).map(<[u8]>::to_vec),
         _ => None,

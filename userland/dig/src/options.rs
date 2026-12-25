@@ -71,7 +71,7 @@ Each of these also has a +no form:
   +all, +answer, +additional, +authority, +cmd, +comments, +question, +stats,
   +qr, +identify, +short, +showbadcookie, +showbadvers, +onesoa
                      choose the parts to show
-  +class, +crypto, +expandaaaa, +multiline, +rrcomments, +split[=N], +ttlid,
+  +class, +crypto, +expandaaaa, +idn, +multiline, +rrcomments, +split[=N], +ttlid,
   +ttlunits, +unknownformat
                      choose how records look
   +fuzztime[=TIME], +header-only, +opcode=CODE
@@ -124,6 +124,10 @@ pub struct Lookup {
     pub bad_cookie: bool,
     pub tries: u32,
     pub fuzz: Option<u64>,
+
+    /// Whether names can stand in other letters than those of ASCII, if the
+    /// command line says so.
+    pub idn: Option<bool>,
 
     pub show_search: bool,
     pub ns_search: bool,
@@ -181,6 +185,7 @@ impl Default for Lookup {
             bad_cookie: true,
             tries: 3,
             fuzz: None,
+            idn: None,
             show_search: false,
             ns_search: false,
             trace: false,
@@ -258,7 +263,7 @@ impl Default for Session {
             v4: false,
             v6: false,
             micros: false,
-            timeout: Duration::from_secs(5),
+            timeout: Duration::from_secs(bu_dns::Resolver::load(53).timeout.unwrap_or(5).max(1)),
             ndots: None,
             search: false,
             domain: None,
@@ -315,6 +320,7 @@ const PLUS: &[(&str, usize)] = &[
     ("fuzztime", 2),
     ("header-only", 2),
     ("identify", 3),
+    ("idn", 3),
     ("ignore", 2),
     ("keepalive", 5),
     ("keepopen", 5),
@@ -359,7 +365,6 @@ const ABSENT: &[(&str, usize)] = &[
     ("http-plain-get", 11),
     ("https", 5),
     ("https-get", 6),
-    ("idn", 3),
     ("proxy", 5),
     ("proxy-plain", 6),
     ("tls", 3),
@@ -769,6 +774,7 @@ impl<'a> Parser<'a> {
             "stats" => l.stats = on,
             "qr" => l.query = on,
             "identify" => l.identify = on,
+            "idn" => l.idn = Some(on),
             "onesoa" => l.one_soa = on,
             "showbadcookie" => l.show_bad_cookie = on,
             "showbadvers" => l.show_bad_version = on,

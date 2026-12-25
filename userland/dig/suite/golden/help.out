@@ -30,7 +30,7 @@ Each of these also has a +no form:
   +all, +answer, +additional, +authority, +cmd, +comments, +question, +stats,
   +qr, +identify, +short, +showbadcookie, +showbadvers, +onesoa
                      choose the parts to show
-  +class, +crypto, +expandaaaa, +multiline, +rrcomments, +split[=N], +ttlid,
+  +class, +crypto, +expandaaaa, +idn, +multiline, +rrcomments, +split[=N], +ttlid,
   +ttlunits, +unknownformat
                      choose how records look
   +fuzztime[=TIME], +header-only, +opcode=CODE

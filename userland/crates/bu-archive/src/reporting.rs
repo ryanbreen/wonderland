@@ -111,6 +111,8 @@ pub(super) struct Quoting {
     style: Option<Style>,
     maybe: bool,
     always: bool,
+    /// The style is clocale, which has plain double quotes where there are no others.
+    plain: bool,
     force: Vec<u8>,
     single_byte: bool,
 }
@@ -120,6 +122,7 @@ impl Default for Quoting {
             style: None,
             maybe: false,
             always: false,
+            plain: false,
             force: Vec::new(),
             single_byte: ["LC_ALL", "LC_CTYPE", "LANG"]
                 .into_iter()
@@ -133,6 +136,7 @@ impl Quoting {
     pub fn style(&mut self, key: &[u8]) -> Result<()> {
         self.maybe = key == b"c-maybe";
         self.always = key == b"shell-escape-always";
+        self.plain = key == b"clocale";
         self.style = Some(match key {
             b"clocale" => Style::Locale,
             b"c-maybe" => Style::C,
@@ -145,7 +149,9 @@ impl Quoting {
                         &[
                             b"tar: Unknown quoting style '",
                             key,
-                            b"'. Try '/usr/bin/tar --quoting-style=help' to get a list.\n",
+                            b"'. Try '",
+                            tar::blocking::started_by().as_bytes(),
+                            b" --quoting-style=help' to get a list.\n",
                         ]
                         .concat(),
                     );
@@ -164,7 +170,10 @@ impl Quoting {
     }
     fn render(&self, name: &[u8]) -> Vec<u8> {
         let style = self.style.unwrap_or(Style::Escape);
-        if style == Style::Literal {
+        let plain = |b: &u8| b.is_ascii_graphic() && *b != b'\\';
+        // Most names have nothing to escape.
+        let same = style == Style::Escape && self.force.is_empty() && name.iter().all(plain);
+        if same || style == Style::Literal {
             return name.to_vec();
         }
         if matches!(
@@ -180,6 +189,9 @@ impl Quoting {
         use bu_bytes::ByteSlice;
         let (open, close) = match style {
             Style::C => ("\"".into(), "\"".into()),
+            Style::Locale if self.plain && bu_quote::marks("‘") == "'" => {
+                ("\"".into(), "\"".into())
+            }
             Style::Locale => (bu_quote::marks("‘"), bu_quote::marks("’")),
             _ => Default::default(),
         };
@@ -211,7 +223,14 @@ impl Quoting {
                 out.extend(Style::Escape.quote_bytes(bytes));
             }
         }
-        if self.maybe && &out[open.len()..] == name {
+        // A backslash alone needs no quotes.
+        if self.maybe
+            && !name.contains(&b'"')
+            && out[open.len()..]
+                .iter()
+                .filter(|&&b| b != b'\\')
+                .eq(name.iter().filter(|&&b| b != b'\\'))
+        {
             return name.to_vec();
         }
         out.extend_from_slice(close);

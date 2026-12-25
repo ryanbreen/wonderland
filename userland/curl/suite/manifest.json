@@ -420,6 +420,33 @@
       "fixture": "startup"
     },
     {
+      "id": "site-startup-elsewhere",
+      "argv": [
+        "-s",
+        "-A",
+        "t",
+        "http://127.0.0.1:29416/echo"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "CURL_HOME": "/"
+      },
+      "fixture": "startup-usual"
+    },
+    {
+      "id": "site-closed-output",
+      "argv": [
+        "-s",
+        "http://127.0.0.1:29416/dated"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "stdout_closed": true
+    },
+    {
       "id": "jar",
       "argv": [
         "-sL",
@@ -2582,6 +2609,80 @@
       }
     },
     {
+      "id": "imap-sasl-kerberos",
+      "argv": [
+        "--no-progress-meter",
+        "--resolve",
+        "www.example.test:29472:127.0.0.1",
+        "--sasl-authzid",
+        "bob",
+        "-u",
+        ":",
+        "imap://www.example.test:29472/",
+        "-X",
+        "XLOG",
+        "imap://www.example.test:29472/"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "KRB5_CONFIG": "krb5.conf",
+        "KRB5CCNAME": "FILE:tickets"
+      },
+      "fixture": "kerberos"
+    },
+    {
+      "id": "imap-sasl-kerberos-false",
+      "argv": [
+        "--no-progress-meter",
+        "--resolve",
+        "www.example.test:29472:127.0.0.1",
+        "-u",
+        ":",
+        "imap://www.example.test:29472/",
+        "--next",
+        "--no-progress-meter",
+        "--resolve",
+        "www.example.test:29472:127.0.0.1",
+        "-u",
+        "ann:pw",
+        "--login-options",
+        "AUTH=PLAIN",
+        "imap://www.example.test:29472/",
+        "-X",
+        "XLOG"
+      ],
+      "source": "manual",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "KRB5_CONFIG": "krb5.conf",
+        "KRB5CCNAME": "FILE:tickets"
+      },
+      "fixture": "kerberos"
+    },
+    {
+      "id": "imap-sasl-kerberos-silent",
+      "argv": [
+        "-s",
+        "-w",
+        "%{exitcode}\\n",
+        "--connect-timeout",
+        "1",
+        "--resolve",
+        "www.example.test:29472:127.0.0.1",
+        "-u",
+        ":",
+        "imap://www.example.test:29472/"
+      ],
+      "source": "manual",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "KRB5_CONFIG": "krb5.conf",
+        "KRB5CCNAME": "FILE:tickets"
+      },
+      "fixture": "kerberos"
+    },
+    {
       "id": "imap-sasl-wrong",
       "argv": [
         "--no-progress-meter",
@@ -4380,6 +4481,211 @@
       "argv": [
         "--no-progress-meter",
         "mqtt://127.0.0.1:29483/"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "smb-files",
+      "argv": [
+        "--no-progress-meter",
+        "-u",
+        "WG/ann:pw",
+        "-w",
+        "%{scheme} %{size_download} %{num_connects} %{method}\\n",
+        "smb://127.0.0.1:29489/pub/a.txt",
+        "smb://127.0.0.1:29489/my%20share/in%20here/a.txt?q",
+        "smb://127.0.0.1:29489/pub/empty",
+        "-o",
+        "-",
+        "-o",
+        "-",
+        "-o",
+        "empty",
+        "-o",
+        "large",
+        "smb://127.0.0.1:29489/pub%5Clarge"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "tree": [
+        "empty",
+        "large"
+      ]
+    },
+    {
+      "id": "smb-upload",
+      "argv": [
+        "--no-progress-meter",
+        "-u",
+        "ann:pw",
+        "-T",
+        "up.txt",
+        "-w",
+        "%{size_upload}\\n",
+        "smb://127.0.0.1:29489/pub/",
+        "-T",
+        "up.txt",
+        "smb://127.0.0.1:29489/pub/new/x%20y",
+        "--next",
+        "--no-progress-meter",
+        "smb://ann:pw@127.0.0.1:29489/pub/told"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "smb-refused",
+      "argv": [
+        "--no-progress-meter",
+        "-w",
+        "%{exitcode} %{errormsg}\\n",
+        "smb://ann:no@127.0.0.1:29489/pub/a.txt",
+        "smb://ann:pw@127.0.0.1:29489/none/a.txt",
+        "smb://ann:pw@127.0.0.1:29489/pub/none",
+        "smb://ann:pw@127.0.0.1:29489/pub/secret",
+        "smb://ann:pw@127.0.0.1:29489/pub/folder",
+        "smb://ann:pw@127.0.0.1:29489/pub",
+        "smb://ann:pw@127.0.0.1:29489/pub/a%0Ab",
+        "smb://127.0.0.1:29489/pub/a.txt"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "smb-head",
+      "argv": [
+        "--no-progress-meter",
+        "-I",
+        "smb://ann:pw@127.0.0.1:29489/pub/a.txt"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "smb-upload-size",
+      "argv": [
+        "--no-progress-meter",
+        "-u",
+        "ann:pw",
+        "-T",
+        "-",
+        "smb://127.0.0.1:29489/pub/new"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "smb-upload-refused",
+      "argv": [
+        "--no-progress-meter",
+        "-u",
+        "ann:pw",
+        "-T",
+        "up.txt",
+        "smb://127.0.0.1:29489/pub/full"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "smb-modern",
+      "argv": [
+        "--no-progress-meter",
+        "-u",
+        "ann:pw",
+        "smb://127.0.0.1:29489/pub/a.txt"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "smbs-file",
+      "argv": [
+        "--no-progress-meter",
+        "-k",
+        "-u",
+        "ann:pw",
+        "-w",
+        "%{scheme}\\n",
+        "smbs://127.0.0.1:29490/pub/a.txt"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "rtmp-play",
+      "argv": [
+        "--no-progress-meter",
+        "-w",
+        "%{scheme} %{size_download} %{num_connects} %{method} %{size_request}\\n",
+        "-o",
+        "film",
+        "rtmp://127.0.0.1:29492/a/film",
+        "-o",
+        "-",
+        "rtmp://127.0.0.1:29492/a/b/c/tags.flv?",
+        "-o",
+        "named",
+        "rtmp://127.0.0.1:29492/a/d/x%20y.mp4?k=v",
+        "-o",
+        "-",
+        "rtmp://127.0.0.1:29492/ondemand/told"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "tree": [
+        "film",
+        "named"
+      ]
+    },
+    {
+      "id": "rtmp-upload",
+      "argv": [
+        "--no-progress-meter",
+        "-T",
+        "-",
+        "-w",
+        "%{size_upload}\\n",
+        "rtmp://127.0.0.1:29492/a/new.flv",
+        "--next",
+        "--no-progress-meter",
+        "rtmp://127.0.0.1:29492/a/told"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "rtmp-refused",
+      "argv": [
+        "--no-progress-meter",
+        "-w",
+        "%{exitcode} %{errormsg}\\n",
+        "rtmp://127.0.0.1:29492/a/no"
       ],
       "source": "gnu",
       "env": {
@@ -6611,6 +6917,14 @@
         "-F",
         "x=one;encoder=base64",
         "-F",
+        "=bare",
+        "-F",
+        "=(;type=multipart/form-data",
+        "-F",
+        "n=z",
+        "-F",
+        "=)",
+        "-F",
         "=)",
         "-F",
         "b=2",
@@ -8086,6 +8400,50 @@
         "http://127.0.0.1:29416/tag"
       ],
       "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-unchanged-header",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-H",
+        "If-None-Match: \"v2\"",
+        "-o",
+        "tag",
+        "http://127.0.0.1:29416/tag",
+        "-o",
+        "new",
+        "http://127.0.0.1:29416/tag",
+        "-w",
+        "%{http_code}\\n"
+      ],
+      "tree": [
+        "tag",
+        "new"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-unchanged-date",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-w",
+        "%{http_code} %{size_download}\\n",
+        "-z",
+        "1 Jan 2030",
+        "http://127.0.0.1:29416/dated"
+      ],
       "source": "gnu",
       "env": {
         "LOOPBACK_PEER": "1"

@@ -4,7 +4,7 @@ use super::*;
 use std::collections::BTreeMap;
 pub(super) type Changes = BTreeMap<usize, Vec<u8>>;
 /// The bytes that a log can bring back. Growing 8 TiB to 16 takes about 190 MiB.
-const MOST: usize = 4 << 30;
+pub(super) const MOST: usize = 4 << 30;
 const KEY_MAGIC: usize = 0xcade_cade;
 
 fn crc(data: &[u8]) -> usize {
@@ -18,6 +18,31 @@ fn invert(sb: &mut [u8]) {
     sb[57] ^= 255;
 }
 
+/// Tell how to undo what comes, unless the file for it is there already.
+pub(super) fn announce(log: &OsStr, disk: &OsStr, out: &mut impl Write) -> Result<()> {
+    if std::fs::symlink_metadata(log).is_ok() {
+        return Err(io::ErrorKind::AlreadyExists.into());
+    }
+    out.write_all(b"Overwriting existing filesystem; this can be undone using the command:\n")?;
+    let words = [
+        b"    e2undo ",
+        &quoted(log)[..],
+        b" ",
+        &quoted(disk),
+        b"\n\n",
+    ];
+    out.write_all(&words.concat())
+}
+/// A word as a shell takes it.
+fn quoted(word: &OsStr) -> Vec<u8> {
+    let word = word.as_bytes();
+    let plain = |b: &u8| b.is_ascii_alphanumeric() || b"%+,-./:=@_".contains(b) || *b >= 128;
+    if !word.is_empty() && word.iter().all(plain) {
+        return word.to_vec();
+    }
+    let parts: Vec<_> = word.split(|&b| b == b'\'').collect();
+    [b"'", &parts.join(&b"'\\''"[..])[..], b"'"].concat()
+}
 pub(super) fn save(
     path: &OsStr,
     f: &mut File,
@@ -28,6 +53,11 @@ pub(super) fn save(
     let sized = matches!(size, 1024 | 2048 | 4096);
     if !sized || changes.values().any(|v| v.len() != size) {
         return Err(bad());
+    }
+    if changes.len() > MOST / size {
+        return Err(Error::other(
+            "the changes are more than e2undo can bring back",
+        ));
     }
     let mut hdr = vec![0; size];
     hdr[..8].copy_from_slice(b"E2UNDO02");
@@ -183,4 +213,12 @@ pub(super) fn replay(p: &Parsed<'_>, out: &mut impl Write) -> Result<()> {
         write(&mut image, offset + block * size, &data)?
     }
     image.sync_all()
+}
+
+#[test]
+fn a_shell_takes_the_command_as_it_was_meant() {
+    let shown = |word: &str| String::from_utf8(quoted(OsStr::new(word))).unwrap();
+    assert_eq!(shown("/tmp/undo-1.e2undo"), "/tmp/undo-1.e2undo");
+    assert_eq!(shown("my disk"), "'my disk'");
+    assert_eq!(shown("it's;"), r"'it'\''s;'");
 }

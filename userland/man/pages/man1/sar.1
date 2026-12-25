@@ -152,9 +152,28 @@ UTC makes the days of the daily files those of UTC.
 .TP
 .B SA_DIR
 The folder of the daily files, in place of /var/log/sysstat.
+.SH FILES OF SYSSTAT
+A data file that sar or sadc of sysstat 12 wrote, as in Debian 13, is read like one of
+Wonderland. No description of these files is published, and what is known of them comes
+from files of known systems. All 43 reports of sysstat 12.7.5 are known, and these files are
+refused with an error:
+.IP \(bu 2
+those in the form of another version, whose number in the first line of the original's
+.B sadf \-H
+is not 0x2175,
+.IP \(bu 2
+those of a system with longs of 4 bytes, and
+.IP \(bu 2
+those of a system with the other order of bytes.
+.PP
+If a version of sysstat has another form for a report, a warning names that report, and the
+others are shown.
+.PP
+Such a file has the numbers of the disks and not their names. The names are those that the
+numbers have on the system that reads the file, or else those of the kernel's fixed numbers,
+or else as in dev259\-0.
 .SH LIMITS
-Only files that sar or sadc of Wonderland wrote are readable. A file of another
-program is an error that names it.
+sar does not add to a file of sysstat with \-o, which is an error.
 .PP
 \-\-sadc, which prints where the original finds its collector, is refused: here sar
 collects by itself. With \-o the options of sadc \-S are not needed.
@@ -204,4 +223,4 @@ IPv6 of \-n.
 On Linux, \-m, \-y, \-n NFS, \-n NFSD, \-n FC, and the pressure reports of \-q depend on
 the hardware and on how the kernel was built.
 .SH SEE ALSO
-iostat(1), mpstat(1), pidstat(1), sadf(1), sa1(8), sa2(8), sadc(8)
+iostat(1), mpstat(1), pidstat(1), sadf(1), sysstat(5), sa1(8), sa2(8), sadc(8)

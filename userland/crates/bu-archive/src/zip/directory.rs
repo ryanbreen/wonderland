@@ -365,11 +365,11 @@ fn descriptor(r: &mut (impl Read + Seek), start: u64, big: bool) -> Result<(u32,
 
 impl Member {
     /// Read the directory entry at the current position, for a repair.
-    pub(super) fn central(r: &mut (impl Read + Seek), room: u64) -> Result<Self> {
+    pub(super) fn central(r: &mut (impl Read + Seek), room: u64, starts: &[u64]) -> Result<Self> {
         let mut data = Vec::new();
         r.take(room.min(46 + 3 * u64::from(u16::MAX)))
             .read_to_end(&mut data)?;
-        central_entry(&mut &data[..], &[0])
+        central_entry(&mut &data[..], starts)
     }
     /// Read a local header at `at` without a directory. Its data have to
     /// end by `len`, the size of the file.

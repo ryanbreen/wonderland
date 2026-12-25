@@ -1487,3 +1487,104 @@ fn the_meter_knows_an_upload_that_was_measured() {
     let text = String::from_utf8_lossy(&done.stderr).into_owned();
     assert!(text.contains("100     6  100     2  100     4"), "{text}");
 }
+
+/// What a server of RTMP says until a stream begins, and a message of its own.
+fn media(kind: u8, body: &[u8]) -> Vec<u8> {
+    let size = (body.len() as u32).to_be_bytes();
+    [&[4, 0, 0, 0], &size[1..], &[kind, 1, 0, 0, 0], body].concat()
+}
+fn media_status(level: &str, code: &str) -> Vec<u8> {
+    let text = |text: &str| [&[0, text.len() as u8], text.as_bytes()].concat();
+    let field = |name: &str, value: &str| [&text(name)[..], &[2], &text(value)].concat();
+    let facts = [field("level", level), field("code", code)].concat();
+    let parts = [
+        &[2][..],
+        &text("onStatus"),
+        &[0; 9],
+        &[5, 3],
+        &facts,
+        &[0, 0, 9],
+    ];
+    media(20, &parts.concat())
+}
+fn media_start(code: &str) -> Vec<u8> {
+    let result = |number: f64| {
+        let number = number.to_be_bytes();
+        let one = 1_f64.to_be_bytes();
+        media(
+            20,
+            &[&b"\x02\0\x07_result\0"[..], &number, &[5, 0], &one].concat(),
+        )
+    };
+    // An upload gives two commands before the one for the stream, whose answer has its number.
+    let made = if code.contains("Publish") { 4.0 } else { 2.0 };
+    [
+        [&[3][..], &[0; 2 * 1536]].concat(),
+        media(1, &100_000_u32.to_be_bytes()),
+        result(1.0),
+        result(made),
+        media_status("status", code),
+    ]
+    .concat()
+}
+
+/// The original reports success.
+#[test]
+fn a_stream_that_is_refused_at_its_end_is_no_success() {
+    let dir = Dir::new("refused");
+    dir.write(
+        "film",
+        b"FLV\x01\x05\0\0\0\x09\0\0\0\0\x08\0\0\x01\0\0\0\0\0\0\0a\0\0\0\x0c",
+    );
+    for (level, code, want) in [
+        ("status", "NetStream.Unpublish.Success", 0),
+        ("error", "NetStream.Publish.Rejected", 2),
+    ] {
+        let port = listen(move |mut stream| {
+            stream
+                .write_all(&media_start("NetStream.Publish.Start"))
+                .unwrap();
+            let mut heard = Vec::<u8>::new();
+            let mut piece = [0; 4096];
+            while !heard.windows(12).any(|part| part == b"deleteStream") {
+                match stream.read(&mut piece).unwrap() {
+                    0 => return,
+                    count => heard.extend(&piece[..count]),
+                }
+            }
+            stream.write_all(&media_status(level, code)).unwrap();
+        });
+        let out = dir.curl(&["-T", "film", &format!("rtmp://127.0.0.1:{port}/a/b")]);
+        assert_eq!(out.status.code(), Some(want), "{out:?}");
+        let text = String::from_utf8(out.stderr).unwrap();
+        assert_eq!(text.contains(code), want > 0, "{text}");
+    }
+}
+
+#[test]
+fn a_recording_ends_with_a_whole_tag() {
+    const SIZE: usize = 15_000 + 15;
+    let own = [
+        &[9, 0, 0x3a, 0x98, 0, 0, 0, 0, 0, 0, 0][..],
+        &[7; 15_000],
+        &[0, 0, 0x3a, 0xa3],
+    ];
+    // Five messages, and one that has all the tags.
+    let each = media(9, &[7; 15_000]).repeat(5);
+    for sent in [each, media(22, &own.concat().repeat(5))] {
+        let dir = Dir::new("recording");
+        let port = listen(move |mut stream| {
+            let start = media_start("NetStream.Play.Start");
+            let _ = stream.write_all(&[&start[..], &sent].concat());
+            let _ = io::copy(&mut stream, &mut io::sink());
+        });
+        let url = format!("rtmp://127.0.0.1:{port}/a/b");
+        let out = dir.curl(&["-m", "1", "--limit-rate", "25000", "-o", "f", &url]);
+        assert_eq!(out.status.code(), Some(28), "{out:?}");
+        let tags = dir.read("f").len() - 13;
+        assert!(
+            (SIZE..5 * SIZE).contains(&tags) && tags % SIZE == 0,
+            "{tags}"
+        );
+    }
+}

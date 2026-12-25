@@ -10,3 +10,4 @@ missing-argument	sha256:858f19de7ba66cbfe72ef9e3bec20416ec394a537e4e6c96276529de
 bad-count	sha256:858f19de7ba66cbfe72ef9e3bec20416ec394a537e4e6c96276529de747850ec more	util-linux 2.41.5-0+deb13u1
 missing	sha256:858f19de7ba66cbfe72ef9e3bec20416ec394a537e4e6c96276529de747850ec more	util-linux 2.41.5-0+deb13u1
 missing-bytes	sha256:858f19de7ba66cbfe72ef9e3bec20416ec394a537e4e6c96276529de747850ec more	util-linux 2.41.5-0+deb13u1
+directory	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 more	util-linux 2.41.5-0+deb13u1

@@ -22,6 +22,7 @@ const TXT: u16 = 16;
 const AAAA: u16 = 28;
 const RRSIG: u16 = 46;
 const TSIG: u16 = 250;
+const IXFR: u16 = 251;
 const AXFR: u16 = 252;
 const ANY: u16 = 255;
 
@@ -41,9 +42,12 @@ fn numbers(words: &[u16]) -> Vec<u8> {
     words.iter().flat_map(|w| w.to_be_bytes()).collect()
 }
 fn soa() -> Vec<u8> {
+    soa_of(2026122301)
+}
+fn soa_of(serial: u32) -> Vec<u8> {
     // The mailbox's first label has a dot in it.
     let mut data = [wire("ns1.test."), b"\x05ann.b".to_vec(), wire("test.")].concat();
-    for n in [2026122301u32, 7200, 900, 1209600, 300] {
+    for n in [serial, 7200, 900, 1209600, 300] {
         data.extend(n.to_be_bytes());
     }
     data
@@ -283,7 +287,9 @@ fn answer(q: &Query, tcp: bool) -> Reply {
                 r.sections[0].push(record(&name, A, 1, 60, &[192, 0, 2, 7]));
             }
             let row = |row: &Row| record(row.0, row.1, 1, 86400, &row.2);
-            let zone = rows.iter().filter(|r| r.0 == "test." && matches!(r.1, NS | SOA));
+            let zone = rows
+                .iter()
+                .filter(|r| r.0 == "test." && matches!(r.1, NS | SOA));
             r.sections[1].extend(zone.map(row));
             let servers = rows.iter().filter(|r| r.0.starts_with("ns"));
             r.sections[2].extend(servers.map(row));
@@ -294,6 +300,11 @@ fn answer(q: &Query, tcp: bool) -> Reply {
             let at = bad.len() - 5;
             bad[at] = 40;
             r.sections[0] = vec![record(&name, A, 1, 60, &[192, 0, 2, 8]), bad];
+        }
+        // A name of other letters, whose mail goes to another.
+        "xn--bcher-kva.test." => {
+            let mail = [numbers(&[5]), wire("xn--mnchen-3ya.test.")].concat();
+            r.sections[0].push(record(&name, MX, 1, 3600, &mail));
         }
         "told.test." | "cookie.test." => {
             r.sections[0].push(record(&name, A, 1, 60, &[192, 0, 2, 7]))
@@ -413,11 +424,24 @@ fn reply(bytes: &[u8], tcp: bool) -> Option<Vec<u8>> {
     Some(out)
 }
 /// All of `test.` between two copies of its SOA record (RFC 5936).
+/// For IXFR it is the change since the serial number of the query's own SOA
+/// record: www.test. moved from .9 to .1 (RFC 1995).
 fn transfer(bytes: &[u8]) -> Option<Vec<u8>> {
     let q = Query::read(bytes)?;
     let first = record("test.", SOA, 1, 3600, &soa());
     let mut all = vec![first.clone()];
-    for row in rows() {
+    if q.ty == IXFR {
+        // Its name is a pointer, and the serial is the first of the five
+        // numbers that end its data.
+        let held = bytes.get(12 + q.question.len()..)?;
+        let end = 12 + usize::from(word(held, 10)?);
+        let serial = u32::from_be_bytes(*held.get(end.checked_sub(20)?..)?.first_chunk()?);
+        all.push(record("test.", SOA, 1, 3600, &soa_of(serial)));
+        all.push(record("www.test.", A, 1, 3600, &[192, 0, 2, 9]));
+        all.push(first.clone());
+        all.push(record("www.test.", A, 1, 3600, &[192, 0, 2, 1]));
+    }
+    for row in rows().into_iter().filter(|_| q.ty == AXFR) {
         if row.0.ends_with("test.") && row.1 != SOA && row.0 != "zone.test." {
             all.push(record(row.0, row.1, 1, 3600, &row.2))
         }
@@ -439,7 +463,7 @@ fn stream(mut s: TcpStream) -> io::Result<bool> {
         any = true;
         let mut q = vec![0; usize::from(u16::from_be_bytes(len))];
         s.read_exact(&mut q)?;
-        let whole = Query::read(&q).is_some_and(|q| q.ty == AXFR);
+        let whole = Query::read(&q).is_some_and(|q| matches!(q.ty, AXFR | IXFR));
         let reply = if whole { transfer(&q) } else { reply(&q, true) };
         let reply = reply.ok_or_else(|| io::Error::other("unreadable query"))?;
         s.write_all(&(reply.len() as u16).to_be_bytes())?;
@@ -455,14 +479,19 @@ fn datagrams(s: &UdpSocket, over: &AtomicBool) -> io::Result<()> {
             continue;
         };
         let q = &packet[..n];
-        let name = Query::read(q).map(|q| q.name).unwrap_or_default();
+        let (name, ty) = Query::read(q).map(|q| (q.name, q.ty)).unwrap_or_default();
         // The first question is lost, or all of them.
         if name == b"silent.test."
             || name == b"lost.test." && lost.fetch_add(1, Ordering::Relaxed) == 0
         {
             continue;
         }
-        if let Some(reply) = reply(q, false) {
+        let reply = if ty == IXFR {
+            transfer(q)
+        } else {
+            reply(q, false)
+        };
+        if let Some(reply) = reply {
             s.send_to(&reply, client)?;
         }
     }

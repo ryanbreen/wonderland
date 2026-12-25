@@ -13,6 +13,7 @@ bu-regex = { path = "../bu-regex" }
 bu-screen = { path = "../bu-screen" }
 bu-sys = { path = "../bu-sys" }
 bu-locale = { path = "../bu-locale" }
+bu-opt = { path = "../bu-opt" }
 
 [lints]
 workspace = true

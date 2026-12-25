@@ -171,6 +171,8 @@ pub enum Netlink {
     Route = 0,
     /// NETLINK_SOCK_DIAG: sockets, sock_diag(7).
     SockDiag = 4,
+    /// NETLINK_GENERIC: the families that the kernel numbers as it loads them.
+    Generic = 16,
 }
 
 /// The most a kernel may answer one request with.

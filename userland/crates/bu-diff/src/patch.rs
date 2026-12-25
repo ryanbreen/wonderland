@@ -451,6 +451,12 @@ fn transport(delta: &[u8]) -> Cow<'_, [u8]> {
 
 fn loose_match(mut a: &[u8], mut b: &[u8]) -> bool {
     let blank = |c: &u8| matches!(c, b' ' | b'\t');
+    // Blanks at the end of a line match none.
+    if let (Some(x), Some(y)) = (a.strip_suffix(b"\n"), b.strip_suffix(b"\n")) {
+        (a, b) = (x, y);
+    }
+    let end = |s: &[u8]| s.iter().rposition(|c| !blank(c)).map_or(0, |at| at + 1);
+    (a, b) = (&a[..end(a)], &b[..end(b)]);
     while let (Some(x), Some(y)) = (a.first(), b.first()) {
         if blank(x) && blank(y) {
             while a.first().is_some_and(blank) {

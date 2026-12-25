@@ -7,7 +7,7 @@ mod tsig;
 
 use ask::{Outcome, Reply};
 use bu_dns::{
-    ask::{absolute, few_dots, Server},
+    ask::{absolute, few_dots, spelled, wide, Server},
     now,
     talk::{self, say},
     text,
@@ -17,7 +17,7 @@ use options::{Lookup, Parser, Session, Stop};
 use std::{
     cell::RefCell,
     ffi::{OsStr, OsString},
-    io::{self, Read, Write},
+    io::{self, IsTerminal, Read, Write},
     os::unix::ffi::{OsStrExt, OsStringExt},
     process::ExitCode,
 };
@@ -141,15 +141,25 @@ impl Session {
     }
     /// Run one lookup, and tell whether a server answered.
     fn run(&self, l: &Lookup) -> Result<bool, Stop> {
+        let mut l = l.clone();
+        let l = &mut l;
+        let letters = l.idn.map_or_else(bu_dns::ask::letters, |on| on && wide());
+        l.style.letters = letters && (l.idn.is_some() || io::stdout().is_terminal());
         let resolver = bu_dns::Resolver::load(self.port);
         let servers = self.servers(l, &resolver);
         if servers.is_empty() {
             return Ok(true);
         }
         let text = String::from_utf8_lossy(&l.name).into_owned();
+        if letters {
+            l.name = spelled(&l.name);
+        }
+        let l = &*l;
         let name = |origin: &[u8]| {
             let mut suffix = vec![0];
-            if !origin.is_empty() {
+            if letters && !origin.is_empty() {
+                suffix = wire::name(&spelled(origin), &[0])?;
+            } else if !origin.is_empty() {
                 suffix = wire::name(origin, &[0])?;
             }
             wire::name(&l.name, &suffix)
@@ -185,7 +195,8 @@ impl Session {
                 self.name_servers(l, &reply.message, &name, &text)?;
                 return Ok(true);
             }
-            let failed = reply.message.rcode() != 0;
+            // Only a name that does not exist gives way to the next one.
+            let failed = reply.message.rcode() == 3;
             if !failed || at == count || l.show_search {
                 self.reply(l, &reply);
             }

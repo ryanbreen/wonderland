@@ -118,8 +118,9 @@ fn get(this: &mut Try, name: &OsStr) -> Result<()> {
     let modified = seconds(&meta);
     this.info.modified = modified;
     let opts = this.opts;
-    let unwanted = this.job.plan.since.zip(modified);
-    if unwanted.is_some_and(|(since, at)| since.excludes(200, Some(at))) {
+    let part = opts.has("range") || matches!(this.sink.how, How::Resume(1..));
+    let since = this.job.plan.since;
+    if since.is_some_and(|since| since.passes_over(modified, part)) {
         // Leave the file that this one would have replaced.
         return Ok(());
     }

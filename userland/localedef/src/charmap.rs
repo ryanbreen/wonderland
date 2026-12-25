@@ -67,8 +67,11 @@ impl Charmap {
             bytes.clear();
             if encoder.push(c, &mut bytes) {
                 encoder.finish(&mut bytes);
-                map.by_code
-                    .extend(Encoded::new(&bytes).map(|b| (c as u32, b)));
+                // The published map of CP1258 has no character that is a letter and a mark.
+                if bytes.len() <= charset.max_bytes() {
+                    map.by_code
+                        .extend(Encoded::new(&bytes).map(|b| (c as u32, b)));
+                }
             }
         }
         map.index();
@@ -501,5 +504,22 @@ impl Repertoire {
             parser.error("syntax error in repertoire map definition: premature end of file");
         }
         Self(map)
+    }
+}
+
+/// `locale -k ctype-mb-cur-max` says the same of the locales that Debian's localedef makes
+/// with these maps.
+#[test]
+fn a_built_in_map_has_no_longer_code_than_it_says() {
+    for (name, max) in [
+        ("CP1258", 1),
+        ("CP1255", 1),
+        ("TCVN5712-1", 2),
+        ("JOHAB", 2),
+    ] {
+        let map = Charmap::builtin(Charset::parse(name).unwrap());
+        assert_eq!(map.max, max, "{name}");
+        let longest = map.by_code.iter().map(|(_, code)| u32::from(code.len));
+        assert_eq!(longest.max(), Some(max), "{name}");
     }
 }

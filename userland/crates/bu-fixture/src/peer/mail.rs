@@ -1,7 +1,7 @@
 //! Mail servers for curl's cases. The name in EHLO says what the server can
 //! do, one word after another with dots between them, and HELP answers with
 //! every line that the server got, on any connection.
-use super::{broker, directory, early, mailbox, socket, TIME};
+use super::{broker, directory, early, mailbox, media, share, socket, TIME};
 use bu_http::auth::{base64, unbase64};
 use bu_mac::{digest, hex, hmac, same};
 use std::{
@@ -179,6 +179,33 @@ impl Link<'_> {
                 }
                 known
             }
+            // The second one never takes a session without a layer.
+            "GSSAPI" | "GSSAPI-FALSE" => {
+                self.challenge(lead, b"")?;
+                let token = unbase64(&self.unnoted()?.unwrap_or_default()).unwrap_or_default();
+                let Some((mut guest, answer)) = bu_krb5::fixture::accept(&token, b"") else {
+                    self.note("(no ticket)".into());
+                    return Ok(false);
+                };
+                self.note(format!("({} for {})", guest.client, guest.server));
+                if !answer.is_empty() {
+                    self.challenge(lead, &answer)?;
+                    self.unnoted()?;
+                }
+                // Every layer is there, or only that with secrets, and room for 4096 bytes.
+                let all = if name == "GSSAPI" { 7 } else { 4 };
+                let layers = guest.context.wrap(&[all, 0, 16, 0], false);
+                self.challenge(lead, &layers.map_err(io::Error::other)?)?;
+                let token = self.unnoted()?.unwrap_or_default();
+                if token == b"*" {
+                    self.note("*".into());
+                    return Ok(false);
+                }
+                let token = unbase64(&token).unwrap_or_default();
+                let choice = guest.context.unwrap(&token).map_err(io::Error::other)?.0;
+                self.note(format!("({})", choice.escape_ascii()));
+                choice.starts_with(&[1])
+            }
             "NTLM" => {
                 early(self, b"")?;
                 let answer = self.ask(lead, &super::web::plain_challenge())?;
@@ -270,7 +297,8 @@ fn serve_one(stream: TcpStream, id: &str, log: &Mutex<Vec<String>>) -> io::Resul
 }
 fn session(link: &mut Link, id: &str) -> io::Result<()> {
     let kind = id.split('-').next().unwrap_or_default();
-    if matches!(kind, "gophers" | "imaps" | "ldaps" | "pop3s" | "smtps" | "wss") {
+    let secure = ["gophers", "imaps", "ldaps", "pop3s", "smbs", "smtps", "wss"];
+    if secure.contains(&kind) {
         link.secure()?;
     }
     match kind {
@@ -278,7 +306,9 @@ fn session(link: &mut Link, id: &str) -> io::Result<()> {
         "gopher" | "gophers" => early::gopher(link, id),
         "ldap" | "ldaps" => directory::ldap(link, id),
         "mqtt" => broker::mqtt(link, id),
+        "rtmp" => media::rtmp(link, id),
         "rtsp" => broker::rtsp(link, id),
+        "smb" | "smbs" => share::smb(link, id),
         "telnet" => early::telnet(link, id),
         "imap" | "imaps" => mailbox::imap(link, id),
         "pop3" | "pop3s" => mailbox::pop3(link, id),

@@ -57,7 +57,10 @@ Use buffered access, which is already the default.
 FILE may be a block device or an image file. Use either write mode only with a
 backup. Both refuse a device that is mounted or in use.
 A crash or a failed restore can lose data even with \-n.
-The flags \-f and \-X do not override that check.
+The flag \-f does not override that check, and
+.B \-X
+does so only for a program that has the device open for writing as the standard
+input of badblocks, as e2fsck has it.
 Nonzero read delays (\-d) are unavailable.
 .SH SEE ALSO
 e2fsck(8), mke2fs(8)

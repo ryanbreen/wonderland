@@ -221,8 +221,9 @@ fn a_failed_time_condition_keeps_the_file() {
         fs::write(&cache, "old").unwrap();
         for (args, code) in [(&[][..], 0), (&["-f"], 22), (&["--fail-with-body"], 22)] {
             let common = ["-s", "-z", "-cache", "-o", "cache", &site.url("/")];
-            let out = site.curl(&[args, &common].concat());
+            let out = site.curl(&[args, &common, &["-w", "%{http_code}"]].concat());
             assert_eq!(out.status.code(), Some(code), "{args:?}");
+            assert_eq!(out.stdout, b"412", "{args:?}");
             assert_eq!(fs::read_to_string(&cache).unwrap(), "old", "{args:?}");
         }
     }
@@ -237,6 +238,28 @@ fn a_failed_time_condition_keeps_the_file() {
         &site.url("/"),
     ]);
     assert_eq!(out.stdout, b"why");
+}
+
+#[test]
+fn a_date_counts_for_the_whole_alone() {
+    let site = Site::new(|head| {
+        let status = head.split(' ').nth(1).unwrap().trim_matches('/');
+        let date = "Last-Modified: Wed, 01 Jan 2020 00:00:00 GMT\r\n";
+        reply(&format!("{status} Fine"), date, "text")
+    });
+    for (path, date, args, shown) in [
+        ("/206", "20210101", &[][..], "304"),
+        ("/206", "20210101", &["-r", "0-3"], "text206"),
+        ("/200", "20210101", &["-r", "0-3"], "text200"),
+        // Neither newer nor older.
+        ("/200", "20200101", &[], "304"),
+        ("/200", "-20200101", &[], "304"),
+        ("/200", "-20210101", &[], "text200"),
+    ] {
+        let common = ["-s", "-w", "%{http_code}", "-z", date, &site.url(path)];
+        let out = site.curl(&[args, &common].concat());
+        assert_eq!(out.stdout, shown.as_bytes(), "{path} {date} {args:?}");
+    }
 }
 
 #[test]

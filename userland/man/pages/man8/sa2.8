@@ -1,25 +1,49 @@
 .TH SA2 8 "December 2026" "Wonderland" "System Administration"
 .SH NAME
-sa2 \- write a daily activity summary
+sa2 \- write a daily activity report, and tidy up old files
 .SH SYNOPSIS
-.B sa2 [\-DAYS] [REPORTS]
+.B sa2 [\-DAYS] [OPTION ...]
 .SH DESCRIPTION
-Read today's Wonderland activity data and save a report in the same
-daily log directory. Short dates produce sarDD and long dates produce
-sarYYYYMMDD. Use sar report selectors such as \-u for CPU usage,
-\-r for memory, or \-A for all available reports.
+Write the report of yesterday's activity beside the daily file, and then compress and
+remove old files, with the settings of
+.BR sysstat (5).
+A timer runs sa2 once a day, just after midnight.
 .PP
-With \-1 read the data of yesterday, with \-2 those of the day before, and so on. The
-report has the date of that day.
+The options choose the reports, as in
+.BR sar (1):
+\-A for all of them, and \-u for the use of the processors, which is also what sa2 reports
+without an option. With \-1 the report is of yesterday, with \-2 of the day before, and so
+on. YESTERDAY=no in the settings makes it the current day.
 .PP
-The new report replaces the old one after successful generation. From a
-damaged file it has what comes before the damage, and sa2 reports an error.
-HISTORY sets how many days of reports to keep. The default is seven.
-Cleanup applies to regular daily report files.
+The daily file saDD gives the report sarDD, and saYYYYMMDD gives sarYYYYMMDD. If the file
+of that day does not exist, sa2 does nothing.
+.PP
+Dates in the report are as in ISO 8601.
+.PP
+Files older than COMPRESSAFTER are given to the program ZIP, and files older than HISTORY
+are removed. This is for daily files, reports, and either of them after compression, in
+the folder and in the folders in it. No other file is touched, and no symbolic link.
+.PP
+A new report takes the place of an old one once it is complete. A report of a damaged file
+has what comes before the damage, does not replace an older report, and is an error.
 .SH ENVIRONMENT
-SA_DIR selects the daily log directory in place of /var/log/sysstat. S_TIME_DEF_TIME=UTC selects UTC for daily names.
+.TP
+.B SA_DIR
+The folder of the daily files, in place of the one of the settings. The original does not
+have this.
+.TP
+.B S_TIME_DEF_TIME
+UTC makes the days of the daily files those of UTC.
+.SH FILES
+.I /etc/sysstat/sysstat
+.br
+.I /var/log/sysstat/sarDD
+.br
+.I /var/log/sysstat/sarYYYYMMDD
+.SH EXIT STATUS
+0 if all went well, and otherwise not 0. The original reports success always, also when
+the program that compresses is missing.
 .SH LIMITS
-sa2 does not read the settings of /etc/sysstat/sysstat, and it neither compresses
-nor removes the daily files that sadc wrote.
+The file is chosen by the day, so \-f, \-o, an interval, and a count are errors.
 .SH SEE ALSO
-sar(1), sadf(1), sa1(8), sadc(8)
+sar(1), sadf(1), sysstat(5), sa1(8), sadc(8)

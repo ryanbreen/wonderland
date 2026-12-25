@@ -40,11 +40,17 @@ fn seek(file: &File, size: u64) -> Result<Vec<(u64, u64)>> {
 }
 
 pub(crate) fn scan(file: &mut File, e: &mut Entry, raw: bool) -> Result<()> {
+    use std::os::unix::fs::MetadataExt;
+    // A file with all its blocks has no holes, whatever zeros it holds. macOS fills small
+    // holes, so there the zeros count.
+    if !cfg!(target_os = "macos") && file.metadata()?.blocks() >= e.size.div_ceil(512) {
+        return Ok(());
+    }
     if !raw {
         let result = seek(file, e.size);
         file.rewind()?;
         match result {
-            Ok(map) => return finish(e, map),
+            Ok(map) => return finish(e, map, true),
             Err(err)
                 if matches!(
                     err.kind(),
@@ -74,13 +80,14 @@ pub(crate) fn scan(file: &mut File, e: &mut Entry, raw: bool) -> Result<()> {
         offset += len
     }
     file.rewind()?;
-    finish(e, spans)
+    finish(e, spans, false)
 }
 
-fn finish(e: &mut Entry, mut spans: Vec<(u64, u64)>) -> Result<()> {
+/// Store the map. A search for holes always finds one at the end, though it may be empty.
+fn finish(e: &mut Entry, mut spans: Vec<(u64, u64)>, sought: bool) -> Result<()> {
     let stored = spans.iter().map(|s| s.1).sum();
     if stored < e.size {
-        if spans.last().is_none_or(|&(off, n)| off + n < e.size) {
+        if sought || spans.last().is_none_or(|&(off, n)| off + n < e.size) {
             spans.push((e.size, 0));
         }
         e.stored = stored;

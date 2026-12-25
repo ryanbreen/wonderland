@@ -6,7 +6,9 @@ license = "MIT OR Apache-2.0"
 publish.workspace = true
 
 [dependencies]
+bu-bytes = { path = "../bu-bytes" }
 bu-diag = { path = "../bu-diag" }
+bu-idn = { path = "../bu-idn" }
 bu-time = { path = "../bu-time" }
 bu-inet = { path = "../bu-inet" }
 

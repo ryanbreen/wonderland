@@ -9,6 +9,7 @@ pub mod talk;
 pub mod text;
 pub mod wire;
 
+pub use bu_inet::Resolver;
 use std::{
     io,
     net::{IpAddr, SocketAddr},
@@ -49,6 +50,17 @@ fn question(id: u16, name: &[u8], ty: u16, class: u16, rd: bool) -> Vec<u8> {
     q.extend(ty.to_be_bytes());
     q.extend(class.to_be_bytes());
     q
+}
+/// The SOA record that a client has, of which only the serial number counts
+/// (RFC 1995). Its name is the question's.
+pub fn held(class: u16, serial: u32) -> Vec<u8> {
+    let mut r = vec![0xc0, 12];
+    r.extend(wire::SOA.to_be_bytes());
+    r.extend(class.to_be_bytes());
+    r.extend([0, 0, 0, 0, 0, 22, 0, 0]);
+    r.extend(serial.to_be_bytes());
+    r.extend([0; 16]);
+    r
 }
 pub fn query(id: u16, name: &[u8], ty: u16, rd: bool, edns: bool) -> Result<Vec<u8>> {
     let name = wire::name(name, &[0]).map_err(|_| malformed())?;
@@ -115,15 +127,17 @@ pub struct Client {
     pub edns: bool,
 }
 impl Client {
+    /// Ask the servers in turn, each of them `attempts` times.
     pub fn ask_servers(
         &mut self,
+        attempts: u32,
         servers: &[SocketAddr],
         name: &[u8],
         ty: u16,
         rd: bool,
     ) -> Result<Message> {
         let mut last = io::Error::other("no delegation");
-        for _ in 0..3 {
+        for _ in 0..attempts {
             for &server in servers {
                 self.server = server;
                 match self.ask(name, ty, rd) {
@@ -193,49 +207,4 @@ pub fn find_name(ip: IpAddr, timeout: Duration) -> Result<Option<Vec<u8>>> {
         }
     };
     Ok(name.filter(|name| !name.is_empty() && name.iter().all(u8::is_ascii_graphic)))
-}
-#[derive(Default)]
-pub struct Resolver {
-    pub servers: Vec<SocketAddr>,
-    pub search: Vec<Vec<u8>>,
-    /// How many dots let a name do without the search list.
-    pub ndots: Option<usize>,
-    /// How many seconds to wait for a reply.
-    pub timeout: Option<u64>,
-}
-impl Resolver {
-    pub fn load(port: u16) -> Self {
-        let mut r = Self::default();
-        for path in ["/etc/resolv.conf", "/proc/net/pnp"] {
-            if let Ok(data) = bu_inet::config(path) {
-                for line in data.split(|b| *b == 10) {
-                    let mut f = bu_inet::fields(line);
-                    match f.next() {
-                        Some(b"nameserver") if r.servers.len() < 3 => {
-                            r.servers
-                                .extend(f.next().and_then(|a| bu_inet::numeric(a, port)));
-                        }
-                        Some(b"search" | b"domain") => {
-                            r.search = f.take(6).map(Vec::from).collect()
-                        }
-                        Some(b"options") => {
-                            for word in f {
-                                let word = String::from_utf8_lossy(word);
-                                match word.split_once(':') {
-                                    Some(("ndots", n)) => r.ndots = n.parse().ok(),
-                                    Some(("timeout", n)) => r.timeout = n.parse().ok(),
-                                    _ => {}
-                                }
-                            }
-                        }
-                        _ => {}
-                    }
-                }
-            }
-            if !r.servers.is_empty() {
-                break;
-            }
-        }
-        r
-    }
 }

@@ -1,0 +1,89 @@
+Server:		{loopback}
+Address:	{loopback}#29461
+
+------------
+    QUESTIONS:
+	test, type = IXFR, class = IN
+    ANSWERS:
+    ->  test
+	origin = ns1.test
+	mail addr = ann\.b.test
+	serial = 2026122301
+	refresh = 7200
+	retry = 900
+	expire = 1209600
+	minimum = 300
+	ttl = 3600
+    ->  test
+	origin = ns1.test
+	mail addr = ann\.b.test
+	serial = 0
+	refresh = 7200
+	retry = 900
+	expire = 1209600
+	minimum = 300
+	ttl = 3600
+    ->  www.test
+	internet address = 192.0.2.9
+	ttl = 3600
+    ->  test
+	origin = ns1.test
+	mail addr = ann\.b.test
+	serial = 2026122301
+	refresh = 7200
+	retry = 900
+	expire = 1209600
+	minimum = 300
+	ttl = 3600
+    ->  www.test
+	internet address = 192.0.2.1
+	ttl = 3600
+    ->  test
+	origin = ns1.test
+	mail addr = ann\.b.test
+	serial = 2026122301
+	refresh = 7200
+	retry = 900
+	expire = 1209600
+	minimum = 300
+	ttl = 3600
+    AUTHORITY RECORDS:
+    ADDITIONAL RECORDS:
+------------
+test
+	origin = ns1.test
+	mail addr = ann\.b.test
+	serial = 2026122301
+	refresh = 7200
+	retry = 900
+	expire = 1209600
+	minimum = 300
+test
+	origin = ns1.test
+	mail addr = ann\.b.test
+	serial = 0
+	refresh = 7200
+	retry = 900
+	expire = 1209600
+	minimum = 300
+Name:	www.test
+Address: 192.0.2.9
+test
+	origin = ns1.test
+	mail addr = ann\.b.test
+	serial = 2026122301
+	refresh = 7200
+	retry = 900
+	expire = 1209600
+	minimum = 300
+Name:	www.test
+Address: 192.0.2.1
+test
+	origin = ns1.test
+	mail addr = ann\.b.test
+	serial = 2026122301
+	refresh = 7200
+	retry = 900
+	expire = 1209600
+	minimum = 300
+

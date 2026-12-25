@@ -71,22 +71,22 @@ fn hosts(data: &[u8], name: &[u8]) -> Option<Record> {
     (!result.canonical.is_empty()).then_some(result)
 }
 
-fn resolve(name: &[u8]) -> Option<Record> {
+fn resolve(name: &[u8]) -> io::Result<Record> {
     if let Some(record) = hosts(&fs::read("/etc/hosts").unwrap_or_default(), name) {
-        return Some(record);
+        return Ok(record);
     }
     lookup(name)
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))]
-fn lookup(name: &[u8]) -> Option<Record> {
-    let (canonical, addresses) = bu_sys::resolve_host(name).ok()?;
+fn lookup(name: &[u8]) -> io::Result<Record> {
+    let (canonical, addresses) = bu_inet::host(name)?;
     let aliases = if name.eq_ignore_ascii_case(&canonical) {
         vec![]
     } else {
         vec![name.to_vec()]
     };
-    Some(Record {
+    Ok(Record {
         canonical,
         aliases,
         addresses: addresses
@@ -97,7 +97,11 @@ fn lookup(name: &[u8]) -> Option<Record> {
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "freebsd")))]
-fn lookup(name: &[u8]) -> Option<Record> {
+fn lookup(name: &[u8]) -> io::Result<Record> {
+    ask(name).ok_or_else(|| io::ErrorKind::NotFound.into())
+}
+#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "freebsd")))]
+fn ask(name: &[u8]) -> Option<Record> {
     let text = std::str::from_utf8(name).ok()?;
     if let Ok(address) = text.parse::<IpAddr>() {
         return Some(Record {
@@ -143,13 +147,13 @@ fn lookup(name: &[u8]) -> Option<Record> {
 
 /// The full name of a host, as /etc/hosts or a name server gives it.
 pub fn full_name(name: &[u8]) -> Option<Vec<u8>> {
-    resolve(name).map(|record| record.canonical)
+    resolve(name).ok().map(|record| record.canonical)
 }
 
 pub fn query(name: &[u8], field: &str) -> io::Result<Vec<u8>> {
     resolve(name)
         .map(|r| r.render(field))
-        .ok_or_else(|| io::Error::other("Name or service not known"))
+        .map_err(|e| io::Error::other(bu_inet::lookup_reason(&e)))
 }
 
 #[cfg(test)]
