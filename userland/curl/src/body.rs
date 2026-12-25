@@ -1,6 +1,12 @@
-//! What a request sends: bytes, or a large file, which stays where it is until
-//! its bytes go out. Several requests can send one body.
-use super::{message, transfer::held, Error, Result};
+//! What a request sends: bytes, a large file, which stays where it is until its
+//! bytes go out, or what comes from standard input meanwhile. Several requests
+//! can send one body.
+use super::{
+    flow::{self, Flow},
+    message,
+    transfer::held,
+    Error, Result,
+};
 use std::{
     borrow::Cow,
     ffi::OsStr,
@@ -22,14 +28,18 @@ const LARGE: u64 = 1 << 20;
 pub(crate) struct Body {
     source: Source,
     start: u64,
+    /// `ENDLESS` until the end of a flow.
     size: u64,
 }
+/// The size of a body that no one knows before its end.
+const ENDLESS: u64 = u64::MAX;
 #[derive(Clone)]
 enum Source {
     Held(Arc<Vec<u8>>),
     File(Arc<Large>),
     /// One after the other.
     Parts(Arc<Vec<Body>>),
+    Flow(Flow),
 }
 
 /// The device and the number of a file, which all of its names have in common.
@@ -184,6 +194,32 @@ impl Body {
             start: 0,
         }
     }
+    /// What comes from here goes out as it does.
+    pub(crate) fn flowing(flow: Flow) -> Self {
+        Self {
+            source: Source::Flow(flow),
+            start: 0,
+            size: ENDLESS,
+        }
+    }
+    /// The source whose bytes come as they go out.
+    pub(crate) fn flow(&self) -> Option<&Flow> {
+        match &self.source {
+            Source::Flow(flow) => Some(flow),
+            _ => None,
+        }
+    }
+    /// Get ready for a request that sends the body from its start.
+    pub(crate) fn begin(&self) -> Result<()> {
+        self.flow().map_or(Ok(()), Flow::begin)
+    }
+    /// How many bytes there are. A flow has to end before anyone knows.
+    pub(crate) fn measured(&self) -> Result<u64> {
+        match self.flow() {
+            Some(flow) => Ok(flow.whole()?.len() as u64),
+            None => Ok(self.size),
+        }
+    }
     pub(crate) fn len(&self) -> u64 {
         self.size
     }
@@ -192,6 +228,9 @@ impl Body {
     }
     /// What follows this many bytes.
     pub(crate) fn after(&self, count: u64) -> Self {
+        if let Some(flow) = self.flow() {
+            return Self::flowing(flow.after(count));
+        }
         let count = count.min(self.size);
         Self {
             source: self.source.clone(),
@@ -199,7 +238,7 @@ impl Body {
             size: self.size - count,
         }
     }
-    /// Whether bytes are in a file.
+    /// Whether bytes are not in memory.
     pub(crate) fn lies(&self) -> bool {
         !matches!(self.source, Source::Held(_))
     }
@@ -218,6 +257,9 @@ impl Body {
     pub(crate) fn whole(&self) -> Result<Cow<'_, [u8]>> {
         if !self.lies() {
             return Ok(Cow::Borrowed(self.held()));
+        }
+        if let Some(flow) = self.flow() {
+            return Ok(Cow::Owned(flow.whole()?));
         }
         let mut all = vec![0; usize::try_from(self.size).map_err(|_| super::BAD)?];
         let mut got = 0;
@@ -241,7 +283,7 @@ impl Body {
                 let from = (self.start + at.min(self.size)) as usize;
                 Ok(&bytes[from..from + left])
             }
-            Source::File(_) | Source::Parts(_) => {
+            _ => {
                 room.resize(left.min(2 * PIECE), 0);
                 if left > 0 {
                     let got = self.take(at, room)?;
@@ -257,6 +299,7 @@ impl Body {
             Source::Held(_) => return (&self.held()[at as usize..]).read(room),
             Source::File(file) => file,
             Source::Parts(parts) => return self.gather(parts, at, room),
+            Source::Flow(flow) => return flow.read(at, room),
         };
         match file.read(self.start + at, room) {
             Ok(count @ 1..) => Ok(count),
@@ -311,6 +354,8 @@ impl Body {
 pub(crate) struct Cursor {
     body: Body,
     at: u64,
+    /// The end of a flow came.
+    ended: bool,
     /// The bytes that came last from a file, and how many of them went out.
     room: Vec<u8>,
     used: usize,
@@ -320,15 +365,22 @@ impl Cursor {
         Self {
             body,
             at: 0,
+            ended: false,
             room: Vec::new(),
             used: 0,
         }
     }
-    pub(crate) fn left(&self) -> u64 {
-        self.body.size - self.at
+    /// How many bytes are still to come, if anyone knows.
+    pub(crate) fn left(&self) -> Option<u64> {
+        Some(self.body.size - self.at).filter(|_| self.body.size != ENDLESS)
     }
     pub(crate) fn over(&self) -> bool {
-        self.left() == 0
+        self.ended || self.left() == Some(0)
+    }
+    /// The source that has to be ready before `next` finds bytes at once.
+    pub(crate) fn awaits(&self) -> Option<&Flow> {
+        let empty = self.used == self.room.len() && !self.ended;
+        self.body.flow().filter(|_| empty)
     }
     /// The next bytes, and none only at the end. There is room for `most`, so a
     /// file is read in parts that go out whole.
@@ -339,6 +391,7 @@ impl Cursor {
         if self.used == self.room.len() {
             self.body.piece(self.at, most, &mut self.room)?;
             self.used = 0;
+            self.ended = self.room.is_empty();
         }
         Ok(&self.room[self.used..])
     }
@@ -366,8 +419,12 @@ impl fmt::Display for Short {
     }
 }
 impl std::error::Error for Short {}
-/// The error of a transfer whose file lost some of its bytes.
+/// The error of a transfer whose file lost some of its bytes, or whose source
+/// cannot start again.
 pub(crate) fn short(error: &io::Error) -> Option<Error> {
+    if let Some(own) = flow::broken(error) {
+        return Some(own);
+    }
     let short = error.get_ref()?.downcast_ref::<Short>()?;
     Some(message(26, short.to_string()))
 }

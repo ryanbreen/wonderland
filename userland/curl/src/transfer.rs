@@ -5,7 +5,9 @@ use super::{
     body::{self, Body},
     connect, console, dict,
     door::{Door, Pass, Way, Ways},
-    file, ftp, gopher, imap, ldap, login, message,
+    file,
+    flow::{self, Flow},
+    ftp, gopher, imap, ldap, login, message,
     meter::{self, Board, Look},
     mqtt,
     options::{Options, Output},
@@ -40,7 +42,10 @@ use std::{
     ffi::{OsStr, OsString},
     fs::File,
     io::{self, BufRead, IsTerminal, Read, Write},
-    os::unix::ffi::{OsStrExt, OsStringExt},
+    os::{
+        fd::AsFd,
+        unix::ffi::{OsStrExt, OsStringExt},
+    },
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering::Relaxed},
         Arc, Mutex, MutexGuard, PoisonError,
@@ -61,6 +66,10 @@ const HEADED: Error = (
     "The file starts with the headers of -i, so its size does not tell where to resume",
 );
 pub(crate) const LARGE: Error = (63, "Maximum file size exceeded");
+const GONE: Error = (
+    65,
+    "No other try is possible, as what went out before cannot be read again",
+);
 const STOPPED: Error = (
     42,
     "Transfer aborted due to critical error in another transfer",
@@ -259,13 +268,14 @@ fn unsaved(what: &str, name: &[u8], done: io::Result<()>) {
 /// count is known before they are read. That of a pipe is not.
 fn read(name: &[u8]) -> io::Result<(Body, bool)> {
     if matches!(name, b"-" | b".") {
-        let mut data = Vec::new();
-        io::stdin().read_to_end(&mut data)?;
-        return Ok((data.into(), false));
+        let own = io::stdin().as_fd().try_clone_to_owned()?;
+        return Ok((Body::flowing(Flow::new(own.into())), false));
     }
     let file = File::open(OsStr::from_bytes(name))?;
-    let sized = file.metadata()?.is_file();
-    Ok((Body::of(file)?, sized))
+    match file.metadata()?.is_file() {
+        true => Ok((Body::of(file)?, true)),
+        false => Ok((Body::flowing(Flow::new(file)), false)),
+    }
 }
 
 /// Whether a transfer shows how far it is.
@@ -433,6 +443,13 @@ pub(crate) fn fetch(job: &Job, shared: &Shared, pool: &mut Pool, board: Option<&
             console::say(b"\n");
         }
         let why = Some(()).filter(|()| left > 0);
+        let spent = || body.is_some_and(|body| body.bytes.flow().is_some_and(Flow::spent));
+        if why.is_some() && transient(opts, &info).is_some() && spent() {
+            // The original sends an empty body then, which can replace the file at the server.
+            console::complain(GONE);
+            info.failure = Some(GONE);
+            break;
+        }
         if let Some(why) = why.and_then(|()| transient(opts, &info)) {
             // The server can ask for a longer pause, but not for a shorter one.
             let seconds = fixed.unwrap_or(pause).max(info.wait.unwrap_or(0));
@@ -603,26 +620,23 @@ fn converted(job: &Job, body: &Payload, place: u64) -> Result<Option<Payload>> {
     if !converts || body.bytes.is_empty() {
         return Ok(None);
     }
+    if let Some(flow) = body.bytes.flow() {
+        return Ok(Some(Payload {
+            bytes: Body::flowing(flow.text()),
+            kind: None,
+            sized: false,
+            asks: body.asks,
+        }));
+    }
     // -C counts the bytes of the file.
     let bytes = body.bytes.whole()?;
     let (before, rest) = bytes.split_at(bytes.len().min(place as usize));
     Ok(Some(Payload {
-        bytes: [before, &lines(rest)].concat().into(),
+        bytes: [before, &flow::lines(rest, &mut 0)].concat().into(),
         kind: body.kind.clone(),
         sized: false,
         asks: body.asks,
     }))
-}
-/// Every end of a line as CR LF.
-fn lines(text: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(text.len());
-    for (at, &byte) in text.iter().enumerate() {
-        if byte == b'\n' && (at == 0 || text[at - 1] != b'\r') {
-            out.push(b'\r');
-        }
-        out.push(byte);
-    }
-    out
 }
 fn within(opts: &Options, name: &[u8]) -> OsString {
     let name = OsStr::from_bytes(name);
@@ -1161,6 +1175,25 @@ impl Try<'_, '_> {
                 asks: false,
             });
             let sends = nothing.as_ref().or(body);
+            if let Some(body) = sends {
+                let known = put && offset > 0 && body.bytes.flow().is_none();
+                if known && offset >= all && nothing.is_none() {
+                    let place = format!("Unable to resume from offset {offset}");
+                    let done = (18, "File already completely uploaded");
+                    if all > 0 {
+                        trace::info(done.1);
+                    }
+                    trace::info(&place);
+                    // Nothing went out over the connection.
+                    line.leave(true, self.pool);
+                    (self.info.heard, self.info.connection) = (true, None);
+                    return Err(if all > 0 { done } else { message(26, place) });
+                }
+                let ready = body.bytes.begin();
+                // That is told already.
+                self.info.heard |= ready.is_err();
+                ready?;
+            }
             let bytes = request::hashed(opts, sends)?;
             // The digest covers the path alone, as the reference makes it.
             let what = (verb, &url.target[..], &bytes[..]);
@@ -1209,7 +1242,7 @@ impl Try<'_, '_> {
             };
             let (req, chunked) = request::build(opts, &ask)?;
             if trace::on() {
-                self.identify(&req, known.is_some());
+                self.identify(&req, known.is_some() && !door.waived());
             }
             let load = sends.map(|body| Load {
                 bytes: &body.bytes,
@@ -1359,7 +1392,7 @@ impl Try<'_, '_> {
                 // The handshake is about the connection.
                 let gate = gate.as_ref();
                 let needed = door.binds(&url) || gate.is_some_and(|gate| gate.binds(&url));
-                self.over(line, reply, needed)?;
+                self.over(line, reply, body, needed)?;
                 continue;
             }
             // A POST turns into a GET, and an upload does after a 303.
@@ -1396,7 +1429,7 @@ impl Try<'_, '_> {
                     "file" => parts.whole(&parts.path),
                     _ => parts.whole(&next.target),
                 };
-                self.over(line, reply, false)?;
+                self.over(line, reply, self.body, false)?;
                 route::permitted(opts, name, true)?;
                 // Another protocol is another server, wherever it is.
                 self.away = true;
@@ -1438,7 +1471,7 @@ impl Try<'_, '_> {
                 if let Some(gate) = gate {
                     gate.turn();
                 }
-                self.over(line, reply, false)?;
+                self.over(line, reply, body, false)?;
                 continue;
             }
 
@@ -1690,15 +1723,27 @@ impl Try<'_, '_> {
         let written = self.sink.write_all(text);
         written.map_err(|_| self.sink.cause(FULL))
     }
-    /// End a request whose reply leads to another one. `needed` tells that it
-    /// has to use this connection.
-    fn over(&mut self, mut line: Line, reply: Response, needed: bool) -> Result<()> {
+    /// End a request whose reply leads to another one with this body. `needed`
+    /// tells that it has to use this connection.
+    fn over(
+        &mut self,
+        mut line: Line,
+        reply: Response,
+        body: Option<&Payload>,
+        needed: bool,
+    ) -> Result<()> {
         let (lasts, _) = line.skip(reply, needed)?;
         self.info.uploaded += line.fed();
         meter::turn();
         line.leave(lasts, self.pool);
+        let ready = body.map_or(Ok(()), |body| body.bytes.begin());
         let shown = String::from_utf8_lossy(&self.info.effective);
         trace::info(&format!("Issue another request to this URL: '{shown}'"));
+        if ready.is_err() {
+            // That is told, and the connection is another transfer's now.
+            (self.info.heard, self.info.connection) = (true, None);
+        }
+        ready?;
         self.info.hops += 1;
         self.info.redirect = self.info.start.elapsed();
         self.info.hop = Instant::now();

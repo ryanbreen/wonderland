@@ -21,15 +21,15 @@ impl Dir {
         fs::create_dir(&dir).unwrap();
         Self(dir)
     }
+    fn command(&self, args: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_curl"));
+        command.env_clear().current_dir(&self.0);
+        command.args(["-q", "-sS", "-m", "8"]).args(args);
+        command
+    }
     fn curl(&self, args: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_curl"))
-            .env_clear()
-            .current_dir(&self.0)
-            .args(["-q", "-sS", "-m", "8"])
-            .args(args)
-            .stdin(Stdio::null())
-            .output()
-            .unwrap()
+        let mut command = self.command(args);
+        command.stdin(Stdio::null()).output().unwrap()
     }
     fn write(&self, name: &str, text: impl AsRef<[u8]>) {
         fs::write(self.0.join(name), text).unwrap();
@@ -1378,5 +1378,42 @@ fn a_transfer_that_is_too_slow_ran_out_of_time() {
         assert_eq!(out.status.code(), Some(28), "{out:?}");
         let text = String::from_utf8(out.stderr).unwrap();
         assert!(text.contains("Operation too slow"), "{text}");
+    }
+}
+
+/// What came through a pipe is gone, so no other request says that it is the
+/// upload. The reference sends an empty one after --retry.
+#[test]
+fn a_pipe_goes_out_once() {
+    let bodies = Log::default();
+    let seen = bodies.clone();
+    let port = listen(move |stream| {
+        let mut input = BufReader::new(&stream);
+        loop {
+            let head = head(&mut input);
+            if head.is_empty() {
+                return;
+            }
+            let mut body = String::new();
+            while !body.ends_with("0\r\n\r\n") {
+                input.read_line(&mut body).unwrap();
+            }
+            seen.lock().unwrap().push(body);
+            let answer = match head.starts_with("PUT /moved") {
+                true => reply("307 Moved", "Location: /new\r\n", ""),
+                false => reply("503 Busy", "", ""),
+            };
+            (&stream).write_all(&answer).unwrap();
+        }
+    });
+    let dir = Dir::new("pipe");
+    for (path, args) in [("moved", &["-L"][..]), ("busy", &["--retry", "3"])] {
+        let url = format!("http://127.0.0.1:{port}/{path}");
+        let mut child = dir.command(&[args, &["-H", "Expect:", "-T", "-", &url]].concat());
+        let mut child = child.stdin(Stdio::piped()).spawn().unwrap();
+        child.stdin.take().unwrap().write_all(b"hi").unwrap();
+        assert_eq!(child.wait().unwrap().code(), Some(65), "{path}");
+        let bodies = std::mem::take(&mut *bodies.lock().unwrap());
+        assert_eq!(bodies, ["2\r\nhi\r\n0\r\n\r\n"], "{path}");
     }
 }

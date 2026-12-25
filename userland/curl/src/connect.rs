@@ -5,6 +5,7 @@ use crate::ahead::{self, Ahead};
 use crate::body::{self, Body};
 use crate::doh;
 use crate::door::{self, Door, Handshake};
+use crate::flow::Flow;
 use crate::mux::{self, Core, Handle, Hub, Maker, Trunks};
 use crate::origin::{self, Origin};
 use crate::request::{agent, field};
@@ -18,7 +19,6 @@ use bu_sys::accounts::session::{wait_ready, Ready};
 use bu_sys::socket::{self, Setting};
 use bu_tls::Fault;
 use std::{
-    borrow::Cow,
     ffi::OsStr,
     io::{BufRead, BufReader, ErrorKind::WouldBlock, Read, Write},
     net::{SocketAddr, TcpStream, UdpSocket},
@@ -360,7 +360,29 @@ impl Connection {
         other: Option<BorrowedFd>,
     ) -> io::Result<(bool, bool)> {
         let left = self.remaining()?;
-        let time = if wait { left } else { Some(Duration::ZERO) };
+        self.look(if wait { left } else { Some(Duration::ZERO) }, write, other)
+    }
+    /// Wait until a source has something, for as long as the transfer may take.
+    pub(crate) fn attend(&self, flow: &Flow) -> io::Result<()> {
+        while !flow.ready() {
+            let mut source = [Ready::new(flow.fd(), true, false)];
+            match wait_ready(&mut source, self.patience()?) {
+                Err(e) if e.kind() != io::ErrorKind::Interrupted => return Err(e),
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+    /// Wait like `watch`, or until the least speed has to be looked at.
+    pub(crate) fn stand(&self, write: bool, other: Option<BorrowedFd>) -> io::Result<(bool, bool)> {
+        self.look(self.patience()?, write, other)
+    }
+    fn look(
+        &self,
+        time: Option<Duration>,
+        write: bool,
+        other: Option<BorrowedFd>,
+    ) -> io::Result<(bool, bool)> {
         let fd = self.socket.fd();
         let mut all = vec![Ready::new(fd, true, false), Ready::new(fd, false, write)];
         all.extend(other.map(|other| Ready::new(other, true, false)));
@@ -484,16 +506,19 @@ impl Connection {
         }
     }
     /// Wait until something arrives, or until there is room if `write` asks for
-    /// that, or until `bell` rings, which the result tells.
+    /// that, or until `bell` rings, which the result tells, or until `source` has
+    /// something.
     pub(crate) fn stir(
         &self,
         write: bool,
         bell: Option<BorrowedFd>,
+        source: Option<BorrowedFd>,
         time: Option<Duration>,
     ) -> io::Result<bool> {
         self.hurry();
         let mut all = vec![Ready::new(self.socket.fd(), true, write)];
         all.extend(bell.map(|bell| Ready::new(bell, true, false)));
+        all.extend(source.map(|source| Ready::new(source, true, false)));
         match wait_ready(&mut all, time) {
             Err(e) if e.kind() != io::ErrorKind::Interrupted => return Err(e),
             Err(_) => return Ok(false),
@@ -511,7 +536,7 @@ impl Connection {
                 }
             }
         }
-        Ok(all.get(1).is_some_and(|bell| bell.ready))
+        Ok(bell.is_some() && all[1].ready)
     }
     /// Whether nothing waits on the connection between two transfers, as
     /// `quiet` finds out while the socket does not block.
@@ -1560,7 +1585,8 @@ fn carry(
     info.asked += shown.len() as u64;
     if let Some(ahead) = ahead {
         ahead.say(shown.clone().into_bytes());
-        if body.is_none() {
+        // No one knows when more of a flow comes.
+        if body.is_none_or(|body| body.flow().is_some()) {
             ahead.go();
         }
     }
@@ -1590,6 +1616,8 @@ fn carry(
             }
             None if ahead.is_some_and(Ahead::failed) => {}
             None if body.is_empty() => trace::info("Request completely sent off"),
+            // Its bytes have been told.
+            None if body.flow().is_some() => {}
             None if matches!(whole, Ok(true)) => ahead::loaded(body),
             None => {}
         }
@@ -1908,6 +1936,10 @@ pub(crate) struct Line {
     told: Option<usize>,
     /// A reply came before the whole request was out, so no other can follow.
     stopped: bool,
+    /// What is left of a body whose reply is there already, over HTTP/1.1.
+    rest: Option<Outgo>,
+    /// How many bytes of it went out, and no one heard of.
+    news: u64,
     /// NTLM logged it in at the proxy that made the tunnel.
     bound: bool,
     /// How far a login is that belongs to the connection, at the server and at
@@ -2011,6 +2043,8 @@ impl Line {
             trunks: shared.trunks.clone(),
             told: None,
             stopped: false,
+            rest: None,
+            news: 0,
             bound,
             login: Handshake::default(),
             entry: Handshake::default(),
@@ -2069,6 +2103,8 @@ impl Line {
             trunks: trunks.clone(),
             told: None,
             stopped: false,
+            rest: None,
+            news: 0,
             bound: false,
             login: Handshake::default(),
             entry: Handshake::default(),
@@ -2188,6 +2224,7 @@ impl Line {
                 if ahead.is_none() || along.is_none() {
                     show(stream, &mut lead).map_err(sent)?;
                 }
+                (self.rest, self.news) = (None, 0);
                 let mut agreed = true;
                 // The start of the reply, as far as it came with an answer to
                 // the question whether to send the body.
@@ -2224,21 +2261,20 @@ impl Line {
                         if let Some(ahead) = ahead {
                             ahead.limit(&mut pace);
                         }
-                        let whole = upload(
-                            input,
-                            &self.connection,
-                            load,
-                            lead,
-                            &mut pace,
-                            &mut early,
-                            info,
-                        )?;
+                        let mut out = Outgo::new(load, pace);
+                        let line = &self.connection;
+                        let switches = self.switches;
+                        let sent = upload(input, line, &mut out, lead, switches, &mut early);
+                        info.uploaded += out.sent;
+                        info.asked += out.sent;
                         let count = info.uploaded - before;
-                        if whole {
-                            trace::info(&format!("upload completely sent off: {count} bytes"));
-                        } else {
-                            self.stopped = true;
-                            info.stopped = Some(count);
+                        match sent? {
+                            Sent::Whole => out.tell(),
+                            Sent::Replied => self.rest = Some(out),
+                            Sent::Stopped => {
+                                self.stopped = true;
+                                info.stopped = Some(count);
+                            }
                         }
                     }
                     _ if agreed => trace::info("Request completely sent off"),
@@ -2247,6 +2283,13 @@ impl Line {
                 let stream = input.get_mut();
                 stream.flush().map_err(sent)?;
                 info.sent += info.hop.elapsed();
+                let input = Both {
+                    input,
+                    connection: &self.connection,
+                    rest: &mut self.rest,
+                    news: &mut self.news,
+                    stopped: &mut self.stopped,
+                };
                 let input = &mut (&early[..]).chain(input);
                 let begun = input.fill_buf().map_err(|e| silent(failure(e)))?;
                 if begun.is_empty() {
@@ -2365,7 +2408,7 @@ impl Line {
     /// How many bytes of a body went out while the reply was read.
     pub(crate) fn fed(&mut self) -> u64 {
         match &mut self.talk {
-            Talk::One(_) => 0,
+            Talk::One(_) => std::mem::take(&mut self.news),
             Talk::Many(streams) => streams.fed(),
         }
     }
@@ -2395,7 +2438,21 @@ impl Line {
     /// after its end belong to no request.
     pub(crate) fn finish(&mut self, lasts: bool) -> Result<bool> {
         match &mut self.talk {
-            Talk::One(input) => Ok(lasts && input.buffer().is_empty()),
+            Talk::One(input) => {
+                // What is left of the body goes out, unless the server leaves.
+                let mut both = Both {
+                    input,
+                    connection: &self.connection,
+                    rest: &mut self.rest,
+                    news: &mut self.news,
+                    stopped: &mut self.stopped,
+                };
+                if both.rest.is_some() {
+                    both.feed().map_err(failure)?;
+                    *both.stopped |= both.rest.take().is_some();
+                }
+                Ok(lasts && !self.stopped && input.buffer().is_empty())
+            }
             // The end of a stream can come after the last of its bytes. Until
             // then, the server can still say that the reply failed.
             Talk::Many(streams) => {
@@ -2418,106 +2475,275 @@ fn show(stream: &mut Wire, lead: &mut Option<(Option<&Ahead>, &[u8])>) -> io::Re
     trace::asked(request);
     Ok(())
 }
-/// Send a body over HTTP/1.1, and tell whether all of it went out. As in the
-/// reference, a reply that is no success ends it. `lead` has the request, if it
-/// goes with the start of the body.
+/// A body on its way over HTTP/1.1.
+struct Outgo {
+    body: Body,
+    chunked: bool,
+    pace: Pace,
+    /// Where the next part begins.
+    at: u64,
+    room: Vec<u8>,
+    /// The bytes that go out now, with the lines around a chunk, and how many of
+    /// them did.
+    wire: Vec<u8>,
+    gone: usize,
+    /// They are the last ones.
+    last: bool,
+    /// How many bytes went out in all. As in the reference, the lines around a
+    /// chunk count.
+    sent: u64,
+}
+impl Outgo {
+    fn new(load: Load, pace: Pace) -> Self {
+        Self {
+            body: load.bytes.clone(),
+            chunked: load.chunked,
+            pace,
+            at: 0,
+            room: Vec::new(),
+            wire: Vec::new(),
+            gone: 0,
+            last: false,
+            sent: 0,
+        }
+    }
+    fn empty(&self) -> bool {
+        self.gone == self.wire.len()
+    }
+    fn over(&self) -> bool {
+        self.last && self.empty()
+    }
+    /// The source that has nothing yet for the next part.
+    fn awaits(&self) -> Option<&Flow> {
+        let flow = self.body.flow().filter(|_| self.empty() && !self.last);
+        flow.filter(|flow| !flow.ready())
+    }
+    /// Take the next part of the body, for which a flow can have to wait.
+    fn fill(&mut self) -> io::Result<()> {
+        // The size of a chunk has its place in the buffer too.
+        let most = if self.chunked { PIECE - 12 } else { PIECE };
+        let piece = self.body.piece(self.at, most, &mut self.room)?;
+        self.at += piece.len() as u64;
+        // Chunks have an empty one at their end.
+        self.last = piece.is_empty();
+        self.gone = 0;
+        if self.body.lies() && !self.chunked {
+            std::mem::swap(&mut self.room, &mut self.wire);
+            return Ok(());
+        }
+        self.wire.clear();
+        if self.chunked {
+            write!(self.wire, "{:x}\r\n", piece.len())?;
+        }
+        self.wire.extend(piece);
+        if self.chunked {
+            self.wire.extend(b"\r\n");
+        }
+        Ok(())
+    }
+    /// Send up to this many bytes, as far as the network takes them.
+    fn write(&mut self, stream: &mut Wire, most: usize) -> io::Result<()> {
+        let next = &self.wire[self.gone..(self.gone + most).min(self.wire.len())];
+        match self.pace.write(next, |data| stream.write(data)) {
+            Ok(0) if !next.is_empty() => Err(io::ErrorKind::WriteZero.into()),
+            Ok(count) => {
+                meter::sent(count);
+                self.sent += count as u64;
+                self.gone += count;
+                Ok(())
+            }
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => Ok(()),
+            Err(error) => Err(error),
+        }
+    }
+    /// Show what went out of a part that is over.
+    fn show(&self) {
+        if self.gone > 0 {
+            trace::sent(&self.wire[..self.gone]);
+        }
+    }
+    fn tell(&self) {
+        let count = self.sent;
+        trace::info(&format!("upload completely sent off: {count} bytes"));
+    }
+}
+/// The size of a record of TLS. With room for some, there is room for one.
+const STEP: usize = 1 << 14;
+/// What became of a body.
+enum Sent {
+    Whole,
+    /// The server replies, and takes the rest meanwhile.
+    Replied,
+    /// The server refuses it, or left.
+    Stopped,
+}
+/// Send a body over HTTP/1.1 until the reply begins. As in the reference, one
+/// that is no success ends it. `lead` has the request, if it goes with the start
+/// of the body. With `switches`, a reply can change the protocol, so all of the
+/// body goes out first.
 fn upload(
     input: &mut BufReader<Wire>,
     connection: &Connection,
-    load: Load,
+    out: &mut Outgo,
     mut lead: Option<(Option<&Ahead>, &[u8])>,
-    pace: &mut Pace,
+    switches: bool,
     early: &mut Vec<u8>,
-    info: &mut Report,
-) -> std::result::Result<bool, (Again, Error)> {
+) -> std::result::Result<Sent, (Again, Error)> {
     let mut look = |input: &mut BufReader<Wire>| {
         connection.glance(true);
         let found = verdict(input, early);
         connection.glance(false);
         found
     };
-    // The size of a record of TLS. With room for some, there is room for one.
-    const STEP: usize = 1 << 14;
+    let silent = |error| (Again::Silent, sending(error));
     // Whether the reply is still to come, and whether some of it can be here.
     let mut open = true;
     let mut said = true;
     let mut first = true;
-    // The size of a chunk has its place in the buffer too.
-    let most = if load.chunked { PIECE - 12 } else { PIECE };
-    let mut room = Vec::new();
-    let mut at = 0;
     loop {
-        let piece = load.bytes.piece(at, most, &mut room);
-        let piece = piece.map_err(|error| (Again::No, sending(error)))?;
-        // Chunks have an empty one at their end.
-        let last = piece.is_empty();
-        if last && !load.chunked {
-            return Ok(true);
-        }
-        at += piece.len() as u64;
-        let wire = match load.chunked {
-            true => {
-                let size = format!("{:x}\r\n", piece.len());
-                Cow::Owned([size.as_bytes(), piece, b"\r\n"].concat())
+        if out.empty() {
+            if out.last {
+                show(input.get_mut(), &mut lead).map_err(silent)?;
+                return Ok(Sent::Whole);
             }
-            false => Cow::Borrowed(piece),
-        };
-        let mut gone = 0;
-        let mut stops = false;
-        while gone < wire.len() && !stops {
-            if open && !std::mem::take(&mut first) {
-                if std::mem::take(&mut said) {
-                    match look(input) {
-                        Ok(Some(refuses)) => (open, stops) = (false, refuses),
-                        Ok(None) => {}
-                        Err(error) => return Err((Again::Silent, failure(error))),
-                    }
-                }
-                if stops {
-                    break;
-                }
-                // A server that has its reply can read nothing more.
-                if open {
-                    let ready = connection.room();
-                    let (room, more) = ready.map_err(|e| (Again::Silent, sending(e)))?;
-                    said = more;
-                    if said || !room {
-                        continue;
-                    }
-                }
-            }
-            let most = if open { STEP } else { PIECE };
-            let next = &wire[gone..(gone + most).min(wire.len())];
-            match pace.write(next, |data| input.get_mut().write(data)) {
-                Ok(0) => return Err((Again::Silent, sending(io::ErrorKind::WriteZero.into()))),
-                Ok(n) => {
-                    // As in the reference, the lines around a chunk count.
-                    meter::sent(n);
-                    info.uploaded += n as u64;
-                    info.asked += n as u64;
-                    gone += n;
-                }
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-                Err(error) => {
-                    // A server can reply and go away.
-                    let late = transport_late(&error);
-                    stops = open && !late && matches!(look(input), Ok(Some(true)));
-                    if !stops {
-                        return Err((Again::Silent, sending(error)));
-                    }
+            let waits = out.awaits().is_some() && open;
+            if waits {
+                // The request does not wait for the first byte.
+                show(input.get_mut(), &mut lead).map_err(silent)?;
+                input.get_mut().flush().map_err(silent)?;
+                first = false;
+            } else {
+                let filled = out.fill();
+                filled.map_err(|error| (Again::No, sending(error)))?;
+                if out.empty() {
+                    continue;
                 }
             }
         }
-        show(input.get_mut(), &mut lead).map_err(|e| (Again::Silent, sending(e)))?;
-        if gone > 0 {
-            trace::sent(&wire[..gone]);
+        if open && !std::mem::take(&mut first) {
+            if std::mem::take(&mut said) {
+                match look(input) {
+                    Ok(Some(true)) => {
+                        out.show();
+                        return Ok(Sent::Stopped);
+                    }
+                    Ok(Some(false)) if switches => open = false,
+                    Ok(Some(false)) => return Ok(Sent::Replied),
+                    Ok(None) => {}
+                    Err(error) => return Err((Again::Silent, failure(error))),
+                }
+            }
+            // A server that has its reply can read nothing more.
+            if open {
+                if let Some(flow) = out.awaits() {
+                    let stood = connection.stand(false, Some(flow.fd()));
+                    stood.map_err(silent)?;
+                    said = true;
+                    continue;
+                }
+                let ready = connection.room();
+                let (room, more) = ready.map_err(silent)?;
+                said = more;
+                if said || !room {
+                    continue;
+                }
+            }
         }
-        if stops {
-            return Ok(false);
+        if out.empty() {
+            continue;
         }
-        if last {
-            return Ok(true);
+        let most = if open { STEP } else { PIECE };
+        if let Err(error) = out.write(input.get_mut(), most) {
+            // A server can reply and go away.
+            let late = transport_late(&error);
+            if open && !late && matches!(look(input), Ok(Some(true))) {
+                out.show();
+                return Ok(Sent::Stopped);
+            }
+            return Err(silent(error));
         }
+        if out.empty() {
+            show(input.get_mut(), &mut lead).map_err(silent)?;
+            out.show();
+        }
+    }
+}
+/// Both directions of a connection of HTTP/1.1, whose reply can begin before all
+/// of the body is out. A server can wait for one while it sends the other, so the
+/// body goes on whenever the reply does not.
+struct Both<'a> {
+    input: &'a mut BufReader<Wire>,
+    connection: &'a Connection,
+    rest: &'a mut Option<Outgo>,
+    news: &'a mut u64,
+    stopped: &'a mut bool,
+}
+impl Both<'_> {
+    /// Send what is left of the body until something arrives, or the end does.
+    fn feed(&mut self) -> io::Result<()> {
+        while let Some(out) = self
+            .rest
+            .as_mut()
+            .filter(|_| self.input.buffer().is_empty())
+        {
+            if out.over() {
+                out.tell();
+                *self.rest = None;
+                return self.input.get_mut().flush();
+            }
+            let waits = out.awaits().map(Flow::fd);
+            let writes = waits.is_none();
+            let (room, _) = self.connection.look(Some(Duration::ZERO), writes, None)?;
+            let sent = out.sent;
+            let done = if room {
+                let filled = if out.empty() { out.fill() } else { Ok(()) };
+                filled.and_then(|()| out.write(self.input.get_mut(), STEP))
+            } else {
+                Ok(())
+            };
+            *self.news += out.sent - sent;
+            if room && out.empty() {
+                out.show();
+                self.input.get_mut().flush()?;
+            }
+            if let Err(error) = done {
+                // The source broke, or the time is up.
+                if body::short(&error).is_some() || transport_late(&error) {
+                    return Err(error);
+                }
+                // The server takes no more. Its reply tells what that means.
+                (*self.rest, *self.stopped) = (None, true);
+                return Ok(());
+            }
+            self.connection.glance(true);
+            let found = self.input.fill_buf().map(drop);
+            self.connection.glance(false);
+            match found {
+                Err(error) if error.kind() == WouldBlock => {}
+                // At the end, the buffer is still empty.
+                found => return found,
+            }
+            if !room {
+                let waits = out.awaits().map(Flow::fd);
+                self.connection.stand(waits.is_none(), waits)?;
+            }
+        }
+        Ok(())
+    }
+}
+impl Read for Both<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.feed()?;
+        self.input.read(buf)
+    }
+}
+impl BufRead for Both<'_> {
+    fn fill_buf(&mut self) -> io::Result<&[u8]> {
+        self.feed()?;
+        self.input.fill_buf()
+    }
+    fn consume(&mut self, n: usize) {
+        self.input.consume(n);
     }
 }
 /// Whether the final reply ends an upload, or None before its status is there.
@@ -2638,7 +2864,17 @@ impl Read for Line {
 impl BufRead for Line {
     fn fill_buf(&mut self) -> io::Result<&[u8]> {
         let waiting = match &mut self.talk {
-            Talk::One(input) => input.fill_buf(),
+            Talk::One(input) => {
+                let mut both = Both {
+                    input,
+                    connection: &self.connection,
+                    rest: &mut self.rest,
+                    news: &mut self.news,
+                    stopped: &mut self.stopped,
+                };
+                both.feed()?;
+                input.fill_buf()
+            }
             Talk::Many(streams) => streams.fill_buf(),
         }?;
         if let Some(told) = self.told.filter(|told| *told < waiting.len()) {

@@ -195,9 +195,11 @@ pub(crate) struct Door {
     answers: usize,
     /// Whether the server refused a login already.
     asked: bool,
-    /// Whether the server took the first request of a handshake, and so asks
-    /// for no login.
+    /// Whether the server took the first request of a handshake, or one that
+    /// only asks for a challenge, and so asks for no login.
     open: bool,
+    /// Whether a challenge for Digest came.
+    challenged: bool,
 }
 /// Whose a connection is: a user and the password.
 pub(crate) type Owner = (Vec<u8>, Vec<u8>);
@@ -240,6 +242,7 @@ impl Door {
             answers: 0,
             asked: false,
             open: false,
+            challenged: false,
         }
     }
     /// Whether the login is for this URL. A proxy has one for all.
@@ -255,9 +258,14 @@ impl Door {
         self.bears = self.ways.only() == Some(Way::Bearer);
     }
     /// Go on without a login, as the server took a request that only opens a
-    /// handshake.
+    /// handshake, or asks for a challenge.
     pub(crate) fn waive(&mut self) {
         self.open = true;
+    }
+    /// Whether the server took a request that asks for a challenge, and never
+    /// sent one.
+    pub(crate) fn waived(&self) -> bool {
+        self.open && !self.challenged
     }
     /// Whose connection a request to this URL can use, if the connection knows
     /// anyone.
@@ -271,10 +279,13 @@ impl Door {
     pub(crate) fn binds(&self, url: &Url) -> bool {
         self.ntlm && !self.open && self.covers(url)
     }
-    /// Whether the next request only opens a handshake. Its body would go out
+    /// Whether the next request only opens a handshake, or asks for the
+    /// challenge of Digest where that is the only way. Its body would go out
     /// for nothing, so it has none.
     pub(crate) fn opens(&self, shake: &Handshake, url: &Url) -> bool {
-        self.binds(url) && matches!(shake.0, Step::Fresh | Step::Asked)
+        let digest = self.ways.only() == Some(Way::Digest) && self.login.is_some();
+        let asks = digest && !self.challenged && !self.open && self.covers(url);
+        asks || self.binds(url) && matches!(shake.0, Step::Fresh | Step::Asked)
     }
     /// The login for the next request.
     pub(crate) fn pass(
@@ -324,7 +335,7 @@ impl Door {
         reply: &Response,
         lasts: bool,
     ) -> bool {
-        if self.open || !self.covers(url) {
+        if self.open && self.ntlm || !self.covers(url) {
             return false;
         }
         let field: &[u8] = match self.plain {
@@ -359,6 +370,7 @@ impl Door {
             };
             if found.is_ok() {
                 self.answers += 1;
+                self.challenged = true;
                 return true;
             }
             // A refused answer ends it, whatever else the server offers.

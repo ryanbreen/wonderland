@@ -1,4 +1,5 @@
 //! The header of an HTTP request.
+use super::body::Body;
 use super::connect::VERSIONS;
 use super::door::Pass;
 use super::{route, split, store, trace, Error, Options, Payload, Result, BAD};
@@ -290,7 +291,7 @@ pub(crate) fn build(opts: &Options, ask: &Ask) -> Result<(Vec<u8>, bool)> {
         if let Some(range) = opts.get("range") {
             let text = [b"bytes ", range, format!("/{whole}").as_bytes()].concat();
             own(&mut buf, b"Content-Range", &text)?
-        } else if ask.offset > 0 {
+        } else if ask.offset > 0 || opts.get("continue-at") == Some(b"-") {
             let text = format!("bytes {}-{}/{whole}", ask.offset, whole - 1);
             own(&mut buf, b"Content-Range", text.as_bytes())?
         }
@@ -381,7 +382,9 @@ pub(crate) fn build(opts: &Options, ask: &Ask) -> Result<(Vec<u8>, bool)> {
     }
     if let Some(body) = body {
         if !chunked {
-            let length = body.bytes.len().to_string();
+            let given = custom.iter().any(|name| name == b"content-length");
+            let length = if given { 0 } else { body.bytes.measured()? };
+            let length = length.to_string();
             own(&mut buf, b"Content-Length", length.as_bytes())?;
         }
         if let Some(kind) = &typed {
@@ -405,9 +408,12 @@ pub(crate) fn build(opts: &Options, ask: &Ask) -> Result<(Vec<u8>, bool)> {
 }
 
 /// The bytes of a body, for a login that can cover them. No other needs them.
+/// Those of a flow are not there yet, so as in the original, the login says that
+/// there are none.
 pub(crate) fn hashed<'a>(opts: &Options, body: Option<&'a Payload>) -> Result<Cow<'a, [u8]>> {
     const WAYS: [&str; 4] = ["digest", "anyauth", "proxy-digest", "proxy-anyauth"];
-    let needs = |body: &&Payload| !body.bytes.lies() || WAYS.iter().any(|way| opts.has(way));
+    let lies = |body: &Body| body.lies() && !WAYS.iter().any(|way| opts.has(way));
+    let needs = |body: &&Payload| body.bytes.flow().is_none() && !lies(&body.bytes);
     body.filter(needs)
         .map_or(Ok(Default::default()), |body| body.bytes.whole())
 }

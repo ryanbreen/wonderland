@@ -87,7 +87,7 @@ fn put(this: &mut Try, name: &OsStr) -> Result<()> {
         ));
     };
     this.begin();
-    meter::upload(Some(body.left()));
+    meter::upload(body.left());
     this.info.reached = true;
     while !body.over() {
         let bytes = body.next(1 << 16).map_err(sending)?;
