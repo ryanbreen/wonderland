@@ -978,7 +978,7 @@ waits, for as long as \-m lets it.
 .TP
 .B \-\-krb LEVEL
 Log in with GSSAPI alone. The command cannot do that, so it ends with status 8 before it sends a
-password, and as the original does when the server refuses.
+password. The original ends the same way with every server, as it gets a ticket and then does not send it.
 .SH SFTP AND SCP
 Both go over SSH, at port 22 unless the URL names another. A path starts at the root of the server, and one that starts
 with /~/ at the home of the user. sftp://HOST/DIR/ lists a directory, in the words of the server, and
