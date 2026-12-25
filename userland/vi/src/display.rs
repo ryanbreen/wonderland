@@ -628,6 +628,9 @@ impl Visual {
         self.editor.set_screen(rows);
         self.editor.cols = Some(cols);
         self.fit();
+        if let Some(asked) = self.question(rows, cols).filter(|_| self.pager.is_none()) {
+            return asked;
+        }
         // While a search is typed, the screen shows where it goes.
         let shown = self.preview();
         if shown.is_some() {

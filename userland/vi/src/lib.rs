@@ -11,6 +11,7 @@ mod insert;
 mod layout;
 mod line_window;
 mod motion;
+mod notice;
 mod object;
 mod operate;
 mod pager;
@@ -349,7 +350,11 @@ pub fn run_with_args(
         }
     }
     if visual {
-        vi.start(note, std::mem::take(&mut initial), tag.is_none());
+        vi.begin_session(
+            note.into_bytes(),
+            std::mem::take(&mut initial),
+            tag.is_none(),
+        );
     }
     while !vi.editor.done() {
         if !visual {
@@ -377,6 +382,7 @@ pub fn run_with_args(
         }
         match result {
             Ok(Some(sig)) => {
+                vi.editor.unmark();
                 // Both RAII guards have restored the tty and signal actions.
                 let _ = io::stderr().write_all(b"\r\n");
                 if let Err(e) = bu_sys::process::kill(std::process::id() as i32, sig) {
@@ -388,7 +394,7 @@ pub fn run_with_args(
             Err(e) => return diag.error(e, 1),
         }
     }
-    ExitCode::SUCCESS
+    u8::from(vi.notices.refused).into()
 }
 
 // bu-lines flushes ex output before starting a shell, including read and
@@ -452,11 +458,13 @@ fn screen(
     }
     let mut previous = Vec::<Vec<u8>>::new();
     vi.line_mode = false;
-    let unseen = std::mem::take(&mut vi.unseen);
-    if !unseen.is_empty() {
-        vi.print(&unseen, tty.size().0);
-    }
+    vi.editor.keep_copy();
     while !vi.editor.done() && !vi.line_mode {
+        // What the commands of the command line said.
+        let unseen = std::mem::take(&mut vi.unseen);
+        if !unseen.is_empty() {
+            vi.print(&unseen, tty.size().0);
+        }
         if let Some(active) = &mut screen {
             let (rows, cols) = tty.size();
             bu_lines::begin_work();
@@ -529,6 +537,7 @@ fn screen(
                     tty: &tty,
                 };
                 bu_lines::begin_work();
+                let from = vi.origin_of_command();
                 match key {
                     Some(key) => vi.key(key, &mut out),
                     None => vi.give_up(&mut out),
@@ -536,6 +545,7 @@ fn screen(
                 if bu_lines::end_work() && out.screen.is_some() {
                     tty.raw()?;
                 }
+                vi.meet(Some(from));
                 // What the command said counts more, such as why it did not write the file.
                 if let Some(e) = vi.editor.keep_copy().filter(|_| !vi.said) {
                     vi.say(e);

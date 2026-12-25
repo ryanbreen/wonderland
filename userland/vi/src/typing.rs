@@ -9,6 +9,9 @@ use std::{any::Any, io, time::Duration};
 impl Visual {
     /// Take a key as it is typed: record it for a macro, and look for a mapping.
     pub fn key(&mut self, key: Key, out: &mut dyn io::Write) {
+        if self.notices.asks() {
+            return self.answer_notice(&key, out);
+        }
         if self.expansion == 0 {
             if let Some((_, keys)) = &mut self.recording {
                 encode(&key, keys);

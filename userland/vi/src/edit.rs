@@ -5,6 +5,7 @@ use crate::digraph::{Pair, Taken};
 use crate::insert::{plain_key, Insertion, Quote};
 use crate::line_window::LineWindow;
 use crate::motion::{first, next, prev, Keys, Offset, Pos, Shape};
+use crate::notice::Notices;
 use crate::operate::{Selection, Size};
 use crate::pager::Pager;
 use crate::places::Where;
@@ -168,6 +169,8 @@ pub struct Visual {
     pub(crate) unseen: Vec<u8>,
     /// Output that covers the text.
     pub pager: Option<Pager>,
+    /// The question about a file that another editor has open.
+    pub(crate) notices: Notices,
     /// What was on the screen with such output when a command line started, which stays
     /// until the command has run.
     pub(crate) covered: Option<Vec<Vec<u8>>>,
@@ -1405,14 +1408,14 @@ impl Visual {
     }
 
     /// Run the commands of the command line, with what was said of the file before them.
-    pub(crate) fn start(&mut self, note: String, commands: Vec<Vec<u8>>, first: bool) {
+    pub(crate) fn start(&mut self, note: Vec<u8>, commands: Vec<Vec<u8>>, first: bool) {
         if first {
             // Measured: only a later file starts at its first text.
             self.pos.col = 0;
         }
         // Measured: Ctrl-O goes back to where the first file started.
         self.editor.leave_jump(1, 0);
-        let mut said = vec![note.into_bytes()];
+        let mut said = vec![note];
         said.retain(|line| !line.is_empty());
         let mut headed = false;
         (self.starting, self.editor.caller) = (true, true);

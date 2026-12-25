@@ -23,6 +23,7 @@ mod maps;
 mod messages;
 mod more;
 mod names;
+mod openers;
 pub mod pattern;
 mod recovery;
 mod replace;
@@ -47,6 +48,7 @@ pub use interrupt::{begin_work, end_work, interrupted};
 pub use maps::{
     shown as shown_keys, Mapping, Side, Size, TabCommand, Typist, WindowCommand, SPECIAL,
 };
+pub use openers::Opener;
 pub use pattern::Pattern;
 pub use settings::{lengths, ListChars, Local};
 pub use sources::{in_name, names_in, Reader};

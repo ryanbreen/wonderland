@@ -104,7 +104,7 @@ pub(crate) struct Other {
     /// The window that had it is another one, or gone, so that :ls does not know its line.
     apart: bool,
     disk: Disk,
-    recovery: recovery::Recovery,
+    pub(crate) recovery: recovery::Recovery,
     local: Local,
 }
 
@@ -447,6 +447,7 @@ impl Editor {
             None => (&b""[..], self.fresh_format()),
         };
         self.load(name, data, format);
+        self.recovery.fresh = self.recovery.marked != self.name;
         if let Some(past) = before.flatten() {
             self.buffer.follow(past);
         }

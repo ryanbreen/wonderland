@@ -522,6 +522,12 @@ Edits are kept here for \-r while a file has changes that are not saved. The opt
 other folders with commas between them, as in .,~/.vim/swap//,$HOME/tmp, where the dot is the folder of the
 file. The first one that exists and that no other user can change is used, and else /var/tmp or /tmp. When none
 takes a copy, vi says so and goes on. noswapfile keeps none.
+.SH FILES THAT ARE OPEN ELSEWHERE
+When another vi or ex has a file open, or ended without saving its edits, vi shows who has it and asks before you go on:
+o or Enter opens it only to read it, e or Escape edits it, r takes the edits of the other one, and q or a goes back to where you
+were, or leaves with status 1 at the start. When that vi has ended, d deletes its edits. Nothing is asked with \-R, with
+noswapfile, or for a file that you cannot write. For this each vi keeps an empty, locked file whose name starts with
+\&.bu-ex-open beside the copies for \-r.
 .SH LIMITS
 .IP \(bu 2
 The script language is refused: autocmd, call, command, echo, execute, function, if, and let, except for
@@ -551,8 +557,9 @@ lines that opens more than it closes, and after a case with a conditional expres
 .IP \(bu 2
 With linebreak and showbreak both set, a row next to a tab can end a word earlier or later than in Vim.
 .IP \(bu 2
-Nothing is said when a file is opened that another vi has open. The one that saves last is told that the file
-has changed.
+Only vi asks about a file that is open elsewhere, and only about one that it opens in the window with the cursor. ex does
+not ask, and :w to such a file does not either. An editor of another kind is not known, but the one that saves last is told
+that the file has changed.
 .IP \(bu 2
 :g cannot run :so. The text of :append, :insert, and :change gets no indentation of its own on the command line, and one that
 comes after another command and a |, as in :2ka|a, takes its text only from after a second one. A " in text after a | is

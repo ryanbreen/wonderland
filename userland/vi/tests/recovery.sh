@@ -51,8 +51,47 @@ recovery_roundtrip() (
     printf 'original\n' | cmp - doc
 )
 
+# Keys in a file go to vi before those of the terminal, so one vi can start another here.
+recovery_question() (
+    vi=$(dirname "$ex")/vi
+    mkdir copies
+    export EXINIT="set directory=$PWD/copies"
+    try() {
+        printf "$1" >keys
+        script -q /dev/null "$vi" -s keys doc >screen </dev/null
+    }
+    asks_nothing() {
+        if grep -q ATTENTION screen; then return 1; fi
+    }
+    printf 'original\n' >doc
+    # Another vi has the file open: q leaves with 1, o only reads it, and e edits it.
+    printf 'q\033:qa!\r' >quit
+    printf 'o\033:set ro?\rx:w\r:q!\r' >only
+    printf 'e:s/original/both/|x\r' >edit
+    try ":!$vi -s quit doc; echo \$? >left\r:!$vi -s only doc\r:!$vi -s edit doc\r:q!\r"
+    grep -q 'STILL RUNNING' screen
+    grep -q '  readonly' screen
+    printf '1\n' | cmp - left
+    printf 'both\n' | cmp - doc
+    # An unchanged copy asks nothing, and the edits of a vi that ended come back with r.
+    try ':q\r'
+    asks_nothing
+    try 'x:preserve\r:q!\r'
+    printf 'both\n' | cmp - doc
+    try 'r\033:x\r'
+    grep -q ATTENTION screen
+    printf 'oth\n' | cmp - doc
+    try 'x:w\r:q\r'
+    asks_nothing
+    try 'd\033:q\r'
+    try ':q\r'
+    asks_nothing
+    printf 'th\n' | cmp - doc
+    test -z "$(ls -A copies)"
+)
+
 status=0
-for case_name in recovery_startup recovery_roundtrip
+for case_name in recovery_startup recovery_roundtrip recovery_question
 do
     echo "$case_name"
     set +e

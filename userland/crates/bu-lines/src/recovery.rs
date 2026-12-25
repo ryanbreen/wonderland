@@ -1,5 +1,5 @@
 //! POSIX.1-2024 ex, Preserve, Recover and -r.
-use super::{format::Format, seen, Editor, Result, MODIFIED, WRITE};
+use super::{format::Format, openers::Marker, seen, Editor, Result, MODIFIED, WRITE};
 use std::{
     ffi::OsStr,
     fs::{self, File, Metadata, OpenOptions},
@@ -20,10 +20,30 @@ const READ: &str = "Cannot read recovery data";
 const MAGIC: &[u8] = b"Wonderland ex recovery 2\n";
 // Earlier builds wrote the bytes of the file, without a letter for the format.
 const EARLIER: [&[u8]; 2] = [b"Wonderland ex recovery 1\n", b"Breenix ex recovery 1\n"];
-const PREFIX: &str = ".bu-ex-";
+pub(crate) const PREFIX: &str = ".bu-ex-";
 
 pub(crate) fn same(a: &Metadata, b: &Metadata) -> bool {
     a.dev() == b.dev() && a.ino() == b.ino()
+}
+
+/// Open a file that is not a link, without waiting for what it could be.
+pub(crate) fn opened(path: &Path) -> io::Result<File> {
+    // Darwin fcntl.h O_NOFOLLOW | O_NONBLOCK on the host. On target use
+    // the userland ABI. A FIFO substituted during open must not block.
+    #[cfg(target_vendor = "apple")]
+    let flags = 0x100 | 0x4;
+    #[cfg(not(target_vendor = "apple"))]
+    let flags = (bu_sys::OpenFlags::NOFOLLOW | bu_sys::OpenFlags::NONBLOCK) as i32;
+    OpenOptions::new().read(true).custom_flags(flags).open(path)
+}
+
+/// Remove a file, if its name still leads to the one that is open.
+pub(crate) fn remove_own(file: &File, path: &Path) {
+    if let (Ok(opened), Ok(current)) = (file.metadata(), fs::symlink_metadata(path)) {
+        if same(&opened, &current) {
+            let _ = fs::remove_file(path);
+        }
+    }
 }
 
 fn checked_file(path: &Path, before: &Metadata, private: bool) -> io::Result<File> {
@@ -38,16 +58,7 @@ fn checked_file(path: &Path, before: &Metadata, private: bool) -> io::Result<Fil
     if !allowed(before) {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
-    // Darwin fcntl.h O_NOFOLLOW | O_NONBLOCK on the host. On target use
-    // the userland ABI. A FIFO substituted during open must not block.
-    #[cfg(target_vendor = "apple")]
-    let flags = 0x100 | 0x4;
-    #[cfg(not(target_vendor = "apple"))]
-    let flags = (bu_sys::OpenFlags::NOFOLLOW | bu_sys::OpenFlags::NONBLOCK) as i32;
-    let file = OpenOptions::new()
-        .read(true)
-        .custom_flags(flags)
-        .open(path)?;
+    let file = opened(path)?;
     let after = file.metadata()?;
     if !same(before, &after) || !allowed(&after) {
         return Err(io::ErrorKind::PermissionDenied.into());
@@ -68,6 +79,11 @@ pub(crate) struct Recovery {
     /// Whether the last copy could not be written.
     failed: bool,
     expired: bool,
+    /// The name that other editors were told, and the file that tells them.
+    pub(crate) marked: Vec<u8>,
+    pub(crate) marker: Option<Marker>,
+    /// Whether the file was read, and nobody has asked who else has it open.
+    pub(crate) fresh: bool,
 }
 
 // Keep the inode open until cleanup, so a replacement cannot reuse its ID.
@@ -82,13 +98,7 @@ struct Snapshot {
 impl Drop for Snapshot {
     fn drop(&mut self) {
         if !self.retain {
-            if let (Ok(opened), Ok(current)) =
-                (self.file.metadata(), fs::symlink_metadata(&self.path))
-            {
-                if same(&opened, &current) {
-                    let _ = fs::remove_file(&self.path);
-                }
-            }
+            remove_own(&self.file, &self.path);
         }
     }
 }
@@ -100,13 +110,16 @@ impl Recovery {
     }
 }
 
-struct Record {
-    reader: BufReader<File>,
-    time: u128,
-    name: Vec<u8>,
+pub(crate) struct Record {
+    pub(crate) reader: BufReader<File>,
+    pub(crate) time: u128,
+    pub(crate) name: Vec<u8>,
     size: u64,
     /// Whether it says what the format is.
-    formatted: bool,
+    pub(crate) formatted: bool,
+    pub(crate) path: PathBuf,
+    /// The process that wrote it.
+    pub(crate) process: Option<u32>,
 }
 
 fn read_record(path: &Path) -> io::Result<Record> {
@@ -134,7 +147,11 @@ fn read_record(path: &Path) -> io::Result<Record> {
     if meta.len().checked_sub(header + name.len() as u64) != Some(size) || name.pop() != Some(0) {
         return Err(io::ErrorKind::InvalidData.into());
     }
+    let file = path.file_name().and_then(OsStr::to_str);
+    let process = file.and_then(|file| file.strip_prefix(PREFIX)?.split('-').next());
     Ok(Record {
+        path: path.to_path_buf(),
+        process: process.and_then(|process| process.parse().ok()),
         reader,
         time: u128::from_le_bytes(time),
         name,
@@ -200,7 +217,7 @@ fn folders(value: &[u8]) -> Vec<Vec<u8>> {
 impl Editor {
     /// The folders for the copies of a file, the best first. After those of the option comes
     /// the one that is always there, because a copy elsewhere is better than none.
-    fn recovery_folders(&self, name: &[u8]) -> Vec<PathBuf> {
+    pub(crate) fn recovery_folders(&self, name: &[u8]) -> Vec<PathBuf> {
         let mut all: Vec<PathBuf> = Vec::new();
         let beside = Path::new(OsStr::from_bytes(name)).parent();
         for folder in folders(self.value("directory")) {
@@ -313,13 +330,14 @@ impl Editor {
 
     /// Keep a copy of the unsaved text. Returns why that failed, the first time that it does.
     pub fn keep_copy(&mut self) -> Option<&'static str> {
+        self.mark_open();
         let copied = self.checkpoint_recovery();
         let known = std::mem::replace(&mut self.recovery.failed, copied.is_err());
         copied.err().filter(|_| !known)
     }
 
     /// The copies in the folders for a file, those of other files too.
-    fn records(&self, name: &[u8]) -> impl Iterator<Item = Record> {
+    pub(crate) fn records(&self, name: &[u8]) -> impl Iterator<Item = Record> {
         let folders = self.recovery_folders(name).into_iter();
         let entries = folders.filter_map(|dir| fs::read_dir(dir).ok()).flatten();
         entries.flatten().filter_map(|entry| {
@@ -340,6 +358,15 @@ impl Editor {
         Ok(())
     }
 
+    /// Say something beside the result of a command, on the message line if there is a screen.
+    fn remark(&mut self, text: &str) {
+        match (self.options.script, self.ask) {
+            (true, _) => {}
+            (_, true) => self.note = text.into(),
+            _ => bu_sys::eprintln!("{text}"),
+        }
+    }
+
     pub fn recover(&mut self, name: &[u8], force: bool) -> Result<()> {
         if !force && self.buffer.modified() {
             return Err(MODIFIED);
@@ -355,9 +382,7 @@ impl Editor {
         let target = key(&name)?;
         let mut matches = self.records(&name).filter(|r| r.name == target);
         let Some(first) = matches.next() else {
-            if !self.options.script {
-                bu_sys::eprintln!("No recovery information, editing file");
-            }
+            self.remark("No recovery information, editing file");
             return self.open(&name, &mut io::sink());
         };
         let mut latest = first;
@@ -368,8 +393,8 @@ impl Editor {
                 latest = other;
             }
         }
-        if previous && !self.options.script {
-            bu_sys::eprintln!("Previous versions are available for recovery");
+        if previous {
+            self.remark("Previous versions are available for recovery");
         }
         let mut data = Vec::new();
         latest.reader.read_to_end(&mut data).map_err(|_| READ)?;
@@ -391,6 +416,9 @@ impl Editor {
         self.load(&name, &data, format);
         self.disk = super::files::Disk::now(&name);
         self.buffer.mark_recovered();
+        if self.ask {
+            self.arrive_at((1, 0));
+        }
         Ok(())
     }
 }
