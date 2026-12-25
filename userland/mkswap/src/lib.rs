@@ -2,6 +2,7 @@
 //! that swapon(2) reads (`bu_swap`).
 #![forbid(unsafe_code)]
 use bu_opt::{Arg::*, Spec};
+use bu_sys::storage::{fiemap, map_extents};
 use bu_swap::{Found, Header, HEADER, MIN_PAGES};
 use bu_uuid::Uuid;
 use std::{
@@ -68,13 +69,6 @@ impl System for Host {
     fn now(&self) -> Duration {
         SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default()
     }
-}
-
-#[cfg(any(target_os = "breenix", target_os = "linux"))]
-use bu_sys::seek_extent;
-#[cfg(not(any(target_os = "breenix", target_os = "linux")))]
-fn seek_extent(_: &File, _: u64, _: bool) -> io::Result<Option<u64>> {
-    Err(io::ErrorKind::Unsupported.into())
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -640,20 +634,31 @@ fn check(file: &mut File, offset: u64, pages: u64, page_size: u64, most: usize) 
     Some(bad)
 }
 
-/// Where each hole of a regular file starts, before `size`.
+/// Where each hole of a regular file starts, before `size`. Blocks that were
+/// reserved and not written are no hole: the kernel uses them. A file system that
+/// does not tell its extents gives none.
 fn holes(file: &File, size: u64) -> Vec<u64> {
     let mut found = Vec::new();
     let mut at = 0;
-    while at < size {
-        let Ok(Some(hole)) = seek_extent(file, at, true) else { break };
-        if hole >= size {
+    'file: while at < size {
+        let Ok((_, _, extents)) = map_extents(file, at, fiemap::FLAG_SYNC, 64) else {
+            return found;
+        };
+        if extents.is_empty() {
             break;
         }
-        found.push(hole);
-        match seek_extent(file, hole, false) {
-            Ok(Some(data)) if data > hole => at = data,
-            _ => break,
+        for extent in extents {
+            if extent.logical > at {
+                found.push(at);
+            }
+            at = extent.logical.saturating_add(extent.length);
+            if extent.flags & fiemap::LAST != 0 {
+                break 'file;
+            }
         }
+    }
+    if at < size {
+        found.push(at);
     }
     found
 }

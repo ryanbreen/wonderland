@@ -50,12 +50,10 @@ use std::{
 };
 fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
     let [name] = p.operands.as_slice() else {
-        return Err(io::Error::other("expected one path"));
+        writeln!(bu_sys::messages(), "mountpoint: bad usage\nTry 'mountpoint --help' for more information.")?;
+        return Ok(1);
     };
     let has = |n| p.options.iter().any(|o| o.name == n);
-    if has("devno") && has("fs-devno") {
-        return Err(io::Error::other("conflicting device options"));
-    }
     let path = Path::new(name);
     let lookup = || {
         if has("nofollow") && fs::symlink_metadata(path)?.is_symlink() {
@@ -64,7 +62,7 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
         if has("devno") {
             let meta = fs::metadata(path)?;
             if !meta.file_type().is_block_device() {
-                return Err(io::Error::other("not a block device"));
+                return Err(io::Error::new(io::ErrorKind::InvalidInput, "not a block device"));
             }
             return Ok(Some(bu_mount::device(meta.rdev())));
         }
@@ -85,20 +83,18 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
                     .concat(),
                 )?
             }
-            return Ok(1);
+            return Ok(if e.kind() == io::ErrorKind::InvalidInput { 32 } else { 1 });
         }
     };
-    if !has("quiet") {
-        if let Some((major, minor)) = dev.filter(|_| has("devno") || has("fs-devno")) {
-            writeln!(out, "{major}:{minor}")?
+    if let Some((major, minor)) = dev.filter(|_| has("devno") || has("fs-devno")) {
+        writeln!(out, "{major}:{minor}")?
+    } else if !has("quiet") {
+        out.write_all(name.as_bytes())?;
+        out.write_all(if dev.is_some() {
+            b" is a mountpoint\n"
         } else {
-            out.write_all(name.as_bytes())?;
-            out.write_all(if dev.is_some() {
-                b" is a mountpoint\n"
-            } else {
-                b" is not a mountpoint\n"
-            })?
-        }
+            b" is not a mountpoint\n"
+        })?
     }
     Ok(if dev.is_some() { 0 } else { 32 })
 }

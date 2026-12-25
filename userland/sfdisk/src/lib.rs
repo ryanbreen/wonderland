@@ -31,16 +31,25 @@ Commands:
       --part-label DISK N [NAME] Print or change a GPT partition name
       --part-type DISK N [TYPE]  Print or change a partition type
       --part-uuid DISK N [UUID]  Print or change a GPT partition UUID
+      --backup-pt-sectors DISK   Copy the sectors of the table to files
 Options:
   -a, --append          Keep the partitions that are there
+  -b, --backup          Copy the sectors of the table to files before a change
       --bytes           Show sizes in bytes with -l and -F
   -f, --force           Write to a disk that is in use
   -N, --partno N        Change one partition
   -n, --no-act          Do everything except write
       --no-reread       Do not check whether the disk is in use
       --no-tell-kernel  Do not have the kernel read the new table
+  -O, --backup-file PATH
+                        Make the copies PATH-DISK-OFFSET.bak instead of
+                        ~/sfdisk-DISK-OFFSET.bak
   -o, --output LIST     Show these columns with -l, or +NAME for one more
   -q, --quiet           Omit progress messages
+  -w, --wipe WHEN       Remove what else the disk holds: always, never, or
+                        auto, which does so for a user at a terminal
+  -W, --wipe-partitions WHEN
+                        Remove what a new partition holds, in the same way
   -X, --label TYPE      Create a dos or gpt table if the script names none
   -h, --help            Show this guide
   -v, --version         Show the package version
@@ -75,6 +84,11 @@ const OPTIONS: &[Spec] = &[
     Spec::new("show-geometry", Some('g'), Arg::Flag),
     Spec::new("show-size", Some('s'), Arg::Flag),
     Spec::new("verify", Some('V'), Arg::Flag),
+    Spec::new("backup", Some('b'), Arg::Flag),
+    Spec::new("backup-file", Some('O'), Arg::Required),
+    Spec::new("backup-pt-sectors", None, Arg::Flag),
+    Spec::new("wipe", Some('w'), Arg::Required),
+    Spec::new("wipe-partitions", Some('W'), Arg::Required),
     Spec::new("help", Some('h'), Arg::Flag),
     Spec::new("version", Some('v'), Arg::Flag),
 ];
@@ -108,7 +122,9 @@ pub fn main(mut argv: impl Iterator<Item = OsString>) -> ExitCode {
 }
 
 use bu_part::{random, Partition, Table};
+mod backup;
 pub mod change;
+pub mod wipe;
 use bu_uuid::Uuid;
 use std::ffi::OsStr;
 fn invalid() -> Error {
@@ -1002,6 +1018,10 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
             "force" => mode.force = true,
             "no-reread" => mode.unchecked = true,
             "no-tell-kernel" => mode.silent = true,
+            "backup" => mode.backup = mode.backup.or(Some(None)),
+            "backup-file" => mode.backup = Some(o.value),
+            "wipe" => mode.wipe = wipe::Wipe::read(o.value)?,
+            "wipe-partitions" => mode.wipe_partitions = wipe::Wipe::read(o.value)?,
             "bytes" => view.bytes = true,
             "output" => view.output = o.value,
             "append" => append = true,
@@ -1072,8 +1092,24 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
         report(name, &[b"no disk device specified"])?;
         return Ok(1);
     };
-    if matches!(action, "" | "dump" | "json") && p.operands.len() > 1 {
+    if matches!(action, "" | "dump" | "json" | "backup-pt-sectors") && p.operands.len() > 1 {
         return Err(Error::other("unexpected arguments"));
+    }
+    if action == "backup-pt-sectors" {
+        let Some(mut f) = open(name, path, false)? else {
+            return Ok(1);
+        };
+        let table = Table::load(&mut f)?;
+        notes(table.as_ref())?;
+        let Some(t) = table else {
+            report(
+                name,
+                &[path.as_bytes(), b": does not contain a recognized partition table"],
+            )?;
+            return Ok(1);
+        };
+        let prefix = mode.backup.flatten();
+        return backup::save(name, path, &mut f, &t, prefix, mode.quiet, out);
     }
     if action.is_empty() {
         // A label is for a table that the script makes, so it changes nothing
@@ -1090,6 +1126,9 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
             if !change::changeable(name, path, Table::load(&mut f)?.as_ref(), n)? {
                 return Ok(1);
             }
+        }
+        if !change::copied(name, path, mode, out)? {
+            return Ok(1);
         }
         let Some(mut f) = change::open_disk(name, path, mode, true, out)? else {
             return Ok(1);

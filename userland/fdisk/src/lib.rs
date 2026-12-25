@@ -10,7 +10,10 @@ use std::{
 };
 mod editor;
 use bu_part::Table;
-use sfdisk::View;
+use sfdisk::{
+    wipe::{Manner, Wipe},
+    View,
+};
 
 const HELP: &str = "Usage: fdisk [OPTIONS] DISK
        fdisk -l [OPTIONS] [DISK...]
@@ -26,6 +29,10 @@ Show or edit the partition table of a disk, a block device or an image file.
   -s, --getsz               Show sizes in units of 1024 bytes
   -t, --type dos|gpt        Recognize only this kind of table
   -u, --units[=UNIT]        List in sectors, or with =cylinders in cylinders
+  -w, --wipe WHEN           Remove what else the disk holds: always, never, or
+                            auto, which does so for a user at a terminal
+  -W, --wipe-partitions WHEN  Remove what a new partition holds, in the same
+                            way, but auto asks first
   -x, --list-details        Like -l, with more columns
   -h, --help                Show this guide
   -V, --version             Show the package version
@@ -46,6 +53,8 @@ const OPTIONS: &[Spec] = &[
     Spec::new("sector-size", Some('b'), Arg::Required),
     Spec::new("type", Some('t'), Arg::Required),
     Spec::new("units", Some('u'), Arg::Optional),
+    Spec::new("wipe", Some('w'), Arg::Required),
+    Spec::new("wipe-partitions", Some('W'), Arg::Required),
     Spec::new("help", Some('h'), Arg::Flag),
     Spec::new("version", Some('V'), Arg::Flag),
     Spec::new("version", Some('v'), Arg::Flag),
@@ -83,6 +92,10 @@ pub fn main(mut argv: impl Iterator<Item = OsString>) -> ExitCode {
 /// `None` stands for a command line that asks for nothing that can be done.
 fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<Option<u8>> {
     let mut view = View::default();
+    let mut manner = Manner {
+        editor: true,
+        ..Manner::default()
+    };
     let (mut list, mut sizes, mut only) = (false, false, None);
     for o in &p.options {
         // The value of a short option may be written with an equals sign.
@@ -98,6 +111,8 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<Option<u8>> {
             "bytes" => view.bytes = true,
             "output" => view.output = o.value,
             "getsz" => sizes = true,
+            "wipe" => manner.disk = Wipe::read(o.value)?,
+            "wipe-partitions" => manner.partitions = Wipe::read(o.value)?,
             "type" => {
                 only = Some(match value {
                     "gpt" => true,
@@ -141,7 +156,7 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<Option<u8>> {
         if view.cylinders {
             return Err(Error::other("the editor works in sectors only"));
         }
-        return start(path, only, view, out, name).map(Some);
+        return start(path, only, view, manner, out, name).map(Some);
     }
     if p.operands.is_empty() {
         return sfdisk::list_disks(name, view, out).map(|_| Some(0));
@@ -191,6 +206,7 @@ fn start(
     path: &OsStr,
     only: Option<bool>,
     view: View<'_>,
+    manner: Manner,
     out: &mut impl Write,
     name: &str,
 ) -> Result<u8> {
@@ -227,5 +243,5 @@ fn start(
             )));
         }
     }
-    editor::edit(&mut f, path, table, view, out)
+    editor::edit(&mut f, path, table, view, manner, out)
 }

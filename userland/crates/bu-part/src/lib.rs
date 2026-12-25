@@ -101,6 +101,8 @@ pub struct Table {
     pub records: Vec<usize>,
     /// What is odd about the table that was read.
     pub notes: Vec<String>,
+    /// A new DOS table leaves a GPT where it is.
+    pub spare: bool,
     /// The table is one that `load` read.
     loaded: bool,
     /// The boot records of the logical partitions hold something that a new
@@ -143,6 +145,7 @@ impl Table {
             slots: vec![None; if gpt { 128 } else { 4 }],
             records: Vec::new(),
             notes: Vec::new(),
+            spare: false,
             loaded: false,
             odd: false,
             displaced: false,
@@ -280,6 +283,10 @@ impl Table {
         }
         Ok(Some(t))
     }
+    /// Whether this table was made here, and not read from a disk.
+    pub fn is_new(&self) -> bool {
+        !self.loaded
+    }
     /// Whether `save` can write this table here, before anything is changed.
     pub fn check(&self, f: &mut File) -> Result<()> {
         self.validate()?;
@@ -291,6 +298,19 @@ impl Table {
         }
         dos::check(f, self)?;
         Ok(())
+    }
+    /// Give the kernel these partitions one by one, for a disk that it does not read
+    /// again. What it refused comes back.
+    pub fn inform(&self, f: &File) -> Result<Vec<bu_probe::Refused>> {
+        let span = |(i, p): (usize, &Partition)| {
+            // Of an extended partition, the kernel only has the first 1024 bytes.
+            let size = match !self.gpt && i <= 4 && p.extended() {
+                true => p.size.min(2),
+                false => p.size,
+            };
+            (i as u32, [p.start as u64 * 512, size as u64 * 512])
+        };
+        bu_probe::update(f, &self.parts().map(span).collect::<Vec<_>>())
     }
     pub fn save(&self, f: &mut File) -> Result<()> {
         self.check(f)?;
@@ -345,7 +365,7 @@ impl Table {
             }
             dos::save(f, self)?;
             for at in [n - 1, 1] {
-                if !self.loaded && read(f, at * 512, 8)? == b"EFI PART" {
+                if !self.loaded && !self.spare && read(f, at * 512, 8)? == b"EFI PART" {
                     write(f, at * 512, &[0; 8])?
                 }
             }

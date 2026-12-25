@@ -352,6 +352,9 @@ fn dispatch(p: &Parsed<'_>, out: &mut impl Write, system: &mut impl System) -> i
                         // Nothing is mounted where the path leads.
                         io::ErrorKind::InvalidInput if has("quiet") => return Ok(FAILED),
                         io::ErrorKind::InvalidInput => "not mounted".into(),
+                        io::ErrorKind::PermissionDenied if !system.root() => {
+                            "must be superuser to unmount".into()
+                        }
                         _ => bu_diag::file_error(&e),
                     };
                     say(&[target, b": ", error.as_bytes(), b"."])?;

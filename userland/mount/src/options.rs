@@ -482,6 +482,11 @@ impl Options {
         for o in &p.options {
             match o.name {
                 "options" => self.add(o.value.unwrap()),
+                "read-only" | "ro" => self.add(OsStr::new("ro")),
+                "rw" | "read-write" => {
+                    self.writable = true;
+                    self.add(OsStr::new("rw"))
+                }
                 "bind" | "move" | "rbind" => self.add(OsStr::new(o.name)),
                 "mkdir" => {
                     let mode = o.value.unwrap_or_default().as_bytes();
@@ -492,17 +497,6 @@ impl Options {
                         self.add(OsStr::new(kind));
                     }
                 }
-            }
-        }
-        // These come after every -o.
-        for o in &p.options {
-            match o.name {
-                "read-only" | "ro" => self.add(OsStr::new("ro")),
-                "rw" | "read-write" => {
-                    self.writable = true;
-                    self.add(OsStr::new("rw"))
-                }
-                _ => {}
             }
         }
         if let Some(mapping) = mapping(p) {
@@ -683,6 +677,22 @@ mod tests {
             let opts = options(given);
             let found = (opts.read_only, opts.top.set, opts.tree.set);
             assert_eq!(found, (filesystem, top, tree), "{given}");
+        }
+    }
+
+    /// As mount 2.41.5 mounts a tmpfs with them.
+    #[test]
+    fn the_last_of_the_options_for_access_counts() {
+        for (args, read_only) in [
+            (["-w", "-o", "ro"], true),
+            (["-o", "ro", "-w"], false),
+            (["-r", "-o", "rw"], false),
+            (["-o", "rw", "-r"], true),
+        ] {
+            let args = args.map(OsString::from);
+            let parsed = bu_opt::getopt_native(crate::OPTIONS, &args).unwrap();
+            let opts = Options::parse(&parsed, OsStr::new(""), Mode::Prepend);
+            assert_eq!(opts.settle().read_only, read_only, "{args:?}");
         }
     }
 

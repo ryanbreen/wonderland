@@ -58,6 +58,10 @@ on the disk stays, and a disk without one is left alone with status 1.
 Before a disk is changed, sfdisk checks that nobody is using it or its
 partitions, and refuses otherwise. Afterward it has the kernel read the new
 table.
+.PP
+A disk may hold a file system or something else of its own beside its table, and so
+may the place of a new partition. sfdisk names what it finds, and \-\-wipe and
+\-\-wipe\-partitions say what becomes of it.
 .SH COMMANDS
 .TP
 .B \-A, \-\-activate DISK [N...]
@@ -110,12 +114,27 @@ Number the partitions in the order of their starts
 .TP
 .B \-\-relocate gpt\-bak\-std DISK
 Write the second copy of a GPT at the end of the disk, as after the disk has grown
+.TP
+.B \-\-backup\-pt\-sectors DISK
+Copy the sectors of the table to files, and change nothing. \-\-backup says how
 .SH OPTIONS
 .TP
 .B \-a, \-\-append
 Keep the partitions that are there and add those of the script. The table keeps
 its label and its identifier, whatever \-\-label and the script's headers say.
 A disk without a table is refused
+.TP
+.B \-b, \-\-backup
+Before a change, copy the sectors of the table to files, which only their owner can
+read. Each part of the table, such as the DOS table, the boot record of a logical
+partition, or a header of a GPT, gets a file ~/sfdisk\-DISK\-OFFSET.bak, and one that is
+there already is replaced. OFFSET is where the part starts, in bytes, as in
+0x00000200. This puts it back:
+dd if=FILE of=DISK bs=1 seek=$((OFFSET)) conv=notrunc.
+If a file can't be written, the disk stays as it was. What \-\-wipe removes is not copied
+.TP
+.B \-O, \-\-backup\-file PATH
+The same, with files PATH\-DISK\-OFFSET.bak
 .TP
 .B \-\-bytes
 Show sizes in bytes with \-\-list and \-\-list\-free
@@ -146,6 +165,18 @@ ones. fdisk(1) names them
 .B \-q, \-\-quiet
 Omit progress messages
 .TP
+.B \-w, \-\-wipe always|never|auto
+Erase the signatures of file systems, RAID members, and swap areas that the disk
+itself holds. auto, the default, does so for a user at a terminal. Except with never,
+a new DOS table also removes the headers of an old GPT. With always, a new table
+clears the boot code in the first sector, which is kept otherwise
+.TP
+.B \-W, \-\-wipe\-partitions always|never|auto
+Erase the signatures in a partition that the script makes. auto, the default, asks
+a user at a terminal, and otherwise leaves them. A partition that \-\-partno changes
+keeps what it holds, and an old partition table inside a new partition is not named and
+stays, as in the reference
+.TP
 .B \-X, \-\-label TYPE
 Create a dos or gpt table when the script names none
 .TP
@@ -173,16 +204,15 @@ boot record goes there. Delete it first.
 \-\-list\-free counts the boot record of a logical partition as used, where the
 reference counts it, and one more sector, as free. \-\-verify also reports a primary
 partition that overlaps an extended one without logical partitions, which the
-reference passes. A new DOS table removes the headers of an old GPT.
+reference passes.
 Scripts are limited to 64 KiB. GPT names use up to 36 units of UTF\-16.
 A size of 0 and a type that is not known are refused before anything is written,
 where the reference makes a partition of one sector, or of type 0. \-\-activate does not edit the protective DOS table of a GPT disk, and the
 GPT commands refuse a DOS table.
 The reference also takes a partition number after DISK, and changes the partition
 one above it. That is refused here: use \-\-partno.
-These options are not supported: \-\-backup, \-\-backup\-file,
-\-\-backup\-pt\-sectors, \-\-color, \-\-discard\-free, \-\-label\-nested,
-\-\-lock, \-\-move\-data, \-\-sector\-size, \-\-wipe, \-\-wipe\-partitions, and
+These options are not supported: \-\-color, \-\-discard\-free,
+\-\-label\-nested, \-\-lock, \-\-move\-data, \-\-sector\-size, and
 \-\-relocate with gpt\-bak\-mini.
 \-\-list and \-\-show\-size without a DISK leave out RAM disks.
 .SH SEE ALSO

@@ -6,9 +6,14 @@ use bu_part::{types, units, Partition, Table};
 use bu_sys::{
     handlers::caught,
     signal::{sigaction, Sigaction, SIGINT},
+    storage::Partition as Change,
     terminal::{cc, iflag, lflag, TCSANOW},
 };
-use sfdisk::{change, View};
+use sfdisk::{
+    change,
+    wipe::{Found, Manner},
+    View,
+};
 use std::{
     ffi::OsStr,
     fs::File,
@@ -121,8 +126,8 @@ pub struct Editor<'a, W: Write> {
     view: View<'a>,
     /// The label on the disk, which a new one of the other kind replaces.
     label: Option<bool>,
-    /// Signatures of something other than a table.
-    stale: Vec<bu_probe::Signature>,
+    /// What else the disk and its new partitions hold.
+    found: Found,
 }
 
 const MAIN: &str = "
@@ -320,16 +325,15 @@ impl<'a, W: Write> Editor<'a, W> {
         file: &'a mut File,
         table: Option<Table>,
         view: View<'a>,
+        manner: Manner,
     ) -> Result<Self> {
         let bytes = bu_probe::size(file)? as usize;
         let label = table.as_ref().map(|t| t.gpt);
-        let mut stale = Vec::new();
-        if label.is_none() {
-            stale = bu_probe::probe(file)?;
-            stale.retain(|s| !s.partition);
-        }
+        let tty = Console::enter()?;
+        let terminal = tty.0.is_some();
+        let found = Found::new(file, table.as_ref(), Manner { terminal, ..manner })?;
         Ok(Self {
-            tty: Console::enter()?,
+            tty,
             table: match table {
                 Some(t) => t,
                 None => Table::new(bytes / 512, false)?,
@@ -342,7 +346,7 @@ impl<'a, W: Write> Editor<'a, W> {
             bytes,
             view,
             label,
-            stale,
+            found,
         })
     }
 
@@ -469,7 +473,6 @@ impl<'a, W: Write> Editor<'a, W> {
                 "p"
             };
             menu += &format!("Select (default {default}): ");
-            self.lead()?;
             writeln!(self.out, "Partition type")?;
             self.asked = 1;
             loop {
@@ -579,6 +582,17 @@ impl<'a, W: Write> Editor<'a, W> {
             self.change(i, new)?;
         }
         self.say(&text)?;
+        let (tty, asked) = (&self.tty, &mut self.asked);
+        let stays = self.found.partition(self.out, &self.table, i + 1, |out, text| loop {
+            write!(out, "{text}")?;
+            *asked += 1;
+            match tty.line(out)?.to_ascii_lowercase().as_str() {
+                "y" | "yes" => return Ok(true),
+                "n" | "no" => return Ok(false),
+                _ => {}
+            }
+        })?;
+        self.asked += usize::from(stays);
         Ok(())
     }
 
@@ -701,30 +715,13 @@ impl<'a, W: Write> Editor<'a, W> {
         Ok(())
     }
 
-    /// Tell what else the disk seems to hold. As in the reference, a write
-    /// erases the signatures only when a user at a terminal has seen this.
-    fn warn_stale(&mut self) -> Result<()> {
-        let kinds: Vec<_> = self.stale.iter().map(|s| s.kind).collect();
-        for kind in kinds {
-            if self.tty.0.is_some() {
-                self.warn(&removed(kind))?
-            } else {
-                self.warn(&format!("The device contains '{kind}' signature and it may remain on the device. It is recommended to wipe the device with wipefs(8), in order to avoid possible collisions."))?
-            }
-        }
-        self.asked = 0;
-        Ok(())
-    }
     /// A new, empty table.
     fn label(&mut self, gpt: bool) -> Step<()> {
         self.table = Table::new(self.bytes / 512, gpt)?;
         self.changed = true;
         let text = change::created(&self.table);
         self.say(text.trim_end())?;
-        self.warn_stale()?;
-        if let Some(old) = self.label.filter(|&old| old != gpt) {
-            self.warn(&removed(if old { "gpt" } else { "dos" }))?
-        }
+        self.asked = self.found.label(self.out, &mut self.table)?;
         Ok(())
     }
 
@@ -756,6 +753,7 @@ impl<'a, W: Write> Editor<'a, W> {
                 out: &mut io::sink(),
                 quiet: true,
                 terminal: false,
+                found: &mut Found::default(),
             },
         );
         match done.map(|done| done.and_then(|d| d.table)) {
@@ -778,6 +776,7 @@ impl<'a, W: Write> Editor<'a, W> {
             text.push('\n')
         }
         self.say(&(text + "Script successfully applied."))?;
+        self.found.label(self.out, &mut self.table)?;
         Ok(())
     }
 
@@ -882,6 +881,7 @@ impl<'a, W: Write> Editor<'a, W> {
             ..self.view
         };
         sfdisk::list(self.out, self.path, self.bytes, Some(&self.table), view)?;
+        self.found.list(self.out, &self.table)?;
         Ok(())
     }
 
@@ -946,14 +946,27 @@ impl<'a, W: Write> Editor<'a, W> {
         // A table that cannot be written must not cost a file system its
         // signature.
         self.table.check(self.file)?;
-        if self.tty.0.is_some() {
-            for s in &self.stale {
-                bu_probe::erase(self.file, s)?
-            }
-        }
+        self.found.remove(&self.table)?;
         self.table.save(self.file)?;
         self.say("The partition table has been altered.")?;
-        if let Some(result) = bu_probe::reread(self.file)? {
+        let result = bu_probe::reread(self.file)?;
+        if matches!(&result, Some(Err(e)) if e.kind() == io::ErrorKind::ResourceBusy) {
+            // With a partition in use, only the others can change, but for its size.
+            let refused = self.table.inform(self.file)?;
+            for (how, n, e) in &refused {
+                let how = match how {
+                    Change::Add => format!("add partition {n} to"),
+                    Change::Delete => format!("remove partition {n} from"),
+                    Change::Resize => format!("resize partition {n} in"),
+                };
+                self.out.flush()?;
+                writeln!(bu_sys::messages(), "Failed to {how} system: {}", bu_diag::file_error(e))?;
+            }
+            if !refused.is_empty() {
+                writeln!(self.out, "\nThe kernel still uses the old partitions. The new table will be used at the next reboot. ")?;
+            }
+            writeln!(self.out, "Syncing disks.")?;
+        } else if let Some(result) = result {
             writeln!(self.out, "Calling ioctl() to re-read partition table.")?;
             if let Err(e) = result {
                 self.out.flush()?;
@@ -983,13 +996,14 @@ impl<'a, W: Write> Editor<'a, W> {
     }
 
     pub fn run(mut self) -> Result<u8> {
+        self.asked = self.found.warn(self.out, None)?;
         if self.label.is_none() {
             writeln!(
                 self.out,
                 "Device does not contain a recognized partition table."
             )?;
             write!(self.out, "{}", change::created(&self.table))?;
-            self.warn_stale()?
+            self.asked = 0;
         }
         let mut expert = false;
         loop {
@@ -1050,18 +1064,15 @@ fn switched(what: &str, i: usize, on: bool) -> String {
     let state = if on { "enabled" } else { "disabled" };
     format!("The {what} on partition {} is {state} now.", i + 1)
 }
-fn removed(kind: &str) -> String {
-    format!("The device contains '{kind}' signature and it will be removed by a write command.")
-}
-
 pub fn edit(
     file: &mut File,
     path: &OsStr,
     table: Option<Table>,
     view: View<'_>,
+    manner: Manner,
     out: &mut impl Write,
 ) -> Result<u8> {
-    Editor::new(out, path.as_bytes(), file, table, view)?.run()
+    Editor::new(out, path.as_bytes(), file, table, view, manner)?.run()
 }
 
 #[test]
