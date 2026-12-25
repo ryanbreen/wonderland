@@ -571,6 +571,19 @@ impl Root {
         if err.raw_os_error().is_none() {
             return err;
         }
+        if e.hard && !self.tar {
+            let (from, to) = (reporting::named(&e.link), reporting::named(&e.name));
+            let why = bu_diag::file_error(&err);
+            return report(&[
+                b"cpio: cannot link ",
+                &from,
+                b" to ",
+                &to,
+                b": ",
+                why.as_bytes(),
+                b"\n",
+            ]);
+        }
         let link = || bu_quote::locale(OsStr::from_bytes(&e.link));
         let action = match e.kind() {
             _ if e.hard => format!("Cannot hard link to {}", link()),
@@ -798,12 +811,9 @@ impl Root {
         let pending = if e.hard {
             let link = self.symlinks.get(&e.link).cloned();
             if link.is_none() && !self.files.contains(&e.link) {
-                if !self.tar {
-                    return Err(bad("hard link target is not an extracted file"));
-                }
                 // The file can be there from before, as when it was skipped.
-                if self.linkable(e, &parent, &leaf)? && o.extraction.keeps_links() && !o.backup.on()
-                {
+                let linked = self.linkable(e, &parent, &leaf)?;
+                if self.tar && linked && o.extraction.keeps_links() && !o.backup.on() {
                     return Ok(());
                 }
             }

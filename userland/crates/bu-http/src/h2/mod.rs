@@ -653,6 +653,10 @@ impl<S: Read + Write> Mux<S> {
         }
         Ok(Got::Bytes)
     }
+    /// How many bytes of all replies wait for `read`.
+    pub fn unread(&self) -> usize {
+        self.streams.values().map(|stream| stream.out.len()).sum()
+    }
     /// The fields after the body of a reply, each with its line end.
     pub fn trailer(&mut self, id: u32) -> Vec<u8> {
         let stream = self.streams.get_mut(&id);

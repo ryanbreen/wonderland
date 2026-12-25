@@ -13,5 +13,8 @@ bu-cipher = { path = "../bu-cipher" }
 bu-hash = { path = "../bu-hash" }
 bu-sys = { path = "../bu-sys" }
 
+[dev-dependencies]
+bu-damage = { path = "../bu-damage" }
+
 [lints]
 workspace = true

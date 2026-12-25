@@ -1,0 +1,7 @@
+{prog}: line 1: ulimit: c: invalid number
+{prog}: line 3: ulimit: pipe size: cannot modify limit: Invalid argument
+{prog}: line 3: ulimit: -b: invalid option
+ulimit: usage: ulimit [-SHabcdefiklmnpqrstuvxPRT] [limit]
+{prog}: line 3: ulimit: -5: invalid option
+ulimit: usage: ulimit [-SHabcdefiklmnpqrstuvxPRT] [limit]
+{prog}: line 3: ulimit: 1.5: invalid number

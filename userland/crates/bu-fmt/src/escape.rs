@@ -62,7 +62,6 @@ pub fn one(out: &mut impl Write, input: &mut &[u8], mode: Mode) -> io::Result<bo
         },
         b'u' | b'U' if mode != Mode::Echo => {
             let len = if code == b'u' { 4 } else { 8 };
-            let original = *input;
             let (value, count) = digits(input, 16, len);
             if count != len {
                 return Err(io::Error::new(
@@ -80,9 +79,17 @@ pub fn one(out: &mut impl Write, input: &mut &[u8], mode: Mode) -> io::Result<bo
                     128.. if bytes => write!(out, "\\U{value:08X}")?,
                     _ => write!(out, "{ch}")?,
                 }
+            } else if value >> 11 == 0x1b {
+                // Half of a pair of UTF-16.
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    format!(
+                        "invalid universal character name \\{}{value:0len$x}",
+                        char::from(code)
+                    ),
+                ));
             } else {
-                out.write_all(&[b'\\', code])?;
-                out.write_all(&original[..len])?;
+                write!(out, "\\U{value:08X}")?;
             }
             return Ok(true);
         }

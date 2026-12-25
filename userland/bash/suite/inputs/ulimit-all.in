@@ -1,0 +1,5 @@
+ulimit -n50; ulimit -Sn; ulimit -n 40 -c 0; ulimit -nc; ulimit -n
+ulimit -c 0 -S -n; echo $?
+ulimit -p 8; ulimit -b; ulimit -n -5; ulimit -c 1.5
+ulimit -a | while IFS= read -r l; do case $l in core*|open*|cpu*|pipe*) printf '%.40s\n' "$l";; esac; done
+ulimit -n -S 30; ulimit -n; ulimit -- 60; ulimit; ulimit -c -c

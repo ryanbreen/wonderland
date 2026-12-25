@@ -1,0 +1,2 @@
+{prog}: .: Cannot rmdir: Invalid argument
+{prog}: Exiting with failure status due to previous errors

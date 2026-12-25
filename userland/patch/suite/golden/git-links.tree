@@ -1,0 +1,5 @@
+64 dir 0755 self:self 0 - - -
+642f6d616465 symlink 0777 self:self 4 2e2e2f66 - -
+66 file 0644 self:self 5 - - b9e68e1bea3e5b19ca6b2f98b73a54b73daafaa250484902e09982e07a12e733
+6c symlink 0777 self:self 1 66 - -
+78 missing

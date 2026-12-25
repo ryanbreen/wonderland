@@ -1354,8 +1354,10 @@ impl Try<'_, '_> {
             }
             let follows = web && (opts.has("location") || opts.has("location-trusted"));
             let moved = matches!(status, 301 | 302 | 303 | 307 | 308);
-            let location = reply.header(b"location").filter(|_| moved);
-            let next = location.map(|location| url.resolve(&address::plain(location)));
+            let location = reply
+                .header(b"location")
+                .filter(|to| moved && !to.is_empty());
+            let next = location.map(|location| address::onward(&url, location));
             if let Some(Ok(next)) = next.as_ref().filter(|_| !follows) {
                 self.info.elsewhere = Some(shown(next));
             }
@@ -1448,7 +1450,10 @@ impl Try<'_, '_> {
                 };
                 let (parts, next) = match name {
                     "file" => (Parts::read(Some(opts), &location), url.clone()),
-                    _ => address::read(opts, &location)?,
+                    _ => {
+                        address::beginning(&location)?;
+                        address::read(opts, &location)?
+                    }
                 };
                 // What drops the body for a web server does so here, now or at
                 // an earlier redirect.
@@ -1476,8 +1481,7 @@ impl Try<'_, '_> {
                 return self.other(name, &next);
             }
             if let Some(next) = next {
-                let mut next =
-                    next.map_err(|_| (3, "URL rejected: Malformed input to a URL function"))?;
+                let mut next = next?;
                 route::permitted(opts, address::word(next.scheme), true)?;
                 self.secured(&mut next);
                 trusted = opts.has("location-trusted") || origin.allows(&next, false);
@@ -1818,7 +1822,7 @@ impl Try<'_, '_> {
             out: counted,
             three,
         };
-        let mut paced = Paced::new(tended, rate, self.deadline);
+        let mut paced = Paced::new(tended, rate, self.deadline).since(self.info.start);
         let result = if raw {
             let mut body = reply.body(&mut tap);
             let mut held = vec![0; 1 << 16];

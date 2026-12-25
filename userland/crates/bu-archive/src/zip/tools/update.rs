@@ -11,6 +11,9 @@ use std::collections::{BTreeMap, HashMap};
 use std::process::{Command, Stdio};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+/// The type of a socket in a file's mode, as stat(2) has it.
+const SOCKET: u32 = 0o140_000;
+
 pub(super) const NOT_FOUND: &str = "File not found or no read permission";
 const NO_OUTPUT: &str = "Could not create output file";
 const BAD_TEST: &str =
@@ -68,6 +71,23 @@ pub(super) fn run(version: &str, argv: Vec<Vec<u8>>) -> Result<u8> {
     Zip::start(o)?.run()
 }
 
+/// The one form in which a name in the archive and that of a file are compared: ./a//b and
+/// /a/b are a/b. A folder keeps the slash at its end.
+fn plain(name: &[u8]) -> Vec<u8> {
+    let parts = name.split(|&b| b == b'/');
+    let parts: Vec<_> = parts.filter(|part| !matches!(part, [] | [b'.'])).collect();
+    let mut plain = parts.join(&b'/');
+    if !plain.is_empty() && name.ends_with(b"/") {
+        plain.push(b'/');
+    }
+    plain
+}
+/// Whether the file at `p` can be read, as far as that can be told without a wait.
+fn opens(p: &Path) -> bool {
+    fs::symlink_metadata(p)
+        .is_ok_and(|m| m.is_dir() || m.is_symlink() || m.is_file() && File::open(p).is_ok())
+}
+
 /// The archive and the choices made so far.
 pub(super) struct Zip {
     pub o: Options,
@@ -81,10 +101,16 @@ pub(super) struct Zip {
     chosen: BTreeMap<Vec<u8>, PathBuf>,
     /// Where the entries of the archive that was read stand, by name.
     old: HashMap<Vec<u8>, usize>,
+    /// The same by the plain forms of their names.
+    alike: HashMap<Vec<u8>, usize>,
     /// The file that the target names, by device and inode, once it matters.
     replaced: OnceCell<Option<(u64, u64)>>,
     directories: BTreeSet<(u64, u64)>,
     missing: Vec<Vec<u8>>,
+    /// Names whose files, or folders whose lists of names, could not be read.
+    unread: Vec<Vec<u8>>,
+    /// No operand names the archive, which goes to standard output.
+    implied: bool,
     /// The walk began at a bare dot, which messages leave out.
     here: bool,
 }
@@ -166,7 +192,8 @@ impl Zip {
             o.mode,
             Mode::Delete | Mode::Freshen | Mode::Update | Mode::Copy
         );
-        if o.paths.is_empty() && !io::stdout().is_terminal() {
+        let implied = o.paths.is_empty();
+        if implied && !io::stdout().is_terminal() {
             if stdin_names {
                 // Without an archive operand the archive is stdout and the data
                 // stdin, which the names would also need.
@@ -252,7 +279,15 @@ impl Zip {
             }
             o.password = Some(password);
         }
-        report.open_log(&o, &arguments)?;
+        report.optional = target != b"-" && !o.lists();
+        if let Err(file) = report.open_log(&o, &arguments) {
+            let reason: &[&[u8]] = &[
+                b"Invalid command arguments (could not open logfile '",
+                &file,
+                b"')",
+            ];
+            return Err(report.fail(reason, 16));
+        }
         Ok(Self {
             o,
             report,
@@ -262,10 +297,13 @@ impl Zip {
             existed: false,
             chosen: BTreeMap::new(),
             old: HashMap::new(),
+            alike: HashMap::new(),
             replaced: OnceCell::new(),
             directories: BTreeSet::new(),
             here: false,
             missing: Vec::new(),
+            unread: Vec::new(),
+            implied,
         })
     }
 
@@ -301,6 +339,10 @@ impl Zip {
         }
         let source = match Source::open(archive) {
             Ok(source) => source,
+            // What reading a directory gives depends on its file system.
+            Err(_) if archive.is_dir() => {
+                return Err(self.invalid(&bad(directory::MISSING_END)));
+            }
             Err((file, e)) => {
                 let file = file.into_os_string().into_vec();
                 return Err(self.report.fail_file(&e, NOT_FOUND, &file, 18));
@@ -355,16 +397,38 @@ impl Zip {
     }
 
     fn run(mut self) -> Result<u8> {
+        if !self.implied {
+            let name = self.name.clone();
+            self.report.step(&[b"Zipfile name '", &name, b"'"])?;
+            self.report.step(&[b"Command line read"])?;
+        }
+        if self.target == b"-" {
+            self.report.step(&[b"Zipping to stdout"])?;
+        }
         if self.o.has("F") || self.o.has("FF") {
             return self.repair();
         }
         if self.o.has("A") || self.o.has("J") {
             return self.unstub();
         }
+        self.report.step(&[b"Reading archive"])?;
         self.open()?;
         let edits = matches!(self.o.mode, Mode::Update | Mode::Freshen | Mode::Delete);
+        let ignored = ["m", "r", "R", "c"].iter().any(|o| self.o.has(o));
+        if self.o.mode == Mode::Delete && ignored {
+            self.report
+                .warn(&[b"invalid option(s) used with -d; ignored."])?;
+        }
         if (edits || self.o.has("g")) && self.archive.items.is_empty() {
             self.report.warn(&[&self.name, b" not found or empty"])?;
+            if self.o.mode == Mode::Delete {
+                return Err(self.nothing());
+            }
+        }
+        if self.o.mode == Mode::Copy {
+            self.report.step(&[b"Scanning archive entries"])?;
+        } else if self.o.paths.len() > 1 {
+            self.report.step(&[b"Scanning files"])?;
         }
         if self.o.paths.len() == 1 && self.o.filters() && !self.o.has("R") {
             let reason: &[u8] = b"Invalid command arguments (nothing to select from)";
@@ -374,7 +438,9 @@ impl Zip {
             Mode::Delete | Mode::Copy => self.select()?,
             _ => {
                 for (i, item) in self.archive.items.iter().enumerate() {
-                    self.old.entry(item.entry.name.clone()).or_insert(i);
+                    let name = &item.entry.name;
+                    self.old.entry(name.clone()).or_insert(i);
+                    self.alike.entry(plain(name)).or_insert(i);
                 }
                 self.scan()?
             }
@@ -386,13 +452,6 @@ impl Zip {
 
     fn select(&mut self) -> Result<()> {
         let verb = if self.o.mode == Mode::Delete {
-            for option in ["m", "r", "R", "c"] {
-                if self.o.has(option) {
-                    self.report
-                        .warn(&[b"invalid option(s) used with -d; ignored."])?;
-                    break;
-                }
-            }
             Verb::Delete
         } else {
             Verb::Copy
@@ -428,12 +487,38 @@ impl Zip {
     }
     fn miss(&mut self, what: &[u8], name: &[u8]) -> Result<()> {
         self.report.warn(&[what, name])?;
+        if self.report.quiet {
+            report::unread(&[what, name]);
+        }
         self.missing.push(name.to_vec());
         if self.o.has("MM") {
             let cause = io::Error::from(io::ErrorKind::NotFound);
             return Err(self.report.fail_file(&cause, NOT_FOUND, name, 18));
         }
         Ok(())
+    }
+    /// What `name` leads to can't be read. The rest still goes into the archive,
+    /// and the status is 18.
+    fn blocked(&mut self, cause: &io::Error, name: &[u8]) -> Result<()> {
+        if self.o.has("MM") {
+            return Err(self.report.fail_file(cause, NOT_FOUND, name, 18));
+        }
+        report::unread(&[name, b": ", bu_diag::file_error(cause).as_bytes()]);
+        let mut name = plain(name);
+        name.pop_if(|b| *b == b'/');
+        self.unread.push(name);
+        Ok(())
+    }
+    /// Whether the entry with this plain name can stand for a file that could not be reached.
+    fn unknown(&self, entry: &[u8]) -> bool {
+        self.unread.iter().any(|name| {
+            name.is_empty()
+                || self.o.has("j")
+                || self.o.has("k")
+                || entry
+                    .strip_prefix(&name[..])
+                    .is_some_and(|rest| rest.is_empty() || rest[0] == b'/')
+        })
     }
 
     // ---- Files, for the other modes.
@@ -451,9 +536,17 @@ impl Zip {
             }
         }
         if self.o.mode == Mode::Sync && !self.chosen.is_empty() {
-            for item in &mut self.archive.items {
-                if !self.chosen.contains_key(&item.entry.name) {
-                    item.verb = Verb::Delete;
+            let files = self.chosen.iter().map(|(name, p)| (plain(name), p));
+            let files: HashMap<_, _> = files.collect();
+            for i in 0..self.archive.items.len() {
+                if self.archive.items[i].picked {
+                    continue;
+                }
+                let name = plain(&self.archive.items[i].entry.name);
+                // Another entry can have the file already. This one is then an old copy,
+                // unless the file can't be read.
+                if files.get(&name).is_none_or(|p| opens(p)) && !self.unknown(&name) {
+                    self.archive.items[i].verb = Verb::Delete;
                 }
             }
         }
@@ -470,15 +563,23 @@ impl Zip {
         }
         match self.metadata(p) {
             Ok(meta) => self.visit(p, meta, &[], self.o.has("r")),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            Err(e) => {
                 // The name can still be a pattern for entries.
-                if !self.named(Some(name))? {
-                    self.miss(b"name not matched: ", name)?;
+                if self.named(Some(name))? {
+                    return Ok(());
                 }
-                Ok(())
+                if self.absent_name(&e) {
+                    return self.miss(b"name not matched: ", name);
+                }
+                self.blocked(&e, name)
             }
-            Err(e) => Err(self.report.fail_file(&e, NOT_FOUND, name, 18)),
         }
+    }
+    /// Whether the error says that no file has the name.
+    fn absent_name(&self, e: &io::Error) -> bool {
+        use io::ErrorKind::{InvalidFilename, NotADirectory, NotFound};
+        matches!(e.kind(), InvalidFilename | NotADirectory | NotFound)
+            || e.raw_os_error() == Some(bu_sys::errno::ELOOP)
     }
     fn metadata(&self, p: &Path) -> Result<fs::Metadata> {
         if self.o.has("y") {
@@ -499,8 +600,11 @@ impl Zip {
             .collect();
         for name in &names {
             let p = path(name.strip_suffix(b"/").unwrap_or(name));
-            if let Ok(meta) = self.metadata(p) {
-                self.visit(p, meta, &[], false)?;
+            match self.metadata(p) {
+                Ok(meta) => self.visit(p, meta, &[], false)?,
+                // The entry matches a name that was given, and its file is not gone.
+                Err(e) if pattern.is_some() && !self.absent_name(&e) => self.blocked(&e, name)?,
+                Err(_) => {}
             }
         }
         Ok(!names.is_empty())
@@ -510,7 +614,7 @@ impl Zip {
         match self.metadata(p) {
             Ok(meta) => self.visit(p, meta, patterns, true),
             // A dangling link, or a file that has gone since its directory was read.
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            Err(e) if self.absent_name(&e) => {
                 let name = p.as_os_str().as_bytes();
                 self.miss(
                     b"name not matched: ",
@@ -519,9 +623,7 @@ impl Zip {
                         .unwrap_or(name),
                 )
             }
-            Err(e) => Err(self
-                .report
-                .fail_file(&e, NOT_FOUND, p.as_os_str().as_bytes(), 18)),
+            Err(e) => self.blocked(&e, p.as_os_str().as_bytes()),
         }
     }
     /// Add one file, or with `recurse` all that a directory holds. With -R,
@@ -576,21 +678,21 @@ impl Zip {
                     })
             });
         let top = name == b"./" || name == b"/";
-        let special = !dir && !meta.is_file() && !meta.is_symlink();
+        // A socket goes the way of a file that can't be opened, as it can't.
+        let socket = meta.mode() & TYPE == SOCKET;
+        let special = !dir && !meta.is_file() && !meta.is_symlink() && !socket;
+        let excluded = dir && self.o.excluded_below(&name);
         if wanted && !top && !(dir && self.o.has("D")) && self.allowed(special, &meta, p)? {
             self.add(p, Some(&meta), name)?;
         }
         if dir && recurse {
-            let mut names = fs::read_dir(p)
-                .and_then(|entries| {
-                    entries
-                        .map(|e| e.map(|e| e.file_name()))
-                        .collect::<Result<Vec<_>>>()
-                })
-                .map_err(|e| {
-                    self.report
-                        .fail_file(&e, NOT_FOUND, p.as_os_str().as_bytes(), 18)
-                })?;
+            let mut names = Vec::new();
+            let entries = fs::read_dir(p).and_then(|mut entries| {
+                entries.try_for_each(|e| e.map(|e| names.push(e.file_name())))
+            });
+            if let Err(e) = entries.or_else(|e| if excluded { Ok(()) } else { Err(e) }) {
+                self.blocked(&e, p.as_os_str().as_bytes())?;
+            }
             names.sort();
             for name in names {
                 self.find(&p.join(name), patterns)?;
@@ -625,7 +727,12 @@ impl Zip {
     /// Decide about one file whose name in the archive would be `name`.
     fn add(&mut self, p: &Path, meta: Option<&fs::Metadata>, mut name: Vec<u8>) -> Result<()> {
         let dir = meta.is_some_and(fs::Metadata::is_dir);
-        let time = meta.map_or(0, MetadataExt::mtime);
+        let now = || SystemTime::now().duration_since(UNIX_EPOCH);
+        let time = match meta {
+            Some(meta) => meta.mtime(),
+            // Standard input has the time of now.
+            None => now().map_or(0, |d| d.as_secs() as i64),
+        };
         if meta.is_some() && !self.o.in_time(time) {
             return Ok(());
         }
@@ -672,7 +779,18 @@ impl Zip {
             }
         }
         let length = meta.filter(|m| m.is_file()).map_or(0, fs::Metadata::len);
-        let index = self.old.get(&name).copied();
+        let mut index = self.old.get(&name).copied();
+        if index.is_none() {
+            let alike = self.alike.get(&plain(&name)).copied();
+            index = alike.filter(|&i| !self.archive.items[i].picked);
+            // The entry keeps its name.
+            if let Some(i) = index {
+                name = self.archive.items[i].entry.name.clone();
+            }
+        } else if index.is_some_and(|i| self.archive.items[i].picked) {
+            // Another spelling of the name has brought the file.
+            return Ok(());
+        }
         let verb = match index {
             Some(i) => {
                 let item = &mut self.archive.items[i];
@@ -816,7 +934,21 @@ impl Zip {
         self.report.fail(&[b"Nothing to do! (", &hint, b")"], 12)
     }
 
-    fn finish(mut self) -> Result<u8> {
+    fn finish(self) -> Result<u8> {
+        let least = if self.unread.is_empty() { 0 } else { 18 };
+        self.result().map(|status| status.max(least))
+    }
+    /// The steps between the choice of the files and the new archive.
+    pub(super) fn counted(&mut self) -> Result<()> {
+        self.report.step(&[b"Applying filters"])?;
+        self.report.step(&[b"Checking dups"])?;
+        self.report.step(&[b"Scanning files to update"])?;
+        let new = |item: &&Item| item.verb == Verb::Add;
+        let new = self.archive.items.iter().filter(new).count();
+        self.report.step(&[format!("fcount = {new}").as_bytes()])
+    }
+    fn result(mut self) -> Result<u8> {
+        self.counted()?;
         if self.o.lists() {
             return self.list();
         }
@@ -992,6 +1124,14 @@ impl Zip {
         if !progress {
             p.ask_archive = false;
         }
+        p.report.step(&[b"Open zip file and create temp file"])?;
+        if self.target != b"-" && !self.o.has("g") {
+            p.report.step(&[b"Creating new zip file"])?;
+        }
+        if split.is_some() {
+            let text = b"Adding spanning/splitting signature at top of archive";
+            p.report.step(&[text])?;
+        }
         self.archive.progress = Some(p);
         self.archive.password = self.o.password.clone();
         self.archive.form = self.o.form;
@@ -1037,6 +1177,7 @@ impl Zip {
                     self.test(&staged, Some(&volumes))?;
                 }
                 let time = self.newest().filter(|_| self.o.has("o"));
+                self.placed()?;
                 volumes
                     .keep(&target, time)
                     .map_err(|e| self.report.fail_file(&e, NO_OUTPUT, &self.target, 15))?;
@@ -1056,6 +1197,7 @@ impl Zip {
                     file.set_modified(time)?;
                 }
                 drop(file);
+                self.placed()?;
                 install(guard, &target)?;
             }
         }
@@ -1065,6 +1207,12 @@ impl Zip {
         let (entries, bytes) = self.added();
         self.report.close_log(entries, bytes)?;
         Ok(status)
+    }
+    fn placed(&mut self) -> Result<()> {
+        if !self.o.has("g") {
+            self.report.step(&[b"Replacing old zip file"])?;
+        }
+        self.report.step(&[b"Setting file type"])
     }
     /// The report of an archive that could not be written.
     fn unwritten(&mut self, e: io::Error) -> io::Error {

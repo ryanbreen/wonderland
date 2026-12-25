@@ -7,6 +7,7 @@ Show input in blocks. -A d|o|x|n selects offsets. -t acdfoux accepts numeric siz
 ";
 
 use bu_diag::Diagnostics;
+use bu_num::Quad;
 use bu_opt::{Arg, Spec};
 use std::{
     cell::Cell,
@@ -163,6 +164,10 @@ fn fields(all: &str, formats: &mut Vec<Field>) -> io::Result<()> {
                         s = &s[1..];
                         8
                     }
+                    ('f', Some(b'L')) => {
+                        s = &s[1..];
+                        16
+                    }
                     ('f', _) => 8,
                     (_, Some(b'C')) => {
                         s = &s[1..];
@@ -183,7 +188,10 @@ fn fields(all: &str, formats: &mut Vec<Field>) -> io::Result<()> {
                     _ => 4,
                 }
             };
-            if !matches!(size, 1 | 2 | 4 | 8) || (kind == 'f' && size < 2) {
+            if !matches!(
+                (kind, size),
+                ('f' | 'B', 2 | 4 | 8 | 16) | ('d' | 'o' | 'u' | 'x', 1 | 2 | 4 | 8)
+            ) {
                 let kind = if kind == 'f' {
                     "floating point"
                 } else {
@@ -250,6 +258,14 @@ where
     }
 }
 
+/// The same for the 128 bits of a long double.
+fn long_double(bits: u128) -> Vec<u8> {
+    let value = Quad::from_bits(bits);
+    let precision = value.shortest(if value.is_subnormal() { 1 } else { 33 });
+    let text = bu_fmt::real_in(&format!("%.{precision}g"), &value, &bu_nls::numbers::C);
+    text.expect("a plain format")
+}
+
 /// The number that 16 bits stand for: 5 bits of exponent and 10 of fraction.
 fn half(n: u16) -> f32 {
     let (exponent, fraction) = (u32::from(n >> 10 & 31), u32::from(n & 1023));
@@ -281,17 +297,19 @@ impl Field {
             'u' => [3, 5, 10, 20][self.size.ilog2() as usize],
             'd' => [4, 6, 11, 20][self.size.ilog2() as usize],
             'f' | 'B' if bits <= 32 => 15,
+            _ if bits == 128 => 44,
             _ => 24,
         }
     }
     /// Add one value to `out`, without its padding.
     fn render(&self, bytes: &[u8], big: bool, out: &mut Vec<u8>) {
-        let mut a = [0; 8];
+        let mut a = [0; 16];
         a[..bytes.len()].copy_from_slice(bytes);
         if big {
             a[..self.size].reverse()
         }
-        let n = u64::from_le_bytes(a);
+        let wide = u128::from_le_bytes(a);
+        let n = wide as u64;
         let b = a[0];
         let w = self.width();
         match self.kind {
@@ -322,7 +340,8 @@ impl Field {
             'f' if self.size == 2 => out.extend(float(half(n as u16), 6)),
             'B' => out.extend(float(f32::from_bits((n as u32) << 16), 6)),
             'f' if self.size == 4 => out.extend(float(f32::from_bits(n as u32), 6)),
-            'f' => out.extend(float(f64::from_bits(n), 15)),
+            'f' if self.size == 8 => out.extend(float(f64::from_bits(n), 15)),
+            'f' => out.extend(long_double(wide)),
             _ => out.extend_from_slice(n.to_string().as_bytes()),
         }
     }

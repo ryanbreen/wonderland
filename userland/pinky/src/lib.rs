@@ -142,7 +142,11 @@ fn run(p: Parsed<'_>) -> io::Result<()> {
         buf.extend(db::date(&zone, r.seconds, fmt).as_bytes());
         if remote && !r.host.is_empty() {
             buf.push(b' ');
-            buf.extend(&r.host);
+            if has("lookup") {
+                buf.extend(who::full_name(&r.host));
+            } else {
+                buf.extend(&r.host);
+            }
         }
         buf.push(b'\n');
         out.write_all(&buf)?;
@@ -158,7 +162,8 @@ const HELP: &str = "[-sfwiq] [USER]... | -l [-bhp] USER...
   -f   Omit headings
   -w   Omit full names
   -i   Omit names and remote hosts
-  -q   Also omit idle time";
+  -q   Also omit idle time
+      --lookup    Look up the full names of remote hosts";
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     db::cli::command_with_hint(
@@ -175,6 +180,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             Spec::short_only("omit-name", 'w'),
             Spec::short_only("local", 'i'),
             Spec::short_only("quiet", 'q'),
+            Spec::new("lookup", None, Flag),
             Spec::new("help", None, Flag),
             Spec::new("version", None, Flag),
         ],

@@ -1,12 +1,13 @@
-use crate::stack::Stack;
-use std::{collections::HashMap, ops::Range, rc::Rc};
+use crate::{stack::Stack, N};
+use std::{cell::RefCell, collections::HashMap, ops::Range, rc::Rc};
 
 /// The most operators of one expression that stand side by side, since the
 /// program goes through them one within the other.
 const CHAIN: usize = 500_000;
 
 pub enum Expr {
-    Literal(String),
+    /// A constant as it is written, and its value in the base of its last use.
+    Literal(String, RefCell<Option<(u32, N)>>),
     Var(String),
     Index(String, Box<Expr>),
     Array(String),
@@ -86,7 +87,7 @@ pub fn constant_size(s: &str) -> usize {
 /// bytes as it goes; this counts those that it skips.
 pub fn size(e: &Expr) -> usize {
     match e {
-        Expr::Literal(s) => constant_size(s),
+        Expr::Literal(s, _) => constant_size(s),
         Expr::Var(_) => 2,
         Expr::Array(_) => 3,
         Expr::Index(_, i) => size(i) + 2,
@@ -573,7 +574,7 @@ impl<'a> Parser<'a> {
             }) =>
             {
                 self.at += 1;
-                Expr::Literal(s.into())
+                Expr::Literal(s.into(), RefCell::default())
             }
             _ => return self.fail(),
         };

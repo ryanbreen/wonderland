@@ -1,0 +1,2 @@
+{prog}: x\ny: Cannot open: No such file or directory
+{prog}: Error is not recoverable: exiting now

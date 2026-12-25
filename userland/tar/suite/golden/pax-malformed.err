@@ -1,0 +1,11 @@
+{prog}: Malformed extended header: missing length
+{prog}: Extended header length 9 is out of range
+{prog}: Malformed extended header: missing equal sign
+{prog}: Extended header length 999 is out of range
+{prog}: Malformed extended header: missing newline
+{prog}: Malformed extended header: missing equal sign
+{prog}: Malformed extended header: invalid uid=x
+{prog}: Extended header gid=-1 is out of range 0..4294967295
+{prog}: Extended header mtime=99999999999999999999 is out of range -9223372036854775808..9223372036854775807
+{prog}: Malformed extended header: invalid size=1e3
+{prog}: Exiting with failure status due to previous errors

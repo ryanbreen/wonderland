@@ -1,0 +1,3 @@
+3 http://{loopback}:29416/toward/ftp:21%2Ffile
+3 http://{loopback}:29416/toward/sftp:x
+3 http://{loopback}:29416/toward/ftp:%2F%2F%2F%2Fx

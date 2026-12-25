@@ -264,15 +264,21 @@ fn complain(parts: &[&[u8]]) {
     }
 }
 
-// The reference compares BASE with THEIRS, then MINE with THEIRS. Each
+// The reference compares BASE with THEIRS, then MINE with THEIRS. For any output but
+// the report, it is THEIRS with BASE, then MINE with BASE. Each
 // comparison opens both of its files before reading either, so a missing
 // file stops it before standard input is read, and a binary file fails
 // only a comparison whose two files differ.
-fn read_inputs(operands: &[&OsStr], text: bool) -> io::Result<Option<[Vec<u8>; 3]>> {
+fn read_inputs(operands: &[&OsStr], text: bool, merge: bool) -> io::Result<Option<[Vec<u8>; 3]>> {
     const FAILED: &[u8] = b"diff3: subsidiary program 'diff' failed (exit status 2)\n";
     let mut files: [Vec<u8>; 3] = Default::default();
     let mut loaded = [false; 3];
-    for pair in [[1, 2], [0, 2]] {
+    let pairs = if merge {
+        [[2, 1], [0, 1]]
+    } else {
+        [[1, 2], [0, 2]]
+    };
+    for pair in pairs {
         let kinds = pair.map(|i| {
             (operands[i] != "-").then(|| std::fs::metadata(operands[i]).ok().map(|m| m.is_dir()))
         });
@@ -400,7 +406,8 @@ fn run(p: Parsed) -> io::Result<u8> {
         ));
     }
     labels.extend(&p.operands[labels.len()..]);
-    let Some(mut files) = read_inputs(&p.operands, text || program.is_some())? else {
+    let Some(mut files) = read_inputs(&p.operands, text || program.is_some(), mode != "report")?
+    else {
         return Ok(2);
     };
     // A merge copies MINE's unchanged lines as they are, CRs included; the

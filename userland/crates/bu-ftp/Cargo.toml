@@ -10,5 +10,8 @@ bu-diag = { path = "../bu-diag" }
 bu-sys = { path = "../bu-sys" }
 bu-inet = { path = "../bu-inet" }
 
+[dev-dependencies]
+bu-damage = { path = "../bu-damage" }
+
 [lints]
 workspace = true

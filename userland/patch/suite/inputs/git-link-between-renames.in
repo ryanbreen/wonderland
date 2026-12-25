@@ -1,0 +1,23 @@
+diff --git a/a b/b
+similarity index 100%
+rename from a
+rename to b
+diff --git a/l b/l
+new file mode 120000
+index 0000000..1111111
+--- /dev/null
++++ b/l
+@@ -0,0 +1 @@
++to
+\ No newline at end of file
+diff --git a/m b/m
+new file mode 120000
+index 0000000..1111111
+--- /dev/null
++++ b/m
+@@ -0,0 +1 @@
++a newline ends this
+diff --git a/b b/c
+similarity index 100%
+rename from b
+rename to c

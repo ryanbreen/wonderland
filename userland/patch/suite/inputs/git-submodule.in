@@ -1,0 +1,14 @@
+diff --git a/s b/s
+index 1111111..2222222 160000
+--- a/s
++++ b/s
+@@ -1 +1 @@
+-Subproject commit 1111111111111111111111111111111111111111
++Subproject commit 2222222222222222222222222222222222222222
+diff --git a/t b/t
+new file mode 160000
+index 0000000..1111111
+--- /dev/null
++++ b/t
+@@ -0,0 +1 @@
++Subproject commit 1111111111111111111111111111111111111111

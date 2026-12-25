@@ -1,6 +1,8 @@
 //! TLS server identity, for both versions. Check proof of possession
 //! independently of the caller's policy on path and hostname verification
 //! (RFC 8446 §4.4.3, and RFC 5246 §7.4.3 for the key exchange of TLS 1.2).
+#[cfg(test)]
+mod damaged;
 mod describe;
 mod name;
 mod path;

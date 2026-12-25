@@ -3,6 +3,7 @@
 mod domain;
 mod lookup;
 pub use domain::nis;
+pub use lookup::full_name;
 
 use bu_diag::Diagnostics;
 use bu_opt::{Arg, Spec};

@@ -72,6 +72,18 @@ fn preset(name: &str, unit: Option<&OsStr>) -> Result<&'static str, String> {
 }
 
 fn invalid(input: &[u8]) -> ExitCode {
+    let text = std::str::from_utf8(input).unwrap_or("").trim_start();
+    let seconds = text
+        .strip_prefix('@')
+        .and_then(|s| s.split(['.', ',']).next());
+    if let Some(seconds) = seconds.and_then(|s| s.trim_start().parse::<i64>().ok()) {
+        if Timestamp::new(seconds, 0).is_err() {
+            // The original has already ended the line of the date by then.
+            println!();
+            let seconds = bu_quote::locale(seconds.to_string());
+            return DIAG.error(format!("time {seconds} is out of range"), 1);
+        }
+    }
     DIAG.error(
         format!(
             "invalid date {}",

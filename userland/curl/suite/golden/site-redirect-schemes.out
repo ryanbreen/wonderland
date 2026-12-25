@@ -1,0 +1,6 @@
+1 http://{loopback}:29416/toward/mailto:x
+1 http://{loopback}:29416/toward/a:b/c
+3 http://{loopback}:29416/toward/http:x
+3 http://{loopback}:29416/toward/http:%2F%2F%2F%2Fx
+moved
+0 http://{loopback}:29416/toward/

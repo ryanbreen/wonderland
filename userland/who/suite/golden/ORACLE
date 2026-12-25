@@ -13,3 +13,4 @@ directory-file	sha256:9a09c502dda9b46444863b1efbd7155e2e4c8723212ae2a27a435c0d37
 short-file	sha256:9a09c502dda9b46444863b1efbd7155e2e4c8723212ae2a27a435c0d375c93a3 who	coreutils 9.7-3
 partial-record	sha256:9a09c502dda9b46444863b1efbd7155e2e4c8723212ae2a27a435c0d375c93a3 who	coreutils 9.7-3
 unreadable-file	sha256:9a09c502dda9b46444863b1efbd7155e2e4c8723212ae2a27a435c0d375c93a3 who manual: who -q locked; the fixture's records copied to mode 0000 and run as root with every capability dropped, in bcapture's container settings; bcapture copies the fixture into the container and cannot copy a file its owner cannot read	coreutils 9.7-3
+lookup	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 who	coreutils 9.7-3

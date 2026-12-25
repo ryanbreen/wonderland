@@ -588,3 +588,71 @@ fn a_fault_that_a_reader_meets() {
     let error = mux.turn(LONG).unwrap_err();
     assert_eq!(Fault::of(&error), want);
 }
+
+#[test]
+fn damaged_reply_streams() {
+    let fields = |fields: &[(&str, &str)]| {
+        let own = |text: &str| text.as_bytes().to_vec();
+        let fields: Vec<_> = fields.iter().map(|(n, v)| (own(n), own(v))).collect();
+        let mut out = Vec::new();
+        frame(&mut out, HEADERS, &qpack::encode(&fields));
+        out
+    };
+    let head = fields(&[(":status", "200"), ("content-length", "9"), ("a", "b")]);
+    let good = [
+        [
+            &fields(&[(":status", "103"), ("link", "</a>")])[..],
+            &head,
+            b"\0\x05hello\x21\x03abc\0\x04 you",
+            &fields(&[("x-sum", "1")]),
+        ]
+        .concat(),
+        // This header needs an entry of the table.
+        b"\x01\x04\x02\0\xd9\x80\0\x40\x05hello\x40\0\x01a".to_vec(),
+    ];
+    bu_damage::run("HTTP/3 replies", 8_000, 1 << 18, &good, |bytes| {
+        let mut qpack = qpack::Decoder::new(qpack::CAPACITY);
+        qpack.instructions(b"\x3f\xbd\x01\x41a\x01b").unwrap();
+        let mut stream = Stream::default();
+        let (one, two) = bytes.split_at(bytes.len() / 2);
+        for (part, after) in [(one, Part::Data), (two, Part::End)] {
+            stream.input.room().extend(part);
+            if stream.take(0, &mut qpack, Some(after)).is_err() {
+                return;
+            }
+        }
+        assert!(stream.over() || stream.block.is_some());
+    });
+}
+
+#[test]
+fn damaged_control_streams() {
+    let own = meet(|mut server| server.linger()).unwrap();
+    let mut mux = own.mux;
+    let mut settings = Vec::new();
+    for (id, value) in [(1, 4096), (6, 1 << 20), (7, 100), (0x21, 7)] {
+        put(&mut settings, id);
+        put(&mut settings, value);
+    }
+    let mut whole = Vec::new();
+    frame(&mut whole, SETTINGS, &settings);
+    frame(&mut whole, 0x21, b"unknown");
+    frame(&mut whole, GOAWAY, &[8]);
+    bu_damage::run("HTTP/3 control", 40_000, 1 << 18, &[whole], |bytes| {
+        (mux.settled, mux.leaving) = (false, false);
+        mux.streams = [0, 4, 8, 12].map(|id| (id, Stream::default())).into();
+        let mut peer = Peer {
+            id: 3,
+            kind: Some(CONTROL),
+            input: Buffer::default(),
+            skip: 0,
+        };
+        for part in bytes.chunks(9) {
+            peer.input.room().extend(part);
+            if mux.control(&mut peer).is_err() {
+                return;
+            }
+        }
+    });
+    mux.streams.clear();
+}

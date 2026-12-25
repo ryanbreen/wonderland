@@ -61,7 +61,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let args: Vec<_> = argv.skip(1).collect();
     let parsed = match bu_opt::getopt_native(OPTIONS, &args) {
         Ok(p) => p,
-        Err(e) => return refuse(&e),
+        Err(e) => return refuse("sdiff", &e),
     };
     for o in &parsed.options {
         match o.name {
@@ -73,25 +73,27 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     match run(parsed) {
         Ok(status) => ExitCode::from(status),
         Err(e) => match e.get_ref().and_then(|e| e.downcast_ref::<Usage>()) {
-            Some(Usage(reason)) => refuse(reason),
+            Some(Usage(name, reason)) => refuse(name, reason),
             None => diag.error(e, 2),
         },
     }
 }
 
-fn refuse(reason: &OsStr) -> ExitCode {
-    let hint = b"\nsdiff: Try 'sdiff --help' for more information.\n";
-    let text = [b"sdiff: ", reason.as_encoded_bytes(), hint].concat();
+fn refuse(name: &str, reason: &OsStr) -> ExitCode {
+    let hint = format!("\n{name}: Try '{name} --help' for more information.\n");
+    let lead = format!("{name}: ");
+    let text = [lead.as_bytes(), reason.as_encoded_bytes(), hint.as_bytes()].concat();
     let _ = io::stderr().lock().write_all(&text);
     ExitCode::from(2)
 }
 
-/// A usage error. The operand keeps its exact bytes.
+/// A usage error of sdiff, or of the diff that the reference runs for the columns. The
+/// operand keeps its exact bytes.
 #[derive(Debug)]
-struct Usage(OsString);
+struct Usage(&'static str, OsString);
 impl std::fmt::Display for Usage {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", bu_diag::option_value(&self.0))
+        write!(f, "{}", bu_diag::option_value(&self.1))
     }
 }
 impl std::error::Error for Usage {}
@@ -102,7 +104,7 @@ use std::{
     fs::{self, File},
     io::{BufRead, Read},
     ops::Range,
-    os::unix::fs::MetadataExt,
+    os::unix::{ffi::OsStringExt, fs::MetadataExt},
     path::Path,
     process::Command,
 };
@@ -163,7 +165,7 @@ fn edit(choice: &[u8], sides: [Side; 2]) -> io::Result<Vec<u8>> {
 
 fn choose(
     out: &mut impl Write,
-    dest: &mut File,
+    dest: &mut impl Write,
     hide: &mut bool,
     sides: [Side; 2],
 ) -> io::Result<bool> {
@@ -236,6 +238,11 @@ fn run(p: Parsed) -> io::Result<u8> {
         if let Some(word) = word {
             passed.push((word, o.value));
         }
+        let wrong = |what: &str| {
+            let value = o.value.unwrap_or_default().as_encoded_bytes();
+            let text = [format!("invalid {what} '").as_bytes(), value, b"'"].concat();
+            io::Error::other(Usage("diff", OsString::from_vec(text)))
+        };
         match o.name {
             "width" => {
                 width = o
@@ -243,7 +250,7 @@ fn run(p: Parsed) -> io::Result<u8> {
                     .and_then(OsStr::to_str)
                     .and_then(|s| s.parse().ok())
                     .filter(|&n| n > 0)
-                    .ok_or_else(|| io::Error::other("invalid width"))?
+                    .ok_or_else(|| wrong("width"))?
             }
             "output" => dest = o.value,
             "left-column" => left = true,
@@ -261,7 +268,7 @@ fn run(p: Parsed) -> io::Result<u8> {
                     .and_then(OsStr::to_str)
                     .and_then(|s| s.parse::<usize>().ok())
                     .filter(|n| (1..=1_000_000).contains(n))
-                    .ok_or_else(|| io::Error::other("invalid tab size"))?
+                    .ok_or_else(|| wrong("tabsize"))?
             }
             "ignore-tab-expansion" => ignore_tabs = true,
             "ignore-blank-lines" => opts.ignore_blank = true,
@@ -288,7 +295,7 @@ fn run(p: Parsed) -> io::Result<u8> {
         message.push(" '");
         message.push(operand);
         message.push("'");
-        io::Error::other(Usage(message))
+        io::Error::other(Usage("sdiff", message))
     };
     let [a, b] = p.operands.as_slice() else {
         return Err(match p.operands.as_slice() {
@@ -463,7 +470,8 @@ fn run(p: Parsed) -> io::Result<u8> {
         }
         return Ok(code);
     };
-    let mut dest = create(path)?;
+    // The name of the call by which the original finds a full disk.
+    let mut dest = bu_diag::Labeled::new("fclose", create(path)?);
     let (l, r) = (diff.lines(true), diff.lines(false));
     let mut prior = [0; 2];
     for (x, y) in edits
