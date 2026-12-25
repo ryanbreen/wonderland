@@ -107,18 +107,28 @@ fn search_skips_preserve_later_matches() {
 
 #[test]
 fn budget_covers_search_assertions_and_empty_repeats() {
+    let many = "a".repeat(100) + "!";
     for (pattern, subject) in [
-        ("(a+)+$", "aaaaaaaaaaaaaaaaaaaa!"),
-        ("(?=(a+)+$)", "aaaaaaaaaaaaaaaaaaaa!"),
-        ("z", &"a".repeat(300)),
+        ("(a+)+$", many.as_str()),
+        ("(?=(a+)+$)", many.as_str()),
         ("(?:){500}", ""),
     ] {
         assert_eq!(
             Regex::new(pattern).unwrap().find_with_limit(subject, 100),
-            Err(Error::Limit)
+            Err(Error::Limit),
+            "{pattern}"
         );
     }
     assert_eq!(Regex::new("(?:a?)*b").unwrap().find("ab"), Ok(Some(0..2)));
+    // A record of any length can be searched once from end to end.
+    let long = "ab ".repeat(8_000_000);
+    for pattern in ["z", "az", r"\w+z", r"b\b.c"] {
+        assert_eq!(
+            Regex::new(pattern).unwrap().find(&long),
+            Ok(None),
+            "{pattern}"
+        );
+    }
 }
 
 // The budget holds for calls, which could go on forever at one place or grow without end.

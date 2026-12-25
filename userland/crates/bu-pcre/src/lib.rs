@@ -121,8 +121,10 @@ pub struct Regex {
     charset: Charset,
     branches: Branches,
     groups: usize,
-    // Mandatory literal, case folding, and maximum bytes before it.
-    required: Option<(char, class::Fold, usize)>,
+    // Mandatory literal, with its other cases, and maximum bytes before it.
+    required: Option<(class::Set, usize)>,
+    /// The bytes that a match can start with, if it cannot be empty.
+    starts: Option<Box<[bool; 256]>>,
     /// Whether a search may start at the first character that can match.
     optimize: bool,
     /// Whether there is a call, a condition, or a verb, and whether there is a verb.
@@ -145,8 +147,12 @@ pub struct Options {
     /// Whether the pattern has to match the whole text.
     pub whole: bool,
 }
+/// The steps for a search, beside a few for each byte of the text.
 pub const DEFAULT_LIMIT: usize = 10_000_000;
 pub type Captures = Vec<Option<Range<usize>>>;
+fn limit(text: &[u8]) -> usize {
+    DEFAULT_LIMIT.saturating_add(text.len().saturating_mul(16))
+}
 impl Regex {
     pub fn new(pattern: &str) -> Result<Self> {
         Self::new_bytes(pattern.as_bytes())
@@ -180,7 +186,7 @@ impl Regex {
         self.find_at_bytes(text.as_bytes(), offset)
     }
     pub fn find_at_bytes(&self, text: &[u8], offset: usize) -> Result<Option<Range<usize>>> {
-        self.search_bytes(text, offset, DEFAULT_LIMIT)
+        self.search_bytes(text, offset, limit(text))
     }
     pub fn find_with_limit(&self, text: &str, steps: usize) -> Result<Option<Range<usize>>> {
         self.find_with_limit_bytes(text.as_bytes(), steps)
@@ -217,7 +223,7 @@ impl Regex {
         self.captures_at_bytes(text.as_bytes(), offset)
     }
     pub fn captures_at_bytes(&self, text: &[u8], offset: usize) -> Result<Option<Captures>> {
-        self.execute(text, offset, DEFAULT_LIMIT)
+        self.execute(text, offset, limit(text))
     }
     fn execute(&self, text: &[u8], offset: usize, steps: usize) -> Result<Option<Captures>> {
         if !self.charset.is_boundary(text, offset) {
@@ -236,7 +242,7 @@ impl Regex {
             return Err(Error::InvalidOffset);
         }
         Ok(
-            run::search(self, text.as_bytes(), offset, DEFAULT_LIMIT, edges)?
+            run::search(self, text.as_bytes(), offset, limit(text.as_bytes()), edges)?
                 .and_then(|mut v| v[0].take()),
         )
     }

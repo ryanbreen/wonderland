@@ -127,11 +127,17 @@ pub fn compile(pattern: &[u8], options: Options) -> Result<Regex> {
         }
         Some((c, fold, bound))
     });
+    let mut starts = Box::new([false; 256]);
+    let empty = first_bytes(&branches, &mut starts).unwrap_or(true);
+    let starts = (!empty && !p.verbs).then_some(starts);
     Ok(Regex {
         charset: p.charset,
         branches,
         groups,
-        required: required.filter(|_| !p.verbs),
+        required: required
+            .filter(|_| !p.verbs)
+            .map(|(c, fold, bound)| (Set::new(vec![Part::Literal(c)], false, fold), bound)),
+        starts,
         optimize,
         special,
         verbs: p.verbs,
@@ -152,6 +158,43 @@ fn settle_ends(branches: &mut Branches) {
             _ => {}
         }
     }
+}
+
+/// Mark the bytes that a match can start with, and tell whether it can be empty. None if
+/// that is not known.
+fn first_bytes(branches: &Branches, bytes: &mut [bool; 256]) -> Option<bool> {
+    let mut empty = false;
+    for seq in branches {
+        let mut open = true;
+        for piece in seq {
+            let nothing = match &piece.atom {
+                Atom::Char(set) => {
+                    for b in 0..=u8::MAX {
+                        bytes[usize::from(b)] |= !b.is_ascii() || set.has_ascii(b);
+                    }
+                    false
+                }
+                Atom::Invalid(b) => {
+                    bytes[usize::from(*b)] = true;
+                    false
+                }
+                Atom::Newline(_) => {
+                    bytes[0x0a..=0x0d].fill(true);
+                    bytes[128..].fill(true);
+                    false
+                }
+                Atom::Anchor(..) | Atom::Edge(..) | Atom::Reset | Atom::Look(_) => true,
+                Atom::Group(inner, _) | Atom::Atomic(inner) => first_bytes(inner, bytes)?,
+                _ => return None,
+            };
+            if !nothing && piece.min > 0 {
+                open = false;
+                break;
+            }
+        }
+        empty |= open;
+    }
+    Some(empty)
 }
 
 fn required_literal(seq: &[Piece]) -> Option<(char, Fold, usize)> {
@@ -1037,11 +1080,7 @@ impl<'a> Parser<'a> {
             'A' | 'G' | 'Z' | 'z' => Ok(Atom::Anchor(c, false)),
             'b' | 'B' => {
                 let word = self.kind('w');
-                let set = Set {
-                    parts: vec![word],
-                    fold: Fold::None,
-                    inverted: false,
-                };
+                let set = Set::new(vec![word], false, Fold::None);
                 Ok(Atom::Edge(c == 'b', set))
             }
             'K' if self.assertions == 0 => Ok(Atom::Reset),
@@ -1118,11 +1157,7 @@ impl<'a> Parser<'a> {
         len > 1 && number.unwrap_or(usize::MAX) >= self.next
     }
     fn single(&self, part: Part) -> Atom {
-        Atom::Char(Set {
-            parts: vec![part],
-            fold: self.fold(),
-            inverted: false,
-        })
+        Atom::Char(Set::new(vec![part], false, self.fold()))
     }
     fn escaped_part(&mut self, c: char) -> Result<Part> {
         let literal = match c {
@@ -1375,10 +1410,6 @@ impl<'a> Parser<'a> {
                 parts.push(first)
             }
         }
-        Ok(Atom::Char(Set {
-            parts,
-            inverted,
-            fold: self.fold(),
-        }))
+        Ok(Atom::Char(Set::new(parts, inverted, self.fold())))
     }
 }

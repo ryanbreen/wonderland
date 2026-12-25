@@ -1,7 +1,7 @@
 use super::Captures;
 use super::{class, Atom, Branches, Condition, Empty, Error, Look, Piece, Regex, Result, Verb};
 use bu_bytes::{Charset, Unit};
-use std::{collections::HashSet, ops::Range};
+use std::ops::Range;
 
 // The pending work is a linked stack in an arena. A choice keeps a pointer
 // to its continuation, not a copy of the entire stack or capture array.
@@ -10,6 +10,10 @@ enum Task<'a> {
     Seq(&'a [Piece]),
     Repeat(&'a Piece, usize, usize),
     Take(&'a Piece, usize),
+    /// Give back a character that a greedy repeat took, down to this place.
+    Give(&'a Piece, usize),
+    /// Take one more character for a lazy repeat, which has this many.
+    Grow(&'a Piece, usize),
     Close(usize, usize),
     /// A branch, and after a failure the ones after it.
     Branch(&'a Branches, usize),
@@ -48,12 +52,23 @@ enum Stop {
 }
 /// How many choices were there where a verb has to stop: at the start of the innermost
 /// call or assertion, and at the next branch of the innermost alternatives.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 struct Levels {
-    all: Option<usize>,
-    then: Option<usize>,
+    all: u32,
+    then: u32,
     /// The call that goes on, counted from 1.
-    call: usize,
+    call: u32,
+}
+/// Above it is no level, so that a verb does not stop.
+const MAX_LEVEL: u32 = u32::MAX - 1;
+impl Default for Levels {
+    fn default() -> Self {
+        Self {
+            all: u32::MAX,
+            then: u32::MAX,
+            call: 0,
+        }
+    }
 }
 struct Call {
     id: usize,
@@ -81,6 +96,8 @@ struct Stack<'a> {
     calls: Vec<Call>,
 }
 const MAX_SAVED: usize = 500_000;
+// The most bits to keep about loops: 32 MiB.
+const MAX_SEEN: usize = 1 << 28;
 impl<'a> Stack<'a> {
     fn push(&mut self, task: Task<'a>) {
         self.frames.push((task, self.top));
@@ -93,6 +110,10 @@ impl<'a> Stack<'a> {
         let kept = self.choices.last().map_or(0, |c| c.len);
         self.frames.truncate(self.top.max(kept));
         Some(task)
+    }
+    /// How many choices there are, which is less than all that can be saved.
+    fn level(&self) -> u32 {
+        self.choices.len() as u32
     }
     fn save(&mut self, next: Task<'a>, pos: usize, mark: usize) {
         self.choices.push(Choice {
@@ -116,7 +137,8 @@ struct State<'t> {
     edges: (bool, bool),
     origin: usize,
     steps: usize,
-    seen: HashSet<(usize, usize)>,
+    /// A bit for each loop and place where its exit was tried.
+    seen: Vec<u64>,
     // Slot zero records the current reported start (\K).
     slots: Vec<Option<Range<usize>>>,
     undo: Vec<Undo>,
@@ -170,26 +192,26 @@ pub fn search<'t>(
         edges,
         origin: offset,
         steps,
-        seen: HashSet::new(),
+        seen: Vec::new(),
         slots: vec![None; re.groups + 1],
         undo: Vec::new(),
     };
     let mut stack = Stack::default();
     let mut earliest = offset;
-    if let Some((literal, fold, bound)) = re.required {
-        let mut chars = charset.unit_indices(&text[offset..]);
+    if let Some((literal, bound)) = &re.required {
+        let mut at = offset;
         loop {
-            let Some((i, c)) = chars.next() else {
+            let Some(c) = state.after(at) else {
                 return Ok(None);
             };
-            state.tick()?;
-            if super::character(c, charset).is_some_and(|c| class::equal(literal, c, fold)) {
-                earliest += i.saturating_sub(bound);
-                while !charset.is_boundary(text, earliest) {
-                    earliest += 1;
-                }
+            if super::character(c, charset).is_some_and(|c| literal.matches(c)) {
                 break;
             }
+            at += c.width();
+        }
+        earliest = at.saturating_sub(*bound).max(offset);
+        while !charset.is_boundary(text, earliest) {
+            earliest += 1;
         }
     }
     let leading = match re.branches.as_slice() {
@@ -211,7 +233,7 @@ pub fn search<'t>(
         if *min > 0 && (2..usize::MAX).contains(max) && plain {
             return state.counted_prefix(set, *min, *max, *lazy, &re.branches[0][1..]);
         }
-        if *min > 0 {
+        if *min > 0 && re.verbs {
             first = Some(set);
         } else if *max == usize::MAX && !set.inverted && plain {
             if let [class::Part::Kind(k @ ('.' | 'n'))] = set.parts.as_slice() {
@@ -219,44 +241,54 @@ pub fn search<'t>(
             }
         }
     }
-    let mut resume = 0;
-    for start in charset
-        .unit_indices(&text[earliest..])
-        .map(|(i, _)| earliest + i)
-        .chain([text.len()])
-    {
-        if start < resume {
-            continue;
-        }
-        // A leading .* tried every exit up to the next malformed
-        // byte (or LF without dotall). Resume on the far side.
-        if let Some(kind) = dot_star {
-            if start != offset {
-                state.tick()?;
-                let prev = charset.units(&text[..start]).next_back();
-                let prev = prev.and_then(|c| super::character(c, charset));
-                if prev.is_some_and(|c| kind == '.' || c != '\n') {
-                    continue;
-                }
+    let mut start = earliest;
+    loop {
+        if let Some(starts) = &re.starts {
+            while start < text.len() && !starts[usize::from(text[start])] {
+                start += 1;
             }
-        }
-        if let Some(set) = first {
-            let Some(c) = charset.units(&text[start..]).next() else {
+            // The bytes of a character other than its first one are no start.
+            if start == text.len() {
                 break;
-            };
-            if !state.matches(set, c)? {
+            } else if !charset.is_boundary(text, start) {
+                start += 1;
                 continue;
             }
         }
+        let next = start + state.after(start).map_or(1, Unit::width);
+        // A leading .* tried every exit up to the next malformed
+        // byte (or LF without dotall). Resume on the far side.
+        let skipped = dot_star.is_some_and(|kind| {
+            let prev = state.before(start);
+            let prev = prev.and_then(|c| super::character(c, charset));
+            start != offset && prev.is_some_and(|c| kind == '.' || c != '\n')
+        }) || first.is_some_and(|set| {
+            let c = state.after(start);
+            !c.and_then(|c| super::character(c, charset))
+                .is_some_and(|c| set.matches(c))
+        });
+        if skipped {
+            state.tick()?;
+            if next > text.len() {
+                break;
+            }
+            start = next;
+            continue;
+        }
+        let mut resume = next;
         if re.not_empty == Empty::Anywhere || re.not_empty == Empty::AtStart && start == offset {
             stack.push(Task::Not(start));
         }
         match state.run(Task::Branch(&re.branches, 0), start, &mut stack)? {
             Ok(end) => return Ok(Some(state.finish(start, end))),
             Err(Stop::Commit) => break,
-            Err(Stop::Skip(pos)) => resume = pos,
+            Err(Stop::Skip(pos)) => resume = resume.max(pos),
             Err(_) => {}
         }
+        if resume > text.len() {
+            break;
+        }
+        start = resume;
     }
     Ok(None)
 }
@@ -292,6 +324,20 @@ fn character(branches: &[Vec<Piece>]) -> Option<&Piece> {
         found = Some(first);
     }
     found
+}
+impl Atom {
+    /// Whether it matches at once, with no task of its own.
+    fn is_plain(&self) -> bool {
+        !matches!(
+            self,
+            Self::Group(..)
+                | Self::Atomic(_)
+                | Self::Look(_)
+                | Self::Cond(..)
+                | Self::Call(_)
+                | Self::Verb(_)
+        )
+    }
 }
 impl<'a> State<'a> {
     fn finish(&mut self, start: usize, end: usize) -> Captures {
@@ -415,13 +461,32 @@ impl<'a> State<'a> {
             }
             let mut stop = None;
             match task {
-                Seq(seq) => {
-                    if let Some((piece, tail)) = seq.split_first() {
+                Seq(mut seq) => {
+                    while let Some((piece, tail)) = seq.split_first() {
+                        let once = (piece.min, piece.max) == (1, 1);
+                        if once && piece.atom.is_plain() {
+                            self.tick()?;
+                            let Some(end) = self.consume(&piece.atom, pos)? else {
+                                stop = Some(Stop::No);
+                                break;
+                            };
+                            pos = end;
+                            seq = tail;
+                            continue;
+                        }
                         if !tail.is_empty() {
                             stack.push(Seq(tail))
                         }
-                        stack.push(Repeat(piece, 0, pos));
+                        if once {
+                            stop = self.take(&piece.atom, &mut pos, stack)?;
+                        } else {
+                            stack.push(Repeat(piece, 0, pos));
+                        }
+                        break;
                     }
+                }
+                Repeat(p, 0, _) if (p.min, p.max) != (1, 1) && matches!(p.atom, Atom::Char(_)) => {
+                    stop = self.span(p, &mut pos, stack)?;
                 }
                 // Once an unbounded loop can exit, its count no longer
                 // matters. DFS can revisit this key only after failure:
@@ -433,6 +498,28 @@ impl<'a> State<'a> {
                 {
                     stop = Some(Stop::No)
                 }
+                Give(p, least) => {
+                    // Go on to a place where the character after the repeat is.
+                    let after = match stack.top.checked_sub(1).map(|i| stack.frames[i].0) {
+                        Some(Seq([piece, ..])) if piece.min > 0 => match &piece.atom {
+                            Atom::Char(set) => Some(set),
+                            _ => None,
+                        },
+                        _ => None,
+                    };
+                    loop {
+                        pos -= self.before(pos).map_or(0, Unit::width);
+                        let next = self.text.get(pos).filter(|b| b.is_ascii());
+                        let fails = after.zip(next).is_some_and(|(set, b)| !set.has_ascii(*b));
+                        if !fails || pos <= least {
+                            break;
+                        }
+                    }
+                    if pos > least {
+                        stack.save(Give(p, least), pos, self.undo.len());
+                    }
+                }
+                Grow(p, n) => stop = self.grow(p, n, &mut pos, stack)?,
                 Repeat(p, n, prev) => {
                     if n < p.min {
                         stack.push(Take(p, n))
@@ -454,7 +541,7 @@ impl<'a> State<'a> {
                         stack.save(Branch(branches, i + 1), pos, self.undo.len());
                     }
                     if self.verbs && branches.len() > 1 {
-                        let then = Some(stack.choices.len());
+                        let then = stack.level();
                         self.go(Levels {
                             then,
                             ..self.levels
@@ -491,7 +578,7 @@ impl<'a> State<'a> {
                     stop = Some(Stop::No);
                 }
                 Return => {
-                    let call = &mut stack.calls[self.levels.call - 1];
+                    let call = &mut stack.calls[self.levels.call as usize - 1];
                     for id in 1..self.slots.len() {
                         if self.slots[id] != call.slots[id] {
                             self.set(id, call.slots[id].clone());
@@ -520,15 +607,17 @@ impl<'a> State<'a> {
                     (
                         Stop::Then,
                         Levels {
-                            then: Some(level), ..
+                            then: level @ 0..=MAX_LEVEL,
+                            ..
                         },
                     )
                     | (
                         _,
                         Levels {
-                            all: Some(level), ..
+                            all: level @ 0..=MAX_LEVEL,
+                            ..
                         },
-                    ) => stack.choices.truncate(level),
+                    ) => stack.choices.truncate(level as usize),
                     _ => {
                         stack.choices.clear();
                         stack.frames.clear();
@@ -559,6 +648,75 @@ impl<'a> State<'a> {
         Ok(Ok(pos))
     }
 
+    /// Match a character as often as its piece says.
+    fn span(
+        &mut self,
+        p: &'a Piece,
+        pos: &mut usize,
+        stack: &mut Stack<'a>,
+    ) -> Result<Option<Stop>> {
+        for _ in 0..p.min {
+            self.tick()?;
+            match self.consume(&p.atom, *pos)? {
+                Some(end) => *pos = end,
+                None => return Ok(Some(Stop::No)),
+            }
+        }
+        if p.lazy {
+            return self.settle(p, p.min, pos, stack);
+        }
+        // No exit is tried twice at a place that an earlier start came to.
+        let least = *pos;
+        let mut last = None;
+        let mut n = p.min;
+        while !p.memo.is_some_and(|id| self.revisited(id, *pos)) {
+            last = Some(*pos);
+            self.tick()?;
+            match self.consume(&p.atom, *pos)? {
+                Some(end) if n < p.max => *pos = end,
+                _ => break,
+            }
+            n += 1;
+        }
+        let Some(last) = last else {
+            return Ok(Some(Stop::No));
+        };
+        *pos = last;
+        if last > least {
+            stack.save(Task::Give(p, least), last, self.undo.len());
+        }
+        Ok(None)
+    }
+    fn grow(
+        &mut self,
+        p: &'a Piece,
+        n: usize,
+        pos: &mut usize,
+        stack: &mut Stack<'a>,
+    ) -> Result<Option<Stop>> {
+        match self.consume(&p.atom, *pos)? {
+            Some(end) => *pos = end,
+            None => return Ok(Some(Stop::No)),
+        }
+        self.settle(p, n + 1, pos, stack)
+    }
+    /// Leave a lazy repeat, and take one more character after a failure.
+    fn settle(
+        &mut self,
+        p: &'a Piece,
+        n: usize,
+        pos: &mut usize,
+        stack: &mut Stack<'a>,
+    ) -> Result<Option<Stop>> {
+        if p.memo.is_some_and(|id| self.revisited(id, *pos)) {
+            return Ok(Some(Stop::No));
+        }
+        if n < p.max {
+            stack.save(Task::Grow(p, n), *pos, self.undo.len());
+        }
+        Ok(None)
+    }
+
     /// Match an atom once, or put on the stack what does.
     fn take(
         &mut self,
@@ -582,7 +740,8 @@ impl<'a> State<'a> {
                 let holds = match condition {
                     Condition::Group(ids) => ids.iter().any(|&id| self.slots[id].is_some()),
                     Condition::Called(ids) => {
-                        let call = self.levels.call.checked_sub(1).map(|i| stack.calls[i].id);
+                        let call = self.levels.call.checked_sub(1);
+                        let call = call.map(|i| stack.calls[i as usize].id);
                         call.is_some_and(|id| ids.as_ref().is_none_or(|ids| ids.contains(&id)))
                     }
                     Condition::Always(holds) => *holds,
@@ -610,7 +769,7 @@ impl<'a> State<'a> {
             Atom::Call(id) => {
                 let mut parent = self.levels;
                 while parent.call != 0 {
-                    let call = &stack.calls[parent.call - 1];
+                    let call = &stack.calls[parent.call as usize - 1];
                     if call.slots[0] != Some(*pos..*pos) {
                         break;
                     } else if call.id == *id {
@@ -630,11 +789,11 @@ impl<'a> State<'a> {
                     parent: self.levels,
                     slots,
                 });
-                let level = Some(stack.choices.len());
+                let level = stack.level();
                 self.go(Levels {
                     all: level,
                     then: level,
-                    call: stack.calls.len(),
+                    call: stack.calls.len() as u32,
                 });
                 stack.push(Task::Return);
                 let branches = self.groups[*id].expect("a group that is there");
@@ -678,7 +837,10 @@ impl<'a> State<'a> {
         if self.verbs {
             stack.push(Task::Restore(self.levels));
         }
-        stack.push(Task::Branch(branches, 0));
+        stack.push(match branches.as_slice() {
+            [seq] => Task::Seq(seq),
+            _ => Task::Branch(branches, 0),
+        });
     }
 
     /// Match an assertion. A negative one goes on at a choice that its text removes.
@@ -705,7 +867,7 @@ impl<'a> State<'a> {
             Task::Denied(choices)
         });
         if self.verbs {
-            let level = Some(stack.choices.len());
+            let level = stack.level();
             self.go(Levels {
                 all: if closed { level } else { self.levels.all },
                 then: level,
@@ -734,17 +896,41 @@ impl<'a> State<'a> {
     }
 
     fn revisited(&mut self, id: usize, pos: usize) -> bool {
-        if self.seen.len() < MAX_SAVED {
-            !self.seen.insert((id, pos))
-        } else {
-            self.seen.contains(&(id, pos))
+        let bit = id * (self.text.len() + 1) + pos;
+        if bit / 64 >= self.seen.len() {
+            if bit > MAX_SEEN {
+                return false;
+            }
+            self.seen.resize(bit / 64 + 1, 0);
         }
+        let word = &mut self.seen[bit / 64];
+        let seen = *word >> (bit % 64) & 1 != 0;
+        *word |= 1 << (bit % 64);
+        seen
     }
 
+    fn after(&self, pos: usize) -> Option<Unit> {
+        match self.text.get(pos) {
+            Some(b) if b.is_ascii() => Some(Unit::Scalar(char::from(*b))),
+            Some(_) => self.charset.units(&self.text[pos..]).next(),
+            None => None,
+        }
+    }
+    fn before(&self, pos: usize) -> Option<Unit> {
+        match self.text[..pos].last() {
+            Some(b) if b.is_ascii() => Some(Unit::Scalar(char::from(*b))),
+            _ => self.charset.units(&self.text[..pos]).next_back(),
+        }
+    }
     fn consume(&mut self, atom: &Atom, pos: usize) -> Result<Option<usize>> {
+        if let (Atom::Char(set), Some(b)) = (atom, self.text.get(pos)) {
+            if b.is_ascii() {
+                return Ok(set.has_ascii(*b).then_some(pos + 1));
+            }
+        }
         let rest = &self.text[pos..];
-        let next = self.charset.units(rest).next();
-        let prev = || self.charset.units(&self.text[..pos]).next_back();
+        let next = self.after(pos);
+        let prev = || self.before(pos);
         let mut end = pos;
         let ok = match atom {
             Atom::Char(set) => {

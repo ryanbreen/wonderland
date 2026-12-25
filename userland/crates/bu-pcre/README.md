@@ -30,12 +30,15 @@ When all alternatives select the same mandatory literal with the same
 case folding, the search rejects records missing it. For ordinary
 backtracking, it skips starts too far from the first occurrence to
 reach it, using the longest possible prefix across alternatives.
-An unknown or unbounded prefix disables this skip. A single alternative
-can also skip starts outside the leading character set.
+An unknown or unbounded prefix disables this skip. A pattern that cannot
+match empty text has a table of the bytes that a match can start with, and
+the search skips the others.
+A repeated character is taken in one step, and given back one by one, down
+to a place where the literal or class after it fits.
 A leading `.*` needs one attempt per line, or one per search in dotall
-mode. Without backreferences, the matcher remembers up to 500,000
-outer unbounded repeat states by loop and byte offset once the minimum
-is met. This includes loops inside ordinary groups that run exactly
+mode. Without backreferences, calls, conditions, and verbs, the matcher keeps a
+bit for each outer unbounded repeat and byte offset once the minimum
+is met, in up to 32 MiB. This includes loops inside ordinary groups that run exactly
 once.
 
 For a single alternative starting with a bounded character repeat

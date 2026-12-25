@@ -189,6 +189,8 @@ pub struct Set {
     pub parts: Vec<Part>,
     pub inverted: bool,
     pub fold: Fold,
+    /// A bit for each character of ASCII that is in it.
+    ascii: u128,
 }
 pub enum Part {
     Literal(char),
@@ -198,7 +200,27 @@ pub enum Part {
     Property(Property, bool),
 }
 impl Set {
+    pub fn new(parts: Vec<Part>, inverted: bool, fold: Fold) -> Self {
+        let mut set = Self {
+            parts,
+            inverted,
+            fold,
+            ascii: 0,
+        };
+        let bits = (0..128).filter(|&b| set.decide(char::from(b)));
+        set.ascii = bits.fold(0, |bits, b| bits | 1 << b);
+        set
+    }
+    pub fn has_ascii(&self, byte: u8) -> bool {
+        self.ascii >> byte & 1 != 0
+    }
     pub fn matches(&self, c: char) -> bool {
+        match u8::try_from(c) {
+            Ok(b) if b.is_ascii() => self.has_ascii(b),
+            _ => self.decide(c),
+        }
+    }
+    fn decide(&self, c: char) -> bool {
         self.inverted
             != self.parts.iter().any(|part| match *part {
                 Part::Literal(a) => equal(a, c, self.fold),
