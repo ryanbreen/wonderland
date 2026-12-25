@@ -6,7 +6,7 @@ use crate::{
     input::Input,
     options,
     parser::{is_name, Parser},
-    shell::{Flow, Shell, Unwind, Value, Variable},
+    shell::{Flow, Opt, Shell, Unwind, Value, Variable},
     toggles::Toggle,
     variables::{outside, split_reference, Item, Key, Letters, Own, Place, CIRCULAR},
 };
@@ -242,9 +242,36 @@ fn attribute(shell: &mut Shell, wanted: &Wanted, names: &[Bytes]) -> Flow<i32> {
     }
     let mut valid = true;
     for word in names {
+        // `simple` has traced a list, and refused an element of an array.
+        if shell.bash && !word.contains(&0) && !announce(shell, wanted, word)? {
+            valid = false;
+            continue;
+        }
         valid &= apply(shell, wanted, word)?;
     }
     settle(shell, valid)
+}
+
+/// Trace the assignment of an operand, or refuse an element of an array.
+fn announce(shell: &mut Shell, wanted: &Wanted, word: &[u8]) -> Flow<bool> {
+    let Some(own) = operand(shell, word) else {
+        return Ok(true);
+    };
+    if own.subscript.is_some() {
+        let end = word.windows(2).position(|w| w == b"]=" || w == b"]+");
+        let target = &word[..end.map_or(word.len(), |end| end + 1)];
+        let start = [wanted.command.as_bytes(), b": `", target].concat();
+        shell.error(&[&start[..], b"': not a valid identifier"].concat());
+        return Ok(false);
+    }
+    if let (Given::Text(value), true) = (&own.value, shell.option(Opt::XTrace)) {
+        if !wanted.has(b'a') && !wanted.has(b'A') {
+            let sign: &[u8] = if own.append { b"+=" } else { b"=" };
+            let text = [&own.name[..], sign, &shell.assigned(value)].concat();
+            shell.trace(&text)?;
+        }
+    }
+    Ok(true)
 }
 
 /// The end of a special built-in that tried each operand. Only in psh does
@@ -419,10 +446,28 @@ fn apply(shell: &mut Shell, wanted: &Wanted, word: &[u8]) -> Flow<bool> {
         return Ok(false);
     };
     let reference = wanted.has(b'n') || wanted.drops(b'n');
+    // Where the function has a reference of that name, its target becomes local,
+    // and the variable of the caller stays as it is.
+    let leads = wanted.local
+        && !reference
+        && shell.has_own(&operand.name)
+        && shell.is_reference(&operand.name);
+    if leads {
+        operand.name = match shell.follow(&operand.name) {
+            // One to itself takes the value.
+            (target, None) if target.contains(&0) => operand.name,
+            (target, None) => target,
+            // For an element it is a variable of that whole name.
+            (target, Some(subscript)) => [&target[..], b"[", &subscript, b"]"].concat(),
+        };
+    }
+    if operand.name.is_empty() {
+        return Ok(false);
+    }
     if wanted.local && !shell.make_local(&wanted.command, &operand.name, wanted.has(b'I')) {
         return Ok(false);
     }
-    if !reference {
+    if !reference && !leads {
         let (name, subscript) = shell.follow(&operand.name);
         operand.name = name;
         operand.subscript = operand.subscript.or(subscript);
@@ -438,6 +483,11 @@ fn apply(shell: &mut Shell, wanted: &Wanted, word: &[u8]) -> Flow<bool> {
     let own = old.is_some_and(|v| v.own.is_some());
     let changes = !matches!(operand.value, Given::Nothing) || wanted.drops(b'r');
     if old.is_some_and(|v| v.readonly) && changes {
+        if matches!(operand.value, Given::List(_)) {
+            // It is the assignment that fails here, and not the built-in.
+            shell.error_about(name, "readonly variable");
+            return Err(shell.abort());
+        }
         if !shell.bash || !matches!(&wanted.command[..], "export" | "readonly") {
             wanted.says(shell, name, "readonly variable");
             return Ok(false);
@@ -480,17 +530,20 @@ fn apply(shell: &mut Shell, wanted: &Wanted, word: &[u8]) -> Flow<bool> {
             operand.value = compound(shell, &name, operand.value, map)?;
         }
     }
+    let inherits = shell.toggles.is(Toggle::LocalInherit);
     let variable = shell.variable(&name);
-    let array = wanted.has(b'a') || wanted.has(b'A');
-    if array && wanted.local && variable.given && !variable.is_array() {
-        // The value of an assignment before the call does not become an element.
-        variable.value = Value::List(Default::default());
-        if wanted.has(b'A') {
-            variable.value = Value::Map(Default::default());
-        }
+    let list = operand.subscript.is_some() || matches!(operand.value, Given::List(_));
+    let array = list || wanted.has(b'a') || wanted.has(b'A');
+    let text = matches!(variable.value, Value::Text(_)) && !variable.readonly;
+    if array && wanted.local && text && !inherits && !own {
+        // In a function, the text of a variable does not become an element.
+        variable.value = if wanted.has(b'A') {
+            Value::Map(Default::default())
+        } else {
+            Value::List(Default::default())
+        };
     }
     if !own {
-        let list = operand.subscript.is_some() || matches!(operand.value, Given::List(_));
         if wanted.has(b'A') {
             variable.make_array(true);
         } else if wanted.has(b'a') || list {

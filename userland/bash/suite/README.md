@@ -48,7 +48,6 @@ cases leave out or avoid. bash(1) here lists the parts of the original that are 
 - An option that is wrong when bash starts gives one line, and a hint to `--help`. The
   reference lists its options. A usage line names only the options that are there.
 - `hash -d` of a name that is not remembered always gives 1.
-- `wait %N` for a job whose end was already shown gives 127.
 - A port over 65535 in `/dev/tcp/HOST/PORT` is an error. The reference connects to another
   port.
 - `"${x:+$"text"}"` in a here-document has the text, which the reference drops.
@@ -104,15 +103,30 @@ cases leave out or avoid. bash(1) here lists the parts of the original that are 
 - In `{a..C}`, the backslash between the letters of the two cases stands for itself, and in
   `{$,x}i` the `$` does. The reference drops the one, and expands `$i` for the other.
 - A command that `hash` remembers and that is gone is looked for again.
+- `printf` writes the whole date of a `%(...)T` with many parts. The reference writes nothing
+  for one of more than about 128 bytes.
 - Without `PATH` in the environment, the path has no `.` at its end, so that a program in
   the current folder does not run by accident.
 - A locale that does not exist gives no warning.
-- `jobs` forgets a job when it has shown its end, so that `wait %1` then finds none.
+- `{ jobs; } | cat` and `jobs &` list the jobs of the shell, as `jobs | cat` does. The
+  reference lists none for these two.
+- In a script, the job that is left after a plain `wait` has the `+` of the current job.
+- In `[[ x =~ <(a|b) ]]`, the `<` is text of the pattern. The reference reads a process
+  substitution there.
+- `caller x` outside a function is a usage error with 2. The reference gives 1 without a word.
+- `cd -P ''` with `CDPATH` shows the folder without a slash at its end.
+- A closed descriptor from `exec {fd}>&-` is closed also in `{ ...; } 2>/dev/null`. In the
+  reference, the number can be that of its own copy of the standard error there.
 - `wait` with the ID of a process that `disown` took off the list, and that a signal ended,
   gives the status of that signal.
 - A program that a function runs never gets a variable whose local one is an array. In the
   reference this depends on what ran before: it can get the value from outside, and after
   `x=out f` with `local -a x` it gets the text `x=out`.
+- In a function, `local -a x` of a read-only variable with a text keeps the text as the first
+  element. The reference empties it without a word.
+- `! prog &` ends with the opposite of the status of `prog`, as POSIX says. The reference drops
+  the `!`.
+- The action for EXIT that a loop in the background sets runs at its end.
 - `declare -g x=2` in `x=1 f` is for the global `x` also when that is an array. The reference
   then changes the one of the call.
 - In POSIX mode, `x=1 eval '...'` inside a function that was itself called with `x=2` before
@@ -128,6 +142,8 @@ cases leave out or avoid. bash(1) here lists the parts of the original that are 
 
 At a terminal:
 
+- Ctrl-C while the condition of an `if` runs ends the whole command. The reference then runs
+  what comes after `else`.
 - No part of a paste is a key. The reference runs the lines after a Ctrl-C in a paste, and
   takes a paste in vi command mode, or while it waits for a character, as keys. Here the
   text goes into the line, and the rest of a paste after Ctrl-C, Ctrl-\, or Ctrl-Z is

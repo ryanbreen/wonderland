@@ -526,6 +526,23 @@ fn connections_that_last() {
     let mut input = &text[..];
     let reply = Response::read_switch(&mut input, false, &mut Vec::new()).unwrap();
     assert_eq!((reply.status, input), (101, &b"next"[..]));
+    // A length means nothing there, as what follows is no HTTP.
+    let mut input = &b"HTTP/1.1 101 Switching Protocols\r\nContent-Length: 2\r\n\r\nnext"[..];
+    let reply = Response::read_switch(&mut input, false, &mut Vec::new()).unwrap();
+    let mut out = Vec::new();
+    reply.copy_body(&mut input, &mut out).unwrap();
+    assert_eq!(out, b"next");
+    // The rest of a folded value is no field of its own.
+    for (count, fits) in [(5000, true), (5001, false)] {
+        let text = [
+            "HTTP/1.1 200 OK\r\n",
+            &"a: b\r\n".repeat(count),
+            " c\r\n\r\n",
+        ]
+        .concat();
+        let reply = Response::read_switch(&mut text.as_bytes(), false, &mut Vec::new());
+        assert_eq!(reply.is_ok(), fits, "{count}");
+    }
 }
 
 #[test]

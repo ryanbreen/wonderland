@@ -521,8 +521,9 @@ impl Session<'_> {
         }
         let size = Cell::new(0);
         let counted = Counted::new(&mut *this.sink, this.opts, &size);
-        let mut out =
-            Paced::new(counted, this.opts.size("limit-rate"), this.deadline).since(this.info.start);
+        let mut out = Paced::new(counted, this.opts.size("limit-rate"), this.deadline)
+            .since(this.info.start)
+            .whole();
         let mut unwritten = None;
         let mut write = |text: &mut Vec<u8>| {
             meter::got(text.len());

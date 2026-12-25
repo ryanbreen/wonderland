@@ -41,3 +41,15 @@ b' 'x\y' '^a' % @ + , . / : = - _ '|' '&' ';' '(' '>' ']' '}' '?' '"' '`' '$x'
 ++ echo 1
 + x=1
 + a=('a	b' "c" "$'d'" [4]='it'\''s')
++ export 'q=x y' r= t
++ q='x y'
++ r=
++ readonly s=1 s+=2
++ s=1
++ s+=2
+{prog}: line 5: s: readonly variable
++ declare -x u=1
++ a=(1)
++ export 'a[0]=2' v=3
+{prog}: line 5: export: `a[0]': not a valid identifier
++ v=3

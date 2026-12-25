@@ -10,3 +10,15 @@ D  x=$(echo d)
 D  echo $x
 D echo d d
 D  trap - DEBUG
+D echo 'x=1; trap; f < /dev/null' > file
+D . ./file
+D trap
+trap -- 'echo "D $BASH_COMMAND"' DEBUG
+D echo "trap 'echo new' DEBUG; x=2" > file
+D . ./file
+new
+new
+new
+new
+new
+new
