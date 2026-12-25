@@ -298,11 +298,13 @@ impl Editor {
     }
     /// End the editor, unless there is text to save. ed says so once.
     fn leave_text(&mut self, force: bool, out: &mut dyn Write) -> Result<()> {
-        let modified = !force && self.buffer.modified();
+        let shown = self.elsewhere.contains(&self.number);
+        let modified = !force && self.buffer.modified() && !shown;
         if modified && !self.flag("hidden") && (!self.warned || self.options.ex) {
             return Err(MODIFIED);
         }
-        if self.window_command(WindowCommand::Quit, out)? {
+        let close = WindowCommand::Close { force, hide: false };
+        if self.window_command(close, out)? {
             return Ok(());
         }
         if !force {

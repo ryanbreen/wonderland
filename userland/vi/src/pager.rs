@@ -1,6 +1,6 @@
 //! Output that has more than one line covers the text until a key is typed. Vim's reference
 //! manual, message.txt: more-prompt and hit-enter.
-use crate::display::PLAIN;
+use crate::display::{clip, one_row, PLAIN};
 use crate::edit::{Cut, Visual};
 use bu_bytes::ByteSlice;
 use bu_screen::Key;
@@ -39,16 +39,18 @@ impl Pager {
 
     /// The lines that show, over what the screen had: it moves up by as many as came, less
     /// the one on the message line.
-    pub fn screen(&self, text: &[Vec<u8>], rows: usize) -> Vec<Vec<u8>> {
+    pub fn screen(&self, text: &[Vec<u8>], rows: usize, cols: usize) -> Vec<Vec<u8>> {
         let room = rows.saturating_sub(1);
         let mut out: Vec<Vec<u8>> = Vec::with_capacity(rows);
         if self.lines.len() < room {
             let from = self.lines.len().min(text.len());
-            out.extend(text[from..].iter().take(room - self.lines.len()).cloned());
+            let left = text[from..].iter().take(room - self.lines.len());
+            out.extend(left.map(|row| clip(row, cols)));
         }
         out.resize(room.saturating_sub(self.lines.len()), Vec::new());
         let from = self.shown.saturating_sub(room);
-        out.extend(self.lines[from..self.shown].iter().cloned());
+        let lines = &self.lines[from..self.shown];
+        out.extend(lines.iter().map(|line| one_row(line, 0, cols)));
         out
     }
 
@@ -125,7 +127,7 @@ impl Visual {
 
     /// The message as it fits before the ruler and the keys of a command.
     pub(crate) fn short_message(&self) -> std::borrow::Cow<'_, [u8]> {
-        let room = self.message_room(self.cols);
+        let room = self.message_room(self.screen.1);
         let width = PLAIN.width(&self.message);
         if !self.is_cut() || width <= room || room == 0 {
             return (&self.message[..]).into();

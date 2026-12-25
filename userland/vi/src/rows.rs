@@ -61,6 +61,15 @@ impl Rows {
         }
     }
 
+    /// What fills the last cell of a row where a wide character does not fit.
+    pub fn filler(&self) -> &'static [u8] {
+        if self.breaks.is_some() {
+            b" "
+        } else {
+            b">"
+        }
+    }
+
     /// Whether a line has nothing but its characters: no blanks or marks between them.
     fn is_simple(&self) -> bool {
         !self.wrap || self.breaks.is_none() && self.marked == 0
@@ -128,14 +137,20 @@ impl Rows {
         }
         let row = (end.max(start + 1) - 1) / self.width;
         let edge = (row + 1) * self.width;
-        let mut col = end;
+        if line[..after].iter().all(is_break) {
+            // The first word stays where it is.
+            return end;
+        }
+        let (mut col, mut ended) = (end, false);
         for (i, unit) in line[after..].unit_indices() {
-            if is_break(&line[after + i]) {
+            // Measured: what comes after the word up to the next one has to fit as well.
+            let ends = is_break(&line[after + i]);
+            if ended && !ends {
                 break;
             }
+            ended = ends;
             col += self.columns.cells(unit, col);
-            // Measured: a word that ends at the last cell goes to the next row too.
-            if col >= edge {
+            if col > edge {
                 return edge;
             }
         }
@@ -355,7 +370,7 @@ impl Visual {
     }
 
     /// The row of the screen where the cursor is in its line, from 0.
-    fn row_in_line(&self, here: Pos) -> usize {
+    pub(crate) fn row_in_line(&self, here: Pos) -> usize {
         let rows = self.rows();
         match rows.wrap {
             true => rows.place(self.line(here.row), here.col).start / rows.width,
@@ -378,7 +393,7 @@ impl Visual {
     }
 
     /// Go up from a line over whole lines above it that have at most some rows together.
-    fn under(&self, from: usize, room: usize) -> usize {
+    pub(crate) fn under(&self, from: usize, room: usize) -> usize {
         let (mut row, mut used) = (from, 0);
         while row > 1 {
             used += self.tall(row - 1);

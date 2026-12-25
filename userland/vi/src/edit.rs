@@ -5,6 +5,7 @@ use crate::insert::Insertion;
 use crate::motion::{first, next, prev, Keys, Offset, Pos, Shape};
 use crate::operate::{Selection, Size};
 use crate::pager::Pager;
+use crate::windows::{Aim, Windows};
 use bu_bytes::{ByteSlice, Unit};
 use bu_lines::Editor;
 use bu_screen::{Key, Prompt};
@@ -27,6 +28,8 @@ pub fn word(b: u8) -> bool {
 // Local resource limit for expansion of a counted command. Reject an
 // excessive count before starting an edit, including multiplied counts.
 pub const MAX_COUNT: usize = 100_000;
+/// The key before the commands of the windows, Ctrl-W.
+const WINDOW: u8 = control(b'W');
 /// The most that a command which goes to a line or a column in one step takes.
 const FARTHEST: usize = 999_999_999;
 /// A key that has no meaning here.
@@ -75,6 +78,8 @@ struct Change {
 pub(crate) struct Look {
     pub(crate) mode: String,
     pub(crate) asking: Option<u8>,
+    /// The window that had the cursor, and its rows.
+    pub(crate) window: (usize, usize),
     pub(crate) top: usize,
     /// How many lines are after the last one on the screen, and the rows down to it.
     pub(crate) after: usize,
@@ -110,6 +115,11 @@ pub struct Visual {
     pub height: usize,
     /// The rows of the text after a z command that makes them fewer.
     pub(crate) lowered: Option<usize>,
+    /// The size of the screen.
+    pub(crate) screen: (usize, usize),
+    pub(crate) windows: Windows,
+    /// Where the cursor is in its window, which that keeps when its size changes.
+    pub(crate) aim: Aim,
     /// The display column that vertical motions keep, or the maximum for a line's end.
     pub goal: Option<usize>,
     pub backward: bool,
@@ -162,8 +172,8 @@ pub struct Visual {
     /// How many changes the buffer had when the list of them was last up to date, and how
     /// many of them g; went back.
     made: usize,
-    change: Option<usize>,
-    /// Whether the cursor goes to the middle of the screen, as in a file that comes back.
+    pub(crate) change: Option<usize>,
+    /// Whether the cursor goes
     pub(crate) middle: bool,
     pub(crate) selected: Option<Selection>,
     pub(crate) expansion: usize,
@@ -523,6 +533,11 @@ impl Visual {
             self.count = (self.count * 10 + usize::from(k - b'0')).min(FARTHEST);
             return Ok(());
         }
+        if self.prefix == Some(WINDOW) && k.is_ascii_digit() {
+            // A count can also come after Ctrl-W.
+            self.count = (self.count * 10 + usize::from(k - b'0')).min(FARTHEST);
+            return Ok(());
+        }
         if let Some(prefix) = self.prefix.take() {
             let entered = matches!(self.keys.last(), Some(Key::Enter));
             // An arrow stands for a command, and not for a character or a name.
@@ -537,7 +552,7 @@ impl Visual {
         if object
             || replacing
             || matches!(k, b'g' | b'Z' | b'm' | b'"' | b'\'' | b'`' | b'[' | b']')
-            || matches!(k, b'f' | b'F' | b't' | b'T' | b'z')
+            || matches!(k, b'f' | b'F' | b't' | b'T' | b'z' | WINDOW)
             || k == b'@' && self.op.is_none()
             || k == b'r' && selecting
         {
@@ -614,8 +629,7 @@ impl Visual {
                 let (_, count) = self.take_count_to(FARTHEST)?;
                 if self.zsize != 0 {
                     let size = std::mem::take(&mut self.zsize);
-                    self.lowered = Some(size);
-                    self.height = size.min(self.height.max(1));
+                    self.lower(size);
                 }
                 self.reposition(k, count)
             }
@@ -639,6 +653,10 @@ impl Visual {
                 self.goal = None;
                 Ok(())
             }
+            (WINDOW, _) => {
+                let (_, count) = self.take_count_to(FARTHEST)?;
+                self.window_key(k, (count > 0).then_some(count), out)
+            }
             (b'Z', b'Z') => self.ex(b"x", out),
             (b'Z', b'Q') => self.ex(b"q!", out),
             (b'g' | b'[' | b']', _) => self.command((prefix, k), out),
@@ -653,6 +671,7 @@ impl Visual {
             if op.is_some() || self.anchor.is_some() {
                 return Err("Unset mark");
             }
+            self.editor.leave_jump(self.pos.row, self.pos.col);
             self.go_to_buffer(file, Some(place), out)?;
             self.jumped = 0;
             if prefix == b'\'' {
@@ -1189,6 +1208,7 @@ impl Visual {
         }
         let old = (self.editor.buffer.current(), self.editor.buffer.revision());
         let start = self.pos;
+        let window = self.windows.current;
         let (lines, echo) = (self.editor.buffer.len(), [b":", line].concat());
         if self.expansion == 0 && !self.starting {
             // The command stays on the message line, unless something else is said.
@@ -1228,20 +1248,21 @@ impl Visual {
         if self.message == echo && matches!(line.first(), Some(b'/' | b'?')) {
             self.unsay();
         }
-        if self.message == echo && lines != self.editor.buffer.len() && !loaded {
+        let same = !loaded && window == self.windows.current;
+        if self.message == echo && lines != self.editor.buffer.len() && same {
             self.unsay();
         }
         result
     }
 
     /// Put the cursor where a command line left it.
-    fn arrive(&mut self, old: (usize, u64)) {
+    pub(crate) fn arrive(&mut self, old: (usize, u64)) {
         if std::mem::take(&mut self.editor.loaded) {
             self.start_text();
             self.sync();
             if let Some(place) = self.editor.went.take() {
                 self.go(place);
-                self.middle = place.1.is_some();
+                self.middle = place.1.is_some() && !self.editor.apart;
             }
         } else if let Some(place) = self.editor.went.take() {
             self.go(place);
@@ -1257,7 +1278,7 @@ impl Visual {
     }
 
     /// Forget what belongs to the text that was here, because there is another now.
-    fn start_text(&mut self) {
+    pub(crate) fn start_text(&mut self) {
         (self.original, self.watched) = (None, None);
         self.watched_lines = self.editor.buffer.len();
         (self.top, self.skip, self.left) = (1, 0, 0);
@@ -1282,6 +1303,10 @@ impl Visual {
             self.say(note);
         }
         self.arrive(old);
+        if place.is_some() {
+            // Measured: the screen scrolls to a mark as from the first line.
+            self.middle = false;
+        }
         result
     }
 

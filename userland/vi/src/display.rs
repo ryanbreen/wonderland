@@ -79,7 +79,7 @@ struct Painter<'a> {
 }
 
 /// A row of the screen, and how many of its cells have something.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Painted {
     pub text: Vec<u8>,
     pub cells: usize,
@@ -196,7 +196,8 @@ fn render(
             }
             // A wide character that did not fit left a cell.
             let at_edge = paint.col + 1 == paint.edge && place.cells == 2;
-            if !paint.put(if at_edge { b">" } else { b" " }, 1, Mark::None) {
+            let filler = if at_edge { rows.filler() } else { b" " };
+            if !paint.put(filler, 1, Mark::None) {
                 return paint.out;
             }
         }
@@ -439,10 +440,13 @@ impl Visual {
         ListChars::parse(self.editor.value("listchars")).unwrap_or_default()
     }
     /// The rows of the lines that are on the screen, and where the cursor is.
-    fn text_rows(&self, here: Pos, selecting: bool) -> (Vec<Painted>, (usize, usize)) {
+    pub(crate) fn text_rows(&self, here: Pos, selecting: bool) -> (Vec<Painted>, (usize, usize)) {
         let height = self.height;
         let rows = self.rows();
         let relative = self.editor.flag("relativenumber");
+        let display = self.editor.value("display");
+        let has = |name: &[u8]| display.split(|&b| b == b',').any(|part| part == name);
+        let (truncated, last_line) = (has(b"truncate"), has(b"lastline"));
         let numbered = self.editor.numbered();
         let found = self.found_on_screen(height, here);
         let typing = self.typed_search().is_some();
@@ -463,12 +467,14 @@ impl Visual {
             }
             let text = self.line(row);
             let skip = if row == self.top { self.skip } else { 0 };
-            let room = height - out.len();
+            let mut room = height - out.len();
             let tall = self.tall(row) - skip;
-            if tall > room && row > self.top && here.row != row {
-                self.cut_line(&mut out, row, height);
+            let cut = tall > room && row > self.top && here.row != row;
+            if cut && !(truncated || last_line) {
+                out.resize(height, self.marks(b"@", number));
                 break;
             }
+            room -= usize::from(cut && truncated);
             let selected = |i: usize, col: usize, cells: usize| {
                 selecting
                     && self.anchor.is_some_and(|(a, shape)| {
@@ -525,19 +531,39 @@ impl Visual {
                 }
             }
             if row == here.row {
-                let col = self.cursor_column(&rows, here);
-                cursor = match rows.wrap {
-                    true => (
-                        out.len() + (col / rows.width).saturating_sub(skip) + 1,
-                        number + col % rows.width + 1,
-                    ),
-                    false => (out.len() + 1, number + col.saturating_sub(self.left) + 1),
-                };
+                let (down, col) = self.cell(&rows, here);
+                cursor = (out.len() + down + 1, col + 1);
             }
-            out.extend(painted);
+            if room > 0 {
+                out.extend(painted);
+            }
+            if cut && truncated {
+                out.push(self.marks(b"@@@", 0));
+            } else if let Some(last) = out.last_mut().filter(|_| cut) {
+                let left = self.width().saturating_sub(3);
+                last.text = clip(&last.text, left);
+                let short = left.saturating_sub(last.cells);
+                last.text.resize(last.text.len() + short, b' ');
+                last.text.extend(&b"@@@"[..self.width() - left]);
+                last.cells = self.width();
+            }
             row += 1;
         }
         (out, cursor)
+    }
+
+    /// Where the cursor is on the screen, from the row where its line starts.
+    pub(crate) fn cell(&self, rows: &Rows, here: Pos) -> (usize, usize) {
+        let col = self.cursor_column(rows, here);
+        let number = self.number_width();
+        let skip = if here.row == self.top { self.skip } else { 0 };
+        match rows.wrap {
+            true => (
+                (col / rows.width).saturating_sub(skip),
+                number + col % rows.width,
+            ),
+            false => (0, number + col.saturating_sub(self.left)),
+        }
     }
 
     /// Where the cursor is in its line: at the end of a tab, and at the start of any other
@@ -550,72 +576,40 @@ impl Visual {
         }
     }
 
-    /// Show that a line does not fit in the rest of the screen, as the option display says.
-    fn cut_line(&self, out: &mut Vec<Painted>, row: usize, height: usize) {
-        let display = self.editor.value("display");
-        let has = |name: &[u8]| display.split(|&b| b == b',').any(|part| part == name);
-        let mark = |text: &[u8]| Painted {
-            text: text.to_vec(),
-            cells: text.len(),
-        };
-        let cut = has(b"truncate");
-        if has(b"lastline") || cut {
-            let rows = self.rows();
-            let room = height - out.len() - usize::from(cut);
-            if room > 0 {
-                let chars = self.list_chars();
-                let list = Some(&chars).filter(|_| self.editor.flag("list"));
-                out.extend(render(&rows, list, self.line(row), 0, room, |_, _, _| {
-                    Mark::None
-                }));
-            }
-            if cut {
-                out.push(mark(b"@@@"));
-            } else if let Some(last) = out.last_mut() {
-                last.text = [
-                    one_row(self.line(row), (room - 1) * rows.width, rows.width - 3),
-                    b"@@@".to_vec(),
-                ]
-                .concat();
-                last.cells = rows.width;
-            }
-            return;
-        }
-        while out.len() < height {
-            out.push(mark(b"@"));
+    /// Rows that show that a line does not fit.
+    fn marks(&self, text: &[u8], indent: usize) -> Painted {
+        let text = &text[..text.len().min(self.width() - indent)];
+        Painted {
+            text: [&vec![b' '; indent], text].concat(),
+            cells: indent + text.len(),
         }
     }
 
     pub fn frame(&mut self, rows: usize, cols: usize) -> (Vec<Vec<u8>>, usize, usize) {
         let rows = rows.max(1);
         let cols = cols.max(1);
-        self.cols = cols;
+        self.screen = (rows, cols);
         self.editor.set_screen(rows);
         self.editor.cols = Some(cols);
-        let most = match self.editor.open_mode() {
-            true => 1,
-            false => self.lowered.unwrap_or(rows),
-        };
-        self.height = rows.saturating_sub(1).min(most).max(1);
+        self.fit();
         // While a search is typed, the screen shows where it goes.
         let shown = self.preview();
         if shown.is_some() {
             self.previewed = Some((self.top, self.skip));
         }
         let here = shown.unwrap_or(self.pos);
-        self.follow(here);
-        let layout = self.rows();
-        if !layout.wrap {
-            self.scroll_sideways(&layout, here);
-        }
-        let (painted, mut cursor) = self.text_rows(here, true);
-        let mut lines: Vec<Vec<u8>> = painted.into_iter().map(|row| row.text).collect();
+        let Drawn {
+            mut lines,
+            mut cursor,
+            corner,
+            ruler,
+        } = self.draw(here);
         lines.resize(rows, Vec::new());
         if self.asking == Some(b':') && self.pager.is_none() {
             if let Some(covered) = &self.covered {
-                let mut screen: Vec<_> = covered.iter().map(|t| one_row(t, 0, cols)).collect();
+                let mut screen: Vec<_> = covered.iter().map(|t| clip(t, cols)).collect();
                 screen.resize(rows, Vec::new());
-                let cursor = self.last_row(&mut screen[rows - 1], here, (rows, cols));
+                let cursor = self.last_row(&mut screen[rows - 1], &ruler, (rows, cols));
                 let cursor = cursor.unwrap_or((rows, 1));
                 return (screen, cursor.0, cursor.1);
             }
@@ -628,8 +622,7 @@ impl Visual {
                 self.drawn = covered;
             }
             self.drawn.resize(rows - 1, Vec::new());
-            let screen = pager.screen(&self.drawn, rows);
-            let mut screen: Vec<_> = screen.iter().map(|text| one_row(text, 0, cols)).collect();
+            let mut screen = pager.screen(&self.drawn, rows, cols);
             let prompt = pager.prompt();
             screen.push(one_row(prompt.as_bytes(), 0, cols));
             return (screen, rows, prompt.len().min(cols - 1) + 1);
@@ -637,10 +630,11 @@ impl Visual {
         self.drawn = lines[..rows - 1].to_vec();
         if let Some(pos) = self.show_match.take() {
             if (self.top..=self.bottom()).contains(&pos.row) {
-                cursor = self.text_rows(pos, true).1;
+                let (row, col) = self.text_rows(pos, true).1;
+                cursor = (corner.0 + row, corner.1 + col);
             }
         }
-        if let Some(at) = self.last_row(&mut lines[rows - 1], here, (rows, cols)) {
+        if let Some(at) = self.last_row(&mut lines[rows - 1], &ruler, (rows, cols)) {
             cursor = at;
         }
         (lines, cursor.0, cursor.1)
@@ -650,7 +644,7 @@ impl Visual {
     fn last_row(
         &self,
         status: &mut Vec<u8>,
-        here: Pos,
+        ruler: &Option<Ruler>,
         (rows, cols): (usize, usize),
     ) -> Option<(usize, usize)> {
         let pending = self.pending();
@@ -678,11 +672,14 @@ impl Visual {
         *status = one_row(&msg, 0, cols);
         // view/suite readonly: reserve 18 columns for position and progress.
         let used = PLAIN.width(status);
-        let ruler = self.editor.flag("ruler");
-        if !ruler && !pending.is_empty() && used + 11 < cols {
-            status.resize(status.len() + cols - 11 - used, b' ');
-            status.extend(pending.bytes());
-        } else if ruler && used + 18 < cols || ruler && cols < 36 && used < cols.div_ceil(2) {
+        let Some(ruler) = ruler else {
+            if !pending.is_empty() && used + 11 < cols {
+                status.resize(status.len() + cols - 11 - used, b' ');
+                status.extend(pending.bytes());
+            }
+            return None;
+        };
+        if used + 18 < cols || cols < 36 && used < cols.div_ceil(2) {
             let start = cols.saturating_sub(18).max(cols.div_ceil(2));
             // The keys of a command that is not complete have 11 columns before that.
             if !pending.is_empty() && used + 28 < cols {
@@ -693,7 +690,7 @@ impl Visual {
             }
             // On a narrow screen the parts of the ruler are closer.
             let gap = (cols - start).saturating_sub(4).min(14);
-            status.extend(self.ruler(here, gap).bytes());
+            status.extend(ruler.show(gap).bytes());
             if cols < 36 {
                 *status = one_row(status, 0, cols - 1);
             }
@@ -702,7 +699,7 @@ impl Visual {
     }
 
     /// Where the cursor is in the text, and which part of it the screen shows.
-    fn ruler(&self, here: Pos, gap: usize) -> String {
+    pub(crate) fn ruler(&self, here: Pos) -> Ruler {
         // The byte of the line, and the column if it is another.
         let row = match self.editor.buffer.len() {
             0 => 0,
@@ -725,6 +722,61 @@ impl Visual {
             (_, 0) => "Bot".into(),
             _ => format!("{:2}%", 100 * above / (above + below)),
         };
+        Ruler { location, progress }
+    }
+}
+
+/// Where the cursor is in a text, and which part of it a window shows.
+pub(crate) struct Ruler {
+    location: String,
+    progress: String,
+}
+
+impl Ruler {
+    pub(crate) fn show(&self, gap: usize) -> String {
+        let Self { location, progress } = self;
+        if location.len() >= gap && gap < 14 {
+            // On a narrow screen there is no room for the second part.
+            return location.clone();
+        }
         format!("{location:<gap$.gap$}{progress}")
     }
+}
+
+/// The windows as the screen shows them.
+#[derive(Default)]
+pub(crate) struct Drawn {
+    pub lines: Vec<Vec<u8>>,
+    /// Where the cursor is, and what is above and to the left of its window.
+    pub cursor: (usize, usize),
+    pub corner: (usize, usize),
+    /// What the last row of the screen shows.
+    pub ruler: Option<Ruler>,
+}
+
+/// The part of a drawn row that fits in some columns, with a blank for a character that is cut.
+/// Its marks take none.
+pub(crate) fn clip(row: &[u8], cols: usize) -> Vec<u8> {
+    let mut out = Vec::with_capacity(row.len());
+    let (mut rest, mut used) = (row, 0);
+    while let Some(unit) = rest.units().next() {
+        if rest.starts_with(b"\x1b[") {
+            let end = rest
+                .iter()
+                .position(|&b| b == b'm')
+                .map_or(rest.len(), |i| i + 1);
+            out.extend_from_slice(&rest[..end]);
+            rest = &rest[end..];
+            continue;
+        }
+        let cells = PLAIN.cells(unit, used);
+        if used + cells <= cols {
+            out.extend_from_slice(&rest[..unit.width()]);
+        } else {
+            out.resize(out.len() + cols.saturating_sub(used), b' ');
+        }
+        used += cells;
+        rest = &rest[unit.width()..];
+    }
+    out
 }

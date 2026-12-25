@@ -482,6 +482,17 @@ impl Editor {
         self.disk = disk;
         Ok(())
     }
+    /// A file name as a command line takes it: the opposite of what filename does.
+    pub fn escaped(name: &[u8]) -> Vec<u8> {
+        let mut text = Vec::new();
+        for &b in name {
+            if b" \\%#$~|".contains(&b) {
+                text.push(b'\\');
+            }
+            text.push(b);
+        }
+        text
+    }
     pub(crate) fn filename(&self, arg: &[u8]) -> Result<Vec<u8>> {
         if !self.options.ex || !arg.iter().any(|b| b"%#\\~$".contains(b)) {
             return Ok(arg.to_vec());

@@ -34,7 +34,7 @@ pub use buffers::Jump;
 pub use columns::Columns;
 pub use commands::is_substitution;
 pub use interrupt::{begin_work, end_work, interrupted};
-pub use maps::{Mapping, Typist, WindowCommand, SPECIAL};
+pub use maps::{Mapping, Side, Size, Typist, WindowCommand, SPECIAL};
 pub use pattern::Pattern;
 pub use settings::{ListChars, Local};
 use std::{
@@ -131,6 +131,12 @@ pub struct Editor {
     others: Vec<buffers::Other>,
     /// Those that other windows show.
     pub elsewhere: Vec<usize>,
+    /// The file had its place in another window, so that the screen scrolls there as from
+    /// its first line.
+    pub apart: bool,
+    /// Where the next window comes, as a command in front of the one that makes it says, and
+    /// whether it comes beside the other.
+    shape: (Side, bool),
     /// Where the cursor goes when the text is there, and what else waits for the text.
     place: Option<(usize, usize)>,
     left: buffers::Left,

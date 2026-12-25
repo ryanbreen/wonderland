@@ -1,0 +1,1349 @@
+file	f	f1 text\nf2 text\nf3 text\nf4 text\nf5 text\nf6 text\nf7 text\nf8 text\nf9 text\nf10 text\nf11 text\nf12 text\nf13 text\nf14 text\nf15 text\nf16 text\nf17 text\nf18 text\nf19 text\nf20 text\nf21 text\nf22 text\nf23 text\nf24 text\nf25 text\nf26 text\nf27 text\nf28 text\nf29 text\nf30 text\nf31 text\nf32 text\nf33 text\nf34 text\nf35 text\nf36 text\nf37 text\nf38 text\nf39 text\nf40 text\nf41 text\nf42 text\nf43 text\nf44 text\nf45 text\nf46 text\nf47 text\nf48 text\nf49 text\nf50 text\nf51 text\nf52 text\nf53 text\nf54 text\nf55 text\nf56 text\nf57 text\nf58 text\nf59 text\nf60 text\n
+file	g	g1 other text\ng2 other text\ng3 other text\ng4 other text\ng5 other text\ng6 other text\ng7 other text\ng8 other text\ng9 other text\ng10 other text\ng11 other text\ng12 other text\ng13 other text\ng14 other text\ng15 other text\ng16 other text\ng17 other text\ng18 other text\ng19 other text\ng20 other text\ng21 other text\ng22 other text\ng23 other text\ng24 other text\ng25 other text\ng26 other text\ng27 other text\ng28 other text\ng29 other text\ng30 other text\n
+file	h	one\ntwo\n
+file	long	short\nThe quick brown fox jumps over the lazy dog, and then it sleeps in the sun until noon.\n\n\tafter a tab The quick brown fox jumps over the lazy dog, and then it sleeps in the sun until noon.\nx\nThe quick brown fox jumps over the lazy dog, and then it sleeps in the sun until noon.The quick brown fox jumps over the lazy dog, and then it sleeps in the sun until noon.The quick brown fox jumps over the lazy dog, and then it sleeps in the sun until noon.The quick brown fox jumps over the lazy dog, and then it sleeps in the sun until noon.The quick brown fox jumps over the lazy dog, and then it sleeps in the sun until noon.The quick brown fox jumps over the lazy dog, and then it sleeps in the sun until noon.The quick brown fox jumps over the lazy dog, and then it sleeps in the sun until noon.The quick brown fox jumps over the lazy dog, and then it sleeps in the sun until noon.The quick brown fox jumps over the lazy dog, and then it sleeps in the sun until noon.\nlast\n
+file	wide	a世界世世世世世世世世世世世世世世世世世世世世世世世世世世世世世世世世世世世世世世世世\né\né\néxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx界界\nend\n
+file	a name that is long.txt	x\n
+= long		jgj
+|short
+|The quick brown fox jumps over the lazy dog,
+| and then it sleeps in the sun until noon.
+|
+|        after a tab The quick brown fox jump
+|s over the lazy dog, and then it sleeps in t
+|he sun until noon.
+|x
+|@
+|@
+|@
+|@
+|@
+|@
+|@
+@3,1
+= long		j$
+|short
+|The quick brown fox jumps over the lazy dog,
+| and then it sleeps in the sun until noon.
+|
+|        after a tab The quick brown fox jump
+|s over the lazy dog, and then it sleeps in t
+|he sun until noon.
+|x
+|@
+|@
+|@
+|@
+|@
+|@
+|@
+@3,42
+= long		jg$
+|short
+|The quick brown fox jumps over the lazy dog,
+| and then it sleeps in the sun until noon.
+|
+|        after a tab The quick brown fox jump
+|s over the lazy dog, and then it sleeps in t
+|he sun until noon.
+|x
+|@
+|@
+|@
+|@
+|@
+|@
+|@
+@2,44
+= long		3jw2gj
+|short
+|The quick brown fox jumps over the lazy dog,
+| and then it sleeps in the sun until noon.
+|
+|        after a tab The quick brown fox jump
+|s over the lazy dog, and then it sleeps in t
+|he sun until noon.
+|x
+|@
+|@
+|@
+|@
+|@
+|@
+|@
+@7,9
+= long		5j
+|The quick brown fox jumps over the lazy dog,
+| and then it sleeps in the sun until noon.Th
+|e quick brown fox jumps over the lazy dog, a
+|nd then it sleeps in the sun until noon.The
+|quick brown fox jumps over the lazy dog, and
+| then it sleeps in the sun until noon.The qu
+|ick brown fox jumps over the lazy dog, and t
+|hen it sleeps in the sun until noon.The quic
+|k brown fox jumps over the lazy dog, and the
+|n it sleeps in the sun until noon.The quick
+|brown fox jumps over the lazy dog, and then
+|it sleeps in the sun until noon.The quick br
+|own fox jumps over the lazy dog, and then it
+| sleeps in the sun until noon.The quick brow
+|n fox jumps over the lazy dog, and then it s
+@1,1
+= long	lbr	jgj
+|short
+|The quick brown fox jumps over the lazy
+|dog, and then it sleeps in the sun until
+|noon.
+|
+|        after a tab The quick brown fox
+|jumps over the lazy dog, and then it sleeps
+|in the sun until noon.
+|x
+|@
+|@
+|@
+|@
+|@
+|@
+@3,1
+= long	lbr	j$
+|short
+|The quick brown fox jumps over the lazy
+|dog, and then it sleeps in the sun until
+|noon.
+|
+|        after a tab The quick brown fox
+|jumps over the lazy dog, and then it sleeps
+|in the sun until noon.
+|x
+|@
+|@
+|@
+|@
+|@
+|@
+@4,5
+= long	lbr	jg$
+|short
+|The quick brown fox jumps over the lazy
+|dog, and then it sleeps in the sun until
+|noon.
+|
+|        after a tab The quick brown fox
+|jumps over the lazy dog, and then it sleeps
+|in the sun until noon.
+|x
+|@
+|@
+|@
+|@
+|@
+|@
+@2,40
+= long	lbr	3jw2gj
+|short
+|The quick brown fox jumps over the lazy
+|dog, and then it sleeps in the sun until
+|noon.
+|
+|        after a tab The quick brown fox
+|jumps over the lazy dog, and then it sleeps
+|in the sun until noon.
+|x
+|@
+|@
+|@
+|@
+|@
+|@
+@8,9
+= long	lbr	5j
+|The quick brown fox jumps over the lazy
+|dog, and then it sleeps in the sun until
+|noon.The quick brown fox jumps over the
+|lazy dog, and then it sleeps in the sun
+|until noon.The quick brown fox jumps over
+|the lazy dog, and then it sleeps in the sun
+|until noon.The quick brown fox jumps over
+|the lazy dog, and then it sleeps in the sun
+|until noon.The quick brown fox jumps over
+|the lazy dog, and then it sleeps in the sun
+|until noon.The quick brown fox jumps over
+|the lazy dog, and then it sleeps in the sun
+|until noon.The quick brown fox jumps over
+|the lazy dog, and then it sleeps in the sun
+|until noon.The quick brown fox jumps over
+@1,1
+= long	nowrap	jgj
+|short
+|The quick brown fox jumps over the lazy dog,
+|
+|        after a tab The quick brown fox jump
+|x
+|The quick brown fox jumps over the lazy dog,
+|last
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@3,1
+= long	nowrap	j$
+|
+| in the sun until noon.
+|
+|, and then it sleeps in the sun until noon.
+|
+| in the sun until noon.The quick brown fox j
+|
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@2,23
+= long	nowrap	jg$
+|short
+|The quick brown fox jumps over the lazy dog,
+|
+|        after a tab The quick brown fox jump
+|x
+|The quick brown fox jumps over the lazy dog,
+|last
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@2,44
+= long	nowrap	3jw2gj
+|short
+|The quick brown fox jumps over the lazy dog,
+|
+|        after a tab The quick brown fox jump
+|x
+|The quick brown fox jumps over the lazy dog,
+|last
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@6,9
+= long	nowrap	5j
+|short
+|The quick brown fox jumps over the lazy dog,
+|
+|        after a tab The quick brown fox jump
+|x
+|The quick brown fox jumps over the lazy dog,
+|last
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@6,1
+= long	sbr=>>	jgj
+|short
+|The quick brown fox jumps over the lazy dog,
+|>> and then it sleeps in the sun until noon.
+|
+|        after a tab The quick brown fox jump
+|>>s over the lazy dog, and then it sleeps in
+|>> the sun until noon.
+|x
+|@
+|@
+|@
+|@
+|@
+|@
+|@
+@3,3
+= long	sbr=>>	j$
+|short
+|The quick brown fox jumps over the lazy dog,
+|>> and then it sleeps in the sun until noon.
+|
+|        after a tab The quick brown fox jump
+|>>s over the lazy dog, and then it sleeps in
+|>> the sun until noon.
+|x
+|@
+|@
+|@
+|@
+|@
+|@
+|@
+@3,44
+= long	sbr=>>	jg$
+|short
+|The quick brown fox jumps over the lazy dog,
+|>> and then it sleeps in the sun until noon.
+|
+|        after a tab The quick brown fox jump
+|>>s over the lazy dog, and then it sleeps in
+|>> the sun until noon.
+|x
+|@
+|@
+|@
+|@
+|@
+|@
+|@
+@2,44
+= long	sbr=>>	3jw2gj
+|short
+|The quick brown fox jumps over the lazy dog,
+|>> and then it sleeps in the sun until noon.
+|
+|        after a tab The quick brown fox jump
+|>>s over the lazy dog, and then it sleeps in
+|>> the sun until noon.
+|x
+|@
+|@
+|@
+|@
+|@
+|@
+|@
+@7,9
+= long	sbr=>>	5j
+|The quick brown fox jumps over the lazy dog,
+|>> and then it sleeps in the sun until noon.
+|>>The quick brown fox jumps over the lazy do
+|>>g, and then it sleeps in the sun until noo
+|>>n.The quick brown fox jumps over the lazy
+|>>dog, and then it sleeps in the sun until n
+|>>oon.The quick brown fox jumps over the laz
+|>>y dog, and then it sleeps in the sun until
+|>> noon.The quick brown fox jumps over the l
+|>>azy dog, and then it sleeps in the sun unt
+|>>il noon.The quick brown fox jumps over the
+|>> lazy dog, and then it sleeps in the sun u
+|>>ntil noon.The quick brown fox jumps over t
+|>>he lazy dog, and then it sleeps in the sun
+|>> until noon.The quick brown fox jumps over
+@1,1
+= long	nu	jgj
+|  1 short
+|  2 The quick brown fox jumps over the lazy
+|    dog, and then it sleeps in the sun until
+|     noon.
+|  3
+|  4         after a tab The quick brown fox
+|    jumps over the lazy dog, and then it sle
+|    eps in the sun until noon.
+|  5 x
+|    @
+|    @
+|    @
+|    @
+|    @
+|    @
+@3,5
+= long	nu	j$
+|  1 short
+|  2 The quick brown fox jumps over the lazy
+|    dog, and then it sleeps in the sun until
+|     noon.
+|  3
+|  4         after a tab The quick brown fox
+|    jumps over the lazy dog, and then it sle
+|    eps in the sun until noon.
+|  5 x
+|    @
+|    @
+|    @
+|    @
+|    @
+|    @
+@4,10
+= long	nu	jg$
+|  1 short
+|  2 The quick brown fox jumps over the lazy
+|    dog, and then it sleeps in the sun until
+|     noon.
+|  3
+|  4         after a tab The quick brown fox
+|    jumps over the lazy dog, and then it sle
+|    eps in the sun until noon.
+|  5 x
+|    @
+|    @
+|    @
+|    @
+|    @
+|    @
+@2,44
+= long	nu	3jw2gj
+|  1 short
+|  2 The quick brown fox jumps over the lazy
+|    dog, and then it sleeps in the sun until
+|     noon.
+|  3
+|  4         after a tab The quick brown fox
+|    jumps over the lazy dog, and then it sle
+|    eps in the sun until noon.
+|  5 x
+|    @
+|    @
+|    @
+|    @
+|    @
+|    @
+@8,13
+= long	nu	5j
+|  6 The quick brown fox jumps over the lazy
+|    dog, and then it sleeps in the sun until
+|     noon.The quick brown fox jumps over the
+|     lazy dog, and then it sleeps in the sun
+|     until noon.The quick brown fox jumps ov
+|    er the lazy dog, and then it sleeps in t
+|    he sun until noon.The quick brown fox ju
+|    mps over the lazy dog, and then it sleep
+|    s in the sun until noon.The quick brown
+|    fox jumps over the lazy dog, and then it
+|     sleeps in the sun until noon.The quick
+|    brown fox jumps over the lazy dog, and t
+|    hen it sleeps in the sun until noon.The
+|    quick brown fox jumps over the lazy dog,
+|     and then it sleeps in the sun until noo
+@1,5
+= long	list	jgj
+|short$
+|The quick brown fox jumps over the lazy dog,
+| and then it sleeps in the sun until noon.$
+|$
+|^Iafter a tab The quick brown fox jumps over
+| the lazy dog, and then it sleeps in the sun
+| until noon.$
+|x$
+|@
+|@
+|@
+|@
+|@
+|@
+|@
+@3,1
+= long	list	j$
+|short$
+|The quick brown fox jumps over the lazy dog,
+| and then it sleeps in the sun until noon.$
+|$
+|^Iafter a tab The quick brown fox jumps over
+| the lazy dog, and then it sleeps in the sun
+| until noon.$
+|x$
+|@
+|@
+|@
+|@
+|@
+|@
+|@
+@3,42
+= long	list	jg$
+|short$
+|The quick brown fox jumps over the lazy dog,
+| and then it sleeps in the sun until noon.$
+|$
+|^Iafter a tab The quick brown fox jumps over
+| the lazy dog, and then it sleeps in the sun
+| until noon.$
+|x$
+|@
+|@
+|@
+|@
+|@
+|@
+|@
+@2,44
+= long	list	3jw2gj
+|short$
+|The quick brown fox jumps over the lazy dog,
+| and then it sleeps in the sun until noon.$
+|$
+|^Iafter a tab The quick brown fox jumps over
+| the lazy dog, and then it sleeps in the sun
+| until noon.$
+|x$
+|@
+|@
+|@
+|@
+|@
+|@
+|@
+@7,3
+= long	list	5j
+|The quick brown fox jumps over the lazy dog,
+| and then it sleeps in the sun until noon.Th
+|e quick brown fox jumps over the lazy dog, a
+|nd then it sleeps in the sun until noon.The
+|quick brown fox jumps over the lazy dog, and
+| then it sleeps in the sun until noon.The qu
+|ick brown fox jumps over the lazy dog, and t
+|hen it sleeps in the sun until noon.The quic
+|k brown fox jumps over the lazy dog, and the
+|n it sleeps in the sun until noon.The quick
+|brown fox jumps over the lazy dog, and then
+|it sleeps in the sun until noon.The quick br
+|own fox jumps over the lazy dog, and then it
+| sleeps in the sun until noon.The quick brow
+|n fox jumps over the lazy dog, and then it s
+@1,1
+= long	lbr sbr=+++ nu	5jg$
+|  6 The quick brown fox jumps over the lazy
+|    +++dog, and then it sleeps in the sun
+|    +++until noon.The quick brown fox jumps
+|    +++over the lazy dog, and then it
+|    +++sleeps in the sun until noon.The
+|    +++quick brown fox jumps over the lazy
+|    +++dog, and then it sleeps in the sun
+|    +++until noon.The quick brown fox jumps
+|    +++over the lazy dog, and then it
+|    +++sleeps in the sun until noon.The
+|    +++quick brown fox jumps over the lazy
+|    +++dog, and then it sleeps in the sun
+|    +++until noon.The quick brown fox jumps
+|    +++over the lazy dog, and then it
+|    +++sleeps in the sun until noon.The
+@1,44
+= long	so=3	5j
+|The quick brown fox jumps over the lazy dog,
+| and then it sleeps in the sun until noon.Th
+|e quick brown fox jumps over the lazy dog, a
+|nd then it sleeps in the sun until noon.The
+|quick brown fox jumps over the lazy dog, and
+| then it sleeps in the sun until noon.The qu
+|ick brown fox jumps over the lazy dog, and t
+|hen it sleeps in the sun until noon.The quic
+|k brown fox jumps over the lazy dog, and the
+|n it sleeps in the sun until noon.The quick
+|brown fox jumps over the lazy dog, and then
+|it sleeps in the sun until noon.The quick br
+|own fox jumps over the lazy dog, and then it
+| sleeps in the sun until noon.The quick brow
+|n fox jumps over the lazy dog, and then it s
+@1,1
+= long	display=lastline	gg
+|short
+|The quick brown fox jumps over the lazy dog,
+| and then it sleeps in the sun until noon.
+|
+|        after a tab The quick brown fox jump
+|s over the lazy dog, and then it sleeps in t
+|he sun until noon.
+|x
+|The quick brown fox jumps over the lazy dog,
+| and then it sleeps in the sun until noon.Th
+|e quick brown fox jumps over the lazy dog, a
+|nd then it sleeps in the sun until noon.The
+|quick brown fox jumps over the lazy dog, and
+| then it sleeps in the sun until noon.The qu
+|ick brown fox jumps over the lazy dog, an@@@
+@1,1
+= long	display=truncate	gg
+|short
+|The quick brown fox jumps over the lazy dog,
+| and then it sleeps in the sun until noon.
+|
+|        after a tab The quick brown fox jump
+|s over the lazy dog, and then it sleeps in t
+|he sun until noon.
+|x
+|The quick brown fox jumps over the lazy dog,
+| and then it sleeps in the sun until noon.Th
+|e quick brown fox jumps over the lazy dog, a
+|nd then it sleeps in the sun until noon.The
+|quick brown fox jumps over the lazy dog, and
+| then it sleeps in the sun until noon.The qu
+|@@@
+@1,1
+= long		6G	100l	\x05\x05
+|last
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@1,4
+= long		6G$
+|<<<then it sleeps in the sun until noon.The
+|quick brown fox jumps over the lazy dog, and
+| then it sleeps in the sun until noon.The qu
+|ick brown fox jumps over the lazy dog, and t
+|hen it sleeps in the sun until noon.The quic
+|k brown fox jumps over the lazy dog, and the
+|n it sleeps in the sun until noon.The quick
+|brown fox jumps over the lazy dog, and then
+|it sleeps in the sun until noon.The quick br
+|own fox jumps over the lazy dog, and then it
+| sleeps in the sun until noon.The quick brow
+|n fox jumps over the lazy dog, and then it s
+|leeps in the sun until noon.The quick brown
+|fox jumps over the lazy dog, and then it sle
+|eps in the sun until noon.
+@15,26
+= long		6G$	gk	g0
+|<<<then it sleeps in the sun until noon.The
+|quick brown fox jumps over the lazy dog, and
+| then it sleeps in the sun until noon.The qu
+|ick brown fox jumps over the lazy dog, and t
+|hen it sleeps in the sun until noon.The quic
+|k brown fox jumps over the lazy dog, and the
+|n it sleeps in the sun until noon.The quick
+|brown fox jumps over the lazy dog, and then
+|it sleeps in the sun until noon.The quick br
+|own fox jumps over the lazy dog, and then it
+| sleeps in the sun until noon.The quick brow
+|n fox jumps over the lazy dog, and then it s
+|leeps in the sun until noon.The quick brown
+|fox jumps over the lazy dog, and then it sle
+|eps in the sun until noon.
+@14,1
+= wide		$
+|a世界世世世世世世世世世世世世世世世世世世世>
+|世世世世世世世世世世世世世世世世世世世世世
+|é
+|é
+|éxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx界
+|界
+|end
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@2,41
+= wide		4G$
+|a世界世世世世世世世世世世世世世世世世世世世>
+|世世世世世世世世世世世世世世世世世世世世世
+|é
+|é
+|éxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx界
+|界
+|end
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@6,1
+= wide	nowrap	40l
+|世世世世世世世世世世世世世世
+|
+|
+|
+|
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@1,23
+= f		:sp\r
+|f1 text
+|f2 text
+|f3 text
+|f4 text
+|f5 text
+|f6 text
+|f7 text
+|f                         1,1            Top
+|f1 text
+|f2 text
+|f3 text
+|f4 text
+|f5 text
+|f6 text
+|f                         1,1            Top
+@1,1
+= f		:vs\r
+|f1 text               |f1 text
+|f2 text               |f2 text
+|f3 text               |f3 text
+|f4 text               |f4 text
+|f5 text               |f5 text
+|f6 text               |f6 text
+|f7 text               |f7 text
+|f8 text               |f8 text
+|f9 text               |f9 text
+|f10 text              |f10 text
+|f11 text              |f11 text
+|f12 text              |f12 text
+|f13 text              |f13 text
+|f14 text              |f14 text
+|f          1,1     Top f          1,1    Top
+@1,1
+= f		:sp g\r	5j	dd
+|g1 other text
+|g2 other text
+|g3 other text
+|g4 other text
+|g5 other text
+|g7 other text
+|g8 other text
+|g [+]                     6,1            Top
+|f1 text
+|f2 text
+|f3 text
+|f4 text
+|f5 text
+|f6 text
+|f                         1,1            Top
+@6,1
+= f		:vs g\r	12G	\x17l
+|g1 other text         |f1 text
+|g2 other text         |f2 text
+|g3 other text         |f3 text
+|g4 other text         |f4 text
+|g5 other text         |f5 text
+|g6 other text         |f6 text
+|g7 other text         |f7 text
+|g8 other text         |f8 text
+|g9 other text         |f9 text
+|g10 other text        |f10 text
+|g11 other text        |f11 text
+|g12 other text        |f12 text
+|g13 other text        |f13 text
+|g14 other text        |f14 text
+|g          12,1    Top f          1,1    Top
+@1,24
+= f		:new\r	iabc\e
+|abc
+|~
+|~
+|~
+|~
+|~
+|~
+|[No Name] [+]             1,3            All
+|f1 text
+|f2 text
+|f3 text
+|f4 text
+|f5 text
+|f6 text
+|f                         1,1            Top
+@1,3
+= f		:vnew\r	:q\r
+|f1 text
+|f2 text
+|f3 text
+|f4 text
+|f5 text
+|f6 text
+|f7 text
+|f8 text
+|f9 text
+|f10 text
+|f11 text
+|f12 text
+|f13 text
+|f14 text
+|f15 text
+@1,1
+= f	sb spr	:sp g\r	:vs h\r
+|f1 text
+|f2 text
+|f3 text
+|f4 text
+|f5 text
+|f6 text
+|f                         1,1            Top
+|g1 other text        |one
+|g2 other text        |two
+|g3 other text        |~
+|g4 other text        |~
+|g5 other text        |~
+|g6 other text        |~
+|g7 other text        |~
+|g          1,1    Top h          1,1     All
+@8,23
+= f	so=3	30G	:sp\r	\x17j
+|f27 text
+|f28 text
+|f29 text
+|f30 text
+|f31 text
+|f32 text
+|f33 text
+|f                         30,1           49%
+|f28 text
+|f29 text
+|f30 text
+|f31 text
+|f32 text
+|f33 text
+|f                         30,1           50%
+@11,1
+= f	so=3	30G	:sp\r	:sp\r	\x17j
+|f29 text
+|f30 text
+|f31 text
+|f32 text
+|f                         30,1           50%
+|f29 text
+|f30 text
+|f31 text
+|f32 text
+|f                         30,1           50%
+|f29 text
+|f30 text
+|f31 text
+|f32 text
+|f                         30,1           50%
+@7,1
+= f	noea	30G	:sp\r	:sp\r	\x17c
+|f27 text
+|f28 text
+|f29 text
+|f30 text
+|f31 text
+|f32 text
+|f33 text
+|f                         30,1           49%
+|f28 text
+|f29 text
+|f30 text
+|f31 text
+|f32 text
+|f33 text
+|f                         30,1           50%
+@4,1
+= f		10G	:sp\r	5\x17+	\x17p
+|f3 text
+|f4 text
+|f5 text
+|f6 text
+|f7 text
+|f8 text
+|f9 text
+|f10 text
+|f11 text
+|f12 text
+|f13 text
+|f14 text
+|f                         10,1            4%
+|f10 text
+|f                         10,1           15%
+@14,1
+= f		10G	:sp\r	:res 3\r
+|f9 text
+|f10 text
+|f11 text
+|f                         10,1           14%
+|f4 text
+|f5 text
+|f6 text
+|f7 text
+|f8 text
+|f9 text
+|f10 text
+|f11 text
+|f12 text
+|f13 text
+|f                         10,1            6%
+@2,1
+= f		:sp\r	:vs\r	\x17_	\x17|
+|f1 text                                   |f
+|f2 text                                   |1
+|f3 text                                   |
+|f4 text                                   |t
+|f5 text                                   |e
+|f6 text                                   |x
+|f7 text                                   |t
+|f8 text                                   |@
+|f9 text                                   |@
+|f10 text                                  |@
+|f11 text                                  |@
+|f12 text                                  |@
+|f                       1,1            Top <
+|f1 text
+|f                         1,1            Top
+@1,1
+= f		:sp\r	:vs\r	10\x17<	\x17=
+|f1 text               |f1 text
+|f2 text               |f2 text
+|f3 text               |f3 text
+|f4 text               |f4 text
+|f5 text               |f5 text
+|f6 text               |f6 text
+|f7 text               |f7 text
+|f          1,1     Top f          1,1    Top
+|f1 text
+|f2 text
+|f3 text
+|f4 text
+|f5 text
+|f6 text
+|f                         1,1            Top
+@1,1
+= f		:vs g\r	:sp h\r	\x17l	\x17K
+|f1 text
+|f2 text
+|f3 text
+|f4 text
+|f                         1,1            Top
+|one
+|two
+|~
+|~
+|h                         1,1            All
+|g1 other text
+|g2 other text
+|g3 other text
+|g4 other text
+|g                         1,1            Top
+@1,1
+= f		:vs g\r	:sp h\r	\x17J
+|g1 other text         |f1 text
+|g2 other text         |f2 text
+|g3 other text         |f3 text
+|g4 other text         |f4 text
+|g5 other text         |f5 text
+|g6 other text         |f6 text
+|g          1,1     Top f          1,1    Top
+|one
+|two
+|~
+|~
+|~
+|~
+|~
+|h                         1,1            All
+@8,1
+= f		:vs g\r	:sp h\r	\x17H
+|one                 |g1 other te|f1 text
+|two                 |xt         |f2 text
+|~                   |g2 other te|f3 text
+|~                   |xt         |f4 text
+|~                   |g3 other te|f5 text
+|~                   |xt         |f6 text
+|~                   |g4 other te|f7 text
+|~                   |xt         |f8 text
+|~                   |g5 other te|f9 text
+|~                   |xt         |f10 text
+|~                   |g6 other te|f11 text
+|~                   |xt         |f12 text
+|~                   |g7 other te|f13 text
+|~                   |xt         |f14 text
+|h         1,1    All g     1,1   f     1,1
+@1,1
+= f		:sp g\r	:sp h\r	\x17r	\x17x
+|f1 text
+|f2 text
+|f3 text
+|f4 text
+|f                         1,1            Top
+|g1 other text
+|g2 other text
+|g3 other text
+|g4 other text
+|g                         1,1            Top
+|one
+|two
+|~
+|~
+|h                         1,1            All
+@6,1
+= f		:sp g\r	:sp h\r	\x17b	\x17k	\x17q
+|one
+|two
+|~
+|~
+|~
+|~
+|h                         1,1            All
+|f1 text
+|f2 text
+|f3 text
+|f4 text
+|f5 text
+|f6 text
+|f7 text
+|f                         1,1            Top
+@8,1
+= f		:sp g\r	:sp h\r	\x17o
+|one
+|two
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@1,1
+= f		:sp g\r	dd	:sp h\r	:only\r
+|one
+|two
+|~
+|~
+|~
+|~
+|~
+|h                         1,1            All
+|g2 other text
+|g3 other text
+|g4 other text
+|g5 other text
+|g6 other text
+|g7 other text
+|g [+]                     1,1            Top
+@1,1
+= f		:sp g\r	:sp h\r	:bd g\r
+|one
+|two
+|~
+|~
+|~
+|~
+|~
+|h                         1,1            All
+|f1 text
+|f2 text
+|f3 text
+|f4 text
+|f5 text
+|f6 text
+|f                         1,1            Top
+@1,1
+= f	ls=2	:set ro\r
+|f1 text
+|f2 text
+|f3 text
+|f4 text
+|f5 text
+|f6 text
+|f7 text
+|f8 text
+|f9 text
+|f10 text
+|f11 text
+|f12 text
+|f13 text
+|f14 text
+|f [RO]                    1,1            Top
+@1,1
+= f	ls=0	:sp h\r
+|one
+|two
+|~
+|~
+|~
+|~
+|~
+|h                         1,1            All
+|f1 text
+|f2 text
+|f3 text
+|f4 text
+|f5 text
+|f6 text
+|f7 text
+@1,1
+= f	noru	:vs a\\ name\\ that\\ is\\ long.txt\r
+|x                     |f1 text
+|~                     |f2 text
+|~                     |f3 text
+|~                     |f4 text
+|~                     |f5 text
+|~                     |f6 text
+|~                     |f7 text
+|~                     |f8 text
+|~                     |f9 text
+|~                     |f10 text
+|~                     |f11 text
+|~                     |f12 text
+|~                     |f13 text
+|~                     |f14 text
+|<ame that is long.txt  f
+@1,1
+= f		:vs a\\ name\\ that\\ is\\ long.txt\r
+|x                     |f1 text
+|~                     |f2 text
+|~                     |f3 text
+|~                     |f4 text
+|~                     |f5 text
+|~                     |f6 text
+|~                     |f7 text
+|~                     |f8 text
+|~                     |f9 text
+|~                     |f10 text
+|~                     |f11 text
+|~                     |f12 text
+|~                     |f13 text
+|~                     |f14 text
+|< long.txt 1,1     All f          1,1    Top
+@1,1
+= f		:12vs g\r	9G
+|g3 other tex|f1 text
+|t           |f2 text
+|g4 other tex|f3 text
+|t           |f4 text
+|g5 other tex|f5 text
+|t           |f6 text
+|g6 other tex|f7 text
+|t           |f8 text
+|g7 other tex|f9 text
+|t           |f10 text
+|g8 other tex|f11 text
+|t           |f12 text
+|g9 other tex|f13 text
+|t           |f14 text
+|g     9,1    f               1,1         Top
+@13,1
+= f		:5vs g\r
+|g1 ot|f1 text
+|her t|f2 text
+|ext  |f3 text
+|g2 ot|f4 text
+|her t|f5 text
+|ext  |f6 text
+|g3 ot|f7 text
+|her t|f8 text
+|ext  |f9 text
+|g4 ot|f10 text
+|her t|f11 text
+|ext  |f12 text
+|@    |f13 text
+|@    |f14 text
+|g  1, f                   1,1            Top
+@1,1
+= f		:bo sp g\r	:to vs h\r
+|one                   |f1 text
+|two                   |f2 text
+|~                     |f3 text
+|~                     |f4 text
+|~                     |f5 text
+|~                     |f6 text
+|~                     |f          1,1    Top
+|~                     |g1 other text
+|~                     |g2 other text
+|~                     |g3 other text
+|~                     |g4 other text
+|~                     |g5 other text
+|~                     |g6 other text
+|~                     |g7 other text
+|h          1,1     All g          1,1    Top
+@1,1
+= f		:vert sb f\r	:e g\r
+|g1 other text         |f1 text
+|g2 other text         |f2 text
+|g3 other text         |f3 text
+|g4 other text         |f4 text
+|g5 other text         |f5 text
+|g6 other text         |f6 text
+|g7 other text         |f7 text
+|g8 other text         |f8 text
+|g9 other text         |f9 text
+|g10 other text        |f10 text
+|g11 other text        |f11 text
+|g12 other text        |f12 text
+|g13 other text        |f13 text
+|g14 other text        |f14 text
+|g          1,1     Top f          1,1    Top
+@1,1
+= f		:sp\r	5Gdd	\x17j	G
+|f1 text
+|f2 text
+|f3 text
+|f4 text
+|f6 text
+|f7 text
+|f8 text
+|f [+]                     5,1            Top
+|f55 text
+|f56 text
+|f57 text
+|f58 text
+|f59 text
+|f60 text
+|f [+]                     59,1           Bot
+@14,1
+= f		20G	:sp\r	ggOnew\e
+|new
+|f1 text
+|f2 text
+|f3 text
+|f4 text
+|f5 text
+|f6 text
+|f [+]                     1,3            Top
+|f15 text
+|f16 text
+|f17 text
+|f18 text
+|f19 text
+|f20 text
+|f [+]                     21,1           27%
+@1,3
+= f		:vs\r	:windo set nu\r
+|  1 f1 text           |  1 f1 text
+|  2 f2 text           |  2 f2 text
+|  3 f3 text           |  3 f3 text
+|  4 f4 text           |  4 f4 text
+|  5 f5 text           |  5 f5 text
+|  6 f6 text           |  6 f6 text
+|  7 f7 text           |  7 f7 text
+|  8 f8 text           |  8 f8 text
+|  9 f9 text           |  9 f9 text
+| 10 f10 text          | 10 f10 text
+| 11 f11 text          | 11 f11 text
+| 12 f12 text          | 12 f12 text
+| 13 f13 text          | 13 f13 text
+| 14 f14 text          | 14 f14 text
+|f          1,1     Top f          1,1    Top
+@1,28
+= f		:vs\r	:set nowrap\r	3zl	\x17l
+|text                  |f1 text
+|text                  |f2 text
+|text                  |f3 text
+|text                  |f4 text
+|text                  |f5 text
+|text                  |f6 text
+|text                  |f7 text
+|text                  |f8 text
+|text                  |f9 text
+| text                 |f10 text
+| text                 |f11 text
+| text                 |f12 text
+| text                 |f13 text
+| text                 |f14 text
+|f          1,4     Top f          1,1    Top
+@1,24
+= f		:sp g\r	9GmA	\x17j	'A
+|g3 other text
+|g4 other text
+|g5 other text
+|g6 other text
+|g7 other text
+|g8 other text
+|g9 other text
+|g                         9,1             8%
+|g4 other text
+|g5 other text
+|g6 other text
+|g7 other text
+|g8 other text
+|g9 other text
+|g                         9,1            12%
+@14,1
+= f		:e g\r	9G	\x17^	\x17\x17
+|f1 text
+|f2 text
+|f3 text
+|f4 text
+|f5 text
+|f6 text
+|f7 text
+|f                         1,1            Top
+|g6 other text
+|g7 other text
+|g8 other text
+|g9 other text
+|g10 other text
+|g11 other text
+|g                         9,1            20%
+@12,1
+= f		\x17s	\x17v	\x17n	\x17c	\x17t
+|f1 text               |f1 text
+|f2 text               |f2 text
+|f3 text               |f3 text
+|f4 text               |f4 text
+|f5 text               |f5 text
+|f6 text               |f6 text
+|f7 text               |f7 text
+|f          1,1     Top f          1,1    Top
+|f1 text
+|f2 text
+|f3 text
+|f4 text
+|f5 text
+|f6 text
+|f                         1,1            Top
+@1,1
+= f		:sp g\r	:hide\r	:sb g\r
+|g1 other text
+|g2 other text
+|g3 other text
+|g4 other text
+|g5 other text
+|g6 other text
+|g7 other text
+|g                         1,1            Top
+|f1 text
+|f2 text
+|f3 text
+|f4 text
+|f5 text
+|f6 text
+|f                         1,1            Top
+@1,1
+= long		:vs\r	j$
+|short                 |short
+|The quick brown fox ju|The quick brown fox j
+|mps over the lazy dog,|umps over the lazy do
+| and then it sleeps in|g, and then it sleeps
+| the sun until noon.  | in the sun until noo
+|                      |n.
+|        after a tab Th|
+|e quick brown fox jump|        after a tab T
+|s over the lazy dog, a|he quick brown fox ju
+|nd then it sleeps in t|mps over the lazy dog
+|he sun until noon.    |, and then it sleeps
+|x                     |in the sun until noon
+|@                     |.
+|@                     |x
+|long       2,86    Top long       1,1    Top
+@5,20

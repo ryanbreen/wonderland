@@ -5,6 +5,7 @@ mod display;
 mod edit;
 mod format;
 mod insert;
+mod layout;
 mod motion;
 mod object;
 mod operate;
@@ -13,6 +14,7 @@ mod rows;
 #[cfg(test)]
 mod tests;
 mod typing;
+mod windows;
 use bu_diag::Diagnostics;
 use bu_lines::{Editor, Options};
 use bu_opt::{Arg, OptionValue, Spec};
@@ -71,18 +73,6 @@ const EX_OPTIONS: &[Spec] = options!(Spec::short_only("silent", 's'));
 const VI_OPTIONS: &[Spec] = options!(Spec::short_value("scriptin", 's'));
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     run_with_args("vi", env!("CARGO_PKG_VERSION"), argv)
-}
-
-/// A file name as a command line takes it.
-fn escaped(name: &[u8]) -> Vec<u8> {
-    let mut text = Vec::new();
-    for &b in name {
-        if b" \\%#$~|".contains(&b) {
-            text.push(b'\\');
-        }
-        text.push(b);
-    }
-    text
 }
 
 type Words<'a> = (Vec<OptionValue<'a>>, Vec<&'a OsStr>);
@@ -227,7 +217,7 @@ pub fn run_with_args(
             }
             "" => initial.push(opt.value.unwrap().as_bytes().to_vec()),
             "source" => {
-                let name = escaped(opt.value.unwrap().as_bytes());
+                let name = Editor::escaped(opt.value.unwrap().as_bytes());
                 initial.push([b"source ", &name[..]].concat());
             }
             "visual" if name == "ex" => visual = true,
@@ -466,7 +456,8 @@ fn screen(
                         After::Stay => continue,
                         done => {
                             if key == &Key::Byte(b':') {
-                                vi.covered = Some(pager.screen(&vi.drawn, tty.size().0));
+                                let (rows, cols) = tty.size();
+                                vi.covered = Some(pager.screen(&vi.drawn, rows, cols));
                             }
                             vi.pager = None;
                             vi.unsay();

@@ -32,6 +32,7 @@ impl Visual {
         Look {
             mode: self.mode(),
             asking: self.asking,
+            window: (self.windows.current, self.height),
             top: self.top,
             end: self.end(),
             after: self.end().saturating_sub(bottom),
@@ -44,6 +45,17 @@ impl Visual {
     /// down.
     fn settle_message(&mut self, before: Look) {
         self.follow(self.pos);
+        let window = (self.windows.current, self.height);
+        if before.window != window && self.windows.are_many() {
+            if before.window.0 == window.0 {
+                return;
+            }
+            // Another window has the cursor, which may have to scroll for it.
+            if !self.said && self.top != self.windows.entered {
+                self.message.clear();
+            }
+            return;
+        }
         let last = self.end().checked_sub(before.after);
         let rows = last.map(|last| self.between(before.top, last + 1));
         let same =
@@ -240,11 +252,11 @@ impl Typist for Visual {
 
     fn window(
         &mut self,
-        _editor: &mut Editor,
-        _command: WindowCommand,
-        _out: &mut dyn io::Write,
+        editor: &mut Editor,
+        command: WindowCommand,
+        out: &mut dyn io::Write,
     ) -> Result<bool> {
-        Ok(false)
+        self.serve(editor, command, out)
     }
 
     fn into_any(self: Box<Self>) -> Box<dyn Any> {

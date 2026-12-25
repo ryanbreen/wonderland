@@ -448,3 +448,77 @@ fn keys_match_vim() {
     let _ = std::fs::remove_file(doc);
     assert_eq!(failed, 0, "of {total} rows");
 }
+
+/// Every case of tests/screens.tsv, which tests/screens.py records from Vim.
+#[test]
+fn screens_match_vim() {
+    let table = include_str!("../tests/screens.tsv");
+    let folder = std::env::temp_dir().join(format!("vi-screens-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    // The names on the status lines are relative. No other test uses the current folder.
+    std::env::set_current_dir(&folder).unwrap();
+    let (files, cases) = table.split_once("\n= ").unwrap();
+    for file in files.lines() {
+        let [_, name, text] = file.split('\t').collect::<Vec<_>>()[..] else {
+            panic!("bad file {file}");
+        };
+        std::fs::write(name, unquote(text)).unwrap();
+    }
+    let mut failed = 0;
+    for case in cases.split("\n= ") {
+        let mut lines = case.lines();
+        let head = lines.next().unwrap();
+        let mut fields = head.split('\t');
+        let mut ed = Editor::new(Options {
+            ex: true,
+            ..Default::default()
+        });
+        ed.open(fields.next().unwrap().as_bytes(), &mut io::sink())
+            .unwrap();
+        ed.buffer.focus(1);
+        let options = format!("set so=0 display= {}", fields.next().unwrap());
+        ed.command(options.as_bytes(), &mut io::empty(), &mut io::sink())
+            .unwrap();
+        let mut vi = Visual::new(ed);
+        let look = |vi: &mut Visual| {
+            let (mut rows, row, col) = vi.frame(16, 44);
+            rows.pop();
+            let plain = |row: Vec<u8>| {
+                let text = String::from_utf8(row).unwrap();
+                let mut parts = text.split("\x1b[");
+                let mut out = parts.next().unwrap().to_owned();
+                for part in parts {
+                    out += part.split_once('m').unwrap().1;
+                }
+                format!("|{}", out.trim_end())
+            };
+            let mut rows: Vec<_> = rows.into_iter().map(plain).collect();
+            rows.push(format!("@{row},{col}"));
+            rows
+        };
+        look(&mut vi);
+        for step in fields {
+            for b in unquote(step) {
+                let key = match b {
+                    27 => Key::Escape,
+                    13 => Key::Enter,
+                    _ => Key::Byte(b),
+                };
+                vi.key(key, &mut Vec::new());
+            }
+            look(&mut vi);
+        }
+        let (got, wanted) = (look(&mut vi), lines.collect::<Vec<_>>());
+        if got != wanted {
+            failed += 1;
+            println!("= {head}");
+            for (got, wanted) in got.iter().zip(&wanted) {
+                let mark = if got == wanted { ' ' } else { '!' };
+                println!("{mark} {got:46} {wanted}");
+            }
+        }
+    }
+    std::env::set_current_dir("/").unwrap();
+    std::fs::remove_dir_all(folder).unwrap();
+    assert_eq!(failed, 0);
+}

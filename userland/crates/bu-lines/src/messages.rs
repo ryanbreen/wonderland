@@ -43,6 +43,17 @@ const MESSAGES: &[(&str, &str, bool)] = &[
         false,
     ),
     ("Argument required", "E471: Argument required", false),
+    ("Not enough room", "E36: Not enough room", false),
+    (
+        "Cannot rotate when another window is split",
+        "E443: Cannot rotate when another window is split",
+        false,
+    ),
+    (
+        "Other window contains changes",
+        "E445: Other window contains changes",
+        false,
+    ),
     (
         "Buffer with this name already exists",
         "E95: Buffer with this name already exists",

@@ -4,7 +4,7 @@ use super::{
     buffer::Text,
     buffers::{Deletion, Leaving, List, Step},
     files,
-    maps::{self, MapCommand, WindowCommand},
+    maps::{self, MapCommand, Side as Place, Size, WindowCommand},
     pattern::Pattern,
     seen,
     settings::Scope,
@@ -60,6 +60,24 @@ pub(crate) enum More {
     /// Run a command in each file of a list.
     Each(List),
     View,
+    /// Make a window, for another file if there is an argument.
+    Split {
+        across: bool,
+        view: bool,
+    },
+    /// Make a window for a new text.
+    SplitNew {
+        across: bool,
+    },
+    SplitBuffer,
+    /// A command whose window comes at some place.
+    Placed(Place),
+    Beside,
+    Close,
+    Only,
+    Resize,
+    WindowKey,
+    EachWindow,
     Set(Scope),
     Let,
     Messages,
@@ -73,7 +91,7 @@ const SCRIPT: &str = "Vim's script language is not here";
 const COLORS: &str = "Syntax colors are not here";
 const PLUGINS: &str = "Plug-ins and file types are not here";
 const HELP: &str = "The reference manual is not here; see vi(1)";
-const WINDOWS: &str = "There is one window here";
+const TABS: &str = "There are no tab pages here";
 
 /// A command's name, how short it can be, and what it is.
 const COMMANDS: &[(&str, usize, More)] = &[
@@ -165,19 +183,54 @@ const COMMANDS: &[(&str, usize, More)] = &[
     ("perl", 2, More::Refused(SCRIPT)),
     ("lua", 3, More::Refused(SCRIPT)),
     ("help", 1, More::Refused(HELP)),
-    ("split", 2, More::Refused(WINDOWS)),
-    ("vsplit", 2, More::Refused(WINDOWS)),
-    ("sview", 2, More::Refused(WINDOWS)),
-    ("new", 3, More::Refused(WINDOWS)),
-    ("vnew", 3, More::Refused(WINDOWS)),
-    ("tabnew", 6, More::Refused(WINDOWS)),
-    ("tabedit", 4, More::Refused(WINDOWS)),
-    ("tabnext", 4, More::Refused(WINDOWS)),
-    ("tabprevious", 4, More::Refused(WINDOWS)),
-    ("tabclose", 4, More::Refused(WINDOWS)),
-    ("wincmd", 4, More::Refused(WINDOWS)),
-    ("close", 3, More::Refused(WINDOWS)),
-    ("only", 2, More::Nothing),
+    (
+        "split",
+        2,
+        More::Split {
+            across: false,
+            view: false,
+        },
+    ),
+    (
+        "vsplit",
+        2,
+        More::Split {
+            across: true,
+            view: false,
+        },
+    ),
+    (
+        "sview",
+        2,
+        More::Split {
+            across: false,
+            view: true,
+        },
+    ),
+    ("new", 3, More::SplitNew { across: false }),
+    ("vnew", 3, More::SplitNew { across: true }),
+    ("sbuffer", 2, More::SplitBuffer),
+    ("vertical", 4, More::Beside),
+    ("aboveleft", 3, More::Placed(Place::Before)),
+    ("leftabove", 5, More::Placed(Place::Before)),
+    ("belowright", 3, More::Placed(Place::After)),
+    ("rightbelow", 6, More::Placed(Place::After)),
+    ("topleft", 2, More::Placed(Place::First)),
+    ("botright", 2, More::Placed(Place::Last)),
+    ("close", 3, More::Close),
+    ("only", 2, More::Only),
+    ("resize", 3, More::Resize),
+    ("wincmd", 4, More::WindowKey),
+    ("windo", 5, More::EachWindow),
+    ("tab", 3, More::Refused(TABS)),
+    ("tabnew", 6, More::Refused(TABS)),
+    ("tabedit", 4, More::Refused(TABS)),
+    ("tabnext", 4, More::Refused(TABS)),
+    ("tabprevious", 4, More::Refused(TABS)),
+    ("tabNext", 4, More::Refused(TABS)),
+    ("tabclose", 4, More::Refused(TABS)),
+    ("tabonly", 4, More::Refused(TABS)),
+    ("tabs", 4, More::Refused(TABS)),
 ];
 
 /// Read the name of one of these commands, and the ! after it.
@@ -220,7 +273,20 @@ pub(crate) fn numbered(s: &mut &[u8]) -> Option<(usize, usize)> {
         high = number(&mut rest).ok()??;
     }
     let what = command(&mut &rest.trim_ascii_start()[..])?.0;
-    if !matches!(what, More::Buffer | More::Step(_) | More::DeleteBuffer(_)) {
+    let counts = matches!(
+        what,
+        More::Buffer
+            | More::Step(_)
+            | More::DeleteBuffer(_)
+            | More::Split { .. }
+            | More::SplitNew { .. }
+            | More::SplitBuffer
+            | More::Placed(_)
+            | More::Beside
+            | More::Resize
+            | More::WindowKey
+    );
+    if !counts {
         return None;
     }
     *s = rest;
@@ -232,7 +298,13 @@ impl More {
     pub(crate) fn takes_bars(self) -> bool {
         matches!(
             self,
-            More::Normal | More::Refused(SCRIPT) | More::Hide | More::Each(_)
+            More::Normal
+                | More::Refused(SCRIPT)
+                | More::Hide
+                | More::Each(_)
+                | More::EachWindow
+                | More::Placed(_)
+                | More::Beside
         )
     }
 
@@ -501,10 +573,101 @@ impl Editor {
             More::Each(list) => return self.in_each(list, bang, args, out),
             More::Hide if args.is_empty() => {
                 // Closing the window hides its text.
-                if self.window_command(WindowCommand::Hide, out)? {
-                    return Ok(());
+                return self.close_window(false, true, out);
+            }
+            More::Close => return self.close_window(bang, false, out),
+            More::Only => {
+                self.window_command(WindowCommand::Only { force: bang }, out)?;
+            }
+            More::Split { across, view } => {
+                let (first, args) = self.make_window(across, range, args, out)?;
+                let result = match &args[..] {
+                    b"" => Ok(()),
+                    _ if view => self.more(More::View, false, None, &args, out),
+                    _ => self.file_command(b'e', None, &args, false, out),
+                };
+                if view {
+                    self.set_flag("readonly", true);
                 }
-                return Err("Another window has this text");
+                return self.settle_window(result, first, out);
+            }
+            More::SplitNew { across } => {
+                let (first, args) = self.make_window(across, range, args, out)?;
+                let how = Leaving {
+                    hide: true,
+                    ..Default::default()
+                };
+                let result = self.new_buffer(how).and_then(|()| match &args[..] {
+                    b"" => Ok(()),
+                    _ => self.file_command(b'e', None, &args, false, out),
+                });
+                return self.settle_window(result, first, out);
+            }
+            More::SplitBuffer => {
+                let mut args = args;
+                let first = super::commands::first_command(&mut args)?;
+                let number = self.wanted_buffer(range.map(|r| r.1), args)?;
+                self.make_window(false, None, b"", out)?;
+                let result = self.go_to_buffer(number, buffer, out);
+                return self.settle_window(result, first, out);
+            }
+            More::Beside | More::Placed(_) => {
+                if args.is_empty() {
+                    return Err("Argument required");
+                }
+                let before = self.shape;
+                match what {
+                    More::Placed(place) => self.shape.0 = place,
+                    _ => self.shape.1 = true,
+                }
+                let mut line = args.to_vec();
+                if let Some((_, count)) = range {
+                    line.splice(0..0, count.to_string().bytes());
+                }
+                let result = self.execute(&line, &mut std::io::empty(), out);
+                self.shape = before;
+                return result;
+            }
+            More::Resize => {
+                let mut size = args;
+                let sign = match size.first() {
+                    Some(b'+') => 1,
+                    Some(b'-') => -1,
+                    _ => 0,
+                };
+                size = &size[usize::from(sign != 0)..];
+                let given = number(&mut size)?;
+                if !size.is_empty() {
+                    return Err("Invalid argument");
+                }
+                let size = match given.or(range.map(|r| r.1)) {
+                    None if sign == 0 => Size::Most,
+                    Some(size) if sign == 0 => Size::Exactly(size),
+                    size => Size::More(sign * size.unwrap_or(1) as isize),
+                };
+                let across = self.shape.1;
+                self.window_command(WindowCommand::Resize { across, size }, out)?;
+            }
+            More::WindowKey => {
+                let [key] = args else {
+                    return Err("Invalid argument");
+                };
+                let count = range.map(|r| r.1);
+                self.window_command(WindowCommand::Key { key: *key, count }, out)?;
+            }
+            More::EachWindow => {
+                if args.is_empty() {
+                    return Err("Argument required");
+                }
+                let mut at = 1;
+                while self.window_command(WindowCommand::Go(at), out)? {
+                    self.checkpoint()?;
+                    self.execute(args, &mut std::io::empty(), out)?;
+                    if self.quit {
+                        break;
+                    }
+                    at += 1;
+                }
             }
             More::Hide => {
                 let hidden = self.flag("hidden");

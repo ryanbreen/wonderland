@@ -27,11 +27,50 @@ pub trait Typist {
 /// What a command wants of the windows: Vim's reference manual, windows.txt.
 #[derive(Clone, Debug)]
 pub enum WindowCommand {
-    /// Close the window, or with the last one end the editor.
-    Quit,
-    /// Close the window, whose text stays.
-    Hide,
+    /// Make another window for the text, and go to it.
+    Split {
+        across: bool,
+        side: Side,
+        /// Its rows or columns.
+        size: Option<usize>,
+    },
+    /// Close the window. The last one stays, and with `hide` so does its text.
+    Close { force: bool, hide: bool },
+    /// Close all other windows.
+    Only { force: bool },
+    /// Close the other windows that show a file, and this one too if others are left.
+    Forget(usize),
+    /// Name the alternate file of the window that was split.
+    Alternate(usize),
+    /// Give the window more or fewer rows or columns.
+    Resize { across: bool, size: Size },
+    /// What a key does after Ctrl-W.
+    Key { key: u8, count: Option<usize> },
+    /// Go to a window by its number, from 1. Fails if there is none.
+    Go(usize),
 }
+
+/// Where a new window comes.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Side {
+    /// Where the options splitbelow and splitright say.
+    #[default]
+    Usual,
+    Before,
+    After,
+    /// At a side of the screen.
+    First,
+    Last,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum Size {
+    Most,
+    Exactly(usize),
+    More(isize),
+}
+
+const NO_WINDOWS: &str = "There are no windows without a screen";
 
 impl Editor {
     pub(crate) fn window_command(
@@ -41,7 +80,11 @@ impl Editor {
     ) -> Result<bool> {
         if !self.ask {
             return match command {
-                WindowCommand::Quit | WindowCommand::Hide => Ok(false),
+                WindowCommand::Close { .. }
+                | WindowCommand::Forget(_)
+                | WindowCommand::Go(_)
+                | WindowCommand::Only { .. } => Ok(false),
+                _ => Err(NO_WINDOWS),
             };
         }
         let mut typist = self

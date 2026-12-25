@@ -1,0 +1,155 @@
+#!/usr/bin/env python3
+"""Compare vi's screens with Vim's: folded lines, windows, and status lines.
+
+Each case opens a file, gives some keys, and looks at the screen after each step. The test
+`screens_match_vim` in src/tests.rs does the same here and wants the same screens.
+
+    python3 screens.py > screens.tsv        record the table again
+
+This runs in the reference image (tools/bcapture/README.md). A line that starts with "="
+begins a case: the file, options, and the steps. Then come the rows of the screen after the
+last step, without the last one, which has the messages, and a line with "@" and the row
+and the column of the cursor. The lines that start with "file" have the texts.
+"""
+
+import json
+import os
+import subprocess
+import tempfile
+
+LINES, COLUMNS = 16, 44
+RUNNER = r"""
+set nomore undoreload=0 noswapfile viminfo= encoding=utf-8 shortmess=aoOtTIF nohlsearch
+let s:out = []
+let s:cases = json_decode(join(readfile('cases.json'), ''))
+let s:next = 0
+while s:next < len(s:cases)
+  while s:next < len(s:cases)
+    let s:case = s:cases[s:next]
+    let s:next += 1
+    silent only!
+    silent %bwipeout!
+    set wrap nolinebreak showbreak= nolist listchars=eol:$ so=0 siso=0 nonumber norelativenumber
+    set display= laststatus=1 ruler noequalalways equalalways nosplitbelow nosplitright nohidden
+    clearjumps
+    execute 'silent edit' s:case[0]
+    if s:case[1] !=# ''
+      execute 'set' s:case[1]
+    endif
+    redraw!
+    for s:step in s:case[2]
+      silent! call feedkeys(s:step, 'tx')
+      redraw!
+    endfor
+    let s:place = screenpos(win_getid(), line('.'), col('.'))
+    let s:cursor = s:place.row . ',' . s:place.curscol
+    let s:rows = []
+    for s:row in range(1, &lines - 1)
+      call add(s:rows, join(map(range(1, &columns), 'screenstring(s:row, v:val)'), ''))
+    endfor
+    call add(s:out, s:rows + [s:cursor])
+  endwhile
+endwhile
+call writefile([json_encode(s:out)], 'results.json')
+quitall!
+"""
+LONG = "The quick brown fox jumps over the lazy dog, and then it sleeps in the sun until noon."
+FILES = {
+    "f": "".join(f"f{n} text\n" for n in range(1, 61)),
+    "g": "".join(f"g{n} other text\n" for n in range(1, 31)),
+    "h": "one\ntwo\n",
+    "long": f"short\n{LONG}\n\n\tafter a tab {LONG}\nx\n{LONG * 9}\nlast\n",
+    "wide": "a\u4e16\u754c" + "\u4e16" * 40 + "\ne\u0301" * 3 + "x" * 41 + "\u754c\u754c\nend\n",
+    "a name that is long.txt": "x\n",
+}
+CASES = [
+    # Folded lines.
+    *[("long", options, steps) for options in ["", "lbr", "nowrap", "sbr=>>", "nu", "list"]
+      for steps in [["jgj"], ["j$"], ["jg$"], ["3jw2gj"], ["5j"]]],
+    ("long", "lbr sbr=+++ nu", ["5jg$"]),
+    ("long", "so=3", ["5j"]),
+    ("long", "display=lastline", ["gg"]),
+    ("long", "display=truncate", ["gg"]),
+    ("long", "", ["6G", "100l", "\x05\x05"]),
+    ("long", "", ["6G$"]),
+    ("long", "", ["6G$", "gk", "g0"]),
+    ("wide", "", ["$"]),
+    ("wide", "", ["4G$"]),
+    ("wide", "nowrap", ["40l"]),
+    # Windows and their status lines.
+    ("f", "", [":sp\r"]),
+    ("f", "", [":vs\r"]),
+    ("f", "", [":sp g\r", "5j", "dd"]),
+    ("f", "", [":vs g\r", "12G", "\x17l"]),
+    ("f", "", [":new\r", "iabc\x1b"]),
+    ("f", "", [":vnew\r", ":q\r"]),
+    ("f", "sb spr", [":sp g\r", ":vs h\r"]),
+    ("f", "so=3", ["30G", ":sp\r", "\x17j"]),
+    ("f", "so=3", ["30G", ":sp\r", ":sp\r", "\x17j"]),
+    ("f", "noea", ["30G", ":sp\r", ":sp\r", "\x17c"]),
+    ("f", "", ["10G", ":sp\r", "5\x17+", "\x17p"]),
+    ("f", "", ["10G", ":sp\r", ":res 3\r"]),
+    ("f", "", [":sp\r", ":vs\r", "\x17_", "\x17|"]),
+    ("f", "", [":sp\r", ":vs\r", "10\x17<", "\x17="]),
+    ("f", "", [":vs g\r", ":sp h\r", "\x17l", "\x17K"]),
+    ("f", "", [":vs g\r", ":sp h\r", "\x17J"]),
+    ("f", "", [":vs g\r", ":sp h\r", "\x17H"]),
+    ("f", "", [":sp g\r", ":sp h\r", "\x17r", "\x17x"]),
+    ("f", "", [":sp g\r", ":sp h\r", "\x17b", "\x17k", "\x17q"]),
+    ("f", "", [":sp g\r", ":sp h\r", "\x17o"]),
+    ("f", "", [":sp g\r", "dd", ":sp h\r", ":only\r"]),
+    ("f", "", [":sp g\r", ":sp h\r", ":bd g\r"]),
+    ("f", "ls=2", [":set ro\r"]),
+    ("f", "ls=0", [":sp h\r"]),
+    ("f", "noru", [":vs a\\ name\\ that\\ is\\ long.txt\r"]),
+    ("f", "", [":vs a\\ name\\ that\\ is\\ long.txt\r"]),
+    ("f", "", [":12vs g\r", "9G"]),
+    ("f", "", [":5vs g\r"]),
+    ("f", "", [":bo sp g\r", ":to vs h\r"]),
+    ("f", "", [":vert sb f\r", ":e g\r"]),
+    ("f", "", [":sp\r", "5Gdd", "\x17j", "G"]),
+    ("f", "", ["20G", ":sp\r", "ggOnew\x1b"]),
+    ("f", "", [":vs\r", ":windo set nu\r"]),
+    ("f", "", [":vs\r", ":set nowrap\r", "3zl", "\x17l"]),
+    ("f", "", [":sp g\r", "9GmA", "\x17j", "'A"]),
+    ("f", "", [":e g\r", "9G", "\x17^", "\x17\x17"]),
+    ("f", "", ["\x17s", "\x17v", "\x17n", "\x17c", "\x17t"]),
+    ("f", "", [":sp g\r", ":hide\r", ":sb g\r"]),
+    ("long", "", [":vs\r", "j$"]),
+]
+
+
+def quote(text):
+    """Quote as in keys.tsv, control characters as \\x and two digits."""
+    names = {"\\": "\\\\", "\n": "\\n", "\r": "\\r", "\t": "\\t", "\x1b": "\\e"}
+    return "".join(names.get(c, f"\\x{ord(c):02x}" if c < " " else c) for c in text)
+
+
+def main():
+    with tempfile.TemporaryDirectory() as folder:
+        os.chdir(folder)
+        for name, text in FILES.items():
+            with open(name, "w", encoding="utf-8") as file:
+                file.write(text)
+        with open("cases.json", "w", encoding="utf-8") as file:
+            json.dump(CASES, file)
+        with open("screens.vim", "w", encoding="utf-8") as file:
+            file.write(RUNNER)
+        size = f"set lines={LINES} columns={COLUMNS}"
+        options = ["--not-a-term", "-N", "-u", "NONE", "-i", "NONE", "--cmd", size]
+        environment = os.environ | {"LC_ALL": "C.UTF-8"}
+        subprocess.run(["vim", *options, "-S", "screens.vim"], env=environment, check=False,
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=60)
+        with open("results.json", encoding="utf-8") as file:
+            results = json.load(file)
+    for name, text in FILES.items():
+        print("file", name, quote(text), sep="\t")
+    for (name, options, steps), rows in zip(CASES, results, strict=True):
+        print(f"= {name}", options, *map(quote, steps), sep="\t")
+        for row in rows[:-1]:
+            print(f"|{row.rstrip()}")
+        print(f"@{rows[-1]}")
+
+
+main()

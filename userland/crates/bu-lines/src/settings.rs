@@ -25,6 +25,7 @@ const OPTIONS: &[Entry] = &[
     ("directory", "dir", Text(b"")),
     ("display", "dy", Text(b"")),
     ("edcompatible", "ed", Flag(false)),
+    ("equalalways", "ea", Flag(true)),
     ("errorbells", "eb", Flag(false)),
     ("expandtab", "et", Flag(false)),
     ("exrc", "", Flag(false)),
@@ -34,6 +35,7 @@ const OPTIONS: &[Entry] = &[
     ("ignorecase", "ic", Flag(false)),
     ("incsearch", "is", Flag(false)),
     ("joinspaces", "js", Flag(true)),
+    ("laststatus", "ls", Number(1)),
     ("linebreak", "lbr", Flag(false)),
     ("list", "", Flag(false)),
     ("listchars", "lcs", Text(b"eol:$")),
@@ -72,6 +74,8 @@ const OPTIONS: &[Entry] = &[
     ("smartindent", "si", Flag(false)),
     ("smarttab", "sta", Flag(false)),
     ("softtabstop", "sts", Number(0)),
+    ("splitbelow", "sb", Flag(false)),
+    ("splitright", "spr", Flag(false)),
     ("swapfile", "swf", Flag(true)),
     ("tabstop", "ts", Number(8)),
     ("taglength", "tl", Number(0)),
@@ -104,7 +108,6 @@ const FIXED: &[(&str, &str, &[&str])] = &[
     ("fileformat", "ff", &["=unix"]),
     ("fileformats", "ffs", &["=unix"]),
     ("fixendofline", "fixeol", &[""]),
-    ("laststatus", "ls", &["=0", "=1"]),
     ("lazyredraw", "lz", &["no"]),
     ("modeline", "ml", &["no"]),
     ("mouse", "", &["="]),
@@ -154,13 +157,14 @@ const LOCAL: &[&str] = &[
     "wrap",
     "wrapmargin",
 ];
-/// Those of them that belong to the window.
+/// Options that each window has values of its own for.
 const OF_WINDOW: &[&str] = &[
     "linebreak",
     "list",
     "number",
     "numberwidth",
     "relativenumber",
+    "scroll",
     "wrap",
 ];
 
@@ -295,6 +299,10 @@ impl Editor {
     }
     pub(crate) fn set_local(&mut self, local: Local) {
         self.take_options(&local, LOCAL);
+    }
+    /// Vim's reference manual, 'scroll': half of the window's rows after they change.
+    pub fn window_changed(&mut self, rows: usize) {
+        self.settings.numbers.insert("scroll", (rows / 2).max(1));
     }
     /// Use the options of another window.
     pub fn set_window_options(&mut self, local: &Local) {

@@ -2,8 +2,8 @@
 //! number. The one that is edited is in the editor itself, and the others wait in a list,
 //! with their text if an option, a command, or another window keeps it.
 use super::{
-    address::number, files::Disk, recovery, seen, settings::Local, Buffer, Editor, Result,
-    MODIFIED, WRITE,
+    address::number, files::Disk, maps::WindowCommand, recovery, seen, settings::Local, Buffer,
+    Editor, Result, MODIFIED, WRITE,
 };
 use std::{collections::BTreeMap, io::Write};
 
@@ -93,6 +93,8 @@ pub(crate) struct Other {
     left: Left,
     /// Where the cursor was, or where it starts.
     place: Option<(usize, usize)>,
+    /// The window that had it is another one, or gone, so that :ls does not know its line.
+    apart: bool,
     disk: Disk,
     renamed: bool,
     recovery: recovery::Recovery,
@@ -108,6 +110,7 @@ impl Other {
             text: None,
             left: Left::default(),
             place: None,
+            apart: false,
             disk: Disk::Unknown,
             renamed: false,
             recovery: Default::default(),
@@ -313,7 +316,8 @@ impl Editor {
     }
     /// Whether there is nothing here yet, so that the next file takes this one's number.
     fn is_vacant(&self) -> bool {
-        self.name.is_empty() && self.buffer.is_empty() && !self.buffer.modified()
+        let shown = self.elsewhere.contains(&self.number);
+        self.name.is_empty() && self.buffer.is_empty() && !self.buffer.modified() && !shown
     }
 
     /// Go to a file by its name, or read the one that is edited again.
@@ -359,8 +363,9 @@ impl Editor {
         if there {
             self.make_room(number, name, keep);
             self.loaded = true;
-            let place = self.place.unwrap_or((1, 0));
-            self.arrive_at(place);
+            // Another window that shows the file has its own place there.
+            let own = self.place.filter(|_| !self.elsewhere.contains(&number));
+            self.arrive_at(own.unwrap_or((1, 0)));
             self.note = self.describe();
             return Ok(());
         }
@@ -374,6 +379,7 @@ impl Editor {
         self.options.readonly = readonly;
         let (data, flags) = read?;
         self.make_room(number, name, keep);
+        self.went = None;
         self.load(name, &data);
         self.disk = disk;
         if let Some(flags) = flags {
@@ -451,6 +457,7 @@ impl Editor {
             text: keep.then_some(old),
             left,
             place,
+            apart: false,
             disk: std::mem::take(&mut self.disk),
             renamed: std::mem::take(&mut self.renamed),
             recovery: match keep {
@@ -466,6 +473,7 @@ impl Editor {
     /// Make another file the one that is edited.
     fn adopt(&mut self, next: Other) {
         self.toggle = false;
+        self.apart = next.apart && next.text.is_none();
         self.number = next.number;
         self.unlisted = !next.listed;
         self.name = next.name;
@@ -753,7 +761,9 @@ impl Editor {
                 other.is_modified(),
                 other.text.is_some() && other.local.is_readonly(),
             ];
-            let row = other.place.map_or(0, |place| place.0);
+            let apart = other.apart || self.elsewhere.contains(&other.number);
+            let place = other.place.filter(|_| !apart);
+            let row = place.map_or(0, |place| place.0);
             line(other.number, state, &other.name, row);
         }
         let state = [
@@ -828,12 +838,17 @@ impl Editor {
         // Going to another file that goes away too is no use.
         numbers.sort_by_key(|&n| n == self.number);
         for number in numbers {
+            if !force && self.is_unsaved(number) {
+                let text = number.to_string();
+                return Err(self.blame(text.as_bytes(), "Buffer not saved"));
+            }
+            // The windows that show it go away too, as long as another one stays.
+            let gone = number == self.number && self.unlisted && what == Deletion::Delete;
+            if !gone && !self.elsewhere.is_empty() {
+                self.window_command(WindowCommand::Forget(number), out)?;
+            }
             if number == self.number {
-                if !force && self.buffer.modified() {
-                    let text = number.to_string();
-                    return Err(self.blame(text.as_bytes(), "Buffer not saved"));
-                }
-                if self.unlisted && what == Deletion::Delete {
+                if gone {
                     continue;
                 }
                 self.leave_buffer(what, out)?;
@@ -842,10 +857,6 @@ impl Editor {
                     continue;
                 };
                 let other = &mut self.others[at];
-                if !force && other.is_modified() {
-                    let text = number.to_string();
-                    return Err(self.blame(text.as_bytes(), "Buffer not saved"));
-                }
                 let there = other.text.is_some() || what != Deletion::Unload && other.listed;
                 if !there && what != Deletion::Wipe {
                     continue;
@@ -1014,6 +1025,119 @@ impl Editor {
         self.quiet = true;
     }
 
+    /// Close the window, or fail if it is the last one or its text would be lost.
+    pub(crate) fn close_window(
+        &mut self,
+        force: bool,
+        hide: bool,
+        out: &mut dyn Write,
+    ) -> Result<()> {
+        let kept = force || hide || self.flag("hidden") || self.elsewhere.contains(&self.number);
+        if !kept {
+            let how = Leaving {
+                write: true,
+                ..Default::default()
+            };
+            self.save_or_fail(how)?;
+        }
+        match self.window_command(WindowCommand::Close { force, hide }, out)? {
+            true => Ok(()),
+            false => Err("Another window has this text"),
+        }
+    }
+    /// Make a window where the commands before this one say. Returns the command that comes
+    /// first in it, and the rest of the arguments.
+    pub(crate) fn make_window(
+        &mut self,
+        across: bool,
+        range: Option<(usize, usize)>,
+        mut args: &[u8],
+        out: &mut dyn Write,
+    ) -> Result<(Option<Vec<u8>>, Vec<u8>)> {
+        let first = super::commands::first_command(&mut args)?;
+        // The name of a file is about the window that the command is given in.
+        let args = match args {
+            b"" => Vec::new(),
+            _ => Self::escaped(&self.filename(args)?),
+        };
+        let command = WindowCommand::Split {
+            across: across || self.shape.1,
+            side: self.shape.0,
+            size: range.map(|range| range.1),
+        };
+        self.window_command(command, out)?;
+        Ok((first, args))
+    }
+    /// Run the first command in a new window, which goes away again if its file could not
+    /// be read.
+    pub(crate) fn settle_window(
+        &mut self,
+        result: Result<()>,
+        first: Option<Vec<u8>>,
+        out: &mut dyn Write,
+    ) -> Result<()> {
+        if let Err(error) = result {
+            let close = WindowCommand::Close {
+                force: true,
+                hide: false,
+            };
+            self.window_command(close, out)?;
+            return Err(error);
+        }
+        self.window_command(WindowCommand::Alternate(self.number), out)?;
+        self.run_first(first, out)
+    }
+    /// Make the file of another window the one that is edited. The text that was here goes
+    /// away, unless a window or the option hidden keeps it, or `hide`, or it is not saved
+    /// and `force` is not set.
+    pub fn show(
+        &mut self,
+        number: usize,
+        force: bool,
+        hide: bool,
+        out: &mut dyn Write,
+    ) -> Result<()> {
+        if number == self.number {
+            return Ok(());
+        }
+        let kept = hide || !force && (self.flag("hidden") || self.buffer.modified());
+        let keep = kept || self.elsewhere.contains(&self.number);
+        let name = self.name_of(number).ok_or(UNKNOWN)?.to_vec();
+        let jumping = std::mem::replace(&mut self.jumping, true);
+        let (note, left) = (std::mem::take(&mut self.note), self.number);
+        let result = self.enter(number, &name, keep, out);
+        self.jumping = jumping;
+        self.note = note;
+        (self.loaded, self.went) = (false, None);
+        if let Some(other) = self.others.iter_mut().find(|other| other.number == left) {
+            other.apart = true;
+        }
+        result
+    }
+    /// Let the text of a file go that no window shows any more, unless it is to stay.
+    /// Returns whether the file has unsaved text, which always stays.
+    pub fn release(&mut self, number: usize) -> bool {
+        let Some(at) = self.others.iter().position(|o| o.number == number) else {
+            return false;
+        };
+        let modified = self.others[at].is_modified();
+        if !modified && !self.elsewhere.contains(&number) && !self.flag("hidden") {
+            self.empty_other(at, Deletion::Unload);
+        }
+        modified
+    }
+    /// Whether the text of a file is not saved.
+    pub fn is_unsaved(&self, number: usize) -> bool {
+        match number == self.number {
+            true => self.buffer.modified(),
+            false => self.other_file(number).is_some_and(Other::is_modified),
+        }
+    }
+    /// Name the file that # stands for, which each window has its own of.
+    pub fn set_alternate(&mut self, number: Option<usize>) {
+        self.other = number.unwrap_or(0);
+    }
+
     /// Do something in another file, and come back. Its text has to be here.
     fn within<T>(&mut self, number: usize, run: impl FnOnce(&mut Self) -> T) -> Option<T> {
         let at = self.others.iter().position(|o| o.number == number)?;
@@ -1041,13 +1165,17 @@ impl Editor {
     /// that is edited back.
     pub fn swap_text(&mut self, number: usize) -> usize {
         let home = self.number;
-        if let Some(other) = self.others.iter_mut().find(|other| other.number == number) {
+        let own = self.local();
+        let there = |other: &&mut Other| other.number == number && other.text.is_some();
+        if let Some(other) = self.others.iter_mut().find(there) {
             if let Some(text) = &mut other.text {
                 std::mem::swap(text, &mut self.buffer);
-                std::mem::swap(&mut other.name, &mut self.name);
-                other.number = home;
-                self.number = number;
             }
+            std::mem::swap(&mut other.name, &mut self.name);
+            other.number = home;
+            self.number = number;
+            let local = std::mem::replace(&mut other.local, own);
+            self.set_local(local);
         }
         home
     }
