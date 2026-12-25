@@ -6,7 +6,11 @@
 //! bytes: the one whose strings of d bytes occur in the most samples. A string
 //! that was chosen once counts for nothing after that.
 use super::*;
-use crate::{matcher::Matcher, params::Params, write::tables};
+use crate::{
+    matcher::{Matcher, Part, PAD},
+    params::Params,
+    write::{tables, Packer},
+};
 
 /// How to choose the content.
 #[derive(Clone, Debug)]
@@ -170,13 +174,21 @@ impl<'a> Strings<'a> {
     }
 }
 
-/// A matcher that knows `content`, for these samples. Its window holds the
-/// longest one, because a sample that outgrows it would take the content away.
+/// A matcher that knows `content`, for these samples.
 fn primed(content: &[u8], samples: &[&[u8]], level: i32) -> Matcher {
     let size = content.len() + average(samples);
-    let longest = samples.iter().map(|s| s.len()).max().unwrap_or(0);
     let params = Params::new(level, Some(size as u64));
-    Matcher::new(params, None, longest.max(BLOCK), content, true)
+    let mut m = Matcher::new(params, None);
+    let data = [content, &[0; PAD]].concat();
+    m.prime(Part {
+        data: &data,
+        base: 1,
+        low: 0,
+        start: content.len(),
+        end: content.len(),
+        reach: usize::MAX,
+    });
+    m
 }
 
 fn average(samples: &[&[u8]]) -> usize {
@@ -193,11 +205,14 @@ fn some<'a>(samples: &[&'a [u8]]) -> Vec<&'a [u8]> {
 fn cost(data: &[u8], samples: &[&[u8]], level: i32) -> Result<usize> {
     let dictionary = Dictionary::new(data.to_vec())?;
     let mut m = primed(&dictionary.content, samples, level);
-    let mut total = 0;
+    let (mut packer, mut packed, mut total) = (Packer::new(), Vec::new(), 0);
     for sample in samples {
-        for (block, found) in sample.chunks(BLOCK).zip(m.sample(sample)) {
-            total += write::compress(&found, block.len()).map_or(block.len(), |b| b.len());
-        }
+        packer.reset();
+        m.sample(&dictionary.content, sample, |found, size| {
+            packed.clear();
+            let smaller = packer.pack(found, size, 1, false, &mut packed);
+            total += if smaller { packed.len() - 3 } else { size };
+        });
     }
     Ok(total)
 }
@@ -208,16 +223,18 @@ fn finish(content: &[u8], samples: &[&[u8]], t: &Training) -> Vec<u8> {
     let content = &[&[0; 8][content.len().min(8)..], content].concat();
     let samples = &some(samples);
     let mut m = primed(content, samples, t.level);
-    let (mut literals, mut codes) = (vec![0; 256], [vec![0; 31], vec![0; 53], vec![0; 36]]);
-    for found in samples.iter().flat_map(|sample| m.sample(sample)) {
-        for &b in &found.literals {
-            literals[usize::from(b)] += 1;
-        }
-        for &[run, offset, len] in &found.list {
-            codes[0][offset.ilog2() as usize] += 1;
-            codes[1][ML.partition_point(|&x| x <= len) - 1] += 1;
-            codes[2][LL.partition_point(|&x| x <= run) - 1] += 1;
-        }
+    let (mut literals, mut codes) = ([0; 256], [vec![0; 31], vec![0; 53], vec![0; 36]]);
+    for sample in samples {
+        m.sample(content, sample, |found, _| {
+            for &b in found.literals() {
+                literals[usize::from(b)] += 1;
+            }
+            for s in &found.list {
+                codes[0][s.offset.ilog2() as usize] += 1;
+                codes[1][usize::from(write::len_code(s.len))] += 1;
+                codes[2][usize::from(write::run_code(s.run))] += 1;
+            }
+        });
     }
     let mut hash = Hash::new();
     hash.add(content);

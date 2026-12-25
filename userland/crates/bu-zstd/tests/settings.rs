@@ -189,3 +189,28 @@ fn a_listing_adds_up_the_frames() {
     let l = list(&mut std::io::Cursor::new(&data[..data.len() - 2])).unwrap();
     assert_eq!((l.frames, l.fault), (1, Some(Fault::Truncated)));
 }
+
+#[test]
+fn what_an_encoder_keeps_does_not_show_in_the_next_frame() {
+    let text = sample(300_000);
+    let dictionaries = [None, Some(&text[..100_000]), Some(&text[90_000..130_000])];
+    let dictionaries = dictionaries.map(|d| d.map(|d| Dictionary::new(d.to_vec()).unwrap()));
+    for level in [1, 3, 7, 13, 16, 19] {
+        for i in 0..12usize {
+            let data = &text[130_000 + 7 * i..][..[40, 3000, 9, 20_000][i % 4]];
+            let dictionary = dictionaries[[1, 1, 0, 1, 2][i % 5]].as_ref();
+            // The tables have to fit the dictionary too.
+            let mut s = Settings::new(level, None);
+            s.params = Params::new(level, Some(120_000));
+            s.dictionary = dictionary;
+            let frame = pack(data, &s);
+            let fresh = std::thread::scope(|scope| scope.spawn(|| pack(data, &s)).join());
+            assert_eq!(frame, fresh.unwrap(), "level {level}, input {i}");
+            let limits = Limits {
+                dictionary,
+                ..Limits::default()
+            };
+            assert_eq!(unpack(&frame, &limits), data);
+        }
+    }
+}
