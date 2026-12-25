@@ -408,7 +408,8 @@ impl Expr {
                 };
                 let failed = |e: io::Error| {
                     let text = bu_diag::file_error(&e);
-                    io::Error::new(e.kind(), format!("cannot read the {name}: {text}"))
+                    // Its kind would say that the file of the search is gone.
+                    io::Error::other(format!("cannot read the {name}: {text}"))
                 };
                 known.is_none() && now().map_err(failed)?.is_none()
             }
@@ -711,6 +712,13 @@ fn search(plan: &Plan, expr: &mut Expr, out: &mut dyn Write) -> io::Result<bool>
             break;
         };
         let root = &path;
+        // An -execdir with + runs before the look at the next starting point, which
+        // the command can change.
+        if std::mem::take(&mut s.waiting) {
+            if let Err(err) = expr.finish(&mut s, false) {
+                s.error(root, err);
+            }
+        }
         let ready = if root.is_relative() || s.origin.is_ok() {
             s.origin()
                 .and_then(|dir| bu_sys::change_directory(dir.as_fd()))
@@ -799,6 +807,13 @@ fn search(plan: &Plan, expr: &mut Expr, out: &mut dyn Write) -> io::Result<bool>
                 );
             }
             let result = (|| -> io::Result<()> {
+                // It also runs before the search goes to another level.
+                if v.depth != level {
+                    level = v.depth;
+                    if std::mem::take(&mut s.waiting) {
+                        expr.finish(&mut s, false)?;
+                    }
+                }
                 let parent = parent_dir(&base, &mut frames, plan, &mut place)?;
                 if !place.as_ref().is_some_and(|dir| Rc::ptr_eq(dir, &parent)) {
                     place = None;
@@ -869,13 +884,6 @@ fn search(plan: &Plan, expr: &mut Expr, out: &mut dyn Write) -> io::Result<bool>
                     leaf: &v.leaf,
                     identity,
                 };
-                // An -execdir with + runs before the search goes to another level.
-                if v.depth == 0 || v.depth != level {
-                    level = v.depth;
-                    if std::mem::take(&mut s.waiting) {
-                        expr.finish(&mut s, false)?;
-                    }
-                }
                 s.prune = false;
                 if v.depth >= plan.min && !(descend && plan.depth) {
                     s.tested += 1;

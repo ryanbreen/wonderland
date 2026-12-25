@@ -247,6 +247,11 @@ impl<'a> Parser<'a> {
                         bytes.diagnostic()
                     );
                 }
+                if bytes.contains(&b'[') && bytes.contains(&b'-') {
+                    // LOCPATH can be relative to this directory, which the search
+                    // leaves.
+                    bu_nls::own_places();
+                }
                 return Ok(Glob(
                     op.trim_start_matches('-').trim_start_matches('i').into(),
                     p.into(),
