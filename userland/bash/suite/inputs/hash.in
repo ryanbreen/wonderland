@@ -1,5 +1,5 @@
 hash; echo $?; hash nope; echo $?; hash -p /x/cat dog; hash -d nope; echo $?; hash; hash -t dog; hash -l; hash -r; hash
 hash -t; echo $?; hash -d; echo $?; hash -p / dog; echo $?; hash -x; echo $?
 set +h; hash; echo $?; hash cat; echo $?
-set -h; (cd /bin; PATH=.; cat /dev/null; hash -t cat; type cat; type -P cat; command -v cat)
+set -h; (d=$(type -P cat); cd "${d%/*}"; PATH=.; cat /dev/null; hash -t cat; type cat; type -P cat; command -v cat)
 hash -p ./no/dog dog; type dog; type -P dog; command -v dog; hash -p no/dog dog; hash -t dog; set -o posix; command -v dog; hash -r
