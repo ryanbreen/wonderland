@@ -320,6 +320,7 @@ impl Login<'_> {
         Start {
             noexec: false,
             shell_scripts: false,
+            tape: None,
             ended: None,
             directory: None,
             timeout: None,

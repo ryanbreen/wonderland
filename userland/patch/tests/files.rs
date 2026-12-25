@@ -415,6 +415,16 @@ fn an_ed_script_applies_whole_or_not_at_all() {
         "/x/d",
         "9d",
         "3s/^\\.//",
+        "s#2#red#",
+        "s",
+        "j",
+        "m0",
+        "t0",
+        "r f",
+        "e f",
+        "u",
+        "x",
+        "g#2#d",
     ] {
         let (status, text) = run(&format!("1d\n{command}\n"));
         assert_eq!(status, Some(2), "{command}");
@@ -424,4 +434,267 @@ fn an_ed_script_applies_whole_or_not_at_all() {
     // These do not change the text, or are none.
     assert_eq!(run("Some words.\n1d\nw\nq\n10 lines\n").0, Some(0));
     tree.check(&[("f", ".x\n.y\n3\n")]);
+}
+/// The backup of the old b would get the name that c gets. It gets another one.
+#[test]
+fn a_backup_and_a_rename_with_one_name() {
+    let files = [("a", "A\n"), ("b", "B\n"), ("c", "C\n")];
+    let tree = Tree::new("backup-place", &files);
+    let delta = rename("a", "b") + &rename("c", "b.orig");
+    assert_eq!(tree.patch(&delta, &[]).0, Some(0));
+    tree.check(&[("b", "A\n"), ("b.orig", "C\n"), ("b.~1~", "B\n")]);
+
+    // The original writes the backup of x over x.orig, and loses its text.
+    for delta in [
+        change("x", "1", "2") + &change("x.orig", "7", "8"),
+        change("x.orig", "7", "8") + &change("x", "1", "2"),
+    ] {
+        let tree = Tree::new("backup-edit", &[("x", "1\n"), ("x.orig", "7\n")]);
+        assert_eq!(tree.patch(&delta, &["-b"]).0, Some(0));
+        tree.check(&[
+            ("x", "2\n"),
+            ("x.orig", "8\n"),
+            ("x.orig.orig", "7\n"),
+            ("x.~1~", "1\n"),
+        ]);
+    }
+}
+fn plain(f: &str, old: &str, new: &str) -> String {
+    format!("--- {f}\n+++ {f}\n@@ -1 +1 @@\n-{old}\n+{new}\n")
+}
+/// A name can have a dot in front, in the patch or in -B, and -B can lead through a link.
+#[test]
+fn a_backup_and_a_file_of_the_patch_in_two_spellings() {
+    let tree = Tree::new("dots-in-names", &[("x", "1\n"), ("x.orig", "7\n")]);
+    let delta = plain("./x", "1", "2") + &plain("./x.orig", "7", "8");
+    assert_eq!(tree.patch(&delta, &["-p0", "-b"]).0, Some(0));
+    let changed = [("x", "2\n"), ("x.orig", "8\n")];
+    let kept = [("x.orig.orig", "7\n"), ("x.~1~", "1\n")];
+    tree.check(&[changed, kept].concat());
+
+    for prefix in ["./bak/", "link/"] {
+        let tree = Tree::new("prefix", &[("x", "1\n"), ("bak/x", "7\n")]);
+        std::os::unix::fs::symlink("bak", tree.0.join("link")).unwrap();
+        let delta = plain("x", "1", "2") + &plain("bak/x", "7", "8");
+        assert_eq!(tree.patch(&delta, &["-p0", "-b", "-B", prefix]).0, Some(0));
+        tree.check(&[("x", "2\n"), ("x.~1~", "1\n")]);
+        assert_eq!(fs::read(tree.0.join("bak/x")).unwrap(), b"8\n");
+    }
+    // The rejects of x do not replace x.rej either, and never x itself.
+    let tree = Tree::new("rejects", &[("x", "1\n"), ("x.rej", "7\n")]);
+    let refused = plain("x", "9", "2");
+    let delta = refused.clone() + &plain("x.rej", "7", "8");
+    assert_eq!(tree.patch(&delta, &["-p0"]).0, Some(1));
+    tree.check(&[
+        ("x", "1\n"),
+        ("x.orig", "1\n"),
+        ("x.rej", "8\n"),
+        ("x.rej.rej", &refused),
+    ]);
+    let (status, _) = tree.patch(&refused, &["-p0", "-r", "./x"]);
+    assert_eq!(status, Some(2));
+    assert_eq!(fs::read(tree.0.join("x")).unwrap(), b"1\n");
+}
+/// One accent can be a character of its own, or part of one. Many file systems hold the two
+/// names as one. The second file is there before, or the patch makes it.
+#[test]
+fn a_backup_and_a_file_of_the_patch_with_an_accent() {
+    let (one, two) = ("caf\u{e9}", "cafe\u{301}.orig");
+    let texts = |tree: &Tree| {
+        let mut texts: Vec<_> = tree.files().into_iter().map(|(_, text)| text).collect();
+        texts.sort();
+        texts
+    };
+    for (first, second) in [(one, two), ("x", "X.orig"), ("x", "x.orig")] {
+        let tree = Tree::new("accent", &[(first, "1\n"), (second, "7\n")]);
+        let delta = plain(first, "1", "2") + &plain(second, "7", "8");
+        assert_eq!(tree.patch(&delta, &["-p0", "-b"]).0, Some(0));
+        assert_eq!(texts(&tree), ["1\n", "2\n", "7\n", "8\n"]);
+
+        let tree = Tree::new("accent-made", &[(first, "1\n")]);
+        let made = format!("--- /dev/null\n+++ {second}\n@@ -0,0 +1 @@\n+8\n");
+        let delta = plain(first, "1", "2") + &made;
+        assert_eq!(tree.patch(&delta, &["-p0", "-b"]).0, Some(0));
+        // The backup of the file that was not there is empty.
+        assert_eq!(texts(&tree), ["", "1\n", "2\n", "8\n"]);
+        assert_eq!(fs::read(tree.0.join(second)).unwrap(), b"8\n");
+    }
+}
+/// The name of the backup in a header does not keep the backup from it.
+#[test]
+fn a_header_that_names_the_backup() {
+    let tree = Tree::new("header", &[("x", "1\n")]);
+    let edit = |old, new| plain("x", old, new).replace("--- x", "--- x.orig");
+    let delta = edit("1", "2") + &edit("2", "3");
+    assert_eq!(tree.patch(&delta, &["-p0", "-b"]).0, Some(0));
+    tree.check(&[("x", "3\n"), ("x.orig", "1\n")]);
+}
+/// With the suffix .rej, a backup and a reject file want one name.
+#[test]
+fn rejects_and_backups_with_one_name() {
+    let refused = plain("x", "9", "2");
+    let files = [("x", "1\n"), ("x.rej", "7\n")];
+    let tree = Tree::new("one-suffix", &files);
+    let delta = refused.clone() + &plain("x.rej", "7", "8");
+    let args = ["-p0", "-b", "-z", ".rej"];
+    assert_eq!(tree.patch(&delta, &args).0, Some(1));
+    tree.check(&[
+        ("x", "1\n"),
+        ("x.rej", "8\n"),
+        ("x.rej.rej", &refused),
+        ("x.rej.~1~", "7\n"),
+        ("x.~1~", "1\n"),
+    ]);
+    // The patch makes x.rej after the rejects have got the name.
+    let tree = Tree::new("late", &files[..1]);
+    let made = "--- /dev/null\n+++ x.rej\n@@ -0,0 +1 @@\n+8\n";
+    let delta = [&refused, made, &refused].concat();
+    let (status, text) = tree.patch(&delta, &["-p0", "--no-backup-if-mismatch"]);
+    assert_eq!(status, Some(1));
+    assert!(text.contains("are in x.rej.rej"), "{text}");
+    let twice = refused.repeat(2);
+    tree.check(&[("x", "1\n"), ("x.rej", "8\n"), ("x.rej.rej", &twice)]);
+}
+/// No rejects are written through a link, or over a file of the patch. The original opens no
+/// link for them either, with the same message.
+#[test]
+fn a_reject_file_that_is_another_file() {
+    let refused = plain("x", "9", "2");
+    let both = refused.clone() + &plain("y", "7", "8");
+    let files = [("x", "1\n"), ("y", "7\n")];
+    for link in ["x", "y", "none"] {
+        let tree = Tree::new("reject-link", &files);
+        std::os::unix::fs::symlink(link, tree.0.join("rejects")).unwrap();
+        let args = ["-p0", "--no-backup-if-mismatch", "-r", "rejects"];
+        let (status, text) = tree.patch(&refused, &args);
+        assert_eq!(status, Some(2));
+        let why = "Can't create file rejects : Too many levels of symbolic links";
+        assert!(text.contains(why), "{text}");
+        tree.check(&files);
+    }
+    let tree = Tree::new("reject-over", &files);
+    fs::hard_link(tree.0.join("y"), tree.0.join("z")).unwrap();
+    for name in ["y", "z"] {
+        let (status, text) = tree.patch(&both, &["-p0", "-r", name]);
+        assert_eq!(status, Some(2));
+        assert!(text.contains("Can't save rejects to"), "{text}");
+        tree.check(&[files[0], files[1], ("z", "7\n")]);
+    }
+    // A device takes the rejects and the result.
+    let null = ["-p0", "-o", "/dev/null", "-r", "/dev/null"];
+    assert_eq!(tree.patch(&refused, &null).0, Some(1));
+}
+/// The folder of the first part is in the way of its file, which shows only when the other
+/// files are in their places.
+#[test]
+fn a_failure_after_files_have_changed_takes_all_back() {
+    let files = [
+        ("m", "M\n"),
+        ("n", "user text\n"),
+        ("n.orig", "older\n"),
+        ("z", "Z\n"),
+    ];
+    let tree = Tree::new("undone", &files);
+    let link = tree.0.join("n");
+    fs::hard_link(&link, tree.0.with_extension("link")).unwrap();
+    let make = |f: &str| {
+        let heads = format!("diff --git a/{f} b/{f}\nnew file mode 100644\n--- /dev/null\n");
+        format!("{heads}+++ b/{f}\n@@ -0,0 +1 @@\n+new\n")
+    };
+    let mode = "diff --git a/z b/z\nold mode 100644\nnew mode 100755\n";
+    let delta = make("x") + &make("x/y") + mode + &rename("m", "n");
+    for args in [&[][..], &["-b"]] {
+        let (status, text) = tree.patch(&delta, args);
+        assert_eq!(status, Some(2), "{text}");
+        tree.check(&files);
+        assert_eq!(fs::read_dir(&tree.0).unwrap().count(), files.len());
+    }
+    // It is the same file, too.
+    use std::os::unix::fs::MetadataExt;
+    assert_eq!(fs::metadata(link).unwrap().nlink(), 2);
+    fs::remove_file(tree.0.with_extension("link")).unwrap();
+}
+/// README.~1~ holds the first text, also when the next patch says Readme.
+#[test]
+fn numbered_backups_of_a_name_in_two_spellings() {
+    let tree = Tree::new("numbers", &[("README", "1\n")]);
+    if !one_name(&tree, "x", "X") {
+        return;
+    }
+    let args = ["-V", "numbered", "-b"];
+    assert_eq!(tree.patch(&change("README", "1", "2"), &args).0, Some(0));
+    assert_eq!(tree.patch(&change("Readme", "2", "3"), &args).0, Some(0));
+    let mut kept: Vec<_> = tree.files().into_iter().map(|(_, text)| text).collect();
+    kept.sort();
+    assert_eq!(kept, ["1\n", "2\n", "3\n"]);
+}
+/// Whether the file system holds two names that differ in this way as one.
+fn one_name(tree: &Tree, a: &str, b: &str) -> bool {
+    fs::write(tree.0.join(a), "").unwrap();
+    let one = tree.0.join(b).exists();
+    fs::remove_file(tree.0.join(a)).unwrap();
+    one
+}
+/// Two results for one place would lose one of them, so nothing is changed.
+#[test]
+fn two_names_that_are_one() {
+    let files = [("a", "A\n"), ("b", "B\n")];
+    for (one, two) in [("README", "Readme"), ("\u{c9}", "\u{e9}")] {
+        let tree = Tree::new("one-place", &files);
+        let delta = change("a", "A", "2") + &rename("a", one) + &rename("b", two);
+        let same = one_name(&tree, one, two);
+        let (status, text) = tree.patch(&delta, &[]);
+        if same {
+            assert_eq!(status, Some(2), "{text}");
+            assert!(text.contains("have one place"), "{text}");
+            tree.check(&[("a", "2\n"), files[1]]);
+        } else {
+            assert_eq!(status, Some(0), "{text}");
+            tree.check(&[(one, "2\n"), (two, "B\n")]);
+        }
+        assert_eq!(fs::read_dir(&tree.0).unwrap().count(), 2);
+    }
+}
+/// The second name is too long, so the file that the first one replaces stays.
+#[test]
+fn a_name_that_the_folder_cannot_hold() {
+    let files = [("new", "N\n"), ("notes", "O\n")];
+    let tree = Tree::new("long", &files);
+    let delta = rename("new", "Notes") + &rename("notes", &"n".repeat(300));
+    assert_eq!(tree.patch(&delta, &[]).0, Some(2));
+    tree.check(&files);
+    assert_eq!(fs::read_dir(&tree.0).unwrap().count(), 2);
+}
+/// A file with another hard link can be known by two spellings of its name too.
+#[test]
+fn a_linked_file_whose_name_changes_case() {
+    for (old, new) in [("README", "Readme"), ("\u{c9}", "\u{e9}")] {
+        let tree = Tree::new("linked", &[(old, "old\n")]);
+        fs::hard_link(tree.0.join(old), tree.0.join("other")).unwrap();
+        let same = one_name(&tree, "x", "X");
+        assert_eq!(tree.patch(&rename(old, new), &["-b"]).0, Some(0));
+        let (kept, extra) = (format!("{old}.orig"), format!("{new}.orig"));
+        let mut expected = vec![(new, "old\n"), ("other", "old\n"), (&kept, "old\n")];
+        if !same {
+            // The backup of a name that no file had.
+            expected.push((&extra, ""));
+        }
+        expected.sort();
+        tree.check(&expected);
+        // The other name of the file is not a spelling of this one.
+        let tree = Tree::new("two-links", &[("a", "A\n")]);
+        fs::hard_link(tree.0.join("a"), tree.0.join("b")).unwrap();
+        assert_eq!(tree.patch(&rename("a", "b"), &["-b"]).0, Some(0));
+        tree.check(&[("a.orig", "A\n"), ("b", "A\n"), ("b.orig", "A\n")]);
+    }
+}
+/// A patch that came with carriage returns ends its binary data at a line that has one.
+#[test]
+fn binary_data_with_carriage_returns() {
+    let tree = Tree::new("binary-returns", &[("a", "A\n"), ("b", "B\n")]);
+    let data = "GIT binary patch\nliteral 1\nIcmZPo\n\nliteral 0\nHcmV?d\n\n";
+    let binary = format!("diff --git a/i b/i\nnew file mode 100644\n{data}");
+    let delta = rename("a", "b") + &binary + "-- \n2\n\nFrom 1\n" + &rename("b", "c");
+    assert_eq!(tree.patch(&delta.replace('\n', "\r\n"), &[]).0, Some(1));
+    tree.check(&[("b.orig", "B\n"), ("c", "A\n")]);
 }

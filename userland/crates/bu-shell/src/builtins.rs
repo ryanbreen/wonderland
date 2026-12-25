@@ -1,16 +1,18 @@
 //! Built-in utilities, POSIX.1-2024 XCU 2.15 and the pages it names.
 use crate::{
     ast::Bytes,
-    bash, declare, directory, exec,
+    bash, compspec, declare, directory, exec,
     exec::{Found, Lookup},
-    fc,
+    fc, help, history,
     input::{Host, Input},
+    interactive::{self, Asked, Typed},
     jobs, options,
     parser::{is_keyword, is_name},
     pattern::Charset,
     prompt, quote,
     script::Script,
     shell::{read_part, write_all, Call, End, Flow, Opt, Shell, Unwind},
+    stack,
     toggles::{self, Toggle},
     traps, umask,
     variables::Item,
@@ -25,6 +27,7 @@ use bu_sys::{
     terminal_attributes,
 };
 use std::{
+    collections::BTreeMap,
     ffi::{OsStr, OsString},
     fs::File,
     io,
@@ -130,20 +133,34 @@ static BUILTINS: [Builtin; 40] = [
 ];
 
 /// The built-ins that only bash has, or that are others there.
-static BASH: [Builtin; 19] = [
+static BASH: [Builtin; 33] = [
     regular("[", bash::test),
+    regular("bind", interactive::bind),
     regular("builtin", bash::builtin),
     regular("caller", bash::caller),
+    regular("compgen", compspec::compgen),
+    regular("complete", compspec::complete),
+    regular("compopt", compspec::compopt),
     regular("declare", declare::declare),
     special("export", declare::export),
+    regular("dirs", stack::dirs),
+    regular("disown", jobs::disown),
+    regular("enable", bash::enable),
+    regular("fc", history::fc),
     regular("hash", bash::hash),
+    regular("help", help::help),
+    regular("history", history::history),
     regular("let", bash::let_),
     regular("local", declare::declare),
+    regular("logout", history::logout),
     regular("mapfile", bash::mapfile),
+    regular("popd", stack::popd),
     regular("printf", bash_printf),
+    regular("pushd", stack::pushd),
     regular("readarray", bash::mapfile),
     special("readonly", declare::readonly),
     regular("shopt", toggles::shopt),
+    regular("suspend", jobs::suspend),
     regular("test", bash::test),
     regular("type", bash::type_),
     regular("typeset", declare::declare),
@@ -152,6 +169,17 @@ static BASH: [Builtin; 19] = [
     special("eval", bash_eval),
 ];
 
+/// The names of the built-ins of bash.
+pub fn names() -> impl Iterator<Item = &'static str> {
+    BUILTINS.iter().chain(&BASH).map(|own| own.name)
+}
+
+/// The same in order, each once, with whether POSIX calls it special.
+pub fn table() -> BTreeMap<&'static str, bool> {
+    let all = BUILTINS.iter().chain(&BASH);
+    all.map(|own| (own.name, own.special)).collect()
+}
+
 /// A built-in that every shell of this crate has.
 pub fn find(name: &[u8]) -> Option<&'static Builtin> {
     BUILTINS.iter().find(|b| b.name.as_bytes() == name)
@@ -159,6 +187,14 @@ pub fn find(name: &[u8]) -> Option<&'static Builtin> {
 
 /// A built-in of this shell.
 pub fn known(name: &[u8], shell: &Shell) -> Option<&'static Builtin> {
+    if !shell.disabled.is_empty() && shell.disabled.contains(name) {
+        return None;
+    }
+    all_known(name, shell)
+}
+
+/// The same, also when `enable -n` took it away.
+pub fn all_known(name: &[u8], shell: &Shell) -> Option<&'static Builtin> {
     let own = BASH
         .iter()
         .find(|b| shell.bash && b.name.as_bytes() == name);
@@ -321,11 +357,17 @@ fn leave_loop(shell: &mut Shell, args: &[Bytes], unwind: fn(usize) -> Unwind) ->
     Err(unwind(count.min(shell.loops)))
 }
 
-fn exit(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
+pub fn exit(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     if shell.interactive {
-        shell.error_text(b"exit\n");
+        shell.say_exit();
     }
+    leave(shell, args)
+}
+
+/// End the shell, with the status that the arguments give.
+pub fn leave(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     let args = operands(args);
+    let before = shell.status;
     if args.len() > 1 {
         let status = numeric(shell, &args);
         if status.is_some() {
@@ -341,6 +383,8 @@ fn exit(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     if !shell.may_leave() {
         return Ok(1);
     }
+    let status = std::mem::replace(&mut shell.status, before);
+    shell.log_out(Some(status));
     Err(Unwind::Exit)
 }
 
@@ -663,12 +707,20 @@ fn bash_exec(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         }
         let control = shell.control;
         shell.stop_control();
+        let whole = shell.subshells == 0;
+        let level = whole.then(|| shell.step_down()).flatten();
         let environment = if clean {
             Vec::new()
         } else {
             shell.environment()
         };
+        if whole {
+            shell.save_history();
+        }
         shell.execute_with(&words, found, &environment)?;
+        if let Some(level) = level {
+            shell.variables.insert(b"SHLVL".to_vec(), level);
+        }
         if Path::new(OsStr::from_bytes(command)).is_dir() {
             let subject = [b"exec: ", &command[..]].concat();
             shell.error_about(&subject, "cannot execute: Is a directory");
@@ -1218,6 +1270,8 @@ fn getopts(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
 /// What `read` was asked for.
 struct Reading {
     raw: bool,
+    /// Whether a backslash keeps a delimiter that is no newline.
+    keeps: bool,
     delimiter: u8,
     /// Read on after a delimiter, as `-N` asks.
     exact: bool,
@@ -1244,6 +1298,103 @@ impl Reading {
         count.saturating_sub(charset.units(&line[..line.len() - begun]).count())
     }
 
+    /// Add input to a line, and say whether the line goes on after it.
+    fn take(
+        &self,
+        text: Bytes,
+        end: End,
+        line: &mut Bytes,
+        escaped: &mut Vec<bool>,
+        backslash: &mut bool,
+    ) -> bool {
+        // A variable cannot hold a NUL, and it does not count.
+        for b in text.into_iter().filter(|&b| b != 0) {
+            if std::mem::take(backslash) {
+                // A newline after a backslash is not part of the line.
+                if b != b'\n' {
+                    line.push(b);
+                    escaped.push(true);
+                }
+            } else if !self.raw && b == b'\\' {
+                *backslash = true;
+            } else {
+                line.push(b);
+                escaped.push(false);
+            }
+        }
+        if end != End::Delimiter || self.exact {
+            return end == End::Delimiter;
+        }
+        // A delimiter of its own is text there, unlike a newline.
+        let goes_on = std::mem::take(backslash);
+        if goes_on && self.keeps && self.delimiter != b'\n' {
+            line.extend(Some(self.delimiter).filter(|&b| b != 0));
+            escaped.resize(line.len(), true);
+        }
+        goes_on
+    }
+
+    /// The part of an edited line that was asked for. A paste can put a
+    /// delimiter in the line, and more characters than there is room for,
+    /// where a backslash is none of them.
+    fn cut(&self, mut text: Bytes, charset: Charset, most: usize) -> Bytes {
+        let (mut len, mut count, mut backslash) = (0, 0, false);
+        for unit in charset.units(&text) {
+            let own = &text[len..len + unit.width()];
+            if count == most || !self.exact && !backslash && own == [self.delimiter] {
+                break;
+            }
+            let hides = !self.raw && !backslash && own == b"\\";
+            count += usize::from(!hides && !(backslash && own == b"\n"));
+            backslash = hides;
+            len += own.len();
+        }
+        text.truncate(len);
+        text
+    }
+
+    /// The same as `line`, from the editor of lines.
+    fn edited(
+        &self,
+        shell: &mut Shell,
+        prompt: &[u8],
+        start: &[u8],
+        hidden: bool,
+    ) -> io::Result<(Bytes, Vec<bool>, End)> {
+        let (mut line, mut escaped) = (Vec::new(), Vec::new());
+        let mut backslash = false;
+        let charset = shell.charset();
+        // Each line starts with the prompt and the text again.
+        let asked = Asked {
+            prompt: prompt.to_vec(),
+            start: start.to_vec(),
+            command: false,
+            hidden,
+            deadline: self.deadline,
+            most: self.count,
+            delimiter: (!self.exact).then_some(self.delimiter),
+        };
+        loop {
+            let (text, end) = match shell.type_line(&asked)? {
+                Typed::Line(text) if self.exact => (text, End::Full),
+                Typed::Line(text) => (text, End::Delimiter),
+                Typed::End => (Vec::new(), End::File),
+                // What was typed until then is gone, as in the original.
+                Typed::Time => return Ok((Vec::new(), Vec::new(), End::Time)),
+                Typed::Signal => return Err(io::ErrorKind::Interrupted.into()),
+            };
+            let most = self.missing(charset, &line);
+            // The line can end because it has enough characters, which a
+            // backslash at its end does not change.
+            let full = charset.units(&text).count() >= most;
+            let end = if full { End::Full } else { end };
+            let text = self.cut(text, charset, most);
+            if !self.take(text, end, &mut line, &mut escaped, &mut backslash) {
+                return Ok((line, escaped, end));
+            }
+        }
+    }
+
     /// The text, which of its bytes a backslash protects, and why it ends.
     fn line(&self, shell: &Shell) -> io::Result<(Bytes, Vec<bool>, End)> {
         let charset = shell.charset();
@@ -1259,22 +1410,7 @@ impl Reading {
             if end == End::Delimiter && !self.exact {
                 text.pop();
             }
-            // A variable cannot hold a NUL, and it does not count.
-            for b in text.into_iter().filter(|&b| b != 0) {
-                if std::mem::take(&mut backslash) {
-                    // A newline after a backslash is not part of the line.
-                    if b != b'\n' {
-                        line.push(b);
-                        escaped.push(true);
-                    }
-                } else if !self.raw && b == b'\\' {
-                    backslash = true;
-                } else {
-                    line.push(b);
-                    escaped.push(false);
-                }
-            }
-            let continued = end == End::Delimiter && (self.exact || std::mem::take(&mut backslash));
+            let continued = self.take(text, end, &mut line, &mut escaped, &mut backslash);
             if end != End::Full && !continued {
                 return Ok((line, escaped, end));
             }
@@ -1287,7 +1423,7 @@ impl Reading {
 }
 
 /// A time in seconds, with or without a fraction.
-fn seconds(text: &[u8]) -> Option<Duration> {
+pub fn seconds(text: &[u8]) -> Option<Duration> {
     let text = std::str::from_utf8(text).ok()?;
     let digits = text.strip_prefix('+').unwrap_or(text);
     let known = digits.bytes().all(|b| b.is_ascii_digit() || b == b'.');
@@ -1314,9 +1450,10 @@ pub fn read(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     } else {
         "[-rs] [-d delim] [-n count] [-p prompt] [-t seconds] [-u fd] [name ...]"
     };
-    let (mut array, mut edits) = (None, false);
+    let (mut array, mut edits, mut first) = (None, false, None);
     let mut reading = Reading {
         raw: false,
+        keeps: shell.bash,
         exact: false,
         delimiter: b'\n',
         count: None,
@@ -1366,7 +1503,10 @@ pub fn read(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
                             true
                         }
                         // Text to start editing with.
-                        b'i' => true,
+                        b'i' => {
+                            first = Some(value);
+                            true
+                        }
                         b'n' | b'N' => {
                             reading.exact = letter == b'N';
                             reading.count = number.and_then(|n| n.parse().ok());
@@ -1449,10 +1589,6 @@ pub fn read(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         Err(error) if silent => return refuse(shell, &error),
         Err(_) => false,
     };
-    if edits && terminal {
-        shell.error(b"read: -e: cannot edit the line, which is not supported");
-        return Ok(TROUBLE.into());
-    }
     // A time that the clock cannot hold is as good as no limit.
     reading.deadline = time.and_then(|time| Instant::now().checked_add(time));
     let mut off = 0;
@@ -1468,7 +1604,14 @@ pub fn read(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         }
         reading.line(shell)
     };
-    let result = if terminal && off != 0 {
+    let result = if edits && terminal {
+        let prompt = prompt.unwrap_or_default();
+        let result = reading.edited(shell, prompt, first.unwrap_or_default(), silent);
+        if let Some(unwind) = shell.unwind.take() {
+            return Err(unwind);
+        }
+        result
+    } else if terminal && off != 0 {
         match shell.with_modes(off, run) {
             Ok(result) => result,
             Err(error) if error.kind() == io::ErrorKind::Interrupted => Err(error),

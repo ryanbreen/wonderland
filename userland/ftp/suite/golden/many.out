@@ -1,0 +1,72 @@
+Connected to {loopback}.
+220 Fixture FTP server ready.
+Remote system type is UNIX.
+Using binary mode to transfer files.
+331 Password required.
+230 Login successful.
+mget a? 200 PORT command successful.
+150 Opening data connection.
+226 Transfer complete.
+2 bytes received in {time} seconds ({rate})
+mget lines? Interactive mode off.
+No files found.
+local: a remote: a
+200 PORT command successful.
+150 Opening data connection.
+226 Transfer complete.
+2 bytes received in {time} seconds ({rate})
+local: lines remote: lines
+200 PORT command successful.
+150 Opening data connection.
+226 Transfer complete.
+8 bytes received in {time} seconds ({rate})
+local: one remote: one
+200 PORT command successful.
+150 Opening data connection.
+226 Transfer complete.
+4 bytes sent in {time} seconds ({rate})
+local: two remote: two
+200 PORT command successful.
+150 Opening data connection.
+226 Transfer complete.
+4 bytes sent in {time} seconds ({rate})
+local: missing remote: missing
+250 Deleted.
+250 Deleted.
+Interactive mode on.
+mdelete a? mdelete lines? 250 Deleted.
+output to local-file: listing? 200 PORT command successful.
+150 Opening data connection.
+226 Transfer complete.
+200 PORT command successful.
+150 Opening data connection.
+226 Transfer complete.
+200 PORT command successful.
+150 Opening data connection.
+-rw-r--r-- 1 ftp ftp        3 Jan 01  2026 b.txt
+drwxr-xr-x 1 ftp ftp     4096 Jan 01  2026 sub
+226 Transfer complete.
+200 PORT command successful.
+150 Opening data connection.
+a
+dir
+226 Transfer complete.
+output to local-file: listed? 200 PORT command successful.
+150 Opening data connection.
+-rw-r--r-- 1 ftp ftp        3 Jan 01  2026 b.txt
+drwxr-xr-x 1 ftp ftp     4096 Jan 01  2026 sub
+226 Transfer complete.
+mput one? mput two? 200 PORT command successful.
+150 Opening data connection.
+226 Transfer complete.
+4 bytes sent in {time} seconds ({rate})
+Globbing off.
+mget *? 200 PORT command successful.
+550 No such file.
+200 PORT command successful.
+150 Opening data connection.
+a
+dir
+two
+226 Transfer complete.
+221 Goodbye.

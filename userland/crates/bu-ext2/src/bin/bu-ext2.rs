@@ -28,7 +28,7 @@ fn main() -> Result<()> {
     f.write_all(&byte)?;
     for (mode, want) in [(Mode::Read, byte), (Mode::Preen, original)] {
         let report = check(&mut f, true, mode, 1700000001, |_, event| {
-            Ok(mode == Mode::Preen || !matches!(event, Event::Problem { .. }))
+            Ok(mode == Mode::Preen || !matches!(event, Event::Problem(_)))
         })?;
         assert_eq!(report.errors, mode == Mode::Read);
         assert_eq!(report.modified, mode == Mode::Preen);

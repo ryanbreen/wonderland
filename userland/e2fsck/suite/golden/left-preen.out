@@ -1,0 +1,3 @@
+crash: Inode 15 is in use, but has dtime set.  FIXED.
+crash: Inode 19, i_blocks is 2, should be 22.  FIXED.
+crash: Unconnected directory inode 17 (was in /sub)

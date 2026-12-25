@@ -1,0 +1,40 @@
+Connected to {loopback}.
+220 Fixture FTP server ready.
+331 Password required.
+230 Login successful.
+pwd
+257 "/" is the current directory.
+Remote system type is UNIX.
+Using binary mode to transfer files.
+cd dir
+250 Directory changed.
+nlist b.txt
+200 PORT command successful.
+150 Opening data connection.
+b.txt
+226 Transfer complete.
+size a
+550 No such file.
+size lines
+550 No such file.
+size gone
+550 No such file.
+cd /
+250 Directory changed.
+nlist 
+200 PORT command successful.
+150 Opening data connection.
+a
+dir
+lines
+226 Transfer complete.
+Enter macro line by line, terminating it with a null line
+pwd
+257 "/" is the current directory.
+size lines here
+213 8
+'gone' macro not found.
+331 Password required.
+230 Login successful.
+221 Goodbye.
+'here' macro not found.

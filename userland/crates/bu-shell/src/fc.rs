@@ -12,20 +12,24 @@ use bu_diag::FAILURE;
 const SYNOPSIS: &str = "[-r] [-e editor] [first [last]] or fc -l [-nr] [first [last]] \
                         or fc -s [old=new] [first]";
 /// How many commands `-l` shows without operands.
-const SHOWN: i64 = 16;
+pub const SHOWN: i64 = 16;
 
 /// What the options ask for.
 #[derive(Default)]
-struct Request {
-    list: bool,
-    plain: bool,
-    reverse: bool,
-    again: bool,
-    editor: Option<Bytes>,
+pub struct Request {
+    pub list: bool,
+    pub plain: bool,
+    pub reverse: bool,
+    pub again: bool,
+    pub editor: Option<Bytes>,
 }
 
 /// Read the options. An error is the status, after its message.
-fn options<'a>(shell: &Shell, args: &'a [Bytes]) -> Result<(Request, &'a [Bytes]), i32> {
+pub fn options<'a>(
+    shell: &Shell,
+    args: &'a [Bytes],
+    synopsis: &str,
+) -> Result<(Request, &'a [Bytes]), i32> {
     let mut request = Request::default();
     let mut rest = &args[1..];
     while let Some(mut letters) = rest.first().and_then(|word| word.strip_prefix(b"-")) {
@@ -52,13 +56,13 @@ fn options<'a>(shell: &Shell, args: &'a [Bytes]) -> Result<(Request, &'a [Bytes]
                         word
                     } else {
                         shell.error(b"fc: -e: option requires an argument");
-                        return Err(usage(shell, "fc", SYNOPSIS));
+                        return Err(usage(shell, "fc", synopsis));
                     };
                     request.editor = Some(editor.to_vec());
                 }
                 _ => {
                     shell.error(&[b"fc: -", &[letter][..], b": invalid option"].concat());
-                    return Err(usage(shell, "fc", SYNOPSIS));
+                    return Err(usage(shell, "fc", synopsis));
                 }
             }
         }
@@ -71,7 +75,7 @@ fn options<'a>(shell: &Shell, args: &'a [Bytes]) -> Result<(Request, &'a [Bytes]
 }
 
 /// The value of an operand that is a number and not the start of a command.
-fn number(text: &[u8]) -> Option<i64> {
+pub fn number(text: &[u8]) -> Option<i64> {
     let digits = match text.first() {
         Some(b'+' | b'-') => &text[1..],
         _ => text,
@@ -146,7 +150,7 @@ impl Commands {
 }
 
 pub fn fc(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
-    let (request, operands) = match options(shell, args) {
+    let (request, operands) = match options(shell, args, SYNOPSIS) {
         Ok(found) => found,
         Err(status) => return Ok(status),
     };
@@ -264,7 +268,7 @@ pub fn fc(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
 fn run(shell: &mut Shell, text: Bytes, saved: Vec<Bytes>) -> Flow<i32> {
     shell.forget_current();
     let line = shell.line;
-    let result = shell.run(&mut Input::again(text, saved), "");
+    let result = shell.run(&mut Input::again(text, saved, 1), "");
     shell.line = line;
     result?;
     Ok(shell.status)

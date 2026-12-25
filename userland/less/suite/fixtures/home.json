@@ -1,0 +1,14 @@
+{
+ "entries": [
+  {
+   "path": "log",
+   "kind": "file",
+   "text": "01 INFO start\n02 WARN disk 91%\n03 INFO a.b\n04 ERROR disk full\n05 INFO aXb\n06 INFO user {\n07 INFO  (one [two] <three>)\n08 INFO }\n09 WARN fan\n10 ERROR net down\n11 INFO retry\n12 INFO net up\n13 DEBUG disk ok\n14 INFO done\n15 WARN a.b again\n16 ERROR stop\n"
+  },
+  {
+   "path": ".lesskey",
+   "kind": "file",
+   "text": "# keys of the home folder\nZ goto-end\n\\kh forw-line\n^A forw-search WARN\\r\n#line-edit\n^B invalid\n#env\nLESS = -N\n"
+  }
+ ]
+}

@@ -944,6 +944,17 @@
     {"id": "word-that-is-no-file", "argv": ["d", "-name", "f", "g"], "fixture": "link-over-two", "source": "gnu"},
     {"id": "folder-of-trailing-slashes", "argv": ["d//", "d/.", "d//f", "-maxdepth", "0", "-printf", "[%h] [%f]\n"], "fixture": "link-over-two", "source": "gnu"},
     {"id": "loop-at-the-last-depth", "argv": ["-L", "d", "-maxdepth", "2", "-name", "l"], "fixture": "loop-of-two", "source": "gnu"},
-    {"id": "locale-time", "argv": ["f", "-printf", "%Ta %TA %Tb %TB|%Tc|%Tx|%TX|%Tr|%Tp\n"], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_TIME": "xx_YY"}}
+    {"id": "locale-time", "argv": ["f", "-printf", "%Ta %TA %Tb %TB|%Tc|%Tx|%TX|%Tr|%Tp\n"], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_TIME": "xx_YY"}},
+    {"id": "record-of-a-deleted-file", "argv": ["root/sub", "-type", "f", "-delete", "-fprintf", "log", "%p\n", "-printf", "%p %y %d\n"], "source": "gnu", "fixture": "tree"},
+    {"id": "no-part-of-a-record", "argv": ["root/sub", "-type", "f", "-delete", "-printf", "%p\t%s\n"], "source": "gnu", "fixture": "tree"},
+    {"id": "no-part-of-a-lost-record", "argv": ["root/sub", "-ignore_readdir_race", "-type", "f", "-delete", "-printf", "%p\t%s\n"], "source": "gnu", "fixture": "tree"},
+    {"id": "range-places", "argv": ["names/a", "names/Á", "names/B", "names/bb", "names/C", "names/d", "names/é", "names/z", "-name", "[a-c]*", "-printf", "n %f\\n", "-o", "-iname", "[A-b]*", "-printf", "i %f\\n", "-o", "-regex", "names/[d-é]", "-printf", "r %f\\n"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY", "LC_CTYPE": "C.UTF-8"}},
+    {"id": "range-reversed", "argv": ["names", "-regex", "names/[c-aB]"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY", "LC_CTYPE": "C.UTF-8"}},
+    {"id": "execdir-batches", "argv": ["e/1", "e/s", "e/2", "-printf", "at %p\n", "-name", "[0-9]", "-execdir", "echo", "{}", "+"], "source": "gnu", "fixture": "gone"},
+    {"id": "gone-link", "argv": ["e/l", "-size", "-9", "-delete", "-printf", "[%Y]\n[%l]\n"], "source": "gnu", "fixture": "gone"},
+    {"id": "gone-file", "argv": ["e", "-name", "1", "-delete", "-printf", "%Y\n"], "source": "gnu", "fixture": "gone"},
+    {"id": "gone-xtype", "argv": ["e", "-name", "1", "-delete", "-xtype", "l", "-print"], "source": "gnu", "fixture": "gone"},
+    {"id": "range-below", "argv": ["names/a", "names/B", "names/d", "-name", "[a-c]"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY", "LC_CTYPE": "C.UTF-8"}},
+    {"id": "execdir-changes-next", "argv": ["e/1", "e/2", "-name", "1", "-execdir", "find", "1", "-fprintf", "2", "more", "-samefile", "{}", "+", "-o", "-printf", "%p %s\n"], "source": "manual", "fixture": "gone"}
   ]
 }

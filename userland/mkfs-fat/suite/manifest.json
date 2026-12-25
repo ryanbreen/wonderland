@@ -68,6 +68,245 @@
         "disk"
       ],
       "source": "gnu"
+    },
+    {
+      "id": "invariant",
+      "argv": [
+        "--invariant",
+        "-F",
+        "32",
+        "-n",
+        "SCRATCH",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "image",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "create",
+      "argv": [
+        "-C",
+        "--invariant",
+        "new",
+        "512"
+      ],
+      "source": "gnu",
+      "fixture": "image",
+      "tree": [
+        "new"
+      ]
+    },
+    {
+      "id": "create-again",
+      "argv": [
+        "-C",
+        "--invariant",
+        "disk",
+        "512"
+      ],
+      "source": "gnu",
+      "fixture": "image",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "geometry",
+      "argv": [
+        "--invariant",
+        "-g",
+        "4/17",
+        "-h",
+        "63",
+        "-D",
+        "0x80",
+        "-M",
+        "0xf8",
+        "-v",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "image",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "small-tables",
+      "argv": [
+        "--invariant",
+        "-f",
+        "1",
+        "-r",
+        "64",
+        "-R",
+        "4",
+        "-s",
+        "2",
+        "-S",
+        "1024",
+        "-a",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "image",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "backup",
+      "argv": [
+        "--invariant",
+        "-F",
+        "32",
+        "-b",
+        "3",
+        "-R",
+        "8",
+        "-v",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "image",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "message",
+      "argv": [
+        "--invariant",
+        "-m",
+        "-",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "image",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "atari",
+      "argv": [
+        "--invariant",
+        "-A",
+        "-v",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "image",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "variant",
+      "argv": [
+        "--invariant",
+        "--variant=atari",
+        "-F",
+        "16",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "image",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "partition",
+      "argv": [
+        "--invariant",
+        "--mbr=y",
+        "-v",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "image",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "offset",
+      "argv": [
+        "--invariant",
+        "--offset=64",
+        "-v",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "image",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "bad-list",
+      "argv": [
+        "--invariant",
+        "-v",
+        "-l",
+        "blocks",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "blocks",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "checked",
+      "argv": [
+        "--invariant",
+        "-c",
+        "-v",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "image",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "code-page",
+      "argv": [
+        "--invariant",
+        "--codepage=437",
+        "-n",
+        "ÉTÉ",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "image",
+      "tree": [
+        "disk"
+      ],
+      "env": {
+        "LC_ALL": "C.UTF-8"
+      }
+    },
+    {
+      "id": "size",
+      "argv": [
+        "--invariant",
+        "-v",
+        "disk",
+        "300"
+      ],
+      "source": "gnu",
+      "fixture": "image",
+      "tree": [
+        "disk"
+      ]
     }
   ]
 }

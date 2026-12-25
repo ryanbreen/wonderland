@@ -52,9 +52,10 @@ impl Numbers {
                     grouping: sizes.collect::<Vec<u8>>().into(),
                 }
             }
-            None => return C.clone(),
+            None | Some(Values::Unordered(_)) => return C.clone(),
         };
-        if numbers.point.is_empty() {
+        // A mark is one character, which has 16 bytes at most (MB_LEN_MAX).
+        if numbers.point.is_empty() || numbers.point.len().max(numbers.separator.len()) > 16 {
             return C.clone();
         }
         numbers

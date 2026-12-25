@@ -11,7 +11,7 @@ Compare neighboring records. Print the first of each run by default.
   -c count records   -d repeated runs only   -u singletons only
   -D print every duplicate   --all-repeated[=none|prepend|separate]
   --group[=separate|prepend|append|both] delimit all runs
-  -f N skip fields   -s N skip bytes   -w N compare at most N bytes
+  -f N skip fields   -s N skip characters   -w N compare at most N characters
   -i fold case       -z end records with NUL
   --help  Show usage     --version  Show release
 "#;
@@ -91,42 +91,116 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     }
 }
 
+use bu_bytes::Charset;
+use bu_locale::Class;
+use bu_nls::Letters;
 use std::fs::File;
 use std::io::BufRead;
 
+/// The end of LINE after its first COUNT characters, or of all of it.
+fn after(line: &[u8], count: usize, charset: Charset) -> usize {
+    if count >= line.len() {
+        return line.len();
+    }
+    // In a few ASCII bytes each is a character.
+    if charset == Charset::Bytes || line[..count].is_ascii() {
+        return count;
+    }
+    let widths = charset.units(line).take(count).map(|unit| unit.width());
+    widths.sum()
+}
+
 #[derive(Default)]
 struct Compare {
+    charset: Charset,
     fields: usize,
     skip: usize,
     width: Option<usize>,
-    fold: bool,
+    /// The letters whose case does not count, for --ignore-case.
+    fold: Option<Letters>,
 }
 impl Compare {
-    fn key<'a>(&self, mut s: &'a [u8]) -> &'a [u8] {
+    /// The width of the character at the start of LINE, and whether it is blank.
+    fn first(&self, line: &[u8]) -> Option<(usize, bool)> {
+        let &byte = line.first()?;
+        if byte.is_ascii() || self.charset == Charset::Bytes {
+            return Some((1, matches!(byte, b' ' | b'\t' | b'\n')));
+        }
+        let unit = self.charset.units(line).next()?;
+        let blank = unit.scalar().is_some_and(|c| Class::Blank.matches(c));
+        Some((unit.width(), blank))
+    }
+    /// The part of LINE that decides.
+    fn key(&self, line: &[u8]) -> (usize, usize) {
+        let mut start = 0;
         for _ in 0..self.fields {
-            while matches!(s.first(), Some(b' ' | b'\t' | b'\n')) {
-                s = &s[1..]
-            }
-            if s.is_empty() {
+            if start == line.len() {
                 break;
             }
-            let end = s
-                .iter()
-                .position(|b| matches!(b, b' ' | b'\t' | b'\n'))
-                .unwrap_or(s.len());
-            s = &s[end..]
+            for blank in [true, false] {
+                while let Some((width, _)) =
+                    self.first(&line[start..]).filter(|first| first.1 == blank)
+                {
+                    start += width;
+                }
+            }
         }
-        s = s.get(self.skip..).unwrap_or_default();
-        &s[..self.width.unwrap_or(s.len()).min(s.len())]
+        start += after(&line[start..], self.skip, self.charset);
+        let end = match self.width {
+            Some(width) => start + after(&line[start..], width, self.charset),
+            None => line.len(),
+        };
+        (start, end)
     }
     fn same(&self, a: &[u8], b: &[u8]) -> bool {
-        let (a, b) = (self.key(a), self.key(b));
-        if self.fold {
-            a.eq_ignore_ascii_case(b)
-        } else {
-            a == b
+        match &self.fold {
+            Some(letters) => {
+                let upper = |b: u8| letters.upper[usize::from(b)];
+                let same = |(&a, &b)| a == b || upper(a) == upper(b);
+                a.len() == b.len() && a.iter().zip(b).all(same)
+            }
+            None => a == b,
         }
     }
+}
+
+/// A line with its end, and the part of it that decides.
+#[derive(Default)]
+struct Line {
+    text: Vec<u8>,
+    key: (usize, usize),
+}
+impl Line {
+    /// Take the next line of INPUT, if there is one.
+    fn read(&mut self, input: &mut impl BufRead, end: u8, compare: &Compare) -> io::Result<bool> {
+        self.text.clear();
+        if input.read_until(end, &mut self.text)? == 0 {
+            return Ok(false);
+        }
+        if self.text.last() != Some(&end) {
+            self.text.push(end);
+        }
+        self.key = compare.key(&self.text[..self.text.len() - 1]);
+        Ok(true)
+    }
+    fn key(&self) -> &[u8] {
+        &self.text[self.key.0..self.key.1]
+    }
+}
+
+/// Write a count in seven columns or more.
+fn write_count(out: &mut impl Write, mut count: u64) -> io::Result<()> {
+    let mut text = [b' '; 21];
+    let mut at = text.len() - 1;
+    loop {
+        at -= 1;
+        text[at] = b'0' + (count % 10) as u8;
+        count /= 10;
+        if count == 0 {
+            break;
+        }
+    }
+    out.write_all(&text[at.min(text.len() - 8)..])
 }
 
 /// An error whose message ends with a hint at --help.
@@ -135,7 +209,10 @@ fn misuse(text: String) -> io::Error {
 }
 
 fn run(p: bu_opt::Parsed) -> io::Result<u8> {
-    let mut cmp = Compare::default();
+    let mut cmp = Compare {
+        charset: Charset::of_locale(),
+        ..Compare::default()
+    };
     let (mut count, mut repeated, mut single, mut all, mut group) =
         (false, false, false, false, false);
     let mut method = "none";
@@ -168,7 +245,7 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
                 method_arg = o.value;
                 method = val.unwrap_or("separate")
             }
-            "ignore-case" => cmp.fold = true,
+            "ignore-case" => cmp.fold = Some(Letters::current()),
             "skip-fields" => cmp.fields = number("fields to skip")?,
             "skip-chars" => cmp.skip = number("bytes to skip")?,
             "check-chars" => cmp.width = Some(number("bytes to compare")?),
@@ -186,18 +263,16 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
             "printing all duplicated lines and repeat counts is meaningless".into(),
         ));
     }
-    if !method.is_empty() {
-        if let Some(full) = ["prepend", "separate", "append", "both", "none"]
-            .into_iter()
-            .find(|v| v.starts_with(method))
-        {
-            method = full;
-        }
-    }
-    if !(matches!(method, "prepend" | "separate")
-        || group && matches!(method, "both" | "append")
-        || !group && method == "none")
-    {
+    let known = ["prepend", "separate", "append", "both", "none"];
+    let full = known
+        .into_iter()
+        .find(|v| !method.is_empty() && v.starts_with(method))
+        .filter(|&v| match v {
+            "prepend" | "separate" => true,
+            "none" => !group,
+            _ => group,
+        });
+    let Some(method) = full else {
         let (name, choices) = if group {
             (
                 "group",
@@ -217,7 +292,7 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
             "{fault} argument {} for ‘--{name}’\nValid arguments are:\n{choices}",
             bu_quote::locale(value)
         )));
-    }
+    };
     if let Some(extra) = p.operands.get(2) {
         let extra = bu_quote::locale(extra);
         return Err(misuse(format!("extra operand {extra}")));
@@ -229,70 +304,104 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
         Err(e) if path == "-" => return Err(bu_diag::labeled(reading, e)),
         Err(e) => return Err(bu_diag::labeled(bu_diag::input_name(path), e)),
     };
-    let emit = |out: &mut dyn Write| -> io::Result<()> {
-        let mut first = None::<Vec<u8>>;
-        let mut n = 0u64;
-        let mut printed = false;
-        let line = |w: &mut dyn Write, s: &[u8]| w.write_all(s).and_then(|()| w.write_all(&[end]));
-        // Plain uniq can publish the first record without waiting for a duplicate.
-        let immediate = !(count || repeated || single || all || group);
-        for item in input.split(end).map(Some).chain(std::iter::once(None)) {
-            let current = item.transpose()?;
-            if let Some(prev) = &first {
-                if let Some(next) = &current {
-                    if cmp.same(prev, next) {
-                        n += 1;
-                        if all && single {
-                            line(out, prev)?;
-                            first = current;
-                        } else if group || all {
-                            if all && n == 2 {
-                                if method == "prepend" || method == "separate" && printed {
-                                    line(out, &[])?
-                                }
-                                line(out, prev)?;
-                                printed = true;
-                            }
-                            line(out, next)?
-                        }
-                        continue;
-                    }
-                }
-                if !(immediate || all || group || repeated && n == 1 || single && n > 1) {
-                    if count {
-                        write!(out, "{n:7} ")?
-                    }
-                    line(out, prev)?
-                }
-                if matches!(method, "append" | "both") {
-                    line(out, &[])?
-                }
-            }
-            if let Some(next) = &current {
-                if immediate {
-                    line(out, next)?;
-                } else if group {
-                    if method == "prepend"
-                        || method == "both" && !printed
-                        || method == "separate" && printed
-                    {
-                        line(out, &[])?
-                    }
-                    line(out, next)?;
-                    printed = true;
-                }
-            }
-            first = current;
-            n = 1;
-        }
-        Ok(())
+    let job = Job {
+        cmp,
+        end,
+        count,
+        repeated,
+        single,
+        all,
+        group,
+        method,
     };
     if let Some(&path) = p.operands.get(1).filter(|s| **s != "-") {
         let file = File::create(path);
         let file = file.map_err(|e| bu_diag::labeled(bu_diag::input_name(path), e))?;
-        bu_io::buffered(file, |w| emit(w))?
+        bu_io::buffered(file, |w| job.run(input, w))?
     } else {
-        bu_diag::stdout(|w| emit(w))?
+        bu_diag::stdout(|w| job.run(input, w))?
     }
     Ok(0)
+}
+
+/// What to write for each run of equal lines.
+struct Job {
+    cmp: Compare,
+    end: u8,
+    count: bool,
+    repeated: bool,
+    single: bool,
+    all: bool,
+    group: bool,
+    method: &'static str,
+}
+impl Job {
+    fn run(&self, mut input: impl BufRead, out: &mut impl Write) -> io::Result<()> {
+        let Self {
+            count,
+            repeated,
+            single,
+            all,
+            group,
+            method,
+            ..
+        } = *self;
+        let empty = [self.end];
+        // Plain uniq can publish the first record without waiting for a duplicate.
+        let immediate = !(count || repeated || single || all || group);
+        // The first line of the run, or the last one with -D and -u together.
+        let mut prev = Line::default();
+        let mut next = Line::default();
+        // How many lines the run has so far.
+        let mut n = 0u64;
+        let mut printed = false;
+        loop {
+            let more = next.read(&mut input, self.end, &self.cmp)?;
+            if n != 0 {
+                if more && self.cmp.same(prev.key(), next.key()) {
+                    n += 1;
+                    if all && single {
+                        out.write_all(&prev.text)?;
+                        std::mem::swap(&mut prev, &mut next);
+                    } else if group || all {
+                        if all && n == 2 {
+                            if method == "prepend" || method == "separate" && printed {
+                                out.write_all(&empty)?
+                            }
+                            out.write_all(&prev.text)?;
+                            printed = true;
+                        }
+                        out.write_all(&next.text)?
+                    }
+                    continue;
+                }
+                if !(immediate || all || group || repeated && n == 1 || single && n > 1) {
+                    if count {
+                        write_count(out, n)?
+                    }
+                    out.write_all(&prev.text)?
+                }
+                if matches!(method, "append" | "both") {
+                    out.write_all(&empty)?
+                }
+            }
+            if !more {
+                return Ok(());
+            }
+            if immediate {
+                out.write_all(&next.text)?;
+            } else if group {
+                if method == "prepend"
+                    || method == "both" && !printed
+                    || method == "separate" && printed
+                {
+                    out.write_all(&empty)?
+                }
+                out.write_all(&next.text)?;
+                printed = true;
+            }
+            std::mem::swap(&mut prev, &mut next);
+            n = 1;
+        }
+    }
 }

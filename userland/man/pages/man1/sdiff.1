@@ -31,7 +31,10 @@ Hide unchanged lines.
 Prompt for changes and write the result to FILE. Neither input can be standard
 input, which has the answers. FILE cannot be one of the inputs, which the
 original empties before it reads them. Where the inputs are the same binary
-file, FILE gets a copy of it, and stays empty with the original.
+file, FILE gets a copy of it, and stays empty with the original. Where they are
+two binary files that differ, there is nothing to merge, and the exit status is 1.
+A new FILE is empty then, and one that was there keeps its text. The original
+empties it.
 .TP
 .B \-i, \-\-ignore\-case
 Disregard differences in letter case.
@@ -40,7 +43,7 @@ Disregard differences in letter case.
 Treat runs of whitespace alike.
 .TP
 .B \-W, \-\-ignore\-all\-space
-Ignore whitespace in comparisons.
+Ignore whitespace in comparisons, also with \-b.
 .TP
 .B \-Z, \-\-ignore\-trailing\-space
 Ignore whitespace at line ends.

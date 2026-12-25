@@ -56,6 +56,9 @@
     {"id": "charset-locale", "argv": ["coffee"], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "TEXTDOMAIN": "demo", "TEXTDOMAINDIR": "locale", "LANG": "xx_YY", "LANGUAGE": "fr", "LOCPATH": "locales"}},
     {"id": "charset-locale-output", "argv": ["coffee"], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "TEXTDOMAIN": "demo", "TEXTDOMAINDIR": "locale", "LANG": "xx_YY", "LANGUAGE": "fr", "LOCPATH": "locales", "OUTPUT_CHARSET": "ISO-8859-15"}},
     {"id": "help", "argv": ["--help"], "source": "manual"},
-    {"id": "version", "argv": ["--version"], "source": "manual"}
+    {"id": "version", "argv": ["--version"], "source": "manual"},
+    {"id": "charset-japanese", "argv": ["table"], "source": "gnu", "fixture": "japanese", "env": {"LC_ALL": "", "LANG": "fr_FR.UTF-8", "LANGUAGE": "ja", "TEXTDOMAIN": "demo", "TEXTDOMAINDIR": "locale"}},
+    {"id": "charset-japanese-output", "argv": ["table"], "source": "gnu", "fixture": "japanese", "env": {"LC_ALL": "", "LANG": "fr_FR.UTF-8", "LANGUAGE": "ja", "TEXTDOMAIN": "demo", "TEXTDOMAINDIR": "locale", "OUTPUT_CHARSET": "ISO-2022-JP"}},
+    {"id": "charset-japanese-lacking", "argv": ["table"], "source": "gnu", "fixture": "japanese", "env": {"LC_ALL": "", "LANG": "fr_FR.UTF-8", "LANGUAGE": "ja", "TEXTDOMAIN": "demo", "TEXTDOMAINDIR": "locale", "OUTPUT_CHARSET": "EUC-KR"}}
   ]
 }

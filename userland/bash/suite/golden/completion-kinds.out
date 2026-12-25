@@ -1,0 +1,114 @@
++ compgen -a al
+al1
+al2
+s 0
++ compgen -A arrayvar a1
+a1
+s 0
++ compgen -A binding vi-y
+vi-yank-arg
+vi-yank-pop
+vi-yank-to
+s 0
++ compgen -b co
+command
+compgen
+complete
+compopt
+continue
+s 0
++ compgen -A disabled
+s 1
++ compgen -A enabled co
+command
+compgen
+complete
+compopt
+continue
+s 0
++ compgen -e ex1
+ex1
+s 0
++ compgen -A function
+fn1
+g
+s 0
++ compgen -A helptopic co
+command
+compgen
+complete
+compopt
+continue
+coproc
+s 0
++ compgen -A helptopic f
+false
+fc
+fg
+for
+for ((
+function
+s 0
++ compgen -A hostname hosta
+hosta
+s 0
++ compgen -k wh
+while
+s 0
++ compgen -A setopt e
+emacs
+errexit
+errtrace
+s 0
++ compgen -A shopt no
+no_empty_cmd_completion
+nocaseglob
+nocasematch
+noexpand_translation
+s 0
++ compgen -A signal SIGH
+SIGHUP
+s 0
++ compgen -A signal H
+s 1
++ compgen -v v1
+v1
+s 0
++ compgen -A variable COMP
+COMP_WORDBREAKS
+s 0
++ compgen -c fn
+fn1
+s 0
++ compgen -A command al
+al1
+al2
+alias
+s 0
++ compgen -A disabled
+umask
+s 0
++ compgen -A enabled umas
+s 1
++ compgen -c zz
+s 1
++ compgen -c whil
+while
+s 0
++ compgen -j
+s 1
++ compgen -A running
+s 1
++ compgen -A stopped
+s 1
++ compgen -j
+sleep
+s 0
++ compgen -A running s
+sleep
+s 0
++ compgen -A stopped
+s 1
+$' \t\n"\'@><=;|&(:'
+$' \t\n"\'><=;|&(:'
+$'@ \t\n"\'><=;|&(:'

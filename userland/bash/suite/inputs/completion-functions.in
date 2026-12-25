@@ -1,0 +1,24 @@
+g() { echo "+ $*"; "$@"; echo "s $?"; }
+f() { echo "f: $# [$1][$2][$3] ${COMP_WORDS[*]-u} ${COMP_CWORD-u} ${COMP_LINE-u} ${COMP_POINT-u} ${COMP_KEY-u} ${COMP_TYPE-u}" >&2; COMPREPLY=(one two three "a b"); }
+g compgen -F f
+g compgen -F f t
+g compgen -F f -X 'o*' t
+g compgen -F f -P x -S y
+g compgen -F nofunc a
+echo "${COMPREPLY[*]-unset}"
+f() { COMPREPLY=; }; g compgen -F f
+f() { COMPREPLY=xx; }; g compgen -F f
+f() { return 124; }; g compgen -F f
+f() { COMPREPLY=(z y z); return 3; }; g compgen -F f; g compgen -o nosort -F f
+f() { :; }; COMPREPLY=(left over); g compgen -F f; echo "${COMPREPLY[*]-unset}"
+f() { local x=(3 4); COMPREPLY=("${x[@]}"); compopt -o nospace; compopt; echo "c $?"; }; g compgen -F f
+prog() { echo "p [$1][$2][$3] ${COMP_LINE-u} ${COMP_POINT-u} ${COMP_KEY-u} ${COMP_TYPE-u}"; echo two; printf 'a\\\nb\n'; echo last; }
+g compgen -C prog
+g compgen -C 'prog x y' w
+g compgen -C 'echo a; echo b #'
+g compgen -C nocommand
+g compgen -F f -C 'echo c' -W 'w1 w2'
+g compgen -W 'w1 w2' -A file -f -P 1
+f2() { exit 3; }; (g compgen -F f2; echo no); echo "x $?"
+f() { printf '%s\n' "${FUNCNAME[*]}"; COMPREPLY=(1); }; g compgen -F f
+f() { COMPREPLY=([3]=c [1]=a); }; g compgen -F f

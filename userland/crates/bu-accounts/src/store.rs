@@ -347,6 +347,18 @@ pub fn replace(
     checkpoint()
 }
 
+/// The staged copy of a file under etc. That of a database has the name that every
+/// program gives it, and the lock that they share guards it. Nothing guards those of
+/// the other files, so theirs have the number of their process.
+pub fn staged(root: &Path, name: &str, pid: u32) -> PathBuf {
+    let own = if name == "default/useradd" {
+        pid.to_string()
+    } else {
+        String::new()
+    };
+    root.join("etc").join(format!("{name}+{own}"))
+}
+
 struct Scratch(PathBuf);
 impl Drop for Scratch {
     fn drop(&mut self) {
@@ -406,7 +418,7 @@ fn stage(
         return Err("invalid account file".into());
     }
     let etc = root.join("etc");
-    let scratch = etc.join(format!("{name}+"));
+    let scratch = staged(root, name, std::process::id());
     let step = |op: &mut dyn FnMut() -> Result<()>,
                 action: &mut dyn FnMut() -> Result<()>|
      -> Result<()> {

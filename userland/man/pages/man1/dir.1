@@ -33,7 +33,8 @@ Select access or change time in place of modification time. Use
 .TP
 .B \-i, \-s, \-h, \-k
 Show inode numbers or allocated blocks. Choose scaled binary units, KiB
-blocks, decimal --si units or --block-size=SIZE.
+blocks, decimal --si units, or --block-size=SIZE. \-k has no effect with another
+option that sets the unit.
 .TP
 .B \-H, \-L
 Follow links on the command line or throughout the listing.
@@ -75,6 +76,12 @@ Follow a directory link named as an operand without following links found
 below it.
 .SH ENVIRONMENT
 .TP
+.BR LC_ALL ", " LC_COLLATE ", " LANG
+The first one that is not empty names the locale whose order names
+have, also with \-X. In that of a language, such as en_US.UTF\-8, they come as a, B, c. In
+C, POSIX, and C.UTF\-8 the bytes decide, so capital letters come before small ones and
+accented letters after both: B, a, c.
+.TP
 .BR LC_ALL ", " LC_TIME ", " LANG
 The first one that is not empty names the locale, and its language is that of
 the names of months and days in a long listing. Under C, POSIX,
@@ -90,16 +97,21 @@ digits.
 says where the files of a locale are. If they are not installed, numbers are
 those of the C locale.
 .SH LIMITS
-Names are ordered by their bytes in every locale, as GNU dir orders them in the
-C locale, so capital letters come before small ones and accented letters after
-both: B, a, c. In a language's locale, such as en_US.UTF\-8, the GNU program follows the rules
-of that language instead, and lists a, B, c.
-LC_COLLATE and LC_ALL do not change the order here.
+.BR sort (1)
+says where the order of a language comes from on each system. Without its file, the
+bytes decide in every locale.
 .PP
-Names are read as UTF\-8 in every locale. In the C locale the GNU program
-escapes each byte of an accented letter, where this one prints the letter.
+Names are read as UTF\-8 in every locale but C and POSIX, where each byte that is not
+in ASCII is one that does not print. Other character sets have no part in the
+quotes and the columns.
 .PP
-LS_COLORS has no effect for the key no, which colors the text around a name.
+Where names with control characters or invalid bytes are written as they are, as
+to a pipe, \-C, \-x, \-m, and \-\-sort=width count the columns of their other
+characters. The GNU program counts none at all for such a name.
+.PP
+The offsets of \-D are those of the names in what is written, also with \-\-color
+and \-\-hyperlink. Those of the GNU program leave the bytes of colors and links
+out. \-D with \-\-zero is an error.
 .SH EXAMPLE
 .EX
 dir -A /bin

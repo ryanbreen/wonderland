@@ -1,0 +1,39 @@
+before 8x64 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 8x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 8x64 cursor 8 36 visible true
+5|a ^A b
+6|c <80> d
+7|nul ^@ e
+8|odd (file 1 of 2) (END) - Next: log
+during 8x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 8x64 cursor 8 47 visible true
+1|a ^A b
+2|c <80> d
+3|nul ^@ e
+4|~
+5|~
+6|~
+7|~
+8|No previous regular expression  (press RETURN)
+during 8x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 8x64 cursor 8 33 visible true
+1|a ^A b
+2|c <80> d
+3|nul ^@ e
+4|~
+5|~
+6|~
+7|~
+8|No previous file  (press RETURN)
+during 8x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 8x64 cursor 8 47 visible true
+1|a ^A b
+2|c <80> d
+3|nul ^@ e
+4|~
+5|~
+6|~
+7|~
+8|No previous regular expression  (press RETURN)
+after 8x64 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 8x64 cursor 1 1 visible true

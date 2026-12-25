@@ -1,0 +1,99 @@
+before 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 4 12 visible true
+1|$ complete -W 'one two "a b"' -P '<' -S '>' p; complete -o filenames -W 'dir foo
+2|' q; complete -o nospace -W 'x= y=' r; complete -o default -o bashdefault d; com
+3|plete -C 'printf "%s\n" zz' s
+4|$ p <<two>
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 4 7 visible true
+1|$ complete -W 'one two "a b"' -P '<' -S '>' p; complete -o filenames -W 'dir foo
+2|' q; complete -o nospace -W 'x= y=' r; complete -o default -o bashdefault d; com
+3|plete -C 'printf "%s\n" zz' s
+4|$ p <<
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 4 9 visible true
+1|$ complete -W 'one two "a b"' -P '<' -S '>' p; complete -o filenames -W 'dir foo
+2|' q; complete -o nospace -W 'x= y=' r; complete -o default -o bashdefault d; com
+3|plete -C 'printf "%s\n" zz' s
+4|$ q dir/
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 4 7 visible true
+1|$ complete -W 'one two "a b"' -P '<' -S '>' p; complete -o filenames -W 'dir foo
+2|' q; complete -o nospace -W 'x= y=' r; complete -o default -o bashdefault d; com
+3|plete -C 'printf "%s\n" zz' s
+4|$ r x=
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 4 9 visible true
+1|$ complete -W 'one two "a b"' -P '<' -S '>' p; complete -o filenames -W 'dir foo
+2|' q; complete -o nospace -W 'x= y=' r; complete -o default -o bashdefault d; com
+3|plete -C 'printf "%s\n" zz' s
+4|$ d foo
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 6 7 visible true
+1|$ complete -W 'one two "a b"' -P '<' -S '>' p; complete -o filenames -W 'dir foo
+2|' q; complete -o nospace -W 'x= y=' r; complete -o default -o bashdefault d; com
+3|plete -C 'printf "%s\n" zz' s
+4|$ d f?
+5|f1  f2
+6|$ d f?
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 6 14 visible true
+1|$ complete -W 'one two "a b"' -P '<' -S '>' p; complete -o filenames -W 'dir foo
+2|' q; complete -o nospace -W 'x= y=' r; complete -o default -o bashdefault d; com
+3|plete -C 'printf "%s\n" zz' s
+4|$ d f?
+5|f1  f2
+6|$ d $HISTFILE
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 6 5 visible true
+1|$ complete -W 'one two "a b"' -P '<' -S '>' p; complete -o filenames -W 'dir foo
+2|' q; complete -o nospace -W 'x= y=' r; complete -o default -o bashdefault d; com
+3|plete -C 'printf "%s\n" zz' s
+4|$ d f?
+5|f1  f2
+6|$ s
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 7 9 visible true
+1|$ complete -W 'one two "a b"' -P '<' -S '>' p; complete -o filenames -W 'dir foo
+2|' q; complete -o nospace -W 'x= y=' r; complete -o default -o bashdefault d; com
+3|plete -C 'printf "%s\n" zz' s
+4|$ d f?
+5|f1  f2
+6|$ FIGNORE=1:2; complete -G 'f*' i
+7|$ i foo
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 8 10 visible true
+1|$ complete -W 'one two "a b"' -P '<' -S '>' p; complete -o filenames -W 'dir foo
+2|' q; complete -o nospace -W 'x= y=' r; complete -o default -o bashdefault d; com
+3|plete -C 'printf "%s\n" zz' s
+4|$ d f?
+5|f1  f2
+6|$ FIGNORE=1:2; complete -G 'f*' i
+7|$ shopt -s progcomp_alias; alias al='q'
+8|$ al foo
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+after 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 10 1 visible true
+1|$ complete -W 'one two "a b"' -P '<' -S '>' p; complete -o filenames -W 'dir foo
+2|' q; complete -o nospace -W 'x= y=' r; complete -o default -o bashdefault d; com
+3|plete -C 'printf "%s\n" zz' s
+4|$ d f?
+5|f1  f2
+6|$ FIGNORE=1:2; complete -G 'f*' i
+7|$ shopt -s progcomp_alias; alias al='q'
+8|$ exit 0
+9|exit

@@ -57,9 +57,8 @@ impl Style {
     }
     /// A part of a name for a part of a URL that is decoded.
     fn escape(&self, part: &[u8]) -> Vec<u8> {
-        let part = letters::kept(part.to_vec(), self.letters);
         let mut out = Vec::with_capacity(part.len());
-        for byte in part {
+        for &byte in part {
             let quoted = match byte {
                 0 | b'/' => true,
                 1..32 if self.system == System::Vms => true,
@@ -78,7 +77,8 @@ impl Style {
                 Case::Upper => out.push(byte.to_ascii_uppercase()),
             }
         }
-        out
+        // The bytes of a character in another encoding are none of the above.
+        letters::kept(out, self.letters)
     }
 }
 /// The parts of the path that the user asked for.

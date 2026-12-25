@@ -36,3 +36,17 @@ fn a_long_page() {
     assert_eq!((status, out.len()), (0, text.len() + 1));
     assert!(out.ends_with("only\ncaf\u{e9}\n"));
 }
+
+/// In Shift_JIS the byte of a backslash is a yen sign, and in a page it starts an
+/// escape all the same.
+#[test]
+fn escapes_in_japanese_pages() {
+    let host = Host::new("manconv-japanese");
+    let page = b"'\\\" -*- coding: Shift_JIS -*-\nfoo \\- \x95\\ ~\n";
+    let (status, out, _) = host.with(BIN, &["-t", "UTF-8"], &[], page);
+    let wanted = "'\\\" -*- coding: UTF-8 -*-\nfoo \\- \u{8868} ~\n";
+    assert_eq!((status, out.as_str()), (0, wanted));
+    // So a yen sign cannot become that byte.
+    let (status, out, _) = host.with(BIN, &["-t", "EUC-JP"], &[], "\u{a5}5\n".as_bytes());
+    assert_eq!((status, out.as_str()), (0, "JPY5\n"));
+}

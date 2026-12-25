@@ -7,6 +7,7 @@ mod admin;
 mod crc;
 mod make;
 pub use admin::{admin, feature, history, mount_options, now, spelled};
+pub use admin::{check, visible, Event, Halt, Mode, Problem, Report};
 use bu_uuid::Uuid;
 pub use make::{erase, feature as features, Erased, Format, Medium, Plan, Stats};
 use std::{
@@ -45,5 +46,3 @@ fn bit(map: &[u8], i: usize) -> bool {
 fn mark(map: &mut [u8], i: usize) {
     map[i / 8] |= 1 << (i % 8)
 }
-mod check;
-pub use check::{check, visible, Event, Mode, Repair, Report};

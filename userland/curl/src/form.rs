@@ -1,6 +1,7 @@
 //! The multipart/form-data body (RFC 7578) of -F and --form-string, and the
 //! mail (RFC 2045) that they make for SMTP and IMAP.
 use super::*;
+use crate::body::Body;
 use crate::transfer::UNREAD;
 
 const MISUSED: Error = (2, "option -F: is badly used here");
@@ -28,7 +29,7 @@ pub(crate) struct Part {
     pub(crate) kind: Option<Vec<u8>>,
     pub(crate) headers: Vec<Vec<u8>>,
     pub(crate) coding: Option<Coding>,
-    pub(crate) bytes: Vec<u8>,
+    pub(crate) bytes: Body,
 }
 /// What the name and the type of a file are if the user gives none.
 #[derive(Clone, Copy, PartialEq)]
@@ -45,7 +46,30 @@ struct Level {
     head: Vec<u8>,
     part: Part,
     boundary: Vec<u8>,
-    body: Vec<u8>,
+    body: Text,
+}
+/// What is written of a form. A large file in it stays where it is.
+#[derive(Default)]
+struct Text {
+    parts: Vec<Body>,
+    end: Vec<u8>,
+}
+impl Text {
+    fn extend(&mut self, bytes: impl AsRef<[u8]>) {
+        self.end.extend(bytes.as_ref());
+    }
+    fn add(&mut self, body: &Body) {
+        if body.lies() {
+            self.parts.push(std::mem::take(&mut self.end).into());
+            self.parts.push(body.clone());
+        } else {
+            self.end.extend(body.held());
+        }
+    }
+    fn done(mut self) -> Body {
+        self.parts.push(self.end.into());
+        Body::join(self.parts)
+    }
 }
 
 /// How a form is written.
@@ -71,7 +95,7 @@ pub(crate) fn build(opts: &Options, mail: bool) -> Result<Option<Payload>> {
         head: Vec::new(),
         part: Part::default(),
         boundary: boundary()?,
-        body: Vec::new(),
+        body: Text::default(),
     }];
     // The parts of another kind of body than a form are no fields of one.
     let mut kinds = opts.headers.iter().map(|row| split(row, b':'));
@@ -82,8 +106,11 @@ pub(crate) fn build(opts: &Options, mail: bool) -> Result<Option<Payload>> {
     // The first part that wants the standard input gets all of it.
     let mut typed = opts.typed.as_deref();
     let mut read = |path: &[u8], header| match path {
-        _ if header => Ok(fields(path)),
-        b"-" => typed.replace(b"").map(<[u8]>::to_vec).ok_or(UNREAD),
+        _ if header => Ok(fields(path).into()),
+        b"-" => typed
+            .replace(b"")
+            .map(|own| own.to_vec().into())
+            .ok_or(UNREAD),
         _ => file(path),
     };
     for given in opts.uses(&names) {
@@ -108,7 +135,7 @@ pub(crate) fn build(opts: &Options, mail: bool) -> Result<Option<Payload>> {
                 head,
                 part,
                 boundary: boundary()?,
-                body: Vec::new(),
+                body: Text::default(),
             });
             continue;
         }
@@ -116,7 +143,7 @@ pub(crate) fn build(opts: &Options, mail: bool) -> Result<Option<Payload>> {
             if !inner {
                 return Err(MISUSED);
             }
-            close(&mut levels, style);
+            close(&mut levels, style)?;
             continue;
         }
         let mut parts = if form {
@@ -124,7 +151,7 @@ pub(crate) fn build(opts: &Options, mail: bool) -> Result<Option<Payload>> {
             parse(content, usual, &mut read)?
         } else {
             vec![Part {
-                bytes: content.to_vec(),
+                bytes: content.to_vec().into(),
                 ..Part::default()
             }]
         };
@@ -132,42 +159,41 @@ pub(crate) fn build(opts: &Options, mail: bool) -> Result<Option<Payload>> {
         if parts.len() > 1 {
             // Several files under one name are a part of parts.
             let line = boundary()?;
-            let mut mixed = Vec::new();
+            let mut mixed = Text::default();
             for part in &parts {
-                write(&mut mixed, &line, b"attachment", part, style);
+                write(&mut mixed, &line, b"attachment", part, style)?;
             }
             finish(&mut mixed, &line);
             parts = vec![Part {
                 kind: Some([b"multipart/mixed; boundary=", &line[..]].concat()),
-                bytes: mixed,
+                bytes: mixed.done(),
                 ..Part::default()
             }];
         }
         if let Some(level) = levels.last_mut() {
             for part in &parts {
-                write(&mut level.body, &level.boundary, &head, part, style);
+                write(&mut level.body, &level.boundary, &head, part, style)?;
             }
         }
     }
     while levels.len() > 1 {
-        close(&mut levels, style);
+        close(&mut levels, style)?;
     }
     let Some(mut form) = levels.pop() else {
         return Ok(None);
     };
     finish(&mut form.body, &form.boundary);
     if mail {
-        let mut bytes = heading(opts, &form.boundary);
-        bytes.extend(form.body);
+        let start = heading(opts, &form.boundary).into();
         return Ok(Some(Payload {
-            bytes: bytes.into(),
+            bytes: Body::join(vec![start, form.body.done()]),
             kind: None,
             sized: !quoted,
             asks: false,
         }));
     }
     Ok(Some(Payload {
-        bytes: form.body.into(),
+        bytes: form.body.done(),
         kind: Some([b"multipart/form-data; boundary=", &form.boundary[..]].concat()),
         sized: !quoted,
         asks: quoted,
@@ -201,15 +227,15 @@ fn heading(opts: &Options, boundary: &[u8]) -> Vec<u8> {
 }
 
 /// End the inner level, which becomes a part of the one around it.
-fn close(levels: &mut Vec<Level>, style: Style) {
+fn close(levels: &mut Vec<Level>, style: Style) -> Result<()> {
     let Some(mut done) = levels.pop() else {
-        return;
+        return Ok(());
     };
     finish(&mut done.body, &done.boundary);
     let kind = done.part.kind.take();
     let kind = kind.unwrap_or_else(|| b"multipart/mixed".to_vec());
     done.part.kind = Some([&kind[..], b"; boundary=", &done.boundary].concat());
-    done.part.bytes = done.body;
+    done.part.bytes = done.body.done();
     if let Some(level) = levels.last_mut() {
         write(
             &mut level.body,
@@ -217,8 +243,9 @@ fn close(levels: &mut Vec<Level>, style: Style) {
             &done.head,
             &done.part,
             style,
-        );
+        )?;
     }
+    Ok(())
 }
 
 /// A line that no file is likely to hold: 131 random bits.
@@ -247,7 +274,7 @@ fn attribute(line: &mut Vec<u8>, key: &[u8], value: &[u8], escape: bool) {
     }
     line.push(b'"');
 }
-fn write(out: &mut Vec<u8>, boundary: &[u8], head: &[u8], part: &Part, style: Style) {
+fn write(out: &mut Text, boundary: &[u8], head: &[u8], part: &Part, style: Style) -> Result<()> {
     let mut line = head.to_vec();
     if let Some(name) = &part.file {
         attribute(&mut line, b"filename", name, style.escape);
@@ -269,7 +296,7 @@ fn write(out: &mut Vec<u8>, boundary: &[u8], head: &[u8], part: &Part, style: St
         Some(coding) => Some(coding.name()),
     };
     if let Some(coding) = coding {
-        out.extend(format!("Content-Transfer-Encoding: {coding}\r\n").bytes());
+        out.extend(format!("Content-Transfer-Encoding: {coding}\r\n"));
     }
     for header in &part.headers {
         out.extend([header, &b"\r\n"[..]].concat());
@@ -277,15 +304,16 @@ fn write(out: &mut Vec<u8>, boundary: &[u8], head: &[u8], part: &Part, style: St
     out.extend(b"\r\n");
     match part.coding {
         Some(Coding::Base64) => {
-            let text = bu_http::auth::base64(&part.bytes);
+            let text = bu_http::auth::base64(&part.bytes.whole()?);
             out.extend(text.chunks(76).collect::<Vec<_>>().join(&b"\r\n"[..]));
         }
-        Some(Coding::Quoted) => out.extend(printable(&part.bytes)),
-        _ => out.extend(&part.bytes),
+        Some(Coding::Quoted) => out.extend(printable(&part.bytes.whole()?)),
+        _ => out.add(&part.bytes),
     }
     out.extend(b"\r\n");
+    Ok(())
 }
-fn finish(out: &mut Vec<u8>, boundary: &[u8]) {
+fn finish(out: &mut Text, boundary: &[u8]) {
     out.extend([b"--", boundary, b"--\r\n"].concat());
 }
 /// Quoted-printable text (RFC 2045 section 6.7) in lines of 76 columns.
@@ -322,9 +350,9 @@ fn printable(bytes: &[u8]) -> Vec<u8> {
     out
 }
 
-fn file(path: &[u8]) -> Result<Vec<u8>> {
+fn file(path: &[u8]) -> Result<Body> {
     use std::os::unix::ffi::OsStrExt;
-    std::fs::read(std::ffi::OsStr::from_bytes(path)).map_err(|_| UNREAD)
+    Body::at(std::ffi::OsStr::from_bytes(path)).map_err(|_| UNREAD)
 }
 /// The fields of a file. One that cannot be read has none, and a dash is no
 /// more than the name of a file, as in the reference.
@@ -341,7 +369,7 @@ pub(crate) fn typed(raw: &[u8]) -> bool {
     let mut typed = false;
     let mut look = |path: &[u8], header: bool| {
         typed |= path == b"-" && !header;
-        Ok(Vec::new())
+        Ok(Body::default())
     };
     // `build` tells what is wrong with it.
     let _ = parse(split(raw, b'=').1, Usual::Web, &mut look);
@@ -370,14 +398,16 @@ pub(crate) enum Piece {
 pub(crate) fn pieces(opts: &Options) -> Vec<(Vec<u8>, Piece)> {
     use std::os::unix::ffi::OsStrExt;
     let mut read = |path: &[u8], header: bool| match header {
-        true => Ok(std::fs::read(std::ffi::OsStr::from_bytes(path)).unwrap_or_default()),
-        false => Ok(path.to_vec()),
+        true => Ok(std::fs::read(std::ffi::OsStr::from_bytes(path))
+            .unwrap_or_default()
+            .into()),
+        false => Ok(path.to_vec().into()),
     };
     let mut pieces = Vec::new();
     for given in opts.uses(&["form", "form-string"]) {
         let (name, content) = split(given.value.unwrap_or_default(), b'=');
         let piece = if given.name == "form-string" {
-            let bytes = content.to_vec();
+            let bytes = content.to_vec().into();
             let part = Part {
                 bytes,
                 ..Part::default()
@@ -405,7 +435,7 @@ pub(crate) fn pieces(opts: &Options) -> Vec<(Vec<u8>, Piece)> {
 }
 
 /// How to get the bytes of a file. The flag is for one with header fields.
-type Source<'a> = &'a mut dyn FnMut(&[u8], bool) -> Result<Vec<u8>>;
+type Source<'a> = &'a mut dyn FnMut(&[u8], bool) -> Result<Body>;
 /// What follows "NAME=": @FILES, <FILE, or the value itself.
 fn parse(content: &[u8], usual: Usual, read: Source) -> Result<Vec<Part>> {
     if let Some(mut rest) = content.strip_prefix(b"@") {
@@ -446,7 +476,7 @@ fn parse(content: &[u8], usual: Usual, read: Source) -> Result<Vec<Part>> {
     part.bytes = if content.starts_with(b"<") {
         read(&value, false)?
     } else {
-        value
+        value.into()
     };
     attributes(&mut rest, b";", &mut part, read)?;
     Ok(vec![part])
@@ -514,6 +544,7 @@ fn attributes(rest: &mut &[u8], stops: &[u8], part: &mut Part, read: Source) -> 
                 match value.strip_prefix(b"@").or(value.strip_prefix(b"<")) {
                     Some(path) => part.headers.extend(
                         read(path, true)?
+                            .held()
                             .split(|b| *b == b'\n')
                             .map(|line| line.trim_ascii().to_vec())
                             .filter(|line| !line.is_empty() && !line.starts_with(b"#")),
@@ -580,7 +611,7 @@ fn values_and_attributes() {
             self::file(path)
         })
         .unwrap()[0];
-        assert_eq!(part.bytes, bytes.as_bytes(), "{content}");
+        assert_eq!(part.bytes.held(), bytes.as_bytes(), "{content}");
         assert_eq!(part.kind.as_deref().unwrap_or_default(), kind.as_bytes());
         assert_eq!(part.file.as_deref().unwrap_or_default(), file.as_bytes());
     }

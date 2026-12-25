@@ -5,7 +5,9 @@ use super::{
     body::{self, Body},
     connect, console, dict,
     door::{Door, Pass, Way, Ways},
-    file, ftp, gopher, imap, ldap, login, message,
+    file,
+    flow::{self, Flow},
+    ftp, gopher, imap, ldap, login, message,
     meter::{self, Board, Look},
     mqtt,
     options::{Options, Output},
@@ -40,7 +42,10 @@ use std::{
     ffi::{OsStr, OsString},
     fs::File,
     io::{self, BufRead, IsTerminal, Read, Write},
-    os::unix::ffi::{OsStrExt, OsStringExt},
+    os::{
+        fd::AsFd,
+        unix::ffi::{OsStrExt, OsStringExt},
+    },
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering::Relaxed},
         Arc, Mutex, MutexGuard, PoisonError,
@@ -61,6 +66,10 @@ const HEADED: Error = (
     "The file starts with the headers of -i, so its size does not tell where to resume",
 );
 pub(crate) const LARGE: Error = (63, "Maximum file size exceeded");
+const GONE: Error = (
+    65,
+    "No other try is possible, as what went out before cannot be read again",
+);
 const STOPPED: Error = (
     42,
     "Transfer aborted due to critical error in another transfer",
@@ -256,16 +265,22 @@ fn unsaved(what: &str, name: &[u8], done: io::Result<()>) {
 }
 
 /// The bytes of a file, or of standard input for "-" and ".", and whether their
-/// count is known before they are read. That of a pipe is not.
+/// count is known before they are read. That of a pipe is not. The original sends
+/// a directory as an empty body.
 fn read(name: &[u8]) -> io::Result<(Body, bool)> {
-    if matches!(name, b"-" | b".") {
-        let mut data = Vec::new();
-        io::stdin().read_to_end(&mut data)?;
-        return Ok((data.into(), false));
+    let named = !matches!(name, b"-" | b".");
+    let file = match named {
+        true => File::open(OsStr::from_bytes(name))?,
+        false => io::stdin().as_fd().try_clone_to_owned()?.into(),
+    };
+    let meta = file.metadata()?;
+    if meta.is_dir() {
+        return Err(io::ErrorKind::IsADirectory.into());
     }
-    let file = File::open(OsStr::from_bytes(name))?;
-    let sized = file.metadata()?.is_file();
-    Ok((Body::of(file)?, sized))
+    match named && meta.is_file() {
+        true => Ok((Body::of(file)?, true)),
+        false => Ok((Body::flowing(Flow::new(file)), false)),
+    }
 }
 
 /// Whether a transfer shows how far it is.
@@ -320,7 +335,7 @@ pub(crate) fn fetch(job: &Job, shared: &Shared, pool: &mut Pool, board: Option<&
         Some(offset) => i64::try_from(offset).unwrap_or(i64::MAX),
         None => 0,
     };
-    let ready = prepare(job).and_then(|ready| Ok((ready, job.plan.body(&job.url)?)));
+    let ready = prepare(job).and_then(|ready| Ok((ready, job.body()?)));
     let (upload, mut sink, body) = match ready {
         Ok((Ready::Go(upload, sink), body)) => (upload, sink, body),
         Ok((Ready::Skip(name, offset), _)) => {
@@ -433,6 +448,13 @@ pub(crate) fn fetch(job: &Job, shared: &Shared, pool: &mut Pool, board: Option<&
             console::say(b"\n");
         }
         let why = Some(()).filter(|()| left > 0);
+        let spent = || body.is_some_and(|body| body.bytes.flow().is_some_and(Flow::spent));
+        if why.is_some() && transient(opts, &info).is_some() && spent() {
+            // The original sends an empty body then, which can replace the file at the server.
+            console::complain(GONE);
+            info.failure = Some(GONE);
+            break;
+        }
         if let Some(why) = why.and_then(|()| transient(opts, &info)) {
             // The server can ask for a longer pause, but not for a shorter one.
             let seconds = fixed.unwrap_or(pause).max(info.wait.unwrap_or(0));
@@ -569,12 +591,6 @@ fn prepare(job: &Job) -> Result<Ready<'_>> {
     let guard = job.output.is_none();
     let mut sink = Sink::new(opts, name, guard, how);
     sink.waits = own;
-    if let Some(upload) = &mut upload {
-        // A server can reply before it has all of the file, which the reply replaces.
-        if upload.bytes.place().is_some_and(|file| sink.empties(&file)) {
-            upload.bytes = upload.bytes.whole()?.into_owned().into();
-        }
-    }
     sink.exact = opts.get("continue-at") == Some(b"-") && upload.is_none();
     let begins = |name: &OsString| {
         let mut start = Vec::new();
@@ -609,26 +625,23 @@ fn converted(job: &Job, body: &Payload, place: u64) -> Result<Option<Payload>> {
     if !converts || body.bytes.is_empty() {
         return Ok(None);
     }
+    if let Some(flow) = body.bytes.flow() {
+        return Ok(Some(Payload {
+            bytes: Body::flowing(flow.text()),
+            kind: None,
+            sized: false,
+            asks: body.asks,
+        }));
+    }
     // -C counts the bytes of the file.
     let bytes = body.bytes.whole()?;
     let (before, rest) = bytes.split_at(bytes.len().min(place as usize));
     Ok(Some(Payload {
-        bytes: [before, &lines(rest)].concat().into(),
+        bytes: [before, &flow::lines(rest, &mut 0)].concat().into(),
         kind: body.kind.clone(),
         sized: false,
         asks: body.asks,
     }))
-}
-/// Every end of a line as CR LF.
-fn lines(text: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(text.len());
-    for (at, &byte) in text.iter().enumerate() {
-        if byte == b'\n' && (at == 0 || text[at - 1] != b'\r') {
-            out.push(b'\r');
-        }
-        out.push(byte);
-    }
-    out
 }
 fn within(opts: &Options, name: &[u8]) -> OsString {
     let name = OsStr::from_bytes(name);
@@ -872,6 +885,9 @@ impl Try<'_, '_> {
         self.info.hop = self.info.start;
         let limit = duration(opts.get("max-time"))?;
         self.deadline = limit.and_then(|limit| self.info.start.checked_add(limit));
+        if let Some(flow) = self.body.and_then(|body| body.bytes.flow()) {
+            flow.limit(self.deadline);
+        }
         if self.sink.headed {
             return Err(HEADED);
         }
@@ -1167,7 +1183,27 @@ impl Try<'_, '_> {
                 asks: false,
             });
             let sends = nothing.as_ref().or(body);
-            let bytes = request::hashed(opts, sends)?;
+            if let Some(body) = sends {
+                let known = put && offset > 0 && body.bytes.flow().is_none();
+                if known && offset >= all && nothing.is_none() {
+                    let place = format!("Unable to resume from offset {offset}");
+                    let done = (18, "File already completely uploaded");
+                    if all > 0 {
+                        trace::info(done.1);
+                    }
+                    trace::info(&place);
+                    // Nothing went out over the connection.
+                    line.leave(true, self.pool);
+                    (self.info.heard, self.info.connection) = (true, None);
+                    return Err(if all > 0 { done } else { message(26, place) });
+                }
+                let ready = body.bytes.begin();
+                // That is told already.
+                self.info.heard |= ready.is_err();
+                ready?;
+            }
+            let covers = door.hashes() || gate.as_ref().is_some_and(|gate| gate.hashes());
+            let bytes = request::hashed(sends, covers)?;
             // The digest covers the path alone, as the reference makes it.
             let what = (verb, &url.target[..], &bytes[..]);
             let entry = match gate {
@@ -1215,7 +1251,7 @@ impl Try<'_, '_> {
             };
             let (req, chunked) = request::build(opts, &ask)?;
             if trace::on() {
-                self.identify(&req, known.is_some());
+                self.identify(&req, known.is_some() && !door.waived());
             }
             let load = sends.map(|body| Load {
                 bytes: &body.bytes,
@@ -1223,7 +1259,7 @@ impl Try<'_, '_> {
                 patience: request::expects(&req).then(|| request::patience(opts)),
             });
             if let Some(body) = sends.filter(|_| !chunked) {
-                meter::upload(Some(body.bytes.len()));
+                meter::upload(body.bytes.known());
             }
             let limits = (opts.size("limit-rate"), self.deadline);
             let mut headers = Vec::new();
@@ -1234,7 +1270,7 @@ impl Try<'_, '_> {
                 // As the reference does it, whatever the request asks for: once
                 // when a kept connection ends, and up to five times when an
                 // HTTP/2 server did not take the request.
-                Err((Again::Silent, error)) if reused && error != TIME => {
+                Err((Again::Silent, error)) if (reused || line.later()) && error != TIME => {
                     if deaths == 5 {
                         return Err((55, "Connection died, tried 5 times before giving up"));
                     }
@@ -1263,7 +1299,13 @@ impl Try<'_, '_> {
                     self.pool.0.clear();
                     continue;
                 }
-                Err((_, error)) => return Err(error),
+                Err((_, error)) => {
+                    let end = headers.windows(4).rposition(|w| w == b"\r\n\r\n");
+                    if let Some(end) = end {
+                        self.interim(&headers[..end + 4], &early, include)?;
+                    }
+                    return Err(error);
+                }
             };
             let status = reply.status;
             self.note(&reply, &headers);
@@ -1359,7 +1401,7 @@ impl Try<'_, '_> {
                 // The handshake is about the connection.
                 let gate = gate.as_ref();
                 let needed = door.binds(&url) || gate.is_some_and(|gate| gate.binds(&url));
-                self.over(line, reply, needed)?;
+                self.over(line, reply, body, needed)?;
                 continue;
             }
             // A POST turns into a GET, and an upload does after a 303.
@@ -1396,7 +1438,7 @@ impl Try<'_, '_> {
                     "file" => parts.whole(&parts.path),
                     _ => parts.whole(&next.target),
                 };
-                self.over(line, reply, false)?;
+                self.over(line, reply, self.body, false)?;
                 route::permitted(opts, name, true)?;
                 // Another protocol is another server, wherever it is.
                 self.away = true;
@@ -1438,7 +1480,7 @@ impl Try<'_, '_> {
                 if let Some(gate) = gate {
                     gate.turn();
                 }
-                self.over(line, reply, false)?;
+                self.over(line, reply, body, false)?;
                 continue;
             }
 
@@ -1499,6 +1541,12 @@ impl Try<'_, '_> {
             if unwanted && !head {
                 trace::info("The requested document is not new enough");
                 let many = !line.old();
+                if !many {
+                    // What is left of an upload still goes out.
+                    let sent = line.finish(lasts);
+                    line.tally(self.info);
+                    sent?;
+                }
                 line.leave(many, self.pool);
                 return if status >= 400 && opts.has("fail-with-body") {
                     http_error()
@@ -1518,7 +1566,7 @@ impl Try<'_, '_> {
                 let trailer = reply.trailer.clone();
                 self.copy(reply, &mut line)?;
                 let lasts = line.finish(lasts);
-                self.info.uploaded += line.fed();
+                line.tally(self.info);
                 let lasts = lasts?;
                 let mut trailer = trailer.take();
                 trailer.extend(line.trailer());
@@ -1612,6 +1660,34 @@ impl Try<'_, '_> {
         let failing = info.status >= 400 && self.opts.has("fail");
         meter::expect(known.or(info.expected).filter(|_| !failing));
     }
+    /// Show the interim replies of a server that said nothing more, as they are
+    /// all that there is.
+    fn interim(&mut self, headers: &[u8], early: &[u8], include: bool) -> Result<()> {
+        let info = &mut *self.info;
+        let mut last = headers[..headers.len() - 4].windows(4);
+        let last = last.rposition(|w| w == b"\r\n\r\n").map_or(0, |at| at + 4);
+        info.header = headers[last..].to_vec();
+        let (version, status) = split(&info.header, b' ');
+        info.version = match version {
+            b"HTTP/3" => "3",
+            b"HTTP/2" => "2",
+            b"HTTP/1.0" => "1",
+            _ => "1.1",
+        };
+        let status = status.get(..3);
+        let status = status.and_then(|text| std::str::from_utf8(text).ok()?.parse().ok());
+        info.status = status.unwrap_or(0);
+        info.answered += headers.len() as u64;
+        self.tell(headers, (false, false), false);
+        let text = [early, headers].concat();
+        if let Some(file) = &mut *held(&self.job.plan.dump) {
+            file.write_all(&text).map_err(|_| FULL)?;
+        }
+        match include && self.sink.name.is_none() && !self.sink.waits {
+            true => self.put(&[early, &self.styled(headers)].concat()),
+            false => Ok(()),
+        }
+    }
     /// Show the header of a reply. `over` tells that its body does not matter,
     /// and `passes` that it goes by, as the connection stays.
     pub(crate) fn tell(&self, headers: &[u8], (over, passes): (bool, bool), sends: bool) {
@@ -1662,15 +1738,27 @@ impl Try<'_, '_> {
         let written = self.sink.write_all(text);
         written.map_err(|_| self.sink.cause(FULL))
     }
-    /// End a request whose reply leads to another one. `needed` tells that it
-    /// has to use this connection.
-    fn over(&mut self, mut line: Line, reply: Response, needed: bool) -> Result<()> {
+    /// End a request whose reply leads to another one with this body. `needed`
+    /// tells that it has to use this connection.
+    fn over(
+        &mut self,
+        mut line: Line,
+        reply: Response,
+        body: Option<&Payload>,
+        needed: bool,
+    ) -> Result<()> {
         let (lasts, _) = line.skip(reply, needed)?;
-        self.info.uploaded += line.fed();
+        line.tally(self.info);
         meter::turn();
         line.leave(lasts, self.pool);
+        let ready = body.map_or(Ok(()), |body| body.bytes.begin());
         let shown = String::from_utf8_lossy(&self.info.effective);
         trace::info(&format!("Issue another request to this URL: '{shown}'"));
+        if ready.is_err() {
+            // That is told, and the connection is another transfer's now.
+            (self.info.heard, self.info.connection) = (true, None);
+        }
+        ready?;
         self.info.hops += 1;
         self.info.redirect = self.info.start.elapsed();
         self.info.hop = Instant::now();
@@ -1721,7 +1809,7 @@ impl Try<'_, '_> {
         } else {
             reply.copy_decoded(&mut tap, &mut paced, decoded, opts.has("tr-encoding"))
         };
-        self.info.uploaded += line.fed();
+        line.tally(self.info);
         let consumed = consumed.get();
         self.info.size = match &result {
             Ok(size) => *size,

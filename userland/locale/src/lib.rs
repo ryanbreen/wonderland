@@ -471,7 +471,8 @@ fn charmaps(out: &mut impl Write) -> io::Result<()> {
     }
     // Without files there are the character sets that are built in.
     if names.is_empty() {
-        names.extend(charset::names().map(|name| name.as_bytes().to_vec()));
+        let known = charset::names().filter(|name| charset::fits_locale(name));
+        names.extend(known.map(|name| name.as_bytes().to_vec()));
     }
     for name in names {
         out.write_all(&name)?;

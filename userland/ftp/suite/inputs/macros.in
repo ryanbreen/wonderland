@@ -1,0 +1,13 @@
+secret
+$ list dir b.txt
+$ each a lines gone
+$list /
+macdef here
+pwd
+size $1$2 $0
+
+$ here l ines
+$ gone
+user ann x
+close
+$ here

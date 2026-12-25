@@ -1,7 +1,7 @@
 //! file:// URLs, which read and write files of this computer.
 use super::{
     address::{self, Parts},
-    body::Cursor,
+    body::{self, Cursor},
     login, meter,
     output::{How, BEYOND},
     split, trace,
@@ -16,7 +16,7 @@ use std::{
     io::{self, Read, Seek, SeekFrom, Write},
     os::unix::{
         ffi::{OsStrExt, OsStringExt},
-        fs::{MetadataExt, OpenOptionsExt},
+        fs::OpenOptionsExt,
     },
     time::SystemTime,
 };
@@ -58,7 +58,7 @@ fn put(this: &mut Try, name: &OsStr) -> Result<()> {
     };
     let body = this.body.map(|body| body.bytes.after(offset));
     let body = body.unwrap_or_else(|| Vec::new().into());
-    let source = body.place().map(|meta| (meta.dev(), meta.ino()));
+    let source = body.clone();
     let mut body = Cursor::new(body);
     let mut how = File::options();
     let more = offset > 0;
@@ -72,10 +72,14 @@ fn put(this: &mut Try, name: &OsStr) -> Result<()> {
     let opened = how.open(name).and_then(|file| {
         let meta = file.metadata()?;
         // A file that goes to itself, perhaps by another name, still has to be read. Each of
-        // its bytes stays where it is.
-        let same = source == Some((meta.dev(), meta.ino()));
-        if meta.is_file() && !more && !same {
-            file.set_len(0)?;
+        // its bytes stays where it is. One that goes behind itself would have no end.
+        if meta.is_file() && (more || !source.within(&meta)) {
+            if !more || source.flow().is_some() {
+                body::save(&meta)?;
+            }
+            if !more {
+                file.set_len(0)?;
+            }
         }
         Ok(file)
     });
@@ -87,10 +91,10 @@ fn put(this: &mut Try, name: &OsStr) -> Result<()> {
         ));
     };
     this.begin();
-    meter::upload(Some(body.left()));
+    meter::upload(body.left());
     this.info.reached = true;
     while !body.over() {
-        let bytes = body.next().map_err(sending)?;
+        let bytes = body.next(1 << 16).map_err(sending)?;
         file.write_all(bytes).map_err(|_| UNSENT)?;
         let count = bytes.len();
         meter::sent(count);

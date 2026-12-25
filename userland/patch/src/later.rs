@@ -1,5 +1,10 @@
 //! The changes that wait until every file of a Git patch has been read, and the backups.
-use crate::write::{publish, stage};
+//!
+//! No file is touched before all of the results are there. Each new text and each backup is
+//! first written under its own name, in a folder of ours beside its place. So it is the
+//! file system that says whether it can hold a name, and whether two names are one.
+use crate::files::{id, id_of, numbered, Files, Id};
+use crate::write::{own_name, stage, Look};
 use crate::{invalid, GARBAGE};
 use bu_opt::Parsed;
 use std::{
@@ -8,27 +13,54 @@ use std::{
     fs, io,
     os::unix::{
         ffi::OsStrExt,
-        fs::{MetadataExt, PermissionsExt},
+        fs::{DirBuilderExt, MetadataExt, PermissionsExt},
     },
     path::{Path, PathBuf},
-    time::SystemTime,
 };
 
-type Id = (u64, u64);
-/// The file that a name holds, without following a link.
-fn id(path: &Path) -> Option<Id> {
-    let meta = path.symlink_metadata().ok()?;
-    Some((meta.dev(), meta.ino()))
-}
-/// The same, if the file has no other name. Two names for it are then one entry in a
+/// The file that a name holds, if the file has no other name. Two names for it are then one entry in a
 /// directory that takes no account of case.
 fn only_id(path: &Path) -> Option<Id> {
     let meta = path.symlink_metadata().ok()?;
-    (meta.nlink() == 1).then(|| (meta.dev(), meta.ino()))
+    (meta.nlink() == 1).then(|| id_of(&meta))
 }
-/// Whether two names are one entry, as README and Readme can be.
-pub(crate) fn same_entry(a: &Path, b: &Path) -> bool {
-    a == b || only_id(a).is_some_and(|a| Some(a) == only_id(b))
+fn folder(path: &Path) -> &Path {
+    path.parent().map_or(Path::new("."), or_here)
+}
+fn or_here(dir: &Path) -> &Path {
+    if dir.as_os_str().is_empty() {
+        return Path::new(".");
+    }
+    dir
+}
+fn name(path: &Path) -> io::Result<&OsStr> {
+    path.file_name().ok_or_else(|| invalid(GARBAGE))
+}
+/// Whether two names are one entry of a directory, as README and Readme can be.
+pub(crate) fn same_entry(a: &Path, b: &Path) -> io::Result<bool> {
+    if a == b {
+        return Ok(true);
+    }
+    let same = |a: Option<Id>, b: Option<Id>| a.is_some() && a == b;
+    if !same(id(a), id(b)) {
+        return Ok(false);
+    }
+    if only_id(a).is_some() {
+        return Ok(true);
+    }
+    // They are two links of one file, or two spellings of one link.
+    let above = |path| fs::metadata(folder(path)).ok().as_ref().map(id_of);
+    if !same(above(a), above(b)) {
+        return Ok(false);
+    }
+    let mut room = Room::default();
+    let result = room.hold(a);
+    let there = result.and_then(|place| {
+        let there = place.with_file_name(name(b)?).symlink_metadata().is_ok();
+        Ok(there)
+    });
+    room.undo();
+    there
 }
 pub(crate) fn make_parent(path: &Path) -> io::Result<()> {
     match path.parent() {
@@ -44,26 +76,233 @@ fn remove_empty(path: &Path) -> Vec<PathBuf> {
         .map(Path::to_owned)
         .collect()
 }
+fn one_place(path: &Path) -> io::Error {
+    invalid(format!("Two results have one place: {}", path.display()))
+}
+
+/// Say where the old text of a file is, when it cannot go back or go away.
+fn left(file: &Path, old: &Path) {
+    let (old, file) = (old.display(), file.display());
+    eprintln!("patch: The text for {old} is in {file}");
+}
+
+/// The folders in which files wait, one in each directory that gets or loses some.
+#[derive(Default)]
+struct Room {
+    /// Whether only one file waits. It needs no folder, as its name can meet no other.
+    alone: bool,
+    folders: HashMap<Id, PathBuf>,
+    /// The files that wait, each with its place.
+    ready: Vec<(PathBuf, PathBuf)>,
+    /// Empty files, for places whose files stay.
+    held: Vec<PathBuf>,
+    /// What was done to the files in their places, in order.
+    done: Vec<Step>,
+    /// The directories that were made for new files.
+    made: Vec<PathBuf>,
+}
+enum Step {
+    /// An old file has left its place.
+    Aside { file: PathBuf, old: PathBuf },
+    /// A new file has replaced an old one, which has this second name.
+    Over { file: PathBuf, target: PathBuf },
+    /// A new file has come to a free place.
+    Placed(PathBuf),
+    /// A file has another mode than this one.
+    Mode(PathBuf, fs::Permissions),
+}
+impl Room {
+    /// Where the file for `target` waits.
+    fn beside(&mut self, target: &Path) -> io::Result<PathBuf> {
+        let dir = folder(target);
+        let missing = dir.ancestors().take_while(|dir| {
+            let above = dir.as_os_str().is_empty();
+            !above && dir.symlink_metadata().is_err()
+        });
+        for dir in missing.collect::<Vec<_>>().into_iter().rev() {
+            fs::create_dir(dir)?;
+            self.made.push(dir.to_owned());
+        }
+        if self.alone {
+            return Ok(target.with_file_name(own_name()));
+        }
+        let id = id_of(&fs::metadata(dir)?);
+        let folder = match self.folders.get(&id) {
+            Some(folder) => folder,
+            None => {
+                let folder = target.with_file_name(own_name());
+                fs::DirBuilder::new().mode(0o700).create(&folder)?;
+                self.folders.entry(id).or_insert(folder)
+            }
+        };
+        Ok(folder.join(name(target)?))
+    }
+    /// Write what `target` is to hold.
+    fn stage(&mut self, target: &Path, bytes: &[u8], look: Look) -> io::Result<()> {
+        let place = self.beside(target)?;
+        stage(&place, bytes, look)?;
+        self.ready.push((place, target.to_owned()));
+        Ok(())
+    }
+    /// Let no other file have the place of `target`.
+    fn hold(&mut self, target: &Path) -> io::Result<PathBuf> {
+        let place = self.beside(target)?;
+        fs::File::create_new(&place)?;
+        self.held.push(place.clone());
+        Ok(place)
+    }
+    /// A free name for the old file at `path`.
+    fn spare(&mut self, path: &Path) -> io::Result<PathBuf> {
+        let place = self.beside(path)?;
+        let mut names = std::iter::repeat_with(|| place.with_file_name(own_name()));
+        let free = names.find(|place| place.symlink_metadata().is_err());
+        Ok(free.unwrap_or(place))
+    }
+    /// Move the file at `old` out of the way.
+    fn put_aside(&mut self, old: &Path) -> io::Result<()> {
+        let file = self.spare(old)?;
+        match fs::rename(old, &file) {
+            Ok(()) => self.done.push(Step::Aside {
+                file,
+                old: old.to_owned(),
+            }),
+            // It has left under another spelling of its name.
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+        Ok(())
+    }
+    /// Move the files that wait to their places, the last one first.
+    fn publish(&mut self) -> io::Result<()> {
+        while let Some((file, target)) = self.ready.pop() {
+            if let Err(e) = self.put(&file, &target) {
+                let what = "rename to file";
+                let error = crate::session::os_reason(what, target.as_os_str(), &e);
+                self.ready.push((file, target));
+                return Err(error);
+            }
+        }
+        Ok(())
+    }
+    /// Move `file` to `target`. An old file there gets a second name first, so that it can
+    /// come back. That is not needed for one file alone, as nothing can fail after it.
+    fn put(&mut self, file: &Path, target: &Path) -> io::Result<()> {
+        let there = target.symlink_metadata().is_ok_and(|meta| !meta.is_dir());
+        if there && !self.alone {
+            let old = self.spare(target)?;
+            if fs::hard_link(target, &old).is_ok() {
+                if let Err(e) = fs::rename(file, target) {
+                    let _ = fs::remove_file(old);
+                    return Err(e);
+                }
+                let target = target.to_owned();
+                self.done.push(Step::Over { file: old, target });
+                return Ok(());
+            }
+            // Some file systems have no second names.
+            self.put_aside(target)?;
+        }
+        fs::rename(file, target)?;
+        self.done.push(Step::Placed(target.to_owned()));
+        Ok(())
+    }
+    fn set_mode(&mut self, target: &Path, bits: u32) -> io::Result<()> {
+        let before = fs::metadata(target)?.permissions();
+        fs::set_permissions(target, fs::Permissions::from_mode(bits))
+            .map_err(|e| crate::session::os_reason("set mode of file", target.as_os_str(), &e))?;
+        self.done.push(Step::Mode(target.to_owned(), before));
+        Ok(())
+    }
+    /// Take back all that was done, the last step first.
+    fn undo(&mut self) {
+        while let Some(step) = self.done.pop() {
+            match step {
+                Step::Aside { file, old } | Step::Over { file, target: old } => {
+                    if fs::rename(&file, &old).is_err() {
+                        left(&file, &old);
+                    }
+                }
+                Step::Placed(target) => {
+                    let _ = fs::remove_file(target);
+                }
+                Step::Mode(target, before) => {
+                    let _ = fs::set_permissions(target, before);
+                }
+            }
+        }
+        for (file, _) in self.ready.drain(..) {
+            let _ = fs::remove_file(file);
+        }
+        self.leave();
+        for dir in self.made.drain(..).rev() {
+            let _ = fs::remove_dir(dir);
+        }
+    }
+    /// Remove the old files, and return the names of those that left their places.
+    fn finish(&mut self) -> io::Result<Vec<PathBuf>> {
+        let mut gone = vec![];
+        let mut result = Ok(());
+        for step in std::mem::take(&mut self.done) {
+            let (file, old) = match step {
+                Step::Aside { file, old } => {
+                    gone.push(old.clone());
+                    (file, old)
+                }
+                Step::Over { file, target } => (file, target),
+                Step::Placed(_) | Step::Mode(..) => continue,
+            };
+            if let Err(e) = fs::remove_file(&file) {
+                left(&file, &old);
+                result = result.and(Err(e));
+            }
+        }
+        self.leave();
+        result.map(|()| gone)
+    }
+    /// Remove the folders. One with an old file that could not go back stays.
+    fn leave(&mut self) {
+        for file in self.held.drain(..) {
+            let _ = fs::remove_file(file);
+        }
+        for (_, folder) in self.folders.drain() {
+            let _ = fs::remove_dir(folder);
+        }
+    }
+}
 
 /// Keeps the old contents of files.
 pub(crate) struct Keeper<'a> {
-    pub options: &'a Parsed<'a>,
-    pub plan: bu_copy::Backup,
-    pub quoting: bu_quote::Style,
-    /// The files that have their backup, and its name.
-    saved: HashMap<PathBuf, Option<PathBuf>>,
+    options: &'a Parsed<'a>,
+    plan: bu_copy::Backup,
+    quoting: bu_quote::Style,
+    pub files: Files,
+    /// The files whose first text has been seen to.
+    saved: HashMap<PathBuf, Saved>,
+    waiting: Vec<Backup>,
+}
+enum Saved {
+    /// No backups are wanted.
+    Not,
+    /// It waits with this number.
+    Waits(usize),
+    At(PathBuf),
+}
+struct Backup {
+    target: PathBuf,
+    /// The first name to try.
+    path: PathBuf,
+    text: Vec<u8>,
+    look: Look,
 }
 impl<'a> Keeper<'a> {
-    pub fn new(
-        options: &'a Parsed<'a>,
-        plan: bu_copy::Backup,
-        quoting: bu_quote::Style,
-    ) -> Keeper<'a> {
+    pub fn new(options: &'a Parsed<'a>, plan: bu_copy::Backup, quoting: bu_quote::Style) -> Self {
         Self {
             options,
             plan,
             quoting,
+            files: Files::default(),
             saved: HashMap::new(),
+            waiting: vec![],
         }
     }
     /// Where to keep the old contents of `target`.
@@ -92,24 +331,44 @@ impl<'a> Keeper<'a> {
         another: bool,
     ) -> io::Result<bool> {
         let mut path = self.place(target)?;
-        if let Some(first) = self.saved.get(target) {
-            let same = |first| fs::read(first).is_ok_and(|kept| kept == text);
-            if !another || first.as_ref().is_none_or(same) {
+        // The backup of the file under another spelling of its name.
+        let ours = path.as_ref().filter(|path| {
+            let of = self.files.backup_of(path);
+            of.is_some_and(|of| of == target || id(of).is_some_and(|of| Some(of) == id(target)))
+        });
+        let same = match (self.saved.get(target), ours) {
+            (Some(Saved::Not), _) => Some(true),
+            (Some(&Saved::Waits(n)), _) => Some(self.waiting[n].text == text),
+            (Some(Saved::At(first)), _) | (None, Some(first)) => {
+                Some(fs::read(first).is_ok_and(|kept| kept == text))
+            }
+            (None, None) => None,
+        };
+        if let Some(same) = same {
+            if !another || same {
                 return Ok(false);
             }
-            path = bu_copy::Backup::Numbered.name(target)?;
+            path = numbered(target)?.next();
         }
-        self.saved.insert(target.to_owned(), path.clone());
         let Some(path) = path else {
+            self.saved.insert(target.to_owned(), Saved::Not);
             return Ok(true);
         };
-        if path == target {
-            return Err(invalid("backup file is the input file"));
-        }
-        make_parent(&path)?;
-        let meta = exists.then(|| fs::metadata(target));
-        let time = meta.and_then(|m| m.and_then(|m| m.modified()).ok());
-        publish(&path, text, exists.then_some(target), time)?;
+        let like = exists.then(|| fs::metadata(target)).transpose()?;
+        let look = Look {
+            time: like.as_ref().and_then(|meta| meta.modified().ok()),
+            like,
+            mode: None,
+        };
+        let (target, text) = (target.to_owned(), text.to_vec());
+        let waits = Saved::Waits(self.waiting.len());
+        self.saved.insert(target.clone(), waits);
+        self.waiting.push(Backup {
+            target,
+            path,
+            text,
+            look,
+        });
         Ok(true)
     }
 }
@@ -124,13 +383,7 @@ pub(crate) struct Change {
     pub over: bool,
 }
 pub(crate) enum What {
-    Write {
-        bytes: Vec<u8>,
-        /// Where the owner and the mode come from.
-        like: Option<fs::Metadata>,
-        time: Option<SystemTime>,
-        mode: Option<u32>,
-    },
+    Write { bytes: Vec<u8>, look: Look },
     Mode(u32),
     Remove,
 }
@@ -192,95 +445,131 @@ impl Later<'_> {
     pub fn edits(&self, path: &Path) -> bool {
         self.edited.contains(path)
     }
-    /// Make the changes. Until all of the new files are written, no old one is touched.
+    /// Make the changes and the backups, or none of them.
     pub fn flush(&mut self) -> io::Result<()> {
         let changes = std::mem::take(&mut self.changes);
         for names in [&mut self.made, &mut self.gone, &mut self.edited] {
             names.clear();
         }
         self.ids.clear();
-        let Some(keeper) = self.keeper.as_mut().filter(|_| !changes.is_empty()) else {
+        let Some(keeper) = &mut self.keeper else {
             return Ok(());
         };
-        let mut staged: Vec<Option<PathBuf>> = vec![];
-        let ready = changes
-            .iter()
-            .try_for_each(|change| {
-                staged.push(write_beside(change)?);
-                Ok(())
-            })
-            .and_then(|()| save(&changes, keeper));
-        if ready.is_err() {
-            for file in staged.into_iter().flatten() {
-                let _ = fs::remove_file(file);
+        let mut room = Room::default();
+        let backups = match make(&changes, keeper, &mut room) {
+            Ok(backups) => backups,
+            Err(e) => {
+                room.undo();
+                keeper.waiting.clear();
+                return Err(e);
             }
-            return ready;
-        }
-        let placed = place(&changes, staged)?;
+        };
         for change in &changes {
-            if let What::Mode(bits) = change.what {
-                fs::set_permissions(&change.target, fs::Permissions::from_mode(bits))?;
-            }
+            keeper.files.take(&change.target);
         }
-        // The new files have been made just now, so an old name that holds one of them is
-        // another spelling of the new name.
-        let new: HashMap<Id, &Path> = placed.iter().filter_map(|&p| Some((id(p)?, p))).collect();
-        let backups: HashSet<_> = keeper.saved.values().flatten().collect();
-        let mut done = HashSet::new();
-        for gone in changes.iter().filter_map(Change::gone) {
+        for (target, path) in backups {
+            keeper.files.add_backup(&path, target.clone());
+            keeper.saved.insert(target, Saved::At(path));
+        }
+        for old in room.finish()? {
             // The name can belong to another file by now.
-            if placed.contains(gone.as_path()) || backups.contains(gone) || !done.insert(gone) {
+            if id(&old).is_some() {
                 continue;
-            }
-            if let Some(target) = id(gone).and_then(|id| new.get(&id)) {
-                fs::rename(gone, target)?;
-                continue;
-            }
-            match fs::remove_file(gone) {
-                // Another spelling of the name took it away.
-                Err(e) if e.kind() == io::ErrorKind::NotFound && id(gone).is_none() => continue,
-                result => result?,
             }
             let quoted = |path: &Path| keeper.quoting.quote_bytes(path.as_os_str().as_bytes());
             let mut say =
                 |what: &[u8], path: &Path| self.removed.push([what, &quoted(path)].concat());
-            say(b"Removing file ", gone);
-            for dir in remove_empty(gone) {
+            say(b"Removing file ", &old);
+            for dir in remove_empty(&old) {
                 say(b"Removed empty directory ", &dir);
             }
         }
         Ok(())
     }
 }
-/// Write the new file of a change under another name in the same directory.
-fn write_beside(change: &Change) -> io::Result<Option<PathBuf>> {
-    let What::Write {
-        bytes,
-        like,
-        time,
-        mode,
-    } = &change.what
-    else {
-        return Ok(None);
-    };
-    if fs::symlink_metadata(&change.target).is_err() {
-        make_parent(&change.target)?;
+/// Write all of the results, and move them to their places when they are all there. Return
+/// the files that got a backup, each with its name.
+fn make(
+    changes: &[Change],
+    keeper: &mut Keeper,
+    room: &mut Room,
+) -> io::Result<Vec<(PathBuf, PathBuf)>> {
+    for change in changes {
+        keeper.files.clear(&change.target)?;
     }
-    let staged = stage(&change.target, bytes, like.as_ref(), *mode, *time);
-    let named = |e| crate::session::os_reason("create file", change.target.as_os_str(), &e);
-    staged.map(Some).map_err(named)
+    save(changes, keeper)?;
+    let results = changes.iter().filter(|c| !matches!(c.what, What::Remove));
+    room.alone = results.count() + keeper.waiting.len() <= 1;
+    for change in changes {
+        let target = &change.target;
+        let result = match &change.what {
+            What::Write { bytes, look } => room.stage(target, bytes, look.clone()),
+            What::Mode(_) => room.hold(target).map(drop),
+            What::Remove => Ok(()),
+        };
+        result.map_err(|e| unmade(target, e))?;
+    }
+    let mut backups = vec![];
+    for backup in keeper.waiting.drain(..) {
+        let Backup { target, path, .. } = backup;
+        let mut names = numbered(&target)?;
+        let mut path = path;
+        // The name can be that of a file of the patch, or of one that these changes make.
+        loop {
+            if keeper.files.allows(&path) {
+                if fs::symlink_metadata(&path).is_ok_and(|m| !m.is_file()) {
+                    return Err(invalid("not a regular file"));
+                }
+                match room.stage(&path, &backup.text, backup.look.clone()) {
+                    Ok(()) => break,
+                    Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+                    Err(e) => return Err(unmade(&path, e)),
+                }
+            }
+            path = names.next().ok_or_else(|| one_place(&target))?;
+        }
+        backups.push((target, path));
+    }
+    for old in changes.iter().filter_map(Change::gone) {
+        room.put_aside(old)?;
+    }
+    // The backups go first.
+    room.publish()?;
+    for change in changes {
+        if let What::Mode(bits) = change.what {
+            room.set_mode(&change.target, bits)?;
+        }
+    }
+    Ok(backups)
+}
+fn unmade(path: &Path, e: io::Error) -> io::Error {
+    if e.kind() == io::ErrorKind::AlreadyExists {
+        return one_place(path);
+    }
+    crate::session::os_reason("create file", path.as_os_str(), &e)
 }
 /// Keep the files that others replace, unless the changes rename or delete them.
 fn save(changes: &[Change], keeper: &mut Keeper) -> io::Result<()> {
-    let gone = || changes.iter().filter_map(Change::gone);
-    let names: HashSet<_> = gone().collect();
-    let ids: HashSet<_> = gone().filter_map(|path| only_id(path)).collect();
+    let mut gone: HashMap<Id, Vec<&PathBuf>> = HashMap::new();
+    for path in changes.iter().filter_map(Change::gone) {
+        if let Some(id) = id(path) {
+            gone.entry(id).or_default().push(path);
+        }
+    }
     for change in changes.iter().filter(|c| c.over) {
         let target = &change.target;
         let What::Write { bytes, .. } = &change.what else {
             continue;
         };
-        if names.contains(target) || only_id(target).is_some_and(|id| ids.contains(&id)) {
+        let mut goes = false;
+        for path in id(target)
+            .and_then(|id| gone.get(&id))
+            .into_iter()
+            .flatten()
+        {
+            goes |= same_entry(path, target)?;
+        }
+        if goes {
             continue;
         }
         let before = fs::read(target)?;
@@ -289,62 +578,4 @@ fn save(changes: &[Change], keeper: &mut Keeper) -> io::Result<()> {
         }
     }
     Ok(())
-}
-/// Put the new files in place, and return their names. A file whose name another file
-/// takes goes to its own new name first.
-fn place(changes: &[Change], mut staged: Vec<Option<PathBuf>>) -> io::Result<HashSet<&Path>> {
-    let movers: HashMap<&Path, usize> = (changes.iter().enumerate())
-        .filter_map(|(n, c)| Some((c.old.as_deref()?, n)))
-        .collect();
-    let mut seen = vec![false; changes.len()];
-    let mut order = vec![];
-    for first in 0..changes.len() {
-        let begin = order.len();
-        let mut next = Some(first);
-        while let Some(n) = next.filter(|&n| !seen[n]) {
-            seen[n] = true;
-            order.push(n);
-            next = movers.get(changes[n].target.as_path()).copied();
-        }
-        order[begin..].reverse();
-    }
-    let mut placed = HashSet::new();
-    let mut result = Ok(());
-    let mut failed = Path::new("");
-    for n in order {
-        let Some(file) = &staged[n] else {
-            continue;
-        };
-        result = fs::rename(file, &changes[n].target);
-        if result.is_err() {
-            failed = &changes[n].target;
-            break;
-        }
-        staged[n] = None;
-        placed.insert(changes[n].target.as_path());
-    }
-    let Err(e) = result else {
-        return Ok(placed);
-    };
-    for (change, file) in changes.iter().zip(staged) {
-        let Some(file) = file else {
-            continue;
-        };
-        // When two files change places, the old one can be gone already.
-        if change
-            .old
-            .as_deref()
-            .is_some_and(|old| placed.contains(old))
-        {
-            let (target, file) = (change.target.display(), file.display());
-            eprintln!("patch: The text for {target} is in {file}");
-        } else {
-            let _ = fs::remove_file(file);
-        }
-    }
-    Err(crate::session::os_reason(
-        "rename to file",
-        failed.as_os_str(),
-        &e,
-    ))
 }

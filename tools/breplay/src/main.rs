@@ -40,7 +40,7 @@ use std::{
     },
     path::{Path, PathBuf},
     process::{Child, Command, ExitCode, Stdio},
-    time::{Duration, Instant},
+    time::Instant,
 };
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -286,6 +286,7 @@ fn shell(program: &str, case: &Case) -> bool {
                     | "sparse"
             ),
             "dc" | "m4" => case.id == "shell",
+            "ftp" => case.id == "alone",
             "ed" => matches!(
                 case.id.as_str(),
                 "shell" | "read-command" | "shell-file-name"
@@ -317,10 +318,21 @@ fn shell(program: &str, case: &Case) -> bool {
             // The fixture editors are shell scripts.
             "vipw" | "vigr" => true,
             "env" | "logsave" | "xargs" | "start-stop-daemon" => case.argv.iter().any(|a| a == "/bin/sh"),
+            // The preprocessor, and the commands that someone types.
             "less" => {
                 case.env.contains_key("LESSOPEN")
                     && !case.env.contains_key("LESSSECURE")
                     && !case.argv.iter().any(|a| a == "-L")
+                    || matches!(
+                        case.id.as_str(),
+                        "shell"
+                            | "shell-quiet"
+                            | "pipe-marks"
+                            | "edit"
+                            | "edit-form"
+                            | "history-file"
+                            | "secure-allow"
+                    )
             }
             "flock" => case.argv.iter().any(|a| a == "-c"),
             "zip" => case.argv.iter().any(|a| a == "-TT"),
@@ -631,7 +643,7 @@ fn run_case(
 ) -> Result<Outcome> {
     let start = Instant::now();
     if start >= deadline {
-        return Err("case or suite timed out before setup".into());
+        return Err("timed out before setup".into());
     }
     room_to_renice(program, &case.id, host::priority().op("getpriority")?.0)?;
     let dir = budget.dir;
@@ -837,7 +849,7 @@ fn run_case(
     let now = Instant::now();
     if now >= deadline {
         return Err(format!(
-            "case or suite timed out before spawn (fixtures {:?}, command {:?}, and I/O {:?})",
+            "timed out before spawn (fixtures {:?}, command {:?}, and I/O {:?})",
             command_start - start,
             io_start - command_start,
             now - io_start
@@ -913,13 +925,30 @@ fn run_case(
     };
     let diff = compare::check(case, binary, dir, goldens, status, &out, &err)?;
     if Instant::now() >= deadline {
-        return Err("case or suite timed out".into());
+        return Err("timed out".into());
     }
     Ok(diff.map_or(Outcome::Pass, Outcome::Fail))
 }
 
 fn stage(program: &str, binary: &Path, exe: &Path) -> Result<()> {
-    // Copy without inheriting set-id bits. Check the bytes we will run.
+    // The guard has Cargo build a program that is missing or older than its source, so it comes before the copy.
+    #[cfg(any(target_os = "macos", all(target_os = "freebsd", not(cross_freebsd))))]
+    if !std::process::Command::new("python3")
+        .arg(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../scripts/host_safety.py"
+        ))
+        .arg("replay")
+        .arg(program)
+        .arg(binary)
+        .arg(binary)
+        .status()
+        .op("run host safety guard")?
+        .success()
+    {
+        return Err("native host safety check failed".into());
+    }
+    // Copy without inheriting set-id bits.
     let mut input = File::open(binary).map_err(|e| format!("open {program} executable: {e}"))?;
     let mut output = File::create_new(exe).op("create staged executable")?;
     io::copy(&mut input, &mut output).op("copy executable")?;
@@ -929,22 +958,6 @@ fn stage(program: &str, binary: &Path, exe: &Path) -> Result<()> {
     drop(output);
     #[cfg(cross_freebsd)]
     host::verify(program, exe).op("verify staged executable")?;
-    #[cfg(any(target_os = "macos", all(target_os = "freebsd", not(cross_freebsd))))]
-    if !std::process::Command::new("python3")
-        .arg(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../scripts/host_safety.py"
-        ))
-        .arg("replay")
-        .arg(program)
-        .arg(exe)
-        .arg(binary)
-        .status()
-        .op("run host safety guard")?
-        .success()
-    {
-        return Err("native host safety check failed".into());
-    }
     Ok(())
 }
 
@@ -1007,6 +1020,28 @@ fn replay(
 ) -> Result<(Json, bool)> {
     let mut variants = variants::load(path, &suite)?;
     let answered = variants::answered(&suite, &variants);
+    let mut siblings = std::collections::BTreeSet::new();
+    let mut sh = false;
+    for case in &suite.cases {
+        siblings.extend(helpers(&suite.program, case));
+        if private_target(&suite.program, case) && case.env.contains_key("BTEST_PROCESS") {
+            siblings.insert("cat");
+        }
+        sh |= path_shell(&suite.program, case);
+    }
+    // Elsewhere the host safety guard builds them.
+    #[cfg(any(target_os = "linux", cross_freebsd))]
+    if package != Some("bu") {
+        let missing: Vec<_> = siblings.iter().filter(|name| !binary.with_file_name(name).exists()).collect();
+        if !missing.is_empty() {
+            return Err(format!(
+                "{} lacks programs that the suite runs. Build them for the same target and profile:{}",
+                binary.parent().unwrap().display(),
+                missing.iter().map(|name| format!(" -p {name}")).collect::<String>()
+            )
+            .into());
+        }
+    }
     let bin = root.join("bin");
     fs::create_dir(&bin).op("create staging directory")?;
     let exe = bin.join(&suite.binary);
@@ -1018,15 +1053,6 @@ fn replay(
         fs::hard_link(artifact, &exe).op("link suite binary")?;
     } else {
         stage(&suite.program, binary, &exe)?;
-    }
-    let mut siblings = std::collections::BTreeSet::new();
-    let mut sh = false;
-    for case in &suite.cases {
-        siblings.extend(helpers(&suite.program, case));
-        if private_target(&suite.program, case) && case.env.contains_key("BTEST_PROCESS") {
-            siblings.insert("cat");
-        }
-        sh |= path_shell(&suite.program, case);
     }
     for name in siblings {
         if package == Some("bu") {
@@ -1049,7 +1075,6 @@ fn replay(
             fs::hard_link(&exe, bin.join(alias)).op("link alias")?;
         }
     }
-    let deadline = Instant::now() + Duration::from_secs(60);
     let mut remaining = SCRATCH_LIMIT;
     let mut passed = 0;
     let mut failed = 0;
@@ -1087,7 +1112,7 @@ fn replay(
                         budget,
                         case,
                         variant,
-                        deadline.min(Instant::now() + case.timeout),
+                        Instant::now() + case.timeout,
                     )
                 };
                 if unprivileged {
@@ -1287,7 +1312,7 @@ fn run() -> Result<bool> {
         terminal::job(args).op("supervise Linux PTY job")?;
         return Ok(true);
     }
-    let binary = binary.canonicalize().op("resolve executable path")?;
+    let binary = binary.canonicalize().map_err(|e| format!("{}: {e}", binary.display()))?;
     if !binary.is_file() {
         return Err("expected a prebuilt executable".into());
     }
@@ -1299,8 +1324,8 @@ fn run() -> Result<bool> {
     let oracle = path.join("golden/ORACLE");
     if oracle.try_exists().op("locate reference versions")? {
         let release = include_str!("../../../userland/COREUTILS-REFERENCE").trim();
-        for row in fs::read_to_string(oracle)
-            .op("read reference versions")?
+        for row in fs::read_to_string(&oracle)
+            .map_err(|e| format!("{}: {e}", oracle.display()))?
             .lines()
         {
             let version = row.rsplit('\t').next().unwrap_or_default();

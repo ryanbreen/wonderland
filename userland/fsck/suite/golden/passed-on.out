@@ -1,0 +1,2 @@
+fsck from Wonderland {version:fsck}
+[/usr/sbin/fsck.ext4 (1) -- /absent-fsck-image] fsck.ext4 -fy -b 8193 -v -C0 /absent-fsck-image 

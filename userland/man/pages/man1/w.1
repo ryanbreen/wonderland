@@ -2,16 +2,23 @@
 .SH NAME
 w \- show system load and terminal activity
 .SH SYNOPSIS
-.B w [\-hsfi] [USER]
+.B w [\-husfotip] [USER]
 .SH DESCRIPTION
 Show the current time, uptime, session count, and load averages.
 Select one login name or list all sessions. JCPU includes every current job
-on the terminal. PCPU belongs to the foreground process shown in WHAT.
+on the terminal. PCPU belongs to the process shown in WHAT, and is ? when that
+process has used no time. WHAT is the newest process in the foreground of the
+terminal that the user of the session runs, and the lowest process ID of several
+as new. A control character in its arguments is shown as ?.
 When procfs lacks a foreground group, CPU columns show ? and WHAT shows a dash.
 .SH OPTIONS
 .TP
 .B \-h, \-\-no\-header
 Omit both heading lines.
+.TP
+.B \-u, \-\-no\-current
+Show in WHAT the newest process in the foreground whoever runs it, as after
+.BR su (1).
 .TP
 .B \-s, \-\-short
 Hide the login time and CPU columns.
@@ -21,7 +28,29 @@ Toggle the remote field.
 .TP
 .B \-i, \-\-ip\-addr
 Use a recorded numeric address when available.
+.TP
+.B \-o, \-\-old\-style
+Leave a time of up to a minute blank, and put the letter m after minutes and not
+after hours.
+.TP
+.B \-p, \-\-pids
+Put before WHAT the process ID that the session began with, a slash, and the
+process ID of the process shown.
+.TP
+.B \-t, \-\-terminal
+List each terminal that has processes, in place of the sessions. The user is the
+owner of the terminal, the login time is the start of its oldest process, and WHAT is
+the newest process on it, in the foreground or not. A USER operand keeps the terminals
+that this user owns.
 .SH ENVIRONMENT
+.TP
+.B COLUMNS
+The width of a line, at which WHAT ends. WHAT has at least 7 bytes. Without the
+variable, the width is that of the terminal, and a line that goes elsewhere is not cut.
+.TP
+.BR PROCPS_USERLEN ", " PROCPS_FROMLEN
+The widths of the user column, from 8 to 32, and of the remote column, from 8 to 256.
+They are 8 and 16 without the variables. Any other value has a warning and no effect.
 .TP
 .BR LC_ALL ", " LC_NUMERIC ", " LANG
 The first one that is not empty names the locale. Its decimal mark is that
@@ -42,9 +71,16 @@ not. When there are none, those of
 count.
 .PP
 For a session of systemd-logind, WHAT and PCPU belong to the process that registered the
-session, as in the original. For a login over the network that is the server's process,
-and not what runs on the terminal. A session whose process has ended counts in the
-heading and has no row.
+session when nothing of the user's is in the foreground of its terminal, as in the
+original. A session whose registering process has ended counts in the heading and has
+no row. For a session of utmp, WHAT is then the newest process of another user.
+.SH DIFFERENCES
+The original ignores a USER operand with
+.BR \-t ,
+and crashes when
+.B \-p
+is given with it.
+In the locales C and POSIX, letters beyond ASCII in WHAT are shown and not replaced.
 .SH EXAMPLE
 .EX
 w -hs

@@ -10,8 +10,34 @@ use crate::{
     variables::{split_reference, Key},
 };
 use bu_diag::TROUBLE;
+use bu_locale::places::Places;
 use bu_regex::{Options, Regex};
+use std::cell::RefCell;
 use std::cmp::Ordering;
+use std::rc::Rc;
+use std::sync::Arc;
+
+thread_local! {
+    /// The places of the characters while a regular expression is read.
+    static PLACES: RefCell<Option<Rc<Option<Arc<Places>>>>> = RefCell::default();
+}
+
+/// A regular expression, and what else decides how it is read.
+pub struct Expression {
+    text: Bytes,
+    charset: Charset,
+    icase: bool,
+    /// The places of the characters in its ranges.
+    places: Option<Rc<Option<Arc<Places>>>>,
+}
+
+impl Expression {
+    fn is_same(&self, other: &Self) -> bool {
+        let places = |own: &Self| own.places.as_ref().map(Rc::as_ptr);
+        (&self.text, self.charset, self.icase) == (&other.text, other.charset, other.icase)
+            && places(self) == places(other)
+    }
+}
 
 /// Where `=~` puts what its groups matched.
 pub const MATCHES: &[u8] = b"BASH_REMATCH";
@@ -78,10 +104,12 @@ impl Shell {
                 };
                 let found = match *operator {
                     "=~" => return self.search(&left, expression(&right)),
-                    "=" | "==" => Pattern::new(&right, rules).matches(&left),
-                    "!=" => !Pattern::new(&right, rules).matches(&left),
-                    "<" => left[..] < *right.bytes(),
-                    ">" => left[..] > *right.bytes(),
+                    "=" | "==" | "!=" => {
+                        let pattern = Pattern::new(&right, rules, &|| self.collation());
+                        pattern.matches(&left) == (*operator != "!=")
+                    }
+                    "<" => self.collation().compare(&left, right.bytes()).is_lt(),
+                    ">" => self.collation().compare(&left, right.bytes()).is_gt(),
                     "-nt" | "-ot" | "-ef" => {
                         test_expr::file_pair(&left, operator.as_bytes(), right.bytes())
                     }
@@ -151,8 +179,11 @@ impl Shell {
             return Ok(self.element_count(&name) > 0);
         }
         let subscript = self.subscript_text(&name, subscript)?;
-        let index = self.evaluate(&subscript)?;
-        let index = index.and_then(|index| self.index(&name, index));
+        let index = self.evaluate_text(&subscript, b"")?;
+        let index = self.index(&name, index);
+        if index.is_none() {
+            self.error_about(&name, "bad array subscript");
+        }
         Ok(index.is_some_and(|index| self.element(&name, &Key::Index(index)).is_some()))
     }
 
@@ -169,7 +200,7 @@ impl Shell {
     fn evaluate(&mut self, text: &[u8]) -> Flow<Option<i64>> {
         match arith::evaluate(text, self) {
             Ok(value) => Ok(Some(value)),
-            Err(message) if message.is_empty() => Err(self.abort()),
+            Err(message) if message.is_empty() => Err(self.fail_part()),
             Err(message) if message.ends_with(arith::UNBOUND) => {
                 self.error(&message);
                 Err(self.fail_expansion())
@@ -190,14 +221,24 @@ impl Shell {
             charset: self.charset(),
             sed: true,
             icase: self.toggles.is(Toggle::NoCaseMatch),
+            places: || PLACES.with_borrow(|places| places.as_deref().cloned().flatten()),
             ..Options::default()
         };
+        let key = Expression {
+            charset: options.charset,
+            icase: options.icase,
+            // Only a set can have a range.
+            places: expression.contains(&b'[').then(|| self.places()),
+            text: expression,
+        };
         // A loop that tests one expression compiles it once.
-        let key = (expression, options.charset, options.icase);
-        let last = self.regex.take().filter(|(own, _)| *own == key);
+        let last = self.regex.take().filter(|(own, _)| own.is_same(&key));
         let regex = match last {
             Some((_, regex)) => Ok(regex),
-            None => Regex::new_bytes(&key.0, options),
+            None => {
+                PLACES.set(key.places.clone());
+                Regex::new_bytes(&key.text, options)
+            }
         };
         let found = regex.and_then(|regex| {
             let found = regex.gnu_captures_at_bytes(text, 0);

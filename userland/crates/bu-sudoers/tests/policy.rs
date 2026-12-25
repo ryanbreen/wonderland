@@ -96,12 +96,6 @@ fn mistakes_cost_their_line_or_the_policy() {
             Stop,
         ),
         (
-            "ua ALL=LOG_OUTPUT: ALL",
-            (1, 8),
-            "LOG_OUTPUT is not supported",
-            Stop,
-        ),
-        (
             "ua ALL=CHROOT=/n ALL",
             (1, 8),
             "CHROOT is not supported",
@@ -234,10 +228,31 @@ fn mistakes_cost_their_line_or_the_policy() {
             Unknown,
         ),
         (
-            "Defaults log_output",
-            (1, 20),
-            "\"log_output\" is not supported",
+            "Defaults log_subcmds",
+            (1, 21),
+            "\"log_subcmds\" is not supported",
             Stop,
+        ),
+        // A lost setting for the logs is no trouble if they have more then.
+        ("Defaults !log_input=1", (1, 20), "'='", Broken),
+        ("Defaults !log_passwords=1", (1, 24), "'='", Stop),
+        (
+            "Defaults passprompt_regex=\"pin: a[\"",
+            (1, 27),
+            "invalid regular expression \"a[\"",
+            Stop,
+        ),
+        (
+            "Defaults iolog_mode=8",
+            (1, 21),
+            "value \"8\" is invalid",
+            Broken,
+        ),
+        (
+            "Defaults maxseq=0",
+            (1, 17),
+            "value \"0\" is invalid",
+            Broken,
         ),
         (
             "Defaults log_format=json",
@@ -1288,6 +1303,50 @@ fn tags_and_settings_say_how_a_command_runs() {
 }
 
 /// Entries hold in their order, and those for a command after all others.
+/// The order is standard input, output, error, and the terminal's two ways.
+#[test]
+fn settings_and_tags_choose_what_is_logged() {
+    let ua = person("ua", 2001, &[]);
+    let root = root();
+    let logs = |text: &str| {
+        let rules = policy(text);
+        let wish = Wish {
+            usual: Some(0),
+            caller: &ua,
+            target: &root,
+            group: None,
+        };
+        let task = Task::Run(Path::new("/n/a"), Path::new("/n/a"), &[]);
+        let grant = rules.decide(&wish, task).unwrap().unwrap();
+        let logs = grant.logs(&rules.defaults(None));
+        logs.map(|on| if on { 'x' } else { '-' }).iter().collect::<String>()
+    };
+    for (text, streams) in [
+        ("ua ALL=ALL", "-----"),
+        ("Defaults log_input\nua ALL=ALL", "x--x-"),
+        ("Defaults log_output, !log_stderr\nua ALL=ALL", "-x--x"),
+        ("Defaults log_ttyout\nua ALL=LOG_INPUT: ALL", "x--xx"),
+        ("Defaults log_ttyout\nua ALL=NOLOG_OUTPUT: ALL", "-----"),
+        ("ua ALL=LOG_OUTPUT: /n/b, NOLOG_OUTPUT: /n/c, /n/a", "-----"),
+        ("ua ALL=LOG_OUTPUT: /n/b, /n/a", "-xx-x"),
+    ] {
+        assert_eq!(logs(text), streams, "{text}");
+    }
+    let set = policy(
+        "Defaults iolog_dir=/l/%h, iolog_file=%{seq}, iolog_mode=0640, iolog_user=al, maxseq=1000\n\
+         Defaults !compress_io, iolog_flush, ignore_iolog_errors, !log_passwords\n\
+         Defaults passprompt_regex+=\"(?i)PIN: a.b\", maxseq=9999999999999",
+    );
+    let set = set.defaults(None);
+    assert_eq!((&set.iolog_dir[..], set.iolog_mode), (&b"/l/%h"[..], 0o640));
+    assert_eq!(set.iolog_user.as_deref(), Some(&b"al"[..]));
+    // The highest is ZZZZZZ.
+    assert_eq!(set.maxseq, 2_176_782_335);
+    let flags = [set.compress_io, set.iolog_flush, set.ignore_iolog_errors];
+    assert_eq!((flags, set.log_passwords), ([false, true, true], false));
+    assert_eq!(set.passprompt_regex.len(), 3);
+}
+
 #[test]
 fn defaults_can_be_for_some_calls_only() {
     let ua = person("ua", 2001, &[("ops", 2100)]);

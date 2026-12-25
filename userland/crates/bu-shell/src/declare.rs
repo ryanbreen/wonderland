@@ -8,7 +8,7 @@ use crate::{
     parser::{is_name, Parser},
     shell::{Flow, Shell, Unwind, Value, Variable},
     toggles::Toggle,
-    variables::{split_reference, Item, Key, Letters, Place},
+    variables::{split_reference, Item, Key, Letters, Own, Place},
 };
 
 /// What the letters ask for.
@@ -288,6 +288,8 @@ fn describe(shell: &mut Shell, wanted: &Wanted, names: &[Bytes]) -> Flow<i32> {
         match shell.declaration(name, "declare") {
             Some((_, line)) => text.extend([&line[..], b"\n"].concat()),
             None => {
+                // The messages come in the order of the names.
+                write_out(shell, wanted.command.as_bytes(), &std::mem::take(&mut text))?;
                 wanted.says(shell, name, "not found");
                 status = 1;
             }
@@ -469,7 +471,9 @@ fn apply(shell: &mut Shell, wanted: &Wanted, word: &[u8]) -> Flow<bool> {
     match operand.value {
         Given::Nothing => {}
         Given::Text(text) if wanted.has(b'n') => variable.value = Value::Text(text),
-        Given::Text(text) => {
+        Given::Text(mut text) => {
+            let integer = variable.integer;
+            // The value can use what the subscript changes.
             let place = match &operand.subscript {
                 Some(subscript) => {
                     let subscript = shell.subscript_text(&name, subscript)?;
@@ -480,6 +484,10 @@ fn apply(shell: &mut Shell, wanted: &Wanted, word: &[u8]) -> Flow<bool> {
                     key: None,
                 },
             };
+            if integer {
+                let number = shell.evaluate_text(&text, wanted.command.as_bytes())?;
+                text = number.to_string().into();
+            }
             shell.put(&place, text, operand.append)?;
         }
         Given::List(items) => shell.put_array(&name, items, operand.append)?,
@@ -594,7 +602,7 @@ pub fn unset(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
             continue;
         };
         if variable.readonly {
-            let subject = [b"unset: ", &name[..]].concat();
+            let subject = [&args[0][..], b": ", &name].concat();
             shell.error_about(&subject, "cannot unset: readonly variable");
             valid = false;
             continue;
@@ -603,6 +611,10 @@ pub fn unset(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
             shell.remove_variable(&name);
             continue;
         };
+        if variable.own == Some(Own::Directories) {
+            // Only `popd` makes the stack shorter.
+            continue;
+        }
         let is_array = variable.is_array();
         let every = matches!(&subscript[..], b"@" | b"*");
         if every && is_array && !shell.is_map(&name) {

@@ -16,7 +16,8 @@ with octal byte values using -l.
 .TP
 .B \-i N[:M], \-n COUNT
 Skip a common prefix length or different lengths on the two sides. Limit
-the comparison to COUNT bytes.
+the comparison to COUNT bytes. The largest of several skips counts, and one
+number skips as much of the second file as of the first.
 No more than the skipped bytes and COUNT bytes are read
 from each side, so the rest of standard input is left for the next command.
 Each number is at most 9223372036854775807.

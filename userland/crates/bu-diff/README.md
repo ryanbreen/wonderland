@@ -27,32 +27,75 @@ were measured on Debian 13's diff 3.10 as a black box: the 3 and the 8 by trying
 place in a run, and the others by bisection. The comments in `src/lib.rs` give each
 experiment and its result.
 
-The search follows Myers, [An O(ND) Difference Algorithm and Its
-Variations](https://doi.org/10.1007/BF01840446), using two frontiers
-and linear scratch space. If the frontiers do not meet within
-the search budget, use the endpoint with the most matches when it
-covers at least a quarter of the shorter input. Otherwise use the
-nearest unique shared line if its distance from the midpoint is at most
-a quarter of the combined length. Fall back to the midpoint if neither
-split qualifies. This can produce a longer script. `--speed-large-files`
-has the same depth limit, because the original's choice of lines seldom
-changes with it: the comment at `FAST_DEPTH` in `src/lib.rs` has the
-measurements. `--minimal` searches to overlap.
+The search splits both sides in the middle of a shortest script, and then each part. For
+small searches it follows Myers, [An O(ND) Difference Algorithm and Its
+Variations](https://doi.org/10.1007/BF01840446), using two frontiers and linear scratch
+space. Their time grows with the square of the changed lines, so at depth 155, or the square
+root of the number of lines if that is more, `src/pairs.rs` takes over. It gives each pair
+of equal lines its rank, which is the length of the longest common subsequence that ends
+with it, and finds from the ranks the same split that deeper frontiers would find. It ranks
 
-Compared with the original on 3,000 random pairs of up to 600 lines and on 750 pairs of
-real files, the choice of lines is the same but for splits past the search budget: none
-of the random pairs and 3 of the real ones by default, with `--horizon-lines`, and with
-`--speed-large-files`, and none with `--minimal`. With the budget raised to 5,000, no
-pair differs. The original searches much deeper than our budget, so on files that are
-mostly reordered or hold large moved blocks our script is often longer: on 192 pairs of
-3,000 and 20,000 lines with small edits and moved blocks, it has 11 percent more changed
-lines in all.
+- pairs one by one, when there are up to 2 for each line, or up to 8 and that takes less
+  time than the second way, after Hunt and Szymanski, [A Fast Algorithm for
+  Computing Longest Common Subsequences](https://doi.org/10.1145/359581.359603);
+- 64 lines at a time, when there are many, after Crochemore, Iliopoulos, Pinzon, and Reid,
+  [A fast and practical bit-vector algorithm for the Longest Common Subsequence
+  problem](https://doi.org/10.1016/S0020-0190(01)00182-X), in a band of diagonals after
+  Ukkonen, [Algorithms for Approximate String
+  Matching](https://doi.org/10.1016/S0019-9958(85)80046-2).
+
+A whole comparison has a limit for both, but not for up to 2 pairs for each line: 96 steps
+for each line and 2^21 besides. In the second way, 64 lines in a row or one pair are a step,
+and in the first way a pair is 2. Past it, the split is at one of the lines that make few
+pairs, the one nearest to the middle, and `pairs.rs` gets no part of the two sides again that
+has more than three quarters of their lines. If those lines are too few to say how the files
+belong together, the split is at the end of the frontier path with the most matches, and that
+part is half of the lines. In all, `pairs.rs` goes over no more than 32 times the lines, and
+the frontiers alone take linear time. So the time cannot grow with the square of the lines,
+but the script can be longer than the shortest. `--minimal` has no limit. `--speed-large-files`
+changes nothing, because the search is as fast without it.
+
+Compared with Debian 13's diff 3.10 on 3,000 random pairs of up to 600 lines and on 750
+pairs of real files, the choice of lines is the same in all of them, by default and with
+`--minimal`, with `--speed-large-files`, and, for the random pairs, with `--horizon-lines`.
+The files below are longer, and most of their pairs have large blocks in another order. The
+columns are the changed lines in all, the pairs with another choice than the original's, and
+the processor time in milliseconds, on Linux on an Apple M-series processor. The depth is
+that of a search with frontiers of depth 155 alone.
+
+| Files | Pairs | Original | Depth 155 | Ours |
+| --- | ---: | ---: | ---: | ---: |
+| 3,000 lines, moved blocks | 96 | 163,518, 0, 248 | 187,840, 55, 394 | 163,518, 0, 218 |
+| 20,000 lines, moved blocks | 96 | 1,134,606, 0, 5,219 | 1,257,196, 73, 2,669 | 1,041,644, 46, 1,126 |
+| 600 to 6,000 lines, reordered, some of few kinds | 36 | 171,802, 0, 640 | 174,748, 36, 381 | 171,704, 11, 235 |
+| 900 to 45,000 lines, two halves swapped | 8 | 152,986, 0, 719 | 107,600, 2, 46 | 107,600, 2, 42 |
+| 5,000 and 20,000 lines, little in common | 3 | 79,234, 0, 59 | 79,594, 2, 42 | 79,586, 1, 58 |
+
+In 5 of these 239 pairs our script is longer than the original's, by at most 2.9 percent,
+and in 53 it is shorter. The slowest against depth 155 took about twice as long. With
+`--minimal`, 159 of them were compared, and the lines are the same but in one pair with more
+than 10,000 absent lines, where the script is as short.
+
+Lines that all occur often are harder, as in columns of numbers. In 150 random pairs of 3,000
+to 200,000 lines, of 2 to 200,000 kinds, the scripts have 11,474,974 lines in all, those of
+the original 11,983,816, and those of depth 155 11,959,746. Ours is longer than the original's
+in 59 pairs, up to 2.4 times, and shorter in 29. Half of the pairs take less than 0.78 times
+as long as with depth 155, and 5 take more than twice as long, at most 2.8 times (19 ms in
+place of 7). Two files of 1,000,000 random numbers below 300 take 2.8 s, and 4.1 s with depth
+155.
+
+To look for the longest time, 80 pairs of 900,000 lines a side were made hard for one part of
+the search or another: lines of 2 to 300,000 kinds in random order, a little out of place, in
+swapped, reversed, or repeated blocks, and with a few rare lines among them. The slowest took
+3.6 s on macOS on the same processor. In one of them, each of 100,000 numbers comes 9 times
+on both sides, but one line too early the last time. It takes 1.1 s, as long as the `diff` of
+macOS, and changes 200,245 lines, where the original changes 200,007.
 
 Run `cargo test --manifest-path userland/Cargo.toml -p bu-diff --test history`
 with `bcapture` on PATH or set `BCAPTURE` to its executable. The test
 caches the captured pairs in `userland/target/bu-diff-history` unless
 `BU_HISTORY_DIR` overrides it. It runs `check-diff` against the Cargo
-binary and requires at least 594 matching unified diffs.
+binary and requires that all 600 unified diffs match.
 
 `apply` takes one file and its uncolored normal, context or unified patch.
 It returns the complete output and each hunk's placement, or an error.
@@ -101,13 +144,7 @@ account's name, and private addresses in them were replaced, always by the same 
 so the same lines are equal as before. It computes shortest distances independently
 of bu-diff. With two frontiers, the required depth is half the distance
 rounded up. The raw 99th percentile is 155. After excluding absent rows
-the maximum is 51. Moving the first half, third or quarter of each old
-file to its end gives 634 moves longer than the default budget with a
-unique anchor. The largest distance from the midpoint to the nearest
-unique pair was a quarter of the combined length, reached on half swaps.
-That leaves at least a quarter of the rows on either side, up to rounding.
-Use this same minimum progress for frontier matches relative to the
-shorter side, so inserting a large block cannot raise the threshold.
+the maximum is 51.
 The comparison uses fixed labels so timestamps cannot
 affect the byte comparison.
 

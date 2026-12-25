@@ -122,6 +122,9 @@
     {"id": "force-descriptors-named", "argv": ["-fd", "files.zip", "text"], "source": "gnu", "fixture": "delete"},
     {"id": "force-zip64", "argv": ["-X", "-fz", "out.zip", "text", "b"], "source": "gnu", "fixture": "files"},
     {"id": "force-zip64-off", "argv": ["-X", "-fz-", "out.zip", "text", "b"], "source": "gnu", "fixture": "files", "tree": ["out.zip"]},
-    {"id": "move-doubled", "argv": ["-mm", "out.zip", "text"], "source": "gnu", "fixture": "files", "tree": ["text"]}
+    {"id": "move-doubled", "argv": ["-mm", "out.zip", "text"], "source": "gnu", "fixture": "files", "tree": ["text"]},
+    {"id": "patterns-missing", "argv": ["-r", "b", ".", "-i@lst"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "patterns-missing"},
+    {"id": "excluded-all", "argv": ["b", "a", "-x", "a"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "excluded-all"},
+    {"id": "included-none", "argv": ["b", "a", "-i", "z"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "included-none", "tree": ["b.zip"]}
   ]
 }

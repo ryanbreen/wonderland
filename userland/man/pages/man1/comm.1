@@ -17,11 +17,18 @@ Stop on disorder or omit order checking.
 .TP
 .B \-\-output\-delimiter=TEXT, \-\-total, \-z
 Change the column separator, append counts or use NUL records.
+.SH ENVIRONMENT
+.TP
+.BR LC_ALL ", " LC_COLLATE ", " LANG
+The first one that is not empty names the locale whose order the
+lines must have, which is that of
+.BR sort (1)
+in the same locale. On Linux, two lines can be equal there with other bytes, and the third
+column then has the one of the second file.
 .SH LIMITS
-Lines must be ordered by their bytes in every locale, as sort(1) orders them.
-In a language's locale, such as en_US.UTF\-8, the GNU program expects the order
-of that language. Files that another sort ordered that way are out of order
-here: sort them with this sort, or with LC_ALL=C.
+.BR sort (1)
+says where the order of a language comes from on each system. Without its file, the
+bytes decide in every locale.
 .SH EXAMPLE
 .EX
 comm -12 old new

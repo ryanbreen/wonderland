@@ -70,21 +70,6 @@ fn once<T>(slot: &mut Option<T>, word: &[u8], value: T) -> Result<()> {
     }
 }
 
-fn host4(n: &Net, word: &[u8]) -> Option<Ipv4Addr> {
-    bu_inet::inet_aton(word).or_else(|| {
-        // No name is made of digits and dots alone, or has a slash.
-        let number = word.iter().all(|b| b.is_ascii_digit() || *b == b'.');
-        let found = if number || word.contains(&b'/') {
-            vec![]
-        } else {
-            n.host_addresses(word)
-        };
-        found.into_iter().find_map(|ip| match ip {
-            IpAddr::V4(ip) => Some(ip),
-            IpAddr::V6(_) => None,
-        })
-    })
-}
 /// The result inside is the kernel's.
 fn change4(n: &mut Net, add: bool, words: Args) -> Result<Result<()>> {
     let (kind, words) = match words {
@@ -112,7 +97,7 @@ fn change4(n: &mut Net, add: bool, words: Args) -> Result<Result<()>> {
         _ if address == b"default" => (Ipv4Addr::UNSPECIFIED, kind != b"-host"),
         Some(ip) => (ip, kind == b"-net"),
         None if kind == b"-host" => (
-            host4(n, address).ok_or_else(|| unknown(address, "Unknown host"))?,
+            n.host_v4(address).ok_or_else(|| unknown(address, "Unknown host"))?,
             false,
         ),
         None => match network()? {
@@ -120,7 +105,7 @@ fn change4(n: &mut Net, add: bool, words: Args) -> Result<Result<()>> {
             None => {
                 let why = "Host name lookup failure";
                 (
-                    host4(n, address).ok_or_else(|| unknown(address, why))?,
+                    n.host_v4(address).ok_or_else(|| unknown(address, why))?,
                     kind == b"-net",
                 )
             }
@@ -146,7 +131,7 @@ fn change4(n: &mut Net, add: bool, words: Args) -> Result<Result<()>> {
                         "{value}: cannot use a NETWORK as gateway!"
                     )));
                 }
-                let ip = host4(n, value).ok_or_else(|| unknown(value, "Unknown host"))?;
+                let ip = n.host_v4(value).ok_or_else(|| unknown(value, "Unknown host"))?;
                 once(&mut gateway, word, ip)?
             }
             b"netmask" if given => return Err(mistake("the netmask is given twice")),
@@ -241,10 +226,12 @@ fn change6(n: &mut Net, add: bool, words: Args) -> Result<Result<()>> {
             (host6(n, address)?, length.ok_or_else(|| mistake(why))?)
         }
     };
-    let (mut gateway, mut metric, mut dev) = (None, None, None);
+    let (mut gateway, mut metric, mut dev, mut flags) = (None, None, None, 0);
     let mut rest = Words(rest.iter());
     while let Some(&word) = rest.0.next() {
         match word {
+            b"mod" => flags |= MODIFIED,
+            b"dyn" => flags |= DYNAMIC,
             b"gw" | b"gateway" => once(&mut gateway, word, host6(n, rest.value(word)?)?)?,
             b"metric" => once(&mut metric, word, rest.number(word, i32::MAX as u32)?)?,
             _ => once(&mut dev, b"dev", rest.device(word)?)?,
@@ -263,6 +250,7 @@ fn change6(n: &mut Net, add: bool, words: Args) -> Result<Result<()>> {
         gateway,
         metric: metric.unwrap_or(1),
         index,
+        flags,
     };
     Ok(n.route6(add, &route))
 }

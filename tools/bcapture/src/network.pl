@@ -59,9 +59,9 @@ if ($mode eq 'look') {
         }
     }
     # The tables that the fixture lists, and the processes that hold sockets.
-    for my $table (glob '/capture/fixture/proc/net/*') {
-        my ($base) = $table =~ m{([^/]+)\z};
-        spill("/capture/tables/$base", slurp("/proc/net/$base"));
+    for my $table (grep { -f } glob '/capture/fixture/proc/net/{*,*/*}') {
+        my ($name) = $table =~ m{/proc/net/(.+)\z};
+        spill('/capture/tables/' . $name =~ s{/}{-}r, slurp("/proc/net/$name"));
     }
     my $holders = '';
     for my $pid (sort { $a <=> $b } map { m{(\d+)\z} } glob '/proc/[0-9]*') {

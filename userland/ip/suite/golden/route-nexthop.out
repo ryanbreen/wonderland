@@ -1,0 +1,5 @@
+127.5.0.0/24 dev test0 proto kernel scope link src 127.5.0.1 
+127.9.0.0/16 nhid 1 via 127.5.0.3 dev test0 
+127.10.0.0/16 nhid 3 proto static metric 7 
+	nexthop via 127.5.0.3 dev test0 weight 2 
+	nexthop via 127.5.0.4 dev test0 weight 5 

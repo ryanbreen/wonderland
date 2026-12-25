@@ -201,6 +201,8 @@
     {"id": "same-directory", "argv": ["a", "a"], "fixture": "tree", "source": "gnu"},
     {"id": "no-file", "argv": ["a", "missing"], "fixture": "tree", "source": "gnu"},
     {"id": "large-limit", "argv": ["-n", "9223372036854775808", "left", "right"], "fixture": "pair", "source": "gnu"},
-    {"id": "large-skip", "argv": ["left", "right", "9223372036854775808"], "fixture": "pair", "source": "gnu"}
+    {"id": "large-skip", "argv": ["left", "right", "9223372036854775808"], "fixture": "pair", "source": "gnu"},
+    {"id": "two-skips", "argv": ["-l", "-i", "1:0", "-i", "0", "left", "right"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "two-skips"},
+    {"id": "bad-first-skip", "argv": ["-i", "1x:0", "left", "right"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "bad-first-skip"}
   ]
 }

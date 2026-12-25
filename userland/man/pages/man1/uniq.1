@@ -18,17 +18,32 @@ Delimit repeated runs or all runs. Use separate between groups or prepend
 before each. The all-runs form also accepts append and both.
 .TP
 .B \-f N, \-s N, \-w N, \-i
-Skip fields, then skip bytes, limit comparison to N bytes or fold case.
+Skip N fields, then N characters, compare no more than N characters, or take
+capital and small letters as equal. A field is a run of blanks and the characters
+after it up to the next blank. The locale says which characters are blanks, an em
+space for example but not a no\-break space.
 .TP
 .B \-z
 Use zero bytes as record boundaries.
 .SH LIMITS
-Two lines are equal when their bytes are, in every locale, and \-i folds the
-letters A to Z alone. LC_COLLATE and LC_ALL change nothing. Equal lines must
-be adjacent: sort(1) puts them together, in the order of their bytes.
+Two lines are equal when their bytes are, in every locale. \-i also takes small
+letters as capital ones: those of ASCII, and in a locale with one byte for each
+character the others that LC_CTYPE has. Equal lines must be adjacent, and
+.BR sort (1)
+puts them together when the bytes decide its order, as with LC_ALL=C. In the order of
+a language, lines with other bytes that are equal there can stand between them, and
+uniq then has more than one run of the same line, as in the original.
+.PP
+\-w counts the characters of each line. The GNU program takes the bytes of the first
+character that it compares, times N, so it compares more or less than N characters
+when some of them take more bytes than others, as in a line with accented letters.
+.PP
+\-f, \-s, and \-w read each locale but C and POSIX as UTF\-8, and a byte that is not
+part of a character as one.
 .SH EXAMPLE
 .EX
-sort names | uniq -c
+LC_ALL=C sort names | uniq -c
+LC_ALL=C sort -f names | uniq -ci
 .EE
 .SH SEE ALSO
 sort(1)

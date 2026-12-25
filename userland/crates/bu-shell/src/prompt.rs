@@ -6,6 +6,7 @@ use crate::{
     toggles::Toggle,
 };
 use bu_nls::Numbers;
+use bu_prompt::keys::visible;
 use bu_sys::shell as sys;
 use bu_time::{Timestamp, Zone};
 use std::{
@@ -18,6 +19,16 @@ use std::{
 pub struct Clock {
     start: Instant,
     times: [f64; 4],
+}
+
+/// What `\[` and `\]` become.
+const UNSEEN: u8 = 1;
+const SEEN: u8 = 2;
+
+/// A prompt without the marks around text that has no width.
+pub fn plain(prompt: &[u8]) -> Bytes {
+    let marks = |b: &&u8| ![UNSEEN, SEEN].contains(*b);
+    prompt.iter().filter(marks).copied().collect()
 }
 
 /// Seconds since the epoch.
@@ -37,6 +48,13 @@ fn base(path: &[u8]) -> &[u8] {
     path.rsplit(|&b| b == b'/').next().unwrap_or(path)
 }
 
+/// The name of a directory as a line of the shell shows it. Without control
+/// characters, it cannot change the screen.
+pub fn shown_name(name: &[u8]) -> Bytes {
+    let parts = name.split(|&b| b == b'\t').map(visible);
+    parts.collect::<Vec<_>>().join(&b'\t')
+}
+
 /// Text that the expansions of a prompt leave as it is.
 fn literal(out: &mut Bytes, text: &[u8]) {
     for &b in text {
@@ -49,23 +67,35 @@ impl Shell {
     /// Format a time as strftime(3) does, in the zone that `TZ` names and in
     /// the language that `LC_TIME` names.
     pub fn format_time(&self, seconds: i64, format: &[u8]) -> Bytes {
+        self.time_writer()(seconds, format)
+    }
+
+    /// The same for many times.
+    pub fn time_writer(&self) -> impl Fn(i64, &[u8]) -> Bytes + '_ {
         let zone = self.value(b"TZ");
         let zone = zone.map(|zone| String::from_utf8_lossy(&zone).into_owned());
         let zone = Zone::load(zone.as_deref()).unwrap_or_else(|_| Zone::utc());
-        let format = if format.is_empty() { b"%X" } else { format };
-        let time = Timestamp::new(seconds, 0);
-        let text = time.and_then(|time| zone.strftime(time, format, &self.times()));
-        text.unwrap_or_default()
+        let names = self.times();
+        move |seconds, format| {
+            let format = if format.is_empty() { b"%X" } else { format };
+            let time = Timestamp::new(seconds, 0);
+            let text = time.and_then(|time| zone.strftime(time, format, &names));
+            text.unwrap_or_default()
+        }
     }
 
     /// The working directory, with a tilde for the user's own.
-    fn shown_directory(&self) -> Bytes {
-        let pwd = self.value(b"PWD").unwrap_or_default();
+    pub fn shown_directory(&self) -> Bytes {
+        self.with_tilde(&self.value(b"PWD").unwrap_or_default())
+    }
+
+    /// A path, with a tilde for the home directory of the user.
+    pub fn with_tilde(&self, path: &[u8]) -> Bytes {
         let home = self.value(b"HOME").filter(|home| home.len() > 1);
-        let rest = home.as_ref().and_then(|home| pwd.strip_prefix(&home[..]));
+        let rest = home.as_ref().and_then(|home| path.strip_prefix(&home[..]));
         match rest.filter(|rest| rest.is_empty() || rest.starts_with(b"/")) {
             Some(rest) => [b"~", rest].concat(),
-            None => pwd,
+            None => path.to_vec(),
         }
     }
 
@@ -76,18 +106,19 @@ impl Shell {
         let Some(most) = most.filter(|most| *most > 0) else {
             return shown;
         };
-        let start = usize::from(shown.starts_with(b"~"));
-        let parts: Vec<_> = shown[start..].split(|&b| b == b'/').skip(1).collect();
-        if parts.len() <= most {
-            return shown;
+        // A tilde and its slash stay.
+        let start = if shown.starts_with(b"~") { 2 } else { 0 };
+        let mut slashes = (0..shown.len()).rev().filter(|&i| shown[i] == b'/');
+        match slashes.nth(most - 1) {
+            // The dots stand for more than they take.
+            Some(end) if end > start + 3 => [&shown[..start], b"...", &shown[end..]].concat(),
+            _ => shown,
         }
-        let kept = parts[parts.len() - most..].join(&b'/');
-        [&shown[..start], b"/.../", &kept].concat()
     }
 
     /// Replace the escapes of a prompt, and then expand the rest.
     pub fn expand_shown_prompt(&mut self, text: Bytes) -> Flow<Bytes> {
-        if !text.contains(&b'\\') {
+        if !text.contains(&b'\\') && self.toggles.is(Toggle::PromptVars) {
             return self.expand_prompt(text);
         }
         let mut out = Vec::new();
@@ -111,7 +142,8 @@ impl Shell {
                 b'r' => vec![b'\r'],
                 b'\\' => vec![b'\\'],
                 // These mark text without a width, for the editor of lines.
-                b'[' | b']' => Vec::new(),
+                b'[' => vec![UNSEEN],
+                b']' => vec![SEEN],
                 b'd' => time(b"%a %b %d"),
                 b't' => time(b"%H:%M:%S"),
                 b'T' => time(b"%I:%M:%S"),
@@ -140,21 +172,16 @@ impl Shell {
                 b'u' => self.user_name(),
                 b'v' => b"5.2".to_vec(),
                 b'V' => b"5.2.37".to_vec(),
-                b'w' => self.trimmed_directory(self.shown_directory()),
+                b'w' => shown_name(&self.trimmed_directory(self.shown_directory())),
                 b'W' => {
                     let shown = self.shown_directory();
                     let name = base(&shown);
-                    if name.is_empty() {
-                        shown
-                    } else {
-                        name.to_vec()
-                    }
+                    shown_name(if name.is_empty() { &shown } else { name })
                 }
-                b'!' => {
-                    self.open_history();
-                    self.history().numbers().end.to_string().into()
-                }
-                b'#' => (self.entries + 1).to_string().into(),
+                b'!' => self.history_number(!self.runs_typed).to_string().into(),
+                b'#' => (self.entries + usize::from(!self.runs_typed))
+                    .to_string()
+                    .into(),
                 b'$' if bu_sys::user_ids().1 == 0 => b"#".to_vec(),
                 b'$' => b"$".to_vec(),
                 b'0'..=b'7' => {

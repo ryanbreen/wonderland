@@ -1,0 +1,64 @@
+one
+blank
+one
+one
+hidden
+two
+two
+hidden
+two
+one
+two
+four
+four
+    1   echo blank
+    2  HISTCONTROL=ignorespace
+    3  echo two
+    4  echo two
+    5  HISTCONTROL=ignoreboth
+    6  echo two
+    7  HISTCONTROL=erasedups
+    8  echo one
+    9  HISTCONTROL=
+   10  HISTIGNORE='true*:echo t?o:&'
+   11  echo four
+   12  HISTIGNORE=
+   13  history
+14 500 500
+   13  history
+   14  echo "$HISTCMD ${HISTSIZE-unset} ${HISTFILESIZE-unset}"
+   15  history 3
+   11  history 3
+   12  history -d 2
+   13  history -d 3-5
+   14  history 4
+   15  added by hand
+   16  history 2
+history
+2
+1
+1
+1
+1
+   20  history -an; echo $?
+   21  HISTSIZE=3
+   22  history
+five
+    3  echo five
+    4  history
+history
+HISTSIZE=100
+history -w; cat h
+    1  history
+    1  history
+    2  history -r
+    3  history
+    4  HISTSIZE=100
+    5  history -w; cat h
+    6  history
+    3  2023-11-16 echo plain
+echo new history -a
+12
+1
+1
+histappend     	on

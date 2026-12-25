@@ -407,7 +407,7 @@ impl Selection {
     pub fn excluded_for_compare_or_delete(&self, name: &[u8]) -> bool {
         self.exclude
             .iter()
-            .any(|p| bu_walk::matches_path_suffix(std::ffi::OsStr::from_bytes(&p.text), path(name)))
+            .any(|p| bu_walk::matches_path_suffix(&p.text, name, || None))
     }
 }
 

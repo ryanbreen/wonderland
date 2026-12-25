@@ -35,7 +35,10 @@ const OPTIONS: &[Spec] = &[
     Spec::new("version", None, Arg::Flag),
 ];
 
-use bu_collate::{bytes, find};
+use bu_bytes::Charset;
+use bu_collate::{bytes, find, Collation};
+use bu_locale::Class;
+use bu_nls::Letters;
 use std::{
     cmp::Ordering,
     io::{BufRead, BufReader},
@@ -149,7 +152,7 @@ impl Row {
         }
     }
     /// Find the fields, and the key.
-    fn split(&mut self, sep: Option<&[u8]>, insensitive: bool) {
+    fn split(&mut self, sep: Option<&[u8]>, insensitive: Option<&Letters>) {
         self.fields.clear();
         let mut start = 0;
         match sep {
@@ -171,15 +174,27 @@ impl Row {
                 self.fields.push((start, self.raw.len()));
             }
             None => {
+                let charset = Charset::of_locale();
                 self.plain = true;
-                for (at, &b) in self.raw.iter().enumerate() {
-                    if matches!(b, b' ' | b'\t' | b'\n') {
+                let mut at = 0;
+                while let Some(&b) = self.raw.get(at) {
+                    let mut next = at + 1;
+                    let is_blank = if b.is_ascii() || charset == Charset::Bytes {
+                        matches!(b, b' ' | b'\t' | b'\n')
+                    } else {
+                        let unit = charset.units(&self.raw[at..]).next();
+                        next = at + unit.map_or(1, |unit| unit.width());
+                        let scalar = unit.and_then(|unit| unit.scalar());
+                        scalar.is_some_and(|c| Class::Blank.matches(c))
+                    };
+                    if is_blank {
                         if at != start {
                             self.fields.push((start, at));
                         }
                         self.plain &= at != start && b == b' ';
-                        start = at + 1;
+                        start = next;
                     }
+                    at = next;
                 }
                 if self.raw.len() != start {
                     self.fields.push((start, self.raw.len()));
@@ -187,12 +202,12 @@ impl Row {
                 self.plain &= self.raw.len() != start;
             }
         }
-        if insensitive {
+        if let Some(letters) = insensitive {
             let mut folded = self.folded.take().unwrap_or_default();
             folded.clear();
-            folded.extend_from_slice(self.field(self.index).unwrap_or_default());
-            // The original compares bytes: no letter outside ASCII has two cases.
-            folded.make_ascii_uppercase();
+            // The original compares bytes: no letter of UTF-8 outside ASCII has two cases.
+            let key = self.field(self.index).unwrap_or_default();
+            folded.extend(key.iter().map(|&b| letters.upper[usize::from(b)]));
             self.folded = Some(folded);
         }
     }
@@ -209,7 +224,8 @@ struct Source<'a> {
     end: u8,
     name: &'a std::ffi::OsStr,
     sep: Option<&'a [u8]>,
-    insensitive: bool,
+    insensitive: Option<&'a Letters>,
+    collation: &'a Collation,
     line: usize,
     warned: bool,
     current: Row,
@@ -223,7 +239,14 @@ impl Source<'_> {
         self.live.then_some(&self.current)
     }
     fn matches(&self, key: &[u8]) -> bool {
-        self.live && self.current.key() == key
+        self.live && self.compare(self.current.key(), key).is_eq()
+    }
+    /// Compare two keys. Those of --ignore-case are in the order of their bytes.
+    fn compare(&self, a: &[u8], b: &[u8]) -> Ordering {
+        match self.insensitive {
+            Some(_) => bytes(a, b),
+            None => self.collation.compare(a, b),
+        }
     }
     fn advance(&mut self) -> io::Result<()> {
         std::mem::swap(&mut self.current, &mut self.last);
@@ -258,10 +281,20 @@ impl Source<'_> {
     /// Go to the next row, which can have to come after this one, now `last`.
     fn take(&mut self, check: Option<bool>, unpaired: bool) -> io::Result<()> {
         self.advance()?;
+        self.check(None, check, unpaired)
+    }
+    /// Say so if the current row should have come before this one, or else `last`.
+    fn check(
+        &mut self,
+        before: Option<&Row>,
+        check: Option<bool>,
+        unpaired: bool,
+    ) -> io::Result<()> {
+        let before = before.unwrap_or(&self.last).key();
         if self.live
             && !self.warned
             && check.unwrap_or(unpaired)
-            && bytes(self.last.key(), self.current.key()).is_gt()
+            && self.compare(before, self.current.key()).is_gt()
         {
             // GNU prints the record verbatim, including malformed bytes.
             let mut err = io::stderr().lock();
@@ -487,6 +520,11 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     }
     cfg.term = term;
     cfg.keys = keys;
+    let letters = insensitive.then(Letters::current);
+    let collation = match insensitive {
+        true => Collation::default(),
+        false => Collation::current(),
+    };
     let mut sources = Vec::new();
     for (i, f) in [left, right].into_iter().enumerate() {
         let input = match bu_io::input(f) {
@@ -504,7 +542,8 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             end: term,
             name: f,
             sep: cfg.sep,
-            insensitive,
+            insensitive: letters.as_ref(),
+            collation: &collation,
             line: 0,
             warned: false,
             current: Row {
@@ -545,6 +584,19 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     }
     diag.finish(result.map_err(|e| problem("write", e)), 0)
 }
+/// Put a row after so many in a group, and take one there whose memory is free.
+fn keep(group: &mut Vec<Row>, count: &mut usize, row: &mut Row) {
+    if *count == group.len() {
+        group.push(Row {
+            index: row.index,
+            ..Row::default()
+        });
+    }
+    std::mem::swap(&mut group[*count], row);
+    *count += 1;
+}
+/// How many bytes of the rows on the left with one key wait for the last of them.
+const WAITING: usize = 1 << 20;
 /// Join the rows of both files.
 fn pair(
     sources: &mut [Source],
@@ -569,40 +621,49 @@ fn pair(
         left.advance()?;
         right.advance()?;
     }
-    // The rows on the right with one key, and memory for more of them.
-    let mut group: Vec<Row> = Vec::new();
+    // The rows of each file with one key, and memory for more of them.
+    let mut groups: [Vec<Row>; 2] = Default::default();
     let mut unpaired = false;
     loop {
         let order = match (left.row(), right.row()) {
             (None, None) => break,
             (Some(_), None) => Ordering::Less,
             (None, Some(_)) => Ordering::Greater,
-            (Some(a), Some(b)) => bytes(a.key(), b.key()),
+            (Some(a), Some(b)) => left.compare(a.key(), b.key()),
         };
         if order.is_eq() {
-            let mut count = 0;
-            left.take(check, unpaired)?;
-            while right.matches(left.last.key()) {
-                right.take(check, unpaired)?;
-                if count == group.len() {
-                    group.push(Row {
-                        index: right.last.index,
-                        ..Row::default()
-                    });
-                }
-                std::mem::swap(&mut group[count], &mut right.last);
-                count += 1;
+            let [mine, others] = &mut groups;
+            let (mut count, mut is_more) = (0, true);
+            while is_more {
+                right.advance()?;
+                is_more = right.matches(right.last.key());
+                keep(others, &mut count, &mut right.last);
             }
-            loop {
+            let others = &others[..count];
+            // With --check-order, nothing is written of a key whose rows end out of
+            // order. So those on the left wait, unless they are too many.
+            let (mut count, mut size, mut is_more) = (0, 0, true);
+            while is_more {
+                left.advance()?;
+                is_more = left.matches(left.last.key());
+                size += size_of::<Row>() + left.last.raw.len();
+                size += size_of_val(&left.last.fields[..]);
+                keep(mine, &mut count, &mut left.last);
+                if !is_more {
+                    // The original reads the left first, so its message is the first.
+                    left.check(mine[..count].last(), check, unpaired)?;
+                    right.check(others.last(), check, unpaired)?;
+                } else if size < WAITING {
+                    continue;
+                }
                 if paired {
-                    for other in &group[..count] {
-                        cfg.emit(out, [Some(&left.last), Some(other)])?
+                    for row in &mine[..count] {
+                        for other in others {
+                            cfg.emit(out, [Some(row), Some(other)])?
+                        }
                     }
                 }
-                if !left.matches(group[0].key()) {
-                    break;
-                }
-                left.take(check, unpaired)?;
+                count = 0;
             }
             continue;
         }

@@ -53,11 +53,16 @@ access or status changes.
 .TP
 .B \-print, \-print0, \-printf FORMAT, \-ls
 Write names with newline or NUL, format fields such as %p and %s, or give a
-long listing. %Z reports missing label data.
+long listing. %Z reports missing label data. After an action that removes the
+file, \-ls and each field that needs more than its path and kind, such as %s,
+give an error and no part of the record, as in the original, unless an earlier test
+such as \-size has read the details of the file or it is a starting point. So write those
+before \-delete. %l of a link that is gone is always an error.
 .TP
 .B \-exec, \-execdir, \-ok, \-okdir
 Substitute {} in a command ending with a quoted semicolon. End -exec with
-{} + to batch names. The dir forms run locally and the ok forms ask first. The
+{} + to batch names. The dir forms run locally and the ok forms ask first. A batch of
+\-execdir runs before the search goes to another level or starting point. The
 dir forms refuse a PATH that is empty or has an entry that is not absolute.
 .TP
 .B \-prune, \-depth, \-delete, \-quit
@@ -70,7 +75,9 @@ measured from the start of the day and -follow to dereference links.
 .TP
 .B \-xtype LIST, \-links N, \-uid N, \-gid N
 Test the other side of a symbolic link, the hard link count, or a numeric
-owner or group. -nouser and -nogroup find IDs without account entries.
+owner or group. -nouser and -nogroup find IDs without account entries, and read the
+accounts again for each file that seems to have none. If /etc/passwd or /etc/group is
+missing or cannot be read, each file is an error and is passed over.
 .TP
 .B \-fstype TYPE, \-newerXY REF, \-used N
 Match a filesystem type, compare timestamp X against Y of a reference, or
@@ -97,6 +104,12 @@ and have no case.
 Otherwise text is UTF-8, also under a name that the original does not find
 installed and reads as C.
 .TP
+.BR LC_ALL ", " LC_COLLATE ", " LANG
+The first one that is not empty names the locale whose sequence says what is in a range
+such as [a\-c], as
+.BR grep (1)
+says, but [0\-9] also has the other digits and fractions that are between those two there.
+.TP
 .BR LC_ALL ", " LC_TIME ", " LANG
 The first one that is not empty names the locale, and its language is that of
 the names and formats of dates that
@@ -105,8 +118,22 @@ or a locale that is not installed, they are in English.
 .BR locale (1)
 says where the files of a locale are.
 .SH LIMITS
+%i of a file that is gone is an error. The original takes the number from the folder.
+.PP
 An age is a decimal number. The original also reads one with an exponent, in
 hexadecimal, or as inf.
+.PP
+A test that cannot look at a file ends the expression for that file. In the
+original the test is false, so that ! makes it true. It also takes every file
+for one without an owner if the accounts cannot be read, so that \-nouser
+\-delete removes them all.
+.PP
+The original looks at a starting point before the batch of \-execdir for the one
+before it runs. So a test can speak of a file as it was before the command changed it, and
+\-empty \-delete can remove what the command wrote there.
+.PP
+An equivalence class such as [[=a=]] has its one character alone. In the locale of a
+language, the original also takes that letter in the other case and with accents.
 .SH EXAMPLE
 .EX
 find . -type f -name '*.rs' -print

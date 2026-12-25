@@ -35,6 +35,11 @@ const KEYWORDS: [&str; 17] = [
 /// a pipeline.
 const BASH_KEYWORDS: [&str; 4] = ["coproc", "function", "select", "time"];
 
+/// The reserved words of bash.
+pub fn keywords() -> impl Iterator<Item = &'static str> {
+    KEYWORDS.into_iter().chain(BASH_KEYWORDS).chain(["]]"])
+}
+
 pub fn is_keyword(name: &[u8], bash: bool) -> bool {
     let is = |k: &&str| k.as_bytes() == name;
     name == b"]]" || KEYWORDS.iter().any(is) || bash && BASH_KEYWORDS.iter().any(is)
@@ -51,6 +56,8 @@ pub struct Dialect {
     pub braces: bool,
     /// Tilde prefixes after the equals sign of a word like `a=~`.
     pub tildes: bool,
+    /// Whether `#` is an ordinary character, which bash can have at a prompt.
+    pub no_comments: bool,
     pub charset: Charset,
 }
 
@@ -271,7 +278,7 @@ impl<'a> Parser<'a> {
         while let Some(b' ' | b'\t') = self.at(0) {
             self.skip(1);
         }
-        if self.at(0) == Some(b'#') {
+        if self.at(0) == Some(b'#') && !self.dialect.no_comments {
             while self.raw(0).is_some_and(|b| b != b'\n') {
                 self.skip(1);
             }
@@ -1540,7 +1547,19 @@ impl<'a> Parser<'a> {
 
     /// Read input that is a single word.
     pub fn whole_word(&mut self) -> Option<Word> {
+        self.only_word(false)
+    }
+
+    /// The same for a word whose braces can make several.
+    pub fn whole_words(&mut self) -> Option<Word> {
+        self.only_word(self.dialect.braces)
+    }
+
+    fn only_word(&mut self, braces: bool) -> Option<Word> {
         let mut parts = self.word(Mode::Word).ok()?;
+        if braces {
+            parts = braces::parse(parts);
+        }
         mark_tildes(&mut parts, false);
         self.at(0).is_none().then_some(Word(parts))
     }

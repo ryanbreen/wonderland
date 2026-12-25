@@ -27,6 +27,71 @@
         "invalid"
       ],
       "source": "gnu"
+    },
+    {
+      "id": "short",
+      "argv": [
+        "-l",
+        "28",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "bad-length",
+      "argv": [
+        "-l",
+        "1x",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "two-families",
+      "argv": [
+        "-4",
+        "-6",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "other-family",
+      "argv": [
+        "-6",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "bad-port",
+      "argv": [
+        "-p",
+        "65536",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "bad-hops",
+      "argv": [
+        "-m",
+        "256",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu"
     }
   ]
 }

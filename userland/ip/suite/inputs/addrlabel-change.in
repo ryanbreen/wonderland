@@ -1,0 +1,8 @@
+addrlabel add prefix ::7:0/112 label 99
+addrlabel add prefix ::8:0/112 label 98 dev test0
+addrlabel add prefix ::8:0/112 label 97 dev test0
+addrlabel del prefix ::7:0/112 label 99
+addrlabel del prefix ::7:0/112 label 99
+addrlabel list
+addrlabel flush
+addrlabel list

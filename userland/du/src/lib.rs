@@ -152,9 +152,10 @@ impl Settings {
         out.write_all(if self.null { b"\0" } else { b"\n" })
     }
     fn excluded(&self, path: &Path) -> bool {
+        let path = path.as_os_str().as_bytes();
         self.patterns
             .iter()
-            .any(|pattern| bu_walk::matches_path_suffix(pattern, path))
+            .any(|pattern| bu_walk::matches_path_suffix(pattern.as_bytes(), path, || None))
     }
 }
 

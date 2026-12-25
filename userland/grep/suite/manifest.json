@@ -889,6 +889,19 @@
     {"id": "color-line-and-matches", "argv": ["--color=always", "-v", "-A1", "a"], "env": {"GREP_COLORS": "sl=1:cx=2:mc=5"}, "source": "gnu"},
     {"id": "color-line-alone", "argv": ["--color=always", "a"], "env": {"GREP_COLORS": "sl=1:mt="}, "source": "gnu"},
     {"id": "references-in-branches", "argv": ["-E", "((a)|(b))\\3|x(y|z)\\4"], "source": "gnu"},
-    {"id": "optional-boundary", "argv": ["-E", "a\\b*b|x\\B+c"], "source": "gnu"}
+    {"id": "optional-boundary", "argv": ["-E", "a\\b*b|x\\B+c"], "source": "gnu"},
+    {"id": "class-space", "argv": ["-n", "[[:space:]]$"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
+    {"id": "class-blank", "argv": ["-n", "[[:blank:]]$"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
+    {"id": "class-punct", "argv": ["-n", "[[:punct:]]$"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
+    {"id": "class-cntrl", "argv": ["-n", "[[:cntrl:]]$"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
+    {"id": "class-alpha", "argv": ["-n", "[[:alpha:]]$"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
+    {"id": "class-upper", "argv": ["-n", "[[:upper:]]$"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
+    {"id": "class-lower", "argv": ["-n", "[[:lower:]]$"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
+    {"id": "class-words", "argv": ["-n", "\\w\\b$"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
+    {"id": "range-places", "argv": ["-n", "^[a-c]$"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY", "LC_CTYPE": "C.UTF-8"}},
+    {"id": "range-places-fold", "argv": ["-in", "^[A-b]$"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY", "LC_CTYPE": "C.UTF-8"}},
+    {"id": "range-places-negated", "argv": ["-n", "[^a-c]"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY", "LC_CTYPE": "C.UTF-8"}},
+    {"id": "range-places-reversed", "argv": ["[A-a]"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY", "LC_CTYPE": "C.UTF-8"}},
+    {"id": "range-without-place", "argv": ["[0-9a-c]"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY", "LC_CTYPE": "C.UTF-8"}}
   ]
 }

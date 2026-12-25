@@ -5,6 +5,7 @@ use crate::ahead::{self, Ahead};
 use crate::body::{self, Body};
 use crate::doh;
 use crate::door::{self, Door, Handshake};
+use crate::flow::Flow;
 use crate::mux::{self, Core, Handle, Hub, Maker, Trunks};
 use crate::origin::{self, Origin};
 use crate::request::{agent, field};
@@ -18,7 +19,6 @@ use bu_sys::accounts::session::{wait_ready, Ready};
 use bu_sys::socket::{self, Setting};
 use bu_tls::Fault;
 use std::{
-    borrow::Cow,
     ffi::OsStr,
     io::{BufRead, BufReader, ErrorKind::WouldBlock, Read, Write},
     net::{SocketAddr, TcpStream, UdpSocket},
@@ -143,23 +143,52 @@ struct Duplex {
     /// The handshake is still to come, and waits for the server.
     waits: bool,
     /// What the socket has not taken yet. HTTP/2 adds a part of a body only
-    /// when this is empty, so that and the answers to the server are all.
+    /// when this is empty, or short while a thread writes, so that and the
+    /// answers to the server are all.
     queue: Vec<u8>,
+    /// A thread writes to the socket, and takes what others add meanwhile.
+    writes: bool,
+    /// Someone found the queue too long while that thread wrote.
+    crowded: bool,
 }
-impl Duplex {
-    /// Write what the socket takes now. A failure is for the next read to
-    /// report, since the server can have replied before it went away.
-    fn drain(&mut self, socket: &Socket) {
-        let mut done = 0;
-        while done < self.queue.len() {
-            match socket.write(&self.queue[done..]) {
-                Ok(n) if n > 0 => done += n,
-                Err(e) if e.kind() == WouldBlock => break,
-                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
-                _ => done = self.queue.len(),
+/// What arrived for HTTP/2, so that one look at the socket is enough for many
+/// small records and frames.
+#[derive(Default)]
+struct Arrived {
+    bytes: Vec<u8>,
+    at: usize,
+    end: usize,
+    /// The error that came after them.
+    fault: Option<io::Error>,
+    /// Nothing more was there a moment ago.
+    dry: bool,
+    /// That does not count now.
+    doubts: bool,
+}
+impl Arrived {
+    /// Look at the socket, which does not block. The buffer is empty.
+    fn fill(&mut self, socket: &Socket) -> io::Result<usize> {
+        const ROOM: usize = 1 << 16;
+        self.bytes.resize(ROOM, 0);
+        (self.at, self.end) = (0, 0);
+        self.end = socket.read(&mut self.bytes)?;
+        self.dry = (1..ROOM).contains(&self.end);
+        Ok(self.end)
+    }
+    fn read(&mut self, socket: &Socket, b: &mut [u8]) -> io::Result<usize> {
+        if self.at == self.end {
+            if let Some(fault) = self.fault.take() {
+                return Err(fault);
             }
+            if std::mem::take(&mut self.dry) && !self.doubts {
+                return Err(WouldBlock.into());
+            }
+            self.fill(socket)?;
         }
-        self.queue.drain(..done);
+        let count = b.len().min(self.end - self.at);
+        b[..count].copy_from_slice(&self.bytes[self.at..self.at + count]);
+        self.at += count;
+        Ok(count)
     }
 }
 /// A value that all the copies of a connection share, on whatever thread.
@@ -187,6 +216,7 @@ pub(crate) struct Connection {
     pub(crate) deadline: Common<Option<Instant>>,
     /// Set for HTTP/2, whose socket never blocks.
     duplex: Arc<Mutex<Option<Duplex>>>,
+    arrived: Arc<Mutex<Arrived>>,
     floor: Common<Option<Floor>>,
     /// A read takes only what is there already.
     glance: Common<bool>,
@@ -210,6 +240,7 @@ impl Connection {
             free: Common::default(),
             rival: Common::default(),
             duplex: Arc::default(),
+            arrived: Arc::default(),
             remote,
             local,
             origin: Origin::default(),
@@ -329,7 +360,29 @@ impl Connection {
         other: Option<BorrowedFd>,
     ) -> io::Result<(bool, bool)> {
         let left = self.remaining()?;
-        let time = if wait { left } else { Some(Duration::ZERO) };
+        self.look(if wait { left } else { Some(Duration::ZERO) }, write, other)
+    }
+    /// Wait until a source has something, for as long as the transfer may take.
+    pub(crate) fn attend(&self, flow: &Flow) -> io::Result<()> {
+        while !flow.ready() {
+            let mut source = [Ready::new(flow.fd(), true, false)];
+            match wait_ready(&mut source, self.patience()?) {
+                Err(e) if e.kind() != io::ErrorKind::Interrupted => return Err(e),
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+    /// Wait like `watch`, or until the least speed has to be looked at.
+    pub(crate) fn stand(&self, write: bool, other: Option<BorrowedFd>) -> io::Result<(bool, bool)> {
+        self.look(self.patience()?, write, other)
+    }
+    fn look(
+        &self,
+        time: Option<Duration>,
+        write: bool,
+        other: Option<BorrowedFd>,
+    ) -> io::Result<(bool, bool)> {
         let fd = self.socket.fd();
         let mut all = vec![Ready::new(fd, true, false), Ready::new(fd, false, write)];
         all.extend(other.map(|other| Ready::new(other, true, false)));
@@ -355,8 +408,12 @@ impl Connection {
     /// handshake comes first.
     fn duplex(&self, waits: bool) -> io::Result<()> {
         self.socket.set_nonblocking(true)?;
-        let queue = Vec::new();
-        *held(&self.duplex) = Some(Duplex { waits, queue });
+        *held(&self.duplex) = Some(Duplex {
+            waits,
+            queue: Vec::new(),
+            writes: false,
+            crowded: false,
+        });
         Ok(())
     }
     /// From here on, no read waits.
@@ -365,34 +422,121 @@ impl Connection {
             duplex.waits = false;
         }
     }
-    /// Send what waits as far as the network takes it, and tell whether some
-    /// still does.
+    /// Send what waits as far as the network takes it. If another thread does
+    /// so already, it takes this too. The result tells whether someone has to
+    /// see to the rest, or waits for room that is there now. A failure is for
+    /// the next read to report, since the server can have replied before it
+    /// went away.
     pub(crate) fn push(&self) -> bool {
+        let mut own = held(&self.duplex);
+        let mut spare = Vec::new();
+        while let Some(duplex) = own.as_mut().filter(|own| !own.writes) {
+            if duplex.queue.is_empty() {
+                // Keep the larger buffer for the next time.
+                if spare.capacity() > duplex.queue.capacity() {
+                    duplex.queue = spare;
+                }
+                return std::mem::take(&mut duplex.crowded);
+            }
+            let mut out = std::mem::replace(&mut duplex.queue, spare);
+            duplex.writes = true;
+            // Others can add to the queue while the system copies this.
+            drop(own);
+            let mut done = 0;
+            while done < out.len() {
+                match self.socket.write(&out[done..]) {
+                    Ok(n) if n > 0 => done += n,
+                    Err(e) if e.kind() == WouldBlock => break,
+                    Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                    _ => done = out.len(),
+                }
+            }
+            out.drain(..done);
+            own = held(&self.duplex);
+            let Some(duplex) = own.as_mut() else {
+                break;
+            };
+            duplex.writes = false;
+            if !out.is_empty() {
+                out.append(&mut duplex.queue);
+                duplex.queue = out;
+                duplex.crowded = false;
+                return true;
+            }
+            spare = out;
+        }
+        false
+    }
+    /// Whether there is no room for more now.
+    fn crowded(&self) -> bool {
+        self.push();
         held(&self.duplex).as_mut().is_some_and(|duplex| {
-            duplex.drain(&self.socket);
-            !duplex.queue.is_empty()
+            if !duplex.writes {
+                return !duplex.queue.is_empty();
+            }
+            duplex.crowded |= duplex.queue.len() >= PIECE;
+            duplex.crowded
         })
+    }
+    /// Let each read look at the socket, whatever the last one found there, or
+    /// save the looks that find nothing again.
+    pub(crate) fn doubt(&self, on: bool) {
+        held(&self.arrived).doubts = on;
+    }
+    /// The state in which a thread has just sent all that there was, while
+    /// another one found no room.
+    #[cfg(test)]
+    pub(crate) fn crowd(&self) {
+        self.duplex(false).unwrap();
+        held(&self.duplex).as_mut().unwrap().crowded = true;
     }
     /// Whether something waits for the network, without another try.
     pub(crate) fn queued(&self) -> bool {
         let duplex = held(&self.duplex);
-        duplex.as_ref().is_some_and(|own| !own.queue.is_empty())
+        duplex
+            .as_ref()
+            .is_some_and(|own| !own.writes && !own.queue.is_empty())
+    }
+    /// Acknowledge at once what arrives next. A server can hold something short
+    /// back until what came before it is acknowledged, which takes 40 ms when
+    /// nothing else goes out.
+    pub(crate) fn hurry(&self) {
+        if let Socket::Tcp(tcp) = &*self.socket {
+            let _ = socket::set(tcp.as_fd(), Setting::QuickAck, 1);
+        }
     }
     /// Wait until something arrives, or until there is room if `write` asks for
-    /// that, or until `bell` rings, which the result tells.
+    /// that, or until `bell` rings, which the result tells, or until `source` has
+    /// something.
     pub(crate) fn stir(
         &self,
         write: bool,
         bell: Option<BorrowedFd>,
+        source: Option<BorrowedFd>,
         time: Option<Duration>,
     ) -> io::Result<bool> {
+        self.hurry();
         let mut all = vec![Ready::new(self.socket.fd(), true, write)];
         all.extend(bell.map(|bell| Ready::new(bell, true, false)));
+        all.extend(source.map(|source| Ready::new(source, true, false)));
         match wait_ready(&mut all, time) {
-            Err(e) if e.kind() != io::ErrorKind::Interrupted => Err(e),
-            Err(_) => Ok(false),
-            Ok(_) => Ok(all.get(1).is_some_and(|bell| bell.ready)),
+            Err(e) if e.kind() != io::ErrorKind::Interrupted => return Err(e),
+            Err(_) => return Ok(false),
+            Ok(_) => {}
         }
+        // Take what is there before the others wait for it.
+        if all[0].ready && !matches!(*self.socket, Socket::Udp(_)) {
+            let mut arrived = held(&self.arrived);
+            if arrived.at == arrived.end && arrived.fault.is_none() {
+                match arrived.fill(&self.socket) {
+                    // The next read finds the end again.
+                    Ok(_) => {}
+                    Err(e) if e.kind() == WouldBlock => {}
+                    Err(e) => arrived.fault = Some(e),
+                }
+            }
+        }
+        Ok(bell.is_some() && all[1].ready)
     }
     /// Whether nothing waits on the connection between two transfers, as
     /// `quiet` finds out while the socket does not block.
@@ -434,10 +578,11 @@ fn limited(set: io::Result<()>) -> io::Result<()> {
 }
 impl Read for Connection {
     fn read(&mut self, b: &mut [u8]) -> io::Result<usize> {
-        if let Some(duplex) = held(&self.duplex).as_mut().filter(|own| !own.waits) {
+        let many = held(&self.duplex).as_ref().map(|own| own.waits);
+        if many == Some(false) {
             // Each of the transfers looks after its own limits.
-            duplex.drain(&self.socket);
-            return self.socket.read(b);
+            self.push();
+            return held(&self.arrived).read(&self.socket, b);
         }
         loop {
             let left = self.remaining()?;
@@ -449,12 +594,12 @@ impl Read for Connection {
             const LOOK: Duration = Duration::from_millis(5);
             let look = self.rival.get().map(|_| LOOK);
             let time = left.into_iter().chain(next).chain(look).min();
-            let read = match &mut *held(&self.duplex) {
-                Some(duplex) => {
-                    duplex.drain(&self.socket);
+            let read = match many {
+                Some(_) => {
+                    self.push();
                     match self.socket.read(b) {
-                        Err(e) if e.kind() == WouldBlock && duplex.waits => {
-                            self.socket.wait(!duplex.queue.is_empty(), time)?;
+                        Err(e) if e.kind() == WouldBlock => {
+                            self.socket.wait(self.queued(), time)?;
                             None
                         }
                         read => Some(read),
@@ -649,6 +794,14 @@ pub(crate) struct Found {
     addresses: Vec<SocketAddr>,
 }
 impl Found {
+    /// An address that needs no lookup.
+    pub(crate) fn one(address: SocketAddr) -> Self {
+        Self {
+            kinds: (true, true),
+            missed: (false, false),
+            addresses: vec![address],
+        }
+    }
     fn covers(&self, needs: (bool, bool)) -> bool {
         // One kind is enough for a transfer that takes either.
         let missed = match needs {
@@ -1373,7 +1526,7 @@ impl Stream for Connection {
         self.read(&mut [0]).is_err_and(|e| e.kind() == WouldBlock)
     }
     fn waits(&mut self) -> bool {
-        self.push()
+        self.crowded()
     }
 }
 impl Stream for h2::Tunnel<Wire> {
@@ -1432,7 +1585,8 @@ fn carry(
     info.asked += shown.len() as u64;
     if let Some(ahead) = ahead {
         ahead.say(shown.clone().into_bytes());
-        if body.is_none() {
+        // No one knows when more of a flow comes.
+        if body.is_none_or(|body| body.flow().is_some()) {
             ahead.go();
         }
     }
@@ -1462,6 +1616,8 @@ fn carry(
             }
             None if ahead.is_some_and(Ahead::failed) => {}
             None if body.is_empty() => trace::info("Request completely sent off"),
+            // Its bytes have been told.
+            None if body.flow().is_some() => {}
             None if matches!(whole, Ok(true)) => ahead::loaded(body),
             None => {}
         }
@@ -1780,6 +1936,12 @@ pub(crate) struct Line {
     told: Option<usize>,
     /// A reply came before the whole request was out, so no other can follow.
     stopped: bool,
+    /// What is left of a body whose reply is there already, over HTTP/1.1.
+    rest: Option<Outgo>,
+    /// How many bytes of it went out, and no one heard of.
+    news: u64,
+    /// Why no more of it did, though the server never said that it leaves.
+    fault: Option<io::Error>,
     /// NTLM logged it in at the proxy that made the tunnel.
     bound: bool,
     /// How far a login is that belongs to the connection, at the server and at
@@ -1883,6 +2045,9 @@ impl Line {
             trunks: shared.trunks.clone(),
             told: None,
             stopped: false,
+            rest: None,
+            news: 0,
+            fault: None,
             bound,
             login: Handshake::default(),
             entry: Handshake::default(),
@@ -1941,6 +2106,9 @@ impl Line {
             trunks: trunks.clone(),
             told: None,
             stopped: false,
+            rest: None,
+            news: 0,
+            fault: None,
             bound: false,
             login: Handshake::default(),
             entry: Handshake::default(),
@@ -1981,6 +2149,11 @@ impl Line {
         } else {
             trace::info(&format!("shutting down connection #{id}"));
         }
+    }
+    /// Whether another transfer had this connection of HTTP/3 before, though this
+    /// one may have made it.
+    pub(crate) fn later(&self) -> bool {
+        matches!(&self.talk, Talk::Many(streams) if streams.three() && streams.later())
     }
     /// Take no more transfers on a connection of HTTP/2 or HTTP/3.
     pub(crate) fn retire(&self) {
@@ -2034,6 +2207,7 @@ impl Line {
         headers: &mut Vec<u8>,
         info: &mut Report,
     ) -> std::result::Result<Response, (Again, Error)> {
+        const STATUS: Error = (8, "Invalid status line");
         let silent = |error| (Again::Silent, error);
         let sent = |e: io::Error| silent(sending(e));
         let no = |e: io::Error| (Again::No, failure(e));
@@ -2054,6 +2228,7 @@ impl Line {
                 if ahead.is_none() || along.is_none() {
                     show(stream, &mut lead).map_err(sent)?;
                 }
+                (self.rest, self.news, self.fault) = (None, 0, None);
                 let mut agreed = true;
                 // The start of the reply, as far as it came with an answer to
                 // the question whether to send the body.
@@ -2090,21 +2265,20 @@ impl Line {
                         if let Some(ahead) = ahead {
                             ahead.limit(&mut pace);
                         }
-                        let whole = upload(
-                            input,
-                            &self.connection,
-                            load,
-                            lead,
-                            &mut pace,
-                            &mut early,
-                            info,
-                        )?;
+                        let mut out = Outgo::new(load, pace);
+                        let line = &self.connection;
+                        let switches = self.switches;
+                        let sent = upload(input, line, &mut out, lead, switches, &mut early);
+                        info.uploaded += out.sent;
+                        info.asked += out.sent;
                         let count = info.uploaded - before;
-                        if whole {
-                            trace::info(&format!("upload completely sent off: {count} bytes"));
-                        } else {
-                            self.stopped = true;
-                            info.stopped = Some(count);
+                        match sent? {
+                            Sent::Whole => out.tell(),
+                            Sent::Replied => self.rest = Some(out),
+                            Sent::Stopped => {
+                                self.stopped = true;
+                                info.stopped = Some(count);
+                            }
                         }
                     }
                     _ if agreed => trace::info("Request completely sent off"),
@@ -2113,6 +2287,14 @@ impl Line {
                 let stream = input.get_mut();
                 stream.flush().map_err(sent)?;
                 info.sent += info.hop.elapsed();
+                let input = Both {
+                    input,
+                    connection: &self.connection,
+                    rest: &mut self.rest,
+                    news: &mut self.news,
+                    stopped: &mut self.stopped,
+                    fault: &mut self.fault,
+                };
                 let input = &mut (&early[..]).chain(input);
                 let begun = input.fill_buf().map_err(|e| silent(failure(e)))?;
                 if begun.is_empty() {
@@ -2121,6 +2303,9 @@ impl Line {
                 info.first += info.hop.elapsed();
                 let start = begun.len().min(5);
                 if begun[..start] != b"HTTP/"[..start] {
+                    if headers.len() > first {
+                        return Err((Again::No, STATUS));
+                    }
                     if !ancient {
                         return Err((Again::No, (1, "Received HTTP/0.9 when not allowed")));
                     }
@@ -2133,7 +2318,17 @@ impl Line {
                     return reply.map_err(no);
                 }
                 let reply = Response::read_switch(input, head, headers);
-                let reply = reply.map_err(no)?;
+                let reply = reply.map_err(|e| {
+                    let interim = headers[first..].ends_with(b"\r\n\r\n");
+                    (
+                        Again::No,
+                        match interim && e.kind() == io::ErrorKind::InvalidData {
+                            true if bu_http::Cut::is(&e) => (52, "Empty reply from server"),
+                            true => STATUS,
+                            false => failure(e),
+                        },
+                    )
+                })?;
                 if reply.status != 101 || self.switches {
                     if !agreed && !(200..300).contains(&reply.status) {
                         let status = reply.status;
@@ -2215,11 +2410,16 @@ impl Line {
             _ => None,
         }
     }
-    /// How many bytes of a body went out while the reply was read.
-    pub(crate) fn fed(&mut self) -> u64 {
+    /// Count the bytes of a body that went out while the reply was read. Over
+    /// HTTP/1.1, they belong to the request, as in the reference.
+    pub(crate) fn tally(&mut self, info: &mut Report) {
         match &mut self.talk {
-            Talk::One(_) => 0,
-            Talk::Many(streams) => streams.fed(),
+            Talk::One(_) => {
+                let news = std::mem::take(&mut self.news);
+                info.uploaded += news;
+                info.asked += news;
+            }
+            Talk::Many(streams) => info.uploaded += streams.fed(),
         }
     }
     /// The bytes from here on are those of a body, which the trace shows.
@@ -2248,7 +2448,23 @@ impl Line {
     /// after its end belong to no request.
     pub(crate) fn finish(&mut self, lasts: bool) -> Result<bool> {
         match &mut self.talk {
-            Talk::One(input) => Ok(lasts && input.buffer().is_empty()),
+            Talk::One(input) => {
+                // What is left of the body goes out. Only a server that said that
+                // it leaves can do so before that.
+                let mut both = Both {
+                    input,
+                    connection: &self.connection,
+                    rest: &mut self.rest,
+                    news: &mut self.news,
+                    stopped: &mut self.stopped,
+                    fault: &mut self.fault,
+                };
+                let clean = both.end(lasts).map_err(sending)?;
+                if let Some(fault) = self.fault.take().filter(|_| lasts) {
+                    return Err(sending(fault));
+                }
+                Ok(lasts && clean && !self.stopped)
+            }
             // The end of a stream can come after the last of its bytes. Until
             // then, the server can still say that the reply failed.
             Talk::Many(streams) => {
@@ -2271,106 +2487,347 @@ fn show(stream: &mut Wire, lead: &mut Option<(Option<&Ahead>, &[u8])>) -> io::Re
     trace::asked(request);
     Ok(())
 }
-/// Send a body over HTTP/1.1, and tell whether all of it went out. As in the
-/// reference, a reply that is no success ends it. `lead` has the request, if it
-/// goes with the start of the body.
+/// A body on its way over HTTP/1.1.
+struct Outgo {
+    body: Body,
+    chunked: bool,
+    pace: Pace,
+    /// Where the next part begins.
+    at: u64,
+    room: Vec<u8>,
+    /// The bytes that go out now, with the lines around a chunk, and how many of
+    /// them did.
+    wire: Vec<u8>,
+    gone: usize,
+    /// They are the last ones.
+    last: bool,
+    /// How many bytes went out in all. As in the reference, the lines around a
+    /// chunk count.
+    sent: u64,
+}
+impl Outgo {
+    fn new(load: Load, pace: Pace) -> Self {
+        Self {
+            body: load.bytes.clone(),
+            chunked: load.chunked,
+            pace,
+            at: 0,
+            room: Vec::new(),
+            wire: Vec::new(),
+            gone: 0,
+            last: false,
+            sent: 0,
+        }
+    }
+    fn empty(&self) -> bool {
+        self.gone == self.wire.len()
+    }
+    fn over(&self) -> bool {
+        self.last && self.empty()
+    }
+    /// The source that has nothing yet for the next part.
+    fn awaits(&self) -> Option<&Flow> {
+        let flow = self.body.flow().filter(|_| self.empty() && !self.last);
+        flow.filter(|flow| !flow.ready())
+    }
+    /// Take the next part of the body, for which a flow can have to wait.
+    fn fill(&mut self) -> io::Result<()> {
+        // The size of a chunk has its place in the buffer too.
+        let most = if self.chunked { PIECE - 12 } else { PIECE };
+        let piece = self.body.piece(self.at, most, &mut self.room)?;
+        self.at += piece.len() as u64;
+        // Chunks have an empty one at their end.
+        self.last = piece.is_empty();
+        self.gone = 0;
+        if self.body.lies() && !self.chunked {
+            std::mem::swap(&mut self.room, &mut self.wire);
+            return Ok(());
+        }
+        self.wire.clear();
+        if self.chunked {
+            write!(self.wire, "{:x}\r\n", piece.len())?;
+        }
+        self.wire.extend(piece);
+        if self.chunked {
+            self.wire.extend(b"\r\n");
+        }
+        Ok(())
+    }
+    /// Send up to this many bytes, as far as the network takes them.
+    fn write(&mut self, stream: &mut Wire, most: usize) -> io::Result<()> {
+        let next = &self.wire[self.gone..(self.gone + most).min(self.wire.len())];
+        match self.pace.write(next, |data| stream.write(data)) {
+            Ok(0) if !next.is_empty() => Err(io::ErrorKind::WriteZero.into()),
+            Ok(count) => {
+                meter::sent(count);
+                self.sent += count as u64;
+                self.gone += count;
+                Ok(())
+            }
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => Ok(()),
+            Err(error) => Err(error),
+        }
+    }
+    /// Show what went out of a part that is over.
+    fn show(&self) {
+        if self.gone > 0 {
+            trace::sent(&self.wire[..self.gone]);
+        }
+    }
+    fn tell(&self) {
+        let count = self.sent;
+        trace::info(&format!("upload completely sent off: {count} bytes"));
+    }
+}
+/// The size of a record of TLS. With room for some, there is room for one.
+const STEP: usize = 1 << 14;
+/// What became of a body.
+enum Sent {
+    Whole,
+    /// The server replies, and takes the rest meanwhile.
+    Replied,
+    /// The server refuses it, or left.
+    Stopped,
+}
+/// Send a body over HTTP/1.1 until the reply begins. As in the reference, one
+/// that is no success ends it. `lead` has the request, if it goes with the start
+/// of the body. With `switches`, a reply can change the protocol, so all of the
+/// body goes out first.
 fn upload(
     input: &mut BufReader<Wire>,
     connection: &Connection,
-    load: Load,
+    out: &mut Outgo,
     mut lead: Option<(Option<&Ahead>, &[u8])>,
-    pace: &mut Pace,
+    switches: bool,
     early: &mut Vec<u8>,
-    info: &mut Report,
-) -> std::result::Result<bool, (Again, Error)> {
+) -> std::result::Result<Sent, (Again, Error)> {
     let mut look = |input: &mut BufReader<Wire>| {
         connection.glance(true);
         let found = verdict(input, early);
         connection.glance(false);
         found
     };
-    // The size of a record of TLS. With room for some, there is room for one.
-    const STEP: usize = 1 << 14;
+    let silent = |error| (Again::Silent, sending(error));
     // Whether the reply is still to come, and whether some of it can be here.
     let mut open = true;
     let mut said = true;
     let mut first = true;
-    // The size of a chunk has its place in the buffer too.
-    let most = if load.chunked { PIECE - 12 } else { PIECE };
-    let mut room = Vec::new();
-    let mut at = 0;
     loop {
-        let piece = load.bytes.piece(at, most, &mut room);
-        let piece = piece.map_err(|error| (Again::No, sending(error)))?;
-        // Chunks have an empty one at their end.
-        let last = piece.is_empty();
-        if last && !load.chunked {
-            return Ok(true);
-        }
-        at += piece.len() as u64;
-        let wire = match load.chunked {
-            true => {
-                let size = format!("{:x}\r\n", piece.len());
-                Cow::Owned([size.as_bytes(), piece, b"\r\n"].concat())
+        if out.empty() {
+            if out.last {
+                show(input.get_mut(), &mut lead).map_err(silent)?;
+                return Ok(Sent::Whole);
             }
-            false => Cow::Borrowed(piece),
+            let waits = out.awaits().is_some() && open;
+            if waits {
+                // The request does not wait for the first byte.
+                show(input.get_mut(), &mut lead).map_err(silent)?;
+                input.get_mut().flush().map_err(silent)?;
+                first = false;
+            } else {
+                let filled = out.fill();
+                filled.map_err(|error| (Again::No, sending(error)))?;
+                if out.empty() {
+                    continue;
+                }
+            }
+        }
+        if open && !std::mem::take(&mut first) {
+            if std::mem::take(&mut said) {
+                match look(input) {
+                    Ok(Some(true)) => {
+                        out.show();
+                        return Ok(Sent::Stopped);
+                    }
+                    Ok(Some(false)) if switches => open = false,
+                    Ok(Some(false)) => return Ok(Sent::Replied),
+                    Ok(None) => {}
+                    Err(error) => return Err((Again::Silent, failure(error))),
+                }
+            }
+            // A server that has its reply can read nothing more.
+            if open {
+                if let Some(flow) = out.awaits() {
+                    let stood = connection.stand(false, Some(flow.fd()));
+                    stood.map_err(silent)?;
+                    said = true;
+                    continue;
+                }
+                let ready = connection.room();
+                let (room, more) = ready.map_err(silent)?;
+                said = more;
+                if said || !room {
+                    continue;
+                }
+            }
+        }
+        if out.empty() {
+            continue;
+        }
+        let most = if open { STEP } else { PIECE };
+        if let Err(error) = out.write(input.get_mut(), most) {
+            // A server can reply and go away.
+            let late = transport_late(&error);
+            if open && !late && matches!(look(input), Ok(Some(true))) {
+                out.show();
+                return Ok(Sent::Stopped);
+            }
+            return Err(silent(error));
+        }
+        if out.empty() {
+            show(input.get_mut(), &mut lead).map_err(silent)?;
+            out.show();
+        }
+    }
+}
+/// Both directions of a connection of HTTP/1.1, whose reply can begin before all
+/// of the body is out. A server can wait for one while it sends the other, so the
+/// body goes on whenever the reply does not.
+struct Both<'a> {
+    input: &'a mut BufReader<Wire>,
+    connection: &'a Connection,
+    rest: &'a mut Option<Outgo>,
+    news: &'a mut u64,
+    stopped: &'a mut bool,
+    fault: &'a mut Option<io::Error>,
+}
+impl<'a> Both<'a> {
+    /// Send what is left of the body until something arrives, or the end does.
+    fn feed(&mut self) -> io::Result<()> {
+        while let Some(out) = self
+            .rest
+            .as_mut()
+            .filter(|_| self.input.buffer().is_empty())
+        {
+            if out.over() {
+                out.tell();
+                *self.rest = None;
+                return self.input.get_mut().flush();
+            }
+            let waits = out.awaits().map(Flow::fd);
+            let writes = waits.is_none();
+            let (room, _) = self.connection.look(Some(Duration::ZERO), writes, None)?;
+            let sent = out.sent;
+            let done = if room {
+                let filled = if out.empty() { out.fill() } else { Ok(()) };
+                filled.and_then(|()| out.write(self.input.get_mut(), STEP))
+            } else {
+                Ok(())
+            };
+            *self.news += out.sent - sent;
+            if room && out.empty() {
+                out.show();
+                self.input.get_mut().flush()?;
+            }
+            if let Err(error) = done {
+                // The source broke, or the time is up.
+                if body::short(&error).is_some() || transport_late(&error) {
+                    return Err(error);
+                }
+                // The server takes no more. What it sent before is still good.
+                self.fail(error);
+                return Ok(());
+            }
+            self.connection.glance(true);
+            let found = self.input.fill_buf().map(drop);
+            self.connection.glance(false);
+            match found {
+                Err(error) if error.kind() == WouldBlock => {}
+                // At the end, the buffer is still empty.
+                found => return found,
+            }
+            if !room {
+                let waits = out.awaits().map(Flow::fd);
+                self.connection.stand(waits.is_none(), waits)?;
+            }
+        }
+        Ok(())
+    }
+    /// Send no more of the body.
+    fn fail(&mut self, error: io::Error) {
+        (*self.rest, *self.stopped, *self.fault) = (None, true, Some(error));
+    }
+    /// The next bytes of the reply.
+    fn waiting(mut self) -> io::Result<&'a [u8]> {
+        self.feed()?;
+        let waiting = self.input.fill_buf()?;
+        let reset = |error: &mut io::Error| error.kind() == io::ErrorKind::ConnectionReset;
+        // The system tells of it only once, and the body heard it.
+        match waiting.is_empty().then(|| self.fault.take_if(reset)) {
+            Some(Some(error)) => Err(error),
+            _ => Ok(waiting),
+        }
+    }
+    /// Send what is left of the body after the reply, and tell whether nothing
+    /// else came. `lasts` tells that the server did not say that it leaves. As in
+    /// the reference, the body goes out then even if the server sends no more.
+    fn end(&mut self, lasts: bool) -> io::Result<bool> {
+        let mut clean = self.input.buffer().is_empty();
+        while self.rest.is_some() {
+            // What comes now belongs to no request.
+            self.input.consume(self.input.buffer().len());
+            let fed = self.feed();
+            let ends = self.input.buffer().is_empty();
+            clean &= ends;
+            let sent = match fed {
+                Ok(()) if self.rest.is_none() || !ends => continue,
+                Ok(()) if lasts => self.push(),
+                Ok(()) => Err(io::ErrorKind::BrokenPipe.into()),
+                Err(error) => Err(error),
+            };
+            match sent {
+                Err(error) if body::short(&error).is_some() || transport_late(&error) => {
+                    return Err(error);
+                }
+                Err(error) => self.fail(error),
+                Ok(()) => *self.stopped = true,
+            }
+        }
+        Ok(clean)
+    }
+    /// Send all that is left without a look at the reply, which is over.
+    fn push(&mut self) -> io::Result<()> {
+        while let Some(out) = self.rest {
+            if out.over() {
+                out.tell();
+                *self.rest = None;
+                break;
+            }
+            if out.empty() {
+                out.fill()?;
+            }
+            let sent = out.sent;
+            let done = out.write(self.input.get_mut(), PIECE);
+            *self.news += out.sent - sent;
+            done?;
+            if out.empty() {
+                out.show();
+            }
+        }
+        self.input.get_mut().flush()
+    }
+}
+impl Read for Both<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let count = self.fill_buf()?.read(buf)?;
+        self.consume(count);
+        Ok(count)
+    }
+}
+impl BufRead for Both<'_> {
+    fn fill_buf(&mut self) -> io::Result<&[u8]> {
+        let own = Both {
+            input: self.input,
+            connection: self.connection,
+            rest: self.rest,
+            news: self.news,
+            stopped: self.stopped,
+            fault: self.fault,
         };
-        let mut gone = 0;
-        let mut stops = false;
-        while gone < wire.len() && !stops {
-            if open && !std::mem::take(&mut first) {
-                if std::mem::take(&mut said) {
-                    match look(input) {
-                        Ok(Some(refuses)) => (open, stops) = (false, refuses),
-                        Ok(None) => {}
-                        Err(error) => return Err((Again::Silent, failure(error))),
-                    }
-                }
-                if stops {
-                    break;
-                }
-                // A server that has its reply can read nothing more.
-                if open {
-                    let ready = connection.room();
-                    let (room, more) = ready.map_err(|e| (Again::Silent, sending(e)))?;
-                    said = more;
-                    if said || !room {
-                        continue;
-                    }
-                }
-            }
-            let most = if open { STEP } else { PIECE };
-            let next = &wire[gone..(gone + most).min(wire.len())];
-            match pace.write(next, |data| input.get_mut().write(data)) {
-                Ok(0) => return Err((Again::Silent, sending(io::ErrorKind::WriteZero.into()))),
-                Ok(n) => {
-                    // As in the reference, the lines around a chunk count.
-                    meter::sent(n);
-                    info.uploaded += n as u64;
-                    info.asked += n as u64;
-                    gone += n;
-                }
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-                Err(error) => {
-                    // A server can reply and go away.
-                    let late = transport_late(&error);
-                    stops = open && !late && matches!(look(input), Ok(Some(true)));
-                    if !stops {
-                        return Err((Again::Silent, sending(error)));
-                    }
-                }
-            }
-        }
-        show(input.get_mut(), &mut lead).map_err(|e| (Again::Silent, sending(e)))?;
-        if gone > 0 {
-            trace::sent(&wire[..gone]);
-        }
-        if stops {
-            return Ok(false);
-        }
-        if last {
-            return Ok(true);
-        }
+        own.waiting()
+    }
+    fn consume(&mut self, n: usize) {
+        self.input.consume(n);
     }
 }
 /// Whether the final reply ends an upload, or None before its status is there.
@@ -2491,7 +2948,17 @@ impl Read for Line {
 impl BufRead for Line {
     fn fill_buf(&mut self) -> io::Result<&[u8]> {
         let waiting = match &mut self.talk {
-            Talk::One(input) => input.fill_buf(),
+            Talk::One(input) => {
+                let both = Both {
+                    input,
+                    connection: &self.connection,
+                    rest: &mut self.rest,
+                    news: &mut self.news,
+                    stopped: &mut self.stopped,
+                    fault: &mut self.fault,
+                };
+                both.waiting()
+            }
             Talk::Many(streams) => streams.fill_buf(),
         }?;
         if let Some(told) = self.told.filter(|told| *told < waiting.len()) {
@@ -2509,9 +2976,14 @@ impl BufRead for Line {
     }
 }
 
-/// Open connections of HTTP/1.1 that wait for another request, the newest last.
+/// Open connections that wait for another transfer, the newest last: those of
+/// HTTP/1.1, of the protocols that talk in lines, and of FTP.
 #[derive(Default)]
-pub(crate) struct Pool(pub(crate) Vec<Line>, pub(crate) Vec<crate::talk::Talk>);
+pub(crate) struct Pool(
+    pub(crate) Vec<Line>,
+    pub(crate) Vec<crate::talk::Talk>,
+    pub(crate) Vec<crate::ftp::Kept>,
+);
 impl Pool {
     /// A connection to this place that can take a request. One that knows a
     /// user is for the same user alone, and best for that one. One that knows

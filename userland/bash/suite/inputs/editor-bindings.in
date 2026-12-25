@@ -1,0 +1,28 @@
+pick() { local l; while IFS= read -r l; do [[ $l =~ $1 ]] && echo "$l"; done; }
+bind -l | { mapfile -t l; echo ${#l[@]}; }
+bind -P | { mapfile -t l; printf '%s\n' "${l[@]:0:3}"; }
+bind -p | pick '^"\\C-[a-e]"'
+bind '"\C-xq": "text \"quoted\" \M-a\e[A"' '"\C-x\C-q": abort' '"\ez": Upcase-Word' 'Control-t: kill-line' 'Meta-Rubout: undo'
+bind -s
+bind -q abort; bind -q upcase-word; bind -q undo
+bind -q self-insert | { mapfile -t l; printf '%s\n' "${l[@]:0:2}"; }
+bind -q nothing; echo $?
+bind -q vi-search | cat; echo $?
+bind -r '\C-xq'; bind -s; echo $?
+bind -u abort; bind -q abort; echo $?
+bind -x '"\C-xp": echo "$READLINE_LINE"'; bind -x '"\C-xo": "echo \"a\tb\""'; bind -X
+bind -m vi-insert '"jk": vi-movement-mode'; bind -m vi-insert -q vi-movement-mode
+bind -m vi -q vi-insertion-mode
+bind -m nowhere -p; echo $?
+bind '"\C-xz": nothing'; echo $?
+bind '"unclosed'; echo $?
+bind 'set completion-ignore-case on' 'set bell-style none' 'set comment-begin ;' 'set history-size 7' 'set keyseq-timeout x' 'set nothing on'; echo $?
+bind -v | pick 'completion-ignore-case|bell-style|comment-begin|history-size|keyseq|editing-mode|keymap'
+bind 'set editing-mode vi' 'set keymap emacs'; bind -v | pick 'editing-mode|keymap'; set -o | pick '^(vi|emacs)'
+bind -v | { mapfile -t l; echo ${#l[@]}; }; bind -V | { mapfile -t l; echo "${l[-1]}"; }
+printf '%s\n' '$include second' '# a remark' '$if Bash' '"\C-xa": "bash"' '$if mode=emacs' '"\C-xb": "emacs"' '$else' '"\C-xc": "vi"' '$endif' '$else' '"\C-xd": "other"' '$endif' '$if term=dumb' '"\C-xe": "dumb"' '$endif' '$if version >= 8.0' '"\C-xf": "new"' '$endif' '$if completion-ignore-case == on' '"\C-xg": "variable"' '$endif' 'set mark-directories Off' '$if' '$bogus' 'wrong' '"\C-xh": "\C-u\t\101\x42\d\\"' > rc
+echo '"\C-xi": "included"' > second
+bind -f rc; echo $?
+bind -s; bind -v | pick mark-dir
+bind -f missing; echo $?
+bind -z; echo $?

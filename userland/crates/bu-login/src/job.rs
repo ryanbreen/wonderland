@@ -14,7 +14,9 @@ use super::{
     input::{self, Held},
     launch::Start,
     session,
+    taps::{Taps, Theirs},
 };
+use bu_iolog::{Stream, Tape};
 use bu_sys::{
     accounts::session::{set_controlling_terminal, wait_ready, Ready},
     handlers::caught,
@@ -22,7 +24,7 @@ use bu_sys::{
     shell::{self, Fork},
     signal::{
         self, Sigaction, SIGALRM, SIGCHLD, SIGCONT, SIGHUP, SIGINT, SIGKILL, SIGQUIT, SIGSTOP,
-        SIGTERM, SIGTSTP, SIGTTIN, SIGTTOU, SIGUSR1, SIGUSR2, SIGWINCH,
+        SIGPIPE, SIGTERM, SIGTSTP, SIGTTIN, SIGTTOU, SIGUSR1, SIGUSR2, SIGWINCH,
     },
     terminal::{cfmakeraw, set_window_size, window_size, Termios, TCSANOW},
 };
@@ -34,13 +36,31 @@ use std::{
         unix::{net::UnixStream, process::ExitStatusExt},
     },
     process::{Command, Stdio},
+    sync::Arc,
     time::{Duration, Instant},
 };
+
+/// How a command ended.
+pub struct Outcome {
+    /// Its status, or the signal that killed it.
+    pub end: Result<u8, i32>,
+    /// The signal that told sudo itself to end meanwhile.
+    pub told: Option<i32>,
+    /// Whether it was told to end because its time was up, or because its log
+    /// could not be written. It may have caught that and ended as if nothing had
+    /// happened.
+    pub late: bool,
+    /// Why a stream of the caller did not get or give all that the command wrote
+    /// or read. The command itself had a pipe there and does not know.
+    pub lost: Option<String>,
+}
 
 /// The signals that go on to the command, unless the caller ignores them.
 const RELAYED: [i32; 8] = [
     SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGTSTP, SIGUSR1, SIGUSR2, SIGALRM,
 ];
+/// Those that end sudo itself.
+pub const ENDING: [i32; 4] = [SIGHUP, SIGINT, SIGQUIT, SIGTERM];
 /// How long a wait lasts, for a signal that comes just before it.
 const TICK: Duration = Duration::from_millis(500);
 /// Between the signals that end a command whose sudo is gone.
@@ -68,6 +88,16 @@ fn transient(e: &io::Error) -> bool {
     )
 }
 
+/// The lines and columns of a terminal, for a log. A terminal without a size
+/// has that of an old one there.
+pub fn size(tty: &File) -> (u16, u16) {
+    let size = window_size(tty.as_fd()).map_or((0, 0), |size| (size.ws_row, size.ws_col));
+    if size.0 == 0 || size.1 == 0 {
+        return (24, 80);
+    }
+    size
+}
+
 /// The caller's terminal, or nothing when the caller has none.
 pub fn terminal() -> Option<File> {
     let tty = File::options()
@@ -82,6 +112,21 @@ pub fn terminal() -> Option<File> {
 /// Run the command. `keyboard` is false for a command that starts in the
 /// background, which reads nothing from its standard input.
 pub(super) fn run(start: &Start, tty: File, keyboard: bool) -> io::Result<u8> {
+    let Outcome { end, lost, .. } = follow(start, tty, keyboard)?;
+    if let Some(tell) = start.ended {
+        tell(end);
+    }
+    match lost {
+        Some(why) => {
+            super::complain(start.name, &[why.as_bytes()]);
+            Ok(1)
+        }
+        None => end.or_else(|sig| input::die(sig)),
+    }
+}
+
+/// The same, where the caller of this says what comes after the end.
+pub fn follow(start: &Start, tty: File, keyboard: bool) -> io::Result<Outcome> {
     // The caller may signal a process with the caller's real user ID.
     process::setuid(0)?;
     let (master, slave) = process::terminal_pair()?;
@@ -95,6 +140,7 @@ pub(super) fn run(start: &Start, tty: File, keyboard: bool) -> io::Result<u8> {
     // This file description is not shared with the caller.
     bu_sys::nonblocking(tty.as_fd())?;
     let (ours, theirs) = UnixStream::pair()?;
+    let taps = Taps::new(start.tape)?;
 
     // In a pipeline the other programs may use the terminal. The command then
     // starts in the background of its own, and gets the keyboard on its first
@@ -105,13 +151,18 @@ pub(super) fn run(start: &Start, tty: File, keyboard: bool) -> io::Result<u8> {
     let mut held = Held::set(&[SIGTTIN, SIGTTOU], Sigaction::ignore())?;
     held.add(&[SIGCHLD, SIGCONT, SIGWINCH], Sigaction::counted())?;
     let relayed = held.add_unless_ignored(&RELAYED, Sigaction::counted())?;
+    if start.tape.is_some() {
+        // A pipeline whose next program has ended is the command's to notice.
+        held.add(&[SIGPIPE], Sigaction::ignore())?;
+    }
     // A signal for this group is not for the monitor, which leaves it first.
     let mask = input::all_signals().block()?;
     if let Fork::Child = shell::fork()? {
         // The ends that belong to the first process. An open master here would
         // hide its hangup.
         drop((master, tty, ours, held));
-        let status = match watch(start, slave, &theirs, (keyboard, wants), mask) {
+        let taps = taps.theirs();
+        let status = match watch(start, (slave, taps), &theirs, (keyboard, wants), mask) {
             Ok(()) => 0,
             Err(e) => {
                 super::complain(start.name, &[bu_diag::file_error(&e).as_bytes()]);
@@ -122,7 +173,11 @@ pub(super) fn run(start: &Start, tty: File, keyboard: bool) -> io::Result<u8> {
     }
     mask.restore()?;
     drop(theirs);
+    let taps = taps.start()?;
     let mut relay = Relay {
+        tape: start.tape.map(Arc::as_ref),
+        told: None,
+        over: false,
         tty,
         master,
         link: ours,
@@ -140,23 +195,26 @@ pub(super) fn run(start: &Start, tty: File, keyboard: bool) -> io::Result<u8> {
     };
     let ended = relay.work();
     relay.cook();
-    let ended = ended?;
-    if let Some(tell) = start.ended {
-        tell(match ended {
-            (EXITED, code) => Ok(code),
-            (_, sig) => Err(sig.into()),
-        });
-    }
-    match ended {
+    let lost = taps.finish();
+    let end = match ended? {
         (EXITED, code) => Ok(code),
-        (_, sig) => {
-            drop(held);
-            input::die(sig.into())
-        }
-    }
+        (_, sig) => Err(sig.into()),
+    };
+    Ok(Outcome {
+        end,
+        told: relay.told,
+        late: relay.over,
+        lost,
+    })
 }
 
-struct Relay {
+struct Relay<'a> {
+    /// The log of the session.
+    tape: Option<&'a Tape>,
+    /// The signal that told this process to end.
+    told: Option<i32>,
+    /// Whether the command was told to end for another reason.
+    over: bool,
     tty: File,
     master: File,
     link: UnixStream,
@@ -179,7 +237,7 @@ struct Relay {
     /// When the command has had its time, and the signals that it gets then.
     late: Option<(Instant, &'static [i32])>,
 }
-impl Relay {
+impl Relay<'_> {
     fn in_front(&self) -> bool {
         !self.hung_up && shell::foreground_group(self.tty.as_raw_fd()) == shell::own_group()
     }
@@ -224,14 +282,21 @@ impl Relay {
             for (sig, seen) in &mut self.signals {
                 let count = caught(*sig);
                 if std::mem::replace(seen, count) != count {
+                    if ENDING.contains(sig) {
+                        self.told = Some(*sig);
+                    }
                     send(&self.link, SIGNAL, *sig)?;
                 }
+            }
+            if !self.over && self.tape.is_some_and(|tape| !tape.good()) {
+                self.late = Some((Instant::now(), LATE));
             }
             let mut tick = TICK;
             if let Some((at, signals)) = self.late {
                 let left = at.saturating_duration_since(Instant::now());
                 tick = tick.min(left);
                 if left.is_zero() {
+                    self.over = true;
                     for &sig in signals {
                         send(&self.link, SIGNAL, sig)?;
                     }
@@ -300,13 +365,24 @@ impl Relay {
         if let Ok(size) = window_size(self.tty.as_fd()) {
             let _ = set_window_size(self.master.as_fd(), &size);
         }
+        if let Some(tape) = self.tape {
+            let (lines, columns) = size(&self.tty);
+            tape.size(lines, columns);
+        }
+    }
+    /// Keep a part of the output for the caller's terminal, and for the log.
+    fn hear(&mut self, bytes: &[u8]) {
+        self.output.extend(bytes);
+        if let Some(tape) = self.tape {
+            tape.data(Stream::TtyOut, bytes);
+        }
     }
     /// Read what the command wrote, and write what was typed.
     fn get(&mut self) -> io::Result<()> {
         if self.output.is_empty() {
             let mut buffer = [0; 8192];
             match self.master.read(&mut buffer) {
-                Ok(n) => self.output.extend(&buffer[..n]),
+                Ok(n) => self.hear(&buffer[..n]),
                 Err(e) if transient(&e) => {}
                 // Every program has closed the terminal: the news is next.
                 Err(_) => std::thread::sleep(Duration::from_millis(1)),
@@ -324,7 +400,12 @@ impl Relay {
     fn type_in(&mut self) -> io::Result<()> {
         let mut buffer = [0; 4096];
         match self.tty.read(&mut buffer) {
-            Ok(n @ 1..) => self.input.extend(&buffer[..n]),
+            Ok(n @ 1..) => {
+                self.input.extend(&buffer[..n]);
+                if let Some(tape) = self.tape {
+                    tape.data(Stream::TtyIn, &buffer[..n]);
+                }
+            }
             Err(e) if transient(&e) => {}
             // In the background this is not the end of the terminal.
             _ if self.in_front() => self.hang_up()?,
@@ -349,22 +430,27 @@ impl Relay {
     /// The last output, after the command has ended or stopped.
     fn finish(&mut self) {
         let mut copied = 0;
+        let mut blocked = false;
         while copied < REST {
-            self.put();
-            if !self.output.is_empty() {
-                // A terminal that takes nothing for a while loses the rest.
+            if !blocked {
+                self.put();
+            }
+            if !blocked && !self.output.is_empty() {
+                // A terminal that takes nothing for a while loses the rest, and
+                // the log still gets it.
                 let mut fds = [Ready::new(self.tty.as_fd(), false, true)];
                 match wait_ready(&mut fds, Some(GRACE)) {
-                    Ok(0) => return,
-                    Err(e) if !transient(&e) => return,
-                    _ => continue,
+                    Ok(0) => blocked = true,
+                    Err(e) if !transient(&e) => blocked = true,
+                    _ => {}
                 }
+                continue;
             }
             let mut buffer = [0; 8192];
             match self.master.read(&mut buffer) {
                 Ok(n @ 1..) => {
                     copied += n;
-                    self.output.extend(&buffer[..n]);
+                    self.hear(&buffer[..n]);
                 }
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
                 _ => return,
@@ -379,6 +465,12 @@ impl Relay {
             return Ok(());
         }
         self.cook();
+        let note = |sig| {
+            if let Some(tape) = self.tape {
+                tape.signal(sig);
+            }
+        };
+        note(sig);
         {
             let _default = if sig == SIGSTOP {
                 Held::set(&[], Sigaction::default_action())?
@@ -398,6 +490,7 @@ impl Relay {
         }
         // Here the job has been continued. A kernel that has nobody to continue
         // it does not stop it.
+        note(SIGCONT);
         self.resize();
         self.waiting = terminal;
         if !terminal {
@@ -410,7 +503,7 @@ impl Relay {
 /// The monitor: start the command on the new terminal and report its changes.
 fn watch(
     start: &Start,
-    slave: File,
+    (slave, taps): (File, Theirs),
     mut link: &UnixStream,
     (keyboard, front): (bool, bool),
     mask: bu_sys::SignalSet,
@@ -427,6 +520,9 @@ fn watch(
     mask.restore()?;
     let mut command = start.command();
     redirect(&mut command, &slave, keyboard)?;
+    if !taps.connect(&mut command) {
+        return Ok(());
+    }
     let terminal = slave.as_raw_fd();
     let child = match shell::fork()? {
         Fork::Child => {

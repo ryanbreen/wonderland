@@ -5,7 +5,8 @@ ar \- build, inspect, and extract static libraries
 .B ar [\-]OP[FLAGS] [OPTIONS] [POSITION] [COUNT] ARCHIVE [MEMBER ...]
 .SH DESCRIPTION
 Choose an operation letter and combine it with modifiers in either order.
-An initial dash is optional. Member names are byte strings.
+An initial dash is optional. Other options can stand anywhere before a double
+dash. Member names are byte strings.
 Updates follow archive symlinks and stage the result beside the target.
 The completed file replaces the target by rename unless it has multiple
 hard links. In that case ar copies the result into the original inode
@@ -55,7 +56,9 @@ D is the default. New members get mode 0644, owner and group IDs of
 zero, and the Unix epoch. U records file metadata instead.
 .TP
 .B u
-With rU, replace only if the file is newer than the stored member.
+With r, replace only if the file is newer than the stored member. The date of a
+member that D stored is the epoch, so any file is newer: without U, ar warns
+that u is of no use, and goes by the dates all the same.
 .TP
 .B f, P
 Use f to shorten names to 15 bytes. Use P to store and compare paths
@@ -85,7 +88,11 @@ one argument.
 .B \-\-output DIR
 Extract under DIR with x.
 .TP
-.B V, \-\-version, \-\-help
+.B @FILE
+Take more arguments from FILE. White space divides them, except in quotes and
+after a backslash. If FILE does not open, the word stands for itself.
+.TP
+.B V, \-\-version, h, \-\-help
 Print the version or a usage summary.
 .SH LIMITS
 The reader accepts BSD extended names and GNU long names.
@@ -93,7 +100,7 @@ Member data streams through the command. The member directory, name
 tables, symbol index, and current object's ELF tables must fit in memory.
 Indexed member offsets must fit in 32 bits.
 The command rejects \-\-plugin and \-\-target because it has no plugin
-loader or BFD target selector.
+loader or BFD target selector, and M, because it does not read scripts.
 .SH EXAMPLES
 .EX
 ar rcs libmath.a sum.o mean.o

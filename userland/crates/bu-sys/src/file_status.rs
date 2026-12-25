@@ -96,6 +96,11 @@ impl Mount {
     }
 }
 
+#[cfg(target_os = "breenix")]
+const USERS: &str = "/etc/passwd";
+#[cfg(target_os = "breenix")]
+const GROUPS: &str = "/etc/group";
+
 // Display lookup is not login validation. Keep names as bytes while
 // requiring a complete record and a numeric ID in the expected field.
 #[cfg(any(test, target_os = "breenix"))]
@@ -133,38 +138,61 @@ impl Table {
     }
 }
 
-// Read each account table once per command even for a long directory listing.
 #[cfg(any(test, target_os = "breenix"))]
-fn account_names(path: impl AsRef<Path>, table: Table) -> HashMap<u32, OsString> {
+fn account_names(path: impl AsRef<Path>, table: Table) -> io::Result<HashMap<u32, OsString>> {
     let mut names = HashMap::new();
-    if let Ok(data) = fs::read(path) {
-        for line in data.split(|&b| b == b'\n') {
-            if let Some((id, name)) = table.entry(line.strip_suffix(b"\r").unwrap_or(line)) {
-                names
-                    .entry(id)
-                    .or_insert_with(|| OsString::from_vec(name.to_vec()));
-            }
+    for line in fs::read(path)?.split(|&b| b == b'\n') {
+        if let Some((id, name)) = table.entry(line.strip_suffix(b"\r").unwrap_or(line)) {
+            names
+                .entry(id)
+                .or_insert_with(|| OsString::from_vec(name.to_vec()));
         }
     }
-    names
+    Ok(names)
+}
+
+// Read each table once per command, even for a long list. One that could not be
+// read is read again for the next question.
+#[cfg(target_os = "breenix")]
+fn known_name(
+    id: u32,
+    known: &OnceLock<HashMap<u32, OsString>>,
+    path: &str,
+    table: Table,
+) -> Option<OsString> {
+    let names = match known.get() {
+        Some(names) => names,
+        None => {
+            let names = account_names(path, table).ok()?;
+            known.get_or_init(|| names)
+        }
+    };
+    names.get(&id).cloned()
+}
+
+/// The name of a user as the accounts are now, or None if no account has the
+/// number. A table that is missing or cannot be read is an error.
+#[cfg(target_os = "breenix")]
+pub fn find_owner(uid: u32) -> io::Result<Option<OsString>> {
+    Ok(account_names(USERS, Table::Users)?.remove(&uid))
 }
 
 #[cfg(target_os = "breenix")]
 pub fn owner_name(uid: u32) -> Option<OsString> {
-    static USERS: OnceLock<HashMap<u32, OsString>> = OnceLock::new();
-    USERS
-        .get_or_init(|| account_names("/etc/passwd", Table::Users))
-        .get(&uid)
-        .cloned()
+    static KNOWN: OnceLock<HashMap<u32, OsString>> = OnceLock::new();
+    known_name(uid, &KNOWN, USERS, Table::Users)
+}
+
+/// `find_owner` for a group.
+#[cfg(target_os = "breenix")]
+pub fn find_group(gid: u32) -> io::Result<Option<OsString>> {
+    Ok(account_names(GROUPS, Table::Groups)?.remove(&gid))
 }
 
 #[cfg(target_os = "breenix")]
 pub fn group_name(gid: u32) -> Option<OsString> {
-    static GROUPS: OnceLock<HashMap<u32, OsString>> = OnceLock::new();
-    GROUPS
-        .get_or_init(|| account_names("/etc/group", Table::Groups))
-        .get(&gid)
-        .cloned()
+    static KNOWN: OnceLock<HashMap<u32, OsString>> = OnceLock::new();
+    known_name(gid, &KNOWN, GROUPS, Table::Groups)
 }
 
 #[test]
@@ -173,7 +201,7 @@ fn account_bytes_do_not_discard_the_table() {
     let path = std::env::temp_dir().join(format!("bu-accounts-{}", std::process::id()));
     let mut file = fs::File::create_new(&path).unwrap();
     std::io::Write::write_all(&mut file, b"a\xff:x:42:1::/:/\nb:x:43:1::/:/\n").unwrap();
-    let names = account_names(&path, Table::Users);
+    let names = account_names(&path, Table::Users).unwrap();
     fs::remove_file(path).unwrap();
     assert_eq!(names[&42].as_bytes(), b"a\xff");
     assert_eq!(names[&43].as_bytes(), b"b");

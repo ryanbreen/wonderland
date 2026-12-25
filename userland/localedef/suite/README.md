@@ -31,6 +31,14 @@ the same, byte for byte, with two exceptions:
 Debian's C library uses an archive that ours wrote, and Debian's `localedef` lists and
 changes it.
 
+The locales of Japan, Korea, China, Taiwan, Hong Kong, and Singapore were also compiled
+for 13 East Asian character maps. Debian's C library read the same width, classes, cases,
+and bytes for each of the first 196,608 characters from both. With the character sets that
+are built in, in place of the maps, only what a map lacks and `iconv` has is different.
+
+The word of LC_CTYPE that says whether a byte of ASCII can become another one was the same
+for `en_US` in all 233 character maps of Debian.
+
 ## Diagnostics
 
 Messages about a line of a source start with the file and line, and those about a whole

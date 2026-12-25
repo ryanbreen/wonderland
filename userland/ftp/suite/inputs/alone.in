@@ -1,0 +1,53 @@
+! echo $((1 + 2))
+!exit 3
+status
+bell
+case
+cr
+debug
+debug 3
+debug -1
+debug
+epsv4
+glob
+hash
+hash 512
+ipv4
+ipv6
+ipany
+nmap $1 $2
+ntrans a b
+passive
+prompt
+runique
+sendport
+sunique
+trace
+trace
+verbose
+status
+help
+help get open ge x cl
+? proxy
+get
+bogus
+pwd
+macdef one
+bogus
+echo
+
+macdef two
+verbose
+$ one
+$ three
+pwd
+bell
+
+$ two
+status
+lcd none
+proxy bell
+proxy get
+restart 5
+type binary
+echo

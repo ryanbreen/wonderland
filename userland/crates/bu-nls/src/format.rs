@@ -1,6 +1,7 @@
 //! The compiled files of a locale, one for each category: a magic number, a
 //! count, the offset of each element, and the elements.
 use std::fmt;
+use std::ops::Range;
 
 /// The categories, in the order that locale(1) names them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -96,7 +97,46 @@ impl File {
         Ok(Self { data, offsets, big })
     }
 
+    /// Read of LC_COLLATE, which has two megabytes, only some elements and the name
+    /// of the character set. `read` gives so many bytes from a place.
+    pub(crate) fn part(
+        category: Category,
+        size: u32,
+        used: Range<usize>,
+        read: impl Fn(u32, u32) -> Option<Vec<u8>>,
+    ) -> Option<Self> {
+        const COUNT: usize = 19;
+        const NAME: u32 = 64;
+        let head = read(0, 8 + 4 * COUNT as u32)?;
+        let big = magic(&head)
+            .filter(|&(found, _)| found == category.magic)?
+            .1;
+        let words = head.as_chunks::<4>().0.iter().map(|&b| order(b, big));
+        let offsets: Vec<u32> = words.skip(2).collect();
+        let is_rising = offsets.is_sorted() && offsets.last().is_some_and(|&last| last <= size);
+        if order(*head[4..].first_chunk()?, big) as usize != COUNT || !is_rising {
+            return None;
+        }
+        let (start, end) = (offsets[used.start], offsets[used.end]);
+        let mut data = read(start, end - start)?;
+        let name = data.len();
+        let codeset = offsets[COUNT - 1];
+        data.extend(read(codeset, NAME.min(size - codeset))?);
+        // The other elements are empty here.
+        let mut places = vec![data.len(); COUNT];
+        for (place, &at) in places[used.clone()].iter_mut().zip(&offsets[used]) {
+            *place = (at - start) as usize;
+        }
+        places[COUNT - 1] = name;
+        Some(Self {
+            data,
+            offsets: places,
+            big,
+        })
+    }
+
     /// An element and all that follows it, or nothing in a file without it.
+    #[inline]
     pub fn from(&self, element: usize) -> &[u8] {
         self.offsets
             .get(element)
@@ -123,6 +163,12 @@ impl File {
     pub fn word(&self, element: usize) -> u32 {
         self.words(element).next().unwrap_or(0)
     }
+    /// The number that four bytes of the file are.
+    #[inline]
+    pub fn order(&self, bytes: [u8; 4]) -> u32 {
+        order(bytes, self.big)
+    }
+    #[inline]
     pub fn word_at(&self, element: usize, index: usize) -> Option<u32> {
         let words = self.from(element).as_chunks::<4>().0;
         words.get(index).map(|&b| order(b, self.big))
@@ -137,6 +183,7 @@ impl File {
     }
 }
 
+/// A number in this order of its bytes.
 pub(crate) fn order(bytes: [u8; 4], big: bool) -> u32 {
     if big {
         u32::from_be_bytes(bytes)

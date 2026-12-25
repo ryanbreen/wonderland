@@ -237,6 +237,28 @@
     {"id": "locale-general", "argv": ["-g", "-s"], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_NUMERIC": "xx_YY"}},
     {"id": "locale-human", "argv": ["-h", "-s"], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_NUMERIC": "xx_YY"}},
     {"id": "locale-month", "argv": ["-M", "-s"], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_TIME": "xx_YY"}},
-    {"id": "locale-debug", "argv": ["-t.", "-n", "-k1", "--debug"], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_NUMERIC": "xx_YY"}}
-  ]
+    {"id": "locale-debug", "argv": ["-t.", "-n", "-k1", "--debug"], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_NUMERIC": "xx_YY"}},
+    {"id": "order-text", "argv": [], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY"}},
+    {"id": "order-stable", "argv": ["-s"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY"}},
+    {"id": "order-reverse", "argv": ["-r"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY"}},
+    {"id": "order-unique", "argv": ["-u"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY"}},
+    {"id": "order-fold", "argv": ["-f"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY"}},
+    {"id": "order-random", "argv": ["-Rfd"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY"}},
+    {"id": "order-dictionary", "argv": ["-d"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY"}},
+    {"id": "order-printable", "argv": ["-i"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY"}},
+    {"id": "order-keys", "argv": ["-k2,2", "-k1,1r"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY"}},
+    {"id": "order-blanks", "argv": ["-b", "-k2"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY"}},
+    {"id": "order-debug", "argv": ["--debug", "-k2b,2"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY"}},
+    {"id": "order-check", "argv": ["-c"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY"}},
+    {"id": "order-check-unique", "argv": ["-cu"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY"}},
+    {"id": "order-check-disorder", "argv": ["-c"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY"}},
+    {"id": "order-merge", "argv": ["-m", "-"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY"}},
+    {"id": "debug-columns", "argv": ["--debug", "-k2"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
+    {"id": "debug-bytes", "argv": ["--debug", "-k1,1"], "source": "gnu"},
+    {"id": "debug-nul", "argv": ["--debug", "-z", "-u"], "source": "gnu"},
+    {"id": "debug-ignored", "argv": ["--debug", "-b", "-d", "-i", "-r", "-V", "-k1n,1", "-k2f"], "source": "gnu"},
+    {"id": "debug-ignored-reverse", "argv": ["--debug", "-s", "-r", "-k1b,1"], "source": "gnu"},
+    {"id": "debug-significant-blanks", "argv": ["--debug", "-k1.2,1.3", "-k2,2.3", "-k2n,2.2", "-k1M", "-k1n,2.1b", "-k1b,2.1"], "source": "gnu"},
+    {"id": "debug-no-width", "argv": ["--debug", "-k2,1", "-k1.3,1.2"], "source": "gnu"}
+]
 }

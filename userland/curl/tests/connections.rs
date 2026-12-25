@@ -1,16 +1,19 @@
 //! Connections the suite's sandbox has no peer for: IPv6 loopback, Unix
 //! sockets, and uploads that fill every buffer on the way.
 use bu_http::h2::{self, hpack, Frame};
+use bu_http3::server::Server;
 use std::{
-    io::{BufRead, BufReader, Read, Write},
+    io::{self, BufRead, BufReader, Read, Write},
     net::{Ipv4Addr, Ipv6Addr, TcpListener, TcpStream},
     os::unix::net::UnixListener,
     process::{Command, Output, Stdio},
     sync::{
         atomic::{AtomicUsize, Ordering::Relaxed},
+        mpsc::Receiver,
         Arc, Barrier,
     },
     thread::{self, JoinHandle},
+    time::Duration,
 };
 
 fn curl(args: &[&str]) -> Output {
@@ -116,10 +119,9 @@ fn upload(name: &str, body: &[u8], url: &str) -> Output {
     done
 }
 
-/// The server sends each part back before it reads the next one.
-#[test]
-fn an_upload_does_not_wait_for_a_server_that_waits() {
-    let (url, peer) = serve(|mut stream| {
+/// A server that sends each part back before it reads the next one.
+fn echo() -> (String, JoinHandle<()>) {
+    serve(|mut stream| {
         header(&mut stream);
         let (mut held, mut ended) = (Vec::new(), false);
         // The windows that the client opened before its request.
@@ -150,7 +152,67 @@ fn an_upload_does_not_wait_for_a_server_that_waits() {
         stream.write_all(&out).unwrap();
         // Linux resets a connection that closes with something left to read.
         let _ = stream.read_to_end(&mut Vec::new());
+    })
+}
+/// The reply takes the place of the file while the file is still on its way.
+#[test]
+fn a_file_goes_out_whole_when_the_reply_replaces_it() {
+    let body: Vec<u8> = (0..4 << 20).map(|n| (n / 999) as u8).collect();
+    let path = std::env::temp_dir().join(format!("curl-photo-{}", std::process::id()));
+    let name = path.to_str().unwrap();
+    let form = format!("file=@{name}");
+    for args in [["-T", name], ["-F", &form]] {
+        let (url, peer) = echo();
+        std::fs::write(&path, &body).unwrap();
+        let own = ["--http2-prior-knowledge", "-o", name, &url];
+        let done = curl(&[&args[..], &own].concat());
+        assert_eq!(done.status.code(), Some(0), "{done:?}");
+        let back = std::fs::read(&path).unwrap();
+        let head = back.windows(4).position(|w| w == b"\r\n\r\n");
+        let start = head.filter(|_| args[0] == "-F").map_or(0, |at| at + 4);
+        assert!(back[start..].starts_with(&body), "{args:?}");
+        peer.join().unwrap();
+    }
+    std::fs::remove_file(&path).unwrap();
+}
+
+/// A server can end a connection between two transfers, also after a last word.
+#[test]
+fn a_connection_that_ended_takes_no_transfer() {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let url = format!("http://{}/", listener.local_addr().unwrap());
+    let peer = thread::spawn(move || {
+        for pings in [false, true, false] {
+            let mut stream = listener.accept().unwrap().0;
+            stream.read_exact(&mut [0; h2::PREFACE.len()]).unwrap();
+            let mut out = Vec::new();
+            h2::frame(&mut out, h2::SETTINGS, 0, 0, &[]);
+            stream.write_all(&out).unwrap();
+            while Frame::read(&mut stream).unwrap().kind != h2::HEADERS {}
+            let (mut block, mut out) = (Vec::new(), Vec::new());
+            hpack::encode(&mut block, b":status", b"200");
+            h2::headers(&mut out, 1, &block, false);
+            h2::frame(&mut out, h2::DATA, h2::END, 1, b"ok\n");
+            stream.write_all(&out).unwrap();
+            thread::sleep(std::time::Duration::from_millis(100));
+            if pings {
+                const PING: u8 = 6;
+                let mut out = Vec::new();
+                h2::frame(&mut out, PING, 0, 0, &[0; 8]);
+                stream.write_all(&out).unwrap();
+            }
+        }
     });
+    let own = ["--http2-prior-knowledge", "--rate", "2/s"];
+    let done = curl(&[&own[..], &[&url, &url, &url]].concat());
+    assert_eq!(done.status.code(), Some(0), "{done:?}");
+    assert_eq!(done.stdout, b"ok\nok\nok\n");
+    peer.join().unwrap();
+}
+
+#[test]
+fn an_upload_does_not_wait_for_a_server_that_waits() {
+    let (url, peer) = echo();
     let body: Vec<u8> = (0..LARGE).map(|n| (n / 999) as u8).collect();
     let done = upload("echo", &body, &url);
     let error = String::from_utf8_lossy(&done.stderr);
@@ -478,4 +540,163 @@ fn a_refusal_leaves_its_connection() {
     assert!(rows[0][2].parse::<usize>().unwrap() < LARGE, "{text}");
     assert_eq!(rows[1], ["413", "0", "0"], "{text}");
     peer.join().unwrap();
+}
+
+/// The way of a server over QUIC to its first client.
+struct Line(std::net::UdpSocket, Option<std::net::SocketAddr>);
+impl bu_quic::Wire for Line {
+    fn send(&mut self, datagram: &[u8]) -> io::Result<()> {
+        let client = self.1.ok_or(io::ErrorKind::NotConnected)?;
+        self.0.send_to(datagram, client).map(|_| ())
+    }
+    fn receive(&mut self, buffer: &mut [u8], wait: Duration) -> io::Result<Option<usize>> {
+        let wait = wait.clamp(Duration::from_millis(1), Duration::from_secs(20));
+        self.0.set_read_timeout(Some(wait))?;
+        match self.0.recv_from(buffer) {
+            Ok((count, from)) => {
+                self.1 = Some(from);
+                Ok(Some(count))
+            }
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                ) =>
+            {
+                Ok(None)
+            }
+            Err(e) => Err(e),
+        }
+    }
+}
+/// A server for one upload: its URL, the options for it, the body that came,
+/// and word of the first part of it.
+fn taker(
+    version: u8,
+) -> (
+    String,
+    &'static [&'static str],
+    JoinHandle<Vec<u8>>,
+    Receiver<()>,
+) {
+    let (told, first) = std::sync::mpsc::channel();
+    // Take parts until there are no more, and tell of the first one.
+    let gather = move |next: &mut dyn FnMut() -> Option<Vec<u8>>| {
+        let mut body = Vec::new();
+        while let Some(part) = next() {
+            body.extend(part);
+            if body.windows(3).any(|own| own == b"one") {
+                let _ = told.send(());
+            }
+        }
+        body
+    };
+    if version == 3 {
+        let socket = std::net::UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let url = format!("https://{}/", socket.local_addr().unwrap());
+        let peer = thread::spawn(move || {
+            let mut site = bu_tls::fixture::Site::default();
+            site.protocols = &[bu_http3::NAME];
+            let greeting = bu_quic::server::Greeting::Accept;
+            let mut server = Server::accept(Line(socket, None), &site, greeting).unwrap();
+            server.settle(&[]);
+            let id = server.start().unwrap();
+            let body = gather(&mut || loop {
+                let mut part = Vec::new();
+                let read = server.end.connection.read(id, &mut part);
+                if !part.is_empty() {
+                    return Some(part);
+                }
+                if read == bu_quic::Read::End {
+                    return None;
+                }
+                server.end.pump(Duration::from_secs(1)).unwrap();
+            });
+            server.header(id, &[(":status", "200")]);
+            server.body(id, b"ok\n").unwrap();
+            server.finish(id);
+            server.linger();
+            body
+        });
+        return (url, &["-k", "--http3-only"], peer, first);
+    }
+    if version == 2 {
+        let (send, body) = std::sync::mpsc::channel();
+        let (url, peer) = serve(move |mut stream| {
+            let mut ended = false;
+            let body = gather(&mut || loop {
+                if ended {
+                    return None;
+                }
+                let next = Frame::read(&mut stream).unwrap();
+                if next.kind == h2::DATA {
+                    ended = next.flags & h2::END != 0;
+                    return Some(next.payload);
+                }
+            });
+            header(&mut stream);
+            let mut out = Vec::new();
+            h2::frame(&mut out, h2::DATA, h2::END, 1, b"ok\n");
+            stream.write_all(&out).unwrap();
+            send.send(body).unwrap();
+            let _ = stream.read_to_end(&mut Vec::new());
+        });
+        let peer = thread::spawn(move || {
+            peer.join().unwrap();
+            body.recv().unwrap()
+        });
+        return (url, &["--http2-prior-knowledge"], peer, first);
+    }
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let url = format!("http://{}/", listener.local_addr().unwrap());
+    let peer = thread::spawn(move || {
+        let mut stream = BufReader::new(listener.accept().unwrap().0);
+        let mut line = String::new();
+        while line != "\r\n" {
+            line.clear();
+            stream.read_line(&mut line).unwrap();
+        }
+        let body = gather(&mut || {
+            let mut size = String::new();
+            stream.read_line(&mut size).unwrap();
+            let size = usize::from_str_radix(size.trim_end(), 16).unwrap();
+            let mut part = vec![0; size + 2];
+            stream.read_exact(&mut part).unwrap();
+            part.truncate(size);
+            (size > 0).then_some(part)
+        });
+        let reply = b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nok\n";
+        stream.get_mut().write_all(reply).unwrap();
+        body
+    });
+    (url, &["-H", "Expect:"], peer, first)
+}
+
+/// The second part is there only once the server has the first.
+#[test]
+fn an_upload_goes_out_as_it_comes() {
+    for version in 1..=3 {
+        let (url, own, peer, first) = taker(version);
+        let mut child = Command::new(env!("CARGO_BIN_EXE_curl"))
+            .args(["-q", "-sS", "-m", "20", "-T", "-", &url])
+            .args(own)
+            .env_remove("http_proxy")
+            .env_remove("all_proxy")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut input = child.stdin.take().unwrap();
+        input.write_all(b"one").unwrap();
+        let came = first.recv_timeout(Duration::from_secs(10));
+        assert!(came.is_ok(), "HTTP/{version}");
+        input.write_all(&vec![b'x'; 1 << 20]).unwrap();
+        drop(input);
+        let done = child.wait_with_output().unwrap();
+        assert_eq!(done.status.code(), Some(0), "HTTP/{version}: {done:?}");
+        assert_eq!(done.stdout, b"ok\n");
+        let body = peer.join().unwrap();
+        let count = body.iter().filter(|&&b| b == b'x').count();
+        assert!(count >= 1 << 20 && body.windows(3).any(|own| own == b"one"));
+    }
 }

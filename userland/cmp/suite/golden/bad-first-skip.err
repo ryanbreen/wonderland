@@ -1,0 +1,2 @@
+{prog}: invalid --ignore-initial value '1x:0'
+{prog}: Try '{prog} --help' for more information.

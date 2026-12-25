@@ -1,23 +1,9 @@
 .TH DOSFSCK 8 "December 2026" "Wonderland" "System Administration"
 .SH NAME
-dosfsck \- check a FAT volume and recover orphan chains
+dosfsck \- check and repair a FAT file system
 .SH SYNOPSIS
-.B dosfsck [\-n | \-a | \-p | \-y | \-r] [\-bflvV] IMAGE
+.B dosfsck [OPTIONS] DEVICE
 .SH DESCRIPTION
-Inspect the boot parameters, FAT copies, directory tree, cluster chains,
-and file sizes. Use \-n for a read\-only check or \-b for boot metadata.
-Use \-l to list short paths, \-v to show geometry, and \-V for a second pass.
-.PP
-With \-a, \-p, or \-y, recover intact orphan chains as FSCKnnnn.REC in the
-root directory. Use \-r or omit the mode to confirm recovery. The \-f
-salvage policy is already used for automatic recovery.
-.SH LIMITS
-The image may be a file or a block device. Repair refuses one that is mounted
-or in use, where the reference writes to it. Work on a copy.
-The checker refuses ambiguous repairs including divergent FAT copies,
-cycles, and shared chains. It does not reconstruct long names, resize
-files, or expand a full root directory. Each FAT must fit in 64 MiB.
-.SH EXIT STATUS
-Zero means the check found no problem. One indicates a problem, including
-a recovered chain, or an I/O error. Two indicates invalid usage. Six means
-the image could not be opened.
+dosfsck is another name of fsck.fat. fsck.fat(8) describes its options, its limits, and its exit status.
+.SH SEE ALSO
+fsck.fat(8)

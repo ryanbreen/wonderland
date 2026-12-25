@@ -14,6 +14,16 @@ license is not part of the core, and neither file applies to it.
 The license texts are the SPDX License List 3.27.0 texts of MIT and Apache-2.0
 (https://spdx.org/licenses/), with the copyright line of MIT filled in.
 
+Registries of names and numbers
+-------------------------------
+
+whois/src/tables.rs is made by whois/generate.py from the registries that IANA
+publishes, which are in the public domain
+(https://www.iana.org/help/licensing-terms), and from the report of the
+Number Resource Organization on what the regional registries have allocated
+(https://www.nro.net/about/rirs/statistics/). The head of the file names each
+source and its date.
+
 Unicode data
 ------------
 
@@ -23,7 +33,24 @@ Idna from https://www.unicode.org/Public/17.0.0/idna/.
 crates/bu-locale/src/width.rs, crates/bu-pcre/src/folds.rs, and
 crates/bu-http/src/idn/tables.rs are generated from them.
 crates/bu-locale/src/tables.rs comes from the Unicode Consortium's mapping
-files at https://www.unicode.org/Public/MAPPINGS/. These terms apply to the data:
+files at https://www.unicode.org/Public/MAPPINGS/.
+The other files in crates/bu-locale/src/east_asian,
+and most of the two that the next section names, are made by
+crates/bu-locale/generate_east_asian.py from those mapping files, some of
+which are in their OBSOLETE folder, and from the Unihan database 3.2.0
+(https://www.unicode.org/Public/3.2-Update/). Where the iconv program of the GNU C
+Library was seen to give another character, that one is there. No source or data file
+of that library was read or copied.
+
+The order of text in data/collation comes from the default table of Unicode Technical
+Standard 10, version 17.0.0 (https://www.unicode.org/Public/17.0.0/uca/), whose test
+of conformance is there too, and from the rules for each language in the Unicode
+Common Locale Data Repository, version 48.2 (common/collation in
+https://www.unicode.org/Public/cldr/48.2/). crates/bu-collate/generate.py makes the
+file orders from them. Where the sort program of Debian was seen to put the letters of
+a language in another order, that one is there. No source or locale file of the GNU C
+Library was read or copied.
+These terms apply to all of this data:
 
 UNICODE LICENSE V3
 
@@ -64,6 +91,40 @@ Except as contained in this notice, the name of a copyright holder shall
 not be used in advertising or otherwise to promote the sale, use or other
 dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
+
+Encoding Standard
+-----------------
+
+crates/bu-locale/src/east_asian/gb18030.bin and hkscs.bin in the same
+folder are partly made from index-gb18030.txt and index-big5.txt of the Encoding
+Standard (https://encoding.spec.whatwg.org/), and are compiled into the programs that
+convert text. The standard is licensed under the Creative Commons
+Attribution 4.0 International License, and the portions of it in source code are
+licensed under these terms instead:
+
+Copyright (c) WHATWG (Apple, Google, Mozilla, Microsoft)
+
+Redistribution and use in source and binary forms, with or without modification, are
+permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this list of
+   conditions and the following disclaimer.
+2. Redistributions in binary form must reproduce the above copyright notice, this list
+   of conditions and the following disclaimer in the documentation and/or other
+   materials provided with the distribution.
+3. Neither the name of the copyright holder nor the names of its contributors may be
+   used to endorse or promote products derived from this software without specific prior
+   written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY
+EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL
+THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT
+OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR
+TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 Hyphenation patterns
 --------------------

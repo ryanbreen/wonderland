@@ -28,7 +28,6 @@ pub(crate) type Dump = Mutex<Option<Box<dyn Write + Send>>>;
 pub(crate) struct Plan {
     pub(crate) opts: Options,
     data: Option<Payload>,
-    forms: Forms,
     pub(crate) since: Option<Since>,
     pub(crate) dump: Dump,
     urls: Vec<Address>,
@@ -54,6 +53,7 @@ impl Forms {
 /// One transfer.
 pub(crate) struct Job {
     pub(crate) plan: Arc<Plan>,
+    forms: Arc<Forms>,
     pub(crate) url: Vec<u8>,
     pub(crate) output: Option<Output>,
     pub(crate) upload: Option<Vec<u8>>,
@@ -64,6 +64,11 @@ pub(crate) struct Job {
     pub(crate) id: u64,
 }
 impl Job {
+    /// What the transfer sends, if it is no file of -T.
+    pub(crate) fn body(&self) -> Result<Option<&Payload>, Error> {
+        let form = self.forms.get(&self.plan.opts, &self.url)?;
+        Ok(form.or(self.plan.data.as_ref()))
+    }
     /// The name of the file that -o gives.
     pub(crate) fn name(&self, template: &[u8]) -> Vec<u8> {
         if self.plan.opts.has("globoff") {
@@ -97,12 +102,9 @@ fn conflict(opts: &Options, upload: bool, form: bool) -> bool {
 }
 
 impl Plan {
-    /// What the transfer of a URL sends, if it is no file of -T.
-    pub(crate) fn body(&self, url: &[u8]) -> Result<Option<&Payload>, Error> {
-        Ok(self.forms.get(&self.opts, url)?.or(self.data.as_ref()))
-    }
-    /// The code of an error that the user knows about already.
-    fn new(operation: Operation, shared: &Shared) -> Result<Self, u8> {
+    /// The plan, and its forms, which end with its last transfer. The error is
+    /// a code that the user knows about already.
+    fn new(operation: Operation, shared: &Shared) -> Result<(Self, Forms), u8> {
         let Operation {
             mut opts,
             urls,
@@ -176,9 +178,8 @@ impl Plan {
             })?),
         };
         shared.load(&opts);
-        Ok(Self {
+        let plan = Self {
             data,
-            forms,
             since: Since::read(&opts),
             dump: Mutex::new(dump),
             opts,
@@ -186,13 +187,15 @@ impl Plan {
             outputs,
             uploads,
             web: AtomicBool::new(false),
-        })
+        };
+        Ok((plan, forms))
     }
 }
 
 /// Where the walk through a URL is.
 struct Place {
     plan: Arc<Plan>,
+    forms: Arc<Forms>,
     /// The next URL, and its patterns once it has started.
     url: usize,
     globs: Option<(Glob, Option<Glob>)>,
@@ -230,11 +233,12 @@ impl Jobs<'_> {
             let Some(place) = &mut self.now else {
                 let operation = self.operations.next()?;
                 match Plan::new(operation, self.shared) {
-                    Ok(plan) => {
+                    Ok((plan, forms)) => {
                         let plan = Arc::new(plan);
                         self.plans.push(plan.clone());
                         self.now = Some(Place {
                             plan,
+                            forms: forms.into(),
                             url: 0,
                             globs: None,
                             at: 0,
@@ -282,6 +286,7 @@ impl Jobs<'_> {
             self.id += 1;
             return Some(Ok(Job {
                 plan: plan.clone(),
+                forms: place.forms.clone(),
                 url: text,
                 output: output.or(remote.then_some(Output::Remote)),
                 upload,
@@ -400,6 +405,7 @@ fn together(jobs: &mut Jobs, most: usize, early: bool) -> u8 {
     // The rest of the jobs, and the status of the last transfer that ended.
     let state = Mutex::new((ready, jobs, code, failed));
     let work = || {
+        let _keeper = bu_sys::heap::keep();
         let mut pool = Default::default();
         loop {
             let mut held = state.lock().unwrap_or_else(PoisonError::into_inner);

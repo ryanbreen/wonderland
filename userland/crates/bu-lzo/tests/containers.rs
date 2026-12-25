@@ -287,6 +287,7 @@ fn encoder_output_reads_back() {
     ] {
         for data in [&data[..], b"", b"x"] {
             let header = Header {
+                versions: Default::default(),
                 method: 3,
                 level: 9,
                 flags: UNIX | flags,

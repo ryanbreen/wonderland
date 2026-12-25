@@ -1,0 +1,33 @@
+before 8x64 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 8x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 8x64 cursor 8 4 visible true
+1|part 1
+2|part 2
+3|part 3
+4|part 4
+5|part 5
+6|part 6
+7|part 7
+8|log
+during 8x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 8x64 cursor 8 6 visible true
+1|part 3
+2|part 4
+3|part 5
+4|part 6
+5|part 7
+6|part 8
+7|part 9
+8|(END)
+during 8x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 8x64 cursor 8 53 visible true
+1|part 3
+2|part 4
+3|part 5
+4|part 6
+5|part 7
+6|part 8
+7|part 9
+8|Input preprocessor failed (status 3)  (press RETURN)
+after 8x64 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 8x64 cursor 1 1 visible true
