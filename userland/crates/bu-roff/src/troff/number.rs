@@ -125,21 +125,15 @@ impl Troff<'_> {
                 if self.tok == Tok::Char(')') {
                     self.next();
                 } else {
-                    self.say("warning: expected ')'");
+                    let got = self.got();
+                    self.warn("syntax", &format!("expected ')', {got}"));
                 }
                 Some(value)
             }
             Tok::Char('0'..='9' | '.') => self.literal(scale),
             _ => {
-                let got = match &self.tok {
-                    Tok::Char(c) => format!("got '{c}'"),
-                    Tok::Newline => "got a newline".into(),
-                    Tok::Space => "got a space".into(),
-                    Tok::Tab => "got a tab".into(),
-                    Tok::Special(name) => format!("got a special character '{name}'"),
-                    _ => "got an escape sequence".into(),
-                };
-                self.say(&format!("warning: expected numeric expression, {got}"));
+                let got = self.got();
+                self.warn("number", &format!("expected numeric expression, {got}"));
                 None
             }
         }
@@ -237,6 +231,18 @@ impl Troff<'_> {
         value
     }
 
+    /// The token in the way of a number, for a message.
+    fn got(&self) -> String {
+        match &self.tok {
+            Tok::Char(c) => format!("got '{c}'"),
+            Tok::Newline => "got a newline".into(),
+            Tok::Space => "got a space".into(),
+            Tok::Tab => "got a tab".into(),
+            Tok::Special(name) => format!("got a special character '{name}'"),
+            _ => "got an escape sequence".into(),
+        }
+    }
+
     /// The value of a register that a document may set.
     pub(crate) fn number_of(&self, name: &str) -> i64 {
         self.register_names
@@ -329,6 +335,8 @@ impl Troff<'_> {
         let yes = |b: bool| i64::from(b);
         let flow = self.diversions.last();
         let value = match name {
+            // The number that -n gives is that of a page that has begun.
+            "%" if !self.top.started && self.pages == 0 => 0,
             "%" => self.page_number,
             "an-margin" => return self.margin().map(|n| n.to_string()),
             "nl" => {
@@ -343,11 +351,10 @@ impl Troff<'_> {
                 .and_then(|f| f.args.as_ref())
                 .map_or(0, |a| a.len() as i64),
             ".A" => yes(self.settings.device == super::Device::Ascii),
-            ".C" | ".O" | ".U" | ".R" | ".P" | ".ne" | ".hla" => {
+            ".C" | ".O" | ".U" | ".R" | ".P" | ".ne" => {
                 return Some(
                     match name {
                         ".R" => "10000",
-                        ".hla" => "en",
                         _ => "0",
                     }
                     .into(),
@@ -397,6 +404,7 @@ impl Troff<'_> {
             ".ce" => env.center,
             ".rj" => env.right,
             ".hy" => env.hyphenation,
+            ".hla" => return Some(env.hyphen_language.clone()),
             ".hlm" => env.hyphen_limit,
             ".hlc" => env.hyphen_run,
             ".f" => env.font.position(),

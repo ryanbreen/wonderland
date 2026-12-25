@@ -6,18 +6,19 @@ fn redirected_input_survives_an_output_alias() {
     fs::create_dir(&dir).unwrap();
     let input = dir.join("source");
     let alias = dir.join("result");
-    fs::write(&input, b"keep this").unwrap();
+    fs::write(&input, b"keep \xe9").unwrap();
     fs::hard_link(&input, &alias).unwrap();
     let result = Command::new(env!("CARGO_BIN_EXE_iconv"))
-        .args(["-f", "ASCII", "-t", "UTF-8", "-o"])
+        .args(["-f", "LATIN1", "-t", "UTF-8", "-o"])
         .arg(&alias)
         .stdin(fs::File::open(&input).unwrap())
         .output()
         .unwrap();
     let remaining = fs::read(&input).unwrap();
     fs::remove_dir_all(dir).unwrap();
-    assert_eq!(remaining, b"keep this");
-    assert!(!result.status.success());
+    // All of it is read before the first byte is written.
+    assert_eq!(remaining, "keep \u{e9}".as_bytes());
+    assert!(result.status.success());
 }
 
 #[test]

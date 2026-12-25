@@ -1,0 +1,10 @@
+[4mCP[24m(1)                       General Commands Manual                      [4mCP[24m(1)
+
+[1mNAME[0m
+       cp — copy
+
+[1mSYNOPSIS[0m
+       [1mcp [22m[[1m-a[22m] [4mb[24m [1mcp -r [4m[22mc[0m
+       [1mcp [4m[22md[0m
+
+Linux                             May 1, 2024                            [4mCP[24m(1)

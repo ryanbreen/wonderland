@@ -26,7 +26,7 @@ Convert a manual page, FILE or standard input, to the character set CODE.
   -f, --from-code=LIST   the page's possible sets, tried in order (UTF-8)
   -q, --quiet            do not report text that no set fits
   -t, --to-code=CODE     the set to write, with //IGNORE or //TRANSLIT
-  -?, --help             show this help and exit
+  -?, -h, --help         show this help and exit
       --usage            show the synopsis and exit
   -V, --version          show the version and exit
 ",
@@ -36,6 +36,7 @@ Convert a manual page, FILE or standard input, to the character set CODE.
         Spec::new("quiet", Some('q'), Flag),
         Spec::new("to-code", Some('t'), Required),
         Spec::new("help", Some('?'), Flag),
+        Spec::short_only("help", 'h'),
         Spec::new("usage", None, Flag),
         Spec::new("version", Some('V'), Flag),
     ],

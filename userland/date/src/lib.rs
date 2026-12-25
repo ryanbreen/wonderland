@@ -2,7 +2,7 @@
 use bu_diag::Diagnostics;
 use bu_opt::{Arg, Spec};
 use bu_quote::Style;
-use bu_time::{Times, Timestamp, Zone};
+use bu_time::{Times, Timestamp, Trace, Zone};
 use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, Write};
@@ -116,99 +116,35 @@ struct DisplayDate<'a> {
 impl DisplayDate<'_> {
     fn parse(&self, input: &[u8], numeric: bool) -> Result<Timestamp, ()> {
         let input = std::str::from_utf8(input).map_err(|_| ())?;
-        let mut calendar = None;
-        let result = if numeric {
-            self.zone.parse_numeric(input, self.now, false)
-        } else if self.debug {
-            self.zone
-                .parse_with_calendar(input, self.now, |fields| calendar = Some(fields))
-        } else {
-            self.zone.parse(input, self.now)
-        };
-        if self.debug {
-            let seconds = input.strip_prefix('@').and_then(|s| s.parse::<i64>().ok());
-            if let Some(fields) = calendar {
-                self.trace(fields, result.ok());
-            } else if let (Some(n), Ok(time)) = (seconds, result) {
-                bu_sys::eprintln!("date: parsed number of seconds part: number of seconds: {n}");
-                bu_sys::eprintln!("date: input timezone: '@timespec' - always UTC");
-                self.trace_result(time);
-            } else {
+        if numeric {
+            let result = self.zone.parse_numeric(input, self.now, false);
+            if self.debug {
                 bu_sys::eprintln!("date: parsing {}", bu_quote::locale(input));
                 if let Ok(time) = result {
-                    if let Ok(resolved) = self.zone.format(time, "%F %T.%N %:z (%Z)") {
-                        bu_sys::eprintln!(
-                            "date: {resolved} = {} epoch seconds and {} ns",
-                            time.seconds(),
-                            time.nanoseconds()
-                        );
-                    }
+                    self.trace_result(time, None);
                 }
             }
+            return result.map_err(|_| ());
         }
-        result.map_err(|_| ())
-    }
-
-    fn trace(&self, fields: bu_time::CalendarInput, time: Option<Timestamp>) {
-        let (y, m, d) = fields.date;
-        let date = format!("(Y-M-D) {y:04}-{m:02}-{d:02}");
-        let seconds = fields.clock.unwrap_or(0);
-        let clock = format!(
-            "{:02}:{:02}:{:02}",
-            seconds / 3600,
-            seconds / 60 % 60,
-            seconds % 60
-        );
-        let zone = if self.utc {
+        if !self.debug {
+            return self.zone.parse(input, self.now).map_err(|_| ());
+        }
+        let source = if self.utc {
             "TZ=\"UTC0\" environment value or -u".to_owned()
         } else {
             self.zone_source()
         };
-        bu_sys::eprintln!("date: parsed date part: {date}");
-        if fields.clock.is_some() {
-            bu_sys::eprintln!("date: parsed time part: {clock}");
+        let mut trace = Trace::new(source);
+        let result = self.zone.parse_traced(input, self.now, &mut trace);
+        for line in trace.lines {
+            bu_sys::eprintln!("date: {line}");
         }
-        bu_sys::eprintln!("date: input timezone: {zone}");
-        if fields.clock.is_some() {
-            bu_sys::eprintln!("date: using specified time as starting value: '{clock}'");
-        } else {
-            bu_sys::eprintln!("date: warning: using midnight as starting time: {clock}");
+        if let Ok(time) = result {
+            self.trace_result(time, trace.zone.as_deref());
         }
-        if let Some(t) = time {
-            let start = format!("{date} {clock}");
-            bu_sys::eprintln!("date: starting date/time: '{start}'");
-            // Relative words and a zone in the text move the date from there.
-            let found = self
-                .zone
-                .format(t, "(Y-M-D) %Y-%m-%d %H:%M:%S")
-                .unwrap_or_default();
-            if found != start {
-                bu_sys::eprintln!("date: after date adjustment,");
-                bu_sys::eprintln!("date:     new date/time = '{found}'");
-            }
-            bu_sys::eprintln!("date: '{found}' = {} epoch-seconds", t.seconds());
-            self.trace_result(t);
-        } else if let Some((year, month, day)) = fields.normalized() {
-            bu_sys::eprintln!("date: error: invalid date/time value:");
-            bu_sys::eprintln!("date:     user provided time: '{date} {clock}'");
-            bu_sys::eprintln!(
-                "date:        normalized time: '(Y-M-D) {year:04}-{month:02}-{day:02} {clock}'"
-            );
-            let marks = format!(
-                "{} {} {}",
-                if y == year { "    " } else { "----" },
-                if m == month { "  " } else { "--" },
-                if d == day { "  " } else { "--" }
-            );
-            bu_sys::eprintln!("date: {:33}{}", "", marks.trim_end());
-            bu_sys::eprintln!("date:      possible reasons:");
-            if (1..=12).contains(&m) && d != day {
-                bu_sys::eprintln!("date:        invalid day/month combination;");
-            }
-            bu_sys::eprintln!("date:        numeric values overflow;");
-            bu_sys::eprintln!("date:        missing timezone");
-        }
+        result.map_err(|_| ())
     }
+
     /// Where the time zone comes from, in the reference's words.
     fn zone_source(&self) -> String {
         if self.utc {
@@ -219,9 +155,15 @@ impl DisplayDate<'_> {
             .unwrap_or_else(|_| "system default".into())
     }
 
-    /// The end of every trace that resolves to a time.
-    fn trace_result(&self, t: Timestamp) {
-        bu_sys::eprintln!("date: timezone: {}", self.zone_source());
+    /// The end of every trace that resolves to a time, in the zone that the date named with
+    /// `TZ="..."` when it did.
+    fn trace_result(&self, t: Timestamp, named: Option<&str>) {
+        let own = named.map(|tz| Zone::load(Some(tz)).unwrap_or_else(|_| Zone::utc()));
+        let source = named.map_or_else(
+            || self.zone_source(),
+            |tz| format!("TZ=\"{tz}\" environment value"),
+        );
+        bu_sys::eprintln!("date: timezone: {source}");
         bu_sys::eprintln!(
             "date: final: {}.{:09} (epoch-seconds)",
             t.seconds(),
@@ -230,7 +172,11 @@ impl DisplayDate<'_> {
         if let Ok(value) = Zone::utc().format(t, "%F %T") {
             bu_sys::eprintln!("date: final: (Y-M-D) {value} (UTC)");
         }
-        if let Ok(value) = self.zone.format(t, "%F %T (UTC%:z)") {
+        if let Ok(value) = own
+            .as_ref()
+            .unwrap_or(&self.zone)
+            .format(t, "%F %T (UTC%:z)")
+        {
             bu_sys::eprintln!("date: final: (Y-M-D) {}", value.replace(":00)", ")"));
         }
         self.trace_format();
@@ -401,7 +347,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         zone,
         now,
         debug,
-        utc,
+        utc: utc || std::env::var_os("TZ").is_some_and(|tz| tz == "UTC0"),
         format: format.unwrap_or(default),
         times: &times,
     };

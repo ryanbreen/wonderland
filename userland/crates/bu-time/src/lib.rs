@@ -4,10 +4,11 @@
 mod format;
 pub mod moment;
 mod parse;
+mod trace;
 mod zone;
 pub use bu_nls::Times;
 pub use format::TimeStyle;
-pub use parse::CalendarInput;
+pub use trace::Trace;
 pub use zone::Zone;
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]

@@ -84,11 +84,15 @@ struct Machine {
     scopes: Vec<Scope>,
     functions: HashMap<String, Rc<Function>>,
     voids: HashMap<String, bool>,
+    /// See `parser::parse`.
+    resumed: Option<isize>,
     scale: usize,
     ibase: u32,
     obase: u32,
     width: usize,
     column: usize,
+    /// Whether standard output was looked at.
+    ready: bool,
     address: usize,
     function: String,
     constants: math::Constants,
@@ -478,41 +482,49 @@ impl Machine {
             _ => Err(format!("Function {name} not defined.")),
         }
     }
-    fn display(&mut self, n: N) -> Result<()> {
-        let raw = n.bc(self.obase, 0).map_err(arithmetic)?;
+    /// Write a number, and what follows it.
+    fn display(&mut self, n: N, end: &[u8]) -> Result<()> {
+        let mut raw = n.bc(self.obase, 0).map_err(arithmetic)?.into_bytes();
+        raw.extend_from_slice(end);
+        self.scopes[0].vars.insert("last".into(), n);
+        self.fold(&raw)
+    }
+    fn text(&mut self, s: &str) -> Result<()> {
+        let bytes: Vec<_> = s.chars().map(|c| c as u8).collect();
+        self.fold(&bytes)
+    }
+    /// Write numbers and strings in lines of the width that BC_LINE_LENGTH asks for.
+    fn fold(&mut self, bytes: &[u8]) -> Result<()> {
         let width = match self.width {
             0 => usize::MAX,
             1 | 2 => 68,
             v => v - 2,
         };
-        let mut out = Vec::with_capacity(raw.len());
-        for &b in raw.as_bytes() {
-            if self.column >= width {
-                out.extend(b"\\\n");
-                self.column = 0;
-            }
-            out.push(b);
-            self.column += 1;
-        }
-        self.output(&out)?;
-        self.scopes[0].vars.insert("last".into(), n);
-        Ok(())
-    }
-    fn text(&mut self, s: &str) -> Result<()> {
-        let bytes: Vec<_> = s.chars().map(|c| c as u8).collect();
-        for b in &bytes {
-            if *b == b'\n' {
+        let mut out = Vec::with_capacity(bytes.len());
+        for &b in bytes {
+            if b == b'\n' {
                 self.column = 0;
             } else {
+                if self.column >= width {
+                    out.extend(b"\\\n");
+                    self.column = 0;
+                }
                 self.column += 1;
             }
+            out.push(b);
         }
-        self.output(&bytes)
+        self.output(&out)
     }
     /// A failed write ends the run.
     fn output(&mut self, bytes: &[u8]) -> Result<()> {
         // Std's handle hides that the descriptor is closed.
-        bu_sys::stdout_ready()
+        let ready = if self.ready {
+            Ok(())
+        } else {
+            bu_sys::stdout_ready()
+        };
+        self.ready = true;
+        ready
             .and_then(|()| bu_sys::stdout().write_all(bytes))
             .map_err(|e| {
                 self.write_failed(&e);
@@ -603,16 +615,22 @@ Number of vars  = 32767\n"
                     } else {
                         let n = self.eval(e)?;
                         self.address += 1;
-                        self.display(n)?
+                        self.display(n, b"")?
                     }
+                }
+                // A question may wait for its answer.
+                if self.column != 0 {
+                    bu_sys::stdout().flush().map_err(|e| {
+                        self.write_failed(&e);
+                        String::new()
+                    })?;
                 }
             }
             Stmt::Text(s) => self.text(s)?,
             Stmt::Eval(e, shown) => {
                 let n = self.eval(e)?;
                 if *shown {
-                    self.display(n)?;
-                    self.text("\n")?
+                    self.display(n, b"\n")?
                 }
             }
         }
@@ -690,18 +708,24 @@ Number of vars  = 32767\n"
     /// Run the statements read so far, whose end counts for line `end`.
     fn transaction(&mut self, path: &OsStr, end: usize) -> Result<bool> {
         let lexer = std::mem::take(&mut self.lexer);
-        for &(row, b, _) in &lexer.illegal {
-            let shown = match b {
-                0..=31 => format!("^{}", char::from(b + 64)),
-                32..=126 => char::from(b).into(),
-                _ => format!("\\{b:03o}"),
-            };
-            Self::report(path, row, &format!("illegal character: {shown}"));
-        }
+        let mut illegal = lexer.illegal.iter().peekable();
+        // Those among the first `count` tokens and up to the next.
+        let mut illegals = |count| {
+            while let Some(&(row, b, _)) = illegal.next_if(|(.., at)| *at <= count) {
+                let shown = match b {
+                    0..=31 => format!("^{}", char::from(b + 64)),
+                    32..=126 => char::from(b).into(),
+                    _ => format!("\\{b:03o}"),
+                };
+                Self::report(path, row, &format!("illegal character: {shown}"));
+            }
+        };
         if lexer.tokens.iter().any(|s| s == "quit") {
+            illegals(usize::MAX);
             return Ok(true);
         }
-        let (notes, body) = parser::parse(&lexer, end, &mut self.voids, self.stack);
+        let resumed = &mut self.resumed;
+        let (notes, body) = parser::parse(&lexer, end, &mut self.voids, self.stack, resumed);
         let wrong: Vec<_> = notes
             .iter()
             .map(|note| self.strict || !note.extension)
@@ -709,6 +733,7 @@ Number of vars  = 32767\n"
         let mut stop = !lexer.illegal.is_empty();
         for note in notes {
             let message = note.message;
+            illegals(note.at);
             if !note.extension {
                 stop = true;
                 Self::report(path, note.row, &message);
@@ -719,6 +744,7 @@ Number of vars  = 32767\n"
                 Self::report(path, note.row, &format!("(Warning) {message}"));
             }
         }
+        illegals(usize::MAX);
         // Nothing after statements that nest too deeply is read.
         let Some(body) = body else {
             return Ok(true);
@@ -824,13 +850,16 @@ fn run(argv: &[OsString], stack: Stack) -> Result<ExitCode> {
         obase: 10,
         scopes: vec![Scope::default()],
         strict: std::env::var_os("POSIXLY_CORRECT").is_some(),
-        width: std::env::var_os("BC_LINE_LENGTH")
-            .and_then(|s| {
-                let bytes = s.as_bytes().trim_ascii_start();
-                let n = bytes.iter().take_while(|b| b.is_ascii_digit()).count();
-                std::str::from_utf8(&bytes[..n]).ok()?.parse().ok()
-            })
-            .unwrap_or(70),
+        width: std::env::var_os("BC_LINE_LENGTH").map_or(70, |s| {
+            let bytes = s.as_bytes().trim_ascii_start();
+            if bytes.starts_with(b"-") {
+                return 70;
+            }
+            // What is no number counts as 0, for lines without an end.
+            let n = bytes.iter().take_while(|b| b.is_ascii_digit()).count();
+            let digits = std::str::from_utf8(&bytes[..n]).unwrap_or_default();
+            digits.parse().unwrap_or(0)
+        }),
         stack,
         ..Default::default()
     };
@@ -886,6 +915,9 @@ Evaluate calculator statements in each file and then on standard input.
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     bu_sys::quiet_sigpipe();
     let argv: Vec<_> = argv.collect();
-    stack::with(stack::LARGE, |stack| run(&argv, stack))
-        .unwrap_or_else(|e| Diagnostics("bc").error(e, 1))
+    stack::with(stack::LARGE, |stack| {
+        let _keeper = bu_sys::heap::keep();
+        run(&argv, stack)
+    })
+    .unwrap_or_else(|e| Diagnostics("bc").error(e, 1))
 }

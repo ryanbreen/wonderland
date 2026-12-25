@@ -53,7 +53,7 @@ fn deep_statements_and_functions_end_in_an_error() {
             ..Default::default()
         };
         m.lexer.line(text.as_bytes(), 1, false);
-        let (notes, body) = parser::parse(&m.lexer, 2, &mut m.voids, stack);
+        let (notes, body) = parser::parse(&m.lexer, 2, &mut m.voids, stack, &mut None);
         let notes: Vec<_> = notes.into_iter().map(|note| note.message).collect();
         match body {
             None => Err(notes.concat()),

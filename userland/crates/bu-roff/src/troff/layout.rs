@@ -20,6 +20,8 @@ pub(crate) struct Glyph {
     pub style: Style,
     /// The character for hyphenation and sentence ends.
     pub code: char,
+    /// It is in the last word of a link, which is laid out already.
+    pub linked: bool,
 }
 
 /// A piece of a line.
@@ -30,6 +32,8 @@ pub(crate) enum Node {
     Space {
         width: i64,
         breaks: bool,
+        /// How many spaces it is made of when a line is adjusted.
+        parts: i64,
         /// The width stays as it is in an adjusted line.
         fixed: bool,
         /// Set where `.cu` underlines spaces too.
@@ -198,6 +202,8 @@ pub(crate) struct Env {
     pub space: i64,
     pub sentence: i64,
     pub hyphenation: i64,
+    /// The language whose patterns divide words (`.hla`).
+    pub hyphen_language: String,
     /// The most lines in a row that may end in a hyphen, or -1.
     pub hyphen_limit: i64,
     pub hyphen_run: i64,
@@ -258,6 +264,7 @@ impl Env {
             space: HORIZONTAL,
             sentence: HORIZONTAL,
             hyphenation: 4,
+            hyphen_language: "en".into(),
             hyphen_limit: -1,
             hyphen_run: 0,
             hyphen_char: None,
@@ -302,6 +309,7 @@ impl Env {
         Node::Space {
             width,
             breaks,
+            parts: 1,
             fixed: false,
             style,
         }
@@ -315,13 +323,6 @@ struct Point {
     at: usize,
     hyphen: bool,
     width: i64,
-}
-
-fn letter(node: &Node) -> Option<char> {
-    match node {
-        Node::Glyph(g) if g.code.is_ascii_alphabetic() => Some(g.code.to_ascii_lowercase()),
-        _ => None,
-    }
 }
 
 impl Troff<'_> {
@@ -341,17 +342,52 @@ impl Troff<'_> {
             if self.env.sentence != self.env.space && self.ends_sentence() {
                 width = self.env.space + (count as i64 - 1) * self.env.sentence;
             }
-            let mut node = self.env.space_node(width, true);
-            self.hold_width(&mut node);
-            self.env.partial.width += width;
-            self.env.partial.nodes.push(node);
+            let node = self.env.space_node(width, true);
+            self.push_space(node);
         }
     }
 
-    /// The spaces in a link's text do not stretch.
-    fn hold_width(&self, node: &mut Node) {
-        if let Node::Space { fixed, .. } = node {
-            *fixed = self.in_link();
+    /// Add a space to the line. After another one it only makes that wider, so
+    /// a line breaks where the first of them lets it.
+    fn push_space(&mut self, node: Node) {
+        self.env.partial.width += node.width();
+        match (self.env.partial.nodes.last_mut(), &node) {
+            (Some(Node::Space { width, parts, .. }), Node::Space { width: more, .. }) => {
+                *width += more;
+                *parts += 1;
+            }
+            _ => self.env.partial.nodes.push(node),
+        }
+    }
+
+    /// The text of a link ends, which began at a place in the line. Text that is
+    /// longer than a line is set like any other. Once it is laid out, a character
+    /// after it no longer divides its last word.
+    pub(crate) fn settle_link(&mut self, start: usize) {
+        let limit = self.env.output_length();
+        let nodes = &mut self.env.partial.nodes;
+        let start = start.min(nodes.len());
+        let short = width(&nodes[start..]) <= limit;
+        for node in &mut nodes[start..] {
+            // Those already marked stand for a break, and can stretch.
+            if let Node::Space { fixed, .. } = node {
+                *fixed = short && !*fixed;
+            }
+        }
+        self.fill();
+        for node in self.env.partial.nodes.iter_mut().rev() {
+            match node {
+                Node::Glyph(glyph) => glyph.linked = true,
+                Node::Space { breaks: true, .. } | Node::Link(_) => break,
+                _ => (),
+            }
+        }
+    }
+
+    /// `.br` in a link, whose text stays in one piece.
+    pub(crate) fn break_link(&mut self) {
+        if let Some(Node::Space { fixed, .. }) = self.env.partial.nodes.last_mut() {
+            *fixed = true;
         }
     }
 
@@ -391,7 +427,9 @@ impl Troff<'_> {
             }
             Tok::Stretch => {
                 let node = self.env.space_node(self.env.space, false);
-                self.append(node);
+                self.flush_spaces();
+                self.env.partial.fresh = false;
+                self.push_space(node);
             }
             Tok::Tab => self.tab(false),
             Tok::Leader => self.tab(true),
@@ -512,6 +550,7 @@ impl Troff<'_> {
         for node in self.env.partial.nodes.iter().rev() {
             match node {
                 Node::Transparent => (),
+                Node::Glyph(g) if g.linked => return false,
                 Node::Glyph(g) => match self.flags.get(&g.code) {
                     Some(flags) if flags & 1 != 0 => return true,
                     Some(flags) if flags & 32 != 0 => (),
@@ -539,29 +578,30 @@ impl Troff<'_> {
             self.flush_spaces();
         } else {
             self.env.partial.pending = 0;
-            if centered || !self.env.fill {
-                self.fill();
+            if centered || !(self.env.fill || self.in_link() || self.in_tag()) {
+                // A last word that is too long stays in the line.
                 self.break_line(false);
             } else if !self.env.partial.nodes.is_empty()
                 || (self.touched && !self.env.partial.fresh)
             {
+                // The line's end takes the place of an unbreakable space before it.
+                if let Some(Node::Space { width, .. }) = self.env.partial.nodes.last() {
+                    self.env.partial.width -= width;
+                    self.env.partial.nodes.pop();
+                }
                 self.fill();
                 let ended = self.ends_sentence();
-                let spaced = match self.env.partial.nodes.last() {
-                    Some(node) => matches!(node, Node::Space { .. }),
-                    None => self.env.partial.fresh,
-                };
-                if !spaced {
+                if !self.env.partial.nodes.is_empty() || !self.env.partial.fresh {
                     let extra = if ended { self.env.sentence } else { 0 };
                     let width = self.env.space + extra;
                     self.env.partial.width += width;
-                    let mut node = Node::Space {
+                    let node = Node::Space {
                         width,
                         breaks: true,
-                        fixed: false,
+                        parts: 1,
+                        fixed: !self.env.fill,
                         style: None,
                     };
-                    self.hold_width(&mut node);
                     self.env.partial.nodes.push(node);
                 }
             }
@@ -583,7 +623,8 @@ impl Troff<'_> {
 
     /// Output full lines for as long as the text is too long for one.
     pub(crate) fn fill(&mut self) {
-        while self.env.fill {
+        // A link's text is only laid out once all of it is there.
+        while self.env.fill && !self.in_link() {
             let limit = self.env.output_length();
             let trailing = match self.env.partial.nodes.last() {
                 Some(Node::Space {
@@ -612,9 +653,9 @@ impl Troff<'_> {
         self.warn_line("cannot break line");
         let nodes = std::mem::take(&mut self.env.partial.nodes);
         self.env.partial.width = 0;
-        self.env.partial.start = 0;
         self.env.partial.fresh = true;
         self.finish(nodes, true, false);
+        self.env.partial.start = 0;
     }
 
     /// The last place where the line fits, or else the first one.
@@ -666,6 +707,10 @@ impl Troff<'_> {
 
     /// The places to break inside a word.
     fn inner_points(&self, word: &[Node]) -> Vec<Point> {
+        let letter = |node: &Node| match node {
+            Node::Glyph(g) => hyphen::letter(&self.env.hyphen_language, g.code),
+            _ => None,
+        };
         let mut points = Vec::new();
         let mut widths = Vec::with_capacity(word.len() + 1);
         let mut total = 0;
@@ -695,16 +740,20 @@ impl Troff<'_> {
                     Node::Break if widths[i] > 0 => Some(false),
                     Node::Soft => Some(true),
                     Node::Glyph(g) if own && matches!(g.code, '-' | '‐' | '—') => {
-                        let before = word[..i].iter().rev().find_map(letter);
+                        let before = word[..i].iter().rev().find_map(&letter);
                         let previous = word[..i].iter().rev().find(|n| n.width() > 0);
                         let next = word[i + 1..].iter().find(|n| n.width() > 0);
                         let between = before.is_some()
-                            && previous.and_then(letter).is_some()
-                            && next.and_then(letter).is_some();
+                            && previous.and_then(&letter).is_some()
+                            && next.and_then(&letter).is_some();
                         between.then_some(false)
                     }
                     _ => None,
                 };
+            let explicit = explicit.or_else(|| {
+                let next = word.get(i + 1)?;
+                self.breaks_between(node, next).then_some(false)
+            });
             if let Some(hyphen) = explicit {
                 points.push(Point {
                     at: i + 1,
@@ -713,6 +762,10 @@ impl Troff<'_> {
                 });
             }
         }
+        let letter = |node: &Node| match node {
+            Node::Glyph(g) if g.linked => None,
+            _ => letter(node),
+        };
         if !marked && self.may_hyphenate() {
             let mut run: Vec<(usize, char)> = Vec::new();
             for (i, node) in word.iter().map(Some).chain([None]).enumerate() {
@@ -774,7 +827,7 @@ impl Troff<'_> {
         };
         match self.hyphen_words.get(word) {
             Some(positions) => positions.clone(),
-            None => hyphen::divide(word, before, after),
+            None => hyphen::divide(&self.env.hyphen_language, word, before, after),
         }
     }
 
@@ -835,11 +888,9 @@ impl Troff<'_> {
             .iter()
             .take_while(|n| matches!(n, Node::Space { breaks: true, .. } | Node::Break))
             .count();
-        let before = self.env.partial.width;
         self.env.partial.nodes = rest[skipped..].to_vec();
         self.env.partial.fresh = self.env.partial.nodes.is_empty();
         self.env.partial.width = width(&self.env.partial.nodes);
-        self.env.partial.start -= before - self.env.partial.width;
         self.finish(line, true, point.hyphen);
     }
 
@@ -851,12 +902,13 @@ impl Troff<'_> {
         self.env.partial.fresh = false;
         let nodes = std::mem::take(&mut self.env.partial.nodes);
         self.env.partial.width = 0;
-        self.env.partial.start = 0;
         if nodes.is_empty() {
+            self.env.partial.start = 0;
             self.start_page();
             return;
         }
         self.finish(nodes, spread, false);
+        self.env.partial.start = 0;
         self.env.hyphen_run = 0;
     }
 
@@ -873,7 +925,11 @@ impl Troff<'_> {
         let natural = width(&nodes);
         let room = self.env.output_length() - natural;
         let mut offset = 0;
-        let alignment = if self.env.center > 0 {
+        // A line that was broken is adjusted even in centered text.
+        let both = self.env.fill && self.env.adjust && self.env.alignment == 'b';
+        let alignment = if full && both {
+            'b'
+        } else if self.env.center > 0 {
             'c'
         } else if self.env.right > 0 {
             'r'
@@ -889,6 +945,9 @@ impl Troff<'_> {
             _ => (),
         }
         self.env.last_width = width(&nodes);
+        // Tabs in what is left of the input line count from as far back as the
+        // printed line is long, without the spaces that the break took.
+        self.env.partial.start -= self.env.last_width;
         let indent = self.env.temporary.take().unwrap_or(self.env.indent) + offset;
         let indent = quantum(indent, HORIZONTAL);
         if indent != 0 {
@@ -920,14 +979,15 @@ impl Troff<'_> {
     /// Widen the spaces of a line by `room` in all, from the left and from
     /// the right on alternate lines so that no side is looser.
     fn adjust(&mut self, nodes: &mut [Node], room: i64) {
-        let mut spaces: Vec<&mut i64> = nodes
+        let mut spaces: Vec<(&mut i64, i64)> = nodes
             .iter_mut()
             .filter_map(|n| match n {
                 Node::Space {
                     width,
+                    parts,
                     fixed: false,
                     ..
-                } => Some(width),
+                } => Some((width, *parts)),
                 _ => None,
             })
             .collect();
@@ -940,22 +1000,33 @@ impl Troff<'_> {
         }
         self.env.from_left = !self.env.from_left;
         let mut left = room / HORIZONTAL;
-        let mut count = spaces.len() as i64;
-        for space in spaces {
-            let share = (left + count - 1) / count;
+        let mut count: i64 = spaces.iter().map(|(_, parts)| parts).sum();
+        for (space, parts) in spaces {
+            // The first places get what does not divide.
+            let share = left / count * parts + (left % count).min(parts);
             *space += share * HORIZONTAL;
             left -= share;
-            count -= 1;
+            count -= parts;
         }
     }
 
     pub(crate) fn warn_line(&mut self, what: &str) {
-        let tenths = (self.position_now() * 10 + INCH / 2) / INCH;
-        let page = self.page_number;
-        self.say(&format!(
-            "warning [p {page}, {}.{}i]: {what}",
-            tenths / 10,
-            tenths % 10
-        ));
+        let inches = |at: i64| {
+            let tenths = (at * 10 + INCH / 2) / INCH;
+            format!("{}.{}i", tenths / 10, tenths % 10)
+        };
+        let (mut page, mut at) = (self.page_number, self.top.position);
+        if self.man.as_ref().is_some_and(|man| man.continuous) {
+            // The one long page counts as pages of 68 lines here.
+            page += at / (68 * VERTICAL);
+            at %= 68 * VERTICAL;
+        }
+        let mut place = format!("p {page}, {}", inches(at));
+        if let Some(inner) = self.diversions.last() {
+            place += &format!(", div '{}', {}", inner.name, inches(inner.position));
+        }
+        if self.settings.warnings.has("break") {
+            self.say(&format!("warning [{place}]: {what}"));
+        }
     }
 }

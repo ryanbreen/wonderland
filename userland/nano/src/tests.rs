@@ -16,6 +16,14 @@ fn character_deletion_and_undo_preserve_invalid_bytes() {
     assert_eq!(b.data, b"a\xff");
 }
 #[test]
+fn piped_text_goes_on_at_its_end() {
+    let o = Config::default();
+    let mut b = Buffer::piped(b"one\r\ntwo".to_vec(), &o);
+    b.finish(&o);
+    assert_eq!((&b.data[..], b.pos), (&b"one\ntwo\n"[..], 7));
+    assert!(b.dirty() && !Buffer::piped(vec![], &o).dirty());
+}
+#[test]
 fn restricted_writes_are_confined_to_the_original_file() {
     let dir = env::temp_dir().join(format!("nano-save-{}", std::process::id()));
     fs::create_dir(&dir).unwrap();

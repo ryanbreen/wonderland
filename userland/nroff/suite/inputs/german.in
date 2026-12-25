@@ -1,0 +1,6 @@
+.TH X 1 2024-05-02 x
+.SH NAME
+x \- y
+.SH S
+Diese Funktion überprüft die Zugriffsberechtigungen einer Zeichenkette. Betriebssystemeigenschaften können Größenänderungen auslösen.
+Die Verzeichnisstruktur bleibt vollständig erhalten.

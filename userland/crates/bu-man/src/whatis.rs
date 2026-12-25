@@ -27,6 +27,7 @@ const TITLES: &[&str] = &[
     "NAZWA",
     "NIMI",
     "NÉV",
+    "NEV",
     "JMÉNO",
     "JMENO",
     "NÁZEV",
@@ -34,6 +35,8 @@ const TITLES: &[&str] = &[
     "ИМЯ",
     "НАЗВАНИЕ",
     "НАЗВА",
+    "НАЗИВ",
+    "НАИМЕНОВАНИЕ",
     "ИМЕ",
     "名前",
     "名称",
@@ -91,6 +94,32 @@ fn without_comment(text: &str) -> &str {
     text
 }
 
+/// What the mdoc(7) macros for quoted text and names of systems write.
+fn proper(name: &str, rest: &str) -> String {
+    let (first, more) = rest.split_once(' ').unwrap_or((rest, ""));
+    let version = first.strip_prefix('v').filter(|v| v.parse::<u8>().is_ok());
+    let (before, system, after) = match name {
+        "Dq" => return format!("\"{rest}\""),
+        "At" => match version {
+            Some(v) => (format!("Version {v} "), "AT&T UNIX", more),
+            None => (String::new(), "AT&T UNIX", rest),
+        },
+        "Bsx" => (String::new(), "BSD/OS", rest),
+        "Bx" => (first.to_owned(), "BSD", more),
+        "Fx" => (String::new(), "FreeBSD", rest),
+        "Nx" => (String::new(), "NetBSD", rest),
+        "Ox" => (String::new(), "OpenBSD", rest),
+        "Ux" => (String::new(), "UNIX", rest),
+        _ => return rest.to_owned(),
+    };
+    let space = if after.is_empty() || after.starts_with(['.', ',', ';', ':', ')']) {
+        ""
+    } else {
+        " "
+    };
+    format!("{before}{system}{space}{after}")
+}
+
 /// Read the NAME section of a page's source.
 pub fn manual(text: &str) -> Page {
     // An escaped newline joins two lines.
@@ -123,6 +152,7 @@ pub fn manual(text: &str) -> Page {
             continue;
         }
         let mut dash = "";
+        let named;
         let text = if let Some(request) = line.strip_prefix('.') {
             let end = request.find([' ', '\t']).unwrap_or(request.len());
             let (name, rest) = request.split_at(end);
@@ -143,10 +173,17 @@ pub fn manual(text: &str) -> Page {
                     }
                     continue;
                 }
-                "IX" => continue,
+                "IX" | "PD" | "" => continue,
+                "Dq" | "Tn" | "At" | "Bsx" | "Bx" | "Fx" | "Nx" | "Ox" | "Ux" => {
+                    named = proper(name, without_comment(rest).trim());
+                    &named
+                }
+                "fi" | "ft" if started => continue,
                 _ if !started => continue,
                 _ => break,
             }
+        } else if line.starts_with('\'') && started {
+            break;
         } else if line.trim().is_empty() {
             if started {
                 break;
@@ -158,7 +195,7 @@ pub fn manual(text: &str) -> Page {
         let part = parts.last_mut().unwrap();
         part.push(' ');
         part.push_str(dash);
-        part.push_str(without_comment(text).trim());
+        part.push_str(without_comment(text).trim_ascii());
         started = true;
     }
     for part in &parts {
@@ -271,12 +308,13 @@ fn entries(text: &str, source: bool) -> Vec<Entry> {
     };
     let clean = |s: &str| {
         if source {
-            unescape(s.trim())
+            unescape(s)
         } else {
-            s.trim().to_owned()
+            s.to_owned()
         }
     };
-    let summary = clean(&text[end..]);
+    // A summary keeps an unbreakable space, which French has after a dash.
+    let summary = clean(&text[end..]).trim_ascii().to_owned();
     if summary.is_empty() {
         return vec![];
     }
@@ -284,9 +322,11 @@ fn entries(text: &str, source: bool) -> Vec<Entry> {
         .split(',')
         .map(|name| {
             let name = clean(name);
+            let name = name.trim();
             name.strip_prefix('"')
                 .and_then(|n| n.strip_suffix('"'))
-                .map_or(name.clone(), str::to_owned)
+                .unwrap_or(name)
+                .to_owned()
         })
         .filter(|name| !name.is_empty() && !name.contains(char::is_whitespace))
         .map(|name| Entry {

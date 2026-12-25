@@ -8,7 +8,7 @@ const BIN: &str = env!("CARGO_BIN_EXE_whatis");
 fn conventions() {
     let host = Host::new("whatis");
     host.conventions(BIN, "whatis");
-    let nothing = (1, String::new(), "whatis what?\n".to_owned());
+    let nothing = (1, "whatis what?\n".to_owned(), String::new());
     assert_eq!(host.run(BIN, &[]), nothing);
 }
 
@@ -49,4 +49,15 @@ fn a_translation_has_its_place_in_the_mapped_cache() {
             String::new()
         )
     );
+}
+
+/// As Debian's man lists them: by name, and one of several sections before a
+/// longer name.
+#[test]
+fn sections_of_a_name_stay_together() {
+    let host = Host::new("whatis-order");
+    host.file("m/whatis", "foobar\t1\tb\nfoo\t5\tc\nfoo\t1\ta\n");
+    let list = host.run(BIN, &["-M", "m", "-r", "^foo"]).1;
+    let names: Vec<_> = list.lines().map(|line| &line[..10]).collect();
+    assert_eq!(names, ["foo (1)   ", "foo (5)   ", "foobar (1)"]);
 }

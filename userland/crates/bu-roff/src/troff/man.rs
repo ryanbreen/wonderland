@@ -37,7 +37,7 @@ pub(crate) struct Man {
     /// The title of the page after this one, when pages are divided.
     next_title: Option<Title>,
     /// One long page, as opposed to pages with a header and a footer each.
-    continuous: bool,
+    pub(crate) continuous: bool,
     /// How far text stands from the headings, and subheadings from those.
     indent: i64,
     heading: i64,
@@ -54,31 +54,17 @@ pub(crate) struct Man {
     adjust: bool,
     /// How text is aligned until a page says otherwise, and after each tag.
     alignment: char,
-    hyphenation: i64,
+    /// What the register HY said, in place of the language's own setting.
+    pub(crate) hyphenation: Option<i64>,
     /// A heading is being read.
     in_heading: bool,
     /// `.HP` was used, after which the next tag leaves two columns free.
     hanging: bool,
     /// Adjustment and hyphenation outside `.SY`.
     synopsis: Option<(bool, i64)>,
-    /// `.UR`'s address, and how many characters were read before it.
-    link: Option<(Text, u64)>,
-}
-
-/// The names of the manual's sections (groff_man(7), ".TH").
-pub(crate) fn manual_of(section: &str) -> &'static str {
-    match section {
-        "1" => "General Commands Manual",
-        "2" => "System Calls Manual",
-        "3" => "Library Functions Manual",
-        "4" => "Kernel Interfaces Manual",
-        "5" => "File Formats Manual",
-        "6" => "Games Manual",
-        "7" => "Miscellaneous Information Manual",
-        "8" => "System Manager's Manual",
-        "9" => "Kernel Developer's Manual",
-        _ => "",
-    }
+    /// `.UR`'s address, how many characters were read before it, and where in the
+    /// line its text starts.
+    link: Option<(Text, u64, usize)>,
 }
 
 fn join(parts: &[&[Item]]) -> Vec<Item> {
@@ -123,7 +109,10 @@ impl Troff<'_> {
             fill: true,
             adjust: true,
             alignment: 'b',
-            hyphenation: set(self, "HY", 4),
+            hyphenation: self
+                .register_names
+                .contains_key("HY")
+                .then(|| self.number_of("HY")),
             in_heading: false,
             hanging: false,
             synopsis: None,
@@ -174,11 +163,12 @@ impl Troff<'_> {
     /// Give the text the settings of a manual page, once there is a title.
     fn man_layout(&mut self) {
         let length = self.number_of("LL").max(HORIZONTAL);
+        let hyphenation = self.title_hyphenation();
         let man = self.man.as_ref().expect("the man macros are loaded");
         self.env.length = length;
         self.env.previous_length = length;
         self.env.title_length = man.title_length;
-        self.env.hyphenation = man.hyphenation;
+        self.env.hyphenation = hyphenation;
         self.env.alignment = man.alignment;
         self.env.tabs = Tabs {
             stops: vec![],
@@ -431,10 +421,11 @@ impl Troff<'_> {
                     format!("mailto:{}", target(&address))
                 });
                 let count = self.characters_read;
-                self.man_state().link = Some((address, count));
+                let start = self.env.partial.nodes.len();
+                self.man_state().link = Some((address, count, start));
             }
             "UE" | "ME" => {
-                let Some((address, before)) = self.man_state().link.take() else {
+                let Some((address, before, start)) = self.man_state().link.take() else {
                     return;
                 };
                 let trail = args.first().map_or(&[][..], |a| a);
@@ -446,6 +437,7 @@ impl Troff<'_> {
                     }
                 } else {
                     strip_spaces(&mut self.env);
+                    self.settle_link(start);
                 }
                 self.insert(&[&line, &text("\\X'tty: link'"), trail], "");
             }
@@ -484,6 +476,8 @@ impl Troff<'_> {
                 let margin = self.man_state().margin;
                 self.env.indent = margin + wide;
                 self.env.temporary = Some(margin);
+                // A tag without an indent of its own takes that of the last.
+                self.man_state().tag = wide;
                 self.insert(&[&line], "");
             }
             "OP" => {
@@ -587,6 +581,12 @@ impl Troff<'_> {
         self.man.as_ref().is_some_and(|man| man.link.is_some())
     }
 
+    /// Whether the tag of a paragraph is being read, which text can go beside.
+    pub(crate) fn in_tag(&self) -> bool {
+        let next = self.man.as_ref().and_then(|man| man.next.last());
+        next == Some(&Next::Tag) && self.env.input_trap.is_some()
+    }
+
     /// The left margin, which pages read as the register `an-margin`.
     pub(crate) fn margin(&self) -> Option<i64> {
         self.man.as_ref().map(|man| man.margin)
@@ -654,7 +654,8 @@ impl Troff<'_> {
         }
         self.roman();
         self.env.indent = margin + tag;
-        self.env.fill = fill;
+        // `.nf` before the tag goes on after it.
+        self.env.fill &= fill;
         self.realign();
     }
 
@@ -671,7 +672,7 @@ impl Troff<'_> {
         }
         if std::mem::take(&mut self.choosing) || changed {
             self.manual_fonts();
-            self.env.hyphenation = self.man_state().hyphenation;
+            self.env.hyphenation = self.title_hyphenation();
             for name in MACROS {
                 self.names.insert((*name).into(), Name::Man(name));
             }
@@ -688,7 +689,7 @@ impl Troff<'_> {
             part(2),
             part(3),
             if args.len() < 5 {
-                text(manual_of(&plain(section)))
+                text(self.locale.manual(&plain(section)))
             } else {
                 part(4)
             },
@@ -803,23 +804,25 @@ impl Troff<'_> {
             name.extend(title.section);
             return name;
         }
-        if name.len() > 2 && 2 * (width(&name) + own) > room {
+        if name.len() > 1 && 2 * (width(&name) + own) > room {
             let dots = self.nodes_of(&text("\\f[I]..."));
             let room = room - 2 * (own + width(&dots));
-            // As many go from each side of the middle, and what has no width
-            // counts too.
-            let start = |half: usize| name.len() - half - name.len() % 2;
-            let kept = |half: usize| width(&name[..half]) + width(&name[start(half)..]);
-            let half = (1..name.len() / 2)
+            // As many go from each side of the middle, what has no width counts
+            // too, and the first two stay with the last one.
+            let odd = name.len() % 2;
+            let kept = |&(first, last): &(usize, usize)| {
+                2 * (width(&name[..first]) + width(&name[name.len() - last..])) <= room
+            };
+            let (first, last) = (2..name.len() / 2)
                 .rev()
-                .find(|&half| 2 * kept(half) <= room);
-            let half = half.unwrap_or(1);
-            if half < start(half) {
-                let end = name.split_off(start(half));
-                name.truncate(half);
-                name.extend(dots);
-                name.extend(end);
-            }
+                .map(|half| (half, half + odd))
+                .chain([(2, 2)])
+                .find(kept)
+                .unwrap_or((2, 1));
+            let end = name[name.len() - last..].to_vec();
+            name.truncate(first);
+            name.extend(dots);
+            name.extend(end);
         }
         name.extend(title.section);
         name
@@ -834,7 +837,8 @@ impl Troff<'_> {
     fn print_footer(&mut self, numbered: bool) {
         let label = self.label(false);
         let title = self.man_state().title.clone().unwrap_or_default();
-        let room = (self.man_state().title_length - width(&title.date)) / 2;
+        // A column stays free before the date.
+        let room = (self.man_state().title_length - width(&title.date) - HORIZONTAL) / 2;
         let room = room / HORIZONTAL * HORIZONTAL;
         let mut source = title.source;
         if width(&source) > room {

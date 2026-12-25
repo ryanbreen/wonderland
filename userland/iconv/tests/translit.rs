@@ -14,7 +14,12 @@ fn replay(id: &str, locale: &str) {
         .output()
         .unwrap();
     let golden = |ext| fs::read(format!("{suite}/golden/{id}.{ext}")).unwrap();
-    assert_eq!(got.stderr, golden("err"), "{}", String::from_utf8_lossy(&got.stderr));
+    assert_eq!(
+        got.stderr,
+        golden("err"),
+        "{}",
+        String::from_utf8_lossy(&got.stderr)
+    );
     assert_eq!(
         format!("{}\n", got.status.code().unwrap()).into_bytes(),
         golden("status")
