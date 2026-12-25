@@ -205,6 +205,12 @@ struct Run {
     work: Work,
     totals: Totals,
     status: u8,
+    /// A ZIP file had more files than the first, which was all that was read.
+    partial: bool,
+    /// Whether the name of the output is not the whole name of the input.
+    shortened: bool,
+    /// Say so in spite of -q.
+    names_rest: bool,
 }
 impl Run {
     fn message(&mut self, name: &OsStr, reason: &str, status: u8, newline: bool) {
@@ -287,7 +293,7 @@ impl Run {
         if !self.opts.decode {
             let name = path
                 .and_then(Path::file_name)
-                .filter(|_| self.opts.name != Some(false))
+                .filter(|_| self.opts.name != Some(false) || self.shortened)
                 .map(OsStrExt::as_bytes);
             let time = meta
                 .filter(|_| self.opts.time != Some(false))
@@ -372,12 +378,16 @@ impl Run {
                     return Err(io::Error::new(io::ErrorKind::Unsupported, reason));
                 }
                 if rest == Rest::Entries {
+                    self.partial = true;
+                    let quiet = self.opts.quiet && !self.names_rest;
+                    let quiet = std::mem::replace(&mut self.opts.quiet, quiet);
                     self.message(
                         path.map_or(OsStr::new("stdin"), Path::as_os_str),
                         " has more than one entry--rest ignored",
                         2,
                         false,
                     );
+                    self.opts.quiet = quiet;
                 }
                 stats
             }
@@ -529,6 +539,17 @@ impl Run {
         let input = File::open(path)?;
         if !same(&input.metadata()?, meta) {
             return Err(io::Error::other("input changed"));
+        }
+        let long = |e: io::Error| e.kind() == io::ErrorKind::InvalidFilename;
+        self.shortened = !self.opts.decode && fs::symlink_metadata(&dest).is_err_and(long);
+        if self.shortened {
+            dest = self.opts.shortened(path).unwrap_or(dest);
+            if fs::symlink_metadata(&dest).is_err() {
+                let mut message = name.to_owned();
+                message.push(" compressed to ");
+                message.push(&dest);
+                self.message(&message, "", 0, false);
+            }
         }
         // With -N the final basename is unknown until decoding. With -f
         // an existing output must survive corrupt data or a failed write.
@@ -729,6 +750,9 @@ pub fn run_with_args(
         work: Work::default(),
         totals: Totals::default(),
         status: 0,
+        partial: false,
+        shortened: false,
+        names_rest: false,
     };
     let several = files.len() > 1;
     for file in files {

@@ -792,6 +792,14 @@ impl<'a> Run<'a> {
                     bu_flate::encode(&mut input, &mut out, bu_flate::Format::Gzip, level, None, 0)?;
                     out.flush()?;
                 }
+                Format::Lz4 => {
+                    let settings = bu_lz4::Settings {
+                        level: self.o.level,
+                        size,
+                        checksum: self.o.check,
+                    };
+                    bu_lz4::encode(&mut input, &mut { out }, &settings)?;
+                }
                 format => {
                     let xz = format == Format::Xz;
                     let mut out = BufWriter::new(out);
@@ -811,6 +819,11 @@ impl<'a> Run<'a> {
             }
             return Ok(Done::Other);
         }
+        self.restore(&mut input, &mut { out })
+    }
+
+    /// Expand an input of any format, or copy it.
+    fn restore(&self, input: &mut dyn Read, out: &mut dyn Write) -> io::Result<Done> {
         let mut done = Done::Other;
         // Six bytes tell the format, and a small file fits in whole.
         let (mut start, mut n) = ([0; 4096], 0);
@@ -844,6 +857,23 @@ impl<'a> Run<'a> {
                 let options = bu_xz::Options::default();
                 bu_xz::decode(whole, &mut out, options, &mut bu_xz::Meter::default())?;
             }
+            [0x04, 0x22, 0x4d, 0x18, ..] => {
+                let mut whole = BufReader::new(whole);
+                let mut next = Vec::new();
+                loop {
+                    next.clear();
+                    whole.by_ref().take(4).read_to_end(&mut next)?;
+                    if next.is_empty() {
+                        break;
+                    }
+                    if next != bu_lz4::MAGIC {
+                        // Another format can follow, as in the reference.
+                        out.flush()?;
+                        return self.restore(&mut (&next[..]).chain(whole), out.get_mut());
+                    }
+                    bu_lz4::decode(&mut whole, &mut out)?;
+                }
+            }
             _ if copies && bu_zstd::is_plain(head) => {
                 io::copy(&mut { whole }, &mut out)?;
                 done = Done::Copy;
@@ -864,6 +894,22 @@ impl<'a> Run<'a> {
 
     /// The reference's words for a failure, where a capture shows them.
     fn explain(&self, name: &[u8], e: &io::Error) -> Failure {
+        if let Some(fault) = bu_lz4::fault_of(e) {
+            use bu_lz4::Fault;
+            let kind = match fault {
+                Fault::Foreign => "unsupported format ",
+                Fault::Truncated => "unfinished lz4 stream ",
+                Fault::Version => "lz4 decompression error : ERROR_headerVersion_wrong ",
+                Fault::Reserved => "lz4 decompression error : ERROR_reservedFlag_set ",
+                Fault::BlockSize => "lz4 decompression error : ERROR_maxBlockSize_invalid ",
+                Fault::HeaderSum => "lz4 decompression error : ERROR_headerChecksum_invalid ",
+                Fault::BlockSum => "lz4 decompression error : ERROR_blockChecksum_invalid ",
+                Fault::Sum => "lz4 decompression error : ERROR_contentChecksum_invalid ",
+                Fault::Size => "lz4 decompression error : ERROR_frameSize_wrong ",
+                Fault::Data => "lz4 decompression error : ERROR_decompressionFailed ",
+            };
+            return line(&[b"zstd: ", name, b": ", kind.as_bytes(), b"\n"]);
+        }
         let decoding = |reason: &str| {
             let text = format!(" : Decoding error (36) : {reason} \n");
             line(&[name, text.as_bytes()])

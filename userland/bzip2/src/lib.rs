@@ -279,10 +279,6 @@ impl Options {
                 }
                 Status::FileError
             }
-            Err(DecodeError::Randomised) => {
-                self.message(&[b"randomised blocks are unsupported"]);
-                Status::Invalid
-            }
             Err(DecodeError::Magic) if self.mode != Mode::Test => {
                 if self.verbosity != 0 {
                     bu_sys::eprintln!("not a bzip2 file.");
@@ -374,6 +370,11 @@ impl Options {
         let target = dest.as_os_str().as_bytes();
         if !self.force && fs::symlink_metadata(&dest).is_ok() {
             return self.create_error(target, io::ErrorKind::AlreadyExists.into());
+        }
+        // Without -k, the new file stands for the packed one. With it, both have to stay.
+        if self.keep && fs::symlink_metadata(&dest).is_ok_and(|old| same(&old, &meta)) {
+            self.message(&[name, b": input and output are the same file"]);
+            return Status::FileError;
         }
         let mut temp = dest.with_file_name(format!(".bzip2-{}", std::process::id()));
         if temp == dest {
@@ -658,7 +659,6 @@ pub fn filter(input: impl Read, output: impl Write) -> io::Result<()> {
         Err(DecodeError::Truncated) => "Compressed file ends unexpectedly",
         Err(DecodeError::Corrupt) => "Data integrity error when decompressing",
         Err(DecodeError::Magic) => "not a bzip2 file",
-        Err(DecodeError::Randomised) => "randomised blocks are unsupported",
         Err(DecodeError::Limit) => "decoder work limit exceeded",
     };
     Err(io::Error::new(io::ErrorKind::InvalidData, reason))

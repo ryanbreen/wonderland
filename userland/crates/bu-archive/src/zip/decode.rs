@@ -123,9 +123,6 @@ impl Member {
                     Ok(false) => (),
                     Ok(true) => return Err(bad("incorrect compressed size")),
                     Err(DecodeError::Io(e)) => return Err(e),
-                    Err(DecodeError::Randomised) => {
-                        return Err(bad("randomised bzip2 block is not supported"))
-                    }
                     Err(_) => return Err(bad("invalid bzip2 data")),
                 }
             }

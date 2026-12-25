@@ -38,7 +38,7 @@ fn damaged_stream_is_a_decode_failure_even_after_its_name_is_gone() {
     fs::remove_dir_all(&dir).unwrap();
     assert_eq!(
         String::from_utf8(out.stderr).unwrap(),
-        "zstdgrep: in.zst: invalid Zstandard frame\n"
+        "zstd: in.zst: invalid Zstandard frame \n"
     );
     assert_eq!(out.status.code(), Some(2));
 }

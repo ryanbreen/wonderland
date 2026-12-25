@@ -17,7 +17,7 @@ mod options;
 mod report;
 mod train;
 use bu_zstd::Dictionary;
-use options::{refuse, Mode, Options, Output, Refusal, BRIEF};
+use options::{refuse, Format, Mode, Options, Output, Refusal, BRIEF};
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     run("zstd", env!("CARGO_PKG_VERSION"), argv)
@@ -69,6 +69,9 @@ fn start(name: &str, version: &str, mut o: Options) -> Result<u8, Refusal> {
         return Ok(0);
     }
     if let Some(b) = o.bench {
+        if o.format != Format::Zstd {
+            return Err(refuse(1, "benchmark mode is only compatible with zstd format \n"));
+        }
         let dictionary = dictionary(&o)?.map(|(d, _)| d);
         o.files = files;
         return bench::run(version, &mut o, b, dictionary.as_ref());

@@ -8,7 +8,7 @@ use std::{
     io::{self, BufReader, BufWriter, Read, Write},
     os::unix::ffi::{OsStrExt, OsStringExt},
     path::Path,
-    process::{Command, ExitStatus, Stdio},
+    process::ExitStatus,
 };
 
 /// Whether the program that writes this command's output ended by SIGPIPE, because
@@ -31,10 +31,8 @@ pub enum Format {
     /// Also LZMA and lzip, which xz(1) reads.
     Xz,
     Lzop,
-    /// Also gzip, xz, and LZMA, which zstd(1) reads.
+    /// Also gzip, xz, LZMA, and LZ4, which zstd(1) reads.
     Zstd,
-
-    /// Wonderland has no LZ4 decoder, so lz4(1) is run if it is installed.
     Lz4,
 }
 use Format::*;
@@ -310,7 +308,6 @@ impl Input {
             // Standard input has no name to choose a format by, so only the
             // family's own formats reach here.
             Source::Stdin => decode(format, head.chain(io::stdin()), output),
-            Source::File(file) if format == Lz4 => lz4(file, output),
             Source::File(file) => decode(format, head.chain(file), output),
             Source::Gzip(input) => {
                 return input.expand(output).map_err(|(path, error)| Failure {
@@ -348,15 +345,17 @@ fn decode(format: Format, input: impl Read + Send + 'static, output: impl Write)
         Bzip2 => bzip2::filter(input, output),
         Zstd => zstd(input, output),
         Lzop => lzop(input, output),
-        Gzip | Lz4 => Err(io::ErrorKind::Unsupported.into()),
+        Lz4 => lz4(BufReader::new(input), output),
+        Gzip => Err(io::ErrorKind::Unsupported.into()),
     }
 }
 
-/// zstd -dcf reads the files of gzip and xz too, by how they start.
+/// zstd -dcf reads the files of gzip, xz, and lz4 too, by how they start.
 fn foreign(head: &[u8]) -> Option<Format> {
     match head {
         [0x1f, 0x8b, ..] => Some(Gzip),
         [0xfd, b'7', b'z', b'X', ..] | [0x5d, 0, 0, ..] => Some(Xz),
+        [0x04, 0x22, 0x4d, 0x18] => Some(Lz4),
         _ => None,
     }
 }
@@ -383,6 +382,7 @@ fn zstd(mut input: impl Read + Send + 'static, mut output: impl Write) -> io::Re
             }
             Ok(())
         }
+        Some(Lz4) => lz4(whole, output),
         Some(_) => {
             let mut meter = bu_xz::Meter::default();
             bu_xz::decode(whole, &mut output, bu_xz::Options::default(), &mut meter)?;
@@ -419,29 +419,14 @@ fn lzop(input: impl Read, output: impl Write) -> io::Result<()> {
     result.and(flushed)
 }
 
-/// lz4(1), -d and -c. The file is the child's standard input, so its name is
-/// never part of the command.
-fn lz4(file: File, mut output: impl Write) -> io::Result<()> {
-    let mut child = Command::new("lz4")
-        .arg("-dc")
-        .stdin(file)
-        .stdout(Stdio::piped())
-        .spawn()
-        .map_err(|e| {
-            let reason = format!("cannot run lz4: {}", bu_diag::file_error(&e));
-            io::Error::other(reason)
-        })?;
-    let mut stream = child.stdout.take().expect("the pipe was requested");
-    let copied = io::copy(&mut stream, &mut output).and_then(|_| output.flush());
-    // The child stops on its next write once the pipe is closed.
-    drop(stream);
-    let status = child.wait()?;
-    copied?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(io::Error::other("lz4 failed"))
-    }
+/// All that lz4 -dc reads. What precedes a fault is written.
+fn lz4(mut input: impl io::BufRead, output: impl Write) -> io::Result<()> {
+    let mut output = BufWriter::new(output);
+    let result = bu_lz4::decode_all(&mut input, &mut output);
+    let flushed = output.flush();
+    // A second attempt to flush on drop could write to a closed pipe again.
+    let _ = output.into_parts();
+    result.and(flushed)
 }
 
 #[cfg(test)]

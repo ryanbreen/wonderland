@@ -195,7 +195,6 @@ fn bzip_error(err: bu_bzip2::DecodeError) -> io::Error {
     use bu_bzip2::DecodeError::*;
     match err {
         Io(err) => return err,
-        Randomised => return bad("randomised bzip2 blocks lack a published decoding table"),
         Limit => return bad("decoder step limit exceeded"),
         Magic => bu_sys::eprintln!("bzip2: (stdin) is not a bzip2 file."),
         Truncated | Corrupt => {

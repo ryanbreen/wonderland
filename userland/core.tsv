@@ -631,6 +631,7 @@ crates/bu-keyboard
 crates/bu-lines
 crates/bu-locale
 crates/bu-login
+crates/bu-lz4
 crates/bu-lzo
 crates/bu-lzw
 crates/bu-mac

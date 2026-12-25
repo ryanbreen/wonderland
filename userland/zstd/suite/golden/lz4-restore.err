@@ -1,0 +1,3 @@
+{prog}: cut.lz4: unfinished lz4 stream 
+{prog}: sum.lz4: lz4 decompression error : ERROR_contentChecksum_invalid 
+2 files decompressed :    339 bytes total 

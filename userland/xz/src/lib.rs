@@ -400,23 +400,25 @@ fn process(path: &Path, cmd: &Command, meter: &mut Meter) -> io::Result<()> {
     if (src.dev(), src.ino()) != (meta.dev(), meta.ino()) {
         return Err(io::Error::other("Input file changed"));
     }
-    // With -f, unlink the destination before exclusive creation.
-    // Unlinking a symlink leaves the referent intact.
+    // Before the conversion, so that a link to the input does not go for nothing.
     if cmd.force && (same(&src, Path::new(&dest)) || same(&link, Path::new(&dest))) {
         return Err(io::Error::other("Input and output are the same file"));
     }
-    if cmd.force && fs::symlink_metadata(&dest).is_ok() {
-        // The old file goes only for a conversion that can start.
-        if cmd.mode == Mode::Compress {
-            bu_xz::check_encode(cmd.opt, &cmd.intervals())?;
-        } else {
-            bu_xz::check_decode(cmd.opt)?;
-            bu_xz::check_format(File::open(path)?, cmd.opt)?;
-        }
-        fs::remove_file(&dest)?;
+    // With -f, an old file stays until the new one is complete, and then the new one
+    // takes its name. A link goes, and what it leads to stays.
+    let dest = Path::new(&dest);
+    let old = cmd.force && fs::symlink_metadata(dest).is_ok();
+    if old && fs::symlink_metadata(dest)?.is_dir() {
+        return Err(Uncreated::wrap(io::Error::other(
+            "Cannot remove: Is a directory",
+        )));
     }
-    let (guard, out) =
-        bu_sys::ScratchFile::create(Path::new(&dest).into()).map_err(Uncreated::wrap)?;
+    let place = if old {
+        dest.with_file_name(format!(".xz-{}.tmp", std::process::id()))
+    } else {
+        dest.to_owned()
+    };
+    let (guard, out) = bu_sys::ScratchFile::create(place).map_err(Uncreated::wrap)?;
     let created = out.metadata()?;
     let mut regrouped = Ok(());
     let result: io::Result<()> = (|| {
@@ -450,9 +452,12 @@ fn process(path: &Path, cmd: &Command, meter: &mut Meter) -> io::Result<()> {
     })();
     drop(out);
     result?;
+    if old {
+        fs::rename(guard.path(), dest).map_err(Uncreated::wrap)?;
+    }
     guard.keep()?;
     if !cmd.keep {
-        if !same(&link, path) || !same(&created, Path::new(&dest)) {
+        if !same(&link, path) || !same(&created, dest) {
             return Err(io::Error::other("File changed during conversion"));
         }
         fs::remove_file(path)?

@@ -28,6 +28,7 @@ pub enum Format {
     Gzip,
     Xz,
     Lzma,
+    Lz4,
 }
 impl Format {
     pub fn suffix(self) -> &'static str {
@@ -36,6 +37,7 @@ impl Format {
             Self::Gzip => ".gz",
             Self::Xz => ".xz",
             Self::Lzma => ".lzma",
+            Self::Lz4 => ".lz4",
         }
     }
 }
@@ -209,7 +211,7 @@ Compression:
       --rsyncable            keep outputs similar when inputs are
   -D DICT                    use a dictionary, for -d also
       --patch-from=FILE      use FILE as a dictionary, for -d also
-      --format=FORMAT        write zstd, gzip, xz, or lzma
+      --format=FORMAT        write zstd, gzip, xz, lzma, or lz4
 
 Dictionaries:
       --train                make a dictionary from the inputs, one sample in
@@ -252,7 +254,7 @@ Messages:
   -v, --verbose              show more
       --[no-]progress        show or hide progress
 
-N may end in KiB or MiB. -d also reads gzip, xz, and lzma data.
+N may end in KiB or MiB. -d also reads gzip, xz, lzma, and lz4 data.
 ";
 
 /// The number of cores that -T0 uses.
@@ -657,6 +659,7 @@ impl Options {
                         b"gzip" => Format::Gzip,
                         b"xz" => Format::Xz,
                         b"lzma" => Format::Lzma,
+                        b"lz4" => Format::Lz4,
                         _ => return Err(incorrect(b)),
                     }
                 }

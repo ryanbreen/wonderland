@@ -157,6 +157,18 @@ fn force_keeps_the_old_file_when_nothing_can_be_converted() {
         assert_eq!(std::fs::read(input).unwrap(), b"input", "{args:?}");
         std::fs::remove_file(old).unwrap();
     }
+    // What ends too early, or needs too much memory, shows that only on the way.
+    std::fs::write(&data, vec![b'x'; 9 << 20]).unwrap();
+    assert!(xz(&["-0f", &data], &[]).status.success());
+    let packed = std::fs::read(&archive).unwrap();
+    for (input, args) in [(&packed[..packed.len() - 20], &["-df"][..]), (&packed, &["-dfM100KiB"])] {
+        std::fs::write(&data, b"old").unwrap();
+        std::fs::write(&archive, input).unwrap();
+        let result = xz(&[args, &[&archive]].concat(), &[]);
+        assert_eq!(result.status.code(), Some(1), "{args:?}");
+        assert_eq!(std::fs::read(&data).unwrap(), b"old", "{args:?}");
+        assert_eq!(std::fs::read_dir(&root).unwrap().count(), 2, "{args:?}");
+    }
     std::fs::remove_dir_all(root).unwrap();
 }
 

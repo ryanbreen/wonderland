@@ -125,9 +125,9 @@
     {
       "id": "randomised",
       "argv": [
-        "-dc"
+        "-t"
       ],
-      "source": "manual"
+      "source": "gnu"
     },
     {
       "id": "level-1",

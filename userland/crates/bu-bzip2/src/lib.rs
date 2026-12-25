@@ -5,6 +5,7 @@
 mod decode;
 mod encode;
 mod mtf;
+mod randomised;
 mod sort;
 
 pub use decode::{decode, decode_observed, decode_small, DecodeError, Meter};
