@@ -1,6 +1,6 @@
 //! POSIX ed numbers lines from 1 and uses address 0 for insertion at the start.
 //! Marks and global selections follow line identities as offsets change.
-use super::{format::Format, Result, ADDRESS};
+use super::{format::Form, Result, ADDRESS};
 use history::{Change, Edit, History};
 use std::{
     collections::{BTreeMap, HashMap},
@@ -52,9 +52,13 @@ pub struct Buffer {
     saved: u64,
     /// Nobody saves it, so that it is never one with changes that can be lost.
     pub(crate) passing: bool,
-    /// How its lines end in its file, and how they did when that was read or written.
-    pub(crate) format: Format,
-    saved_format: Format,
+    /// The form of its file, and what it was when that was read or written.
+    pub(crate) form: Form,
+    saved_form: Form,
+    /// A last line without an end stays so in the file.
+    pub(crate) keeps_end: bool,
+    /// What the options were that binary changed: textwidth, wrapmargin, and expandtab.
+    pub(crate) before_binary: Option<(usize, usize, bool)>,
     partial: bool,
     pending: Change,
     /// What the command that runs changed, put in, or copied, for the marks [ and ].
@@ -83,11 +87,15 @@ impl Buffer {
         self.version
     }
     pub fn modified(&self) -> bool {
-        !self.passing && (self.version != self.saved || self.format != self.saved_format)
+        let (mut form, saved) = (self.form, self.saved_form);
+        if !self.keeps_end {
+            form.open = saved.open;
+        }
+        !self.passing && (self.version != self.saved || form != saved)
     }
     /// How many bytes end a line in the file.
     pub fn end(&self) -> usize {
-        self.format.end()
+        self.form.ends.end()
     }
     pub fn line(&self, n: usize) -> Option<&[u8]> {
         self.lines.get(n.checked_sub(1)?).map(|l| l.text.as_ref())
@@ -108,11 +116,11 @@ impl Buffer {
     }
     pub(crate) fn saved(&mut self) {
         self.saved = self.version;
-        self.keep_format();
+        self.keep_form();
     }
-    /// The format is the one of the file.
-    pub(crate) fn keep_format(&mut self) {
-        self.saved_format = self.format;
+    /// The form is the one of the file.
+    pub(crate) fn keep_form(&mut self) {
+        self.saved_form = self.form;
     }
     pub(crate) fn range(&self, lo: usize, hi: usize) -> Vec<u8> {
         let mut bytes = Vec::new();
@@ -128,6 +136,8 @@ impl Buffer {
         *self = Self {
             clock: self.clock,
             levels: self.levels,
+            keeps_end: self.keeps_end,
+            before_binary: self.before_binary,
             registers: std::mem::take(&mut self.registers),
             ..Self::default()
         };

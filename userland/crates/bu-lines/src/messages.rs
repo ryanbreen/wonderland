@@ -54,7 +54,23 @@ const MESSAGES: &[(&str, &str, bool)] = &[
         false,
     ),
     ("Argument required", "E471: Argument required", false),
+    (
+        super::settings::UNMODIFIABLE,
+        "E21: Cannot make changes, 'modifiable' is off",
+        false,
+    ),
+    (
+        super::files::UNWRITTEN,
+        "E142: File not written: Writing is disabled by 'write' option",
+        false,
+    ),
+    (super::format::NO_ENCODING, super::format::NO_ENCODING, true),
     (super::files::IGNORED, "E479: No match", false),
+    (
+        super::files::UNFIT,
+        "E513: Write error, conversion failed (make 'fenc' empty to override)",
+        false,
+    ),
     ("No range allowed", "E481: No range allowed", false),
     ("Not enough room", "E36: Not enough room", false),
     (

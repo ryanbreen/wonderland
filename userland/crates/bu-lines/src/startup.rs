@@ -166,7 +166,7 @@ impl Editor {
         self.starting = false;
         self.sources.clear();
         self.buffer.forget_changes();
-        self.buffer.keep_format();
+        self.buffer.keep_form();
         for line in &wrong {
             if visual {
                 self.messages.push(line.clone());

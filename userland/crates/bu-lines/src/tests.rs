@@ -363,6 +363,7 @@ fn each_substitution_of_a_line_has_its_own_count() {
 #[test]
 fn a_unique_sort_keeps_lines_that_differ_in_their_bytes() {
     with_file("sort", b"\xff\nB\n\xfe\nb\n\xff\n", |e, _| {
+        run(e, "e ++bin").unwrap();
         run(e, "sort iu").unwrap();
         assert_eq!(e.buffer.bytes(), b"B\n\xfe\n\xff\n");
     });
@@ -875,12 +876,91 @@ fn a_file_with_carriage_returns_keeps_them_and_so_does_its_copy() {
         run(e, "w!").unwrap();
         assert!(e.take_note().ends_with("\" [dos] 2L, 11B written"));
         assert_eq!(fs::read(&path).unwrap(), b"one\r\ntwo!\r\n");
+        run(e, "set fenc=latin1 bomb noeol").unwrap();
+        e.preserve().unwrap();
+        run(e, "e!").unwrap();
+        e.recover(name, false).unwrap();
+        assert_eq!(e.value("fenc"), b"latin1");
+        assert!(e.flag("bomb") && !e.flag("eol"));
+        run(e, "e! | w!").unwrap();
         // The format alone is a change to save.
         run(e, "set ff=unix").unwrap();
         assert_eq!(run(e, "q"), Err(MODIFIED));
         run(e, "w").unwrap();
         assert_eq!(fs::read(&path).unwrap(), b"one\ntwo!\n");
     });
+}
+
+#[test]
+fn a_file_gets_its_end_its_mark_and_its_encoding_back() {
+    // Measured, except where a character does not fit: Vim writes another one then.
+    for (file, commands, said, written) in [
+        (&b"a\nb"[..], &[][..], "[noeol] 2L, 3B", &b"a\nb\n"[..]),
+        (b"a\nb", &["set nofixeol"], "[noeol] 2L, 3B", b"a\nb"),
+        (b"a\nb", &["set bin"], "[noeol] 2L, 3B", b"a\nb"),
+        (b"a\r\nb\r\n", &["e ++bin"], "2L, 6B", b"a\r\nb\r\n"),
+        (b"\xe9\n", &[], "[converted] 1L, 3B", b"\xe9\n"),
+        (
+            b"\xe9\r\n",
+            &["set ff=unix"],
+            "[converted][dos] 1L, 4B",
+            b"\xe9\n",
+        ),
+        (
+            b"\xe9\n",
+            &["set fenc=utf-8"],
+            "[converted] 1L, 3B",
+            b"\xc3\xa9\n",
+        ),
+        (
+            b"\xe9\n",
+            &["s/$/\u{20ac}/"],
+            "[converted] 1L, 3B",
+            b"\xe9\n",
+        ),
+        (
+            b"\xe9\xa4\n",
+            &["e ++enc=latin9"],
+            "[converted] 1L, 6B",
+            b"\xe9\xa4\n",
+        ),
+        (
+            b"\xff\xfea\0\n\0",
+            &[],
+            "[converted] 1L, 4B",
+            b"\xff\xfea\0\n\0",
+        ),
+        (b"\xef\xbb\xbfa\n", &[], "1L, 5B", b"\xef\xbb\xbfa\n"),
+        (b"\xef\xbb\xbfa\n", &["set nobomb"], "1L, 5B", b"a\n"),
+        (
+            b"\xe9\n",
+            &["set fencs=utf-8", "e"],
+            "[ILLEGAL BYTE in line 1] 1L, 2B",
+            b"\xe9\n",
+        ),
+        (
+            b"\xe9\n",
+            &["e ++enc=utf-8 ++bad=X"],
+            "[ILLEGAL BYTE in line 1] 1L, 2B",
+            b"X\n",
+        ),
+    ] {
+        with_file("form", file, |e, dir| {
+            let mut note = e.take_note();
+            for command in commands {
+                run(e, command).unwrap();
+                let new = e.take_note();
+                note = if command.starts_with('e') { new } else { note };
+            }
+            assert!(
+                note.ends_with(&format!("doc\" {said}")),
+                "{note} {commands:?}"
+            );
+            let result = run(e, "w");
+            assert_eq!(result.is_err(), commands.concat().contains('\u{20ac}'));
+            assert_eq!(fs::read(dir.join("doc")).unwrap(), written, "{commands:?}");
+        });
+    }
 }
 
 #[test]

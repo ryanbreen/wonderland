@@ -377,7 +377,7 @@ impl Editor {
             return Err(MODIFIED);
         }
         // The format that the command names is the one of the next file.
-        let forced = self.forced.take();
+        let forced = std::mem::take(&mut self.forced);
         let result = self.file_command(b'w', None, b"", false, &mut std::io::sink());
         self.forced = forced;
         result
@@ -438,6 +438,13 @@ impl Editor {
             self.note = self.describe();
             return Ok(());
         }
+        let options = match self.other_file(number) {
+            Some(other) => other.local.clone(),
+            None if number == self.number => self.local(),
+            None => self.settings.fresh(),
+        };
+        let asked = self.forced.binary;
+        self.forced.binary = asked.or(options.flag("binary"));
         // Read it first: a file that cannot be read leaves the text as it is.
         let disk = Disk::now(name);
         let readonly = std::mem::replace(&mut self.options.readonly, self.settings.only_read);
@@ -446,18 +453,13 @@ impl Editor {
             _ => self.read(name, true, false, out).map(Some),
         };
         self.options.readonly = readonly;
+        self.forced.binary = asked;
         let mut reading = read?;
         let answer = match &reading {
             Some(_) if number == self.number && self.recovery.marked == name => Answer::Edit,
-            Some(reading) => {
-                let options = match self.other_file(number) {
-                    Some(other) => other.local.clone(),
-                    None if number == self.number => self.local(),
-                    None => self.settings.fresh(),
-                };
-                self.answer_for(name, &reading.data, &options)
-                    .inspect_err(|_| self.mention(name))?
-            }
+            Some(reading) => self
+                .answer_for(name, &reading.data, &options)
+                .inspect_err(|_| self.mention(name))?,
             None => Answer::Edit,
         };
         if let Some(flags) = reading.as_mut().and_then(|reading| reading.flags.as_mut()) {
@@ -470,11 +472,14 @@ impl Editor {
         let before = again.then(|| self.buffer.past(most));
         self.make_room(number, name, keep);
         self.went = None;
-        let (data, format) = match &reading {
-            Some(reading) => (&reading.data[..], reading.format),
-            None => (&b""[..], self.fresh_format()),
+        let (data, form) = match &reading {
+            Some(reading) => (&reading.data[..], reading.form),
+            None => (&b""[..], self.fresh_form()),
         };
-        self.load(name, data, format);
+        self.load(name, data, form);
+        if let Some(on) = asked {
+            self.set_binary(on);
+        }
         if answer == Answer::OnlyRead {
             self.set_flag("readonly", true);
         }
@@ -1258,7 +1263,7 @@ impl Editor {
     }
     pub(crate) fn make_new(&mut self, keep: bool) {
         self.make_room(0, b"", keep);
-        self.load(b"", b"", self.fresh_format());
+        self.load(b"", b"", self.fresh_form());
         self.quiet = true;
     }
 

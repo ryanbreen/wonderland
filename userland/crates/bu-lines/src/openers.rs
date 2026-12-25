@@ -10,7 +10,6 @@ use std::{
     ffi::OsStr,
     fs::{self, File, OpenOptions, TryLockError},
     hash::{DefaultHasher, Hash, Hasher},
-    io::Read,
     os::unix::{
         ffi::OsStrExt,
         fs::{MetadataExt, OpenOptionsExt},
@@ -216,22 +215,20 @@ impl Editor {
                 copy: None,
             });
         }
-        let mut last = copies.into_iter().max_by_key(|copy| copy.time)?;
-        // The letter of the format comes before the text.
-        let skipped = u64::from(last.formatted);
-        let mut copy = Vec::new();
-        last.reader.read_to_end(&mut copy).ok()?;
+        let last = copies.into_iter().max_by_key(|copy| copy.time)?;
+        let (process, path) = (last.process?, last.path.clone());
+        let (copy, _) = last.text().ok()?;
         // A copy has a newline after each line.
         let newline: &[u8] = match text.last() {
             None | Some(b'\n') => b"",
             _ => b"\n",
         };
-        let same = copy.get(skipped as usize..) == Some(&[text, newline].concat()[..]);
+        let same = copy == [text, newline].concat();
         (!same).then_some(Opener {
-            process: last.process?,
+            process,
             running: false,
             modified: true,
-            copy: Some(last.path),
+            copy: Some(path),
         })
     }
 }

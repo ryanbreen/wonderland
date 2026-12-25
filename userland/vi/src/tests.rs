@@ -103,6 +103,9 @@ fn filename_never_becomes_shell_syntax() {
     });
     let name = b"a'$(printf BAD)\";\xff";
     ed.open(name, &mut io::sink()).unwrap();
+    // The bytes of the name come back as they are, and not as latin1.
+    ed.command(b"set bin", &mut io::empty(), &mut io::sink())
+        .unwrap();
     ed.command(br#"r !printf '\%s' "%""#, &mut io::empty(), &mut io::sink())
         .unwrap();
     // What is read goes below the one empty line of a new text.

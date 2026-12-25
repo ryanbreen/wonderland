@@ -843,6 +843,7 @@ impl Visual {
                 Ok(())
             }
             (b'q', b':' | b'/' | b'?') if self.anchor.is_none() => self.open_line_window(k, b"", 0),
+            (b'r' | OVER, _) if self.editor.modifiable().is_err() => self.editor.modifiable(),
             (b'r', _) => {
                 self.replace_characters(character, entered)?;
                 self.goal = None;
@@ -1141,6 +1142,14 @@ impl Visual {
             self.say(TOO_LARGE);
         }
         let (op, count) = self.take_count_to(most)?;
+        let changes = match op {
+            Some(op) => op != b'y',
+            None => changes(keys, self.anchor.is_some()),
+        };
+        if changes {
+            let fixed = self.editor.modifiable();
+            fixed.inspect_err(|_| self.anchor = None)?;
+        }
         let n = count.max(1);
         if keys.0 == 0 && matches!(k, b';' | b',') {
             let (mut kind, target) = self.find.clone().ok_or("No previous find")?;
@@ -1457,6 +1466,7 @@ impl Visual {
 
     /// Undo some changes, or redo them, and go to where the last of them was.
     fn travel(&mut self, steps: isize) -> Result<()> {
+        self.editor.modifiable()?;
         // Measured: '' goes back to where the cursor was before an undo or a redo, and U
         // goes on with the line that another command changed last.
         self.keep_original();
@@ -1479,7 +1489,7 @@ impl Visual {
         self.editor.leave_jump(1, 0);
         let mut said = vec![note];
         said.retain(|line| !line.is_empty());
-        let mut headed = false;
+        let (mut headed, mut printed) = (false, false);
         (self.starting, self.editor.caller) = (true, true);
         let mut commands = commands.into_iter();
         let mut alone = self.pos.row == 1;
@@ -1500,6 +1510,14 @@ impl Visual {
                     text.extend(self.editor.explain(error));
                 }
             }
+            // Measured: what is said of a file that was read or written takes the place of the
+            // messages before it, but not of what a command printed.
+            let sized = [&b"B"[..], b"B written", b"[New]"];
+            let sized = sized.iter().any(|end| self.message.ends_with(end));
+            if sized && self.message.starts_with(b"\"") && !printed {
+                said.clear();
+            }
+            printed |= !text.is_empty();
             for part in [std::mem::take(&mut self.message), text] {
                 let part = part.strip_suffix(b"\n").unwrap_or(&part);
                 if !part.is_empty() {
@@ -2059,5 +2077,17 @@ impl Number {
         };
         let sign = if value < 0 { "-" } else { "" };
         format!("{sign}{:0width$}", value.unsigned_abs()).into_bytes()
+    }
+}
+
+/// Whether a command that is no operator changes the text, or starts to.
+fn changes((first, key): Keys, selecting: bool) -> bool {
+    match first {
+        0 if selecting => b"cdxXDCSsRrJpPuU~<>=!IA\x01\x18".contains(&key),
+        0 => b"iaAIoORxXsDCSpPJuU~&\x01\x18\x12".contains(&key),
+        b'g' => b"iIRpPJ&-+\x01\x18?uU~q".contains(&key) && (selecting || !b"?uU~q".contains(&key)),
+        b'[' | b']' => matches!(key, b'p' | b'P'),
+        b'r' => true,
+        _ => false,
     }
 }

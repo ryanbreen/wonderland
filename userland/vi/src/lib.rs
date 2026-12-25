@@ -54,6 +54,10 @@ view starts read-only. Use :w! for an explicit write.
   -S FILE      run the commands in FILE once the first file is open
   -r           recover saved edits, or list available recovery files
   -t TAG       open the definition named by TAG
+  -b           read and write files as they are, without a newline that is missing
+               at the end, line ends of other systems, or encodings
+  -m           do not write files, until the option write is set
+  -M           the same, and do not change text, until modifiable is set
   -R           require an explicit override to write the current file
   -s           suppress prompts and notices (ex)
   -s SCRIPT    read typed keys from SCRIPT first (vi, view)
@@ -78,6 +82,9 @@ macro_rules! options {
             // Vim has no long spelling for -w.
             Spec::short_value("window", 'w'),
             Spec::short_only("visual", 'v'),
+            Spec::short_only("binary", 'b'),
+            Spec::short_only("unwritten", 'm'),
+            Spec::short_only("unchanged", 'M'),
             Spec::short_only("recover", 'r'),
             Spec::new("tag", Some('t'), Arg::Required),
             Spec::new("help", None, Arg::Flag),
@@ -158,6 +165,7 @@ pub fn run_with_args(
         ..Default::default()
     };
     let mut initial = Vec::new();
+    let mut settings = Vec::new();
     let mut windows = None;
     for opt in options {
         // A script file name must be its own argument, and a session records
@@ -201,6 +209,9 @@ pub fn run_with_args(
             }
             "version" => return diag.version(version, 0),
             "readonly" => opts.readonly = true,
+            "binary" => settings.push("set binary"),
+            "unwritten" => settings.push("set nowrite"),
+            "unchanged" => settings.push("set nowrite nomodifiable"),
             "silent" => silent = true,
             "startup" => opts.startup = opt.value.map(OsStr::to_owned),
             "scriptin" => {
@@ -290,6 +301,11 @@ pub fn run_with_args(
     }
     if let Err(e) = editor.initialize(visual, &mut io::stdout()) {
         return diag.error(e, 1);
+    }
+    for setting in settings {
+        if let Err(e) = editor.command(setting.as_bytes(), &mut io::empty(), &mut io::sink()) {
+            return diag.error(e, 1);
+        }
     }
     if list {
         // A startup file can name the folders of the copies.

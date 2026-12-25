@@ -23,6 +23,10 @@ Run COMMAND once the first file is open. +LINE goes to that line, and + alone to
 Several of them run in the order in which they are given. One can have several lines, and the text for append comes from
 those, never from the input.
 .TP
+.B \-b, \-m, \-M
+Read and write files as they are, write no file, or neither write a file nor change text. The options binary, write, and
+modifiable do so too.
+.TP
 .B \-r
 Recover the edits of FILE that were saved when the editor or the system stopped. Without
 FILE, list the edits that can be recovered.
@@ -94,9 +98,9 @@ z^ prints those before that, z. puts it in the middle, and z= does so and draws 
 .TP
 .B e[dit], r[ead], w[rite], wq, x[it], q[uit], f[ile]
 Open, read, and write files, and leave. ++ff=dos, ++ff=unix, or ++ff=mac in front of a name says how the lines of the file
-end, which LINE ENDS in
+end, ++enc=NAME what its encoding is, and ++bin that nothing is to be converted, which LINE ENDS and ENCODINGS in
 .BR vi (1)
-explains. With \-s or \-u ex looks for no format until set nocompatible or set ffs=unix,dos. r !COMMAND reads from a command, and w !COMMAND writes to one,
+explain. With \-s or \-u ex looks for no format until set nocompatible or set ffs=unix,dos. r !COMMAND reads from a command, and w !COMMAND writes to one,
 which saves nothing. w >>FILE adds to a file that exists, and w! >>FILE makes one too. wq and x do not leave while the file being edited lacks
 changes, such as after wq OTHER. With ! they all go on where changes would be lost, those that another
 program made to the file too. A text without a name takes the one of a file that it is written to, except with >>. With \-s

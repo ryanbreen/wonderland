@@ -814,6 +814,10 @@ impl Editor {
         if what.takes_file_options() {
             self.file_options(&mut args)?;
         }
+        let steps = matches!(what, More::Undo | More::Earlier | More::Later);
+        if steps || matches!(what, More::Sort | More::Align(_) | More::Retab) {
+            self.modifiable()?;
+        }
         let all = (1, self.buffer.len().max(1));
         let here = (self.buffer.dot.max(1), self.buffer.dot.max(1));
         // With ! text that is not saved stays, and nothing is lost.

@@ -12,6 +12,7 @@ pub mod command_line;
 mod commands;
 mod digraphs;
 pub mod display;
+mod encoding;
 mod endings;
 mod extended;
 mod file;
@@ -234,8 +235,8 @@ pub struct Editor {
     read_only: Option<u64>,
     /// Whether the text can replace the file of its name.
     disk: files::Disk,
-    /// The format that a command names for the file that it reads or writes.
-    forced: Option<format::Format>,
+    /// What a command says about the form of the file that it reads or writes.
+    forced: format::Forced,
     last_pattern: Vec<u8>,
     /// The last pattern in the form that searches, with what it was made from.
     compiled: Option<(Made, Rc<Pattern>)>,
@@ -817,7 +818,7 @@ impl Editor {
                 // that cannot be opened does not count against the exit status.
                 self.last_error = Some(err);
                 if [UNOPENED, UNREADABLE].contains(&err) {
-                    self.load(name, b"", format::Format::Unix);
+                    self.load(name, b"", format::Form::default());
                     self.disk = files::Disk::unreadable(name);
                 }
                 if err == UNREADABLE {

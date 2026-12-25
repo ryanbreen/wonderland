@@ -485,7 +485,7 @@ impl Editor {
             self.later.push_back(Later::First(command));
             return Ok(());
         }
-        self.forced = None;
+        self.forced = Default::default();
         let note = self.take_note();
         let before = (self.buffer.dot, self.went.take());
         if self.ask && command.iter().all(u8::is_ascii_digit) {
@@ -867,7 +867,7 @@ impl Editor {
                     self.note = earlier;
                 }
             }
-            self.forced = None;
+            self.forced = Default::default();
             if self.options.ex && !self.ask {
                 // Only a screen has more to do for the place.
                 if let Some((row, _)) = self.went.take() {
@@ -994,6 +994,9 @@ impl Editor {
         };
         if cmd == b'#' && !ex {
             return Ok(());
+        }
+        if b"aicdxjmtrs&~<>uR".contains(&cmd) || cmd == b'!' && range.is_some() {
+            self.modifiable()?;
         }
         if ex && range.is_some() && b"FIePRLSHKJV@T".contains(&cmd) {
             return Err(more::NO_RANGE);

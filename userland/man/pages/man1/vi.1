@@ -24,6 +24,12 @@ line, + alone goes to the last line, and +/PATTERN goes to the first match.
 Open a window for each FILE, one above the other, side by side with \-O, or each on a tab page of its own with \-p.
 N is how many to open. \-o and \-O open as many as there is room for, and \-p opens 10 at most.
 .TP
+.B \-b
+Turn the option binary on for every file, as LINE ENDS explains.
+.TP
+.B \-m, \-M
+Write no file until the option write is set, and with \-M change no text until modifiable is set.
+.TP
 .B \-r
 Recover the edits of FILE that were saved when the editor or the system stopped. Without
 FILE, list the edits that can be recovered.
@@ -457,6 +463,27 @@ of it. An edit that is recovered has the format that it had.
 .B :set ff=dos, :set ff=unix
 Save the text in another format from now on. The option fileformat (ff) belongs to each buffer.
 .TP
+.B :set noeol, :set nofixeol, :set bin
+A file whose last line has no newline opens with [noeol], and the option endofline (eol) is off. The newline is written
+all the same, unless fixendofline (fixeol) is off or binary (bin) is on. With bin every byte is text, nothing is
+converted, and textwidth, wrapmargin, and expandtab are off until nobin. ++bin and ++nobin do that for one :e, or for one
+:r or :w.
+.SH ENCODINGS
+The text is UTF-8 in the editor. A file that is not is converted when it opens, vi says [converted], and :w writes it as it was.
+.TP
+.B :set fencs=ucs-bom,utf-8,latin1
+The encodings to try, in this order: ucs-bom, which is a mark at the start of the file, utf-8 or default, latin1,
+iso-8859-15, cp1252, utf-16, utf-16le, ucs-2, and ucs-2le. The first that fits the whole file is the one, and latin1 always fits.
+Without any that fits, vi says [ILLEGAL BYTE in line N], keeps the bytes, and shows them as codes.
+.TP
+.B :set fenc=latin1, :set bomb, :set nobomb
+Save the text in another encoding from now on, and with a mark at the start or without one. A text with a character that
+the encoding lacks is not saved.
+.TP
+.B :e ++enc=latin1, :w ++enc=utf-16le FILE
+Read or write with an encoding, whatever fencs and fenc say. With ++bad=X a byte that is no character becomes an X, with
+++bad=drop it goes away, and with ++bad=keep it stays, as it does without ++bad.
+.TP
 .B :e ++ff=dos, :w ++ff=dos FILE
 Read or write a file in a format, whatever it looks like. ++ff comes before the file's name in :r, :sp, :n, and the other
 commands that open or save files too.
@@ -514,12 +541,13 @@ undone and no text is kept for it. undoreload (ur) is the number of lines up to 
 \-1 for any number.
 .TP
 .B Files and commands
-autoprint (ap), autowrite (aw), belloff (bo), directory (dir), errorbells (eb), exrc, fileformat (ff), fileformats
-(ffs), history (hi), which is how many command lines and searches are kept, keywordprg (kp), mesg, path (pa), prompt, readonly (ro), redraw, remap, shell (sh), slowopen (slow), swapfile (swf), taglength (tl), tags (tag),
+autoprint (ap), autowrite (aw), belloff (bo), binary (bin), bomb, buflisted (bl), directory (dir), endofline (eol),
+errorbells (eb), exrc, fileencoding (fenc), fileencodings (fencs), fileformat (ff), fileformats (ffs), fixendofline (fixeol),
+modifiable (ma), without which no text changes, write, without which no file is written, history (hi), which is how many command lines and searches are kept, keywordprg (kp), mesg, path (pa), prompt, readonly (ro), redraw, remap, shell (sh), slowopen (slow), swapfile (swf), taglength (tl), tags (tag),
 term, terse, timeout (to), timeoutlen (tm), warn, and writeany (wa)
 .PP
 A setting that vi always has can be named and changes nothing: noautoread, backspace=2, nobackup,
-nocompatible, nocursorline, encoding=utf-8, fileencoding=utf-8, fixendofline,
+nocompatible, nocursorline, encoding=utf-8,
 nolazyredraw, nomodeline, mouse=, nospell, startofline, notitle, ttyfast, noundofile, and
 novisualbell. Any other value for these is refused. belloff can be empty or all,
 and nrformats takes only the kinds above.
@@ -602,8 +630,9 @@ commands that open a window are refused. A range that goes backwards is refused,
 .IP \(bu 2
 A mapping takes no <buffer>, <unique>, or <script>, and one that maps to itself stops after 32 steps.
 .IP \(bu 2
-Of the arguments with ++ only ++ff is there, and ++enc=utf-8. ++bin, ++bad, ++edit, and other values of ++enc are refused.
-A character that takes the place of a line's end in the format mac shows as ^M.
+Encodings other than those that ENCODINGS names are refused, and so is ++edit for :r. Where bytes are no characters, Vim shows ?
+and makes the file read-only, and where a character does not fit the encoding, it writes another one and says so. vi loses
+nothing in either case. A character that takes the place of a line's end in the format mac shows as ^M.
 .IP \(bu 2
 A count is at most 100000, except before a command that goes to a line or a column or takes whole lines,
 such as G, j, and dd. A command that would make more than 1 GiB of text is refused.

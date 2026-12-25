@@ -1,5 +1,9 @@
 //! POSIX.1-2024 ex, Preserve, Recover and -r.
-use super::{format::Format, openers::Marker, seen, Editor, Result, MODIFIED, WRITE};
+use super::{
+    format::{Form, Format},
+    openers::Marker,
+    seen, Editor, Result, MODIFIED, WRITE,
+};
 use std::{
     ffi::OsStr,
     fs::{self, File, Metadata, OpenOptions},
@@ -14,11 +18,13 @@ use std::{
 
 const SAVE: &str = "Cannot preserve edit buffer";
 const READ: &str = "Cannot read recovery data";
-// Private format v2: signature, Unix nanoseconds (u128 LE), length of what comes
-// after the name (u64 LE), absolute pathname terminated by NUL, the first letter
-// of the name of the file's format, then the text with a newline after each line.
-const MAGIC: &[u8] = b"Wonderland ex recovery 2\n";
-// Earlier builds wrote the bytes of the file, without a letter for the format.
+// Private format v3: signature, Unix nanoseconds (u128 LE), length of what comes
+// after the name (u64 LE), absolute pathname terminated by NUL, a line for the
+// form of the file, then the text with a newline after each line.
+const MAGIC: &[u8] = b"Wonderland ex recovery 3\n";
+// Earlier builds wrote the first letter of the file's format instead of the line, and before
+// that the bytes of the file.
+const LETTER: &[u8] = b"Wonderland ex recovery 2\n";
 const EARLIER: [&[u8]; 2] = [b"Wonderland ex recovery 1\n", b"Breenix ex recovery 1\n"];
 pub(crate) const PREFIX: &str = ".bu-ex-";
 
@@ -113,8 +119,8 @@ pub(crate) struct Record {
     pub(crate) time: u128,
     pub(crate) name: Vec<u8>,
     size: u64,
-    /// Whether it says what the format is.
-    pub(crate) formatted: bool,
+    /// The signature, which says what is in front of the text.
+    kind: Vec<u8>,
     pub(crate) path: PathBuf,
     /// The process that wrote it.
     pub(crate) process: Option<u32>,
@@ -128,8 +134,7 @@ fn read_record(path: &Path) -> io::Result<Record> {
     (&mut reader)
         .take(longest)
         .read_until(b'\n', &mut signature)?;
-    let formatted = signature == MAGIC;
-    if !formatted && !EARLIER.contains(&&signature[..]) {
+    if ![MAGIC, LETTER].contains(&&signature[..]) && !EARLIER.contains(&&signature[..]) {
         return Err(io::ErrorKind::InvalidData.into());
     }
     let mut time = [0; size_of::<u128>()];
@@ -154,8 +159,39 @@ fn read_record(path: &Path) -> io::Result<Record> {
         time: u128::from_le_bytes(time),
         name,
         size,
-        formatted,
+        kind: signature,
     })
+}
+
+impl Record {
+    /// The text, and the form of the file if the copy says it.
+    pub(crate) fn text(mut self) -> io::Result<(Vec<u8>, Option<Form>)> {
+        let mut data = Vec::new();
+        self.reader.read_to_end(&mut data)?;
+        let wrong = || io::Error::from(io::ErrorKind::InvalidData);
+        if data.len() as u64 != self.size {
+            return Err(wrong());
+        }
+        let (form, head) = if self.kind == MAGIC {
+            let end = data.iter().position(|&b| b == b'\n').ok_or_else(wrong)?;
+            (Form::from_line(&data[..end]).ok_or_else(wrong)?, end + 1)
+        } else if self.kind == LETTER {
+            let known = [Format::Unix, Format::Dos, Format::Mac];
+            let named = |ends: &Format| Some(&ends.name().as_bytes()[0]) == data.first();
+            let ends = known.into_iter().find(named).ok_or_else(wrong)?;
+            (
+                Form {
+                    ends,
+                    ..Form::default()
+                },
+                1,
+            )
+        } else {
+            return Ok((data, None));
+        };
+        data.drain(..head);
+        Ok((data, Some(form)))
+    }
 }
 
 /// The whole name of a file, which is the same for each way to write it.
@@ -275,8 +311,9 @@ impl Editor {
             created: Instant::now(),
             retain: false,
         };
-        // The format could not be told from the bytes of every file, so it goes with them.
-        let data = [&self.value("fileformat")[..1], &self.buffer.bytes()].concat();
+        // The form could not be told from the text, so it goes with it.
+        let form = self.buffer.form.line();
+        let data = [form.as_bytes(), &self.buffer.bytes()].concat();
         let f = &mut snap.file;
         for part in [
             MAGIC,
@@ -395,24 +432,14 @@ impl Editor {
         if previous {
             self.remark("Previous versions are available for recovery");
         }
-        let mut data = Vec::new();
-        latest.reader.read_to_end(&mut data).map_err(|_| READ)?;
-        if data.len() as u64 != latest.size {
-            return Err(READ);
-        }
+        let (mut data, form) = latest.text().map_err(|_| READ)?;
         let number = self.number_of(&name).unwrap_or(0);
-        let format = match latest.formatted {
-            true if data.is_empty() => return Err(READ),
-            true => {
-                let known = [Format::Unix, Format::Dos, Format::Mac];
-                let letter = data.remove(0);
-                let named = |format: &Format| format.name().as_bytes()[0] == letter;
-                known.into_iter().find(named).ok_or(READ)?
-            }
-            false => self.decode(&mut data, true).0,
+        let form = match form {
+            Some(form) => form,
+            None => self.decode(&mut data, true).0,
         };
         self.make_room(number, &name, false);
-        self.load(&name, &data, format);
+        self.load(&name, &data, form);
         self.disk = super::files::Disk::now(&name);
         self.buffer.mark_recovered();
         if self.ask {

@@ -2,7 +2,8 @@
 //! manual (options.txt) that people set most.
 use super::{
     address::number,
-    format::{formats, Format},
+    encoding::{encodings, Encoding},
+    format::{formats, Form, Format, NO_ENCODING},
     maps, Editor, Result, WRITE,
 };
 use bu_bytes::ByteSlice;
@@ -25,7 +26,10 @@ const OPTIONS: &[Entry] = &[
     ("autowrite", "aw", Flag(false)),
     ("beautify", "bf", Flag(false)),
     ("belloff", "bo", Text(b"")),
+    ("binary", "bin", Flag(false)),
+    ("bomb", "", Flag(false)),
     ("breakat", "brk", Text(b" \t!@*-+;:,./?")),
+    ("buflisted", "bl", Flag(true)),
     ("cindent", "cin", Flag(false)),
     ("cinkeys", "cink", Text(b"0{,0},0),0],:,0#,!^F,o,O,e")),
     ("cinoptions", "cino", Text(b"")),
@@ -37,13 +41,21 @@ const OPTIONS: &[Entry] = &[
     ("directory", "dir", Text(b"")),
     ("display", "dy", Text(b"")),
     ("edcompatible", "ed", Flag(false)),
+    ("endofline", "eol", Flag(true)),
     ("equalalways", "ea", Flag(true)),
     ("equalprg", "ep", Text(b"")),
     ("errorbells", "eb", Flag(false)),
     ("expandtab", "et", Flag(false)),
     ("exrc", "", Flag(false)),
+    ("fileencoding", "fenc", Text(b"")),
+    (
+        "fileencodings",
+        "fencs",
+        Text(b"ucs-bom,utf-8,default,latin1"),
+    ),
     ("fileformat", "ff", Text(b"unix")),
     ("fileformats", "ffs", Text(b"unix,dos")),
+    ("fixendofline", "fixeol", Flag(true)),
     ("gdefault", "gd", Flag(false)),
     ("hidden", "hid", Flag(false)),
     ("history", "hi", Number(50)),
@@ -58,6 +70,7 @@ const OPTIONS: &[Entry] = &[
     ("listchars", "lcs", Text(b"eol:$")),
     ("magic", "", Flag(true)),
     ("mesg", "", Flag(true)),
+    ("modifiable", "ma", Flag(true)),
     ("nrformats", "nf", Text(b"bin,octal,hex")),
     ("number", "nu", Flag(false)),
     ("numberwidth", "nuw", Number(4)),
@@ -126,6 +139,7 @@ const OPTIONS: &[Entry] = &[
     ("wrap", "", Flag(true)),
     ("wrapmargin", "wm", Number(0)),
     ("wrapscan", "ws", Flag(true)),
+    ("write", "", Flag(true)),
     ("writeany", "wa", Flag(false)),
 ];
 
@@ -138,9 +152,6 @@ const FIXED: &[(&str, &str, &[&str])] = &[
     ("compatible", "cp", &["no"]),
     ("cursorline", "cul", &["no"]),
     ("encoding", "enc", &["=utf-8", "=utf8"]),
-    ("fileencoding", "fenc", &["=", "=utf-8", "=utf8"]),
-    ("fileencodings", "fencs", &["=utf-8", "=utf8"]),
-    ("fixendofline", "fixeol", &[""]),
     ("lazyredraw", "lz", &["no"]),
     ("modeline", "ml", &["no"]),
     ("mouse", "", &["="]),
@@ -238,17 +249,20 @@ fn lookup(key: &[u8]) -> Option<Entry> {
 }
 
 /// Options that each file has values of its own for, or each window that shows one. The
-/// format is not here, because a text has its own wherever it is.
+/// form is not here, because a text has its own wherever it is.
 const LOCAL: &[&str] = &[
     "autoindent",
+    "binary",
     "cindent",
     "cinkeys",
     "cinoptions",
     "cinscopedecls",
     "cinwords",
     "expandtab",
+    "fixendofline",
     "linebreak",
     "list",
+    "modifiable",
     "nrformats",
     "number",
     "numberwidth",
@@ -339,10 +353,16 @@ impl Default for Settings {
 
 impl Settings {
     /// The options of a file that is new.
-    pub(crate) fn fresh_format(&self) -> Format {
-        let name = self.fresh.strings.get("fileformat");
-        name.and_then(|name| Format::from_name(name))
-            .unwrap_or_default()
+    pub(crate) fn fresh_form(&self) -> Form {
+        let text = |name| self.fresh.strings.get(name);
+        let ends = text("fileformat").and_then(|name| Format::from_name(name));
+        let encoding = text("fileencoding").and_then(|name| Encoding::from_name(name));
+        Form {
+            ends: ends.unwrap_or_default(),
+            open: false,
+            mark: self.fresh.flag("bomb").unwrap_or(false),
+            encoding: encoding.unwrap_or_default(),
+        }
     }
     pub(crate) fn fresh(&self) -> Local {
         let mut fresh = self.fresh.clone();
@@ -350,6 +370,8 @@ impl Settings {
         fresh
     }
 }
+
+pub(crate) const UNMODIFIABLE: &str = "The option modifiable is off";
 
 fn blanks(mut s: &[u8]) -> &[u8] {
     while matches!(s.first(), Some(b' ' | b'\t')) {
@@ -445,19 +467,21 @@ impl Editor {
         args: &[u8],
         out: &mut dyn Write,
     ) -> Result<()> {
-        let before = (self.local(), self.buffer.format);
+        let before = (self.local(), self.buffer.form);
         if scope == Scope::Global {
             // The values of a new file take the place of this one's for a moment.
             let fresh = self.settings.fresh.clone();
             self.set_local(fresh);
-            self.buffer.format = self.settings.fresh_format();
+            self.buffer.form = self.settings.fresh_form();
         }
         self.settings.touched.clear();
         let result = self.set(args, out);
         if scope != Scope::Local {
             let mut new = self.local();
-            let format = self.value("fileformat").to_vec();
-            new.strings.insert("fileformat", format);
+            for name in ["fileformat", "fileencoding"] {
+                new.strings.insert(name, self.value(name).to_vec());
+            }
+            new.flags.insert("bomb", self.buffer.form.mark);
             for name in std::mem::take(&mut self.settings.touched) {
                 let fresh = &mut self.settings.fresh;
                 if let Some(value) = new.flags.get(name) {
@@ -473,7 +497,7 @@ impl Editor {
         }
         if scope == Scope::Global {
             self.set_local(before.0);
-            self.buffer.format = before.1;
+            self.buffer.form = before.1;
         }
         result
     }
@@ -486,6 +510,9 @@ impl Editor {
             "number" => self.numbered,
             "ignorecase" => self.ignore_case,
             "readonly" => self.options.readonly,
+            "endofline" => !self.buffer.form.open,
+            "bomb" => self.buffer.form.mark,
+            "buflisted" => !self.unlisted,
             _ => self.settings.flags.get(key).copied().unwrap_or(default),
         }
     }
@@ -584,11 +611,12 @@ impl Editor {
     }
 
     fn set_text(&mut self, key: &'static str, value: Vec<u8>) {
-        if key == "fileformat" {
-            // It belongs to the text.
-            self.buffer.format = Format::from_name(&value).unwrap_or_default();
-        } else {
-            self.settings.strings.insert(key, value);
+        // These belong to the text.
+        let form = &mut self.buffer.form;
+        match key {
+            "fileformat" => form.ends = Format::from_name(&value).unwrap_or_default(),
+            "fileencoding" => form.encoding = Encoding::from_name(&value).unwrap_or_default(),
+            _ => drop(self.settings.strings.insert(key, value)),
         }
     }
 
@@ -596,8 +624,10 @@ impl Editor {
         let Some((key, _, Text(default))) = lookup(name.as_bytes()) else {
             return b"";
         };
-        if key == "fileformat" {
-            return self.buffer.format.name().as_bytes();
+        match key {
+            "fileformat" => return self.buffer.form.ends.name().as_bytes(),
+            "fileencoding" => return self.buffer.form.encoding.name().as_bytes(),
+            _ => {}
         }
         self.settings
             .strings
@@ -663,6 +693,9 @@ impl Editor {
             "number" => self.numbered = on,
             "ignorecase" => self.ignore_case = on,
             "readonly" => self.options.readonly = on,
+            "endofline" => return self.buffer.form.open = !on,
+            "bomb" => return self.buffer.form.mark = on,
+            "buflisted" => return self.unlisted = !on,
             "prompt" => {
                 self.prompt = on && !self.options.script;
                 if self.prompt {
@@ -672,6 +705,40 @@ impl Editor {
             _ => {}
         }
         self.settings.flags.insert(key, on);
+        if matches!(key, "binary" | "fixendofline") {
+            self.buffer.keeps_end = self.flag("binary") || !self.flag("fixendofline");
+        }
+    }
+    /// Fail if the option modifiable keeps the text as it is.
+    pub fn modifiable(&self) -> Result<()> {
+        match self.flag("modifiable") {
+            true => Ok(()),
+            false => Err(UNMODIFIABLE),
+        }
+    }
+    /// Vim's reference manual, binary: the options that could change what is written go with
+    /// it, and come back after it.
+    pub(crate) fn set_binary(&mut self, on: bool) {
+        let was = self.flag("binary");
+        self.set_flag("binary", on);
+        let new = match on {
+            true if was => return,
+            true => {
+                let number = |name| self.stored_number(name);
+                let old = (number("textwidth"), number("wrapmargin"));
+                self.buffer.before_binary = Some((old.0, old.1, self.stored_flag("expandtab")));
+                (0, 0, false)
+            }
+            false => match self.buffer.before_binary.take() {
+                Some(old) => old,
+                None => return,
+            },
+        };
+        self.store_number("textwidth", new.0);
+        self.store_number("wrapmargin", new.1);
+        self.set_flag("expandtab", new.2);
+        let names = ["textwidth", "wrapmargin", "expandtab"];
+        self.settings.touched.extend(names);
     }
 
     pub(crate) fn set(&mut self, args: &[u8], out: &mut dyn Write) -> Result<()> {
@@ -686,7 +753,7 @@ impl Editor {
             let end = s.iter().take_while(|b| !blank(b)).count();
             let start = s;
             let result = self.set_one(&mut s, out);
-            if result.is_err() {
+            if result.is_err() && result != Err(NO_ENCODING) {
                 self.detail = start[..end].to_vec();
             }
             result?;
@@ -748,7 +815,10 @@ impl Editor {
             if s.first().is_some_and(|b| !blank(b)) {
                 return Err(INVALID);
             }
-            self.set_flag(key, on);
+            match key {
+                "binary" => self.set_binary(on),
+                _ => self.set_flag(key, on),
+            }
             return Ok(());
         }
         if !matches!(turn, Turn::On) {
@@ -805,6 +875,14 @@ impl Editor {
         }
         let new = string(s);
         let value = changed(self.value(key), &new, change, LISTS.contains(&key));
+        let missing = match key {
+            "fileencodings" => encodings(&value).err(),
+            "fileencoding" => Some(&value[..]).filter(|name| Encoding::from_name(name).is_none()),
+            _ => None,
+        };
+        if let Some(name) = missing {
+            return Err(self.blame(name, NO_ENCODING));
+        }
         if !is_valid(key, &value) {
             return Err(INVALID);
         }
@@ -837,12 +915,15 @@ impl Editor {
 
     fn set_default(&mut self, (key, _, kind): Entry) -> Result<()> {
         match kind {
+            Flag(on) if key == "binary" => self.set_binary(on),
             Flag(on) => self.set_flag(key, on),
             Number(n) if key == "undolevels" => self.store_number(key, n),
             Number(_) => {
                 self.settings.numbers.remove(key);
             }
-            Text(value) if key == "fileformat" => self.set_text(key, value.to_vec()),
+            Text(value) if matches!(key, "fileformat" | "fileencoding") => {
+                self.set_text(key, value.to_vec());
+            }
             Text(_) => {
                 self.settings.strings.remove(key);
             }
@@ -862,6 +943,7 @@ const LISTS: &[&str] = &[
     "completeopt",
     "directory",
     "display",
+    "fileencodings",
     "fileformats",
     "listchars",
     "nrformats",
@@ -906,6 +988,7 @@ fn is_valid(key: &str, value: &[u8]) -> bool {
     match key {
         "fileformat" => Format::from_name(value).is_some(),
         "fileformats" => formats(value).is_some(),
+
         "nrformats" => value
             .split(|&b| b == b',')
             .all(|part| [&b""[..], b"bin", b"octal", b"hex"].contains(&part)),
