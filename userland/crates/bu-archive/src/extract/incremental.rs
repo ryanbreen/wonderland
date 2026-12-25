@@ -129,7 +129,12 @@ impl Root {
                         resolve(p)
                     }
                 };
-                self.move_directory(&operand(name)?, &operand(target)?)?;
+                let (from, to) = (operand(name)?, operand(target)?);
+                // Without the parts that --strip-components removes, neither is a name.
+                if from.is_empty() && to.is_empty() {
+                    continue;
+                }
+                self.move_directory(&from, &to)?;
             }
         }
         Ok(())
@@ -152,6 +157,11 @@ impl Root {
                 format!("dumpdir rename: {}", bu_diag::file_error(&err)),
             )
         })?;
+        // Several directories can lose their names and become the top directory. The
+        // inventory of one does not know the files of the others, or even its own.
+        if top && o.strip != 0 {
+            return Ok(());
+        }
         let keep = dumpdir::names(data);
         let mut budget = unpack::METADATA_LIMIT;
         for child in children(&dir, &mut budget)? {
@@ -185,7 +195,12 @@ impl Root {
             if remove {
                 if o.verbose {
                     let mut out = o.messages();
-                    let name = reporting::in_marks(&reporting::tar_name(&full));
+                    let mut whole = match &o.extraction.top {
+                        Some(top) => [top, b"/".as_slice()].concat(),
+                        None => vec![],
+                    };
+                    whole.extend(&full);
+                    let name = reporting::in_marks(&reporting::tar_name(&whole));
                     out.write_all(&[b"tar: Deleting ", &name[..], b"\n"].concat())?;
                 }
                 purge(&dir, child, &mut budget)?;

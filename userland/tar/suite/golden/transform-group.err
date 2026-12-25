@@ -1,2 +1,2 @@
 {prog}: Invalid transform replacement: back reference out of range
-Try '{prog} --help' or '/usr/bin/tar --usage' for more information.
+Try '{prog} --help' or '{prog} --usage' for more information.

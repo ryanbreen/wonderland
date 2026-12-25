@@ -232,6 +232,15 @@ pub fn normalize_stderr(bytes: &[u8], binary: &Path) -> Vec<u8> {
         }
         normalized.extend_from_slice(line);
     }
+    // tar and cpio also name the program as it was started: Try 'tar --help' or
+    // '/usr/bin/tar --usage'.
+    for option in ["--usage'", "--quoting-style=help'"] {
+        let from = [b"'", path, b" ", option.as_bytes()].concat();
+        if let Some(at) = normalized.windows(from.len()).position(|w| w == from) {
+            let to = [&b"'{prog} "[..], option.as_bytes()].concat();
+            normalized.splice(at..at + from.len(), to);
+        }
+    }
     normalized
 }
 

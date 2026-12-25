@@ -702,12 +702,11 @@ pub fn builtin(argv: impl Iterator<Item = OsString>, shell: &Shell) -> ExitCode 
     run(argv, Some(shell), shell.charset, &shell.numbers)
 }
 
-/// The text that the built-in writes for a format and its values, and whether
-/// it is without errors.
-pub fn text(format: &OsString, values: &[OsString], shell: &Shell) -> (Vec<u8>, bool) {
-    let mut text = Vec::new();
+/// Write what the built-in makes of a format and its values, and return
+/// whether it is without errors.
+pub fn text(out: &mut impl Write, format: &OsString, values: &[OsString], shell: &Shell) -> bool {
     let result = render(
-        &mut text,
+        out,
         format.as_bytes(),
         values,
         Some(shell),
@@ -718,7 +717,7 @@ pub fn text(format: &OsString, values: &[OsString], shell: &Shell) -> (Vec<u8>, 
         complain(&error, Some(shell));
         true
     });
-    (text, !failed)
+    !failed
 }
 
 /// Report an error of the format.

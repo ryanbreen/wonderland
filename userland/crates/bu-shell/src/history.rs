@@ -468,6 +468,8 @@ impl Shell {
                 b""
             }
             _ if keeps => b"\n",
+            // As the original does for a line that could have a here-document.
+            _ if !open.elements && text.windows(2).any(|two| two == b"<<") => b"\n",
             Between::Blank => b" ",
             Between::Semicolon => b"; ",
             Between::Newline => b"\n",

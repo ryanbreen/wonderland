@@ -1,0 +1,4 @@
+# A program, a command substitution, and a process substitution read from the coprocess.
+coproc cat; echo hi >&${COPROC[1]}; eval "exec ${COPROC[1]}>&-"; cat <&${COPROC[0]}; wait
+coproc cat; echo hi >&${COPROC[1]}; eval "exec ${COPROC[1]}>&-"; x=$(cat <&"${COPROC[0]}"); echo "$x"; wait
+coproc cat; echo hi >&${COPROC[1]}; eval "exec ${COPROC[1]}>&-"; read x < <(cat <&${COPROC[0]}); echo "$x"; wait

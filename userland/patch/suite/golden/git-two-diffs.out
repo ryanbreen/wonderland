@@ -1,0 +1,5 @@
+patching file d/g
+patching file a
+patching file b
+patching file h (copied from d/g)
+patching file z (copied from b)

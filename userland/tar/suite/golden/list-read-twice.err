@@ -1,0 +1,2 @@
+{prog}: inner: file list requested from command line already read from command line
+{prog}: Exiting with failure status due to previous errors

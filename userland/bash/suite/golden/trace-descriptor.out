@@ -1,0 +1,21 @@
+in
++ echo out
+out
++ set +x
++ BASH_XTRACEFD=9
++ eval 'echo in'
+++ echo in
+= 0
++ BASH_XTRACEFD=9
+out
++ set +x
++ echo out
++ unset BASH_XTRACEFD
+= 0
+q
++ echo q
+hi
+= 0
+bash: line 1: BASH_XTRACEFD: 77: invalid value for trace file descriptor
+0
+= 0

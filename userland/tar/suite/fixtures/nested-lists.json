@@ -1,0 +1,9 @@
+{
+  "entries": [
+    {"path": "outer", "kind": "file", "mode": "0644", "text": "a\n-T inner\nb\n"},
+    {"path": "inner", "kind": "file", "mode": "0644", "text": "c\n"},
+    {"path": "a", "kind": "file", "mode": "0644", "text": "1\n"},
+    {"path": "b", "kind": "file", "mode": "0644", "text": "2\n"},
+    {"path": "c", "kind": "file", "mode": "0644", "text": "3\n"}
+  ]
+}
