@@ -111,6 +111,7 @@
       "env": {
         "BTEST_PROCESS": "alive"
       }
-    }
+    },
+    {"id":"stuck","argv":["-nzs","{name}"],"source":"gnu","env":{"BTEST_PROCESS":"alive"}}
   ]
 }

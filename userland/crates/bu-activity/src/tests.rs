@@ -496,6 +496,12 @@ fn a_file_that_starts_with_a_comment_names_the_system_that_wrote_it() {
     assert!(replay("sadf", &["-J", "-H"], &records).is_err());
 }
 #[test]
+fn half_a_second_rounds_the_interval_up() {
+    let records = [(1, "1.00 0\n"), (4, "3.50 0\n")].map(|(time, up)| with(time, "uptime", up));
+    let text = replay("sadf", &["-d"], &records).unwrap();
+    assert!(text.lines().last().unwrap().contains(";3;"), "{text}");
+}
+#[test]
 fn the_times_of_s_and_e_are_those_that_the_report_shows() {
     let records = [0, 1, 2, 3].map(|hour| with(hour * 3600 + 1, "offset", "7200"));
     let shown = |args: &[&str]| {
