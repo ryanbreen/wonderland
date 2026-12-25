@@ -190,6 +190,13 @@ enum Method {
     Basic,
     Digest(Digest),
 }
+impl Method {
+    /// RFC 7616 section 3.4.3: with this quality of protection, the response
+    /// covers the body too.
+    fn hashes_body(&self) -> bool {
+        matches!(self, Self::Digest(digest) if digest.qop == Some("auth-int"))
+    }
+}
 
 fn hex(bytes: &[u8]) -> Vec<u8> {
     bytes
@@ -414,6 +421,10 @@ impl Gate {
     pub fn start_basic(&mut self) {
         self.method = Some(Method::Basic);
     }
+    /// Whether the next value depends on the body of the request.
+    pub fn hashes_body(&self) -> bool {
+        self.method.as_ref().is_some_and(Method::hashes_body)
+    }
     /// The Proxy-Authorization value, once the proxy has asked.
     pub fn field(&mut self, verb: &[u8], target: &[u8], body: &[u8]) -> Option<Vec<u8>> {
         let login = &self.login;
@@ -467,6 +478,10 @@ impl Auth {
     /// colon in the name from the one after it.
     pub fn send_basic(&mut self) {
         self.session = Some((Vec::new(), Method::Basic));
+    }
+    /// Whether the next value depends on the body of the request.
+    pub fn hashes_body(&self) -> bool {
+        self.session.as_ref().is_some_and(|own| own.1.hashes_body())
     }
     pub fn request_field(&mut self, url: &Url, verb: &[u8], body: &[u8]) -> Option<Vec<u8>> {
         if !self.covers(url) {
@@ -552,6 +567,20 @@ mod tests {
         assert_eq!(basic_field(b"test:123\xc2\xa3"), b"Basic dGVzdDoxMjPCow==");
         // The same bytes from a Latin-1 terminal pass through unchanged.
         assert_eq!(basic_field(b"a:\xa3"), b"Basic YTqj");
+    }
+
+    #[test]
+    fn only_auth_int_covers_the_body() {
+        let login = login(b"u", b"p");
+        for (qop, covers) in [
+            ("auth", false),
+            ("auth-int", true),
+            ("auth-int,auth", false),
+        ] {
+            let field = format!("Digest realm=\"r\", nonce=\"n\", qop=\"{qop}\"");
+            let (method, _) = choose(&login, [field.as_bytes()].into_iter(), false).unwrap();
+            assert_eq!(method.hashes_body(), covers, "{qop}");
+        }
     }
 
     // RFC 7616 section 3.9.1, both algorithms.
