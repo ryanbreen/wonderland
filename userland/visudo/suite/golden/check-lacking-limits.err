@@ -1,5 +1,3 @@
 policy:1:21: the setting "log_subcmds" is not supported
-policy:1:33: the setting "runchroot" is not supported
-policy:2:6: netgroups are not supported
 policy:3:8: the tag INTERCEPT is not supported
 policy:4:8: the option ROLE is not supported

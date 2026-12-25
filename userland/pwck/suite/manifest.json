@@ -56,7 +56,7 @@
         "db/etc/passwd",
         "db/etc/shadow"
       ],
-      "source": "gnu",
+      "source": "manual",
       "fixture": "damaged",
       "tree": [
         "db/etc/passwd",
@@ -71,7 +71,7 @@
         "db/etc/passwd",
         "db/etc/shadow"
       ],
-      "source": "gnu",
+      "source": "manual",
       "fixture": "damaged",
       "tree": [
         "db/etc/passwd",
