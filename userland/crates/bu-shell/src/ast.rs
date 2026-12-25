@@ -63,6 +63,8 @@ pub struct Param {
     pub name: Name,
     /// `${!name}`, where the value names another parameter.
     pub indirect: bool,
+    /// `$name` without braces, which text from a brace expansion can lengthen.
+    pub bare: bool,
     pub op: Op,
 }
 

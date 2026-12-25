@@ -598,6 +598,19 @@ impl Shell {
         Ok(())
     }
 
+    /// Whether a built-in that a signal interrupted reads on. In bash it does
+    /// after the action for the signal, except in its posix mode.
+    pub fn reads_on(&mut self) -> Flow<bool> {
+        let number = self.traps.interrupting();
+        let action = number.and_then(|number| self.traps.actions.get(&number));
+        let acts = action.is_some_and(|action| !action.is_empty());
+        let goes_on = acts && self.bash && !self.option(Opt::Posix);
+        if goes_on {
+            self.run_traps()?;
+        }
+        Ok(goes_on)
+    }
+
     /// Run the action for SIGCHLD of bash, once for each child that ended. The
     /// children that end while it runs, as its own do, have none.
     fn run_child_trap(&mut self, action: &Bytes) -> Flow {

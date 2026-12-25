@@ -557,6 +557,9 @@ pub fn mapfile(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
             Ok(Some(line)) => line,
             Ok(None) => break,
             Err(error) if error.kind() == io::ErrorKind::Interrupted => {
+                if shell.reads_on()? {
+                    continue;
+                }
                 return Ok(128 + shell.traps.interrupting().unwrap_or(0));
             }
             Err(error) => {
@@ -637,6 +640,11 @@ impl Lines {
         let stops = || shell.traps.interrupting().is_some();
         if !self.whole {
             let (line, end) = read_part(delimiter, usize::MAX, None, stops)?;
+            self.line.extend(line);
+            if end == End::Signal {
+                return Err(io::ErrorKind::Interrupted.into());
+            }
+            let line = std::mem::take(&mut self.line);
             return Ok((end == End::Delimiter || !line.is_empty()).then_some(line));
         }
         loop {
@@ -646,15 +654,16 @@ impl Lines {
                 let line = std::mem::take(&mut self.line);
                 return Ok((!line.is_empty()).then_some(line));
             }
+            self.start = 0;
             self.text.resize(1 << 16, 0);
-            let count = loop {
+            let read = loop {
                 match sys::read(0, &mut self.text) {
                     Err(error) if error.kind() == io::ErrorKind::Interrupted && !stops() => {}
-                    result => break result?,
+                    result => break result,
                 }
             };
-            self.text.truncate(count);
-            self.start = 0;
+            self.text.truncate(*read.as_ref().unwrap_or(&0));
+            let count = read?;
             self.ended = count == 0;
         }
     }

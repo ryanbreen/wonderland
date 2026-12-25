@@ -846,12 +846,17 @@ impl Shell {
             let State::Ended(Some(status)) = job.state() else {
                 continue;
             };
-            if status.signal().is_none() || job.hidden {
+            // One that ended quietly is still there for `jobs`.
+            let quiet = [
+                None,
+                Some(SIGTERM),
+                Some(SIGINT),
+                Some(Signal::PIPE.number()),
+            ];
+            if quiet.contains(&status.signal()) || job.hidden {
                 continue;
             }
-            if status.signal() != Some(SIGTERM) {
-                self.report_job(job);
-            }
+            self.report_job(job);
             // From now on it is a job only to `wait`.
             let mut job = self.jobs.remove(index);
             job.hidden = true;

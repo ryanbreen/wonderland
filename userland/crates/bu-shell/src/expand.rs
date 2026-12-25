@@ -803,6 +803,8 @@ impl Shell {
                 }
                 let value = match op {
                     Op::Transform(letter) => self.transform_one(name, value, *letter)?,
+                    // The numbers do not count without a value.
+                    Op::Slice { .. } if self.bash && value.is_none() => None,
                     _ => {
                         // Nothing is not even a place for a replacement.
                         let kept = value.is_some() || !matches!(op, Op::Replace { .. });

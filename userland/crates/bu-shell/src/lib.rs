@@ -229,8 +229,7 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
     shell.from_string = has(b'c');
     let from_stdin = !has(b'c') && (has(b's') || words.is_empty());
     shell.from_stdin = from_stdin;
-    shell.interactive =
-        has(b'i') || from_stdin && words.is_empty() && bu_sys::isatty_fd(0) && bu_sys::isatty_fd(2);
+    shell.interactive = has(b'i') || from_stdin && bu_sys::isatty_fd(0) && bu_sys::isatty_fd(2);
     if shell.interactive {
         shell.toggles.set(Toggle::ExpandAliases, true);
     }

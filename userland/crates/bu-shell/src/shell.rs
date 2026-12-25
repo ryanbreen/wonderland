@@ -530,7 +530,7 @@ impl Shell {
             turns: 0,
             regex: None,
             getopts: (Vec::new(), 0),
-            stack: (stack_address(), stack / 4 * 3),
+            stack: (stack_address(), stack - (stack / 4).min(1 << 20)),
         }
     }
 
@@ -1355,14 +1355,18 @@ pub enum End {
     /// There is no room for more.
     Full,
     Time,
+    /// A signal came, and what was read until then is kept.
+    Signal,
 }
 
 /// Read through a delimiter and report whether it was there. A command that
 /// shares the descriptor gets the bytes after it. A signal ends the read if
 /// `stops` says so.
 pub fn read_until(delimiter: u8, stops: impl Fn() -> bool) -> io::Result<(Bytes, bool)> {
-    let (line, end) = read_part(delimiter, usize::MAX, None, stops)?;
-    Ok((line, end == End::Delimiter))
+    match read_part(delimiter, usize::MAX, None, stops)? {
+        (_, End::Signal) => Err(io::ErrorKind::Interrupted.into()),
+        (line, end) => Ok((line, end == End::Delimiter)),
+    }
 }
 
 /// `read_until` with a limit in bytes and one in time. What comes after the
@@ -1393,7 +1397,7 @@ pub fn read_part(
         let part = &mut buffer[..want];
         let read = if let Some(limit) = &limit {
             if limit.interrupted() {
-                return Err(io::ErrorKind::Interrupted.into());
+                return Ok((line, End::Signal));
             }
             let Some(left) = limit.left() else {
                 return Ok((line, End::Time));
@@ -1404,7 +1408,7 @@ pub fn read_part(
             match poll_input(Some(io::stdin().as_fd()), wait) {
                 // The wait can end late, with input that came after the time.
                 Ok(true) if limit.left().is_some() => limit.read(part),
-                Ok(false) if pending => return Err(io::ErrorKind::Interrupted.into()),
+                Ok(false) if pending => return Ok((line, End::Signal)),
                 Ok(_) => continue,
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
                 Err(error) => Err(error),
@@ -1416,7 +1420,12 @@ pub fn read_part(
         };
         let count = match read {
             Ok(count) => count,
-            Err(error) if error.kind() == io::ErrorKind::Interrupted && !stops() => continue,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {
+                if stops() {
+                    return Ok((line, End::Signal));
+                }
+                continue;
+            }
             Err(error) => return Err(error),
         };
         if count == 0 {

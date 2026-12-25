@@ -267,7 +267,10 @@ impl Editor {
         let start = operator.start;
         let end = std::mem::replace(&mut self.point, start);
         let search = motion == ViCharSearch;
-        if !moved && motion != ViGotoMark && (start == end || search) {
+        // At the start of the line there is nothing before it.
+        let first = matches!(motion, BeginningOfLine | ViFirstPrint);
+        let moved = moved && !(first && start == end && operator.act != Act::Change);
+        if !moved && !first && motion != ViGotoMark && (start == end || search) {
             self.ring();
         }
         // `t` and the character that is next. A change takes that one.
@@ -605,6 +608,13 @@ impl Editor {
                 }
                 self.point += self.after(self.point);
                 Fine
+            }
+            // From the last character there is no next word.
+            ViNextWord
+                if self.point + self.after(self.point) >= self.line.len()
+                    && self.vi.operator.is_none() =>
+            {
+                Alert
             }
             ViNextWord => self.repeat_motion(Self::next_word, big),
             ViForwardWord | ViFword => self.repeat_motion(Self::next_word, false),

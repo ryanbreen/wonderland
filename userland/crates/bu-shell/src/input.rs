@@ -282,6 +282,14 @@ impl Input {
         self.buf[self.pos..].contains(&b'\n')
     }
 
+    /// Read on after the end that a here-document took. At a terminal, only
+    /// that key ended.
+    pub fn reopen(&mut self) {
+        if self.is_stdin() {
+            self.eof = false;
+        }
+    }
+
     /// Go on after a signal interrupted a command that was being read.
     pub fn resume(&mut self) {
         self.failed = None;

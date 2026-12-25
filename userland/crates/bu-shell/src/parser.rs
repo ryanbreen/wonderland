@@ -76,7 +76,7 @@ pub fn is_name(name: &[u8]) -> bool {
         && name.iter().all(|&b| name_byte(b))
 }
 
-fn name_byte(b: u8) -> bool {
+pub fn name_byte(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_'
 }
 
@@ -1695,7 +1695,11 @@ impl<'a> Parser<'a> {
                     .into_bytes();
                     message.extend(&pending.delimiter);
                     message.extend(b"')");
-                    self.host.warn(last.max(pending.line), &message);
+                    // A key that interrupts gives the command up.
+                    if self.input.failed.is_none() {
+                        self.host.warn(last.max(pending.line), &message);
+                        self.input.reopen();
+                    }
                     break;
                 };
                 let mut line = &line[..];
@@ -1976,6 +1980,7 @@ impl<'a> Parser<'a> {
             Part::Param(Box::new(Param {
                 name,
                 indirect: false,
+                bare: true,
                 op: Op::Value,
             }))
         };
@@ -2162,7 +2167,14 @@ impl<'a> Parser<'a> {
                 Some(b'#' | b'@' | b'*') => self.at(2) == Some(b'}'),
                 next => next.is_some_and(name_byte),
             };
-        let param = |name, op| Ok(Part::Param(Box::new(Param { name, indirect, op })));
+        let param = |name, op| {
+            Ok(Part::Param(Box::new(Param {
+                name,
+                indirect,
+                bare: false,
+                op,
+            })))
+        };
         if indirect {
             self.skip(1);
         }
@@ -2378,6 +2390,7 @@ impl<'a> Parser<'a> {
         Ok(Part::Param(Box::new(Param {
             name: Name::Special(b'?'),
             indirect: false,
+            bare: false,
             op: Op::Bad(text),
         })))
     }
@@ -2477,6 +2490,14 @@ impl<'a> Parser<'a> {
                 }
                 b'0'..=b'7' => {
                     let value = self.number(8, 2, (c - b'0').into());
+                    put(&[value as u8]);
+                }
+                b'x' if self.dialect.bash && self.raw(0) == Some(b'{') => {
+                    // As many digits as there are, of which the last two count.
+                    self.skip(1);
+                    let value = self.number(16, usize::MAX, 0);
+                    let closed = self.raw(0) == Some(b'}');
+                    self.skip(closed.into());
                     put(&[value as u8]);
                 }
                 b'x' | b'u' | b'U' if self.raw(0).is_some_and(|b| b.is_ascii_hexdigit()) => {
