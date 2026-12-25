@@ -254,7 +254,7 @@ loadunimap	kbd	2.7.1	kbd 2.7.1-2	6	https://www.kernel.org/pub/linux/utils/kbd/	u
 locale	GNU C Library	2.41	libc-bin 2.41-12+deb13u6	16	https://ftp.gnu.org/gnu/glibc/	unknown	0	none	2.41	libc-bin 2.41-12+deb13u6	same
 localedef	GNU C Library	2.41	libc-bin 2.41-12+deb13u6	12	https://ftp.gnu.org/gnu/glibc/	unknown	0	none	2.41	libc-bin 2.41-12+deb13u6	same
 locate	GNU Findutils	4.10.0	locate 4.10.0-3	35	https://ftp.gnu.org/gnu/findutils/	unknown	0	none	4.10.0	locate 4.10.0-3	same
-logger	util-linux	2.41.5	bsdutils 1:2.41.5-0+deb13u1	7	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	bsdutils 1:2.41.5-0+deb13u1	same
+logger	util-linux	2.41.5	bsdutils 1:2.41.5-0+deb13u1	24	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	bsdutils 1:2.41.5-0+deb13u1	same
 login	util-linux	2.41.5	login 1:4.16.0-2+really2.41.5-0+deb13u1	1	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	macos 1 (unknown)	2.41.5	login 1:4.16.0-2+really2.41.5-0+deb13u1	same
 logname	GNU Coreutils	9.7	coreutils 9.7-3	2	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 logoutd	shadow-utils	none	none	0	https://github.com/shadow-maint/shadow/releases	unknown	0	none	none	none	not compared
@@ -483,7 +483,7 @@ swapon	util-linux	2.41.5	mount 2.41.5-0+deb13u1	22	https://www.kernel.org/pub/li
 switch_root	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	1	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 sync	GNU Coreutils	9.7	coreutils 9.7-3	13	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 sysctl	procps	4.0.4	procps 2:4.0.4-9	24	https://gitlab.com/procps-ng/procps/-/tags	unknown	4	none	4.0.4	procps 2:4.0.4-9	same
-syslogd	GNU Inetutils	2.6	inetutils-syslogd 2:2.6-3+deb13u3	1	https://ftp.gnu.org/gnu/inetutils/	unknown	1	none	2.6	inetutils-syslogd 2:2.6-3+deb13u3	same
+syslogd	GNU Inetutils	2.6	inetutils-syslogd 2:2.6-3+deb13u3	7	https://ftp.gnu.org/gnu/inetutils/	unknown	1	none	2.6	inetutils-syslogd 2:2.6-3+deb13u3	same
 tabs	GNU ncurses	6.5+20250216	ncurses-bin 6.5+20250216-2	10	https://ftp.gnu.org/gnu/ncurses/	unknown	0	none	6.5+20250216	ncurses-bin 6.5+20250216-2	same
 tac	GNU Coreutils	9.7	coreutils 9.7-3	20	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 tail	GNU Coreutils	9.7	coreutils 9.7-3	37	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same

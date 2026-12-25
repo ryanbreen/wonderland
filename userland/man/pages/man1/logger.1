@@ -1,18 +1,120 @@
 .TH LOGGER 1 "December 2026" "Wonderland" "User Commands"
 .SH NAME
-logger \- send messages to the local logging socket
+logger \- send messages to the system log, a log server, or the journal
 .SH SYNOPSIS
-.B logger [OPTIONS] [MESSAGE ...]
+.B logger
+[OPTION ...] [MESSAGE ...]
 .SH DESCRIPTION
-Join words with spaces, or read records from standard input or \-f FILE. Split input lines into 1024-byte messages. Start a new message for a word that does not fit, and truncate individual operands to 1024 bytes. Use \-e to omit blank records. The default priority is user.notice.
+Join the words of MESSAGE with spaces and log them, or log each line of standard input. A
+line that is longer than the limit becomes several messages. A word that does not fit
+into a message starts another one, and a word longer than the limit is cut there.
 .PP
-\-t TAG selects the application. \-i includes the process ID. \-\-id=NUMBER supplies an explicit ID. Set the priority with \-p LEVEL or \-p FACILITY.LEVEL.
+The messages go to the log socket of this system in its own form, or with \-n to a server
+in the form of RFC 5424. The options follow logger of util-linux.
+.SH OPTIONS
+.TP
+.B \-t, \-\-tag TAG
+Name the program that the message is from. The default is the user's name. The form of
+RFC 5424 allows 48 bytes.
+.TP
+.B \-p, \-\-priority PRIORITY
+Set the priority, as FACILITY.LEVEL, as LEVEL, or as a number. The default is user.notice.
+Messages of the facility kern get the facility user.
+.TP
+.B \-\-prio\-prefix
+Take the priority from the start of each line that has one, such as <14>. The number is
+eight times the facility plus the level. A number below eight has no facility, and gets
+that of \-p. Other lines have the priority of \-p.
+.TP
+.B \-i, \-\-id[=ID]
+Add the process ID of logger, or this one.
+.TP
+.B \-f, \-\-file FILE
+Read the lines of FILE. With a message, the file is not read.
+.TP
+.B \-e, \-\-skip\-empty
+Leave empty lines out.
+.TP
+.B \-S, \-\-size SIZE
+Set the limit for the text of a message. The default is 1KiB. K, M, and G stand for
+powers of 1024, and KB, MB, and GB for powers of 1000. The original takes zero too, and
+then writes empty messages without an end.
+.TP
+.B \-s, \-\-stderr
+Write each message to standard error too, as it is sent.
+.TP
+.B \-\-no\-act
+Do everything but send the messages.
+.TP
+.B \-u, \-\-socket SOCKET
+Write to this socket. Datagrams are tried first, and then a stream.
+.TP
+.B \-\-socket\-errors on|off|auto
+Choose whether a socket that cannot be opened is an error. With auto, as by default, it is
+one on a system that runs systemd.
+.TP
+.B \-n, \-\-server HOST
+Send to the log server on HOST, with UDP (RFC 5426), or with TCP if UDP cannot be used.
+.TP
+.B \-P, \-\-port PORT
+Use this port or service. The default is syslog for UDP and syslog-conn for TCP, which are
+the ports 514 and 601 where /etc/services does not name them.
+.TP
+.B \-d, \-\-udp
+Use only UDP, or only datagrams for a socket.
+.TP
+.B \-T, \-\-tcp
+Use only TCP, or only a stream for a socket. A line end follows each message.
+.TP
+.B \-\-octet\-count
+Put the length of each message and a space before it, and no line end after it (RFC 6587).
+.TP
+.B \-\-rfc3164
+Use the older form, with the time and the name of this host without its domain.
+.TP
+.B \-\-rfc5424[=LIST]
+Use the form of RFC 5424. LIST has commas between its words: notime leaves the time out,
+nohost the name of the host, and notq what is known of the clock. A word that is none of
+these is named on standard error and left out.
+.TP
+.B \-\-msgid ID
+Set the message ID. It has no space.
+.TP
+.B \-\-sd\-id ID
+Start an element of structured data. ID is timeQuality, origin, meta, or a name, @, and the
+number of an enterprise. An element without a parameter is not sent.
+.TP
+.B \-\-sd\-param NAME="VALUE"
+Add a parameter to the element before it. In VALUE a backslash stands before each
+quotation mark, bracket ], and backslash. The quotation marks are part of the option, so a
+shell needs others around them.
 .PP
-\-s copies the encoded datagram to standard error. \-u PATH selects the socket. Use \-\-no\-act with \-\-socket\-errors=off to preview without a listener.
+The other forms ignore \-\-msgid, \-\-sd\-id, and \-\-sd\-param, as the original does.
+.TP
+.B \-\-journald[=FILE]
+Write one entry to the journal of systemd. Its fields are the lines of FILE or of standard
+input up to an empty line, each as NAME=VALUE. The lines of several MESSAGE fields become
+one message. Other options, except \-s and \-\-no\-act, change nothing about the entry.
+.SH ERRORS
+When the log goes away between two messages, logger opens it again. A message that it
+cannot send then is named on standard error, the next ones are tried, and the exit status
+is 1 at the end. The original loses one message each time, and ends with 0. With
+\-\-socket\-errors=on the first such error ends the program.
 .PP
-\-\-rfc3164 requests a traditional header. \-\-rfc5424 requests a versioned header. Append =notime,nohost,notq to omit the timestamp, host, and time quality information, or choose individual fields.
+Without a journal, \-\-journald is an error. The original ends with 0 and drops the entry.
+.SH LIMITS
+The clock's quality tells whether the clock is set from a time server, but not by how much
+it can be wrong. An entry for the journal must fit into one datagram, which is about 200 KiB
+on Linux. A longer one is refused.
 .SH HOSTS
 macOS has no logging socket for this use. Without \-u and \-n, logger hands the message
 to syslog(3) there, as Apple's own logger does. Read it with log(1). The log shows
 neither the tag nor the ID of \-i or \-\-id, and keeps messages below notice for a short
 time only: log show needs \-\-info or \-\-debug for those.
+.SH EXAMPLES
+.nf
+make 2>&1 | logger \-t build \-p local0.info
+logger \-n log.example.org \-T \-\-octet\-count "backup done"
+.fi
+.SH SEE ALSO
+syslogd(8), klogd(8)
