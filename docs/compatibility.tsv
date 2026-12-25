@@ -83,7 +83,7 @@ cronnext	cronie	1.7.2	cronie 1.7.2-4	19	https://github.com/cronie-crond/cronie/r
 crontab	cron	3.0pl1	cron 3.0pl1-197	15	https://tracker.debian.org/pkg/cron	unknown	0	none	3.0pl1	cron 3.0pl1-197	same
 csplit	GNU Coreutils	9.7	coreutils 9.7-3	25	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 ctrlaltdel	util-linux	2.41.5	util-linux-extra 2.41.5-0+deb13u1	4	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux-extra 2.41.5-0+deb13u1	same
-curl	curl	8.14.1	curl 8.14.1-2+deb13u7	1000	https://curl.se/changes.html	unknown	0	none	8.14.1	curl 8.14.1-2+deb13u7	same
+curl	curl	8.14.1	curl 8.14.1-2+deb13u7	1013	https://curl.se/changes.html	unknown	0	none	8.14.1	curl 8.14.1-2+deb13u7	same
 cut	GNU Coreutils	9.7	coreutils 9.7-3	24	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 cxxfilt	GNU Binutils	2.44	binutils 2.44-3	6	https://ftp.gnu.org/gnu/binutils/	unknown	0	none	2.44	binutils 2.44-3	same
 date	GNU Coreutils	9.7	coreutils 9.7-3	46	https://ftp.gnu.org/gnu/coreutils/	unknown	0	macos 1 (unknown)	9.7	coreutils 9.7-3	same
@@ -113,7 +113,7 @@ dump-utmp	GNU Accounting Utilities	6.6.4	acct 6.6.4-8	16	https://ftp.gnu.org/gnu
 dumpe2fs	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	16	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	none	1.47.2	e2fsprogs 1.47.2-3+b12	same
 dumpkeys	kbd	2.7.1	kbd 2.7.1-2	1	https://www.kernel.org/pub/linux/utils/kbd/	unknown	2	none	2.7.1	kbd 2.7.1-2	same
 e2freefrag	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	9	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	none	1.47.2	e2fsprogs 1.47.2-3+b12	same
-e2fsck	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	28	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	none	1.47.2	e2fsprogs 1.47.2-3+b12	same
+e2fsck	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	46	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	none	1.47.2	e2fsprogs 1.47.2-3+b12	same
 e2image	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	3	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	none	1.47.2	e2fsprogs 1.47.2-3+b12	same
 e2label	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	11	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	none	1.47.2	e2fsprogs 1.47.2-3+b12	same
 e2undo	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	3	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	none	1.47.2	e2fsprogs 1.47.2-3+b12	same

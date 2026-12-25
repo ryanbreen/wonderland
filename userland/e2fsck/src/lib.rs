@@ -2,14 +2,16 @@
 use bu_diag::Diagnostics;
 use bu_opt::{Arg, Parsed, Spec};
 use std::{
-    ffi::OsString,
+    ffi::{OsStr, OsString},
     io::{self, Error, ErrorKind, Result, Write},
     os::unix::ffi::OsStrExt,
     path::Path,
     process::ExitCode,
 };
-const HELP: &str = "Usage: e2fsck [-fvV] [-n|-p|-y] IMAGE
+const HELP: &str = "Usage: e2fsck [-fvV] [-n|-p|-y] [-b BLOCK] [-B SIZE] IMAGE
 Check an ext2, ext3, or ext4 image. Without a repair mode, ask before changes.
+  -b BLOCK Go by the copy of the superblock in this block
+  -B SIZE  Look for a superblock with blocks of this size alone
   -f       Inspect even a clean filesystem
   -n       Read only and decline repairs
   -p       Apply safe repairs without questions
@@ -27,6 +29,8 @@ const PASSES: [&str; 5] = [
     "group summary information",
 ];
 const OPTIONS: &[Spec] = &[
+    Spec::new("b", Some('b'), Arg::Required),
+    Spec::new("B", Some('B'), Arg::Required),
     Spec::new("f", Some('f'), Arg::Flag),
     Spec::new("n", Some('n'), Arg::Flag),
     Spec::new("p", Some('p'), Arg::Flag),
@@ -75,7 +79,7 @@ pub fn run_with_args(version: &str, mut argv: impl Iterator<Item = OsString>) ->
         return diag.usage("expected one image", 16);
     }
     let mut out = io::stdout().lock();
-    match run(&parsed, &mut out, name).and_then(|code| {
+    match run(&parsed, &mut out, &prog, name).and_then(|code| {
         out.flush()?;
         Ok(code)
     }) {
@@ -84,18 +88,26 @@ pub fn run_with_args(version: &str, mut argv: impl Iterator<Item = OsString>) ->
     }
 }
 
-use bu_ext2::{Event, Halt, Mode, Problem};
+use bu_ext2::{Event, Halt, Mode, Problem, Request};
 use std::io::{BufRead, IsTerminal};
 /// What the original says of a superblock that cannot be used.
 const NO_SUPERBLOCK: &str = "
 The superblock could not be read or does not describe a valid ext2/ext3/ext4
 filesystem.  If the device is valid and it really contains an ext2/ext3/ext4
 filesystem (and not swap or ufs or something else), then the superblock
-is corrupt.
+is corrupt, and you might try running e2fsck with an alternate superblock:
+    e2fsck -b 8193 <device>
+ or
+    e2fsck -b 32768 <device>
 ";
-fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
+fn number(text: &str) -> Option<usize> {
+    let digits = text.bytes().all(|c| c.is_ascii_digit());
+    text.parse().ok().filter(|_| digits)
+}
+fn run(p: &Parsed<'_>, out: &mut impl Write, prog: &OsStr, name: &str) -> Result<u8> {
     let (mut force, mut verbose) = (false, false);
     let mut mode = Mode::Ask;
+    let (mut superblock, mut size) = (None, None);
     for o in &p.options {
         let new = match o.name {
             "f" => {
@@ -107,6 +119,24 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
                 continue;
             }
             "r" => continue,
+            "b" => {
+                let text = o.value.unwrap_or_default().to_string_lossy();
+                let Some(number) = number(&text) else {
+                    let mut err = io::stderr().lock();
+                    writeln!(err, "\nInvalid non-numeric argument to -b (\"{text}\")\n")?;
+                    return Ok(1);
+                };
+                superblock = Some(number);
+                continue;
+            }
+            "B" => {
+                let text = o.value.unwrap_or_default().to_string_lossy();
+                let sizes = |n: &usize| n.is_power_of_two() && (1024..=1 << 16).contains(n);
+                size = Some(number(&text).filter(sizes).ok_or_else(|| {
+                    Error::other(format!("no filesystem has blocks of {text} bytes"))
+                })?);
+                continue;
+            }
             "n" => Mode::Read,
             "y" => Mode::Yes,
             "p" | "a" => Mode::Preen,
@@ -232,6 +262,14 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
                 return Ok(true);
             }
             Event::Line(text) => {
+                // What is said about copies begins with the name as it was called.
+                let text = match text.strip_prefix("e2fsck") {
+                    Some(rest) => {
+                        out.write_all(prog.as_bytes())?;
+                        rest
+                    }
+                    None => text,
+                };
                 writeln!(out, "{text}")?;
                 return Ok(true);
             }
@@ -239,7 +277,6 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
                 if preen {
                     named(out, label, ": ")?;
                 }
-                let done = if done { "FIXED" } else { "IGNORED" };
                 writeln!(out, "{text}  {done}.")?;
                 return Ok(true);
             }
@@ -307,7 +344,14 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
             }
         }
     };
-    let checked = bu_ext2::check(&mut f, force, mode, now, tell);
+    let request = Request {
+        force,
+        mode,
+        time: now,
+        superblock,
+        size,
+    };
+    let checked = bu_ext2::check(&mut f, request, tell);
     let r = match checked {
         Ok(r) => r,
         Err(e) if e.kind() == ErrorKind::Unsupported => {
@@ -323,9 +367,19 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
         Err(e) if matches!(e.kind(), ErrorKind::InvalidData | ErrorKind::UnexpectedEof) => {
             out.flush()?;
             let reason = match e.kind() {
-                ErrorKind::InvalidData => e.to_string(),
-                _ => "Attempt to read block from filesystem resulted in short read".to_owned(),
+                ErrorKind::InvalidData => {
+                    if mode == Mode::Preen {
+                        named(out, &[], ": ")?;
+                    }
+                    writeln!(out, "{NO_SUPERBLOCK}")?;
+                    e.to_string()
+                }
+                _ => {
+                    writeln!(out, "Could this be a zero-length partition?")?;
+                    "Attempt to read block from filesystem resulted in short read".to_owned()
+                }
             };
+            out.flush()?;
             return unopened(&reason);
         }
         Err(e) => return Err(e),
@@ -335,6 +389,9 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
         Some(Halt::Stopped) => return Ok(4),
         Some(Halt::Refused) => return Ok(8),
         Some(Halt::Superblock) => {
+            if mode == Mode::Preen {
+                named(out, &r.label, ": ")?;
+            }
             writeln!(out, "{NO_SUPERBLOCK}")?;
             return Ok(8);
         }

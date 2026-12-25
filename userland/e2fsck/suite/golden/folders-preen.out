@@ -1,0 +1,2 @@
+disk: Entry 'lost+found' in / (2) has deleted/unused inode 11.  CLEARED.
+disk: Directory inode 12, block #0, offset 0: directory corrupted
