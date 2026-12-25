@@ -59,7 +59,7 @@ pub(crate) fn replace(
             }
             Some((m, f))
         }
-        Ok(_) => return Err(io::Error::other("Not a regular file")),
+        Ok(_) => return Err(io::ErrorKind::IsADirectory.into()),
         Err(e) if e.kind() == io::ErrorKind::NotFound => None,
         Err(e) => return Err(e),
     };

@@ -5,6 +5,7 @@ use crate::{
     builtins::usage,
     complete::Words,
     input::Input,
+    jobs::change_modes,
     pattern::Charset,
     prompt::plain,
     shell::{Flow, Opt, Shell, Unwind},
@@ -24,9 +25,9 @@ use bu_prompt::{
 };
 use bu_sys::{
     screen::{poll_input, DISABLED, VDISCARD},
-    set_terminal_attributes, shell as sys,
+    shell as sys,
     signal::SIGINT,
-    terminal::{cc, iflag, lflag, window_size, TCSADRAIN},
+    terminal::{cc, iflag, lflag, window_size},
     terminal_attributes, Termios,
 };
 use bu_terminfo::Entry;
@@ -123,14 +124,14 @@ impl Raw {
     }
 
     fn set(&self) -> io::Result<()> {
-        set_terminal_attributes(io::stdin().as_fd(), TCSADRAIN, &self.modes)
+        change_modes(io::stdin().as_fd(), &self.modes)
     }
 }
 
 impl Drop for Raw {
     fn drop(&mut self) {
         // If the terminal is gone, the next read says so.
-        let _ = set_terminal_attributes(io::stdin().as_fd(), TCSADRAIN, &self.normal);
+        let _ = change_modes(io::stdin().as_fd(), &self.normal);
     }
 }
 
