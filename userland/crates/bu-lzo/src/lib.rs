@@ -5,13 +5,15 @@
 //! with the experiment behind it, and reference.py repeats the experiments.
 #![forbid(unsafe_code)]
 mod container;
+mod pack;
 mod stream;
 
 pub use container::{
     encode, After, Header, Reader, Sizes, Sums, ADLER_PACKED, ADLER_PLAIN, BLOCK, CRC_PACKED,
     CRC_PLAIN, FROM_STDIN, HEADER_CRC, MAGIC, MULTIPART, PATH, TO_STDOUT, UNIX,
 };
-pub use stream::{compress, decompress, WINDOW};
+pub use pack::Packer;
+pub use stream::{decompress, WINDOW};
 
 use std::{fmt, io};
 

@@ -1,4 +1,5 @@
 //! Open inputs, choose and write outputs, and run a codec between them.
+use crate::behind::behind;
 use crate::{
     options::{refuse, Format, Mode, Options, Output, Refusal},
     report::{self, Progress, Trace},
@@ -65,7 +66,7 @@ enum Done {
 /// The place where outputs go: standard output, one file, or a file for each.
 enum Sink<'a> {
     None,
-    Out(BufWriter<File>),
+    Out(File),
     One(&'a mut Target),
 }
 
@@ -583,7 +584,7 @@ impl<'a> Run<'a> {
             let dictionary = |m: &Metadata| guarded && Some(id(m)) == self.source;
             let both = b" as an input file and dictionary \n";
             let both = || Err(line(&[b"zstd: cannot use ", name, both]));
-            if fs::metadata(path).is_ok_and(|m| dictionary(&m)) {
+            if self.source.is_some() && fs::metadata(path).is_ok_and(|m| dictionary(&m)) {
                 return both();
             }
             if self.excluded(path) {
@@ -631,7 +632,7 @@ impl<'a> Run<'a> {
                     return Err(line(&[b"zstd: refusing terminal output\n"]));
                 }
                 let out = io::stdout().as_fd().try_clone_to_owned();
-                let out = BufWriter::new(out.map_err(|e| failed(STDOUT, &e))?.into());
+                let out = File::from(out.map_err(|e| failed(STDOUT, &e))?);
                 return self.finish(input, Sink::Out(out), (name, STDOUT), size, place);
             }
         };
@@ -706,18 +707,22 @@ impl<'a> Run<'a> {
         }
         let start = Instant::now();
         let reader = Count(input, &from, &tick);
+        // While data are restored, writing takes as long as the rest.
+        let apart = restores && self.o.workers != 0;
         let copied = match sink {
             Sink::None => self.convert(reader, Count(io::sink(), &to, &tick), size),
             Sink::Out(mut out) => {
-                let copied = self.convert(reader, Count(&mut out, &to, &tick), size);
-                if copied.is_err() && !restores {
-                    // The start of a frame is of no use. Restored data is.
-                    let _ = out.into_parts();
-                    copied
+                if apart {
+                    behind(&mut out, |out| {
+                        self.convert(reader, Count(out, &to, &tick), size)
+                    })
                 } else {
-                    copied.and_then(|copied| out.flush().map(|()| copied))
+                    self.convert(reader, Count(out, &to, &tick), size)
                 }
             }
+            Sink::One(target) if apart => behind(&mut target.file, |out| {
+                self.convert(reader, Count(out, &to, &tick), size)
+            }),
             Sink::One(target) => self.convert(reader, Count(&mut target.file, &to, &tick), size),
         };
         with(&|p| p.clear());
@@ -726,7 +731,7 @@ impl<'a> Run<'a> {
         if let (Some(trace), Ok(Done::Zstd)) = (&self.trace, &copied) {
             let level = if restores { None } else { Some(self.o.level) };
             // One piece of work is too short to share.
-            let shared = self.o.workers > 1 && sizes.0 > 512 << 10;
+            let shared = self.o.workers != 0 && sizes.0 > 512 << 10;
             let workers = if shared && !restores {
                 self.o.workers
             } else {
@@ -765,7 +770,9 @@ impl<'a> Run<'a> {
                 Format::Zstd => {
                     // Files in proc(5) say that they are empty. A pipe can be.
                     let mut head = Vec::new();
-                    input.by_ref().take(1).read_to_end(&mut head)?;
+                    if size.is_none_or(|n| n == 0) {
+                        input.by_ref().take(1).read_to_end(&mut head)?;
+                    }
                     let size = match (size, head.is_empty()) {
                         (Some(0), false) => None,
                         (None, true) => Some(0),
@@ -800,13 +807,24 @@ impl<'a> Run<'a> {
             return Ok(Done::Other);
         }
         let mut done = Done::Other;
-        let mut head = Vec::new();
-        input.by_ref().take(6).read_to_end(&mut head)?;
-        let whole = (&head[..]).chain(input);
+        // Six bytes tell the format, and a small file fits in whole.
+        let (mut start, mut n) = ([0; 4096], 0);
+        while n < 6 {
+            match input.read(&mut start[n..]) {
+                Ok(0) => break,
+                Ok(more) => n += more,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Err(e) => return Err(e),
+            }
+        }
+        let head = &start[..n.min(6)];
+        let whole = (&start[..n]).chain(input);
         let copies = matches!(self.o.output, Output::Stdout) && self.o.force;
         let copies = self.o.pass_through.unwrap_or(copies) && self.o.mode != Mode::Test;
-        let mut out = BufWriter::new(out);
-        match head[..] {
+        // The decoder of our own format writes whole blocks.
+        let ours = head.starts_with(&[0x28, 0xb5, 0x2f, 0xfd]);
+        let mut out = BufWriter::with_capacity(if ours { 0 } else { 8 << 10 }, out);
+        match *head {
             [0x1f, 0x8b, _, _, ..] => {
                 let mut work = bu_flate::Work::default();
                 let mut whole = BufReader::new(whole);
@@ -821,7 +839,7 @@ impl<'a> Run<'a> {
                 let options = bu_xz::Options::default();
                 bu_xz::decode(whole, &mut out, options, &mut bu_xz::Meter::default())?;
             }
-            _ if copies && bu_zstd::is_plain(&head) => {
+            _ if copies && bu_zstd::is_plain(head) => {
                 io::copy(&mut { whole }, &mut out)?;
                 done = Done::Copy;
             }
@@ -831,7 +849,6 @@ impl<'a> Run<'a> {
                     dictionary: self.dictionary.as_ref(),
                     check: self.o.check,
                 };
-                // The decoder writes whole blocks.
                 bu_zstd::decode_with(whole, &mut out, &limits)?;
                 done = Done::Zstd;
             }

@@ -297,7 +297,7 @@ fn encoder_output_reads_back() {
                 name: b"dir/\xff".to_vec(),
             };
             let mut out = Vec::new();
-            encode(data, &mut out, &header).unwrap();
+            encode(data, &mut out, &header, &mut Packer::new(header.level)).unwrap();
             let (read_back, plain) = read(&out, Sums::Check).unwrap();
             assert!(plain == data);
             // The reference refuses a stored block with a filter and sums of

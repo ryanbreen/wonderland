@@ -12,6 +12,7 @@ mod encode;
 mod entropy;
 mod list;
 mod matcher;
+mod optimal;
 mod params;
 mod train;
 mod write;
@@ -40,7 +41,6 @@ pub fn cat(input: impl Read, mut out: impl Write) -> Result<()> {
 pub fn is_plain(head: &[u8]) -> bool {
     !head.starts_with(&MAGIC.to_le_bytes()) && !matches!(head, [0x50..=0x5f, 0x2a, 0x4d, 0x18, ..])
 }
-
 
 /// zstd's line for an input it cannot stat. `reason` is the errno text.
 /// zstd, unzstd, zstdcat, and zstdgrep report as zstd; names stay raw bytes.
@@ -118,6 +118,7 @@ pub fn fault_of(e: &io::Error) -> Option<Fault> {
 pub fn is_unsupported(e: &io::Error) -> bool {
     matches!(fault_of(e), Some(Fault::Unsupported | Fault::Short))
 }
+#[inline(always)]
 fn check(ok: bool) -> Result<()> {
     if ok {
         Ok(())
@@ -147,55 +148,64 @@ const ML: &[usize] = &[
     28, 29, 30, 31, 32, 33, 34, 35, 37, 39, 41, 43, 47, 51, 59, 67, 83, 99, 131, 259, 515, 1027,
     2051, 4099, 8195, 16387, 32771, 65539, 131075,
 ];
-fn width(table: &[usize], sym: usize) -> usize {
+const fn width(table: &[usize], sym: usize) -> usize {
     (table[sym + 1] - table[sym]).ilog2() as usize
 }
 
 #[derive(Clone, Copy, Default)]
 struct Cell {
-    symbol: usize,
-    base: usize,
-    bits: usize,
+    base: u16,
+    symbol: u8,
+    bits: u8,
 }
-#[derive(Clone, Default)]
+#[derive(Clone)]
 struct Table {
     log: usize,
-    cells: Vec<Cell>,
+    /// As many as 2^`log` are in use.
+    cells: [Cell; 512],
 }
 impl Table {
     // Section 4.1.1. Reserve low-probability slots at the top, scatter
     // positive counts, then divide the successor range among occurrences.
     fn build(counts: &[i32], log: usize) -> Self {
         let size = 1 << log;
-        let mut cells = vec![Cell::default(); size];
+        let mut all = [Cell::default(); 512];
+        let cells = &mut all[..size];
         let mut end = size;
         for (sym, &n) in counts.iter().enumerate() {
             if n < 0 {
                 end -= 1;
-                cells[end].symbol = sym;
+                cells[end].symbol = sym as u8;
             }
         }
         let mut p = 0;
         let step = size / 2 + size / 8 + 3;
         for (sym, &n) in counts.iter().enumerate() {
             for _ in 0..n {
-                cells[p].symbol = sym;
+                cells[p].symbol = sym as u8;
                 loop {
-                    p = (p + step) % size;
+                    p = (p + step) & (size - 1);
                     if p < end {
                         break;
                     }
                 }
             }
         }
-        let mut ranks: Vec<_> = counts.iter().map(|n| n.unsigned_abs() as usize).collect();
-        for c in &mut cells {
-            let rank = &mut ranks[c.symbol];
-            c.bits = log - rank.ilog2() as usize;
-            c.base = (*rank << c.bits) - size;
+        // No kind of code has more than 53 symbols.
+        let mut ranks = [0u32; 64];
+        for (rank, n) in ranks.iter_mut().zip(counts) {
+            *rank = n.unsigned_abs();
+        }
+        for c in cells {
+            let rank = &mut ranks[usize::from(c.symbol) & 63];
+            c.bits = (log as u32 - rank.ilog2()) as u8;
+            c.base = ((*rank << c.bits) - size as u32) as u16;
             *rank += 1;
         }
-        Self { log, cells }
+        Self { log, cells: all }
+    }
+    fn cells(&self) -> &[Cell] {
+        &self.cells[..1 << self.log]
     }
     /// Section 3.1.1.3.2.2, for literal lengths, offsets, and match lengths.
     fn standard(i: usize) -> (&'static [i32], usize) {
@@ -223,9 +233,5 @@ impl Table {
                 6,
             ),
         }
-    }
-    fn predefined(i: usize) -> Self {
-        let (counts, log) = Self::standard(i);
-        Self::build(counts, log)
     }
 }
