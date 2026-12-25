@@ -52,19 +52,30 @@ impl Stats {
 // RFC 1952 §2.3.1. Retain only the first member's metadata, even
 // when reporting the final member's size and checksum.
 fn gzip_header(input: &mut impl Read, work: &mut Work, stats: &mut Stats) -> io::Result<u64> {
-    let header = read::<10>(input)?;
+    // What a bad header holds is known before the rest arrives.
+    let refused = |what: String| {
+        let text = what + " -- not supported";
+        Err(io::Error::new(io::ErrorKind::InvalidData, text))
+    };
+    let mut header = [0; 10];
+    input.read_exact(&mut header[..3])?;
     if header[..2] != [31, 139] {
         return Err(invalid("not in gzip format"));
     }
     if header[2] != 8 {
-        return Err(invalid("unknown compression method"));
+        return refused(format!("unknown method {}", header[2]));
     }
+    input.read_exact(&mut header[3..4])?;
     let flags = header[3];
+    if flags & 0x20 != 0 {
+        return refused("is encrypted".into());
+    }
+    if flags & 0xc0 != 0 {
+        return refused(format!("has flags {:#x}", flags & 0xc0));
+    }
+    input.read_exact(&mut header[4..])?;
     if stats.members == 1 {
         stats.mtime = u32::from_le_bytes(header[4..8].try_into().unwrap());
-    }
-    if flags & 0xe0 != 0 {
-        return Err(invalid("is encrypted or has reserved flags set"));
     }
     let mut crc = crc32(0, &header);
     let mut size = 10;
@@ -266,14 +277,19 @@ fn decode_inner<I: Inflate>(
                     return Ok(result);
                 }
                 // The two magic bytes may straddle a buffer boundary.
-                if input.fill_buf()?.first() == Some(&31) {
+                if let Some(&byte) = input.fill_buf()?.first() {
                     input.consume(1);
-                    if input.fill_buf()?.first() == Some(&139) {
-                        first = result;
-                        continue;
+                    match input.fill_buf()?.first() {
+                        Some(139) if byte == 31 => {
+                            first = result;
+                            continue;
+                        }
+                        // Too short to say whether a member was to follow.
+                        None if byte != 0 => return Err(io::ErrorKind::UnexpectedEof.into()),
+                        _ => {}
                     }
                     work.charge(1)?;
-                    result.trailing = true;
+                    result.trailing = byte != 0;
                 }
                 loop {
                     let bytes = input.fill_buf()?;

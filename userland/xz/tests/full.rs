@@ -136,6 +136,31 @@ fn format_errors_take_precedence_over_suffix_warnings() {
 }
 
 #[test]
+fn force_keeps_the_old_file_when_nothing_can_be_converted() {
+    let root = format!("target-old-{}", std::process::id());
+    std::fs::create_dir(&root).unwrap();
+    let (data, archive) = (format!("{root}/data"), format!("{root}/data.xz"));
+    for (old, input, args) in [
+        (&archive, &data, &["-f", "--arm=start=1", "--lzma2"][..]),
+        (
+            &archive,
+            &data,
+            &["-f", "--filters1=arm:start=1 lzma2", "--block-list=1:0"],
+        ),
+        (&data, &archive, &["-df"]),
+    ] {
+        std::fs::write(old, b"old").unwrap();
+        std::fs::write(input, b"input").unwrap();
+        let result = xz(&[args, &[input]].concat(), &[]);
+        assert_eq!(result.status.code(), Some(1), "{args:?}");
+        assert_eq!(std::fs::read(old).unwrap(), b"old", "{args:?}");
+        assert_eq!(std::fs::read(input).unwrap(), b"input", "{args:?}");
+        std::fs::remove_file(old).unwrap();
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn force_does_not_remove_source_through_link() {
     let root = std::env::current_dir()
         .unwrap()

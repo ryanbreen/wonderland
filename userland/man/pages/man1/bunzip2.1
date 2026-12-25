@@ -18,7 +18,9 @@ Compress each input instead of restoring it.
 .TP
 .B \-f, \-\-force
 Replace an existing output after success, even if the input has other
-hard links. Other names for the input keep their original data.
+hard links. Other names for the input keep their original data. Of a symbolic
+link, convert the file that it leads to, write the result beside the link, and
+remove the link. Without \-f, a link is refused.
 When decompressing, copy input with a bad signature unchanged.
 A damaged stream with a valid header still fails. Testing always checks the header.
 .TP
