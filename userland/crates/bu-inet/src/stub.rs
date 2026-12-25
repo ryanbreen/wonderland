@@ -5,7 +5,21 @@
 //!
 //! The messages are RFC 1035's, TCP is RFC 7766's, and the order of the
 //! addresses is RFC 6724's. What the files leave open goes as Debian 13's
-//! getaddrinfo(3) does it, watched from a name server.
+//! getaddrinfo(3) does it, watched from a name server, and the differences are
+//! in `CASES`, among the tests. In short:
+//!
+//! - Both kinds of addresses are asked for at once. A turn of one server ends
+//!   when it has said something about each, or after `timeout`. A reply that is
+//!   cut short is asked for again over TCP at once, and that has `timeout` too.
+//! - Addresses, none, and no such name settle a question. A server that fails,
+//!   refuses, points elsewhere, or does not make sense passes on it. One that
+//!   says nothing, over TCP either, has lost it.
+//! - While nothing is settled, the next server has its turn with both questions,
+//!   for `attempts` rounds. Once one is settled, the other one is done when a
+//!   server passes on it or when there is no such name, and when it was lost, it
+//!   has one more turn.
+//! - The search list ends at a domain about which no server says anything. The
+//!   name as it is has its place before or after the list in any case.
 use crate::{
     message::{self, Name, Reader},
     Resolver,
@@ -19,6 +33,7 @@ use std::{
         atomic::{AtomicUsize, Ordering},
         OnceLock,
     },
+    thread,
     time::{Duration, Instant},
 };
 
@@ -136,7 +151,8 @@ fn find(name: &[u8], rules: &Resolver) -> io::Result<Host> {
     let mut tried = false;
     names.retain(|(searched, _)| *searched || !std::mem::replace(&mut tried, true));
     let (mut bare, mut failed, mut silent) = (false, false, false);
-    for (searched, name) in names {
+    let mut own = None;
+    for (at, (searched, name)) in names.into_iter().enumerate() {
         // A name too long for DNS is no host's.
         let Ok(wire) = message::name(&name, &[0]) else {
             continue;
@@ -144,29 +160,42 @@ fn find(name: &[u8], rules: &Resolver) -> io::Result<Host> {
         if searched && silent {
             continue;
         }
-        match ask(&name, &wire, rules) {
+        let error = match ask(&name, &wire, rules) {
             Answer::Found(host) => return Ok(host),
-            Answer::Bare => bare = true,
-            Answer::Unknown => {}
-            Answer::Failed => failed = true,
-            Answer::Silent => (failed, silent) = (true, true),
             Answer::Nowhere => return Err(again()),
+            Answer::Bare => {
+                bare = true;
+                failure(BARE)
+            }
+            Answer::Unknown => unknown(),
+            answer => {
+                failed = true;
+                silent |= searched && matches!(answer, Answer::Silent);
+                again()
+            }
+        };
+        if at == 0 && !searched {
+            own = Some(error);
         }
     }
-    Err(match (bare, failed) {
-        (true, _) => failure("No address associated with hostname"),
+    // The name as it is counts for more than what the list makes of it, when it
+    // comes first.
+    Err(own.unwrap_or_else(|| match (bare, failed) {
+        (true, _) => failure(BARE),
         (_, true) => again(),
         _ => unknown(),
-    })
+    }))
 }
+const BARE: &str = "No address associated with hostname";
 
-/// One reply, as far as it matters here.
+/// One reply, as far as it matters here. The first three settle a question.
 enum Reply {
     Found(Host),
     Bare,
     Unknown,
+    /// The server cannot tell.
     Failed,
-    /// The server cannot read the question, and would not the next time.
+    /// The server cannot read the question, or its reply cannot be read.
     Unread,
 }
 struct Question<'a> {
@@ -214,7 +243,10 @@ impl<'a> Question<'a> {
             return None;
         }
         let reply = match flags & 15 {
-            0 => self.records(&mut r, count).unwrap_or(Reply::Failed),
+            // A server that neither has the name's zone nor looks further only
+            // points to others.
+            0 if count == 0 && flags & 0x480 == 0 => Reply::Failed,
+            0 => self.records(&mut r, count).unwrap_or(Reply::Unread),
             1 => Reply::Unread,
             3 => Reply::Unknown,
             _ => Reply::Failed,
@@ -307,22 +339,17 @@ fn ask(text: &[u8], name: &Name, rules: &Resolver) -> Answer {
     let start = if rules.has("rotate") { turn() } else { 0 };
     // A server that is slow can still answer the first time it was asked.
     let mut sockets: Vec<_> = rules.servers.iter().map(|_| None).collect();
-    let mut passed = vec![false; count];
-    let (mut host, mut failed) = (None::<Host>, Vec::new());
-    let (mut bare, mut nowhere) = (false, true);
+    let mut host = None::<Host>;
+    let (mut settled, mut unknown, mut failed, mut unread) = (false, false, false, false);
+    let (mut nowhere, mut last) = (true, false);
     // The pinned compiler gets a remainder of the loop's own count wrong here: in
     // release builds of ping it was read before it was set.
     let turns = (0..count).cycle().skip(start % count);
     for at in turns.take(attempts * count) {
-        if passed[at] {
-            continue;
-        }
         let (server, socket) = (rules.servers[at], &mut sockets[at]);
+        let mut passed = Vec::new();
         for part in open.clone().chunks(if alone { 1 } else { 2 }) {
-            let (replies, dead) = match rules.has("use-vc") {
-                true => over_tcp(server, part, limit),
-                false => over_udp(server, part, limit, socket),
-            };
+            let (replies, dead) = exchange(server, part, limit, rules.has("use-vc"), socket);
             nowhere &= dead && replies.is_empty();
             if reopen || !replies.is_empty() && replies.len() < part.len() {
                 *socket = None;
@@ -330,34 +357,35 @@ fn ask(text: &[u8], name: &Name, rules: &Resolver) -> Answer {
             for (kind, reply) in replies {
                 match reply {
                     Reply::Failed | Reply::Unread => {
-                        passed[at] |= matches!(reply, Reply::Unread);
-                        failed.push(kind);
+                        failed |= matches!(reply, Reply::Failed);
+                        unread |= matches!(reply, Reply::Unread);
+                        passed.push(kind);
                         continue;
                     }
                     Reply::Found((name, found)) => {
                         host.get_or_insert((name, Vec::new())).1.extend(found);
                     }
-                    Reply::Bare => bare = true,
-                    Reply::Unknown => {}
+                    Reply::Bare => {}
+                    Reply::Unknown => unknown = true,
                 }
+                settled = true;
                 open.retain(|own| own.kind != kind);
             }
         }
-        // Addresses of one kind are enough where a server cannot tell the others.
-        if host.is_some() {
-            open.retain(|own| !failed.contains(&own.kind));
-        }
-        if open.is_empty() {
-            break;
+        if settled {
+            open.retain(|own| !passed.contains(&own.kind));
+            if open.is_empty() || unknown || std::mem::replace(&mut last, true) {
+                break;
+            }
         }
     }
-    // As on Debian, a name that no server can read a question about is no host's.
-    let done = open.is_empty() || passed.iter().all(|passed| *passed);
     match host {
         Some(host) => Answer::Found(host),
-        None if done && bare => Answer::Bare,
-        None if done => Answer::Unknown,
-        None if !failed.is_empty() => Answer::Failed,
+        None if unknown => Answer::Unknown,
+        None if settled => Answer::Bare,
+        // As on Debian, a name that no server can read a question about is no host's.
+        None if unread => Answer::Unknown,
+        None if failed => Answer::Failed,
         None if nowhere => Answer::Nowhere,
         None => Answer::Silent,
     }
@@ -380,90 +408,113 @@ fn late(error: &io::Error) -> bool {
     use io::ErrorKind::{TimedOut, WouldBlock};
     matches!(error.kind(), TimedOut | WouldBlock)
 }
-/// Put questions to one server. The socket stays for the next time.
-fn over_udp(
+/// Put questions to one server, over TCP alone when `whole` says so. The socket
+/// stays for the next time.
+fn exchange<'a>(
     to: SocketAddr,
-    questions: &[&Question],
+    questions: &[&'a Question<'a>],
     limit: Duration,
+    whole: bool,
     socket: &mut Option<UdpSocket>,
 ) -> Replies {
-    let (mut replies, mut cut) = (Vec::new(), Vec::new());
-    let mut talk = || -> io::Result<()> {
-        // A socket that has its server's address hears when none is there.
-        let own = match socket.take() {
-            Some(own) => own,
-            None => {
-                let own = crate::udp(to, None)?;
-                own.connect(to)?;
-                own
-            }
+    let mut replies = Vec::new();
+    let mut dead = false;
+    thread::scope(|scope| {
+        // TCP has the whole of a reply that was cut short. It can take its time, so
+        // the other reply is waited for meanwhile.
+        let stream = |question: &'a Question<'a>| {
+            let own = scope.spawn(move || ask_stream(to, question, limit));
+            (question.kind, own)
         };
-        let own = socket.insert(own);
-        for question in questions {
-            own.send(&question.bytes)?;
-        }
-        let end = Instant::now() + limit;
-        let mut bytes = [0; 4096];
-        while replies.len() + cut.len() < questions.len() {
-            let left = end.saturating_duration_since(Instant::now());
-            if left.is_zero() {
-                return Err(io::ErrorKind::TimedOut.into());
-            }
-            own.set_read_timeout(Some(left))?;
-            let len = own.recv(&mut bytes)?;
-            let mut read = questions.iter().map(|q| (q, q.read(&bytes[..len])));
-            // What answers something else, or one of them again, does not count.
-            let Some((question, Some((reply, short)))) = read.find(|(_, read)| read.is_some())
-            else {
-                continue;
+        let mut streams = Vec::new();
+        if whole {
+            streams.extend(questions.iter().copied().map(stream));
+        } else {
+            let end = Instant::now() + limit;
+            let mut talk = || -> io::Result<()> {
+                // A socket that has its server's address hears when none is there.
+                let own = match socket.take() {
+                    Some(own) => own,
+                    None => {
+                        let own = crate::udp(to, None)?;
+                        own.connect(to)?;
+                        own
+                    }
+                };
+                let own = socket.insert(own);
+                for question in questions {
+                    own.send(&question.bytes)?;
+                }
+                let mut bytes = [0; 4096];
+                while replies.len() + streams.len() < questions.len() {
+                    own.set_read_timeout(Some(left(end)?))?;
+                    let len = own.recv(&mut bytes)?;
+                    let mut read = questions.iter().map(|q| (q, q.read(&bytes[..len])));
+                    // What answers something else, or one of them again, does not count.
+                    let Some((question, Some((reply, short)))) =
+                        read.find(|(_, read)| read.is_some())
+                    else {
+                        continue;
+                    };
+                    let kinds = replies.iter().map(|(kind, _)| kind);
+                    if kinds
+                        .chain(streams.iter().map(|(kind, _)| kind))
+                        .any(|kind| *kind == question.kind)
+                    {
+                        continue;
+                    }
+                    match short {
+                        true => streams.push(stream(question)),
+                        false => replies.push((question.kind, reply)),
+                    }
+                }
+                Ok(())
             };
-            let mut known = replies.iter().map(|(kind, _)| *kind);
-            if known.any(|kind| kind == question.kind)
-                || cut.iter().any(|own: &&Question| own.kind == question.kind)
-            {
-                continue;
+            dead = talk().is_err_and(|e| !late(&e));
+            if dead {
+                *socket = None;
             }
-            match short {
-                true => cut.push(*question),
-                false => replies.push((question.kind, reply)),
+        }
+        for (kind, stream) in streams {
+            match stream.join().expect("no panic over TCP") {
+                Ok(reply) => replies.push((kind, reply)),
+                // A server that cut a reply short is there.
+                Err(e) => dead |= whole && !late(&e),
+            }
+        }
+    });
+    (replies, dead)
+}
+/// The time that is left.
+fn left(end: Instant) -> io::Result<Duration> {
+    match end.saturating_duration_since(Instant::now()) {
+        Duration::ZERO => Err(io::ErrorKind::TimedOut.into()),
+        left => Ok(left),
+    }
+}
+/// One question over TCP, where each message follows its length.
+fn ask_stream(to: SocketAddr, question: &Question, limit: Duration) -> io::Result<Reply> {
+    let end = Instant::now() + limit;
+    let mut stream = crate::connect(to, Some(limit))?;
+    let len = (question.bytes.len() as u16).to_be_bytes();
+    stream.write_all(&[&len[..], &question.bytes].concat())?;
+    let mut fill = |bytes: &mut [u8]| -> io::Result<()> {
+        let mut at = 0;
+        while at < bytes.len() {
+            stream.set_read_timeout(Some(left(end)?))?;
+            match stream.read(&mut bytes[at..])? {
+                0 => return Err(io::ErrorKind::UnexpectedEof.into()),
+                len => at += len,
             }
         }
         Ok(())
     };
-    let dead = talk().is_err_and(|e| !late(&e));
-    if dead {
-        *socket = None;
-    }
-    // TCP has the whole of a reply that was cut short. It can take its time, so the other reply
-    // comes first.
-    for question in cut {
-        let reply = ask_stream(to, question, limit).unwrap_or(Reply::Failed);
-        replies.push((question.kind, reply));
-    }
-    (replies, dead)
-}
-/// The same over TCP.
-fn over_tcp(to: SocketAddr, questions: &[&Question], limit: Duration) -> Replies {
-    let mut replies = Vec::new();
-    for question in questions {
-        match ask_stream(to, question, limit) {
-            Ok(reply) => replies.push((question.kind, reply)),
-            Err(e) => return (replies, !late(&e)),
-        }
-    }
-    (replies, false)
-}
-/// One question over TCP, where each message follows its length.
-fn ask_stream(to: SocketAddr, question: &Question, limit: Duration) -> io::Result<Reply> {
-    let mut stream = crate::connect(to, Some(limit))?;
-    let len = (question.bytes.len() as u16).to_be_bytes();
-    stream.write_all(&[&len[..], &question.bytes].concat())?;
     let mut len = [0; 2];
-    stream.read_exact(&mut len)?;
+    fill(&mut len)?;
     let mut bytes = vec![0; u16::from_be_bytes(len).into()];
-    stream.read_exact(&mut bytes)?;
+    fill(&mut bytes)?;
     let read = question.read(&bytes);
-    Ok(read.map_or(Reply::Failed, |(reply, _)| reply))
+    Ok(read.map_or(Reply::Unread, |(reply, _)| reply))
 }
 
 /// The address that a connection to `to` would come from.
