@@ -819,9 +819,12 @@ fn synchronizing_with_must_match_needs_each_file() {
             let out = dir.zip(&["-FS", "-MM", "-r", "a.zip", "d"]);
             assert_eq!(out.status.code(), Some(18), "{out:?}");
         }
-        let out = dir.zip(&["-FS", "-MM", "a.zip", "d/b", "d/a"]);
-        assert_eq!(out.status.code(), Some(18), "{out:?}");
-        assert_eq!(dir.read("a.zip"), old);
+        // Another file that matches the pattern does not make up for it.
+        for names in [&["d/b", "d/a"][..], &["d/?"], &["d*"]] {
+            let out = dir.zip(&[&["-FS", "-MM", "a.zip"], names].concat());
+            assert_eq!(out.status.code(), Some(18), "{out:?}");
+            assert_eq!(dir.read("a.zip"), old);
+        }
     }
     assert!(dir.zip(&["-FS0", "-r", "a.zip", "d"]).status.success());
     assert!(!holds(&dir.read("a.zip"), b"first"));

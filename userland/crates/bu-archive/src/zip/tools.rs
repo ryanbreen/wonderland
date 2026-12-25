@@ -8,6 +8,7 @@ use std::{
 };
 mod inspect;
 mod options;
+mod place;
 mod record;
 mod repair;
 mod report;

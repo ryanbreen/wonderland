@@ -102,7 +102,15 @@ impl Zip {
         };
         self.offsets(shift)?;
         self.archive = archive;
-        for (i, item) in self.archive.items.iter().enumerate() {
+        let filters = self.o.filters() || self.o.since.or(self.o.before).is_some();
+        let mut kept = Vec::new();
+        for (i, item) in std::mem::take(&mut self.archive.items)
+            .into_iter()
+            .enumerate()
+        {
+            if filters && !self.takes(&item.entry, zone()) {
+                continue;
+            }
             let name = &item.entry.name;
             let told = self.report.named(name);
             self.report.say(&[b" copying: ", &told, b"\n"])?;
@@ -110,7 +118,9 @@ impl Zip {
                 self.report
                     .warn(&[b"Local Entry CRC does not match CD: ", name])?;
             }
+            kept.push(item);
         }
+        self.archive.items = kept;
         self.counted()?;
         self.write(false)
     }

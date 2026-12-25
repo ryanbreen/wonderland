@@ -51,6 +51,8 @@ pub(super) enum Input {
     File(PathBuf),
     Stdin,
     Bytes(Vec<u8>),
+    /// A folder has taken the place of the file, or the reverse. The old entry stays.
+    Other,
 }
 
 /// What happens to an entry, as its line says. `Keep` says nothing.
@@ -872,6 +874,7 @@ impl Item {
                 out.writer(),
                 job,
             ),
+            Input::Other => Err(bad("no input for this entry")),
             Input::Original => {
                 let f = source.ok_or_else(|| bad("missing original archive"))?;
                 let fields = kept_fields(e, f)?;
@@ -992,6 +995,13 @@ impl Archive {
                 _ => 0,
             };
             let made = loop {
+                if matches!(item.input, Input::Other) {
+                    if let (Some(old), Some(p)) = (item.old.take(), &mut progress) {
+                        p.replaced(item)?;
+                        *item = *old;
+                        continue;
+                    }
+                }
                 let mut file = None;
                 let opened = if let Input::File(path) = &item.input {
                     item.named = fs::symlink_metadata(path).ok();

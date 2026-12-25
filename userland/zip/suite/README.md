@@ -17,6 +17,11 @@ zip writes its diagnostics in forms of its own, which the goldens keep: a warnin
 a tab and `zip warning: `, and an error is an empty line and `zip error: `, both on
 standard output.
 
+`other-sort` has a file in the place of a folder that the archive holds, and the reverse. It lists
+no archive, because the reference writes the size of what is there now for the entries that it
+keeps, and so damages them. The table in `crates/bu-archive/src/zip/tools/place.rs` has every
+other pair of a name and what it leads to.
+
 `move-missing` proves that a failure with `-m` leaves the files whole.
 `tests/command.rs` holds what a capture cannot:
 
