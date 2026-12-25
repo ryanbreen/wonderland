@@ -93,6 +93,12 @@ CASES = [
     ("wide", "", ["$"]),
     ("wide", "", ["4G$"]),
     ("wide", "nowrap", ["40l"]),
+    # Patterns and changed names.
+    ("f", "ls=2", [":e co*.h\r"]),
+    ("f", "ls=2", [":e code.c\r", ":sp %:r.h\r"]),
+    ("f", "ls=2", [":e code.c\r", ":e f\r", ":sp #\r", ":sp #<.h\r"]),
+    ("f", "ls=2", [":args code.*\r", ":n\r"]),
+    ("f", "ls=2", [":n wor* [gh]\r", ":la\r", ":N\r"]),
     # Windows and their status lines.
     ("f", "", [":sp\r"]),
     ("f", "", [":vs\r"]),

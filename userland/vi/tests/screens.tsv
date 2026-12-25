@@ -689,6 +689,91 @@ file	code.h	#ifndef CODE_H\nint compute(int column);\n#endif\n
 |~
 |~
 @1,23
+= f	ls=2	:e co*.h\r
+|#ifndef CODE_H
+|int compute(int column);
+|#endif
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|code.h                    1,1            All
+@1,1
+= f	ls=2	:e code.c\r	:sp %:r.h\r
+|#ifndef CODE_H
+|int compute(int column);
+|#endif
+|~
+|~
+|~
+|~
+|code.h                    1,1            All
+|#include "code.h"
+|int count;
+|co
+|~
+|~
+|~
+|code.c                    1,1            All
+@1,1
+= f	ls=2	:e code.c\r	:e f\r	:sp #\r	:sp #<.h\r
+|
+|~
+|~
+|~
+|f.h                       0,0-1          All
+|#include "code.h"
+|int count;
+|co
+|~
+|code.c                    1,1            All
+|f1 text
+|f2 text
+|f3 text
+|f4 text
+|f                         1,1            Top
+@1,1
+= f	ls=2	:args code.*\r	:n\r
+|#ifndef CODE_H
+|int compute(int column);
+|#endif
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|code.h                    1,1            All
+@1,1
+= f	ls=2	:n wor* [gh]\r	:la\r	:N\r
+|g1 other text
+|g2 other text
+|g3 other text
+|g4 other text
+|g5 other text
+|g6 other text
+|g7 other text
+|g8 other text
+|g9 other text
+|g10 other text
+|g11 other text
+|g12 other text
+|g13 other text
+|g14 other text
+|g                         1,1            Top
+@1,1
 = f		:sp\r
 |f1 text
 |f2 text
