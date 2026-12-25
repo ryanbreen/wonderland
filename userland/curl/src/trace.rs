@@ -322,11 +322,11 @@ fn rows_of_the_dumps() {
     #[derive(Clone, Default)]
     struct Shared(Arc<Mutex<Vec<u8>>>);
     impl Write for Shared {
-        fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
             self.0.lock().unwrap().extend(data);
             Ok(data.len())
         }
-        fn flush(&mut self) -> io::Result<()> {
+        fn flush(&mut self) -> std::io::Result<()> {
             Ok(())
         }
     }
