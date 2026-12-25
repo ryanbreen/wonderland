@@ -94,6 +94,12 @@ cases leave out or avoid. bash(1) here lists the parts of the original that are 
 - After a here-document without its end whose last byte is a backslash, as in the text of
   `-c`, that byte is dropped. The reference writes it, and one more that is not in the text.
 - `unset "m[$k]"` works for a key with a `]`.
+- The message for a wrong `${ }` inside quotes, arithmetic, or another word names that
+  expansion. The reference names the whole text around it.
+- `set` lists `BASHPID`, `BASH_COMMAND`, and the other variables that the shell computes also
+  before their first use, and the text of an exported function is one line in the environment.
+- `test` compares integers of any size, and `mapfile` reports a folder as its input.
+- `command prog > "$((n++))"` changes `n`, as a redirection of a built-in does.
 - `umask` accepts `u=g` and `u+s`, and `kill -SIGTERM` works with `--posix`.
 - In `{a..C}`, the backslash between the letters of the two cases stands for itself, and in
   `{$,x}i` the `$` does. The reference drops the one, and expands `$i` for the other.
@@ -130,6 +136,7 @@ At a terminal:
   changed text into another entry. After `history -d` of old entries, it can also leave new
   commands out of the file.
 - In vi mode, a change whose motion fails does nothing. The reference erases a part.
+- The mark of `C-x C-x` moves with the text that is typed before it.
 - A trap that prints during `read -e` prints below the line, which is then drawn again. A
   notice of `set -b` also draws the prompt again.
 - A line taller than the screen shows other rows of its start, and with

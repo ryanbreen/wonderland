@@ -182,6 +182,13 @@ fn tokens(chars: &[Char], range: Range<usize>, closings: &[usize], depth: usize)
             i = close + 1;
             continue;
         }
+        // From a group without an end on, a pattern is ordinary text.
+        let open = chars.get(i) == Some(&(Unit::Scalar('('), false));
+        if kind.is_some() && open && closings.get(i) == Some(&0) {
+            let rest = &chars[i - 1..range.end];
+            tokens.extend(rest.iter().map(|(unit, _)| Token::One(*unit)));
+            break;
+        }
         tokens.push(match special {
             Some('*') => {
                 if matches!(tokens.last(), Some(Token::Many)) {

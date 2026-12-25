@@ -4,3 +4,5 @@ printf -v x '%5000s' ''; x=${x// /a}; y=$x\<b\>$x
 z=${y//<+([^>])>/_}; echo ${#z}; x=${x:0:100}; y=$x\<b\>$x; z=${y//+(a)/-}; echo $z; z=${y//+(a)c/-}; echo ${#z}
 z=${y##*(a)}; echo ${#z}; z=${y%%<*([!<])}; echo ${#z}; [[ $x == *(a|b|ab)c ]]; echo $?; [[ $x == +(a|aa|aaa) ]]; echo $?
 z=${x//@(aab|aac)/-}; echo ${#z}; z=${y//!(a*)/-}; echo ${#z}; case $x in !(*b*)) echo none;; esac
+# From a group without an end on, a pattern is ordinary text.
+x='f (g *(h'; echo "${x#*(g }|${x%*(h}|${x//@(g/_}"; v='*(h'; [[ $x == *$v ]] || echo no; [[ '*(h' == $v ]] && echo itself

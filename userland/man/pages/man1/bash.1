@@ -1129,7 +1129,8 @@ The original has no limit of its own, and crashes when its stack is full.
 A trap for CHLD does not run for the children of its own action.
 A child of the shell that ends while the action runs has its turn after it.
 .IP \(bu 2
-A trap for QUIT or TSTP that a key sends at a prompt runs after the next Enter.
+What a trap for QUIT or TSTP writes when a key sends the signal at a prompt comes below the
+line, which is then drawn again.
 .IP \(bu 2
 Several coprocesses can run at once without a warning.
 .IP \(bu 2

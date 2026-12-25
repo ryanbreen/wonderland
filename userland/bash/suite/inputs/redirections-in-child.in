@@ -1,6 +1,6 @@
 # What a program's redirection expands happens in the child, so the shell keeps its variables, its status, and $!.
 b() { bash -c "$1" 2>&1; echo "= $?"; }
-read -s x < /dev/null; echo $?; i=0; cat < /dev/null > out$((i++)); echo $i; (cat) <<< $((i++)); echo $i; { cat; } <<< $((i++)); echo $i
+read -s x < /dev/null; echo $?; echo to itself 3<&3-; i=0; cat < /dev/null > out$((i++)); echo $i; (cat) <<< $((i++)); echo $i; { cat; } <<< $((i++)); echo $i
 cat < /dev/null > ${f:=out}; echo "${f-unset}"; : > ${f:=out}; echo "${f-unset}"
 b 'cat > ${nope:?missing}; echo went on $?'
 b '(:) > ${nope:?missing}; echo went on $?'

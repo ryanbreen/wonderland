@@ -381,8 +381,12 @@ impl Shell {
     /// Do the same for a redirection. Where its word has an expansion, bash
     /// names the word, or a descriptor that is not the usual one.
     fn duplicate_as(&mut self, fd: i32, name: &[u8], redirect: &Redirect) -> bool {
+        let from = std::str::from_utf8(name).ok().and_then(|n| n.parse().ok());
+        // A descriptor to itself changes nothing, not even if it is closed.
+        if self.bash && from == Some(fd) {
+            return true;
+        }
         if let (true, Target::Duplicate { word, output }) = (self.lenient(), &redirect.target) {
-            let from = std::str::from_utf8(name).ok().and_then(|n| n.parse().ok());
             if let Some(error) = from.and_then(|from| self.unusable(from).err()) {
                 let written = expand::written_all(&word.0);
                 let subject = match written.strip_suffix(b"-").unwrap_or(&written) {
