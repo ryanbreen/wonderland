@@ -312,6 +312,9 @@ pages have the rest, under LIMITS. A limit that the original has too is not here
 | [`man`](userland/man/pages/man1/man.1), [`nroff`](userland/man/pages/man1/nroff.1) | Equations, pictures, and graphs. Output for a printer, or as HTML. |
 | [`iconv`](userland/man/pages/man1/iconv.1) | Some character sets, such as ISO-2022-CN, IBM930, and ARMSCII-8. |
 | [`file`](userland/man/pages/man1/file.1) | Some formats, such as Zoo archives, which are only `data`. |
+| [`awk`](userland/man/pages/man1/awk.1) | The debugger, tracing with `-I`, and network connections through `/inet`. |
+| [`column`](userland/man/pages/man1/column.1) | Trees, the properties of columns, wrapping and cutting, and `-m`. |
+| [`dos2unix`](userland/man/pages/man1/dos2unix.1), [`unix2dos`](userland/man/pages/man1/unix2dos.1) | UTF-16, except on standard input. Code pages, and the report of `-i`. |
 | **Network** | |
 | [`curl`](userland/man/pages/man1/curl.1) | SSH keys with a password in OpenSSH's own format, unless the agent has them. Kerberos tickets that are not in a file. |
 | [`sshd`](userland/man/pages/man8/sshd.8) | Logins with passwords or security keys, root logins, and X11 forwarding. It warns about a setting that it cannot carry out, or refuses to start with it. |
@@ -320,12 +323,14 @@ pages have the rest, under LIMITS. A limit that the original has too is not here
 | [`ntpd`](userland/man/pages/man8/ntpd.8) | Serving time to others, answers to `ntpq`, and authentication. It only sets this system's clock. |
 | [`socat`](userland/man/pages/man1/socat.1) | TLS, SCTP, raw IP, and network interfaces. |
 | [`ftp`](userland/man/pages/man1/ftp.1) | Line editing, history, and completion at the prompt. |
+| [`traceroute`](userland/man/pages/man1/traceroute.1) | The names of the hops, and options for the first hop, the port, and the type of service. |
 | **Accounts** | |
 | [`sudo`](userland/man/pages/man8/sudo.8), [`su`](userland/man/pages/man1/su.1), [`login`](userland/man/pages/man1/login.1), [`passwd`](userland/man/pages/man1/passwd.1) | PAM. New passwords get a SHA-512 hash. The yescrypt hashes that Debian makes are checked only on Linux, with the system's libcrypt, and not in a [static build](#a-static-linux-binary). |
-| [`adduser`](userland/man/pages/man8/adduser.8), [`deluser`](userland/man/pages/man8/deluser.8) | The settings in `/etc/adduser.conf`, and the backups of `deluser`. |
+| [`adduser`](userland/man/pages/man8/adduser.8), [`deluser`](userland/man/pages/man8/deluser.8) | The settings in `/etc/adduser.conf` and `/etc/deluser.conf`, and the backups of `deluser`. |
 | [`last`](userland/man/pages/man1/last.1), [`lslogins`](userland/man/pages/man1/lslogins.1) | The newer login databases of Debian 13, `wtmpdb` and `lastlog2`. |
+| [`getent`](userland/man/pages/man1/getent.1) | The rules of `/etc/nsswitch.conf`, so accounts on a directory server are not found. The databases `aliases` and `netgroup`. |
 | **Disks and file systems** | |
-| [`e2fsck`](userland/man/pages/man1/e2fsck.1), [`debugfs`](userland/man/pages/man8/debugfs.8), [`resize2fs`](userland/man/pages/man8/resize2fs.8) | Volumes with encryption, quotas, case-insensitive names, and some other features. All three refuse these, though `mke2fs` makes most of them, and `resize2fs` can still make a mounted one larger. `e2fsck` takes away a damaged index of a directory, and does not rebuild it. |
+| [`e2fsck`](userland/man/pages/man1/e2fsck.1), [`debugfs`](userland/man/pages/man8/debugfs.8), [`resize2fs`](userland/man/pages/man8/resize2fs.8) | Volumes with encryption, quotas, case-insensitive names, and some other features, though `mke2fs` makes most of them. `e2fsck` refuses these, `debugfs` only reads them, and `resize2fs` can only make a mounted one larger. `e2fsck` takes away a damaged index of a directory, and does not rebuild it. |
 | [`tune2fs`](userland/man/pages/man8/tune2fs.8) | Adding or removing features and journals, and changing a mounted disk. |
 | [`fdisk`](userland/man/pages/man1/fdisk.1), [`sfdisk`](userland/man/pages/man1/sfdisk.1), [`cfdisk`](userland/man/pages/man8/cfdisk.8) | Disks with sectors of other sizes than 512 bytes, and SGI and Sun labels. `sfdisk` does not move a partition's data with it. |
 | **Programs and the system** | |
@@ -333,6 +338,9 @@ pages have the rest, under LIMITS. A limit that the original has too is not here
 | [`objdump`](userland/man/pages/man1/objdump.1) | Disassembly for processors other than AArch64, and most SVE and SME instructions. |
 | [`ldd`](userland/man/pages/man1/ldd.1) | The loader's cache, so a library that only the cache names is not found. |
 | [`top`](userland/man/pages/man1/top.1) | The display by memory node. |
+| [`sadc`](userland/man/pages/man8/sadc.8) | The file format of sysstat. It writes its own, which only Wonderland's `sar` and `sadf` can read. |
+| [`lspci`](userland/man/pages/man8/lspci.8) | Decoded registers and capabilities: `-vv` and `-vvv` print what `-v` does. |
+| [`tic`](userland/man/pages/man1/tic.1), [`captoinfo`](userland/man/pages/man1/captoinfo.1), [`infotocap`](userland/man/pages/man1/infotocap.1) | The options `-a`, `-f`, `-g`, `-G`, `-R`, `-t`, `-v`, and `-W`. |
 | [`watchdog`](userland/man/pages/man8/watchdog.8) | Every health check, such as load, memory, and `ping`. It only feeds the device. |
 | [`runcon`](userland/man/pages/man1/runcon.1) | Running a command in another SELinux context, which is its purpose. |
 | [`fbset`](userland/man/pages/man1/fbset.1) | Changing the screen's mode or timings, except on Breenix, where it selects whole modes. |
@@ -345,14 +353,14 @@ pages have the rest, under LIMITS. A limit that the original has too is not here
 | [`ps`](userland/man/pages/man1/ps.1), [`top`](userland/man/pages/man1/top.1) | yes | with fewer fields | with fewer fields | yes |
 | [`free`](userland/man/pages/man1/free.1), [`ss`](userland/man/pages/man8/ss.8), [`vmstat`](userland/man/pages/man1/vmstat.1) | yes | no | yes | yes |
 | [`ip`](userland/man/pages/man8/ip.8), [`ifconfig`](userland/man/pages/man8/ifconfig.8), [`route`](userland/man/pages/man8/route.8), [`arp`](userland/man/pages/man8/arp.8) | yes | no | no | yes |
-| [`sudo`](userland/man/pages/man8/sudo.8), [`su`](userland/man/pages/man1/su.1), [`login`](userland/man/pages/man1/login.1) | yes | no | without `master.passwd` | yes |
-| [`passwd`](userland/man/pages/man1/passwd.1), [`useradd`](userland/man/pages/man8/useradd.8) | yes | only other trees (`-R`) | without `master.passwd` | yes |
+| [`sudo`](userland/man/pages/man8/sudo.8), [`su`](userland/man/pages/man1/su.1), [`login`](userland/man/pages/man1/login.1) | yes | no | cannot check the system's passwords | yes |
+| [`passwd`](userland/man/pages/man1/passwd.1), [`useradd`](userland/man/pages/man8/useradd.8) | yes | only other trees (`-R`) | only other trees (`-R`) | yes |
 | [`sshd`](userland/man/pages/man8/sshd.8) | yes | only checks its settings | only checks its settings | yes |
 | [`shutdown`](userland/man/pages/man8/shutdown.8), [`reboot`](userland/man/pages/man8/reboot.8), [`halt`](userland/man/pages/man8/halt.8), [`poweroff`](userland/man/pages/man8/poweroff.8), [`telinit`](userland/man/pages/man8/telinit.8), [`ftpd`](userland/man/pages/man8/ftpd.8) | no | no | no | yes |
 | [`loadkeys`](userland/man/pages/man1/loadkeys.1), [`dumpkeys`](userland/man/pages/man1/dumpkeys.1), [`setfont`](userland/man/pages/man8/setfont.8), [`setkeycodes`](userland/man/pages/man8/setkeycodes.8), [`lsusb`](userland/man/pages/man8/lsusb.8) | no | no | no | yes |
 
 Where the table says no, a command cannot do its main job. FreeBSD keeps its
-passwords in `master.passwd`, which `sudo` and the commands for accounts do not read.
+accounts and passwords in `master.passwd`, which none of these commands reads or changes.
 
 ## How it was built and tested
 
