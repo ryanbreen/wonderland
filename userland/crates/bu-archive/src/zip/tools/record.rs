@@ -1,6 +1,7 @@
 //! ZIP records, PKWARE APPNOTE §§4.3.7–16 and 4.5.3.
 use super::options::{Ends, Method};
 use super::report::{Dots, Progress};
+use super::update::NOT_FOUND;
 use super::volumes::{Source, Volumes, MARKER};
 use super::*;
 use crate::zip::{
@@ -20,6 +21,30 @@ impl std::fmt::Display for Create {
     }
 }
 impl std::error::Error for Create {}
+
+/// A file that opened could not be read, though nothing is wrong with the archive.
+#[derive(Debug)]
+struct Unread {
+    cause: io::Error,
+    /// The archive has no byte of the entry yet.
+    early: bool,
+}
+impl std::fmt::Display for Unread {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.cause.fmt(f)
+    }
+}
+impl std::error::Error for Unread {}
+/// Marks the errors of an input file.
+struct Reading<'a>(&'a File);
+impl Read for Reading<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> Result<usize> {
+        self.0.read(buf).map_err(|cause| {
+            let early = false;
+            io::Error::new(cause.kind(), Unread { cause, early })
+        })
+    }
+}
 
 pub(super) enum Input {
     Original,
@@ -475,7 +500,7 @@ fn file_entry(
     mut job: Job<'_>,
 ) -> Result<(u64, bool)> {
     let mut sample = Vec::new();
-    (&input).take(SAMPLE).read_to_end(&mut sample)?;
+    Reading(&input).take(SAMPLE).read_to_end(&mut sample)?;
     let text = job.judge(&sample)?;
     input.rewind()?;
     let size = input.metadata()?.len();
@@ -485,19 +510,16 @@ fn file_entry(
     let local = header(e, wide, None, job.local)?;
     out.write_all(&local)?;
     let (ends, level) = (job.ends, job.level);
-    payload(e, converted(&input, ends), out, level, job.dots())?;
+    payload(e, converted(Reading(&input), ends), out, level, job.dots())?;
     // Deflate is judged by its text even when storing wins in the end.
     let attr = e.method == 8 && text;
     if e.method != 0 && e.compressed >= e.size {
-        // A regular file can be rewound when compression didn't pay off.
-        let original = (e.size, e.crc);
+        // A regular file can be rewound when compression didn't pay off. The
+        // entry has the size and the CRC of what this second reading found.
         input.rewind()?;
         out.seek(SeekFrom::Start(start + local.len() as u64))?;
         store(e);
-        payload(e, converted(&input, ends), out, level, None)?;
-        if original != (e.size, e.crc) {
-            return Err(bad("input changed while storing ZIP member"));
-        }
+        payload(e, converted(Reading(&input), ends), out, level, None)?;
         out.set_len(start + local.len() as u64 + e.compressed)?;
     }
     settle(e, level, text);
@@ -522,7 +544,14 @@ fn stream_entry(
     // A short input gets its complete local header without seeking.
     let room = size.unwrap_or(SHORT).min(SHORT) as usize + 64;
     let mut prefix = Vec::with_capacity(room);
-    input.by_ref().take(SHORT).read_to_end(&mut prefix)?;
+    let start = input.by_ref().take(SHORT).read_to_end(&mut prefix);
+    start.map_err(|e| match e.downcast::<Unread>() {
+        Ok(Unread { cause, .. }) => {
+            let early = true;
+            io::Error::new(cause.kind(), Unread { cause, early })
+        }
+        Err(e) => e,
+    })?;
     let text = e.kind == FILE && job.judge(&prefix[..prefix.len().min(SAMPLE as usize)])?;
     let (ends, level) = (job.ends, job.level);
     let attr = u16::from(e.method == 8 && text);
@@ -539,7 +568,6 @@ fn stream_entry(
         // target of a link is always stored.
         let streamed = job.form.descriptors && e.kind != DIR;
         if e.kind == SYM || e.compressed >= plain && !streamed {
-
             store(e);
             e.compressed = plain;
             packed = prefix;
@@ -596,7 +624,10 @@ fn stream_entry(
     }
     let local = header(e, wide, None, job.local)?;
     out.write_all(&local)?;
-    let data = converted(prefix.as_slice().chain(input), ends);
+    // The header of stored data names its length, so what a file gained since then
+    // stays out.
+    let most = size.filter(|_| e.method == 0).unwrap_or(u64::MAX);
+    let data = converted(prefix.as_slice().chain(input).take(most), ends);
     if let Some(password) = job.password {
         let mut sealed = Sealed::new(&mut *out, password, e.check())?;
         payload(e, data, &mut sealed, level, job.dots())?;
@@ -605,7 +636,9 @@ fn stream_entry(
         payload(e, data, out, level, job.dots())?;
     }
     if e.method == 0 && size.is_some_and(|len| len != e.size) {
-        return Err(bad("file size changed while storing"));
+        let cause = bad("the file became shorter while it was read");
+        let early = false;
+        return Err(io::Error::other(Unread { cause, early }));
     }
     if !wide && e.size.max(e.compressed) >= LIMIT {
         return Err(bad("file grew beyond classic ZIP size"));
@@ -812,7 +845,7 @@ impl Item {
                     }
                     _ => {
                         let size = Some(meta.len()).filter(|_| meta.is_file());
-                        stream_entry(e, input, size, out.writer(), job)
+                        stream_entry(e, Reading(&input), size, out.writer(), job)
                     }
                 }
             }
@@ -909,8 +942,22 @@ impl Archive {
             }
         }
         let mut progress = self.progress.take();
+        let step = |progress: &mut Option<Progress>, text: &[u8]| match progress {
+            Some(p) => p.report.step(&[text]),
+            None => Ok(()),
+        };
         let mut written: Vec<(usize, (u16, u64), bool)> = Vec::new();
-        for &index in indices {
+        // The new entries stand behind those that the archive had.
+        let added = |item: &Item| item.verb == Verb::Add;
+        let added = indices.iter().position(|&i| added(&self.items[i]));
+        let added = added.unwrap_or(indices.len());
+        if added > 0 {
+            step(&mut progress, b"Going through old zip file")?;
+        }
+        for (at, &index) in indices.iter().enumerate() {
+            if at == added {
+                step(&mut progress, b"Zipping up new entries")?;
+            }
             let item = &mut self.items[index];
             let volume = match &out {
                 Output::Volumes(v, _) => v.place().0,
@@ -923,36 +970,69 @@ impl Archive {
                     continue;
                 }
             }
-            let mut file = None;
-            if let Input::File(path) = &item.input {
-                item.named = fs::symlink_metadata(path).ok();
-                match (File::open(path), &mut progress) {
-                    (Ok(f), _) => {
-                        item.read = Some(f.metadata()?);
-                        file = Some(f);
-                    }
-                    (Err(cause), Some(p)) => {
-                        p.unreadable(item, cause)?;
-                        item.path = None;
-                        let Some(old) = item.old.take() else {
-                            item.verb = Verb::Delete;
-                            continue;
-                        };
-                        *item = *old;
-                    }
-                    (Err(e), None) => return Err(e),
-                }
-            }
-            let source = self.source.as_mut();
             let password = self.password.as_deref();
             let form = self.form;
-            let (place, len, wide) = match &mut out {
+            let start = match &mut out {
+                Output::File(f) => f.stream_position()?,
+                _ => 0,
+            };
+            let made = loop {
+                let mut file = None;
+                let opened = if let Input::File(path) = &item.input {
+                    item.named = fs::symlink_metadata(path).ok();
+                    File::open(path).and_then(|f| {
+                        item.read = Some(f.metadata()?);
+                        file = Some(f);
+                        Ok(())
+                    })
+                } else {
+                    Ok(())
+                };
+                let (cause, begun) = match opened {
+                    Err(cause) => (cause, false),
+                    Ok(()) => {
+                        let source = self.source.as_mut();
+                        let made = if let Output::Volumes(_, scratch) = &mut out {
+                            scratch.set_len(0)?;
+                            scratch.rewind()?;
+                            let mut whole = Output::File(scratch);
+                            item.emit(file, source, &mut whole, progress.as_mut(), password, form)
+                        } else {
+                            item.emit(file, source, &mut out, progress.as_mut(), password, form)
+                        };
+                        match made.map_err(io::Error::downcast::<Unread>) {
+                            Ok(made) => break Some(made),
+                            Err(Err(e)) => return Err(e),
+                            Err(Ok(Unread { cause, early })) => (cause, !early),
+                        }
+                    }
+                };
+                let Some(p) = &mut progress else {
+                    return Err(cause);
+                };
+                if p.strict || begun && matches!(out, Output::Stream(_)) {
+                    let file = item.path.as_deref().unwrap_or(path(&item.entry.name));
+                    let file = file.as_os_str().as_bytes();
+                    return Err(p.report.fail_file(&cause, NOT_FOUND, file, 18));
+                }
+                // Take back what the archive has of the entry.
+                if let Output::File(f) = &mut out {
+                    f.set_len(start)?;
+                    f.seek(SeekFrom::Start(start))?;
+                }
+                p.unreadable(item, cause)?;
+                item.path = None;
+                match item.old.take() {
+                    Some(old) => *item = *old,
+                    None => break None,
+                }
+            };
+            let Some((len, wide)) = made else {
+                item.verb = Verb::Delete;
+                continue;
+            };
+            let place = match &mut out {
                 Output::Volumes(volumes, scratch) => {
-                    scratch.set_len(0)?;
-                    scratch.rewind()?;
-                    let mut whole = Output::File(scratch);
-                    let (len, wide) =
-                        item.emit(file, source, &mut whole, progress.as_mut(), password, form)?;
                     // The header has to stand in one volume.
                     scratch.seek(SeekFrom::Start(26))?;
                     let sizes = bytes(*scratch, 4, 4)?;
@@ -971,14 +1051,9 @@ impl Archive {
                         }
                         p.closed(&volumes.filled)?;
                     }
-                    (place, len, wide)
+                    place
                 }
-                _ => {
-                    let (len, wide) =
-                        item.emit(file, source, &mut out, progress.as_mut(), password, form)?;
-
-                    ((0, offset), len, wide)
-                }
+                _ => (0, offset),
             };
             offset += len;
             if let Some(p) = &mut progress {
@@ -987,11 +1062,17 @@ impl Archive {
             }
             written.push((index, place, wide));
         }
+        if added == indices.len() {
+            step(&mut progress, b"Zipping up new entries")?;
+        }
         let mut status = 0;
         if let Some(p) = &mut progress {
+            status = p.end(written.len())?;
+            p.report.step(&[b"Get comment if any"])?;
             // An input on stdin has been read by the time -c and -z read it.
             self.ask(p)?;
-            status = p.end(written.len())?;
+            p.report.step(&[b"Writing central directory"])?;
+            p.report.step(&[b"Writing end of central directory"])?;
         }
         self.progress = progress;
         let mut central = Vec::new();

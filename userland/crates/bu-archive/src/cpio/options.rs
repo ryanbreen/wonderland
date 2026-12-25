@@ -106,16 +106,15 @@ pub fn letter(c: u8) -> Option<&'static str> {
 }
 
 fn format(value: &[u8]) -> Result<Format> {
-    Ok(match value {
-        b"newc" | b"NEWC" => Format::Newc,
-        b"crc" | b"CRC" => Format::Crc,
-        b"odc" | b"ODC" => Format::Odc,
-        b"bin" | b"BIN" => Format::Bin,
-        b"tar" | b"TAR" | b"ustar" | b"USTAR" | b"hpodc" | b"HPODC" | b"hpbin" | b"HPBIN" => {
-            let shown = String::from_utf8_lossy(value);
-            let text = format!("archive format `{shown}' is not supported");
-            return Err(io::Error::other(text));
-        }
+    Ok(match &value.to_ascii_lowercase()[..] {
+        b"newc" => Format::Newc,
+        b"crc" => Format::Crc,
+        b"odc" => Format::Odc,
+        b"bin" => Format::Bin,
+        b"tar" => Format::V7,
+        b"ustar" => Format::Ustar,
+        b"hpodc" => Format::Hpodc,
+        b"hpbin" => Format::Hpbin,
         _ => {
             let shown = String::from_utf8_lossy(value);
             return Err(misuse(format!(
@@ -335,12 +334,7 @@ impl Options {
     /// Find where an archive that grows ends, and take over its format.
     pub fn resume(&mut self) -> Result<()> {
         let file = File::open(path(&self.archive)).map_err(|e| self.unopened(e))?;
-        let mut input = Input {
-            inner: io::BufReader::new(file),
-            pos: 0,
-            header: 0,
-            reach: 0,
-        };
+        let mut input = Input::new(io::BufReader::new(file));
         let mut inode = 0;
         let end = loop {
             let Some(e) = next(&mut input, &mut self.format).map_err(short)? else {

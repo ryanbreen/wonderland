@@ -1,0 +1,3 @@
+	zip warning: Number too long to read (8 characters max): 1234567890
+
+zip error: Invalid command arguments (bad split size:  '1234567890')

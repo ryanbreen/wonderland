@@ -11,7 +11,7 @@ pub(super) enum Action {
 
 pub(crate) fn message(name: &[u8], reason: &str) -> io::Error {
     let mut err = io::stderr().lock();
-    let _ = err.write_all(&[b"tar: ", &reporting::named(name)[..]].concat());
+    let _ = err.write_all(&[b"tar: ", &reporting::tar_name(name)[..]].concat());
     let _ = writeln!(err, ": {reason}");
     failed()
 }
@@ -22,7 +22,7 @@ fn skipped(o: &Options, e: &Entry) -> Result<Action> {
         io::stderr().write_all(
             &[
                 b"tar: ",
-                &reporting::named(e.name.strip_suffix(b"/").unwrap_or(&e.name))[..],
+                &reporting::tar_name(e.name.strip_suffix(b"/").unwrap_or(&e.name))[..],
                 b": skipping existing file\n",
             ]
             .concat(),

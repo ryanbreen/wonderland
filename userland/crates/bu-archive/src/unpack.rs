@@ -1,5 +1,5 @@
 use super::*;
-use extract::{clean, Root};
+use extract::{clean, policy, Root};
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{BufRead, BufReader, Seek, SeekFrom};
@@ -51,7 +51,7 @@ fn link_group(
         e.hard = true;
         e.link = source.clone();
         if o.verbose {
-            cpio::pass::linked(&e.name, source);
+            cpio::pass::linked(source, &e.name);
         }
         return root.add(o, e, &mut r);
     }
@@ -68,10 +68,9 @@ fn link_group(
         return Ok(());
     }
     group.empty = None;
-    let first = group.aliases.first().cloned();
     let mut failure = None;
     let mut skipped = false;
-    let mut linked = false;
+    let mut linked = Vec::new();
     let mut names = vec![std::mem::take(&mut e.name)];
     names.append(&mut group.aliases);
     for (n, name) in names.into_iter().enumerate() {
@@ -85,7 +84,7 @@ fn link_group(
             Err(err) if group.source.is_none() && !r.whole => return Err(err),
             Err(err) => drop(failure.get_or_insert(err)),
             Ok(()) if root.skipped => {}
-            Ok(()) if group.source.is_some() => linked |= n == 1 && !skipped,
+            Ok(()) if group.source.is_some() => linked.push(e.name.clone()),
             Ok(()) => {
                 group.source = Some(e.name.clone());
                 e.hard = true;
@@ -94,9 +93,10 @@ fn link_group(
         }
     }
     root.skipped = skipped;
-    if let (Some(first), Some(source)) = (first, &group.source) {
-        if o.verbose && linked {
-            cpio::pass::linked(source, &first);
+    // The reference makes these links from the last name to the first.
+    if let Some(source) = group.source.as_ref().filter(|_| o.verbose && !skipped) {
+        for name in linked.iter().rev() {
+            cpio::pass::linked(source, name);
         }
     }
     failure.map_or(Ok(()), Err)
@@ -222,6 +222,7 @@ fn members<R: Read>(
     // member. This bounds deferred metadata even on streams of tiny files.
     let mut budget = METADATA_LIMIT;
     let mut requests = selection::Requests::new(o);
+    let (users, groups) = (extract::Accounts::default(), extract::Accounts::default());
     while !requests.complete() {
         let next = if o.tar {
             tar::next(r, &mut global, failure, o)?
@@ -230,6 +231,11 @@ fn members<R: Read>(
         };
         let Some(mut e) = next else { break };
         e.validate()?;
+        if !o.tar && !o.numeric {
+            // The tar formats have names for the owners.
+            e.uid = users.resolve(Table::Users, &e.user, e.uid);
+            e.gid = groups.resolve(Table::Groups, &e.group, e.gid);
+        }
         let mut place = 0;
         let selected = if o.tar {
             let base = requests.select(&e)?;
@@ -246,6 +252,10 @@ fn members<R: Read>(
                     != o.cpio.nonmatching
         };
         if o.op == b't' && selected {
+            if !o.tar {
+                // cpio lists every member of a tar archive as a file.
+                e.letter = None;
+            }
             o.preview(&mut e)?;
             if o.incremental && o.display.detailed {
                 if let Some(data) = &e.dumpdir {
@@ -291,7 +301,12 @@ fn members<R: Read>(
                     let Some(name) = o.renamed(o.rewrite(name, 0)?)? else {
                         return Ok(None);
                     };
-                    let climbs = name.split(|&c| c == b'/').any(|p| p == b"..");
+                    let mut climbs = name.split(|&c| c == b'/').any(|p| p == b"..");
+                    let mut name = name;
+                    if climbs && !o.tar && o.cpio.relative {
+                        name.drain(..o.unrooted(&name, false)?);
+                        climbs = false;
+                    }
                     if o.tar || name.starts_with(b"/") && !climbs {
                         o.unrooted(&name, false)?;
                     }
@@ -375,6 +390,10 @@ fn members<R: Read>(
                 if root_dir && e.name.is_empty() {
                     e.name.push(b'.');
                 }
+                if !o.tar && e.name.is_empty() {
+                    // The destination is there, and keeps its attributes.
+                    cpio::pass::done(o, &e, b".")?;
+                }
                 if !e.name.is_empty() && o.confirm("extract", &e.name)? {
                     if o.verbose && o.tar {
                         display::listing(
@@ -383,6 +402,16 @@ fn members<R: Read>(
                             e.header_block + 1,
                             original.as_deref().unwrap_or(&e.name),
                         )?;
+                    }
+                    if e.letter == Some(b'M') {
+                        let reason = "Cannot extract -- file is continued from another volume";
+                        return Err(extract::refused(o.tar, &e.name, reason));
+                    }
+                    if !o.tar && e.letter == Some(b'V') {
+                        return Ok(());
+                    }
+                    if let Some(letter) = e.letter {
+                        policy::cast(o, &e.name, letter)?;
                     }
                     let shown = e.name.clone();
                     let mut swapped;
@@ -414,7 +443,12 @@ fn members<R: Read>(
                         let group = links.entry(e.id).or_default();
                         link_group(dest, o, &mut e, group, body)
                     } else {
-                        dest.add(o, &e, &mut body)
+                        let linked = e.hard && o.verbose;
+                        dest.add(o, &e, &mut body).inspect(|()| {
+                            if linked && !dest.skipped {
+                                cpio::pass::linked(&e.link, &e.name);
+                            }
+                        })
                     };
                     // The name follows the reason why a member was not made, too.
                     if !named && added.as_ref().err().is_none_or(self::told) {

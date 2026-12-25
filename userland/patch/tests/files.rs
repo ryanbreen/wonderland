@@ -76,14 +76,10 @@ fn git_metadata_between_edits() {
             .args(["-p1", "-i", "delta"])
             .output()
             .unwrap();
-        let unsupported = mode.ends_with("120000");
         for f in ["f", "z"] {
-            assert_eq!(
-                fs::read_to_string(root.join(f)).unwrap(),
-                if unsupported { "old\n" } else { "new\n" }
-            );
+            assert_eq!(fs::read_to_string(root.join(f)).unwrap(), "new\n");
         }
-        assert_eq!(r.status.code(), Some(if unsupported { 2 } else { 0 }));
+        assert_eq!(r.status.code(), Some(0));
         assert_eq!(
             root.join("pkg/empty").exists(),
             mode == "new file mode 100644"
@@ -127,7 +123,7 @@ fn merge_with_context() {
 /// The reference leaves an older output empty in all runs but the last.
 #[test]
 fn an_output_that_stays() {
-    use std::os::unix::fs::{symlink, PermissionsExt};
+    use std::os::unix::fs::{PermissionsExt, symlink};
     let root = std::env::temp_dir().join(format!("patch-output-{}", std::process::id()));
     fs::create_dir(&root).unwrap();
     let edit = |f: &str| format!("--- {f}\n+++ {f}\n@@ -1 +1 @@\n-old\n+new\n");
@@ -697,4 +693,257 @@ fn binary_data_with_carriage_returns() {
     let delta = rename("a", "b") + &binary + "-- \n2\n\nFrom 1\n" + &rename("b", "c");
     assert_eq!(tree.patch(&delta.replace('\n', "\r\n"), &[]).0, Some(1));
     tree.check(&[("b.orig", "B\n"), ("c", "A\n")]);
+}
+/// A folder that cannot be listed still takes a backup, and a file that cannot be read stops
+/// the run with its name.
+#[test]
+fn what_cannot_be_listed_or_read() {
+    use std::os::unix::fs::PermissionsExt;
+    let tree = Tree::new("unlisted", &[]);
+    let (dir, file) = (tree.0.join("d"), tree.0.join("d/f"));
+    fs::create_dir(&dir).unwrap();
+    fs::write(&file, "1\n").unwrap();
+    let mode = |path: &std::path::Path, bits| {
+        fs::set_permissions(path, fs::Permissions::from_mode(bits)).unwrap()
+    };
+    let steps = [
+        ("1", "2", "numbered"),
+        ("2", "3", "t"),
+        ("3", "4", "existing"),
+    ];
+    for (old, new, method) in steps {
+        mode(&dir, 0o300);
+        assert_eq!(
+            tree.patch(&change("d/f", old, new), &["-b", "-V", method])
+                .0,
+            Some(0)
+        );
+        mode(&dir, 0o700);
+    }
+    for (name, text) in [
+        ("f", "4\n"),
+        ("f.~1~", "1\n"),
+        ("f.~2~", "2\n"),
+        ("f.~3~", "3\n"),
+    ] {
+        // The numbered backups can be seen by root, whom no mode stops.
+        let name = if name == "f.~3~" && !dir.join(name).exists() {
+            "f.orig"
+        } else {
+            name
+        };
+        assert_eq!(fs::read_to_string(dir.join(name)).unwrap(), text, "{name}");
+    }
+    mode(&file, 0);
+    if fs::read(&file).is_err() {
+        let (status, text) = tree.patch(&change("d/f", "4", "5"), &[]);
+        assert_eq!(status, Some(2));
+        assert!(
+            text.contains("Can't open file d/f : Permission denied"),
+            "{text}"
+        );
+        let (status, text) = tree.patch(&change("d/f", "4", "5"), &["--read-only=fail"]);
+        assert_eq!(status, Some(1));
+        assert!(
+            text.contains("File d/f is read-only; refusing to patch"),
+            "{text}"
+        );
+    }
+    mode(&file, 0o600);
+    assert_eq!(fs::read_to_string(&file).unwrap(), "4\n");
+}
+/// A numbered backup of another spelling can hold the name, which a listing does not show.
+#[test]
+fn a_numbered_backup_of_another_spelling() {
+    let tree = Tree::new("spelling", &[("X.~1~", "first\n"), ("x", "1\n")]);
+    let delta = change("x", "1", "2");
+    assert_eq!(tree.patch(&delta, &["-b", "-V", "numbered"]).0, Some(0));
+    assert_eq!(fs::read_to_string(tree.0.join("X.~1~")).unwrap(), "first\n");
+}
+/// A symbolic link that a Git patch replaces is kept, and no name leads through a new one.
+#[test]
+fn links_of_a_git_patch() {
+    let tree = Tree::new("links", &[("f", "1\n")]);
+    for (to, name) in [("old", "l"), ("lost", "m")] {
+        std::os::unix::fs::symlink(to, tree.0.join(name)).unwrap();
+    }
+    fs::create_dir(tree.0.join("out")).unwrap();
+    let mode = "index 1..2 120000\n";
+    let delta = rename("l", "m")
+        + mode
+        + "diff --git a/n b/n\nnew file mode 120000\n--- /dev/null\n+++ b/n\n@@ -0,0 +1 @@\n+out\n\\ No newline at end of file\n"
+        + &rename("f", "n/f");
+    let (status, text) = tree.patch(&delta, &[]);
+    assert_eq!(status, Some(1), "{text}");
+    let link = |name| fs::read_link(tree.0.join(name)).unwrap();
+    assert_eq!(
+        [link("m"), link("m.orig"), link("n")].map(|l| l.display().to_string()),
+        ["old", "lost", "out"]
+    );
+    assert_eq!(fs::read_dir(tree.0.join("out")).unwrap().count(), 0);
+    assert_eq!(fs::read_to_string(tree.0.join("f")).unwrap(), "1\n");
+}
+
+/// A Git patch that makes a symbolic link.
+fn link(name: &str, to: &str) -> String {
+    let head = format!("diff --git a/{name} b/{name}\nnew file mode 120000\n--- /dev/null\n");
+    format!("{head}+++ b/{name}\n@@ -0,0 +1 @@\n+{to}\n\\ No newline at end of file\n")
+}
+#[test]
+fn a_backup_does_not_go_through_a_link() {
+    let tree = Tree::new("backup-link", &[("w/a", "1\n"), ("out/f", "precious\n")]);
+    let work = tree.0.join("w").canonicalize().unwrap();
+    let whole = format!("{}/.pc/", work.display());
+    let new = "diff --git a/x/f b/x/f\nnew file mode 100644\n--- /dev/null\n+++ b/x/f\n";
+    let delta = link(".pc/x", "../../out") + new + "@@ -0,0 +1 @@\n+other\n";
+    let later = rename("a", "b") + &delta;
+    // GNU patch follows the link when the prefix is a whole path.
+    for prefix in [["-B", ".pc/"], ["-B", &whole]] {
+        for delta in [&delta, &later] {
+            let args = [&["-d", "w", "-b"], &prefix[..]].concat();
+            let (status, text) = tree.patch(delta, &args);
+            assert_eq!(status, Some(2), "{text}");
+            assert_eq!(
+                fs::read_to_string(tree.0.join("out/f")).unwrap(),
+                "precious\n"
+            );
+            assert!(!work.join("x").exists() && work.join("a").exists());
+            let _ = fs::remove_dir_all(work.join(".pc"));
+        }
+    }
+    // The prefix of -Y can have a folder too.
+    let delta = link("d", "../out") + &change("a", "1", "2");
+    let (status, text) = tree.patch(&delta, &["-d", "w", "-b", "-Y", "d/"]);
+    assert_eq!(status, Some(2), "{text}");
+    assert_eq!(fs::read_dir(tree.0.join("out")).unwrap().count(), 1);
+    // The caller's -B leads through a link, but not to where the patch moves it.
+    std::os::unix::fs::symlink(".", work.join("l")).unwrap();
+    let moves = "diff --git a/l b/l\nindex 1..2 120000\n--- a/l\n+++ b/l\n@@ -1 +1 @@\n-.\n";
+    let end = "\\ No newline at end of file\n";
+    let delta = format!("{moves}{end}+../out\n{end}") + &change("a", "1", "2");
+    let (status, text) = tree.patch(&delta, &["-d", "w", "-b", "-B", "l/kept."]);
+    assert_eq!(status, Some(2), "{text}");
+    assert_eq!(fs::read_dir(tree.0.join("out")).unwrap().count(), 1);
+    // A link outside of the working folder is the caller's.
+    std::os::unix::fs::symlink("out", tree.0.join("kept")).unwrap();
+    let (status, text) = tree.patch(&change("a", "1", "2"), &["-d", "w", "-b", "-B", "../kept/"]);
+    assert_eq!(status, Some(0), "{text}");
+    assert_eq!(fs::read_to_string(tree.0.join("out/a")).unwrap(), "1\n");
+}
+
+/// The part of a Git patch that makes a file, or deletes one.
+fn whole(name: &str, text: &str, makes: bool) -> String {
+    let (word, heads, hunk) = if makes {
+        (
+            "new",
+            format!("--- /dev/null\n+++ b/{name}\n"),
+            "-0,0 +1 @@\n+",
+        )
+    } else {
+        (
+            "deleted",
+            format!("--- a/{name}\n+++ /dev/null\n"),
+            "-1 +0,0 @@\n-",
+        )
+    };
+    format!("diff --git a/{name} b/{name}\n{word} file mode 100644\n{heads}@@ {hunk}{text}\n")
+}
+/// A name that one part of a Git patch frees can be used by the next parts, also for a
+/// directory. The renames around them still mean the files from before the patch.
+#[test]
+fn a_name_that_goes_is_free_for_the_parts_that_follow() {
+    let unlink = link("d", "other")
+        .replace("new file", "deleted file")
+        .replace(
+            "--- /dev/null\n+++ b/d\n@@ -0,0 +1 @@\n+",
+            "--- a/d\n+++ /dev/null\n@@ -1 +0,0 @@\n-",
+        );
+    let around = |parts: &str| rename("a", "b") + parts + &rename("b", "c");
+    let below = [("b", "A\n"), ("c", "B\n"), ("d/f", "new\n")];
+    let instead = [("b", "A\n"), ("c", "B\n"), ("d", "new\n")];
+    // What d is before: a link, a file, or a directory with one file.
+    for (before, parts, after) in [
+        (
+            None,
+            unlink.clone() + &whole("d/f", "new", true),
+            &below[..],
+        ),
+        (None, unlink.clone() + &whole("d", "new", true), &instead),
+        (
+            Some("d"),
+            whole("d", "D", false) + &whole("d/f", "new", true),
+            &below,
+        ),
+        (
+            Some("d"),
+            rename("d", "e") + &whole("d/f", "new", true),
+            &below,
+        ),
+        (
+            Some("d/f"),
+            whole("d/f", "D", false) + &whole("d", "new", true),
+            &instead,
+        ),
+        (
+            Some("d/x/f"),
+            rename("d/x/f", "e") + &whole("d", "new", true),
+            &instead,
+        ),
+    ] {
+        let tree = || {
+            let mut files = vec![("a", "A\n"), ("b", "B\n"), ("other/f", "precious\n")];
+            files.extend(before.map(|name| (name, "D\n")));
+            let tree = Tree::new("free", &files);
+            if before.is_none() {
+                std::os::unix::fs::symlink("other", tree.0.join("d")).unwrap();
+            }
+            tree
+        };
+        for args in [&["--no-backup-if-mismatch"][..], &[], &["-b"]] {
+            // With -b, the backup of d/f keeps the directory.
+            if args == ["-b"] && before.is_some_and(|name| name != "d") {
+                continue;
+            }
+            let tree = tree();
+            let text = |name: &str| fs::read_to_string(tree.0.join(name)).unwrap();
+            let delta = around(&parts);
+            let (status, said) = tree.patch(&delta, &[args, &["--dry-run"]].concat());
+            assert_eq!((status, text("b")), (Some(0), "B\n".into()), "{said}");
+            let (status, said) = tree.patch(&delta, args);
+            assert_eq!(status, Some(0), "{said}");
+            for (name, expected) in after {
+                assert_eq!(text(name), *expected, "{name} {args:?} {delta}");
+            }
+            assert_eq!(text("other/f"), "precious\n");
+        }
+        // A failure takes all of it back.
+        let tree = tree();
+        fs::write(tree.0.join("m"), "M\n").unwrap();
+        let long = rename("m", &"x".repeat(300));
+        let (status, said) = tree.patch(&(around(&parts) + &long), &[]);
+        assert_eq!(status, Some(2), "{said}");
+        let link = fs::read_link(tree.0.join("d")).ok();
+        assert_eq!(link.is_some(), before.is_none(), "{parts}");
+        for (name, text) in [("a", "A\n"), ("b", "B\n"), ("m", "M\n")] {
+            assert_eq!(fs::read_to_string(tree.0.join(name)).unwrap(), text);
+        }
+        if let Some(name) = before {
+            assert_eq!(fs::read_to_string(tree.0.join(name)).unwrap(), "D\n");
+        }
+        let count = 4 + usize::from(before.is_some() || link.is_some());
+        assert_eq!(fs::read_dir(&tree.0).unwrap().count(), count);
+        assert_eq!(fs::read_dir(tree.0.join("other")).unwrap().count(), 1);
+    }
+
+    // The rejects go to the new directory, and not through the link that was there.
+    let tree = Tree::new("free-reject", &[("a", "A\n"), ("other/f", "precious\n")]);
+    std::os::unix::fs::symlink("other", tree.0.join("d")).unwrap();
+    let hunk = "--- a/a\n+++ b/d/f\n@@ -1 +1 @@\n-wrong\n+new\n";
+    let (status, said) = tree.patch(&(unlink + &rename("a", "d/f") + hunk), &[]);
+    assert_eq!(status, Some(1), "{said}");
+    assert!(said.contains("saving rejects to file d/f.rej\n"), "{said}");
+    let text = |name: &str| fs::read_to_string(tree.0.join(name)).unwrap();
+    assert_eq!(text("d/f"), "A\n");
+    assert!(text("d/f.rej").ends_with("-wrong\n+new\n"));
+    assert_eq!(fs::read_dir(tree.0.join("other")).unwrap().count(), 1);
 }

@@ -21,6 +21,15 @@ impl Options {
     }
 }
 
+/// A name of a file with several, which waits until all of them are there.
+struct Waiting {
+    id: Identity,
+    /// The place of the name among those that waited.
+    turn: usize,
+    path: PathBuf,
+    entry: Entry,
+}
+
 struct Link {
     first: Vec<u8>,
     expected: u64,
@@ -33,13 +42,16 @@ pub(super) struct Writer<'a, W> {
     format: Format,
     out: Output<W>,
     failure: Option<io::Error>,
+    /// Whether a file could not be read and --ignore-failed-read made that a warning.
+    unread: bool,
     dest: Option<Identity>,
     inodes: BTreeMap<Identity, u64>,
     /// How many files have a new inode number.
     numbered: u64,
     links: BTreeMap<Identity, Link>,
     walk: ignore::Walk,
-    pending: BTreeMap<Identity, Vec<(PathBuf, Entry)>>,
+    pending: BTreeMap<Identity, Vec<Waiting>>,
+    waited: usize,
 }
 impl<W: Write> Writer<'_, W> {
     fn reject(&mut self, err: io::Error) -> Result<()> {
@@ -60,10 +72,11 @@ impl<W: Write> Writer<'_, W> {
             return Err(err);
         }
         if self.o.ignore_failed && action != "utime" && err.raw_os_error().is_some() {
+            self.unread = true;
             if self.o.warn("failed-read", true) {
                 let mut out = io::stderr().lock();
                 out.write_all(b"tar: ")?;
-                out.write_all(&self.o.quoted(name))?;
+                out.write_all(&reporting::tar_name(name))?;
                 writeln!(
                     out,
                     ": Warning: Cannot {action}: {}",
@@ -182,6 +195,11 @@ impl<W: Write> Writer<'_, W> {
                 self.out.write_all(data)?;
                 zeros(&mut self.out, pad(size, 512))?;
             }
+        } else if self.format.is_tar() {
+            match cpio::ustar::header(self.format, &e)? {
+                Some(head) => self.out.write_all(&head)?,
+                None => return Ok(false),
+            }
         } else {
             cpio::header(&mut self.out, self.format, &e)?
         }
@@ -201,11 +219,12 @@ impl<W: Write> Writer<'_, W> {
                 // A short source cannot retract a streamed header. Report
                 // failure and fill its remaining bytes before the next one.
                 if self.o.ignore_failed && !self.out.failed {
+                    self.unread = true;
                     if self.o.warn("failed-read", true) && self.o.warn("file-shrank", true) {
                         io::stderr().write_all(
                             &[
                                 b"tar: ",
-                                original,
+                                &reporting::tar_name(original)[..],
                                 b": Warning: short read, padding with zeros\n",
                             ]
                             .concat(),
@@ -225,7 +244,11 @@ impl<W: Write> Writer<'_, W> {
         if !self.o.tar {
             // A linked file was named when it was read, before its group was complete.
             if !original.is_empty() {
-                cpio::pass::done(self.o, &e, original)?;
+                let mut shown = original.to_vec();
+                if self.format.is_tar() && e.kind() == DIR && !shown.ends_with(b"/") {
+                    shown.push(b'/');
+                }
+                cpio::pass::done(self.o, &e, &shown)?;
             }
         }
         Ok(complete)
@@ -235,7 +258,7 @@ impl<W: Write> Writer<'_, W> {
             io::stderr().write_all(
                 &[
                     b"tar: ",
-                    name,
+                    &reporting::tar_name(name)[..],
                     b": file is on a different filesystem; not dumped\n",
                 ]
                 .concat(),
@@ -276,7 +299,7 @@ impl<W: Write> Writer<'_, W> {
                 io::stderr().write_all(
                     &[
                         b"tar: ",
-                        &self.o.quoted(name)[..],
+                        &reporting::tar_name(name)[..],
                         b": archive cannot contain itself; not dumped\n",
                     ]
                     .concat(),
@@ -308,6 +331,7 @@ impl<W: Write> Writer<'_, W> {
         // contain a newer file, so leave traversal to the recursion rules.
         if self.o.tar && kind != DIR && !selection.changed(&m) {
             if self.o.warn("file-unchanged", self.o.verbose) {
+                let name = &reporting::tar_name(name)[..];
                 io::stderr()
                     .write_all(&[b"tar: ", name, b": file is unchanged; not dumped\n"].concat())?;
             }
@@ -317,6 +341,7 @@ impl<W: Write> Writer<'_, W> {
             if !self.o.warn("file-ignored", true) {
                 return Ok(());
             }
+            let name = &reporting::tar_name(name)[..];
             io::stderr().write_all(&[b"tar: ", name, b": socket ignored\n"].concat())?;
             return Ok(());
         }
@@ -330,8 +355,11 @@ impl<W: Write> Writer<'_, W> {
                 archive_name = b".";
             }
         } else {
-            if self.o.cpio.relative && name.starts_with(b"/") {
+            if self.o.cpio.relative {
                 archive_name = &name[self.o.unrooted(name, false)?..];
+                if archive_name.is_empty() {
+                    archive_name = b".";
+                }
             }
             while let Some(rest) = archive_name.strip_prefix(b"./") {
                 let slashes = rest.iter().take_while(|&&c| c == b'/').count();
@@ -371,7 +399,8 @@ impl<W: Write> Writer<'_, W> {
             stored: size,
             ..Entry::default()
         };
-        let track_link = self.o.tar && !self.o.hard_dereference && kind == FILE && m.nlink() > 1;
+        let tar_members = self.o.tar || self.format.is_tar();
+        let track_link = tar_members && !self.o.hard_dereference && kind == FILE && m.nlink() > 1;
         if self.o.tar {
             self.o.metadata.apply(&mut e, self.o.numeric, &m)?;
             if kind == DIR && !e.name.ends_with(b"/") {
@@ -388,14 +417,35 @@ impl<W: Write> Writer<'_, W> {
                     self.o.unrooted(name, true)?;
                 }
             }
+        } else if tar_members {
+            if kind == DIR && !e.name.ends_with(b"/") {
+                e.name.push(b'/')
+            }
+            if let Some(old) = self.links.get(&id).filter(|_| track_link) {
+                // The target loses what the name of its member has lost.
+                let cut = if self.o.cpio.relative {
+                    self.o.unrooted(&old.first, false)?
+                } else {
+                    0
+                };
+                e.link = old.first[cut..].to_vec();
+            }
+            // A name too long for a link gets the data once more.
+            if e.link.len() > 100 {
+                e.link.clear();
+            }
+            if !e.link.is_empty() {
+                e.hard = true;
+                (e.size, e.stored) = (0, 0);
+            }
         } else {
             // cpio(5) limits old device and inode identities to a word
             // (binary) or six octal digits (odc).
             if self.o.ignore_dev {
                 e.id.0 = 0
-            } else if self.format == Format::Bin {
+            } else if matches!(self.format, Format::Bin | Format::Hpbin) {
                 e.id.0 &= 0xffff
-            } else if self.format == Format::Odc {
+            } else if matches!(self.format, Format::Odc | Format::Hpodc) {
                 e.id.0 &= 0o777777
             }
             if self.o.renumber {
@@ -416,8 +466,8 @@ impl<W: Write> Writer<'_, W> {
                 };
             } else {
                 e.id.1 &= match self.format {
-                    Format::Bin => 65535,
-                    Format::Odc => 0o777777,
+                    Format::Bin | Format::Hpbin => 65535,
+                    Format::Odc | Format::Hpodc => 0o777777,
                     _ => u32::MAX as u64,
                 };
             }
@@ -427,12 +477,24 @@ impl<W: Write> Writer<'_, W> {
                     return self.refuse(name, "open", err);
                 }
                 cpio::pass::done(self.o, &e, name)?;
+                let turn = self.waited;
+                self.waited += 1;
                 let group = self.pending.entry(id).or_default();
-                group.push((p, e));
-                if group.len() as u64 == m.nlink() {
-                    self.group(id)?
+                let last = Waiting {
+                    id,
+                    turn,
+                    path: p,
+                    entry: e,
+                };
+                if (group.len() as u64 + 1) < m.nlink() {
+                    group.push(last);
+                    return Ok(());
                 }
-                return Ok(());
+                // The reference writes the names that waited from the last to the first.
+                let mut group = self.pending.remove(&id).unwrap_or_default();
+                group.reverse();
+                group.push(last);
+                return self.group(group);
             }
         }
         if kind == SYM {
@@ -468,7 +530,6 @@ impl<W: Write> Writer<'_, W> {
         // The time of a folder says only that its entries changed.
         let archived = m.is_dir() && self.previous.holds(&e.name);
         if !edit_dir && !archived && self.previous.older(&e.name, &m) {
-
             // Read the target, but remove only the directory entry originally named.
             let link = if self.o.dereference && self.o.metadata.remove {
                 Some(fs::symlink_metadata(&p)?)
@@ -478,7 +539,8 @@ impl<W: Write> Writer<'_, W> {
             if !self.write(&p, e, name)? {
                 return Ok(());
             }
-            self.o.metadata.remember(&p, link.as_ref().unwrap_or(&m));
+            let source = link.as_ref().unwrap_or(&m);
+            self.o.metadata.remember(&p, name, source);
             if track_link {
                 self.links
                     .entry(id)
@@ -548,13 +610,13 @@ impl<W: Write> Writer<'_, W> {
         }
         Ok(())
     }
-    fn group(&mut self, id: Identity) -> Result<()> {
-        let items = self.pending.remove(&id).unwrap_or_default();
-        let count = items.len();
-        for (i, (path, mut entry)) in items.into_iter().enumerate() {
-            if i + 1 < count {
-                entry.size = 0;
-                entry.stored = 0
+    /// Write names of files with several. The last name of each file has its data.
+    fn group(&mut self, items: Vec<Waiting>) -> Result<()> {
+        let last: BTreeMap<_, _> = items.iter().map(|item| (item.id, item.turn)).collect();
+        for item in items {
+            let (path, mut entry) = (item.path, item.entry);
+            if last.get(&item.id) != Some(&item.turn) {
+                (entry.size, entry.stored) = (0, 0);
             }
             let name = entry.name.clone();
             if let Err(err) = self.write(&path, entry, &[]) {
@@ -598,6 +660,7 @@ pub(super) fn run(
         .map(File::metadata)
         .transpose()?
         .map(|m| (m.dev(), m.ino()));
+    let mut left_out = None;
     let produce = |sink: &mut dyn Write| {
         archive(
             o,
@@ -606,7 +669,7 @@ pub(super) fn run(
             o.cpio.resume.map_or(0, |(end, _)| end),
             &tar::edit::Times::default(),
             backup.as_mut(),
-            rejected,
+            &mut left_out,
         )
     };
     if o.tar && o.verify {
@@ -617,16 +680,23 @@ pub(super) fn run(
         let mut produce = produce;
         produce(&mut standard::Sink::new(o, &mut file))?;
         *status = tar::compare::verify(o, &mut file)?;
-        if *status != ExitCode::SUCCESS {
-            return Ok(());
-        }
     } else {
         filter::write(o, file, produce)?;
+    }
+    // The snapshot would count a file that is not in the archive.
+    let backup = backup.filter(|_| left_out.is_none());
+    // An error keeps its status, whatever the verification finds.
+    if let Some(err) = left_out {
+        rejected.get_or_insert(err);
+    }
+    if *status != ExitCode::SUCCESS {
+        return Ok(());
     }
     o.selection.check_position()?;
     backup.map_or(Ok(()), |b| b.commit(o))
 }
 
+/// Write the archive. The first error that did not end it goes to `rejected`.
 pub(super) fn archive(
     o: &Options,
     dest: Option<Identity>,
@@ -655,18 +725,21 @@ pub(super) fn archive(
             failed: false,
         },
         failure: None,
+        unread: false,
         dest,
         inodes: BTreeMap::new(),
         numbered: 0,
         links: BTreeMap::new(),
         walk: ignore::Walk::default(),
         pending: BTreeMap::new(),
+        waited: 0,
     };
     if o.tar && pos == 0 && (o.volume.label.is_some() || format == Format::Pax) {
         tar::volume::header(&mut writer.out, o, 1, None)?;
     }
     if let Some(backup) = backup {
         backup.scan(o, dest, &mut writer)?;
+        backup.unread = writer.unread;
     } else {
         for root in &o.files {
             writer.walk = ignore::Walk::default();
@@ -677,36 +750,28 @@ pub(super) fn archive(
             };
             let mut stack = vec![(name.to_vec(), None)];
             while let Some((item, parent_dev)) = stack.pop() {
-                let start = writer.out.pos;
                 if let Err(err) = writer.member(root, &item, parent_dev, &mut stack, None) {
                     let err = writer.named(&item, err);
                     if err.kind() == io::ErrorKind::BrokenPipe {
                         return Err(err);
                     }
-                    // Defer a rejection before the header until completed members
-                    // are removed. Stream failures still prevent removal.
-                    if o.metadata.remove && !writer.out.failed && writer.out.pos == start {
-                        rejected.get_or_insert(err);
-                    } else {
-                        writer.reject(err)?;
-                    }
+                    writer.reject(err)?;
                 }
             }
         }
     }
-    while let Some(&id) = writer.pending.keys().next() {
-        writer.group(id)?
-    }
+    let pending = std::mem::take(&mut writer.pending);
+    let mut waiting: Vec<_> = pending.into_values().flatten().collect();
+    waiting.sort_unstable_by_key(|item| std::cmp::Reverse(item.turn));
+    writer.group(waiting)?;
     if o.check_links {
         for link in writer
             .links
             .values()
             .filter(|link| link.stored < link.expected)
         {
-            let mut err = io::stderr().lock();
-            err.write_all("tar: Missing links to ‘".as_bytes())?;
-            err.write_all(&o.quoted(&link.first))?;
-            writeln!(err, "’.")?;
+            let name = reporting::in_marks(&o.quoted(&link.first));
+            io::stderr().write_all(&[b"tar: Missing links to ", &name[..], b".\n"].concat())?;
         }
     }
     let w = &mut writer.out;
@@ -719,7 +784,15 @@ pub(super) fn archive(
         w.flush()?;
         o.blocks(w.pos - o.cpio.resume.map_or(0, |(end, _)| end));
     }
-    writer.failure.map_or(Ok(()), Err)
+    match writer.failure {
+        // What the archive holds is still verified and removed, unless its names could
+        // not be shown.
+        Some(err) if !fatal(&err) => {
+            rejected.get_or_insert(err);
+            Ok(())
+        }
+        failure => failure.map_or(Ok(()), Err),
+    }
 }
 
 #[test]
@@ -743,12 +816,14 @@ fn one_file_system_keeps_mount_point_without_children() -> Result<()> {
             failed: false,
         },
         failure: None,
+        unread: false,
         dest: None,
         inodes: BTreeMap::new(),
         numbered: 0,
         links: BTreeMap::new(),
         walk: ignore::Walk::default(),
         pending: BTreeMap::new(),
+        waited: 0,
     };
     let mut stack = Vec::new();
     writer.member(&root, root.name(), Some(dev ^ 1), &mut stack, None)?;

@@ -88,6 +88,19 @@ impl Options {
     }
 }
 
+/// A name in one of tar's messages, with the original's escapes.
+pub(super) fn tar_name(name: &[u8]) -> Vec<u8> {
+    let mut quoting = Quoting::default();
+    quoting.force.push(b':');
+    quoting.render(name)
+}
+
+/// A name between the quotation marks of the locale.
+pub(super) fn in_marks(name: &[u8]) -> Vec<u8> {
+    let (open, close) = (bu_quote::marks("‘"), bu_quote::marks("’"));
+    [open.as_bytes(), name, close.as_bytes()].concat()
+}
+
 /// The name of a member in a diagnostic.
 pub(super) fn named(name: &[u8]) -> Cow<'_, [u8]> {
     use std::io::IsTerminal;
@@ -165,12 +178,13 @@ impl Quoting {
             return quoted;
         }
         use bu_bytes::ByteSlice;
-        let (open, close): (&[u8], &[u8]) = match style {
-            Style::C => (b"\"", b"\""),
-            Style::Locale => ("‘".as_bytes(), "’".as_bytes()),
-            _ => (b"", b""),
+        let (open, close) = match style {
+            Style::C => ("\"".into(), "\"".into()),
+            Style::Locale => (bu_quote::marks("‘"), bu_quote::marks("’")),
+            _ => Default::default(),
         };
-        let mut out = open.to_vec();
+        let close = close.as_bytes();
+        let mut out = open.as_bytes().to_vec();
         for (i, u) in name.unit_indices() {
             let bytes = &name[i..i + u.width()];
             if bytes == close

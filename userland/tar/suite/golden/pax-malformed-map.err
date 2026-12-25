@@ -1,0 +1,4 @@
+{prog}: count: malformed sparse archive member
+{prog}: version: malformed sparse archive member
+{prog}: zz: malformed sparse archive member
+{prog}: Exiting with failure status due to previous errors
