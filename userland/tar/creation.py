@@ -41,6 +41,23 @@ class Creation(unittest.TestCase):
                 self.assertIn(message.encode(), p.stderr)
                 self.assertEqual(len(self.tar("-xOf", "a", "d/a").stdout), length)
 
+    def test_repeated_file_changes_before_removal(self):
+        # GNU tar 1.35 stores the second name as a link, and what was added is lost.
+        log = self.root / "log"
+        log.write_bytes(b"one\n")
+        self.member.write_bytes(b"x" * 10240)
+        grow = "exec=[ $TAR_CHECKPOINT = 5 ] && echo two >>log; true"
+        args = ["-b1", "--remove-files", "--checkpoint=1", "--checkpoint-action=" + grow]
+        self.tar("-cf", "a", *args, "log", "d/file", "log")
+        self.assertFalse(log.exists())
+        self.tar("-xf", "a", "log")
+        self.assertEqual(log.read_bytes(), b"one\ntwo\n")
+        # Between two names of one file, the second stays a link, so the file stays.
+        os.link(log, self.root / "other")
+        self.member.write_bytes(b"x" * 10240)
+        self.tar("-cf", "a", *args, "log", "d/file", "other", "log", status=2)
+        self.assertEqual(log.read_bytes(), b"one\ntwo\ntwo\n")
+
     def test_link_count(self):
         os.link(self.member, self.d / "other")
         p = self.tar("-clf", "a", "d/file")

@@ -21,11 +21,15 @@ pub fn run(o: &Options) -> Result<()> {
     root.prefix = [target, b"/".as_slice()].concat();
     let mut links = BTreeMap::new();
     let mut failure = None;
+    let mut end = Ok(());
     let mut copied = 0;
     for file in &o.files {
         match copy(o, &mut root, &mut links, &file.base, file.name()) {
             Ok(size) => copied += size,
-            Err(e) if fatal(&e) => return Err(e),
+            Err(e) if fatal(&e) => {
+                end = Err(e);
+                break;
+            }
             Err(e) => {
                 // A plain error needs the name of the file it is about.
                 let e = match reason(&e) {
@@ -36,7 +40,9 @@ pub fn run(o: &Options) -> Result<()> {
             }
         }
     }
+    // What is there gets its links and modes, whatever ended the copying.
     let finish = root.finish();
+    end?;
     o.blocks(copied);
     failure.map_or(finish, Err)
 }

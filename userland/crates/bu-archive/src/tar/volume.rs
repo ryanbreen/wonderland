@@ -4,6 +4,7 @@
 use super::*;
 use blocking::hint;
 use bu_bytes::ByteSlice;
+use bu_quote::locale;
 use std::{
     cell::{Cell, RefCell},
     ffi::OsStr,
@@ -38,6 +39,8 @@ pub(crate) struct Config {
     output: RefCell<Option<Identity>>,
     /// How many global headers the archive has.
     globals: Cell<u64>,
+    /// Whether a header is read next, and not what belongs to the last one.
+    pub(super) header: Cell<bool>,
 }
 
 struct Body {
@@ -62,8 +65,8 @@ fn refusal(text: String) -> io::Error {
 /// A volume that has something else where the rest of a file must be.
 fn elsewhere(name: &[u8]) -> io::Error {
     refusal(format!(
-        "‘{}’ is not continued on this volume",
-        name.diagnostic()
+        "{} is not continued on this volume",
+        locale(OsStr::from_bytes(name))
     ))
 }
 
@@ -218,8 +221,8 @@ impl Config {
             return Ok(());
         }
         Err(refusal(format!(
-            "Volume ‘{}’ does not match ‘{}’",
-            name.diagnostic(),
+            "Volume {} does not match ‘{}’",
+            locale(OsStr::from_bytes(name)),
             pattern.diagnostic()
         )))
     }
@@ -344,6 +347,11 @@ fn owner(o: &Options, name: Option<std::ffi::OsString>) -> Vec<u8> {
 struct Media<'a> {
     o: &'a Options,
     name: Vec<u8>,
+    /// The names of -f. One that the user or the script gives takes the place of the one
+    /// that it was asked for.
+    names: Vec<Vec<u8>>,
+    /// The names that the script gave for this volume.
+    tried: Vec<Vec<u8>>,
     /// The place in the list of names. Unlike the volume's number, it goes on after a
     /// volume that is not the right one.
     turn: usize,
@@ -393,6 +401,12 @@ impl<'a> Media<'a> {
         Ok(Self {
             o,
             name: o.archive.clone(),
+            names: if o.volume.files.is_empty() {
+                vec![o.archive.clone()]
+            } else {
+                o.volume.files.clone()
+            },
+            tried: Vec::new(),
             turn: 0,
             ordinal: 1,
             number,
@@ -439,29 +453,33 @@ impl<'a> Media<'a> {
             .number
             .checked_add(1)
             .ok_or_else(|| bad("volume number overflow"))?;
+        self.tried.clear();
         self.choose(false)
     }
 
-    /// Take the next name for this volume from the list, and at its end from the script
-    /// or the user. With `again` the last name could not be opened: ask at once.
+    /// Take the next name for this volume from the list. From its end on, each name has had
+    /// a volume, so ask the script or the user every time. With `again` the last name could
+    /// not be opened: ask at once.
     fn choose(&mut self, again: bool) -> Result<()> {
-        let files = &self.o.volume.files;
         self.turn += usize::from(!again);
-        let index = self.turn % files.len().max(1);
-        if index != 0 && !again {
-            self.name.clone_from(&files[index]);
-        } else {
-            if let Some(first) = files.first() {
-                if files.len() > 1 && !again {
-                    self.name.clone_from(first)
-                }
-            }
+        let index = self.turn % self.names.len();
+        self.name.clone_from(&self.names[index]);
+        if again || self.turn >= self.names.len() {
             if let Some(command) = &self.o.volume.command {
                 self.save()?;
                 self.script(command)?;
+                // A script that gives a file again could do so for ever. In the same drive
+                // there can be another tape.
+                if self.tried.contains(&self.name) {
+                    return Err(bad(EXITING));
+                }
+                if !drive(&self.name) {
+                    self.tried.push(self.name.clone());
+                }
             } else {
                 self.prompt()?;
             }
+            self.names[index].clone_from(&self.name);
         }
         if !self.o.volume.force_local {
             local(&self.name)?;
@@ -485,15 +503,7 @@ impl<'a> Media<'a> {
         } else {
             bu_sys::eprintln!("tar: {}", bu_quote::marks(&reason));
         }
-        // A script that gives the same file again would do so for ever. In the same
-        // drive there can be another tape.
-        let stuck = self.o.volume.command.is_some() && !drive(&self.name);
-        let last = stuck.then(|| self.name.clone());
-        self.choose(unopened)?;
-        if last.is_some_and(|last| last == self.name) {
-            return Err(bad(EXITING));
-        }
-        Ok(())
+        self.choose(unopened)
     }
 
     fn prompt(&mut self) -> Result<()> {
@@ -628,23 +638,21 @@ impl Writer<'_> {
         if self.used >= self.capacity {
             return Err(bad("volume too small for continuation and data"));
         }
-        if self.media.name == b"-" {
-            Stdout::archive(true).write_all(&prefix)?;
-        } else {
-            let mut f = loop {
-                o.backup.archive(o, path(&self.media.name))?;
-                match output(path(&self.media.name)) {
-                    Ok(f) => break f,
-                    Err(err) => self.media.refuse(&err, true)?,
+        // The answer to a file that cannot be opened can be standard output, too.
+        while self.media.name != b"-" {
+            o.backup.archive(o, path(&self.media.name))?;
+            match output(path(&self.media.name)) {
+                Ok(mut f) => {
+                    let id = self.media.prepare_output(&f)?;
+                    o.volume.output.replace(Some(id));
+                    f.write_all(&prefix)?;
+                    self.file = Some(f);
+                    return Ok(());
                 }
-            };
-            o.volume
-                .output
-                .replace(Some(self.media.prepare_output(&f)?));
-            f.write_all(&prefix)?;
-            self.file = Some(f);
+                Err(err) => self.media.refuse(&err, true)?,
+            }
         }
-        Ok(())
+        Stdout::archive(true).write_all(&prefix)
     }
 
     fn send(&mut self, buf: &[u8]) -> Result<usize> {
@@ -817,11 +825,14 @@ impl Reader<'_> {
         } else {
             config.fits(None)?;
         }
-        // Between members the volume can start with a block of a long name.
-        if part.is_some() && !valid(&h) && h != [0; 512] {
+        // Between members the volume can start with a block of a long name, which can have
+        // any byte in the place of the type.
+        let continued = h[156] == b'M' && valid(&h);
+        let damaged = part.is_some() || h[156] == b'M' && config.header.get();
+        if damaged && !valid(&h) && h != [0; 512] {
             return Err(bad(NOT_TAR));
         }
-        if part.is_some() || pax.volume_name.is_some() || h[156] == b'M' {
+        if part.is_some() || pax.volume_name.is_some() || continued {
             let expected = part.as_ref().map_or(field(&h[..100]), |part| part.name);
             let expected = expected.to_vec();
             let wrong = || elsewhere(&expected);
@@ -829,7 +840,7 @@ impl Reader<'_> {
                 // GNUFileParts is a regular file header. Long names and
                 // large sizes can have a local pax extension.
                 let mut local = Pax::default();
-                if h[156] == b'x' {
+                if h[156] == b'x' && valid(&h) {
                     let size = unsigned(&h[124..136])?;
                     local.parse(&bytes(&mut self.source, size, EXT_LIMIT)?, None, None)?;
                     skip(&mut self.source, pad(size, 512))?;
@@ -866,9 +877,9 @@ impl Reader<'_> {
                 }
                 let size = part.offset + part.left;
                 if left.checked_add(offset) != Some(size) {
-                    let name = name.diagnostic();
+                    let name = locale(OsStr::from_bytes(name));
                     return Err(refusal(format!(
-                        "‘{name}’ is the wrong size ({size} != {left} + {offset})"
+                        "{name} is the wrong size ({size} != {left} + {offset})"
                     )));
                 }
                 if offset != part.offset {

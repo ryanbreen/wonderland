@@ -293,7 +293,8 @@ impl Settings {
         names.map(Some)
     }
 
-    pub(crate) fn remember(&self, path: &Path, name: &[u8], m: &Metadata) {
+    /// Queue a name for removal. `state` is that of the file whose data was read.
+    pub(crate) fn remember(&self, path: &Path, name: &[u8], m: &Metadata, state: State) {
         if self.remove && !path.ends_with("..") {
             self.pending.borrow_mut().push(Source {
                 // rmdir(2) refuses a path that ends in a dot.
@@ -301,8 +302,7 @@ impl Settings {
                 name: name.to_vec(),
                 dir: m.is_dir(),
                 id: (m.dev(), m.ino()),
-                time: (m.mtime(), m.mtime_nsec()),
-                size: m.len(),
+                state,
             });
         }
     }
@@ -325,8 +325,7 @@ impl Settings {
                 Ok(m) => m,
             };
             if (m.dev(), m.ino()) != source.id
-                || (!m.is_dir()
-                    && (m.len() != source.size || (m.mtime(), m.mtime_nsec()) != source.time))
+                || !m.is_dir() && State::of(&m).data() != source.state.data()
             {
                 kept("changed after it was read; not removed".into())?;
                 continue;
@@ -349,7 +348,8 @@ impl Settings {
     }
 }
 
-/// The order of the archive, with each directory after the last name below it.
+/// The order of the archive, with each directory after the last name below it. Of a file
+/// that was named twice, the last member counts, as it does when they are extracted.
 fn removal_order(sources: Vec<Source>) -> Vec<Source> {
     let mut last = std::collections::BTreeMap::new();
     for (at, source) in sources.iter().enumerate().rev() {
@@ -360,6 +360,7 @@ fn removal_order(sources: Vec<Source>) -> Vec<Source> {
     let mut keyed: Vec<_> = sources
         .into_iter()
         .enumerate()
+        .filter(|(at, source)| source.dir || last[&source.path] == *at)
         .map(|(at, source)| {
             let depth = source.path.components().count();
             // Of the directories that end at the same name, the lowest goes first.
@@ -380,6 +381,26 @@ struct Source {
     name: Vec<u8>,
     dir: bool,
     id: Identity,
-    time: (i64, i64),
+    state: State,
+}
+
+/// The size and the times that a file had.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) struct State {
     size: u64,
+    time: (i64, i64),
+    status: (i64, i64),
+}
+impl State {
+    pub(crate) fn of(m: &Metadata) -> Self {
+        Self {
+            size: m.len(),
+            time: (m.mtime(), m.mtime_nsec()),
+            status: (m.ctime(), m.ctime_nsec()),
+        }
+    }
+    /// What changes with the data. A new link or mode changes only the status.
+    pub(crate) fn data(&self) -> (u64, (i64, i64)) {
+        (self.size, self.time)
+    }
 }

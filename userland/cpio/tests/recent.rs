@@ -5,8 +5,8 @@ use std::io::Write;
 use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// A newc archive of empty regular files with these names and times.
-fn archive(members: &[(&str, i64)]) -> Vec<u8> {
+/// A newc archive of empty regular files with these names and times, in whole blocks.
+fn archive(members: &[(&str, i64)], block: usize) -> Vec<u8> {
     let mut out = Vec::new();
     let trailer = [("TRAILER!!!", 0)];
     for (ino, (name, mtime)) in members.iter().chain(&trailer).enumerate() {
@@ -21,7 +21,7 @@ fn archive(members: &[(&str, i64)]) -> Vec<u8> {
         out.push(0);
         out.resize(out.len().next_multiple_of(4), 0);
     }
-    out.resize(out.len().next_multiple_of(512), 0);
+    out.resize(out.len().next_multiple_of(block), 0);
     out
 }
 
@@ -33,12 +33,13 @@ fn recent_members_show_the_time_of_day() {
         .as_secs() as i64;
     let half = 31_556_952 / 2;
     let day = 86_400;
-    let input = archive(&[
+    let members = [
         ("day", now - day),
         ("inside", now - half + day),
         ("outside", now - half - day),
         ("future", now + day),
-    ]);
+    ];
+    let input = archive(&members, 512);
     let mut child = Command::new(env!("CARGO_BIN_EXE_cpio"))
         .args(["-itv", "--quiet"])
         .env("TZ", "UTC")
@@ -72,21 +73,27 @@ fn recent_members_show_the_time_of_day() {
 
 /// Two archives in one file, as an initial RAM disk holds them, are read by two
 /// runs that share their standard input: the first stops behind the block that
-/// its archive ends in.
+/// its archive ends in. Without -H, it needs 512 bytes to tell the format.
 #[test]
 fn a_run_leaves_the_next_archive_in_the_input() {
     let path = std::env::temp_dir().join(format!("cpio-two-{}", std::process::id()));
-    let both = [archive(&[("first", 0)]), archive(&[("second", 0)])].concat();
-    std::fs::write(&path, both).unwrap();
-    let file = std::fs::File::open(&path).unwrap();
-    std::fs::remove_file(&path).unwrap();
-    for name in ["first\n", "second\n"] {
-        let result = Command::new(env!("CARGO_BIN_EXE_cpio"))
-            .args(["-it", "--quiet"])
-            .stdin(file.try_clone().unwrap())
-            .output()
-            .unwrap();
-        assert_eq!(String::from_utf8(result.stdout).unwrap(), name);
-        assert!(result.status.success());
+    for (block, args) in [
+        (512, &["-it", "--quiet"][..]),
+        (256, &["-it", "--quiet", "-H", "newc", "-C", "256"]),
+    ] {
+        let both = ["first", "second"].map(|name| archive(&[(name, 0)], block));
+        assert_eq!(both[0].len(), block);
+        std::fs::write(&path, both.concat()).unwrap();
+        let file = std::fs::File::open(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        for name in ["first\n", "second\n"] {
+            let result = Command::new(env!("CARGO_BIN_EXE_cpio"))
+                .args(args)
+                .stdin(file.try_clone().unwrap())
+                .output()
+                .unwrap();
+            assert_eq!(String::from_utf8(result.stdout).unwrap(), name);
+            assert!(result.status.success());
+        }
     }
 }

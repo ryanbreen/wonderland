@@ -382,6 +382,7 @@ impl Backup {
                 }
                 let mut data = vec![];
                 let mut renames = vec![];
+                let mut away = vec![];
                 let mut subdirs = vec![];
                 let previous = old.and_then(|d| d.contents.as_deref());
                 let names = previous.map(dumpdir::names);
@@ -401,6 +402,13 @@ impl Backup {
                         Err(e) if e.kind() == io::ErrorKind::NotFound => {
                             let text = ": File removed before we read it";
                             writer.moved(&next, "file-removed", text)?;
+                            // A link that leads nowhere is still there. What was saved for it
+                            // stays, and the snapshot does not count it as saved.
+                            if fs::symlink_metadata(p.join(path(leaf))).is_ok() {
+                                let start = data.len();
+                                record(&mut data, b'N', leaf);
+                                away.push(start..data.len());
+                            }
                             continue;
                         }
                         Err(e) => {
@@ -471,7 +479,12 @@ impl Backup {
                 let start = self.output.len();
                 self.output.extend_from_slice(&name);
                 self.output.push(0);
-                self.output.extend_from_slice(&data);
+                let mut from = 0;
+                for part in away {
+                    self.output.extend_from_slice(&data[from..part.start]);
+                    from = part.end;
+                }
+                self.output.extend_from_slice(&data[from..]);
                 // Replay Y records in traversal order after the sorted headers.
                 // No second queue of full paths for every file is needed.
                 inventories.push((root, start..self.output.len()));

@@ -6,6 +6,7 @@ use std::{
     os::unix::fs::MetadataExt,
     path::PathBuf,
 };
+use tar::metadata::State;
 
 impl Options {
     pub(super) fn source_metadata(&self, p: &Path) -> Result<fs::Metadata> {
@@ -32,6 +33,8 @@ struct Waiting {
 
 struct Link {
     first: Vec<u8>,
+    /// The file as it was when its data went into the archive.
+    found: State,
     expected: u64,
     stored: u64,
 }
@@ -257,13 +260,14 @@ impl<W: Write> Writer<'_, W> {
             let short = |err: &io::Error| err.kind() == io::ErrorKind::UnexpectedEof;
             if self.o.tar && !self.out.failed && copy.as_ref().is_err_and(short) {
                 complete = false;
+                // A snapshot would count the file as saved.
+                self.unread = true;
                 let missing = e.stored - (self.out.pos - start);
                 let text = format!(": File shrank by {missing} bytes; padding with zeros");
                 let before = self.o.unsteady.get();
                 self.moved(original, "file-shrank", &text)?;
                 if self.o.ignore_failed {
                     self.o.unsteady.set(before);
-                    self.unread = true;
                 }
                 zeros(&mut self.out, missing)?;
             } else if let Err(err) = copy {
@@ -354,7 +358,9 @@ impl<W: Write> Writer<'_, W> {
                     && (parent_dev.is_some() || self.listed)
                     && e.kind() == io::ErrorKind::NotFound =>
             {
-                return self.moved(name, "file-removed", ": File removed before we read it")
+                // A link that leads nowhere is still there, and a snapshot has it.
+                self.unread |= fs::symlink_metadata(&p).is_ok();
+                return self.moved(name, "file-removed", ": File removed before we read it");
             }
             Err(e) => return self.refuse(name, "stat", e),
             Ok(m) => m,
@@ -472,6 +478,18 @@ impl<W: Write> Writer<'_, W> {
             && !self.o.hard_dereference
             && (kind == FILE || kind == SYM && self.o.tar)
             && (repeated || m.nlink() > 1);
+        // The only name of a file has what is in the archive if the file is as it was.
+        // Else it has something new, or is another file with the same number.
+        if m.nlink() == 1 {
+            // Setting the access time back changes the status too.
+            let now = State::of(&m);
+            let same = |old: &State| {
+                old.data() == now.data() && (self.o.metadata.sets_atime() || *old == now)
+            };
+            if self.links.get(&id).is_some_and(|old| !same(&old.found)) {
+                self.links.remove(&id);
+            }
+        }
         if self.o.tar {
             self.o.metadata.apply(&mut e, self.o.numeric, &m)?;
             if kind == DIR && !e.name.ends_with(b"/") {
@@ -611,17 +629,21 @@ impl<W: Write> Writer<'_, W> {
                 return Ok(());
             }
             let source = link.as_ref().unwrap_or(&m);
-            self.o.metadata.remember(&p, name, source);
+            let mut state = State::of(source);
             if track_link {
-                self.links
-                    .entry(id)
-                    .or_insert_with(|| Link {
-                        first: name.to_vec(),
-                        expected: m.nlink(),
-                        stored: 0,
-                    })
-                    .stored += 1;
+                let link = self.links.entry(id).or_insert_with(|| Link {
+                    first: name.to_vec(),
+                    found: State::of(&m),
+                    expected: m.nlink(),
+                    stored: 0,
+                });
+                link.stored += 1;
+                // A link has no data, so what was added since the first name is not saved.
+                if source.ino() == m.ino() && source.dev() == m.dev() {
+                    state = link.found;
+                }
             }
+            self.o.metadata.remember(&p, name, source, state);
         }
         if recurse {
             let mut prefix = name.to_vec();

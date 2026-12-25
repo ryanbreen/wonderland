@@ -592,6 +592,7 @@ fn scan(
     let mut budget = EXT_LIMIT;
     loop {
         let start = r.pos;
+        o.volume.header.set(true);
         let mut h = match block(r) {
             Err(e)
                 if e.kind() == io::ErrorKind::UnexpectedEof
@@ -672,6 +673,7 @@ fn scan(
                 }
             }
         }
+        o.volume.header.set(false);
         let size = unsigned(&h[124..136])?;
         // Solaris writes X for the pax type x.
         let flag = if h[156] == b'X' { b'x' } else { h[156] };

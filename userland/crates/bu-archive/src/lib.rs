@@ -251,8 +251,10 @@ impl<R: Read> Input<R> {
         while self.ahead.len() - self.used < n {
             self.ahead.drain(..self.used);
             self.used = 0;
+            // The next archive can start behind these bytes.
             let mut chunk = [0; 512];
-            match self.inner.read(&mut chunk) {
+            let missing = (n - self.ahead.len()).min(chunk.len());
+            match self.inner.read(&mut chunk[..missing]) {
                 Ok(0) => break,
                 Ok(n) => self.ahead.extend_from_slice(&chunk[..n]),
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => {}

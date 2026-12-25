@@ -449,7 +449,8 @@ fn members<R: Read>(
                             cpio::pass::done(o, &e, &shown)
                         };
                     };
-                    let Some(left) = budget.checked_sub(charge(&e)) else {
+                    let spelled = if shown == e.name { 0 } else { shown.len() };
+                    let Some(left) = budget.checked_sub(charge(&e) + spelled) else {
                         full = true;
                         return Err(bad("extraction metadata limit exceeded"));
                     };
