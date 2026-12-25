@@ -100,6 +100,9 @@ pub fn unpack(head: &[u8], limit: usize) -> Option<Result<Vec<u8>, String>> {
             let mut work = bu_flate::Work::default();
             match bu_flate::unzip(&mut &head[..], &mut out, &mut work) {
                 // Several files have no one answer, and some methods no decoder.
+                Ok((_, bu_flate::Rest::Entries)) => {
+                    return Some(Err("zip: has more than one entry".into()));
+                }
                 Err(e) if e.kind() == io::ErrorKind::InvalidData => {
                     let reason = e.to_string();
                     let reason = reason.split(" -- ").next().unwrap_or_default();

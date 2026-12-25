@@ -124,6 +124,13 @@ impl Stage {
             },
         }
     }
+    /// How many bytes wait for the next ones.
+    pub(crate) fn held(&self) -> usize {
+        match self {
+            Self::Delta { .. } => 0,
+            Self::Branch { tail, .. } => tail.len(),
+        }
+    }
     /// Convert what follows `from`. Bytes that cannot be decided yet are taken
     /// away and come back with the next ones. At the end they stay as they are.
     pub(crate) fn run(&mut self, data: &mut Vec<u8>, from: usize, end: bool) {

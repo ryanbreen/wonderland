@@ -217,7 +217,13 @@ impl Search {
         if !self.patterns {
             if files.is_empty() {
                 return Err(match self.kind {
-                    Kind::Gzip | Kind::Zstd => "missing pattern".into(),
+                    Kind::Gzip => "missing pattern".into(),
+                    // The status of the reference (case no-pattern). A search that
+                    // fails gives 2, to be told from one without a match.
+                    Kind::Zstd => {
+                        eprintln!("{name}: missing pattern");
+                        std::process::exit(1)
+                    }
                     Kind::Xz => format!("Missing pattern; try '{name} --help' for help").into(),
                     Kind::Bzip2 => {
                         // bzgrep 1.0.8 answers on standard output.
@@ -383,7 +389,7 @@ pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsStr
         Err(message) => {
             let _ = io::stderr()
                 .write_all(&[name.as_bytes(), b": ", message.as_bytes(), b"\n"].concat());
-            return if search.kind == Kind::Zstd { 1 } else { 2 }.into();
+            return 2.into();
         }
     };
     // bzgrep and zstdgrep succeed only if every file has a match (cases

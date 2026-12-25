@@ -1,7 +1,7 @@
 //! GNU gzip manual, chapters 1, 3, and 5. The four
 //! entry points use gzip's diagnostic name (bcapture --linux 1.13).
 #![forbid(unsafe_code)]
-use bu_flate::{Format, Stats, Work};
+use bu_flate::{Format, Rest, Stats, Work};
 use std::{
     ffi::{OsStr, OsString},
     fs::{self, File, Metadata, Permissions},
@@ -362,13 +362,16 @@ impl Run {
             [31, 30 | 31] => return Err(io::Error::other("pack format is unsupported")),
             [31, 160] => return Err(io::Error::other("SCO compress -H format is unsupported")),
             [b'P', b'K'] => {
-                let (stats, more) = bu_flate::unzip(&mut reader, out, &mut self.work)?;
-                if more {
-                    // A file on disk has to stand for all of the archive.
-                    if !self.opts.stdout && path.is_some() {
-                        let reason = "has more than one entry -- unchanged";
-                        return Err(io::Error::new(io::ErrorKind::Unsupported, reason));
-                    }
+                let (stats, rest) = bu_flate::unzip(&mut reader, out, &mut self.work)?;
+                // A file on disk has to stand for all of the archive.
+                if rest != Rest::Nothing && !self.opts.stdout && path.is_some() {
+                    let reason = match rest {
+                        Rest::Entries => "has more than one entry -- unchanged",
+                        _ => "has unknown data after its first entry -- unchanged",
+                    };
+                    return Err(io::Error::new(io::ErrorKind::Unsupported, reason));
+                }
+                if rest == Rest::Entries {
                     self.message(
                         path.map_or(OsStr::new("stdin"), Path::as_os_str),
                         " has more than one entry--rest ignored",

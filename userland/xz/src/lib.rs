@@ -406,6 +406,13 @@ fn process(path: &Path, cmd: &Command, meter: &mut Meter) -> io::Result<()> {
         return Err(io::Error::other("Input and output are the same file"));
     }
     if cmd.force && fs::symlink_metadata(&dest).is_ok() {
+        // The old file goes only for a conversion that can start.
+        if cmd.mode == Mode::Compress {
+            bu_xz::check_encode(cmd.opt, &cmd.intervals())?;
+        } else {
+            bu_xz::check_decode(cmd.opt)?;
+            bu_xz::check_format(File::open(path)?, cmd.opt)?;
+        }
         fs::remove_file(&dest)?;
     }
     let (guard, out) =

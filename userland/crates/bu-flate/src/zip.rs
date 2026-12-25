@@ -17,14 +17,24 @@ fn skip(input: &mut impl Read, n: u64, work: &mut Work) -> io::Result<()> {
     Ok(())
 }
 
-/// Expand the first entry of an archive, and say whether there are more. What
-/// comes after the entry has no part in it, so an archive that is cut short
-/// there, or damaged, still gives it.
+/// What follows the first entry of an archive.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rest {
+    /// The directory, or the end of an archive that is cut short.
+    Nothing,
+    Entries,
+    /// Bytes that can hide more entries.
+    Unknown,
+}
+
+/// Expand the first entry of an archive, and say what follows. That has no part
+/// in the entry, so an archive that is cut short there, or damaged, still gives
+/// it.
 pub fn unzip(
     input: &mut impl BufRead,
     out: &mut impl Write,
     work: &mut Work,
-) -> io::Result<(Stats, bool)> {
+) -> io::Result<(Stats, Rest)> {
     let h = read::<30>(input)?;
     if long(&h, 0) != 0x04034b50 {
         return Err(corrupt());
@@ -82,6 +92,18 @@ pub fn unzip(
         return Err(corrupt());
     }
     let mut next = Vec::new();
-    input.take(4).read_to_end(&mut next)?;
-    Ok((checked.stats, next == b"PK\x03\x04"))
+    input.take(12).read_to_end(&mut next)?;
+    let mut next = next.as_slice();
+    // An empty entry agrees with the first half of a 64-bit descriptor (APPNOTE
+    // 4.3.9.2), whose last field, the size, is still to come.
+    if descriptor {
+        let size = checked.stats.size.to_le_bytes();
+        next = next.strip_prefix(&size).unwrap_or(next);
+    }
+    let rest = match next {
+        [b'P', b'K', 3, 4, ..] => Rest::Entries,
+        [b'P', b'K', 1, 2, ..] | [] | [_] | [_, _] | [_, _, _] => Rest::Nothing,
+        _ => Rest::Unknown,
+    };
+    Ok((checked.stats, rest))
 }

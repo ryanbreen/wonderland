@@ -227,16 +227,21 @@ impl Meter {
         }
     }
 }
+/// Refuse options that `decode` cannot take. A caller that replaces a file asks
+/// before it removes the old one.
+pub fn check_decode(opt: Options) -> io::Result<()> {
+    if opt.level > 9 || opt.search.dict > u32::MAX as usize {
+        return Err(error(UNSUPPORTED));
+    }
+    opt.check_filters()
+}
 pub fn decode(
     mut input: impl Read,
     mut output: impl Write,
     mut opt: Options,
     meter: &mut Meter,
 ) -> io::Result<()> {
-    if opt.level > 9 || opt.search.dict > u32::MAX as usize {
-        return Err(error(UNSUPPORTED));
-    }
-    opt.check_filters()?;
+    check_decode(opt)?;
     // Resolve the default before legacy LZMA charges its probability tables.
     if opt.memory == 0 {
         opt.memory = usize::MAX;
@@ -248,15 +253,10 @@ pub fn decode(
 pub fn encode(input: impl Read, output: impl Write, opt: Options) -> io::Result<()> {
     encode_blocks(input, output, opt, &[])
 }
-/// Each entry gives a block interval, and the options that have its filters.
-/// Repeat the last, with 0 meaning EOF.
-pub fn encode_blocks(
-    input: impl Read,
-    output: impl Write,
-    opt: Options,
-    blocks: &[(usize, Options)],
-) -> io::Result<()> {
-    for opt in blocks.iter().map(|b| b.1).chain([opt]) {
+/// Refuse options that `encode_blocks` cannot take, as `check_decode` does.
+pub fn check_encode(opt: Options, blocks: &[(usize, Options)]) -> io::Result<()> {
+    let one = blocks.is_empty().then_some(opt);
+    for opt in blocks.iter().map(|b| b.1).chain(one) {
         if opt.level > 9
             || opt.format == Format::Lzip
             || !matches!(opt.check, 0 | 1 | 4 | 10)
@@ -268,5 +268,16 @@ pub fn encode_blocks(
         }
         opt.check_filters()?;
     }
+    Ok(())
+}
+/// Each entry gives a block interval, and the options that have its filters.
+/// Repeat the last, with 0 meaning EOF.
+pub fn encode_blocks(
+    input: impl Read,
+    output: impl Write,
+    opt: Options,
+    blocks: &[(usize, Options)],
+) -> io::Result<()> {
+    check_encode(opt, blocks)?;
     encoder::write(input, output, opt, blocks)
 }

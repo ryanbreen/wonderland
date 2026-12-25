@@ -86,7 +86,7 @@ fn symbol(
     model.token(bits, state, pos, prev, predict, t)?;
     Ok(())
 }
-/// The bytes to read at once.
+/// The most to encode at once, which is what an LZMA2 packet can hold.
 const FILL: usize = 2 * MIB;
 // Retain at most the preset dictionary plus one LZMA2 packet of lookahead.
 // Preserve the four position bits across a dictionary slide.
@@ -144,13 +144,15 @@ impl<R: Read> Source<R> {
             self.base += drop;
             self.data.truncate(self.at)
         }
+        // What the filters held back comes on top of what is read.
+        let room = FILL - self.stages.iter().map(Stage::held).sum::<usize>();
         let result = self
             .r
             .by_ref()
-            .take(FILL as u64)
+            .take(room as u64)
             .read_to_end(&mut self.data);
         self.idle = result.is_err();
-        self.dry = result.as_ref().is_ok_and(|&n| n < FILL);
+        self.dry = result.as_ref().is_ok_and(|&n| n < room);
         if let Err(e) = result {
             if e.kind() != io::ErrorKind::TimedOut || self.at == self.data.len() {
                 return Err(e);
