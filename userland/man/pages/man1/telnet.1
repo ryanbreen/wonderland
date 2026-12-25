@@ -3,6 +3,375 @@
 telnet \- open a network terminal
 .SH SYNOPSIS
 .B telnet
-HOST [PORT]
+[\-468acdEKLr] [\-b ADDRESS] [\-e CHAR] [\-l USER] [\-n FILE] [\-X TYPE]
+[HOST [PORT]]
 .SH DESCRIPTION
-Use the telnet service port unless a port is given. Press Control\-] to enter command mode. Enter status, send escape, or quit. An empty command resumes the session. Command input is limited to 255 bytes. The connection carries plaintext.
+Connect to a telnet server, or to any service that talks in lines of text, and
+pass on what both sides type. PORT is a number or the name of a service, and
+23 if it is absent. Without HOST, telnet asks for commands.
+.PP
+Everything goes over the network in clear text, passwords included. Use telnet
+for a login only on a network you trust.
+.PP
+With PORT, telnet starts no conversation about telnet's own options, so that a
+mail or web server gets only what you type. A minus sign ahead of the port asks
+for that conversation all the same, as in
+.BR "telnet \-\- HOST \-2323" .
+.PP
+At first, the terminal shows what you type, and the server gets a line when you
+press Enter. A server that wants single keys, as one with a login does, asks
+for them, and then shows the keys itself. With the option LINEMODE, the server
+says which keys the terminal handles.
+.PP
+The key Control\-] leads to the prompt "telnet> ". The commands are below. An
+empty line goes back to the session, and so does a command that had an effect.
+Text that comes with the key, in a paste or from a file, is the start of the
+command. When a command goes back to the session, the lines after it go to the
+server. The same key twice, in one paste, goes to the server once.
+.PP
+When the input is a file or a pipe, the connection ends with it. Text that the
+server has already sent still shows. Control\-C ends telnet then. While telnet
+passes on lines, one in a file can end with CR LF as well as with LF, and the
+server gets CR LF for both.
+.PP
+When nobody reads the output any more, as after
+.BR head (1)
+in a pipeline, telnet sets the terminal back and ends.
+.SH OPTIONS
+.TP
+.B \-4, \-\-ipv4
+Connect to IPv4 addresses only.
+.TP
+.B \-6, \-\-ipv6
+Connect to IPv6 addresses only.
+.TP
+.B \-8, \-\-binary
+Ask the server for all 8 bits, and for no change to the ends of lines, in both
+directions.
+.TP
+.B \-a, \-\-login
+Send the name of the user to a server that asks for the variable USER. It is
+the value of USER, or the name for the user ID.
+.TP
+.BI \-b " ADDRESS\fR, " \-\-bind= ADDRESS
+Connect from this address of this machine, or from the one of this name.
+.TP
+.B \-c, \-\-no\-rc
+Do not read ~/.telnetrc.
+.TP
+.B \-d, \-\-debug
+Set the debugging flag of the connection, so that the system can record its
+packets. Not every user can, and a message says so.
+.TP
+.BI \-e " CHAR\fR, " \-\-escape= CHAR
+Use CHAR in place of Control\-]. CHAR is a character, or ^ and a letter for a
+control character. Nothing means no such key. After \-r, this is the key for
+\-r.
+.TP
+.B \-E, \-\-no\-escape
+Have no such key.
+.TP
+.B \-K, \-\-no\-login
+Undo \-a ahead of this. The name of \-l goes to the server all the same.
+.TP
+.BI \-l " USER\fR, " \-\-user= USER
+Send this name, as \-a does with the own one.
+.TP
+.B \-L, \-\-binary\-output
+Ask the server for all 8 bits on the way out only.
+.TP
+.BI \-n " FILE\fR, " \-\-trace= FILE
+Write there what the toggles netdata, options, and termdata record.
+.TP
+.B \-r, \-\-rlogin
+Have the key ~ at the start of a line in place of Control\-]. With a dot after
+it, it ends the session. With Control\-Z, it stops telnet. With Control\-], it
+leads to the prompt. Twice, it goes to the server once. This includes \-a.
+.TP
+.BI \-X " TYPE\fR, " \-\-disable\-auth= TYPE
+Do not use this type of authentication. This telnet has none but NULL, which
+sends no proof, so nothing is left to turn off.
+.TP
+.B \-?, \-\-help; \-\-usage; \-V, \-\-version
+Show the options, show them in short, or show the version.
+.PP
+The options \-4, \-6, \-b, and \-l also count for each connection that the
+command open makes, unless it has one of its own in their place.
+.PP
+Two options of other versions are refused: \-x, \-\-encrypt and \-k, \-\-realm.
+See DIFFERENCES.
+.SH COMMANDS
+A name can be cut short as long as only one begins with it. This goes for
+commands and for most of their words. Quotation marks of either kind hold a
+word with spaces together. With ? as its word, a command that takes words lists
+them.
+.SS Connections
+.TP
+.BI open " \fR[" \-4 "\fR] [" \-6 "\fR] [" \-a "\fR] [" \-l " USER\fR] [" \-b " ADDRESS\fR] " "HOST \fR[" PORT \fR]
+Connect. The options are those of the command line. Without a word, telnet asks
+for them. They are for this connection only, except for \-a, which turns
+autologin on.
+.TP
+.B close
+End the connection. When telnet began with HOST, it ends as well.
+.TP
+.B logout
+Ask the server to end the session. A server that cannot do that goes on.
+.TP
+.B quit
+End the connection and telnet. The end of the input does the same.
+.TP
+.B status
+Show the server and the way in which the session works.
+.TP
+.B z
+Stop telnet, for the shell to go on.
+.TP
+.BR ! " [\fICOMMAND\fR]"
+Run a command, or a shell, on this machine. The shell is the value of SHELL, or
+/bin/sh. The command goes to it as it is, quotation marks included. Control\-C
+is for the command alone, and Control\-Z stops telnet with it.
+.TP
+.BR ? " [\fICOMMAND\fR]..., " help " [\fICOMMAND\fR]..."
+List the commands, or say what some do.
+.SS Special sequences
+.BI send " WORD\fR..."
+sends the sequences of the protocol:
+.BR abort ,
+.B ao
+(lose the output),
+.B ayt
+(are you there),
+.BR brk ,
+.B ec
+(erase a character),
+.B el
+(erase the line),
+.BR eof ,
+.B eor
+(end of a record),
+.B escape
+(the key for the prompt),
+.B ga
+(go ahead),
+.B ip
+(interrupt),
+.BR nop ,
+and
+.BR susp .
+.B break
+is another name for brk, and
+.BR interrupt ,
+.BR intp ,
+and
+.B intr
+are for ip.
+.TP
+.B synch
+Tell the server to throw away what it has not read. The mark for that goes as
+urgent data.
+.TP
+.B getstatus
+Ask the server which options it has. Use "toggle options" to see the answer.
+.TP
+.BR do ", " dont ", " will ", " wont " \fIOPTION\fR"
+Ask for an option, or for its end. OPTION is a number, or a name in the list
+that "send do ?" shows.
+.SS The mode of the session
+.BI mode " MODE"
+asks the server for another mode:
+.TP
+.B character, line
+Send single keys, or whole lines.
+.TP
+.B isig, edit, softtabs, litecho
+Turn on what the option LINEMODE has: the terminal takes the keys that
+interrupt, it handles the keys that correct a line, it makes spaces from tabs,
+or it shows control characters as they are. A minus sign ahead of the name turns
+it off.
+.SS Keys
+.BI set " NAME CHAR"
+sets a key and
+.BI unset " NAME"
+removes one. CHAR is a character, ^ and a letter, or off.
+.TP
+.B escape
+The key for the prompt, at first Control\-].
+.TP
+.B rlogin
+The key at the start of a line that \-r has.
+.TP
+.B echo
+The key that turns the echo of the terminal off and on, at first Control\-E. It
+works while whole lines go out without LINEMODE. Use it before a password that
+the server does not hide. With a key for forw1 or forw2, it works only after
+Enter.
+.TP
+.B interrupt, quit, susp, flushoutput, eof, ayt
+The keys that become the sequences ip, brk, susp, ao, eof, and ayt while the
+terminal handles lines. With LINEMODE, quit is abort. The key for eof counts at
+the start of a line. The key for ayt works once "set ayt" has set it.
+.TP
+.B erase, kill, lnext, reprint, worderase, start, stop, forw1, forw2
+The keys that the terminal has while it handles lines. The last two end a line
+as Enter does, and are at first the keys eol and eol2 of the terminal.
+.PP
+.BI set " tracefile FILE"
+does what \-n does. A minus sign means standard output.
+.TP
+.B slc export, slc import, slc check
+With LINEMODE, tell the server about our keys, take the server's first ones, or
+take those that it has now.
+.SS Toggles
+.BI toggle " NAME\fR..."
+changes a setting to the opposite, and
+.BR set " and " unset
+turn it on and off.
+.TP
+.B autoflush
+After a key that interrupts, show nothing until the server has seen it. This is
+on, unless the terminal has noflsh.
+.TP
+.B autosynch
+Send synch after ip, brk, and abort.
+.TP
+.B autologin
+Send the name of the user at the next connection, as \-a does.
+.TP
+.B skiprc
+Do not read ~/.telnetrc.
+.TP
+.B binary, inbinary, outbinary
+Ask for all 8 bits in both directions, from the server, or to it.
+.TP
+.B crlf
+Send a carriage return as CR LF, not as CR NUL. This matters while single keys
+go out. A line always ends with CR LF.
+.TP
+.B crmod
+Show a carriage return from the server as the end of a line.
+.TP
+.B localchars
+Shown by display. See DIFFERENCES.
+.TP
+.B debug
+Do what \-d does.
+.TP
+.B netdata, prettydump, termdata
+Record the bytes of the network, in a form that is easier to read, or the bytes
+of the terminal. This includes passwords.
+.TP
+.B options
+Record which options the two sides ask for and refuse.
+.PP
+.BR display " [\fINAME\fR]..."
+shows keys and toggles, and with a connection also the state of each option.
+.SS Variables for the server
+A server can ask for variables. It gets the values of the exported ones only:
+at first DISPLAY and PRINTER, and USER with \-a, \-l, or \-r. For another one
+that it names, it hears that the variable has no value.
+.TP
+.BI "environ define " "NAME VALUE"
+Set and export a variable.
+.TP
+.BI "environ undefine " NAME
+Forget it.
+.TP
+.BI "environ export " "NAME\fR, " "environ unexport " NAME
+Let the server have the value, or not.
+.TP
+.BI "environ send " NAME
+Send one now, to a server that takes variables.
+.TP
+.B environ list
+Show all. A star marks the exported ones.
+.SS Authentication and encryption
+.TP
+.BR "auth status" ", " "auth enable " "\fITYPE\fR, " "auth disable " "\fITYPE\fR"
+Show or change the types of authentication. The only one is NULL.
+.TP
+.B encrypt
+No type of encryption is here, so its subcommands say that, and nothing is ever
+encrypted.
+.SH THE FILE ~/.telnetrc
+After a connection opens, telnet runs the commands for its host. A line that
+begins with a name has commands for that host, and the lines after it that begin
+with a space or a tab belong to it. The name counts as you gave it to telnet,
+in any case, and
+.B DEFAULT
+stands for all. A line that begins with # is a comment. What the commands do to
+variables is for this connection only. Keys and toggles stay as they are for the
+next one. For example:
+.PP
+.nf
+mail.example toggle crlf
+DEFAULT set escape ^P
+        environ export LANG
+.fi
+.SH ENVIRONMENT
+HOME has the file above, SHELL runs the command !, and TERM is the type of the
+terminal for the server. DISPLAY, PRINTER, and USER can go to the server.
+.SH EXIT STATUS
+0 at the end of the session, whichever side ended it, 1 when HOST on the command
+line got no connection or an option is refused, and 64 after a wrong option.
+.SH LIMITS
+A server can mark a place in its text and hurry the mark, to say that nothing
+ahead of it matters. Text ahead of such a mark still shows here.
+.PP
+The old form of the option for variables (RFC 1408) is refused. The current one
+is RFC 1572.
+.PP
+A list of variables or keys from a server can have 64 KiB. The rest of a longer
+one is lost.
+.PP
+The prompt takes plain lines, with no editing beyond the keys of the terminal.
+.PP
+While 64 KiB wait for a server that does not read, telnet reads nothing from it.
+The key for the prompt still works. After the end of the input, at most about
+8 MiB more from the server show, and a server that takes nothing for a second
+gets no more.
+.SH DIFFERENCES
+These are from the telnet of GNU Inetutils in Debian.
+.IP \(bu 2
+That one takes \-x and \-k and goes on in clear text, since it has no type of
+encryption. Here they are errors. It also offers encryption at the start of a
+session, which no server can use, and has toggles for debugging encryption and
+authentication, which this one does not have.
+.IP \(bu 2
+It knows Kerberos as a type of authentication. This one does not.
+.IP \(bu 2
+The key for echo has no effect there until something else changes the mode, so a
+password can show. Here it works at once, without Enter. While the echo is off,
+"status" says so.
+.IP \(bu 2
+The key for ayt goes to the server as it is there, whatever "set ayt" says.
+.IP \(bu 2
+forw1 and forw2 are one key there, and two here.
+.IP \(bu 2
+At the end of the input, and at Control\-] in the middle of it, text ahead of
+that is lost there. Here it goes to the server first. Lines in a file after the
+command open, or after another one that goes back to the session, are lost there
+too, and go to the server here.
+.IP \(bu 2
+A line of a file that ends with CR LF arrives as CR NUL CR LF there.
+.IP \(bu 2
+A second connection of the same telnet begins afresh here. There, options of the
+last one stay.
+.IP \(bu 2
+\-4, \-6, \-b, and the name of \-l on the command line have no effect there on a
+connection that the command open makes.
+.IP \(bu 2
+Control\-C at the prompt gives a new prompt. There, it also interrupts the
+program on the server. Control\-C in a command that ! runs does the same there,
+and without a connection it ends telnet.
+.IP \(bu 2
+A server cannot give the key for the prompt another meaning here. A variable that
+it names several times in one request goes to it once.
+.IP \(bu 2
+"send do 3" asks for option 3 here. There it asks for option 29, whose name
+begins with 3.
+.IP \(bu 2
+The words of ! keep their quotation marks here.
+.IP \(bu 2
+In both, whether the terminal takes the keys that interrupt depends on the mode
+alone, and each command turns localchars on again.

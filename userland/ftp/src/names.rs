@@ -288,8 +288,9 @@ pub struct Found {
 ///
 /// A name that fits the pattern is the path as it is, and so is one in a
 /// directory that fits. Some servers leave the directory out of the names. It
-/// comes back only if the whole pattern is one plain word and the list is of a
-/// directory, which holds more than the word itself.
+/// comes back if the pattern says which one it is: one plain word that names a
+/// directory, whose list holds more than the word itself, or one directory
+/// without wildcards before the last slash, as in `old/*.txt`.
 pub fn listed(pattern: &[u8], name: &[u8], alone: bool) -> Option<Found> {
     let texts = braces(pattern);
     let (word, found) = (steps(pattern), steps(name));
@@ -313,11 +314,22 @@ pub fn listed(pattern: &[u8], name: &[u8], alone: bool) -> Option<Found> {
             sure: true,
         });
     }
-    let fits = |fold| texts.iter().any(|text| stands_for(text, name, fold));
-    fits(true).then(|| Found {
-        path: name.to_vec(),
-        sure: fits(false),
-    })
+    let path = [one_folder(&texts).filter(|_| bare).unwrap_or(b""), name].concat();
+    let fits = |fold| texts.iter().any(|text| stands_for(text, &path, fold));
+    let sure = fits(false);
+    fits(true).then_some(Found { path, sure })
+}
+/// The directory, with its slash, that all the texts of a pattern look in, if
+/// it has no wildcards.
+fn one_folder(texts: &[Vec<u8>]) -> Option<&[u8]> {
+    let mut folders = texts.iter().map(|text| {
+        let end = text.iter().rposition(|b| *b == b'/').map_or(0, |at| at + 1);
+        &text[..end]
+    });
+    let first = folders.next()?;
+    let one = !is_wild(first) && folders.all(|folder| folder == first);
+    let files = texts.iter().all(|text| !text.ends_with(b"/"));
+    (one && files).then_some(first)
 }
 /// The parts of a path that say where it goes.
 fn steps(path: &[u8]) -> Vec<&[u8]> {
@@ -328,7 +340,8 @@ fn is_hidden(name: &[u8]) -> bool {
     name.starts_with(b".")
 }
 /// Whether a pattern without braces stands for a path, or for the directory
-/// that it is in. `fold` takes capital letters for small ones.
+/// that it is in. One that ends with a slash is only a directory. `fold` takes
+/// capital letters for small ones.
 fn stands_for(pattern: &[u8], name: &[u8], fold: bool) -> bool {
     let fits = |pattern: &[u8], name: &[u8]| {
         pattern == name
@@ -337,11 +350,12 @@ fn stands_for(pattern: &[u8], name: &[u8], fold: bool) -> bool {
                 && bu_walk::matches_bytes(pattern, name, fold)
     };
     let (wanted, found) = (steps(pattern), steps(name));
+    let folder = pattern.ends_with(b"/");
     let inside = found.len() == wanted.len() + 1
-        && !is_wild(pattern)
+        && (folder || !is_wild(pattern))
         && found.last().is_some_and(|last| !is_hidden(last));
     name.starts_with(b"/") == pattern.starts_with(b"/")
-        && (found.len() == wanted.len() || inside)
+        && (inside || !folder && found.len() == wanted.len())
         && wanted
             .iter()
             .zip(&found)
@@ -465,10 +479,21 @@ mod tests {
             ("/", "report", Some("/report")),
             ("old/a", "a", Some("old/a")),
             ("archive", "archive", Some("archive")),
-            // A bare name for a pattern gets no folder.
-            ("old/*.txt", "a.txt", None),
+            // A bare name gets the folder of a pattern that has only one.
+            ("old/*.txt", "a.txt", Some("old/a.txt")),
+            ("old/*.txt", "b.c", None),
+            ("old/*", ".x", None),
+            ("/pub/*", "a", Some("/pub/a")),
+            ("old/{a,b}", "a", Some("old/a")),
+            ("old/{a,b}", "report", None),
             ("o*/*.txt", "a.txt", None),
-            ("old/{a,b}", "a", None),
+            ("{old,new}/*.txt", "a.txt", None),
+            // A slash at the end means a folder, never a file of that name.
+            ("{old,backup}/", "backup", None),
+            ("{old,backup}/", "report", None),
+            ("{old,backup}/", "old/report", Some("old/report")),
+            ("*/", "backup", None),
+            ("*/", "old/report", Some("old/report")),
             ("{one,two}.txt", "one.txt", Some("one.txt")),
             ("{one,two}.txt", "two.txt", Some("two.txt")),
             ("{one,two}.txt", "six.txt", None),
@@ -491,6 +516,8 @@ mod tests {
             ("arch*", "ARCHIVE", false, "ARCHIVE", false),
             ("{arch*,x}", "ARCHIVE", false, "ARCHIVE", false),
             ("a/*", "A/b", true, "A/b", false),
+            ("a/*.txt", "b.txt", true, "a/b.txt", true),
+            ("a/*.txt", "B.TXT", true, "a/B.TXT", false),
         ] {
             let found = listed(pattern.as_bytes(), name.as_bytes(), alone);
             let path = wanted.as_bytes().to_vec();

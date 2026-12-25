@@ -82,6 +82,62 @@ pub(super) fn telnet_hangup(mut stream: TcpStream) -> io::Result<()> {
     io::copy(&mut stream.take(1024), &mut io::sink()).map(drop)
 }
 
+/// telnet options: ask the client for all that it can do, and then show it what it said, so that
+/// its screen holds the exchange. What it says about encryption (option 38) stays out of that.
+pub(super) fn telnet_options(mut stream: TcpStream) -> io::Result<()> {
+    const QUESTIONS: &[&[u8]] = &[
+        // DO type, speed, size, variables, flow, echo, and an option that nobody has.
+        b"\xff\xfd\x18\xff\xfd\x20\xff\xfd\x1f\xff\xfd\x27\xff\xfd\x21\xff\xfd\x01\xff\xfd\x63",
+        // WILL binary, status, and that option, and then no binary after all.
+        b"\xff\xfb\x00\xff\xfb\x05\xff\xfb\x63\xff\xfc\x00",
+        // Send the type, the speed, and all variables.
+        b"\xff\xfa\x18\x01\xff\xf0\xff\xfa\x20\x01\xff\xf0\xff\xfa\x27\x01\xff\xf0",
+        // Send three variables: one the client has, one it keeps to itself, and one it has not.
+        b"\xff\xfa\x27\x01\x00USER\x00HOME\x03NONE\xff\xf0",
+        // Linemode, with lines and signals, a new key for the interruption, and a mark at the end.
+        b"\xff\xfd\x22\xff\xfa\x22\x01\x03\xff\xf0\xff\xfa\x22\x03\x03\x62\x18\xff\xf0\xff\xfd\x06",
+    ];
+    stream.write_all(&QUESTIONS.concat())?;
+    let mut data = Vec::new();
+    let mut bytes = [0; 512];
+    while !data.ends_with(&[255, 251, 6]) {
+        let count = stream.read(&mut bytes)?;
+        check(count > 0 && data.len() < 4096)?;
+        data.extend(&bytes[..count]);
+    }
+    let (mut words, mut at) = (Vec::new(), 0);
+    while at < data.len() {
+        check(data[at] == 255)?;
+        let end = if data[at + 1] == 250 {
+            let rest = &data[at..];
+            let end = rest.windows(2).position(|two| two == [255, 240]);
+            at + end.ok_or_else(|| io::Error::other("no end"))? + 2
+        } else {
+            at + 3
+        };
+        if data[at + 2] != 38 {
+            let word = data[at + 1..end].iter().map(|byte| format!("{byte:02x}"));
+            words.push(word.collect::<String>());
+        }
+        at = end;
+    }
+    let mut width = 0;
+    for word in words {
+        let space = if width + word.len() > 77 { "\r\n" } else { " " };
+        width = if space == " " { width } else { 0 } + word.len() + 1;
+        write!(stream, "{space}{word}")?;
+    }
+    stream.write_all(b"\r\nready\r\n")?;
+    let mut line = Vec::new();
+    while !line.ends_with(b"\n") {
+        let count = stream.read(&mut bytes)?;
+        check(count > 0 && line.len() < 1024)?;
+        line.extend(&bytes[..count]);
+    }
+    let line: String = line.iter().map(|byte| format!("{byte:02x}")).collect();
+    write!(stream, "{line}\r\n")
+}
+
 /// tftp missing: refuse a netascii read of `gone` with error 1, from a new
 /// transfer ID as RFC 1350 section 4 has it. The message is not UTF-8.
 pub(super) fn tftp_missing(q: &[u8], client: SocketAddr) -> io::Result<()> {

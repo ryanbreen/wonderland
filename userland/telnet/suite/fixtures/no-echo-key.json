@@ -1,0 +1,9 @@
+{
+  "entries": [
+    {
+      "kind": "file",
+      "path": ".telnetrc",
+      "text": "DEFAULT unset echo\n"
+    }
+  ]
+}

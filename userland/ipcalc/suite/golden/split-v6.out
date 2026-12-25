@@ -1,0 +1,8 @@
+[Split networks]
+Network:	2001:db8::/64
+Network:	2001:db8:0:1::/64
+Network:	2001:db8:0:2::/64
+Network:	2001:db8:0:3::/64
+
+Total:  	4
+Hosts/Net:	18446744073709551616

@@ -344,7 +344,7 @@ nc	-l -p -z -v -w -u -k -n -N -U -4 -6 -q -s	-l -p: -z -v -w: -u -k -4 -6 -b -C 
 nslookup	-type	-type:,-ty:,-querytype:,-query:,-qu:,-q: -class:,-cl: -domain:,-do: -ndots: -port:,-po: -retry:,-ret: -timeout:,-t: -search,-nosearch,-defname,-nodefname -recurse,-norecurse -vc,-novc -fail,-nofail -debug,-nodebug -all @commands -version,--version --help
 rdate	-p -s -n -u	-4 -6 -a -b: -c -n -o: -p -s -t: -u -v
 ss	-tulpn -s -a @state	-tulpn -s,--summary -a,--all @state -t,--tcp -u,--udp -l,--listening -p,--processes -n,--numeric -H,--no-header -4,--ipv4 -6,--ipv6 -h,--help -V,--version -N:,--net: -O,--oneline -r,--resolve -o,--options -e,--extended -m,--memory -i,--info --inet-sockopt -K,--kill -w,--raw -x,--unix -S,--sctp --vsock --tipc --xdp -d,--dccp -0,--packet -f:,--family: -A:,--query: -D:,--diag: -F:,--filter: -E,--events -Z,--context -z,--contexts --cgroup --bpf
-telnet	@host-port @escape	@host-port @escape -4 -6 -8,--binary -L,--binary-output -e:,--escape: -E,--no-escape -a,--login -c,--no-rc -d,--debug -l:,--user: -n:,--trace: -r,--rlogin -x,--encrypt
+telnet	@host-port @escape	@host-port @escape -4 -6 -8,--binary -L,--binary-output -e:,--escape: -E,--no-escape -a,--login -K,--no-login -b:,--bind: -c,--no-rc -d,--debug -l:,--user: -n:,--trace: -r,--rlogin -X:,--disable-auth: -x,--encrypt -k:,--realm:
 tftp	-m	-m:
 ftp	-n -p -v	-n,--no-login -p,--passive -v,--verbose -4,--ipv4 -6,--ipv6 -A,--active -d,--debug -e,--no-edit -g,--no-glob -i,--no-prompt -N:,--netrc: --prompt? -t,--trace @user @get @put @mget @ls @cd @binary
 sendmail	-t -f -i -oi	-t -f: -i -oi -A: -b: -B: -C: -d? -D: -F: -G -h: -L: -n -N: -o: -O: -p: -q? -Q? -r: -R: -v -V: -X:

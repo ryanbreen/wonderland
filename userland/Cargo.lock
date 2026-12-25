@@ -4124,6 +4124,7 @@ name = "ipcalc"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
+ "bu-dns",
  "bu-inet",
  "bu-opt",
  "bu-sys",
@@ -6651,8 +6652,8 @@ version = "0.1.1"
 dependencies = [
  "bu-diag",
  "bu-inet",
+ "bu-opt",
  "bu-sys",
- "bu-telnet",
  "libbreenix",
 ]
 

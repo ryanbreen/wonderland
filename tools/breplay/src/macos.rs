@@ -225,7 +225,9 @@ pub fn command(
     if program == "nc" && case.id == "listen" {
         profile.push_str(r#"(allow network-bind network-inbound (local tcp "localhost:29388"))"#);
     }
-    if program == "getent" && case.id == "loopback" {
+    if program == "getent" && case.id == "loopback"
+        || program == "ipcalc" && case.id.starts_with("hostname")
+    {
         // The files service reads the address's first host line.
         profile.push_str(r#"(allow file-read-data (literal "/private/etc/hosts"))"#);
     }

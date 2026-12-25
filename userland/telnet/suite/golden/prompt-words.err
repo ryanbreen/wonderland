@@ -1,0 +1,16 @@
+Need 1 argument to 'send do' command.  'send do ?' for help.
+'bogus': unknown argument ('send do ?' for help).
+'999': bad value ('send do ?' for help).
+Unknown mode 'bogus' ('mode ?' for help).
+Ambiguous mode 'l' ('mode ?' for help).
+Need an argument to 'toggle' command.  'toggle ?' for help.
+'bogus': unknown argument ('toggle ?' for help).
+'cr': ambiguous argument ('set ?' for help).
+'bogus': unknown argument ('set ?' for help).
+Need an argument to 'unset' command.  'unset ?' for help.
+'bogus': unknown argument ('unset ?' for help).
+Need an argument to 'slc' command.  'slc ?' for help.
+'bogus': unknown argument ('slc ?' for help).
+Need an argument to 'environ' command.  'environ ?' for help.
+'bogus': unknown argument ('environ ?' for help).
+Need an argument to 'auth' command.  'auth ?' for help.
