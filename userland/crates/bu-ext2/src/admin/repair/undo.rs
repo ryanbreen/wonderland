@@ -18,6 +18,21 @@ fn invert(sb: &mut [u8]) {
     sb[57] ^= 255;
 }
 
+/// Tell how to undo what comes, unless the file for it is there already.
+pub(super) fn announce(log: &OsStr, disk: &OsStr, out: &mut impl Write) -> Result<()> {
+    if std::fs::symlink_metadata(log).is_ok() {
+        return Err(io::ErrorKind::AlreadyExists.into());
+    }
+    out.write_all(b"Overwriting existing filesystem; this can be undone using the command:\n")?;
+    let words = [
+        b"    e2undo ",
+        log.as_bytes(),
+        b" ",
+        disk.as_bytes(),
+        b"\n\n",
+    ];
+    out.write_all(&words.concat())
+}
 pub(super) fn save(
     path: &OsStr,
     f: &mut File,

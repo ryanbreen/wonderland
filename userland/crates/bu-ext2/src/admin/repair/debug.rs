@@ -1436,6 +1436,10 @@ impl Session {
 /// script or an argument that do not exist here.
 pub(super) fn run(d: Disk, f: &mut File, p: &Parsed<'_>, out: &mut impl Write) -> Result<u8> {
     let writable = flag(p, "w") && !flag(p, "c");
+    if let Some(log) = value(p, "z").filter(|_| writable) {
+        undo::announce(log, &p.operands[0], out)
+            .map_err(|e| during(&e, &format!("opening {}", show(log.as_bytes()))))?;
+    }
     let mut ed = Editor::new(f, d, writable)?;
     ed.held_back = value(p, "z").is_some();
     let mut session = Session {
