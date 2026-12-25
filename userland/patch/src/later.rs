@@ -69,11 +69,13 @@ pub(crate) fn make_parent(path: &Path) -> io::Result<()> {
         _ => Ok(()),
     }
 }
-/// Remove the directories above `path` that are empty now. Return them.
-fn remove_empty(path: &Path) -> Vec<PathBuf> {
+/// Remove the directories above `path` that are empty now, but none above one of `others`.
+/// Return them.
+fn remove_empty(path: &Path, others: &[PathBuf]) -> Vec<PathBuf> {
     let above = path.ancestors().skip(1);
+    let last = |dir: &Path| !others.iter().any(|other| other.starts_with(dir));
     above
-        .take_while(|dir| !dir.as_os_str().is_empty() && fs::remove_dir(dir).is_ok())
+        .take_while(|dir| !dir.as_os_str().is_empty() && last(dir) && fs::remove_dir(dir).is_ok())
         .map(Path::to_owned)
         .collect()
 }
@@ -516,7 +518,9 @@ pub(crate) struct Later<'a> {
     rejects: Vec<(PathBuf, PathBuf, Vec<u8>)>,
     /// Whether the changes are only checked.
     pub dry: bool,
-    /// What to say about the files that are gone, at the end.
+    /// The files that are gone, and whose directories may be empty.
+    left: Vec<PathBuf>,
+    /// What to say about them at the end.
     pub removed: Vec<Vec<u8>>,
 }
 impl Later<'_> {
@@ -655,7 +659,25 @@ impl Later<'_> {
             keeper.files.add_backup(&path, target.clone());
             keeper.saved.insert(target, Saved::At(path));
         }
-        for old in room.finish()? {
+        self.left.extend(room.finish()?);
+        for (path, target, text) in self.rejects.drain(..) {
+            let place = keeper.files.hold(path.clone(), false, &target)?;
+            keeper.files.reject(place).1.extend(text);
+            keeper.files.announce(place, path);
+        }
+        Ok(())
+    }
+    /// Whether `path` was a directory of files that are gone. It stays until `tidy`, since a
+    /// part of the patch that follows can put a file into it, and it keeps its mode and owner.
+    pub fn emptied(&self, path: &Path) -> bool {
+        let above = |old: &PathBuf| old != path && old.starts_with(path);
+        self.left.iter().any(above)
+    }
+    /// Remove the directories that have nothing left in them.
+    pub fn tidy(&mut self) {
+        let Some(keeper) = &self.keeper else { return };
+        let left = std::mem::take(&mut self.left);
+        for (i, old) in left.iter().enumerate() {
             // The name can belong to another file by now.
             if old.symlink_metadata().is_ok_and(|m| !m.is_dir()) {
                 continue;
@@ -663,17 +685,11 @@ impl Later<'_> {
             let quoted = |path: &Path| keeper.quoting.quote_bytes(path.as_os_str().as_bytes());
             let mut say =
                 |what: &[u8], path: &Path| self.removed.push([what, &quoted(path)].concat());
-            say(b"Removing file ", &old);
-            for dir in remove_empty(&old) {
+            say(b"Removing file ", old);
+            for dir in remove_empty(old, &left[i + 1..]) {
                 say(b"Removed empty directory ", &dir);
             }
         }
-        for (path, target, text) in self.rejects.drain(..) {
-            let place = keeper.files.hold(path.clone(), false, &target)?;
-            keeper.files.reject(place).1.extend(text);
-            keeper.files.announce(place, path);
-        }
-        Ok(())
     }
 }
 /// Write all of the results, and move them to their places when they are all there. Return

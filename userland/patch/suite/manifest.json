@@ -676,6 +676,7 @@
     {"id": "first-line-endings", "argv": ["--binary", "-p1", "-i", "change"], "source": "gnu", "fixture": "cr-first", "tree": ["f", "f.rej"]},
     {"id": "verbose-nothing", "argv": ["--verbose", "-i", "/dev/null", "f"], "source": "gnu", "fixture": "cr-first", "tree": ["f"]},
     {"id": "force-quiet", "argv": ["-s", "-f", "-i", "change"], "source": "gnu", "fixture": "unlike", "tree": ["made", "made.rej", "gone", "gone.rej", "lost.rej"]},
-    {"id": "batch-turns-deletion", "argv": ["-t", "-i", "change"], "source": "gnu", "fixture": "unlike", "tree": ["made", "gone", "gone.rej", "lost"]}
+    {"id": "batch-turns-deletion", "argv": ["-t", "-i", "change"], "source": "gnu", "fixture": "unlike", "tree": ["made", "gone", "gone.rej", "lost"]},
+    {"id": "emptied-directory", "argv": ["--verbose", "-p0", "-i", "change"], "source": "gnu", "fixture": "emptied", "tree": ["y", "y/f", "y/g", "z"]}
   ]
 }

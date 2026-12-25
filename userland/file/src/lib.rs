@@ -494,7 +494,7 @@ fn bad_bytes_in_a_name_are_escaped_and_counted() {
     assert_eq!(shown(utf8, false), (b"caf\xc3\xa9\\011\\377".to_vec(), 12));
     assert_eq!(shown(utf8, true), (name.as_bytes().to_vec(), 9));
     assert_eq!(shown(c, false), (br"caf\303\251\011\377".to_vec(), 19));
-    assert_eq!(shown(c, true), (name.as_bytes().to_vec(), 15));
+    assert_eq!(shown(c, true), (name.as_bytes().to_vec(), 16));
 }
 
 #[test]

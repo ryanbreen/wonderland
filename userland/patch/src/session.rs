@@ -296,6 +296,7 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
     if result.is_err() {
         // The files before the one with the error keep their changes and their rejects.
         let _ = later.flush();
+        later.tidy();
         if let Some(keeper) = &mut later.keeper {
             let _ = keeper.files.write_rejects(|_, _| Ok(()));
         }
@@ -786,6 +787,9 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
             if new.as_ref().is_some_and(|new| later.makes(new)) || old.as_ref().is_some_and(again) {
                 later.flush()?;
             }
+            if new.as_ref().is_some_and(|new| later.emptied(new)) {
+                later.tidy();
+            }
             let there = |path: &PathBuf| {
                 path.symlink_metadata().is_ok() && !made(later, path) && !later.frees(path)
             };
@@ -841,6 +845,9 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
             }
             if candidates.iter().any(|path| later.touches(path)) {
                 later.flush()?;
+            }
+            if candidates.iter().any(|path| later.emptied(path)) {
+                later.tidy();
             }
             if candidates.is_empty() {
                 let named = heads.iter().flatten();
@@ -1552,6 +1559,7 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
         return Err(garbage(&s));
     }
     later.flush()?;
+    later.tidy();
     if used < data.len() {
         s.detail(&[b"Hmm...  Ignoring the trailing garbage."])?;
     }

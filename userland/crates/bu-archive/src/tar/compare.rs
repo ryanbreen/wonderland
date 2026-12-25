@@ -56,11 +56,11 @@ impl Comparison {
         } else {
             None
         };
-        let stripped;
+        let mut renamed = o.rewrite(name.to_vec(), 0)?;
         if o.strip != 0 {
-            stripped = extract::clean(&o.rewrite(name.to_vec(), 0)?, o.strip, false)?;
-            name = &stripped;
+            renamed = extract::clean(&renamed, o.strip, false)?;
         }
+        name = &renamed;
         name = &name[o.unrooted(name, false)?..];
         name = if e.kind() == DIR && name.len() > 1 {
             name.strip_suffix(b"/").unwrap_or(name)

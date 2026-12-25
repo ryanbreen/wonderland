@@ -794,6 +794,13 @@ fn scan(
             budget = EXT_LIMIT;
             continue;
         }
+        // Only a file has data, whatever size the header of another member gives.
+        if flag != b'D' && (e.hard || e.kind() != FILE) {
+            e.stored = 0;
+            if e.hard {
+                e.size = 0;
+            }
+        }
         if flag == b'D' {
             o.volume.member(r.pos, &e)?;
             if e.dumpdir.is_some() || e.spans.is_some() {
