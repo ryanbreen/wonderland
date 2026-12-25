@@ -266,9 +266,9 @@ Wonderland is pre-release, and being on the list does not mean that every option
   `sed`, `sort`, `ls`, `cp`, `dd`, `dig`, and `wget` have a case for every option listed, and
   `curl` has one for 258 of 269. But `e2fsck` has one for only 10 of 22, and `fdisk` for 8
   of 20. An option without a case may work, may be missing, or may be wrong.
-- **Limits.** Some commands do much less than their namesakes. `curl` has no Kerberos logins,
-  does not speak SMB or RTMP, and takes a password-protected SSH key in OpenSSH's own format
-  only from the agent. `sudo`, `su`, and `login` check the yescrypt password hashes that Debian
+- **Limits.** Some commands do much less than their namesakes. `curl` does not speak SMB or
+  RTMP, takes a password-protected SSH key in OpenSSH's own format only from the agent, and
+  signs in with Kerberos over HTTP but not over mail protocols or FTP. `sudo`, `su`, and `login` check the yescrypt password hashes that Debian
   makes only on Linux, with the system's libcrypt, and not in a [static
   build](#a-static-linux-binary). `e2fsck` replays journals, and checks and repairs ext2, ext3,
   and ext4, but does not look for bad blocks or show progress, and takes a damaged index of a

@@ -13,7 +13,7 @@ use crate::{
 use bu_dns::Resolver;
 use std::{
     io::{self, Read, Write},
-    net::SocketAddr,
+    net::{IpAddr, SocketAddr},
     time::{Duration, Instant, SystemTime},
 };
 
@@ -110,7 +110,7 @@ impl Client {
             }
         };
         let known = || {
-            let Ok((name, addresses)) = bu_sys::resolve_host(host.as_bytes()) else {
+            let Ok((name, addresses)) = resolve(host, &own()) else {
                 return own();
             };
             let back = addresses.first().filter(|_| self.conf.on("rdns", true));
@@ -356,9 +356,40 @@ impl Place {
         (!host.is_empty()).then_some(Self { host, port, tcp })
     }
 }
-/// Ask DNS for the servers of a realm, the first one to use first.
-fn look(name: &str, ty: u16, read: impl Fn(&[&str]) -> Option<Place>) -> Vec<Place> {
-    let reply = Resolver::load(53).servers.into_iter().find_map(|server| {
+/// The canonical name of a host, and its addresses.
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))]
+fn resolve(host: &str, _: &str) -> io::Result<(Vec<u8>, Vec<IpAddr>)> {
+    bu_sys::resolve_host(host.as_bytes())
+}
+/// The same where the system tells only addresses. The name is then the first one of the line
+/// in /etc/hosts that has the host, or the one at the end of the aliases that DNS gives for
+/// `full`.
+#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "freebsd")))]
+fn resolve(host: &str, full: &str) -> io::Result<(Vec<u8>, Vec<IpAddr>)> {
+    use std::net::ToSocketAddrs;
+    let addresses: Vec<_> = (host, 0).to_socket_addrs()?.map(|to| to.ip()).collect();
+    let hosts = bu_inet::config("/etc/hosts").unwrap_or_default();
+    let listed = hosts.split(|b| *b == b'\n').find_map(|line| {
+        let mut names = bu_inet::fields(line).skip(1).peekable();
+        let first = names.peek()?.to_vec();
+        let own = names.any(|name| name.eq_ignore_ascii_case(host.as_bytes()));
+        own.then_some(first)
+    });
+    let asked = || {
+        let kind = if addresses.first()?.is_ipv4() { 1 } else { 28 };
+        let mut records = ask(full, kind)?.records.into_iter();
+        let own = records.find(|record| (record.section, record.ty) == (0, kind))?;
+        Some(own.name)
+    };
+    let name = match host.parse::<IpAddr>() {
+        Ok(_) => None,
+        Err(_) => listed.or_else(asked),
+    };
+    Ok((name.unwrap_or_else(|| host.into()), addresses))
+}
+/// The answer of the first name server that has one.
+fn ask(name: &str, ty: u16) -> Option<bu_dns::Message> {
+    Resolver::load(53).servers.into_iter().find_map(|server| {
         let client = bu_dns::Client {
             server,
             timeout: Duration::from_secs(5),
@@ -366,9 +397,12 @@ fn look(name: &str, ty: u16, read: impl Fn(&[&str]) -> Option<Place>) -> Vec<Pla
             edns: false,
         };
         client.ask(name.as_bytes(), ty, true).ok()
-    });
+    })
+}
+/// Ask DNS for the servers of a realm, the first one to use first.
+fn look(name: &str, ty: u16, read: impl Fn(&[&str]) -> Option<Place>) -> Vec<Place> {
     let mut found = Vec::new();
-    for record in reply.into_iter().flat_map(|reply| reply.records) {
+    for record in ask(name, ty).into_iter().flat_map(|reply| reply.records) {
         let text = String::from_utf8_lossy(&record.data);
         let mut words = text.split_ascii_whitespace();
         let mut rank = || words.next()?.parse::<u16>().ok();
