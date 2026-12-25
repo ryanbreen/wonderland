@@ -1,0 +1,42 @@
+before 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 3 7 visible true
+1|$ ls f
+2|f1   f2   fd/  fl   foo
+3|$ ls f
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 6 6 visible true
+1|$ ls f
+2|f1   f2   fd/  fl   foo
+3|$ ls
+4|dir/        f2          fl          inrc
+5|f1          fd/         foo         with space/
+6|$ ls
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 9 5 visible true
+1|$ ls f
+2|f1   f2   fd/  fl   foo
+3|$ ls
+4|dir/        f2          fl          inrc
+5|f1          fd/         foo         with space/
+6|$ f_a() { :; }; f_b() { :; }
+7|$ f_
+8|f_a  f_b
+9|$ f_
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+after 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 11 1 visible true
+1|$ ls f
+2|f1   f2   fd/  fl   foo
+3|$ ls
+4|dir/        f2          fl          inrc
+5|f1          fd/         foo         with space/
+6|$ f_a() { :; }; f_b() { :; }
+7|$ f_
+8|f_a  f_b
+9|$ exit 0
+10|exit

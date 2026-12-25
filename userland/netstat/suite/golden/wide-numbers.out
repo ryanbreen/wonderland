@@ -51,9 +51,9 @@ unix  2      [ ]         STREAM     CONNECTING    510
 unix  2      [ ]         STREAM     CONNECTED     511      
 unix  2      [ ]         STREAM     DISCONNECTING 512      
 unix  2      [ ]         STREAM     UNKNOWN       513      
-unix  10     [ ACC ]     STREAM     LISTENING     514      /a
-unix  10     [ W ]       STREAM                   515      /a
-unix  10     [ N ]       STREAM                   516      /a
-unix  10     [ ACC W N ] STREAM     LISTENING     517      /a
-unix  10     [ ]         STREAM                   518      /a
-unix  10     [ ]         STREAM                   519      /a
+unix  10     [ ACC ]     STREAM     LISTENING     514      /a b
+unix  10     [ W ]       STREAM                   515      /a b
+unix  10     [ N ]       STREAM                   516      /a b
+unix  10     [ ACC W N ] STREAM     LISTENING     517      /a b
+unix  10     [ ]         STREAM                   518      /a b
+unix  10     [ ]         STREAM                   519      /a b

@@ -6,29 +6,35 @@ mod filter;
 mod sock;
 mod table;
 
-use bu_netcfg::{entry, fields, lines, optional, refuse, Args, Net, Result};
+use bu_netcfg::kernel::Netlink;
+use bu_netcfg::{entry, fields, lines, optional, printable, refuse, Args, Net, Result};
 use bu_opt::{getopt_native, Arg, Spec};
-use filter::{Filter, Parser, ALL, CLOSED, ESTABLISHED, LISTENING, OPEN, STATES};
-use sock::{End, Kind, Socket, Wanted, INET, PACKET, UNIX};
+use filter::{Filter, Parser, ALL, BOUND, CLOSED, ESTABLISHED, LISTENING, OPEN, STATES};
+use sock::{End, Kind, Socket, Wanted, INET, PACKET, TOLD, UNIX, VSOCK};
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::io::Write;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
-use table::{Column, Row, Table, COLUMNS};
+use table::{Column, Printer, Row, COLUMNS};
 
 const HELP: &str = "Usage: ss [OPTION]... [state STATE]... [exclude STATE]... [EXPRESSION]
 Show sockets: the connected ones unless an option or a filter says otherwise.
 
   -a, --all             show sockets in every state
   -l, --listening       show listening and unconnected sockets
+  -B, --bound-inactive  show TCP sockets that are bound, and no more
   -t, -u, -w            show TCP, UDP, or raw sockets (--tcp, --udp, --raw)
+  -M, -S, -d            show MPTCP, SCTP, or DCCP sockets (--mptcp, --sctp,
+                        --dccp)
   -x, -0                show Unix or packet sockets (--unix, --packet)
+      --vsock           show the sockets between virtual machines and hosts
   -4, -6                show one IP version (--ipv4, --ipv6)
-  -f, --family=FAMILY   show inet, inet6, unix, link, or netlink sockets
+  -f, --family=FAMILY   show inet, inet6, unix, link, netlink, or vsock sockets
   -A, --query=KIND,...  show these kinds, less those after a `!': all,
-                        inet, tcp, udp, raw, unix, unix_stream,
-                        unix_dgram, unix_seqpacket, packet, packet_raw,
-                        packet_dgram, and netlink (also --socket)
+                        inet, tcp, mptcp, sctp, dccp, udp, raw, unix,
+                        unix_stream, unix_dgram, unix_seqpacket, packet,
+                        packet_raw, packet_dgram, netlink, vsock,
+                        vsock_stream, and vsock_dgram (also --socket)
   -F, --filter=FILE     read an expression from FILE
   -n, --numeric         show numbers in place of service names
   -r, --resolve         show host names in place of addresses
@@ -37,10 +43,19 @@ Show sockets: the connected ones unless an option or a filter says otherwise.
   -m, --memory          show the memory each socket uses
   -i, --info            show the state of TCP connections
   -p, --processes       show the processes that hold each socket
+  -T, --threads         with -p, show their threads too
+  -b, --bpf             show the packet filter of each packet socket
       --tos             show the type of service
       --cgroup          show the control group
       --inet-sockopt    show the options set on each socket
   -s, --summary         count the sockets
+  -E, --events          show TCP and UDP sockets as they close
+  -K, --kill            close the sockets, and show those that did
+  -D, --diag=FILE       write what the kernel says about TCP sockets to FILE,
+                        and show nothing
+  -N, --net=NAME        show the sockets of a named network namespace
+  -Z, --context         show security contexts, which need SELinux
+  -z, --contexts        show those of the sockets too
   -H, --no-header       leave the headings out
   -Q, --no-queues       leave the queues out
   -O, --oneline         keep the details of a socket on its line
@@ -50,13 +65,13 @@ Show sockets: the connected ones unless an option or a filter says otherwise.
 STATE is a TCP state such as established or listening, or one of all,
 connected, synchronized, bucket, and big. EXPRESSION joins tests with and, or,
 not, and parentheses: src HOST:PORT, dst HOST:PORT, sport = :PORT, dport = :PORT,
-dev DEVICE, and fwmark MARK. ss(8) describes them.";
+dev DEVICE, fwmark MARK, cgroup PATH, and autobound. ss(8) describes them.";
 
 pub fn main(args: impl Iterator<Item = OsString>) -> std::process::ExitCode {
     entry("ss", env!("CARGO_PKG_VERSION"), HELP, args, run)
 }
 
-const OPTIONS: [Spec; 28] = [
+const OPTIONS: [Spec; 41] = [
     Spec::new("help", Some('h'), Arg::Flag),
     Spec::new("version", Some('V'), Arg::Flag),
     Spec::new("numeric", Some('n'), Arg::Flag),
@@ -85,17 +100,36 @@ const OPTIONS: [Spec; 28] = [
     Spec::new("filter", Some('F'), Arg::Required),
     Spec::new("no-header", Some('H'), Arg::Flag),
     Spec::new("oneline", Some('O'), Arg::Flag),
+    Spec::new("bound-inactive", Some('B'), Arg::Flag),
+    Spec::new("mptcp", Some('M'), Arg::Flag),
+    Spec::new("sctp", Some('S'), Arg::Flag),
+    Spec::new("dccp", Some('d'), Arg::Flag),
+    Spec::new("vsock", None, Arg::Flag),
+    Spec::new("threads", Some('T'), Arg::Flag),
+    Spec::new("bpf", Some('b'), Arg::Flag),
+    Spec::new("events", Some('E'), Arg::Flag),
+    Spec::new("kill", Some('K'), Arg::Flag),
+    Spec::new("diag", Some('D'), Arg::Required),
+    Spec::new("net", Some('N'), Arg::Required),
+    Spec::new("context", Some('Z'), Arg::Flag),
+    Spec::new("contexts", Some('z'), Arg::Flag),
 ];
 const NO_QUEUES: Spec = Spec::new("no-queues", Some('Q'), Arg::Flag);
 
 /// The kinds that a word of -A names.
 fn query(word: &[u8]) -> Option<u16> {
     Some(match word {
-        b"all" => Kind::Netlink as u16 | PACKET | UNIX | INET,
+        b"all" => Kind::Netlink as u16 | PACKET | UNIX | INET | VSOCK,
         b"inet" => INET,
         b"tcp" => Kind::Tcp as u16,
         b"udp" => Kind::Udp as u16,
         b"raw" => Kind::Raw as u16,
+        b"mptcp" => Kind::Mptcp as u16,
+        b"sctp" => Kind::Sctp as u16,
+        b"dccp" => Kind::Dccp as u16,
+        b"vsock" => VSOCK,
+        b"vsock_stream" => Kind::VsockStream as u16,
+        b"vsock_dgram" => Kind::VsockDatagram as u16,
         b"unix" => UNIX,
         b"unix_stream" => Kind::UnixStream as u16,
         b"unix_dgram" => Kind::UnixDatagram as u16,
@@ -131,6 +165,7 @@ impl Choice {
             b"unix" => self.add(UNIX, OPEN),
             b"link" => self.add(PACKET, CLOSED),
             b"netlink" => self.add(Kind::Netlink as u16, CLOSED),
+            b"vsock" => self.add(VSOCK, OPEN),
             _ => return Err(misuse(&[b"\"", word, b"\" is invalid family"])),
         }
         Ok(())
@@ -157,15 +192,7 @@ impl Choice {
         Ok(())
     }
 }
-const UNSUPPORTED: [&[u8]; 7] = [
-    b"dccp",
-    b"sctp",
-    b"mptcp",
-    b"vsock_stream",
-    b"vsock_dgram",
-    b"tipc",
-    b"xdp",
-];
+const UNSUPPORTED: [&[u8]; 2] = [b"tipc", b"xdp"];
 
 fn misuse(text: &[&[u8]]) -> std::io::Error {
     refuse(
@@ -191,6 +218,8 @@ fn run(net: &mut Net, argv: Args, w: &mut dyn Write) -> Result<()> {
     let parsed = getopt_native(&table, &args).map_err(|e| misuse(&[e.as_bytes()]))?;
     let mut chosen = Choice::default();
     let mut text = vec![];
+    let mut file = false;
+    let mut dump = None;
     for o in &parsed.options {
         let value = o.value.map(OsStr::as_bytes).unwrap_or_default();
         match o.name {
@@ -205,6 +234,20 @@ fn run(net: &mut Net, argv: Args, w: &mut dyn Write) -> Result<()> {
             "tcp" => chosen.add(Kind::Tcp as u16, OPEN),
             "udp" => chosen.add(Kind::Udp as u16, ESTABLISHED),
             "raw" => chosen.add(Kind::Raw as u16, ESTABLISHED),
+            "mptcp" => chosen.add(Kind::Mptcp as u16, OPEN),
+            "sctp" => chosen.add(Kind::Sctp as u16, OPEN),
+            "dccp" => chosen.add(Kind::Dccp as u16, OPEN),
+            "vsock" => chosen.family(b"vsock")?,
+            "diag" => dump = Some(value),
+            "net" => bu_netcfg::netns::enter(net, value, 1)?,
+            "context" | "contexts" => {
+                let why: &[u8] = if net.root.join("sys/fs/selinux/enforce").exists() {
+                    b"ss: showing SELinux contexts is not supported\n"
+                } else {
+                    b"ss: SELinux is not enabled.\n"
+                };
+                return Err(refuse(why, 1));
+            }
             "unix" => chosen.family(b"unix")?,
             "packet" => chosen.family(b"link")?,
             "ipv4" => chosen.family(b"inet")?,
@@ -212,7 +255,9 @@ fn run(net: &mut Net, argv: Args, w: &mut dyn Write) -> Result<()> {
             "family" if value == b"help" => return Ok(writeln!(w, "{HELP}")?),
             "family" => chosen.family(value)?,
             "query" | "socket" => chosen.query(value)?,
+            "filter" if file => return Err(refuse("More than one filter file\n", 255)),
             "filter" => {
+                file = true;
                 text = std::fs::read(OsStr::from_bytes(value)).map_err(|e| {
                     let why = bu_netcfg::kernel::strerror(e.raw_os_error().unwrap_or(0));
                     refuse(format!("fopen filter file: {why}\n"), 255)
@@ -238,10 +283,12 @@ fn run(net: &mut Net, argv: Args, w: &mut dyn Write) -> Result<()> {
         states = Some(if key == b"state" {
             states.unwrap_or(0) | bits
         } else {
-            states.unwrap_or(ALL) & !bits
+            filter::all_but(states.unwrap_or(ALL), bits)
         })
     }
-    let states = states.unwrap_or(if has("all") {
+    let states = states.unwrap_or(if has("bound-inactive") {
+        BOUND
+    } else if has("all") {
         ALL
     } else if has("listening") {
         LISTENING | CLOSED
@@ -294,13 +341,58 @@ fn run(net: &mut Net, argv: Args, w: &mut dyn Write) -> Result<()> {
         states,
         version: chosen.version,
         more,
+        automatic: filter.asks_automatic(),
+        whole: has("kill"),
     };
     readable(net)?;
-    let mut list = sock::sockets(net, &wanted)?;
-    list.retain(|s| filter.admits(s));
+    if let Some(name) = dump {
+        return raw(net, &wanted, &filter, name, w);
+    }
+    let events = has("events");
+    if events && kinds & TOLD == 0 {
+        return Err(misuse(&[b"only TCP and UDP sockets have events"]));
+    }
+    if events && (has("kill") || wanted.automatic) {
+        return Err(misuse(&[b"-E takes neither -K nor autobound"]));
+    }
+    if !net.netlink() {
+        // Without sock_diag(7), nothing below can be done or known.
+        let why = [
+            (events, "tell of sockets that close"),
+            (has("kill"), "close sockets"),
+            (wanted.automatic, "say which ports it chose"),
+        ];
+        if let Some((_, what)) = why.iter().find(|w| w.0) {
+            return Err(refuse(format!("ss: this kernel does not {what}\n"), 1));
+        }
+    }
+    let mut list = vec![];
+    if !events {
+        list = sock::sockets(net, &wanted)?;
+        list.retain(|s| filter.admits(s));
+    }
+    let mut failure = None;
+    if has("kill") {
+        let mut closed = vec![];
+        for s in list {
+            match sock::close(net, &s) {
+                Ok(true) => closed.push(s),
+                Ok(false) => (),
+                Err(e) => {
+                    failure = Some(e);
+                    break;
+                }
+            }
+        }
+        list = closed
+    }
     let bound = |s: &Socket| s.interface != 0 || matches!(s.local, End::Packet(_, n) if n != 0);
     if !needs && list.iter().any(bound) {
-        interfaces = sock::interfaces(net)?
+        interfaces = match sock::interfaces(net) {
+            // What was closed is still shown, with the first failure.
+            Err(_) if failure.is_some() => vec![],
+            other => other?,
+        }
     }
 
     let mut shown = [true; COLUMNS];
@@ -311,7 +403,7 @@ fn run(net: &mut Net, argv: Args, w: &mut dyn Write) -> Result<()> {
     shown[Column::Process as usize] = has("processes");
     let mut show = Show {
         owners: if has("processes") {
-            owners(net)
+            owners(net, has("threads"))
         } else {
             HashMap::new()
         },
@@ -320,24 +412,98 @@ fn run(net: &mut Net, argv: Args, w: &mut dyn Write) -> Result<()> {
         groups: HashMap::new(),
         interfaces,
         net,
+        kinds,
         numeric: has("numeric"),
         resolve: has("resolve"),
-        timer: has("options") || has("extended"),
+        timer: has("options") || has("extended") || has("bpf"),
         extended: has("extended"),
         memory: has("memory"),
         info: has("info"),
+        bpf: has("bpf"),
         tos: has("tos"),
         cgroup: has("cgroup"),
         options: has("inet-sockopt"),
         oneline: has("oneline"),
     };
-    let rows = list.iter().map(|s| show.row(s)).collect();
-    let table = Table {
-        shown,
-        heading: !has("no-header"),
-        rows,
-    };
-    table.print(w)
+    let mut printer = Printer::new(shown, !has("no-header"));
+    if events {
+        return watch(&mut show, &wanted, &filter, &mut printer, w);
+    }
+    let rows: Vec<Row> = list.iter().map(|s| show.row(s)).collect();
+    printer.print(&rows, w)?;
+    failure.map_or(Ok(()), Err)
+}
+/// Show each socket that closes, until something ends this command.
+fn watch(
+    show: &mut Show,
+    wanted: &Wanted,
+    filter: &Filter,
+    printer: &mut Printer,
+    w: &mut dyn Write,
+) -> Result<()> {
+    let mut events = show
+        .net
+        .listen(Netlink::SockDiag, &sock::groups(wanted.kinds))?;
+    loop {
+        let messages = match events.next() {
+            Ok(Some(messages)) => messages,
+            Ok(None) => return Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::OutOfMemory => {
+                w.flush()?;
+                eprintln!("ss: the kernel closed sockets faster than they could be shown");
+                continue;
+            }
+            Err(e) => return Err(e),
+        };
+        let mut rows = vec![];
+        let mut named = false;
+        for m in messages.iter().filter(|m| m.kind == sock::BY_FAMILY) {
+            let Some(s) = sock::closed(&m.body)? else {
+                continue;
+            };
+            let one = wanted.version.is_none_or(|v| match s.local {
+                End::Inet(ip, _) => (v == 4) == ip.is_ipv4(),
+                _ => false,
+            });
+            if one && filter.admits(&s) {
+                // An interface may be new, or have a new name.
+                if s.interface != 0 && !named {
+                    show.interfaces = sock::interfaces(show.net)?;
+                    named = true
+                }
+                rows.push(show.row(&s))
+            }
+        }
+        if !rows.is_empty() {
+            printer.print(&rows, w)?;
+            w.flush()?
+        }
+    }
+}
+/// -D: the messages about TCP sockets, as the kernel sent them.
+fn raw(
+    net: &mut Net,
+    wanted: &Wanted,
+    filter: &Filter,
+    name: &[u8],
+    w: &mut dyn Write,
+) -> Result<()> {
+    if wanted.kinds & Kind::Tcp as u16 == 0 {
+        let why = "ss: tcpdiag dump requested and no tcp in filter.\n";
+        return Err(refuse(why, 0));
+    }
+    if wanted.automatic || !net.netlink() {
+        let why = "ss: this dump of the kernel's messages is not supported\n";
+        return Err(refuse(why, 1));
+    }
+    let data = sock::dump(net, wanted, &|s| filter.admits(s))?;
+    if name == b"-" {
+        return w.write_all(&data);
+    }
+    std::fs::write(OsStr::from_bytes(name), data).map_err(|e| {
+        let why = bu_diag::file_error(&e);
+        refuse([b"ss: ", name, b": ", why.as_bytes(), b"\n"].concat(), 1)
+    })
 }
 
 /// The services(5) file.
@@ -346,14 +512,13 @@ pub(crate) fn services(net: &Net) -> Services {
     Services(optional(net.root.join("etc/services")).unwrap_or_default())
 }
 impl Services {
+    /// The rows that end in a word such as "/tcp", or in anything.
     fn rows<'a>(&'a self, protocol: &'a str) -> impl Iterator<Item = (u16, Vec<&'a [u8]>)> {
         lines(&self.0).filter_map(move |line| {
             let mut f = bu_inet::fields(line);
             let name = f.next()?;
-            let port = f
-                .next()?
-                .strip_suffix(protocol.as_bytes())?
-                .strip_suffix(b"/")?;
+            let port = f.next()?.strip_suffix(protocol.as_bytes())?;
+            let port = port.split(|&b| b == b'/').next()?;
             Some((
                 bu_netcfg::num(port).ok()?,
                 std::iter::once(name).chain(f).collect(),
@@ -361,7 +526,8 @@ impl Services {
         })
     }
     pub(crate) fn port(&self, name: &[u8], protocol: &str) -> Option<u32> {
-        let mut rows = self.rows(protocol);
+        let protocol = format!("/{protocol}");
+        let mut rows = self.rows(&protocol);
         rows.find(|(_, names)| names.contains(&name))
             .map(|(port, _)| port.into())
     }
@@ -372,8 +538,9 @@ impl Services {
     }
 }
 
-/// Every process that has a socket open, by the socket's inode.
-fn owners(net: &Net) -> HashMap<u32, Vec<u8>> {
+/// Every process that has a socket open, or every thread of one, by the
+/// socket's inode.
+fn owners(net: &Net, threads: bool) -> HashMap<u32, Vec<u8>> {
     let proc = bu_proc::Proc::new(&net.root);
     let mut map: HashMap<u32, Vec<u8>> = HashMap::new();
     let mut ids: Vec<u32> = proc
@@ -387,8 +554,27 @@ fn owners(net: &Net) -> HashMap<u32, Vec<u8>> {
     for pid in ids {
         // A process may end, or belong to another user.
         let Ok(files) = proc.fd(pid) else { continue };
+        // Threads share their descriptors, unless one took its own.
+        let mut each = vec![(String::new(), files)];
+        if threads {
+            let mut ids: Vec<u32> = proc.tasks(pid).unwrap_or_else(|_| vec![pid]);
+            ids.sort_unstable_by(|a, b| b.cmp(a));
+            let open = |id: u32| -> Option<_> {
+                let at = format!("{pid}/task/{id}/fd");
+                let list = proc.entries(&at).ok()?;
+                let list = list.iter().filter_map(|n| {
+                    let n: u32 = n.to_str()?.parse().ok()?;
+                    Some((n, proc.read_link(format!("{at}/{n}")).ok()?))
+                });
+                Some((format!("tid={id},"), list.collect()))
+            };
+            each = ids.into_iter().filter_map(open).collect()
+        }
         let mut name = None;
-        for (fd, link) in files.into_iter().rev() {
+        let files = each
+            .iter()
+            .flat_map(|(thread, files)| files.iter().rev().map(move |(fd, l)| (thread, fd, l)));
+        for (thread, fd, link) in files {
             let target = link.as_os_str().as_bytes();
             let inode = target
                 .strip_prefix(b"socket:[")
@@ -396,15 +582,18 @@ fn owners(net: &Net) -> HashMap<u32, Vec<u8>> {
             let Some(inode) = inode.and_then(|n| bu_netcfg::num(n).ok()) else {
                 continue;
             };
-            let name = name
-                .get_or_insert_with(|| proc.stat(pid).map(|s| s.comm.to_vec()).unwrap_or_default());
+            let name = name.get_or_insert_with(|| {
+                proc.stat(pid)
+                    .map(|s| printable(&s.comm))
+                    .unwrap_or_default()
+            });
             let list = map.entry(inode).or_default();
             if !list.is_empty() {
                 list.push(b',')
             }
             list.extend(b"(\"");
             list.extend(&name[..]);
-            list.extend(format!("\",pid={pid},fd={fd})").into_bytes())
+            list.extend(format!("\",pid={pid},{thread}fd={fd})").into_bytes())
         }
     }
     map
@@ -442,12 +631,14 @@ struct Show<'a> {
     protocols: Vec<u8>,
     /// The paths of the control groups seen so far.
     groups: HashMap<u64, String>,
+    kinds: u16,
     numeric: bool,
     resolve: bool,
     timer: bool,
     extended: bool,
     memory: bool,
     info: bool,
+    bpf: bool,
     tos: bool,
     cgroup: bool,
     options: bool,
@@ -459,8 +650,14 @@ impl Show<'_> {
         row[Column::Kind as usize] = s.kind.name().into();
         let state = STATES.get(s.state as usize).unwrap_or(&STATES[0]);
         row[Column::State as usize] = (*state).into();
-        row[Column::Received as usize] = format!("{:<6}", s.received).into();
-        row[Column::Sent as usize] = format!("{:<6}", s.sent).into();
+        if let Some(state) = s.association {
+            // It hangs from the socket in the row above.
+            let state = detail::association(state.into());
+            row[Column::Kind as usize].clear();
+            row[Column::State as usize] = format!("`- {state}").into()
+        }
+        row[Column::Received as usize] = format!("{:<6}", s.received as i32).into();
+        row[Column::Sent as usize] = format!("{:<6}", s.sent as i32).into();
         let (local, port) = self.end(s, &s.local);
         row[Column::Local as usize] = local;
         row[Column::LocalPort as usize] = port;
@@ -477,6 +674,15 @@ impl Show<'_> {
         let found = self.interfaces.iter().find(|i| i.0 == index);
         found.map_or_else(|| format!("if{index}").into(), |i| i.1.clone())
     }
+    fn address(&self, ip: std::net::IpAddr) -> String {
+        let name = Some(ip)
+            .filter(|_| self.resolve)
+            .and_then(|ip| self.net.host_name(ip.to_canonical()));
+        name.map_or_else(
+            || bu_inet::presentation(ip).to_string(),
+            |n| String::from_utf8_lossy(&n).into(),
+        )
+    }
     /// An address, and a port with the mark that sets it apart.
     fn end(&self, s: &Socket, end: &End) -> (Vec<u8>, Vec<u8>) {
         match end {
@@ -484,10 +690,12 @@ impl Show<'_> {
                 let name = Some(*ip)
                     .filter(|_| self.resolve)
                     .and_then(|ip| self.net.host_name(ip.to_canonical()));
+                // The kernel does not say of a socket that has closed.
+                let either = s.only6 == Some(0) || s.gone;
                 let mut address = match (ip, name) {
                     (_, Some(name)) => name,
                     // This one takes connections over either IP version.
-                    _ if ip.is_ipv6() && ip.is_unspecified() && s.only6 == Some(0) => b"*".into(),
+                    _ if ip.is_ipv6() && ip.is_unspecified() && either => b"*".into(),
                     _ if ip.is_ipv6() => format!("[{}]", bu_inet::presentation(*ip)).into(),
                     _ => ip.to_string().into(),
                 };
@@ -503,11 +711,18 @@ impl Show<'_> {
                 } else {
                     name.clone()
                 };
-                let shown = name
+                let shown: Vec<u8> = name
                     .iter()
                     .map(|&b| if b == 0 { b'@' } else { b })
                     .collect();
-                (shown, format!(" {inode}").into())
+                (printable(&shown), format!(" {inode}").into())
+            }
+            End::Vsock(context, port) => {
+                let any = |n: u32| match n {
+                    u32::MAX => "*".into(),
+                    n => n.to_string(),
+                };
+                (any(*context).into(), format!(":{}", any(*port)).into())
             }
             End::Packet(protocol, index) => {
                 let known = ETHERNET.iter().find(|p| p.0 == *protocol);
@@ -530,7 +745,7 @@ impl Show<'_> {
                 let name = known.map_or_else(|| protocol.to_string(), |p| p.1.into());
                 let comm = bu_proc::Proc::new(&self.net.root)
                     .stat(*port)
-                    .map(|s| s.comm.to_vec());
+                    .map(|s| printable(&s.comm));
                 let port = match comm {
                     _ if self.numeric => port.to_string().into(),
                     _ if *port == 0 => b"kernel".into(),
@@ -548,8 +763,15 @@ impl Show<'_> {
         }
         let name = match kind {
             _ if self.numeric => None,
-            Kind::Tcp => self.services.name(port, "tcp"),
-            Kind::Udp => self.services.name(port, "udp"),
+            Kind::Tcp => self.services.name(port, "/tcp"),
+            // These have few services of their own: the names of the last
+            // transport that is listed before them do, or any at all.
+            Kind::Dccp | Kind::Sctp | Kind::Mptcp => {
+                let last = [(Kind::Tcp, "/tcp"), (Kind::Udp, "/udp")];
+                let last = last.iter().find(|p| self.kinds & p.0 as u16 != 0);
+                self.services.name(port, last.map_or("", |p| p.1))
+            }
+            Kind::Udp => self.services.name(port, "/udp"),
             // A raw socket's port is its protocol.
             _ => lines(&self.protocols).find_map(|line| {
                 let mut f = bu_inet::fields(line);
@@ -623,13 +845,30 @@ impl Show<'_> {
             text += &detail::options(o)
         }
         let info = s.info.as_ref().filter(|_| self.info);
-        if memory.is_empty() && info.is_none() {
+        // One without that state, as when it is only bound, has an empty line.
+        let connects = ![Kind::Raw, Kind::Udp].contains(&s.kind);
+        let line_only = connects && (self.info || self.memory);
+        if memory.is_empty() && info.is_none() && !line_only {
             return text.into();
         }
         text += line;
         text += &memory;
+        if let Some((local, peer)) = &s.ends {
+            for (name, list) in [("locals", local), ("peers", peer)] {
+                let list = detail::addresses(list);
+                let list: Vec<_> = list.iter().map(|ip| self.address(*ip)).collect();
+                if !list.is_empty() {
+                    text += &format!(" {name}:{}", list.join(","))
+                }
+            }
+        }
+        match info {
+            Some(i) if s.kind == Kind::Sctp => text += &detail::sctp(i),
+            Some(i) if s.kind == Kind::Mptcp => text += &detail::mptcp(i),
+            _ => (),
+        }
         let mut out = text.into_bytes();
-        if let Some(i) = info {
+        if let Some(i) = info.filter(|_| ![Kind::Sctp, Kind::Mptcp].contains(&s.kind)) {
             out.extend(detail::tcp(
                 i,
                 s.control.as_deref(),
@@ -641,11 +880,30 @@ impl Show<'_> {
     }
     /// The details of a Unix or packet socket.
     fn local_more(&self, s: &Socket, mut text: String) -> String {
-        if !self.extended || s.kind == Kind::Netlink {
-            return text;
-        }
         if s.kind as u16 & PACKET != 0 {
-            return format!("{text} ino:{}", s.inode);
+            let line = if self.oneline { " " } else { "\n\t" };
+            let memory = std::mem::take(&mut text);
+            if self.extended {
+                text += &format!(" ino:{}", s.inode);
+                if s.user != 0 {
+                    text += &format!(" uid:{}", s.user)
+                }
+                if let Some(c) = s.cookie {
+                    text += &format!(" sk:{c:x}")
+                }
+                text += &s
+                    .packet
+                    .as_ref()
+                    .map_or_else(String::new, |p| detail::packet(p, line))
+            }
+            let filter = s.packet.as_ref().and_then(|p| p.filter.as_ref());
+            if let Some(f) = filter.filter(|_| self.bpf) {
+                text += &detail::filter(f, line)
+            }
+            return text + &memory;
+        }
+        if !self.extended || matches!(s.kind, Kind::Netlink) || s.kind as u16 & VSOCK != 0 {
+            return text;
         }
         text += s.shutdown.map_or("", detail::arrow);
         if let Some((inode, device)) = s.file {

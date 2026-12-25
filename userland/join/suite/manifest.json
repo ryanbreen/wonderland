@@ -102,6 +102,8 @@
     {"id": "order-keys", "argv": ["left", "right"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY"}},
     {"id": "order-keys-all", "argv": ["-a1", "-a2", "left", "right"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY"}},
     {"id": "order-fold", "argv": ["-i", "left", "right"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY"}},
-    {"id": "unicode-blanks", "argv": ["left", "right"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}, "fixture": "unicode-blanks"}
+    {"id": "unicode-blanks", "argv": ["left", "right"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}, "fixture": "unicode-blanks"},
+    {"id": "disorder-of-both", "argv": ["a", "b"], "source": "gnu", "fixture": "disorder-of-both"},
+    {"id": "check-order-repeated", "argv": ["--check-order", "a", "b"], "source": "gnu", "fixture": "check-order-repeated"}
   ]
 }

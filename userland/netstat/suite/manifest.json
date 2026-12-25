@@ -664,17 +664,6 @@
       }
     },
     {
-      "id": "refuse-context",
-      "argv": [
-        "--context"
-      ],
-      "source": "manual",
-      "fixture": "refuse",
-      "env": {
-        "BU_NETCFG_ROOT": "."
-      }
-    },
-    {
       "id": "refuse-bluetooth",
       "argv": [
         "--l2cap"
@@ -692,6 +681,124 @@
       ],
       "source": "manual",
       "fixture": "names",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "sctp",
+      "argv": [
+        "-S",
+        "--numeric-hosts"
+      ],
+      "source": "gnu",
+      "fixture": "sctp",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "sctp-listening",
+      "argv": [
+        "--sctp",
+        "-l",
+        "-n",
+        "-e"
+      ],
+      "source": "gnu",
+      "fixture": "sctp",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "sctp-every",
+      "argv": [
+        "-S",
+        "-a",
+        "-e",
+        "-e",
+        "-n",
+        "-o"
+      ],
+      "source": "gnu",
+      "fixture": "sctp",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "sctp-names",
+      "argv": [
+        "-l",
+        "-A",
+        "inet"
+      ],
+      "source": "gnu",
+      "fixture": "sctp",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "sctp-default",
+      "argv": [
+        "-a",
+        "-n"
+      ],
+      "source": "gnu",
+      "fixture": "sctp",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "sctp-ipv6",
+      "argv": [
+        "-a",
+        "-n",
+        "-6"
+      ],
+      "source": "gnu",
+      "fixture": "sctp",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "sctp-tcp",
+      "argv": [
+        "-a",
+        "-n",
+        "-t"
+      ],
+      "source": "gnu",
+      "fixture": "sctp",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "sctp-numeric-ports",
+      "argv": [
+        "-S",
+        "-a",
+        "--numeric-ports"
+      ],
+      "source": "gnu",
+      "fixture": "sctp",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "context",
+      "argv": [
+        "--context",
+        "-t"
+      ],
+      "source": "gnu",
+      "fixture": "sctp",
       "env": {
         "BU_NETCFG_ROOT": "."
       }

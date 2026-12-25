@@ -1,0 +1,10 @@
+Active Internet connections (only servers)
+Proto Recv-Q Send-Q Local Address           Foreign Address         State      
+sctp                ::1:5001                                        LISTEN     
+sctp                [::]:5002                                       LISTEN     
+sctp                0.0.0.0:5003                                    LISTEN     
+sctp                2001:db8:1234:5678:9abc:def0:1234:5678:5004     LISTEN     
+sctp                localhost:5005                                  LISTEN     
+sctp                localhost:5007                                  LISTEN     
+sctp                localhost:2904                                  LISTEN     
+                    second:2904                                                

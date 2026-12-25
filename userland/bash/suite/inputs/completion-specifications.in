@@ -1,0 +1,54 @@
+sorted() { local a b i j; mapfile -t a; for ((i = 1; i < ${#a[@]}; i++)); do b=${a[i]}; for ((j = i; j > 0; j--)); do [[ ${a[j-1]} > $b ]] || break; a[j]=${a[j-1]}; done; a[j]=$b; done; ((${#a[@]})) && printf '%s\n' "${a[@]}"; }
+complete; echo "s $?"
+complete -p; echo "s $?"
+complete -p nope; echo "s $?"
+complete -r nope; echo "s $?"
+complete -F f -C c -G '*.c' -W 'a b' -P p -S s -X '!*.x' -o nospace -o default -o bashdefault -o dirnames -o filenames -o noquote -o nosort -o plusdirs -a -b -c -d -e -f -g -j -k -s -u -v -A arrayvar -A binding -A disabled -A enabled -A function -A helptopic -A hostname -A running -A setopt -A shopt -A signal -A stopped n1; echo "s $?"
+complete -p n1; complete
+complete -A file -A directory -A alias -A user n2; complete -p n2
+complete -W "it's \"q\" \$x" -P 'a b' -S '' n3; complete -p n3; echo "s $?"
+complete -W $'a\nb\tc' n4; complete -p n4
+complete n5; echo "s $?"; complete -p n5
+complete -o nope n6; echo "s $?"
+complete -A nope n6; echo "s $?"
+complete -Z n6; echo "s $?"
+complete -F 'a b' n7; echo "s $?"; complete -p n7
+complete -F 'a;b' n7; echo "s $?"; complete -p n7
+complete -F '' n7; echo "s $?"; complete -p n7
+complete -D -F dd; complete -E -W 'x y'; complete -I -a
+complete -p -D; complete -p -E; complete -p -I; complete -p -D -E -I; echo "s $?"
+complete -D -F dd name; complete -p name; echo "s $?"
+complete -r -D; complete -p -D; echo "s $?"
+complete -r n1 n2 nope n3; echo "s $?"
+complete -p | sorted
+complete -r; complete; echo "s $?"
+complete -F f 'a b' "x'y" -- -z; echo "s $?"; complete | sorted
+complete -f -- -z ''; echo "s $?"; complete | sorted
+complete -pr > pr; echo "s $?"; sorted < pr; complete | sorted
+complete -p -F f q; echo "s $?"
+complete -r -F f q; echo "s $?"
+complete -F f; echo "s $?"
+complete -r; complete; echo "s $?"
+complete -o; echo "s $?"
+complete -DE -F f; complete | sorted; complete -p -D; complete -r -DE; complete
+complete -o nospace zz; complete -p zz
+complete -G 'a b' zz; complete -p zz
+complete -X '' zz; complete -p zz
+complete -C 'a b c' zz; complete -p zz
+complete -F f zz; f() { :; }; complete -W 1 zz; complete -p zz
+complete -W a a1 a2 a3 b1 c1; complete | sorted
+compopt; echo "s $?"
+compopt -o nospace; echo "s $?"
+compopt -o nope; echo "s $?"
+compopt -o nospace xx; echo "s $?"
+complete -W 'a b' xx; complete -W 'a b' yy
+compopt xx; echo "s $?"
+compopt -o nospace -o default xx; echo "s $?"; complete -p xx; compopt xx
+compopt +o nospace xx yy; echo "s $?"; complete -p xx; compopt yy
+compopt +o nope xx; echo "s $?"
+compopt -Z xx; echo "s $?"
+compopt -D; echo "s $?"
+complete -D -W x; compopt -D -o nosort; echo "s $?"; complete -p -D; compopt -D
+compopt -E; compopt -I; echo "s $?"
+compopt xx nope yy; echo "s $?"
+compopt -o nosort xx nope yy; echo "s $?"; complete -p xx yy

@@ -10,9 +10,12 @@ use crate::{
 #[derive(Clone, Copy, PartialEq)]
 pub enum Toggle {
     AsciiRanges,
+    AutoCd,
     CdableVars,
+    CdSpell,
     /// The shell always checks the files that it remembers.
     CheckHash,
+    CheckJobs,
     CheckWinSize,
     CmdHist,
     Comments,
@@ -29,6 +32,7 @@ pub enum Toggle {
     HistReedit,
     HistVerify,
     HostComplete,
+    HupOnExit,
     InheritErrExit,
     LastPipe,
     LitHist,
@@ -42,6 +46,8 @@ pub enum Toggle {
     NoEmptyCommands,
     NullGlob,
     PatSub,
+    ProgComp,
+    ProgCompAlias,
     PromptVars,
     ShiftVerbose,
     SourcePath,
@@ -63,12 +69,12 @@ enum Kind {
 use Kind::{Fixed, Prompt, Told, Works};
 
 const TOGGLES: [(&str, bool, Kind); 57] = [
-    ("autocd", false, Prompt),
+    ("autocd", false, Works(Toggle::AutoCd)),
     ("assoc_expand_once", false, Fixed),
     ("cdable_vars", false, Works(Toggle::CdableVars)),
-    ("cdspell", false, Prompt),
+    ("cdspell", false, Works(Toggle::CdSpell)),
     ("checkhash", false, Works(Toggle::CheckHash)),
-    ("checkjobs", false, Prompt),
+    ("checkjobs", false, Works(Toggle::CheckJobs)),
     ("checkwinsize", true, Works(Toggle::CheckWinSize)),
     ("cmdhist", true, Works(Toggle::CmdHist)),
     ("compat31", false, Fixed),
@@ -97,7 +103,7 @@ const TOGGLES: [(&str, bool, Kind); 57] = [
     ("histreedit", false, Works(Toggle::HistReedit)),
     ("histverify", false, Works(Toggle::HistVerify)),
     ("hostcomplete", true, Works(Toggle::HostComplete)),
-    ("huponexit", false, Prompt),
+    ("huponexit", false, Works(Toggle::HupOnExit)),
     ("inherit_errexit", false, Works(Toggle::InheritErrExit)),
     ("interactive_comments", true, Works(Toggle::Comments)),
     ("lastpipe", false, Works(Toggle::LastPipe)),
@@ -116,8 +122,8 @@ const TOGGLES: [(&str, bool, Kind); 57] = [
     ("noexpand_translation", false, Fixed),
     ("nullglob", false, Works(Toggle::NullGlob)),
     ("patsub_replacement", true, Works(Toggle::PatSub)),
-    ("progcomp", true, Prompt),
-    ("progcomp_alias", false, Prompt),
+    ("progcomp", true, Works(Toggle::ProgComp)),
+    ("progcomp_alias", false, Works(Toggle::ProgCompAlias)),
     ("promptvars", true, Works(Toggle::PromptVars)),
     ("restricted_shell", false, Fixed),
     ("shift_verbose", false, Works(Toggle::ShiftVerbose)),
@@ -176,6 +182,11 @@ impl Toggles {
     }
 }
 
+/// The names of all settings.
+pub fn all_names() -> impl Iterator<Item = &'static str> {
+    TOGGLES.iter().map(|(name, ..)| *name)
+}
+
 /// Change a setting by its name. An error is a message without the name of
 /// the command.
 pub fn set_named(shell: &mut Shell, name: &[u8], on: bool) -> Result<(), Bytes> {
@@ -199,6 +210,17 @@ pub fn set_named(shell: &mut Shell, name: &[u8], on: bool) -> Result<(), Bytes> 
     if TOGGLES[index].2 == Works(Toggle::Comments) {
         // It is an option of `set` as well.
         shell.set_option(Opt::Comments as usize, on);
+    }
+    if TOGGLES[index].2 == Works(Toggle::HostComplete) {
+        // The sign before a host is a word of its own only with this.
+        if let Some(mut breaks) = shell.value(b"COMP_WORDBREAKS") {
+            if !on {
+                breaks.retain(|&b| b != b'@');
+            } else if !breaks.contains(&b'@') {
+                breaks.insert(0, b'@');
+            }
+            let _ = shell.assign(b"COMP_WORDBREAKS", breaks);
+        }
     }
     Ok(())
 }

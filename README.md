@@ -328,6 +328,19 @@ have a second spelling, such as `bracket` for `[`. The 18 names that systems ins
 set-user-ID or set-group-ID, such as `sudo`, `su`, `passwd`, and `mount`, get no link
 unless you add `--privileged`.
 
+macOS and FreeBSD have no table of the order of text in a language that these commands can
+read, so `sort`, `ls`, and the shells go by the bytes there until you install Wonderland's
+own, one file of 657 KiB for all languages:
+
+```sh
+sudo install -d /usr/local/share/wonderland
+sudo install -m 644 userland/data/collation/orders /usr/local/share/wonderland/orders
+```
+
+To use it without installing it, set `WONDERLAND_ORDERS` to its path. On Breenix it is
+`/usr/share/wonderland/orders`. Linux uses the tables of its own locales. The page
+[`sort(1)`](userland/man/pages/man1/sort.1) says how the two orders differ.
+
 On macOS, `ar`, `nm`, `objcopy`, `objdump`, `ranlib`, `readelf`, `size`, and `strip` get no
 link either, unless you add `--object-tools`. They handle ELF files. Apple's linker rejects
 the archives they write, and they cannot read macOS object files, so with DIR first in PATH
@@ -466,13 +479,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 13,250 cases. bcapture records the 12,172 marked
-`"source":"gnu"`, and the 1,078 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 12,674 rows, for 580 commands: 12,557 name a pinned reference
-program (427 of them with a `manual:` note, for a case bcapture did not record), 101
+The suites' manifests hold 13,413 cases. bcapture records the 12,333 marked
+`"source":"gnu"`, and the 1,080 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 12,837 rows, for 580 commands: 12,720 name a pinned reference
+program (429 of them with a `manual:` note, for a case bcapture did not record), 101
 record our own build's output checked by decoding it with the reference, and 16 name
-no reference (`none`): Breenix-only cases with no reference golden. 613 of 13,250
-cases have no ORACLE row (613 of the 1,078 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 613 of 13,413
+cases have no ORACLE row (613 of the 1,080 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

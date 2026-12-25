@@ -10,8 +10,8 @@
 //! observed (see the suite's README): its errors carry no program name, and
 //! a usage mistake exits with status 3.
 #![forbid(unsafe_code)]
+use bu_netcfg::groups::{Groups, TABLES};
 use std::{
-    collections::BTreeMap,
     ffi::OsString,
     io::{self, Write},
     os::unix::ffi::OsStrExt,
@@ -81,111 +81,27 @@ fn parse_address(text: &[u8]) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Family {
-    All,
-    Link,
-    Inet,
-    Inet6,
-}
-
-/// A reader of one of the kernel's tables.
-type Parser = fn(&[u8], &mut Groups);
-
-/// The groups of each interface, by index and name, in table order.
-type Groups = BTreeMap<(i64, Vec<u8>), Vec<String>>;
-
-fn suffix(users: i64, fixed: bool) -> String {
-    let mut text = String::new();
-    if users > 1 {
-        text.push_str(&format!(" users {users}"));
-    }
-    if fixed {
-        text.push_str(" static");
-    }
-    text
-}
-
-fn decimal(word: &[u8]) -> Option<i64> {
-    std::str::from_utf8(word).ok()?.parse().ok()
-}
-
-/// /proc/net/dev_mcast: index, name, users, static, address in hexadecimal.
-fn link_groups(text: &[u8], groups: &mut Groups) {
-    for line in text.split(|&b| b == b'\n') {
-        let words: Vec<&[u8]> = line.split(|b| b.is_ascii_whitespace()).filter(|w| !w.is_empty()).collect();
-        let [index, name, users, fixed, address, ..] = words[..] else { continue };
-        let (Some(index), Some(users), Some(fixed)) = (decimal(index), decimal(users), decimal(fixed)) else { continue };
-        let pairs: Vec<String> = address
-            .chunks(2)
-            .map(|pair| String::from_utf8_lossy(pair).to_ascii_lowercase())
-            .collect();
-        let entry = format!("\tlink  {}{}", pairs.join(":"), suffix(users, fixed != 0));
-        groups.entry((index, name.to_vec())).or_default().push(entry);
-    }
-}
-
-/// /proc/net/igmp: an interface line ("index name : count querier"), then
-/// its groups, each indented, as a 32-bit word in the kernel's byte order
-/// followed by the users.
-fn inet_groups(text: &[u8], groups: &mut Groups) {
-    let mut current = None;
-    for line in text.split(|&b| b == b'\n').skip(1) {
-        let words: Vec<&[u8]> = line.split(|b| b.is_ascii_whitespace()).filter(|w| !w.is_empty()).collect();
-        if words.is_empty() {
-            continue;
-        }
-        if !line[0].is_ascii_whitespace() {
-            current = decimal(words[0]).zip(words.get(1).map(|n| n.to_vec()));
-            continue;
-        }
-        let (Some(key), [group, users, ..]) = (&current, &words[..]) else { continue };
-        let Some(word) = std::str::from_utf8(group).ok().and_then(|g| u32::from_str_radix(g, 16).ok()) else {
-            continue;
-        };
-        let address = std::net::Ipv4Addr::from(word.to_ne_bytes());
-        let entry = format!("\tinet  {address}{}", suffix(decimal(users).unwrap_or(0), false));
-        groups.entry(key.clone()).or_default().push(entry);
-    }
-}
-
-/// /proc/net/igmp6: index, name, address in 32 hexadecimal digits, users.
-fn inet6_groups(text: &[u8], groups: &mut Groups) {
-    for line in text.split(|&b| b == b'\n') {
-        let words: Vec<&[u8]> = line.split(|b| b.is_ascii_whitespace()).filter(|w| !w.is_empty()).collect();
-        let [index, name, address, users, ..] = words[..] else { continue };
-        let Some(index) = decimal(index) else { continue };
-        let Some(value) = std::str::from_utf8(address).ok().filter(|a| a.len() == 32).and_then(|a| u128::from_str_radix(a, 16).ok())
-        else {
-            continue;
-        };
-        let address = std::net::Ipv6Addr::from(value);
-        let entry = format!("\tinet6 {address}{}", suffix(decimal(users).unwrap_or(0), false));
-        groups.entry((index, name.to_vec())).or_default().push(entry);
-    }
-}
-
 /// Whether the system has any of the tables asked for, or a usage mistake.
 fn show(words: &[OsString], system: &dyn System, out: &mut dyn Write) -> Result<bool, ()> {
-    let (mut family, mut device) = (Family::All, None::<Vec<u8>>);
+    let (mut family, mut device) = (None, None::<Vec<u8>>);
     let mut words = words.iter().map(|w| w.as_bytes());
     while let Some(word) = words.next() {
         let name = match word {
             b"dev" => words.next().ok_or(())?,
             b"ipv4" => {
-                family = Family::Inet;
+                family = Some("inet");
                 continue;
             }
             b"ipv6" => {
-                family = Family::Inet6;
+                family = Some("inet6");
                 continue;
             }
             b"link" => {
-                family = Family::Link;
+                family = Some("link");
                 continue;
             }
             b"all" => {
-                family = Family::All;
+                family = None;
                 continue;
             }
             other => other,
@@ -196,15 +112,10 @@ fn show(words: &[OsString], system: &dyn System, out: &mut dyn Write) -> Result<
         device = Some(name.to_vec());
     }
     let mut groups = Groups::new();
-    let tables: [(Family, &str, Parser); 3] = [
-        (Family::Link, "/proc/net/dev_mcast", link_groups),
-        (Family::Inet, "/proc/net/igmp", inet_groups),
-        (Family::Inet6, "/proc/net/igmp6", inet6_groups),
-    ];
     let mut known = false;
-    for (kind, path, parse) in tables {
-        if family == Family::All || family == kind {
-            if let Ok(text) = system.read(Path::new(path)) {
+    for (kind, file, parse) in TABLES {
+        if family.is_none_or(|f| f == kind) {
+            if let Ok(text) = system.read(&Path::new("/proc/net").join(file)) {
                 known = true;
                 parse(&text, &mut groups);
             }
@@ -221,8 +132,12 @@ fn show(words: &[OsString], system: &dyn System, out: &mut dyn Write) -> Result<
         let _ = write!(out, "{index}:\t");
         let _ = out.write_all(&name);
         let _ = out.write_all(b"\n");
-        for entry in entries {
-            let _ = writeln!(out, "{entry}");
+        for g in entries {
+            let _ = write!(out, "\t{:<6}{}", g.family, g.address);
+            if g.users > 1 {
+                let _ = write!(out, " users {}", g.users);
+            }
+            let _ = writeln!(out, "{}", if g.fixed { " static" } else { "" });
         }
     }
     Ok(true)

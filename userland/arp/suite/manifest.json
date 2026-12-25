@@ -66,6 +66,389 @@
       "env": {
         "BU_NETCFG_ROOT": "."
       }
+    },
+    {
+      "id": "set",
+      "argv": [
+        "-s",
+        "127.5.0.9",
+        "02:00:00:00:00:09"
+      ],
+      "source": "gnu",
+      "fixture": "set",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "set-long",
+      "argv": [
+        "--set",
+        "six",
+        "2:0:0:0:0:6",
+        "--device",
+        "test0"
+      ],
+      "source": "gnu",
+      "fixture": "set-long",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "set-temp",
+      "argv": [
+        "-v",
+        "-s",
+        "127.5.0.9",
+        "02:00:00:00:00:09",
+        "temp",
+        "dev",
+        "test0",
+        "netmask",
+        "255.255.255.255"
+      ],
+      "source": "gnu",
+      "fixture": "set-temp",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "set-pub",
+      "argv": [
+        "-i",
+        "test0",
+        "-s",
+        "127.5.0.9",
+        "02:00:00:00:00:09",
+        "pub"
+      ],
+      "source": "gnu",
+      "fixture": "set-pub",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "set-from-device",
+      "argv": [
+        "-vDs",
+        "127.5.0.9",
+        "test0",
+        "pub"
+      ],
+      "source": "gnu",
+      "fixture": "set-from-device",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "set-no-device",
+      "argv": [
+        "-Ds",
+        "127.5.0.9",
+        "nosuch"
+      ],
+      "source": "gnu",
+      "fixture": "set-no-device",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "set-unreachable",
+      "argv": [
+        "-s",
+        "128.1.0.9",
+        "02:00:00:00:00:09"
+      ],
+      "source": "gnu",
+      "fixture": "set-unreachable",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "set-netmask",
+      "argv": [
+        "-s",
+        "127.5.0.0",
+        "02:00:00:00:00:09",
+        "netmask",
+        "255.255.255.0"
+      ],
+      "source": "gnu",
+      "fixture": "set-netmask",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "set-bad-address",
+      "argv": [
+        "-s",
+        "127.5.0.9",
+        "zz"
+      ],
+      "source": "gnu",
+      "fixture": "set-bad-address",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "set-no-address",
+      "argv": [
+        "-s",
+        "127.5.0.9"
+      ],
+      "source": "gnu",
+      "fixture": "set-no-address",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "file",
+      "argv": [
+        "-v",
+        "-f",
+        "ethers"
+      ],
+      "source": "gnu",
+      "fixture": "file",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "file-missing",
+      "argv": [
+        "-f",
+        "nosuch"
+      ],
+      "source": "gnu",
+      "fixture": "file-missing",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "delete-name",
+      "argv": [
+        "-v",
+        "-d",
+        "five.test"
+      ],
+      "source": "gnu",
+      "fixture": "delete-name",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "delete-pub",
+      "argv": [
+        "-v",
+        "-i",
+        "test0",
+        "-d",
+        "127.5.0.9"
+      ],
+      "source": "gnu",
+      "fixture": "delete-pub",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "delete-nothing",
+      "argv": [
+        "-d",
+        "127.5.0.77"
+      ],
+      "source": "gnu",
+      "fixture": "delete-nothing",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "delete-nosuch-device",
+      "argv": [
+        "-d",
+        "five",
+        "dev",
+        "nosuch"
+      ],
+      "source": "gnu",
+      "fixture": "delete-nosuch-device",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "names",
+      "argv": [],
+      "source": "gnu",
+      "fixture": "table",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "verbose",
+      "argv": [
+        "-v"
+      ],
+      "source": "gnu",
+      "fixture": "table",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "sentences",
+      "argv": [
+        "-av"
+      ],
+      "source": "gnu",
+      "fixture": "table",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "one-host",
+      "argv": [
+        "five"
+      ],
+      "source": "gnu",
+      "fixture": "table",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "one-number",
+      "argv": [
+        "-n",
+        "127.5.0.8"
+      ],
+      "source": "gnu",
+      "fixture": "table",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "no-entry",
+      "argv": [
+        "six"
+      ],
+      "source": "gnu",
+      "fixture": "table",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "no-entry-sentence",
+      "argv": [
+        "-a",
+        "127.5.0.77"
+      ],
+      "source": "gnu",
+      "fixture": "table",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "other-device",
+      "argv": [
+        "-i",
+        "nosuch",
+        "-v"
+      ],
+      "source": "gnu",
+      "fixture": "table",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "other-type",
+      "argv": [
+        "-H",
+        "ax25"
+      ],
+      "source": "gnu",
+      "fixture": "table",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "no-arp-type",
+      "argv": [
+        "-H",
+        "loop"
+      ],
+      "source": "gnu",
+      "fixture": "table",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "family",
+      "argv": [
+        "-A",
+        "inet6"
+      ],
+      "source": "gnu",
+      "fixture": "table",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "unknown-family",
+      "argv": [
+        "-p",
+        "bogus"
+      ],
+      "source": "gnu",
+      "fixture": "table",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "symbolic",
+      "argv": [
+        "-N",
+        "five"
+      ],
+      "source": "gnu",
+      "fixture": "table",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "unknown-host",
+      "argv": [
+        "nosuch.test"
+      ],
+      "source": "gnu",
+      "fixture": "table",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
     }
   ]
 }

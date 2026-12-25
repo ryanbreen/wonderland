@@ -1,0 +1,31 @@
+main: line 1: compgen: warning: -F option may not work as you expect
+f: 3 [compgen][][] u -1  0 0 0
+main: line 1: compgen: warning: -F option may not work as you expect
+f: 3 [compgen][t][] u -1  0 0 0
+main: line 1: compgen: warning: -F option may not work as you expect
+f: 3 [compgen][t][] u -1  0 0 0
+main: line 1: compgen: warning: -F option may not work as you expect
+f: 3 [compgen][][] u -1  0 0 0
+main: line 1: compgen: warning: -F option may not work as you expect
+main: line 1: completion: function `nofunc' not found
+main: line 1: compgen: warning: -F option may not work as you expect
+main: line 1: compgen: warning: -F option may not work as you expect
+main: line 1: compgen: warning: -F option may not work as you expect
+main: line 1: compgen: warning: -F option may not work as you expect
+main: line 1: compgen: warning: -F option may not work as you expect
+main: line 1: compgen: warning: -F option may not work as you expect
+main: line 1: compgen: warning: -F option may not work as you expect
+main: line 14: compopt: not currently executing completion function
+main: line 14: compopt: not currently executing completion function
+main: line 1: compgen: warning: -C option may not work as you expect
+main: line 1: compgen: warning: -C option may not work as you expect
+main: line 1: compgen: warning: -C option may not work as you expect
+main: line 1: compgen: warning: -C option may not work as you expect
+main: line 1: nocommand: command not found
+main: line 1: compgen: warning: -F option may not work as you expect
+main: line 1: compgen: warning: -C option may not work as you expect
+main: line 14: compopt: not currently executing completion function
+main: line 14: compopt: not currently executing completion function
+main: line 1: compgen: warning: -F option may not work as you expect
+main: line 1: compgen: warning: -F option may not work as you expect
+main: line 1: compgen: warning: -F option may not work as you expect

@@ -1,0 +1,15 @@
+id 1 via 127.5.0.3 dev test0 scope link 
+id 2 via 127.5.0.5 dev test0 scope link 
+id 3 group 1/2,3 
+id 4 dev test0 scope host 
+id 5 group 1/2 type resilient buckets 8 idle_timer 90 unbalanced_timer 0 unbalanced_time 0 
+127.5.0.0/24 dev test0 proto kernel scope link src 127.5.0.1 
+127.9.0.0/16 nhid 3 
+	nexthop via 127.5.0.3 dev test0 weight 1 
+	nexthop via 127.5.0.5 dev test0 weight 3 
+id 2 via 127.5.0.5 dev test0 scope link 
+id 3 group 2,3 
+id 4 dev test0 scope host 
+id 5 group 2 type resilient buckets 8 idle_timer 90 unbalanced_timer 0 unbalanced_time 0 
+Flushed 2 nexthops
+127.5.0.0/24 dev test0 proto kernel scope link src 127.5.0.1 

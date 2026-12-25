@@ -1,0 +1,96 @@
++ compgen -F f
+one
+two
+three
+a b
+s 0
++ compgen -F f t
+one
+two
+three
+a b
+s 0
++ compgen -F f -X o* t
+two
+three
+a b
+s 0
++ compgen -F f -P x -S y
+xoney
+xtwoy
+xthreey
+xa by
+s 0
++ compgen -F nofunc a
+s 1
+unset
++ compgen -F f
+
+s 0
++ compgen -F f
+xx
+s 0
++ compgen -F f
+s 1
++ compgen -F f
+z
+y
+z
+s 0
++ compgen -o nosort -F f
+z
+y
+z
+s 0
++ compgen -F f
+left
+over
+s 0
+unset
++ compgen -F f
+c 1
+3
+4
+s 0
++ compgen -C prog
+p [compgen][][]  0 0 0
+two
+a\
+b
+last
+s 0
++ compgen -C prog x y w
+p [x][y][compgen]  0 0 0
+two
+a\
+b
+last
+s 0
++ compgen -C echo a; echo b #
+a
+b
+s 0
++ compgen -C nocommand
+s 1
++ compgen -F f -C echo c -W w1 w2
+c 1
+w1
+w2
+3
+4
+c compgen  
+s 0
++ compgen -W w1 w2 -A file -f -P 1
+1w1
+1w2
+s 0
++ compgen -F f2
+x 3
++ compgen -F f
+f g
+1
+s 0
++ compgen -F f
+a
+c
+s 0

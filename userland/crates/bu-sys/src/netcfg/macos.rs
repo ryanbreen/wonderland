@@ -16,3 +16,14 @@ type Take<'a> = &'a mut dyn FnMut(&[u8]) -> Result<bool>;
 pub fn netlink(_: i32, _: &[u8], _: Take) -> Result<()> {
     Err(ErrorKind::Unsupported.into())
 }
+
+/// This host has no netlink(7) to listen to.
+pub enum Listener {}
+impl Listener {
+    pub fn join(_: i32, _: &[u32]) -> Result<Self> {
+        Err(ErrorKind::Unsupported.into())
+    }
+    pub fn next(&mut self) -> Result<Vec<u8>> {
+        match *self {}
+    }
+}

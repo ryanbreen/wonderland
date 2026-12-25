@@ -1,0 +1,4 @@
+Netid State  Recv-Q Send-Q Local Address:Port Peer Address:Port
+v_str LISTEN 0      0                  *:7777            *:*   
+v_str ESTAB  0      0                  *:7778            1:7777
+v_str ESTAB  0      0                  1:7777            1:7778

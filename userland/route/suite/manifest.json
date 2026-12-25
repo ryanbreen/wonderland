@@ -596,6 +596,25 @@
       "env": {
         "BU_NETCFG_ROOT": "."
       }
+    },
+    {
+      "id": "add6-flags",
+      "argv": [
+        "-6",
+        "add",
+        "::7:0/112",
+        "metric",
+        "3",
+        "dev",
+        "test0",
+        "mod",
+        "dyn"
+      ],
+      "source": "gnu",
+      "fixture": "add6-flags",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
     }
   ]
 }
