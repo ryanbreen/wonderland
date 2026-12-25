@@ -866,6 +866,7 @@
     {"id": "warning-kinds", "argv": ["-man", "-ww", "-Wfont", "-wnone"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
     {"id": "tag-after-synopsis", "argv": ["-man"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
     {"id": "mdoc-name-before-a-macro", "argv": ["-mdoc"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
-    {"id": "page-made-shorter", "argv": [], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}}
+    {"id": "page-made-shorter", "argv": [], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
+    {"id": "past-the-page-end", "argv": [], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}}
   ]
 }

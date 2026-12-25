@@ -314,9 +314,9 @@ impl Troff<'_> {
         if top < 1 {
             self.say("error: output above first line discarded");
         }
-        // What is above or below the page does not print. A line is no longer than the text
-        // that a page can hold.
-        let last = (self.top.length / VERTICAL).min(top.max(1).saturating_add(super::tty::COLUMNS));
+        // What is above the page does not print. A line is no longer than the text that a
+        // page can hold.
+        let last = top.max(1).saturating_add(super::tty::COLUMNS);
         for row in top.max(1)..=bottom.min(last) {
             for column in left..=right.min(super::tty::COLUMNS - 1) {
                 let mut arms = 0;
@@ -380,9 +380,10 @@ impl Troff<'_> {
                 .any(|(from, to)| (*from..=*to).contains(&self.page_number));
         if wanted {
             cells.sort_by_key(|c| (c.row, c.column));
-            // A page that `.pl` made shorter keeps the lines it has.
-            let length = self.top.length.min(i64::from(i32::MAX));
-            let rows = length.max(self.top.high) / VERTICAL;
+            // A page keeps the text below its end, as when `.pl` made it shorter.
+            let last = cells.last().map_or(0, |c| c.row);
+            let rows = last.max(self.top.length / VERTICAL);
+            let rows = rows.min(i64::from(i32::MAX) / VERTICAL);
             super::tty::render(&cells, rows, self.settings, &mut self.out);
         }
     }

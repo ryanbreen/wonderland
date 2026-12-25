@@ -57,7 +57,7 @@ pub(super) fn show_offset(offset: i64) -> String {
 pub(super) fn show_weekday((day, nth): (i64, i64), this: bool) -> String {
     let name = &bu_nls::times::C.days[day as usize];
     let name = String::from_utf8_lossy(&name[..3]);
-    match ORDINALS.get((nth + 1) as usize) {
+    match ORDINALS.get(nth.wrapping_add(1) as usize) {
         Some(&"") if this => format!("this {name}"),
         Some(&"") => name.into_owned(),
         Some(word) => format!("{word} {name}"),

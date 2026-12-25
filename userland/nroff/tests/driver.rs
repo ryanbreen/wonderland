@@ -51,6 +51,21 @@ fn preprocessors_run_only_when_needed() {
     assert_eq!((status, err.as_str()), (1, message));
 }
 
+/// The lines of a macro are not those of the file that calls it, so the table has
+/// more of them than were read there. The reference's tbl makes a message of its own.
+#[test]
+fn a_table_in_a_macro_of_another_file() {
+    let host = Host::new("nroff-table-macro");
+    let table = ".de TT\n.TS\nl l.\na\tb\nT{\nc text\nT}\td\ne\tf\n.TE\n..\n";
+    host.file("macros", table).file("page", ".TT\n");
+    let (status, out, err) = host.run(BIN, &["-t", "macros", "page"]);
+    assert_eq!((status, err.as_str()), (0, ""));
+    assert!(
+        out.starts_with("a        b\nc text   d\ne        f\n"),
+        "{out}"
+    );
+}
+
 /// What the reference does otherwise, or its driver does not tell.
 #[test]
 fn refusals() {

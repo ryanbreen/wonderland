@@ -446,7 +446,9 @@ impl Troff<'_> {
         };
         let end = self.line;
         let mut formats_now = formats(lines)?;
-        let data = end - lines.len();
+        // The lines of a macro are not counted, and an included file can end within
+        // the table, so there can be more of them than this.
+        let data = end.saturating_sub(lines.len());
         let mut all_formats = formats_now.clone();
         let mut parts = vec![];
         let mut row = 0;
@@ -1383,7 +1385,7 @@ fn table_cells(
         if !opens {
             return cells;
         }
-        let first = end - lines.len();
+        let first = end.saturating_sub(lines.len());
         let mut block = String::new();
         let mut after = None;
         for text in lines.by_ref() {

@@ -128,3 +128,4 @@ warning-kinds	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339
 tag-after-synopsis	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 nroff	groff-base 1.23.0-9
 mdoc-name-before-a-macro	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 nroff	groff-base 1.23.0-9
 page-made-shorter	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 nroff	groff-base 1.23.0-9
+past-the-page-end	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 nroff	groff-base 1.23.0-9

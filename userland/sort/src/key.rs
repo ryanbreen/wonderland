@@ -239,6 +239,8 @@ pub struct Order {
     pub letters: Letters,
     /// How the marks of --debug count characters.
     pub charset: Charset,
+    /// Whether LC_COLLATE has a locale, other than that of C, that is there.
+    pub transformed: bool,
     /// The names of the months, unless they are the English ones.
     pub months: Option<Months>,
 }
@@ -380,7 +382,12 @@ impl Order {
         if self.debug || is_last || flags.any(|f| matches!(f.mode, None | Some('R'))) {
             self.collation = Collation::current();
         }
-        if self.debug || self.random() {
+        // The original asks strxfrm(3) for the keys of any locale but that of C.
+        let (order, _) = bu_nls::current("LC_COLLATE");
+        self.transformed = self.random()
+            && !matches!(order.as_encoded_bytes(), b"C" | b"POSIX")
+            && bu_nls::is_installed();
+        if self.debug {
             self.charset = match bu_nls::is_installed() {
                 true => Charset::of_locale(),
                 false => Charset::Bytes,
@@ -593,11 +600,11 @@ impl Order {
     }
     /// The start of the MD5 digest of the seed and the key, by which the
     /// original orders keys, so that a file of random bytes gives its order.
-    /// Outside the C locale it takes a key as strxfrm(3) leaves it, with a NUL.
+    /// It takes a key as strxfrm(3) leaves it, with a NUL.
     fn hash(&self, key: impl Iterator<Item = u8>) -> u64 {
         let mut hash = Seeded::new(&self.seed);
         key.for_each(|b| hash.push(b));
-        if self.charset == Charset::Utf8 {
+        if self.transformed {
             hash.push(0);
         }
         hash.finish()

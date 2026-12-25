@@ -95,3 +95,14 @@ fn a_cut_character_of_utf_7() {
         assert_eq!(cv.from.is_cut(), is_cut, "{parts:?}");
     }
 }
+
+#[test]
+fn a_result_that_does_not_fit_is_kept() {
+    let result = aside(|out| out.write_all(b"whole")).unwrap();
+    let path = result.path().to_owned();
+    // A file that is open for reading alone refuses it, as a full disk would.
+    let error = replace(File::open(&path).unwrap(), result).unwrap_err();
+    assert!(error.to_string().starts_with(WRITING));
+    assert_eq!(std::fs::read(&path).unwrap(), b"whole");
+    std::fs::remove_file(path).unwrap();
+}

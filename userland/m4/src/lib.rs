@@ -459,6 +459,15 @@ impl<W: Write> Processor<W> {
             self.emit(s)
         }
     }
+    /// Quote with these from now on. An empty end is the usual one.
+    fn quotes(&mut self, open: &[u8], close: &[u8]) {
+        self.left = open.to_vec();
+        self.right = if close.is_empty() { b"'" } else { close }.to_vec();
+    }
+    fn comments(&mut self, open: &[u8], close: &[u8]) {
+        self.comment = open.to_vec();
+        self.stop = if close.is_empty() { b"\n" } else { close }.to_vec();
+    }
     fn quoted(&self, s: &[u8]) -> Bytes {
         [self.left.as_slice(), s, &self.right].concat()
     }
@@ -1070,13 +1079,10 @@ impl<W: Write> Processor<W> {
                 }
             }
             "changequote" => {
-                self.left = args.first().cloned().unwrap_or_else(|| vec![96]);
-                self.right = if y.is_empty() { vec![39] } else { y.to_vec() };
+                let open = args.first().cloned().unwrap_or_else(|| vec![96]);
+                self.quotes(&open, y);
             }
-            "changecom" => {
-                self.comment = x.to_vec();
-                self.stop = if y.is_empty() { vec![10] } else { y.to_vec() };
-            }
+            "changecom" => self.comments(x, y),
             "dnl" => {
                 while self.peek(0)?.is_some() {
                     if self.pop()? == 10 {

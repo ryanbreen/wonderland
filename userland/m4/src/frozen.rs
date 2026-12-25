@@ -103,8 +103,8 @@ impl<W: Write> Processor<W> {
                         known.map_or_else(|| Definition::Missing(y.to_vec()), Definition::Builtin);
                     self.define(x, def, true)
                 }
-                b'Q' => (self.left, self.right) = (x.to_vec(), y.to_vec()),
-                b'C' => (self.comment, self.stop) = (x.to_vec(), y.to_vec()),
+                b'Q' => self.quotes(x, y),
+                b'C' => self.comments(x, y),
                 _ => {
                     let number = i32::try_from(first).unwrap_or(i32::MAX);
                     self.dest = if negative { -number } else { number };

@@ -414,10 +414,17 @@ impl<'a> Updater<'a> {
         }
         // Most aliases are links to a page that the index holds. When that
         // has not changed, neither has the alias, and it need not be read.
+        // Where the index holds no time for the directory, `mandb -f` updated
+        // a page of it without its aliases.
+        let complete: HashSet<String> = old
+            .directories
+            .iter()
+            .map(|d| section_of(d.name.as_ref()))
+            .collect();
         let pointed: HashMap<(&str, OsString), (i64, u32)> = old
             .entries
             .iter()
-            .filter(|e| e.kind == Kind::Page && !aliases.is_empty())
+            .filter(|e| e.kind == Kind::Page && complete.contains(&e.section))
             .map(|e| ((e.section.as_str(), file_name(e)), e.modified))
             .collect();
         let unchanged = |file: &File| {

@@ -131,6 +131,7 @@
     {"id": "debug-unknown-word", "argv": ["--debug", "-d", "2020-01-02 JUNK 5 days"], "source": "gnu", "env": {"LC_ALL": "C"}},
     {"id": "debug-named-zone", "argv": ["--debug", "-d", "TZ=\"JST-9\" 2020/1/31 3pm +1 month", "+%s"], "source": "gnu", "env": {"LC_ALL": "C"}},
     {"id": "debug-weekday", "argv": ["--debug", "-f", "-", "+%s"], "source": "gnu", "env": {"LC_ALL": "C"}},
-    {"id": "debug-refused", "argv": ["--debug", "-f", "-", "+%s"], "source": "gnu", "env": {"LC_ALL": "C"}}
+    {"id": "debug-refused", "argv": ["--debug", "-f", "-", "+%s"], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "debug-overflow", "argv": ["--debug", "-f", "-", "+%s"], "source": "gnu", "env": {"LC_ALL": "C"}}
   ]
 }

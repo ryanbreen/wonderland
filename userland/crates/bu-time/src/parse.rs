@@ -39,7 +39,7 @@ fn epoch(s: &str, trace: &mut Trace) -> Result<Timestamp> {
     let n = i128::from(number(whole)?) * BILLION + fraction(part, neg)?;
     let time = Timestamp::from_nanos(if neg { -n } else { n })?;
     trace.say(|| {
-        let seconds = n / BILLION * if neg { -1 } else { 1 };
+        let seconds = if neg { -n } else { n }.div_euclid(BILLION);
         format!("parsed number of seconds part: number of seconds: {seconds}")
     });
     trace.say(|| "input timezone: '@timespec' - always UTC".into());
@@ -694,6 +694,14 @@ impl Items {
             trace.say(|| format!("error: invalid hour {}{}", clock.hour, clock.half));
             return Err(Bad);
         };
+        let within = clock.minute <= 59 && clock.second <= 59;
+        // The original holds these in 32 bits and shows what is left of a longer number. It
+        // takes one that comes out below 60, which is refused here.
+        let clock = Clock {
+            minute: (clock.minute as i32).into(),
+            second: (clock.second as i32).into(),
+            ..clock
+        };
         let time = hour * 3600 + clock.minute * 60 + clock.second;
         trace.say(|| {
             let shown = format!("{hour:02}:{:02}:{:02}", clock.minute, clock.second);
@@ -703,10 +711,7 @@ impl Items {
                 None => format!("warning: using midnight as starting time: {shown}"),
             }
         });
-        let real = (1..=12).contains(&m)
-            && (1..=length(y, m)).contains(&d)
-            && clock.minute <= 59
-            && clock.second <= 59;
+        let real = (1..=12).contains(&m) && (1..=length(y, m)).contains(&d) && within;
         if !real {
             let year = y + (m - 1).div_euclid(12);
             let day = days(year, (m - 1).rem_euclid(12) + 1, 1) + d - 1;
