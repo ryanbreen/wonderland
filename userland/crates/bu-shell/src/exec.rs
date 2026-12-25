@@ -210,9 +210,10 @@ impl Shell {
     }
 
     /// Whether `set -n` is in effect, also for commands that were already read.
-    /// An interactive shell ignores it, and so do its subshells.
+    /// An interactive shell ignores it, and so do its subshells. A shell that
+    /// lists its strings runs nothing, whatever the option says.
     fn skips(&self) -> bool {
-        self.option(Opt::NoExec) && !self.session
+        self.strings.is_some() || self.option(Opt::NoExec) && !self.session
     }
 
     /// Run a list. With `tail`, the process ends after it.
@@ -1179,6 +1180,8 @@ impl Shell {
             }
             let mut value = word.clone();
             value.0[0] = Part::Lit(text[at + 1..].to_vec());
+            // The value of an assignment has no brace expansion.
+            value.0 = without_braces(value.0);
             own.assignments.push(Assignment {
                 name: name.to_vec(),
                 subscript: None,
@@ -1796,6 +1799,15 @@ impl Shell {
         }
         self.traps.enter_child(false, &[]);
         let mut shell = Shell::new(self.program, path.to_vec(), words[1..].to_vec());
+        if self.bash {
+            // A new shell does not keep a privilege that `-p` kept here.
+            shell.guarded_start = crate::edit::raised();
+            if let Err(error) = crate::drop_privilege() {
+                self.error_about(path, &file_error(&error));
+                self.status = CANNOT_EXECUTE.into();
+                return Err(Unwind::Exit);
+            }
+        }
         shell.set_option(Opt::Posix as usize, self.option(Opt::Posix));
         for (name, variable) in std::mem::take(&mut self.variables) {
             if variable.export {
@@ -1816,6 +1828,24 @@ impl Shell {
         // Like any command, the file took the place of the process.
         shell.finish_child(|shell| shell.run(&mut Input::script(), ""))
     }
+}
+
+/// The parts with the text of each brace expansion in its place. The other
+/// expansions inside it stay.
+fn without_braces(parts: Vec<Part>) -> Vec<Part> {
+    let mut plain = Vec::new();
+    for part in parts {
+        let Part::Brace(Brace::List(list)) = part else {
+            plain.push(part);
+            continue;
+        };
+        for (i, parts) in list.into_iter().enumerate() {
+            plain.push(Part::Lit(if i == 0 { b"{" } else { b"," }.to_vec()));
+            plain.extend(without_braces(parts));
+        }
+        plain.push(Part::Lit(b"}".to_vec()));
+    }
+    plain
 }
 
 /// Give a background command an empty standard input, because without job

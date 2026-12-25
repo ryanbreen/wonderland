@@ -43,6 +43,11 @@ impl Shell {
         login: bool,
         named_sh: bool,
     ) -> ControlFlow<()> {
+        // What these files do depends on variables that the caller chose, and
+        // with -p they would run with the privilege.
+        if self.bash && self.is_other_user() {
+            return ControlFlow::Continue(());
+        }
         // With --posix, bash reads no profile, but under the name sh it does.
         let reads = !self.bash || self.lenient() || named_sh;
         if login && reads && !startup.no_profile {
@@ -102,9 +107,9 @@ impl Shell {
         }
     }
 
-    /// Run a file in the home directory, unless the privilege was raised.
+    /// Run a file in the home directory.
     fn run_own(&mut self, name: &[u8]) -> ControlFlow<()> {
-        match self.home().filter(|_| !self.is_other_user()) {
+        match self.home() {
             Some(home) if !home.is_empty() => self.run_file(&[&home[..], name].concat(), true),
             _ => ControlFlow::Continue(()),
         }
@@ -220,11 +225,12 @@ impl Shell {
     }
 
     /// Run the files of a login shell that `exit` or the end of its input
-    /// leaves. They start with the status of the last command, and can use
-    /// `exit` to give another one than `status`. Without that, the status is
-    /// the one of their last command.
+    /// leaves. They do not run with a raised privilege. They start with the
+    /// status of the last command, and can use `exit` to give another one than
+    /// `status`. Without that, the status is the one of their last command.
     pub fn log_out(&mut self, status: Option<i32>) {
         let login = self.bash && self.toggles.is(Toggle::LoginShell) && self.subshells == 0;
+        let login = login && !edit::raised();
         let first = login && !std::mem::replace(&mut self.logged_out, true);
         let ended = first
             && (self.run_own(b"/.bash_logout").is_break()

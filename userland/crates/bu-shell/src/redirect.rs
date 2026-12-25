@@ -354,9 +354,13 @@ impl Shell {
         })?;
         let mut last = io::Error::from(io::ErrorKind::NotFound);
         for address in addresses {
-            let own = socket::create(address, kind)?;
-            match socket::set_remote(own.as_fd(), address, None) {
-                Ok(()) => return Ok(own),
+            // The system can lack a family that the host has an address of.
+            let connected = socket::create(address, kind).and_then(|own| {
+                socket::set_remote(own.as_fd(), address, None)?;
+                Ok(own)
+            });
+            match connected {
+                Ok(own) => return Ok(own),
                 // A signal stops the wait, and the caller looks at it.
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => return Err(error),
                 Err(error) => last = error,

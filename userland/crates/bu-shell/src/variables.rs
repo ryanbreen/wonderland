@@ -322,7 +322,11 @@ impl Shell {
             match split_reference(next) {
                 Some((next, subscript)) if next == now && self.is_outside(next) => {
                     self.warn_about(name, CIRCULAR);
-                    return (outside(next), subscript.map(<[u8]>::to_vec));
+                    if let Some(subscript) = subscript {
+                        return (outside(next), Some(subscript.to_vec()));
+                    }
+                    // The one outside can be a reference too.
+                    now = outside(next);
                 }
                 Some((name, Some(subscript))) => {
                     return (name.to_vec(), Some(subscript.to_vec()));
@@ -979,6 +983,7 @@ impl Shell {
             if let Value::List(list) = &mut variable.value {
                 list.extend((next..).zip(items.into_iter().map(|item| item.value)));
             }
+            self.notice(name);
             return Ok(());
         }
         for item in items {
@@ -1049,6 +1054,7 @@ impl Shell {
             (Value::Map(map), Some(Key::Name(key))) => drop(map.entries.remove(key)),
             _ => {}
         }
+        self.notice(&place.name);
     }
 
     /// The exported variables as environment entries.

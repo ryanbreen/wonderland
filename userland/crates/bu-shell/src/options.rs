@@ -104,7 +104,6 @@ pub fn list_strings(shell: &mut Shell, how: Strings) {
     if shell.strings != Some(Strings::Catalog) {
         shell.strings = Some(how);
     }
-    shell.set_option(Opt::NoExec as usize, true);
 }
 
 /// The names of the options that are on, for `SHELLOPTS`.

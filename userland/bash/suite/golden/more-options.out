@@ -39,6 +39,7 @@ declare -A m=(["x y"]="3" )
 = messages
 = strings
 a 1
+4
 a \"b 'c' \\ $(echo q) in $x
 v $x
 "a"
@@ -75,3 +76,21 @@ a=1 a=1 1a=1 1a=2
 hkBs
 a=1
 b braceexpand:hashall:interactive-comments:keyword
+= levels
+5
+5
+5
+= ignored
+.a c env lib2 s
+b.x c env lib2 s
+.a b.x c env lib2 s
+.a c env lib2 s
+= listed
+"m"
+"m"
+"m"
+"H"
+"v"
+"w"
+"k"
+{blue,x{1,blue}}

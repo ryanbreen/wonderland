@@ -604,11 +604,11 @@ pub fn unset(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         let mut subscript = subscript.map(<[u8]>::to_vec);
         let mut name = name.to_vec();
         if !wanted.has(b'n') {
-            let (target, own) = shell.follow(&name);
             // A reference to the same name goes, and not what it is to.
-            if target != outside(&name) {
+            if subscript.is_some() || !shell.refers_outside(&name) {
+                let (target, own) = shell.follow(&name);
                 name = target;
-                subscript = subscript.or(own);
+                subscript = own.or(subscript);
             }
         }
         let Some(variable) = shell.variables.get(&name) else {
@@ -799,6 +799,15 @@ impl Shell {
         names.any(|own| own == name)
     }
 
+    /// Whether a variable is a reference to the one of the same name that is
+    /// outside every function.
+    fn refers_outside(&self, name: &[u8]) -> bool {
+        let variable = self.variables.get(name).filter(|v| v.reference);
+        let target = variable.and_then(Variable::text);
+        let target = target.and_then(|text| split_reference(text));
+        target.is_some_and(|(target, _)| target == name) && self.is_outside(name)
+    }
+
     /// Put these variables back when the function ends.
     pub fn end_outside(&mut self) {
         let names = self
@@ -836,6 +845,9 @@ impl Shell {
         }
         if let Some(inner) = inner {
             self.variables.insert(name.to_vec(), inner);
+        }
+        if name == b"GLOBIGNORE" {
+            self.notice(name);
         }
         result
     }

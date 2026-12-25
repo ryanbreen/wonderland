@@ -54,10 +54,17 @@ cases leave out or avoid. bash(1) here lists the parts of the original that are 
   port.
 - `"${x:+$"text"}"` in a here-document has the text, which the reference drops.
 - A name reference to its own name, as after `local -n x=x`, gives one warning for each use.
+  What a command does to it, it does to the variable outside, also where that is a
+  reference itself. The reference then loses the value of `read`, `printf -v`, `((...))`,
+  and `${x:=word}`, and turns that reference into an array for `x[1]=word`.
+- A read-only variable with the name of a coprocess and `_PID` stays when the coprocess has
+  ended. The reference unsets it.
+- `bash -p -l` that runs as another user than the real one runs no logout files. The
+  reference runs them with the rights of that other user.
 - With `extdebug` on, `PIPESTATUS` has a 0 for each command that the trap for DEBUG kept
   from a pipeline. The reference has no entry.
 - `-D` also lists the strings inside `$( )` in a here-document, and keeps the `$` of a string
-  inside another one.
+  inside another one. It leaves out a string in an arithmetic expression.
 - `complete`, `compgen`, and `dirs` list in order, and in the reference the order of
   `complete -p` has no meaning. Commands that one `complete` names do not share what
   `compopt` changes later.

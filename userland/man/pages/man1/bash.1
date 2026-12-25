@@ -47,7 +47,8 @@ Read commands from standard input, and use the operands as $1, $2, and
 so on.
 .TP
 .BR \-D ", " \-\-dump\-strings
-List each string of the form $"..." in double quotes, and run nothing.
+List each string of the form $"..." in double quotes, except those in arithmetic, and run
+nothing.
 .B \-\-dump\-po\-strings
 writes them as a catalog for
 .BR gettext (1).
@@ -146,11 +147,13 @@ names, and does not use
 .B CDPATH
 or a new value of
 .BR GLOBIGNORE .
-A shell whose effective user is not its real one does the same, reads none of the user's
+A shell whose effective user is not its real one does the same, runs none of its startup
 files, and goes on as the real user. With
 .B \-p
 it stays the other user, until
-.BR "set +p" .
+.BR "set +p" ,
+and a login shell that is still the other user when it ends runs no logout files. The
+original runs those with the rights of the other user.
 .SH VARIABLES
 .TP
 .BR NAME=(...) ", " NAME[SUBSCRIPT]=VALUE
@@ -1128,6 +1131,11 @@ shows a command substitution as it was written.
 counts from the next line.
 .IP \(bu 2
 Several coprocesses can run at once without a warning.
+.IP \(bu 2
+What a function does to NAME after
+.B "local \-n NAME=NAME"
+reaches the variable outside, also where that is a reference to another one. The original
+can lose the value.
 .IP \(bu 2
 Text that names a subscript, as in
 .BR "read 'a[$(date)]'"

@@ -1876,15 +1876,23 @@ impl<'a> Parser<'a> {
                 let (start, line) = (self.input.pos, self.input.line);
                 let inner = self.word(Mode::Double)?;
                 let text = self.input.slice(start);
-                let text = &text[..text.len() - 1];
-                if self.dialect.lists {
-                    self.host.found_string(line, text);
+                let text = text[..text.len() - 1].to_vec();
+                // Text that was read twice has its strings only once.
+                let place = self.input.place();
+                if self.dialect.lists && place.is_none_or(|place| place > self.input.listed) {
+                    self.host.found_string(line, &text);
+                    self.input.listed = place.unwrap_or(self.input.listed);
                 }
                 if self.dialect.literal {
-                    Part::Quoted(text.to_vec())
+                    Part::Quoted(text)
                 } else {
                     Part::Double(inner)
                 }
+            }
+            // Such a string in an expression is one in quotes.
+            Some(b'"') if self.dialect.bash && mode.is_arithmetic() => {
+                self.skip(1);
+                return Ok(());
             }
             // An older form of `$((...))`.
             Some(b'[') if self.dialect.bash => {

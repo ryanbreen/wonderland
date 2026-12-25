@@ -36,3 +36,9 @@ hrBc
 hrBc
 restricted_shell	off
 /
+0
+kept
+0
+0
+declare -r R="1"
+2

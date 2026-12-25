@@ -36,3 +36,9 @@ rbash: line 1: cd: restricted
 {prog}: line 1: f: command not found
 {prog}: line 1: cd: restricted
 {prog}: line 1: cd: restricted
+c: line 1: PATH: readonly variable
+c: line 3: PATH: cannot unset: readonly variable
+c: line 4: PATH: readonly variable
+{prog}: line 19: R: readonly variable
+{prog}: line 19: R: cannot unset: readonly variable
+{prog}: line 19: Q: cannot unset: readonly variable

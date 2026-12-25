@@ -109,6 +109,8 @@ pub struct Input {
     /// Whether each `$((` of this command, by its place in the source, starts
     /// an arithmetic expansion.
     pub arithmetic: HashMap<usize, bool>,
+    /// Where the last string of this command ends that `bash -D` listed.
+    pub listed: usize,
 }
 
 impl Input {
@@ -135,6 +137,7 @@ impl Input {
             changes: 0,
             taken: 0,
             arithmetic: HashMap::new(),
+            listed: 0,
         }
     }
     pub fn text(data: Bytes, line: usize) -> Self {
@@ -183,6 +186,7 @@ impl Input {
         self.next_alias = None;
         self.taken = self.buf.len();
         self.arithmetic.clear();
+        self.listed = 0;
     }
 
     /// Remember this place. `keep` or `rewind` must follow.

@@ -967,7 +967,9 @@ impl Shell {
     }
 
     pub fn error_about(&self, subject: &[u8], reason: &str) {
-        self.error(&[subject, b": ", reason.as_bytes()].concat());
+        // The variable that `local -n x=x` refers to has a NUL in its name.
+        let subject: Bytes = subject.iter().copied().filter(|&b| b != 0).collect();
+        self.error(&[&subject[..], b": ", reason.as_bytes()].concat());
     }
 
     /// Show a command for `set -x`, after the expanded `PS4`.

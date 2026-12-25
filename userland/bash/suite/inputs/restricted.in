@@ -15,3 +15,5 @@ bash -r r; echo "= $?"
 for o in -r --restricted; do bash $o -c 'cd /; echo "$? $-"'; done; (exec -a rbash "$BASH" -c 'cd /; echo $-'); bash -O restricted_shell -c 'echo $-'
 f() { echo F; }; export -f f; echo 'cd /; echo "$- $PWD"' > env; BASH_ENV=./env bash -r -c 'f; cd /'; env SHELLOPTS=noglob bash -r -c 'echo $-'
 bash -c 'set -r; cd /; echo $-; shopt restricted_shell'; bash +r -c 'cd /; pwd'
+printf '%s\n' 'coproc PATH { :; }' 'echo $?' wait PATH=/x 'echo "${PATH:+kept}"' > c; bash -r c
+readonly R=1; coproc R { :; }; echo $?; wait; echo $?; declare -p R; coproc Q { :; }; readonly Q; wait; echo ${#Q[@]}
