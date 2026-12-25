@@ -7,6 +7,7 @@ use super::super::layout::{How, EXTENT_NODE, INODES_UNUSED};
 use super::*;
 use std::collections::BTreeSet;
 use std::ops::Range;
+use std::os::unix::fs::fchown;
 use std::time::Instant;
 mod qcow;
 
@@ -376,28 +377,94 @@ fn pack(d: &Disk, f: &mut File, path: &OsStr, dest: &OsStr) -> Result<()> {
         parts.push((blocks + g * bytes[0], group.block_map, bytes[0]));
         parts.push((inodes + g * bytes[1], group.inode_map, bytes[1]));
     }
-    // Read it all once, so that a disk that fails costs no older image.
-    for &(_, block, len) in &parts {
-        for first in (0..len).step_by(CHUNK) {
-            read(f, block * d.size + first, CHUNK.min(len - first))?;
+    let mut to = opened(f, dest)?;
+    let beside = Beside::over(dest, &to);
+    let mut chunks = parts.iter().flat_map(|&(at, block, len)| {
+        let from = block * d.size;
+        let firsts = (0..len).step_by(CHUNK);
+        firsts.map(move |first| (at + first, from + first, CHUNK.min(len - first)))
+    });
+    let (mut ready, mut older) = (Vec::new(), None);
+    match beside {
+        Ok(Some((beside, new))) => (to, older) = (new, Some(beside)),
+        Ok(None) => {}
+        // The older image has to be written over, and a disk that fails must not cost it.
+        Err(_) => {
+            for (at, from, len) in chunks.by_ref() {
+                ready.push((at, read(f, from, len)?));
+            }
         }
     }
-    let mut to = destination(&[f], dest, 0o600)?;
     to.set_len(0)?;
     to.set_len(end as u64)?;
     write(&mut to, d.size, &d.sb)?;
     write(&mut to, 2 * d.size, &table)?;
-    for (at, block, len) in parts {
-        for first in (0..len).step_by(CHUNK) {
-            let data = read(f, block * d.size + first, CHUNK.min(len - first))?;
-            if data.iter().any(|&b| b != 0) {
-                write(&mut to, at + first, &data)?;
-            }
-        }
+    let mut put = |at: usize, data: Vec<u8>| match data.iter().any(|&b| b != 0) {
+        true => write(&mut to, at, &data),
+        false => Ok(()),
+    };
+    for (at, data) in ready {
+        put(at, data)?;
+    }
+    for (at, from, len) in chunks {
+        put(at, read(f, from, len)?)?;
     }
     // Until it has its header, it is no image.
     write(&mut to, 0, &header)?;
-    to.sync_all()
+    to.sync_all()?;
+    older.map_or(Ok(()), |older| older.end(true))
+}
+
+/// A new image next to an older one, whose place it gets when it is whole. The older
+/// one can be all that is left of a volume whose disk fails.
+struct Beside {
+    guard: bu_sys::ScratchFile,
+    /// The older one, not a link to it. Other hard links keep it.
+    name: PathBuf,
+}
+impl Beside {
+    /// Nothing, if there is nothing to lose.
+    fn over(path: &OsStr, old: &File) -> Result<Option<(Self, File)>> {
+        let meta = old.metadata()?;
+        if !meta.is_file() || meta.len() == 0 {
+            return Ok(None);
+        }
+        let name = fs::canonicalize(path)?;
+        let mut names = (1..).map(|i| {
+            let mut new = name.clone().into_os_string();
+            new.push(format!(".new-{i}"));
+            bu_sys::ScratchFile::create(new.into())
+        });
+        let taken = |made: &Result<_>| {
+            let e = made.as_ref().err();
+            e.is_some_and(|e| e.kind() == io::ErrorKind::AlreadyExists)
+        };
+        let made = names.find(|made| !taken(made));
+        let (guard, to) = made.ok_or_else(bad)??;
+        let now = to.metadata()?;
+        if (meta.uid(), meta.gid()) != (now.uid(), now.gid()) {
+            fchown(&to, Some(meta.uid()), Some(meta.gid()))?;
+        }
+        to.set_permissions(meta.permissions())?;
+        Ok(Some((Self { guard, name }, to)))
+    }
+    /// All was written that could be. One that lacks blocks replaces nothing.
+    fn end(self, whole: bool) -> Result<()> {
+        let new = self.guard.path().as_os_str().as_bytes();
+        let why = if whole {
+            match fs::rename(self.guard.path(), &self.name) {
+                Ok(()) => return self.guard.keep(),
+                Err(e) => reason(&e),
+            }
+        } else {
+            "Blocks are missing".into()
+        };
+        let (new, old) = (spelled(new), spelled(self.name.as_os_str().as_bytes()));
+        self.guard.keep()?;
+        Err(refused(format!(
+            "e2image: {why}: {old} stays as it was, and the new image is {new}\n"
+        )))
+    }
 }
 
 /// Where an image goes.
@@ -472,7 +539,7 @@ fn fill(sent: &mut usize, to: usize) -> Result<()> {
 }
 
 /// The file or the device for the image, which is not the source.
-fn target(source: &File, path: &OsStr, size: usize, change: bool) -> Result<(File, bool)> {
+fn opened(source: &File, path: &OsStr) -> Result<File> {
     let new = OpenOptions::new()
         .read(true)
         .write(true)
@@ -488,6 +555,31 @@ fn target(source: &File, path: &OsStr, size: usize, change: bool) -> Result<(Fil
     if alias::is_shared(source, &to)? {
         return Err(Error::other("input and output are the same file"));
     }
+    Ok(to)
+}
+/// The same with the length of the volume, and empty if all of it changes.
+fn target(
+    source: &File,
+    path: &OsStr,
+    size: usize,
+    change: bool,
+) -> Result<(File, bool, Option<Beside>)> {
+    let mut to = opened(source, path)?;
+    let mut older = None;
+    if change {
+        match Beside::over(path, &to) {
+            Ok(None) => {}
+            Ok(Some((beside, new))) => (to, older) = (new, Some(beside)),
+            Err(e) => {
+                return Err(Error::other(format!(
+                    "no new file can be made beside {} ({}), which would be lost if the \
+                     source fails: empty it, or give another name",
+                    spelled(path.as_bytes()),
+                    reason(&e)
+                )))
+            }
+        }
+    }
     let meta = to.metadata()?;
     let device = !meta.is_file();
     if device {
@@ -500,7 +592,7 @@ fn target(source: &File, path: &OsStr, size: usize, change: bool) -> Result<(Fil
     } else if (meta.len() as usize) < size {
         to.set_len(size as u64)?;
     }
-    Ok((to, device))
+    Ok((to, device, older))
 }
 
 /// How far the copy is, once a second where that was asked for.
@@ -628,10 +720,10 @@ pub(super) fn run(args: &[OsString], out: &mut impl Write) -> Result<()> {
         }
         let image = qcow::read_map(&mut f)?;
         if used && !image.complete {
-            // What DEST has there would pass for the zeros of a file.
+            // What DEST has there would pass for what the image has.
             return Err(refused(
-                "e2image: this QCOW2 image can lack blocks of zeros: make a new raw image of \
-                 it, and copy that with -ra\n",
+                "e2image: this QCOW2 image can lack blocks, for which DEST would keep what it \
+                 has: see NOTES in e2image(8)\n",
             ));
         }
         (image.cluster, image.size, image.pieces, false)
@@ -648,16 +740,17 @@ pub(super) fn run(args: &[OsString], out: &mut impl Write) -> Result<()> {
         let (pieces, failed) = chosen(&disk, &mut f, copy, flag(&p, "a"))?;
         (disk.size, disk.blocks * disk.size, pieces, failed)
     };
-    let (to, device) = if streams {
-        (Target::Stream(0), false)
+    let (to, device, older) = if streams {
+        (Target::Stream(0), false, None)
     } else {
         let opened = target(&f, dest, if packed { 0 } else { len }, !dry && !compare);
-        let (to, device) =
+        let (to, device, older) =
             opened.map_err(|e| open_failure("e2image", (dest, None), e, &mut io::sink()))?;
         if packed {
-            (Target::Packed(qcow::Writer::new(to, size, len)?), false)
+            let to = qcow::Writer::new(to, size, len)?;
+            (Target::Packed(to), false, older)
         } else {
-            (Target::File(to), device)
+            (Target::File(to), device, older)
         }
     };
     let mut progress = shown.then(|| Progress {
@@ -705,13 +798,16 @@ pub(super) fn run(args: &[OsString], out: &mut impl Write) -> Result<()> {
         Target::Stream(_) if dry => {}
         Target::Stream(mut sent) => fill(&mut sent, len)?,
         Target::File(to) => to.sync_all()?,
-        Target::Packed(to) => to.finish()?,
+        Target::Packed(to) => to.finish(!failed)?,
     }
     if let Some(progress) = &progress {
         progress.end(size)?;
     }
     if compare {
         writeln!(out, "{same} blocks already contained the data to be copied")?;
+    }
+    if let Some(older) = older {
+        older.end(!failed)?;
     }
     if failed {
         // Each block that is missing was told.

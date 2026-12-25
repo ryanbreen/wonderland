@@ -234,6 +234,7 @@ pub(super) fn replay(p: &Parsed<'_>, out: &mut impl Write) -> Result<()> {
     let whole = long(&head, 44) == 1;
     let mut expected = read(&mut log, size, 1024)?;
     invert(&mut expected);
+    let known = crc(&expected) == long(&head, 40);
     let limit = (bu_probe::size(&image)? as usize)
         .checked_sub(offset)
         .ok_or_else(bad)?;
@@ -242,12 +243,13 @@ pub(super) fn replay(p: &Parsed<'_>, out: &mut impl Write) -> Result<()> {
     }
     // It can be damaged, as it was before a repair that is to come back.
     let now = read(&mut image, offset + 1024, 1024)?;
+    // A replay that was cut short left its mark, which goes when this one ends.
+    let half = known && now == marked(expected.clone());
     if !flag(p, "f") {
-        if crc(&expected) != long(&head, 40) {
+        if !known {
             return Err(bad());
         }
-        // One that was cut short left its mark.
-        if now != expected && now != marked(expected) {
+        if now != expected && !half {
             return Err(Error::other("filesystem does not match the undo log"));
         }
     }
@@ -315,7 +317,7 @@ pub(super) fn replay(p: &Parsed<'_>, out: &mut impl Write) -> Result<()> {
         records,
         whole,
     };
-    from.restore(&mut image, offset, now)?;
+    from.restore(&mut image, offset, if half { expected } else { now })?;
     again.map_or(Ok(()), |again| again.finish(&mut image))
 }
 
@@ -331,12 +333,13 @@ struct Kept {
 }
 impl Kept {
     /// Write it to a volume, whose superblock has a mark until all the rest is there, so
-    /// that a check looks at everything if this is cut short.
-    fn restore(mut self, image: &mut File, offset: usize, now: Vec<u8>) -> Result<()> {
-        write(image, offset + 1024, &marked(now.clone()))?;
+    /// that a check looks at everything if this is cut short. `last` is the superblock
+    /// for a log that has none.
+    fn restore(mut self, image: &mut File, offset: usize, mut last: Vec<u8>) -> Result<()> {
+        write(image, offset + 1024, &marked(last.clone()))?;
         image.sync_all()?;
         let unit = self.unit;
-        let (mut place, mut last) = (1024, now);
+        let mut place = 1024;
         for (block, (from, len)) in self.records {
             for at in (0..len).step_by(CHUNK) {
                 let data = read(&mut self.log, from * self.size + at, CHUNK.min(len - at))?;
@@ -483,6 +486,30 @@ fn a_volume_that_is_half_restored_is_checked() {
     kept(5).restore(&mut f, 0, half).unwrap();
     fs::remove_file(log).unwrap();
     assert!(read(&mut f, 0, 4 << 20).unwrap() == before);
+}
+#[test]
+fn a_second_replay_takes_the_mark_away() {
+    let (mut f, _, _) = super::check::tests::volume("again");
+    let before = read(&mut f, 0, 4 << 20).unwrap();
+    let log = env::temp_dir().join(format!("bu-ext2-again-{}", std::process::id()));
+    let disk = log.with_extension("disk");
+    // The tool came to its end, and did not write the superblock.
+    let mut undo = Undo::new(log.as_os_str()).unwrap();
+    undo.keep(&mut f, 1024, [3000..3002; 1]).unwrap();
+    write(&mut f, 3000 << 10, &[b'n'; 2048]).unwrap();
+    undo.finish(&mut f).unwrap();
+    // A first replay was cut short after its mark.
+    let now = read(&mut f, 1024, 1024).unwrap();
+    write(&mut f, 1024, &marked(now)).unwrap();
+    fs::write(&disk, read(&mut f, 0, 4 << 20).unwrap()).unwrap();
+    let args = [log.clone().into(), disk.clone().into()];
+    let done = repair::run("e2undo", "", &args, &mut io::sink());
+    let after = fs::read(&disk).unwrap();
+    for name in [log, disk] {
+        fs::remove_file(name).unwrap();
+    }
+    done.unwrap();
+    assert!(after == before);
 }
 #[test]
 fn a_damaged_superblock_comes_back() {

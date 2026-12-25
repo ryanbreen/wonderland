@@ -13,8 +13,8 @@ const COMPRESSED: u64 = 1 << 62;
 /// In version 3: the cluster is zeros, whatever it leads to.
 const ZEROS: u64 = 1;
 const PLACE: u64 = 0x00ff_ffff_ffff_fe00;
-/// The extension of the header that says, in our images, that a cluster without data
-/// was left out, and not one of zeros. Others pass over one that they do not know.
+/// The extension of the header that says, in our images, that all blocks could be read,
+/// and that those of zeros have clusters, too. Others pass over one that they do not know.
 const COMPLETE: u32 = 0x576f_6e64;
 const DAMAGED: Fault = Fault("The QCOW2 image is damaged", 1);
 
@@ -33,7 +33,7 @@ pub(super) struct Image {
     pub cluster: usize,
     pub size: usize,
     pub pieces: Vec<Piece>,
-    /// Clusters of zeros are among the pieces.
+    /// Nothing is missing among the pieces, also no zeros.
     pub complete: bool,
 }
 pub(super) fn is_one(f: &mut File) -> Result<bool> {
@@ -202,7 +202,8 @@ impl Writer {
         }
         Ok(())
     }
-    pub fn finish(mut self) -> Result<()> {
+    /// Write what leads to the data, and whether that is all there should be.
+    pub fn finish(mut self, whole: bool) -> Result<()> {
         self.close()?;
         let cluster = self.cluster;
         // The counts are 2 bytes each, and there is one for their own blocks, too.
@@ -237,7 +238,7 @@ impl Writer {
         header.extend((table as u64).to_be_bytes());
         header.extend((tables as u32).to_be_bytes());
         header.extend([0; 12]);
-        header.extend(COMPLETE.to_be_bytes());
+        header.extend(if whole { COMPLETE } else { 0 }.to_be_bytes());
         header.extend([0; 4]);
         write(&mut self.to, 0, &header)?;
         self.to.sync_all()
@@ -337,6 +338,30 @@ fn an_image_leads_back_to_the_volume() {
     let args = [&["-rc".into()], &args[1..]].concat();
     assert!(run(&args, &mut Vec::new()).is_err());
     assert!(std::fs::read(top.join("used")).unwrap() == used);
+    // One that lacks blocks replaces no older one, and neither a used file gets it.
+    let run_in = |args: [&str; 3]| {
+        let names = [args[1], args[2]].map(|name| top.join(name).into_os_string());
+        run(&[&[args[0].into()], &names[..]].concat(), &mut Vec::new())
+    };
+    let of = |name: &str| std::fs::read(top.join(name)).unwrap();
+    std::fs::write(top.join("part"), &whole[..3001 << 10]).unwrap();
+    let older = of("packed");
+    assert!(run_in(["-Qa", "part", "packed"]).is_err());
+    assert!(of("packed") == older && of("packed.new-1") != older);
+    assert!(run_in(["-rc", "packed.new-1", "used"]).is_err());
+    assert!(of("used") == used);
+    make("-r", "packed.new-1", "again");
+    // By a link, too, the file itself is replaced, and keeps its mode. Its other name
+    // keeps the older one.
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    let mode = std::fs::Permissions::from_mode(0o640);
+    std::fs::set_permissions(top.join("packed"), mode).unwrap();
+    std::fs::hard_link(top.join("packed"), top.join("kept")).unwrap();
+    symlink("packed", top.join("link")).unwrap();
+    make("-Qa", "disk", "link");
+    let meta = std::fs::symlink_metadata(top.join("packed")).unwrap();
+    assert_eq!(meta.permissions().mode() & 0o7777, 0o640);
+    assert!(top.join("link").is_symlink() && of("kept") == older && of("packed") != older);
     // The packed form has no gaps, and what reads it finds the volume in it.
     make("", "disk", "short");
     let mut short = File::open(top.join("short")).unwrap();
@@ -345,8 +370,14 @@ fn an_image_leads_back_to_the_volume() {
     let table = long(&whole, 2048 + 8) + long(&whole, 1024 + 40) * 128 / 1024;
     std::fs::write(top.join("disk"), &whole[..(table << 10) - 100]).unwrap();
     let args = ["disk", "short"].map(|name| top.join(name).into_os_string());
-    assert!(run(&args, &mut Vec::new()).is_err());
-    assert!(std::fs::read(top.join("short")).unwrap() == older);
+    // Where the folder takes no new file, it is written over, but not then either.
+    for mode in [0o700, 0o500] {
+        let mode = std::fs::Permissions::from_mode(mode);
+        std::fs::set_permissions(&top, mode).unwrap();
+        assert!(run(&args, &mut Vec::new()).is_err());
+        assert!(of("short") == older && !top.join("short.new-1").exists());
+    }
+    std::fs::set_permissions(&top, std::fs::Permissions::from_mode(0o700)).unwrap();
     std::fs::remove_dir_all(&top).unwrap();
     let packed = Disk::saved(&mut short, How::default()).unwrap();
     let disk = Disk::open(&mut f, How::default()).unwrap();

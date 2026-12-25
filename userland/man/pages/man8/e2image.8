@@ -9,8 +9,7 @@ e2image \- save the metadata of an ext2, ext3, or ext4 volume, or clone its bloc
 Without \-r or \-Q, write a packed image to the file DEST: the superblock, the
 group descriptors, the tables of inodes, and the bitmaps, one after the other.
 debugfs and dumpe2fs read it with their option \-i. Its header names SOURCE and
-the time, but not the host or the device, which the original adds. An older DEST
-stays as it is when the volume cannot be read.
+the time, but not the host or the device, which the original adds.
 .PP
 An image tells the names, the owners, and the extended attributes of files, and with
 \-a what is in them. Without \-a it can still have all that is in small files: on a
@@ -24,10 +23,7 @@ that e2fsck, debugfs, and the rest can work on it. It has the metadata,
 the directories, the targets of links, and the blocks that lead to others, but not
 the blocks with the data of files. DEST is a file with holes, a device, or a dash for standard output,
 where holes are zeros. SOURCE can also be an image in the QCOW2 format, which is
-made a raw one again. One that another program made can lack blocks of zeros, and is
-refused when DEST is a device, or is there already with \-c, because they would keep
-what is there. The original corrupts files so. Make a raw file of it first, and copy
-that with \-ra.
+made a raw one again. NOTES say when DEST cannot be a device then.
 .TP
 .B \-Q
 Write the same blocks to the file DEST in the QCOW2 format, which
@@ -62,10 +58,36 @@ Show on standard error how far the copy is.
 a block could not be read. Each of those is named, those past the end of SOURCE are
 counted, the rest is copied, and the original ends with 0 then.
 .SH NOTES
+A new image does not cost an older one in the file DEST. It is written to the file
+DEST.new\-1 (or another number), and gets the name, the owner, and the mode of the older one
+when it is whole. A symbolic link stays, and other hard links keep the older image. When
+blocks are missing, both files stay, and their names are shown. The disk
+needs room for both. Where no such file can be made, a packed image is read into memory
+before DEST is written over, and \-r and \-Q refuse, unless DEST is empty. With \-c, or on
+a device, DEST is changed in place. The original writes over DEST at once.
+.PP
+An image in the QCOW2 format that another program made can lack blocks of zeros, and one
+of this program lacks blocks that could not be read. Both are refused when
+DEST is a device, or is there already with \-c, because DEST would keep what it has in
+these places. The original corrupts files so. An image of another program can be
+restored by way of a new raw file:
+.PP
+.nf
+    e2image \-r QCOW2 RAW
+    e2image \-r RAW DEVICE     when the image was made without \-a
+    e2image \-ra RAW DEVICE    when it was made with \-a
+.fi
+.PP
+Without \-a the image has no data of files, and only restores the metadata of the
+volume that it was made of. Then \-ra would write zeros over all files. For an image that
+lacks blocks that could not be read, there is no such way, because the raw file has zeros for
+them.
+.PP
 DEST cannot be SOURCE, also under another name, a loop device over it, the file behind
 it, or a disk that has it as a partition. Neither can it be a device that is mounted or
 otherwise in use, or one that is smaller than the volume. The original writes over all of
-these.
+these. Without /sys, two partitions of one disk are refused as well, and without
+/proc/partitions, too, any two devices.
 .PP
 The list of damaged blocks is copied whole. The original leaves out what follows the
 first twelve.

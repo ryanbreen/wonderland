@@ -9,7 +9,8 @@ from the log that they made with \-z. Verify its checksums, record boundaries,
 and target superblock before writing. Then replay in ascending target order, but
 write the superblock last. Until then the volume has a mark that has the next e2fsck
 check everything, so that a replay that is cut short leaves nothing that passes for
-clean. Run it again to finish it.
+clean. Run it again to finish it, which also takes the mark away. With \-f, on a volume
+whose superblock does not match the log and is not in it, the mark stays for e2fsck.
 A log whose tool was cut short is told, and leaves a mark that has the next
 e2fsck check everything. It may need \-f, because the superblock can be from
 any point of that run.
