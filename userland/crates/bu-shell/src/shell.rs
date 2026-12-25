@@ -308,6 +308,10 @@ pub struct Shell {
     pub last_word: Bytes,
     /// `$0`.
     pub name: Bytes,
+    /// The name that the shell itself has while it runs a script.
+    pub invoked: Option<Bytes>,
+    /// The script, after BASH_ARGV0 changed the name.
+    pub script: Option<Bytes>,
     /// What a message names: the script, or the file that `.` reads.
     pub source: Bytes,
     pub line: usize,
@@ -490,6 +494,8 @@ impl Shell {
             ends: Vec::new(),
             coprocesses: Vec::new(),
             entries: 0,
+            invoked: None,
+            script: None,
             runs_typed: false,
             prompts: false,
             running: None,
@@ -650,7 +656,7 @@ impl Shell {
         self.calls_with(|call| call.name.clone(), b"main".to_vec())
     }
     pub fn call_sources(&self) -> Vec<Bytes> {
-        self.calls_with(|call| call.file.to_vec(), self.name.clone())
+        self.calls_with(|call| call.file.to_vec(), self.script().to_vec())
     }
     pub fn call_lines(&self) -> Vec<Bytes> {
         self.calls_with(|call| call.line.to_string().into(), b"0".to_vec())
@@ -683,13 +689,18 @@ impl Shell {
         counts
     }
 
+    /// The script, also after BASH_ARGV0 changed `$0`.
+    fn script(&self) -> &[u8] {
+        self.script.as_ref().unwrap_or(&self.name)
+    }
+
     /// The file that commands are from now.
     pub fn file(&self) -> Rc<[u8]> {
         match self.calls.last() {
             Some(call) => call.file.clone(),
             None if self.from_string => (*b"environment").into(),
             None if self.from_stdin => (*b"main").into(),
-            None => self.name[..].into(),
+            None => self.script().into(),
         }
     }
 
@@ -980,13 +991,24 @@ impl Shell {
         self.error_text(&self.located(message));
     }
 
+    /// What a message names. Commands that come from no file have the name
+    /// that BASH_ARGV0 gives.
+    pub fn shown_source(&self) -> &[u8] {
+        let named = self.calls.is_empty() && self.scripts.is_empty();
+        if named && (self.from_string || self.from_stdin) {
+            &self.name
+        } else {
+            &self.source
+        }
+    }
+
     /// A message with the name of the script and the line.
     pub fn located(&self, message: &[u8]) -> Bytes {
         let own = self.bash && self.session;
         let mut text = if own {
             self.short_name()
         } else {
-            &self.source[..]
+            self.shown_source()
         }
         .to_vec();
         // Before the first line, bash names none.

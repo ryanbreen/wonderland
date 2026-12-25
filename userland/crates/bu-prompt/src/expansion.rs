@@ -423,7 +423,9 @@ impl Reader<'_> {
         let mut places = (0..self.place).rev();
         let found = places.find_map(|place| self.history.text(place).filter(|text| has(text)));
         let found = found.ok_or_else(error)?.to_vec();
-        let word = words(&found).into_iter().find(|word| has(&&word[..]));
+        // The search went backward, so it is the last word that has it.
+        let mut list = words(&found).into_iter();
+        let word = list.rfind(|word| has(&&word[..]));
         self.memory.found = word;
         self.memory.searched = Some(wanted);
         Ok(found)

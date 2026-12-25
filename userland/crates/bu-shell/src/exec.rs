@@ -164,7 +164,10 @@ impl Shell {
                         continue;
                     }
                     input.ran = true;
-                    self.entries += usize::from(typed);
+                    // The commands of a script count too, but not those of
+                    // a file that it runs.
+                    let own = self.bash && !self.session && self.levels == 0 && label.is_empty();
+                    self.entries += usize::from(typed || own);
                     if typed && self.bash {
                         self.runs_typed = true;
                         self.line = input.line.saturating_sub(1);
@@ -221,7 +224,7 @@ impl Shell {
     }
 
     fn syntax_error(&mut self, error: SyntaxError, label: &str) {
-        let mut prefix = self.source.clone();
+        let mut prefix = self.shown_source().to_vec();
         let own = self.bash && self.session;
         // At a prompt a message names the file that has the error, and the
         // shell without its folder.

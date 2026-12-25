@@ -3,7 +3,9 @@ echo one two three four
 echo one two three four
 echo one two three four
 one
-one one one
+f1.txt f2.txt x
+f2.txt
+f2.txt f2.txt f2.txt
 echo
 one two three four
 one two echo one two
@@ -30,34 +32,36 @@ x
     3  echo echo one two three four
     4  echo echo one two three four
     5  echo one
-    6  echo one one one
-    7  echo echo 
-    8  echo one two three four
-    9  echo one two echo one two
+    6  echo f1.txt f2.txt x
+    7  echo f2.txt
+    8  echo f2.txt f2.txt f2.txt
+    9  echo echo 
    10  echo one two three four
-   11  echo two three four
+   11  echo one two echo one two
    12  echo one two three four
-   13  echo two three
-   14  echa two three
-   15  echo one two three four
-   16  echo one 2 three four
-   17  echo /tmp/dir/file.tar.gz
-   18  echo /tmp/dir file.tar.gz /tmp/dir/file.tar .gz
-   19  echo a b a b
-   20  echo c b c b
-   21  eccho cc b cc b
-   22  ecccho cc b cc b
-   23  echo 'one  two'
-   24  echo 'echo '\''one  two'\'''
-   25  echo 'echo' ''\''one' '' 'two'\'''
-   26  echo "in echo 'echo' ''\''one' '' 'two'\''' quotes" 'and !! not' \!!
-   27  echo after
-   28  histchars='@^'
-   29  echo first
-   30  echo first
-   31  histchars='@^#'
-   32  echo x # @@
-   33  histchars=
-   34  echo !!
-   35  history
+   13  echo two three four
+   14  echo one two three four
+   15  echo two three
+   16  echa two three
+   17  echo one two three four
+   18  echo one 2 three four
+   19  echo /tmp/dir/file.tar.gz
+   20  echo /tmp/dir file.tar.gz /tmp/dir/file.tar .gz
+   21  echo a b a b
+   22  echo c b c b
+   23  eccho cc b cc b
+   24  ecccho cc b cc b
+   25  echo 'one  two'
+   26  echo 'echo '\''one  two'\'''
+   27  echo 'echo' ''\''one' '' 'two'\'''
+   28  echo "in echo 'echo' ''\''one' '' 'two'\''' quotes" 'and !! not' \!!
+   29  echo after
+   30  histchars='@^'
+   31  echo first
+   32  echo first
+   33  histchars='@^#'
+   34  echo x # @@
+   35  histchars=
+   36  echo !!
+   37  history
 !!

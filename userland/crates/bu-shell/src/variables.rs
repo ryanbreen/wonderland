@@ -623,7 +623,11 @@ impl Shell {
                 self.random.set(seed.rem_euclid(0x7fff_fffe) as u64 + 1);
             }
             Own::Seconds => self.start_seconds(number().unwrap_or(0)),
-            Own::Argument0 => self.name = value.to_vec(),
+            Own::Argument0 => {
+                let name = std::mem::replace(&mut self.name, value.to_vec());
+                self.script.get_or_insert(name);
+                self.invoked = None;
+            }
             _ => {}
         }
     }

@@ -4,6 +4,8 @@ echo !!
 !-1
 !e
 echo !?two?:2
+echo f1.txt f2.txt x
+echo !?txt?:%
 echo !$ !* !^
 echo !#
 echo !#:1

@@ -181,7 +181,7 @@ impl Shell {
                     let name = name.map(|name| base(OsStr::new(&name).as_bytes()).to_vec());
                     name.unwrap_or_else(|| b"tty".to_vec())
                 }
-                b's' => base(&self.name).to_vec(),
+                b's' => base(self.invoked.as_ref().unwrap_or(&self.name)).to_vec(),
                 b'u' => self.user_name(),
                 b'v' => b"5.2".to_vec(),
                 b'V' => b"5.2.37".to_vec(),
@@ -192,7 +192,7 @@ impl Shell {
                     shown_name(if name.is_empty() { &shown } else { name })
                 }
                 b'!' => self.history_number(!self.runs_typed).to_string().into(),
-                b'#' => (self.entries + usize::from(!self.runs_typed))
+                b'#' => (self.entries + usize::from(self.session && !self.runs_typed))
                     .to_string()
                     .into(),
                 b'$' if bu_sys::user_ids().1 == 0 => b"#".to_vec(),

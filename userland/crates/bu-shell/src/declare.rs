@@ -308,6 +308,15 @@ fn describe(shell: &mut Shell, wanted: &Wanted, names: &[Bytes]) -> Flow<i32> {
 
 /// `declare -f`, `declare -F`, `export -f`, and `readonly -f`.
 fn functions(shell: &mut Shell, wanted: &Wanted, names: &[Bytes]) -> Flow<i32> {
+    if let Some(&letter) = b"aAi".iter().find(|&&letter| wanted.has(letter)) {
+        let message = format!(
+            "{}: -{}: invalid option",
+            wanted.command,
+            char::from(letter)
+        );
+        shell.error(message.as_bytes());
+        return Ok(1);
+    }
     let attributes = |b: &u8| b"rtx".contains(b);
     let changes = wanted.on.iter().any(attributes) || wanted.off.iter().any(attributes);
     let only_names = wanted.has(b'F');
@@ -355,7 +364,7 @@ fn functions(shell: &mut Shell, wanted: &Wanted, names: &[Bytes]) -> Flow<i32> {
             return Ok(1);
         }
         let Some(function) = shell.functions.get_mut(name) else {
-            if changes {
+            if changes && !matches!(&wanted.command[..], "declare" | "typeset" | "local") {
                 wanted.says(shell, name, "not a function");
             }
             status = 1;
