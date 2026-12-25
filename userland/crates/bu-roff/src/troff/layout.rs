@@ -30,6 +30,8 @@ pub(crate) enum Node {
     Space {
         width: i64,
         breaks: bool,
+        /// How many spaces it is made of when a line is adjusted.
+        parts: i64,
         /// The width stays as it is in an adjusted line.
         fixed: bool,
         /// Set where `.cu` underlines spaces too.
@@ -302,6 +304,7 @@ impl Env {
         Node::Space {
             width,
             breaks,
+            parts: 1,
             fixed: false,
             style,
         }
@@ -343,8 +346,20 @@ impl Troff<'_> {
             }
             let mut node = self.env.space_node(width, true);
             self.hold_width(&mut node);
-            self.env.partial.width += width;
-            self.env.partial.nodes.push(node);
+            self.push_space(node);
+        }
+    }
+
+    /// Add a space to the line. After another one it only makes that wider, so
+    /// a line breaks where the first of them lets it.
+    fn push_space(&mut self, node: Node) {
+        self.env.partial.width += node.width();
+        match (self.env.partial.nodes.last_mut(), &node) {
+            (Some(Node::Space { width, parts, .. }), Node::Space { width: more, .. }) => {
+                *width += more;
+                *parts += 1;
+            }
+            _ => self.env.partial.nodes.push(node),
         }
     }
 
@@ -391,7 +406,9 @@ impl Troff<'_> {
             }
             Tok::Stretch => {
                 let node = self.env.space_node(self.env.space, false);
-                self.append(node);
+                self.flush_spaces();
+                self.env.partial.fresh = false;
+                self.push_space(node);
             }
             Tok::Tab => self.tab(false),
             Tok::Leader => self.tab(true),
@@ -545,19 +562,21 @@ impl Troff<'_> {
             } else if !self.env.partial.nodes.is_empty()
                 || (self.touched && !self.env.partial.fresh)
             {
+                // The line's end takes the place of an unbreakable space before it.
+                if let Some(Node::Space { width, .. }) = self.env.partial.nodes.last() {
+                    self.env.partial.width -= width;
+                    self.env.partial.nodes.pop();
+                }
                 self.fill();
                 let ended = self.ends_sentence();
-                let spaced = match self.env.partial.nodes.last() {
-                    Some(node) => matches!(node, Node::Space { .. }),
-                    None => self.env.partial.fresh,
-                };
-                if !spaced {
+                if !self.env.partial.nodes.is_empty() || !self.env.partial.fresh {
                     let extra = if ended { self.env.sentence } else { 0 };
                     let width = self.env.space + extra;
                     self.env.partial.width += width;
                     let mut node = Node::Space {
                         width,
                         breaks: true,
+                        parts: 1,
                         fixed: false,
                         style: None,
                     };
@@ -612,9 +631,9 @@ impl Troff<'_> {
         self.warn_line("cannot break line");
         let nodes = std::mem::take(&mut self.env.partial.nodes);
         self.env.partial.width = 0;
-        self.env.partial.start = 0;
         self.env.partial.fresh = true;
         self.finish(nodes, true, false);
+        self.env.partial.start = 0;
     }
 
     /// The last place where the line fits, or else the first one.
@@ -835,11 +854,9 @@ impl Troff<'_> {
             .iter()
             .take_while(|n| matches!(n, Node::Space { breaks: true, .. } | Node::Break))
             .count();
-        let before = self.env.partial.width;
         self.env.partial.nodes = rest[skipped..].to_vec();
         self.env.partial.fresh = self.env.partial.nodes.is_empty();
         self.env.partial.width = width(&self.env.partial.nodes);
-        self.env.partial.start -= before - self.env.partial.width;
         self.finish(line, true, point.hyphen);
     }
 
@@ -851,12 +868,13 @@ impl Troff<'_> {
         self.env.partial.fresh = false;
         let nodes = std::mem::take(&mut self.env.partial.nodes);
         self.env.partial.width = 0;
-        self.env.partial.start = 0;
         if nodes.is_empty() {
+            self.env.partial.start = 0;
             self.start_page();
             return;
         }
         self.finish(nodes, spread, false);
+        self.env.partial.start = 0;
         self.env.hyphen_run = 0;
     }
 
@@ -889,6 +907,9 @@ impl Troff<'_> {
             _ => (),
         }
         self.env.last_width = width(&nodes);
+        // Tabs in what is left of the input line count from as far back as the
+        // printed line is long, without the spaces that the break took.
+        self.env.partial.start -= self.env.last_width;
         let indent = self.env.temporary.take().unwrap_or(self.env.indent) + offset;
         let indent = quantum(indent, HORIZONTAL);
         if indent != 0 {
@@ -920,14 +941,15 @@ impl Troff<'_> {
     /// Widen the spaces of a line by `room` in all, from the left and from
     /// the right on alternate lines so that no side is looser.
     fn adjust(&mut self, nodes: &mut [Node], room: i64) {
-        let mut spaces: Vec<&mut i64> = nodes
+        let mut spaces: Vec<(&mut i64, i64)> = nodes
             .iter_mut()
             .filter_map(|n| match n {
                 Node::Space {
                     width,
+                    parts,
                     fixed: false,
                     ..
-                } => Some(width),
+                } => Some((width, *parts)),
                 _ => None,
             })
             .collect();
@@ -940,22 +962,31 @@ impl Troff<'_> {
         }
         self.env.from_left = !self.env.from_left;
         let mut left = room / HORIZONTAL;
-        let mut count = spaces.len() as i64;
-        for space in spaces {
-            let share = (left + count - 1) / count;
+        let mut count: i64 = spaces.iter().map(|(_, parts)| parts).sum();
+        for (space, parts) in spaces {
+            // The first places get what does not divide.
+            let share = left / count * parts + (left % count).min(parts);
             *space += share * HORIZONTAL;
             left -= share;
-            count -= 1;
+            count -= parts;
         }
     }
 
     pub(crate) fn warn_line(&mut self, what: &str) {
-        let tenths = (self.position_now() * 10 + INCH / 2) / INCH;
-        let page = self.page_number;
-        self.say(&format!(
-            "warning [p {page}, {}.{}i]: {what}",
-            tenths / 10,
-            tenths % 10
-        ));
+        let inches = |at: i64| {
+            let tenths = (at * 10 + INCH / 2) / INCH;
+            format!("{}.{}i", tenths / 10, tenths % 10)
+        };
+        let (mut page, mut at) = (self.page_number, self.top.position);
+        if self.man.as_ref().is_some_and(|man| man.continuous) {
+            // The one long page counts as pages of 68 lines here.
+            page += at / (68 * VERTICAL);
+            at %= 68 * VERTICAL;
+        }
+        let mut place = format!("p {page}, {}", inches(at));
+        if let Some(inner) = self.diversions.last() {
+            place += &format!(", div '{}', {}", inner.name, inches(inner.position));
+        }
+        self.say(&format!("warning [{place}]: {what}"));
     }
 }

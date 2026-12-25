@@ -1628,8 +1628,8 @@ impl Troff<'_> {
     fn item(&mut self, args: &[Text]) {
         // Nothing has followed the last tag of a -diag list.
         let bare = matches!(
-            self.env.partial.nodes[..],
-            [.., Node::Space { .. }, Node::Space { .. }]
+            self.env.partial.nodes.last(),
+            Some(Node::Space { parts: 2, .. })
         );
         self.break_line(false);
         let Some(list) = self.doc().lists.last_mut() else {

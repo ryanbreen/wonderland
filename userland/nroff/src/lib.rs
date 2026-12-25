@@ -212,10 +212,15 @@ fn filter(program: &str, text: Vec<u8>) -> io::Result<Vec<u8>> {
     }
 }
 
-/// A document's characters. Without -k or -K each byte is a Latin-1 one.
+/// A document's characters. Without -k or -K each byte is a Latin-1 one, and
+/// those that Latin-1 has no character for are left out, as the reference does.
 fn decode(text: &[u8], detect: bool, fallback: Option<&str>) -> String {
     if !detect {
-        return text.iter().map(|&b| char::from(b)).collect();
+        return text
+            .iter()
+            .filter(|b| !matches!(b, 0x80..=0x9f))
+            .map(|&b| char::from(b))
+            .collect();
     }
     bu_man::encoding::detect(text, fallback.unwrap_or("ISO-8859-1"))
 }

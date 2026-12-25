@@ -424,6 +424,10 @@ impl Troff<'_> {
                 '\n' => Tok::Newline,
                 '\t' => Tok::Tab,
                 '\u{1}' => Tok::Leader,
+                // An unbreakable space and a soft hyphen are other ways to write
+                // `\~` and `\%` (groff_char(7)).
+                '\u{a0}' => Tok::Stretch,
+                '\u{ad}' => Tok::Hyphen,
                 c => Tok::Char(c),
             };
         }

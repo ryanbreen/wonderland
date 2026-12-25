@@ -1,0 +1,16 @@
+.TH X 1
+.SH NAME
+.TS
+box;
+l lx.
+a	b
+_
+T{
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+T}	T{
+b
+bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+T}
+.sp
+c	d
+.TE

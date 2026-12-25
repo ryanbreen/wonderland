@@ -847,6 +847,11 @@
         "-man"
       ],
       "source": "gnu"
-    }
+    },
+    {"id": "spaces-that-hold", "argv": ["-K", "utf8"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
+    {"id": "tabs-after-a-break", "argv": ["-"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
+    {"id": "bytes-outside-latin1", "argv": ["-man"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
+    {"id": "narrow-titles", "argv": ["-man", "-rLL=36n", "-rLT=36n"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
+    {"id": "wide-table-warnings", "argv": ["-t", "-man", "-rLL=40n"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}}
   ]
 }

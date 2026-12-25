@@ -37,7 +37,7 @@ pub(crate) struct Man {
     /// The title of the page after this one, when pages are divided.
     next_title: Option<Title>,
     /// One long page, as opposed to pages with a header and a footer each.
-    continuous: bool,
+    pub(crate) continuous: bool,
     /// How far text stands from the headings, and subheadings from those.
     indent: i64,
     heading: i64,
@@ -803,23 +803,25 @@ impl Troff<'_> {
             name.extend(title.section);
             return name;
         }
-        if name.len() > 2 && 2 * (width(&name) + own) > room {
+        if name.len() > 1 && 2 * (width(&name) + own) > room {
             let dots = self.nodes_of(&text("\\f[I]..."));
             let room = room - 2 * (own + width(&dots));
-            // As many go from each side of the middle, and what has no width
-            // counts too.
-            let start = |half: usize| name.len() - half - name.len() % 2;
-            let kept = |half: usize| width(&name[..half]) + width(&name[start(half)..]);
-            let half = (1..name.len() / 2)
+            // As many go from each side of the middle, what has no width counts
+            // too, and the first two stay with the last one.
+            let odd = name.len() % 2;
+            let kept = |&(first, last): &(usize, usize)| {
+                2 * (width(&name[..first]) + width(&name[name.len() - last..])) <= room
+            };
+            let (first, last) = (2..name.len() / 2)
                 .rev()
-                .find(|&half| 2 * kept(half) <= room);
-            let half = half.unwrap_or(1);
-            if half < start(half) {
-                let end = name.split_off(start(half));
-                name.truncate(half);
-                name.extend(dots);
-                name.extend(end);
-            }
+                .map(|half| (half, half + odd))
+                .chain([(2, 2)])
+                .find(kept)
+                .unwrap_or((2, 1));
+            let end = name[name.len() - last..].to_vec();
+            name.truncate(first);
+            name.extend(dots);
+            name.extend(end);
         }
         name.extend(title.section);
         name
@@ -834,7 +836,8 @@ impl Troff<'_> {
     fn print_footer(&mut self, numbered: bool) {
         let label = self.label(false);
         let title = self.man_state().title.clone().unwrap_or_default();
-        let room = (self.man_state().title_length - width(&title.date)) / 2;
+        // A column stays free before the date.
+        let room = (self.man_state().title_length - width(&title.date) - HORIZONTAL) / 2;
         let room = room / HORIZONTAL * HORIZONTAL;
         let mut source = title.source;
         if width(&source) > room {
