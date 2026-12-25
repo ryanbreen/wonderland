@@ -67,6 +67,8 @@ pub(super) struct Options {
     pub no_times: usize,
     /// 1 escapes characters outside ASCII, 2 ignores the Unicode names.
     pub unicode: usize,
+    /// -M: wait after each screenful.
+    pub pages: bool,
     pub info: info::Info,
 }
 
@@ -92,6 +94,7 @@ ARCHIVE gets .zip added if there is no such file, and can be a pattern too.
   -D  no times for directories           -DD  nor for files
   -U  escape Unicode names               -UU  ignore them
   -V  keep version numbers such as ;1    -^  keep control characters in names
+  -M  show a screenful at a time
 
 A dash in front of a letter turns the option off, as in -q-q. The variable
 UNZIP, or else UNZIPOPT, can hold options that go first.";
@@ -233,6 +236,7 @@ impl Options {
                 b'X' => self.owner = on,
                 b'V' => self.versions = on,
                 b'W' => self.whole_paths = on,
+                b'M' => self.pages = on,
                 b'^' => self.controls = on,
                 b'D' => self.no_times = count(self.no_times),
                 b'U' => self.unicode = count(self.unicode),
@@ -252,7 +256,6 @@ impl Options {
                     return Ok(());
                 }
                 b'Z' => return Err(refuse("unzip", &[b"-Z has to be the first option"])),
-                b'M' => return Err(refuse("unzip", &[b"-M is not supported; use a pipe to more(1)"])),
                 b':' => {
                     return Err(refuse("unzip", &[
                         b"-: is not supported; no member leaves the directory it goes into",

@@ -36,6 +36,8 @@ most of what they test:
 | held | members for a directory where nothing can be made |
 | split, split-missing, split-last | an archive in three volumes of 400 bytes, whole, without the second one, and with the last one alone |
 | aes, aes-128, aes-changed | what 7z (AE-2, 256 bits) and bsdtar (AE-1, 128 bits) wrote, and the first with one bit changed in an authentication code |
+| shrunk, imploded | members packed as in PKZIP 1, by an encoder written from sections 5.1 and 5.3 of APPNOTE: codes of 9 to 13 bits with a partial clearing, and both windows with two and with three trees |
+| old-damaged | a tree and a code of such members, changed, and a good member |
 | damaged, unsupported, locked | bad data, checksums, methods, and passwords, each before a good member |
 | methods | every method number and its flags |
 | systems, cases, set-id | permissions, owners, and names as other systems write them |

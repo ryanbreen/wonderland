@@ -246,6 +246,7 @@ pub(super) fn damaged(
     }
     let verb = match e.packing() {
         0 => "extract",
+        6 => "explode",
         8 | 9 => "inflate",
         12 => "bunzip",
         _ => "unpack",

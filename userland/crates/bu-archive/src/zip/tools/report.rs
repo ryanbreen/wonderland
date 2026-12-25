@@ -107,6 +107,16 @@ impl Report {
     pub fn say(&mut self, parts: &[&[u8]]) -> Result<()> {
         self.write(&parts.concat(), !self.quiet, self.log_all)
     }
+    /// A name in a line of its own. One from an archive can have control
+    /// characters, and they would act on a terminal.
+    pub fn named(&self, name: &[u8]) -> Vec<u8> {
+        let terminal = if self.stderr {
+            io::stderr().is_terminal()
+        } else {
+            io::stdout().is_terminal()
+        };
+        shown(name, terminal)
+    }
     pub fn step(&mut self, parts: &[&[u8]]) -> Result<()> {
         if !self.steps {
             return Ok(());
@@ -346,7 +356,7 @@ impl Progress {
             Verb::Delete => b"deleting: ",
             Verb::Copy => b" copying: ",
         });
-        line.extend(&item.entry.name);
+        line.extend(self.report.named(&item.entry.name));
         if self.sizes {
             write!(line, " ({})", human(size))?;
         }

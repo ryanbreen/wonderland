@@ -679,6 +679,9 @@
     {"id": "damaged-extract", "argv": ["z.zip"], "source": "gnu", "fixture": "damaged"},
     {"id": "unsupported", "argv": ["-t", "z.zip"], "source": "gnu", "fixture": "unsupported"},
     {"id": "unsupported-extract", "argv": ["z.zip", "-d", "dest"], "source": "gnu", "fixture": "unsupported", "tree": ["dest"]},
+    {"id": "shrunk", "argv": ["-t", "z.zip"], "source": "gnu", "fixture": "shrunk"},
+    {"id": "imploded", "argv": ["-t", "z.zip"], "source": "gnu", "fixture": "imploded"},
+    {"id": "old-damaged", "argv": ["-t", "z.zip"], "source": "gnu", "fixture": "old-damaged"},
     {"id": "text", "argv": ["-a", "z.zip", "-d", "dest"], "source": "gnu", "fixture": "text-members", "tree": ["dest"]},
     {"id": "text-all", "argv": ["-aap", "z.zip"], "source": "gnu", "fixture": "text-members"},
     {"id": "text-none", "argv": ["-bp", "z.zip"], "source": "gnu", "fixture": "text-members"},
@@ -726,7 +729,8 @@
     {"id": "aes-changed", "argv": ["-P", "secret", "-o", "z.zip", "-d", "dest"], "source": "manual", "fixture": "aes-changed", "tree": ["dest"]},
     {"id": "option-unknown", "argv": ["-y", "z.zip"], "source": "manual", "fixture": "tree"},
     {"id": "option-together", "argv": ["-n", "-f", "z.zip"], "source": "manual", "fixture": "tree"},
-    {"id": "option-pager", "argv": ["-M", "z.zip"], "source": "manual", "fixture": "tree"},
+    {"id": "option-pager", "argv": ["-Mv", "z.zip"], "source": "gnu", "fixture": "methods"},
+    {"id": "pager-terminal", "argv": ["-Mv", "z.zip"], "source": "gnu", "fixture": "methods", "env": {"TERM": "xterm"}, "steps": [{"wait": "Def64S", "row": 22, "col": 11}, {"send": "\n"}, {"wait": " m1", "row": 23, "col": 58}, {"send": " "}, {"exit": true}]},
     {"id": "help", "argv": ["-h"], "source": "manual", "fixture": "tree"},
     {"id": "acorn", "argv": ["-Fl", "z.zip"], "source": "gnu", "fixture": "tree"}
   ]

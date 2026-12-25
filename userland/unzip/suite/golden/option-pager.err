@@ -1,2 +1,0 @@
-{prog}: -M is not supported; use a pipe to more(1)
-Try '{prog} --help' for more information.

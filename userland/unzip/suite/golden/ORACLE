@@ -69,6 +69,9 @@ damaged-pipe	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f
 damaged-extract	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 unzip	unzip 6.0-29+deb13u1
 unsupported	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 unzip	unzip 6.0-29+deb13u1
 unsupported-extract	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 unzip	unzip 6.0-29+deb13u1
+shrunk	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 unzip	unzip 6.0-29+deb13u1
+imploded	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 unzip	unzip 6.0-29+deb13u1
+old-damaged	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 unzip	unzip 6.0-29+deb13u1
 text	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 unzip	unzip 6.0-29+deb13u1
 text-all	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 unzip	unzip 6.0-29+deb13u1
 text-none	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 unzip	unzip 6.0-29+deb13u1
@@ -106,4 +109,6 @@ password-ask-none	none unzip manual: Breenix only; no reference golden: the pinn
 password-ask-empty	none unzip manual: Breenix only; no reference golden: the pinned unzip asks on stderr, which a scripted capture keeps apart from the screen; on a real terminal it shows these lines	none
 held	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 unzip	unzip 6.0-29+deb13u1
 split-last	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 unzip	unzip 6.0-29+deb13u1
+option-pager	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 unzip	unzip 6.0-29+deb13u1
+pager-terminal	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 unzip	unzip 6.0-29+deb13u1
 acorn	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 unzip	unzip 6.0-29+deb13u1

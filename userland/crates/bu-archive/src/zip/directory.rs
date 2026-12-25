@@ -210,19 +210,13 @@ impl<'a> Extra<'a> {
 
 // §§4.4.4–5 and 7. Bit 3 permits placeholder lengths in the local header.
 pub(super) const DESCRIPTOR: u16 = 1 << 3;
-fn supported(flags: u16, method: u16) -> Result<()> {
-    // Strong encryption, a masked directory, and AES.
-    if flags & (1 << 6 | 1 << 13) != 0 || method == 99 {
-        return Err(bad("strong ZIP encryption is not supported"));
+/// The data of a member move from one archive to another as they are, whatever
+/// their method. A masked directory lacks the names and the sizes, though.
+fn readable(flags: u16) -> Result<()> {
+    if flags & 1 << 13 != 0 {
+        return Err(bad("the directory of the ZIP archive is encrypted"));
     }
-    match method {
-        0 | 8 | 12 | 14 | 95 => Ok(()),
-        9 => Err(bad("Deflate64 is not supported")),
-        _ => Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            format!("unsupported ZIP method {method}"),
-        )),
-    }
+    Ok(())
 }
 
 fn central_entry(data: &mut &[u8], starts: &[u64]) -> Result<Member> {
@@ -232,7 +226,7 @@ fn central_entry(data: &mut &[u8], starts: &[u64]) -> Result<Member> {
     check(h.starts_with(b"PK\x01\x02"))?;
     let flags = short(h, 8);
     let method = short(h, 10);
-    supported(flags, method)?;
+    readable(flags)?;
     let name = take(data, short(h, 28) as usize)?;
     check(!name.is_empty() && name.len() <= PATH_LIMIT && !name.contains(&0))?;
     let fields = take(data, short(h, 30) as usize)?;
@@ -368,7 +362,7 @@ impl Member {
     pub(super) fn salvage(r: &mut (impl Read + Seek), at: u64, len: u64) -> Result<Self> {
         let h = self::at::<30>(r, at)?;
         let (flags, method) = (short(&h, 6), short(&h, 8));
-        supported(flags, method)?;
+        readable(flags)?;
         let name = bytes(r, short(&h, 26).into(), PATH_LIMIT)?;
         check(!name.is_empty() && !name.contains(&0))?;
         let fields = bytes(r, short(&h, 28).into(), u16::MAX as usize)?;
@@ -435,7 +429,6 @@ impl Member {
             .ok_or_else(overlap)?;
         let h = at::<30>(r, self.offset)?;
         check(h.starts_with(b"PK\x03\x04"))?;
-        supported(short(&h, 6), short(&h, 8))?;
         check(short(&h, 6) == self.flags && short(&h, 8) == self.method)?;
         let len = short(&h, 26) as usize;
         let extra_len = short(&h, 28) as usize;

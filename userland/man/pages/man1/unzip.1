@@ -4,7 +4,7 @@ unzip \- list, test, or extract the members of a ZIP archive
 .SH SYNOPSIS
 .B unzip
 .RB [ \-cflptuvzT ]
-.RB [ \-abBCDjKLnoqUVWX^ ]
+.RB [ \-abBCDjKLMnoqUVWX^ ]
 .RB [ \-P " password" ]
 .I archive
 .RI [ pattern ...]
@@ -138,6 +138,10 @@ Let * and ? in patterns match no slash. Two stars do.
 .BR \-L ", " \-LL
 Make names lowercase that come from systems without lowercase letters, or all names.
 .TP
+.B \-M
+Show a screenful at a time, if standard output is a terminal. At the prompt, Enter shows one more line, Space
+another screenful, and q ends unzip. If nobody can answer, the rest comes at once.
+.TP
 .B \-K
 Keep the set-user-ID, set-group-ID, and sticky bits.
 .TP
@@ -194,14 +198,13 @@ Some archives in parts do not open. If all disks of a set have a file of the sam
 above first. If a program just cut a whole archive in pieces, such as NAME.zip.001, join them with
 .BR cat (1).
 .SH LIMITS
-Members that are stored, or packed with deflate, Deflate64, bzip2, LZMA, or xz, are unpacked. Those packed with
-shrink, reduce, implode, PPMd, WavPack, or a method of PKWARE or IBM are left out, with exit status 81.
+Members that are stored, or packed with deflate, Deflate64, bzip2, LZMA, or xz, are unpacked, and so are those
+from old archives that are packed with shrink or implode. Those packed with
+reduce, PPMd, WavPack, or a method of PKWARE or IBM are left out, with exit status 81.
 .PP
-The options
-.BR \-M ,
-which shows a page at a time, and
+The option
 .B \-:
-are refused. So are
+is refused. So are
 .BR \-O ,
 .BR \-I ,
 and

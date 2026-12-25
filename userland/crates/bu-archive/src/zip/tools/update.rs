@@ -220,9 +220,9 @@ impl Zip {
             }
             o.paths.splice(1..1, names);
         }
-        // A repair works on the file as named, if there is one.
-        let repairs = ["A", "J", "F", "FF"].iter().any(|r| o.has(r));
-        let name = if repairs && path(&o.paths[0]).exists() {
+        // A repair works on the file as named, if there is one. -A has no other name.
+        let repairs = ["J", "F", "FF"].iter().any(|r| o.has(r));
+        let name = if o.has("A") || repairs && path(&o.paths[0]).exists() {
             o.paths[0].clone()
         } else {
             archive_name(o.paths[0].clone())
@@ -417,6 +417,12 @@ impl Zip {
         if (edits || self.o.has("g")) && self.archive.items.is_empty() {
             self.report.warn(&[&self.name, b" not found or empty"])?;
             if self.o.mode == Mode::Delete {
+                for name in self.o.paths[1..].to_vec() {
+                    if self.metadata(path(&name)).is_ok() {
+                        continue;
+                    }
+                    self.miss(b"name not matched: ", &name)?;
+                }
                 return Err(self.nothing());
             }
         }
@@ -796,9 +802,9 @@ impl Zip {
                 let item = &mut self.archive.items[i];
                 item.picked = true;
                 let e = &item.entry;
-                // A DOS time counts pairs of seconds.
+                // A DOS time counts pairs of seconds, and an odd one goes up.
                 let step = if e.modified.is_some() { 1 } else { 2 };
-                let age = |t: i64| t.div_euclid(step);
+                let age = |t: i64| t.saturating_add(step - 1).div_euclid(step);
                 let old = e.timestamp(zone()).map(Timestamp::seconds);
                 let newer = old.is_none_or(|t| age(time) > age(t));
                 let changed = old.is_none_or(|t| age(time) != age(t)) || length != e.size;
@@ -905,7 +911,8 @@ impl Zip {
                 Some(name) if e.flags & UTF8 != 0 || self.o.has("sU") => name,
                 _ => &e.name,
             };
-            self.report.show(&[b"  ", plain, b"\n"])?;
+            let plain = self.report.named(plain);
+            self.report.show(&[b"  ", &plain, b"\n"])?;
             if let Some(name) = unicode.filter(|_| self.o.has("su")) {
                 self.report
                     .show(&[b"     Escaped Unicode:  ", &name, b"\n"])?;
@@ -1086,17 +1093,18 @@ impl Zip {
                 steps: 0,
             };
             let result = e.decode(source, io::sink(), &mut work, self.o.password.as_deref());
-            let pad = vec![b' '; 22usize.saturating_sub(e.name.len())];
+            let name = self.report.named(&e.name);
+            let pad = vec![b' '; 22usize.saturating_sub(name.len())];
             match result {
                 Ok(()) if verbose => {
                     self.report
-                        .say(&[b"    testing: ", &e.name, &pad, b"   OK\n"])?;
+                        .say(&[b"    testing: ", &name, &pad, b"   OK\n"])?;
                 }
                 Ok(()) => {}
                 Err(cause) => {
                     good = false;
                     let cause = format!("  {}\n", bu_diag::file_error(&cause));
-                    self.report.show(&[&e.name, &pad, cause.as_bytes()])?;
+                    self.report.show(&[&name, &pad, cause.as_bytes()])?;
                 }
             }
         }

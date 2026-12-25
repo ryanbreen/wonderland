@@ -5,10 +5,12 @@ use super::*;
 use std::os::unix::fs::MetadataExt;
 
 mod extraction;
+mod fields;
 mod info;
 mod listing;
 mod members;
 mod options;
+mod pager;
 mod survey;
 
 use extraction::Extraction;
@@ -18,7 +20,7 @@ use tools::volumes::{volume, Source};
 
 /// Standard output, messages, and the status that they lead to.
 struct Talk {
-    out: io::BufWriter<io::StdoutLock<'static>>,
+    out: pager::Output,
     /// The messages go to standard output too.
     together: bool,
     status: u8,
@@ -111,7 +113,7 @@ fn same_file(a: &[u8], b: &[u8]) -> bool {
 
 fn run(o: &mut Options, work: &mut Work) -> Result<u8> {
     let mut talk = Talk {
-        out: io::BufWriter::new(io::stdout().lock()),
+        out: pager::Output::new(o.pages),
         together: o.mode == Mode::Test || o.info.totals,
         status: 0,
     };

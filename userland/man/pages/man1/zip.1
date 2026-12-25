@@ -243,6 +243,10 @@ Use another program for secrets. Names, sizes, and times are not encrypted.
 Entries that are in the archive already stay as they are.
 AES is not supported.
 .PP
+Entries whose method or encryption zip cannot make or read move from archive to archive as they are.
+.PP
+\-A also puts an archive right that has plain bytes in front of it, where the original finds no archive.
+.PP
 The original ends with status 0 when it cannot list a directory, and with \-FS it deletes the
 entries below it. This zip ends with status 18, and keeps them. It does the same for a name
 that matches an entry whose file cannot be reached.
