@@ -223,6 +223,20 @@ struct Logs {
     errors: Option<File>,
 }
 impl Logs {
+    /// Copy the streams if a supervisor says with BREENIX_SERVICE_LOG that they
+    /// are its log. A stream that cannot be copied is left out: the login matters
+    /// more. The copies close at an exec.
+    fn open() -> Self {
+        let supervised = std::env::var_os("BREENIX_SERVICE_LOG").is_some();
+        let copy = |stream: BorrowedFd<'_>| {
+            let copy = supervised.then(|| stream.try_clone_to_owned().ok());
+            copy.flatten().map(File::from)
+        };
+        Self {
+            output: copy(std::io::stdout().as_fd()),
+            errors: copy(std::io::stderr().as_fd()),
+        }
+    }
     fn output(&mut self, text: &[u8]) -> Result<(), String> {
         self.output
             .as_mut()
@@ -262,6 +276,11 @@ fn main(name: &str, version: &str, argv: impl Iterator<Item = OsString>) -> Exit
         return ExitCode::FAILURE;
     }
     ExitCode::SUCCESS
+}
+
+/// The text of an error.
+fn check<T, E: std::fmt::Display>(result: Result<T, E>) -> Result<T, String> {
+    result.map_err(|error| error.to_string())
 }
 
 /// The terminal and how to talk to it.
@@ -477,6 +496,8 @@ fn acquire(line: &[u8], logs: &mut Logs) -> Result<(), Vec<u8>> {
             .map_err(|e| format!("{path}: {}", bu_diag::file_error(&e)))
     };
     let sid = std::process::id() as i32;
+    // setsid(2) refuses the leader of a process group. A supervisor that started
+    // getty at the head of a session of its own has made it one already.
     if let Err(e) = bu_sys::process::setsid() {
         if !bu_sys::launch::group_leader().unwrap_or(false) {
             return Err(bu_diag::file_error(&e).into());
@@ -487,6 +508,8 @@ fn acquire(line: &[u8], logs: &mut Logs) -> Result<(), Vec<u8>> {
         return Err(format!("{path}: not a tty").into());
     }
     check(sys::set_controlling_terminal(line.as_fd()))?;
+    // This comes before the hangup. A process of the last account loses its open
+    // terminal in the hangup, and could open it again while the account owns it.
     return_terminal(line.as_fd(), logs)?;
     // The hangup also sends SIGHUP to this session.
     let ignored = check(Held::set(&[SIGHUP], Sigaction::ignore()))?;
@@ -518,11 +541,14 @@ fn install(line: File, targets: std::ops::RangeInclusive<u32>) -> std::io::Resul
     Ok(())
 }
 
+/// Give root the terminal back that the last session left to its account, and
+/// record that this account logged out. A terminal of root has no one to log out.
 fn return_terminal(fd: BorrowedFd<'_>, logs: &mut Logs) -> Result<(), String> {
     let Some(owner) = session::terminal_owner(fd).filter(|uid| *uid != 0) else {
         return Ok(());
     };
     session::return_terminal(fd)?;
+    let tty = session::terminal_name(fd).unwrap_or_else(|| "-".into());
     let name = session::account_by_uid(root(), owner).map(|a| a.name);
     let name = name.unwrap_or_else(|| owner.to_string());
     let record = bu_accounts::session::Record {
