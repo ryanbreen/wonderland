@@ -198,7 +198,9 @@ extended attributes of a file. On Breenix, this only says that it cannot.
 .TP
 .B \-\-content\-disposition
 Take the file name that the server gives in Content-Disposition, without any
-directory. A dot at its start becomes %2E, so that a server cannot leave a
+directory. One in an encoding that it names becomes UTF-8, where GNU wget keeps
+the bytes, and one in parts goes by their numbers, and not by the order that they
+come in. A dot at its start becomes %2E, so that a server cannot leave a
 hidden file such as .wgetrc. After a redirect, the file name comes from the last
 URL if no Content-Disposition gives one.
 .TP

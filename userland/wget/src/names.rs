@@ -201,28 +201,107 @@ impl Options {
     /// The name that a reply gives the file, for --content-disposition. It
     /// cannot be a hidden one.
     pub fn named(&self, reply: &bu_http::Response) -> Option<OsString> {
-        let name = extended(reply).or_else(|| reply.disposition())?;
+        let name = offered(reply.header(b"Content-Disposition")?)?;
         Some(tame(self.component(self.names.escape(&name)).as_bytes()))
     }
 }
-/// The `filename*` of a Content-Disposition field (RFC 6266 section 4.3), if
-/// it is one of RFC 8187 in UTF-8.
-fn extended(reply: &bu_http::Response) -> Option<Vec<u8>> {
-    let field = reply.header(b"Content-Disposition")?;
-    for part in field.split(|b| *b == b';') {
-        let (key, value) = split(part.trim_ascii(), b'=');
-        if !key.trim_ascii().eq_ignore_ascii_case(b"filename*") {
-            continue;
+/// The file name of a Content-Disposition field (RFC 6266), without any directory.
+/// It can come in an encoding that it names (RFC 8187), and in parts with numbers (RFC
+/// 2231 section 3). None stands for names that no file can have too.
+fn offered(field: &[u8]) -> Option<Vec<u8>> {
+    let (mut plain, mut coded, mut parts) = (None, None, Vec::new());
+    let mut rest = split(field, b';').1;
+    while !rest.is_empty() {
+        let (key, value);
+        (key, rest) = split(rest, b'=');
+        (value, rest) = parameter(rest)?;
+        // A word without a value can come before the name.
+        let key = key.rsplit(|b| *b == b';').next()?.trim_ascii();
+        match &key.to_ascii_lowercase()[..] {
+            b"filename" => plain = plain.or(Some(url::decode(&value))),
+            b"filename*" => coded = coded.or(Some(decoded(&[(0, true, value)]))),
+            key => {
+                let Some(number) = key.strip_prefix(b"filename*") else {
+                    continue;
+                };
+                let own = number.strip_suffix(b"*");
+                let number = std::str::from_utf8(own.unwrap_or(number)).ok();
+                if let Some(number) = number.and_then(|n| n.parse::<u16>().ok()) {
+                    parts.push((number, own.is_some(), value));
+                }
+            }
         }
-        let (charset, rest) = split(value.trim_ascii(), b'\'');
-        let name = url::decode(split(rest, b'\'').1);
-        let name = name.rsplit(|b| matches!(b, b'/' | b'\\')).next()?;
-        let usable = charset.eq_ignore_ascii_case(b"UTF-8")
-            && !matches!(name, b"" | b"." | b"..")
-            && !name.iter().any(u8::is_ascii_control);
-        return usable.then(|| name.to_vec());
     }
-    None
+    parts.sort_by_key(|(number, ..)| *number);
+    let parts = Some(parts).filter(|parts| !parts.is_empty());
+    let names = [coded, parts.map(|parts| decoded(&parts)), plain];
+    names.into_iter().flatten().find_map(|name| {
+        let name = name.rsplit(|b| matches!(b, b'/' | b'\\')).next()?;
+        let usable = !matches!(name, b"" | b"." | b"..") && !name.iter().any(u8::is_ascii_control);
+        usable.then(|| name.to_vec())
+    })
+}
+/// The value at the start of a text, and what comes after it.
+fn parameter(text: &[u8]) -> Option<(Vec<u8>, &[u8])> {
+    let Some(mut quoted) = text.trim_ascii_start().strip_prefix(b"\"") else {
+        let (word, rest) = split(text, b';');
+        return Some((word.trim_ascii().to_vec(), rest));
+    };
+    let mut value = Vec::new();
+    loop {
+        match quoted {
+            [] => return None,
+            [b'"', rest @ ..] => return Some((value, split(rest, b';').1)),
+            // Some servers send a path with plain backslashes.
+            [b'\\', byte @ (b'"' | b'\\'), rest @ ..] | [byte, rest @ ..] => {
+                value.push(*byte);
+                quoted = rest;
+            }
+        }
+    }
+}
+/// The parts of a name, each with a number and whether it has escapes, as one text.
+/// The first one can have the encoding and a language before it.
+fn decoded(parts: &[(u16, bool, Vec<u8>)]) -> Vec<u8> {
+    let mut charset: &[u8] = b"";
+    let mut name = Vec::new();
+    for (at, (_, coded, value)) in parts.iter().enumerate() {
+        let mut value = &value[..];
+        if at == 0 && *coded && value.iter().filter(|b| **b == b'\'').count() > 1 {
+            (charset, value) = split(value, b'\'');
+            value = split(value, b'\'').1;
+        }
+        match coded {
+            true => name.extend(url::decode(value)),
+            false => name.extend(value),
+        }
+    }
+    letters::Letters::named(charset).text(&name).into_owned()
+}
+#[test]
+fn names_that_servers_offer() {
+    for (field, name) in [
+        ("filename=\"a \\\"b\\\".txt\"; x=y", "a \"b\".txt"),
+        ("filename=\"C:\\d\\a;b.txt\"", "a;b.txt"),
+        ("x; FileName = a%20b.txt", "a b.txt"),
+        ("filename=x; filename*=utf-8'en'na%C3%AFve", "na\u{ef}ve"),
+        ("filename*=ISO-8859-1''na%EFve; filename=x", "na\u{ef}ve"),
+        ("filename*=GBK''%D6%D0", "\u{4e2d}"),
+        ("filename*=\"UTF-8''a%20b\"", "a b"),
+        ("filename*1=b.txt; filename*0=\"a \"", "a b.txt"),
+        (
+            "filename*0*=UTF-8''%E2%82; filename*1*=%AC; filename*2=%20",
+            "\u{20ac}%20",
+        ),
+        ("filename*=UTF-8''..%2F..; filename=../x", "x"),
+        ("filename*0=..; filename*1=/..; filename=..", ""),
+        ("filename=\"a", ""),
+        ("filename=%01", ""),
+        ("name=x", ""),
+    ] {
+        let found = offered(format!("attachment; {field}").as_bytes()).unwrap_or_default();
+        assert_eq!(String::from_utf8(found).unwrap(), name, "{field}");
+    }
 }
 
 #[test]

@@ -23,6 +23,12 @@ pub(super) struct Letters {
     settled: bool,
 }
 impl Letters {
+    pub fn named(charset: &[u8]) -> Self {
+        Self {
+            charset: named(charset),
+            settled: true,
+        }
+    }
     /// What --remote-encoding says, or else the Content-Type field of a reply.
     pub fn remote(opt: &Options, field: Option<&[u8]>) -> Self {
         let field = field.and_then(charset);
