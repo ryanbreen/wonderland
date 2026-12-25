@@ -13,7 +13,6 @@ use std::{
 };
 
 mod conf;
-mod contents;
 mod extended;
 mod settings;
 use conf::Conf;
@@ -286,7 +285,7 @@ fn run<'a>(
     }
     let known = !target.fresh
         && io::stdin().is_terminal()
-        && contents::describe(out, &mut file, target.path)?;
+        && bu_ext2::contents(out, &mut file, target.path)?;
     if known && !force {
         proceed(out, &conf)?;
     }

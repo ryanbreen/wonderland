@@ -17,6 +17,9 @@ fn extent_ranges(map: &[u8], count: usize) -> impl Iterator<Item = (usize, usize
         (i > start).then_some((start, i))
     })
 }
+type List = fn(&Disk, &mut File, usize, &Group) -> Result<Vec<(usize, usize)>>;
+const LISTS: [(&str, List); 2] = [("blocks", Disk::free), ("inodes", Disk::free_inodes)];
+
 impl Disk {
     /// The free blocks of a group, as the first of each run and the one after
     /// its last.
@@ -30,6 +33,14 @@ impl Disk {
             })
             .collect())
     }
+    /// The inodes of a group that are not in use, in the same way.
+    fn free_inodes(&self, f: &mut File, g: usize, group: &Group) -> Result<Vec<(usize, usize)>> {
+        let map = self.inode_map(f, g, group)?;
+        let first = g * self.ipg + 1;
+        Ok(extent_ranges(&map, self.ipg)
+            .map(|(a, b)| (first + a, first + b))
+            .collect())
+    }
     /// List the groups. A bitmap that cannot be used is left out, and what is
     /// wrong with the first one comes back.
     pub(super) fn groups(
@@ -40,6 +51,12 @@ impl Disk {
         hex: bool,
     ) -> Result<Option<Error>> {
         let mut wrong = None;
+        // The checksums in a copy of the descriptors are out of date once a bitmap
+        // changes. That is an error, and the bitmap is shown all the same.
+        let loose = self.given.is_some().then(|| Self {
+            unchecked: true,
+            ..self.clone()
+        });
         if compact {
             writeln!(out, "group:block:super:gdt:bbitmap:ibitmap:itable")?
         }
@@ -168,20 +185,17 @@ impl Disk {
                 write!(out, ", {} unused inodes", d.unused)?;
             }
             writeln!(out)?;
-            let first = g * self.ipg + 1;
-            let blocks = self.free(f, g, &d);
-            let inodes = self.inode_map(f, g, &d).map(|map| {
-                extent_ranges(&map, self.ipg)
-                    .map(|(a, b)| (first + a, first + b))
-                    .collect()
-            });
-            for (name, ranges) in [("blocks", blocks), ("inodes", inodes)] {
-                let ranges: Vec<_> = match ranges {
-                    Ok(ranges) => ranges,
-                    Err(e) => {
-                        wrong.get_or_insert(e);
+            for (name, list) in LISTS {
+                let mut ranges = list(self, f, g, &d);
+                if let Err(e) = ranges {
+                    wrong.get_or_insert(e);
+                    let Some(loose) = &loose else {
                         continue;
-                    }
+                    };
+                    ranges = list(loose, f, g, &d);
+                }
+                let Ok(ranges) = ranges else {
+                    continue;
                 };
                 let shown: Vec<_> = ranges
                     .into_iter()
