@@ -179,6 +179,7 @@ impl Colors {
             colors: self,
             enabled,
             started: false,
+            normal: false,
         }
     }
 }
@@ -186,8 +187,37 @@ pub struct Stream<'a> {
     colors: &'a Colors,
     enabled: bool,
     started: bool,
+    /// Whether the text around the names has a color of its own.
+    normal: bool,
 }
 impl Stream<'_> {
+    /// Write what gives the text around a name the color of `no`, if that has one. It
+    /// ends with the name.
+    pub fn normal(&mut self, out: &mut Vec<u8>) {
+        self.normal = self.enabled && self.colors.is_set("no");
+        if self.normal {
+            self.first(out);
+            self.code(out, &["lc", "no", "rc"]);
+        }
+    }
+    /// The first color has the code that ends one before it.
+    fn first(&mut self, out: &mut Vec<u8>) {
+        if !std::mem::replace(&mut self.started, true) {
+            self.end(out);
+        }
+    }
+    fn code(&self, out: &mut Vec<u8>, keys: &[&str]) {
+        for key in keys {
+            out.extend_from_slice(self.colors.get(key).unwrap_or_default());
+        }
+    }
+    /// Write the last code after all names, which a terminal of another kind needs.
+    pub fn finish(&self, out: &mut Vec<u8>) {
+        let ends = ["lc", "rc"].map(|key| self.colors.get(key));
+        if self.started && ends != [Some(&b"\x1b["[..]), Some(b"m")] {
+            self.code(out, &["lc", "rc"]);
+        }
+    }
     pub fn paint(&mut self, kind: &str, name: impl AsRef<[u8]>) -> Vec<u8> {
         let name = name.as_ref();
         let mut out = Vec::new();
@@ -198,23 +228,23 @@ impl Stream<'_> {
         }
         out
     }
-    /// Write what turns the color of a file on, if it has one. A program can
-    /// show the name in another form, which has no part in its color.
+    /// Write what turns the color of a file on, if it has one, or if the text around it
+    /// has. A program can show the name in another form, which has no part in its color.
     pub fn start(&mut self, out: &mut Vec<u8>, kind: &str, name: &[u8]) -> bool {
         let c = self.colors;
         if !self.enabled {
             return false;
         }
         let Some(code) = c.for_name(kind, name) else {
-            return false;
+            return self.normal;
         };
-        if !self.started {
-            self.end(out);
-            self.started = true;
+        if self.normal {
+            self.code(out, &["lc", "rc"]);
         }
-        out.extend_from_slice(c.get("lc").unwrap());
+        self.first(out);
+        self.code(out, &["lc"]);
         out.extend_from_slice(code);
-        out.extend_from_slice(c.get("rc").unwrap());
+        self.code(out, &["rc"]);
         true
     }
     /// Whether a name with a color was written. The first one has the code that
@@ -229,9 +259,7 @@ impl Stream<'_> {
         if let Some(ec) = c.get("ec") {
             out.extend_from_slice(ec)
         } else {
-            out.extend_from_slice(c.get("lc").unwrap());
-            out.extend_from_slice(c.get("rs").unwrap());
-            out.extend_from_slice(c.get("rc").unwrap())
+            self.code(out, &["lc", "rs", "rc"]);
         }
     }
 }

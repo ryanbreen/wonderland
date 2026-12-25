@@ -174,10 +174,12 @@ impl<T: Into<String>> From<T> for ParseError {
 impl Options {
     pub fn accepts(&self, path: &Path, dir: bool, operand: bool) -> bool {
         let matches = |glob: &OsStr| {
+            let (glob, places) = (glob.as_bytes(), bu_nls::own_places);
             if operand {
-                bu_walk::matches_path_suffix(glob, path)
+                bu_walk::matches_path_suffix(glob, path.as_os_str().as_bytes(), places)
             } else {
-                bu_walk::matches(glob, path.file_name().unwrap_or_default())
+                let name = path.file_name().unwrap_or_default().as_bytes();
+                bu_walk::matches_in_locale(glob, name, false, places)
             }
         };
         if dir {

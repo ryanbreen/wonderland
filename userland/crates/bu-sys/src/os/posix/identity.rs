@@ -188,13 +188,25 @@ pub fn owner_name(uid: u32) -> Option<OsString> {
 pub fn group_name(gid: u32) -> Option<OsString> {
     find_group(gid).ok().flatten()
 }
-/// The name of a user, or None if no account has the number.
-pub fn find_owner(uid: u32) -> io::Result<Option<OsString>> {
-    Ok(find_user(None, uid)?.map(|account| account.name))
+/// Nothing, if this file of accounts is there. The C libraries of Linux take a
+/// missing one for a file without any accounts.
+fn absent<T>(file: &str) -> io::Result<Option<T>> {
+    if cfg!(target_os = "linux") {
+        std::fs::metadata(file)?;
+    }
+    Ok(None)
 }
-/// The name of a group, or None if none has the number.
+/// The name of a user, or None if no account has the number. Accounts that cannot
+/// be read are an error.
+pub fn find_owner(uid: u32) -> io::Result<Option<OsString>> {
+    match find_user(None, uid)? {
+        Some(account) => Ok(Some(account.name)),
+        None => absent("/etc/passwd"),
+    }
+}
+/// `find_owner` for a group.
 pub fn find_group(gid: u32) -> io::Result<Option<OsString>> {
-    find(
+    let name = find(
         // SAFETY: the call writes only to the entry, the result slot, and
         // buf.len() bytes of buf, which are exclusive borrows. Std has no
         // account lookup.
@@ -202,7 +214,8 @@ pub fn find_group(gid: u32) -> io::Result<Option<OsString>> {
         // SAFETY: lookup calls this only after success, while buf, which holds
         // the terminated name, is still live. Std has no account lookup.
         |g| unsafe { field(g.name) },
-    )
+    )?;
+    name.map_or_else(|| absent("/etc/group"), |name| Ok(Some(name)))
 }
 pub fn group_id(name: &[u8]) -> Option<u32> {
     let name = CString::new(name).ok()?;

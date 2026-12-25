@@ -300,6 +300,8 @@ impl Search {
                     extended: o.mode == 'E',
                     word_edges: bu_regex::WordEdges::Grep,
                     icase: o.fold,
+                    places: bu_nls::own_places,
+                    plain_digits: true,
                     ..Default::default()
                 },
             )

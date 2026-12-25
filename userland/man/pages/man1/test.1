@@ -46,6 +46,14 @@ text in bytes. To the test of psh(1) a -l is text, as in other shells.
 .B !, \-a, \-o
 Negate a condition, require both or accept either. Group with separate
 parenthesis arguments.
+.SH ENVIRONMENT
+.TP
+.BR LC_ALL ", " LC_COLLATE ", " LANG
+The first one that is not empty names the locale whose order < and > go by. In that of
+a language, such as en_US.UTF\-8, a comes before B. In C, POSIX, and C.UTF\-8 the bytes
+decide, as they do in the test of a shell.
+.BR sort (1)
+says where the order of a language comes from on each system.
 .SH EXAMPLE
 .EX
 test report -nt source

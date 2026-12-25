@@ -213,7 +213,9 @@ impl<'a> Parser<'a> {
             }
             "-regex" | "-iregex" => {
                 let typed = self.operand(op)?.as_bytes();
-                let re = bu_regex::in_syntax(self.syntax, typed, op == "-iregex").map_err(|e| {
+                let places = bu_nls::own_places;
+                let re = bu_regex::in_syntax(self.syntax, typed, op == "-iregex", places);
+                let re = re.map_err(|e| {
                     format!(
                         "failed to compile regular expression '{}': {}",
                         typed.diagnostic(),
@@ -244,6 +246,11 @@ impl<'a> Parser<'a> {
                         "find: warning: {op} {} will not match anything because it ends with /.",
                         bytes.diagnostic()
                     );
+                }
+                if bytes.contains(&b'[') && bytes.contains(&b'-') {
+                    // LOCPATH can be relative to this directory, which the search
+                    // leaves.
+                    bu_nls::own_places();
                 }
                 return Ok(Glob(
                     op.trim_start_matches('-').trim_start_matches('i').into(),

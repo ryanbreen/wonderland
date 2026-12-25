@@ -1,0 +1,4 @@
+for c in A a á b B c C 1; do [[ $c =~ ^[a-c]$ ]] && echo $c; done
+[[ b =~ [c-ab] ]]; echo $?
+LC_COLLATE=C
+for c in A a á b B c C 1; do [[ $c =~ ^[a-c]$ ]] && echo $c; done

@@ -90,7 +90,9 @@ look at the files, and reports nothing.
 The first one that is not empty names the locale whose order names
 have, also with \-X. In that of a language, such as en_US.UTF\-8, they come as a, B, c. In
 C, POSIX, and C.UTF\-8 the bytes decide, so capital letters come before small ones and
-accented letters after both: B, a, c.
+accented letters after both: B, a, c. The locale also says what is in a range in a pattern
+of \-I or \-\-hide, as in
+.BR find (1).
 .TP
 .BR LC_ALL ", " LC_TIME ", " LANG
 The first one that is not empty names the locale, and its language is that of
@@ -107,11 +109,9 @@ digits.
 says where the files of a locale are. If they are not installed, numbers are
 those of the C locale.
 .SH LIMITS
-The order of a language comes from the file LC_COLLATE of the locale, in the
-format that
-.BR localedef (1)
-writes. A system without such files, such as macOS, FreeBSD, or Breenix, has the
-order of the bytes in every locale.
+.BR sort (1)
+says where the order of a language comes from on each system. Without its file, the
+bytes decide in every locale.
 .PP
 Names are read as UTF\-8 in every locale but C and POSIX, where each byte that is not
 in ASCII is one that does not print. Other character sets have no part in the
@@ -124,8 +124,6 @@ characters. The GNU program counts none at all for such a name.
 The offsets of \-D are those of the names in what is written, also with \-\-color
 and \-\-hyperlink. Those of the GNU program leave the bytes of colors and links
 out. \-D with \-\-zero is an error.
-.PP
-LS_COLORS has no effect for the key no, which colors the text around a name.
 .SH EXAMPLE
 .EX
 ls -lhA --group-directories-first

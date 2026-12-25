@@ -18,7 +18,7 @@ pub use separator::Separator;
 pub use union::Union;
 
 use bu_bytes::{Charset, Unit};
-use bu_locale::Class;
+use bu_locale::{places::OfLocale, Class};
 use compile::{Assert, Inst, Item, Prog};
 use std::{ops::Range, sync::Mutex};
 
@@ -52,6 +52,14 @@ pub struct Options {
     pub newline_in_sets: bool,
     /// Reject malformed ERE intervals as GNU sed does. Default to grep.
     pub sed: bool,
+    /// Where the places come from that say what is in a range of UTF-8.
+    pub places: OfLocale,
+    /// Leave ranges of ASCII digits as they are, unless the same set has other
+    /// ranges too or is negated, as GNU grep and sed do.
+    pub plain_digits: bool,
+    /// Take a range whose end comes before its start for one with nothing in it,
+    /// as GNU expr does and the syntax of Emacs. Otherwise it is an error.
+    pub empty_ranges: bool,
 }
 
 impl Default for Options {
@@ -65,6 +73,9 @@ impl Default for Options {
             newline: false,
             newline_in_sets: false,
             sed: false,
+            places: || None,
+            plain_digits: false,
+            empty_ranges: false,
         }
     }
 }
@@ -447,6 +458,10 @@ pub fn fold(c: char) -> char {
     single(upper.to_lowercase(), lower)
 }
 
+pub(crate) fn upper(c: char) -> char {
+    single(c.to_uppercase(), c)
+}
+
 impl Prog {
     fn same(&self, a: char, b: char) -> bool {
         a == b || self.icase && fold(a) == fold(b)
@@ -506,11 +521,16 @@ impl Prog {
                     return false;
                 }
                 let hit = b.items.iter().any(|item| {
+                    if let Item::Runs(runs) = item {
+                        // The ends of the range were folded in the same way.
+                        let c = if self.icase { upper(c) } else { c };
+                        let after = runs.partition_point(|&(_, end)| end < c);
+                        return runs.get(after).is_some_and(|&(start, _)| start <= c);
+                    }
                     let test = |ch: char| match *item {
-                        Item::Invalid(_) => false,
+                        Item::Invalid(_) | Item::Runs(_) => false,
                         Item::Class(class) => class.matches(ch),
                         Item::Scalar(s) | Item::Equivalent(s) => self.same(s, ch),
-                        // bu-locale collation is scalar order.
                         Item::Range(lo, hi) => (lo..=hi).contains(&ch),
                     };
                     test(c) || self.icase && (test(fold(c)) || test(single(c.to_uppercase(), c)))
@@ -611,7 +631,12 @@ pub fn known_syntax(name: &str) -> Result<(), String> {
 }
 
 /// Compile `pattern` in one of the SYNTAXES.
-pub fn in_syntax(name: &str, pattern: &[u8], icase: bool) -> Result<Regex, Error> {
+pub fn in_syntax(
+    name: &str,
+    pattern: &[u8],
+    icase: bool,
+    places: OfLocale,
+) -> Result<Regex, Error> {
     let pattern = match name {
         "emacs" | "findutils-default" => emacs(pattern),
         "posix-minimal-basic" => {
@@ -642,6 +667,8 @@ pub fn in_syntax(name: &str, pattern: &[u8], icase: bool) -> Result<Regex, Error
         icase,
         sed: name == "sed",
         charset: Charset::of_locale(),
+        places,
+        empty_ranges: matches!(name, "emacs" | "findutils-default"),
         ..Default::default()
     };
     Regex::new_bytes(&pattern, options)

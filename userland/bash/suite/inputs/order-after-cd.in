@@ -1,0 +1,3 @@
+cd locales
+for c in A a á b B c C 1; do [[ $c =~ ^[a-c]$ ]] && echo $c; done
+[[ B < a ]]; echo $?
