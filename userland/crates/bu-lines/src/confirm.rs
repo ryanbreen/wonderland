@@ -9,14 +9,18 @@ use std::{
     ffi::OsStr,
     fs, io,
     io::Write,
-    os::unix::{ffi::OsStrExt, fs::OpenOptionsExt},
+    os::unix::{
+        ffi::OsStrExt,
+        fs::{fchown, MetadataExt, OpenOptionsExt, PermissionsExt},
+    },
     path::{Path, PathBuf},
 };
 
 pub(crate) const NO_BACKUP: &str = "Cannot make a backup file";
 
 /// Copy a file, first to a new one that then takes the place of what has the name. A link
-/// that somebody put there does not lead the copy to another file.
+/// that somebody put there does not lead the copy to another file. The copy lets nobody read it
+/// who could not read the file, and nobody is another user by running it.
 fn copy(from: &Path, to: &Path) -> io::Result<()> {
     if fs::symlink_metadata(to).is_ok_and(|data| data.is_dir()) {
         return Err(io::ErrorKind::IsADirectory.into());
@@ -32,7 +36,19 @@ fn copy(from: &Path, to: &Path) -> io::Result<()> {
     let mut fill = || {
         let mut old = fs::File::open(from)?;
         io::copy(&mut old, &mut file)?;
-        file.set_permissions(old.metadata()?.permissions())?;
+        let (old, made) = (old.metadata()?, file.metadata()?);
+        let (owner, group) = (old.uid(), old.gid());
+        if owner != made.uid() {
+            // Only root can do this. The copy belongs to who made it otherwise.
+            let _ = fchown(&file, Some(owner), None);
+        }
+        let shared = group == made.gid() || fchown(&file, None, Some(group)).is_ok();
+        // What the group may do is for that of the file. Another one may do what all may.
+        let mode = match (shared, old.mode() & 0o777) {
+            (true, mode) => mode,
+            (false, mode) => mode & 0o707 | (mode & 7) << 3,
+        };
+        file.set_permissions(fs::Permissions::from_mode(mode))?;
         fs::rename(&new, to)
     };
     fill().inspect_err(|_| {
@@ -97,7 +113,7 @@ impl Editor {
                 }
                 Some(b'n') => {}
                 Some(b'a') => {
-                    self.write_all(false, out)?;
+                    self.write_files(left, false, out)?;
                     break;
                 }
                 Some(b'd') => break,

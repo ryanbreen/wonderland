@@ -2173,7 +2173,9 @@ fn changes((first, key): Keys, selecting: bool) -> bool {
     match first {
         0 if selecting => b"cdxXDCSsRrJpPuU~<>=!IA\x01\x18".contains(&key),
         0 => b"iaAIoORxXsDCSpPJuU~&\x01\x18\x12".contains(&key),
-        b'g' => b"iIRpPJ&-+\x01\x18?uU~q".contains(&key) && (selecting || !b"?uU~q".contains(&key)),
+        b'g' => {
+            b"iIRpPJ&-+\x01\x18?uU~qw".contains(&key) && (selecting || !b"?uU~qw".contains(&key))
+        }
         b'[' | b']' => matches!(key, b'p' | b'P'),
         b'r' => true,
         _ => false,

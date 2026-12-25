@@ -338,9 +338,15 @@ impl Editor {
         }
         Ok(())
     }
+    /// The commands of the command line have run, and autochdir counts from now on.
+    pub fn opened(&mut self) {
+        if std::mem::take(&mut self.opening) {
+            self.follow_folder();
+        }
+    }
     /// Go to the folder of the file, as autochdir wants it.
-    pub fn follow_folder(&mut self) {
-        if !self.flag("autochdir") || self.name.is_empty() {
+    pub(crate) fn follow_folder(&mut self) {
+        if self.opening || !self.flag("autochdir") || self.name.is_empty() {
             return;
         }
         if let Ok(whole) = recovery::key(&self.name) {
@@ -466,7 +472,8 @@ impl Editor {
             None => self.settings.fresh(),
         };
         let asked = self.forced.binary;
-        self.forced.binary = asked.or(options.flag("binary"));
+        // The option of the file that is left says nothing about this one.
+        self.forced.binary = asked.or(Some(options.flag("binary").unwrap_or(false)));
         // Read it first: a file that cannot be read leaves the text as it is.
         let disk = Disk::now(name);
         let readonly = std::mem::replace(&mut self.options.readonly, self.settings.only_read);
@@ -502,8 +509,11 @@ impl Editor {
         if let Some(on) = asked {
             self.set_binary(on);
         }
-        if answer == Answer::OnlyRead {
-            self.set_flag("readonly", true);
+        if let Some(reading) = &reading {
+            // Saving a text that lacks some of the file would lose that. Measured: reading a
+            // file decides this, whatever was set before.
+            let only = self.settings.only_read || answer == Answer::OnlyRead || reading.lossy;
+            self.set_flag("readonly", only);
         }
         if self.asker.is_some() {
             // From now on another editor asks, and this one does not.
@@ -575,7 +585,9 @@ impl Editor {
             None if self.is_vacant() => {
                 self.place = None;
                 self.name = name.to_vec();
-                self.options.readonly = self.settings.only_read;
+                // Measured: what :setlocal gave the text without a name goes with it.
+                self.set_local(self.settings.fresh());
+                self.buffer.before_binary = None;
                 return;
             }
             None => {
@@ -1570,13 +1582,22 @@ impl Editor {
         let name = if name.is_empty() { b"[No Name]" } else { name };
         self.blame(name, UNSAVED)
     }
-    /// Write every file that has unsaved text. Returns whether each could be written.
+    /// Write every file that has unsaved text. Fails if one could not be written.
     pub(crate) fn write_all(&mut self, force: bool, out: &mut dyn Write) -> Result<()> {
         let mut numbers = self.unsaved();
         if self.buffer.modified() {
             numbers.push(self.number);
-            numbers.sort_unstable();
         }
+        self.write_files(numbers, force, out)
+    }
+    /// Write some of the files with unsaved text.
+    pub(crate) fn write_files(
+        &mut self,
+        mut numbers: Vec<usize>,
+        force: bool,
+        out: &mut dyn Write,
+    ) -> Result<()> {
+        numbers.sort_unstable();
         let mut last = String::new();
         let mut failed = Ok(());
         for number in numbers {

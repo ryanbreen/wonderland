@@ -1336,15 +1336,17 @@ impl Editor {
                 // The engine's undo and redo operations remain independent.
                 // The screen has the whole history.
                 let ex = ex && !self.ask;
+                // With undolevels=0 the engine's undo turns around by itself.
+                let own = self.buffer.levels == Some(0);
                 // Measured: in ex redo goes on in the direction of the last undo.
                 if self.in_global {
                     // Only ed. Measured: what is undone is all that g did, and the lines that
                     // it has not reached get no turn.
                     self.side = Some(self.buffer.flip(self.side.take(), self.started)?);
                     self.cut = true;
-                } else if ex && cmd == b'R' && self.toggle {
+                } else if ex && cmd == b'R' && self.toggle && !own {
                     self.undone(crate::Buffer::undo)?;
-                } else if cmd == b'R' || (self.options.ed_compat || ex) && self.toggle {
+                } else if cmd == b'R' || (self.options.ed_compat || ex) && self.toggle && !own {
                     self.undone(crate::Buffer::redo)?;
                     self.toggle = false;
                 } else {

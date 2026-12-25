@@ -112,6 +112,9 @@ impl Visual {
             self.sized = None;
             return Ok(());
         };
+        if op != b'y' {
+            self.editor.modifiable()?;
+        }
         // Without startofline the column is the same after whole lines go or move.
         if shape == Shape::Lines && matches!(op, b'd' | b'<' | b'>') {
             self.landing(self.pos.row);

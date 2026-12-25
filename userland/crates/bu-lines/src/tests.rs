@@ -942,7 +942,13 @@ fn a_file_gets_its_end_its_mark_and_its_encoding_back() {
             b"\xe9\n",
             &["e ++enc=utf-8 ++bad=X"],
             "[ILLEGAL BYTE in line 1] 1L, 2B",
-            b"X\n",
+            b"\xe9\n",
+        ),
+        (
+            b"\xe9\n",
+            &["e ++enc=utf-8 ++bad=drop", "set noro"],
+            "[ILLEGAL BYTE in line 1] 1L, 1B",
+            b"\n",
         ),
     ] {
         with_file("form", file, |e, dir| {
@@ -957,8 +963,15 @@ fn a_file_gets_its_end_its_mark_and_its_encoding_back() {
                 "{note} {commands:?}"
             );
             let result = run(e, "w");
-            assert_eq!(result.is_err(), commands.concat().contains('\u{20ac}'));
+            // Text that lacks some of the file is only read, until somebody says otherwise.
+            let refused = ["\u{20ac}", "bad=X"]
+                .iter()
+                .any(|s| commands.concat().contains(s));
+            assert_eq!(result.is_err(), refused, "{commands:?}");
             assert_eq!(fs::read(dir.join("doc")).unwrap(), written, "{commands:?}");
+            // Reading all of it again makes it a file to write.
+            run(e, "e!").unwrap();
+            assert!(!e.readonly());
         });
     }
 }
@@ -1043,6 +1056,10 @@ fn undo_keeps_as_many_changes_as_undolevels_says() {
         ("0", "12u", ".1"),
         ("0", "12uu", ".12"),
         ("0", "12ur", ".1"),
+        // A state on another branch is as far as with any other value.
+        ("1000", "1u23=0[1]", ".1"),
+        ("1000", "1u23=0[0]", "."),
+        ("1000", "1u23=0[1][3]", ".23"),
         ("-1", "12uu", ".12"),
         // The other branch from the start goes first, and as a whole.
         ("3", "123uu4uuuu", "."),
@@ -1065,6 +1082,7 @@ fn undo_keeps_as_many_changes_as_undolevels_says() {
             match key {
                 'u' => run("undo"),
                 'r' => run("redo"),
+                '=' => run(&format!("set undolevels={}", rest.next().unwrap())),
                 '-' => run("earlier 1"),
                 '[' => run(&format!(
                     "undo {}",
@@ -1114,10 +1132,18 @@ fn a_question_decides_what_happens_to_unsaved_text() {
         ("hide e @/b | s/^/X/ | qa", "nE", "ba", "a", "a b"),
         ("hide e @/b | s/^/X/ | qa", "a", "b", "-", "Xa Xb"),
         ("hide e @/b | s/^/X/ | qa", "d", "b", "-", "a b"),
+        // Save All leaves out a file whose changes were not wanted.
+        (
+            "hide e @/b | s/^/X/ | hide e @/c | s/^/X/ | qa",
+            "na",
+            "ca",
+            "-",
+            "Xa Xb c",
+        ),
     ];
     for (command, answers, asked, at, texts) in RUNS {
         with_file("questions", b"", |e, dir| {
-            for name in ["a", "b"] {
+            for name in ["a", "b", "c"] {
                 fs::write(dir.join(name), format!("{name}\n")).unwrap();
             }
             let script = std::rc::Rc::new(Script {
@@ -1142,7 +1168,10 @@ fn a_question_decides_what_happens_to_unsaved_text() {
                 false => String::from_utf8_lossy(&e.name[folder.len() + 1..]).into_owned(),
             };
             let read = |name| fs::read_to_string(dir.join(name)).unwrap();
-            let held = format!("{} {}", read("a").trim_end(), read("b").trim_end());
+            let mut held = format!("{} {}", read("a").trim_end(), read("b").trim_end());
+            if command.contains("@/c") {
+                held += &format!(" {}", read("c").trim_end());
+            }
             assert_eq!(
                 (&names[..], &name[..], &held[..]),
                 (*asked, *at, *texts),
@@ -1182,6 +1211,73 @@ fn a_backup_is_a_file_of_its_own() {
         run(e, "set backupskip=doc").unwrap();
         run(e, "w").unwrap();
         assert_eq!(read("doc"), "newer\n");
+        // Nobody becomes the owner by running the copy.
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(dir.join("doc"), fs::Permissions::from_mode(0o6750)).unwrap();
+        run(e, "set backupskip= backupdir=. backupext=~").unwrap();
+        run(e, "w").unwrap();
+        let mode = fs::metadata(dir.join("doc~")).unwrap().permissions().mode();
+        assert_eq!(mode & 0o7777, 0o750);
+    });
+}
+
+#[test]
+fn a_command_gives_back_what_it_leaves_alone_in_every_encoding() {
+    with_file("filtered", b"caf\xe9\n", |e, dir| {
+        let path = dir.join("doc");
+        for (list, file) in [
+            ("latin1", &b"caf\xe9\n"[..]),
+            ("ucs-bom,utf-8,latin1", b"caf\xe9\n"),
+            ("utf-16le,utf-8", b"c\0\xe9\0\n\0"),
+            ("latin1", b"\xc3\xa9\n"),
+        ] {
+            fs::write(&path, file).unwrap();
+            run(e, format!("set fencs={list}")).unwrap();
+            run(e, "e!").unwrap();
+            run(e, "%!cat").unwrap();
+            run(e, "w").unwrap();
+            assert_eq!(fs::read(&path).unwrap(), file, "{list}");
+        }
+        // What is no UTF-8 is still converted.
+        run(e, "r !printf 'x\\351\\n'").unwrap();
+        assert_eq!(e.buffer.line(2), Some("x\u{e9}".as_bytes()));
+    });
+}
+
+#[test]
+fn a_file_is_read_by_its_own_options() {
+    let wide = b"\xff\xfeh\0\n\0";
+    for before in ["e ++bin @/data", "e @/data | setl bin", "enew | setl bin"] {
+        with_file("own-options", b"x\n", |e, dir| {
+            let folder = dir.display().to_string();
+            fs::write(dir.join("data"), "data\n").unwrap();
+            fs::write(dir.join("wide"), wide).unwrap();
+            run(e, before.replace('@', &folder)).unwrap();
+            run(e, format!("e {folder}/wide")).unwrap();
+            assert_eq!(e.buffer.bytes(), b"h\n", "{before}");
+            assert!(!e.flag("binary"));
+            run(e, "w").unwrap();
+            assert_eq!(fs::read(dir.join("wide")).unwrap(), wide);
+            // Measured: the mark of a file does not go into the middle of another one.
+            run(e, format!("w >> {folder}/data")).unwrap();
+            assert_eq!(fs::read(dir.join("data")).unwrap(), b"data\nh\0\n\0");
+        });
+    }
+}
+
+/// Measured in ex without a screen, where another u undoes the undo.
+#[test]
+fn u_turns_around_without_undolevels() {
+    with_file("turns", b"a\n", |e, _| {
+        run(e, "set undolevels=0").unwrap();
+        run(e, "s/a/b/").unwrap();
+        for text in [&b"a\n"[..], b"b\n", b"a\n", b"b\n"] {
+            run(e, "u").unwrap();
+            assert_eq!(e.buffer.bytes(), text);
+        }
+        run(e, "u").unwrap();
+        let _ = run(e, "redo");
+        assert_eq!(e.buffer.bytes(), b"a\n");
     });
 }
 

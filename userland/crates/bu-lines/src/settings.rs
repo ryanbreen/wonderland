@@ -632,6 +632,7 @@ impl Editor {
         out: &mut dyn Write,
     ) -> Result<()> {
         let before = (self.local(), self.buffer.form);
+        let own = (self.unlisted, self.buffer.before_binary);
         if scope == Scope::Global {
             // The values of a new file take the place of this one's for a moment.
             let fresh = self.settings.fresh.clone();
@@ -676,6 +677,7 @@ impl Editor {
         if scope == Scope::Global {
             self.set_local(before.0);
             self.buffer.form = before.1;
+            (self.unlisted, self.buffer.before_binary) = own;
         }
         result
     }

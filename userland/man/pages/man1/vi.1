@@ -514,7 +514,8 @@ the encoding lacks is not saved.
 .TP
 .B :e ++enc=latin1, :w ++enc=utf-16le FILE
 Read or write with an encoding, whatever fencs and fenc say. With ++bad=X a byte that is no character becomes an X, with
-++bad=drop it goes away, and with ++bad=keep it stays, as it does without ++bad.
+++bad=drop it goes away, and with ++bad=keep it stays, as it does without ++bad. Where bytes went away or became an X, readonly is
+on, so that only :w! puts the text in the place of the file.
 .TP
 .B :e ++ff=dos, :w ++ff=dos FILE
 Read or write a file in a format, whatever it looks like. ++ff comes before the file's name in :r, :sp, :n, and the other
@@ -562,7 +563,9 @@ confirm (cf) asks what to do about a text with changes where a command would fai
 (awa) when any command does, such as :e and :q. backup (bk) keeps the file as it was before it is saved, with
 backupext (bex) after its name, in the first folder of backupdir (bdir) that takes it, where the dot is the folder of the file
 and two slashes at the end of a folder put the whole path in the copy's name. Without a copy nothing is saved. backupskip (bsk)
-has patterns of files that need none. autochdir (acd) makes the folder of the file the current one.
+has patterns of files that need none. The copy has the owner, the group, and the permissions of the file, but it is never
+setuid or setgid, and a group that is not the file's may do no more than all others. autochdir (acd) makes the folder of the
+file the current one, once the files and the commands of the command line are done.
 .TP
 .B Keys
 timeout (to) and timeoutlen (tm) say how many thousandths of a second a key waits for the rest of a mapping, and ttimeout and
@@ -674,7 +677,8 @@ When another vi or ex has a file open, or ended without saving its edits, vi sho
 o or Enter opens it only to read it, e or Escape edits it, r takes the edits of the other one, and q or a goes back to where you
 were, or leaves with status 1 at the start. When that vi has ended, d deletes its edits. If several ended so, each has its
 own question, the newest first. After q the command that wanted the file has failed: the rest of its line and the next turns of :argdo,
-:bufdo, and :windo do not run, but the next line of a script does. After a nothing more runs. Keys of a mapping
+:bufdo, and :windo do not run, but the next line of a script and the next \-c do, on the text that stayed. So
+answer a where they were meant for the file that did not open: after a nothing more runs. Keys of a mapping
 or of :normal that were still to come are dropped by each answer. Nothing is asked with \-R, with
 noswapfile, or for a file that you cannot write. For this each vi keeps an empty, locked file whose name starts with
 \&.bu-ex-open beside the copies for \-r.
@@ -742,14 +746,18 @@ that it has none, where Vim saves it in a file called Untitled. A message that i
 without the letter T in shortmess.
 .IP \(bu 2
 Encodings other than those that ENCODINGS names are refused, and so is ++edit for :r. Where bytes are no characters, Vim shows ?
-and makes the file read-only, and where a character does not fit the encoding, it writes another one and says so. vi loses
-nothing in either case. A character that takes the place of a line's end in the format mac shows as ^M.
+and makes the file read-only, and where a character does not fit the encoding, it writes another one and says so. vi keeps
+the bytes, and it does not save such a character. A character that takes the place of a line's end in the format mac shows as ^M.
 .IP \(bu 2
 A count is at most 100000, except before a command that goes to a line or a column or takes whole lines,
 such as G, j, and dd. A command that would make more than 1 GiB of text is refused.
 .IP \(bu 2
 Control characters show as ^[, and U+0080 to U+009F and bytes that are not UTF-8 as <9b>, in the text and in
 messages. Text cannot change the terminal.
+.IP \(bu 2
+A command that lines pass through, or that :w gives them to, gets them as UTF-8, and Vim gives it the bytes of the file's
+encoding. What a command prints is taken as UTF-8 wherever it can be that, whatever comes first in fileencodings, so that
+lines come back as they were.
 .IP \(bu 2
 When a command that lines pass through fails, the lines stay as they were. Vim replaces them with what
 the command wrote.

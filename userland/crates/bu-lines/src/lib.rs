@@ -227,6 +227,9 @@ pub struct Editor {
     pub jumped: bool,
     /// Whether the startup files are read now.
     starting: bool,
+    /// Whether the files and the commands of the command line are not done yet. Measured:
+    /// their names count from the folder where the program started, whatever autochdir says.
+    pub opening: bool,
     /// Vim's option compatible, which -s and -u leave on: a sourced line that starts with a
     /// backslash is a line of its own, and :w >> gives a text without a name one.
     compatible: bool,
@@ -896,6 +899,7 @@ impl Editor {
                 }
             }
         }
+        self.opened();
         if self.options.ex && !self.options.script && !self.quit && !self.visual {
             let _ = writeln!(
                 out,

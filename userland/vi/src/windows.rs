@@ -876,7 +876,7 @@ impl Visual {
         let name = editor.name_of(editor.number()).unwrap_or_default();
         let name = |full: bool| match name {
             b"" => b"[No Name]".to_vec(),
-            _ if full => bu_lines::absolute(name),
+            _ if full => bu_lines::without_controls(&bu_lines::absolute(name)),
             _ => bu_lines::without_controls(name),
         };
         let (changed, fixed) = (editor.buffer.modified(), editor.modifiable().is_err());

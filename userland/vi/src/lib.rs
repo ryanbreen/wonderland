@@ -381,6 +381,7 @@ pub fn run_with_args(
     if visual {
         editor.asker = Some(console.clone());
     }
+    editor.opening = true;
     if let Some(tag) = tag {
         // This comes first, because without it the first file of the list is opened next.
         if let Err(e) = editor.go_to_tag(tag.as_bytes(), 1, false, &mut io::sink()) {
@@ -458,6 +459,7 @@ pub fn run_with_args(
             std::mem::take(&mut initial),
             tag.is_none(),
         );
+        vi.editor.opened();
     }
     while !vi.editor.done() {
         if !visual {

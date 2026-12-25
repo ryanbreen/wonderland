@@ -983,7 +983,8 @@ impl Visual {
                     self.pos = start;
                     break;
                 };
-                let end = self.pos.col + last.blanks;
+                // After Ctrl-G U and an arrow the blanks can be somewhere else.
+                let end = (self.pos.col + last.blanks).min(self.line(p.row).len());
                 let from = Pos::new(p.row, self.pos.col.saturating_sub(last.length));
                 self.erase(from, Pos::new(p.row, end))?;
                 self.insert(&last.old)?;
@@ -1261,6 +1262,7 @@ impl Visual {
             return Ok(());
         }
         self.reset();
+        self.editor.modifiable()?;
         self.keys.push(Key::Paste(data.to_vec()));
         let line = self.line(self.pos.row);
         self.pos.col = next(line, self.pos.col);

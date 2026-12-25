@@ -266,9 +266,14 @@ impl Editor {
     }
 
     /// Turn what was read into text. A text of its own has the form from then on, and one
-    /// that comes into another has only its own. Returns the form, what Vim says, and the
-    /// size, which counts the characters as the editor has them.
-    pub(crate) fn decode(&mut self, data: &mut Vec<u8>, whole: bool) -> (Form, String, usize) {
+    /// that comes into another has only its own. Returns the form, what Vim says, the size,
+    /// which counts the characters as the editor has them, and whether bytes that are no
+    /// characters went away.
+    pub(crate) fn decode(
+        &mut self,
+        data: &mut Vec<u8>,
+        whole: bool,
+    ) -> (Form, String, usize, bool) {
         let mut form = Form::default();
         let line = self.decode_characters(data, &mut form);
         let mark = if form.mark {
@@ -302,7 +307,8 @@ impl Editor {
         if size > 0 {
             flags += form.ends.flag();
         }
-        (form, flags, size)
+        let lossy = line.is_some() && self.forced.bad != Bad::Keep;
+        (form, flags, size, lossy)
     }
     /// Turn the characters of a file into UTF-8. Returns the line of the first byte that is
     /// none.
@@ -351,9 +357,16 @@ impl Editor {
     /// line has one. A text whose lines end with one gives commands such lines, and so it
     /// takes them too: what a command leaves alone comes back as it was.
     pub(crate) fn decode_output(&mut self, data: &mut Vec<u8>) {
+        // The bytes of a text that is no UTF-8 have to come back as they were.
         if self.buffer.form.encoding != Encoding::Plain || self.buffer.is_empty() {
-            // The bytes of a text that is no UTF-8 have to come back as they were.
-            let _ = self.decode_characters(data, &mut Form::default());
+            // A command gets UTF-8, whatever the file has, and what it leaves alone has to
+            // come back too. So UTF-8 stays, also where fileencodings starts with another.
+            let mark = Encoding::Utf8.mark();
+            if self.forced.encoding.is_some() || std::str::from_utf8(data).is_err() {
+                let _ = self.decode_characters(data, &mut Form::default());
+            } else if data.starts_with(&mark) && !self.binary() {
+                data.drain(..mark.len());
+            }
         }
         let returns = data.iter().filter(|&&b| b == b'\r').count();
         let format = match Format::of(data, &[Format::Unix, Format::Dos]) {

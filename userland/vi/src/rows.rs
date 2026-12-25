@@ -734,7 +734,9 @@ impl Visual {
         let around = self.around();
         // Measured: half of the rows, or all of them on the way up, come beyond the cursor.
         if self.top > before {
-            let beyond = around.max((least - 1) / 2).min(self.height - 1);
+            let beyond = around
+                .max((least - 1) / 2)
+                .min(self.height.saturating_sub(1));
             let last = self.under(self.end() + 1, self.height);
             let most = self.under(here.row, self.height / 2).min(last);
             let next = self.under(here.row + 1, self.height - beyond);

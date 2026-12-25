@@ -846,3 +846,40 @@ fn screens_match_vim() {
     std::fs::remove_dir_all(folder).unwrap();
     assert_eq!(failed, 0);
 }
+
+/// Measured: every way to an operator, and what the terminal pastes, leave the text alone.
+#[test]
+fn nothing_changes_text_that_is_not_modifiable() {
+    for keys in [
+        "dfc", "dtc", "d;", "dw", "d/c\r", "d`a", "d'a", "diw", "dvfc", "Vgw", "viwd", "gww",
+        "gUfc", "rx", "x", "p", "J", ".",
+    ] {
+        let mut vi = edit(b"abc def\nx", b"xux");
+        vi.editor.buffer.mark(b'a', 2, 0).unwrap();
+        press(&mut vi, b"ufc0:set noma\r");
+        press(&mut vi, keys.as_bytes());
+        assert_eq!(vi.editor.buffer.bytes(), b"abc def\nx\n", "{keys}");
+    }
+    let mut vi = edit(b"abc", b":set noma\r");
+    vi.key(Key::Paste(b"x".to_vec()), &mut Vec::new());
+    assert_eq!(vi.editor.buffer.bytes(), b"abc\n");
+    press(&mut vi, b"yfc:set ma\rP");
+    assert_eq!(vi.editor.buffer.bytes(), b"abcabc\n");
+}
+
+/// The name of a stranger's file must not reach the terminal as it is.
+#[test]
+fn the_ruler_shows_a_name_without_its_control_characters() {
+    let mut vi = edit(b"abc\n", b"");
+    let set = |vi: &mut crate::Visual, line: &str| {
+        let line = line.as_bytes();
+        vi.editor
+            .command(line, &mut io::empty(), &mut io::sink())
+            .unwrap();
+    };
+    set(&mut vi, "file /a\x1b]2;b\x07");
+    set(&mut vi, "set ruler ruf=%30(%F%)");
+    let (rows, ..) = vi.frame(24, 80);
+    let last = rows.last().unwrap();
+    assert!(last.ends_with(b"/a^[]2;b^G"), "{}", last.escape_ascii());
+}

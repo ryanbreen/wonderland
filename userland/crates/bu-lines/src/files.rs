@@ -27,6 +27,8 @@ pub(crate) struct Reading {
     /// How many bytes the file has.
     pub size: usize,
     pub form: Form,
+    /// Some of its bytes are not in the text, because ++bad= says so.
+    pub lossy: bool,
     /// What to say about a file of ex.
     pub flags: Option<String>,
 }
@@ -38,6 +40,7 @@ impl Reading {
             size: data.len(),
             data,
             form: Form::default(),
+            lossy: false,
             flags: None,
         }
     }
@@ -569,7 +572,7 @@ impl Editor {
         if self.options.readonly && startup {
             flags.push("[RO]");
         }
-        let (form, said, size) = self.decode(&mut data, startup);
+        let (form, said, size, lossy) = self.decode(&mut data, startup);
         flags.push(&said);
         let mut flags = flags.concat();
         if !flags.is_empty() {
@@ -579,6 +582,7 @@ impl Editor {
             data,
             size,
             form,
+            lossy,
             flags: Some(flags),
         })
     }
@@ -665,7 +669,7 @@ impl Editor {
     }
     /// Make what another program gives the text, which has no name and is not saved.
     pub fn open_input(&mut self, mut data: Vec<u8>) {
-        let (form, said, size) = self.decode(&mut data, true);
+        let (form, said, size, _) = self.decode(&mut data, true);
         self.load(b"", &data, form);
         self.buffer.focus(1);
         if !self.readonly() {
@@ -978,7 +982,9 @@ impl Editor {
                 if self.options.ex && !pipe && !current {
                     self.not_loaded(&name)?;
                 }
-                let form = self.form_to_write();
+                let mut form = self.form_to_write();
+                // Measured: the mark is only at the start of a file.
+                form.mark &= !(adds && path.exists());
                 let last = hi == self.buffer.len();
                 let bytes = match pipe && self.forced == Forced::default() {
                     true => self.for_command(lo, hi),

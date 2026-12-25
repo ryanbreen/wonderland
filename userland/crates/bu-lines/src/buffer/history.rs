@@ -484,7 +484,8 @@ impl Buffer {
             while self.state() != first {
                 let back = first < self.state();
                 if !self.walk(back, &mut done) {
-                    break;
+                    // The next branch is for another text than this one.
+                    return self.arrive(done);
                 }
             }
             let Some(next) = way.pop() else {
@@ -502,7 +503,8 @@ impl Buffer {
     /// Undo one change, or redo it, and add that to what was done. Returns whether there was
     /// one.
     fn walk(&mut self, back: bool, done: &mut Option<Travel>) -> bool {
-        let Ok(place) = (if back { self.undo() } else { self.redo() }) else {
+        self.settle();
+        let Ok(place) = (if back { self.back() } else { self.forward() }) else {
             return false;
         };
         let history = &self.history;
@@ -579,9 +581,12 @@ impl Buffer {
     }
     pub fn undo(&mut self) -> Result<(usize, Option<usize>)> {
         self.settle();
-        if self.turns() {
-            return self.forward();
+        match self.turns() {
+            true => self.forward(),
+            false => self.back(),
         }
+    }
+    fn back(&mut self) -> Result<(usize, Option<usize>)> {
         let change = self.history.undo.pop().ok_or(OLDEST)?;
         let inverse = self.reverse(change);
         let reached = |row: usize| {

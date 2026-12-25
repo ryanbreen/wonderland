@@ -57,7 +57,8 @@ impl Line {
                     self.spreads.push(self.text.len());
                     self.valued = false;
                 }
-                Item::Cut => self.cut = Some(self.text.len()),
+                // Measured: the first one counts.
+                Item::Cut => self.cut = self.cut.or(Some(self.text.len())),
                 Item::Field(key, size) => {
                     let mut text = match value(*key) {
                         Value::Text(text) => text,
@@ -73,6 +74,7 @@ impl Line {
                 }
                 Item::Group(items, size) => {
                     let start = (self.text.len(), self.spreads.len());
+                    let before = self.cut;
                     let some = self.put(items, value);
                     if !some && size.least == 0 {
                         // Vim's reference manual: a group without a value has no text either.
@@ -83,7 +85,15 @@ impl Line {
                     shows |= some;
                     if self.spreads.len() == start.1 {
                         let text = self.text.split_off(start.0);
-                        self.text.extend(sized(text, *size));
+                        let old = text.len();
+                        let text = sized(text, *size);
+                        // A cut in the group stays with the text after it.
+                        if let (None, Some(at), false) =
+                            (before, self.cut, size.left && text.len() > old)
+                        {
+                            self.cut = Some((at + text.len()).saturating_sub(old).max(start.0));
+                        }
+                        self.text.extend(text);
                     }
                 }
             }
@@ -93,7 +103,9 @@ impl Line {
 
     /// Shorten a line that has too many cells.
     fn cut(&mut self, columns: usize, cells: usize) {
-        let from = self.cut.map_or(0, |at| PLAIN.width(&self.text[..at]));
+        // Measured: a cut in a group that does not show keeps its column.
+        let at = self.cut.unwrap_or(0).min(self.text.len());
+        let from = PLAIN.width(&self.text[..at]);
         let text = std::mem::take(&mut self.text);
         if from >= columns {
             self.text = one_row(&text, 0, columns.saturating_sub(1));
@@ -167,6 +179,30 @@ mod tests {
             ("abc%<defghijklmnopqrstuvwxyz", "abc<klmnopqrstuvwxyz"),
             ("abcdefghijklmnopqrstuvwxyz", "<hijklmnopqrstuvwxyz"),
             ("abcdefghijklmnopqrstuvwxyz%<", "abcdefghijklmnopqrs>"),
+            ("abc%<defg%<hijklmnopqrstuvwxyz", "abc<klmnopqrstuvwxyz"),
+            (
+                "%f%( some%<%m%)defghijklmnopqrstuvwxyz",
+                "a/f.txtdefgh<tuvwxyz",
+            ),
+            ("%f%f%f%( some%<%m%)", "a/f.txta/f.txta/f.t>"),
+            ("%.4(%f%<%)defghijklmnopqrstuvwxyz", "<txt<lmnopqrstuvwxyz"),
+            (
+                "abc%.4(a/f.%<%l%)defghijklmnopqrstuvwxyz",
+                "abc<f.<nopqrstuvwxyz",
+            ),
+            (
+                "abc%.4(%<%f%)defghijklmnopqrstuvwxyz",
+                "abc<klmnopqrstuvwxyz",
+            ),
+            (
+                "%12(ab%<%f%)defghijklmnopqrstuvwxyz",
+                "   ab<mnopqrstuvwxyz",
+            ),
+            (
+                "%-12(ab%<%f%)defghijklmnopqrstuvwxyz",
+                "ab<jklmnopqrstuvwxyz",
+            ),
+            ("%.40(%f%f%f%<%)", "a/f.txta/f.txta/f.t>"),
         ] {
             let shown = parse(format.as_bytes()).map(|items| show(&items, 20, &value));
             assert_eq!(shown.as_deref(), Ok(line.as_bytes()), "{format}");
