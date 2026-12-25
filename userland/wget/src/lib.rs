@@ -861,11 +861,11 @@ fn leave(opt: &Options) -> Result<bool> {
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
-    bu_sys::quiet_sigpipe();
     let argv: Vec<OsString> = argv.skip(1).collect();
     let (mut opt, urls) = match Options::parse(argv.iter().cloned()) {
         Ok(v) => v,
         Err(options::Stop(text, 0)) => {
+            bu_sys::restore_sigpipe();
             let mut out = io::stdout().lock();
             let done = out.write_all(text.as_bytes()).and_then(|()| out.flush());
             return ExitCode::from(if done.is_ok() { 0 } else { 3 });
