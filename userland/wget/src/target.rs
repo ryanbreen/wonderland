@@ -10,13 +10,7 @@ use std::{
     },
 };
 
-#[cfg(not(target_os = "breenix"))]
 use bu_sys::xattr::set as set_attribute;
-/// bu-sys sets no attributes on Breenix yet.
-#[cfg(target_os = "breenix")]
-fn set_attribute(_: &File, _: &[u8], _: &[u8]) -> Result<()> {
-    Err(io::ErrorKind::Unsupported.into())
-}
 
 /// The name of a file in a message. A byte outside UTF-8 is its number there, as
 /// in a name between quotes.
@@ -1081,13 +1075,8 @@ impl Target {
         ];
         for (name, value) in facts {
             let Some(value) = value else { continue };
-            let set = set_attribute(file, name.as_bytes(), value.as_bytes());
             // Not every file system has them, and that is no news.
-            if set.is_err() && cfg!(target_os = "breenix") {
-                let place = self.shown(job.opt);
-                job.opt
-                    .note(format_args!("{place}: cannot set the attribute {name}\n"));
-            }
+            let _ = set_attribute(file, name.as_bytes(), value.as_bytes());
         }
     }
     /// Give the file the time that the server has for it. Only its owner can, and

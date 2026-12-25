@@ -531,7 +531,7 @@ impl Links {
             }
             quote @ (b'"' | b'\'') => {
                 let ends = |b: &u8| *b == quote || *b == b'\n';
-                match page[1..].iter().position(ends) {
+                match before(&page[1..], ends) {
                     Some(end) => Some(end + 2),
                     None if last => Some(page.len()),
                     None => None,
@@ -563,7 +563,7 @@ impl Links {
                     return Some(n);
                 }
                 let rest = &rest[usize::from(quote.is_some())..];
-                let end = rest.iter().position(|b| match quote {
+                let end = before(rest, |b| match quote {
                     Some(quote) => *b == quote,
                     None => b.is_ascii_whitespace() || *b == b')',
                 });
@@ -624,6 +624,11 @@ impl Links {
         } else {
             self.text(value)
         };
+        // Only a style has no element.
+        let raw = match mark.tag.is_empty() {
+            true => unescaped(&raw),
+            false => raw,
+        };
         // In CSS a fragment alone is one of the document that has the style, and an
         // empty URL is none.
         if !mark.tag.is_empty() || !raw.is_empty() && !raw.starts_with(b"#") {
@@ -631,6 +636,57 @@ impl Links {
             self.marks.push(mark);
         }
     }
+}
+
+/// What an escape of a style sheet stands for, if it is a number, and how long it is behind its
+/// backslash (CSS Syntax section 4.3.7). A blank ends a number, and belongs to it.
+fn escaped(text: &[u8]) -> (Option<char>, usize) {
+    let digits = text.iter().take(6).take_while(|b| b.is_ascii_hexdigit());
+    let (digits, rest) = text.split_at(digits.count());
+    let blank = match rest {
+        [b'\r', b'\n', ..] => 2,
+        [b, ..] if b.is_ascii_whitespace() => 1,
+        _ => 0,
+    };
+    if digits.is_empty() {
+        // An escaped end of a line is one too.
+        return (None, blank.max(1).min(text.len()));
+    }
+    let number = std::str::from_utf8(digits).ok();
+    let number = number.and_then(|text| u32::from_str_radix(text, 16).ok());
+    let char = number.filter(|own| *own > 0).and_then(char::from_u32);
+    let char = char.unwrap_or(char::REPLACEMENT_CHARACTER);
+    (Some(char), digits.len() + blank)
+}
+/// Where the first byte of a kind stands that no backslash escapes.
+fn before(text: &[u8], ends: impl Fn(&u8) -> bool) -> Option<usize> {
+    let mut at = 0;
+    loop {
+        match text.get(at)? {
+            b'\\' => at += 1 + escaped(&text[at + 1..]).1,
+            b if ends(b) => return Some(at),
+            _ => at += 1,
+        }
+    }
+}
+/// A reference of a style sheet without its escapes.
+fn unescaped(text: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(text.len());
+    let mut rest = text;
+    while let Some((&byte, tail)) = rest.split_first() {
+        rest = tail;
+        if byte != b'\\' {
+            out.push(byte);
+            continue;
+        }
+        let (char, size) = escaped(tail);
+        match char {
+            Some(char) => out.extend(char.encode_utf8(&mut [0; 4]).as_bytes()),
+            None => out.extend(tail[..size].iter().filter(|b| !matches!(b, b'\r' | b'\n'))),
+        }
+        rest = &tail[size..];
+    }
+    out
 }
 
 /// Where the fragment of a reference starts that is written as in the document.
@@ -725,6 +781,24 @@ fn splits_do_not_change_links() {
     let bytes = read(Links::default(), page, 1);
     assert_eq!(bytes.found, whole.found);
     assert_eq!(bytes.base, whole.base);
+}
+
+#[test]
+fn escapes_in_a_style() {
+    let page = br#"a{background:url(p\ q)}b{x:"\"url(no)";y:url("q\"r)")}c{x:url(x\28 1\29)}
+        d{x:url(\000061 b);y:url('i\27s\
+t')}@import "i\6d.css";e{x:url(g\)h)url(a\\b)url(\0)}<x style="x:url('\26 amp;&#92;62')">"#;
+    let page = [b"<style>", &page[..]].concat();
+    let page = String::from_utf8(page).unwrap().replace("<x", "</style><x");
+    let whole = read(Links::default(), page.as_bytes(), page.len());
+    let wanted = [
+        "p q", "q\"r)", "x(1)", "ab", "i'st", "im.css", "g)h", "a\\b", "\u{fffd}", "&amp;b",
+    ];
+    assert_eq!(texts(&whole), wanted);
+    let marked = whole.marks.iter().map(|m| &page[m.start..m.end]);
+    assert_eq!(marked.take(2).collect::<Vec<_>>(), ["p\\ q", "q\\\"r)"]);
+    let bytes = read(Links::default(), page.as_bytes(), 1);
+    assert_eq!(bytes.found, whole.found);
 }
 
 #[test]

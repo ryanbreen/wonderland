@@ -210,7 +210,7 @@ Leave new files with the current time.
 .TP
 .B \-\-xattr
 Note the URL, without a login, and the URL that a redirect came from, in the
-extended attributes of a file. On Breenix, this only says that it cannot.
+extended attributes of a file.
 .TP
 .B \-\-content\-disposition
 Take the file name that the server gives in Content-Disposition, without any
@@ -507,7 +507,9 @@ k, m, g, and t stand for powers of 1024. Use 0 or inf for no limit.
 .TP
 .B \-r, \-\-recursive
 Follow same-origin links to depth five and create directories under
-the server name. Scan href, src, and CSS url() references.
+the server name. Scan href, src, and CSS url() references. An escape in a reference of a style
+sheet, such as "a\e20 b" or "a\e(b", is the character that it stands for, where GNU wget asks for a name
+with the backslash.
 After a redirect from HTTP to HTTPS on the same host, accept links to both.
 What came already is not asked for again, also when a redirect led to it.
 A reply without a media type counts as an HTML page.
