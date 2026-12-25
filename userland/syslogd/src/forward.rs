@@ -166,10 +166,13 @@ impl Forward {
     pub fn renew(&self) {
         let _ = self.queue.try_send(None);
     }
-    /// Send what waits, unless the host's address is not known.
-    pub fn finish(self) {
+    /// Send what waits, unless the host's address is not known, for no longer than this.
+    pub fn finish(self, limit: Duration) {
         drop(self.queue);
-        let _ = self.worker.join();
+        let end = Instant::now() + limit;
+        while !self.worker.is_finished() && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
 }
 
@@ -216,6 +219,6 @@ mod tests {
         forward.renew();
         forward.send(b"four");
         assert_eq!(next(&second), b"four");
-        forward.finish();
+        forward.finish(Duration::from_secs(10));
     }
 }

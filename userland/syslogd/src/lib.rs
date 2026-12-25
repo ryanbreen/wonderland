@@ -1,63 +1,150 @@
-//! syslogd
+//! syslogd, as the manual of GNU Inetutils describes it: messages of local sockets, the
+//! network, and the kernel go where syslog.conf(5) sends them.
 #![forbid(unsafe_code)]
 mod forward;
+mod names;
+mod output;
 use bu_opt::{Arg, Parsed, Spec};
+use bu_sys::{
+    signal::{sigaction, Sigaction, SIGHUP, SIGINT, SIGQUIT, SIGTERM},
+    socket::{self, Setting},
+};
+use names::Names;
+use output::{named, Message, Outputs};
 use std::{
     ffi::{OsStr, OsString},
-    io::{self, Write},
-    os::unix::ffi::OsStrExt,
+    fs::{self, File, OpenOptions},
+    io::{self, BufRead, Read, Write},
+    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs, UdpSocket},
+    os::{
+        fd::{AsFd, BorrowedFd},
+        unix::{
+            ffi::OsStrExt,
+            fs::{FileTypeExt, OpenOptionsExt, PermissionsExt},
+            net::UnixDatagram,
+        },
+    },
+    path::{Path, PathBuf},
     process::ExitCode,
+    time::{Duration, Instant},
 };
+
 const OPTIONS: &[Spec] = &[
-    Spec::new("no-detach", Some('n'), Arg::Flag),
-    Spec::new("rcfile", Some('f'), Arg::Required),
-    Spec::new("inet", Some('r'), Arg::Flag),
-    Spec::new("socket", Some('p'), Arg::Required),
-    Spec::new("bind-port", Some('B'), Arg::Required),
+    Spec::new("ipv4", Some('4'), Arg::Flag),
+    Spec::new("ipv6", Some('6'), Arg::Flag),
+    Spec::new("ipany", None, Arg::Flag),
+    Spec::new("more-sockets", Some('a'), Arg::Required),
     Spec::new("bind", Some('b'), Arg::Required),
+    Spec::new("bind-port", Some('B'), Arg::Required),
+    Spec::new("debug", Some('d'), Arg::Flag),
+    Spec::new("rcdir", Some('D'), Arg::Required),
+    Spec::new("rcfile", Some('f'), Arg::Required),
+    Spec::new("hop", Some('h'), Arg::Flag),
+    Spec::new("short-hosts", Some('l'), Arg::Required),
+    Spec::new("mark", Some('m'), Arg::Required),
+    Spec::new("no-forward", None, Arg::Flag),
+    Spec::new("no-klog", None, Arg::Flag),
+    Spec::new("no-unixaf", None, Arg::Flag),
+    Spec::new("no-detach", Some('n'), Arg::Flag),
+    Spec::new("socket", Some('p'), Arg::Required),
+    Spec::new("pidfile", Some('P'), Arg::Required),
+    Spec::new("inet", Some('r'), Arg::Flag),
+    Spec::new("strip-domains", Some('s'), Arg::Required),
     Spec::new("sync", Some('S'), Arg::Flag),
+    Spec::new("local-time", Some('T'), Arg::Flag),
     Spec::new("input", None, Arg::Required),
-    Spec::new("help", Some('h'), Arg::Flag),
+    Spec::new("help", Some('?'), Arg::Flag),
     Spec::new("version", Some('V'), Arg::Flag),
 ];
-const HELP:&str="Usage: syslogd [-nSr] [-f FILE] [-p SOCKET] [-b ADDRESS] [-B PORT]\nRoute local datagrams using syslog.conf. Use -n for the foreground, -S to sync files, and -r to accept UDP.\n--input - sends each stdin line through the local socket, or with -r through UDP, and exits at EOF.";
+const HELP: &str = "Usage: syslogd [OPTION]...
+Write the messages of the system log where /etc/syslog.conf sends them.
+  -n, --no-detach       stay in the foreground
+  -d, --debug           show the rules and each message; stay in the foreground
+  -f, --rcfile=FILE     read the rules from FILE, not /etc/syslog.conf
+  -D, --rcdir=DIR       read more rules from the files in DIR, not /etc/syslog.d
+  -p, --socket=FILE     listen on this socket, not on the system's
+  -a SOCKET             listen on this socket too
+      --no-unixaf       listen on no such sockets
+      --no-klog         leave the kernel's messages out
+  -r, --inet            take messages from the network, over UDP
+  -b, --bind=ADDR       listen on this address only
+  -B, --bind-port=PORT  listen on this port, not 514
+  -4, --ipv4            listen with IPv4 (default); -6, --ipv6: with IPv6
+      --ipany           listen with both
+  -h, --hop             send messages of other hosts on
+      --no-forward      send nothing to other hosts
+  -l HOSTS              log these hosts by the first part of their names
+  -s DOMAINS            leave these domains out of the names of hosts
+  -T, --local-time      give messages the time of their arrival
+  -m, --mark=MINUTES    write a mark when nothing else came; 0 for none
+  -S, --sync            bring each line to the disk at once
+  -P, --pidfile=FILE    write the process ID to this file
+      --input -         route the lines of standard input, and end
+  -?, --help            show this text; -V, --version: the version
+HOSTS and DOMAINS are lists with colons between the names.";
+
+/// syslog.err and syslog.info, for this program's own messages, and mark.info.
+const ERROR: u8 = 43;
+const INFO: u8 = 46;
+const MARK: u8 = 198;
+/// The longest sleep. A signal that comes just before one is seen after it.
+const SLEEP: Duration = Duration::from_secs(30);
+/// Set for the process in the background, until it listens.
+const BACKGROUND: &str = "SYSLOGD_BACKGROUND";
+const READY: &[u8] = b"\0";
+
 fn bad(s: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, s.to_owned())
 }
+
+/// An error in how the command was written.
+fn usage(what: &OsStr) -> ExitCode {
+    let mut out = io::stderr().lock();
+    let _ = out.write_all(&[b"syslogd: ", what.as_bytes(), b"\n"].concat());
+    let _ = writeln!(
+        out,
+        "Try 'syslogd --help' or 'syslogd --usage' for more information."
+    );
+    ExitCode::from(64)
+}
+
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let args: Vec<_> = argv.skip(1).collect();
+    // --usage is the short form of the help.
     let parsed = match bu_opt::getopt_native(OPTIONS, &args) {
         Ok(p) => p,
-        Err(e) => {
-            let mut out = io::stderr().lock();
-            let _ = out.write_all(b"syslogd: ");
-            let _ = out.write_all(e.as_bytes());
-            let _ = writeln!(out);
-            let _ = writeln!(
-                out,
-                "Try 'syslogd --help' or 'syslogd --usage' for more information."
-            );
-            return ExitCode::from(64);
+        Err(_) if args.iter().any(|a| a == "--usage") => {
+            return bu_sys::finish("syslogd", writeln!(io::stdout(), "{HELP}"));
         }
+        Err(e) => return usage(&e),
     };
     for o in &parsed.options {
         match o.name {
             "help" => return bu_sys::finish("syslogd", writeln!(io::stdout(), "{HELP}")),
             "version" => {
-                return bu_sys::finish(
-                    "syslogd",
-                    writeln!(
-                        io::stdout(),
-                        "{}",
-                        bu_diag::version_line("syslogd", env!("CARGO_PKG_VERSION"))
-                    ),
-                )
+                let line = bu_diag::version_line("syslogd", env!("CARGO_PKG_VERSION"));
+                return bu_sys::finish("syslogd", writeln!(io::stdout(), "{line}"));
+            }
+            "mark" => {
+                let value = o.value.map_or(&b""[..], OsStr::as_bytes);
+                let digits = value.iter().take_while(|b| b.is_ascii_digit()).count();
+                if digits < value.len() {
+                    let what = format!(
+                        "invalid value (\x60{}' near \x60{}')",
+                        String::from_utf8_lossy(value).escape_debug(),
+                        String::from_utf8_lossy(&value[digits..]).escape_debug()
+                    );
+                    return usage(OsStr::new(&what));
+                }
             }
             _ => (),
         }
     }
-    match run(parsed, &args) {
-        Ok(n) => ExitCode::from(n),
+    if !parsed.operands.is_empty() {
+        return usage(OsStr::new("Too many arguments"));
+    }
+    match run(&parsed, &args) {
+        Ok(status) => ExitCode::from(status),
         Err(e) => {
             let _ = writeln!(io::stderr(), "syslogd: {}", bu_diag::file_error(&e));
             ExitCode::from(64)
@@ -65,124 +152,11 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     }
 }
 
-use bu_sys::signal::{sigaction, Sigaction, SIGHUP};
-use forward::Forward;
-use std::{
-    fs::{self, OpenOptions},
-    io::BufRead,
-    net::{IpAddr, Ipv4Addr, UdpSocket},
-    os::unix::{
-        fs::{FileTypeExt, OpenOptionsExt, PermissionsExt},
-        net::UnixDatagram,
-    },
-    path::Path,
-};
-fn config(file: Option<&OsStr>) -> io::Result<Vec<bu_syslog::Rule>> {
-    let path = file.unwrap_or(OsStr::new("/etc/syslog.conf"));
-    let text = match fs::read(path) {
-        Err(e) if file.is_none() && e.kind() == io::ErrorKind::NotFound => {
-            b"*.* /var/log/messages".to_vec()
-        }
-        text => text?,
-    };
-    Ok(bu_syslog::rules(&text, |line| {
-        eprintln!(
-            "syslogd: {}: line {line} is not a rule; skipping it",
-            path.to_string_lossy()
-        )
-    }))
-}
-/// The rules, and the hosts that they name.
-#[derive(Default)]
-struct Routes {
-    rules: Vec<bu_syslog::Rule>,
-    hosts: Vec<Forward>,
-}
-impl Routes {
-    /// Read the rules, or keep the old ones if that fails. A host that both name keeps
-    /// the messages that wait for it.
-    fn load(&mut self, file: Option<&OsStr>) -> io::Result<()> {
-        self.rules = config(file)?;
-        let mut old = std::mem::take(&mut self.hosts);
-        for name in self
-            .rules
-            .iter()
-            .filter_map(|r| r.action.strip_prefix(b"@"))
-        {
-            if self.hosts.iter().any(|h| h.name() == name) {
-                continue;
-            }
-            let host = match old.iter().position(|h| h.name() == name) {
-                Some(i) => {
-                    let host = old.swap_remove(i);
-                    host.renew();
-                    host
-                }
-                None => Forward::new(name),
-            };
-            self.hosts.push(host);
-        }
-        Ok(())
-    }
-}
-fn deliver(action: &[u8], record: &[u8], sync: bool) -> io::Result<()> {
-    if let Some(path) = action.strip_prefix(b"|") {
-        let mut out = OpenOptions::new()
-            .write(true)
-            .custom_flags((bu_sys::OpenFlags::NONBLOCK | bu_sys::OpenFlags::NOFOLLOW) as i32)
-            .open(OsStr::from_bytes(path))?;
-        if !out.metadata()?.file_type().is_fifo() {
-            return Err(bad("expected a named pipe"));
-        }
-        return out.write_all(record);
-    }
-    if action.starts_with(b"/") || action.starts_with(b"-/") {
-        let file = action.strip_prefix(b"-").unwrap_or(action);
-        let mut out = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .mode(0o640)
-            .open(OsStr::from_bytes(file))?;
-        out.write_all(record)?;
-        if sync && !action.starts_with(b"-") {
-            out.sync_data()?
-        }
-        return Ok(());
-    }
-    for login in bu_utmp::current(None)? {
-        if login.active()
-            && (action == b"*" || action.split(|&c| c == b',').any(|u| u == login.user))
-            && login.tty().is_some_and(|m| m.file_type().is_char_device())
-        {
-            let path = Path::new("/dev").join(OsStr::from_bytes(&login.line));
-            if let Ok(mut out) = OpenOptions::new()
-                .write(true)
-                .custom_flags((bu_sys::OpenFlags::NONBLOCK | bu_sys::OpenFlags::NOFOLLOW) as i32)
-                .open(path)
-            {
-                let _ = out.write_all(record);
-            }
-        }
-    }
-    Ok(())
-}
+/// Whether the message starts with the time that RFC 3164 describes.
 fn stamped(msg: &[u8]) -> bool {
+    const MONTHS: &[u8] = b"JanFebMarAprMayJunJulAugSepOctNovDec";
     msg.len() >= 16
-        && matches!(
-            &msg[..3],
-            b"Jan"
-                | b"Feb"
-                | b"Mar"
-                | b"Apr"
-                | b"May"
-                | b"Jun"
-                | b"Jul"
-                | b"Aug"
-                | b"Sep"
-                | b"Oct"
-                | b"Nov"
-                | b"Dec"
-        )
+        && MONTHS.chunks(3).any(|month| *month == msg[..3])
         && msg[3] == b' '
         && msg[6] == b' '
         && msg[15] == b' '
@@ -193,185 +167,522 @@ fn stamped(msg: &[u8]) -> bool {
             .iter()
             .all(|&i| msg[i].is_ascii_digit())
 }
-fn route(routes: &mut Routes, wire: &[u8], peer: Option<IpAddr>, sync: bool) -> io::Result<()> {
-    let (pri, msg) = bu_syslog::decode(wire);
-    let mut record = msg
-        .strip_suffix(b"\0")
-        .unwrap_or(msg)
-        .strip_suffix(b"\n")
-        .unwrap_or_else(|| msg.strip_suffix(b"\0").unwrap_or(msg))
-        .to_vec();
-    for c in &mut record {
-        if matches!(*c, b'\n' | b'\r' | 0) {
-            *c = b' '
-        }
-    }
-    record.push(b'\n');
-    let host = match peer {
-        None => bu_sys::system_fields()?[1].clone(),
-        Some(ip) if ip.is_loopback() => OsString::from("localhost"),
-        Some(ip) => OsString::from(ip.to_string()),
-    };
-    let now;
-    let (stamp, body) = if stamped(&record) {
-        (&record[..15], &record[16..])
-    } else {
-        now = bu_syslog::stamp(false)?;
-        (now.as_bytes(), record.as_slice())
-    };
-    let line = [stamp, b" ", host.as_bytes(), b" ", body].concat();
-    let mut result = Ok(());
-    let chosen = |r: &&bu_syslog::Rule| r.matches(pri) && r.takes(body);
-    for rule in routes.rules.iter().filter(chosen) {
-        let sent = if let Some(name) = rule.action.strip_prefix(b"@") {
-            // What another host sent here is not sent on.
-            let host = routes.hosts.iter_mut().find(|h| h.name() == name);
-            if let Some(host) = host.filter(|_| peer.is_none()) {
-                host.send(wire);
-            }
-            Ok(())
-        } else if rule.action == b"-" {
-            // The stdout preview exposes the selected input without local metadata.
-            io::stdout().write_all(&record)
-        } else {
-            deliver(&rule.action, &line, sync)
-        };
-        if let Err(e) = sent {
-            result = Err(e)
-        }
-    }
-    result
-}
-fn run(p: Parsed<'_>, args: &[OsString]) -> io::Result<u8> {
-    let has = |s| p.options.iter().any(|o| o.name == s);
-    let value = |s| {
-        p.options
-            .iter()
-            .rev()
-            .find(|o| o.name == s)
-            .and_then(|o| o.value)
-    };
-    let file = value("rcfile");
 
-    let path = Path::new(value("socket").unwrap_or(OsStr::new(bu_syslog::SOCKET)));
-    let sync = has("sync");
-    if !p.operands.is_empty() || value("input").is_some_and(|v| v != "-") {
+fn now() -> Vec<u8> {
+    // Without a clock there is still a message.
+    bu_syslog::stamp(false).unwrap_or_default().into_bytes()
+}
+
+/// The name of this host.
+fn host() -> Vec<u8> {
+    let fields = bu_sys::system_fields();
+    fields.map_or_else(|_| b"localhost".to_vec(), |f| f[1].as_bytes().to_vec())
+}
+
+/// A message without its host.
+fn message(wire: &[u8], own_time: bool) -> Message {
+    let (priority, text) = bu_syslog::decode(wire);
+    let text = text.strip_suffix(b"\0").unwrap_or(text);
+    let text = text.strip_suffix(b"\n").unwrap_or(text);
+    let (stamp, text) = match stamped(text) {
+        true if own_time => (now(), &text[16..]),
+        true => (text[..15].to_vec(), &text[16..]),
+        false => (now(), text),
+    };
+    let plain = |b: &u8| {
+        if matches!(b, b'\n' | b'\r' | 0) {
+            b' '
+        } else {
+            *b
+        }
+    };
+    Message {
+        priority,
+        stamp,
+        host: Vec::new(),
+        body: text.iter().map(plain).collect(),
+        stays: false,
+    }
+}
+
+/// The kernel's messages, which come as lines.
+struct Kernel {
+    file: File,
+    part: Vec<u8>,
+}
+impl Kernel {
+    /// Not everybody may read them, and a container has none.
+    fn open() -> Option<Self> {
+        if !cfg!(target_os = "linux") {
+            return None;
+        }
+        let mut options = OpenOptions::new();
+        options
+            .read(true)
+            .custom_flags(bu_sys::OpenFlags::NONBLOCK as i32);
+        let file = options.open("/proc/kmsg").ok()?;
+        Some(Self {
+            file,
+            part: Vec::new(),
+        })
+    }
+
+    /// The lines that are there. The second value tells that no more will come.
+    fn read(&mut self) -> (Vec<Vec<u8>>, bool) {
+        let mut bytes = [0; 8192];
+        let end = match self.file.read(&mut bytes) {
+            Ok(0) => true,
+            Ok(n) => {
+                self.part.extend_from_slice(&bytes[..n]);
+                false
+            }
+            Err(e) => !matches!(
+                e.kind(),
+                io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted | io::ErrorKind::BrokenPipe
+            ),
+        };
+        let mut lines: Vec<Vec<u8>> = self.part.split(|&b| b == b'\n').map(Vec::from).collect();
+        self.part = lines.pop().unwrap_or_default();
+        lines.retain(|line| !line.is_empty());
+        (lines, end)
+    }
+}
+
+/// What the options say about the network.
+struct Net {
+    address: Option<Vec<u8>>,
+    port: u16,
+    four: bool,
+    six: bool,
+}
+impl Net {
+    fn bind(&self) -> io::Result<Vec<UdpSocket>> {
+        let any = [Ipv4Addr::UNSPECIFIED.into(), Ipv6Addr::UNSPECIFIED.into()];
+        let mut addresses: Vec<_> = match &self.address {
+            None => any.map(|ip: IpAddr| SocketAddr::new(ip, self.port)).into(),
+            Some(name) => {
+                let name = std::str::from_utf8(name).map_err(|_| bad("bad address"))?;
+                (name, self.port).to_socket_addrs()?.collect()
+            }
+        };
+        addresses.retain(|a| if a.is_ipv4() { self.four } else { self.six });
+        addresses.dedup();
+        if addresses.is_empty() {
+            return Err(bad("no address of the chosen kind"));
+        }
+        let open = |address: &SocketAddr| {
+            let socket = socket::create(*address, socket::Kind::Datagram)?;
+            if address.is_ipv6() {
+                socket::set(socket.as_fd(), Setting::OnlySix, 1)?;
+            }
+            socket::set_local(socket.as_fd(), *address)?;
+            Ok(UdpSocket::from(socket))
+        };
+        let open = |a: &SocketAddr| open(a).map_err(|e| named(Path::new(&a.to_string()), &e));
+        addresses.iter().map(open).collect()
+    }
+}
+
+/// A socket in the file system, which goes with the program.
+struct Local(UnixDatagram, PathBuf);
+impl Local {
+    fn bind(path: &Path) -> io::Result<Self> {
+        let bind = || {
+            if fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_socket()) {
+                let test = UnixDatagram::unbound()?;
+                if test
+                    .connect(path)
+                    .is_err_and(|e| e.kind() == io::ErrorKind::ConnectionRefused)
+                {
+                    fs::remove_file(path)?;
+                }
+            }
+            let socket = UnixDatagram::bind(path)?;
+            fs::set_permissions(path, fs::Permissions::from_mode(0o666))?;
+            Ok(socket)
+        };
+        let socket = bind().map_err(|e| named(path, &e))?;
+        Ok(Self(socket, path.to_path_buf()))
+    }
+}
+impl Drop for Local {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.1);
+    }
+}
+
+struct Daemon {
+    outputs: Outputs,
+    names: Names<Message>,
+    own_time: bool,
+    /// Send on what comes from other hosts.
+    hop: bool,
+    remote: bool,
+}
+impl Daemon {
+    /// A message of this host.
+    fn own(&mut self, mut message: Message) {
+        message.host = host();
+        self.log(&message);
+    }
+
+    fn log(&mut self, message: &Message) {
+        let wrong = self.outputs.write(message);
+        self.complain(wrong);
+    }
+
+    /// Report errors here and in the log. One about that report is only shown here.
+    fn complain(&mut self, wrong: Vec<String>) {
+        for text in wrong {
+            let _ = writeln!(io::stderr(), "syslogd: {text}");
+            let mut message = message(format!("<{ERROR}>syslogd: {text}").as_bytes(), false);
+            message.host = host();
+            for text in self.outputs.write(&message) {
+                let _ = writeln!(io::stderr(), "syslogd: {text}");
+            }
+        }
+    }
+
+    fn started(&mut self, stays: bool) {
+        let how = if self.remote {
+            " (remote reception)"
+        } else {
+            ""
+        };
+        let version = env!("CARGO_PKG_VERSION");
+        let line = format!("<{INFO}>syslogd (Wonderland {version}): restart{how}");
+        let mut start = message(line.as_bytes(), false);
+        start.stays = stays;
+        self.own(start);
+    }
+
+    fn receive(&mut self, wire: &[u8], peer: Option<IpAddr>) {
+        let mut message = message(wire, self.own_time);
+        let Some(ip) = peer else {
+            return self.own(message);
+        };
+        message.stays = !self.hop;
+        if let Some((host, message)) = self.names.of(ip, message) {
+            self.log(&Message { host, ..message });
+        }
+    }
+
+    fn named(&mut self, messages: Vec<(Vec<u8>, Message)>) {
+        for (host, message) in messages {
+            self.log(&Message { host, ..message });
+        }
+    }
+}
+
+fn run(p: &Parsed<'_>, args: &[OsString]) -> io::Result<u8> {
+    let has = |s| p.options.iter().any(|o| o.name == s);
+    let values = |s| {
+        let all = p.options.iter().filter(move |o| o.name == s);
+        all.filter_map(|o| o.value)
+    };
+    let value = |s| values(s).next_back();
+    let list = |s| -> Vec<Vec<u8>> {
+        let names = values(s).flat_map(|v| v.as_bytes().split(|&b| b == b':'));
+        names.filter(|n| !n.is_empty()).map(Vec::from).collect()
+    };
+    let input = has("input");
+    if value("input").is_some_and(|v| v != "-") {
         return Err(bad("unexpected input"));
     }
-    if !has("no-detach") && !has("input") {
-        config(file)?;
-        detach(args)?;
-        return Ok(0);
+    let (outputs, wrong) = Outputs::load(output::Options {
+        file: value("rcfile").map(PathBuf::from),
+        directory: value("rcdir").unwrap_or(OsStr::new("/etc/syslog.d")).into(),
+        sync: has("sync"),
+        debug: has("debug"),
+        alone: has("no-forward"),
+    })?;
+    if !has("no-detach") && !has("debug") && !input {
+        return detach(args);
     }
-    let mut routes = Routes::default();
-    routes.load(file)?;
-    if fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_socket()) {
-        let test = UnixDatagram::unbound()?;
-        if test
-            .connect(path)
-            .is_err_and(|e| e.kind() == io::ErrorKind::ConnectionRefused)
-        {
-            fs::remove_file(path)?
+
+    let mut local = Vec::new();
+    if !has("no-unixaf") {
+        let main = value("socket").unwrap_or(OsStr::new(bu_syslog::SOCKET));
+        let mut paths = vec![main];
+        paths.extend(values("more-sockets"));
+        for path in paths {
+            local.push(Local::bind(Path::new(path))?);
         }
     }
-    let local = UnixDatagram::bind(path)?;
-    fs::set_permissions(path, fs::Permissions::from_mode(0o666))?;
-    let udp = if has("inet") {
-        let port = value("bind-port")
-            .unwrap_or(OsStr::new("514"))
-            .to_str()
-            .and_then(|s| s.parse::<u16>().ok())
-            .ok_or_else(|| bad("bad port"))?;
-        Some(match value("bind") {
-            Some(addr) => {
-                UdpSocket::bind((addr.to_str().ok_or_else(|| bad("bad address"))?, port))?
-            }
-            None => UdpSocket::bind((Ipv4Addr::UNSPECIFIED, port))?,
-        })
-    } else {
-        None
-    };
-    let mut buf = [0; 65536];
-    if has("input") {
-        // With -r each line arrives over UDP, as a remote host's would.
-        let target = match &udp {
-            Some(udp) => {
-                let mut at = udp.local_addr()?;
-                if at.ip().is_unspecified() {
-                    at.set_ip(Ipv4Addr::LOCALHOST.into());
-                }
-                Some((UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))?, at))
-            }
-            None => None,
+    let mut udp = Vec::new();
+    if has("inet") {
+        let family = p.options.iter().rev().map(|o| o.name);
+        let family = family
+            .clone()
+            .find(|n| matches!(*n, "ipv4" | "ipv6" | "ipany"));
+        let port = value("bind-port").unwrap_or(OsStr::new("514")).as_bytes();
+        let net = Net {
+            address: value("bind").map(|v| v.as_bytes().to_vec()),
+            port: bu_inet::service(port, b"udp").map_err(|_| bad("bad port"))?,
+            four: family != Some("ipv6"),
+            six: matches!(family, Some("ipv6" | "ipany")),
         };
-        for row in io::stdin().lock().split(b'\n') {
-            let row = row?;
-            let (n, peer) = match (&udp, &target) {
-                (Some(udp), Some((sender, at))) => {
-                    sender.send_to(&row, at)?;
-                    let (n, peer) = udp.recv_from(&mut buf)?;
-                    (n, Some(peer.ip()))
-                }
-                _ => {
-                    bu_syslog::send(path, &row)?;
-                    (local.recv(&mut buf)?, None)
-                }
-            };
-            route(&mut routes, &buf[..n], peer, sync)?;
-        }
-        for host in routes.hosts {
-            host.finish();
-        }
-        fs::remove_file(path)?;
-        return Ok(0);
+        udp = net.bind()?;
     }
-    let mut hup = Sigaction::counted();
-    hup.flags = bu_sys::signal::SA_RESTART;
-    sigaction(SIGHUP, Some(&hup), None)?;
-    let (tx, rx) = std::sync::mpsc::sync_channel(64);
-    if let Some(udp) = udp {
-        let remote = tx.clone();
-        std::thread::spawn(move || {
-            let mut data = [0; 65536];
-            while let Ok((n, peer)) = udp.recv_from(&mut data) {
-                if remote.send((Some(peer.ip()), data[..n].to_vec())).is_err() {
-                    break;
-                }
-            }
-        });
+    let mut daemon = Daemon {
+        outputs,
+        names: Names::new(list("short-hosts"), list("strip-domains"))?,
+        own_time: has("local-time"),
+        hop: has("hop"),
+        remote: has("inet"),
+    };
+    if input {
+        daemon.complain(wrong);
+        return route_input(daemon, &local, &udp).map(|()| 0);
     }
-    std::thread::spawn(move || {
-        while let Ok(n) = local.recv(&mut buf) {
-            if tx.send((None, buf[..n].to_vec())).is_err() {
-                break;
-            }
+
+    for signal in [SIGHUP, SIGINT, SIGQUIT, SIGTERM] {
+        sigaction(signal, Some(&Sigaction::counted()), None)?;
+    }
+    let pid = write_pid(value("pidfile").map(Path::new))?;
+    daemon.started(true);
+    daemon.complain(wrong);
+    let kernel = if has("no-klog") { None } else { Kernel::open() };
+    if std::env::var_os(BACKGROUND).is_some() {
+        // The command that waits for this process ends when it reads this.
+        io::stderr().write_all(READY)?;
+        bu_sys::launch::redirect(&OpenOptions::new().write(true).open("/dev/null")?, 2)?;
+    }
+    let minutes = value("mark").map_or(MARKS, |v| {
+        let text = v.to_str().unwrap_or_default();
+        if text.is_empty() {
+            0
+        } else {
+            text.parse().unwrap_or(u64::MAX)
         }
     });
-    let mut generation = 0;
-    for (remote, msg) in rx {
-        let current = bu_sys::handlers::caught(SIGHUP);
-        if generation != current {
-            generation = current;
-            if let Err(e) = routes.load(file) {
-                eprintln!("syslogd: {}", bu_diag::file_error(&e))
+    let interval = Duration::from_secs(minutes.min(1 << 32) * 60);
+    let signal = serve(&mut daemon, &local, &udp, kernel, interval)?;
+
+    let rest = daemon.names.rest();
+    daemon.named(rest);
+    let wrong = daemon.outputs.flush();
+    daemon.complain(wrong);
+    let end = format!("<{ERROR}>syslogd: exiting on signal {signal}");
+    daemon.own(message(end.as_bytes(), false));
+    daemon.outputs.finish(Duration::from_secs(1));
+    // Another one may have been started with the same file.
+    let own = std::process::id().to_string();
+    let ours = |path: &PathBuf| fs::read_to_string(path).is_ok_and(|text| text.trim() == own);
+    if let Some(path) = pid.filter(ours) {
+        let _ = fs::remove_file(path);
+    }
+    Ok(0)
+}
+
+/// How often a mark is written without -m, in minutes.
+const MARKS: u64 = 20;
+
+/// Take messages until a signal ends the program.
+fn serve(
+    daemon: &mut Daemon,
+    local: &[Local],
+    udp: &[UdpSocket],
+    mut kernel: Option<Kernel>,
+    interval: Duration,
+) -> io::Result<i32> {
+    for socket in local {
+        socket.0.set_nonblocking(true)?;
+    }
+    for socket in udp {
+        socket.set_nonblocking(true)?;
+    }
+    let mut buf = vec![0; 65536];
+    let mut hangups = 0;
+    let mut mark = Instant::now() + interval;
+    loop {
+        for signal in [SIGTERM, SIGINT, SIGQUIT] {
+            if bu_sys::handlers::caught(signal) != 0 {
+                return Ok(signal);
             }
         }
-        if let Err(e) = route(&mut routes, &msg, remote, sync) {
-            eprintln!("syslogd: {}", bu_diag::file_error(&e))
+        let caught = bu_sys::handlers::caught(SIGHUP);
+        if hangups != caught {
+            hangups = caught;
+            match daemon.outputs.reload() {
+                Ok(wrong) => {
+                    daemon.started(false);
+                    daemon.complain(wrong);
+                }
+                Err(e) => daemon.complain(vec![bu_diag::file_error(&e)]),
+            }
+        }
+        let wrong = daemon.outputs.flush_old();
+        daemon.complain(wrong);
+        let mut sleep = daemon.outputs.next().map_or(SLEEP, |next| next.min(SLEEP));
+        if !interval.is_zero() {
+            if Instant::now() >= mark {
+                mark = Instant::now() + interval;
+                let text = message(format!("<{INFO}>-- MARK --").as_bytes(), false);
+                daemon.mark(text, interval / 2);
+            }
+            sleep = sleep.min(mark.saturating_duration_since(Instant::now()));
+        }
+
+        let mut inputs: Vec<BorrowedFd<'_>> = vec![daemon.names.bell()];
+        inputs.extend(local.iter().map(|socket| socket.0.as_fd()));
+        inputs.extend(udp.iter().map(AsFd::as_fd));
+        inputs.extend(kernel.as_ref().map(|k| k.file.as_fd()));
+        // A part of a millisecond more, so that the time has come after the wait.
+        let wait = i32::try_from(sleep.as_millis()).unwrap_or(i32::MAX - 1) + 1;
+        let ready = match bu_sys::terminal::poll_inputs(&inputs, wait) {
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            ready => ready?,
+        };
+        let mut ready = ready.into_iter();
+        if ready.next() == Some(true) {
+            let messages = daemon.names.answered();
+            daemon.named(messages);
+        }
+        for (socket, ready) in local.iter().zip(ready.by_ref()) {
+            if ready {
+                match socket.0.recv(&mut buf) {
+                    Ok(n) => daemon.receive(&buf[..n], None),
+                    Err(e) => idle(e)?,
+                }
+            }
+        }
+        for (socket, ready) in udp.iter().zip(ready.by_ref()) {
+            if ready {
+                match socket.recv_from(&mut buf) {
+                    Ok((n, peer)) => daemon.receive(&buf[..n], Some(peer.ip())),
+                    Err(e) => idle(e)?,
+                }
+            }
+        }
+        if ready.next() == Some(true) {
+            let (lines, end) = kernel.as_mut().map_or((Vec::new(), true), Kernel::read);
+            for line in lines {
+                daemon.kernel(&line);
+            }
+            if end {
+                kernel = None;
+            }
         }
     }
-    Err(bad("listener closed"))
 }
-fn detach(args: &[OsString]) -> io::Result<()> {
+
+/// An error of a socket that listens. Nothing to read is none.
+fn idle(error: io::Error) -> io::Result<()> {
+    match error.kind() {
+        io::ErrorKind::WouldBlock
+        | io::ErrorKind::Interrupted
+        | io::ErrorKind::ConnectionRefused
+        | io::ErrorKind::ConnectionReset => Ok(()),
+        _ => Err(error),
+    }
+}
+
+impl Daemon {
+    fn kernel(&mut self, line: &[u8]) {
+        let mut message = message(line, false);
+        message.body.splice(..0, *b"vmunix: ");
+        self.own(message);
+    }
+
+    fn mark(&mut self, mut mark: Message, lately: Duration) {
+        mark.priority = MARK;
+        mark.stays = true;
+        mark.host = host();
+        let wrong = self.outputs.mark(&mark, lately);
+        self.complain(wrong);
+    }
+}
+
+/// Route the lines of standard input through the socket, or through UDP with -r, as a
+/// remote host's would come.
+fn route_input(mut daemon: Daemon, local: &[Local], udp: &[UdpSocket]) -> io::Result<()> {
+    let mut buf = vec![0; 65536];
+    let target = match udp.first() {
+        Some(udp) => {
+            let mut at = udp.local_addr()?;
+            if at.ip().is_unspecified() {
+                at.set_ip(match at {
+                    SocketAddr::V4(_) => Ipv4Addr::LOCALHOST.into(),
+                    SocketAddr::V6(_) => Ipv6Addr::LOCALHOST.into(),
+                });
+            }
+            let any: IpAddr = match at {
+                SocketAddr::V4(_) => Ipv4Addr::UNSPECIFIED.into(),
+                SocketAddr::V6(_) => Ipv6Addr::UNSPECIFIED.into(),
+            };
+            Some((udp, UdpSocket::bind((any, 0))?, at))
+        }
+        None => None,
+    };
+    for row in io::stdin().lock().split(b'\n') {
+        let row = row?;
+        let (n, peer) = match (&target, local.first()) {
+            (Some((udp, sender, at)), _) => {
+                sender.send_to(&row, at)?;
+                let (n, peer) = udp.recv_from(&mut buf)?;
+                (n, Some(peer.ip()))
+            }
+            (None, Some(Local(socket, path))) => {
+                bu_syslog::send(path, &row)?;
+                (socket.recv(&mut buf)?, None)
+            }
+            (None, None) => return Err(bad("--input needs a socket")),
+        };
+        daemon.receive(&buf[..n], peer);
+    }
+    let rest = daemon.names.rest();
+    daemon.named(rest);
+    let wrong = daemon.outputs.flush();
+    daemon.complain(wrong);
+    daemon.outputs.finish(Duration::from_secs(10));
+    Ok(())
+}
+
+/// Write the process ID. A default place that the user may not write is no error.
+fn write_pid(path: Option<&Path>) -> io::Result<Option<PathBuf>> {
+    // The system's own log has the usual place on macOS.
+    let default = (!cfg!(target_os = "macos")).then_some(Path::new("/run/syslog.pid"));
+    let Some(place) = path.or(default) else {
+        return Ok(None);
+    };
+    let mut options = OpenOptions::new();
+    options.write(true).create(true).truncate(true).mode(0o644);
+    options.custom_flags(bu_sys::OpenFlags::NOFOLLOW as i32);
+    let written = options
+        .open(place)
+        .and_then(|mut file| writeln!(file, "{}", std::process::id()));
+    match written {
+        Ok(()) => Ok(Some(place.to_path_buf())),
+        Err(_) if path.is_none() => Ok(None),
+        Err(e) => Err(named(place, &e)),
+    }
+}
+
+/// Start the program again in the background, and wait until it listens.
+fn detach(args: &[OsString]) -> io::Result<u8> {
     use std::os::unix::process::CommandExt;
     use std::process::{Command, Stdio};
     let mut c = Command::new(std::env::current_exe()?);
     c.arg0("syslogd")
         .arg("-n")
         .args(args)
+        .env(BACKGROUND, "1")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null());
+        .stderr(Stdio::piped());
     bu_sys::launch::new_session(&mut c, false);
-    c.spawn().map(|_| ())
+    let mut child = c.spawn()?;
+    let mut said = Vec::new();
+    if let Some(mut errors) = child.stderr.take() {
+        errors.read_to_end(&mut said)?;
+    }
+    match said.strip_suffix(READY) {
+        Some(warnings) => io::stderr().write_all(warnings).map(|()| 0),
+        None => {
+            io::stderr().write_all(&said)?;
+            let status = child.wait()?.code();
+            Ok(status.and_then(|code| u8::try_from(code).ok()).unwrap_or(1))
+        }
+    }
 }
