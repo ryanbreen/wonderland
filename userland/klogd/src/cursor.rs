@@ -98,6 +98,78 @@ impl Log {
         Ok(())
     }
 
+    /// Whether the file is one that this log goes on with: its own, an empty one, or none yet.
+    fn continues(&self) -> io::Result<bool> {
+        let mut start = Vec::new();
+        match fs::File::open(&self.path) {
+            Ok(file) => file.take(self.header.len() as u64).read_to_end(&mut start)?,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => 0,
+            Err(e) => return Err(e),
+        };
+        Ok(start.is_empty() || start == self.header)
+    }
+
+    /// The file for appending, and its length. A new one is never open to others, whatever
+    /// the umask is.
+    fn open(&self) -> io::Result<(fs::File, u64)> {
+        let file = OpenOptions::new()
+            .append(true)
+            .create(true)
+            .mode(0o640)
+            .open(&self.path)?;
+        let length = file.metadata()?.len();
+        Ok((file, length))
+    }
+
+    /// Put `data` at the end of the file, and return when the disk has it.
+    ///
+    /// A file of another boot, and one that would pass LIMIT, is archived first. After an
+    /// error the file is as long as before, as far as the system allows that.
+    fn append(&mut self, data: &[u8]) -> io::Result<()> {
+        let first = !self.initialized;
+        if first {
+            fs::create_dir_all(directory(&self.path))?;
+            if !self.continues()? {
+                self.rotate()?;
+            }
+            self.initialized = true;
+        }
+        let mut text = Vec::new();
+        if self.lost != 0 {
+            // A line that a crash or a full disk cut off ends at the first newline.
+            write!(text, "\n[log] lost lines={} reason=write-error\n", self.lost)?;
+        }
+        text.extend_from_slice(data);
+        if (self.header.len() + text.len()) as u64 > LIMIT {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "record longer than the log file may be",
+            ));
+        }
+        let (mut file, mut length) = self.open()?;
+        if length + text.len() as u64 > LIMIT {
+            self.rotate()?;
+            (file, length) = self.open()?;
+        }
+        if first || length == 0 {
+            protect(&file)?;
+        }
+        if length == 0 {
+            text.splice(..0, self.header.iter().copied());
+        }
+        if let Err(e) = file.write_all(&text).and_then(|()| file.sync_all()) {
+            // The caller counts all of `data` as lost, so none of it may stay.
+            let _ = file.set_len(length);
+            return Err(e);
+        }
+        if length == 0 {
+            // fsync(2): the name of a new file needs a sync of its folder.
+            sync_directory(directory(&self.path))?;
+        }
+        self.lost = 0;
+        Ok(())
+    }
+
     pub fn record(&mut self, data: &[u8]) {
         if self.append(data).is_err() {
             let lines = data.iter().filter(|&&b| b == b'\n').count().max(1);
@@ -105,6 +177,11 @@ impl Log {
         }
     }
 }
+
+const LINE_TOO_LONG: &[u8] = b"[log] lost lines=1 stream=kernel reason=line-too-long\n";
+/// Lines are written once they come to this many bytes. That is far below LIMIT, so a file
+/// is nearly full when it is archived.
+const RECORDS_AT_ONCE: usize = 16 * 1024;
 
 /// A stream's bounded partial line. A line longer than LINE_LIMIT is discarded
 /// through its newline and reported, rather than truncated or allowed to grow.
@@ -115,6 +192,13 @@ pub struct Lines {
 }
 
 impl Lines {
+    /// What a cursor keeps of the stream: 1 while a long line is being discarded, and
+    /// otherwise 0, then the partial line.
+    fn checkpoint(&self) -> Vec<u8> {
+        let mut bytes = vec![u8::from(self.discarded)];
+        bytes.extend_from_slice(&self.pending);
+        bytes
+    }
 
     fn restore(bytes: &[u8]) -> Option<Self> {
         let (&discarded, pending) = bytes.split_first()?;
@@ -125,6 +209,47 @@ impl Lines {
             pending: pending.to_vec(),
             discarded: discarded == 1,
         })
+    }
+
+    /// Add a part of a line to the partial one.
+    fn hold(&mut self, part: &[u8]) {
+        if self.pending.len() + part.len() > LINE_LIMIT {
+            self.discarded = true;
+        }
+        if self.discarded {
+            self.pending.clear();
+        } else {
+            self.pending.extend_from_slice(part);
+        }
+    }
+
+    /// Take the next bytes of the stream, and log the lines that they complete.
+    ///
+    /// Each record waits for the disk, so the lines go there together.
+    pub fn feed(&mut self, bytes: &[u8], log: &mut Log) {
+        let mut records = Vec::new();
+        let mut rest = bytes;
+        while let Some(end) = rest.iter().position(|&b| b == b'\n') {
+            self.hold(&rest[..end]);
+            rest = &rest[end + 1..];
+            if self.discarded {
+                records.extend_from_slice(LINE_TOO_LONG);
+            } else {
+                records.extend_from_slice(b"[kernel] ");
+                records.extend_from_slice(&self.pending);
+                records.push(b'\n');
+            }
+            self.discarded = false;
+            self.pending.clear();
+            if records.len() >= RECORDS_AT_ONCE {
+                log.record(&records);
+                records.clear();
+            }
+        }
+        self.hold(rest);
+        if !records.is_empty() {
+            log.record(&records);
+        }
     }
 
     fn finish(&mut self, log: &mut Log) {
@@ -530,6 +655,10 @@ impl Follower {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    /// The number of the next test's folder.
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
 
     struct Fixture(PathBuf);
     impl Fixture {
@@ -704,5 +833,79 @@ mod tests {
             .unwrap()
             .windows(12)
             .any(|w| w == b"[kernel] a\xff\n"));
+    }
+
+    #[test]
+    fn long_lines_are_counted_and_the_longest_allowed_is_kept() {
+        let f = Fixture::new();
+        let mut log = Log::new(&f.log(), "boot").unwrap();
+        let mut lines = Lines::default();
+        let longest = vec![b'a'; LINE_LIMIT];
+        for piece in [&longest[..], b"\n", &longest, b"b", b"rest of it"] {
+            lines.feed(piece, &mut log);
+        }
+        assert!(!f.content().contains("line-too-long"), "before its end");
+        // The state survives a restart in the middle of the line.
+        assert_eq!(lines.checkpoint(), [1]);
+        let mut lines = Lines::restore(&lines.checkpoint()).unwrap();
+        lines.feed(b"end\n\nnext", &mut log);
+        assert_eq!(lines.checkpoint(), b"\0next");
+        let expected = format!(
+            "[kernel] {}\n[log] lost lines=1 stream=kernel reason=line-too-long\n[kernel] \n",
+            "a".repeat(LINE_LIMIT)
+        );
+        assert_eq!(f.content().split_once('\n').unwrap().1, expected);
+    }
+
+    #[test]
+    fn a_failed_write_is_counted_and_reported_by_the_next() {
+        let f = Fixture::new();
+        let mut log = Log::new(&f.log(), "boot").unwrap();
+        fs::remove_file(f.log()).unwrap();
+        fs::create_dir(f.log()).unwrap();
+        log.record(b"[kernel] one\n[kernel] two\n");
+        log.record(b"[kernel] three\n");
+        assert_eq!(log.lost, 3);
+        assert!(log.append(b"").is_err());
+        assert_eq!(log.lost, 3);
+        fs::remove_dir(f.log()).unwrap();
+        log.record(b"[kernel] four\n");
+        assert_eq!(log.lost, 0);
+        let (header, rest) = f.content().split_once('\n').map(|(a, b)| (a.to_owned(), b.to_owned())).unwrap();
+        assert!(header.starts_with("BREENIX-LOG 1 boot=boot "));
+        assert_eq!(rest, "\n[log] lost lines=3 reason=write-error\n[kernel] four\n");
+    }
+
+    #[test]
+    fn a_file_is_filled_to_the_limit_and_then_archived() {
+        let f = Fixture::new();
+        let mut log = Log::new(&f.log(), "boot").unwrap();
+        let mode = |path: PathBuf| fs::metadata(path).unwrap().mode() & 0o7777;
+        assert_eq!(mode(f.log()), 0o640);
+        let header = f.content();
+        let room = LIMIT as usize - header.len();
+        log.append(&vec![b'a'; room]).unwrap();
+        assert_eq!(fs::metadata(f.log()).unwrap().len(), LIMIT);
+        log.append(b"b").unwrap();
+        assert_eq!(f.archive().len() as u64, LIMIT);
+        assert_eq!(f.content(), format!("{header}b"));
+        assert_eq!(mode(f.log()), 0o640);
+        // What fits in no file is refused, and archives nothing.
+        assert!(log.append(&vec![b'c'; room + 1]).is_err());
+        assert_eq!(f.content(), format!("{header}b"));
+    }
+
+    #[test]
+    fn an_empty_file_gets_its_header_and_a_strange_one_is_archived() {
+        let f = Fixture::new();
+        fs::write(f.log(), b"").unwrap();
+        fs::set_permissions(f.log(), fs::Permissions::from_mode(0o666)).unwrap();
+        drop(Log::new(&f.log(), "boot").unwrap());
+        assert!(f.content().starts_with("BREENIX-LOG 1 boot=boot "));
+        assert_eq!(fs::metadata(f.log()).unwrap().mode() & 0o7777, 0o640);
+        assert!(!f.0.join("kernel.log.1").exists());
+        fs::write(f.log(), b"BREENIX-LOG").unwrap();
+        drop(Log::new(&f.log(), "boot").unwrap());
+        assert_eq!(f.archive(), "BREENIX-LOG");
     }
 }
