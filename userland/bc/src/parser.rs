@@ -275,6 +275,8 @@ fn opening_paren(words: &[String], index: usize) -> Option<usize> {
 /// Something to report about the statements, on a line.
 pub struct Note {
     pub row: usize,
+    /// How many tokens were read before it.
+    pub at: usize,
     pub message: String,
     /// Standard syntax lacks this, though this program accepts it.
     pub extension: bool,
@@ -303,8 +305,9 @@ struct Parser<'a> {
     compared: bool,
     /// Where the current line or definition began: a definition stands alone.
     start: usize,
-    /// Where parsing went on after the last syntax error.
-    resumed: Option<usize>,
+    /// Where parsing went on after the last syntax error, which is below zero
+    /// when that was in the statements before.
+    resumed: Option<isize>,
     code: usize,
     stack: Stack,
     /// The statements nest too deeply, and nothing after that is read.
@@ -312,12 +315,14 @@ struct Parser<'a> {
 }
 /// Parse the statements of `lexer`, whose end counts for line `end`. The notes
 /// are in the order of the statements and include the syntax errors. The
-/// statements are None when they nest too deeply.
+/// statements are None when they nest too deeply. `resumed` is kept from the
+/// statements before for the ones after.
 pub fn parse(
     lexer: &Lexer,
     end: usize,
     voids: &mut HashMap<String, bool>,
     stack: Stack,
+    resumed: &mut Option<isize>,
 ) -> (Vec<Note>, Option<Vec<Step>>) {
     let mut p = Parser {
         words: &lexer.tokens,
@@ -332,7 +337,7 @@ pub fn parse(
         loops: 0,
         compared: false,
         start: 0,
-        resumed: None,
+        resumed: *resumed,
         code: 0,
         stack,
         exhausted: false,
@@ -343,6 +348,14 @@ pub fn parse(
         p.recover();
         list.extend(p.list());
     }
+    // The end of the line is a token too. An error that nothing but this end
+    // follows is over with it.
+    let count = p.words.len() as isize;
+    *resumed = p
+        .resumed
+        .filter(|at| *at < count)
+        .map(|at| at - count - 1)
+        .filter(|at| *at > -3);
     list.append(&mut p.broken);
     (p.notes, (!p.exhausted).then_some(list))
 }
@@ -376,9 +389,10 @@ impl<'a> Parser<'a> {
     /// Report a syntax error, unless fewer than three tokens followed the last
     /// one, and go on at the next token that can begin a statement.
     fn recover(&mut self) {
-        if self.resumed.is_none_or(|at| self.at >= at + 3) {
+        let at = self.at as isize;
+        if self.resumed.is_none_or(|resumed| at >= resumed + 3) {
             self.mistake("syntax error");
-        } else if self.resumed == Some(self.at) {
+        } else if self.resumed == Some(at) {
             self.at += 1;
         }
         while self.words.get(self.at).is_some_and(|s| {
@@ -390,7 +404,7 @@ impl<'a> Parser<'a> {
             self.at += 1;
         }
         self.at = self.at.min(self.words.len());
-        self.resumed = Some(self.at);
+        self.resumed = Some(self.at as isize);
     }
     fn eat(&mut self, s: &str) -> bool {
         if self.peek() == s {
@@ -410,6 +424,7 @@ impl<'a> Parser<'a> {
     fn note_at(&mut self, row: usize, extension: bool, message: impl Into<String>) {
         self.notes.push(Note {
             row,
+            at: self.at,
             message: message.into(),
             extension,
         })

@@ -847,6 +847,26 @@
         "-man"
       ],
       "source": "gnu"
-    }
+    },
+    {"id": "spaces-that-hold", "argv": ["-K", "utf8"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
+    {"id": "tabs-after-a-break", "argv": ["-"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
+    {"id": "bytes-outside-latin1", "argv": ["-man"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
+    {"id": "narrow-titles", "argv": ["-man", "-rLL=36n", "-rLT=36n"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
+    {"id": "wide-table-warnings", "argv": ["-t", "-man", "-rLL=40n"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
+    {"id": "french", "argv": ["-K", "utf8", "-man", "-mfr", "-rLL=44n"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
+    {"id": "german", "argv": ["-K", "utf8", "-man", "-mde", "-rLL=44n"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
+    {"id": "japanese-lines", "argv": ["-K", "utf8", "-man", "-mja", "-rLL=44n"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
+    {"id": "language-requests", "argv": ["-K", "utf8"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
+    {"id": "links-in-lines", "argv": ["-man", "-c"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
+    {"id": "centered-too-long", "argv": ["-man", "-rLL=40n"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
+    {"id": "tags-without-filling", "argv": ["-man"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
+    {"id": "later-escapes", "argv": ["-man"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
+    {"id": "escapes-in-names", "argv": ["-"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
+    {"id": "short-rules", "argv": ["-"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
+    {"id": "warning-kinds", "argv": ["-man", "-ww", "-Wfont", "-wnone"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
+    {"id": "tag-after-synopsis", "argv": ["-man"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
+    {"id": "mdoc-name-before-a-macro", "argv": ["-mdoc"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
+    {"id": "page-made-shorter", "argv": [], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
+    {"id": "past-the-page-end", "argv": [], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}}
   ]
 }

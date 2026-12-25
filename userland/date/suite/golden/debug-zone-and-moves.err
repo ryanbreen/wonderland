@@ -1,0 +1,21 @@
+{prog}: parsed date part: (Y-M-D) 2020-03-28
+{prog}: parsed time part: 02:30:00
+{prog}: parsed zone part: UTC-05
+{prog}: parsed relative part: +1 month(s)
+{prog}: parsed relative part: +1 month(s) +3 day(s)
+{prog}: parsed relative part: +1 month(s) +3 day(s) -2 hour(s)
+{prog}: input timezone: parsed date/time string (-05)
+{prog}: using specified time as starting value: '02:30:00'
+{prog}: starting date/time: '(Y-M-D) 2020-03-28 02:30:00 TZ=-05'
+{prog}: warning: when adding relative months/years, it is recommended to specify the 15th of the months
+{prog}: warning: when adding relative days, it is recommended to specify noon
+{prog}: after date adjustment (+0 years, +1 months, +3 days),
+{prog}:     new date/time = '(Y-M-D) 2020-05-01 02:30:00 TZ=-05'
+{prog}: '(Y-M-D) 2020-05-01 02:30:00 TZ=-05' = 1588318200 epoch-seconds
+{prog}: after time adjustment (-2 hours, +0 minutes, +0 seconds, +0 ns),
+{prog}:     new time = 1588311000 epoch-seconds
+{prog}: timezone: TZ="UTC" environment value
+{prog}: final: 1588311000.000000000 (epoch-seconds)
+{prog}: final: (Y-M-D) 2020-05-01 05:30:00 (UTC)
+{prog}: final: (Y-M-D) 2020-05-01 05:30:00 (UTC+00)
+{prog}: output format: '%s'

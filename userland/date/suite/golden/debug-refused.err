@@ -1,0 +1,49 @@
+{prog}: parsed date part: (Y-M-D) 2020-01-02
+{prog}: parsed time part: 25:00:00
+{prog}: input timezone: TZ="UTC" environment value
+{prog}: error: invalid hour 25
+{prog}: invalid date '2020-01-02 25:00'
+{prog}: parsed date part: (Y-M-D) 2020-01-02
+{prog}: parsed date part: 
+{prog}: parsed zone part: UTC-05
+{prog}: parsed zone part: 
+{prog}: input timezone: parsed date/time string (-06)
+{prog}: error: seen multiple date parts
+{prog}: error: seen multiple time-zone parts
+{prog}: invalid date '2020-01-02 2020-01-03 EST CST'
+{prog}: parsed date part: (Y-M-D) 2020-01-02
+{prog}: parsed time part: 03:60:00
+{prog}: input timezone: TZ="UTC" environment value
+{prog}: using specified time as starting value: '03:60:00'
+{prog}: error: invalid date/time value:
+{prog}:     user provided time: '(Y-M-D) 2020-01-02 03:60:00'
+{prog}:        normalized time: '(Y-M-D) 2020-01-02 04:00:00'
+{prog}:                                             -- --
+{prog}:      possible reasons:
+{prog}:        numeric values overflow;
+{prog}:        missing timezone
+{prog}: invalid date '2020-01-02 03:60'
+{prog}: parsed date part: (Y-M-D) 2020-03-29
+{prog}: parsed time part: 02:30:00
+{prog}: input timezone: TZ="CET-1CEST,M3.5.0,M10.5.0/3" in date string
+{prog}: using specified time as starting value: '02:30:00'
+{prog}: error: invalid date/time value:
+{prog}:     user provided time: '(Y-M-D) 2020-03-29 02:30:00'
+{prog}:        normalized time: '(Y-M-D) 2020-03-29 03:30:00'
+{prog}:                                             --
+{prog}:      possible reasons:
+{prog}:        nonexistent due to daylight-saving time;
+{prog}:        numeric values overflow;
+{prog}:        missing timezone
+{prog}: invalid date 'TZ="CET-1CEST,M3.5.0,M10.5.0/3" 2020-03-29 02:30'
+{prog}: parsed date part: (Y-M-D) 2020-13-01
+{prog}: input timezone: TZ="UTC" environment value
+{prog}: warning: using midnight as starting time: 00:00:00
+{prog}: error: invalid date/time value:
+{prog}:     user provided time: '(Y-M-D) 2020-13-01 00:00:00'
+{prog}:        normalized time: '(Y-M-D) 2021-01-01 00:00:00'
+{prog}:                                  ---- --
+{prog}:      possible reasons:
+{prog}:        numeric values overflow;
+{prog}:        missing timezone
+{prog}: invalid date '2020-13-01'

@@ -344,6 +344,9 @@
       ],
       "source": "gnu"
     },
-    {"id": "letters-of-lzip", "argv": ["-c", "one", "two"], "fixture": "letters-of-lzip", "source": "gnu"}
+    {"id": "letters-of-lzip", "argv": ["-c", "one", "two"], "fixture": "letters-of-lzip", "source": "gnu"},
+    {"id": "headings-of-other-languages", "argv": ["ru.1", "sr.1", "hu.1"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}, "fixture": "headings-of-other-languages"},
+    {"id": "systems-and-quotes", "argv": ["fx.4", "at.7", "dq.1"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "systems-and-quotes"},
+    {"id": "requests-in-name", "argv": ["pd.1", "ix.3", "last.3"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}, "fixture": "requests-in-name"}
   ]
 }

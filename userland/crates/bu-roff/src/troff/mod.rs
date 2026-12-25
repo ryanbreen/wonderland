@@ -3,6 +3,7 @@
 //! documents and reading its output.
 mod input;
 mod layout;
+mod locale;
 mod man;
 mod mdoc;
 mod names;
@@ -12,10 +13,13 @@ mod request;
 mod table;
 mod tty;
 mod www;
+mod warning;
 
 use crate::glyphs::GLYPHS;
 use input::{Item, Kind, Text, Tok};
 use layout::{quantum, Env, Glyph, Node};
+pub use locale::has_locale;
+pub use warning::Warnings;
 use std::{
     collections::{HashMap, HashSet},
     io::Write,
@@ -54,6 +58,10 @@ pub struct Settings {
     /// page's `.TH` or `.Dd`, so that they replace what the page defined
     /// before it, as `-mandoc` does.
     pub mandoc: bool,
+    /// The languages whose macro files to load, if there are any.
+    pub locales: Vec<String>,
+    /// The language to divide words in, if it is not that of the files.
+    pub hyphens: Option<String>,
     /// Set tables, as tbl(1) would have before.
     pub tables: bool,
     /// Registers and strings to set, with a register's value an expression.
@@ -62,6 +70,8 @@ pub struct Settings {
     pub first_page: Option<i64>,
     /// The ranges of pages to print; none for all.
     pub pages: Vec<(i64, i64)>,
+    /// The warnings to give.
+    pub warnings: Warnings,
     /// Another document could not be read, so the last line stays unfinished.
     pub truncated: bool,
 }
@@ -202,6 +212,7 @@ struct Troff<'a> {
     blank_macro: Option<String>,
     space_macro: Option<String>,
 
+    locale: &'static locale::Locale,
     man: Option<man::Man>,
     mdoc: Option<Box<mdoc::Mdoc>>,
     /// The macros a page uses are not known yet.
@@ -239,6 +250,14 @@ pub fn nroff(
     }
     if !settings.man && settings.mandoc {
         troff.load_mdoc();
+    }
+    for name in &settings.locales {
+        if let Some(locale) = locale::named(name) {
+            troff.set_locale(locale);
+        }
+    }
+    if let Some(language) = &settings.hyphens {
+        troff.env.hyphen_language = language.clone();
     }
     for (name, document) in documents {
         troff.push_file(document, name);
@@ -312,6 +331,7 @@ impl<'a> Troff<'a> {
             end_macro: None,
             blank_macro: None,
             space_macro: None,
+            locale: &locale::ENGLISH,
             man: None,
             mdoc: None,
             choosing: settings.man && settings.mandoc,
@@ -328,6 +348,20 @@ impl<'a> Troff<'a> {
     /// Report a problem at the current place in the input.
     fn say(&mut self, message: &str) {
         self.say_as("troff", message);
+    }
+
+    /// Report one of the kinds of warnings that -w and -W choose from.
+    fn warn(&mut self, kind: &str, message: &str) {
+        if self.settings.warnings.has(kind) {
+            self.say(&format!("warning: {message}"));
+        }
+    }
+
+    /// The same for something without a definition, which is named once.
+    fn warn_undefined(&mut self, kind: &str, what: &str, name: &str) {
+        if self.settings.warnings.has(kind) && self.unknown.insert(format!("{kind} {name}")) {
+            self.warn(kind, &format!("{what} '{name}' not defined"));
+        }
     }
 
     fn say_as(&mut self, who: &str, message: &str) {
@@ -392,10 +426,7 @@ impl<'a> Troff<'a> {
                 self.end_man();
             }
             self.done = true;
-            // A page that the last line filled is not followed by another.
-            let empty = self.top.cells.is_empty() && self.top.lines.is_empty();
-            let blank = self.top.position == 0 && empty;
-            if self.top.started && !(blank && self.pages > 0) {
+            if self.top.started {
                 self.eject();
             }
         } else if self.top.started {
@@ -529,6 +560,7 @@ impl<'a> Troff<'a> {
             width: columns * HORIZONTAL,
             style: self.env.style(),
             code,
+            linked: false,
         })
     }
 
@@ -550,9 +582,7 @@ impl<'a> Troff<'a> {
     }
 
     fn warn_unknown(&mut self, name: &str) {
-        if self.unknown.insert(name.to_owned()) {
-            self.say(&format!("warning: special character '{name}' not defined"));
-        }
+        self.warn_undefined("char", "special character", name);
     }
 
     /// A special character by its groff_char(7) name.
@@ -618,9 +648,7 @@ impl<'a> Troff<'a> {
         // Whatever the device, no control character reaches the terminal.
         if c.is_ascii_control() {
             let code = c as u32;
-            self.say(&format!(
-                "warning: character with input code {code} not defined"
-            ));
+            self.warn("char", &format!("character with input code {code} not defined"));
             return None;
         }
         // A soft hyphen has no form of its own in the smaller sets.

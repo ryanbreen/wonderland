@@ -1,0 +1,1 @@
+{"entries": [{"kind": "file", "path": "ru.1", "text": ".TH RU 1\n.SH НАИМЕНОВАНИЕ\nпроба \\- краткое описание\n"}, {"kind": "file", "path": "sr.1", "text": ".TH SR 1\n.SH НАЗИВ\nпроба \\- кратак опис\n"}, {"kind": "file", "path": "hu.1", "text": ".TH HU 1\n.SH NEV\nproba \\- az első sor\n"}]}

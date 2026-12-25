@@ -40,5 +40,7 @@ A shell expecting text cannot interpret a stream of key codes.
 Arrange to restore text mode before changing a working console.
 .SH NOTES
 On Linux, kbd_mode sends the same keyboard mode requests to the kernel. macOS has no console keyboard. When no console can be found it prints "Couldn't get a file descriptor referring to the console." and exits 1; a \-C device that is not a console is named instead, as "Couldn't open" followed by the device.
+.SH EXIT STATUS
+0 on success, 1 when a request failed, and 64 when an option or an argument is wrong.
 .SH SEE ALSO
 .BR showkey (1)

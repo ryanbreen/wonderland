@@ -1,0 +1,32 @@
+{prog}: parsed date part: (Y-M-D) 2020-01-01
+{prog}: parsed time part: 12:1700000000000000000:00
+{prog}: input timezone: TZ="UTC" environment value
+{prog}: using specified time as starting value: '12:908722176:00'
+{prog}: error: invalid date/time value:
+{prog}:     user provided time: '(Y-M-D) 2020-01-01 12:908722176:00'
+{prog}:        normalized time: '(Y-M-D) 3747-10-11 13:36:00'
+{prog}:                                  ---- -- -- -- --
+{prog}:      possible reasons:
+{prog}:        invalid day/month combination;
+{prog}:        numeric values overflow;
+{prog}:        missing timezone
+{prog}: invalid date '2020-01-01 12:1700000000000000000'
+{prog}: parsed date part: (Y-M-D) 2020-01-02
+{prog}: parsed day part: 9223372036854775807 Mon (day ordinal=9223372036854775807 number=1)
+{prog}: input timezone: TZ="UTC" environment value
+{prog}: warning: using midnight as starting time: 00:00:00
+{prog}: warning: day (9223372036854775807 Mon) ignored when explicit dates are given
+{prog}: starting date/time: '(Y-M-D) 2020-01-02 00:00:00'
+{prog}: '(Y-M-D) 2020-01-02 00:00:00' = 1577923200 epoch-seconds
+{prog}: timezone: TZ="UTC" environment value
+{prog}: final: 1577923200.000000000 (epoch-seconds)
+{prog}: final: (Y-M-D) 2020-01-02 00:00:00 (UTC)
+{prog}: final: (Y-M-D) 2020-01-02 00:00:00 (UTC+00)
+{prog}: output format: '%s'
+{prog}: parsed number of seconds part: number of seconds: -1
+{prog}: input timezone: '@timespec' - always UTC
+{prog}: timezone: TZ="UTC" environment value
+{prog}: final: -1.750000000 (epoch-seconds)
+{prog}: final: (Y-M-D) 1969-12-31 23:59:59 (UTC)
+{prog}: final: (Y-M-D) 1969-12-31 23:59:59 (UTC+00)
+{prog}: output format: '%s'

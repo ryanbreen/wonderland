@@ -28,7 +28,7 @@ Show each name and summary in the NAME section of the manual pages in FILEs.
   -f, --filters             show the preprocessors a page needs
   -m, --man                 the files are page sources (the default)
   -w, --whatis              show the names and summaries (the default)
-  -?, --help                show this help and exit
+  -?, -h, --help            show this help and exit
       --usage               show the synopsis and exit
   -V, --version             show the version and exit
 ",
@@ -40,6 +40,7 @@ Show each name and summary in the NAME section of the manual pages in FILEs.
         Spec::new("man", Some('m'), Flag),
         Spec::new("whatis", Some('w'), Flag),
         Spec::new("help", Some('?'), Flag),
+        Spec::short_only("help", 'h'),
         Spec::new("usage", None, Flag),
         Spec::new("version", Some('V'), Flag),
     ],

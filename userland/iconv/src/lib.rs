@@ -241,29 +241,67 @@ fn illegal(pos: u64) -> io::Error {
     io::Error::other(format!("illegal input sequence at position {pos}"))
 }
 
-fn output(path: &OsStr, inputs: &[&OsStr]) -> io::Result<File> {
+/// The output, and whether it is one of the inputs too, which are to be read to
+/// their end before it changes. An input that cannot be read ends this before
+/// the output changes, as in the original.
+fn output(path: &OsStr, inputs: &[&OsStr]) -> io::Result<(File, bool)> {
     // Check the opened file before truncating it. A redirected stdin can
     // refer to the same inode even when no input path was supplied.
     let file = File::options()
         .write(true)
         .create(true)
         .truncate(false)
-        .open(path)?;
+        .open(path)
+        .map_err(|e| bu_diag::labeled("cannot open output file", e))?;
+    for name in inputs.iter().filter(|name| **name != "-") {
+        const READ: u32 = 4;
+        bu_sys::check_access(name.as_bytes(), READ).map_err(|e| no_input(name, e))?;
+    }
     let dest = file.metadata()?;
     if dest.is_file() {
         for name in inputs {
             let src = if *name == "-" {
-                File::from(io::stdin().as_fd().try_clone_to_owned()?).metadata()?
+                File::from(io::stdin().as_fd().try_clone_to_owned()?).metadata()
             } else {
-                std::fs::metadata(name)?
+                std::fs::metadata(name)
             };
-            if src.dev() == dest.dev() && src.ino() == dest.ino() {
-                return Err(io::Error::other("input and output are the same file"));
+            if src.is_ok_and(|src| src.dev() == dest.dev() && src.ino() == dest.ino()) {
+                return Ok((file, true));
             }
         }
         file.set_len(0)?;
     }
-    Ok(file)
+    Ok((file, false))
+}
+
+fn no_input(name: &OsStr, error: io::Error) -> io::Error {
+    let name = bu_diag::option_value(name);
+    bu_diag::labeled(format!("cannot open input file `{name}'"), error)
+}
+
+/// Write to a scratch file, for an output that is still to be read.
+fn aside(run: impl FnOnce(&mut dyn Write) -> io::Result<()>) -> io::Result<bu_sys::ScratchFile> {
+    let mut random = [0; 8];
+    bu_sys::random_bytes(&mut random)?;
+    let name = format!("iconv.{:016x}", u64::from_ne_bytes(random));
+    let (scratch, file) = bu_sys::ScratchFile::create(std::env::temp_dir().join(name))
+        .map_err(|e| bu_diag::labeled("cannot create a temporary file", e))?;
+    bu_io::buffered(bu_diag::Labeled::new(WRITING, file), |out| run(out))?;
+    Ok(scratch)
+}
+
+/// Put the whole result in the place of what the file held. When that fails, as
+/// on a full disk, the file holds neither, so the result is kept.
+fn replace(mut file: File, result: bu_sys::ScratchFile) -> io::Result<()> {
+    let mut text = File::open(result.path())?;
+    let done = io::copy(&mut text, &mut file).and_then(|length| file.set_len(length));
+    done.or_else(|e| {
+        let name = result.path().to_owned();
+        result.keep()?;
+        let name = bu_diag::option_value(name.as_os_str());
+        bu_sys::eprintln!("iconv: the whole result is in {name}");
+        Err(bu_diag::labeled(WRITING, e))
+    })
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
@@ -342,11 +380,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             let input = match bu_io::input(path) {
                 Ok(input) => bu_diag::Labeled::new("error while reading the input", input),
                 Err(e) => {
-                    let name = bu_diag::option_value(path);
-                    diag.error(
-                        bu_diag::labeled(format!("cannot open input file `{name}'"), e),
-                        1,
-                    );
+                    diag.error(no_input(path, e), 1);
                     failed = true;
                     continue;
                 }
@@ -372,8 +406,15 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     };
     let result = match val("output") {
         Some(path) => match output(path, &p.operands) {
-            Ok(file) => bu_io::buffered(bu_diag::Labeled::new(WRITING, file), |out| run(out)),
-            Err(e) => return diag.operand(path, bu_diag::file_error(&e)),
+            Ok((file, false)) => {
+                bu_io::buffered(bu_diag::Labeled::new(WRITING, file), |out| run(out))
+            }
+            Ok((file, true)) => match aside(|out| run(out)) {
+                // An error leaves the file as it was, unless -c asks to go on.
+                Ok(_) if failed && !cv.discard => Ok(()),
+                result => result.and_then(|result| replace(file, result)),
+            },
+            Err(e) => return diag.error(e, 1),
         },
         None => bu_diag::stdout(|out| run(out)),
     };

@@ -7,7 +7,7 @@ mandb \- create or update the index of the manual pages
 Record the name and summary of every manual page in a hierarchy's index, for
 apropos(1), whatis(1), catman(8), and man(1). MANPATH lists the hierarchies,
 separated by colons. Without it they are manpath(1)'s, and for the superuser
-every hierarchy that the system's configuration names as well.
+every hierarchy that the system's configuration names, whatever MANPATH says.
 .PP
 A hierarchy has section directories, such as man1, with a page in each file,
 such as ls.1 or ls.1.gz. mandb reads only the section directories in which a page
@@ -55,7 +55,7 @@ Only check the pages: print the warnings, and write nothing.
 \fB\-u\fR, \fB\-\-user\-db\fR
 Leave the indexes of the system's hierarchies alone.
 .TP
-\fB\-?\fR, \fB\-\-help\fR
+\fB\-?\fR, \fB\-h\fR, \fB\-\-help\fR
 Show the help and exit.
 .TP
 \fB\-\-usage\fR
@@ -119,7 +119,8 @@ are still updated then. Warnings about pages do not change the status.
 .SH ENVIRONMENT
 .TP
 .B MANPATH
-The hierarchies to index when none are given, as manpath(1) explains.
+The hierarchies to index when none are given, as manpath(1) explains. The
+superuser's is not used.
 .SH FILES
 .TP
 .B index.db

@@ -116,6 +116,14 @@ pub(super) fn value(name: &str, query: Query, path: &Path) -> Option<io::Result<
             let online = fs::read_to_string("/sys/devices/system/cpu/online").ok()?;
             number(processors(&online)?)
         }
+        // Memory in buffers does not count.
+        System(86) => {
+            let memory = fs::read_to_string("/proc/meminfo").ok()?;
+            let free = memory.lines().find_map(|l| l.strip_prefix("MemFree:"))?;
+            let kib: u64 = free.trim().strip_suffix("kB")?.trim().parse().ok()?;
+            let page = u64::try_from(bu_sys::configuration::system(30).ok()??).ok()?;
+            number(kib * 1024 / page)
+        }
         File(key) => return Some(file(key, path)),
         Library(name) => version().map(|v| format!("{name} {v}").into_bytes()),
         Cache(level, kind, what) => cache(level, kind, what),

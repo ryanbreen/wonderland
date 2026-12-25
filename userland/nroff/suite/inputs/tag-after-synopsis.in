@@ -1,0 +1,17 @@
+.TH A 1
+.SH NAME
+a \- b
+.SH S
+.SY cmd
+.OP \-a x
+.YS
+.TP
+q
+end
+.IP long
+end
+.PP
+x
+.TP
+q
+end
