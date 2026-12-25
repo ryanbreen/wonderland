@@ -228,7 +228,7 @@ fn publish(path: &Path, data: &[u8], owner: Option<(u32, u32)>) -> io::Result<()
 /// Report what is wrong with a table, as the reference does, from the name it was
 /// read under.
 fn checked(data: &[u8], name: &OsStr) -> io::Result<()> {
-    let Err(e) = bu_cron::parse(data) else {
+    let Err(e) = bu_cron::check(data) else {
         for line in bu_cron::warnings(data) {
             writeln!(bu_sys::messages(), "{line}")?;
         }

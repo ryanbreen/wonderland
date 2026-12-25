@@ -3,14 +3,14 @@
 use super::Env;
 use std::io::{self, BufRead, Write};
 
-/// Whether MAILTO can go on the mailer's command line. A name that starts with a
-/// hyphen would be read as an option, and one with a blank or a shell character is
-/// no address, so no mail is sent for it.
+/// Whether MAILTO can go on the mailer's command line, as the reference has it. A name
+/// that starts with a hyphen would be read as an option, and one with a blank or a
+/// shell character is no address, so no mail is sent for it.
 pub fn safe(recipient: &[u8]) -> bool {
-    recipient.first().is_some_and(|c| *c != b'-')
+    recipient.first().is_some_and(u8::is_ascii_alphanumeric)
         && recipient
             .iter()
-            .all(|c| c.is_ascii_alphanumeric() || b"@!:%+-._,".contains(c))
+            .all(|c| c.is_ascii_alphanumeric() || b"@!:%+-._,/=".contains(c))
 }
 
 pub struct Message<'a> {
