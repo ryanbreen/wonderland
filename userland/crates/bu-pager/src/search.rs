@@ -42,6 +42,8 @@ pub struct Search {
     pub invert: bool,
     /// ^R: the pattern is plain text.
     as_text: bool,
+    /// A command without a pattern could not use this one, so `n` cannot either.
+    pub refused: bool,
     groups: Vec<usize>,
 }
 
@@ -178,6 +180,7 @@ impl Search {
             plain: Plain::new(opt),
             pattern: typed,
             as_text: flags.contains(&b'R'),
+            refused: false,
             backwards,
             hit: None,
             wrapped: Cell::new(false),
@@ -204,6 +207,7 @@ impl Search {
         query.hit = self.hit;
         query.hidden = self.hidden;
         query.cleared = self.cleared;
+        query.refused = self.refused;
         Ok(query)
     }
 
@@ -285,6 +289,20 @@ impl Search {
     /// Where the pattern matches what a line looks like, as a part of the line.
     pub fn range(&self, text: &[u8], from: usize) -> io::Result<Option<Range<usize>>> {
         self.on(text).range(from)
+    }
+
+    /// Whether the pattern matches in the first rows of a longer line, where the end of
+    /// the last row is not the end of the line for `$`.
+    fn in_first_rows(&self, rows: &[u8]) -> io::Result<bool> {
+        let seen = self.plain.of(rows);
+        let text = seen.as_ref().map_or(rows, |seen| &seen.text);
+        match std::str::from_utf8(text) {
+            Ok(text) if self.groups.is_empty() => {
+                let found = self.re.find_in_chunk(text, 0, (true, false));
+                Ok(found.map_err(io::Error::other)?.is_some())
+            }
+            _ => Ok(self.range(rows, 0)?.is_some()),
+        }
     }
 
     fn found(&self, text: &[u8], from: usize) -> io::Result<Option<Range<usize>>> {
@@ -395,8 +413,8 @@ impl Search {
             };
             if place.row > 0 {
                 let start = layout.start(src, place)?;
-                let text = src.text(at, start)?;
-                if self.range(&text, 0)?.is_some() != self.invert {
+                let rows = src.text(at, start)?;
+                if self.in_first_rows(&rows)? != self.invert {
                     return Ok(Some((index, at)));
                 }
             }

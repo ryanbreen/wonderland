@@ -86,16 +86,6 @@ pub(crate) fn opener_trouble(opt: &Options) -> Option<&'static str> {
         .then_some("LESSOPEN ignored: must contain exactly one %s")
 }
 
-/// The preprocessor wrote no data and opening the file itself failed.
-#[derive(Debug)]
-pub(crate) struct Fallback(pub io::Error);
-impl std::fmt::Display for Fallback {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.0.fmt(f)
-    }
-}
-impl std::error::Error for Fallback {}
-
 /// The file that LESSOPEN named did not open.
 #[derive(Debug)]
 pub(crate) struct Replacement(pub OsString, pub io::Error);
@@ -119,7 +109,8 @@ impl std::error::Error for Irregular {}
 pub(crate) struct InputFile {
     file: File,
     child: Option<Child>,
-    fallback: Option<(OsString, bool)>,
+    /// The first bytes of a preprocessor, which decided that it stands for the file.
+    start: Vec<u8>,
     /// LESSCLOSE, with the names for it: the file's own, and what stood for it.
     closer: Option<(OsString, OsString, OsString)>,
 }
@@ -168,7 +159,7 @@ impl InputFile {
         Ok(Self {
             file,
             child: None,
-            fallback: None,
+            start: Vec::new(),
             closer: None,
         })
     }
@@ -200,12 +191,29 @@ impl InputFile {
                 .take()
                 .ok_or_else(|| io::Error::other("missing preprocessor output"))?
                 .into();
-            return Ok(Self {
+            let mut input = Self {
                 file: File::from(fd),
                 child: Some(child),
-                fallback: Some((name.to_owned(), opener.double)),
-                closer: Self::closer(name, OsStr::new("-"), opt),
-            });
+                start: Vec::new(),
+                closer: None,
+            };
+            input.start.resize(BLOCK, 0);
+            let count = loop {
+                match input.file.read(&mut input.start) {
+                    Err(e) if e.kind() == io::ErrorKind::Interrupted => (),
+                    count => break count?,
+                }
+            };
+            input.start.truncate(count);
+            // One that writes nothing leaves the file as it is, or empty for `||`.
+            if count == 0 {
+                let status = input.child.as_mut().map(Child::wait).transpose()?;
+                if !(opener.double && status.is_some_and(|status| status.success())) {
+                    return Self::plain(name, special);
+                }
+            }
+            input.closer = Self::closer(name, OsStr::new("-"), opt);
+            return Ok(input);
         }
         let output = cmd.stdin(Stdio::inherit()).output()?.stdout;
         let replacement = output.split(|&b| b == b'\n').next().unwrap_or_default();
@@ -240,22 +248,12 @@ impl InputFile {
     }
 
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        let count = self.file.read(buf)?;
-        if let Some((name, double)) = self.fallback.take() {
-            if count == 0 {
-                let success = self
-                    .child
-                    .take()
-                    .ok_or_else(|| io::Error::other("missing preprocessor"))?
-                    .wait()?
-                    .success();
-                if !(double && success) {
-                    *self = Self::plain(&name, true)
-                        .map_err(|e| io::Error::new(e.kind(), Fallback(e)))?;
-                    return self.file.read(buf);
-                }
-            }
+        if self.start.is_empty() {
+            return self.file.read(buf);
         }
+        let count = self.start.len().min(buf.len());
+        buf[..count].copy_from_slice(&self.start[..count]);
+        self.start.drain(..count);
         Ok(count)
     }
 
@@ -303,7 +301,7 @@ impl Source {
         let input = InputFile {
             file: File::open("/dev/null")?,
             child: None,
-            fallback: None,
+            start: Vec::new(),
             closer: None,
         };
         let mut src = Self::new(input, opt)?;
@@ -480,7 +478,7 @@ impl Source {
         if self.eof {
             return Ok(false);
         }
-        if !bu_sys::screen::pager_ready(self.input.file.as_fd())? {
+        if self.input.start.is_empty() && !bu_sys::screen::pager_ready(self.input.file.as_fd())? {
             return Ok(false);
         }
         let mut buf = [0; BLOCK];

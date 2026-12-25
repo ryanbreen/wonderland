@@ -143,6 +143,32 @@ class Pager(unittest.TestCase):
             self.quit()
             self.assertEqual(log.read_bytes(), text + b"the end\n")
 
+    def test_file_on_the_screen_stays_open(self):
+        # `:e` with the pipe itself in front does not wait for the end of the pipe.
+        with tempfile.TemporaryDirectory() as root:
+            log = Path(root) / "log"
+            self.launch("-o", log, "-", pipe=True)
+            text = b"".join(b"line %d\n" % n for n in range(9))
+            self.child.stdin.write(text)
+            self.child.stdin.flush()
+            self.until(b"line 4")
+            os.write(self.master, b":e - pipe.in\r")
+            self.until(b"(file 1 of 2)")
+            self.child.stdin.write(b"the end\n")
+            self.child.stdin.close()
+            os.write(self.master, b"G")
+            self.until(b"the end")
+            self.quit()
+            self.assertEqual(log.read_bytes(), text + b"the end\n")
+
+    def test_preprocessor_without_output_before_a_pipe(self):
+        with tempfile.TemporaryDirectory() as root:
+            fifo = Path(root) / "fifo"
+            os.mkfifo(fifo)
+            self.launch("fifo", folder=root, LESSOPEN="|true %s")
+            self.until(b"fifo is not a regular file (use -f to see it)")
+            self.assertEqual(self.status(), 1)
+
     def test_names_in_commands(self):
         with tempfile.TemporaryDirectory() as root:
             for name in ("+x;touch y", "$(touch y)", "-a\ntouch y"):
