@@ -1,0 +1,809 @@
+//! The windows of the screen: Vim's reference manual, windows.txt. The current window is in
+//! the editor itself, and what the others have of their own waits here.
+use crate::{
+    display::{one_row, Drawn, Ruler, PLAIN},
+    edit::{Result, Visual},
+    layout::{Layout, Place, Side, Split},
+    motion::Pos,
+};
+use bu_lines::{Editor, Local, Size, WindowCommand};
+use std::{collections::BTreeMap, io};
+
+/// Vim's option winwidth: the current window is at least as wide.
+const LEAST_WIDTH: usize = 20;
+const NO_ROOM: &str = "Not enough room";
+const CHANGED: &str = "Other window contains changes";
+const ALONE: &str = "Already only one window";
+
+/// A line of a file that can change while another window is current: its identity, and where
+/// it was.
+#[derive(Clone, Copy, Debug, Default)]
+struct Line {
+    id: Option<u64>,
+    row: usize,
+}
+
+/// What a window has of its own.
+#[derive(Clone, Default)]
+struct Window {
+    file: usize,
+    line: Line,
+    col: usize,
+    top: Line,
+    skip: usize,
+    left: usize,
+    scrolled: Option<(usize, usize)>,
+    settled: Option<[usize; 7]>,
+    goal: Option<usize>,
+    height: usize,
+    cols: usize,
+    aim: Aim,
+    jumped: usize,
+    change: Option<usize>,
+    alternate: Option<usize>,
+    left_at: BTreeMap<usize, usize>,
+    options: Local,
+}
+
+/// How far down its window the cursor is, which the window keeps while its size changes.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Aim {
+    /// A part of the window, as a fraction.
+    part: (usize, usize),
+    /// The size changed since, though not that of a window that was just made.
+    resized: bool,
+    made: bool,
+    /// The cursor's row and column in the window when it was drawn.
+    pub row: usize,
+    pub col: usize,
+}
+
+#[derive(Default)]
+pub(crate) struct Windows {
+    layout: Option<Layout>,
+    pub current: usize,
+    /// The first line that the current window showed when the cursor came to it.
+    pub entered: usize,
+    before: usize,
+    made: usize,
+    others: BTreeMap<usize, Window>,
+}
+
+impl Windows {
+    pub fn count(&self) -> usize {
+        self.others.len() + 1
+    }
+
+    pub fn are_many(&self) -> bool {
+        !self.others.is_empty()
+    }
+}
+
+impl Visual {
+    fn line_at(&self, row: usize) -> Line {
+        Line {
+            id: self.editor.buffer.line_id(row),
+            row,
+        }
+    }
+
+    /// Where a line is now. One that is gone leaves its place to the one after it.
+    fn find_line(&self, line: Line) -> usize {
+        let buffer = &self.editor.buffer;
+        let Some(id) = line.id else {
+            return line.row.clamp(1, self.end());
+        };
+        // It is near the place where it was, if the text did not change much.
+        let near = (0..1000).find_map(|by| {
+            let above = line.row.checked_sub(by);
+            let places = [above, Some(line.row + by)];
+            places
+                .into_iter()
+                .flatten()
+                .find(|&row| buffer.line_id(row) == Some(id))
+        });
+        near.or_else(|| buffer.position(id))
+            .unwrap_or(line.row)
+            .clamp(1, self.end())
+    }
+
+    /// What the current window has of its own.
+    fn parked(&self) -> Window {
+        Window {
+            file: self.editor.number(),
+            line: self.line_at(self.pos.row),
+            col: self.pos.col,
+            top: self.line_at(self.top),
+            skip: self.skip,
+            left: self.left,
+            scrolled: self.scrolled,
+            settled: self.settled,
+            goal: self.goal,
+            height: self.height,
+            cols: self.cols,
+            aim: self.aim,
+            jumped: self.jumped,
+            change: self.change,
+            alternate: self.editor.alternate(),
+            left_at: self.editor.left_at.clone(),
+            options: self.editor.window_options(),
+        }
+    }
+
+    /// Take the place of a window whose file is here.
+    fn take_place(&mut self, window: &Window) {
+        self.editor.set_window_options(&window.options);
+        self.editor.set_alternate(window.alternate);
+        self.editor.left_at = window.left_at.clone();
+        self.top = self.find_line(window.top);
+        self.pos = Pos::new(self.find_line(window.line), window.col);
+        self.pos = self.clamp(self.pos, self.inserting);
+        self.skip = window.skip;
+        self.left = window.left;
+        self.scrolled = window.scrolled;
+        self.settled = window.settled;
+        self.goal = window.goal;
+        self.height = window.height;
+        self.cols = window.cols;
+        self.aim = window.aim;
+        self.jumped = window.jumped;
+        self.change = window.change;
+    }
+
+    fn layout(&mut self) -> &mut Layout {
+        let (rows, cols) = self.room();
+        let current = self.windows.current;
+        let layout = self.windows.layout.take();
+        let layout = layout.filter(|_| self.windows.are_many());
+        let layout = layout.unwrap_or_else(|| Layout::new(current, rows, cols));
+        self.windows.layout.insert(layout)
+    }
+
+    fn after(&self) -> [bool; 2] {
+        [
+            self.editor.flag("splitbelow"),
+            self.editor.flag("splitright"),
+        ]
+    }
+
+    /// Tell the editor which files the other windows show.
+    fn tell_files(&mut self) {
+        let others = self.windows.others.values().map(|window| window.file);
+        self.editor.elsewhere = others.collect();
+    }
+
+    /// Make the current window at least as wide as it has to be.
+    fn widen(&mut self) {
+        let current = self.windows.current;
+        let layout = self.layout();
+        if layout.size(current, true) <= LEAST_WIDTH {
+            layout.resize(current, true, LEAST_WIDTH);
+        }
+    }
+
+    /// Make a window at the place of the current one, and go to it.
+    fn split(&mut self, across: bool, side: bu_lines::Side, size: Option<usize>) -> Result<()> {
+        let old = self.windows.current;
+        let new = self.windows.made + 1;
+        let after = match side {
+            bu_lines::Side::Usual => self.after()[usize::from(across)],
+            bu_lines::Side::Before | bu_lines::Side::First => false,
+            bu_lines::Side::After | bu_lines::Side::Last => true,
+        };
+        let how = Split {
+            across,
+            after,
+            size,
+            equal: self.editor.flag("equalalways"),
+            least: LEAST_WIDTH,
+        };
+        let edge = matches!(side, bu_lines::Side::First | bu_lines::Side::Last);
+        let (rows, cols) = self.room();
+        let layout = self.layout();
+        if !layout.fit(rows, cols) {
+            return Err(NO_ROOM);
+        }
+        let first = match edge {
+            true => layout.split_edge(new, how),
+            false => layout.split(old, new, how),
+        };
+        let first = first.ok_or(NO_ROOM)?;
+        let left = layout.size(old, false) - 1;
+        let made = layout.size(new, false) - 1;
+        let width = layout.size(new, true) - 1;
+        // The old window has the cursor while it gets its size, so scrolloff counts there.
+        let (alone, before) = (!self.windows.are_many(), self.parked());
+        self.resized(left, self.cols);
+        let top = self.top;
+        self.follow(self.pos);
+        if alone && self.top > top {
+            // Measured: not below the cursor, where there was no other window.
+            self.top = top;
+        }
+        self.aim.resized = alone || first != made;
+        self.take_aim();
+        let mut own = self.parked();
+        self.take_place(&before);
+        let first = if across { made } else { first };
+        self.resized(first, self.cols);
+        if across {
+            // Measured: a line that is folded now moves the text in both windows alike.
+            self.cols = width;
+            self.follow(self.pos);
+            self.aim.resized = false;
+            self.take_aim();
+            let place = self.parked();
+            (own.top, own.skip, own.aim) = (place.top, place.skip, place.aim);
+        }
+        if first == made {
+            self.aim.part = (0, 0);
+        } else if self.aim.row != before.aim.row {
+            self.aim.part = (2 * self.aim.row + 1, 2 * first);
+        }
+        self.aim.made = true;
+        let jumps = self.editor.jumps.clone();
+        self.editor.window_jumps.insert(old, jumps);
+        self.windows.others.insert(old, own);
+        self.windows.made = new;
+        self.windows.before = old;
+        self.windows.current = new;
+        self.lowered = None;
+        self.windows.entered = self.top;
+        if size.is_none() {
+            self.widen();
+        }
+        self.tell_files();
+        Ok(())
+    }
+
+    /// Go to another window, and leave the current one as it is, or for good.
+    fn enter(&mut self, id: usize, leave: Leave, out: &mut dyn io::Write) -> Result<()> {
+        let Some(next) = self.windows.others.remove(&id) else {
+            return Ok(());
+        };
+        self.unselect();
+        self.locate();
+        let old = self.windows.current;
+        let own = self.parked();
+        let jumps = self.editor.window_jumps.remove(&id).unwrap_or_default();
+        let jumps = std::mem::replace(&mut self.editor.jumps, jumps);
+        let (force, hide) = match leave {
+            Leave::Open => {
+                self.editor.window_jumps.insert(old, jumps);
+                self.windows.others.insert(old, own);
+                (false, false)
+            }
+            Leave::Closed { force, hide } => (force, hide),
+        };
+        self.windows.before = old;
+        self.windows.current = id;
+        self.tell_files();
+        if next.file != self.editor.number() {
+            self.editor.show(next.file, force, hide, out)?;
+            self.start_text();
+        }
+        self.take_place(&next);
+        // Where Ctrl-F or Ctrl-E left the text counts only while the cursor stays there.
+        (self.scrolled, self.settled) = (None, None);
+        (self.aim.row, self.aim.resized) = (self.cursor_cell().0, false);
+        self.windows.entered = self.top;
+        self.locate();
+        self.widen();
+        Ok(())
+    }
+
+    fn close(&mut self, force: bool, hide: bool, out: &mut dyn io::Write) -> Result<bool> {
+        if !self.windows.are_many() {
+            return Ok(false);
+        }
+        let after = self.after();
+        let equal = self.editor.flag("equalalways");
+        let current = self.windows.current;
+        let next = self.layout().close(current, after, equal, LEAST_WIDTH);
+        if let Some(next) = next {
+            self.enter(next, Leave::Closed { force, hide }, out)?;
+            // The window before this one is gone.
+            self.windows.before = self.windows.current;
+        }
+        Ok(true)
+    }
+
+    /// Close another window than the current one.
+    fn close_other(&mut self, id: usize) {
+        let after = self.after();
+        let equal = self.editor.flag("equalalways");
+        let current = self.windows.current;
+        let layout = self.layout();
+        let across = layout.is_across(id);
+        layout.close(id, after, false, LEAST_WIDTH);
+        if equal {
+            layout.equalize(current, Some(across), LEAST_WIDTH);
+        }
+        let closed = self.windows.others.remove(&id);
+        self.editor.window_jumps.remove(&id);
+        self.tell_files();
+        let shown = |window: &Window| self.editor.elsewhere.contains(&window.file);
+        if let Some(window) = closed.filter(shown) {
+            // Measured: :ls knows the line of a file that another window still shows.
+            let row = window.line.row;
+            self.editor.left_at.entry(window.file).or_insert(row);
+        }
+    }
+
+    /// Close all other windows, except those whose text would be lost.
+    fn only(&mut self, force: bool) -> Result<()> {
+        if !self.windows.are_many() {
+            self.say(ALONE);
+            return Ok(());
+        }
+        let mut result = Ok(());
+        for id in self.layout().ids() {
+            let Some(window) = self.windows.others.get(&id) else {
+                continue;
+            };
+            let file = window.file;
+            let shown = self.editor.elsewhere.iter().filter(|&&n| n == file).count() > 1
+                || file == self.editor.number();
+            let keeps = shown || force || self.editor.flag("hidden");
+            if !keeps && self.editor.is_unsaved(file) {
+                result = Err(CHANGED);
+                continue;
+            }
+            self.close_other(id);
+            self.editor.release(file);
+        }
+        result
+    }
+
+    /// What a command of the command line wants of the windows. Returns whether there was a
+    /// window that it could be done with.
+    fn window_command(&mut self, command: WindowCommand, out: &mut dyn io::Write) -> Result<bool> {
+        match command {
+            WindowCommand::Split { across, side, size } => self.split(across, side, size)?,
+            WindowCommand::Close { force, hide } => return self.close(force, hide, out),
+            WindowCommand::Only { force } => self.only(force)?,
+            WindowCommand::Forget(file) => {
+                let shows = |(id, window): (&usize, &Window)| (window.file == file).then_some(*id);
+                let ids: Vec<_> = self.windows.others.iter().filter_map(shows).collect();
+                let all = ids.len() == self.windows.others.len();
+                if self.editor.number() == file && !all {
+                    ids.into_iter().for_each(|id| self.close_other(id));
+                    self.close(true, false, out)?;
+                } else {
+                    ids.into_iter().for_each(|id| self.close_other(id));
+                }
+            }
+            WindowCommand::Alternate(file) => {
+                let before = self.windows.others.get_mut(&self.windows.before);
+                if let Some(window) = before.filter(|window| window.file != file) {
+                    window.alternate = Some(file);
+                }
+            }
+            WindowCommand::Resize { across, size } => self.resize(across, size),
+            WindowCommand::Key { key, count } => self.do_window_key(key, count, out)?,
+            WindowCommand::Go(number) => {
+                let ids = self.layout().ids();
+                let Some(&id) = number.checked_sub(1).and_then(|at| ids.get(at)) else {
+                    return Ok(false);
+                };
+                self.enter(id, Leave::Open, out)?;
+            }
+            WindowCommand::Find(file) => {
+                let ids = self.layout().ids();
+                let shows = |id: &usize| {
+                    let window = self.windows.others.get(id);
+                    window.is_some_and(|window| window.file == file)
+                };
+                let Some(id) = ids.into_iter().find(shows) else {
+                    return Ok(false);
+                };
+                self.enter(id, Leave::Open, out)?;
+            }
+        }
+        Ok(true)
+    }
+
+    fn resize(&mut self, across: bool, size: Size) {
+        let current = self.windows.current;
+        let own = match across {
+            true => self.layout().size(current, true) - 1,
+            false => self.height,
+        };
+        let size = match size {
+            Size::Most => usize::MAX / 4,
+            Size::Exactly(size) => size,
+            Size::More(by) => own.saturating_add_signed(by),
+        };
+        if self.windows.are_many() {
+            self.layout().resize(current, across, size);
+        } else if !across {
+            // The rows below a window that is alone stay empty.
+            self.lowered = Some(size.max(1));
+        }
+    }
+
+    /// Give the window some rows, as z does with a number.
+    pub(crate) fn lower(&mut self, size: usize) {
+        if self.windows.are_many() {
+            self.resize(false, Size::Exactly(size));
+        } else {
+            self.lowered = Some(size);
+            self.height = size.min(self.height.max(1));
+        }
+    }
+
+    /// The commands after Ctrl-W.
+    pub(crate) fn window_key(
+        &mut self,
+        key: u8,
+        count: Option<usize>,
+        out: &mut dyn io::Write,
+    ) -> Result<()> {
+        self.follow(self.pos);
+        self.take_aim();
+        let result = self.do_window_key(key, count, out);
+        self.fit();
+        result
+    }
+
+    fn do_window_key(
+        &mut self,
+        key: u8,
+        count: Option<usize>,
+        out: &mut dyn io::Write,
+    ) -> Result<()> {
+        let n = count.unwrap_or(1).max(1);
+        let current = self.windows.current;
+        let ids = self.layout().ids();
+        let at = ids.iter().position(|&id| id == current).unwrap_or(0);
+        // The other keys with Ctrl do the same as without it.
+        let key = match key {
+            8 => b'h',
+            1..=26 => key | 0x60,
+            30 => b'^',
+            31 => b'_',
+            _ => key,
+        };
+        let numbered = |name: &str| match count {
+            Some(count) => format!("{count}{name}"),
+            None => name.to_owned(),
+        };
+        match key {
+            b's' | b'S' => self.split(false, bu_lines::Side::Usual, count)?,
+            b'v' => self.split(true, bu_lines::Side::Usual, count)?,
+            b'n' => return self.run_quietly(numbered("new").as_bytes(), out),
+            b'^' if count.is_none() && self.editor.alternate().is_none() => {
+                return Err("No alternate filename");
+            }
+            b'^' => {
+                let name = count.map_or(String::new(), |count| count.to_string());
+                return self.run_quietly(format!("split #{name}").as_bytes(), out);
+            }
+            b'q' => return self.run_quietly(b"quit", out),
+            b'c' => return self.run_quietly(b"close", out),
+            b'o' => self.only(false)?,
+            b'w' | b'W' => {
+                let to = match (count, key) {
+                    (Some(count), _) => count.clamp(1, ids.len()) - 1,
+                    (None, b'w') => (at + 1) % ids.len(),
+                    _ => (at + ids.len() - 1) % ids.len(),
+                };
+                self.enter(ids[to], Leave::Open, out)?;
+            }
+            b't' => self.enter(ids[0], Leave::Open, out)?,
+            b'b' => self.enter(ids[ids.len() - 1], Leave::Open, out)?,
+            b'p' => self.enter(self.windows.before, Leave::Open, out)?,
+            b'h' | b'j' | b'k' | b'l' => {
+                let side = side(key);
+                let mut to = current;
+                let mut place = (self.aim.row, self.aim.col);
+                for _ in 0..n {
+                    let Some(next) = self.layout().neighbor(to, side, place) else {
+                        break;
+                    };
+                    to = next;
+                    place = self
+                        .windows
+                        .others
+                        .get(&to)
+                        .map_or(place, |window| (window.aim.row, window.aim.col));
+                }
+                self.enter(to, Leave::Open, out)?;
+            }
+            b'+' => self.resize(false, Size::More(n as isize)),
+            b'-' => self.resize(false, Size::More(-(n as isize))),
+            b'>' => self.resize(true, Size::More(n as isize)),
+            b'<' => self.resize(true, Size::More(-(n as isize))),
+            b'_' => self.resize(false, count.map_or(Size::Most, Size::Exactly)),
+            b'|' => self.resize(true, count.map_or(Size::Most, Size::Exactly)),
+            b'=' => self.layout().equalize(current, None, LEAST_WIDTH),
+            b'x' => {
+                if let Some(other) = self.layout().exchange(current, count) {
+                    self.enter(other, Leave::Open, out)?;
+                }
+            }
+            b'r' | b'R' => {
+                if !self.layout().rotate(current, key == b'R') && self.windows.are_many() {
+                    return Err("Cannot rotate when another window is split");
+                }
+            }
+            b'H' | b'J' | b'K' | b'L' => {
+                let equal = self.editor.flag("equalalways");
+                let after = self.after();
+                let side = side(key.to_ascii_lowercase());
+                let layout = self.layout();
+                if !layout.shift(current, side, equal, LEAST_WIDTH, after) {
+                    return Err(NO_ROOM);
+                }
+                self.widen();
+            }
+            _ => return Err(crate::edit::NOT_HERE),
+        }
+        Ok(())
+    }
+
+    /// Run a command line that nobody typed, and which the message line does not show.
+    pub(crate) fn run_quietly(&mut self, line: &[u8], out: &mut dyn io::Write) -> Result<()> {
+        self.locate();
+        let old = (self.editor.buffer.current(), self.editor.buffer.revision());
+        let result = self.run_command(|editor| editor.command(line, &mut io::empty(), out));
+        let note = self.editor.take_note();
+        if result.is_ok() && !note.is_empty() {
+            self.say(note);
+        }
+        self.arrive(old);
+        result
+    }
+
+    /// Tell the editor which window has the cursor, for the numbers before :windo.
+    pub(crate) fn number_window(&mut self) {
+        let current = self.windows.current;
+        let at = self.layout().ids().iter().position(|&id| id == current);
+        self.editor.window = at.map_or(1, |at| at + 1);
+    }
+
+    /// Do what a command wants while the editor runs it.
+    pub(crate) fn serve(
+        &mut self,
+        editor: &mut Editor,
+        command: WindowCommand,
+        out: &mut dyn io::Write,
+    ) -> Result<bool> {
+        std::mem::swap(&mut self.editor, editor);
+        if std::mem::take(&mut self.editor.loaded) {
+            self.start_text();
+        }
+        let row = self.editor.buffer.current().max(1);
+        self.pos = self.clamp(Pos::new(row, self.editor.cursor), false);
+        self.follow(self.pos);
+        self.take_aim();
+        let result = self.window_command(command, out);
+        self.fit();
+        self.locate();
+        self.number_window();
+        self.editor.went = Some((self.pos.row, Some(self.pos.col)));
+        std::mem::swap(&mut self.editor, editor);
+        result
+    }
+
+    /// The cell of the cursor in the current window.
+    fn cursor_cell(&self) -> (usize, usize) {
+        let (down, col) = self.cell(&self.rows(), self.pos);
+        (self.between(self.top, self.pos.row) + down, col)
+    }
+
+    /// Remember how far down its window the cursor is, unless only the window's size changed.
+    fn take_aim(&mut self) {
+        let (row, col) = self.cursor_cell();
+        // Where scrolloff scrolls because of a new size, the place is still the old one.
+        let kept = std::mem::take(&mut self.aim.resized) || row == self.aim.row;
+        if !kept || self.aim.part.1 == 0 {
+            self.aim.part = (2 * row + 1, 2 * self.height.max(1));
+        }
+        (self.aim.row, self.aim.col) = (row, col);
+    }
+
+    /// Give the current window its size. The cursor stays as far down in it as it was.
+    fn resized(&mut self, height: usize, cols: usize) {
+        let old = std::mem::replace(&mut self.height, height);
+        let (part, whole) = self.aim.part;
+        if old != height && whole != 0 {
+            self.editor.window_changed(height);
+            let row = (part * height).div_ceil(whole).max(1) - 1;
+            let within = self.row_in_line(self.pos);
+            // Measured: the lines are folded as before, and only then get their width.
+            self.top = self.under(self.pos.row, row.saturating_sub(within));
+            self.skip = 0;
+            self.aim.row = row;
+            self.aim.resized = !std::mem::take(&mut self.aim.made);
+        }
+        self.cols = cols;
+        if self.skip > 0 {
+            // The line at the top can be shorter now, or another one.
+            let hidden = self.tall(self.top).saturating_sub(self.height);
+            self.skip = self.skip.min(hidden);
+        }
+    }
+
+    /// Where the windows are. Where the screen has no room for all of them the current one
+    /// has it, and the others come back when there is.
+    fn places(&mut self) -> Vec<Place> {
+        let (rows, cols) = self.room();
+        let last = self.editor.num("laststatus");
+        let current = self.windows.current;
+        let layout = self.layout();
+        match layout.fit(rows, cols) {
+            true => layout.places(last),
+            false => Layout::new(current, rows, cols).places(last),
+        }
+    }
+
+    /// The files that the other windows show.
+    pub(crate) fn files_shown(&self) -> Vec<usize> {
+        let ids = self.windows.others.keys();
+        ids.map(|id| self.windows.others[id].file).collect()
+    }
+
+    /// Give the current window the place that it has on the screen now.
+    pub(crate) fn fit(&mut self) {
+        let rows = self.room().0;
+        let current = self.windows.current;
+        let places = self.places();
+        let Some(place) = places.iter().find(|place| place.id == current) else {
+            return;
+        };
+        let most = match (self.windows.are_many(), self.editor.open_mode()) {
+            (true, _) => rows,
+            (_, true) => 1,
+            _ => self.lowered.unwrap_or(rows),
+        };
+        self.resized(place.height.min(most).max(1), place.width);
+        self.windows.entered = self.top;
+    }
+
+    /// Draw the windows and their status lines.
+    pub(crate) fn draw(&mut self, here: Pos) -> Drawn {
+        let (rows, cols) = self.room();
+        let places = self.places();
+        let mut drawn = Drawn {
+            lines: vec![Vec::new(); rows],
+            ..Default::default()
+        };
+        for place in &places {
+            // Beside a window is a line, up to its last status line.
+            let beside = match place.col + place.width < cols {
+                true if place.joined => Some(b' '),
+                true => Some(b'|'),
+                false => None,
+            };
+            if place.id == self.windows.current {
+                self.follow(here);
+                let layout = self.rows();
+                if !layout.wrap {
+                    self.scroll_sideways(&layout, here);
+                }
+                if self.previewed.is_none() {
+                    self.take_aim();
+                }
+                let (row, col) = self.draw_window(place, here, beside, &mut drawn);
+                drawn.corner = (place.row, place.col);
+                drawn.cursor = (place.row + row, place.col + col);
+                continue;
+            }
+            let Some(window) = self.windows.others.remove(&place.id) else {
+                continue;
+            };
+            let own = self.parked();
+            let inserting = std::mem::take(&mut self.inserting);
+            let home = self.editor.swap_text(window.file);
+            self.take_place(&window);
+            self.resized(place.height, place.width);
+            self.draw_window(place, self.pos, beside, &mut drawn);
+            self.windows.others.insert(place.id, self.parked());
+            self.editor.swap_text(home);
+            self.inserting = inserting;
+            self.take_place(&own);
+        }
+        drawn
+    }
+
+    /// Draw the window whose state is here. Returns where its cursor is, from 1.
+    fn draw_window(
+        &self,
+        place: &Place,
+        here: Pos,
+        beside: Option<u8>,
+        drawn: &mut Drawn,
+    ) -> (usize, usize) {
+        let current = place.id == self.windows.current;
+        let (text, cursor) = self.text_rows(here, current);
+        let mut text = text.into_iter();
+        for line in &mut drawn.lines[place.row..][..place.height] {
+            let row = text.next().unwrap_or_default();
+            line.extend(row.text);
+            if beside.is_some() {
+                let blank = place.width.saturating_sub(row.cells);
+                line.resize(line.len() + blank, b' ');
+                line.extend(b"\x1b[7m|\x1b[27m");
+            }
+        }
+        let ruler = self.editor.flag("ruler").then(|| self.ruler(here));
+        if place.status {
+            let line = self.status_line(place.width, beside, current, ruler.as_ref());
+            drawn.lines[place.row + place.height].extend(line);
+        } else if place.col == 0 || current {
+            drawn.ruler = ruler;
+        }
+        cursor
+    }
+
+    /// The rows of the screen above the last one, and its columns.
+    fn room(&self) -> (usize, usize) {
+        match self.screen {
+            (0, _) | (_, 0) => (23, 80),
+            (rows, cols) => (rows.max(2) - 1, cols),
+        }
+    }
+
+    /// The line below a window: Vim's reference manual, status-line.
+    fn status_line(
+        &self,
+        width: usize,
+        beside: Option<u8>,
+        current: bool,
+        ruler: Option<&Ruler>,
+    ) -> Vec<u8> {
+        let name = self.editor.name_of(self.editor.number());
+        let name = name.filter(|name| !name.is_empty());
+        let mut name = name.unwrap_or(b"[No Name]").to_vec();
+        let (modified, readonly) = (self.editor.buffer.modified(), self.editor.readonly());
+        if modified || readonly {
+            name.push(b' ');
+        }
+        if modified {
+            name.extend(b"[+]");
+        }
+        if readonly {
+            name.extend(b"[RO]");
+        }
+        let start = width.saturating_sub(18).max(width.div_ceil(2));
+        let room = if ruler.is_some() { start } else { width }.saturating_sub(1);
+        let cells = PLAIN.width(&name);
+        if cells >= room {
+            name = [b"<", &one_row(&name, cells + 1 - room.max(1), cells)[..]].concat();
+            name = one_row(&name, 0, room.max(1));
+        }
+        let mut line = name;
+        if let Some(ruler) = ruler {
+            let used = PLAIN.width(&line);
+            line.resize(line.len() + start.saturating_sub(used), b' ');
+            let gap = (width - start).saturating_sub(3).min(15);
+            line.extend(ruler.show(gap).bytes());
+        }
+        line = one_row(&line, 0, width);
+        let used = PLAIN.width(&line);
+        line.resize(line.len() + width.saturating_sub(used), b' ');
+        line.extend(beside);
+        let (on, off): (&[u8], &[u8]) = match current {
+            true => (b"\x1b[1;7m", b"\x1b[22;27m"),
+            false => (b"\x1b[7m", b"\x1b[27m"),
+        };
+        [on, &line, off].concat()
+    }
+}
+
+/// What happens to the window that another is entered from.
+#[derive(Clone, Copy)]
+enum Leave {
+    Open,
+    Closed { force: bool, hide: bool },
+}
+
+fn side(key: u8) -> Side {
+    match key {
+        b'h' => Side::Left,
+        b'j' => Side::Down,
+        b'k' => Side::Up,
+        _ => Side::Right,
+    }
+}

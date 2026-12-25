@@ -1,0 +1,4 @@
+argdo args %:r.h
+s/$/ done/
+w
+q

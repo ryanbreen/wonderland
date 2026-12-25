@@ -1,0 +1,10 @@
+set hidden
+1,2argdo s/$/ x/
+$argdo s/$/ y/
+2,3bufdo s/$/ z/
+1bufdo s/^/w /
+2,9argdo s/$/ no/
+%argdo s/$/ all/
+wall
+%p
+q!

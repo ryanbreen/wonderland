@@ -6,7 +6,7 @@ use super::{
     commands::ed_suffix,
     read_line,
     replace::{self, Asking},
-    seen, Editor, Result, NO_MATCH, WRITE,
+    seen, Editor, Input, Result, NO_MATCH, WRITE,
 };
 use bu_bytes::{ByteString, Charset, Unit::Scalar};
 use bu_regex::{Captures, Regex};
@@ -106,9 +106,13 @@ impl Substitution {
 }
 
 pub(crate) struct Confirmation<'a> {
-    input: &'a mut dyn BufRead,
+    answers: &'a mut dyn BufRead,
     out: &'a mut dyn Write,
     tabstop: usize,
+    /// ex -s does not show what it asks about.
+    silent: bool,
+    /// Whether there was something to ask about.
+    asked: bool,
     error: Option<&'static str>,
 }
 
@@ -145,15 +149,18 @@ impl Confirmation<'_> {
         indicator.try_reserve(end).map_err(|_| WRITE)?;
         indicator.resize(start, b' ');
         indicator.resize(end, b'^');
-        for part in [prefix, hit, rest] {
-            self.out.write_all(&part).map_err(|_| WRITE)?;
+        self.asked = true;
+        if !self.silent {
+            for part in [prefix, hit, rest] {
+                self.out.write_all(&part).map_err(|_| WRITE)?;
+            }
+            writeln!(self.out).map_err(|_| WRITE)?;
+            self.out.write_all(&indicator).map_err(|_| WRITE)?;
+            writeln!(self.out).map_err(|_| WRITE)?;
+            self.out.flush().map_err(|_| WRITE)?;
         }
-        writeln!(self.out).map_err(|_| WRITE)?;
-        self.out.write_all(&indicator).map_err(|_| WRITE)?;
-        writeln!(self.out).map_err(|_| WRITE)?;
-        self.out.flush().map_err(|_| WRITE)?;
         // Affirmative initial in the POSIX locale.
-        Ok(read_line(self.input)?.is_some_and(|line| matches!(line.first(), Some(b'y' | b'Y'))))
+        Ok(read_line(self.answers)?.is_some_and(|line| matches!(line.first(), Some(b'y' | b'Y'))))
     }
 }
 
@@ -219,7 +226,7 @@ impl Editor {
         lo: usize,
         hi: usize,
         args: &[u8],
-        input: &mut dyn BufRead,
+        input: &mut Input<'_>,
         out: &mut dyn Write,
     ) -> Result<Option<u8>> {
         self.buffer.check(lo, hi)?;
@@ -241,7 +248,9 @@ impl Editor {
             // The outer global list already removed the continuation
             // backslash. Inside an open replacement its newline is text.
             while self.in_global && !closed {
-                let Some(line) = read_line(input)? else { break };
+                let Some(line) = read_line(input.text())? else {
+                    break;
+                };
                 continuation = line;
                 s = &continuation;
                 let (part, end) = field(&mut s, delim, false)?;
@@ -303,7 +312,7 @@ impl Editor {
     fn fields_ex(
         &self,
         s: &mut &[u8],
-        input: &mut dyn BufRead,
+        input: &mut Input<'_>,
     ) -> Result<(Vec<u8>, Vec<u8>, Vec<u8>)> {
         let delim = take(s)?;
         if matches!(delim, b'"' | b'|' | b'\\') {
@@ -313,7 +322,9 @@ impl Editor {
         let (mut replacement, mut closed) = replacement_field(s, delim);
         let mut flags = s.to_vec();
         while self.in_global && !closed {
-            let Some(line) = read_line(input)? else { break };
+            let Some(line) = read_line(input.text())? else {
+                break;
+            };
             let mut rest = &line[..];
             let (part, end) = replacement_field(&mut rest, delim);
             replacement.push(b'\n');
@@ -330,7 +341,7 @@ impl Editor {
         mut lo: usize,
         mut hi: usize,
         args: &[u8],
-        input: &mut dyn BufRead,
+        input: &mut Input<'_>,
         out: &mut dyn Write,
     ) -> Result<Option<u8>> {
         let again = |b: &u8| b.is_ascii_alphanumeric() || matches!(b, b'&' | b' ');
@@ -409,8 +420,10 @@ impl Editor {
             return Err(NO_MATCH);
         }
         let mut prompt = Confirmation {
-            input,
+            answers: &mut *input.answers,
             out,
+            silent: self.silent(),
+            asked: false,
             tabstop: self.num("tabstop"),
             error: None,
         };
@@ -459,12 +472,16 @@ impl Editor {
             let lines = changes.len();
             let matches = if count == 1 { "match" } else { "matches" };
             let plural = if lines == 1 { "" } else { "s" };
-            writeln!(prompt.out, "{count} {matches} on {lines} line{plural}").map_err(|_| WRITE)?;
+            if !self.silent() {
+                writeln!(prompt.out, "{count} {matches} on {lines} line{plural}")
+                    .map_err(|_| WRITE)?;
+            }
             return Ok(None);
         }
         let error = prompt.error;
         if changes.is_empty() && error.is_none() {
-            return if self.in_global || quiet {
+            // Measured: to leave every match as it is is no failure.
+            return if self.in_global || quiet || prompt.asked {
                 Ok(None)
             } else {
                 Err(NO_MATCH)
