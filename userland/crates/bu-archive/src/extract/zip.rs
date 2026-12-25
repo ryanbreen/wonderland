@@ -52,6 +52,12 @@ fn because(start: &[&[u8]], err: &io::Error, status: u8) -> Note {
     Note(text, status)
 }
 
+fn not_owned(uid: u32, gid: u32, name: &[u8], err: &io::Error) -> Note {
+    let name = reporting::named(name);
+    let ids = format!("warning:  cannot set UID {uid} and/or GID {gid} for ");
+    because(&[ids.as_bytes(), &name, b"\n          "], err, 1)
+}
+
 /// A problem with one file.
 pub(crate) fn trouble(what: &str, name: &[u8], err: &io::Error) -> Note {
     let name = reporting::named(name);
@@ -199,9 +205,7 @@ impl Attributes {
         if let Some((uid, gid)) = self.owner {
             if let Err(err) = fchown(file, Some(uid), Some(gid)) {
                 mode &= !0o6000;
-                let name = reporting::named(name);
-                let ids = format!("warning:  cannot set UID {uid} and/or GID {gid} for ");
-                notes.push(because(&[ids.as_bytes(), &name, b"\n          "], &err, 1));
+                notes.push(not_owned(uid, gid, name, &err));
             }
         }
         let mut set = |what: &str, result: Result<()>| {
@@ -269,15 +273,28 @@ impl Place {
         })
     }
 
-    pub fn link(&self, target: &[u8], replace: bool) -> Result<()> {
+    /// The note says why the link has another owner than the one it should get.
+    pub fn link(
+        &self,
+        target: &[u8],
+        replace: bool,
+        owner: Option<(u32, u32)>,
+        shown: &[u8],
+    ) -> Result<Option<Note>> {
         let name = self.beside()?;
         install_link(&self.parent, &name, target)?;
+        let link = entry(&self.parent, &name);
+        let kept = owner.and_then(|(uid, gid)| {
+            let err = link.set_owner_nofollow(uid, gid).err()?;
+            Some(not_owned(uid, gid, shown, &err))
+        });
         New {
             place: self,
             name,
             file: None,
         }
-        .publish(replace)
+        .publish(replace)?;
+        Ok(kept)
     }
 }
 

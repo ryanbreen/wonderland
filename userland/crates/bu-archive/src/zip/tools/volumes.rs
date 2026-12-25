@@ -64,7 +64,7 @@ impl Source {
     /// The number of volumes in front of this one, from its end record.
     fn volumes(file: &mut File) -> Result<usize> {
         let len = file.seek(SeekFrom::End(0))?;
-        let size = len.min(22 + u64::from(u16::MAX));
+        let size = len.min(directory::TAIL);
         file.seek(SeekFrom::Start(len - size))?;
         let mut tail = Vec::new();
         file.take(size).read_to_end(&mut tail)?;

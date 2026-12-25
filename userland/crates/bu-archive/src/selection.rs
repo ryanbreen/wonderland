@@ -3,7 +3,7 @@
 //! lengths of the exclusion lists, so later options cannot affect earlier roots.
 use super::*;
 use bu_bytes::ByteSlice;
-use std::{fs, os::unix::fs::MetadataExt, path::PathBuf, rc::Rc};
+use std::{collections::HashMap, fs, os::unix::fs::MetadataExt, path::PathBuf, rc::Rc};
 
 #[derive(Clone, Copy, Default)]
 struct Flags {
@@ -35,6 +35,11 @@ impl Operand {
     /// Whether the name was said to be a pattern, or to be none.
     pub fn wild(&self) -> Option<bool> {
         self.pattern.flags.wild
+    }
+
+    /// Whether this is the empty name, which stands for all that an archive holds.
+    fn every_member(&self, o: &Options) -> bool {
+        self.name().is_empty() && o.op != tar::DELETE
     }
 
     pub fn selects(&self, name: &[u8]) -> bool {
@@ -276,6 +281,11 @@ impl Selection {
         }
     }
 
+    /// A list of names came, which can be empty. The options before it had their use.
+    pub fn placed(&mut self) {
+        self.unused.clear();
+    }
+
     /// Note a -C, which matters only to the names after it.
     pub fn entered(&mut self, dir: &[u8]) {
         self.unused
@@ -289,6 +299,10 @@ impl Selection {
         });
     }
 
+    /// An option that acts only on the operands after it, if there are any.
+    pub fn misplaced(&mut self, option: Vec<u8>) {
+        self.unused.push(option);
+    }
     pub fn exclude(&mut self, text: Vec<u8>) {
         self.unused
             .push([&b"--exclude "[..], &reporting::in_marks(&text)].concat());
@@ -434,6 +448,10 @@ impl Selection {
 pub(super) struct Requests<'a> {
     opts: &'a Options,
     counts: Vec<u64>,
+    /// The plain names, each with its places in the list, and the places of all others. A
+    /// long list is not searched for each member.
+    plain: HashMap<&'a [u8], Vec<usize>>,
+    others: Vec<usize>,
     current: usize,
     remaining: usize,
     pub matched: bool,
@@ -441,9 +459,22 @@ pub(super) struct Requests<'a> {
 
 impl<'a> Requests<'a> {
     pub fn new(opts: &'a Options) -> Self {
+        let mut plain = HashMap::<_, Vec<_>>::new();
+        let mut others = Vec::new();
+        for (i, file) in opts.files.iter().enumerate() {
+            let flags = file.pattern.flags;
+            let every = file.every_member(opts);
+            if opts.ordered || every || flags.wild == Some(true) || flags.fold || flags.anchored == Some(false) {
+                others.push(i);
+            } else {
+                plain.entry(trim_dir(file.name())).or_default().push(i);
+            }
+        }
         Self {
             opts,
             counts: vec![0; opts.files.len()],
+            plain,
+            others,
             current: 0,
             remaining: opts.files.len(),
             matched: false,
@@ -480,10 +511,17 @@ impl<'a> Requests<'a> {
             return (o.op != tar::DELETE).then_some(o.dir.as_path());
         }
         let mut base = None;
-        for i in self.current..o.files.len() {
+        // A name stands for itself and for all below it.
+        let name = trim_dir(&e.name);
+        let slashes = name.iter().enumerate().filter(|(_, &c)| c == b'/');
+        let ends = slashes.map(|(i, _)| i).chain([name.len()]);
+        let plain = ends.filter_map(|end| self.plain.get(&name[..end])).flatten();
+        let mut places: Vec<_> = plain.chain(&self.others[self.current..]).copied().collect();
+        places.sort_unstable();
+        for i in places {
             let file = &o.files[i];
             let n = &mut self.counts[i];
-            if !file.pattern.matches(&e.name, false) {
+            if !file.every_member(o) && !file.pattern.matches(&e.name, false) {
                 if o.ordered {
                     if *n < o.occurrence.max(1) {
                         break;
@@ -518,6 +556,9 @@ impl<'a> Requests<'a> {
     pub fn finish(self) -> Result<()> {
         let mut warned = false;
         let mut missing = false;
+        if self.opts.files.iter().any(|f| f.every_member(self.opts)) {
+            return Ok(());
+        }
         for (file, count) in self.opts.files.iter().zip(self.counts) {
             if count >= self.opts.occurrence.max(1) {
                 continue;

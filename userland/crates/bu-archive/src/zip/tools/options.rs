@@ -315,6 +315,15 @@ fn quoted(parts: &[&[u8]]) -> Vec<u8> {
     parts.concat()
 }
 
+/// A name or pattern as the archive has it: without "/" and "./" in front.
+pub(super) fn stored(word: &[u8]) -> &[u8] {
+    let mut rest = word;
+    while let Some(next) = rest.strip_prefix(b"./").or(rest.strip_prefix(b"/")) {
+        rest = next;
+    }
+    rest
+}
+
 /// Match `*` within one path component, and `**` across them.
 pub(super) fn matches_within(pattern: &[u8], name: &[u8]) -> bool {
     if let Some(at) = pattern.windows(2).position(|w| w == b"**") {
@@ -410,6 +419,15 @@ impl Options {
             matches_within(pattern, name)
         } else {
             bu_walk::matches_bytes(pattern, name, false)
+        }
+    }
+    /// Whether the word `pattern` means the entry `name`. `exact` says that it is the
+    /// whole name of an entry, as `[Content_Types].xml` is in an office file.
+    pub fn picks(&self, pattern: &[u8], exact: bool, name: &[u8]) -> bool {
+        if exact {
+            pattern == name
+        } else {
+            self.matches(pattern, name)
         }
     }
     pub fn selected(&self, name: &[u8]) -> bool {
@@ -616,14 +634,14 @@ impl Options {
                                 &mut o.include
                             };
                             let Some(file) = pattern.strip_prefix(b"@") else {
-                                target.push(pattern);
+                                target.push(stored(&pattern).to_vec());
                                 continue;
                             };
                             let data = fs::read(path(file))
                                 .map_err(|e| Refusal::Patterns(e, id, pattern.clone()))?;
                             target.extend(
                                 data.split(|&b| b == b'\n')
-                                    .map(|l| l.strip_suffix(b"\r").unwrap_or(l).to_vec())
+                                    .map(|l| stored(l.strip_suffix(b"\r").unwrap_or(l)).to_vec())
                                     .filter(|l| !l.is_empty()),
                             );
                         }

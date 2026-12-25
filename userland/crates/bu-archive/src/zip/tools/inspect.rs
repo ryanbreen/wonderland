@@ -33,6 +33,11 @@ fn comment(lines: &[&[u8]]) -> Vec<u8> {
     }
     out
 }
+/// What zipnote -w gets is not what zipnote writes.
+fn unusable(why: &str) -> io::Error {
+    let line = format!("zipnote error: Invalid comment format ({why})\n");
+    fail(bu_sys::messages(), &[line.as_bytes()], 7)
+}
 impl Archive {
     pub(super) fn notes(&self) -> Result<()> {
         let mut out = bu_sys::stdout();
@@ -45,6 +50,8 @@ impl Archive {
         line(&mut out, ARCHIVE)?;
         print_note(&mut out, &self.comment)
     }
+    /// zip's tools take back what notes() writes. A line with @ at its start ends a note,
+    /// as the end of the input does.
     pub(super) fn edit(&mut self, data: &[u8]) -> Result<()> {
         let lines: Vec<_> = data
             .split_inclusive(|&b| b == b'\n')
@@ -62,11 +69,11 @@ impl Archive {
             }
             let name = head
                 .strip_prefix(b"@ ")
-                .ok_or_else(|| bad("invalid note"))?;
+                .ok_or_else(|| unusable("unexpected input"))?;
             next += self.items[next..]
                 .iter()
                 .position(|i| i.entry.name == name)
-                .ok_or_else(|| bad("unknown member"))?;
+                .ok_or_else(|| unusable("unknown entry name"))?;
             let e = &mut self.items[next].entry;
             next += 1;
             rest = tail;
@@ -79,10 +86,10 @@ impl Archive {
             }
             let end = rest
                 .iter()
-                .position(|s| *s == END)
-                .ok_or_else(|| bad("unterminated note"))?;
+                .position(|s| s.starts_with(b"@"))
+                .unwrap_or(rest.len());
             e.comment = comment(&rest[..end]);
-            rest = &rest[end + 1..];
+            rest = rest.get(end + 1..).unwrap_or_default();
         }
         Ok(())
     }
@@ -98,43 +105,76 @@ impl Archive {
             .iter()
             .map(|item| item.cost(source))
             .collect::<Result<_>>()?;
-        let mut parts: Vec<record::Part> = Vec::new();
+        let overhead = 22 + self.comment.len() as u64;
+        // The list of what is where goes next to the first part.
+        let mut room = a.room;
+        if a.has(b'i') {
+            let lines = self.items.iter().map(|i| 7 + i.entry.name.len() as u64);
+            room = room.saturating_add(lines.sum());
+        }
+        let comment = self.comment.len();
+        for (i, item) in self.items.iter().enumerate() {
+            if record::Part::default().take(i, &costs, comment, a.limit) {
+                continue;
+            }
+            let most = a.limit.saturating_sub(overhead);
+            let warning = format!(
+                "zipsplit warning: Entry is larger than max split size of: {most}\n\
+                 zipsplit warning: use -n to set split size\n\
+                 zipsplit error: Entry too big to split, read, or write ("
+            );
+            let name = shown(&item.entry.name, io::stdout().is_terminal());
+            let lines: &[&[u8]] = &[warning.as_bytes(), &name, b")\n"];
+            return Err(fail(bu_sys::stdout(), lines, 6));
+        }
+        // An entry goes to the last part, or to the fullest one that has room for it.
+        let fill = |order: &[usize], last_only: bool| {
+            let mut parts = vec![record::Part::default(); usize::from(room != 0)];
+            for &i in order {
+                let start = if last_only {
+                    parts.len().saturating_sub(1)
+                } else {
+                    0
+                };
+                let taken = |n| if n == 0 { room } else { 0 };
+                let limit = |n| a.limit.saturating_sub(taken(n));
+                let parts_left = parts.iter().enumerate().skip(start);
+                let fullest = parts_left
+                    .filter(|(n, part)| part.size() + costs[i].total() + overhead <= limit(*n))
+                    .max_by_key(|(n, part)| part.size() + taken(*n));
+                let found = fullest.map(|(n, _)| n);
+                if !found.is_some_and(|n| parts[n].take(i, &costs, comment, limit(n))) {
+                    let mut alone = record::Part::default();
+                    alone.take(i, &costs, comment, a.limit);
+                    parts.push(alone);
+                }
+            }
+            parts
+        };
         let mut order: Vec<_> = (0..self.items.len()).collect();
+        let mut parts = fill(&order, true);
         if !a.has(b's') {
-            order.sort_by_key(|&i| std::cmp::Reverse(costs[i].total()))
-        }
-        let mut used = 0;
-        for i in order {
-            let take = |part: &mut record::Part| part.take(i, &costs, self.comment.len(), a.limit);
-            let mut alone = record::Part::default();
-            if !take(&mut alone) {
-                return Err(bad("member too large to split"));
-            }
-            used += costs[i].total();
-            let taken = if a.has(b's') {
-                parts.last_mut().is_some_and(take)
-            } else {
-                parts.iter_mut().any(take)
-            };
-            if !taken {
-                parts.push(alone)
+            order.sort_by_key(|&i| std::cmp::Reverse(costs[i].total()));
+            // The order of the archive stays unless another one saves a part.
+            let packed = fill(&order, false);
+            if packed.len() < parts.len() {
+                parts = packed;
             }
         }
+        let used: u64 = costs.iter().map(record::Cost::total).sum();
         let count = parts.len();
-        if count == 0 {
+        if self.items.is_empty() {
             return Err(bad("empty archive"));
         }
         let test = a.has(b't');
         let mut out = bu_sys::stdout();
-        if !a.has(b'q') {
-            let overhead = 22 + self.comment.len() as u64;
-            let efficiency = used.div_ceil(a.limit - overhead) * 100 / count as u64;
-            writeln!(
-                out,
-                "{count} zip files {} be made ({efficiency}% efficiency)",
-                if test { "would" } else { "will" }
-            )?
-        }
+        let (needed, made) = (used.div_ceil(a.limit - overhead), count as u64);
+        let efficiency = (200 * needed + made) / (2 * made);
+        writeln!(
+            out,
+            "{count} zip files {} be made ({efficiency}% efficiency)",
+            if test { "would" } else { "will" }
+        )?;
         if test {
             return Ok(());
         }
@@ -143,27 +183,59 @@ impl Archive {
             .file_stem()
             .ok_or_else(|| bad("invalid archive name"))?
             .as_bytes();
+        let mut index: Vec<_> = (parts.iter().zip(1..))
+            .flat_map(|(part, n)| part.indices.iter().map(move |&i| (i, n)))
+            .collect();
+        index.sort_unstable();
+        let failed = |out, file: &Path, cause: &io::Error| {
+            let reason = bu_diag::file_error(cause);
+            bu_sys::eprintln!("zipsplit error: {reason}");
+            let lines: &[&[u8]] = &[
+                b"zipsplit error: Could not create output file (",
+                file.as_os_str().as_bytes(),
+                b")\n",
+            ];
+            fail(out, lines, 15)
+        };
         for (k, part) in parts.into_iter().enumerate() {
+            if a.has(b'p') {
+                let n = k + 1;
+                write!(out, "Insert disk #{n} of {count} and hit return: ")?;
+                out.flush()?;
+                io::stdin().lock().skip_until(b'\n')?;
+            }
+            if k == 0 && a.has(b'i') {
+                let file = a.dir.join("zipsplit.idx");
+                out.write_all(b"creating: ")?;
+                line(&mut out, file.as_os_str().as_bytes())?;
+                let mut list = Vec::new();
+                for &(i, n) in &index {
+                    write!(list, "{n:5} ")?;
+                    line(&mut list, &self.items[i].entry.name)?;
+                }
+                // The new file takes the name. An older one can be a link to something else.
+                let temp = a.dir.join(format!(".zip-{}", std::process::id()));
+                let made = bu_sys::ScratchFile::create_with_mode(temp, 0o666);
+                made.and_then(|(guard, mut to)| {
+                    to.write_all(&list)?;
+                    fs::rename(guard.path(), &file)
+                })
+                .map_err(|cause| failed(bu_sys::stdout(), &file, &cause))?;
+            }
             let mut name = stem[..stem.len().min(8usize.saturating_sub(width))].to_vec();
             name.extend(format!("{:0width$}.zip", k + 1).bytes());
             let file = a.dir.join(path(&name));
-            if !a.has(b'q') {
-                out.write_all(b"creating: ")?;
-                line(&mut out, file.as_os_str().as_bytes())?
-            }
+            out.write_all(b"creating: ")?;
+            line(&mut out, file.as_os_str().as_bytes())?;
             if let Err(e) = self.save(&file, &part.indices, false) {
                 let Some(Create(cause)) = e.get_ref().and_then(|x| x.downcast_ref()) else {
                     return Err(e);
                 };
-                let reason = bu_diag::file_error(cause);
-                bu_sys::eprintln!("zipsplit error: {reason}");
-                let lines: &[&[u8]] = &[
-                    b"zipsplit error: Could not create output file (",
-                    file.as_os_str().as_bytes(),
-                    b")\n",
-                ];
-                return Err(fail(out, lines, 15));
+                return Err(failed(out, &file, cause));
             }
+        }
+        if a.has(b'p') {
+            out.write_all(b"Done.\n")?;
         }
         Ok(())
     }

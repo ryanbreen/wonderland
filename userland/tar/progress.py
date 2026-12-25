@@ -77,7 +77,7 @@ class Progress(unittest.TestCase):
         (self.root / "f").write_bytes(b"data")
         os.link(self.root / "f", self.root / "h")
         (self.root / "last").touch()
-        subprocess.run([TAR, "-cf", "a", "--transform=s,^f$,../f,;s,^h$,dir/h,;s,^last$,dir/last,",
+        subprocess.run([TAR, "-cPf", "a", "--transform=s,^f$,../f,;s,^h$,dir/h,;s,^last$,dir/last,",
                         "f", "h", "last"], cwd=self.root, check=True)
         result = subprocess.run([TAR, "-tf", "a", "--show-transformed-names", "--strip-components=1"],
                                 cwd=self.root, capture_output=True, timeout=10)

@@ -1,0 +1,3 @@
+zipsplit warning: Entry is larger than max split size of: 78
+zipsplit warning: use -n to set split size
+zipsplit error: Entry too big to split, read, or write (src/)

@@ -1,0 +1,14 @@
+{
+ "entries": [
+  {
+   "path": "f",
+   "kind": "file",
+   "text": "a\nb\nc\nd\ne\nnew\n"
+  },
+  {
+   "path": "p",
+   "kind": "file",
+   "text": "--- f\n+++ f\n@@ -5 +5,2 @@\n e\n+new\n"
+  }
+ ]
+}

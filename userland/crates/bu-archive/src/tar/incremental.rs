@@ -295,6 +295,12 @@ impl Backup {
             if root.excluded(&o.selection, name) {
                 continue;
             }
+            if name.is_empty() {
+                if let Err(err) = writer.nameless() {
+                    writer.reject(err)?;
+                }
+                continue;
+            }
             let m = match o.source_metadata(&root.base.join(path(name))) {
                 Ok(m) => m,
                 Err(e) => {

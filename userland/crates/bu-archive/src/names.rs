@@ -301,10 +301,20 @@ impl Transform {
 }
 impl Options {
     pub fn rewrite(&self, mut s: Vec<u8>, kind: usize) -> Result<Vec<u8>> {
+        if self.rewrite.is_empty() {
+            return Ok(s);
+        }
+        // The slash that an archive puts behind a directory is no part of its name.
+        let name = if self.tar && kind == 0 { selection::trim_dir(&s).len() } else { s.len() };
+        let slash = name != s.len();
+        s.truncate(name);
         for t in &self.rewrite {
             if t.scope[kind] {
                 s = t.apply(&s)?
             }
+        }
+        if slash && !s.is_empty() {
+            s.push(b'/');
         }
         Ok(s)
     }

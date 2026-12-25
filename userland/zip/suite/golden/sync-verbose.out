@@ -1,0 +1,4 @@
+updating: text 	(in=8) (out=8) (stored 0%)
+      ok: b
+deleting: c
+total bytes=12, compressed=12 -> 0% savings
