@@ -451,10 +451,22 @@ impl Message {
         let upper = self.opt.as_ref().map_or(0, |o| o.ttl >> 24);
         (upper as u16) << 4 | self.flags & 15
     }
+    /// The records of a section as BIND prints them. The order of a transfer's
+    /// has a meaning: in one of changes, the SOA records say what goes and what
+    /// comes. A zone has one, so more of them tell of a transfer too, for a
+    /// server that leaves out the question.
+    pub fn records(&self, section: usize) -> Vec<&Record> {
+        let records = &self.sections[section];
+        let asked = self.questions.iter().any(|q| matches!(q.ty, IXFR | AXFR));
+        match asked || records.iter().filter(|r| r.ty == SOA).count() > 1 {
+            true => records.iter().collect(),
+            false => grouped(records),
+        }
+    }
 }
 /// The order that BIND prints: a name's records of one type stand together,
 /// where the first of them was.
-pub fn grouped(records: &[Record]) -> Vec<&Record> {
+fn grouped(records: &[Record]) -> Vec<&Record> {
     let covers = |r: &Record| match r.ty {
         24 | 46 => r.data.get(..2).map(<[u8]>::to_vec),
         _ => None,

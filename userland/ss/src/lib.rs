@@ -286,6 +286,10 @@ fn run(net: &mut Net, argv: Args, w: &mut dyn Write) -> Result<()> {
             filter::all_but(states.unwrap_or(ALL), bits)
         })
     }
+    // The kernel lists a raw socket in any state, but -K must not close one that
+    // the user's choice of states leaves out, or that nothing asked for.
+    let named = chosen.kinds & Kind::Raw as u16 != 0;
+    let any = named && states.is_none() && !has("bound-inactive") && !has("listening");
     let states = states.unwrap_or(if has("bound-inactive") {
         BOUND
     } else if has("all") {
@@ -369,7 +373,11 @@ fn run(net: &mut Net, argv: Args, w: &mut dyn Write) -> Result<()> {
     let (mut list, mut others) = (vec![], vec![]);
     if !events {
         list = sock::sockets(net, &wanted)?;
-        (list, others) = list.into_iter().partition(|s| filter.admits(s));
+        let spared =
+            |s: &Socket| has("kill") && s.kind == Kind::Raw && !any && states & (1 << s.state) == 0;
+        (list, others) = list
+            .into_iter()
+            .partition(|s| filter.admits(s) && !spared(s));
     }
     let mut failure = None;
     if has("kill") {

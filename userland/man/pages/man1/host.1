@@ -54,7 +54,8 @@ Do not ask the server to ask other servers.
 Ask again this often when no reply comes over UDP. The default is 1.
 .TP
 .B \-s
-Take a server's failure (SERVFAIL) as the answer, and ask no other server.
+Take a server's failure (SERVFAIL) as the answer, and ask no other server. As in the original, a failure
+from a server of /etc/resolv.conf that does not ask other servers for us is still passed over, unless \-r is given.
 .TP
 .B \-t TYPE
 Ask for this type, by its name or as TYPE and a number.

@@ -403,6 +403,7 @@ impl Ip<'_> {
                         wanted.cached = true;
                         continue;
                     }
+                    wanted.own = false;
                     wanted.table = match word {
                         b"all" => None,
                         _ => Some(self.table(word)?).filter(|&t| t != 0),

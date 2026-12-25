@@ -58,6 +58,8 @@ Ask over TCP, or over UDP. The default is UDP.
 .TP
 .B \-fail, \-nofail
 Take a server's failure (SERVFAIL) as the answer, or try the next server. The default is to try.
+As in the original, a failure from a server of /etc/resolv.conf that does not ask other servers for us is
+still passed over, unless \-norecurse is set.
 .TP
 .B \-debug, \-nodebug
 Show every section of the replies, or do not. The default is not to.

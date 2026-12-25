@@ -1402,6 +1402,72 @@
       }
     },
     {
+      "id": "no-letters",
+      "argv": [
+        {
+          "hex": "403132372e302e302e31"
+        },
+        "-p",
+        "29461",
+        "+noall",
+        "+question",
+        "+answer",
+        "+noidn",
+        {
+          "hex": "62c3bc636865722e74657374"
+        },
+        "MX"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "LC_ALL": "C.UTF-8"
+      }
+    },
+    {
+      "id": "letters-disabled",
+      "argv": [
+        {
+          "hex": "403132372e302e302e31"
+        },
+        "-p",
+        "29461",
+        "+noall",
+        "+question",
+        "+answer",
+        "+idn",
+        {
+          "hex": "62c3bc636865722e74657374"
+        },
+        "MX"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "LC_ALL": "C.UTF-8",
+        "IDN_DISABLE": "1"
+      }
+    },
+    {
+      "id": "changes",
+      "argv": [
+        {
+          "hex": "403132372e302e302e31"
+        },
+        "-p",
+        "29461",
+        "+notcp",
+        "+noall",
+        "+answer",
+        "test.",
+        "IXFR=2026122300"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
       "id": "domain",
       "argv": [
         {

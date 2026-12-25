@@ -342,7 +342,7 @@ impl Nslookup {
         // A transfer keeps its order.
         let records = match reply.rest {
             Some(_) => m.sections[0].iter().collect(),
-            None => wire::grouped(&m.sections[0]),
+            None => m.records(0),
         };
         for r in records {
             if matches!(r.ty, 1 | 28) {
@@ -463,9 +463,9 @@ fn debug(m: &Message) -> String {
         let _ = writeln!(out, "\t{}, type = {ty}, class = {class}", owner(&q.name));
     }
     let titles = ["ANSWERS", "AUTHORITY RECORDS", "ADDITIONAL RECORDS"];
-    for (title, records) in titles.iter().zip(&m.sections) {
+    for (section, title) in titles.iter().enumerate() {
         let _ = writeln!(out, "    {title}:");
-        for r in wire::grouped(records) {
+        for r in m.records(section) {
             let (name, field) = (owner(&r.name), field(r));
             let _ = writeln!(out, "    ->  {name}\n{field}\tttl = {}", r.ttl);
         }

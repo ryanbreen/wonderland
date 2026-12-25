@@ -287,7 +287,9 @@ fn answer(q: &Query, tcp: bool) -> Reply {
                 r.sections[0].push(record(&name, A, 1, 60, &[192, 0, 2, 7]));
             }
             let row = |row: &Row| record(row.0, row.1, 1, 86400, &row.2);
-            let zone = rows.iter().filter(|r| r.0 == "test." && matches!(r.1, NS | SOA));
+            let zone = rows
+                .iter()
+                .filter(|r| r.0 == "test." && matches!(r.1, NS | SOA));
             r.sections[1].extend(zone.map(row));
             let servers = rows.iter().filter(|r| r.0.starts_with("ns"));
             r.sections[2].extend(servers.map(row));
@@ -477,14 +479,19 @@ fn datagrams(s: &UdpSocket, over: &AtomicBool) -> io::Result<()> {
             continue;
         };
         let q = &packet[..n];
-        let name = Query::read(q).map(|q| q.name).unwrap_or_default();
+        let (name, ty) = Query::read(q).map(|q| (q.name, q.ty)).unwrap_or_default();
         // The first question is lost, or all of them.
         if name == b"silent.test."
             || name == b"lost.test." && lost.fetch_add(1, Ordering::Relaxed) == 0
         {
             continue;
         }
-        if let Some(reply) = reply(q, false) {
+        let reply = if ty == IXFR {
+            transfer(q)
+        } else {
+            reply(q, false)
+        };
+        if let Some(reply) = reply {
             s.send_to(&reply, client)?;
         }
     }

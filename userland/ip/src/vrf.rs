@@ -7,7 +7,7 @@ use crate::link::{Filter, Link};
 use crate::{link, netns, Ip};
 use bu_diag::file_error;
 use bu_netcfg::netns::under;
-use bu_netcfg::{lines, refuse, Net, Result};
+use bu_netcfg::{lines, printable, refuse, Net, Result};
 use bu_sys::cgroup;
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, DirBuilder, File, OpenOptions};
@@ -26,6 +26,8 @@ const HELP: &str = "Usage: ip vrf [show [NAME]]
 /// name of a VRF in the path of its group.
 const GROUPS: &str = "vrf";
 const MARK: &[u8] = b"/vrf/";
+/// What follows the name of a network namespace in that of its directory.
+const NS: &[u8] = b"-ns";
 /// The attribute of a VRF link that holds its table.
 const TABLE: u16 = 1;
 
@@ -107,7 +109,7 @@ impl Ip<'_> {
         };
         for line in lines(&groups_of(self.net, &process)?) {
             if let Some(name) = vrf_in(line) {
-                self.w.write_all(name)?;
+                self.w.write_all(&printable(name))?;
                 return self.w.write_all(b"\n");
             }
         }
@@ -137,30 +139,16 @@ impl Ip<'_> {
             return Err(say(&[b"Invalid VRF name"], 1));
         }
         netns::real(self.net)?;
-        let mut own = Path::new(GROUPS).join(OsStr::from_bytes(name));
-        if let Some(directory) = own_directory(self.net)? {
-            own = Path::new(&directory).join(own)
-        }
-        let mut left = vec![top(self.net)?];
-        while let Some(group) = left.pop() {
-            // A group may go away meanwhile.
-            for entry in fs::read_dir(&group).into_iter().flatten().flatten() {
-                if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
-                    left.push(entry.path())
-                }
-            }
-            if !group.ends_with(&own) {
-                continue;
-            }
-            let list = fs::read(group.join("cgroup.procs")).unwrap_or_default();
-            for process in lines(&list) {
-                let process = String::from_utf8_lossy(process);
-                let status = fs::read(format!("/proc/{process}/status")).unwrap_or_default();
-                let command = lines(&status).find_map(|line| line.strip_prefix(b"Name:\t"));
-                if let Some(command) = command {
-                    let row = [format!("{process:>5}  ").as_bytes(), command, b"\n"].concat();
-                    self.w.write_all(&row)?
-                }
+        let own = own_directory(self.net)?;
+        let here = |process: &[u8]| netns::shared(self.net, process);
+        for process in members(top(self.net)?, own.as_deref(), name, here) {
+            let process = String::from_utf8_lossy(&process);
+            let status = fs::read(format!("/proc/{process}/status")).unwrap_or_default();
+            let command = lines(&status).find_map(|line| line.strip_prefix(b"Name:\t"));
+            if let Some(command) = command {
+                let start = format!("{process:>5}  ");
+                let row = [start.as_bytes(), &printable(command), b"\n"].concat();
+                self.w.write_all(&row)?
             }
         }
         Ok(())
@@ -254,7 +242,39 @@ fn before(path: &[u8]) -> &[u8] {
 /// VRF of the same name is another link there.
 fn own_directory(net: &Net) -> Result<Option<OsString>> {
     let name = netns::name_of(net, b"self")?;
-    Ok(name.map(|name| OsString::from_vec([&name[..], b"-ns"].concat())))
+    Ok(name.map(|name| OsString::from_vec([&name[..], NS].concat())))
+}
+/// The processes in the groups below `top` for a VRF of this network namespace,
+/// whose own directory is `own`. One without a name has none, so where another
+/// one's directory may precede the group, `here` tells which processes count.
+fn members(
+    top: PathBuf,
+    own: Option<&OsStr>,
+    vrf: &[u8],
+    here: impl Fn(&[u8]) -> bool,
+) -> Vec<Vec<u8>> {
+    let suffix = Path::new(own.unwrap_or_default())
+        .join(GROUPS)
+        .join(OsStr::from_bytes(vrf));
+    let mut found = Vec::new();
+    let mut left = vec![top];
+    while let Some(group) = left.pop() {
+        // A group may go away meanwhile.
+        for entry in fs::read_dir(&group).into_iter().flatten().flatten() {
+            if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                left.push(entry.path())
+            }
+        }
+        if !group.ends_with(&suffix) {
+            continue;
+        }
+        let directory = group.ancestors().nth(2).and_then(Path::file_name);
+        let theirs = own.is_none() && directory.is_some_and(|name| name.as_bytes().ends_with(NS));
+        let list = fs::read(group.join("cgroup.procs")).unwrap_or_default();
+        let counted = lines(&list).filter(|process| !theirs || here(process));
+        found.extend(counted.map(<[u8]>::to_vec));
+    }
+    found
 }
 /// Move this process to the group of a VRF, by its name and link, or to the
 /// one for no VRF. This returns the group that it was in.
@@ -313,4 +333,35 @@ fn table(l: &Link) -> Result<Option<u32>> {
         return Ok(None);
     }
     Ok(info.nest(link::DATA)?.u32(TABLE))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_processes_of_a_vrf_are_those_of_this_namespace() {
+        let top = std::env::temp_dir().join(format!("ip-vrf-{}", std::process::id()));
+        for (group, processes) in [
+            ("vrf/blue", "1\n"),
+            ("user/vrf/blue", "2\n3\n"),
+            ("user/vrf/blue/below", "4\n"),
+            ("red-ns/vrf/blue", "5\n6\n"),
+            ("vrf/green", "7\n"),
+        ] {
+            let group = top.join(group);
+            fs::create_dir_all(&group).unwrap();
+            fs::write(group.join("cgroup.procs"), processes).unwrap();
+        }
+        let of = |own: Option<&str>| {
+            let own = own.map(OsStr::new);
+            let mut found = members(top.clone(), own, b"blue", |process| process == b"6");
+            found.sort();
+            found.concat()
+        };
+        // Process 6 was started in a group that only has such a name.
+        let (usual, red) = (of(None), of(Some("red-ns")));
+        fs::remove_dir_all(&top).unwrap();
+        assert_eq!((&usual[..], &red[..]), (&b"1236"[..], &b"56"[..]));
+    }
 }

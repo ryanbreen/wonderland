@@ -297,7 +297,7 @@ impl Host {
         } else if m.sections[0].is_empty() && !usual {
             let _ = writeln!(out, "{} has no {} record", name.own(), wire::type_name(ty));
         } else {
-            for r in wire::grouped(&m.sections[0]) {
+            for r in m.records(0) {
                 out += &sentence(r);
             }
         }

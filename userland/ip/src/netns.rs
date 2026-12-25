@@ -217,6 +217,12 @@ pub fn name_of(net: &Net, process: &[u8]) -> Result<Option<Vec<u8>>> {
     let same = |name: &Vec<u8>| identity(under(net, &file(name))).is_ok_and(|i| i == wanted);
     Ok(names.into_iter().find(same))
 }
+/// Whether a process is in the namespace of this one, as far as this user can
+/// tell.
+pub fn shared(net: &Net, process: &[u8]) -> bool {
+    let of = |process| identity(under(net, &network(process))).ok();
+    of(process).is_some_and(|theirs| of(b"self") == Some(theirs))
+}
 /// A process ID, as a name in proc(5).
 fn process(word: &[u8]) -> bool {
     !word.is_empty() && word.iter().all(u8::is_ascii_digit)

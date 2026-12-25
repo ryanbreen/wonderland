@@ -23,8 +23,11 @@ enum Rule {
 }
 
 /// The name for DNS, or None when it is not UTF-8, is too long, or has what no
-/// name can have.
+/// name can have. ASCII stays as it is: it can be an address in brackets.
 pub fn ascii(name: &[u8]) -> Option<Vec<u8>> {
+    if name.is_ascii() {
+        return Some(name.to_vec());
+    }
     // Some characters stand for others that end the name in a URL.
     let fits = |b: u8| b.is_ascii_alphanumeric() || b"-_.".contains(&b);
     named(name, |_| true).filter(|name| name.iter().copied().all(fits))
@@ -394,6 +397,7 @@ fn names_that_a_url_can_hold() {
     assert_eq!(ascii("bu\u{308}cher.test").unwrap(), "xn--bcher-kva.test");
     assert_eq!(ascii("a\u{323}\u{302}"), ascii("a\u{302}\u{323}"));
     assert_eq!(ascii("\u{ff41}\u{3002}\u{212b}.").unwrap(), "a.xn--5ca.");
+    assert_eq!(ascii("[fe80::1%25eth0]").unwrap(), "[fe80::1%25eth0]");
     // These would begin a path, a query, a login, and a port.
     for name in [
         "a\u{2100}b",

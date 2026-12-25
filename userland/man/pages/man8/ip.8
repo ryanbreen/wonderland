@@ -486,7 +486,9 @@ Print the VRF that a process was started in, or nothing. Without a PID, the
 process is ip itself.
 .TP
 .B vrf pids NAME
-Print the processes that were started in a VRF.
+Print the processes that were started in a VRF of this network namespace. Below
+a control group whose name ends in \-ns, as those of a named namespace do, only
+the processes that this user can tell to be in this namespace count.
 .TP
 .B vrf exec NAME COMMAND \fR[ARGUMENT]...
 Run a command in a VRF: each internet socket that it makes, or that a process it

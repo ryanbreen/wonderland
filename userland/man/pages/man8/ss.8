@@ -98,7 +98,8 @@ that options name play no part. A line on standard error says when the kernel
 closed sockets faster than ss could read.
 .TP
 .BR \-K ", " \-\-kill
-Close the sockets, and show those that the kernel closed. It must be built with
+Close the sockets, and show those that the kernel closed. A raw socket is closed only in a state that
+was asked for, or, with \-w and no state, in any. It must be built with
 CONFIG_INET_DIAG_DESTROY, and the user must be an administrator. Sockets that it
 cannot close are passed over. When it refuses for another reason, ss says why,
 closes no more, and exits with status 1. Without a filter, or with an empty one,
@@ -187,6 +188,8 @@ filter. \-E takes neither \-K nor autobound.
 Asked to close a raw socket, the kernel closes the first one with the same protocol that fits, which can be
 another one that is bound to less. \-K names a socket for which that can happen, leaves it open, and
 exits with status 1. The original closes the wrong one.
+.PP
+The kernel lists raw sockets in every state, whatever the states asked for, and so do ss and the original.
 .PP
 The Netid of a raw socket is raw. The original shows ??? where the kernel lists it over sock_diag(7).
 .PP
