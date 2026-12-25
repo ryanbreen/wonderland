@@ -1,4 +1,5 @@
 //! GNU Binary Utilities, "Controlling ar on the Command Line".
+use super::edit::DEPS;
 use super::Result;
 use std::ffi::{OsStr, OsString};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
@@ -21,6 +22,7 @@ const HELP: &str = "Usage: ar [-]OP[FLAGS] [OPTIONS] [POSITION] [COUNT] ARCHIVE 
   V, --version                  show version
   @FILE                         read more arguments from FILE
   --help                        show usage
+  -M                            follow the script on standard input
 Plugins and alternate BFD targets are unavailable.";
 
 #[derive(Default)]
@@ -109,6 +111,7 @@ impl Options {
         let mut count = false;
         let mut key = false;
         let mut version = false;
+        let mut script = false;
         let mut deterministic = false;
         let mut words = Vec::new();
         let mut args = expand(args)?.into_iter();
@@ -198,9 +201,7 @@ impl Options {
                             super::line(HELP.as_bytes())?;
                             return Ok(None);
                         }
-                        b'M' => {
-                            return Err("M, a script on standard input, is not available".into())
-                        }
+                        b'M' => script = true,
                         _ => {
                             let flag = String::from_utf8_lossy(&flags[i..]);
                             let flag = flag.chars().next().unwrap_or_default();
@@ -215,6 +216,11 @@ impl Options {
                 super::line(bu_bytes::version_line("ar", release).as_bytes())?;
                 return Ok(None);
             }
+        }
+        if script {
+            // The script names everything.
+            opt.op = b'M';
+            return Ok(Some(opt));
         }
         if words.is_empty() {
             return Err("missing archive name".into());
@@ -257,6 +263,11 @@ impl Options {
         }
         opt.archive = words.next().ok_or("missing archive name")?.into();
         opt.inputs = words.collect();
+        if opt.deps.is_some() {
+            // The record is one more file, after the first.
+            let place = opt.inputs.len().min(1);
+            opt.inputs.insert(place, OsStr::from_bytes(DEPS).into());
+        }
         Ok(Some(opt))
     }
 }

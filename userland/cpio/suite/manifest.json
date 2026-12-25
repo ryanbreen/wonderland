@@ -1421,6 +1421,21 @@
     {"id": "rename-batch", "argv": ["-i", "--rename-batch-file=names"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "rename-batch", "tree": ["s", "r"]},
     {"id": "wrong-checksum", "argv": ["-i"], "source": "manual", "env": {"LC_ALL": "C"}, "tree": ["s"]},
     {"id": "devices", "argv": ["-itvn"], "source": "gnu", "env": {"LC_ALL": "C"}},
-    {"id": "verify-names", "argv": ["-iv", "--only-verify-crc"], "source": "gnu", "env": {"LC_ALL": "C"}}
+    {"id": "verify-names", "argv": ["-iv", "--only-verify-crc"], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "ustar-create", "argv": ["-ov", "-H", "ustar", "--reproducible", "-R", "12345:12345"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "tar-names"},
+    {"id": "tar-create", "argv": ["-ov", "-H", "tar", "--reproducible", "-R", "12345:12345"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "tar-names"},
+    {"id": "hpodc-create", "argv": ["-ov", "-H", "hpodc", "--reproducible", "-R", "12345:12345"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "tar-names"},
+    {"id": "hpbin-create", "argv": ["-o", "-H", "HPBIN", "--reproducible", "-R", "12345:12345"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "tar-names"},
+    {"id": "ustar-list", "argv": ["-itv"], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "tar-list", "argv": ["-itvn", "-H", "tar"], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "hpodc-list", "argv": ["-itv", "-H", "odc"], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "hpbin-list", "argv": ["-itv"], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "tar-extract", "argv": ["-iv"], "source": "gnu", "env": {"LC_ALL": "C"}, "tree": ["s", "h", "l", "p"]},
+    {"id": "tar-junk", "argv": ["-itv", "-H", "ustar"], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "tar-append", "argv": ["-oAO", "a.tar", "-H", "tar", "--reproducible", "-R", "12345:12345"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "tar-append", "tree": ["a.tar"]},
+    {"id": "three-links", "argv": ["-iv"], "source": "gnu", "env": {"LC_ALL": "C"}, "tree": ["s", "h", "i"]},
+    {"id": "three-links-odc", "argv": ["-iv"], "source": "gnu", "env": {"LC_ALL": "C"}, "tree": ["s", "h", "i"]},
+    {"id": "climbing", "argv": ["-ivd", "--no-absolute-filenames"], "source": "gnu", "env": {"LC_ALL": "C"}, "tree": ["s", "a"]},
+    {"id": "climbing-create", "argv": ["-ov", "-H", "newc", "--no-absolute-filenames", "--reproducible", "-R", "12345:12345"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "tar-names"}
   ]
 }

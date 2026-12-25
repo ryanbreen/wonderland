@@ -1,0 +1,4 @@
+patching file b (renamed from a)
+patching symbolic link l
+patching symbolic link m
+patching file c (renamed from b)

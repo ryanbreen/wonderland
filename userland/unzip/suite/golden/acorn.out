@@ -1,0 +1,14 @@
+Archive:  z.zip
+the comment
+second line
+  Length      Date    Time    Name
+---------  ---------- -----   ----
+        6  2020-02-03 04:05   hello.txt
+     1892  2020-02-03 04:05   numbers
+        0  2020-02-03 04:05   d/
+        4  2020-02-03 04:05   d/bin.dat
+       14  2020-02-03 04:05   d/unix.txt
+        0  2020-02-03 04:05   d/e/
+        5  2020-02-03 04:05   d/e/Deep.TXT
+---------                     -------
+     1921                     7 files

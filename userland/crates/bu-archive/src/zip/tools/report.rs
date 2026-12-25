@@ -3,6 +3,12 @@ use super::options::{Method, Options};
 use super::record::{Item, Verb};
 use super::*;
 
+/// Name what could not be read on standard error, whatever -q says.
+pub(super) fn unread(parts: &[&[u8]]) {
+    let text = [b"zip warning: ", &parts.concat()[..], b"\n"].concat();
+    let _ = io::stderr().write_all(&text);
+}
+
 pub(super) struct Report {
     /// Messages go to stderr when the archive itself is stdout.
     stderr: bool,
@@ -10,6 +16,11 @@ pub(super) struct Report {
     pub verbose: bool,
     log: Option<File>,
     log_all: bool,
+    /// The archive goes to a file, which is complete also when nobody reads the
+    /// messages: they stop at the first one that can't be written.
+    pub optional: bool,
+    /// -sd: name each step.
+    steps: bool,
 }
 impl Report {
     pub fn new(o: &Options, stderr: bool) -> Self {
@@ -19,6 +30,8 @@ impl Report {
             verbose: o.has("v"),
             log: None,
             log_all: o.has("li"),
+            optional: false,
+            steps: o.has("sd"),
         }
     }
     fn now() -> String {
@@ -29,8 +42,9 @@ impl Report {
             .and_then(|t| zone().format(t, "%a %b %e %H:%M:%S %Y"))
             .unwrap_or_default()
     }
-    /// Open the log that -lf names. A name without an extension gains .log.
-    pub fn open_log(&mut self, o: &Options, args: &[Vec<u8>]) -> Result<()> {
+    /// Open the log that -lf names. A name without an extension gains .log. An error
+    /// is the name of the file.
+    pub fn open_log(&mut self, o: &Options, args: &[Vec<u8>]) -> std::result::Result<(), Vec<u8>> {
         let Some(name) = &o.log else { return Ok(()) };
         let mut name = name.clone();
         if path(&name).extension().is_none() && !name.ends_with(b".") {
@@ -41,7 +55,8 @@ impl Report {
             .write(true)
             .append(o.has("la"))
             .truncate(!o.has("la"))
-            .open(path(&name))?;
+            .open(path(&name))
+            .map_err(|_| name.clone())?;
         let mut head = format!(
             "---------\nZip log opened {}\ncommand line arguments:\n ",
             Self::now()
@@ -52,7 +67,7 @@ impl Report {
             head.push(b' ');
         }
         head.extend(b"\n\n");
-        file.write_all(&head)?;
+        file.write_all(&head).map_err(|_| name)?;
         self.log = Some(file);
         Ok(())
     }
@@ -72,8 +87,15 @@ impl Report {
                 io::stderr().write_all(text)?;
             } else {
                 let mut out = io::stdout().lock();
-                out.write_all(text)?;
-                out.flush()?;
+                let written = out.write_all(text).and_then(|()| out.flush());
+                if let Err(e) = written {
+                    if !self.optional {
+                        return Err(e);
+                    }
+                    // The messages that follow would fail too.
+                    self.quiet = true;
+                    unread(&[b"standard output: ", bu_diag::file_error(&e).as_bytes()]);
+                }
             }
         }
         match &mut self.log {
@@ -84,6 +106,12 @@ impl Report {
     /// Progress: -q leaves it out, and the log holds it with -li.
     pub fn say(&mut self, parts: &[&[u8]]) -> Result<()> {
         self.write(&parts.concat(), !self.quiet, self.log_all)
+    }
+    pub fn step(&mut self, parts: &[&[u8]]) -> Result<()> {
+        if !self.steps {
+            return Ok(());
+        }
+        self.show(&[b"sd: ", &parts.concat()[..], b"\n"])
     }
     /// Text that the user asked for, whatever -q says.
     pub fn show(&mut self, parts: &[&[u8]]) -> Result<()> {
@@ -153,9 +181,10 @@ impl Dots {
         if self.stderr {
             io::stderr().write_all(text)
         } else {
+            // Nobody has to see the dots of an archive that goes to a file.
             let mut out = io::stdout().lock();
-            out.write_all(text)?;
-            out.flush()
+            let _ = out.write_all(text).and_then(|()| out.flush());
+            Ok(())
         }
     }
     /// `size` bytes of this file are read; at the end, `whole` is true.
@@ -239,8 +268,11 @@ pub(super) struct Progress {
     pub added: (u64, u64),
     /// Bytes in the new archive, before and after compression.
     total: (u64, u64),
+    /// -MM: a file that cannot be read ends the work.
+    pub strict: bool,
     unreadable: Tally,
-    cause: Option<io::Error>,
+    /// Files left out whose older entries stay.
+    copied: u64,
     /// -c: ask for a comment for each entry added.
     pub ask_entries: bool,
     /// -z: ask for the archive's comment.
@@ -278,8 +310,9 @@ impl Progress {
             left,
             added: (0, 0),
             total: (0, 0),
+            strict: o.has("MM"),
             unreadable: Tally::default(),
-            cause: None,
+            copied: 0,
             ask_entries: o.has("c"),
             ask_archive: o.has("z"),
             split: None,
@@ -385,9 +418,20 @@ impl Progress {
     /// A file that can't be read is left out, and zip goes on.
     pub fn unreadable(&mut self, item: &Item, cause: io::Error) -> Result<()> {
         self.interrupt(&[b"could not open for reading: ", &item.entry.name])?;
+        let name = item.path.as_deref().unwrap_or(path(&item.entry.name));
+        unread(&[
+            name.as_os_str().as_bytes(),
+            b": ",
+            bu_diag::file_error(&cause).as_bytes(),
+        ]);
+        if item.old.is_some() {
+            self.copied += 1;
+            return self
+                .report
+                .warn(&[b"will just copy entry over: ", &item.entry.name]);
+        }
         self.unreadable.entries += 1;
         self.unreadable.bytes += item.input_size();
-        self.cause = Some(cause);
         Ok(())
     }
     /// Report the volumes that an entry filled.
@@ -410,9 +454,9 @@ impl Progress {
         if self.dots.as_ref().is_some_and(|d| d.global) {
             self.report.show(&[b"\n"])?;
         }
-        let mut status = 0;
-        if let Some(cause) = &self.cause {
-            eprintln!("zip warning: {}", bu_diag::file_error(cause));
+        let left_out = self.unreadable.entries > 0;
+        let status = if left_out || self.copied > 0 { 18 } else { 0 };
+        if left_out {
             let text = format!(
                 "\nzip warning: Not all files were readable\n  files/entries read:  {} ({} bytes)  skipped:  {} ({} bytes)\n",
                 self.added.0,
@@ -420,8 +464,7 @@ impl Progress {
                 self.unreadable.entries,
                 human(self.unreadable.bytes)
             );
-            self.report.show(&[text.as_bytes()])?;
-            status = 18;
+            self.report.say(&[text.as_bytes()])?;
         }
         if entries == 0 {
             self.report.warn(&[b"zip file empty"])?;

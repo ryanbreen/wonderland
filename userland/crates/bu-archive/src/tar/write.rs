@@ -1,7 +1,7 @@
 //! POSIX pax and GNU tar Tar Internals. The gnu, ustar, pax, and
 //! v7 reference captures fix octal termination, checksum, and padding.
 use super::*;
-pub(super) fn put(dest: &mut [u8], v: &[u8]) {
+pub(crate) fn put(dest: &mut [u8], v: &[u8]) {
     let n = dest.len().min(v.len());
     dest[..n].copy_from_slice(&v[..n])
 }

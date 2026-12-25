@@ -521,3 +521,176 @@ fn an_archive_that_cannot_be_written_ends_with_status_14() {
     assert_eq!(out.status.code(), Some(14));
     assert_eq!(text(&out.stderr), reason("Bad file descriptor"));
 }
+
+/// A folder with a file, and one below it that only the superuser can list.
+/// None if this test runs as the superuser.
+fn blocked(name: &str) -> Option<Scratch> {
+    let dir = Scratch::new(name);
+    fs::create_dir_all(dir.0.join("p/shut")).unwrap();
+    dir.write("p/shut/kept", b"kept\n");
+    dir.write("p/z", b"last\n");
+    assert!(dir.zip(&["-qr0", "old.zip", "p"]).status.success());
+    mode(&dir, "p/shut", 0);
+    if fs::read_dir(dir.0.join("p/shut")).is_ok() {
+        mode(&dir, "p/shut", 0o755);
+        return None;
+    }
+    Some(dir)
+}
+
+fn mode(dir: &Scratch, name: &str, mode: u32) {
+    fs::set_permissions(dir.0.join(name), fs::Permissions::from_mode(mode)).unwrap();
+}
+
+fn holds(archive: &[u8], data: &[u8]) -> bool {
+    archive.windows(data.len()).any(|w| w == data)
+}
+
+#[test]
+fn a_folder_that_cannot_be_read_is_named_and_the_rest_stored() {
+    let Some(dir) = blocked("shut") else { return };
+    for quiet in ["-r0", "-qr0"] {
+        let _ = fs::remove_file(dir.0.join("new.zip"));
+        let out = dir.zip(&[quiet, "new.zip", "p"]);
+        assert_eq!(out.status.code(), Some(18), "{quiet}");
+        let said = "zip warning: p/shut: Permission denied\n";
+        assert_eq!(text(&out.stderr), said, "{quiet}");
+        assert!(holds(&dir.read("new.zip"), b"last\n"));
+    }
+    // Nothing is lost when a pattern leaves out what the folder holds.
+    let out = dir.zip(&["-r0", "third.zip", "p", "-x", "p/shut/*"]);
+    assert_eq!((out.status.code(), &out.stderr[..]), (Some(0), &b""[..]));
+    assert_eq!(
+        dir.zip(&["-r0", "-MM", "fourth.zip", "p"]).status.code(),
+        Some(18)
+    );
+    assert!(!dir.exists("fourth.zip"));
+    mode(&dir, "p/shut", 0o755);
+}
+
+#[test]
+fn synchronizing_keeps_the_entries_of_a_folder_that_cannot_be_read() {
+    let Some(dir) = blocked("sync") else { return };
+    dir.write("p/new", b"new\n");
+    fs::remove_file(dir.0.join("p/z")).unwrap();
+    let out = dir.zip(&["-FSr0", "old.zip", "p"]);
+    mode(&dir, "p/shut", 0o755);
+    assert_eq!(out.status.code(), Some(18));
+    let archive = dir.read("old.zip");
+    assert!(holds(&archive, b"kept\n") && holds(&archive, b"new\n"));
+    assert!(!holds(&archive, b"last\n"));
+}
+
+#[test]
+fn synchronizing_keeps_the_entries_of_names_that_cannot_be_reached() {
+    let Some(dir) = blocked("reach") else { return };
+    let old = dir.read("old.zip");
+    dir.write("new", b"new\n");
+    for names in [
+        &["p/shut/kept"][..],
+        &["p/shut/*"],
+        &["-r", "p/shut/"],
+        &["-r", "p/shut//"],
+        &["-r", "p/shut/."],
+    ] {
+        dir.write("old.zip", &old);
+        let out = dir.zip(&[&["-FS0", "old.zip", "new"], names].concat());
+        assert_eq!(out.status.code(), Some(18), "{names:?}");
+        assert!(text(&out.stderr).contains("p/shut"), "{names:?}");
+        let archive = dir.read("old.zip");
+        assert!(
+            holds(&archive, b"kept\n") && holds(&archive, b"new\n"),
+            "{names:?}"
+        );
+        assert!(!holds(&archive, b"last\n"), "{names:?}");
+    }
+    dir.write("old.zip", &old);
+    let out = dir.zip(&["-FS0", "-MM", "old.zip", "new", "p/shut/kept"]);
+    mode(&dir, "p/shut", 0o755);
+    assert_eq!(out.status.code(), Some(18));
+    assert_eq!(dir.read("old.zip"), old);
+}
+
+#[test]
+fn what_a_quiet_archive_lacks_is_named_on_standard_error() {
+    let dir = Scratch::new("lacks");
+    dir.write("a", b"text\n");
+    let _socket = std::os::unix::net::UnixListener::bind(dir.0.join("s")).unwrap();
+    let out = dir.zip(&["-q", "a.zip", "a", "s", "absent"]);
+    assert_eq!(out.status.code(), Some(18));
+    let said = text(&out.stderr);
+    assert_eq!(said.lines().count(), 2, "{said}");
+    assert!(
+        said.contains("zip warning: name not matched: absent\n"),
+        "{said}"
+    );
+    assert!(said.contains("zip warning: s: "), "{said}");
+    assert!(holds(&dir.read("a.zip"), b"text\n"));
+    // With -MM there is no archive that lacks something.
+    let out = dir.zip(&["-MM", "b.zip", "a", "s"]);
+    assert_eq!(out.status.code(), Some(18));
+    assert_eq!(dir.names(), ["a", "a.zip", "s"]);
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn lost_messages_do_not_cost_the_archive() {
+    let dir = Scratch::new("messages");
+    dir.write("a", b"text\n");
+    let full = fs::OpenOptions::new().write(true).open("/dev/full");
+    let mut cmd = dir.command(&["a.zip", "a"]);
+    let out = cmd.stdout(full.unwrap()).output().unwrap();
+    assert!(out.status.success());
+    let said = text(&out.stderr);
+    assert!(said.contains("No space left on device"), "{said}");
+    assert!(holds(&dir.read("a.zip"), b"text\n"));
+}
+
+/// A ./ or a second slash does not decide whether an entry stands for a file.
+#[test]
+fn synchronizing_compares_names_in_one_form() {
+    let Some(dir) = blocked("form") else { return };
+    // Entries with the names ./p/shut/kept, ./p/z, .//new, and the like.
+    mode(&dir, "p/shut", 0o755);
+    fs::create_dir(dir.0.join("q")).unwrap();
+    fs::rename(dir.0.join("p"), dir.0.join("q/p")).unwrap();
+    for name in ["q_new", "q/lost"] {
+        dir.write(name, name.as_bytes());
+    }
+    assert!(dir.zip(&["-0r", "form.zip", "q", "q_new"]).status.success());
+    let mut form = dir.read("form.zip");
+    for i in 0..form.len() - 5 {
+        match &form[i..i + 5] {
+            b"q_new" => form[i..i + 5].copy_from_slice(b"//new"),
+            [b'q', b'/', b'p' | b'l', ..] => form[i] = b'.',
+            _ => {}
+        }
+    }
+    fs::rename(dir.0.join("q/p"), dir.0.join("p")).unwrap();
+    dir.write("p/z", b"longer\n");
+    dir.write("new", b"q_new and more\n");
+    mode(&dir, "p/shut", 0);
+    for names in [
+        &["new", "p/z", "p/shut/kept"][..],
+        &["new", "p/z", "./p/shut/kept"],
+        &["new", ".//p//z", "p/./shut//kept"],
+        &["-r", "new", "p"],
+        &["-r", "new", "./p/"],
+    ] {
+        dir.write("form.zip", &form);
+        let out = dir.zip(&[&["-FS0", "form.zip"], names].concat());
+        assert_eq!(out.status.code(), Some(18), "{names:?}");
+        let said = text(&out.stdout);
+        for name in said.lines().filter_map(|l| l.split_once("deleting: ")) {
+            // A folder that is not among the names goes too.
+            let folder = names[0] != "-r" && name.1.ends_with('/');
+            assert!(folder || ["q/", "./lost"].contains(&name.1), "{said}");
+        }
+        let archive = dir.read("form.zip");
+        for data in [&b"kept\n"[..], b"longer\n", b"q_new and more\n"] {
+            assert!(holds(&archive, data), "{names:?}: {said}");
+        }
+        assert!(!holds(&archive, b"last\n") && !holds(&archive, b"q/lost"));
+    }
+    mode(&dir, "p/shut", 0o755);
+}

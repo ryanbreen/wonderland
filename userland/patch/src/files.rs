@@ -5,11 +5,11 @@
 //! that fails if it has a file, and then has a number too.
 use crate::invalid;
 use crate::later::make_parent;
-use crate::write::{publish, stage, write_output, Look};
+use crate::write::{contents, publish, stage, write_output, Look};
 use std::{
     collections::{HashMap, HashSet},
     fs, io,
-    os::unix::fs::MetadataExt,
+    os::unix::{ffi::OsStrExt, fs::MetadataExt},
     path::{Path, PathBuf},
 };
 
@@ -98,12 +98,8 @@ impl Files {
         };
         if let Some(of) = self.backups.get(&id).cloned() {
             for place in numbered(&of)? {
-                let look = Look {
-                    time: fs::metadata(path)?.modified().ok(),
-                    like: Some(fs::metadata(path)?),
-                    mode: None,
-                };
-                match stage(&place, &fs::read(path)?, look) {
+                let (text, kind) = contents(path)?;
+                match stage(&place, &text, Look::of(path, kind)?) {
                     Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
                     result => result?,
                 }
@@ -172,6 +168,10 @@ impl Files {
         let reject = &mut self.rejects[n];
         (&reject.path, &mut reject.text)
     }
+    /// A message has given the name `said` for the reject file `n`.
+    pub fn announce(&mut self, n: usize, said: PathBuf) {
+        self.rejects[n].said = said;
+    }
     /// Write the rejects. `moved` gets the name that a message gave, and the present one, if
     /// they differ.
     pub fn write_rejects(
@@ -204,9 +204,26 @@ fn longer(path: PathBuf) -> PathBuf {
     path.push(".rej");
     path.into()
 }
+/// Whether a directory can only not be listed. Files can still be made in it, also once a
+/// change that waits has made it in the place of a file.
+pub(crate) fn unlisted(e: &io::Error) -> bool {
+    use io::ErrorKind::{NotADirectory, PermissionDenied};
+    matches!(e.kind(), NotADirectory | PermissionDenied)
+}
+/// Whether `path` is a name that `numbered` can give for `of`.
+pub(crate) fn is_numbered(path: &Path, of: &Path) -> bool {
+    let bytes = |path: &Path| path.file_name().unwrap_or_default().as_bytes().to_owned();
+    let (name, of) = (bytes(path), bytes(of));
+    let number = name.strip_prefix(&of[..]);
+    let number = number.and_then(|n| n.strip_prefix(b".~")?.strip_suffix(b"~"));
+    number.is_some_and(|n| !n.is_empty() && n.iter().all(u8::is_ascii_digit))
+}
 /// The names for backups of `path` with a number, from the first free one on.
 pub(crate) fn numbered(path: &Path) -> io::Result<impl Iterator<Item = PathBuf>> {
-    let first = bu_copy::Backup::Numbered.name(path)?.unwrap_or_default();
+    let first = match bu_copy::Backup::Numbered.name(path) {
+        Err(e) if unlisted(&e) => PathBuf::new(),
+        first => first?.unwrap_or_default(),
+    };
     let text = first.to_string_lossy();
     let digits = text.trim_end_matches('~').rsplit('~').next();
     let number: u64 = digits.and_then(|n| n.parse().ok()).unwrap_or(1);

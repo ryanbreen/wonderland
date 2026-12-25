@@ -165,11 +165,10 @@ impl Case {
             && (source != "gnu"
                 || !tree.is_empty()
                 || script.is_some()
-                || fixture.is_some()
                 || !matches!(stdout, Stdout::Capture))
         {
             return Err(format!(
-                "{id}: cross_decode requires a GNU stdin-to-stdout case"
+                "{id}: cross_decode requires a GNU case that writes to stdout"
             ));
         }
         if script.is_some()

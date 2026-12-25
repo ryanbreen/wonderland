@@ -44,12 +44,7 @@ impl Times {
 }
 
 fn input<R: Read>(source: R) -> Input<R> {
-    Input {
-        inner: source,
-        pos: 0,
-        header: 0,
-        reach: 0,
-    }
+    Input::new(source)
 }
 
 fn probe(r: &mut impl Read) -> Result<Vec<u8>> {
@@ -126,7 +121,7 @@ pub(crate) fn missing(name: &[u8], action: &str) -> Result<io::Error> {
 pub(crate) fn operand_error(name: &[u8], message: impl std::fmt::Display) -> Result<io::Error> {
     let mut err = io::stderr().lock();
     err.write_all(b"tar: ")?;
-    err.write_all(&reporting::named(name))?;
+    err.write_all(&reporting::tar_name(name))?;
     writeln!(err, ": {message}")?;
     Ok(bad(FAILED))
 }

@@ -36,7 +36,7 @@ impl Display {
 
 pub(crate) fn open_error(name: &[u8], err: io::Error) -> io::Error {
     let mut out = io::stderr().lock();
-    let _ = out.write_all(&[b"tar: ", name].concat());
+    let _ = out.write_all(&[b"tar: ", &reporting::tar_name(name)[..]].concat());
     let _ = writeln!(out, ": Cannot open: {}", bu_diag::file_error(&err));
     bad("Error is not recoverable: exiting now")
 }
@@ -119,9 +119,9 @@ impl Options {
             *tty = Some(io::BufReader::new(file));
         }
         let mut out = self.messages();
-        write!(out, "{action} ‘")?;
-        out.write_all(&self.plain(name))?;
-        write!(out, "’?")?;
+        write!(out, "{action} ")?;
+        out.write_all(&reporting::in_marks(&self.plain(name)))?;
+        write!(out, "?")?;
         out.flush()?;
         match tty.as_mut() {
             Some(reader) => answer(reader, &mut out),
@@ -249,7 +249,7 @@ fn interrupted_reply() {
     assert!(!answer(&mut input, &mut io::sink()).unwrap());
 }
 
-fn mode(e: &Entry) -> Vec<u8> {
+fn mode(e: &Entry, hard: bool) -> Vec<u8> {
     let mut s = b"----------".to_vec();
     s[0] = match e.kind() {
         DIR => b'd',
@@ -258,8 +258,13 @@ fn mode(e: &Entry) -> Vec<u8> {
         CHAR => b'c',
         FIFO => b'p',
         SOCKET => b's',
-        _ if e.hard => b'h',
-        _ => b'-',
+        _ if hard => b'h',
+        _ => match e.letter {
+            None => b'-',
+            Some(b'M') => b'M',
+            Some(b'7') => b'C',
+            Some(_) => b'?',
+        },
     };
     s[1..].copy_from_slice(&permissions(e.mode));
     s
@@ -306,6 +311,8 @@ pub(super) fn describe(
 ) -> Result<()> {
     o.block_number(block)?;
     let mut out = o.messages();
+    // A listing of cpio shows no hard links.
+    let hard = e.hard && o.tar;
     let detail = if o.op == b't' {
         o.verbose
     } else {
@@ -348,7 +355,7 @@ pub(super) fn describe(
         if volume {
             out.write_all(b"V---------")?;
         } else {
-            out.write_all(&mode(e))?;
+            out.write_all(&mode(e, hard))?;
         }
         if o.xattrs.enabled || o.labels.acls || o.labels.selinux {
             let xattr = if e.xattrs.is_empty() { b' ' } else { b'*' };
@@ -387,7 +394,7 @@ pub(super) fn describe(
             // A cpio record's size field holds a symbolic link's target,
             // which the reader moves into the entry's link.
             let size = match e.kind() {
-                SYM => e.link.len().to_string(),
+                SYM if e.tar_format.is_empty() => e.link.len().to_string(),
                 CHAR | BLOCK => {
                     let (major, minor) = cpio::parts(e.rdev);
                     format!("{major},{minor:4}")
@@ -409,9 +416,18 @@ pub(super) fn describe(
     if o.tar && e.kind() == DIR && !name.ends_with(b"/") {
         out.write_all(b"/")?;
     }
-    if detail && (e.kind() == SYM || e.hard) {
-        out.write_all(if e.hard { b" link to " } else { b" -> " })?;
+    if detail && (e.kind() == SYM || hard) {
+        out.write_all(if hard { b" link to " } else { b" -> " })?;
         out.write_all(&o.quoted(&e.link))?
+    }
+    match e.letter {
+        Some(b'M') if detail => write!(out, "--Continued at byte {}--", e.offset)?,
+        None | Some(b'M' | b'7') => {}
+        Some(letter) if detail => {
+            let letter = reporting::in_marks(&reporting::tar_name(&[letter]));
+            out.write_all(&[b" unknown file type ", &letter[..]].concat())?
+        }
+        Some(_) => {}
     }
     out.write_all(b"\n")?;
     if o.op == b't' && o.display.detailed {

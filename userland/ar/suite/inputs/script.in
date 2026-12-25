@@ -1,0 +1,7 @@
+CREATE m.a
+ADDLIB l.a
+ADDLIB k.a (c, d)
+ADDMOD e.o
+ADDMOD f.o a
+SAVE
+END

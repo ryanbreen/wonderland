@@ -39,6 +39,8 @@ pub(crate) struct Config {
 struct Body {
     name: Vec<u8>,
     start: u64,
+    /// The bytes that earlier volumes hold.
+    before: u64,
     size: u64,
 }
 
@@ -50,7 +52,7 @@ pub(crate) struct Part<'a> {
 
 impl Body {
     fn part(&self, pos: u64) -> Option<Part<'_>> {
-        let offset = pos.checked_sub(self.start)?;
+        let offset = pos.checked_sub(self.start)? + self.before;
         (offset < self.size).then(|| Part {
             name: &self.name,
             offset,
@@ -150,7 +152,10 @@ impl Config {
                 return Err(bad("wrong multi-volume continuation"));
             }
         }
-        self.payload(start, &e.name, e.stored);
+        self.payload(start, &e.name, e.offset + e.stored);
+        if let Some(body) = &mut *self.body.borrow_mut() {
+            body.before = e.offset;
+        }
         Ok(())
     }
 
@@ -159,6 +164,7 @@ impl Config {
             self.body.replace(Some(Body {
                 name: name.to_vec(),
                 start,
+                before: 0,
                 size,
             }));
         }
@@ -431,10 +437,11 @@ impl<'a> Media<'a> {
                 Box::new(io::stdin().lock())
             };
         loop {
+            let name = format!("‘{}’", self.name.diagnostic());
             eprint!(
-                "\x07Prepare volume #{} for ‘{}’ and hit return: ",
+                "\x07Prepare volume #{} for {} and hit return: ",
                 self.number,
-                self.name.diagnostic()
+                bu_quote::marks(&name)
             );
             io::stderr().flush()?;
             let mut reply = Vec::new();
