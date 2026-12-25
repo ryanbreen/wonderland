@@ -392,17 +392,11 @@ pub(crate) enum Later {
     Global(Vec<u64>, Vec<u8>),
     /// The command that came with a file's name.
     First(Vec<u8>),
-    Keys(Keys),
     /// The keys of :normal, whether they are mapped, and the lines where they were not typed.
-    Normal(Vec<u8>, bool, Vec<u64>),
-}
-
-/// The keys of a mapping, a register, or :normal that were not typed yet.
-pub struct Keys {
-    pub bytes: Vec<u8>,
-    pub mapped: bool,
-    /// Those of :normal end here, and with them a command that is not complete.
-    pub ends: bool,
+    Normal(Vec<u8>, bool, (usize, usize)),
+    /// The rest of a file of commands: the text of the file, the line where it goes on, and
+    /// the files that named it, with its own at the end.
+    Script(Vec<u8>, usize, Vec<(Vec<u8>, usize)>),
 }
 
 impl Later {
@@ -431,36 +425,9 @@ impl Editor {
         }
         Ok(())
     }
-    /// Whether the commands that come next wait for an answer: to a substitution, or to the
-    /// question about a file that another editor has open.
-    pub fn waits(&mut self) -> bool {
-        self.asking.is_some() || self.is_met()
-    }
-    /// Forget what waits for the answers.
-    pub fn drop_rest(&mut self) {
-        self.later.clear();
-    }
-    /// Keep keys for when there is an answer.
-    pub fn defer_keys(&mut self, keys: Keys) {
-        if !keys.bytes.is_empty() || keys.ends {
-            self.later.push_back(Later::Keys(keys));
-        }
-    }
-    /// Forget the keys that wait, and what comes after them, up to the end of a :normal.
-    pub fn drop_keys(&mut self) {
-        let ends = |step: &Later| matches!(step, Later::Keys(Keys { ends: true, .. }));
-        let end = self.later.iter().position(ends);
-        self.later.drain(..end.unwrap_or(self.later.len()));
-    }
-    /// The keys that come next, if it is not a command that does.
-    pub fn next_keys(&mut self) -> Option<Keys> {
-        match self.later.pop_front()? {
-            Later::Keys(keys) => Some(keys),
-            other => {
-                self.later.push_front(other);
-                None
-            }
-        }
+    /// Whether the commands that come next wait for the answers to a substitution.
+    pub fn waits(&self) -> bool {
+        self.asking.is_some()
     }
     /// Keep commands for when a substitution has its answers.
     pub fn defer(&mut self, list: &[u8]) {
@@ -493,9 +460,15 @@ impl Editor {
             }
             Later::Global(ids, text) => self.over_lines(ids, (b'g', None), &text, &mut input, out),
             Later::First(command) => self.run_first(Some(command), &mut input, out),
-            Later::Normal(keys, mapped, ids) => self.type_in_lines(&keys, mapped, ids, out),
-            // Only the screen can type them.
-            Later::Keys(_) => Ok(()),
+            Later::Normal(keys, mapped, rows) => self.type_in_lines(&keys, mapped, rows, out),
+            Later::Script(text, line, mut sources) => {
+                let name = sources.pop().unwrap_or_default().0;
+                let before = std::mem::replace(&mut self.sources, sources);
+                let result = self.run_lines(&name, &text, line, &mut Vec::new(), &mut input, out);
+                self.sources = before;
+                self.quiet = true;
+                result
+            }
         }
     }
     /// Run the command that came with a file's name.

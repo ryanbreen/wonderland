@@ -23,9 +23,7 @@ pub struct Insertion {
     replace: bool,
     /// Replace mode writes over the columns of the screen, and not over characters.
     cells: bool,
-    /// What replace mode wrote over for each character, or nothing where it added one, and
-    /// how many blanks it put after that.
-    replaced: Vec<(Vec<u8>, usize)>,
+    replaced: Vec<Replaced>,
     /// The text so far, as it was typed.
     typed: Vec<u8>,
     /// The line has only the blanks that autoindent put there.
@@ -50,6 +48,15 @@ pub struct Insertion {
     pub(crate) completion: Option<Completion>,
     /// Where the last completion ended.
     pub(crate) completed: Option<Pos>,
+}
+
+/// A character that replace mode wrote.
+struct Replaced {
+    /// What was there, or nothing where the line got longer.
+    old: Vec<u8>,
+    /// How many bytes were written, and how many blanks were put after them.
+    length: usize,
+    blanks: usize,
 }
 
 /// Where a block's text goes on each of its lines.
@@ -164,7 +171,7 @@ impl Insertion {
     /// What the last characters of replace mode wrote over.
     pub(crate) fn covered(&self, count: usize) -> Vec<u8> {
         let from = self.replaced.len().saturating_sub(count);
-        let taken = self.replaced[from..].iter().map(|(text, _)| &text[..]);
+        let taken = self.replaced[from..].iter().map(|one| &one.old[..]);
         taken.collect::<Vec<_>>().concat()
     }
     /// Forget typed text that was erased.
@@ -470,8 +477,8 @@ impl Visual {
             Key::Delete if p.col < line.len() => {
                 self.erase(p, Pos::new(p.row, next(line, p.col)))?;
                 // The blanks that gR put after its last character come first.
-                if let Some((_, blanks)) = self.insertion.replaced.last_mut() {
-                    *blanks = blanks.saturating_sub(1);
+                if let Some(last) = self.insertion.replaced.last_mut() {
+                    last.blanks = last.blanks.saturating_sub(1);
                 }
             }
             Key::Delete if p.row < self.end() => self.erase(p, Pos::new(p.row + 1, 0))?,
@@ -660,7 +667,11 @@ impl Visual {
                     false => (next(self.line(p.row), p.col), 0),
                 };
                 let old = self.line(p.row)[p.col..end].to_vec();
-                self.insertion.replaced.push((old, blanks));
+                self.insertion.replaced.push(Replaced {
+                    old,
+                    length: character.len(),
+                    blanks,
+                });
                 self.erase(p, Pos::new(p.row, end))?;
                 self.insert(&[character, &b" ".repeat(blanks)].concat())?;
                 self.pos.col -= blanks;
@@ -682,6 +693,10 @@ impl Visual {
         let from = columns.width(before);
         let to = columns.width(&[before, character].concat());
         let (mut end, mut col) = (self.pos.col, from);
+        if to == from && end < line.len() && line[end] != b'\t' {
+            // Measured: one that combines with the character before it writes over one too.
+            return (next(line, end), 0);
+        }
         while end < line.len() && col < to {
             let after = next(line, end);
             col = columns.width(&line[..after]);
@@ -877,18 +892,26 @@ impl Visual {
     fn backspace(&mut self) -> Result<()> {
         let p = self.pos;
         if self.insertion.replace {
-            let replaced = self.insertion.replaced.pop();
             let line = self.line(p.row);
-            let Some((old, blanks)) = replaced else {
-                self.pos.col = prev(line, p.col);
+            let start = Pos::new(p.row, prev(line, p.col));
+            if self.insertion.replaced.is_empty() {
+                self.pos = start;
                 self.insertion.start = self.insertion.start.min(self.pos);
                 return Ok(());
-            };
-            let start = Pos::new(p.row, prev(line, p.col));
+            }
+            // Those that combine go with their base, and each gives back what it wrote over.
             let erased = line[start.col..p.col].to_vec();
-            self.erase(start, Pos::new(p.row, p.col + blanks))?;
-            self.insert(&old)?;
-            self.pos = start;
+            while self.pos.col > start.col {
+                let Some(last) = self.insertion.replaced.pop() else {
+                    self.pos = start;
+                    break;
+                };
+                let end = self.pos.col + last.blanks;
+                let from = Pos::new(p.row, self.pos.col.saturating_sub(last.length));
+                self.erase(from, Pos::new(p.row, end))?;
+                self.insert(&last.old)?;
+                self.pos = from;
+            }
             self.insertion.forget(&erased);
             return Ok(());
         }

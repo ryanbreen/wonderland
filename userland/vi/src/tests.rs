@@ -432,6 +432,195 @@ fn a_command_for_each_file_waits_for_the_answers() {
     assert_eq!(vi.editor.buffer.bytes(), b"old new\n");
 }
 
+struct Always(bu_lines::Answer);
+
+impl bu_lines::Asks for Always {
+    fn ask(&self, _: &[u8], _: &bu_lines::Opener) -> bu_lines::Answer {
+        self.0
+    }
+}
+
+/// Measured with Vim, for files a, b, c, and d that have their name on two lines, when other
+/// editors have b and c open. Each row has the commands of -c, the keys, and what is in the
+/// files after :wall when each answer is e, q, or a. An @ is the folder.
+const ANSWERED: [(&[&str], &str, [&str; 3]); 14] = [
+    // What a line, a mapping, and :normal still have to do.
+    (
+        &[],
+        ":e @/b | s/^/X/ | s/$/Y/\r",
+        [
+            "a.a. XbY.b. c.c. d.d.",
+            "a.a. b.b. c.c. d.d.",
+            "a.a. b.b. c.c. d.d.",
+        ],
+    ),
+    (
+        &["map gz :e @/b<CR>IX<Esc>"],
+        "gz",
+        ["a.a. b.b. c.c. d.d."; 3],
+    ),
+    (
+        &["map gz :e @/b<CR>:e @/c<CR>IX<Esc>", "map gq gzAY<Esc>"],
+        "gq",
+        ["a.a. b.b. c.c. d.d."; 3],
+    ),
+    (
+        &["map gz :e @/b<CR>IX<Esc>", "map gq gz:e @/c<CR>AY<Esc>"],
+        "gq",
+        ["a.a. b.b. c.c. d.d."; 3],
+    ),
+    (
+        &[],
+        ":normal :e @/b\x16\rIX\x16\x1b\r",
+        ["a.a. b.b. c.c. d.d."; 3],
+    ),
+    (
+        &["map gz :e @/b<CR>IX<Esc>", "normal gzAY", "s/$/Z/"],
+        "",
+        [
+            "a.a. bZ.b. c.c. d.d.",
+            "aZ.a. b.b. c.c. d.d.",
+            "a.a. b.b. c.c. d.d.",
+        ],
+    ),
+    // Each window, argument, and file.
+    (
+        &["sp @/d"],
+        ":windo e @/b | s/^/X/\r",
+        [
+            "a.a. XXb.b. c.c. d.d.",
+            "a.a. b.b. c.c. d.d.",
+            "a.a. b.b. c.c. d.d.",
+        ],
+    ),
+    (
+        &["args @/a @/b @/c @/d"],
+        ":argdo s/^/X/\r",
+        [
+            "Xa.a. Xb.b. Xc.c. Xd.d.",
+            "Xa.a. b.b. c.c. d.d.",
+            "Xa.a. b.b. c.c. d.d.",
+        ],
+    ),
+    (
+        &["args @/a @/b @/c @/d"],
+        ":bufdo s/^/X/\r",
+        [
+            "Xa.a. Xb.b. Xc.c. Xd.d.",
+            "Xa.a. b.b. c.c. d.d.",
+            "Xa.a. b.b. c.c. d.d.",
+        ],
+    ),
+    // A script goes on after a command that fails, and one inside another too.
+    (
+        &[],
+        ":so @/s | s/$/Z/\r",
+        [
+            "1a.a. 2b3Z.b. c.c. d.d.",
+            "21a3Z.a. b.b. c.c. d.d.",
+            "1a.a. b.b. c.c. d.d.",
+        ],
+    ),
+    (
+        &[],
+        ":so @/t | s/$/Z/\r",
+        [
+            "1a.a. 2b34Z.b. c.c. d.d.",
+            "21a34Z.a. b.b. c.c. d.d.",
+            "1a.a. b.b. c.c. d.d.",
+        ],
+    ),
+    (
+        &["so @/s", "s/$/Z/"],
+        "",
+        [
+            "1a.a. 2b3Z.b. c.c. d.d.",
+            "21a3Z.a. b.b. c.c. d.d.",
+            "1a.a. b.b. c.c. d.d.",
+        ],
+    ),
+    (
+        &["e @/b", "s/^/X/", "e @/c", "s/^/Y/"],
+        "",
+        [
+            "a.a. Xb.b. Yc.c. d.d.",
+            "YXa.a. b.b. c.c. d.d.",
+            "a.a. b.b. c.c. d.d.",
+        ],
+    ),
+    (
+        &["e @/b | s/^/X/", "e @/c | s/^/Y/", "s/$/Z/"],
+        "",
+        [
+            "a.a. Xb.b. YcZ.c. d.d.",
+            "aZ.a. b.b. c.c. d.d.",
+            "a.a. b.b. c.c. d.d.",
+        ],
+    ),
+];
+
+#[test]
+fn what_opens_a_file_goes_on_with_the_answer() {
+    use bu_lines::Answer::{Abort, Edit, Quit};
+    use std::{fs, os::unix::ffi::OsStrExt, rc::Rc};
+    let root = std::env::temp_dir().join(format!("vi-answers-{}", std::process::id()));
+    let root = root.to_str().unwrap();
+    let open = |name: &str, answer: bu_lines::Answer| {
+        let mut editor = Editor::new(Options {
+            ex: true,
+            ..Default::default()
+        });
+        editor.asker = Some(Rc::new(Always(answer)));
+        editor.ask = true;
+        for line in ["set hidden", &format!("set directory={root}/held")] {
+            let nothing = (&mut io::empty(), &mut io::sink());
+            editor
+                .command(line.as_bytes(), nothing.0, nothing.1)
+                .unwrap();
+        }
+        editor
+            .open(format!("{root}/{name}").as_bytes(), &mut io::sink())
+            .unwrap();
+        editor
+    };
+    for (commands, keys, wanted) in ANSWERED {
+        for (answer, wanted) in [Edit, Quit, Abort].into_iter().zip(wanted) {
+            fs::create_dir_all(format!("{root}/held")).unwrap();
+            for name in ["a", "b", "c", "d"] {
+                fs::write(format!("{root}/{name}"), format!("{name}\n{name}\n")).unwrap();
+            }
+            let script = format!("s/^/1/\ne {root}/b\ns/^/2/\nnosuch\ns/$/3/\n");
+            fs::write(format!("{root}/s"), script).unwrap();
+            fs::write(format!("{root}/t"), format!("so {root}/s\ns/$/4/\n")).unwrap();
+            let _others = ["b", "c"].map(|name| open(name, Edit));
+            // They are other processes, by the names of the files that they keep locked.
+            for entry in fs::read_dir(format!("{root}/held")).unwrap() {
+                let path = entry.unwrap().path();
+                let name =
+                    String::from_utf8_lossy(path.file_name().unwrap().as_bytes()).into_owned();
+                let (kept, _) = name.rsplit_once('-').unwrap();
+                fs::rename(&path, path.with_file_name(format!("{kept}-1"))).unwrap();
+            }
+            let mut vi = Visual::new(open("a", answer));
+            let commands = commands
+                .iter()
+                .map(|line| line.replace('@', root).into_bytes());
+            vi.start(Vec::new(), commands.collect(), true);
+            press(&mut vi, keys.replace('@', root).as_bytes());
+            vi.key(Key::Escape, &mut io::sink());
+            press(&mut vi, b":wall\r");
+            let texts =
+                ["a", "b", "c", "d"].map(|name| fs::read(format!("{root}/{name}")).unwrap());
+            let texts = String::from_utf8(texts.join(&b" "[..]))
+                .unwrap()
+                .replace('\n', ".");
+            assert_eq!(texts, wanted, "{keys:?} {answer:?}");
+            drop((vi, _others));
+            fs::remove_dir_all(root).unwrap();
+        }
+    }
+}
+
 #[test]
 fn a_command_for_one_file_ends_with_its_last_answer() {
     // Two tests cannot save in one folder at once.

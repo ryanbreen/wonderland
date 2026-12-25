@@ -1071,3 +1071,9 @@ one 1\nx\ntwo 2\n	$j\x01jx
 soap\nmilk\nbread\n	cgnoat\x1b/zz\rcgn
 c\na\nb	:sort\r:sort\rux
 \ta\n b\nc	:left\r:left\rux
+one\ntwo\nthree\nfour\nfive\n	:1,3normal dd\rx
+one\ntwo\nthree\nfour\nfive\n	:1,3normal Oy\ru
+one\ntwo\nthree\nfour\nfive\n	:normal Vj\rd
+漢b\n	gRx\u0301y\x08\x1b
+漢\n	gRx\u0301\x0fx\x08\x08\x1b
+a\tb\n	gRx\u0301y\x1b

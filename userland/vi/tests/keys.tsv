@@ -210,6 +210,9 @@
 =	text 197	soap\nmilk\nbread\n
 =	text 198	c\na\nb
 =	text 199	\ta\n b\nc
+=	text 200	漢b\n
+=	text 201	漢\n
+=	text 202	a\tb\n
 text 1	1	1		:s+a\\+b+X+\r	a+b X a\\+b\n	1	1	
 text 2	1	1		:s|a\\|b|X|\r	=	1	1	
 text 3	1	1		:s.a\\.b.X.\r	X axb\n	1	1	
@@ -1283,6 +1286,12 @@ text 196	1	1		$j\x01jx	one 1\nx\ntwo \n	3	4	2
 text 197	1	1		cgnoat\e/zz\rcgn	soap\nat\nmilk\nbread\n	2	2	
 text 198	1	1		:sort\r:sort\rux	\nb\nc\n	1	1	a
 text 199	1	1		:left\r:left\rux	\n b\nc\n	1	1	a
+text 193	1	1		:1,3normal dd\rx	two\nour\n	2	1	f
+text 193	1	1		:1,3normal Oy\ru	=	1	1	
+text 193	1	1		:normal Vj\rd	three\nfour\nfive\n	1	1	one\ntwo\n
+text 200	1	1		gRx́y\x08\e	x́b\n	1	1	
+text 201	1	1		gRx́\x0fx\x08\x08\e	\n	1	1	x́
+text 202	1	1		gRx́y\e	x́y\tb\n	1	4	
 words	1	1		h	=	1	1	
 words	2	3		2h	=	2	1	
 words	3	7		3h	=	3	4	

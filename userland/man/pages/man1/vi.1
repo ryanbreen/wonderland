@@ -528,8 +528,9 @@ takes a copy, vi says so and goes on. noswapfile keeps none.
 When another vi or ex has a file open, or ended without saving its edits, vi shows who has it and asks before you go on:
 o or Enter opens it only to read it, e or Escape edits it, r takes the edits of the other one, and q or a goes back to where you
 were, or leaves with status 1 at the start. When that vi has ended, d deletes its edits. If several ended so, each has its
-own question, the newest first. The commands after the one that opened the file, on its line, in a mapping, or for the next files of :argdo or
-:windo, wait for the answer: q and a drop them, and after the others they go on. Nothing is asked with \-R, with
+own question, the newest first. After q the command that wanted the file has failed: the rest of its line and the next turns of :argdo,
+:bufdo, and :windo do not run, but the next line of a script does. After a nothing more runs. Keys of a mapping
+or of :normal that were still to come are dropped by each answer. Nothing is asked with \-R, with
 noswapfile, or for a file that you cannot write. For this each vi keeps an empty, locked file whose name starts with
 \&.bu-ex-open beside the copies for \-r.
 .SH LIMITS
@@ -605,9 +606,7 @@ Repeating p or P over a selection puts text there again. Vim only deletes the te
 .IP \(bu 2
 A repeated J joins as many lines as its count asks for, also after one that reached the end of the
 text.
-.IP \(bu 2
-:normal on a range runs once for each line that is still there. After its keys have joined lines, Vim runs them on
-the last line again and again.
+
 .IP \(bu 2
 In the format mac, a filter that changes nothing leaves the bytes of the text as they were.
 .IP \(bu 2

@@ -152,16 +152,18 @@ impl Buffer {
         self.heirs.entry(id).or_insert(None);
     }
     /// The line that a list of places means: the one that it names, or what took its place.
+    /// This looks at no other lines, because in a long text that would cost every change.
     pub fn heir(&self, mut id: u64) -> u64 {
         for _ in 0..self.heirs.len() {
             match self.heirs.get(&id) {
-                Some(Some(next)) if self.position(id).is_none() => id = *next,
+                Some(Some(next)) => id = *next,
                 _ => break,
             }
         }
         id
     }
-    /// Give the lines of lists that went away the ones in their place, or after them.
+    /// Give the lines of lists that went away the ones in their place, or after them, and
+    /// forget what took the place of lines that are back.
     pub(crate) fn keep_places(&mut self, at: usize, count: usize, old: &[Line]) {
         let mut heirs = Vec::new();
         for (row, line) in old.iter().enumerate() {
@@ -176,6 +178,11 @@ impl Buffer {
         }
         for id in heirs {
             self.follow_line(id);
+        }
+        for line in &self.lines[at..at + count] {
+            if let Some(heir) = self.heirs.get_mut(&line.id) {
+                *heir = None;
+            }
         }
     }
     /// Where a line is, which is probably at a place or after it.

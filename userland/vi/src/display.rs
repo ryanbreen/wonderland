@@ -314,24 +314,30 @@ impl Visual {
             text
         } else if !self.editor.flag("showmode") {
             String::new()
-        } else if self.inserting {
-            let kind = if self.insertion.replacing() {
-                match self.insertion.over_cells() {
-                    true => "VREPLACE",
-                    false => "REPLACE",
-                }
-            } else {
-                "INSERT"
-            };
-            format!("-- {kind}{paste} --")
-        } else if self.insertion.once.is_some() {
-            "-- (insert) --".into()
         } else {
-            match self.anchor {
-                Some((_, Shape::Lines)) => "-- VISUAL LINE --".into(),
-                Some((_, Shape::Block)) => "-- VISUAL BLOCK --".into(),
-                Some(_) => "-- VISUAL --".into(),
-                None => String::new(),
+            let once = self.insertion.once.is_some();
+            let kind = match (self.insertion.replacing(), self.insertion.over_cells()) {
+                (false, _) => "INSERT",
+                (true, false) => "REPLACE",
+                (true, true) => "VREPLACE",
+            };
+            let kind = match () {
+                () if self.inserting => format!("{kind}{paste}"),
+                () if once => format!("({})", kind.to_ascii_lowercase()),
+                () => String::new(),
+            };
+            let selected = match self.anchor {
+                _ if self.inserting => "",
+                Some((_, Shape::Lines)) => "VISUAL LINE",
+                Some((_, Shape::Block)) => "VISUAL BLOCK",
+                Some(_) => "VISUAL",
+                None => "",
+            };
+            let mut words = vec![&kind[..], selected];
+            words.retain(|word| !word.is_empty());
+            match words.join(" ") {
+                words if words.is_empty() => words,
+                words => format!("-- {words} --"),
             }
         };
         if let Some((name, _)) = self.recording {
@@ -628,9 +634,7 @@ impl Visual {
         self.editor.set_screen(rows);
         self.editor.cols = Some(cols);
         self.fit();
-        if let Some(asked) = self.question(rows, cols).filter(|_| self.pager.is_none()) {
-            return asked;
-        }
+
         // While a search is typed, the screen shows where it goes.
         let shown = self.preview();
         if shown.is_some() {

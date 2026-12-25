@@ -156,6 +156,8 @@ pub struct Mapping {
     pub keys: Vec<u8>,
     /// Whether they can be mapped again.
     pub again: bool,
+    /// Whether the message line shows no command that they type.
+    pub silent: bool,
     /// When this was made: the higher the later.
     made: usize,
 }
@@ -488,9 +490,12 @@ impl Editor {
     ) -> Result<()> {
         const TABLE: &str = "No such mode";
         let mut s = args.trim_ascii_start();
+        let mut silent = false;
         while s.starts_with(b"<") && !how.short {
             let end = s.iter().position(|&b| b == b'>').map_or(0, |at| at + 1);
-            match &s[..end].to_ascii_lowercase()[..] {
+            let argument = s[..end].to_ascii_lowercase();
+            silent |= argument == b"<silent>";
+            match &argument[..] {
                 b"<silent>" | b"<nowait>" | b"<special>" => s = s[end..].trim_ascii_start(),
                 b"<expr>" => return Err("<expr> needs Vim's script language, which is not here"),
                 b"<buffer>" | b"<unique>" | b"<script>" => {
@@ -513,6 +518,7 @@ impl Editor {
         let keys = Mapping {
             keys: self.maps.keys(to),
             again: how.again,
+            silent,
             made: self.maps.made,
         };
         self.maps.made += 1;

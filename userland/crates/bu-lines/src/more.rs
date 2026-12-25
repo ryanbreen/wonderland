@@ -1112,25 +1112,18 @@ impl Editor {
         if keys.is_empty() {
             return Err("Argument required");
         }
-        let ids: Vec<u64> = match range {
-            Some((lo, hi)) => {
-                self.buffer.check(lo, hi)?;
-                self.buffer.lines[lo - 1..hi]
-                    .iter()
-                    .map(|line| line.id)
-                    .collect()
-            }
-            None => vec![],
-        };
+        if let Some((lo, hi)) = range {
+            self.buffer.check(lo, hi)?;
+        }
         let mut typist = self.typist.take().ok_or("Recursive use of :normal")?;
         if let Some((row, col)) = self.went.take() {
             // The command before this one has moved the cursor.
             self.buffer.focus(row);
             self.cursor = col.unwrap_or_else(|| self.first_text());
         }
-        if range.is_some() {
+        if let Some(rows) = range {
             self.typist = Some(typist);
-            return self.type_in_lines(keys, !plain, ids, out);
+            return self.type_in_lines(keys, !plain, rows, out);
         }
         let held = self.buffer.hold(true);
         typist.type_keys(self, keys, self.in_global, !plain, out);
@@ -1139,38 +1132,34 @@ impl Editor {
         self.typed = true;
         self.checkpoint()
     }
-    /// Type keys at the start of each of some lines.
+    /// Type keys at the start of each of some lines. Measured: Vim counts them, wherever the
+    /// keys leave the lines that they had at first.
     pub(crate) fn type_in_lines(
         &mut self,
         keys: &[u8],
         mapped: bool,
-        ids: Vec<u64>,
+        (from, to): (usize, usize),
         out: &mut dyn Write,
     ) -> Result<()> {
         let mut typist = self.typist.take().ok_or("Recursive use of :normal")?;
         let held = self.buffer.hold(true);
-        let mut hint = 0;
-        let mut ids = ids.into_iter();
-        while let Some(id) = ids.next() {
-            let Some(row) = self.buffer.position_near(id, hint) else {
-                continue;
-            };
-            hint = row;
-            self.buffer.focus(row);
+        for row in from..=to {
+            self.buffer.focus(row.min(self.buffer.len()));
             typist.type_keys(self, keys, true, mapped, out);
-            if self.quit || crate::interrupted() {
+            if self.quit || self.aborted || crate::interrupted() {
                 break;
             }
             if self.waits() {
-                let rest = ids.collect();
-                self.later
-                    .push_back(super::commands::Later::Normal(keys.to_vec(), mapped, rest));
+                let rest = super::commands::Later::Normal(keys.to_vec(), mapped, (row + 1, to));
+                self.later.push_back(rest);
                 break;
             }
         }
         self.buffer.hold(held);
         self.typist = Some(typist);
         self.typed = true;
+        // The keys said what there is to say about each line.
+        self.quiet = !self.in_global;
         self.checkpoint()
     }
 

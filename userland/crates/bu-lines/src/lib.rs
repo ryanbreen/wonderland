@@ -42,13 +42,13 @@ use bu_sys::signal::{SIGHUP, SIGINT, SIGTERM};
 pub use buffer::{Buffer, RegisterShape};
 pub use buffers::{Jump, Trail};
 pub use columns::Columns;
-pub use commands::{global_command, is_substitution, takes_text, Keys};
+pub use commands::{global_command, is_substitution, takes_text};
 pub use endings::Ending;
-pub use interrupt::{begin_work, end_work, interrupted};
+pub use interrupt::{begin_work, end_work, interrupted, rest};
 pub use maps::{
     shown as shown_keys, Mapping, Side, Size, TabCommand, Typist, WindowCommand, SPECIAL,
 };
-pub use openers::Opener;
+pub use openers::{Answer, Asks, Opener, REFUSED};
 pub use pattern::Pattern;
 pub use settings::{lengths, ListChars, Local};
 pub use sources::{in_name, names_in, Reader};
@@ -243,6 +243,11 @@ pub struct Editor {
     /// one that waits for an answer.
     pub ask: bool,
     asking: Option<replace::Asking>,
+    /// Who asks about a file that another editor has open, how many times that happened, and
+    /// whether the last answer ends all that runs.
+    pub asker: Option<Rc<dyn openers::Asks>>,
+    pub asked: usize,
+    pub aborted: bool,
     /// What comes after a substitution that asks, and runs when it has its answers.
     later: VecDeque<commands::Later>,
     /// How many matches a command has substituted, and on how many lines.
@@ -453,6 +458,10 @@ impl Editor {
     fn diagnose(&mut self, error: &'static str, out: &mut dyn Write) -> Result<()> {
         self.failed = true;
         self.last_error = Some(error);
+        if error == REFUSED {
+            // The user knows.
+            return Ok(());
+        }
         if !self.options.ex {
             writeln!(out, "?").map_err(|_| WRITE)?;
             if self.options.verbose {
@@ -492,16 +501,11 @@ impl Editor {
     ) -> Result<()> {
         self.grouped(|editor| editor.execute(line, input, out))
     }
-    /// Run what is left of a command line that has its answers, up to keys, which the screen
-    /// types.
+    /// Run what is left of a command line that has its answers.
     pub fn go_on(&mut self, out: &mut dyn Write) -> Result<()> {
         let mut steps = std::mem::take(&mut self.later);
         self.grouped(|editor| {
             while let Some(step) = steps.pop_front() {
-                if matches!(step, commands::Later::Keys(_)) {
-                    steps.push_front(step);
-                    break;
-                }
                 editor.step(step, out)?;
                 if editor.quit || editor.waits() {
                     break;
@@ -621,10 +625,14 @@ impl Editor {
         if interrupted() {
             return Err("Interrupted");
         }
-        Ok(())
+        match self.aborted {
+            true => Err(REFUSED),
+            false => Ok(()),
+        }
     }
     pub fn run(&mut self, input: &mut dyn BufRead, out: &mut dyn Write) -> Result<()> {
         while !self.quit && !self.visual {
+            self.aborted = false;
             self.checkpoint()?;
             if self.prompt {
                 out.write_all(self.options.prompt.as_deref().unwrap_or(b"*"))
@@ -656,6 +664,7 @@ impl Editor {
             };
             self.warn_read_only();
             if let Err(err) = result {
+                self.aborted = false;
                 self.checkpoint()?;
                 self.diagnose(err, out)?;
                 // A script in a file stops at its first error even under -l,
@@ -838,7 +847,7 @@ impl Editor {
         let mut initial = initial.iter().map(|text| &text[..]);
         let mut rest = initial.next();
         while let Some(text) = &mut rest {
-            if self.quit || interrupted() {
+            if self.quit || self.aborted || interrupted() {
                 break;
             }
             let result = match command_line(text) {
@@ -855,7 +864,7 @@ impl Editor {
                 }
             };
             if let Err(err) = result {
-                if interrupted() {
+                if self.aborted || interrupted() {
                     break;
                 }
                 if self.diagnose(err, &mut out).is_err() {

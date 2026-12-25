@@ -1,9 +1,5 @@
 //! POSIX.1-2024 ex, Preserve, Recover and -r.
-use super::{
-    format::Format,
-    openers::{Marker, Opener},
-    seen, Editor, Result, MODIFIED, WRITE,
-};
+use super::{format::Format, openers::Marker, seen, Editor, Result, MODIFIED, WRITE};
 use std::{
     ffi::OsStr,
     fs::{self, File, Metadata, OpenOptions},
@@ -86,10 +82,6 @@ pub(crate) struct Recovery {
     /// The name that other editors were told, and the file that tells them.
     pub(crate) marked: Vec<u8>,
     pub(crate) marker: Option<Marker>,
-    /// Whether the file was read, and nobody has asked who else has it open.
-    pub(crate) fresh: bool,
-    /// Who else has it, or had it, while the question about that has no answer.
-    pub(crate) opener: Option<Opener>,
 }
 
 // Keep the inode open until cleanup, so a replacement cannot reuse its ID.

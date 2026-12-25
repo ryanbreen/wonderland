@@ -3,6 +3,7 @@
 //! from the name of the file, so that nobody else reads that name there.
 use super::{
     recovery::{key, opened, remove_own, PREFIX},
+    settings::Local,
     Editor, Result,
 };
 use std::{
@@ -27,6 +28,28 @@ pub struct Opener {
     /// The copy of the edits, if they were not saved.
     copy: Option<PathBuf>,
 }
+
+/// What the user says to the question about that.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Answer {
+    Edit,
+    OnlyRead,
+    Recover,
+    /// Delete the copy of the edits, and ask about the next one if there is another.
+    Delete,
+    /// Not to open the file, and nothing else of the command line that wanted it.
+    Quit,
+    /// Nothing more of anything that runs, as with Ctrl-C.
+    Abort,
+}
+
+/// Who puts the question to the user. The command that opens the file waits for the answer.
+pub trait Asks {
+    fn ask(&self, name: &[u8], opener: &Opener) -> Answer;
+}
+
+/// A file was not opened because the user said so. Nothing has to be said about it.
+pub const REFUSED: &str = "The file was not opened";
 
 /// The locked file that says that this editor has a file open.
 pub(crate) struct Marker {
@@ -93,17 +116,14 @@ fn is_held(path: &Path, process: u32) -> bool {
 
 impl Editor {
     /// Whether another editor matters for the file that is edited.
-    fn is_shared(&self) -> bool {
-        self.options.ex
-            && !self.options.script
-            && !self.options.readonly
-            && !self.name.is_empty()
-            && self.flag("swapfile")
+    fn is_shared(&self, name: &[u8], readonly: bool, swapfile: bool) -> bool {
+        self.options.ex && !self.options.script && !readonly && !name.is_empty() && swapfile
     }
 
     /// Say to other editors that this one has the file open.
     pub(crate) fn mark_open(&mut self) {
-        if self.recovery.marked == self.name || !self.is_shared() {
+        let options = (self.options.readonly, self.flag("swapfile"));
+        if self.recovery.marked == self.name || !self.is_shared(&self.name, options.0, options.1) {
             return;
         }
         self.recovery.marked.clone_from(&self.name);
@@ -136,31 +156,44 @@ impl Editor {
         }
     }
 
-    /// Whether there is a question about the file that was read last, which the screen asks
-    /// before anything else is done with the text.
-    pub fn is_met(&mut self) -> bool {
-        // Text that ex changed has no question, because an answer could lose the changes.
-        if self.ask && std::mem::take(&mut self.recovery.fresh) && !self.buffer.modified() {
-            self.recovery.opener = self.opener();
+    /// Find out how to open a file whose text was read, but which is not edited yet: ask if
+    /// another editor has it. Measured: Vim asks inside the command that opens the file. What
+    /// comes after that goes on as if there had been no question, except that the keys of
+    /// mappings and of :normal that were not typed yet are forgotten. After Quit the command
+    /// has failed, and after Abort all that runs ends.
+    pub(crate) fn answer_for(
+        &mut self,
+        name: &[u8],
+        text: &[u8],
+        options: &Local,
+    ) -> Result<Answer> {
+        let Some(asker) = self.asker.clone() else {
+            return Ok(Answer::Edit);
+        };
+        let swapfile = options.flag("swapfile").unwrap_or(true);
+        if !self.is_shared(name, options.is_readonly(), swapfile) {
+            return Ok(Answer::Edit);
         }
-        self.recovery.opener.is_some()
-    }
-
-    /// Who the question is about. That is told once.
-    pub fn take_opener(&mut self) -> Option<Opener> {
-        self.is_met();
-        self.recovery.opener.take()
+        while let Some(opener) = self.opener(name, text) {
+            self.asked += 1;
+            match asker.ask(name, &opener) {
+                Answer::Delete => delete_copy(&opener)?,
+                answer @ (Answer::Quit | Answer::Abort) => {
+                    self.aborted |= answer == Answer::Abort;
+                    return Err(REFUSED);
+                }
+                answer => return Ok(answer),
+            }
+        }
+        Ok(Answer::Edit)
     }
 
     /// Whether another editor has the file open, or ended without saving what it did to it.
-    fn opener(&self) -> Option<Opener> {
-        if !self.is_shared() {
-            return None;
-        }
-        let number = number_of(&self.name).ok()?;
+    fn opener(&self, name: &[u8], text: &[u8]) -> Option<Opener> {
+        let number = number_of(name).ok()?;
         let own = std::process::id();
         let mut holders = Vec::new();
-        for dir in self.recovery_folders(&self.name) {
+        for dir in self.recovery_folders(name) {
             for entry in fs::read_dir(dir).ok()?.flatten() {
                 match parts(&entry.file_name()) {
                     Some((other, process)) if process != own => {
@@ -172,8 +205,8 @@ impl Editor {
                 }
             }
         }
-        let target = key(&self.name).ok()?;
-        let mut copies: Vec<_> = self.records(&self.name).collect();
+        let target = key(name).ok()?;
+        let mut copies: Vec<_> = self.records(name).collect();
         copies.retain(|copy| copy.name == target && copy.process.is_some_and(|p| p != own));
         if let Some(&process) = holders.first() {
             return Some(Opener {
@@ -186,9 +219,14 @@ impl Editor {
         let mut last = copies.into_iter().max_by_key(|copy| copy.time)?;
         // The letter of the format comes before the text.
         let skipped = u64::from(last.formatted);
-        let mut text = Vec::new();
-        last.reader.read_to_end(&mut text).ok()?;
-        let same = text.get(skipped as usize..) == Some(&self.buffer.bytes()[..]);
+        let mut copy = Vec::new();
+        last.reader.read_to_end(&mut copy).ok()?;
+        // A copy has a newline after each line.
+        let newline: &[u8] = match text.last() {
+            None | Some(b'\n') => b"",
+            _ => b"\n",
+        };
+        let same = copy.get(skipped as usize..) == Some(&[text, newline].concat()[..]);
         (!same).then_some(Opener {
             process: last.process?,
             running: false,
@@ -196,19 +234,13 @@ impl Editor {
             copy: Some(last.path),
         })
     }
+}
 
-    /// Only read the file that is edited.
-    pub fn protect(&mut self) {
-        self.set_flag("readonly", true);
-    }
-
-    /// Delete the copy that a question was about. There can be older ones, with other edits,
-    /// and each has its own question.
-    pub fn delete_copy(&mut self, opener: &Opener) -> Result<()> {
-        if let Some(copy) = &opener.copy {
-            fs::remove_file(copy).map_err(|_| "Cannot delete the copy")?;
-        }
-        self.recovery.fresh = true;
-        Ok(())
+/// Delete the copy that a question was about. There can be older ones, with other edits, and
+/// each has its own question.
+fn delete_copy(opener: &Opener) -> Result<()> {
+    match &opener.copy {
+        Some(copy) => fs::remove_file(copy).map_err(|_| "Cannot delete the copy"),
+        None => Err("Cannot delete the copy"),
     }
 }

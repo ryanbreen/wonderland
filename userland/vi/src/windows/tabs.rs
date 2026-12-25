@@ -424,6 +424,11 @@ impl Visual {
                 result = Ok(());
                 break;
             }
+            if result == Err(bu_lines::REFUSED) && !self.editor.aborted {
+                // Measured: the other files get their windows all the same.
+                result = Ok(());
+                continue;
+            }
             if result.is_err() {
                 break;
             }

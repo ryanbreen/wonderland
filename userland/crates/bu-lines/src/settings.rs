@@ -230,7 +230,10 @@ pub struct Local {
 
 impl Local {
     pub(crate) fn is_readonly(&self) -> bool {
-        self.flags.get("readonly").copied().unwrap_or(false)
+        self.flag("readonly").unwrap_or(false)
+    }
+    pub(crate) fn flag(&self, name: &str) -> Option<bool> {
+        self.flags.get(name).copied()
     }
 }
 

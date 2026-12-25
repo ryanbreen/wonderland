@@ -941,7 +941,9 @@ impl Visual {
             echo.push(sign);
             echo.extend(shown.bytes());
         }
-        self.say(echo);
+        if !self.silent {
+            self.say(echo);
+        }
         self.typed = true;
         let offset = self.offset;
         let ends = matches!(offset, Offset::End(_));

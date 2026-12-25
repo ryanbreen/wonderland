@@ -6,7 +6,9 @@ use super::{
     commands::{words, Later},
     files::{Disk, Reading},
     maps::{Side, TabCommand, WindowCommand},
-    names, recovery, seen,
+    names,
+    openers::Answer,
+    recovery, seen,
     settings::Local,
     Buffer, Editor, Input, Result, TagStack, MODIFIED, WRITE,
 };
@@ -444,7 +446,25 @@ impl Editor {
             _ => self.read(name, true, false, out).map(Some),
         };
         self.options.readonly = readonly;
-        let reading = read?;
+        let mut reading = read?;
+        let answer = match &reading {
+            Some(_) if number == self.number && self.recovery.marked == name => Answer::Edit,
+            Some(reading) => {
+                let options = match self.other_file(number) {
+                    Some(other) => other.local.clone(),
+                    None if number == self.number => self.local(),
+                    None => self.settings.fresh(),
+                };
+                self.answer_for(name, &reading.data, &options)
+                    .inspect_err(|_| self.mention(name))?
+            }
+            None => Answer::Edit,
+        };
+        if let Some(flags) = reading.as_mut().and_then(|reading| reading.flags.as_mut()) {
+            if answer == Answer::OnlyRead && !flags.starts_with(" [readonly]") {
+                flags.insert_str(0, " [readonly]");
+            }
+        }
         let again = number == self.number && self.here().is_some();
         let before = again.then(|| self.buffer.past());
         self.make_room(number, name, keep);
@@ -454,7 +474,13 @@ impl Editor {
             None => (&b""[..], self.fresh_format()),
         };
         self.load(name, data, format);
-        self.recovery.fresh = self.recovery.marked != self.name;
+        if answer == Answer::OnlyRead {
+            self.set_flag("readonly", true);
+        }
+        if self.asker.is_some() {
+            // From now on another editor asks, and this one does not.
+            self.mark_open();
+        }
         if let Some(past) = before.flatten() {
             self.buffer.follow(past);
         }
@@ -480,6 +506,10 @@ impl Editor {
                 let blanks = line.iter().take_while(|b| b.is_ascii_whitespace());
                 self.cursor = blanks.count().min(line.len().saturating_sub(1));
             }
+        }
+        if answer == Answer::Recover {
+            self.recover(name, true)?;
+            self.note = "Recovery completed. Look at the text before you save it.".into();
         }
         Ok(())
     }
@@ -1186,14 +1216,6 @@ impl Editor {
             }
             if each.list.is_some() {
                 self.went = None;
-            }
-            if self.is_met() {
-                // The command waits for the answer about this file.
-                each.range.0 = at;
-                each.command = command;
-                self.later.push_back(Later::Each(each));
-                self.note = first;
-                return Ok(());
             }
             if let Err(error) = self.execute(&command, input, out) {
                 self.checkpoint()?;

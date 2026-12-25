@@ -5,7 +5,7 @@ use crate::digraph::{Pair, Taken};
 use crate::insert::{plain_key, Insertion, Quote};
 use crate::line_window::LineWindow;
 use crate::motion::{first, next, prev, Keys, Offset, Pos, Shape};
-use crate::notice::Notices;
+
 use crate::operate::{Selection, Size};
 use crate::pager::Pager;
 use crate::places::Where;
@@ -171,8 +171,7 @@ pub struct Visual {
     pub(crate) unseen: Vec<u8>,
     /// Output that covers the text.
     pub pager: Option<Pager>,
-    /// The question about a file that another editor has open.
-    pub(crate) notices: Notices,
+
     /// What was on the screen with such output when a command line started, which stays
     /// until the command has run.
     pub(crate) covered: Option<Vec<Vec<u8>>>,
@@ -215,6 +214,9 @@ pub struct Visual {
     shown: Option<usize>,
     pub(crate) selected: Option<Selection>,
     pub(crate) expansion: usize,
+    /// The keys are those of a mapping with <silent>, so that the message line shows none of
+    /// their command lines and patterns.
+    pub(crate) silent: bool,
     /// How a v, a V, or a Ctrl-V after an operator changes what it takes.
     pub(crate) force: Option<Shape>,
     /// Whether the selection goes up to the ends of its lines, as $ leaves it.
@@ -367,6 +369,11 @@ impl Visual {
             let line = self.message.clone();
             self.editor.messages.push(line);
         }
+        self.stop();
+    }
+
+    /// End the command, and the keys that come after it.
+    fn stop(&mut self) {
         self.failed = true;
         self.inserting = false;
         self.reset();
@@ -437,8 +444,11 @@ impl Visual {
         self.keys.push(key.clone());
         let result = self.assemble(key, out);
         let result = result.and_then(|()| self.settle_line_window(out));
-        if let Err(e) = result {
-            self.fail(e);
+        match result {
+            // The user said so, and knows.
+            Err(bu_lines::REFUSED) => self.stop(),
+            Err(e) => self.fail(e),
+            Ok(()) => {}
         }
         if self.anchor.is_none() && !self.repeating {
             self.sized = None;
@@ -531,6 +541,12 @@ impl Visual {
             && self.count == 0
             && self.anchor.is_none()
             && !self.naming
+    }
+
+    /// Whether a selection is all that is going on.
+    pub(crate) fn is_selecting(&self) -> bool {
+        let still = self.partial.is_empty() && self.asking.is_none() && self.op.is_none();
+        self.anchor.is_some() && still && self.prefix.is_none() && self.count == 0 && !self.naming
     }
 
     /// Tell the buffer where the cursor is, so that undoing the next change returns here.
@@ -1060,23 +1076,11 @@ impl Visual {
         Ok(())
     }
 
-    /// Run what waited for the last answer: the rest of the command line, and the keys of a
-    /// mapping or of :normal.
-    pub(crate) fn go_on(&mut self, out: &mut dyn io::Write) -> Result<()> {
-        while self.editor.has_more()
-            && !self.editor.waits()
-            && !self.notices.asks()
-            && !self.editor.done()
-        {
-            match self.editor.next_keys() {
-                Some(keys) => self.type_rest(keys, out),
-                None => self.run_rest(out)?,
-            }
+    /// Run what waited for the last answer: the rest of the command line.
+    fn go_on(&mut self, out: &mut dyn io::Write) -> Result<()> {
+        if !self.editor.has_more() {
+            return Ok(());
         }
-        Ok(())
-    }
-
-    fn run_rest(&mut self, out: &mut dyn io::Write) -> Result<()> {
         self.locate();
         let old = (self.editor.buffer.current(), self.editor.buffer.revision());
         let result = self.run_command(|editor| editor.go_on(out));
@@ -1478,7 +1482,6 @@ impl Visual {
         let mut headed = false;
         (self.starting, self.editor.caller) = (true, true);
         let mut commands = commands.into_iter();
-        let origin = self.origin_of_command();
         let mut alone = self.pos.row == 1;
         while let Some(line) = commands.next() {
             let from = self.pos;
@@ -1490,10 +1493,12 @@ impl Visual {
             let mut text = Vec::new();
             if let Err(error) = self.ex(&line, &mut text) {
                 self.pos = from;
-                if !std::mem::replace(&mut headed, true) {
-                    text.extend(b"Error detected while processing command line:\n");
+                if error != bu_lines::REFUSED {
+                    if !std::mem::replace(&mut headed, true) {
+                        text.extend(b"Error detected while processing command line:\n");
+                    }
+                    text.extend(self.editor.explain(error));
                 }
-                text.extend(self.editor.explain(error));
             }
             for part in [std::mem::take(&mut self.message), text] {
                 let part = part.strip_suffix(b"\n").unwrap_or(&part);
@@ -1507,12 +1512,11 @@ impl Visual {
                     self.editor.defer(&line);
                 }
             }
-            if self.editor.done() {
+            if self.editor.done() || std::mem::take(&mut self.editor.aborted) {
                 break;
             }
         }
         (self.starting, self.editor.caller) = (false, false);
-        self.meet(Some(origin));
         let said = said.join(&b'\n');
         if said.contains(&b'\n') {
             self.unseen = said;
@@ -1581,9 +1585,13 @@ impl Visual {
         let (lines, echo) = (self.editor.buffer.len(), [b":", line].concat());
         let (top, first) = (self.top, self.editor.buffer.line_id(self.top));
         let shown = self.bottom() >= lines;
-        if self.expansion == 0 && !self.starting {
+        let selecting = self.anchor.is_some();
+        let before = std::mem::take(&mut self.message);
+        if !self.silent && !self.starting {
             // The command stays on the message line, unless something else is said.
             self.say(echo.clone());
+        } else {
+            self.message.clone_from(&before);
         }
         let undone = self.editor.buffer.undone();
         let result = match name.trim_ascii() {
@@ -1597,6 +1605,10 @@ impl Visual {
                 self.editor.buffer.focus(self.end());
                 self.editor.moved = true;
                 Ok(())
+            }
+            Err(bu_lines::REFUSED) => {
+                self.message = before;
+                Err(bu_lines::REFUSED)
             }
             other => other,
         };
@@ -1635,7 +1647,9 @@ impl Visual {
             let word = rest.iter().take_while(|b| b.is_ascii_alphabetic()).count();
             b"ead".starts_with(&rest[..word]) && rest[word..].trim_ascii_start().starts_with(b"!")
         });
-        if self.message == echo && (moved || read) && same {
+        // The name of a mode that :normal started takes its place.
+        let selects = !selecting && self.anchor.is_some();
+        if self.message == echo && (moved || read || selects) && same {
             self.unsay();
         }
         result
@@ -1708,14 +1722,18 @@ impl Visual {
         self.jumped = 0;
     }
 
-    /// Do an operator up to a match. Measured: one that changes the text takes the pattern off
-    /// the message line, but what is there about the end of the text stays.
+    /// Do an operator up to a match. Measured: one that takes lines away takes the pattern off
+    /// the message line too, but what is there about the end of the text stays.
     fn operate_after_search(&mut self, op: Option<u8>, to: Pos, shape: Shape) -> Result<()> {
         let said = self.message.clone();
+        let lines = self.end();
         self.operate_far(op, to, shape, true)?;
+        let quiet = self.message.is_empty() || self.message == said;
+        let fewer = self.end() != lines;
         match said.first() {
-            Some(b's') if op.is_some_and(|op| op != b'y') => self.say(said),
-            _ if op.is_some_and(|op| op != b'y') && self.message == said => self.unsay(),
+            _ if self.inserting => self.unsay(),
+            Some(b's') if (quiet || fewer) && op.is_some_and(|op| op != b'y') => self.say(said),
+            _ if quiet && fewer => self.unsay(),
             _ => {}
         }
         Ok(())
