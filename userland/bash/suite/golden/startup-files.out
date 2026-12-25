@@ -84,4 +84,16 @@ command
 posix          	on
 home
 history
+-- bash -l -c exit 0
+.bash_profile
+[7]
+-- bash -l -c trap "echo bye \$?" EXIT; exit 2
+.bash_profile
+bye 7
+[7]
+-- bash -l -c trap "echo bye \$?" EXIT; exit 2
+.bash_profile
+in 0
+bye 2
+[2]
 1

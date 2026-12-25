@@ -6,7 +6,7 @@ use crate::{
     builtins,
     input::{Host, Input},
     operations,
-    options::option_names,
+    options::{self, option_names},
     parser::{is_name, Parser},
     pattern::Charset,
     quote,
@@ -108,6 +108,10 @@ pub struct Variable {
     pub bare: bool,
     /// It came from the environment, and nothing was assigned to it.
     pub inherited: bool,
+    /// It came from an assignment before a call or a command that still runs,
+    /// and whether it goes to the function around that at the end.
+    pub given: bool,
+    pub lasts: bool,
     pub own: Option<Own>,
 }
 
@@ -605,7 +609,7 @@ impl Shell {
                     .map(|status| status.to_string().into())
                     .collect(),
             ),
-            Own::Subshell => text(self.subshells.to_string()),
+            Own::Subshell => text((self.subshells - usize::from(self.outside)).to_string()),
         }
     }
 
@@ -619,7 +623,11 @@ impl Shell {
                 self.random.set(seed.rem_euclid(0x7fff_fffe) as u64 + 1);
             }
             Own::Seconds => self.start_seconds(number().unwrap_or(0)),
-            Own::Argument0 => self.name = value.to_vec(),
+            Own::Argument0 => {
+                let name = std::mem::replace(&mut self.name, value.to_vec());
+                self.script.get_or_insert(name);
+                self.invoked = None;
+            }
             _ => {}
         }
     }
@@ -850,8 +858,8 @@ impl Shell {
         if name == b"PATH" {
             self.hashed.clear();
         }
-        if name == b"POSIXLY_CORRECT" && self.bash {
-            self.set_option(Opt::Posix as usize, true);
+        if name == b"POSIXLY_CORRECT" && self.bash && !self.for_program {
+            options::turn_posix(self, true);
         }
         if name == b"OPTIND" {
             // The next `getopts` starts over, even at the same number.
@@ -1080,14 +1088,9 @@ impl Shell {
 
     /// The exported variables as environment entries.
     pub fn environment(&self) -> Vec<CString> {
-        let exported = self.variables.iter().filter_map(|(name, variable)| {
-            let variable = Some(variable).filter(|v| v.export && !v.is_array())?;
-            let value = match variable.own {
-                None => variable.text()?.clone(),
-                Some(_) => self.value(name)?,
-            };
-            CString::new([&name[..], b"=", &value].concat()).ok()
-        });
+        let exported = self.exported().into_iter();
+        let exported =
+            exported.filter_map(|(name, value)| CString::new([name, b"=", &value].concat()).ok());
         let functions = self.functions.iter().filter(|(_, f)| f.export);
         let functions = functions.filter_map(|(name, function)| {
             let body = self.function_body(function)?;

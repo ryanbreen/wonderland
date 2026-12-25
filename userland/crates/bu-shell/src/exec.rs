@@ -12,11 +12,12 @@ use crate::{
     parser::{is_name, Parser, SyntaxError, UNEXPECTED},
     pattern::Pattern,
     quote,
+    scope::Given,
     script::Script,
-    shell::{write_all, Call, Flow, Frame, Function, Hidden, Opt, Shell, Unwind, Variable},
+    shell::{write_all, Call, Flow, Frame, Function, Opt, Shell, Substitution, Unwind, Variable},
     toggles::Toggle,
     traps::{Session, DEBUG, ERR},
-    variables::{Item as Member, Place, BAD_SUBSCRIPT, NEEDS_SUBSCRIPT},
+    variables::{split_reference, Item as Member, Place, BAD_SUBSCRIPT, NEEDS_SUBSCRIPT},
 };
 use bu_diag::{file_error, CANNOT_EXECUTE, FAILURE, NOT_FOUND, TROUBLE};
 use bu_sys::{
@@ -53,8 +54,10 @@ pub enum Found {
 /// The assignments before a command, each with the variable that it is to.
 struct Before<'a> {
     all: Vec<(Bytes, &'a Assignment)>,
-    /// Whether they stay after the command.
-    lasts: bool,
+    /// How many functions run where the variables belong, and the number of
+    /// the command, which for a function is 0.
+    depth: usize,
+    command: u64,
 }
 
 /// `[key]=value` or `[key]+=value`.
@@ -161,7 +164,10 @@ impl Shell {
                         continue;
                     }
                     input.ran = true;
-                    self.entries += usize::from(typed);
+                    // The commands of a script count too, but not those of
+                    // a file that it runs.
+                    let own = self.bash && !self.session && self.levels == 0 && label.is_empty();
+                    self.entries += usize::from(typed || own);
                     if typed && self.bash {
                         self.runs_typed = true;
                         self.line = input.line.saturating_sub(1);
@@ -179,8 +185,8 @@ impl Shell {
                         // `command` excuses an error of `eval` or `.`, but not
                         // one in the commands that they run.
                         Err(Unwind::Abort) => return Err(Unwind::Fatal),
-                        // The status is that of the error.
-                        Err(Unwind::Discard) => {}
+                        // The status is that of the error. A subshell ends.
+                        Err(Unwind::Discard) if self.subshells == 0 => {}
                         result => result?,
                     }
                     if self.option(Opt::OneCommand) && label.is_empty() {
@@ -188,12 +194,21 @@ impl Shell {
                     }
                 }
                 Err(error) => {
-                    let light = error.light && self.bash;
+                    let light = error.light && self.bash && !self.watched();
+                    // The end of the input inside quotes leaves the status of
+                    // the command before it, which ends a script.
+                    let own = self.bash && self.levels == 0 && matches!(label, "" | "-c");
+                    let stays = own && error.in_quotes && !light && self.status != 0;
                     self.syntax_error(error, label);
-                    self.status = if light { FAILURE } else { TROUBLE }.into();
+                    if !stays {
+                        self.status = if light { FAILURE } else { TROUBLE }.into();
+                    }
                     input.ran = true;
                     if light {
                         continue;
+                    }
+                    if self.bash && self.watched() {
+                        return Err(Unwind::Exit);
                     }
                     if !self.interactive {
                         return Err(Unwind::Abort);
@@ -212,7 +227,7 @@ impl Shell {
     }
 
     fn syntax_error(&mut self, error: SyntaxError, label: &str) {
-        let mut prefix = self.source.clone();
+        let mut prefix = self.shown_source().to_vec();
         let own = self.bash && self.session;
         // At a prompt a message names the file that has the error, and the
         // shell without its folder.
@@ -237,8 +252,13 @@ impl Shell {
             [&prefix[..], place.as_bytes()].concat()
         };
         let mut text = Vec::new();
+        // After `set -e` the first line of bash is its last.
+        let brief = self.bash && self.watched();
         for (line, message) in &error.reasons {
             text.extend([&start(*line)[..], message, b"\n"].concat());
+            if brief {
+                return self.error_text(&text);
+            }
         }
         let prefix = start(error.line);
         let token = error.message.strip_prefix(UNEXPECTED);
@@ -247,7 +267,7 @@ impl Shell {
         } else {
             text.extend([&prefix[..], &error.message, b"\n"].concat());
         }
-        if let Some(source) = error.source.filter(|_| lines) {
+        if let Some(source) = error.source.filter(|_| lines && !brief) {
             text.extend([&prefix[..], b"`", &source, b"'\n"].concat());
         }
         self.error_text(&text);
@@ -358,6 +378,7 @@ impl Shell {
                 self.run_pseudo(ERR)?;
             }
             if self.option(Opt::ErrExit) {
+                self.run_failure_action();
                 return Err(Unwind::Exit);
             }
         }
@@ -450,7 +471,12 @@ impl Shell {
         if let Some(standard) = pipeline.timed {
             let start = self.start_clock();
             let result = self.answer(pipeline, false);
-            self.stop_clock(start, standard);
+            // In POSIX mode `time` alone tells the times of the shell so far.
+            if !self.lenient() && !standard && pipeline.is_empty() {
+                self.show_own_times();
+            } else {
+                self.stop_clock(start, standard);
+            }
             return result;
         }
         self.answer(pipeline, tail)
@@ -494,6 +520,7 @@ impl Shell {
         self.start_stages(&mut job, others.len(), true, Some(writer), &|shell, i| {
             // A reader here would hide the end of the last command.
             sys::close(end);
+            shell.outside = matches!(others[i].kind, Kind::Simple(_));
             shell.stage(&others[i], refused[i])
         })?;
         self.announced = false;
@@ -533,6 +560,8 @@ impl Shell {
         self.line = self.counted(commands[0].line);
         let text = pipeline.text.clone();
         let job = self.launch(commands.len(), text, foreground, &|shell, i| {
+            // The words of a simple command there count as those of the shell.
+            shell.outside = foreground && matches!(commands[i].kind, Kind::Simple(_));
             shell.stage(&commands[i], refused[i])
         });
         self.announced = false;
@@ -620,7 +649,7 @@ impl Shell {
     /// Whether the shell has something to do after its last command, so that
     /// the command cannot take its place.
     fn stays(&self) -> bool {
-        self.control || self.traps.any()
+        self.control || self.traps.any() || self.ends.iter().any(Substitution::stays)
     }
 
     #[inline(never)]
@@ -671,6 +700,7 @@ impl Shell {
                 }
                 self.levels += 1;
                 self.captured = true;
+                self.substitutes = true;
                 self.nested = true;
                 let _ = sys::replace(writer.as_raw_fd(), 1);
                 drop(writer);
@@ -925,6 +955,7 @@ impl Shell {
             self.traps.nest();
             self.nested = true;
             self.subshells += 1;
+            self.substitutes = false;
             self.jobs.inherited = true;
             self.loops = 0;
             return self.list(list, true).or(Err(Unwind::Exit));
@@ -1188,12 +1219,17 @@ impl Shell {
     }
 
     /// Give the variable of a loop its next value. A name reference gets a
-    /// new target. False means that the variable is read-only, which ends
-    /// only the loop.
+    /// new target. False means that the variable is read-only, or that this is
+    /// no target, which ends only the loop.
     fn assign_loop(&mut self, name: &[u8], value: Bytes) -> Flow<bool> {
         let lenient = self.lenient();
         match self.variables.get_mut(name) {
             Some(variable) if variable.reference => {
+                if split_reference(&value).is_none() {
+                    self.error(&[b"`", &value[..], b"': not a valid identifier"].concat());
+                    self.status = 1;
+                    return self.pass_error().map(|()| false);
+                }
                 variable.value = crate::shell::Value::Text(value);
             }
             Some(variable) if variable.readonly && lenient => {
@@ -1346,6 +1382,17 @@ impl Shell {
         own
     }
 
+    /// Whether the words before an argument make it a new local variable, so
+    /// that it is not of the kind of the one that has the name now.
+    fn starts(&self, words: &[Bytes], assignment: &Assignment) -> bool {
+        let names = [&b"local"[..], b"declare", b"typeset"];
+        let global = |word: &Bytes| word.starts_with(b"-") && word.contains(&b'g');
+        !self.frames.is_empty()
+            && words.iter().any(|word| names.contains(&&word[..]))
+            && !words.iter().any(global)
+            && !self.has_own(&assignment.name)
+    }
+
     /// The word for an assignment that is an argument, as of `declare`.
     fn assignment_word(&mut self, assignment: &Assignment, words: &[Bytes]) -> Flow<Bytes> {
         let mut word = assignment.name.clone();
@@ -1362,7 +1409,7 @@ impl Shell {
             Assigned::Array { elements, .. } => {
                 let maps = |word: &Bytes| word.starts_with(b"-") && word.contains(&b'A');
                 let given = words.iter().any(maps);
-                let map = given || self.is_map(&assignment.name);
+                let map = given || self.is_map(&assignment.name) && !self.starts(words, assignment);
                 let keyed = matches!(elements.first(), Some(Element::Keyed { .. }));
                 let mut items = Vec::new();
                 for element in elements {
@@ -1542,12 +1589,7 @@ impl Shell {
                 continue;
             }
             let status = self.status;
-            let result = match &assignment.value {
-                Assigned::Word(value) if !assignments.lasts => {
-                    self.assign_hiding(name, assignment, value)
-                }
-                _ => self.assign_one(assignment),
-            };
+            let result = self.assign_given(name, assignment, assignments);
             let ends = matches!(result, Ok(()) | Err(Unwind::Exit));
             let variable = self.variables.get(name);
             if ends || !self.bash || !variable.is_some_and(|v| v.readonly) {
@@ -1568,10 +1610,13 @@ impl Shell {
     /// Give a command a variable of its own, which hides the one that `name`
     /// has and none of the attributes of that one. It is traced once it is
     /// made, so that a `BASH_XTRACEFD` there counts for itself.
-    fn assign_hiding(&mut self, name: &Bytes, assignment: &Assignment, value: &Word) -> Flow {
+    fn assign_given(&mut self, name: &Bytes, assignment: &Assignment, before: &Before) -> Flow {
         let trace = self.option(Opt::XTrace);
         let append = assignment.append;
-        let value = self.expand_text(value)?;
+        let value = match &assignment.value {
+            Assigned::Word(value) => self.expand_text(value)?,
+            Assigned::Array { elements, .. } => self.array_text(elements)?,
+        };
         let text = trace.then(|| {
             let sign: &[u8] = if append { b"+=" } else { b"=" };
             [&assignment.name[..], sign, &self.assigned(&value)].concat()
@@ -1581,22 +1626,47 @@ impl Shell {
             self.error_about(&assignment.name, "readonly variable");
             return Err(self.abort());
         }
-        let fresh = hidden.is_some_and(|hidden| hidden.own.is_none() && !hidden.is_plain());
-        if fresh && !append {
-            self.variables.insert(name.clone(), Variable::default());
-        }
-        let place = Place {
-            name: name.clone(),
-            key: None,
-        };
-        self.put(&place, value, append)?;
-        if fresh && append {
-            // What it adds to is the old value, with its attributes.
+        // The shell's own arrays, such as `FUNCNAME`, take no value.
+        if !hidden.is_some_and(|hidden| hidden.own.is_some_and(|own| own.is_fixed().0)) {
+            self.give(name, before.depth, before.command, append);
+            let place = Place {
+                name: name.clone(),
+                key: None,
+            };
+            self.put(&place, value, append)?;
             let text = self.variables.get(name).and_then(Variable::text).cloned();
-            let own = Variable::new(text.unwrap_or_default());
+            let own = Variable {
+                export: true,
+                given: true,
+                ..Variable::new(text.unwrap_or_default())
+            };
             self.variables.insert(name.clone(), own);
         }
         text.map_or(Ok(()), |text| self.trace(&text))
+    }
+
+    /// The value that `x=(...)` before a command has there, which is text.
+    fn array_text(&mut self, elements: &[Element]) -> Flow<Bytes> {
+        let mut words = Vec::new();
+        for element in elements {
+            let (mut text, value) = match element {
+                Element::Word(word) => (Vec::new(), word),
+                Element::Keyed {
+                    subscript,
+                    append,
+                    value,
+                } => {
+                    let key = self.expand_subscript(subscript)?;
+                    let sign: &[u8] = if *append { b"]+=" } else { b"]=" };
+                    ([b"[", &key[..], sign].concat(), value)
+                }
+            };
+            let mut value = value.clone();
+            value.0 = without_braces(value.0);
+            text.extend(self.expand_text(&value)?);
+            words.push(text);
+        }
+        Ok([&b"("[..], &words.join(&b' '), b")"].concat())
     }
 
     fn assign_one(&mut self, assignment: &Assignment) -> Flow {
@@ -1706,29 +1776,60 @@ impl Shell {
             };
         let (own, later) = redirects.split_at(if in_child { 0 } else { redirects.len() });
         // The redirections come first. They do not see the assignments, whose
-        // expansions do not run if a redirection fails.
-        if !self.redirect(own)? {
+        // expansions do not run if a redirection fails. Those of a built-in or
+        // a function in a pipeline count as inside it, unlike the assignments.
+        let outside = std::mem::take(&mut self.outside);
+        let opened = self.redirect(own)?;
+        self.outside = outside;
+        if !opened {
             self.status = FAILURE.into();
             return if special { Err(Unwind::Abort) } else { Ok(()) };
         }
-        let own = self.temporary.len();
-        let assignments = Before {
-            all: self.name_assigned(assignments),
-            lasts: special,
+        let assignments = if assignments.is_empty() {
+            None
+        } else {
+            let calls = matches!(run, Run::Function(_));
+            self.commands += u64::from(!calls);
+            Some(Before {
+                all: self.name_assigned(assignments),
+                depth: self.frames.len() + usize::from(calls),
+                command: if calls { 0 } else { self.commands },
+            })
         };
-        if !special {
-            self.keep_assigned(&assignments);
-        }
+        let modes = assignments.as_ref().and_then(|before| self.modes(before));
+        let given = Given {
+            command: assignments.as_ref().map_or(0, |before| before.command),
+            lasts: false,
+        };
+        // `command export` is the same as `export`.
+        let outer = (lookup == Lookup::All).then(|| std::mem::replace(&mut self.given, given));
         let builtin = matches!(run, Run::Builtin(_));
         let in_builtin = std::mem::replace(&mut self.in_builtin, builtin);
-        let result = self.run_with(&words, &assignments, scope, run, later, tail);
+        let redirected = !own.is_empty();
+        self.redirected += usize::from(redirected);
+        let result = self.run_with(&words, assignments.as_ref(), scope, run, later, tail);
+        self.redirected -= usize::from(redirected);
         self.in_builtin = in_builtin;
         // For `command exec` the redirections belong to `command`.
         if lookup == Lookup::All && std::mem::take(&mut self.keeps_redirects) {
             self.keep(scope);
         }
-        if self.temporary.len() > own {
-            self.put_back_assigned(own);
+        // POSIX mode counts if it is on both before and after the command.
+        let lasts = self.given.lasts && lookup == Lookup::All && !self.lenient();
+        if let Some(outer) = outer {
+            self.given = outer;
+        }
+        if let Some(before) = assignments {
+            self.end_given(before.command, lasts, words[0] == b"command");
+            if let Some(modes) = modes.filter(|_| !lasts) {
+                for (toggle, on) in modes {
+                    self.toggles.set(toggle, on);
+                }
+            }
+        }
+        if redirected && self.failing && result.is_err() {
+            self.restore(scope);
+            self.run_failure_action();
         }
         result
     }
@@ -1750,33 +1851,16 @@ impl Shell {
         named.collect()
     }
 
-    /// Remember the variables that the assignments before a command hide.
-    #[inline(never)]
-    fn keep_assigned(&mut self, assignments: &Before) {
-        for (name, _) in &assignments.all {
-            let variable = self.variables.get(name).cloned();
-            self.temporary.push(Some((name.clone(), variable)));
-        }
-    }
-
-    /// Give variables other values, and return the ones they had, last first.
-    fn exchange(&mut self, values: Vec<Hidden>) -> Vec<Hidden> {
-        let mut had = Vec::new();
-        for (name, value) in values.into_iter().rev().flatten() {
-            let old = match value {
-                Some(value) => self.variables.insert(name.clone(), value),
-                None => self.variables.remove(&name),
-            };
-            had.push(Some((name, old)));
-        }
-        had
-    }
-
-    #[inline(never)]
-    fn put_back_assigned(&mut self, own: usize) {
-        for (name, variable) in self.temporary.split_off(own).into_iter().rev().flatten() {
-            self.put_back(name, variable);
-        }
+    /// The settings that POSIX mode turns on, where it is for one command.
+    fn modes(&self, before: &Before) -> Option<[(Toggle, bool); 3]> {
+        let named = |(name, _): &(Bytes, &Assignment)| name == b"POSIXLY_CORRECT";
+        let toggles = [
+            Toggle::ExpandAliases,
+            Toggle::InheritErrExit,
+            Toggle::ShiftVerbose,
+        ];
+        (self.bash && before.all.iter().any(named))
+            .then(|| toggles.map(|toggle| (toggle, self.toggles.is(toggle))))
     }
 
     /// Run a command after its redirections from `scope` on. `later` holds
@@ -1784,15 +1868,13 @@ impl Shell {
     fn run_with(
         &mut self,
         words: &[Bytes],
-        assignments: &Before,
+        assignments: Option<&Before>,
         scope: usize,
         run: Run,
         later: &[Redirect],
         tail: bool,
     ) -> Flow {
-        let posix = self.option(Opt::Posix);
-        let assigned = assignments.all.len();
-        if assigned > 0 {
+        if let Some(assignments) = assignments {
             let outer = self.trace_scope.replace(scope);
             let special = matches!(run, Run::Builtin(builtin) if builtin.special);
             self.for_program = matches!(run, Run::File);
@@ -1801,45 +1883,26 @@ impl Shell {
             let result = result.and_then(|()| self.trace_command(words));
             self.trace_scope = outer;
             result?;
+            self.given.lasts = special && !self.lenient();
         }
-        for (name, _) in &assignments.all {
-            let variable = self.variable(name);
-            variable.export |= !variable.readonly;
-        }
+        self.outside &= matches!(run, Run::File);
         match run {
-            Run::Function(function) => {
-                let given = assignments.all.iter().map(|(name, _)| name.clone());
-                let given = given.collect();
-                self.call(&function, words.to_vec(), given)
+            Run::Function(function) => self.call(&function, words.to_vec()),
+            Run::Builtin(builtin) => self.run_builtin(builtin, words),
+            Run::File => {
+                let command = assignments.map_or(0, |before| before.command);
+                self.run_program(words, command, scope, later, tail)
             }
-            Run::Builtin(builtin) => self.run_builtin(builtin, words, assigned > 0, posix),
-            Run::File => self.run_program(words, assigned, scope, later, posix, tail),
         }
     }
 
     #[inline(never)]
-    fn run_builtin(
-        &mut self,
-        builtin: &Builtin,
-        words: &[Bytes],
-        assigned: bool,
-        posix: bool,
-    ) -> Flow {
+    fn run_builtin(&mut self, builtin: &Builtin, words: &[Bytes]) -> Flow {
         if self.bash && words.get(1).is_some_and(|word| word == b"--help") {
             if let Some(shown) = help::for_builtin(self, &words[0]) {
                 self.status = shown?;
                 return Ok(());
             }
-        }
-        if self.bash && !builtin.special && assigned {
-            // POSIXLY_CORRECT counts for this command alone.
-            let given = self.option(Opt::Posix);
-            let result = (builtin.run)(self, words);
-            if self.option(Opt::Posix) == given {
-                self.set_option(Opt::Posix as usize, posix);
-            }
-            self.status = result?;
-            return Ok(());
         }
         let status = (builtin.run)(self, words)?;
         // A signal that ends the shell leaves `$?` to the action for EXIT.
@@ -1857,10 +1920,9 @@ impl Shell {
     fn run_program(
         &mut self,
         words: &[Bytes],
-        assigned: usize,
+        command: u64,
         scope: usize,
         later: &[Redirect],
-        posix: bool,
         tail: bool,
     ) -> Flow {
         if self.restricted && words[0].contains(&b'/') {
@@ -1868,9 +1930,6 @@ impl Shell {
             self.error_about(&words[0], reason);
             self.status = 1;
             return Ok(());
-        }
-        if self.bash {
-            self.set_option(Opt::Posix as usize, posix);
         }
         let found = self.look_up(&words[0]);
         if self.toggles.is(Toggle::AutoCd) && self.is_typed() {
@@ -1883,7 +1942,7 @@ impl Shell {
             }
         }
         let outer = self.trace_scope.replace(scope);
-        let result = self.external(words, assigned, later, found, tail);
+        let result = self.external(words, command, later, found, tail);
         self.trace_scope = outer;
         result
     }
@@ -1899,30 +1958,10 @@ impl Shell {
             return Ok(());
         }
         if let Some(own) = self.functions.get(&b"cd"[..]).cloned() {
-            return self.call(&own, all, Vec::new());
+            return self.call(&own, all);
         }
         self.status = directory::cd(self, &all)?;
         Ok(())
-    }
-
-    #[inline(never)]
-    pub fn put_back(&mut self, name: Bytes, variable: Option<Variable>) {
-        if name == b"PATH" {
-            self.hashed.clear();
-        }
-        if name == b"BASH_XTRACEFD" && self.bash {
-            let text = variable.as_ref().and_then(Variable::text);
-            self.move_trace(text.map(Vec::as_slice));
-        }
-        let watched = matches!(&name[..], b"HISTSIZE" | b"HISTFILESIZE" | b"GLOBIGNORE");
-        let own = watched.then(|| name.clone());
-        match variable {
-            Some(variable) => drop(self.variables.insert(name, variable)),
-            None => drop(self.variables.remove(&name)),
-        }
-        if let Some(own) = own {
-            self.notice(&own);
-        }
     }
 
     #[inline(never)]
@@ -1946,7 +1985,7 @@ impl Shell {
         self.fixed_line.unwrap_or_else(|| self.counted(line))
     }
 
-    pub fn call(&mut self, function: &Function, mut words: Vec<Bytes>, given: Vec<Bytes>) -> Flow {
+    pub fn call(&mut self, function: &Function, mut words: Vec<Bytes>) -> Flow {
         if self.is_too_deep() {
             self.error_about(&words[0], "functions are nested too deeply");
             return Err(self.abort());
@@ -1980,7 +2019,7 @@ impl Shell {
         let replaced = self.replaced;
         let loops = std::mem::take(&mut self.loops);
         self.returns += 1;
-        self.enter_frame(given);
+        self.frames.push(Frame::default());
         let (mut result, mut refused) = (Ok(()), false);
         if self.traps.pseudo {
             // The function itself is a command to DEBUG.
@@ -2037,23 +2076,11 @@ impl Shell {
         Err(Unwind::Discard)
     }
 
-    #[inline(never)]
-    fn enter_frame(&mut self, given: Vec<Bytes>) {
-        self.frames.push(Frame {
-            given,
-            temporary: self.temporary.len(),
-            outside: Vec::new(),
-            ..Frame::default()
-        });
-    }
-
     /// Put back what a function had of its own.
     #[inline(never)]
     fn leave_frame(&mut self) {
         let frame = self.frames.pop().unwrap_or_default();
-        for (name, variable) in frame.outer.into_iter().rev() {
-            self.put_back(name, variable);
-        }
+        self.end_layers();
         if let Some(getopts) = frame.getopts {
             self.getopts = getopts;
         }
@@ -2063,16 +2090,17 @@ impl Shell {
     }
 
     /// Run a program. The child makes the redirections, which do not see the
-    /// last `assigned` variables of `temporary`.
+    /// assignments before `command`.
     pub fn external(
         &mut self,
         words: &[Bytes],
-        assigned: usize,
+        command: u64,
         redirects: &[Redirect],
         found: Found,
         tail: bool,
     ) -> Flow {
         let stays = !tail || self.stays();
+        let outside = std::mem::take(&mut self.outside);
         if stays {
             let mut job = self.new_job(self.text.clone());
             let result = self.spawn(Some((&mut job, true)));
@@ -2092,16 +2120,17 @@ impl Shell {
         }
         self.finish_child(|shell| {
             if !redirects.is_empty() {
-                let own = shell.temporary.len().saturating_sub(assigned);
-                let given = shell.temporary.split_off(own);
-                let given = shell.exchange(given);
+                shell.exchange_given(command);
                 // The process of a program is no subshell.
-                shell.subshells -= usize::from(stays);
-                if !shell.redirect(redirects)? {
+                shell.subshells -= usize::from(stays) + usize::from(outside);
+                let opened = shell.redirect(redirects);
+                // The redirections have opened the names.
+                shell.ends.retain(|end| !end.stays());
+                if !opened? {
                     shell.status = FAILURE.into();
                     return Ok(());
                 }
-                shell.exchange(given);
+                shell.exchange_given(command);
             }
             let handler = shell.functions.get(&b"command_not_found_handle"[..]);
             let handler = handler.filter(|_| shell.bash && matches!(found, Found::Nothing));
@@ -2109,7 +2138,7 @@ impl Shell {
                 let words = [&[b"command_not_found_handle".to_vec()], words].concat();
                 // It runs in the place of the program.
                 shell.traps.enter(Session::default());
-                return shell.call(&handler, words, Vec::new());
+                return shell.call(&handler, words);
             }
             shell.execute(words, found)
         })
@@ -2132,11 +2161,19 @@ impl Shell {
         }
         let found = self.search_path(name, &self.value(b"PATH").unwrap_or_default());
         if let Found::Path(path) = &found {
-            if path.starts_with(b"/") {
+            // In psh, `cd` would change the meaning of a relative one.
+            if self.bash || path.starts_with(b"/") {
                 self.hashed.insert(name.to_vec(), (path.clone(), 1));
             }
         }
         found
+    }
+
+    /// The path that is remembered for a command, as the built-ins show it.
+    pub fn remembered(&self, name: &[u8]) -> Option<Bytes> {
+        let (path, _) = self.hashed.get(name)?;
+        let here = !path.starts_with(b"/") && !path.starts_with(b"./") && is_executable(path);
+        Some([if here { &b"./"[..] } else { b"" }, path].concat())
     }
 
     /// The files that a command could be, without those that `EXECIGNORE`
@@ -2218,6 +2255,7 @@ impl Shell {
             self.status = CANNOT_EXECUTE.into();
             return Ok(());
         };
+        let held = self.hand_over_names()?;
         let session = self.traps.enter(Session::default());
         self.traps.leave(true);
         self.restore_stack();
@@ -2229,6 +2267,7 @@ impl Shell {
         if error.raw_os_error() == Some(ENOEXEC) {
             return self.run_script(words, &path);
         }
+        drop(held);
         // A failed `exec` leaves the session running, as deep as it is.
         self.traps.enter(session);
         let _ = self.is_too_deep();

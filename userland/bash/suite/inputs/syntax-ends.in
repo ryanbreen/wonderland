@@ -24,3 +24,6 @@ f() {
 f
 E
 bash l
+# The end inside quotes leaves the status of the command before it.
+for text in "echo 'a" 'echo ${a' 'echo $((1' 'echo $(a' 'if true' 'x=(1'; do t "(exit 7)
+$text"; done; t "eval \"(exit 7); echo '\\\"\"; echo \$?"

@@ -134,13 +134,18 @@ pub fn set_named(
 
 /// Turn POSIX mode on or off, and the variable that stands for it.
 pub fn set_posix(shell: &mut Shell, on: bool) {
-    shell.set_option(Opt::Posix as usize, on);
     if on {
         let variable = shell.variables.entry(b"POSIXLY_CORRECT".to_vec());
         variable.or_insert_with(|| Variable::new(b"y".to_vec()));
     } else {
         shell.variables.remove(&b"POSIXLY_CORRECT"[..]);
     }
+    turn_posix(shell, on);
+}
+
+/// Follow the variable that stands for POSIX mode.
+pub fn turn_posix(shell: &mut Shell, on: bool) {
+    shell.set_option(Opt::Posix as usize, on);
     let toggles = &mut shell.toggles;
     toggles.set(Toggle::ExpandAliases, on || shell.interactive);
     toggles.set(Toggle::ShiftVerbose, on);
@@ -288,6 +293,12 @@ pub fn assignment_line(shell: &Shell, name: &[u8]) -> Option<Bytes> {
 
 /// `set` without operands: every variable, and in bash every function.
 pub fn list_all(shell: &mut Shell, command: &str) -> Flow<i32> {
+    let given = shell.given.command;
+    let text = shell.without_given(given, |shell| assignment_lines(shell));
+    write_out(shell, command.as_bytes(), &text)
+}
+
+fn assignment_lines(shell: &Shell) -> Bytes {
     let mut names: Vec<_> = shell.names().cloned().collect();
     names.sort_unstable();
     let mut text = Vec::new();
@@ -301,7 +312,7 @@ pub fn list_all(shell: &mut Shell, command: &str) -> Flow<i32> {
             text.extend(shell.function_text(&name));
         }
     }
-    write_out(shell, command.as_bytes(), &text)
+    text
 }
 
 /// Refuse a letter that `set` does not know, before any other counts.

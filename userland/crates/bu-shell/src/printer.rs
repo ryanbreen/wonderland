@@ -211,7 +211,9 @@ impl Printer {
                 self.put("for ((");
                 for (i, part) in parts.iter().enumerate() {
                     self.put(if i > 0 { "; " } else { "" });
-                    self.out.extend(raw(part));
+                    let part = raw(part);
+                    // A part that is not there is true.
+                    self.out.extend(if part.is_empty() { b"1" } else { part });
                 }
                 self.put("))");
                 self.do_group(body);
@@ -454,14 +456,13 @@ impl Printer {
             Target::Here {
                 body,
                 delimiter,
+                end,
                 strip,
             } => {
                 self.put(&(number(0) + if *strip { "<<-" } else { "<<" }));
                 self.out.extend(delimiter);
                 let mut text = body.get().map(source).unwrap_or_default().to_vec();
-                // The end is the delimiter without its quotes.
-                let plain = delimiter.iter().filter(|b| !b"'\"\\".contains(b));
-                text.extend(plain);
+                text.extend(end);
                 text.push(b'\n');
                 self.bodies.push(text);
                 return;

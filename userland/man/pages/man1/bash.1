@@ -181,6 +181,21 @@ and
 .B \-F
 show functions.
 .PP
+A local variable hides the one of the same name from the function, and from the functions
+that it calls. NAME=VALUE before a function belongs to that call in the same way, and
+.B local
+without a value keeps the value there.
+.BR export ", " readonly ,
+and
+.B "declare \-x"
+in the function give such a variable to its caller at the end, with the value that it has
+then.
+.B unset
+takes away the innermost variable of the name, and the next one comes back. A local variable
+of the function itself stays, without a value, and with
+.B localvar_unset
+one of its callers does too.
+.PP
 The shell sets
 .BR BASH ", " BASHOPTS ", " BASHPID ", " BASH_ALIASES ", " BASH_ARGC ", " BASH_ARGV ,
 .BR BASH_ARGV0 ,
@@ -239,6 +254,11 @@ or at the files in
 before a prompt, if this many seconds have passed, 60 unless it is set. In
 .BR MAILPATH ,
 colons separate the files, and FILE?TEXT gives a message of its own.
+.TP
+.B PATH
+The folders of the commands. Without it in the environment, it is
+/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin. The original adds the
+current folder at the end, where a command could come from anyone.
 .PP
 .BR LC_ALL ", " LC_NUMERIC ", " LC_TIME ,
 and
@@ -294,6 +314,9 @@ translation, which is as it is here.
 .TP
 .BR <(COMMANDS) ", " >(COMMANDS)
 The name of a file that reads from the commands or writes to them.
+Where /dev/fd does not name open files, it is a named pipe in
+.BR TMPDIR ,
+which only one command can open.
 .TP
 .BR ~+ ", " ~\-
 .B PWD
@@ -352,6 +375,7 @@ Run a command whose input and output are pipes, in NAME[1] and NAME[0].
 .B time [\-p] PIPELINE
 Show how long it took, in the form of
 .BR TIMEFORMAT .
+In POSIX mode, time alone shows the processor time of the shell and its commands so far.
 .PP
 In a
 .BR case ,
@@ -645,7 +669,13 @@ Stop the shell until SIGCONT comes. A login shell, and one without job control, 
 .BR \-f .
 .TP
 .B trap ACTION CONDITION...
-Besides signals and
+The action for
+.B EXIT
+runs inside the functions that call
+.BR exit ,
+with their variables. After
+.B "set \-e"
+it still has their names and parameters, and no longer their variables. Besides signals and
 .BR EXIT ,
 .B DEBUG
 comes before each command,
@@ -1139,10 +1169,13 @@ What a function does to NAME after
 reaches the variable outside, also where that is a reference to another one. The original
 then reads the name of the other one, and can lose a value that is assigned.
 .IP \(bu 2
-While a variable is assigned for one command,
-.B unset
-in that command leaves no value, where the original brings back the one from before. An array
-there is empty, where the original gives the command the text of its elements.
+A program that a function runs never gets a variable whose local one is an array. The
+original can still give it the value from outside, or text that starts with NAME=.
+.IP \(bu 2
+In a call with NAME=VALUE before it,
+.B "declare \-g NAME=VALUE"
+is for the global variable also when that is an array. The original then changes the one of
+the call.
 .IP \(bu 2
 Text that names a subscript, as in
 .BR "read 'a[$(date)]'"

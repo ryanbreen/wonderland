@@ -101,6 +101,8 @@ impl Visual {
                 .enumerate()
                 .all(|(i, line)| self.line(from + i) == line.as_ref());
         let last = from + out.len().saturating_sub(1);
+        let back = self.origin;
+        self.editor.buffer.return_to(back.row, back.col);
         if same {
             self.editor.buffer.touch(from);
         } else {

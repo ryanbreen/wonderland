@@ -1,0 +1,50 @@
+= a function's own variable
+bare: none, out
+set: 1, 1
+exported: 1, 1
+unset: none, out
+after: out, out
+bare: given, given
+inner: 2, 2
+unset: none, given
+back: given, given
+after: out, out
+integer: 3, 3
+reference: 4, y
+after: out, out
+= an assignment before a command
+call: 1, 1
+eval: 1, 1
+command: 1, 1
+append: out1, out1
+list: (1 2 3), (1 2 3)
+element: out, out
+after: out, out
+unset: out, out
+unset: out, out
+after: out, out
+exported: 1, 1
+= the file that a function writes
+tmp
+tmp
+tmp
+= lists
+1
+declare -x y="1"
+0
+declare -x b="2"
+declare -- c="3"
+= errors
+1
+call: 1, 1
+1
+inner: 3, 3
+after: 1, 1
+= the shell's own
+100
+77
+f
+hash: hash table empty
+hash: hash table empty
+1
+expand_aliases 	off

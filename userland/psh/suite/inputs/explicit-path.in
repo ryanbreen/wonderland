@@ -3,3 +3,5 @@ here=$(pwd -P)
 unset PWD
 test "$(command -v ./bin1/zz)" = "$here/bin1/zz" || exit 1
 test "$(command -V bin2/zz)" = "bin2/zz is $here/bin2/zz" || exit 2
+# What a relative entry of PATH leads to is not remembered.
+PATH=nope:bin1; zz; hash

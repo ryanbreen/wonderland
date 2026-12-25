@@ -32,5 +32,10 @@ p bash -l -c 'echo command'
 (exec -a sh bash -l -c 'echo command; shopt -o posix') 2>/dev/null
 (unset HOME; [[ ~ == /* && ~/x == /*/x ]] && echo home)
 (unset HOME; bash --norc -i -c '[[ $HISTFILE == ~/.bash_history ]] && echo history') 2>/dev/null
+echo 'exit 7' > .bash_logout
+p bash -l -c 'exit 0'
+p bash -l -c 'trap "echo bye \$?" EXIT; exit 2'
+echo 'echo in $?' > .bash_logout
+p bash -l -c 'trap "echo bye \$?" EXIT; exit 2'
 logout; echo $?
 exit

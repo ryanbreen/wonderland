@@ -114,14 +114,14 @@ fn signal_text(status: ExitStatus) -> String {
         Some(Signal::TERM) => "Terminated",
         Some(Signal::USR1) => "User defined signal 1",
         Some(Signal::USR2) => "User defined signal 2",
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(any(target_os = "linux", target_os = "breenix"))]
         Some(Signal::STKFLT) => "Stack fault",
         Some(Signal::XCPU) => "CPU time limit exceeded",
         Some(Signal::XFSZ) => "File size limit exceeded",
         Some(Signal::VTALRM) => "Virtual timer expired",
         Some(Signal::PROF) => "Profiling timer expired",
         Some(Signal::IO) => "I/O possible",
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(any(target_os = "linux", target_os = "breenix"))]
         Some(Signal::PWR) => "Power failure",
         Some(Signal::SYS) => "Bad system call",
         Some(signal) => signal.name(),
@@ -174,6 +174,9 @@ pub struct Job {
     left: bool,
     /// Whether `disown -h` keeps the end of the session from it.
     kept: bool,
+    /// Whether `kill` continued it, and no job changed since. It still stands
+    /// before the jobs that run.
+    held: bool,
 }
 
 /// The number of the first hidden job. The numbers of others are below it.
@@ -275,6 +278,7 @@ impl Job {
             let chosen = pid.is_none_or(|pid| process.pid == pid);
             if chosen && matches!(process.state, State::Stopped(_)) {
                 process.state = State::Running;
+                self.held = true;
             }
         }
     }
@@ -326,6 +330,7 @@ impl Jobs {
     fn touch(&mut self, number: usize) {
         self.recent.retain(|&n| n != number);
         self.recent.push(number);
+        self.release();
     }
 
     /// Let the running job with the highest number be the last one used.
@@ -335,6 +340,12 @@ impl Jobs {
         order.sort_unstable();
         order.extend(stopped);
         self.recent = order;
+        self.release();
+    }
+
+    /// Let no job that runs stand before the others any more.
+    fn release(&mut self) {
+        self.list.iter_mut().for_each(|job| job.held = false);
     }
 
     fn add(&mut self, mut job: Job) -> usize {
@@ -421,8 +432,8 @@ impl Jobs {
     /// The current job and the previous one. Suspended jobs come first.
     fn order(&self) -> [Option<usize>; 2] {
         let suspended = |number: &usize| {
-            self.index(*number)
-                .is_some_and(|i| matches!(self.list[i].state(), State::Stopped(_)))
+            let job = self.index(*number).map(|i| &self.list[i]);
+            job.is_some_and(|job| job.held || matches!(job.state(), State::Stopped(_)))
         };
         let newest = || self.recent.iter().rev().copied();
         let mut order = newest()
@@ -698,6 +709,7 @@ impl Shell {
             hidden: false,
             left: false,
             kept: false,
+            held: false,
         }
     }
 
@@ -1108,7 +1120,7 @@ impl Shell {
         }
         self.jobs.poll_gone();
         let other = |job: &&mut Job| !job.processes.iter().any(|p| pids.contains(&p.pid));
-        let mut ended = Vec::new();
+        let (mut ended, mut any_changed) = (Vec::new(), false);
         for job in self.jobs.list.iter_mut().filter(other) {
             let before = job.state();
             let control = job.group.is_some();
@@ -1125,7 +1137,12 @@ impl Shell {
                     ended.push(process.pid);
                 }
             }
-            job.changed |= job.state() != before;
+            let changed = job.state() != before;
+            job.changed |= changed;
+            any_changed |= changed;
+        }
+        if any_changed {
+            self.jobs.release();
         }
         ended.into_iter().for_each(|pid| self.jobs.count_end(pid));
     }
@@ -1705,7 +1722,11 @@ impl Shell {
         for process in job.processes.iter_mut().filter(|p| p.pid == pid) {
             process.state = state;
         }
-        job.changed |= self.interactive || matches!(state, State::Stopped(_));
+        let stopped = matches!(state, State::Stopped(_));
+        job.changed |= self.interactive || stopped;
+        if stopped {
+            self.jobs.release();
+        }
         if self.bash && !self.interactive && !routine && self.jobs.list[index].ended() {
             self.report_job(&self.jobs.list[index]);
         }

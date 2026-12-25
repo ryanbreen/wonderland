@@ -146,7 +146,6 @@ const COMMANDS: &[(&str, usize, u8)] = &[
     ("substitute", 1, b's'),
     ("suspend", 3, b'K'),
     ("t", 1, b't'),
-    ("tag", 2, b'U'),
     ("undo", 1, b'u'),
     ("version", 2, b'J'),
     ("vglobal", 1, b'v'),
@@ -241,6 +240,27 @@ pub fn is_substitution(line: &[u8]) -> bool {
             .is_some_and(|rest| !word(*rest.first().unwrap_or(&b'/')))
 }
 
+/// The command that :g or :v at the start of a line runs.
+pub fn global_command(line: &[u8]) -> Option<&[u8]> {
+    let name = bare(line);
+    let word = name.iter().take_while(|b| b.is_ascii_alphabetic()).count();
+    let known = |whole: &[u8]| word > 0 && whole.starts_with(&name[..word]);
+    if !known(b"global") && !known(b"vglobal") {
+        return None;
+    }
+    let rest = name[word..].trim_ascii_start();
+    let (delim, mut rest) = rest.strip_prefix(b"!").unwrap_or(rest).split_first()?;
+    while let Some((b, after)) = rest.split_first() {
+        rest = after;
+        match b {
+            b'\\' => rest = rest.get(1..)?,
+            b if b == delim => return Some(rest),
+            _ => (),
+        }
+    }
+    None
+}
+
 /// Whether a command goes to a line though it changes nothing: one with an address does,
 /// and a substitution that only counts.
 fn moves(line: &[u8]) -> bool {
@@ -305,10 +325,20 @@ pub fn takes_text(line: &[u8]) -> bool {
     known && matches!(rest.first(), None | Some(b'|' | b'"'))
 }
 
+/// Whether a byte separates arguments. Any other control character can be in a name.
+fn separates(b: &u8) -> bool {
+    matches!(b, b' ' | b'\t')
+}
+
+/// What is left after the blanks in front of an argument.
+fn unblanked(args: &[u8]) -> &[u8] {
+    &args[args.iter().take_while(|b| separates(b)).count()..]
+}
+
 /// An argument without the blanks around it. A backslash keeps the one after it.
 pub(crate) fn trimmed(args: &[u8]) -> &[u8] {
-    let args = args.trim_ascii_start();
-    let end = args.trim_ascii_end().len();
+    let args = unblanked(args);
+    let end = args.len() - args.iter().rev().take_while(|b| separates(b)).count();
     let marks = args[..end].iter().rev().take_while(|&&b| b == b'\\');
     let kept = marks.count() % 2;
     &args[..(end + kept).min(args.len())]
@@ -316,14 +346,14 @@ pub(crate) fn trimmed(args: &[u8]) -> &[u8] {
 
 /// The words of a list of names. A backslash takes a blank into a name.
 pub(crate) fn words(args: &[u8]) -> impl Iterator<Item = &[u8]> {
-    let mut rest = args.trim_ascii_start();
+    let mut rest = unblanked(args);
     std::iter::from_fn(move || {
         let mut end = 0;
-        while end < rest.len() && !rest[end].is_ascii_whitespace() {
+        while end < rest.len() && !separates(&rest[end]) {
             end += 1 + usize::from(rest[end] == b'\\');
         }
         let (word, more) = rest.split_at(end.min(rest.len()));
-        rest = more.trim_ascii_start();
+        rest = unblanked(more);
         (!word.is_empty()).then_some(word)
     })
 }
@@ -338,14 +368,14 @@ pub(crate) fn first_command(s: &mut &[u8]) -> Result<Option<Vec<u8>>> {
     };
     let mut command = Vec::new();
     let mut at = 0;
-    while at < rest.len() && !rest[at].is_ascii_whitespace() {
+    while at < rest.len() && !separates(&rest[at]) {
         if rest[at] == b'\\' && at + 1 < rest.len() {
             at += 1;
         }
         command.push(rest[at]);
         at += 1;
     }
-    *s = rest[at..].trim_ascii_start();
+    *s = unblanked(&rest[at..]);
     if command.is_empty() {
         command.push(b'$');
     }
@@ -360,6 +390,19 @@ pub(crate) enum Later {
     /// Commands, one on each line, and whether they are those of :g.
     Lines(Vec<u8>, bool),
     Global(Vec<u64>, Vec<u8>),
+    /// The command that came with a file's name.
+    First(Vec<u8>),
+    Keys(Keys),
+    /// The keys of :normal, whether they are mapped, and the lines where they were not typed.
+    Normal(Vec<u8>, bool, Vec<u64>),
+}
+
+/// The keys of a mapping, a register, or :normal that were not typed yet.
+pub struct Keys {
+    pub bytes: Vec<u8>,
+    pub mapped: bool,
+    /// Those of :normal end here, and with them a command that is not complete.
+    pub ends: bool,
 }
 
 impl Later {
@@ -381,12 +424,43 @@ impl Editor {
             if self.quit {
                 break;
             }
-            if self.asking.is_some() {
+            if self.waits() {
                 self.defer(list);
                 break;
             }
         }
         Ok(())
+    }
+    /// Whether the commands that come next wait for an answer: to a substitution, or to the
+    /// question about a file that another editor has open.
+    pub fn waits(&mut self) -> bool {
+        self.asking.is_some() || self.is_met()
+    }
+    /// Forget what waits for the answers.
+    pub fn drop_rest(&mut self) {
+        self.later.clear();
+    }
+    /// Keep keys for when there is an answer.
+    pub fn defer_keys(&mut self, keys: Keys) {
+        if !keys.bytes.is_empty() || keys.ends {
+            self.later.push_back(Later::Keys(keys));
+        }
+    }
+    /// Forget the keys that wait, and what comes after them, up to the end of a :normal.
+    pub fn drop_keys(&mut self) {
+        let ends = |step: &Later| matches!(step, Later::Keys(Keys { ends: true, .. }));
+        let end = self.later.iter().position(ends);
+        self.later.drain(..end.unwrap_or(self.later.len()));
+    }
+    /// The keys that come next, if it is not a command that does.
+    pub fn next_keys(&mut self) -> Option<Keys> {
+        match self.later.pop_front()? {
+            Later::Keys(keys) => Some(keys),
+            other => {
+                self.later.push_front(other);
+                None
+            }
+        }
     }
     /// Keep commands for when a substitution has its answers.
     pub fn defer(&mut self, list: &[u8]) {
@@ -418,6 +492,10 @@ impl Editor {
                 result
             }
             Later::Global(ids, text) => self.over_lines(ids, (b'g', None), &text, &mut input, out),
+            Later::First(command) => self.run_first(Some(command), &mut input, out),
+            Later::Normal(keys, mapped, ids) => self.type_in_lines(&keys, mapped, ids, out),
+            // Only the screen can type them.
+            Later::Keys(_) => Ok(()),
         }
     }
     /// Run the command that came with a file's name.
@@ -430,6 +508,10 @@ impl Editor {
         let Some(command) = command else {
             return Ok(());
         };
+        if self.waits() {
+            self.later.push_back(Later::First(command));
+            return Ok(());
+        }
         self.forced = None;
         let note = self.take_note();
         let before = (self.buffer.dot, self.went.take());
@@ -698,6 +780,7 @@ impl Editor {
             };
         }
         self.jumped |= !ids.is_empty();
+        self.table = true;
         let result = self.over_lines(ids, (kind, print), s, input, out);
         if !self.options.ex {
             self.cut = false;
@@ -755,7 +838,7 @@ impl Editor {
                     list = &previous;
                 }
                 self.run_list(&mut list, input, out)?;
-                if self.asking.is_some() {
+                if self.waits() {
                     self.later
                         .push_back(Later::Global(ids.collect(), s.to_vec()));
                     break;
@@ -767,7 +850,7 @@ impl Editor {
             Ok(())
         })();
         self.in_global = false;
-        if self.options.ex && self.asking.is_none() {
+        if self.options.ex && !self.waits() {
             self.tell_substitutions();
         }
         result
@@ -791,12 +874,26 @@ impl Editor {
         out: &mut dyn Write,
     ) -> Result<()> {
         let mut next = Some(line);
+        let mut chained = false;
         while let Some(part) = next.take() {
             self.asked_more = self.asked_more.saturating_sub(1);
             self.checkpoint()?;
             let before = (self.buffer.dot, self.buffer.revision(), self.went);
             let typed = std::mem::take(&mut self.typed);
+            let said = self.ask && !self.in_global;
+            let chain = said && (chained || part.contains(&b'|'));
+            let (lines, earlier) = (self.buffer.len(), chain.then(|| self.take_note()));
             let result = self.single(part, &mut next, input, out);
+            chained |= next.is_some();
+            if let Some(earlier) = earlier.filter(|_| chained) {
+                // Measured: only at the end is it said how many lines a join took away.
+                if !bare(part.trim_ascii_start()).starts_with(b"j") {
+                    self.tell_after(earlier, lines);
+                    self.quiet |= next.is_none();
+                } else if self.note.is_empty() {
+                    self.note = earlier;
+                }
+            }
             self.forced = None;
             if self.options.ex && !self.ask {
                 // Only a screen has more to do for the place.
@@ -812,7 +909,7 @@ impl Editor {
             if self.quit {
                 break;
             }
-            if self.asking.is_some() {
+            if self.waits() {
                 // A newline inside a command had a backslash.
                 let rest = next.unwrap_or_default().split(|&b| b == b'\n');
                 self.defer(&rest.collect::<Vec<_>>().join(&b"\\\n"[..]));
@@ -918,13 +1015,15 @@ impl Editor {
         }
         let exit_if_clean = ex && (s.starts_with(b"x") || s.starts_with(b"exi"));
         let (mut cmd, flag) = if ex {
-            let name = s;
-            ex_command(&mut s).inspect_err(|_| self.detail = name.trim_ascii_end().to_vec())?
+            ex_command(&mut s).inspect_err(|_| self.detail = start.trim_ascii_end().to_vec())?
         } else {
             (take(&mut s)?, None)
         };
         if cmd == b'#' && !ex {
             return Ok(());
+        }
+        if ex && range.is_some() && b"FIePRLSHKJV@T".contains(&cmd) {
+            return Err(more::NO_RANGE);
         }
         if ex {
             if let Some(i) = separator(self, cmd, s)? {
@@ -959,7 +1058,6 @@ impl Editor {
                     | b'F'
                     | b'T'
                     | b'L'
-                    | b'U'
                     | b'K'
                     | b'x'
                     | b'a'
@@ -1167,7 +1265,8 @@ impl Editor {
                 let (data, _) = self.joined(lo, hi, !ex || force);
                 self.buffer
                     .replace(lo - 1, hi - lo + 1, vec![Text::from(data)]);
-                self.quiet = true;
+                // Only :g says how many lines went.
+                self.quiet = !self.in_global;
             }
             b'k' => {
                 self.buffer.check(lo, hi)?;
@@ -1297,7 +1396,6 @@ impl Editor {
             }
             b'P' if ex => self.preserve()?,
             b'T' if ex => self.recover(&self.filename(trimmed(s))?, force)?,
-            b'U' if ex => self.tag(s.trim_ascii(), force)?,
             b'J' if self.silent() => {}
             b'J' if ex => {
                 writeln!(out, "Wonderland ex {}", self.options.version).map_err(|_| WRITE)?
@@ -1346,6 +1444,10 @@ impl Editor {
                 let times = if more == 0 { "time" } else { "times" };
                 let what = format!("{}ed {} {times}", char::from(cmd), more + 1);
                 self.note(hi - lo + 1, &what);
+                if self.ask && self.in_global && !self.note.is_empty() {
+                    // Measured: :g says it for each of its lines.
+                    writeln!(out, "{}", self.take_note()).map_err(|_| WRITE)?;
+                }
                 self.buffer.focus(hi);
             }
             4 if ex => {

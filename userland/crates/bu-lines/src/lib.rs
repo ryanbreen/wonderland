@@ -3,23 +3,27 @@
 //! Linux captures in the command suites specify the extra switches.
 #![forbid(unsafe_code)]
 mod address;
+mod arguments;
 mod buffer;
 mod buffers;
 pub mod classes;
 mod columns;
 pub mod command_line;
 mod commands;
+mod digraphs;
 pub mod display;
 mod endings;
 mod extended;
 mod file;
 mod files;
+mod find;
 mod format;
 mod interrupt;
 mod maps;
 mod messages;
 mod more;
 mod names;
+mod openers;
 pub mod pattern;
 mod recovery;
 mod replace;
@@ -28,6 +32,7 @@ mod sources;
 mod startup;
 mod substitute;
 mod tabs;
+mod tags;
 #[cfg(test)]
 mod tests;
 
@@ -35,14 +40,17 @@ use bu_bytes::{ByteSlice, Charset, Unit};
 use bu_screen::{InputMode, Terminal};
 use bu_sys::signal::{SIGHUP, SIGINT, SIGTERM};
 pub use buffer::{Buffer, RegisterShape};
-pub use buffers::Jump;
+pub use buffers::{Jump, Trail};
 pub use columns::Columns;
-pub use commands::{is_substitution, takes_text};
+pub use commands::{global_command, is_substitution, takes_text, Keys};
 pub use endings::Ending;
 pub use interrupt::{begin_work, end_work, interrupted};
-pub use maps::{Mapping, Side, Size, TabCommand, Typist, WindowCommand, SPECIAL};
+pub use maps::{
+    shown as shown_keys, Mapping, Side, Size, TabCommand, Typist, WindowCommand, SPECIAL,
+};
+pub use openers::Opener;
 pub use pattern::Pattern;
-pub use settings::{ListChars, Local};
+pub use settings::{lengths, ListChars, Local};
 pub use sources::{in_name, names_in, Reader};
 use std::{
     borrow::Cow,
@@ -50,6 +58,7 @@ use std::{
     io::{self, BufRead, BufReader, IsTerminal, Write},
     rc::Rc,
 };
+pub use tags::TagStack;
 
 type Result<T> = std::result::Result<T, &'static str>;
 /// A line, and a column if one is known.
@@ -128,6 +137,7 @@ pub struct Options {
 pub struct Editor {
     pub buffer: Buffer,
     terminal: Option<Rc<Terminal>>,
+    digraphs: digraphs::Digraphs,
     /// The rows and the columns of the terminal while vi has it.
     rows: Option<usize>,
     pub cols: Option<usize>,
@@ -142,6 +152,13 @@ pub struct Editor {
     unlisted: bool,
     /// The other files that are open, by their numbers.
     others: Vec<buffers::Other>,
+    /// The number of a text that has a window for a while and is no file. While it is
+    /// edited no command goes to a file or another window.
+    aside: Option<usize>,
+    /// A command such as :q wants to leave that text.
+    pub aside_closes: bool,
+    /// The user has no startup file, so that what is seldom meant is explained.
+    pub explains: bool,
     /// Those that other windows show, on all tab pages.
     pub elsewhere: Vec<usize>,
     /// The number of the window that has the cursor, how many there are on its tab page, the
@@ -162,9 +179,10 @@ pub struct Editor {
     /// Where the cursor goes when the text is there, and what else waits for the text.
     place: Option<(usize, usize)>,
     left: buffers::Left,
-    /// Where jumps in the window came from, and those of the other windows by their names.
+    /// Where jumps in the window came from, and with its tags those of the other windows by
+    /// their names.
     pub jumps: Vec<Jump>,
-    pub window_jumps: BTreeMap<usize, Vec<Jump>>,
+    pub trails: BTreeMap<usize, Trail>,
     /// Whether a jump goes to another file now, which leaves no new one.
     jumping: bool,
     /// Whether the last file of the argument list was here, and for how many commands more
@@ -218,6 +236,7 @@ pub struct Editor {
     compiled: Option<(Made, Rc<Pattern>)>,
     /// A screen editor's column, and the text that it has selected.
     pub cursor: usize,
+    pub tag_stack: TagStack,
     pub area: Option<pattern::Area>,
     last_sub: Option<substitute::Substitution>,
     /// Whether the screen asks before each change of a substitution that wants it, and the
@@ -473,17 +492,22 @@ impl Editor {
     ) -> Result<()> {
         self.grouped(|editor| editor.execute(line, input, out))
     }
-    /// Run what is left of a command line whose substitution has its answers.
+    /// Run what is left of a command line that has its answers, up to keys, which the screen
+    /// types.
     pub fn go_on(&mut self, out: &mut dyn Write) -> Result<()> {
         let mut steps = std::mem::take(&mut self.later);
         self.grouped(|editor| {
             while let Some(step) = steps.pop_front() {
+                if matches!(step, commands::Later::Keys(_)) {
+                    steps.push_front(step);
+                    break;
+                }
                 editor.step(step, out)?;
-                if editor.quit || editor.asking.is_some() {
+                if editor.quit || editor.waits() {
                     break;
                 }
             }
-            if editor.asking.is_some() {
+            if !editor.quit {
                 editor.later.extend(steps);
             }
             Ok(())
@@ -506,14 +530,9 @@ impl Editor {
             self.note = "--No lines in buffer--".to_owned();
         }
         if self.note.is_empty() && !quiet && changed > self.num("report") {
-            self.note = match (changed, after > before) {
-                (1, true) => "1 more line".to_owned(),
-                (1, false) => "1 line less".to_owned(),
-                (n, true) => format!("{n} more lines"),
-                (n, false) => format!("{n} fewer lines"),
-            };
+            self.tell_lines(before);
         }
-        if result.is_err() && self.ask && self.note.starts_with('"') {
+        if result.is_err() && self.ask {
             // The commands before the one that failed have something to say too.
             self.ahead = std::mem::take(&mut self.note);
         }
@@ -531,6 +550,41 @@ impl Editor {
         }
         if self.asking.is_some() {
             self.buffer.place_there(true);
+        }
+    }
+    /// Say how many lines came or went.
+    fn tell_lines(&mut self, before: usize) {
+        let after = self.buffer.len();
+        self.note = match (before.abs_diff(after), after > before) {
+            (1, true) => "1 more line".to_owned(),
+            (1, false) => "1 line less".to_owned(),
+            (n, true) => format!("{n} more lines"),
+            (n, false) => format!("{n} fewer lines"),
+        };
+    }
+    /// Put what a command of a line says after what the ones before it said. Measured: the
+    /// number of lines that came or went says less than what those did, unless they read a
+    /// file or moved lines, and what is said of a file takes the place of the line before it.
+    fn tell_after(&mut self, earlier: String, before: usize) {
+        let changed = before.abs_diff(self.buffer.len()) > self.num("report");
+        let (first, last) = match earlier.rsplit_once('\n') {
+            Some((first, last)) => (first, last),
+            None => ("", &earlier[..]),
+        };
+        let more = [" substitution", " yanked", " written"];
+        let less = more.iter().any(|said| last.contains(said));
+        let quiet = std::mem::take(&mut self.quiet);
+        if self.note.is_empty() && changed && !less && !quiet {
+            self.tell_lines(before);
+        }
+        let earlier = match self.note.starts_with('"') {
+            true => first,
+            false => &earlier[..],
+        };
+        if self.note.is_empty() {
+            self.note = earlier.into();
+        } else if !earlier.is_empty() {
+            self.note = format!("{earlier}\n{}", self.note);
         }
     }
     /// Say what a command did to some lines, unless they are few.

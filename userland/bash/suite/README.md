@@ -104,11 +104,25 @@ cases leave out or avoid. bash(1) here lists the parts of the original that are 
 - In `{a..C}`, the backslash between the letters of the two cases stands for itself, and in
   `{$,x}i` the `$` does. The reference drops the one, and expands `$i` for the other.
 - A command that `hash` remembers and that is gone is looked for again.
+- Without `PATH` in the environment, the path has no `.` at its end, so that a program in
+  the current folder does not run by accident.
 - A locale that does not exist gives no warning.
-- `$BASH_SUBSHELL` in a simple command of a pipeline counts that command's own process.
 - `jobs` forgets a job when it has shown its end, so that `wait %1` then finds none.
 - `wait` with the ID of a process that `disown` took off the list, and that a signal ended,
   gives the status of that signal.
+- A program that a function runs never gets a variable whose local one is an array. In the
+  reference this depends on what ran before: it can get the value from outside, and after
+  `x=out f` with `local -a x` it gets the text `x=out`.
+- `declare -g x=2` in `x=1 f` is for the global `x` also when that is an array. The reference
+  then changes the one of the call.
+- In POSIX mode, `x=1 eval '...'` inside a function that was itself called with `x=2` before
+  it leaves `x` with the value 1, as POSIX says. The reference forgets it in some forms.
+- After `set -e` ends the shell in a function that a file of `.` called, the action for EXIT
+  sees that function. The reference sees its caller. After another error, `FUNCNAME` is
+  empty in the action, and `main` in the reference.
+- When `set -e` ends the shell in a built-in with redirections, inside a function with
+  redirections, the action for EXIT runs after the function. The reference runs it inside,
+  where its output goes to the function's file.
 - Function calls that nest too deeply end with a message, after about 16,000 levels with the
   usual limit of the stack. The reference crashes, after fewer.
 

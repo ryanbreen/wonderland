@@ -22,6 +22,8 @@ enum Kind {
     Files,
     Folders,
     Buffers,
+    /// The names of the argument list.
+    Arguments,
     Options,
     /// Another command.
     Command,
@@ -32,9 +34,9 @@ impl Kind {
         Some(match name {
             "edit" | "ex" | "visual" | "view" | "next" | "read" | "write" | "update" | "wq"
             | "xit" | "exit" | "saveas" | "split" | "vsplit" | "sview" | "new" | "vnew"
-            | "tabnew" | "tabedit" | "source" | "recover" | "args" | "badd" | "file" | "wnext" => {
-                Self::Files
-            }
+            | "tabnew" | "tabedit" | "source" | "recover" | "args" | "argadd" | "argedit"
+            | "badd" | "file" | "wnext" => Self::Files,
+            "argdelete" => Self::Arguments,
             "cd" | "chdir" => Self::Folders,
             "buffer" | "sbuffer" | "bdelete" | "bwipeout" | "bunload" => Self::Buffers,
             "set" | "setlocal" | "setglobal" => Self::Options,
@@ -141,6 +143,17 @@ impl Editor {
                     all.endings(typed, Self::escaped)
                 }
                 Kind::Buffers => self.buffer_endings(word),
+                Kind::Arguments => {
+                    let mut names = self.arguments.clone();
+                    names.sort();
+                    let found = names.iter().filter(|name| name.starts_with(word));
+                    let text = |name: &Vec<u8>| Self::escaped(name);
+                    let ending = |name: &Vec<u8>| Ending {
+                        text: text(name),
+                        name: name.clone(),
+                    };
+                    found.map(ending).collect()
+                }
                 Kind::Options => return Some(self.option_endings(line, word)),
                 Kind::Command => return None,
             };

@@ -233,9 +233,6 @@ impl Editor {
                 self.forced = forced;
                 written?;
             }
-            if !self.options.script && self.buffer.modified() && self.flag("warn") {
-                writeln!(out, "[No write since last change]").map_err(|_| WRITE)?;
-            }
             out.flush().map_err(|_| WRITE)?;
             return self.ex_shell(cmd);
         }
@@ -318,18 +315,20 @@ impl Editor {
             false => Vec::new(),
         };
         let mut quote = 0;
+        let mut escapes = false;
         let mut it = cmd.iter().copied().peekable();
         while let Some(b) = it.next() {
+            let escaped = std::mem::take(&mut escapes);
             match b {
-                b'\\' => {
-                    if !matches!(it.peek(), Some(b'%' | b'#' | b'!')) {
+                b'\\' => match it.next_if(|b| matches!(b, b'%' | b'#' | b'!')) {
+                    // Measured: this is so after another backslash too.
+                    Some(sign) => script.push(sign),
+                    None => {
                         script.push(b);
+                        escapes = !escaped && quote != b'\'';
                     }
-                    if let Some(next) = it.next() {
-                        script.push(next);
-                    }
-                }
-                b'\'' | b'"' => {
+                },
+                b'\'' | b'"' if !escaped => {
                     if quote == b {
                         quote = 0;
                     } else if quote == 0 {
@@ -341,20 +340,33 @@ impl Editor {
                     let rest: Vec<u8> = it.clone().collect();
                     let mut rest = &rest[..];
                     let before = rest.len();
-                    let name = self.name_for(b, &mut rest)?;
-                    names.push(name);
+                    let first = names.len();
+                    if let Some(listed) = self.listed_names(b, &mut rest)? {
+                        names.extend_from_slice(listed);
+                    } else {
+                        let (name, quoted) = self.changed_name(b, &mut rest)?;
+                        // The shell gets a name as one word anyway, except between these.
+                        names.push(match quoted && quote == b'"' {
+                            true => super::names::quoted_for_shell(&name),
+                            false => name,
+                        });
+                    }
                     if let Some(last) = (before - rest.len()).checked_sub(1) {
                         it.nth(last);
                     }
-                    let var = format!("${{EX_NAME{}}}", names.len());
                     let delimiter = match quote {
                         b'"' => b"" as &[u8],
                         b'\'' => b"'\"",
                         _ => b"\"",
                     };
-                    script.extend_from_slice(delimiter);
-                    script.extend_from_slice(var.as_bytes());
-                    script.extend(delimiter.iter().rev());
+                    for at in first..names.len() {
+                        if at > first {
+                            script.push(b' ');
+                        }
+                        script.extend_from_slice(delimiter);
+                        script.extend_from_slice(format!("${{EX_NAME{}}}", at + 1).as_bytes());
+                        script.extend(delimiter.iter().rev());
+                    }
                 }
                 b'!' => {
                     if self.last_shell.is_empty() {
@@ -440,7 +452,13 @@ impl Editor {
             };
             self.filter(lo, hi, cmd, out)?;
             self.note(hi - lo + 1, "filtered");
+            // Measured: it does not say how many lines came or went.
+            self.quiet = true;
             return Ok(());
+        }
+        let warn = self.options.ex && !self.options.script && self.flag("warn");
+        if warn && self.buffer.modified() && !self.flag("autowrite") {
+            writeln!(out, "[No write since last change]").map_err(|_| WRITE)?;
         }
         let status = self
             .shell(cmd, out)?
@@ -651,6 +669,10 @@ impl Editor {
     pub(crate) fn filenames(&self, args: &[u8]) -> Result<Vec<Vec<u8>>> {
         let mut all = Vec::new();
         for arg in words(args) {
+            if self.options.ex && arg == b"##" {
+                all.extend_from_slice(self.listed_names(b'#', &mut &arg[1..])?.unwrap_or(&[]));
+                continue;
+            }
             let pattern = self.pattern_of(arg)?;
             match pattern.wild.is_empty() {
                 true => all.push(pattern.text),
@@ -684,7 +706,10 @@ impl Editor {
         while let Some((&b, tail)) = rest.split_first() {
             rest = tail;
             match b {
-                b'%' | b'#' => name.extend(self.name_for(b, &mut rest)?),
+                b'%' | b'#' => match self.listed_names(b, &mut rest)? {
+                    Some(listed) => name.extend(listed.join(&b' ')),
+                    None => name.extend(self.name_for(b, &mut rest)?),
+                },
                 b'$' => match variable(&mut rest) {
                     Some(value) => name.extend(value),
                     None => name.push(b),
@@ -715,6 +740,9 @@ impl Editor {
         force: bool,
         out: &mut dyn Write,
     ) -> Result<()> {
+        if arg.is_empty() || cmd == b'f' {
+            self.not_aside()?;
+        }
         // Decide whether this is a shell command before expanding a
         // pathname. The current file's name may itself begin with '!'.
         // Measured: of the commands of ex only :w and :r take a shell command. :wq, :x, :up,
