@@ -82,10 +82,10 @@ fn locked_pidfile_is_required() {
             &["--quiet".as_ref(), "-LF".as_ref(), file.as_os_str()],
         )
     };
-    assert_eq!(run().unwrap_err().to_string(), "pidfile not locked");
+    assert_eq!(run().unwrap_err().to_string(), "pidfile not valid");
     let holder = fs::File::open(&file).unwrap();
     holder.try_lock_shared().unwrap();
-    assert_eq!(run().unwrap_err().to_string(), "pidfile not locked");
+    assert_eq!(run().unwrap_err().to_string(), "pidfile not valid");
     holder.unlock().unwrap();
     holder.try_lock().unwrap();
     assert!(run().unwrap());

@@ -74,6 +74,7 @@
     {"id": "raw-bytes", "argv": ["-i", {"hex": "583d61ff62e9"}], "source": "gnu"},
     {"id": "missing-command", "argv": ["no-such-command"], "source": "manual"},
     {"id": "bad-option", "argv": ["--bogus"], "source": "manual"},
-    {"id": "real-time", "argv": ["--block-signal=RTMIN+1,rtmax-14", "--ignore-signal=SIGRTMAX", "env", "--list-signal-handling", "/bin/sh", "-c", ":"], "source": "gnu"}
+    {"id": "real-time", "argv": ["--block-signal=RTMIN+1,rtmax-14", "--ignore-signal=SIGRTMAX", "env", "--list-signal-handling", "/bin/sh", "-c", ":"], "source": "gnu"},
+    {"id": "messages", "argv": ["/bin/sh", "-c", "env 'no such' x; env '-i sh'; env -S 'a \"$A '\"'x\\y\"; env -v -C \"/no'such\" true; exit 3"], "source": "gnu"}
   ]
 }

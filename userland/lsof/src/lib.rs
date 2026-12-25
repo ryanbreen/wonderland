@@ -271,6 +271,13 @@ impl Lister<'_> {
             for index in internet {
                 o.internet[index].found = true;
             }
+            if let Some(name) = o
+                .files
+                .shown(&hits)
+                .filter(|_| socket.is_none() && !file.spared)
+            {
+                file.path = name.to_owned();
+            }
             o.files.found(hits);
             self.found.nfs |= device.is_some_and(|d| self.nfs.contains(&d));
             items.push(self.item(o, id, file, end, false));

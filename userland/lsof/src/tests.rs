@@ -133,6 +133,32 @@ fn mounted_directory_selects_children() {
 }
 
 #[test]
+fn a_file_has_the_name_that_found_it() {
+    use std::os::unix::fs::symlink;
+    let f = Fixture::new("found");
+    let at = |name: &str| f.1.join(name).display().to_string();
+    symlink("tree/sub", f.1.join("link")).unwrap();
+    symlink("../link/file", f.1.join("tree/up")).unwrap();
+    std::fs::hard_link(f.1.join("tree/sub/file"), f.1.join("hard")).unwrap();
+    let file = at("tree/sub/file");
+    for (args, name) in [
+        (vec![at("link/file")], file.clone()),
+        (vec![at("tree/up")], at("tree/../tree/sub/file")),
+        (vec![at("tree//sub/./file")], at("tree//sub/./file")),
+        (vec![file.clone(), at("hard")], at("hard")),
+        (vec!["+D".into(), at("link/")], file),
+    ] {
+        let args: Vec<_> = ["-w", "-Fn"]
+            .into_iter()
+            .chain(args.iter().map(|arg| &arg[..]))
+            .map(str::as_bytes)
+            .collect();
+        let (_, out, _) = check(&f.0, &args);
+        assert_eq!(String::from_utf8(out).unwrap(), format!("p27\nn{name}\n"));
+    }
+}
+
+#[test]
 fn unreadable_subtree_keeps_siblings() {
     use std::os::unix::fs::PermissionsExt;
     let f = Fixture::new("denied");

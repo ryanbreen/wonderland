@@ -662,7 +662,7 @@ fn listing(name: &str, cases: &[Case]) {
     fs::create_dir_all(root.join("etc")).unwrap();
     fs::write(
         root.join("etc/passwd"),
-        "root:x:0:0::/:/bin/sh\nwww:x:1:1::/:/bin/sh\n",
+        "root:x:0:0::/:/bin/sh\nbin:x:1:1::/:/bin/sh\n",
     )
     .unwrap();
     fs::write(proc.procfs().join("uptime"), "50 0").unwrap();
@@ -697,6 +697,9 @@ fn a_dash_before_options_of_bsd() {
         "dashes",
         &[
             (&["-axf", "-opid="], &[], "      5\n      6\n      7\n"),
+            // Users in the order of their names, and the most urgent first.
+            (&["-ax", "--sort=user", "-opid="], &[], "      7\n      5\n      6\n"),
+            (&["-ax", "--sort=pri", "-opid="], &[], "      5\n      6\n      7\n"),
             (&["-axw", "--sort=-pid", "-opid="], &[], "      7\n      6\n      5\n"),
             (&["-x", "-opid="], &[], "      5\n      6\n"),
             (&["-p5", "-u"], &[], "USER         PID %CPU %MEM    VSZ   RSS TTY      STAT START   TIME COMMAND\nroot           5  2.0  8.0      2     8 pts/0    Ss+   1970   0:01 /bin/sh -x\n"),
@@ -780,7 +783,7 @@ fn personalities() {
         "personality",
         &[
             (&["-l", "-p7"], &of("IRIX"), "F S   UID     PID    PPID  C PRI  NI P    SZ:RSS  WCHAN  TTY          TIME CMD\n- S     1       7       1  2  23   3 *     0:8    -      ?        00:00:01 httpd\n"),
-            (&["-f", "-p7"], &of("linux"), "USER         PID    PPID  C STIME TTY          TIME CMD\nwww            7       1  2  1970 ?        00:00:01 /bin/httpd -x\n"),
+            (&["-f", "-p7"], &of("linux"), "USER         PID    PPID  C STIME TTY          TIME CMD\nbin            7       1  2  1970 ?        00:00:01 /bin/httpd -x\n"),
             (&["-j", "-p5"], &of("s390"), "    PID     SID    PGRP TTY          TIME COMMAND\n      5       5       5 pts/0    00:00:01 /bin/sh -x\n"),
             (&["-x", "-p5"], &of("hpux"), "    PID TTY          TIME CMD\n      5 pts/0    00:00:01 /bin/sh -x\n"),
             // Without a g, SunOS leaves out the leaders of sessions.

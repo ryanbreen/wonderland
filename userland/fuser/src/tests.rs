@@ -1,4 +1,14 @@
-use super::run;
+use super::command;
+use std::io::{self, Write};
+fn run(
+    p: &bu_proc::Proc,
+    args: &[&[u8]],
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+    signal: impl FnMut(i32, i32) -> io::Result<()>,
+) -> io::Result<u8> {
+    command::run(p, args, &mut io::empty(), out, err, signal)
+}
 #[path = "../../crates/bu-holds/fixture.rs"]
 mod fixture;
 use fixture::Fixture;
@@ -216,4 +226,140 @@ fn socket_inaccessible_and_invalid() {
             b"Cannot resolve local port \xff: Servname not supported for ai_socktype\n".to_vec()
         )
     );
+}
+
+/// A run with answers on standard input, and the signals it sends.
+fn answered(p: &bu_proc::Proc, args: &[&[u8]], input: &str) -> (u8, String, Vec<(i32, i32)>) {
+    let (mut err, mut sent) = (vec![], vec![]);
+    let mut input = input.as_bytes();
+    let status = command::run(p, args, &mut input, &mut vec![], &mut err, |pid, signal| {
+        sent.push((pid, signal));
+        Ok(())
+    });
+    (status.unwrap(), String::from_utf8(err).unwrap(), sent)
+}
+#[test]
+fn signals_wait_for_an_answer_and_a_writer() {
+    let f = Fixture::new("answers");
+    let file = f.1.join("tree/sub/file");
+    let file = file.as_os_str().as_bytes();
+    let (status, err, sent) = answered(&f.0, &[b"-ki", b"-TERM", file], "maybe\nyes\n");
+    assert_eq!((status, sent), (0, vec![(27, 15)]));
+    assert!(
+        err.ends_with("\nKill process 27 ? (y/N) Kill process 27 ? (y/N) "),
+        "{err}"
+    );
+    for input in ["n\n", "\n", ""] {
+        assert_eq!(answered(&f.0, &[b"-ki", file], input).0, 1);
+    }
+    // A signal without -k is only a word, and -0 only asks whether it could be sent.
+    assert_eq!(answered(&f.0, &[b"-SIGINT", file], "").2, []);
+    assert_eq!(answered(&f.0, &[b"-k", b"-0", file], "").2, [(27, 0)]);
+    assert_eq!(answered(&f.0, &[b"-kw", file], "").2, [(27, 9)]);
+    let info = f.0.process(27).join("fdinfo/3");
+    let read = std::fs::read_to_string(&info)
+        .unwrap()
+        .replace("0100002", "0100000");
+    std::fs::write(info, read).unwrap();
+    let (status, _, sent) = answered(&f.0, &[b"-kw", file], "");
+    assert_eq!((status, sent), (1, vec![]));
+}
+#[test]
+fn words_that_are_no_options() {
+    let f = Fixture::new("words");
+    for (args, message) in [
+        (
+            &[b"-FOO".as_slice(), b"/"][..],
+            "FOO: unknown signal; fuser -l lists signals",
+        ),
+        (
+            &[b"-65", b"/"],
+            "65: unknown signal; fuser -l lists signals",
+        ),
+        (&[b"-term", b"/"], "invalid option -- 't'"),
+        (
+            &[b"-as", b"/"],
+            "all option cannot be used with silent option",
+        ),
+        (&[b"-n"], "namespace option requires an argument"),
+        (&[b"-v"], "no process specification given"),
+        (
+            &[b"-m", b"80/tcp"],
+            "you can only use files with mountpoint options",
+        ),
+    ] {
+        let run = run(&f.0, args, &mut vec![], &mut vec![], |_, _| Ok(()));
+        assert_eq!(run.unwrap_err().to_string(), message);
+    }
+}
+#[test]
+fn owners_and_names_that_nothing_uses() {
+    let f = Fixture::new("owners");
+    let sub = f.1.join("tree/sub");
+    let [used, unused] = ["file", "other"].map(|n| sub.join(n).into_os_string());
+    std::fs::write(&unused, b"").unwrap();
+    std::os::unix::fs::symlink(&used, sub.join("link")).unwrap();
+    let link = sub.join("link");
+    let args = [b"-au", unused.as_bytes(), link.as_os_str().as_bytes()];
+    let (status, out, err) = check(&f.0, &args);
+    assert_eq!((status, out.trim_ascii()), (0, b"27".as_slice()));
+    let [used, unused] = [used, unused].map(|n| n.into_string().unwrap());
+    assert_eq!(
+        String::from_utf8(err).unwrap(),
+        format!("{unused}:\n{used}:(runner)\n")
+    );
+    let (_, _, err) = check(&f.0, &[b"-uv", used.as_bytes()]);
+    assert!(err.ends_with(b" F.... (runner)worker\n"));
+}
+#[test]
+fn mounts_use_their_directory() {
+    let f = Fixture::new("mounts");
+    let [tree, sub, file] = ["tree", "tree/sub", "tree/sub/file"].map(|n| f.1.join(n));
+    let [tree, sub, file] = [&tree, &sub, &file].map(|n| n.as_os_str().as_bytes());
+    std::fs::create_dir(f.0.procfs().join("self")).unwrap();
+    let row = format!(
+        "9 1 0:99 / {} rw - tmpfs none rw\n",
+        f.1.join("tree/sub").display()
+    );
+    std::fs::write(f.0.procfs().join("self/mountinfo"), row).unwrap();
+    // The mount itself is a user of the directory, though no process is one.
+    let (status, out, err) = check(&f.0, &[b"-v", sub]);
+    assert_eq!((status, out), (0, b"kernel".to_vec()));
+    assert!(String::from_utf8(err).unwrap().contains(" mount /"));
+    assert_eq!(check(&f.0, &[b"-v", tree]).0, 1);
+    assert_eq!(check(&f.0, &[sub]).0, 1);
+    let (status, sent) = {
+        let run = answered(&f.0, &[b"-Mkm", tree, file], "");
+        assert_eq!(run.1.matches(" is not a mountpoint.\n").count(), 2);
+        (run.0, run.2)
+    };
+    assert_eq!((status, sent), (1, vec![]));
+    assert_eq!(answered(&f.0, &[b"-Mkm", sub], "").2, [(27, 9)]);
+    // -m counts for the names after it, so nothing else on a file system is killed.
+    assert_eq!(answered(&f.0, &[b"-k", tree, b"-m"], "").2, []);
+}
+#[test]
+fn sockets_by_family_and_by_path() {
+    let f = socket_fixture::sockets("families");
+    let net = f.0.procfs().join("net");
+    let row = "0: 00000000000000000000000000000000:1F90 00000000000000000000000000000000:0000 \
+        0A 0:0 0:0 0 13 0 97\n";
+    std::fs::write(net.join("tcp6"), row).unwrap();
+    for (args, status) in [
+        (&[b"8080/tcp".as_slice()][..], 0),
+        (&[b"-6", b"8080/tcp"], 0),
+        (&[b"-4", b"8080/tcp"], 1),
+        (&[b"-4", b"80/tcp"], 0),
+        (&[b"-6", b"80/tcp"], 1),
+    ] {
+        assert_eq!(check(&f.0, args).0, status, "{args:?}");
+    }
+    // The path of a socket(2) has at most 104 bytes, so the socket is bound by a short one.
+    let path = std::env::temp_dir().join(format!("fuser-{}", std::process::id()));
+    let _socket = std::os::unix::net::UnixListener::bind(&path).unwrap();
+    let row = format!("0: 2 0 10000 1 1 98 {}\n", path.display());
+    std::fs::write(net.join("unix"), row).unwrap();
+    let used = check(&f.0, &[path.as_os_str().as_bytes()]);
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!((used.0, used.1), (0, b"    27".to_vec()));
 }

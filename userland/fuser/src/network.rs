@@ -12,7 +12,7 @@ pub fn namespace(s: &[u8]) -> io::Result<Option<Protocol>> {
         b"file" => Ok(None),
         b"tcp" => Ok(Some(Protocol::Tcp)),
         b"udp" => Ok(Some(Protocol::Udp)),
-        _ => Err(io::Error::other("unknown namespace")),
+        _ => Err(io::Error::other("invalid namespace name")),
     }
 }
 
@@ -70,7 +70,9 @@ impl Query {
         };
         s.protocol == self.protocol
             && self.local.is_none_or(|port| port == s.local.1)
-            && (self.hosts.is_empty() || s.peer.is_some_and(|(addr, _)| self.hosts.contains(&addr)))
+            && (self.hosts.is_empty()
+                || s.peer
+                    .is_some_and(|(addr, _)| self.hosts.contains(&addr.to_canonical())))
             && self
                 .remote
                 .is_none_or(|port| s.peer.is_some_and(|(_, p)| p == port))

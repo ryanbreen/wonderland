@@ -24,7 +24,7 @@ Select terminals, process states or processes older than a given age.
 .TP
 .B \-F FILE, \-L
 Read IDs from a file. -L requires that file to be locked and fails without
--F.
+-F. A file that cannot be read, or has no IDs, ends the run with status 1.
 .TP
 .B \-\-env LIST, \-H
 Match environment names or NAME=VALUE entries. --cgroup LIST matches

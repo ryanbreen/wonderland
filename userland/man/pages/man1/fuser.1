@@ -2,28 +2,96 @@
 .SH NAME
 fuser \- find processes using a file or socket
 .SH SYNOPSIS
-.B fuser [OPTION]... NAME...
+.B fuser [\-aIMsuvw] [\-4|\-6] [\-k [\-i] [\-SIGNAL]] [\-c|\-m|\-n SPACE] NAME...
+.br
+.B fuser \-l
 .SH DESCRIPTION
-Write process IDs to standard output. Names and access details go to
-standard error so a pipe receives just the IDs.
+Write the IDs of the processes that use each NAME to standard output. Names and
+access details go to standard error, so a pipe receives just the IDs. A file is
+shown by its full name, with symbolic links followed.
+.PP
+Letters after an ID say how the process uses the file:
+.BR c ,
+its current directory;
+.BR e ,
+the program it runs;
+.BR f ,
+an open file, or
+.B F
+for one that is open to write, both with -v only;
+.BR m ,
+a mapped file or library; and
+.BR r ,
+its root directory.
 .SH OPTIONS
 .TP
-.B \-v, \-s
-Include owner, access and command or suppress the report.
+.B \-a, \-\-all
+Show every NAME, those that nothing uses too. This conflicts with -s.
 .TP
-.B \-m
-Select users of the containing filesystem. This conflicts with socket
-selection.
+.B \-m, \-c, \-\-mount
+Select every user of the file system that each later NAME is on. For a block
+device, that is the file system on it. This conflicts with socket selection.
+A NAME before the option stays a single file.
 .TP
-.B \-n file|tcp|udp
+.B \-M, \-\-ismountpoint
+Pass over every NAME that nothing is mounted on. With -km this keeps a
+file system that is not mounted from standing for the one below it.
+.TP
+.B \-n, \-\-namespace file|tcp|udp
 Choose files or a socket protocol. Supply a port and optionally a peer and
 peer port separated by commas. A /tcp or /udp suffix also selects the
 protocol.
 .TP
-.B \-k
-Send KILL to matching processes. Check the selection first, especially
-with -m.
+.B \-4, \-\-ipv4, \-6, \-\-ipv6
+Look for ports only among IPv4 or only among IPv6 sockets.
+.TP
+.B \-k, \-\-kill
+Send KILL, or another signal, to matching processes. Check the selection first,
+especially with -m. Each process gets one signal, however many names it uses.
+.TP
+.B \-SIGNAL
+The signal that -k sends, by name or number, such as -TERM, -SIGTERM, or -15.
+It is a word of its own. A number that starts with 4 or 6 is read as the option
+of that name.
+.TP
+.B \-i, \-\-interactive
+With -k, ask before each process. Only an answer that starts with y or Y is yes;
+an empty one, one that starts with n or N, and the end of the input are no.
+.TP
+.B \-w
+With -k, signal only processes that have the file open to write.
+.TP
+.B \-l, \-\-list\-signals
+List the names of the signals.
+.TP
+.B \-u, \-\-user
+Add the owner of each process in parentheses.
+.TP
+.B \-v, \-\-verbose
+Show owner, access, and command, one process a line. A mounted directory, or
+with -m a file system, has a line for its mount as well, with
+.B kernel
+in place of an ID.
+.TP
+.B \-s, \-\-silent
+Suppress the report.
+.TP
+.B \-I, \-\-inode, \-f
+Accepted without effect: files are always compared by device and inode.
+.TP
+.B \-
+Accepted without effect. The original's manual page says that it resets the
+options, but there too they stay as they are.
+.TP
+.B \-h, \-\-help, \-V, \-\-version
+Show the help or the version and exit.
 .SH NOTES
+Words that no option or signal explains, and numbers that are no signals, are
+refused. The original ignores such numbers without -k.
+.PP
+On an overlay file system the original misses some open files under -m. This
+program lists them.
+.PP
 On macOS a process's memory-mapped files are not examined, apart from its
 executable, and the socket tables for
 .B \-n tcp
@@ -37,10 +105,13 @@ ignored, loses the process IDs but keeps the report and the exit status.
 Any other failure to write them, such as a full disk, is reported after the
 report and makes the exit status 1.
 .SH EXIT STATUS
-0 when a name is in use, 1 when none is or an error occurred.
+0 when a name is in use, 1 when none is or an error occurred. With -k, 1 also
+when no process was signaled.
 .SH EXAMPLE
 .EX
 fuser -v report
+fuser -Mkm -TERM /mnt/backup
+fuser 8080/tcp
 .EE
 .SH SEE ALSO
 lsof(8), ps(1)

@@ -60,6 +60,10 @@ struct Settings {
     signals: signals::Signals,
 }
 
+fn blank(b: &u8) -> bool {
+    b.is_ascii_whitespace() || *b == b'\x0b'
+}
+
 type Environment = Vec<(OsString, Option<OsString>)>;
 
 fn assign(vars: &mut Environment, record: &[u8]) {
@@ -72,6 +76,9 @@ fn assign(vars: &mut Environment, record: &[u8]) {
         vars.push((OsString::from_vec(key.to_vec()), value));
     }
 }
+/// What the first line of a script needs to give more than one word.
+const SHEBANG: &str = "use -[v]S to pass options in shebang lines";
+
 fn trace(prefix: &str, word: &std::ffi::OsStr) {
     let _ = io::stderr()
         .lock()
@@ -172,12 +179,16 @@ impl Settings {
             return DIAG.usage("cannot specify --null (-0) with command", INTERNAL_ERROR);
         }
         if let Some(dir) = &self.directory {
+            let name = bu_quote::diagnostic(dir);
             if self.debug {
-                trace("chdir:    ", dir);
+                bu_sys::eprintln!("chdir:    {name}");
             }
             if let Err(e) = env::set_current_dir(dir) {
                 return DIAG.error(
-                    format!("cannot change directory to {}: {}", locale(dir), bu_diag::file_error(&e)),
+                    format!(
+                        "cannot change directory to {name}: {}",
+                        bu_diag::file_error(&e)
+                    ),
                     INTERNAL_ERROR,
                 );
             }
@@ -203,7 +214,14 @@ impl Settings {
         } else {
             CANNOT_EXECUTE
         };
-        DIAG.error(format!("{}: {}", locale(program), bu_diag::file_error(&error)), status)
+        let status = DIAG.error(
+            format!("{}: {}", locale(program), bu_diag::file_error(&error)),
+            status,
+        );
+        if error.kind() == io::ErrorKind::NotFound && program.as_bytes().iter().any(blank) {
+            DIAG.error(SHEBANG, INTERNAL_ERROR);
+        }
+        status
     }
 }
 
@@ -229,7 +247,18 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         }
         let parsed = match bu_opt::parse(OPTIONS, &group, true) {
             Ok(parsed) => parsed,
-            Err(e) => return DIAG.usage(e, INTERNAL_ERROR),
+            Err(e) => {
+                let e = e.to_string();
+                let word = e
+                    .strip_prefix("invalid option -- '")
+                    .is_some_and(|e| e.bytes().next().as_ref().is_some_and(blank));
+                let hint = if word {
+                    format!("\nenv: {SHEBANG}")
+                } else {
+                    String::new()
+                };
+                return DIAG.usage(e + &hint, INTERNAL_ERROR);
+            }
         };
         let consumed = group.len() - parsed.operands.len();
         pos += consumed;

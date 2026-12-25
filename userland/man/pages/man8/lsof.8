@@ -10,7 +10,8 @@ file that any one of the options names is listed, or with \-a only what all of
 them name. A ^ before an item leaves it out, and that always wins. Options end
 at the first FILE.
 .PP
-A FILE matches the object even through another name. The directory where a file
+A FILE matches the object even through another name, and its NAME is then the one
+that was given, with symbolic links followed. The directory where a file
 system is mounted, or its device, stands for all of the files on it.
 .SH WHAT TO LIST
 .TP

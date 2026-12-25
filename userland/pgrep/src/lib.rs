@@ -190,7 +190,7 @@ pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsStr
     match result {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
-        Err(e) if e.get_ref().is_some_and(|e| e.is::<select::Unlocked>()) => {
+        Err(e) if e.get_ref().is_some_and(|e| e.is::<select::Invalid>()) => {
             bu_sys::eprintln!(
                 "{name}: pidfile not valid\nTry `{name} --help' for more information."
             );

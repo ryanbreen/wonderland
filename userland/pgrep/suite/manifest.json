@@ -117,6 +117,7 @@
       "env": {
         "BTEST_PROCESS": "alive"
       }
-    }
+    },
+    {"id": "pidfile-missing", "argv": ["-F", "nosuch"], "source": "gnu"}
   ]
 }

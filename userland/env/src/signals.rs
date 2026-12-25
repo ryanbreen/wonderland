@@ -104,10 +104,7 @@ impl Signals {
                     (false, true) => "IGNORE",
                     _ => continue,
                 };
-                bu_sys::eprintln!(
-                    "{:<10} ({n:2}): {state}",
-                    signals::name(n)
-                );
+                bu_sys::eprintln!("{:<10} ({n:2}): {state}", signals::name(n));
             }
         }
         Ok(())

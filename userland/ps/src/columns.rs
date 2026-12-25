@@ -500,10 +500,13 @@ impl Column {
                 a.field(22).cmp(&b.field(22))
             }
             "tt" | "tty" | "tname" | "tty4" => a.stat.tty.cmp(&b.stat.tty),
-            "user" | "euser" | "uname" => a.uid.cmp(&b.uid),
-            "ruser" => a.ruid.cmp(&b.ruid),
-            "group" | "egroup" => a.gid.cmp(&b.gid),
-            "rgroup" => a.rgid.cmp(&b.rgid),
+            "user" | "euser" | "uname" => a.user.cmp(&b.user),
+            "ruser" => a.ruser.cmp(&b.ruser),
+            "group" | "egroup" => a.group.cmp(&b.group),
+            "rgroup" => a.rgroup.cmp(&b.rgroup),
+            // The most urgent first, by the number of the kernel, and all bits of the flags.
+            "pri" | "pri_api" => a.field(18).cmp(&b.field(18)),
+            "f" | "flag" | "flags" => a.field(9).cmp(&b.field(9)),
             "args" | "cmd" | "command" => a.args.cmp(&b.args),
             "comm" | "ucmd" | "ucomm" | "fname" => a.stat.comm.cmp(&b.stat.comm),
             "wchan" => a.wchan.cmp(&b.wchan),

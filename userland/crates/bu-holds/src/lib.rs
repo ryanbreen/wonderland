@@ -35,6 +35,10 @@ impl Id {
             inode: m.ino(),
         }
     }
+    /// The number that a device file stands for.
+    pub fn device_of(m: &Metadata) -> (u64, u64) {
+        Self::device(m.rdev())
+    }
     fn device(d: u64) -> (u64, u64) {
         // Same dev_t decomposition as userland/stat (major(3), minor(3)).
         (

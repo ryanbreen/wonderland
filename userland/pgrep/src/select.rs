@@ -139,14 +139,15 @@ impl Filter<'_> {
     }
 }
 
+/// The file of -F cannot be read, has no process ID, or lacks the lock that -L wants.
 #[derive(Debug)]
-pub(super) struct Unlocked;
-impl std::fmt::Display for Unlocked {
+pub(super) struct Invalid;
+impl std::fmt::Display for Invalid {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("pidfile not locked")
+        f.write_str("pidfile not valid")
     }
 }
-impl std::error::Error for Unlocked {}
+impl std::error::Error for Invalid {}
 
 fn locked(file: &fs::File) -> io::Result<bool> {
     if bu_sys::procinfo::record_locked(std::os::fd::AsFd::as_fd(file))? {
@@ -174,29 +175,27 @@ fn pidfile(path: &OsStr, require_lock: bool) -> io::Result<Vec<u32>> {
             #[cfg(any(target_os = "macos", target_os = "freebsd"))]
             let probe = match Proc::new("/").read_link("self/fd/0") {
                 Ok(path) if path.is_absolute() => fs::File::open(path)?,
-                _ => return Err(io::Error::other(Unlocked)),
+                _ => return Err(io::Error::other(Invalid)),
             };
             if !probe.metadata()?.is_file() || !locked(&probe)? {
-                return Err(io::Error::other(Unlocked));
+                return Err(io::Error::other(Invalid));
             }
         }
         io::stdin().read_to_end(&mut data)?;
     } else {
         let mut file = fs::File::open(path)?;
         if require_lock && !locked(&file)? {
-            return Err(io::Error::other(Unlocked));
+            return Err(io::Error::other(Invalid));
         }
         file.read_to_end(&mut data)?;
     }
     let ids = data
         .split(u8::is_ascii_whitespace)
         .filter(|s| !s.is_empty())
-        .map(|s| number(s).ok_or_else(|| syntax("invalid PID file")))
-        .collect::<io::Result<Vec<_>>>()?;
-    if ids.is_empty() {
-        return Err(syntax("empty PID file"));
-    }
-    Ok(ids)
+        .map(|s| number(s).filter(|&id| id != 0))
+        .collect::<Option<Vec<_>>>();
+    let ids = ids.filter(|ids| !ids.is_empty());
+    ids.ok_or_else(|| io::Error::other(Invalid))
 }
 
 fn cutoff(proc: &Proc, secs: &[u8]) -> io::Result<i128> {
@@ -285,9 +284,8 @@ pub fn run(proc: &Proc, name: &str, args: Parsed<'_>, sig: i32) -> io::Result<bo
                 if has("pid") {
                     return Err(syntax("cannot combine -F and -p"));
                 }
-                filter
-                    .pid
-                    .extend(pidfile(opt.value.unwrap(), has("logpidfile"))?)
+                let ids = pidfile(opt.value.unwrap(), has("logpidfile"));
+                filter.pid.extend(ids.map_err(|_| io::Error::other(Invalid))?)
             }
             "parent" | "pid" | "pgroup" | "session" => {
                 for word in words {
