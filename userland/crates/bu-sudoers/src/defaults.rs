@@ -45,7 +45,7 @@ enum Care {
 
 /// Every setting of sudoers(5).
 const SETTINGS: &[(&str, Shape, Care)] = &[
-    ("admin_flag", Value, Care::Skip),
+    ("admin_flag", Value, Care::Comfort),
     ("always_query_group_plugin", Flag, Care::Same),
     ("always_set_home", Flag, Care::Done),
     ("apparmor_profile", Fixed, Care::Stop),
@@ -278,15 +278,24 @@ const MAXSEQ: u64 = 36u64.pow(6) - 1;
 
 /// The variables that a reset environment keeps without an `env_keep`.
 const KEEP: &[&str] = &[
+    "COLORS",
     "COLORTERM",
     "DISPLAY",
+    "DPKG_COLORS",
+    "HOSTNAME",
+    "KRB5CCNAME",
     "LANG",
     "LANGUAGE",
     "LC_*",
     "LS_COLORS",
     "PATH",
+    "PS1",
+    "PS2",
     "TERM",
     "TZ",
+    "XAUTHORITY",
+    "XAUTHORIZATION",
+    "XDG_CURRENT_DESKTOP",
 ];
 
 /// Variables that change what a program loads or runs. They come from the
@@ -552,6 +561,8 @@ pub struct Defaults {
     pub command_timeout: u32,
     /// Whether callers may choose a lower limit with -T.
     pub user_command_timeouts: bool,
+    /// The empty file that the first use leaves for an administrator.
+    pub admin_flag: Option<Vec<u8>>,
     /// Where commands run: a path, one that starts with `~`, or `*` for where
     /// the caller is or says with -D.
     pub runcwd: Option<Vec<u8>>,
@@ -683,6 +694,7 @@ impl Default for Defaults {
             restricted_env_file: None,
             command_timeout: 0,
             user_command_timeouts: false,
+            admin_flag: Some(b"~/.sudo_as_admin_successful".to_vec()),
             runcwd: None,
             runchroot: None,
             unrooted: false,
@@ -1060,6 +1072,7 @@ impl Defaults {
             "restricted_env_file" => self.restricted_env_file = own(),
             "runas_default" => self.runas_default = own()?,
             "runchroot" => self.runchroot = own(),
+            "admin_flag" => self.admin_flag = own(),
             "runcwd" => self.runcwd = own(),
             "secure_path" if on => self.secure_path = Some(value.filter(absolute)?.to_vec()),
             "secure_path" => self.secure_path = None,

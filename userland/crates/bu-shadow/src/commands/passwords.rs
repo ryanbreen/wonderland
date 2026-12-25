@@ -235,8 +235,11 @@ fn given() -> Result<Vec<u8>> {
     Err(unchanged())
 }
 /// The state of a user. Without an entry in shadow(5) it is that of the password.
-fn state(out: &mut impl Write, user: &Row, secret: Option<&Row>) -> Result<()> {
+fn state(out: &mut impl Write, user: &Row, secret: Option<&Row>, plain: bool) -> Result<()> {
     let mut row = secret.unwrap_or(&user[..2].to_vec()).clone();
+    if plain {
+        row.truncate(2);
+    }
     if ac::parse::own_password(&user[1]) {
         row[1].clone_from(&user[1]);
     }
@@ -254,7 +257,7 @@ fn report(out: &mut impl Write, row: &Row) -> Result<()> {
         return Ok(());
     }
     let date = if row[2].is_empty() {
-        "-1".into()
+        "never".into()
     } else {
         bu_time::Zone::utc()
             .format(
@@ -289,13 +292,16 @@ pub(super) fn asks(a: &Args) -> bool {
     !a.has("status") && !updates(a)
 }
 pub(super) fn all(db: &Db, a: &Args, uid: u32) -> Result<()> {
-    if uid != 0 || !a.has("status") || updates(a) || !a.0.operands.is_empty() {
+    if uid != 0 {
+        return Err(denied("passwd"));
+    }
+    if !a.has("status") || updates(a) || !a.0.operands.is_empty() {
         return Err(Kind::Combination.with("incompatible options"));
     }
     let mut out = BufWriter::new(bu_sys::stdout());
     let secrets: HashMap<_, _> = db.passwords.iter().rev().map(|row| (&row[0], row)).collect();
     for user in &db.users {
-        state(&mut out, user, secrets.get(&user[0]).copied())?;
+        state(&mut out, user, secrets.get(&user[0]).copied(), db.plain)?;
     }
     out.flush().map_err(ioerr).map_err(Failure::from)
 }
@@ -318,10 +324,11 @@ pub(super) fn change(root: &Path, db: &mut Db, a: &Args, uid: u32, user: &[u8]) 
             return Err(Kind::Combination.with("incompatible options"));
         }
         let secret = index(&db.passwords, user).map(|j| &db.passwords[j]);
-        return state(&mut std::io::stdout(), &db.users[user_row(&db.users, user)?], secret);
+        return state(&mut std::io::stdout(), &db.users[user_row(&db.users, user)?], secret, db.plain);
     }
     let c = edit::Defaults::load(root)?;
-    let n = db.password(user, |user| aging(&c, false, user, b""))?;
+    let n = db.password(user, |user| aging(&c, user, b""))?;
+    let plain = db.plain;
     let row = &mut db.passwords[n];
     if a.has("stdin") && uid != 0 {
         return Err(Kind::Option.with("only root can use --stdin/-s option"));
@@ -336,7 +343,7 @@ pub(super) fn change(root: &Path, db: &mut Db, a: &Args, uid: u32, user: &[u8]) 
         return Ok(());
     }
     if uid != 0 {
-        return Err("root required".into());
+        return Err(denied("passwd"));
     }
     if ["lock", "unlock", "delete"]
         .iter()
@@ -345,6 +352,9 @@ pub(super) fn change(root: &Path, db: &mut Db, a: &Args, uid: u32, user: &[u8]) 
         > 1
     {
         return Err(Kind::Combination.with("incompatible options"));
+    }
+    if plain && ["expire", "mindays", "maxdays", "inactive", "warndays"].iter().any(|k| a.has(k)) {
+        return Err(age::NO_SHADOW.into());
     }
     if a.has("lock") && !row[1].starts_with(b"!") {
         row[1].insert(0, b'!')
@@ -436,7 +446,7 @@ pub(super) fn batch_from(root: &Path, db: &mut Db, a: &Args, stdin: impl Read) -
             format!("line {line_no}: {e}\nchpasswd: error detected, changes ignored")
         };
         user_row(&db.users, user).map_err(refuse)?;
-        let n = db.password(user, |user| aging(&c, false, user, b"")).map_err(refuse)?;
+        let n = db.password(user, |user| aging(&c, user, b"")).map_err(refuse)?;
         let value = &line[i + 1..];
         db.passwords[n][1] = if a.has("encrypted") {
             if value.is_empty() || value.contains(&b':') {

@@ -276,7 +276,7 @@ fn passwd(s: &mut Session, args: &Args, root: Option<&Path>, files: &mut [Lines]
                         continue;
                     }
                 };
-                let mut entry = commands::aging(defaults, false, &row[0], &row[1]);
+                let mut entry = commands::aging(defaults, &row[0], &row[1]);
                 entry[2] = source_day().to_string().into_bytes();
                 shadow.add(&entry);
                 *secrets.entry(row[0].clone()).or_default() += 1;
@@ -652,13 +652,14 @@ pub fn run(tool: &str, args: &Args) -> Result<()> {
     if args.0.operands.len() > 2 {
         return Err(Kind::Combination.with("expected at most two files"));
     }
-    let root = args.get("root").map(path);
+    let root = args.has("root").then(|| root_path(args)).transpose()?;
+    let root = root.as_deref();
     if let Some(root) = root {
         is_live(root)?;
     }
     let (real, effective) = bu_sys::user_ids();
     if real != effective {
-        return Err("root required".into());
+        return Err(denied(tool));
     }
     let usual = args.0.operands.is_empty();
     if usual && is_live(root.unwrap_or(Path::new("/")))? {

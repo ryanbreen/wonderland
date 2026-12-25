@@ -131,7 +131,7 @@ NAME turns a setting on, and !NAME turns it off. NAME=VALUE gives it a value. Fo
 Start commands with a fresh environment. On by default. Off, sudo removes only the variables that are known to be dangerous.
 .TP
 .B env_keep
-The variables that a fresh environment keeps from the caller. An asterisk matches any characters. The default is COLORTERM, DISPLAY, LANG, LANGUAGE, LC_*, LS_COLORS, PATH, TERM, and TZ. A value that could direct a program to a file of the caller's choice is dropped from the language, terminal, and time zone variables.
+The variables that a fresh environment keeps from the caller. An asterisk matches any characters. The default is COLORS, COLORTERM, DISPLAY, DPKG_COLORS, HOSTNAME, KRB5CCNAME, LANG, LANGUAGE, LC_*, LS_COLORS, PATH, PS1, PS2, TERM, TZ, XAUTHORITY, XAUTHORIZATION, and XDG_CURRENT_DESKTOP. A value that could direct a program to a file of the caller's choice is dropped from the language, terminal, and time zone variables.
 .TP
 .B env_file, restricted_env_file
 A file of variables, one NAME=VALUE on each line, with export in front or without, and with one pair of quotation marks around the value or without. A number sign starts a comment. The command gets each one that it does not have yet. Those of restricted_env_file have to pass env_keep and env_check as the caller's do. The file has to belong to root and must not be writable by others, or sudo says so and goes on without it. The original takes any file. None by default.
@@ -207,6 +207,9 @@ Look for netgroups. On by default. Off, nobody is in one. This setting and netgr
 .TP
 .B runcwd
 Where commands run, in the form of the option CWD. By default that is the directory of the caller, and with \-i the target's home. If the directory cannot be entered, the command does not run.
+.TP
+.B admin_flag
+The empty file that sudo makes, with the caller's rights, when it first does something for a member of the group sudo or admin. Debian's bash explains sudo to those who have no such file. It is an absolute path, or one that starts with ~/ for the caller's home, and the default is ~/.sudo_as_admin_successful. Turned off, sudo makes none.
 .TP
 .B command_timeout
 The time after which a command ends, in the form of the option TIMEOUT. The default is 0, which has no end.
@@ -429,7 +432,7 @@ The settings apparmor_profile, group_plugin, intercept, log_servers, log_subcmds
 .PP
 It names the following ones and goes on without them, because nobody can do more then:
 .IP \(bu 2
-The settings admin_flag, exec_background, log_format other than sudo, rlimit_locks, rlimit_rss, runas_allow_unknown_id, set_utmp, sudoers_locale other than C.UTF\-8, timestampdir, timestampowner other than root, and utmp_runas.
+The settings exec_background, log_format other than sudo, rlimit_locks, rlimit_rss, runas_allow_unknown_id, set_utmp, sudoers_locale other than C.UTF\-8, timestampdir, timestampowner other than root, and utmp_runas.
 .IP \(bu 2
 Rules, aliases, and Defaults entries with a group of another database (%:NAME). The line is left out, also for its other members, and what MISTAKES says about a line holds for it.
 .PP

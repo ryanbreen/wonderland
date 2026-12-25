@@ -307,24 +307,6 @@ fn numbers_of_users() {
     }
 }
 
-fn escaped(value: &[u8], quoted: bool) -> Vec<u8> {
-    let mut out = Vec::new();
-    for &b in value {
-        if b.is_ascii_control()
-            || if quoted {
-                matches!(b, b'"' | b'\\')
-            } else {
-                b == b' '
-            }
-        {
-            write!(out, "\\x{b:02x}").unwrap();
-        } else {
-            out.push(b)
-        }
-    }
-    out
-}
-
 /// The end of the report on one account.
 const LOGS: &[u8] = b"\nLast logs:\n\n";
 
@@ -332,15 +314,30 @@ fn wrote(e: io::Error) -> String {
     format!("write error: {}", ioerr(e))
 }
 
+/// Anybody can choose the comment of an account. So no cell moves the cursor, ends
+/// early, or makes a shell that reads an assignment run a command.
 fn print_rows(cols: &[&str], rows: &[Row], a: &Args, detail: bool) -> Result<()> {
     let mut out = bu_sys::stdout();
+    let assignments = a.has("export") || a.has("newline");
+    let raw = a.has("raw") || a.has("print0");
+    let aligned = !assignments && !raw && !a.has("colon-separate");
+    let special: &[u8] = match (assignments, aligned) {
+        (true, _) => b"\\\"$`",
+        (_, true) => b"",
+        _ => b" \\",
+    };
+    let shown = |cell: &Vec<u8>| match detail {
+        true => cell.clone(),
+        false => bu_table::escape(cell, special),
+    };
+    let rows: Vec<Row> = rows.iter().map(|row| row.iter().map(shown).collect()).collect();
     let mut widths: Vec<_> = cols
         .iter()
         .map(|s| if a.has("noheadings") { 0 } else { s.len() })
         .collect();
-    for row in rows {
+    for row in &rows {
         for (w, v) in widths.iter_mut().zip(row) {
-            *w = (*w).max(v.len())
+            *w = (*w).max(bu_table::width(v))
         }
     }
     let heading: Row = cols
@@ -353,11 +350,8 @@ fn print_rows(cols: &[&str], rows: &[Row], a: &Args, detail: bool) -> Result<()>
             }
         })
         .collect();
-    let assignments = a.has("export") || a.has("newline");
     let show_head = !rows.is_empty() && !a.has("noheadings") && !assignments && !detail;
-    let raw = a.has("raw") || a.has("print0");
-    let aligned = !assignments && !raw && !a.has("colon-separate");
-    for row in show_head.then_some(&heading).into_iter().chain(rows) {
+    for row in show_head.then_some(&heading).into_iter().chain(&rows) {
         let mut line = vec![];
         for (i, v) in row.iter().enumerate() {
             if detail {
@@ -397,15 +391,14 @@ fn print_rows(cols: &[&str], rows: &[Row], a: &Args, detail: bool) -> Result<()>
             if assignments {
                 line.extend_from_slice(&heading[i]);
                 line.extend_from_slice(b"=\"");
-                line.extend(escaped(v, true));
+                line.extend(v);
                 line.push(b'"');
-            } else if raw {
-                line.extend(escaped(v, false))
             } else if aligned && right(cols[i]) && !(v.is_empty() && i + 1 == cols.len()) {
-                line.resize(line.len() + widths[i] - v.len(), b' ');
+                line.resize(line.len() + widths[i] - bu_table::width(v), b' ');
                 line.extend(v)
             } else if aligned && i + 1 < cols.len() {
-                ut::column(&mut line, v, widths[i])
+                line.extend(v);
+                line.resize(line.len() + widths[i] - bu_table::width(v), b' ')
             } else {
                 line.extend(v)
             }

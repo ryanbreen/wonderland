@@ -14,7 +14,7 @@ mod store;
 mod subids;
 use bu_accounts::{self as ac, parse};
 pub use commands::{first_password, renew};
-use failure::{Failure, Kind, Result};
+use failure::{denied, Failure, Kind, Result};
 use std::{
     ffi::{OsStr, OsString},
     fs,
@@ -116,7 +116,7 @@ fn root_path(args: &Args) -> Result<PathBuf> {
         return Err(Kind::Combination.with("choose one root"));
     }
     let root = args.get("prefix").or(args.get("root")).map(path);
-    Ok(root.unwrap_or(Path::new("/")).to_owned())
+    behind_links(root.unwrap_or(Path::new("/")))
 }
 
 /// Whether `root` is this system's own. One that cannot be reached is refused.
@@ -157,6 +157,7 @@ fn edit_files(tool: &str, args: &Args, root: &Path, target: &[u8], live: bool) -
         "home",
         "inactive",
         "login",
+        "move-home",
         "non-unique",
         "prefix",
         "root",
@@ -198,7 +199,7 @@ fn execute(tool: &str, args: &Args) -> Result<()> {
     let elevated = real != 0
         && (real != effective || bu_sys::real_gid() != bu_sys::effective_gid());
     if elevated && (args.has("root") || args.has("prefix")) {
-        return Err("root required".into());
+        return Err(denied(tool));
     }
     let root = root_path(args)?;
     let live = is_live(&root)?;
@@ -219,7 +220,7 @@ fn execute(tool: &str, args: &Args) -> Result<()> {
         return age::own(args);
     }
     if real != effective || (live && effective != 0) {
-        return Err("root required".into());
+        return Err(denied(tool));
     }
     let target = if defaults {
         b"-".as_slice()

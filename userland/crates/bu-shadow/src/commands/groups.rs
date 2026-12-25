@@ -1,11 +1,13 @@
 use super::*;
 use std::{os::unix::process::CommandExt, process::Command};
 
+/// The rows of gshadow(5), which start with what group(5) has if there is no such file.
 pub(crate) fn protected(db: &mut Db) -> &mut Table {
+    let password = |g: &Row| if g[1] == b"x" { b"!".to_vec() } else { g[1].clone() };
     db.secrets.get_or_insert_with(|| {
         db.groups
             .iter()
-            .map(|g| vec![g[0].clone(), b"!".to_vec(), vec![], g[3].clone()])
+            .map(|g| vec![g[0].clone(), password(g), vec![], g[3].clone()])
             .collect()
     })
 }
@@ -25,6 +27,7 @@ fn checked_list(users: &Table, value: &[u8]) -> Result<Vec<u8>> {
 pub(super) fn manage(db: &mut Db, a: &Args, uid: u32, group: &[u8]) -> Result<()> {
     let i = index(&db.groups, group)
         .ok_or_else(|| Kind::Missing.with(format!("group '{}' does not exist in /etc/group", shown(group))))?;
+    let bare = db.secrets.is_none();
     let j = db.group_secret(group)?;
     let lists = a.has("administrators") || a.has("members");
     let modes = ["add", "delete", "remove-password", "restrict"]
@@ -39,7 +42,7 @@ pub(super) fn manage(db: &mut Db, a: &Args, uid: u32, group: &[u8]) -> Result<()
         let login = &caller(db, uid)?[0];
         let admins = &db.secrets.as_ref().ok_or("missing gshadow")?[j][2];
         if lists || !members(admins).any(|m| m == login) {
-            return Err("group administrator required".into());
+            return Err(denied("gpasswd"));
         }
     }
     let list = &mut db.groups[i][3];
@@ -75,6 +78,10 @@ pub(super) fn manage(db: &mut Db, a: &Args, uid: u32, group: &[u8]) -> Result<()
     } else if modes == 0 {
         passwords::new_password(1, None, &mut passwords::answer)?
     } else {
+        // The members alone are no reason for a new gshadow(5).
+        if bare && !a.has("administrators") {
+            db.secrets = None;
+        }
         return Ok(());
     };
     db.set_group_password(group, &hash)

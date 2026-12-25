@@ -6,7 +6,10 @@ fn input(a: &Args) -> Result<Secret> {
     let source: Box<dyn Read> = match a.0.operands.as_slice() {
         [] => Box::new(io::stdin()),
         [file] if file.as_bytes() == b"-" => Box::new(io::stdin()),
-        [file] => Box::new(fs::File::open(file).map_err(ioerr)?),
+        [file] => {
+            let why = |e| format!("{}: {}", shown(file.as_bytes()), bu_diag::file_error(&e));
+            Box::new(fs::File::open(file).map_err(why)?)
+        }
         _ => return Err(Kind::Combination.with("expected at most one input file")),
     };
     passwords::whole(source)
@@ -101,15 +104,14 @@ pub(super) fn membership(db: &mut Db, a: &Args, group: &[u8]) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn aging(c: &Defaults, system: bool, user: &[u8], hash: &[u8]) -> Row {
-    let age = |key| if system { vec![] } else { c.days(key) };
+pub(crate) fn aging(c: &Defaults, user: &[u8], hash: &[u8]) -> Row {
     vec![
         user.to_vec(),
         hash.to_vec(),
         change_day().to_string().into_bytes(),
-        age("PASS_MIN_DAYS"),
-        age("PASS_MAX_DAYS"),
-        age("PASS_WARN_AGE"),
+        c.days("PASS_MIN_DAYS"),
+        c.days("PASS_MAX_DAYS"),
+        c.days("PASS_WARN_AGE"),
         vec![],
         vec![],
         vec![],
@@ -194,15 +196,17 @@ pub(super) fn users(root: &Path, db: &mut Db, a: &Args) -> Result<Vec<(usize, us
             }
             i
         } else {
+            // The name of a user asks for the ID of that one, which both then have.
+            let shared = parse::id(uid).is_none() && !uid.is_empty();
             let id = if uid.is_empty() {
-                c.id(&db.users, "UID", system, None)?
+                c.id(&db.users, "UID", system, None).map_err(on_line("user"))?
             } else if let Some(id) = parse::id(uid) {
                 id
             } else {
                 let i = user_row(&db.users, uid).map_err(on_line("user"))?;
                 number(&db.users[i][2])?
             };
-            if id == 0 || db.users.iter().any(|r| parse::id(&r[2]) == Some(id)) {
+            if !shared && (id == 0 || db.users.iter().any(|r| parse::id(&r[2]) == Some(id))) {
                 return Err(Kind::IdTaken.with("ID reserved or already in use"));
             }
             db.reserve_login(user)?;
@@ -218,7 +222,7 @@ pub(super) fn users(root: &Path, db: &mut Db, a: &Args) -> Result<Vec<(usize, us
                 home.to_vec(),
                 shell.to_vec(),
             ]);
-            db.passwords.push(aging(&c, system, user, b"!"));
+            db.passwords.push(aging(&c, user, b"!"));
             db.users.len() - 1
         };
         if !system {
@@ -230,7 +234,7 @@ pub(super) fn users(root: &Path, db: &mut Db, a: &Args) -> Result<Vec<(usize, us
             homes.push((line_no, i));
         }
         if !password.is_empty() {
-            let j = db.password(user, |user| aging(&c, system, user, b""))?;
+            let j = db.password(user, |user| aging(&c, user, b""))?;
             db.passwords[j][1] = passwords::Method::default().hash(password)?;
             db.passwords[j][2] = change_day().to_string().into_bytes();
         }

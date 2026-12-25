@@ -23,7 +23,7 @@ Create a locked service account.
 Create a group or give a service its own group. Only one of \-\-group, \-\-ingroup, and \-\-gid can be given.
 .TP
 .B \-\-home DIR
-Choose a home path.
+Choose a home path. A directory that is there already stays as it is, with a warning, and gets no files.
 .TP
 .B \-\-shell PATH
 Choose the login shell.
@@ -51,6 +51,12 @@ Choose the user ID in this range. The defaults are 1000 to 59999, and 100 to 999
 .TP
 .B \-\-allow\-bad\-names, \-\-force\-badname
 Permit periods, and a digit or an underscore in front, also.
+.TP
+.B \-\-allow\-all\-names
+The same. A name with any other character cannot be in the account files. The original tries it, and then groupadd(8) refuses it.
+.TP
+.B \-\-add\-extra\-groups
+Add the user to the extra groups. Without a configuration file that is the group users, and every new user is in it already, so this only says so.
 .TP
 .B \-\-quiet
 Print warnings and errors only, as is always done.

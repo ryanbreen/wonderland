@@ -1537,10 +1537,19 @@ fn a_login_finds_a_password_after_pwunconv() {
 }
 
 #[test]
-fn pwunconv_offline_diagnosis() {
+fn accounts_without_shadow_can_change() {
     let root = tree("offline-unconv", true);
     convert::run(&root, "pwunconv", false).unwrap();
-    assert_eq!(Db::load(&root).err().unwrap(), "missing shadow".into());
+    // The accounts can still be changed, and the file of the days is not made.
+    let mut db = Db::load(&root).unwrap();
+    let old = db.clone();
+    let user = db.users[0][0].clone();
+    let at = db.password(&user, |_| unreachable!()).unwrap();
+    db.passwords[at][1] = b"!new".to_vec();
+    publish(&root, &old, &db).unwrap();
+    let passwd = fs::read(root.join("etc/passwd")).unwrap();
+    assert!(passwd.starts_with(&[&user[..], b":!new:"].concat()));
+    assert!(!root.join("etc/shadow").exists());
     fs::remove_dir_all(root).unwrap();
 }
 

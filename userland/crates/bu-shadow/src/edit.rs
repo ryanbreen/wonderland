@@ -191,7 +191,9 @@ impl Defaults {
                 .max(min);
             (next <= max && next != u32::MAX).then_some(next)
         };
-        result.ok_or_else(|| "ID range exhausted".into())
+        result.ok_or_else(|| {
+            Kind::IdTaken.with(format!("Can't get unique {kind} (no more available {kind}s)"))
+        })
     }
 
     /// The IDs that login.defs gives to new accounts or groups.
@@ -596,6 +598,21 @@ struct Follow {
     names: (Vec<u8>, Vec<u8>),
     ids: (ac::Ids, ac::Ids),
 }
+/// The owner of what already is at the place of a new home: a directory, a file, or
+/// what a link leads to. It stays as it is. A link that leads nowhere is an error.
+pub(super) fn home_there(root: &Path, home: &Path) -> Result<Option<u32>> {
+    match fs::symlink_metadata(ac::home_path(root, home)?) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        there => there.map_err(ioerr)?,
+    };
+    match ac::find_home(root, home)? {
+        Some(found) => Ok(Some(found.uid)),
+        None => {
+            let home = shown(home.as_os_str().as_bytes());
+            Err(Kind::Files.with(format!("cannot create directory {home}: File exists")))
+        }
+    }
+}
 /// What an edit does outside the databases. An edit only says it here, so that
 /// one that is refused, or that waits for a password, has not done anything yet.
 #[derive(Default)]
@@ -619,18 +636,16 @@ impl Files {
         };
         if let Some(home) = &new.home {
             made.create_parents(root, &home.path)?;
-            match fs::symlink_metadata(ac::home_path(root, &home.path)?) {
-                Ok(m) if m.is_dir() => {
+            match home_there(root, &home.path)? {
+                Some(_) => {
                     let home = home.path.as_os_str().as_bytes();
                     warning("useradd", &[b"warning: the home directory ", home, b" already exists."]);
                     warning("useradd", &[b"Not copying any file from skel directory into it."]);
                 }
-                Ok(_) => return Err("unsafe home".into()),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                None => {
                     let skeletons: Vec<_> = home.skeletons.iter().map(|dir| &**dir).collect();
                     made.fill_home(root, &home.path, new.ids, home.mode, &skeletons)?
                 }
-                Err(e) => return Err(ioerr(e).into()),
             }
         }
         if let Some(mail) = new.mailbox {
@@ -646,7 +661,7 @@ impl Files {
             }
         }
         if let Some(removal) = &self.removal {
-            return removal.run(tool, root);
+            return removal.run(tool);
         }
         let Some(Follow { home, names, ids }) = &self.follow else {
             return Ok(());
@@ -705,6 +720,12 @@ pub(super) fn add(db: &mut Db, a: &Args, root: &Path, user: &[u8]) -> Result<Fil
         let days = inactive(setting("inactive", "INACTIVE"))?;
         (days, expiry(setting("expiredate", "EXPIRE"))?)
     };
+    for (option, letter) in [("expiredate", "e"), ("inactive", "f")] {
+        if a.has(option) {
+            let text = format!("shadow passwords required for -{letter}");
+            db.need_shadow(Kind::Combination, &text)?;
+        }
+    }
     if index(&db.users, user).is_some() {
         return Err(present("user", user));
     }
@@ -716,7 +737,7 @@ pub(super) fn add(db: &mut Db, a: &Args, root: &Path, user: &[u8]) -> Result<Fil
             return Err(Kind::IdTaken.with(format!("UID {id} is not unique")));
         }
         Some(id) => id,
-        None => c.id(&db.users, "UID", system, None)?,
+        None => c.id(&db.users, "UID", system, None).map_err(|e| e.and("can't create user".into()))?,
     };
     let (min, max) = (c.number("UID_MIN", 1000)?, c.number("UID_MAX", 60000)?);
     let system_max = c.number("SYS_UID_MAX", min.saturating_sub(1))?;
@@ -749,7 +770,8 @@ pub(super) fn add(db: &mut Db, a: &Args, root: &Path, user: &[u8]) -> Result<Fil
         {
             uid
         } else {
-            c.id(&db.groups, "GID", system, None)?
+            let id = c.id(&db.groups, "GID", system, None);
+            id.map_err(|e| e.and("can't create group".into()))?
         };
         add_group(db, user, gid);
         gid
@@ -809,6 +831,10 @@ pub(super) fn add(db: &mut Db, a: &Args, root: &Path, user: &[u8]) -> Result<Fil
     {
         let skeleton = |dir| absolute("skeleton directory", trimmed(dir)).map(|d| path(d).into());
         let mut skeletons = vec![match (a.get("skel"), c.value("SKEL", b"")) {
+            // The name can start from where the caller is.
+            (Some(dir), _) if !dir.is_empty() && !dir.starts_with(b"/") && root == Path::new("/") => {
+                std::env::current_dir().map_err(ioerr)?.join(path(trimmed(dir)))
+            }
             (Some(dir), _) => skeleton(dir)?,
             (None, b"") => ac::SKELETONS[0].into(),
             (None, dir) => skeleton(dir)?,
@@ -843,17 +869,20 @@ pub(super) fn warning(tool: &str, pieces: &[&[u8]]) {
     }
     let _ = writeln!(err);
 }
-/// A path of an account as the original shows it, with what -R or -P names.
-fn below(root: &Path, place: &[u8]) -> Vec<u8> {
-    match root == Path::new("/") {
-        true => place.to_vec(),
-        false => [root.as_os_str().as_bytes(), b"/", place].concat(),
+/// A path of an account as the original shows it, with what -P names. The root of -R
+/// is the original's own.
+fn below(tree: Option<&[u8]>, place: &[u8]) -> Vec<u8> {
+    match tree {
+        None | Some(b"/") => place.to_vec(),
+        Some(tree) => [tree, b"/", place].concat(),
     }
 }
 /// The files that go with an account. They are looked at while a refusal still
 /// leaves everything as it is, and removed once the account is gone, so that its
 /// user cannot add files meanwhile.
 pub(super) struct Removal {
+    /// The tree of -P.
+    pub tree: Option<Vec<u8>>,
     user: Vec<u8>,
     /// The home as the account has it, and its place if it exists.
     home: (Vec<u8>, Option<Place>),
@@ -905,6 +934,7 @@ impl Removal {
             }
         };
         Ok(Self {
+            tree: None,
             user: user.to_vec(),
             home: (home.to_vec(), place),
             mailbox,
@@ -930,9 +960,9 @@ impl Removal {
         }
         Ok(None)
     }
-    pub(super) fn run(&self, tool: &str, root: &Path) -> Result<()> {
+    pub(super) fn run(&self, tool: &str) -> Result<()> {
         let absent = |what: &[u8], place: &[u8]| {
-            let place = [b" (", &below(root, place)[..], b") not found"].concat();
+            let place = [b" (", &below(self.tree.as_deref(), place)[..], b") not found"].concat();
             warning(tool, &[&self.user, what, &place]);
             Ok(())
         };
@@ -1037,7 +1067,8 @@ pub(super) fn user(
         }
         let mut files = Files::default();
         if a.has("remove") {
-            let removal = Removal::find(tool, root, user, &home, uid)?;
+            let mut removal = Removal::find(tool, root, user, &home, uid)?;
+            removal.tree = a.get("prefix").map(<[u8]>::to_vec);
             if let Some(why) = removal.shares_home(db, root)? {
                 return Err(format!("shared home: {why}").into());
             }
@@ -1123,7 +1154,7 @@ pub(super) fn user(
                     "usermod",
                     &[
                         b"The previous home directory (",
-                        &below(root, &home),
+                        &below(a.get("prefix"), &home),
                         b") does not exist or is inaccessible. Move cannot be completed.",
                     ],
                 ),
@@ -1146,8 +1177,11 @@ pub(super) fn user(
 
 /// The changes of usermod in shadow(5). A user without an entry there gets one.
 fn change_secret(db: &mut Db, a: &Args, root: &Path, user: &[u8]) -> Result<()> {
+    if a.has("inactive") || a.has("expiredate") {
+        db.need_shadow(Kind::Combination, "shadow passwords required for -e and -f")?;
+    }
     let c = Defaults::load(root)?;
-    let fresh = |user: &[u8]| commands::aging(&c, false, user, b"");
+    let fresh = |user: &[u8]| commands::aging(&c, user, b"");
     let j = match ["password", "lock", "unlock"].iter().any(|key| a.has(key)) {
         true => db.password(user, fresh)?,
         false => db.secret(user, fresh)?,

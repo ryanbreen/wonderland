@@ -269,11 +269,11 @@ impl Options {
             if stdin && main {
                 return standard_input();
             }
-            // What sudo refuses is an error here even when the text is good.
-            if self.owner && self.mode {
-                bu_sudoers::trusted(path, directory)?;
-            }
             if directory {
+                // One that sudo refuses is an error here too.
+                if self.owner && self.mode {
+                    bu_sudoers::trusted(path, true)?;
+                }
                 return Ok(Vec::new());
             }
             let bytes = read(path)?;
@@ -281,7 +281,7 @@ impl Options {
                 if self.owner && (meta.uid(), meta.gid()) != (0, 0) {
                     unsafe_files.push((path.to_owned(), "wrong owner (uid, gid) should be (0, 0)"));
                 }
-                if self.mode && main && meta.mode() & 0o7777 != MODE {
+                if self.mode && meta.mode() & 0o7777 != MODE {
                     unsafe_files.push((path.to_owned(), "bad permissions, should be mode 0440"));
                 }
             }
@@ -302,19 +302,19 @@ impl Options {
                 bare(&[path.as_os_str().as_bytes(), b": ", why.as_bytes()]);
             }
         }
-        if !unsafe_files.is_empty() {
-            return Err(1);
-        }
+        let status = if unsafe_files.is_empty() { Ok(()) } else { Err(1) };
         if self.quiet {
-            return Ok(());
+            return status;
         }
+        let good = |file: &&bu_sudoers::File| unsafe_files.iter().all(|(path, _)| *path != file.path);
         bu_diag::stdout(|out| {
-            files.iter().try_for_each(|file| {
+            files.iter().filter(good).try_for_each(|file| {
                 out.write_all(file.path.as_os_str().as_bytes())?;
                 out.write_all(b": parsed OK\n")
             })
         })
-        .map_err(|e| fail(&[b"write error: ", bu_diag::file_error(&e).as_bytes()]))
+        .map_err(|e| fail(&[b"write error: ", bu_diag::file_error(&e).as_bytes()]))?;
+        status
     }
 
     /// Load the policy with the edited copies in place. `strict` also refuses

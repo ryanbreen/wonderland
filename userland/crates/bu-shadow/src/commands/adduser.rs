@@ -34,15 +34,37 @@ fn range(a: &Args, system: bool) -> Result<(u32, u32)> {
 fn allocate(rows: &Table, other: Option<&Table>, (first, last): (u32, u32)) -> Option<u32> {
     (first..=last).find(|id| free(rows, *id) && other.is_none_or(|table| free(table, *id)))
 }
-/// The names that adduser(8) takes, fewer than useradd does.
-fn check_name(user: &[u8], system: bool, bad: bool) -> Result<()> {
-    if !parse::valid_name(user) {
-        return fatal(
-            BAD_NAME,
-            "err: To avoid problems, the username should consist only of\n            \
-             letters, digits, underscores, periods, and dashes, and\n            \
-             not start with a dash.",
-        );
+/// The name of the user or the group that a command line is about.
+pub(super) fn label<'a>(a: &'a Args<'a>) -> Result<&'a [u8]> {
+    let missing = Kind::Combination.with("expected one name");
+    let name = a.0.operands.first().filter(|name| !name.is_empty()).ok_or(missing)?.as_bytes();
+    if !parse::known_name(name) {
+        check_name(name, false, true)?;
+    }
+    Ok(name)
+}
+pub(super) const BAD_NAMES: [&str; 3] = ["allow-bad-names", "force-badname", "allow-all-names"];
+/// The names that adduser(8) and addgroup(8) take, fewer than useradd does.
+pub(super) fn check_name(user: &[u8], system: bool, bad: bool) -> Result<()> {
+    let why = if user.len() > 32 {
+        "err: Usernames must be no more than 32 bytes in length."
+    } else if matches!(user, b"." | b"..") {
+        "err: Usernames must not be a single or a double period."
+    } else if user.first().is_some_and(|b| b"-+~".contains(b)) || user.iter().any(|b| b":,/".contains(b) || b.is_ascii_whitespace()) {
+        "err: To avoid problems, the username must not start with a\n            \
+         dash, plus sign, or tilde, and it must not contain any of the\n            \
+         following: colon, comma, slash, or any whitespace characters\n            \
+         including spaces, tabs, and newlines."
+    } else if !user.is_empty() && user.iter().all(u8::is_ascii_digit) {
+        "err: To avoid ambiguity with numerical UIDs, usernames which\n            \
+         resemble numbers or negative numbers are not allowed."
+    } else {
+        "err: To avoid problems, the username should consist only of\n            \
+         letters, digits, underscores, periods, and dashes, and\n            \
+         not start with a dash."
+    };
+    if user.len() > 32 || !parse::valid_name(user) {
+        return fatal(BAD_NAME, why);
     }
     let body = user.strip_suffix(b"$").unwrap_or(user);
     let first = user[0].is_ascii_alphabetic() || system && user[0] == b'_';
@@ -109,13 +131,15 @@ pub(super) fn prepare(db: &mut Db, a: &Args, user: &[u8]) -> Result<edit::Files>
         return fatal(CONFLICT, EXCLUSIVE);
     }
     if index(&db.users, user).is_none() {
-        check_name(user, system, a.has("allow-bad-names") || a.has("force-badname"))?;
+        // A name that only --allow-all-names lets through is one that groupadd(8)
+        // refuses, so it permits no more than the others.
+        check_name(user, system, BAD_NAMES.iter().any(|key| a.has(key)))?;
     }
     if a.has("group") && !system {
         if a.0
             .options
             .iter()
-            .any(|o| !matches!(o.name, "root" | "group" | "quiet" | "allow-bad-names" | "force-badname"))
+            .any(|o| !matches!(o.name, "root" | "group" | "quiet") && !BAD_NAMES.contains(&o.name))
         {
             return Err(Kind::Combination.with("incompatible options"));
         }
@@ -152,7 +176,7 @@ pub(super) fn prepare(db: &mut Db, a: &Args, user: &[u8]) -> Result<edit::Files>
     if a.get("home").is_some_and(|home| !home.starts_with(b"/")) {
         return fatal(BAD_HOME, "fatal: The home dir must be an absolute path.");
     }
-    if let Some(home) = a.get("home").filter(|_| a.has("no-create-home")) {
+    if let Some(home) = a.get("home").filter(|_| !system && a.has("no-create-home") && a.get("home") != Some(b"/nonexistent")) {
         if let Err(e) = fs::metadata(ac::home_path(&root_path(a)?, path(home))?) {
             let (home, why) = (shown(home), bu_diag::file_error(&e));
             bu_sys::eprintln!("warn: The home dir {home} you specified can't be accessed: {why}\n");
@@ -244,6 +268,9 @@ pub(super) fn prepare(db: &mut Db, a: &Args, user: &[u8]) -> Result<edit::Files>
         if gid != b"users" && gid != db.groups[i][2] {
             options.push(option("groups", Some(b"users")));
         }
+        if a.has("add-extra-groups") {
+            bu_sys::eprintln!("warn: The user `{}' is already a member of `users'.", shown(user));
+        }
     } else {
         bu_sys::eprintln!("warn: The group `users' does not exist.");
     }
@@ -291,13 +318,23 @@ pub(super) fn create(
     let home = path(&row[5]);
     made.create_parents(root, home)?;
     let dest = ac::home_path(root, home)?;
-    match fs::symlink_metadata(&dest) {
-        Ok(m) if m.is_dir() => return Ok(made),
-        Ok(_) => return Err("unsafe home".into()),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-        Err(e) => return Err(ioerr(e).into()),
-    }
     let (uid, gid) = (number(&row[2])?, number(&row[3])?);
+    if let Some(owner) = edit::home_there(root, home).map_err(|why| Kind::Status(FAILED).with(why))? {
+        if a.has("system") {
+            return Ok(made);
+        }
+        let home = shown(&row[5]);
+        bu_sys::eprintln!(
+            "warn: The home directory `{home}' already exists.  Not touching this directory."
+        );
+        if owner != uid {
+            bu_sys::eprintln!(
+                "warn: Warning: The home directory `{home}' does not belong to the user you are \
+                 currently creating."
+            );
+        }
+        return Ok(made);
+    }
     if !a.has("system") && bu_sys::user_ids().1 == 0 {
         let skeletons = ac::SKELETONS.map(Path::new);
         made.fill_home(root, home, (uid, gid), 0o700, &skeletons)?;

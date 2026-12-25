@@ -173,13 +173,21 @@ pub(super) fn change(
     uid: u32,
     user: &[u8],
 ) -> Result<()> {
-    if uid != 0 {
-        let hash = db.hash(&db.users[user_row(&db.users, user)?]);
-        passwords::verify(hash, &passwords::prompt("Password: ")?)?;
-    }
     let i = lookup(&db.users, user)?;
+    let hash = db.hash(&db.users[i]).to_vec();
+    // What the caller may not change is refused before the password.
+    let known = || match uid {
+        0 => Ok(()),
+        _ => passwords::verify(&hash, &passwords::answer("Password: ")?),
+    };
     let row = &mut db.users[i];
     if tool == "chsh" {
+        let list = shells(root)?;
+        if uid != 0 && !list.contains(&row[6]) {
+            let text = format!("You may not change the shell for '{}'.", shown(user));
+            return Err(Failure::whole(1, text));
+        }
+        known()?;
         let shell = match a.get("shell") {
             Some(s) => s.to_vec(),
             None => {
@@ -197,11 +205,6 @@ pub(super) fn change(
         }
         if !parse::absolute(&shell) {
             return Err("expected an absolute shell path".into());
-        }
-        let list = shells(root)?;
-        if uid != 0 && !list.contains(&row[6]) {
-            let user = shown(user);
-            return Err(format!("You may not change the shell for '{user}'.").into());
         }
         if uid != 0 && !list.contains(&shell) {
             return Err(format!("{} is an invalid shell", shown(&shell)).into());
@@ -229,9 +232,11 @@ pub(super) fn change(
     let other = a.get("other");
     let interactive = other.is_none() && fields.iter().all(Option::is_none);
     let valid = allowed(root, uid)?;
-    if valid.is_empty() || uid != 0 && other.is_some() {
-        return Err("Permission denied.".into());
+    let barred = |i: usize| fields[i].is_some() && !valid.contains(&b"frwh"[i]);
+    if valid.is_empty() || uid != 0 && other.is_some() || (0..4).any(barred) {
+        return Err(denied(tool));
     }
+    known()?;
     let mut profile = parts(&row[4]);
     if interactive && uid == 0 {
         profile = every_field(user, &row[4])?;
@@ -241,9 +246,6 @@ pub(super) fn change(
     // What root was asked for is there.
     for (i, value) in fields.into_iter().enumerate().filter(|_| !interactive || uid != 0) {
         if !valid.contains(&b"frwh"[i]) {
-            if value.is_some() {
-                return Err("Permission denied.".into());
-            }
             if interactive {
                 say(&[b"\t", LABELS[i].as_bytes(), b": ", &profile[i], b"\n"].concat())?;
             }

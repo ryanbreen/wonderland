@@ -393,10 +393,14 @@ fn stop(child: i32) -> io::Result<()> {
     Ok(())
 }
 
+/// The status of the program for su(1), which says so when a signal ended it.
 fn code(status: ExitStatus) -> u8 {
-    status
-        .code()
-        .unwrap_or_else(|| 128 + status.signal().unwrap_or_default()) as u8
+    let Some(signal) = status.signal() else {
+        return status.code().unwrap_or(1) as u8;
+    };
+    let core = if status.core_dumped() { " (core dumped)" } else { "" };
+    bu_sys::eprintln!("{}{core}", bu_sys::signal::describe(signal));
+    128 + signal as u8
 }
 
 /// Look up a group by name in `/etc/group`.

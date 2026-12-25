@@ -30,6 +30,9 @@ pub(super) fn edit(root: &Path, tool: &str, a: &Args, old: &Db, dir: &Path) -> R
         ["passwd", "shadow"]
     };
     if a.has("shadow") {
+        if !group {
+            old.need_shadow(Kind::Other, age::NO_SHADOW)?;
+        }
         files.reverse()
     }
     let edit = Edit {
@@ -40,7 +43,7 @@ pub(super) fn edit(root: &Path, tool: &str, a: &Args, old: &Db, dir: &Path) -> R
         group,
         quiet: a.has("quiet"),
         files,
-        paired: !group || a.has("shadow") || old.secrets.is_some(),
+        paired: a.has("shadow") || if group { old.secrets.is_some() } else { !old.plain },
     };
     let mut second = false;
     loop {
@@ -126,6 +129,9 @@ impl Edit<'_> {
         }
         *table(db, file) = rows;
         db.kept.insert(file, kept);
+        if file == "passwd" {
+            db.part();
+        }
         Ok(())
     }
 
@@ -316,7 +322,10 @@ fn table<'a>(db: &'a mut Db, file: &str) -> &'a mut Table {
 
 /// What the editor shows.
 fn drafted(db: &mut Db, file: &str) -> Result<Vec<u8>> {
-    let rows = table(db, file).clone();
+    let rows = match file {
+        "passwd" => db.public().into_owned(),
+        _ => table(db, file).clone(),
+    };
     Ok(db.bytes(&rows, file))
 }
 

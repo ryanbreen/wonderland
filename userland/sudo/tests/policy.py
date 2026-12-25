@@ -669,11 +669,25 @@ def test_identities():
     assert plain("-g", "nogroup-here", "id")[2] == b"sudo: unknown group nogroup-here\n"
 
 
+def test_first_use_of_an_administrator():
+    policy("ALL ALL=(root) NOPASSWD: ALL\n")
+    groups = Path("/etc/group").read_text()
+    for name, made in (("sudo", True), ("other", False)):
+        put("/etc/group", groups + f"{name}:x:27:ua\n")
+        flag = Path("/home/ua/.sudo_as_admin_successful")
+        assert plain("-n", "true")[0] == 0 and flag.exists() == made, name
+        if made:
+            assert flag.stat().st_uid == 2001 and flag.read_bytes() == b""
+            flag.unlink()
+    put("/etc/group", groups)
+
+
 def test_environment_shells_and_limits():
     policy('Defaults secure_path="/usr/bin:/bin"\nua ALL=(ub) NOPASSWD: ALL, NOSETENV: /usr/bin/env\n')
-    caller = {"PATH": "/home/ua:/bin", "LD_PRELOAD": "/x.so", "X": "leak", "TERM": "xterm", "HOME": "/home/ua"}
+    caller = {"PATH": "/home/ua:/bin", "LD_PRELOAD": "/x.so", "X": "leak", "TERM": "xterm", "HOME": "/home/ua",
+              "XAUTHORITY": "/home/ua/.X"}
     got = dict(line.split("=", 1) for line in plain("-u", "ub", "env", env=caller)[1].decode().splitlines())
-    assert got == {"PATH": "/usr/bin:/bin", "TERM": "xterm", "HOME": "/home/ub", "USER": "ub", "LOGNAME": "ub",
+    assert got == {"PATH": "/usr/bin:/bin", "TERM": "xterm", "XAUTHORITY": "/home/ua/.X", "HOME": "/home/ub", "USER": "ub", "LOGNAME": "ub",
                    "MAIL": "/var/mail/ub", "SHELL": "/bin/sh", "SUDO_USER": "ua", "SUDO_UID": "2001", "SUDO_GID": "2001",
                    "SUDO_HOME": "/home/ua", "SUDO_COMMAND": "/usr/bin/env"}, got
     assert b"not allowed to preserve the environment" in plain("-E", "-u", "ub", "env", env=caller)[2]
@@ -1379,6 +1393,13 @@ def test_visudo():
 
     os.chmod("/etc/sudoers", 0o644)
     assert subprocess.run(["/usr/sbin/visudo", "-c"], capture_output=True).returncode == 1
+    # An included file has the right mode too, although sudo reads this one.
+    policy(ROOT_RULE + "@includedir /etc/sudoers.d\n")
+    put("/etc/sudoers.d/open", ROOT_RULE, 0o644)
+    done = subprocess.run(["/usr/sbin/visudo", "-c"], capture_output=True)
+    assert (done.returncode, done.stdout) == (1, b"/etc/sudoers: parsed OK\n"), done
+    assert done.stderr == b"/etc/sudoers.d/open: bad permissions, should be mode 0440\n", done
+    policy(ROOT_RULE)
     good = ROOT_RULE + "ua ALL=(root) NOPASSWD: /usr/bin/id\n"
     assert visudo(good) == (0, b"")
     assert Path("/etc/sudoers").read_text() == good and os.stat("/etc/sudoers").st_mode & 0o7777 == 0o440

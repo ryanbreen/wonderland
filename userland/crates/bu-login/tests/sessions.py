@@ -396,6 +396,8 @@ def test_runuser():
     run = lambda *a, **k: subprocess.run([BINS / "runuser", *a], capture_output=True, stdin=subprocess.DEVNULL, **k)
     assert run("-u", "ua", "--", "id", "-un").stdout == b"ua\n"
     assert run("-u", "ua", "id", "-u").returncode == 1
+    # The user's own groups are left out as soon as one is named.
+    assert run("-g", "tty", "ua", "-c", "id -G").stdout == b"5\n"
     both = run("-g", "extra", "-G", "tty", "ua", "-c", "id -g; id -G").stdout.split()
     assert both[0] == b"2100" and sorted(both[1:]) == [b"2100", b"5"], both
     assert run("-s", "/bin/sh", "svc", "-c", "id -u").stdout == b"101\n"

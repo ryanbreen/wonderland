@@ -17,7 +17,9 @@ The password record lives in /etc/shadow. This field carries a marker
 because other programs need to read the public account list. After pwunconv(8)
 there is no /etc/shadow, and this field holds the password hash itself. A login
 reads it there. With /etc/shadow, a field that is neither x nor empty still
-comes first, and the aging comes from /etc/shadow.
+comes first, and the aging comes from /etc/shadow. Without /etc/shadow no account has
+days, and a command that would set them refuses. The original's passwd says there that it
+changed them.
 .TP
 .B uid
 Numeric owner used for files and processes.
@@ -111,6 +113,10 @@ A link with the name of the copy is
 replaced, and what it leads to stays as it is. If a copy cannot be made, the command
 warns, and the change stands. Such copies have the hashes of
 earlier passwords, so do not make them readable for others.
+.PP
+Another tree, which most of these commands take as the DIR of \-R or \-P, and every directory above it
+belong to root, and nobody else may write to them, apart from a directory such as /tmp above it.
+A link that leads to DIR belongs to root too. The original follows a link of anybody.
 .SH EXAMPLE
 Show the login name and home directory of each account.
 .EX

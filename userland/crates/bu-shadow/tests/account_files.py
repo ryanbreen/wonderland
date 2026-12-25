@@ -409,7 +409,7 @@ with tempfile.TemporaryDirectory(dir="/") as temp:
             if home:
                 run(tool, option, "svc", status=status, says=b"%s not owned by svc, not removing" % bytes(root))
             else:
-                run(tool, option, "svc", says=b"svc home directory (%s/) not found" % bytes(root))
+                run(tool, option, "svc", says=b"svc home directory () not found")
             assert gone(b"svc") and not (root / "var/mail/svc").exists() and (root / "etc/shadow").exists()
 
     # A mailbox that is a link goes, and what it leads to stays. If that is not the
@@ -497,4 +497,33 @@ with tempfile.TemporaryDirectory(dir="/") as temp:
                            input=b"".join(line + b"\n" for line in lines))
     assert asked.stdout.count(b"Full Name [") == 3 and b"invalid name: 'Z:Z'" in asked.stderr, asked
     assert b":Zed,1,,,x:/home/zed:" in (root / "etc/passwd").read_bytes()
+
+    # What has the name of a new home stays, with its owner, and gets no files.
+    other = root / "srv/other-home"
+    other.mkdir()
+    os.chown(other, 1234, 1234)
+    (root / "srv/way").symlink_to("other-home")
+    run("useradd", "-m", "-d", "/srv/way", "late", says=b"the home directory /srv/way already exists")
+    assert ids(other) == (1234, 1234) and not list(other.iterdir())
+    (root / "srv/lost").symlink_to("/nowhere")
+    run("useradd", "-m", "-d", "/srv/lost", "lost", status=12, says=b"cannot create directory /srv/lost")
+    assert gone(b"lost")
+
+    # A link leads to the tree of -R only if it is root's.
+    way = Path(f"{root}.way")
+    way.symlink_to(root)
+    try:
+        for owner, status in ((1000, 1), (0, 0)):
+            os.lchown(way, owner, owner)
+            done = subprocess.run([bins / "groupadd", "-R", way, "behind"], capture_output=True, check=False)
+            assert done.returncode == status, (owner, done)
+    finally:
+        way.unlink()
+    assert b"\nbehind:" in (root / "etc/group").read_bytes()
+
+    # date(1) takes a letter for a time zone.
+    run("useradd", "-e", "x", "letter", status=3, says=b"invalid date")
+    # addgroup takes such a name only when told to.
+    run("addgroup", "1abc", status=31, says=b"NAME_REGEX")
+    run("addgroup", "--allow-bad-names", "1abc")
 print("ok")

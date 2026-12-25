@@ -706,7 +706,8 @@ impl Call<'_> {
                 &[b"sorry, you must have a tty to run sudo"],
             ));
         }
-        if self.request.close_from.is_some() && !self.defaults.closefrom_override {
+        let other = self.request.close_from.is_some_and(|from| from != self.defaults.closefrom);
+        if other && !self.defaults.closefrom_override {
             return Err(self.refuse_as(
                 "close-from",
                 Matter::Other,
@@ -809,6 +810,7 @@ impl Call<'_> {
                 ));
             }
         }
+        self.flag_admin();
         let mut out = Vec::new();
         if request.command.is_empty() {
             let usual = self.defaults.runchroot.clone();
@@ -884,6 +886,7 @@ impl Call<'_> {
             return Err(self.may_not_run());
         }
         self.check_root(self.defaults.runchroot.as_deref(), b"validate")?;
+        self.flag_admin();
         // Only a password, given now or on record, is worth remembering.
         let keep = shown && !self.request.no_update && !self.request.fresh;
         if let Some(stamp) = self.stamp.as_ref().filter(|_| keep) {
@@ -1468,6 +1471,7 @@ impl Call<'_> {
         };
         self.authenticate(!same && asks)?;
         if let Some(grant) = grant {
+            self.flag_admin();
             return Ok(Permit {
                 setenv: grant.setenv(&self.defaults),
                 noexec: grant.noexec(&self.defaults),
@@ -1526,6 +1530,39 @@ impl Call<'_> {
             let _ = io::stderr().lock().write_all(&[&text[..], b"\n"].concat());
         }
         Err(status)
+    }
+
+    /// Leave the empty file of `admin_flag` for a caller in the group sudo or admin.
+    /// Debian's /etc/bash.bashrc explains sudo to those who have none. A process with
+    /// the caller's rights makes it, so that no link leads elsewhere, and a failure
+    /// has no weight.
+    fn flag_admin(&self) {
+        let caller = &self.caller;
+        let admin = |group: &Vec<u8>| matches!(&group[..], b"sudo" | b"admin");
+        let Some(flag) = self.defaults.admin_flag.as_deref().filter(|_| caller.person.groups.iter().any(admin)) else {
+            return;
+        };
+        let place = match flag.strip_prefix(b"~/") {
+            Some(name) => Path::new(&caller.account.home).join(OsStr::from_bytes(name)),
+            None => OsStr::from_bytes(flag).into(),
+        };
+        if !place.is_absolute() || fs::symlink_metadata(&place).is_ok() {
+            return;
+        }
+        match shell::fork() {
+            Ok(Fork::Child) => {
+                let made = session::take_identity(&caller.account).is_ok() && {
+                    bu_sys::replace_umask(self.mask);
+                    let mut new = File::options();
+                    new.write(true).create_new(true).open(&place).is_ok()
+                };
+                std::process::exit((!made).into())
+            }
+            Ok(Fork::Parent(child)) => {
+                let _ = shell::wait(child, true, false);
+            }
+            Err(_) => {}
+        }
     }
 
     /// Make sure the caller is the account's owner, unless `needed` is false.
@@ -1665,8 +1702,14 @@ impl Call<'_> {
             Ok(if helper.is_some() {
                 input.secret_line()
             } else if terminal.is_none() {
+                // -B rings a terminal only.
+                let prompt = prompt.strip_prefix(b"\x07").unwrap_or(prompt);
                 let _ = io::stderr().lock().write_all(prompt);
-                input.secret_line()
+                let answer = input.secret_line();
+                if matches!(answer, Err(Stop::End)) {
+                    let _ = io::stderr().lock().write_all(b"\n");
+                }
+                answer
             } else if self.defaults.pwfeedback {
                 input.starred(prompt)
             } else {

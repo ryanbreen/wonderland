@@ -45,7 +45,7 @@ fn caller(db: &Db, uid: u32) -> Result<&Row> {
         .ok_or_else(|| "no account for caller".into())
 }
 
-fn target<'a>(db: &'a Db, a: &Args, uid: u32) -> Result<&'a [u8]> {
+fn target<'a>(db: &'a Db, tool: &str, a: &Args, uid: u32) -> Result<&'a [u8]> {
     let user = match a.0.operands.as_slice() {
         [] => caller(db, uid)?,
         [login] => {
@@ -58,7 +58,14 @@ fn target<'a>(db: &'a Db, a: &Args, uid: u32) -> Result<&'a [u8]> {
         _ => return Err(Kind::Combination.with("expected one name")),
     };
     if uid != 0 && number(&user[2])? != uid {
-        return Err("may change only your own account".into());
+        let user = shown(&user[0]);
+        return Err(match tool {
+            "chsh" => Failure::whole(1, format!("You may not change the shell for '{user}'.")),
+            "passwd" if a.has("status") || !passwords::updates(a) => {
+                format!("You may not view or modify password information for {user}.").into()
+            }
+            _ => denied(tool),
+        });
     }
     Ok(&user[0])
 }
@@ -114,7 +121,10 @@ pub(super) fn execute(tool: &str, a: &Args) -> Result<()> {
         return logins::run(&root_path(a)?, a);
     }
     if !offline && effective != 0 {
-        return Err("root required".into());
+        return Err(match tool {
+            "adduser" => deluser::not_root("add"),
+            _ => denied(tool),
+        });
     }
     let root = root_path(a)?;
     let live = is_live(&root)?;
@@ -123,7 +133,7 @@ pub(super) fn execute(tool: &str, a: &Args) -> Result<()> {
     }
     trusted(&root)?;
     if live && effective != 0 {
-        return Err("root required".into());
+        return Err(denied(tool));
     }
     let uid = if live { real } else { 0 };
     if matches!(
@@ -172,7 +182,7 @@ pub(super) fn execute(tool: &str, a: &Args) -> Result<()> {
         "passwd" if passwords::updates(a) && a.0.operands.is_empty() => {
             return Err(Kind::Combination.with("expected one name"));
         }
-        "passwd" | "chfn" | "chsh" => target(&old, a, uid)?,
+        "passwd" | "chfn" | "chsh" => target(&old, tool, a, uid)?,
         "chpasswd" | "chgpasswd" | "newusers" => b"-",
         "groupmems" => match a.get("group") {
             Some(group) => name(group)?,
@@ -184,7 +194,7 @@ pub(super) fn execute(tool: &str, a: &Args) -> Result<()> {
                     .ok_or("unknown group")?[0]
             }
         },
-        "adduser" => name(a.0.operands.first().ok_or(Kind::Combination.with("expected one name"))?.as_bytes())?,
+        "adduser" => adduser::label(a)?,
         _ => one(a)?,
     };
     let label = &label.to_vec()[..];
@@ -277,7 +287,7 @@ pub fn renew(login: &str, ask: &mut dyn FnMut(&str) -> std::result::Result<Secre
 
 fn renew_row(root: &Path, db: &mut Db, login: &str, ask: &mut dyn FnMut(&str) -> Result<Secret>) -> Result<()> {
     let c = edit::Defaults::load(root)?;
-    let row = db.password(name(login.as_bytes())?, |user| aging(&c, false, user, b""))?;
+    let row = db.password(name(login.as_bytes())?, |user| aging(&c, user, b""))?;
     db.passwords[row][1] = passwords::own(&db.passwords[row], false, ask)
         .map_err(|_| Failure::from("Authentication token manipulation error"))?;
     db.passwords[row][2] = ac::today().to_string().into_bytes();
@@ -332,7 +342,7 @@ pub fn first_password(login: &str, new: &Secret) -> ac::Result<()> {
 
 fn first_row(root: &Path, db: &mut Db, login: &str, new: &Secret) -> Result<()> {
     let c = edit::Defaults::load(root)?;
-    let row = db.password(name(login.as_bytes())?, |user| aging(&c, false, user, b""))?;
+    let row = db.password(name(login.as_bytes())?, |user| aging(&c, user, b""))?;
     if !matches!(db.passwords[row][1].as_slice(), b"" | b"!") {
         return Err("the account already has a password or is locked".into());
     }

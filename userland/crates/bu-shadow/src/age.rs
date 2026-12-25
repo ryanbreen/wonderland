@@ -5,6 +5,8 @@ use std::{
     os::unix::{ffi::OsStringExt, process::CommandExt},
 };
 
+pub const NO_SHADOW: &str = "the shadow password file is not present";
+
 fn instant(day: u32) -> Result<Timestamp> {
     Timestamp::new(i64::from(day) * 86400, 0).map_err(|_| "date out of range".into())
 }
@@ -27,6 +29,11 @@ pub fn date(value: &[u8]) -> Result<Vec<u8>> {
     let text = std::str::from_utf8(value).map_err(|_| wrong())?;
     // A number with a sign, or one of seconds, is no day.
     if text.starts_with('@') || !text.contains(|c: char| c.is_ascii_alphabetic() || "-/".contains(c)) {
+        return Err(wrong());
+    }
+    // The letters of the military zones are taken for the slip that they are here.
+    let letter = |word: &str| word.len() == 1 && word.as_bytes()[0].is_ascii_alphabetic();
+    if text.split_whitespace().any(letter) {
         return Err(wrong());
     }
     if text.trim_start_matches(['-', '+']).bytes().all(|b| b.is_ascii_digit()) {
@@ -119,7 +126,7 @@ fn own_entry(root: Option<&Path>, login: Option<&[u8]>, missing: Kind) -> Result
     let passwords = match passwords {
         Err(e) if e.kind() == io::ErrorKind::NotFound && login.is_none() => return Ok(None),
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
-            return Err(Kind::Status(15).with("the shadow password file is not present"));
+            return Err(Kind::Status(15).with(NO_SHADOW));
         }
         read => read.map_err(|e| format!("cannot open /etc/shadow: {}", ioerr(e)))?,
     };
@@ -278,7 +285,7 @@ fn known(db: &Db, args: &Args, user: &[u8]) -> Result<()> {
         };
         return Err(Kind::Missing.with(format!("user '{}' does not exist in {file}", shown(user))));
     }
-    Ok(())
+    db.need_shadow(Kind::Status(15), NO_SHADOW)
 }
 pub fn change(db: &mut Db, args: &Args, user: &[u8]) -> Result<()> {
     known(db, args, user)?;

@@ -1,0 +1,2 @@
+USER="one" GECOS="J\xc3\xbcrgen \x5cx \x22q\x22 \x24(id) \x60id\x60,1" SHELL="/bin/sh"
+USER="two" GECOS="\x09tab  end\x5c" SHELL="/bin/sh"

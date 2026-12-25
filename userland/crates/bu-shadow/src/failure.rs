@@ -37,6 +37,16 @@ pub(crate) enum Kind {
     /// The status that the manual of the one command concerned gives.
     Status(u8),
 }
+/// The answer to a caller who is not root, with the status of a lock not taken: that is
+/// where the original finds out.
+pub(crate) fn denied(tool: &str) -> Failure {
+    let kind = match tool {
+        "groupadd" | "groupdel" | "groupmod" => Kind::Busy("group"),
+        "pwconv" | "pwunconv" | "grpconv" | "grpunconv" | "vipw" | "vigr" => Kind::Status(5),
+        _ => Kind::Other,
+    };
+    kind.with("Permission denied.")
+}
 impl Kind {
     pub(crate) fn with(self, text: impl Into<String>) -> Failure {
         Failure {

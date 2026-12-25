@@ -4,9 +4,9 @@ su \- Run a shell or a command as another user
 .SH SYNOPSIS
 .B su [OPTION]... [\-] [USER [ARGUMENT]...]
 .SH DESCRIPTION
-su asks for USER's password and runs a shell with USER's identity. Root is not asked. The prompt goes to standard error, and the password comes from standard input, which can be a pipe. An account without a password is refused, where Debian's su lets the caller in. Whoever knows root's password may become root: as in Debian, su does not look at the caller's groups, and it has no setting that limits it to a group such as wheel.
+su asks for USER's password and runs a shell with USER's identity. Root is not asked. The prompt goes to standard error, and the password comes from standard input, which can be a pipe. An account without a password is refused, where Debian's su lets the caller in. Whoever knows root's password may become root: as in Debian, su does not look at the caller's groups, and it has no setting that limits it to a group such as wheel. Only root hears that USER does not exist. Anybody else is asked for a password, which is then wrong, where Debian's su says it at once.
 .PP
-Without \-\-login the caller's directory and environment stay, apart from HOME, SHELL, USER, and LOGNAME. For root, USER and LOGNAME stay too, except on Breenix. A root shell gets the PATH /usr/sbin:/usr/bin:/sbin:/bin, where the original keeps the caller's. With \-\-login, the shell starts in USER's home with a fresh environment.
+Without \-\-login the caller's directory and environment stay, apart from HOME, SHELL, USER, and LOGNAME. MAIL is always USER's file in /var/mail. For root, USER and LOGNAME stay too, except on Breenix. A root shell gets the PATH /usr/sbin:/usr/bin:/sbin:/bin, where the original keeps the caller's. With \-\-login, the shell starts in USER's home with a fresh environment.
 .PP
 A command from \-c runs in a session of its own, without a terminal to send input to. \-\-session-command keeps the caller's session. \-\-pty gives the command a terminal of its own.
 .PP
@@ -39,7 +39,7 @@ With \-\-login, also keep these variables (names separated by commas).
 Pass \-f to the shell.
 .TP
 .B \-g, \-\-group=GROUP
-Use this primary group (root only).
+Use this primary group (root only). With \-g or \-G, the user's own groups are left out.
 .TP
 .B \-G, \-\-supp\-group=GROUP
 Use this supplementary group (root only, repeatable).
@@ -70,7 +70,7 @@ FAIL_DELAY, the seconds to wait after a refusal (2), and UMASK, come from /etc/l
 .PP
 UMASK is the umask of the shell, in octal. Without it the shell keeps the umask of su. An item umask=NUMBER between the commas of the user's comment field in /etc/passwd comes first. Where the primary group of a user other than root has the name of the user, the group then gets the bits of the owner in a umask that is not from that item: 022 becomes 002. runuser(1) leaves the umask as it is.
 .SH EXIT STATUS
-The status of the shell or command, 128 plus the signal number if a signal ended it, 126 if it cannot run, 127 if it does not exist, or 1 if su itself failed.
+The status of the shell or command, 128 plus the signal number if a signal ended it, which su also says in words, 126 if it cannot run, 127 if it does not exist, or 1 if su itself failed.
 .SH FILES
 .TP
 .I /var/log/auth.log

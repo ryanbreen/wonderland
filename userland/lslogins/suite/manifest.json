@@ -496,6 +496,48 @@
       ],
       "fixture": "accounts",
       "source": "gnu"
+    },
+    {
+      "id": "comment-export",
+      "argv": [
+        "-R",
+        "db",
+        "-e",
+        "-l",
+        "one,two",
+        "-o",
+        "USER,GECOS,SHELL"
+      ],
+      "fixture": "comments",
+      "source": "gnu"
+    },
+    {
+      "id": "comment-colon",
+      "argv": [
+        "-R",
+        "db",
+        "-c",
+        "-l",
+        "one,two",
+        "-o",
+        "USER,GECOS,SHELL"
+      ],
+      "fixture": "comments",
+      "source": "gnu"
+    },
+    {
+      "id": "comment-raw",
+      "argv": [
+        "-R",
+        "db",
+        "-r",
+        "-l",
+        "one,two",
+        "-o",
+        "USER,GECOS,SHELL"
+      ],
+      "fixture": "comments",
+      "source": "gnu"
     }
   ],
   "provenance": "bcapture --linux uses the private account fixture at the container root."

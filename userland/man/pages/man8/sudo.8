@@ -20,7 +20,7 @@ sudo checks passwords hashed with SHA512 ($6$), SHA256, bcrypt, scrypt, MD5, DES
 .PP
 A mistake in a file of the policy is named with its line and column at every call, and sudo goes on without that line, unless somebody could then do more than the policy means. In that case it refuses everyone. sudoers(5) describes this under MISTAKES. visudo(8) finds mistakes before they count.
 .PP
-The rules judge the path of the command after the symbolic links in its directory are resolved, and sudo runs that path. A name without a slash is searched for in the secure_path of the policy, or else in PATH, with the current directory last.
+The rules judge the path of the command after the symbolic links in its directory are resolved, and sudo runs that path. So a script gets the whole path as its name, and SUDO_COMMAND has it too, also after sudo ./script, where the original keeps what was written. A name without a slash is searched for in the secure_path of the policy, or else in PATH, with the current directory last.
 .PP
 A file without a #! line that is no program runs with /bin/sh, as in the original.
 .PP
@@ -55,7 +55,7 @@ Keep the caller's supplementary groups.
 Run COMMAND in the background. The password is read first. No shell can continue or stop the command as a job.
 .TP
 .B \-C, \-\-close\-from=NUM
-Close the descriptors from NUM up before COMMAND runs, and not those from the policy's closefrom setting up. NUM is at least 3. The policy has to have the closefrom_override setting.
+Close the descriptors from NUM up before COMMAND runs, and not those from the policy's closefrom setting up. NUM is at least 3. A NUM other than that setting needs the closefrom_override setting.
 .TP
 .B \-D, \-\-chdir=DIRECTORY
 Run COMMAND in DIRECTORY, an absolute path, or one that starts with ~ or ~USER. The rule has to have CWD=*, or the policy the setting runcwd=*. If COMMAND cannot get into DIRECTORY, it does not run.

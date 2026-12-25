@@ -424,7 +424,8 @@ fn save_set(
         if range && now.as_ref() != write.map(|w| &w.3) {
             return Err(format!("{name} changed in the meantime"));
         }
-        if now.is_none() && (name != "gshadow" || new.is_some()) {
+        let optional = matches!(name, "shadow" | "gshadow");
+        if now.is_none() && (!optional || new.is_some()) {
             return Err(format!("missing {name}"));
         }
         tables.push(Table {

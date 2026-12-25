@@ -2,7 +2,8 @@
 use super::*;
 pub use ac::journal::read;
 use std::{
-    collections::{BTreeMap, BTreeSet, HashSet},
+    borrow::Cow,
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     os::unix::fs::MetadataExt,
 };
 
@@ -30,6 +31,9 @@ pub struct Db {
     /// For an edit that changes subuid(5) or subgid(5), the file that it read
     /// and the new one.
     pub subids: BTreeMap<&'static str, (Vec<u8>, Vec<u8>)>,
+    /// There is no shadow(5), and the passwords are those of passwd(5). `passwords`
+    /// holds them all the same, in rows without days, and `users` has an x for each.
+    pub plain: bool,
 }
 pub fn trusted(root: &Path) -> Result<()> {
     let uid = bu_sys::user_ids().1;
@@ -40,21 +44,58 @@ pub fn trusted(root: &Path) -> Result<()> {
     {
         return Err("invalid root".into());
     }
-    let mut path = if root.is_absolute() {
-        PathBuf::from("/")
-    } else {
-        std::env::current_dir().map_err(ioerr)?
-    };
-    path.push(root);
+    let path = absolute(root)?;
     for (above, part) in path.ancestors().enumerate() {
         let m = fs::symlink_metadata(part).map_err(ioerr)?;
         // In a directory such as /tmp, nobody else renames what root owns.
         let shared = m.mode() & 0o022 != 0 && (above == 0 || m.mode() & 0o1000 == 0);
         if !m.is_dir() || (uid == 0 && (m.uid() != 0 || shared)) {
-            return Err("unsafe root directory".into());
+            return Err(UNSAFE_ROOT.into());
         }
     }
     Ok(())
+}
+fn absolute(root: &Path) -> Result<PathBuf> {
+    if root.is_absolute() {
+        return Ok(root.to_owned());
+    }
+    Ok(std::env::current_dir().map_err(ioerr)?.join(root))
+}
+const UNSAFE_ROOT: &str = "unsafe root directory";
+/// Where the links in the name of another root lead. Every link and every directory
+/// on the way belongs to root, so nobody else has a say in it. The place itself is
+/// still for `trusted`.
+pub fn behind_links(root: &Path) -> Result<PathBuf> {
+    use std::path::Component;
+    let path = absolute(root)?;
+    if !path.ancestors().any(Path::is_symlink) {
+        return Ok(root.to_owned());
+    }
+    let steps = |path: &Path| path.components().rev().map(|c| PathBuf::from(c.as_os_str())).collect::<Vec<_>>();
+    let (mut at, mut names, mut links) = (PathBuf::from("/"), steps(&path), 0);
+    while let Some(name) = names.pop() {
+        if name.components().next() == Some(Component::ParentDir) {
+            at.pop();
+            continue;
+        }
+        let next = at.join(name);
+        let m = match fs::symlink_metadata(&next) {
+            // The caller says that it is not there, by the name it was given.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(root.to_owned()),
+            m => m.map_err(ioerr)?,
+        };
+        let shared = m.is_dir() && m.mode() & 0o022 != 0 && m.mode() & 0o1000 == 0;
+        if bu_sys::user_ids().1 == 0 && (m.uid() != 0 || shared) || links > 40 {
+            return Err(UNSAFE_ROOT.into());
+        }
+        if m.is_symlink() {
+            links += 1;
+            names.extend(steps(&fs::read_link(&next).map_err(ioerr)?));
+        } else {
+            at = next;
+        }
+    }
+    Ok(at)
 }
 /// The records of a database, and its other lines. A line whose fields have
 /// another number or shape is a record for no program, so it does not stop an
@@ -167,6 +208,39 @@ pub fn members(value: &[u8]) -> impl Iterator<Item = &[u8]> {
     value.split(|b| *b == b',').filter(|v| !v.is_empty())
 }
 impl Db {
+    /// Move the passwords of a system without shadow(5) to rows of their own.
+    pub(super) fn part(&mut self) {
+        let apart = |user: &mut Row| {
+            let mut row = vec![vec![]; 9];
+            row[0].clone_from(&user[0]);
+            row[1] = std::mem::replace(&mut user[1], b"x".to_vec());
+            row
+        };
+        if self.plain {
+            self.passwords = self.users.iter_mut().map(apart).collect();
+        }
+    }
+    /// The rows of passwd(5) as the file has them.
+    pub(super) fn public(&self) -> Cow<'_, Table> {
+        if !self.plain {
+            return Cow::Borrowed(&self.users);
+        }
+        let own: HashMap<_, _> = self.passwords.iter().rev().map(|row| (&row[0], &row[1])).collect();
+        let mut users = self.users.clone();
+        for user in users.iter_mut().filter(|user| user[1] == b"x") {
+            if let Some(hash) = own.get(&user[0]) {
+                user[1].clone_from(hash);
+            }
+        }
+        Cow::Owned(users)
+    }
+    /// Refuse what only shadow(5) can hold.
+    pub(super) fn need_shadow(&self, kind: Kind, text: &str) -> Result<()> {
+        match self.plain {
+            true => Err(kind.with(text)),
+            false => Ok(()),
+        }
+    }
     /// A database's new bytes: its records, and the other lines in their places.
     /// Those behind a record that is gone go to the end.
     pub(super) fn bytes(&self, rows: &Table, name: &str) -> Vec<u8> {
@@ -198,8 +272,10 @@ impl Db {
     }
     /// Whether the change from `old` can be written.
     pub fn check(&self, old: &Db) -> Result<()> {
-        check("passwd", &old.users, &self.users)?;
-        check("shadow", &old.passwords, &self.passwords)?;
+        check("passwd", &old.public(), &self.public())?;
+        if !self.plain {
+            check("shadow", &old.passwords, &self.passwords)?;
+        }
         check("group", &old.groups, &self.groups)?;
         match (&old.secrets, &self.secrets) {
             (Some(old), Some(new)) => check("gshadow", old, new),
@@ -220,22 +296,21 @@ impl Db {
             let bytes = read(root, name, mode)?.ok_or_else(|| format!("missing {name}"))?;
             Ok::<_, Failure>(table(name, &bytes))
         };
-        let (passwords, users, groups) = (
-            // Diagnose an unconverted tree before rejecting public password fields.
-            required("shadow", 0o600)?,
-            required("passwd", 0o644)?,
-            required("group", 0o644)?,
-        );
+        let (users, groups) = (required("passwd", 0o644)?, required("group", 0o644)?);
+        let passwords = read(root, "shadow", 0o600)?.map(|bytes| table("shadow", &bytes));
         let secrets = read(root, "gshadow", 0o600)?
             .map(|bytes| table("gshadow", &bytes));
-        Ok(Self {
+        let mut db = Self {
             users,
-            passwords,
+            plain: passwords.is_none(),
+            passwords: passwords.unwrap_or_default(),
             groups,
             secrets,
             kept: all,
             subids: BTreeMap::new(),
-        })
+        };
+        db.part();
+        Ok(db)
     }
     /// A new name must not take up what the groups still give an account that is gone.
     pub fn reserve_login(&self, name: &[u8]) -> Result<()> {
@@ -321,12 +396,14 @@ impl Db {
             }
             Ok(())
         };
-        queue("shadow", 0o600, &old.passwords, &self.passwords)?;
+        if !self.plain {
+            queue("shadow", 0o600, &old.passwords, &self.passwords)?;
+        }
         if let (Some(a), Some(b)) = (&old.secrets, &self.secrets) {
             queue("gshadow", 0o600, a, b)?
         }
         queue("group", 0o644, &old.groups, &self.groups)?;
-        queue("passwd", 0o644, &old.users, &self.users)?;
+        queue("passwd", 0o644, &old.public(), &self.public())?;
         for (name, (before, new)) in &self.subids {
             // The caller may have read it without the lock.
             if read(root, name, 0o644)?.as_ref() != Some(before) {

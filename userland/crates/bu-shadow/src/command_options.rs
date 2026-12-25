@@ -243,6 +243,8 @@ Edit the group database under the password lock.
                 Spec::new("quiet", None, Arg::Flag),
                 Spec::new("allow-bad-names", None, Arg::Flag),
                 Spec::new("force-badname", None, Arg::Flag),
+                Spec::new("allow-all-names", None, Arg::Flag),
+                Spec::new("add-extra-groups", None, Arg::Flag),
                 Spec::new("firstuid", None, Arg::Required),
                 Spec::new("lastuid", None, Arg::Required),
                 Spec::new("ingroup", None, Arg::Required),
@@ -268,7 +270,9 @@ Create a local user or group, or enroll an existing user.
   --uid ID  Choose a user ID.
   --gid ID  Choose the primary group by its ID.
   --firstuid ID, --lastuid ID  Choose the user ID in this range.
+  --add-extra-groups  Enroll a user in the extra groups: the group users.
   --allow-bad-names  Permit a period, and a digit or an underscore in front.
+  --allow-all-names  The same: other names fit in no account file.
       --version  Print the program version.
   -h, --help  Show usage.
   -R, --root DIR  Use an offline account tree owned by the caller.

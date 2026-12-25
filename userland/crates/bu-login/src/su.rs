@@ -308,7 +308,8 @@ impl Caller {
         let refuse = |why: &str, delay: bool| {
             let why = why.replace(' ', "-");
             let _ = log(self.name, &caller, &shown, &tty, Some(&why), "");
-            let origin = Origin::local(tty.as_bytes());
+            // btmp(5) has no name for a try without a terminal.
+            let origin = Origin::local(tty.trim_start_matches('-').as_bytes());
             let pid = std::process::id();
             let _ = Store(root()).refused(&origin, pid, request.target.as_bytes());
             // The delay comes after the records, so ending su during the delay
@@ -439,13 +440,9 @@ impl Caller {
         if primary.is_none() && extra.is_empty() {
             return Ok(());
         }
-        let old = account.gid;
-        account.gid = primary.or(extra.first().copied()).unwrap_or(old);
-        if extra.is_empty() {
-            account.groups.retain(|&gid| gid != old);
-        } else {
-            account.groups = extra;
-        }
+        account.gid = primary.or(extra.first().copied()).unwrap_or(account.gid);
+        // The groups named are all that there are: none of the user's own is left.
+        account.groups = extra;
         if !account.groups.contains(&account.gid) {
             account.groups.push(account.gid);
         }
@@ -474,6 +471,10 @@ impl Caller {
             return env;
         }
         let mut env: Env = std::env::vars_os().collect();
+        // Also with --preserve-environment, as pam_mail of the original has it.
+        if self.name == "su" {
+            env.insert("MAIL".into(), format!("/var/mail/{}", account.name).into());
+        }
         if request.preserve {
             return env;
         }
