@@ -5,7 +5,8 @@ tune2fs \- show or change the settings of ext2, ext3, or ext4
 .B tune2fs [OPTIONS] IMAGE
 .SH DESCRIPTION
 Change what the superblock of a filesystem says, in every copy of it, and with
-the checksums of ext4. IMAGE is a file or a block device. Options may be
+the checksums of ext4. IMAGE is a file, a block device, or a device named as
+LABEL=NAME or UUID=IDENTIFIER. Options may be
 combined, and a number may be decimal, hexadecimal after 0x, or octal after 0.
 .TP
 .B \-l

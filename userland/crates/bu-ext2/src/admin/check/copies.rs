@@ -7,7 +7,7 @@ use super::{understood, Event};
 
 /// How a volume is read.
 #[derive(Clone, Copy, Default)]
-pub(super) struct Source {
+pub(in crate::admin) struct Source {
     /// The block of the superblock that was asked for.
     pub asked: Option<usize>,
     /// The only size of blocks to look for.
@@ -15,7 +15,7 @@ pub(super) struct Source {
     /// Look for copies where the first ones are damaged.
     pub seek: bool,
 }
-pub(super) struct Loaded {
+pub(in crate::admin) struct Loaded {
     pub disk: Disk,
     /// The descriptors of all groups.
     pub table: Vec<u8>,
@@ -31,7 +31,7 @@ const ANY: How = How {
 };
 
 /// Read the superblock and the descriptors, and say when copies must do.
-pub(super) fn load(
+pub(in crate::admin) fn load(
     f: &mut File,
     source: Source,
     say: &mut dyn FnMut(Event) -> Result<bool>,
@@ -120,8 +120,11 @@ fn copy_at(f: &mut File, block: usize, size: usize) -> Result<(Disk, Option<usiz
         return Ok((disk, None));
     }
     let mut disk = Disk::of(read(f, at, 1024)?, ANY)?;
+    if disk.size != size {
+        return Err(UNEXPECTED.into());
+    }
     let g = block.saturating_sub(disk.first) / disk.per;
-    if disk.size != size || g == 0 || g >= disk.count || disk.copies(g).superblock != Some(block) {
+    if g == 0 || g >= disk.count || disk.copies(g).superblock != Some(block) {
         return Err(CORRUPT.into());
     }
     // A copy says which group it is in. An image of another volume inside of this

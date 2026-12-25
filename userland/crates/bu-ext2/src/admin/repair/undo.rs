@@ -3,6 +3,8 @@
 use super::*;
 use std::collections::BTreeMap;
 pub(super) type Changes = BTreeMap<usize, Vec<u8>>;
+/// The bytes that a log can bring back. Growing 8 TiB to 16 takes about 190 MiB.
+const MOST: usize = 4 << 30;
 const KEY_MAGIC: usize = 0xcade_cade;
 
 fn crc(data: &[u8]) -> usize {
@@ -23,8 +25,8 @@ pub(super) fn save(
     changes: &Changes,
     after: &[u8],
 ) -> Result<()> {
-    // A single key block suffices for the offline edits we generate.
-    if changes.len() >= size / 16 || changes.values().any(|v| v.len() != size) {
+    let sized = matches!(size, 1024 | 2048 | 4096);
+    if !sized || changes.values().any(|v| v.len() != size) {
         return Err(bad());
     }
     let mut hdr = vec![0; size];
@@ -44,25 +46,32 @@ pub(super) fn save(
     put32(&mut hdr, 508, checksum);
     let mut copy = after.to_vec();
     invert(&mut copy);
-    let mut keys = vec![0; size];
-    put32(&mut keys, 0, KEY_MAGIC);
     let mut log = OpenOptions::new()
         .write(true)
         .create_new(true)
         .mode(0o600)
         .open(path)?;
     write(&mut log, size, &copy)?;
-    for (i, &block) in changes.keys().enumerate() {
-        let data = read(f, block * size, size)?;
-        let at = (i + 1) * 16;
-        put32(&mut keys, at, block);
-        put32(&mut keys, at + 8, crc(&data));
-        put32(&mut keys, at + 12, size);
-        write(&mut log, (i + 3) * size, &data)?;
+    // Each block of keys comes before the blocks that it is about.
+    let blocks: Vec<_> = changes.keys().copied().collect();
+    let mut place = 2;
+    for blocks in blocks.chunks(size / 16 - 1) {
+        let mut keys = vec![0; size];
+        put32(&mut keys, 0, KEY_MAGIC);
+        for (i, &block) in blocks.iter().enumerate() {
+            let data = read(f, block * size, size)?;
+            let at = (i + 1) * 16;
+            put32(&mut keys, at, block);
+            put32(&mut keys, at + 4, block >> 32);
+            put32(&mut keys, at + 8, crc(&data));
+            put32(&mut keys, at + 12, size);
+            write(&mut log, (place + 1 + i) * size, &data)?;
+        }
+        let checksum = crc(&keys);
+        put32(&mut keys, 4, checksum);
+        write(&mut log, place * size, &keys)?;
+        place += 1 + blocks.len();
     }
-    let checksum = crc(&keys);
-    put32(&mut keys, 4, checksum);
-    write(&mut log, size * 2, &keys)?;
     write(&mut log, 0, &hdr)?;
     log.sync_all()
 }
@@ -87,7 +96,7 @@ pub(super) fn replay(p: &Parsed<'_>, out: &mut impl Write) -> Result<()> {
         || long(&hdr, 48) != 0
         || long(&hdr, 52) != 0
         || long(&hdr, 56) != 0
-        || count > 65536
+        || count > MOST / 1024
     {
         return Err(bad());
     }
@@ -122,7 +131,7 @@ pub(super) fn replay(p: &Parsed<'_>, out: &mut impl Write) -> Result<()> {
                 || n == 0
                 || n % size != 0
                 || n > limit - block * size
-                || total > 64 << 20
+                || total > MOST
             {
                 return Err(bad());
             }
