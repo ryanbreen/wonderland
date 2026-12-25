@@ -2,11 +2,14 @@
 import json
 import os
 from pathlib import Path
+import shlex
 import subprocess
 import sys
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+# Cargo starts programs with this command where it is set: some Macs run them in a machine of their own.
+RUNNER = shlex.split(os.environ.get('CARGO_TARGET_AARCH64_APPLE_DARWIN_RUNNER', '')) if sys.platform == 'darwin' else []
 
 
 class ClearCommandTest(unittest.TestCase):
@@ -33,10 +36,11 @@ class ClearCommandTest(unittest.TestCase):
         self.assertEqual(len(executables), 1, executables)
         # clear reads $TERM's description; the suite's cases name the same terminal.
         try:
-            result = subprocess.run([executables[0]], env={**os.environ, 'TERM': 'xterm-256color'},
-                                    capture_output=True, timeout=5)
+            # A runner may have to start its machine first.
+            result = subprocess.run([*RUNNER, executables[0]], env={**os.environ, 'TERM': 'xterm-256color'},
+                                    capture_output=True, timeout=120 if RUNNER else 5)
         except subprocess.TimeoutExpired:
-            self.fail('clear ran longer than five seconds')
+            self.fail('clear did not end in time')
         self.assertEqual(result.returncode, 0, result.stderr.decode(errors='replace'))
         self.assertEqual(result.stdout, b'\x1b[H\x1b[2J\x1b[3J')
 
