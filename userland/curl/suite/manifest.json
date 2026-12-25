@@ -4533,6 +4533,65 @@
       }
     },
     {
+      "id": "rtmp-play",
+      "argv": [
+        "--no-progress-meter",
+        "-w",
+        "%{scheme} %{size_download} %{num_connects} %{method} %{size_request}\\n",
+        "-o",
+        "film",
+        "rtmp://127.0.0.1:29492/a/film",
+        "-o",
+        "-",
+        "rtmp://127.0.0.1:29492/a/b/c/tags.flv?",
+        "-o",
+        "named",
+        "rtmp://127.0.0.1:29492/a/d/x%20y.mp4?k=v",
+        "-o",
+        "-",
+        "rtmp://127.0.0.1:29492/ondemand/told"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "tree": [
+        "film",
+        "named"
+      ]
+    },
+    {
+      "id": "rtmp-upload",
+      "argv": [
+        "--no-progress-meter",
+        "-T",
+        "-",
+        "-w",
+        "%{size_upload}\\n",
+        "rtmp://127.0.0.1:29492/a/new.flv",
+        "--next",
+        "--no-progress-meter",
+        "rtmp://127.0.0.1:29492/a/told"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "rtmp-refused",
+      "argv": [
+        "--no-progress-meter",
+        "-w",
+        "%{exitcode} %{errormsg}\\n",
+        "rtmp://127.0.0.1:29492/a/no"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
       "id": "mqtt-no",
       "argv": [
         "--no-progress-meter",

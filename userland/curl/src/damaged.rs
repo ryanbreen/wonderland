@@ -201,6 +201,49 @@ fn damaged_shares() {
 }
 
 #[test]
+fn damaged_media() {
+    let message = |kind: u8, body: &[u8]| {
+        let head = [
+            &b"\x03\0\0\x05\0\0"[..],
+            &[body.len() as u8, kind],
+            b"\x01\0\0\0",
+        ];
+        [&head.concat(), body].concat()
+    };
+    let word = |text: &str| [&[2, 0, text.len() as u8], text.as_bytes()].concat();
+    let number = |value: f64| [&[0], &value.to_be_bytes()[..]].concat();
+    let status = |code: &str| {
+        let code = [b"\x05\x03\0\x04code", &word(code)[..], b"\0\0\x09"].concat();
+        message(20, &[word("onStatus"), number(0.0), code].concat())
+    };
+    let answer = |number: &[u8]| message(20, &[&word("_result")[..], number, b"\x05\x05"].concat());
+    let made = [word("_result"), number(2.0), vec![5], number(1.0)].concat();
+    let start = [
+        [&[3], &[0; 2 * 1536][..]].concat(),
+        message(1, b"\0\0\0\x60"),
+        answer(&number(1.0)),
+        message(20, &made),
+        status("NetStream.Play.Start"),
+    ]
+    .concat();
+    let whole = [
+        start.clone(),
+        message(8, b"\xaf\x01one"),
+        message(22, b"\x09\0\0\x02\0\0\x07\0\0\0\0ab\0\0\0\x0d"),
+        status("NetStream.Play.Stop"),
+    ]
+    .concat();
+    let refused = [&start[..], &status("NetStream.Play.Failed")].concat();
+    let good = [
+        (0, &whole[..]),
+        (18, &whole[..start.len() + 17]),
+        (2, &refused),
+        (2, &start),
+    ];
+    transfers("rtmp", "rtmp://h.test/a/b", 3000, &good);
+}
+
+#[test]
 fn damaged_mail() {
     let pop = |name: &str, path: &str, answers: &[(u8, &[u8])]| {
         transfers(name, &format!("pop3://ann:pw@h.test/{path}"), 1000, answers);

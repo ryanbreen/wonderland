@@ -411,6 +411,7 @@ pub(crate) fn smb(this: &mut Try, url: &Url, name: &'static str) -> Result<()> {
         return Err(session.talk.fail(this, error));
     }
     session.talk.begin(this);
+    this.info.ready = this.info.start.elapsed();
     let result = transfer(this, &mut session, &url.host, place);
     this.info.asked = session.asked;
     match result {
@@ -510,6 +511,9 @@ fn get(this: &mut Try, session: &mut Session, file: [u8; 2], size: u64) -> Resul
                 18,
                 format!("end of response with {left} bytes missing"),
             ));
+        }
+        if this.info.first.is_zero() {
+            this.info.first = this.info.start.elapsed();
         }
         if !bytes.is_empty() {
             trace::got(&bytes);

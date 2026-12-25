@@ -10,7 +10,7 @@ const MOST: usize = 8_000_000;
 
 /// What this curl transfers with, and the port of each. IPFS goes through a
 /// gateway over HTTP.
-pub(crate) const SCHEMES: [(&str, u16); 26] = [
+pub(crate) const SCHEMES: [(&str, u16); 28] = [
     ("dict", 2628),
     ("file", 0),
     ("ftp", 21),
@@ -26,6 +26,8 @@ pub(crate) const SCHEMES: [(&str, u16); 26] = [
     ("mqtt", 1883),
     ("pop3", 110),
     ("pop3s", 995),
+    ("rtmp", 1935),
+    ("rtmps", 443),
     ("rtsp", 554),
     ("scp", 22),
     ("sftp", 22),

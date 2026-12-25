@@ -9,6 +9,7 @@ mod download;
 mod early;
 mod mail;
 mod mailbox;
+mod media;
 pub mod names;
 #[path = "../../../ntpd/suite/peer.rs"]
 mod ntp;
@@ -207,6 +208,7 @@ pub fn port(program: &str, id: &str) -> Option<u16> {
         ("curl", id) if id.starts_with("rtsp-") => 29484,
         ("curl", id) if id.starts_with("ldap-") => 29485,
         ("curl", id) if id.starts_with("ldaps-") => 29486,
+        ("curl", id) if id.starts_with("rtmp-") => 29492,
         ("curl", id) if id.starts_with("smb-") => 29489,
         ("curl", id) if id.starts_with("smbs-") => 29490,
         ("curl", id) if id.starts_with("h3-") => DATAGRAMS,
@@ -313,7 +315,7 @@ impl Peer {
             p.worker = Some(thread::spawn(move || names::serve(listener, sockets)));
             return Ok(p);
         }
-        if matches!(port, 29355 | 29357 | 29360 | 29363..=29368 | 29386 | 29387 | 29401..=29407 | 29409..=29418 | 29421..=29430 | 29433 | 29434 | 29439 | 29440 | 29441 | 29451 | 29453..=29456 | 29470..=29481 | 29483..=29486 | 29488..=29490)
+        if matches!(port, 29355 | 29357 | 29360 | 29363..=29368 | 29386 | 29387 | 29401..=29407 | 29409..=29418 | 29421..=29430 | 29433 | 29434 | 29439 | 29440 | 29441 | 29451 | 29453..=29456 | 29470..=29481 | 29483..=29486 | 29488..=29490 | 29492)
         {
             let listener = TcpListener::bind(addr)?;
             p.listener = Some(listener.try_clone()?);
@@ -364,7 +366,7 @@ impl Peer {
                     29410 => bu_tls::fixture::serve_retry(stream, 32).map(drop),
                     29363..=29365 => submission::ftp(stream, port),
                     29451 => submission::ftp_remove(stream),
-                    29470..=29481 | 29483..=29486 | 29489 | 29490 => {
+                    29470..=29481 | 29483..=29486 | 29489 | 29490 | 29492 => {
                         mail::serve(stream, &listener, &id)
                     }
                     29453 => clients::telnet_silent(stream),

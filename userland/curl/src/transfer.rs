@@ -18,7 +18,7 @@ use super::{
     reason,
     report::{unfolded, Report},
     request::{self, Ask},
-    route, rtsp,
+    route, rtmp, rtsp,
     sample::{Case, Depth, Sample},
     services::{authority, Services},
     sign, smb, smtp, split, ssh,
@@ -730,7 +730,16 @@ fn timed(error: Error, info: &Report) -> Error {
     let secure = matches!(
         info.scheme,
         Some(
-            "https" | "ftps" | "gophers" | "imaps" | "ldaps" | "pop3s" | "smbs" | "smtps" | "wss"
+            "https"
+                | "ftps"
+                | "gophers"
+                | "imaps"
+                | "ldaps"
+                | "pop3s"
+                | "rtmps"
+                | "smbs"
+                | "smtps"
+                | "wss"
         )
     ) && !info.proxied;
     let half = info.connects == 1 && secure && info.secure.is_zero();
@@ -1002,6 +1011,7 @@ impl Try<'_, '_> {
             "ldap" | "ldaps" => ldap::ldap(self, url, name),
             "mqtt" => mqtt::mqtt(self, url),
             "pop3" | "pop3s" => pop3::pop3(self, url, name),
+            "rtmp" | "rtmps" => rtmp::rtmp(self, url, name),
             "rtsp" => rtsp::rtsp(self, url),
             "scp" | "sftp" => ssh::ssh(self, url, name),
             "smb" | "smbs" => smb::smb(self, url, name),

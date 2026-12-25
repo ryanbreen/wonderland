@@ -7,7 +7,7 @@ curl \- transfer data to or from a URL
 .SH DESCRIPTION
 Fetch each URL. With no output option, the body goes to standard output. The
 schemes are http, https, ftp, ftps, sftp, scp, tftp, smtp, smtps, imap, imaps, pop3, pop3s,
-ws, wss, dict, gopher, gophers, ldap, ldaps, telnet, mqtt, rtsp, smb, smbs, file, ipfs, and ipns. A URL
+ws, wss, dict, gopher, gophers, ldap, ldaps, telnet, mqtt, rtsp, rtmp, rtmps, smb, smbs, file, ipfs, and ipns. A URL
 without one uses HTTP, or DICT, FTP, IMAP, LDAP, POP3, or SMTP when the first name of its host is
 dict, ftp, imap, ldap, pop3, or smtp.
 .PP
@@ -181,7 +181,7 @@ Send binary data with JSON request and response media types.
 Append the data to the query instead of sending a body.
 .TP
 .B \-T, \-\-upload-file FILE
-Send FILE, or standard input for a dash, with PUT, STOR, SFTP, scp, SMB, or a TFTP write.
+Send FILE, or standard input for a dash, with PUT, STOR, SFTP, scp, SMB, RTMP, or a TFTP write.
 A URL that ends in a slash gets the name of the file.
 The name can be a pattern, as in {one,two}. A dot sends standard input too. The length of a
 file goes ahead of it, and one that gets shorter on the way ends the transfer with status 26.
@@ -1366,6 +1366,35 @@ first. A reply to another request than this one ends
 with status 85, and so does a field CSeq of
 .BR \-H ,
 which numbers the requests.
+.SH RTMP
+.B rtmp://HOST/APPLICATION/STREAM
+names a stream of video or sound on a server of RTMP on port 1935, which can be live or a stored file. rtmps is the
+same inside TLS, on port 443; the original names it too, but no server can talk to it. The last part of the path is the
+stream, with any text after a question mark, where many services want a key, and up to three parts in front of
+it are the application. As in the original, the name goes out without a .flv at its end, and .mp4, .f4v, and .mp3 get the mp4: or
+mp3: in front that servers want.
+.PP
+A download writes an FLV file until the stream ends, so give
+.B \-m
+or press Ctrl\-C for a live one. The file is whole up to there.
+.B \-T
+publishes an FLV file as a live stream, as fast as the server takes it. Its times stay as they are, so
+.B \-\-limit\-rate
+with the rate of the file keeps it at the speed of a player. Standard input and a pipe work too.
+.PP
+The status is 2 for an application or a stream that the server refuses, with its reason in the line before that, 18
+for a connection that ends in the middle of a stream, 26 for an upload that is not an FLV file, and 55 for a server that goes away
+during an upload. The original reports success for three of these: a cut stream, a cut upload, and an upload whose file ends
+within a tag.
+.PP
+.BR \-I ,
+.BR \-r ,
+.BR \-d ,
+and
+.B \-u
+do nothing here, as in the original, and a login in the URL does not go out.
+.B \-C
+leaves out the first bytes, which is right for a stored stream only. The original appends the whole stream to the part that is there.
 .SH SMB
 .B smb://HOST/SHARE/FILE
 names a file in a share of a server of Windows or Samba on port 445, and FILE can have folders in front of its
@@ -1780,8 +1809,13 @@ carriage return counts, and is not a part of the output. In the parameters of an
 .B \-v
 shows a dot for each control character.
 .PP
-The original has more protocols: rtmp and its relatives. A URL
+The original has more protocols: rtmpt, rtmpts, rtmpe, and rtmpte, which hide RTMP in HTTP or in a cipher that no one has published. A URL
 with one of them ends with status 1.
+.PP
+The start of an FLV file from
+.B rtmp
+always says that it has video and sound, where the original looks at the first parts. A stream whose times are all zero arrives, where the
+original writes nothing. When a publisher leaves, the download ends, where the original waits for the next one.
 .PP
 SMB has no dialect after SMB 1 here, as in the original. A server that would take the password itself, without
 a challenge, does not get it. The older one of the two answers to a challenge, which is the easiest to break,
@@ -1891,6 +1925,6 @@ RFC 1928, RFC 1929, RFC 1939, RFC 2195, RFC 2229, RFC 2326, RFC 2347, RFC 2348, 
 RFC 2831, RFC 3168, RFC 3207, RFC 3246, RFC 3492, RFC 3501, RFC 3596, RFC 3961, RFC 3962, RFC 4120, RFC 4121, RFC 4178, RFC 4217, RFC 4251, RFC 4252, RFC 4253, RFC 4254, RFC 4256, RFC 4266, RFC 4344, RFC 4422, RFC 4511,
 RFC 4512, RFC 4513, RFC 4515, RFC 4516, RFC 4559, RFC 4954, RFC 5034, RFC 5092, RFC 5246, RFC 5280, RFC 5321, RFC 5647, RFC 5656, RFC 5865, RFC 5929, RFC 6066, RFC 6455, RFC 6668, RFC 6761, RFC 6806, RFC 6960, RFC 7292, RFC 7366, RFC 7468, RFC 7541, RFC 7628, RFC 7838,
 RFC 7914, RFC 7932, RFC 8009, RFC 8018, RFC 8305, RFC 8308, RFC 8332, RFC 8446, RFC 8484, RFC 8622, RFC 8684, RFC 8709, RFC 8731, RFC 8878, RFC 8999, RFC 9000, RFC 9001, RFC 9002, RFC 9110, RFC 9112, RFC 9113, RFC 9114, RFC 9204, RFC 9987, RFC 10042, the drafts draft\-ietf\-secsh\-filexfer\-02, draft\-ietf\-sshm\-strict\-kex, and draft\-ietf\-sshm\-chacha20\-poly1305 of the IETF, the OASIS standard MQTT 3.1.1, and Microsoft's
-MS-CIFS, MS-NLMP, and MS-SMB.
+MS-CIFS, MS-NLMP, and MS-SMB, and Adobe's Real\-Time Messaging Protocol 1.0, Action Message Format AMF 0, and Video File Format 10.1.
 .SH SEE ALSO
 .BR wget (1)
