@@ -33,7 +33,7 @@ fn renewal_default_cost() {
     let mut db = password_db();
     let old = Secret(b"old password".to_vec());
     let new = Secret(b"new\xffpassword".to_vec());
-    db.passwords[0][1] = passwords::hash(&old.0, 100_000).unwrap();
+    db.passwords[0][1] = passwords::Method::default().hash(&old.0).unwrap();
     renew_row(&mut db, "ann", &old, &new).unwrap();
     assert!(db.passwords[0][1].starts_with(b"$6$rounds=500000$"));
     passwords::verify(&db.passwords[0][1], &new).unwrap();
@@ -52,7 +52,7 @@ fn a_first_password_fills_only_an_install_lock_or_an_empty_field() {
         assert_eq!(db.passwords[0][2], ac::today().to_string().into_bytes());
     }
     // A hash, an administrator's lock in front of one, `*`, and any other lock stay as they are.
-    let set = passwords::hash(b"old password", 1000).unwrap();
+    let set = passwords::Method::default().hash(b"old password").unwrap();
     let locked = [&b"!"[..], &set].concat();
     for field in [set, locked, b"*".to_vec(), b"!!".to_vec(), b"!*".to_vec()] {
         let mut db = password_db();
@@ -429,7 +429,8 @@ fn pwck_sorts_up_to_an_entry_of_nis_and_looks_at_kinds() {
 }
 
 /// SOURCE_DATE_EPOCH pins the change day only for a real user ID of 0, so a
-/// caller who is not root cannot move the aging of a password with it.
+/// caller who is not root cannot move the aging of a password with it. The options
+/// of passwd that set no password leave the day alone.
 #[test]
 fn only_root_pins_the_change_day() {
     let real = bu_sys::user_ids().0;
@@ -455,7 +456,9 @@ fn only_root_pins_the_change_day() {
             .find(|r| r.starts_with(format!("{user}:").as_bytes()))
             .unwrap();
         let day = parse::id(row.split(|b| *b == b':').nth(2).unwrap()).unwrap();
-        if real == 0 {
+        if line.starts_with("passwd -d") {
+            assert_eq!(day, 1, "{line}");
+        } else if real == 0 {
             assert_eq!(day, 2, "{line}");
         } else {
             assert!(day == before || day == after, "{line}: day {day}");

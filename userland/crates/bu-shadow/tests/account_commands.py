@@ -80,9 +80,33 @@ with tempfile.TemporaryDirectory(dir=".") as temp:
 
     run("adduser", "--system", "--group", "daemonx")
     assert b":/nonexistent:/usr/sbin/nologin\n" in (etc / "passwd").read_bytes()
+    # Each method that the original has, but for yescrypt and the clear text.
+    for args, start in (
+        (("-c", "SHA256", "-s", "999"), b"$5$rounds=1000$"), (("-c", "MD5"), b"$1$"), (("-m",), b"$1$"),
+        (("-c", "DES"), b""), (("-c", "SHA512", "-s", "2000"), b"$6$rounds=2000$"),
+    ):
+        run("chpasswd", *args, data=b"a:secret22\n")
+        run("chgpasswd", *args, data=b"staff:secret22\n")
+        for name in ("shadow", "gshadow"):
+            field = next(row for row in (etc / name).read_bytes().splitlines() if row[:2] in (b"a:", b"st")).split(b":")[1]
+            assert field.startswith(start) and (start or len(field) == 13), (args, field)
     before = (etc / "shadow").read_bytes()
-    run("chpasswd", "-c", "SHA256", "-s", "1000", data=b"a:secret22\n", success=False)
+    for method in ("YESCRYPT", "NONE", "BCRYPT", "sha512"):
+        run("chpasswd", "-c", method, data=b"a:secret22\n", success=False,
+            says=b"unsupported crypt method: " + method.encode())
+        run("chgpasswd", "-c", method, data=b"staff:secret22\n", success=False)
     assert (etc / "shadow").read_bytes() == before
+    run("newusers", data=b"batch:::batchers:::\n")
+    assert b"batchers:*::\n" in (etc / "gshadow").read_bytes()
+    run("userdel", "batch")
+    run("groupdel", "batchers")
+    (etc / "default").mkdir()
+    put("default/useradd", b"SHELL=/bin/sh\n")
+    run("useradd", "-D", "-b", "/people")
+    assert (etc / "default/useradd-").read_bytes() == b"SHELL=/bin/sh\n"
+    for file in (etc / "default").iterdir():
+        file.unlink()
+    (etc / "default").rmdir()
 
     shadow = etc / "shadow"
     before = shadow.read_bytes()
@@ -96,7 +120,10 @@ with tempfile.TemporaryDirectory(dir=".") as temp:
     assert b"b:" + hashes[1] not in shadow.read_bytes()
     before = shadow.read_bytes()
     run("passwd", "b", data=b"abc\nabd\n", success=False)
+    run("passwd", "-s", "b", data=b"\n", success=False)
     assert shadow.read_bytes() == before
+    run("passwd", "--stdin", "b", data=b"abc\nabd\n")
+    assert shadow.read_bytes() != before
     run("passwd", "-l", "a")
     assert b"a:!" + hashes[0] in shadow.read_bytes()
     run("passwd", "-u", "a")

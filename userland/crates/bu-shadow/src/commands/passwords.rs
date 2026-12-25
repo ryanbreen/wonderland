@@ -16,10 +16,6 @@ fn unchanged() -> Failure {
 const PASSWORDLESS: &str = "unlocking the password would result in a passwordless account.\n\
      You should set a password with usermod -p to unlock the password of this account.";
 
-pub(super) fn unsupported(method: &[u8]) -> Failure {
-    Kind::Option.with(format!("unsupported crypt method: {}", shown(method)))
-}
-
 pub(super) fn prompt(message: &str) -> Result<Secret> {
     let tty = fs::OpenOptions::new()
         .read(true)
@@ -66,18 +62,53 @@ pub(super) fn verify(stored: &[u8], input: &Secret) -> Result<()> {
         Err("authentication failed".into())
     }
 }
-pub(super) fn hash(pw: &[u8], rounds: u32) -> Result<Vec<u8>> {
-    if !(1..=session::MAX_PASSWORD).contains(&pw.len()) {
-        return Err("password must contain 1 to 1024 bytes".into());
+/// How a new password is hashed: the start of a setting of crypt(5), and the
+/// length of its salt.
+pub(super) struct Method(String, usize);
+impl Default for Method {
+    fn default() -> Self {
+        Self(format!("$6$rounds={}$", bu_crypt::DEFAULT_ROUNDS), 16)
     }
-    Ok(bu_crypt::crypt(pw, &format!("$6$rounds={rounds}${}", bu_crypt::salt()?))?.into_bytes())
+}
+impl Method {
+    /// The method that chpasswd and chgpasswd are asked for. The rounds are those
+    /// of the SHA methods, within the limits of crypt(5), and 0 is the usual number.
+    pub(super) fn asked(a: &Args) -> Result<Self> {
+        let rounds = match a.get("sha-rounds") {
+            None => 0,
+            Some(n) => edit::typed("numeric argument", n)?,
+        };
+        let rounds = match rounds {
+            0 => bu_crypt::DEFAULT_ROUNDS,
+            n => n.clamp(1000, 999_999_999),
+        };
+        let sha = |id| Self(format!("${id}$rounds={rounds}$"), 16);
+        Ok(match a.get("crypt-method") {
+            _ if a.has("md5") => Self("$1$".into(), 8),
+            None | Some(b"SHA512") => sha(6),
+            Some(b"SHA256") => sha(5),
+            Some(b"MD5") => Self("$1$".into(), 8),
+            Some(b"DES") => Self(String::new(), 2),
+            Some(other) => {
+                let text = format!("unsupported crypt method: {}", shown(other));
+                return Err(Kind::Option.with(text));
+            }
+        })
+    }
+    pub(super) fn hash(&self, pw: &[u8]) -> Result<Vec<u8>> {
+        if !(1..=session::MAX_PASSWORD).contains(&pw.len()) {
+            return Err("password must contain 1 to 1024 bytes".into());
+        }
+        let setting = format!("{}{}", self.0, &bu_crypt::salt()?[..self.1]);
+        Ok(bu_crypt::hash(pw, &setting)?.into_bytes())
+    }
 }
 /// The hash of a password that a user chooses.
 pub(super) fn chosen(pw: &Secret) -> Result<Vec<u8>> {
     if pw.0.len() < LEAST {
         return Err(format!("password must contain {LEAST} to 1024 bytes").into());
     }
-    hash(&pw.0, bu_crypt::DEFAULT_ROUNDS)
+    Method::default().hash(&pw.0)
 }
 /// Ask for a new password of at least `least` bytes twice, up to three times.
 pub(super) fn new_password(least: usize) -> Result<Vec<u8>> {
@@ -108,9 +139,19 @@ pub(super) fn new_password_from(
         } else if first.0.len() < least {
             bu_sys::eprintln!("You must choose a longer password.");
         } else {
-            return hash(&first.0, bu_crypt::DEFAULT_ROUNDS);
+            return Method::default().hash(&first.0);
         }
     }
+    Err(unchanged())
+}
+/// The new password of -s: one line of the input, or what there is, unasked.
+fn given() -> Result<Vec<u8>> {
+    let why = match answer("") {
+        Ok(new) if !new.0.is_empty() => return Method::default().hash(&new.0),
+        Err(why) if why.kind != Kind::Ended => why.to_string(),
+        _ => "No password has been supplied.".into(),
+    };
+    bu_sys::eprintln!("{why}");
     Err(unchanged())
 }
 fn report(out: &mut impl Write, row: &Row) -> Result<()> {
@@ -175,6 +216,9 @@ pub(super) fn change(db: &mut Db, a: &Args, uid: u32, user: &[u8]) -> Result<()>
         }
         return report(&mut std::io::stdout(), row);
     }
+    if a.has("stdin") && uid != 0 {
+        return Err(Kind::Option.with("only root can use --stdin/-s option"));
+    }
     if !updates(a) {
         if uid != 0 {
             bu_sys::println!("Changing password for {}.", shown(user));
@@ -194,7 +238,10 @@ pub(super) fn change(db: &mut Db, a: &Args, uid: u32, user: &[u8]) -> Result<()>
                 return Err("password change not permitted".into());
             }
         }
-        row[1] = new_password(if uid == 0 { 1 } else { LEAST })?;
+        row[1] = match a.has("stdin") {
+            true => given()?,
+            false => new_password(if uid == 0 { 1 } else { LEAST })?,
+        };
         row[2] = change_day().to_string().into_bytes();
         return Ok(());
     }
@@ -218,13 +265,12 @@ pub(super) fn change(db: &mut Db, a: &Args, uid: u32, user: &[u8]) -> Result<()>
         }
         row[1].remove(0);
     }
-    // The reference records the change day for -l and -u, even when the
-    // password was already locked.
-    if a.has("lock") || a.has("unlock") {
-        row[2] = change_day().to_string().into_bytes()
-    }
     if a.has("delete") {
         row[1].clear();
+    }
+    // The original records a day here in a tree of -P, whatever changes, and
+    // leaves that of a system alone.
+    if a.has("prefix") {
         row[2] = change_day().to_string().into_bytes()
     }
     if a.has("expire") {
@@ -266,17 +312,7 @@ pub(super) fn batch_from(db: &mut Db, a: &Args, mut stdin: impl Read) -> Result<
         return Err(Kind::Combination.with("unexpected operand"));
     }
     one_form(a)?;
-    let method = a.get("crypt-method").unwrap_or(b"SHA512");
-    // The original has SHA256, so a wrong line comes first there.
-    let known = method == b"SHA256";
-    if method != b"SHA512" && !known {
-        return Err(unsupported(method));
-    }
-    let rounds = a
-        .get("sha-rounds")
-        .map(number)
-        .transpose()?
-        .unwrap_or(bu_crypt::DEFAULT_ROUNDS);
+    let method = Method::asked(a)?;
     const LIMIT: usize = 1 << 20;
     let mut input = Secret(vec![0; LIMIT + 1]);
     let mut used = 0;
@@ -304,18 +340,15 @@ pub(super) fn batch_from(db: &mut Db, a: &Args, mut stdin: impl Read) -> Result<
         user_row(&db.users, user).map_err(refuse)?;
         let n = user_row(&db.passwords, user).map_err(refuse)?;
         let value = &line[i + 1..];
-        if known {
-            continue;
-        }
         db.passwords[n][1] = if a.has("encrypted") {
             if value.is_empty() || value.contains(&b':') {
                 return Err("invalid password field".into());
             }
             value.to_vec()
         } else {
-            hash(value, rounds)?
+            method.hash(value)?
         };
         db.passwords[n][2] = change_day().to_string().into_bytes();
     }
-    if known { Err(unsupported(method)) } else { Ok(()) }
+    Ok(())
 }

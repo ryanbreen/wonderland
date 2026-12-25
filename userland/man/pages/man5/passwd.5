@@ -43,7 +43,9 @@ hyphen or a plus sign.
 The second field of /etc/shadow holds a password hash, and that of /etc/gshadow
 the hash of a group's password. passwd, gpasswd, chpasswd, chgpasswd, newusers,
 and su and login for an expired password write the method SHA512 ($6$), whatever
-ENCRYPT_METHOD in /etc/login.defs says. A hash of another method stays as it is
+ENCRYPT_METHOD in /etc/login.defs says. SHA_CRYPT_MIN_ROUNDS and
+SHA_CRYPT_MAX_ROUNDS there do not count either. Only \-c and \-m of chpasswd(8) and
+chgpasswd(8) choose another. A hash of another method stays as it is
 when another account or another field changes.
 .PP
 chfn, chsh, login, newgrp, passwd, sg, su, sudo, sudoedit, sulogin, and vlock

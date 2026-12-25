@@ -209,6 +209,10 @@ fn execute(tool: &str, args: &Args) -> Result<()> {
         commands::has_account_files()?;
     }
     let (real, effective) = bu_sys::user_ids();
+    let own = tool == "chage" && args.has("list") && !args.has("root") && !args.has("prefix");
+    if own && real != 0 && effective == 0 {
+        return age::own(args, real);
+    }
     if real != effective || (live && effective != 0) {
         return Err("root required".into());
     }
@@ -231,7 +235,7 @@ fn execute(tool: &str, args: &Args) -> Result<()> {
     let result = if tool == "chage" && args.has("list") {
         operation()
     } else if defaults {
-        cleanup::guarded(&root, defaults::FILE, operation)
+        cleanup::guarded(&root, &defaults::FILES, operation)
     } else {
         cleanup::journaled(&root, operation)
     };

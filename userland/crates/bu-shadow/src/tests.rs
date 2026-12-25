@@ -333,6 +333,10 @@ fn move_and_remove() {
         .unwrap();
     assert!(!home.exists());
     assert_eq!(fs::read(f.0.join("home/b/kept")).unwrap(), b"contents");
+    // A new place whose parent does not exist is a move that fails.
+    let failed = f.cmd("usermod", &[b"-d", b"/none/c", b"-m", b"a"]).unwrap_err();
+    assert_eq!(failed.kind, Kind::Files);
+    assert!(f.0.join("home/b/kept").exists());
     // A home in a place that others can change keeps the account and the mailbox.
     let above = |mode| {
         fs::set_permissions(f.0.join("home"), fs::Permissions::from_mode(mode)).unwrap();
@@ -344,6 +348,19 @@ fn move_and_remove() {
     f.cmd("userdel", &[b"-r", b"a"]).unwrap();
     assert!(!mail.exists());
     assert!(!f.0.join("home/b").exists());
+}
+
+/// A second account with the user ID 0 can go, root and the last one cannot.
+#[test]
+fn somebody_stays_root() {
+    let f = Fixture::new("toor");
+    f.put("passwd", "root:x:0:0::/:/bin/bsh\ntoor:x:0:0::/:/bin/bsh\n");
+    f.put("shadow", "root:!:1::::::\ntoor:!:1::::::\n");
+    f.cmd("userdel", &[b"-f", b"root"]).unwrap_err();
+    f.cmd("userdel", &[b"toor"]).unwrap();
+    f.put("passwd", "toor:x:0:0::/:/bin/bsh\n");
+    f.put("shadow", "toor:!:1::::::\n");
+    f.cmd("userdel", &[b"-f", b"toor"]).unwrap_err();
 }
 
 #[test]

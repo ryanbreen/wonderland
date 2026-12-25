@@ -409,7 +409,7 @@ pub fn replace(
 /// program gives it, and the lock that they share guards it. Nothing guards those of
 /// the other files, so theirs have the number of their process.
 pub fn staged(root: &Path, name: &str, pid: u32) -> PathBuf {
-    let own = if name == "default/useradd" {
+    let own = if name.starts_with("default/") {
         pid.to_string()
     } else {
         String::new()
@@ -471,7 +471,7 @@ fn stage(
     if !matches!(
         (name, mode),
         ("passwd" | "group", 0o644) | ("shadow" | "gshadow", 0o600) | ("sudoers", 0o440)
-            | ("subuid" | "subgid" | "default/useradd", 0o644)
+            | ("subuid" | "subgid" | "default/useradd" | "default/useradd-", 0o644)
     ) {
         return Err("invalid account file".into());
     }

@@ -196,7 +196,9 @@ pub(super) fn execute(tool: &str, a: &Args) -> Result<()> {
             "adduser" => files = adduser::prepare(&mut db, a, label)?,
             _ => return Err("unknown account operation".into()),
         }
-        if old == db && homes.is_none() {
+        // Another program's lock stops passwd also when the entry is as asked.
+        let locks = tool == "passwd" && passwords::updates(a);
+        if old == db && homes.is_none() && !locks {
             return Ok(());
         }
         guarded(&root, &old, |_| {
@@ -229,7 +231,9 @@ pub(super) fn execute(tool: &str, a: &Args) -> Result<()> {
         }
     }
     if tool == "passwd" && !a.has("status") {
-        if passwords::asks(a) {
+        if passwords::asks(a) && a.has("stdin") {
+            // Like the original, this says only what goes wrong.
+        } else if passwords::asks(a) {
             bu_sys::eprintln!("passwd: password updated successfully");
         } else if !a.has("quiet") {
             bu_sys::println!("passwd: password changed.");

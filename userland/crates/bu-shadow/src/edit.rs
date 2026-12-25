@@ -948,7 +948,9 @@ pub(super) fn user(
     let uid = number(&db.users[i][2])?;
     let home = db.users[i][5].clone();
     let deleting = tool == "userdel";
-    if deleting && uid == 0 {
+    // Somebody has to be root afterward.
+    let roots = db.users.iter().filter(|u| parse::id(&u[2]) == Some(0)).count();
+    if deleting && uid == 0 && (user == b"root" || roots == 1) {
         return Err("protected system account".into());
     }
     // The name, the IDs, and the home of an account stay while a process of it runs.
@@ -1079,13 +1081,22 @@ pub(super) fn user(
     if let Some(v) = place {
         db.users[i][5] = v.to_vec();
         if a.has("move-home") && path(v) != path(&home) {
-            let dest = ac::home_path(root, path(v))?;
-            if dest.try_exists().map_err(ioerr)? || fs::symlink_metadata(&dest).is_ok() {
-                return Err(Kind::Files.with(format!("directory {} exists", shown(v))));
+            let dest = ac::home_path(root, path(v));
+            if let Ok(dest) = &dest {
+                if dest.try_exists().map_err(ioerr)? || fs::symlink_metadata(dest).is_ok() {
+                    return Err(Kind::Files.with(format!("directory {} exists", shown(v))));
+                }
             }
             match ac::own_home(root, path(&home), uid)? {
                 Some(_) if uid == 0 => return Err("unsafe home".into()),
-                Some(old) => files.moved = Some((old, dest)),
+                Some(old) => {
+                    let dest = dest.map_err(|why| {
+                        let (from, to) = (shown(&home), shown(v));
+                        let text = format!("cannot rename directory {from} to {to}: {why}");
+                        Kind::Files.with(text)
+                    })?;
+                    files.moved = Some((old, dest))
+                }
                 None => warning(
                     "usermod",
                     &[

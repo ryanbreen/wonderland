@@ -12,6 +12,8 @@ The new password is stored with the method SHA512 ($6$), not with the yescrypt o
 .PP
 Database files are limited to 1 MiB. Only a process without elevated IDs may select an offline tree.
 .PP
+The day of the last change becomes today with a new password, and 0 with \-e. The other options leave it as it is, but below the DIR of \-P each of them sets it to today, as with the original.
+.PP
 Without LOGIN, passwd sets the password of the caller, or shows the caller's entry with \-S. The options that change another field need LOGIN, and passwd ends with status 2 without it.
 .SH OPTIONS
 .TP
@@ -48,6 +50,9 @@ Set the warning interval.
 .B \-q, \-\-quiet
 Omit the message after a change of the other fields.
 .TP
+.B \-s, \-\-stdin
+Take the new password from standard input, without a question: the first line there, or all of it where there is no end of a line. Only root can use this, and the exit status is otherwise 6. Without a password there, nothing changes, and the exit status is 10, where that of the original is 0. With an option that changes another field, or with \-S, nothing is read.
+.TP
 .B \-P, \-\-prefix DIR
 Read and update account files below DIR.
 .TP
@@ -73,9 +78,8 @@ An option is not known, or its value is wrong.
 .B 10
 The password was not changed.
 .SH LIMITS
-\-k (\-\-keep\-tokens), \-r (\-\-repository), and \-s (\-\-stdin) of the original
-are missing, and are refused as unknown options. A password already comes from
-standard input when that is not a terminal. The options \-l, \-u, and \-d of one
+\-k (\-\-keep\-tokens) and \-r (\-\-repository) of the original
+are missing, and are refused as unknown options. The options \-l, \-u, and \-d of one
 run exclude each other here.
 .SH FILES
 .TP
