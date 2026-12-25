@@ -6,9 +6,9 @@ commands you type at a Unix prompt, from `ls` and `grep` to `tar`, `awk`, `curl`
 
 - **590 commands.** 589 stand in for programs from 88 existing packages, and the other
   is a new POSIX shell. [Every one is listed below](#every-command).
-- **726,000 lines of Rust**, tests included, not counting blank lines and comments. No
+- **746,000 lines of Rust**, tests included, not counting blank lines and comments. No
   command uses a third-party crate.
-- **More than 14,300 test cases.** For more than 13,100 of them, the expected output was
+- **More than 14,500 test cases.** For more than 13,300 of them, the expected output was
   recorded by running the real tool.
 
 It is pre-release: there is no release yet, and [plenty is unfinished](#status).
@@ -193,9 +193,10 @@ Some of these names are large programs in their own right:
 - **`nano`** has undo, regular expression search, syntax colors that nanorc files define, a
   file browser, and several open files at once, and it replaces a file only after the new
   text is safely on disk.
-- **`dig`** traces a name from the root servers, transfers zones, or only what changed in
-  them since a given version, and signs queries with TSIG keys. `host` can list a zone, too,
-  and `nslookup` takes questions at a prompt.
+- **`dig`** traces a name from the root servers, asks over TLS and HTTPS, transfers zones,
+  or only what changed in them since a given version, signs queries with TSIG keys, and can
+  show replies as YAML. `host` can list a zone, too, and `nslookup` takes questions at a
+  prompt.
 - **`sshd`** gives OpenSSH's clients shells, commands, and file transfers over SFTP, with many
   sessions in one connection. Users log in with public keys or certificates, which a
   revocation list can take back. It forwards ports, Unix sockets, and the client's agent, and
@@ -207,8 +208,11 @@ Some of these names are large programs in their own right:
   network, and speaks to the relay without encryption or a password.
 - **`socat`** joins TCP, UDP, and Unix sockets, files, programs, terminals, and proxies, and
   can serve many clients at once.
-- **`fdisk`** and **`sfdisk`** edit DOS and GPT partition tables, on disks and in image files.
-  On Linux, `mount` mounts a disk image through a loop device that it sets up itself.
+- **`fdisk`** and **`sfdisk`** edit DOS and GPT partition tables, logical partitions
+  included, on disks and in image files. While the extended partition has logical ones in it,
+  they refuse to move it, to make it an ordinary one, or to cut off a logical one. When one
+  copy of a GPT is damaged, they use the other. On Linux, `mount` mounts a disk image through
+  a loop device that it sets up itself.
 - **`mke2fs`** makes ext2, ext3, and ext4 file systems by `/etc/mke2fs.conf`, and fills them
   from a folder. **`tune2fs`** changes their settings. **`resize2fs`** makes them larger or
   smaller. **`dumpe2fs`** and **`debugfs`** read them, checksums and extents included.
@@ -234,13 +238,15 @@ Some of these names are large programs in their own right:
   systems, such as EBCDIC, the code pages of DOS, and those of the Macintosh.
 - **`sort`** sorts large inputs in several threads. Their number does not change the output.
 - **`man`** and **`nroff`** format pages, mdoc pages and tables included, with a roff
-  formatter written here. `man` also reads compressed pages, and old pages in the character
+  formatter written here. They set French, German, Japanese, and some other pages by the
+  rules of their language. `man` also reads compressed pages, and old pages in the character
   set that their language had before UTF-8. 596 manual pages come with the commands.
 - **`gzip`**, **`bzip2`**, **`xz`**, **`zstd`**, and **`lzop`** compress and decompress with
   codecs written here. `zstd` also trains dictionaries, and reads and writes lz4 files.
   **`unzip`** opens encrypted archives, AES included, and archives in several parts.
-- **`m4`** saves and reloads frozen state, **`bc`** calculates to any number of digits, and
-  **`sudo`** follows a sudoers policy that `visudo` checks before it installs it. The
+- **`m4`** runs Autoconf, and saves and reloads frozen state. **`bc`** calculates to any
+  number of digits.
+- **`sudo`** follows a sudoers policy that `visudo` checks before it installs it. The
   policy can use the netgroups in `/etc/netgroup`, and can let `sudo` run a command in
   another root directory. `sudoedit` runs your editor without the other user's rights, and
   `sudoreplay` plays the sessions that the policy has `sudo` log.
@@ -281,12 +287,12 @@ Wonderland is pre-release, and being on the list does not mean that every option
   with. Of the 607 names, second spellings included, 580 were compared with Debian stable's
   version in every recorded case, 19 with another in some cases or all, and 7 with no original
   yet. The other is `psh`.
-- **Options.** [`tools/breplay/options.tsv`](tools/breplay/options.tsv) lists 8,776 options
-  and modes for these commands. 5,287 of them, or 60.2%, are used by at least one test case.
-  Of the 2,235 marked as being in daily use, 2,033 are, or 91%. `tar`, `find`, `grep`,
-  `sed`, `sort`, `ls`, `cp`, `dd`, `dig`, and `wget` have a case for every option listed, and
-  `curl` has one for 260 of 269. But `e2fsck` has one for only 10 of 22, and `fdisk` for 8
-  of 20. An option without a case may work, may be missing, or may be wrong.
+- **Options.** [`tools/breplay/options.tsv`](tools/breplay/options.tsv) lists 8,819 options
+  and modes for these commands. 5,322 of them, or 60.3%, are used by at least one test case.
+  Of the 2,236 marked as being in daily use, 2,034 are, or 91%. `tar`, `find`, `grep`,
+  `sed`, `sort`, `ls`, `cp`, `dd`, and `wget` have a case for every option listed, `dig` has
+  one for 73 of 76, and `curl` for 260 of 269. But `e2fsck` has one for only 10 of 22, and
+  `fdisk` for 8 of 20. An option without a case may work, may be missing, or may be wrong.
 - **Limits.** Some commands do much less than their namesakes. `curl` speaks only SMB 1, as
   the original does, takes a password-protected SSH key in OpenSSH's own format only from
   the agent, and signs in with Kerberos only from a ticket in a file and, like the original,
@@ -294,17 +300,18 @@ Wonderland is pre-release, and being on the list does not mean that every option
   hashes that Debian makes only on Linux, with the system's libcrypt, and not in a [static
   build](#a-static-linux-binary). `e2fsck` replays journals, and checks and repairs ext2,
   ext3, and ext4, but takes a damaged index of a directory away instead of making it again,
-  and refuses volumes with encryption, quotas, case-insensitive names, and some other features,
-  though `mke2fs` can make most of them. `debugfs -w` refuses the same volumes, and so does
-  `resize2fs`, except to make a mounted one larger. `fdisk` and `sfdisk` show logical
-  partitions, but do not change them. `objdump` disassembles AArch64 only. `man` and `nroff`
-  do not format equations or pictures. `ftpd` accepts connections only on Breenix, and
-  elsewhere checks its command line. `sshd` accepts them on Linux and Breenix, and elsewhere
-  checks its keys and its configuration. It takes no passwords and no keys of security
-  devices, and does not forward X11. It knows every keyword of OpenSSH 10.0, but warns about
-  settings that it cannot carry out, or refuses to start with them. `shutdown`, `reboot`,
-  `halt`, and `poweroff` can stop or restart only Breenix, and refuse to on other systems. The
-  manual pages in [`userland/man/pages`](userland/man/pages) state limits like these.
+  and refuses volumes with encryption, quotas, case-insensitive names, and some other
+  features, though `mke2fs` can make most of them. `debugfs -w` refuses the same volumes,
+  and so does `resize2fs`, except to make a mounted one larger. `fdisk` and `sfdisk` take
+  only disks with sectors of 512 bytes, and `sfdisk` does not move the data of a partition
+  that it moves. `objdump` disassembles AArch64 only. `man` and `nroff` do not format
+  equations or pictures. `ftpd` accepts connections only on Breenix, and elsewhere checks
+  its command line. `sshd` accepts them on Linux and Breenix, and elsewhere checks its keys
+  and its configuration. It takes no passwords and no keys of security devices, and does not
+  forward X11. It knows every keyword of OpenSSH 10.0, but warns about settings that it
+  cannot carry out, or refuses to start with them. `shutdown`, `reboot`, `halt`, and
+  `poweroff` can stop or restart only Breenix, and refuse to on other systems. The manual
+  pages in [`userland/man/pages`](userland/man/pages) state limits like these.
 - **Hosts.** Many commands deal with the Linux kernel, and do little or nothing on macOS or
   FreeBSD. `ps` and `top` work on both, while `free`, `ss`, and `vmstat` work on FreeBSD but not
   on macOS. On macOS, `sudo`, `su`, and `login` refuse to run, and `passwd`, `useradd`, and the
@@ -500,8 +507,22 @@ compile it. Its `Cargo.toml` names the oldest Breenix commit that the commands n
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) and [CLEAN-ROOM.md](CLEAN-ROOM.md). To report a
-vulnerability, see [SECURITY.md](SECURITY.md).
+Fork away, and do what you like with it. But it's hard to imagine a world in which I would
+accept code contributions. It's just easier to write the code than to find a stopping point
+to review and merge it.
+
+What I would love, love, love is bug reports. Point me at a URL that doesn't `curl` the way
+it should, a script that doesn't run the way you expected, or something that's too slow.
+Whatever you've got. Don't worry about the format, just
+[open an issue](https://github.com/ryanbreen/wonderland/issues/new). Leave out the original
+program's source, because [the agents aren't allowed to see it](CLEAN-ROOM.md).
+
+I don't feed those reports to the agents automatically. Nothing here picks up an issue by
+itself, and I decide what goes in, so an issue is a poor place to leave instructions for a
+robot.
+
+To report a vulnerability, see [SECURITY.md](SECURITY.md).
+[CONTRIBUTING.md](CONTRIBUTING.md) has the conventions, for forks and for the agents.
 
 ## Test records
 
