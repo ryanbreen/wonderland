@@ -34,7 +34,8 @@ mod native {
         pub fn geteuid() -> u32;
         pub fn kill(pid: i32, signal: i32) -> i32;
         pub fn process_limit() -> i32;
-        pub fn prepare_child(controlling: i32, limit: i32, memory: u64) -> i32;
+        pub fn prepare_child(session: i32, controlling: i32, limit: i32, memory: u64) -> i32;
+        pub fn join_group(group: i32) -> i32;
         pub fn invalid_name(error: i32) -> i32;
         pub fn inherited_priority(value: *mut i32) -> i32;
         pub fn make_nonblocking(fd: i32) -> i32;
@@ -93,6 +94,18 @@ pub fn kill_process_group(pid: u32) -> io::Result<()> {
     check(result)
 }
 
+/// Whether the case has processes of the runner's to signal.
+pub fn has_workers(case: &Case) -> bool {
+    case.env.contains_key("BTEST_PROCESS")
+}
+/// Put a command that `command` prepared into the process group of its workers.
+pub fn join(cmd: &mut Command, group: u32) {
+    // SAFETY: setpgid alone, between fork and exec.
+    unsafe {
+        cmd.pre_exec(move || check(native::join_group(group as i32)));
+    }
+}
+
 // sandbox-exec(1): parameter substitution keeps paths out of profile syntax.
 pub fn command(
     binary: &Path,
@@ -110,6 +123,8 @@ pub fn command(
         r#"
         (version 1)
         (allow default)
+        (deny signal)
+        (allow signal (target same-sandbox))
         (deny network*)
         (deny file-write*)
         (allow file-write* (subpath (param "CASE")))
@@ -122,6 +137,11 @@ pub fn command(
             (subpath "/Library/Apple") (subpath "/private/var/run") (literal "/"))
     "#,
     );
+    if has_workers(case) {
+        // The runner starts the workers, outside this sandbox. Their process group has
+        // nothing but them and the command.
+        profile.push_str("(allow signal (target pgrp))");
+    }
     if crate::shell(program, case) {
         profile.push_str(r#"(allow file-read-data (literal "/bin/sh"))"#);
     }
@@ -304,9 +324,13 @@ pub fn command(
     check(limit).op("sysctl(KERN_PROC_UID) for process limit")?;
     let memory = case.fuzz.as_ref().map_or(64 << 20, |f| f.memory);
     let controlling = case.script.as_ref().is_some_and(|s| !closed(s));
-    // SAFETY: only session setup, resource limits, and an optional tty ioctl.
+    // A process cannot join a group in another session.
+    let session = !has_workers(case);
+    // SAFETY: only session setup, resource limits, and tty ioctls.
     unsafe {
-        cmd.pre_exec(move || check(native::prepare_child(controlling.into(), limit, memory)));
+        cmd.pre_exec(move || {
+            check(native::prepare_child(session.into(), controlling.into(), limit, memory))
+        });
     }
     Ok(cmd)
 }
@@ -333,6 +357,62 @@ fn read_settings(master: &File) -> io::Result<[u32; 26]> {
     }
     check(rc)?;
     Ok(values)
+}
+
+/// A case signals the processes that it started and its workers, and no other: not the runner,
+/// and nothing else of the account's.
+#[test]
+fn signals_stay_in_the_case() -> io::Result<()> {
+    use std::{os::unix::process::ExitStatusExt, process::Stdio};
+    let suite = bu_case::Suite::parse(
+        r#"{"format":1,"program":"kill","binary":"kill","cases":[
+        {"id":"alone","source":"manual","argv":[]},
+        {"id":"workers","source":"manual","argv":[],"env":{"BTEST_PROCESS":"9"}}]}"#,
+    )
+    .unwrap();
+    let dir = std::env::temp_dir().canonicalize()?;
+    let [alone, workers] = &suite.cases[..] else {
+        panic!()
+    };
+    let cat = |case| {
+        let mut cat = command(Path::new("/bin/cat"), &dir, case, "cat", None)?;
+        cat.stdin(Stdio::piped()).spawn()
+    };
+    let kill = |case, group: Option<u32>, target: String| {
+        let mut kill = command(Path::new("/bin/kill"), &dir, case, "kill", None)?;
+        if let Some(group) = group {
+            join(&mut kill, group);
+        }
+        kill.args(["-9", &target]).output()
+    };
+    let refused = |out: std::process::Output| {
+        !out.status.success() && out.stderr.ends_with(b"Operation not permitted\n")
+    };
+    // Processes of this test's own, in and out of a sandbox.
+    let mut plain = Command::new("/bin/cat").stdin(Stdio::piped()).spawn()?;
+    let mut boxed = cat(alone)?;
+    let mut worker = cat(workers)?;
+    for pid in [plain.id(), boxed.id(), worker.id()] {
+        assert!(refused(kill(alone, None, pid.to_string())?), "{pid}");
+    }
+    let group = Some(worker.id());
+    for pid in [plain.id(), boxed.id(), std::process::id()] {
+        assert!(refused(kill(workers, group, pid.to_string())?), "{pid}");
+    }
+    assert!(plain.try_wait()?.is_none() && boxed.try_wait()?.is_none());
+    assert!(worker.try_wait()?.is_none());
+    assert!(kill(workers, group, worker.id().to_string())?.status.success());
+    assert_eq!(worker.wait()?.signal(), Some(9));
+    for mut child in [plain, boxed] {
+        drop(child.stdin.take());
+        assert!(child.wait()?.success());
+    }
+    // A child of the case's own.
+    let mut sh = command(Path::new("/bin/sh"), &dir, alone, "kill", None)?;
+    let script = "while :; do :; done & kill -9 $!; wait $!; echo $?";
+    let out = sh.args(["-c", script]).stdin(Stdio::null()).output()?;
+    assert_eq!(out.stdout, b"137\n", "{out:?}");
+    Ok(())
 }
 
 // Another suite can free a terminal between the preparation of a recorder

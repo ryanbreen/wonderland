@@ -39,9 +39,10 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         "showkey",
         env!("CARGO_PKG_VERSION"),
         argv,
-        "Usage: showkey [-k|-s|-a]
+        "Usage: showkey [-k|-s|-a] [-t SECONDS]
 Show keycode presses and releases (-k), hexadecimal scan bytes (-s),
-or translated bytes (-a). Stop after ten idle seconds or, for -a, Ctrl-D.",
+or translated bytes (-a). Stop after ten idle seconds, or SECONDS
+(-t, --timeout), or, for -a, Ctrl-D.",
         &[("ascii", b'a'), ("scancodes", b's'), ("keycodes", b'k')],
         run,
     )
@@ -52,6 +53,10 @@ fn run(args: Args) -> io::Result<()> {
         return ascii();
     }
     let dev = args.device()?;
+    let idle = match args.timeout {
+        Some(0) => Duration::MAX,
+        given => Duration::from_secs(given.unwrap_or(10)),
+    };
     // The keys come from the console that was found, which may not be
     // standard input.
     bu_sys::launch::redirect(&dev.0, 0)?;
@@ -61,7 +66,7 @@ fn run(args: Args) -> io::Result<()> {
         dev.set_mode(if mode == b'k' { K_MEDIUMRAW } else { K_RAW })?;
         let end = line_ending(&io::stderr());
         write!(bu_sys::messages(), "Reading keyboard input{end}")?;
-        show(&mut tty, mode, &mut bu_sys::stdout())
+        show(&mut tty, mode, idle, &mut bu_sys::stdout())
     })();
     let restored = dev.set_mode(saved);
     tty.restore()?;
@@ -76,7 +81,7 @@ fn line_ending(stream: &impl IsTerminal) -> &'static str {
         "\n"
     }
 }
-fn show(tty: &mut Terminal, mode: u8, out: &mut impl Write) -> io::Result<()> {
+fn show(tty: &mut Terminal, mode: u8, idle: Duration, out: &mut impl Write) -> io::Result<()> {
     let end = line_ending(&io::stdout());
     // showkey(1) specifies the idle deadline and scan line gap.
     let mut last = Instant::now();
@@ -86,7 +91,7 @@ fn show(tty: &mut Terminal, mode: u8, out: &mut impl Write) -> io::Result<()> {
         let timeout = if line {
             Duration::from_millis(100)
         } else {
-            Duration::from_secs(10)
+            idle
         };
         match tty.wait(timeout.saturating_sub(last.elapsed()))? {
             Event::Key(b) => {

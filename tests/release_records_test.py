@@ -121,8 +121,7 @@ class RecordsTest(unittest.TestCase):
             (records / f"{command}.json").write_text(json.dumps(record))
         flags = {"all": "-a", "keyword": "-k", "exact": "-f", "refuse-t": "-t",
                  "refuse-h": "-H", "refuse-x": "-X", "refuse-z": "-Z", "refuse-c": "-c",
-                 "refuse-d": "-d", "refuse-device": "-T", "refuse-u": "-u", "refuse-w": "-W",
-                 "refuse-warnings": "--warnings"}
+                 "refuse-d": "-d", "refuse-device": "-T", "refuse-u": "-u", "refuse-w": "-W"}
         man = dict(record, program="man", passed=len(flags),
                    cases=[dict(id=c, status="pass", detail=None) for c in flags],
                    options=dict(daily=["-a", "-f", "-k"], full=sorted(flags.values()),
@@ -138,7 +137,7 @@ class RecordsTest(unittest.TestCase):
         self.assertIn("-i (tested refusal)", page)
         self.assertIn("iuclc (host terminal rejects this mode)", page)
         self.assertIn("<td>man</td><td>3/7</td><td>3/40</td>", page)
-        for flag in ("-t", "-H", "-X", "-Z", "-c", "-d", "-T", "-u", "-W", "--warnings"):
+        for flag in ("-t", "-H", "-X", "-Z", "-c", "-d", "-T", "-u", "-W"):
             self.assertIn(f"{flag} (tested refusal)", page)
 
     def test_cache_drops_private_diagnostics(self):

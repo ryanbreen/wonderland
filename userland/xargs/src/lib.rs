@@ -1,6 +1,7 @@
 //! Build bounded argument vectors while reading stdin. The child's stdin
 //! belongs to it only when a separate argument file or tty was requested.
 #![forbid(unsafe_code)]
+use bu_collate::find;
 use bu_diag::Diagnostics;
 use bu_opt::{Arg, Spec};
 use std::{
@@ -389,7 +390,7 @@ impl Jobs<'_> {
         self.status = self.status.max(code);
         Ok(true)
     }
-    fn launch(&mut self, words: &[OsString]) -> io::Result<()> {
+    fn launch(&mut self, words: &[&OsStr]) -> io::Result<()> {
         let o = self.o;
         // Drain completed jobs even under -P0. Only block at capacity.
         while !self.children.is_empty() {
@@ -425,7 +426,7 @@ impl Jobs<'_> {
                 bu_sys::eprintln!()
             }
         }
-        let mut cmd = Command::new(&words[0]);
+        let mut cmd = Command::new(words[0]);
         cmd.args(&words[1..]);
         if o.tty {
             cmd.stdin(File::open("/dev/tty").map_err(|e| {
@@ -455,12 +456,12 @@ impl Jobs<'_> {
                 // only the unlaunched items, preserving the fixed command.
                 let mid = o.cmd.len() + (words.len() - o.cmd.len()) / 2;
                 self.launch(&words[..mid])?;
-                let mut rest = o.cmd.clone();
+                let mut rest: Vec<_> = o.cmd.iter().map(OsString::as_os_str).collect();
                 rest.extend_from_slice(&words[mid..]);
                 self.launch(&rest)?;
             }
             Err(e) => {
-                message(&words[0], &bu_diag::file_error(&e));
+                message(words[0], &bu_diag::file_error(&e));
                 self.status = if e.kind() == io::ErrorKind::NotFound {
                     127
                 } else {
@@ -492,42 +493,65 @@ fn replace(word: &OsStr, key: &[u8], item: &[u8], limit: usize) -> io::Result<Os
     Ok(OsString::from_vec(out))
 }
 
+/// Arguments that follow the fixed ones, one after another.
+#[derive(Default)]
+struct Words {
+    text: Vec<u8>,
+    /// Where each one ends.
+    ends: Vec<usize>,
+}
+impl Words {
+    fn push(&mut self, word: &[u8]) {
+        self.text.extend_from_slice(word);
+        self.ends.push(self.text.len());
+    }
+    fn iter(&self) -> impl Iterator<Item = &OsStr> {
+        let mut start = 0;
+        self.ends.iter().map(move |&end| {
+            let word = &self.text[start..end];
+            start = end;
+            OsStr::from_bytes(word)
+        })
+    }
+}
+
 struct Batch<'a, 'b> {
     jobs: &'a mut Jobs<'b>,
-    words: Vec<OsString>,
+    words: Words,
     bytes: usize,
     lines: usize,
     seen: bool,
 }
 impl Batch<'_, '_> {
     fn flush(&mut self) -> io::Result<()> {
-        let result = self.jobs.launch(&self.words);
-        self.words.truncate(self.jobs.o.cmd.len());
-        self.bytes = cost(&self.words);
+        let fixed = self.jobs.o.cmd.iter().map(OsString::as_os_str);
+        let words: Vec<_> = fixed.chain(self.words.iter()).collect();
+        let result = self.jobs.launch(&words);
+        self.words.text.clear();
+        self.words.ends.clear();
+        self.bytes = cost(&self.jobs.o.cmd);
         self.lines = 0;
         result
     }
-    fn item(&mut self, mut word: Vec<u8>) -> io::Result<bool> {
+    fn item(&mut self, word: &[u8]) -> io::Result<bool> {
         let o = self.jobs.o;
-        if let Some(end) = word.iter().position(|&b| b == 0) {
-            word.truncate(end);
-        }
-        if o.delim.is_none() && o.end.as_ref() == Some(&word) {
+        if o.delim.is_none() && o.end.as_deref() == Some(word) {
             return Ok(false);
         }
         self.seen = true;
         if let Group::Replace(key) = &o.group {
             let mut words = vec![o.cmd[0].clone()];
             for w in &o.cmd[1..] {
-                words.push(replace(w, key, &word, o.size)?);
+                words.push(replace(w, key, word, o.size)?);
                 if cost(&words) > o.size {
                     return Err(io::Error::other("argument list too long"));
                 }
             }
+            let words: Vec<_> = words.iter().map(OsString::as_os_str).collect();
             self.jobs.launch(&words)?;
         } else {
             if self.bytes + word.len() + 1 > o.size {
-                if self.words.len() == o.cmd.len()
+                if self.words.ends.is_empty()
                     || matches!(o.group, Group::Lines(_))
                     || o.strict && matches!(o.group, Group::Args(_))
                 {
@@ -543,8 +567,8 @@ impl Batch<'_, '_> {
                 }
             }
             self.bytes += word.len() + 1;
-            self.words.push(OsString::from_vec(word));
-            if matches!(o.group,Group::Args(n) if self.words.len()-o.cmd.len()>=n) {
+            self.words.push(word);
+            if matches!(o.group, Group::Args(n) if self.words.ends.len() >= n) {
                 self.flush()?
             }
         }
@@ -557,69 +581,111 @@ impl Batch<'_, '_> {
         }
         Ok(())
     }
-    fn read(&mut self, input: impl BufRead) -> io::Result<()> {
+    fn read(&mut self, mut input: impl BufRead) -> io::Result<()> {
         let o = self.jobs.o;
         let replace = matches!(o.group, Group::Replace(_));
+        // The bytes that end a run of plain ones, inside of quotation marks and outside.
+        let mut special = [false; 256];
+        for b in b"\0\n \t\\'\"" {
+            special[usize::from(*b)] = true;
+        }
         let mut word = Vec::new();
         let (mut quote, mut escaped, mut started, mut nonblank, mut warned) =
             (None, false, false, false, false);
-        for byte in input.bytes() {
-            let b = byte.map_err(|e| io::Error::other(bu_diag::file_error(&e)))?;
-            if word.len() > o.size {
-                return Err(io::Error::other("argument line too long"));
+        'input: loop {
+            let ready = match input.fill_buf() {
+                Ok(ready) => ready,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(io::Error::other(bu_diag::file_error(&e))),
+            };
+            if ready.is_empty() {
+                break;
             }
-            if let Some(d) = o.delim {
-                if b == d {
-                    if !self.item(std::mem::take(&mut word))? {
-                        break;
+            let mut rest = ready;
+            while let Some((&b, after)) = rest.split_first() {
+                if word.len() > o.size {
+                    return Err(io::Error::other("argument line too long"));
+                }
+                if let Some(d) = o.delim {
+                    let end = find(rest, d);
+                    let (part, after) = rest.split_at(end.unwrap_or(rest.len()));
+                    rest = after.get(1..).unwrap_or_default();
+                    // A zero byte is left out.
+                    if end.is_some() && word.is_empty() && find(part, 0).is_none() {
+                        if !self.item(part)? {
+                            break 'input;
+                        }
+                    } else {
+                        word.extend(part.iter().filter(|&&b| b != 0));
+                        if end.is_none() {
+                            break;
+                        }
+                        if !self.item(&word)? {
+                            break 'input;
+                        }
+                        word.clear();
                     }
                     self.line()?;
-                    started = false;
-                } else if b != 0 {
+                    if self.jobs.status >= 124 {
+                        return Ok(());
+                    }
+                    continue;
+                }
+                if !special[usize::from(b)] {
+                    let end = after.iter().position(|&b| special[usize::from(b)]);
+                    let (plain, after) = rest.split_at(end.map_or(rest.len(), |end| end + 1));
+                    word.extend_from_slice(plain);
+                    rest = after;
+                    started = true;
+                    escaped = false;
+                    continue;
+                }
+                rest = after;
+                if b == 0 {
+                    word.push(0);
+                    if !warned {
+                        bu_sys::eprintln!("xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?");
+                        warned = true
+                    }
+                } else if escaped {
                     word.push(b);
-                    started = true
-                }
-            } else if b == 0 {
-                word.push(0);
-                if !warned {
-                    bu_sys::eprintln!("xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?");
-                    warned = true
-                }
-            } else if escaped {
-                word.push(b);
-                escaped = false
-            } else if let Some(q) = quote {
-                if b == q {
-                    quote = None
-                } else if b == b'\n' {
-                    return Err(unmatched(q));
-                } else {
-                    word.push(b)
-                }
-            } else if b == b'\n' || matches!(b, b' ' | b'\t') && (!replace || !started) {
-                let complete = started;
-                if started {
-                    started = false;
-                    if !self.item(std::mem::take(&mut word))? {
-                        break;
+                    escaped = false
+                } else if let Some(q) = quote {
+                    if b == q {
+                        quote = None
+                    } else if b == b'\n' {
+                        return Err(unmatched(q));
+                    } else {
+                        word.push(b)
                     }
-                    nonblank = true;
+                } else if b == b'\n' || matches!(b, b' ' | b'\t') && (!replace || !started) {
+                    let complete = started;
+                    if started {
+                        started = false;
+                        if !self.item(before_zero(&word))? {
+                            break 'input;
+                        }
+                        word.clear();
+                        nonblank = true;
+                    }
+                    if b == b'\n' && complete && nonblank {
+                        self.line()?;
+                        nonblank = false
+                    }
+                } else {
+                    started = true;
+                    match b {
+                        b'\\' => escaped = true,
+                        b'\'' | b'"' => quote = Some(b),
+                        _ => word.push(b),
+                    }
                 }
-                if b == b'\n' && complete && nonblank {
-                    self.line()?;
-                    nonblank = false
-                }
-            } else {
-                started = true;
-                match b {
-                    b'\\' => escaped = true,
-                    b'\'' | b'"' => quote = Some(b),
-                    _ => word.push(b),
+                if self.jobs.status >= 124 {
+                    return Ok(());
                 }
             }
-            if self.jobs.status >= 124 {
-                return Ok(());
-            }
+            let used = ready.len();
+            input.consume(used);
         }
         // An empty last word counts for nothing without a newline or blank after it, also
         // when a quotation mark is all that is left of it.
@@ -627,13 +693,17 @@ impl Batch<'_, '_> {
             if let Some(q) = quote {
                 return Err(unmatched(q));
             }
-            self.item(word)?;
+            self.item(before_zero(&word))?;
         }
-        if self.words.len() > o.cmd.len() || (!self.seen && !o.skip && !replace) {
+        if !self.words.ends.is_empty() || (!self.seen && !o.skip && !replace) {
             self.flush()?
         }
         Ok(())
     }
+}
+/// What a command gets of a word: a zero byte ends it.
+fn before_zero(word: &[u8]) -> &[u8] {
+    &word[..find(word, 0).unwrap_or(word.len())]
 }
 fn unmatched(q: u8) -> io::Error {
     io::Error::other(format!(
@@ -670,14 +740,14 @@ fn run(o: &Options) -> io::Result<u8> {
     }
     let mut batch = Batch {
         jobs: &mut jobs,
-        words: o.cmd.clone(),
+        words: Words::default(),
         bytes,
         lines: 0,
         seen: false,
     };
-    let result = batch.read(input);
-    if result.is_err()
-        && batch.words.len() > o.cmd.len()
+    let wrong = batch.read(input).err().map(|e| DIAG.error(e, 1));
+    if wrong.is_some()
+        && !batch.words.ends.is_empty()
         && !o.strict
         && !matches!(o.group, Group::Lines(_))
     {
@@ -686,7 +756,11 @@ fn run(o: &Options) -> io::Result<u8> {
     while !jobs.children.is_empty() {
         jobs.reap(true, true)?;
     }
-    result.map(|()| jobs.status)
+    // What a command returned counts for more than wrong input.
+    Ok(match jobs.status {
+        0 => u8::from(wrong.is_some()),
+        status => status,
+    })
 }
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     bu_sys::restore_sigpipe();

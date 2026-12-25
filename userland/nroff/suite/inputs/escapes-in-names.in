@@ -1,0 +1,7 @@
+.nr f 2
+.nr s 10
+.ds n f
+.ds a \f[\En[f]]it\fP rom
+\*[a] \n[\E*[n]] \s[\En[s]/2u]small\s0 \n(\*[n]\E*[n]
+.ft \En[f]
+italic

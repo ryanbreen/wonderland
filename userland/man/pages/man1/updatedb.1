@@ -60,7 +60,12 @@ behind it, because the pruning and the printing follow. With
 .BR find (1)
 prunes nothing, so what is in the directories of
 .B \-\-prunepaths
-is then in the database, as in Debian's. The variable is
+is then in the database, as in Debian's. When
+.BR find (1)
+refuses an option, such as
+.BR \-L ,
+which must stand before the paths, the old database stays and the status is 1. Debian's
+puts an empty database in its place, and its status is 0. The variable is
 .BR FINDOPTIONS .
 .TP
 .BI \-\-localuser= user

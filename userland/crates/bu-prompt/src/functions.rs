@@ -193,7 +193,15 @@ impl Function {
         let found = FUNCTIONS
             .iter()
             .find(|(own, _)| own.as_bytes().eq_ignore_ascii_case(name));
-        found.map(|(_, function)| *function)
+        found.map(|(_, function)| function.known())
+    }
+
+    /// The command itself, for one that has two names.
+    pub fn known(self) -> Self {
+        match self {
+            Self::YankLastArg => Self::InsertLastArgument,
+            own => own,
+        }
     }
 
     pub fn name(self) -> &'static str {

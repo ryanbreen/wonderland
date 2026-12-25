@@ -339,6 +339,8 @@ pub struct Shell {
     /// The lines before the function that runs, which bash does not count for
     /// one that a command typed at a prompt calls.
     pub lines_before: usize,
+    /// How many lines of the command that is read are there.
+    pub typed_lines: usize,
     pub parameters: Vec<Bytes>,
     /// Whether `set` replaced them since the function or file began.
     pub replaced: bool,
@@ -390,12 +392,12 @@ pub struct Shell {
     pub directories: Vec<Bytes>,
     /// The built-ins that `enable -n` took away.
     pub disabled: BTreeSet<Bytes>,
-    /// Where in `saved` a command's own redirections start, while its
-    /// assignments are traced to the standard error from before them.
+    /// Where in `saved` the redirections of a command start for which the shell
+    /// itself writes to the standard error from before them: a trace of `psh`,
+    /// or how a process of the command died.
     pub trace_scope: Option<usize>,
-    /// Where the redirections of a command begin while the assignments before it
-    /// are made. In bash the substitutions in those run without them.
-    pub before: Option<usize>,
+    /// Whether the assignments before a command are made.
+    pub assigning: bool,
     /// How many functions and built-ins with redirections of their own run,
     /// and whether a command in them failed after `set -e`.
     pub redirected: usize,
@@ -546,6 +548,7 @@ impl Shell {
             line: 0,
             fixed_line: None,
             lines_before: 0,
+            typed_lines: 0,
             parameters,
             replaced: false,
             variables: Names::default(),
@@ -581,7 +584,7 @@ impl Shell {
             directories: Vec::new(),
             disabled: BTreeSet::new(),
             trace_scope: None,
-            before: None,
+            assigning: false,
             redirected: 0,
             settles: false,
             failing: false,
@@ -1218,9 +1221,6 @@ impl Shell {
     /// Become the copy that runs a subshell. With `muted`, the keyboard does
     /// not reach it.
     pub fn enter_child(&mut self, muted: bool) {
-        if let Some(scope) = self.before.take() {
-            self.restore(scope);
-        }
         // A copy of a pipe's end would keep its reader waiting.
         self.close_own();
         self.trace_scope = None;
@@ -1421,7 +1421,18 @@ impl Host for Shell {
 
     fn read_line(&mut self, first: bool, starts: bool) -> io::Result<Option<Bytes>> {
         if self.bash {
-            self.read_command(first, starts)
+            // PS2 is on the line that it asks for.
+            let line = self.line;
+            if first {
+                self.typed_lines = 0;
+            }
+            self.line += self.typed_lines;
+            let read = self.read_command(first, starts);
+            self.line = line;
+            if let Ok(Some(lines)) = &read {
+                self.typed_lines += lines.iter().filter(|&&b| b == b'\n').count();
+            }
+            read
         } else if self.interactive && self.edits() {
             self.edit_line(first)
         } else {

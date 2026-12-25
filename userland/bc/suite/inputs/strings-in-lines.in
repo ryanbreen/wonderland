@@ -1,0 +1,4 @@
+"a string that is longer than one line
+"
+print "ab",2^70," and more text\n"
+for(i=8;i<14;i++)print i," "

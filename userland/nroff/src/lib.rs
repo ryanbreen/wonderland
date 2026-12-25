@@ -39,6 +39,7 @@ Format each FILE, or standard input, for a terminal.
   -t                  lay out tables, which .TS and .TE enclose
   -T DEVICE           print utf8, latin1, or ascii
   -V                  show the equivalent groff command and exit
+  -w KIND, -W KIND    give warnings of this kind, or none; w is every kind
   -z                  report errors and print nothing
   -v, --version       show the version and exit
       --help          show this help and exit
@@ -60,11 +61,13 @@ const OPTIONS: &[Spec] = &[
     Spec::short_value("r", 'r'),
     Spec::short_value("T", 'T'),
     Spec::short_only("V", 'V'),
+    Spec::short_value("w", 'w'),
+    Spec::short_value("W", 'W'),
     Spec::short_only("z", 'z'),
     Spec::new("version", Some('v'), Flag),
     Spec::new("help", None, Flag),
     // These choose behavior this formatter always has, or lacks nothing by
-    // ignoring: warning categories, search directories, and safer mode.
+    // ignoring, such as search directories and safer mode.
     Spec::short_only("b", 'b'),
     Spec::short_only("e", 'e'),
     Spec::short_only("q", 'q'),
@@ -74,8 +77,6 @@ const OPTIONS: &[Spec] = &[
     Spec::short_only("S", 'S'),
     Spec::short_only("U", 'U'),
     Spec::short_value("M", 'M'),
-    Spec::short_value("w", 'w'),
-    Spec::short_value("W", 'W'),
 ];
 
 /// The preprocessors in groff(1)'s order, with the macros that call for each.
@@ -212,10 +213,15 @@ fn filter(program: &str, text: Vec<u8>) -> io::Result<Vec<u8>> {
     }
 }
 
-/// A document's characters. Without -k or -K each byte is a Latin-1 one.
+/// A document's characters. Without -k or -K each byte is a Latin-1 one, and
+/// those that Latin-1 has no character for are left out, as the reference does.
 fn decode(text: &[u8], detect: bool, fallback: Option<&str>) -> String {
     if !detect {
-        return text.iter().map(|&b| char::from(b)).collect();
+        return text
+            .iter()
+            .filter(|b| !matches!(b, 0x80..=0x9f))
+            .map(|&b| char::from(b))
+            .collect();
     }
     bu_man::encoding::detect(text, fallback.unwrap_or("ISO-8859-1"))
 }
@@ -270,6 +276,9 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
                 "doc" | "mdoc" => settings.mandoc = true,
                 "andoc" | "mandoc" => (settings.man, settings.mandoc) = (true, true),
                 "tty" | "tty-char" => (),
+                language if bu_roff::has_locale(language) => {
+                    settings.locales.push(value.into_owned())
+                }
                 package => {
                     return fatal(&format!(
                         "unable to open macro file for -m argument '{package}'"
@@ -290,6 +299,11 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
                 "-i" => settings.slanted = true,
                 _ => (),
             },
+            "w" | "W" => {
+                if !settings.warnings.choose(&value, option.name == "w") {
+                    bu_sys::eprintln!("troff: error: unrecognized warning category '{value}'");
+                }
+            }
             "d" => settings.strings.push(assignment(&value)),
             "r" => settings.registers.push(assignment(&value)),
             _ => (),

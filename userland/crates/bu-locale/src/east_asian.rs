@@ -525,6 +525,8 @@ impl Set {
                 let kana = char::from_u32(0xff61 - 0xa1 + column);
                 return kana.map(|c| (c, 2)).ok_or(Error::Invalid(1));
             }
+            // Where the kana end, Microsoft's set has something without a character.
+            (EucJpMs, 0xe0..) if first == 0x8e => return Ok((char::REPLACEMENT_CHARACTER, 2)),
             (EucJp | EucJpMs | EucTw, 0xa1..=0xfe) if first >= 0xa1 => {
                 Some((row - 0xa1) * 94 + column - 0xa1)
             }
@@ -545,7 +547,7 @@ impl Set {
             (EucJp | Hkscs, _) => 1,
             (Gbk, _) if first == 0xfe && second > 0xa0 => 1,
             (EucKr | Gb18030, _) => 2,
-            (Uhc, _) if second < 0x80 => 1,
+            (Uhc, _) if second < 0xa1 && second != 0x80 => 1,
             // The parts of code page 932 where nothing is.
             (Cp932, _)
                 if matches!(

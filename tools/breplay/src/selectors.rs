@@ -44,7 +44,7 @@ pub fn allowed(program: &str, case: &Case) -> bool {
         ),
         "fuser" => matches!(
             args.as_slice(),
-            [b"-sk", b"{name}"]
+            [b"-skw", b"{name}.held"]
                 | [b"-s", b"-m", b"{fixture_exe}"]
                 | [b"-s", b"-n", b"file", b"{fixture_exe}"]
                 | [b"-v", b"{fixture_exe}"]

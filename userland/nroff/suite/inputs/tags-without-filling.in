@@ -1,0 +1,19 @@
+.TH X 1 2024-05-02 x
+.SH NAME
+x \- y
+.SH S
+.TP
+.nf
+a
+b
+c
+.fi
+d
+e
+.TP
+.nf
+.BI "char *strncat(char " dest ,
+.BI "       size_t " n );
+.fi
+Append
+it

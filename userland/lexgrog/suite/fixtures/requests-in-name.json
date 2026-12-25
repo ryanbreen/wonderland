@@ -1,0 +1,1 @@
+{"entries": [{"kind": "file", "path": "pd.1", "text": ".TH PD 1\n.SH NAME\n.PD 0\n.\none, two \\- first line\n.fi\nand more\n'br\nnot this\n"}, {"kind": "file", "path": "ix.3", "text": ".TH IX 3\n.SH NAME\n.IX Header \"NAME\"\none \\- two\n"}, {"kind": "file", "path": "last.3", "text": ".TH LAST 3\n.SH NAME\nfirst, second, third\\&\\- what they do\n"}]}

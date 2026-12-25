@@ -380,6 +380,8 @@ impl<'a> Arguments<'a> {
                 };
                 pad(out, data, width, left)?;
             }
+            // The value is written like this already.
+            'd' | 'i' | 'u' if plain => out.write_all(self.whole(index, kind).as_bytes())?,
             k if "diouxXaAeEfFgG".contains(k) => {
                 let suffix = precision.map_or_else(String::new, |n| format!(".{n}"));
                 let width = if width == 0 {

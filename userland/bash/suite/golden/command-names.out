@@ -29,3 +29,11 @@ f ()
 { 
     echo hi
 }
+file
+./cannot
+cannot is ./cannot
+126
+126
+./cannot
+0
+1

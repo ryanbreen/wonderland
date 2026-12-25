@@ -29,3 +29,4 @@ precision	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f583
 color-range	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 hexdump	bsdextrautils 2.41.5-0+deb13u1
 color-with-sign	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 hexdump	bsdextrautils 2.41.5-0+deb13u1
 color-word	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 hexdump	bsdextrautils 2.41.5-0+deb13u1
+float-large	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 hexdump	bsdextrautils 2.41.5-0+deb13u1

@@ -1,5 +1,6 @@
 use bu_bytes::{Charset, Unit};
 use bu_collate::{bytes, word, Collation, Decimal, Marks, Weights, PRIMARY_ROOM};
+use bu_hash::{Digest, Md5};
 use bu_nls::{Letters, Numbers, Times};
 use std::{cmp::Ordering, io, ops::Range};
 
@@ -238,9 +239,42 @@ pub struct Order {
     pub letters: Letters,
     /// How the marks of --debug count characters.
     pub charset: Charset,
+    /// Whether LC_COLLATE has a locale, other than that of C, that is there.
+    pub transformed: bool,
     /// The names of the months, unless they are the English ones.
     pub months: Option<Months>,
 }
+/// A digest that takes a key by single bytes.
+struct Seeded {
+    digest: Md5,
+    bytes: [u8; 64],
+    used: usize,
+}
+impl Seeded {
+    fn new(seed: &[u8]) -> Self {
+        let mut digest = Md5::new();
+        digest.update(seed);
+        Self {
+            digest,
+            bytes: [0; 64],
+            used: 0,
+        }
+    }
+    fn push(&mut self, byte: u8) {
+        self.bytes[self.used] = byte;
+        self.used += 1;
+        if self.used == self.bytes.len() {
+            self.digest.update(&self.bytes);
+            self.used = 0;
+        }
+    }
+    fn finish(mut self) -> u64 {
+        self.digest.update(&self.bytes[..self.used]);
+        let digest = self.digest.digest();
+        digest[..8].iter().fold(0, |n, b| n << 8 | u64::from(*b))
+    }
+}
+
 /// The short names of the months in the locale, in upper case, without blanks.
 pub struct Months([Vec<u8>; 12]);
 impl Months {
@@ -348,6 +382,11 @@ impl Order {
         if self.debug || is_last || flags.any(|f| matches!(f.mode, None | Some('R'))) {
             self.collation = Collation::current();
         }
+        // The original asks strxfrm(3) for the keys of any locale but that of C.
+        let (order, _) = bu_nls::current("LC_COLLATE");
+        self.transformed = self.random()
+            && !matches!(order.as_encoded_bytes(), b"C" | b"POSIX")
+            && bu_nls::is_installed();
         if self.debug {
             self.charset = match bu_nls::is_installed() {
                 true => Charset::of_locale(),
@@ -559,11 +598,15 @@ impl Order {
                 .iter()
                 .any(|k| k.flags.is_some_and(|f| f.mode == Some('R')))
     }
+    /// The start of the MD5 digest of the seed and the key, by which the
+    /// original orders keys, so that a file of random bytes gives its order.
+    /// It takes a key as strxfrm(3) leaves it, with a NUL.
     fn hash(&self, key: impl Iterator<Item = u8>) -> u64 {
-        use std::hash::Hasher;
-        let mut hash = std::hash::DefaultHasher::new();
-        hash.write(&self.seed);
-        key.for_each(|b| hash.write_u8(b));
+        let mut hash = Seeded::new(&self.seed);
+        key.for_each(|b| hash.push(b));
+        if self.transformed {
+            hash.push(0);
+        }
         hash.finish()
     }
     /// Compare two keys. This takes no memory, because it can run while the
@@ -631,10 +674,8 @@ impl Order {
     }
     /// A hash that is equal for texts that compare equal.
     fn weigh(&self, weights: &Weights, text: impl Iterator<Item = u8> + Clone) -> u64 {
-        use std::hash::Hasher;
-        let mut hash = std::hash::DefaultHasher::new();
-        hash.write(&self.seed);
-        weights.each(text, |b| hash.write_u8(b));
+        let mut hash = Seeded::new(&self.seed);
+        weights.each(text, |b| hash.push(b));
         hash.finish()
     }
     /// How the first key is compared.

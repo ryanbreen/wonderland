@@ -27,7 +27,7 @@ Show the hierarchies that are searched for manual pages.
   -g, --global             show every hierarchy MANDB_MAP names
   -m, --systems=LIST       show other systems' hierarchies
   -q, --quiet              do not warn that MANPATH is set
-  -?, --help               show this help and exit
+  -?, -h, --help           show this help and exit
       --usage              show the synopsis and exit
   -V, --version            show the version and exit
 ",
@@ -39,6 +39,7 @@ Show the hierarchies that are searched for manual pages.
         Spec::new("systems", Some('m'), Required),
         Spec::new("quiet", Some('q'), Flag),
         Spec::new("help", Some('?'), Flag),
+        Spec::short_only("help", 'h'),
         Spec::new("usage", None, Flag),
         Spec::new("version", Some('V'), Flag),
     ],

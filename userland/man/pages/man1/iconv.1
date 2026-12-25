@@ -33,7 +33,12 @@ Continue past illegal input and unrepresentable characters without a
 diagnostic. The exit status still indicates lost data.
 .TP
 .B \-o OUTPUT, \-\-output=OUTPUT
-Write to OUTPUT. An input file cannot also be the output.
+Write to OUTPUT, which stays as it was when a FILE cannot be opened. OUTPUT can be one
+of the input files: it changes after all of them were read, and it stays as it was when
+the conversion fails. With \-c, an incomplete character at the end does not prevent the
+change. The result goes to a temporary file in TMPDIR, or /tmp, first. When OUTPUT cannot
+hold it, as on a full disk, that file is kept, and a message names it. The original loses
+the text then.
 .TP
 .B \-l, \-\-list
 List every name of every encoding, in the order of their bytes. Several names can

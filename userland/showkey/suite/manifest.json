@@ -9,6 +9,7 @@
     {"id": "ascii", "argv": ["-a"], "source": "manual", "env": {"BTEST_ROOT": "1", "BTEST_KEYBOARD": "ascii"}, "timeout_ms": 15000},
     {"id": "no-console", "argv": [], "source": "gnu", "env": {"BTEST_ROOT": "1", "BTEST_UNPRIVILEGED": "1"}},
     {"id": "ascii-no-terminal", "argv": ["-a"], "source": "gnu", "env": {"BTEST_ROOT": "1"}},
-    {"id": "ascii-pipe", "argv": ["-a"], "source": "gnu", "env": {"BTEST_ROOT": "1"}}
+    {"id": "ascii-pipe", "argv": ["-a"], "source": "gnu", "env": {"BTEST_ROOT": "1"}},
+    {"id": "option-unknown", "argv": ["-Y"], "source": "manual"}
   ]
 }

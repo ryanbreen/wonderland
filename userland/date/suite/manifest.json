@@ -125,6 +125,13 @@
     {"id": "local-zone-and-utc", "argv": ["-u", "-d", "2024-01-01 10:00 J UTC"], "source": "gnu"},
     {"id": "local-zone-and-offset", "argv": ["-u", "-d", "2024-01-01 J 10:00+05:00"], "source": "gnu"},
     {"id": "local-zone", "argv": ["-u", "-d", "2024-01-01 10:00 J 1 day", "+%F %T"], "source": "gnu"},
-    {"id": "percent-field", "argv": ["-u", "-d", "@- 5", "+%5%x|%s"], "source": "gnu"}
+    {"id": "percent-field", "argv": ["-u", "-d", "@- 5", "+%5%x|%s"], "source": "gnu"},
+    {"id": "debug-zone-and-moves", "argv": ["--debug", "-d", "2020-03-28 02:30 EST 1 month 3 days 2 hours ago", "+%s"], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "signs-before-epoch", "argv": ["-u", "-f", "-", "+%s.%N"], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "debug-unknown-word", "argv": ["--debug", "-d", "2020-01-02 JUNK 5 days"], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "debug-named-zone", "argv": ["--debug", "-d", "TZ=\"JST-9\" 2020/1/31 3pm +1 month", "+%s"], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "debug-weekday", "argv": ["--debug", "-f", "-", "+%s"], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "debug-refused", "argv": ["--debug", "-f", "-", "+%s"], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "debug-overflow", "argv": ["--debug", "-f", "-", "+%s"], "source": "gnu", "env": {"LC_ALL": "C"}}
   ]
 }

@@ -261,8 +261,9 @@ fn a_name_returns_when_its_alias_goes() {
 fn an_alias_follows_a_page_updated_alone() {
     let host = sample("mandb-alias-file");
     host.file("m/man3/y.3", ".so man1/a.1\n");
+    std::os::unix::fs::symlink("../man1/a.1", host.path("m/man3/x.3")).unwrap();
     host.run(BIN, &["-uq", "m"]);
     host.file("m/man1/a.1", page("a", "two"));
     host.run(BIN, &["-uq", "-f", "m/man1/a.1", "m"]);
-    assert_eq!(updated(&host), ["a|A|two", "y|B|two", "z|B|two"]);
+    assert_eq!(updated(&host), ["a|A|two", "x|B|two", "y|B|two", "z|B|two"]);
 }

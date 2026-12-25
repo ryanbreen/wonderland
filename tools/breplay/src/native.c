@@ -58,8 +58,20 @@ int process_limit(void) {
     return count + 256;
 }
 
-int prepare_child(int controlling, int limit, unsigned long long memory) {
-    if (setsid() < 0 || cap(RLIMIT_CPU, 2) < 0 ||
+// A group of its own in the runner's session, without that session's terminal.
+static int separate(void) {
+    if (setpgid(0, 0) < 0) return -1;
+    int tty = open("/dev/tty", O_RDWR | O_CLOEXEC);
+    if (tty < 0) return 0;
+    int result = ioctl(tty, TIOCNOTTY, 0);
+    close(tty);
+    return result;
+}
+
+int join_group(int group) { return setpgid(0, group); }
+
+int prepare_child(int session, int controlling, int limit, unsigned long long memory) {
+    if ((session ? setsid() : separate()) < 0 || cap(RLIMIT_CPU, 2) < 0 ||
         cap(RLIMIT_FSIZE, 16 << 20) < 0 || cap(RLIMIT_NPROC, limit) < 0)
         return -1;
     // Some macOS hosts reject RLIMIT_AS with EINVAL.
