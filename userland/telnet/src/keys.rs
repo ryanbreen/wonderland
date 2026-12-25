@@ -1,0 +1,226 @@
+//! The keys with a meaning, and the special characters of linemode (RFC 1184).
+use bu_sys::{terminal::cc, Termios};
+
+/// The value that turns a key of a terminal off (termios(3)).
+const DISABLED: u8 = if cfg!(any(target_os = "macos", target_os = "freebsd")) {
+    255
+} else {
+    0
+};
+
+pub const UNSUPPORTED: u8 = 0;
+pub const VARIABLE: u8 = 2;
+pub const DEFAULT: u8 = 3;
+pub const LEVEL: u8 = 3;
+pub const ACK: u8 = 128;
+const FLUSH_IN: u8 = 64;
+const FLUSH_OUT: u8 = 32;
+
+/// The numbers of the functions in RFC 1184, section 4.
+pub const INTERRUPT: usize = 3;
+pub const OUTPUT: usize = 4;
+pub const THERE: usize = 5;
+pub const QUIT: usize = 7;
+pub const END: usize = 8;
+pub const SUSPEND: usize = 9;
+pub const ERASE: usize = 10;
+pub const KILL: usize = 11;
+pub const WORD: usize = 12;
+pub const REPRINT: usize = 13;
+pub const NEXT: usize = 14;
+pub const START: usize = 15;
+pub const STOP: usize = 16;
+pub const FORWARD: usize = 17;
+pub const FORWARD2: usize = 18;
+
+pub const FUNCTIONS: [&str; 19] = [
+    "0", "SYNCH", "BRK", "IP", "AO", "AYT", "EOR", "ABORT", "EOF", "SUSP", "EC", "EL", "EW", "RP",
+    "LNEXT", "XON", "XOFF", "FORW1", "FORW2",
+];
+
+/// Break and the end of a record have no key here.
+pub fn supported(function: usize) -> bool {
+    (1..=18).contains(&function) && !matches!(function, 2 | 6)
+}
+
+/// Which key of the terminal has the function.
+fn slot(function: usize) -> Option<usize> {
+    Some(match function {
+        INTERRUPT => cc::VINTR,
+        OUTPUT => cc::VDISCARD,
+        QUIT => cc::VQUIT,
+        END => cc::VEOF,
+        SUSPEND => cc::VSUSP,
+        ERASE => cc::VERASE,
+        KILL => cc::VKILL,
+        WORD => cc::VWERASE,
+        REPRINT => cc::VREPRINT,
+        NEXT => cc::VLNEXT,
+        START => cc::VSTART,
+        STOP => cc::VSTOP,
+        FORWARD => cc::VEOL,
+        FORWARD2 => cc::VEOL2,
+        _ => return None,
+    })
+}
+
+/// A key, with 0 for none, and what the server knows of it.
+#[derive(Clone, Copy, Default, PartialEq)]
+pub struct Key {
+    pub value: u8,
+    pub flags: u8,
+}
+
+pub struct Keys {
+    /// By the number of the function.
+    pub functions: [Key; 19],
+    /// The key for the question "Are You There". It shows at the start, and has an effect
+    /// only when the user or the server sets it.
+    pub there: bool,
+    pub echo: u8,
+    pub escape: u8,
+    pub rlogin: u8,
+}
+impl Keys {
+    pub fn new(terminal: Option<&Termios>) -> Self {
+        let mut keys = Self {
+            functions: [Key::default(); 19],
+            there: false,
+            echo: 5,
+            escape: 29,
+            rlogin: 0,
+        };
+        keys.reset(terminal);
+        keys
+    }
+    /// Take the keys of the terminal.
+    pub fn reset(&mut self, terminal: Option<&Termios>) {
+        self.functions = [Key::default(); 19];
+        for function in 1..19 {
+            let value = slot(function).and_then(|at| Some(terminal?.c_cc[at]));
+            self.set(function, value.filter(|&v| v != DISABLED).unwrap_or(0));
+        }
+        self.functions[THERE].value = 20;
+        self.there = false;
+    }
+    /// The key of a user. A function without one is not supported.
+    pub fn set(&mut self, function: usize, value: u8) {
+        let flush = match function {
+            INTERRUPT | QUIT => FLUSH_IN | FLUSH_OUT,
+            SUSPEND => FLUSH_IN,
+            _ => 0,
+        };
+        let flags = if value == 0 { 0 } else { VARIABLE | flush };
+        self.functions[function] = Key { value, flags };
+        if function == THERE {
+            self.there = value != 0;
+        }
+    }
+    /// Three bytes for the server.
+    pub fn triplet(&self, function: usize) -> [u8; 3] {
+        let key = self.functions[function];
+        if function == THERE && !self.there {
+            return [function as u8, UNSUPPORTED, 0];
+        }
+        [function as u8, key.flags & !ACK, key.value]
+    }
+    pub fn is(&self, function: usize, byte: u8) -> bool {
+        byte != 0 && self.functions[function].value == byte
+    }
+    /// Give the terminal the keys. The last two end a line, so that it does not wait for
+    /// Enter: those that the user chose, and the one that leads to the commands.
+    pub fn apply(&self, terminal: &mut Termios) {
+        for function in 1..19 {
+            if let Some(at) = slot(function) {
+                terminal.c_cc[at] = match self.functions[function].value {
+                    0 => DISABLED,
+                    value => value,
+                };
+            }
+        }
+        let leave = if self.rlogin == 0 {
+            self.escape
+        } else {
+            self.rlogin
+        };
+        let chosen = [FORWARD, FORWARD2].map(|function| self.functions[function].value);
+        let mut ends = chosen.into_iter().chain([leave]).filter(|&key| key != 0);
+        terminal.c_cc[cc::VEOL] = ends.next().unwrap_or(DISABLED);
+        terminal.c_cc[cc::VEOL2] = ends.next().unwrap_or(DISABLED);
+    }
+}
+
+/// A key as the user writes it: a character, ^ with a letter, or off.
+pub fn parse(text: &[u8]) -> u8 {
+    match text {
+        b"off" | b"" | b"^" => 0,
+        b"^?" => 127,
+        [b'^', letter, ..] => letter & 31,
+        [byte, ..] => *byte,
+    }
+}
+
+pub fn show(key: u8) -> String {
+    match key {
+        0 => "off".into(),
+        1..=31 => format!("^{}", char::from(key | 64)),
+        127 => "^?".into(),
+        128.. => format!("\\{key:o}"),
+        _ => char::from(key).into(),
+    }
+}
+
+/// Three bytes of a server, in words.
+pub fn describe(triplet: &[u8]) -> String {
+    let &[function, flags, value] = triplet else {
+        return String::new();
+    };
+    let name = FUNCTIONS
+        .get(usize::from(function))
+        .map_or_else(|| function.to_string(), |name| name.to_string());
+    let mut text = format!(
+        " {name} {}",
+        ["NOSUPPORT", "CANTCHANGE", "VARIABLE", "DEFAULT"][usize::from(flags & LEVEL)]
+    );
+    for (flag, name) in [(ACK, "ACK"), (FLUSH_IN, "FLUSHIN"), (FLUSH_OUT, "FLUSHOUT")] {
+        if flags & flag != 0 {
+            text += "|";
+            text += name;
+        }
+    }
+    text + &format!(" {value};")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keys_in_words() {
+        for (text, key, shown) in [
+            ("^]", 29, "^]"),
+            ("^x", 24, "^X"),
+            ("^?", 127, "^?"),
+            ("x", b'x', "x"),
+            ("ab", b'a', "a"),
+            ("off", 0, "off"),
+            ("^@", 0, "off"),
+            ("\u{e9}", 0xc3, "\\303"),
+        ] {
+            assert_eq!(parse(text.as_bytes()), key, "{text}");
+            assert_eq!(show(key), shown);
+        }
+    }
+
+    #[test]
+    fn two_keys_end_a_line_before_the_escape_does() {
+        let mut keys = Keys::new(None);
+        let mut terminal = Termios::default();
+        keys.apply(&mut terminal);
+        let ends = |t: &Termios| [t.c_cc[cc::VEOL], t.c_cc[cc::VEOL2]];
+        assert_eq!(ends(&terminal), [29, DISABLED]);
+        keys.set(FORWARD2, b'y');
+        keys.apply(&mut terminal);
+        assert_eq!(ends(&terminal), [b'y', 29]);
+    }
+}

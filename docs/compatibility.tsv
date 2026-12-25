@@ -491,7 +491,7 @@ tar	GNU tar	1.35	tar 1.35+dfsg-3.1	360	https://ftp.gnu.org/gnu/tar/	1.35	0	none	
 taskset	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	6	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 tee	GNU Coreutils	9.7	coreutils 9.7-3	8	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 telinit	sysvinit	3.14	sysvinit-core 3.14-4	6	https://github.com/slicer69/sysvinit/releases	unknown	0	none	3.14	sysvinit-core 3.14-4	same
-telnet	GNU Inetutils	2.6	inetutils-telnet 2:2.6-3+deb13u3	4	https://ftp.gnu.org/gnu/inetutils/	unknown	0	none	2.6	inetutils-telnet 2:2.6-3+deb13u3	same
+telnet	GNU Inetutils	2.6	inetutils-telnet 2:2.6-3+deb13u3	17	https://ftp.gnu.org/gnu/inetutils/	unknown	0	none	2.6	inetutils-telnet 2:2.6-3+deb13u3	same
 telnetd	GNU Inetutils	2.6	inetutils-telnetd 2:2.6-3+deb13u3	2	https://ftp.gnu.org/gnu/inetutils/	unknown	0	none	2.6	inetutils-telnetd 2:2.6-3+deb13u3	same
 test	GNU Coreutils	9.7	coreutils 9.7-3	41	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 tftp	tftp-hpa	5.2+20240610	tftp-hpa 5.2+20240610-3	5	https://www.kernel.org/pub/software/network/tftp/	unknown	0	none	5.2+20240610	tftp-hpa 5.2+20240610-3	same

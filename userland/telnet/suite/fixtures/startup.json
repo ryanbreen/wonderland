@@ -1,0 +1,9 @@
+{
+  "entries": [
+    {
+      "kind": "file",
+      "path": ".telnetrc",
+      "text": "# Commands for each host\nother.example send bogus\n\tmode bogus\ndefault set escape ^P\n\n\ttoggle crlf options\n bogus\n status\n\tsend will status ayt\n"
+    }
+  ]
+}

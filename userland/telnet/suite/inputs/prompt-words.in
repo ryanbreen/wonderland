@@ -1,0 +1,47 @@
+?
+help open send cl
+? bogus c
+st
+bogus
+c
+s
+o
+
+close
+logout
+send ayt
+send b
+send bogus
+send
+send do
+send do bogus
+send do 999
+mode line
+mode
+mode bogus
+mode l
+toggle
+toggle bogus
+to crlf crmod crlf
+set
+set cr
+set bogus x
+set crlf maybe
+unset
+unset bogus
+display bogus
+display c
+slc
+slc bogus
+slc ch
+slc i
+slc e
+environ
+environ bogus
+auth
+encrypt start
+open a b c
+open -l
+open bogus 99999
+crmod
+q

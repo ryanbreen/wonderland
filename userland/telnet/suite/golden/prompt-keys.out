@@ -1,0 +1,88 @@
+telnet> will flush output when sending interrupt characters.
+won't send interrupt characters in urgent mode.
+won't send login name and/or authentication information.
+won't skip reading of ~/.telnetrc file.
+won't map carriage return on output.
+will recognize certain control characters.
+won't turn on socket level debugging.
+won't print hexadecimal representation of network traffic.
+won't print user readable output for "netdata".
+won't show option processing.
+won't print hexadecimal representation of terminal traffic.
+
+echo            [^E]
+escape          [^]]
+rlogin          [off]
+tracefile       "(standard output)"
+flushoutput     [off]
+interrupt       [off]
+quit            [off]
+eof             [off]
+erase           [off]
+kill            [off]
+lnext           [off]
+susp            [off]
+reprint         [off]
+worderase       [off]
+start           [off]
+stop            [off]
+forw1           [off]
+forw2           [off]
+ayt             [^T]
+telnet> escape character is '^A'.
+telnet> echo character is 'x'.
+telnet> interrupt character is '^?'.
+telnet> quit character is 'off'.
+telnet> ayt character is 'off'.
+telnet> ayt character is 'y'.
+telnet> Format is 'set Name Value'
+'set ?' for help.
+telnet> rlogin character is '~'.
+telnet> Will send interrupt characters in urgent mode.
+telnet> Won't flush output when sending interrupt characters.
+telnet> Will send carriage returns as telnet <CR><NUL>.
+Won't turn on socket level debugging.
+telnet> tracefile set to "trace".
+telnet> Will show option processing.
+Will print hexadecimal representation of network traffic.
+Will print user readable output for "netdata".
+Will print hexadecimal representation of terminal traffic.
+Will skip reading of ~/.telnetrc file.
+Won't recognize certain control characters.
+telnet> won't flush output when sending interrupt characters.
+will send interrupt characters in urgent mode.
+won't send login name and/or authentication information.
+will skip reading of ~/.telnetrc file.
+won't map carriage return on output.
+will recognize certain control characters.
+won't turn on socket level debugging.
+will print hexadecimal representation of network traffic.
+will print user readable output for "netdata".
+will show option processing.
+will print hexadecimal representation of terminal traffic.
+
+echo            [x]
+escape          [^A]
+rlogin          [~]
+tracefile       "trace"
+flushoutput     [off]
+interrupt       [^?]
+quit            [off]
+eof             [off]
+erase           [off]
+kill            [off]
+lnext           [off]
+susp            [off]
+reprint         [off]
+worderase       [off]
+start           [off]
+stop            [off]
+forw1           [off]
+forw2           [off]
+ayt             [y]
+telnet> escape          [^A]
+will print hexadecimal representation of terminal traffic.
+tracefile       "trace"
+telnet> tracefile reset to "(standard output)".
+telnet> tracefile       "(standard output)"
+telnet> 
