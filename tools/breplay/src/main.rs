@@ -307,7 +307,7 @@ fn shell(program: &str, case: &Case) -> bool {
             "top" => case.id == "inspect-shell",
             "run-parts" => matches!(
                 case.id.as_str(),
-                "report" | "last-status" | "report-failures" | "signal-last"
+                "report" | "last-status" | "report-failures" | "signal-last" | "standard-names"
             ),
             "cron" | "crond" => case.id == "startup",
             "crontab" => case.id == "edit",

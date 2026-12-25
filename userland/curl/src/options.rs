@@ -336,6 +336,11 @@ impl Parser {
     }
 
     fn keep(&mut self, rule: &'static Rule, value: Option<Text>, on: bool) {
+        // These have lists of their own, which can be as long as that of the URLs.
+        // Each transfer looks through this one many times.
+        if ["output", "remote-name", "upload-file"].contains(&rule.name) {
+            return;
+        }
         let given = Given {
             name: rule.name,
             value,

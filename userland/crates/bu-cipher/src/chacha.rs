@@ -2,6 +2,8 @@
 //!
 //! The cipher uses only 32-bit additions, rotations, and XORs, so its timing
 //! does not depend on the key or the data.
+use super::{ct_eq, poly1305::Poly1305};
+use bu_sys::chacha::Order;
 
 const CONSTANTS: [u32; 4] = [0x6170_7865, 0x3320_646e, 0x7962_2d32, 0x6b20_6574];
 
@@ -62,12 +64,29 @@ pub fn chacha20_block(key: &[u8; 32], counter: u32, nonce: &[u8; 12]) -> [u8; 64
 /// XOR `data` with the keystream that starts at block `counter`.
 /// Encryption and decryption are the same operation.
 pub fn chacha20_xor(key: &[u8; 32], counter: u32, nonce: &[u8; 12], data: &mut [u8]) {
-    let mut state = initial_state(key, counter, nonce);
-    let (groups, mut rest) = data.as_chunks_mut::<256>();
-    if bu_sys::chacha::groups(&state, groups) {
-        state[12] = state[12].wrapping_add(4 * groups.len() as u32);
-    } else {
-        rest = data;
+    stream(
+        &initial_state(key, counter, nonce),
+        data,
+        Order::Before,
+        None,
+    );
+}
+
+/// The same, with a sum over what is encrypted: what was in `data` before, or what is in
+/// it after.
+fn stream(input: &[u32; 16], data: &mut [u8], order: Order, mut sum: Option<&mut Poly1305>) {
+    let mut state = *input;
+    let (groups, _) = data.as_chunks_mut::<256>();
+    let wide = bu_sys::chacha::groups(&state, groups, order, |part| {
+        if let Some(sum) = &mut sum {
+            sum.whole(part);
+        }
+    });
+    let done = if wide { groups.len() } else { 0 };
+    state[12] = state[12].wrapping_add(4 * done as u32);
+    let rest = &mut data[256 * done..];
+    if let (Order::Before, Some(sum)) = (order, &mut sum) {
+        sum.padded(rest);
     }
     for chunk in rest.chunks_mut(64) {
         let words = block_words(&state);
@@ -78,6 +97,36 @@ pub fn chacha20_xor(key: &[u8; 32], counter: u32, nonce: &[u8; 12], data: &mut [
         }
         state[12] = state[12].wrapping_add(1);
     }
+    if let (Order::After, Some(sum)) = (order, &mut sum) {
+        sum.padded(rest);
+    }
+}
+
+/// The tag of RFC 8439 section 2.8, which goes over the data as `order` says.
+fn both(key: &[u8; 32], nonce: &[u8; 12], aad: &[u8], data: &mut [u8], order: Order) -> [u8; 16] {
+    let own = chacha20_block(key, 0, nonce);
+    let mut sum = Poly1305::new(own.first_chunk().unwrap());
+    sum.padded(aad);
+    let state = initial_state(key, 1, nonce);
+    stream(&state, data, order, Some(&mut sum));
+    let sizes = [aad, data].map(|input| (input.len() as u64).to_le_bytes());
+    sum.padded(sizes.as_flattened());
+    sum.finish()
+}
+
+/// Encrypt data with ChaCha20 and Poly1305. The result is the tag of that, and of what
+/// goes with it.
+pub fn seal(key: &[u8; 32], nonce: &[u8; 12], aad: &[u8], data: &mut [u8]) -> [u8; 16] {
+    both(key, nonce, aad, data, Order::After)
+}
+
+/// Decrypt data that has this tag. If it has another one, nothing of it is left.
+pub fn open(key: &[u8; 32], nonce: &[u8; 12], aad: &[u8], data: &mut [u8], tag: &[u8]) -> bool {
+    let good = ct_eq(&both(key, nonce, aad, data, Order::Before), tag);
+    if !good {
+        data.fill(0);
+    }
+    good
 }
 
 /// RFC 8439 sections 2.3.2 and 2.4.2, and the last word of the counter's way round.
@@ -114,5 +163,56 @@ fn examples_of_rfc_8439() {
         let count = |i: usize| (u32::MAX - 2).wrapping_add(i as u32);
         let single = (0..17).flat_map(|i| chacha20_block(&key, count(i), &nonce));
         assert_eq!(data, single.take(size).collect::<Vec<_>>());
+    }
+}
+
+/// RFC 8439 section 2.8.2, and every size up to 300 bytes and some with more groups
+/// against single blocks and one sum over the whole message of section 2.8.
+#[test]
+fn seals_and_opens() {
+    use crate::bytes;
+    let key: [u8; 32] = std::array::from_fn(|i| 128 + i as u8);
+    let nonce = bytes("070000004041424344454647").try_into().unwrap();
+    let aad = bytes("50515253c0c1c2c3c4c5c6c7");
+    let text = b"Ladies and Gentlemen of the class of '99: If I could offer you \
+        only one tip for the future, sunscreen would be it.";
+    let mut data = text.to_vec();
+    let tag = seal(&key, &nonce, &aad, &mut data);
+    assert_eq!(tag[..], bytes("1ae10b594f09e26a7e902ecbd0600691"));
+    assert_eq!(data[..16], bytes("d31a8d34648e60db7b86afbc53ef7ec2"));
+    assert!(open(&key, &nonce, &aad, &mut data, &tag));
+    assert_eq!(data, text);
+
+    let filled = |part: &[u8]| {
+        let mut part = part.to_vec();
+        part.resize(part.len().next_multiple_of(16), 0);
+        part
+    };
+    for size in (0..=300).chain([511, 512, 513, 767, 768, 1023, 1024, 1300, 16384]) {
+        let mut plain = vec![0; size];
+        bu_sys::random_bytes(&mut plain).unwrap();
+        let aad = &plain[..size.min(size % 21)];
+        let mut want = plain.clone();
+        for (i, part) in want.chunks_mut(64).enumerate() {
+            let own = chacha20_block(&key, 1 + i as u32, &nonce);
+            part.iter_mut()
+                .zip(own)
+                .for_each(|(byte, own)| *byte ^= own);
+        }
+        let sizes = [aad.len() as u64, size as u64].map(u64::to_le_bytes);
+        let message = [filled(aad), filled(&want), sizes.concat()].concat();
+        let own = chacha20_block(&key, 0, &nonce);
+        let mut sum = Poly1305::new(own.first_chunk().unwrap());
+        sum.last(&message);
+
+        let mut data = plain.clone();
+        let tag = seal(&key, &nonce, aad, &mut data);
+        assert_eq!((&data, tag), (&want, sum.finish()), "{size}");
+        let mut other = data.clone();
+        assert!(open(&key, &nonce, aad, &mut data, &tag));
+        assert_eq!(data, plain, "{size}");
+        // Nothing comes out with another tag.
+        assert!(!open(&key, &nonce, aad, &mut other, &tag.map(|b| !b)));
+        assert_eq!(other, vec![0; size]);
     }
 }

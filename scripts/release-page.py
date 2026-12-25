@@ -220,7 +220,7 @@ class Core:
         declared = {
             "man": {"refuse-t": "-t", "refuse-h": "-H", "refuse-x": "-X", "refuse-z": "-Z",
                     "refuse-c": "-c", "refuse-d": "-d", "refuse-device": "-T", "refuse-u": "-u",
-                    "refuse-w": "-W", "refuse-warnings": "--warnings"},
+                    "refuse-w": "-W"},
             "which": {"aliases": "-i"},
             "zgrep": {"recursive": "-r"},
             "zmore": {"option": "-n"},

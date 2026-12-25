@@ -3,3 +3,5 @@ a[]=1; echo $?; echo next
 declare -A m; m[]=1; echo $?; m=5; declare -p m; m=(1 2 3); declare -p m
 m=([a]=1 b); declare -p m; echo ${#m[@]}
 for word in '${k%:}' '${k//a/"b c"}' '${k:+x}' '${k,,}' '${k:0:1}'; do (eval "m[$word]=1"); done; f=; echo > ${f%/*}
+x=1; a[$x + 1]=(4)
+echo $?

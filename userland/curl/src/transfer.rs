@@ -119,6 +119,12 @@ pub(crate) fn transport(e: io::Error) -> Error {
                 56,
                 format!("Too large response headers: {size} > {}", bu_http::HEADER),
             ),
+            Malformed::Rows => message(
+                100,
+                format!("Too many response headers, {} is max", bu_http::ROWS),
+            ),
+            Malformed::Digits => (56, "chunk hex-length longer than 16"),
+            Malformed::Trailer => (43, "Invalid response header"),
             Malformed::Size(byte) => message(
                 56,
                 format!("chunk hex-length char not a hex digit: 0x{byte:x}"),
@@ -1608,10 +1614,20 @@ impl Try<'_, '_> {
             }
             if here {
                 self.sink.same()?;
-                trace::info("The entire document is already downloaded");
-                self.info.expected = None;
-                let many = !line.old();
-                line.leave(many, self.pool);
+                if status == 416 {
+                    // What the server says about it counts, but goes nowhere.
+                    self.copy(reply, &mut line, false)?;
+                    let lasts = line.finish(lasts);
+                    line.tally(self.info);
+                    let lasts = lasts?;
+                    line.over();
+                    line.leave(lasts, self.pool);
+                } else {
+                    trace::info("The entire document is already downloaded");
+                    self.info.expected = None;
+                    let many = !line.old();
+                    line.leave(many, self.pool);
+                }
                 self.sink.finish()?;
                 return match status >= 400 && opts.has("fail-with-body") {
                     true => http_error(),
@@ -1681,6 +1697,13 @@ impl Try<'_, '_> {
             }
             if head {
                 self.sink.finish()?;
+                if status == 101 && line.old() {
+                    // The server speaks another protocol until the connection ends, so
+                    // no other request can use it.
+                    self.info.expected = None;
+                    io::copy(&mut line, &mut io::sink()).map_err(failure)?;
+                    return Err((52, "Empty reply from server"));
+                }
                 line.over();
                 line.leave(lasts, self.pool);
             } else {
@@ -1688,7 +1711,7 @@ impl Try<'_, '_> {
                     reply.to_end();
                 }
                 let trailer = reply.trailer.clone();
-                self.copy(reply, &mut line)?;
+                self.copy(reply, &mut line, true)?;
                 let lasts = line.finish(lasts);
                 line.tally(self.info);
                 let lasts = lasts?;
@@ -1897,15 +1920,15 @@ impl Try<'_, '_> {
         self.info.hop = Instant::now();
         Ok(())
     }
-    /// Take the body of a reply.
-    fn copy(&mut self, reply: Response, line: &mut Line) -> Result<()> {
+    /// Take the body of a reply. One that is not `wanted` goes nowhere.
+    fn copy(&mut self, reply: Response, line: &mut Line, wanted: bool) -> Result<()> {
         let opts = self.opts;
         line.body();
         let length = reply.length();
         let raw = opts.has("raw");
-        let decoded = opts.has("compressed") && !raw;
+        let decoded = opts.has("compressed") && !raw && wanted;
         let (kept, consumed) = (RefCell::default(), Cell::new(0));
-        let rate = opts.size("limit-rate");
+        let rate = opts.size("limit-rate").filter(|_| wanted);
         let three = line.three().filter(|_| rate.is_some());
         let mut tap = Tap {
             line: &mut *line,
@@ -1914,13 +1937,21 @@ impl Try<'_, '_> {
             metered: decoded,
         };
         let written = Cell::new(0);
-        let mut counted = Counted::new(&mut *self.sink, opts, &written);
+        let mut nowhere = io::sink();
+        let out: &mut dyn Write = match wanted {
+            true => &mut *self.sink,
+            false => &mut nowhere,
+        };
+        let mut counted = Counted::new(out, opts, &written);
+        counted.most = counted.most.filter(|_| wanted);
         counted.metered = !raw && !decoded;
         let tended = Tended {
             out: counted,
             three,
         };
-        let mut paced = Paced::new(tended, rate, self.deadline).since(self.info.start);
+        let mut paced = Paced::new(tended, rate, self.deadline)
+            .since(self.info.start)
+            .whole();
         let result = if raw {
             let mut body = reply.body(&mut tap);
             let mut held = vec![0; 1 << 16];

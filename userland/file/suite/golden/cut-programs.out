@@ -1,0 +1,7 @@
+whole:       ELF 64-bit LSB shared object, ARM aarch64, version 1 (SYSV), statically linked, interpreter /lib/ld.so, for GNU/Linux 3.7.0, stripped
+cut-19:      ELF 64-bit LSB shared object, (SYSV)
+cut-40:      ELF 64-bit LSB shared object, ARM aarch64, version 1 (SYSV)
+cut-150:     ELF 64-bit LSB shared object, ARM aarch64, version 1 (SYSV), can't read elf program headers at 120, missing section headers at 528
+cut-300:     ELF 64-bit LSB shared object, ARM aarch64, version 1 (SYSV), statically linked, interpreter /lib/ld.so, missing section headers at 528
+names-first: ELF 64-bit LSB shared object, ARM aarch64, version 1 (SYSV), statically linked, interpreter /lib/ld.so, missing section headers at 528
+wrong-size:  ELF 64-bit LSB shared object, ARM aarch64, version 1 (SYSV), statically linked, interpreter /lib/ld.so, corrupted section header size

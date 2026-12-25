@@ -93,6 +93,53 @@ class Volumes(unittest.TestCase):
         script = "tail -c +%d whole >a" % ((self.root / "a").stat().st_size + 1)
         self.assertEqual(self.tar("-tM", "-fa", "-F", script).stdout, b"member\n")
 
+    def test_script_that_copies_the_same_volumes(self):
+        # Each copy is a new file, or one that changed. GNU tar 1.35 reads them for ever.
+        for name in "ab":
+            self.tar("-cf", "whole", "--format=gnu", "--owner=0", "--transform=s/m/%s/" % name, "member")
+            whole = (self.root / "whole").read_bytes()
+            (self.root / name).write_bytes(whole[:512 + -(-len(self.data) // 512) * 512])
+        p = self.tar("-tM", "-fa", "-F", "cp a c; cp b a; cp c b", status=2)
+        self.assertEqual(p.stdout, b"aember\nbember\naember\n")
+
+    def parts(self):
+        self.tar("-cM", "-b1", "-L10", "-fa", "-fb", "-fc", "-fd", "member")
+        return [name for name in "abcd" if (self.root / name).exists()]
+
+    def test_volumes_through_one_pipe(self):
+        parts = self.parts()
+        os.mkfifo(self.root / "p")
+        # The writer has the descriptor of the name too, so tar gets a name and not its end.
+        for volumes in (parts[1:], ["member", parts[3], *parts[1:]]):
+            # Two wrong volumes are not one volume twice.
+            with self.subTest(volumes=volumes):
+                (self.root / "list").write_text("".join(name + "\n" for name in volumes))
+                hook = ("read name <list; tail -n +2 list >rest; mv rest list; "
+                        "cat $name >p 2>/dev/null & echo p >&$TAR_FD")
+                with subprocess.Popen(["sh", "-c", "cat a >p"], cwd=self.root):
+                    p = self.tar("-xMO", "-b1", "-fp", "-F", hook)
+                self.assertEqual(p.stdout, self.data)
+
+    @unittest.skipUnless(os.path.exists("/proc/self/fd"), "needs /proc")
+    def test_volume_is_closed_before_the_script(self):
+        # So the script can unmount the disk that it was on.
+        parts = self.parts()
+        script = ("ls -l /proc/$PPID/fd | grep -q '/[a-d]$' && exit 1; "
+                  "set -- %s; shift $((TAR_VOLUME - 2)); echo $1 >&$TAR_FD" % " ".join(parts[1:]))
+        self.assertEqual(self.tar("-xMO", "-b1", "-fa", "-F", script).stdout, self.data)
+
+    def test_archive_in_a_pipe_that_stays_open(self):
+        (self.root / "empty").write_bytes(b"")
+        self.tar("-cM", "-b1", "-L100", "-fa", "empty")
+        for name in ("-f-", "-f/dev/fd/0"):
+            r, w = os.pipe()
+            os.write(w, (self.root / "a").read_bytes())
+            with self.subTest(name=name):
+                p = subprocess.run([TAR, "-tM", "-b1", name], stdin=r, capture_output=True, timeout=5)
+                self.assertEqual(p.stdout, b"empty\n", p.stderr)
+            os.close(r)
+            os.close(w)
+
     def test_volumes_with_one_name_and_one_first_block(self):
         # The names have one length, so the headers of the long names are the same.
         names = [c * 150 for c in "xy"]

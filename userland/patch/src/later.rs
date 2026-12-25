@@ -69,13 +69,14 @@ pub(crate) fn make_parent(path: &Path) -> io::Result<()> {
         _ => Ok(()),
     }
 }
-/// Remove the directories above `path` that are empty now. Return them.
-fn remove_empty(path: &Path) -> Vec<PathBuf> {
-    let above = path.ancestors().skip(1);
-    above
-        .take_while(|dir| !dir.as_os_str().is_empty() && fs::remove_dir(dir).is_ok())
-        .map(Path::to_owned)
-        .collect()
+/// The directories above `path`, the nearest first.
+fn above(path: &Path) -> impl Iterator<Item = &Path> {
+    let dirs = path.ancestors().skip(1);
+    dirs.take_while(|dir| !dir.as_os_str().is_empty())
+}
+/// The directory that holds `path` now.
+fn holder(path: &Path) -> Option<Id> {
+    fs::metadata(folder(path)).ok().as_ref().map(id_of)
 }
 fn one_place(path: &Path) -> io::Error {
     invalid(format!("Two results have one place: {}", path.display()))
@@ -105,8 +106,12 @@ enum Step {
     Made(PathBuf),
     /// An empty directory has gone, which had these permissions.
     Unmade(PathBuf, fs::Permissions),
-    /// An old file has left its place.
-    Aside { file: PathBuf, old: PathBuf },
+    /// An old file has left its place, in the directory `from`.
+    Aside {
+        file: PathBuf,
+        old: PathBuf,
+        from: Option<Id>,
+    },
     /// A new file has replaced an old one, which has this second name.
     Over { file: PathBuf, target: PathBuf },
     /// A new file has come to a free place.
@@ -169,10 +174,12 @@ impl Room {
             return Ok(());
         }
         let file = self.spare(near)?;
+        let from = holder(old);
         match fs::rename(old, &file) {
             Ok(()) => self.done.push(Step::Aside {
                 file,
                 old: old.to_owned(),
+                from,
             }),
             // It has left under another spelling of its name.
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
@@ -269,7 +276,7 @@ impl Room {
                 Step::Unmade(dir, before) => {
                     let _ = fs::create_dir(&dir).and_then(|()| fs::set_permissions(dir, before));
                 }
-                Step::Aside { file, old } | Step::Over { file, target: old } => {
+                Step::Aside { file, old, .. } | Step::Over { file, target: old } => {
                     if fs::rename(&file, &old).is_err() {
                         left(&file, &old);
                     }
@@ -283,14 +290,18 @@ impl Room {
             }
         }
     }
-    /// Remove the old files, and return the names of those that left their places.
-    fn finish(&mut self) -> io::Result<Vec<PathBuf>> {
+    /// Remove the old files, and return those that left their places.
+    fn finish(&mut self) -> io::Result<Vec<Left>> {
         let mut gone = vec![];
         let mut result = Ok(());
         for step in std::mem::take(&mut self.done) {
             let (file, old) = match step {
-                Step::Aside { file, old } => {
-                    gone.push(old.clone());
+                Step::Aside { file, old, from } => {
+                    gone.push(Left {
+                        path: old.clone(),
+                        from,
+                        told: false,
+                    });
                     (file, old)
                 }
                 Step::Over { file, target } => (file, target),
@@ -495,6 +506,40 @@ impl Gone {
         Ok(false)
     }
 }
+/// A name whose file is gone.
+struct Left {
+    path: PathBuf,
+    /// The directory that held it. The name can lead to another one by now, through a link that
+    /// the patch made.
+    from: Option<Id>,
+    /// Whether nothing needs to be said about it.
+    told: bool,
+}
+#[derive(Default)]
+struct Lost {
+    names: Vec<Left>,
+    /// How many of them each directory had, with those below it.
+    above: HashMap<PathBuf, usize>,
+}
+impl Lost {
+    fn add(&mut self, name: Left) {
+        for dir in above(&name.path) {
+            *self.above.entry(dir.to_owned()).or_default() += 1;
+        }
+        self.names.push(name);
+    }
+    /// `name` has been taken from the list.
+    fn forget(&mut self, name: &Left) {
+        for dir in above(&name.path) {
+            if let Some(count) = self.above.get_mut(dir) {
+                *count -= 1;
+                if *count == 0 {
+                    self.above.remove(dir);
+                }
+            }
+        }
+    }
+}
 /// The changes that wait. The names in one Git patch are those before all of it, so
 /// `a` can become `b` while `b` becomes `a`. A name that goes is free for the parts of the patch
 /// that follow, and so is the place of a directory whose files all go.
@@ -516,7 +561,9 @@ pub(crate) struct Later<'a> {
     rejects: Vec<(PathBuf, PathBuf, Vec<u8>)>,
     /// Whether the changes are only checked.
     pub dry: bool,
-    /// What to say about the files that are gone, at the end.
+    /// The files that are gone, and whose directories may be empty.
+    lost: Lost,
+    /// What to say about them at the end.
     pub removed: Vec<Vec<u8>>,
 }
 impl Later<'_> {
@@ -655,18 +702,8 @@ impl Later<'_> {
             keeper.files.add_backup(&path, target.clone());
             keeper.saved.insert(target, Saved::At(path));
         }
-        for old in room.finish()? {
-            // The name can belong to another file by now.
-            if old.symlink_metadata().is_ok_and(|m| !m.is_dir()) {
-                continue;
-            }
-            let quoted = |path: &Path| keeper.quoting.quote_bytes(path.as_os_str().as_bytes());
-            let mut say =
-                |what: &[u8], path: &Path| self.removed.push([what, &quoted(path)].concat());
-            say(b"Removing file ", &old);
-            for dir in remove_empty(&old) {
-                say(b"Removed empty directory ", &dir);
-            }
+        for left in room.finish()? {
+            self.lost.add(left);
         }
         for (path, target, text) in self.rejects.drain(..) {
             let place = keeper.files.hold(path.clone(), false, &target)?;
@@ -674,6 +711,57 @@ impl Later<'_> {
             keeper.files.announce(place, path);
         }
         Ok(())
+    }
+    /// Make room for a file at `path`, if that was a directory of files that are gone. Other
+    /// directories stay until `tidy`, since a part of the patch that follows can put a file into
+    /// them, and they keep their mode and owner.
+    pub fn vacate(&mut self, path: &Path) {
+        if !self.lost.above.contains_key(path) {
+            return;
+        }
+        let names = std::mem::take(&mut self.lost.names).into_iter();
+        let (below, others): (Vec<_>, _) =
+            names.partition(|left| left.path != path && left.path.starts_with(path));
+        self.lost.names = others;
+        for left in below {
+            self.remove_empty(left, path);
+        }
+        // The directories above are still to be looked at, if no file comes.
+        self.lost.add(Left {
+            path: path.to_owned(),
+            from: holder(path),
+            told: true,
+        });
+    }
+    /// Remove the directories that have nothing left in them.
+    pub fn tidy(&mut self) {
+        for left in std::mem::take(&mut self.lost.names) {
+            self.remove_empty(left, Path::new(""));
+        }
+    }
+    /// Remove the empty directories above a name, from `top` on, but none that had another one
+    /// of the files that are gone.
+    fn remove_empty(&mut self, left: Left, top: &Path) {
+        self.lost.forget(&left);
+        let Some(keeper) = &self.keeper else { return };
+        // The name can belong to another file by now.
+        if left.path.symlink_metadata().is_ok_and(|m| !m.is_dir()) {
+            return;
+        }
+        let quoted = |path: &Path| keeper.quoting.quote_bytes(path.as_os_str().as_bytes());
+        let mut say = |what: &[u8], path: &Path| self.removed.push([what, &quoted(path)].concat());
+        if !left.told {
+            say(b"Removing file ", &left.path);
+        }
+        if left.from.is_none() || holder(&left.path) != left.from {
+            return;
+        }
+        for dir in above(&left.path).take_while(|dir| dir.starts_with(top)) {
+            if self.lost.above.contains_key(dir) || fs::remove_dir(dir).is_err() {
+                break;
+            }
+            say(b"Removed empty directory ", dir);
+        }
     }
 }
 /// Write all of the results, and move them to their places when they are all there. Return

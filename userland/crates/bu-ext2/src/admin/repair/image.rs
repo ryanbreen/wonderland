@@ -415,6 +415,27 @@ fn pack(d: &Disk, f: &mut File, path: &OsStr, dest: &OsStr) -> Result<()> {
     older.map_or(Ok(()), |older| older.end(true))
 }
 
+/// Give a new file the access control list of an older one, or take away what it got
+/// from its folder. Such a list can shut out a group that the mode lets in.
+fn keep_list(old: &File, name: &Path, new: &File) -> Result<()> {
+    #[cfg(target_os = "macos")]
+    {
+        let _ = old;
+        bu_sys::acl::Held::from(new.try_clone()?).copy_extended(Some(name))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = name;
+        let unsupported = |e: &Error| e.kind() == io::ErrorKind::Unsupported;
+        match bu_sys::acl::get_open(old, false) {
+            Ok(Some(list)) => bu_sys::acl::set_open(new, false, &list),
+            Ok(None) => bu_sys::acl::remove_open(new, false),
+            Err(e) if unsupported(&e) => Ok(()),
+            Err(e) => Err(e),
+        }
+    }
+}
+
 /// A new image next to an older one, whose place it gets when it is whole. The older
 /// one can be all that is left of a volume whose disk fails.
 struct Beside {
@@ -445,6 +466,7 @@ impl Beside {
         if (meta.uid(), meta.gid()) != (now.uid(), now.gid()) {
             fchown(&to, Some(meta.uid()), Some(meta.gid()))?;
         }
+        keep_list(old, &name, &to)?;
         to.set_permissions(meta.permissions())?;
         Ok(Some((Self { guard, name }, to)))
     }

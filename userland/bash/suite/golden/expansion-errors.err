@@ -7,3 +7,4 @@
 {prog}: line 1: x: gone
 {prog}: line 1: ${x!y}: bad substitution
 {prog}: line 1: zz: unbound variable
+{prog}: line 2: ${x:}: bad substitution

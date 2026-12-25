@@ -1,2 +1,4 @@
 export() { echo mine "$@"; }; export a=1
 x=1 :; echo "[$x]"; x=1 eval :; echo "[$x]"
+a'b c'() { :; }; echo $?; function "a" { :; }; echo $?; a$x() { :; } || echo no; a
+readonly -f export; trap 'echo "E $?"' ERR; export() { :; }; "a"() { :; }; set -e; "a"() { :; }; echo never

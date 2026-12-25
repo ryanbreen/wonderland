@@ -312,7 +312,7 @@ fn values(f: &Found) -> Vec<u8> {
         "file last modified on (DOS date/time):",
         format!("{year} {month} {day} {hour:02}:{minute:02}:{second:02}"),
     );
-    if let Some(time) = modified(&e.extra) {
+    if let Some(time) = modified(e) {
         for (zone, name) in [(zone(), "local"), (&Zone::utc(), "UTC")] {
             if let Ok(text) = zone.format(time, "%Y %b %-d %H:%M:%S") {
                 add(
@@ -383,14 +383,14 @@ fn values(f: &Found) -> Vec<u8> {
 }
 
 /// The time of the last change, if it is not from before 1970.
-fn modified(extra: &[u8]) -> Option<Timestamp> {
-    let time = blocks(extra).find_map(|(id, _, data)| match (id, data.len()) {
+fn modified(e: &Member) -> Option<Timestamp> {
+    let time = blocks(&e.extra).find_map(|(id, _, data)| match (id, data.len()) {
         (UNIVERSAL_TIME, 5..) if data[0] & 1 != 0 => Some(long(data, 1)),
         (OLD_TIMES | 0x000d, 8..) => Some(long(data, 4)),
         _ => None,
     })?;
-    let time = i32::try_from(time).ok()?;
-    Timestamp::new(time.into(), 0).ok()
+    let time = extended((time as i32).into(), e.dos);
+    Timestamp::new(time, 0).ok().filter(|_| time >= 0)
 }
 
 fn hex(data: &[u8]) -> String {

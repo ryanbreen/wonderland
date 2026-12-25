@@ -88,6 +88,8 @@ pub struct Table {
     pub tree: Option<Tree>,
     /// The width of the terminal, for a table that has to fit it.
     pub width: Option<usize>,
+    /// The headings stand above already, so the columns are as wide as they are.
+    pub headed: bool,
     /// Name the columns so that a shell takes them for variables.
     pub shell: bool,
     /// The rows to show in color.
@@ -266,7 +268,7 @@ impl Table {
             .enumerate()
             .map(|(j, column)| {
                 let cells = rows.iter().map(|cells| cells[j].iter().map(|text| width(text)).max().unwrap_or(0));
-                Need::new(if headings { self.title(column).len() } else { 0 }, &cells.collect::<Vec<_>>())
+                Need::new(if headings || self.headed { self.title(column).len() } else { 0 }, &cells.collect::<Vec<_>>())
             })
             .collect();
         let mut widths: Vec<usize> = needs.iter().zip(&self.columns).map(|(need, column)| need.width(column)).collect();

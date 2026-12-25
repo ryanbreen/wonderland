@@ -271,6 +271,10 @@ fn data(text: &[u8]) -> Option<Kind> {
     if first == b"1" && second.get(12..17) == Some(b" --> ") && second.get(8) == Some(&b',') {
         return Some(kind("SubRip", "application/x-subrip").extensions("srt"));
     }
+    // W3C, "WebVTT: The Web Video Text Tracks Format", section 4.1: the name, and a cue.
+    if first.starts_with(b"WEBVTT") && lines(text).any(|line| timing(line)) {
+        return Some(kind("WebVTT subtitles", "text/vtt").extensions("vtt"));
+    }
     // RFC 8216 section 4.3.1.1.
     if first == b"#EXTM3U" {
         return Some(kind("M3U playlist", "audio/x-mpegurl"));
@@ -279,6 +283,24 @@ fn data(text: &[u8]) -> Option<Kind> {
         return Some(kind("PLS playlist", PLAIN));
     }
     settings(text, first).or_else(|| hexadecimal(first))
+}
+
+/// Whether a line holds the two times of a WebVTT cue, as in 00:01.000 --> 00:02.000.
+fn timing(line: &[u8]) -> bool {
+    let Some(at) = line.windows(5).position(|w| w == b" --> ") else {
+        return false;
+    };
+    let time = |text: &[u8]| {
+        text.len() == 9
+            && text.iter().enumerate().all(|(i, c)| match i {
+                2 => *c == b':',
+                5 => *c == b'.',
+                _ => c.is_ascii_digit(),
+            })
+    };
+    let after = &line[at + 5..];
+    let begins = line[..at].last_chunk::<9>().is_some_and(|text| time(text));
+    begins && (after.get(..9).is_some_and(time) || after.get(3..12).is_some_and(time))
 }
 
 /// Microsoft Learn, "Autorun.inf Entries", "INF Version Section", and

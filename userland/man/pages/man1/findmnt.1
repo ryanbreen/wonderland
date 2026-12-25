@@ -177,8 +177,9 @@ Show in VFS\-OPTIONS every option of the mount, also those that have their usual
 such as suid and dev.
 .TP
 .B \-u, \-\-notruncate
-Never cut a line at the width of the terminal, which this version does not do in
-any case.
+Never cut the options and the types where the terminal is too narrow for the table.
+The other columns are never cut: they get narrower, and a longer name runs on over the
+next column. Output that does not go to a terminal always has its full width.
 .SH HOW TO SHOW IT
 .TP
 .B \-\-tree
@@ -220,8 +221,8 @@ a list found nothing or an error occurred. With
 0 when the time is up.
 .SH LIMITS
 .B \-\-kernel=listmount
-of other versions is not supported, nor are the columns FREQ, OPT\-FIELDS, SOURCES, TID,
-and UNIQ\-ID.
+of other versions is not supported. The column UNIQ\-ID stays empty, as it does in the
+original without that option.
 .PP
 .B \-\-verify
 differs from the original on purpose. A line that does not parse is counted, where the

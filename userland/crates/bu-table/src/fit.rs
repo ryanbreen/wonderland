@@ -48,39 +48,55 @@ fn total(widths: &[usize]) -> usize {
 /// Narrow the columns that can give way until the table is `room` wide, or
 /// none of them can give more.
 pub(crate) fn fit(columns: &[Column], needs: &[Need], widths: &mut [usize], room: usize) {
-    let gives = |i: usize| columns[i].cut || columns[i].spill;
-    // The column with the most uneven cells comes first.
-    let mut order: Vec<usize> = (0..columns.len()).collect();
-    order.sort_by(|&a, &b| needs[a].deviation.total_cmp(&needs[b].deviation));
-    order.reverse();
-    let Some(&uneven) = order.first() else { return };
-    // Leave out the unusually long cells: of that column, of those whose cells
-    // may run over, and of those that are cut and have no width of their own,
-    // but take a tenth of the terminal.
-    let first = order.iter().filter(|&&i| i == uneven && gives(i));
-    let running = order.iter().filter(|&&i| columns[i].spill);
+    if total(widths) <= room {
+        return;
+    }
+    let spills = |i: usize| columns[i].spill;
+    // A cut column without a width of its own takes a tenth of the terminal, and one that
+    // is narrower keeps its long cells at first.
     let broad: Vec<bool> = widths.iter().map(|&width| width >= room / 10).collect();
-    let cut = order.iter().filter(|&&i| columns[i].cut && columns[i].least == 0 && broad[i]);
-    for &i in first.chain(running).chain(cut) {
+    let cuts = |i: usize| columns[i].cut && columns[i].least == 0 && broad[i];
+    let half = |i: usize| needs[i].deviation * 2. >= needs[i].average;
+    let some = |i: usize| needs[i].deviation >= 1.;
+    // The column with the widest cell comes first.
+    let mut order: Vec<usize> = (0..columns.len()).collect();
+    order.sort_by_key(|&i| needs[i].widest);
+    order.reverse();
+    let Some(&widest) = order.first() else { return };
+    order.retain(|&i| columns[i].cut || columns[i].spill);
+    // Leave out the unusually long cells: of that column, of those whose cells may run
+    // over, and of those that are cut. The most uneven ones of each kind come first.
+    let first = order.iter().filter(|&&i| i == widest);
+    let uneven = order.iter().filter(|&&i| spills(i) && half(i));
+    let running = order.iter().filter(|&&i| spills(i) && some(i));
+    let uneven_cut = order.iter().filter(|&&i| cuts(i) && half(i));
+    let cut = order.iter().filter(|&&i| cuts(i) && some(i));
+    for &i in first.chain(uneven).chain(running).chain(uneven_cut).chain(cut) {
         let over = total(widths).saturating_sub(room);
         widths[i] -= over.min(widths[i].saturating_sub(needs[i].usual()));
     }
-    // Then a little from each in turn.
-    loop {
-        let before = total(widths);
-        for &i in order.iter().filter(|&&i| gives(i)) {
-            let over = total(widths).saturating_sub(room);
-            if over > 0 {
-                let step = if i == uneven { over.min(3) } else { 1 };
-                widths[i] -= step.min(widths[i].saturating_sub(needs[i].heading));
+    // Then a little from each in turn, and from the uneven ones first.
+    for all in [false, true] {
+        let mut before = usize::MAX;
+        while total(widths) > room && total(widths) < before {
+            before = total(widths);
+            for &i in order.iter().filter(|&&i| all || needs[i].deviation * 2.2 > needs[i].average) {
+                if total(widths) > room {
+                    let step = if i == widest { 3 } else { 1 };
+                    widths[i] -= step.min(widths[i].saturating_sub(needs[i].heading));
+                }
             }
         }
-        if total(widths) <= room || total(widths) == before {
-            break;
-        }
     }
-    let left = room.saturating_sub(total(widths));
-    if let Some(&i) = order.iter().find(|&&i| columns[i].spill && widths[i] < needs[i].width(&columns[i])) {
-        widths[i] += left.min(needs[i].width(&columns[i]) - widths[i]);
+    let mut left = room.saturating_sub(total(widths));
+    if let Some(&i) = order.iter().find(|&&i| spills(i) && widths[i] < needs[i].width(&columns[i])) {
+        let more = left.min(needs[i].width(&columns[i]) - widths[i]);
+        widths[i] += more;
+        left -= more;
+    }
+    if let (Some(width), Some(last)) = (widths.last_mut(), columns.last()) {
+        if !last.right {
+            *width += left;
+        }
     }
 }

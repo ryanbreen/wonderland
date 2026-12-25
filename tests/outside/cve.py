@@ -789,7 +789,8 @@ fetch("cve-2025-60876-target-bytes", "the URL holds a line break and a second he
 fetch("cve-2024-38428-login-semicolon", "the login part of a URL holds a semicolon and a second host", 29429,
       login=b"http://localhost:1;a@", tree=SAVED)
 fetch("cve-2024-10524-short-form", "a URL without a scheme holds a second host in its login part", 29430,
-      login=b"localhost:1@", tree=SAVED)
+      login=b"localhost:1@", tree=SAVED,
+      err=b"Prepended http:// to 'localhost:*password*@127.0.0.1:29430/note'\n")
 case("wget", "cve-2017-6508-host-break", "the host part of a URL holds a line break and a second header",
      [b"http://localhost\r\nX-Added: b/"],
      err=b"http://localhost\r\nX-Added: b/: Bad port number.\n", status=1, source="gnu")

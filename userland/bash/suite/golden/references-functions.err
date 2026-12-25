@@ -1,0 +1,2 @@
+main: line 4: declare: w: readonly variable
+main: line 4: local: w: readonly variable

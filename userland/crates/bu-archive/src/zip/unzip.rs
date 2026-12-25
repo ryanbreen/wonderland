@@ -13,6 +13,7 @@ mod options;
 mod pager;
 mod survey;
 
+use ahead::Ahead;
 use extraction::Extraction;
 use options::{Existing, Mode, Options, Text};
 use survey::{Found, Survey, NO_END};
@@ -149,7 +150,7 @@ fn archives(o: &mut Options, talk: &mut Talk, work: &mut Work) -> Result<u8> {
     let mut opened = false;
     // The first of these that is an archive is the one.
     for name in exact {
-        let mut file = match open(o, talk, name)? {
+        let file = match open(o, talk, name)? {
             Ok(file) => file,
             Err(err) => {
                 let name = talk.shown(name);
@@ -161,7 +162,7 @@ fn archives(o: &mut Options, talk: &mut Talk, work: &mut Work) -> Result<u8> {
         };
         opened = true;
         let starts = file.starts();
-        if let Some(status) = archive(o, talk, &mut file, starts, name, work)? {
+        if let Some(status) = archive(o, talk, &mut Ahead::new(file), starts, name, work)? {
             return Ok(status);
         }
     }
@@ -188,9 +189,9 @@ fn archives(o: &mut Options, talk: &mut Talk, work: &mut Work) -> Result<u8> {
             talk.say(&[b"\n"])?;
         }
         let status = match open(o, talk, name)? {
-            Ok(mut file) => {
+            Ok(file) => {
                 let starts = file.starts();
-                archive(o, talk, &mut file, starts, name, work)?
+                archive(o, talk, &mut Ahead::new(file), starts, name, work)?
             }
             Err(err) => {
                 let text = bu_diag::file_error(&err);
@@ -347,12 +348,7 @@ fn archive(
 impl Member {
     /// The time to give the file.
     fn time(&self, zone: &Zone) -> Option<i64> {
-        if self.modified.is_some() || self.dos >> 16 != 0 {
-            return self.timestamp(zone).map(Timestamp::seconds);
-        }
-        // Some programs write no date at all. Month 0 is then the first one,
-        // and day 0 the day before it.
-        dos_time(self.dos | 1 << 21 | 1 << 16, zone).map(|t| t.seconds() - 86400)
+        self.timestamp(zone).map(Timestamp::seconds)
     }
 }
 

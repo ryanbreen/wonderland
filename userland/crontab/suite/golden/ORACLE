@@ -7,6 +7,7 @@ dry-run-no-file	sha256:6cc7b797aa9a23efa95d6abd387dec97a5a13fcde11999ddc5d3b6e48
 remove	sha256:6cc7b797aa9a23efa95d6abd387dec97a5a13fcde11999ddc5d3b6e48d7806ee crontab -r	cron 3.0pl1-197; manual: -c names a private spool, which the reference lacks; the reference ran in the image as root under bcapture's container flags with the fixture's table installed as root's crontab in a private spool tmpfs; it removed the table, printed nothing, and exited 0
 edit	sha256:6cc7b797aa9a23efa95d6abd387dec97a5a13fcde11999ddc5d3b6e48d7806ee VISUAL=true crontab -e	cron 3.0pl1-197; manual: -c names a private spool, which the reference lacks; the reference ran in the image as root under bcapture's container flags with the fixture's table installed as root's crontab in a private spool tmpfs; it printed 'No modification made' on stderr and exited 0
 bad-name	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 crontab	cron 3.0pl1-197
+unsafe-mail	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 crontab	cron 3.0pl1-197
 no-newline	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 crontab	cron 3.0pl1-197
 bad-minute	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 crontab	cron 3.0pl1-197
 bad-hour	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 crontab	cron 3.0pl1-197

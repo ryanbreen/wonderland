@@ -737,6 +737,8 @@
     {"id": "help", "argv": ["-h"], "source": "manual", "fixture": "tree"},
     {"id": "acorn", "argv": ["-Fl", "z.zip"], "source": "gnu", "fixture": "tree"},
     {"id": "lowercase-unicode", "argv": ["-L", "-l", "z.zip"], "source": "gnu", "fixture": "unicode-cases"},
-    {"id": "escaped-unicode", "argv": ["-U", "-l", "z.zip"], "source": "gnu", "fixture": "unicode-cases"}
+    {"id": "escaped-unicode", "argv": ["-U", "-l", "z.zip"], "source": "gnu", "fixture": "unicode-cases"},
+    {"id": "late-times", "argv": ["-l", "z.zip"], "source": "gnu", "fixture": "late-times"},
+    {"id": "odd-dates", "argv": ["z.zip"], "source": "gnu", "fixture": "odd-dates", "tree": [{"path": "m13", "mtime": true},{"path": "m14", "mtime": true},{"path": "m15", "mtime": true},{"path": "m12", "mtime": true},{"path": "d0m1", "mtime": true},{"path": "m0d0", "mtime": true},{"path": "m0d0b", "mtime": true}]}
   ]
 }

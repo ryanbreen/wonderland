@@ -1031,3 +1031,46 @@ fn a_dry_run_counts_the_backups() {
         assert!(said.contains("File d is not a regular file"), "{said}");
     }
 }
+
+/// GNU patch refuses the file other, whose directory it keeps until the end.
+#[test]
+fn a_file_in_the_place_of_an_emptied_directory() {
+    use std::os::unix::fs::PermissionsExt;
+    let tree = Tree::new("emptied", &[("private/a", "a\n"), ("up/other/b", "b\n")]);
+    let mode = |name| fs::metadata(tree.0.join(name)).unwrap().permissions().mode() & 0o777;
+    for name in ["private", "up"] {
+        fs::set_permissions(tree.0.join(name), fs::Permissions::from_mode(0o710)).unwrap();
+    }
+    let part = |name: &str, text: &str, makes: bool| {
+        let all = whole(name, text, makes);
+        all[all.find("--- ").unwrap()..].to_string()
+    };
+    let gone = part("private/a", "a", false) + &part("up/other/b", "b", false);
+    let delta = gone + &part("up/other", "file", true) + &part("private/c", "c", true);
+    let (status, said) = tree.patch(&delta, &["--verbose"]);
+    assert_eq!(status, Some(0), "{said}");
+    assert_eq!([mode("private"), mode("up")], [0o710; 2]);
+    assert!(said.contains("Removed empty directory up/other\n"), "{said}");
+    assert!(!said.contains("directory private") && !said.contains("directory up\n"), "{said}");
+    assert_eq!(fs::read_to_string(tree.0.join("up/other")).unwrap(), "file\n");
+    assert_eq!(fs::read_to_string(tree.0.join("private/c")).unwrap(), "c\n");
+}
+
+/// The names of the files that are gone can lead through a link that the patch has made.
+#[test]
+fn empty_directories_outside_stay() {
+    let tree = Tree::new("outside", &[("w/a/b/c/f", "f\n"), ("w/old", "old\n")]);
+    fs::create_dir_all(tree.0.join("victim/c")).unwrap();
+    let whole_path = tree.0.join("victim");
+    for to in ["../../victim", whole_path.to_str().unwrap()] {
+        let delta = whole("a/b/c/f", "f", false) + &link("a/b", to) + &rename("old", "new");
+        let (status, said) = tree.patch(&delta, &["-d", "w", "--verbose"]);
+        assert_eq!(status, Some(0), "{said}");
+        assert!(tree.0.join("w/a/b").is_symlink() && tree.0.join("w/new").exists());
+        assert!(tree.0.join("victim/c").exists(), "{said}");
+        fs::remove_dir_all(tree.0.join("w/a")).unwrap();
+        fs::create_dir_all(tree.0.join("w/a/b/c")).unwrap();
+        fs::write(tree.0.join("w/a/b/c/f"), "f\n").unwrap();
+        fs::rename(tree.0.join("w/new"), tree.0.join("w/old")).unwrap();
+    }
+}

@@ -119,7 +119,10 @@ offset after the end of the local file is an error.
 Get, put, or delete each file that the names and patterns stand for. A
 directory of the server stands for the files in it, and a pattern only for the
 names that it fits. mget does not tell capital letters from small ones there,
-because some servers do not, and mdelete does. A question comes before each file,
+because some servers do not, and mdelete does. ~ and ~NAME stand for a home on
+the server: ftp goes there and back to learn its path, and ends the connection if
+it cannot go back, before it gets or deletes a file. mget puts the files
+below the current directory, as if they had been named from the home. A question comes before each file,
 and n skips it. After the interrupt key, ftp asks whether to go on with the
 other files.
 .SS Kinds of transfer
@@ -317,6 +320,3 @@ exit is a command.
 A prompt takes plain lines. It has no editing beyond the keys of the terminal,
 no history, and no completion.
 A reply can have 64 KiB, and the list of names for a pattern 64 MiB.
-mget and mdelete skip the names for a pattern that begins with ~, because they
-are in another place. With \-\-no\-glob, mdelete takes the path of a file as it
-is.
