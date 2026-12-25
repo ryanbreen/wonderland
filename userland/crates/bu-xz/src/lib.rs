@@ -4,10 +4,12 @@ use std::io::{self, Read, Write};
 mod container;
 mod decoder;
 mod encoder;
+mod filter;
 mod model;
 mod pool;
 pub use container::{inspect, list, Listing};
 pub use decoder::check_format;
+pub use filter::{Branch, Filter};
 
 pub const MIB: usize = 1 << 20;
 #[derive(Debug)]
@@ -19,8 +21,6 @@ impl std::fmt::Display for MemoryNeeded {
 }
 impl std::error::Error for MemoryNeeded {}
 pub(crate) const MAGIC: &[u8; 6] = b"\xfd7zXZ\0";
-pub const BCJ: &str =
-    "BCJ filters are not supported: the .xz format document does not specify their conversions";
 pub(crate) const BAD: &str = "Compressed data is corrupt";
 pub(crate) const FORMAT: &str = "File format not recognized";
 pub(crate) const EOF: &str = "Unexpected end of input";
@@ -78,7 +78,8 @@ pub struct Options {
     pub single: bool,
     pub lzma1: bool,
     pub prop: u8,
-    pub delta: [usize; 3],
+    /// What comes before LZMA in the chain, in the order of the encoder.
+    pub filters: [Option<Filter>; 3],
     pub search: Search,
     pub block_size: usize,
     pub passthrough: bool,
@@ -98,7 +99,7 @@ impl Default for Options {
             single: false,
             lzma1: false,
             prop: model::DEFAULT_PROP,
-            delta: [0; 3],
+            filters: [None; 3],
             search: Search::default(),
             block_size: 0,
             passthrough: false,
@@ -107,6 +108,12 @@ impl Default for Options {
     }
 }
 impl Options {
+    fn check_filters(self) -> io::Result<()> {
+        self.filters
+            .into_iter()
+            .flatten()
+            .try_for_each(|f| f.check().map(|_| ()))
+    }
     // xz(1), preset tables (dictionary log2 and approximate single-worker MiB).
     pub fn dict(self) -> usize {
         if self.search.dict != 0 {
@@ -226,9 +233,10 @@ pub fn decode(
     mut opt: Options,
     meter: &mut Meter,
 ) -> io::Result<()> {
-    if opt.level > 9 || opt.search.dict > u32::MAX as usize || opt.delta.iter().any(|&d| d > 256) {
+    if opt.level > 9 || opt.search.dict > u32::MAX as usize {
         return Err(error(UNSUPPORTED));
     }
+    opt.check_filters()?;
     // Resolve the default before legacy LZMA charges its probability tables.
     if opt.memory == 0 {
         opt.memory = usize::MAX;
@@ -240,22 +248,25 @@ pub fn decode(
 pub fn encode(input: impl Read, output: impl Write, opt: Options) -> io::Result<()> {
     encode_blocks(input, output, opt, &[])
 }
-/// Each entry gives a block interval. Repeat the last, with 0 meaning EOF.
+/// Each entry gives a block interval, and the options that have its filters.
+/// Repeat the last, with 0 meaning EOF.
 pub fn encode_blocks(
     input: impl Read,
     output: impl Write,
     opt: Options,
-    blocks: &[usize],
+    blocks: &[(usize, Options)],
 ) -> io::Result<()> {
-    if opt.level > 9
-        || opt.format == Format::Lzip
-        || !matches!(opt.check, 0 | 1 | 4 | 10)
-        || opt.delta.iter().any(|&d| d > 256)
-        || !(4096..=1536 * MIB).contains(&opt.dict())
-        || opt.search.nice > model::MAX_LEN
-        || opt.search.nice == 1
-    {
-        return Err(error(UNSUPPORTED));
+    for opt in blocks.iter().map(|b| b.1).chain([opt]) {
+        if opt.level > 9
+            || opt.format == Format::Lzip
+            || !matches!(opt.check, 0 | 1 | 4 | 10)
+            || !(4096..=1536 * MIB).contains(&opt.dict())
+            || opt.search.nice > model::MAX_LEN
+            || opt.search.nice == 1
+        {
+            return Err(error(UNSUPPORTED));
+        }
+        opt.check_filters()?;
     }
     encoder::write(input, output, opt, blocks)
 }

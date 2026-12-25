@@ -14,6 +14,7 @@ use std::{
     process::ExitCode,
 };
 
+mod chain;
 pub mod filter;
 mod options;
 mod report;
@@ -48,7 +49,10 @@ struct Command {
     timeout: usize,
     compress: usize,
     decode: usize,
-    blocks: Vec<usize>,
+    /// What --filters1 to --filters9 say. The first is not used.
+    chains: [Option<Options>; 10],
+    /// The sizes of --block-list, with the numbers of their chains.
+    blocks: Vec<(usize, u8)>,
 }
 fn suffixed(suffix: &[u8]) -> io::Error {
     let suffix = String::from_utf8_lossy(suffix);
@@ -264,10 +268,10 @@ fn convert(
             inner: Timed::new(r.inner, cmd.timeout)?,
             count: 0,
         };
-        bu_xz::encode_blocks(&mut timed, &mut w, cmd.opt, &cmd.blocks)?;
+        bu_xz::encode_blocks(&mut timed, &mut w, cmd.opt, &cmd.intervals())?;
         r.count = timed.count;
     } else if compress {
-        bu_xz::encode_blocks(&mut r, &mut w, cmd.opt, &cmd.blocks)?
+        bu_xz::encode_blocks(&mut r, &mut w, cmd.opt, &cmd.intervals())?
     } else {
         bu_xz::decode(&mut r, &mut w, cmd.opt, meter)?
     }
@@ -480,7 +484,7 @@ impl Run<'_> {
             return;
         }
         let mut err = io::stderr().lock();
-        if msg.starts_with("BCJ ") || path.is_empty() {
+        if path.is_empty() {
             let _ = writeln!(err, "{name}: {msg}");
             return;
         }

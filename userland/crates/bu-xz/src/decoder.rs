@@ -1,4 +1,4 @@
-use super::{container::*, model::*, pool::Pool, *};
+use super::{container::*, filter::Stage, model::*, pool::Pool, *};
 use io::{BufReader, Result};
 use std::cell::Cell;
 mod burst;
@@ -154,8 +154,8 @@ impl Check {
     }
 }
 
-// History stores the raw LZMA bytes. Delta reversal (.xz 5.3.3) must
-// precede the integrity check and use a separate ring.
+// History stores the raw LZMA bytes. The filters (.xz 5.3) work on a copy,
+// before the integrity check.
 struct Window<'a, W> {
     out: &'a mut W,
     // A ring that doubles up to size + FLUSH before it first wraps.
@@ -168,7 +168,7 @@ struct Window<'a, W> {
     done: usize,
     total: u64,
     filtered: Vec<u8>,
-    delta: Vec<(usize, [u8; 256])>,
+    stages: Vec<Stage>,
     check: Check,
 }
 impl<'a, W: Write> Window<'a, W> {
@@ -177,7 +177,7 @@ impl<'a, W: Write> Window<'a, W> {
         size: usize,
         limit: usize,
         check: u8,
-        delta: Vec<usize>,
+        filters: Vec<Filter>,
     ) -> Result<Self> {
         // Budget the dictionary before consuming any payload. Grow on demand
         // so that a tiny file with a large preset stays small.
@@ -197,7 +197,7 @@ impl<'a, W: Write> Window<'a, W> {
             done: 0,
             total: 0,
             filtered: vec![],
-            delta: delta.into_iter().map(|d| (d, [0; 256])).collect(),
+            stages: filters.into_iter().map(|f| Stage::new(f, false)).collect(),
             check: Check::new(check),
         })
     }
@@ -212,23 +212,25 @@ impl<'a, W: Write> Window<'a, W> {
         Ok(self.history[from - d])
     }
     fn flush(&mut self) -> Result<()> {
+        self.pass(false)
+    }
+    /// Write what is left, with the bytes that the filters held back.
+    fn finish(&mut self) -> Result<()> {
+        self.pass(true)
+    }
+    fn pass(&mut self, end: bool) -> Result<()> {
         let raw = &self.history[self.done..self.at];
-        let n = raw.len();
-        if n == 0 {
+        if raw.is_empty() && (!end || self.stages.is_empty()) {
             return Ok(());
         }
         self.done = self.at;
-        let bytes = if self.delta.is_empty() {
+        let bytes = if self.stages.is_empty() {
             raw
         } else {
             self.filtered.clear();
-            for (k, mut b) in raw.iter().copied().enumerate() {
-                let p = self.total as usize - n + k;
-                for (dist, ring) in &mut self.delta {
-                    b = b.wrapping_add(ring[p.wrapping_sub(*dist) & 255]);
-                    ring[p & 255] = b;
-                }
-                self.filtered.push(b);
+            self.filtered.extend_from_slice(raw);
+            for stage in &mut self.stages {
+                stage.run(&mut self.filtered, 0, end);
             }
             &self.filtered
         };
@@ -476,13 +478,14 @@ fn payload(
     desc: Block,
     kept: &mut Vec<u8>,
 ) -> Result<(u64, usize)> {
-    let mut window = Window::new(out, desc.dict, opt.memory, id, desc.delta)?;
+    let mut window = Window::new(out, desc.dict, opt.memory, id, desc.filters)?;
     window.history = std::mem::take(kept);
     shorten(&mut window.history, desc.dict + FLUSH);
     let data = i.pos;
     let result = window.chunks(i);
     window.flush()?;
     result?;
+    window.finish()?;
     if window.history.len() <= 16 * MIB {
         *kept = std::mem::take(&mut window.history);
     }
@@ -829,7 +832,7 @@ fn lzip(i: &mut Input<impl Read>, out: &mut impl Write, o: Options) -> Result<()
     }
 }
 fn raw(i: &mut Input<impl Read>, out: &mut impl Write, o: Options) -> Result<()> {
-    let filters = o.delta.into_iter().rev().filter(|&d| d != 0).collect();
+    let filters = o.filters.into_iter().rev().flatten().collect();
     let mut w = Window::new(out, o.dict(), o.memory, 0, filters)?;
     let result = if o.lzma1 {
         w.run(
@@ -844,6 +847,7 @@ fn raw(i: &mut Input<impl Read>, out: &mut impl Write, o: Options) -> Result<()>
     };
     w.flush()?;
     result?;
+    w.finish()?;
     require(o.single || i.maybe()?.is_none())
 }
 
@@ -979,7 +983,8 @@ fn what_blocks_leave_behind_stays_in_the_budget() {
         memory: usize::MAX,
         ..opt
     };
-    encoder::write(data.as_slice(), &mut frame, all, &list).unwrap();
+    let split: Vec<_> = list.iter().map(|&n| (n, all)).collect();
+    encoder::write(data.as_slice(), &mut frame, all, &split).unwrap();
     let mut out = vec![];
     let mut meter = Meter::default();
     let mut input = Input {
@@ -1091,7 +1096,8 @@ fn dictionary_resets_reuse_the_history() {
             end: usize::MAX,
         };
         let mut out = vec![];
-        let mut window = Window::new(&mut out, 64 * MIB, usize::MAX, 1, vec![1]).unwrap();
+        let mut window =
+            Window::new(&mut out, 64 * MIB, usize::MAX, 1, vec![Filter::Delta(1)]).unwrap();
         window.chunks(&mut input).unwrap();
         window.flush().unwrap();
         lengths.push(window.history.len());
@@ -1172,14 +1178,14 @@ fn bursts_agree_with_checked_tokens() {
         ..Options::default()
     };
     for (lzma1, prop, dict, delta) in [
-        (false, 93, 4096, 0),
-        (false, 2 * 45 + 2 * 9 + 2, 1 << 16, 3),
-        (true, 4 * 45 + 4 * 9, 4097, 0),
+        (false, 93, 4096, None),
+        (false, 2 * 45 + 2 * 9 + 2, 1 << 16, Some(Filter::Delta(3))),
+        (true, 4 * 45 + 4 * 9, 4097, None),
     ] {
         let mut opt = Options {
             lzma1,
             prop,
-            delta: [delta, 0, 0],
+            filters: [delta, None, None],
             ..base
         };
         opt.search.dict = dict;

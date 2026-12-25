@@ -1,7 +1,7 @@
 //! Inverse of Pavlov's range decoder. The interval's low endpoint has
 //! an extra carry bit. Delay publishing a byte while a carry could
 //! propagate through the following run of FF bytes.
-use super::{container::*, model::*, pool::Pool, *};
+use super::{container::*, filter::Stage, model::*, pool::Pool, *};
 use io::{BufReader, Result};
 mod finder;
 mod parser;
@@ -96,7 +96,7 @@ struct Source<R> {
     at: usize,
     base: usize,
     dict: usize,
-    filters: Vec<(usize, [u8; 256])>,
+    stages: Vec<Stage>,
     check: decoder::Check,
     idle: bool,
     // Whether the input has ended.
@@ -110,11 +110,11 @@ impl<R: Read> Source<R> {
             at: 0,
             base: 0,
             dict: o.dict(),
-            filters: o
-                .delta
+            stages: o
+                .filters
                 .into_iter()
-                .filter(|&d| d != 0)
-                .map(|d| (d, [0; 256]))
+                .flatten()
+                .map(|f| Stage::new(f, true))
                 .collect(),
             idle: false,
             dry: false,
@@ -156,15 +156,13 @@ impl<R: Read> Source<R> {
                 return Err(e);
             }
         }
-        let bytes = &mut self.data[self.at..];
-        self.check.update(bytes);
-        for (distance, ring) in &mut self.filters {
-            for (k, b) in bytes.iter_mut().enumerate() {
-                let p = self.base + self.at + k;
-                let original = *b;
-                *b = b.wrapping_sub(ring[p.wrapping_sub(*distance) & 255]);
-                ring[p & 255] = original;
-            }
+        self.check.update(&self.data[self.at..]);
+        for stage in &mut self.stages {
+            stage.run(&mut self.data, self.at, self.dry);
+        }
+        if self.idle && self.at == self.data.len() {
+            // A filter waits for the rest of an instruction.
+            return Err(io::ErrorKind::TimedOut.into());
         }
         Ok(self.at < self.data.len())
     }
@@ -308,14 +306,16 @@ fn trailer(
 }
 // Intersect the repeating block-list intervals with the per-worker limit.
 struct Splits<'a> {
-    list: &'a [usize],
+    list: &'a [(usize, Options)],
+    opt: Options,
     left: usize,
     max: usize,
 }
 impl Splits<'_> {
-    fn next(&mut self) -> u64 {
+    fn next(&mut self) -> (u64, Options) {
         if self.left == 0 {
-            let n = self.list.first().copied().unwrap_or(0);
+            let n;
+            (n, self.opt) = self.list.first().copied().unwrap_or((0, self.opt));
             self.left = if n == 0 { usize::MAX } else { n };
             if self.list.len() > 1 {
                 self.list = &self.list[1..]
@@ -323,10 +323,15 @@ impl Splits<'_> {
         }
         let n = self.left.min(self.max);
         self.left -= n;
-        n as u64
+        (n as u64, self.opt)
     }
 }
-pub fn write(input: impl Read, mut w: impl Write, o: Options, blocks: &[usize]) -> Result<()> {
+pub fn write(
+    input: impl Read,
+    mut w: impl Write,
+    o: Options,
+    blocks: &[(usize, Options)],
+) -> Result<()> {
     use io::BufRead;
     if o.format == Format::Lzma || o.lzma1 {
         return legacy(input, &mut w, o);
@@ -338,14 +343,20 @@ pub fn write(input: impl Read, mut w: impl Write, o: Options, blocks: &[usize]) 
     let mut r = BufReader::new(input);
     let mut records = vec![];
     let mut count = 0;
+    let used = || {
+        let one = blocks.is_empty().then_some(o);
+        blocks.iter().map(|b| b.1).chain(one)
+    };
+    let max = used().map(Options::block).max().unwrap_or(usize::MAX);
     let mut split = Splits {
         list: blocks,
+        opt: o,
         left: 0,
-        max: o.block(),
+        max,
     };
     // Oversized blocks use the streaming path so a requested size
     // cannot turn into an unbounded allocation.
-    if !o.threaded() || o.block() > 256 * MIB {
+    if !o.threaded() || max > 256 * MIB {
         loop {
             // A block split can put the same idle read between blocks.
             let next = match r.fill_buf() {
@@ -358,28 +369,37 @@ pub fn write(input: impl Read, mut w: impl Write, o: Options, blocks: &[usize]) 
             if next.is_empty() {
                 break;
             }
+            let (size, o) = split.next();
             let h = block_header(o, None);
             w.write_all(&h)?;
-            let stats = chunks(r.by_ref().take(split.next()), &mut w, o)?;
+            let stats = chunks(r.by_ref().take(size), &mut w, o)?;
             trailer(&mut w, &mut records, h.len(), stats)?;
             count += 1;
         }
     } else {
-        type Packed = Result<(Vec<u8>, (usize, usize, Vec<u8>))>;
-        let encode = |data: Vec<u8>| -> Packed {
+        type Packed = Result<(Vec<u8>, (usize, usize, Vec<u8>), Options)>;
+        let encode = |(data, o): (Vec<u8>, Options)| -> Packed {
             let mut bytes = vec![];
             let stats = chunks(data.as_slice(), &mut bytes, o)?;
-            Ok((bytes, stats))
+            Ok((bytes, stats, o))
         };
         let mut put = |packed: Packed| -> Result<()> {
-            let (bytes, stats) = packed?;
+            let (bytes, stats, o) = packed?;
             let h = block_header(o, Some((stats.0, stats.1)));
             w.write_all(&h)?;
             w.write_all(&bytes)?;
             count += 1;
             trailer(&mut w, &mut records, h.len(), stats)
         };
-        let workers = o.workers();
+        // Each worker can meet the chain that needs the most memory.
+        let least = |o: Options| {
+            Options {
+                block_size: max,
+                ..o
+            }
+            .workers()
+        };
+        let workers = used().map(least).min().unwrap_or(1);
         // One block waits, so that no thread does, unless it is a large one.
         let most = workers + usize::from(workers > 1 && o.block() <= 32 * MIB);
         std::thread::scope(|scope| -> Result<()> {
@@ -392,14 +412,14 @@ pub fn write(input: impl Read, mut w: impl Write, o: Options, blocks: &[usize]) 
                         None => return Ok(()),
                     }
                 }
-                let size = split.next();
+                let (size, o) = split.next();
                 let mut data = Vec::with_capacity((size as usize).min(32 * MIB));
                 r.by_ref().take(size).read_to_end(&mut data)?;
                 // A single block needs no thread.
                 if workers == 1 || pool.waiting() == 0 && r.fill_buf()?.is_empty() {
-                    put(encode(data))?;
+                    put(encode((data, o)))?;
                 } else {
-                    pool.submit(data)?;
+                    pool.submit((data, o))?;
                 }
             }
         })?;
