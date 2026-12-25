@@ -213,4 +213,5 @@ Breenix's revisions as test data
 userland/crates/bu-diff/tests/data/history.tar.xz holds 600 pairs of Rust files from
 the history of Breenix (https://github.com/ryanbreen/breenix), which has the same
 author. Breenix is under GPL-2.0-only. Its author gives these copies under this
-repository's two licenses.
+repository's two licenses. In 8 of the 1,200 files, filler stands in place of two
+functions whose comments named other C libraries. PROVENANCE.md has the details.

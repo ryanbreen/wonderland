@@ -141,7 +141,8 @@ the Rust sources under `userland`, `xtask/src`, `tools/bdev/src`,
 `tools/bcapture/src` and `userspace/programs` in Breenix's history at
 758cc80290de, so the test needs no Git history. Rule numbers, a machine's name, an
 account's name, and private addresses in them were replaced, always by the same text,
-so the same lines are equal as before. It computes shortest distances independently
+so the same lines are equal as before. In pairs 439, 442, 443, and 509, lines of filler
+replace two functions that no change in those pairs touches. It computes shortest distances independently
 of bu-diff. With two frontiers, the required depth is half the distance
 rounded up. The raw 99th percentile is 155. After excluding absent rows
 the maximum is 51.

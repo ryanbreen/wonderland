@@ -39,8 +39,8 @@ What the record says of each piece's sources is one of three things:
 | Test-suite format and its JSON reader: `userland/crates/bu-case` | 783, with 259 of 260 in `json.rs` | `3f03474d512f` 2026-11-27 (#3225) | The record does not say |
 | `yes`, the workspace, and the start of `bu-sys` | 72 in `userland/yes`, 26 of 204 in `userland/Cargo.toml`, 93 of 391 in `lib.rs`, and 30 of 313 in `legacy.rs` | `091e761557c8` 2026-11-27 (#3221) | The record does not say |
 | System-call structures and constants: `types.rs`, `terminal.rs`, and `shell.rs` in `userland/crates/bu-sys/src` | 65 of 220, 18 of 120, and 31 of 565 | `4da5a2cb113b` 2025-11-27 | The record does not say |
-| Test data of `diff`: 4 of the 600 pairs in `userland/crates/bu-diff/tests/data/history.tar.xz` | 2 comments and the 2 functions under them, in 8 files | `75dfa337531c` 2026-10-06 (#1151) | Another project's |
-| Test data of `diff`: the other 596 pairs | 412,198 of 564,483 lines in the whole archive | from 2025 | The record does not say, for the archive as a whole |
+| Test data of `diff`: 2 functions with their comments, in 4 of the 600 pairs in `userland/crates/bu-diff/tests/data/history.tar.xz` | none: taken out on 2026-12-25 | `75dfa337531c` 2026-10-06 (#1151) | Another project's |
+| Test data of `diff`: the rest of the 600 pairs | 412,198 of 564,483 lines in the whole archive, counted before those functions left | from 2025 | The record does not say, for the archive as a whole |
 | Day number to date: `userland/ntpd/src/rtc.rs` | 8 of 73 | `39ac41ac9e1f` 2026-10-09 (#1259) | The record does not say |
 
 What the records name:
@@ -73,9 +73,11 @@ What the records name:
 - **Service-log cursor.** #2839 names POSIX and first principles.
 - **Test data of `diff`.** These are files of Breenix as they were before and after a
   commit. Nothing here compiles or runs them. In pairs 439, 442, 443, and 509, one comment
-  describes `nice()` "as glibc implements it", and another {ARG_MAX} as "musl's
+  described `nice()` "as glibc implements it", and another {ARG_MAX} as "musl's
   sysconf(_SC_ARG_MAX)". The commit does not say whether that was read in source, read in
-  documentation, or measured. A search of the other pairs' comments and messages found no
+  documentation, or measured, and nothing shows that code was copied. The two comments and
+  the functions under them are now numbered lines of filler, in all 8 files. The old lines
+  are still in the history. A search of the other pairs' comments and messages found no
   other implementation named as a source. Most of their commits say nothing.
 - **The other pieces.** Their commits and pull requests describe the work, and name no
   source for the code.
