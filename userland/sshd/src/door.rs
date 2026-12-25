@@ -132,7 +132,8 @@ impl Door {
             .is_some_and(over)
             .then_some("PerSourceMaxStartups")
     }
-    /// Wait for a client, for the end of a connection, or for `timeout` milliseconds, without end when it is negative.
+    /// Wait for a client, for the end of a connection, or for `timeout` milliseconds, without end
+    /// when it is negative.
     pub fn next(&mut self, timeout: i32) -> io::Result<Event> {
         loop {
             let pipes = self.guests.iter().map(|guest| guest.pipe.as_fd());
