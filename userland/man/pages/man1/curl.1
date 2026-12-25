@@ -40,7 +40,7 @@ command line. Put a value with spaces in double quotes, where \e", \e\e, \et,
 .IP
 Without this option, read the first of these files that exists before the
 command line: .curlrc in $CURL_HOME, curlrc in $XDG_CONFIG_HOME, .curlrc in
-$HOME, and .config/curlrc in $HOME.
+$HOME, and .config/curlrc in $HOME, or in $CURL_HOME if it is set. The last one counts only without $XDG_CONFIG_HOME.
 .TP
 .B \-q, \-\-disable
 As the first argument, do not read that file.
@@ -67,7 +67,8 @@ each after a colon: trim, json, url, b64, and 64dec. A backslash before the
 braces keeps them.
 .TP
 .B \-h, \-\-help [OPTION]
-Show a summary, or what this page says about an option such as \-X.
+Show a summary, or what this page says about an option such as \-X. A category, such as all or http, gives the summary too, where
+the original lists each option of the category.
 .TP
 .B \-M, \-\-manual
 Show this page.

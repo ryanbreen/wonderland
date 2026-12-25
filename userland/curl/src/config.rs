@@ -4,15 +4,21 @@ use std::{ffi::OsString, os::unix::ffi::OsStrExt, path::PathBuf};
 
 /// The first startup file that exists.
 pub(crate) fn startup() -> Option<OsString> {
+    let folder = |name| std::env::var_os(name).filter(|value| !value.is_empty());
+    let (own, home) = (folder("CURL_HOME"), folder("HOME"));
+    let settings = folder("XDG_CONFIG_HOME");
+    // A run that names a folder for its settings gets none from the usual one.
+    let usual = own.as_ref().or(home.as_ref()).cloned();
+    let usual = usual.filter(|_| settings.is_none());
     let places = [
-        ("CURL_HOME", ".curlrc"),
-        ("XDG_CONFIG_HOME", "curlrc"),
-        ("HOME", ".curlrc"),
-        ("HOME", ".config/curlrc"),
+        (own, ".curlrc"),
+        (settings, "curlrc"),
+        (home, ".curlrc"),
+        (usual, ".config/curlrc"),
     ];
     places
-        .iter()
-        .filter_map(|(variable, file)| Some(PathBuf::from(std::env::var_os(variable)?).join(file)))
+        .into_iter()
+        .filter_map(|(folder, file)| Some(PathBuf::from(folder?).join(file)))
         .find(|path| path.is_file())
         .map(PathBuf::into_os_string)
 }

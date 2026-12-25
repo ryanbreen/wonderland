@@ -1612,8 +1612,13 @@ impl Try<'_, '_> {
             {
                 return Err(LARGE);
             }
-            let unwanted = since.is_some_and(|since| since.excludes(status, self.info.modified))
-                || status == 304 && tag.is_some();
+            let old = since.is_some_and(|since| since.excludes(status, self.info.modified));
+            let unwanted = old || status == 304 && tag.is_some();
+            if old && status != 304 {
+                // A server can ignore the date, or not know it for this resource. What a script
+                // asks for with %{http_code} is the same either way.
+                self.info.status = 304;
+            }
             // A server also says that nothing changed to a header of the user.
             let nothing = unwanted || status == 304;
             if (200..400).contains(&status) {
@@ -1638,6 +1643,9 @@ impl Try<'_, '_> {
             }
             if unwanted && !head {
                 trace::info("The requested document is not new enough");
+                if old && status != 304 {
+                    trace::info("Simulate an HTTP 304 response");
+                }
                 let many = !line.old();
                 if !many {
                     // What is left of an upload still goes out.

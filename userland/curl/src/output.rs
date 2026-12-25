@@ -266,7 +266,12 @@ impl Write for Sink<'_> {
         let Some(out) = &mut self.out else {
             return Ok(0);
         };
-        match out.writer().write(data) {
+        // Without this, what arrives would go to /dev/null in silence.
+        let ready = match self.name {
+            Some(_) => Ok(()),
+            None => bu_sys::stdout_ready(),
+        };
+        match ready.and_then(|()| out.writer().write(data)) {
             Ok(n) => Ok(n),
             Err(error) if error.kind() == io::ErrorKind::Interrupted => Err(error),
             Err(error) => {
@@ -321,6 +326,7 @@ fn directories(opts: &Options, path: &OsStr) -> io::Result<()> {
 pub(crate) fn side(name: &[u8]) -> io::Result<Box<dyn Write + Send>> {
     use std::os::unix::ffi::OsStrExt;
     Ok(if name == b"-" {
+        bu_sys::stdout_ready()?;
         Box::new(io::stdout())
     } else {
         Box::new(create(OsStr::from_bytes(name))?)

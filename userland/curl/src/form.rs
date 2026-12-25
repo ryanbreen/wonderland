@@ -117,11 +117,13 @@ pub(crate) fn build(opts: &Options, mail: bool) -> Result<Option<Payload>> {
         let raw = given.value.unwrap_or_default();
         let (name, content) = split(raw, b'=');
         let inner = levels.len() > 1;
-        let mut head = if inner || mail || other {
-            b"attachment".to_vec()
-        } else {
-            b"form-data".to_vec()
+        let around = levels.last().and_then(|level| level.part.kind.as_ref());
+        let form = match inner {
+            true => around.is_some_and(|kind| split(kind, b';').0 == b"multipart/form-data"),
+            false => !mail && !other,
         };
+        let head: &[u8] = if form { b"form-data" } else { b"attachment" };
+        let mut head = head.to_vec();
         if !name.is_empty() {
             attribute(&mut head, b"name", name, style.escape);
         }
@@ -280,8 +282,8 @@ fn write(out: &mut Text, boundary: &[u8], head: &[u8], part: &Part, style: Style
         attribute(&mut line, b"filename", name, style.escape);
     }
     out.extend([b"--", boundary, b"\r\n"].concat());
-    // A part of a mail that has no name is no attachment.
-    if !style.mail || line != b"attachment" {
+    // A part without a name is no attachment.
+    if line != b"attachment" {
         out.extend([b"Content-Disposition: ", &line[..], b"\r\n"].concat());
     }
     if let Some(kind) = &part.kind {

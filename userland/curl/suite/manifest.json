@@ -420,6 +420,33 @@
       "fixture": "startup"
     },
     {
+      "id": "site-startup-elsewhere",
+      "argv": [
+        "-s",
+        "-A",
+        "t",
+        "http://127.0.0.1:29416/echo"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "CURL_HOME": "/"
+      },
+      "fixture": "startup-usual"
+    },
+    {
+      "id": "site-closed-output",
+      "argv": [
+        "-s",
+        "http://127.0.0.1:29416/dated"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "stdout_closed": true
+    },
+    {
       "id": "jar",
       "argv": [
         "-sL",
@@ -6816,6 +6843,14 @@
         "-F",
         "x=one;encoder=base64",
         "-F",
+        "=bare",
+        "-F",
+        "=(;type=multipart/form-data",
+        "-F",
+        "n=z",
+        "-F",
+        "=)",
+        "-F",
         "=)",
         "-F",
         "b=2",
@@ -8318,6 +8353,23 @@
         "new"
       ],
       "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-unchanged-date",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-w",
+        "%{http_code} %{size_download}\\n",
+        "-z",
+        "1 Jan 2030",
+        "http://127.0.0.1:29416/dated"
+      ],
       "source": "gnu",
       "env": {
         "LOOPBACK_PEER": "1"
