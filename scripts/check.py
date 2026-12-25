@@ -53,8 +53,9 @@ LICENSE = "MIT OR Apache-2.0"
 BREENIX_GATE = 'cfg(target_os = "breenix")'
 # A word unsafe that opens code; the lookbehind skips one that starts a string literal.
 UNSAFE = re.compile(r"(?<![\"\w])unsafe\s*(?:\{|fn\b|impl\b|trait\b|extern\b)")
-# The src/ directory of a package: userland/NAME, userland/crates/NAME, or libs/NAME.
+# A macro of std that prints.
 PANICS = re.compile(r"(?<!bu_sys::)\be?print(?:ln)?!")
+# The src/ directory of a package: userland/NAME, userland/crates/NAME, or libs/NAME.
 PACKAGE_SOURCE = re.compile(r"^(?:userland/(?:crates/)?[^/]+|libs/[^/]+)/src/")
 HOME_PATH = re.compile(r"/(?:Users|home)/[A-Za-z0-9._-]+")
 TEST_DIRS = ["tests", "userland/batteries"]
