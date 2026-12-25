@@ -103,6 +103,7 @@ pub fn edit(argv: impl Iterator<Item = OsString>) -> ExitCode {
 }
 
 fn start(args: impl Iterator<Item = OsString>, edits: bool) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let edits = *EDITS.get_or_init(|| edits);
     let args: Vec<_> = args.collect();
     let diag = bu_diag::Diagnostics(name());
@@ -116,7 +117,7 @@ fn start(args: impl Iterator<Item = OsString>, edits: bool) -> ExitCode {
         Err(Refusal::Option(why)) => return fail(&[why.as_bytes()]).into(),
         Err(Refusal::Usage(why)) => {
             say(&[why.as_bytes()]);
-            eprint!("{usage}");
+            bu_sys::eprint!("{usage}");
             return ExitCode::FAILURE;
         }
     };
@@ -150,7 +151,7 @@ fn start(args: impl Iterator<Item = OsString>, edits: bool) -> ExitCode {
 /// The answer to a call without a command.
 fn bare() -> u8 {
     say(&[request::BARE.as_bytes()]);
-    eprint!("{}", request::USAGE);
+    bu_sys::eprint!("{}", request::USAGE);
     1
 }
 

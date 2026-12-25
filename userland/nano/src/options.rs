@@ -353,11 +353,11 @@ fn options(
     };
     let last = |name: &str| p.options.iter().rev().find(|a| a.name == name);
     if last("version").is_some() {
-        writeln!(io::stdout(), "{}", bu_diag::version_line(name, version))?;
+        writeln!(bu_sys::stdout(), "{}", bu_diag::version_line(name, version))?;
         return Ok(None);
     }
     if last("help").is_some() {
-        writeln!(io::stdout(), "{HELP}")?;
+        writeln!(bu_sys::stdout(), "{HELP}")?;
         return Ok(None);
     }
     if last("ignorercfiles").is_none() {

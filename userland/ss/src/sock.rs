@@ -749,7 +749,9 @@ fn unix_table(net: &Net) -> Result<Vec<Socket>> {
         })
     }
     if unread > 0 {
-        eprintln!("ss: passed over {unread} lines of the table of Unix sockets that are no sockets")
+        bu_sys::eprintln!(
+            "ss: passed over {unread} lines of the table of Unix sockets that are no sockets"
+        )
     }
     Ok(list)
 }

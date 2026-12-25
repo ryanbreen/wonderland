@@ -110,12 +110,12 @@ impl Failure {
     /// Report the failure of `tool`. One without words has been reported.
     pub(crate) fn report(&self, tool: &str) {
         if self.whole {
-            eprintln!("{self}");
+            bu_sys::eprintln!("{self}");
         } else if !self.text.is_empty() {
-            eprintln!("{tool}: {self}");
+            bu_sys::eprintln!("{tool}: {self}");
         }
         if let Some(line) = &self.then {
-            eprintln!("{tool}: {line}");
+            bu_sys::eprintln!("{tool}: {line}");
         }
     }
 }

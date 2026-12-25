@@ -14,10 +14,7 @@ fn run(
     command::run(p, args, out, err, |pid| signal(pid, SIGKILL))
 }
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> std::process::ExitCode {
-    if let Err(e) = bu_sys::default_sigpipe() {
-        eprintln!("fuser: {}", bu_diag::file_error(&e));
-        return std::process::ExitCode::FAILURE;
-    }
+    bu_sys::quiet_sigpipe();
     let args = argv.skip(1).collect::<Vec<_>>();
     let args = args
         .iter()
@@ -27,7 +24,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> std::process::Exi
     match run(
         &Proc::new("/"),
         &args,
-        &mut io::stdout().lock(),
+        &mut bu_sys::stdout(),
         &mut err,
         bu_sys::process::kill,
     ) {

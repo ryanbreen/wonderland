@@ -63,15 +63,15 @@ fn list(row: &Row, iso: bool) -> Result<()> {
     use std::io::Write;
     let written = std::io::stdout().write_all(&dates);
     written.map_err(|e| e.to_string())?;
-    println!(
+    bu_sys::println!(
         "Minimum number of days between password change\t\t: {}",
         interval(3)
     );
-    println!(
+    bu_sys::println!(
         "Maximum number of days between password change\t\t: {}",
         interval(4)
     );
-    println!(
+    bu_sys::println!(
         "Number of days of warning before password expires\t: {}",
         interval(5)
     );

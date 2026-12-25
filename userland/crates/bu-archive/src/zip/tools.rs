@@ -106,7 +106,7 @@ fn execute(cmd: &str, argv: impl Iterator<Item = OsString>) -> Result<u8> {
 "zipnote"=>"[-w] ARCHIVE\nPrint notes or read changes on standard input.",
 _=>"[-t] [-n BYTES] [-b DIR] ARCHIVE\nPartition whole members into independent archives.",
 };
-        return writeln!(io::stdout(), "Usage: {cmd} {usage}").map(|()| 0);
+        return writeln!(bu_sys::stdout(), "Usage: {cmd} {usage}").map(|()| 0);
     }
     let a = Args::parse(cmd, args)?;
     let mut name = a
@@ -154,6 +154,7 @@ _=>"[-t] [-n BYTES] [-b DIR] ARCHIVE\nPartition whole members into independent a
 }
 /// Run the ZIP tool `cmd`; `version` is its package's version.
 pub fn run(cmd: &str, version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let argv: Vec<OsString> = argv.collect();
     if argv.len() == 2 && argv[1] == "--version" {
         return bu_sys::finish(cmd, bu_diag::print_version(cmd, version));
@@ -170,10 +171,11 @@ pub fn run(cmd: &str, version: &str, argv: impl Iterator<Item = OsString>) -> Ex
     };
     match result {
         Ok(status) => status.into(),
+        Err(e) if bu_sys::quiet_pipe(&e) => ExitCode::SUCCESS,
         Err(e) => match e.get_ref().and_then(|x| x.downcast_ref::<Exit>()) {
             Some(exit) => exit.0.into(),
             None => {
-                eprintln!("{cmd}: {}", bu_diag::file_error(&e));
+                bu_sys::eprintln!("{cmd}: {}", bu_diag::file_error(&e));
                 ExitCode::FAILURE
             }
         },

@@ -350,7 +350,7 @@ impl Editor {
         let mut matches = self.records(&name).filter(|r| r.name == target);
         let Some(first) = matches.next() else {
             if !self.options.script {
-                eprintln!("No recovery information, editing file");
+                bu_sys::eprintln!("No recovery information, editing file");
             }
             return self.open(&name, &mut io::sink());
         };
@@ -363,7 +363,7 @@ impl Editor {
             }
         }
         if previous && !self.options.script {
-            eprintln!("Previous versions are available for recovery");
+            bu_sys::eprintln!("Previous versions are available for recovery");
         }
         let mut data = Vec::new();
         latest.reader.read_to_end(&mut data).map_err(|_| READ)?;

@@ -32,7 +32,7 @@ fn run(argv: impl Iterator<Item = OsString>) -> io::Result<()> {
     let mut columns = DEFAULT.as_bytes().to_vec();
     let mut raw = false;
     let bad = || io::Error::other("invalid option or argument");
-    let mut out = io::stdout().lock();
+    let mut out = bu_sys::stdout();
     while let Some(a) = args.next() {
         let mut parts = a.as_encoded_bytes().splitn(2, |&b| b == b'=');
         let opt = parts.next().unwrap();
@@ -268,6 +268,7 @@ fn run(argv: impl Iterator<Item = OsString>) -> io::Result<()> {
     )
 }
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     match run(argv) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
@@ -275,7 +276,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
                 Some(line) => {
                     let _ = io::stderr().write_all(&line);
                 }
-                None => eprintln!("lsfd: {}", bu_diag::file_error(&e)),
+                None => bu_sys::eprintln!("lsfd: {}", bu_diag::file_error(&e)),
             }
             ExitCode::FAILURE
         }

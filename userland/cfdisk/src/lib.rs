@@ -35,6 +35,7 @@ Wonderland editor for MBR or GPT. A disk that is in use opens for reading alone.
 Use h for keys, W to request a write, and q to leave.";
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let args = argv.skip(1).collect::<Vec<_>>();
     match run(&args) {
         Ok(code) => code,
@@ -67,7 +68,7 @@ fn run(args: &[OsString]) -> Result<ExitCode> {
         let value = option.value.map(OsStr::as_bytes);
         match option.name {
             "help" => {
-                writeln!(io::stdout(), "{HELP}")?;
+                writeln!(bu_sys::stdout(), "{HELP}")?;
                 return Ok(ExitCode::SUCCESS);
             }
             "version" => {

@@ -346,7 +346,7 @@ pub fn login_environment(account: &Account, term: Option<&str>) -> Vec<String> {
 /// Enter the account's home, or `/` with a message when it is unavailable.
 pub fn enter_home(account: &Account) -> Result<()> {
     if std::env::set_current_dir(&account.home).is_err() {
-        eprintln!("home directory {} is not available; starting in /", account.home);
+        bu_sys::eprintln!("home directory {} is not available; starting in /", account.home);
         std::env::set_current_dir("/").map_err(|e| bu_diag::file_error(&e))?;
     }
     Ok(())

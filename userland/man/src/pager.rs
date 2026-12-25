@@ -120,11 +120,13 @@ pub fn display(
 fn run(mut cmd: Command, default_pager: bool, data: &[u8]) -> io::Result<()> {
     let mut child = match cmd.stdin(Stdio::piped()).spawn() {
         Err(e) if default_pager && e.kind() == io::ErrorKind::NotFound => {
-            return io::stdout().write_all(data)
+            return bu_sys::stdout().write_all(data)
         }
         result => result?,
     };
-    let sent = child.stdin.take().unwrap().write_all(data);
+    let mut stdin = child.stdin.take().unwrap();
+    let sent = bu_sys::unbroken(|| stdin.write_all(data))?;
+    drop(stdin);
     let status = child.wait()?;
     if !status.success() {
         return Err(io::Error::other(format!("pager: {status}")));

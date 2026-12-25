@@ -164,7 +164,11 @@ impl Client {
         } else {
             (1, 10)
         };
-        set_bytes(stream.as_fd(), level, option, &1i32.to_ne_bytes())?;
+        match set_bytes(stream.as_fd(), level, option, &1i32.to_ne_bytes()) {
+            // ENOPROTOOPT: Breenix has no SO_OOBINLINE, and no other place for the mark.
+            Err(e) if level == 1 && e.raw_os_error() == Some(92) => {}
+            set => set?,
+        }
         stream.set_nonblocking(true)?;
         self.host = host.to_vec();
         self.session.restart();
@@ -201,7 +205,7 @@ impl Client {
             self.debug(fd.as_fd());
             if let Some(local) = from(&address) {
                 if let Err(e) = set_local(fd.as_fd(), local) {
-                    eprintln!("telnet: bind: {}", bu_inet::reason(&e));
+                    bu_sys::eprintln!("telnet: bind: {}", bu_inet::reason(&e));
                     return Ok(None);
                 }
             }
@@ -210,9 +214,9 @@ impl Client {
                 Err(e) => bu_inet::reason(&e),
             };
             if at + 1 < addresses.len() {
-                eprintln!("Connection failed: {reason}");
+                bu_sys::eprintln!("Connection failed: {reason}");
             } else {
-                eprintln!("telnet: Unable to connect to remote host: {reason}");
+                bu_sys::eprintln!("telnet: Unable to connect to remote host: {reason}");
             }
         }
         Ok(None)
@@ -220,7 +224,7 @@ impl Client {
     fn debug(&self, fd: std::os::fd::BorrowedFd<'_>) {
         if self.session.toggles.debug {
             if let Err(e) = set(fd, Setting::Debug, 1) {
-                eprintln!("setsockopt (SO_DEBUG): {}", bu_inet::reason(&e));
+                bu_sys::eprintln!("setsockopt (SO_DEBUG): {}", bu_inet::reason(&e));
             }
         }
     }
@@ -299,7 +303,7 @@ impl Client {
                     }
                     End::Lost => {
                         self.link = None;
-                        io::stdout().flush()?;
+                        bu_sys::stdout().flush()?;
                         return io::stderr().write_all(b"Connection closed by foreign host.\n");
                     }
                     End::Signal(signal) => {
@@ -329,7 +333,7 @@ impl Client {
             if self.send(false).is_err() {
                 return Ok(End::Lost);
             }
-            io::stdout().flush()?;
+            bu_sys::stdout().flush()?;
             if let Some(end) = self.signals()? {
                 return Ok(end);
             }
@@ -424,7 +428,7 @@ impl Client {
     }
     /// Write text. Signals count while the output waits for its reader.
     fn show(&mut self, mut text: &[u8]) -> io::Result<Option<End>> {
-        io::stdout().flush()?;
+        bu_sys::stdout().flush()?;
         while !text.is_empty() {
             match bu_sys::Stdout.write(text) {
                 Ok(0) => return Err(io::ErrorKind::WriteZero.into()),

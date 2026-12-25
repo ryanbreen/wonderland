@@ -45,6 +45,7 @@ const OPTIONS: [Spec; 11] = [
 ];
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let args: Vec<OsString> = argv.skip(1).collect();
     let diag = bu_diag::Diagnostics(NAME);
     // Options act in order, so help or the version before a bad option wins.
@@ -59,7 +60,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     if let Err(reason) = result {
         return diag.usage_os(&reason, 1);
     }
-    let mut out = io::stdout().lock();
+    let mut out = bu_sys::stdout();
     let written = match std::fs::File::open("/etc/nologin.txt") {
         Ok(mut file) => io::copy(&mut file, &mut out).map(drop),
         Err(_) => out.write_all(b"This account is currently not available.\n"),

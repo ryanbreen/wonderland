@@ -115,15 +115,13 @@ pub fn run_with_args(version: &str, mut argv: impl Iterator<Item = OsString>) ->
         .and_then(|s| s.to_str())
         .unwrap_or("mkfs.fat");
     let diag = Diagnostics(name);
-    if let Err(e) = bu_sys::default_sigpipe() {
-        return diag.error(e, 1);
-    }
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.collect();
     let (parsed, ended) = bu_opt::getopt_partial(OPTIONS, &args);
     if parsed.options.iter().any(|o| o.name == "version") {
         return diag.version(version, 0);
     }
-    let mut out = io::stdout().lock();
+    let mut out = bu_sys::stdout();
     // The version of the interface, as the reference shows it first.
     let result = writeln!(out, "mkfs.fat 4.2 (2021-01-31)")
         .map_err(Stop::from)

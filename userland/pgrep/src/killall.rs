@@ -141,7 +141,7 @@ pub fn run(proc: &Proc, args: Parsed<'_>, sig: i32) -> io::Result<bool> {
             continue;
         }
         if has("interactive")
-            && !confirm(&row, sig, &mut io::stdout().lock(), &mut io::stdin().lock())?
+            && !confirm(&row, sig, &mut bu_sys::stdout(), &mut io::stdin().lock())?
         {
             continue;
         }
@@ -150,7 +150,7 @@ pub fn run(proc: &Proc, args: Parsed<'_>, sig: i32) -> io::Result<bool> {
         }
         let pid = row.pid as i32;
         if let Err(e) = kill(pid, sig) {
-            eprintln!("killall: {pid}: {}", bu_diag::file_error(&e));
+            bu_sys::eprintln!("killall: {pid}: {}", bu_diag::file_error(&e));
             continue;
         }
         if has("verbose") {

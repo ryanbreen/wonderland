@@ -258,7 +258,7 @@ fn find(rows: &Table, a: &Args, kind: &str, name: &[u8]) -> Done<Option<usize>> 
     let Some(i) = index(rows, name) else {
         if a.has("system") {
             if kind == "group" {
-                eprintln!("warn: The group {} does not exist.", quoted(name));
+                bu_sys::eprintln!("warn: The group {} does not exist.", quoted(name));
             }
             return Ok(None);
         }

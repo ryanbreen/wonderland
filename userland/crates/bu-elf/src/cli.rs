@@ -149,10 +149,11 @@ pub fn run(
     help: &str,
     f: impl FnOnce(&Args, &mut dyn Write) -> Result,
 ) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let mut words = Vec::new();
     for word in argv.skip(1) {
         if let Err(e) = expand(word.into_vec(), 0, &mut words) {
-            eprintln!("{name}: {}", bu_diag::file_error(&e));
+            bu_sys::eprintln!("{name}: {}", bu_diag::file_error(&e));
             return ExitCode::FAILURE;
         }
     }
@@ -166,7 +167,7 @@ pub fn run(
         }
     };
     drop(err);
-    let mut out = io::BufWriter::new(io::stdout().lock());
+    let mut out = io::BufWriter::new(bu_sys::stdout());
     let result = if a.has("help") {
         writeln!(out, "{help}")
     } else if a.has("version") {
@@ -180,7 +181,7 @@ pub fn run(
             let text = bu_diag::file_error(&e);
             if !text.is_empty() {
                 let error = if name == "readelf" { "Error: " } else { "" };
-                eprintln!("{name}: {error}{text}")
+                bu_sys::eprintln!("{name}: {error}{text}")
             }
             status(&e).into()
         }
@@ -312,7 +313,7 @@ fn unreadable(a: &Args, size: Option<usize>, msg: &'static str) -> io::Error {
         Some(..8) => bad("Failed to read file's magic number"),
         Some(..64) => bad("Failed to read file header"),
         _ => {
-            eprintln!(
+            bu_sys::eprintln!(
                 "readelf: Error: Not an ELF file - it has the wrong magic bytes at the start"
             );
             bad("")

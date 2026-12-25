@@ -241,6 +241,7 @@ fn start(argv: impl Iterator<Item = std::ffi::OsString>) -> Result<u8, OsString>
     run(opts, logs).map_err(|e| bu_diag::file_error(&e).into())
 }
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
+    bu_sys::restore_sigpipe();
     match start(argv) {
         Ok(code) => code.into(),
         Err(e) => {

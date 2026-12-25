@@ -51,6 +51,7 @@ pub fn cron(version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
     command("cron", version, argv)
 }
 fn command(name: &'static str, version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let parsed = match bu_opt::getopt_native(if name == "cron" { CRON } else { OPTIONS }, &args) {
         Ok(p) => p,
@@ -742,6 +743,8 @@ fn now() -> io::Result<u64> {
         .as_secs())
 }
 fn run(p: Parsed<'_>, args: &[OsString], program: &'static str) -> io::Result<u8> {
+    // A service outlives whoever reads its messages.
+    bu_sys::ignore_sigpipe()?;
     let has = |key| p.options.iter().any(|o| o.name == key);
     let value = |key| {
         p.options

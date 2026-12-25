@@ -381,7 +381,7 @@ impl Options {
         for (index, line) in lines.chain(rest.into_iter().flatten()).enumerate() {
             if line.is_empty() {
                 if !self.tar && index < last {
-                    eprintln!("cpio: blank line ignored");
+                    bu_sys::eprintln!("cpio: blank line ignored");
                 }
                 continue;
             }
@@ -552,10 +552,12 @@ impl Options {
                 };
                 match key {
                     b"help" | b"usage" => {
+                        bu_sys::quiet_sigpipe();
                         help(tar, out);
                         return Ok(false);
                     }
                     b"version" => {
+                        bu_sys::quiet_sigpipe();
                         let name = if tar { "tar" } else { "cpio" };
                         out.line(format_args!("{}", bu_diag::version_line(name, version)));
                         return Ok(false);
@@ -641,6 +643,7 @@ impl Options {
                         o.display.quote.chars(&arg()?, key == b"quote-chars")
                     }
                     b"show-defaults" if tar => {
+                        bu_sys::quiet_sigpipe();
                         // GNU 1.35 defaults capture. Remote program names are
                         // informational only. Remote transport remains disabled.
                         out.line(format_args!(
@@ -878,7 +881,7 @@ impl Options {
                 }
             }
             if o.level.is_some_and(|n| n >= 0) && o.snapshot.is_none() {
-                eprintln!("tar: --level is meaningless without --listed-incremental");
+                bu_sys::eprintln!("tar: --level is meaningless without --listed-incremental");
             }
             if let Some(name) = start {
                 if !matches!(o.op, b't' | b'x' | b'd') {

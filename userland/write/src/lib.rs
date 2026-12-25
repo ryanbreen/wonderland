@@ -209,5 +209,6 @@ fn run(args: &[OsString]) -> io::Result<ExitCode> {
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     run(&argv.skip(1).collect::<Vec<_>>()).unwrap_or_else(|e| bu_sys::finish("write", Err(e)))
 }

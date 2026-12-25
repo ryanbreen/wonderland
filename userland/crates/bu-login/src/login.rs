@@ -58,6 +58,7 @@ const NAME: &str = "login";
 const NAME_LIMIT: usize = 256;
 
 pub fn main(version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let parsed = match parse(NAME, version, HELP, SPECS, &args) {
         Ok(parsed) => parsed,
@@ -368,7 +369,7 @@ impl Login<'_> {
                 break;
             }
         }
-        let _ = io::stdout().lock().write_all(&out);
+        let _ = bu_sys::stdout().write_all(&out);
     }
     fn hushed(&self, account: &Account) -> bool {
         // An absolute file names the quiet accounts or shells. An empty file

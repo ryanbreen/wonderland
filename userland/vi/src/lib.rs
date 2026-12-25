@@ -116,6 +116,7 @@ pub fn run_with_args(
     version: &'static str,
     argv: impl Iterator<Item = std::ffi::OsString>,
 ) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let diag = Diagnostics(name);
     let mut visual = name != "ex";
     let mut silent = false;
@@ -230,6 +231,10 @@ pub fn run_with_args(
         }
     }
 
+    // Text that is not saved is kept when nobody reads the output any more.
+    if let Err(e) = bu_sys::ignore_sigpipe() {
+        return diag.error(e, 1);
+    }
     opts.script = silent || (!visual && !io::stdin().is_terminal());
     if !opts.script {
         opts.prompt = Some(b":".to_vec())

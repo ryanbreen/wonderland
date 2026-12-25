@@ -50,9 +50,7 @@ pub fn run_with_args(version: &str, mut argv: impl Iterator<Item = OsString>) ->
         .and_then(|s| s.to_str())
         .unwrap_or("e2fsck");
     let diag = Diagnostics(name);
-    if let Err(e) = bu_sys::default_sigpipe() {
-        return diag.error(e, 8);
-    }
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.collect();
     let parsed = match bu_opt::getopt_native(OPTIONS, &args) {
         Ok(p) => p,
@@ -74,7 +72,7 @@ pub fn run_with_args(version: &str, mut argv: impl Iterator<Item = OsString>) ->
     if parsed.operands.len() != 1 {
         return diag.usage("expected one image", 16);
     }
-    let mut out = io::stdout().lock();
+    let mut out = bu_sys::stdout();
     match run(&parsed, &mut out, name).and_then(|code| {
         out.flush()?;
         Ok(code)

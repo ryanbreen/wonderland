@@ -122,6 +122,7 @@ fn run(name: &str, args: &[OsString], out: &mut impl Write) -> io::Result<ExitCo
 }
 
 pub fn main(mut argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let name = match argv
         .next()
         .as_deref()
@@ -130,13 +131,13 @@ pub fn main(mut argv: impl Iterator<Item = OsString>) -> ExitCode {
         Some(n) if n == "c++filt" => "c++filt",
         _ => "cxxfilt",
     };
-    let mut out = io::BufWriter::new(io::stdout().lock());
+    let mut out = io::BufWriter::new(bu_sys::stdout());
     match run(name, &argv.collect::<Vec<_>>(), &mut out)
         .and_then(|status| out.flush().map(|_| status))
     {
         Ok(status) => status,
         Err(e) => {
-            eprintln!("c++filt: {}", bu_diag::file_error(&e));
+            bu_sys::eprintln!("c++filt: {}", bu_diag::file_error(&e));
             ExitCode::FAILURE
         }
     }

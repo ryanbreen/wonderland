@@ -30,7 +30,7 @@ pub fn run(name: &str, version: &str, argv: impl Iterator<Item = OsString>) -> E
         Err(e) => {
             let _ = io::stderr().write_all(&e.message);
             if e.usage {
-                eprintln!("Usage: {name}{BRIEF}Try '{name} --help' for more information.");
+                bu_sys::eprintln!("Usage: {name}{BRIEF}Try '{name} --help' for more information.");
             }
             e.status.into()
         }
@@ -62,7 +62,9 @@ fn start(name: &str, version: &str, mut o: Options) -> Result<u8, Refusal> {
             return Ok(1);
         }
         if o.display >= 1 {
-            eprintln!("please provide correct input file(s) or non-empty directories -- ignored ");
+            bu_sys::eprintln!(
+                "please provide correct input file(s) or non-empty directories -- ignored "
+            );
         }
         return Ok(0);
     }
@@ -91,7 +93,7 @@ fn start(name: &str, version: &str, mut o: Options) -> Result<u8, Refusal> {
     let dictionary = dictionary(&o)?;
     o.files.extend_from_slice(&files);
     if o.display >= 3 {
-        eprintln!("{}", bu_diag::version_line(name, version));
+        bu_sys::eprintln!("{}", bu_diag::version_line(name, version));
     }
     let mut run = convert::Run::new(&o, dictionary);
     if let Some(path) = &o.trace {

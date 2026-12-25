@@ -18,7 +18,7 @@ use tools::volumes::{volume, Source};
 
 /// Standard output, messages, and the status that they lead to.
 struct Talk {
-    out: io::BufWriter<io::StdoutLock<'static>>,
+    out: io::BufWriter<bu_sys::Stdout>,
     /// The messages go to standard output too.
     together: bool,
     status: u8,
@@ -111,7 +111,7 @@ fn same_file(a: &[u8], b: &[u8]) -> bool {
 
 fn run(o: &mut Options, work: &mut Work) -> Result<u8> {
     let mut talk = Talk {
-        out: io::BufWriter::new(io::stdout().lock()),
+        out: io::BufWriter::new(bu_sys::Stdout),
         together: o.mode == Mode::Test || o.info.totals,
         status: 0,
     };
@@ -379,6 +379,7 @@ fn stamp(o: &Options, talk: &mut Talk, survey: &Survey, name: &[u8], named: &[u8
 
 /// unzip, or zipinfo if -Z comes first; `version` is the command's own.
 pub fn run_with_args(version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).map(OsString::into_vec).collect();
     if let Some(rest) = args.first().and_then(|a| a.strip_prefix(b"-Z")) {
         let first = (!rest.is_empty()).then(|| [b"-", rest].concat());
@@ -391,6 +392,7 @@ pub fn run_with_args(version: &str, argv: impl Iterator<Item = OsString>) -> Exi
 
 /// zipinfo, with its name in front of the arguments.
 pub fn zipinfo(version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let args = argv.skip(1).map(OsString::into_vec).collect();
     finish("zipinfo", info::parse(version, args))
 }
@@ -403,12 +405,10 @@ fn finish(program: &str, options: Result<Option<Options>>) -> ExitCode {
     let result = options.and_then(|opts| opts.map_or(Ok(0), |mut o| run(&mut o, &mut work)));
     let status = match result {
         Ok(status) => status,
-        // Say nothing when the reader, such as head(1), has enough.
-        Err(err) if err.kind() == io::ErrorKind::BrokenPipe => bu_diag::TROUBLE,
         Err(err) => match err.get_ref().and_then(|e| e.downcast_ref::<Exit>()) {
             Some(exit) => exit.0,
             None => {
-                eprintln!("{program}: {}", bu_diag::file_error(&err));
+                bu_sys::eprintln!("{program}: {}", bu_diag::file_error(&err));
                 bu_diag::TROUBLE
             }
         },

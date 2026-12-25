@@ -695,7 +695,7 @@ impl Options {
             "privatekeytype" => self.security.key.1 = der()?,
             "progress" => match self.progress.read(&value.to_string_lossy()) {
                 Ok(()) => {}
-                Err(Some(part)) => eprintln!(
+                Err(Some(part)) => bu_sys::eprintln!(
                     "Invalid dot style specification {}; leaving unchanged.",
                     bu_quote::locale(part)
                 ),
@@ -1128,16 +1128,16 @@ impl Options {
             // These would leave a reply out of the archive, or a part of it.
             const LEAD: &str = "WARC output does not work with";
             if std::mem::take(&mut self.no_clobber) {
-                eprintln!("{LEAD} --no-clobber, --no-clobber will be disabled.");
+                bu_sys::eprintln!("{LEAD} --no-clobber, --no-clobber will be disabled.");
             }
             if std::mem::take(&mut self.timestamp) {
-                eprintln!("{LEAD} timestamping, timestamping will be disabled.");
+                bu_sys::eprintln!("{LEAD} timestamping, timestamping will be disabled.");
             }
             if self.spider {
                 return Err(Stop(format!("{LEAD} --spider.\n"), 1));
             }
             if std::mem::take(&mut self.resume) | self.start.take().is_some() {
-                eprintln!("{LEAD} --continue or --start-pos, they will be disabled.");
+                bu_sys::eprintln!("{LEAD} --continue or --start-pos, they will be disabled.");
             }
         }
         if self.ask_password {
@@ -1148,7 +1148,7 @@ impl Options {
                 .iter()
                 .all(|user| user.is_none())
             {
-                eprintln!(
+                bu_sys::eprintln!(
                     "WARNING: No username set with --ask-password. \
                      This is usually not what you want."
                 );
@@ -1180,7 +1180,7 @@ impl Options {
                 value => String::from_utf8_lossy(value).into_owned(),
             };
             let value = log::harmless(&value);
-            eprintln!("Setting {name} ({setting}) to {value}");
+            bu_sys::eprintln!("Setting {name} ({setting}) to {value}");
         }
     }
     /// Drop what does not go with -O, and say so in the log.

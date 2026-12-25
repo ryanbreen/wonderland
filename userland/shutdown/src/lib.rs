@@ -161,7 +161,7 @@ impl Options {
             .map(OsString::from)
             .chain([OsStr::from_bytes(&self.message).to_owned()]);
         if wall::main(argv) != ExitCode::SUCCESS {
-            eprintln!("shutdown: could not broadcast warning")
+            bu_sys::eprintln!("shutdown: could not broadcast warning")
         }
     }
     fn run(&self, system: &mut System) -> io::Result<()> {
@@ -320,9 +320,10 @@ fn wait_for_cancel(
     }
 }
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let mut args = argv.skip(1).peekable();
     if args.peek().is_some_and(|a| a == "--help") {
-        return bu_sys::finish("shutdown", writeln!(io::stdout(), "{HELP}"));
+        return bu_sys::finish("shutdown", writeln!(bu_sys::stdout(), "{HELP}"));
     }
     if args.peek().is_some_and(|a| a == "--version") {
         return bu_sys::finish(

@@ -142,8 +142,9 @@ fn run(
 }
 
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
-    match run(&args, timex::adjust, &mut io::stdout().lock()) {
+    match run(&args, timex::adjust, &mut bu_sys::stdout()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             let _ = io::stderr()

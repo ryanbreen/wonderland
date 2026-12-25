@@ -156,7 +156,7 @@ impl Trace {
     fn line(&mut self, text: &str) -> io::Result<()> {
         match &mut self.file {
             Some((_, file)) => writeln!(file, "{text}"),
-            None => write!(io::stdout(), "{}\r\n", text.replace('\n', "\r\n")),
+            None => write!(bu_sys::stdout(), "{}\r\n", text.replace('\n', "\r\n")),
         }
     }
     pub fn option(&mut self, way: &str, command: u8, option: u8) -> io::Result<()> {

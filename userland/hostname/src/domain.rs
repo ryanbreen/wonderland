@@ -1,6 +1,7 @@
 use super::*;
 use std::ffi::OsString;
 pub fn nis(name: &str, version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let p = match bu_opt::getopt_native(
         &[
@@ -28,7 +29,10 @@ pub fn nis(name: &str, version: &str, argv: impl Iterator<Item = OsString>) -> E
                 let help = "Read the NIS domain or set it from NAME or the first name in FILE.";
                 return bu_sys::finish(
                     name,
-                    writeln!(io::stdout(), "Usage: {name} [-vy] [-F FILE | NAME]\n{help}"),
+                    writeln!(
+                        bu_sys::stdout(),
+                        "Usage: {name} [-vy] [-F FILE | NAME]\n{help}"
+                    ),
                 );
             }
             "version" => return Diagnostics(name).version(version, 0),
@@ -77,7 +81,7 @@ pub fn nis(name: &str, version: &str, argv: impl Iterator<Item = OsString>) -> E
                     err.write_all(&value)?;
                     writeln!(err, "'")?
                 }
-                let mut out = io::stdout().lock();
+                let mut out = bu_sys::stdout();
                 if strict && matches!(value.as_slice(), b"" | b"(none)") {
                     unset = true;
                     return writeln!(out, "{name}: Local domain name not set");

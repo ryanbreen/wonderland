@@ -223,6 +223,8 @@ impl<'a> Copy<'a> {
             match self.write(&buffer[..count]) {
                 Ok(true) => {}
                 Ok(false) => return status,
+                // The reader, such as head(1), has enough.
+                Err(e) if e.kind() == io::ErrorKind::BrokenPipe => return status,
                 Err(e) => {
                     complain(&[b"write failed"], &e);
                     return status | UNWRITTEN;

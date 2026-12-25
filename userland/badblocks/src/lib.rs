@@ -28,7 +28,8 @@ Read blocks numbered from zero. The two endpoints are included.
 Use -t random only with -n or -w. Back up images before write tests.";
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
-    match run(&argv.skip(1).collect::<Vec<_>>(), &mut io::stdout().lock()) {
+    bu_sys::quiet_sigpipe();
+    match run(&argv.skip(1).collect::<Vec<_>>(), &mut bu_sys::stdout()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             if !e.get_ref().is_some_and(|r| r.is::<InUse>()) {

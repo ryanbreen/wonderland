@@ -82,9 +82,7 @@ fn complain(parts: &[&[u8]], status: u8) -> ExitCode {
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let diag = Diagnostics("getconf");
-    if let Err(e) = bu_sys::default_sigpipe() {
-        return diag.error(e, 1);
-    }
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let mut args: Vec<&OsStr> = args.iter().map(OsString::as_os_str).collect();
     let usage = || complain(&[USAGE.as_bytes()], 2);

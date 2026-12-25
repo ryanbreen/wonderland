@@ -125,7 +125,7 @@ fn run(o: Options) -> io::Result<ExitCode> {
         SocketAddrV4::new(ip, if o.icmp { 0 } else { 33434 }),
         2,
     )?);
-    trace(o, ip, io::stdout().lock(), |target, seq, ttl, deadline| {
+    trace(o, ip, bu_sys::stdout(), |target, seq, ttl, deadline| {
         let mut probe = Probe::new(target, if target.port() == 0 { 32 } else { 2 })?;
         let sent = probe.send(seq, Some(ttl))?;
         loop {
@@ -209,6 +209,7 @@ fn help(args: &[OsString]) -> bool {
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     if matches!(args.as_slice(), [arg] if arg == "--version") {
         return bu_sys::finish(
@@ -221,7 +222,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         );
     }
     if help(&args) {
-        println!("{HELP}");
+        bu_sys::println!("{HELP}");
         return ExitCode::SUCCESS;
     }
     match Options::parse(&args).and_then(|o| run(o).map_err(|e| bu_diag::file_error(&e).into())) {

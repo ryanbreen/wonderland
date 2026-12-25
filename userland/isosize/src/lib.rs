@@ -8,7 +8,7 @@ fn fail(msg: impl AsRef<std::ffi::OsStr>) -> ! {
     bu_run::fail(NAME, msg, 1)
 }
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
-    bu_sys::restore_sigpipe();
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let p = bu_opt::parse_native(
         &[
@@ -28,7 +28,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     for o in &p.options {
         match o.name {
             "help" => {
-                println!("Usage: isosize [-x] [-d NUMBER] IMAGE...\nRead the primary volume descriptor and multiply its block count by its logical block size.\nTrailing padding does not contribute.\nUse -d to divide the byte count or -x to show both factors.\n-x,--sectors\n-d ARG,--divisor ARG\n-h,--help\n-V,--version");
+                bu_sys::println!("Usage: isosize [-x] [-d NUMBER] IMAGE...\nRead the primary volume descriptor and multiply its block count by its logical block size.\nTrailing padding does not contribute.\nUse -d to divide the byte count or -x to show both factors.\n-x,--sectors\n-d ARG,--divisor ARG\n-h,--help\n-V,--version");
                 return ExitCode::SUCCESS;
             }
             "version" => {
@@ -58,7 +58,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     }
     let many = p.operands.len() > 1;
     let mut errors = 0;
-    let mut out = io::stdout().lock();
+    let mut out = bu_sys::stdout();
     for path in &p.operands {
         match size(path) {
             Ok((count, block)) => {

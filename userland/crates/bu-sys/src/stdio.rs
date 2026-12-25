@@ -1,9 +1,9 @@
 //! Save inherited descriptors and SIGPIPE before Rust initializes std.
-use super::{default_sigpipe, flag_word, ignore_sigpipe, signal, FlagWord};
-use std::io;
+use super::{flag_word, ignore_sigpipe, set_disposition, signal, FlagWord};
+use std::io::{self, Write};
 use std::os::unix::process::CommandExt;
 use std::process::Command;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 static CLOSED: AtomicU8 = AtomicU8::new(0);
 
@@ -62,17 +62,157 @@ core::arch::global_asm!(
 )]
 static SNAPSHOT: extern "C" fn() = snapshot;
 
-/// Call at command entry, before writing output or applying signal options.
-pub fn restore_sigpipe() {
-    let result = match PIPE_ACTION.load(Ordering::Relaxed) {
+/// The action of SIGPIPE that the caller gave, instead of Rust's, which ignores it.
+/// By default the signal ends a program whose reader has gone, without a word. A
+/// caller that ignores it, as a service manager may, gets `write error: Broken pipe`
+/// and a failure, as from any other failed write.
+///
+/// Call this or `quiet_sigpipe` at command entry, before writing output or applying
+/// signal options.
+pub fn default_sigpipe() -> io::Result<()> {
+    match PIPE_ACTION.load(Ordering::Relaxed) {
         UNKNOWN => Err(io::Error::other("missing startup snapshot")),
         IGNORED => ignore_sigpipe(),
-        _ => default_sigpipe(),
-    };
-    if let Err(error) = result {
-        eprintln!("cannot restore SIGPIPE: {error}");
+        _ => end_by_sigpipe(),
+    }
+}
+
+/// End by SIGPIPE when a reader has gone, whatever the caller chose.
+pub fn end_by_sigpipe() -> io::Result<()> {
+    set_disposition(signal::SIGPIPE, signal::SIG_DFL).map(|_| ())
+}
+
+/// `default_sigpipe`, for a command that has no message of its own if that fails.
+pub fn restore_sigpipe() {
+    if let Err(error) = default_sigpipe() {
+        crate::eprintln!("cannot restore SIGPIPE: {error}");
         std::process::exit(125);
     }
+}
+
+static QUIET: AtomicBool = AtomicBool::new(false);
+
+/// `restore_sigpipe`, for a program whose original does not count a reader that has
+/// gone as an error: when the caller ignores SIGPIPE, it goes on with its work, and
+/// ends without a message and with its usual status.
+pub fn quiet_sigpipe() {
+    restore_sigpipe();
+    QUIET.store(true, Ordering::Relaxed);
+}
+
+/// For a program whose original ignores the signal itself: it goes on as after
+/// `quiet_sigpipe` with a caller that ignores it.
+pub fn outlive_reader() -> io::Result<()> {
+    ignore_sigpipe()?;
+    PIPE_ACTION.store(IGNORED, Ordering::Relaxed);
+    QUIET.store(true, Ordering::Relaxed);
+    Ok(())
+}
+
+/// Whether this is the failed write that `quiet_sigpipe` passes over.
+pub fn quiet_pipe(error: &io::Error) -> bool {
+    error.kind() == io::ErrorKind::BrokenPipe
+        && QUIET.load(Ordering::Relaxed)
+        && PIPE_ACTION.load(Ordering::Relaxed) == IGNORED
+}
+
+/// Std's standard output, for a program that calls `quiet_sigpipe`.
+pub struct Shown(io::StdoutLock<'static>);
+
+pub fn stdout() -> Shown {
+    Shown(io::stdout().lock())
+}
+
+impl std::os::fd::AsFd for Shown {
+    fn as_fd(&self) -> std::os::fd::BorrowedFd<'_> {
+        self.0.as_fd()
+    }
+}
+
+impl Write for Shown {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        match self.0.write(bytes) {
+            Err(error) if quiet_pipe(&error) => Ok(bytes.len()),
+            written => written,
+        }
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        match self.0.flush() {
+            Err(error) if quiet_pipe(&error) => Ok(()),
+            flushed => flushed,
+        }
+    }
+}
+
+/// Run something that writes to a command, which can stop reading early, or to a
+/// peer. The write then fails, and the signal does not end this program.
+pub fn unbroken<T>(run: impl FnOnce() -> T) -> io::Result<T> {
+    let mut old = signal::Sigaction::default();
+    signal::sigaction(
+        signal::SIGPIPE,
+        Some(&signal::Sigaction::ignore()),
+        Some(&mut old),
+    )?;
+    let result = run();
+    signal::sigaction(signal::SIGPIPE, Some(&old), None)?;
+    Ok(result)
+}
+
+/// `println!` and `print!` end here. A message that nobody can read, on a device that
+/// is full or a closed pipe, ends the program with an error, as when a command's
+/// output fails, unless `quiet_sigpipe` passes it over.
+#[doc(hidden)]
+pub fn tell(message: std::fmt::Arguments<'_>, end: &str) {
+    let mut out = stdout();
+    if let Err(error) = out
+        .write_fmt(message)
+        .and_then(|()| out.write_all(end.as_bytes()))
+    {
+        let name = std::env::args_os().next().unwrap_or_default();
+        let name = std::path::Path::new(&name)
+            .file_name()
+            .unwrap_or(&name)
+            .display();
+        crate::eprintln!("{name}: write error: {}", crate::errno::reason(&error));
+        std::process::exit(1);
+    }
+}
+
+/// `eprintln!` and `eprint!` end here.
+#[doc(hidden)]
+pub fn say(message: std::fmt::Arguments<'_>, end: &str) {
+    let mut out = io::stderr().lock();
+    let _ = out
+        .write_fmt(message)
+        .and_then(|()| out.write_all(end.as_bytes()));
+}
+
+/// Std's `eprintln!`, for every program: it does not panic when nobody can read the
+/// message.
+#[macro_export]
+macro_rules! eprintln {
+    () => { $crate::say(::std::format_args!(""), "\n") };
+    ($($message:tt)*) => { $crate::say(::std::format_args!($($message)*), "\n") };
+}
+
+/// Std's `eprint!`, likewise.
+#[macro_export]
+macro_rules! eprint {
+    ($($message:tt)*) => { $crate::say(::std::format_args!($($message)*), "") };
+}
+
+/// Std's `println!`, for every program: it reports a failed write, and does not panic.
+#[macro_export]
+macro_rules! println {
+    () => { $crate::tell(::std::format_args!(""), "\n") };
+    ($($message:tt)*) => { $crate::tell(::std::format_args!($($message)*), "\n") };
+}
+
+/// Std's `print!`, likewise.
+#[macro_export]
+macro_rules! print {
+    ($($message:tt)*) => { $crate::tell(::std::format_args!($($message)*), "") };
 }
 
 /// Give a command what this one was started with: the action of SIGPIPE, and
@@ -93,7 +233,7 @@ pub fn preserve_sigpipe(command: &mut Command) -> &mut Command {
             if ignored? {
                 ignore_sigpipe()
             } else {
-                default_sigpipe()
+                end_by_sigpipe()
             }
         })
     }

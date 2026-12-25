@@ -54,6 +54,7 @@ fn load(path: &OsStr) -> Font {
 }
 
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> std::process::ExitCode {
+    bu_sys::quiet_sigpipe();
     run(argv);
     std::process::ExitCode::SUCCESS
 }
@@ -175,6 +176,6 @@ fn output(text: &str) {
     checked(
         "setfont",
         "stdout",
-        io::stdout().lock().write_all(text.as_bytes()),
+        bu_sys::stdout().write_all(text.as_bytes()),
     )
 }

@@ -22,9 +22,7 @@ Every other option goes to the checker, such as -f, -n, -p, -y, and -v.
 ";
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let diag = Diagnostics("fsck");
-    if let Err(e) = bu_sys::default_sigpipe() {
-        return diag.error(e, 1);
-    }
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let mut asked = Asked::default();
     match asked.read(&args) {
@@ -33,7 +31,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         Ok(Some(_)) => return diag.version(env!("CARGO_PKG_VERSION"), 0),
         Err(e) => return diag.usage(&e, 1),
     }
-    let mut out = io::stdout().lock();
+    let mut out = bu_sys::stdout();
     match run(asked, &mut out).and_then(|code| {
         out.flush()?;
         Ok(code)

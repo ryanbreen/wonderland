@@ -323,6 +323,7 @@ fn printed(result: io::Result<()>) -> ExitCode {
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let args: Vec<OsString> = argv.skip(1).collect();
     let mut err = io::stderr().lock();
     match parse_args(&args) {

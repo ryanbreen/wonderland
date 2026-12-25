@@ -137,7 +137,7 @@ impl Options {
         if self.quiet && truncated {
             return;
         }
-        eprintln!();
+        bu_sys::eprintln!();
         if truncated {
             self.message(&[b"Compressed file ends unexpectedly;\n\tperhaps it is corrupted?  *Possible* reason follows."]);
             // The reference reports the preceding terminal or destination probe.
@@ -233,7 +233,7 @@ impl Options {
             .map_err(DecodeError::Io)
         };
         if stop::stopped() {
-            eprintln!();
+            bu_sys::eprintln!();
             self.message(&[b"Control-C or similar caught, quitting."]);
             if let Some(target) = target.filter(|_| !self.quiet) {
                 self.message(&[b"Deleting output file ", target, b", if it exists."]);
@@ -243,13 +243,13 @@ impl Options {
         match result {
             Ok(tail) => {
                 if tail && !self.quiet && !(self.force && self.mode == Mode::Decompress) {
-                    eprintln!();
+                    bu_sys::eprintln!();
                     self.message(&[name, b": trailing garbage after EOF ignored"]);
                 }
                 if self.verbosity != 0 {
                     match self.mode {
-                        Mode::Test => eprintln!("ok"),
-                        Mode::Decompress => eprintln!("done"),
+                        Mode::Test => bu_sys::eprintln!("ok"),
+                        Mode::Decompress => bu_sys::eprintln!("done"),
                         Mode::Compress => {}
                     }
                 }
@@ -257,7 +257,7 @@ impl Options {
             }
             Err(DecodeError::Io(e)) => {
                 let target = target.unwrap_or(b"(stdout)");
-                eprintln!();
+                bu_sys::eprintln!();
                 self.message(&[
                     b"I/O or other error, bailing out.  Possible reason follows.\nbzip2: ",
                     file_error(&e).as_bytes(),
@@ -277,7 +277,7 @@ impl Options {
             }
             Err(DecodeError::Magic) if self.mode != Mode::Test => {
                 if self.verbosity != 0 {
-                    eprintln!("not a bzip2 file.");
+                    bu_sys::eprintln!("not a bzip2 file.");
                 } else {
                     self.message(&[name, b" is not a bzip2 file."]);
                 }
@@ -300,7 +300,7 @@ impl Options {
                     self.message(&[name, b": ", reason]);
                 } else {
                     let _ = io::stderr().lock().write_all(reason);
-                    eprintln!();
+                    bu_sys::eprintln!();
                 }
                 Status::Invalid
             }
@@ -509,11 +509,11 @@ impl Options {
                     b's' => self.small = true,
                     b'1'..=b'9' => self.level = flag - b'0',
                     b'h' => {
-                        eprint!("Usage: {} {HELP}", self.name);
+                        bu_sys::eprint!("Usage: {} {HELP}", self.name);
                         return 0;
                     }
                     b'L' | b'V' => {
-                        eprint!(
+                        bu_sys::eprint!(
                             "{}\n{}",
                             bu_diag::version_line(self.name, self.version),
                             bu_diag::LICENSE
@@ -522,7 +522,7 @@ impl Options {
                     }
                     _ => {
                         self.message(&[b"Bad flag \x60", bytes, b"'"]);
-                        eprint!("Usage: {} {HELP}", self.name);
+                        bu_sys::eprint!("Usage: {} {HELP}", self.name);
                         return 1;
                     }
                 }
@@ -679,7 +679,7 @@ pub fn run_with_args(
     };
     let status = opts.process(argv);
     if opts.mode == Mode::Test && !opts.quiet && status == 2 {
-        eprintln!("\n{RECOVERY}");
+        bu_sys::eprintln!("\n{RECOVERY}");
     }
     status.into()
 }

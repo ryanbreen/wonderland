@@ -56,6 +56,7 @@ const SPECS: &[Spec] = &[
 const PROMPT: &[u8] = b"Give root password for maintenance (or press Control-D to continue): ";
 
 pub fn main(version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let parsed = match parse(NAME, version, HELP, SPECS, &args) {
         Ok(parsed) => parsed,

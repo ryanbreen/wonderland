@@ -42,12 +42,10 @@ pub fn fatlabel(version: &str, mut argv: impl Iterator<Item = OsString>) -> Exit
         .and_then(OsStr::to_str)
         .unwrap_or("fatlabel");
     let diag = bu_diag::Diagnostics(name);
-    if let Err(e) = bu_sys::default_sigpipe() {
-        return diag.error(e, 1);
-    }
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.collect();
     let usage = |line: &str| {
-        eprint!("{line}{HELP}");
+        bu_sys::eprint!("{line}{HELP}");
         ExitCode::FAILURE
     };
     let parsed = match bu_opt::getopt_native(OPTIONS, &args) {
@@ -74,7 +72,7 @@ pub fn fatlabel(version: &str, mut argv: impl Iterator<Item = OsString>) -> Exit
         [_, value] => Ok(New::Value(value)),
         _ => return usage(""),
     };
-    let mut out = io::stdout().lock();
+    let mut out = bu_sys::stdout();
     let result = new
         .map_err(|line| fail(1, format!("{NAME}: {line}")))
         .and_then(|new| run(&parsed, &page, has("volume-id"), new, &mut out));

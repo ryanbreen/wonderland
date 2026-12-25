@@ -31,7 +31,8 @@ pub use header::{feature, history};
 use layout::{Fault, How, JOURNAL_DEVICE, SPARSE, SPARSE_2};
 pub use tune::mount_options;
 pub fn admin(name: &str, version: &str, mut argv: impl Iterator<Item = OsString>) -> ExitCode {
-    let mut out = io::stdout().lock();
+    bu_sys::quiet_sigpipe();
+    let mut out = bu_sys::stdout();
     // The version line names the command as invoked (mklost-found);
     // `name` selects the tool.
     let invoked = argv.next();
@@ -54,7 +55,7 @@ pub fn admin(name: &str, version: &str, mut argv: impl Iterator<Item = OsString>
             };
         }
     }
-    let result = bu_sys::default_sigpipe().and_then(|_| run(name, &line, &args, &mut out));
+    let result = run(name, &line, &args, &mut out);
     let flushed = out.flush();
     match result.and(flushed) {
         Ok(()) => ExitCode::SUCCESS,

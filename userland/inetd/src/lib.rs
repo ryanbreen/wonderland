@@ -98,7 +98,7 @@ impl Listener {
 }
 
 fn report(msg: &str) {
-    eprintln!("inetd: {msg}");
+    bu_sys::eprintln!("inetd: {msg}");
     let _ = bu_syslog::local(27, b"inetd", msg.as_bytes());
 }
 
@@ -147,7 +147,7 @@ fn reload(paths: &[&OsStr], active: &mut Vec<Listener>, debug: bool) -> io::Resu
     });
     if debug {
         for l in active {
-            eprintln!("inetd: listening on {}", l.socket.addr()?);
+            bu_sys::eprintln!("inetd: listening on {}", l.socket.addr()?);
         }
     }
     Ok(())
@@ -173,6 +173,8 @@ fn service_caps_are_independent() {
 }
 
 fn serve(paths: &[&OsStr], debug: bool, once: bool) -> io::Result<()> {
+    // A service outlives whoever reads its messages.
+    bu_sys::ignore_sigpipe()?;
     sigaction(SIGHUP, Some(&Sigaction::counted()), None)?;
     sigaction(SIGCHLD, Some(&Sigaction::counted()), None)?;
     let mut generation = bu_sys::handlers::caught(SIGHUP);
@@ -228,7 +230,7 @@ fn serve(paths: &[&OsStr], debug: bool, once: bool) -> io::Result<()> {
                 Ok(child) => children.push((l.key(), child)),
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => l.starts -= 1,
                 Err(e) if once => return Err(e),
-                Err(e) => eprintln!("inetd: dispatch: {}", bu_diag::file_error(&e)),
+                Err(e) => bu_sys::eprintln!("inetd: dispatch: {}", bu_diag::file_error(&e)),
             }
         }
     }
@@ -246,6 +248,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         }
         return ExitCode::SUCCESS;
     }
+    bu_sys::quiet_sigpipe();
     let specs = &[
         Spec::new("debug", Some('d'), Arg::Flag),
         Spec::new("once", None, Arg::Flag),
@@ -269,7 +272,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     };
     let has = |key| p.options.iter().any(|o| o.name == key);
     let result = if has("help") || has("usage") {
-        writeln!(io::stdout(), "{HELP}")
+        writeln!(bu_sys::stdout(), "{HELP}")
     } else if has("version") {
         writeln!(
             io::stdout(),

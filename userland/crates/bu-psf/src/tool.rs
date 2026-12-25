@@ -88,6 +88,7 @@ pub fn about(args: &[OsString]) -> Option<Request> {
 impl Tool {
     /// Carry out a request and give the exit status.
     pub fn answer(&self, request: Request) -> ExitCode {
+        bu_sys::quiet_sigpipe();
         let printed = |result: io::Result<()>| match result {
             Ok(()) => 0,
             Err(e) => self.report((IO, bu_diag::file_error(&e))),

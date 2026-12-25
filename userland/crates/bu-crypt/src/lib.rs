@@ -417,7 +417,7 @@ mod tests {
         );
         let start = std::time::Instant::now();
         let check = crypt(password, &setting).unwrap();
-        eprintln!("one default check took {:?}", start.elapsed());
+        bu_sys::eprintln!("one default check took {:?}", start.elapsed());
         assert_eq!(check, hash);
     }
 }

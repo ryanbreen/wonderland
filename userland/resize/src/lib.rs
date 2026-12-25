@@ -136,7 +136,7 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> Result<(), Failure> {
                     bu_diag::version_line("resize", env!("CARGO_PKG_VERSION"))
                 )?)
             }
-            b"--help" => return Ok(writeln!(io::stdout(), "{USAGE}")?),
+            b"--help" => return Ok(writeln!(bu_sys::stdout(), "{USAGE}")?),
             _ => return Err(Failure::Usage),
         }
     }
@@ -169,7 +169,7 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> Result<(), Failure> {
         ..
     } = measure(sun, request)?;
     // Shell syntax and unset TERM behaviour from xterm resize via bcapture.
-    let mut out = io::stdout().lock();
+    let mut out = bu_sys::stdout();
     if env::var_os("TERM").is_none() {
         writeln!(
             out,
@@ -191,14 +191,15 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> Result<(), Failure> {
     }?)
 }
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     match run(argv) {
         Ok(()) => ExitCode::SUCCESS,
         Err(Failure::Usage) => {
-            eprintln!("{SYNOPSIS}");
+            bu_sys::eprintln!("{SYNOPSIS}");
             ExitCode::FAILURE
         }
         Err(Failure::Error(e)) => {
-            eprintln!("resize: {}", bu_diag::file_error(&e));
+            bu_sys::eprintln!("resize: {}", bu_diag::file_error(&e));
             ExitCode::FAILURE
         }
     }

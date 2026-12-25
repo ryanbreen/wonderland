@@ -90,8 +90,8 @@ fn run(args: &[OsString]) -> io::Result<ExitCode> {
             "passive" => set.passive = true,
             "trace" => set.trace = true,
             "verbose" => set.verbose = true,
-            "help" => return writeln!(io::stdout(), "{HELP}").map(|()| ExitCode::SUCCESS),
-            "usage" => return writeln!(io::stdout(), "{USAGE}").map(|()| ExitCode::SUCCESS),
+            "help" => return writeln!(bu_sys::stdout(), "{HELP}").map(|()| ExitCode::SUCCESS),
+            "usage" => return writeln!(bu_sys::stdout(), "{USAGE}").map(|()| ExitCode::SUCCESS),
             _ => {
                 bu_diag::print_version("ftp", env!("CARGO_PKG_VERSION"))?;
                 return Ok(ExitCode::SUCCESS);
@@ -124,7 +124,7 @@ fn run(args: &[OsString]) -> io::Result<ExitCode> {
             Some(line) => client.run(&line),
             None => {
                 if prompt.is_some() {
-                    writeln!(io::stdout())?;
+                    writeln!(bu_sys::stdout())?;
                 }
                 client.run(b"quit")
             }
@@ -138,9 +138,9 @@ fn run(args: &[OsString]) -> io::Result<ExitCode> {
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
-    bu_sys::restore_sigpipe();
+    bu_sys::quiet_sigpipe();
     run(&argv.skip(1).collect::<Vec<_>>()).unwrap_or_else(|error| {
-        eprintln!("ftp: {}", bu_diag::file_error(&error));
+        bu_sys::eprintln!("ftp: {}", bu_diag::file_error(&error));
         ExitCode::FAILURE
     })
 }

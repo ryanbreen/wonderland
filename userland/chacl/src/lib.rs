@@ -45,6 +45,7 @@ struct Run<'a> {
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let args: Vec<OsString> = argv.skip(1).collect();
     let mut out = Output::new(bu_diag::FilterOutput);
     let status = run(&args, &mut out, &mut io::stderr());

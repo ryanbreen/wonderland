@@ -392,7 +392,7 @@ fn run(parsed: bu_opt::Parsed<'_>) -> io::Result<u8> {
     }
     let proc = Proc::new("/");
     // Flush each sample together with its headings, including on pipes.
-    let mut out = io::BufWriter::with_capacity(1 << 16, io::stdout().lock());
+    let mut out = io::BufWriter::with_capacity(1 << 16, bu_sys::stdout());
     if mode == "forks" {
         let n = proc
             .system_stat()?
@@ -539,10 +539,7 @@ use std::{
     process::ExitCode,
 };
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
-    if let Err(e) = bu_sys::default_sigpipe() {
-        eprintln!("vmstat: {}", bu_diag::file_error(&e));
-        return ExitCode::FAILURE;
-    }
+    bu_sys::quiet_sigpipe();
     let args = argv.skip(1).collect::<Vec<_>>();
     let specs = &[
         Spec::new("active", Some('a'), Arg::Flag),
@@ -581,7 +578,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     match run(parsed) {
         Ok(code) => ExitCode::from(code),
         Err(e) => {
-            eprintln!("vmstat: {}", bu_diag::file_error(&e));
+            bu_sys::eprintln!("vmstat: {}", bu_diag::file_error(&e));
             ExitCode::FAILURE
         }
     }

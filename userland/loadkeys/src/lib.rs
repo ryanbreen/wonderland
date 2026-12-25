@@ -12,6 +12,7 @@ use std::{
 };
 
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     command(
         "loadkeys",
         env!("CARGO_PKG_VERSION"),
@@ -71,7 +72,7 @@ fn run(mut args: Args) -> io::Result<()> {
         return Ok(());
     }
     if args.has(b't') {
-        return map.write(&mut io::stdout().lock(), false, false);
+        return map.write(&mut bu_sys::stdout(), false, false);
     }
     map.install(&args.device()?)
 }

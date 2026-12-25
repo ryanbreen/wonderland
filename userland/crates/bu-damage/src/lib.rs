@@ -109,7 +109,7 @@ impl Drop for Told<'_> {
     fn drop(&mut self) {
         if thread::panicking() {
             let Self(name, seed, number, bytes) = self;
-            eprintln!(
+            bu_sys::eprintln!(
                 "{name}: input {number} of seed {seed}: {}",
                 bytes.escape_ascii()
             );
@@ -132,7 +132,7 @@ pub fn run(name: &str, count: u64, memory: usize, good: &[Vec<u8>], mut parse: i
         let mut last = None;
         while let Some(now) = seen.upgrade().map(|done| done.load(Relaxed)) {
             if last.replace(now) == Some(now) {
-                eprintln!("{title}: input {now} of seed {seed} does not end");
+                bu_sys::eprintln!("{title}: input {now} of seed {seed} does not end");
                 std::process::abort();
             }
             thread::sleep(Duration::from_secs(20));
@@ -163,7 +163,7 @@ pub fn run(name: &str, count: u64, memory: usize, good: &[Vec<u8>], mut parse: i
         done.store(number, Relaxed);
     }
     let time = start.elapsed().as_secs_f32();
-    println!(
+    bu_sys::println!(
         "{name}: {number} inputs of seed {seed} in {time:.1} s, and at most {most} bytes of memory"
     );
 }

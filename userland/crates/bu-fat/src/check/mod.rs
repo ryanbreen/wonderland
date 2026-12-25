@@ -276,14 +276,12 @@ pub fn fsck(version: &str, mut argv: impl Iterator<Item = OsString>) -> ExitCode
         .and_then(OsStr::to_str)
         .unwrap_or("fsck.fat");
     let diag = bu_diag::Diagnostics(name);
-    if let Err(e) = bu_sys::default_sigpipe() {
-        return diag.error(e, 1);
-    }
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.collect();
     let parsed = match bu_opt::getopt_native(OPTIONS, &args) {
         Ok(parsed) => parsed,
         Err(e) => {
-            eprint!("{name}: {}\n{HELP}", e.to_string_lossy());
+            bu_sys::eprint!("{name}: {}\n{HELP}", e.to_string_lossy());
             return ExitCode::from(2);
         }
     };
@@ -297,7 +295,7 @@ pub fn fsck(version: &str, mut argv: impl Iterator<Item = OsString>) -> ExitCode
         (Err(Refused::Usage(line)), _) => (format!("{line}\n{HELP}"), 2),
         (Err(Refused::Line(code, line)), _) => (format!("{line}\n"), code),
     };
-    eprint!("{line}");
+    bu_sys::eprint!("{line}");
     ExitCode::from(code)
 }
 

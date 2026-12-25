@@ -11,7 +11,7 @@ fn fail(msg: impl AsRef<std::ffi::OsStr>) -> ! {
     bu_run::fail(NAME, msg, 1)
 }
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
-    bu_sys::restore_sigpipe();
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let p = bu_opt::parse_native(
         &[
@@ -34,7 +34,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     for o in &p.options {
         match o.name {
             "help" => {
-                println!("Usage: bits [-blgm] [-w WIDTH] [SET]...\nWrite the union of decimal ranges and hexadecimal masks.\nPrefix a set with &, ^, or ~ to intersect, toggle, or clear its bits.\nWith no sets, read one per input line.\nSelect binary (-b), grouped hex (-g), ranges (-l), or hex (-m).\nThe width defaults to 8192 and cannot exceed 131072.\nThe reference release rejects -e and -f.\n-b,--binary\n-g,--grouped-mask\n-l,--list\n-m,--mask\n-w ARG,--width ARG\n-h,--help\n-V,--version");
+                bu_sys::println!("Usage: bits [-blgm] [-w WIDTH] [SET]...\nWrite the union of decimal ranges and hexadecimal masks.\nPrefix a set with &, ^, or ~ to intersect, toggle, or clear its bits.\nWith no sets, read one per input line.\nSelect binary (-b), grouped hex (-g), ranges (-l), or hex (-m).\nThe width defaults to 8192 and cannot exceed 131072.\nThe reference release rejects -e and -f.\n-b,--binary\n-g,--grouped-mask\n-l,--list\n-m,--mask\n-w ARG,--width ARG\n-h,--help\n-V,--version");
                 return ExitCode::SUCCESS;
             }
             "version" => {
@@ -96,7 +96,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             apply(word.as_encoded_bytes())
         }
     }
-    let mut out = io::BufWriter::new(io::stdout().lock());
+    let mut out = io::BufWriter::new(bu_sys::stdout());
     if render(&mut out, &result, mode.unwrap_or("mask"))
         .and_then(|_| out.flush())
         .is_err()

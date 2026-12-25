@@ -4,11 +4,13 @@ use bu_probe::{
     devices,
     entry::{self, Entry},
 };
+use bu_sys::disk::Block;
 use std::{
     cell::OnceCell,
     ffi::{OsStr, OsString},
     fs::{self, File},
     io,
+    os::fd::AsFd,
     os::unix::{
         ffi::{OsStrExt, OsStringExt},
         fs::MetadataExt,
@@ -536,6 +538,15 @@ impl System {
             table: from(&["ID_PART_TABLE_TYPE", "ID_PART_ENTRY_SCHEME"]),
             table_uuid: from(&["ID_PART_TABLE_UUID"]),
         }
+    }
+    /// 1 for a read-only device. The device itself is asked when sysfs does not say.
+    pub fn read_only(&self, d: &Device) -> u64 {
+        let ask = || {
+            let node = File::open(self.node(d)).ok().filter(|_| !self.copy)?;
+            Block::ReadOnly.send(node.as_fd(), 0).ok()
+        };
+        let known = d.number("ro").or_else(|| d.disk_number("ro"));
+        known.unwrap_or_else(|| ask().map_or(0, |flag| u64::from(flag != 0)))
     }
     fn probed(&self, d: &Device) -> Contents {
         let mut found = Contents::default();

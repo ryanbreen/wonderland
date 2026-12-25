@@ -128,14 +128,12 @@ fn cannot_open(path: &OsStr, error: &io::Error) {
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let diag = Diagnostics("blockdev");
-    if let Err(e) = bu_sys::default_sigpipe() {
-        return diag.error(e, 1);
-    }
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let Some(first) = args.first() else {
         return diag.usage("not enough arguments", 1);
     };
-    let mut out = io::stdout().lock();
+    let mut out = bu_sys::stdout();
     let done = match first.as_bytes() {
         b"-h" | b"--help" => return diag.help(HELP, 0),
         b"-V" | b"--version" => return diag.version(env!("CARGO_PKG_VERSION"), 0),
@@ -322,6 +320,17 @@ fn report(devices: &[OsString], out: &mut impl Write) -> io::Result<u8> {
     Ok(status)
 }
 
+/// The first sector of a partition. A whole disk has a directory in sysfs without one.
+fn start(name: &OsStr) -> String {
+    let dir = Path::new("/sys/class/block").join(name);
+    let text = bu_probe::devices::read(&dir.join("start"), 64).ok();
+    match text.and_then(|text| bu_probe::devices::number(&text).ok()) {
+        Some(start) => start.to_string(),
+        None if dir.exists() => "0".into(),
+        None => "-".into(),
+    }
+}
+
 fn row(path: &Path, file: &File, out: &mut impl Write) -> io::Result<()> {
     let ask = |request: Block| request.send(file.as_fd(), 0);
     let size = ask(Block::Size)?;
@@ -332,17 +341,14 @@ fn row(path: &Path, file: &File, out: &mut impl Write) -> io::Result<()> {
         Ok(_) => "ro",
         Err(_) => "--",
     };
-    let start = path.file_name().and_then(|name| {
-        let file = Path::new("/sys/class/block").join(name).join("start");
-        let text = bu_probe::devices::read(&file, 64).ok()?;
-        bu_probe::devices::number(&text).ok()
-    });
+    let start = path
+        .file_name()
+        .map_or_else(|| "-".into(), |name| start(name));
     write!(
         out,
-        "{access} {:>5} {sector:>5} {:>5} {:>15} {size:>15}   ",
+        "{access} {:>5} {sector:>5} {:>5} {start:>15} {size:>15}   ",
         shown(Block::ReadAhead),
         shown(Block::BlockSize),
-        start.unwrap_or(0),
     )?;
     out.write_all(path.as_os_str().as_bytes())?;
     writeln!(out)

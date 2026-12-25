@@ -253,7 +253,7 @@ fn list() -> io::Result<()> {
 pub(crate) fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     // A reader such as head closing the pipe ends top successfully.
     if let Err(e) = bu_sys::ignore_sigpipe() {
-        eprintln!("top: {e}");
+        bu_sys::eprintln!("top: {e}");
         return ExitCode::FAILURE;
     }
     let args = argv.skip(1).collect::<Vec<_>>();

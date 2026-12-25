@@ -129,11 +129,12 @@ fn modes() -> Display {
     console::display().unwrap_or_else(|e| bu_run::fail("fbset", bu_diag::file_error(&e), 1))
 }
 fn output(text: &str) {
-    if let Err(e) = io::stdout().lock().write_all(text.as_bytes()) {
+    if let Err(e) = bu_sys::stdout().write_all(text.as_bytes()) {
         bu_run::fail("fbset", bu_run::file_error(&e), 1)
     }
 }
 pub fn main(argv: impl Iterator<Item = OsString>) -> std::process::ExitCode {
+    bu_sys::quiet_sigpipe();
     run(argv);
     std::process::ExitCode::SUCCESS
 }
@@ -313,7 +314,7 @@ fn framebuffer(
         let mut line = b"Frame buffer: ".to_vec();
         line.extend_from_slice(path.as_bytes());
         line.push(b'\n');
-        if let Err(e) = io::stdout().lock().write_all(&line) {
+        if let Err(e) = bu_sys::stdout().write_all(&line) {
             bu_run::fail("fbset", bu_run::file_error(&e), 1)
         }
     }

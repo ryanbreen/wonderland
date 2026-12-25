@@ -664,7 +664,7 @@ pub fn run_with_args(
             return TROUBLE.into();
         }
         Err(options::ParseError::Usage) => {
-            eprintln!("Usage: grep [OPTION]... PATTERNS [FILE]...\nTry 'grep --help' for more information.");
+            bu_sys::eprintln!("Usage: grep [OPTION]... PATTERNS [FILE]...\nTry 'grep --help' for more information.");
             return TROUBLE.into();
         }
         Err(options::ParseError::Trouble(e)) => return diag.error(e, TROUBLE),

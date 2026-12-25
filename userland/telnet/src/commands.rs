@@ -319,7 +319,7 @@ impl Client {
                 .arg("-c")
                 .arg(OsStr::from_bytes(&[command, b"\n"].concat()));
         }
-        io::stdout().flush()?;
+        bu_sys::stdout().flush()?;
         let aside = Aside::new()?;
         let ended = child.status();
         drop(aside);
@@ -344,7 +344,7 @@ impl Client {
                 Some(line) => list = words(&line),
                 None => {
                     self.input.again();
-                    eprintln!("?Name of host was not understood.");
+                    bu_sys::eprintln!("?Name of host was not understood.");
                 }
             }
         }

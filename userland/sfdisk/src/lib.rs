@@ -80,9 +80,7 @@ pub fn main(mut argv: impl Iterator<Item = OsString>) -> ExitCode {
         .and_then(|s| s.to_str())
         .unwrap_or("sfdisk");
     let diag = Diagnostics(name);
-    if let Err(e) = bu_sys::default_sigpipe() {
-        return diag.error(e, 1);
-    }
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.collect();
     let parsed = match bu_opt::getopt_native(OPTIONS, &args) {
         Ok(p) => p,
@@ -94,7 +92,7 @@ pub fn main(mut argv: impl Iterator<Item = OsString>) -> ExitCode {
     if parsed.options.iter().any(|o| o.name == "help") {
         return diag.help(HELP, 0);
     }
-    let mut out = io::stdout().lock();
+    let mut out = bu_sys::stdout();
     match run(&parsed, &mut out, name).and_then(|code| {
         out.flush()?;
         Ok(code)
@@ -252,7 +250,7 @@ fn attributes(s: &str) -> Result<usize> {
         let end = rest.find(|c: char| c == ',' || c.is_whitespace());
         let (token, after) = rest.split_at(end.unwrap_or(rest.len()));
         let refuse = || {
-            eprintln!("unsupported GPT attribute bit '{}'", rest.escape_debug());
+            bu_sys::eprintln!("unsupported GPT attribute bit '{}'", rest.escape_debug());
             invalid()
         };
         let after = after.trim_start();

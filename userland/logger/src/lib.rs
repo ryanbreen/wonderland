@@ -105,6 +105,7 @@ fn priority_error(value: &[u8]) -> io::Error {
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let parsed = match bu_opt::getopt_native(OPTIONS, &args) {
         Ok(p) => p,
@@ -116,10 +117,10 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     };
     for o in &parsed.options {
         match o.name {
-            "help" => return bu_sys::finish("logger", writeln!(io::stdout(), "{HELP}")),
+            "help" => return bu_sys::finish("logger", writeln!(bu_sys::stdout(), "{HELP}")),
             "version" => {
                 let line = bu_diag::version_line("logger", env!("CARGO_PKG_VERSION"));
-                return bu_sys::finish("logger", writeln!(io::stdout(), "{line}"));
+                return bu_sys::finish("logger", writeln!(bu_sys::stdout(), "{line}"));
             }
             _ => (),
         }

@@ -23,7 +23,7 @@ fn page(args: Vec<OsString>) -> io::Result<u8> {
             continue;
         }
         if arg == "--help" {
-            writeln!(io::stdout(),"Usage: zstdless [LESS-OPTION ...] [--] [FILE ...]\nRead Zstandard data through less.")?;
+            writeln!(bu_sys::stdout(),"Usage: zstdless [LESS-OPTION ...] [--] [FILE ...]\nRead Zstandard data through less.")?;
             return Ok(0);
         }
         if arg == "--version" {
@@ -42,10 +42,11 @@ fn page(args: Vec<OsString>) -> io::Result<u8> {
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     match page(argv.skip(1).collect()) {
         Ok(s) => s.into(),
         Err(e) => {
-            eprintln!("zstdless: {}", bu_diag::file_error(&e));
+            bu_sys::eprintln!("zstdless: {}", bu_diag::file_error(&e));
             ExitCode::FAILURE
         }
     }

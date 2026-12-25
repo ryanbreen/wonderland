@@ -165,6 +165,7 @@ fn run(
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let args: Vec<OsString> = argv.skip(1).collect();
     let start = || {
         let parsed = FRONT.options(OPTIONS, &args)?;

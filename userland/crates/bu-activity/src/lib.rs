@@ -254,9 +254,10 @@ fn await_ms(d: &Disk, i: usize) -> f64 {
     ratio(d[i + 3] as f64, d[i] as f64)
 }
 pub fn main(name: &str, version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     if args.first().is_some_and(|v| v == "--version" || v == "-V") {
-        println!("{}", bu_diag::version_line(name, version));
+        bu_sys::println!("{}", bu_diag::version_line(name, version));
         return ExitCode::SUCCESS;
     }
     if args.first().is_some_and(|v| v == "--help") {
@@ -270,10 +271,10 @@ pub fn main(name: &str, version: &str, argv: impl Iterator<Item = OsString>) -> 
  "sadf"=>"[-d|-j|-J|-p|-x] [-ChHTtU] [-P LIST|ALL] [-s [TIME]] [-e [TIME]] [--dev=LIST] [--fs=LIST] [--iface=LIST] [--int=LIST] [INTERVAL [COUNT]] [FILE|-DAYS] [-- REPORT OPTIONS]\nExport stored activity as delimited text, JSON, or XML.",
  _=>"[-ABbCDdHhprStuvWwxyz] [-F [MOUNT]] [-I [SUM|ALL]] [-j TYPE] [-m KEYWORD,...|ALL] [-n KEYWORD,...|ALL] [-P LIST|ALL] [-q [KEYWORD,...|ALL]] [-r [ALL]] [-u [ALL]] [--dec=0|1|2] [--human] [--pretty] [--dev=LIST] [--fs=LIST] [--iface=LIST] [--int=LIST] [-o [FILE]|-f [FILE]|-DAYS] [-s [TIME]] [-e [TIME]] [-i SECONDS] [INTERVAL [COUNT]]\nRead saved records or sample live counters. sar(1) lists the keywords."
  };
-        println!("Usage: {name} {usage}");
+        bu_sys::println!("Usage: {name} {usage}");
         return ExitCode::SUCCESS;
     }
-    let mut out = io::stdout().lock();
+    let mut out = bu_sys::stdout();
     let result = match name {
         "iostat" => disk::run(args, &mut out).map(|_| 0),
         "mpstat" => cpu::run(args, &mut out).map(|_| 0),
@@ -293,7 +294,7 @@ pub fn main(name: &str, version: &str, argv: impl Iterator<Item = OsString>) -> 
             {
                 return f.print();
             }
-            eprintln!("{name}: {}", bu_diag::file_error(&e));
+            bu_sys::eprintln!("{name}: {}", bu_diag::file_error(&e));
             ExitCode::from(if e.kind() == io::ErrorKind::NotFound {
                 2
             } else {

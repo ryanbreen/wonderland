@@ -25,10 +25,7 @@ pub fn execute(argv: impl Iterator<Item = OsString>) -> u8 {
     } else {
         "fsck.minix"
     });
-    if let Err(e) = bu_sys::default_sigpipe() {
-        diag.error(e, 8);
-        return 8;
-    }
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.collect();
     let parsed = match bu_opt::getopt_native(OPTIONS, &args) {
         Ok(p) => p,
@@ -46,7 +43,7 @@ pub fn execute(argv: impl Iterator<Item = OsString>) -> u8 {
             _ => {}
         }
     }
-    let mut out = io::stdout().lock();
+    let mut out = bu_sys::stdout();
     match run(&parsed, &mut out).and_then(|code| {
         out.flush()?;
         Ok(code)

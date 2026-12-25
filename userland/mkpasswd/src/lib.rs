@@ -155,16 +155,17 @@ fn run(args: &[OsString]) -> Result<String, Failure> {
     Ok(bu_crypt::crypt(&password, &setting)?)
 }
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     match run(&argv.skip(1).collect::<Vec<_>>()) {
         Ok(s) => {
-            if writeln!(io::stdout().lock(), "{s}").is_ok() {
+            if writeln!(bu_sys::stdout(), "{s}").is_ok() {
                 ExitCode::SUCCESS
             } else {
                 ExitCode::FAILURE
             }
         }
         Err(Failure::Prefixed(e)) => {
-            eprintln!("mkpasswd: {e}");
+            bu_sys::eprintln!("mkpasswd: {e}");
             ExitCode::FAILURE
         }
         Err(Failure::Bare(e)) => {

@@ -202,11 +202,11 @@ impl View {
         });
         let Ok(files) = fs::read_dir(&directory) else {
             match kind {
-                Kind::PosixQueues => eprintln!(
+                Kind::PosixQueues => bu_sys::eprintln!(
                     "{NAME}: /dev/mqueue does not seem to be mounted. \
                      Use 'mount -t mqueue none /dev/mqueue' to mount it."
                 ),
-                _ => eprintln!("{NAME}: cannot open /dev/shm"),
+                _ => bu_sys::eprintln!("{NAME}: cannot open /dev/shm"),
             }
             return Ok(None);
         };

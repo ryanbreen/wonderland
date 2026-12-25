@@ -223,6 +223,7 @@ fn printed(result: io::Result<()>) -> ExitCode {
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let args: Vec<OsString> = argv.skip(1).collect();
     let mut err = io::stderr().lock();
     let request = match parse(&args) {
@@ -245,7 +246,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             return ExitCode::from(REFUSED);
         }
     };
-    let mut out = io::stdout().lock();
+    let mut out = bu_sys::stdout();
     match run(&request, &keyboard, &mut out)
         .and_then(|()| out.flush().map_err(|e| Failure(bu_diag::file_error(&e), 1)))
     {

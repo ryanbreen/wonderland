@@ -233,7 +233,7 @@ pub(super) fn prepare(db: &mut Db, a: &Args, user: &[u8]) -> Result<edit::Files>
             options.push(option("groups", Some(b"users")));
         }
     } else {
-        eprintln!("warn: The group `users' does not exist.");
+        bu_sys::eprintln!("warn: The group `users' does not exist.");
     }
     if let Some(v) = a.get("comment").or(a.get("gecos")) {
         options.push(option("comment", Some(v)))

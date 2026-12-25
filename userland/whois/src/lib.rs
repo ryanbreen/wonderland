@@ -437,7 +437,7 @@ fn unresolved(error: &io::Error) -> &'static str {
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
-    bu_sys::restore_sigpipe();
+    bu_sys::quiet_sigpipe();
     let diagnostics = bu_diag::Diagnostics("whois");
     // Options that the environment gives come first.
     let mut args: Vec<OsString> = env::var_os("WHOIS_OPTIONS")
@@ -496,7 +496,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         return diagnostics.error(bu_diag::write_error(&error), 1);
     }
     if let Some((text, code)) = stop {
-        eprintln!("{text}");
+        bu_sys::eprintln!("{text}");
         status = code;
     }
     status.into()

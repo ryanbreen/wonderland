@@ -26,6 +26,7 @@ fn bad(s: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, s.to_owned())
 }
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let parsed = match bu_opt::getopt_native(OPTIONS, &args) {
         Ok(p) => p,
@@ -33,7 +34,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     };
     for o in &parsed.options {
         match o.name {
-            "help" => return bu_sys::finish("run-parts", writeln!(io::stdout(), "{HELP}")),
+            "help" => return bu_sys::finish("run-parts", writeln!(bu_sys::stdout(), "{HELP}")),
             "version" => {
                 return bu_sys::finish(
                     "run-parts",
@@ -194,7 +195,7 @@ fn run(p: Parsed<'_>) -> io::Result<u8> {
         files.pop_first()
     } {
         if has("list") || has("test") {
-            let mut out = io::stdout().lock();
+            let mut out = bu_sys::stdout();
             out.write_all(path.as_os_str().as_bytes())?;
             out.write_all(b"\n")?;
             continue;

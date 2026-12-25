@@ -32,8 +32,15 @@ pub use bu_sys::errno::reason as file_error;
 /// a trait of its own and not `Display`.
 pub trait Reason {
     fn text(&self) -> Cow<'_, str>;
+    /// Whether it is the failed write that `bu_sys::quiet_sigpipe` passes over.
+    fn passed_over(&self) -> bool {
+        false
+    }
 }
 impl Reason for io::Error {
+    fn passed_over(&self) -> bool {
+        bu_sys::quiet_pipe(self)
+    }
     fn text(&self) -> Cow<'_, str> {
         file_error(self).into()
     }
@@ -59,6 +66,9 @@ impl Reason for std::fmt::Arguments<'_> {
     }
 }
 impl<T: Reason + ?Sized> Reason for &T {
+    fn passed_over(&self) -> bool {
+        (**self).passed_over()
+    }
     fn text(&self) -> Cow<'_, str> {
         (**self).text()
     }
@@ -190,6 +200,9 @@ pub fn print_version(name: &str, version: &str) -> io::Result<()> {
 pub struct Diagnostics<'a>(pub &'a str);
 impl Diagnostics<'_> {
     pub fn error(&self, reason: impl Reason, status: u8) -> ExitCode {
+        if reason.passed_over() {
+            return SUCCESS.into();
+        }
         if let Ok(mut err) = bu_io::stderr() {
             let text = reason.text();
             let _ = writeln!(err, "{}: {}", self.0, bu_quote::marks(&text));
@@ -286,13 +299,14 @@ impl Diagnostics<'_> {
             status,
         )
     }
-    /// SIGPIPE normally ends the process. If blocked, fail silently on EPIPE.
+    /// SIGPIPE normally ends the process. If the caller ignores it, a reader that
+    /// has gone is an error like any other, except after `quiet_sigpipe`.
     /// `stdout` names a failed write as one. A command names the file that an
     /// input error came from before it gets here.
     pub fn finish(&self, result: io::Result<()>, status: u8) -> ExitCode {
         match result {
             Ok(()) => status.into(),
-            Err(e) if e.kind() == io::ErrorKind::BrokenPipe => ExitCode::FAILURE,
+            Err(e) if bu_sys::quiet_pipe(&e) => status.into(),
             Err(e) => self.error(e, FAILURE),
         }
     }
@@ -343,8 +357,8 @@ impl Reports {
     }
     pub fn finish(self, diag: &Diagnostics<'_>, status: ExitCode) -> ExitCode {
         match self.0 {
-            None => status,
-            Some(e) => diag.error(write_error(&e), FAILURE),
+            Some(e) if !bu_sys::quiet_pipe(&e) => diag.error(write_error(&e), FAILURE),
+            _ => status,
         }
     }
 }

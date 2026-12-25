@@ -8,7 +8,7 @@ fn fail(msg: impl AsRef<std::ffi::OsStr>) -> ! {
     bu_run::fail(NAME, msg, 1)
 }
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
-    bu_sys::restore_sigpipe();
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let p = bu_opt::parse_native(
         &[
@@ -34,7 +34,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     for o in &p.options {
         match o.name {
             "help" => {
-                println!("Usage: ipcmk [-M SIZE] [-Q] [-S COUNT] [-p MODE]\nRequest a shared memory segment (-M), a message queue (-Q), or a semaphore set (-S).\nUse octal permissions with -p.\nThe default is 0644.\nNamed POSIX objects (-m, -q, and -s) require -n NAME.\nObjects outlive this command.\nRemove unneeded ones with ipcrm.\n-M ARG,--shmem ARG\n-m ARG,--posix-shmem ARG\n-Q,--queue\n-q,--posix-mqueue\n-S ARG,--semaphore ARG\n-s,--posix-semaphore\n-n ARG,--name ARG\n-p ARG,--mode ARG\n-h,--help\n-V,--version");
+                bu_sys::println!("Usage: ipcmk [-M SIZE] [-Q] [-S COUNT] [-p MODE]\nRequest a shared memory segment (-M), a message queue (-Q), or a semaphore set (-S).\nUse octal permissions with -p.\nThe default is 0644.\nNamed POSIX objects (-m, -q, and -s) require -n NAME.\nObjects outlive this command.\nRemove unneeded ones with ipcrm.\n-M ARG,--shmem ARG\n-m ARG,--posix-shmem ARG\n-Q,--queue\n-q,--posix-mqueue\n-S ARG,--semaphore ARG\n-s,--posix-semaphore\n-n ARG,--name ARG\n-p ARG,--mode ARG\n-h,--help\n-V,--version");
                 return ExitCode::SUCCESS;
             }
             "version" => {
@@ -119,7 +119,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
                     bu_run::file_error(&e)
                 ))
             });
-            println!("{what} id: {id}");
+            bu_sys::println!("{what} id: {id}");
         } else {
             #[cfg(target_os = "linux")]
             {

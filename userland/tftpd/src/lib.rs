@@ -209,7 +209,7 @@ fn admit(workers: &mut Vec<Worker>, peer: SocketAddr) -> bool {
 fn run(args: &[OsString], parsed: bu_opt::Parsed<'_>) -> io::Result<()> {
     let has = |key| parsed.options.iter().any(|o| o.name == key);
     if has("help") {
-        return writeln!(io::stdout(), "{HELP}");
+        return writeln!(bu_sys::stdout(), "{HELP}");
     }
     if has("version") {
         return writeln!(
@@ -227,6 +227,8 @@ fn run(args: &[OsString], parsed: bu_opt::Parsed<'_>) -> io::Result<()> {
         return Err(logged(64, "-s exports exactly one directory"));
     }
 
+    // A service outlives whoever reads its messages.
+    bu_sys::ignore_sigpipe()?;
     let foreground = has("foreground");
     let standalone = foreground || has("listen");
     let mut address = SocketAddr::from((Ipv4Addr::UNSPECIFIED, 69));
@@ -310,6 +312,7 @@ fn run(args: &[OsString], parsed: bu_opt::Parsed<'_>) -> io::Result<()> {
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     match bu_opt::getopt_native(OPTIONS, &args) {
         Ok(parsed) => match run(&args, parsed) {

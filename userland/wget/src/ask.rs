@@ -16,7 +16,7 @@ pub(super) fn password(opt: &Options) -> Option<OsString> {
             secret.ok()?.0.clone()
         }
         Err(_) => {
-            eprint!("{prompt}");
+            bu_sys::eprint!("{prompt}");
             let mut line = Vec::new();
             io::stdin().lock().read_until(b'\n', &mut line).ok()?;
             line.pop_if(|end| *end == b'\n');
@@ -52,7 +52,7 @@ fn ask(program: &OsStr, prompt: &str) -> Result<Vec<u8>> {
         .stdout(process::Stdio::piped())
         .spawn();
     let mut child = child.map_err(|e| {
-        eprintln!("Error spawning {name}: {}", e.raw_os_error().unwrap_or(0));
+        bu_sys::eprintln!("Error spawning {name}: {}", e.raw_os_error().unwrap_or(0));
         told(1)
     })?;
     let mut line = Vec::new();
@@ -61,7 +61,7 @@ fn ask(program: &OsStr, prompt: &str) -> Result<Vec<u8>> {
     }
     child.wait()?;
     if line.is_empty() {
-        eprintln!(
+        bu_sys::eprintln!(
             "Error reading response from command \"{name} {prompt}\": Function not implemented"
         );
         return Err(told(1));

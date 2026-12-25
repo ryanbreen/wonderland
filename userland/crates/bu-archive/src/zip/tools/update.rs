@@ -40,7 +40,7 @@ pub(super) fn run(version: &str, argv: Vec<Vec<u8>>) -> Result<u8> {
             return Err(fail(io::stdout(), &[&text, b")\n"], 16));
         }
     };
-    let mut out = io::stdout().lock();
+    let mut out = bu_sys::stdout();
     let bare = o.paths.is_empty() && o.typed.len() == 1;
     if o.has("h") || o.has("H") || o.has("?") {
         return line(&mut out, options::HELP.as_bytes()).map(|()| 0);
@@ -280,6 +280,10 @@ impl Zip {
             o.password = Some(password);
         }
         report.optional = target != b"-" && !o.lists();
+        if report.optional {
+            // The archive is finished also when the reader of the messages has gone.
+            bu_sys::ignore_sigpipe()?;
+        }
         if let Err(file) = report.open_log(&o, &arguments) {
             let reason: &[&[u8]] = &[
                 b"Invalid command arguments (could not open logfile '",
@@ -1144,7 +1148,7 @@ impl Zip {
                     p.report.warn(&[b"can't use -T on stdout, -T ignored"])?;
                 }
             }
-            let mut out = io::BufWriter::new(io::stdout().lock());
+            let mut out = io::BufWriter::new(bu_sys::stdout());
             // A closed descriptor would take the archive without a word.
             let written = bu_sys::stdout_ready()
                 .and_then(|()| self.archive.write(Output::Stream(&mut out), &all))

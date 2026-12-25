@@ -106,7 +106,10 @@ pub mod xattr;
 pub use scratch::ScratchFile;
 use std::io::{self, Write};
 use std::process::ExitCode;
-pub use stdio::{preserve_sigpipe, restore_sigpipe, stderr, stdin, stdin_file, stdout_ready};
+pub use stdio::{
+    default_sigpipe, end_by_sigpipe, outlive_reader, preserve_sigpipe, quiet_pipe, quiet_sigpipe,
+    restore_sigpipe, say, stderr, stdin, stdin_file, stdout, stdout_ready, tell, unbroken, Shown,
+};
 
 mod pipe;
 pub use pipe::{descriptor_path, inherit_pipe, PipeOperand};
@@ -150,11 +153,6 @@ fn set_disposition(number: i32, handler: Handler) -> io::Result<signal::Sigactio
     Ok(old)
 }
 
-/// Use the default SIGPIPE action so an output pipeline can stop its producer.
-pub fn default_sigpipe() -> io::Result<()> {
-    set_disposition(signal::SIGPIPE, signal::SIG_DFL).map(|_| ())
-}
-
 /// Let a filter parent handle EPIPE while its children retain normal SIGPIPE.
 pub fn ignore_sigpipe() -> io::Result<()> {
     set_disposition(signal::SIGPIPE, signal::SIG_IGN).map(|_| ())
@@ -179,7 +177,8 @@ impl Write for Stdout {
         // Std's own handle scans and buffers each line, and hides EBADF.
         let count = unsafe { write(STDOUT_FILENO, bytes.as_ptr(), bytes.len()) };
         if count < 0 {
-            return Err(io::Error::last_os_error());
+            let error = io::Error::last_os_error();
+            return if quiet_pipe(&error) { Ok(bytes.len()) } else { Err(error) };
         }
         Ok(count as usize)
     }
@@ -193,6 +192,7 @@ impl Write for Stdout {
 pub fn finish(name: impl AsRef<std::ffi::OsStr>, result: io::Result<()>) -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
+        Err(error) if quiet_pipe(&error) => ExitCode::SUCCESS,
         Err(error) => {
             if let Ok(mut out) = stderr() {
                 let _ = out

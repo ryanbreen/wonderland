@@ -37,7 +37,7 @@ fn run(args: &[OsString]) -> io::Result<Result<u8, Usage>> {
     for o in p.options {
         match o.name {
             "help" => {
-                writeln!(io::stdout(),"Usage: mesg [-v] [y|n]\nAllow (y), block (n), or query messages on this terminal.\n  -v, --verbose   Report the resulting setting")?;
+                writeln!(bu_sys::stdout(),"Usage: mesg [-v] [y|n]\nAllow (y), block (n), or query messages on this terminal.\n  -v, --verbose   Report the resulting setting")?;
                 return Ok(Ok(0));
             }
             "version" => {
@@ -79,11 +79,12 @@ fn run(args: &[OsString]) -> io::Result<Result<u8, Usage>> {
         _ => return Err(io::Error::other("too many arguments")),
     };
     if p.operands.is_empty() || verbose {
-        writeln!(io::stdout(), "is {}", if enabled { "y" } else { "n" })?;
+        writeln!(bu_sys::stdout(), "is {}", if enabled { "y" } else { "n" })?;
     }
     Ok(Ok(u8::from(!enabled)))
 }
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     match run(&argv.skip(1).collect::<Vec<_>>()) {
         Ok(Ok(status)) => status.into(),
         Ok(Err(Usage(message))) => {

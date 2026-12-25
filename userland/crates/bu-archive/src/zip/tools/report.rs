@@ -86,7 +86,7 @@ impl Report {
             if self.stderr {
                 io::stderr().write_all(text)?;
             } else {
-                let mut out = io::stdout().lock();
+                let mut out = bu_sys::stdout();
                 let written = out.write_all(text).and_then(|()| out.flush());
                 if let Err(e) = written {
                     if !self.optional {
@@ -94,7 +94,9 @@ impl Report {
                     }
                     // The messages that follow would fail too.
                     self.quiet = true;
-                    unread(&[b"standard output: ", bu_diag::file_error(&e).as_bytes()]);
+                    if e.kind() != io::ErrorKind::BrokenPipe {
+                        unread(&[b"standard output: ", bu_diag::file_error(&e).as_bytes()]);
+                    }
                 }
             }
         }
@@ -182,7 +184,7 @@ impl Dots {
             io::stderr().write_all(text)
         } else {
             // Nobody has to see the dots of an archive that goes to a file.
-            let mut out = io::stdout().lock();
+            let mut out = bu_sys::stdout();
             let _ = out.write_all(text).and_then(|()| out.flush());
             Ok(())
         }

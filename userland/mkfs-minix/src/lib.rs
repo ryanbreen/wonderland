@@ -25,9 +25,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     } else {
         "mkfs.minix"
     });
-    if let Err(e) = bu_sys::default_sigpipe() {
-        return diag.error(e, 8);
-    }
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.collect();
     let parsed = match bu_opt::getopt_native(OPTIONS, &args) {
         Ok(p) => p,
@@ -40,7 +38,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             _ => {}
         }
     }
-    let mut out = io::stdout().lock();
+    let mut out = bu_sys::stdout();
     match run(&parsed, &mut out, diag.0, |path| {
         if let Err(e) = std::fs::metadata(path) {
             let reason = bu_diag::file_error(&e);

@@ -108,6 +108,7 @@ impl Search {
 }
 
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let d = Diagnostics("strings");
     let mut args = argv.skip(1).collect::<Vec<_>>();
     for a in &mut args {
@@ -168,45 +169,43 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     }
     let status = std::cell::Cell::new(0);
     d.finish(
-        bu_sys::default_sigpipe().and_then(|()| {
-            bu_diag::stdout(|out| {
-                if parsed.operands.is_empty() {
-                    return s.scan(io::stdin().lock(), b"{standard input}", out);
-                }
-                for f in parsed.operands.into_iter().filter(|&f| f != "-") {
-                    match std::fs::File::open(f) {
-                        Ok(file) if file.metadata()?.is_dir() => {
-                            status.set(1);
-                            let mut err = io::stderr().lock();
-                            err.write_all(b"strings: Warning: '")?;
-                            err.write_all(f.as_encoded_bytes())?;
-                            err.write_all(b"' is a directory\n")?;
-                        }
-                        Ok(file) => {
-                            if let Err(e) = s.scan(file, f.as_encoded_bytes(), out) {
-                                if bu_diag::is_write_error(&e) {
-                                    return Err(e);
-                                }
-                                d.operand(f, bu_diag::file_error(&e));
-                                status.set(1);
+        bu_diag::stdout(|out| {
+            if parsed.operands.is_empty() {
+                return s.scan(io::stdin().lock(), b"{standard input}", out);
+            }
+            for f in parsed.operands.into_iter().filter(|&f| f != "-") {
+                match std::fs::File::open(f) {
+                    Ok(file) if file.metadata()?.is_dir() => {
+                        status.set(1);
+                        let mut err = io::stderr().lock();
+                        err.write_all(b"strings: Warning: '")?;
+                        err.write_all(f.as_encoded_bytes())?;
+                        err.write_all(b"' is a directory\n")?;
+                    }
+                    Ok(file) => {
+                        if let Err(e) = s.scan(file, f.as_encoded_bytes(), out) {
+                            if bu_diag::is_write_error(&e) {
+                                return Err(e);
                             }
-                        }
-                        Err(e) => {
+                            d.operand(f, bu_diag::file_error(&e));
                             status.set(1);
-                            let mut err = io::stderr().lock();
-                            err.write_all(b"strings: '")?;
-                            err.write_all(f.as_encoded_bytes())?;
-                            let reason = if e.kind() == io::ErrorKind::NotFound {
-                                "No such file".to_owned()
-                            } else {
-                                bu_diag::file_error(&e)
-                            };
-                            writeln!(err, "': {reason}")?;
                         }
                     }
+                    Err(e) => {
+                        status.set(1);
+                        let mut err = io::stderr().lock();
+                        err.write_all(b"strings: '")?;
+                        err.write_all(f.as_encoded_bytes())?;
+                        let reason = if e.kind() == io::ErrorKind::NotFound {
+                            "No such file".to_owned()
+                        } else {
+                            bu_diag::file_error(&e)
+                        };
+                        writeln!(err, "': {reason}")?;
+                    }
                 }
-                Ok(())
-            })
+            }
+            Ok(())
         }),
         status.get(),
     )

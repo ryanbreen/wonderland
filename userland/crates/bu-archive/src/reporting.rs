@@ -75,7 +75,7 @@ impl Options {
     }
     pub(super) fn lone_zero(&self, n: u64) {
         if self.warn("alone-zero-block", true) {
-            eprintln!("tar: A lone zero block at {n}");
+            bu_sys::eprintln!("tar: A lone zero block at {n}");
         }
     }
     pub(super) fn quoted<'a>(&self, name: &'a [u8]) -> Cow<'a, [u8]> {

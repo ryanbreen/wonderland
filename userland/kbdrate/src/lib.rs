@@ -320,6 +320,7 @@ fn printed(result: io::Result<()>) -> ExitCode {
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let args: Vec<OsString> = argv.skip(1).collect();
     let settings = match parse(&args) {
         Parsed::Run(settings) => settings,
@@ -337,7 +338,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     };
     // The reference sends its requests to standard input.
     let keyboard = io::stdin().as_fd().try_clone_to_owned().map(File::from);
-    let mut out = io::stdout().lock();
+    let mut out = bu_sys::stdout();
     let end = keyboard.and_then(|k| {
         let end = run(&settings, &k, &mut out)?;
         out.flush()?;

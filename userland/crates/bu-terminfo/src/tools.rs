@@ -446,15 +446,15 @@ fn run(name: &str, version: &str, o: Options, out: &mut dyn Write) -> io::Result
         count += 1
     }
     if o.has(b's') {
-        eprintln!("{count} entries processed.")
+        bu_sys::eprintln!("{count} entries processed.")
     }
     Ok(())
 }
 /// Run tic, toe, infocmp, captoinfo or infotocap; `version` is the command's own.
 pub fn command(name: &str, version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
-    let mut out = io::stdout().lock();
-    match bu_sys::default_sigpipe()
-        .and_then(|_| Options::read(name, argv.skip(1)))
+    bu_sys::quiet_sigpipe();
+    let mut out = bu_sys::stdout();
+    match Options::read(name, argv.skip(1))
         .and_then(|o| run(name, version, o, &mut out))
         .and_then(|_| out.flush())
     {

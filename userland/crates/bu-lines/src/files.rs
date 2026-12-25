@@ -816,7 +816,9 @@ impl Editor {
                         .stdin(Stdio::piped())
                         .spawn()
                         .map_err(|_| "Cannot open output pipe")?;
-                    let sent = child.stdin.take().ok_or(WRITE)?.write_all(&bytes);
+                    let mut pipe = child.stdin.take().ok_or(WRITE)?;
+                    let sent = bu_sys::unbroken(|| pipe.write_all(&bytes)).and_then(|sent| sent);
+                    drop(pipe);
                     let status = child.wait().map_err(|_| WRITE)?;
                     // diff returns 1 for different files even after a successful write.
                     if sent.is_err() || self.options.ex && !status.success() {

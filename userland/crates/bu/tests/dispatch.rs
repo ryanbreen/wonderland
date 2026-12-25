@@ -375,27 +375,29 @@ fn closed_pipe(name: &str, option: &str, ignored: bool) -> Output {
 #[test]
 fn standalone_pipe_dispositions() {
     let pipe = Some(bu_sys::signal::SIGPIPE);
-    assert_eq!(closed_pipe("yes", "x", true).status.signal(), pipe);
-    assert_eq!(closed_pipe("nice", "--help", false).status.signal(), pipe);
-    assert_eq!(closed_pipe("nice", "--help", true).status.code(), Some(1));
-    assert_eq!(
-        closed_pipe("strings", "--help", false).status.code(),
-        Some(1)
-    );
-}
-
-#[test]
-fn archive_information_write_errors() {
     for (name, option) in [
+        ("yes", "x"),
+        ("nice", "--help"),
+        ("strings", "--help"),
         ("cpio", "--help"),
         ("cpio", "--version"),
         ("tar", "--show-defaults"),
     ] {
         let out = closed_pipe(name, option, false);
-        assert_eq!(out.status.code(), Some(1), "{name} {option}: {out:?}");
-        assert!(out
-            .stderr
-            .starts_with(format!("{name}: write error: ").as_bytes()));
+        assert_eq!(out.status.signal(), pipe, "{name} {option}: {out:?}");
+        assert!(out.stderr.is_empty(), "{name} {option}: {out:?}");
+    }
+    // Captured from Debian's: some report the failed write, and the others go on.
+    for (name, option, status, message) in [
+        ("yes", "x", 1, "yes: standard output: Broken pipe\n"),
+        ("cat", "--help", 1, "cat: write error: Broken pipe\n"),
+        ("strings", "--help", 0, ""),
+        ("lsblk", "--help", 0, ""),
+        ("tar", "--show-defaults", 0, ""),
+    ] {
+        let out = closed_pipe(name, option, true);
+        assert_eq!(out.status.code(), Some(status), "{name} {option}: {out:?}");
+        assert_eq!(out.stderr, message.as_bytes(), "{name} {option}");
     }
 }
 
@@ -423,16 +425,17 @@ fn closed_output_statuses() {
         let out = cmd.args(args).stderr(writer).output().unwrap();
         codes.push((args[0], out.status.code()));
     }
+    // cpio and tar ignore SIGPIPE while they work, and the others end by it.
     assert_eq!(
         codes,
         [
             ("vi", Some(1)),
             ("view", Some(1)),
-            ("kill", Some(1)),
+            ("kill", None),
             ("cpio", Some(0)),
-            ("xargs", Some(0)),
+            ("xargs", None),
             ("tar", Some(2)),
-            ("reset", Some(1)),
+            ("reset", None),
         ]
     );
 }

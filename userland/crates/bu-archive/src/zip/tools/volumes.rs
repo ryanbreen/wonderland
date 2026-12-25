@@ -146,7 +146,7 @@ impl Pause {
         if self.stderr {
             io::stderr().write_all(text.as_bytes())?;
         } else {
-            let mut out = io::stdout().lock();
+            let mut out = bu_sys::stdout();
             out.write_all(text.as_bytes())?;
             out.flush()?;
         }

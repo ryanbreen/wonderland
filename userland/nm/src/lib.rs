@@ -90,6 +90,7 @@ fn help_names_every_option() {
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let options = [OPTIONS, &names::SPECS].concat();
     run(
         "nm",

@@ -98,6 +98,7 @@ fn help_names_every_option() {
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let table = options();
     run(
         "readelf",
@@ -184,7 +185,7 @@ fn execute(a: &Args, w: &mut dyn Write) -> Result {
         }
         if a.has("archive-index") && archive.is_none() {
             w.flush()?;
-            eprintln!(
+            bu_sys::eprintln!(
                 "readelf: Error: File {} is not an archive so its index cannot be displayed.",
                 path.escape_ascii()
             );

@@ -104,9 +104,7 @@ pub fn run_type(
         .and_then(|s| s.to_str())
         .unwrap_or("mke2fs");
     let diag = Diagnostics(name);
-    if let Err(e) = bu_sys::default_sigpipe() {
-        return diag.error(e, 1);
-    }
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.collect();
     let parsed = match bu_opt::getopt_native(OPTIONS, &args) {
         Ok(p) => p,
@@ -118,7 +116,7 @@ pub fn run_type(
     if parsed.options.iter().any(|o| o.name == "help") {
         return diag.help(HELP, 0);
     }
-    let mut out = io::stdout().lock();
+    let mut out = bu_sys::stdout();
     let result = Settings::parse(name, &parsed, kind).and_then(|settings| {
         let done = run(name, &parsed, settings, &mut out);
         // What was said so far comes before the error.

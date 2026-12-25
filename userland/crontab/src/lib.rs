@@ -47,6 +47,7 @@ impl From<Refusal> for io::Error {
     }
 }
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let parsed = match bu_opt::getopt_native(OPTIONS, &args) {
         Ok(p) => p,
@@ -61,7 +62,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     };
     for o in &parsed.options {
         match o.name {
-            "help" => return bu_sys::finish("crontab", writeln!(io::stdout(), "{HELP}")),
+            "help" => return bu_sys::finish("crontab", writeln!(bu_sys::stdout(), "{HELP}")),
             "version" => {
                 return bu_sys::finish(
                     "crontab",
@@ -250,8 +251,8 @@ fn checked(data: &[u8], name: &OsStr) -> io::Result<()> {
 /// Ask until the answer starts with y or n. The end of the input is no answer.
 fn ask(question: &str, again: &str) -> io::Result<Option<bool>> {
     let mut input = io::stdin().lock();
-    write!(io::stdout(), "{question}")?;
-    io::stdout().flush()?;
+    write!(bu_sys::stdout(), "{question}")?;
+    bu_sys::stdout().flush()?;
     loop {
         let mut line = String::new();
         if input.read_line(&mut line)? == 0 {

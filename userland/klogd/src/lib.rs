@@ -22,6 +22,7 @@ fn bad(s: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, s.to_owned())
 }
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let parsed = match bu_opt::getopt_native(OPTIONS, &args) {
         Ok(p) => p,
@@ -36,7 +37,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     };
     for o in &parsed.options {
         match o.name {
-            "help" => return bu_sys::finish("klogd", writeln!(io::stdout(), "{HELP}")),
+            "help" => return bu_sys::finish("klogd", writeln!(bu_sys::stdout(), "{HELP}")),
             "version" => {
                 return bu_sys::finish(
                     "klogd",
@@ -83,6 +84,8 @@ use std::{
     path::Path,
 };
 fn run(p: Parsed<'_>, args: &[OsString]) -> io::Result<u8> {
+    // A service outlives whoever reads its messages.
+    bu_sys::ignore_sigpipe()?;
     let value = |s| {
         p.options
             .iter()
@@ -153,7 +156,7 @@ fn run(p: Parsed<'_>, args: &[OsString]) -> io::Result<u8> {
                 if value("file").is_some() {
                     return Err(e);
                 }
-                eprintln!("klogd: {}", bu_diag::file_error(&e))
+                bu_sys::eprintln!("klogd: {}", bu_diag::file_error(&e))
             }
         }
     }
@@ -196,11 +199,11 @@ fn sequenced(file: &Path, state: &Path, input: Option<&OsStr>) -> io::Result<u8>
                 follower = None;
                 failures = failures.saturating_add(1);
                 if failures == 1 {
-                    eprintln!("klogd: kernel log unavailable; retrying: {}", bu_diag::file_error(&e));
+                    bu_sys::eprintln!("klogd: kernel log unavailable; retrying: {}", bu_diag::file_error(&e));
                 }
             }
             Ok(()) if failures != 0 => {
-                eprintln!("klogd: kernel log recovered after failed attempts={failures}");
+                bu_sys::eprintln!("klogd: kernel log recovered after failed attempts={failures}");
                 failures = 0;
             }
             Ok(()) => {}

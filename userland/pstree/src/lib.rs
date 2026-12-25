@@ -544,9 +544,7 @@ fn execute(
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let diagnostics = bu_diag::Diagnostics("pstree");
-    if let Err(e) = bu_sys::default_sigpipe() {
-        return diagnostics.error(e, bu_diag::FAILURE);
-    }
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let stdout = io::stdout();
     let cells = std::env::var("COLUMNS")

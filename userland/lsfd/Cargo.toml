@@ -12,6 +12,7 @@ bu-mount = { path = "../crates/bu-mount" }
 bu-holds = { path = "../crates/bu-holds" }
 bu-proc = { path = "../crates/bu-proc" }
 bu-regex = { path = "../crates/bu-regex" }
+bu-sys = { path = "../crates/bu-sys" }
 
 [lints]
 workspace = true

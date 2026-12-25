@@ -39,7 +39,7 @@ fn run(mut args: impl Iterator<Item = OsString>) -> Result<(), Failure> {
                     bu_diag::version_line("tabs", env!("CARGO_PKG_VERSION"))
                 )?)
             }
-            b"--help" => return Ok(writeln!(io::stdout(), "{USAGE}")?),
+            b"--help" => return Ok(writeln!(bu_sys::stdout(), "{USAGE}")?),
             b"-d" => {
                 debug = true;
                 continue;
@@ -152,7 +152,7 @@ fn run(mut args: impl Iterator<Item = OsString>) -> Result<(), Failure> {
             .concat(),
         ));
     };
-    let mut out = io::stdout().lock();
+    let mut out = bu_sys::stdout();
     if !dry {
         out.write_all(clear)?;
         out.write_all(b"\r")?;
@@ -192,6 +192,7 @@ fn run(mut args: impl Iterator<Item = OsString>) -> Result<(), Failure> {
     Ok(out.flush()?)
 }
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     if let Err(Failure(text)) = run(argv.skip(1)) {
         let _ = io::stderr().lock().write_all(&text);
         ExitCode::FAILURE

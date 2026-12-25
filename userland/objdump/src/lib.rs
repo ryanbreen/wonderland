@@ -125,6 +125,7 @@ fn help_names_every_option() {
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let table = options();
     run(
         "objdump",
@@ -247,7 +248,7 @@ fn execute(a: &Args, w: &mut dyn Write) -> Result {
     let foreign = a.get("architecture").filter(|m| !m.starts_with(b"aarch64"));
     if let Some(name) = foreign {
         let name = String::from_utf8_lossy(name);
-        eprintln!("objdump: can't use supplied machine {name}")
+        bu_sys::eprintln!("objdump: can't use supplied machine {name}")
     }
     if let Some(color) = a.get("disassembler-color") {
         code::colors(a, "disassembler-color", Some(color))?;
@@ -302,7 +303,7 @@ fn execute(a: &Args, w: &mut dyn Write) -> Result {
     let given = a.0.options.iter().filter(|o| o.name == "section");
     for name in given.filter_map(|o| o.value).filter(|_| found.is_empty()) {
         w.flush()?;
-        eprintln!(
+        bu_sys::eprintln!(
             "objdump: section '{}' mentioned in a -j option, but not found in any input file",
             name.display()
         );
@@ -358,7 +359,7 @@ fn object(
     }
     if a.has("private") {
         w.flush()?;
-        eprintln!("objdump: option -P/--private not supported by this file")
+        bu_sys::eprintln!("objdump: option -P/--private not supported by this file")
     }
     if banner {
         writeln!(w)?
@@ -432,7 +433,7 @@ fn object(
         if e.kind == 1 || !e.sections.iter().any(|s| s.kind == 6) {
             writeln!(w, "DYNAMIC RELOCATION RECORDS")?;
             complain_about(file, "not a dynamic object", w)?;
-            eprintln!(
+            bu_sys::eprintln!(
                 "objdump: failed to read relocs in: {}\nobjdump: error message was: invalid operation",
                 String::from_utf8_lossy(file)
             );
@@ -491,7 +492,7 @@ fn section(v: &View, file: &[u8], name: &[u8], kind: Kind, w: &mut dyn Write) ->
     };
     w.flush()?;
     if let Some(text) = problem.filter(|t| !t.is_empty()) {
-        eprintln!("objdump: {text}")
+        bu_sys::eprintln!("objdump: {text}")
     }
     complain_about(file, "file format not recognized", w)?;
     Ok(false)

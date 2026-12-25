@@ -17,9 +17,7 @@ const OPTIONS: &[Spec] = &[
 const HELP:&str="Usage: mountpoint [-qdx] [--nofollow] PATH\nTest whether PATH starts a mounted filesystem.\n  -q, --quiet     Suppress messages\n  -d, --fs-devno  Print the mounted major and minor numbers\n  -x, --devno     Print the device number of a block node\n  --nofollow      Reject a final symbolic link\n  -h, --help     Show this guide\n  -V, --version  Show the version\n";
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let diag = Diagnostics("mountpoint");
-    if let Err(e) = bu_sys::default_sigpipe() {
-        return diag.error(e, 1);
-    }
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let parsed = match bu_opt::getopt_native(OPTIONS, &args) {
         Ok(p) => p,
@@ -32,7 +30,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             _ => {}
         }
     }
-    let mut out = io::stdout().lock();
+    let mut out = bu_sys::stdout();
     match run(&parsed, &mut out).and_then(|code| {
         out.flush()?;
         Ok(code)

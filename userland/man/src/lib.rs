@@ -4,7 +4,7 @@ mod find;
 mod pager;
 mod view;
 
-use bu_diag::{Diagnostics, FAILURE, TROUBLE};
+use bu_diag::{Diagnostics, FAILURE, SUCCESS, TROUBLE};
 use bu_man::{
     command::{self, Command, Values},
     config::{self, Config},
@@ -247,7 +247,7 @@ impl Session {
             }
             line.extend_from_slice(found.file.as_os_str().as_bytes());
             line.push(b'\n');
-            return io::stdout().write_all(&line);
+            return bu_sys::stdout().write_all(&line);
         }
         match view::source(found, text, &self.roots) {
             Ok(source) => self.display(found.file.as_os_str(), &found.title(), &source),
@@ -264,7 +264,7 @@ impl Session {
                 let from = ["UTF-8", "ISO-8859-1"];
                 let missing = encoding::Missing::Approximate;
                 match encoding::convert(source, &from, set, missing, |_| ()) {
-                    Ok(text) => return io::stdout().write_all(&text),
+                    Ok(text) => return bu_sys::stdout().write_all(&text),
                     Err(e) => {
                         command::report(NAME, e.to_string().as_bytes());
                         self.fail(TROUBLE);
@@ -290,7 +290,7 @@ impl Session {
         };
         let text = view::squeeze(&text);
         if !self.terminal {
-            return io::stdout().write_all(&text);
+            return bu_sys::stdout().write_all(&text);
         }
         if self.ask && std::mem::replace(&mut self.shown, true) {
             if let Answer::Skip = ask(title)? {
@@ -440,7 +440,7 @@ impl Lookup<'_> {
             }
             if word.as_bytes().contains(&b'/') && !self.everywhere {
                 if !local(Path::new(word), session)? {
-                    missing(word, None)?;
+                    missing(word, None);
                     session.fail(NO_MATCH);
                 }
                 continue;
@@ -463,7 +463,7 @@ impl Lookup<'_> {
             if self.show(pages, session)? {
                 continue;
             }
-            missing(word, section.as_deref())?;
+            missing(word, section.as_deref());
             let number = word.as_bytes().first().is_some_and(u8::is_ascii_digit);
             if section.is_none() && operands.len() == 1 && number && self.finder.is_section(word) {
                 let mut hint =
@@ -480,7 +480,7 @@ impl Lookup<'_> {
     }
 }
 
-fn missing(word: &OsStr, section: Option<&str>) -> io::Result<()> {
+fn missing(word: &OsStr, section: Option<&str>) {
     let mut line = b"No manual entry for ".to_vec();
     line.extend_from_slice(&command::shown(word.as_bytes()));
     if let Some(section) = section {
@@ -488,14 +488,14 @@ fn missing(word: &OsStr, section: Option<&str>) -> io::Result<()> {
         line.extend_from_slice(section.as_bytes());
     }
     line.push(b'\n');
-    io::stderr().write_all(&line)
+    let _ = io::stderr().write_all(&line);
 }
 
 /// Show a page file, or `-` for standard input. Returns whether it is there.
 fn local(file: &Path, session: &mut Session) -> io::Result<bool> {
     let name = file.as_os_str();
     if name == "-" && session.path_only {
-        io::stdout().write_all(b"-\n")?;
+        bu_sys::stdout().write_all(b"-\n")?;
         return Ok(true);
     }
     if name == "-" {
@@ -561,7 +561,7 @@ fn run(parsed: &Parsed<'_>) -> Result<u8, ExitCode> {
     let output = |result: io::Result<u8>| match result {
         Ok(status) => Ok(status),
         // The reader, such as head(1), has enough.
-        Err(e) if e.kind() == io::ErrorKind::BrokenPipe => Err(ExitCode::from(FAILURE)),
+        Err(e) if e.kind() == io::ErrorKind::BrokenPipe => Ok(SUCCESS),
         Err(e) => Err(diag.error(bu_diag::file_error(&e), TROUBLE)),
     };
     if exact || keyword {
@@ -590,7 +590,7 @@ fn run(parsed: &Parsed<'_>) -> Result<u8, ExitCode> {
         if path_only {
             let mut line = config::join(&roots);
             line.push(b'\n');
-            return output(io::stdout().write_all(&line).map(|()| 0));
+            return output(bu_sys::stdout().write_all(&line).map(|()| 0));
         }
         let _ = writeln!(
             io::stderr(),
@@ -682,6 +682,7 @@ fn session(parsed: &Parsed<'_>, path_only: bool, roots: &[PathBuf]) -> Result<Se
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let mut args = env::var_os("MANOPT").map_or_else(Vec::new, |text| words(&text));
     args.extend(argv.skip(1));
     let mut parsed = match COMMAND.parse(&args) {
@@ -693,6 +694,9 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     }
     if let Some(reason) = parsed.options.iter().find_map(|o| unavailable(o.name)) {
         return Diagnostics(NAME).error(reason, FAILURE);
+    }
+    if let Err(e) = bu_sys::outlive_reader() {
+        return Diagnostics(NAME).error(e, FAILURE);
     }
     match run(&parsed) {
         Ok(status) => status.into(),

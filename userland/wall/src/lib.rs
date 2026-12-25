@@ -237,6 +237,7 @@ fn broadcast<T: Write + AsFd + Send>(
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let (uid, euid) = bu_sys::user_ids();
     let elevated = uid != 0 && (uid != euid || bu_sys::real_gid() != bu_sys::effective_gid());
     run(

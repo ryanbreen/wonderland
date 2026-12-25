@@ -261,7 +261,7 @@ fn report_open(mode: Mode, interactive: bool, name: &OsStr, error: &io::Error) -
         err.write_all(b"\n")
     } else {
         msg.push(b'\n');
-        let mut out = io::stdout().lock();
+        let mut out = bu_sys::stdout();
         out.write_all(&msg)?;
         out.flush()
     }
@@ -752,7 +752,7 @@ fn view(
             // A key typed before the first screen comes first.
             let quick = first && !opt.more && pending_input.is_none() && message.is_none();
             if quick && opt.quit && page.end && !help && !following && opt.files.len() == 1 {
-                let mut out = io::stdout().lock();
+                let mut out = bu_sys::stdout();
                 for row in &page.rows {
                     out.write_all(row)?;
                     out.write_all(b"\r\n")?;
@@ -2553,7 +2553,7 @@ fn pages(
                 }
             };
             if !interactive {
-                let mut out = io::stdout().lock();
+                let mut out = bu_sys::stdout();
                 if opt.more && opt.files.len() > 1 {
                     writeln!(out, "::::::::::::::")?;
                     out.write_all(name.as_bytes())?;
@@ -2694,6 +2694,7 @@ fn terminal<'a>(
 }
 
 pub fn run_with_args(mode: Mode, version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     match execute(mode, version, argv) {
         Ok(status) => ExitCode::from(status),
         Err(e) => match e.get_ref().and_then(|e| e.downcast_ref::<options::Usage>()) {

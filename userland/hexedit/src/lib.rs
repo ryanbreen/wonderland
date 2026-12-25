@@ -105,13 +105,15 @@ fn enter(ed: &mut Editor, b: u8) -> io::Result<Option<Dialog>> {
 }
 fn session(file: File, path: &[u8], readonly: bool) -> io::Result<()> {
     let mut ed = Editor::new(file)?;
+    // The terminal is set back when nobody reads the output any more.
+    bu_sys::ignore_sigpipe()?;
     let mut tty = Terminal::open_in(InputMode::Editor)?;
     // hexedit uses raw input and keeps the terminal's erase feedback bit.
     let input = io::stdin();
     let mut attrs = bu_sys::terminal_attributes(input.as_fd())?;
     attrs.c_lflag |= bu_sys::screen::ECHOE;
     bu_sys::set_terminal_attributes(input.as_fd(), bu_sys::terminal::TCSANOW, &attrs)?;
-    let mut screen = Screen::new(io::stdout().lock(), false)?;
+    let mut screen = Screen::new(bu_sys::stdout(), false)?;
     let mut keys = Decoder::default();
     let mut dialog = None;
     let mut quote = false;
@@ -354,7 +356,7 @@ fn run(argv: impl Iterator<Item = OsString>) -> io::Result<()> {
     let mut file = args.next();
     match file.as_deref().map(|s| s.as_encoded_bytes()) {
         Some(b"--help" | b"-h") => {
-            writeln!(io::stdout(), "Usage: hexedit FILE\nUse arrows to move, Tab to switch columns, / to search, Enter to go to a position, F2 to write, and Ctrl-X to quit. Ctrl-C discards unsaved edits.")?;
+            writeln!(bu_sys::stdout(), "Usage: hexedit FILE\nUse arrows to move, Tab to switch columns, / to search, Enter to go to a position, F2 to write, and Ctrl-X to quit. Ctrl-C discards unsaved edits.")?;
             return Ok(());
         }
         Some(b"--version" | b"-V") => {
@@ -416,7 +418,7 @@ impl Unopened {
     }
 }
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
-    bu_sys::restore_sigpipe();
+    bu_sys::quiet_sigpipe();
     match run(argv) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {

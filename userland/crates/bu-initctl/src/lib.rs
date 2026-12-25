@@ -155,9 +155,10 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
 }
 
 pub fn client(name: &str, mut argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let level = argv.nth(1).unwrap_or_default();
     if level == "--help" {
-        return bu_sys::finish(name,writeln!(io::stdout(),"Usage: {name} LEVEL\n0 halts, 6 restarts, and 1 or S selects maintenance mode.\n2 through 5 select multi-user service levels. Q reloads the table."));
+        return bu_sys::finish(name,writeln!(bu_sys::stdout(),"Usage: {name} LEVEL\n0 halts, 6 restarts, and 1 or S selects maintenance mode.\n2 through 5 select multi-user service levels. Q reloads the table."));
     }
     let result = if argv.next().is_some() {
         Err(io::Error::other("expected one level"))

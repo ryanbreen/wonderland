@@ -231,7 +231,7 @@ fn read(file: &OsStr) -> io::Result<Vec<u8>> {
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
-    bu_sys::restore_sigpipe();
+    bu_sys::quiet_sigpipe();
     let diag = Diagnostics(NAME);
     let args: Vec<_> = argv.skip(1).collect();
     let (parsed, result) = bu_opt::getopt_partial(OPTIONS, &args);
@@ -245,10 +245,13 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     if let Err(error) = result {
         return option_error(&error);
     }
+    if let Err(error) = bu_sys::outlive_reader() {
+        return diag.error(error, 1);
+    }
     let device = device(&parsed);
     let has = |name: &str| parsed.options.iter().any(|o| o.name == name);
     if has("V") {
-        return diag.finish(io::stdout().write_all(&equivalent(&parsed, device)), 0);
+        return diag.finish(bu_sys::stdout().write_all(&equivalent(&parsed, device)), 0);
     }
     let mut settings = Settings {
         device,
@@ -342,7 +345,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         bu_roff::nroff(&settings, &documents, &mut io::stderr().lock())
     };
     if !has("z") {
-        if let Err(e) = io::stdout().write_all(&output) {
+        if let Err(e) = bu_sys::stdout().write_all(&output) {
             return diag.finish(Err(e), FAILURE);
         }
     }

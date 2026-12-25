@@ -101,7 +101,6 @@ pub(super) fn execute(tool: &str, a: &Args) -> Result<()> {
         return groups::forward(a);
     }
     if tool == "lslogins" {
-        bu_sys::default_sigpipe().map_err(ioerr)?;
         return logins::run(&root_path(tool, a)?, a);
     }
     if !offline && effective != 0 {
@@ -223,16 +222,16 @@ pub(super) fn execute(tool: &str, a: &Args) -> Result<()> {
     if tool == "gpasswd" {
         let group = shown(label);
         if let Some(user) = a.get("add") {
-            println!("Adding user {} to group {group}", shown(user));
+            bu_sys::println!("Adding user {} to group {group}", shown(user));
         } else if let Some(user) = a.get("delete") {
-            println!("Removing user {} from group {group}", shown(user));
+            bu_sys::println!("Removing user {} from group {group}", shown(user));
         }
     }
     if tool == "passwd" && !a.has("status") {
         if passwords::asks(a) {
-            eprintln!("passwd: password updated successfully");
+            bu_sys::eprintln!("passwd: password updated successfully");
         } else if !a.has("quiet") {
-            println!("passwd: password changed.");
+            bu_sys::println!("passwd: password changed.");
         }
     }
     Ok(())

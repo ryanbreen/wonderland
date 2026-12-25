@@ -15,9 +15,7 @@ Filesystem options follow the type, and go to mkfs.TYPE as they are.
 ";
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let diag = Diagnostics("mkfs");
-    if let Err(e) = bu_sys::default_sigpipe() {
-        return diag.error(e, 1);
-    }
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let Asked {
         kind,
@@ -31,7 +29,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     if rest.is_empty() {
         return diag.usage("no device specified", 1);
     }
-    let mut out = io::stdout().lock();
+    let mut out = bu_sys::stdout();
     match run(&kind, verbose, rest, &mut out).and_then(|code| {
         out.flush()?;
         Ok(code)

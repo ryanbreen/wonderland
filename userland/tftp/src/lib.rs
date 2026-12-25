@@ -52,7 +52,7 @@ impl Client {
                 self.remote.first(),
                 if self.binary { "octet" } else { "netascii" }
             )?,
-            [b"?" | b"help"] => writeln!(io::stdout(), "{HELP}")?,
+            [b"?" | b"help"] => writeln!(bu_sys::stdout(), "{HELP}")?,
             [verb @ (b"get" | b"put"), src, rest @ ..] if rest.len() <= 1 => {
                 let dest = rest
                     .first()
@@ -111,7 +111,7 @@ impl Client {
                         &refused.message,
                         b"\n",
                     ];
-                    let mut out = io::stdout().lock();
+                    let mut out = bu_sys::stdout();
                     out.write_all(&line.concat())?;
                     out.flush()?;
                 }
@@ -135,7 +135,7 @@ fn run(args: &[OsString]) -> io::Result<()> {
                 )
             }
             b"--help" => {
-                writeln!(io::stdout(), "{HELP}")?;
+                writeln!(bu_sys::stdout(), "{HELP}")?;
                 return Ok(());
             }
             b"-m" => {
@@ -163,8 +163,8 @@ fn run(args: &[OsString]) -> io::Result<()> {
     let mut input = io::stdin().lock();
     loop {
         if input.is_terminal() {
-            print!("tftp> ");
-            io::stdout().flush()?
+            bu_sys::print!("tftp> ");
+            bu_sys::stdout().flush()?
         }
         let mut buf = Vec::new();
         let n = input.by_ref().take(4097).read_until(10, &mut buf)?;
@@ -181,7 +181,7 @@ fn run(args: &[OsString]) -> io::Result<()> {
         match client.execute(&fields) {
             Ok(true) => {}
             Ok(false) => break,
-            Err(e) => eprintln!("tftp: {}", bu_diag::file_error(&e)),
+            Err(e) => bu_sys::eprintln!("tftp: {}", bu_diag::file_error(&e)),
         }
     }
     Ok(())
@@ -196,7 +196,7 @@ impl std::fmt::Display for BadMode {
 }
 impl std::error::Error for BadMode {}
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
-    bu_sys::restore_sigpipe();
+    bu_sys::quiet_sigpipe();
     match run(&argv.skip(1).collect::<Vec<_>>()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
@@ -206,7 +206,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
                     io::stderr().write_all(&[b"tftp: invalid mode: ", &name[..], b"\n"].concat());
                 return ExitCode::from(64);
             }
-            eprintln!("tftp: {}", bu_diag::file_error(&e));
+            bu_sys::eprintln!("tftp: {}", bu_diag::file_error(&e));
             ExitCode::FAILURE
         }
     }

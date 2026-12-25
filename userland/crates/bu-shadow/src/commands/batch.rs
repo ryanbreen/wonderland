@@ -149,7 +149,7 @@ pub(super) fn expiry(db: &mut Db, a: &Args, uid: u32, login: &[u8]) -> Result<()
             {
                 let left = last.saturating_add(max).saturating_sub(today);
                 if left <= warn {
-                    println!("Your password will expire in {left} days.");
+                    bu_sys::println!("Your password will expire in {left} days.");
                 }
             }
             Ok(())
