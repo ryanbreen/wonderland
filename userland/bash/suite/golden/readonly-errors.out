@@ -7,3 +7,10 @@ same3
 next3 0
 after sub 1
 next4
+bash: line 1: r: readonly variable
+1
+bash: line 1: r: readonly variable
+1
+environment: line 1: local: r: readonly variable
+go on
+0

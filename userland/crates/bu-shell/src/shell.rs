@@ -273,7 +273,8 @@ pub struct Shell {
     pub toggles: Toggles,
     /// The statuses of the last pipeline, for `PIPESTATUS`.
     pub statuses: Vec<i32>,
-    /// Whether the last command stopped, which leaves `PIPESTATUS` as it was.
+    /// Whether the last command stopped or was `exit`, which leaves `PIPESTATUS`
+    /// as it was.
     pub halted: bool,
     /// The state of `RANDOM`.
     pub random: Cell<u64>,
@@ -1008,6 +1009,7 @@ impl Shell {
             let failed = matches!(unwind, Unwind::Exit);
             let first = self.from_string && !self.nested && !failed;
             self.status = if first { 127 } else { 1 };
+            (self.statuses, self.halted) = (vec![1], true);
             return Unwind::Exit;
         }
         unwind

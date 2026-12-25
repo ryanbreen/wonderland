@@ -14,7 +14,7 @@ use crate::{
     quote,
     scope::Given,
     script::Script,
-    shell::{write_all, Call, Flow, Frame, Function, Opt, Shell, Substitution, Unwind, Variable},
+    shell::{write_all, Call, Flow, Frame, Function, Opt, Shell, Unwind, Variable},
     toggles::Toggle,
     traps::{Session, DEBUG, ERR},
     variables::{split_reference, Item as Member, Place, BAD_SUBSCRIPT, NEEDS_SUBSCRIPT},
@@ -28,7 +28,7 @@ use std::{
     borrow::Cow,
     ffi::{CString, OsStr},
     fs,
-    io::Read,
+    io::{Read, Write},
     os::{
         fd::{AsRawFd, IntoRawFd, OwnedFd},
         unix::ffi::OsStrExt,
@@ -643,13 +643,14 @@ impl Shell {
         // A `break` or `return` ends at the edge of the child.
         let _ = run(self);
         self.run_exit_trap();
+        self.close_ends(0);
         std::process::exit(self.status & 0xff)
     }
 
     /// Whether the shell has something to do after its last command, so that
     /// the command cannot take its place.
     fn stays(&self) -> bool {
-        self.control || self.traps.any() || self.ends.iter().any(Substitution::stays)
+        self.control || self.traps.any()
     }
 
     #[inline(never)]
@@ -773,7 +774,8 @@ impl Shell {
             if self.ends.len() > ends {
                 self.close_ends(ends);
             }
-            if self.bash {
+            let left = self.halted && matches!(result, Err(Unwind::Exit));
+            if self.bash && !left {
                 self.alone();
             }
             result?;
@@ -2123,9 +2125,10 @@ impl Shell {
                 shell.exchange_given(command);
                 // The process of a program is no subshell.
                 shell.subshells -= usize::from(stays) + usize::from(outside);
+                let ends = shell.ends.len();
                 let opened = shell.redirect(redirects);
-                // The redirections have opened the names.
-                shell.ends.retain(|end| !end.stays());
+                // The redirections have opened the names of theirs.
+                shell.ends.truncate(ends);
                 if !opened? {
                     shell.status = FAILURE.into();
                     return Ok(());
@@ -2267,7 +2270,9 @@ impl Shell {
         if error.raw_os_error() == Some(ENOEXEC) {
             return self.run_script(words, &path);
         }
-        drop(held);
+        if let Some(mut held) = held {
+            let _ = held.write_all(b"-");
+        }
         // A failed `exec` leaves the session running, as deep as it is.
         self.traps.enter(session);
         let _ = self.is_too_deep();

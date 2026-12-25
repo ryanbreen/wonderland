@@ -1,1 +1,4 @@
 f() { local a=1 b; local -a c=(1 2); local -i d=3; local -r e=5; local; local -p; }; f
+f() { local x=1; local -a x; declare -p x; x=2; }; f
+f() { local x=1; declare -a x+=(5 6); declare -p x; local y=1; local y[1]=4; declare -p y; local z=1; local -A z; declare -p z; }; f
+f() { local v+=(2); declare -p v; }; v=1 f; f() { local -aI v; declare -p v; }; v=3; f

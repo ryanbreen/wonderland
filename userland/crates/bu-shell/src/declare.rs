@@ -438,6 +438,11 @@ fn apply(shell: &mut Shell, wanted: &Wanted, word: &[u8]) -> Flow<bool> {
     let own = old.is_some_and(|v| v.own.is_some());
     let changes = !matches!(operand.value, Given::Nothing) || wanted.drops(b'r');
     if old.is_some_and(|v| v.readonly) && changes {
+        if matches!(operand.value, Given::List(_)) {
+            // It is the assignment that fails here, and not the built-in.
+            shell.error_about(name, "readonly variable");
+            return Err(shell.abort());
+        }
         if !shell.bash || !matches!(&wanted.command[..], "export" | "readonly") {
             wanted.says(shell, name, "readonly variable");
             return Ok(false);
@@ -480,17 +485,20 @@ fn apply(shell: &mut Shell, wanted: &Wanted, word: &[u8]) -> Flow<bool> {
             operand.value = compound(shell, &name, operand.value, map)?;
         }
     }
+    let inherits = shell.toggles.is(Toggle::LocalInherit);
     let variable = shell.variable(&name);
-    let array = wanted.has(b'a') || wanted.has(b'A');
-    if array && wanted.local && variable.given && !variable.is_array() {
-        // The value of an assignment before the call does not become an element.
-        variable.value = Value::List(Default::default());
-        if wanted.has(b'A') {
-            variable.value = Value::Map(Default::default());
-        }
+    let list = operand.subscript.is_some() || matches!(operand.value, Given::List(_));
+    let array = list || wanted.has(b'a') || wanted.has(b'A');
+    let text = matches!(variable.value, Value::Text(_)) && !variable.readonly;
+    if array && wanted.local && text && !inherits && !own {
+        // In a function, the text of a variable does not become an element.
+        variable.value = if wanted.has(b'A') {
+            Value::Map(Default::default())
+        } else {
+            Value::List(Default::default())
+        };
     }
     if !own {
-        let list = operand.subscript.is_some() || matches!(operand.value, Given::List(_));
         if wanted.has(b'A') {
             variable.make_array(true);
         } else if wanted.has(b'a') || list {
