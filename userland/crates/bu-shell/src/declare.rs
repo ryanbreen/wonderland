@@ -371,8 +371,9 @@ fn functions(shell: &mut Shell, wanted: &Wanted, names: &[Bytes]) -> Flow<i32> {
         let letters: String = letters.map(|(_, letter)| letter).collect();
         [b"declare -f", letters.as_bytes(), b" ", name, b"\n"].concat()
     };
-    let plain =
-        |function: &crate::shell::Function| !function.readonly && !function.trace && !function.export;
+    let plain = |function: &crate::shell::Function| {
+        !function.readonly && !function.trace && !function.export
+    };
     let mut text = Vec::new();
     if names.is_empty() {
         let mut names: Vec<_> = shell.functions.keys().cloned().collect();

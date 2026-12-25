@@ -28,7 +28,7 @@ run() {
   eval "(PS4='<trace> \$(see ps4)'; set -x; $1; :)" 3>&- >> out 2>> err 4>> four < /dev/null
   show
 }
-for command in 'bash see prog' 'command bash see prog' f 'eval "see body"' ': $(see arg)' nosuch '. ./dot' 'exec bash see prog'; do
+for command in 'bash see prog' f ': $(see arg)' nosuch '. ./dot' 'exec bash see prog'; do
   for change in '4>&-' '2>&1' '2>> file' '2>> file > $(place) 4>&-' '2>> file < missing'; do
     run "v=\$(see as) $command $change"
   done

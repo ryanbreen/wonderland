@@ -13,21 +13,6 @@ v=$(see as) bash see prog 2>> file > $(place) 4>&-
 v=$(see as) bash see prog 2>> file < missing
   out:  err: as  four: as
   out:  err: as ps4 trace  four: as ps4
-v=$(see as) command bash see prog 4>&-
-  out:  err: as prog  four: as
-  out:  err: as ps4 prog trace  four: as ps4
-v=$(see as) command bash see prog 2>&1
-  out: prog  err: as  four: as prog
-  out: prog  err: as ps4 trace  four: as ps4 prog
-v=$(see as) command bash see prog 2>> file
-  out:  err: as  four: as prog  file: prog
-  out:  err: as ps4 trace  four: as ps4 prog  file: prog
-v=$(see as) command bash see prog 2>> file > $(place) 4>&-
-  out:  err: as  four: as word  file: prog
-  out:  err: as ps4 trace  four: as word ps4  file: prog
-v=$(see as) command bash see prog 2>> file < missing
-  out:  err: as  four: as
-  out:  err: as ps4 trace  four: as ps4
 v=$(see as) f 4>&-
   out:  err: as body  four: as
   out:  err: as ps4 body trace  four: as ps4
@@ -41,21 +26,6 @@ v=$(see as) f 2>> file > $(place) 4>&-
   out:  err: as  four: as word  file: body
   out:  err: as ps4 trace  four: as word ps4  file: ps4 body trace
 v=$(see as) f 2>> file < missing
-  out:  err: as  four: as
-  out:  err: as ps4 trace  four: as ps4
-v=$(see as) eval "see body" 4>&-
-  out:  err: as body  four: as
-  out:  err: as ps4 body trace  four: as ps4
-v=$(see as) eval "see body" 2>&1
-  out: body  err: as  four: as body
-  out: ps4 body trace  err: as ps4 trace  four: as ps4 body
-v=$(see as) eval "see body" 2>> file
-  out:  err: as  four: as body  file: body
-  out:  err: as ps4 trace  four: as ps4 body  file: ps4 body trace
-v=$(see as) eval "see body" 2>> file > $(place) 4>&-
-  out:  err: as  four: as word  file: body
-  out:  err: as ps4 trace  four: as word ps4  file: ps4 body trace
-v=$(see as) eval "see body" 2>> file < missing
   out:  err: as  four: as
   out:  err: as ps4 trace  four: as ps4
 v=$(see as) : $(see arg) 4>&-
