@@ -100,7 +100,7 @@ enum Descriptor {
 #[derive(Default)]
 pub struct Descriptors {
     items: Vec<Descriptor>,
-    pub exclude: bool,
+    exclude: bool,
 }
 impl Descriptors {
     fn add(&mut self, list: &[u8]) -> io::Result<()> {
@@ -159,14 +159,16 @@ impl Descriptors {
     pub fn given(&self) -> bool {
         !self.items.is_empty()
     }
-    /// Whether the list names this descriptor, a number or a name such as cwd.
-    pub fn names(&self, fd: &str) -> bool {
+    /// Whether the list selects this descriptor, a number or a name such as cwd. A list of
+    /// ones to leave out selects all others.
+    pub fn select(&self, fd: &str) -> bool {
         let number = fd.parse::<u32>().ok();
-        self.items.iter().any(|item| match item {
+        let named = self.items.iter().any(|item| match item {
             Descriptor::Numbered => number.is_some(),
             Descriptor::Name(name) => name == fd.as_bytes(),
             Descriptor::Range(low, high) => number.is_some_and(|n| (*low..=*high).contains(&n)),
-        })
+        });
+        named != self.exclude
     }
 }
 
@@ -212,6 +214,10 @@ pub struct Options {
     /// The characters of a command to show, or 0 for all of them.
     pub command_width: usize,
     pub amount: Amount,
+    /// -H: sizes such as 12.5K.
+    pub human: bool,
+    /// The letter of +f that shows the flags of open(2): g for names, or G for numbers.
+    pub flags: Option<u8>,
     /// The digits up to which an offset is decimal, or 0 for always.
     pub offset_digits: usize,
     /// The letters of -F.
@@ -250,6 +256,8 @@ impl Options {
             links: false,
             command_width: 9,
             amount: Amount::Either,
+            human: false,
+            flags: None,
             offset_digits: 8,
             fields: None,
             repeat: None,
@@ -271,7 +279,7 @@ impl Options {
             || self.nfs
             || self.fewer_links.is_some()
             || self.files.given()
-            || self.descriptors.given() && !self.descriptors.exclude
+            || self.descriptors.given()
     }
 }
 /// What the command line asks for.
@@ -282,6 +290,8 @@ pub enum Request {
     Help,
     Version,
     Fields,
+    /// +m: the device of every mounted file system.
+    Mounts,
 }
 /// An option's value from the rest of its word or the next word. `fits` tells a value from
 /// further options in the same word, and `next_fits` from an operand.
@@ -338,6 +348,7 @@ pub fn parse(p: &Proc, args: &[&[u8]], err: &mut dyn io::Write) -> io::Result<Re
         while let Some((&flag, tail)) = rest.split_first() {
             rest = tail;
             match (plus, flag) {
+                (_, b'H') => o.human = true,
                 (false, b'h' | b'?') => return Ok(Request::Help),
                 (false, b'v') => return Ok(Request::Version),
                 (false, b'a') => o.and = true,
@@ -352,6 +363,35 @@ pub fn parse(p: &Proc, args: &[&[u8]], err: &mut dyn io::Write) -> io::Result<Re
                 (false, b'P') => o.display.numeric_ports = true,
                 // The port mapper is never asked.
                 (false, b'M') => (),
+                (true, b'M') => {
+                    return refuse("+M is not supported: the port mapper is never asked")
+                }
+                (true, b'm') => {
+                    if optional(&mut rest, &mut words, |_| true, |_| true).is_some() {
+                        return refuse("+m takes no file: device numbers come from the system");
+                    }
+                    return Ok(Request::Mounts);
+                }
+                (_, b'O') => o.files.spared.limit = None,
+                (_, b'S') => {
+                    let value = optional(&mut rest, &mut words, digits, digits);
+                    let value = value.unwrap_or_default();
+                    let end = value.iter().position(|b| !b.is_ascii_digit());
+                    let (time, after) = value.split_at(end.unwrap_or(value.len()));
+                    // More options can stand after the digits.
+                    if !after.is_empty() {
+                        rest = after;
+                    }
+                    let mut time = match time {
+                        [] => crate::spared::LIMIT,
+                        _ => number(time).unwrap_or(u64::MAX),
+                    };
+                    if time < 2 {
+                        writeln!(err, "lsof: WARNING: -S time ({time}) changed to 2")?;
+                        time = 2;
+                    }
+                    o.files.spared.limit = Some(std::time::Duration::from_secs(time));
+                }
                 (false, b'N') => o.nfs = true,
                 (false, b'Q') => o.quiet = true,
                 (false, b'R') => o.parent = true,
@@ -397,11 +437,20 @@ pub fn parse(p: &Proc, args: &[&[u8]], err: &mut dyn io::Write) -> io::Result<Re
                 }
                 (_, b'f') => {
                     let value = optional(&mut rest, &mut words, |_| true, |_| true);
-                    if let Some(value) = value {
-                        // The columns for the kernel's file structure.
-                        return refuse(format!("unknown file struct option: {}", text(value)));
+                    let Some(value) = value else {
+                        kind = Some(plus);
+                        continue;
+                    };
+                    for letter in value {
+                        match letter {
+                            b'g' | b'G' => o.flags = plus.then_some(*letter),
+                            // Addresses in the kernel, which Linux does not tell.
+                            _ => {
+                                let letter = text(&[*letter]);
+                                return refuse(format!("unknown file struct option: {letter}"));
+                            }
+                        }
                     }
-                    kind = Some(plus)
                 }
                 (false, b'F') => {
                     let value = optional(&mut rest, &mut words, |_| true, |_| true);
@@ -513,6 +562,9 @@ pub fn parse(p: &Proc, args: &[&[u8]], err: &mut dyn io::Write) -> io::Result<Re
     }
     if cross.is_some() && directories.is_empty() {
         return refuse("-x must accompany +d or +D");
+    }
+    if words.len() > 0 || !directories.is_empty() {
+        o.files.spared.mounts = crate::table::Mounts::read(p, None);
     }
     let (mounts, links) = cross.unwrap_or_default();
     for (name, all) in directories {

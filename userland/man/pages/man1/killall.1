@@ -9,7 +9,8 @@ Send TERM to matching processes unless a different signal is chosen. With
 .SH OPTIONS
 .TP
 .B \-s SIGNAL, \-SIGNAL, \-u USER
-Choose a signal by name or number or restrict the selection by owner.
+Choose a signal by name or number or restrict the selection by owner. Unlike
+the original, this takes the names RTMIN and RTMIN+N of the real-time signals.
 .TP
 .B \-r, \-I, \-e
 Treat names as extended regular expressions, ignore case or skip uncertain

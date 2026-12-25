@@ -1,6 +1,8 @@
-use bu_sys::signal::{
-    sigaction, sigmask, signame, sigprocmask, Sigaction, LAST_NAMED, SIG_BLOCK, SIG_IGN,
-    SIG_SETMASK,
+use bu_diag::file_error;
+use bu_run::signals;
+use bu_sys::{
+    screen::signal_mask,
+    signal::{sigaction, sigmask, sigprocmask, Sigaction, SIG_BLOCK, SIG_IGN, SIG_SETMASK},
 };
 
 #[derive(Default)]
@@ -16,17 +18,8 @@ pub struct Signals {
 fn mask(spec: &str) -> Result<u64, String> {
     let mut bits = 0;
     for item in spec.split(',').filter(|s| !s.is_empty()) {
-        let name = item.to_ascii_uppercase();
-        let short = name.strip_prefix("SIG").unwrap_or(&name);
-        let short = match short {
-            "IOT" => "ABRT",
-            "CLD" => "CHLD",
-            "POLL" => "IO",
-            s => s,
-        };
-        let signal = (1..=LAST_NAMED)
-            .find(|&n| &signame(n)[3..] == short)
-            .or_else(|| name.parse().ok().filter(|n| (1..=64).contains(n)))
+        let signal = signals::number(item.as_ref())
+            .filter(|&n| n != 0)
             .ok_or_else(|| format!("{}: invalid signal", super::locale(item.as_ref())))?;
         bits |= sigmask(signal);
     }
@@ -35,7 +28,11 @@ fn mask(spec: &str) -> Result<u64, String> {
 
 impl Signals {
     pub fn change(&mut self, option: &str, value: Option<&str>) -> Result<(), String> {
-        let bits = value.map(mask).transpose()?.unwrap_or(u64::MAX);
+        // The C library keeps some signals for itself. All means all others.
+        let bits = match value {
+            Some(list) => mask(list)?,
+            None => signal_mask().map_err(|e| file_error(&e).to_string())?,
+        };
         match option {
             "block-signal" => {
                 self.block |= bits;
@@ -64,11 +61,21 @@ impl Signals {
     pub fn apply(&self) -> Result<(), String> {
         let mut blocked = 0;
         if self.list || self.block | self.unblock != 0 {
-            sigprocmask(SIG_BLOCK, None, Some(&mut blocked)).map_err(|e| bu_sys::errno_name(&e))?;
+            let failed = |e| format!("failed to get signal process mask: {}", file_error(&e));
+            sigprocmask(SIG_BLOCK, None, Some(&mut blocked)).map_err(failed)?;
         }
         if self.block | self.unblock != 0 {
             blocked = (blocked | self.block) & !self.unblock;
-            sigprocmask(SIG_SETMASK, Some(&blocked), None).map_err(|e| bu_sys::errno_name(&e))?;
+            for n in 1..=64 {
+                if self.block & sigmask(n) == 0 {
+                    continue;
+                }
+                // One at a time, to name the one that the system refuses.
+                sigprocmask(SIG_BLOCK, Some(&sigmask(n)), None)
+                    .map_err(|e| format!("failed to block signal {n}: {}", file_error(&e)))?;
+            }
+            let failed = |e| format!("failed to set signal process mask: {}", file_error(&e));
+            sigprocmask(SIG_SETMASK, Some(&blocked), None).map_err(failed)?;
         }
         for n in 1..=64 {
             let bit = sigmask(n);
@@ -81,7 +88,7 @@ impl Signals {
                 if let Err(e) = sigaction(n, Some(&action), None) {
                     // When applying to all signals, skip immutable dispositions.
                     if self.explicit & bit != 0 {
-                        let e = bu_sys::errno_name(&e);
+                        let e = file_error(&e);
                         return Err(format!("failed to set signal action for signal {n}: {e}"));
                     }
                 }
@@ -99,7 +106,7 @@ impl Signals {
                 };
                 bu_sys::eprintln!(
                     "{:<10} ({n:2}): {state}",
-                    signame(n).trim_start_matches("SIG")
+                    signals::name(n)
                 );
             }
         }

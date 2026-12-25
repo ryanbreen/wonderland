@@ -51,6 +51,22 @@ pub struct Place<'a> {
     /// The device of the file system, which mapped files have.
     pub device: Option<(u64, u64)>,
 }
+/// How to ask a file system for the attributes of a file.
+pub trait Care {
+    /// Whether to leave a file alone, because its file system may not answer.
+    fn spare(&self, place: &Place) -> bool;
+    /// stat(2) of `at`, where a file that is not spared can be asked about.
+    fn stat(&self, _place: &Place, at: &Path) -> Option<Metadata> {
+        std::fs::metadata(at).ok()
+    }
+}
+/// Ask about every file.
+pub struct Ask;
+impl Care for Ask {
+    fn spare(&self, _place: &Place) -> bool {
+        false
+    }
+}
 /// The number of the mount in proc_pid_fdinfo(5). Breenix writes 0 where it knows none.
 fn mount(info: &[u8]) -> Option<u64> {
     let mut lines = info.split(|&b| b == b'\n');
@@ -217,34 +233,15 @@ pub fn user(p: &Proc, id: Option<u32>) -> Vec<u8> {
     id.map(|id| p.user(id).unwrap_or_else(|_| id.to_string().into_bytes()))
         .unwrap_or_else(|| b"?".to_vec())
 }
-fn open_files(
-    p: &Proc,
-    pid: u32,
-    spare: &dyn Fn(&Place) -> bool,
-) -> std::io::Result<BTreeMap<u32, Open>> {
-    if p.native() {
-        return p.open_files(pid);
-    }
-    let open = |(n, path): (u32, PathBuf)| {
-        let info = p.read(format!("{pid}/fdinfo/{n}")).ok();
+fn open_files(p: &Proc, pid: u32, care: &dyn Care) -> std::io::Result<BTreeMap<u32, Open>> {
+    p.open_files_asking(pid, &|path, info, at| {
         let place = Place {
-            path: &path,
-            mount: info.as_deref().and_then(mount),
+            path,
+            mount: info.and_then(mount),
             device: None,
         };
-        let metadata = match spare(&place) {
-            true => None,
-            false => p.metadata(format!("{pid}/fd/{n}")).ok(),
-        };
-        let open = Open {
-            path,
-            metadata,
-            info,
-            internet: None,
-        };
-        (n, open)
-    };
-    Ok(p.fd(pid)?.into_iter().map(open).collect())
+        (!care.spare(&place)).then(|| care.stat(&place, at))?
+    })
 }
 fn denied(fd: &str, link: PathBuf, op: &str, error: std::io::Error) -> File {
     let mut name = link.into_os_string();
@@ -256,11 +253,10 @@ fn denied(fd: &str, link: PathBuf, op: &str, error: std::io::Error) -> File {
     File::new(fd.into(), name.into(), None, 0)
 }
 pub fn files(p: &Proc, pid: u32) -> Vec<File> {
-    files_sparing(p, pid, &|_| false)
+    files_with(p, pid, &Ask)
 }
-/// The files of a process, without asking for the attributes of those that `spare` names:
-/// their file system may not answer.
-pub fn files_sparing(p: &Proc, pid: u32, spare: &dyn Fn(&Place) -> bool) -> Vec<File> {
+/// The files of a process, asked about with care.
+pub fn files_with(p: &Proc, pid: u32, care: &dyn Care) -> Vec<File> {
     let dir = p.process(pid);
     let mut files = vec![];
     let mut seen = HashSet::new();
@@ -276,12 +272,19 @@ pub fn files_sparing(p: &Proc, pid: u32, spare: &dyn Fn(&Place) -> bool) -> Vec<
             }
             Err(_) => (),
             Ok(path) => {
-                let spared = spare(&Place {
+                let place = Place {
                     path: &path,
                     mount: None,
                     device: None,
-                });
-                let meta = (!spared).then(|| p.metadata(link).ok()).flatten();
+                };
+                let at = match p.native() {
+                    true => path.clone(),
+                    false => dir.join(name),
+                };
+                let ask = !care.spare(&place) && (!p.native() || path.is_absolute());
+                let meta = ask.then(|| care.stat(&place, &at)).flatten();
+                // A question without an answer changes what is spared.
+                let spared = care.spare(&place);
                 let mut file = File::new(fd.into(), path, meta, access);
                 file.spared = spared;
                 if let (b'e', Some(id)) = (access, file.id) {
@@ -317,7 +320,7 @@ pub fn files_sparing(p: &Proc, pid: u32, spare: &dyn Fn(&Place) -> bool) -> Vec<
         let path = PathBuf::from(OsString::from_vec(
             gone.map(<[u8]>::to_vec).unwrap_or(map.path),
         ));
-        let spared = spare(&Place {
+        let spared = care.spare(&Place {
             path: &path,
             mount: None,
             device: Some(id.device),
@@ -329,11 +332,23 @@ pub fn files_sparing(p: &Proc, pid: u32, spare: &dyn Fn(&Place) -> bool) -> Vec<
         file.kind = "REG";
         files.push(file)
     }
-    let descriptors = match open_files(p, pid, spare) {
+    let descriptors = match open_files(p, pid, care) {
         Ok(entries) => entries,
         Err(e) => {
             if e.kind() == std::io::ErrorKind::PermissionDenied {
-                files.push(denied("NOFD", dir.join("fd"), "opendir", e));
+                // The list of descriptors can be open to a process that may not read them.
+                let Ok(names) = p.entries(format!("{pid}/fd")) else {
+                    files.push(denied("NOFD", dir.join("fd"), "opendir", e));
+                    return files;
+                };
+                let names = names.iter().filter_map(|name| name.to_str());
+                let mut numbers: Vec<u32> = names.filter_map(|n| n.parse().ok()).collect();
+                numbers.sort_unstable();
+                for n in numbers {
+                    let link = dir.join(format!("fd/{n}"));
+                    let error = std::io::ErrorKind::PermissionDenied.into();
+                    files.push(denied(&n.to_string(), link, "readlink", error));
+                }
             }
             return files;
         }
@@ -344,12 +359,10 @@ pub fn files_sparing(p: &Proc, pid: u32, spare: &dyn Fn(&Place) -> bool) -> Vec<
             file.info(&info);
             file.info = info;
         }
-        // A native host gives the attributes together with the name.
-        file.spared = !p.native()
-            && spare(&Place {
-                device: None,
-                ..file.place()
-            });
+        file.spared = care.spare(&Place {
+            device: None,
+            ..file.place()
+        });
         file.socket = open.internet.map(Into::into);
         files.push(file)
     }

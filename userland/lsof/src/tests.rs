@@ -300,6 +300,11 @@ fn what_is_wrong_with_the_options() {
             &[b"-e", b"tmp"],
             "-e not followed by a file system path: \"tmp\"",
         ),
+        (&[b"+fgc"], "unknown file struct option: c"),
+        (
+            &[b"+M"],
+            "+M is not supported: the port mapper is never asked",
+        ),
         (
             &[b"+e/nosuch"],
             "\"-e /nosuch\" is not a mounted file system.",
@@ -321,7 +326,7 @@ fn commands_descriptors_and_groups() {
         (&[b"-a", b"-cwork", b"-d", b"4,txt"], false),
         (&[b"-a", b"-g27", b"-d2-4"], true),
         (&[b"-a", b"-g28", b"-d2-4"], false),
-        (&[b"-a", b"-p27", b"-d^2-10,mem"], false),
+        (&[b"-a", b"-p27", b"-d^2-10,cwd,mem"], false),
         (&[b"-c^work"], false),
         (&[b"-U", b"-a", b"-p27"], false),
     ] {
@@ -333,6 +338,11 @@ fn commands_descriptors_and_groups() {
             String::from_utf8_lossy(args[0])
         );
     }
+    // A list of ones to leave out selects all others, so -p alone shows what it leaves out.
+    let listed = |args: &[&[u8]]| rows(&f.0, args).iter().any(|row| row.contains(" 3u REG "));
+    assert!(listed(&[b"-p27", b"-d^3"]));
+    assert!(!listed(&[b"-a", b"-p27", b"-d^3"]) && !listed(&[b"-d^3"]));
+    assert!(listed(&[b"-p1", b"-d^2"]) && !listed(&[b"-u^13", b"-d^2"]));
     // A name of its own for the group and parent columns, and a UID in 8 places.
     let out = check(&f.0, &[b"-aRglp27", b"-d3"]).1;
     let out = String::from_utf8(out).unwrap();
@@ -633,4 +643,75 @@ fn pseudoterminals_of_two_instances() {
     assert_eq!(device((5, 2), "/dev/pts/ptmx", 13, 9), Some((0, 9)));
     assert_eq!(device((136, 0), "/dev/pts/0", 3, 3), Some((0, 3)));
     assert_eq!(device((136, 0), "/dev/pts/0", 13, 9), Some((0, 9)));
+}
+
+#[test]
+fn sizes_and_flags_of_a_file() {
+    let f = Fixture::new("flags");
+    let info = f.0.process(27).join("fdinfo/3");
+    std::fs::write(info, "pos:\t1\nflags:\t02006002\n").unwrap();
+    let file = std::fs::File::options()
+        .write(true)
+        .open(f.1.join("tree/sub/file"));
+    file.unwrap().set_len(10_239).unwrap();
+    let args = [b"-a".as_slice(), b"-p27", b"-d3", b"-H", b"-S9lO"];
+    let row = |more: &[u8]| rows(&f.0, &[&args[..], &[more]].concat()).join("\n");
+    assert!(
+        row(b"+fg").contains(" 3u REG RW,AP,ND,CX "),
+        "{}",
+        row(b"+fg")
+    );
+    assert!(row(b"+fG").contains(" 3u REG 0x80c02;0x0 "));
+    assert!(!row(b"-fg").contains("RW"));
+    assert!(row(b"-s").contains(" 10.0K "));
+}
+
+/// The times and the messages of the limit, with a file system that takes too long.
+#[test]
+fn a_file_system_that_does_not_answer() {
+    use std::{path::Path, time::Duration};
+    let mount = bu_mount::Mount {
+        target: "/far".into(),
+        ..Default::default()
+    };
+    let place = bu_holds::Place {
+        path: Path::new("/far/file"),
+        mount: Some(7),
+        device: None,
+    };
+    let mut spared = super::spared::Spared::default();
+    spared.limit = Some(Duration::from_millis(1));
+    let slow = |path| {
+        std::thread::sleep(Duration::from_secs(60));
+        std::fs::metadata::<std::path::PathBuf>(path)
+    };
+    assert!(!spared.silent(&mount) && !spared.lost(&place));
+    assert!(spared.ask(slow, place.path, Some(&mount), &place).is_err());
+    assert!(spared.silent(&mount) && spared.any() && !spared.lost(&place));
+    assert!(spared.ask(slow, place.path, None, &place).is_err());
+    assert!(spared.lost(&place));
+    let mut err = Vec::new();
+    for _ in 0..2 {
+        spared.warn(true, &mut err).unwrap();
+    }
+    let text = "lsof: WARNING: no answer from the file system of /far";
+    let want = format!("{text}\n{text}/file\n");
+    assert_eq!(String::from_utf8(err).unwrap(), want);
+}
+
+/// The text of a link of proc(5) is not the way to its file, but those after it are
+/// ordinary ones.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_link_behind_a_link_of_proc() {
+    let f = Fixture::new("behind");
+    let mount = f.1.join("tree");
+    let table = format!("none {} tmpfs rw 0 0\n", mount.display());
+    std::fs::write(f.0.procfs().join("mounts"), table).unwrap();
+    std::os::unix::fs::symlink("tree/sub/file", f.1.join("link")).unwrap();
+    let dir = mount.as_os_str().as_bytes();
+    let link = format!("/proc/self/root{}/link", f.1.display());
+    let want = format!("lsof: status error on {link}: Resource temporarily unavailable\n");
+    let err = check(&f.0, &[b"-e", dir, link.as_bytes()]).2;
+    assert_eq!(String::from_utf8(err).unwrap(), want);
 }

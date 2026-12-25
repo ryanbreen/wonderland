@@ -39,7 +39,8 @@ are mutually exclusive.
 .B \-SIGNAL, \-\-signal SIGNAL, \-q INTEGER
 Choose the signal or queue it with a signed integer value. The first
 -SIGNAL word counts wherever it stands, even after -- or where an option
-expects a value. A second one is an invalid option.
+expects a value. A second one is an invalid option. A real-time signal is
+RTMIN, RTMIN+N, or its number. On Linux, RTMIN is 34.
 On macOS, \-q with KILL sends the signal directly because no handler can
 receive its value. Other queued deliveries are unavailable there.
 .TP

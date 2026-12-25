@@ -54,6 +54,7 @@ pub mod persona;
 pub mod privilege;
 pub mod procctl;
 pub mod procinfo;
+pub mod real_time;
 pub mod sched;
 pub mod swap;
 #[cfg(target_os = "freebsd")]

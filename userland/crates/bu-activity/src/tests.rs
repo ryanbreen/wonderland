@@ -883,6 +883,17 @@ fn a_damaged_file_does_not_replace_the_report_of_the_whole_day() {
     assert!(!names(&dir).contains(".sar"), "{}", names(&dir));
     fs::remove_dir_all(dir).unwrap();
 }
+#[test]
+fn sadc_takes_the_name_of_one_report() {
+    let flags = |list: &str| {
+        let o = Args::parse("sadc", vec!["-S".into(), list.into()])?;
+        history::metrics(&o)
+    };
+    assert_eq!(flags("A_CPU,").unwrap(), 0);
+    assert_eq!(flags("A_CPU,A_DISK").unwrap(), flags("DISK").unwrap());
+    assert_eq!(flags("A_IRQ,,SNMP").unwrap(), flags("INT,SNMP").unwrap());
+    assert!(flags("A_NONE").is_err() && flags("").is_err());
+}
 /// One that is slow to read the counters for a new file, or for one of the month before, must
 /// not take away what another collector wrote meanwhile.
 #[test]

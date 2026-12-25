@@ -27,7 +27,8 @@ expression: b makes it a basic one, and i ignores case.
 .TP
 .B \-d LIST
 Select descriptors: numbers, ranges such as 0\-2, fd for all numbers, or cwd,
-rtd, txt, mem, and DEL.
+rtd, txt, mem, and DEL. A list of ones to leave out, such as ^mem, selects all others,
+so that with \-p it takes \-a to leave them out of the listing of that process.
 .TP
 .B \-i [4|6][PROTOCOL][@HOST][:PORT,...]
 Select Internet sockets: IPv4 or IPv6, TCP or UDP, a host by name or address,
@@ -67,6 +68,14 @@ Do not wait for a file server. Files on a network or FUSE file system are listed
 with \-e, with (\-b) after the NAME, and so are open files on a mount that neither the
 process nor lsof sees. A FILE, and the directory of +d or +D, is an error whatever it
 is on. Local file systems are still asked about open files.
+.TP
+.B \-S [SECONDS]
+Wait at most this long for a network or FUSE file system to say what a file is, at least
+2 seconds and 15 without \-S. One that does not answer is named in a warning and not
+asked again. Its files are listed as with \-e, with (\-S) after the NAME.
+.TP
+.B \-O
+Wait for a file system for as long as it takes.
 .SH WHAT TO SHOW
 .TP
 .B \-E, +E
@@ -93,6 +102,20 @@ Add the PPID column.
 .B \-s, \-o, \-o DIGITS
 Show only sizes or only offsets, or show offsets of up to DIGITS digits in
 decimal, where 0 means all of them. Longer ones are in hexadecimal.
+.TP
+.B \-H
+Show sizes with a unit, such as 12.5K. The fields of \-F stay in bytes.
+.TP
+.B +fg, +fG
+Add the FILE\-FLAG column, with the flags that open(2) or fcntl(2) gave the
+descriptor. g names them: W and RW for the access, AP (append), ND (do not wait), SYN
+(O_SYNC and O_DSYNC), ASYN, DIR (O_DIRECT), DTY (directory), NFLK (follow no link), NATM
+(keep the access time), CX (close on exec), PATH, and TMPF. Others are one hexadecimal
+number. G shows them all as such a number. \-fg and \-fG leave the column out again.
+.TP
+.B +m
+Print only a line for each mounted file system: its directory, and its device number
+in hexadecimal.
 .TP
 .B \-T [qs]
 Show the queues of a socket (q), its state (s), both, or neither.
@@ -124,18 +147,20 @@ user, command, or file name that selects nothing was not found. Descriptors that
 nothing has open do not count, as in other versions.
 .SH LIMITS
 Host names come from hosts(5) alone, without a query to a name server.
-A file system that was detached, as umount \-l does, is in no table of mounts, so
-\-b still waits for it where it holds the working directory, the root, or the program
-of a process.
+A file system that was detached, as umount \-l does, is in no table of mounts. Where
+one holds the working directory, the root, or the program of a process, \-b waits up to
+2 seconds for each of them. A FUSE server that took a question and never answers keeps
+lsof itself from ending after its listing.
 .PP
-The options \-S and \-O, and the letters of \-f and +f that show the
-kernel's file structure, are not known. With \-r and a count every listing is
+The letters c, f, and n of \-f and +f, for addresses and counts in the kernel that
+it does not tell, are refused. So are +M, as the port mapper is never asked, and a file
+after +m, as the system gives the device numbers. A descriptor of O_PATH has no access
+mode. With \-r and a count every listing is
 printed. A name that a UNIX domain socket is bound to is shown whole, spaces
 included, and a byte outside ASCII as it is.
 .SH HOSTS
 On macOS and FreeBSD the addresses of a socket are known for IPv4 only, and \-e
-is refused. The system describes open files unasked there, so \-b keeps lsof from
-waiting for the working directory, the root, and the program alone. There \-E shows the other ends of IPv4 sockets, and on FreeBSD those
+is refused. FILE\-FLAG has the access alone there, and +m prints nothing. There \-E shows the other ends of IPv4 sockets, and on FreeBSD those
 of pipes. On Breenix it does not show those of UNIX domain sockets.
 .SH EXAMPLE
 .EX

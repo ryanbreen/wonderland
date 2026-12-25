@@ -175,7 +175,7 @@ impl Names {
                     problem(&path, &e)?;
                     continue;
                 }
-                let mut meta = entry.metadata();
+                let mut meta = self.spared.lstat(&path);
                 if meta.as_ref().is_ok_and(fs::Metadata::is_symlink) {
                     if !walk.links {
                         continue;

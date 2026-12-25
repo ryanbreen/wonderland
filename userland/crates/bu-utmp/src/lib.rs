@@ -97,6 +97,13 @@ impl Layout {
             .find(|l| data.len().is_multiple_of(l.size()))
             .ok_or_else(invalid)
     }
+    /// The width to read a log at, which can end within a record.
+    pub fn of_log(file: &mut File) -> io::Result<Self> {
+        let mut sample = Vec::new();
+        file.take(Self::BLOCK as u64).read_to_end(&mut sample)?;
+        file.rewind()?;
+        Ok(Self::guess(&sample))
+    }
     /// The width to read any data at, a file with a partial record at its end
     /// included: the one at which more records begin with a type utmp(5)
     /// names. The length decides only between equals, since a partial record

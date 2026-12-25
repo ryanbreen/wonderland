@@ -6,6 +6,7 @@ lastb \- list failed logins
 .SH DESCRIPTION
 Read /var/log/btmp and show each attempt separately.
 Show newest records first. Match any supplied login name or terminal.
+When the log ends within an entry, as it can after a crash, the whole entries before it are shown.
 .SH OPTIONS
 .TP
 .B \-n N, \-\-limit N, \-N

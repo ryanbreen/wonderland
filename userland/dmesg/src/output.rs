@@ -2,7 +2,7 @@ use crate::{
     options::{Format, Options, FAC, LEVELS},
     record::Record,
 };
-use bu_time::{Timestamp, Zone};
+use bu_time::{moment, Timestamp, Zone};
 use std::io::{self, Write};
 
 /// Local clock = record's monotonic time plus the measured realtime
@@ -20,37 +20,6 @@ fn stamp(us: i128) -> io::Result<Timestamp> {
         us.rem_euclid(1_000_000) as u32 * 1000,
     )
     .map_err(|_| io::Error::other("timestamp out of range"))
-}
-
-fn bound(zone: &Zone, s: &str, now: Timestamp) -> Option<Timestamp> {
-    let s = s.trim();
-    if matches!(s, "today" | "tomorrow" | "yesterday") {
-        return zone.parse(&format!("{s} 00:00:00"), now).ok();
-    }
-    if s.len() == 14 && s.bytes().all(|b| b.is_ascii_digit()) {
-        let (date, seconds) = s.split_at(12);
-        return zone
-            .parse_numeric(&format!("{date}.{seconds}"), now, true)
-            .ok();
-    }
-    // Short offsets measure elapsed time, even across a clock change.
-    let ago = s.strip_suffix(" ago");
-    let offset = ago.unwrap_or(s);
-    if ago.is_some() || offset.starts_with(['+', '-']) {
-        let scale = match offset.as_bytes().last() {
-            Some(b's') => 1,
-            Some(b'm') => 60,
-            Some(b'h') => 3600,
-            Some(b'd') => 86400,
-            Some(b'w') => 604800,
-            _ => return zone.parse(s, now).ok(),
-        };
-        if let Ok(n) = offset[..offset.len() - 1].parse::<i64>() {
-            let delta = n.checked_mul(if ago.is_some() { -scale } else { scale })?;
-            return Timestamp::new(now.seconds().checked_add(delta)?, now.nanoseconds()).ok();
-        }
-    }
-    zone.parse(s, now).ok()
 }
 
 impl Clock {
@@ -86,13 +55,23 @@ impl Clock {
         let now = stamp(wall).map_err(|_| "invalid system time")?;
         let parse = |word: &std::ffi::OsStr| {
             word.to_str()
-                .and_then(|s| bound(&clock.zone, s, now))
+                .and_then(|s| match s.strip_prefix('@') {
+                    // Seconds since 1970, which last(1) does not take.
+                    Some(seconds) => Timestamp::new(seconds.parse().ok()?, 0).ok(),
+                    None => moment::parse(s, &clock.zone, now),
+                })
                 .map(|t| i128::from(t.seconds()) * 1_000_000 + i128::from(t.nanoseconds() / 1000))
                 .ok_or_else(|| crate::error_value("invalid time value \"", word, "\""))
         };
         clock.since = o.since.map(parse).transpose()?;
         clock.until = o.until.map(parse).transpose()?;
         Ok(clock)
+    }
+
+    /// Whether a record begins another minute than the one before it.
+    fn breaks(&self, us: u64, prev: Option<u64>) -> bool {
+        let minute = |us: u64| (self.boot + i128::from(us)).div_euclid(60_000_000);
+        prev.is_none_or(|prev| minute(prev) != minute(us))
     }
 
     fn time(&self, formats: &[Format], us: u64, prev: Option<u64>) -> io::Result<String> {
@@ -128,9 +107,7 @@ impl Clock {
                 Iso => calendar("%Y-%m-%dT%T,%6N%:z ")?,
                 Delta if paired => continue,
                 Delta => format!("[<{delta:>12}>] "),
-                Rel if prev.is_some()
-                    && (wall - elapsed).div_euclid(60_000_000) == wall.div_euclid(60_000_000) =>
-                {
+                Rel if !self.breaks(us, prev) => {
                     let signed = if elapsed < 0 {
                         delta.clone()
                     } else {
@@ -152,14 +129,17 @@ fn seconds(us: u64) -> String {
     format!("{:5}.{:06}", us / 1_000_000, us % 1_000_000)
 }
 
-fn paint(out: &mut Vec<u8>, code: &str, bytes: &[u8]) {
-    if code.is_empty() || bytes.is_empty() {
+/// Write the bytes in the colors of the codes, which the original selects one by one.
+fn paint(out: &mut Vec<u8>, codes: &[&str], bytes: &[u8]) {
+    if codes.is_empty() || bytes.is_empty() {
         out.extend_from_slice(bytes);
         return;
     }
-    out.extend_from_slice(b"\x1b[");
-    out.extend_from_slice(code.as_bytes());
-    out.push(b'm');
+    for code in codes {
+        out.extend_from_slice(b"\x1b[");
+        out.extend_from_slice(code.as_bytes());
+        out.push(b'm');
+    }
     out.extend_from_slice(bytes);
     out.extend_from_slice(b"\x1b[0m");
 }
@@ -270,7 +250,14 @@ impl<'a, W: Write> Output<'a, W> {
             }
             let ts = self.clock.time(&o.formats, r.us, prev)?;
             let mut width = line.len() + ts.len();
-            paint(&mut line, if o.color { "32" } else { "" }, ts.as_bytes());
+            let colors: &[&str] = match o.color {
+                false => &[],
+                true if o.formats.contains(&Format::Rel) && self.clock.breaks(r.us, prev) => {
+                    &["32", "1"]
+                }
+                true => &["32"],
+            };
+            paint(&mut line, colors, ts.as_bytes());
             if let Some((caller, column)) = r.caller {
                 let start = line.len();
                 line.push(b'[');
@@ -296,18 +283,23 @@ impl<'a, W: Write> Output<'a, W> {
                 }
             }
             let mut body = &body[..];
-            let severity = if o.color {
-                if let Some(n) = body.windows(2).position(|s| s == b": ") {
-                    paint(&mut line, "33", &body[..n + 2]);
-                    body = &body[n + 2..];
+            let severity: &[&str] = if o.color {
+                // A heading such as `Call Trace:` has nothing after it to set it off from.
+                let name = body.windows(2).position(|s| s == b": ").map(|n| n + 2);
+                if let Some(n) = name.filter(|&n| n < body.len()) {
+                    paint(&mut line, &["33"], &body[..n]);
+                    body = &body[n..];
                 }
                 match level {
-                    0..=3 => "31",
-                    4 => "1",
-                    _ => "",
+                    1 => &["7", "31"],
+                    2 => &["1", "31"],
+                    3 => &["31"],
+                    4 => &["1"],
+                    _ if body.windows(11).any(|s| s == b"segfault at") => &["2", "31"],
+                    _ => &[],
                 }
             } else {
-                ""
+                &[]
             };
             paint(&mut line, severity, body);
             line.push(b'\n');
@@ -324,39 +316,5 @@ impl<'a, W: Write> Output<'a, W> {
             self.out.write_all(b"\n   ]\n}\n")?;
         }
         self.out.flush()
-    }
-}
-
-#[test]
-fn calendar_bounds_use_local_midnight_even_on_a_short_day() {
-    let zone = Zone::posix("EST5EDT,M3.2.0,M11.1.0").unwrap();
-    let now = Timestamp::new(1_772_985_600, 0).unwrap(); // 2026-03-08 16:00 UTC
-    for (word, date) in [
-        ("today", "2026-03-08 00:00:00"),
-        ("tomorrow", "2026-03-09 00:00:00"),
-        ("20261217213740", "2026-12-17 21:37:40"),
-    ] {
-        assert_eq!(
-            bound(&zone, word, now),
-            Some(zone.parse(date, now).unwrap()),
-            "{word}"
-        );
-    }
-}
-
-#[test]
-fn short_offsets_preserve_fractional_seconds() {
-    let now = Timestamp::new(1_800_000_000, 123_456_000).unwrap();
-    for (word, seconds) in [
-        ("-1h", -3600),
-        ("-30m", -1800),
-        ("-2d", -172800),
-        ("-90s", -90),
-        ("-1w", -604800),
-        ("1h ago", -3600),
-        ("+5h", 18000),
-    ] {
-        let expected = Timestamp::new(now.seconds() + seconds, now.nanoseconds()).unwrap();
-        assert_eq!(bound(&Zone::utc(), word, now), Some(expected), "{word}");
     }
 }

@@ -137,7 +137,13 @@ fn run(argv: impl Iterator<Item = OsString>) -> Result<()> {
     };
     if let Some(action) = o.control {
         return klog::control(action)
-            .map_err(|e| format!("klogctl failed: {}", bu_diag::file_error(&e)).into());
+            .map_err(|e| {
+                let what = match action {
+                    klog::Control::Clear => "clear kernel buffer failed",
+                    _ => "klogctl failed",
+                };
+                format!("{what}: {}", bu_diag::file_error(&e)).into()
+            });
     }
     // Without a device, or without one that this user may read, the log comes
     // from syslog(2), as in a container.

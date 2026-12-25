@@ -1,6 +1,6 @@
 //! procps-ng kill(1), signal(7).
 #![forbid(unsafe_code)]
-use bu_sys::{process::kill, signal::*};
+use bu_sys::{process::kill, real_time, signal::*};
 use std::{
     io::{self, Write},
     process::ExitCode,
@@ -21,7 +21,11 @@ fn parse(raw: &[u8]) -> Option<i32> {
         b"IOT" => Some(SIGABRT),
         b"IO" | b"POLL" => Some(SIGIO),
         b"CLD" => Some(SIGCHLD),
-        _ => (SIGHUP..=LAST_NAMED).find(|&n| name(n).as_bytes() == s),
+        _ => (SIGHUP..=LAST_NAMED).find(|&n| name(n).as_bytes() == s).or_else(|| {
+            let name = std::str::from_utf8(s).ok()?;
+            // The original knows them by RTMIN alone.
+            name.starts_with("RTMIN").then(|| real_time::number(name)).flatten()
+        }),
     }
 }
 fn diagnostic(msg: &str, value: &[u8]) {

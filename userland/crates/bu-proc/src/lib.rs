@@ -32,6 +32,8 @@ pub struct Proc {
     #[cfg(any(target_os = "macos", target_os = "freebsd"))]
     native: bool,
 }
+/// What gives the attributes of an open file, from its name, its record, and where to ask.
+pub type Ask<'a> = &'a dyn Fn(&Path, Option<&[u8]>, &Path) -> Option<fs::Metadata>;
 /// An open descriptor's link text, the status of the file it refers to, and its
 /// fdinfo record, where each can be read.
 pub struct Open {
@@ -450,13 +452,19 @@ impl Proc {
     /// lookup of one descriptor from a list of them all, so there one pass reads
     /// every record.
     pub fn open_files(&self, pid: u32) -> Result<BTreeMap<u32, Open>> {
+        self.open_files_asking(pid, &|_, _, at| fs::metadata(at).ok())
+    }
+    /// The same, where `ask` gives the attributes of a file from its name, its record, and
+    /// the path to ask at. A file system that does not answer can hold up a question.
+    pub fn open_files_asking(&self, pid: u32, ask: Ask<'_>) -> Result<BTreeMap<u32, Open>> {
         #[cfg(any(target_os = "macos", target_os = "freebsd"))]
         if self.native {
-            return native::open_files(pid);
+            return native::open_files(pid, ask);
         }
-        let open = |(n, path)| {
-            let metadata = self.metadata(format!("{pid}/fd/{n}")).ok();
+        let open = |(n, path): (u32, PathBuf)| {
             let info = self.read(format!("{pid}/fdinfo/{n}")).ok();
+            let at = self.process(pid).join(format!("fd/{n}"));
+            let metadata = ask(&path, info.as_deref(), &at);
             (
                 n,
                 Open {

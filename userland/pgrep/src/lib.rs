@@ -54,6 +54,8 @@ fn owner(proc: &Proc, pid: u32, key: &[u8], column: usize) -> Option<u32> {
     )
 }
 
+/// The signal that a word names. The original of pkill knows the real-time ones as RTMIN+N.
+/// That of killall takes their numbers only, and refuses the names that this one knows.
 fn signal(raw: &[u8]) -> Option<i32> {
     // signal(7): signal zero probes existence, real-time signals end at 64.
     if let Some(n) = number(raw) {
@@ -66,7 +68,11 @@ fn signal(raw: &[u8]) -> Option<i32> {
         b"CLD" => Some(SIGCHLD),
         b"IOT" => Some(SIGABRT),
         _ => {
-            (SIGHUP..=LAST_NAMED).find(|&n| signame(n).as_bytes().strip_prefix(b"SIG") == Some(key))
+            let named = |&n: &i32| signame(n).as_bytes().strip_prefix(b"SIG") == Some(key);
+            (SIGHUP..=LAST_NAMED).find(named).or_else(|| {
+                let name = std::str::from_utf8(key).ok()?;
+                name.starts_with("RTMIN").then(|| bu_sys::real_time::number(name)).flatten()
+            })
         }
     }
 }

@@ -32,6 +32,12 @@ impl Mounts {
         let names = || rows(&p.procfs().join("mounts"), false).filter(|_| pid.is_none());
         Self(rows(&file, true).or_else(names).unwrap_or_default())
     }
+    /// Every mount point, with the number of its device.
+    pub fn list(&self) -> impl Iterator<Item = (&[u8], u64)> {
+        let packed = crate::output::packed;
+        let rows = self.0.iter();
+        rows.filter_map(move |m| Some((m.target.as_bytes(), packed(m.device?))))
+    }
     /// The devices of the file systems of some types.
     pub fn devices(&self, types: &[&str]) -> HashSet<(u64, u64)> {
         let wanted = self.0.iter().filter(|m| types.iter().any(|t| m.kind == *t));
@@ -73,6 +79,10 @@ impl Mounts {
     /// The mount on a directory. A later one hides those before it.
     pub fn on(&self, path: &Path) -> Option<&Mount> {
         self.0.iter().rev().find(|m| path == Path::new(&m.target))
+    }
+    /// Whether `wanted` picks one of the mounts.
+    pub fn any(&self, wanted: &dyn Fn(&Mount) -> bool) -> bool {
+        self.0.iter().any(wanted)
     }
     /// Whether a path is on one of the mounts that `wanted` picks.
     pub fn has(&self, path: &Path, wanted: &dyn Fn(&Mount) -> bool) -> bool {

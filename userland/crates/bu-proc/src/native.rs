@@ -6,7 +6,7 @@
 //! keyed one. Files with no native counterpart, such as smaps and io, do
 //! not exist here. A task directory is named by the thread's ID, as
 //! pthread_threadid_np(3) reports it on macOS and thr_self(2) on FreeBSD.
-use crate::{Internet, Open, USER_HZ as HZ};
+use crate::{Ask, Internet, Open, USER_HZ as HZ};
 use bu_sys::procinfo as host;
 use std::{
     collections::BTreeMap,
@@ -302,11 +302,12 @@ fn internet(s: &host::Internet) -> Internet {
     }
 }
 /// Every descriptor's records, from one listing.
-pub fn open_files(pid: u32) -> Result<BTreeMap<u32, Open>> {
+pub fn open_files(pid: u32, ask: Ask<'_>) -> Result<BTreeMap<u32, Open>> {
     let open = |d: &host::Descriptor| {
         let path = link(d);
-        let metadata = status_of(&path).ok();
         let info = Some(fdinfo(d));
+        let file = path.is_absolute();
+        let metadata = file.then(|| ask(&path, info.as_deref(), &path)).flatten();
         (
             d.fd as u32,
             Open {

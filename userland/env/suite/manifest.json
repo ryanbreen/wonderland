@@ -73,6 +73,7 @@
     },
     {"id": "raw-bytes", "argv": ["-i", {"hex": "583d61ff62e9"}], "source": "gnu"},
     {"id": "missing-command", "argv": ["no-such-command"], "source": "manual"},
-    {"id": "bad-option", "argv": ["--bogus"], "source": "manual"}
+    {"id": "bad-option", "argv": ["--bogus"], "source": "manual"},
+    {"id": "real-time", "argv": ["--block-signal=RTMIN+1,rtmax-14", "--ignore-signal=SIGRTMAX", "env", "--list-signal-handling", "/bin/sh", "-c", ":"], "source": "gnu"}
   ]
 }

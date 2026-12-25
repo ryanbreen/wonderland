@@ -5,6 +5,7 @@ use bu_sys::{launch, process::kill, signal::*};
 use std::{
     ffi::OsStr,
     io::{self, Write},
+    os::unix::process::ExitStatusExt,
     process::ExitCode,
     time::{Duration, Instant},
 };
@@ -38,28 +39,20 @@ fn duration(a: &OsStr) -> Duration {
     })
 }
 fn signal(a: &OsStr) -> i32 {
-    let s = a.as_encoded_bytes().to_ascii_uppercase();
-    let s = s.strip_prefix(b"SIG").unwrap_or(&s);
-    match s {
-        b"IOT" => SIGABRT,
-        b"CLD" => SIGCHLD,
-        b"POLL" => SIGIO,
-        b"EXIT" => 0,
-        _ => std::str::from_utf8(s)
-            .ok()
-            .and_then(|s| s.parse().ok())
-            // Also the status that a signal gives, such as 137 for KILL.
-            .map(|n: i32| if n >= 128 { n - 128 } else { n })
-            .filter(|n| (0..=64).contains(n))
-            .or_else(|| {
-                (SIGHUP..=LAST_NAMED)
-                    .find(|&n| signame(n).as_bytes().strip_prefix(b"SIG") == Some(s))
-            })
-            .unwrap_or_else(|| {
-                let reason = format!("{}: invalid signal", bu_quote::locale(a));
-                usage("timeout", reason)
-            }),
-    }
+    signals::number(a).unwrap_or_else(|| {
+        let reason = format!("{}: invalid signal", bu_quote::locale(a));
+        usage("timeout", reason)
+    })
+}
+/// End as the command did, by its signal, so that the caller can tell that from a status
+/// above 128. This returns only when the signal cannot end this process.
+fn end_by(number: i32) {
+    use bu_sys::shell::{set_limit, Limit};
+    // The command has left its core already, if any.
+    let _ = set_limit(Limit::Core, [Some(0); 2]);
+    let _ = sigaction(number, Some(&Sigaction::default_action()), None);
+    let _ = bu_sys::SignalSet::default().restore();
+    let _ = kill(std::process::id() as i32, number);
 }
 fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> io::Result<i32> {
     let args: Vec<_> = argv.skip(1).collect();
@@ -128,6 +121,13 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> io::Result<i32> {
     loop {
         if let Some(result) = child.try_wait()? {
             restore();
+            // Past the time, the status says so, except that KILL reaches the whole
+            // group of the original, itself included.
+            if let Some(n) = result.signal() {
+                if !expired || n == SIGKILL && !foreground {
+                    end_by(n);
+                }
+            }
             let code = status(result);
             return Ok(if expired && !preserve && code != 128 + SIGKILL {
                 124
@@ -152,7 +152,7 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> io::Result<i32> {
             }
         };
         if verbose {
-            let label = signame(send).trim_start_matches("SIG");
+            let label = signals::name(send);
             let _ = io::stderr().lock().write_all(
                 &[
                     format!("timeout: sending signal {label} to command ").as_bytes(),

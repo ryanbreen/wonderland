@@ -9,9 +9,9 @@ mod output;
 mod spared;
 mod table;
 use bu_holds::{
-    files_sparing,
+    files_with,
     net::{Protocol, Socket, Sockets},
-    uid, user, File, Id, Place,
+    uid, user, Care, File, Id, Place,
 };
 use bu_mount::Mount;
 use bu_proc::{Proc, Stat};
@@ -36,9 +36,11 @@ Which files (any one is enough, or all of them with -a; ^ leaves an item out):
   +d DIR or +D DIR (-x [fl] crosses file systems and links)  +L COUNT  -K [i]
   -f or +f before FILE: a plain file, or a file system
   -b asks no server about a file, and -e or +e DIR nothing about the files on DIR
+  -S [SECONDS] is how long to wait for a server, and -O waits without end
 What to show:
   -E  +E  the other ends of pipes and sockets, or their files too
-  -t  -F [FIELD...]  -l  -n  -P  -R  +L  -o [DIGITS]  -s  -T [qs]  +c WIDTH
+  -t  -F [FIELD...]  -l  -n  -P  -R  +L  -o [DIGITS]  -s  -H  -T [qs]  +c WIDTH
+  +fg or +fG  the flags of open(2)      +m  the mounted file systems alone
   -r or +r [SECONDS][cCOUNT][mFORMAT]  -Q  -V  -w  -X  -h  -v
 ";
 
@@ -100,6 +102,31 @@ enum Reach {
     /// None but the other ends of a file from elsewhere, for +E.
     Ends,
 }
+/// What -b, -e, and -S say of the files of one process.
+struct Careful<'a> {
+    spared: &'a spared::Spared,
+    mounts: &'a Both<'a>,
+}
+impl Care for Careful<'_> {
+    fn spare(&self, place: &Place) -> bool {
+        let silent = |mount: &Mount| self.spared.silent(mount);
+        self.spared.by(place.path).is_some()
+            || self.mounts.find(place, &silent).is_some()
+            || self.spared.careful && self.mounts.foreign(place)
+            || self.spared.lost(place)
+    }
+    fn stat(&self, place: &Place, at: &Path) -> Option<Metadata> {
+        let mount = self.mounts.find(place, &table::remote);
+        // A working directory comes without the number of its mount. On one that was
+        // detached it has a name that leads nowhere, or by chance to another file.
+        let nowhere = || std::fs::symlink_metadata(place.path).is_err();
+        let unsure = place.mount.is_none() && (self.spared.careful || nowhere());
+        if mount.is_none() && !unsure && !self.mounts.foreign(place) {
+            return std::fs::metadata(at).ok();
+        }
+        self.spared.ask(std::fs::metadata, at, mount, place).ok()
+    }
+}
 struct Lister<'a> {
     p: &'a Proc,
     sockets: Sockets,
@@ -150,21 +177,27 @@ impl Lister<'_> {
     /// The files of a process or a thread, with what is not to be asked about left alone.
     fn files(&self, o: &Options, id: u32) -> Vec<File> {
         let spared = &o.files.spared;
-        let theirs = (spared.any() || o.ends.is_some()).then(|| Mounts::read(self.p, Some(id)));
+        let needed = spared.any() || o.ends.is_some();
+        // Most processes see what this one does.
+        let own = |id: &str| self.p.read_link(format!("{id}/ns/mnt")).ok();
+        let theirs = match own(&id.to_string()) {
+            Some(space) if own("self").as_ref() == Some(&space) => None,
+            None if !needed => None,
+            _ => Some(Mounts::read(self.p, Some(id))),
+        };
         let mounts = Both {
             theirs: theirs.unwrap_or_default(),
             own: &spared.mounts,
         };
         let silent = |mount: &Mount| spared.silent(mount);
-        let spare = |place: &Place| {
-            spared.by(place.path).is_some()
-                || mounts.find(place, &silent).is_some()
-                || spared.careful && mounts.foreign(place)
+        let care = Careful {
+            spared,
+            mounts: &mounts,
         };
-        let mut list = files_sparing(self.p, id, &spare);
+        let mut list = files_with(self.p, id, &care);
         for file in &mut list {
             file.system = match file.kind {
-                "CHR" => mounts.terminals(file),
+                "CHR" if needed => mounts.terminals(file),
                 _ if file.spared => {
                     let mount = mounts.find(&file.place(), &silent);
                     mount.and_then(|m| m.device)
@@ -197,8 +230,7 @@ impl Lister<'_> {
                 Some(fd) if fd.starts_with(|c: char| c.is_ascii_digit()) => fd,
                 _ => &file.fd,
             };
-            let named = o.descriptors.given() && o.descriptors.names(fd);
-            if o.descriptors.exclude && named || socket.is_some_and(|s| !o.states.admits(s)) {
+            if socket.is_some_and(|s| !o.states.admits(s)) {
                 continue;
             }
             let internet: Vec<usize> = match socket {
@@ -221,7 +253,7 @@ impl Lister<'_> {
                 (o.nfs, device.is_some_and(|d| self.nfs.contains(&d))),
                 (o.fewer_links.is_some(), o.fewer_links.is_some_and(fewer)),
                 (o.files.given(), !hits.is_empty()),
-                (o.descriptors.given() && !o.descriptors.exclude, named),
+                (o.descriptors.given(), o.descriptors.select(fd)),
             ];
             let include = match reach {
                 Reach::Ends => false,
@@ -450,6 +482,13 @@ fn run(p: &Proc, args: &[&[u8]], out: &mut dyn Write, err: &mut dyn Write) -> io
             bu_diag::stdout(|out| writeln!(out, "{version}"))?;
             return Ok(0);
         }
+        Request::Mounts => {
+            for (target, device) in Mounts::read(p, None).list() {
+                out.write_all(&output::printable(target, true))?;
+                writeln!(out, " 0x{device:x}")?;
+            }
+            return Ok(0);
+        }
         Request::Fields => {
             bu_diag::stdout(|out| {
                 for (letter, text) in output::FIELDS {
@@ -465,6 +504,8 @@ fn run(p: &Proc, args: &[&[u8]], out: &mut dyn Write, err: &mut dyn Write) -> io
     };
     let mut found = Found::default();
     let mut any = list(p, &mut o, out, &mut found)?;
+    let warnings = o.warnings && !o.terse;
+    o.files.spared.warn(warnings, err)?;
     if let Some(repeat) = o.repeat.take() {
         let mut done = 1;
         while any || !repeat.until_none {
@@ -475,6 +516,7 @@ fn run(p: &Proc, args: &[&[u8]], out: &mut dyn Write, err: &mut dyn Write) -> io
             }
             std::thread::sleep(Duration::from_secs(repeat.seconds));
             any = list(p, &mut o, out, &mut found)?;
+            o.files.spared.warn(warnings, err)?;
             done += 1;
         }
     }
