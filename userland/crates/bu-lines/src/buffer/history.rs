@@ -46,6 +46,8 @@ pub(super) struct History {
     pub made: usize,
     /// The time of the change that was undone or done again last, if no other was made.
     moved: Option<u64>,
+    /// How many changes were ever undone or done again.
+    reversed: usize,
     /// How many times the file was written, and which of them the text goes by.
     writes: usize,
     write: usize,
@@ -273,6 +275,14 @@ impl Buffer {
     pub(crate) fn forget_changes(&mut self) {
         self.history = History::default();
     }
+    /// How many changes were ever undone or done again.
+    pub fn undone(&self) -> usize {
+        self.history.reversed
+    }
+    /// A number that each change, each undo, and each redo makes another one.
+    pub fn steps(&self) -> usize {
+        self.history.made + self.history.reversed
+    }
     /// How many changes were ever made.
     pub fn made(&self) -> usize {
         self.history.made
@@ -416,7 +426,15 @@ impl Buffer {
                 .splice(e.at..e.at + e.remove, std::mem::take(&mut e.insert))
                 .collect();
             e.remove = count;
+            if !self.heirs.is_empty() {
+                self.keep_places(e.at, count, &e.insert);
+            }
         }
+        // Undoing and doing again are changes too for the mark . and the change list.
+        if let Some(edit) = change.edits.last() {
+            let _ = self.mark(b'.', (edit.at + 1).min(self.len()), 0);
+        }
+        self.history.reversed += 1;
         self.history.moved = Some(change.time);
         change
     }

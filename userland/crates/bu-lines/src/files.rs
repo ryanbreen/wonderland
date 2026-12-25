@@ -232,9 +232,6 @@ impl Editor {
                 self.forced = forced;
                 written?;
             }
-            if !self.options.script && self.buffer.modified() && self.flag("warn") {
-                writeln!(out, "[No write since last change]").map_err(|_| WRITE)?;
-            }
             out.flush().map_err(|_| WRITE)?;
             return self.ex_shell(cmd);
         }
@@ -437,6 +434,10 @@ impl Editor {
             self.filter(lo, hi, cmd, out)?;
             self.note(hi - lo + 1, "filtered");
             return Ok(());
+        }
+        let warn = self.options.ex && !self.options.script && self.flag("warn");
+        if warn && self.buffer.modified() && !self.flag("autowrite") {
+            writeln!(out, "[No write since last change]").map_err(|_| WRITE)?;
         }
         let status = self
             .shell(cmd, out)?

@@ -1,6 +1,6 @@
 //! Mappings and abbreviations: Vim's reference manual, map.txt.
 use super::{seen, Editor, Result, WRITE};
-use std::{any::Any, collections::BTreeMap, io::Write};
+use std::{any::Any, cmp::Reverse, collections::BTreeMap, io::Write};
 
 /// Types keys as a screen editor does, for :normal. The editor owns it while a command runs.
 pub trait Typist {
@@ -156,6 +156,26 @@ pub struct Mapping {
     pub keys: Vec<u8>,
     /// Whether they can be mapped again.
     pub again: bool,
+    /// When this was made: the higher the later.
+    made: usize,
+}
+
+impl Mapping {
+    /// The keys as a listing shows them, where a space has a name only at an end.
+    fn shown(&self) -> Vec<u8> {
+        let (start, end) = match &self.keys[..] {
+            [] | [b' '] => return shown(&self.keys),
+            keys => (keys.starts_with(b" "), keys.ends_with(b" ")),
+        };
+        let name = |is: bool| if is { &b"<Space>"[..] } else { b"" };
+        let inner = &self.keys[usize::from(start)..self.keys.len() - usize::from(end)];
+        let parts = inner.split(|&b| b == b' ').map(|part| match part {
+            [] => Vec::new(),
+            _ => shown(part),
+        });
+        let inner = parts.collect::<Vec<_>>().join(&b' ');
+        [name(start), &inner, name(end)].concat()
+    }
 }
 
 type Table = BTreeMap<Vec<u8>, Mapping>;
@@ -171,6 +191,8 @@ pub(crate) struct Maps {
     short: [Table; 2],
     /// What <Leader> and <LocalLeader> stand for.
     leaders: [Option<Vec<u8>>; 2],
+    /// How many mappings were ever made.
+    made: usize,
 }
 
 /// Special keys in the form in which Vim's registers show one: the byte 0x80 and the key's
@@ -491,7 +513,9 @@ impl Editor {
         let keys = Mapping {
             keys: self.maps.keys(to),
             again: how.again,
+            made: self.maps.made,
         };
+        self.maps.made += 1;
         let tables = if how.short {
             &mut self.maps.short[..]
         } else {
@@ -504,6 +528,11 @@ impl Editor {
             return Ok(());
         }
         if how.remove {
+            let whole = self.maps.keys(s.trim_ascii_end());
+            let tables = match how.short {
+                true => &mut self.maps.short[..],
+                false => &mut self.maps.tables[..],
+            };
             let mut known = false;
             for &place in &places {
                 let table = tables.get_mut(place).ok_or(TABLE)?;
@@ -513,7 +542,7 @@ impl Editor {
                 // The name can also have become its keys as it was typed.
                 for &place in &places {
                     let before = tables[place].len();
-                    tables[place].retain(|_, to| to.keys != from);
+                    tables[place].retain(|_, to| to.keys != whole);
                     known |= tables[place].len() < before;
                 }
             }
@@ -526,8 +555,21 @@ impl Editor {
         if to.is_empty() {
             return self.show_maps(how, &places, &from, out);
         }
-        for place in places {
-            tables[place].insert(from.clone(), keys.clone());
+        for place in places.iter().copied() {
+            // Measured: it takes the place of an older one only in all of that one's modes.
+            let old = tables[place].get(&from).map(|old| old.made);
+            let left = |at: usize| {
+                let there = tables[at].get(&from).map(|other| other.made);
+                there == old && !places.contains(&at)
+            };
+            let old = old.filter(|_| !(0..tables.len()).any(left));
+            let made = old.unwrap_or(keys.made);
+            let table = &mut tables[place];
+            let keys = Mapping {
+                made,
+                ..keys.clone()
+            };
+            table.insert(from.clone(), keys);
         }
         Ok(())
     }
@@ -545,11 +587,16 @@ impl Editor {
             &self.maps.tables[..]
         };
         let names = if how.short { &b"ic"[..] } else { MODES };
-        let mut lines: BTreeMap<(&[u8], Vec<u8>, bool), Vec<u8>> = BTreeMap::new();
-        for &place in places {
-            for (from, to) in &tables[place] {
-                if from.starts_with(start) {
-                    let key = (&from[..], shown(&to.keys), to.again);
+        // Measured: the newest comes first, of all abbreviations, or of the mappings with one
+        // first key.
+        let mut lines: BTreeMap<_, Vec<u8>> = BTreeMap::new();
+        for (place, table) in tables.iter().enumerate() {
+            for (from, to) in table {
+                // One command made all that have its number, and is listed for all its modes.
+                let listed = places.iter().filter_map(|&place| tables[place].get(from));
+                if from.starts_with(start) && listed.into_iter().any(|one| one.made == to.made) {
+                    let first = from.first().filter(|_| !how.short);
+                    let key = (first, Reverse(to.made), &from[..], to.shown(), to.again);
                     lines.entry(key).or_default().push(names[place]);
                 }
             }
@@ -562,9 +609,10 @@ impl Editor {
             };
             return out.write_all(what).map_err(|_| WRITE);
         }
-        for ((from, to, again), modes) in lines {
+        for ((_, _, from, to, again), modes) in lines {
             let modes = match &modes[..] {
                 b"nvo" => &b""[..],
+                b"vo" => &b"ov"[..],
                 b"ic" => &b"!"[..],
                 modes => modes,
             };

@@ -2,7 +2,10 @@
 //! Marks and global selections follow line identities as offsets change.
 use super::{format::Format, Result, ADDRESS};
 use history::{Change, Edit, History};
-use std::{collections::BTreeMap, rc::Rc};
+use std::{
+    collections::{BTreeMap, HashMap},
+    rc::Rc,
+};
 
 pub(crate) mod history;
 
@@ -37,6 +40,9 @@ pub struct Buffer {
     pub(crate) marks: BTreeMap<u8, u64>,
     /// Where a screen editor's changes were: their lines and columns.
     pub changes: Vec<(u64, usize)>,
+    /// The lines that lists of places name, each with the one that took its place when it
+    /// went away.
+    heirs: HashMap<u64, Option<u64>>,
     pub(crate) clock: u64,
     version: u64,
     saved: u64,
@@ -137,6 +143,37 @@ impl Buffer {
     pub fn position(&self, id: u64) -> Option<usize> {
         self.lines.iter().position(|l| l.id == id).map(|i| i + 1)
     }
+    /// Remember what takes the place of a line, because a list of places names it.
+    pub fn follow_line(&mut self, id: u64) {
+        self.heirs.entry(id).or_insert(None);
+    }
+    /// The line that a list of places means: the one that it names, or what took its place.
+    pub fn heir(&self, mut id: u64) -> u64 {
+        for _ in 0..self.heirs.len() {
+            match self.heirs.get(&id) {
+                Some(Some(next)) if self.position(id).is_none() => id = *next,
+                _ => break,
+            }
+        }
+        id
+    }
+    /// Give the lines of lists that went away the ones in their place, or after them.
+    pub(crate) fn keep_places(&mut self, at: usize, count: usize, old: &[Line]) {
+        let mut heirs = Vec::new();
+        for (row, line) in old.iter().enumerate() {
+            if let Some(heir) = self.heirs.get_mut(&line.id) {
+                let place = at + row.min(count.saturating_sub(1));
+                let new = self.lines.get(place).or(self.lines.last());
+                if let Some(new) = new.filter(|new| new.id != line.id) {
+                    *heir = Some(new.id);
+                    heirs.push(new.id);
+                }
+            }
+        }
+        for id in heirs {
+            self.follow_line(id);
+        }
+    }
     /// Where a line is, which is probably at a place or after it.
     pub(crate) fn position_near(&self, id: u64, near: usize) -> Option<usize> {
         let start = near.saturating_sub(1).min(self.len());
@@ -195,6 +232,9 @@ impl Buffer {
         let count = insert.len();
         let old: Vec<Line> = self.lines.splice(at..at + remove, insert).collect();
         self.keep_selection(at, count, &old);
+        if !self.heirs.is_empty() {
+            self.keep_places(at, count, &old);
+        }
         self.pending.edits.push(Edit {
             at,
             remove: count,
@@ -302,7 +342,9 @@ impl Buffer {
                 // These are there from the start.
                 b'\'' | b'"' | b'[' if !self.is_empty() => Ok((1, 0)),
                 b']' if !self.is_empty() => Ok((self.len(), 0)),
-                _ => Err("Unset mark"),
+                b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' => Err("Unset mark"),
+                b'\'' | b'"' | b'[' | b']' | b'<' | b'>' | b'^' | b'.' => Err("Unset mark"),
+                _ => Err("Unknown mark"),
             };
         };
         Ok((self.position(*id).ok_or("Deleted mark")?, self.column(key)))

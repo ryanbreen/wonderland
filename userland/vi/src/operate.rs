@@ -235,6 +235,9 @@ impl Visual {
         self.set_place(from);
         self.pos = from;
         if !lines {
+            if from == to {
+                self.editor.buffer.touch(from.row);
+            }
             self.span(from, from);
             self.erase(from, to)?;
         } else if op == b'c' {
@@ -351,6 +354,9 @@ impl Visual {
             self.editor
                 .buffer
                 .edit(from.row - 1, changed.len(), changed)?;
+        } else {
+            // Measured: an undo that changes nothing takes this back.
+            self.editor.buffer.touch(from.row);
         }
         Ok(())
     }
@@ -490,7 +496,8 @@ impl Visual {
         let name = self.register.unwrap_or(b'"');
         let (data, shape) = self
             .contents(name)
-            .map_err(|error| self.editor.blame(&[name], error))?;
+            .map_err(|error| self.editor.blame(&[name], error))
+            .inspect_err(|_| self.editor.buffer.touch(self.pos.row))?;
         self.put_text(&data, shape, after, n, follow)
     }
 
@@ -1095,6 +1102,7 @@ impl Visual {
         match op {
             b'J' | b'j' => {
                 self.pos = from;
+                self.set_place(from);
                 self.join(from.row, end.row.max(from.row + 1), op == b'j')?;
             }
             b'<' | b'>' => self.shift(from, end.row, op == b'>', n)?,

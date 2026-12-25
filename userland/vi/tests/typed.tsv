@@ -1046,3 +1046,10 @@ if a\n    one two\n        three\nb\n\tt\n	5G0grx
 if a\n    one two\n        three\nb\n\tt\n	5G02grx
 if a\n    one two\n        three\nb\n\tt\n	2GvgRx\x1b
 a\n	:r !echo 'a\\\\!b' "\\"\\\\%c"\r
+a\nb\nc\nd\ne\nf\ng\nh\ni\n	5G5G\x0fx
+a\nb\nc\nd\ne\nf\ng\nh\ni\n	5G5G\x0f\x0fx
+a\nb\nc\nd\ne\nf\ng\nh\ni\n	5G9Gdd1G\x0f\x0fx
+a\nb\nc\nd\ne\nf\ng\nh\ni\n	5G8G7G2dd1G\x0f\x0fx
+a\nb\nc\nd\ne\nf\ng\nh\ni\n	5Gx9Gx8Gdd1Gg;g;x
+a\nb\nc\nd\ne\nf\ng\nh\ni\n	5Gdd9Gu1Gg;x
+a\nb\nc\nd\ne\nf\ng\nh\ni\n	5Gx9Gxuu1Gg;x

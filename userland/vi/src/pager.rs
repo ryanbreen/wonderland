@@ -178,33 +178,28 @@ impl Visual {
         if self.message.len() < room && !covered {
             return;
         }
-        let (mut lines, mut line, mut column) = (Vec::new(), Vec::new(), 0);
-        for (at, unit) in self.message.unit_indices() {
-            let cells = PLAIN.cells(unit, column);
-            if column + cells > cols {
-                lines.push(std::mem::take(&mut line));
-                column = 0;
-            }
-            line.extend_from_slice(&self.message[at..at + unit.width()]);
-            column += cells;
-        }
-        if lines.is_empty() && column < room && !covered {
+        let lines = folded(&self.message, cols);
+        if lines.len() == 1 && PLAIN.width(&self.message) < room && !covered {
             return;
         }
-        lines.push(line);
         self.pager = Some(Pager::new(lines, rows));
     }
 
     /// Take what a command printed: one line is a message, and more cover the text.
     pub(crate) fn print(&mut self, text: &[u8], rows: usize) {
         let text = text.strip_suffix(b"\n").unwrap_or(text);
-        let mut lines: Vec<_> = text.split(|&b| b == b'\n').map(<[u8]>::to_vec).collect();
+        let mut lines: Vec<Vec<u8>> = text.split(|&b| b == b'\n').map(<[u8]>::to_vec).collect();
+        // A text that has scrolled took the command off the message line.
+        let command = match self.message.is_empty() {
+            true => [b":", self.editor.last_command()].concat(),
+            false => self.message.clone(),
+        };
         const TABLES: [&[u8]; 4] = [b"Type Name", b"mark line", b" jump line", b"change line"];
         if std::mem::take(&mut self.editor.table)
             || TABLES.iter().any(|title| text.starts_with(title))
         {
             // A table comes under its command.
-            lines.insert(0, self.message.clone());
+            lines.insert(0, command.clone());
         }
         if let ([line], None) = (&lines[..], &self.covered) {
             let line = line.clone();
@@ -212,13 +207,32 @@ impl Visual {
             self.cut = Cut::Never;
             return;
         }
+        // A line that is wider than the screen goes on in the next row.
+        let cols = self.screen.1;
+        let mut lines: Vec<_> = lines.iter().flat_map(|line| folded(line, cols)).collect();
         let long = lines.len() >= rows && !TABLES.iter().any(|title| text.starts_with(title));
         if long {
             // The command is above the output, out of sight until that moves back.
-            lines.insert(0, self.message.clone());
+            lines.insert(0, command);
         }
         let mut pager = Pager::new(lines, rows);
         pager.shown += usize::from(long);
         self.pager = Some(pager);
     }
+}
+
+/// The rows that a line takes on a screen of some width, without one of no width.
+fn folded(text: &[u8], cols: usize) -> Vec<Vec<u8>> {
+    let (mut lines, mut line, mut column) = (Vec::new(), Vec::new(), 0);
+    for (at, unit) in text.unit_indices() {
+        let cells = PLAIN.cells(unit, column);
+        if column > 0 && column + cells > cols && cols > 0 {
+            lines.push(std::mem::take(&mut line));
+            column = 0;
+        }
+        line.extend_from_slice(&text[at..at + unit.width()]);
+        column += cells;
+    }
+    lines.push(line);
+    lines
 }

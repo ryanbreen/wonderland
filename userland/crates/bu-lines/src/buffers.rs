@@ -73,6 +73,9 @@ impl Buffer {
         self.changes = changes
             .filter_map(|&(row, col)| Some((self.line_id(row)?, col)))
             .collect();
+        for at in 0..self.changes.len() {
+            self.follow_line(self.changes[at].0);
+        }
     }
 
     /// Take the place of another text: its registers are for all files, and so is the clock
@@ -484,12 +487,15 @@ impl Editor {
     /// place, whose text is not read here.
     pub(crate) fn make_room(&mut self, number: usize, name: &[u8], keep: bool) {
         if number == self.number {
+            self.leave_jump(self.buffer.dot, self.cursor);
             self.place = self.here();
             self.left = self.loosen();
             return;
         }
         let known = self.others.iter().position(|other| other.number == number);
-        self.leave_jump(self.buffer.dot, self.cursor);
+        if !self.is_vacant() {
+            self.leave_jump(self.buffer.dot, self.cursor);
+        }
         if keep && self.buffer.modified() {
             // The copy has everything, though no key makes a new one while it is hidden.
             self.recovery.expire();
@@ -605,11 +611,12 @@ impl Editor {
     pub(crate) fn fasten(&mut self) {
         let left = std::mem::take(&mut self.left);
         self.buffer.take_back(&left);
-        let (number, buffer) = (self.number, &self.buffer);
+        let (number, buffer) = (self.number, &mut self.buffer);
         let lists = std::iter::once(&mut self.jumps).chain(self.window_jumps.values_mut());
         for jump in lists.flatten().filter(|jump| jump.file == number) {
             if let Spot::Row(row) = jump.line {
                 if let Some(id) = buffer.line_id(row.min(buffer.len())) {
+                    buffer.follow_line(id);
                     jump.line = Spot::Line(id);
                 }
             }
@@ -621,18 +628,53 @@ impl Editor {
         if self.jumping || !self.ask {
             return;
         }
-        if let Some(id) = self.buffer.line_id(row) {
-            let line = Spot::Line(id);
-            self.jumps.retain(|jump| jump.line != line);
-            self.jumps.push(Jump {
-                file: self.number,
-                line,
-                col,
-            });
-            // Vim's reference manual, jumplist: it keeps 100.
-            let extra = self.jumps.len().saturating_sub(100);
-            self.jumps.drain(..extra);
+        // A file without a line has a place all the same, until it has its first line.
+        let id = self.buffer.line_id(row);
+        if id.is_none() && !self.buffer.is_empty() {
+            return;
         }
+        id.inspect(|&id| self.buffer.follow_line(id));
+        let line = id.map_or(Spot::Row(1), Spot::Line);
+        let (file, first) = (self.number, self.buffer.line_id(1).map(Spot::Line));
+        self.jumps.retain_mut(|jump| {
+            if let (true, Spot::Row(_), Some(Spot::Line(id))) =
+                (jump.file == file, jump.line, first)
+            {
+                self.buffer.follow_line(id);
+                jump.line = Spot::Line(id);
+            }
+            jump.file != file || jump.line != line
+        });
+        self.jumps.push(Jump { file, line, col });
+        // Vim's reference manual, jumplist: it keeps 100.
+        let extra = self.jumps.len().saturating_sub(100);
+        self.jumps.drain(..extra);
+    }
+    /// Give the jumps whose lines went away the lines in their place, each of which is in the
+    /// list once. Returns how far from the end a place is that was so far from it before.
+    pub fn settle_jumps(&mut self, mut back: usize) -> usize {
+        let file = self.number;
+        let mut changed = false;
+        for jump in self.jumps.iter_mut().filter(|jump| jump.file == file) {
+            if let Spot::Line(id) = jump.line {
+                let heir = self.buffer.heir(id);
+                changed |= heir != id;
+                jump.line = Spot::Line(heir);
+            }
+        }
+        if changed {
+            for at in (0..self.jumps.len()).rev() {
+                let jump = &self.jumps[at];
+                let mut later = self.jumps[at + 1..].iter();
+                if later.any(|other| (other.file, other.line) == (jump.file, jump.line)) {
+                    if self.jumps.len() - at < back {
+                        back -= 1;
+                    }
+                    self.jumps.remove(at);
+                }
+            }
+        }
+        back
     }
     /// The file, the row, and the column of a place in the jump list.
     pub fn jump(&self, at: usize) -> Option<(usize, usize, usize)> {

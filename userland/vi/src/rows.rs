@@ -666,7 +666,15 @@ impl Visual {
     pub(crate) fn follow(&mut self, here: Pos) {
         let height = self.height.max(1);
         let end = self.end();
-        self.top = self.top.clamp(1, end);
+        if self.top > end {
+            // Measured: a text that has become that short ends at the bottom of the screen.
+            self.top = self.under(end + 1, height);
+            let around = self.around();
+            if self.top > 1 && here.row < self.top + around {
+                self.top = self.centered(here.row, false, end, false);
+            }
+        }
+        self.top = self.top.max(1);
         let around = self.around();
         let tall = self.tall(here.row);
         if tall > height {
@@ -805,7 +813,7 @@ impl Visual {
                 };
                 self.top = self.under(row + 1, height);
             }
-            _ => return Err("Invalid z command"),
+            _ => return Err(crate::edit::NOT_HERE),
         }
         self.top = self.top.min(row);
         self.scrolled = None;

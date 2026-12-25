@@ -195,6 +195,7 @@
 =	text 182	// foo\n\n{\n  "foo" 'foo' foo\nfoo\n
 =	text 183	if a\n    one two\n        three\nb\n\tt\n
 =	text 184	a\n
+=	text 185	a\nb\nc\nd\ne\nf\ng\nh\ni\n
 text 1	1	1		:s+a\\+b+X+\r	a+b X a\\+b\n	1	1	
 text 2	1	1		:s|a\\|b|X|\r	=	1	1	
 text 3	1	1		:s.a\\.b.X.\r	X axb\n	1	1	
@@ -1243,6 +1244,13 @@ text 183	1	1		5G0grx	if a\n    one two\n        three\nb\nx\tt\n	5	1
 text 183	1	1		5G02grx	if a\n    one two\n        three\nb\nxx\tt\n	5	2	
 text 183	1	1		2GvgRx\e	if a\nx\n        three\nb\n\tt\n	2	1	    one two\n
 text 184	1	1		:r !echo 'a\\\\!b' "\\"\\\\%c"\r	a\na\\!b "\\%c\n	2	1	
+text 185	1	1		5G5G\x0fx	a\nb\nc\nd\n\nf\ng\nh\ni\n	5	1	e
+text 185	1	1		5G5G\x0f\x0fx	\nb\nc\nd\ne\nf\ng\nh\ni\n	1	1	a
+text 185	1	1		5G9Gdd1G\x0f\x0fx	a\nb\nc\nd\n\nf\ng\nh\n	5	1	e
+text 185	1	1		5G8G7G2dd1G\x0f\x0fx	a\nb\nc\nd\n\nf\ni\n	5	1	e
+text 185	1	1		5Gx9Gx8Gdd1Gg;g;x	a\nb\nc\nd\n\nf\ng\n\n	5	1	h\n
+text 185	1	1		5Gdd9Gu1Gg;x	a\nb\nc\nd\n\nf\ng\nh\ni\n	5	1	e
+text 185	1	1		5Gx9Gxuu1Gg;x	a\nb\nc\nd\n\nf\ng\nh\ni\n	5	1	e
 words	1	1		h	=	1	1	
 words	2	3		2h	=	2	1	
 words	3	7		3h	=	3	4	

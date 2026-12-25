@@ -16,6 +16,9 @@ impl Editor {
             self.last_macro = Some(reg);
             return Ok([b":", self.last_command.as_slice(), b"\r"].concat());
         }
+        if !reg.is_ascii_alphanumeric() && !b"\".*+-/=_".contains(&reg) {
+            return Err(self.blame(&[reg], "Invalid register"));
+        }
         let (lines, shape) = self.buffer.register(reg).ok_or("Empty register")?;
         self.last_macro = Some(reg);
         let mut data = lines.join(&b'\n');
@@ -116,7 +119,10 @@ impl Editor {
         // What is said about the file has its new number in the list.
         let before = std::mem::replace(&mut self.index, index);
         self.visit(file, how, out)
-            .inspect_err(|_| self.index = before)
+            .inspect_err(|_| self.index = before)?;
+        // Measured: unlike :edit, the commands of the list leave a jump where they arrive.
+        self.leave_jump(self.buffer.dot, self.cursor);
+        Ok(())
     }
     pub(crate) fn advance(
         &mut self,

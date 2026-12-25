@@ -298,6 +298,7 @@ const MESSAGES: &[(&str, &str, bool)] = &[
     ("Trailing characters", "E488: Trailing characters", true),
     ("Unmatched \\(", "E54: Unmatched \\(", false),
     ("Unmatched \\)", "E55: Unmatched \\)", false),
+    ("Unknown mark", "E78: Unknown mark", false),
     ("Unset mark", "E20: Mark not set", false),
 ];
 
@@ -344,6 +345,7 @@ impl Editor {
         let mut text = text.as_bytes().to_vec();
         let detail = &detail[..];
         text = match error {
+            "Invalid register" => [b"E354: Invalid register name: '", detail, b"'"].concat(),
             "More files" => [b"E173: ", detail].concat(),
             "No such buffer" => [b"E86: Buffer ", detail, b" does not exist"].concat(),
             "Undo number not found" => [b"E830: Undo number ", detail, b" not found"].concat(),

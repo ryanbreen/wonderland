@@ -1155,7 +1155,8 @@ impl Editor {
                 let (data, _) = self.joined(lo, hi, !ex || force);
                 self.buffer
                     .replace(lo - 1, hi - lo + 1, vec![Text::from(data)]);
-                self.quiet = true;
+                // Only :g says how many lines went.
+                self.quiet = !self.in_global;
             }
             b'k' => {
                 self.buffer.check(lo, hi)?;
