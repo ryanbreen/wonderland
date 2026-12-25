@@ -18,7 +18,7 @@ use std::{
     },
     os::unix::{
         ffi::OsStringExt,
-        fs::{fchown, MetadataExt, OpenOptionsExt},
+        fs::{fchown, FileExt, MetadataExt, OpenOptionsExt},
     },
     time::SystemTime,
 };
@@ -410,7 +410,8 @@ impl Work<'_> {
             if written.is_err() {
                 let _ = self.with(As::Target, || entry.remove(false));
             }
-            return Ok(written?);
+            written?;
+            return self.still_leads(&draft.path, State::of(&file)?.file);
         };
         let file = self.with(As::Target, || entry.open_write_nofollow())?;
         let source = self.with(As::Target, || entry.open_read_nofollow())?;
@@ -423,7 +424,8 @@ impl Work<'_> {
             if written.is_err() {
                 let _ = file.set_len(0);
             }
-            return Ok(written?);
+            written?;
+            return self.still_leads(&draft.path, old.file);
         }
         let here = |from: &File, size| {
             self.with(As::Target, || {
@@ -445,26 +447,37 @@ impl Work<'_> {
         };
         // Making those takes a while, and somebody else can have saved the file
         // meanwhile, in place or as a new one with its name.
-        let current = self.with(As::Target, || {
-            let named = entry.status()?;
-            Ok(State::of(&file)? == *old && (named.st_dev, named.st_ino) == old.file)
-        });
-        if !matches!(current, Ok(true)) {
+        let current = match State::of(&file) {
+            Ok(now) if now == *old => self.still_leads(&draft.path, old.file),
+            now => Err(now.map_or_else(Bar::Failed, |_| Bar::Changed)),
+        };
+        if current.is_err() {
             new.into_iter().for_each(|new| self.forget(new));
             self.forget(saved);
-            return Err(current.map_or_else(Bar::Failed, |_| Bar::Changed));
+            return current;
         }
         // Within one file system, such a copy can share the room with its source.
         let from = new.as_ref().map_or(&*copy, |new| &new.file);
         let written = self.with(As::Target, || overwrite(&file, from, size));
         let beside = new.is_some();
         new.into_iter().for_each(|new| self.forget(new));
-        if written.is_ok() {
-            self.forget(saved);
-        } else {
-            self.restore(saved, beside, &file, old.size, &spot);
+        if written.is_err() {
+            self.restore(saved, beside, (&file, &source), old.size, &spot);
+            return Ok(written?);
         }
-        Ok(written?)
+        self.forget(saved);
+        self.still_leads(&draft.path, old.file)
+    }
+
+    /// Whether a path leads to this file. Another file can have taken its name, or
+    /// another directory that of one above it, and then nobody who opens the path sees
+    /// what the editor saved. So the way starts at the root once more.
+    fn still_leads(&self, path: &Path, file: (u64, u64)) -> Result<(), Bar> {
+        let spot = self.locate(path).map_err(|_| Bar::Changed)?;
+        match self.with(As::Target, || spot.entry().status()) {
+            Ok(named) if (named.st_dev, named.st_ino) == file => Ok(()),
+            _ => Err(Bar::Changed),
+        }
     }
 
     /// Save the old contents of a file in the first of the usual places that will
@@ -487,19 +500,25 @@ impl Work<'_> {
         Err(why)
     }
 
-    /// Give a file its old contents back after a write that failed. If there is no
-    /// room for them in the file itself, the saved ones from `beside` it take its
-    /// place.
-    fn restore(&self, saved: Spare, beside: bool, file: &File, size: u64, spot: &Spot) {
+    /// Give a file, which is open for writing and for reading, its old contents back
+    /// after a write that failed. If there is no room for them in the file itself, the
+    /// saved ones from `beside` it take its place.
+    fn restore(
+        &self,
+        saved: Spare,
+        beside: bool,
+        (file, now): (&File, &File),
+        size: u64,
+        spot: &Spot,
+    ) {
         // What is in the file now can take up the room that they need.
-        let back = [size, 0].iter().any(|&rest| {
-            let put_back = || {
-                file.set_len(rest)?;
-                file.sync_all()?;
-                overwrite(file, &saved.file, size)
-            };
-            self.with(As::Target, put_back).is_ok()
-        });
+        let anew = || {
+            file.set_len(0)?;
+            file.sync_all()?;
+            overwrite(file, &saved.file, size)
+        };
+        let back = self.with(As::Target, || mend(file, now, &saved.file, size)).is_ok()
+            || self.with(As::Target, anew).is_ok();
         if back {
             return self.forget(saved);
         }
@@ -554,6 +573,27 @@ fn overwrite(mut file: &File, mut from: &File, size: u64) -> io::Result<()> {
     }
     if file.metadata()?.len() > size {
         file.set_len(size)?;
+    }
+    file.sync_all()
+}
+
+/// Write the blocks of a file that are not as they were in `saved`. A block that the
+/// file never had, which reads as zeros, needs no room then.
+fn mend(file: &File, now: &File, saved: &File, size: u64) -> io::Result<()> {
+    const BLOCK: usize = 4096;
+    file.set_len(size)?;
+    let (mut was, mut is) = (vec![0; 64 * BLOCK], vec![0; 64 * BLOCK]);
+    let mut at = 0;
+    while at < size {
+        let part = was.len().min(usize::try_from(size - at).unwrap_or(usize::MAX));
+        saved.read_exact_at(&mut was[..part], at)?;
+        now.read_exact_at(&mut is[..part], at)?;
+        for (was, is) in was[..part].chunks(BLOCK).zip(is.chunks(BLOCK)) {
+            if was != &is[..was.len()] {
+                file.write_all_at(was, at)?;
+            }
+            at += was.len() as u64;
+        }
     }
     file.sync_all()
 }
@@ -648,6 +688,15 @@ impl Call<'_> {
         self.settle(db, &target, Some(task))?;
         let permit = self.permit(db, &target, group.as_ref(), task)?;
         self.check_shell(&target.account)?;
+        let root = permit.root.as_ref().or(self.defaults.runchroot.as_ref());
+        if self.defaults.unrooted || root.is_some_and(|root| root != b"*") {
+            return Err(self.refuse_as(
+                "root-directory",
+                Matter::Other,
+                b"files in another root directory",
+                &[b"files in another root directory cannot be edited"],
+            ));
+        }
 
         let mut caller = self.caller.account.clone();
         caller.gid = bu_sys::real_gid();
@@ -711,6 +760,7 @@ impl Call<'_> {
             account: &work.caller,
             umask,
             limits: &self.limits(),
+            root: None,
             enter_home: false,
             directory: None,
             timeout: self.timeout(&permit),

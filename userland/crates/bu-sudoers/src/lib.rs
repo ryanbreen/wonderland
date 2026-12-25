@@ -13,7 +13,9 @@ mod date;
 mod defaults;
 pub mod editor;
 mod load;
+mod netgroup;
 mod parse;
+pub mod root;
 mod rules;
 
 pub use date::shown as date;
@@ -24,8 +26,8 @@ pub use defaults::{
 pub use editor::Editor;
 pub use load::{bounded, installed, load, trusted, File, POLICY};
 pub use rules::{
-    Alias, Args, Command, Digest, Expression, Grant, Host, Item, Options, Person, Policy, Runas,
-    Spec, Tag, Tags, Task, What, Who, Wish,
+    Alias, Args, Command, Digest, Expression, Grant, Host, Item, Options, Person, Policy, Roots,
+    Runas, Site, Spec, Tag, Tags, Task, What, Who, Wish,
 };
 
 use std::{fmt, path::PathBuf};
@@ -74,6 +76,8 @@ impl Error {
             "invalid timeout",
             "invalid not",
             "values for \"CWD\"",
+            "values for \"CHROOT\"",
+            "empty netgroup",
             "unterminated",
         ];
         self.why.starts_with("syntax error") || others.iter().any(|own| self.why.starts_with(own))

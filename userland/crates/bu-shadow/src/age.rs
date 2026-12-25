@@ -77,6 +77,23 @@ fn list(row: &Row, iso: bool) -> Result<()> {
     );
     Ok(())
 }
+/// The dates of the caller's own account, for a chage that is set-user-ID root. It
+/// gives that up before it says anything, because the environment names the files
+/// that the names of the months come from.
+pub fn own(args: &Args, real: u32) -> Result<()> {
+    let [login] = args.0.operands.as_slice() else {
+        return Err(Kind::Combination.with("expected one name"));
+    };
+    let (login, root) = (login.as_bytes(), Path::new("/"));
+    trusted(root)?;
+    let mut db = Db::load(root)?;
+    bu_sys::process::setgid(bu_sys::real_gid()).map_err(ioerr)?;
+    bu_sys::process::setuid(real).map_err(ioerr)?;
+    match index(&db.users, login) {
+        Some(i) if number(&db.users[i][2])? != real => Err("Permission denied.".into()),
+        _ => change(&mut db, args, login),
+    }
+}
 pub fn change(db: &mut Db, args: &Args, user: &[u8]) -> Result<()> {
     if index(&db.users, user).is_none() {
         // The reference names the file it searched: with -P db, db//etc/passwd.

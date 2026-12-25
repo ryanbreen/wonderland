@@ -239,6 +239,7 @@ fn line(info: &Info, id: &[u8], zone: &Zone) -> Vec<u8> {
     let fields = [
         ("HOST", info.host.as_deref()),
         ("TTY", terminal(info)),
+        ("CHROOT", info.root.as_deref()),
         ("CWD", info.dir.as_deref()),
         ("USER", Some(&info.target[..])),
         ("GROUP", info.group.as_deref()),

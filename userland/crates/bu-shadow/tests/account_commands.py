@@ -2,6 +2,7 @@
 import os
 import fcntl
 from pathlib import Path
+import pty
 import subprocess
 import sys
 import tempfile
@@ -80,9 +81,33 @@ with tempfile.TemporaryDirectory(dir=".") as temp:
 
     run("adduser", "--system", "--group", "daemonx")
     assert b":/nonexistent:/usr/sbin/nologin\n" in (etc / "passwd").read_bytes()
+    # Each method that the original has, but for yescrypt and the clear text.
+    for args, start in (
+        (("-c", "SHA256", "-s", "999"), b"$5$rounds=1000$"), (("-c", "MD5"), b"$1$"), (("-m",), b"$1$"),
+        (("-c", "DES"), b""), (("-c", "SHA512", "-s", "2000"), b"$6$rounds=2000$"),
+    ):
+        run("chpasswd", *args, data=b"a:secret22\n")
+        run("chgpasswd", *args, data=b"staff:secret22\n")
+        for name in ("shadow", "gshadow"):
+            field = next(row for row in (etc / name).read_bytes().splitlines() if row[:2] in (b"a:", b"st")).split(b":")[1]
+            assert field.startswith(start) and (start or len(field) == 13), (args, field)
     before = (etc / "shadow").read_bytes()
-    run("chpasswd", "-c", "SHA256", "-s", "1000", data=b"a:secret22\n", success=False)
+    for method in ("YESCRYPT", "NONE", "BCRYPT", "sha512"):
+        run("chpasswd", "-c", method, data=b"a:secret22\n", success=False,
+            says=b"unsupported crypt method: " + method.encode())
+        run("chgpasswd", "-c", method, data=b"staff:secret22\n", success=False)
     assert (etc / "shadow").read_bytes() == before
+    run("newusers", data=b"batch:::batchers:::\n")
+    assert b"batchers:*::\n" in (etc / "gshadow").read_bytes()
+    run("userdel", "batch")
+    run("groupdel", "batchers")
+    (etc / "default").mkdir()
+    put("default/useradd", b"SHELL=/bin/sh\n")
+    run("useradd", "-D", "-b", "/people")
+    assert (etc / "default/useradd-").read_bytes() == b"SHELL=/bin/sh\n"
+    for file in (etc / "default").iterdir():
+        file.unlink()
+    (etc / "default").rmdir()
 
     shadow = etc / "shadow"
     before = shadow.read_bytes()
@@ -96,7 +121,19 @@ with tempfile.TemporaryDirectory(dir=".") as temp:
     assert b"b:" + hashes[1] not in shadow.read_bytes()
     before = shadow.read_bytes()
     run("passwd", "b", data=b"abc\nabd\n", success=False)
+    run("passwd", "-s", "b", data=b"\n", success=False)
     assert shadow.read_bytes() == before
+    run("passwd", "--stdin", "b", data=b"abc\nabd\n")
+    assert shadow.read_bytes() != before
+    # That is also so where it is a terminal, but not the one that controls passwd.
+    before = shadow.read_bytes()
+    master, slave = pty.openpty()
+    os.write(master, b"abc\n")
+    result = subprocess.run([bins / "passwd", "--root", etc.parent, "-s", "b"], stdin=slave, capture_output=True,
+                            start_new_session=True, timeout=60, check=False)
+    assert result.returncode == 0 and shadow.read_bytes() != before, result
+    os.close(master)
+    os.close(slave)
     run("passwd", "-l", "a")
     assert b"a:!" + hashes[0] in shadow.read_bytes()
     run("passwd", "-u", "a")
@@ -115,7 +152,7 @@ with tempfile.TemporaryDirectory(dir=".") as temp:
     run("vipw", "-s", editor=f"{editor} 7 'a b'", success=False,
         says=b"<7><a b><shadow>vipw: " + os.fsencode(editor) + b" 7 'a b' returned with status 7\n"
              b"vipw: /etc/shadow is unchanged\n")
-    assert sorted(p.name for p in etc.iterdir()) == [".pwd.lock", "group", "gshadow", "passwd", "shadow"]
+    assert {p.name.rstrip("-") for p in etc.iterdir()} == {".pwd.lock", "group", "gshadow", "passwd", "shadow"}
     foreign = etc / "group.lock"
     foreign.write_bytes(b"busy")
     # The staged file belongs to the holder of that lock.
@@ -126,6 +163,21 @@ with tempfile.TemporaryDirectory(dir=".") as temp:
     assert staged.read_bytes() == b"staged"
     staged.unlink()
     foreign.unlink()
+
+    # Of each file that an edit replaces, the old one stays, and one with a password
+    # is for root alone. A link in its place goes.
+    group, kept = etc / "group", etc / "group-"
+    old = group.read_bytes()
+    group.write_bytes(old.replace(b"wheel:x:", b"wheel:" + hashes[0] + b":"))
+    kept.unlink(missing_ok=True)
+    kept.symlink_to("/dev/null")
+    run("groupadd", "later")
+    assert kept.read_bytes().count(hashes[0]) == 1 and kept.lstat().st_mode & 0o7777 == 0o600
+    group.write_bytes(old)
+    (etc / "gshadow").write_bytes((etc / "gshadow-").read_bytes())
+    run("groupadd", "later")
+    assert kept.read_bytes() == old and kept.stat().st_mode & 0o7777 == 0o644
+    assert (etc / "gshadow-").stat().st_mode & 0o7777 == 0o600
 
     # The editor announces readiness only after the private copy exists.
     editor.write_text('#!/bin/sh\nprintf "ready\\n"\nread end\n')
@@ -146,4 +198,4 @@ with tempfile.TemporaryDirectory(dir=".") as temp:
         assert writer.returncode == -9
         fcntl.lockf(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     assert shadow.read_bytes() == before
-    assert sorted(p.name for p in etc.iterdir()) == [".pwd.lock", "group", "gshadow", "passwd", "shadow"]
+    assert {p.name.rstrip("-") for p in etc.iterdir()} == {".pwd.lock", "group", "gshadow", "passwd", "shadow"}

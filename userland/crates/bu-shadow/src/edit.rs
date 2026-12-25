@@ -68,6 +68,13 @@ impl Defaults {
             if let Some(bytes) = read(root, file, 0o644)? {
                 config.parse(&bytes);
             }
+            if file == "login.defs" {
+                // A value can be in quotation marks there.
+                for value in config.0.values_mut() {
+                    let bare = |v: &[u8]| Some(v.strip_prefix(b"\"")?.strip_suffix(b"\"")?.to_vec());
+                    *value = bare(value).unwrap_or(std::mem::take(value));
+                }
+            }
         }
         Ok(config)
     }
@@ -487,6 +494,38 @@ fn ranges(root: &Path) -> Result<BTreeMap<&'static str, Vec<u8>>> {
     }
     Ok(all)
 }
+/// Give a user who has none the subordinate IDs that login.defs(5) sets, in each
+/// file that exists. An error comes with the kind of the IDs.
+pub(super) fn give_ranges(
+    db: &mut Db,
+    c: &Defaults,
+    root: &Path,
+    user: &[u8],
+) -> std::result::Result<(), (&'static str, Failure)> {
+    for (file, ..) in subids::FILES {
+        let (kind, name) = match file {
+            "subuid" => ("user", "UID"),
+            _ => ("group", "GID"),
+        };
+        let Some(before) = read(root, file, 0o644).map_err(|why| (kind, why.into()))? else {
+            continue;
+        };
+        // Others of the same input can have some already.
+        let (_, text) = db.subids.entry(file).or_insert_with(|| (before.clone(), before));
+        let number = |end, usual| c.number(&format!("SUB_{name}_{end}"), usual).map_err(|why| (kind, why));
+        let count = number("COUNT", 65536)?;
+        let range = (number("MIN", 100_000)?, number("MAX", 600_100_000)?);
+        if count == 0 || subids::has(text, user) {
+            continue;
+        }
+        let at = subids::free(text, range, count).ok_or_else(|| {
+            let why = format!("Can't get unique subordinate {name} range");
+            (kind, Failure::from(why))
+        })?;
+        subids::give(text, user, (at, at + u64::from(count) - 1));
+    }
+    Ok(())
+}
 /// Options that cannot act here, or not together.
 fn check_add(a: &Args) -> Result<()> {
     for (one, other, text) in [
@@ -544,7 +583,7 @@ impl Files {
     pub(super) fn before(&self, root: &Path) -> Result<ac::Made> {
         let mut made = ac::Made::default();
         if let Some((from, to)) = &self.moved {
-            made.move_home(from.clone(), to.clone())
+            made.move_home(root, from.clone(), to.clone())
                 .map_err(|why| Kind::Files.with(why))?;
         }
         let Some(new) = &self.new else {
@@ -723,20 +762,11 @@ pub(super) fn add(db: &mut Db, a: &Args, root: &Path, user: &[u8]) -> Result<Fil
     membership(db, a, Some(setting("groups", "GROUPS")), user, Some(user))?;
     let person = !system && uid >= min;
     if (person || a.has("add-subids-for-system")) && uid <= max {
-        for (file, before) in ranges(root)? {
-            let mut text = before.clone();
-            let kind = if file == "subuid" { "SUB_UID" } else { "SUB_GID" };
-            let count = c.number(&format!("{kind}_COUNT"), 65536)?;
-            let first = c.number(&format!("{kind}_MIN"), 100_000)?;
-            let last = c.number(&format!("{kind}_MAX"), 600_100_000)?;
-            if count == 0 || subids::has(&text, user) {
-                continue;
-            }
-            let at = subids::free(&text, (first, last), count)
-                .ok_or_else(|| format!("no range of {count} IDs is free for /etc/{file}"))?;
-            subids::give(&mut text, user, (at, at + u64::from(count) - 1));
-            db.subids.insert(file, (before, text));
-        }
+        give_ranges(db, &c, root, user).map_err(|(kind, why)| {
+            let status = Kind::Status(if kind == "user" { 16 } else { 18 });
+            let line = format!("can't create subordinate {kind} IDs");
+            status.with(String::from(why)).and(line)
+        })?;
     }
     let mut new = New {
         user: user.to_vec(),
@@ -851,12 +881,25 @@ impl Removal {
             mailbox,
         })
     }
-    /// Whether the home that would go is another account's too, or has another's
-    /// in it. One that stays in any case is not looked at.
-    pub(super) fn shares_home(&self, db: &Db, root: &Path) -> Result<bool> {
-        let (home, place) = &self.home;
+    /// Why the home that would go is not this account's alone: it is another's too,
+    /// or has another's in it, or has something mounted in it, which would go as
+    /// well. One that stays in any case is not looked at.
+    pub(super) fn shares_home(&self, db: &Db, root: &Path) -> Result<Option<String>> {
+        let (home, Some(Ok(place))) = &self.home else {
+            return Ok(None);
+        };
         let others: Vec<_> = db.users.iter().map(|u| path(&u[5])).collect();
-        Ok(matches!(place, Some(Ok(_))) && ac::home_in_use(root, path(home), &others)?)
+        if let Some(at) = ac::home_in_use(root, path(home), &others)? {
+            let (user, home) = (shown(&db.users[at][0]), place.display());
+            return Ok(Some(format!("user '{user}' has a home in {home} too")));
+        }
+        // Of a link only the link goes.
+        if fs::symlink_metadata(place).is_ok_and(|m| m.is_dir()) {
+            if let Some(mount) = ac::mounted_in(place)? {
+                return Ok(Some(format!("{} is a mount point", mount.display())));
+            }
+        }
+        Ok(None)
     }
     pub(super) fn run(&self, tool: &str, root: &Path) -> Result<()> {
         let absent = |what: &[u8], place: &[u8]| {
@@ -908,17 +951,24 @@ pub(super) fn user(
     let uid = number(&db.users[i][2])?;
     let home = db.users[i][5].clone();
     let deleting = tool == "userdel";
-    if deleting && uid == 0 {
+    // Somebody has to be root afterward.
+    let roots = db.users.iter().filter(|u| parse::id(&u[2]) == Some(0)).count();
+    if deleting && uid == 0 && (user == b"root" || roots == 1) {
         return Err("protected system account".into());
     }
-    if live
-        && (deleting || ["login", "home", "uid"].iter().any(|key| a.has(key)))
-        && !a.has("force")
-        && ac::user_has_process(root, uid)?
-    {
-        return Err(Kind::InUse.with("user has running processes"));
-    }
+    // The name, the IDs, and the home of an account stay while a process of it runs.
+    let idle = || match live.then(|| ac::user_process(root, uid)).transpose()?.flatten() {
+        Some(pid) => {
+            let why = format!("user {} is currently used by process {pid}", shown(user));
+            Err(Kind::InUse.with(why))
+        }
+        None => Ok(()),
+    };
     if deleting {
+        match idle() {
+            Err(why) if why.kind == Kind::InUse && a.has("force") => why.report(tool),
+            idle => idle?,
+        }
         let row = db.users.remove(i);
         db.passwords.remove(j);
         for (file, before) in ranges(root)? {
@@ -929,30 +979,34 @@ pub(super) fn user(
         // The -r of userdel is about files, so no option speaks of groups.
         membership(db, &Args::none(), None, user, None)?;
         if let Some(k) = index(&db.groups, user) {
-            // The user group stays while it has members, as the reference says.
-            if db.groups[k][2] == row[3] && !db.groups[k][3].is_empty() {
-                warning(
-                    tool,
-                    &[
-                        b"group ",
-                        user,
-                        b" not removed because it has other members.",
-                    ],
-                )
-            }
-            if db.groups[k][2] == row[3]
-                && db.groups[k][3].is_empty()
-                && !db.users.iter().any(|u| u[3] == row[3])
-                && Defaults::load(root)?.value("USERGROUPS_ENAB", b"yes") == b"yes"
-            {
+            // The reference says why the group of the user's name stays.
+            let theirs = db.users.iter().any(|u| u[3] == db.groups[k][2]);
+            let stays: Option<&[u8]> = if db.groups[k][2] != row[3] {
+                Some(b" not removed because it is not the primary group of user ")
+            } else if !db.groups[k][3].is_empty() {
+                Some(b" not removed because it has other members.")
+            } else if theirs && !a.has("force") {
+                Some(b" is the primary group of another user and is not removed.")
+            } else {
+                None
+            };
+            if Defaults::load(root)?.value("USERGROUPS_ENAB", b"yes") != b"yes" {
+                // It is a group like any other.
+            } else if let Some(why) = stays {
+                let of: [&[u8]; 2] = match db.groups[k][2] != row[3] {
+                    true => [user, b"."],
+                    false => [b"", b""],
+                };
+                warning(tool, &[b"group ", user, why, of[0], of[1]]);
+            } else {
                 remove_group(db, k)
             }
         }
         let mut files = Files::default();
         if a.has("remove") {
             let removal = Removal::find(tool, root, user, &home, uid)?;
-            if removal.shares_home(db, root)? {
-                return Err("shared home".into());
+            if let Some(why) = removal.shares_home(db, root)? {
+                return Err(format!("shared home: {why}").into());
             }
             files.removal = Some(removal);
         }
@@ -1020,19 +1074,32 @@ pub(super) fn user(
             hash.remove(0);
         }
     }
-    if let Some(v) = a.get("home").map(trimmed) {
-        if !v.is_empty() && !parse::absolute(v) {
-            return Err(Kind::Value.with("homedir must be an absolute path"));
-        }
+    let place = a.get("home").map(trimmed);
+    if place.is_some_and(|v| !v.is_empty() && !parse::absolute(v)) {
+        return Err(Kind::Value.with("homedir must be an absolute path"));
+    }
+    if new != user || new_uid != uid || place.is_some_and(|v| v != home) {
+        idle()?;
+    }
+    if let Some(v) = place {
         db.users[i][5] = v.to_vec();
         if a.has("move-home") && path(v) != path(&home) {
-            let dest = ac::home_path(root, path(v))?;
-            if dest.try_exists().map_err(ioerr)? || fs::symlink_metadata(&dest).is_ok() {
-                return Err(Kind::Files.with(format!("directory {} exists", shown(v))));
+            let dest = ac::home_path(root, path(v));
+            if let Ok(dest) = &dest {
+                if dest.try_exists().map_err(ioerr)? || fs::symlink_metadata(dest).is_ok() {
+                    return Err(Kind::Files.with(format!("directory {} exists", shown(v))));
+                }
             }
             match ac::own_home(root, path(&home), uid)? {
                 Some(_) if uid == 0 => return Err("unsafe home".into()),
-                Some(old) => files.moved = Some((old, dest)),
+                Some(old) => {
+                    let dest = dest.map_err(|why| {
+                        let (from, to) = (shown(&home), shown(v));
+                        let text = format!("cannot rename directory {from} to {to}: {why}");
+                        Kind::Files.with(text)
+                    })?;
+                    files.moved = Some((old, dest))
+                }
                 None => warning(
                     "usermod",
                     &[

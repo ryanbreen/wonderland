@@ -12,9 +12,10 @@ With one operand it checks that file alone.
 It asks whether to delete a line without the right fields, a line of a user who has another one, and a line of shadow without a user in passwd.
 It asks whether to add a user without a line in shadow, with the password field of passwd and the aging of login.defs(5).
 It also reports a user name that a new account cannot have, user ID 4294967295, a user whose group, home directory, or shell does not exist, a home that is not a directory, a shell that is one, a user in shadow whose password field in passwd is not x, and a password change in the future.
+A missing home is no fault of an account whose ID is between SYS_UID_MIN and SYS_UID_MAX of login.defs(5), or whose home is the NONEXISTENT of that file.
 A line of passwd or shadow that starts with + or \- is for NIS, and is left as it is.
 .PP
-The files are written once, after the last question, and each old file stays beside the new one with \- at the end of its name.
+The files are written once, after the last question, and each old file stays beside the new one with \- at the end of its name. If the old passwd has a password, only root can read that copy. The copy of shadow keeps its group, which can at most read it.
 pwck takes the locks before the first question and lets go of them, so that nobody waits for an answer, and takes them again to write.
 When a file has changed meanwhile, it writes nothing, and the exit status is 5.
 The locks are .pwd.lock and the files passwd.lock, shadow.lock, group.lock, and gshadow.lock for files with the usual names in a directory named etc, and otherwise a file with .lock at the end of the name of each operand.
@@ -51,7 +52,7 @@ A lock file of an operand outside an etc directory is never replaced, even when 
 .PP
 \-s of the original also sorts what is behind an entry of NIS in shadow.
 .PP
-A new file over 1 MiB, which no login reads, is refused with exit status 5.
+A new file over 1 MiB, which no login reads, is refused with exit status 5. If only the last line break is too much, it is left out.
 .SH HOSTS
 On macOS the accounts are not in /etc/passwd, so pwck refuses there with status 2,
 unless there are operands or \-R names another tree.
