@@ -563,8 +563,7 @@ fn a_conflict_keeps_the_journal_and_the_original_files() {
         fs::write(file("shadow"), b"hand:!:1::::::\n").unwrap();
         for tool in ["chage -M 30 ann", "vipw"] {
             let done = attempt(root, tool);
-            // The test runner prints the error of a failed test there.
-            let error = String::from_utf8_lossy(&done.stdout);
+            let error = String::from_utf8_lossy(&done.stderr);
             assert!(!done.status.success(), "{n}, {tool}");
             assert!(
                 error.contains("shadow changed after a lost edit")
@@ -686,7 +685,7 @@ fn a_file_that_grows_past_the_limit_changes_nothing() {
     let text = line.repeat((1 << 20) / line.len());
     fs::write(root.join("etc/subuid"), &text).unwrap();
     let done = attempt(&root, "usermod --add-subuids 200000-265535 ann");
-    let said = String::from_utf8_lossy(&done.stdout);
+    let said = String::from_utf8_lossy(&done.stderr);
     assert!(said.contains("subuid would exceed 1 MiB"), "{said}");
     assert_eq!(fs::read_to_string(root.join("etc/subuid")).unwrap(), text);
     command(&root, "groupadd new");
@@ -967,7 +966,7 @@ fn an_unexpected_state_is_refused_and_left_as_it_is() {
         let before = contents(&etc);
         for tool in ["chage -M 30 ann", "vipw"] {
             let done = attempt(&root, tool);
-            let error = String::from_utf8_lossy(&done.stdout);
+            let error = String::from_utf8_lossy(&done.stderr);
             if done.status.success()
                 || !error.contains(private.to_str().unwrap())
                 || contents(&etc) != before
@@ -1037,7 +1036,7 @@ fn a_published_file_without_the_marker_is_refused() {
             before.retain(|(path, _)| !path.ends_with("publishing"));
             let mut refused = |before: &[_], tool| {
                 let done = attempt(root, tool);
-                let error = String::from_utf8_lossy(&done.stdout);
+                let error = String::from_utf8_lossy(&done.stderr);
                 let kept = contents(&etc) == before;
                 if done.status.success() || !error.contains(named) || !kept {
                     wrong.push(format!("{n}, {tool}"));
@@ -1093,7 +1092,7 @@ fn a_published_file_with_only_the_originals_left_is_refused() {
             let before = contents(&etc);
             for tool in ["chage -l ann", "vigr"] {
                 let done = attempt(root, tool);
-                let error = String::from_utf8_lossy(&done.stdout);
+                let error = String::from_utf8_lossy(&done.stderr);
                 if done.status.success()
                     || !error.contains(private.to_str().unwrap())
                     || contents(&etc) != before
