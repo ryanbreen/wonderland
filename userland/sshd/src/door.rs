@@ -1,16 +1,26 @@
 //! The listeners, and the limit on connections that have not logged in yet.
-use crate::{config::Startups, file::Config, patterns};
-use bu_sys::socket::{self, Kind, Setting};
+use crate::{config::Startups, file::Config, patterns, penalty::Penalties};
+use bu_sys::{
+    handlers::caught,
+    shell::wait,
+    signal::SIGCHLD,
+    socket::{self, Kind, Setting},
+};
 use std::{
+    collections::HashMap,
     io::{self, PipeReader, Read, Write},
     net::{SocketAddr, TcpListener, TcpStream},
     os::fd::AsFd,
+    process::ExitStatus,
     thread::sleep,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 /// What a client reads whose connection is one too many.
 const FULL: &[u8] = b"Not allowed at this time\r\n";
+/// How soon to look again for the end of a connection, in milliseconds, for a signal that came
+/// just before the wait began.
+const LATER: i32 = 10_000;
 
 /// How many connections may wait without a login.
 #[derive(Clone, Copy)]
@@ -47,24 +57,36 @@ impl Limits {
     }
 }
 
-/// Connections that have not logged in, each with the pipe that its process
-/// holds until then.
+/// The connections. One without a login has a pipe that its process holds until it ends. There can
+/// be any number with one, so these have no open file here, and SIGCHLD tells that one ended.
 pub struct Door {
     listeners: Vec<TcpListener>,
-    waiting: Vec<Guest>,
+    guests: Vec<Guest>,
+    users: HashMap<i32, SocketAddr>,
+    ended: Vec<End>,
+    /// How many times SIGCHLD had come when all users were looked at.
+    seen: u32,
     limits: Limits,
+    pub penalties: Option<Penalties>,
     /// The listener to serve first, so that a busy one leaves room.
     turn: usize,
 }
 struct Guest {
     pipe: PipeReader,
     peer: SocketAddr,
+    pid: i32,
+}
+/// A connection whose process has ended.
+pub struct End {
+    pub peer: SocketAddr,
+    /// Whether a user had logged in.
+    pub known: bool,
+    pub status: Option<ExitStatus>,
 }
 /// What ended a wait.
 pub enum Event {
     Client(TcpStream, SocketAddr),
-    /// The connection of this peer ended before a login.
-    Gone(SocketAddr),
+    Over(End),
     /// Nothing within the time that the caller gave.
     Quiet,
 }
@@ -90,56 +112,97 @@ impl Door {
         }
         (!listeners.is_empty()).then_some(Self {
             listeners,
-            waiting: Vec::new(),
+            guests: Vec::new(),
+            users: HashMap::new(),
+            ended: Vec::new(),
+            seen: 0,
             limits,
+            penalties: None,
             turn: 0,
         })
     }
     pub fn addresses(&self) -> impl Iterator<Item = SocketAddr> + '_ {
         self.listeners.iter().filter_map(|l| l.local_addr().ok())
     }
-    /// Count a connection until its process writes to the pipe, or ends.
-    pub fn count(&mut self, pipe: PipeReader, peer: SocketAddr) {
-        self.waiting.push(Guest { pipe, peer });
+    /// Keep a connection until its process ends. It counts as one without a login until that
+    /// writes to the pipe.
+    pub fn count(&mut self, pipe: PipeReader, peer: SocketAddr, pid: i32) {
+        self.guests.push(Guest { pipe, peer, pid });
+    }
+    /// Look which users have gone.
+    fn look(&mut self) {
+        self.seen = caught(SIGCHLD);
+        let ended = &mut self.ended;
+        self.users.retain(|&pid, &mut peer| {
+            let status = match status(pid, false) {
+                Err(Runs) => return true,
+                Ok(status) => status,
+            };
+            ended.push(End {
+                peer,
+                known: true,
+                status,
+            });
+            false
+        });
     }
     /// The limit that a new connection of this peer is over.
     fn full(&self, peer: SocketAddr) -> Option<&'static str> {
         let limits = &self.limits;
-        if limits.startups.refuse(self.waiting.len(), chance()) {
+        if limits.startups.refuse(self.guests.len(), chance()) {
             return Some("MaxStartups");
         }
         let near = |guest: &&Guest| {
             let bits = limits.bits[usize::from(peer.is_ipv6())];
             patterns::within(guest.peer.ip(), peer.ip(), bits)
         };
-        let source = self.waiting.iter().filter(near).count();
+        let source = self.guests.iter().filter(near).count();
         let over = |most| u32::try_from(source).unwrap_or(u32::MAX) >= most;
         limits
             .source
             .is_some_and(over)
             .then_some("PerSourceMaxStartups")
     }
-    /// Wait for a client, for a connection that ended before its login, or for
-    /// `timeout` milliseconds, without end when it is negative.
+    /// Wait for a client, for the end of a connection, or for `timeout` milliseconds, without end
+    /// when it is negative.
     pub fn next(&mut self, timeout: i32) -> io::Result<Event> {
         loop {
-            let pipes = self.waiting.iter().map(|guest| guest.pipe.as_fd());
+            if self.seen != caught(SIGCHLD) {
+                self.look();
+            }
+            if let Some(end) = self.ended.pop() {
+                return Ok(Event::Over(end));
+            }
+            let looks = timeout < 0 && !self.users.is_empty();
+            let pipes = self.guests.iter().map(|guest| guest.pipe.as_fd());
             let sockets = self.listeners.iter().map(AsFd::as_fd);
             let all: Vec<_> = pipes.chain(sockets).collect();
-            let ready = match bu_sys::terminal::poll_inputs(&all, timeout) {
-                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-                ready => ready?,
-            };
+            let ready =
+                match bu_sys::terminal::poll_inputs(&all, if looks { LATER } else { timeout }) {
+                    Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                    ready => ready?,
+                };
             if !ready.contains(&true) {
+                if looks {
+                    self.look();
+                    continue;
+                }
                 return Ok(Event::Quiet);
             }
-            let (pipes, sockets) = ready.split_at(self.waiting.len());
+            let (pipes, sockets) = ready.split_at(self.guests.len());
             if let Some(at) = pipes.iter().position(|ready| *ready) {
-                let mut guest = self.waiting.swap_remove(at);
-                match guest.pipe.read(&mut [0]) {
-                    Ok(1) => continue,
-                    _ => return Ok(Event::Gone(guest.peer)),
+                let mut guest = self.guests.swap_remove(at);
+                if let Ok(1) = guest.pipe.read(&mut [0]) {
+                    self.users.insert(guest.pid, guest.peer);
+                    // It can have ended before this.
+                    self.look();
+                    continue;
                 }
+                return Ok(Event::Over(End {
+                    peer: guest.peer,
+                    known: false,
+                    status: status(guest.pid, true).unwrap_or(None),
+                }));
             }
             let count = self.listeners.len();
             let mut order = (0..count).map(|n| (n + self.turn) % count);
@@ -157,19 +220,39 @@ impl Door {
                 }
                 _ => continue,
             };
-            if let Some(limit) = self.full(peer) {
-                if client.set_nonblocking(true).is_ok() {
-                    let _ = client.write_all(FULL);
-                }
-                bu_sys::eprintln!(
-                    "sshd: drop connection #{} from {peer}: {limit}",
-                    self.waiting.len()
-                );
-                continue;
-            }
-            client.set_nonblocking(false)?;
-            return Ok(Event::Client(client, peer));
+            let penalty = self.penalties.as_mut();
+            let penalty = penalty.and_then(|all| all.refusal(peer.ip(), Instant::now()));
+            let why = match penalty {
+                Some(cause) => format!("penalty for {cause}"),
+                None => match self.full(peer) {
+                    Some(limit) => {
+                        if client.set_nonblocking(true).is_ok() {
+                            let _ = client.write_all(FULL);
+                        }
+                        limit.into()
+                    }
+                    None => {
+                        client.set_nonblocking(false)?;
+                        return Ok(Event::Client(client, peer));
+                    }
+                },
+            };
+            let waiting = self.guests.len();
+            bu_sys::eprintln!("sshd: drop connection #{waiting} from {peer}: {why}");
         }
+    }
+}
+/// A process has not ended yet.
+struct Runs;
+/// How a process ended, if anyone can tell. With `hang`, wait until it has.
+fn status(pid: i32, hang: bool) -> Result<Option<ExitStatus>, Runs> {
+    loop {
+        return match wait(pid, hang, false) {
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Ok(None) => Err(Runs),
+            Ok(Some((_, status))) => Ok(Some(status)),
+            Err(_) => Ok(None),
+        };
     }
 }
 /// A listener that does not wait. One for IPv6 leaves IPv4 to its own.
@@ -200,12 +283,10 @@ fn chance() -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::net::Ipv4Addr;
+    use std::net::{IpAddr, Ipv4Addr};
 
-    fn free() -> SocketAddr {
-        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-        listener.local_addr().unwrap()
-    }
+    /// Any port that is free.
+    const FREE: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0);
     fn client(door: &mut Door) -> SocketAddr {
         match door.next(5000).unwrap() {
             Event::Client(_, peer) => peer,
@@ -222,8 +303,11 @@ mod tests {
     fn every_address_listens_and_a_taken_one_is_left_out() {
         let taken = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let busy = taken.local_addr().unwrap().to_string().parse().unwrap();
-        let (one, two) = (free(), free());
-        let mut door = Door::open(&[one, busy, two], false, Limits::default()).unwrap();
+        let mut door = Door::open(&[FREE, busy, FREE], false, Limits::default()).unwrap();
+        let ports: Vec<_> = door.addresses().collect();
+        let [one, two] = ports[..] else {
+            panic!("{ports:?}");
+        };
         for to in [two, one, two] {
             let (_stream, own) = dial(to);
             assert_eq!(client(&mut door), own);
@@ -234,7 +318,6 @@ mod tests {
 
     #[test]
     fn connections_without_a_login_are_limited() {
-        let to = free();
         let limit = Limits {
             startups: Startups {
                 start: 1,
@@ -243,11 +326,16 @@ mod tests {
             },
             ..Limits::default()
         };
-        let mut door = Door::open(&[to], false, limit).unwrap();
+        let mut door = Door::open(&[FREE], false, limit).unwrap();
+        let to = door.addresses().next().unwrap();
         let (_first, own) = dial(to);
         assert_eq!(client(&mut door), own);
         let (pipe, mut login) = io::pipe().unwrap();
-        door.count(pipe, own);
+        // It runs until its input ends.
+        let (input, stay) = io::pipe().unwrap();
+        let mut child = std::process::Command::new("cat");
+        let child = child.stdin(input).spawn().unwrap();
+        door.count(pipe, own, child.id() as i32);
 
         let (mut second, _) = dial(to);
         assert!(matches!(door.next(200).unwrap(), Event::Quiet));
@@ -261,19 +349,32 @@ mod tests {
         assert_eq!(client(&mut door), own);
 
         // So does a process that ends without one.
-        let (pipe, login) = io::pipe().unwrap();
-        door.count(pipe, own);
-        drop(login);
-        assert!(matches!(door.next(5000).unwrap(), Event::Gone(peer) if peer == own));
+        let (pipe, end) = io::pipe().unwrap();
+        door.count(pipe, own, 2);
+        drop(end);
+        let over = door.next(5000).unwrap();
+        assert!(matches!(over, Event::Over(end) if (end.peer, end.known) == (own, false)));
         let (_fourth, own) = dial(to);
         assert_eq!(client(&mut door), own);
+
+        // The end of a connection is news after its login too, when no pipe can tell it.
+        assert!(login.write_all(&[1]).is_err());
+        drop(stay);
+        while door.ended.is_empty() {
+            sleep(Duration::from_millis(1));
+            door.look();
+        }
+        let Event::Over(end) = door.next(5000).unwrap() else {
+            panic!("not over");
+        };
+        assert!(end.known && end.status.is_some_and(|status| status.success()));
     }
     #[test]
     fn one_source_can_be_limited_on_its_own() {
         let mut config = Config::default();
         let text = b"PerSourceMaxStartups 2\nPerSourceNetBlockSize 24:64\nMaxStartups 9";
         config.file(b"c", text).unwrap();
-        let mut door = Door::open(&[free()], false, Limits::new(&config)).unwrap();
+        let mut door = Door::open(&[FREE], false, Limits::new(&config)).unwrap();
         let peer = |text: &str| -> SocketAddr { text.parse().unwrap() };
         let mut kept = Vec::new();
         let six = ["[2001:db8::1]:5", "[2001:db8::2]:5"];
@@ -283,7 +384,7 @@ mod tests {
         {
             assert_eq!(door.full(peer(guest)), None);
             let (pipe, login) = io::pipe().unwrap();
-            door.count(pipe, peer(guest));
+            door.count(pipe, peer(guest), 1);
             kept.push(login);
         }
         let over = Some("PerSourceMaxStartups");

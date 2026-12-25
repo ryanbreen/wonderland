@@ -45,7 +45,8 @@ pub fn text(settings: &Settings, to: Option<&Connection>) -> Vec<u8> {
                     }
                 }
             },
-            "allowusers" | "denyusers" | "allowgroups" | "denygroups" | "acceptenv" => {
+            "allowusers" | "denyusers" | "allowgroups" | "denygroups" | "acceptenv"
+            | "hostcertificate" => {
                 for value in config.every(name, to).into_iter().flatten() {
                     line(&[value]);
                 }
@@ -69,6 +70,13 @@ pub fn text(settings: &Settings, to: Option<&Connection>) -> Vec<u8> {
                 }
             }
             _ if usual.is_empty() => {}
+            "persourcepenalties" => match crate::penalty::settings(config) {
+                Some(all) => {
+                    let all = all.iter().map(|(name, value)| format!("{name}:{value}"));
+                    line(&[all.collect::<Vec<_>>().join(" ").as_bytes()]);
+                }
+                None => line(&[b"no"]),
+            },
             "rekeylimit" => {
                 let (bytes, seconds) = config.renewal(to);
                 line(&[format!("{bytes} {seconds}").as_bytes()]);
