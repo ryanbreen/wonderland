@@ -605,8 +605,9 @@ impl Visual {
             (b'g', b'o') => {
                 let mut left = n - 1;
                 p = Pos::new(1, 0);
-                while left > self.line(p.row).len() && p.row < self.end() {
-                    left -= self.line(p.row).len() + 1;
+                let end = self.editor.buffer.end();
+                while left >= self.line(p.row).len() + end && p.row < self.end() {
+                    left -= self.line(p.row).len() + end;
                     p.row += 1;
                 }
                 p = self.clamp(Pos::new(p.row, left), false);

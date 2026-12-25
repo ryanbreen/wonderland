@@ -1,6 +1,11 @@
 use super::{
-    buffer, buffers::Leaving, diagnostic, file, names, names::Pattern, seen, Editor, Result,
-    FILTER_FAILED, MODIFIED, WRITE,
+    buffer,
+    buffers::Leaving,
+    diagnostic, file,
+    format::{strip_crlf, Format},
+    names,
+    names::Pattern,
+    seen, Editor, Result, FILTER_FAILED, MODIFIED, WRITE,
 };
 use std::{
     ffi::OsStr,
@@ -15,15 +20,26 @@ use std::{
     sync::atomic::{AtomicUsize, Ordering},
 };
 
-fn strip_crlf(data: &mut Vec<u8>) {
-    let mut end = 0;
-    for i in 0..data.len() {
-        if data[i] != b'\r' || data.get(i + 1) != Some(&b'\n') {
-            data[end] = data[i];
-            end += 1;
+/// What was read from a file or a command.
+pub(crate) struct Reading {
+    pub data: Vec<u8>,
+    /// How many bytes the file has.
+    pub size: usize,
+    pub format: Format,
+    /// What to say about a file of ex.
+    pub flags: Option<String>,
+}
+
+impl Reading {
+    /// Something that is already text.
+    fn text(data: Vec<u8>) -> Self {
+        Self {
+            size: data.len(),
+            data,
+            format: Format::Unix,
+            flags: None,
         }
     }
-    data.truncate(end);
 }
 
 /// Whether the user can write a file. Nothing is written to find out.
@@ -124,7 +140,7 @@ impl Editor {
             let _ = self.preserve_all();
         }
         if dirty && !self.buffer.is_empty() {
-            let bytes = self.buffer.bytes();
+            let bytes = self.buffer.format.encode(self.buffer.bytes());
             let current = Path::new(OsStr::from_bytes(&self.name));
             let save = |dir: &Path| file::save_recovery(dir, current, &bytes);
             if save(Path::new(".")).is_err()
@@ -331,7 +347,7 @@ impl Editor {
             .map_err(|_| "Cannot stage filter input")?;
         fs::remove_file(path).map_err(|_| "Cannot unlink filter input")?;
         input
-            .write_all(&self.buffer.range(lo, hi))
+            .write_all(&self.for_command(lo, hi))
             .and_then(|_| input.rewind())
             .map_err(|_| WRITE)?;
         // POSIX ex Escape merges the streams in write order. Drain the
@@ -389,6 +405,14 @@ impl Editor {
         }
         Ok(())
     }
+    /// What a command gets of the text. Measured: its lines end as those of the file.
+    fn for_command(&self, lo: usize, hi: usize) -> Vec<u8> {
+        let text = self.buffer.range(lo, hi);
+        match self.options.ex && !self.compatible {
+            true => self.buffer.format.encode(text),
+            false => text,
+        }
+    }
     /// What a file or a command holds, and for a file of ex what to say about it.
     pub(crate) fn read(
         &mut self,
@@ -396,12 +420,12 @@ impl Editor {
         startup: bool,
         pipe: bool,
         out: &mut dyn Write,
-    ) -> Result<(Vec<u8>, Option<String>)> {
+    ) -> Result<Reading> {
         self.checked(name)?;
         let mut data = if pipe {
             let cmd = &name[1..];
             if self.options.ex {
-                return Ok((self.read_command(cmd)?, None));
+                return Ok(Reading::text(self.read_command(cmd)?));
             }
             let child = self
                 .shell(cmd, out)?
@@ -426,7 +450,12 @@ impl Editor {
                         } else {
                             self.last_error = Some("Cannot open input file");
                         }
-                        return Ok((Vec::new(), None));
+                        // A new file gets the format that comes first.
+                        let mut reading = Reading::text(Vec::new());
+                        if self.options.ex {
+                            reading.format = self.decode(&mut reading.data, true).0;
+                        }
+                        return Ok(reading);
                     }
                     if folder && !self.options.ex {
                         return Err("Cannot read input file");
@@ -444,18 +473,37 @@ impl Editor {
         if self.options.strip_cr {
             strip_crlf(&mut data);
         }
-        self.count(data.len(), out)?;
-        let mut flags = String::new();
-        if startup && self.options.ex {
+        let size = data.len();
+        self.count(size, out)?;
+        if !self.options.ex {
+            return Ok(Reading::text(data));
+        }
+        let mut flags = Vec::new();
+        if startup {
             self.options.readonly |= !can_write(name);
         }
         if self.options.readonly && startup {
-            flags += " [readonly]";
+            flags.push("[readonly]");
         }
-        if !data.is_empty() && !data.ends_with(b"\n") {
-            flags += " [noeol]";
+        let (format, missing) = self.decode(&mut data, startup);
+        if !missing.is_empty() {
+            flags.push(missing);
+        } else if !data.is_empty() && !data.ends_with(b"\n") {
+            flags.push("[noeol]");
         }
-        Ok((data, self.options.ex.then_some(flags)))
+        if size > 0 {
+            flags.push(format.flag());
+        }
+        let mut flags = flags.concat();
+        if !flags.is_empty() {
+            flags.insert(0, ' ');
+        }
+        Ok(Reading {
+            data,
+            size,
+            format,
+            flags: Some(flags),
+        })
     }
     /// What a command prints, its errors too, for :r with a command.
     fn read_command(&mut self, cmd: &[u8]) -> Result<Vec<u8>> {
@@ -487,7 +535,7 @@ impl Editor {
         }
         empty
     }
-    pub(crate) fn load(&mut self, name: &[u8], data: &[u8]) {
+    pub(crate) fn load(&mut self, name: &[u8], data: &[u8], format: Format) {
         self.toggle = false;
         self.loaded = true;
         self.buffer.load(
@@ -496,6 +544,8 @@ impl Editor {
         );
         self.disk = Disk::Unread;
         if self.options.ex {
+            self.buffer.format = format;
+            self.buffer.keep_format();
             self.fasten();
         } else if !name.starts_with(b"!") {
             self.name = name.to_vec()
@@ -512,8 +562,8 @@ impl Editor {
         let pipe = name.starts_with(b"!");
         // A change that comes while the file is read counts as one after it.
         let disk = Disk::now(name);
-        let (data, _) = self.read(name, true, pipe, out)?;
-        self.load(name, &data);
+        let reading = self.read(name, true, pipe, out)?;
+        self.load(name, &reading.data, Format::Unix);
         self.disk = disk;
         Ok(())
     }
@@ -681,8 +731,8 @@ impl Editor {
                     return Err(MODIFIED);
                 }
                 let disk = Disk::now(&name);
-                let (data, _) = self.read(&name, false, pipe, out)?;
-                self.load(&name, &data);
+                let reading = self.read(&name, false, pipe, out)?;
+                self.load(&name, &reading.data, Format::Unix);
                 self.disk = disk;
             }
             b'r' => {
@@ -694,10 +744,10 @@ impl Editor {
                     },
                     |r| r.1,
                 );
-                let (data, flags) = self.read(&name, false, pipe, out)?;
-                let lines = buffer::split(&data);
-                if let Some(flags) = flags {
-                    self.tell_file(&name, &flags, (lines.len(), data.len()), "");
+                let reading = self.read(&name, false, pipe, out)?;
+                let lines = buffer::split(&reading.data);
+                if let Some(flags) = reading.flags {
+                    self.tell_file(&name, &flags, (lines.len(), reading.size), "");
                 }
                 let count = lines.len();
                 // Measured: ex takes a file into an empty text without the empty line.
@@ -754,7 +804,11 @@ impl Editor {
                 if self.options.ex && !pipe && !current {
                     self.not_loaded(&name)?;
                 }
-                let bytes = self.buffer.range(lo, hi);
+                let format = self.forced.unwrap_or(self.buffer.format);
+                let bytes = match pipe && self.forced.is_none() {
+                    true => self.for_command(lo, hi),
+                    false => format.encode(self.buffer.range(lo, hi)),
+                };
                 let is_new = self.options.ex && !pipe && !path.exists();
                 if pipe {
                     let mut command = self.shell(&name[1..], out)?;
@@ -799,9 +853,15 @@ impl Editor {
                         } else {
                             hi + 1 - lo
                         };
-                        let flag = if is_new { " [New]" } else { "" };
+                        let mut flags = format.flag().to_owned();
+                        if is_new {
+                            flags.insert_str(0, "[New]");
+                        }
+                        if !flags.is_empty() {
+                            flags.insert(0, ' ');
+                        }
                         let done = if adds { " appended" } else { " written" };
-                        self.tell_file(&name, flag, (lines, bytes.len()), done);
+                        self.tell_file(&name, &flags, (lines, bytes.len()), done);
                     }
                     // Measured: a file that has other text too is not the one of this text.
                     // Where Vim is compatible it is, but only :w! writes it.

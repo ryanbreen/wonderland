@@ -13,6 +13,7 @@ pub mod display;
 mod extended;
 mod file;
 mod files;
+mod format;
 mod interrupt;
 mod maps;
 mod messages;
@@ -191,6 +192,8 @@ pub struct Editor {
     open_mode: bool,
     /// Whether the text can replace the file of its name.
     disk: files::Disk,
+    /// The format that a command names for the file that it reads or writes.
+    forced: Option<format::Format>,
     last_pattern: Vec<u8>,
     /// The last pattern in the form that searches, with what it was made from.
     compiled: Option<(Made, Rc<Pattern>)>,

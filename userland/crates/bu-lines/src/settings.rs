@@ -1,6 +1,10 @@
 //! POSIX.1-2024 ex, Set and Edit Options in ex, and the options of Vim's reference
 //! manual (options.txt) that people set most.
-use super::{address::number, Editor, Result, WRITE};
+use super::{
+    address::number,
+    format::{formats, Format},
+    Editor, Result, WRITE,
+};
 use bu_bytes::ByteSlice;
 use std::{collections::BTreeMap, io::Write, os::unix::ffi::OsStringExt};
 
@@ -31,6 +35,8 @@ const OPTIONS: &[Entry] = &[
     ("errorbells", "eb", Flag(false)),
     ("expandtab", "et", Flag(false)),
     ("exrc", "", Flag(false)),
+    ("fileformat", "ff", Text(b"unix")),
+    ("fileformats", "ffs", Text(b"unix,dos")),
     ("gdefault", "gd", Flag(false)),
     ("hidden", "hid", Flag(false)),
     ("hlsearch", "hls", Flag(false)),
@@ -109,8 +115,6 @@ const FIXED: &[(&str, &str, &[&str])] = &[
     ("encoding", "enc", &["=utf-8", "=utf8"]),
     ("fileencoding", "fenc", &["=", "=utf-8", "=utf8"]),
     ("fileencodings", "fencs", &["=utf-8", "=utf8"]),
-    ("fileformat", "ff", &["=unix"]),
-    ("fileformats", "ffs", &["=unix"]),
     ("fixendofline", "fixeol", &[""]),
     ("lazyredraw", "lz", &["no"]),
     ("modeline", "ml", &["no"]),
@@ -148,6 +152,7 @@ fn lookup(key: &[u8]) -> Option<Entry> {
 const LOCAL: &[&str] = &[
     "autoindent",
     "expandtab",
+    "fileformat",
     "linebreak",
     "list",
     "nrformats",
@@ -236,6 +241,11 @@ impl Default for Settings {
 
 impl Settings {
     /// The options of a file that is new.
+    pub(crate) fn fresh_format(&self) -> Format {
+        let name = self.fresh.strings.get("fileformat");
+        name.and_then(|name| Format::from_name(name))
+            .unwrap_or_default()
+    }
     pub(crate) fn fresh(&self) -> Local {
         let mut fresh = self.fresh.clone();
         fresh.flags.insert("readonly", self.only_read);
@@ -327,7 +337,7 @@ impl Editor {
                 }
                 Some((_, _, Text(default))) => {
                     let value = local.strings.get(name).map_or(default, Vec::as_slice);
-                    self.settings.strings.insert(name, value.to_vec());
+                    self.set_text(name, value.to_vec());
                 }
                 None => {}
             }
@@ -458,7 +468,17 @@ impl Editor {
         match key {
             "shell" if !self.settings.shell.is_empty() => &self.settings.shell,
             "term" => &self.settings.term,
+            "fileformats" if self.compatible => b"",
             _ => default,
+        }
+    }
+
+    fn set_text(&mut self, key: &'static str, value: Vec<u8>) {
+        if key == "fileformat" {
+            // It belongs to the text.
+            self.buffer.format = Format::from_name(&value).unwrap_or_default();
+        } else {
+            self.settings.strings.insert(key, value);
         }
     }
 
@@ -466,6 +486,9 @@ impl Editor {
         let Some((key, _, Text(default))) = lookup(name.as_bytes()) else {
             return b"";
         };
+        if key == "fileformat" {
+            return self.buffer.format.name().as_bytes();
+        }
         self.settings
             .strings
             .get(key)
@@ -631,7 +654,7 @@ impl Editor {
         if matches!(key, "paragraphs" | "sections") && !value.units().count().is_multiple_of(2) {
             return Err("Expected character pairs");
         }
-        self.settings.strings.insert(key, value);
+        self.set_text(key, value);
         Ok(())
     }
 
@@ -661,6 +684,7 @@ impl Editor {
             Number(_) => {
                 self.settings.numbers.remove(key);
             }
+            Text(value) if key == "fileformat" => self.set_text(key, value.to_vec()),
             Text(_) => {
                 self.settings.strings.remove(key);
             }
@@ -676,6 +700,7 @@ const LISTS: &[&str] = &[
     "completeopt",
     "directory",
     "display",
+    "fileformats",
     "listchars",
     "nrformats",
 ];
@@ -712,6 +737,8 @@ fn changed(old: &[u8], new: &[u8], change: u8, list: bool) -> Vec<u8> {
 /// Whether an option can have a value. A part that has no meaning here is refused.
 fn is_valid(key: &str, value: &[u8]) -> bool {
     match key {
+        "fileformat" => Format::from_name(value).is_some(),
+        "fileformats" => formats(value).is_some(),
         "nrformats" => value
             .split(|&b| b == b',')
             .all(|part| [&b""[..], b"bin", b"octal", b"hex"].contains(&part)),

@@ -1,6 +1,6 @@
 //! POSIX ed numbers lines from 1 and uses address 0 for insertion at the start.
 //! Marks and global selections follow line identities as offsets change.
-use super::{Result, ADDRESS};
+use super::{format::Format, Result, ADDRESS};
 use std::{
     collections::BTreeMap,
     rc::Rc,
@@ -84,6 +84,9 @@ pub struct Buffer {
     pub(crate) clock: u64,
     version: u64,
     saved: u64,
+    /// How its lines end in its file, and how they did when that was read or written.
+    pub(crate) format: Format,
+    saved_format: Format,
     partial: bool,
     pending: Change,
     /// What the command that runs changed, put in, or copied, for the marks [ and ].
@@ -111,7 +114,11 @@ impl Buffer {
         self.version
     }
     pub fn modified(&self) -> bool {
-        self.version != self.saved
+        self.version != self.saved || self.format != self.saved_format
+    }
+    /// How many bytes end a line in the file.
+    pub fn end(&self) -> usize {
+        self.format.end()
     }
     pub fn line(&self, n: usize) -> Option<&[u8]> {
         self.lines.get(n.checked_sub(1)?).map(|l| l.text.as_ref())
@@ -131,7 +138,12 @@ impl Buffer {
         self.version = self.clock;
     }
     pub(crate) fn saved(&mut self) {
-        self.saved = self.version
+        self.saved = self.version;
+        self.keep_format();
+    }
+    /// The format is the one of the file.
+    pub(crate) fn keep_format(&mut self) {
+        self.saved_format = self.format;
     }
     pub(crate) fn range(&self, lo: usize, hi: usize) -> Vec<u8> {
         let mut bytes = Vec::new();

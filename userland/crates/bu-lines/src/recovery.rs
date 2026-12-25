@@ -255,7 +255,8 @@ impl Editor {
             created: Instant::now(),
             retain: false,
         };
-        let data = self.buffer.bytes();
+        // The bytes that the file would have, from which the format is known again.
+        let data = self.buffer.format.encode(self.buffer.bytes());
         let f = &mut snap.file;
         for part in [
             MAGIC,
@@ -371,8 +372,9 @@ impl Editor {
             return Err(READ);
         }
         let number = self.number_of(&name).unwrap_or(0);
+        let (format, _) = self.decode(&mut data, true);
         self.make_room(number, &name, false);
-        self.load(&name, &data);
+        self.load(&name, &data, format);
         self.disk = super::files::Disk::now(&name);
         self.buffer.mark_recovered();
         Ok(())

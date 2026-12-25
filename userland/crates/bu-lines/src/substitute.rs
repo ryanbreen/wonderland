@@ -113,22 +113,39 @@ pub(crate) struct Confirmation<'a> {
     silent: bool,
     /// Whether there was something to ask about.
     asked: bool,
+    /// The answer to all the matches that are left, after a, l, or q.
+    rest: Option<bool>,
     error: Option<&'static str>,
 }
 
 impl Confirmation<'_> {
     fn accept(&mut self, prefix: &[u8], rest: &[u8], matched: usize) -> bool {
-        // Defer the error until confirmed edits (even on this line) are saved.
-        match self.ask(prefix, rest, matched) {
-            Ok(answer) => answer,
-            Err(error) => {
-                self.error = Some(error);
-                false
+        if let Some(answer) = self.rest {
+            return answer;
+        }
+        loop {
+            // Defer the error until confirmed edits (even on this line) are saved.
+            let answer = match self.ask(prefix, rest, matched) {
+                Ok(answer) => answer,
+                Err(error) => {
+                    self.error = Some(error);
+                    return false;
+                }
+            };
+            // Measured: the first character of a line is the answer, an empty line ends the
+            // command, and another character asks again.
+            match answer {
+                Some(b'y') => return true,
+                Some(b'n') => return false,
+                Some(b'a') => self.rest = Some(true),
+                Some(b'l' | b'q') | None => self.rest = Some(false),
+                Some(_) => continue,
             }
+            return matches!(answer, Some(b'a' | b'l'));
         }
     }
 
-    fn ask(&mut self, prefix: &[u8], rest: &[u8], matched: usize) -> Result<bool> {
+    fn ask(&mut self, prefix: &[u8], rest: &[u8], matched: usize) -> Result<Option<u8>> {
         let columns = |bytes: &[u8], mut col: usize| -> Result<usize> {
             for (i, part) in bytes.split(|&b| b == b'\t').enumerate() {
                 if i != 0 {
@@ -159,8 +176,7 @@ impl Confirmation<'_> {
             writeln!(self.out).map_err(|_| WRITE)?;
             self.out.flush().map_err(|_| WRITE)?;
         }
-        // Affirmative initial in the POSIX locale.
-        Ok(read_line(self.answers)?.is_some_and(|line| matches!(line.first(), Some(b'y' | b'Y'))))
+        Ok(read_line(self.answers)?.and_then(|line| line.first().copied()))
     }
 }
 
@@ -424,6 +440,7 @@ impl Editor {
             out,
             silent: self.silent(),
             asked: false,
+            rest: None,
             tabstop: self.num("tabstop"),
             error: None,
         };
@@ -441,7 +458,7 @@ impl Editor {
         }
         let made = sub.made();
         let mut changes = Vec::new();
-        let (mut row, mut count) = (lo, 0);
+        let (mut row, mut count, mut asked) = (lo, 0, None);
         while row <= hi {
             if let Err(error) = self.checkpoint() {
                 if !sub.confirm {
@@ -451,6 +468,9 @@ impl Editor {
                 break;
             }
             let accept = |before: &[u8], rest: &[u8], matched: usize| {
+                if sub.confirm && prompt.rest.is_none() {
+                    asked = Some(row);
+                }
                 !sub.confirm || prompt.error.is_none() && prompt.accept(before, rest, matched)
             };
             let changed = made.replace(&re, &self.buffer, sub.global, (row, hi), accept)?;
@@ -460,7 +480,7 @@ impl Editor {
                 to = changed.to;
                 changes.push((row, to, changed.text));
             }
-            if prompt.error.is_some() {
+            if prompt.error.is_some() || prompt.rest == Some(false) {
                 break;
             }
             row = to + 1;
@@ -480,6 +500,9 @@ impl Editor {
         }
         let error = prompt.error;
         if changes.is_empty() && error.is_none() {
+            if let Some(asked) = asked {
+                self.buffer.focus(asked);
+            }
             // Measured: to leave every match as it is is no failure.
             return if self.in_global || quiet || prompt.asked {
                 Ok(None)
@@ -489,7 +512,12 @@ impl Editor {
         }
         self.substituted.0 += count;
         self.substituted.1 += changes.len();
+        let last = changes.last().map_or(0, |change| change.1);
         self.replace_lines(changes);
+        if let Some(asked) = asked.filter(|asked| *asked > last) {
+            // Measured: the last question has the cursor.
+            self.buffer.focus(self.buffer.dot + asked - last);
+        }
         if !self.in_global {
             self.tell_substitutions();
         }

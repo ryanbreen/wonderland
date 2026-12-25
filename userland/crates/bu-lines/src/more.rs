@@ -447,6 +447,22 @@ impl More {
         }
     }
 
+    /// Whether arguments with ++ can come before the name of its file.
+    fn takes_file_options(self) -> bool {
+        matches!(
+            self,
+            More::Update
+                | More::SaveAs
+                | More::Previous
+                | More::First
+                | More::Last
+                | More::WriteNext
+                | More::View
+                | More::Split { .. }
+                | More::SplitNew { .. }
+        )
+    }
+
     /// Whether what the command writes is only for a person who looks. Measured: Vim's ex -s
     /// says nothing for these.
     pub(crate) fn only_tells(self) -> bool {
@@ -646,11 +662,14 @@ impl Editor {
         input: &mut Input<'_>,
         out: &mut dyn Write,
     ) -> Result<()> {
-        let args = if matches!(what, More::Normal) {
+        let mut args = if matches!(what, More::Normal) {
             args
         } else {
             args.trim_ascii()
         };
+        if what.takes_file_options() {
+            self.file_options(&mut args)?;
+        }
         let all = (1, self.buffer.len().max(1));
         let here = (self.buffer.dot.max(1), self.buffer.dot.max(1));
         // With ! text that is not saved stays, and nothing is lost.
@@ -757,10 +776,16 @@ impl Editor {
                     List::Buffers => self.last_number,
                     List::Arguments => self.arguments.len(),
                 };
+                // Measured: with ! the text of a buffer stays, and that of an argument is lost.
+                let buffers = list == List::Buffers;
                 let each = Each {
                     list: Some(list),
                     range: within(range, last)?,
-                    hide: bang || self.flag("hidden"),
+                    how: Leaving {
+                        force: bang && !buffers,
+                        hide: bang && buffers || self.flag("hidden"),
+                        ..Default::default()
+                    },
                     command: args.to_vec(),
                 };
                 return self.in_each(each, input, out);
@@ -874,7 +899,7 @@ impl Editor {
                 let each = Each {
                     list: None,
                     range,
-                    hide: self.flag("hidden"),
+                    how: Leaving::default(),
                     command: args.to_vec(),
                 };
                 return self.in_each(each, input, out);

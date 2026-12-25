@@ -62,7 +62,7 @@ Names can be shortened to the letters before the brackets.
 .TP
 .B a[ppend], i[nsert], c[hange]
 Add the lines that follow after or before a line, or in place of some, up to a line with only a
-dot. With ! they turn autoindent the other way.
+dot. The first of them can come after a bar, as in a|TEXT. With ! they turn autoindent the other way.
 .TP
 .B d[elete], y[ank], pu[t], co[py], t, m[ove], j[oin], >, <
 Delete lines, copy them to a register, put a register below a line or above it with !, copy and move
@@ -72,7 +72,9 @@ lines to below another, join them, and shift them.
 Replace the first match on each line. The flags are g for all matches, c to ask before each, i and I to
 ignore or respect case, n to only count, e to accept that nothing matches, and p, l, or # to print
 the line. & repeats the last substitution, and ~ does so with the last pattern. In TEXT, & is the
-match, \e1 to \e9 are its groups, \er splits the line, and \eu, \el, \eU, \eL, and \eE change case.
+match, \e1 to \e9 are its groups, \er splits the line, and \eu, \el, \eU, \eL, and \eE change case. Each answer to c
+is a line that starts with y to replace the match, n to pass over it, a to replace it and the rest of them, l to replace it
+and stop, or q to stop, as an empty line does too. After any other line ex asks again.
 .TP
 .B g[lobal]/PATTERN/COMMAND, v[global]/PATTERN/COMMAND
 Run COMMAND on the lines that match, or on those that do not. g! is v.
@@ -88,7 +90,10 @@ z^ prints those before that, z. puts it in the middle, and z= does so and draws 
 # numbers the lines, and ! prints as many as the terminal has.
 .TP
 .B e[dit], r[ead], w[rite], wq, x[it], q[uit], f[ile]
-Open, read, and write files, and leave. r !COMMAND reads from a command, and w !COMMAND writes to one,
+Open, read, and write files, and leave. ++ff=dos, ++ff=unix, or ++ff=mac in front of a name says how the lines of the file
+end, which LINE ENDS in
+.BR vi (1)
+explains. With \-s or \-u ex looks for no format until set nocompatible or set ffs=unix,dos. r !COMMAND reads from a command, and w !COMMAND writes to one,
 which saves nothing. w >>FILE adds to a file that exists, and w! >>FILE makes one too. wq and x do not leave while the file being edited lacks
 changes, such as after wq OTHER. With ! they all go on where changes would be lost, those that another
 program made to the file too. A text without a name takes the one of a file that it is written to, except with >>. With \-s
@@ -104,7 +109,9 @@ List the files that were read, go to one by its number or a part of its name, ad
 option hidden, or hid[e] in front of a command, a text with changes waits while another file is edited.
 .TP
 .B argdo, bufdo
-Run a command for each file that was named, or for each buffer, or for those that a range names by their numbers.
+Run a command for each file that was named, or for each buffer, or for those that a range names by their numbers. Where it
+fails, the next one still has its turn. Text for append comes from the lines after argdo, for each file from
+where the last one ended.
 .TP
 .B k, ma[rk]
 Name a line with a letter.

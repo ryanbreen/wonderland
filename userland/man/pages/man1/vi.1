@@ -265,6 +265,8 @@ Ctrl-W KEY does. :clo! and :on! drop nothing: a text with changes stays as a hid
 .B :bufdo, :argdo, :windo
 Run a command in each buffer, for each file that was named, or in each window. A range names some of them by their
 numbers, as in :2,4bufdo or :.,$argdo. A :s that asks gets its answers in one before the next one's turn.
+Where the command fails, vi says so and goes on with the next one. It stops at a text with changes that it would
+have to leave, unless hidden is set. :bufdo! keeps such a text, and :argdo! loses its changes.
 .TP
 .B :s/PATTERN/TEXT/FLAGS
 Replace the first match in each line, or all of them with g. c asks before each: y replaces it, n does not,
@@ -311,6 +313,23 @@ Ctrl-C ends a search or a command that takes long. What it changed until then st
 Output that is longer than the screen stops at \-\- More \-\-. The space bar shows the next page, d half of
 one, Return a line, b, u, and k go back, G goes to the end, and q leaves it. After the last line, any key goes
 back to the text, and : starts another command.
+.SH LINE ENDS
+A file with a carriage return and a newline at the end of every line, as Windows writes them, has the format dos. vi says
+[dos] when it opens one, shows the text without the carriage returns, and saves every line with one. If only some lines
+have one, the format is unix, and each carriage return is text and shows as ^M. The old format mac has a carriage return
+alone. Ctrl-Z at the end of a dos file is left out.
+.TP
+.B :set ff=dos, :set ff=unix
+Save the text in another format from now on. The option fileformat (ff) belongs to each buffer.
+.TP
+.B :e ++ff=dos, :w ++ff=dos FILE
+Read or write a file in a format, whatever it looks like. ++ff comes before the file's name in :r, :sp, :n, and the other
+commands that open or save files too.
+.TP
+.B :set ffs=unix,dos
+The formats that vi looks for when it reads a file. With mac it finds such files too. The first is the one of
+a new file. With one name every file is read so, and with none each file has the value that :setg ff gives. With \-u the
+option starts empty.
 .SH SETTINGS
 Short names are in parentheses.
 .TP
@@ -346,12 +365,12 @@ beautify (bf), edcompatible (ed), joinspaces (js), nrformats (nf), paragraphs (p
 (sect), textwidth (tw), and wrapmargin (wm)
 .TP
 .B Files and commands
-autoprint (ap), autowrite (aw), belloff (bo), directory (dir), errorbells (eb), exrc, mesg, prompt,
-readonly (ro), redraw, remap, shell (sh), slowopen (slow), swapfile (swf), taglength (tl), tags (tag),
+autoprint (ap), autowrite (aw), belloff (bo), directory (dir), errorbells (eb), exrc, fileformat (ff), fileformats
+(ffs), mesg, prompt, readonly (ro), redraw, remap, shell (sh), slowopen (slow), swapfile (swf), taglength (tl), tags (tag),
 term, terse, timeout (to), timeoutlen (tm), warn, and writeany (wa)
 .PP
 A setting that vi always has can be named and changes nothing: noautoread, backspace=2, nobackup,
-nocindent, nocompatible, nocursorline, encoding=utf-8, fileencoding=utf-8, fileformat=unix, fixendofline,
+nocindent, nocompatible, nocursorline, encoding=utf-8, fileencoding=utf-8, fixendofline,
 nolazyredraw, nomodeline, mouse=, nospell, startofline, notitle, ttyfast, noundofile, and
 novisualbell. Any other value for these is refused. belloff can be empty or all,
 and nrformats takes only the kinds above.
@@ -400,8 +419,8 @@ With linebreak and showbreak both set, a row next to a tab can end a word earlie
 Nothing is said when a file is opened that another vi has open. The one that saves last is told that the file
 has changed.
 .IP \(bu 2
-:g cannot run :so. :argdo, :bufdo, and :windo end when their command fails in one of the files, where Vim goes on. After Q, a
-:s that asks takes y, and every other answer is n.
+:g cannot run :so. On the command line, :append, :insert, and :change take only the text after a |, and not the lines
+that are typed after them.
 .IP \(bu 2
 A number in front of :clo, :hid, :on, and :q can only be the one of the window with the cursor. After Q, :sp and the other
 commands that open a window are refused. A range that goes backwards is refused, where Vim asks to turn it around.
@@ -410,7 +429,8 @@ A mapping takes no <buffer>, <unique>, or <script>, and one that maps to itself 
 .IP \(bu 2
 A change after an undo drops the changes that were undone, so g\- and :undo N cannot return to them.
 .IP \(bu 2
-Lines end with a newline alone. A carriage return before it is text and shows as ^M.
+Of the arguments with ++ only ++ff is there, and ++enc=utf-8. ++bin, ++bad, ++edit, and other values of ++enc are refused.
+A character that takes the place of a line's end in the format mac shows as ^M.
 .IP \(bu 2
 A count is at most 100000, except before a command that goes to a line or a column or takes whole lines,
 such as G, j, and dd. A command that would make more than 1 GiB of text is refused.

@@ -11,7 +11,7 @@ fn ex_filter_merges_streams_and_reports_completion() {
         ex: true,
         ..Default::default()
     });
-    e.load(b"doc", b"old\n");
+    e.load(b"doc", b"old\n", Default::default());
     let mut out = Vec::new();
     e.command(
         br"%!printf 'first\r\n'; printf 'err\r\n' >&2; printf 'last\r.'",
@@ -35,7 +35,7 @@ fn a_sourced_file_goes_on_after_a_line_that_fails_and_marks_what_each_line_chang
         b"foo\n1,2s/$/x/\n'[,']s/x/y/\n3s/$/z/\n'[s/z/!/\nbar\n",
         |e, dir| {
             e.ask = true;
-            e.load(b"text", b"a\nb\nc\n");
+            e.load(b"text", b"a\nb\nc\n", Default::default());
             let name = dir.join("doc");
             let mut out = Vec::new();
             e.command(
@@ -64,7 +64,7 @@ fn ex_cd_protects_modified_relative_path() {
         ex: true,
         ..Default::default()
     });
-    e.load(b"doc", b"original\n");
+    e.load(b"doc", b"original\n", Default::default());
     let mut out = io::sink();
     e.command(b"a", &mut &b"x\n.\n"[..], &mut out).unwrap();
     // Stay in the test process's directory even if the guard fails.
@@ -665,7 +665,6 @@ fn only_a_text_that_is_the_whole_file_replaces_it() {
         "wnext",
         "set autowrite|next",
         "set autowrite|!true",
-        "argdo update",
     ];
     // What was done before, and the file then. More than one append gives no right either.
     let done = [
@@ -795,5 +794,30 @@ fn a_shell_command_that_fails_to_start_leaves_the_last_one() {
         assert!(run(e, "!! #").is_err());
         run(e, "!!").unwrap();
         assert_eq!(fs::read_to_string(&out).unwrap(), "doc\ndoc\n");
+    });
+}
+
+#[test]
+fn a_file_with_carriage_returns_keeps_them_and_so_does_its_copy() {
+    with_file("dos", b"one\r\ntwo\r\n", |e, dir| {
+        let path = dir.join("doc");
+        let name = path.as_os_str().as_bytes();
+        run(e, format!("set directory={}", dir.display())).unwrap();
+        run(e, "e!").unwrap();
+        assert!(e.take_note().ends_with("\" [dos] 2L, 10B"));
+        run(e, "s/$/!/").unwrap();
+        assert_eq!(e.buffer.bytes(), b"one\ntwo!\n");
+        e.preserve().unwrap();
+        run(e, "e!").unwrap();
+        e.recover(name, false).unwrap();
+        assert_eq!(e.buffer.bytes(), b"one\ntwo!\n");
+        run(e, "w!").unwrap();
+        assert!(e.take_note().ends_with("\" [dos] 2L, 11B written"));
+        assert_eq!(fs::read(&path).unwrap(), b"one\r\ntwo!\r\n");
+        // The format alone is a change to save.
+        run(e, "set ff=unix").unwrap();
+        assert_eq!(run(e, "q"), Err(MODIFIED));
+        run(e, "w").unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"one\ntwo!\n");
     });
 }

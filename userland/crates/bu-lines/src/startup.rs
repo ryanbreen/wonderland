@@ -163,6 +163,7 @@ impl Editor {
         self.starting = false;
         self.sources.clear();
         self.buffer.forget_changes();
+        self.buffer.keep_format();
         for line in &wrong {
             if visual {
                 self.messages.push(line.clone());
@@ -386,12 +387,19 @@ impl Editor {
         out.release()
     }
 
-    /// Say what is wrong with a line of a file whose commands run, and where it is.
-    fn report(&mut self, error: &'static str, out: &mut dyn Write) -> Result<()> {
+    /// Say what is wrong with a command that others come after, and where it is in a file
+    /// whose commands run.
+    pub(crate) fn report(&mut self, error: &'static str, out: &mut dyn Write) -> Result<()> {
         if !self.ask {
             return self.diagnose(error, out);
         }
         let error = self.explain(error);
+        if self.sources.is_empty() {
+            let mut text = seen(&error).into_owned();
+            self.messages.push(error);
+            text.push(b'\n');
+            return out.write_all(&text).map_err(|_| WRITE);
+        }
         let line = self.sources.last().map_or(0, |source| source.1);
         let mut place = Vec::new();
         for (i, (name, line)) in self.sources.iter().enumerate() {

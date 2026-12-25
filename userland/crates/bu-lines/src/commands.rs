@@ -186,7 +186,8 @@ fn ex_command(s: &mut &[u8]) -> Result<(u8, Option<u8>)> {
 // POSIX ex Command Line Parsing. A shell or global command consumes
 // the remainder. In a substitution the bars inside either field are data.
 fn separator(editor: &Editor, cmd: u8, args: &[u8]) -> Result<Option<usize>> {
-    if matches!(cmd, b'!' | b'g' | b'v')
+    // The text of :append and the like starts after the bar.
+    if matches!(cmd, b'!' | b'g' | b'v' | b'a' | b'i' | b'c')
         || matches!(cmd, b'w' | b'r')
             && args.starts_with(b" ")
             && args.trim_ascii_start().starts_with(b"!")
@@ -355,6 +356,7 @@ impl Editor {
         let Some(command) = command else {
             return Ok(());
         };
+        self.forced = None;
         let note = self.take_note();
         let before = (self.buffer.dot, self.went.take());
         if self.ask && command.iter().all(u8::is_ascii_digit) {
@@ -690,6 +692,7 @@ impl Editor {
             let before = (self.buffer.dot, self.buffer.revision(), self.went);
             let typed = std::mem::take(&mut self.typed);
             let result = self.single(part, &mut next, input, out);
+            self.forced = None;
             if self.options.ex && !self.ask {
                 // Only a screen has more to do for the place.
                 if let Some((row, _)) = self.went.take() {
@@ -864,12 +867,19 @@ impl Editor {
         if force && cmd == b'g' {
             cmd = b'v'
         }
+        if ex && s.trim_ascii_start().starts_with(b"++") {
+            let files = matches!(cmd, b'w' | b'X' | b'r' | b'e' | b'N' | b'L' | b'F');
+            if files || exit_if_clean {
+                s = s.trim_ascii_start();
+                self.file_options(&mut s)?;
+            }
+        }
         if ex && cmd == b'w' && s.trim_ascii_start().starts_with(b">>") {
             cmd = b'W';
             s = &s.trim_ascii_start()[2..]
         }
         let mut reg = None;
-        if ex && matches!(cmd, b'd' | b'y' | b'x' | b'p' | b'n' | b'l' | b'j') {
+        if ex && matches!(cmd, b'd' | b'y' | b'x' | b'p' | b'n' | b'l' | b'j' | b'c') {
             s = s.trim_ascii_start();
             if matches!(cmd, b'd' | b'y' | b'x')
                 && s.first()
@@ -913,7 +923,16 @@ impl Editor {
                 }
             }
             b'a' | b'i' | b'c' => {
-                print = self.print_suffix(s)?;
+                let mut first = None;
+                if ex {
+                    s = s.trim_ascii_start();
+                    first = s.strip_prefix(b"|").map(<[u8]>::to_vec);
+                    if !matches!(s.first(), None | Some(b'|' | b'"')) {
+                        return Err(self.blame(s, "Trailing characters"));
+                    }
+                } else {
+                    print = self.print_suffix(s)?;
+                }
                 let (at, remove) = match cmd {
                     b'c' => {
                         self.buffer.check(lo, hi)?;
@@ -936,7 +955,11 @@ impl Editor {
                 };
                 let mut data = Vec::new();
                 loop {
-                    match read_line(input.text()) {
+                    let line = match first.take() {
+                        None => read_line(input.text()),
+                        first => Ok(first),
+                    };
+                    match line {
                         Ok(Some(mut text)) if text != b"." => {
                             if ex && self.flag("beautify") {
                                 text.retain(|b| !b.is_ascii_control() || *b == b'\t');
