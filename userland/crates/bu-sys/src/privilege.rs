@@ -10,7 +10,7 @@ use std::{
     fs::File,
     io,
     os::{
-        fd::{AsRawFd, FromRawFd, OwnedFd},
+        fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd},
         unix::{ffi::OsStrExt, process::CommandExt},
     },
     process::Command,
@@ -373,6 +373,46 @@ pub fn exec_alone(
     // child, so it may allocate. Std cannot pass the key.
     unsafe { command.pre_exec(start) };
     command.exec()
+}
+
+/// Replace the process with the program that an open file is: execveat(2). That
+/// needs no name for the file, but the interpreter of a script does, and gets
+/// /dev/fd/NUMBER. This returns only on failure.
+pub fn exec_descriptor(
+    file: BorrowedFd<'_>,
+    words: &[&OsStr],
+    environment: &[(OsString, OsString)],
+) -> io::Error {
+    const AT_EMPTY_PATH: usize = 0x1000;
+    let words = words.iter().map(|word| CString::new(word.as_bytes()));
+    let variables = environment
+        .iter()
+        .map(|(name, value)| CString::new([name.as_bytes(), b"=", value.as_bytes()].concat()));
+    let (Ok(words), Ok(variables)) = (
+        words.collect::<Result<Vec<_>, _>>(),
+        variables.collect::<Result<Vec<_>, _>>(),
+    ) else {
+        return io::ErrorKind::InvalidInput.into();
+    };
+    let pointers = |list: &[CString]| -> Vec<usize> {
+        let list = list.iter().map(|text| text.as_ptr() as usize);
+        list.chain([0]).collect()
+    };
+    let (words, variables) = (pointers(&words), pointers(&variables));
+    let args = [
+        file.as_raw_fd() as usize,
+        c"".as_ptr() as usize,
+        words.as_ptr() as usize,
+        variables.as_ptr() as usize,
+        AT_EMPTY_PATH,
+        0,
+    ];
+    // SAFETY: the call only reads an empty string and two arrays of pointers to
+    // terminated strings that end with a null pointer. All of them outlive it.
+    match unsafe { call(number::EXECVEAT, args) } {
+        Ok(_) => io::ErrorKind::Other.into(),
+        Err(why) => why,
+    }
 }
 
 /// A landlock(7) ruleset under construction.

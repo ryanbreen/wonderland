@@ -133,7 +133,7 @@ const SETTINGS: &[(&str, Shape, Care)] = &[
     ("mailto", Value, Care::Comfort),
     ("match_group_by_gid", Flag, Care::Same),
     ("maxseq", Fixed, Care::Comfort),
-    ("netgroup_tuple", Flag, Care::Stop),
+    ("netgroup_tuple", Flag, Care::Done),
     ("noexec", Flag, Care::Done),
     ("noninteractive_auth", Flag, Care::Same),
     ("pam_acct_mgmt", Flag, Care::Same),
@@ -218,6 +218,10 @@ const USUAL: &[(&str, &[u8])] = &[
     ("sudoers_locale", b"C.UTF-8"),
     ("timestampowner", b"root"),
 ];
+/// The settings that say what a netgroup matches. They have to be known before any
+/// rule is looked at, so no entry for a target or for a command can have one.
+pub(super) const NETGROUPS: [&str; 2] = ["netgroup_tuple", "use_netgroups"];
+
 /// The settings whose loss leaves everyone with less, and the state in which
 /// that is so.
 const LOOSE: &[(&str, bool)] = &[
@@ -556,6 +560,10 @@ pub struct Defaults {
     /// Whether it is in doubt which `runchroot` holds.
     pub unrooted: bool,
     pub use_netgroups: bool,
+    /// Whether a triple of a netgroup has to have both the host and the user.
+    pub netgroup_tuple: bool,
+    /// Whether it is in doubt what these two are.
+    pub(crate) netgroups_open: bool,
     pub fdexec: Descriptor,
     /// Whether LOGNAME and USER name the target.
     pub set_logname: bool,
@@ -679,6 +687,8 @@ impl Default for Defaults {
             runchroot: None,
             unrooted: false,
             use_netgroups: true,
+            netgroup_tuple: false,
+            netgroups_open: false,
             fdexec: Descriptor::Digest,
             set_logname: true,
             shell_noargs: false,
@@ -753,6 +763,9 @@ impl Defaults {
             let time = name == "command_timeout";
             if name == "runchroot" && holds != Some(false) {
                 self.unrooted = holds.is_none();
+            }
+            if NETGROUPS.contains(&name) && holds != Some(false) {
+                self.netgroups_open = holds.is_none();
             }
             if holds == Some(true) || holds.is_none() && (takes || time) {
                 let before = self.command_timeout;
@@ -927,6 +940,7 @@ impl Defaults {
             "syslog_pid" => &mut self.syslog_pid,
             "targetpw" => &mut self.targetpw,
             "umask_override" => &mut self.umask_override,
+            "netgroup_tuple" => &mut self.netgroup_tuple,
             "use_netgroups" => &mut self.use_netgroups,
             "use_pty" => &mut self.use_pty,
             "user_command_timeouts" => &mut self.user_command_timeouts,

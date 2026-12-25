@@ -14,10 +14,14 @@ use std::{
     collections::BTreeMap,
     ffi::{CString, OsStr, OsString},
     io,
-    os::unix::{
-        ffi::{OsStrExt, OsStringExt},
-        process::{CommandExt, ExitStatusExt},
+    os::{
+        fd::AsFd,
+        unix::{
+            ffi::{OsStrExt, OsStringExt},
+            process::{CommandExt, ExitStatusExt},
+        },
     },
+    path::Path,
     process::{Command, ExitStatus},
     sync::Arc,
     time::{Duration, Instant},
@@ -88,6 +92,9 @@ pub struct Start<'a> {
     pub timeout: Option<Duration>,
     pub env: Env,
     pub file: OsString,
+    /// The program itself, where `file` is its name in /dev/fd. Another root
+    /// directory need not have that.
+    pub open: Option<&'a std::fs::File>,
     pub arg0: OsString,
     pub args: Vec<OsString>,
     /// What to print once the identity and the directory are the account's.
@@ -215,17 +222,19 @@ impl Start<'_> {
             complain(self.name, &[why.as_bytes()]);
             return 1;
         }
+        let words = [&self.arg0].into_iter().chain(&self.args);
+        let words: Vec<&OsStr> = words.map(OsString::as_os_str).collect();
+        let env = || self.env.clone().into_iter().collect::<Vec<_>>();
         let error = if self.noexec {
-            let words: Vec<&OsStr> = [&self.arg0]
-                .into_iter()
-                .chain(&self.args)
-                .map(OsString::as_os_str)
-                .collect();
-            let env: Vec<_> = self.env.clone().into_iter().collect();
-            bu_sys::privilege::exec_alone(command, &self.file, &words, &env)
+            bu_sys::privilege::exec_alone(command, &self.file, &words, &env())
         } else {
             let error = command.exec();
-            if self.shell_scripts && error.raw_os_error() == Some(bu_sys::errno::ENOEXEC) {
+            let nameless = self.open.filter(|_| !Path::new(&self.file).exists());
+            if let Some(file) = nameless {
+                let why = bu_sys::privilege::exec_descriptor(file.as_fd(), &words, &env());
+                // Not every system has that call.
+                if why.kind() == io::ErrorKind::Unsupported { error } else { why }
+            } else if self.shell_scripts && error.raw_os_error() == Some(bu_sys::errno::ENOEXEC) {
                 // The streams and the session are the command's by now.
                 let mut shell = Command::new("/bin/sh");
                 shell.arg0("sh").arg(&self.file).args(&self.args);

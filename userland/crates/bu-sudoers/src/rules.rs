@@ -10,6 +10,7 @@ use super::{
 use bu_bytes::Charset;
 use bu_regex::Regex;
 use std::{
+    cell::Cell,
     ffi::{OsStr, OsString},
     fs,
     io::{self, Read},
@@ -399,8 +400,13 @@ pub struct Policy {
     pub addressed: bool,
     /// Each netgroup in the policy, and what an unknown one means there.
     pub(crate) grouped: Vec<(Vec<u8>, Error)>,
-    /// Who is in them. `find_netgroups` fills it in.
+    /// Who is in them, or why nobody knows. `read_netgroups` fills it in.
     pub(crate) netgroups: Netgroups,
+    pub(crate) unread: Option<String>,
+    /// The name of the caller, for `netgroup_tuple`.
+    pub(crate) caller: Option<Vec<u8>>,
+    /// How netgroups match now.
+    pub(crate) matching: Cell<Matching>,
     pub fold: Fold,
     /// Each alias that nothing uses. It is no error.
     pub unused: Vec<Error>,
@@ -408,6 +414,14 @@ pub struct Policy {
     pub mistakes: Vec<Error>,
     /// The files read, in order.
     pub files: Vec<File>,
+}
+
+/// What `use_netgroups` and `netgroup_tuple` say.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Matching {
+    off: bool,
+    /// Whether the host and the user have to be in one triple.
+    both: bool,
 }
 
 /// Whether the case of letters does not count in the names of users and groups.
@@ -615,7 +629,11 @@ impl Who {
             Self::Id(uid) => *uid == person.uid,
             Self::Group(name) => person.groups.iter().any(|own| same(name, own, fold.groups)),
             Self::GroupId(gid) => person.gids.contains(gid),
-            Self::Netgroup(name) => policy.netgroups.has_user(name, &person.name),
+            Self::Netgroup(name) => {
+                let Matching { off, both } = policy.matching.get();
+                let host = |host: &[u8]| !both || policy.is_host(host);
+                !off && policy.netgroups.has(name, host, Some(&person.name))
+            }
             Self::Alias(alias) => return last(&alias.members, &|who| who.covers(person, policy)),
         })
     }
@@ -699,12 +717,14 @@ impl Host {
                 let pattern = pattern.to_ascii_lowercase();
                 like(&pattern, &host.to_ascii_lowercase()) || world.contains(&pattern)
             }
-            Self::Netgroup(name) => policy.netgroups.has_host(name, |own| {
-                let short = policy.host.split(|&b| b == b'.').next();
-                own.eq_ignore_ascii_case(&policy.host)
-                    || short.is_some_and(|short| own.eq_ignore_ascii_case(short))
-                    || world.contains(&own.to_ascii_lowercase())
-            }),
+            Self::Netgroup(name) => {
+                let Matching { off, both } = policy.matching.get();
+                let host = |own: &[u8]| {
+                    policy.is_host(own) || world.contains(&own.to_ascii_lowercase())
+                };
+                let user = policy.caller.as_deref().filter(|_| both);
+                !off && policy.netgroups.has(name, host, user)
+            }
             Self::Alias(alias) => {
                 return last(&alias.members, &|host| host.covers(policy, world));
             }
@@ -894,6 +914,13 @@ impl Policy {
         };
     }
 
+    /// Whether a name in a netgroup is that of this host, short or as it is known.
+    fn is_host(&self, name: &[u8]) -> bool {
+        let short = self.host.split(|&b| b == b'.').next();
+        name.eq_ignore_ascii_case(&self.host)
+            || short.is_some_and(|short| name.eq_ignore_ascii_case(short))
+    }
+
     /// The names of a host list that could be the full name of this host, which is
     /// not known.
     fn doubtful<'a>(&'a self, hosts: &'a [Item<Host>], found: &mut Vec<&'a [u8]>) {
@@ -1010,33 +1037,55 @@ impl Policy {
         Ok(())
     }
 
-    /// Find who is in the netgroups that the policy names. Without this nobody
-    /// is, so whoever acts on the policy needs it first. A netgroup that is not
-    /// known is a mistake, which refuses the policy if someone could do more then.
+    /// Find who is in the netgroups that the policy names, for a caller if there is
+    /// one. Without this nobody is, so whoever acts on the policy needs it before
+    /// any setting is looked at, and `settle_netgroups` behind it.
+    pub fn read_netgroups(&mut self, root: &Path, caller: Option<&Person>) {
+        self.caller = caller.map(|own| own.name.clone());
+        if !self.grouped.is_empty() {
+            match Netgroups::read(root) {
+                Ok(found) => self.netgroups = found,
+                Err(why) => self.unread = Some(why),
+            }
+        }
+    }
+    /// See how netgroups match for this caller, once this host is known. One that is
+    /// not known is a mistake, which refuses the policy if someone could do more then.
     /// Otherwise its rule is for nobody, and counts as lost for those before it.
-    pub fn find_netgroups(&mut self, root: &Path) -> Result<(), Vec<Error>> {
+    pub fn settle_netgroups(&mut self, caller: Option<&Person>) -> Result<(), Vec<Error>> {
         if self.grouped.is_empty() {
             return Ok(());
         }
-        let used = self.defaults(None).use_netgroups;
-        let found = if used { Netgroups::read(root) } else { Ok(Netgroups::default()) };
-        let (own, why) = found.map_or_else(
-            |why| (Netgroups::default(), Some(why)),
-            |own| (own, None),
-        );
+        let settings = self.defaults(caller.map(|own| (own, own)));
+        let (used, both) = (settings.use_netgroups, settings.netgroup_tuple);
+        self.matching.set(Matching { off: !used, both });
+        // A user of a triple has its host only if that is known.
+        let short = [&self.host.to_ascii_lowercase()[..], b"."].concat();
+        let hidden = |name: &[u8]| {
+            let mut hosts = self.netgroups.hosts(name).into_iter();
+            hosts.any(|host| host.to_ascii_lowercase().starts_with(&short))
+        };
         for (name, error) in &self.grouped {
-            if own.has(name) || !used && error.kind != super::Kind::Stop {
-                continue;
-            }
             let shown = String::from_utf8_lossy(name);
-            let why = match &why {
-                Some(why) => why.clone(),
-                None if used => format!("there is no netgroup \"{shown}\""),
-                None => "netgroups are off, by the setting \"use_netgroups\"".into(),
+            let why = if settings.netgroups_open || both && self.unnamed && hidden(name) {
+                let host = String::from_utf8_lossy(&self.host);
+                let why = format!("the full name of {host} is not known, and netgroup \"{shown}\" depends on it");
+                self.mistakes.push(Error { why, kind: super::Kind::Stop, ..error.clone() });
+                continue;
+            } else if !used {
+                if error.kind != super::Kind::Stop {
+                    continue;
+                }
+                "netgroups are off, by the setting \"use_netgroups\"".into()
+            } else if let Some(why) = &self.unread {
+                why.clone()
+            } else if !self.netgroups.knows(name) {
+                format!("there is no netgroup \"{shown}\"")
+            } else {
+                continue;
             };
             self.mistakes.push(Error { why, ..error.clone() });
         }
-        self.netgroups = own;
         if self.mistakes.iter().any(|e| e.kind == super::Kind::Stop) {
             return Err(std::mem::take(&mut self.mistakes));
         }
@@ -1051,7 +1100,7 @@ impl Policy {
     fn lose_unknown(&mut self) {
         let unknown = |list: &[Item<Who>]| {
             let mut list = list.iter();
-            list.any(|who| matches!(&who.value, Who::Netgroup(name) if !self.netgroups.has(name)))
+            list.any(|who| matches!(&who.value, Who::Netgroup(name) if !self.netgroups.knows(name)))
         };
         let mut found = Vec::new();
         for spec in &self.specs {
@@ -1060,7 +1109,7 @@ impl Policy {
             let own = if unknown(&spec.users) {
                 None
             } else if hosts.any(|host| {
-                matches!(&host.value, Host::Netgroup(name) if !self.netgroups.has(name))
+                matches!(&host.value, Host::Netgroup(name) if !self.netgroups.knows(name))
             }) || targets.any(|runas| unknown(&runas.users))
             {
                 Some(Rc::new(spec.users.clone()))
@@ -1125,10 +1174,17 @@ impl Policy {
     }
     /// The settings for a caller and a target, or those for everyone.
     pub fn defaults(&self, people: Option<(&Person, &Person)>) -> Defaults {
+        let settled = self.matching.take();
         let mut defaults = Defaults::default();
         for entry in &self.settings {
             defaults.take(entry, self.may_hold(entry, people));
+            // As in the original, this counts for the entries behind it.
+            self.matching.set(Matching {
+                off: !defaults.use_netgroups,
+                both: defaults.netgroup_tuple,
+            });
         }
+        self.matching.set(settled);
         defaults
     }
     /// Add the settings for one command, which come after all the others. They

@@ -2,7 +2,7 @@
 use super::{
     alias::{Aliases, Kind, Place},
     date,
-    defaults::{restricts, seconds, Entry as Settings, Fault, Operator, Scope, Setting},
+    defaults::{restricts, seconds, Entry as Settings, Fault, Operator, Scope, Setting, NETGROUPS},
     load::Directive,
     rules::{
         Alias, Args, Command, Digest, Expression, Host, Item, Lost, Options, Runas, Spec, Tag,
@@ -461,7 +461,8 @@ impl<'a> Parser<'a> {
             Some(_) => {}
         }
         if let Some(scope) = self.scope()? {
-            let settings = self.settings()?;
+            let early = !matches!(scope, Scope::Runas(_) | Scope::Command(_));
+            let settings = self.settings(early)?;
             self.end()?;
             if !settings.is_empty() {
                 draft.settings.push(Settings { scope, settings });
@@ -637,7 +638,9 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn settings(&mut self) -> Parsed<Vec<Setting>> {
+    /// The settings of an entry, which counts early if it is not for a target or a
+    /// command.
+    fn settings(&mut self, early: bool) -> Parsed<Vec<Setting>> {
         let mut settings = Vec::new();
         loop {
             self.blank();
@@ -676,7 +679,11 @@ impl<'a> Parser<'a> {
                 value = Some((operator, self.value()?));
             }
             let setting = Setting { name, on, value };
-            match Defaults::default().apply(&setting) {
+            let taken = match NETGROUPS.contains(&&setting.name[..]) && !early {
+                true => refused(format!("\"{}\" for a target or a command", setting.name)),
+                false => Defaults::default().apply(&setting),
+            };
+            match taken {
                 Ok(()) => settings.push(setting),
                 Err(fault) => self.left.push((place, fault)),
             }

@@ -360,7 +360,8 @@ impl Options {
                 errors.retain(|error| error.kind != Kind::Lacking);
                 // So can one for a netgroup. One that is not known here can be known
                 // where the policy is for, and sudo tells of it.
-                let _ = policy.find_netgroups(Path::new("/"));
+                policy.read_netgroups(Path::new("/"), None);
+                let _ = policy.settle_netgroups(None);
                 (policy.defaults(None), policy.files, errors)
             }
             Err((files, errors)) => (Defaults::default(), files, errors),

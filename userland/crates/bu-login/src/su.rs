@@ -226,6 +226,7 @@ impl Caller {
         };
         Ok(Start {
             noexec: false,
+            open: None,
             shell_scripts: false,
             tape: None,
             ended: None,

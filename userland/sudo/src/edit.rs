@@ -687,7 +687,7 @@ impl Call<'_> {
         let command = [&["sudoedit".into()], &files[..]].concat();
         self.record(&target, group.as_ref(), command);
         self.settle(db, &target, Some(task))?;
-        let permit = self.permit(db, &target, group.as_ref(), task)?;
+        let permit = self.permit(db, &target, group.as_ref(), task, None)?;
         self.check_shell(&target.account)?;
         let root = permit.root.as_ref().or(self.defaults.runchroot.as_ref());
         if self.defaults.unrooted || root.is_some_and(|root| root != b"*") {
@@ -771,6 +771,7 @@ impl Call<'_> {
             args: Vec::new(),
             greet: None,
             noexec: permit.noexec,
+            open: None,
             shell_scripts: true,
             tape: tape.as_ref(),
             ended: None,

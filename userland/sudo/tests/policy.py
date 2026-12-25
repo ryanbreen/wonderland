@@ -174,6 +174,13 @@ def test_who_may_not():
     Terminal(SUDO, "true", uid=2002).end(0)
     seen = Terminal(SUDO, "-u", "ua", "/bin/true", uid=2002).password(GOOD, ASK).end(1)
     assert b"Sorry, user ub is not allowed to execute '/usr/bin/true' as ua on " in seen, seen
+    # What root alone can look at is for those with the password and a rule.
+    os.chmod("/root", 0o700)
+    policy(ROOT_RULE + "ua ALL=(root) ALL\nub ALL=(root) NOPASSWD: /bin/true\n")
+    for path in ("/root/absent", "/root"):
+        for argv in ((path,), ("-R", path, "id")):
+            assert plain("-n", *argv) == (1, b"", b"sudo: a password is required\n"), argv
+    assert plain("-S", "/root/absent", input=GOOD + b"\n")[2].endswith(b"sudo: /root/absent: command not found\n")
     # An account without a login shell, or past its end, has no rights to lend.
     assert b"may not use sudo" in plain("-n", "true", uid=101, groups=())[2]
     policy("ALL ALL=(root) NOPASSWD: ALL\n")
@@ -396,6 +403,13 @@ def test_netgroups():
     policy("ua ALL=(root) NOPASSWD: ALL\nua +prod=(root) ALL\n")
     status, _, err = plain("-n", "true")
     assert status == 1 and b"no netgroup \"prod\"" in err and b"a password is required" in err, err
+    # A setting for the caller alone, and one triple for the user and the host.
+    host = os.uname().nodename
+    put("/etc/netgroup", f"admins (,ua,)\nhere ({host},ua,)\naway (far,ua,)\n")
+    for text, status in (("Defaults:ua !use_netgroups\n+admins", 1), ("Defaults:ub !use_netgroups\n+admins", 0),
+                         ("+away", 0), ("Defaults netgroup_tuple\n+away", 1), ("Defaults netgroup_tuple\n+here", 0)):
+        policy(f"{text} ALL=(root) NOPASSWD: ALL\n")
+        assert plain("-n", "true")[0] == status, text
     # 10000 of them do not take more than their own room.
     many = "".join(f"u{n} ALL=(root) NOPASSWD: ALL\nu{n} +n{n}=(root) ALL\n" for n in range(10000))
     policy(many + "ua ALL=(root) NOPASSWD: ALL\n")
@@ -422,6 +436,11 @@ def test_digests():
     put("/srv/tool", script, 0o755)
     policy(f"Defaults fdexec=never\nua ALL=(root) NOPASSWD: sha256:{digest.hexdigest()} /srv/tool\n")
     assert plain("-n", "/srv/tool", "a")[1] == b"/srv/tool a\n"
+    # Another root directory need not have /dev/fd.
+    jail("/srv/one", "/usr/bin/cat")
+    own = hashlib.sha256(Path("/srv/one/usr/bin/cat").read_bytes()).hexdigest()
+    policy(f"ua ALL=(root) CHROOT=/srv/one NOPASSWD: sha256:{own} /usr/bin/cat\n")
+    assert plain("-n", "cat", "/mark") == (0, b"/srv/one\n", b"")
     # Nor does another file run that takes its place at the question for the password.
     for rule in ("TOOL", f"sha256:{digest.hexdigest()} /srv/tool"):
         put("/srv/tool", script, 0o755)

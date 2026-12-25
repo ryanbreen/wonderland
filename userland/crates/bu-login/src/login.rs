@@ -356,6 +356,7 @@ impl Login<'_> {
         let greet = || self.greet(account, last.as_ref());
         Start {
             noexec: false,
+            open: None,
             shell_scripts: false,
             tape: None,
             ended: None,

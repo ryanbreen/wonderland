@@ -544,15 +544,8 @@ fn run(asked: &Request, umask: u32, limits: &Limits) -> Result<u8, u8> {
         let why = bu_diag::file_error(&e);
         return Err(call.refuse("policy", &[b"network interfaces: ", why.as_bytes()]));
     }
-    call.policy.find_netgroups(root()).map_err(|errors| {
-        report(&errors, &call.policy.files);
-        call.refuse("policy", &[b"no valid sudoers sources found, quitting"])
-    })?;
+    call.policy.read_netgroups(root(), Some(&call.caller.person));
     let general = call.policy.defaults(None);
-    let quiet = general.ignore_unknown_defaults;
-    let mistakes = &mut call.policy.mistakes;
-    mistakes.retain(|mistake| !(quiet && mistake.kind == Kind::Unknown));
-    report(mistakes, &call.policy.files);
     if general.fqdn {
         let hosts = fs::read(root().join("etc/hosts")).unwrap_or_default();
         if let Some(name) = full_name(&hosts, &call.host) {
@@ -568,6 +561,16 @@ fn run(asked: &Request, umask: u32, limits: &Limits) -> Result<u8, u8> {
         call.host = call.policy.host.clone();
     }
     call.policy.fold_names();
+    // A setting for this host or for the caller can say how netgroups match.
+    let settled = call.policy.settle_netgroups(Some(&call.caller.person));
+    settled.map_err(|errors| {
+        report(&errors, &call.policy.files);
+        call.refuse("policy", &[b"no valid sudoers sources found, quitting"])
+    })?;
+    let quiet = general.ignore_unknown_defaults;
+    let mistakes = &mut call.policy.mistakes;
+    mistakes.retain(|mistake| !(quiet && mistake.kind == Kind::Unknown));
+    report(mistakes, &call.policy.files);
     let doubts = call.policy.doubts(&call.caller.person);
     if !doubts.is_empty() {
         say(&[
@@ -833,7 +836,14 @@ impl Call<'_> {
             let grant = self.policy.decide(&wish, Task::RunIn(&roots, args));
             let grant = grant.map_err(|e| self.unanswered(e))?;
             let found = choice.found().as_ref();
-            let found = found.map_err(|absent| self.missing(absent))?;
+            let known = self.policy.entries(&subject.person).next().is_some();
+            let found = match found {
+                Err(absent) if known || self.defaults.path_info => return Err(self.missing(absent)),
+                _ if !known && other.is_none() && self.caller.account.uid != 0 => {
+                    return Err(self.may_not_run());
+                }
+                found => found.map_err(|absent| self.missing(absent))?,
+            };
             let Some(grant) = grant else {
                 return Ok(1);
             };
@@ -1149,11 +1159,10 @@ impl Call<'_> {
         let found = match choice.found() {
             Ok(found) => found,
             Err(absent) => {
-                // Without `path_info` only those who may run it learn that it is
-                // not there.
-                if matches!(absent, Absent::Missing(_)) && !self.defaults.path_info {
-                    self.permit(db, &target, group.as_ref(), task)?;
-                }
+                // What is there, below a directory of root's too, is for those whose
+                // password and rules say that they may know.
+                self.permit(db, &target, group.as_ref(), task, Some(absent))?;
+                self.check_root(choice.value(), choice.words.file.as_bytes())?;
                 return Err(self.missing(absent));
             }
         };
@@ -1164,7 +1173,7 @@ impl Call<'_> {
         if let Some(event) = &mut self.event {
             event.root = base.map(<[u8]>::to_vec);
         }
-        let permit = self.permit(db, &target, group.as_ref(), task)?;
+        let permit = self.permit(db, &target, group.as_ref(), task, None)?;
         self.check_shell(&target.account)?;
         self.check_root(choice.value(), path.as_os_str().as_bytes())?;
         let value = permit.root.as_ref().or(self.defaults.runchroot.as_ref());
@@ -1224,7 +1233,7 @@ impl Call<'_> {
             self.untape(tape.as_deref());
             self.tell(Matter::Ended(end), None);
         };
-        let (file, _open) = self
+        let (file, open) = self
             .open(&found.root, path, &permit.digests)
             .map_err(over)?;
         let start = Start {
@@ -1238,6 +1247,7 @@ impl Call<'_> {
             timeout: self.timeout(&permit),
             env,
             file,
+            open: open.as_ref(),
             arg0,
             args,
             greet: None,
@@ -1411,13 +1421,16 @@ impl Call<'_> {
         }
     }
 
-    /// Find the rule for this, and ask for the password if the rule says so.
+    /// Find the rule for this, and ask for the password if the rule says so. With
+    /// `path_info`, a caller with other rules hears of a command that is absent and not
+    /// that no rule has it.
     fn permit(
         &mut self,
         db: &Database,
         target: &Known,
         group: Option<&Group>,
         task: Task,
+        absent: Option<&Absent>,
     ) -> Result<Permit, u8> {
         let usual = self.usual(db, Some(task))?;
         let wish = self.wish(&self.caller, target, group, usual);
@@ -1475,6 +1488,10 @@ impl Call<'_> {
                 return Err(self.refuse_as("policy", matter, record, &words));
             }
             _ => {}
+        }
+        let absent = absent.filter(|absent| !matches!(absent, Absent::Root(..)));
+        if let Some(absent) = absent.filter(|_| self.defaults.path_info) {
+            return Err(self.missing(absent));
         }
         let mut whom = target.person.name.clone();
         if let Some((name, _)) = group {

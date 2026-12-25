@@ -155,7 +155,7 @@ Directories separated by colons. sudo looks for commands there, and gives comman
 Do not run a command that only the current directory in PATH has. Off by default.
 .TP
 .B path_info
-Tell callers that a command does not exist. On by default. Off, those who may not run a command of that name get the usual refusal, so nobody can look for files with sudo.
+Tell callers that a command does not exist. On by default. They hear it after the password, if some rule is for them. Off, those who may not run a command of that name get the usual refusal, so nobody can look for files with sudo.
 .TP
 .B setenv
 Let every caller choose the environment, as the SETENV tag does. Off by default.
@@ -199,8 +199,11 @@ Use the umask setting alone. Off by default.
 .B runchroot
 The root directory of commands, in the form of the option CHROOT. By default it is the usual one. In a Defaults entry for some commands, the command has to be one of them in both root directories. If it cannot be told which root directory a command has, it does not run.
 .TP
+.B netgroup_tuple
+A user is in a netgroup only if one of its triples has both the user and this host, and so is a host. Off by default: then a triple is asked for the one or the other. If the triple has a longer form of the host's name, and the full name of the host is not known, the policy is refused.
+.TP
 .B use_netgroups
-Look for netgroups. On by default. Off, nobody is in one.
+Look for netgroups. On by default. Off, nobody is in one. This setting and netgroup_tuple count for the rules and for the Defaults entries behind them. An entry for a target or for a command cannot have them, and refuses the policy.
 .TP
 .B runcwd
 Where commands run, in the form of the option CWD. By default that is the directory of the caller, and with \-i the target's home. If the directory cannot be entered, the command does not run.
@@ -422,7 +425,7 @@ The tag INTERCEPT.
 .IP \(bu 2
 The options APPARMOR_PROFILE, LIMITPRIVS, PRIVS, ROLE, and TYPE.
 .IP \(bu 2
-The settings apparmor_profile, group_plugin, intercept, log_servers, log_subcmds, netgroup_tuple, rlimit_memlock, role, stay_setuid, and type. The same goes for pam_service, pam_login_service, and pam_askpass_service with another name than sudo, sudo\-i, and sudo.
+The settings apparmor_profile, group_plugin, intercept, log_servers, log_subcmds, rlimit_memlock, role, stay_setuid, and type. The same goes for pam_service, pam_login_service, and pam_askpass_service with another name than sudo, sudo\-i, and sudo.
 .PP
 It names the following ones and goes on without them, because nobody can do more then:
 .IP \(bu 2
@@ -430,9 +433,9 @@ The settings admin_flag, exec_background, log_format other than sudo, rlimit_loc
 .IP \(bu 2
 Rules, aliases, and Defaults entries with a group of another database (%:NAME). The line is left out, also for its other members, and what MISTAKES says about a line holds for it.
 .PP
-A netgroup that is not known has nobody in it. sudo names it and goes on, and the earlier rules lose what MISTAKES says, for everyone if the name stands among the users of its rule. But it refuses the whole policy when the name stands in an alias, or in a line that MISTAKES says must not be left out, such as one with an exclamation mark. That goes for each netgroup when /etc/nsswitch.conf has another service for them than files, such as sss, or nis with an NIS domain, because sudo asks no server, and for each one in such a line when use_netgroups is off. That setting counts only in a Defaults entry for everyone, or for a host by the name that uname(1) has.
+A netgroup that is not known has nobody in it. sudo names it and goes on, and the earlier rules lose what MISTAKES says, for everyone if the name stands among the users of its rule. But it refuses the whole policy when the name stands in an alias, or in a line that MISTAKES says must not be left out, such as one with an exclamation mark. That goes for each netgroup when /etc/nsswitch.conf has another service for them than files, such as sss, or nis with an NIS domain, because sudo asks no server, and for each one in such a line when use_netgroups is off.
 .PP
-A command with a digest and another root directory runs only if /dev/fd is there too, or with fdexec=never. sudoedit does not edit files in another root directory, and refuses a call for which a rule or a setting has one.
+A script with a digest and another root directory runs only if /dev/fd is there too, or with fdexec=never, and so does any command with NOEXEC, or on Breenix. sudoedit does not edit files in another root directory, and refuses a call for which a rule or a setting has one: an editor that runs there has no way to the copies, which are outside.
 .SH FILES
 .TP
 .I /etc/sudoers
