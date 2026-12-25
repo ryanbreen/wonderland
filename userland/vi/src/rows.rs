@@ -13,8 +13,8 @@ pub(crate) struct Rows {
     /// The columns of a row that are for text.
     pub width: usize,
     pub wrap: bool,
-    /// The characters after which linebreak breaks a line.
-    breaks: Option<Vec<u8>>,
+    /// Whether linebreak breaks a line after a byte.
+    breaks: Option<[bool; 256]>,
     /// What showbreak puts at the start of the rows after the first, and its cells.
     pub mark: Vec<u8>,
     pub marked: usize,
@@ -127,7 +127,7 @@ impl Rows {
         let Some(breaks) = &self.breaks else {
             return end;
         };
-        let is_break = |b: &u8| breaks.contains(b);
+        let is_break = |b: &u8| breaks[usize::from(*b)];
         let ends = after > 0 && is_break(&line[after - 1]);
         if !ends || line.get(after).is_none_or(is_break) || end.is_multiple_of(self.width) {
             return end;
@@ -240,10 +240,13 @@ impl Visual {
         let width = (self.width() - self.number_width()).max(1);
         let marked = self.columns().width(&mark);
         let marked = if wrap && marked < width { marked } else { 0 };
-        let breaks = self
-            .editor
-            .flag("linebreak")
-            .then(|| self.editor.value("breakat").to_vec());
+        let breaks = self.editor.flag("linebreak").then(|| {
+            let mut breaks = [false; 256];
+            for &b in self.editor.value("breakat") {
+                breaks[usize::from(b)] = true;
+            }
+            breaks
+        });
         Rows {
             columns: self.columns(),
             width,

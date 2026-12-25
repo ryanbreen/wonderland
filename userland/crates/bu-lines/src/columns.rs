@@ -13,6 +13,7 @@ pub struct Columns {
 impl Columns {
     pub fn cells(self, unit: Unit, col: usize) -> usize {
         match unit {
+            Unit::Scalar(' '..='~') => 1,
             _ if coded(unit).is_some() => 4,
             Unit::Scalar('\t') if !self.list => self.tabstop - col % self.tabstop,
             Unit::Scalar(c) if c.is_ascii_control() => 2,

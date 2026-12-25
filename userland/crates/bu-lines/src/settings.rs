@@ -136,8 +136,11 @@ const PASTED: &[&str] = &[
 ];
 
 fn lookup(key: &[u8]) -> Option<Entry> {
-    OPTIONS.iter().copied().find(|(name, alias, _)| {
-        !key.is_empty() && (name.as_bytes() == key || alias.as_bytes() == key)
+    // Each key asks for many options by name, and OPTIONS is in the order of the names.
+    let named = OPTIONS.binary_search_by(|(name, ..)| name.as_bytes().cmp(key));
+    named.ok().map(|i| OPTIONS[i]).or_else(|| {
+        let mut all = OPTIONS.iter().copied();
+        all.find(|(_, alias, _)| !key.is_empty() && alias.as_bytes() == key)
     })
 }
 
@@ -831,4 +834,11 @@ fn fixed(name: &[u8], rest: &[u8]) -> Result<()> {
     } else {
         Err("This option has one value here, and it cannot change")
     }
+}
+
+#[cfg(test)]
+#[test]
+fn options_are_in_order() {
+    // lookup searches for the names by halves.
+    assert!(OPTIONS.is_sorted_by_key(|(name, ..)| name));
 }
