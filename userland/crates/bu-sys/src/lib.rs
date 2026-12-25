@@ -170,75 +170,15 @@ pub fn default_sigchld() -> io::Result<()> {
     set_disposition(signal::SIGCHLD, signal::SIG_DFL).map(|_| ())
 }
 
-/// Write to fd 1 and propagate descriptor errors to the command, except the one that
-/// `quiet_sigpipe` passes over.
-pub struct Stdout;
-
-impl Write for Stdout {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        match DataOutput.write(bytes) {
-            Err(error) if stdio::quiet_pipe(&error) => Ok(bytes.len()),
-            written => written,
-        }
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-
 /// Fd 1 for an archive, or other data that is of no use when it is cut short: a reader
 /// that has gone is an error, also after `quiet_sigpipe`.
 pub struct DataOutput;
-
-impl Write for DataOutput {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        extern "C" {
-            fn write(fd: i32, buffer: *const u8, count: usize) -> isize;
-        }
-        const STDOUT_FILENO: i32 = 1;
-        stdout_ready()?;
-        // SAFETY: write(2) only reads bytes.len() bytes of the live slice.
-        // Std's own handle scans and buffers each line, and hides EBADF.
-        let count = unsafe { write(STDOUT_FILENO, bytes.as_ptr(), bytes.len()) };
-        if count < 0 {
-            return Err(io::Error::last_os_error());
-        }
-        Ok(count as usize)
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-
-/// Finish a command, reporting an I/O error on stderr if possible.
-pub fn finish(name: impl AsRef<std::ffi::OsStr>, result: io::Result<()>) -> ExitCode {
-    match result {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            if let Ok(mut out) = stderr() {
-                let _ = out
-                    .write_all(name.as_ref().as_encoded_bytes())
-                    .and_then(|()| writeln!(out, ": {}", errno::reason(&error)));
-            }
-            ExitCode::FAILURE
-        }
-    }
-}
 
 extern "C" {
     fn getuid() -> u32;
     fn geteuid() -> u32;
     fn getgid() -> u32;
     fn getegid() -> u32;
-}
-
-/// The real and effective user IDs of the caller.
-pub fn user_ids() -> (u32, u32) {
-    // SAFETY: both calls only return an integer and cannot fail. Std does
-    // not report the caller's IDs.
-    unsafe { (getuid(), geteuid()) }
 }
 
 pub fn real_gid() -> u32 {
@@ -251,19 +191,6 @@ pub fn effective_gid() -> u32 {
     // SAFETY: the call only returns an integer and cannot fail. Std does
     // not report the caller's IDs.
     unsafe { getegid() }
-}
-
-/// Kill a process group created for a child by the caller.
-pub fn kill_process_group(leader: u32) -> io::Result<()> {
-    let group = i32::try_from(leader)
-        .ok()
-        .filter(|&id| id > 1)
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "invalid process group ID"))?;
-    match signal::kill(-group, signal::SIGKILL) {
-        // ESRCH means the group already exited.
-        Err(error) if error.raw_os_error() == Some(os::ESRCH) => Ok(()),
-        result => result,
-    }
 }
 
 /// The fcntl(2) commands that exchange one flag word.
@@ -293,15 +220,6 @@ fn flag_word(fd: i32, command: FlagWord, value: i32) -> io::Result<i32> {
     Ok(result)
 }
 
-/// Make reads on a case's capture pipe nonblocking.
-pub fn nonblocking(fd: std::os::fd::BorrowedFd<'_>) -> io::Result<()> {
-    use std::os::fd::AsRawFd;
-    const O_NONBLOCK: i32 = OpenFlags::NONBLOCK as i32;
-    let fd = fd.as_raw_fd();
-    let flags = flag_word(fd, FlagWord::GetStatus, 0)?;
-    flag_word(fd, FlagWord::SetStatus, flags | O_NONBLOCK).map(|_| ())
-}
-
 /// Set and clear status flags of an open file, such as O_APPEND. The result
 /// holds those it has afterward: a system may leave out one that it lacks.
 pub fn change_status(
@@ -318,38 +236,6 @@ pub fn change_status(
     }
     flag_word(fd, FlagWord::SetStatus, wanted)?;
     flag_word(fd, FlagWord::GetStatus, 0)
-}
-
-/// Lock or unlock a numeric descriptor, which may be closed.
-fn lock_descriptor(fd: i32, operation: i32) -> io::Result<()> {
-    extern "C" {
-        fn flock(fd: i32, operation: i32) -> i32;
-    }
-    // SAFETY: flock(2) takes two integers and checks both. Std locks only a
-    // File it owns, and flock(1) gets a number from its caller.
-    if unsafe { flock(fd, operation) } == 0 {
-        Ok(())
-    } else {
-        Err(io::Error::last_os_error())
-    }
-}
-
-/// Acquire a nonblocking exclusive lock until the caller closes this file.
-pub fn lock_exclusive(fd: std::os::fd::BorrowedFd<'_>) -> io::Result<()> {
-    use std::os::fd::AsRawFd;
-    lock_descriptor(fd.as_raw_fd(), os::LOCK_EX | os::LOCK_NB)
-}
-
-/// Return the raw privilege check result without requesting a reboot.
-#[cfg(target_os = "breenix")]
-pub fn reboot_probe() -> i64 {
-    #[cfg(target_arch = "x86_64")]
-    let number = 169;
-    #[cfg(target_arch = "aarch64")]
-    let number = 142;
-    // SAFETY: invalid magic words make this a privilege probe only. No
-    // pointer is passed, and the kernel validates privilege before magic.
-    (unsafe { libbreenix::syscall::raw::syscall3(number, 0, 0, 0) }) as i64
 }
 
 /// Set the watchdog timeout and return the negotiated value, or feed it

@@ -13,7 +13,6 @@ impl Color {
 #[derive(Default)]
 pub struct Scrollback { pub lines: VecDeque<Vec<Cell>> }
 
-// Terminal colors
 pub const BG_COLOR: Color = Color::rgb(30, 30, 40);
 pub const FG_COLOR: Color = Color::rgb(204, 204, 204);
 
@@ -408,8 +407,6 @@ const COMBINING: &[(u32, u32)] = &[
     (0xe0100, 0xe01ef)
 ];
 
-// ─── Character Cell ─────────────────────────────────────────────────────────
-
 #[derive(Clone, Copy)]
 pub struct Cell {
     pub ch: char,
@@ -428,25 +425,7 @@ impl Cell {
         if self.raw_byte.is_some() { char::REPLACEMENT_CHARACTER } else { self.ch }
     }
 
-    const fn blank() -> Self {
-        Self { ch: ' ', raw_byte: None, fg: FG_COLOR, bg: BG_COLOR, bold: false, underline: false, inverse: false }
-    }
 }
-
-// ─── ANSI Parser State Machine ──────────────────────────────────────────────
-
-#[derive(Clone, Copy, PartialEq)]
-enum AnsiState {
-    Normal,
-    Escape,
-    Csi,
-    CsiParam,
-    OscString,
-    OscEscape,
-    CsiDiscard,
-}
-
-// ─── Terminal Emulator ──────────────────────────────────────────────────────
 
 #[derive(Clone, Copy)]
 struct SavedCursor {
@@ -476,47 +455,6 @@ struct MainScreen {
     scroll_bottom: usize,
 }
 
-pub struct TermEmu {
-    cols: usize,
-    rows: usize,
-    cells: Vec<Cell>,
-    cursor_x: usize,
-    cursor_y: usize,
-    fg: Color,
-    wide_cells: bool,
-    bg: Color,
-    bold: bool,
-    underline: bool,
-    inverse: bool,
-    autowrap: bool,
-    application_cursor_keys: bool,
-    bracketed_paste: bool,
-    pending_wrap: bool,
-    saved_cursor: SavedCursor,
-    main_screen: Option<MainScreen>,
-    scroll_top: usize,
-    scroll_bottom: usize,
-    tabs: Vec<bool>,
-    ansi_private: bool,
-    alternate: bool,
-    cursor_visible: bool,
-    ansi_state: AnsiState,
-    ansi_params: [u16; 16],
-    ansi_len: usize,
-    ansi_invalid: bool,
-    utf8: [u8; 4],
-    utf8_len: usize,
-    utf8_expected: usize,
-    ansi_param_idx: usize,
-    pub scrollback: Scrollback,
-    view_offset: usize,
-    scroll_generation: u64,
-    screen_generation: u64,
-    pub replies: VecDeque<u8>,
-    title: String,
-    osc: Vec<u8>,
-}
-
 impl TermEmu {
     /// Use Unicode display widths on graphical terminals. Fixed-cell
     /// consoles keep one cell per graphic with the ordinary constructor.
@@ -524,33 +462,9 @@ impl TermEmu {
         Self { wide_cells: true, ..Self::new(cols, rows) }
     }
 
-    pub fn new(cols: usize, rows: usize) -> Self {
-        let cols = cols.max(1);
-        let rows = rows.max(1);
-        Self {
-            cols, rows,
-            cells: vec![Cell::blank(); cols * rows],
-            wide_cells: false,
-            cursor_x: 0, cursor_y: 0,
-            fg: FG_COLOR, bg: BG_COLOR, bold: false, underline: false, inverse: false,
-            bracketed_paste: false, application_cursor_keys: false, autowrap: true, pending_wrap: false, saved_cursor: SavedCursor::default(),
-            main_screen: None, scroll_top: 0, scroll_bottom: rows - 1,
-            tabs: (0..cols).map(|x| x != 0 && x % 8 == 0).collect(),
-            ansi_private: false, alternate: false, cursor_visible: true,
-            ansi_state: AnsiState::Normal,
-            ansi_params: [0; 16],
-            ansi_len: 0, ansi_invalid: false, utf8: [0; 4], utf8_len: 0, utf8_expected: 0,
-            ansi_param_idx: 0,
-            scrollback: Scrollback::default(), view_offset: 0, scroll_generation: 0, screen_generation: 0,
-            replies: VecDeque::new(),
-            title: String::from("Terminal"), osc: Vec::new(),
-        }
-    }
-
     pub fn scroll_generation(&self) -> u64 { self.scroll_generation }
     pub fn screen_generation(&self) -> u64 { self.screen_generation }
     pub fn bracketed_paste(&self) -> bool { self.bracketed_paste }
-    pub fn cell(&self, x: usize, y: usize) -> &Cell { &self.cells[y * self.cols + x] }
     /// Rows above the live screen; 0 follows output.
     pub fn view_offset(&self) -> usize { self.view_offset }
     /// Positive deltas move toward older lines. Alternate screens have no history view.
@@ -575,41 +489,6 @@ impl TermEmu {
         } else {
             Some(ch)
         }
-    }
-    fn cell_mut(&mut self, x: usize, y: usize) -> &mut Cell { &mut self.cells[y * self.cols + x] }
-
-    pub fn resize(&mut self, new_cols: usize, new_rows: usize) {
-        let new_cols = new_cols.max(1);
-        let new_rows = new_rows.max(1);
-        if new_cols == self.cols && new_rows == self.rows { return; }
-        let resize_cells = |cells: &[Cell]| {
-            let mut resized = vec![Cell::blank(); new_cols * new_rows];
-            for y in 0..self.rows.min(new_rows) {
-                let n = self.cols.min(new_cols);
-                resized[y * new_cols..y * new_cols + n]
-                    .copy_from_slice(&cells[y * self.cols..y * self.cols + n]);
-            }
-            resized
-        };
-        self.cells = resize_cells(&self.cells);
-        if let Some(main) = &mut self.main_screen {
-            main.cells = resize_cells(&main.cells);
-            main.cursor.x = main.cursor.x.min(new_cols - 1);
-            main.cursor.y = main.cursor.y.min(new_rows - 1);
-            main.cursor.pending_wrap = false;
-            main.scroll_top = 0;
-            main.scroll_bottom = new_rows - 1;
-        }
-        let old_cols = self.cols;
-        self.tabs.resize(new_cols, false);
-        for x in old_cols..new_cols { self.tabs[x] = x != 0 && x % 8 == 0; }
-        self.cols = new_cols;
-        self.rows = new_rows;
-        self.cursor_x = self.cursor_x.min(new_cols - 1);
-        self.cursor_y = self.cursor_y.min(new_rows - 1);
-        self.pending_wrap = false;
-        self.scroll_top = 0;
-        self.scroll_bottom = new_rows - 1;
     }
 
     pub fn cursor(&self) -> (usize, usize) { (self.cursor_x, self.cursor_y) }
@@ -718,10 +597,6 @@ impl TermEmu {
         }
     }
 
-    fn put_char(&mut self, ch: char) {
-        self.put_graphic(ch, None);
-    }
-
     /// End of stream or interruption of a partial UTF-8 character.
     pub fn finish_utf8(&mut self) {
         let len = core::mem::take(&mut self.utf8_len);
@@ -736,29 +611,6 @@ impl TermEmu {
         }
     }
 
-    fn put_graphic(&mut self, ch: char, raw_byte: Option<u8>) {
-        if COMBINING.binary_search_by(|&(start, end)| {
-            if (ch as u32) < start { core::cmp::Ordering::Greater }
-            else if (ch as u32) > end { core::cmp::Ordering::Less }
-            else { core::cmp::Ordering::Equal }
-        }).is_ok() { return; }
-        // A double-width graphic must start on a row with two free cells.
-        let wide = self.wide_cells && self.cols > 1 && bu_locale::wcwidth(ch) == 2;
-        if self.pending_wrap || (wide && self.cursor_x == self.cols - 1 && self.autowrap) {
-            self.cursor_x = 0;
-            self.index(false);
-        }
-        let fg = self.fg; let bg = self.bg; let bold = self.bold;
-        let idx = self.cursor_y * self.cols + self.cursor_x;
-        self.cells[idx] = Cell { ch, raw_byte, fg, bg, bold, underline: self.underline, inverse: self.inverse };
-        if wide && self.cursor_x + 1 < self.cols {
-            self.cells[idx + 1] = Cell { ch: ' ', ..self.cells[idx] };
-            self.cursor_x += 1;
-        }
-        if self.cursor_x == self.cols - 1 { self.pending_wrap = self.autowrap; }
-        else { self.cursor_x += 1; }
-    }
-
     /// RIS (ECMA-48, VT100). Keep the display configuration and replies the
     /// owner has yet to send, and signal a new screen to observers such as bterm.
     fn reset(&mut self) {
@@ -771,103 +623,6 @@ impl TermEmu {
         };
     }
 
-    fn feed_byte(&mut self, byte: u8) {
-        if self.ansi_state != AnsiState::Normal && matches!(byte, 0x18 | 0x1a) {
-            self.ansi_state = AnsiState::Normal;
-            return;
-        }
-        if self.ansi_state == AnsiState::Normal && self.utf8_len != 0 {
-            if byte & 0xc0 == 0x80 {
-                self.utf8[self.utf8_len] = byte;
-                self.utf8_len += 1;
-                if self.utf8_len == self.utf8_expected {
-                    if let Some(ch) = core::str::from_utf8(&self.utf8[..self.utf8_len])
-                        .ok().and_then(|s| s.chars().next()) {
-                        self.utf8_len = 0;
-                        self.put_char(ch);
-                    } else {
-                        self.finish_utf8();
-                    }
-                }
-                return;
-            }
-            self.finish_utf8();
-        }
-        match self.ansi_state {
-            AnsiState::Normal => match byte {
-                0x1b => self.ansi_state = AnsiState::Escape,
-                b'\n' => { self.cursor_x = 0; self.index(false); }
-                b'\r' => { self.cursor_x = 0; self.pending_wrap = false; }
-                b'\t' => {
-                    self.cursor_x = (self.cursor_x + 1..self.cols)
-                        .find(|&x| self.tabs[x]).unwrap_or(self.cols - 1);
-                    self.pending_wrap = false;
-                }
-                0x08 => { self.cursor_x = self.cursor_x.saturating_sub(1); self.pending_wrap = false; }
-                0x20..=0x7e => self.put_char(byte as char),
-                0xc2..=0xf4 => {
-                    self.utf8[0] = byte; self.utf8_len = 1;
-                    self.utf8_expected = if byte < 0xe0 { 2 } else if byte < 0xf0 { 3 } else { 4 };
-                }
-                0x80..=0xff if self.wide_cells => self.put_graphic(char::from(byte), Some(byte)),
-                0x80..=0xff => self.put_char('\u{fffd}'),
-                _ => {}
-            },
-            AnsiState::Escape => match byte {
-                b'[' => { self.ansi_state = AnsiState::Csi; self.ansi_params = [0; 16]; self.ansi_param_idx = 0; self.ansi_len = 0; self.ansi_invalid = false; self.ansi_private = false; }
-                b']' => { self.ansi_state = AnsiState::OscString; self.ansi_len = 0; self.ansi_invalid = false; self.osc.clear(); }
-                0x1b => {}
-                _ => {
-                    match byte {
-                        b'c' => self.reset(),
-                        b'D' => self.index(false),
-                        b'M' => self.index(true),
-                        b'H' => self.tabs[self.cursor_x] = true,
-                        b'7' => self.saved_cursor = self.cursor_state(),
-                        b'8' => self.restore_cursor(self.saved_cursor),
-                        _ => {}
-                    }
-                    self.ansi_state = AnsiState::Normal;
-                }
-            },
-            // ESC abandons an unfinished control sequence and starts a new one.
-            AnsiState::Csi | AnsiState::CsiParam | AnsiState::CsiDiscard if byte == 0x1b => {
-                self.ansi_state = AnsiState::Escape;
-            }
-            AnsiState::Csi | AnsiState::CsiParam => {
-                self.ansi_len += 1;
-                if self.ansi_len >= 256 { self.ansi_state = if (0x40..=0x7e).contains(&byte) { AnsiState::Normal } else { AnsiState::CsiDiscard }; }
-                else if byte == b'?' && self.ansi_len == 1 {
-                    self.ansi_private = true;
-                } else if byte.is_ascii_digit() && !self.ansi_invalid {
-                    self.ansi_state = AnsiState::CsiParam;
-                    let p = &mut self.ansi_params[self.ansi_param_idx];
-                    *p = p.saturating_mul(10).saturating_add((byte - b'0') as u16).min(9999);
-                } else if byte == b';' && !self.ansi_invalid {
-                    if self.ansi_param_idx < 15 { self.ansi_param_idx += 1; } else { self.ansi_invalid = true; }
-                } else if (0x40..=0x7e).contains(&byte) {
-                    if !self.ansi_invalid { self.execute_csi(byte, self.ansi_param_idx + 1); }
-                    self.ansi_state = AnsiState::Normal;
-                } else { self.ansi_invalid = true; }
-            }
-            AnsiState::CsiDiscard => { if (0x40..=0x7e).contains(&byte) { self.ansi_state = AnsiState::Normal; } }
-            AnsiState::OscString => {
-                if byte == 0x07 { self.finish_osc(); }
-                else if byte == 0x1b { self.ansi_state = AnsiState::OscEscape; }
-                else { self.osc_byte(byte); }
-            }
-            AnsiState::OscEscape => {
-                if byte == b'\\' || byte == 0x07 { self.finish_osc(); }
-                // A program that stopped inside a title must not block RIS.
-                else if byte == b'c' { self.reset(); }
-                else {
-                    self.osc_byte(0x1b);
-                    if byte != 0x1b { self.osc_byte(byte); self.ansi_state = AnsiState::OscString; }
-                }
-            }
-        }
-    }
-
     fn osc_byte(&mut self, byte: u8) {
         if self.osc.len() < 512 { self.osc.push(byte); } else { self.ansi_invalid = true; }
     }
@@ -876,7 +631,6 @@ impl TermEmu {
         if !self.ansi_invalid && (self.osc.starts_with(b"0;") || self.osc.starts_with(b"2;")) {
             self.title = String::from_utf8_lossy(&self.osc[2..]).into_owned();
         }
-        self.ansi_state = AnsiState::Normal;
     }
 
     fn indexed_color(index: u16) -> Option<Color> {
@@ -886,145 +640,6 @@ impl TermEmu {
             16..=231 => { let n = index - 16; let v = |x: u16| if x == 0 { 0 } else { (55 + 40 * x) as u8 }; Some(Color::rgb(v(n / 36), v(n / 6 % 6), v(n % 6))) }
             232..=255 => { let v = (8 + 10 * (index - 232)) as u8; Some(Color::rgb(v, v, v)) }
             _ => None,
-        }
-    }
-
-    fn execute_csi(&mut self, cmd: u8, nparams: usize) {
-        let p0 = self.ansi_params[0] as usize;
-        let p1 = if nparams > 1 { self.ansi_params[1] as usize } else { 0 };
-        if self.ansi_private {
-            if matches!(cmd, b'h' | b'l') {
-                let enabled = cmd == b'h';
-                for i in 0..nparams {
-                    match self.ansi_params[i] {
-                        1 => self.application_cursor_keys = enabled,
-                        7 => { self.autowrap = enabled; self.pending_wrap = false; }
-                        25 => self.cursor_visible = enabled,
-                        1049 => self.alternate_screen_mode(enabled),
-                        2004 => self.bracketed_paste = enabled,
-                        _ => {}
-                    }
-                }
-            }
-            return;
-        }
-        if matches!(cmd, b'H' | b'f' | b'A' | b'B' | b'C' | b'D' | b'G' | b'd'
-            | b'J' | b'K' | b'L' | b'M' | b'@' | b'P' | b'X') {
-            self.pending_wrap = false;
-        }
-        match cmd {
-            b'H' | b'f' => {
-                let row = if p0 > 0 { p0 - 1 } else { 0 };
-                let col = if p1 > 0 { p1 - 1 } else { 0 };
-                self.cursor_y = row.min(self.rows - 1);
-                self.cursor_x = col.min(self.cols - 1);
-                    }
-            b'A' => { let n = if p0 > 0 { p0 } else { 1 }; self.cursor_y = self.cursor_y.saturating_sub(n); }
-            b'B' => { let n = if p0 > 0 { p0 } else { 1 }; self.cursor_y = (self.cursor_y + n).min(self.rows - 1); }
-            b'C' => { let n = if p0 > 0 { p0 } else { 1 }; self.cursor_x = (self.cursor_x + n).min(self.cols - 1); }
-            b'D' => { let n = if p0 > 0 { p0 } else { 1 }; self.cursor_x = self.cursor_x.saturating_sub(n); }
-            b'G' => { let col = if p0 > 0 { p0 - 1 } else { 0 }; self.cursor_x = col.min(self.cols - 1); }
-            b'J' => {
-                if matches!(p0, 2 | 3)
-                    || (p0 == 0 && self.cursor_x == 0 && self.cursor_y == 0)
-                    || (p0 == 1 && self.cursor_x == self.cols - 1 && self.cursor_y == self.rows - 1)
-                {
-                    self.screen_generation = self.screen_generation.wrapping_add(1);
-                }
-                match p0 {
-                    0 => {
-                        for x in self.cursor_x..self.cols { *self.cell_mut(x, self.cursor_y) = Cell::blank(); }
-                        for y in (self.cursor_y + 1)..self.rows { for x in 0..self.cols { *self.cell_mut(x, y) = Cell::blank(); } }
-                    }
-                    1 => {
-                        for y in 0..self.cursor_y { for x in 0..self.cols { *self.cell_mut(x, y) = Cell::blank(); } }
-                        for x in 0..=self.cursor_x.min(self.cols - 1) { *self.cell_mut(x, self.cursor_y) = Cell::blank(); }
-                    }
-                    2 | 3 => {
-                        for y in 0..self.rows { for x in 0..self.cols { *self.cell_mut(x, y) = Cell::blank(); } }
-                        self.cursor_x = 0; self.cursor_y = 0;
-                    }
-                    _ => {}
-                }
-                    }
-            b'K' => {
-                match p0 {
-                    0 => { for x in self.cursor_x..self.cols { *self.cell_mut(x, self.cursor_y) = Cell::blank(); } }
-                    1 => { for x in 0..=self.cursor_x.min(self.cols - 1) { *self.cell_mut(x, self.cursor_y) = Cell::blank(); } }
-                    2 => { for x in 0..self.cols { *self.cell_mut(x, self.cursor_y) = Cell::blank(); } }
-                    _ => {}
-                }
-                    }
-            b'd' => { let row = if p0 > 0 { p0 - 1 } else { 0 }; self.cursor_y = row.min(self.rows - 1); }
-            b'r' => {
-                let top = p0.max(1) - 1;
-                let bottom = if p1 == 0 { self.rows - 1 } else { p1 - 1 };
-                if top < bottom && bottom < self.rows {
-                    self.scroll_top = top;
-                    self.scroll_bottom = bottom;
-                    self.cursor_x = 0;
-                    self.cursor_y = 0;
-                    self.pending_wrap = false;
-                }
-            }
-            b'L' | b'M' => {
-                if (self.scroll_top..=self.scroll_bottom).contains(&self.cursor_y) {
-                    self.scroll_region(self.cursor_y, self.scroll_bottom, p0.max(1), cmd == b'L');
-                    self.cursor_x = 0;
-                }
-            }
-            b'@' | b'P' | b'X' => self.edit_characters(cmd, p0.max(1)),
-            b'g' => match p0 {
-                0 => self.tabs[self.cursor_x] = false,
-                3 => self.tabs.fill(false),
-                _ => {}
-            },
-            b'n' => match p0 {
-                5 => self.replies.extend(b"\x1b[0n"),
-                6 => self.replies.extend(format!("\x1b[{};{}R", self.cursor_y + 1, self.cursor_x + 1).bytes()),
-                _ => {}
-            },
-            b'c' if p0 == 0 => self.replies.extend(b"\x1b[?1;2c"),
-            // XTerm Control Sequences, XTWINOPS 14 and 18. The cell grid
-            // uses the PTY convention (TIOCGWINSZ) of 0x0 for unknown pixels.
-            b't' if p0 == 14 && nparams == 1 => self.replies.extend(b"\x1b[4;0;0t"),
-            b't' if p0 == 18 => self.replies.extend(format!("\x1b[8;{};{}t", self.rows, self.cols).bytes()),
-            b'm' => {
-                let mut i = 0;
-                while i < nparams {
-                    let code = self.ansi_params[i];
-                    match code {
-                        0 => { self.fg = FG_COLOR; self.bg = BG_COLOR; self.bold = false; self.underline = false; self.inverse = false; }
-                        1 => self.bold = true,
-                        4 => self.underline = true,
-                        7 => self.inverse = true,
-                        22 => self.bold = false,
-                        24 => self.underline = false,
-                        27 => self.inverse = false,
-                        30..=37 => self.fg = ANSI_COLORS[(code - 30) as usize],
-                        39 => self.fg = FG_COLOR,
-                        40..=47 => self.bg = ANSI_COLORS[(code - 40) as usize],
-                        49 => self.bg = BG_COLOR,
-                        90..=97 => self.fg = Self::indexed_color(code - 90 + 8).unwrap(),
-                        100..=107 => self.bg = Self::indexed_color(code - 100 + 8).unwrap(),
-                        38 | 48 if i + 1 < nparams => {
-                            let mode = self.ansi_params[i + 1];
-                            let color = if mode == 5 && i + 2 < nparams {
-                                i += 2; Self::indexed_color(self.ansi_params[i])
-                            } else if mode == 2 && i + 4 < nparams {
-                                let vals = &self.ansi_params[i + 2..i + 5];
-                                let color = if vals.iter().all(|&v| v <= 255) { Some(Color::rgb(vals[0] as u8, vals[1] as u8, vals[2] as u8)) } else { None };
-                                i += 4; color
-                            } else { i += 1; None };
-                            if let Some(c) = color { if code == 38 { self.fg = c; } else { self.bg = c; } }
-                        }
-                        _ => {}
-                    }
-                    i += 1;
-                }
-            }
-            b'l' | b'h' => {}
-            _ => {}
         }
     }
 

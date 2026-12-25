@@ -47,15 +47,6 @@ const F_DUPFD_CLOEXEC: i32 = 1030;
 #[cfg(not(target_os = "breenix"))]
 use os::abi::F_DUPFD_CLOEXEC;
 
-/// open(2) flags. Our own kernel uses Linux's numbers.
-#[cfg(target_os = "breenix")]
-mod open_flags {
-    pub const O_CREAT: u32 = 0x40;
-    pub const O_EXCL: u32 = 0x80;
-    pub const O_TRUNC: u32 = 0x200;
-    pub const O_APPEND: u32 = 0x400;
-    pub const O_CLOEXEC: u32 = 0x80000;
-}
 #[cfg(target_os = "breenix")]
 use open_flags::O_CLOEXEC;
 #[cfg(target_os = "breenix")]
@@ -64,17 +55,6 @@ pub use open_flags::{O_APPEND, O_CREAT, O_EXCL, O_TRUNC};
 use os::abi::O_CLOEXEC;
 #[cfg(not(target_os = "breenix"))]
 pub use os::abi::{O_APPEND, O_CREAT, O_EXCL, O_TRUNC};
-/// The access modes are the same everywhere.
-pub const O_RDONLY: u32 = 0;
-pub const O_WRONLY: u32 = 1;
-pub const O_RDWR: u32 = 2;
-
-fn check(result: i32) -> io::Result<i32> {
-    if result < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(result)
-}
 
 /// Close the standard descriptors the caller left closed, which std opens at
 /// startup.
@@ -412,32 +392,6 @@ pub fn access(fd: i32) -> io::Result<(bool, bool)> {
     // fcntl(2) and open(2). O_ACCMODE and its values are the same everywhere.
     let mode = flag_word(fd, FlagWord::GetStatus, 0)? & 3;
     Ok((mode != 1, mode != 0))
-}
-
-pub fn read(fd: i32, bytes: &mut [u8]) -> io::Result<usize> {
-    extern "C" {
-        fn read(fd: i32, buffer: *mut u8, count: usize) -> isize;
-    }
-    // SAFETY: read(2) writes at most bytes.len() bytes to the exclusive slice.
-    // Std's own handle buffers input that a child should read.
-    let count = unsafe { read(fd, bytes.as_mut_ptr(), bytes.len()) };
-    if count < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(count as usize)
-}
-
-pub fn write(fd: i32, bytes: &[u8]) -> io::Result<usize> {
-    extern "C" {
-        fn write(fd: i32, buffer: *const u8, count: usize) -> isize;
-    }
-    // SAFETY: write(2) only reads bytes.len() bytes of the live slice. Std's
-    // own handles hide a closed descriptor.
-    let count = unsafe { write(fd, bytes.as_ptr(), bytes.len()) };
-    if count < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(count as usize)
 }
 
 /// Return unread bytes to a seekable file. A pipe or terminal fails.

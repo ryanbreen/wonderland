@@ -209,10 +209,6 @@ pub fn run(settings: Settings, loaded: Loaded) -> Result<(), Exit> {
     let keys: Vec<_> = keys.into_iter().zip(certificates).collect();
     // A session's SFTP server is this program again.
     let own = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("/usr/sbin/sshd"));
-    #[cfg(target_os = "breenix")]
-    if let Some(lease) = &mut lease {
-        lease.begin();
-    }
     for address in door.addresses() {
         note!("sshd: listening on {address}");
     }
@@ -225,22 +221,11 @@ pub fn run(settings: Settings, loaded: Loaded) -> Result<(), Exit> {
     // A lease looks for its end between the connections.
     let timeout = if leased { 20 } else { -1 };
     loop {
-        #[cfg(target_os = "breenix")]
-        if let Some(lease) = &mut lease {
-            if let Some(reason) = lease.stop_reason() {
-                lease.finish(door, reason);
-                return Ok(());
-            }
-        }
         // Take the next connection. A lease then refuses any other peer.
         let (client, from) = match door.next(timeout) {
             Ok(Event::Client(client, from)) => (client, from),
             Ok(Event::Quiet) => continue,
             Ok(Event::Over(end)) => {
-                #[cfg(target_os = "breenix")]
-                if let Some(lease) = &mut lease {
-                    lease.active -= 1;
-                }
                 let from = end.peer;
                 if !end.known {
                     note!("sshd: connection from {from} ended without a login");
@@ -290,10 +275,6 @@ pub fn run(settings: Settings, loaded: Loaded) -> Result<(), Exit> {
             Ok(Fork::Parent(pid)) => {
                 drop((client, login));
                 door.count(waiting, from, pid);
-                #[cfg(target_os = "breenix")]
-                if let Some(lease) = &mut lease {
-                    lease.active += 1;
-                }
             }
             Err(error) => bu_sys::eprintln!("sshd: fork: {}", bu_diag::file_error(&error)),
         }
@@ -447,55 +428,6 @@ mod breenix {
     use crate::{config, note, peer};
     use bu_sys::shell::wait;
     use libbreenix::ssh::{host_keys, machine_state};
-
-    pub struct Lease {
-        lease: config::Lease,
-        deadline: Instant,
-        refused: u64,
-        pub active: u32,
-    }
-    impl Lease {
-        pub fn new(lease: config::Lease) -> Self {
-            Self {
-                lease,
-                deadline: Instant::now(),
-                refused: 0,
-                active: 0,
-            }
-        }
-        pub fn begin(&mut self) {
-            self.deadline = Instant::now() + Duration::from_secs(45);
-        }
-        pub fn stop_reason(&mut self) -> Option<&'static str> {
-            if Instant::now() >= self.deadline {
-                Some("timeout")
-            } else if self.lease.done.as_ref().is_some_and(|path| path.is_file()) {
-                Some("done")
-            } else {
-                None
-            }
-        }
-        pub fn admit(&mut self, client: TcpStream, from: SocketAddr) -> Option<TcpStream> {
-            let allowed = self.lease.peer.into();
-            peer::admit(client.into(), from.ip(), allowed, &mut self.refused).map(TcpStream::from)
-        }
-        pub fn finish(&mut self, door: Door, mut reason: &str) {
-            drop(door);
-            // Give the authenticated completion command time to send its SSH exit status.
-            while self.active > 0 && Instant::now() < self.deadline {
-                while let Ok(Some(_)) = wait(-1, false, false) {
-                    self.active -= 1;
-                }
-                if self.active > 0 {
-                    std::thread::sleep(Duration::from_millis(20));
-                }
-            }
-            if self.active > 0 {
-                reason = "timeout";
-            }
-            note!("sshd: lease-end reason={reason} refused={}", self.refused);
-        }
-    }
 
     /// Fill `buffer` from the kernel's random pool; getrandom without flags waits
     /// until the pool is initialized.

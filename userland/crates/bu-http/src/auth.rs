@@ -339,35 +339,6 @@ pub fn base64(input: &[u8]) -> Vec<u8> {
     out
 }
 
-/// The bytes behind base64 (RFC 4648 section 4), or None for other text.
-pub fn unbase64(text: &[u8]) -> Option<Vec<u8>> {
-    if text.is_empty() || text.len() % 4 != 0 {
-        return None;
-    }
-    let digits = text.strip_suffix(b"=").unwrap_or(text);
-    let digits = digits.strip_suffix(b"=").unwrap_or(digits);
-    let mut out = Vec::new();
-    let (mut bits, mut held) = (0_u32, 0);
-    for &byte in digits {
-        let value = match byte {
-            b'A'..=b'Z' => byte - b'A',
-            b'a'..=b'z' => byte - b'a' + 26,
-            b'0'..=b'9' => byte - b'0' + 52,
-            b'+' => 62,
-            b'/' => 63,
-            _ => return None,
-        };
-        bits = bits << 6 | u32::from(value);
-        held += 6;
-        if held >= 8 {
-            held -= 8;
-            out.push((bits >> held) as u8);
-            bits &= (1 << held) - 1;
-        }
-    }
-    Some(out)
-}
-
 /// The best way to answer the challenges in these fields, and whether only
 /// the nonce of the last answer was stale.
 fn choose<'a>(

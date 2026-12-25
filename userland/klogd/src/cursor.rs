@@ -98,53 +98,6 @@ impl Log {
         Ok(())
     }
 
-    fn append(&mut self, data: &[u8]) -> io::Result<()> {
-        if !self.initialized {
-            fs::create_dir_all(directory(&self.path))?;
-            match fs::File::open(&self.path) {
-                Ok(file) => {
-                    let mut header = Vec::new();
-                    file.take(self.header.len() as u64)
-                        .read_to_end(&mut header)?;
-                    // Another boot's file is archived, not continued.
-                    if header != self.header {
-                        self.rotate()?;
-                    }
-                }
-                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-                Err(e) => return Err(e),
-            }
-            self.initialized = true;
-        }
-        let size = match fs::metadata(&self.path) {
-            Ok(m) => m.len(),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => 0,
-            Err(e) => return Err(e),
-        };
-        let gap = if self.lost > 0 {
-            format!("\n[log] lost lines={} reason=write-error\n", self.lost)
-        } else {
-            String::new()
-        };
-        if size.max(self.header.len() as u64) + (data.len() + gap.len()) as u64 > LIMIT {
-            self.rotate()?;
-        }
-        let mut file = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .mode(0o640)
-            .open(&self.path)?;
-        protect(&file)?;
-        if file.metadata()?.len() == 0 {
-            file.write_all(&self.header)?;
-        }
-        file.write_all(gap.as_bytes())?;
-        file.write_all(data)?;
-        file.sync_all()?;
-        self.lost = 0;
-        Ok(())
-    }
-
     pub fn record(&mut self, data: &[u8]) {
         if self.append(data).is_err() {
             let lines = data.iter().filter(|&&b| b == b'\n').count().max(1);
@@ -162,11 +115,6 @@ pub struct Lines {
 }
 
 impl Lines {
-    fn checkpoint(&self) -> Vec<u8> {
-        let mut bytes = vec![u8::from(self.discarded)];
-        bytes.extend_from_slice(&self.pending);
-        bytes
-    }
 
     fn restore(bytes: &[u8]) -> Option<Self> {
         let (&discarded, pending) = bytes.split_first()?;
@@ -177,35 +125,6 @@ impl Lines {
             pending: pending.to_vec(),
             discarded: discarded == 1,
         })
-    }
-
-    fn feed(&mut self, bytes: &[u8], log: &mut Log) {
-        let mut output = Vec::new();
-        for &byte in bytes {
-            if byte == b'\n' {
-                if self.discarded {
-                    output.extend_from_slice(
-                        b"[log] lost lines=1 stream=kernel reason=line-too-long\n",
-                    );
-                } else {
-                    output.extend_from_slice(b"[kernel] ");
-                    output.extend_from_slice(&self.pending);
-                    output.push(b'\n');
-                }
-                self.pending.clear();
-                self.discarded = false;
-            } else if !self.discarded {
-                if self.pending.len() == LINE_LIMIT {
-                    self.pending.clear();
-                    self.discarded = true;
-                } else {
-                    self.pending.push(byte);
-                }
-            }
-        }
-        if !output.is_empty() {
-            log.record(&output);
-        }
     }
 
     fn finish(&mut self, log: &mut Log) {
@@ -611,8 +530,6 @@ impl Follower {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    static NEXT: AtomicUsize = AtomicUsize::new(0);
 
     struct Fixture(PathBuf);
     impl Fixture {

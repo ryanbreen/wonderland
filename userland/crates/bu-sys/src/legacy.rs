@@ -177,20 +177,8 @@ pub fn process_gone(pid: i32) -> bool {
 }
 
 #[cfg(target_os = "breenix")]
-/// Breenix resource IDs for limits inherited by children.
-#[repr(i32)]
-#[derive(Clone, Copy)]
-pub enum Resource {
-    CpuSeconds = 0,
-    FileSize = 1,
-    ProcessCount = 6,
-    AddressSpace = 9,
-}
-
-#[cfg(target_os = "breenix")]
 extern "C" {
     fn setsid() -> i32;
-    fn prlimit(pid: i32, resource: i32, new: *const [u64; 2], old: *mut [u64; 2]) -> i32;
 }
 
 /// Start a detached session and cap both limits before exec, preserving stricter limits.
@@ -208,20 +196,6 @@ pub fn prepare_case_child(command: &mut std::process::Command, caps: &[(Resource
         // session.
         if unsafe { setsid() } < 0 {
             return Err(io::Error::last_os_error());
-        }
-        for &(resource, cap) in &caps {
-            let mut inherited = [0; 2];
-            // SAFETY: prlimit(2) writes two 64-bit words to the exclusive
-            // array, and null leaves the limit alone. Std has no limits.
-            if unsafe { prlimit(0, resource as i32, null(), &mut inherited) } != 0 {
-                return Err(io::Error::last_os_error());
-            }
-            let capped = inherited.map(|limit| limit.min(cap));
-            // SAFETY: prlimit(2) only reads two live 64-bit words, and null
-            // discards the old limit. Std has no limits.
-            if unsafe { prlimit(0, resource as i32, &capped, null_mut()) } != 0 {
-                return Err(io::Error::last_os_error());
-            }
         }
         Ok(())
     };
