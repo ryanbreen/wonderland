@@ -129,6 +129,7 @@
     {"id": "no-folder", "argv": ["r", "none/n.a", "a"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "no-folder", "tree": ["none"]},
     {"id": "extract-no-folder", "argv": ["x", "--output=none", "l.a"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "extract-no-folder", "tree": ["none"]},
     {"id": "libdeps-existing", "argv": ["rcv", "--record-libdeps=-lz", "l.a", "e.o", "f.o"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "libdeps-existing", "tree": ["l.a"]},
-    {"id": "libdeps-append", "argv": ["q", "--record-libdeps=-lz", "l.a", "e.o"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "libdeps-append", "tree": ["l.a"]}
+    {"id": "libdeps-append", "argv": ["q", "--record-libdeps=-lz", "l.a", "e.o"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "libdeps-append", "tree": ["l.a"]},
+    {"id": "thin-to-normal", "source": "gnu", "argv": ["r", "thin.a", "sub/a"], "fixture": "refs", "tree": ["thin.a"]}
   ]
 }

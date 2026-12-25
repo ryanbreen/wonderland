@@ -1127,6 +1127,7 @@ version = "0.1.0"
 dependencies = [
  "bu-diag",
  "bu-flate",
+ "bu-lz4",
  "bu-lzo",
  "bu-sys",
  "bu-xz",
@@ -1382,6 +1383,10 @@ dependencies = [
  "bu-mount",
  "bu-sys",
 ]
+
+[[package]]
+name = "bu-lz4"
+version = "0.1.0"
 
 [[package]]
 name = "bu-lzo"
@@ -3456,6 +3461,7 @@ dependencies = [
  "bu-flate",
  "bu-io",
  "bu-locale",
+ "bu-lz4",
  "bu-lzw",
  "bu-magic",
  "bu-mount",
@@ -7765,6 +7771,7 @@ version = "0.1.5"
 dependencies = [
  "bu-diag",
  "bu-flate",
+ "bu-lz4",
  "bu-sys",
  "bu-xz",
  "bu-zstd",

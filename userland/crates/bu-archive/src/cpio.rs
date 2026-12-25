@@ -91,6 +91,43 @@ pub fn add(sum: u32, data: &[u8]) -> u32 {
     data.iter().fold(sum, |s, &b| s.wrapping_add(b as u32))
 }
 
+/// Whether a header in digits has something else in them, or its name does not end where
+/// it says. Its member is lost, but not those behind it, which the search for the next
+/// header finds.
+fn damaged(r: &mut Input<impl Read>, f: Format) -> Result<bool> {
+    const ODC: [usize; 10] = [6, 6, 6, 6, 6, 6, 6, 11, 6, 11];
+    let (widths, base, name): (&[usize], _, _) = match f {
+        Format::Newc | Format::Crc => (&[8; 13], 16, 11),
+        Format::Odc => (&ODC, 8, 8),
+        _ => return Ok(false),
+    };
+    let len = 6 + widths.iter().sum::<usize>();
+    let Some(h) = r.peek(len)?.get(..len) else {
+        return Ok(false);
+    };
+    let (mut at, mut size, mut bad) = (6, 0, false);
+    for (i, width) in widths.iter().enumerate() {
+        let field = &h[at..at + width];
+        match digits(field, base) {
+            Ok(n) if i == name => size = usize::try_from(n).unwrap_or(usize::MAX),
+            Ok(_) => {}
+            Err(_) => {
+                bu_sys::eprintln!("cpio: Malformed number {}", field.escape_ascii());
+                bad = true;
+            }
+        }
+        at += width;
+    }
+    if !bad && (1..=PATH_LIMIT + 1).contains(&size) {
+        let end = r.peek(len + size)?.get(len + size - 1);
+        bad = end.is_some_and(|&b| b != 0);
+        if bad {
+            bu_sys::eprintln!("cpio: malformed header: file name is not nul-terminated");
+        }
+    }
+    Ok(bad)
+}
+
 pub fn next(r: &mut Input<impl Read>, format: &mut Option<Format>) -> Result<Option<Entry>> {
     use Format::*;
     let mut h = [0; 110];
@@ -124,9 +161,10 @@ pub fn next(r: &mut Input<impl Read>, format: &mut Option<Format>) -> Result<Opt
             }
             _ => None,
         };
-        match found {
-            Some(f) if expected.is_none_or(|old| old == f) => break f,
-            _ => {}
+        match found.filter(|f| expected.is_none_or(|old| old == *f)) {
+            Some(f) if !damaged(r, f)? => break f,
+            Some(_) => r.damaged = true,
+            None => {}
         }
         let tar = expected.is_none_or(|old| old == V7);
         if let Some(h) = r.peek(if tar { 512 } else { 0 })?.first_chunk::<512>() {

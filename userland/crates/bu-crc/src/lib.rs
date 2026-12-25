@@ -161,10 +161,28 @@ fn crc64_tables(mut state: u64, bytes: &[u8]) -> u64 {
 /// RFC 1950 §§2.2 and 8.2 define the modulus, word layout, and
 /// maximum number of bytes between reductions for 32-bit sums.
 pub fn adler32(previous: u32, bytes: &[u8]) -> u32 {
+    const WIDE: usize = 16;
     let mut low = previous & 0xffff;
     let mut high = previous >> 16;
     for block in bytes.chunks(5552) {
-        for &byte in block {
+        // The bytes of each column, and the sums of those sums. A byte counts
+        // in `high` once for itself and once for each byte after it.
+        let (mut sums, mut above) = ([0u32; WIDE], [0u32; WIDE]);
+        let mut rows = block.chunks_exact(WIDE);
+        for row in &mut rows {
+            for ((sum, above), &byte) in sums.iter_mut().zip(&mut above).zip(row) {
+                *sum = sum.wrapping_add(byte.into());
+                *above = above.wrapping_add(*sum);
+            }
+        }
+        let rest = rows.remainder();
+        let mut total = u64::from(high) + u64::from(low) * (block.len() - rest.len()) as u64;
+        for (column, (&sum, &above)) in sums.iter().zip(&above).enumerate() {
+            low += sum;
+            total += WIDE as u64 * u64::from(above) - column as u64 * u64::from(sum);
+        }
+        high = (total % 65521) as u32;
+        for &byte in rest {
             low += u32::from(byte);
             high += low;
         }

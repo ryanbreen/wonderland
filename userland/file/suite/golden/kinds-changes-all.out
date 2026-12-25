@@ -1,0 +1,4 @@
+git-diff: unified diff output text, 1st line "diff --git a/x b/x", 2nd line "index 9748544..a7a585f 100644", 3rd line "--- a/x"\012- diff output, ASCII text
+git-show: Git commit 1f09041c6abf6d196b172e0ded67c8a881022c54\012- unified diff output text, 1st line "commit 1f09041c6abf6d196b172e0ded67c8a881022c54", 2nd line "Author: A <a@example.com>", 3rd line "", ASCII text
+quilt:    unified diff output text, 1st line "Description: Say it", 2nd line "Author: A <a@example.com>", 3rd line "", ASCII text
+shar:     shell archive text\012- POSIX shell script text executable\012- a /bin/sh script, ASCII text executable

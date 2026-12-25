@@ -1,0 +1,1 @@
+{"entries": [{"path": "a", "kind": "directory", "mode": "755"}, {"path": "a/f", "kind": "file", "text": "1\n", "mode": "644"}]}

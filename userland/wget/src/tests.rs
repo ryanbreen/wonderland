@@ -92,10 +92,10 @@ fn wrong_resume() {
         b"3-5/6",
         b"bytes: 3-5/6",
     ] {
-        assert_eq!(range(good, 3, None).unwrap(), (3, 6));
+        assert_eq!(range(good, 3).unwrap(), (3, 6));
     }
     // Another request gets the rest.
-    assert_eq!(range(b"bytes 3-4/6", 3, Some(6)).unwrap(), (2, 6));
+    assert_eq!(range(b"bytes 3-4/6", 3).unwrap(), (2, 6));
     for bad in [
         b"bytes 2-5/6".as_slice(),
         b"bytes 3-9/6",
@@ -103,10 +103,9 @@ fn wrong_resume() {
         b"bytes */6",
         b"bytes 3-18446744073709551615/*",
     ] {
-        assert!(range(bad, 3, None).is_err());
+        assert!(range(bad, 3).is_err());
     }
-    assert!(range(b"bytes 3-5/*", 3, Some(6)).is_ok());
-    assert!(range(b"bytes 3-5/*", 3, Some(10)).is_err());
+    assert_eq!(range(b"bytes 3-5/*", 3).unwrap(), (3, 6));
 }
 
 #[test]

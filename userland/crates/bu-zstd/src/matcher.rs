@@ -25,6 +25,7 @@ pub struct Sequence {
 }
 
 /// The sequences of a block, and all of its literals.
+#[derive(Clone)]
 pub struct Sequences {
     pub list: Vec<Sequence>,
     /// Copies may write past the end of the literals.
@@ -45,7 +46,7 @@ impl Sequences {
     pub fn literals(&self) -> &[u8] {
         &self.bytes[..self.count]
     }
-    fn clear(&mut self) {
+    pub fn clear(&mut self) {
         self.list.clear();
         self.count = 0;
     }
@@ -252,25 +253,38 @@ fn fast<const W: u32>(
         let v = word(data, at);
         let old = part.index(swap(table, hash(v), part.position(at)));
         let dist = recent[0];
-        let len;
+        let mut len;
         let offset;
         // The bytes tell first, and then whether they may be used.
-        let again = peek(data, (at + 1).wrapping_sub(dist as usize), last);
-        if again == Some((v >> 8) as u32) && part.reaches(at + 1, dist) {
-            at += 1;
+        let again = peek(data, (at + 2).wrapping_sub(dist as usize), last);
+        if again == Some((v >> 16) as u32) && part.reaches(at + 2, dist) {
+            at += 2;
             len = common(data, at - dist as usize, at, end);
             offset = 1;
-        } else if peek(data, old, last) == Some(v as u32) && part.has(at, old) {
-            let from = old;
+            // The byte before can be a part of it too.
+            let back = usize::from(data[at - 1] == data[at - 1 - dist as usize]);
+            let back = back.min(at - dist as usize - part.low);
+            at -= back;
+            len += back;
+        } else {
+            let mut from = old;
+            if peek(data, old, last) != Some(v as u32) || !part.has(at, old) {
+                // The next place is worth as much.
+                let v = word(data, at + 1);
+                from = part.index(swap(table, hash(v), part.position(at + 1)));
+                if peek(data, from, last) != Some(v as u32) || !part.has(at + 1, from) {
+                    at = at
+                        .wrapping_add(step)
+                        .wrapping_add(1)
+                        .wrapping_add(at.wrapping_sub(anchor) >> HURRY);
+                    continue;
+                }
+                at += 1;
+            }
             let back = before(data, from, at, (at - anchor).min(from - part.low));
             len = common(data, from, at, end) + back;
             offset = name(recent, (at - from) as u32, at - back - anchor);
             at -= back;
-        } else {
-            at = at
-                .wrapping_add(step)
-                .wrapping_add(at.wrapping_sub(anchor) >> HURRY);
-            continue;
         }
         out.push(data, anchor, at, offset, len);
         let from = at + 2;
@@ -328,8 +342,7 @@ fn double<const W: u32>(
             offset = 1;
         } else {
             let mut from;
-            if peek(data, far, last) == Some(v as u32) && part.has(at, far) && word(data, far) == v
-            {
+            if far < last && word(data, far) == v && part.has(at, far) {
                 from = far;
                 len = common(data, from, at, end);
             } else if peek(data, near, last) == Some(v as u32) && part.has(at, near) {
@@ -394,11 +407,25 @@ pub struct Found {
     /// An estimate of the bits saved over sending literals.
     pub gain: i32,
 }
+/// No match that is only this long gains more than `gain`. It has 3 bytes at
+/// least.
+#[inline(always)]
+fn least(gain: i32) -> usize {
+    (gain.wrapping_add(10) / 6).max(3) as usize
+}
 #[inline(always)]
 pub fn gain(len: usize, dist: u32) -> i32 {
     // The repeat of an offset costs next to nothing.
     let cost = if dist == 0 { 1 } else { (dist + 3).ilog2() };
     6 * len as i32 - cost as i32 - 8
+}
+
+/// Have a table of at least this size, which can forget what it holds. New
+/// memory is zero without being written.
+pub fn grow<T: Clone + Default>(table: &mut Vec<T>, size: usize) {
+    if table.len() < size {
+        *table = vec![T::default(); size];
+    }
 }
 
 /// The last positions of each hash, in rows.
@@ -409,6 +436,8 @@ struct Rows {
     places: Vec<u32>,
     /// Where the newest position of each row is.
     heads: Vec<u8>,
+    /// The places in a row, as a log.
+    row: u32,
     /// Bits of the row's number.
     log: u32,
     width: u32,
@@ -425,18 +454,29 @@ struct Rows {
 const SOON: usize = 8;
 impl Rows {
     fn new(p: &Params, row: u32) -> Self {
-        let log = p.hash.max(row + 1) - row;
-        Self {
-            tags: vec![0; 1 << (log + row)],
-            places: vec![0; 1 << (log + row)],
-            heads: vec![0; 1 << log],
-            log,
-            width: p.min_match.clamp(4, 6),
+        let mut rows = Self {
+            tags: Vec::new(),
+            places: Vec::new(),
+            heads: Vec::new(),
+            row,
+            log: 0,
+            width: 0,
             next: 0,
             soon: 0,
             hashes: [0; SOON],
             seen: 0,
-        }
+        };
+        rows.retune(p, row);
+        rows
+    }
+    fn retune(&mut self, p: &Params, row: u32) {
+        self.row = row;
+        self.log = p.hash.max(row + 1) - row;
+        self.width = p.min_match.clamp(4, 6);
+        let size = 1 << (self.log + row);
+        grow(&mut self.tags, size);
+        grow(&mut self.places, size);
+        grow(&mut self.heads, 1 << self.log);
     }
     /// Hash the word at `at`, and read its row.
     #[inline(always)]
@@ -485,9 +525,9 @@ impl Rows {
     }
     /// Add all positions before a block.
     fn learn(&mut self, part: &Part) {
-        let put = match self.places.len() / self.heads.len() {
-            16 => Self::put::<16>,
-            32 => Self::put::<32>,
+        let put = match self.row {
+            4 => Self::put::<16>,
+            5 => Self::put::<32>,
             _ => Self::put::<64>,
         };
         let from = part.index(self.next.max(part.position(part.low)));
@@ -543,7 +583,7 @@ impl<const ROW: usize> Find for RowsOf<'_, ROW> {
         let places: &[u32; ROW] = rows.places[row * ROW..].first_chunk().unwrap();
         let head = usize::from(rows.heads[row]);
         let oldest = part.oldest(at);
-        let mut longest = 3;
+        let mut longest = least(best.gain);
         while mask != 0 {
             let old = places[(mask.trailing_zeros() as usize + head) & (ROW - 1)];
             mask &= mask - 1;
@@ -572,6 +612,88 @@ impl<const ROW: usize> Find for RowsOf<'_, ROW> {
     fn leave(&mut self, part: &Part, at: usize, to: usize) {
         self.0.fill::<ROW>(part, at + 1);
         self.0.next = self.0.next.max(part.position(to));
+    }
+}
+
+/// The other table for greedy, lazy, and lazy2: each position leads to the one
+/// before with the same hash.
+#[derive(Clone)]
+struct Chains {
+    heads: Vec<u32>,
+    links: Vec<u32>,
+    /// How many bytes the hashes cover.
+    width: u32,
+    /// How many positions a search looks at.
+    depth: u32,
+    next: u32,
+}
+impl Chains {
+    fn new(p: &Params) -> Self {
+        Self {
+            heads: vec![0; 1 << p.hash],
+            links: vec![0; 1 << p.chain],
+            width: p.min_match.clamp(4, 6),
+            depth: 1 << p.search,
+            next: 0,
+        }
+    }
+    /// The slot of the word at `at`.
+    #[inline(always)]
+    fn slot(&self, data: &[u8], at: usize) -> usize {
+        hash(word(data, at), self.width, self.heads.len().ilog2())
+    }
+    /// Add the positions up to `at`.
+    #[inline(always)]
+    fn fill(&mut self, part: &Part, at: usize) {
+        let from = part.index(self.next.max(part.position(part.low)));
+        for i in from..at {
+            let (position, slot) = (part.position(i), self.slot(part.data, i));
+            let old = std::mem::replace(&mut self.heads[slot], position);
+            let mask = self.links.len() - 1;
+            self.links[position as usize & mask] = old;
+        }
+        self.next = self.next.max(part.position(at));
+    }
+}
+impl Find for Chains {
+    #[inline(always)]
+    fn find(&mut self, part: &Part, at: usize, best: &mut Found) {
+        self.fill(part, at);
+        let Part { data, end, .. } = *part;
+        let position = part.position(at);
+        // A link holds only for as many positions as there are links.
+        let kept = position.saturating_sub(self.links.len() as u32);
+        let oldest = part.oldest(at);
+        let mut old = self.heads[self.slot(data, at)];
+        let mut longest = least(best.gain);
+        for _ in 0..self.depth {
+            if old < oldest || old >= position {
+                break;
+            }
+            let from = part.index(old);
+            if half(data, from + longest - 3) == half(data, at + longest - 3) {
+                let len = common(data, from, at, end);
+                if len > longest {
+                    longest = len;
+                    let dist = (at - from) as u32;
+                    let gain = gain(len, dist);
+                    if gain > best.gain {
+                        *best = Found { len, dist, gain };
+                    }
+                    if at + len == end {
+                        break;
+                    }
+                }
+            }
+            if old <= kept {
+                break;
+            }
+            old = self.links[old as usize & (self.links.len() - 1)];
+        }
+    }
+    fn leave(&mut self, part: &Part, at: usize, to: usize) {
+        self.fill(part, at + 1);
+        self.next = self.next.max(part.position(to));
     }
 }
 
@@ -617,6 +739,24 @@ pub fn lazy<F: Find, const DEPTH: usize>(
             }
             at += step;
             continue;
+        }
+        if DEPTH == 0 && part.reaches(at + 1, recent[0]) {
+            // The same distance as last time costs little, one place later too.
+            let old = at + 1 - recent[0] as usize;
+            if half(data, old) == half(data, at + 1) {
+                let len = common(data, old, at + 1, end);
+                let gain = gain(len, 0);
+                if gain > best.gain + 4 {
+                    (at, best) = (
+                        at + 1,
+                        Found {
+                            len,
+                            dist: recent[0],
+                            gain,
+                        },
+                    );
+                }
+            }
         }
         let mut ahead = 1;
         while ahead <= DEPTH && at + ahead < last {
@@ -764,6 +904,7 @@ enum Search {
     Fast(Vec<u32>),
     Double(Vec<u32>, Vec<u32>),
     Rows(Rows),
+    Chains(Chains),
     Optimal(Box<Optimal>),
 }
 impl Search {
@@ -771,22 +912,37 @@ impl Search {
         match p.strategy {
             1 => Self::Fast(vec![0; 1 << p.hash]),
             2 => Self::Double(vec![0; 1 << p.hash], vec![0; 1 << p.chain]),
-            3..=5 => Self::Rows(Rows::new(p, p.search.clamp(4, 6))),
-            // Full rows find as much as a short way down a tree, if they
-            // hold the whole window.
-            6 if p.search <= 4 && p.hash >= p.window => Self::Rows(Rows::new(p, 6)),
-            _ => Self::Optimal(Box::new(Optimal::new(p))),
+            3..=5 if !p.rows => Self::Chains(Chains::new(p)),
+            _ => match Self::row(p) {
+                Some(row) => Self::Rows(Rows::new(p, row)),
+                None => Self::Optimal(Box::new(Optimal::new(p))),
+            },
         }
     }
-    /// Use the same memory again, where that is simple.
+    /// How many places a row has, as a log, if this is a search in rows.
+    fn row(p: &Params) -> Option<u32> {
+        match p.strategy {
+            3..=5 if p.rows => Some(p.search.clamp(4, 6)),
+            // Full rows find as much as a short way down a tree, if they
+            // hold the whole window.
+            6 if p.search <= 4 && p.hash >= p.window => Some(6),
+            _ => None,
+        }
+    }
+    /// Use the same memory again, where that is simple. What it holds is older
+    /// than any text to come.
     fn retune(&mut self, p: &Params) {
         match (self, p.strategy) {
-            (Self::Fast(table), 1) => table.resize(1 << p.hash, 0),
+            (Self::Fast(table), 1) => grow(table, 1 << p.hash),
             (Self::Double(longs, shorts), 2) => {
-                longs.resize(1 << p.hash, 0);
-                shorts.resize(1 << p.chain, 0);
+                grow(longs, 1 << p.hash);
+                grow(shorts, 1 << p.chain);
             }
-            (search, _) => *search = Self::new(p),
+            (Self::Optimal(o), 6..) if Self::row(p).is_none() => o.retune(p),
+            (search, _) => match (search, Self::row(p)) {
+                (Self::Rows(rows), Some(row)) => rows.retune(p, row),
+                (search, _) => *search = Self::new(p),
+            },
         }
     }
     /// Become the same as another search with the same parameters.
@@ -806,6 +962,10 @@ impl Search {
             Self::Rows(rows) => {
                 let next = std::slice::from_mut(&mut rows.next);
                 [&mut rows.places, next, &mut [], &mut []]
+            }
+            Self::Chains(c) => {
+                let next = std::slice::from_mut(&mut c.next);
+                [&mut c.heads, &mut c.links, next, &mut []]
             }
             Self::Optimal(o) => o.tables(),
         }
@@ -837,12 +997,19 @@ impl Matcher {
     }
 
     /// Change the search. What it knew is lost, or too old to use.
+    /// Take other parameters for a new text.
     pub fn retune(&mut self, p: Params) {
         if self.p != p {
             self.p = p;
             self.search.retune(&p);
             self.learned = None;
         }
+    }
+    /// Take other parameters within a text, which is to be learned again.
+    pub fn restart(&mut self, p: Params) {
+        self.p = p;
+        self.search = Search::new(&p);
+        self.learned = None;
     }
     /// Whether this is little enough to keep for the next input.
     pub fn is_small(&self) -> bool {
@@ -885,20 +1052,23 @@ impl Matcher {
         }
     }
 
-    /// Learn the text before a block, from `part.low` to `part.start`.
+    /// Learn the text before a block, from `part.low` to `part.start`. Nothing
+    /// of it is in the tables yet.
     pub fn prime(&mut self, part: Part) {
         let end = part.start.saturating_sub(8);
         let from = part.low;
         let v = |at| word(part.data, at);
+        // The search can have been past the end of the text before.
+        let first = part.position(from);
         match &mut self.search {
             Search::Fast(table) => {
-                let log = table.len().ilog2();
+                let log = self.p.hash;
                 for at in (from..end).step_by(3) {
                     table[hash(v(at), self.p.min_match.max(4), log)] = part.position(at);
                 }
             }
             Search::Double(longs, shorts) => {
-                let (long, short) = (longs.len().ilog2(), shorts.len().ilog2());
+                let (long, short) = (self.p.hash, self.p.chain);
                 for at in from..end {
                     longs[hash(v(at), 8, long)] = part.position(at);
                     if at % 2 == 0 {
@@ -907,7 +1077,14 @@ impl Matcher {
                     }
                 }
             }
-            Search::Rows(rows) => rows.learn(&part),
+            Search::Rows(rows) => {
+                rows.next = first;
+                rows.learn(&part);
+            }
+            Search::Chains(chains) => {
+                chains.next = first;
+                chains.fill(&part, end.max(from));
+            }
             Search::Optimal(o) => o.learn(&part),
         }
     }
@@ -957,6 +1134,7 @@ impl Matcher {
         let width = self.p.min_match;
         match &mut self.search {
             Search::Fast(table) => {
+                let table = &mut table[..1 << self.p.hash];
                 let step = 1 + self.p.target as usize;
                 match width {
                     ..=4 => fast::<4>(table, step, recent, part, anchor, out),
@@ -966,7 +1144,10 @@ impl Matcher {
                 }
             }
             Search::Double(longs, shorts) => {
-                let tables = (&mut longs[..], &mut shorts[..]);
+                let tables = (
+                    &mut longs[..1 << self.p.hash],
+                    &mut shorts[..1 << self.p.chain],
+                );
                 match width {
                     ..=4 => double::<4>(tables, recent, part, anchor, out),
                     5 => double::<5>(tables, recent, part, anchor, out),
@@ -992,13 +1173,18 @@ impl Matcher {
                         _ => lazy::<_, 2>(&mut rows, recent, part, anchor, out),
                     }
                 }
-                let run = match rows.places.len() / rows.heads.len() {
-                    16 => run::<16>,
-                    32 => run::<32>,
+                let run = match rows.row {
+                    4 => run::<16>,
+                    5 => run::<32>,
                     _ => run::<64>,
                 };
                 run(self.p.strategy, rows, recent, part, anchor, out)
             }
+            Search::Chains(chains) => match self.p.strategy {
+                3 => lazy::<_, 0>(chains, recent, part, anchor, out),
+                4 => lazy::<_, 1>(chains, recent, part, anchor, out),
+                _ => lazy::<_, 2>(chains, recent, part, anchor, out),
+            },
             Search::Optimal(o) => o.block(recent, part, anchor, distant, out),
         }
     }

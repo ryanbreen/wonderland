@@ -1,0 +1,8 @@
+a
+{prog}: Malformed number 65E1x340
+{prog}: warning: skipped 116 bytes of junk
+c
+{prog}: malformed header: file name is not nul-terminated
+{prog}: warning: skipped 120 bytes of junk
+e
+2 blocks

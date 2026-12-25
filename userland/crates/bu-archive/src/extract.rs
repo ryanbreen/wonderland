@@ -437,6 +437,7 @@ pub struct Root {
     follow: bool,
     files: BTreeSet<Vec<u8>>,
     symlinks: BTreeMap<Vec<u8>, Rc<PendingLink>>,
+    inventories: incremental::Inventories,
     /// For warnings of odd file times, when they are asked for.
     clock: Option<bu_time::Zone>,
     dirs: BTreeMap<Vec<u8>, Attr>,
@@ -472,6 +473,7 @@ impl Root {
             follow: opts.absolute,
             files: BTreeSet::new(),
             symlinks: BTreeMap::new(),
+            inventories: Default::default(),
             clock: (opts.tar && !opts.extraction.touch && opts.warn("timestamp", true))
                 .then(|| opts.zone().clone()),
             dirs: BTreeMap::new(),
@@ -572,6 +574,9 @@ impl Root {
         if given != name {
             self.shown.insert(name.to_vec(), given);
         }
+    }
+    pub fn forget(&mut self, name: &[u8]) {
+        self.shown.remove(name);
     }
     /// How messages show a member.
     pub fn said<'a>(&'a self, name: &'a [u8]) -> Cow<'a, [u8]> {

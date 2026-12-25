@@ -176,7 +176,7 @@ impl Plan {
         }
         let dump = match opts.get("dump-header") {
             None => None,
-            Some(name) => Some(output::side(name).map_err(|_| {
+            Some(name) => Some(output::side(&opts, name).map_err(|_| {
                 let name = String::from_utf8_lossy(name);
                 console::detail(&format!("Failed to open {name}"));
                 tell((23, "Failed writing received data to disk/application"))
@@ -220,7 +220,7 @@ fn pattern(opts: &Options, text: &[u8]) -> Result<Glob, u8> {
     }
     Glob::parse(text).map_err(|glob::Wrong(why, column)| {
         let shown = String::from_utf8_lossy(text);
-        let mark = " ".repeat(column.saturating_sub(1));
+        let mark = " ".repeat(column.saturating_sub(1).max(1));
         console::complain(message(
             3,
             format!("{why} in URL position {column}:\n{shown}\n{mark}^"),
@@ -286,14 +286,22 @@ impl Jobs<'_> {
             let upload = upload.map(|glob| glob.value(place.at / url.count).0);
             let (text, values) = url.value(place.at % url.count);
             place.at += 1;
-            let remote = address.listed || plan.opts.has("remote-name-all");
             let output = plan.outputs.get(place.url).copied();
+            let output = output.or(address.names.then_some(Output::Remote));
+            let named = output == Some(Output::Remote)
+                || upload
+                    .as_ref()
+                    .is_some_and(|name| !matches!(&name[..], b"-" | b"."));
+            if let Err(wrong) = address::fits(&plan.opts, &text, named) {
+                console::complain(wrong);
+                return Some(Err(wrong.0));
+            }
             self.id += 1;
             return Some(Ok(Job {
                 plan: plan.clone(),
                 forms: place.forms.clone(),
                 url: text,
-                output: output.or(remote.then_some(Output::Remote)),
+                output,
                 upload,
                 values,
                 number: self.urls,

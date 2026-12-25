@@ -14,6 +14,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 /// The type of a socket in a file's mode, as stat(2) has it.
 const SOCKET: u32 = 0o140_000;
 
+const CURRENT: &[u8] = b" up to date";
 pub(super) const NOT_FOUND: &str = "File not found or no read permission";
 const NO_OUTPUT: &str = "Could not create output file";
 const BAD_TEST: &str =
@@ -331,9 +332,30 @@ impl Zip {
 
     fn open(&mut self) -> Result<()> {
         let archive = path(&self.name);
-        let found = self.name != b"-" && archive.try_exists()?;
         // An option that works on entries alone needs an archive to read.
         let must = self.o.out.is_some() || self.o.lists() && self.o.paths.len() == 1;
+        let mut found = self.name != b"-";
+        if found {
+            // The new archive replaces this one, so only its folder has to be writable. An
+            // archive without write permission stays as it is all the same.
+            let tests = self.o.paths.len() == 1
+                && self.o.has("T")
+                && !self.o.has("z")
+                && self.o.mode == Mode::Add;
+            let changes = !must && !self.o.lists() && !tests;
+            let reached = archive.try_exists().and_then(|found| {
+                if found && archive.is_file() && changes {
+                    File::options().write(true).open(archive)?;
+                }
+                Ok(found)
+            });
+            found = match reached {
+                Err(e) if !must => {
+                    return Err(self.report.fail_file(&e, NO_OUTPUT, &self.name, 15));
+                }
+                reached => reached.unwrap_or(false),
+            };
+        }
         if !found && !must {
             return Ok(());
         }
@@ -456,6 +478,14 @@ impl Zip {
 
     // ---- Entries of the archive, for -d and -U.
 
+    /// Whether a word is the name of an entry and no pattern: a file here has that name too,
+    /// or it matches nothing as a pattern.
+    fn literal(&self, word: &[u8]) -> bool {
+        let name = options::stored(word);
+        let mut names = self.archive.items.iter().map(|i| &i.entry.name);
+        names.clone().any(|n| n == name)
+            && (fs::symlink_metadata(path(word)).is_ok() || !names.any(|n| self.o.matches(name, n)))
+    }
     fn select(&mut self) -> Result<()> {
         let verb = if self.o.mode == Mode::Delete {
             Verb::Delete
@@ -463,12 +493,14 @@ impl Zip {
             Verb::Copy
         };
         let zone = zone();
-        let patterns = self.o.paths[1..].to_vec();
-        for pattern in patterns {
+        let words = self.o.paths[1..].to_vec();
+        for word in words {
+            let pattern = options::stored(&word);
             let mut found = false;
+            let exact = verb == Verb::Delete && self.literal(&word);
             for item in &mut self.archive.items {
                 let e = &item.entry;
-                if !self.o.matches(&pattern, &e.name) {
+                if !self.o.picks(pattern, exact, &e.name) {
                     continue;
                 }
                 found = true;
@@ -483,7 +515,7 @@ impl Zip {
                 } else {
                     b"not in archive: "
                 };
-                self.miss(what, &pattern)?;
+                self.miss(what, &word)?;
             }
         }
         if verb == Verb::Copy && self.o.paths.len() > 1 {
@@ -533,12 +565,22 @@ impl Zip {
         let operands = self.o.paths[1..].to_vec();
         if self.o.has("R") {
             self.here = true;
-            self.find(Path::new("."), &operands)?;
+            let patterns = operands.iter().map(|word| options::stored(word).to_vec());
+            self.find(Path::new("."), &patterns.collect::<Vec<_>>())?;
         } else if operands.is_empty() && matches!(self.o.mode, Mode::Update | Mode::Freshen) {
             self.named(None)?;
         } else {
             for name in operands {
                 self.operand(&name)?;
+            }
+        }
+        for item in &self.archive.items {
+            // -FS says what is up to date only when nothing at all has changed.
+            let edits = matches!(self.o.mode, Mode::Update | Mode::Freshen);
+            if item.lost {
+                self.report.diagnostic(b"", &item.entry.name, b" missing or early")?;
+            } else if edits && item.picked && item.verb == Verb::Keep {
+                self.report.diagnostic(b"", &item.entry.name, CURRENT)?;
             }
         }
         if self.o.mode == Mode::Sync && !self.chosen.is_empty() {
@@ -601,21 +643,39 @@ impl Zip {
     }
     /// Add the files whose entries match, or those of every entry, and tell
     /// whether there is such an entry.
-    fn named(&mut self, pattern: Option<&[u8]>) -> Result<bool> {
-        let names: Vec<_> = self
-            .archive
-            .items
-            .iter()
-            .map(|i| i.entry.name.clone())
-            .filter(|n| pattern.is_none_or(|p| self.o.matches(p, n)))
+    fn named(&mut self, word: Option<&[u8]>) -> Result<bool> {
+        let names = self.archive.items.iter().map(|i| &i.entry.name).enumerate();
+        let pattern = word.map(options::stored);
+        let exact = word.is_some_and(|word| self.literal(word));
+        // The entries have lost the slash that the names of their files start with.
+        let root: &[u8] = match word {
+            Some([b'/', ..]) => b"/",
+            _ => b"",
+        };
+        let mut there = false;
+        let names: Vec<_> = names
+            .filter(|(_, n)| pattern.is_none_or(|p| self.o.picks(p, exact, n)))
+            .map(|(i, n)| (i, n.clone()))
             .collect();
-        for name in &names {
-            let p = path(name.strip_suffix(b"/").unwrap_or(name));
-            match self.metadata(p) {
+        for (i, name) in &names {
+            if pattern.is_some() {
+                self.report.diagnostic(b"including ", name, b"")?;
+            }
+            let file = [root, name.strip_suffix(b"/").unwrap_or(name)].concat();
+            let p = path(&file);
+            let found = self.metadata(p);
+            there |= !found.as_ref().is_err_and(|e| self.absent_name(e));
+            match found {
                 Ok(meta) => self.visit(p, meta, &[], false)?,
                 // The entry matches a name that was given, and its file is not gone.
                 Err(e) if pattern.is_some() && !self.absent_name(&e) => self.blocked(&e, name)?,
-                Err(_) => {}
+                Err(_) => self.archive.items[*i].lost = true,
+            }
+        }
+        // -FS would delete the entry, and -MM asks for the file.
+        if let Some(word) = word.filter(|_| !names.is_empty() && !there) {
+            if self.o.mode == Mode::Sync && self.o.has("MM") {
+                self.miss(b"name not matched: ", word)?;
             }
         }
         Ok(!names.is_empty())
@@ -627,12 +687,13 @@ impl Zip {
             // A dangling link, or a file that has gone since its directory was read.
             Err(e) if self.absent_name(&e) => {
                 let name = p.as_os_str().as_bytes();
-                self.miss(
-                    b"name not matched: ",
-                    name.strip_prefix(b"./")
-                        .filter(|_| self.here)
-                        .unwrap_or(name),
-                )
+                let name = name.strip_prefix(b"./").filter(|_| self.here);
+                let name = name.unwrap_or(p.as_os_str().as_bytes());
+                // It was there when the archive was made.
+                if self.old.contains_key(options::stored(name)) && self.named(Some(name))? {
+                    return Ok(());
+                }
+                self.miss(b"name not matched: ", name)
             }
             Err(e) => self.blocked(&e, p.as_os_str().as_bytes()),
         }
@@ -671,11 +732,7 @@ impl Zip {
         {
             return Ok(());
         }
-        let mut name = p.as_os_str().as_bytes();
-        while let Some(rest) = name.strip_prefix(b"./").or(name.strip_prefix(b"/")) {
-            name = rest;
-        }
-        let mut name = name.to_vec();
+        let mut name = options::stored(p.as_os_str().as_bytes()).to_vec();
         if dir && !name.ends_with(b"/") {
             name.push(b'/');
         }
@@ -748,6 +805,9 @@ impl Zip {
             None => now().map_or(0, |d| d.as_secs() as i64),
         };
         if meta.is_some() && !self.o.in_time(time) {
+            if let Some(&i) = self.old.get(&name) {
+                self.archive.items[i].lost = true;
+            }
             return Ok(());
         }
         if !self.o.selected(&name) {
@@ -980,6 +1040,9 @@ impl Zip {
             } else if self.o.has("o") && self.o.paths.len() == 1 {
                 return Err(self.absent());
             } else if self.o.mode == Mode::Sync && !self.chosen.is_empty() {
+                for item in self.archive.items.iter().filter(|item| item.picked) {
+                    self.report.diagnostic(b"", &item.entry.name, CURRENT)?;
+                }
                 self.report.say(&[b"Archive is current\n"])?;
                 return Ok(0);
             } else if matches!(self.o.mode, Mode::Update | Mode::Freshen) {

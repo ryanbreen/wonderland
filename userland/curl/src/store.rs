@@ -175,11 +175,10 @@ pub(crate) fn keeps_tag(opts: &Options) -> bool {
     let Some(name) = opts.get("etag-save").filter(|name| *name != b"-") else {
         return true;
     };
+    let path = OsStr::from_bytes(name);
     let mut file = std::fs::File::options();
-    let there = file
-        .append(true)
-        .create(true)
-        .open(OsStr::from_bytes(name))
+    let there = super::output::directories(opts, path)
+        .and_then(|()| file.append(true).create(true).open(path))
         .is_ok();
     if !there {
         let name = String::from_utf8_lossy(name);

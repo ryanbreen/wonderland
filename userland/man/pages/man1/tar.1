@@ -76,7 +76,7 @@ Repeat the flag when creating or extracting to get the detailed listing.
 Resolve subsequent input names under DIR or unpack there. Each DIR is
 relative to the one before it. On extraction the members selected by the
 names after a \-C go into its directory. A \-C behind the last name of a new
-archive is reported, with status 2.
+archive is reported, with status 2. An empty DIR is an error.
 .TP
 .B \-T FILE, \-\-files\-from=FILE
 Read one member name per line. Use a dash for standard input.
@@ -115,7 +115,8 @@ Archive each hard link with its own copy of the file data.
 Omit matching paths. Use a single pattern or a file of patterns.
 .TP
 .B \-\-transform=EXPR
-Rewrite paths with a substitution such as s,^old/,new/,.
+Rewrite paths with a substitution such as s,^old/,new/,. The path of a directory has no slash
+at its end, so s,^old,new, changes the directory old too.
 Use g for repeated matches, i to fold case, and x for extended expressions.
 In the replacement, \eU and \eL turn what follows into capitals or small letters
 until \eE, and \eu and \el turn the next letter. \ea, \ef, \en, \er, \et, and \ev
@@ -217,6 +218,7 @@ was missing or could not be read. A failed filter or snapshot commit keeps
 the sources. Remove children before their directories. A file that cannot
 be removed, that changed after it was read, or a directory that still has
 contents is reported, and stays. The others go, and the exit status is 2.
+A new mode, owner, or hard link counts as a change, because the archive does not have it.
 GNU tar also removes a file that changed after it was read.
 .TP
 .B \-\-atime\-preserve[=METHOD]
@@ -263,7 +265,7 @@ Create, list, compare, or extract a set of uncompressed volumes. Give
 one \-f per volume, in order. When the names run out, tar prompts for each
 further volume, and starts again with the first name. Enter n followed by a new path to switch files,
 q to quit, ! to open a shell, or ? for help. Press Return only after
-changing the medium. Reusing a regular file on output overwrites it.
+changing the medium. Only the first volume can be \-, standard input or output. Reusing a regular file on output overwrites it.
 When a volume is missing, or is not the one that comes next, tar says what is wrong with it and asks again.
 Archive edits require a single volume. Reading can start at a later volume,
 with or without \-M. The rest of a file from the volume before is listed, but
@@ -290,7 +292,8 @@ Enable \-M and run COMMAND through the shell instead of prompting.
 The command receives TAR_ARCHIVE, TAR_VOLUME, TAR_FORMAT, TAR_SUBCOMMAND,
 TAR_BLOCKING_FACTOR, TAR_VERSION, and TAR_FD. Write a new path followed
 by a newline to descriptor TAR_FD, or leave it empty to reuse the path.
-A failed command stops the operation, and so does one that gives the same wrong volume twice.
+A failed command stops the operation. When reading, so does one that gives a wrong volume twice, or the
+volume that was just read, where GNU tar goes on forever. A file that changed since then is another volume.
 .PP
 For example, to split a file over two volumes and restore it, use
 .nf
@@ -445,7 +448,8 @@ Create a full backup when FILE is absent or empty. On the next run,
 reuse FILE to save new files, files with changed data or status, and
 directory inventories. Keep the snapshot separate from the archive.
 Read snapshot versions 0, 1, and 2. Replace the snapshot in version 2
-after successful creation. When a file could not be read, or shrank meanwhile, the snapshot stays as it was,
+after successful creation, also with status 1, when a file changed or went away while it was read.
+The next backup then counts on this archive, as with GNU tar, so keep it. When a file could not be read, or shrank meanwhile, the snapshot stays as it was,
 also with \-\-remove\-files or \-\-ignore\-failed\-read, so that the next backup has the
 file. With \-\-ignore\-failed\-read the exit status is 0, and a warning says that the
 snapshot stays. GNU tar writes the snapshot there, and no later backup has the file until
@@ -464,10 +468,12 @@ Extraction with either option removes entries missing from the archived
 directory inventory. Use an isolated destination. Restore the full backup
 first, then apply the later archives in order. Omit both options to unpack
 stored members without pruning the directory.
-When \-\-strip\-components takes the whole name of a directory, its inventory removes nothing, because
-other directories can end up in the same place. With \-\-one\-top\-level, GNU tar removes files there.
-Two directories that get the same name from \-\-strip\-components or \-\-transform remove each
-other's files, as with GNU tar: restore them into separate directories.
+With \-\-strip\-components or \-\-transform, directories can get the same name. An entry is then removed
+at the end, when no inventory of the archive lists it, where GNU tar lets each of these directories remove
+the files of the others. A directory that has a member of the archive below it stays, with all that it had.
+After an error nothing is removed. When \-\-strip\-components takes the whole name of
+a directory, nothing is removed in the destination itself, except with \-\-one\-top\-level. A renamed directory
+takes along the files of others that have its old name.
 .SH COMPRESSION
 For a named input, tar inspects the first block before considering the
 file suffix. A plain archive can have a compressed suffix.
@@ -724,7 +730,10 @@ missing from the archive and an archive that ends inside a member.
 An archive that ends after a member or inside the next header is read up to there,
 without an error.
 A name too long for the format, such as a link's in ustar format, is reported, and
-the member is left out. Status 64 indicates an option that tar does not
+the member is left out. So is a device or a FIFO in v7 format, which has no type for it.
+An empty name, as a variable without a value leaves it, is an error when an archive is written.
+In a list or an extraction it stands for all members. GNU tar passes over it without a word in
+\-r and \-u, and with \-g. Status 64 indicates an option that tar does not
 have, that is ambiguous, or that lacks its value.
 A long option can be shortened to any prefix that fits no other option.
 .SH HOSTS

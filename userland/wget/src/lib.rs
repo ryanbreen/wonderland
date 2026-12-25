@@ -8,6 +8,7 @@ use bu_http::{
 mod ask;
 mod convert;
 mod ftp;
+mod guard;
 mod hsts;
 mod letters;
 mod line;
@@ -90,9 +91,9 @@ fn format_date(t: SystemTime) -> Option<String> {
     Some(bu_http::date::format(seconds(t)?))
 }
 /// The size of the part that goes on at an offset, and that of the whole file. A
-/// server can leave the unit out, or not know how long the file is. `known` is what
-/// an earlier reply said about that. A part need not go up to the end of the file.
-fn range(value: &[u8], offset: u64, known: Option<u64>) -> Result<(u64, u64)> {
+/// server can leave the unit out, or not know how long the file is. A part need not go
+/// up to the end of the file.
+fn range(value: &[u8], offset: u64) -> Result<(u64, u64)> {
     let invalid = || io::Error::other("unexpected Content-Range");
     let span = match value.get(..5) {
         Some(unit) if unit.eq_ignore_ascii_case(b"bytes") => {
@@ -120,9 +121,6 @@ fn range(value: &[u8], offset: u64, known: Option<u64>) -> Result<(u64, u64)> {
     let whole = total.unwrap_or(end);
     if whole < end {
         return Err(invalid());
-    }
-    if known.is_some_and(|size| size != whole) {
-        return Err(target::changed());
     }
     Ok((end - offset, whole))
 }

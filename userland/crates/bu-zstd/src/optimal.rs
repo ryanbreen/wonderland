@@ -11,9 +11,11 @@
 //! length. The price of a step is what its codes will take, by the counts of
 //! what the block has used so far.
 use crate::{
-    matcher::{common, gain, half, hash, word, Find, Found, Part, Sequence, Sequences},
+    matcher::{
+        before, common, gain, grow, half, hash, word, Find, Found, Part, Sequence, Sequences,
+    },
     params::Params,
-    write::{len_code, run_code, EXTRA_LL, EXTRA_ML, LOG2},
+    write::{count, entropy, len_code, run_code, EXTRA_LL, EXTRA_ML, LOG2},
 };
 
 /// Matches in the order of their lengths, each longer than the one before.
@@ -26,6 +28,11 @@ struct Trees {
     links: Vec<[u32; 2]>,
     /// The last position of each three bytes, when those are worth a match.
     short: Vec<u32>,
+    /// The bits of the hashes in `heads` and in `short`, and of a number in
+    /// `links`. The tables can be larger.
+    log: u32,
+    three: Option<u32>,
+    mask: u32,
     width: u32,
     depth: u32,
     /// A match of this length ends a search.
@@ -35,18 +42,33 @@ struct Trees {
 }
 impl Trees {
     fn new(p: &Params) -> Self {
-        Self {
-            heads: vec![0; 1 << p.hash],
-            links: vec![[0; 2]; 1 << (p.chain - 1)],
-            short: match p.min_match {
-                3 => vec![0; 1 << p.hash.min(17)],
-                _ => Vec::new(),
-            },
-            width: p.min_match.clamp(4, 6),
-            depth: 1 << p.search.min(16),
-            nice: (p.target as usize).clamp(16, LONG),
+        let mut trees = Self {
+            heads: Vec::new(),
+            links: Vec::new(),
+            short: Vec::new(),
+            log: 0,
+            three: None,
+            mask: 0,
+            width: 0,
+            depth: 0,
+            nice: 0,
             next: 0,
+        };
+        trees.retune(p);
+        trees
+    }
+    fn retune(&mut self, p: &Params) {
+        self.log = p.hash;
+        grow(&mut self.heads, 1 << self.log);
+        self.mask = (1 << (p.chain - 1)) - 1;
+        grow(&mut self.links, self.mask as usize + 1);
+        self.three = (p.min_match == 3).then_some(p.hash.min(17));
+        if let Some(log) = self.three {
+            grow(&mut self.short, 1 << log);
         }
+        self.width = p.min_match.clamp(4, 6);
+        self.depth = 1 << p.search.min(16);
+        self.nice = (p.target as usize).clamp(16, LONG);
     }
 
     /// Make the position at `at` the root of its tree, and collect the
@@ -56,10 +78,9 @@ impl Trees {
         let data = part.data;
         let v = word(data, at);
         let now = part.position(at);
-        let log = self.heads.len().ilog2();
-        let slot = hash(v, self.width, log);
+        let slot = hash(v, self.width, self.log);
         let mut old = std::mem::replace(&mut self.heads[slot], now);
-        let mask = self.links.len() as u32 - 1;
+        let mask = self.mask;
         let oldest = part.oldest(at);
         // An older position has lost its links, and ends the way down.
         let linked = now.saturating_sub(mask);
@@ -70,8 +91,8 @@ impl Trees {
             part.end.min(at + self.nice)
         };
         let mut best = 3;
-        if !self.short.is_empty() {
-            let slot = hash(v, 3, self.short.len().ilog2());
+        if let Some(log) = self.three {
+            let slot = hash(v, 3, log);
             let old = std::mem::replace(&mut self.short[slot], now);
             if COLLECT && old >= part.oldest(at) && (word(data, part.index(old)) ^ v) << 40 == 0 {
                 found.push((now - old, common(data, part.index(old), at, end) as u32));
@@ -220,6 +241,17 @@ impl Prices {
         self.offsets[s.offset.ilog2() as usize] += 1;
         self.lens[usize::from(len_code(s.len)) & 63] += 1;
     }
+    /// The block has another shape than what was added.
+    fn replace(&mut self, old: &Shape, new: &Shape) {
+        let change = |counts: &mut [u32], old: &[u32], new: &[u32], by: u32| {
+            for ((n, old), new) in counts.iter_mut().zip(old).zip(new) {
+                *n = (*n + by * new).saturating_sub(by * old);
+            }
+        };
+        change(&mut self.bytes, &old.bytes, &new.bytes, 2);
+        change(&mut self.runs, &old.runs, &new.runs, 1);
+        change(&mut self.lens, &old.lens, &new.lens, 1);
+    }
     /// Let the counts of a new block outweigh those of the ones before.
     fn fade(&mut self) {
         for (counts, most) in self
@@ -284,6 +316,63 @@ pub struct Optimal {
     price: Vec<u32>,
     matches: Matches,
     path: Vec<(usize, u32, u32)>,
+    /// Another way to describe a block.
+    other: Sequences,
+}
+
+/// How often each byte, run, and length occurs in a block, and the bits that
+/// follow their codes.
+struct Shape {
+    bytes: [u32; 256],
+    runs: [u32; 64],
+    lens: [u32; 64],
+    extra: u32,
+}
+impl Shape {
+    fn of(found: &Sequences) -> Self {
+        let mut shape = Self {
+            bytes: count(found.literals()),
+            runs: [0; 64],
+            lens: [0; 64],
+            extra: 0,
+        };
+        for s in &found.list {
+            let run = usize::from(run_code(s.run)) & 63;
+            let len = usize::from(len_code(s.len)) & 63;
+            shape.runs[run] += 1;
+            shape.lens[len] += 1;
+            shape.extra += u32::from(EXTRA_LL[run]) + u32::from(EXTRA_ML[len]);
+        }
+        shape
+    }
+    fn price(&self) -> u32 {
+        entropy(&self.bytes, 5) + entropy(&self.runs, 7) + entropy(&self.lens, 7) + self.extra
+    }
+}
+
+/// The same matches, but each starts as early as it can behind one literal.
+/// Returns whether that changes any.
+fn stretch(part: &Part, mut recent: [u32; 3], found: &Sequences, out: &mut Sequences) -> bool {
+    out.clear();
+    let mut anchor = part.start;
+    let mut changed = false;
+    for s in &found.list {
+        recent = after(recent, s.offset, s.run == 0);
+        let at = anchor + s.run as usize;
+        let old = at - recent[0] as usize;
+        let most = (s.run as usize).saturating_sub(1).min(old - part.low);
+        let back = before(part.data, old, at, most);
+        changed |= back != 0;
+        out.push(
+            part.data,
+            anchor,
+            at - back,
+            s.offset,
+            s.len as usize + back,
+        );
+        anchor = at + s.len as usize;
+    }
+    changed
 }
 
 impl Find for Trees {
@@ -316,7 +405,12 @@ impl Optimal {
             price: vec![0; NODES],
             matches: Vec::new(),
             path: Vec::new(),
+            other: Sequences::default(),
         }
+    }
+    pub fn retune(&mut self, p: &Params) {
+        self.trees.retune(p);
+        self.strategy = p.strategy;
     }
     pub fn tables(&mut self) -> [&mut [u32]; 4] {
         let t = &mut self.trees;
@@ -335,6 +429,7 @@ impl Optimal {
         // The order of the trees must not depend on what follows, as they can
         // serve again before another text.
         let end = part.start;
+        self.trees.next = part.position(part.low);
         self.trees.fill(&Part { end, ..*part }, end);
     }
 
@@ -379,6 +474,7 @@ impl Optimal {
         self.prices.fade();
         self.prices.update();
         let last = part.end.saturating_sub(8);
+        let known = *recent;
         let mut at = part.start + usize::from(part.start == part.low);
         let mut priced = at;
         let mut distant = distant.iter().copied().peekable();
@@ -410,6 +506,15 @@ impl Optimal {
             if at - priced > 1024 {
                 priced = at;
                 self.prices.update();
+            }
+        }
+        // By the prices, what a block does often is cheap, so it goes on to do
+        // that. Starting each match early can take less, once all do it.
+        if stretch(&part, known, out, &mut self.other) {
+            let (these, those) = (Shape::of(out), Shape::of(&self.other));
+            if those.price() < these.price() {
+                self.prices.replace(&these, &those);
+                std::mem::swap(out, &mut self.other);
             }
         }
         anchor

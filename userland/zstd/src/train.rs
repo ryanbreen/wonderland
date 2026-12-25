@@ -1,7 +1,7 @@
 //! --train and its relatives: read samples, and write the dictionary.
 use crate::options::{refuse, Options, Output, Refusal};
 use bu_sys::ScratchFile;
-use bu_zstd::{train, Training, SMALLEST};
+use bu_zstd::{learned, train, Training, SMALLEST};
 use std::{
     ffi::OsStr,
     fs::{self, File, OpenOptions, Permissions},
@@ -84,6 +84,17 @@ pub fn run(o: &Options, t: &Training) -> Result<u8, Refusal> {
         return Err(failed("Parameter is out of bound"));
     }
     let samples: Vec<&[u8]> = samples.iter().map(|s| &s[..]).collect();
+    let source = learned(&samples, t);
+    if o.display >= 1 && source < t.size.saturating_mul(10) {
+        let ratio = source as f64 / t.size as f64;
+        bu_sys::eprintln!(
+            "WARNING: The maximum dictionary size {} is too large compared to the source size \
+             {source}! size(source)/size(dictionary) = {ratio:.6}, but it should be >= 10! This may \
+             lead to a subpar dictionary! We recommend training on sources at least 10x, and \
+             preferably 100x the size of the dictionary! ",
+            t.size
+        );
+    }
     let made = train(&samples, t).map_err(|e| failed(&bu_diag::file_error(&e)))?;
     let made = made.ok_or_else(|| failed("the segments are larger than the dictionary"))?;
     if t.k.is_none() || t.d.is_none() {

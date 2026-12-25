@@ -159,10 +159,23 @@ fn identify(
         inspect(settings, &input)
     };
     let look = settings.inside != Inside::No && settings.compressed;
-    let Some(unpacked) = look
-        .then(|| inside::unpack(head, settings.limits.bytes))
-        .flatten()
-    else {
+    let several = || {
+        let mut end = Vec::new();
+        if let (Some(size), Some(read_at)) = (size, read_at) {
+            let length = size.min(inside::ZIP_END as u64);
+            end.resize(length as usize, 0);
+            if read_at(size - length, &mut end).is_err() {
+                end.clear();
+            }
+        }
+        let end = if end.is_empty() { head } else { &end };
+        inside::several(end)
+    };
+    let unpack = || match head.starts_with(b"PK\x03\x04") && several() {
+        true => Some(Err(inside::SEVERAL.into())),
+        false => inside::unpack(head, settings.limits.bytes),
+    };
+    let Some(unpacked) = look.then(unpack).flatten() else {
         let outer = report(head, size, read_at)?;
         return Ok(prefixed(
             settings,

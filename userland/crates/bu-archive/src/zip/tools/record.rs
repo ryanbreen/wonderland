@@ -75,6 +75,8 @@ pub(super) struct Item {
     pub named: Option<fs::Metadata>,
     /// An operand names this entry, so -c asks for its comment.
     pub picked: bool,
+    /// One does, but its file is gone, or older than -t asks for.
+    pub lost: bool,
     /// The entry that this one replaces, kept if the file can't be read.
     pub old: Option<Box<Item>>,
     pub ends: Option<Ends>,
@@ -233,7 +235,7 @@ impl Cost {
     }
 }
 /// Entries that go to one new archive, in the order of the old one.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Part {
     pub indices: Vec<usize>,
     data: u64,
@@ -241,6 +243,10 @@ pub(super) struct Part {
     wide: bool,
 }
 impl Part {
+    /// The bytes so far, without the records at the end.
+    pub fn size(&self) -> u64 {
+        self.data + self.central
+    }
     /// Add an entry if the archive then has at most `limit` bytes.
     pub fn take(&mut self, index: usize, costs: &[Cost], comment: usize, limit: u64) -> bool {
         let new = &costs[index];
@@ -733,6 +739,7 @@ impl Item {
             read: None,
             named: None,
             picked: true,
+            lost: false,
             old: None,
             ends: None,
             local: Vec::new(),
@@ -750,6 +757,7 @@ impl Item {
             read: None,
             named: None,
             picked: false,
+            lost: false,
             old: None,
             ends: None,
             local: Vec::new(),
