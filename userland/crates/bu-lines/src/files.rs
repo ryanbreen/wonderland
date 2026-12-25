@@ -1,5 +1,6 @@
 use super::{
-    buffer, diagnostic, file, seen, Editor, Result, FILTER_FAILED, FOLDER, MODIFIED, UNOPENED, UNREADABLE, WRITE,
+    buffer, diagnostic, file, seen, Editor, Result, FILTER_FAILED, FOLDER, MODIFIED, UNOPENED,
+    UNREADABLE, WRITE,
 };
 use std::{
     ffi::OsStr,

@@ -422,9 +422,7 @@ impl<'a> Input<'a> {
                 self.pop()?;
                 let y = if self.eat("+") {
                     Some(self.num()?)
-                } else if self.eat("-") {
-                    Some(year(self.pop()?)?)
-                } else if digits(self.get(0)) {
+                } else if self.eat("-") || digits(self.get(0)) {
                     Some(year(self.pop()?)?)
                 } else {
                     None
