@@ -231,7 +231,8 @@ A body of more than a megabyte asks first, and so does one with an
 Set the user agent, referring URL, or byte range. After ;auto, the referring URL
 follows the redirects. Over FTP and SFTP, a range that ends beyond the file gives what
 there is, and one that starts beyond it ends with status 36. When an SFTP server does not tell the size of the file, A\-B and A\- give
-what there is from A on, and \-N ends with status 33. The original gives the whole file then, whatever the range. A listing over FTP has no start to choose, as
+what there is from A on, and \-N ends with status 33. So does \-N when the server tells the size of a path alone, and the open file
+ends elsewhere. The original gives the whole file then, whatever the range. A listing over FTP has no start to choose, as
 in the original: A\-B gives as many bytes as that range holds, \-N gives N, and A\- gives everything,
 each time from the first byte on. A listing over SFTP and a transfer with scp take no range at all.
 .TP
@@ -496,7 +497,8 @@ Give up, with status 28, when fewer than SPEED bytes a second (default 1) arrive
 for SECONDS (default 30).
 .TP
 .B \-\-limit-rate SPEED
-Keep the average at or below SPEED bytes a second. The suffixes k, m, and g
+Keep the average at or below SPEED bytes a second. It counts from the start of the transfer, so data that
+follow an upload or a wait can come faster. The suffixes k, m, and g
 stand for powers of 1024. TFTP has no limit. With
 .BR \-\-tls\-earlydata ,
 the bytes of the first second go out at once.
@@ -610,7 +612,8 @@ original curl.
 .B \-\-path\-as\-is
 does not go with a signature.
 Credentials apply only to the original scheme, host, and port. A redirect to
-another host gets a login only from .netrc, for that host.
+another host gets a login only from .netrc, for that host. One whose URL has a login ends the transfer with
+status 3, where the original sends that login.
 .TP
 .B \-\-oauth2-bearer TOKEN
 Send this token with Bearer instead of a login, to the original origin only. With an option for a
@@ -924,7 +927,9 @@ and
 .B \-Q
 mean nothing to it, nor does
 .B \-C
-for a download. It has to know the size of an upload, so standard input and a pipe end with status 25.
+for a download. It has to know the size of an upload, so standard input and a pipe end with status 25. A path with a line end in it
+ends with status 3, because a server whose shell is csh would take what follows for another command, as it does with the original.
+sftp takes such a path.
 .SS The key of the server
 Before the login, the server has to prove that it has a key that the file ~/.ssh/known_hosts lists for it. A key that is not there,
 or that is another one, ends the transfer with status 60, and nothing about the user goes out. Without that file,
@@ -932,7 +937,8 @@ the status is 2. The file is only read, and ssh(1) can add a server to it.
 .PP
 A line there has the names of a host, separated by commas, the kind of the key, and the key in Base64. A name can be hashed,
 have a port as in [host]:2222, or hold the patterns * and ?, and one after an exclamation mark takes a host out again. A name without a port
-stands for each port, as in the original. A line that starts with @revoked ends any transfer from a server with its key,
+stands for each port but those that have a line of their own. A pattern for any port, such as *, is no such line. The original takes the key of either line then. A line that starts with
+@revoked ends any transfer from a server with its key,
 also when another line lists that key, where the original goes on then. Lines with @cert\-authority do not count.
 .PP
 The keys can be Ed25519, ECDSA with P-256, P-384, or P-521, or RSA of 1024 to 8192 bits with SHA-256 or SHA-512.
@@ -1001,9 +1007,11 @@ Transfers with the same server and login share a session, and up to five wait fo
 .BR \-\-parallel ,
 those at the same time have one each.
 .PP
-The session uses the key exchanges mlkem768x25519\-sha256, curve25519\-sha256, and ecdh\-sha2\-nistp256, the ciphers
-chacha20\-poly1305, AES in GCM, and AES in CTR, and HMAC with SHA-256 or SHA-512. It has none of the Diffie-Hellman groups, SHA-1, CBC, or
-DSA, and a server that has nothing else ends the transfer with status 2. After a gigabyte each way, or when the server asks, both
+The session uses the key exchanges mlkem768x25519\-sha256, curve25519\-sha256, and ecdh\-sha2\-nistp256, and for
+older servers diffie\-hellman\-group\-exchange\-sha256 in a group of 2048 to 8192 bits and
+diffie\-hellman\-group14\-sha256, the ciphers
+chacha20\-poly1305, AES in GCM, and AES in CTR, and HMAC with SHA-256 or SHA-512. It has no other Diffie-Hellman group, no SHA-1, no CBC, and
+no DSA, and a server that has nothing else ends the transfer with status 2. After a gigabyte each way, or when the server asks, both
 agree on new keys. Certificates for hosts and for users have no support: a server that has a key as well shows that one, and a certificate for
 .B \-\-pubkey
 is refused with a message. From a server that wants both, the login works with the key first and then the password, not the other way around.
@@ -1320,8 +1328,9 @@ sends with
 .B \-T
 or
 .BR \-F :
-the server gets all that it held, which stays in memory from the first byte of the reply on. The original empties
-the file, and the upload ends with status 26.
+the server gets all that it held. From the first byte of the reply on, a copy without a name in the same folder
+has that, or the memory if it is less than 1 MiB or the folder takes no file. The original empties the file, and
+the upload ends with status 26 if some of it was still to go out.
 .TP
 .B \-O, \-\-remote\-name, \-\-remote\-name\-all
 Use the final path component of the original URL. The second does so for each
@@ -1391,7 +1400,9 @@ the file on the server. An upload that is there in whole sends nothing, and one 
 no length starts over. Over SFTP, only a file that is not there starts over. When the server does not tell the length, or refuses to, the
 status is 79 or 9, and the file there keeps what it has, where the original empties it first. With
 .BR \-\-crlf ,
-the length counts the bytes as they went out, with both bytes at the end of a line. The original takes it for a place in the
+the length counts the bytes as they went out, with both bytes at the end of a line. Over SFTP, the length is that of the open file. When a
+server tells only about paths, and the length there changed while the file was opened, another file can have taken its place, so the
+status is 79, and nothing goes out. The original takes the length for a place in the
 input, and leaves out a part of that. Over HTTP, a dash sends all of the file, and an OFFSET at the end of the file or behind it ends
 with status 18. When standard input or a pipe ends before OFFSET, the status is 26, or 31 over FTP. With
 .BR \-B ,
@@ -1555,8 +1566,8 @@ or more.
 Compressed data that end too early give status 18, though the body has the length
 that the server named. The original curl reports success, and what is missing
 goes unseen. A gzip body can have several members, as gzip(1) writes them, where the
-original stops after the first one with status 23. Decompressed gzip and deflate data go out in
-parts of 128 KiB, so a stream of events shows late, even with \-N.
+original stops after the first one with status 23. Data with two compressions, one inside the other, go
+out in parts of 64 KiB, even with \-N.
 .PP
 Up to five connections of HTTP/1.1, as many of the later versions, as many of FTP, and as many of SSH stay open for later requests. One that
 holds bytes past the end of its last HTTP/1.1 reply is closed. Each request over HTTP/2 can have

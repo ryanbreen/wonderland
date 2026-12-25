@@ -160,9 +160,11 @@ fn secret(fields: &mut Fields) -> Result<Option<Private>> {
             let small = e.iter().try_fold(0u32, |all, b| {
                 all.checked_mul(256).map(|all| all | u32::from(*b))
             });
-            small
-                .and_then(|e| rsa::Private::new(n, e, d))
-                .map(Private::Rsa)
+            let mut own = small.and_then(|e| rsa::Private::new(n, e, d));
+            if let [Ok(inverse), Ok(p), Ok(q)] = std::array::from_fn(|_| fields.integer()) {
+                own = own.map(|own| own.with(p, q, inverse));
+            }
+            own.map(Private::Rsa)
         }
         Some(kind) => {
             let curve: Option<(ec::Name, usize)> = kind.curve();

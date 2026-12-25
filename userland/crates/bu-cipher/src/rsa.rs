@@ -1,5 +1,9 @@
-//! RSA signatures with a private key (RFC 8017 section 5.2.1), without the
-//! Chinese remainder theorem. The time depends only on the size of the key.
+//! RSA signatures with a private key (RFC 8017 section 5.2.1), with its primes where they are
+//! there. The time depends only on the size of the key.
+use super::{
+    dh::{power, small_power},
+    num::{product, Field, Num},
+};
 
 /// A modulus and the two exponents, as big-endian bytes.
 pub struct Private {
@@ -7,6 +11,8 @@ pub struct Private {
     e: u32,
     /// As long as the modulus.
     d: Vec<u8>,
+    /// Each as long as half the modulus.
+    halves: Option<[Vec<u8>; 3]>,
 }
 
 impl Private {
@@ -18,7 +24,21 @@ impl Private {
             n: n.to_vec(),
             e,
             d: [&vec![0; n.len() - d.len()][..], d].concat(),
+            halves: None,
         })
+    }
+    /// The same key with its two primes, and the inverse of the second one modulo the first one,
+    /// which make a signature four times as fast. A key of another shape does without them.
+    pub fn with(mut self, p: &[u8], q: &[u8], inverse: &[u8]) -> Self {
+        let size = self.n.len() / 2;
+        let usual =
+            |prime: &[u8]| prime.len() == size && prime[0] & 128 != 0 && prime[size - 1] & 1 == 1;
+        let known = [128, 192, 256].contains(&size) && self.n.len() == 2 * size;
+        if known && usual(p) && usual(q) && inverse.len() <= size && self.e > 1 {
+            let inverse = [&vec![0; size - inverse.len()][..], inverse].concat();
+            self.halves = Some([p.to_vec(), q.to_vec(), inverse]);
+        }
+        self
     }
     pub fn bits(&self) -> usize {
         8 * self.n.len() - self.n[0].leading_zeros() as usize
@@ -28,6 +48,88 @@ impl Private {
     }
     /// The signature of an encoded message below the modulus.
     pub fn sign(&self, encoded: &[u8]) -> Vec<u8> {
-        super::dh::power(&self.n, encoded, &self.d)
+        let own = self
+            .halves
+            .as_ref()
+            .filter(|_| encoded.len() == self.n.len());
+        let quick = own.map(|own| match own[0].len() {
+            128 => joined::<16>(own, &self.d, encoded),
+            192 => joined::<24>(own, &self.d, encoded),
+            _ => joined::<32>(own, &self.d, encoded),
+        });
+        // Who gets a signature that is right modulo one prime alone can compute that prime. So one
+        // that a fault of the machine or a wrong number in the file changed never leaves here.
+        let right = |own: &Vec<u8>| small_power(&self.n, own, self.e) == encoded;
+        let quick = quick.filter(right);
+        quick.unwrap_or_else(|| power(&self.n, encoded, &self.d))
+    }
+}
+/// The signature from those modulo each prime (section 5.1.2), whose primes take all bits of
+/// their limbs. Nothing here depends on a secret but the numbers.
+fn joined<const N: usize>([p, q, inverse]: &[Vec<u8>; 3], d: &[u8], encoded: &[u8]) -> Vec<u8> {
+    let (high, low) = encoded.split_at(encoded.len() / 2);
+    let modulo = |prime: &[u8]| {
+        let f = Field::<N>::new(Num::read(prime));
+        // Nothing but additions has an even modulus.
+        let exponent = Field::new(f.m.sub(Num::ONE).0).whole(d.iter().copied());
+        let high = f.encode(Num::read(high));
+        let own = f.add(high, Num::read(low).reduce(0, f.m));
+        let own = f.decode(f.secret_power(f.encode(own), exponent.bits()));
+        (f, own)
+    };
+    let ((f, one), (g, two)) = (modulo(p), modulo(q));
+    let apart = f.sub(one, two.reduce(0, f.m));
+    let times = f.mul(f.encode(apart), Num::read(inverse));
+    let (low, high) = product(times, g.m, two);
+    let mut out = vec![0; 16 * N];
+    let (one, two) = out.split_at_mut(8 * N);
+    high.write(one);
+    low.write(two);
+    out
+}
+
+#[test]
+fn primes_change_no_signature() {
+    let texts = super::pem::texts(include_bytes!("../tests/data/rsa.pem"));
+    assert_eq!(texts.len(), 3);
+    for (_, text) in texts {
+        let raw = super::pem::decode(text).unwrap();
+        let mut seq = super::der::Der::sequence(&raw).unwrap();
+        seq.read(2).unwrap();
+        let mut next = || seq.integer().unwrap();
+        let (n, e, d, p, q) = (next(), next(), next(), next(), next());
+        let (_, _, inverse) = (next(), next(), next());
+        assert_eq!(e, [1, 0, 1]);
+        let key = || Private::new(n, 65537, d).unwrap();
+        let mut largest = n.to_vec();
+        *largest.last_mut().unwrap() -= 1;
+        let mut low = vec![0; n.len()];
+        low[n.len() - 1] = 2;
+        let mut encoded = vec![0xff; n.len()];
+        encoded[0] = 0;
+        let all = [encoded, largest, low, [&[0; 3], p, &q[3..]].concat()];
+        let some = if p.len() == 128 { 4 } else { 1 };
+        for (i, encoded) in all.into_iter().take(some).enumerate() {
+            let plain = key().sign(&encoded);
+            let own = key().with(p, q, inverse);
+            let halves = own.halves.as_ref().unwrap();
+            let quick = match p.len() {
+                128 => joined::<16>(halves, &own.d, &encoded),
+                192 => joined::<24>(halves, &own.d, &encoded),
+                _ => joined::<32>(halves, &own.d, &encoded),
+            };
+            assert!(quick == plain && own.sign(&encoded) == plain);
+            assert!(small_power(n, &plain, 65537) == encoded);
+            if i != 1 {
+                continue;
+            }
+            // A wrong number gives a right signature too.
+            let mut wrong = p.to_vec();
+            wrong[9] ^= 4;
+            for own in [key().with(&wrong, q, inverse), key().with(q, p, inverse)] {
+                assert!(own.halves.is_some() && own.sign(&encoded) == plain);
+            }
+        }
+        assert!(key().with(&p[1..], q, inverse).halves.is_none());
     }
 }

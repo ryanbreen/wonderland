@@ -1,6 +1,7 @@
 //! Dictionaries, RFC 8878 section 5, and plain files used as one.
 use super::*;
-use crate::entropy::Tree;
+use crate::{decode::Steps, entropy::Tree, write::Known};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 pub(super) const DICTIONARY: u32 = 0xec30_a437;
 
@@ -10,9 +11,18 @@ pub struct Dictionary {
     /// Zero for a plain file.
     pub id: u32,
     pub(crate) content: Vec<u8>,
-    pub(crate) tables: [Table; 3],
+    pub(crate) tables: [Option<Steps>; 3],
     pub(crate) tree: Tree,
-    pub(crate) offsets: [usize; 3],
+    pub(crate) offsets: [u32; 3],
+    /// No other dictionary of this process has the same number.
+    pub(crate) number: u64,
+    /// The same tables for the encoder.
+    pub(crate) known: Option<Box<Known>>,
+}
+
+fn number() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
 impl Dictionary {
@@ -28,14 +38,21 @@ impl Dictionary {
         let offset = Table::parse(&mut b, 8, 31)?;
         let length = Table::parse(&mut b, 9, 52)?;
         let literal = Table::parse(&mut b, 9, 35)?;
-        let offsets = [num(&mut b, 4)?, num(&mut b, 4)?, num(&mut b, 4)?];
-        check(offsets.iter().all(|&n| n != 0 && n <= b.len()))?;
+        let mut offset_of = || num(&mut b, 4).map(|n| n as u32);
+        let offsets = [offset_of()?, offset_of()?, offset_of()?];
+        check(offsets.iter().all(|&n| n != 0 && n as usize <= b.len()))?;
         Ok(Self {
             id,
             content: b.to_vec(),
-            tables: [literal, offset, length],
+            tables: [
+                Some(Steps::new(&literal, 0)),
+                Some(Steps::new(&offset, 1)),
+                Some(Steps::new(&length, 2)),
+            ],
+            known: Some(Box::new(Known::new(&tree, [&literal, &offset, &length])?)),
             tree,
             offsets,
+            number: number(),
         })
     }
 
@@ -44,6 +61,7 @@ impl Dictionary {
         Self {
             content,
             offsets: [1, 4, 8],
+            number: number(),
             ..Self::default()
         }
     }

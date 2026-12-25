@@ -14,6 +14,7 @@ bu-quic = { path = "../bu-quic" }
 bu-tls = { path = "../bu-tls" }
 
 [dev-dependencies]
+bu-damage = { path = "../bu-damage" }
 bu-quic = { path = "../bu-quic", features = ["fixture"] }
 bu-tls = { path = "../bu-tls", features = ["fixture"] }
 

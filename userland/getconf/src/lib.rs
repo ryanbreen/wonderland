@@ -1,145 +1,146 @@
+//! getconf(1): the limits and options of the running system, and of its C library.
 #![forbid(unsafe_code)]
+#[cfg(target_os = "linux")]
+mod linux;
 mod variables;
 use bu_diag::Diagnostics;
-use bu_opt::{Arg, Spec};
 use bu_sys::configuration;
 use std::{
+    ffi::{OsStr, OsString},
     io::{self, Write},
+    os::unix::ffi::OsStrExt,
     path::Path,
     process::ExitCode,
 };
-use variables::VARIABLES;
+use variables::{MORE, VARIABLES};
 
+const USAGE: &str = "Usage: getconf [-v SPEC] NAME [PATH]
+       getconf [-v SPEC] -a [PATH]
+";
 const HELP: &str = "Usage: getconf [-v SPEC] NAME [PATH]
-       getconf -a [PATH]
+       getconf [-v SPEC] -a [PATH]
 Read configuration values from the running system.
   -a, --all       List values, using / as the default filesystem path
-  -v SPEC         Select POSIX_V7_LP64_OFF64 or POSIX_V8_LP64_OFF64
+  -v SPEC         Name a programming environment, which changes no value
   --help          Print usage
   --version       Print the release
 ";
-const OPTIONS: &[Spec] = &[
-    Spec::new("all", Some('a'), Arg::Flag),
-    Spec::new("specification", Some('v'), Arg::Required),
-    Spec::new("version", None, Arg::Flag),
-    Spec::new("help", None, Arg::Flag),
-];
+
+/// Where a value comes from.
 #[derive(Clone, Copy)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 enum Query {
+    /// sysconf(3).
     System(i32),
+    /// pathconf(3), for the file that the caller names.
     Path(i32),
+    /// confstr(3).
     StringValue(i32),
     Limit(i128),
+    Text(&'static str),
+    /// No system here has a value.
+    Unset,
+    /// The version of the GNU C library, after this name.
+    Library(&'static str),
+    /// The level and the type of a cache of the first processor, and what is asked of it.
+    Cache(u8, &'static str, &'static str),
 }
 impl Query {
     fn value(self, path: &Path) -> io::Result<Option<Vec<u8>>> {
         let n = match self {
-            Self::System(key) => configuration::system(key)?,
-            Self::Path(key) => configuration::path(key, path)?,
-            Self::StringValue(key) => return configuration::string(key).map(|s| s.map(|v| v.0)),
+            Self::System(key) => configuration::system(key),
+            Self::Path(key) => configuration::path(key, path),
+            Self::StringValue(key) => match configuration::string(key) {
+                Err(e) if e.kind() == io::ErrorKind::InvalidInput => return Ok(None),
+                value => return Ok(value?.map(|v| v.0)),
+            },
             Self::Limit(n) => return Ok(Some(n.to_string().into_bytes())),
+            Self::Text(text) => return Ok(Some(text.into())),
+            Self::Unset | Self::Library(_) | Self::Cache(..) => Ok(None),
         };
-        Ok(n.map(|n| n.to_string().into_bytes()))
+        match n {
+            // The C library does not know the name.
+            Err(e) if e.kind() == io::ErrorKind::InvalidInput => Ok(None),
+            n => Ok(n?.map(|n| n.to_string().into_bytes())),
+        }
     }
 }
-pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
+
+fn value(name: &str, query: Query, path: &Path) -> io::Result<Option<Vec<u8>>> {
+    #[cfg(target_os = "linux")]
+    if let Some(value) = linux::value(name, query, path) {
+        return value;
+    }
+    let _ = name;
+    query.value(path)
+}
+
+fn complain(parts: &[&[u8]], status: u8) -> ExitCode {
+    let _ = io::stderr().lock().write_all(&parts.concat());
+    status.into()
+}
+
+pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let diag = Diagnostics("getconf");
     if let Err(e) = bu_sys::default_sigpipe() {
         return diag.error(e, 1);
     }
     let args: Vec<_> = argv.skip(1).collect();
-    let parsed = match bu_opt::getopt_long(OPTIONS, &args) {
-        Ok(p) => p,
-        Err(e) => return diag.usage(e, 2),
+    let mut args: Vec<&OsStr> = args.iter().map(OsString::as_os_str).collect();
+    let usage = || complain(&[USAGE.as_bytes()], 2);
+    match args.first().map(|a| a.as_bytes()) {
+        Some(b"--help") => return diag.help(HELP, 0),
+        Some(b"--version") => return diag.version(env!("CARGO_PKG_VERSION"), 0),
+        // A 64-bit system has one environment. The original takes every name here too, and
+        // answers for that one.
+        Some(b"-v") if args.len() > 1 => drop(args.drain(..2)),
+        Some([b'-', b'v', _, ..]) => drop(args.remove(0)),
+        Some(b"-v") => return usage(),
+        _ => {}
+    }
+    let all = matches!(args.first().map(|a| a.as_bytes()), Some(b"-a" | b"--all"));
+    if !all && args.first().is_some_and(|a| *a == "--") {
+        args.remove(0);
+    }
+    let Some(name) = args.first().copied() else {
+        return usage();
     };
-    let mut all = false;
-    for opt in parsed.options {
-        match opt.name {
-            "help" => return diag.help(HELP, 0),
-            "version" => return diag.version(env!("CARGO_PKG_VERSION"), 0),
-            "all" => all = true,
-            _ => {
-                let spec = opt.value.unwrap().as_encoded_bytes();
-                if !matches!(spec, b"POSIX_V7_LP64_OFF64" | b"POSIX_V8_LP64_OFF64") {
-                    let _ = io::stderr().lock().write_all(
-                        &[
-                            b"getconf: unsupported specification: ".as_slice(),
-                            spec,
-                            b"\n",
-                        ]
-                        .concat(),
-                    );
-                    return 1.into();
-                }
+    if args.len() > 2 {
+        return usage();
+    }
+    let path = args.get(1).map(Path::new);
+    if all {
+        let path = path.unwrap_or(Path::new("/"));
+        let result = bu_diag::stdout(|out| {
+            for &(name, query) in VARIABLES {
+                // What cannot be read has no value here, as a missing file.
+                let value = value(name, query, path).ok().flatten();
+                write!(out, "{name:<35}")?;
+                out.write_all(&value.unwrap_or_default())?;
+                writeln!(out)?;
             }
+            Ok(())
+        });
+        return diag.finish(result, 0);
+    }
+    let Some(&(known, query)) = VARIABLES.iter().chain(MORE).find(|(key, _)| name == *key) else {
+        let name = name.as_bytes();
+        return complain(&[b"getconf: Unrecognized variable \x60", name, b"'\n"], 2);
+    };
+    if matches!(query, Query::Path(_)) != path.is_some() {
+        return usage();
+    }
+    let shown = path.map_or(&b""[..], |p| p.as_os_str().as_bytes());
+    match value(known, query, path.unwrap_or(Path::new("/"))) {
+        Ok(value) => {
+            let value = value.unwrap_or_else(|| b"undefined".to_vec());
+            let result = bu_diag::stdout(|out| out.write_all(&[&value[..], b"\n"].concat()));
+            diag.finish(result, 0)
+        }
+        Err(e) => {
+            let e = bu_diag::file_error(&e);
+            let parts = [b"getconf: pathconf: ", shown, b": ", e.as_bytes(), b"\n"];
+            complain(&parts, 3)
         }
     }
-    let mut operands = parsed.operands.into_iter();
-    let selected = if all {
-        VARIABLES
-    } else {
-        let Some(name) = operands.next() else {
-            return diag.usage("missing variable", 2);
-        };
-        let Some(entry) = VARIABLES.iter().find(|(key, _)| name == *key) else {
-            let _ = io::stderr().lock().write_all(
-                &[
-                    b"getconf: Unrecognized variable \x60".as_slice(),
-                    name.as_encoded_bytes(),
-                    b"'\n",
-                ]
-                .concat(),
-            );
-            return 2.into();
-        };
-        if matches!(entry.1, Query::Path(_)) != (operands.len() == 1) {
-            return diag.usage("path variables require exactly one pathname", 2);
-        }
-        std::slice::from_ref(entry)
-    };
-    let path = operands.next().map(Path::new).unwrap_or(Path::new("/"));
-    if operands.next().is_some() {
-        return diag.usage("too many arguments", 2);
-    }
-    let mut status = 0;
-    let result = bu_diag::stdout(|out| {
-        for &(name, query) in selected {
-            let value = match query.value(path) {
-                Ok(value) => value,
-                Err(e) => {
-                    if !all && matches!(query, Query::Path(_)) {
-                        let _ = io::stderr().lock().write_all(
-                            &[
-                                b"getconf: pathconf: ".as_slice(),
-                                path.as_os_str().as_encoded_bytes(),
-                                b": ",
-                                bu_diag::file_error(&e).as_bytes(),
-                                b"\n",
-                            ]
-                            .concat(),
-                        );
-                        status = 3;
-                        break;
-                    }
-                    diag.error(format!("{name}: {}", bu_diag::file_error(&e)), 1);
-                    status = 1;
-                    if !all {
-                        break;
-                    }
-                    None
-                }
-            };
-            if all {
-                write!(out, "{name:<35}")?
-            }
-            out.write_all(
-                value
-                    .as_deref()
-                    .unwrap_or(if all { b"" } else { b"undefined" }),
-            )?;
-            writeln!(out)?;
-        }
-        Ok(())
-    });
-    diag.finish(result, status)
 }

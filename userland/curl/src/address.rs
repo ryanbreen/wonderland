@@ -61,13 +61,8 @@ pub(crate) struct Parts {
 
 /// The scheme in small letters, and what follows it and its slashes.
 fn scheme(text: &[u8]) -> Option<(Vec<u8>, &[u8])> {
-    let end = text.iter().position(|b| *b == b':')?;
-    let name = text[..end].to_ascii_lowercase();
-    let fits = |b: &u8| b.is_ascii_alphanumeric() || b"+-.".contains(b);
-    if !name.first()?.is_ascii_alphabetic() || !name.iter().all(fits) {
-        return None;
-    }
-    let mut rest = &text[end + 1..];
+    let name = absolute(text)?;
+    let mut rest = &text[name.len() + 1..];
     let least: &[u8] = if known(&name).is_some() { b"/" } else { b"//" };
     if !rest.starts_with(least) {
         return None;
@@ -223,11 +218,43 @@ fn address(name: &[u8]) -> Option<Ipv4Addr> {
     let first = (0..).zip(&parts).map(|(at, part)| part << (24 - 8 * at));
     Some(first.fold(last, |all, part| all | part).into())
 }
-/// The reference of a redirect, with the name of its host as DNS has it.
+/// The scheme and the rest of where a redirect leads, if it names one.
+pub(crate) fn beginning(text: &[u8]) -> Result<Option<(Vec<u8>, &[u8])>> {
+    let found = scheme(text);
+    let bad = found
+        .as_ref()
+        .map_or(absolute(text).is_some(), |(_, rest)| rest.starts_with(b"/"));
+    if bad {
+        let text = "The redirect target URL could not be parsed: Unsupported number of slashes following scheme";
+        return Err((3, text));
+    }
+    Ok(found)
+}
+/// Where a redirect leads. It keeps the characters that a request can have, and a space
+/// in a query becomes a plus sign, as in a form.
+pub(crate) fn onward(from: &Url, text: &[u8]) -> Result<Url> {
+    let found = beginning(text)?;
+    let text = match found {
+        Some((name, rest)) => plain(&[&name, &b"://"[..], rest].concat()),
+        None => text.to_vec(),
+    };
+    let mut query = false;
+    let mut out = Vec::new();
+    for &byte in text.trim_ascii() {
+        query |= byte == b'?';
+        match byte {
+            b' ' if query => out.push(b'+'),
+            _ if byte.is_ascii_graphic() => out.push(byte),
+            _ => out.extend(format!("%{byte:02x}").bytes()),
+        }
+    }
+    from.resolve_typed(&out).map_err(|_| MALFORMED)
+}
+/// A URL with the name of its host as DNS has it.
 pub(crate) fn plain(text: &[u8]) -> Vec<u8> {
     let mut parts = Parts::read(None, text);
     let host = spelled(&parts.host);
-    match host.filter(|host| absolute(text).is_some() && *host != parts.host) {
+    match host.filter(|host| scheme(text).is_some() && *host != parts.host) {
         Some(host) => {
             parts.host = host;
             let query = parts.query.as_ref();
@@ -238,9 +265,10 @@ pub(crate) fn plain(text: &[u8]) -> Vec<u8> {
     }
 }
 
+const MALFORMED: Error = (3, "URL rejected: Malformed input to a URL function");
+
 /// Check a URL and read it.
 pub(crate) fn read(opts: &Options, text: &[u8]) -> Result<(Parts, Url)> {
-    const MALFORMED: Error = (3, "URL rejected: Malformed input to a URL function");
     const LETTERS: Error = (3, "URL using bad/illegal format or missing URL");
     if text.iter().any(|b| *b <= b' ' || *b == 127) {
         return Err(MALFORMED);
@@ -359,10 +387,11 @@ pub(crate) fn local(opts: &Options, parts: &mut Parts) -> Result<Vec<u8>> {
 
 /// The scheme of a reference that names one.
 pub(crate) fn absolute(text: &[u8]) -> Option<Vec<u8>> {
-    let mark = text.windows(3).position(|w| w == b"://")?;
-    scheme(text)
-        .map(|(name, _)| name)
-        .filter(|name| name.len() == mark)
+    let mark = text.iter().position(|b| *b == b':')?;
+    let fits = |b: &u8| b.is_ascii_alphanumeric() || b"+-.".contains(b);
+    let name = &text[..mark];
+    let named = name.first()?.is_ascii_alphabetic() && name.iter().all(fits);
+    named.then(|| name.to_ascii_lowercase())
 }
 
 /// Whether a protocol takes mails.

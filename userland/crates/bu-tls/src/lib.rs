@@ -2,6 +2,8 @@
 //! offered, and no session is renegotiated.
 #![forbid(unsafe_code)]
 #[cfg(test)]
+mod damaged;
+#[cfg(test)]
 mod tests;
 
 use std::io::{self, Read, Write};

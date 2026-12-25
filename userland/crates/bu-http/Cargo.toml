@@ -14,3 +14,6 @@ bu-flate = { path = "../bu-flate" }
 bu-hash = { path = "../bu-hash" }
 bu-sys = { path = "../bu-sys" }
 bu-zstd = { path = "../bu-zstd" }
+
+[dev-dependencies]
+bu-damage = { path = "../bu-damage" }

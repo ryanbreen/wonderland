@@ -13,6 +13,7 @@ bu-sys = { path = "../bu-sys" }
 bu-tls = { path = "../bu-tls" }
 
 [dev-dependencies]
+bu-damage = { path = "../bu-damage" }
 bu-tls = { path = "../bu-tls", features = ["fixture"] }
 
 [lints]

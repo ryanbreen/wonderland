@@ -5,6 +5,8 @@
 pub mod auth;
 mod coding;
 pub mod cookies;
+#[cfg(test)]
+mod damaged;
 pub mod date;
 pub mod fields;
 pub mod h2;
@@ -382,7 +384,21 @@ impl Response {
     }
     pub fn copy_body(self, input: &mut impl BufRead, mut out: impl Write) -> io::Result<u64> {
         let mut body = self.body(input);
-        io::copy(&mut body, &mut out)
+        // Each part goes out as it lies in the input.
+        loop {
+            let part = match body.fill_buf() {
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                part => part?,
+            };
+            let size = part.len();
+            if size == 0 {
+                return Ok(body.count);
+            }
+            let sent = out.write_all(part);
+            // It arrived, wherever it went.
+            body.consume(size);
+            sent?;
+        }
     }
     /// Like copy_body, undoing the codings of the reply: gzip, deflate, br, and
     /// zstd, or a chain of them. `content` is for those of the content, and
@@ -483,14 +499,51 @@ impl<R: BufRead> Read for Body<R> {
         if buf.is_empty() {
             return Ok(0);
         }
+        let n = match self.left()? {
+            Some(0) => return Ok(0),
+            Some(left) => self.input.by_ref().take(left).read(buf)?,
+            None => self.input.read(buf)?,
+        };
+        self.took(n)
+    }
+}
+impl<R: BufRead> BufRead for Body<R> {
+    fn fill_buf(&mut self) -> io::Result<&[u8]> {
+        let left = match self.left()? {
+            Some(0) => return Ok(&[]),
+            left => left,
+        };
+        let part = self.input.fill_buf()?;
+        let most = left.map_or(usize::MAX, |left| left.try_into().unwrap_or(usize::MAX));
+        if part.is_empty() && left.is_some() {
+            return Err(io::ErrorKind::UnexpectedEof.into());
+        }
+        Ok(&part[..part.len().min(most)])
+    }
+    fn consume(&mut self, n: usize) {
+        self.input.consume(n);
+        // There is an error for no bytes alone.
+        let _ = self.took(n);
+    }
+}
+impl<R: BufRead> Body<R> {
+    fn took(&mut self, n: usize) -> io::Result<usize> {
+        self.count += n as u64;
+        if let State::Counted(left) = &mut self.state {
+            if n == 0 {
+                return Err(io::ErrorKind::UnexpectedEof.into());
+            }
+            *left -= n as u64;
+        }
+        Ok(n)
+    }
+    /// How many bytes the body or its next chunk has left, or None up to the end of the
+    /// connection. This reads what comes between two chunks.
+    fn left(&mut self) -> io::Result<Option<u64>> {
         loop {
             match self.state {
-                State::Close => {
-                    let n = self.input.read(buf)?;
-                    self.count += n as u64;
-                    return Ok(n);
-                }
-                State::Done => return Ok(0),
+                State::Close => return Ok(None),
+                State::Done => return Ok(Some(0)),
                 State::Counted(0) if !self.chunked => self.state = State::Done,
                 State::Counted(0) => {
                     if !line(&mut self.input, &mut 2)?.is_empty() {
@@ -498,15 +551,7 @@ impl<R: BufRead> Read for Body<R> {
                     }
                     self.state = State::Size;
                 }
-                State::Counted(left) => {
-                    let n = self.input.by_ref().take(left).read(buf)?;
-                    if n == 0 {
-                        return Err(io::ErrorKind::UnexpectedEof.into());
-                    }
-                    self.state = State::Counted(left - n as u64);
-                    self.count += n as u64;
-                    return Ok(n);
-                }
+                State::Counted(left) => return Ok(Some(left)),
                 State::Size => {
                     let row = line(&mut self.input, &mut 8192)?;
                     let size = url::split(&row, b';').0.trim_ascii();

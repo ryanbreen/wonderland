@@ -1,0 +1,6 @@
+RESOURCE="MSGMNI"
+DESCRIPTION="Number of System V message queues"
+RESOURCE="MSGMAX"
+DESCRIPTION="Max size of System V message (bytes)"
+RESOURCE="MSGMNB"
+DESCRIPTION="Default max size of System V queue (bytes)"

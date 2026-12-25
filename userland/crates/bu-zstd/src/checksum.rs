@@ -12,30 +12,40 @@ fn round(a: u64, v: u64) -> u64 {
 fn word(b: &[u8]) -> u64 {
     u64::from_le_bytes(b[..8].try_into().unwrap())
 }
+#[inline(always)]
+fn stripe(v: [u64; 4], b: &[u8; 32]) -> [u64; 4] {
+    let words = b.as_chunks::<8>().0;
+    std::array::from_fn(|i| round(v[i], u64::from_le_bytes(words[i])))
+}
 pub struct Hash {
     v: [u64; 4],
     n: u64,
-    tail: Vec<u8>,
+    /// The last bytes, fewer than 32, that wait for more.
+    tail: [u8; 32],
 }
 impl Hash {
     pub fn new() -> Self {
         Self {
             v: [A.wrapping_add(B), B, 0, A.wrapping_neg()],
             n: 0,
-            tail: Vec::new(),
+            tail: [0; 32],
         }
     }
-    pub fn add(&mut self, b: &[u8]) {
+    pub fn add(&mut self, mut b: &[u8]) {
+        let waiting = self.n as usize % 32;
         self.n = self.n.wrapping_add(b.len() as u64);
-        self.tail.extend_from_slice(b);
-        let mut chunks = self.tail.chunks_exact(32);
-        for c in &mut chunks {
-            for (a, w) in self.v.iter_mut().zip(c.chunks_exact(8)) {
-                *a = round(*a, word(w))
+        if waiting != 0 {
+            let more = b.len().min(32 - waiting);
+            self.tail[waiting..][..more].copy_from_slice(&b[..more]);
+            b = &b[more..];
+            if waiting + more < 32 {
+                return;
             }
+            self.v = stripe(self.v, &self.tail);
         }
-        let used = self.tail.len() - chunks.remainder().len();
-        self.tail.drain(..used);
+        let (stripes, rest) = b.as_chunks::<32>();
+        self.v = stripes.iter().fold(self.v, stripe);
+        self.tail[..rest.len()].copy_from_slice(rest);
     }
     pub fn finish(self) -> u32 {
         let mut h = E;
@@ -49,7 +59,7 @@ impl Hash {
             }
         }
         h = h.wrapping_add(self.n);
-        let mut b = &self.tail[..];
+        let mut b = &self.tail[..self.n as usize % 32];
         while b.len() >= 8 {
             h = (h ^ round(0, word(b)))
                 .rotate_left(27)

@@ -13,6 +13,10 @@ harness = false
 name = "pwd_lock"
 harness = false
 
+[features]
+# The allocator of bu-damage, which only tests use.
+measure = []
+
 [dependencies]
 bu-bytes = { path = "../bu-bytes" }
 
