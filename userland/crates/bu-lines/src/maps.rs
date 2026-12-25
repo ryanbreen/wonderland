@@ -35,21 +35,53 @@ pub enum WindowCommand {
         size: Option<usize>,
     },
     /// Close the window. The last one stays, and with `hide` so does its text.
-    Close { force: bool, hide: bool },
+    Close {
+        force: bool,
+        hide: bool,
+    },
     /// Close all other windows.
-    Only { force: bool },
+    Only {
+        force: bool,
+    },
     /// Close the other windows that show a file, and this one too if others are left.
     Forget(usize),
     /// Name the alternate file of the window that was split.
     Alternate(usize),
     /// Give the window more or fewer rows or columns.
-    Resize { across: bool, size: Size },
+    Resize {
+        across: bool,
+        size: Size,
+    },
     /// What a key does after Ctrl-W.
-    Key { key: u8, count: Option<usize> },
+    Key {
+        key: u8,
+        count: Option<usize>,
+    },
     /// Go to a window by its number, from 1. Fails if there is none.
     Go(usize),
     /// Go to the first window that shows a file. Fails if there is none.
     Find(usize),
+    Tab(TabCommand),
+}
+
+/// What a command wants of the tab pages, which have numbers from 1.
+#[derive(Clone, Copy, Debug)]
+pub enum TabCommand {
+    /// Go to a page. Fails if there is none.
+    Go(usize),
+    Close {
+        page: usize,
+        force: bool,
+    },
+    /// Close all pages but this one.
+    Only {
+        page: usize,
+        force: bool,
+    },
+    /// Put the current page after another one, or before the first one for 0.
+    Move(usize),
+    /// Print the pages and their windows.
+    List,
 }
 
 /// Where a new window comes.
@@ -63,6 +95,8 @@ pub enum Side {
     /// At a side of the screen.
     First,
     Last,
+    /// In a tab page of its own after another one, or before the first one for 0.
+    Page(usize),
 }
 
 #[derive(Clone, Copy, Debug)]

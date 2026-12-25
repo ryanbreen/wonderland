@@ -35,6 +35,7 @@ impl Visual {
             window: (self.windows.current, self.height, self.cols),
             made: self.editor.buffer.made(),
             windows: self.windows.count(),
+            page: self.windows.page,
             top: self.top,
             end: self.end(),
             after: self.end().saturating_sub(bottom),
@@ -48,7 +49,7 @@ impl Visual {
     fn settle_message(&mut self, before: Look) {
         self.follow(self.pos);
         let window = (self.windows.current, self.height, self.cols);
-        if before.windows != self.windows.count() {
+        if before.windows != self.windows.count() || before.page != self.windows.page {
             return;
         }
         if before.window != window && self.windows.are_many() {

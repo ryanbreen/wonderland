@@ -6,8 +6,12 @@ use crate::{
     layout::{Layout, Place, Side, Split},
     motion::Pos,
 };
-use bu_lines::{Editor, Local, Size, WindowCommand};
+use bu_lines::{Editor, Jump, Local, Size, WindowCommand};
 use std::{collections::BTreeMap, io};
+
+mod tabs;
+
+pub(crate) use tabs::{Opening, NO_PAGE};
 
 /// Vim's option winwidth: the current window is at least as wide.
 const LEAST_WIDTH: usize = 20;
@@ -43,6 +47,8 @@ struct Window {
     alternate: Option<usize>,
     left_at: BTreeMap<usize, usize>,
     options: Local,
+    /// Which file of the argument list it has.
+    argument: usize,
 }
 
 /// How far down its window the cursor is, which the window keeps while its size changes.
@@ -67,6 +73,10 @@ pub(crate) struct Windows {
     before: usize,
     made: usize,
     others: BTreeMap<usize, Window>,
+    /// The tab pages, if there are more than one, and which of them is current.
+    pages: Vec<tabs::Page>,
+    pub page: usize,
+    last_page: usize,
 }
 
 impl Windows {
@@ -127,6 +137,7 @@ impl Visual {
             alternate: self.editor.alternate(),
             left_at: self.editor.left_at.clone(),
             options: self.editor.window_options(),
+            argument: self.editor.index,
         }
     }
 
@@ -135,6 +146,7 @@ impl Visual {
         self.editor.set_window_options(&window.options);
         self.editor.set_alternate(window.alternate);
         self.editor.left_at = window.left_at.clone();
+        self.editor.index = window.argument;
         self.top = self.find_line(window.top);
         self.pos = Pos::new(self.find_line(window.line), window.col);
         self.pos = self.clamp(self.pos, self.inserting);
@@ -169,7 +181,8 @@ impl Visual {
     /// Tell the editor which files the other windows show.
     fn tell_files(&mut self) {
         let others = self.windows.others.values().map(|window| window.file);
-        self.editor.elsewhere = others.collect();
+        let pages = self.windows.pages.iter().flat_map(tabs::Page::files);
+        self.editor.elsewhere = others.chain(pages).collect();
     }
 
     /// Make the current window at least as wide as it has to be.
@@ -185,10 +198,14 @@ impl Visual {
     fn split(&mut self, across: bool, side: bu_lines::Side, size: Option<usize>) -> Result<()> {
         let old = self.windows.current;
         let new = self.windows.made + 1;
+        if let bu_lines::Side::Page(after) = side {
+            self.new_page(after);
+            return Ok(());
+        }
         let after = match side {
             bu_lines::Side::Usual => self.after()[usize::from(across)],
             bu_lines::Side::Before | bu_lines::Side::First => false,
-            bu_lines::Side::After | bu_lines::Side::Last => true,
+            _ => true,
         };
         let how = Split {
             across,
@@ -261,12 +278,8 @@ impl Visual {
         let Some(next) = self.windows.others.remove(&id) else {
             return Ok(());
         };
-        self.unselect();
-        self.locate();
         let old = self.windows.current;
-        let own = self.parked();
-        let jumps = self.editor.window_jumps.remove(&id).unwrap_or_default();
-        let jumps = std::mem::replace(&mut self.editor.jumps, jumps);
+        let (own, jumps) = self.leave_for(id);
         let (force, hide) = match leave {
             Leave::Open => {
                 self.editor.window_jumps.insert(old, jumps);
@@ -277,12 +290,33 @@ impl Visual {
         };
         self.windows.before = old;
         self.windows.current = id;
+        self.arrive_in(&next, force, hide, out)
+    }
+
+    /// Take what the current window has of its own, and give the editor the jumps of the
+    /// one that is entered next. Returns the jumps of the current one too.
+    fn leave_for(&mut self, next: usize) -> (Window, Vec<Jump>) {
+        self.unselect();
+        self.locate();
+        let own = self.parked();
+        let jumps = self.editor.window_jumps.remove(&next).unwrap_or_default();
+        (own, std::mem::replace(&mut self.editor.jumps, jumps))
+    }
+
+    /// Show the text of the window that is current now.
+    fn arrive_in(
+        &mut self,
+        next: &Window,
+        force: bool,
+        hide: bool,
+        out: &mut dyn io::Write,
+    ) -> Result<()> {
         self.tell_files();
         if next.file != self.editor.number() {
             self.editor.show(next.file, force, hide, out)?;
             self.start_text();
         }
-        self.take_place(&next);
+        self.take_place(next);
         // Where Ctrl-F or Ctrl-E left the text counts only while the cursor stays there.
         (self.scrolled, self.settled) = (None, None);
         (self.aim.row, self.aim.resized) = (self.cursor_cell().0, false);
@@ -294,7 +328,11 @@ impl Visual {
 
     fn close(&mut self, force: bool, hide: bool, out: &mut dyn io::Write) -> Result<bool> {
         if !self.windows.are_many() {
-            return Ok(false);
+            let many = !self.windows.pages.is_empty();
+            if many {
+                self.close_page(self.windows.page, force, hide, out)?;
+            }
+            return Ok(many);
         }
         let after = self.after();
         let equal = self.editor.flag("equalalways");
@@ -362,7 +400,9 @@ impl Visual {
             WindowCommand::Split { across, side, size } => self.split(across, side, size)?,
             WindowCommand::Close { force, hide } => return self.close(force, hide, out),
             WindowCommand::Only { force } => self.only(force)?,
+            WindowCommand::Tab(command) => return self.tab_command(command, out),
             WindowCommand::Forget(file) => {
+                self.forget_on_pages(file);
                 let shows = |(id, window): (&usize, &Window)| (window.file == file).then_some(*id);
                 let ids: Vec<_> = self.windows.others.iter().filter_map(shows).collect();
                 let all = ids.len() == self.windows.others.len();
@@ -371,6 +411,9 @@ impl Visual {
                     self.close(true, false, out)?;
                 } else {
                     ids.into_iter().for_each(|id| self.close_other(id));
+                    if self.editor.number() == file && !self.windows.pages.is_empty() {
+                        self.close_page(self.windows.page, true, false, out)?;
+                    }
                 }
             }
             WindowCommand::Alternate(file) => {
@@ -394,10 +437,14 @@ impl Visual {
                     let window = self.windows.others.get(id);
                     window.is_some_and(|window| window.file == file)
                 };
-                let Some(id) = ids.into_iter().find(shows) else {
-                    return Ok(false);
-                };
-                self.enter(id, Leave::Open, out)?;
+                match (ids.into_iter().find(shows), self.find_on_pages(file)) {
+                    (Some(id), _) => self.enter(id, Leave::Open, out)?,
+                    (_, Some((page, id))) => {
+                        self.go_to_page(page, Leave::Open, out)?;
+                        self.enter(id, Leave::Open, out)?;
+                    }
+                    _ => return Ok(false),
+                }
             }
         }
         Ok(true)
@@ -454,6 +501,9 @@ impl Visual {
     ) -> Result<()> {
         let n = count.unwrap_or(1).max(1);
         let current = self.windows.current;
+        if key == b'T' {
+            return self.window_to_page(count);
+        }
         let ids = self.layout().ids();
         let at = ids.iter().position(|&id| id == current).unwrap_or(0);
         // The other keys with Ctrl do the same as without it.
@@ -560,6 +610,7 @@ impl Visual {
         let current = self.windows.current;
         let at = self.layout().ids().iter().position(|&id| id == current);
         self.editor.window = at.map_or(1, |at| at + 1);
+        self.number_page();
     }
 
     /// Do what a command wants while the editor runs it.
@@ -704,6 +755,11 @@ impl Visual {
             self.inserting = inserting;
             self.take_place(&own);
         }
+        if self.tab_rows() > 0 {
+            drawn.lines.insert(0, self.tab_line(cols));
+            drawn.cursor.0 += 1;
+            drawn.corner.0 += 1;
+        }
         drawn
     }
 
@@ -741,7 +797,10 @@ impl Visual {
     fn room(&self) -> (usize, usize) {
         match self.screen {
             (0, _) | (_, 0) => (23, 80),
-            (rows, cols) => (rows.max(2) - 1, cols),
+            (rows, cols) => (
+                (rows.max(2) - 1).saturating_sub(self.tab_rows()).max(1),
+                cols,
+            ),
         }
     }
 

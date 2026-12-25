@@ -26,6 +26,7 @@ mod settings;
 mod sources;
 mod startup;
 mod substitute;
+mod tabs;
 #[cfg(test)]
 mod tests;
 
@@ -37,7 +38,7 @@ pub use buffers::Jump;
 pub use columns::Columns;
 pub use commands::is_substitution;
 pub use interrupt::{begin_work, end_work, interrupted};
-pub use maps::{Mapping, Side, Size, Typist, WindowCommand, SPECIAL};
+pub use maps::{Mapping, Side, Size, TabCommand, Typist, WindowCommand, SPECIAL};
 pub use pattern::Pattern;
 pub use settings::{ListChars, Local};
 pub use sources::{in_name, names_in, Reader};
@@ -52,9 +53,9 @@ type Result<T> = std::result::Result<T, &'static str>;
 /// A line, and a column if one is known.
 type Spot = (usize, Option<usize>);
 pub const ADDRESS: &str = "Invalid address";
-const MODIFIED: &str = "Warning: buffer modified";
+pub const MODIFIED: &str = "Warning: buffer modified";
 pub const FILTER_FAILED: &str = "Filter failed";
-const WRITE: &str = "Write error";
+pub const WRITE: &str = "Write error";
 const UNKNOWN: &str = "Unknown command";
 const EMPTY: &str = "Empty buffer";
 const NO_MATCH: &str = "No match";
@@ -77,7 +78,7 @@ fn seen(text: &[u8]) -> Cow<'_, [u8]> {
     }
     without_controls(text).into()
 }
-fn without_controls(text: &[u8]) -> Vec<u8> {
+pub fn without_controls(text: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(text.len());
     for (i, unit) in text.unit_indices() {
         match (coded(unit), text[i]) {
@@ -136,9 +137,15 @@ pub struct Editor {
     unlisted: bool,
     /// The other files that are open, by their numbers.
     others: Vec<buffers::Other>,
-    /// Those that other windows show, and the number of the window that has the cursor.
+    /// Those that other windows show, on all tab pages.
     pub elsewhere: Vec<usize>,
+    /// The number of the window that has the cursor, how many there are on its tab page, the
+    /// number of that, how many of these there are, and the one before it, or 0.
     pub window: usize,
+    pub windows: usize,
+    pub tab: usize,
+    pub tabs: usize,
+    pub last_tab: usize,
     /// The lines where the window that has the cursor left other files, for :ls.
     pub left_at: BTreeMap<usize, usize>,
     /// The file had its place in another window, so that the screen scrolls there as from
@@ -164,7 +171,8 @@ pub struct Editor {
     /// Whether the last command printed a table, which comes under its command.
     pub table: bool,
     arguments: Vec<Vec<u8>>,
-    index: usize,
+    /// Which of them the window has.
+    pub index: usize,
     settings: settings::Settings,
     recovery: recovery::Recovery,
     maps: maps::Maps,

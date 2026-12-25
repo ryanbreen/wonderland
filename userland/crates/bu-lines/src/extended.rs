@@ -159,7 +159,7 @@ impl Editor {
         Ok(())
     }
     /// Remember which file of the argument list this is, and whether there were all of them.
-    pub(crate) fn go_on_from(&mut self, index: usize) {
+    pub fn go_on_from(&mut self, index: usize) {
         self.index = index;
         self.all_seen |= index + 1 >= self.arguments.len();
     }

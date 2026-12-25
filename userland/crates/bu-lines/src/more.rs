@@ -8,6 +8,7 @@ use super::{
     pattern::Pattern,
     seen,
     settings::Scope,
+    tabs::Tabs,
     Editor, Input, RegisterShape, Result, Spot, ADDRESS, WRITE,
 };
 use bu_bytes::ByteSlice;
@@ -73,6 +74,7 @@ pub(crate) enum More {
     Resize,
     WindowKey,
     EachWindow,
+    Tab(Tabs),
     Set(Scope),
     Let,
     Messages,
@@ -86,7 +88,6 @@ pub(crate) const SCRIPT: &str = "Vim's script language is not here";
 const COLORS: &str = "Syntax colors are not here";
 const PLUGINS: &str = "Plug-ins and file types are not here";
 const HELP: &str = "The reference manual is not here; see vi(1)";
-const TABS: &str = "There are no tab pages here";
 
 /// A command's name, how short it can be, and what it is.
 const COMMANDS: &[(&str, usize, More)] = &[
@@ -218,15 +219,20 @@ const COMMANDS: &[(&str, usize, More)] = &[
     ("resize", 3, More::Resize),
     ("wincmd", 4, More::WindowKey),
     ("windo", 5, More::EachWindow),
-    ("tab", 3, More::Refused(TABS)),
-    ("tabnew", 6, More::Refused(TABS)),
-    ("tabedit", 4, More::Refused(TABS)),
-    ("tabnext", 4, More::Refused(TABS)),
-    ("tabprevious", 4, More::Refused(TABS)),
-    ("tabNext", 4, More::Refused(TABS)),
-    ("tabclose", 4, More::Refused(TABS)),
-    ("tabonly", 4, More::Refused(TABS)),
-    ("tabs", 4, More::Refused(TABS)),
+    ("tab", 3, More::Tab(Tabs::Placed)),
+    ("tabnew", 6, More::Tab(Tabs::New)),
+    ("tabedit", 4, More::Tab(Tabs::New)),
+    ("tabnext", 4, More::Tab(Tabs::Next)),
+    ("tabprevious", 4, More::Tab(Tabs::Previous)),
+    ("tabNext", 4, More::Tab(Tabs::Previous)),
+    ("tabfirst", 6, More::Tab(Tabs::First)),
+    ("tabrewind", 4, More::Tab(Tabs::First)),
+    ("tablast", 4, More::Tab(Tabs::Last)),
+    ("tabclose", 4, More::Tab(Tabs::Close)),
+    ("tabonly", 4, More::Tab(Tabs::Only)),
+    ("tabmove", 4, More::Tab(Tabs::Move)),
+    ("tabdo", 4, More::Tab(Tabs::Each)),
+    ("tabs", 4, More::Tab(Tabs::List)),
 ];
 
 /// Read the name of one of these commands, and the ! after it.
@@ -266,6 +272,7 @@ pub(crate) enum Unit {
     Buffer,
     Argument,
     Window,
+    Page,
 }
 
 /// One end of a range that is not one of lines: a number, . or $, with + and - after it, or
@@ -321,7 +328,7 @@ impl Editor {
     /// Fail if a number names another window than the current one.
     pub(crate) fn own_window(&self, range: Option<(usize, usize)>) -> Result<()> {
         match range {
-            Some((_, at)) if at > self.elsewhere.len() + 1 => Err(ADDRESS),
+            Some((_, at)) if at > self.windows.max(1) => Err(ADDRESS),
             Some((_, at)) if at.max(1) != self.window.max(1) => Err(ONE_WINDOW),
             _ => Ok(()),
         }
@@ -368,7 +375,8 @@ impl Editor {
                 (self.number, others.fold(self.number, usize::max))
             }
             Unit::Argument => (self.index + 1, self.arguments.len()),
-            Unit::Window => (self.window.max(1), self.elsewhere.len() + 1),
+            Unit::Window => (self.window.max(1), self.windows.max(1)),
+            Unit::Page => (self.tab.max(1), self.tabs.max(1)),
         };
         let low = low.map_or(1, |end| end.number(here, last));
         let high = high.map_or(last, |end| end.number(here, last));
@@ -401,6 +409,8 @@ impl More {
             More::Each(List::Buffers) => Some(Unit::Buffer),
             More::Each(List::Arguments) => Some(Unit::Argument),
             More::EachWindow | More::Close | More::Hide | More::Only => Some(Unit::Window),
+            More::Tab(Tabs::First | Tabs::Last | Tabs::List) => None,
+            More::Tab(_) => Some(Unit::Page),
             More::Step(_)
             | More::Split { .. }
             | More::SplitNew { .. }
@@ -437,6 +447,7 @@ impl More {
             | More::Let
             | More::Messages
             | More::Directory
+            | More::Tab(Tabs::First | Tabs::Last | Tabs::List)
             | More::Nothing => Err(NO_RANGE),
             // A mark or a pattern names a line.
             _ if !counted && !matches!(self.unit(), None | Some(Unit::Count)) => Err(ADDRESS),
@@ -471,6 +482,7 @@ impl More {
                 | More::Buffers
                 | More::Messages
                 | More::Directory
+                | More::Changes
         )
     }
 
@@ -485,6 +497,7 @@ impl More {
                 | More::EachWindow
                 | More::Placed(_)
                 | More::Beside
+                | More::Tab(Tabs::Placed | Tabs::Each)
         )
     }
 
@@ -781,6 +794,7 @@ impl Editor {
                 let buffers = list == List::Buffers;
                 let each = Each {
                     list: Some(list),
+                    pages: false,
                     range: within(range, last)?,
                     how: Leaving {
                         force: bang && !buffers,
@@ -864,6 +878,7 @@ impl Editor {
                 self.shape = before;
                 return result;
             }
+            More::Tab(what) => return self.tab_command(what, range, bang, args, input, out),
             More::Resize => {
                 let mut size = args;
                 let sign = match size.first() {
@@ -895,10 +910,11 @@ impl Editor {
                 let range = match range {
                     // As many as there are when it gets there.
                     None => (1, usize::MAX),
-                    range => within(range, self.elsewhere.len() + 1)?,
+                    range => within(range, self.windows.max(1))?,
                 };
                 let each = Each {
                     list: None,
+                    pages: false,
                     range,
                     how: Leaving::default(),
                     command: args.to_vec(),

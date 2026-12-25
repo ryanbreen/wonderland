@@ -7,7 +7,7 @@ use super::{
     without_controls, Editor, Result, Spot, ADDRESS, MODIFIED, NO_MATCH, UNKNOWN, WRITE,
 };
 use bu_time::{Timestamp, Zone};
-use std::io::Write;
+use std::{ffi::OsStr, io::Write, os::unix::ffi::OsStrExt, path::Path};
 
 /// An error of the editor, Vim's message for it, and whether what the error is about comes
 /// after the message.
@@ -152,6 +152,12 @@ const MESSAGES: &[(&str, &str, bool)] = &[
     ),
     ("Invalid argument", "E474: Invalid argument", true),
     ("Invalid time", "E475: Invalid argument", true),
+    (super::tabs::BAD_NUMBER, "E475: Invalid argument", true),
+    (
+        "The last tab page stays",
+        "E784: Cannot close last tab page",
+        false,
+    ),
     ("Invalid command suffix", "E488: Trailing characters", true),
     (
         "Invalid destination",
@@ -369,8 +375,6 @@ impl Editor {
         let leaves = self.buffer.leaves();
         if leaves.is_empty() {
             self.note = "Nothing to undo".into();
-        }
-        if leaves.is_empty() || self.silent() {
             return Ok(());
         }
         let mut text = "number changes  when               saved\n".to_owned();
@@ -413,7 +417,13 @@ impl Editor {
 
     /// Say that a file does not exist yet.
     pub(crate) fn tell_new(&mut self, name: &[u8]) {
-        self.note = format!("{} [New]", Self::quoted(name));
+        let folder = Path::new(OsStr::from_bytes(name)).parent();
+        let folder = folder.filter(|folder| !folder.as_os_str().is_empty());
+        let new = match folder.is_some_and(|folder| !folder.exists()) {
+            true => "[New DIRECTORY]",
+            false => "[New]",
+        };
+        self.note = format!("{} {new}", Self::quoted(name));
     }
 
     /// The file's name, its size, and where the cursor is in it, as Ctrl-G shows them.

@@ -31,6 +31,8 @@ pub fn word(b: u8) -> bool {
 pub const MAX_COUNT: usize = 100_000;
 /// The key before the commands of the windows, Ctrl-W.
 const WINDOW: u8 = control(b'W');
+/// Ctrl-W and g after it, as a prefix.
+const WINDOW_G: u8 = WINDOW | 0x80;
 /// The most that a command which goes to a line or a column in one step takes.
 const FARTHEST: usize = 999_999_999;
 /// A key that has no meaning here.
@@ -46,6 +48,7 @@ const SILENT: &[&str] = &[
     "End of line",
     "No character",
     "No delimiter",
+    crate::windows::NO_PAGE,
     "No line to restore",
     "No matching delimiter",
     "No more lines",
@@ -84,6 +87,7 @@ pub(crate) struct Look {
     /// How many changes were made.
     pub(crate) made: usize,
     pub(crate) windows: usize,
+    pub(crate) page: usize,
     pub(crate) top: usize,
     /// How many lines are after the last one on the screen, and the rows down to it.
     pub(crate) after: usize,
@@ -659,6 +663,11 @@ impl Visual {
                 self.goal = None;
                 Ok(())
             }
+            (WINDOW, b'g') => {
+                self.prefix = Some(WINDOW_G);
+                Ok(())
+            }
+            (WINDOW_G, b't' | b'T' | 9) => self.command((b'g', k), out),
             (WINDOW, _) => {
                 let (_, count) = self.take_count_to(FARTHEST)?;
                 self.window_key(k, (count > 0).then_some(count), out)
@@ -878,7 +887,7 @@ impl Visual {
             return self.apply(op, Pos::new(row, col), Shape::Lines, false);
         }
         if op.is_none() {
-            if self.anchor.is_some() {
+            if self.anchor.is_some() && !matches!(keys, (b'g', b't' | b'T' | 9)) {
                 if self.selection_command(keys, count)? {
                     return Ok(());
                 }
@@ -933,6 +942,9 @@ impl Visual {
                 self.anchor = Some((self.pos, shape));
             }
             (b'g', b'v') => self.select_again()?,
+            (b'g', b't' | b'T' | 9) => {
+                self.page_key(k, (count > 0).then_some(count), out)?;
+            }
             (0, b'd' | b'y' | b'c' | b'!' | b'<' | b'>')
             | (b'g', b'u' | b'U' | b'~' | b'?' | b'q' | b'w') => {
                 self.op = Some((k, count));

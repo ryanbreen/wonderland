@@ -5,7 +5,7 @@ use super::{
     address::number,
     commands::Later,
     files::{Disk, Reading},
-    maps::WindowCommand,
+    maps::{TabCommand, WindowCommand},
     names, recovery, seen,
     settings::Local,
     Buffer, Editor, Input, Result, MODIFIED, WRITE,
@@ -166,6 +166,8 @@ pub(crate) enum List {
 /// A command that runs in several files, or without a list in several windows.
 pub(crate) struct Each {
     pub list: Option<List>,
+    /// Without a list: each tab page, and not each window.
+    pub pages: bool,
     /// The first and the last one where it did not run yet, by their numbers from 1.
     pub range: (usize, usize),
     /// How it leaves each file.
@@ -1086,6 +1088,12 @@ impl Editor {
             // file is looked up when its turn comes, and an argument by its name.
             let from = self.number;
             match each.list {
+                None if each.pages => {
+                    let go = WindowCommand::Tab(TabCommand::Go(at));
+                    if !self.window_command(go, out)? {
+                        break;
+                    }
+                }
                 None if self.window_command(WindowCommand::Go(at), out)? => {}
                 None => break,
                 Some(List::Buffers) if self.listed().contains(&at) => {

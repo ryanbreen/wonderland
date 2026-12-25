@@ -77,6 +77,7 @@ const OPTIONS: &[Entry] = &[
     ("showcmd", "sc", Flag(false)),
     ("showmatch", "sm", Flag(false)),
     ("showmode", "smd", Flag(true)),
+    ("showtabline", "stal", Number(1)),
     ("sidescroll", "ss", Number(0)),
     ("sidescrolloff", "siso", Number(0)),
     ("slowopen", "slow", Flag(false)),

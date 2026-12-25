@@ -3,7 +3,8 @@
 vi \- edit text on a terminal screen
 .SH SYNOPSIS
 .B vi
-[\-R] [\-u VIMRC] [\-c COMMAND | +COMMAND] [\-t TAG] [\-w ROWS] [\-s SCRIPT] [\-w FILE | \-W FILE] [FILE ...]
+[\-R] [\-u VIMRC] [\-c COMMAND | +COMMAND] [\-t TAG] [\-o[N] | \-O[N] | \-p[N]] [\-w ROWS] [\-s SCRIPT]
+[\-w FILE | \-W FILE] [FILE ...]
 .br
 .B vi \-r
 [FILE]
@@ -18,6 +19,10 @@ return to command mode. A colon starts a command line, as in :w to save, :q to l
 .BI \-c " COMMAND\fR, \fP" + COMMAND
 Run COMMAND as if typed after a colon once the first file is open. +LINE goes to that
 line, + alone goes to the last line, and +/PATTERN goes to the first match.
+.TP
+.BI \-o\fR[ N \fR]\fP, " " \-O\fR[ N \fR]\fP, " " \-p\fR[ N \fR]
+Open a window for each FILE, one above the other, side by side with \-O, or each on a tab page of its own with \-p.
+N is how many to open. \-o and \-O open as many as there is room for, and \-p opens 10 at most.
 .TP
 .B \-r
 Recover the edits of FILE that were saved when the editor or the system stopped. Without
@@ -220,6 +225,17 @@ windows the same size.
 Exchange two windows, move them around, and move this one to an edge of the screen.
 .PP
 The second key can be typed with Ctrl too.
+.PP
+A tab page holds windows of its own, and all pages share the buffers. While there are several, the first line of the
+screen names them: how many windows a page has if there is more than one, + if a text in it has changes, and the
+name of the file with the cursor. X at the end does nothing. Closing the last window of a page closes the page.
+.TP
+.B gt, gT, g Tab
+Go to the next page, or to the one that the count names, go back by as many as the count, and go to the page where you
+were. They work after Ctrl-W too.
+.TP
+.B Ctrl-W T
+Move the window to a page of its own.
 .SH COMMAND LINE
 A command takes the lines that a range names: 5, 2,8, % for all lines, . for this one, $ for the last,
 \(aqa for a mark, and /PATTERN/ for a match, each with + and \- to go further.
@@ -262,8 +278,20 @@ front say where the new window goes.
 Close this window, close it and keep its text, close the others, set its height or with :vert its width, and do what
 Ctrl-W KEY does. :clo! and :on! drop nothing: a text with changes stays as a hidden buffer.
 .TP
-.B :bufdo, :argdo, :windo
-Run a command in each buffer, for each file that was named, or in each window. A range names some of them by their
+.B :tabe FILE, :tabnew, :tab COMMAND
+Open a file, or an empty text, on a new page after this one, and put the window that COMMAND opens on one, as in
+:tab sp and :tab sb 2. A number in front is the page that the new one comes after, 0 for the first place.
+.TP
+.B :tabn, :tabp, :tabfir, :tabl, :tabm, :tabs
+Go to the next page or to page N, back by N, to the first, and to the last, move the page after page N or by +N or \-N, and
+list the pages with their windows.
+.TP
+.B :tabc, :tabo
+Close the page, and close all others. They take a page's number too. A text with changes that no other window shows is not
+closed, unless hidden is set. With ! it stays as a hidden buffer.
+.TP
+.B :bufdo, :argdo, :windo, :tabdo
+Run a command in each buffer, for each file that was named, in each window of this page, or on each page. A range names some of them by their
 numbers, as in :2,4bufdo or :.,$argdo. A :s that asks gets its answers in one before the next one's turn.
 Where the command fails, vi says so and goes on with the next one. It stops at a text with changes that it would
 have to leave, unless hidden is set. :bufdo! keeps such a text, and :argdo! loses its changes.
@@ -356,8 +384,9 @@ starts each row that continues a line. A last line that does not fit shows as ro
 display=lastline or truncate (dy).
 .TP
 .B Windows
-equalalways (ea), hidden (hid), laststatus (ls), splitbelow (sb), and splitright (spr). laststatus=0
-shows no status line for the last window, 1 one where there are several windows, and 2 always.
+equalalways (ea), hidden (hid), laststatus (ls), showtabline (stal), splitbelow (sb), and splitright (spr). laststatus=0
+shows no status line for the last window, 1 one where there are several windows, and 2 always. showtabline does
+the same for the line with the names of the pages.
 .TP
 .B Completing
 complete (cpt) names where words come from: . is this text, w the other windows, b, u, and U the other buffers that are
@@ -409,8 +438,9 @@ The script language is refused: autocmd, call, command, echo, execute, function,
 let mapleader, and with it <expr> in a mapping, \e= in a replacement, and :put =. So are plug-ins and file types,
 syntax colors, highlight, and colorscheme, and the reference manual, :help.
 .IP \(bu 2
-There are no tab pages, no folds, and no mouse: :tabnew and its relatives, Ctrl-W T, and the commands with z that fold are
-refused. So are the options \-o, \-O, and \-p, the options winheight, winwidth, and statusline, and the keys after Ctrl-W that are not named above.
+There are no folds and no mouse: the commands with z that fold are refused. So are :tabfind, the options winheight, winwidth,
+statusline, tabline, and tabpagemax, and the keys after Ctrl-W that are not named above. Ctrl-Page Up and
+Ctrl-Page Down do not go to another page.
 .IP \(bu 2
 Completion does not take words from tags, a dictionary, a thesaurus, definitions, commands, spelling, or a
 function. Each of these keys after Ctrl-X says so, and complete refuses k, s, t, ], and d. infercase is refused. Files that are
