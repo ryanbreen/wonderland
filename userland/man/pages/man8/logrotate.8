@@ -53,7 +53,7 @@ Name archives by date. FORMAT holds %Y, %m, %d, %H, %M, %S, %V, %s, and %z. The 
 Keep EXT at the end of a name that has it, or put it at the end of every name.
 .TP
 .B olddir DIR, createolddir [MODE [OWNER [GROUP]]]
-Keep archives in DIR, which is relative to the folder of the log, and create it if needed.
+Keep archives in DIR, which is relative to the folder of the log. With createolddir, create it if needed, and the folders on the way to it, all with this mode and owner.
 .TP
 .B compress, delaycompress
 Compress archives. With delaycompress, the newest one stays plain until the next rotation.

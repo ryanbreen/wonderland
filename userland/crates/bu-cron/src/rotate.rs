@@ -1035,7 +1035,9 @@ impl Runner<'_> {
             newest = joined(&newest, &rule.compress_suffix);
         }
         if rule.mail_first && rule.mail.is_some() {
-            self.mail(&newest, rule)?;
+            // A compressed archive goes by the name of the log, as in the reference.
+            let packed = newest != log.archive;
+            self.mail(&newest, if packed { &log.path } else { &newest }, rule)?;
         }
         let mut result = Ok(());
         for old in &log.dispose {
@@ -1164,7 +1166,7 @@ impl Runner<'_> {
         }
         self.delete(path, rule)
     }
-    fn mail(&mut self, path: &Path, rule: &Rule) -> Step {
+    fn mail(&mut self, path: &Path, subject: &Path, rule: &Rule) -> Step {
         let Some(to) = rule.mail.as_deref() else {
             return Ok(());
         };
@@ -1212,7 +1214,7 @@ impl Runner<'_> {
         }
         let mut cmd = Command::new(self.opts.mail);
         cmd.arg("-s")
-            .arg(path)
+            .arg(subject)
             .arg(OsStr::from_bytes(to))
             .stdin(Stdio::piped())
             .stdout(Stdio::null());
@@ -1242,7 +1244,7 @@ impl Runner<'_> {
         let rule = &set.rule;
         let shown = path.display();
         if rule.mail.is_some() && !rule.mail_first {
-            self.mail(path, rule)?;
+            self.mail(path, path, rule)?;
         }
         self.report.tell(&format!("removing old log {shown}"));
         if let Some(text) = &rule.scripts.remove {
@@ -1835,6 +1837,27 @@ mod tests {
             }
             // The hour can change between the two, but the order stays.
             assert_eq!(saved(), ["first", "second"]);
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    /// `ln -s SUBJECT ADDRESS` keeps what the command of --mail got.
+    #[test]
+    fn a_compressed_archive_is_mailed_under_the_name_of_the_log() {
+        let root = folder("subject");
+        let (log, config, state) = (root.join("log"), root.join("config"), root.join("state"));
+        let sent = root.join("sent");
+        let mut opts = options(&state);
+        (opts.force, opts.mail) = (true, OsStr::new("ln"));
+        for (more, name) in [("compress", "log"), ("", "log.1")] {
+            fs::write(&log, "new").unwrap();
+            let (log, sent) = (log.display(), sent.display());
+            let text = format!("\"{log}\" {{\nrotate 1\nmail {sent}\nmailfirst\n{more}\n}}\n");
+            fs::write(&config, text).unwrap();
+            assert_eq!(opts.execute(&[config.as_os_str()]), 0);
+            let sent = root.join("sent");
+            assert_eq!(fs::read_link(&sent).unwrap(), root.join(name));
+            fs::remove_file(sent).unwrap();
         }
         fs::remove_dir_all(root).unwrap();
     }
