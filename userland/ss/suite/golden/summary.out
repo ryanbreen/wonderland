@@ -1,5 +1,5 @@
 Total: {time}
-TCP:   17 (estab 3, closed 10, orphaned 0, timewait 0)
+TCP:   16 (estab 3, closed 9, orphaned 0, timewait 0)
 
 Transport Total     IP        IPv6
 RAW	  1         1         0        

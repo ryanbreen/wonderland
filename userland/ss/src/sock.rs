@@ -1,8 +1,11 @@
 //! Sockets, from sock_diag(7) or from the proc_pid_net(5) tables of a kernel
 //! without it. The attribute numbers that sock_diag(7) does not list were
 //! observed in a running kernel's answers.
-use bu_netcfg::kernel::{word, Attrs, Netlink, Request, DUMP};
-use bu_netcfg::{fields, hex, invalid, num, Net, Result};
+use crate::filter::{BOUND, NEW_RECEIVED};
+use bu_netcfg::kernel::{
+    strerror, word, Answer, Attrs, KernelError, Netlink, Request, DUMP, SOCK_DESTROY,
+};
+use bu_netcfg::{fields, hex, invalid, local_rows, num, refuse, Net, Result};
 use std::io::Read;
 use std::net::IpAddr;
 
@@ -18,10 +21,20 @@ pub enum Kind {
     Raw = 64,
     Udp = 128,
     Tcp = 256,
+    Dccp = 512,
+    Sctp = 1024,
+    VsockStream = 2048,
+    VsockDatagram = 4096,
+    Mptcp = 8192,
 }
 pub const PACKET: u16 = 2 | 4;
 pub const UNIX: u16 = 8 | 16 | 32;
-pub const INET: u16 = 64 | 128 | 256;
+pub const VSOCK: u16 = 2048 | 4096;
+pub const INET: u16 = 64 | 128 | 256 | 512 | 1024 | 8192;
+/// The kinds that can be bound and no more.
+const CONNECTED: u16 = 256 | 512 | 8192;
+/// The kinds that the kernel tells of when they close.
+pub const TOLD: u16 = 128 | 256;
 impl Kind {
     pub fn name(self) -> &'static str {
         match self {
@@ -34,6 +47,22 @@ impl Kind {
             Kind::Raw => "raw",
             Kind::Udp => "udp",
             Kind::Tcp => "tcp",
+            Kind::Dccp => "dccp",
+            Kind::Sctp => "sctp",
+            Kind::VsockStream => "v_str",
+            Kind::VsockDatagram => "v_dgr",
+            Kind::Mptcp => "mptcp",
+        }
+    }
+    /// The protocol number, for a kind that inet_diag knows.
+    fn protocol(self) -> u16 {
+        match self {
+            Kind::Raw => 255,
+            Kind::Udp => 17,
+            Kind::Dccp => 33,
+            Kind::Sctp => 132,
+            Kind::Mptcp => 262,
+            _ => 6,
         }
     }
     fn unix(kind: u32) -> Option<Self> {
@@ -57,7 +86,20 @@ pub enum End {
     Packet(u32, u32),
     /// A netlink(7) protocol and port.
     Netlink(u32, u32),
+    /// A vsock(7) context and port. All ones stand for any.
+    Vsock(u32, u32),
     None,
+}
+
+/// What packet(7) sockets have besides. Each ring is seven words.
+pub struct Packet {
+    pub version: u32,
+    pub threshold: u32,
+    pub flags: u32,
+    pub receive: Option<Vec<u8>>,
+    pub transmit: Option<Vec<u8>>,
+    pub fanout: Option<u32>,
+    pub filter: Option<Vec<u8>>,
 }
 
 /// What the kernel says about one socket.
@@ -83,12 +125,21 @@ pub struct Socket {
     pub class_id: Option<u32>,
     pub mark: u32,
     pub only6: Option<u8>,
+    /// Whether the kernel told of it as it closed.
+    pub gone: bool,
     pub cgroup: Option<u64>,
     pub options: Option<Vec<u8>>,
     /// The inode and device of a Unix socket's path.
     pub file: Option<(u32, u32)>,
     /// The sockets waiting to be accepted.
     pub waiting: Option<Vec<u32>>,
+    pub packet: Option<Packet>,
+    /// Whether the kernel chose the local port or name, if it says.
+    pub automatic: Option<bool>,
+    /// The state of an SCTP association, which follows its socket, and the
+    /// addresses of each end, as sockaddr_storage records.
+    pub association: Option<u8>,
+    pub ends: Option<(Vec<u8>, Vec<u8>)>,
 }
 impl Socket {
     fn new(kind: Kind, state: u8, local: End, peer: End) -> Self {
@@ -113,10 +164,15 @@ impl Socket {
             class_id: None,
             mark: 0,
             only6: None,
+            gone: false,
             cgroup: None,
             options: None,
             file: None,
             waiting: None,
+            packet: None,
+            automatic: None,
+            association: None,
+            ends: None,
         }
     }
 }
@@ -128,9 +184,28 @@ pub struct Wanted {
     pub version: Option<u8>,
     /// The inet_diag extensions to ask for, as bits.
     pub more: u8,
+    /// Whether to ask which local ports the kernel chose.
+    pub automatic: bool,
+    /// Whether a table will not do where sock_diag(7) fails: it does not say
+    /// enough to close a socket.
+    pub whole: bool,
+}
+impl Wanted {
+    fn has(&self, kind: Kind) -> bool {
+        self.kinds & kind as u16 != 0
+    }
+}
+/// The messages of an answer. A kernel without the protocol says ENOENT, and
+/// has no sockets of it.
+fn listed(answer: Answer) -> Result<Vec<bu_netcfg::kernel::Message>> {
+    const NOTHING: i32 = 2;
+    match answer.error {
+        Some(KernelError { errno: NOTHING, .. }) => Ok(vec![]),
+        _ => answer.check(),
+    }
 }
 
-const BY_FAMILY: u16 = 20;
+pub const BY_FAMILY: u16 = 20;
 /// Every socket of the kinds and states asked for, a kind after a kind.
 pub fn sockets(net: &mut Net, wanted: &Wanted) -> Result<Vec<Socket>> {
     let mut list = vec![];
@@ -138,7 +213,15 @@ pub fn sockets(net: &mut Net, wanted: &Wanted) -> Result<Vec<Socket>> {
         list.extend(netlink(net)?)
     }
     if wanted.kinds & PACKET != 0 {
-        list.extend(packet(net)?)
+        let found = if net.netlink() {
+            packets(net).ok()
+        } else {
+            None
+        };
+        list.extend(match found {
+            Some(l) => l,
+            None => packet(net)?,
+        })
     }
     if wanted.kinds & UNIX != 0 {
         let found = if net.netlink() {
@@ -151,17 +234,18 @@ pub fn sockets(net: &mut Net, wanted: &Wanted) -> Result<Vec<Socket>> {
             None => unix_table(net)?,
         })
     }
-    for (kind, protocol, table) in [
-        (Kind::Raw, 255, "raw"),
-        (Kind::Udp, 17, "udp"),
-        (Kind::Tcp, 6, "tcp"),
-    ] {
-        for (version, family, suffix) in [(4, 2, ""), (6, 10, "6")] {
-            if wanted.kinds & kind as u16 == 0 || wanted.version.is_some_and(|v| v != version) {
+    let families = [(4, 2, ""), (6, 10, "6")];
+    let families = families.map(|f| Some(f).filter(|f| wanted.version.is_none_or(|v| v == f.0)));
+    for (kind, table) in [(Kind::Raw, "raw"), (Kind::Udp, "udp"), (Kind::Tcp, "tcp")] {
+        for (version, family, suffix) in families.into_iter().flatten() {
+            if !wanted.has(kind) {
                 continue;
             }
-            let found = if net.netlink() && kind != Kind::Raw {
-                inet(net, wanted, kind, family, protocol).ok()
+            let found = if net.netlink() {
+                match inet(net, wanted, kind, family) {
+                    Err(e) if wanted.whole => return Err(e),
+                    found => found.ok().flatten(),
+                }
             } else {
                 None
             };
@@ -171,69 +255,317 @@ pub fn sockets(net: &mut Net, wanted: &Wanted) -> Result<Vec<Socket>> {
             })
         }
     }
-    list.retain(|s| wanted.kinds & s.kind as u16 != 0 && wanted.states & (1 << s.state) != 0);
+    if net.netlink() {
+        for kind in [Kind::Dccp, Kind::Sctp] {
+            list.extend(others(net, wanted, kind)?)
+        }
+        if wanted.kinds & VSOCK != 0 {
+            list.extend(vsock(net, wanted)?)
+        }
+        list.extend(others(net, wanted, Kind::Mptcp)?)
+    }
+    // The kernel chose associations by the states of their sockets, and a socket
+    // that is only bound is among the closed ones once it is listed.
+    let state = |s: &Socket| {
+        s.association.is_some()
+            || s.kind as u16 & CONNECTED != 0 && s.state == 7 && wanted.states & BOUND != 0
+            || s.state == 3 && wanted.states & NEW_RECEIVED != 0
+            || wanted.states & (1 << s.state) != 0
+    };
+    list.retain(|s| wanted.has(s.kind) && state(s));
+    Ok(list)
+}
+/// The sockets of a protocol that only sock_diag(7) tells of.
+fn others(net: &mut Net, wanted: &Wanted, kind: Kind) -> Result<Vec<Socket>> {
+    let mut list = vec![];
+    if wanted.has(kind) {
+        for (version, family) in [(4, 2), (6, 10)] {
+            if wanted.version.is_none_or(|v| v == version) {
+                list.extend(inet(net, wanted, kind, family)?.unwrap_or_default())
+            }
+        }
+    }
     Ok(list)
 }
 
-/// inet_diag_req_v2 of sock_diag(7).
-fn inet(
-    net: &mut Net,
-    wanted: &Wanted,
-    kind: Kind,
-    family: u8,
-    protocol: u8,
-) -> Result<Vec<Socket>> {
-    let mut header = vec![family, protocol, wanted.more, 0];
+/// The sockets of one protocol and IP version, or None when this kernel has no
+/// sock_diag(7) for it: inet_diag_req_v2.
+fn inet(net: &mut Net, wanted: &Wanted, kind: Kind, family: u8) -> Result<Option<Vec<Socket>>> {
+    let request = |automatic: bool| {
+        // The protocol's own field holds a byte. An attribute has the rest.
+        let protocol = kind.protocol();
+        let short = u8::try_from(protocol).unwrap_or(6);
+        let mut header = vec![family, short, wanted.more, 0];
+        header.extend(u32::from(wanted.states).to_ne_bytes());
+        header.extend([0; 48]);
+        let mut request = Request::new(BY_FAMILY, DUMP, &header);
+        if automatic {
+            // One operation of a filter: is the port the kernel's own choice?
+            // Then go on by four bytes, to the end, or else beyond it.
+            request.attr(1, &[6, 4, 8, 0]);
+        }
+        if u16::from(short) != protocol {
+            request.u32(3, protocol.into());
+        }
+        request
+    };
+    let answer = net.ask(Netlink::SockDiag, request(false))?;
+    if answer.error.as_ref().is_some_and(|e| e.errno == 2) {
+        return Ok(None);
+    }
+    let mut list = vec![];
+    for m in answer.check()? {
+        list.push(inet_message(kind, &m.body)?)
+    }
+    if wanted.automatic {
+        let range = ports(net);
+        let answer = net.ask(Netlink::SockDiag, request(true))?;
+        let mut chosen = std::collections::HashSet::new();
+        for m in listed(answer)? {
+            // The one that accepts a connection has the port of its listener,
+            // which the kernel does not say was asked for.
+            let s = inet_message(kind, &m.body)?;
+            if matches!(s.local, End::Inet(_, p) if range.contains(&p)) {
+                chosen.insert(s.cookie);
+            }
+        }
+        for s in &mut list {
+            s.automatic = Some(chosen.contains(&s.cookie))
+        }
+    }
+    Ok(Some(list))
+}
+/// The ports that the kernel chooses from: ip_local_port_range of ip(7).
+fn ports(net: &Net) -> std::ops::RangeInclusive<u16> {
+    let data = bu_netcfg::optional(net.root.join("proc/sys/net/ipv4/ip_local_port_range"));
+    let data = data.unwrap_or_default();
+    let mut ends = fields(&data).map(|n| num(n).ok());
+    let mut next = || ends.next().flatten();
+    next().unwrap_or(32768)..=next().unwrap_or(60999)
+}
+/// The bytes of an inet_diag_msg before its attributes.
+const RECORD: usize = 72;
+/// An inet_diag_msg of sock_diag(7).
+fn inet_message(kind: Kind, b: &[u8]) -> Result<Socket> {
+    const ENDS: (u16, u16) = (12, 13);
+    if b.len() < RECORD {
+        return Err(invalid());
+    }
+    let port = |i: usize| u16::from_be_bytes([b[i], b[i + 1]]);
+    let ip = |i: usize| -> IpAddr {
+        match b[0] {
+            2 => IpAddr::from([b[i], b[i + 1], b[i + 2], b[i + 3]]),
+            _ => {
+                let mut a = [0u8; 16];
+                a.copy_from_slice(&b[i..i + 16]);
+                a.into()
+            }
+        }
+    };
+    let n = |i: usize| word(b, i).ok_or_else(invalid);
+    let a = Attrs::parse(&b[RECORD..])?;
+    let own = |kind: u16| a.get(kind).map(Into::into);
+    let sctp = kind == Kind::Sctp;
+    let association = Some(b[1]).filter(|_| sctp && a.get(ENDS.1).is_some());
+    let state = if association.is_some() {
+        1
+    } else {
+        b[1].min(15)
+    };
+    Ok(Socket {
+        received: n(56)?,
+        sent: n(60)?,
+        timer: (b[2], n(52)?, b[3].into()),
+        user: n(64)?,
+        inode: n(68)?,
+        cookie: Some(u64::from(n(44)?) | u64::from(n(48)?) << 32),
+        interface: n(40)?,
+        shutdown: a.u8(8),
+        memory: own(7),
+        info: own(2),
+        control: a.text(4).map(Into::into),
+        tos: a.u8(5),
+        class: a.u8(6),
+        class_id: a.u32(17),
+        mark: a.u32(15).unwrap_or(0),
+        only6: a.u8(11),
+        cgroup: a
+            .get(21)
+            .and_then(|v| Some(u64::from_ne_bytes(v.try_into().ok()?))),
+        options: own(22),
+        association,
+        ends: own(ENDS.0)
+            .filter(|_| sctp)
+            .map(|l| (l, own(ENDS.1).unwrap_or_default())),
+        ..Socket::new(
+            kind,
+            state,
+            End::Inet(ip(8), port(4)),
+            End::Inet(ip(24), port(6)),
+        )
+    })
+}
+/// The whole messages of the TCP sockets that `admits` passes, as they come
+/// from the kernel, each version's with its end.
+pub fn dump(net: &mut Net, wanted: &Wanted, admits: &dyn Fn(&Socket) -> bool) -> Result<Vec<u8>> {
+    const DONE: u16 = 3;
+    const MULTIPLE: u16 = 2;
+    let mut out = vec![];
+    let mut add = |kind: u16, body: &[u8]| {
+        let length = 16 + body.len();
+        out.extend((length as u32).to_ne_bytes());
+        out.extend(kind.to_ne_bytes());
+        out.extend(MULTIPLE.to_ne_bytes());
+        out.extend(1u32.to_ne_bytes());
+        out.extend(0u32.to_ne_bytes());
+        out.extend(body);
+        out.resize(out.len().next_multiple_of(4), 0)
+    };
+    for (version, family) in [(4, 2), (6, 10)] {
+        if wanted.version.is_some_and(|v| v != version) {
+            continue;
+        }
+        let mut header = vec![family, 6, wanted.more, 0];
+        header.extend(u32::from(wanted.states).to_ne_bytes());
+        header.extend([0; 48]);
+        let answer = net.ask(Netlink::SockDiag, Request::new(BY_FAMILY, DUMP, &header))?;
+        for m in answer.check()? {
+            if admits(&inet_message(Kind::Tcp, &m.body)?) {
+                add(m.kind, &m.body)
+            }
+        }
+        add(DONE, &[0; 4])
+    }
+    Ok(out)
+}
+/// Close a socket: SOCK_DESTROY. Whether the kernel did, or the reason that
+/// it did not. A kernel that cannot close sockets of a kind says no more
+/// than that, and a socket may be gone by now.
+pub fn close(net: &mut Net, s: &Socket) -> Result<bool> {
+    const GONE: i32 = 2;
+    const UNSUPPORTED: i32 = 95;
+    let (End::Inet(local, port), End::Inet(peer, other)) = (&s.local, &s.peer) else {
+        return Ok(false);
+    };
+    let Some(cookie) = s.cookie else {
+        return Ok(false);
+    };
+    let bytes = |ip: &IpAddr| match ip {
+        IpAddr::V4(a) => {
+            let mut all = [0; 16];
+            all[..4].copy_from_slice(&a.octets());
+            all
+        }
+        IpAddr::V6(a) => a.octets(),
+    };
+    let protocol = s.kind.protocol();
+    let short = u8::try_from(protocol).unwrap_or(6);
+    // A raw socket's port is its protocol, and has a field of its own.
+    let raw = if s.kind == Kind::Raw { *port as u8 } else { 0 };
+    let family = if local.is_ipv4() { 2 } else { 10 };
+    let mut header = vec![family, short, 0, raw, 0, 0, 0, 0];
+    header.extend(port.to_be_bytes());
+    header.extend(other.to_be_bytes());
+    header.extend(bytes(local));
+    header.extend(bytes(peer));
+    header.extend(s.interface.to_ne_bytes());
+    header.extend(cookie.to_ne_bytes());
+    let mut request = Request::new(SOCK_DESTROY, 0, &header);
+    if u16::from(short) != protocol {
+        request.u32(3, protocol.into());
+    }
+    match net.ask(Netlink::SockDiag, request)?.error {
+        None => Ok(true),
+        Some(e) if [GONE, UNSUPPORTED].contains(&e.errno) => Ok(false),
+        Some(e) => {
+            let why = strerror(e.errno);
+            Err(refuse(format!("SOCK_DESTROY answers: {why}\n"), 1))
+        }
+    }
+}
+/// The multicast groups that tell of the sockets of these kinds as they close.
+pub fn groups(kinds: u16) -> Vec<u32> {
+    let all = [(Kind::Tcp, [1, 3]), (Kind::Udp, [2, 4])];
+    let chosen = all.iter().filter(|g| kinds & g.0 as u16 != 0);
+    chosen.flat_map(|g| g.1).collect()
+}
+/// A socket that has just closed.
+pub fn closed(b: &[u8]) -> Result<Option<Socket>> {
+    const PROTOCOL: u16 = 10;
+    let attrs = Attrs::parse(b.get(RECORD..).ok_or_else(invalid)?)?;
+    let kind = match attrs.u8(PROTOCOL) {
+        Some(6) => Kind::Tcp,
+        Some(17) => Kind::Udp,
+        _ => return Ok(None),
+    };
+    let s = inet_message(kind, b)?;
+    Ok(Some(Socket { gone: true, ..s }))
+}
+/// vsock_diag_req of sock_diag(7).
+fn vsock(net: &mut Net, wanted: &Wanted) -> Result<Vec<Socket>> {
+    let mut header = vec![40, 0, 0, 0];
     header.extend(u32::from(wanted.states).to_ne_bytes());
-    header.extend([0; 48]);
+    header.extend([0; 16]);
+    let answer = net.ask(Netlink::SockDiag, Request::new(BY_FAMILY, DUMP, &header))?;
+    let mut list = vec![];
+    for m in listed(answer)? {
+        let b = &m.body;
+        let n = |i: usize| word(b, i).ok_or_else(invalid);
+        let cookie = u64::from(n(24)?) | u64::from(n(28)?) << 32;
+        let kind = match b[1] {
+            1 => Kind::VsockStream,
+            2 => Kind::VsockDatagram,
+            _ => continue,
+        };
+        let (local, peer) = (End::Vsock(n(4)?, n(8)?), End::Vsock(n(12)?, n(16)?));
+        list.push(Socket {
+            inode: n(20)?,
+            cookie: Some(cookie),
+            shutdown: Some(b[3]),
+            ..Socket::new(kind, b[2].min(15), local, peer)
+        })
+    }
+    Ok(list)
+}
+/// packet_diag_req of sock_diag(7).
+fn packets(net: &mut Net) -> Result<Vec<Socket>> {
+    const EVERYTHING: u32 = 0x3d;
+    let mut header = vec![17, 0, 0, 0, 0, 0, 0, 0];
+    header.extend(EVERYTHING.to_ne_bytes());
+    header.extend([0; 8]);
     let answer = net.ask(Netlink::SockDiag, Request::new(BY_FAMILY, DUMP, &header))?;
     let mut list = vec![];
     for m in answer.check()? {
         let b = &m.body;
-        if b.len() < 72 {
-            return Err(invalid());
-        }
-        let port = |i: usize| u16::from_be_bytes([b[i], b[i + 1]]);
-        let ip = |i: usize| -> IpAddr {
-            match family {
-                2 => IpAddr::from([b[i], b[i + 1], b[i + 2], b[i + 3]]),
-                _ => {
-                    let mut a = [0u8; 16];
-                    a.copy_from_slice(&b[i..i + 16]);
-                    a.into()
-                }
-            }
-        };
         let n = |i: usize| word(b, i).ok_or_else(invalid);
-        let a = Attrs::parse(&b[72..])?;
+        let cookie = u64::from(n(8)?) | u64::from(n(12)?) << 32;
+        let a = Attrs::parse(&b[16..])?;
         let own = |kind: u16| a.get(kind).map(Into::into);
+        let info = a.get(0).ok_or_else(invalid)?;
+        let i = |at: usize| word(info, at).ok_or_else(invalid);
+        let kind = if b[1] == 3 {
+            Kind::PacketRaw
+        } else {
+            Kind::PacketDatagram
+        };
+        let protocol = u16::from_ne_bytes([b[2], b[3]]);
+        let memory: Option<Vec<u8>> = own(6);
         list.push(Socket {
-            received: n(56)?,
-            sent: n(60)?,
-            timer: (b[2], n(52)?, b[3].into()),
-            user: n(64)?,
-            inode: n(68)?,
-            cookie: Some(u64::from(n(44)?) | u64::from(n(48)?) << 32),
-            interface: n(40)?,
-            shutdown: a.u8(8),
-            memory: own(7),
-            info: own(2),
-            control: a.text(4).map(Into::into),
-            tos: a.u8(5),
-            class: a.u8(6),
-            class_id: a.u32(17),
-            mark: a.u32(15).unwrap_or(0),
-            only6: a.u8(11),
-            cgroup: a
-                .get(21)
-                .and_then(|v| Some(u64::from_ne_bytes(v.try_into().ok()?))),
-            options: own(22),
-            ..Socket::new(
-                kind,
-                b[1].min(15),
-                End::Inet(ip(8), port(4)),
-                End::Inet(ip(24), port(6)),
-            )
+            received: memory.as_ref().and_then(|m| word(m, 0)).unwrap_or(0),
+            memory,
+            inode: n(4)?,
+            cookie: Some(cookie),
+            user: a.u32(5).unwrap_or(0),
+            packet: Some(Packet {
+                version: i(4)?,
+                threshold: i(12)?,
+                flags: i(20)?,
+                receive: own(2),
+                transmit: own(3),
+                fanout: a.u32(4),
+                filter: own(7),
+            }),
+            ..Socket::new(kind, 7, End::Packet(protocol.into(), i(0)?), End::None)
         })
     }
     Ok(list)
@@ -265,6 +597,7 @@ fn unix(net: &mut Net, wanted: &Wanted) -> Result<Vec<Socket>> {
         }
         let peer = End::Unix(vec![], a.u32(2).unwrap_or(0));
         list.push(Socket {
+            automatic: Some(automatic(&name)),
             received,
             sent,
             inode,
@@ -278,6 +611,13 @@ fn unix(net: &mut Net, wanted: &Wanted) -> Result<Vec<Socket>> {
         })
     }
     Ok(list)
+}
+
+/// Whether nobody chose the name of a Unix socket: it has none, or one from
+/// autobind of unix(7).
+fn automatic(name: &[u8]) -> bool {
+    let digit = |b: &u8| matches!(b, b'0'..=b'9' | b'a'..=b'f');
+    name.is_empty() || name.len() == 6 && name[0] == 0 && name[1..].iter().all(digit)
 }
 
 /// A table under /proc/net, or the running system's own on macOS and FreeBSD.
@@ -373,49 +713,43 @@ pub fn count(net: &Net, kind: Kind, name: &str, state: Option<u8>) -> Result<u32
         .count() as u32)
 }
 fn unix_table(net: &Net) -> Result<Vec<Socket>> {
-    unix_rows(&table(net, "unix")?)
-}
-fn unix_rows(data: &[u8]) -> Result<Vec<Socket>> {
     const LISTENING: u32 = 0x10000;
+    let data = table(net, "unix")?;
     let mut list = vec![];
-    for row in data.split(|&b| b == b'\n').skip(1) {
-        if row.is_empty() {
-            continue;
-        }
-        let mut rest = row;
-        let mut next = || {
-            rest = rest.trim_ascii_start();
-            let end = rest.iter().position(u8::is_ascii_whitespace);
-            let (word, tail) = rest.split_at(end.unwrap_or(rest.len()));
-            rest = tail;
-            (!word.is_empty()).then_some(word).ok_or_else(invalid)
-        };
-        next()?;
-        next()?;
-        next()?;
-        let flags = hex(next()?)?;
-        let Some(kind) = Kind::unix(hex(next()?)?) else {
+    let mut unread = 0;
+    for row in local_rows(&data) {
+        let Ok(row) = row else {
+            unread += 1;
             continue;
         };
-        let state = match hex(next()?)? {
+        let Some(kind) = Kind::unix(row.kind) else {
+            continue;
+        };
+        let state = match row.state {
             3 => 1,
             2 => 2,
-            _ if flags & LISTENING != 0 => 10,
+            _ if row.bits & LISTENING != 0 => 10,
             _ => 7,
         };
-        let inode = num(next()?)?;
         // A socket that no process has accepted has no inode yet.
+        let inode = u32::try_from(row.inode).unwrap_or(0);
         if inode == 0 {
             continue;
         }
-        // One separator, then the rest of the line, which can hold spaces.
-        let mut name = rest.get(1..).unwrap_or_default().to_vec();
+        let mut name = row.path.to_vec();
         if name.first() == Some(&b'@') {
             name[0] = 0
         }
-        let mut s = Socket::new(kind, state, End::Unix(name, inode), End::Unix(vec![], 0));
-        s.inode = inode;
-        list.push(s)
+        let automatic = Some(automatic(&name));
+        let ends = (End::Unix(name, inode), End::Unix(vec![], 0));
+        list.push(Socket {
+            inode,
+            automatic,
+            ..Socket::new(kind, state, ends.0, ends.1)
+        })
+    }
+    if unread > 0 {
+        eprintln!("ss: passed over {unread} lines of the table of Unix sockets that are no sockets")
     }
     Ok(list)
 }
@@ -500,30 +834,5 @@ mod tests {
         };
         assert_eq!(ip, std::net::Ipv6Addr::LOCALHOST);
         assert!(end(b"0100007F").is_err() && end(b"01:1").is_err());
-    }
-
-    #[test]
-    fn a_unix_path_is_the_rest_of_its_line() {
-        let table = b"Num       RefCount Protocol Flags    Type St Inode Path\n\
-            1: 00000002 00000000 00010000 0001 01    71 /tmp/my service.sock\n\
-            2: 00000002 00000000 00010000 0001 01 72  \n\
-            3: 00000003 00000000 00000000 0002 03 73\n\
-            4: 00000002 00000000 00010000 0005 01 74 @an abstract \n";
-        let names: Vec<_> = unix_rows(table)
-            .unwrap()
-            .into_iter()
-            .map(|s| match s.local {
-                End::Unix(name, inode) => (inode, name),
-                _ => panic!(),
-            })
-            .collect();
-        let expected: [(u32, &[u8]); 4] = [
-            (71, b"/tmp/my service.sock"),
-            (72, b" "),
-            (73, b""),
-            (74, b"\0an abstract "),
-        ];
-        assert_eq!(names, expected.map(|(n, name)| (n, name.to_vec())));
-        assert!(unix_rows(b"Num\n1: 2\n").is_err());
     }
 }

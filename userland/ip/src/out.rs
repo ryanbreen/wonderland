@@ -165,6 +165,8 @@ pub struct Printer {
     pub pretty: bool,
     pub oneline: bool,
     pub color: bool,
+    /// What precedes the next row, as ip monitor's times and labels do.
+    pub lead: Vec<u8>,
     pub rows: Vec<Json>,
 }
 impl Printer {
@@ -187,6 +189,7 @@ impl Printer {
             }
         }
         row.text.push(b'\n');
+        w.write_all(&std::mem::take(&mut self.lead))?;
         w.write_all(&row.text)
     }
     /// End one command's output.

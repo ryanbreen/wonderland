@@ -1,0 +1,10 @@
+Active Internet connections (only servers)
+Proto Recv-Q Send-Q Local Address           Foreign Address         State       User       Inode     
+sctp                ::1:5001                                        LISTEN      0          32281532  
+sctp                :::5002                                         LISTEN      0          32281538  
+sctp                0.0.0.0:5003                                    LISTEN      0          32281539  
+sctp                2001:db8:1234:5678:9abc:def0:1234:5678:5004     LISTEN      0          32281535  
+sctp                127.0.0.1:5005                                  LISTEN      0          32281540  
+sctp                127.0.0.1:5007                                  LISTEN      0          32281542  
+sctp                127.0.0.1:2904                                  LISTEN     
+                    127.0.0.2:2904                                              0          32281529  

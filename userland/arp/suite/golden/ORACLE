@@ -1,5 +1,35 @@
 numeric	sha256:2311c9eba5a0a33c418e10e7df9e5395f46015d988fa71adbf70fa77d52d47d2 arp	net-tools 2.10-1.3
-empty	sha256:2311c9eba5a0a33c418e10e7df9e5395f46015d988fa71adbf70fa77d52d47d2 arp	net-tools 2.10-1.3
 delete	sha256:2311c9eba5a0a33c418e10e7df9e5395f46015d988fa71adbf70fa77d52d47d2 arp -d GATEWAY -i test0	net-tools 2.10-1.3; manual: bcapture has no CAP_NET_ADMIN and no test interface, so a replay fixture stands in for the kernel; run in the image as root with NET_ADMIN on a dummy test0 (lladdr 02:00:00:00:00:03, mtu 1400) after arp -s set the entry; it printed nothing and exited 0, as the golden does
 show	sha256:2311c9eba5a0a33c418e10e7df9e5395f46015d988fa71adbf70fa77d52d47d2 arp -a -n	net-tools 2.10-1.3; manual: bcapture has no CAP_NET_ADMIN and no test interface, so a replay fixture stands in for the kernel; run in the image as root with NET_ADMIN on a dummy test0 (lladdr 02:00:00:00:00:03, mtu 1400) with a reachable neighbour entry on test0; the golden keeps the reference's layout, with the fixture's values in place of the host's
+empty	sha256:2311c9eba5a0a33c418e10e7df9e5395f46015d988fa71adbf70fa77d52d47d2 arp	net-tools 2.10-1.3
 hardware	sha256:2311c9eba5a0a33c418e10e7df9e5395f46015d988fa71adbf70fa77d52d47d2 arp -n -H bogus	net-tools 2.10-1.3; manual: bcapture reserves statuses above 123 (status 255); run in the image unprivileged; its stderr and status match the golden
+set	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 arp	net-tools 2.10-1.3
+set-long	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 arp	net-tools 2.10-1.3
+set-temp	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 arp	net-tools 2.10-1.3
+set-pub	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 arp	net-tools 2.10-1.3
+set-from-device	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 arp	net-tools 2.10-1.3
+set-no-device	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 arp	net-tools 2.10-1.3
+set-unreachable	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 arp	net-tools 2.10-1.3
+set-netmask	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 arp	net-tools 2.10-1.3
+set-bad-address	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 arp	net-tools 2.10-1.3
+set-no-address	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 arp	net-tools 2.10-1.3
+file	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 arp	net-tools 2.10-1.3
+file-missing	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 arp	net-tools 2.10-1.3
+delete-name	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 arp	net-tools 2.10-1.3
+delete-pub	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 arp	net-tools 2.10-1.3
+delete-nothing	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 arp	net-tools 2.10-1.3
+delete-nosuch-device	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 arp	net-tools 2.10-1.3
+names	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 arp	net-tools 2.10-1.3
+verbose	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 arp	net-tools 2.10-1.3
+sentences	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 arp	net-tools 2.10-1.3
+one-host	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 arp	net-tools 2.10-1.3
+one-number	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 arp	net-tools 2.10-1.3
+no-entry	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 arp	net-tools 2.10-1.3
+no-entry-sentence	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 arp	net-tools 2.10-1.3
+other-device	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 arp	net-tools 2.10-1.3
+other-type	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 arp	net-tools 2.10-1.3
+no-arp-type	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 arp	net-tools 2.10-1.3
+family	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 arp	net-tools 2.10-1.3
+unknown-family	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 arp	net-tools 2.10-1.3
+symbolic	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 arp	net-tools 2.10-1.3
+unknown-host	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 arp	net-tools 2.10-1.3

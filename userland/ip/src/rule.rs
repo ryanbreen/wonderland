@@ -4,11 +4,12 @@ use crate::args::*;
 use crate::names::Set;
 use crate::out::{Json, Paint, Row};
 use crate::route::{kind_name, transport};
-use crate::{usage, Ip};
+use crate::save::Saved;
+use crate::{help, Ip};
 use bu_netcfg::kernel::{word, Attrs, Message, Request, CREATE, EXCLUSIVE};
 use bu_netcfg::{invalid, Result};
 
-const NEW: u16 = 32;
+pub const NEW: u16 = 32;
 const DELETE: u16 = 33;
 const GET: u16 = 34;
 /// The size of struct fib_rule_hdr.
@@ -253,7 +254,7 @@ impl<'a> Spec<'a> {
                     self.action = Some(JUMP)
                 }
                 b"nop" => self.action = Some(NOP),
-                b"help" => return Err(usage()),
+                b"help" => return Err(help::of(help::Object::Rule)),
                 _ if filter => self.to = Some(Prefix::parse(key, family)?),
                 _ => {
                     let word = if key == b"type" { words.value()? } else { key };
@@ -425,8 +426,17 @@ impl Ip<'_> {
             self.rule_change(DELETE, 0, "del", words)
         } else if is("flush") {
             self.rule_flush(words)
+        } else if is("save") {
+            if !words.0.is_empty() {
+                let text = b"\"ip rule save\" does not take any arguments.";
+                return Err(say(&[text], 1));
+            }
+            let list = self.rules(&Spec::default())?;
+            self.save(Saved::Rules, &list)
+        } else if is("restore") {
+            self.restore(Saved::Rules, words)
         } else if is("help") {
-            Err(usage())
+            Err(help::of(help::Object::Rule))
         } else {
             Err(unknown(command, "rule"))
         }
@@ -514,7 +524,7 @@ impl Ip<'_> {
             row.put(keys[1], u32::from(len))
         }
     }
-    fn rule_row(&mut self, m: &Message) -> Result<()> {
+    pub fn rule_row(&mut self, m: &Message) -> Result<()> {
         let r = Rule::parse(m)?;
         let mut row = self.out.row();
         if m.kind == DELETE {

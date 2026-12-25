@@ -1,0 +1,2 @@
+{prog}: device `test0' has HW address ether `02:00:00:00:00:03'.
+{prog}: SIOCSARP()
