@@ -234,6 +234,13 @@ fn reply(request: &Request, port: u16) -> Reply {
         return ("200 OK", fields, body.into());
     }
     match target {
+        // The last bits of the checksum are wrong.
+        "/packed-wrong" => {
+            let mut body = PACKED.to_vec();
+            body[PACKED.len() - 5] ^= 1;
+            let fields = "Content-Type: text/plain\r\nContent-Encoding: gzip\r\n";
+            ("200 OK", fields.into(), body)
+        }
         // What the client offers, in the order in which it does.
         "/offers" => {
             let mut fields = request.fields.clone();

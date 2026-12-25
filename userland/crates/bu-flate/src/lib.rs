@@ -7,7 +7,7 @@ mod framing;
 mod inflate;
 mod zip;
 pub use deflate::Packer;
-pub use framing::{decode, decode_member, encode, encode_rsyncable, Stats};
+pub use framing::{decode, decode_live, decode_member, encode, encode_rsyncable, Stats};
 pub use inflate::Unpacker;
 pub use zip::unzip;
 

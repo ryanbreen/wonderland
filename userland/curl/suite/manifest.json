@@ -6238,6 +6238,23 @@
       }
     },
     {
+      "id": "site-packed-damaged",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-w",
+        "%{http_code} %{size_download} %{errormsg}\\n",
+        "--compressed",
+        "http://127.0.0.1:29416/packed-wrong"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
       "id": "site-packed-more",
       "argv": [
         "--no-progress-meter",
