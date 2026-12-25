@@ -1,0 +1,66 @@
+*   Trying 127.0.0.1:29435...
+* Connected to 127.0.0.1 (127.0.0.1) port 29435
+< 220 Fixture FTP server ready.
+> USER anonymous
+< 331 Password required.
+> PASS ftp@example.com
+< 230 Login successful.
+> PWD
+< 257 "/" is the current directory.
+* Entry path is '/'
+> CWD dir
+< 250 Directory changed.
+> EPSV
+* Connect data stream passively
+< 229 Entering Extended Passive Mode (|||29436|).
+* Connecting to 127.0.0.1 (127.0.0.1) port 29436
+*   Trying 127.0.0.1:29436...
+* Connected 2nd connection to 127.0.0.1 port 29436
+> TYPE I
+< 200 Type set to I.
+> SIZE b.txt
+< 213 3
+> RETR b.txt
+< 150 Opening data connection.
+* Maxdownload = 1
+* Getting file with size: 1
+{ [1 bytes data]
+* Remembering we are in dir "dir/"
+> ABOR
+< 226 Transfer complete.
+* partial download completed, closing connection
+* shutting down connection #0
+* Hostname 127.0.0.1 was found in DNS cache
+*   Trying 127.0.0.1:29435...
+* Connected to 127.0.0.1 (127.0.0.1) port 29435
+< 220 Fixture FTP server ready.
+> USER anonymous
+< 331 Password required.
+> PASS ftp@example.com
+< 230 Login successful.
+> PWD
+< 257 "/" is the current directory.
+* Entry path is '/'
+> CWD dir
+< 250 Directory changed.
+> EPSV
+* Connect data stream passively
+< 229 Entering Extended Passive Mode (|||29436|).
+* Hostname 127.0.0.1 was found in DNS cache
+* Connecting to 127.0.0.1 (127.0.0.1) port 29436
+*   Trying 127.0.0.1:29436...
+* Connected 2nd connection to 127.0.0.1 port 29436
+> TYPE I
+< 200 Type set to I.
+> SIZE b.txt
+< 213 3
+> RETR b.txt
+< 150 Opening data connection.
+* Maxdownload = 1
+* Getting file with size: 1
+{ [1 bytes data]
+* Remembering we are in dir "dir/"
+> ABOR
+< 226 Transfer complete.
+* partial download completed, closing connection
+* shutting down connection #1

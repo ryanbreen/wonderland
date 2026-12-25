@@ -13839,6 +13839,82 @@
       }
     },
     {
+      "id": "site-since-day",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-v",
+        "-z",
+        "20260102",
+        "-H",
+        "Host: h.test",
+        "http://127.0.0.1:29416/files/one"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-since-zone",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-v",
+        "-z",
+        "Fri, 02 Jan 2026 22:30 -0500",
+        "-H",
+        "Host: h.test",
+        "http://127.0.0.1:29416/files/one"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-since-zone-name",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-v",
+        "-z",
+        "2 Jan 2026 22:30:01 PST",
+        "-H",
+        "Host: h.test",
+        "http://127.0.0.1:29416/files/one"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-since-long-month",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-v",
+        "-z",
+        "2 January 2026",
+        "-H",
+        "Host: h.test",
+        "http://127.0.0.1:29416/files/one"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
       "id": "resolve-wrong-address",
       "argv": [
         "--no-progress-meter",
@@ -14702,6 +14778,156 @@
         {
           "hex": "6674703a2f2f3132372e302e302e313a32393433352f61"
         }
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-again",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-v",
+        "-w",
+        "%{num_connects} %{http_code} %{exitcode}\n",
+        "ftp://127.0.0.1:29435/dir/b.txt",
+        "ftp://127.0.0.1:29435/dir/b.txt",
+        "ftp://127.0.0.1:29435/dir/sub/c",
+        "ftp://127.0.0.1:29435//a",
+        "ftp://127.0.0.1:29435/a",
+        "ftp://127.0.0.1:29435/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-again-missing",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-v",
+        "-w",
+        "%{num_connects} %{http_code} %{exitcode}\n",
+        "ftp://127.0.0.1:29435/dir/nope",
+        "ftp://127.0.0.1:29435/dir/b.txt",
+        "ftp://127.0.0.1:29435/none/a",
+        "ftp://127.0.0.1:29435/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-again-kinds",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-v",
+        "-w",
+        "%{num_connects} %{http_code} %{exitcode}\n",
+        "ftp://127.0.0.1:29435/dir/",
+        "ftp://127.0.0.1:29435/dir/b.txt",
+        "--next",
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-v",
+        "-B",
+        "ftp://127.0.0.1:29435/dir/b.txt",
+        "--next",
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-v",
+        "-I",
+        "ftp://127.0.0.1:29435/dir/b.txt"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-again-quote",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-v",
+        "-w",
+        "%{num_connects} %{http_code} %{exitcode}\n",
+        "-Q",
+        "NOOP",
+        "-Q",
+        "-BOGUS x",
+        "ftp://127.0.0.1:29435/dir/b.txt",
+        "ftp://127.0.0.1:29435/dir/b.txt",
+        "ftp://127.0.0.1:29435/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-again-put",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-w",
+        "%{num_connects} %{http_code} %{exitcode}\n",
+        "-T",
+        "up.txt",
+        "ftp://127.0.0.1:29435/dir/n1",
+        "--next",
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-w",
+        "%{num_connects} %{http_code} %{exitcode}\n",
+        "-T",
+        "up.txt",
+        "ftp://127.0.0.1:29435/dir/n2",
+        "--next",
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-w",
+        "%{num_connects} %{http_code} %{exitcode}\n",
+        "ftp://127.0.0.1:29435/dir/n1",
+        "ftp://127.0.0.1:29435/dir/n2"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-again-part",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-v",
+        "-r",
+        "0-0",
+        "ftp://127.0.0.1:29435/dir/b.txt",
+        "ftp://127.0.0.1:29435/dir/b.txt"
       ],
       "fixture": "options",
       "source": "gnu",

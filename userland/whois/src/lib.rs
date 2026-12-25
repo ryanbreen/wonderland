@@ -1,265 +1,503 @@
-//! RFC 3912 and the GNU Inetutils chapter on whois.
+//! Ask the directory services of registries (RFC 3912).
 #![forbid(unsafe_code)]
+mod answer;
+mod servers;
+#[rustfmt::skip]
+mod tables;
+#[cfg(test)]
+mod tests;
+
 use bu_opt::{Arg::*, Spec};
+use bu_regex::{Options as Syntax, Regex};
+use servers::{Choice, Refers, IANA};
 use std::{
+    env,
     ffi::OsString,
-    io::{self, BufRead, BufReader, Read, Write},
-    os::unix::ffi::OsStrExt,
+    io::{self, BufReader, Write},
+    os::unix::ffi::{OsStrExt, OsStringExt},
     process::ExitCode,
     time::Duration,
 };
 
-type Server = (Vec<u8>, u16);
-fn referral(line: &[u8]) -> Option<Server> {
-    let mut parts = line.trim_ascii().splitn(2, |b| *b == b':');
-    match &parts.next()?.trim_ascii().to_ascii_lowercase()[..] {
-        b"refer" | b"whois" | b"whois server" | b"registrar whois server" | b"referralserver" => {}
-        _ => return None,
-    }
-    let value = parts.next()?.trim_ascii().to_ascii_lowercase();
-    let addr = value.strip_prefix(b"whois://").unwrap_or(&value);
-    let mut parts = addr
-        .strip_suffix(b"/")
-        .unwrap_or(addr)
-        .splitn(2, |b| *b == b':');
-    let host = parts.next()?;
-    if host.is_empty()
-        || !host
-            .iter()
-            .all(|b| b.is_ascii_alphanumeric() || b".-".contains(b))
-    {
-        return None;
-    }
-    let port = match parts.next() {
-        None => 43,
-        Some(raw) => std::str::from_utf8(raw)
-            .ok()?
-            .parse()
-            .ok()
-            .filter(|v| *v != 0)?,
-    };
-    Some((host.to_vec(), port))
-}
-fn query(
-    server: &Server,
-    request: &[u8],
+const HELP: &str = "\
+Usage: whois [OPTION]... OBJECT...
+Ask the registry of a domain, an address, a network number, or a handle about it.
+
+  -h, --host HOST[:PORT]  ask this server
+  -p, --port PORT         connect to this port or service (default 43)
+  -I                      start at whois.iana.org, and go where it points
+  -H                      leave out legal notices
+      --verbose           name each server, and show the question it gets
+      --no-recursion      do not go on to the server that an answer names
+      --help              show this help
+      --version           show the version
+
+For whois.ripe.net, which these options choose, and for servers like it:
+  -l, -L                  the next larger network, or every larger one
+  -m, -M                  the next smaller networks, or every smaller one
+  -x                      only an exact match
+  -c                      the smallest match that names an incident team
+  -b                      only the range and the address for abuse
+  -B                      all attributes, with email addresses
+  -d                      also the domains for looking up names backwards
+  -G                      do not group what belongs together
+  -K                      only the primary keys
+  -r                      do not look up contacts
+  -R                      the domain here, even if it points elsewhere
+  -a                      also search every mirrored database
+  -s SOURCE[,SOURCE]...   search these databases
+  -i ATTR[,ATTR]...       objects in which these attributes have the value
+  -T TYPE[,TYPE]...       only objects of these types
+  -g SOURCE:FIRST-LAST    the changes of a database between two serial numbers
+  -t TYPE, -v TYPE        a short, or a long, template of objects of a type
+  -q version|sources|types  what the server says of itself
+";
+
+/// The options for the RIPE Database. The second list takes an argument.
+const FLAGS: [&str; 14] = [
+    "a", "b", "B", "c", "d", "G", "K", "l", "L", "m", "M", "r", "R", "x",
+];
+const VALUES: [&str; 7] = ["g", "i", "q", "s", "t", "T", "v"];
+
+/// How long to wait for a connection, and for more of an answer.
+const PATIENCE: Duration = Duration::from_secs(60);
+
+#[derive(Default)]
+struct Settings {
+    host: Option<String>,
+    port: Option<String>,
+    iana: bool,
     hide: bool,
     verbose: bool,
-    out: &mut impl Write,
-) -> io::Result<Option<Server>> {
-    let (host, port) = server;
-    if verbose {
-        out.write_all(b"Connecting to ")?;
-        out.write_all(host)?;
-        writeln!(out, " on port {port}")?;
-    }
-    let addresses = bu_inet::endpoints(host, *port)?;
-    let mut stream = bu_inet::try_addresses(&addresses, |a| {
-        bu_inet::connect(a, Some(Duration::from_secs(30))).map_err(refused)
-    })?;
-    stream.write_all(request)?;
-    let mut input = BufReader::new(stream).take(16 * 1024 * 1024);
-    let mut next = None;
-    let mut line = Vec::new();
-    let mut disclaimer = false;
-    loop {
-        line.clear();
-        if input.read_until(10, &mut line)? == 0 {
-            break;
-        }
-        if line.ends_with(b"\r\n") {
-            line.remove(line.len() - 2);
-        }
-        if next.is_none() {
-            next = referral(&line)
-        }
-        if hide {
-            let text = line.trim_ascii().to_ascii_lowercase();
-            if text.is_empty() {
-                disclaimer = false
-            }
-            if [
-                b"terms of use:".as_slice(),
-                b"notice:",
-                b"disclaimer:",
-                b"% terms of use",
-                b">>> last update",
-            ]
-            .iter()
-            .any(|s| text.starts_with(s))
-            {
-                disclaimer = true;
-            }
-            if disclaimer {
-                continue;
-            }
-        }
-        out.write_all(&line)?;
-    }
-    if input.limit() == 0 {
-        return Err(io::Error::other("response too large"));
-    }
-    Ok(next)
+    stay: bool,
+    flags: Vec<String>,
+    /// A question that needs no object.
+    alone: bool,
 }
-fn initial_server(object: &[u8], configured: Option<OsString>) -> Vec<u8> {
-    if bu_inet::parse_ip(object).is_none() && !object.starts_with(b"AS") {
-        if let Some(name) = configured {
-            return name.into_encoded_bytes();
-        }
-    }
-    format!("whois.{}", "iana.org").into_bytes()
+
+/// Why the program ends early: a message, and the exit status.
+enum Stop {
+    Say(String, u8),
+    Output(io::Error),
 }
-fn run(args: &[OsString]) -> io::Result<()> {
+impl From<io::Error> for Stop {
+    fn from(error: io::Error) -> Self {
+        Self::Output(error)
+    }
+}
+type Outcome<T> = Result<T, Stop>;
+fn say<T>(text: impl Into<String>, status: u8) -> Outcome<T> {
+    Err(Stop::Say(text.into(), status))
+}
+
+enum Request {
+    Help,
+    Version,
+    Ask(Settings, Vec<Vec<u8>>),
+}
+
+fn parse(args: &[OsString]) -> Result<Request, OsString> {
     let mut specs = vec![
-        Spec::new("server", Some('h'), Required),
+        Spec::new("host", Some('h'), Required),
         Spec::new("port", Some('p'), Required),
-        Spec::new("verbose", Some('V'), Flag),
-        Spec::new("hide", Some('H'), Flag),
-        Spec::new("help", Some('?'), Flag),
-        Spec::new("usage", None, Flag),
+        Spec::short_only("iana", 'I'),
+        Spec::short_only("hide", 'H'),
+        Spec::new("verbose", None, Flag),
+        Spec::new("no-recursion", None, Flag),
+        Spec::new("help", None, Flag),
         Spec::new("version", None, Flag),
     ];
-    for name in [
-        "a", "F", "g", "i", "l", "L", "m", "M", "q", "r", "R", "s", "S", "t", "T", "x",
-    ] {
-        let ch = name.as_bytes()[0];
-        specs.push(Spec::new(
-            name,
-            Some(char::from(ch)),
-            if b"giqstT".contains(&ch) {
-                Required
-            } else {
-                Flag
-            },
-        ));
+    let letter = |name: &str| name.chars().next();
+    specs.extend(
+        FLAGS
+            .iter()
+            .filter_map(|name| Some(Spec::short_only(name, letter(name)?))),
+    );
+    specs.extend(
+        VALUES
+            .iter()
+            .filter_map(|name| Some(Spec::short_value(name, letter(name)?))),
+    );
+    let parsed = bu_opt::getopt_native(&specs, args)?;
+    let mut settings = Settings::default();
+    for option in parsed.options {
+        let value = option
+            .value
+            .map(|value| value.to_string_lossy().into_owned());
+        match (option.name, value) {
+            ("help", _) => return Ok(Request::Help),
+            ("version", _) => return Ok(Request::Version),
+            ("host", value) => settings.host = value,
+            ("port", value) => settings.port = value,
+            ("iana", _) => settings.iana = true,
+            ("hide", _) => settings.hide = true,
+            ("verbose", _) => settings.verbose = true,
+            ("no-recursion", _) => settings.stay = true,
+            (name, None) => settings.flags.push(format!("-{name}")),
+            (name, Some(value)) => {
+                settings.alone |= matches!(name, "q" | "t" | "v");
+                settings.flags.push(format!("-{name} {value}"));
+            }
+        }
     }
-    let parsed = bu_opt::getopt_native(&specs, args)
-        .map_err(|_| io::Error::other("invalid option or missing argument"))?;
-    let mut host = None;
-    let mut port = 43;
-    let mut hide = std::env::var_os("WHOIS_HIDE").is_some();
-    let mut verbose = false;
-    let mut follow = true;
-    let mut words = Vec::new();
-    let mut standalone = false;
-    for opt in parsed.options {
-        match opt.name {
-            "version" => {
-                writeln!(
-                    io::stdout(),
-                    "{}",
-                    bu_diag::version_line("whois", env!("CARGO_PKG_VERSION"))
-                )?;
-                return Ok(());
+    let operands = parsed.operands.iter().map(|word| word.as_bytes().to_vec());
+    Ok(Request::Ask(settings, operands.collect()))
+}
+
+/// The object: its words, the last one in small letters and as DNS spells it,
+/// without spaces around it and dots at its end.
+fn object(words: &[Vec<u8>], utf8: bool) -> String {
+    let all = words.join(&b' ');
+    let all = all.trim_ascii_start();
+    let end = all.iter().rposition(|b| !matches!(b, b'.' | b' '));
+    let all = &all[..end.map_or(0, |at| at + 1)];
+    let start = all.iter().rposition(|b| *b == b' ').map_or(0, |at| at + 1);
+    let (before, last) = all.split_at(start);
+    let spelled = if utf8 {
+        bu_http::idn::ascii(last)
+    } else {
+        None
+    };
+    let last = spelled
+        .unwrap_or_else(|| last.to_vec())
+        .to_ascii_lowercase();
+    String::from_utf8_lossy(&[before, &last].concat()).into_owned()
+}
+
+/// The server that /etc/whois.conf names for the object.
+fn configured(text: &[u8], object: &str) -> Outcome<Option<String>> {
+    for line in String::from_utf8_lossy(text).lines() {
+        let mut words = line.split_ascii_whitespace();
+        let Some(pattern) = words.next().filter(|word| !word.starts_with('#')) else {
+            continue;
+        };
+        let (Some(server), None) = (words.next(), words.next()) else {
+            return say(format!("Cannot parse this line: {line}"), 2);
+        };
+        let syntax = Syntax {
+            icase: true,
+            ..Default::default()
+        };
+        let found = Regex::new(pattern, syntax).and_then(|regex| regex.is_match(object));
+        match found {
+            Ok(true) => return Ok(Some(server.into())),
+            Ok(false) => {}
+            Err(error) => {
+                let reason = error.regcomp(pattern.as_bytes());
+                return say(
+                    format!("Invalid regular expression '{pattern}': {reason}"),
+                    2,
+                );
             }
-            "help" | "usage" => {
-                writeln!(io::stdout(), "Usage: whois [-h SERVER] [-p PORT] [-HrRV] OBJECT ...\nAsk a registry over TCP. -H hides legal notices, -V shows connections,\n-r disables recursion, and -R requests the local object.\nRegistry switches: -a -F -g RANGE -i ATTR -l -L -m -M -q INFO -s SOURCE -S -t TYPE -T TYPES -x")?;
-                return Ok(());
+        }
+    }
+    Ok(None)
+}
+
+/// HOST, HOST:PORT, or [ADDRESS]:PORT.
+fn split(server: &str) -> (&str, Option<&str>) {
+    if let Some((address, rest)) = server.strip_prefix('[').and_then(|s| s.split_once(']')) {
+        return (address, rest.strip_prefix(':'));
+    }
+    match server.split_once(':') {
+        Some((host, port)) if !port.contains(':') => (host, Some(port)),
+        _ => (server, None),
+    }
+}
+
+/// One run of the program.
+struct Session<'a> {
+    settings: &'a Settings,
+    object: String,
+    utf8: bool,
+    japanese: bool,
+    out: &'a mut dyn Write,
+}
+impl Session<'_> {
+    /// Ask a server, with the port in its name or else the one of the options.
+    /// Returns the other server that the answer names. The failure of a host
+    /// without an address is `None`.
+    fn ask(&mut self, server: &str, how: How) -> Outcome<Option<Option<String>>> {
+        // With a port of its own, the option leaves no place for one in the name.
+        let given = self.settings.port.as_deref();
+        let (host, port) = match how {
+            How::Named if given.is_some() => (server, given),
+            _ => {
+                let (host, port) = split(server);
+                // IANA is asked at its own port, and the option is for the next one.
+                let mine = match how {
+                    How::Start | How::Top(_) => false,
+                    How::Referred => self.settings.iana,
+                    _ => true,
+                };
+                (host, port.or(given.filter(|_| mine)))
             }
-            "server" => host = Some(opt.value.unwrap().as_bytes().to_vec()),
-            "port" => port = bu_inet::service(opt.value.unwrap().as_bytes(), b"tcp")?,
-            "verbose" => verbose = true,
-            "hide" => hide = true,
-            name => {
-                follow &= !matches!(name, "r" | "R" | "F");
-                standalone |= matches!(name, "q" | "t" | "g");
-                words.push(format!("-{name}").into_bytes());
-                if let Some(arg) = opt.value {
-                    words.push(arg.as_bytes().to_vec())
+        };
+        let host = host.to_ascii_lowercase();
+        let chosen = matches!(how, How::Chosen | How::Guessed);
+        let (question, refers) = match how {
+            How::Top(domain) => (domain.to_string(), Refers::Top),
+            How::Start => (self.object.to_string(), Refers::Iana),
+            _ => {
+                let flags = &self.settings.flags;
+                if !flags.is_empty() && !servers::takes_flags(&host) {
+                    writeln!(
+                        self.out,
+                        "Warning: RIPE flags used with a traditional server."
+                    )?;
+                }
+                let question = servers::question(&host, &self.object, flags, chosen, self.japanese);
+                // An answer names another server, and that one's names no third.
+                let refers = match how {
+                    How::Referred => Refers::No,
+                    _ if self.settings.stay => Refers::No,
+                    _ => servers::refers(&host, &self.object, chosen),
+                };
+                (question, refers)
+            }
+        };
+        // The question is shown before a failure, but no server that there is not.
+        let number = port.map_or(Ok(43), |port| bu_inet::service(port.as_bytes(), b"tcp"));
+        let addresses = number.map(|number| bu_inet::endpoints(host.as_bytes(), number));
+        if matches!(addresses, Ok(Err(_))) && how == How::Guessed {
+            return Ok(None);
+        }
+        if self.settings.verbose {
+            match how {
+                How::Top(domain) => {
+                    writeln!(self.out, "Asking {server} for the server of .{domain}.")?;
+                }
+                _ => {
+                    writeln!(self.out, "Using server {host}.")?;
+                    if !matches!(refers, Refers::Registrar | Refers::Iana) {
+                        writeln!(self.out, "Query string: \"{question}\"\n")?;
+                    }
                 }
             }
         }
+        self.out.flush()?;
+        let reason = match addresses {
+            Ok(Ok(addresses)) => Ok(addresses),
+            Ok(Err(error)) => Err(unresolved(&error)),
+            Err(_) => Err("Servname not supported for ai_socktype"),
+        };
+        let addresses =
+            reason.or_else(|reason| say(format!("getaddrinfo({host}): {reason}"), 2))?;
+        let connected = bu_inet::try_addresses(&addresses, |address| {
+            bu_inet::connect(address, Some(PATIENCE))
+        });
+        let failed = |call: &str, error: io::Error| {
+            let timeout = matches!(
+                error.kind(),
+                io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+            );
+            let reason = if timeout {
+                "Connection timed out".into()
+            } else {
+                bu_diag::file_error(&error)
+            };
+            Stop::Say(format!("{call}: {reason}"), 2)
+        };
+        let mut stream = connected.map_err(|error| failed("connect", error))?;
+        let line = [question.as_bytes(), b"\r\n"].concat();
+        stream
+            .write_all(&line)
+            .map_err(|error| failed("write", error))?;
+        let shown = answer::Shown {
+            hide: self.settings.hide,
+            utf8: self.utf8,
+            japanese: matches!(&*host, "whois.nic.ad.jp" | "whois.jprs.jp"),
+        };
+        let mut nowhere = io::sink();
+        let out = match how {
+            How::Top(_) => &mut nowhere,
+            _ => &mut *self.out,
+        };
+        let found = answer::copy(BufReader::new(stream), &shown, refers, out)?;
+        self.out.flush()?;
+        found.map(Some).map_err(|error| failed("read", error))
     }
-    if !standalone && parsed.operands.is_empty() {
-        return Err(io::Error::other("missing query"));
-    }
-    let object = parsed
-        .operands
-        .first()
-        .map_or(b"".as_slice(), |s| s.as_bytes());
-    let host = host.unwrap_or_else(|| initial_server(object, std::env::var_os("WHOIS_SERVER")));
-    let mut out = io::stdout().lock();
-    if !words.is_empty() && bu_inet::parse_ip(&host).is_some() {
-        writeln!(out, "Warning: RIPE flags used with a traditional server.")?;
-    }
-    words.extend(parsed.operands.iter().map(|s| s.as_bytes().to_vec()));
-    let mut request = words.join(&b' ');
-    if request.iter().any(|b| matches!(b, 10 | 13)) {
-        return Err(io::Error::other("invalid query"));
-    }
-    request.extend(b"\r\n");
-    let mut server = (host.to_ascii_lowercase(), port);
-    let mut seen = std::collections::HashSet::new();
-    for _ in 0..8 {
-        if !seen.insert(server.clone()) {
-            return Ok(());
+
+    /// Ask the server for the object, and the next one that its answer names.
+    fn follow(&mut self, server: &str, how: How) -> Outcome<Option<u8>> {
+        let Some(found) = self.ask(server, how)? else {
+            return Ok(None);
+        };
+        let (host, _) = split(server);
+        let refers = match how {
+            How::Start => Refers::Iana,
+            _ if self.settings.stay => Refers::No,
+            _ => servers::refers(host, &self.object, how != How::Named),
+        };
+        let next = found.filter(|next| !split(next).0.eq_ignore_ascii_case(host));
+        match (refers, next) {
+            (Refers::Registrar | Refers::Iana, None) => return Ok(Some(1)),
+            (_, None) => return Ok(Some(0)),
+            // An empty name is that of a registrar without a server.
+            (_, Some(next)) if next.is_empty() => return Ok(Some(0)),
+            (_, Some(next)) => {
+                if refers == Refers::Registry {
+                    writeln!(self.out, "\n\nFound a referral to {next}.\n")?;
+                }
+                self.ask(&next, How::Referred)?;
+            }
         }
-        match query(&server, &request, hide, verbose, &mut out)? {
-            Some(next) if follow => server = next,
-            _ => return Ok(()),
+        Ok(Some(0))
+    }
+
+    /// Ask IANA which server a top-level domain has, and then that one. Some registries
+    /// have a server that IANA does not name, by the usual rule, `guess`.
+    fn under(&mut self, top: &str, guess: Option<&str>) -> Outcome<u8> {
+        if let Some(server) = self.ask(IANA, How::Top(top))?.flatten() {
+            return Ok(self.follow(&server, How::Chosen)?.unwrap_or(0));
+        }
+        let status = guess.map(|server| self.follow(server, How::Guessed));
+        match status.transpose()?.flatten() {
+            Some(status) => Ok(status),
+            None => say("This TLD has no whois server.", 1),
         }
     }
-    Err(io::Error::other("too many referrals"))
-}
-/// A refused connect to the server. The reference
-/// reports it as `connect: Connection refused` with status 2.
-#[derive(Debug)]
-struct Refused(String);
-impl std::fmt::Display for Refused {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "connect: {}", self.0)
-    }
-}
-impl std::error::Error for Refused {}
-/// Name a refused connect as the reference does; other errors are unchanged.
-fn refused(e: io::Error) -> io::Error {
-    match e.kind() {
-        io::ErrorKind::ConnectionRefused => io::Error::new(e.kind(), Refused(bu_inet::reason(&e))),
-        _ => e,
-    }
-}
-pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
-    bu_sys::restore_sigpipe();
-    match run(&argv.skip(1).collect::<Vec<_>>()) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(e) if e.get_ref().is_some_and(|d| d.is::<Refused>()) => {
-            eprintln!("{}", bu_diag::file_error(&e));
-            ExitCode::from(2)
+
+    fn run(&mut self) -> Outcome<u8> {
+        if let Some(server) = &self.settings.host {
+            return Ok(self.follow(server, How::Named)?.unwrap_or(0));
         }
-        Err(e) => {
-            eprintln!("whois: {}", bu_diag::file_error(&e));
-            ExitCode::FAILURE
+        if self.settings.iana {
+            return Ok(self.follow(IANA, How::Start)?.unwrap_or(0));
+        }
+        if !self.settings.flags.is_empty() {
+            let server = servers::Registry::Ripe.host();
+            return Ok(self.follow(server, How::Chosen)?.unwrap_or(0));
+        }
+        if let Ok(text) = bu_inet::config("/etc/whois.conf") {
+            if let Some(server) = configured(&text, &self.object)? {
+                return Ok(self.follow(&server, How::Named)?.unwrap_or(0));
+            }
+        }
+        let usual = env::var("WHOIS_SERVER").ok().filter(|s| !s.is_empty());
+        let mut choice = servers::choose(&self.object, usual.as_deref());
+        if let Choice::Inside(kind, address) = choice {
+            writeln!(
+                self.out,
+                "\nQuerying for the IPv4 endpoint {address} of a {kind} IPv6 address.\n"
+            )?;
+            self.object = address.to_string();
+            choice = servers::choose(&self.object, None);
+        }
+        self.go(choice, usual.as_deref())
+    }
+
+    fn go(&mut self, choice: Choice, usual: Option<&str>) -> Outcome<u8> {
+        match choice {
+            Choice::Ask(server) => {
+                let how = match usual == Some(&*server) {
+                    true => How::Named,
+                    false => How::Chosen,
+                };
+                Ok(self.follow(&server, how)?.unwrap_or(0))
+            }
+            Choice::Usual(server, top) => match self.follow(&server, How::Guessed)? {
+                Some(status) => Ok(status),
+                None => self.under(&top, None),
+            },
+            Choice::Under(top) => self.under(&top, Some(&format!("whois.nic.{top}"))),
+            Choice::Unassigned | Choice::Inside(..) => {
+                say("No registry has this AS number or IP network.", 1)
+            }
+            Choice::Unknown => say("No whois server is known for this kind of object.", 1),
         }
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn domains_start_at_the_referral_registry() {
-        let query = b"example.org";
-        assert_eq!(initial_server(query, None), initial_server(b"AS1", None));
-        assert_eq!(initial_server(query, Some("override".into())), b"override");
+/// Where the name of a server comes from.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum How<'a> {
+    /// The user, the configuration file, or the environment.
+    Named,
+    /// Our tables, or IANA.
+    Chosen,
+    /// The usual name for the server of a top-level domain, which may not exist.
+    Guessed,
+    /// The answer of another server.
+    Referred,
+    /// The first question of -I.
+    Start,
+    /// Which server knows this top-level domain?
+    Top(&'a str),
+}
+
+/// What getaddrinfo(3) says.
+fn unresolved(error: &io::Error) -> &'static str {
+    let text = error.to_string();
+    if text.contains("Temporary failure") || text.contains("Try again") {
+        "Temporary failure in name resolution"
+    } else {
+        "Name or service not known"
     }
-    #[test]
-    fn referral_is_a_server_field() {
-        assert_eq!(
-            referral(b" ReferralServer: whois://next:43/\r"),
-            Some((b"next".to_vec(), 43))
-        );
-        assert_eq!(referral(b"note: query another server"), None);
-        assert_eq!(referral(b"whois: bad name"), None);
-    }
-    #[test]
-    fn only_a_refused_connect_is_renamed() {
-        let e = refused(io::ErrorKind::ConnectionRefused.into());
-        assert!(e.get_ref().is_some_and(|d| d.is::<Refused>()));
-        assert_eq!(e.to_string(), "connect: Connection refused");
-        for kind in [io::ErrorKind::TimedOut, io::ErrorKind::NetworkUnreachable] {
-            let e = refused(kind.into());
-            assert!(e.get_ref().is_none(), "{kind:?} keeps its own error");
-            assert_eq!(e.kind(), kind);
+}
+
+pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::restore_sigpipe();
+    let diagnostics = bu_diag::Diagnostics("whois");
+    // Options that the environment gives come first.
+    let mut args: Vec<OsString> = env::var_os("WHOIS_OPTIONS")
+        .unwrap_or_default()
+        .as_bytes()
+        .split(u8::is_ascii_whitespace)
+        .filter(|word| !word.is_empty())
+        .map(|word| OsString::from_vec(word.to_vec()))
+        .collect();
+    args.extend(argv.skip(1));
+    let (mut settings, words) = match parse(&args) {
+        Ok(Request::Help) => return diagnostics.help(HELP, 0),
+        Ok(Request::Version) => return diagnostics.version(env!("CARGO_PKG_VERSION"), 0),
+        Ok(Request::Ask(settings, words)) if !words.is_empty() || settings.alone => {
+            (settings, words)
         }
+        Ok(_) => return diagnostics.usage("missing object", 1),
+        Err(reason) => {
+            let _ = diagnostics.usage_os(&reason, 1);
+            return ExitCode::FAILURE;
+        }
+    };
+    settings.hide |= env::var_os("WHOIS_HIDE").is_some();
+    let utf8 = bu_bytes::Charset::of_locale() == bu_bytes::Charset::Utf8;
+    let object = object(&words, utf8);
+    let spoken = ["LC_MESSAGES", "LANG"].into_iter().filter_map(env::var_os);
+    let spoken = spoken.into_iter().find(|name| !name.is_empty());
+    // A second line would be a second question.
+    let split = |text: &String| text.contains(['\n', '\r']);
+    if split(&object) || settings.flags.iter().any(split) {
+        return diagnostics.error("a question is one line", 1);
     }
+    let mut status = 0;
+    let mut stop = None;
+    let written = bu_diag::stdout(|out| {
+        let mut session = Session {
+            settings: &settings,
+            object,
+            utf8,
+            japanese: spoken.is_some_and(|name| name.as_bytes().starts_with(b"ja")),
+            out,
+        };
+        match session.run() {
+            Ok(code) => status = code,
+            Err(Stop::Output(error)) => return Err(error),
+            // That nobody can be asked is an answer. What fails is an error.
+            Err(Stop::Say(text, 1)) => {
+                status = 1;
+                writeln!(session.out, "{text}")?;
+            }
+            Err(Stop::Say(text, code)) => stop = Some((text, code)),
+        }
+        Ok(())
+    });
+    if let Err(error) = written {
+        return diagnostics.error(bu_diag::write_error(&error), 1);
+    }
+    if let Some((text, code)) = stop {
+        eprintln!("{text}");
+        status = code;
+    }
+    status.into()
 }

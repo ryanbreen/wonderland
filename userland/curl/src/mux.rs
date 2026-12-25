@@ -17,7 +17,7 @@ use bu_http::Pace;
 use std::collections::BTreeMap;
 use std::io::{BufRead, Read, Write};
 use std::os::{fd::AsFd, unix::net::UnixStream};
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
@@ -161,6 +161,20 @@ enum Want {
     /// Room alone, as the reply is over.
     Room(u64),
 }
+/// A thread that waits for the one that looks after the connection.
+struct Waiter {
+    want: Want,
+    bell: Arc<Condvar>,
+    /// Someone woke it, and it will look, or tell another to.
+    rung: bool,
+}
+impl Waiter {
+    fn ring(&mut self) {
+        if !std::mem::replace(&mut self.rung, true) {
+            self.bell.notify_one();
+        }
+    }
+}
 struct State {
     core: Core,
     /// The handshake still waits for the first request.
@@ -171,8 +185,8 @@ struct State {
     failed: bool,
     /// A thread looks after the connection, and waits for the network.
     driven: bool,
-    /// The threads that wait for that one, and what each one needs.
-    waiting: BTreeMap<u64, (Want, Arc<Condvar>)>,
+    /// The threads that wait for that one.
+    waiting: BTreeMap<u64, Waiter>,
     /// How many there were.
     count: u64,
 }
@@ -189,6 +203,23 @@ impl State {
                     None => true,
                 },
             }
+    }
+    /// Wake everyone for whom there is something.
+    fn wake(&mut self) {
+        let mut waiting = std::mem::take(&mut self.waiting);
+        for waiter in waiting.values_mut().filter(|waiter| !waiter.rung) {
+            if self.stirs(waiter.want) {
+                waiter.ring();
+            }
+        }
+        self.waiting = waiting;
+    }
+    /// How many streams there can be, as far as this side can tell.
+    fn most(&self) -> usize {
+        match self.lost.is_none() && self.core.lasts() {
+            true => self.core.most(),
+            false => 0,
+        }
     }
     /// Let the network have what this side made.
     fn flush(&mut self) {
@@ -223,6 +254,9 @@ pub(crate) struct Hub {
     bell: Option<(UnixStream, UnixStream)>,
     /// The server said how many streams it takes.
     settled: AtomicBool,
+    /// What `State::most` said last, which the list asks for each transfer.
+    most: AtomicUsize,
+    three: bool,
     /// The list, which has the connection, and ends it with itself.
     trunks: Weak<Trunks>,
 }
@@ -251,6 +285,8 @@ impl Hub {
             count: 0,
         };
         Self {
+            most: AtomicUsize::new(state.most()),
+            three: matches!(state.core, Core::Three(_)),
             state: Mutex::new(state),
             socket: Last(socket),
             bell,
@@ -284,15 +320,8 @@ impl Hub {
             state.lost = Some(error);
             false
         });
-        for ticket in state.waiting.keys().copied().collect::<Vec<_>>() {
-            let Some((want, bell)) = state.waiting.get(&ticket) else {
-                continue;
-            };
-            let (want, bell) = (*want, bell.clone());
-            if state.stirs(want) {
-                bell.notify_one();
-            }
-        }
+        self.most.store(state.most(), Relaxed);
+        state.wake();
         more
     }
     /// Look until there is something, and let the network go on meanwhile. The
@@ -339,8 +368,8 @@ impl Hub {
                 state.lost.get_or_insert(error);
             }
         };
-        let state = self.settle(state);
-        self.pass(&state);
+        let mut state = self.settle(state);
+        self.pass(&mut state, self.socket.0.queued());
         result
     }
     /// Wait for the thread that looks after the connection.
@@ -348,7 +377,12 @@ impl Hub {
         let bell = Arc::new(Condvar::new());
         let ticket = state.count;
         state.count += 1;
-        state.waiting.insert(ticket, (want, bell.clone()));
+        let waiter = Waiter {
+            want,
+            bell: bell.clone(),
+            rung: false,
+        };
+        state.waiting.insert(ticket, waiter);
         let mut state = match time {
             Some(time) => {
                 let woken = bell.wait_timeout(state, time);
@@ -359,17 +393,17 @@ impl Hub {
         state.waiting.remove(&ticket);
         state
     }
-    /// Let one of those that wait look after the connection.
-    fn pass(&self, state: &State) {
+    /// Let one of those that wait look after the connection. `queued` tells that
+    /// something waits for the network.
+    fn pass(&self, state: &mut State, queued: bool) {
         if state.driven {
             // It may have more to wait for by now, or nothing.
             let ends = state.failed || state.lost.is_some();
-            let more = ends || state.core.wake().is_some();
-            if more || self.socket.0.queued() {
+            if ends || queued || state.core.wake().is_some() {
                 self.ring();
             }
-        } else if let Some((_, bell)) = state.waiting.values().next() {
-            bell.notify_one();
+        } else if let Some(waiter) = state.waiting.values_mut().next() {
+            waiter.ring();
         }
     }
     fn ring(&self) {
@@ -414,8 +448,17 @@ impl Hub {
         let mut state = held(&self.state);
         let result = act(&mut state);
         state.flush();
-        self.socket.0.push();
-        self.pass(&state);
+        self.most.store(state.most(), Relaxed);
+        self.pass(&mut state, false);
+        // The others go on while the system copies it.
+        drop(state);
+        if self.socket.0.push() {
+            let mut state = held(&self.state);
+            state.wake();
+            // The one that looks after the connection can wait for room too, and
+            // has not heard that there is some.
+            self.pass(&mut state, true);
+        }
         result
     }
     /// Answer the server while a transfer is busy with what it has.
@@ -425,25 +468,31 @@ impl Hub {
             self.turn(&mut state);
             state = self.settle(state);
         }
-        self.pass(&state);
+        self.pass(&mut state, self.socket.0.queued());
     }
     /// Whether another transfer can come, as far as this side can tell, and
     /// whether that is so while `users` are there.
     fn fits(&self, users: usize) -> (bool, bool) {
         // A server that never stops sending may not hold the others up.
         const TURNS: usize = 100;
-        let mut state = held(&self.state);
-        for _ in 0..TURNS {
-            if users > 0 || !self.turn(&mut state) {
-                break;
+        if users == 0 {
+            let mut state = held(&self.state);
+            // The connection can have ended since anyone looked at it.
+            self.socket.0.doubt(true);
+            for _ in 0..TURNS {
+                if !self.turn(&mut state) {
+                    break;
+                }
             }
+            self.socket.0.doubt(false);
         }
-        let lasts = state.lost.is_none() && state.core.lasts();
-        (lasts, lasts && users < state.core.most())
+        let most = self.most.load(Relaxed);
+        (most > 0, users < most)
     }
     /// Take no more transfers.
     fn retire(&self) {
         held(&self.state).core.retire();
+        self.most.store(0, Relaxed);
     }
 }
 /// The error of a connection for one more of its transfers.
@@ -492,8 +541,9 @@ pub(crate) struct Handle {
     out: Vec<u8>,
     at: usize,
 }
-/// How much of a body goes out in one step.
-const PART: usize = 1 << 16;
+/// How much of a body goes out in one step, so that the server works while the
+/// next one is encrypted. What is little more goes with it.
+const PART: usize = 1 << 14;
 impl Handle {
     pub(crate) fn protocol(&self) -> &'static str {
         if self.three {
@@ -556,20 +606,20 @@ impl Handle {
         };
         let mut body = Cursor::new(body);
         while !body.over() {
-            let goes = self.hub.until(&self.view, Want::Both(id), |state| {
+            let room = self.hub.until(&self.view, Want::Both(id), |state| {
                 let core = &mut state.core;
                 match core.room(id) {
-                    _ if core.ready(id) || core.heard(id).1 => Some(Ok(false)),
+                    _ if core.ready(id) || core.heard(id).1 => Some(Ok(0)),
                     _ if state.lost.is_some() => None,
                     Some(0) => None,
-                    Some(_) => (!core.waits()).then_some(Ok(true)),
-                    None => Some(Ok(false)),
+                    Some(room) => (!core.waits()).then_some(Ok(room)),
+                    None => Some(Ok(0)),
                 }
             })?;
-            if !goes {
+            if room == 0 {
                 break;
             }
-            let count = pace.write(body.next()?, |data| Ok(self.part(id, data)))?;
+            let count = pace.write(body.next(room)?, |data| Ok(self.part(id, data)))?;
             body.consume(count);
         }
         if body.over() {
@@ -584,7 +634,10 @@ impl Handle {
         let size = self.hub.now(|state| {
             let core = &mut state.core;
             let room = if core.waits() { None } else { core.room(id) };
-            let size = room.unwrap_or(0).min(PART).min(data.len());
+            let mut size = room.unwrap_or(0).min(data.len());
+            if size >= PART + PART / 2 {
+                size = PART;
+            }
             if size > 0 {
                 core.part(id, &data[..size]);
             }
@@ -606,7 +659,7 @@ impl Handle {
         let wants = self.hub.now(|state| {
             let core = &mut state.core;
             let goes = state.lost.is_none() && !core.waits();
-            core.room(id).map(|room| room > 0 && goes)
+            core.room(id).map(|room| if goes { room } else { 0 })
         });
         match wants {
             // The server needs no more of it.
@@ -614,10 +667,10 @@ impl Handle {
                 self.cut = true;
                 return Ok(());
             }
-            Some(false) => {}
-            Some(true) => {
+            Some(0) => {}
+            Some(room) => {
                 let Rest { body, pace } = &mut rest;
-                let count = pace.write(body.next()?, |data| Ok(self.part(id, data)))?;
+                let count = pace.write(body.next(room)?, |data| Ok(self.part(id, data)))?;
                 body.consume(count);
             }
         }
@@ -669,6 +722,10 @@ impl Handle {
     /// How many bytes of the body went out since the last call.
     pub(crate) fn fed(&mut self) -> u64 {
         std::mem::take(&mut self.news)
+    }
+    /// Whether the request is not the first one of the connection.
+    pub(crate) fn later(&self) -> bool {
+        self.id.is_some_and(|id| id > 1)
     }
     /// Whether any part of the reply arrived.
     pub(crate) fn begun(&self) -> bool {
@@ -769,6 +826,8 @@ struct Rows {
     /// Where no one needs to wait, because the connection there was one of
     /// HTTP/1.1 or did not come to be.
     alone: Vec<Place>,
+    /// How many transfers wait for news of these.
+    waiting: usize,
 }
 /// The connections that transfers share.
 #[derive(Default)]
@@ -805,7 +864,7 @@ impl Drop for Maker {
         if !rows.open.iter().any(|trunk| trunk.place == self.1) {
             rows.alone.push(self.1.clone());
         }
-        self.0.news.notify_all();
+        self.0.publish(&rows);
     }
 }
 impl Trunks {
@@ -879,8 +938,10 @@ impl Trunks {
                 trace::info("Waiting on connection to negotiate possible multiplexing.");
                 told = true;
             }
+            rows.waiting += 1;
             let woken = self.news.wait_timeout(rows, time);
             rows = woken.unwrap_or_else(PoisonError::into_inner).0;
+            rows.waiting -= 1;
         }
     }
     /// Put a new connection on the list, with its first transfer.
@@ -920,8 +981,12 @@ impl Trunks {
     }
     /// Let everyone who waits look at the list again.
     fn tell(&self) {
-        let _rows = held(&self.rows);
-        self.news.notify_all();
+        self.publish(&held(&self.rows));
+    }
+    fn publish(&self, rows: &Rows) {
+        if rows.waiting > 0 {
+            self.news.notify_all();
+        }
     }
     /// A transfer leaves a connection, which stays for the next one unless it
     /// takes no more. Until the server said how many streams it takes, others
@@ -947,7 +1012,7 @@ impl Trunks {
                 gone.push(rows.open.remove(at));
             }
         }
-        self.news.notify_all();
+        self.publish(&rows);
         // Its end can take a moment, and no one has to wait for that.
         drop(rows);
         drop(gone);
@@ -955,12 +1020,11 @@ impl Trunks {
 }
 impl Handle {
     fn new(trunk: &Trunk, view: Connection) -> Self {
-        let three = matches!(held(&trunk.hub.state).core, Core::Three(_));
         Self {
             hub: trunk.hub.clone(),
             trunk: trunk.id,
             view,
-            three,
+            three: trunk.hub.three,
             id: None,
             rest: None,
             cut: false,
@@ -972,47 +1036,83 @@ impl Handle {
     }
 }
 
-/// The server says nothing, and no byte waits for the network when a write
-/// fails. The transfer that waits must hear of it all the same.
-#[test]
-fn a_write_that_fails_wakes_the_one_that_waits() {
-    struct Fails(Arc<AtomicBool>);
-    impl Read for Fails {
-        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
-            Err(io::ErrorKind::WouldBlock.into())
+/// A server that says nothing, and to which nothing goes any more once this is set.
+#[cfg(test)]
+struct Fails(Arc<AtomicBool>);
+#[cfg(test)]
+impl Read for Fails {
+    fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+        Err(io::ErrorKind::WouldBlock.into())
+    }
+}
+#[cfg(test)]
+impl Write for Fails {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        match self.0.load(Relaxed) {
+            true => Err(io::ErrorKind::BrokenPipe.into()),
+            false => Ok(bytes.len()),
         }
     }
-    impl Write for Fails {
-        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-            match self.0.load(Relaxed) {
-                true => Err(io::ErrorKind::BrokenPipe.into()),
-                false => Ok(bytes.len()),
-            }
-        }
-        fn flush(&mut self) -> io::Result<()> {
-            Ok(())
-        }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
     }
-    impl crate::connect::Stream for Fails {
-        fn quiet(&mut self) -> bool {
-            true
-        }
-        fn waits(&mut self) -> bool {
-            false
-        }
+}
+#[cfg(test)]
+impl crate::connect::Stream for Fails {
+    fn quiet(&mut self) -> bool {
+        true
     }
-    let fails = Arc::new(AtomicBool::new(false));
+    fn waits(&mut self) -> bool {
+        false
+    }
+}
+#[cfg(test)]
+fn idle(fails: Arc<AtomicBool>) -> (Hub, Connection, Arc<Trunks>) {
     let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
     let end = Instant::now() + Duration::from_secs(20);
     let socket = Connection::udp(socket, Some(end));
     let trunks = Arc::new(Trunks::default());
     trunks.prepare(false);
-    let mux = h2::Mux::new(Box::new(Fails(fails.clone())) as Wire);
-    let hub = Hub::new(Core::Two(Box::new(mux)), socket.clone(), None, &trunks);
-    let ask = |state: &mut State| {
-        let request = b"GET / HTTP/1.1\r\nHost: a\r\n\r\n";
-        state.core.ask(request, (false, false), |_| ()).unwrap()
-    };
+    let core = Core::Two(Box::new(h2::Mux::new(Box::new(Fails(fails)) as Wire)));
+    let hub = Hub::new(core, socket.clone(), None, &trunks);
+    (hub, socket, trunks)
+}
+
+#[cfg(test)]
+fn ask(state: &mut State) -> u64 {
+    let request = b"GET / HTTP/1.1\r\nHost: a\r\n\r\n";
+    state.core.ask(request, (false, false), |_| ()).unwrap()
+}
+
+/// The thread that looks after the connection waits for room, which another one
+/// makes while the server says nothing.
+#[test]
+fn room_wakes_the_one_that_looks_after_the_connection() {
+    let (hub, socket, _trunks) = idle(Arc::default());
+    let id = hub.now(ask);
+    let room = AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        let waits = scope.spawn(|| {
+            hub.until(&socket, Want::Reply(id), |_| {
+                room.load(Relaxed).then_some(Ok(()))
+            })
+        });
+        while !held(&hub.state).driven {
+            std::thread::yield_now();
+        }
+        room.store(true, Relaxed);
+        socket.crowd();
+        hub.now(|_| ());
+        waits.join().unwrap().unwrap();
+    });
+}
+
+/// The server says nothing, and no byte waits for the network when a write
+/// fails. The transfer that waits must hear of it all the same.
+#[test]
+fn a_write_that_fails_wakes_the_one_that_waits() {
+    let fails = Arc::new(AtomicBool::new(false));
+    let (hub, socket, _trunks) = idle(fails.clone());
     let id = hub.now(ask);
     std::thread::scope(|scope| {
         let waits = scope.spawn(|| {

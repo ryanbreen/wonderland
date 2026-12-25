@@ -140,6 +140,7 @@ table! {
     }
     "readdir(3)" => remaining_names {
         NAME_OFFSET: usize = 19;
+        KIND_OFFSET: usize = 18;
     }
     "utimensat(2)" => timestamp_markers {
         UTIME_NOW: i64 = 0x3fff_ffff;

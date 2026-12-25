@@ -1,0 +1,11 @@
+before 8x64 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 8x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 8x64 cursor 8 12 visible true
+byte 6 4 e9
+byte 6 11 a3
+6|caf  <9B>
+byte 7 3 ef
+7|na ve
+8|latin (END)
+after 8x64 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 8x64 cursor 1 1 visible true

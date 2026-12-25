@@ -61,6 +61,9 @@
     {"id": "bad-fields", "argv": ["-f", "x"], "source": "gnu"},
     {"id": "many-fields", "argv": ["-f", "99999999999999999999"], "source": "gnu"},
     {"id": "group-count", "argv": ["--group", "-c"], "source": "gnu"},
-    {"id": "three-files", "argv": ["a", "b", "c"], "source": "gnu"}
+    {"id": "three-files", "argv": ["a", "b", "c"], "source": "gnu"},
+    {"id": "skip-characters", "argv": ["-s2"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
+    {"id": "width-characters", "argv": ["-c", "-w1"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
+    {"id": "unicode-blanks", "argv": ["-D", "-f1"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}}
   ]
 }

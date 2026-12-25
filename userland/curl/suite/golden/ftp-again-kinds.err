@@ -1,0 +1,85 @@
+*   Trying 127.0.0.1:29435...
+* Connected to 127.0.0.1 (127.0.0.1) port 29435
+< 220 Fixture FTP server ready.
+> USER anonymous
+< 331 Password required.
+> PASS ftp@example.com
+< 230 Login successful.
+> PWD
+< 257 "/" is the current directory.
+* Entry path is '/'
+> CWD dir
+< 250 Directory changed.
+> EPSV
+* Connect data stream passively
+< 229 Entering Extended Passive Mode (|||29436|).
+* Connecting to 127.0.0.1 (127.0.0.1) port 29436
+*   Trying 127.0.0.1:29436...
+* Connected 2nd connection to 127.0.0.1 port 29436
+> TYPE A
+< 200 Type set to A.
+> LIST
+< 150 Opening data connection.
+* Maxdownload = -1
+{ [98 bytes data]
+* abort upload
+{ [0 bytes data]
+* Remembering we are in dir "dir/"
+< 226 Transfer complete.
+* Connection #0 to host 127.0.0.1 left intact
+* Re-using existing ftp: connection with host 127.0.0.1
+* Request has same path as previous transfer
+> EPSV
+* Connect data stream passively
+< 229 Entering Extended Passive Mode (|||29436|).
+* Hostname 127.0.0.1 was found in DNS cache
+* Connecting to 127.0.0.1 (127.0.0.1) port 29436
+*   Trying 127.0.0.1:29436...
+* Connected 2nd connection to 127.0.0.1 port 29436
+> TYPE I
+< 200 Type set to I.
+> SIZE b.txt
+< 213 3
+> RETR b.txt
+< 150 Opening data connection.
+* Maxdownload = -1
+* Getting file with size: 3
+{ [3 bytes data]
+* abort upload
+{ [0 bytes data]
+* Remembering we are in dir "dir/"
+< 226 Transfer complete.
+* Connection #0 to host 127.0.0.1 left intact
+* Re-using existing ftp: connection with host 127.0.0.1
+* Request has same path as previous transfer
+> EPSV
+* Connect data stream passively
+< 229 Entering Extended Passive Mode (|||29436|).
+* Hostname 127.0.0.1 was found in DNS cache
+* Connecting to 127.0.0.1 (127.0.0.1) port 29436
+*   Trying 127.0.0.1:29436...
+* Connected 2nd connection to 127.0.0.1 port 29436
+> TYPE A
+< 200 Type set to A.
+> RETR b.txt
+< 150 Opening data connection.
+* Maxdownload = -1
+* Getting file with size: -1
+{ [4 bytes data]
+* abort upload
+{ [0 bytes data]
+* Remembering we are in dir "dir/"
+< 226 Transfer complete.
+* Connection #0 to host 127.0.0.1 left intact
+* Re-using existing ftp: connection with host 127.0.0.1
+* Request has same path as previous transfer
+> MDTM b.txt
+< 213 20260101000000
+> TYPE I
+< 200 Type set to I.
+> SIZE b.txt
+< 213 3
+> REST 0
+< 350 Restarting there.
+* Remembering we are in dir "dir/"
+* Connection #0 to host 127.0.0.1 left intact
