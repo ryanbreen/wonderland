@@ -917,7 +917,8 @@ The log is that of GNU wget 1.25.0, with these differences. With
 it leaves out the notes of GNU wget about its own workings, such as its sockets. It hides the
 password of a URL or an option, and the page that an FTP directory becomes leaves
 the login out. Control characters from a server show as escapes, such as \e033, and
-so does a byte outside UTF-8 in the name of a file. A download over FTP that goes on
+so does a byte outside UTF-8 in the name of a file. A header that has one other than
+a tab or a carriage return ends the download. A download over FTP that goes on
 from a part of a file, and whose size the server does not give, shows no percentage.
 An address
 that has not answered when the next one starts gets the words "no answer yet." A

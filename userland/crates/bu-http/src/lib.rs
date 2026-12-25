@@ -305,6 +305,11 @@ impl Response {
             let mut fields: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
             loop {
                 let row = line(input, &mut budget)?;
+                // wget refuses what could steer a terminal, as CVE-2004-1488 did.
+                let steers = |b: &u8| b.is_ascii_control() && !b"\t\r".contains(b);
+                if form == Form::One && row.iter().any(steers) {
+                    return Err(bad());
+                }
                 if row.is_empty() {
                     display(&row)?;
                     break;
