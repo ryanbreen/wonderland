@@ -1,0 +1,1119 @@
+//! The files that are open side by side: Vim's reference manual, windows.txt. Each has a
+//! number. The one that is edited is in the editor itself, and the others wait in a list,
+//! with their text if an option, a command, or another window keeps it.
+use super::{
+    address::number, files::Disk, recovery, seen, settings::Local, Buffer, Editor, Result,
+    MODIFIED, WRITE,
+};
+use std::{collections::BTreeMap, io::Write};
+
+/// A place in the jump list: the number of its file, and its line and column.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Jump {
+    file: usize,
+    line: Spot,
+    col: usize,
+}
+
+/// A line by its identity, or by its number while the text of its file is not there.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Spot {
+    Line(u64),
+    Row(usize),
+}
+
+/// Rows and columns that belong to a file whose text is not there.
+#[derive(Default)]
+pub(crate) struct Left {
+    marks: Vec<(u8, usize, usize)>,
+    changes: Vec<(usize, usize)>,
+}
+
+impl Buffer {
+    /// The rows of some lines. One look at the text finds them all.
+    fn rows_of(&self, ids: impl Iterator<Item = u64>) -> BTreeMap<u64, usize> {
+        let mut wanted: BTreeMap<u64, usize> = ids.map(|id| (id, 0)).collect();
+        let mut left = wanted.len();
+        for (at, line) in self.lines.iter().enumerate() {
+            if left == 0 {
+                break;
+            }
+            if let Some(row) = wanted.get_mut(&line.id) {
+                *row = at + 1;
+                left -= 1;
+            }
+        }
+        wanted.retain(|_, row| *row > 0);
+        wanted
+    }
+
+    /// What stays of a text that goes away.
+    fn leave(&self) -> Left {
+        let ids = self.marks.values().copied();
+        let rows = self.rows_of(ids.chain(self.changes.iter().map(|change| change.0)));
+        let mark = |(key, id): (&u8, &u64)| Some((*key, *rows.get(id)?, self.column(*key)));
+        Left {
+            marks: self.marks.iter().filter_map(mark).collect(),
+            changes: (self.changes.iter())
+                .filter_map(|(id, col)| Some((*rows.get(id)?, *col)))
+                .collect(),
+        }
+    }
+
+    fn take_back(&mut self, left: &Left) {
+        for &(key, row, col) in &left.marks {
+            let _ = self.mark(key, row.min(self.len()), col);
+        }
+        let changes = left.changes.iter();
+        self.changes = changes
+            .filter_map(|&(row, col)| Some((self.line_id(row)?, col)))
+            .collect();
+    }
+
+    /// Take the place of another text: its registers are for all files, and so is the clock
+    /// that names lines, so that a name is never used twice.
+    fn succeed(&mut self, old: &mut Buffer) {
+        old.finish();
+        let held = old.hold(false);
+        old.finish();
+        std::mem::swap(&mut self.registers, &mut old.registers);
+        self.clock = self.clock.max(old.clock);
+        self.hold(held);
+    }
+}
+
+/// A file that is open and not edited now.
+pub(crate) struct Other {
+    pub number: usize,
+    /// Whether :ls lists it.
+    pub listed: bool,
+    pub name: Vec<u8>,
+    /// Its text, while that is there.
+    text: Option<Buffer>,
+    left: Left,
+    /// Where the cursor was, or where it starts.
+    place: Option<(usize, usize)>,
+    disk: Disk,
+    renamed: bool,
+    recovery: recovery::Recovery,
+    local: Local,
+}
+
+impl Other {
+    fn new(number: usize, name: &[u8], local: Local) -> Self {
+        Self {
+            number,
+            listed: true,
+            name: name.to_vec(),
+            text: None,
+            left: Left::default(),
+            place: None,
+            disk: Disk::Unknown,
+            renamed: false,
+            recovery: Default::default(),
+            local,
+        }
+    }
+    pub fn is_modified(&self) -> bool {
+        self.text.as_ref().is_some_and(Buffer::modified)
+    }
+}
+
+/// How a command leaves the file that is edited.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Leaving {
+    /// Whatever it did not save is lost.
+    pub force: bool,
+    /// Its text stays.
+    pub hide: bool,
+    /// The option autowrite counts.
+    pub write: bool,
+}
+
+/// What a command that deletes buffers leaves of them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Deletion {
+    /// The name, which :ls shows.
+    Unload,
+    /// The name, for :ls!.
+    Delete,
+    Wipe,
+}
+
+/// Which file a command goes to.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Step {
+    Next,
+    Previous,
+    First,
+    Last,
+    Modified,
+}
+
+/// The files that a command works in, one after the other.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum List {
+    Buffers,
+    Arguments,
+}
+
+const NOT_LISTED: &str = "There is no listed buffer";
+const LAST: &str = "Cannot unload last buffer";
+const UNKNOWN: &str = "No such buffer";
+const LOADED: &str = "File is loaded in another buffer";
+/// A file other than the one that is edited has unsaved text.
+pub(crate) const UNSAVED: &str = "Another file is not saved";
+
+impl Editor {
+    /// The number of the file that is edited.
+    pub fn number(&self) -> usize {
+        self.number
+    }
+    /// The number of the file that # stands for.
+    pub fn alternate(&self) -> Option<usize> {
+        (self.other != 0).then_some(self.other)
+    }
+    /// The name of the file that # stands for.
+    pub fn alternate_name(&self) -> &[u8] {
+        self.name_of(self.other).unwrap_or_default()
+    }
+    /// A file's name, if there is a file with this number.
+    pub fn name_of(&self, number: usize) -> Option<&[u8]> {
+        if number == self.number {
+            return Some(&self.name);
+        }
+        self.other_file(number).map(|other| &other.name[..])
+    }
+    fn other_file(&self, number: usize) -> Option<&Other> {
+        self.others.iter().find(|other| other.number == number)
+    }
+    /// The number of the file that has a name.
+    pub(crate) fn number_of(&self, name: &[u8]) -> Option<usize> {
+        if name.is_empty() {
+            return None;
+        }
+        if self.name == name {
+            return Some(self.number);
+        }
+        let key = recovery::key(name).ok()?;
+        let same = |known: &[u8]| {
+            !known.is_empty()
+                && (known == name || recovery::key(known).is_ok_and(|known| known == key))
+        };
+        if same(&self.name) {
+            return Some(self.number);
+        }
+        let other = self.others.iter().find(|other| same(&other.name));
+        other.map(|other| other.number)
+    }
+    fn add(&mut self, mut other: Other) {
+        if other.number == 0 {
+            self.last_number += 1;
+            other.number = self.last_number;
+        }
+        let at = self.others.partition_point(|o| o.number < other.number);
+        self.others.insert(at, other);
+    }
+    /// Make a name the one that # stands for, as writing to it or reading from it does.
+    pub(crate) fn mention(&mut self, name: &[u8]) {
+        if !self.options.ex || name.starts_with(b"!") {
+            return;
+        }
+        if let Some(number) = self.number_of(name) {
+            if number != self.number {
+                self.other = number;
+            }
+            return;
+        }
+        let mut other = Other::new(0, name, self.settings.fresh());
+        other.listed = false;
+        other.place = Some((1, 0));
+        self.add(other);
+        self.other = self.last_number;
+    }
+    /// Give the text another name. The old one stays as the name of a file.
+    pub(crate) fn rename(&mut self, name: Vec<u8>, listed: bool) -> Result<()> {
+        if self.options.ex && !self.name.is_empty() && self.name != name {
+            if let Some(known) = self.number_of(&name).filter(|&n| n != self.number) {
+                let known = self.others.iter().position(|other| other.number == known);
+                if known.is_some_and(|at| self.others[at].text.is_some()) {
+                    return Err("Buffer with this name already exists");
+                }
+                known.map(|at| self.others.remove(at));
+                if self
+                    .others
+                    .iter()
+                    .all(|other| other.number < self.last_number)
+                    && self.number < self.last_number
+                {
+                    self.last_number -= 1;
+                }
+            }
+            let mut other = Other::new(0, &self.name, self.settings.fresh());
+            other.listed = listed;
+            other.place = Some((self.buffer.dot, self.cursor));
+            self.add(other);
+            self.other = self.last_number;
+        }
+        self.name = name;
+        Ok(())
+    }
+    /// Fail if the text of a file that a command writes is here too.
+    pub(crate) fn not_loaded(&self, name: &[u8]) -> Result<()> {
+        let number = self.number_of(name).filter(|&n| n != self.number);
+        match number.and_then(|number| self.other_file(number)) {
+            Some(Other { text: Some(_), .. }) => Err(LOADED),
+            _ => Ok(()),
+        }
+    }
+    /// Make all arguments known files.
+    pub(crate) fn list_arguments(&mut self) {
+        for name in self.arguments.clone() {
+            if self.name.is_empty() && self.others.is_empty() && self.buffer.is_empty() {
+                self.name = name;
+            } else {
+                self.expect(&name, None);
+            }
+        }
+    }
+    /// Put a name in the list.
+    fn expect(&mut self, name: &[u8], place: Option<(usize, usize)>) {
+        match self.number_of(name) {
+            None => {
+                let mut other = Other::new(0, name, self.settings.fresh());
+                other.place = place;
+                self.add(other);
+            }
+            Some(number) => {
+                if let Some(other) = self.others.iter_mut().find(|o| o.number == number) {
+                    other.listed = true;
+                    other.place = place.or(other.place);
+                }
+            }
+        }
+    }
+
+    /// Decide whether the text stays when another file takes its place, or fail.
+    fn parting(&mut self, how: Leaving) -> Result<bool> {
+        if how.hide || self.flag("hidden") || self.elsewhere.contains(&self.number) {
+            return Ok(true);
+        }
+        self.save_or_fail(how)?;
+        Ok(false)
+    }
+    /// See to it that nothing is lost when the text goes away.
+    fn save_or_fail(&mut self, how: Leaving) -> Result<()> {
+        if how.force || !self.buffer.modified() {
+            return Ok(());
+        }
+        if !how.write || !self.flag("autowrite") {
+            return Err(MODIFIED);
+        }
+        self.file_command(b'w', None, b"", false, &mut std::io::sink())
+    }
+    /// Whether there is nothing here yet, so that the next file takes this one's number.
+    fn is_vacant(&self) -> bool {
+        self.name.is_empty() && self.buffer.is_empty() && !self.buffer.modified()
+    }
+
+    /// Go to a file by its name, or read the one that is edited again.
+    pub(crate) fn visit(&mut self, name: &[u8], how: Leaving, out: &mut dyn Write) -> Result<()> {
+        let known = self.number_of(name);
+        // A file has one name, however a command writes it.
+        let name = known
+            .and_then(|number| self.name_of(number))
+            .unwrap_or(name);
+        let name = name.to_vec();
+        if known == Some(self.number) {
+            // Neither hidden nor another window saves its text from being read again.
+            self.save_or_fail(how)?;
+            return self.enter(self.number, &name, false, out);
+        }
+        // The file is known from now on, also when this one cannot be left.
+        let keep = self.parting(how).inspect_err(|_| self.mention(&name))?;
+        self.enter(known.unwrap_or(0), &name, keep, out)?;
+        self.unlisted = false;
+        Ok(())
+    }
+    /// Go to a file by its number.
+    pub(crate) fn go_to_buffer(
+        &mut self,
+        number: usize,
+        how: Leaving,
+        out: &mut dyn Write,
+    ) -> Result<()> {
+        if number == self.number {
+            return Ok(());
+        }
+        let known = self.other_file(number).map(|other| other.name.clone());
+        let name = known.ok_or_else(|| self.blame(number.to_string().as_bytes(), UNKNOWN))?;
+        let keep = self.parting(how)?;
+        self.enter(number, &name, keep, out)
+    }
+    /// Make a file the one that is edited: a known one by its number, or with 0 a new one.
+    fn enter(&mut self, number: usize, name: &[u8], keep: bool, out: &mut dyn Write) -> Result<()> {
+        self.quiet = true;
+        let there = self
+            .other_file(number)
+            .is_some_and(|other| other.text.is_some());
+        if there {
+            self.make_room(number, name, keep);
+            self.loaded = true;
+            let place = self.place.unwrap_or((1, 0));
+            self.arrive_at(place);
+            self.note = self.describe();
+            return Ok(());
+        }
+        // Read it first: a file that cannot be read leaves the text as it is.
+        let disk = Disk::now(name);
+        let readonly = std::mem::replace(&mut self.options.readonly, self.settings.only_read);
+        let read = match name {
+            b"" => Ok((Vec::new(), None)),
+            _ => self.read(name, true, false, out),
+        };
+        self.options.readonly = readonly;
+        let (data, flags) = read?;
+        self.make_room(number, name, keep);
+        self.load(name, &data);
+        self.disk = disk;
+        if let Some(flags) = flags {
+            self.tell_file(name, &flags, (self.buffer.len(), data.len()), "");
+        }
+        match self.place {
+            Some(place) => self.arrive_at(place),
+            None => self.buffer.focus(1),
+        }
+        Ok(())
+    }
+    /// Put the cursor where it was, or where a command wants it.
+    fn arrive_at(&mut self, (row, col): (usize, usize)) {
+        self.buffer.focus(row);
+        self.cursor = if self.buffer.dot == row { col } else { 0 };
+        self.went = Some((self.buffer.dot, Some(self.cursor)));
+        self.moved = true;
+    }
+
+    /// Put the file that is edited with the others, and take one of them or a new one in its
+    /// place, whose text is not read here.
+    pub(crate) fn make_room(&mut self, number: usize, name: &[u8], keep: bool) {
+        if number == self.number {
+            self.place = self.here();
+            self.left = self.loosen();
+            return;
+        }
+        let known = self.others.iter().position(|other| other.number == number);
+        self.leave_jump(self.buffer.dot, self.cursor);
+        if keep && self.buffer.modified() {
+            // The copy has everything, though no key makes a new one while it is hidden.
+            self.recovery.expire();
+            let _ = self.keep_copy();
+        }
+        let next = match known {
+            Some(at) => self.others.remove(at),
+            None if self.is_vacant() => {
+                self.place = None;
+                self.name = name.to_vec();
+                self.options.readonly = self.settings.only_read;
+                return;
+            }
+            None => {
+                self.last_number += 1;
+                Other::new(self.last_number, name, self.settings.fresh())
+            }
+        };
+        let left = self.stash(keep);
+        self.other = left.number;
+        self.add(left);
+        self.adopt(next);
+    }
+    /// Where the cursor is, if there is a text.
+    fn here(&self) -> Option<(usize, usize)> {
+        // A file of the argument list whose text nobody has wanted yet has no place.
+        let known = self.name.is_empty() || self.disk != Disk::Unknown || !self.buffer.is_empty();
+        known.then_some((self.buffer.dot.max(1), self.cursor))
+    }
+    /// Take the file that is edited out of the editor.
+    fn stash(&mut self, keep: bool) -> Other {
+        let left = match keep {
+            true => Left::default(),
+            false => self.loosen(),
+        };
+        let place = self.here();
+        // Nothing is left of a text without a name.
+        let vacant = !keep && self.name.is_empty();
+        let mut next = Buffer::default();
+        next.succeed(&mut self.buffer);
+        let old = std::mem::replace(&mut self.buffer, next);
+        Other {
+            number: self.number,
+            listed: !self.unlisted && !vacant,
+            name: std::mem::take(&mut self.name),
+            text: keep.then_some(old),
+            left,
+            place,
+            disk: std::mem::take(&mut self.disk),
+            renamed: std::mem::take(&mut self.renamed),
+            recovery: match keep {
+                true => std::mem::take(&mut self.recovery),
+                false => {
+                    self.recovery = Default::default();
+                    Default::default()
+                }
+            },
+            local: self.local(),
+        }
+    }
+    /// Make another file the one that is edited.
+    fn adopt(&mut self, next: Other) {
+        self.toggle = false;
+        self.number = next.number;
+        self.unlisted = !next.listed;
+        self.name = next.name;
+        self.disk = next.disk;
+        self.renamed = next.renamed;
+        self.recovery = next.recovery;
+        self.place = next.place;
+        self.left = next.left;
+        self.set_local(next.local);
+        if let Some(mut text) = next.text {
+            text.succeed(&mut self.buffer);
+            self.buffer = text;
+        }
+    }
+    /// Name the places in the text by their rows, because the text goes away.
+    fn loosen(&mut self) -> Left {
+        let number = self.number;
+        let lists = || {
+            self.jumps
+                .iter()
+                .chain(self.window_jumps.values().flatten())
+        };
+        let own = lists().filter(|jump| jump.file == number);
+        let ids = own.filter_map(|jump| match jump.line {
+            Spot::Line(id) => Some(id),
+            Spot::Row(_) => None,
+        });
+        let rows = self.buffer.rows_of(ids);
+        let lists = std::iter::once(&mut self.jumps).chain(self.window_jumps.values_mut());
+        for list in lists {
+            list.retain_mut(|jump| match jump.line {
+                Spot::Line(id) if jump.file == number => match rows.get(&id) {
+                    Some(row) => {
+                        jump.line = Spot::Row(*row);
+                        true
+                    }
+                    None => false,
+                },
+                _ => true,
+            });
+        }
+        self.buffer.leave()
+    }
+    /// Name places by their lines again, after the text was read.
+    pub(crate) fn fasten(&mut self) {
+        let left = std::mem::take(&mut self.left);
+        self.buffer.take_back(&left);
+        let (number, buffer) = (self.number, &self.buffer);
+        let lists = std::iter::once(&mut self.jumps).chain(self.window_jumps.values_mut());
+        for jump in lists.flatten().filter(|jump| jump.file == number) {
+            if let Spot::Row(row) = jump.line {
+                if let Some(id) = buffer.line_id(row.min(buffer.len())) {
+                    jump.line = Spot::Line(id);
+                }
+            }
+        }
+    }
+
+    /// Remember where a jump came from. Each line is in the list once.
+    pub fn leave_jump(&mut self, row: usize, col: usize) {
+        if self.jumping || !self.ask {
+            return;
+        }
+        if let Some(id) = self.buffer.line_id(row) {
+            let line = Spot::Line(id);
+            self.jumps.retain(|jump| jump.line != line);
+            self.jumps.push(Jump {
+                file: self.number,
+                line,
+                col,
+            });
+            // Vim's reference manual, jumplist: it keeps 100.
+            let extra = self.jumps.len().saturating_sub(100);
+            self.jumps.drain(..extra);
+        }
+    }
+    /// The file, the row, and the column of a place in the jump list.
+    pub fn jump(&self, at: usize) -> Option<(usize, usize, usize)> {
+        let jump = self.jumps.get(at)?;
+        let row = match jump.line {
+            Spot::Row(row) => row,
+            Spot::Line(id) if jump.file == self.number => self.buffer.position(id)?,
+            Spot::Line(id) => {
+                let text = self.other_file(jump.file)?.text.as_ref()?;
+                text.position(id)?
+            }
+        };
+        Some((jump.file, row, jump.col))
+    }
+    pub fn count_jumps(&self) -> usize {
+        self.jumps.len()
+    }
+    /// Go to a place in another file.
+    pub fn jump_to(
+        &mut self,
+        file: usize,
+        place: Option<(usize, usize)>,
+        out: &mut dyn Write,
+    ) -> Result<()> {
+        self.jumping = place.is_some();
+        let how = Leaving {
+            write: true,
+            ..Default::default()
+        };
+        let result = self.go_to_buffer(file, how, out);
+        self.jumping = false;
+        result?;
+        if let Some(place) = place {
+            self.arrive_at(place);
+        }
+        Ok(())
+    }
+    /// The file and the place of a mark with an uppercase name that is in another file.
+    pub fn far_mark(&self, key: u8) -> Option<(usize, (usize, usize))> {
+        if !key.is_ascii_uppercase() || self.buffer.marks.contains_key(&key) {
+            return None;
+        }
+        self.others.iter().find_map(|other| {
+            let place = match &other.text {
+                Some(text) => text.marked(key).ok()?,
+                None => {
+                    let mark = other.left.marks.iter().find(|mark| mark.0 == key)?;
+                    (mark.1, mark.2)
+                }
+            };
+            Some((other.number, place))
+        })
+    }
+    /// A mark with an uppercase name is in one file.
+    pub fn forget_far_marks(&mut self, which: impl Fn(u8) -> bool) {
+        for other in &mut self.others {
+            let gone = |key: u8| key.is_ascii_uppercase() && which(key);
+            other.left.marks.retain(|mark| !gone(mark.0));
+            if let Some(text) = &mut other.text {
+                text.forget_marks(gone);
+            }
+        }
+    }
+
+    /// The numbers of the files that :ls lists.
+    fn listed(&self) -> Vec<usize> {
+        let others = self.others.iter().filter(|other| other.listed);
+        let mut all: Vec<_> = others.map(|other| other.number).collect();
+        if !self.unlisted {
+            all.push(self.number);
+        }
+        all.sort_unstable();
+        all
+    }
+    /// The file that a command goes to from the one that is edited.
+    pub(crate) fn step_to(&mut self, step: Step, count: usize) -> Result<usize> {
+        if matches!(step, Step::Modified) {
+            let modified = |other: &&Other| other.listed && other.is_modified();
+            let mut after = self.others.iter().filter(|o| o.number > self.number);
+            let found = after.find(modified).map(|other| other.number);
+            let own = (!self.unlisted && self.buffer.modified()).then_some(self.number);
+            let before = self.others.iter().find(modified).map(|other| other.number);
+            return found.or(before).or(own).ok_or("No modified buffer found");
+        }
+        let all = self.listed();
+        if all.is_empty() {
+            return Err(NOT_LISTED);
+        }
+        let steps = (count % all.len()) as isize;
+        // A file that is not listed is between two that are.
+        let after = all.partition_point(|&n| n < self.number) as isize;
+        let known = all.get(after as usize) == Some(&self.number);
+        let at = match step {
+            Step::First => return Ok(all[0]),
+            Step::Last => return Ok(all[all.len() - 1]),
+            Step::Next if known => after + steps,
+            Step::Next => after + steps - 1,
+            _ => after - steps,
+        };
+        Ok(all[at.rem_euclid(all.len() as isize) as usize])
+    }
+    /// The number of the file that an argument names: a number, # or %, or a name or a part
+    /// of one.
+    fn named_buffer(&mut self, arg: &[u8]) -> Result<usize> {
+        match arg {
+            b"%" => return Ok(self.number),
+            // Without another file this one stays.
+            b"#" => return Ok(self.alternate().unwrap_or(self.number)),
+            _ => {}
+        }
+        if arg.iter().all(u8::is_ascii_digit) {
+            let number = number(&mut &arg[..])?.unwrap_or(0);
+            return match self.name_of(number) {
+                Some(_) => Ok(number),
+                None => Err(self.blame(arg, UNKNOWN)),
+            };
+        }
+        let name = self.filename(arg)?;
+        if let Some(number) = self.number_of(&name) {
+            return Ok(number);
+        }
+        // A match at the end of a name counts more than one at its start, and that more than
+        // one in its middle. The folders before a name count too.
+        let mut all: Vec<(&[u8], Vec<u8>, usize)> = Vec::new();
+        for number in self.listed() {
+            let known = self.name_of(number).unwrap_or_default();
+            if !known.is_empty() {
+                all.push((known, recovery::key(known)?, number));
+            }
+        }
+        let within = |known: &[u8]| known.windows(name.len()).any(|w| w == name);
+        let ends = |known: &[u8]| known.ends_with(&name);
+        let starts = |known: &[u8]| known.starts_with(&name);
+        let whole = |known: &[u8]| known == name;
+        let tests: [&dyn Fn(&[u8]) -> bool; 4] = [&whole, &ends, &starts, &within];
+        for test in tests {
+            let mut found = all.iter().filter(|(own, full, _)| test(own) || test(full));
+            match (found.next(), found.next()) {
+                (Some(&(.., number)), None) => return Ok(number),
+                (Some(_), Some(_)) => return Err(self.blame(arg, "More than one match")),
+                _ => {}
+            }
+        }
+        Err(self.blame(arg, "No matching buffer"))
+    }
+    /// The buffer that a command goes to, from its argument or the number before it.
+    pub(crate) fn wanted_buffer(&mut self, count: Option<usize>, arg: &[u8]) -> Result<usize> {
+        match (arg, count) {
+            (b"", None) => Ok(self.number),
+            (b"", Some(number)) => self.named_buffer(number.to_string().as_bytes()),
+            _ => self.named_buffer(arg),
+        }
+    }
+
+    /// :ls, with the files that are not listed too if `all` is set, or only with those that
+    /// all of the flags are for.
+    pub(crate) fn list_buffers(
+        &mut self,
+        all: bool,
+        flags: &[u8],
+        out: &mut dyn Write,
+    ) -> Result<()> {
+        let mut lines = Vec::new();
+        let mut line = |number: usize, state: [bool; 6], name: &[u8], row: usize| {
+            let [listed, current, loaded, shown, modified, readonly] = state;
+            let wanted = |flag: &u8| match flag {
+                b'+' => modified,
+                b'-' | b'=' => readonly,
+                b'a' => shown,
+                b'h' => loaded && !shown,
+                b'u' => !listed,
+                b'%' => current,
+                b'#' => number == self.other,
+                _ => true,
+            };
+            if !(all || listed || flags.contains(&b'u')) || !flags.iter().all(wanted) {
+                return;
+            }
+            let mark = |on: bool, flag: char| if on { flag } else { ' ' };
+            let mut text = format!(
+                "{number:3}{}{}{}{}{} \"",
+                mark(!listed, 'u'),
+                match current {
+                    true => '%',
+                    false => mark(number == self.other, '#'),
+                },
+                match (shown, loaded) {
+                    (true, _) => 'a',
+                    (_, true) => 'h',
+                    _ => ' ',
+                },
+                mark(readonly, '='),
+                mark(modified, '+'),
+            )
+            .into_bytes();
+            let name = if name.is_empty() { b"[No Name]" } else { name };
+            text.extend(super::without_controls(name));
+            text.push(b'"');
+            let width = String::from_utf8_lossy(&text).chars().count();
+            text.resize(text.len() + 40usize.saturating_sub(width).max(1), b' ');
+            text.extend(format!("line {row}\n").bytes());
+            lines.push((number, text));
+        };
+        for other in &self.others {
+            let state = [
+                other.listed,
+                false,
+                other.text.is_some(),
+                self.elsewhere.contains(&other.number),
+                other.is_modified(),
+                other.text.is_some() && other.local.is_readonly(),
+            ];
+            let row = other.place.map_or(0, |place| place.0);
+            line(other.number, state, &other.name, row);
+        }
+        let state = [
+            !self.unlisted,
+            true,
+            true,
+            true,
+            self.buffer.modified(),
+            self.options.readonly,
+        ];
+        line(self.number, state, &self.name, self.buffer.dot.max(1));
+        lines.sort_by_key(|line| line.0);
+        self.table = true;
+        for (_, text) in lines {
+            out.write_all(&seen(&text)).map_err(|_| WRITE)?;
+        }
+        Ok(())
+    }
+
+    /// :badd, whose argument can start with +N for the line.
+    pub(crate) fn add_buffer(&mut self, args: &[u8]) -> Result<()> {
+        let (row, name) = match args.strip_prefix(b"+") {
+            Some(mut rest) => (number(&mut rest)?, rest.trim_ascii_start()),
+            None => (None, args),
+        };
+        if name.is_empty() {
+            return Err("Argument required");
+        }
+        let name = self.filename(name)?;
+        self.expect(&name, row.map(|row| (row, 0)));
+        Ok(())
+    }
+
+    /// :bd, :bw, and :bun.
+    pub(crate) fn delete_buffers(
+        &mut self,
+        what: Deletion,
+        force: bool,
+        range: Option<(usize, usize)>,
+        args: &[u8],
+        out: &mut dyn Write,
+    ) -> Result<()> {
+        let mut numbers = Vec::new();
+        let mut wrong = Ok(());
+        for word in args
+            .split(u8::is_ascii_whitespace)
+            .filter(|w| !w.is_empty())
+        {
+            match self.named_buffer(word) {
+                Ok(number) => numbers.push(number),
+                Err(error) => {
+                    wrong = Err(error);
+                    break;
+                }
+            }
+        }
+        match range {
+            Some((lo, hi)) if args.is_empty() => {
+                let mut all: Vec<_> = self.others.iter().map(|other| other.number).collect();
+                all.push(self.number);
+                all.sort_unstable();
+                if !all.iter().any(|n| (lo..=hi).contains(n)) {
+                    let text = hi.to_string();
+                    return Err(self.blame(text.as_bytes(), UNKNOWN));
+                }
+                numbers.extend(all.into_iter().filter(|n| (lo..=hi).contains(n)));
+            }
+            None if args.is_empty() => numbers.push(self.number),
+            _ => {}
+        }
+        let mut done = 0;
+        // Going to another file that goes away too is no use.
+        numbers.sort_by_key(|&n| n == self.number);
+        for number in numbers {
+            if number == self.number {
+                if !force && self.buffer.modified() {
+                    let text = number.to_string();
+                    return Err(self.blame(text.as_bytes(), "Buffer not saved"));
+                }
+                if self.unlisted && what == Deletion::Delete {
+                    continue;
+                }
+                self.leave_buffer(what, out)?;
+            } else {
+                let Some(at) = self.others.iter().position(|o| o.number == number) else {
+                    continue;
+                };
+                let other = &mut self.others[at];
+                if !force && other.is_modified() {
+                    let text = number.to_string();
+                    return Err(self.blame(text.as_bytes(), "Buffer not saved"));
+                }
+                let there = other.text.is_some() || what != Deletion::Unload && other.listed;
+                if !there && what != Deletion::Wipe {
+                    continue;
+                }
+                self.empty_other(at, what);
+            }
+            done += 1;
+        }
+        wrong?;
+        self.quiet = true;
+        let verb = match what {
+            Deletion::Unload => "unloaded",
+            Deletion::Delete => "deleted",
+            Deletion::Wipe => "wiped out",
+        };
+        match done {
+            0 => {
+                return Err(match what {
+                    Deletion::Unload => "No buffers were unloaded",
+                    Deletion::Delete => "No buffers were deleted",
+                    Deletion::Wipe => "No buffers were wiped out",
+                })
+            }
+            1 => {}
+            _ => self.note = format!("{done} buffers {verb}"),
+        }
+        Ok(())
+    }
+    /// Take the text of another file away, and more of it as the command says.
+    fn empty_other(&mut self, at: usize, what: Deletion) {
+        let number = self.others[at].number;
+        if let Some(text) = self.others[at].text.take() {
+            // The places in it need its text a last time.
+            let current = std::mem::replace(&mut self.buffer, text);
+            let own = std::mem::replace(&mut self.number, number);
+            let left = self.loosen();
+            self.number = own;
+            self.buffer = current;
+            self.others[at].left = left;
+            self.others[at].recovery = Default::default();
+        }
+        match what {
+            Deletion::Unload => {}
+            Deletion::Delete => {
+                self.others[at].listed = false;
+                self.others[at].place.get_or_insert((1, 0));
+            }
+            Deletion::Wipe => self.forget(at),
+        }
+    }
+    fn forget(&mut self, at: usize) {
+        let number = self.others.remove(at).number;
+        let lists = std::iter::once(&mut self.jumps).chain(self.window_jumps.values_mut());
+        for list in lists {
+            list.retain(|jump| jump.file != number);
+        }
+        if self.other == number {
+            self.other = 0;
+        }
+    }
+    /// The file to go to when the one that is edited goes away: the one before it, the one
+    /// that a jump came from last, the next one, or the last one.
+    fn heir(&self) -> Option<usize> {
+        let known = |&number: &usize| self.other_file(number).is_some_and(|other| other.listed);
+        let jumps = self.jumps.iter().rev().map(|jump| jump.file);
+        let before = std::iter::once(self.other).chain(jumps).find(known);
+        before.or_else(|| {
+            let mut listed = self.others.iter().filter(|other| other.listed);
+            let after = listed.clone().find(|other| other.number > self.number);
+            after
+                .or_else(|| listed.next_back())
+                .map(|other| other.number)
+        })
+    }
+    /// Leave the file that is edited for another one, because it goes away.
+    fn leave_buffer(&mut self, what: Deletion, out: &mut dyn Write) -> Result<()> {
+        let old = self.number;
+        match self.heir() {
+            None if what == Deletion::Unload => return Err(LAST),
+            None => {
+                self.make_new(false);
+                self.note.clear();
+            }
+            Some(next) => {
+                let name = self.name_of(next).unwrap_or_default().to_vec();
+                self.enter(next, &name, false, out)?;
+            }
+        }
+        if let Some(at) = self.others.iter().position(|other| other.number == old) {
+            match what {
+                Deletion::Unload => {}
+                Deletion::Delete => self.others[at].listed = false,
+                Deletion::Wipe => self.forget(at),
+            }
+        }
+        Ok(())
+    }
+    /// :enew.
+    pub(crate) fn new_buffer(&mut self, how: Leaving) -> Result<()> {
+        let keep = self.parting(how)?;
+        self.make_new(keep);
+        Ok(())
+    }
+    /// Run a command in each file of a list, and stay in the last one.
+    pub(crate) fn in_each(
+        &mut self,
+        list: List,
+        force: bool,
+        command: &[u8],
+        out: &mut dyn Write,
+    ) -> Result<()> {
+        if command.is_empty() {
+            return Err("Argument required");
+        }
+        let count = match list {
+            List::Buffers => self.last_number + 1,
+            List::Arguments => self.arguments.len(),
+        };
+        let how = Leaving {
+            hide: force,
+            ..Default::default()
+        };
+        for at in 0..count {
+            self.checkpoint()?;
+            let number = match list {
+                List::Buffers if self.listed().contains(&at) => at,
+                List::Buffers => continue,
+                List::Arguments => {
+                    let name = self.arguments[at].clone();
+                    self.index = at;
+                    self.expect(&name, None);
+                    self.number_of(&name).unwrap_or(0)
+                }
+            };
+            let mut first = String::new();
+            if number != self.number {
+                self.go_to_buffer(number, how, out)?;
+                let note = self.take_note().replace("L, ", " lines, ");
+                // The size is in words here.
+                first = match note.strip_suffix('B') {
+                    Some(note) => format!("{note} bytes"),
+                    None => note,
+                };
+            }
+            self.went = None;
+            self.execute(command, &mut std::io::empty(), out)?;
+            let note = self.take_note();
+            if !note.starts_with('"') && !first.is_empty() && !self.options.script {
+                writeln!(out, "{first}").map_err(|_| WRITE)?;
+            }
+            if !note.is_empty() && !self.options.script {
+                writeln!(out, "{note}").map_err(|_| WRITE)?;
+            }
+            if self.quit {
+                break;
+            }
+        }
+        if self.went.is_none() {
+            self.went = Some((self.buffer.dot, Some(self.cursor)));
+        }
+        Ok(())
+    }
+    pub(crate) fn make_new(&mut self, keep: bool) {
+        self.make_room(0, b"", keep);
+        self.load(b"", b"");
+        self.quiet = true;
+    }
+
+    /// Do something in another file, and come back. Its text has to be here.
+    fn within<T>(&mut self, number: usize, run: impl FnOnce(&mut Self) -> T) -> Option<T> {
+        let at = self.others.iter().position(|o| o.number == number)?;
+        self.others[at].text.as_ref()?;
+        let next = self.others.remove(at);
+        let own = (self.other, self.cursor, self.place, self.jumping);
+        self.jumping = true;
+        let current = self.stash(true);
+        let home = current.number;
+        self.add(current);
+        self.adopt(next);
+        let result = run(self);
+        let done = self.stash(true);
+        self.add(done);
+        let at = self.others.iter().position(|o| o.number == home);
+        if let Some(at) = at {
+            let back = self.others.remove(at);
+            self.adopt(back);
+        }
+        (self.other, self.cursor, self.place, self.jumping) = own;
+        Some(result)
+    }
+    /// Show the text of another file for a moment, to draw a window that has it. Nothing may
+    /// change meanwhile. Called again with the number that it returns, it brings the file
+    /// that is edited back.
+    pub fn swap_text(&mut self, number: usize) -> usize {
+        let home = self.number;
+        if let Some(other) = self.others.iter_mut().find(|other| other.number == number) {
+            if let Some(text) = &mut other.text {
+                std::mem::swap(text, &mut self.buffer);
+                std::mem::swap(&mut other.name, &mut self.name);
+                other.number = home;
+                self.number = number;
+            }
+        }
+        home
+    }
+    /// The files with unsaved text that are not edited now.
+    fn unsaved(&self) -> Vec<usize> {
+        let others = self.others.iter().filter(|other| other.is_modified());
+        others.map(|other| other.number).collect()
+    }
+    /// Whether any file has unsaved text.
+    pub fn any_modified(&self) -> bool {
+        self.buffer.modified() || self.others.iter().any(Other::is_modified)
+    }
+    /// Keep copies of all unsaved text, for a session that ends without saving it.
+    pub fn preserve_all(&mut self) -> Result<()> {
+        let mut result = Ok(());
+        if self.buffer.modified() {
+            result = self.preserve();
+        }
+        for number in self.unsaved() {
+            let done = self.within(number, |editor| editor.preserve());
+            result = result.and(done.unwrap_or(Ok(())));
+        }
+        result
+    }
+    /// Go to the first file with unsaved text and say so, or do nothing.
+    pub(crate) fn check_others(&mut self, out: &mut dyn Write) -> Result<()> {
+        let Some(&number) = self.unsaved().first() else {
+            return Ok(());
+        };
+        let name = self.name_of(number).unwrap_or_default().to_vec();
+        self.enter(number, &name, true, out)?;
+        self.note.clear();
+        Err(self.blame_file(&name))
+    }
+    pub(crate) fn blame_file(&mut self, name: &[u8]) -> &'static str {
+        let name = if name.is_empty() { b"[No Name]" } else { name };
+        self.blame(name, UNSAVED)
+    }
+    /// Write every file that has unsaved text. Returns whether each could be written.
+    pub(crate) fn write_all(&mut self, force: bool, out: &mut dyn Write) -> Result<()> {
+        let mut numbers = self.unsaved();
+        if self.buffer.modified() {
+            numbers.push(self.number);
+            numbers.sort_unstable();
+        }
+        let mut last = String::new();
+        let mut failed = Ok(());
+        for number in numbers {
+            let mut write = |editor: &mut Self| match editor.name.is_empty() {
+                true => {
+                    let text = number.to_string();
+                    Err(editor.blame(text.as_bytes(), "No file name for buffer"))
+                }
+                false => editor.file_command(b'w', None, b"", force, out),
+            };
+            let done = match number == self.number {
+                true => write(self),
+                false => self.within(number, write).unwrap_or(Ok(())),
+            };
+            match done {
+                Ok(()) => last = self.take_note(),
+                Err(error) if failed.is_ok() => failed = Err(error),
+                Err(_) => {}
+            }
+        }
+        self.note = last;
+        failed
+    }
+}

@@ -145,7 +145,16 @@ impl Visual {
             Cut::Never => self.message_room(cols) + 1,
             _ => cols,
         };
-        if !self.said || self.pager.is_some() || self.message.len() < room || self.is_cut() {
+        if self.said && self.pager.is_none() && self.message.contains(&b'\n') {
+            let lines = std::mem::take(&mut self.message);
+            self.print(&lines, rows);
+            return;
+        }
+        let covered = self.covered.is_some() && self.failed;
+        if !self.said || self.pager.is_some() || self.is_cut() {
+            return;
+        }
+        if self.message.len() < room && !covered {
             return;
         }
         let (mut lines, mut line, mut column) = (Vec::new(), Vec::new(), 0);
@@ -158,7 +167,7 @@ impl Visual {
             line.extend_from_slice(&self.message[at..at + unit.width()]);
             column += cells;
         }
-        if lines.is_empty() && column < room {
+        if lines.is_empty() && column < room && !covered {
             return;
         }
         lines.push(line);
@@ -170,13 +179,16 @@ impl Visual {
         let text = text.strip_suffix(b"\n").unwrap_or(text);
         let mut lines: Vec<_> = text.split(|&b| b == b'\n').map(<[u8]>::to_vec).collect();
         const TABLES: [&[u8]; 4] = [b"Type Name", b"mark line", b" jump line", b"change line"];
-        if TABLES.iter().any(|title| text.starts_with(title)) {
+        if std::mem::take(&mut self.editor.table)
+            || TABLES.iter().any(|title| text.starts_with(title))
+        {
             // A table comes under its command.
             lines.insert(0, self.message.clone());
         }
-        if let [line] = &lines[..] {
+        if let ([line], None) = (&lines[..], &self.covered) {
             let line = line.clone();
             self.say(line);
+            self.cut = Cut::Never;
             return;
         }
         let long = lines.len() >= rows && !TABLES.iter().any(|title| text.starts_with(title));

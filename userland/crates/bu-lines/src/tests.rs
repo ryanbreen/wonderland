@@ -588,3 +588,65 @@ fn a_shell_command_quotes_a_name_that_is_more_than_text_there() {
         assert_eq!(first, Some(shown.as_bytes()), "{name} in {command}");
     }
 }
+
+/// What a command prints.
+fn printed(e: &mut Editor, line: &str) -> String {
+    let mut out = Vec::new();
+    e.command(line.as_bytes(), &mut io::empty(), &mut out)
+        .unwrap();
+    String::from_utf8(out).unwrap()
+}
+
+#[test]
+fn text_that_another_file_hides_is_not_lost() {
+    with_file("hidden", b"one\ntwo\nthree\n", |e, dir| {
+        let doc = dir.join("doc").display().to_string();
+        let other = dir.join("other").display().to_string();
+        fs::write(&other, "four\n").unwrap();
+        run(e, "2s/two/2/").unwrap();
+        run(e, "3ka").unwrap();
+        assert_eq!(run(e, format!("e {other}")), Err(MODIFIED));
+        assert_eq!(e.buffer.bytes(), b"one\n2\nthree\n");
+        run(e, "set hidden").unwrap();
+        run(e, format!("e {other}")).unwrap();
+        assert_eq!(e.buffer.bytes(), b"four\n");
+        run(e, "setlocal readonly").unwrap();
+        assert_eq!(
+            printed(e, "ls"),
+            format!("  1 #h + \"{doc}\" line 2\n  2 %a=  \"{other}\" line 1\n")
+        );
+        // The editor does not end with it, and shows it.
+        assert!(run(e, "q").is_err());
+        assert!(!e.done());
+        assert_eq!((e.number(), e.readonly()), (1, false));
+        assert_eq!(e.buffer.marked(b'a'), Ok((3, 0)));
+        e.buffer.undo().unwrap();
+        assert_eq!(e.buffer.bytes(), b"one\ntwo\nthree\n");
+        run(e, "b other").unwrap();
+        assert!(e.readonly());
+    });
+}
+
+#[test]
+fn a_deleted_buffer_asks_for_its_text_and_leaves_its_marks() {
+    with_file("deleted", b"one\ntwo\nthree\n", |e, dir| {
+        let other = dir.join("other").display().to_string();
+        fs::write(&other, "four\n").unwrap();
+        run(e, format!("badd {other}")).unwrap();
+        run(e, "3mark A").unwrap();
+        run(e, "1d").unwrap();
+        assert!(run(e, "bd").is_err());
+        assert_eq!(e.number(), 1);
+        run(e, "bd!").unwrap();
+        assert_eq!((e.number(), e.buffer.bytes()), (2, b"four\n".to_vec()));
+        assert_eq!(printed(e, "ls").lines().count(), 1);
+        assert_eq!(printed(e, "ls!").lines().count(), 2);
+        // The mark was in line 3 of the file, which is line 2 of the text that is lost.
+        assert_eq!(e.far_mark(b'A'), Some((1, (2, 0))));
+        run(e, "b1").unwrap();
+        assert_eq!(e.buffer.bytes(), b"one\ntwo\nthree\n");
+        run(e, "bw 2").unwrap();
+        assert_eq!(printed(e, "ls!").lines().count(), 1);
+        assert!(run(e, "b2").is_err());
+    });
+}

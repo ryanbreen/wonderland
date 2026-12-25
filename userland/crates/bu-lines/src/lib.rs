@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 mod address;
 mod buffer;
+mod buffers;
 pub mod classes;
 mod columns;
 pub mod command_line;
@@ -29,15 +30,16 @@ use bu_bytes::{ByteSlice, Charset, Unit};
 use bu_screen::{InputMode, Terminal};
 use bu_sys::signal::{SIGHUP, SIGINT, SIGTERM};
 pub use buffer::{Buffer, RegisterShape};
+pub use buffers::Jump;
 pub use columns::Columns;
 pub use commands::is_substitution;
 pub use interrupt::{begin_work, end_work, interrupted};
-pub use maps::{Mapping, Typist, SPECIAL};
+pub use maps::{Mapping, Typist, WindowCommand, SPECIAL};
 pub use pattern::Pattern;
-pub use settings::ListChars;
+pub use settings::{ListChars, Local};
 use std::{
     borrow::Cow,
-    collections::VecDeque,
+    collections::{BTreeMap, VecDeque},
     io::{self, BufRead, BufReader, IsTerminal, Write},
     rc::Rc,
 };
@@ -113,11 +115,36 @@ pub struct Options {
 pub struct Editor {
     pub buffer: Buffer,
     terminal: Option<Rc<Terminal>>,
-    /// The rows of the terminal while vi has it.
+    /// The rows and the columns of the terminal while vi has it.
     rows: Option<usize>,
+    pub cols: Option<usize>,
     options: Options,
     name: Vec<u8>,
-    alternate: Vec<u8>,
+    /// The number of the file that is edited, the last number that was given to one, and
+    /// the number that # stands for, or 0.
+    number: usize,
+    last_number: usize,
+    other: usize,
+    /// Whether :ls leaves out the file that is edited.
+    unlisted: bool,
+    /// The other files that are open, by their numbers.
+    others: Vec<buffers::Other>,
+    /// Those that other windows show.
+    pub elsewhere: Vec<usize>,
+    /// Where the cursor goes when the text is there, and what else waits for the text.
+    place: Option<(usize, usize)>,
+    left: buffers::Left,
+    /// Where jumps in the window came from, and those of the other windows by their names.
+    pub jumps: Vec<Jump>,
+    pub window_jumps: BTreeMap<usize, Vec<Jump>>,
+    /// Whether a jump goes to another file now, which leaves no new one.
+    jumping: bool,
+    /// Whether the last file of the argument list was here, and for how many commands more
+    /// one that ends the editor does not fail though it was not.
+    all_seen: bool,
+    asked_more: usize,
+    /// Whether the last command printed a table, which comes under its command.
+    pub table: bool,
     arguments: Vec<Vec<u8>>,
     index: usize,
     settings: settings::Settings,
@@ -166,8 +193,9 @@ pub struct Editor {
     last_command: Vec<u8>,
     /// What a screen editor inserted last, for the list of the registers.
     pub last_insertion: Vec<u8>,
-    /// What the last error was about.
+    /// What the last error was about, and what the command had to say before it failed.
     detail: Vec<u8>,
+    ahead: String,
     /// What the last command did, when it did it to more lines than the option report says.
     note: String,
     /// Whether the last command does not say how many lines came or went.
@@ -308,11 +336,15 @@ fn command_line(input: &mut dyn BufRead) -> Result<Option<Vec<u8>>> {
 
 impl Editor {
     pub fn new(options: Options) -> Self {
-        Self {
+        let mut editor = Self {
             prompt: options.prompt.is_some(),
+            number: 1,
+            last_number: 1,
             options,
             ..Default::default()
-        }
+        };
+        editor.settings.only_read = editor.options.readonly;
+        editor
     }
     /// Append the bytes that line sessions read to `file` (vim's -w and -W).
     pub fn record_input(&mut self, file: std::fs::File) {
@@ -375,15 +407,15 @@ impl Editor {
     fn grouped(&mut self, run: impl FnOnce(&mut Self) -> Result<()>) -> Result<()> {
         let before = self.buffer.len();
         self.note.clear();
-        self.shown = false;
+        (self.shown, self.quiet) = (false, false);
         let result = run(self);
         self.finish_line();
         let after = self.buffer.len();
         let changed = before.abs_diff(after);
-        if self.options.ex && after == 0 && before > 0 && self.note.is_empty() {
+        let quiet = std::mem::take(&mut self.quiet);
+        if self.options.ex && after == 0 && before > 0 && self.note.is_empty() && !quiet {
             self.note = "--No lines in buffer--".to_owned();
         }
-        let quiet = std::mem::take(&mut self.quiet);
         if self.note.is_empty() && !quiet && changed > self.num("report") {
             self.note = match (changed, after > before) {
                 (1, true) => "1 more line".to_owned(),
@@ -391,6 +423,10 @@ impl Editor {
                 (n, true) => format!("{n} more lines"),
                 (n, false) => format!("{n} fewer lines"),
             };
+        }
+        if result.is_err() && self.ask && self.note.starts_with('"') {
+            // The commands before the one that failed have something to say too.
+            self.ahead = std::mem::take(&mut self.note);
         }
         self.warned = matches!(result, Err(MODIFIED));
         result
@@ -455,7 +491,7 @@ impl Editor {
                     self.diagnose(MODIFIED, out)?;
                     return Err("Unexpected end of file");
                 }
-                if self.options.ex && self.buffer.modified() {
+                if self.options.ex && self.any_modified() {
                     return Err("Unexpected end of file");
                 }
                 break;
@@ -576,8 +612,8 @@ impl Editor {
                     break;
                 }
                 if self.diagnose(err, &mut out).is_err() {
-                    if self.options.ex && self.buffer.modified() {
-                        let _ = self.preserve();
+                    if self.options.ex && self.any_modified() {
+                        let _ = self.preserve_all();
                     }
                     return 1;
                 }
@@ -613,9 +649,9 @@ impl Editor {
                 _ => break result,
             }
         };
-        if result.is_err() && self.options.ex && self.buffer.modified() {
+        if result.is_err() && self.options.ex && self.any_modified() {
             // The commands ended before the text was saved.
-            let _ = self.preserve();
+            let _ = self.preserve_all();
         }
         if out.flush().is_err() {
             return 1;

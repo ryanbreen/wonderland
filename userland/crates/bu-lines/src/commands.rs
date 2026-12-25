@@ -1,7 +1,10 @@
 use super::{
     address::{number, take},
     buffer::Text,
-    command_line, more, read_line, seen,
+    command_line,
+    maps::WindowCommand,
+    more, read_line, seen,
+    settings::Scope,
     substitute::replacement_field,
     Editor, Result, ADDRESS, MODIFIED, UNKNOWN, WRITE,
 };
@@ -176,6 +179,30 @@ fn moves(line: &[u8]) -> bool {
     line.first().is_some_and(address) && !stays
 }
 
+/// The command after a + in front of a file's name, which runs in that file.
+pub(crate) fn first_command(s: &mut &[u8]) -> Result<Option<Vec<u8>>> {
+    if s.starts_with(b"++") {
+        return Err("Invalid argument");
+    }
+    let Some(rest) = s.strip_prefix(b"+") else {
+        return Ok(None);
+    };
+    let mut command = Vec::new();
+    let mut at = 0;
+    while at < rest.len() && !rest[at].is_ascii_whitespace() {
+        if rest[at] == b'\\' && at + 1 < rest.len() {
+            at += 1;
+        }
+        command.push(rest[at]);
+        at += 1;
+    }
+    *s = rest[at..].trim_ascii_start();
+    if command.is_empty() {
+        command.push(b'$');
+    }
+    Ok(Some(command))
+}
+
 /// What comes after a substitution that asks. The lines of :g have its command, and the
 /// lines where it did not run yet by their identities.
 pub(crate) enum Later {
@@ -233,11 +260,61 @@ impl Editor {
             Later::Global(ids, text) => self.over_lines(ids, b'g', &text, &mut io::empty(), out),
         }
     }
+    /// Run the command that came with a file's name.
+    pub(crate) fn run_first(
+        &mut self,
+        command: Option<Vec<u8>>,
+        out: &mut dyn Write,
+    ) -> Result<()> {
+        let Some(command) = command else {
+            return Ok(());
+        };
+        let note = self.take_note();
+        let before = (self.buffer.dot, self.went.take());
+        if command.iter().all(u8::is_ascii_digit) {
+            // A number past the end is the last line.
+            let row = number(&mut &command[..])?.unwrap_or(1);
+            self.buffer.focus(row);
+            self.went = Some((self.buffer.dot, None));
+            self.note = note;
+            return Ok(());
+        }
+        if command.starts_with(b"/") && self.place.is_none() {
+            // The first line counts too for a pattern.
+            self.buffer.dot = self.buffer.len();
+        }
+        if let Err(error) = self.execute(&command, &mut io::empty(), out) {
+            (self.buffer.dot, self.went) = before;
+            self.ahead = note;
+            return Err(error);
+        }
+        if self.went.is_none() {
+            self.went = Some((self.buffer.dot, None));
+        }
+        if self.note.is_empty() {
+            self.note = note;
+        }
+        Ok(())
+    }
     /// End the editor, unless there is text to save. ed says so once.
-    fn leave_text(&mut self, force: bool) -> Result<()> {
-        if !force && self.buffer.modified() && (!self.warned || self.options.ex) {
+    fn leave_text(&mut self, force: bool, out: &mut dyn Write) -> Result<()> {
+        let modified = !force && self.buffer.modified();
+        if modified && !self.flag("hidden") && (!self.warned || self.options.ex) {
             return Err(MODIFIED);
         }
+        if self.window_command(WindowCommand::Quit, out)? {
+            return Ok(());
+        }
+        if !force {
+            self.check_arguments()?;
+        }
+        if modified && self.options.ex {
+            // Hidden text stays when a window closes, but not when the editor ends.
+            let name = self.name.clone();
+            return Err(self.blame_file(&name));
+        }
+        // Text that is not to be saved does not go with the text of other files.
+        self.check_others(out)?;
         self.quit = true;
         Ok(())
     }
@@ -430,6 +507,7 @@ impl Editor {
     ) -> Result<()> {
         let mut next = Some(line);
         while let Some(part) = next.take() {
+            self.asked_more = self.asked_more.saturating_sub(1);
             self.checkpoint()?;
             let before = (self.buffer.dot, self.buffer.revision(), self.went);
             let typed = std::mem::take(&mut self.typed);
@@ -498,7 +576,11 @@ impl Editor {
                 return Ok(());
             }
         }
-        let range = self.addresses(&mut s)?;
+        // The numbers before some commands are not those of lines.
+        let range = match ex.then(|| more::numbered(&mut s)).flatten() {
+            Some(range) => Some(range),
+            None => self.addresses(&mut s)?,
+        };
         s = s.trim_ascii_start();
         let dot = self.buffer.dot;
         let len = self.buffer.len();
@@ -730,10 +812,11 @@ impl Editor {
                     return Err("Invalid command suffix");
                 }
                 let key = take(&mut s)?;
-                if !key.is_ascii_lowercase() {
+                if !key.is_ascii_lowercase() && !(ex && key.is_ascii_alphabetic()) {
                     return Err("Invalid mark character");
                 }
                 print = self.print_suffix(s)?;
+                self.forget_far_marks(|other| other == key);
                 self.buffer.mark(key, hi, 0)?;
             }
             b'm' | b't' => {
@@ -796,16 +879,28 @@ impl Editor {
                 if !ex && !s.is_empty() && !s[0].is_ascii_whitespace() {
                     return Err("Unexpected command suffix");
                 }
-                self.file_command(cmd, range, s.trim_ascii_start(), force, out)?;
+                let mut s = s.trim_ascii_start();
+                let first = match ex && cmd == b'e' {
+                    true => first_command(&mut s)?,
+                    false => None,
+                };
+                self.file_command(cmd, range, s, force, out)?;
+                self.run_first(first, out)?;
                 if cmd == b'X' {
                     // Measured: wq does not leave text that its file does not have, in ed
                     // and in ex.
-                    self.leave_text(force)?;
+                    self.leave_text(force, out)?;
                 }
             }
             b'!' => self.escape(range, s, out)?,
             b'F' if ex => self.show_args(out)?,
-            b'N' | b'L' if ex => self.advance(cmd == b'L', force, s.trim_ascii(), out)?,
+            b'N' | b'L' if ex => {
+                let mut s = s.trim_ascii();
+                let first = first_command(&mut s)?;
+                let count = range.map_or(1, |r| r.1);
+                self.advance(cmd == b'L', force, count, s, out)?;
+                self.run_first(first, out)?;
+            }
             b'I' if ex => {
                 if !force && self.buffer.modified() && !self.name.starts_with(b"/") {
                     return Err(MODIFIED);
@@ -897,9 +992,9 @@ impl Editor {
                 if !ex {
                     self.print_suffix(s)?;
                 }
-                self.leave_text(force || cmd == b'Q')?;
+                self.leave_text(force || cmd == b'Q', out)?;
             }
-            b'S' if ex => self.set(s, out)?,
+            b'S' if ex => self.set_options(Scope::Both, s, out)?,
             b'@' if ex => self.source(&self.filename(s.trim_ascii_start())?, out)?,
             b'z' if ex && matches!(s.first(), Some(b'-' | b'.' | b'=' | b'^')) => {
                 let style = take(&mut s)?;

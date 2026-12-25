@@ -787,16 +787,6 @@ impl Visual {
                 }
                 p = self.search_from(from, &pattern, self.backward, n)?.0;
             }
-            (0, 15 | 9) => {
-                (p, shape) = (
-                    self.jump(if keys.1 == 15 {
-                        n as isize
-                    } else {
-                        -(n as isize)
-                    })?,
-                    Exclusive,
-                )
-            }
             (b'g', b';' | b',') => {
                 let back = keys.1 == b';';
                 p = self.go_to_change(if back { n as isize } else { -(n as isize) })?;

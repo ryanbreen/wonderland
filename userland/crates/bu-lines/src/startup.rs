@@ -54,6 +54,37 @@ fn is(line: &[u8], names: &[&str]) -> bool {
     names.iter().any(|name| name.as_bytes() == word)
 }
 
+/// Where the commands of a file print. What the last one said of a file waits here, and is
+/// lost when the next has something to say of one.
+struct Output<'a> {
+    kept: String,
+    out: &'a mut dyn Write,
+}
+
+impl Output<'_> {
+    fn release(&mut self) -> Result<()> {
+        self.write_all(b"").map_err(|_| WRITE)
+    }
+}
+
+impl Write for Output<'_> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.write_all(bytes)?;
+        Ok(bytes.len())
+    }
+    fn write_all(&mut self, bytes: &[u8]) -> io::Result<()> {
+        let kept = std::mem::take(&mut self.kept);
+        if !kept.is_empty() {
+            writeln!(self.out, "{kept}")?;
+        }
+        self.out.write_all(bytes)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.write_all(b"")?;
+        self.out.flush()
+    }
+}
+
 /// A file's lines, where one that starts with a backslash goes on with the one before it.
 /// Each comes with its number.
 fn logical_lines(text: &[u8]) -> Vec<(usize, Vec<u8>)> {
@@ -268,6 +299,12 @@ impl Editor {
     ) -> Result<()> {
         let lines = logical_lines(text);
         let mut at = 0;
+        // Whether a command said something. How many lines came or went is only said first.
+        let mut told = false;
+        let out = &mut Output {
+            kept: String::new(),
+            out,
+        };
         self.sources.push((name.to_vec(), 0));
         while at < lines.len() && !self.done() {
             let (number, line) = &lines[at];
@@ -299,9 +336,23 @@ impl Editor {
                     }
                 }
                 Ok(()) if !self.starting && !self.options.script => {
+                    // Measured: what is said of a file takes the place of what the last
+                    // command said of one.
                     let note = self.take_note();
-                    if !note.is_empty() {
+                    if self.ask && (note.starts_with('"') || note.ends_with(" yanked")) {
+                        if note.contains("\" ") && note.contains(" --") {
+                            // What :f says takes the place of nothing.
+                            out.release()?;
+                        }
+                        out.kept = note;
+                        told = true;
+                    } else if self.ask && note.contains(" substitution") {
+                        // Nothing is said of these, and what was said before stays.
+                        out.release()?;
+                        told = true;
+                    } else if !note.is_empty() && !(self.ask && told) {
                         writeln!(out, "{note}").map_err(|_| WRITE)?;
+                        told = true;
                     }
                 }
                 Ok(()) => (),
@@ -315,7 +366,7 @@ impl Editor {
             }
         }
         self.sources.pop();
-        Ok(())
+        out.release()
     }
 
     /// Say what is wrong with a line of a file whose commands run, and where it is.

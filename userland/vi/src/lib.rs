@@ -332,8 +332,8 @@ pub fn run_with_args(
             vi.sync();
         }
         let result = screen(&mut vi, &mut keys, record.as_ref());
-        if !matches!(result, Ok(None)) && vi.editor.buffer.modified() {
-            if let Err(e) = vi.editor.preserve() {
+        if !matches!(result, Ok(None)) && vi.editor.any_modified() {
+            if let Err(e) = vi.editor.preserve_all() {
                 let _ = writeln!(io::stderr(), "{e}");
             }
         }
@@ -465,6 +465,9 @@ fn screen(
                     match pager.key(key, tty.size().0) {
                         After::Stay => continue,
                         done => {
+                            if key == &Key::Byte(b':') {
+                                vi.covered = Some(pager.screen(&vi.drawn, tty.size().0));
+                            }
                             vi.pager = None;
                             vi.unsay();
                             if matches!(done, After::Done) {
@@ -510,7 +513,10 @@ fn screen(
                         vi.message.extend_from_slice(line);
                     }
                 } else if out.screen.is_some() && !out.text.is_empty() {
-                    let text = std::mem::take(&mut out.text);
+                    let mut text = std::mem::take(&mut out.text);
+                    if std::mem::take(&mut vi.noted) && !vi.editor.table {
+                        text.extend_from_slice(&vi.message);
+                    }
                     vi.print(&text, tty.size().0);
                 }
                 let left = std::mem::take(&mut out.text);

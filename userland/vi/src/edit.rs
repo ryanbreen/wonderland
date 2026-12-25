@@ -79,6 +79,7 @@ pub(crate) struct Look {
     /// How many lines are after the last one on the screen, and the rows down to it.
     pub(crate) after: usize,
     pub(crate) rows: usize,
+    pub(crate) end: usize,
 }
 
 /// What a message that is too long for its line loses.
@@ -117,6 +118,8 @@ pub struct Visual {
     pub message: Vec<u8>,
     /// Whether the last key had something to say.
     pub said: bool,
+    /// The message comes after what the command printed.
+    pub(crate) noted: bool,
     /// The message is only what was typed, which the screen loses when it scrolls.
     pub(crate) typed: bool,
     /// The top of the screen and the rows above it before it showed where the search that is
@@ -132,6 +135,9 @@ pub struct Visual {
     pub(crate) unseen: Vec<u8>,
     /// Output that covers the text.
     pub pager: Option<Pager>,
+    /// What was on the screen with such output when a command line started, which stays
+    /// until the command has run.
+    pub(crate) covered: Option<Vec<Vec<u8>>>,
     pub prompt: Prompt,
     pub asking: Option<u8>,
     /// The other end of a selection.
@@ -151,14 +157,14 @@ pub struct Visual {
     pub recording: Option<(u8, Vec<u8>)>,
     /// The command line is that of the operator !, which dot repeats.
     pub(crate) filtering: bool,
-    /// Where jumps came from, with their lines, and how many of them Ctrl-O went back.
-    pub(crate) jumps: Vec<(u64, usize)>,
+    /// How many jumps of the list Ctrl-O went back.
     pub(crate) jumped: usize,
-    /// Where changes were, and how many of them g; went back.
-    changes: Vec<(u64, usize)>,
-    /// How many changes the buffer had when the list was last up to date.
+    /// How many changes the buffer had when the list of them was last up to date, and how
+    /// many of them g; went back.
     made: usize,
     change: Option<usize>,
+    /// Whether the cursor goes to the middle of the screen, as in a file that comes back.
+    pub(crate) middle: bool,
     pub(crate) selected: Option<Selection>,
     pub(crate) expansion: usize,
     /// How a v, a V, or a Ctrl-V after an operator changes what it takes.
@@ -274,6 +280,8 @@ impl Visual {
             } else {
                 explained
             });
+            self.cut = Cut::Never;
+            self.noted = true;
             let line = self.message.clone();
             self.editor.messages.push(line);
         }
@@ -396,13 +404,14 @@ impl Visual {
             return;
         };
         self.change = None;
-        match self.changes.last_mut().filter(|last| last.0 == id) {
+        let changes = &mut self.editor.buffer.changes;
+        match changes.last_mut().filter(|last| last.0 == id) {
             Some(last) => last.1 = col,
-            None => self.changes.push((id, col)),
+            None => changes.push((id, col)),
         }
         // Vim's reference manual, changelist: it keeps 100.
-        let extra = self.changes.len().saturating_sub(100);
-        self.changes.drain(..extra);
+        let extra = changes.len().saturating_sub(100);
+        changes.drain(..extra);
     }
 
     /// Whether the next key is a character or a name, and not a command.
@@ -578,9 +587,10 @@ impl Visual {
             (b'm', r) if r.is_ascii_alphabetic() || matches!(r, b'\'' | b'`') => {
                 self.count = 0;
                 let r = if r == b'`' { b'\'' } else { r };
+                self.editor.forget_far_marks(|name| name == r);
                 self.editor.buffer.mark(r, self.pos.row, self.pos.col)
             }
-            (b'\'' | b'`', r) => self.go_to_mark(prefix, r),
+            (b'\'' | b'`', r) => self.go_to_mark(prefix, r, out),
             (b'f' | b'F' | b't' | b'T', _) => {
                 let (op, n) = self.take_count()?;
                 let target = if entered { b"\r" } else { character };
@@ -636,9 +646,20 @@ impl Visual {
         }
     }
 
-    fn go_to_mark(&mut self, prefix: u8, mark: u8) -> Result<()> {
+    fn go_to_mark(&mut self, prefix: u8, mark: u8, out: &mut dyn io::Write) -> Result<()> {
         let (op, _) = self.take_count()?;
         let mark = if mark == b'`' { b'\'' } else { mark };
+        if let Some((file, place)) = self.editor.far_mark(mark) {
+            if op.is_some() || self.anchor.is_some() {
+                return Err("Unset mark");
+            }
+            self.go_to_buffer(file, Some(place), out)?;
+            self.jumped = 0;
+            if prefix == b'\'' {
+                self.pos.col = first(self.line(self.pos.row));
+            }
+            return Ok(());
+        }
         let (row, col) = match self.editor.buffer.marked(mark) {
             // Without a jump before it, the context mark is the start of the text.
             Err("Unset mark") if mark == b'\'' => (1, 0),
@@ -979,7 +1000,21 @@ impl Visual {
                 self.redraw = true;
                 self.say("");
             }
-            (0, 30) => self.ex(b"e #", out)?,
+            (0, 15 | 9) => {
+                let back = k == 15;
+                self.jump(if back { n as isize } else { -(n as isize) }, out)?;
+            }
+            (0, 30) => {
+                let number = match count {
+                    0 => self.editor.alternate().ok_or("No alternate filename")?,
+                    number => number,
+                };
+                if self.editor.name_of(number).is_none() {
+                    let text = number.to_string();
+                    return Err(self.editor.blame(text.as_bytes(), "Buffer not found"));
+                }
+                self.go_to_buffer(number, None, out)?;
+            }
             (0, 29) => {
                 let line = self.line(self.pos.row);
                 let mut start = self.pos.col;
@@ -1062,6 +1097,9 @@ impl Visual {
         self.repeating = true;
         for k in keys {
             self.raw_key(k, out);
+            if self.inserting && !self.said {
+                self.message.clear();
+            }
             if self.failed {
                 break;
             }
@@ -1174,16 +1212,23 @@ impl Visual {
         let note = self.editor.take_note();
         if result.is_ok() && !note.is_empty() {
             self.say(note);
+            self.noted = true;
             if name.starts_with(b"r") {
                 self.cut = Cut::Middle;
+            } else if name.starts_with(b"f") {
+                self.cut = Cut::Never;
             }
         }
+        let loaded = self.editor.loaded;
         self.arrive(old);
         if result.is_ok() && name.trim_ascii().is_empty() {
             // A line's number alone is a jump.
             self.context(start);
         }
-        if self.message == echo && lines != self.editor.buffer.len() {
+        if self.message == echo && matches!(line.first(), Some(b'/' | b'?')) {
+            self.unsay();
+        }
+        if self.message == echo && lines != self.editor.buffer.len() && !loaded {
             self.unsay();
         }
         result
@@ -1191,11 +1236,13 @@ impl Visual {
 
     /// Put the cursor where a command line left it.
     fn arrive(&mut self, old: (usize, u64)) {
-        if self.editor.loaded {
-            self.original = None;
-            self.watched = None;
-            (self.top, self.left) = (1, 0);
+        if std::mem::take(&mut self.editor.loaded) {
+            self.start_text();
             self.sync();
+            if let Some(place) = self.editor.went.take() {
+                self.go(place);
+                self.middle = place.1.is_some();
+            }
         } else if let Some(place) = self.editor.went.take() {
             self.go(place);
         } else if self.editor.typed {
@@ -1209,57 +1256,98 @@ impl Visual {
         self.go_to_question();
     }
 
+    /// Forget what belongs to the text that was here, because there is another now.
+    fn start_text(&mut self) {
+        (self.original, self.watched) = (None, None);
+        self.watched_lines = self.editor.buffer.len();
+        (self.top, self.skip, self.left) = (1, 0, 0);
+        self.settled = None;
+        self.made = self.editor.buffer.made();
+        self.change = None;
+        self.jumped = 0;
+    }
+
+    /// Go to another file, and to a place in it, or to where its cursor was.
+    pub(crate) fn go_to_buffer(
+        &mut self,
+        file: usize,
+        place: Option<(usize, usize)>,
+        out: &mut dyn io::Write,
+    ) -> Result<()> {
+        self.locate();
+        let old = (self.editor.buffer.current(), self.editor.buffer.revision());
+        let result = self.run_command(|editor| editor.jump_to(file, place, out));
+        let note = self.editor.take_note();
+        if result.is_ok() {
+            self.say(note);
+        }
+        self.arrive(old);
+        result
+    }
+
     /// Remember where a jump came from, for '' and ``.
     pub(crate) fn context(&mut self, from: Pos) {
         if from != self.pos {
             let _ = self.editor.buffer.mark(b'\'', from.row, from.col);
-            self.leave_jump(from);
+            self.editor.leave_jump(from.row, from.col);
+            self.jumped = 0;
         }
-    }
-
-    /// Put a place at the end of the jump list, where each line is once.
-    fn leave_jump(&mut self, from: Pos) {
-        if let Some(id) = self.editor.buffer.line_id(from.row) {
-            self.jumps.retain(|jump| jump.0 != id);
-            self.jumps.push((id, from.col));
-            // Vim's reference manual, jumplist: it keeps 100.
-            let extra = self.jumps.len().saturating_sub(100);
-            self.jumps.drain(..extra);
-        }
-        self.jumped = 0;
     }
 
     /// Go back in the jump list, or forward with a negative count.
-    pub(crate) fn jump(&mut self, by: isize) -> Result<Pos> {
+    pub(crate) fn jump(&mut self, by: isize, out: &mut dyn io::Write) -> Result<()> {
         if self.jumped == 0 && by > 0 {
             // Where the cursor is now comes after the others, so that Tab returns to it.
-            let known = self.jumps.len();
+            let known = self.editor.count_jumps();
             let here = self.pos;
-            let id = self.editor.buffer.line_id(here.row);
-            let last = self.jumps.last().map(|jump| jump.0) == id;
+            let place = known.checked_sub(1).and_then(|at| self.editor.jump(at));
+            let last =
+                place.is_some_and(|(file, row, _)| (file, row) == (self.editor.number(), here.row));
             if known == 0 || last && known == 1 {
                 return Err("No more lines");
             }
-            self.leave_jump(here);
+            self.editor.leave_jump(here.row, here.col);
             self.jumped = 1;
         }
+        let count = self.editor.count_jumps();
         let to = self.jumped.checked_add_signed(by);
-        let to = to.filter(|to| (1..=self.jumps.len()).contains(to));
+        let to = to.filter(|to| (1..=count).contains(to));
         let to = to.ok_or("No more lines")?;
+        let (file, row, col) = self.editor.jump(count - to).ok_or("The line is gone")?;
+        if file != self.editor.number() {
+            self.go_to_buffer(file, Some((row, col)), out)?;
+        } else {
+            self.pos = self.clamp(Pos::new(row, col), false);
+            self.goal = None;
+        }
         self.jumped = to;
-        let (id, col) = self.jumps[self.jumps.len() - to];
-        let row = self.editor.buffer.position(id).ok_or("The line is gone")?;
-        Ok(self.clamp(Pos::new(row, col), false))
+        Ok(())
     }
 
     fn list_jumps(&self, out: &mut dyn io::Write) -> Result<()> {
-        let at = self.jumps.len() - self.jumped;
-        self.list_places(" jump line  col file/text", 2, &self.jumps, at, out)
+        let count = self.editor.count_jumps();
+        let place = |at| {
+            let (file, row, col) = self.editor.jump(at)?;
+            let text = match file == self.editor.number() {
+                true => self.line(row).trim_ascii_start(),
+                false => self.editor.name_of(file)?,
+            };
+            Some((row, col, text))
+        };
+        let at = count - self.jumped.min(count);
+        let places: Vec<_> = (0..count).map(place).collect();
+        self.list_places(" jump line  col file/text", 2, &places, at, out)
     }
 
     fn list_changes(&self, out: &mut dyn io::Write) -> Result<()> {
-        let at = self.change.unwrap_or(self.changes.len());
-        self.list_places("change line  col text", 3, &self.changes, at, out)
+        let changes = &self.editor.buffer.changes;
+        let at = self.change.unwrap_or(changes.len());
+        let place = |&(id, col): &(u64, usize)| {
+            let row = self.editor.buffer.position(id)?;
+            Some((row, col, self.line(row).trim_ascii_start()))
+        };
+        let places: Vec<_> = changes.iter().map(place).collect();
+        self.list_places("change line  col text", 3, &places, at, out)
     }
 
     /// List places, each with how far it is from the one that the next step starts from.
@@ -1267,19 +1355,19 @@ impl Visual {
         &self,
         title: &str,
         width: usize,
-        places: &[(u64, usize)],
+        places: &[Option<(usize, usize, &[u8])>],
         at: usize,
         out: &mut dyn io::Write,
     ) -> Result<()> {
         let mut text = format!("{title}\n").into_bytes();
-        for (i, &(id, col)) in places.iter().enumerate() {
-            let Some(row) = self.editor.buffer.position(id) else {
+        for (i, place) in places.iter().enumerate() {
+            let Some((row, col, line)) = place else {
                 continue;
             };
             let sign = if i == at { '>' } else { ' ' };
             let far = i.abs_diff(at);
             text.extend(format!("{sign} {far:>width$} {row:5} {col:4} ").bytes());
-            text.extend_from_slice(self.line(row).trim_ascii_start());
+            text.extend_from_slice(line);
             text.push(b'\n');
         }
         if at >= places.len() {
@@ -1291,7 +1379,8 @@ impl Visual {
     /// Go to an older change, or with a negative count to a newer one.
     pub(crate) fn go_to_change(&mut self, by: isize) -> Result<Pos> {
         const NONE: &str = "E664: Changelist is empty";
-        let last = self.changes.len().checked_sub(1).ok_or(NONE)?;
+        let changes = &self.editor.buffer.changes;
+        let last = changes.len().checked_sub(1).ok_or(NONE)?;
         let to = match self.change {
             // The first step goes to the last change.
             None if by > 0 => (last + 1).saturating_sub(by.unsigned_abs()),
@@ -1300,8 +1389,8 @@ impl Visual {
             Some(at) if by < 0 && at >= last => return Err("E663: At end of changelist"),
             Some(at) => at.saturating_add_signed(-by).min(last),
         };
+        let (id, col) = changes[to];
         self.change = Some(to);
-        let (id, col) = self.changes[to];
         let row = self.editor.buffer.position(id).ok_or("The line is gone")?;
         Ok(self.clamp(Pos::new(row, col), false))
     }

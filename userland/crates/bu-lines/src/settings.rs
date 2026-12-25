@@ -29,6 +29,7 @@ const OPTIONS: &[Entry] = &[
     ("expandtab", "et", Flag(false)),
     ("exrc", "", Flag(false)),
     ("gdefault", "gd", Flag(false)),
+    ("hidden", "hid", Flag(false)),
     ("hlsearch", "hls", Flag(false)),
     ("ignorecase", "ic", Flag(false)),
     ("incsearch", "is", Flag(false)),
@@ -103,7 +104,6 @@ const FIXED: &[(&str, &str, &[&str])] = &[
     ("fileformat", "ff", &["=unix"]),
     ("fileformats", "ffs", &["=unix"]),
     ("fixendofline", "fixeol", &[""]),
-    ("hidden", "hid", &["no"]),
     ("laststatus", "ls", &["=0", "=1"]),
     ("lazyredraw", "lz", &["no"]),
     ("modeline", "ml", &["no"]),
@@ -134,7 +134,67 @@ fn lookup(key: &[u8]) -> Option<Entry> {
     })
 }
 
+/// Options that each file has values of its own for, or each window that shows one.
+const LOCAL: &[&str] = &[
+    "autoindent",
+    "expandtab",
+    "linebreak",
+    "list",
+    "nrformats",
+    "number",
+    "numberwidth",
+    "readonly",
+    "relativenumber",
+    "shiftwidth",
+    "smartindent",
+    "softtabstop",
+    "swapfile",
+    "tabstop",
+    "textwidth",
+    "wrap",
+    "wrapmargin",
+];
+/// Those of them that belong to the window.
+const OF_WINDOW: &[&str] = &[
+    "linebreak",
+    "list",
+    "number",
+    "numberwidth",
+    "relativenumber",
+    "wrap",
+];
+
+/// The values that a file or a window has of its options. One that is not there has its
+/// default.
+#[derive(Clone, Default)]
+pub struct Local {
+    flags: BTreeMap<&'static str, bool>,
+    numbers: BTreeMap<&'static str, usize>,
+    strings: BTreeMap<&'static str, Vec<u8>>,
+}
+
+impl Local {
+    pub(crate) fn is_readonly(&self) -> bool {
+        self.flags.get("readonly").copied().unwrap_or(false)
+    }
+}
+
+/// Which values a command sets.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Scope {
+    Both,
+    /// Only those of the file and the window.
+    Local,
+    /// Only those that a new file starts with.
+    Global,
+}
+
 pub(crate) struct Settings {
+    /// The local options of a file that is new, and whether each file is read-only at first.
+    fresh: Local,
+    pub(crate) only_read: bool,
+    /// What the last command set.
+    touched: Vec<&'static str>,
     flags: BTreeMap<&'static str, bool>,
     numbers: BTreeMap<&'static str, usize>,
     strings: BTreeMap<&'static str, Vec<u8>>,
@@ -147,6 +207,9 @@ impl Default for Settings {
     fn default() -> Self {
         let env = |key| std::env::var_os(key).unwrap_or_default().into_vec();
         Self {
+            fresh: Local::default(),
+            only_read: false,
+            touched: Vec::new(),
             flags: BTreeMap::new(),
             numbers: BTreeMap::new(),
             strings: BTreeMap::new(),
@@ -157,6 +220,15 @@ impl Default for Settings {
                 .and_then(|n| n.parse().ok())
                 .filter(|&n| n > 0),
         }
+    }
+}
+
+impl Settings {
+    /// The options of a file that is new.
+    pub(crate) fn fresh(&self) -> Local {
+        let mut fresh = self.fresh.clone();
+        fresh.flags.insert("readonly", self.only_read);
+        fresh
     }
 }
 
@@ -193,6 +265,94 @@ impl Editor {
     /// An option's value as the editor uses it now.
     pub fn flag(&self, name: &str) -> bool {
         self.stored_flag(name) && !(PASTED.contains(&name) && self.stored_flag("paste"))
+    }
+
+    /// The values of the options that belong to the file and the window.
+    pub(crate) fn local(&self) -> Local {
+        self.some_of(LOCAL)
+    }
+    /// The values of the options that belong to the window.
+    pub fn window_options(&self) -> Local {
+        self.some_of(OF_WINDOW)
+    }
+    fn some_of(&self, names: &[&'static str]) -> Local {
+        let mut local = Local::default();
+        for &name in names {
+            match lookup(name.as_bytes()) {
+                Some((_, _, Flag(_))) => {
+                    local.flags.insert(name, self.stored_flag(name));
+                }
+                Some((_, _, Number(_))) => {
+                    local.numbers.insert(name, self.stored_number(name));
+                }
+                Some((_, _, Text(_))) => {
+                    local.strings.insert(name, self.value(name).to_vec());
+                }
+                None => {}
+            }
+        }
+        local
+    }
+    pub(crate) fn set_local(&mut self, local: Local) {
+        self.take_options(&local, LOCAL);
+    }
+    /// Use the options of another window.
+    pub fn set_window_options(&mut self, local: &Local) {
+        self.take_options(local, OF_WINDOW);
+    }
+    fn take_options(&mut self, local: &Local, names: &[&'static str]) {
+        for &name in names {
+            match lookup(name.as_bytes()) {
+                Some((_, _, Flag(default))) => {
+                    self.set_flag(name, local.flags.get(name).copied().unwrap_or(default));
+                }
+                Some((_, _, Number(default))) => {
+                    let value = local.numbers.get(name).copied().unwrap_or(default);
+                    self.settings.numbers.insert(name, value);
+                }
+                Some((_, _, Text(default))) => {
+                    let value = local.strings.get(name).map_or(default, Vec::as_slice);
+                    self.settings.strings.insert(name, value.to_vec());
+                }
+                None => {}
+            }
+        }
+    }
+
+    /// :set, :setlocal, and :setglobal.
+    pub(crate) fn set_options(
+        &mut self,
+        scope: Scope,
+        args: &[u8],
+        out: &mut dyn Write,
+    ) -> Result<()> {
+        let before = self.local();
+        if scope == Scope::Global {
+            // The values of a new file take the place of this one's for a moment.
+            let fresh = self.settings.fresh.clone();
+            self.set_local(fresh);
+        }
+        self.settings.touched.clear();
+        let result = self.set(args, out);
+        if scope != Scope::Local {
+            let new = self.local();
+            for name in std::mem::take(&mut self.settings.touched) {
+                let fresh = &mut self.settings.fresh;
+                if let Some(value) = new.flags.get(name) {
+                    fresh.flags.insert(name, *value);
+                }
+                if let Some(value) = new.numbers.get(name) {
+                    fresh.numbers.insert(name, *value);
+                }
+                if let Some(value) = new.strings.get(name) {
+                    fresh.strings.insert(name, value.clone());
+                }
+            }
+        }
+        if scope == Scope::Global {
+            self.set_local(before);
+        }
+        result
     }
 
     fn stored_flag(&self, name: &str) -> bool {
@@ -331,7 +491,7 @@ impl Editor {
         .map_err(|_| WRITE)
     }
 
-    fn set_flag(&mut self, key: &'static str, on: bool) {
+    pub(crate) fn set_flag(&mut self, key: &'static str, on: bool) {
         match key {
             "number" => self.numbered = on,
             "ignorecase" => self.ignore_case = on,
@@ -398,6 +558,7 @@ impl Editor {
             *s = blanks(&whole[whole.iter().take_while(|b| !blank(b)).count()..]);
             return fixed(&whole[..whole.len() - rest.len()], rest);
         };
+        self.settings.touched.push(key);
         if let Some(tail) = rest.strip_prefix(b"&") {
             *s = tail;
             return self.set_default(entry);

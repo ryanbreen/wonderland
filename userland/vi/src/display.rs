@@ -559,7 +559,7 @@ impl Visual {
             cells: text.len(),
         };
         let cut = has(b"truncate");
-        if has(b"lastline") && !cut || cut {
+        if has(b"lastline") || cut {
             let rows = self.rows();
             let room = height - out.len() - usize::from(cut);
             if room > 0 {
@@ -591,6 +591,7 @@ impl Visual {
         let cols = cols.max(1);
         self.cols = cols;
         self.editor.set_screen(rows);
+        self.editor.cols = Some(cols);
         let most = match self.editor.open_mode() {
             true => 1,
             false => self.lowered.unwrap_or(rows),
@@ -610,8 +611,22 @@ impl Visual {
         let (painted, mut cursor) = self.text_rows(here, true);
         let mut lines: Vec<Vec<u8>> = painted.into_iter().map(|row| row.text).collect();
         lines.resize(rows, Vec::new());
+        if self.asking == Some(b':') && self.pager.is_none() {
+            if let Some(covered) = &self.covered {
+                let mut screen: Vec<_> = covered.iter().map(|t| one_row(t, 0, cols)).collect();
+                screen.resize(rows, Vec::new());
+                let cursor = self.last_row(&mut screen[rows - 1], here, (rows, cols));
+                let cursor = cursor.unwrap_or((rows, 1));
+                return (screen, cursor.0, cursor.1);
+            }
+        }
+        let covered = self.covered.take();
         if let Some(pager) = &self.pager {
-            // Measured: what is printed comes under the text as it was before the command.
+            // Measured: what is printed comes under the text as it was before the command,
+            // or under earlier output.
+            if let Some(covered) = covered {
+                self.drawn = covered;
+            }
             self.drawn.resize(rows - 1, Vec::new());
             let screen = pager.screen(&self.drawn, rows);
             let mut screen: Vec<_> = screen.iter().map(|text| one_row(text, 0, cols)).collect();

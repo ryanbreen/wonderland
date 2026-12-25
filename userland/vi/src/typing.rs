@@ -1,8 +1,8 @@
 //! How keys come in: as they are typed, from a mapping, from a register, or from :normal.
-use crate::edit::{word, Look, Result, Visual, ESCAPE, MAX_COUNT};
+use crate::edit::{word, Cut, Look, Result, Visual, ESCAPE, MAX_COUNT};
 use crate::motion::{first, Pos};
 use bu_bytes::ByteSlice;
-use bu_lines::{Editor, Typist};
+use bu_lines::{Editor, Typist, WindowCommand};
 use bu_screen::Key;
 use std::{any::Any, io, time::Duration};
 
@@ -18,7 +18,7 @@ impl Visual {
             self.feed(key, out);
             return;
         }
-        (self.said, self.typed) = (false, false);
+        (self.said, self.typed, self.noted) = (false, false, false);
         if let Some(view) = self.previewed.take() {
             (self.top, self.skip) = view;
         }
@@ -33,6 +33,7 @@ impl Visual {
             mode: self.mode(),
             asking: self.asking,
             top: self.top,
+            end: self.end(),
             after: self.end().saturating_sub(bottom),
             rows: self.between(self.top, bottom + 1),
         }
@@ -51,7 +52,14 @@ impl Visual {
         let height = self.height as isize;
         let moved = self.rows_since(before.top);
         let scrolled = moved != 0 && (3 - height..height).contains(&moved);
-        if !self.said && (!same || scrolled) || self.typed && scrolled {
+        // Measured: what :r says goes when the lines below it move on the screen.
+        let read = self.cut == Cut::Middle && self.said && {
+            let new = self.end().saturating_sub(before.end);
+            let below = before.end.saturating_sub(before.after);
+            let room = below.saturating_sub(self.pos.row.saturating_sub(1));
+            self.top != before.top || (1..room.saturating_sub(1)).contains(&new)
+        };
+        if !self.said && (!same || scrolled) || self.typed && scrolled || read {
             self.message.clear();
         }
     }
@@ -105,7 +113,7 @@ impl Visual {
             self.settle(true, out);
             return;
         }
-        (self.said, self.typed) = (false, false);
+        (self.said, self.typed, self.noted) = (false, false, false);
         let before = self.look();
         self.settle(true, out);
         self.settle_message(before);
@@ -228,6 +236,15 @@ impl Typist for Visual {
         self.editor.buffer.focus(self.pos.row);
         self.editor.cursor = self.pos.col;
         std::mem::swap(&mut self.editor, editor);
+    }
+
+    fn window(
+        &mut self,
+        _editor: &mut Editor,
+        _command: WindowCommand,
+        _out: &mut dyn io::Write,
+    ) -> Result<bool> {
+        Ok(false)
     }
 
     fn into_any(self: Box<Self>) -> Box<dyn Any> {

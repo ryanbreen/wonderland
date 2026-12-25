@@ -13,7 +13,45 @@ pub trait Typist {
         mapped: bool,
         out: &mut dyn Write,
     );
+    /// Do what a command wants of the windows. Returns whether that was all of it, which it
+    /// is not for one that closes the last window.
+    fn window(
+        &mut self,
+        editor: &mut Editor,
+        command: WindowCommand,
+        out: &mut dyn Write,
+    ) -> Result<bool>;
     fn into_any(self: Box<Self>) -> Box<dyn Any>;
+}
+
+/// What a command wants of the windows: Vim's reference manual, windows.txt.
+#[derive(Clone, Debug)]
+pub enum WindowCommand {
+    /// Close the window, or with the last one end the editor.
+    Quit,
+    /// Close the window, whose text stays.
+    Hide,
+}
+
+impl Editor {
+    pub(crate) fn window_command(
+        &mut self,
+        command: WindowCommand,
+        out: &mut dyn Write,
+    ) -> Result<bool> {
+        if !self.ask {
+            return match command {
+                WindowCommand::Quit | WindowCommand::Hide => Ok(false),
+            };
+        }
+        let mut typist = self
+            .typist
+            .take()
+            .ok_or("Recursive use of a window command")?;
+        let result = typist.window(self, command, out);
+        self.typist = Some(typist);
+        result
+    }
 }
 
 /// The keys that take the place of others.

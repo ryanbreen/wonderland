@@ -37,7 +37,64 @@ const MESSAGES: &[(&str, &str, bool)] = &[
         false,
     ),
     (ADDRESS, "E16: Invalid range", false),
+    (
+        "Another window has this text",
+        "E444: Cannot close last window",
+        false,
+    ),
     ("Argument required", "E471: Argument required", false),
+    (
+        "Buffer with this name already exists",
+        "E95: Buffer with this name already exists",
+        false,
+    ),
+    (
+        "Cannot unload last buffer",
+        "E90: Cannot unload last buffer",
+        false,
+    ),
+    (
+        "File is loaded in another buffer",
+        "E139: File is loaded in another buffer",
+        false,
+    ),
+    ("More than one match", "E93: More than one match for", true),
+    (
+        "No buffers were deleted",
+        "E516: No buffers were deleted",
+        false,
+    ),
+    (
+        "No buffers were unloaded",
+        "E515: No buffers were unloaded",
+        false,
+    ),
+    (
+        "No buffers were wiped out",
+        "E517: No buffers were wiped out",
+        false,
+    ),
+    (
+        "No file name for buffer",
+        "E141: No file name for buffer",
+        true,
+    ),
+    ("No matching buffer", "E94: No matching buffer for", true),
+    (
+        "No modified buffer found",
+        "E84: No modified buffer found",
+        false,
+    ),
+    (
+        "No name for #",
+        "E194: No alternate file name to substitute for '#'",
+        false,
+    ),
+    (
+        "There is no listed buffer",
+        "E85: There is no listed buffer",
+        false,
+    ),
     (
         "Cannot change directory",
         "E344: Can't find directory",
@@ -158,6 +215,11 @@ impl Editor {
         ) {
             detail.clone_from(&self.last_pattern);
         }
+        if error == super::buffers::UNSAVED {
+            let start = b"E37: No write since last change\n\
+                E162: No write since last change for buffer \"";
+            return [&start[..], &detail, b"\""].concat();
+        }
         if error == "Cannot open output file" {
             return [b"\"", &detail[..], b"\" E212: Can't open file for writing"].concat();
         }
@@ -166,14 +228,36 @@ impl Editor {
             .find(|(own, ..)| *own == error)
             .map_or((error, false), |&(_, text, named)| (text, named));
         let mut text = text.as_bytes().to_vec();
+        let detail = &detail[..];
+        text = match error {
+            "More files" => [b"E173: ", detail].concat(),
+            "No such buffer" => [b"E86: Buffer ", detail, b" does not exist"].concat(),
+            "Buffer not found" => [b"E92: Buffer ", detail, b" not found"].concat(),
+            "Buffer not saved" => [
+                b"E89: No write since last change for buffer ",
+                detail,
+                b" (add ! to override)",
+            ]
+            .concat(),
+            _ => text,
+        };
         if named && !detail.is_empty() {
             // These name a thing, and the others quote what was typed.
             let quiet = matches!(
                 error,
-                "Cannot open command file" | "Cannot open input file" | "Nothing in the register"
+                "Cannot open command file"
+                    | "Cannot open input file"
+                    | "Nothing in the register"
+                    | "More than one match"
+                    | "No file name for buffer"
+                    | "No matching buffer"
             );
             text.extend_from_slice(if quiet { b" " } else { b": " });
             text.extend(detail);
+        }
+        if !self.ahead.is_empty() {
+            // What the command did before it failed.
+            text = [std::mem::take(&mut self.ahead).as_bytes(), b"\n", &text].concat();
         }
         text
     }
@@ -238,14 +322,23 @@ impl Editor {
                 text += flag;
             }
         }
-        match self.buffer.len() {
+        text = match self.buffer.len() {
             0 => text + " --No lines in buffer--",
             lines => {
                 let s = if lines == 1 { "" } else { "s" };
                 let part = self.buffer.current().max(1) * 100 / lines;
                 format!("{text} {lines} line{s} --{part}%--")
             }
+        };
+        let count = self.arguments.len();
+        if count > 1 {
+            let at = self.index + 1;
+            text += &match self.arguments.get(self.index) == Some(&self.name) {
+                true => format!(" ({at} of {count})"),
+                false => format!(" (({at}) of {count})"),
+            };
         }
+        text
     }
 
     /// Fail with what the error is about.

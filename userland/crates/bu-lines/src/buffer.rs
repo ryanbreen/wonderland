@@ -62,11 +62,13 @@ pub struct Buffer {
     made: usize,
     pub(crate) lines: Vec<Line>,
     pub(crate) dot: usize,
-    registers: BTreeMap<u8, (Vec<Text>, RegisterShape)>,
+    pub(crate) registers: BTreeMap<u8, (Vec<Text>, RegisterShape)>,
     place: Option<(usize, usize)>,
     columns: BTreeMap<u8, usize>,
     pub(crate) marks: BTreeMap<u8, u64>,
-    clock: u64,
+    /// Where a screen editor's changes were: their lines and columns.
+    pub changes: Vec<(u64, usize)>,
+    pub(crate) clock: u64,
     version: u64,
     saved: u64,
     partial: bool,
@@ -260,6 +262,9 @@ impl Buffer {
     pub(crate) fn forget_marks(&mut self, which: impl Fn(u8) -> bool) {
         self.marks.retain(|name, _| !which(*name));
     }
+    pub(crate) fn column(&self, key: u8) -> usize {
+        self.columns.get(&key).copied().unwrap_or(0)
+    }
     pub fn marked(&self, key: u8) -> Result<(usize, usize)> {
         let Some(id) = self.marks.get(&key) else {
             return match key {
@@ -269,10 +274,7 @@ impl Buffer {
                 _ => Err("Unset mark"),
             };
         };
-        Ok((
-            self.position(*id).ok_or("Deleted mark")?,
-            self.columns.get(&key).copied().unwrap_or(0),
-        ))
+        Ok((self.position(*id).ok_or("Deleted mark")?, self.column(key)))
     }
     /// Remember where the cursor is. Undoing the change that starts next returns to it.
     pub fn place(&mut self, row: usize, col: usize) {

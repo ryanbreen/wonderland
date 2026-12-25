@@ -613,7 +613,10 @@ impl Visual {
         {
             return;
         }
-        self.uncover(here);
+        match std::mem::take(&mut self.middle) {
+            true => self.top = self.centered(here.row, false, end, false),
+            false => self.uncover(here),
+        }
         self.settled = Some(self.view(here.row));
     }
 

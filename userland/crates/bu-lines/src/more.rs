@@ -2,10 +2,13 @@
 use super::{
     address::number,
     buffer::Text,
+    buffers::{Deletion, Leaving, List, Step},
     files,
-    maps::{self, MapCommand},
+    maps::{self, MapCommand, WindowCommand},
     pattern::Pattern,
-    seen, Editor, RegisterShape, Result, MODIFIED, WRITE,
+    seen,
+    settings::Scope,
+    Editor, RegisterShape, Result, WRITE,
 };
 use bu_bytes::ByteSlice;
 use std::{
@@ -47,6 +50,17 @@ pub(crate) enum More {
     First,
     Last,
     WriteNext,
+    /// Go to a buffer by its number or its name, or list them.
+    Buffer,
+    Step(Step),
+    Buffers,
+    AddBuffer,
+    DeleteBuffer(Deletion),
+    Hide,
+    /// Run a command in each file of a list.
+    Each(List),
+    View,
+    Set(Scope),
     Let,
     Messages,
     Directory,
@@ -81,6 +95,27 @@ const COMMANDS: &[(&str, usize, More)] = &[
     ("xall", 2, More::WriteQuitAll),
     ("qall", 2, More::QuitAll),
     ("quitall", 5, More::QuitAll),
+    ("buffer", 1, More::Buffer),
+    ("bnext", 2, More::Step(Step::Next)),
+    ("bprevious", 2, More::Step(Step::Previous)),
+    ("bNext", 2, More::Step(Step::Previous)),
+    ("bfirst", 2, More::Step(Step::First)),
+    ("brewind", 2, More::Step(Step::First)),
+    ("blast", 2, More::Step(Step::Last)),
+    ("bmodified", 2, More::Step(Step::Modified)),
+    ("buffers", 7, More::Buffers),
+    ("files", 5, More::Buffers),
+    ("ls", 2, More::Buffers),
+    ("badd", 3, More::AddBuffer),
+    ("bdelete", 2, More::DeleteBuffer(Deletion::Delete)),
+    ("bwipeout", 2, More::DeleteBuffer(Deletion::Wipe)),
+    ("bunload", 3, More::DeleteBuffer(Deletion::Unload)),
+    ("hide", 3, More::Hide),
+    ("bufdo", 5, More::Each(List::Buffers)),
+    ("argdo", 5, More::Each(List::Arguments)),
+    ("view", 3, More::View),
+    ("setlocal", 4, More::Set(Scope::Local)),
+    ("setglobal", 4, More::Set(Scope::Global)),
     ("update", 2, More::Update),
     ("saveas", 3, More::SaveAs),
     ("enew", 3, More::New),
@@ -175,10 +210,30 @@ pub(crate) fn command(s: &mut &[u8]) -> Option<(More, bool)> {
     Some((found, bang))
 }
 
+/// Read the numbers in front of a command for buffers, and leave the command.
+pub(crate) fn numbered(s: &mut &[u8]) -> Option<(usize, usize)> {
+    let mut rest = *s;
+    let low = number(&mut rest).ok()??;
+    let mut high = low;
+    if let Some(tail) = rest.trim_ascii_start().strip_prefix(b",") {
+        rest = tail.trim_ascii_start();
+        high = number(&mut rest).ok()??;
+    }
+    let what = command(&mut &rest.trim_ascii_start()[..])?.0;
+    if !matches!(what, More::Buffer | More::Step(_) | More::DeleteBuffer(_)) {
+        return None;
+    }
+    *s = rest;
+    Some((low.min(high), low.max(high)))
+}
+
 impl More {
     /// Whether a bar is a part of the command, and does not end it.
     pub(crate) fn takes_bars(self) -> bool {
-        matches!(self, More::Normal | More::Refused(SCRIPT))
+        matches!(
+            self,
+            More::Normal | More::Refused(SCRIPT) | More::Hide | More::Each(_)
+        )
     }
 
     /// Where the command ends, if another follows after a bar.
@@ -358,6 +413,12 @@ impl Editor {
         };
         let all = (1, self.buffer.len().max(1));
         let here = (self.buffer.dot.max(1), self.buffer.dot.max(1));
+        // With ! text that is not saved stays, and nothing is lost.
+        let buffer = Leaving {
+            write: true,
+            hide: bang && self.buffer.modified(),
+            ..Default::default()
+        };
         match what {
             More::Map(how) => {
                 // A bar in the keys has a backslash before it.
@@ -380,19 +441,21 @@ impl Editor {
                 }
                 return Ok(());
             }
-            More::WriteAll => {
-                if self.buffer.modified() {
-                    self.file_command(b'w', None, b"", bang, out)?;
-                }
-            }
+            More::WriteAll => return self.write_all(bang, out),
             More::WriteQuitAll => {
-                if self.buffer.modified() {
-                    self.file_command(b'w', None, b"", bang, out)?;
+                self.write_all(bang, out)?;
+                self.quit = true;
+            }
+            More::QuitAll => {
+                if !bang && self.buffer.modified() {
+                    let name = self.name.clone();
+                    return Err(self.blame_file(&name));
+                }
+                if !bang {
+                    self.check_others(out)?;
                 }
                 self.quit = true;
             }
-            More::QuitAll if !bang && self.buffer.modified() => return Err(MODIFIED),
-            More::QuitAll => self.quit = true,
             More::Update => {
                 if self.buffer.modified() {
                     self.file_command(b'X', range, args, bang, out)?;
@@ -403,20 +466,65 @@ impl Editor {
                     return Err("Argument required");
                 }
                 let name = self.filename(args)?;
+                self.not_loaded(&name)?;
+                let own = self.name.clone();
                 self.file_command(b'X', None, args, bang, out)?;
-                if name != self.name {
-                    self.alternate = std::mem::replace(&mut self.name, name);
+                if name != self.name || own.is_empty() {
+                    self.rename(name, true)?;
                     self.buffer.saved();
                     self.renamed = false;
                     self.disk = files::Disk::now(&self.name);
                 }
             }
             More::New => {
-                if !bang && self.buffer.modified() {
-                    return Err(MODIFIED);
-                }
-                self.load(b"", b"");
+                return self.new_buffer(Leaving {
+                    force: bang,
+                    ..Default::default()
+                });
             }
+            More::Buffer => {
+                // The argument can have a command in front of it.
+                let mut args = args;
+                let first = super::commands::first_command(&mut args)?;
+                let number = self.wanted_buffer(range.map(|r| r.1), args)?;
+                self.go_to_buffer(number, buffer, out)?;
+                return self.run_first(first, out);
+            }
+            More::Step(step) => {
+                let count = number(&mut &args[..])?.or(range.map(|r| r.1)).unwrap_or(1);
+                let number = self.step_to(step, count)?;
+                return self.go_to_buffer(number, buffer, out);
+            }
+            More::Buffers => return self.list_buffers(bang, args, out),
+            More::AddBuffer => return self.add_buffer(args),
+            More::DeleteBuffer(what) => return self.delete_buffers(what, bang, range, args, out),
+            More::Each(list) => return self.in_each(list, bang, args, out),
+            More::Hide if args.is_empty() => {
+                // Closing the window hides its text.
+                if self.window_command(WindowCommand::Hide, out)? {
+                    return Ok(());
+                }
+                return Err("Another window has this text");
+            }
+            More::Hide => {
+                let hidden = self.flag("hidden");
+                self.set_flag("hidden", true);
+                let result = self.execute(args, &mut std::io::empty(), out);
+                self.set_flag("hidden", hidden);
+                return result;
+            }
+            More::View => {
+                let mut args = args;
+                let first = super::commands::first_command(&mut args)?;
+                let own = self.filename(args).is_ok_and(|name| name == self.name);
+                let before = std::mem::replace(&mut self.settings.only_read, !own);
+                let result = self.file_command(b'e', None, args, bang, out);
+                self.settings.only_read = before;
+                result?;
+                self.set_flag("readonly", true);
+                return self.run_first(first, out);
+            }
+            More::Set(scope) => return self.set_options(scope, args, out),
             More::Previous => {
                 let back = number(&mut &args[..])?.or(range.map(|r| r.1)).unwrap_or(1);
                 let to = self
@@ -435,7 +543,8 @@ impl Editor {
             }
             More::WriteNext => {
                 self.file_command(b'X', None, args, bang, out)?;
-                return self.go_to_argument(self.index + 1, bang, out);
+                let count = range.map_or(1, |r| r.1);
+                return self.go_to_argument(self.index + count, bang, out);
             }
             More::Let => return self.let_leader(args),
             More::Messages => {
@@ -700,11 +809,12 @@ impl Editor {
             text.extend_from_slice(&shown[..end.unwrap_or(shown.len())]);
             text.push(b'\n');
         }
+        let alternate = self.alternate_name().to_vec();
         let others = [
             (b'.', &self.last_insertion),
             (b':', &self.last_command),
             (b'%', &self.name),
-            (b'#', &self.alternate),
+            (b'#', &alternate),
             (b'/', &self.last_pattern),
         ];
         for (name, value) in others {
@@ -727,10 +837,15 @@ impl Editor {
             if !names.is_empty() && !names.contains(&name) {
                 continue;
             }
-            let Ok((row, col)) = self.buffer.marked(name) else {
-                continue;
+            let far = self.far_mark(name);
+            let ((row, col), line) = match (self.buffer.marked(name), &far) {
+                (Ok(place), _) => {
+                    let line = self.buffer.line(place.0).unwrap_or_default();
+                    (place, line.trim_ascii_start())
+                }
+                (_, Some((file, place))) => (*place, self.name_of(*file).unwrap_or_default()),
+                _ => continue,
             };
-            let line = self.buffer.line(row).unwrap_or_default().trim_ascii_start();
             let shown = super::without_controls(line);
             let end = shown.unit_indices().map(|(at, _)| at).nth(63);
             let mut text = format!(" {} {row:6} {col:4} ", char::from(name)).into_bytes();
@@ -773,6 +888,7 @@ impl Editor {
                 return Err("Invalid argument");
             }
             self.buffer.forget_marks(|name| (from..=to).contains(&name));
+            self.forget_far_marks(|name| (from..=to).contains(&name));
             s = if to == from && rest.first() != Some(&b'-') {
                 rest
             } else {
@@ -839,14 +955,8 @@ impl Editor {
             None => return Err("Cannot go beyond last file"),
         };
         let file = file.clone();
-        self.leave(force)?;
-        if self.recovering {
-            self.recover(&file, true)?;
-        } else {
-            self.open(&file, out)?;
-        }
-        self.index = index;
-        self.buffer.focus(1);
+        self.go_to_file(&file, force, out)?;
+        self.go_on_from(index);
         Ok(())
     }
 }
