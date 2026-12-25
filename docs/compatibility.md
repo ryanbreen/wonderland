@@ -29,7 +29,7 @@ the [status](../README.md#status).
 An original gave a case's expected output when its bytes are in it, or its form is, where
 the values are the system's own. Some records name an original that could not do that,
 because it needs a console, for example, or whose answer ours does not follow, such as its
-usage text, and some name none. Those 122 cases are Wonderland's own. They count for no
+usage text, and some name none. Those 121 cases are Wonderland's own. They count for no
 version here, and are [listed below](#cases-that-the-original-did-not-give).
 
 ## By project
@@ -74,7 +74,7 @@ the one that these cases were run from.
 | [GNU nano](https://ftp.gnu.org/gnu/nano/) | 8.4 | same | nano 8.4-1+deb13u1 | 118 | `nano rnano` |
 | [GNU ed](https://ftp.gnu.org/gnu/ed/) | 1.21.1 | same | ed 1.21.1-1 | 62 | `ed red` |
 | [hexedit](https://github.com/pixel/hexedit/tags) | 1.6 | same | hexedit 1.6-2 | 7 | `hexedit` |
-| [GNU less](https://www.greenwoodsoftware.com/less/) | 668 | same | less 668-1 | 171 | `less lessecho lesskey` |
+| [GNU less](https://www.greenwoodsoftware.com/less/) | 668 | same | less 668-1 | 175 | `less lessecho lesskey` |
 | [man-db](https://download.savannah.nongnu.org/releases/man-db/) | 2.13.1 | same | man-db 2.13.1-1 | 321 | `accessdb apropos catman lexgrog man man-recode manconv mandb manpath whatis zsoelim` |
 | [GNU groff](https://ftp.gnu.org/gnu/groff/) | 1.23.0 | same | groff-base 1.23.0-9 | 111 | `nroff` |
 | [GNU Texinfo](https://ftp.gnu.org/gnu/texinfo/) | 7.1.1 | same | info 7.1.1-1+b1 | 57 | `info` |
@@ -83,7 +83,7 @@ the one that these cases were run from.
 | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.41.6 | no package | util-linux 2.41.6-1.fc43 | 25 | `addpart cal delpart irqtop` |
 | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.42.4 | no package | util-linux-extra 2.42.4-1 | 19 | `getino lsclocks` |
 | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.41.6 | shadow-utils 4.17.5 | util-linux 2.41.6-1.fc43 | 1 | `chsh` |
-| [procps](https://gitlab.com/procps-ng/procps/-/tags) | 4.0.4 | same | procps 2:4.0.4-9 | 207 | `free kill pgrep pidwait pkill pmap ps pwdx skill slabtop snice sysctl tload top uptime vmstat w watch` |
+| [procps](https://gitlab.com/procps-ng/procps/-/tags) | 4.0.4 | same | procps 2:4.0.4-9 | 225 | `free kill pgrep pidwait pkill pmap ps pwdx skill slabtop snice sysctl tload top uptime vmstat w watch` |
 | [procps](https://gitlab.com/procps-ng/procps/-/tags) | 4.0.7 | no package | procps 4.0.7-2.1 | 10 | `hugetop` |
 | [psmisc](https://gitlab.com/psmisc/psmisc/-/tags) | 23.7 | same | psmisc 23.7-2 | 35 | `fuser killall peekfd prtstat pslog pstree` |
 | [lsof](https://github.com/lsof-org/lsof/releases) | 4.99.4 | same | lsof 4.99.4+dfsg-2 | 17 | `lsof` |
@@ -285,7 +285,7 @@ written by hand.
 | `sudo` | sudo 1.9.16p2 | 17 | `no-set-id` |
 | `sysctl` | procps 4.0.4 | 24 | `roundtrip quiet config help` |
 | `syslogd` | GNU Inetutils 2.6 | 1 | `inet` |
-| `top` | procps 4.0.4 | 30 | `help geometry once keys inspect-shell` |
+| `top` | procps 4.0.4 | 48 | `help geometry once keys` |
 | `unzip` | none | 105 | `password-ask password-ask-none password-ask-empty` |
 | `uptime` | procps 4.0.4 | 2 | `operand` |
 | `vi` | none | 55 | `recover-edit term hangup window-long scriptout-joined` |
