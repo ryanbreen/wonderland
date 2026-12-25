@@ -174,6 +174,8 @@
 =	text 161	two\none\ntwo one\nsix\n
 =	text 162	aa\n\n   \nbb\ncc\n
 =	text 163	aa\nbc\nca\ndb\nec\n
+=	text 164	x 1\ny 2\nz 3\nw 4\nv 5\n
+=	text 165	x 1\ny 2\nz 3\nw 4\nv 5\nu 6\n
 text 1	1	1		:s+a\\+b+X+\r	a+b X a\\+b\n	1	1	
 text 2	1	1		:s|a\\|b|X|\r	=	1	1	
 text 3	1	1		:s.a\\.b.X.\r	X axb\n	1	1	
@@ -1140,6 +1142,15 @@ text 160	1	1	tw=12	gqGx	aaa\tbbb\nccc ddd \n\n  \n	4	1	x
 text 161	1	1		jl:$s/o/O/\r``x:4d\r``x:1\r``x	o\none\nwo one\n	3	1	t
 text 162	1	1		Gl:1,3le 2\rx:4ri 9\rx	  aa\n  \n  \n       bb\n\n	5	1	c
 text 163	1	1		:1/c//d/,$?a?+1m0\r:$?b?s/$/!/\rx	db\naa\nc!\nca\nec\n	3	1	b
+text 164	1	1		jmaggVjj\x01G'aiH\e	x 2\nHy 3\nz 4\nw 4\nv 5\n	2	1	
+text 164	1	1		jmaggVjj~G'aiH\e	X 1\nHY 2\nZ 3\nw 4\nv 5\n	2	1	
+text 164	1	1		jmagg\x16jjrQG'aiH\e	Q 1\nHQ 2\nQ 3\nw 4\nv 5\n	2	1	
+text 164	1	1		jmagg:1,3!cat\rG'aiH\e	x 1\nHy 2\nz 3\nw 4\nv 5\n	2	1	
+text 164	1	1		jmagg:1,3sort!\rG'aiH\e	z 3\nHy 2\nx 1\nw 4\nv 5\n	2	1	
+text 165	1	1		:g/^/.,+1!sed s,^,q,\r	qx 1\nqy 2\nqz 3\nqw 4\nqv 5\nqu 6\n	5	1	
+text 165	1	1		:g/^/normal Vj~\r	X 1\ny 2\nz 3\nw 4\nv 5\nU 6\n	6	1	
+text 164	1	1		:2c 3|new\r.\r	x 1\nnew\nv 5\n	2	1	
+text 164	1	1		/3\r:\\&d\r	=	3	3	
 words	1	1		h	=	1	1	
 words	2	3		2h	=	2	1	
 words	3	7		3h	=	3	4	

@@ -7,7 +7,7 @@ use crate::{
     layout::Layout,
 };
 use bu_bytes::ByteSlice;
-use bu_lines::{Editor, TabCommand};
+use bu_lines::{Side, TabCommand};
 use std::{collections::BTreeMap, io, os::fd::AsFd};
 
 /// gt and its relatives only ring for this.
@@ -410,13 +410,15 @@ impl Visual {
         let mut result = Ok(());
         for at in 1..count {
             let file = files.get(at);
-            let command: &[u8] = match how {
-                Opening::Rows => b"belowright new ",
-                Opening::Columns => b"belowright vnew ",
-                Opening::Pages => b"tabnew ",
+            let (across, side) = match how {
+                Opening::Rows => (false, Side::After),
+                Opening::Columns => (true, Side::After),
+                Opening::Pages => (false, Side::Page(self.windows.page + 1)),
             };
-            let name = file.map_or(vec![], |name| Editor::escaped(name));
-            result = self.run_quietly(&[command, &name].concat(), &mut io::sink());
+            // A command could take a part of a name for something else.
+            let name = file.map(|name| &name[..]);
+            result =
+                self.run_unseen(|editor| editor.open_window(across, side, name, &mut io::sink()));
             self.fit();
             if result == Err(NO_ROOM) {
                 // Measured: as many as there is room for, and not a word about the others.

@@ -175,9 +175,12 @@ impl Editor {
         Ok(())
     }
 
-    /// The format of a new text that no file has.
+    /// The format of a new text that no file has: the first one of fileformats, or without
+    /// any the one that :setglobal gives.
     pub(crate) fn fresh_format(&self) -> Format {
-        self.settings.fresh_format()
+        let known = formats(self.value("fileformats")).unwrap_or_default();
+        let first = known.first().copied();
+        first.unwrap_or_else(|| self.settings.fresh_format())
     }
 
     /// Turn what was read into text. A text of its own has the format from then on, and one
@@ -192,6 +195,18 @@ impl Editor {
         };
         let missing = format.decode(data);
         (format, if missing { NO_CARRIAGE_RETURN } else { "" })
+    }
+    /// Turn the output of a command into text. Measured: carriage returns go away where each
+    /// line has one. A text whose lines end with one gives commands such lines, and so it
+    /// takes them too.
+    pub(crate) fn decode_output(&self, data: &mut Vec<u8>) {
+        let known = [Format::Unix, Format::Dos, Format::Mac];
+        let count = match self.buffer.format {
+            Format::Mac => 3,
+            _ => 2,
+        };
+        let format = Format::of(data, &known[..count]).unwrap_or_default();
+        format.decode(data);
     }
 }
 

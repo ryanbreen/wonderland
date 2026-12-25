@@ -292,10 +292,40 @@ pub fn takes_text(line: &[u8]) -> bool {
         return false;
     };
     let (name, rest) = s.split_at(s.iter().take_while(|b| b.is_ascii_alphabetic()).count());
-    let rest = rest.strip_prefix(b"!").unwrap_or(rest).trim_ascii_start();
+    let mut rest = rest.strip_prefix(b"!").unwrap_or(rest).trim_ascii_start();
     let names: [&[u8]; 3] = [b"append", b"insert", b"change"];
     let known = !name.is_empty() && names.iter().any(|whole| whole.starts_with(name));
+    if name.starts_with(b"c") {
+        // Of the three only :change has a count.
+        let digits = rest.iter().take_while(|b| b.is_ascii_digit()).count();
+        if rest[..digits].iter().any(|&b| b != b'0') {
+            rest = rest[digits..].trim_ascii_start();
+        }
+    }
     known && matches!(rest.first(), None | Some(b'|' | b'"'))
+}
+
+/// An argument without the blanks around it. A backslash keeps the one after it.
+pub(crate) fn trimmed(args: &[u8]) -> &[u8] {
+    let args = args.trim_ascii_start();
+    let end = args.trim_ascii_end().len();
+    let marks = args[..end].iter().rev().take_while(|&&b| b == b'\\');
+    let kept = marks.count() % 2;
+    &args[..(end + kept).min(args.len())]
+}
+
+/// The words of a list of names. A backslash takes a blank into a name.
+pub(crate) fn words(args: &[u8]) -> impl Iterator<Item = &[u8]> {
+    let mut rest = args.trim_ascii_start();
+    std::iter::from_fn(move || {
+        let mut end = 0;
+        while end < rest.len() && !rest[end].is_ascii_whitespace() {
+            end += 1 + usize::from(rest[end] == b'\\');
+        }
+        let (word, more) = rest.split_at(end.min(rest.len()));
+        rest = more.trim_ascii_start();
+        (!word.is_empty()).then_some(word)
+    })
 }
 
 /// The command after a + in front of a file's name, which runs in that file.
@@ -632,6 +662,7 @@ impl Editor {
             return Err("Cannot nest global commands");
         }
         self.substituted = (0, 0);
+        self.passed.clear();
         let (lo, hi) = range;
         self.buffer.check(lo, hi)?;
         let delim = self.delimiter(&mut s)?;
@@ -658,6 +689,15 @@ impl Editor {
         self.jumped |= !ids.is_empty();
         self.over_lines(ids, kind, s, input, out)
     }
+    /// Put lines in the place of others as a whole. A mark stays on its row, but for :g the
+    /// old lines are gone.
+    pub(crate) fn rework(&mut self, lo: usize, hi: usize, lines: Vec<Text>) {
+        if self.in_global {
+            let old = &self.buffer.lines[lo - 1..hi];
+            self.passed.extend(old.iter().map(|line| line.id));
+        }
+        self.buffer.replace_each(lo - 1, hi + 1 - lo, lines);
+    }
     /// Run the commands of :g on some lines.
     fn over_lines(
         &mut self,
@@ -674,6 +714,9 @@ impl Editor {
             let mut ids = ids.into_iter();
             while let Some(id) = ids.next() {
                 self.checkpoint()?;
+                if self.passed.contains(&id) {
+                    continue;
+                }
                 let Some(row) = self.buffer.position_near(id, hint) else {
                     continue;
                 };
@@ -1182,7 +1225,7 @@ impl Editor {
                 if !ex && !s.is_empty() && !s[0].is_ascii_whitespace() {
                     return Err("Unexpected command suffix");
                 }
-                let mut s = s.trim_ascii_start();
+                let mut s = if ex { trimmed(s) } else { s.trim_ascii_start() };
                 let first = match ex && cmd == b'e' {
                     true => first_command(&mut s)?,
                     false => None,
@@ -1199,7 +1242,7 @@ impl Editor {
             b'F' if self.silent() && s.trim_ascii().is_empty() => {}
             b'F' if ex && s.trim_ascii().is_empty() => self.show_args(out)?,
             b'N' | b'L' | b'F' if ex => {
-                let mut s = s.trim_ascii();
+                let mut s = trimmed(s);
                 let first = first_command(&mut s)?;
                 let count = range.map_or(1, |r| r.1);
                 self.advance(cmd == b'L', force, count, s, out)?;
@@ -1209,7 +1252,7 @@ impl Editor {
                 if !force && self.buffer.modified() && !self.name.starts_with(b"/") {
                     return Err(MODIFIED);
                 }
-                let path = match s.trim_ascii() {
+                let path = match trimmed(s) {
                     b"" => std::env::var_os("HOME").ok_or("HOME is unset")?,
                     b"-" => {
                         let before = self.last_folder.clone();
@@ -1227,7 +1270,7 @@ impl Editor {
                 }
             }
             b'P' if ex => self.preserve()?,
-            b'T' if ex => self.recover(&self.filename(s.trim_ascii())?, force)?,
+            b'T' if ex => self.recover(&self.filename(trimmed(s))?, force)?,
             b'U' if ex => self.tag(s.trim_ascii(), force)?,
             b'J' if self.silent() => {}
             b'J' if ex => {
@@ -1312,7 +1355,7 @@ impl Editor {
                 self.leave_text(force || cmd == b'Q', out)?;
             }
             b'S' if ex => self.set_options(Scope::Both, s, out)?,
-            b'@' if ex => self.source(&self.filename(s.trim_ascii_start())?, input, out)?,
+            b'@' if ex => self.source(&self.filename(trimmed(s))?, input, out)?,
             b'z' if ex => self.window(range.map(|_| hi), s, out)?,
             b'z' => {
                 if s.starts_with(b"0") {

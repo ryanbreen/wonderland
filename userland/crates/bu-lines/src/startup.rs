@@ -1,7 +1,7 @@
 //! What ex and vi read when they start: Vim's reference manual, starting.txt, and POSIX's
 //! Initialization in ex and vi. A line that this editor cannot use gives one warning, and
 //! the lines after it still run.
-use super::{recovery, seen, Editor, Input, Result, WRITE};
+use super::{commands::trimmed, recovery, seen, Editor, Input, Result, WRITE};
 use std::{
     env,
     ffi::OsStr,
@@ -447,8 +447,8 @@ impl Editor {
             return None;
         }
         let at = line.iter().position(u8::is_ascii_alphabetic)? + word(line).len();
-        let path = line[at..].trim_ascii();
-        self.filename(path.strip_prefix(b"!").unwrap_or(path).trim_ascii())
+        let path = trimmed(&line[at..]);
+        self.filename(trimmed(path.strip_prefix(b"!").unwrap_or(path)))
             .ok()
     }
 

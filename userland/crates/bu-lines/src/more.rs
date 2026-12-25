@@ -688,10 +688,10 @@ impl Editor {
         input: &mut Input<'_>,
         out: &mut dyn Write,
     ) -> Result<()> {
-        let mut args = if matches!(what, More::Normal) {
-            args
-        } else {
-            args.trim_ascii()
+        let mut args = match what {
+            More::Normal => args,
+            More::Map(_) => args.trim_ascii(),
+            _ => super::commands::trimmed(args),
         };
         if what.takes_file_options() {
             self.file_options(&mut args)?;
@@ -810,6 +810,7 @@ impl Editor {
                 let buffers = list == List::Buffers;
                 let each = Each {
                     list: Some(list),
+                    begun: false,
                     pages: false,
                     range: within(range, last)?,
                     how: Leaving {
@@ -930,6 +931,7 @@ impl Editor {
                 };
                 let each = Each {
                     list: None,
+                    begun: false,
                     pages: false,
                     range,
                     how: Leaving::default(),
@@ -1115,9 +1117,8 @@ impl Editor {
                 .zip(&self.buffer.lines[lo - 1..hi])
                 .all(|(a, b)| a.0 == b.text);
         if !same {
-            let count = hi + 1 - lo;
             let lines = lines.into_iter().map(|line| line.0).collect();
-            self.buffer.replace(lo - 1, count, lines);
+            self.rework(lo, hi, lines);
         }
         self.buffer.focus(lo);
         Ok(())

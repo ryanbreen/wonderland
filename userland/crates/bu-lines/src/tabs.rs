@@ -89,6 +89,7 @@ impl Editor {
             Tabs::Each => {
                 let each = Each {
                     list: None,
+                    begun: false,
                     pages: true,
                     range: range.map_or((1, last), |(low, high)| (low.max(1), high.max(1))),
                     how: Leaving::default(),

@@ -252,17 +252,20 @@ impl Prompt {
 }
 
 /// What the names of a word have in common at their start.
-fn common(endings: &[Ending]) -> Vec<u8> {
+pub(crate) fn common(endings: &[Ending]) -> Vec<u8> {
     let mut all = endings.iter().map(|ending| &ending.text[..]);
-    let mut text = all.next().unwrap_or_default().to_vec();
+    let text = all.next().unwrap_or_default();
+    let mut end = text.len();
     for other in all {
-        let same = text.iter().zip(other).take_while(|(a, b)| a == b).count();
-        text.truncate(same);
+        let same = text[..end].iter().zip(other).take_while(|(a, b)| a == b);
+        end = same.count();
     }
-    while !text.is_boundary(text.len()) {
-        text.pop();
+    while !text.is_boundary(end) {
+        end -= 1;
     }
-    text
+    // Half of a backslash and its character is no part of a name.
+    let marks = text[..end].iter().rev().take_while(|&&b| b == b'\\');
+    text[..end - marks.count() % 2].to_vec()
 }
 
 /// A list of names in columns, each as wide as the longest one.
@@ -493,6 +496,8 @@ impl Visual {
         let here = &choice.typed[..folder(&choice.typed)];
         if let Some(name) = here.strip_suffix(b"/") {
             let start = choice.start + folder(name);
+            // The name on the line can be shorter than what was typed.
+            self.prompt.select(None);
             self.prompt.erase(start);
             self.complete_line(false);
         }

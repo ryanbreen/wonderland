@@ -243,8 +243,11 @@ impl Editor {
                 // The last pattern, or that of the last substitution.
                 let kind = s[1];
                 *s = &s[2..];
-                let last = self.last_sub.as_ref().filter(|_| kind == b'&');
-                let pattern = last.map_or_else(Vec::new, |last| last.pattern.clone());
+                let pattern = match &self.last_sub {
+                    _ if kind != b'&' => Vec::new(),
+                    Some(last) => last.pattern.clone(),
+                    None => return Err("No previous substitute regular expression"),
+                };
                 self.search_lines(&pattern, self.buffer.dot, kind != b'?')?
             }
             Some(b'+' | b'-' | b'^') => self.buffer.dot,

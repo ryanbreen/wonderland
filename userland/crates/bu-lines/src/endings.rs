@@ -132,11 +132,13 @@ impl Editor {
             let word =
                 last(words, |b| b == b' ' || b == b'\t').map_or(words, |at| &words[at + 1..]);
             let found = match kind {
-                Kind::Files => self.file_endings(word),
-                Kind::Folders => {
-                    let mut all = self.file_endings(word);
-                    all.retain(|ending| ending.name.ends_with(b"/"));
-                    all
+                Kind::Files | Kind::Folders => {
+                    let mut all = self.files(word);
+                    if let Kind::Folders = kind {
+                        all.names.retain(|name| name.ends_with(b"/"));
+                    }
+                    let typed = (!all.expanded).then(|| folder_of(word));
+                    all.endings(typed, Self::escaped)
                 }
                 Kind::Buffers => self.buffer_endings(word),
                 Kind::Options => return Some(self.option_endings(line, word)),
@@ -147,47 +149,40 @@ impl Editor {
     }
 
     /// The files whose names start with a word, or match it when it is a pattern.
-    fn file_endings(&self, word: &[u8]) -> Vec<Ending> {
-        let whole = |name: Vec<u8>| {
-            let end = name.len() - usize::from(name.ends_with(b"/"));
-            let start = name[..end].iter().rposition(|&b| b == b'/');
-            Ending {
-                text: Self::escaped(&name),
-                name: name[start.map_or(0, |at| at + 1)..].to_vec(),
-            }
+    fn files(&self, word: &[u8]) -> Files {
+        let whole = |names: Vec<Vec<u8>>| Files {
+            folder: Vec::new(),
+            expanded: true,
+            names,
         };
-        let slash = word.iter().rposition(|&b| b == b'/');
-        let (folder, start) = word.split_at(slash.map_or(0, |at| at + 1));
+        let folder = folder_of(word);
+        let start = &word[folder.len()..];
         let Ok(mut pattern) = self.pattern_of(word) else {
-            return Vec::new();
+            return whole(Vec::new());
         };
         if !pattern.wild.is_empty() {
             // More can come after the word.
             pattern.wild.push(pattern.text.len());
             pattern.text.push(b'*');
-            return pattern.files().into_iter().map(whole).collect();
+            return whole(pattern.files());
         }
         if last(start, |b| b"%#".contains(&b)).is_some() {
-            return vec![whole(pattern.text)];
+            return whole(vec![pattern.text]);
         }
-        let named = last(folder, |b| b"%#".contains(&b)).is_some();
+        let expanded = last(folder, |b| b"%#".contains(&b)).is_some();
         let Ok(place) = self.pattern_of(folder) else {
-            return Vec::new();
+            return whole(Vec::new());
         };
         let start = &pattern.text[place.text.len().min(pattern.text.len())..];
-        let folder = match named {
-            true => Self::escaped(&place.text),
-            false => folder.to_vec(),
-        };
         let found = super::names_in(&place.text, start);
-        let (last, mut found): (Vec<_>, Vec<_>) =
+        let (last, mut names): (Vec<_>, Vec<_>) =
             found.into_iter().partition(|name| names::is_last(name));
-        found.extend(last);
-        let ending = |name: Vec<u8>| Ending {
-            text: [&folder[..], &Self::escaped(&name)].concat(),
-            name,
-        };
-        found.into_iter().map(ending).collect()
+        names.extend(last);
+        Files {
+            folder: place.text,
+            expanded,
+            names,
+        }
     }
 
     /// The files of the list whose names have a word in them.
@@ -228,33 +223,125 @@ impl Editor {
     /// A command of the shell: a program at the start, and files after it.
     fn shell_endings(&self, line: &[u8], from: usize) -> Option<(usize, Vec<Ending>)> {
         let words = line[from..].trim_ascii_start();
-        let at = last(words, |b| b" \t<>|;&".contains(&b)).map(|at| at + 1);
-        let word = &words[at.unwrap_or(0)..];
-        let start = line.len() - word.len();
-        if at.is_some() {
-            return Some((start, self.file_endings(word)));
-        }
-        if word.contains(&b'/') {
-            let mut found = self.file_endings(word);
-            found.retain(|ending| {
-                let path = self.pattern_of(&ending.text).unwrap_or_default().text;
-                ending.name.ends_with(b"/") || runs(&path)
+        let (at, word) = shell_word(words)?;
+        let typed = &words[at..];
+        let start = line.len() - typed.len();
+        // Vim breaks the command where a name has a newline.
+        let whole = |name: &Vec<u8>| !name.contains(&b'\n');
+        if at > 0 || word.contains(&b'/') {
+            let mut all = self.files(&word);
+            all.names.retain(|name| {
+                let path = [&all.folder[..], name].concat();
+                whole(&path) && (at > 0 || name.ends_with(b"/") || runs(&path))
             });
-            return Some((start, found));
+            // A quotation mark can start in the folder and end in the name.
+            let quoted = typed.iter().any(|b| b"'\"".contains(b));
+            let typed = (!all.expanded && !quoted).then(|| folder_of(typed));
+            return Some((start, all.endings(typed, for_shell)));
         }
+        let word = self.pattern_of(&word).unwrap_or_default().text;
         let mut found = Vec::new();
         for folder in std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()) {
             let folder = folder.as_os_str().as_bytes();
-            for name in super::names_in(folder, word) {
+            for name in super::names_in(folder, &word) {
                 let path = [folder, b"/", &name].concat();
-                let ending = plain(name);
-                if !ending.name.ends_with(b"/") && !found.contains(&ending) && runs(&path) {
+                let ending = Ending {
+                    text: for_shell(&name),
+                    name,
+                };
+                let known = found.contains(&ending) || !whole(&ending.name);
+                if !ending.name.ends_with(b"/") && !known && runs(&path) {
                     found.push(ending);
                 }
             }
         }
         Some((start, found))
     }
+}
+
+/// The files that a word can be.
+struct Files {
+    /// The folder that all of them are in, or nothing if their names have it.
+    folder: Vec<u8>,
+    /// Whether the word has other text on the line than what was typed.
+    expanded: bool,
+    names: Vec<Vec<u8>>,
+}
+
+impl Files {
+    /// The files as they go on the line, after the folder as it was typed if that stays.
+    fn endings(self, typed: Option<&[u8]>, quoted: fn(&[u8]) -> Vec<u8>) -> Vec<Ending> {
+        let ending = |name: Vec<u8>| {
+            let text = match typed {
+                None | Some(b"") => quoted(&[&self.folder[..], &name].concat()),
+                // What is special at the start of a word is not after a folder.
+                Some(folder) => {
+                    let path = quoted(&[b"/", &name[..]].concat());
+                    [folder, &path[1..]].concat()
+                }
+            };
+            let end = name.len() - usize::from(name.ends_with(b"/"));
+            let start = name[..end].iter().rposition(|&b| b == b'/');
+            Ending {
+                text,
+                name: name[start.map_or(0, |at| at + 1)..].to_vec(),
+            }
+        };
+        self.names.into_iter().map(ending).collect()
+    }
+}
+
+/// The part of a word up to its last slash.
+fn folder_of(word: &[u8]) -> &[u8] {
+    let slash = word.iter().rposition(|&b| b == b'/');
+    &word[..slash.map_or(0, |at| at + 1)]
+}
+
+/// The last word of a shell command: where it starts, and the text that the shell would make
+/// of it, in the way that :e takes a name. None inside quotation marks, because what is
+/// special there is not what is special here.
+fn shell_word(words: &[u8]) -> Option<(usize, Vec<u8>)> {
+    let (mut start, mut word) = (0, Vec::new());
+    let mut quote = 0;
+    let mut all = words.iter().enumerate();
+    while let Some((at, &b)) = all.next() {
+        match b {
+            b'\\' if quote != b'\'' => match all.next() {
+                Some((_, &next)) => word.extend([b, next]),
+                None => word.extend([b, b]),
+            },
+            b'\'' | b'"' if quote == 0 => quote = b,
+            _ if b == quote => quote = 0,
+            // The names of files go into quotation marks too.
+            b'%' | b'#' => word.push(b),
+            _ if quote != 0 => word.extend([b'\\', b]),
+            b' ' | b'\t' | b'<' | b'>' | b'|' | b';' | b'&' => {
+                start = at + 1;
+                word.clear();
+            }
+            _ => word.push(b),
+        }
+    }
+    (quote == 0).then_some((start, word))
+}
+
+/// A name as one word of a shell command, in which :! has a use for some characters too.
+fn for_shell(name: &[u8]) -> Vec<u8> {
+    let mut text = Vec::new();
+    for (at, &b) in name.iter().enumerate() {
+        match b {
+            // :! takes the backslash away, and then the shell would see a comment.
+            b'#' if at == 0 => {
+                text.extend(b"'\\#'");
+                continue;
+            }
+            b'+' | b'=' | b'~' if at > 0 => {}
+            _ if b.is_ascii_alphanumeric() || b >= 128 || b"_,-./:@]".contains(&b) => {}
+            _ => text.push(b'\\'),
+        }
+        text.push(b);
+    }
+    text
 }
 
 /// Whether a file is a program.

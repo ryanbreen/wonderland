@@ -290,6 +290,13 @@ fn only_write_sends_the_text_to_a_command() {
 }
 
 #[test]
+fn a_command_does_not_have_to_read_the_text_that_it_gets() {
+    with_file("reader", &b"line\n".repeat(50000), |e, _| {
+        assert_eq!(run(e, "w !true"), Ok(()));
+    });
+}
+
+#[test]
 fn ed_does_not_quit_after_it_sent_the_text_to_a_command() {
     let mut e = Editor::new(Options::default());
     e.buffer.load(b"one\ntwo\n", false);
@@ -861,4 +868,70 @@ fn a_file_with_carriage_returns_keeps_them_and_so_does_its_copy() {
         run(e, "w").unwrap();
         assert_eq!(fs::read(&path).unwrap(), b"one\ntwo!\n");
     });
+}
+
+#[test]
+fn a_text_has_its_format_in_every_window_and_in_its_copy() {
+    with_file("mac", b"one\rtwo\r", |e, dir| {
+        let path = dir.join("doc");
+        let name = path.as_os_str().as_bytes();
+        run(e, format!("set directory={}", dir.display())).unwrap();
+        run(e, "e! ++ff=mac").unwrap();
+        // A command gets the lines with such ends, and gives them back so.
+        run(e, "%!cat").unwrap();
+        assert_eq!(e.buffer.bytes(), b"one\ntwo\n");
+        run(e, "s/$/!/").unwrap();
+        e.preserve().unwrap();
+        run(e, "e!").unwrap();
+        e.recover(name, false).unwrap();
+        assert_eq!(e.value("ff"), b"mac");
+        run(e, "w!").unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"one!\rtwo\r");
+        let first = e.number();
+        run(e, format!("set hidden | e {}/new", dir.display())).unwrap();
+        // As a screen does to draw the window of the other file.
+        let home = e.swap_text(first);
+        assert_eq!(e.value("ff"), b"mac");
+        e.swap_text(home);
+        assert_eq!(e.value("ff"), b"unix");
+        assert!(!e.any_modified());
+    });
+}
+
+#[test]
+fn every_name_is_one_word_of_a_command() {
+    with_file("names", b"", |e, dir| {
+        let folder = dir.display();
+        let start = format!("!cat {folder}/a");
+        for name in [
+            "a;b", "a&b", "a`b`", "a$(b)", "a'\"b", "a<>|b", "a *?[b]", "a\\b", "a!b", "a%#b",
+            "a~{b,c}", "a\tb", "a\u{e9}",
+        ] {
+            let path = dir.join(name);
+            fs::write(&path, name).unwrap();
+            let endings = |e: &Editor, line: &str| e.endings(line.as_bytes()).unwrap();
+            let (at, found) = endings(e, &start);
+            assert_eq!((at, found.len()), (5, 1), "{name}");
+            let shell = [b"r !cat ", &found[0].text[..]].concat();
+            run(e, shell).unwrap();
+            assert_eq!(e.buffer.line(e.buffer.dot), Some(name.as_bytes()));
+            let (_, found) = endings(e, &format!("e {folder}/a"));
+            let read = e.filename(&found[0].text).unwrap();
+            assert_eq!(read, path.as_os_str().as_bytes());
+            fs::remove_file(&path).unwrap();
+        }
+        // The shell would run what comes after the newline.
+        fs::write(dir.join("a\nb"), "").unwrap();
+        assert_eq!(e.endings(start.as_bytes()).unwrap().1, []);
+    });
+    for name in ["+q", ">>a", "!a", "~/a", " a ", "a\n", "$HOME", "#", "-"] {
+        let escaped = Editor::escaped(name.as_bytes());
+        let e = Editor::new(Options {
+            ex: true,
+            ..Default::default()
+        });
+        assert!(!b"+>!".contains(&escaped[0]), "{name}");
+        let read = e.filename(commands::trimmed(&escaped));
+        assert_eq!(read, Ok(name.as_bytes().to_vec()));
+    }
 }

@@ -155,7 +155,8 @@ with \e continues the one before, but not with \-s or \-u until set nocompatible
 .SH FILE NAMES
 In a file name, * stands for any text, ? for one character, [abc] for one of those characters, and ** for any folders. e, r,
 w, and the other commands that take one file refuse a pattern that several files match, and take one that no file
-matches as it is. n and ar take them all. A \e in front of one of these characters, a blank, %, or # makes it plain text.
+matches as it is. n and ar take them all. A \e in front of one of these characters, a blank, %, #, or any other character
+makes it plain text.
 .PP
 % stands for the name of the file, # for the one before, and #3 for the file of buffer 3, also in ! commands. What
 follows can change the name: :p makes it a full path, :h keeps the folder, :t the last part, :r all but the ending, :e the

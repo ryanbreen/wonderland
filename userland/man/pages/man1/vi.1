@@ -247,7 +247,9 @@ Tab completes a command, the name of a file, a folder, a buffer, or an option, a
 OPTION=. Where several fit, Tab and Ctrl-N go to the next one, Shift-Tab and Ctrl-P to the one before, Ctrl-E brings back
 what was typed, and any other key takes the name and does what it always does. With the option wildmenu, a row shows the
 names, the right and left arrows go through them, the down arrow goes into a folder, and the up arrow leaves it. Ctrl-D lists
-the names, Ctrl-A puts all of them on the line, and Ctrl-L what they have in common.
+the names, Ctrl-A puts all of them on the line, and Ctrl-L what they have in common. Characters of a name that the command
+or the shell would act on get a \e in front. After :!, :r !, and :w ! nothing is completed inside quotation marks, and
+no name with a newline, because the shell would run what comes after it.
 .PP
 The up and down arrows go to earlier and later lines that start with what was typed, and Ctrl-P and Ctrl-N to all of them.
 Searches have a list of their own. Ctrl-B and Ctrl-E go to the start and the end of the line, and Shift with an arrow
@@ -370,6 +372,10 @@ A file with a carriage return and a newline at the end of every line, as Windows
 [dos] when it opens one, shows the text without the carriage returns, and saves every line with one. If only some lines
 have one, the format is unix, and each carriage return is text and shows as ^M. The old format mac has a carriage return
 alone. Ctrl-Z at the end of a dos file is left out.
+.PP
+A command gets lines that end like those of the file. What it prints loses its carriage returns if every line ends with
+one and a newline. In a mac file, output that has only carriage returns becomes lines too, where Vim makes one long line
+of it. An edit that is recovered has the format that it had.
 .TP
 .B :set ff=dos, :set ff=unix
 Save the text in another format from now on. The option fileformat (ff) belongs to each buffer.

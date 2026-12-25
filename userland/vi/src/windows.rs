@@ -594,9 +594,12 @@ impl Visual {
 
     /// Run a command line that nobody typed, and which the message line does not show.
     pub(crate) fn run_quietly(&mut self, line: &[u8], out: &mut dyn io::Write) -> Result<()> {
+        self.run_unseen(|editor| editor.command(line, &mut io::empty(), out))
+    }
+    fn run_unseen(&mut self, run: impl FnOnce(&mut Editor) -> Result<()>) -> Result<()> {
         self.locate();
         let old = (self.editor.buffer.current(), self.editor.buffer.revision());
-        let result = self.run_command(|editor| editor.command(line, &mut io::empty(), out));
+        let result = self.run_command(run);
         let note = self.editor.take_note();
         if result.is_ok() && !note.is_empty() {
             self.say(note);

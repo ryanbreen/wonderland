@@ -3,9 +3,9 @@
 //! with their text if an option, a command, or another window keeps it.
 use super::{
     address::number,
-    commands::Later,
+    commands::{words, Later},
     files::{Disk, Reading},
-    maps::{TabCommand, WindowCommand},
+    maps::{Side, TabCommand, WindowCommand},
     names, recovery, seen,
     settings::Local,
     Buffer, Editor, Input, Result, MODIFIED, WRITE,
@@ -166,6 +166,8 @@ pub(crate) enum List {
 /// A command that runs in several files, or without a list in several windows.
 pub(crate) struct Each {
     pub list: Option<List>,
+    /// Whether it ran in one of them already, before it waited for answers.
+    pub begun: bool,
     /// Without a list: each tab page, and not each window.
     pub pages: bool,
     /// The first and the last one where it did not run yet, by their numbers from 1.
@@ -890,10 +892,7 @@ impl Editor {
     ) -> Result<()> {
         let mut numbers = Vec::new();
         let mut wrong = Ok(());
-        for word in args
-            .split(u8::is_ascii_whitespace)
-            .filter(|w| !w.is_empty())
-        {
+        for word in words(args) {
             match self.named_buffer(word) {
                 Ok(number) => numbers.push(number),
                 Err(error) => {
@@ -1070,7 +1069,7 @@ impl Editor {
             return Err("Argument required");
         }
         let how = each.how;
-        if each.list.is_some() {
+        if each.list.is_some() && !std::mem::replace(&mut each.begun, true) {
             // Measured: the first file too, though it is the one that is here.
             self.parting(how)?;
         }
@@ -1223,6 +1222,30 @@ impl Editor {
         };
         self.window_command(command, out)?;
         Ok((first, args))
+    }
+    /// Make a window for a file that no command names, or for a new text.
+    pub fn open_window(
+        &mut self,
+        across: bool,
+        side: Side,
+        name: Option<&[u8]>,
+        out: &mut dyn Write,
+    ) -> Result<()> {
+        self.grouped(|editor| {
+            let from = editor.number;
+            let size = None;
+            editor.window_command(WindowCommand::Split { across, side, size }, out)?;
+            let how = Leaving {
+                hide: true,
+                ..Default::default()
+            };
+            let result = editor.new_buffer(how).and_then(|()| match name {
+                Some(name) => editor.visit(name, Leaving::default(), out),
+                None => Ok(()),
+            });
+            let mut nothing = std::io::empty();
+            editor.settle_window(from, result, None, &mut Input::typed(&mut nothing), out)
+        })
     }
     /// Run the first command in a new window, which goes away again if its file could not
     /// be read. `from` is the file of the window that was split.

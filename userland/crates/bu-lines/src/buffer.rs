@@ -166,6 +166,14 @@ impl Buffer {
         }
         self.splice(at, remove, insert)
     }
+    /// Put lines in the place of others so that each takes the place of one, with its marks.
+    pub(crate) fn replace_each(&mut self, at: usize, remove: usize, lines: Vec<Text>) {
+        let mut insert = self.fresh(lines);
+        for (new, old) in insert.iter_mut().zip(&self.lines[at..at + remove]) {
+            new.id = old.id;
+        }
+        self.splice(at, remove, insert)
+    }
     // Record only displaced lines. Replaying the inverse in reverse order
     // builds redo without retaining a buffer snapshot for each keystroke.
     pub(crate) fn splice(&mut self, at: usize, remove: usize, insert: Vec<Line>) {
@@ -224,7 +232,8 @@ impl Buffer {
     }
     /// Screen edits use zero-based splice offsets just like Vec::splice.
     /// Consecutive replacements of the line being typed need only its
-    /// original version for undo, even for a long insertion.
+    /// original version for undo, even for a long insertion. Each line that comes in takes
+    /// the place of one that goes away, as far as there are any.
     pub fn edit(&mut self, at: usize, remove: usize, lines: Vec<Rc<[u8]>>) -> Result<()> {
         if at > self.len() || remove > self.len() - at {
             return Err(ADDRESS);
@@ -241,7 +250,7 @@ impl Buffer {
             self.dot = at + 1;
             self.alter();
         } else {
-            self.replace(at, remove, lines);
+            self.replace_each(at, remove, lines);
         }
         Ok(())
     }

@@ -46,7 +46,7 @@ pub use settings::{ListChars, Local};
 pub use sources::{in_name, names_in, Reader};
 use std::{
     borrow::Cow,
-    collections::{BTreeMap, VecDeque},
+    collections::{BTreeMap, HashSet, VecDeque},
     io::{self, BufRead, BufReader, IsTerminal, Write},
     rc::Rc,
 };
@@ -248,6 +248,8 @@ pub struct Editor {
     numbered: bool,
     ignore_case: bool,
     in_global: bool,
+    /// Lines that :g has no turn for any more, by their identities.
+    passed: HashSet<u64>,
     toggle: bool,
     warned: bool,
     depth: usize,

@@ -1,6 +1,7 @@
 use super::{
     buffer,
     buffers::Leaving,
+    commands::words,
     diagnostic, file,
     format::{strip_crlf, Format},
     names,
@@ -225,7 +226,11 @@ impl Editor {
     fn shell(&mut self, cmd: &[u8], out: &mut dyn Write) -> Result<Command> {
         if self.options.ex {
             if self.buffer.modified() && self.flag("autowrite") {
-                self.file_command(b'w', None, b"", false, out)?;
+                // What ++ff= asks for is for the command, and not for this file.
+                let forced = self.forced.take();
+                let written = self.file_command(b'w', None, b"", false, out);
+                self.forced = forced;
+                written?;
             }
             if !self.options.script && self.buffer.modified() && self.flag("warn") {
                 writeln!(out, "[No write since last change]").map_err(|_| WRITE)?;
@@ -363,10 +368,10 @@ impl Editor {
         self.last_names = names;
         Ok(command)
     }
-    pub fn filter(&mut self, lo: usize, hi: usize, cmd: &[u8], out: &mut dyn Write) -> Result<()> {
-        self.buffer.check(lo, hi)?;
-        // Spool stdin on an unlinked descriptor so feeding a large range
-        // cannot block the output drain. POSIX open(O_EXCL), unlink and lseek.
+    /// Text as the input of a command, on an unlinked descriptor: feeding a large text to a
+    /// pipe could block the output drain, and a command that does not read all of it would
+    /// end the editor with SIGPIPE. POSIX open(O_EXCL), unlink and lseek.
+    fn staged(text: &[u8]) -> Result<fs::File> {
         // Two editors can filter at once in one process.
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let number = NEXT.fetch_add(1, Ordering::Relaxed);
@@ -381,9 +386,14 @@ impl Editor {
             .map_err(|_| "Cannot stage filter input")?;
         fs::remove_file(path).map_err(|_| "Cannot unlink filter input")?;
         input
-            .write_all(&self.for_command(lo, hi))
+            .write_all(text)
             .and_then(|_| input.rewind())
             .map_err(|_| WRITE)?;
+        Ok(input)
+    }
+    pub fn filter(&mut self, lo: usize, hi: usize, cmd: &[u8], out: &mut dyn Write) -> Result<()> {
+        self.buffer.check(lo, hi)?;
+        let input = Self::staged(&self.for_command(lo, hi))?;
         // POSIX ex Escape merges the streams in write order. Drain the
         // shared pipe before waiting, and reap the child even on read error.
         let (mut reader, writer) = io::pipe().map_err(|_| "Cannot open filter pipe")?;
@@ -402,13 +412,12 @@ impl Editor {
         drop(reader);
         let status = child.wait().map_err(|_| "Cannot wait for filter")?;
         read.map_err(|_| "Cannot read filter output")?;
-        strip_crlf(&mut data);
+        self.decode_output(&mut data);
         if !status.success() {
             out.write_all(&data).map_err(|_| WRITE)?;
             return Err(FILTER_FAILED);
         }
-        self.buffer
-            .replace(lo - 1, hi - lo + 1, buffer::split(&data));
+        self.rework(lo, hi, buffer::split(&data));
         self.buffer.focus(lo);
         Ok(())
     }
@@ -553,7 +562,7 @@ impl Editor {
         let read = reader.read_to_end(&mut data);
         let status = child.wait().map_err(|_| PIPE)?;
         read.map_err(|_| "Cannot read filter output")?;
-        strip_crlf(&mut data);
+        self.decode_output(&mut data);
         if !status.success() {
             self.note = format!("shell returned {}", status.code().unwrap_or(-1));
         }
@@ -600,14 +609,15 @@ impl Editor {
         self.disk = disk;
         Ok(())
     }
-    /// A file name as a command line takes it: the opposite of what filename does.
+    /// A file name as a command line takes it: the opposite of what filename does. At its
+    /// start some characters would be more than a part of a name.
     pub fn escaped(name: &[u8]) -> Vec<u8> {
         let mut text = Vec::new();
-        for &b in name {
-            if b" \\%#$~|*?[".contains(&b) {
+        for (at, b) in name.iter().enumerate() {
+            if b" \t\n\\%#$|*?[{<!\"'`".contains(b) || at == 0 && b"+>~".contains(b) {
                 text.push(b'\\');
             }
-            text.push(b);
+            text.push(*b);
         }
         text
     }
@@ -631,15 +641,7 @@ impl Editor {
     /// The files that a list of names stands for.
     pub(crate) fn filenames(&self, args: &[u8]) -> Result<Vec<Vec<u8>>> {
         let mut all = Vec::new();
-        let mut rest = args.trim_ascii();
-        while !rest.is_empty() {
-            // A backslash takes a blank into a name.
-            let mut end = 0;
-            while end < rest.len() && !rest[end].is_ascii_whitespace() {
-                end += 1 + usize::from(rest[end] == b'\\');
-            }
-            let (arg, more) = rest.split_at(end.min(rest.len()));
-            rest = more.trim_ascii_start();
+        for arg in words(args) {
             let pattern = self.pattern_of(arg)?;
             match pattern.wild.is_empty() {
                 true => all.push(pattern.text),
@@ -678,7 +680,8 @@ impl Editor {
                     Some(value) => name.extend(value),
                     None => name.push(b),
                 },
-                b'\\' if rest.first().is_some_and(|b| b"%# \\$~*?[".contains(b)) => {
+                // Measured: it goes away in front of any character.
+                b'\\' if !rest.is_empty() => {
                     name.push(rest[0]);
                     rest = &rest[1..];
                 }
@@ -864,11 +867,16 @@ impl Editor {
                         // Measured: what the command writes is a message here.
                         command.stdout(Stdio::null());
                     }
+                    let input = match self.options.ex {
+                        true => Self::staged(&bytes)?.into(),
+                        false => Stdio::piped(),
+                    };
                     let mut child = command
-                        .stdin(Stdio::piped())
+                        .stdin(input)
                         .spawn()
                         .map_err(|_| "Cannot open output pipe")?;
-                    let sent = child.stdin.take().ok_or(WRITE)?.write_all(&bytes);
+                    let pipe = child.stdin.take();
+                    let sent = pipe.map_or(Ok(()), |mut pipe| pipe.write_all(&bytes));
                     let status = child.wait().map_err(|_| WRITE)?;
                     // diff returns 1 for different files even after a successful write.
                     if sent.is_err() || self.options.ex && !status.success() {

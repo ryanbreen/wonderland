@@ -172,11 +172,11 @@ fn lookup(key: &[u8]) -> Option<Entry> {
     })
 }
 
-/// Options that each file has values of its own for, or each window that shows one.
+/// Options that each file has values of its own for, or each window that shows one. The
+/// format is not here, because a text has its own wherever it is.
 const LOCAL: &[&str] = &[
     "autoindent",
     "expandtab",
-    "fileformat",
     "linebreak",
     "list",
     "nrformats",
@@ -375,16 +375,19 @@ impl Editor {
         args: &[u8],
         out: &mut dyn Write,
     ) -> Result<()> {
-        let before = self.local();
+        let before = (self.local(), self.buffer.format);
         if scope == Scope::Global {
             // The values of a new file take the place of this one's for a moment.
             let fresh = self.settings.fresh.clone();
             self.set_local(fresh);
+            self.buffer.format = self.settings.fresh_format();
         }
         self.settings.touched.clear();
         let result = self.set(args, out);
         if scope != Scope::Local {
-            let new = self.local();
+            let mut new = self.local();
+            let format = self.value("fileformat").to_vec();
+            new.strings.insert("fileformat", format);
             for name in std::mem::take(&mut self.settings.touched) {
                 let fresh = &mut self.settings.fresh;
                 if let Some(value) = new.flags.get(name) {
@@ -399,7 +402,8 @@ impl Editor {
             }
         }
         if scope == Scope::Global {
-            self.set_local(before);
+            self.set_local(before.0);
+            self.buffer.format = before.1;
         }
         result
     }
