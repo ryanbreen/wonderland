@@ -39,8 +39,8 @@ impl Known {
     fn about(&self, host: &str, port: u16) -> Vec<&Line> {
         let bare = host.to_ascii_lowercase();
         let whole = format!("[{bare}]:{port}");
-        // No server is at this port.
-        let none = format!("[{bare}]:0");
+        // A pattern that is like both of these is like any port.
+        let none = ["x", "xxxxxx"].map(|port| format!("[{bare}]:{port}"));
         let mut lines = Vec::new();
         for line in &self.0 {
             let named = [&bare, &whole].map(|name| fits(&line.hosts, name.as_bytes()));
@@ -51,7 +51,10 @@ impl Known {
         let names = |hosts: &[u8]| {
             let mut patterns = hosts.split(|b| *b == b',');
             hosts.starts_with(b"|")
-                || patterns.any(|one| like(one, whole.as_bytes()) && !like(one, none.as_bytes()))
+                || patterns.any(|one| {
+                    let any = none.iter().all(|name| like(one, name.as_bytes()));
+                    like(one, whole.as_bytes()) && !any
+                })
         };
         let mut found = lines.iter();
         let own =
