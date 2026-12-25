@@ -5787,6 +5787,7 @@ version = "0.1.1"
 dependencies = [
  "bu-ar",
  "bu-diag",
+ "bu-elf",
  "bu-sys",
 ]
 
@@ -6429,6 +6430,7 @@ dependencies = [
  "bu-choice",
  "bu-collate",
  "bu-diag",
+ "bu-hash",
  "bu-io",
  "bu-locale",
  "bu-nls",
@@ -7528,6 +7530,7 @@ dependencies = [
 name = "xargs"
 version = "0.1.5"
 dependencies = [
+ "bu-collate",
  "bu-diag",
  "bu-fmt",
  "bu-io",

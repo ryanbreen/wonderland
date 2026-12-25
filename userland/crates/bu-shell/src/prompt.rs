@@ -152,6 +152,8 @@ impl Shell {
                 b'n' => vec![b'\n'],
                 b'r' => vec![b'\r'],
                 b'\\' => vec![b'\\'],
+                // As in double quotes, a line goes on here.
+                b'\n' if self.toggles.is(Toggle::PromptVars) => Vec::new(),
                 // These mark text without a width, for the editor of lines.
                 // Only a shell with prompts has the marks for its editor.
                 b'[' | b']' if !self.session => Vec::new(),

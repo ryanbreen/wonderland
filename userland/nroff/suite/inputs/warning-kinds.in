@@ -1,0 +1,14 @@
+.TH X 1
+.SH NAME
+x \- y
+.nosuch
+.nosuch
+.PPnow
+\*[none]\n[noreg]
+.ft Q
+\(zz
+.if 0 a
+.el b
+.sp (1
+.ce x
+centered

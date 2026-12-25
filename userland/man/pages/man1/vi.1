@@ -228,23 +228,23 @@ With the option cindent, each new line of C code gets its indent as it is typed,
 that cinkeys names, such as }, #, a colon after a label, or the e of else. In insert mode Ctrl-F, which cinkeys names too, indents the line again.
 cinwords names the words that indent the next statement, and cinscopedecls those that divide a class. cinoptions changes the
 amounts, with a letter and a number of columns, or of shiftwidths with s, as in cinoptions=:0,(0,l1:
-.IP
+.IP "" 4
 .nf
->  a statement in a block         e  after { at a line's end
-n  a statement without braces     f  the { of a function
-{  other opening braces           }  closing braces
-^  the text of a function         :  case in a switch
-=  a statement after case         l  align with case, not its statement
-b  align break with case          g  public: in a class
-h  a statement after public:      p  parameters in the old style
-t  the type before a function     +  a line that goes on
-c  a line of a comment            C  use c after the text of /* too
-/  lines of comments              (  a line in parentheses
-u  the same in inner ones         U  use ( and u where ( is first
-w  align with (, not its text     W  a line after ( at a line's end
-k  ( after if, for, and while     m  align ) with the first line
-M  align ) with the last line     )  how many lines back ( can be
-L  labels for goto                j  { in parentheses, as in Java
+>  a statement in a block       e  after { at a line's end
+n  a statement without braces   f  the { of a function
+{  other opening braces         }  closing braces
+^  the text of a function       :  case in a switch
+=  a statement after case       l  align with case, not its statement
+b  align break with case        g  public: in a class
+h  a statement after public:    p  parameters in the old style
+t  the type before a function   +  a line that goes on
+c  a line of a comment          C  use c after the text of /* too
+/  lines of comments            (  a line in parentheses
+u  the same in inner ones       U  use ( and u where ( is first
+w  align with (, not its text   W  a line after ( at a line's end
+k  ( after if, for, and while   m  align ) with the first line
+M  align ) with the last line   )  how many lines back ( can be
+L  labels for goto              j  { in parentheses, as in Java
 .fi
 .SS Completing
 Ctrl-N completes the word before the cursor with the next word that starts like it, and Ctrl-P with the one

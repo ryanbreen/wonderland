@@ -17,6 +17,17 @@ Omit the greeting or request interactive behavior on a pipe.
 .TP
 .B \-s, \-w
 Require standard syntax or warn about extensions.
+.SH ENVIRONMENT
+.TP
+.B BC_LINE_LENGTH
+How long a line of numbers and strings gets, with the backslash and the newline that end it. The
+default is 70, and 0 is for lines without an end.
+.TP
+.B BC_ENV_ARGS
+Options and files to read before those of the command line.
+.TP
+.B POSIXLY_CORRECT
+The same as \-s.
 .SH ERRORS
 A line with an error does not run, and each error names its line. An error at the
 end of a line counts for the next one. An error while a line runs names the

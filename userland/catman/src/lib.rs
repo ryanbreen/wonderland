@@ -32,7 +32,7 @@ the sections in MANSECT, or else in the configuration file.
   -C, --config-file=FILE   read FILE instead of ~/.manpath
   -d, --debug              show the sections and how the search path was found
   -M, --manpath=PATH       format the hierarchies in PATH
-  -?, --help               show this help and exit
+  -?, -h, --help           show this help and exit
       --usage              show the synopsis and exit
   -V, --version            show the version and exit
 ",
@@ -41,6 +41,7 @@ the sections in MANSECT, or else in the configuration file.
         Spec::new("debug", Some('d'), Flag),
         Spec::new("manpath", Some('M'), Required),
         Spec::new("help", Some('?'), Flag),
+        Spec::short_only("help", 'h'),
         Spec::new("usage", None, Flag),
         Spec::new("version", Some('V'), Flag),
     ],
@@ -79,12 +80,15 @@ fn format(text: &[u8], name: &Path, roots: &[PathBuf]) -> io::Result<Vec<u8>> {
     expander
         .expand(name.as_os_str(), text, &mut whole)
         .map_err(|endless| io::Error::other(endless.reason()))?;
+    let (locale, hyphens) = encoding::language(name).unzip();
     let settings = bu_roff::Settings {
         overstrike: true,
         man: true,
         mandoc: true,
         tables: true,
         registers: vec![("LL".into(), WIDTH.into())],
+        locales: locale.into_iter().collect(),
+        hyphens,
         ..Default::default()
     };
     let document = (
@@ -243,7 +247,6 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             Ok(index) => index,
             Err(e) => {
                 complain("cannot read database ", &file, &e);
-                statuses.push(bu_diag::FAILURE);
                 continue;
             }
         };

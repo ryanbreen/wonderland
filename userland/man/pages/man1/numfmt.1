@@ -16,7 +16,17 @@ of 1024 (iec), or powers of 1024 marked with i (iec\-i). On input,
 auto treats 1K as 1000 and 1Ki as 1024.
 .TP
 .BR \-\-from\-unit= N ", " \-\-to\-unit= N
-Multiply or divide by a positive unit size.
+Multiply or divide by a unit size: a number, one of the letters K, M, G, T, P, and E
+for a power of 1000, or both. An i after the letter makes it a power of 1024, as in 4Ki. The
+largest size is 18446744073709551615.
+.TP
+.BR \-\-format= TEXT
+Write TEXT for each number, with the number in place of its one %f. A flag \(aq groups the
+digits, 0 pads with zeros, and a width and a precision can follow, as in %010.2f. Two
+percent signs before the number write one. After it they stay two, as in the original.
+.TP
+.B \-\-grouping
+Group the digits as the locale does. Use the flag \(aq instead when there is a format.
 .TP
 .BR \-\-field= LIST
 Convert the listed columns, numbered from one. Separate ranges with
@@ -58,3 +68,7 @@ its marks between groups of digits.
 .BR locale (1)
 says where the files of a locale are. If they are not installed, numbers are
 those of the C locale.
+.SH LIMITS
+A width in a format is at most 1000000, and a precision at most 1000. The original loses a
+character of the text before the number for each pair of percent signs there that has more
+text behind it. Here that text stays.

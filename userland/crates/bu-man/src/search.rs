@@ -44,7 +44,8 @@ pub fn sections(list: &OsStr) -> Vec<String> {
 }
 
 /// Each entry with its key, in key order. A name with one entry is keyed by
-/// its lower-case form, and one of several by its own name and extension.
+/// its lower-case form, and one of several by its own name and extension with a
+/// tab between, so that they stand before a longer name.
 pub fn keyed(index: &Index) -> Vec<(String, &Entry)> {
     let mut names: BTreeMap<String, Vec<&Entry>> = BTreeMap::new();
     for entry in &index.entries {
@@ -61,7 +62,7 @@ pub fn keyed(index: &Index) -> Vec<(String, &Entry)> {
             out.extend(
                 entries
                     .into_iter()
-                    .map(|e| (format!("{}~{}", e.name, e.extension), e)),
+                    .map(|e| (format!("{}\t{}", e.name, e.extension), e)),
             );
         }
     }
@@ -502,7 +503,7 @@ pub fn main(command: &Command, summaries: bool, argv: impl Iterator<Item = OsStr
         Err(status) => return status,
     };
     if parsed.operands.is_empty() {
-        let _ = writeln!(io::stderr(), "{} what?", command.name);
+        let _ = writeln!(bu_sys::stdout(), "{} what?", command.name);
         return ExitCode::FAILURE;
     }
     let config = match Config::read(command.name, parsed.last("config-file")) {

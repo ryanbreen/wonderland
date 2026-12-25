@@ -816,6 +816,8 @@ impl Shell {
         self.guarded = false;
         let status = self.status;
         self.trapped = Some((status, self.returns));
+        // The trace of a subshell shows it one level deeper.
+        self.levels += usize::from(self.bash && self.subshells > 0 && !self.substitutes);
         let result = self.run(&mut Input::text(action, 1), "exit trap");
         if !matches!(result, Err(Unwind::Exit | Unwind::Fatal | Unwind::Return)) {
             self.status = status;

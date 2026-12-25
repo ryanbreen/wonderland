@@ -58,3 +58,8 @@ from-hebrew	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5
 to-hebrew	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 iconv	libc-bin 2.41-12+deb13u6
 to-mainframe	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 iconv	libc-bin 2.41-12+deb13u6
 replaced-in-mainframe	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 iconv	libc-bin 2.41-12+deb13u6
+invalid-uhc-pairs-dropped	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 iconv	libc-bin 2.41-12+deb13u6
+output-is-input	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 iconv	libc-bin 2.41-12+deb13u6
+output-without-an-input	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 iconv	libc-bin 2.41-12+deb13u6
+output-is-cut-input	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 iconv	libc-bin 2.41-12+deb13u6
+output-is-cut-input-dropped	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 iconv	libc-bin 2.41-12+deb13u6

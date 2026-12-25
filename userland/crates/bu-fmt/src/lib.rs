@@ -310,6 +310,11 @@ pub fn number(spec: &str, input: &str) -> Option<String> {
     String::from_utf8(number_in(spec, input, &numbers::C)?).ok()
 }
 
+/// The same for a number that is already read.
+pub fn real(spec: &str, value: f64) -> Option<String> {
+    String::from_utf8(real_in(spec, &value, &numbers::C)?).ok()
+}
+
 /// The same, with the marks of a locale. The input has the form of the C
 /// locale. The flag ' puts marks between the groups of the digits. The width
 /// counts the bytes of an integer and the characters of another number, as

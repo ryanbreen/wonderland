@@ -332,6 +332,28 @@ pub fn of_folder(hierarchy: &Path) -> &str {
     name.and_then(by_name).unwrap_or(LATIN)
 }
 
+/// The language of a page by the path of its file, `man/LANGUAGE/manN/PAGE`, and the
+/// one to divide its words in, as man(1) in Debian 13 tells the formatter.
+pub fn language(file: &Path) -> Option<(String, String)> {
+    let is_section = |name: &str| {
+        (name.strip_prefix("man"))
+            .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit()))
+    };
+    let folders: Vec<_> = file.parent()?.iter().filter_map(OsStr::to_str).collect();
+    let root = folders.iter().position(|&name| name == "man")?;
+    let (&own, rest) = folders[root + 1..].split_first()?;
+    if is_section(own) || rest.contains(&"man") || !rest.iter().any(|name| is_section(name)) {
+        return None;
+    }
+    let language = own.split(['_', '.', '@']).next()?;
+    let hyphens = match own {
+        _ if language != "en" => language,
+        "en_GB" => "en",
+        _ => "us",
+    };
+    Some((language.into(), hyphens.into()))
+}
+
 /// `of_folder` for a page by the name of its file, which may be outside of any hierarchy.
 /// It is then taken to be in the language of `locale`.
 pub fn of_file<'a>(file: &'a Path, locale: &'a str) -> &'a str {

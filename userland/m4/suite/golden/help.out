@@ -1,20 +1,24 @@
 Usage: m4 [OPTION]... [FILE]...
-Expand macros in each FILE or read standard input with -.
-  -D NAME[=TEXT]    Define a macro before reading the next file
-  -U NAME           Remove a definition
-  -I DIR            Search this directory for input files
-  -P                Put builtins in the m4_ namespace
-  -g, -G            Enable GNU extensions, or select traditional builtins
-  -Q, -E            Silence warnings, or make them affect the exit status
-  -i                Ignore interrupts
-  -s                Emit line directives
-  -L N              Limit nesting to N macro calls
-  -F FILE, -R FILE  Save the definitions in FILE, or load them from it
-  -t NAME           Trace calls to NAME
-  -d[FLAGS]         Choose what traces and debug output show
-  -l N              Cut the text that traces show to N bytes
-  -o FILE           Write debug and trace output to FILE
-  --warn-macro-sequence[=PATTERN]
-                    Warn about definitions that match PATTERN
-  --help, --version Show command information
+Expand macros in each FILE, or in standard input for - or no FILE.
+  -D, --define=NAME[=TEXT]    Define a macro before reading the next file
+  -U, --undefine=NAME         Remove a definition
+  -I, --include=DIR           Search DIR too for the files that macros name
+  -P, --prefix-builtins       Put builtins in the m4_ namespace
+  -g, --gnu                   Enable GNU extensions, which is the default
+  -G, --traditional           Keep to the traditional builtins
+  -Q, --quiet, --silent       Leave out warnings about builtins
+  -E, --fatal-warnings        Fail after a warning, or if doubled, end there
+  -i, --interactive           Ignore interrupts
+  -s, --synclines             Write #line directives
+  -L, --nesting-limit=N       End when calls nest deeper than N, 0 for no limit
+  -F, --freeze-state=FILE     Save the definitions in FILE at the end
+  -R, --reload-state=FILE     Load the definitions that -F saved in FILE
+  -t, --trace=NAME            Trace the calls of NAME
+  -d, --debug[=FLAGS]         Choose what traces and debug output show
+  -l, --arglength=N           Cut the text in traces to N bytes
+      --debugfile=FILE        Write debug and trace output to FILE
+      --warn-macro-sequence[=REGEXP]
+                              Warn about definitions that match REGEXP
+      --help                  Show this help
+      --version               Show the version
 See the manual page for the debug flags and the remaining options.

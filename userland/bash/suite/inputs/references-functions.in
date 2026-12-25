@@ -3,3 +3,9 @@ f() { local -n arr=$1; arr+=("$2"); arr[0]=z; echo "${#arr[@]}"; }; a=(1); f a "
 f() { local -n r=$1; local -a r; r+=(1); declare -p $1; }; w=keep; f w; declare -p w
 f() { local -n r=$1; declare 'r[1]=q'; local -i r+=2; declare -p $1; }; f w; declare -p w; g() { local w=mid; f w; declare -p w; }; g; readonly w; f w; echo $?
 f() { local -n r='a[1]'; local r=own; echo "$r ${a[1]}"; }; f; f() { local -n v=v; local v=new; }; v=keep; f 2> /dev/null; echo $v
+# One that leads to a reference from outside is itself what local changes.
+x=keep; declare -n alias=x; f() { local -n r=alias; local r; r=updated; }; f; echo $x; f() { local -n r=alias; local -x r=new; declare -p r; }; f; declare -p x alias
+f() { local -n r=alias; local -n q=r; local r+=es; local q; declare -p r q; }; f; f() { local z=1; local -n v=z; local -n u=v; local u=3; declare -p u v z; }; f
+# A list for such a name makes a local array and leaves the one of the caller, and -u counts for the target.
+colors=(gray); declare -n shade=colors; f() { local -n out=shade; local out=(red blue); out+=(x); echo "${out[@]}" "${#colors[@]}"; }; f; f() { local -n out=shade; local -a out=(red blue); echo $?; }; f; declare -p shade colors
+f() { local -n r=alias; local -u r=target; r=changed; declare -p r TARGET; }; f; declare -nl small=LOW; small=1; declare -p low; for small in ONE; do small=2; done; echo $one; declare -n small+=X; declare -p small

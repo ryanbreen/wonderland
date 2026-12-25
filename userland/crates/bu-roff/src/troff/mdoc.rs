@@ -6,6 +6,7 @@
 use super::{
     input::{text, Item, Text},
     layout::{width, Tabs},
+    locale::ENGLISH,
     man::strip_spaces,
     names,
     request::plain,
@@ -492,7 +493,7 @@ impl Troff<'_> {
         }
         // groff_mdoc(7) itself shows these.
         for name in ["1", "2", "3", "4", "5", "6", "7", "8", "9"] {
-            let title = super::man::manual_of(name);
+            let title = ENGLISH.manual(name);
             self.define(&format!("doc-volume-ds-{name}"), text(title));
         }
         for name in [
@@ -572,7 +573,7 @@ impl Troff<'_> {
         let name = title.first().cloned();
         let name = name.unwrap_or_else(|| text("UNTITLED").into());
         let (section, extra) = (part(1), part(2));
-        let known = super::man::manual_of(&section);
+        let known = ENGLISH.manual(&section);
         let mut manual = match known {
             "" if extra.is_empty() => "LOCAL".into(),
             "" => extra.clone(),
@@ -784,7 +785,8 @@ impl Troff<'_> {
                 self.break_line(false);
                 then = "doc-break";
             }
-            "Nm" if synopsis => {
+            // With no name before another macro it goes on where it is.
+            "Nm" if synopsis && !args.first().is_some_and(|a| callable(&plain(a)).is_some()) => {
                 let first = args.first().filter(|a| !closing(&plain(a)));
                 if let Some(name) = first.cloned().or_else(|| doc.name.clone()) {
                     let wide = width(&self.nodes_of(&[&text("\\f[B]"), &name[..]].concat()));
@@ -1291,6 +1293,7 @@ impl Troff<'_> {
                 let indent = self.man_indent();
                 if name == "Sh" {
                     self.doc_reset();
+                    self.env.hyphenation = self.title_hyphenation();
                     self.doc().section = match plain(&words(args)).as_str() {
                         "NAME" => Section::Name,
                         "LIBRARY" => Section::Library,
@@ -1628,8 +1631,8 @@ impl Troff<'_> {
     fn item(&mut self, args: &[Text]) {
         // Nothing has followed the last tag of a -diag list.
         let bare = matches!(
-            self.env.partial.nodes[..],
-            [.., Node::Space { .. }, Node::Space { .. }]
+            self.env.partial.nodes.last(),
+            Some(Node::Space { parts: 2, .. })
         );
         self.break_line(false);
         let Some(list) = self.doc().lists.last_mut() else {

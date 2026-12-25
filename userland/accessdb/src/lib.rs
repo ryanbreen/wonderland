@@ -28,13 +28,14 @@ const COMMAND: Command = Command {
 List the entries of a manual page INDEX (/var/cache/man/index.db by default).
 
   -d, --debug     show the configuration read
-  -?, --help      show this help and exit
+  -?, -h, --help  show this help and exit
       --usage     show the synopsis and exit
   -V, --version   show the version and exit
 ",
     options: &[
         Spec::new("debug", Some('d'), Flag),
         Spec::new("help", Some('?'), Flag),
+        Spec::short_only("help", 'h'),
         Spec::new("usage", None, Flag),
         Spec::new("version", Some('V'), Flag),
     ],
@@ -82,7 +83,7 @@ pub fn listing(index: &Index) -> String {
     for (key, entry) in &keyed {
         let lower = entry.name.to_lowercase();
         let alone = *key == lower;
-        rows.push((key.clone(), row(key, entry, alone)));
+        rows.push((key.clone(), row(&key.replace('\t', "~"), entry, alone)));
         if alone {
             continue;
         }

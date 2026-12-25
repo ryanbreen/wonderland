@@ -97,6 +97,7 @@ impl Host {
     pub fn conventions(&self, program: &str, name: &str) {
         let (status, help, _) = self.run(program, &["--help"]);
         assert!(help.starts_with(&format!("Usage: {name} ")) && status == 0);
+        assert_eq!(self.run(program, &["-h"]).1, help);
         let (status, usage, _) = self.run(program, &["--usage"]);
         assert!(help.starts_with(&usage) && status == 0);
         let (status, version, _) = self.run(program, &["--version"]);

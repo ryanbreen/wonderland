@@ -58,8 +58,11 @@ struct Format {
 enum Content {
     Empty,
     Line(Vec<Node>),
-    /// A text block's source, until the width of its column is known.
+    /// What the input has for it.
     Source(String),
+    /// A text block's first line in the file and its source, until the width of
+    /// its column is known.
+    Text(usize, String),
     Block(Vec<Vec<Node>>),
     /// `_` or `=`, as wide as the column.
     Rule,
@@ -97,6 +100,13 @@ enum Part {
     Row(Row),
     Rule,
     Request(String),
+}
+
+fn rows(parts: &mut [Part]) -> impl Iterator<Item = &mut Row> {
+    parts.iter_mut().filter_map(|part| match part {
+        Part::Row(row) => Some(row),
+        _ => None,
+    })
 }
 
 fn is_rule(kind: char) -> bool {
@@ -249,6 +259,7 @@ fn formats(lines: &mut std::vec::IntoIter<String>) -> Result<Vec<Format>, String
                     'w' => {
                         chars.next();
                         key.least = Some(argument(&mut chars));
+                        key.expand = false;
                     }
                     'p' | 'v' | 'm' => {
                         chars.next();
@@ -433,7 +444,11 @@ impl Troff<'_> {
             }
             choices
         };
+        let end = self.line;
         let mut formats_now = formats(lines)?;
+        // The lines of a macro are not counted, and an included file can end within
+        // the table, so there can be more of them than this.
+        let data = end.saturating_sub(lines.len());
         let mut all_formats = formats_now.clone();
         let mut parts = vec![];
         let mut row = 0;
@@ -466,7 +481,7 @@ impl Troff<'_> {
             }
             let format = formats_now[row.min(formats_now.len() - 1)].clone();
             row += 1;
-            let cells = table_cells(line, choices.tab, lines);
+            let cells = table_cells(line, choices.tab, lines, end);
             parts.push(Part::Data(format, cells));
         }
         if !parts
@@ -494,7 +509,7 @@ impl Troff<'_> {
             });
         }
         let mut parts = set;
-        let columns = self.columns(&all_formats, &mut parts, count, &choices);
+        let columns = self.columns(&all_formats, &mut parts, count, &choices, data);
         self.draw(&columns, &parts, &choices);
         Ok(())
     }
@@ -537,7 +552,6 @@ impl Troff<'_> {
             }
             let content = match content {
                 Content::Line(_) => unreachable!("cells are sources"),
-                Content::Source(source) if source.contains('\n') => Content::Source(source),
                 Content::Source(source) => self.table_entry(&source, key, choices),
                 other => other,
             };
@@ -606,8 +620,14 @@ impl Troff<'_> {
         made
     }
 
-    /// Fill a text block to a width.
-    fn text_block(&mut self, source: &str, key: &Key, length: i64) -> Vec<Vec<Node>> {
+    /// Fill a text block to a width. `place` is its row and column.
+    fn text_block(
+        &mut self,
+        (line, source): (usize, &str),
+        key: &Key,
+        length: i64,
+        place: (usize, usize),
+    ) -> Vec<Vec<Node>> {
         let mut env = self.env.clone();
         env.partial = Partial::default();
         env.length = length;
@@ -618,7 +638,8 @@ impl Troff<'_> {
         env.fill = true;
         let outside = std::mem::replace(&mut self.env, env);
         self.diversions.push(Diversion {
-            name: String::new(),
+            // What messages call it, by its row and column.
+            name: format!("3tbd{},{}", place.0, place.1),
             items: vec![],
             position: 0,
             width: 0,
@@ -632,7 +653,7 @@ impl Troff<'_> {
         if let Some(font) = &key.font {
             self.select_font(font);
         }
-        self.run_text(source);
+        self.run_text(source, Some(line));
         self.break_line(false);
         (self.env.font, self.env.previous_font) = fonts;
         while self.diversions.len() > depth {
@@ -664,24 +685,36 @@ impl Troff<'_> {
     }
 
     /// Process text now, in the middle of whatever caused it.
-    fn run_text(&mut self, source: &str) {
+    fn run_text(&mut self, source: &str, line: Option<usize>) {
         let hold = std::mem::take(&mut self.hold);
         let floor = std::mem::replace(&mut self.floor, self.frames.len());
         let tok = self.tok.clone();
-        self.push(text(source).into(), Kind::Text, "", None);
+        let before = self.line;
+        match line {
+            // Messages about it say where it is in the file.
+            Some(line) => {
+                let name = self.file_name();
+                self.push(text(source).into(), Kind::File, &name, None);
+                self.renumber(line, String::new());
+            }
+            None => self.push(text(source).into(), Kind::Text, "", None),
+        }
         self.run();
+        self.line = before;
         self.tok = tok;
         self.hold = hold;
         self.floor = floor;
     }
 
-    /// Settle how wide the columns are, and fill the text blocks to that.
+    /// Settle how wide the columns are, and fill the text blocks to that. The
+    /// table's data start at `line`.
     fn columns(
         &mut self,
         formats: &[Format],
         parts: &mut [Part],
         count: usize,
         choices: &Options,
+        line: usize,
     ) -> Columns {
         let keys = |column: usize| formats.iter().filter_map(move |f| f.keys.get(column));
         let mut columns = Columns {
@@ -725,10 +758,7 @@ impl Troff<'_> {
         // other entries need, and no less than their share of the line.
         widen(&mut columns, parts, choices);
         let mut needed = columns.clone();
-        for part in parts.iter_mut() {
-            let Part::Row(row) = part else {
-                continue;
-            };
+        for (at, row) in rows(parts).enumerate() {
             for (column, entry) in row.entries.iter_mut().enumerate() {
                 let Some(entry) = entry else {
                     continue;
@@ -736,13 +766,13 @@ impl Troff<'_> {
                 if expands[column..column + entry.span].contains(&true) {
                     continue;
                 }
-                if let Content::Source(source) = &entry.content {
+                if let Content::Text(line, source) = &entry.content {
                     let mut fill = needed.covered(column, entry.span);
                     if entry.span > 1 || given[column] == 0 {
                         let share = length * entry.span as i64 / (count as i64 + 1);
                         fill = fill.max(quantum(share, HORIZONTAL));
                     }
-                    let lines = self.text_block(source, &entry.key, fill);
+                    let lines = self.text_block((*line, source), &entry.key, fill, (at, column));
                     entry.width = lines.iter().map(|l| width(l)).max().unwrap_or(0);
                     entry.content = Content::Block(lines);
                     // Filling a block leaves `.ll` without the length before.
@@ -765,25 +795,32 @@ impl Troff<'_> {
             }
         }
         let space = self.env.length - self.env.indent;
+        if columns.total() > space {
+            let problem = "warning: table wider than line length minus indentation";
+            let _ = writeln!(self.err, "{}:{line}: {problem}", self.file_name());
+        }
         let expanding = expands.iter().filter(|x| **x).count() as i64;
         if expanding > 0 {
             let more = (space - columns.total()).max(0) / expanding;
             for (width, _) in columns.width.iter_mut().zip(&expands).filter(|(_, x)| **x) {
                 *width += more;
             }
-            for part in parts.iter_mut() {
-                let Part::Row(row) = part else {
-                    continue;
-                };
+            for (at, row) in rows(parts).enumerate() {
                 for (column, entry) in row.entries.iter_mut().enumerate() {
                     let Some(entry) = entry else {
                         continue;
                     };
-                    if let Content::Source(source) = &entry.content {
+                    if let Content::Text(line, source) = &entry.content {
                         let fill = columns.covered(column, entry.span);
-                        let lines = self.text_block(source, &entry.key, fill);
+                        let lines =
+                            self.text_block((*line, source), &entry.key, fill, (at, column));
                         entry.width = lines.iter().map(|l| width(l)).max().unwrap_or(0);
                         entry.content = Content::Block(lines);
+                        // A word wider than its column widens it.
+                        if entry.span == 1 {
+                            let width = &mut columns.width[column];
+                            *width = (*width).max(entry.width);
+                        }
                     }
                 }
             }
@@ -872,7 +909,10 @@ impl Troff<'_> {
                     let blank = request
                         .strip_prefix(".sp")
                         .filter(|rest| rest.is_empty() || rest.starts_with(' '))
-                        .map(|rest| self.measure(rest.trim(), 'v').unwrap_or(VERTICAL));
+                        .map(|rest| match rest.trim() {
+                            "" => VERTICAL,
+                            rest => self.measure(rest, 'v').unwrap_or(VERTICAL),
+                        });
                     if let Some(distance) = blank {
                         for _ in 0..quantum(distance.min(MOST * VERTICAL), VERTICAL) / VERTICAL {
                             lines.push(Line::default());
@@ -1030,9 +1070,6 @@ impl Troff<'_> {
     ) {
         let mut margin = self.env.indent;
         let space = self.env.length - self.env.indent;
-        if columns.total() > space {
-            self.warn_line("table wider than line length minus indentation");
-        }
         if choices.center {
             // A line at the left edge counts for one more.
             let edge = if columns.before > 0 { HORIZONTAL } else { 0 };
@@ -1096,7 +1133,7 @@ impl Troff<'_> {
                 return;
             }
             if let Some(request) = line.request {
-                self.run_text(&format!("{request}\n"));
+                self.run_text(&format!("{request}\n"), None);
                 self.break_line(false);
                 continue;
             }
@@ -1132,6 +1169,7 @@ impl Troff<'_> {
             width: HORIZONTAL,
             style: Style::default(),
             code: ' ',
+            linked: false,
         })
     }
 }
@@ -1328,8 +1366,13 @@ fn place(
 }
 
 /// Split a line of data into cells, reading on for text blocks. A cell's
-/// source has a newline when it is a block.
-fn table_cells(line: String, tab: char, lines: &mut std::vec::IntoIter<String>) -> Vec<Content> {
+/// text is apart when it is a block. The table ends in line `end`.
+fn table_cells(
+    line: String,
+    tab: char,
+    lines: &mut std::vec::IntoIter<String>,
+    end: usize,
+) -> Vec<Content> {
     let mut cells = vec![];
     let mut line = line;
     loop {
@@ -1342,6 +1385,7 @@ fn table_cells(line: String, tab: char, lines: &mut std::vec::IntoIter<String>) 
         if !opens {
             return cells;
         }
+        let first = end.saturating_sub(lines.len());
         let mut block = String::new();
         let mut after = None;
         for text in lines.by_ref() {
@@ -1355,7 +1399,7 @@ fn table_cells(line: String, tab: char, lines: &mut std::vec::IntoIter<String>) 
         if block.is_empty() {
             block.push('\n');
         }
-        cells.push(Content::Source(block));
+        cells.push(Content::Text(first, block));
         match after.as_deref().and_then(|rest| rest.strip_prefix(tab)) {
             Some(rest) => line = rest.to_owned(),
             None => return cells,

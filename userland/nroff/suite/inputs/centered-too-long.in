@@ -1,0 +1,9 @@
+.TH X 1 2024-05-02 x
+.SH NAME
+x \- y
+.SH S
+.ce 2
+Text that is a little longer than the line
+Text that is so much longer than the line that it takes a second one, and more
+.rj
+Text that is a little longer than the line

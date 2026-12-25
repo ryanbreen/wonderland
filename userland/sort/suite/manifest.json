@@ -259,6 +259,9 @@
     {"id": "debug-ignored", "argv": ["--debug", "-b", "-d", "-i", "-r", "-V", "-k1n,1", "-k2f"], "source": "gnu"},
     {"id": "debug-ignored-reverse", "argv": ["--debug", "-s", "-r", "-k1b,1"], "source": "gnu"},
     {"id": "debug-significant-blanks", "argv": ["--debug", "-k1.2,1.3", "-k2,2.3", "-k2n,2.2", "-k1M", "-k1n,2.1b", "-k1b,2.1"], "source": "gnu"},
-    {"id": "debug-no-width", "argv": ["--debug", "-k2,1", "-k1.3,1.2"], "source": "gnu"}
-]
+    {"id": "debug-no-width", "argv": ["--debug", "-k2,1", "-k1.3,1.2"], "source": "gnu"},
+    {"id": "random-source-order", "argv": ["-R", "--random-source=seed", "keys"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "random-source-order"},
+    {"id": "random-source-utf8", "argv": ["-R", "--random-source=seed", "-k2", "keys"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}, "fixture": "random-source-utf8"},
+    {"id": "random-source-c-order", "argv": ["-R", "--random-source=seed", "-k2", "keys"], "source": "gnu", "env": {"LC_ALL": "", "LC_COLLATE": "C", "LC_CTYPE": "C.UTF-8"}, "fixture": "random-source-utf8"}
+  ]
 }

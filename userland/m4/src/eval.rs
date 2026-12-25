@@ -66,10 +66,14 @@ impl Parser<'_> {
         let mut n = match first {
             b'(' => {
                 let v = self.expr(0, run, depth + 1)?;
-                self.rest = self
-                    .rest
-                    .strip_prefix(b")")
-                    .ok_or("bad expression in eval (missing right parenthesis)")?;
+                self.rest = match self.rest {
+                    [b')', rest @ ..] => rest,
+                    // What can be no part of any expression.
+                    [c, ..] if !c.is_ascii_digit() && !b"(~!+-*/%<>=&|^?:".contains(c) => {
+                        return Err(BAD_INPUT)
+                    }
+                    _ => return Err("bad expression in eval (missing right parenthesis)"),
+                };
                 v
             }
             b'-' => self.expr(12, run, depth + 1)?.wrapping_neg(),

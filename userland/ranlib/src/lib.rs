@@ -1,48 +1,71 @@
 #![forbid(unsafe_code)]
-use std::{ffi::OsString, io::Write, os::unix::ffi::OsStrExt, path::Path, process::ExitCode};
+use std::{
+    ffi::{OsStr, OsString},
+    io::Write,
+    os::unix::ffi::{OsStrExt, OsStringExt},
+    path::Path,
+    process::ExitCode,
+};
+
+const USAGE: &str = "Usage: ranlib [-D|-U] [-t] [@FILE] ARCHIVE ...
+Rebuild archive indexes with deterministic (-D) or current (-U) metadata.
+Use -t to update the index date. @FILE stands for the words in FILE.
+";
+
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::quiet_sigpipe();
+    let mut args = Vec::new();
+    for arg in argv.skip(1) {
+        if let Err(e) = bu_elf::cli::expand(arg.into_vec(), 0, &mut args) {
+            complain(e.to_string().as_bytes());
+            return ExitCode::FAILURE;
+        }
+    }
+    let diag = bu_diag::Diagnostics("ranlib");
+    let version = || diag.version(env!("CARGO_PKG_VERSION"), 0);
     let mut files = vec![];
     let mut actual = false;
     let mut options = true;
     let mut touch = false;
-    for arg in argv.skip(1) {
-        match arg.as_bytes() {
+    // The original names an option that it does not have, and goes on.
+    let mut unknown = false;
+    let mut wrong = |text: &[&[u8]]| {
+        complain(&text.concat());
+        unknown = true;
+    };
+    for arg in &args {
+        match &arg[..] {
             b"--" if options => options = false,
-            b"--version" | b"-V" | b"-v" if options => {
-                return bu_diag::Diagnostics("ranlib").version(env!("CARGO_PKG_VERSION"), 0);
-            }
-            b"--help" | b"-h" | b"-H" if options => {
-                bu_sys::println!("Usage: ranlib [-D|-U] [-t] ARCHIVE ...\nRebuild archive indexes with deterministic (-D) or current (-U) metadata.\nUse -t to update the index date.");
-                return ExitCode::SUCCESS;
-            }
-            s if options && s.starts_with(b"--") => {
-                complain(&[b"unrecognized option '", s, b"'"].concat());
+            b"--version" if options => return version(),
+            b"--help" if options => return diag.help(USAGE, 0),
+            s if options && s.starts_with(b"--plugin") => {
+                complain(b"there are no plugins, so --plugin is refused");
                 return ExitCode::FAILURE;
             }
-            s if options && s.starts_with(b"-") => {
+            s if options && s.starts_with(b"--") => {
+                wrong(&[b"unrecognized option '", s, b"'"]);
+            }
+            s if options && s.len() > 1 && s.starts_with(b"-") => {
                 for f in &s[1..] {
                     match f {
                         b'D' => actual = false,
                         b'U' => actual = true,
                         b't' => touch = true,
-                        _ => {
-                            complain(&[b"invalid option -- '".as_slice(), &[*f], b"'"].concat());
-                            return ExitCode::FAILURE;
-                        }
+                        b'h' | b'H' => return diag.help(USAGE, 0),
+                        b'v' | b'V' => return version(),
+                        _ => wrong(&[b"invalid option -- '", &[*f], b"'"]),
                     }
                 }
             }
-            _ => files.push(arg),
+            _ => files.push(Path::new(OsStr::from_bytes(arg))),
         }
     }
-    if files.is_empty() {
-        complain(b"missing archive");
+    if files.is_empty() && !unknown {
+        let _ = std::io::stderr().lock().write_all(USAGE.as_bytes());
         return ExitCode::FAILURE;
     }
     let mut result = ExitCode::SUCCESS;
-    for file in files {
-        let path = Path::new(&file);
+    for path in files {
         let done = if touch {
             bu_ar::touch_index(path, actual)
         } else {

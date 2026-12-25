@@ -23,6 +23,10 @@ protocol.
 .B \-k
 Send KILL to matching processes. Check the selection first, especially
 with -m.
+.TP
+.B \-w
+With -k, send it only to the processes that have the file open for writing.
+Without -k it has no effect.
 .SH NOTES
 On macOS a process's memory-mapped files are not examined, apart from its
 executable, and the socket tables for

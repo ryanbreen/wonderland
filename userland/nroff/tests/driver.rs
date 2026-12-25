@@ -51,6 +51,21 @@ fn preprocessors_run_only_when_needed() {
     assert_eq!((status, err.as_str()), (1, message));
 }
 
+/// The lines of a macro are not those of the file that calls it, so the table has
+/// more of them than were read there. The reference's tbl makes a message of its own.
+#[test]
+fn a_table_in_a_macro_of_another_file() {
+    let host = Host::new("nroff-table-macro");
+    let table = ".de TT\n.TS\nl l.\na\tb\nT{\nc text\nT}\td\ne\tf\n.TE\n..\n";
+    host.file("macros", table).file("page", ".TT\n");
+    let (status, out, err) = host.run(BIN, &["-t", "macros", "page"]);
+    assert_eq!((status, err.as_str()), (0, ""));
+    assert!(
+        out.starts_with("a        b\nc text   d\ne        f\n"),
+        "{out}"
+    );
+}
+
 /// What the reference does otherwise, or its driver does not tell.
 #[test]
 fn refusals() {
@@ -72,9 +87,10 @@ fn refusals() {
     let (_, out, err) = host.with(BIN, &["-Tutf8"], &[], b"a\x1b]0;b\x07\x7fc\n");
     assert!(out.starts_with("a]0;bc\n"), "{out:?}");
     assert_eq!(err.matches("not defined").count(), 2, "{err}");
-    // Nor does one that a document puts into a message.
+    // Nor does one that a document puts into a message. The first is no
+    // character of the input, and is left out as the reference does.
     let (_, _, err) = host.with(BIN, &[], &[], b"a\n.tm b\x9b1m\x07\n");
-    assert_eq!(err, "b\\[u009B]1m\\[u0007]\n");
+    assert_eq!(err, "b1m\\[u0007]\n");
     // A manual page may be anyone's, and this file has no end.
     let page = b".TH A 1\n.SH B\nc\n.so /dev/zero\nd\n";
     let (_, out, err) = host.with(BIN, &["-man"], &[], page);
