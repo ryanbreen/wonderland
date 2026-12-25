@@ -33,6 +33,7 @@
         "-z"
       ],
       "source": "gnu"
-    }
+    },
+    {"id": "long-lookup", "argv": ["--lookup", "-l", "nosuchuser"], "source": "gnu"}
   ]
 }

@@ -245,7 +245,7 @@ od	-A -t -c -x -j -N -w @+OFFSET	--traditional -A:,--address-radix: -t:,--format
 paste	-d -s -z	-d:,--delimiters: -s,--serial -z,--zero-terminated
 patch	-p -R -N -i --dry-run -b -E --merge	--merge? --posix -Y:,--basename-prefix: -p:,--strip: -R,--reverse -N,--forward -E,--remove-empty-files -b,--backup -B:,--prefix: -V:,--version-control: -z:,--suffix: -o:,--output: -r:,--reject-file: -i:,--input: -d:,--directory: -F:,--fuzz: --dry-run -t,--batch -f,--force -l,--ignore-whitespace -u,--unified -c,--context -e,--ed -n,--normal -s,--silent,--quiet --backup-if-mismatch --no-backup-if-mismatch --binary
 pathchk	-p -P --portability	-p -P --portability
-pinky	-l -s	-l -s -b -h -p -f -w -i -q
+pinky	-l -s	-l -s -b -h -p -f -w -i -q --lookup
 pr	-n -l -w -m -t -h	--columns: -a,--across -c,--show-control-chars -d,--double-space -D:,--date-format: -e?,--expand-tabs? -F,-f,--form-feed -h:,--header: -i?,--output-tabs? -J,--join-lines -l:,--length: -m,--merge -n?,--number-lines? -N:,--first-line-number: -o:,--indent: -r,--no-file-warnings -s?,--separator? -S?,--sep-string? -t,--omit-header -T,--omit-pagination -v,--show-nonprinting -w:,--width: -W:,--page-width: --pages: @-NUM
 printenv	-0	-0,--null
 printf	@format	@format
@@ -383,7 +383,7 @@ slabtop	-o -s	-o,--once -s:,--sort: -d:,--delay: --human -h,--help -V,--version
 fallocate	-l -d -p -o	-l:,--length: -d,--dig-holes -p,--punch-hole -o:,--offset: -n,--keep-size -z,--zero-range -c,--collapse-range -i,--insert-range
 # crond and klogd list our own manual's options, and the others the reference's. crontab adds our -c.
 w	-h -s -f -i	-h,--no-header -u,--no-current -s,--short -t,--terminal -f,--from -o,--old-style -i,--ip-addr -p,--pids
-last,lastb	-n -F -x -w -a	-a,--hostlast -d,--dns -f:,--file: -F,--fulltimes -i,--ip -n:,--limit: @-NUM -p:,--present: -R,--nohostname -s:,--since: -t:,--until: -T,--tab-separated --time-format: -w,--fullnames -x,--system
+last,lastb	-n -F -x -w -a	-a,--hostlast -d,--dns -f:,--file: -F,--fulltimes -i,--ip -n:,--limit: @-NUM -p:,--present: -R,--nohostname -s:,--since: -t:,--until: --time-format: -w,--fullnames -x,--system
 lastlog	-u -b -t	-b:,--before: -C,--clear -R:,--root: -S,--set -t:,--time: -u:,--user: -a
 skill,snice	-9 -u -t	-9 -f,--fast -i,--interactive -l,--list -L,--table -n,--no-action -v,--verbose -w,--warnings -c:,--command: -p:,--pid: -t:,--tty: -u:,--user: --ns: --nslist:
 mpstat	-P	-A --dec: -H -I: -N: -n -o: -P: -T -U -u

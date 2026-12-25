@@ -1,0 +1,12 @@
+erin     pts/1        2024-01-14T02:00:00+00:00   gone - no logout                       host.example.org
+reboot   system boot  2024-01-14T01:00:00+00:00   still running                          6.1.0-test
+dave     pts/1        2024-01-13T02:00:00+00:00 - crash                      (23:00)     host.example.org
+reboot   system boot  2024-01-13T01:00:00+00:00   still running                          6.1.0-test
+shutdown system down  2024-01-13T00:00:00+00:00 - 2024-01-13T01:00:00+00:00  (01:00)     6.1.0-test
+carol    pts/3        2024-01-12T13:00:00+00:00 - down                       (11:00)     localhost
+bob      pts/2        2024-01-10T10:00:00+00:00 - 2024-01-12T12:30:00+00:00 (2+02:30)
+alice    pts/1        2024-01-10T09:00:00+00:00 - 2024-01-10T11:00:00+00:00  (02:00)     host.example.org
+runlevel (to lvl 5)   2024-01-10T08:00:05+00:00 - 2024-01-13T00:00:00+00:00 (2+15:59)    6.1.0-test
+reboot   system boot  2024-01-10T08:00:00+00:00 - 2024-01-13T00:00:00+00:00 (2+16:00)    6.1.0-test
+
+week begins 2024-01-10T08:00:00+00:00
