@@ -42,7 +42,8 @@ pub(super) fn address(text: &[u8], opt: &Options) -> std::result::Result<Url, St
         full = [b"http://", text].concat();
         // As in the original, this is no part of the log, and -q leaves it.
         if !opt.background {
-            bu_sys::eprintln!("Prepended http:// to '{}'", masked(text));
+            let text = log::harmless(&masked(text));
+            bu_sys::eprintln!("Prepended http:// to '{text}'");
         }
     } else if slashes.is_none_or(|at| !spoken(&text[..at])) {
         let letter = |b: &u8| b.is_ascii_alphanumeric() || b"+-".contains(b);
@@ -88,7 +89,8 @@ pub(super) fn resolve(base: &Url, reference: &[u8], opt: &Options) -> Result<Url
     let first = reference.split(|b| b"/?#".contains(b)).next();
     let first = first.unwrap_or_default();
     let (name, _) = split(first, b':');
-    let scheme = |b: &u8| b.is_ascii_alphanumeric() || b"+-.".contains(b);
+    // The original takes no name with a period for a scheme, so the one of a host is a path.
+    let scheme = |b: &u8| b.is_ascii_alphanumeric() || b"+-".contains(b);
     if first.contains(&b':') && (name.is_empty() || !name.iter().all(scheme)) {
         return base.resolve(&[b"./", reference].concat());
     }
@@ -506,6 +508,13 @@ fn suffix(opt: &Options, want: &Want, url: &Url) -> &'static str {
     }
 }
 
+/// Where the file of a URL goes.
+fn aim(job: &Job, want: &Want, url: &Url) -> Result<Target> {
+    let mut target = Target::new(job, url, suffix(job.opt, want, url))?;
+    target.brief = job.opt.checks() && want.rules;
+    Ok(target)
+}
+
 /// Get the file of a URL, trying again as the options allow.
 pub(super) fn get(job: &mut Job<'_>, first: &Url, want: &Want) -> Result<Got> {
     let opt = job.opt;
@@ -514,7 +523,7 @@ pub(super) fn get(job: &mut Job<'_>, first: &Url, want: &Want) -> Result<Got> {
         _ => (b"GET".to_vec(), None),
     };
     let checks = opt.checks() && !want.rules;
-    let target = Target::new(job, first, suffix(opt, want, first))?;
+    let target = aim(job, want, first)?;
     let looks = opt.timestamp && opt.no_since && target.compares()
         || opt.given_name && (opt.timestamp || opt.resume);
     let looks = looks && !want.rules;
@@ -826,7 +835,13 @@ impl<'a> Fetch<'_, '_, 'a> {
             self.body = None;
             self.verb = b"GET".to_vec();
         }
-        self.url = self.job.bare(next);
+        let before = std::mem::replace(&mut self.url, self.job.bare(next));
+        if before.host == self.url.host {
+            if let (Scheme::Http, Scheme::Https) = (before.scheme, self.url.scheme) {
+                // Many a server sends its visitors to TLS, where what is for it is safer.
+                self.job.secure(&before, &self.url);
+            }
+        }
         if self.target.nested && self.job.remembers {
             // The page of a directory that is here already, as /p leads to /p/. In a
             // file of its own it would be there twice.
@@ -848,8 +863,7 @@ impl<'a> Fetch<'_, '_, 'a> {
         self.whole = false;
         // Who takes names from a server takes this one too, as in the original.
         if (opt.last_name || opt.given_name) && !self.url.scheme.is_ftp() {
-            let suffix = suffix(opt, self.want, &self.url);
-            self.target = Target::new(self.job, &self.url, suffix)?;
+            self.target = aim(self.job, self.want, &self.url)?;
         }
         Ok(Step::Next)
     }
@@ -1208,7 +1222,7 @@ impl<'a> Fetch<'_, '_, 'a> {
         if let Some(links) = &mut self.links {
             links.finish();
         }
-        self.target.stamp(self.job, time);
+        self.target.stamp(self.job, time.filter(|_| fine));
         if !fine {
             self.opt.brief(format_args!("{}:\n", show(&self.url)));
             self.error(status, &text);

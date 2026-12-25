@@ -184,6 +184,52 @@ fn files_that_stay() {
     assert_eq!(fs::read_dir(&site.dir).unwrap().count(), 1);
 }
 
+/// A mistake in the startup file replaces nothing that the user did not name. The original
+/// turns a switch on that has the value false, and keeps the tag of the last URL.
+#[test]
+fn a_mistake_in_the_startup_file_replaces_nothing() {
+    let site = Site::new(|head| {
+        let path = head.split(' ').nth(1).unwrap();
+        reply("200 OK", &format!("ETag: \"{path}\"\r\n"), path)
+    });
+    let home = site.dir.to_str().unwrap();
+    let run = |text: &str, args: &[&str]| {
+        fs::write(site.dir.join(".curlrc"), text).unwrap();
+        let out = site.with(&[("HOME", home)], args);
+        assert_eq!(out.status.code(), Some(0), "{out:?}");
+        out.stdout
+    };
+    let old = site.dir.join("report");
+    fs::write(&old, "old").unwrap();
+    for text in ["remote-name = false\n", "--remote-name NO\n", "-O 0\n"] {
+        assert_eq!(run(text, &[&site.url("/report")]), b"/report", "{text}");
+        assert_eq!(fs::read_to_string(&old).unwrap(), "old", "{text}");
+    }
+    let [one, two] = ["/one", "/two"].map(|path| format!("url = {}\n", site.url(path)));
+    for text in [
+        format!("etag-save = tag\n{one}{two}"),
+        format!("etag-save = tag\n{one}{two}next\n{two}"),
+    ] {
+        for args in [&[][..], &["-sS"]] {
+            assert_eq!(run(&text, args), b"/one", "{text}");
+            let tag = fs::read_to_string(site.dir.join("tag")).unwrap();
+            assert_eq!(tag.trim_end(), "\"/one\"", "{text}");
+        }
+    }
+}
+
+/// The way to a file can lead through a directory that is still to be made.
+#[test]
+fn the_header_of_an_error_replaces_no_file() {
+    let site = Site::new(|_| reply("404 Not Found", "", ""));
+    let cache = site.dir.join("cache");
+    fs::write(&cache, "old").unwrap();
+    let url = site.url("/");
+    let out = site.curl(&["-sfi", "--create-dirs", "-o", "new/../cache", &url]);
+    assert_eq!(out.status.code(), Some(22), "{out:?}");
+    assert_eq!(fs::read_to_string(&cache).unwrap(), "old");
+}
+
 /// The original puts the header of the refusal in the place of the file.
 #[test]
 fn a_refused_tunnel_keeps_the_file() {

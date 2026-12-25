@@ -190,13 +190,13 @@ fn versions(text: &[u8]) -> Vec<Item> {
 }
 /// The lines of a listing, or none if it has a form that is not known.
 fn items(text: &[u8]) -> Option<Vec<Item>> {
-    let found = versions(text);
-    if !found.is_empty() {
-        return Some(found);
-    }
     let lines = || text.split(|b| *b == b'\n').map(<[u8]>::trim_ascii);
     let items = text.split(|b| *b == b'\n').filter_map(item);
-    let items = Vec::from_iter(items);
+    let mut items = Vec::from_iter(items);
+    if items.is_empty() {
+        // A single line that looks like it is not enough where others say more.
+        items = versions(text);
+    }
     // The last two are of OpenVMS.
     let marks: [&[u8]; 3] = [b"total ", b"Directory ", b"Total of 0 "];
     let known = |line: &[u8]| line.is_empty() || marks.iter().any(|mark| line.starts_with(mark));
@@ -1781,5 +1781,7 @@ fn listing_lines() {
         (b"SECRET.LIS", false, false),
     ];
     assert_eq!(Vec::from_iter(rows), expected);
+    let mixed = items(b"note;1 of today\r\n-rw-r--r-- 1 0 0 6 Jan 01 2025 a\r\n");
+    assert_eq!(mixed.unwrap()[0].name, b"a");
     assert!(items(b"+i8388621.48594,m825718503,r,s280,\tdjb.html\r\n").is_none());
 }

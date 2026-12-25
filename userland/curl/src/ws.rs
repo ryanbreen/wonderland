@@ -88,7 +88,7 @@ pub(crate) fn ws(this: &mut Try, url: &Url, name: &'static str) -> Result<()> {
     let tag = request::tag(opts);
     let pass = match signs {
         true => {
-            let goes = |name: &[u8], _: &[u8]| request::goes(name, !this.away, tunneled);
+            let goes = |name: &[u8], _: &[u8]| request::goes(name, (!this.away, false), tunneled);
             let place = (&url, &goes as &dyn Fn(&[u8], &[u8]) -> bool);
             let signer = known.as_ref().map(|own| (&own.user[..], &own.password[..]));
             match signer {
@@ -112,6 +112,7 @@ pub(crate) fn ws(this: &mut Try, url: &Url, name: &'static str) -> Result<()> {
         entry: Pass::default(),
         url: &url,
         trusted: this.trusted(),
+        near: false,
         proxy: line.place.path.reader(),
         tunneled,
         upgrade: false,

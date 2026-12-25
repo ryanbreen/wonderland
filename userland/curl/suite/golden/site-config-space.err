@@ -1,0 +1,4 @@
+{prog}: spaces:1: '' is unknown
+{prog}: cannot read config from 'spaces'
+{prog}: option -K: error encountered when reading a file
+{prog}: try 'curl --help' or 'curl --manual' for more information

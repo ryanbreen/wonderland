@@ -37,9 +37,25 @@ here. Each line holds one long option without its dashes and the value, with
 a space, an equals sign, or a colon between them, or an option as on the
 command line. Put a value with spaces in double quotes, where \e", \e\e, \et,
 \en, \er, and \ev have their usual meanings. A number sign starts a comment line.
+Any number of spaces, equals signs, and colons can stand after the name, which starts its line.
+A value without quotes ends at a space, and a warning says so when more than a comment follows.
+.IP
+Reading ends at the first mistake. In FILE it ends the command with status 26, and in the
+file below, what comes before it counts and the transfers go ahead. The message
+gives the number of the line, where the original leaves out comments and empty lines when it counts.
+A value for a switch is a mistake. The switch counts all the same, except with the value false, no, off, or 0, where the
+original turns it on too. A second URL with
+.B \-\-etag\-save
+or
+.B \-\-etag\-compare
+is one as well, and does not count, where the original lets each URL of the file below replace the tag of the last.
+A
+.B next
+before the first URL of a file does nothing. A line that ends in a carriage return is as good as any
+other, where the original takes that character for a part of it.
 .IP
 Without this option, read the first of these files that exists before the
-command line: .curlrc in $CURL_HOME, curlrc in $XDG_CONFIG_HOME, .curlrc in
+command line, and also when there is none: .curlrc in $CURL_HOME, curlrc in $XDG_CONFIG_HOME, .curlrc in
 $HOME, and .config/curlrc in $HOME, or in $CURL_HOME if it is set. The last one counts only without $XDG_CONFIG_HOME.
 .TP
 .B \-q, \-\-disable
@@ -263,8 +279,11 @@ sends and keeps none.
 Keep the cookies that replies set, and write them to FILE after each transfer. A dash
 selects standard output. A cookie returns only to the host or domain and the path it is for (one for /a/ not to /a,
 where the original sends it), and a
-Secure one only over HTTPS or to this machine. No site can set a cookie for a common shared suffix such as co.uk, but
-there is no full list of those. Like the files of
+Secure one only over HTTPS or to this machine. No site can set a cookie for a domain that others share, such as
+co.uk or github.io. Those come from /usr/share/publicsuffix/public_suffix_list.dat, which the package publicsuffix of Debian brings.
+Without that file, only a last label alone and the likes of co.uk and com.au count as shared, so a page of
+me.github.io can then set a cookie that you.github.io gets. The original has a list of its own. Unlike there, the
+cookie of a shared domain itself goes back to that host alone, also when a cookie file has it. Like the files of
 .B \-\-hsts
 and
 .BR \-\-alt\-svc ,
@@ -425,8 +444,8 @@ With
 the server still connects to this machine past any proxy. TFTP can use no proxy.
 .IP
 Without this option, the variables http_proxy, https_proxy, HTTPS_PROXY, ftp_proxy, FTP_PROXY,
-and so on for the other protocols, and then all_proxy and ALL_PROXY name the proxy. An empty argument
-turns them off.
+and so on for the other protocols, and then all_proxy and ALL_PROXY name the proxy. An empty one
+does not count, and an empty argument turns them off.
 .TP
 .B \-p, \-\-proxytunnel, \-\-suppress\-connect\-headers
 Use a tunnel for HTTP too, or leave the reply about a tunnel out of what
@@ -668,7 +687,13 @@ says, so a service refuses a request with another target, as it does with the
 original curl.
 .B \-\-path\-as\-is
 does not go with a signature.
-Credentials apply only to the original scheme, host, and port. A redirect to
+Credentials apply only to the original scheme, host, and port. So do the cookies of
+.B \-b
+and a Host, Authorization, or Cookie field of
+.BR \-H ,
+except that a redirect from HTTP to HTTPS on the same host takes the cookies of
+.B \-b
+and the Host along. The original also sends those two to the same host at another port. A redirect to
 another host gets a login only from .netrc, for that host. One whose URL has a login ends the transfer with
 status 3, where the original sends that login.
 .TP
@@ -743,6 +768,11 @@ Without the options below, the variable CURL_CA_BUNDLE can name a file of
 authorities to trust instead. If it is unset or empty, SSL_CERT_FILE can name a
 file and SSL_CERT_DIR a directory. They count as the two options below. A file
 without a certificate ends the transfer with status 77.
+.PP
+The variable SSLKEYLOGFILE can name a file that gets the secrets of each TLS and QUIC connection, in the
+lines of RFC 9850, for a program that shows what someone recorded on the network.
+The lines go to the end of the file. Whoever reads it can read those connections, so a new one is for its owner alone, where
+the original leaves that to umask(1). Nothing tells that it cannot be written.
 .TP
 .B \-\-cacert FILE, \-\-capath DIR
 Trust the certificates in FILE, or in the files of DIR whose names are a hash of
@@ -1625,7 +1655,11 @@ successive URLs. A dash selects standard output.
 .B \-f, \-\-fail, \-\-fail\-with\-body
 Exit 22 for HTTP status 400 or above, without the body, or with it for the second
 option. If a redirect chain ends in an HTTP error, leave the output file
-untouched. When a proxy refuses a tunnel, the status is 22 with the first option, and 56 with the second,
+untouched. The header that
+.B \-I
+asks for goes there all the same, and that of
+.B \-i
+only when the file holds nothing yet, where the original replaces what it holds. When a proxy refuses a tunnel, the status is 22 with the first option, and 56 with the second,
 without either, or when the proxy speaks HTTP/2.
 .TP
 .B \-s, \-\-silent, \-S, \-\-show\-error
@@ -2005,7 +2039,7 @@ RFC 854, RFC 855, RFC 856, RFC 858, RFC 1034, RFC 1035, RFC 1073, RFC 1091, RFC 
 RFC 1928, RFC 1929, RFC 1939, RFC 2195, RFC 2229, RFC 2326, RFC 2347, RFC 2348, RFC 2349, RFC 2449, RFC 2474, RFC 2595, RFC 2597, RFC 2743,
 RFC 2831, RFC 3168, RFC 3207, RFC 3246, RFC 3492, RFC 3501, RFC 3596, RFC 3961, RFC 3962, RFC 4120, RFC 4121, RFC 4178, RFC 4217, RFC 4251, RFC 4252, RFC 4253, RFC 4254, RFC 4256, RFC 4266, RFC 4344, RFC 4422, RFC 4511,
 RFC 4512, RFC 4513, RFC 4515, RFC 4516, RFC 4559, RFC 4954, RFC 5034, RFC 5092, RFC 5246, RFC 5280, RFC 5321, RFC 5647, RFC 5656, RFC 5865, RFC 5929, RFC 6066, RFC 6455, RFC 6668, RFC 6761, RFC 6806, RFC 6960, RFC 7292, RFC 7366, RFC 7468, RFC 7541, RFC 7628, RFC 7838,
-RFC 7914, RFC 7932, RFC 8009, RFC 8018, RFC 8305, RFC 8308, RFC 8332, RFC 8446, RFC 8484, RFC 8622, RFC 8684, RFC 8709, RFC 8731, RFC 8878, RFC 8999, RFC 9000, RFC 9001, RFC 9002, RFC 9110, RFC 9112, RFC 9113, RFC 9114, RFC 9204, RFC 9987, RFC 10042, the drafts draft\-ietf\-secsh\-filexfer\-02, draft\-ietf\-sshm\-strict\-kex, and draft\-ietf\-sshm\-chacha20\-poly1305 of the IETF, the OASIS standard MQTT 3.1.1, and Microsoft's
+RFC 7914, RFC 7932, RFC 8009, RFC 8018, RFC 8305, RFC 8308, RFC 8332, RFC 8446, RFC 8484, RFC 8622, RFC 8684, RFC 8709, RFC 8731, RFC 8878, RFC 8999, RFC 9000, RFC 9001, RFC 9002, RFC 9110, RFC 9112, RFC 9113, RFC 9114, RFC 9204, RFC 9850, RFC 9987, RFC 10042, the drafts draft\-ietf\-secsh\-filexfer\-02, draft\-ietf\-sshm\-strict\-kex, and draft\-ietf\-sshm\-chacha20\-poly1305 of the IETF, the OASIS standard MQTT 3.1.1, and Microsoft's
 MS-CIFS, MS-NLMP, and MS-SMB, and Adobe's Real\-Time Messaging Protocol 1.0, Action Message Format AMF 0, and Video File Format 10.1.
 .SH SEE ALSO
 .BR wget (1)

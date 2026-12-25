@@ -124,6 +124,10 @@ pub(crate) fn transport(e: io::Error) -> Error {
                 format!("Too many response headers, {} is max", bu_http::ROWS),
             ),
             Malformed::Digits => (56, "chunk hex-length longer than 16"),
+            Malformed::Beyond(size) => message(
+                56,
+                format!("invalid chunk size: '{}'", String::from_utf8_lossy(&size)),
+            ),
             Malformed::Trailer => (43, "Invalid response header"),
             Malformed::Size(byte) => message(
                 56,
@@ -355,6 +359,15 @@ pub(crate) fn fetch(job: &Job, shared: &Shared, pool: &mut Pool, board: Option<&
     let limit = opts.number("retry-max-time").filter(|n| *n > 0);
     let limit = limit.map(Duration::from_secs);
     let start = Instant::now();
+    // Whether there is time for another try, and whether the server asks for a longer pause.
+    let chance = |wait: Option<u64>| {
+        // Whole milliseconds, as the reference counts them.
+        let spent = Duration::from_millis(start.elapsed().as_millis() as u64);
+        let asked = wait.map(|wait| spent.as_secs().saturating_add(wait));
+        let late = asked.zip(limit);
+        let late = late.is_some_and(|(at, limit)| at > limit.as_secs());
+        (limit.is_none_or(|limit| spent < limit), late)
+    };
     let mut pause = 1;
     let address = address::complete(opts, &job.url, job.upload.as_deref());
     let address = address.as_deref().map_err(|error| *error);
@@ -444,6 +457,7 @@ pub(crate) fn fetch(job: &Job, shared: &Shared, pool: &mut Pool, board: Option<&
             alone: board.is_none(),
             deadline: None,
             away: false,
+            more: &|wait| left > 0 && chance(wait) == (true, false),
         };
         shared.sample.run(job.id);
         let mut result = this.run();
@@ -512,13 +526,7 @@ pub(crate) fn fetch(job: &Job, shared: &Shared, pool: &mut Pool, board: Option<&
             // The server can ask for a longer pause, but not for a shorter one.
             let seconds = fixed.unwrap_or(pause).max(info.wait.unwrap_or(0));
             let wait = Duration::from_secs(seconds);
-            // Whole milliseconds, as the reference counts them.
-            let spent = Duration::from_millis(start.elapsed().as_millis() as u64);
-            let in_time = limit.is_none_or(|limit| spent < limit);
-            let asked = info.wait.map(|wait| spent.as_secs().saturating_add(wait));
-            let late = asked
-                .zip(limit)
-                .is_some_and(|(at, limit)| at > limit.as_secs());
+            let (in_time, late) = chance(info.wait);
             if in_time && late {
                 console::warn(
                     "The Retry-After: time would make this command line exceed the \
@@ -538,7 +546,11 @@ pub(crate) fn fetch(job: &Job, shared: &Shared, pool: &mut Pool, board: Option<&
                 // Each pause is twice the last, up to ten minutes.
                 pause = (pause * 2).min(600);
                 left -= 1;
-                sink.again();
+                if let Err(error) = sink.again() {
+                    console::complain(error);
+                    info.failure = Some(error);
+                    break;
+                }
                 let mut next = Report::new(given);
                 (next.number, next.id) = (job.number, job.id);
                 next.retries = info.retries + 1;
@@ -726,14 +738,17 @@ fn remote(opts: &Options, text: &[u8]) -> Vec<u8> {
         Ok((_, url)) if !opts.has("path-as-is") => url.path().to_vec(),
         _ => parts.path,
     };
-    let part = clean.rsplit(|b| *b == b'/').find(|part| !part.is_empty());
-    match part.filter(|part| !matches!(*part, b"." | b"..")) {
+    let last = |path: &[u8]| {
+        let mut parts = path.rsplit(|b| matches!(b, b'/' | b'\\'));
+        parts.find(|part| !part.is_empty()).map(<[u8]>::to_vec)
+    };
+    let part = last(&clean);
+    match part.filter(|part| !matches!(&part[..], b"." | b"..")) {
         Some(part) => {
-            // An escape stays as the user wrote it.
-            let typed = split(split(text, b'#').0, b'?').0;
-            let typed = typed.rsplit(|b| *b == b'/').find(|part| !part.is_empty());
-            let same = |typed: &&[u8]| bu_http::url::encode(typed) == part;
-            typed.filter(same).unwrap_or(part).to_vec()
+            // Letters outside ASCII are escapes in the request, but not in the name.
+            let typed = last(split(split(text, b'#').0, b'?').0);
+            let same = |typed: &Vec<u8>| bu_http::url::typed(typed) == part;
+            typed.filter(same).unwrap_or(part)
         }
         None => {
             console::warn("No remote file name, uses \"curl_response\"");
@@ -789,6 +804,11 @@ fn timed(error: Error, info: &Report) -> Error {
     )
 }
 
+/// Whether a web server that answers this can have another answer later.
+fn busy(status: u16) -> bool {
+    matches!(status, 408 | 429 | 500 | 502 | 503 | 504 | 522 | 524)
+}
+
 /// Why another try could go better, or None when it could not.
 fn transient(opts: &Options, info: &Report) -> Option<&'static str> {
     let ftp = matches!(info.scheme, Some("ftp" | "ftps"));
@@ -799,7 +819,7 @@ fn transient(opts: &Options, info: &Report) -> Option<&'static str> {
         (Some(7), _) if info.refused && opts.has("retry-connrefused") => {
             Some(": connection refused")
         }
-        (_, 408 | 429 | 500 | 502 | 503 | 504 | 522 | 524) if http => Some(": HTTP error"),
+        (_, status) if http && busy(status) => Some(": HTTP error"),
         (Some(_), 400..=499) if ftp => Some(": FTP error"),
         (Some(_), _) if opts.has("retry-all-errors") => Some("(retrying all errors)"),
         _ => None,
@@ -935,6 +955,8 @@ pub(crate) struct Try<'a, 'o> {
     pub(crate) deadline: Option<Instant>,
     /// A redirect led to another server than the one that the user named.
     pub(crate) away: bool,
+    /// Whether another try follows this one, when the server asks for this pause.
+    more: &'a dyn Fn(Option<u64>) -> bool,
 }
 impl Try<'_, '_> {
     /// The user and the password for a server.
@@ -1095,6 +1117,7 @@ impl Try<'_, '_> {
         }
         let origin = url.clone();
         let mut trusted = self.trusted();
+        let mut near = trusted;
         let head = opts.has("head");
         let include = head || opts.has("include");
         let limit = hops(opts);
@@ -1310,7 +1333,8 @@ impl Try<'_, '_> {
             let signer = known.as_ref().map(|own| (&own.user[..], &own.password[..]));
             let signer = signer.or((bearer && trusted).then_some(none));
             let goes = |name: &[u8], value: &[u8]| {
-                request::goes(name, trusted, tunneled) && (line.old() || !h2::stays(name, value))
+                request::goes(name, (trusted, near), tunneled)
+                    && (line.old() || !h2::stays(name, value))
             };
             let place = (&url, &goes as &dyn Fn(&[u8], &[u8]) -> bool);
             let pass = match signer.filter(|_| signs) {
@@ -1326,6 +1350,7 @@ impl Try<'_, '_> {
                 entry,
                 url: &url,
                 trusted,
+                near,
                 proxy: line.place.path.reader(),
                 tunneled,
                 socket: None,
@@ -1467,7 +1492,7 @@ impl Try<'_, '_> {
             let empty = body.is_some_and(|body| body.bytes.is_empty());
             let again = again || refused || unsent && (opens || !empty);
             let over = next.is_some() || again;
-            let passes = over && (reply.lasts() || !line.old());
+            let passes = over && (reply.lasts() && !line.stopped() || !line.old());
             self.tell(&headers, (over, passes), body.is_some());
             if include {
                 let text = [&early[..], &self.styled(&headers)].concat();
@@ -1566,6 +1591,9 @@ impl Try<'_, '_> {
                 route::permitted(opts, address::word(next.scheme), true)?;
                 self.secured(&mut next);
                 trusted = opts.has("location-trusted") || origin.allows(&next, false);
+                // Many a server sends its visitors to TLS, where the cookies are safer.
+                let safer = origin.scheme == Scheme::Http && next.scheme == Scheme::Https;
+                near = trusted || origin.host == next.host && safer && !self.away;
                 if !url.allows(&next, false) {
                     known = if origin.allows(&next, false) {
                         login.clone()
@@ -1605,6 +1633,13 @@ impl Try<'_, '_> {
             let begun = offset > 0 && !put && !head;
             let here = begun && complete(&reply, offset);
             if status >= 400 && opts.has("fail") && !(here && status == 416) {
+                // The header goes to the file all the same. With -i, a file that holds something
+                // stays instead, and with -I one that the next try can still bring.
+                let last = !(busy(status) && (self.more)(self.info.wait));
+                if !waiting.is_empty() && (head && last || !begun && !self.sink.harms()) {
+                    self.put(&waiting)?;
+                    self.sink.finish()?;
+                }
                 return http_error();
             }
             let offered = reply.disposition().filter(|_| self.sink.waits);
@@ -1616,6 +1651,9 @@ impl Try<'_, '_> {
                 self.sink.same()?;
                 if status == 416 {
                     // What the server says about it counts, but goes nowhere.
+                    if opts.has("ignore-content-length") {
+                        reply.to_end();
+                    }
                     self.copy(reply, &mut line, false)?;
                     let lasts = line.finish(lasts);
                     line.tally(self.info);
@@ -1647,6 +1685,21 @@ impl Try<'_, '_> {
             let part = offset > 0 || opts.has("range");
             let old = since.is_some_and(|since| since.unwanted(status, self.info.modified, part));
             let unwanted = old || status == 304 && tag.is_some();
+            // The next try can find that nothing changed, and the file is all there is then.
+            let asked = since.is_some() || tag.is_some();
+            if asked && busy(status) && (self.more)(self.info.wait) && self.sink.harms() {
+                self.copy(reply, &mut line, false)?;
+                let lasts = line.finish(lasts);
+                line.tally(self.info);
+                let lasts = lasts?;
+                line.over();
+                line.leave(lasts, self.pool);
+                // The body can take so long that there is no next try.
+                return match opts.has("fail-with-body") {
+                    true => http_error(),
+                    false => Ok(()),
+                };
+            }
             // A server can ignore the date, or not know it for this resource. What a script asks
             // for with %{http_code} is the same either way. A 412 is an answer about the date.
             let ignored = old && !matches!(status, 304 | 412);
@@ -1852,14 +1905,23 @@ impl Try<'_, '_> {
         }
         let old = self.info.version == "1" && !self.info.header.is_empty();
         let rewinds = matches!(self.info.status, 307 | 308) && over && sends;
+        let mut left = headers.len() - self.info.told;
         for line in headers[self.info.told..].split_inclusive(|b| *b == b'\n') {
+            left -= line.len();
             let first = bu_http::starts(line);
             if first && old {
                 trace::info("HTTP 1.0, assume close after body");
             }
-            if let Some(bytes) = self.info.stopped.filter(|_| line == b"\r\n") {
-                trace::info("HTTP error before end of send, stop sending");
-                trace::info(&format!("abort upload after having sent {bytes} bytes"));
+            if let Some(bytes) = self.info.stopped.filter(|_| left == 0) {
+                match (self.info.status, bytes) {
+                    (417, 0) => trace::info("Got HTTP failure 417 while waiting for a 100"),
+                    _ if over => {}
+                    _ => trace::info("HTTP error before end of send, stop sending"),
+                }
+                trace::info(&match bytes {
+                    0 => "abort upload".to_string(),
+                    _ => format!("abort upload after having sent {bytes} bytes"),
+                });
             }
             if passes && line == b"\r\n" {
                 trace::info("Ignoring the response-body");
@@ -1928,7 +1990,7 @@ impl Try<'_, '_> {
         let raw = opts.has("raw");
         let decoded = opts.has("compressed") && !raw && wanted;
         let (kept, consumed) = (RefCell::default(), Cell::new(0));
-        let rate = opts.size("limit-rate").filter(|_| wanted);
+        let rate = opts.size("limit-rate");
         let three = line.three().filter(|_| rate.is_some());
         let mut tap = Tap {
             line: &mut *line,

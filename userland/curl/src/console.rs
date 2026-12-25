@@ -120,7 +120,7 @@ pub(crate) fn note(text: &str) {
 /// The reason for an error that comes next, which -s leaves out.
 pub(crate) fn detail(text: &str) {
     if !SILENT.load(Relaxed) {
-        say(format!("curl: {text}\n").as_bytes());
+        say(lines("curl: ", text, columns()).as_bytes());
     }
 }
 /// The end of a transfer that failed. -s leaves it out, unless -S is there.

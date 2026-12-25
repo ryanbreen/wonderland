@@ -26,6 +26,8 @@ pub(super) struct Walk {
     seen: HashSet<[u64; 2]>,
     keys: [RandomState; 2],
     pending: VecDeque<Link>,
+    /// The user knows that lines are missing in the file of --rejected-log.
+    told: bool,
 }
 impl Walk {
     pub fn new(root: Url) -> Self {
@@ -34,6 +36,7 @@ impl Walk {
             seen: HashSet::new(),
             keys: Default::default(),
             pending: VecDeque::new(),
+            told: false,
         };
         walk.visit(&root);
         walk.pending.push_back(Link {
@@ -210,7 +213,12 @@ impl Walk {
                 Some(reason) => {
                     let words = self.words(reason, &url);
                     opt.trace(format_args!("{words}\nDecided NOT to load it.\n"));
-                    reject(opt, reason, &url, link, &page)?
+                    let written = reject(opt, reason, &url, link, &page);
+                    if let Some(error) = written.err().filter(|_| !self.told) {
+                        // The links after this one still count.
+                        self.told = true;
+                        unlogged(opt, &error);
+                    }
                 }
                 None => self.pending.push_back(Link {
                     base: base.clone(),
@@ -232,9 +240,9 @@ impl Walk {
 }
 
 /// Start the file of --rejected-log.
-pub(super) fn begin_log(opt: &Options) -> Result<()> {
-    let Some(name) = &opt.rejected_log else {
-        return Ok(());
+pub(super) fn begin_log(opt: &Options) {
+    let Some(name) = opt.rejected_log.as_ref().filter(|_| opt.walks()) else {
+        return;
     };
     let mut row = "REASON".to_string();
     let parts = "URL SCHEME HOST PORT PATH PARAMS QUERY FRAGMENT";
@@ -243,7 +251,15 @@ pub(super) fn begin_log(opt: &Options) -> Result<()> {
             row += &format!("\t{side}_{part}");
         }
     }
-    std::fs::write(name, row + "\n")
+    if let Err(error) = std::fs::write(name, row + "\n") {
+        unlogged(opt, &error);
+    }
+}
+/// Say that the file of --rejected-log cannot be written. The files are worth more than it.
+fn unlogged(opt: &Options, error: &io::Error) {
+    let name = opt.rejected_log.as_deref().unwrap_or_default();
+    let (name, why) = (Path::new(name).display(), bu_inet::reason(error));
+    opt.note(format_args!("{name}: {why}\n"));
 }
 /// Add a line for a link that is not followed.
 fn reject(opt: &Options, reason: &str, url: &Url, link: &[u8], page: &Url) -> Result<()> {
@@ -272,7 +288,11 @@ fn reject(opt: &Options, reason: &str, url: &Url, link: &[u8], page: &Url) -> Re
         }
     }
     row.push(b'\n');
-    OpenOptions::new().append(true).open(name)?.write_all(&row)
+    // Without the file, its start told so.
+    match OpenOptions::new().append(true).open(name) {
+        Ok(mut file) => file.write_all(&row),
+        Err(_) => Ok(()),
+    }
 }
 
 /// A regular expression of --accept-regex or --reject-regex.

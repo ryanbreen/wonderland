@@ -4,7 +4,7 @@
 
 Retrieve files over HTTP, HTTPS, FTP, and FTPS.
 
-Compared with **GNU Wget 1.25.0**, the version in Debian 13, in 230 of its [239 test cases](../../userland/wget/suite).
+Compared with **GNU Wget 1.25.0**, the version in Debian 13, in 233 of its [242 test cases](../../userland/wget/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -135,7 +135,7 @@ The name of a host can have letters outside ASCII, in UTF-8. It becomes the name
   Give speeds in bits.
 
 - **`--rejected-log=FILE`**\
-  Write a line of comma-separated values to FILE for each link that a recursive run leaves out, with the reason.
+  Write a line of comma-separated values to FILE for each link that a recursive run leaves out, with the reason. Without `-r` or `-p` there is no such file. When it cannot be written, a message says so, and the run goes on.
 
 - **`-d`**, **`--debug`**\
   Also write what goes to an HTTP server and the header that comes back, the commands of FTP and their replies, the addresses of names, and for each link of a recursive run whether it is followed. The password of FTP shows as "Turtle Power!", but an Authorization or Cookie field shows as it is, so give such a log to others with care.
@@ -178,7 +178,7 @@ The name of a host can have letters outside ASCII, in UTF-8. It becomes the name
   Send the login with Basic at once. Use it for a server that hides its challenge.
 
 - **`--header=NAME: VALUE`**\
-  Send this field with each HTTP request, in place of an earlier or a usual one of that name. An empty argument forgets the earlier ones. Another server does not get a Host, Authorization, Proxy-Authorization, or Cookie field.
+  Send this field with each HTTP request, in place of an earlier or a usual one of that name. An empty argument forgets the earlier ones. Another server does not get a Host, Authorization, Proxy-Authorization, or Cookie field, but the same host over HTTPS does when a redirect from HTTP leads there.
 
 - **`-U`**, **`--user-agent=NAME`**, **`--referer=URL`**\
   Set these fields. An empty NAME sends no User-Agent, and the usual one is Wget with the version of this program. A file that a page links to gets the URL of that page as its Referer in any case.
@@ -190,7 +190,7 @@ The name of a host can have letters outside ASCII, in UTF-8. It becomes the name
   Read each file to the end of its connection, for a server that sends a wrong length.
 
 - **`--content-on-error`**\
-  Save what comes with an error status. The run still fails.
+  Save what comes with an error status, with the time of now. The run still fails.
 
 - **`--no-cache`**\
   Ask caches on the way for a new copy.
@@ -205,7 +205,7 @@ The name of a host can have letters outside ASCII, in UTF-8. It becomes the name
   Send VERB instead of GET. The body, if any, comes from `--body-data=DATA` or `--body-file=FILE` in the same way.
 
 - **`--load-cookies=FILE`**, **`--save-cookies=FILE`**\
-  Start with the cookies in FILE, or write them to FILE at the end. Session cookies are left out unless `--keep-session-cookies` is given. `--no-cookies` turns cookies off.
+  Start with the cookies in FILE, or write them to FILE at the end. Session cookies are left out unless `--keep-session-cookies` is given. `--no-cookies` turns cookies off. No site can set a cookie for a domain that others share, such as co.uk or github.io. Those come from `/usr/share/publicsuffix/public_suffix_list.dat`, which the package publicsuffix of Debian brings. Without that file, only a last label alone and the likes of co.uk and com.au count as shared, so a page of me.github.io can then set a cookie that you.github.io gets. GNU wget has a list of its own.
 
 - **`--max-redirect=N`**\
   Follow at most N redirects. The default is 20.
@@ -329,7 +329,7 @@ The name of a host can have letters outside ASCII, in UTF-8. It becomes the name
   Recurse with timestamping, remove the depth limit, and keep FTP listings. A later `-l` sets a limit again.
 
 - **`--spider`**\
-  Test availability without writing files. An FTP server is asked for the listing of the directory. HTTP uses HEAD for a single resource and retrieves documents when following links, under names in `.tmp` that do not stay. When HEAD gets status 500 or 501, GET is the next try, so with `-t1` such a reply ends the run with status 4. The file of `-O` is left alone, where GNU wget empties it. With `-r`, a page for `-i` from a server stays as NAME.tmp.tmp. Without `-r` such a list is not retrieved, so its URLs are not tested. With `-O` they are not tested either, because the list is not kept.
+  Test availability without writing files. An FTP server is asked for the listing of the directory. HTTP uses HEAD for a single resource and retrieves documents when following links, under names in `.tmp` that do not stay. When HEAD gets status 500 or 501, GET is the next try, so with `-t1` such a reply ends the run with status 4. When no file is in the way, the messages leave `.tmp` out of the name of a robots.txt file, and GNU wget writes there, over a file that has the name by `-E` or `--content-disposition`. The file of `-O` is left alone, where GNU wget empties it. With `-r`, a page for `-i` from a server stays as NAME.tmp.tmp. Without `-r` such a list is not retrieved, so its URLs are not tested. With `-O` they are not tested either, because the list is not kept.
 
 - **`--no-passive-ftp`**\
   Let the FTP server open the data connection.
@@ -393,6 +393,8 @@ The name of a host can have letters outside ASCII, in UTF-8. It becomes the name
 - **`--secure-protocol=NAME`**\
   With `TLSv1_3`, use nothing older. The names auto, PFS, TLSv1, `TLSv1_1`, and `TLSv1_2` all allow TLS 1.2 and 1.3, and SSLv2 and SSLv3 are refused. PFS does without the RSA key exchange, where whoever learns the key of the server later can read what was recorded.
 
+  The variable SSLKEYLOGFILE can name a file that gets the secrets of each connection, in the lines of RFC 9850, for a program that shows what someone recorded on the network. The lines go to the end of the file. Whoever reads it can read those connections, so a new one is for its owner alone, where GNU wget leaves that to umask(1). Nothing tells that it cannot be written.
+
 - **`--no-check-certificate`**\
   Go on, with a warning for each fault, when no authority vouches for the certificate, it is out of date, or it is for another name. The connection remains encrypted, but an impostor can supply the file. Without this option, HTTPS requires a valid certificate and trusted roots, which are those in `/etc/ssl/certs/ca-certificates.crt`, or without any there those in all files of `/etc/ssl/certs`. When that directory is absent, Breenix uses its bundled roots. On macOS the system decides instead, with its own roots and those that its owner added, and the certificate must pass the checks here as well.
 
@@ -424,7 +426,7 @@ The name of a host can have letters outside ASCII, in UTF-8. It becomes the name
 
 A login can be part of a URL, as in `http://user:password@host/`, or come from the options below. The URL wins, for the name and the password separately. Percent-encode special characters in a URL login. Other users can see arguments in a process list, so prefer `-i` for a URL with a password.
 
-For HTTP and HTTPS, answer a challenge with NTLM when the server offers it, then with Digest (MD5, SHA-256, or SHA-512-256), and otherwise with Basic. Nothing is sent before the server asks. Later requests to that server then include the login. Only the scheme, host, and port of the URL given by the user receive it. A redirect to another one, including HTTPS on the same host, continues without it, and a redirect or link that contains a login is refused. An FTP server that a redirect or a link names gets the login of `~/.netrc` or an anonymous one, never that of the options. When `-i` reads its list from a server, only URLs with the scheme, host, and port of the list get the login of the options, and an Authorization or Cookie field of `--header`. GNU wget sends these to all of them.
+For HTTP and HTTPS, answer a challenge with NTLM when the server offers it, then with Digest (MD5, SHA-256, or SHA-512-256), and otherwise with Basic. Nothing is sent before the server asks. Later requests to that server then include the login. Only the scheme, host, and port of the URL given by the user receive it, and HTTPS on the same host when a redirect from HTTP leads there. A redirect to another one continues without it, and a redirect or link that contains a login is refused. An FTP server that a redirect or a link names gets the login of `~/.netrc` or an anonymous one, never that of the options. When `-i` reads its list from a server, only URLs with the scheme, host, and port of the list get the login of the options, and an Authorization or Cookie field of `--header`. GNU wget sends these to all of them.
 
 NTLM is for old servers of Windows. The user can be *DOMAIN\\USER* or `DOMAIN/USER`. It takes two more requests, with the body of a POST or PUT in each. All three go over one connection, which then belongs to that user at that server. Later requests of the same login share it without a field. The answer has version 2 when the server allows that, and version 1 otherwise. GNU wget always sends version 1, and fails with a name or password outside ASCII and with a server that asks again on the same connection. NTLM protects a password poorly: whoever records the exchange can try passwords against it. A proxy gets Basic alone.
 
@@ -497,13 +499,13 @@ A run that finds a file current or complete still follows the links in it, and a
 
 A symbolic link in the place of a new file is refused unless `--unlink` is given, except for the file of `-O` and one from an FTP server.
 
-Of the rules of a robots.txt file that fit a path, the longest counts, as RFC 9309 asks, and not the first, and # starts a comment anywhere. The rules say nothing about a query, and \* stands for more only at the end of one. Cookies go by RFC 6265. So a server can set one for another path than that of the request, only HTTPS can set one that is for HTTPS only, and one that GNU wget calls a syntax error can count here.
+Of the rules of a robots.txt file that fit a path, the longest counts, as RFC 9309 asks, and not the first, and # starts a comment anywhere. The rules say nothing about a query, and \* stands for more only at the end of one. Cookies go by RFC 6265. So a server can set one for another path than that of the request, only HTTPS or this machine can set one that is for HTTPS only, one that GNU wget calls a syntax error can count here, and the cookie of a shared domain itself goes back to that host alone.
 
 An archive differs from that of GNU wget 1.25.0 in these ways. Its URLs leave the login out. The record of a request still has all that was sent, and that of the arguments all that was typed, so both can hold a password, as with GNU wget. The record of a repetition has the digest of what it holds. The record of the arguments has no other text after them, and with `--no-warc-digests` no record has a field for a digest.
 
 ## References
 
-RFC 3492, RFC 4217, RFC 5246, RFC 5280, RFC 5890, RFC 6265, RFC 6797, RFC 7616, RFC 7617, RFC 8305, RFC 8446, RFC 9110, RFC 9112, RFC 9309, and MS-NLMP.
+RFC 3492, RFC 4217, RFC 5246, RFC 5280, RFC 5890, RFC 6265, RFC 6797, RFC 7616, RFC 7617, RFC 8305, RFC 8446, RFC 9110, RFC 9112, RFC 9309, RFC 9850, and MS-NLMP.
 
 ## Related
 

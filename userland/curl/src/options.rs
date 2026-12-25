@@ -214,11 +214,9 @@ pub(crate) fn parse(args: &[OsString]) -> std::result::Result<Vec<Operation>, St
     let mut parser = Parser::default();
     if !config::disabled(args) {
         if let Some(path) = config::startup() {
-            let failed = parser.include(path.as_bytes()).is_err();
-            if failed {
-                console::hint();
-                return Err(Stop::Failed(26));
-            }
+            // What comes before a mistake counts, and the transfers go ahead.
+            let _ = parser.lines(path.as_bytes());
+            parser.depth = 0;
         }
     }
     let mut args = args
@@ -231,7 +229,7 @@ pub(crate) fn parse(args: &[OsString]) -> std::result::Result<Vec<Operation>, St
         let result = if options && word == b"--" {
             options = false;
             Ok(false)
-        } else if options && word.len() > 1 && word.starts_with(b"-") {
+        } else if options && word.starts_with(b"-") {
             parser.option(word, next)
         } else {
             parser.address(word).map(|()| false)
@@ -272,6 +270,15 @@ impl Parser {
         console::detail("The etag options only work on a single URL");
         Err(Fault::Misused)
     }
+    /// Whether a line of a file gives a switch a value that says no. The original turns the
+    /// switch on, which can trust a wrong server or replace a file.
+    fn denied(&self, next: Option<Text>) -> bool {
+        let no = |value: Text| {
+            let mut words = ["false", "no", "off", "0"].iter();
+            words.any(|word| value.eq_ignore_ascii_case(word.as_bytes()))
+        };
+        self.depth > 0 && next.is_some_and(no)
+    }
     /// Take one word of options. The result tells whether `next` was the
     /// value of one.
     fn option(&mut self, word: Text, next: Option<&'static [u8]>) -> Result<bool> {
@@ -293,6 +300,9 @@ impl Parser {
                 if expanded.is_some() {
                     return Err(Fault::Expansion);
                 }
+                if self.denied(next) {
+                    return Err(Fault::Misused);
+                }
                 let on = on != name.contains("disable-ep");
                 if rule.name == "ssl" && on {
                     console::warn(&format!(
@@ -312,6 +322,9 @@ impl Parser {
             return self.value(rule, value).map(|()| true);
         }
         let mut rest = &word[1..];
+        if rest.is_empty() {
+            return Err(Fault::Unknown);
+        }
         let mut talk = 0;
         while let Some((&letter, tail)) = rest.split_first() {
             rest = tail;
@@ -324,6 +337,9 @@ impl Parser {
                 }
             }
             if matches!(rule.takes, Takes::Switch | Takes::Fixed) {
+                if rest.is_empty() && self.denied(next) {
+                    return Err(Fault::Misused);
+                }
                 self.switch(rule, !table::negative(letter), next)?;
             } else if rest.is_empty() {
                 let value = next.ok_or(Fault::Bare)?;
@@ -386,6 +402,8 @@ impl Parser {
             }
             "trace-time" => trace::time(on),
             "trace-ids" => trace::ids(on),
+            // The files of the original never show it.
+            "version" if self.depth > 0 => return Ok(()),
             "help" | "version" | "manual" | "dump-ca-embed" => {
                 super::help::show(name, next);
                 return Err(Fault::Shown);
@@ -399,6 +417,8 @@ impl Parser {
                 self.apart(name, "continue-at", &format!("{RESUME} --remove-on-error"))?;
             }
             "remote-name" if on => self.now.outputs.push(Output::Remote),
+            // In a file, a "next" that nothing comes before has nothing to end.
+            "next" if self.depth > 0 && self.now.urls.is_empty() => return Ok(()),
             "next" => {
                 if self.now.urls.is_empty() {
                     console::detail("missing URL before --next");
@@ -712,38 +732,56 @@ impl Parser {
 
     /// Take the options of a file, or of standard input for "-".
     fn include(&mut self, file: &[u8]) -> Result<()> {
-        let name = shown(file);
-        let unread = || {
-            console::detail(&format!("cannot read config from '{name}'"));
+        self.lines(file).map_err(|()| {
+            console::detail(&format!("cannot read config from '{}'", shown(file)));
             Fault::Unread
-        };
+        })
+    }
+    /// The same, up to the first mistake, which this tells.
+    fn lines(&mut self, file: &[u8]) -> std::result::Result<(), ()> {
         if self.depth > 8 {
-            return Err(unread());
+            return Err(());
         }
-        let text = read(file).map_err(|_| unread())?;
+        let text = read(file).map_err(drop)?;
+        let place = match file {
+            b"-" => "<stdin>".into(),
+            _ => shown(file),
+        };
         self.depth += 1;
         for (at, line) in text.split(|b| *b == b'\n').enumerate() {
-            let Some((word, value)) = config::option(line) else {
+            let Some(config::Line { word, value, more }) = config::option(line) else {
                 continue;
             };
             let word: Text = word.leak();
             let next = value.map(|value| &*value.leak());
+            let own = word.strip_prefix(b"--").filter(|_| !line.starts_with(b"-"));
+            let own = shown(own.unwrap_or(word));
+            if more {
+                console::warn(&format!(
+                    "{place}:{}: warning: '{own}' uses unquoted whitespace",
+                    at + 1
+                ));
+                console::warn("This may cause side-effects. Consider using double quotes?");
+            }
+            let value = next.filter(|value| !value.is_empty());
+            let before = (self.now.urls.len(), self.now.opts.list.len());
             let result = match self.option(word, next) {
                 // A value for a switch.
-                Ok(false) if next.is_some_and(|value| !value.is_empty()) => Err(None),
-                Ok(_) => Ok(()),
+                Ok(false) if value.is_some() => Err(None),
+                Ok(_) => self.single().map_err(|fault| {
+                    // The transfers can go ahead without this line.
+                    self.now.urls.truncate(before.0);
+                    self.now.opts.list.truncate(before.1);
+                    Some(fault)
+                }),
                 // The text is out, and a URL is still missing.
                 Err(Fault::Shown) => Ok(()),
                 Err(fault) => Err(Some(fault)),
             };
             if let Err(fault) = result {
-                let own = word.strip_prefix(b"--");
-                let own = own.filter(|_| !line.trim_ascii_start().starts_with(b"-"));
-                let word = shown(own.unwrap_or(word));
                 let text = fault.map_or("is badly used here", |fault| fault.text().1);
-                let place = if file == b"-" { "<stdin>" } else { &name };
-                console::detail(&format!("{place}:{}: '{word}' {text}", at + 1));
-                return Err(unread());
+                console::detail(&format!("{place}:{}: '{own}' {text}", at + 1));
+                return Err(());
             }
         }
         self.depth -= 1;

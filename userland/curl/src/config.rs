@@ -23,32 +23,47 @@ pub(crate) fn startup() -> Option<OsString> {
         .map(PathBuf::into_os_string)
 }
 
+/// What a line of a file asks for.
+#[derive(Debug, PartialEq)]
+pub(crate) struct Line {
+    pub(crate) word: Vec<u8>,
+    pub(crate) value: Option<Vec<u8>>,
+    /// Whether more follows the value than a comment, which counts for nothing.
+    pub(crate) more: bool,
+}
+
 /// The option of a line and its value: `-o file`, `--output file`,
-/// `output = file`, or `output: "file"`.
-pub(crate) fn option(line: &[u8]) -> Option<(Vec<u8>, Option<Vec<u8>>)> {
-    let line = line.trim_ascii();
-    if line.is_empty() || line.starts_with(b"#") {
+/// `output = file`, or `output: "file"`. The name starts the line. After a
+/// space there is none, which no option has.
+pub(crate) fn option(line: &[u8]) -> Option<Line> {
+    let line = line.trim_ascii_end();
+    if matches!(line.trim_ascii_start(), [] | [b'#', ..]) {
         return None;
     }
     let dashed = line.starts_with(b"-");
     let ends = |b: &u8| b.is_ascii_whitespace() || !dashed && matches!(b, b'=' | b':');
     let end = line.iter().position(ends).unwrap_or(line.len());
     let (name, rest) = line.split_at(end);
-    let mut rest = rest.trim_ascii_start();
-    if !dashed {
-        let bare = rest.strip_prefix(b"=").or(rest.strip_prefix(b":"));
-        rest = bare.unwrap_or(rest).trim_ascii_start();
-    }
-    let word = [if dashed { &b""[..] } else { b"--" }, name].concat();
-    Some((word, (!rest.is_empty()).then(|| value(rest))))
+    let start = rest.iter().position(|b| !ends(b)).unwrap_or(rest.len());
+    let rest = &rest[start..];
+    let (value, more) = match rest.strip_prefix(b"\"") {
+        Some(quoted) => (unquoted(quoted), false),
+        None => {
+            let end = rest.iter().position(u8::is_ascii_whitespace);
+            let (value, more) = rest.split_at(end.unwrap_or(rest.len()));
+            let more = more.trim_ascii_start();
+            (value.to_vec(), !matches!(more, [] | [b'#', ..]))
+        }
+    };
+    Some(Line {
+        word: [if dashed { &b""[..] } else { b"--" }, name].concat(),
+        value: (!rest.is_empty()).then_some(value),
+        more,
+    })
 }
 
-/// A quoted value, or the text up to the next space.
-fn value(text: &[u8]) -> Vec<u8> {
-    let Some(mut quoted) = text.strip_prefix(b"\"") else {
-        let end = text.iter().position(u8::is_ascii_whitespace);
-        return text[..end.unwrap_or(text.len())].to_vec();
-    };
+/// The text up to the quotation mark that ends it.
+fn unquoted(mut quoted: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     while let Some((&byte, rest)) = quoted.split_first() {
         quoted = rest;
@@ -83,6 +98,8 @@ fn lines() {
     assert_eq!(option(b"  # note"), None);
     for (line, word, value) in [
         ("silent\r", "--silent", None),
+        (" silent", "--", Some("silent")),
+        ("user-agent == :a", "--user-agent", Some("a")),
         (
             "output = \"a \\\"b\\\" \\\\\\t\" junk",
             "--output",
@@ -98,7 +115,15 @@ fn lines() {
         ("-sS", "-sS", None),
     ] {
         let value = value.map(|value| value.as_bytes().to_vec());
-        let want = Some((word.as_bytes().to_vec(), value));
-        assert_eq!(option(line.as_bytes()), want, "{line}");
+        let got = option(line.as_bytes()).map(|line| (line.word, line.value));
+        assert_eq!(got, Some((word.as_bytes().to_vec(), value)), "{line}");
+    }
+    for (line, want) in [
+        ("data = a b", true),
+        ("-d a b", true),
+        ("data = a # b", false),
+        ("data = \"a\" b", false),
+    ] {
+        assert_eq!(option(line.as_bytes()).unwrap().more, want, "{line}");
     }
 }

@@ -2330,6 +2330,10 @@ impl Line {
     pub(crate) fn old(&self) -> bool {
         matches!(self.talk, Talk::One(_))
     }
+    /// Whether a body stays without its end, so that no other request can follow it.
+    pub(crate) fn stopped(&self) -> bool {
+        self.stopped
+    }
     /// Send a request and read the header of its reply. `shape` tells that the
     /// reply has no body, and that it can lack a header too.
     pub(crate) fn exchange(
@@ -2494,11 +2498,11 @@ impl Line {
                 let asked = || request.split(|b| *b == b'\n').any(asks);
                 // One that nobody asked for is a reply like any other.
                 if reply.status != 101 || self.switches || !asked() {
-                    if !agreed && !(200..300).contains(&reply.status) {
-                        let status = reply.status;
-                        trace::info(&format!(
-                            "Got HTTP failure {status} while waiting for a 100"
-                        ));
+                    if !agreed && reply.status >= 300 {
+                        // The server can still count on the body, and take the next request for
+                        // it. One that knows no Expect did not wait for any.
+                        info.stopped = Some(0);
+                        self.stopped |= reply.status != 417;
                     }
                     return Ok(reply);
                 }

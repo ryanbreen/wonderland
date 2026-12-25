@@ -5,6 +5,10 @@ use bu_http::url::{Scheme, Url};
 use std::net::{Ipv4Addr, Ipv6Addr};
 
 const HOST: Error = (3, "URL rejected: Bad hostname");
+const PORT: Error = (
+    3,
+    "URL rejected: Port number was not a decimal number between 0 and 65535",
+);
 /// The most bytes of a URL, as in the reference.
 const MOST: usize = 8_000_000;
 
@@ -67,8 +71,7 @@ pub(crate) struct Parts {
 fn scheme(text: &[u8]) -> Option<(Vec<u8>, &[u8])> {
     let name = absolute(text)?;
     let mut rest = &text[name.len() + 1..];
-    let least: &[u8] = if known(&name).is_some() { b"/" } else { b"//" };
-    if !rest.starts_with(least) {
+    if !rest.starts_with(b"/") {
         return None;
     }
     // A file needs no place, which would come after two slashes.
@@ -97,7 +100,13 @@ impl Parts {
         let close = place.iter().position(|b| *b == b']');
         let name = close.map_or_else(|| split(place, b':').0, |at| &place[..=at]);
         parts.host = name.to_vec();
-        parts.port = place[name.len()..].strip_prefix(b":").map(<[u8]>::to_vec);
+        parts.port = match &place[name.len()..] {
+            [] => None,
+            [b':', port @ ..] => Some(port.to_vec()),
+            // What else is behind the brackets of an address is no port. A digit there would
+            // be one without the bracket.
+            other => Some([b"]", other].concat()),
+        };
         if let Some(inner) = name.strip_prefix(b"[").and_then(|n| n.strip_suffix(b"]")) {
             let (host, zone) = split(inner, b'%');
             if inner.contains(&b'%') {
@@ -130,9 +139,11 @@ impl Parts {
         if self.host.is_empty() {
             return Err((3, "URL rejected: No host part in the URL"));
         }
+        if self.host.starts_with(b"[") && named(&self.host).is_none() {
+            return Err((3, "URL rejected: Bad IPv6 address"));
+        }
         if self.port.as_ref().is_some_and(|port| !port.is_empty()) && self.number().is_none() {
-            let text = "URL rejected: Port number was not a decimal number between 0 and 65535";
-            return Err((3, text));
+            return Err(PORT);
         }
         if self
             .login
@@ -147,7 +158,11 @@ impl Parts {
     /// The port of the URL or of its scheme.
     pub(crate) fn number(&self) -> Option<u16> {
         match &self.port {
-            Some(port) if !port.is_empty() => std::str::from_utf8(port).ok()?.parse().ok(),
+            Some(port) if !port.is_empty() => {
+                let digits = port.iter().all(u8::is_ascii_digit);
+                let port = std::str::from_utf8(port).ok().filter(|_| digits);
+                port?.parse().ok()
+            }
             _ => known(&self.scheme)
                 .map(|(_, port)| port)
                 .filter(|port| *port > 0),
@@ -294,7 +309,21 @@ pub(crate) fn read(opts: &Options, text: &[u8]) -> Result<(Parts, Url)> {
     if text.len() > MOST {
         return Err((3, "URL rejected: Longer than 8 MB"));
     }
+    let found = scheme(text);
+    if found
+        .as_ref()
+        .is_some_and(|(name, rest)| name != b"file" && rest.starts_with(b"/"))
+    {
+        return Err((
+            3,
+            "URL rejected: Unsupported number of slashes following scheme",
+        ));
+    }
     let mut parts = Parts::read(Some(opts), text);
+    // Without a scheme, what comes before a colon alone was perhaps to be one.
+    if found.is_none() && parts.port.as_ref().is_some_and(Vec::is_empty) {
+        return Err(PORT);
+    }
     let name = String::from_utf8_lossy(&parts.scheme);
     if known(&parts.scheme).is_none() {
         return Err(message(1, format!("Protocol \"{name}\" not supported")));
@@ -314,10 +343,10 @@ pub(crate) fn read(opts: &Options, text: &[u8]) -> Result<(Parts, Url)> {
         (Some(zone), Some(open)) => [open, b"%25", zone, b"]"].concat(),
         _ => place,
     };
+    // Nothing listens at port 0, which only the attempt tells.
     let port = parts.port.as_ref().filter(|port| !port.is_empty());
-    let port = port.map_or(String::new(), |_| {
-        format!(":{}", parts.number().unwrap_or(0))
-    });
+    let port = port.and_then(|_| parts.number()).filter(|port| *port > 0);
+    let port = port.map_or(String::new(), |port| format!(":{port}"));
     // The other protocols have URLs of the same form as FTP does.
     let kind: &[u8] = match &parts.scheme[..] {
         own @ (b"http" | b"https") => own,
@@ -330,6 +359,10 @@ pub(crate) fn read(opts: &Options, text: &[u8]) -> Result<(Parts, Url)> {
     }
     url.login = parts.login.clone();
     url.port = parts.number().unwrap_or(url.port);
+    if url.port == 0 && parts.port.is_some() {
+        // A proxy hears of it.
+        url.authority.extend(b":0");
+    }
     Ok((parts, url))
 }
 

@@ -668,6 +668,7 @@ impl Terms {
             // What the certificate says of the name goes to the user.
             unnamed: true,
             status: side.has(opts, "cert-status"),
+            keys: bu_tls::KeyLog::environment(),
             login: login.map(|(name, password)| (&name[..], &password[..])),
             ..bu_tls::Settings::default()
         }
