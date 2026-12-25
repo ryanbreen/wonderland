@@ -452,7 +452,9 @@ impl Shell {
         let Some(entry) = self.past.list.get_mut(last) else {
             return;
         };
-        let dropped = text.is_empty() && !open.inside && !(keeps && open.ended);
+        let comment = !keeps && text.trim_ascii_start().starts_with(b"#");
+        let empty = text.is_empty() && !open.commented && !(keeps && open.ended);
+        let dropped = (empty || comment) && !open.inside;
         if !self.past.recorded || dropped {
             return;
         }
@@ -647,6 +649,7 @@ fn show_expanded(shell: &mut Shell, words: &[Bytes]) -> Flow<i32> {
         match expansion::expand(word, &past.list, place, &mut past.memory, rules) {
             Ok(found) => out.extend([&found.text[..], b"\n"].concat()),
             Err(_) => {
+                write_out(shell, b"history", &std::mem::take(&mut out))?;
                 let subject = [b"history: ", &word[..]].concat();
                 shell.error_about(&subject, "history expansion failed");
                 status = 1;
@@ -725,6 +728,15 @@ fn with_file(shell: &mut Shell, has: impl Fn(u8) -> bool, name: Option<Bytes>) -
         shell.error_about(&subject, &file_error(error));
     }
     Ok(result.is_err().into())
+}
+
+impl Shell {
+    /// Debian's name for the editor that the system has, or another without it.
+    pub fn usual_editor(&self, other: &[u8]) -> Bytes {
+        let path = self.value(b"PATH").unwrap_or_default();
+        let known = matches!(exec::search(b"editor", &path), exec::Found::Path(_));
+        if known { b"editor" } else { other }.to_vec()
+    }
 }
 
 /// `history` or `history n`.
@@ -863,12 +875,7 @@ pub fn fc(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         let mut named = [&b"FCEDIT"[..], b"EDITOR"].into_iter();
         named.find_map(|name| shell.value(name).filter(|value| !value.is_empty()))
     });
-    let editor = editor.unwrap_or_else(|| {
-        // Debian's name for the editor that the system has.
-        let path = shell.value(b"PATH").unwrap_or_default();
-        let known = matches!(exec::search(b"editor", &path), exec::Found::Path(_));
-        if known { &b"editor"[..] } else { b"vi" }.to_vec()
-    });
+    let editor = editor.unwrap_or_else(|| shell.usual_editor(b"vi"));
     // The file gets its last newline when it is written.
     text.pop();
     match shell.edit_text(&editor, b"fc", &text)? {
