@@ -1,1 +1,1 @@
-{prog}: --param-index is not supported by the Breenix clock interface
+{prog}: failed to parse param-index: 'x'
