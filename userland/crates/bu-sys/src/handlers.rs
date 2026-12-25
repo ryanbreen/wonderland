@@ -127,6 +127,8 @@ pub mod time_limit {
 
     /// Whether the interval timer is the limit's own.
     static OWN: AtomicBool = AtomicBool::new(false);
+    /// Whether that timer has rung.
+    static RANG: AtomicBool = AtomicBool::new(false);
     /// Whether the process did not want to see SIGALRM.
     static QUIET: AtomicBool = AtomicBool::new(false);
     /// Whether a SIGALRM came that the limit did not cause.
@@ -150,9 +152,8 @@ pub mod time_limit {
         // longer than these four integers. Std has no signal handlers.
         let field = unsafe { info.add(field).read() };
         let other = field != timer || !OWN.load(Relaxed);
-        if other {
-            OTHER.store(true, Relaxed);
-        }
+        let came = if other { &OTHER } else { &RANG };
+        came.store(true, Relaxed);
         if !other || !QUIET.load(Relaxed) {
             // A blocked read fails now, and one that has not begun finds the
             // end of the empty pipe. dup2(2) is async-signal-safe, and it
@@ -202,7 +203,7 @@ pub mod time_limit {
             let mut action = Sigaction::default();
             sigaction(SIGALRM, None, Some(&mut action))?;
             let quiet = action.handler == SIG_IGN || mask & sigmask(SIGALRM) != 0;
-            for flag in [&OTHER, &OWN, &OVER] {
+            for flag in [&OTHER, &OWN, &OVER, &RANG] {
                 flag.store(false, Relaxed);
             }
             QUIET.store(quiet, Relaxed);
@@ -261,11 +262,35 @@ pub mod time_limit {
         }
     }
 
+    /// Stop the limit's timer, so that no SIGALRM of it comes after this. On
+    /// macOS, one that is on its way can arrive after setitimer(2) stopped the
+    /// timer, and would end the process once the action is the default one.
+    fn silence() {
+        const NEAR: Duration = Duration::from_millis(10);
+        const STEP: Duration = Duration::from_micros(100);
+        let mut left = Itimerval::default();
+        let _ = getitimer(ITIMER_REAL, &mut left);
+        if !RANG.load(Relaxed) && time(left.it_value) > NEAR {
+            let _ = setitimer(ITIMER_REAL, &Itimerval::default(), Some(&mut left));
+            if !time(left.it_value).is_zero() {
+                return;
+            }
+        }
+        // Nobody stopped it, so it rings now. Another SIGALRM can take its
+        // place, and then this ends after a second.
+        for _ in 0..10_000 {
+            if RANG.load(Relaxed) {
+                return;
+            }
+            std::thread::sleep(STEP);
+        }
+    }
+
     impl Drop for TimeLimit {
         fn drop(&mut self) {
             // These calls only fail for arguments that are not valid.
             if self.own {
-                let _ = setitimer(ITIMER_REAL, &Itimerval::default(), None);
+                silence();
             }
             let _ = sigaction(SIGALRM, Some(&self.action), None);
             let _ = sigprocmask(SIG_SETMASK, Some(&self.mask), None);

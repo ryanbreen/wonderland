@@ -167,6 +167,13 @@ fn limit_and_alarm() -> io::Result<()> {
     alarm(0, 20_000)?;
     assert!(blocked(&limit(Duration::from_secs(60))?));
     assert_eq!(caught(SIGALRM), 1);
+    // The alarm of a limit that ends at its time does not end the process.
+    sigaction(SIGALRM, Some(&Sigaction::default_action()), None)?;
+    for micros in 0..8000 {
+        let end = Instant::now() + Duration::from_micros(micros % 80);
+        let limit = TimeLimit::new(input.as_fd(), end)?;
+        while limit.left().is_some() {}
+    }
     Ok(())
 }
 
