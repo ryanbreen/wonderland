@@ -6,7 +6,7 @@ mod options;
 mod output;
 
 use bu_diag::file_error;
-use bu_lzo::{After, Error, Header, Reader, Sums, Work, MULTIPART};
+use bu_lzo::{After, Error, Header, Packer, Reader, Sums, Work, MULTIPART};
 use list::Totals;
 use options::{Mode, Names, Options, Warnings};
 use output::{Destination, Finished, Id, Output, Refusal};
@@ -79,6 +79,8 @@ struct Naming {
 struct Run {
     opts: Options,
     work: Work,
+    /// Made for the first input to pack, and used for all.
+    packer: Option<Packer>,
     status: Status,
     totals: Totals,
     /// Inputs that passed -t.
@@ -329,7 +331,8 @@ impl Run {
             inner: out,
             failed: &mut failed,
         };
-        let result = bu_lzo::encode(input, &mut writer, &header);
+        let packer = self.packer.get_or_insert_with(|| Packer::new(level));
+        let result = bu_lzo::encode(input, &mut writer, &header, packer);
         match (result, failed) {
             (_, Some(e)) => Err(Failure::Output(e)),
             (Err(e), None) => Err(Failure::Input(Error::Io(e))),
@@ -840,6 +843,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let mut run = Run {
         opts,
         work: Work::default(),
+        packer: None,
         status: Status::Success,
         totals: Totals::default(),
         tested: 0,
