@@ -2,16 +2,19 @@
 use super::super::files::{attribute_block, has_extents, mode};
 use super::super::layout::*;
 use super::super::*;
+use super::copies::copied_seed;
 use super::inodes::kind;
 use super::maps::{KIND, ODD, USED};
-use super::volume::Volume;
+use super::pages::name_by_room;
+use super::types::begins;
+use super::volume::{Learned, Volume};
 use super::{visible, Halt, Problem};
 use crate::crc::crc32c;
 use std::ops::Range;
 
 /// The end of a block of entries that has a checksum: an entry of no inode.
-const TAIL: usize = 12;
-const TAIL_KIND: usize = 0xde00_000c;
+pub(super) const TAIL: usize = 12;
+pub(super) const TAIL_KIND: usize = 0xde00_000c;
 
 /// The entry at a place, if it can be one: its inode, its length, and its name.
 pub(super) fn entry(b: &[u8], at: usize) -> Option<(usize, usize, usize)> {
@@ -69,16 +72,24 @@ impl Volume<'_> {
         pages.sort_unstable_by_key(|page| (page.index != 0, page.block));
         for page in &pages {
             for i in 0..page.count {
-                let block = page.block + if page.block == 0 { 0 } else { i };
-                self.page(page.node, page.index + i, block)?;
+                self.page(page.node, page.index + i, page.block + i)?;
             }
         }
         if self.tally.hidden && !self.looks() {
             return Ok(());
         }
+        if self.settle_homeless()? {
+            // The entries are looked at again in their new places.
+            self.redo = true;
+            return Ok(());
+        }
+        let mut asked = false;
         for page in pages.iter().filter(|page| page.index == 0) {
             let inode = self.inode(page.node)?;
             if self.is_indexed(&inode) {
+                if !std::mem::replace(&mut asked, true) {
+                    self.hash_seed()?;
+                }
                 self.index(page.node, &inode)?;
             }
         }
@@ -99,6 +110,11 @@ impl Volume<'_> {
         };
         let seed = self.seed(n, inode);
         let mut flaw = self.index_flaw(n, seed, &blocks)?;
+        if flaw.is_none() && self.reseeded {
+            flaw = Some(format!(
+                "Problem in HTREE directory inode {n}: its hashes may be of another seed"
+            ));
+        }
         if flaw.is_none() && self.unsure.contains(&n) {
             flaw = Some(format!(
                 "Problem in HTREE directory inode {n}: names in a block that failed its checksum may not fit"
@@ -109,8 +125,24 @@ impl Volume<'_> {
         }
         Ok(())
     }
+    /// Compare the seed of the hashes in indexes with the one that a copy of the
+    /// superblock keeps. It never changes, and with a wrong one names are not found.
+    fn hash_seed(&mut self) -> Result<()> {
+        let Some(seed) = copied_seed(self.f, &self.disk) else {
+            return Ok(());
+        };
+        if self.disk.sb[0xec..0xfc] == seed[..] {
+            return Ok(());
+        }
+        let text = "The superblock and its copy have different seeds for the hashes of names.";
+        if self.ask(Problem::new(text).line().stop())? {
+            self.disk.sb[0xec..0xfc].copy_from_slice(&seed);
+            self.reseeded = true;
+        }
+        Ok(())
+    }
     /// Ask whether a directory should do without its index.
-    fn unindex(&mut self, n: usize, text: String) -> Result<()> {
+    pub fn unindex(&mut self, n: usize, text: String) -> Result<()> {
         if self.ask(Problem::new(text).line().index())? {
             self.edit_inode(n, |inode| {
                 let flags = long(inode, 32) & !0x1000;
@@ -287,34 +319,53 @@ impl Volume<'_> {
         self.stage(at, b);
     }
 
-    fn is_indexed(&self, inode: &[u8]) -> bool {
+    pub fn is_indexed(&self, inode: &[u8]) -> bool {
         long(inode, 32) & 0x1000 != 0 && self.disk.compat() & INDEXES != 0
     }
     fn page(&mut self, n: usize, index: usize, block: usize) -> Result<()> {
-        if block == 0 {
-            let text = format!("Directory inode {n} has an unallocated block #{index}.");
-            let problem = Problem::new(text).verb("Allocate", "ALLOCATED").stop();
-            return if index == 0 {
-                self.hide(problem)
-            } else {
-                self.leave(problem)
-            };
-        }
         let inode = self.inode(n)?;
         let mut b = self.block(block)?;
         let seed = self.seed(n, &inode);
         let mut sound = true;
         let mut end = b.len();
-        let mut bare = false;
+        let mut again = false;
         if self.disk.has_sums() {
             if self.has_tail(&b) {
                 end -= TAIL;
                 sound = crc32c(seed, &b[..end]) as usize == long(&b, end + 8);
             } else if !(self.is_indexed(&inode) && (index == 0 || is_node(&b))) {
-                bare = true;
+                let text = format!(
+                    "Directory inode {n}, block #{index}, offset 0: directory has no checksum."
+                );
+                if !self.must(Problem::new(text).line().stop())? && !self.looks() {
+                    return Ok(());
+                }
+                again = true;
             }
         }
+        // What an entry for itself that is too long hides comes to light with it.
+        let wide = index == 0
+            && matches!(entry(&b[..end], 0), Some((n, 13.., 1)) if n != 0 && b[8] == b'.');
+        if wide {
+            let (_, fix) = self.dots(n, &b[..end])?;
+            if !fix && !self.looks() {
+                return Ok(());
+            }
+            again = true;
+        }
         // Everything must be an entry before any of them counts.
+        if index == 0 && n >= self.first_inode() && !self.looks() && !begins(&b[..end], n) {
+            // Nothing is salvaged from what never was a directory.
+            let mut inode = inode.clone();
+            if let Some(right) = self.better_type(n, &inode)? {
+                if !self.retype(n, &mut inode, right)? {
+                    return Ok(());
+                }
+                let now = mode(&inode);
+                self.stage_inode(n, inode)?;
+                return Err(self.learn(Learned::Mode(n, now)));
+            }
+        }
         let (mut at, mut whole) = (0, true);
         while at < end {
             let next = entry(&b[..end], at).map(|(_, length, _)| at + length);
@@ -324,20 +375,37 @@ impl Volume<'_> {
             };
             at = next;
         }
-        if !whole {
+        if !whole && !(wide && !self.looks()) {
             let text =
                 format!("Directory inode {n}, block #{index}, offset {at}: directory corrupted");
-            self.hide(Problem::new(text).line().salvage().stop())?;
-            if self.looks() {
-                return Err(Error::other(Halt::Aborted));
+            if !self.must(Problem::new(text).line().salvage().stop())? {
+                if self.looks() {
+                    return Err(Error::other(Halt::Aborted));
+                }
+                return Ok(());
             }
-            return Ok(());
+            again = true;
         }
-        if bare {
-            let text = format!(
-                "Directory inode {n}, block #{index}, offset 0: directory has no checksum."
-            );
-            self.hide(Problem::new(text).line().stop())?;
+        if index == 0 && !wide {
+            let (right, fix) = self.dots(n, &b[..end])?;
+            if !right && !fix && !self.looks() {
+                return Ok(());
+            }
+            again |= !right;
+        }
+        if again && !self.looks() {
+            if self.is_indexed(&inode) {
+                // Its first block led to the others, and any other may have lost names.
+                self.edit_inode(n, |inode| {
+                    let flags = long(inode, 32) & !0x1000;
+                    put32(inode, 32, flags);
+                })?;
+                self.flatten(n)?;
+            }
+            b = self.rewrite(n, index == 0, &b[..end])?;
+            end = b.len() - if self.disk.has_sums() { TAIL } else { 0 };
+            self.stage_page(block, b.clone(), seed);
+            sound = true;
         }
         let mut changed = false;
         // The first entry is the directory, and the second the one above it.
@@ -352,17 +420,6 @@ impl Volume<'_> {
             };
             changed |= self.entry(n, &mut b, at, place)?;
             at += length;
-        }
-        if index == 0 {
-            for (at, name) in [(0, &b"."[..]), (second, b"..")] {
-                let there = entry(&b[..end], at)
-                    .is_some_and(|(_, _, len)| b[at + 8..at + 8 + len] == *name);
-                if !there {
-                    let name = String::from_utf8_lossy(name);
-                    let text = format!("Missing '{name}' in directory inode {n}.");
-                    self.hide(Problem::new(text).line().stop())?;
-                }
-            }
         }
         self.compare_names(n, &b[..end])?;
         if !sound && !changed {
@@ -379,17 +436,32 @@ impl Volume<'_> {
         }
         Ok(())
     }
+    /// Give the entries that had no room in their block another place.
+    fn settle_homeless(&mut self) -> Result<bool> {
+        let homeless = std::mem::take(&mut self.homeless);
+        let some = !homeless.is_empty();
+        for (dir, entry) in homeless {
+            if !self.add_entry(dir, &entry.name, entry.n, entry.kind)? {
+                let path = self.path(dir);
+                let text = format!("There is no room in {path} for all of its entries.");
+                // Its blocks stay as they are, with the names that have no other place.
+                self.give_up(Problem::new(text).line().expand().stop())?;
+            }
+        }
+        Ok(some)
+    }
     /// Check one entry. The answer says whether it was changed.
     fn entry(&mut self, dir: usize, b: &mut [u8], at: usize, place: Place) -> Result<bool> {
         let mut n = long(b, at);
         let name = b[at + 8..at + 8 + usize::from(b[at + 6])].to_vec();
-        let own = place == Place::Own && name == b".";
-        let up = place == Place::Up && name == b"..";
+        // Whoever only looks takes the first two for what they should be.
+        let own = place == Place::Own && (name == b"." || self.looks() && n != 0);
+        let up = place == Place::Up && (name == b".." || self.looks() && n != 0);
         let mut changed = false;
         if own && n != dir {
             let text = format!("Invalid inode number for '.' in directory inode {dir}.");
             let problem = Problem::new(text).line().stop();
-            if dir == 2 {
+            if dir == 2 && !self.is_table_of_first()? {
                 // Another directory lies where the root should.
                 self.give_up(problem)?;
             } else if self.ask(problem)? {
@@ -403,7 +475,7 @@ impl Volume<'_> {
             if *end != 0 {
                 let text = format!(
                     "'{}' directory entry in directory inode {dir} is not NULL terminated",
-                    String::from_utf8_lossy(&name)
+                    visible(&name)
                 );
                 if self.ask(Problem::new(text).line().stop())? {
                     *end = 0;
@@ -413,6 +485,45 @@ impl Volume<'_> {
         }
         if n == 0 {
             return Ok(changed);
+        }
+        let mut name = name;
+        if name.is_empty() || name.iter().any(|c| matches!(c, 0 | b'/')) {
+            let gone = name.is_empty();
+            let mut new: Vec<u8> = name
+                .iter()
+                .map(|&c| if matches!(c, 0 | b'/') { b'.' } else { c })
+                .collect();
+            if matches!(&new[..], b"." | b"..") {
+                new.fill(b'_');
+            }
+            let (what, room) = if gone {
+                ("has a zero-length name.", name_by_room(b, at))
+            } else {
+                ("has illegal characters in its name.", Some(&new[..]))
+            };
+            let new = room.map(<[u8]>::to_vec);
+            let text = self.about(&Named { dir, name: &name }, what);
+            let problem = Problem::new(text).line().stop();
+            let yes = self.ask(if new.is_none() {
+                problem.clear()
+            } else {
+                problem
+            })?;
+            if yes {
+                self.unsure.insert(dir);
+                let Some(new) = new else {
+                    put32(b, at, 0);
+                    return Ok(true);
+                };
+                b[at + 6] = new.len() as u8;
+                b[at + 8..at + 8 + new.len()].copy_from_slice(&new);
+                name = new;
+                changed = true;
+            }
+        }
+        // It is asked about again when the directory is known that has this one.
+        if let Some(i) = self.folder(dir).filter(|_| up) {
+            self.folders[i].above = n;
         }
         let named = Named { dir, name: &name };
         if !own && !up && matches!(&name[..], b"." | b"..") {
@@ -442,12 +553,13 @@ impl Volume<'_> {
                 put32(b, at, 0);
                 return Ok(true);
             }
-            if let Some(i) = self.folder(dir).filter(|_| up) {
-                self.folders[i].above = n;
-            }
             state = kind(&self.inode(n)?);
         } else if state & ODD != 0 {
             let (kept, good) = self.odd(&named, n)?;
+            if self.nodes.state(n) == 0 {
+                put32(b, at, 0);
+                return Ok(true);
+            }
             if !good {
                 state &= !KIND;
                 sure = false;
@@ -456,27 +568,47 @@ impl Volume<'_> {
                 self.nodes.set(n, state & !ODD);
             }
         }
-        if name.is_empty() || name.iter().any(|c| matches!(c, 0 | b'/')) {
-            let text = self.about(&named, "has illegal characters in its name.");
-            self.leave(Problem::new(text).line().stop())?;
-        }
         if sure || self.looks() {
             changed |= self.filetype(&named, b, at, state & KIND, own || up)?;
         }
         if state & USED == 0 {
             return Ok(changed);
         }
-        if up {
-            if let Some(i) = self.folder(dir) {
-                self.folders[i].above = n;
+        if !own && !up {
+            if n == dir {
+                let text = self.about(&named, "is a link to '.'");
+                let gone = self.ask(Problem::new(text).clear().stop())?;
+                if gone {
+                    put32(b, at, 0);
+                }
+                return Ok(changed || gone);
             }
-        } else if !own {
             if let Some(i) = self.folder(n) {
-                if self.folders[i].parent != 0 {
+                let other = self.folders[i].parent;
+                if other != 0 {
+                    // The directory itself says which of the two it belongs to.
+                    let moved = other != dir && self.above(n) == Some(dir) && !self.looks();
                     let path = self.path_down(n);
-                    let text = self.about(&named, &format!("is a link to directory {path} ({n})."));
-                    self.leave(Problem::new(text).line().clear().stop())?;
-                    return Ok(changed);
+                    let was = self.name_in(other, n).flatten().unwrap_or_default();
+                    let link = if moved {
+                        Named {
+                            dir: other,
+                            name: &was,
+                        }
+                    } else {
+                        Named { ..named }
+                    };
+                    let text = self.about(&link, &format!("is a link to directory {path} ({n})."));
+                    let gone = self.ask(Problem::new(text).line().clear().stop())?;
+                    if gone && moved {
+                        self.unname(other, &was)?;
+                        self.nodes.unlink(n);
+                    } else {
+                        if gone {
+                            put32(b, at, 0);
+                        }
+                        return Ok(changed || gone);
+                    }
                 }
                 self.folders[i].parent = dir;
             }
@@ -509,12 +641,10 @@ impl Volume<'_> {
         };
         let text = self.about(entry, &format!("references inode {n} {what}"));
         if self.ask(Problem::new(text).line().quiet())? {
-            self.describe(g, |d| {
-                d.clear(INODES_UNUSED);
-                d.unused(0);
-            });
-            return Err(Error::other(Halt::Restart));
+            return Err(self.learn(Learned::Group(g)));
         }
+        // The blocks of that inode are in use, and nobody knows which they are.
+        self.tally.hidden |= !self.looks();
         Ok(())
     }
     fn filetype(
@@ -526,7 +656,18 @@ impl Volume<'_> {
         dots: bool,
     ) -> Result<bool> {
         let was = b[at + 7];
-        if self.disk.incompat() & FILETYPE == 0 || was == kind {
+        if self.disk.incompat() & FILETYPE == 0 {
+            if was == 0 {
+                return Ok(false);
+            }
+            let text = self.about(named, "has filetype set.");
+            let gone = self.ask(Problem::new(text).line().clear())?;
+            if gone {
+                b[at + 7] = 0;
+            }
+            return Ok(gone);
+        }
+        if was == kind {
             return Ok(false);
         }
         if was == 0 {
@@ -548,10 +689,28 @@ impl Volume<'_> {
         );
         let problem = Problem::new(text).line().stop();
         // One wrong bit turns a directory into a file, and all it holds would be
-        // lost with it.
+        // lost with it. What it holds says which of the two it is.
         if kind != 0 && (was == 2) != (kind == 2) && !(dots && kind == 2) && !self.looks() {
-            self.hide(problem)?;
-            return Ok(false);
+            let n = long(b, at);
+            let mut inode = self.inode(n)?;
+            let folder = self.holds_folder(n, &inode)?;
+            if folder != (kind == 2) {
+                let right = if folder {
+                    Some(2)
+                } else {
+                    self.better_type(n, &inode)?
+                };
+                let Some(right) = right.filter(|_| n >= self.first_inode()) else {
+                    self.hide(problem)?;
+                    return Ok(false);
+                };
+                if !self.retype(n, &mut inode, right)? {
+                    return Ok(false);
+                }
+                let now = mode(&inode);
+                self.stage_inode(n, inode)?;
+                return Err(self.learn(Learned::Mode(n, now)));
+            }
         }
         let yes = self.ask(problem)?;
         if yes {
@@ -594,6 +753,9 @@ impl Volume<'_> {
             7 => !other,
             _ => true,
         };
+        if state & KIND == 7 && odd {
+            return self.settle_link(n, inode, what.unwrap_or_default());
+        }
         if let Some(text) = what.filter(|_| odd) {
             self.leave(Problem::new(text).line().clear().stop())?;
             return Ok((!self.looks(), false));
@@ -625,6 +787,44 @@ impl Volume<'_> {
         }
         Ok((dealt, true))
     }
+    /// Give a symbolic link the size of its target, or let it go where there is
+    /// none.
+    fn settle_link(&mut self, n: usize, inode: Vec<u8>, text: String) -> Result<(bool, bool)> {
+        let runs = self.lead(n, &inode)?;
+        let first = runs.iter().find(|run| run.first == Some(0));
+        let target = match first {
+            Some(run) => self.block(run.block)?,
+            None if has_extents(&inode) => Vec::new(),
+            None => inode[40..100].to_vec(),
+        };
+        let size = target.iter().position(|&c| c == 0).unwrap_or(target.len());
+        // A short one belongs into the inode.
+        let good = if first.is_some() {
+            (60..self.disk.size).contains(&size)
+        } else {
+            (1..60).contains(&size)
+        };
+        let problem = Problem::new(text).line().stop();
+        if !self.ask(if good { problem } else { problem.clear() })? {
+            return Ok((!self.looks(), false));
+        }
+        let time = self.time;
+        self.edit_inode(n, |inode| {
+            if good {
+                put32(inode, 4, size);
+                put32(inode, 108, 0);
+            } else {
+                put(inode, 26, 0);
+                put32(inode, 20, time);
+            }
+        })?;
+        if !good {
+            // Its name and its blocks go with it.
+            self.nodes.set(n, 0);
+            self.redo = true;
+        }
+        Ok((true, true))
+    }
     /// The fields of an inode that only have a meaning with some feature that is
     /// missing, or none at all: their names, places, and values, and whether a
     /// check without questions stops there.
@@ -655,11 +855,7 @@ impl Volume<'_> {
     }
     /// Whether an inode names a block of attributes that the volume cannot have.
     fn stray_attributes(&self, inode: &[u8]) -> bool {
-        let at = if self.disk.incompat() & WIDE == 0 {
-            long(inode, 104)
-        } else {
-            attribute_block(inode)
-        };
+        let at = self.named_attributes(inode);
         at != 0 && !(self.disk.first.max(1)..self.disk.blocks).contains(&at)
     }
 }

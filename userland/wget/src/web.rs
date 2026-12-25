@@ -28,45 +28,55 @@ fn covered(text: &[u8], read: impl Fn(&[u8]) -> Result<Url>) -> Result<Url> {
     Ok(url)
 }
 /// Read a URL as a person writes it: a name without a scheme is HTTP. The
-/// error has no period.
-pub(super) fn address(text: &[u8], opt: &Options) -> std::result::Result<Url, &'static str> {
-    let shown = String::from_utf8_lossy(text);
+/// error starts with the URL, and has no period.
+pub(super) fn address(text: &[u8], opt: &Options) -> std::result::Result<Url, String> {
+    let wrong = |text: &[u8], reason| Err(format!("{}: {reason}", masked(text)));
     let mut full = text.to_vec();
-    match text.windows(3).position(|w| w == b"://") {
-        Some(at) => {
-            if !spoken(&text[..at]) {
-                return Err("Unsupported scheme");
-            }
-        }
-        None => {
-            let (_, port) = split(split(text, b'/').0, b':');
-            let word = !port.iter().all(u8::is_ascii_digit);
-            if text.is_empty() || text.starts_with(b"/") || word && !text.contains(&b'@') {
-                return Err("Scheme missing");
-            }
-            full = [b"http://", text].concat();
-            opt.note(format_args!("Prepended http:// to '{shown}'\n"));
-        }
+    let slashes = text.windows(3).position(|w| w == b"://");
+    let place = split(text, b'/').0;
+    let (name, port) = split(place, b':');
+    let host = name.len() == place.len() || !port.is_empty() && port.iter().all(u8::is_ascii_digit);
+    // An address for mail looks like a login at a host.
+    let login = text.contains(&b'@') && !name.eq_ignore_ascii_case(b"mailto");
+    if slashes.is_none() && (host || login) {
+        full = [b"http://", text].concat();
+        opt.note(format_args!("Prepended http:// to '{}'\n", masked(text)));
+    } else if slashes.is_none_or(|at| !spoken(&text[..at])) {
+        let letter = |b: &u8| b.is_ascii_alphanumeric() || b"+-".contains(b);
+        return match !name.is_empty() && name.iter().all(letter) {
+            true => wrong(text, "Unsupported scheme"),
+            false => wrong(text, "Scheme missing"),
+        };
     }
-    let full = letters::spelled(&full, opt);
-    covered(&full, Url::parse).map_err(|_| {
-        let rest = full
-            .windows(3)
-            .position(|w| w == b"://")
-            .map_or(0, |at| at + 3);
-        let place = full[rest..].split(|b| b"/?#".contains(b)).next();
-        let place = place.unwrap_or_default();
-        let host = place.rsplit(|b| *b == b'@').next().unwrap_or_default();
-        let end = host.iter().rposition(|b| *b == b']').map_or(0, |at| at + 1);
-        let (name, port) = split(&host[end..], b':');
-        if host[..end].len() + name.len() == 0 {
-            "Invalid host name"
-        } else if !port.is_empty() {
-            "Bad port number"
-        } else {
-            "Invalid host name"
+    let spelled = letters::spelled(&full, opt);
+    covered(&spelled, Url::parse).or_else(|_| wrong(&full, flaw(&spelled)))
+}
+/// Why a URL with a scheme is none.
+fn flaw(url: &[u8]) -> &'static str {
+    let rest = url.windows(3).position(|w| w == b"://");
+    let rest = &url[rest.map_or(0, |at| at + 3)..];
+    let place = rest.split(|b| b"/?#".contains(b)).next();
+    let place = place.unwrap_or_default();
+    let host = place.rsplit(|b| *b == b'@').next().unwrap_or_default();
+    let (name, port) = if let Some(inner) = host.strip_prefix(b"[") {
+        let Some(end) = inner.iter().position(|b| *b == b']') else {
+            return "Unterminated IPv6 numeric address";
+        };
+        let number = std::str::from_utf8(&inner[..end]).unwrap_or_default();
+        if number.parse::<std::net::Ipv6Addr>().is_err() {
+            return "Invalid IPv6 numeric address";
         }
-    })
+        (&inner[..end], split(&inner[end + 1..], b':').1)
+    } else {
+        split(host, b':')
+    };
+    let number = std::str::from_utf8(port).ok();
+    let fits =
+        port.is_empty() || number.is_some_and(|port| port.parse::<u16>().is_ok_and(|n| n > 0));
+    match name.is_empty() || fits {
+        true => "Invalid host name",
+        false => "Bad port number",
+    }
 }
 /// Follow a reference. The scheme decides what the error is about. One that
 /// has something else than a scheme before its colon is a path.
@@ -136,9 +146,9 @@ fn request(
     for name in ["User-Agent", "Accept", "Accept-Encoding", "Connection"] {
         request.remove(name.as_bytes());
     }
-    match (&opt.referer, ask.referer) {
-        (Some(page), _) => request.set(b"Referer", page.as_bytes())?,
-        (None, Some(page)) => {
+    match (ask.referer, &opt.referer) {
+        (None, Some(page)) => request.set(b"Referer", page.as_bytes())?,
+        (Some(page), _) => {
             // RFC 9110 section 10.1.3 keeps the login out.
             let mut page = page.clone();
             page.login = None;
@@ -430,6 +440,8 @@ struct Fetch<'j, 'w, 'a> {
     tries: u64,
     /// The server gave no header alone, so the request is a GET.
     whole: bool,
+    /// The size of the file by the last reply that sent some of it.
+    size: Option<u64>,
     /// The log says already that the server gives no time.
     timeless: bool,
     links: Option<Links>,
@@ -481,6 +493,7 @@ pub(super) fn get(job: &mut Job<'_>, first: &Url, want: &Want) -> Result<Got> {
         hops: 0,
         tries: 0,
         whole: false,
+        size: None,
         timeless: false,
         links: None,
         text: None,
@@ -521,6 +534,9 @@ impl<'a> Fetch<'_, '_, 'a> {
     }
     fn keep(&mut self, tell: bool, kind: Option<Kind>) -> Result<()> {
         if tell {
+            if self.tries == 0 {
+                self.opt.patterns(&self.url);
+            }
             let name = self.opt.shown(&self.target.dirs, &self.target.name);
             let name = bu_quote::locale(name);
             self.opt.say(format_args!(
@@ -534,10 +550,15 @@ impl<'a> Fetch<'_, '_, 'a> {
         self.note(None);
         self.reread(kind)
     }
+    /// Whether /robots.txt led to another page. That page is not in the file of the
+    /// rules for those who want it.
+    fn strays(&self) -> bool {
+        self.want.rules && convert::key(&self.url) != convert::key(&self.first)
+    }
     /// Note the file for links that lead to it.
     fn note(&mut self, css: Option<bool>) {
-        let counts = self.opt.converts() || self.job.shares;
-        if counts && !self.target.spare && !self.want.rules {
+        let counts = self.opt.converts() || self.job.remembers;
+        if counts && !self.target.spare && !self.strays() {
             let place = convert::Place {
                 dirs: self.target.dirs.clone(),
                 name: self
@@ -553,6 +574,25 @@ impl<'a> Fetch<'_, '_, 'a> {
                 self.job.saved.add(self.opt, urls, place, css);
             }
         }
+    }
+    /// Remember what the file is for the rest of the run. `new` says that all of it
+    /// came now.
+    fn came(&mut self, new: bool) {
+        if self.job.remembers && !self.strays() {
+            let path = self.opt.path(&self.target.dirs, &self.target.name);
+            let urls = [&self.first, &self.url].map(|url| (url, self.job.login(url)));
+            let came = convert::Came {
+                walk: self.job.walks,
+                new,
+                read: self.want.reads,
+            };
+            self.job.saved.came(path, urls, came);
+        }
+    }
+    /// The server has nothing newer than the file.
+    fn stays(&mut self) {
+        self.note(None);
+        self.came(false);
     }
     fn run(&mut self) -> Result<()> {
         let opt = self.opt;
@@ -609,6 +649,9 @@ impl<'a> Fetch<'_, '_, 'a> {
             self.url = url.clone();
             self.plain = Some(plain);
         }
+        if self.tries == 1 && !self.whole {
+            opt.patterns(&url);
+        }
         if mode == Mode::Check && !self.whole {
             opt.say(format_args!(
                 "Spider mode enabled. Check if remote file exists.\n"
@@ -648,12 +691,16 @@ impl<'a> Fetch<'_, '_, 'a> {
                 "File {name} not modified on server. Omitting download.\n\n"
             ));
             input.skip(reply.head);
-            self.note(None);
+            self.stays();
             return self.reread(None).map(|()| Step::Done);
         }
         if status == 416 && ask.offset > 0 {
             input.skip(reply.head);
-            self.target.same(Some(self.target.offset), [None, None])?;
+            let here = self.target.offset;
+            if self.size.is_some_and(|size| size != here) {
+                return Err(target::changed());
+            }
+            self.target.same(Some(here), [None, None])?;
             return self.complete(None);
         }
         let fine = matches!(status, 200..=300);
@@ -720,6 +767,22 @@ impl<'a> Fetch<'_, '_, 'a> {
             self.verb = b"GET".to_vec();
         }
         self.url = self.job.bare(next);
+        if self.target.nested && self.job.remembers {
+            // The page of a directory that is here already, as /p leads to /p/. In a
+            // file of its own it would be there twice.
+            if let Some((place, links)) = self.job.reuse(&self.url, self.want.reads) {
+                self.job.saved.lead(opt, &self.first, place);
+                if let Some((url, links)) = links {
+                    (self.url, self.links) = (url, Some(links));
+                }
+                return Ok(Step::Done);
+            }
+            let login = self.job.login(&self.url);
+            if self.job.saved.earlier(&self.url, &login, opt).is_some() {
+                // An earlier walk found that it did not change, and has its links.
+                self.target = Target::new(self.job, &self.url, "")?;
+            }
+        }
         self.plain = None;
         self.whole = false;
         // Who takes names from a server takes this one too, as in the original.
@@ -845,7 +908,7 @@ impl<'a> Fetch<'_, '_, 'a> {
                 opt.say(format_args!(
                     "Server file no newer than local file {name} -- not retrieving.\n\n"
                 ));
-                self.note(None);
+                self.stays();
                 return self.reread(kind).map(|()| Step::Done);
             }
             Some(_) => {
@@ -865,7 +928,7 @@ impl<'a> Fetch<'_, '_, 'a> {
         self.opt.say(format_args!(
             "\n    The file is already fully retrieved; nothing to do.\n\n"
         ));
-        self.note(None);
+        self.stays();
         self.reread(kind).map(|()| Step::Done)
     }
 
@@ -945,7 +1008,8 @@ impl<'a> Fetch<'_, '_, 'a> {
             return self.complete(kind);
         }
         let rest = if partial {
-            let size = range(reply.header(b"Content-Range").unwrap_or_default(), had)?;
+            let field = reply.header(b"Content-Range").unwrap_or_default();
+            let size = range(field, had, self.size)?;
             if length.is_some_and(|n| n != size) {
                 return Err(io::Error::other("invalid partial content length"));
             }
@@ -956,7 +1020,9 @@ impl<'a> Fetch<'_, '_, 'a> {
         let start = if partial { had } else { 0 };
         let whole = rest.map(|n| n + start);
         let marks = [&b"ETag"[..], b"Last-Modified"].map(|name| reply.header(name));
-        self.target.same(whole, marks)?;
+        let size = whole.filter(|_| !opt.ignore_length);
+        self.target.same(size, marks)?;
+        self.size = size;
         let field = reply.header(b"Last-Modified");
         let time = field.and_then(http_date);
         if let (Some(local), Some(time), false) = (self.target.modified, time, partial) {
@@ -967,7 +1033,7 @@ impl<'a> Fetch<'_, '_, 'a> {
                     "Server ignored If-Modified-Since header for file {name}.\n\
                      You might want to add --no-if-modified-since option.\n\n"
                 ));
-                self.note(None);
+                self.stays();
                 return self.reread(kind).map(|()| Step::Done);
             }
         }
@@ -1065,9 +1131,12 @@ impl<'a> Fetch<'_, '_, 'a> {
             }
         };
         input.keep();
-        self.job.received = self.job.received.saturating_add(wire);
+        if fine {
+            self.job.received = self.job.received.saturating_add(wire);
+        }
         self.target.stamp(self.job, time);
         if !fine {
+            self.opt.brief(format_args!("{}:\n", show(&self.url)));
             self.error(status, &text);
             return Err(told(8));
         }
@@ -1083,11 +1152,7 @@ impl<'a> Fetch<'_, '_, 'a> {
         self.finish(start + size, total.filter(|_| !packed), wire, spent);
         let css = kind.filter(|kind| *kind != Kind::Other);
         self.note(css.map(|kind| kind == Kind::Css));
-        if self.job.shares {
-            let path = opt.path(&self.target.dirs, &self.target.name);
-            let urls = [&self.first, &self.url].map(|url| (url, self.job.login(url)));
-            self.job.saved.came(path, urls);
-        }
+        self.came(true);
         if partial && self.links.is_none() {
             return self.reread(kind).map(|()| Step::Done);
         }

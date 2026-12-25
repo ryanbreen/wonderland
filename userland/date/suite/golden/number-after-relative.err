@@ -1,0 +1,2 @@
+{prog}: invalid date ‘Dec 25 +1 day 2470’
+{prog}: invalid date ‘11:00 Dec 25 +1 day 2020’

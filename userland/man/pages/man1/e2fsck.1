@@ -2,7 +2,7 @@
 .SH NAME
 e2fsck \- check or repair an ext2, ext3, or ext4 file system
 .SH SYNOPSIS
-.B e2fsck [\-fvV] [\-n|\-p|\-y] IMAGE
+.B e2fsck [\-fvV] [\-n|\-p|\-y] [\-b BLOCK] [\-B SIZE] IMAGE
 .SH DESCRIPTION
 Check an ext2, ext3, or ext4 file system on a block device or in an image file.
 Without a repair mode, ask before each change. e2fsck, fsck.ext2, fsck.ext3, and
@@ -21,7 +21,21 @@ and Enter for yes to this question and to every later one. Enter alone is yes, a
 the end of the input is no.
 .PP
 The repairs are written together at the end of the check. If the image has been
-mounted by then, it is not changed, and the status is 4.
+mounted by then, it is not changed, and the status is 4. Copies of blocks and new lists
+of blocks go to free blocks first, then the inodes that lead to them are written, and
+the maps last. So a check that is cut short leaves each file with the blocks that it had
+or with the new ones, and the next check goes on from there. Only where no block is free
+for a new list of blocks is an old one written over.
+.TP
+.BI \-b " BLOCK"
+Go by the copy of the superblock in this block. A block that holds none is refused
+with status 8, and nothing is changed. Without
+.B \-B
+each size of blocks is tried. With it, the volume must have blocks of that size.
+.TP
+.BI \-B " SIZE"
+Look for copies of the superblock with blocks of this many bytes alone. A size that
+no volume has is refused.
 .TP
 .B \-f
 Inspect even a clean file system
@@ -72,24 +86,47 @@ the check ends with status 4. The original copies the block. A file with a count
 links of zero counts when a directory names it. The journal is also left
 when it asks for a feature that this check does not know, with status 8, and when the
 image has been mounted since the check began.
+.PP
+A journal that cannot be read is taken away, and a new one is made. When the superblock
+says that there are changes in it, or is a copy that is too old to tell, those would be
+lost. Then
+.B \-p
+stops with status 4 and changes nothing, and the other modes ask.
 .SH REPAIRS
 These are found and repaired:
 .IP \(bu 2
 files that were deleted or cut short while they were open, from the list in the
 superblock and from the orphan file
 .IP \(bu 2
-wrong sizes, counts of blocks, times of deletion, flags, and checksums of inodes,
-and pointers to blocks outside the volume
+a damaged superblock and damaged group descriptors, as COPIES says
+.IP \(bu 2
+wrong sizes, counts of blocks, times of deletion, flags, types, and checksums of
+inodes, and pointers to blocks outside the volume
+.IP \(bu 2
+blocks that more than one file claims, as SHARED BLOCKS says
+.IP \(bu 2
+a damaged tree of extents or list of blocks: the entries that can be true stay, and
+only the others are taken away. A block of pointers counts as one while some that are near
+each other in it lead to blocks near each other.
+.IP \(bu 2
+damaged attributes: those that can be read stay
 .IP \(bu 2
 checksums of extent blocks, of directory blocks, and of blocks of attributes
 .IP \(bu 2
-directory entries that name an unused or impossible inode or have a wrong file type,
-and wrong "." and ".." entries
+directory entries that name an unused or impossible inode, have a wrong file type, or
+have a name that is empty or holds a slash
+.IP \(bu 2
+a damaged block of a directory: each entry that can be read in it stays
+.IP \(bu 2
+a directory with a hole, and one without its "." or ".." entry, or with a wrong one
 .IP \(bu 2
 a name that stands twice in a block of a directory: one of the two gets a ~ and a
 number at its end
 .IP \(bu 2
 a damaged index of a directory: the index is taken away, and the names stay
+.IP \(bu 2
+a damaged or missing root directory, journal, resize inode, or list of orphans, which
+are made again
 .IP \(bu 2
 files and directories that no directory names, which go to
 .I lost+found
@@ -113,6 +150,52 @@ check is a full one, and the status is 4. When blocks could be freed that someth
 still uses, the maps are not repaired, and the check says that it ends there. On a
 terminal, control characters in the names of files and in the label of the volume
 are spelled out.
+.SH COPIES
+Some groups hold a copy of the superblock and of the descriptors of all groups. When the
+first ones are damaged, a sound copy stands in, and all is counted again. With
+.B \-p
+the check stops instead, with status 8 or 4.
+.PP
+A copy is looked for where mke2fs(1) puts it for each size of blocks, and in groups as
+small as the damaged superblock says. It must name the group that it stands in, so that
+an image of another volume in a file is not taken for one. Copies of a volume that was on
+the device before can be left as well: those with the UUID that the damaged superblock
+still has count first, then those of the volume that was made last, and then those that
+more others agree with. When no copy is found, the status is 8, and
+.B \-b
+can name one.
+.PP
+What a copy of the descriptors says of the use of a group is as old as the volume. The
+first ones still count where their checksums are right, and a copy with a wrong checksum
+does not count. Without checksums, the places of the bitmaps and the inodes are those that
+most of the first one and up to 8 copies give. When as many say something else, nothing
+is changed, and the status is 4.
+.SH "SHARED BLOCKS"
+Each file gets a copy of its own of the blocks that another one claims too, or that the
+volume needs for itself. The files are listed with their times, because at most one of
+them has the data that belongs there.
+.PP
+When there is no room for all copies, the check says how many blocks they need and how
+many are free. Then nothing at all is changed, and the status is 4. The original deletes
+such a file, with
+.B \-y
+too. When a file is not to have a copy, the check asks whether
+to delete it. With
+.B \-y
+it gets one.
+.SH "DOUBTFUL TYPES"
+One wrong bit makes a socket or a directory of a file, and what it holds would be lost
+with the type. The names in directories, the extents, and the contents say what an
+inode was. When they agree, it gets its type back, and keeps its data. The original
+goes by the type, and clears the size and frees the data.
+.PP
+A symbolic link without a target is a file, unless its name in a directory says that it is
+a link. One that lies in a block of its own, and whose size is wrong, stays a link
+when it has all permissions, as Linux gives them.
+.PP
+A file whose permissions were damaged with its type can be read and written by its owner
+alone afterwards. An inode without a type, and without a sign of one, is cleared, and so
+is one of which nothing can be true, such as an inode of random bytes.
 .SH "LINK COUNTS OF ZERO"
 An inode with a count of links of zero is a file all the same when a directory names
 it, or when one that cannot be read might, whatever the map of inodes says. It gets its
@@ -121,7 +204,7 @@ count and its place in the map back. The original removes the name and frees the
 Only a time of deletion in the inode shows that the file was deleted: then the name
 goes. A deleted file without that time that still has its name comes back here, and can
 be deleted again. If its blocks belong to another file by now, they are claimed twice,
-and both files are left as they are, with status 4.
+and each of the two gets a copy.
 .PP
 A file in the list of files that were open is deleted when its count is zero and the
 checksum of the inode fits. On a volume without checksums it is kept when a directory
@@ -164,31 +247,28 @@ that of the original is when it cannot find one.
 .PP
 These are told and left, where the original repairs them:
 .IP \(bu 2
-blocks that more than one file claims: the files are listed, and none is copied
+an inode with data and an impossible type, or whose type and names disagree, when
+nothing else says which of them is right
 .IP \(bu 2
-a damaged block of a directory, a directory with a hole, and one without its "."
-or ".." entry
+bitmaps and inode tables in impossible places that every copy of the descriptors gives
+too
 .IP \(bu 2
-a damaged tree of extents or of blocks, and damaged attributes
-.IP \(bu 2
-an inode with data and an impossible type, or whose type and names disagree. One
-wrong bit makes a socket of a file, and the original then clears the size and frees
-the data.
-.IP \(bu 2
-a damaged or missing root directory, journal, resize inode, or orphan file, none of
-which is made again, and bitmaps and inode tables in impossible places
+an inode that keeps its data in itself on a volume without that feature
 .PP
-A damaged root directory, a group table that misleads, and blocks of the file system
-itself that a file claims too make every other repair a guess. The check ends there,
-and only the mark that asks for a full check is written.
+Then every other repair could be a guess. The check ends there, and only the mark that
+asks for a full check is written.
 .PP
-A damaged superblock is refused. So is a group table that leads to other places than
-its copies, or, when no copy is sound, to a table without one sound inode. That is
-looked at when the checksum of a group is wrong, and always when the volume has no
-checksums. Neither table is read from a copy. The option for that,
-.BR \-b ,
-is missing, and so are
-.BR \-B ,
+When a name leads to an inode that its group says was never used, the check begins again.
+If blocks were taken by then, it forgets those repairs, because the inode may have the
+same blocks, and asks about them again. When something hides which blocks are in use, and
+blocks were taken, nothing is changed.
+.PP
+When a journal is there that the superblock does not know of, but says has to be
+replayed, it is replayed. The original takes it away, with the changes in it. When inodes
+have blocks of attributes and the superblock says that there are none, its flag is set
+again. The original clears the attributes.
+.PP
+The options
 .BR \-c ,
 .BR \-C ,
 .BR \-d ,
@@ -201,14 +281,19 @@ is missing, and so are
 .BR \-L ,
 .BR \-t ,
 and
-.BR \-z ,
-which are refused: bad blocks are not looked for, and progress is not shown.
+.B \-z
+are missing, and are refused: bad blocks are not looked for, progress is not shown,
+directories are not packed, and what is changed is not kept for e2undo(8). A question
+needs Enter behind its answer, which the original does without.
 .PP
 Whether a name lies in the right part of a directory's index is not checked, only
-the structure of the index, and the checksum of an attribute, which the published
-format does not define, is not checked either. The original makes the index again,
-and here the directory works without one. A journal with a damaged superblock is
-emptied by the original's
+the structure of the index, because the published format does not define the hash. So a
+damaged hash in an index can hide names, and stays unseen. The seed of the hashes is
+compared with the copy of the superblock, where there is one. The hash of an attribute
+is not defined either, and is not checked: a damaged one stays. The original makes a
+damaged index again, and here the directory works without one.
+.PP
+A journal with a damaged superblock is emptied by the original's
 .BR \-p ,
 where this one stops. After a damaged journal its next transaction can have a higher
 number than the original gives it, and the count of KiB written that the superblock

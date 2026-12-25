@@ -269,7 +269,7 @@ const COMMANDS: &[Command] = &[
     ("lsblk", "lsblk", Pipe::Default, lsblk::main),
     ("lsclocks", "lsclocks", Pipe::Inherit, lsclocks::main),
     ("lscpu", "lscpu", Pipe::Inherit, lscpu::main),
-    ("lsfd", "lsfd", Pipe::Ignore, lsfd::main),
+    ("lsfd", "lsfd", Pipe::Inherit, lsfd::main),
     ("lsipc", "lsipc", Pipe::Inherit, lsipc::main),
     ("lsirq", "lsirq", Pipe::Ignore, lsirq::main),
     ("lslocks", "lslocks", Pipe::Default, lslocks::main),
