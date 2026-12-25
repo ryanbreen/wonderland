@@ -25,6 +25,7 @@ pub struct SyntaxError {
 }
 
 const AT_END: &[u8] = b"syntax error: unexpected end of file";
+const UNCLOSED: &[u8] = b"unexpected EOF while looking for";
 pub const UNEXPECTED: &[u8] = b"syntax error near unexpected token `";
 
 type Parsed<T> = Result<T, SyntaxError>;
@@ -67,6 +68,8 @@ pub struct Dialect {
     pub lists: bool,
     /// Whether `#` is an ordinary character, which bash can have at a prompt.
     pub no_comments: bool,
+    /// `time` with an option is a command, as in POSIX mode.
+    pub time_command: bool,
     pub charset: Charset,
 }
 
@@ -273,7 +276,7 @@ impl<'a> Parser<'a> {
     fn unclosed<T>(&self, line: usize, close: char) -> Parsed<T> {
         Err(SyntaxError {
             line,
-            message: format!("unexpected EOF while looking for matching `{close}'").into(),
+            message: [UNCLOSED, format!(" matching `{close}'").as_bytes()].concat(),
             reasons: Vec::new(),
             light: false,
             source: None,
@@ -560,13 +563,18 @@ impl<'a> Parser<'a> {
         self.skip_blank();
         let mut start = self.input.pos;
         self.aliases();
-        let mut bang = false;
+        let (mut bang, mut banged) = (false, false);
         let mut timed = None;
         loop {
             if self.keyword() == Some("!") {
                 self.skip(1);
                 bang = !bang;
+                banged = true;
             } else if self.dialect.bash && self.is_word("time") {
+                let next = 4 + self.input.run(4, |b| b == b' ' || b == b'\t');
+                if self.dialect.time_command && self.at(next) == Some(b'-') {
+                    break;
+                }
                 self.skip(4);
                 self.skip_blank();
                 let standard = self.is_word("-p");
@@ -582,8 +590,8 @@ impl<'a> Parser<'a> {
         }
         // bash allows both words alone.
         let alone = self.dialect.bash
-            && (bang || timed.is_some())
-            && matches!(self.at(0), None | Some(b'\n' | b';' | b'&' | b')'));
+            && (banged || timed.is_some())
+            && matches!(self.at(0), None | Some(b'\n' | b';'));
         let mut commands = vec![if alone {
             Command {
                 line: self.input.line,
@@ -677,8 +685,10 @@ impl<'a> Parser<'a> {
                         return self.unexpected();
                     }
                     let name = self.input.slice(start).to_vec();
+                    let end = self.input.pos;
                     if self.take("(") && !self.take(")") {
-                        return self.unexpected();
+                        // They can belong to a subshell, which is the body.
+                        self.input.pos = end;
                     }
                     return self.function(line, name);
                 }
@@ -1100,7 +1110,15 @@ impl<'a> Parser<'a> {
             return self.test_error(Needs::Operand(operator), line);
         }
         let start = self.input.pos;
-        let mut parts = self.word(mode)?;
+        let mut parts = self.word(mode).map_err(|mut error| {
+            if error.message.starts_with(UNCLOSED) {
+                let reason = format!("unexpected argument to conditional {operator} operator");
+                let message = std::mem::replace(&mut error.message, reason.into());
+                error.reasons.push((error.line, message));
+                error.line = self.input.line;
+            }
+            error
+        })?;
         if parts.is_empty() {
             return self.test_error(Needs::Operand(operator), line);
         }
@@ -2387,7 +2405,12 @@ impl<'a> Parser<'a> {
     /// Skip an expansion with no meaning, which fails only if it is reached.
     fn bad(&mut self, start: usize, opened: usize) -> Parsed<Part> {
         self.input.pos = start;
-        if self.word(Mode::Brace).is_err() {
+        if let Err(error) = self.word(Mode::Brace) {
+            // A quote that opens in it is what bash misses.
+            let quote = error.message.starts_with(UNCLOSED) && !error.message.ends_with(b"}'");
+            if self.dialect.bash && quote {
+                return Err(error);
+            }
             return self.unclosed(opened, '}');
         }
         let text = self.input.slice(start).to_vec();

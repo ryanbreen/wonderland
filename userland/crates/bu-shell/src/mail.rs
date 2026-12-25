@@ -38,8 +38,9 @@ impl Seen {
         )
     }
 
+    /// Whole seconds count, so that a new file is not mail that waits.
     fn is_unread(&self) -> bool {
-        self.size > 0 && self.changed > self.read
+        self.size > 0 && self.changed.0 > self.read.0
     }
 }
 
@@ -73,6 +74,10 @@ impl Shell {
             if name.is_empty() {
                 continue;
             }
+            let name = match self.value(b"PWD") {
+                Some(here) if !name.starts_with(b"/") => [&here[..], b"/", &name].concat(),
+                _ => name,
+            };
             let now = Seen::now(&name);
             // The first look only learns how the file is.
             let Some(before) = self.mail.files.insert(name.clone(), now) else {

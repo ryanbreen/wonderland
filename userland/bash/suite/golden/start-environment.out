@@ -1,0 +1,16 @@
+word
+[word]
+x
+unset
+1
+/usr
+/usr
+declare -x OLDPWD
+
+999
+1
+1
+1
+1
+0
+./.

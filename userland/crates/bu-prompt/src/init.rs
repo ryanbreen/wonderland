@@ -107,14 +107,20 @@ fn read_file(
 ) {
     let name = names.last().copied().unwrap_or_default();
     let mut conditions = Conditions::default();
+    // As in the original, a message after a file that this one includes names
+    // no place.
+    let mut included = false;
     for (i, line) in text.split(|&b| b == b'\n').enumerate() {
         let line = trimmed(line);
         if line.is_empty() || line.starts_with(b"#") {
             continue;
         }
         let mut say = |message: &[u8]| {
-            let place = format!(": line {}: ", i + 1);
-            out.extend([b"readline: ", name, place.as_bytes(), message, b"\n"].concat());
+            let mut place = [name, format!(": line {}: ", i + 1).as_bytes()].concat();
+            if included {
+                place.clear();
+            }
+            out.extend([b"readline: ", &place[..], message, b"\n"].concat());
         };
         if let Some(rest) = line.strip_prefix(b"$") {
             let (word, rest) = cut(rest);
@@ -137,10 +143,11 @@ fn read_file(
                     if let Some(text) = (around.read)(rest) {
                         let names = [names, &[rest]].concat();
                         read_file(editor, history, &names, &text, around, out);
+                        included = true;
                     }
                 }
                 b"include" => {}
-                _ => out.extend([b"readline: ", word, b": unknown parser directive\n"].concat()),
+                _ => say(&unknown(word)),
             }
             continue;
         }
@@ -219,6 +226,13 @@ pub fn apply(editor: &mut Editor, history: &mut History, line: &[u8]) -> Result<
     if line.is_empty() || line.starts_with(b"#") {
         return Ok(());
     }
+    if let Some(word) = word.strip_prefix(b"$") {
+        // The conditions of an init file mean nothing for one line.
+        return match word.to_ascii_lowercase().as_slice() {
+            b"if" | b"else" | b"endif" | b"include" => Ok(()),
+            _ => Err(unknown(word)),
+        };
+    }
     let (keys, rest) = if let Some(text) = line.strip_prefix(b"\"") {
         let mut end = 0;
         while end < text.len() && text[end] != b'"' {
@@ -248,8 +262,14 @@ pub fn apply(editor: &mut Editor, history: &mut History, line: &[u8]) -> Result<
         }
         let (name, rest) = line.split_at(colon + 1);
         let name = trimmed(name);
-        let last = name.rsplit(u8::is_ascii_whitespace).next();
-        (keys::named(last.unwrap_or(name), convert), &rest[1..])
+        let (name, _) = cut(name);
+        let Some(keys) = keys::named(name, convert) else {
+            return Err([name, b": unknown key modifier"].concat());
+        };
+        if keys.is_empty() {
+            return Ok(());
+        }
+        (keys, &rest[1..])
     };
     let target = editor.target;
     let keys = target.keys(&keys);
@@ -280,6 +300,10 @@ pub fn apply(editor: &mut Editor, history: &mut History, line: &[u8]) -> Result<
         }
     }
     Ok(())
+}
+
+fn unknown(directive: &[u8]) -> Vec<u8> {
+    [directive, b": unknown parser directive"].concat()
 }
 
 fn missing(line: &[u8]) -> Vec<u8> {
