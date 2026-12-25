@@ -1361,6 +1361,47 @@
       }
     },
     {
+      "id": "search-refused",
+      "argv": [
+        {
+          "hex": "403132372e302e302e31"
+        },
+        "-p",
+        "29461",
+        "+noall",
+        "+question",
+        "+domain=test",
+        "refused.test"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "letters",
+      "argv": [
+        {
+          "hex": "403132372e302e302e31"
+        },
+        "-p",
+        "29461",
+        "+noall",
+        "+question",
+        "+answer",
+        "+idn",
+        {
+          "hex": "62c3bc636865722e74657374"
+        },
+        "MX"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "LC_ALL": "C.UTF-8"
+      }
+    },
+    {
       "id": "domain",
       "argv": [
         {

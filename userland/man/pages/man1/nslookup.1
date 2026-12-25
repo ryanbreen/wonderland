@@ -24,7 +24,7 @@ no before them, can be cut short.
 .TP
 .B \-type=TYPE (ty, querytype, query, qu, q)
 Ask for this type, by its name or as TYPE and a number. AXFR shows a whole zone.
-IXFR=SERIAL shows what changed in it since that serial number. Over UDP that is one reply, which holds only
+IXFR shows what changed in it since serial number 0, which is most often all of it. Over UDP that is one reply, which holds only
 the SOA record when the changes do not fit, and \-vc asks for all of them.
 Without a type, ask for A and AAAA records, or for the PTR record of an address.
 .TP

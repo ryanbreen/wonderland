@@ -1714,9 +1714,9 @@
         "add",
         "x0",
         "type",
-        "vrf",
-        "table",
-        "9"
+        "hsr",
+        "slave1",
+        "test0"
       ],
       "source": "manual",
       "fixture": "kinds",
@@ -1824,6 +1824,35 @@
       ],
       "source": "gnu",
       "fixture": "objects",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "monitor-file-functions",
+      "argv": [
+        "-d",
+        "monitor",
+        "file",
+        "functions"
+      ],
+      "source": "gnu",
+      "fixture": "saved",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "monitor-file-functions-json",
+      "argv": [
+        "-d",
+        "-j",
+        "monitor",
+        "file",
+        "functions"
+      ],
+      "source": "gnu",
+      "fixture": "saved",
       "env": {
         "BU_NETCFG_ROOT": "."
       }
@@ -2298,6 +2327,18 @@
       }
     },
     {
+      "id": "showdump-batch",
+      "argv": [
+        "-b",
+        "-"
+      ],
+      "source": "gnu",
+      "fixture": "saved",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
       "id": "maddress-add",
       "argv": [
         "maddress",
@@ -2353,6 +2394,114 @@
       ],
       "source": "gnu",
       "fixture": "objects",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "ntable",
+      "argv": [
+        "ntable",
+        "show",
+        "name",
+        "arp_cache",
+        "dev",
+        "test0"
+      ],
+      "source": "gnu",
+      "fixture": "settings",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "ntable-json",
+      "argv": [
+        "-j",
+        "ntable",
+        "show",
+        "dev",
+        "test0"
+      ],
+      "source": "gnu",
+      "fixture": "settings",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "token",
+      "argv": [
+        "token"
+      ],
+      "source": "gnu",
+      "fixture": "settings",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "token-json",
+      "argv": [
+        "-j",
+        "token",
+        "show",
+        "dev",
+        "test0"
+      ],
+      "source": "gnu",
+      "fixture": "settings",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "stats-link",
+      "argv": [
+        "stats",
+        "show",
+        "dev",
+        "test0",
+        "group",
+        "link"
+      ],
+      "source": "gnu",
+      "fixture": "settings",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "stats-bridge",
+      "argv": [
+        "-j",
+        "-p",
+        "stats",
+        "show",
+        "dev",
+        "br0",
+        "group",
+        "xstats",
+        "subgroup",
+        "bridge",
+        "suite",
+        "mcast"
+      ],
+      "source": "gnu",
+      "fixture": "settings",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "settings-change",
+      "argv": [
+        "-force",
+        "-b",
+        "-"
+      ],
+      "source": "gnu",
+      "fixture": "settings-change",
       "env": {
         "BU_NETCFG_ROOT": "."
       }

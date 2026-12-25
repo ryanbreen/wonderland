@@ -198,3 +198,56 @@ fn a_process_belongs_to_the_vrf_of_its_control_group() {
     assert_eq!(shown(&root, "vrf identify 7", b""), "blue\n");
     assert_eq!(shown(&root, "vrf identify 8", b""), "");
 }
+
+/// The answers of a kernel with VRFs, which is Debian's 6.12: v0 is the VRF of
+/// table 10, and d0 is in it.
+#[test]
+fn a_vrf_selects_its_table_and_its_links() {
+    let root = root("vrfs", &[("kernel", include_str!("vrf.kernel"))]);
+    for (args, want) in [
+        (
+            "route show vrf v0",
+            "192.0.2.0/24 dev d0 proto kernel scope link src 192.0.2.1 \n\
+             blackhole 198.51.100.0/24 \n",
+        ),
+        (
+            "route show vrf v0 type local",
+            "local 192.0.2.1 dev d0 proto kernel scope host src 192.0.2.1 \n",
+        ),
+        (
+            "route get 192.0.2.7 vrf v0",
+            "192.0.2.7 dev d0 table 10 src 192.0.2.1 uid 0 \n    cache \n",
+        ),
+        (
+            "neigh show vrf v0",
+            "192.0.2.7 dev d0 lladdr 02:00:00:00:00:07 PERMANENT \n",
+        ),
+        ("vrf show v0", "v0 10\n"),
+    ] {
+        assert_eq!(shown(&root, args, b""), want, "{args}");
+    }
+    for (link, want) in [
+        ("v0", "    vrf table 10 addrgenmode eui64 "),
+        ("d0", "    vrf_slave table 10 addrgenmode none "),
+    ] {
+        let got = shown(&root, &format!("-d link show {link}"), b"");
+        assert!(got.contains(want), "{got}");
+    }
+}
+
+/// Debian's shows the time of the lost requests as 0.000usec.
+#[test]
+fn what_tcp_remembers_of_a_host_is_shown() {
+    let answers = include_str!("tcp_metrics.kernel");
+    let root = root("remembered", &[("kernel", answers)]);
+    let want = "\
+192.0.2.4 age 1.504sec cwnd 10 rtt 3us rttvar 3us source 192.0.2.1
+192.0.2.4 age 0.215sec cwnd 10 rtt 877us rttvar 855us fo_mss 1460 \
+fo_syn_drops 1/0.216sec ago fo_cookie 9295bacddcbc22e7 source 192.0.2.3
+192.0.2.2 age 1.505sec cwnd 10 rtt 23us rttvar 25us source 192.0.2.1
+2001:db8:5::2 age 1.504sec cwnd 10 rtt 23us rttvar 26us source 2001:db8:5::1
+192.0.2.5 age 1.504sec ssthresh 20 cwnd 33 reordering 7 rtt 35002us \
+rttvar 39981us source 192.0.2.1
+";
+    assert_eq!(shown(&root, "tcp_metrics", b""), want);
+}
