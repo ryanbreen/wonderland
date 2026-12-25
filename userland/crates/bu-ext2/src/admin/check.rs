@@ -23,7 +23,7 @@ use super::header::{date, missing};
 use super::layout::*;
 use super::*;
 use crate::crc::inode_sum;
-use copies::{load, Source};
+pub(super) use copies::{load, Source};
 use std::io::ErrorKind;
 use volume::{End, Volume};
 

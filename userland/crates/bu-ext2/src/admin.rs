@@ -13,13 +13,14 @@ use std::{
     fs,
     io::{self, IsTerminal},
     os::unix::{ffi::OsStrExt, fs::DirBuilderExt},
-    path::Path,
+    path::{Path, PathBuf},
     process::ExitCode,
     time::{SystemTime, UNIX_EPOCH},
 };
 
 const VERSION: &str = "1.47.2 (1-Jan-2025)";
 mod check;
+mod dump;
 mod files;
 mod header;
 mod layout;
@@ -100,7 +101,12 @@ fn during(e: &Error, what: &str) -> Error {
 /// (2 for a missing file, 19 for a bad signature, 36 for a short read), and
 /// says on standard output that it found no superblock. Errors that are
 /// neither from the system nor a known fault keep the plain form.
-fn open_failure(name: &str, path: &OsStr, e: Error, out: &mut impl Write) -> Error {
+fn open_failure(
+    name: &str,
+    (path, f): (&OsStr, Option<&mut File>),
+    e: Error,
+    out: &mut impl Write,
+) -> Error {
     let fault = Fault::of(&e);
     let magic = fault.is_some_and(|fault| fault.1 == 19);
     let code = match (fault, e.raw_os_error()) {
@@ -118,16 +124,24 @@ fn open_failure(name: &str, path: &OsStr, e: Error, out: &mut impl Write) -> Err
     text.extend_from_slice(format!("{name}: {reason} while trying to open ").as_bytes());
     text.extend_from_slice(path.as_bytes());
     text.push(b'\n');
-    if name == "dumpe2fs" {
-        if let Err(w) = writeln!(out, "Couldn't find valid filesystem superblock.") {
-            return w;
-        }
-        return reported(text, code);
-    }
-    if !magic && name != "debugfs" {
+    let mut said = Ok(());
+    if name == "dumpe2fs" || name == "resize2fs" {
+        said = writeln!(out, "Couldn't find valid filesystem superblock.");
+    } else if !magic && name != "debugfs" {
         text.extend_from_slice(b"Couldn't find valid filesystem superblock.\n");
     }
-    reported(text, 1)
+    if let Some(f) = f.filter(|_| magic && name != "resize2fs") {
+        // Before that goes to standard error, this can say more there.
+        said = said.and_then(|()| {
+            out.flush()?;
+            io::stderr().write_all(&std::mem::take(&mut text))?;
+            crate::contents(out, f, path).map(|_| ())
+        });
+    }
+    if let Err(e) = said {
+        return e;
+    }
+    reported(text, if name == "dumpe2fs" { code } else { 1 })
 }
 
 fn run(name: &str, version_line: &str, args: &[OsString], out: &mut impl Write) -> Result<()> {
@@ -140,8 +154,8 @@ fn run(name: &str, version_line: &str, args: &[OsString], out: &mut impl Write) 
             "l", "cCeEgiLmMorTuU",
         ),
         "dumpe2fs" => (
-            "[-b | -h | -g] [-fx] IMAGE\nShow the header (-h), group table (-g), or both with free ranges, or the blocks known as bad (-b). Use -x for hexadecimal addresses.",
-            "bhgxfV", "",
+            "[-b | -h | -g | -m] [-fix] [-o superblock=BLOCK] [-o blocksize=BYTES] IMAGE\nShow the header (-h), group table (-g), or both with free ranges, or the blocks known as bad (-b), or tell whether another host uses it (-m). Use -x for hexadecimal addresses, and -i for an image that e2image wrote.",
+            "bhgxfVim", "o",
         ),
         "e2label" => (
             "IMAGE [LABEL]\nRead or replace the 16-byte volume name.",
@@ -196,10 +210,15 @@ fn run(name: &str, version_line: &str, args: &[OsString], out: &mut impl Write) 
     } else {
         bu_opt::getopt_native(&specs, args).map_err(|e| match name {
             "tune2fs" => tune::usage(&spelled(e.as_bytes())),
+            "dumpe2fs" => {
+                let text = format!("{name} {VERSION}\n{name}: {}\n", spelled(e.as_bytes()));
+                reported((text + dump::USAGE).into_bytes(), 1)
+            }
             _ => Error::other("invalid or unsupported option"),
         })?
     };
     let has = |s| p.options.iter().any(|o| o.name == s);
+    let mut choice = dump::Choice::default();
     if name == "dumpe2fs" {
         if has("V") {
             return writeln!(
@@ -208,6 +227,7 @@ fn run(name: &str, version_line: &str, args: &[OsString], out: &mut impl Write) 
             );
         }
         writeln!(io::stderr(), "{name} {VERSION}")?;
+        choice = dump::Choice::parse(&p)?;
     }
     let mut changes = tune::Changes::default();
     if name == "tune2fs" {
@@ -226,22 +246,29 @@ fn run(name: &str, version_line: &str, args: &[OsString], out: &mut impl Write) 
         _ if name == "e2label" => {
             return Err(reported(b"Usage: e2label device [newlabel]\n".into(), 1));
         }
+        _ if name == "dumpe2fs" => return Err(reported(dump::USAGE.into(), 1)),
         _ => return Err(Error::other("expected an image")),
     };
+    let device = located(name, path)?;
     let modify = label.is_some() || name == "tune2fs" && p.options.iter().any(|o| o.name != "l");
     let opened = if modify {
-        bu_probe::image(Path::new(path), true)
+        bu_probe::image(&device, true)
     } else {
-        File::open(path)
+        File::open(&device)
     };
-    let mut f = opened.map_err(|e| open_failure(name, path, e, out))?;
+    let path = device.as_os_str();
+    let mut f = opened.map_err(|e| open_failure(name, (path, None), e, out))?;
     let mut how = How {
         any: name == "e2freefrag" || name == "dumpe2fs" && has("f"),
         journal: true,
         ..How::default()
     };
     let open = |f: &mut File, how| {
-        let disk = Disk::open(f, how)?;
+        let disk = if name == "dumpe2fs" && has("i") && !has("m") {
+            return Disk::saved(f, how);
+        } else {
+            choice.open(f, how)?
+        };
         // The volume name is all that e2label wants.
         if name == "tune2fs" && !modify || name == "e2freefrag" || name == "dumpe2fs" && !has("h") {
             disk.complete(f)?;
@@ -249,7 +276,12 @@ fn run(name: &str, version_line: &str, args: &[OsString], out: &mut impl Write) 
         Ok(disk)
     };
     let mut opened = open(&mut f, how);
-    let shape = [&"b", &"h", &"g", &"x"].map(|s| has(s));
+    let shape = dump::Shape {
+        blocks: has("b"),
+        short: has("h"),
+        compact: has("g"),
+        hex: has("x"),
+    };
     if name == "dumpe2fs" {
         if let Err(e) = &opened {
             if let Some(fault) = Fault::of(e).filter(|fault| fault.is_checksum()) {
@@ -260,14 +292,14 @@ fn run(name: &str, version_line: &str, args: &[OsString], out: &mut impl Write) 
                 how.unchecked = true;
                 opened = open(&mut f, how);
                 if let Ok(disk) = &opened {
-                    describe(disk, &mut f, out, path, shape)?;
+                    dump::describe(disk, &mut f, out, path, &shape)?;
                     writeln!(out, "*** Run e2fsck now!\n")?;
                     return Err(reported(Vec::new(), fault.1));
                 }
             }
         }
     }
-    let mut disk = opened.map_err(|e| open_failure(name, path, e, out))?;
+    let mut disk = opened.map_err(|e| open_failure(name, (path, Some(&mut f)), e, out))?;
     match name {
         "tune2fs" | "e2label" => {
             if disk.incompat() & JOURNAL_DEVICE != 0 {
@@ -275,7 +307,7 @@ fn run(name: &str, version_line: &str, args: &[OsString], out: &mut impl Write) 
             }
             if modify {
                 disk.changeable(path)
-                    .map_err(|e| open_failure(name, path, e, out))?;
+                    .map_err(|e| open_failure(name, (path, None), e, out))?;
                 let before = disk.sb.clone();
                 if let Some(label) = label {
                     changes = tune::Changes::label(label);
@@ -303,74 +335,17 @@ fn run(name: &str, version_line: &str, args: &[OsString], out: &mut impl Write) 
             }
             Ok(())
         }
-        "dumpe2fs" => describe(&disk, &mut f, out, path, shape),
+        "dumpe2fs" if has("m") && has("i") => match disk.protected() {
+            Some(at) => {
+                disk.protection(&mut f, out, path)?;
+                writeln!(out, "    mmp_block_number: {at}")
+            }
+            None => Err(reported(dump::UNPROTECTED.into(), 2)),
+        },
+        "dumpe2fs" if has("m") => disk.in_use(&mut f, out, path),
+        "dumpe2fs" => dump::describe(&disk, &mut f, out, path, &shape),
         _ => disk.fragmentation(&mut f, out, path, value(&p, "c").map(number).transpose()?),
     }
-}
-
-/// What dumpe2fs shows: the header without -g, and the groups without -h, or
-/// the bad blocks alone.
-fn describe(
-    disk: &Disk,
-    f: &mut File,
-    out: &mut impl Write,
-    path: &OsStr,
-    [blocks, short, compact, hex]: [bool; 4],
-) -> Result<()> {
-    let listed = |out: &mut dyn Write, runs: &[files::Run], between: &str| {
-        let blocks = runs.iter().flat_map(|run| run.block..run.block + run.count);
-        for (i, block) in blocks.enumerate() {
-            write!(out, "{}{block}", if i == 0 { "" } else { between })?;
-        }
-        writeln!(out)
-    };
-    let failed = |out: &mut dyn Write, e| {
-        out.flush()?;
-        writeln!(io::stderr(), "ext2fs_read_bb_inode: {} ", reason(&e))
-    };
-    if blocks {
-        return match disk.bad_blocks(f) {
-            Ok(runs) if runs.is_empty() => Ok(()),
-            Ok(runs) => listed(out, &runs, "\n"),
-            Err(e) => {
-                failed(out, e)?;
-                // That a journal has no bad blocks to show is no damage.
-                if disk.incompat() & JOURNAL_DEVICE != 0 {
-                    return Ok(());
-                }
-                Err(reported(Vec::new(), 1))
-            }
-        };
-    }
-    if compact {
-        writeln!(out)?;
-    } else {
-        disk.header(out)?;
-        disk.journal(f, out)?;
-        disk.protection(f, out, path)?;
-        if disk.incompat() & JOURNAL_DEVICE != 0 {
-            return Ok(());
-        }
-        match disk.bad_blocks(f) {
-            Ok(runs) if runs.is_empty() => writeln!(out)?,
-            Ok(runs) => {
-                write!(out, "Bad blocks: ")?;
-                listed(out, &runs, ", ")?;
-            }
-            Err(e) => failed(out, e)?,
-        }
-        if short {
-            return Ok(());
-        }
-    }
-    let Some(e) = disk.groups(f, out, compact, hex)? else {
-        return Ok(());
-    };
-    writeln!(out, "*** Run e2fsck now!\n")?;
-    let mut text = format!("dumpe2fs: {} while trying to read '", reason(&e)).into_bytes();
-    text.extend_from_slice(path.as_bytes());
-    text.extend_from_slice(b"' bitmaps\n\n");
-    Err(reported(text, Fault::of(&e).map_or(1, |fault| fault.1)))
 }
 
 fn lost_found() -> Result<()> {
@@ -397,6 +372,18 @@ fn lost_found() -> Result<()> {
         result = result.and(fs::remove_file(path))
     }
     result
+}
+/// The device that a word such as LABEL=home or UUID=... names, or the path that
+/// it is.
+fn located(name: &str, word: &OsStr) -> Result<PathBuf> {
+    let tagged = matches!(bu_probe::tags::split(word), Some(("LABEL" | "UUID", _)));
+    if !tagged || !matches!(name, "dumpe2fs" | "tune2fs" | "e2label") {
+        return Ok(word.into());
+    }
+    bu_probe::tags::device(word).ok_or_else(|| {
+        let text = format!("{name}: Unable to resolve '");
+        reported([text.as_bytes(), word.as_bytes(), b"'\n"].concat(), 1)
+    })
 }
 fn field(data: &[u8]) -> &[u8] {
     data.split(|&v| v == 0).next().unwrap_or_default()
@@ -452,6 +439,7 @@ pub fn now() -> Result<usize> {
 fn zone() -> Zone {
     Zone::load(env::var("TZ").ok().as_deref()).unwrap_or_else(|_| Zone::utc())
 }
+#[derive(Clone)]
 struct Disk {
     sb: Vec<u8>,
     size: usize,
@@ -477,6 +465,10 @@ struct Disk {
     /// Runs of blocks that will hold what others hold: where each begins, the first
     /// of the others, and how many there are.
     copied: BTreeMap<usize, (usize, usize)>,
+    /// The descriptors of all groups, where those of the image do not count.
+    given: Option<Vec<u8>>,
+    /// This is an image of the metadata alone.
+    saved: Option<dump::Saved>,
 }
 impl Disk {
     /// Load a classic image, whose files can be changed as well.
@@ -542,6 +534,8 @@ impl Disk {
             unchecked: false,
             staged: BTreeMap::new(),
             copied: BTreeMap::new(),
+            given: None,
+            saved: None,
         })
     }
     fn base(&self, g: usize) -> usize {

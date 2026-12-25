@@ -66,7 +66,7 @@ pub(super) fn run(
     let mut f = match opened {
         Ok(f) => f,
         Err(e) if e.kind() == io::ErrorKind::ResourceBusy || name == "debugfs" => {
-            return Err(open_failure(name, path, e, out))
+            return Err(open_failure(name, (path, None), e, out))
         }
         Err(e) => return Err(e),
     };
