@@ -5,7 +5,7 @@ use bu_syslog::Rule;
 use std::{
     ffi::OsStr,
     fs::{self, File, OpenOptions},
-    io::{self, Write},
+    io::{self, IsTerminal, Write},
     os::unix::{
         ffi::OsStrExt,
         fs::{FileTypeExt, OpenOptionsExt},
@@ -151,6 +151,36 @@ fn feed(pipe: &mut Option<File>, path: &Path, line: &[u8]) -> io::Result<()> {
     Ok(())
 }
 
+/// A line for a terminal. That does what control characters say, and anybody can send a
+/// message. They appear as cat -v shows them.
+fn visible(line: &[u8]) -> Vec<u8> {
+    let mut safe = Vec::new();
+    let show = |safe: &mut Vec<u8>, b: u8| {
+        if !b.is_ascii() {
+            safe.extend_from_slice(b"M-");
+        }
+        safe.extend_from_slice(&[b'^', b & 0x7f ^ 0x40]);
+    };
+    for part in line.utf8_chunks() {
+        for c in part.valid().chars() {
+            match (c, u8::try_from(c)) {
+                ('\n', _) => safe.extend_from_slice(b"\r\n"),
+                ('\t', _) => safe.push(b'\t'),
+                // From 0x80 to 0x9f too, as one byte of Latin-1 or two of UTF-8.
+                (_, Ok(b)) if c.is_control() => show(&mut safe, b),
+                _ => safe.extend_from_slice(c.encode_utf8(&mut [0; 4]).as_bytes()),
+            }
+        }
+        for &b in part.invalid() {
+            match b {
+                0x80..=0x9f => show(&mut safe, b),
+                _ => safe.push(b),
+            }
+        }
+    }
+    safe
+}
+
 /// Write a line to a file or the terminals of users.
 fn deliver(action: &[u8], line: &[u8], sync: bool) -> io::Result<()> {
     if action.starts_with(b"/") || action.starts_with(b"-/") {
@@ -164,7 +194,11 @@ fn deliver(action: &[u8], line: &[u8], sync: bool) -> io::Result<()> {
                 .mode(0o640)
                 .custom_flags(bu_sys::terminal::O_NOCTTY)
                 .open(path)?;
-            out.write_all(line)?;
+            if out.is_terminal() {
+                out.write_all(&visible(line))?;
+            } else {
+                out.write_all(line)?;
+            }
             if sync && !action.starts_with(b"-") {
                 out.sync_data()?;
             }
@@ -172,16 +206,7 @@ fn deliver(action: &[u8], line: &[u8], sync: bool) -> io::Result<()> {
         };
         return write().map_err(|e| named(path, &e));
     }
-    // A terminal does what control characters say, and anybody can send a message.
-    let mut safe = Vec::new();
-    for &b in line {
-        match b {
-            b'\n' => safe.extend_from_slice(b"\r\n"),
-            b'\t' => safe.push(b),
-            _ if b.is_ascii_control() => safe.extend_from_slice(&[b'^', b ^ 0x40]),
-            _ => safe.push(b),
-        }
-    }
+    let safe = visible(line);
     for login in bu_utmp::current(None)? {
         if login.active()
             && (action == b"*" || action.split(|&c| c == b',').any(|u| u == login.user))
@@ -230,7 +255,13 @@ impl Output {
             Ok(())
         } else if action == b"-" {
             // The preview exposes the selected input without local metadata.
-            io::stdout().write_all(&[&message.body[..], b"\n"].concat())
+            let line = [&message.body[..], b"\n"].concat();
+            let mut out = io::stdout();
+            if out.is_terminal() {
+                out.write_all(&visible(&line))
+            } else {
+                out.write_all(&line)
+            }
         } else {
             let line = [&message.stamp, &message.host, &message.body].map(|part| &part[..]);
             let line = [&line.join(&b' ')[..], b"\n"].concat();
@@ -265,7 +296,14 @@ impl Output {
         options: &Options,
         wrong: &mut Vec<String>,
     ) {
-        let same = |last: &Message| last.body == message.body && last.host == message.host;
+        // Another host gets the priority too, and an error must not go unseen there among
+        // the copies of a message that says the same. The other places have only the text.
+        let sent = self.rule.action.starts_with(b"@");
+        let same = |last: &Message| {
+            last.body == message.body
+                && last.host == message.host
+                && (!sent || last.priority == message.priority)
+        };
         // The preview has every line.
         if self.last.as_ref().is_some_and(same) && self.rule.action != b"-" {
             self.last = Some(message.clone());
@@ -369,7 +407,8 @@ impl Outputs {
         let mut wrong = Vec::new();
         for output in &mut self.all {
             let quiet = output.last.is_none() || output.since.elapsed() >= lately;
-            if output.rule.matches(message.priority) && quiet {
+            let rule = &output.rule;
+            if rule.matches(message.priority) && rule.takes(&message.body) && quiet {
                 wrong.extend(output.flush(&mut self.hosts, &self.options));
                 wrong.extend(output.put(message, &mut self.hosts, &self.options));
                 output.last = None;
@@ -403,5 +442,79 @@ impl Outputs {
         for host in self.hosts {
             host.finish(end.saturating_duration_since(Instant::now()));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn message(priority: u8) -> Message {
+        Message {
+            priority,
+            stamp: b"Dec 19 01:02:03".to_vec(),
+            host: b"here".to_vec(),
+            body: b"job: same".to_vec(),
+            stays: false,
+        }
+    }
+
+    #[test]
+    fn a_terminal_gets_no_control_characters() {
+        let line = b"a\x1b[2J\tb\x07 \xc2\x9b2J \x9b2J \xc3\xa9 \xe9\n";
+        let safe = b"a^[[2J\tb^G M-^[2J M-^[2J \xc3\xa9 \xe9\r\n";
+        assert_eq!(
+            visible(line).escape_ascii().to_string(),
+            safe.escape_ascii().to_string()
+        );
+    }
+
+    #[test]
+    fn another_host_hears_of_an_error_among_copies() {
+        let options = Options {
+            file: None,
+            directory: PathBuf::new(),
+            sync: false,
+            debug: false,
+            alone: false,
+        };
+        for (action, held) in [("@there", 0), ("/dev/null", 1)] {
+            let rule = bu_syslog::rules(format!("*.* {action}\n").as_bytes(), |_| ()).remove(0);
+            let mut output = Output::new(rule);
+            for priority in [14, 11] {
+                output.take(&message(priority), &mut [], &options, &mut Vec::new());
+            }
+            assert_eq!(output.copies, held, "{action}");
+        }
+    }
+
+    /// As inetutils-syslogd 2:2.6-3+deb13u3 writes them.
+    #[test]
+    fn marks_go_to_no_program_block() {
+        let directory = std::env::temp_dir().join(format!("log-mark-{}", std::process::id()));
+        fs::create_dir(&directory).unwrap();
+        let at = |name: &str| directory.join(name);
+        let text = format!(
+            "!sshd\n*.* {}\n!*\n*.* {}\n",
+            at("sshd").display(),
+            at("all").display()
+        );
+        fs::write(at("rules"), text).unwrap();
+        let options = Options {
+            file: Some(at("rules")),
+            directory: at("none"),
+            sync: false,
+            debug: false,
+            alone: true,
+        };
+        let (mut outputs, wrong) = Outputs::load(options).unwrap();
+        let mark = Message {
+            body: b"-- MARK --".to_vec(),
+            ..message(198)
+        };
+        assert!(wrong.is_empty() && outputs.mark(&mark, Duration::ZERO).is_empty());
+        let sizes = ["sshd", "all"].map(|name| fs::metadata(at(name)).unwrap().len());
+        fs::remove_dir_all(&directory).unwrap();
+        assert_eq!(sizes, [0, 32]);
     }
 }

@@ -5,12 +5,12 @@ use crate::{address::Recipient, saved::Saved};
 use std::{
     ffi::OsStr,
     fs::{self, DirBuilder, File, OpenOptions},
-    io::{self, Read, Write},
+    io::{self, Read, Seek, Write},
     os::{
         fd::AsFd,
         unix::{
             ffi::OsStrExt,
-            fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
+            fs::{fchown, DirBuilderExt, MetadataExt, OpenOptionsExt},
         },
     },
     path::{Path, PathBuf},
@@ -19,8 +19,12 @@ use std::{
 
 pub const DIRECTORY: &str = "/var/spool/mqueue-client";
 const FIRST: &[u8] = b"Wonderland sendmail 1";
-/// The largest envelope: 1024 recipients of 254 bytes, and the rest.
-const LIMIT: u64 = 1 << 20;
+/// The largest envelope. The recipients of a message fill a fourth of a MiB, and the
+/// lists that an alias includes can have more.
+const LIMIT: u64 = 8 << 20;
+/// The room that an envelope gets for what a delivery adds to it: the reason of a delay,
+/// and the members of an alias in place of the alias.
+const ROOM: usize = 16 << 10;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Envelope {
@@ -35,7 +39,7 @@ pub struct Envelope {
     pub headers: Option<bool>,
     /// -V.
     pub key: Vec<u8>,
-    /// The letter of -oe.
+    /// The letter of -oe, or r for a report that goes to root if postmaster does not get it.
     pub errors: u8,
     /// Why the message is still here.
     pub reason: String,
@@ -109,7 +113,8 @@ impl Envelope {
                 b'H' => envelope.headers = Some(value == b"1"),
                 b'V' => envelope.key = value.to_vec(),
                 b'E' => envelope.errors = value.first().copied().unwrap_or(b'p'),
-                b'M' => envelope.reason = string(value),
+                // Whoever may write to the directory can write this, and mailq shows it.
+                b'M' => envelope.reason = string(value).replace(char::is_control, " "),
                 b'.' if value.is_empty() => return Ok(envelope),
                 _ => return Err(wrong("a wrong line")),
             }
@@ -194,25 +199,67 @@ impl Queue {
 
     /// Write the envelope, in place of an earlier one.
     pub fn write(&self, envelope: &Envelope) -> io::Result<()> {
-        let part = self.path("tf", &envelope.id);
-        let write = || {
-            let _ = fs::remove_file(&part);
-            let mut file = OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .mode(0o600)
-                .open(&part)?;
-            file.write_all(&envelope.encode())?;
+        self.replace(self.begin(&envelope.id)?, envelope)
+    }
+
+    /// Make the file of a new envelope. It belongs to the user whose message it is, also
+    /// when root tries the messages of all users.
+    fn begin(&self, id: &str) -> io::Result<File> {
+        let part = self.path("tf", id);
+        let _ = fs::remove_file(&part);
+        let file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&part)?;
+        let own = || {
+            let message = fs::symlink_metadata(self.path("df", id))?;
+            if message.uid() != file.metadata()?.uid() {
+                fchown(&file, Some(message.uid()), Some(message.gid()))?;
+            }
+            Ok(())
+        };
+        own().inspect_err(|_: &io::Error| self.forget(id))?;
+        Ok(file)
+    }
+
+    /// Take the room for a new envelope before a message is delivered. When the disk is
+    /// full or cannot be written, nobody can note who has the message, and each run of
+    /// the queue would send it again.
+    pub fn reserve(&self, envelope: &Envelope) -> io::Result<File> {
+        let mut file = self.begin(&envelope.id)?;
+        let room = vec![b'\n'; envelope.encode().len() + ROOM];
+        file.write_all(&room)
+            .and_then(|()| file.sync_all())
+            .inspect_err(|_| self.forget(&envelope.id))?;
+        Ok(file)
+    }
+
+    /// Put an envelope into the file that `reserve` made, and that in the earlier one's place.
+    pub fn replace(&self, mut file: File, envelope: &Envelope) -> io::Result<()> {
+        let mut write = || {
+            let text = envelope.encode();
+            if text.len() as u64 > LIMIT {
+                return Err(wrong("too many recipients"));
+            }
+            file.rewind()?;
+            file.write_all(&text)?;
+            file.set_len(text.len() as u64)?;
             file.sync_all()?;
-            fs::rename(&part, self.path("qf", &envelope.id))?;
+            let id = &envelope.id;
+            fs::rename(self.path("tf", id), self.path("qf", id))?;
             self.sync()
         };
-        write().inspect_err(|_| {
-            let _ = fs::remove_file(&part);
-        })
+        write().inspect_err(|_| self.forget(&envelope.id))
+    }
+
+    /// Remove the file of an envelope that does not take the other's place.
+    fn forget(&self, id: &str) {
+        let _ = fs::remove_file(self.path("tf", id));
     }
 
     pub fn remove(&self, id: &str) -> io::Result<()> {
+        self.forget(id);
         fs::remove_file(self.path("qf", id))?;
         fs::remove_file(self.path("df", id))
     }
@@ -324,6 +371,11 @@ mod tests {
         );
         assert_eq!(saved.size, 17);
         assert!(queue.take(&envelope.id).unwrap().is_none(), "taken twice");
+        let file = queue.reserve(&envelope).unwrap();
+        assert_eq!(queue.envelope(&envelope.id).unwrap().recipients.len(), 2);
+        read.recipients.pop();
+        queue.replace(file, &read).unwrap();
+        assert_eq!(queue.envelope(&envelope.id).unwrap(), read);
         drop((saved, held));
 
         fs::write(directory.join("qfX1"), "V8\nT1\n").unwrap();

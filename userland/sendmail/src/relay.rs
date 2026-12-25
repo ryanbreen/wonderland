@@ -117,7 +117,8 @@ pub struct Relay {
     link: BufReader<TcpStream>,
     /// The first words of the lines that answered EHLO.
     offers: Vec<Vec<u8>>,
-    /// Show the conversation on standard output.
+    /// Show the conversation on standard output. An error there changes nothing about
+    /// the message, which the relay can have by then.
     talk: bool,
 }
 impl Relay {
@@ -207,7 +208,7 @@ impl Relay {
                 })
                 .collect();
             if self.talk {
-                writeln!(io::stdout(), "{code}{text}")?;
+                let _ = writeln!(io::stdout(), "{code}{text}");
             }
             let word = line[4.min(line.len())..].trim_ascii();
             let word = word.split(|&b| b == b' ' || b == b'=').next();
@@ -228,7 +229,7 @@ impl Relay {
     fn command(&mut self, parts: &[&[u8]]) -> io::Result<()> {
         if self.talk {
             let text = parts.concat();
-            writeln!(io::stdout(), ">>> {}", text.escape_ascii())?;
+            let _ = writeln!(io::stdout(), ">>> {}", text.escape_ascii());
         }
         self.link
             .get_mut()
@@ -296,7 +297,7 @@ impl Relay {
         out.flush()?;
         drop(out);
         if self.talk {
-            writeln!(io::stdout(), ">>> .")?;
+            let _ = writeln!(io::stdout(), ">>> .");
         }
         let reply = self.reply()?;
         if reply.code != 250 {

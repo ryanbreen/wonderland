@@ -58,13 +58,16 @@ Send to the log server on HOST, with UDP (RFC 5426), or with TCP if UDP cannot b
 .TP
 .B \-P, \-\-port PORT
 Use this port or service. The default is syslog for UDP and syslog-conn for TCP, which are
-the ports 514 and 601 where /etc/services does not name them.
+the ports 514 and 601 where /etc/services does not name them. A service that has only a TCP
+port needs \-T. Without it, the name is an error, as with the original.
 .TP
 .B \-d, \-\-udp
 Use only UDP, or only datagrams for a socket.
 .TP
 .B \-T, \-\-tcp
-Use only TCP, or only a stream for a socket. A line end follows each message.
+Use only TCP, or only a stream for a socket. A line end follows each message, and one
+inside a message is sent as a space. The original sends it as it is, so there a text that
+somebody else chose can forge further messages.
 .TP
 .B \-\-octet\-count
 Put the length of each message and a space before it, and no line end after it (RFC 6587).

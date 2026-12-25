@@ -3,10 +3,14 @@ use crate::{message, relay::Reply};
 use std::{
     collections::BTreeMap,
     ffi::OsStr,
-    fs, io,
-    os::unix::ffi::OsStrExt,
+    fs::{self, OpenOptions},
+    io::{self, Read},
+    os::unix::{ffi::OsStrExt, fs::OpenOptionsExt},
     path::{Path, PathBuf},
 };
+
+/// The largest list that an alias can include.
+const LIST: u64 = 1 << 20;
 
 /// A recipient of the envelope. One that is `direct` has been through the aliases, so
 /// that it does not go through them again when the queue is run.
@@ -121,27 +125,42 @@ impl Site {
         recipient: &Recipient,
         found: &mut Vec<(Recipient, Result<Place, Reply>)>,
     ) {
-        self.follow(&recipient.address, recipient.direct, &mut Vec::new(), found);
+        let mut own = Vec::new();
+        match self.follow(
+            &recipient.address,
+            recipient.direct,
+            &mut Vec::new(),
+            &mut own,
+        ) {
+            Ok(()) => {
+                for (recipient, place) in own {
+                    add(found, recipient.address, place);
+                }
+            }
+            // The whole alias waits, and goes through the aliases again. Those of its
+            // members that can be read would otherwise get the message twice.
+            Err(reply) => found.push((recipient.clone(), Err(reply))),
+        }
     }
 
+    /// The error is that of a file that cannot be read now.
     fn follow(
         &self,
         address: &[u8],
         direct: bool,
         passed: &mut Vec<Vec<u8>>,
         found: &mut Vec<(Recipient, Result<Place, Reply>)>,
-    ) {
+    ) -> Result<(), Reply> {
         let Some(name) = self.local(address) else {
-            return add(found, address.to_vec(), Ok(Place::Away));
+            add(found, address.to_vec(), Ok(Place::Away));
+            return Ok(());
         };
         let name = unquoted(name);
         let key = name.to_ascii_lowercase();
         let detail = key.iter().position(|&b| b == b'+').unwrap_or(key.len());
         // A name that its own alias leads back to means the mailbox.
         let aliases = match &self.aliases {
-            Err(reply) if !direct => {
-                return add(found, self.qualify(&name), Err(reply.clone()));
-            }
+            Err(reply) if !direct => return Err(reply.clone()),
             aliases => aliases.as_ref().ok(),
         };
         let known = [&key[..], &key[..detail]].into_iter().find_map(|key| {
@@ -151,16 +170,17 @@ impl Site {
         if let Some((key, value)) = known {
             passed.push(key);
             for item in items(value) {
-                self.member(&item, &name, passed, found);
+                self.member(&item, &name, passed, found)?;
             }
             passed.pop();
-            return;
+            return Ok(());
         }
         let place = match mailbox(&name) {
             Some(account) => Ok(Place::Mailbox(account)),
             None => Err(Reply::ours(550, "5.1.1 User unknown")),
         };
         add(found, self.qualify(&name), place);
+        Ok(())
     }
 
     /// One of the addresses that an alias stands for.
@@ -170,22 +190,32 @@ impl Site {
         alias: &[u8],
         passed: &mut Vec<Vec<u8>>,
         found: &mut Vec<(Recipient, Result<Place, Reply>)>,
-    ) {
+    ) -> Result<(), Reply> {
         let refuse = |code, text: String| {
             let text = format!("{text} in the alias of {}", String::from_utf8_lossy(alias));
-            Err(Reply::ours(code, &text))
+            Reply::ours(code, &text)
+        };
+        let mut end = |place| {
+            add(found, self.qualify(alias), place);
+            Ok(())
         };
         if item == b"/dev/null" {
-            return add(found, self.qualify(alias), Ok(Place::Nowhere));
+            return end(Ok(Place::Nowhere));
         }
         if let Some(path) = item.strip_prefix(b":include:") {
             let path = path.trim_ascii();
-            let text = match fs::read(OsStr::from_bytes(path)) {
+            let text = match list(Path::new(OsStr::from_bytes(path))) {
                 Ok(text) => text,
                 Err(e) => {
                     let path = String::from_utf8_lossy(path);
-                    let text = format!("4.2.4 {path}: {}", bu_diag::file_error(&e));
-                    return add(found, self.qualify(alias), refuse(451, text));
+                    let text = format!(".2.4 {path}: {}", bu_diag::file_error(&e));
+                    // A list that is not there does not hold up the other members.
+                    return match e.kind() {
+                        io::ErrorKind::NotFound | io::ErrorKind::InvalidData => {
+                            end(Err(refuse(554, format!("5{text}"))))
+                        }
+                        _ => Err(refuse(451, format!("4{text}"))),
+                    };
                 }
             };
             for line in text.split(|&b| b == b'\n').map(<[u8]>::trim_ascii) {
@@ -196,17 +226,17 @@ impl Site {
                     // A list names people. It does not lead to another list.
                     if item.starts_with(b":include:") {
                         let text = "5.3.5 a list inside a list".to_string();
-                        add(found, self.qualify(alias), refuse(554, text));
+                        add(found, self.qualify(alias), Err(refuse(554, text)));
                     } else {
-                        self.member(&item, alias, passed, found);
+                        self.member(&item, alias, passed, found)?;
                     }
                 }
             }
-            return;
+            return Ok(());
         }
         if matches!(item.first(), Some(b'/' | b'|')) {
             let text = "5.3.5 a file or a program, which gets no mail here,".to_string();
-            return add(found, self.qualify(alias), refuse(554, text));
+            return end(Err(refuse(554, text)));
         }
         if let Some(name) = item.strip_prefix(b"\\") {
             return self.follow(name, true, passed, found);
@@ -214,12 +244,31 @@ impl Site {
         let mut addresses = Vec::new();
         if message::addresses(item, &mut addresses).is_err() {
             let text = "5.1.3 a wrong address".to_string();
-            return add(found, self.qualify(alias), refuse(553, text));
+            return end(Err(refuse(553, text)));
         }
         for address in addresses {
-            self.follow(&address, false, passed, found);
+            self.follow(&address, false, passed, found)?;
         }
+        Ok(())
     }
+}
+
+/// Read a list of addresses. A named pipe would hold up the queue, and a device can go
+/// on without an end.
+fn list(path: &Path) -> io::Result<Vec<u8>> {
+    let wrong = |text| Err(io::Error::new(io::ErrorKind::InvalidData, text));
+    let mut options = OpenOptions::new();
+    let flags = bu_sys::OpenFlags::NONBLOCK as i32;
+    let file = options.read(true).custom_flags(flags).open(path)?;
+    if !file.metadata()?.is_file() {
+        return wrong("not a plain file");
+    }
+    let mut text = Vec::new();
+    file.take(LIST + 1).read_to_end(&mut text)?;
+    if text.len() as u64 > LIST {
+        return wrong("larger than 1 MiB");
+    }
+    Ok(text)
 }
 
 fn add(
@@ -499,6 +548,40 @@ mod tests {
                 (String::from_utf8(r.address).unwrap(), place)
             })
             .collect()
+    }
+
+    /// Nobody of the alias gets the message, and all of it is tried again.
+    #[test]
+    fn a_file_that_cannot_be_read_now_holds_the_whole_alias() {
+        let loops = std::env::temp_dir().join(format!("sendmail-list-{}", std::process::id()));
+        std::os::unix::fs::symlink(&loops, &loops).unwrap();
+        let text = format!(
+            "mix: root, inner\ninner: x@far.example, :include:{}\ngone: root, :include:/no/list\n",
+            loops.display()
+        );
+        let mut site = site(&text);
+        let look = |site: &Site, address: &str| {
+            let mut found = Vec::new();
+            let recipient = Recipient {
+                address: address.into(),
+                direct: false,
+            };
+            site.resolve(&recipient, &mut found);
+            (recipient, found)
+        };
+        let (recipient, found) = look(&site, "mix");
+        fs::remove_file(loops).unwrap();
+        assert_eq!(found.len(), 1);
+        assert!(found[0].0 == recipient && found[0].1.as_ref().is_err_and(Reply::later));
+
+        // One that does not exist is wrong for good.
+        let found = resolve(&site, "gone");
+        assert_eq!(found[0].1, "box root");
+        assert!(found[1].1.starts_with("554 5.2.4 /no/list: "), "{found:?}");
+
+        site.aliases = Err(Reply::ours(451, "4.3.0 no"));
+        let (recipient, found) = look(&site, "\"a@b\"@here");
+        assert!(found.len() == 1 && found[0].0 == recipient);
     }
 
     #[test]

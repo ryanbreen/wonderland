@@ -155,8 +155,9 @@ struct Service {
 #[derive(Default)]
 struct Outcome {
     refused: Vec<(Recipient, Reply)>,
-    /// The recipients that have it, and whether their relay tells no more.
-    sent: Vec<(Recipient, Fate)>,
+    /// The recipients that have it, and what to tell the sender. A relay that has DSN (RFC
+    /// 3461) tells the sender itself.
+    sent: Vec<(Recipient, Option<Fate>)>,
 }
 
 impl Service {
@@ -191,22 +192,26 @@ impl Service {
         let _ = bu_syslog::local(22, tag.as_bytes(), text.as_bytes());
     }
 
-    fn talk(&self, to: &[Recipient], what: &str) -> io::Result<()> {
-        if !self.verbose {
-            return Ok(());
+    /// Show what happens with -v. An error of standard output changes nothing about the
+    /// message, which somebody can have by then.
+    fn say(&self, line: std::fmt::Arguments<'_>) {
+        if self.verbose {
+            let _ = writeln!(io::stdout(), "{line}");
         }
+    }
+    fn talk(&self, to: &[Recipient], what: &str) {
         let names: Vec<_> = to.iter().map(|r| shown(&r.address)).collect();
-        writeln!(io::stdout(), "{}... {what}", names.join(","))
+        self.say(format_args!("{}... {what}", names.join(",")));
     }
 
-    fn connect(&self, to: &[Recipient]) -> io::Result<Result<Relay, Reply>> {
+    fn connect(&self, to: &[Recipient]) -> Result<Relay, Reply> {
         if let Some(mut relay) = self.open.take() {
             if relay.reset().is_ok() {
-                return Ok(Ok(relay));
+                return Ok(relay);
             }
         }
-        self.talk(to, &format!("Connecting to {} via relay...", self.route))?;
-        Ok(Relay::open(&self.route, self.verbose))
+        self.talk(to, &format!("Connecting to {} via relay...", self.route));
+        Relay::open(&self.route, self.verbose)
     }
 
     /// Give the message to an open relay.
@@ -217,7 +222,8 @@ impl Service {
         to: Vec<Recipient>,
         message: &mut Saved,
         outcome: &mut Outcome,
-    ) -> io::Result<()> {
+    ) {
+        let fate = (!relay.tells()).then_some(Fate::Relayed);
         let extras = Extras {
             eight: message.eight,
             size: message.size,
@@ -247,23 +253,22 @@ impl Service {
             match refused.iter().find(|(a, _)| *a == address) {
                 Some((_, reply)) => outcome.refused.push((recipient, reply.clone())),
                 None => {
-                    self.talk(std::slice::from_ref(&recipient), "Sent")?;
-                    outcome.sent.push((recipient, Fate::Relayed));
+                    self.talk(std::slice::from_ref(&recipient), "Sent");
+                    outcome.sent.push((recipient, fate));
                 }
             }
         }
-        Ok(())
     }
 
-    fn deliver(&self, envelope: &Envelope, message: &mut Saved) -> io::Result<Outcome> {
+    fn deliver(&self, envelope: &Envelope, message: &mut Saved) -> Outcome {
         let mut outcome = Outcome::default();
         let to = envelope.recipients.clone();
         let mut closed = None;
         if self.route.here() {
-            match self.connect(&to)? {
+            match self.connect(&to) {
                 Ok(relay) => {
-                    self.relay(relay, envelope, to, message, &mut outcome)?;
-                    return Ok(outcome);
+                    self.relay(relay, envelope, to, message, &mut outcome);
+                    return outcome;
                 }
                 Err(reply) => closed = Some(reply),
             }
@@ -282,11 +287,11 @@ impl Service {
             match place {
                 Err(reply) => outcome.refused.push((recipient, reply)),
                 Ok(Place::Away) => away.push(recipient),
-                Ok(Place::Nowhere) => outcome.sent.push((recipient, Fate::Delivered)),
+                Ok(Place::Nowhere) => outcome.sent.push((recipient, Some(Fate::Delivered))),
                 Ok(Place::Mailbox(name)) => match self.mailbox(&name, envelope, message) {
                     Ok(()) => {
-                        self.talk(std::slice::from_ref(&recipient), "Sent")?;
-                        outcome.sent.push((recipient, Fate::Delivered));
+                        self.talk(std::slice::from_ref(&recipient), "Sent");
+                        outcome.sent.push((recipient, Some(Fate::Delivered)));
                     }
                     Err(local::Trouble::Denied(_)) if closed.is_none() => away.push(recipient),
                     Err(local::Trouble::Denied(reply) | local::Trouble::Other(reply)) => {
@@ -296,32 +301,28 @@ impl Service {
             }
         }
         if away.is_empty() {
-            return Ok(outcome);
+            return outcome;
         }
         let reply = match closed {
             Some(reply) => reply,
-            None => match self.connect(&away)? {
+            None => match self.connect(&away) {
                 Ok(relay) => {
-                    self.relay(relay, envelope, away, message, &mut outcome)?;
-                    return Ok(outcome);
+                    self.relay(relay, envelope, away, message, &mut outcome);
+                    return outcome;
                 }
                 Err(reply) => reply,
             },
         };
         let refused = away.into_iter().map(|r| (r, reply.clone()));
         outcome.refused.extend(refused);
-        Ok(outcome)
+        outcome
     }
 
-    fn close(&self) -> io::Result<()> {
-        let Some(relay) = self.open.take() else {
-            return Ok(());
-        };
-        if self.verbose {
-            writeln!(io::stdout(), "Closing connection to {}", self.route)?;
+    fn close(&self) {
+        if let Some(relay) = self.open.take() {
+            self.say(format_args!("Closing connection to {}", self.route));
+            relay.quit();
         }
-        relay.quit();
-        Ok(())
     }
 
     fn mailbox(
@@ -348,8 +349,8 @@ impl Service {
 
     /// Try to deliver, and keep the message for those who can still get it later. What is
     /// left are the recipients that do not get it, and whether some of them wait.
-    fn attempt(&self, envelope: &Envelope, message: &mut Saved) -> io::Result<Settled> {
-        let outcome = self.deliver(envelope, message)?;
+    fn attempt(&self, envelope: &Envelope, message: &mut Saved) -> Settled {
+        let outcome = self.deliver(envelope, message);
         for (recipient, _) in &outcome.sent {
             self.log(&envelope.id, &recipient.address, "Sent");
         }
@@ -367,21 +368,22 @@ impl Service {
             self.talk(
                 std::slice::from_ref(recipient),
                 &format!("Deferred: {reply}"),
-            )?;
+            );
         }
         for (recipient, reply) in &never {
             self.log(&envelope.id, &recipient.address, &reply.to_string());
-            self.talk(std::slice::from_ref(recipient), &reply.to_string())?;
+            self.talk(std::slice::from_ref(recipient), &reply.to_string());
         }
-        Ok(Settled {
+        Settled {
             sent: outcome.sent,
             later,
             never,
-        })
+        }
     }
 
-    /// Tell the sender about some recipients. A report has no sender, so that none
-    /// follows it.
+    /// Tell the sender about some recipients. A report has no sender. One that cannot be
+    /// delivered goes to whoever looks after the mail, which is postmaster, or else root.
+    /// The result is whether somebody has the report, or it waits in the queue.
     fn report(
         &self,
         envelope: &Envelope,
@@ -391,25 +393,12 @@ impl Service {
     ) -> io::Result<bool> {
         let created = seconds();
         let id = queue::id(created)?;
-        // A report that cannot be delivered comes to whoever looks after the mail. One
-        // that did not get there either ends here.
         let lost = envelope.sender.is_empty();
-        let caretaker = |name: &[u8]| matches!(name, b"postmaster" | b"root");
-        let mut names = recipients
-            .iter()
-            .map(|(address, _)| self.site.local(address));
-        if lost && names.all(|name| name.is_some_and(caretaker)) {
-            self.log(
-                &envelope.id,
-                b"postmaster",
-                "Dropped a report that nobody takes",
-            );
-            return Ok(true);
-        }
-        let to = if lost {
-            self.site.qualify(b"postmaster")
-        } else {
-            envelope.sender.clone()
+        // What the queue does with the report if it cannot be delivered later either.
+        let (to, errors) = match envelope.errors {
+            _ if !lost => (envelope.sender.clone(), b'p'),
+            b'r' => (self.site.qualify(b"root"), b'q'),
+            _ => (self.site.qualify(b"postmaster"), b'r'),
         };
         let report = Report {
             host: &self.site.host,
@@ -432,20 +421,27 @@ impl Service {
             notify: None,
             headers: None,
             key: Vec::new(),
-            errors: b'q',
+            errors,
             reason: String::new(),
         };
-        let mut settled = self.attempt(&own, &mut text)?;
-        if lost && !settled.never.is_empty() {
-            // No account and no alias has that name on many systems.
+        loop {
+            let settled = self.attempt(&own, &mut text);
+            // An alias can lead to several people, and one of them is enough.
+            let mut told = !settled.sent.is_empty();
+            if !settled.later.is_empty() {
+                own.wait_for(&settled.later);
+                told |= self.queue.keep(&own, &mut text).is_ok();
+            }
+            if told || !settled.later.is_empty() || own.errors == b'q' {
+                return Ok(told);
+            }
+            if !lost {
+                return self.tell(&own, &mut text, &settled);
+            }
+            // No account and no alias has the name postmaster on many systems.
             own.recipients[0].address = self.site.qualify(b"root");
-            settled = self.attempt(&own, &mut text)?;
+            own.errors = b'q';
         }
-        if settled.later.is_empty() {
-            return Ok(settled.never.is_empty());
-        }
-        own.wait_for(&settled.later);
-        Ok(settled.never.is_empty() && self.queue.keep(&own, &mut text).is_ok())
     }
 
     /// The reports that the sender wants (-N).
@@ -464,15 +460,23 @@ impl Service {
                 let names: Vec<_> = settled
                     .sent
                     .iter()
-                    .filter(|(_, f)| *f == fate)
+                    .filter(|(_, f)| *f == Some(fate))
                     .map(|(r, _)| (r.address.clone(), None))
                     .collect();
                 if !names.is_empty() {
-                    self.report(envelope, message, fate, names)?;
+                    // The recipients have the message, whatever becomes of this.
+                    let _ = self.report(envelope, message, fate, names);
                 }
             }
         }
-        if settled.never.is_empty() || !wants("FAILURE") || envelope.errors == b'q' {
+        if settled.never.is_empty() || !wants("FAILURE") {
+            return Ok(true);
+        }
+        if envelope.errors == b'q' {
+            if envelope.sender.is_empty() {
+                let what = "Dropped a report that nobody takes";
+                self.log(&envelope.id, b"root", what);
+            }
             return Ok(true);
         }
         let names = settled
@@ -513,14 +517,16 @@ impl Service {
         let mut input = stdin.lock();
         let mut mail = message::parse(&mut input, set.recipients, set.extract, set.ignore_dot)?;
         if mail.recipients.is_empty() {
-            return Err(said("No recipient addresses found in header", 0));
+            // The original ends with 0, and then nobody hears that the message is lost.
+            return Err(said("No recipient addresses found in header", 64));
         }
         let mut recipients: Vec<Recipient> = Vec::new();
         for address in std::mem::take(&mut mail.recipients) {
             check(&address)?;
             let recipient = Recipient {
                 address: self.site.qualify(&address),
-                direct: false,
+                // The queue has to know of -n too.
+                direct: set.plain,
             };
             if !recipients.contains(&recipient) {
                 recipients.push(recipient);
@@ -625,13 +631,14 @@ impl Service {
             errors: set.errors,
             reason: String::new(),
         };
-        if set.wait {
+        let lost = hops > HOPS;
+        if set.wait && !lost {
             return match self.queue.keep(&envelope, &mut message) {
                 Ok(()) => Ok(0),
                 Err(e) => Err(address::named(&self.queue.directory, &e)),
             };
         }
-        let mut settled = if hops > HOPS {
+        let mut settled = if lost {
             let reply = Reply::ours(554, "5.4.6 Too many hops");
             let all = envelope.recipients.iter();
             Settled {
@@ -639,7 +646,7 @@ impl Service {
                 ..Settled::default()
             }
         } else {
-            self.attempt(&envelope, &mut message)?
+            self.attempt(&envelope, &mut message)
         };
         if !settled.later.is_empty() {
             let mut waiting = envelope.clone();
@@ -651,8 +658,12 @@ impl Service {
         }
         // Without a sender nobody gets a report, and the caller hears of it.
         let nobody = envelope.sender.is_empty() || envelope.notify.as_deref() == Some("NEVER");
-        let told = !nobody && self.tell(&envelope, &mut message, &settled)?;
-        self.close()?;
+        // Without a report the caller hears of each refused recipient.
+        let told = !nobody
+            && self
+                .tell(&envelope, &mut message, &settled)
+                .unwrap_or(false);
+        self.close();
         let Some((_, last)) = settled.never.last() else {
             return Ok(0);
         };
@@ -691,11 +702,9 @@ impl Service {
             if !chosen {
                 continue;
             }
-            if self.verbose {
-                let path = self.queue.directory.join(id);
-                let place = format!("(sequence {} of {})", i + 1, ids.len());
-                writeln!(io::stdout(), "\nRunning {} {place}", path.display())?;
-            }
+            let path = self.queue.directory.join(id);
+            let place = format!("(sequence {} of {})", i + 1, ids.len());
+            self.say(format_args!("\nRunning {} {place}", path.display()));
             let done = match self.queue.take(id) {
                 Ok(Some((envelope, message, _held))) => self.again(envelope, message),
                 Ok(None) => Ok(()),
@@ -703,32 +712,38 @@ impl Service {
             };
             if let Err(e) = done {
                 let path = self.queue.directory.join(format!("qf{id}"));
-                eprintln!("sendmail: {}", address::named(&path, &e));
+                let text = address::named(&path, &e).to_string();
+                eprintln!("sendmail: {text}");
+                // In the background nobody sees standard error. LOG_MAIL and LOG_ERR.
+                let tag = format!("{}[{}]", self.tag, std::process::id());
+                let _ = bu_syslog::local(19, tag.as_bytes(), text.as_bytes());
             }
         }
-        self.close()
+        self.close();
+        Ok(())
     }
 
-    fn again(&self, mut envelope: Envelope, mut message: Saved) -> io::Result<()> {
-        let mut settled = self.attempt(&envelope, &mut message)?;
-        if !settled.sent.is_empty() || !settled.never.is_empty() {
-            // Nobody gets the message twice if this stops before its end.
-            let mut left = envelope.clone();
-            left.recipients.clear();
-            for (recipient, _) in settled.later.iter().chain(&settled.never) {
-                left.recipients.push(recipient.clone());
-            }
-            self.queue.write(&left)?;
+    fn again(&self, envelope: Envelope, mut message: Saved) -> io::Result<()> {
+        // The queue has to know who got the message, or they would get it again.
+        let room = self.queue.reserve(&envelope)?;
+        let settled = self.attempt(&envelope, &mut message);
+        let left = [&settled.later[..], &settled.never].concat();
+        if left.is_empty() {
+            self.queue.remove(&envelope.id)?;
+            return self.tell(&envelope, &mut message, &settled).map(drop);
         }
-        // A message without a sender is a report. It goes to whoever looks after the mail.
-        if !self.tell(&envelope, &mut message, &settled)? {
-            settled.later.append(&mut settled.never);
+        let mut waiting = envelope.clone();
+        waiting.wait_for(&left);
+        self.queue.replace(room, &waiting)?;
+        // Without a report the refused recipients stay, and are tried again.
+        if !self.tell(&envelope, &mut message, &settled)? || settled.never.is_empty() {
+            return Ok(());
         }
         if settled.later.is_empty() {
             return self.queue.remove(&envelope.id);
         }
-        envelope.wait_for(&settled.later);
-        self.queue.write(&envelope)
+        waiting.wait_for(&settled.later);
+        self.queue.write(&waiting)
     }
 
     /// What mailq(1) shows.
@@ -750,9 +765,10 @@ impl Service {
             )?;
         }
         for id in &ids {
-            let (envelope, size, busy) = match self.queue.envelope(id).and_then(|envelope| {
+            let (envelope, size, busy, date) = match self.queue.envelope(id).and_then(|envelope| {
                 let (size, busy) = self.queue.state(id)?;
-                Ok((envelope, size, busy))
+                let date = moment(envelope.created, "%a %b %e %H:%M", false)?;
+                Ok((envelope, size, busy, date))
             }) {
                 Ok(found) => found,
                 Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
@@ -761,7 +777,6 @@ impl Service {
                     continue;
                 }
             };
-            let date = moment(envelope.created, "%a %b %e %H:%M", false)?;
             let busy = if busy { '*' } else { ' ' };
             writeln!(
                 out,
@@ -847,7 +862,7 @@ impl Service {
 /// What the recipients of a message came to.
 #[derive(Default)]
 struct Settled {
-    sent: Vec<(Recipient, Fate)>,
+    sent: Vec<(Recipient, Option<Fate>)>,
     later: Vec<(Recipient, Reply)>,
     never: Vec<(Recipient, Reply)>,
 }
@@ -956,10 +971,11 @@ fn start(argv: Vec<OsString>) -> io::Result<u8> {
 fn detach(args: &[OsString]) -> io::Result<()> {
     use std::{os::unix::process::CommandExt, process::Stdio};
     let mut again = std::process::Command::new(std::env::current_exe()?);
+    // It comes first, because what follows -- is a recipient.
     again
         .arg0("sendmail")
-        .args(args)
         .arg("-qf")
+        .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());

@@ -46,6 +46,10 @@ fn failed(path: &Path, error: &io::Error) -> Trouble {
     }
 }
 
+/// The longest lock file. Some programs write their process ID into it. A longer file is
+/// something else, such as the mailbox of an account that is gone.
+const LONGEST: u64 = 100;
+
 /// The lock file that mail readers look for, beside the mailbox.
 struct Lock(Option<PathBuf>);
 impl Lock {
@@ -67,19 +71,20 @@ impl Lock {
                 io::ErrorKind::PermissionDenied => return Ok(Self(None)),
                 _ => return Err(failed(&path, &error)),
             }
-            let old = fs::symlink_metadata(&path)
-                .and_then(|m| m.modified())
-                .is_ok_and(|made| {
-                    SystemTime::now()
-                        .duration_since(made)
-                        .is_ok_and(|d| d > STALE)
-                });
-            if old {
-                let _ = fs::remove_file(&path);
-            } else if start.elapsed() > WAIT {
+            let old = fs::symlink_metadata(&path).is_ok_and(|known| {
+                let age = known
+                    .modified()
+                    .map(|made| SystemTime::now().duration_since(made));
+                known.is_file()
+                    && known.len() <= LONGEST
+                    && age.is_ok_and(|age| age.is_ok_and(|age| age > STALE))
+            });
+            if start.elapsed() > WAIT {
                 return Err(trouble(&path, "the mailbox is locked"));
             }
-            std::thread::sleep(Duration::from_millis(if old { 1 } else { 200 }));
+            if !old || fs::remove_file(&path).is_err() {
+                std::thread::sleep(Duration::from_millis(200));
+            }
         }
     }
 }
@@ -136,7 +141,12 @@ pub fn deliver(
         made.map_err(|e| failed(directory, &e))?;
     }
     let path = directory.join(OsStr::from_bytes(owner.name));
-    let _lock = Lock::take(directory.join(OsStr::from_bytes(&[owner.name, b".lock"].concat())))?;
+    let lock = [owner.name, b".lock"].concat();
+    // An account can have that name, and then the file is its mailbox.
+    let _lock = match bu_sys::acl::user_id(&lock) {
+        Some(_) => None,
+        None => Some(Lock::take(directory.join(OsStr::from_bytes(&lock)))?),
+    };
     let start = Instant::now();
     let mut file = loop {
         let file = open(&path, owner)?;
@@ -221,6 +231,14 @@ mod tests {
         let body = "\nReturn-Path: <a@b>\nSubject: s\n\n>From here\n>From there\nend\n\n";
         assert!(text[..second].ends_with(body), "{text}");
         assert_eq!(fs::read_dir(&directory).unwrap().count(), 1);
+
+        // Somebody left the lock behind.
+        let lock = File::create(directory.join("me.lock")).unwrap();
+        lock.set_modified(SystemTime::now() - 2 * STALE).unwrap();
+        fs::copy(&path, directory.join("kept")).unwrap();
+        assert!(send(b"a@b").is_ok());
+        assert!(!directory.join("me.lock").exists());
+        fs::rename(directory.join("kept"), &path).unwrap();
 
         // A link leads to a file of somebody else's choice.
         fs::rename(&path, directory.join("other")).unwrap();

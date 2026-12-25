@@ -159,7 +159,18 @@ impl Target {
     }
 
     fn write(&mut self, message: &[u8]) -> io::Result<()> {
-        let end: &[u8] = if self.counted { b"" } else { b"\n" };
+        // A line end inside a message would start another one there, with a header that
+        // whoever wrote the text can choose.
+        let line = || {
+            let mut line = message.to_vec();
+            if !self.counted {
+                line.iter_mut()
+                    .filter(|b| **b == b'\n')
+                    .for_each(|b| *b = b' ');
+                line.push(b'\n');
+            }
+            line
+        };
         match &mut self.open {
             None => Ok(()),
             Some(Open::Local(socket)) => socket.send(message).map(drop),
@@ -173,8 +184,8 @@ impl Target {
                 }
                 sent => sent.map(drop),
             },
-            Some(Open::LocalStream(stream)) => stream.write_all(&[message, end].concat()),
-            Some(Open::Tcp(stream)) => stream.write_all(&[message, end].concat()),
+            Some(Open::LocalStream(stream)) => stream.write_all(&line()),
+            Some(Open::Tcp(stream)) => stream.write_all(&line()),
         }
     }
 

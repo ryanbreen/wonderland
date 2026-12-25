@@ -99,17 +99,24 @@ fn a_server_gets_datagrams_or_a_stream() {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     let port = listener.local_addr().unwrap().port();
     let form = "--rfc5424=notime,nohost";
-    for (options, stream) in [
+    for (options, input, stream) in [
+        (
+            &["-T", form, "a\n<38>1 - - sshd - - - b"][..],
+            "",
+            "<13>1 - - job - - - a <38>1 - - sshd - - - b\n",
+        ),
         (
             &["-T", form][..],
+            "one\ntwo\n",
             "<13>1 - - job - - - one\n<13>1 - - job - - - two\n",
         ),
         (
             &["-T", form, "--octet-count"],
+            "one\ntwo\n",
             "23 <13>1 - - job - - - one23 <13>1 - - job - - - two",
         ),
     ] {
-        to_server(port, options, b"one\ntwo\n");
+        to_server(port, options, input.as_bytes());
         let mut text = String::new();
         let (mut client, _) = listener.accept().unwrap();
         client.set_read_timeout(limit).unwrap();
