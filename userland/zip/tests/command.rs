@@ -772,3 +772,57 @@ fn a_reader_that_leaves_loses_no_files() {
     }
     assert_eq!(dir.read("f"), b"kept");
 }
+
+/// The reference takes the file of the same name in the working directory, and deletes it.
+#[test]
+fn a_name_from_the_root_is_no_name_from_here() {
+    let dir = Scratch::new("root");
+    let whole = dir.0.join("d/f");
+    let whole = whole.to_str().unwrap();
+    let near = dir.0.join(&whole[1..]);
+    for folder in [&dir.0.join("d"), near.parent().unwrap()] {
+        fs::create_dir_all(folder).unwrap();
+    }
+    dir.write("d/f", b"first");
+    assert!(dir.zip(&["-q0", "a.zip", whole]).status.success());
+    fs::write(&near, b"other").unwrap();
+    let pattern = whole.replace("d/f", "d/?");
+    // Freshen looks at the file itself, which is as it was.
+    dir.zip(&["-f", "a.zip", &pattern]);
+    assert!(holds(&dir.read("a.zip"), b"first"));
+    fs::remove_file(whole).unwrap();
+    for name in [whole, &pattern] {
+        let out = dir.zip(&["-m0", "a.zip", name]);
+        assert_eq!(out.status.code(), Some(12), "{out:?}");
+        assert!(holds(&dir.read("a.zip"), b"first"));
+        assert_eq!(fs::read(&near).unwrap(), b"other");
+    }
+    dir.write("d/f", b"later");
+    assert!(dir.zip(&["-m0", "a.zip", &pattern]).status.success());
+    assert!(holds(&dir.read("a.zip"), b"later") && !dir.exists("d/f"));
+    assert_eq!(fs::read(&near).unwrap(), b"other");
+}
+
+/// The reference deletes the entry, which can be the last copy.
+#[test]
+fn synchronizing_with_must_match_needs_each_file() {
+    let dir = Scratch::new("sync-match");
+    fs::create_dir(dir.0.join("d")).unwrap();
+    dir.write("d/a", b"first");
+    dir.write("d/b", b"second");
+    assert!(dir.zip(&["-r0", "a.zip", "d"]).status.success());
+    let old = dir.read("a.zip");
+    fs::remove_file(dir.0.join("d/a")).unwrap();
+    for dangles in [false, true] {
+        if dangles {
+            symlink("absent", dir.0.join("d/a")).unwrap();
+            let out = dir.zip(&["-FS", "-MM", "-r", "a.zip", "d"]);
+            assert_eq!(out.status.code(), Some(18), "{out:?}");
+        }
+        let out = dir.zip(&["-FS", "-MM", "a.zip", "d/b", "d/a"]);
+        assert_eq!(out.status.code(), Some(18), "{out:?}");
+        assert_eq!(dir.read("a.zip"), old);
+    }
+    assert!(dir.zip(&["-FS0", "-r", "a.zip", "d"]).status.success());
+    assert!(!holds(&dir.read("a.zip"), b"first"));
+}

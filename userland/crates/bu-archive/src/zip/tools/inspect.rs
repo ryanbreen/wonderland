@@ -123,7 +123,8 @@ impl Archive {
                  zipsplit warning: use -n to set split size\n\
                  zipsplit error: Entry too big to split, read, or write ("
             );
-            let lines: &[&[u8]] = &[warning.as_bytes(), &item.entry.name, b")\n"];
+            let name = shown(&item.entry.name, io::stdout().is_terminal());
+            let lines: &[&[u8]] = &[warning.as_bytes(), &name, b")\n"];
             return Err(fail(bu_sys::stdout(), lines, 6));
         }
         // An entry goes to the last part, or to the fullest one that has room for it.
@@ -207,13 +208,19 @@ impl Archive {
                 let file = a.dir.join("zipsplit.idx");
                 out.write_all(b"creating: ")?;
                 line(&mut out, file.as_os_str().as_bytes())?;
-                let made = File::create(&file).map(io::BufWriter::new);
-                let mut list = made.map_err(|cause| failed(bu_sys::stdout(), &file, &cause))?;
+                let mut list = Vec::new();
                 for &(i, n) in &index {
                     write!(list, "{n:5} ")?;
                     line(&mut list, &self.items[i].entry.name)?;
                 }
-                list.flush()?;
+                // The new file takes the name. An older one can be a link to something else.
+                let temp = a.dir.join(format!(".zip-{}", std::process::id()));
+                let made = bu_sys::ScratchFile::create_with_mode(temp, 0o666);
+                made.and_then(|(guard, mut to)| {
+                    to.write_all(&list)?;
+                    fs::rename(guard.path(), &file)
+                })
+                .map_err(|cause| failed(bu_sys::stdout(), &file, &cause))?;
             }
             let mut name = stem[..stem.len().min(8usize.saturating_sub(width))].to_vec();
             name.extend(format!("{:0width$}.zip", k + 1).bytes());

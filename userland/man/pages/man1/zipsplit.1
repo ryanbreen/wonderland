@@ -18,10 +18,12 @@ Create parts under this existing directory.
 .TP
 .B \-i
 Also write zipsplit.idx, a list of the entries with the number of the part that has each, and
-leave room for it next to the first part. An older file of that name is replaced.
+leave room for it next to the first part. An older file of that name is replaced. If the name is a
+link, the file that it leads to stays, where Info-ZIP's zipsplit writes over that.
 .TP
 .B \-p
-Ask for the next disk before each part, and go on after a line on standard input.
+Ask for the next disk before each part, and go on after a line on standard input. At the end of the
+input nobody can answer, and all other parts are written at once, as Info-ZIP's zipsplit does.
 .TP
 .B \-q
 Accepted. It changes nothing in Info-ZIP's zipsplit either.

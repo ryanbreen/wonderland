@@ -481,9 +481,10 @@ impl Zip {
     /// Whether a word is the name of an entry and no pattern: a file here has that name too,
     /// or it matches nothing as a pattern.
     fn literal(&self, word: &[u8]) -> bool {
+        let name = options::stored(word);
         let mut names = self.archive.items.iter().map(|i| &i.entry.name);
-        names.clone().any(|n| n == word)
-            && (fs::symlink_metadata(path(word)).is_ok() || !names.any(|n| self.o.matches(word, n)))
+        names.clone().any(|n| n == name)
+            && (fs::symlink_metadata(path(word)).is_ok() || !names.any(|n| self.o.matches(name, n)))
     }
     fn select(&mut self) -> Result<()> {
         let verb = if self.o.mode == Mode::Delete {
@@ -496,7 +497,7 @@ impl Zip {
         for word in words {
             let pattern = options::stored(&word);
             let mut found = false;
-            let exact = verb == Verb::Delete && self.literal(pattern);
+            let exact = verb == Verb::Delete && self.literal(&word);
             for item in &mut self.archive.items {
                 let e = &item.entry;
                 if !self.o.picks(pattern, exact, &e.name) {
@@ -642,10 +643,16 @@ impl Zip {
     }
     /// Add the files whose entries match, or those of every entry, and tell
     /// whether there is such an entry.
-    fn named(&mut self, pattern: Option<&[u8]>) -> Result<bool> {
+    fn named(&mut self, word: Option<&[u8]>) -> Result<bool> {
         let names = self.archive.items.iter().map(|i| &i.entry.name).enumerate();
-        let pattern = pattern.map(options::stored);
-        let exact = pattern.is_some_and(|p| self.literal(p));
+        let pattern = word.map(options::stored);
+        let exact = word.is_some_and(|word| self.literal(word));
+        // The entries have lost the slash that the names of their files start with.
+        let root: &[u8] = match word {
+            Some([b'/', ..]) => b"/",
+            _ => b"",
+        };
+        let mut there = false;
         let names: Vec<_> = names
             .filter(|(_, n)| pattern.is_none_or(|p| self.o.picks(p, exact, n)))
             .map(|(i, n)| (i, n.clone()))
@@ -654,12 +661,21 @@ impl Zip {
             if pattern.is_some() {
                 self.report.diagnostic(b"including ", name, b"")?;
             }
-            let p = path(name.strip_suffix(b"/").unwrap_or(name));
-            match self.metadata(p) {
+            let file = [root, name.strip_suffix(b"/").unwrap_or(name)].concat();
+            let p = path(&file);
+            let found = self.metadata(p);
+            there |= !found.as_ref().is_err_and(|e| self.absent_name(e));
+            match found {
                 Ok(meta) => self.visit(p, meta, &[], false)?,
                 // The entry matches a name that was given, and its file is not gone.
                 Err(e) if pattern.is_some() && !self.absent_name(&e) => self.blocked(&e, name)?,
                 Err(_) => self.archive.items[*i].lost = true,
+            }
+        }
+        // -FS would delete the entry, and -MM asks for the file.
+        if let Some(word) = word.filter(|_| !names.is_empty() && !there) {
+            if self.o.mode == Mode::Sync && self.o.has("MM") {
+                self.miss(b"name not matched: ", word)?;
             }
         }
         Ok(!names.is_empty())
@@ -674,7 +690,7 @@ impl Zip {
                 let name = name.strip_prefix(b"./").filter(|_| self.here);
                 let name = name.unwrap_or(p.as_os_str().as_bytes());
                 // It was there when the archive was made.
-                if self.named(Some(name))? {
+                if self.old.contains_key(options::stored(name)) && self.named(Some(name))? {
                     return Ok(());
                 }
                 self.miss(b"name not matched: ", name)

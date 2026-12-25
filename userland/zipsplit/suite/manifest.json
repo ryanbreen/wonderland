@@ -37,6 +37,7 @@
       "fixture": "split"
     },
     {"id": "index", "argv": ["-i", "-r", "100", "-n", "1024", "files.zip"], "source": "gnu", "fixture": "split", "tree": ["zipsplit.idx"]},
+    {"id": "pause-no-input", "argv": ["-p", "-n", "220", "files.zip"], "source": "gnu", "fixture": "split"},
     {"id": "too-big", "argv": ["-n", "100", "files.zip"], "source": "gnu", "fixture": "split"},
     {"id": "no-dir", "argv": ["-n", "1024", "-b", "absent", "files.zip"], "source": "gnu", "fixture": "split"}
   ]
