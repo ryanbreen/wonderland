@@ -34,7 +34,8 @@ Select access or change time in place of modification time. Use
 .TP
 .B \-i, \-s, \-h, \-k
 Show inode numbers or allocated blocks. Choose scaled binary units, KiB
-blocks, decimal --si units or --block-size=SIZE.
+blocks, decimal --si units, or --block-size=SIZE. \-k has no effect with another
+option that sets the unit.
 .TP
 .B \-H, \-L
 Follow links on the command line or throughout the listing.
@@ -112,8 +113,17 @@ format that
 writes. A system without such files, such as macOS, FreeBSD, or Breenix, has the
 order of the bytes in every locale.
 .PP
-Names are read as UTF\-8 in every locale. In the C locale the GNU program
-escapes each byte of an accented letter, where this one prints the letter.
+Names are read as UTF\-8 in every locale but C and POSIX, where each byte that is not
+in ASCII is one that does not print. Other character sets have no part in the
+quotes and the columns.
+.PP
+Where names with control characters or invalid bytes are written as they are, as
+to a pipe, \-C, \-x, \-m, and \-\-sort=width count the columns of their other
+characters. The GNU program counts none at all for such a name.
+.PP
+The offsets of \-D are those of the names in what is written, also with \-\-color
+and \-\-hyperlink. Those of the GNU program leave the bytes of colors and links
+out. \-D with \-\-zero is an error.
 .PP
 LS_COLORS has no effect for the key no, which colors the text around a name.
 .SH EXAMPLE

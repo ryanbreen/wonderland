@@ -1,5 +1,6 @@
-"""Regenerate column and print ranges from the repository's Unicode 17 UCD."""
+"""Regenerate column, print, and digit ranges from the repository's Unicode 17 UCD."""
 from pathlib import Path
+import subprocess
 
 here = Path(__file__).resolve().parent
 data = here.parents[1] / "data/unicode"
@@ -15,6 +16,7 @@ def points(filename, kinds):
 
 # 0xff denotes an unassigned or nonprinting scalar. Private use is printable.
 width = bytearray([255]) * 0x110000
+digits = []
 for line in (data / "UnicodeData.txt").read_text().splitlines():
     code, name, category, *_ = line.split(";")
     end = int(code, 16)
@@ -23,6 +25,8 @@ for line in (data / "UnicodeData.txt").read_text().splitlines():
         continue
     if not name.endswith(", Last>"):
         start = end
+    if category == "Nd":
+        digits.append(end)
     if category in {"Mn", "Me", "Cf"}:
         width[end] = 0
     elif category[0] in "LMNPS" or category in {"Zs", "Co"}:
@@ -49,3 +53,12 @@ with (here / "src/width.rs").open("w") as out:
                 print(f"    (0x{start:x}, 0x{end-1:x}, {width[start]}),", file=out)
             start = end
     print("];", file=out)
+    # The standard has the digits of each script in one row, from 0 to 9.
+    zeros = digits[::10]
+    assert digits == [zero + i for zero in zeros for i in range(10)]
+    print("/// The digit 0 of each script.", file=out)
+    print("pub(super) const ZEROS: &[u32] = &[", file=out)
+    for zero in zeros:
+        print(f"    0x{zero:x},", file=out)
+    print("];", file=out)
+subprocess.run(["rustfmt", "--edition", "2021", here / "src/width.rs"], check=True)

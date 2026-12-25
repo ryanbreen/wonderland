@@ -76,6 +76,10 @@ pub use tcp::connect_bound;
 pub mod udp;
 #[cfg(not(target_os = "breenix"))]
 pub type Mode = os::abi::Mode;
+mod children;
+pub use children::{children, Child};
+mod listed;
+pub use listed::{listed_group, listed_owner};
 pub use mode::mode_string;
 pub use types::*;
 mod pager;

@@ -43,6 +43,18 @@ pub fn get(path: &Path, default: bool, follow: bool) -> io::Result<Option<Vec<u8
     value(|buf| attr::get(path, !follow, name(default), buf))
 }
 
+/// Whether a file has an access or default ACL, which is not read. Hosts with
+/// other lists have none of these.
+pub fn is_present(path: &Path, default: bool) -> bool {
+    #[cfg(any(target_os = "linux", target_os = "breenix"))]
+    return attr::get(path, false, name(default), &mut []).is_ok();
+    #[cfg(not(any(target_os = "linux", target_os = "breenix")))]
+    {
+        let _ = (path, default);
+        false
+    }
+}
+
 /// `get` through an open file, which a link put in the place of one of its
 /// names cannot redirect.
 #[cfg(any(target_os = "linux", target_os = "breenix"))]
