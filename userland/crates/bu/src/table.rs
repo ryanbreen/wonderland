@@ -507,7 +507,7 @@ const COMMANDS: &[Command] = &[
     ("touch", "touch", Pipe::Default, touch::main),
     ("tput", "tput", Pipe::Default, tput::main),
     ("tr", "tr", Pipe::Default, tr::main),
-    ("tracepath", "tracepath", Pipe::Ignore, tracepath::main),
+    ("tracepath", "tracepath", Pipe::Inherit, tracepath::main),
     ("traceroute", "traceroute", Pipe::Ignore, traceroute::main),
     ("tree", "tree", Pipe::Default, tree::main),
     ("true", "true", Pipe::Default, r#true::main),

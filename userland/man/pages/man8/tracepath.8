@@ -1,29 +1,131 @@
 .TH TRACEPATH 8 "December 2026" "Wonderland" "System Administration"
 .SH NAME
-tracepath \- trace an IPv4 route with UDP
+tracepath \- find the path MTU and the hops to a host
 .SH SYNOPSIS
-.B tracepath [-4nb] [-m HOPS] [-p PORT] [-l SIZE] DESTINATION
+.B tracepath
+.RB [ \-4 " | " \-6 ]
+.RB [ \-bn ]
+.RB [ \-l
+.IR LENGTH ]
+.RB [ \-m
+.IR HOPS ]
+.RB [ \-p
+.IR PORT ]
+.IR HOST [/ PORT ]
 .SH DESCRIPTION
-Send one UDP datagram at each increasing hop limit. The error queue supplies the reporting router on Breenix.
-A destination port rejection marks arrival. Each line includes elapsed milliseconds or reports a missing reply.
+.B tracepath
+lists the routers on the way to a host, and finds the path MTU: the largest packet
+that every link on the way takes whole.
+It needs no privileges on Linux and Breenix.
+.PP
+It sends UDP datagrams that may not be split.
+Each goes one hop further than the last one, and to the next port, so that an answer
+tells which datagram it is about.
+A router where a datagram dies reports that, and the port that nobody listens on
+answers for the host.
+A router with a link that is too small for the datagram reports the size that fits,
+and the next datagrams have that size.
+Each hop gets up to three datagrams, and one second for each.
 .SH OPTIONS
 .TP
 .B \-4
-Use IPv4.
+Use IPv4 only.
 .TP
-.B \-n
-Print numeric addresses.
+.B \-6
+Use IPv6 only.
+Without either option,
+.B tracepath
+uses the first address of the host that this system has a route to, IPv6 before IPv4.
 .TP
 .B \-b
-Show both the name and the address when lookup succeeds.
+Show both the name and the address of each hop.
+With
+.BR \-n ,
+the address comes first.
 .TP
-.B \-m HOPS
-Stop after this many hops. The default is 30.
+.BI \-l " LENGTH"
+Start with packets of this many bytes, headers included, instead of 65535 for IPv4 or
+128000 for IPv6.
+It has to be more than the headers: 28 bytes for IPv4, and 48 for IPv6.
 .TP
-.B \-p PORT
-Start with this destination port and advance it for each hop.
+.BI \-m " HOPS"
+Go no further than this many hops, up to 255.
+The default is 30.
 .TP
-.B \-l SIZE
-Set the datagram size including both headers. The default is 60 bytes.
+.B \-n
+Show addresses, and look up no names.
+.TP
+.BI \-p " PORT"
+Start with this destination port.
+The default is 44444.
+.I HOST/PORT
+does the same without the option.
+.TP
+.BR \-h ", " \-\-help
+Show a summary of the options.
+.TP
+.BR \-V ", " \-\-version
+Show the version.
+.SH OUTPUT
+.EX
+ 1?: [LOCALHOST]                      pmtu 1500
+ 1:  r1.example                                            0.411ms
+ 2:  r1.example                                            0.390ms pmtu 1480
+ 2:  r2.example                                          123.514ms asymm  3
+ 3:  www.example                                         124.002ms reached
+     Resume: pmtu 1480 hops 3 back 3
+.EE
+.PP
+The number is the hop limit of the datagram.
+A question mark after it says that no answer from the network gave it.
+Then comes the hop that answered:
+.B [LOCALHOST]
+for this system, which did not send the datagram, or
+.B ???
+for an address without a name.
+The time is from the datagram to its answer.
+What follows it is one of these:
+.TP
+.BI pmtu " N"
+The next link takes packets of at most N bytes.
+.TP
+.BI asymm " N"
+The answer seems to have come back over another number of hops.
+This is a guess from its time to live.
+.TP
+.B reached
+This is the host.
+.TP
+.BR !N ", " !H ", " !P ", and " !A
+The network cannot be reached, the host cannot be reached, the protocol is refused,
+and an administrator forbids it.
+.PP
+The last line has the path MTU, the number of hops, and the guess about the way back.
+.B "no reply"
+is a hop that did not answer.
+.B "send failed"
+says that this system could not send, for example because it has no route.
+.SH EXIT STATUS
+0 when the walk ended, whether it reached the host or not.
+1 for a bad argument, or a host without an address.
+2 for both
+.B \-4
+and
+.BR \-6 .
+255 for an unknown option, or without a host.
 .SH LIMITS
-Breenix lacks IP_MTU_DISCOVER. The path MTU column is omitted, and the packet size stays fixed. IPv6 and ICMP extensions are unavailable.
+Breenix has no UDP over IPv6, so
+.B tracepath
+to an IPv6 address fails there.
+.PP
+macOS and FreeBSD do not say which size they allow when they refuse one.
+.B tracepath
+then tries sizes with a few datagrams to the discard port.
+FreeBSD lets only root receive the reports of routers.
+.PP
+The end of a path that is wrong is shown as
+.B iputils
+does: the exit status is 0 all the same.
+.SH SEE ALSO
+.BR ping (8),
+.BR traceroute (1)
