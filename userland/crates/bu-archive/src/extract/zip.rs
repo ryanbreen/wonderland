@@ -3,6 +3,7 @@
 //! name when all of it is written, so nothing damaged takes a good file's place.
 use super::*;
 use crate::zip::Note;
+use std::cell::RefCell;
 use std::hash::{BuildHasher, RandomState};
 
 type Outcome<T> = std::result::Result<T, Note>;
@@ -15,11 +16,14 @@ pub(crate) struct Destination {
     /// The directories made here. They get their attributes last, because each
     /// file changes a directory's time and needs its write permission.
     dirs: BTreeMap<Vec<u8>, Attributes>,
+    /// The directory of the last member. It stays open for the next one, because an archive
+    /// has the files of a directory in a row, and nothing here takes its place.
+    last: RefCell<Option<(Vec<u8>, Rc<File>)>>,
 }
 
 /// The open directory of a member, and the last part of its name.
 pub(crate) struct Place {
-    parent: File,
+    parent: Rc<File>,
     leaf: CString,
 }
 
@@ -103,6 +107,7 @@ impl Destination {
             root,
             mask,
             dirs: BTreeMap::new(),
+            last: RefCell::new(None),
         })
     }
 
@@ -114,12 +119,17 @@ impl Destination {
     /// Open the directory of a member, and make it on request. None: there is
     /// no such directory. The member is `whole` in a message.
     pub fn place(&self, name: &[u8], whole: &[u8], create: bool) -> Outcome<Option<Place>> {
-        let mut parts = name.split(|&b| b == b'/');
-        let leaf = parts.next_back().unwrap_or_default();
+        let slash = name.iter().rposition(|&b| b == b'/');
+        let (above, leaf) = name.split_at(slash.map_or(0, |at| at + 1));
         let failed = |err: io::Error| trouble("cannot create", &self.named(name), &err);
+        let leaf = CString::new(leaf).map_err(|err| failed(err.into()))?;
+        if let Some((_, dir)) = self.last.borrow().as_ref().filter(|last| last.0 == above) {
+            return Ok(Some(Place { parent: dir.clone(), leaf }));
+        }
         let mut dir = self.root.try_clone().map_err(failed)?;
         let mut shown = self.prefix.clone();
-        for part in parts {
+        let parts = above.strip_suffix(b"/").into_iter();
+        for part in parts.flat_map(|dir| dir.split(|&b| b == b'/')) {
             shown.extend_from_slice(part);
             let name = CString::new(part).map_err(|err| failed(err.into()))?;
             dir = match directory(&dir, &name, create) {
@@ -132,10 +142,9 @@ impl Destination {
             };
             shown.push(b'/');
         }
-        Ok(Some(Place {
-            parent: dir,
-            leaf: CString::new(leaf).map_err(|err| failed(err.into()))?,
-        }))
+        let parent = Rc::new(dir);
+        *self.last.borrow_mut() = Some((above.to_vec(), parent.clone()));
+        Ok(Some(Place { parent, leaf }))
     }
 
     /// Something other than a directory has the name. Systems differ in the

@@ -274,6 +274,13 @@ impl Options {
         } else {
             path
         };
+        // The rename asks for no right to write to the archive itself.
+        if original.is_some() {
+            OpenOptions::new()
+                .write(true)
+                .open(destination)
+                .map_err(|e| Error::file(path, e))?;
+        }
         publish(destination, mode, original, Error::from, |out| {
             if let Some(encode) = self.encoder {
                 out.write_all(&encode(path, file, members)?)?;

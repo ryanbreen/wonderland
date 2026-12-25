@@ -325,8 +325,6 @@ impl Options {
                     return Err(misuse("Too many arguments"));
                 }
                 self.cpio.target = target.name().to_vec();
-                // These are the caller's own files, so set-ID bits stay.
-                self.preserve = true;
             }
         }
         Ok(())

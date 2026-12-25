@@ -3458,6 +3458,7 @@ dependencies = [
 name = "file"
 version = "0.1.1"
 dependencies = [
+ "bu-bytes",
  "bu-bzip2",
  "bu-diag",
  "bu-flate",

@@ -928,7 +928,7 @@
         "-q",
         "disk"
       ],
-      "fixture": "blank",
+      "fixture": "gpt",
       "tree": [
         "disk"
       ],

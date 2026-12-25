@@ -2,7 +2,7 @@
 use crate::headers::{Git, Kind, Move, Unusable, epoch, git, header, hunks, named, sections};
 use crate::later::{Change, Keeper, Later, What, same_entry};
 use crate::write::{Look, contents, same_file, text_of, writable, write_output};
-use crate::{GARBAGE, indent, invalid};
+use crate::{GARBAGE, NO_PATCH, indent, invalid};
 use bu_diff::{Outcome, PatchError, PatchOptions, Style, apply_defined};
 use bu_opt::Parsed;
 use bu_time::{Timestamp, Zone};
@@ -296,6 +296,7 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
     if result.is_err() {
         // The files before the one with the error keep their changes and their rejects.
         let _ = later.flush();
+        later.tidy();
         if let Some(keeper) = &mut later.keeper {
             let _ = keeper.files.write_rejects(|_, _| Ok(()));
         }
@@ -432,9 +433,6 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
     bu_io::input(input)
         .map_err(|e| os_reason("open patch file", input, &e))?
         .read_to_end(&mut data)?;
-    if data.is_empty() {
-        return Ok(0);
-    }
     let sent = data;
     // An ed script can add text that has such a patch in it.
     let plain = if has("ed") { None } else { indent::plain(&sent) };
@@ -457,6 +455,10 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
         dry: has("dry-run"),
         quoting,
     };
+    if data.is_empty() {
+        s.detail(&[NO_PATCH])?;
+        return Ok(0);
+    }
     let dry = s.dry;
     // POSIX patch deletes no file, and with -o the input stays.
     let posix = has("posix") || std::env::var_os("POSIXLY_CORRECT").is_some();
@@ -484,7 +486,7 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
     // Bytes of the input that earlier hunks and their headers have used.
     let mut used = 0;
     let garbage = |s: &Session| {
-        s.detail(&[b"Hmm...  I can't seem to find a patch in there anywhere."])
+        s.detail(&[NO_PATCH])
             .err()
             .unwrap_or_else(|| invalid(GARBAGE))
     };
@@ -785,6 +787,9 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
             if new.as_ref().is_some_and(|new| later.makes(new)) || old.as_ref().is_some_and(again) {
                 later.flush()?;
             }
+            if let Some(new) = &new {
+                later.vacate(new);
+            }
             let there = |path: &PathBuf| {
                 path.symlink_metadata().is_ok() && !made(later, path) && !later.frees(path)
             };
@@ -840,6 +845,9 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
             }
             if candidates.iter().any(|path| later.touches(path)) {
                 later.flush()?;
+            }
+            for path in &candidates {
+                later.vacate(path);
             }
             if candidates.is_empty() {
                 let named = heads.iter().flatten();
@@ -1065,7 +1073,7 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
             ]
             .concat();
             let choice = if has("force") {
-                s.say(&[&lead, b"Applying it anyway."])?;
+                s.progress(&[&lead, b"Applying it anyway."])?;
                 Direction::Keep
             } else {
                 s.direction(&lead, opt.reverse)?
@@ -1203,6 +1211,8 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
                             heads.swap(0, 1);
                             (creating, dest_null) = (dest_null, creating);
                             mismatch = true;
+                            // The deletion of a file is its creation now, and there is one.
+                            clash = creating && !source.is_empty();
                         }
                     }
                 }
@@ -1266,7 +1276,7 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
                     s.say(&[b"Cannot stat file ", &shown, b", skipping backup"])?;
                 }
                 if dest_null && removes && !source.is_empty() && !skipped {
-                    s.say(&[
+                    s.progress(&[
                         b"Not deleting file ",
                         &shown,
                         b" as content differs from patch",
@@ -1361,7 +1371,7 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
         // With -D the old lines stay, so the file stays too, and the deletion has failed.
         // The ifdef-delete capture shows the reference doing the same.
         if dest_null && removes && !bytes.is_empty() && !failed {
-            s.say(&[
+            s.progress(&[
                 b"Not deleting file ",
                 &shown,
                 b" as content differs from patch",
@@ -1549,6 +1559,7 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
         return Err(garbage(&s));
     }
     later.flush()?;
+    later.tidy();
     if used < data.len() {
         s.detail(&[b"Hmm...  Ignoring the trailing garbage."])?;
     }
