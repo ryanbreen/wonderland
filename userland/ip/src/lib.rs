@@ -117,6 +117,8 @@ struct Options {
     all: bool,
     /// Whether this is one line of a batch.
     batched: bool,
+    /// Print the version, whatever else is asked.
+    version: bool,
 }
 impl Options {
     /// Read the options before the object. Each may be cut short to the
@@ -198,6 +200,10 @@ impl Options {
                     self.network = Some(name.into())
                 }
                 _ if is("all", 1) => self.all = true,
+                _ if is("Version", 1) => {
+                    self.version = true;
+                    break;
+                }
                 _ => return Err(unknown()),
             }
         }
@@ -228,6 +234,10 @@ fn run(net: &mut Net, argv: Args, w: &mut dyn Write) -> Result<()> {
     let mut words = Words(argv);
     let mut opt = Options::default();
     opt.read(net, &mut words)?;
+    if opt.version {
+        let version = bu_diag::version_line("ip", env!("CARGO_PKG_VERSION"));
+        return writeln!(w, "{version}");
+    }
     opt.batched = opt.batch.is_some();
     // ip netns names namespaces, which must not happen among other mounts.
     if let Some(name) = &opt.network {

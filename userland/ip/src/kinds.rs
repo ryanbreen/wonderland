@@ -1271,6 +1271,7 @@ pub fn details(
         (b"vrf", _) => shown(ip, row, VRF, &a)?,
         (b"macvlan" | b"macvtap", false) => macvlan_shown(row, &a)?,
         (b"ipvlan" | b"ipvtap", false) => ipvlan_shown(row, &a),
+        (b"tun", false) => crate::tuntap::shown(row, &a),
         (_, false) => return extra::details(ip, row, kind, &a),
         _ => return Ok(None),
     };

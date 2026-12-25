@@ -557,10 +557,16 @@ impl Ip<'_> {
     }
     fn route_show(&mut self, mut words: Words) -> Result<()> {
         let wanted = self.route_filter(&mut words)?;
-        for m in self.routes(&wanted, "Dump")? {
-            self.route_row(&m, &wanted)?
+        match self.routes(&wanted, "Dump") {
+            Ok(list) => {
+                for m in list {
+                    self.route_row(&m, &wanted)?
+                }
+                self.out.close(self.w)
+            }
+            // JSON is an empty list then, as in the original.
+            Err(e) => self.out.close(self.w).and(Err(e)),
         }
-        self.out.close(self.w)
     }
     fn route_flush(&mut self, mut words: Words) -> Result<()> {
         if words.0.is_empty() {
