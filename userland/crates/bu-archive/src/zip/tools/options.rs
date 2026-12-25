@@ -485,6 +485,9 @@ impl Options {
         let mut args = words.into_iter().chain(argv).peekable();
         while let Some(arg) = args.next() {
             if arg == b"--" {
+                if o.paths.is_empty() {
+                    return Err(reason(&[b"can't use -- before archive name"]));
+                }
                 o.typed.push(arg);
                 o.paths.extend(args.by_ref());
                 break;
@@ -568,6 +571,9 @@ impl Options {
                             }
                         }
                         o.set(id, !off);
+                        if o.has("r") && o.has("R") {
+                            return Err(reason(&[b"do not specify both -r and -R"]));
+                        }
                     }
                     Value => {
                         let value = if rest.is_empty() {
@@ -659,9 +665,6 @@ impl Options {
         }
         if self.actions > 1 {
             return Err("specify just one action");
-        }
-        if self.has("r") && self.has("R") {
-            return Err("do not specify both -r and -R");
         }
         Ok(())
     }

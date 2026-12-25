@@ -1,0 +1,18 @@
+Archive:  z.zip
+There is no zipfile comment.
+
+End-of-central-directory record:
+-------------------------------
+
+  Zip archive file size:                       198 (00000000000000C6h)
+  Actual end-cent-dir record offset:           176 (00000000000000B0h)
+  Expected end-cent-dir record offset:         176 (00000000000000B0h)
+  (based on the length of the central directory and its expected offset)
+
+  This zipfile constitutes disk 2 of a multi-part archive.  The central
+  directory starts on disk 1 at an offset within that archive part
+  of 79 (000000000000004Fh) bytes.  The entire
+  central directory is 97 (0000000000000061h) bytes long.
+  2 of the archive entries are contained within this zipfile volume,
+  out of a total of 2 entries.
+
