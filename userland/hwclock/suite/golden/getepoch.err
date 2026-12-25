@@ -1,1 +1,2 @@
-{prog}: --getepoch is not supported by the Breenix clock interface
+{prog}: unrecognized option '--getepoch'
+Try '{prog} --help' for more information.

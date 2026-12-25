@@ -372,7 +372,8 @@ fn unsupported(program: &str, case: &Case, variant: &variants::Variant<'_>) -> O
     if variant.unsupported.is_some() {
         return variant.unsupported;
     }
-    if matches!(program, "adjtimex" | "hwclock") {
+    // A container has no right to the clocks, so a captured case needs none.
+    if matches!(program, "adjtimex" | "hwclock") && case.source == "manual" {
         return Some(Reason::Clock);
     }
     if case.env.contains_key("BTEST_KEYBOARD") {
