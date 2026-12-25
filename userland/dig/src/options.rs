@@ -81,8 +81,8 @@ Each of these also has a +no form:
   +all, +answer, +additional, +authority, +cmd, +comments, +question, +stats,
   +qr, +identify, +short, +showbadcookie, +showbadvers, +onesoa, +yaml
                      choose the parts to show
-  +class, +crypto, +expandaaaa, +idn, +multiline, +rrcomments, +split[=N], +ttlid,
-  +ttlunits, +unknownformat
+  +class, +crypto, +expandaaaa, +idn, +idnin, +idnout, +multiline, +rrcomments,
+  +split[=N], +ttlid, +ttlunits, +unknownformat
                      choose how records look
   +fuzztime[=TIME], +header-only, +opcode=CODE
                      change the query for a test
@@ -140,7 +140,9 @@ pub struct Lookup {
 
     /// Whether names can stand in other letters than those of ASCII, if the
     /// command line says so.
-    pub idn: Option<bool>,
+    /// Whether names to ask for in other letters take their xn-- form, and
+    /// whether names are shown in their own letters.
+    pub idn: [Option<bool>; 2],
 
     pub show_search: bool,
     pub ns_search: bool,
@@ -204,7 +206,7 @@ impl Default for Lookup {
             tries: 3,
             quiet: false,
             fuzz: None,
-            idn: None,
+            idn: [None; 2],
             show_search: false,
             ns_search: false,
             trace: false,
@@ -359,6 +361,8 @@ const PLUS: &[(&str, usize)] = &[
     ("https-get", 6),
     ("identify", 3),
     ("idn", 3),
+    ("idnin", 4),
+    ("idnout", 4),
     ("ignore", 2),
     ("keepalive", 5),
     ("keepopen", 5),
@@ -863,7 +867,9 @@ impl<'a> Parser<'a> {
             "yaml" => l.stats &= !on,
             "qr" => l.query = on,
             "identify" => l.identify = on,
-            "idn" => l.idn = Some(on),
+            "idn" => l.idn = [Some(on); 2],
+            "idnin" => l.idn[0] = Some(on),
+            "idnout" => l.idn[1] = Some(on),
             "onesoa" => l.one_soa = on,
             "showbadcookie" => l.show_bad_cookie = on,
             "showbadvers" => l.show_bad_version = on,

@@ -37,8 +37,8 @@ Each of these also has a +no form:
   +all, +answer, +additional, +authority, +cmd, +comments, +question, +stats,
   +qr, +identify, +short, +showbadcookie, +showbadvers, +onesoa, +yaml
                      choose the parts to show
-  +class, +crypto, +expandaaaa, +idn, +multiline, +rrcomments, +split[=N], +ttlid,
-  +ttlunits, +unknownformat
+  +class, +crypto, +expandaaaa, +idn, +idnin, +idnout, +multiline, +rrcomments,
+  +split[=N], +ttlid, +ttlunits, +unknownformat
                      choose how records look
   +fuzztime[=TIME], +header-only, +opcode=CODE
                      change the query for a test

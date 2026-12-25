@@ -17,7 +17,7 @@ const HELP: &str = "Usage: arp [-vn] [-H TYPE] [-i IFACE] [-a] [HOST]
        arp [-v] [-i IFACE] -Ds HOST IFACE [WORD]...
        arp [-vD] [-i IFACE] -f [FILE]
 Show the kernel's table of IPv4 neighbors, or change it.
-  -a, --display         show a sentence for each entry
+  -a, --all             show a sentence for each entry
   -e                    show a table, as without it
   -s, --set             add the entry of HOST, or replace it
   -d, --delete          delete the entry of HOST
@@ -48,7 +48,7 @@ const TABLE: &[Spec] = &[
     Spec::new("numeric", Some('n'), Arg::Flag),
     Spec::new("symbolic", Some('N'), Arg::Flag),
     Spec::new("delete", Some('d'), Arg::Flag),
-    Spec::new("display", Some('a'), Arg::Flag),
+    Spec::new("all", Some('a'), Arg::Flag),
     Spec::short_only("table", 'e'),
     Spec::new("file", Some('f'), Arg::Flag),
     Spec::new("set", Some('s'), Arg::Flag),
@@ -172,7 +172,7 @@ fn run(n: &mut Net, a: Args, w: &mut dyn Write) -> Result<()> {
                 let line = bu_diag::version_line("arp", env!("CARGO_PKG_VERSION"));
                 return writeln!(w, "{line}");
             }
-            "display" => o.all = true,
+            "all" => o.all = true,
             "numeric" => o.numeric = true,
             "verbose" => o.verbose = true,
             "use-device" => o.use_device = true,

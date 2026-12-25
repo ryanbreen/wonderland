@@ -269,16 +269,20 @@ Write comments after keys. +multiline does so by itself.
 .B +split[=NUMBER] (on)
 Break hex and base64 text into pieces of this length, a multiple of 4.
 .TP
-.B +idn
+.B +idnin (on)
+Ask for international names in their xn\-\- form. After +noidnin, a name goes to the server in its own letters.
+.TP
+.B +idnout
 Show international names in their own letters, and not in the xn\-\- form. This is the default on a terminal.
-It has no effect outside a UTF\-8 locale. +noidn turns off both this and the xn\-\- form of the names to ask for,
-so a name goes to the server in its own letters.
+.TP
+.B +idn
++idnin and +idnout in one. They have no effect outside a UTF\-8 locale.
 .TP
 .B +unknownformat
 Write the data of every record in hex (RFC 3597).
 .SH INTERNATIONAL NAMES
 International names are for a UTF\-8 locale, and not when IDN_DISABLE is in the environment, whatever its
-value, unless +idn asks for them. A name with other letters than those of ASCII is then asked for in its
+value, unless +idn, +idnin, or +idnout asks for them. A name with other letters than those of ASCII is then asked for in its
 xn\-\- form (UTS 46), and one that has no such form as it is.
 In a reply, a label whose xn\-\- form is wrong stays as it is. The original leaves it empty.
 .SH EXIT STATUS
@@ -323,9 +327,6 @@ where dig here says why, and tries again.
 .PP
 A key file holds one key statement and no other. \-k does not read the older pairs of
 key files, or SIG(0) keys.
-.PP
-AMTRELAY, ATMA, DOA, EID, NIMLOC, NSAP, SINK, and WKS records are shown in the form for
-unknown types.
 .PP
 +trace and +nssearch ask one server after another, in the order of the reply. The original asks a
 zone's servers all at once, and the last of them to finish decides what it says: it can report that

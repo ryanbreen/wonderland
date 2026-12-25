@@ -37,6 +37,11 @@ impl Stanza {
     }
     /// Take an option or a command, after the ones that are there.
     pub fn add(&mut self, name: &[u8], value: &[u8]) {
+        let name: &[u8] = match name {
+            b"post-up" => b"up",
+            b"pre-down" => b"down",
+            _ => name,
+        };
         match self.lines.iter_mut().find(|o| o.0 == name) {
             Some((_, old)) if !hook(name) => {
                 old.push(b'\n');

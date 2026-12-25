@@ -199,6 +199,7 @@ impl Session {
             }
             packet.extend(&q.bytes);
             socket.send(&packet).map_err(Failure::Talk)?;
+            let fits = |m: &Message| talk::same_opcode(m, l.opcode) && fits(m);
             let bytes = talk::receive(&socket, q.id(), Some(self.timeout), fits);
             return Ok((bytes.map_err(Failure::Talk)?, None));
         }
@@ -223,7 +224,10 @@ impl Session {
             }
             _ => s.send(&q.bytes).and_then(|()| s.message()),
         };
-        let bytes = bytes.map_err(Failure::Talk)?;
+        let mut bytes = bytes.map_err(Failure::Talk)?;
+        while !talk::same_opcode(&Message::read(&bytes), l.opcode) {
+            bytes = s.message().map_err(Failure::Talk)?;
+        }
         match fits(&Message::read(&bytes)) {
             true => Ok((bytes, Some(s))),
             false => Err(Failure::Other),

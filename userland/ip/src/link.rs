@@ -47,6 +47,7 @@ const NEW_INDEX: u16 = 49;
 const PROPERTIES: u16 = 52;
 const OTHER_NAME: u16 = 53;
 const PERMANENT: u16 = 54;
+const XDP: u16 = 43;
 const PROTODOWN_REASON: u16 = 55;
 const PARENT_DEVICE: u16 = 56;
 // linkinfo attributes.
@@ -239,6 +240,10 @@ impl Ip<'_> {
             self.link_show(words)
         } else if is("property") {
             self.link_property(words)
+        } else if is("xstats") {
+            self.link_xstats(words)
+        } else if is("afstats") {
+            self.link_afstats(words)
         } else if is("help") {
             let text = words.next().and_then(kinds::help);
             let text = text.ok_or_else(|| help::of(help::Object::Link))?;
@@ -1250,9 +1255,27 @@ impl<'a> Changes<'a> {
                     return Err(say(&[text], 255));
                 }
                 b"vf" => self.functions.push(vf::Change::read(words)?),
-                // Programs that the network drivers of Breenix cannot run.
                 b"xdp" | b"xdpgeneric" | b"xdpdrv" | b"xdpoffload" => {
-                    return Err(say(&[b"ip: link set \"", key, b"\" is not supported"], 1))
+                    let flags = match key {
+                        b"xdpgeneric" => 2u32,
+                        b"xdpdrv" => 4,
+                        b"xdpoffload" => 8,
+                        _ => 0,
+                    };
+                    match words.value()? {
+                        b"off" | b"none" => {}
+                        // A program to load, which ip cannot read.
+                        word @ (b"object" | b"obj" | b"pinned" | b"fd") => {
+                            let text: [&[u8]; 5] =
+                                [b"ip: link set \"", key, b" ", word, b"\" is not supported"];
+                            return Err(say(&text, 1));
+                        }
+                        word => return Err(say(&[b"What mode is \"", word, b"\"?"], 255)),
+                    }
+                    // No program is the descriptor -1.
+                    let mut r = Request::new(0, 0, &[]);
+                    r.u32(1, u32::MAX).u32(3, flags);
+                    self.attrs.push((XDP, r.header().to_vec()))
                 }
                 _ => {
                     let name = if key == b"dev" { words.value()? } else { key };

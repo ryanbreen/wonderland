@@ -28,6 +28,9 @@ const LINK: &str = "Usage: ip link [show [[dev] NAME] [SELECTOR]...]
        ip link add [link NAME] [name] NAME [SETTING]... type KIND [ARGUMENT]...
        ip link del {[dev] NAME | group GROUP} [type KIND]
        ip link property {add | del} dev NAME [altname NAME]...
+       ip link xstats type {bridge | bridge_slave | bond | bond_slave} [SUITE]
+          [dev NAME]
+       ip link afstats [dev NAME]
        ip link help [KIND]
 
   SELECTOR  up | group GROUP | master NAME | nomaster | vrf NAME | type KIND

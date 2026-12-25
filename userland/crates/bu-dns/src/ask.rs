@@ -271,12 +271,16 @@ impl Rules {
             socket.connect(to).map_err(Failure::Setup)?;
             socket.send(q).map_err(Failure::Talk)?;
             let id = u16::from_be_bytes([q[0], q[1]]);
+            let fits = |m: &Message| talk::same_opcode(m, 0) && fits(m);
             let bytes = talk::receive(&socket, id, limit, fits).map_err(Failure::Talk)?;
             return Ok((bytes, None));
         }
         let mut s = Stream(bu_inet::connect(to, limit).map_err(Failure::Setup)?);
         s.send(q).map_err(Failure::Talk)?;
-        let bytes = s.message().map_err(Failure::Talk)?;
+        let mut bytes = s.message().map_err(Failure::Talk)?;
+        while !talk::same_opcode(&Message::read(&bytes), 0) {
+            bytes = s.message().map_err(Failure::Talk)?;
+        }
         match fits(&Message::read(&bytes)) {
             true => Ok((bytes, Some(s))),
             false => Err(Failure::Other),

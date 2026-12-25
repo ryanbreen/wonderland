@@ -173,8 +173,10 @@ impl Session {
     fn run(&self, l: &Lookup) -> Result<bool, Stop> {
         let mut l = l.clone();
         let l = &mut l;
-        let letters = l.idn.map_or_else(bu_dns::ask::letters, |on| on && wide());
-        l.style.letters = letters && (l.idn.is_some() || io::stdout().is_terminal());
+        let [letters, shown] = l.idn.map(|on| on.map(|on| on && wide()));
+        let letters = letters.unwrap_or_else(bu_dns::ask::letters);
+        l.style.letters =
+            shown.unwrap_or_else(|| bu_dns::ask::letters() && io::stdout().is_terminal());
         let resolver = bu_dns::Resolver::load(0);
         let servers = self.servers(l, &resolver);
         if servers.is_empty() {

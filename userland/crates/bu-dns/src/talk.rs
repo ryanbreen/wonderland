@@ -1,5 +1,6 @@
 //! What the commands that ask name servers share: the replies over UDP and
 //! TCP, the words for what goes wrong, and where a transfer ends.
+use crate::text::opcode_name;
 use crate::wire::{class_name, name_text, type_name, Message, Record, SOA};
 use std::{
     cell::{Cell, RefCell},
@@ -133,6 +134,18 @@ impl Asked<'_> {
         }
         true
     }
+}
+/// Whether a reply is to a query of this kind.
+pub fn same_opcode(m: &Message, code: u16) -> bool {
+    let same = m.opcode() == code;
+    if !same {
+        note(&format!(
+            ";; Warning: Opcode mismatch: expected {}, got {}\n",
+            opcode_name(code),
+            opcode_name(m.opcode())
+        ));
+    }
+    same
 }
 /// The reply to a query over UDP. Replies to anything else do not count, and
 /// neither does one that `fits` turns down. Without a time limit the wait has no

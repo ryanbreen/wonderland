@@ -428,12 +428,22 @@ fn field(r: &Record) -> String {
         NS => "nameserver",
         wire::CNAME => "canonical name",
         PTR => "name",
-        13 => "hinfo",
+        11 => "protocol",
         15 => "mail exchanger",
         16 => "text",
+        19 => "x25 address",
+        20 => "isdn address",
+        23 => "nsap_ptr",
+        24 => "signature",
+        30 => "next",
         28 => return format!("\thas AAAA address {}\n", data(r)),
         33 => "service",
-        35 => "naptr",
+        38 => "v6 address",
+        // The other types of the first years stand under their own names.
+        3 | 4 | 7..=9 | 13 | 14 | 17 | 18 | 21 | 22 | 25..=27 | 29 | 35..=37 | 39 => {
+            &wire::type_name(r.ty).to_lowercase()
+        }
+        10 | 31 | 32 | 34 | 40 => &format!("rtype_{}", r.ty),
         SOA => return authority(&r.data),
         ty => &format!("rdata_{ty}"),
     };

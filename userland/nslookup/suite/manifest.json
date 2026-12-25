@@ -734,6 +734,51 @@
       "env": {
         "LOOPBACK_PEER": "1"
       }
+    },
+    {
+      "id": "location",
+      "argv": [
+        "-port=29461",
+        "-type=LOC",
+        "00121613800000008000000000989680.raw.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "person",
+      "argv": [
+        "-port=29461",
+        "-type=RP",
+        "016100016200.raw.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "alias-tree",
+      "argv": [
+        "-port=29461",
+        "-type=DNAME",
+        "016100.raw.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
     }
   ]
 }

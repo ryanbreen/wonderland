@@ -185,11 +185,29 @@ fn bitmap(r: &mut Reader) -> Result<String> {
         if !(1..=32).contains(&len) {
             return Err("bad bitmap");
         }
-        for (i, b) in r.take(len.into())?.iter().enumerate() {
-            for bit in (0..8).filter(|bit| b & 128 >> bit != 0) {
-                let _ = write!(out, " {}", type_name(window | (i * 8) as u16 | bit));
-            }
+        out += &types(window, r.take(len.into())?);
+    }
+    Ok(out)
+}
+/// The types whose bits are set, each after a space.
+fn types(window: u16, bits: &[u8]) -> String {
+    let mut out = String::new();
+    for (i, b) in bits.iter().enumerate() {
+        for bit in (0..8).filter(|bit| b & 128 >> bit != 0) {
+            let _ = write!(out, " {}", type_name(window | (i * 8) as u16 | bit));
         }
+    }
+    out
+}
+/// An address, a protocol, and the ports that are served (RFC 1035 section 3.4.2).
+fn services(r: &mut Reader) -> Result<String> {
+    let mut out = format!("{} {}", v4(r)?, r.byte()?);
+    let bits = r.rest();
+    if bits.last() == Some(&0) || bits.len() > 8192 {
+        return Err("FORMERR");
+    }
+    for port in (0..bits.len() * 8).filter(|n| bits[n / 8] & 128 >> (n % 8) != 0) {
+        let _ = write!(out, " {port}");
     }
     Ok(out)
 }
@@ -244,7 +262,7 @@ fn key(ty: u16, r: &mut Reader, l: &Layout) -> Result<String> {
     if l.multi() {
         out = out + l.gap() + ")";
     }
-    let purpose = match (ty == 25, flags & 1, flags & 128) {
+    let purpose = match (matches!(ty, 25 | 57), flags & 1, flags & 128) {
         (true, ..) => "",
         (_, 0, _) => " ; ZSK",
         (_, _, 0) => " ; KSK",
@@ -303,7 +321,7 @@ fn soa(r: &mut Reader, l: &Layout) -> Result<String> {
 /// A place on the earth (RFC 1876).
 fn location(r: &mut Reader) -> Result<String> {
     if r.byte()? != 0 {
-        return Err("not implemented");
+        return Err(OTHER);
     }
     let sizes = r.take(3)?;
     let mut out = String::new();
@@ -443,6 +461,8 @@ fn base32hex(data: &[u8]) -> String {
     }
     out
 }
+/// The error of data in a form that has no text: it is shown as an unknown type's.
+const OTHER: &str = "not implemented";
 fn own(ty: u16, r: &mut Reader, l: &Layout) -> Result<String> {
     let crypto = |field: String| match l.style.crypto {
         true => field,
@@ -451,8 +471,36 @@ fn own(ty: u16, r: &mut Reader, l: &Layout) -> Result<String> {
     Ok(match ty {
         SOA => soa(r, l)?,
         24 | 46 => signature(ty, r, l)?,
+        57 if r.bytes.starts_with(&[0, 0]) => key(ty, r, l)?,
+        57 => return Err("FORMERR"),
         25 | 48 | 60 => key(ty, r, l)?,
+        11 => services(r)?,
+        22 => format!("0x{}", hex(r.rest()).to_lowercase()),
         29 => location(r)?,
+        30 => {
+            let next = name(r, l)?;
+            // The first bit would mean a form that never came (RFC 2535 section 5.2).
+            match r.rest() {
+                [128..=255, ..] | [.., 0] => return Err("bad bitmap"),
+                bits if bits.len() > 16 => return Err("bad bitmap"),
+                bits => next + &types(0, bits),
+            }
+        }
+        31 | 32 => {
+            let field = l.parts(&hex(r.rest()));
+            match l.multi() {
+                true => format!("( {field} )"),
+                false => field,
+            }
+        }
+        34 => match (r.byte()?, r.rest()) {
+            (0, address) => hex(address).to_lowercase(),
+            (1, number) if number.iter().all(u8::is_ascii_digit) => {
+                format!("+{}", String::from_utf8_lossy(number))
+            }
+            (1, _) => return Err("FORMERR"),
+            _ => return Err(OTHER),
+        },
         37 => {
             let kind = r.word()?;
             let known = [
@@ -466,6 +514,34 @@ fn own(ty: u16, r: &mut Reader, l: &Layout) -> Result<String> {
             };
             let fields = format!("{kind} {} {}", r.word()?, algorithm(r.byte()?));
             l.long(&fields, &base64(r.rest()))
+        }
+        // The end of an address, and the name that has its start (RFC 2874).
+        38 => {
+            let prefix = r.byte()?;
+            let gone = usize::from(prefix / 8);
+            let mut address = [0; 16];
+            let own = address.get_mut(gone..).ok_or("out of range")?;
+            own.copy_from_slice(r.take(own.len())?);
+            if own
+                .first()
+                .is_some_and(|b| b.leading_zeros() < u32::from(prefix % 8))
+            {
+                return Err("FORMERR");
+            }
+            let address = Ipv6Addr::from(address);
+            match prefix {
+                0 => format!("0 {address}"),
+                128 => format!("128  {}", name(r, l)?),
+                129.. => return Err("out of range"),
+                _ => format!("{prefix} {address} {}", name(r, l)?),
+            }
+        }
+        40 => {
+            let fields = format!("{} {} {}", r.byte()?, r.byte()?, r.byte()?);
+            match r.rest() {
+                [] => fields,
+                data => l.long(&fields, &base64(data)),
+            }
         }
         42 => prefixes(r)?,
         43 | 59 | 32768 | 32769 => {
@@ -486,6 +562,9 @@ fn own(ty: u16, r: &mut Reader, l: &Layout) -> Result<String> {
                 _ => return Err("FORMERR"),
             };
             let key = l.parts(&base64(r.rest()));
+            if alg > 0 && key.is_empty() {
+                return Err("unexpected end of input");
+            }
             let (open, close) = if l.multi() { ("( ", " )") } else { ("", "") };
             format!("{open}{order} {gateway} {alg} {to}{}{key}{close}", l.gap())
         }
@@ -526,6 +605,21 @@ fn own(ty: u16, r: &mut Reader, l: &Layout) -> Result<String> {
             l.long(&fields, &crypto(hex(r.rest())))
         }
         64 | 65 => service(r, l)?,
+        66 => {
+            let (what, scheme) = (type_name(r.word()?), r.byte()?);
+            let scheme = match scheme {
+                1 => "NOTIFY".into(),
+                _ => scheme.to_string(),
+            };
+            format!("{what} {scheme} {} {}", r.word()?, name(r, l)?)
+        }
+        67 | 68 => {
+            let field = l.parts(&base64(r.rest()));
+            match l.multi() {
+                true => format!(" ({field} )"),
+                false => field,
+            }
+        }
         108 | 109 => {
             let bytes = r.take(if ty == 108 { 6 } else { 8 })?;
             bytes
@@ -533,6 +627,20 @@ fn own(ty: u16, r: &mut Reader, l: &Layout) -> Result<String> {
                 .map(|b| format!("{b:02x}"))
                 .collect::<Vec<_>>()
                 .join("-")
+        }
+        249 => {
+            let mut out = name(r, l)?;
+            let _ = write!(out, " {} {} {}", r.long()?, r.long()?, r.word()?);
+            out = out + " " + &rcode(r.word()?);
+            for first in [true, false] {
+                let len = r.word()?;
+                let field = base64(r.take(len.into())?);
+                let _ = write!(out, " {len}");
+                if first || len > 0 {
+                    out = l.long(&out, &field);
+                }
+            }
+            out
         }
         TSIG => {
             let alg = name(r, l)?;
@@ -568,6 +676,27 @@ fn own(ty: u16, r: &mut Reader, l: &Layout) -> Result<String> {
             let (flags, len) = (r.byte()?, r.byte()?);
             let tag = String::from_utf8_lossy(r.take(len.into())?).into_owned();
             format!("{flags} {tag} {}", quoted(r.rest()))
+        }
+        259 => {
+            let fields = format!("{} {} {}", r.long()?, r.long()?, r.byte()?);
+            let kind = string(r)?;
+            let data = match r.rest() {
+                [] => "-".into(),
+                data => base64(data),
+            };
+            format!("{fields} {kind} {data}")
+        }
+        // The first bit of the relay's type is a field of its own (RFC 8777).
+        260 => {
+            let (order, kind) = (r.byte()?, r.byte()?);
+            let relay = match kind & 127 {
+                0 => ".".into(),
+                1 => v4(r)?,
+                2 => v6(r, false)?,
+                3 => name(r, l)?,
+                _ => return Err(OTHER),
+            };
+            format!("{order} {} {} {relay}", kind >> 7, kind & 127)
         }
         _ => return Err("not implemented"),
     })
@@ -618,7 +747,10 @@ pub fn check(record: &Record) -> Result<()> {
     };
     // The later meanings of the class do not have these types.
     if record.class == 1 {
-        known(record.ty, &record.data, &layout)?;
+        match known(record.ty, &record.data, &layout) {
+            Err(OTHER) | Ok(_) => {}
+            Err(error) => return Err(error),
+        }
     }
     Ok(())
 }

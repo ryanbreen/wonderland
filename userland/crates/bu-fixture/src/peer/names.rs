@@ -458,7 +458,13 @@ fn reply(bytes: &[u8], way: &Way) -> Option<Vec<u8>> {
     };
     let questions = word(bytes, 4)?.min(question.len() as u16);
     r.sections[2].splice(0..0, opt);
-    let head = word(bytes, 2)? & 0x7900 | 0x8000 | r.flags;
+    // One name's reply is to a query of another kind.
+    let kept = if q.name == b"kind.test." {
+        0x100
+    } else {
+        0x7900
+    };
+    let head = word(bytes, 2)? & kept | 0x8000 | r.flags;
     let mut out = bytes[..2].to_vec();
     out.extend(numbers(&[head, questions]));
     out.extend(numbers(&r.sections.each_ref().map(|s| s.len() as u16)));

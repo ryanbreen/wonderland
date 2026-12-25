@@ -137,7 +137,8 @@ counted. novf leaves these out.
 SETTING is up, down, name NAME, alias TEXT, address LLADDR,
 broadcast LLADDR, mtu N, txqueuelen N, group GROUP, master DEVICE, nomaster,
 vrf VRF, netns PID, netns NAME, link\-netns NAME, link\-netnsid NUMBER,
-addrgenmode MODE, mode default or dormant, state STATE, parentdev DEVICE,
+addrgenmode MODE, mode default or dormant, state STATE, parentdev DEVICE, xdp off,
+xdpgeneric off, xdpdrv off, xdpoffload off,
 protodown_reason N on or off, or one of these with on or off: arp, dynamic,
 multicast, allmulticast, promisc, trailers, carrier, and protodown. The offload
 limits are gso_max_size, gso_max_segs, gro_max_size, gso_ipv4_max_size, and
@@ -172,6 +173,13 @@ Print the usage, or the arguments of a kind of link.
 .TP
 .B link property add\fR|\fBdel dev IFACE \fR[altname NAME]...
 Give a link other names, or take them away.
+.TP
+.B link xstats type bridge\fR|\fBbridge_slave\fR|\fBbond\fR|\fBbond_slave \fR[igmp|stp] [dev IFACE]
+Show what bridges, bonds, or their ports count beyond the usual: the multicast messages, the
+messages of the spanning tree, and those of 802.3ad. The numbers are those of ip stats.
+.TP
+.B link afstats \fR[dev IFACE]
+Show the packets of MPLS that each link took and sent.
 .SH KINDS OF LINK
 A switch is on or off, or 0 or 1. The kernel checks the numbers, and refuses the
 ones that it cannot use.
@@ -573,8 +581,8 @@ add or attach a name, because no other process would see it.
 .PP
 These parts of ip are left out: the other objects, which are fou, ila, ioam, l2tp,
 macsec, mptcp, sr, tunnel, and xfrm; monitor all\-nsid and netns monitor; \-M, \-D, and
-the family mpls; xdp; encap for a new route or next hop, though one that is there
-is shown; ttl\-propagate; and extern_valid. Each is refused with an error. Rows of route and nexthop name an
+the family mpls; a program for xdp, xdpgeneric, xdpdrv, or xdpoffload; encap for a new route or
+next hop, though one that is there is shown; ttl\-propagate; and extern_valid. Each is refused with an error. Rows of route and nexthop name an
 encapsulation other than mpls, ip, and ip6 without its settings.
 .PP
 Of the tunnels, ip makes geneve and vxlan alone: amt, bareudp, erspan, gre, gretap, gtp, ip6erspan,

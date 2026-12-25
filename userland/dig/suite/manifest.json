@@ -2034,6 +2034,90 @@
       "env": {
         "LOOPBACK_PEER": "1"
       }
+    },
+    {
+      "id": "old-types",
+      "argv": [
+        {
+          "hex": "403132372e302e302e31"
+        },
+        "-p",
+        "29461",
+        "+noall",
+        "+answer",
+        "+multiline",
+        "c00002011180.raw.test",
+        "WKS",
+        "01610040000008.raw.test",
+        "NXT",
+        "0131323334.raw.test",
+        "ATMA",
+        "400000000000000001016100.raw.test",
+        "A6",
+        "47000580005a00.raw.test",
+        "NSAP",
+        "e32c6f78163a9348.raw.test",
+        "EID",
+        "01020304ff.raw.test",
+        "SINK",
+        "0000030d0102.raw.test",
+        "RKEY",
+        "003b010035016100.raw.test",
+        "DSYNC",
+        "01020304.raw.test",
+        "HHIT",
+        "0161006000000060000001000300000002aabb0001cc.raw.test",
+        "TKEY",
+        "0000000100000002010474657874aabb.raw.test",
+        "DOA",
+        "0a83016100.raw.test",
+        "AMTRELAY",
+        "0a01c0000201.raw.test",
+        "AMTRELAY"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "other-kind",
+      "argv": [
+        {
+          "hex": "403132372e302e302e31"
+        },
+        "-p",
+        "29461",
+        "+nocmd",
+        "+tries=1",
+        "+time=1",
+        "+opcode=status",
+        "kind.test"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "letters-shown",
+      "argv": [
+        {
+          "hex": "403132372e302e302e31"
+        },
+        "-p",
+        "29461",
+        "+noall",
+        "+question",
+        "+noidnin",
+        "+idnout",
+        "xn--bcher-kva.test"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "LC_ALL": "C.UTF-8"
+      }
     }
   ]
 }

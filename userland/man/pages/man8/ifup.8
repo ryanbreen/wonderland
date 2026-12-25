@@ -108,9 +108,25 @@ Do not define the interface lo when no stanza has the loopback method.
 .TP
 .BR \-f ", " \-\-force
 Configure the interface also when it is configured already.
+Such an interface stays configured when a command fails, and the status is 0.
 .TP
 .B \-\-ignore\-errors
 Go on after a command that fails.
+.TP
+.B \-\-read\-environment
+Take settings from the environment, as
+.I /etc/default/networking
+has them for the boot of Debian.
+EXCLUDE_INTERFACES is a list of patterns for
+.BR \-X ,
+with blanks between them.
+VERBOSE=yes is the same as
+.BR \-v .
+With CONFIGURE_INTERFACES=no, the commands are shown and nothing is recorded, but
+they run all the same, as with the original.
+Give
+.B \-n
+to run none.
 .TP
 .BR \-h ", " \-\-help
 Print a summary of the options.

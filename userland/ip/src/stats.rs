@@ -2,7 +2,7 @@
 //! Attribute numbers and layouts are those of messages that the reference sent
 //! and read.
 use crate::args::*;
-use crate::link::{both_ways, counter, Column, Link};
+use crate::link::{both_ways, counter, pad, Column, Link};
 use crate::out::Row;
 use crate::{Ip, Json, Paint};
 use bu_netcfg::kernel::{word, Attrs, Message, Request};
@@ -146,22 +146,12 @@ impl Ip<'_> {
                 return Err(say(&[&missing], 22));
             }
         }
-        if !self.net.netlink() {
-            return Err(unsupported());
-        }
         if names.is_empty() {
             chosen = [true; SUITES.len()]
         }
         let list = SUITES.iter().zip(chosen).filter(|c| c.1).map(|c| c.0);
         let mask = list.clone().fold(0, |mask, s| mask | 1 << (s.attr - 1));
-        let messages = match device {
-            Some(index) => self.ask(Request::new(GET, 0, &header(index, mask)))?,
-            None => {
-                self.learn()?;
-                self.dump(GET, &header(0, mask))?
-            }
-        };
-        for m in messages {
+        for m in self.counted(device, mask)? {
             let attrs = Attrs::parse(m.body.get(HEADER..).ok_or_else(invalid)?)?;
             for s in list.clone() {
                 let mut row = self.stats_title(&m)?;
@@ -180,6 +170,121 @@ impl Ip<'_> {
             }
         }
         self.out.close(self.w)
+    }
+    /// `ip link xstats type KIND`: what a bridge or a bond counts, or its ports.
+    pub fn link_xstats(&mut self, mut words: Words) -> Result<()> {
+        match words.next() {
+            None => return Err(refuse("xstats: missing argument\n", 1)),
+            Some(b"help") => return self.usage("Usage: ... xstats type TYPE [ ARGS ]\n"),
+            Some(b"type") => {}
+            Some(word) => return Err(wrong(word, "unknown argument")),
+        }
+        let kind = words.value()?;
+        let (master, own) = match kind.strip_suffix(b"_slave") {
+            Some(master) => (master, PORT),
+            None => (kind, OWN),
+        };
+        let shown = String::from_utf8_lossy(kind);
+        let (prints, of, only): (&[Print], _, _) = match master {
+            b"bridge" if own == PORT => (&[multicast, spanning_tree], BRIDGE_KIND, "igmp | stp"),
+            b"bridge" => (&[multicast], BRIDGE_KIND, "igmp | stp"),
+            b"bond" => (&[bond], BOND_KIND, "802.3ad"),
+            _ => {
+                let text = format!("xstats: link type {shown} doesn't support xstats\n");
+                return Err(refuse(text, 1));
+            }
+        };
+        let (mut prints, mut device) = (prints.to_vec(), None);
+        while let Some(key) = words.next() {
+            match (master, key) {
+                (b"bridge", b"igmp" | b"mcast") => prints = vec![multicast],
+                (b"bridge", b"stp") => prints = vec![spanning_tree],
+                (b"bond", b"lacp" | b"802.3ad") => prints = vec![bond],
+                (_, b"dev") => device = Some(self.index(words.value()?)?),
+                (_, b"help") => {
+                    let text = format!("Usage: ... {shown} [ {only} ] [ dev DEVICE ]\n");
+                    return self.usage(&text);
+                }
+                _ => return Err(wrong(key, "unknown attribute")),
+            }
+        }
+        for m in self.counted(device, 1 << (own - 1))? {
+            let attrs = Attrs::parse(m.body.get(HEADER..).ok_or_else(invalid)?)?;
+            let Some(data) = attrs.get(own) else {
+                continue;
+            };
+            if Attrs::parse(data)?.get(of).is_none() {
+                continue;
+            }
+            let name = self.link_name(word(&m.body, 4).ok_or_else(invalid)?)?;
+            let mut row = self.out.row();
+            row.text(pad(&name, 16));
+            row.put("ifname", name);
+            for print in &prints {
+                print(self, &mut row, data)?;
+                if row.text.last() == Some(&b'\n') {
+                    row.text.pop();
+                }
+            }
+            self.out.emit(self.w, row)?
+        }
+        self.out.close(self.w)
+    }
+    /// `ip link afstats`: what a family counts for each link, which is mpls alone.
+    pub fn link_afstats(&mut self, mut words: Words) -> Result<()> {
+        let mut device = None;
+        while let Some(key) = words.next() {
+            match key {
+                b"dev" => {
+                    let name = words.value()?;
+                    let index = self.index(name)?;
+                    once(&mut device, "dev", name, index)?
+                }
+                b"help" => return Err(crate::help::of(crate::help::Object::Link)),
+                _ => return Err(unknown(key, "link")),
+            }
+        }
+        for m in self.counted(device, 1 << (FAMILIES - 1))? {
+            let attrs = Attrs::parse(m.body.get(HEADER..).ok_or_else(invalid)?)?;
+            let mut counts = self.out.row();
+            mpls(self, &mut counts, attrs.get(FAMILIES).unwrap_or_default())?;
+            let Some((_, Json::Object(fields))) = counts.json.pop() else {
+                continue;
+            };
+            let index = word(&m.body, 4).ok_or_else(invalid)?;
+            let name = self.link_name(index)?;
+            let mut row = self.out.row();
+            row.text(format!("{index}:"));
+            row.paint(Some(Paint::Name), &name);
+            row.text("\n    mpls:");
+            for b in counts.text {
+                row.text([b]);
+                if b == b'\n' {
+                    row.text("    ")
+                }
+            }
+            row.put("ifindex", index);
+            row.put("ifname", name);
+            row.json.extend(fields);
+            self.out.emit(self.w, row)?
+        }
+        self.out.close(self.w)
+    }
+    fn usage(&mut self, text: &str) -> Result<()> {
+        self.w.write_all(text.as_bytes())
+    }
+    /// The counters of one link or of all.
+    fn counted(&mut self, device: Option<u32>, mask: u32) -> Result<Vec<Message>> {
+        if !self.net.netlink() {
+            return Err(unsupported());
+        }
+        match device {
+            Some(index) => self.ask(Request::new(GET, 0, &header(index, mask))),
+            None => {
+                self.learn()?;
+                self.dump(GET, &header(0, mask))
+            }
+        }
     }
     fn stats_title(&mut self, m: &Message) -> Result<Row> {
         let index = word(&m.body, 4).ok_or_else(invalid)?;

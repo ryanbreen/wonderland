@@ -486,10 +486,17 @@ fn sentence(r: &Record) -> String {
         NS => "name server",
         wire::CNAME => "is an alias for",
         PTR => "domain name pointer",
+        11 => "has well known services",
         13 => "host information",
         15 => "mail is handled by",
         16 => "descriptive text",
+        19 => "x25 address",
+        20 => "ISDN address",
+        24 => "has signature",
+        25 => "has key",
         28 => "has IPv6 address",
+        29 => "location",
+        65 => "has HTTP service bindings",
         ty => &format!("has {} record", wire::type_name(ty)),
     };
     let name = wire::name_text(&r.name);

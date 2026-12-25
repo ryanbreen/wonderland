@@ -2494,6 +2494,36 @@
       }
     },
     {
+      "id": "link-xstats",
+      "argv": [
+        "link",
+        "xstats",
+        "type",
+        "bridge",
+        "dev",
+        "br0"
+      ],
+      "source": "gnu",
+      "fixture": "settings",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "link-afstats",
+      "argv": [
+        "link",
+        "afstats",
+        "dev",
+        "test0"
+      ],
+      "source": "gnu",
+      "fixture": "settings",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
       "id": "settings-change",
       "argv": [
         "-force",
