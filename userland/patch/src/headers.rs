@@ -256,8 +256,12 @@ pub(crate) enum Unusable {
     Link(PathBuf),
 }
 /// The file that a name in the patch stands for. Never let it traverse a link or escape
-/// its root.
-pub(crate) fn relative(p: &Path, strip: Option<usize>, follow: bool) -> Result<PathBuf, Unusable> {
+/// its root. `is_link` tells whether a name is that of a link.
+pub(crate) fn relative(
+    p: &Path,
+    strip: Option<usize>,
+    is_link: impl Fn(&Path) -> bool,
+) -> Result<PathBuf, Unusable> {
     let mut path = PathBuf::new();
     let parts = if let Some(n) = strip {
         p.components().skip(n).collect()
@@ -273,7 +277,7 @@ pub(crate) fn relative(p: &Path, strip: Option<usize>, follow: bool) -> Result<P
             Component::CurDir => continue,
             _ => return Err(Unusable::Dangerous(whole())),
         }
-        link |= path.is_symlink() && !(follow && n == last);
+        link |= n != last && is_link(&path);
     }
     if path.as_os_str().is_empty() {
         Err(Unusable::Short)

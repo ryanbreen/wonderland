@@ -70,7 +70,9 @@ as the next message in a mailbox, starts another commit, which sees the results
 of the first. So does a patch that renames a file after a part that changes it. With
 \-R a copy stays, and the change goes to the file it came from.
 .PP
-A folder that a rename or a deletion leaves empty is removed.
+A folder that a rename or a deletion leaves empty is removed. The parts that follow find
+the names free, so a patch can delete the link d and make d/file, or empty the folder d and
+make a file d. A dry run says the same.
 .PP
 In a patch that renames or copies, all of the new files and backups are written, in a
 folder beside their places whose name starts with .patch\-, before any file changes. If
@@ -183,6 +185,10 @@ A reject file in the place of a file of the patch, or of its own file
 With a patch for x that is refused and one for x.rej, the rejects of x go to x.rej.rej.
 With \-r ./x they do not replace x, and the exit status is 2. GNU patch writes them over
 both files, and over the patch file.
+.TP
+A name that an earlier part of a Git patch frees
+GNU patch refuses a new file in the place of a folder that the patch empties, or below a file
+that it deletes, and can write one below a deleted link to where the link led.
 .TP
 Several commits in one input
 They apply one after another when there is text between them. GNU patch loses the first

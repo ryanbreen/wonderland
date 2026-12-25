@@ -168,6 +168,10 @@ impl Files {
         let reject = &mut self.rejects[n];
         (&reject.path, &mut reject.text)
     }
+    /// A message has given the name `said` for the reject file `n`.
+    pub fn announce(&mut self, n: usize, said: PathBuf) {
+        self.rejects[n].said = said;
+    }
     /// Write the rejects. `moved` gets the name that a message gave, and the present one, if
     /// they differ.
     pub fn write_rejects(
@@ -200,9 +204,11 @@ fn longer(path: PathBuf) -> PathBuf {
     path.push(".rej");
     path.into()
 }
-/// Whether a directory can only not be listed. Files can still be made in it.
+/// Whether a directory can only not be listed. Files can still be made in it, also once a
+/// change that waits has made it in the place of a file.
 pub(crate) fn unlisted(e: &io::Error) -> bool {
-    e.kind() == io::ErrorKind::PermissionDenied
+    use io::ErrorKind::{NotADirectory, PermissionDenied};
+    matches!(e.kind(), NotADirectory | PermissionDenied)
 }
 /// Whether `path` is a name that `numbered` can give for `of`.
 pub(crate) fn is_numbered(path: &Path, of: &Path) -> bool {

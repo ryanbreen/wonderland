@@ -3,10 +3,10 @@
 //! No file is touched before all of the results are there. Each new text and each backup is
 //! first written under its own name, in a folder of ours beside its place. So it is the
 //! file system that says whether it can hold a name, and whether two names are one.
-use crate::files::{id, id_of, is_numbered, numbered, unlisted, Files, Id};
-use crate::headers::{Kind, Unusable};
-use crate::write::{contents, own_name, stage, text_of, Look};
-use crate::{invalid, GARBAGE};
+use crate::files::{Files, Id, id, id_of, is_numbered, numbered, unlisted};
+use crate::headers::{Kind, Unusable, relative};
+use crate::write::{Look, contents, own_name, stage, text_of};
+use crate::{GARBAGE, invalid};
 use bu_opt::Parsed;
 use std::{
     collections::{HashMap, HashSet},
@@ -99,10 +99,12 @@ struct Room {
     held: Vec<PathBuf>,
     /// What was done to the files in their places, in order.
     done: Vec<Step>,
-    /// The directories that were made for new files.
-    made: Vec<PathBuf>,
 }
 enum Step {
+    /// A directory is new: one for a new file, or one of the folders.
+    Made(PathBuf),
+    /// An empty directory has gone, which had these permissions.
+    Unmade(PathBuf, fs::Permissions),
     /// An old file has left its place.
     Aside { file: PathBuf, old: PathBuf },
     /// A new file has replaced an old one, which has this second name.
@@ -122,7 +124,7 @@ impl Room {
         });
         for dir in missing.collect::<Vec<_>>().into_iter().rev() {
             fs::create_dir(dir)?;
-            self.made.push(dir.to_owned());
+            self.done.push(Step::Made(dir.to_owned()));
         }
         if self.alone {
             return Ok(target.with_file_name(own_name()));
@@ -133,6 +135,7 @@ impl Room {
             None => {
                 let folder = target.with_file_name(own_name());
                 fs::DirBuilder::new().mode(0o700).create(&folder)?;
+                self.done.push(Step::Made(folder.clone()));
                 self.folders.entry(id).or_insert(folder)
             }
         };
@@ -159,9 +162,13 @@ impl Room {
         let free = names.find(|place| place.symlink_metadata().is_err());
         Ok(free.unwrap_or(place))
     }
-    /// Move the file at `old` out of the way.
-    fn put_aside(&mut self, old: &Path) -> io::Result<()> {
-        let file = self.spare(old)?;
+    /// Move the file at `old` out of the way, to a place beside `near`.
+    fn put_aside(&mut self, old: &Path, near: &Path) -> io::Result<()> {
+        // It can have left already, with its directory, or for a new one.
+        if old.symlink_metadata().map_or(true, |meta| meta.is_dir()) {
+            return Ok(());
+        }
+        let file = self.spare(near)?;
         match fs::rename(old, &file) {
             Ok(()) => self.done.push(Step::Aside {
                 file,
@@ -201,10 +208,42 @@ impl Room {
                 return Ok(());
             }
             // Some file systems have no second names.
-            self.put_aside(target)?;
+            self.put_aside(target, target)?;
         }
         fs::rename(file, target)?;
         self.done.push(Step::Placed(target.to_owned()));
+        Ok(())
+    }
+    /// Move the files that go out of the way of `target`: one that has the name of a directory
+    /// above it, or all that are in a directory with its own name.
+    fn clear_way(&mut self, target: &Path, gone: &Gone) -> io::Result<()> {
+        for above in target.ancestors().skip(1).collect::<Vec<_>>() {
+            if gone.has(above, true)? {
+                self.put_aside(above, above)?;
+            }
+        }
+        if !target.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+            return Ok(());
+        }
+        // The directory can have another spelling in the names that go.
+        let there = id(target);
+        for old in gone.0.values().flatten() {
+            let above: Vec<_> = old.ancestors().skip(1).collect();
+            let Some(depth) = above.iter().position(|dir| id(dir) == there) else {
+                continue;
+            };
+            self.put_aside(old, target)?;
+            for dir in &above[..=depth] {
+                let Ok(meta) = dir.symlink_metadata() else {
+                    break;
+                };
+                if fs::remove_dir(dir).is_err() {
+                    break;
+                }
+                let step = Step::Unmade(dir.to_path_buf(), meta.permissions());
+                self.done.push(step);
+            }
+        }
         Ok(())
     }
     fn set_mode(&mut self, target: &Path, bits: u32) -> io::Result<()> {
@@ -216,8 +255,20 @@ impl Room {
     }
     /// Take back all that was done, the last step first.
     fn undo(&mut self) {
+        let ready = self.ready.drain(..).map(|(file, _)| file);
+        for file in ready.chain(self.held.drain(..)) {
+            let _ = fs::remove_file(file);
+        }
+        self.folders.clear();
         while let Some(step) = self.done.pop() {
             match step {
+                // A folder with an old file that could not go back stays.
+                Step::Made(dir) => {
+                    let _ = fs::remove_dir(dir);
+                }
+                Step::Unmade(dir, before) => {
+                    let _ = fs::create_dir(&dir).and_then(|()| fs::set_permissions(dir, before));
+                }
                 Step::Aside { file, old } | Step::Over { file, target: old } => {
                     if fs::rename(&file, &old).is_err() {
                         left(&file, &old);
@@ -231,13 +282,6 @@ impl Room {
                 }
             }
         }
-        for (file, _) in self.ready.drain(..) {
-            let _ = fs::remove_file(file);
-        }
-        self.leave();
-        for dir in self.made.drain(..).rev() {
-            let _ = fs::remove_dir(dir);
-        }
     }
     /// Remove the old files, and return the names of those that left their places.
     fn finish(&mut self) -> io::Result<Vec<PathBuf>> {
@@ -250,24 +294,20 @@ impl Room {
                     (file, old)
                 }
                 Step::Over { file, target } => (file, target),
-                Step::Placed(_) | Step::Mode(..) => continue,
+                _ => continue,
             };
             if let Err(e) = fs::remove_file(&file) {
                 left(&file, &old);
                 result = result.and(Err(e));
             }
         }
-        self.leave();
-        result.map(|()| gone)
-    }
-    /// Remove the folders. One with an old file that could not go back stays.
-    fn leave(&mut self) {
         for file in self.held.drain(..) {
             let _ = fs::remove_file(file);
         }
         for (_, folder) in self.folders.drain() {
             let _ = fs::remove_dir(folder);
         }
+        result.map(|()| gone)
     }
 }
 
@@ -434,8 +474,30 @@ impl Change {
         }
     }
 }
+/// Names that go, by the files that have them.
+#[derive(Default)]
+struct Gone(HashMap<Id, Vec<PathBuf>>);
+impl Gone {
+    fn add(&mut self, path: &Path) {
+        if let Some(id) = id(path) {
+            self.0.entry(id).or_default().push(path.to_owned());
+        }
+    }
+    /// Whether the name `path` goes, in this spelling or another. Without `probe`, a file with
+    /// several names has only the one spelling, as a test of others writes to the directory.
+    fn has(&self, path: &Path, probe: bool) -> io::Result<bool> {
+        let names = id(path).and_then(|id| self.0.get(&id));
+        for old in names.into_iter().flatten() {
+            if old == path || (probe || only_id(path).is_some()) && same_entry(old, path)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+}
 /// The changes that wait. The names in one Git patch are those before all of it, so
-/// `a` can become `b` while `b` becomes `a`.
+/// `a` can become `b` while `b` becomes `a`. A name that goes is free for the parts of the patch
+/// that follow, and so is the place of a directory whose files all go.
 #[derive(Default)]
 pub(crate) struct Later<'a> {
     pub keeper: Option<Keeper<'a>>,
@@ -445,54 +507,105 @@ pub(crate) struct Later<'a> {
     /// The symbolic links among them.
     links: HashSet<PathBuf>,
     /// The names that go.
-    gone: HashSet<PathBuf>,
+    gone: Gone,
     /// The files that change under their own names.
     edited: HashSet<PathBuf>,
-    /// All of the files that the changes are about.
+    /// The files that have the names in `made` now.
     ids: HashSet<Id>,
+    /// Rejects for places whose directory a change that waits makes.
+    rejects: Vec<(PathBuf, PathBuf, Vec<u8>)>,
+    /// Whether the changes are only checked.
+    pub dry: bool,
     /// What to say about the files that are gone, at the end.
     pub removed: Vec<Vec<u8>>,
 }
 impl Later<'_> {
     pub fn push(&mut self, change: Change, edits: bool) {
-        for path in [Some(&change.target), change.old.as_ref()] {
-            self.ids.extend(path.and_then(|path| only_id(path)));
-        }
         if !matches!(change.what, What::Remove) {
+            self.ids.extend(only_id(&change.target));
             self.made.insert(change.target.clone());
         }
         if matches!(&change.what, What::Write { look, .. } if look.link) {
             self.links.insert(change.target.clone());
         }
-        self.gone.extend(change.gone().cloned());
+        if let Some(old) = change.gone() {
+            self.gone.add(old);
+        }
         if edits {
             self.edited.insert(change.target.clone());
         }
         self.changes.push(change);
     }
-    /// Refuse a name that leads through a link that waits. If the file system has the name of
-    /// the link in another spelling, the folder that the name needs is in the link's way.
-    pub fn usable(&self, name: Result<PathBuf, Unusable>) -> Result<PathBuf, Unusable> {
-        name.and_then(|path| {
-            let through = path.ancestors().skip(1).any(|dir| self.links.contains(dir));
-            if through {
-                return Err(Unusable::Link(path));
-            }
-            Ok(path)
+    /// The file that a name in the patch stands for. A link that waits counts, and one that
+    /// goes does not. If the file system has the name of a link that waits in another spelling,
+    /// the folder that the name needs is in the link's way.
+    pub fn relative(&self, name: &Path, strip: Option<usize>) -> Result<PathBuf, Unusable> {
+        relative(name, strip, |dir| {
+            self.links.contains(dir) || dir.is_symlink() && !self.frees(dir)
         })
     }
-    /// Whether a change that waits makes `path`, or removes a file in its way.
-    pub fn needed(&self, path: &Path) -> bool {
-        let mut above = path.ancestors().skip(1);
-        !self.changes.is_empty()
-            && (self.made.contains(path) || above.any(|dir| self.gone.contains(dir)))
+    /// Whether a change that waits makes a file with the name `path`.
+    pub fn makes(&self, path: &Path) -> bool {
+        self.made.contains(path)
     }
-    /// Whether a change that waits makes or removes `path`.
+    /// The same, or whether one changes the file that is there.
     pub fn touches(&self, path: &Path) -> bool {
-        !self.changes.is_empty()
-            && (self.needed(path)
-                || self.gone.contains(path)
-                || only_id(path).is_some_and(|id| self.ids.contains(&id)))
+        self.makes(path) || only_id(path).is_some_and(|id| self.ids.contains(&id))
+    }
+    /// Whether the changes that wait leave no file at `path`: the name goes, or that of a
+    /// directory above it, or all that is in a directory there.
+    pub fn frees(&self, path: &Path) -> bool {
+        if self.gone.0.is_empty() || self.touches(path) {
+            return false;
+        }
+        path.ancestors()
+            .any(|name| self.goes(name) && !self.touches(name))
+            || self.empties(path)
+    }
+    fn goes(&self, path: &Path) -> bool {
+        self.gone.has(path, !self.dry).unwrap_or(false)
+    }
+    fn empties(&self, dir: &Path) -> bool {
+        let waiting = self.keeper.iter().flat_map(|keeper| &keeper.waiting);
+        dir.symlink_metadata().is_ok_and(|m| m.is_dir())
+            && !self.made.iter().any(|made| made.starts_with(dir))
+            && !waiting.map(|b| &b.path).any(|path| path.starts_with(dir))
+            && self.lists_only_gone(dir)
+    }
+    fn lists_only_gone(&self, dir: &Path) -> bool {
+        let Ok(entries) = fs::read_dir(dir) else {
+            return false;
+        };
+        let mut some = false;
+        for entry in entries {
+            let Ok(path) = entry.map(|entry| entry.path()) else {
+                return false;
+            };
+            some = self.gone.has(&path, false).unwrap_or(false)
+                || !path.is_symlink() && self.lists_only_gone(&path);
+            if !some {
+                return false;
+            }
+        }
+        some
+    }
+    /// Whether a file can be made at `path`: what will be there above it is a directory, and no
+    /// file that takes a free name or gets one by a rename.
+    pub fn has_room(&self, path: &Path) -> bool {
+        let above = path.ancestors().skip(1);
+        for dir in above.take_while(|dir| !dir.as_os_str().is_empty()) {
+            if self.touches(dir) && (self.goes(dir) || !self.edits(dir)) {
+                return false;
+            }
+            if !self.frees(dir) && dir.symlink_metadata().is_ok() {
+                return dir.is_dir();
+            }
+        }
+        true
+    }
+    /// Keep rejects for the file `target`. They have a place once the changes are made.
+    pub fn reject(&mut self, path: PathBuf, target: &Path, text: Vec<u8>) {
+        self.rejects.push((path, target.to_owned(), text));
     }
     /// Whether the file at `path` waits for a change that leaves it its name. One Git patch
     /// does not rename it too, so another patch starts where it is renamed.
@@ -503,11 +616,12 @@ impl Later<'_> {
     pub fn flush(&mut self) -> io::Result<()> {
         let changes = std::mem::take(&mut self.changes);
         let Self { made, links, .. } = self;
-        for names in [made, links, &mut self.gone, &mut self.edited] {
+        for names in [made, links, &mut self.edited] {
             names.clear();
         }
+        self.gone.0.clear();
         self.ids.clear();
-        let Some(keeper) = &mut self.keeper else {
+        let Some(keeper) = self.keeper.as_mut().filter(|_| !self.dry) else {
             return Ok(());
         };
         let mut room = Room::default();
@@ -516,6 +630,7 @@ impl Later<'_> {
             Err(e) => {
                 room.undo();
                 keeper.waiting.clear();
+                self.rejects.clear();
                 return Err(e);
             }
         };
@@ -528,7 +643,7 @@ impl Later<'_> {
         }
         for old in room.finish()? {
             // The name can belong to another file by now.
-            if id(&old).is_some() {
+            if old.symlink_metadata().is_ok_and(|m| !m.is_dir()) {
                 continue;
             }
             let quoted = |path: &Path| keeper.quoting.quote_bytes(path.as_os_str().as_bytes());
@@ -538,6 +653,11 @@ impl Later<'_> {
             for dir in remove_empty(&old) {
                 say(b"Removed empty directory ", &dir);
             }
+        }
+        for (path, target, text) in self.rejects.drain(..) {
+            let place = keeper.files.hold(path.clone(), false, &target)?;
+            keeper.files.reject(place).1.extend(text);
+            keeper.files.announce(place, path);
         }
         Ok(())
     }
@@ -549,12 +669,21 @@ fn make(
     keeper: &mut Keeper,
     room: &mut Room,
 ) -> io::Result<Vec<(PathBuf, PathBuf)>> {
+    let mut gone = Gone::default();
+    for path in changes.iter().filter_map(Change::gone) {
+        gone.add(path);
+    }
+    if !gone.0.is_empty() {
+        let targets = results(changes).map(|change| &change.target);
+        for path in targets.chain(keeper.waiting.iter().map(|b| &b.path)) {
+            room.clear_way(path, &gone)?;
+        }
+    }
     for change in changes {
         keeper.files.clear(&change.target)?;
     }
-    save(changes, keeper)?;
-    let results = changes.iter().filter(|c| !matches!(c.what, What::Remove));
-    room.alone = results.count() + keeper.waiting.len() <= 1;
+    save(changes, &gone, keeper)?;
+    room.alone = results(changes).count() + keeper.waiting.len() <= 1;
     for change in changes {
         let target = &change.target;
         let result = match &change.what {
@@ -601,7 +730,7 @@ fn make(
         backups.push((target, path));
     }
     for old in changes.iter().filter_map(Change::gone) {
-        room.put_aside(old)?;
+        room.put_aside(old, old)?;
     }
     // The backups go first.
     room.publish()?;
@@ -612,6 +741,10 @@ fn make(
     }
     Ok(backups)
 }
+/// The changes that make a file.
+fn results(changes: &[Change]) -> impl Iterator<Item = &Change> {
+    changes.iter().filter(|c| !matches!(c.what, What::Remove))
+}
 fn unmade(path: &Path, e: io::Error) -> io::Error {
     if e.kind() == io::ErrorKind::AlreadyExists {
         return one_place(path);
@@ -619,27 +752,13 @@ fn unmade(path: &Path, e: io::Error) -> io::Error {
     crate::session::os_reason("create file", path.as_os_str(), &e)
 }
 /// Keep the files that others replace, unless the changes rename or delete them.
-fn save(changes: &[Change], keeper: &mut Keeper) -> io::Result<()> {
-    let mut gone: HashMap<Id, Vec<&PathBuf>> = HashMap::new();
-    for path in changes.iter().filter_map(Change::gone) {
-        if let Some(id) = id(path) {
-            gone.entry(id).or_default().push(path);
-        }
-    }
+fn save(changes: &[Change], gone: &Gone, keeper: &mut Keeper) -> io::Result<()> {
     for change in changes {
         let target = &change.target;
         let (What::Write { bytes, look }, Some(kind)) = (&change.what, change.over) else {
             continue;
         };
-        let mut goes = false;
-        for path in id(target)
-            .and_then(|id| gone.get(&id))
-            .into_iter()
-            .flatten()
-        {
-            goes |= same_entry(path, target)?;
-        }
-        if goes {
+        if gone.has(target, true)? {
             continue;
         }
         let before = text_of(target, kind)?;
