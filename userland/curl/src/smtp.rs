@@ -2,6 +2,7 @@
 //! RFC 4954). A mail goes out for -T or -F with --mail-rcpt. Without one, the
 //! command asks about addresses or for help.
 use super::{
+    body::{Cursor, PIECE},
     meter,
     options::Options,
     sasl::{self, Login, Turn},
@@ -335,33 +336,43 @@ fn send(this: &mut Try, talk: &mut Talk) -> Result<Result<()>> {
     if answer != 354 {
         return Err(failed(55, format!("DATA failed: {answer}")));
     }
-    let bytes = body.bytes.whole()?;
-    let mut text = stuffed(&bytes);
     let known = size.is_some() || body.sized;
-    let end: &[u8] = if text.is_empty() || text.ends_with(b"\r\n") {
-        b".\r\n"
-    } else {
-        b"\r\n.\r\n"
-    };
-    meter::upload(known.then_some(bytes.len() as u64));
-    let mut last = &b""[..];
-    if known {
-        text.extend(end);
-    } else {
-        last = end;
-    }
-    talk.upload(this, &[&text, last])?;
+    let mut source = Cursor::new(body.bytes.clone());
+    let mut last = *b"\r\n";
+    let mut ended = false;
+    meter::upload(source.left().filter(|_| known));
+    talk.upload(this, |text| {
+        if ended {
+            return Ok(());
+        }
+        let bytes = source.next(PIECE)?;
+        let count = bytes.len();
+        text.extend(stuffed(bytes, &mut last));
+        source.consume(count);
+        // The end goes along with the last part, if someone knows which that is.
+        ended = count == 0 || known && source.over();
+        if ended {
+            text.extend(if last == *b"\r\n" {
+                &b".\r\n"[..]
+            } else {
+                b"\r\n.\r\n"
+            });
+        }
+        Ok(())
+    })?;
     let answer = code(this, talk)?;
     Ok(if answer == 250 { Ok(()) } else { Err(WEIRD) })
 }
 /// A line that starts with a dot gets another one (RFC 5321 section 4.5.2).
-fn stuffed(bytes: &[u8]) -> Vec<u8> {
+/// `last` has the two bytes before these.
+fn stuffed(bytes: &[u8], last: &mut [u8; 2]) -> Vec<u8> {
     let mut out = Vec::with_capacity(bytes.len() + 64);
-    for (at, &byte) in bytes.iter().enumerate() {
-        if byte == b'.' && (at == 0 || bytes[..at].ends_with(b"\r\n")) {
+    for &byte in bytes {
+        if byte == b'.' && last == b"\r\n" {
             out.push(b'.');
         }
         out.push(byte);
+        *last = [last[1], byte];
     }
     out
 }
@@ -378,5 +389,14 @@ fn addresses_and_dots() {
         assert_eq!(address(text.as_bytes()).unwrap(), (want.into(), wide));
     }
     assert!(address(b"a>\r\nRSET").is_err());
-    assert_eq!(stuffed(b".\r\n.a\n.b\r\n\r\n."), b"..\r\n..a\n.b\r\n\r\n..");
+    // The parts in which a mail comes make no difference.
+    let mail = b".\r\n.a\n.b\r\n\r\n.";
+    for size in 1..=mail.len() {
+        let mut last = *b"\r\n";
+        let parts = mail.chunks(size).map(|part| stuffed(part, &mut last));
+        assert_eq!(
+            parts.collect::<Vec<_>>().concat(),
+            b"..\r\n..a\n.b\r\n\r\n.."
+        );
+    }
 }

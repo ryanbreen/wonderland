@@ -6,44 +6,32 @@ mod tests;
 
 use std::io::{self, Read, Write};
 use std::sync::Arc;
-// Safe, portable portions of Breenix's FIPS 197 and RFC 8439
-// implementations, kept self-contained for the portable core.
-pub mod aes;
+
+use bu_cipher::{aes, chacha, ct_eq, dh, ec, edwards, gcm, hash, hmac, locked, mlkem, pads};
+use bu_cipher::{poly1305, random, x25519, x448};
+
 mod cbc;
 mod cert;
-mod chacha;
 mod client;
-mod des;
-mod dh;
-mod ec;
-mod edwards;
 mod exchange;
 #[cfg(any(test, feature = "fixture"))]
 pub mod fixture;
-mod gcm;
 mod hello;
 mod identity;
-mod locked;
 mod met;
-mod mlkem;
 pub mod names;
-mod num;
 mod older;
 pub mod pin;
 mod pkcs12;
-mod poly1305;
 mod premaster;
 pub mod quic;
 mod record;
-mod rsa;
 mod session;
 mod srp;
-mod x25519;
-mod x448;
+pub use bu_cipher::locked::Shut;
 pub use cert::{printable, Naming, Revocations, Sheet, Status};
 pub use client::{Authorities, Client, Grounds, Settings, Trust, Version};
 pub use identity::{Identity, IdentityError};
-pub use locked::Shut;
 pub use met::Met;
 use record::*;
 pub use session::{Piece, Session, Watch};
@@ -205,14 +193,6 @@ fn ensure(ok: bool) -> io::Result<()> {
         Err(invalid("invalid TLS message"))
     }
 }
-fn ct_eq(a: &[u8], b: &[u8]) -> bool {
-    // Lengths are public. Keep the accumulator opaque through every iteration.
-    a.len() == b.len()
-        && a.iter()
-            .zip(b)
-            .fold(0u8, |v, (x, y)| std::hint::black_box(v | (x ^ y)))
-            == 0
-}
 /// The address that a host name stands for, without its zone (RFC 6874).
 pub fn address(host: &[u8]) -> Option<std::net::IpAddr> {
     let text = std::str::from_utf8(host).ok()?;
@@ -253,14 +233,6 @@ fn extension(t: u16, b: &[u8]) -> Vec<u8> {
     let mut out = t.to_be_bytes().to_vec();
     out.extend(sized(2, b));
     out
-}
-/// Bytes that no one can guess.
-pub(crate) fn random<const N: usize>() -> io::Result<[u8; N]> {
-    let mut key = [0; N];
-    if bu_sys::random_bytes(&mut key)? != N {
-        return Err(io::Error::other("short random read"));
-    }
-    Ok(key)
 }
 #[cfg(any(test, feature = "fixture"))]
 fn plain(w: &mut impl Write, body: &[u8]) -> io::Result<()> {

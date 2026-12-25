@@ -510,7 +510,7 @@ const FTP: &[Setting] = &[
     }),
     ("FTP_USE_PRET", |o, _| on(o, "ftp-pret")),
 ];
-const REST: &[Setting] = &[
+const SPEED: &[Setting] = &[
     ("LOW_SPEED_LIMIT", |o, _| {
         let given = o.number("speed-limit");
         Long(whole(given.or(o.number("speed-time").and(Some(1)))))
@@ -528,6 +528,17 @@ const REST: &[Setting] = &[
     ("PROXY_KEYPASSWD", |o, _| {
         tls::password(o, Side::Proxy).map_or(Value::None, Text)
     }),
+];
+const SSH: &[Setting] = &[
+    ("SSH_PRIVATE_KEYFILE", |o, _| text(o, "key")),
+    ("SSH_PUBLIC_KEYFILE", |o, _| text(o, "pubkey")),
+    ("SSH_HOST_PUBLIC_KEY_MD5", |o, _| text(o, "hostpubmd5")),
+    ("SSH_HOST_PUBLIC_KEY_SHA256", |o, _| {
+        text(o, "hostpubsha256")
+    }),
+    ("SSH_COMPRESSION", |o, _| on(o, "compressed-ssh")),
+];
+const REST: &[Setting] = &[
     ("CAINFO", |o, _| text(o, "cacert")),
     ("PROXY_CAINFO", |o, _| text(o, "proxy-cacert")),
     ("CAPATH", |o, _| text(o, "capath")),
@@ -979,11 +990,12 @@ impl Code {
             let known = address::known(scheme.as_bytes());
             // The reference knows no protocol of a wrong URL.
             let fits = address::read(opts, &case.url).is_ok();
-            match known.filter(|_| fits) {
-                Some(("http" | "https", _)) => settings.push(WEB),
-                Some(("ftp" | "ftps", _)) => settings.push(FTP),
-                _ => {}
-            }
+            settings.extend(match known.filter(|_| fits) {
+                Some(("http" | "https", _)) => vec![WEB, SPEED],
+                Some(("ftp" | "ftps", _)) => vec![FTP, SPEED],
+                Some(("scp" | "sftp", _)) => vec![SPEED, SSH],
+                _ => vec![SPEED],
+            });
             settings.push(REST);
         }
         if case.depth == Depth::Linked {

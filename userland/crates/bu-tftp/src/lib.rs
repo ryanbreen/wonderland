@@ -81,8 +81,9 @@ pub struct Terms<'a> {
     /// How many seconds each side waits for a packet before it sends its last one
     /// again (RFC 2349). This side never waits longer than without options.
     pub wait: u64,
-    /// The size of the file that goes to the server (RFC 2349).
-    pub size: u64,
+    /// The size of the file that goes to the server (RFC 2349), which goes unsaid
+    /// if no one knows it. It is 0 to ask for that of a file that comes.
+    pub size: Option<u64>,
     /// Hears the size of the file that the server sends, if it says so.
     pub known: &'a dyn Fn(u64),
 }
@@ -90,11 +91,13 @@ impl Terms<'_> {
     fn ask(&self, packet: &mut Vec<u8>) -> io::Result<()> {
         let values = [
             ("tsize", self.size),
-            ("blksize", self.block.into()),
-            ("timeout", self.wait),
+            ("blksize", Some(self.block.into())),
+            ("timeout", Some(self.wait)),
         ];
         for (name, value) in values {
-            packet.extend(format!("{name}\0{value}\0").bytes());
+            if let Some(value) = value {
+                packet.extend(format!("{name}\0{value}\0").bytes());
+            }
         }
         // A request fits into one packet of the plain protocol.
         if packet.len() > BLOCK {
@@ -468,6 +471,7 @@ mod tests {
     }
     const READ: &[u8] = b"\0\x01f\0octet\0tsize\x000\0blksize\x001000\0timeout\x002\0";
     const WRITE: &[u8] = b"\0\x02f\0octet\0tsize\x001200\0blksize\x001000\0timeout\x002\0";
+    const UNSIZED: &[u8] = b"\0\x02f\0octet\0blksize\x001000\0timeout\x002\0";
 
     #[test]
     fn options_of_a_read() {
@@ -475,7 +479,7 @@ mod tests {
         let terms = Terms {
             block: 1000,
             wait: 2,
-            size: 0,
+            size: Some(0),
             known: &|n| known.set(Some(n)),
         };
         let file: Vec<u8> = (0..1200u32).map(|n| n as u8).collect();
@@ -577,15 +581,20 @@ mod tests {
         let terms = Terms {
             block: 1000,
             wait: 2,
-            size: 1200,
+            size: Some(1200),
             known: &|_| (),
         };
+        let unsized_terms = Terms {
+            size: None,
+            ..terms
+        };
         let file = [b'w'; 1200];
-        for (answer, size) in [
-            (&b"\0\x06blksize\x001000\0"[..], 1000),
-            (b"\0\x04\0\0", 512),
+        for (request, terms, answer, size) in [
+            (WRITE, terms, &b"\0\x06blksize\x001000\0"[..], 1000),
+            (WRITE, terms, b"\0\x04\0\0", 512),
+            (UNSIZED, unsized_terms, b"\0\x06blksize\x001000\0", 1000),
         ] {
-            let mut script = vec![(WRITE.to_vec(), answer.to_vec())];
+            let mut script = vec![(request.to_vec(), answer.to_vec())];
             for (i, part) in file.chunks(size).enumerate() {
                 script.push((block(i as u8 + 1, part), ack(i as u8 + 1)));
             }
@@ -626,7 +635,7 @@ mod tests {
         let terms = Terms {
             block: 512,
             wait: 1,
-            size: 1,
+            size: Some(1),
             known: &|_| (),
         };
         put(

@@ -14,6 +14,7 @@ pub mod names;
 mod ntp;
 mod quic;
 mod site;
+mod ssh;
 #[path = "../../../rdate/suite/peer.rs"]
 mod clock;
 mod socket;
@@ -45,6 +46,8 @@ const NAMES: u16 = 29461;
 const CLOCK: u16 = 29491;
 /// The server with HTTP/3 of curl's cases, which has no TCP.
 const DATAGRAMS: u16 = 29482;
+/// curl's cases of SFTP and scp.
+const SESSIONS: u16 = 29487;
 fn check(ok: bool) -> io::Result<()> {
     if ok {
         Ok(())
@@ -73,7 +76,7 @@ pub fn port(program: &str, id: &str) -> Option<u16> {
         ("tftp", "download") => 29358,
         ("tftp", "upload") => 29359,
         ("telnet", "escape" | "startup" | "prompt-connected") => 29360,
-        ("telnet", "options") => 29487,
+        ("telnet", "options") => 29488,
         ("ss", "bound" | "all" | "state") => 29361,
         // A bound socket gives fuser and lsof a holder in each of the three runners:
         // the peer driver in the reference container, breplay, and Breenix's btest.
@@ -204,6 +207,7 @@ pub fn port(program: &str, id: &str) -> Option<u16> {
         ("curl", id) if id.starts_with("ldap-") => 29485,
         ("curl", id) if id.starts_with("ldaps-") => 29486,
         ("curl", id) if id.starts_with("h3-") => DATAGRAMS,
+        ("curl", id) if id.starts_with("sftp-") || id.starts_with("scp-") => SESSIONS,
         ("curl" | "wget", id) if id.starts_with("refused-") => CLOSED,
         ("whois" | "telnet" | "rdate", "refused") => CLOSED,
         ("rdate", id) if id.starts_with("refused-") => CLOSED,
@@ -283,6 +287,12 @@ impl Peer {
             }));
             return Ok(p);
         }
+        if port == SESSIONS {
+            let listener = TcpListener::bind(addr)?;
+            p.listener = Some(listener.try_clone()?);
+            p.worker = Some(thread::spawn(move || ssh::sessions(&listener, &id)));
+            return Ok(p);
+        }
         if port == DATAGRAMS {
             let socket = UdpSocket::bind(addr)?;
             let over = p.over.clone();
@@ -297,7 +307,7 @@ impl Peer {
             p.worker = Some(thread::spawn(move || names::serve(listener, sockets)));
             return Ok(p);
         }
-        if matches!(port, 29355 | 29357 | 29360 | 29363..=29368 | 29386 | 29387 | 29401..=29407 | 29409..=29418 | 29421..=29430 | 29433 | 29434 | 29439 | 29440 | 29441 | 29451 | 29453..=29456 | 29470..=29481 | 29483..=29487)
+        if matches!(port, 29355 | 29357 | 29360 | 29363..=29368 | 29386 | 29387 | 29401..=29407 | 29409..=29418 | 29421..=29430 | 29433 | 29434 | 29439 | 29440 | 29441 | 29451 | 29453..=29456 | 29470..=29481 | 29483..=29486 | 29488)
         {
             let listener = TcpListener::bind(addr)?;
             p.listener = Some(listener.try_clone()?);
@@ -346,7 +356,7 @@ impl Peer {
                     29470..=29481 | 29483..=29486 => mail::serve(stream, &listener, &id),
                     29453 => clients::telnet_silent(stream),
                     29454 => clients::telnet_hangup(stream),
-                    29487 => clients::telnet_options(stream),
+                    29488 => clients::telnet_options(stream),
                     29366..=29368 => submission::smtp(stream, port),
                     29455 => submission::smtp_refusal(stream, id == "cron"),
                     29355 => {

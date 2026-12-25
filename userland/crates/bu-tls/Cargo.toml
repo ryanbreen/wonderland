@@ -9,6 +9,7 @@ publish.workspace = true
 fixture = []
 
 [dependencies]
+bu-cipher = { path = "../bu-cipher" }
 bu-hash = { path = "../bu-hash" }
 bu-sys = { path = "../bu-sys" }
 

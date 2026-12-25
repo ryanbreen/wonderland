@@ -1,0 +1,86 @@
+//! Ciphers, keyed hashes, key exchanges, and signatures, and the files that keep
+//! private keys. TLS and SSH are both built on them.
+#![forbid(unsafe_code)]
+
+use std::io;
+
+// Safe, portable portions of Breenix's FIPS 197 and RFC 8439
+// implementations, kept self-contained for the portable core.
+pub mod aes;
+pub mod chacha;
+pub mod der;
+pub mod des;
+pub mod dh;
+pub mod ec;
+pub mod edwards;
+pub mod gcm;
+pub mod locked;
+pub mod mlkem;
+mod num;
+pub mod pem;
+pub mod poly1305;
+pub mod private;
+pub mod rsa;
+pub mod signature;
+pub mod x25519;
+pub mod x448;
+
+/// Whether two secrets are the same, in a time that depends on their length alone.
+pub fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+    // Lengths are public. Keep the accumulator opaque through every iteration.
+    a.len() == b.len()
+        && a.iter()
+            .zip(b)
+            .fold(0u8, |v, (x, y)| std::hint::black_box(v | (x ^ y)))
+            == 0
+}
+/// Bytes that no one can guess.
+pub fn random<const N: usize>() -> io::Result<[u8; N]> {
+    let mut key = [0; N];
+    if bu_sys::random_bytes(&mut key)? != N {
+        return Err(io::Error::other("short random read"));
+    }
+    Ok(key)
+}
+pub fn hash(bits: usize, bytes: &[u8]) -> Vec<u8> {
+    let (name, length) = match bits {
+        160 => ("sha1", None),
+        _ => ("sha2", Some(bits)),
+    };
+    let mut d = bu_hash::new(name, length).unwrap();
+    d.update(bytes);
+    d.finish()
+}
+
+/// What goes ahead of the text in the inner and the outer hash of RFC 2104.
+pub fn pads(bits: usize, key: &[u8]) -> (Vec<u8>, Vec<u8>) {
+    let block = if bits > 256 { 128 } else { 64 };
+    // The secret of a field can be longer.
+    let short;
+    let key = if key.len() > block {
+        short = hash(bits, key);
+        &short
+    } else {
+        key
+    };
+    let mut inner = vec![0x36; block];
+    let mut outer = vec![0x5c; block];
+    for (i, b) in key.iter().enumerate() {
+        inner[i] ^= b;
+        outer[i] ^= b;
+    }
+    (inner, outer)
+}
+pub fn hmac(bits: usize, key: &[u8], msg: &[u8]) -> Vec<u8> {
+    let (mut inner, mut outer) = pads(bits, key);
+    inner.extend(msg);
+    outer.extend(hash(bits, &inner));
+    hash(bits, &outer)
+}
+
+/// The bytes that digits of base 16 stand for, in the vectors of the tests.
+#[cfg(test)]
+fn bytes(hex: &str) -> Vec<u8> {
+    let digit = |i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap();
+    (0..hex.len()).step_by(2).map(digit).collect()
+}
