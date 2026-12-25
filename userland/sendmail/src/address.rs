@@ -18,7 +18,22 @@ const LIST: u64 = 1 << 20;
 pub struct Recipient {
     pub address: Vec<u8>,
     pub direct: bool,
+    /// What is wrong with a part of the alias, which gets no mail. It waits in the queue,
+    /// apart from the mailbox of the same name, only until somebody hears of it.
+    pub failed: Option<Reply>,
 }
+impl Recipient {
+    pub fn new(address: Vec<u8>, direct: bool) -> Self {
+        Self {
+            address,
+            direct,
+            failed: None,
+        }
+    }
+}
+
+/// The recipients that others lead to, and their places.
+pub type Found = Vec<(Recipient, Result<Place, Reply>)>;
 
 /// Where a recipient's mail goes.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -120,11 +135,11 @@ impl Site {
     }
 
     /// Where the mail of a recipient goes. Several recipients can lead to one place.
-    pub fn resolve(
-        &self,
-        recipient: &Recipient,
-        found: &mut Vec<(Recipient, Result<Place, Reply>)>,
-    ) {
+    pub fn resolve(&self, recipient: &Recipient, found: &mut Found) {
+        if let Some(reply) = &recipient.failed {
+            add(found, recipient.clone(), Err(reply.clone()));
+            return;
+        }
         let mut own = Vec::new();
         match self.follow(
             &recipient.address,
@@ -134,7 +149,7 @@ impl Site {
         ) {
             Ok(()) => {
                 for (recipient, place) in own {
-                    add(found, recipient.address, place);
+                    add(found, recipient, place);
                 }
             }
             // The whole alias waits, and goes through the aliases again. Those of its
@@ -149,10 +164,11 @@ impl Site {
         address: &[u8],
         direct: bool,
         passed: &mut Vec<Vec<u8>>,
-        found: &mut Vec<(Recipient, Result<Place, Reply>)>,
+        found: &mut Found,
     ) -> Result<(), Reply> {
         let Some(name) = self.local(address) else {
-            add(found, address.to_vec(), Ok(Place::Away));
+            let recipient = Recipient::new(address.to_vec(), true);
+            add(found, recipient, Ok(Place::Away));
             return Ok(());
         };
         let name = unquoted(name);
@@ -179,7 +195,7 @@ impl Site {
             Some(account) => Ok(Place::Mailbox(account)),
             None => Err(Reply::ours(550, "5.1.1 User unknown")),
         };
-        add(found, self.qualify(&name), place);
+        add(found, Recipient::new(self.qualify(&name), true), place);
         Ok(())
     }
 
@@ -189,18 +205,22 @@ impl Site {
         item: &[u8],
         alias: &[u8],
         passed: &mut Vec<Vec<u8>>,
-        found: &mut Vec<(Recipient, Result<Place, Reply>)>,
+        found: &mut Found,
     ) -> Result<(), Reply> {
         let refuse = |code, text: String| {
             let text = format!("{text} in the alias of {}", String::from_utf8_lossy(alias));
             Reply::ours(code, &text)
         };
-        let mut end = |place| {
-            add(found, self.qualify(alias), place);
+        let end = |found: &mut Found, place: Result<Place, Reply>| {
+            let recipient = Recipient {
+                failed: place.as_ref().err().cloned(),
+                ..Recipient::new(self.qualify(alias), true)
+            };
+            add(found, recipient, place);
             Ok(())
         };
         if item == b"/dev/null" {
-            return end(Ok(Place::Nowhere));
+            return end(found, Ok(Place::Nowhere));
         }
         if let Some(path) = item.strip_prefix(b":include:") {
             let path = path.trim_ascii();
@@ -212,7 +232,7 @@ impl Site {
                     // A list that is not there does not hold up the other members.
                     return match e.kind() {
                         io::ErrorKind::NotFound | io::ErrorKind::InvalidData => {
-                            end(Err(refuse(554, format!("5{text}"))))
+                            end(found, Err(refuse(554, format!("5{text}"))))
                         }
                         _ => Err(refuse(451, format!("4{text}"))),
                     };
@@ -226,7 +246,7 @@ impl Site {
                     // A list names people. It does not lead to another list.
                     if item.starts_with(b":include:") {
                         let text = "5.3.5 a list inside a list".to_string();
-                        add(found, self.qualify(alias), Err(refuse(554, text)));
+                        end(found, Err(refuse(554, text)))?;
                     } else {
                         self.member(&item, alias, passed, found)?;
                     }
@@ -236,7 +256,7 @@ impl Site {
         }
         if matches!(item.first(), Some(b'/' | b'|')) {
             let text = "5.3.5 a file or a program, which gets no mail here,".to_string();
-            return end(Err(refuse(554, text)));
+            return end(found, Err(refuse(554, text)));
         }
         if let Some(name) = item.strip_prefix(b"\\") {
             return self.follow(name, true, passed, found);
@@ -244,7 +264,7 @@ impl Site {
         let mut addresses = Vec::new();
         if message::addresses(item, &mut addresses).is_err() {
             let text = "5.1.3 a wrong address".to_string();
-            return end(Err(refuse(553, text)));
+            return end(found, Err(refuse(553, text)));
         }
         for address in addresses {
             self.follow(&address, false, passed, found)?;
@@ -271,17 +291,10 @@ fn list(path: &Path) -> io::Result<Vec<u8>> {
     Ok(text)
 }
 
-fn add(
-    found: &mut Vec<(Recipient, Result<Place, Reply>)>,
-    address: Vec<u8>,
-    place: Result<Place, Reply>,
-) {
-    let recipient = Recipient {
-        address,
-        direct: true,
-    };
-    if !found.iter().any(|(known, _)| *known == recipient) {
-        found.push((recipient, place));
+fn add(found: &mut Found, recipient: Recipient, place: Result<Place, Reply>) {
+    let one = (recipient, place);
+    if !found.contains(&one) {
+        found.push(one);
     }
 }
 
@@ -531,11 +544,7 @@ mod tests {
 
     fn resolve(site: &Site, address: &str) -> Vec<(String, String)> {
         let mut found = Vec::new();
-        let recipient = Recipient {
-            address: address.into(),
-            direct: false,
-        };
-        site.resolve(&recipient, &mut found);
+        site.resolve(&Recipient::new(address.into(), false), &mut found);
         found
             .into_iter()
             .map(|(r, place)| {
@@ -562,10 +571,7 @@ mod tests {
         let mut site = site(&text);
         let look = |site: &Site, address: &str| {
             let mut found = Vec::new();
-            let recipient = Recipient {
-                address: address.into(),
-                direct: false,
-            };
+            let recipient = Recipient::new(address.into(), false);
             site.resolve(&recipient, &mut found);
             (recipient, found)
         };
@@ -582,6 +588,35 @@ mod tests {
         site.aliases = Err(Reply::ours(451, "4.3.0 no"));
         let (recipient, found) = look(&site, "\"a@b\"@here");
         assert!(found.len() == 1 && found[0].0 == recipient);
+    }
+
+    /// What is wrong with a part of an alias, and what goes to /dev/null, does not take the
+    /// place of the mailbox of the same name.
+    #[test]
+    fn an_alias_that_names_itself_keeps_its_mailbox() {
+        let site = site(
+            "root: :include:/no/list, :include:/no/other, \\root\n\
+             daemon: /dev/null, \"|cat\", \\daemon\n",
+        );
+        let found = resolve(&site, "root");
+        assert_eq!(found.len(), 3, "{found:?}");
+        assert!(found[0].1.starts_with("554 5.2.4 /no/list: "), "{found:?}");
+        assert!(found[1].1.starts_with("554 5.2.4 /no/other: "), "{found:?}");
+        assert_eq!(found[2].1, "box root");
+        let found = resolve(&site, "daemon");
+        assert_eq!(found.len(), 3, "{found:?}");
+        assert_eq!(
+            (&found[0].1[..], &found[2].1[..]),
+            ("nowhere", "box daemon")
+        );
+
+        // Trying it again tells of the failure, and gives the mailbox no second copy.
+        let mut found = Vec::new();
+        site.resolve(&Recipient::new(b"root".to_vec(), false), &mut found);
+        let (failed, place) = found.swap_remove(0);
+        let mut again = Vec::new();
+        site.resolve(&failed, &mut again);
+        assert_eq!(again, [(failed, place)]);
     }
 
     #[test]

@@ -7,9 +7,11 @@
     {"id":"page","argv":["PAGESIZE"],"source":"gnu"},
     {"id":"spec","argv":["-v","POSIX_V7_LP64_OFF64","INT_MAX"],"source":"gnu"},
     {"id":"bad","argv":["MISSING_VARIABLE"],"source":"gnu"},
-    {"id":"unsupported","argv":["-v","POSIX_V7_ILP32_OFF32","PATH"],"env":{},"source":"manual"},
+    {"id":"unsupported","argv":["-v","POSIX_V7_ILP32_OFF32","INT_MAX"],"source":"gnu"},
+    {"id":"large-files","argv":["LFS_CFLAGS"],"source":"gnu"},
+    {"id":"no-path","argv":["PATH_MAX"],"source":"manual"},
     {"id": "raw-bytes", "argv": [{"hex": "61ff62e9"}], "source": "gnu"},
     {"id": "missing-path", "argv": ["NAME_MAX", "/no-a2-file"], "source": "gnu"},
-    {"id": "all", "argv": ["-a", "."], "source": "manual", "steps": [{"resize": true, "rows": 256, "cols": 100}, {"wait": "AIO_LISTIO_MAX                     ", "row": 1, "col": 1}, {"wait": "INT_MAX                            2147483647", "row": 220, "col": 1}, {"exit": true, "terminal_only": true}]}
+    {"id": "all", "argv": ["-a", "."], "source": "manual", "steps": [{"resize": true, "rows": 330, "cols": 100}, {"wait": "LINK_MAX                           ", "row": 1, "col": 1}, {"wait": "INT_MAX                            2147483647", "row": 27, "col": 1}, {"wait": "_POSIX_RAW_SOCKETS                 ", "row": 322, "col": 1}, {"exit": true, "terminal_only": true}]}
   ]
 }
