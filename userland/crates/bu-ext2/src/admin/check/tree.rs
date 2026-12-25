@@ -34,6 +34,7 @@ impl Volume<'_> {
         self.doubtful = false;
         self.reached = self.folders.iter().map(|d| d.node == 2).collect();
         for i in 0..self.folders.len() {
+            self.step(i, self.folders.len())?;
             let n = self.folders[i].node;
             self.connect_folder(i)?;
             let Folder { above, parent, .. } = self.folders[i];
@@ -62,7 +63,7 @@ impl Volume<'_> {
         if self.lost.is_none() && !self.looks() {
             self.make_lost_found()?;
         }
-        Ok(())
+        self.step(self.folders.len(), self.folders.len())
     }
     fn place_of(&mut self, n: usize) -> String {
         match n {
@@ -441,6 +442,7 @@ impl Volume<'_> {
         self.given = None;
         let special = self.orphan_file();
         for g in 0..self.count() {
+            self.step(g, self.count())?;
             for i in 0..self.nodes.known(g) {
                 let n = g * self.disk.ipg + i + 1;
                 let state = self.nodes.state(n);
@@ -492,7 +494,7 @@ impl Volume<'_> {
                 }
             }
         }
-        Ok(())
+        self.step(self.count(), self.count())
     }
 }
 /// Write an entry that takes all of the room it is given.

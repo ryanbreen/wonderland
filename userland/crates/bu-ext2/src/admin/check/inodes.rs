@@ -11,7 +11,7 @@ use crate::crc::{crc32c, inode_sum};
 use std::collections::BTreeSet;
 
 const INDEX: usize = 0x1000;
-const EXTENT_MAP: usize = 0x8_0000;
+pub(super) const EXTENT_MAP: usize = 0x8_0000;
 /// The flags of features that this check does not know: encryption, data in the
 /// inode, checksums of a file, and names without case.
 pub(super) const FOREIGN: usize = ENCRYPTED | INLINE | CASELESS | 0x10_0000;
@@ -190,9 +190,11 @@ impl Volume<'_> {
         }
         self.pass(1)?;
         self.check_orphan_file()?;
+        self.claim_damaged();
         let bytes = self.disk.inode_bytes();
         let mut orphans = None;
         for g in 0..self.count() {
+            self.step(g, self.count())?;
             let group = self.group(g);
             if group.says(INODES_UNUSED) {
                 continue;
@@ -237,6 +239,7 @@ impl Volume<'_> {
                 self.content(n, inode, resize)?;
             }
         }
+        self.step(self.count(), self.count())?;
         self.folders.sort_unstable_by_key(|folder| folder.node);
         self.shared_attributes()?;
         self.settle_blocks()?;
@@ -605,6 +608,10 @@ impl Volume<'_> {
     }
     /// The first inode holds the blocks that are damaged on the device.
     fn bad_blocks(&mut self, inode: &[u8]) -> Result<bool> {
+        if self.listed.is_some() {
+            // Another list takes its place.
+            return Ok(false);
+        }
         if mode(inode) != 0 || word(inode, 26) != 0 || has_extents(inode) {
             self.hide(
                 Problem::new("The bad block inode looks invalid.")

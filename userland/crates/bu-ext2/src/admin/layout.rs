@@ -44,6 +44,7 @@ const SHORT: Fault = Fault(
 );
 /// A superblock that was asked for with another size of blocks than it has.
 pub(super) const UNEXPECTED: Fault = Fault("Filesystem has unexpected block size", 34);
+pub(super) const NO_INODE: Fault = Fault("Illegal inode number", 1);
 pub(super) const NO_IMAGE: Fault = Fault("Wrong magic number for Ext2 Image Header", 16);
 pub(super) const CORRUPT: Fault = Fault("The ext2 superblock is corrupt", 60);
 const FEATURES: Fault = Fault("Filesystem has unsupported feature(s)", 67);
@@ -543,7 +544,7 @@ impl Disk {
             return Err(JOURNAL_ONLY.into());
         }
         if n == 0 || n > long(&self.sb, 0) {
-            return Err(Fault("Illegal inode number", 1).into());
+            return Err(NO_INODE.into());
         }
         let g = (n - 1) / self.ipg;
         let table = self.group(f, g)?.table;

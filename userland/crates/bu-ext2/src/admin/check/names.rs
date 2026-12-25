@@ -59,15 +59,22 @@ impl Volume<'_> {
     /// Give each entry of such a directory a name of its own.
     pub fn names_pass(&mut self) -> Result<()> {
         let again = std::mem::take(&mut self.again);
-        if !again.is_empty() && self.mode != Mode::Preen {
+        let pack = self.pack && !self.looks();
+        if (pack || !again.is_empty()) && self.mode != Mode::Preen {
             self.say("Pass 3A: Optimizing directories")?;
         }
         for n in again {
             self.tell_apart(n)?;
         }
+        if pack {
+            self.pack_folders()?;
+        }
+        if self.convert && !self.looks() {
+            self.convert_files()?;
+        }
         Ok(())
     }
-    fn tell_apart(&mut self, n: usize) -> Result<()> {
+    pub fn tell_apart(&mut self, n: usize) -> Result<()> {
         let inode = self.inode(n)?;
         let seed = self.seed(n, &inode);
         let mut found = Vec::new();

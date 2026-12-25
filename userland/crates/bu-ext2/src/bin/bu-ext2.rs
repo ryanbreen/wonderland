@@ -29,10 +29,7 @@ fn main() -> Result<()> {
     for (mode, want) in [(Mode::Read, byte), (Mode::Preen, original)] {
         let request = Request {
             force: true,
-            mode,
-            time: 1700000001,
-            superblock: None,
-            size: None,
+            ..Request::new(mode, 1700000001)
         };
         let report = check(&mut f, request, |_, event| {
             Ok(mode == Mode::Preen || !matches!(event, Event::Problem(_)))

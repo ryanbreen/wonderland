@@ -548,13 +548,13 @@ impl Disk {
         }
         Ok(path)
     }
-    /// Visit every inode that something links to, in order, until the answer is
-    /// false. The inodes that a group says it never used are passed over. What
+    /// Visit every inode that something links to, or every other one, in order, until
+    /// the answer is false. The inodes that a group says it never used are passed over. What
     /// is damaged is reported for `cmd`, and the rest goes on.
     pub(super) fn each(
         &self,
         f: &mut File,
-        cmd: &str,
+        (cmd, linked): (&str, bool),
         mut visit: impl FnMut(&mut File, usize, &[u8]) -> Result<bool>,
     ) -> Result<()> {
         let damaged = |g: usize, e: &Error| {
@@ -598,7 +598,7 @@ impl Disk {
                     let n = g * self.ipg + n + 1;
                     if let Err(e) = self.check_inode(n, inode) {
                         writeln!(bu_sys::messages(), "{cmd}: inode <{n}>: {}", reason(&e))?;
-                    } else if word(inode, 26) != 0 && !visit(f, n, inode)? {
+                    } else if (word(inode, 26) != 0) == linked && !visit(f, n, inode)? {
                         return Ok(());
                     }
                 }
