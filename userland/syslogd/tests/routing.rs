@@ -4,7 +4,7 @@ use std::{
     net::{Ipv4Addr, UdpSocket},
     os::unix::{ffi::OsStrExt, net::UnixDatagram},
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::{Child, Command, Stdio},
     time::{Duration, Instant},
 };
 
@@ -219,4 +219,133 @@ fn unknown_host() {
     let result = fs::read(&log).unwrap();
     fs::remove_dir_all(dir).unwrap();
     assert!(result.ends_with(last), "{:?}", result.escape_ascii());
+}
+
+/// Start the daemon, and wait until its log has the line about that.
+fn started(cmd: &mut Command, log: &Path) -> Child {
+    let child = cmd.stderr(Stdio::null()).spawn().unwrap();
+    wait_for(log, "): restart");
+    child
+}
+fn wait_for(log: &Path, text: &str) {
+    let start = Instant::now();
+    while !fs::read_to_string(log).is_ok_and(|t| t.contains(text)) {
+        assert!(start.elapsed() < Duration::from_secs(10), "no {text}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// The lines that inetutils-syslogd 2:2.6-3+deb13u3 wrote for these messages, with its
+/// own name and version in the lines about the start.
+#[test]
+fn copies_are_counted_and_the_end_is_logged() {
+    let dir = scratch("copies");
+    let (log, other) = (dir.join("messages"), dir.join("more"));
+    fs::create_dir(dir.join("d")).unwrap();
+    fs::write(dir.join("rules"), format!("*.* {}\n", log.display())).unwrap();
+    // The block of one file does not reach into the next.
+    let rules = ["a", "b"].map(|name| dir.join("d").join(name));
+    fs::write(&rules[0], "!none\n").unwrap();
+    fs::write(&rules[1], format!("mail.* {}\n", other.display())).unwrap();
+    let mut cmd = daemon(&dir);
+    cmd.args(["-D", "d", "-a", "second", "-P", "pid", "--no-klog"]);
+    let mut child = started(&mut cmd, &log);
+    let pid = i32::try_from(child.id()).unwrap();
+    assert_eq!(
+        fs::read_to_string(dir.join("pid")).unwrap(),
+        format!("{pid}\n")
+    );
+    let local = UnixDatagram::unbound().unwrap();
+    let send = |socket: &str, text: &str| local.send_to(text.as_bytes(), dir.join(socket)).unwrap();
+    for text in ["one", "one", "one", "two", "two", "one"] {
+        send("sock", &format!("<13>Dec 19 01:02:03 job: {text}"));
+    }
+    wait_for(
+        &log,
+        "job: two\nDec 19 01:02:03 HOST job: two\nDec 19 01:02:03 HOST job: one"
+            .replace("HOST", &host())
+            .as_str(),
+    );
+    // Each socket has its own queue.
+    send("second", "<22>Dec 19 01:02:04 job: mail");
+    wait_for(&log, "job: mail");
+    bu_sys::signal::kill(pid, bu_sys::signal::SIGHUP).unwrap();
+    let start = Instant::now();
+    while fs::read_to_string(&log).unwrap().matches("restart").count() < 2 {
+        assert!(start.elapsed() < Duration::from_secs(10));
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    bu_sys::signal::kill(pid, bu_sys::signal::SIGTERM).unwrap();
+    assert!(child.wait().unwrap().success());
+    let (text, more) = (fs::read_to_string(&log), fs::read_to_string(&other));
+    let left = ["sock", "second", "pid"].map(|name| dir.join(name).exists());
+    fs::remove_dir_all(dir).unwrap();
+    let text = text.unwrap().replace(&format!(" {} ", host()), " ");
+    let version = format!(
+        "syslogd (Wonderland {}): restart",
+        env!("CARGO_PKG_VERSION")
+    );
+    let lines: Vec<_> = text.lines().map(|line| line[16..].to_string()).collect();
+    assert_eq!(
+        lines,
+        [
+            &version,
+            "job: one",
+            "last message repeated 2 times",
+            "job: two",
+            "job: two",
+            "job: one",
+            "job: mail",
+            &version,
+            "syslogd: exiting on signal 15",
+        ]
+    );
+    assert!(more.unwrap().ends_with(" job: mail\n"));
+    assert_eq!(left, [false; 3]);
+}
+
+fn host() -> String {
+    bu_sys::system_fields().unwrap()[1]
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// The command ends when the daemon listens, or with its error.
+#[test]
+fn the_background_tells_how_it_started() {
+    let dir = scratch("back");
+    let log = dir.join("messages");
+    fs::write(dir.join("rules"), format!("*.* {}\n", log.display())).unwrap();
+    let start = |socket: &str| {
+        Command::new(env!("CARGO_BIN_EXE_syslogd"))
+            .current_dir(&dir)
+            .args([
+                "-f",
+                "rules",
+                "-D",
+                "none",
+                "-P",
+                "pid",
+                "--no-klog",
+                "-p",
+                socket,
+            ])
+            .output()
+            .unwrap()
+    };
+    let failed = start("no/socket");
+    assert_eq!(failed.status.code(), Some(64));
+    assert_eq!(
+        failed.stderr,
+        b"syslogd: no/socket: No such file or directory\n"
+    );
+    let done = start("sock");
+    assert!(done.status.success() && done.stderr.is_empty(), "{done:?}");
+    let local = UnixDatagram::unbound().unwrap();
+    local.send_to(b"<13>job: ready", dir.join("sock")).unwrap();
+    wait_for(&log, "job: ready");
+    let pid = fs::read_to_string(dir.join("pid")).unwrap();
+    bu_sys::signal::kill(pid.trim().parse().unwrap(), bu_sys::signal::SIGTERM).unwrap();
+    wait_for(&log, "exiting on signal 15");
+    fs::remove_dir_all(dir).unwrap();
 }

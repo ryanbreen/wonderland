@@ -197,7 +197,7 @@ impl Rule {
         };
         for f in s[..dot].split(|&b| b == b',') {
             let slots = if f == b"*" {
-                &mut self.levels[..24]
+                &mut self.levels[..]
             } else {
                 std::slice::from_mut(&mut self.levels[lookup(f, FAC)? as usize])
             };
