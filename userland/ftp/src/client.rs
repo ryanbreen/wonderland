@@ -299,11 +299,12 @@ impl Client {
         }
         result
     }
-    /// Connect to the server that the command line names.
-    pub fn start(&mut self, words: &[Vec<u8>]) -> io::Result<()> {
-        match self.guard(|client| client.open("ftp", words).map(|()| true)) {
-            Err(e) if e.kind() != io::ErrorKind::Interrupted => Err(e),
-            _ => Ok(()),
+    /// Connect to the server that the command line names. The result tells
+    /// whether to go on.
+    pub fn start(&mut self, words: &[Vec<u8>]) -> io::Result<bool> {
+        match self.guard(|client| client.open("ftp", words)) {
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => Ok(true),
+            result => result,
         }
     }
     /// Do something, tell what went wrong, and forget a server that is gone.
@@ -520,7 +521,7 @@ impl Client {
                     }
                 }
                 if self.need(args, 1, "to", "open host-name [port]")? {
-                    self.open("open", &args.words[1..])?;
+                    return self.open("open", &args.words[1..]);
                 }
             }
             "passive" => toggle("Passive mode", &mut set.passive)?,
@@ -536,7 +537,7 @@ impl Client {
                 if self.need(args, 1, "command line to send", "quote line-to-send")? {
                     let text = args.joined(1);
                     let mut reply = self.command(&text, None)?;
-                    while reply[0] == b'1' {
+                    while reply[0] == b'1' && self.watch.check().is_ok() {
                         if !self.set.verbose {
                             say(&reply)?;
                         }
@@ -561,7 +562,7 @@ impl Client {
                     self.command(b"RNTO", args.get(2))?;
                 }
             }
-            "reset" => self.link()?.session.drain()?,
+            "reset" => while self.link()?.session.drain()? && self.watch.check().is_ok() {},
             "restart" => match args.get(1) {
                 None => writeln!(io::stdout(), "restart: offset not specified")?,
                 Some(text) => {
@@ -581,6 +582,8 @@ impl Client {
             }
             "size" => {
                 if self.need(args, 1, "filename", "size filename")? {
+                    // The size is that of a transfer of this type (RFC 3659).
+                    self.settle(self.set.kind)?;
                     self.command(b"SIZE", args.get(1))?;
                 }
             }
@@ -693,15 +696,19 @@ impl Client {
             return Ok(true);
         };
         let text = names::expanded(text, &args.words[1..]);
+        self.lines(&text)
+    }
+    /// Run the text of a macro. The result tells whether to go on.
+    fn lines(&mut self, text: &[u8]) -> io::Result<bool> {
         if self.depth == DEEP {
             return Err(io::Error::other("macros call each other too deeply"));
         }
         self.depth += 1;
-        let result = self.lines(&text);
+        let result = self.each_line(text);
         self.depth -= 1;
         result
     }
-    fn lines(&mut self, text: &[u8]) -> io::Result<bool> {
+    fn each_line(&mut self, text: &[u8]) -> io::Result<bool> {
         for line in text.split_inclusive(|b| *b == b'\n') {
             let line = line.strip_suffix(b"\n").unwrap_or(line);
             // What cannot run ends the macro, but not one that called it.
@@ -849,9 +856,10 @@ impl Client {
         }
     }
 
-    /// Connect to a server and log in. `by` is the name of the command.
-    pub fn open(&mut self, by: &str, words: &[Vec<u8>]) -> io::Result<()> {
-        let usage = || writeln!(io::stdout(), "usage: {by} host-name [port]");
+    /// Connect to a server and log in. `by` is the name of the command. The
+    /// macro `init` can end the program, as the result tells.
+    pub fn open(&mut self, by: &str, words: &[Vec<u8>]) -> io::Result<bool> {
+        let usage = || writeln!(io::stdout(), "usage: {by} host-name [port]").map(|()| true);
         let (place, port) = match words {
             [place] => (place, None),
             [place, port] => (place, Some(port)),
@@ -889,8 +897,11 @@ impl Client {
             sent: Some(Kind::Ascii),
         });
         self.began = true;
-        if self.login {
-            self.sign_in(host, user)?;
+        if self.login && !self.sign_in(host, user)? {
+            return Ok(false);
+        }
+        if self.main.is_none() {
+            return Ok(true);
         }
         let reply = self.quietly(b"SYST", None)?;
         if let Some(system) = reply.strip_prefix(b"215 ") {
@@ -909,7 +920,7 @@ impl Client {
             }
         }
         self.labels = self.proxied || self.other.is_some();
-        Ok(())
+        Ok(true)
     }
     /// `trace`: let the system record the packets of a connection.
     pub fn trace(&mut self, stream: &TcpStream) {
@@ -969,7 +980,8 @@ impl Client {
     }
 
     /// Log in after a connection, as the .netrc file says or as the user does.
-    fn sign_in(&mut self, host: &[u8], user: Option<Vec<u8>>) -> io::Result<()> {
+    /// The result tells whether to go on.
+    fn sign_in(&mut self, host: &[u8], user: Option<Vec<u8>>) -> io::Result<bool> {
         let home = || std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".netrc"));
         let own = std::env::var_os("NETRC").map(PathBuf::from);
         let path = self.netrc.clone().or(own).or_else(home);
@@ -977,7 +989,7 @@ impl Client {
             Ok(entry) => entry.unwrap_or_default(),
             Err(error) => {
                 eprintln!("ftp: {}", bu_diag::file_error(&error));
-                return Ok(());
+                return Ok(true);
             }
         };
         if !self.proxied {
@@ -1003,14 +1015,14 @@ impl Client {
         };
         if !self.enter(&user, password, account)? {
             eprintln!("ftp: Login failed.");
-            return Ok(());
+            return Ok(true);
         }
         let init = self.macros.iter().find(|(name, _)| name == b"init");
         if let (false, Some((_, text))) = (self.proxied, init) {
             let text = text.clone();
-            self.lines(&names::expanded(&text, &[b"init".to_vec()]))?;
+            return self.lines(&names::expanded(&text, &[b"init".to_vec()]));
         }
-        Ok(())
+        Ok(true)
     }
     /// Say who the user is. The result tells whether the server takes it.
     fn enter(

@@ -112,16 +112,6 @@ pub fn passive_port(line: &[u8]) -> io::Result<u16> {
     }
 }
 
-/// The address in a reply to PASV, as PORT takes it, for a transfer between two
-/// servers.
-pub fn passive_address(line: &[u8]) -> Option<Vec<u8>> {
-    passive_port(line).ok()?;
-    let text = line.strip_prefix(b"227 ")?;
-    let start = text.iter().position(u8::is_ascii_digit)?;
-    let address = text[start..].split(|b| !b.is_ascii_digit() && *b != b',');
-    address.into_iter().next().map(<[u8]>::to_vec)
-}
-
 /// Translate between local LF and NVT ASCII, including an isolated CR.
 pub fn ascii(mut input: impl Read, output: impl Write, sending: bool) -> io::Result<u64> {
     let mut count = 0;
@@ -327,14 +317,15 @@ impl Session {
         }
         Ok(line)
     }
-    /// Read the replies that nobody waits for.
-    pub fn drain(&mut self) -> io::Result<()> {
-        while !self.control.buffer().is_empty()
-            || bu_inet::ready(self.stream(), false, Some(Duration::ZERO))?.0
-        {
+    /// Read a reply that nobody waits for. The result tells whether there was
+    /// one.
+    pub fn drain(&mut self) -> io::Result<bool> {
+        let waits = !self.control.buffer().is_empty()
+            || bu_inet::ready(self.stream(), false, Some(Duration::ZERO))?.0;
+        if waits {
             self.receive(self.shown())?;
         }
-        Ok(())
+        Ok(waits)
     }
 
     pub fn command(&mut self, verb: &[u8], arg: Option<&[u8]>) -> io::Result<Vec<u8>> {
@@ -447,6 +438,19 @@ impl Session {
             }
         }
         Ok(None)
+    }
+    /// Let the server wait for another one, and tell where, as PORT takes it.
+    /// Nothing means that it does not. The address is that of this connection,
+    /// so the reply cannot send the other server to a third host.
+    pub fn wait_for_server(&mut self) -> io::Result<Option<String>> {
+        let reply = self.command(b"PASV", None)?;
+        let peer = self.stream().peer_addr()?.ip().to_canonical();
+        let (Ok(port), IpAddr::V4(ip)) = (passive_port(&reply), peer) else {
+            return Ok(None);
+        };
+        let [a, b, c, d] = ip.octets();
+        let [high, low] = port.to_be_bytes();
+        Ok(Some(numbers(&[a, b, c, d, high, low])))
     }
     fn prepare(&mut self) -> io::Result<Option<Data>> {
         if self.passive {

@@ -111,7 +111,9 @@ fn run(args: &[OsString]) -> io::Result<ExitCode> {
     sigaction(SIGINT, Some(&Sigaction::counted()), None)?;
     if !parsed.operands.is_empty() {
         let words = parsed.operands.iter().map(|word| word.as_bytes().to_vec());
-        client.start(&words.collect::<Vec<_>>())?;
+        if !client.start(&words.collect::<Vec<_>>())? {
+            return Ok(ExitCode::SUCCESS);
+        }
     }
     loop {
         let line = match client.input.ask(prompt.as_deref().unwrap_or_default()) {

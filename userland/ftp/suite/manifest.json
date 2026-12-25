@@ -188,6 +188,20 @@
       }
     },
     {
+      "id": "init-quit",
+      "argv": [
+        "-v",
+        "127.0.0.1",
+        "29435"
+      ],
+      "fixture": "quit",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
       "id": "resume",
       "argv": [
         "-n",

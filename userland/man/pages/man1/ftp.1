@@ -111,12 +111,14 @@ Get a file only if it changed after the local one.
 .TP
 .BI restart " OFFSET"
 Start the next get, put, or append at this byte of the file, which is there
-already. An offset after the end of the local file is an error.
+already. A get cuts the local file off there first. An offset after the end of
+the local file is an error.
 .TP
 .BI mget " NAMES\fR, " mput " NAMES\fR, " mdelete " NAMES"
-Get, put, or delete each file that the names and patterns stand for. A question
-comes before each file, and n skips it. After the interrupt key, ftp asks
-whether to go on with the other files.
+Get, put, or delete each file that the names and patterns stand for. A
+directory of the server stands for the files in it, and a pattern only for the
+names that it fits. A question comes before each file, and n skips it. After the
+interrupt key, ftp asks whether to go on with the other files.
 .SS Kinds of transfer
 .TP
 .B ascii
@@ -241,13 +243,24 @@ no secret.
 .BI macdef " NAME"
 Begin a macro. The next lines are its text, and an empty line ends it. The macro
 init runs after the login.
+.PP
+A # in the place of one of these words begins a comment, which goes to the end
+of the line.
 .SH SAFETY
-With mget the server chooses the names. ftp writes only to regular files below
-the current directory. It refuses names that begin with / or have .. in them,
-symbolic links, devices, and files with several hard links, and it never takes
-such a name as a command.
-A data connection counts only if it comes from the server, and in passive mode
-ftp connects only to the server, whatever address the reply has.
+With mget and mdelete the server chooses the names. ftp skips each one that the
+pattern does not stand for, and hidden files unless the pattern has the dot. If
+the server does not finish the list, ftp takes no name from it.
+.PP
+mget writes only to regular files below the current directory. It refuses names
+that begin with / or have .. in them, symbolic links, also for a directory in
+the name, devices, and files with several hard links.
+.PP
+Only a word that you type can be \- or a "|COMMAND". What a pattern finds here
+or on the server is a file, whatever its name is.
+.PP
+A data connection counts only if it comes from the server. In passive mode, and
+for a proxy transfer, only the port of the reply counts, and the address is that
+of the server.
 .PP
 The interrupt key stops a transfer or a wait for a connection, and the prompt
 comes back.
@@ -263,6 +276,22 @@ empty file, and the second one an error.
 With ascii, restart counts the bytes of the local file as the server does its
 own, and not with two bytes for the end of each line.
 .IP \(bu 2
+"restart" before get leaves nothing of the old file after the new end. It counts
+for the next put or append also if the local file is not there. The original
+keeps the old bytes, and the offset for a later file.
+.IP \(bu 2
+A file that a pattern finds here is never a command or standard input. There a
+name that begins with | runs, and \- reads standard input.
+.IP \(bu 2
+mget and mdelete skip what the pattern does not stand for, and add the directory
+that some servers leave out of the names.
+.IP \(bu 2
+size sets the type of the transfers first. There the answer can be the size as
+text after a list.
+.IP \(bu 2
+\&.netrc can have comments. There the words after a # count, and so do those in
+the macros of another machine.
+.IP \(bu 2
 There is no limit to the number of macros, which is 16 there.
 .IP \(bu 2
 The interrupt key at the question for a password ends the login, and does not
@@ -273,3 +302,6 @@ exit is a command.
 A prompt takes plain lines. It has no editing beyond the keys of the terminal,
 no history, and no completion.
 A reply can have 64 KiB, and the list of names for a pattern 64 MiB.
+mget and mdelete skip the names for a pattern that begins with ~, because they
+are in another place. With \-\-no\-glob, mdelete takes the path of a file as it
+is.

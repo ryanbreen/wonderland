@@ -1,7 +1,7 @@
 //! What the user types: lines of commands, answers, and passwords.
 use bu_sys::{
     handlers::caught,
-    signal::SIGINT,
+    signal::{sigaction, Sigaction, SIGINT, SIGQUIT},
     terminal::{lflag, TCSANOW},
 };
 use std::{
@@ -97,17 +97,25 @@ impl Input {
             io::stderr().write_all(prompt.as_bytes())?;
             return Ok(self.line()?.unwrap_or_default());
         };
-        let old = bu_sys::terminal_attributes(tty.as_fd())?;
-        let mut quiet = old;
-        quiet.c_lflag &= !lflag::ECHO;
-        bu_sys::set_terminal_attributes(tty.as_fd(), TCSANOW, &quiet)?;
-        let answer = tty
-            .write_all(prompt.as_bytes())
-            .and_then(|()| line(&mut BufReader::new(&tty)));
-        bu_sys::set_terminal_attributes(tty.as_fd(), TCSANOW, &old)?;
-        tty.write_all(b"\n")?;
+        // This key would end the program and leave the terminal quiet.
+        let mut key = Sigaction::default();
+        sigaction(SIGQUIT, Some(&Sigaction::ignore()), Some(&mut key))?;
+        let answer = hidden(&mut tty, prompt);
+        sigaction(SIGQUIT, Some(&key), None)?;
         Ok(answer?.unwrap_or_default())
     }
+}
+fn hidden(tty: &mut File, prompt: &str) -> io::Result<Option<Vec<u8>>> {
+    let old = bu_sys::terminal_attributes(tty.as_fd())?;
+    let mut quiet = old;
+    quiet.c_lflag &= !lflag::ECHO;
+    bu_sys::set_terminal_attributes(tty.as_fd(), TCSANOW, &quiet)?;
+    let answer = tty
+        .write_all(prompt.as_bytes())
+        .and_then(|()| line(&mut BufReader::new(&*tty)));
+    bu_sys::set_terminal_attributes(tty.as_fd(), TCSANOW, &old)?;
+    tty.write_all(b"\n")?;
+    answer
 }
 /// For a transfer from standard input.
 impl Read for Input {

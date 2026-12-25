@@ -4,16 +4,16 @@ use crate::{
     input::{broken, Input, Watch},
     names,
 };
-use bu_sys::signal::{sigaction, Sigaction, SIGPIPE};
+use bu_sys::{
+    signal::{sigaction, Sigaction, SIGPIPE},
+    Entry,
+};
 use std::{
     ffi::OsStr,
-    fs::{File, Metadata, OpenOptions},
+    fs::{File, Metadata},
     io::{self, Read, Seek, SeekFrom, Write},
     net::TcpStream,
-    os::unix::{
-        ffi::OsStrExt,
-        fs::{MetadataExt, OpenOptionsExt},
-    },
+    os::unix::{ffi::OsStrExt, fs::MetadataExt},
     path::{Component, Path},
     process::{Child, Command, Stdio},
     time::{Duration, Instant, UNIX_EPOCH},
@@ -24,11 +24,32 @@ const CHUNK: usize = 128 * 1024;
 /// How long a list of names can be that a server gives.
 const NAMES: u64 = 64 << 20;
 
+/// The name of a file here.
+struct Local {
+    name: Vec<u8>,
+    /// The user typed it, so `-` and `|COMMAND` are no files. What a pattern
+    /// finds is a file whatever its name is, because others can choose that.
+    typed: bool,
+}
+impl Local {
+    fn typed(name: &[u8]) -> Self {
+        Self {
+            name: name.to_vec(),
+            typed: true,
+        }
+    }
+    fn is_file(&self) -> bool {
+        !self.typed || self.name != b"-" && !self.name.starts_with(b"|")
+    }
+}
+
 /// Where the bytes go here.
-enum Place<'a> {
+enum Place {
     Screen,
-    Command(&'a [u8]),
-    File(&'a [u8], Start),
+    Command(Vec<u8>),
+    File(Vec<u8>, Start),
+    /// The first name with a number after it that no file has.
+    Unique(Vec<u8>, Start),
 }
 #[derive(Clone, Copy)]
 enum Start {
@@ -40,47 +61,91 @@ enum Start {
     /// this folder.
     Chosen,
 }
-impl<'a> Place<'a> {
-    /// What a name that the user typed means.
-    fn named(name: &'a [u8], start: Start) -> Self {
-        match name {
-            b"-" => Self::Screen,
-            [b'|', command @ ..] => Self::Command(command),
-            _ => Self::File(name, start),
+impl Place {
+    fn named(local: &Local, start: Start) -> Self {
+        match &local.name[..] {
+            name if local.is_file() => Self::File(name.to_vec(), start),
+            [b'|', command @ ..] => Self::Command(command.to_vec()),
+            _ => Self::Screen,
+        }
+    }
+    /// What messages call it.
+    fn name(&self) -> Vec<u8> {
+        match self {
+            Self::Screen => b"-".to_vec(),
+            Self::Command(command) => [b"|", &command[..]].concat(),
+            Self::File(name, _) | Self::Unique(name, _) => name.clone(),
         }
     }
     fn open(&self) -> io::Result<Sink> {
-        Ok(match *self {
+        Ok(match self {
             Self::Screen => Sink::Screen,
             Self::Command(command) => Sink::Command(shell(command).stdin(Stdio::piped()).spawn()?),
-            Self::File(name, start) => {
-                let name = OsStr::from_bytes(name);
-                let mut options = File::options();
-                Sink::File(match start {
-                    Start::New => File::create(name)?,
-                    Start::End => options.append(true).create(true).open(name)?,
-                    Start::At(place) => {
-                        let mut file = options.write(true).open(name)?;
-                        file.seek(SeekFrom::Start(place))?;
-                        file
-                    }
-                    Start::Chosen => chosen(&mut options, Path::new(name))?,
-                })
-            }
+            Self::File(name, start) => Sink::File(create(name, *start, false)?),
+            Self::Unique(name, start) => Sink::File(unique(name, *start)?),
         })
     }
 }
-fn chosen(options: &mut OpenOptions, name: &Path) -> io::Result<File> {
-    let inside = |part| matches!(part, Component::Normal(_) | Component::CurDir);
-    let flags = bu_sys::OpenFlags::NOFOLLOW | bu_sys::OpenFlags::NONBLOCK;
-    if name.components().all(inside) {
-        let options = options.write(true).create(true).truncate(false);
-        let file = options.custom_flags(flags as i32).open(name)?;
-        let data = file.metadata()?;
-        if data.is_file() && data.nlink() == 1 {
-            file.set_len(0)?;
-            return Ok(file);
+/// Make the first file of these names that is not there. Another program can
+/// take a name at any moment, so only the one that this call makes is free.
+fn unique(name: &[u8], start: Start) -> io::Result<File> {
+    for name in names::numbered(name) {
+        match create(&name, start, true) {
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+            result => return result,
         }
+    }
+    Err(io::Error::other("can't find unique file name"))
+}
+/// Open a file to write. `new` wants one that is not there yet.
+fn create(name: &[u8], start: Start, new: bool) -> io::Result<File> {
+    let name = OsStr::from_bytes(name);
+    match start {
+        Start::New if new => File::create_new(name),
+        Start::New => File::create(name),
+        Start::End => File::options().append(true).create(true).open(name),
+        Start::At(place) => {
+            let mut file = File::options().write(true).open(name)?;
+            // What is after the place is not of the file that comes.
+            let data = file.metadata()?;
+            if data.is_file() && data.len() > place {
+                file.set_len(place)?;
+            }
+            file.seek(SeekFrom::Start(place))?;
+            Ok(file)
+        }
+        Start::Chosen => chosen(Path::new(name), new),
+    }
+}
+/// Go from folder to folder, and follow no link on the way.
+fn chosen(name: &Path, new: bool) -> io::Result<File> {
+    let mut folder: Option<File> = None;
+    let parts = name.components().filter(|part| *part != Component::CurDir);
+    let mut parts = parts.peekable();
+    while let Some(Component::Normal(part)) = parts.next() {
+        let entry = Entry {
+            parent: folder.as_ref(),
+            name: Path::new(part),
+        };
+        if parts.peek().is_some() {
+            folder = Some(entry.pin_directory_nofollow()?);
+            continue;
+        }
+        if !new {
+            match entry.open_write_nofollow() {
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Ok(file) => {
+                    let data = file.metadata()?;
+                    if !data.is_file() || data.nlink() != 1 {
+                        break;
+                    }
+                    file.set_len(0)?;
+                    return Ok(file);
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        return entry.create_new(0o666);
     }
     Err(io::Error::other(
         "not a safe place for a name from the server",
@@ -299,12 +364,17 @@ fn report(time: Duration, bytes: u64, verb: &str) -> io::Result<()> {
 }
 
 impl Client {
-    /// The name that the user typed, or the first one that a pattern finds.
-    fn first(&self, name: &[u8]) -> Vec<u8> {
-        if !self.set.glob || name == b"-" || name.starts_with(b"|") {
-            return name.to_vec();
+    /// The files here that a word stands for, which is one at least.
+    fn here(&self, word: &[u8]) -> Vec<Local> {
+        let typed = Local::typed(word);
+        if !self.set.glob || !typed.is_file() {
+            return vec![typed];
         }
-        names::local(name).swap_remove(0)
+        let names = names::local(word).into_iter();
+        names.map(|name| Local { name, typed: false }).collect()
+    }
+    fn first(&self, word: &[u8]) -> Local {
+        self.here(word).swap_remove(0)
     }
     fn tell_names(&self, local: &[u8], remote: &[u8]) -> io::Result<()> {
         if self.set.verbose {
@@ -368,12 +438,7 @@ impl Client {
         let Some(stream) = self.begin(verb, remote, offset, "receive")? else {
             return Ok(());
         };
-        let name = match place {
-            Place::Screen => b"-".to_vec(),
-            Place::Command(command) => [b"|", command].concat(),
-            Place::File(name, _) => name.to_vec(),
-        };
-        let label = [b"local: ", &name[..]].concat();
+        let label = [b"local: ", &place.name()[..]].concat();
         let mut sink = match place.open() {
             Ok(sink) => sink,
             Err(error) => {
@@ -416,37 +481,37 @@ impl Client {
     }
 
     /// Take a file to the server.
-    fn send(&mut self, verb: &[u8], local: &[u8], remote: &[u8], names: bool) -> io::Result<()> {
+    fn send(&mut self, verb: &[u8], local: &Local, remote: &[u8], names: bool) -> io::Result<()> {
         if names {
-            self.tell_names(local, remote)?;
+            self.tell_names(&local.name, remote)?;
         }
-        let label = [b"local: ", local].concat();
+        // It is for this file, also if that is not there.
+        let offset = std::mem::take(&mut self.set.restart);
+        let label = [b"local: ", &local.name[..]].concat();
         let failed = |error: io::Error| {
             complain(&label, &error);
             told()
         };
-        let offset = self.set.restart;
-        let source = match local {
-            b"-" => None,
+        let source = match &local.name[..] {
+            name if local.is_file() => {
+                let path = OsStr::from_bytes(name);
+                // Do not open a device or wait for a pipe.
+                if !std::fs::metadata(path).map_err(failed)?.is_file() {
+                    say(&[name, b": not a plain file."].concat())?;
+                    return Err(told());
+                }
+                let mut file = File::open(path).map_err(failed)?;
+                inside(offset, &file.metadata()?).map_err(failed)?;
+                file.seek(SeekFrom::Start(offset)).map_err(failed)?;
+                Some(Source::File(file))
+            }
             [b'|', command @ ..] => {
                 let mut command = shell(command);
                 let child = command.stdin(Stdio::null()).stdout(Stdio::piped()).spawn();
                 Some(Source::Command(child.map_err(failed)?))
             }
-            _ => {
-                let name = OsStr::from_bytes(local);
-                // Do not open a device or wait for a pipe.
-                if !std::fs::metadata(name).map_err(failed)?.is_file() {
-                    say(&[local, b": not a plain file."].concat())?;
-                    return Err(told());
-                }
-                let mut file = File::open(name).map_err(failed)?;
-                inside(offset, &file.metadata()?).map_err(failed)?;
-                file.seek(SeekFrom::Start(offset)).map_err(failed)?;
-                Some(Source::File(file))
-            }
+            _ => None,
         };
-        self.set.restart = 0;
         self.settle(self.set.kind)?;
         let watch = Watch::new();
         let Some(stream) = self.begin(verb, Some(remote), offset, "send")? else {
@@ -500,18 +565,21 @@ impl Client {
         let remote = args.words[1].clone();
         let (local, typed) = match args.get(2) {
             Some(typed) => (self.first(typed), typed),
-            None => (self.set.changes.arriving(&remote), &remote[..]),
+            None => (
+                Local::typed(&self.set.changes.arriving(&remote)),
+                &remote[..],
+            ),
         };
-        let names = args.words.len() < 3 && local != typed;
+        let names = args.words.len() < 3 && local.name != typed;
         if self.proxied {
-            return self.relay(b"RETR", &remote, &local);
+            return self.relay(b"RETR", &remote, &local.name);
         }
         let mut start = match std::mem::take(&mut self.set.restart) {
             0 => Start::New,
             place => Start::At(place),
         };
-        let label = [b"local: ", &local[..]].concat();
-        let data = std::fs::metadata(OsStr::from_bytes(&local));
+        let label = [b"local: ", &local.name[..]].concat();
+        let data = std::fs::metadata(OsStr::from_bytes(&local.name));
         if name == "reget" {
             let data = data.map_err(|error| {
                 complain(&label, &error);
@@ -532,7 +600,7 @@ impl Client {
             if ours.map_or(0, |time| time.as_secs() as i64) >= theirs {
                 let text = [
                     b"Local file \"",
-                    &local[..],
+                    &local.name[..],
                     b"\" is newer than remote file \"",
                     &remote,
                     b"\"",
@@ -543,24 +611,20 @@ impl Client {
         self.fetch(&remote, &local, start, names)
     }
     /// Get one file. `names` shows both names.
-    fn fetch(&mut self, remote: &[u8], local: &[u8], start: Start, names: bool) -> io::Result<()> {
+    fn fetch(&mut self, remote: &[u8], local: &Local, start: Start, names: bool) -> io::Result<()> {
         if names {
-            self.tell_names(local, remote)?;
+            self.tell_names(&local.name, remote)?;
         }
-        let mut place = match start {
-            Start::Chosen => Place::File(local, start),
-            _ => Place::named(local, start),
+        let place = match (self.set.runique, Place::named(local, start)) {
+            (true, Place::File(name, Start::New | Start::Chosen)) => {
+                // Without one, do not even ask the server.
+                if !names::numbered(&name).any(|name| names::is_free(&name)) {
+                    return writeln!(io::stdout(), "runique: can't find unique file name.");
+                }
+                Place::Unique(name, start)
+            }
+            (_, place) => place,
         };
-        let unused;
-        if let (true, Place::File(name, Start::New | Start::Chosen)) =
-            (self.set.runique, &mut place)
-        {
-            let Some(name_now) = names::unused(name) else {
-                return writeln!(io::stdout(), "runique: can't find unique file name.");
-            };
-            unused = name_now;
-            *name = &unused;
-        }
         let offset = match start {
             Start::At(place) => place,
             _ => 0,
@@ -580,21 +644,21 @@ impl Client {
         let local = self.first(typed);
         let remote = match args.get(2) {
             Some(remote) => remote.to_vec(),
-            None => self.set.changes.leaving(&local),
+            None => self.set.changes.leaving(&local.name),
         };
         if self.proxied {
-            return self.relay(verb, &local, &remote);
+            return self.relay(verb, &local.name, &remote);
         }
-        let names = local != *typed || args.words.len() < 3 && remote != local;
+        let names = local.name != *typed || args.words.len() < 3 && remote != local.name;
         self.send(verb, &local, &remote, names)
     }
 
     /// Whether the user wants a list in this file.
-    fn agrees(&mut self, local: &[u8]) -> io::Result<bool> {
-        if !self.set.ask || local == b"-" || local.starts_with(b"|") {
+    fn agrees(&mut self, local: &Local) -> io::Result<bool> {
+        if !self.set.ask || !local.is_file() {
             return Ok(true);
         }
-        let question = [b"output to local-file: ", local, b"? "].concat();
+        let question = [b"output to local-file: ", &local.name[..], b"? "].concat();
         Ok(!no(&self.input.ask(&question)?))
     }
     pub fn list(&mut self, verb: &[u8], name: &str, args: &Args) -> io::Result<()> {
@@ -602,7 +666,9 @@ impl Client {
             let text = format!("usage: {name} remote-directory local-file");
             return say(text.as_bytes());
         }
-        let local = args.get(2).map_or(b"-".to_vec(), |name| self.first(name));
+        let local = args
+            .get(2)
+            .map_or_else(|| Local::typed(b"-"), |name| self.first(name));
         if !self.agrees(&local)? {
             return Ok(());
         }
@@ -683,12 +749,28 @@ impl Client {
                 if watch.check().is_err() {
                     return Err(self.stop("receive"));
                 }
-                self.link()?.session.end()?;
+                let reply = self.link()?.session.end()?;
                 if result? == NAMES {
                     return Err(io::Error::other("the list of names is too long"));
                 }
-                let found = list.split(|b| *b == b'\n').filter(|name| !name.is_empty());
-                names.extend(found.map(<[u8]>::to_vec));
+                // The last name could be the start of another one.
+                if reply[0] != b'2' && !list.is_empty() {
+                    complain(
+                        pattern,
+                        &io::Error::other("the list of names is not complete"),
+                    );
+                    continue;
+                }
+                for name in list.split(|b| *b == b'\n').filter(|name| !name.is_empty()) {
+                    match names::listed(pattern, name) {
+                        Some(name) => names.push(name),
+                        None => {
+                            let pattern = String::from_utf8_lossy(pattern);
+                            let text = format!("not a name that {pattern} stands for");
+                            complain(name, &io::Error::other(text));
+                        }
+                    }
+                }
             }
             Ok(names)
         };
@@ -711,12 +793,8 @@ impl Client {
         // The server whose files these are. With `proxy`, the first one has
         // those that `mget` takes to the second one.
         let swap = self.proxied && name == "mget";
-        let files = match name {
-            "mput" if !self.proxied && self.set.glob => patterns
-                .iter()
-                .flat_map(|name| names::local(name))
-                .collect(),
-            "mput" if !self.proxied => patterns.to_vec(),
+        let files: Vec<_> = match name {
+            "mput" if !self.proxied => patterns.iter().flat_map(|word| self.here(word)).collect(),
             _ => {
                 if swap {
                     std::mem::swap(&mut self.main, &mut self.other);
@@ -725,7 +803,8 @@ impl Client {
                 if swap {
                     std::mem::swap(&mut self.main, &mut self.other);
                 }
-                files?
+                let names = files?.into_iter();
+                names.map(|name| Local { name, typed: false }).collect()
             }
         };
         for (at, file) in files.iter().enumerate() {
@@ -734,7 +813,8 @@ impl Client {
         }
         Ok(())
     }
-    fn one(&mut self, name: &str, file: &[u8]) -> io::Result<()> {
+    fn one(&mut self, name: &str, local: &Local) -> io::Result<()> {
+        let file = &local.name[..];
         if self.set.ask {
             let question = [name.as_bytes(), b" ", file, b"? "].concat();
             if no(&self.input.ask(&question)?) {
@@ -749,6 +829,10 @@ impl Client {
                     return self.relay(b"RETR", file, &local);
                 }
                 let names = !self.set.ask || local != file;
+                let local = Local {
+                    name: local,
+                    typed: false,
+                };
                 self.fetch(file, &local, Start::Chosen, names)
             }
             _ => {
@@ -758,7 +842,7 @@ impl Client {
                     return self.relay(verb, file, &remote);
                 }
                 let names = !self.set.ask || remote != file;
-                self.send(verb, file, &remote, names)
+                self.send(verb, local, &remote, names)
             }
         }
     }
@@ -783,12 +867,11 @@ impl Client {
         self.set.restart = 0;
         self.agree()?;
         // The second server waits, and the first one connects.
-        let reply = self.command(b"PASV", None)?;
-        let Some(address) = bu_ftp::passive_address(&reply) else {
+        let Some(address) = self.link()?.session.wait_for_server()? else {
             return Err(io::Error::other("the second server has no PASV"));
         };
         std::mem::swap(&mut self.main, &mut self.other);
-        let result = self.cross(store, back, from, to, &address);
+        let result = self.cross(store, back, from, to, address.as_bytes());
         std::mem::swap(&mut self.main, &mut self.other);
         if result? {
             self.tell_names(if back { from } else { to }, if back { to } else { from })?;
@@ -850,7 +933,55 @@ fn end(sink: Sink) {
 
 #[cfg(test)]
 mod tests {
-    use super::seconds;
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn names_from_a_server_stay_below_this_folder() {
+        let root = std::env::temp_dir().join(format!("ftp-chosen-{}", std::process::id()));
+        fs::create_dir_all(root.join("in/sub")).unwrap();
+        fs::create_dir_all(root.join("out")).unwrap();
+        for file in ["in/sub/a", "out/a", "in/two"] {
+            fs::write(root.join(file), "old").unwrap();
+        }
+        fs::hard_link(root.join("in/two"), root.join("in/both")).unwrap();
+        std::os::unix::fs::symlink("../out", root.join("in/link")).unwrap();
+        std::os::unix::fs::symlink("../out/a", root.join("in/file")).unwrap();
+        std::env::set_current_dir(root.join("in")).unwrap();
+        let open = |name: &str, new| chosen(Path::new(name), new);
+        for name in ["link/a", "link/b", "file", "two", "../out/a", "none/a", "."] {
+            assert!(open(name, false).is_err(), "{name}");
+        }
+        assert!(open(root.join("out/a").to_str().unwrap(), false).is_err());
+        assert_eq!(fs::read("../out/a").unwrap(), b"old");
+        assert!(!root.join("out/b").exists());
+
+        open("./sub/a", false).unwrap().write_all(b"n").unwrap();
+        assert_eq!(fs::read("sub/a").unwrap(), b"n");
+        let mut file = unique(b"sub/a", Start::Chosen).unwrap();
+        file.write_all(b"1").unwrap();
+        unique(b"sub/a", Start::New).unwrap();
+        assert_eq!(fs::read("sub/a.1").unwrap(), b"1");
+        assert!(root.join("in/sub/a.2").exists());
+
+        fs::write("whole", "0123456789").unwrap();
+        create(b"whole", Start::At(2), false)
+            .unwrap()
+            .write_all(b"ab")
+            .unwrap();
+        assert_eq!(fs::read("whole").unwrap(), b"01ab");
+
+        // Only a word that the user typed can be a command.
+        fs::write("|touch ran", "").unwrap();
+        fs::write("-", "").unwrap();
+        let client = Client::new(Input::new().unwrap());
+        assert!(client.here(b"|*")[0].typed && client.here(b"-")[0].typed);
+        for pattern in ["?touch*", "[-]", "{-,x}"] {
+            assert!(client.here(pattern.as_bytes()).iter().all(Local::is_file));
+        }
+        std::env::set_current_dir("/").unwrap();
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn times_count_leap_days() {

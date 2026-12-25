@@ -27,12 +27,26 @@ impl<'a> Words<'a> {
         self.0 = &self.0[end + 1..];
         Some(line)
     }
+    /// The next word that is no value. A `#` in its place begins a comment, which
+    /// goes to the end of the line.
+    fn keyword(&mut self) -> Option<Vec<u8>> {
+        loop {
+            let start = self.0.iter().position(|b| !is_space(b))?;
+            self.0 = &self.0[start..];
+            if self.0[0] != b'#' {
+                return self.next();
+            }
+            self.line()?;
+        }
+    }
+}
+fn is_space(b: &u8) -> bool {
+    matches!(b, b' ' | b'\t' | b'\n' | b',')
 }
 impl Iterator for Words<'_> {
     type Item = Vec<u8>;
     fn next(&mut self) -> Option<Vec<u8>> {
-        let space = |b: &u8| matches!(b, b' ' | b'\t' | b'\n' | b',');
-        let start = self.0.iter().position(|b| !space(b))?;
+        let start = self.0.iter().position(|b| !is_space(b))?;
         self.0 = &self.0[start..];
         let quoted = self.0[0] == b'"';
         let mut word = Vec::new();
@@ -41,7 +55,7 @@ impl Iterator for Words<'_> {
             match b {
                 b'\\' => word.extend(bytes.next()),
                 b'"' if quoted => break,
-                b if !quoted && space(b) => {
+                b if !quoted && is_space(b) => {
                     // The end of the line can end a macro's name.
                     self.0 = &self.0[self.0.len() - bytes.as_slice().len() - 1..];
                     return Some(word);
@@ -59,16 +73,25 @@ impl Iterator for Words<'_> {
 fn entry(text: &[u8], host: &[u8], private: bool) -> Result<Entry, &'static str> {
     let mut words = Words(text);
     let mut found = Entry::default();
-    while let Some(word) = words.next() {
+    while let Some(word) = words.keyword() {
         match &word[..] {
             b"machine"
                 if words
                     .next()
                     .is_some_and(|name| name.eq_ignore_ascii_case(host)) => {}
             b"default" => {}
+            // The entry of another host.
+            b"login" | b"password" | b"account" => {
+                words.next();
+                continue;
+            }
+            b"macdef" => {
+                while words.line().is_some_and(|line| !line.is_empty()) {}
+                continue;
+            }
             _ => continue,
         }
-        while let Some(word) = words.next() {
+        while let Some(word) = words.keyword() {
             match &word[..] {
                 b"machine" | b"default" => break,
                 b"login" => found.user = words.next(),
@@ -128,7 +151,9 @@ mod tests {
     use super::*;
 
     const TEXT: &[u8] = b"# a comment\nmachine other login x password y\n\
-        machine Host\n\tlogin fred\n\tpassword \"se cret#1\" account a\\ b\n\
+        macdef m\nmachine host login no\n\nmachine third login machine password host\n\
+        # machine host login olduser \\\n\
+        machine Host # login old\n\tlogin fred\n\tpassword \"se cret#1\" account a\\ b\n\
         macdef init\npwd\nsize $1\n\ndefault login anonymous password me@\n";
 
     #[test]

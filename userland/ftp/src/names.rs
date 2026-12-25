@@ -220,11 +220,13 @@ pub fn local(pattern: &[u8]) -> Vec<Vec<u8>> {
         .collect();
     found
 }
+fn is_wild(text: &[u8]) -> bool {
+    text.iter().any(|b| matches!(b, b'*' | b'?' | b'['))
+}
 /// The files that `*`, `?`, and `[]` find. Nothing means a text without them,
 /// or that no file has such a name.
 fn files(text: &[u8]) -> Option<Vec<Vec<u8>>> {
-    let wild = |part: &[u8]| part.iter().any(|b| matches!(b, b'*' | b'?' | b'['));
-    if !wild(text) {
+    if !is_wild(text) {
         return None;
     }
     let mut found = vec![Vec::new()];
@@ -234,7 +236,7 @@ fn files(text: &[u8]) -> Option<Vec<Vec<u8>>> {
         for path in found {
             let folder: &[u8] = if path.is_empty() { b"." } else { &path };
             let mut names = vec![part.to_vec()];
-            if wild(part) {
+            if is_wild(part) {
                 names = entries(folder, part).unwrap_or_default();
             }
             next.extend(names.into_iter().map(|name| [&path[..], &name].concat()));
@@ -263,13 +265,61 @@ fn entries(folder: &[u8], pattern: &[u8]) -> io::Result<Vec<Vec<u8>>> {
     Ok(names)
 }
 
-/// A name for `runique`, which no file here has: this one with a number after
-/// it, also when there is no such file yet.
-pub fn unused(name: &[u8]) -> Option<Vec<u8>> {
-    let free = |name: &[u8]| fs::symlink_metadata(OsStr::from_bytes(name)).is_err();
-    (1..=99)
-        .map(|number| [name, format!(".{number}").as_bytes()].concat())
-        .find(|name| free(name))
+/// The names for `runique`: this one with a number after it, also when there is
+/// no such file yet.
+pub fn numbered(name: &[u8]) -> impl Iterator<Item = Vec<u8>> + '_ {
+    (1..=99).map(move |number| [name, format!(".{number}").as_bytes()].concat())
+}
+pub fn is_free(name: &[u8]) -> bool {
+    fs::symlink_metadata(OsStr::from_bytes(name)).is_err()
+}
+
+/// The path of a file that a server names in its list for a pattern. Nothing
+/// means that the user did not ask for it: the name has to fit the pattern, or
+/// to be in the folder that a text without `*`, `?`, and `[]` is. Some servers
+/// leave the folder out of the names.
+pub fn listed(pattern: &[u8], name: &[u8]) -> Option<Vec<u8>> {
+    braces(pattern)
+        .iter()
+        .find_map(|pattern| listed_for(pattern, name))
+}
+fn listed_for(pattern: &[u8], name: &[u8]) -> Option<Vec<u8>> {
+    fn path(text: &[u8]) -> Vec<&[u8]> {
+        let parts = text.split(|b| *b == b'/');
+        parts.filter(|part| !matches!(*part, b"" | b".")).collect()
+    }
+    fn is_hidden(name: &[u8]) -> bool {
+        name.starts_with(b".")
+    }
+    let fits = |pattern: &[u8], name: &[u8]| {
+        // Some servers do not tell capital letters from small ones.
+        pattern == name
+            || name != b".."
+                && (!is_hidden(name) || is_hidden(pattern))
+                && bu_walk::matches_bytes(pattern, name, true)
+    };
+    let (wanted, found) = (path(pattern), path(name));
+    let last = *found.last()?;
+    let rooted = name.starts_with(b"/");
+    if rooted == pattern.starts_with(b"/")
+        && found.len() >= wanted.len()
+        && wanted
+            .iter()
+            .zip(&found)
+            .all(|(one, other)| fits(one, other))
+    {
+        let inside = found.len() == wanted.len() + 1 && !is_wild(pattern) && !is_hidden(last);
+        return (found.len() == wanted.len() || inside).then(|| name.to_vec());
+    }
+    if rooted || found.len() > 1 {
+        return None;
+    }
+    let folder = match pattern.iter().rposition(|b| *b == b'/') {
+        Some(at) if wanted.last().is_some_and(|part| fits(part, last)) => &pattern[..at],
+        _ if is_hidden(last) => return None,
+        _ => pattern.strip_suffix(b"/").unwrap_or(pattern),
+    };
+    (!is_wild(folder)).then(|| [folder, b"/", last].concat())
 }
 
 /// The text of a macro with its words in it: `$0` is its name, and `$1` the
@@ -350,6 +400,51 @@ mod tests {
                 String::from_utf8(out).unwrap(),
                 wanted,
                 "{name} {from} {to}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_server_names_only_what_the_pattern_asks_for() {
+        for (pattern, name, wanted) in [
+            ("*.txt", "a.txt", Some("a.txt")),
+            ("*.txt", "A.TXT", Some("A.TXT")),
+            ("*.txt", ".ssh/authorized_keys", None),
+            ("*.txt", ".txt", None),
+            ("*.txt", "a.txt/b", None),
+            ("*", "bin/ls", None),
+            ("*", ".bashrc", None),
+            (".*", ".bashrc", Some(".bashrc")),
+            (".*", "..", None),
+            ("*", "/etc/passwd", None),
+            ("*", "../x", None),
+            ("*/*", "a/b", Some("a/b")),
+            ("*/*", "../b", None),
+            ("../*", "../b", Some("../b")),
+            ("/pub/*", "/pub/a", Some("/pub/a")),
+            ("{a,b}*", "bc", Some("bc")),
+            ("./a", "a", Some("a")),
+            ("a b", "a b", Some("a b")),
+            // The names in a folder, with it and without it.
+            ("archive", "archive/report", Some("archive/report")),
+            ("archive", "report", Some("archive/report")),
+            ("archive", "archive/.x", None),
+            ("archive", ".x", None),
+            ("archive", "archive/a/b", None),
+            ("archive", "other/report", None),
+            ("arch*", "report", None),
+            (".", "report", Some("report")),
+            ("old/arch/", "report", Some("old/arch/report")),
+            ("old/*.txt", "a.txt", Some("old/a.txt")),
+            ("old/*.txt", "a.c", None),
+            ("o*/*.txt", "a.txt", None),
+            ("old/a", "a", Some("old/a")),
+        ] {
+            let found = listed(pattern.as_bytes(), name.as_bytes());
+            assert_eq!(
+                found.as_deref(),
+                wanted.map(str::as_bytes),
+                "{pattern} {name}"
             );
         }
     }
