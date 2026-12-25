@@ -264,15 +264,15 @@ Wonderland is pre-release, and being on the list does not mean that every option
   and modes for these commands. 5,190 of them, or 59.4%, are used by at least one test case.
   Of the 2,235 marked as being in daily use, 2,035 are, or 91%. `tar`, `find`, `grep`,
   `sed`, `sort`, `ls`, `cp`, `dd`, `dig`, and `wget` have a case for every option listed, and
-  `curl` has one for 258 of 269. But `e2fsck` has one for only 8 of 22, and `fdisk` for 8 of
-  20. An option without a case may work, may be missing, or may be wrong.
+  `curl` has one for 258 of 269. But `e2fsck` has one for only 10 of 22, and `fdisk` for 8
+  of 20. An option without a case may work, may be missing, or may be wrong.
 - **Limits.** Some commands do much less than their namesakes. `curl` has no Kerberos logins,
   does not speak SMB or RTMP, and takes a password-protected SSH key in OpenSSH's own format
   only from the agent. `sudo`, `su`, and `login` check the yescrypt password hashes that Debian
   makes only on Linux, with the system's libcrypt, and not in a [static
   build](#a-static-linux-binary). `e2fsck` replays journals, and checks and repairs ext2, ext3,
-  and ext4, but leaves some damage with a word and status 4, such as a block claimed twice, and
-  does not read a damaged superblock from its copy. `resize2fs` and `debugfs` change only ext2.
+  and ext4, but does not look for bad blocks or show progress, and takes a damaged index of a
+  directory away instead of making it again. `resize2fs` and `debugfs` change only ext2.
   `fdisk` and `sfdisk` show logical partitions, but do not change them. `objdump` disassembles
   AArch64 only. `man` and `nroff` do not format equations or pictures. `sshd` and `ftpd` accept
   connections only on Breenix, where `sshd` takes only public-key logins and forwards no ports.
@@ -487,13 +487,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 13,990 cases. bcapture records the 12,908 marked
-`"source":"gnu"`, and the 1,082 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 13,419 rows, for 580 commands: 13,300 name a pinned reference
+The suites' manifests hold 14,006 cases. bcapture records the 12,926 marked
+`"source":"gnu"`, and the 1,080 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 13,437 rows, for 580 commands: 13,318 name a pinned reference
 program (436 of them with a `manual:` note, for a case bcapture did not record), 103
 record our own build's output checked by decoding it with the reference, and 16 name
-no reference (`none`): Breenix-only cases with no reference golden. 608 of 13,990
-cases have no ORACLE row (608 of the 1,082 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 606 of 14,006
+cases have no ORACLE row (606 of the 1,080 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

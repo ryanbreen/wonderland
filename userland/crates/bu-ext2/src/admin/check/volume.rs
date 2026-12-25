@@ -3,8 +3,10 @@
 use super::super::files::is_directory;
 use super::super::layout::*;
 use super::super::*;
+use super::copies::{load, Loaded, Source};
 use super::maps::{Blocks, Inodes, USED};
-use super::{Census, Event, Halt, Mode, Problem, Tell};
+use super::pages::Kept;
+use super::{Census, Event, Halt, Mode, Problem, Request, Tell};
 use crate::crc::{crc32c, inode_sum};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -44,6 +46,25 @@ pub(super) enum End {
     /// It ended before the last pass.
     Stopped,
 }
+/// What a check finds out that it should have known from the start.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Learned {
+    Group(usize),
+    /// An inode, and the mode that it has.
+    Mode(usize, usize),
+}
+/// The repairs that were agreed on at some time.
+pub(super) struct Before {
+    sb: Vec<u8>,
+    staged: BTreeMap<usize, Vec<u8>>,
+    copied: BTreeMap<usize, (usize, usize)>,
+    table: Vec<u8>,
+    changed: BTreeSet<usize>,
+    blank: Vec<std::ops::Range<usize>>,
+    remake_journal: bool,
+    reseeded: bool,
+    in_pieces: Option<usize>,
+}
 pub(super) struct Volume<'a> {
     pub f: &'a mut File,
     pub disk: Disk,
@@ -53,6 +74,11 @@ pub(super) struct Volume<'a> {
     pub table: Vec<u8>,
     /// The groups whose descriptors change.
     pub changed: BTreeSet<usize>,
+    source: Source,
+    /// The group whose copy stands for the superblock.
+    pub copy: Option<usize>,
+    /// The descriptors are copies.
+    pub old: bool,
     pub time: usize,
     pub mode: Mode,
     pub tell: Tell<'a>,
@@ -64,6 +90,41 @@ pub(super) struct Volume<'a> {
     pub blocks: Blocks,
     /// The blocks that more than one thing uses.
     pub twice: Blocks,
+    /// Those that the filesystem needs for itself.
+    pub fixed: Blocks,
+    /// The inodes whose lists of blocks are made again, without what was damaged.
+    pub mend: Vec<usize>,
+    /// Blocks moved, so that the check goes back to the first pass.
+    pub redo: bool,
+    /// The bitmaps and the counts of the groups are those of a sound volume.
+    pub counted: bool,
+    /// The last pass that was begun, which is not said again.
+    pub shown: u8,
+    /// Where to look for free blocks next.
+    pub near: usize,
+    /// The blocks that were free and are taken by a repair.
+    pub taken: Blocks,
+    /// Some of them were taken before all names were read.
+    pub doubtful: bool,
+    /// The blocks of old lists that are not used any more.
+    pub spared: Blocks,
+    /// How many blocks are still to be taken for copies.
+    pub owed: usize,
+    /// What had the check begin again: groups whose descriptors hid inodes, and
+    /// inodes with the wrong type.
+    pub learned: Vec<Learned>,
+    /// Free blocks that zeros go to.
+    pub blank: Vec<std::ops::Range<usize>>,
+    /// The journal was taken away, and a new one takes its place.
+    pub remake_journal: bool,
+    /// The inode of the journal, if it was damaged and is right in memory alone.
+    pub journal_inode: Option<Vec<u8>>,
+    /// The inode with the room for more groups is made again.
+    pub remake_room: bool,
+    /// Entries that had no room in the block of their directory.
+    pub homeless: Vec<(usize, Kept)>,
+    /// The questions that were answered with a no, which are not asked again.
+    pub declined: BTreeSet<String>,
     pub nodes: Inodes,
     /// In the order of their inodes.
     pub folders: Vec<Folder>,
@@ -73,6 +134,8 @@ pub(super) struct Volume<'a> {
     pub named: Option<Vec<u8>>,
     /// Directories with names that may have changed without a trace.
     pub unsure: BTreeSet<usize>,
+    /// The hashes in indexes may be of another seed than the superblock has.
+    pub reseeded: bool,
     /// Directories with a name that stands twice in one block.
     pub again: BTreeSet<usize>,
     /// The directory /lost+found.
@@ -84,66 +147,118 @@ pub(super) struct Volume<'a> {
     /// A file is longer than the first ext2 allows.
     pub large: bool,
     pub fragmented: usize,
+    /// How many there were before some of them got copies of blocks.
+    pub in_pieces: Option<usize>,
     pub census: Census,
 }
 impl<'a> Volume<'a> {
     pub fn new(
         f: &'a mut File,
-        disk: Disk,
-        mode: Mode,
-        time: usize,
+        loaded: Loaded,
+        source: Source,
+        request: Request,
         tell: Tell<'a>,
-    ) -> Result<Self> {
-        let table = descriptors(f, &disk)?;
+    ) -> Self {
+        let Loaded {
+            disk,
+            table,
+            copy,
+            old,
+        } = loaded;
         let label = disk.sb[120..136]
             .split(|&b| b == 0)
             .next()
             .unwrap()
             .to_vec();
-        Ok(Self {
+        Self {
             blocks: Blocks::new(disk.first, disk.per, disk.count),
             twice: Blocks::new(disk.first, disk.per, disk.count),
+            fixed: Blocks::new(disk.first, disk.per, disk.count),
+            mend: Vec::new(),
+            redo: false,
+            counted: false,
+            shown: 0,
+            near: disk.first,
+            taken: Blocks::new(disk.first, disk.per, disk.count),
+            doubtful: false,
+            owed: 0,
+            spared: Blocks::new(disk.first, disk.per, disk.count),
+            learned: Vec::new(),
+            blank: Vec::new(),
+            remake_journal: false,
+            journal_inode: None,
+            remake_room: false,
+            homeless: Vec::new(),
+            declined: BTreeSet::new(),
             nodes: Inodes::new(disk.ipg, disk.count),
             folders: Vec::new(),
             pages: Vec::new(),
             shared: BTreeMap::new(),
             named: None,
             unsure: BTreeSet::new(),
+            reseeded: false,
             again: BTreeSet::new(),
             lost: None,
             given: None,
             reached: Vec::new(),
             large: false,
             fragmented: 0,
+            in_pieces: None,
             census: Census::default(),
             was: disk.sb.clone(),
             f,
-            disk,
             table,
-            changed: BTreeSet::new(),
-            time,
-            mode,
+            changed: if old {
+                (0..disk.count).collect()
+            } else {
+                BTreeSet::new()
+            },
+            source,
+            copy,
+            old,
+            time: request.time,
+            mode: request.mode,
             tell,
             label,
             tally: Tally::default(),
             written: 0,
-        })
+            disk,
+        }
     }
     /// Read the volume again, after the journal changed it.
     pub fn reload(&mut self) -> Result<()> {
-        let any = How {
-            any: true,
-            ..How::default()
-        };
-        self.disk = Disk::open(self.f, any)?;
-        self.table = descriptors(self.f, &self.disk)?;
+        // The journal can hold a sound superblock in the place of a damaged one.
+        let loaded = load(self.f, self.source, &mut |_| Ok(true))?;
+        (self.disk, self.table, self.old) = (loaded.disk, loaded.table, loaded.old);
+        self.copy = loaded.copy;
+        self.changed.clear();
+        if self.old {
+            self.changed.extend(0..self.disk.count);
+        }
         self.was = self.disk.sb.clone();
         self.restart();
+        if let Some(inode) = self.journal_inode.clone() {
+            if self.journal_places(8).is_none() {
+                self.stage_inode(8, inode)?;
+            }
+        }
         Ok(())
+    }
+    /// Have the superblock name the journal, also when nothing else changes.
+    pub fn journal_is(&mut self, n: usize) {
+        for sb in [&mut self.disk.sb, &mut self.was] {
+            put32(sb, 0xe0, n);
+            let compat = long(sb, 92) | JOURNAL;
+            put32(sb, 92, compat);
+        }
     }
     /// Leave the volume as it was after the replay of its journal.
     pub fn forget(&mut self) {
         self.disk.staged.clear();
+        self.disk.copied.clear();
+        self.forget_taken();
+        self.blank.clear();
+        self.remake_journal = false;
         self.changed.clear();
         let done = self.disk.incompat() & NEEDS_RECOVERY == 0;
         self.disk.sb = self.was.clone();
@@ -153,11 +268,77 @@ impl<'a> Volume<'a> {
         }
         (self.tally.modified, self.tally.repaired) = (false, false);
     }
+    fn forget_taken(&mut self) {
+        let disk = &self.disk;
+        self.taken = Blocks::new(disk.first, disk.per, disk.count);
+        self.spared = Blocks::new(disk.first, disk.per, disk.count);
+        self.doubtful = false;
+    }
+    /// The repairs so far.
+    pub fn before(&self) -> Before {
+        Before {
+            sb: self.disk.sb.clone(),
+            staged: self.disk.staged.clone(),
+            copied: self.disk.copied.clone(),
+            table: self.table.clone(),
+            changed: self.changed.clone(),
+            blank: self.blank.clone(),
+            remake_journal: self.remake_journal,
+            reseeded: self.reseeded,
+            in_pieces: self.in_pieces,
+        }
+    }
+    /// Go back to the repairs of a time when all blocks in use were not yet known,
+    /// if blocks were taken since that can be some of those. Only what was learned
+    /// stays.
+    pub fn go_back(&mut self, before: &Before) -> Result<()> {
+        let known = self.learned.split_last();
+        if known.is_some_and(|(last, others)| others.contains(last)) {
+            return Err(Error::other("the repairs did not come to an end"));
+        }
+        if self.taken.len() == 0 {
+            return Ok(());
+        }
+        self.disk.sb = before.sb.clone();
+        self.disk.staged = before.staged.clone();
+        self.disk.copied = before.copied.clone();
+        self.table = before.table.clone();
+        self.changed = before.changed.clone();
+        self.blank = before.blank.clone();
+        self.remake_journal = before.remake_journal;
+        self.reseeded = before.reseeded;
+        self.in_pieces = before.in_pieces;
+        self.forget_taken();
+        for i in 0..self.learned.len() {
+            match self.learned[i] {
+                Learned::Group(g) => self.whole_group(g),
+                Learned::Mode(n, mode) => self.edit_inode(n, |inode| put(inode, 0, mode))?,
+            }
+        }
+        Ok(())
+    }
+    /// Have all inodes of a group read, whatever it says of them.
+    fn whole_group(&mut self, g: usize) {
+        self.describe(g, |d| {
+            d.clear(INODES_UNUSED);
+            d.unused(0);
+        });
+    }
+    /// Begin the check again, with something that it should have known.
+    pub fn learn(&mut self, what: Learned) -> Error {
+        if let Learned::Group(g) = what {
+            self.whole_group(g);
+        }
+        self.learned.push(what);
+        Error::other(Halt::Restart)
+    }
     /// Forget what was found, to check again from the start.
     pub fn restart(&mut self) {
         let disk = &self.disk;
         self.blocks = Blocks::new(disk.first, disk.per, disk.count);
         self.twice = Blocks::new(disk.first, disk.per, disk.count);
+        self.fixed = Blocks::new(disk.first, disk.per, disk.count);
+        self.mend.clear();
         self.nodes = Inodes::new(disk.ipg, disk.count);
         self.folders.clear();
         self.pages.clear();
@@ -168,6 +349,10 @@ impl<'a> Volume<'a> {
         self.lost = None;
         self.given = None;
         self.reached.clear();
+        self.homeless.clear();
+        self.remake_room = false;
+        self.owed = 0;
+        self.counted = false;
         self.large = false;
         self.fragmented = 0;
         self.census = Census::default();
@@ -217,6 +402,14 @@ impl<'a> Volume<'a> {
             return Err(bad());
         }
         let size = self.disk.size;
+        let last = self.disk.copied.range(..first + count).next_back();
+        if last.is_some_and(|(&at, &(_, copied))| at + copied > first) {
+            let mut data = Vec::with_capacity(count * size);
+            for n in first..first + count {
+                data.extend(self.block(n)?);
+            }
+            return Ok(data);
+        }
         let mut data = read(self.f, first * size, count * size)?;
         for (n, block) in self.disk.staged.range(first..first + count) {
             data[(n - first) * size..(n - first + 1) * size].copy_from_slice(block);
@@ -264,6 +457,9 @@ impl<'a> Volume<'a> {
 
     /// Say what is wrong, and ask whether to repair it.
     pub fn ask(&mut self, problem: Problem) -> Result<bool> {
+        if self.declined.contains(&problem.text) && !problem.text.is_empty() {
+            return Ok(false);
+        }
         let stops = self.mode == Mode::Preen && problem.stops;
         let yes = (self.tell)(&self.label, Event::Problem(&problem))?
             && !stops
@@ -274,6 +470,9 @@ impl<'a> Volume<'a> {
             self.tally.repaired |= problem.counts;
         } else {
             self.tally.errors |= problem.stays;
+            if self.mode == Mode::Ask {
+                self.declined.insert(problem.text);
+            }
         }
         if stops {
             self.tally.errors = true;
@@ -292,6 +491,12 @@ impl<'a> Volume<'a> {
         self.tally.hidden = true;
         self.leave(problem)
     }
+    /// Ask about what hides which blocks or inodes are in use while it stays.
+    pub fn must(&mut self, problem: Problem) -> Result<bool> {
+        let yes = self.ask(problem)?;
+        self.tally.hidden |= !yes;
+        Ok(yes)
+    }
     /// The same for what shows that the inodes are not where they were looked for.
     /// What was to be repaired by then could be the data of a file.
     pub fn give_up(&mut self, problem: Problem) -> Result<()> {
@@ -309,9 +514,19 @@ impl<'a> Volume<'a> {
     }
     /// What was asked for, once for many of a kind.
     pub fn settled(&mut self, text: &str, done: bool) -> Result<()> {
+        let done = if done { "FIXED" } else { "IGNORED" };
+        (self.tell)(&self.label, Event::Settled(text, done)).map(|_| ())
+    }
+    /// The same for what is taken away.
+    pub fn cleared(&mut self, text: &str, done: bool) -> Result<()> {
+        let done = if done { "CLEARED" } else { "IGNORED" };
         (self.tell)(&self.label, Event::Settled(text, done)).map(|_| ())
     }
     pub fn pass(&mut self, n: u8) -> Result<()> {
+        if n <= self.shown {
+            return Ok(());
+        }
+        self.shown = n;
         (self.tell)(&self.label, Event::Pass(n)).map(|_| ())
     }
     pub fn say(&mut self, text: &str) -> Result<()> {
@@ -346,29 +561,72 @@ impl<'a> Volume<'a> {
     /// Write what was agreed on. A volume that was checked is clean from then on
     /// if all its errors are gone, and any other must be checked again.
     pub fn commit(&mut self, end: End) -> Result<()> {
-        let moved = !self.disk.staged.is_empty() || !self.changed.is_empty();
-        if self.looks() || end == End::Skipped && !moved && self.disk.sb == self.was {
+        if end == End::Stopped && self.doubtful {
+            // Not all is known that is in use, and what was taken may be some of it.
+            self.forget();
+            self.say("The repairs need blocks that may be in use, so nothing is changed.")?;
+        }
+        let moved = !self.disk.staged.is_empty()
+            || !self.disk.copied.is_empty()
+            || !self.changed.is_empty();
+        let same = self.disk.sb == self.was && self.copy.is_none();
+        if self.looks()
+            || end == End::Skipped && !moved && same
+            // A copy goes to the place of the first one with all that depends on it.
+            || end == End::Stopped && !moved && self.copy.is_some()
+        {
             return Ok(());
         }
         self.is_ours()?;
         let state = word(&self.disk.sb, 58);
+        let copies = std::mem::take(&mut self.disk.copied);
+        let copied = !copies.is_empty();
         let edits = std::mem::take(&mut self.disk.staged);
         let changed = std::mem::take(&mut self.changed);
         self.written += edits.len() * self.disk.size / 1024 + 1;
         if moved {
             self.write_marked()?;
         }
-        // Blocks that follow each other are written at once.
-        let mut run: (usize, Vec<u8>) = (0, Vec::new());
-        for (n, block) in edits {
-            let next = run.0 + run.1.len() / self.disk.size;
-            if n != next || run.1.len() > 1 << 20 {
-                write(self.f, run.0 * self.disk.size, &run.1)?;
-                run = (n, Vec::new());
+        // Whenever this is cut short, each file leads to all that it had: first come
+        // the blocks that nothing leads to yet, with copies of what was there before
+        // anything else is written, then the inodes, and then the rest.
+        let most = (1 << 20) / self.disk.size;
+        for (at, (from, count)) in copies {
+            for i in (0..count).step_by(most) {
+                let bytes = most.min(count - i) * self.disk.size;
+                let data = read(self.f, (from + i) * self.disk.size, bytes)?;
+                write(self.f, (at + i) * self.disk.size, &data)?;
+                self.written += bytes / 1024;
             }
-            run.1.extend(block);
         }
-        write(self.f, run.0 * self.disk.size, &run.1)?;
+        for range in std::mem::take(&mut self.blank) {
+            for at in range.clone().step_by(most) {
+                let bytes = most.min(range.end - at) * self.disk.size;
+                write(self.f, at * self.disk.size, &vec![0; bytes])?;
+                self.written += bytes / 1024;
+            }
+        }
+        let (new, edits): (Vec<_>, Vec<_>) =
+            edits.into_iter().partition(|&(n, _)| self.taken.has(n));
+        self.write_blocks(new)?;
+        if copied {
+            self.f.sync_all()?;
+        }
+        let mut tables: Vec<_> = (0..self.count()).map(|g| self.group(g).table).collect();
+        tables.sort_unstable();
+        let (inodes, edits): (Vec<_>, Vec<_>) = edits.into_iter().partition(|&(n, _)| {
+            let next = tables.partition_point(|&table| table <= n);
+            next > 0 && n < tables[next - 1] + self.disk.table
+        });
+        self.write_blocks(inodes)?;
+        let maps: BTreeSet<_> = (0..self.count())
+            .map(|g| self.group(g))
+            .flat_map(|group| [group.block_map, group.inode_map])
+            .collect();
+        let (maps, edits): (Vec<_>, Vec<_>) =
+            edits.into_iter().partition(|(n, _)| maps.contains(n));
+        self.write_blocks(edits)?;
+        self.write_blocks(maps)?;
         for g in changed {
             let (at, len) = (g * self.disk.desc, self.disk.desc);
             write(
@@ -400,6 +658,24 @@ impl<'a> Volume<'a> {
         }
         self.stamp();
         self.write_superblock()?;
+        self.f.sync_all()
+    }
+    /// Write blocks in their order, and wait until they are there. Those that follow
+    /// each other are written at once.
+    fn write_blocks(&mut self, blocks: Vec<(usize, Vec<u8>)>) -> Result<()> {
+        if blocks.is_empty() {
+            return Ok(());
+        }
+        let mut run: (usize, Vec<u8>) = (blocks[0].0, Vec::new());
+        for (n, block) in blocks {
+            let next = run.0 + run.1.len() / self.disk.size;
+            if n != next || run.1.len() > 1 << 20 {
+                write(self.f, run.0 * self.disk.size, &run.1)?;
+                run = (n, Vec::new());
+            }
+            run.1.extend(block);
+        }
+        write(self.f, run.0 * self.disk.size, &run.1)?;
         self.f.sync_all()
     }
     /// Before anything is written: the questions wait for answers, and the image
@@ -525,23 +801,6 @@ impl<'a> Volume<'a> {
             path => format!("{path}/{name}"),
         }
     }
-}
-
-/// The descriptors of all groups. Those that follow each other are read at once.
-fn descriptors(f: &mut File, disk: &Disk) -> Result<Vec<u8>> {
-    let each = disk.size / disk.desc;
-    let mut table = Vec::new();
-    let mut g = 0;
-    while g < disk.count {
-        let at = disk.descriptor_offset(g);
-        let mut end = (g + each).min(disk.count);
-        while end < disk.count && disk.descriptor_offset(end) == at + (end - g) * disk.desc {
-            end = (end + each).min(disk.count);
-        }
-        table.extend(read(f, at, (end - g) * disk.desc)?);
-        g = end;
-    }
-    Ok(table)
 }
 
 /// The fields of a group's descriptor.
