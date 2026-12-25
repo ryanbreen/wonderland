@@ -20,6 +20,7 @@ use std::{
         },
     },
     path::{Component, Path, PathBuf},
+    sync::atomic::{AtomicBool, Ordering},
     time::Instant,
 };
 
@@ -53,6 +54,8 @@ enum Failure {
     Shown,
 }
 type Attempt<T> = Result<T, Failure>;
+/// The exit status after a write error.
+const UNWRITTEN: u8 = 70;
 
 /// What became of an input.
 enum Done {
@@ -147,6 +150,23 @@ impl<T: Write> Write for Count<'_, T> {
     }
 }
 
+/// Notes that the output is at fault, and not the input.
+struct Sound<'a, W>(W, &'a AtomicBool);
+impl<W: Write> Write for Sound<'_, W> {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        let n = self.0.write(data);
+        if n.as_ref()
+            .is_err_and(|e| e.kind() != io::ErrorKind::Interrupted)
+        {
+            self.1.store(false, Ordering::Relaxed);
+        }
+        n
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.0.flush()
+    }
+}
+
 fn line(parts: &[&[u8]]) -> Failure {
     Failure::Line(parts.concat())
 }
@@ -159,6 +179,13 @@ fn stdout() -> io::Result<File> {
 fn failed(name: &[u8], e: &io::Error) -> Failure {
     let reason = bu_diag::file_error(e);
     line(&[b"zstd: ", name, b": ", reason.as_bytes(), b"\n"])
+}
+
+/// Bytes that could not be written end the work.
+fn unwritten(e: &io::Error) -> Failure {
+    let reason = bu_diag::file_error(e);
+    let text = format!("zstd: error {UNWRITTEN} : Write error : cannot write block : {reason} \n");
+    Failure::Status(UNWRITTEN, text.into_bytes())
 }
 
 /// The device and inode that identify a file.
@@ -294,6 +321,9 @@ impl<'a> Run<'a> {
                 }
             }
         }
+        if many && matches!(self.o.output, Output::Stdout) && self.o.mode != Mode::Test {
+            self.say(3, "zstd: WARNING: all input files will be processed and concatenated into stdout. \nThe concatenated output CANNOT regenerate original file names nor directory structure. \n");
+        }
         let mut sums = (0, 0);
         let (mut done, mut status) = (0, 0);
         for (i, file) in files.iter().enumerate() {
@@ -303,7 +333,13 @@ impl<'a> Run<'a> {
                     sums.0 += from;
                     sums.1 += to;
                 }
-                Err(e) => status = self.tell(e),
+                Err(e) => {
+                    status = self.tell(e);
+                    // The next output has no room or no place either.
+                    if status == UNWRITTEN {
+                        return status;
+                    }
+                }
             }
         }
         if let Some(target) = one {
@@ -600,7 +636,10 @@ impl<'a> Run<'a> {
             if m.is_dir() {
                 return Err(line(&[b"zstd: ", name, b" is a directory -- ignored \n"]));
             }
-            let file = File::open(path).map_err(|e| failed(name, &e))?;
+            let file = File::open(path).map_err(|e| {
+                let reason = bu_diag::file_error(&e);
+                line(&[b"zstd: ", name, b": ", reason.as_bytes(), b" \n"])
+            })?;
             let read = file.metadata().map_err(|e| failed(name, &e))?;
             // The name can have changed hands since.
             if dictionary(&read) {
@@ -621,7 +660,8 @@ impl<'a> Run<'a> {
             return self.finish(input, Sink::None, (name, b""), size, place);
         }
         if let Some(target) = one {
-            return self.finish(input, Sink::One(target), (name, b""), size, place);
+            let label = target.path.as_os_str().as_bytes().to_vec();
+            return self.finish(input, Sink::One(target), (name, &label), size, place);
         }
         let dest = match (&self.o.output, beside) {
             (Output::File(path), _) => PathBuf::from(path),
@@ -636,7 +676,7 @@ impl<'a> Run<'a> {
                 if !self.restores() && !asked && io::stdout().is_terminal() {
                     return Err(line(&[b"zstd: refusing terminal output\n"]));
                 }
-                let out = stdout().map_err(|e| failed(STDOUT, &e))?;
+                let out = stdout().map_err(|e| unwritten(&e))?;
                 return self.finish(input, Sink::Out(out), (name, STDOUT), size, place);
             }
         };
@@ -713,9 +753,11 @@ impl<'a> Run<'a> {
         let reader = Count(input, &from, &tick);
         // While data are restored, writing takes as long as the rest.
         let apart = restores && self.o.workers != 0;
+        let sound = AtomicBool::new(true);
         let copied = match sink {
             Sink::None => self.convert(reader, Count(io::sink(), &to, &tick), size),
-            Sink::Out(mut out) => {
+            Sink::Out(out) => {
+                let mut out = Sound(out, &sound);
                 if apart {
                     behind(&mut out, |out| {
                         self.convert(reader, Count(out, &to, &tick), size)
@@ -724,10 +766,16 @@ impl<'a> Run<'a> {
                     self.convert(reader, Count(out, &to, &tick), size)
                 }
             }
-            Sink::One(target) if apart => behind(&mut target.file, |out| {
-                self.convert(reader, Count(out, &to, &tick), size)
-            }),
-            Sink::One(target) => self.convert(reader, Count(&mut target.file, &to, &tick), size),
+            Sink::One(target) => {
+                let mut out = Sound(&mut target.file, &sound);
+                if apart {
+                    behind(&mut out, |out| {
+                        self.convert(reader, Count(out, &to, &tick), size)
+                    })
+                } else {
+                    self.convert(reader, Count(out, &to, &tick), size)
+                }
+            }
         };
         with(&|p| p.clear());
         let sizes = (from.get(), to.get());
@@ -747,10 +795,11 @@ impl<'a> Run<'a> {
                 .map_err(|e| failed(b"trace", &e))?;
         }
         match copied {
+            Err(e) if !sound.load(Ordering::Relaxed) => Err(unwritten(&e)),
             Err(e) => Err(self.explain(name, &e)),
             Ok(Done::Copy) => Ok(sizes),
             Ok(_) => {
-                if place.1 == 1 && !self.quiet() {
+                if self.o.display >= 3 || place.1 == 1 && !self.quiet() {
                     let summary = match self.restores() {
                         true => report::restored(name, sizes.1),
                         false => report::compressed(name, sizes, dest),

@@ -37,6 +37,7 @@ impl Input {
             partial: false,
             shortened: false,
             names_rest: false,
+            broken: false,
         };
         let (path, file) = if name == "-" {
             (PathBuf::from("-"), None)

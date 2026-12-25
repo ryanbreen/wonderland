@@ -70,7 +70,10 @@ fn start(name: &str, version: &str, mut o: Options) -> Result<u8, Refusal> {
     }
     if let Some(b) = o.bench {
         if o.format != Format::Zstd {
-            return Err(refuse(1, "benchmark mode is only compatible with zstd format \n"));
+            return Err(refuse(
+                1,
+                "benchmark mode is only compatible with zstd format \n",
+            ));
         }
         let dictionary = dictionary(&o)?.map(|(d, _)| d);
         o.files = files;

@@ -20,7 +20,8 @@ Encrypted archives, pack, and SCO compress \-H
 are unsupported.
 .PP
 For file output, refuse an existing destination unless forced. Keep the original
-until conversion succeeds. Preserve ordinary access permissions,
+until conversion succeeds. Damaged data or a failed output ends the work, and the files after it
+stay as they are. After a wrong checksum, \-t and \-l go on with the next file. Preserve ordinary access permissions,
 file times, and, as far as the caller may set them, the owner and group.
 .SH OPTIONS
 .TP

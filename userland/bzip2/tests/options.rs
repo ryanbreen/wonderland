@@ -146,3 +146,16 @@ bzip2:    2 specified on command line, 1 not processed yet.
     assert_eq!(fs::read(dir.join("in.bz2")).unwrap(), b"old");
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn a_closed_output_ends_the_work() {
+    let out = Command::new("sh")
+        .args(["-c", "exec \"$0\" -c Cargo.toml Cargo.toml >&-"])
+        .arg(env!("CARGO_BIN_EXE_bzip2"))
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let text = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(text.matches("Bad file descriptor").count(), 1);
+    assert!(text.contains("2 specified on command line, 1 not processed yet."));
+}

@@ -52,6 +52,8 @@ struct Options {
     mode: Mode,
     force: bool,
     quiet: bool,
+    /// Reading or writing failed, which ends the work.
+    broken: bool,
     verbosity: u8,
     width: usize,
     stdout: bool,
@@ -249,8 +251,16 @@ impl Options {
         match result {
             Ok(tail) => {
                 if tail && !self.quiet && !(self.force && self.mode == Mode::Decompress) {
-                    bu_sys::eprintln!();
-                    self.message(&[name, b": trailing garbage after EOF ignored"]);
+                    const REASON: &[u8] = b"trailing garbage after EOF ignored";
+                    if self.mode != Mode::Test {
+                        bu_sys::eprintln!();
+                    }
+                    if self.mode == Mode::Test && self.verbosity != 0 {
+                        let _ = io::stderr().lock().write_all(REASON);
+                        bu_sys::eprintln!();
+                    } else {
+                        self.message(&[name, b": ", REASON]);
+                    }
                 }
                 if self.verbosity != 0 {
                     match self.mode {
@@ -262,20 +272,20 @@ impl Options {
                 Status::Success
             }
             Err(DecodeError::Io(e)) => {
-                let target = target.unwrap_or(b"(stdout)");
+                self.broken = true;
                 bu_sys::eprintln!();
-                self.message(&[
-                    b"I/O or other error, bailing out.  Possible reason follows.\n",
-                    self.name.as_bytes(),
-                    b": ",
-                    file_error(&e).as_bytes(),
-                    b"\n\tInput file = ",
-                    name,
-                    b", output file = ",
-                    target,
-                ]);
-                if target != b"(stdout)" {
-                    self.message(&[b"Deleting output file ", target, b", if it exists."]);
+                self.message(&[b"I/O or other error, bailing out.  Possible reason follows."]);
+                self.message(&[file_error(&e).as_bytes()]);
+                if !self.quiet {
+                    let mut err = io::stderr().lock();
+                    let output = target.unwrap_or(b"(stdout)");
+                    for part in [b"\tInput file = ", name, b", output file = ", output, b"\n"] {
+                        let _ = err.write_all(part);
+                    }
+                    drop(err);
+                    if let Some(target) = target {
+                        self.message(&[b"Deleting output file ", target, b", if it exists."]);
+                    }
                 }
                 Status::FileError
             }
@@ -570,7 +580,7 @@ impl Options {
         for (i, file) in files.iter().enumerate() {
             status = status.max(self.file(Path::new(file)));
             let stopped = stop::stopped();
-            if status == Status::Fatal || stopped {
+            if status == Status::Fatal || self.broken || stopped {
                 let remaining = files.len() - i - 1;
                 if remaining != 0 && !self.quiet {
                     self.message(&[b"WARNING: some files have not been processed:"]);
@@ -636,6 +646,7 @@ pub fn filter(input: impl Read, output: impl Write) -> io::Result<()> {
         mode: Mode::Decompress,
         force: true,
         quiet: true,
+        broken: false,
         verbosity: 0,
         width: 0,
         stdout: true,
@@ -680,6 +691,7 @@ pub fn run_with_args(
         },
         force: false,
         quiet: false,
+        broken: false,
         verbosity: 0,
         width: 0,
         stdout: false,

@@ -747,7 +747,14 @@ pub fn lazy<F: Find, const DEPTH: usize>(
                 let len = common(data, old, at + 1, end);
                 let gain = gain(len, 0);
                 if gain > best.gain + 4 {
-                    (at, best) = (at + 1, Found { len, dist: recent[0], gain });
+                    (at, best) = (
+                        at + 1,
+                        Found {
+                            len,
+                            dist: recent[0],
+                            gain,
+                        },
+                    );
                 }
             }
         }

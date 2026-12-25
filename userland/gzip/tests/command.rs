@@ -113,3 +113,16 @@ fn a_signal_removes_the_partial_output() {
     assert_eq!(status.signal(), Some(bu_sys::signal::SIGTERM));
     assert_eq!(left, 1);
 }
+
+#[test]
+fn a_closed_output_ends_the_work() {
+    let out = Command::new("sh")
+        .args(["-c", "exec \"$0\" -c Cargo.toml Cargo.toml >&-"])
+        .arg(env!("CARGO_BIN_EXE_gzip"))
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let text = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(text.matches("Bad file descriptor").count(), 1);
+    assert!(text.contains("stdout: "));
+}

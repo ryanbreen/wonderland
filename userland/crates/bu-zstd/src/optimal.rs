@@ -11,7 +11,9 @@
 //! length. The price of a step is what its codes will take, by the counts of
 //! what the block has used so far.
 use crate::{
-    matcher::{before, common, gain, grow, half, hash, word, Find, Found, Part, Sequence, Sequences},
+    matcher::{
+        before, common, gain, grow, half, hash, word, Find, Found, Part, Sequence, Sequences,
+    },
     params::Params,
     write::{count, entropy, len_code, run_code, EXTRA_LL, EXTRA_ML, LOG2},
 };
@@ -361,7 +363,13 @@ fn stretch(part: &Part, mut recent: [u32; 3], found: &Sequences, out: &mut Seque
         let most = (s.run as usize).saturating_sub(1).min(old - part.low);
         let back = before(part.data, old, at, most);
         changed |= back != 0;
-        out.push(part.data, anchor, at - back, s.offset, s.len as usize + back);
+        out.push(
+            part.data,
+            anchor,
+            at - back,
+            s.offset,
+            s.len as usize + back,
+        );
         anchor = at + s.len as usize;
     }
     changed

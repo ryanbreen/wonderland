@@ -24,7 +24,9 @@ For file output, refuse an existing destination unless forced. When standard inp
 is a terminal, ask first, and replace it if the answer begins with y. Keep the original
 until conversion succeeds. An error, or a signal such as that of Control\-C,
 removes what was written so far, but not a file that another program has put in
-its place. Preserve ordinary access permissions,
+its place. Damaged data or a failed output also ends the work, and the files after it
+stay as they are. After a wrong checksum, \-t and \-l go on with the next file. A .Z file
+that ends inside a code is damaged, which gzip 1.13 does not notice. Preserve ordinary access permissions,
 file times, and, as far as the caller may set them, the owner and group.
 .SH OPTIONS
 .TP

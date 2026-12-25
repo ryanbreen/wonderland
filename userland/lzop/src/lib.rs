@@ -5,7 +5,7 @@ mod list;
 mod options;
 mod output;
 
-use bu_diag::file_error;
+use bu_diag::{file_error, write_reason};
 use bu_lzo::{After, Error, Header, Packer, Reader, Sums, Work, MULTIPART};
 use list::Totals;
 use options::{Mode, Names, Options, Warnings};
@@ -172,7 +172,9 @@ impl Run {
             Failure::Input(e) => self.error(name, &e.to_string()),
             Failure::Output(e) => {
                 self.stop = true;
-                self.error(target, &file_error(e));
+                self.status = Status::Failure;
+                let reason = write_reason(e).unwrap_or_else(|| file_error(e));
+                print(&[b"lzop: ", reason.as_bytes(), b": ", target, b"\n"]);
             }
         }
     }
