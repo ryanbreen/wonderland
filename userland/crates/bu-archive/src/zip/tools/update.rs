@@ -857,17 +857,28 @@ impl Zip {
             return Ok(());
         }
         name = self.name_of(&name);
+        // The operand . gives its files names without it.
+        let bare = p.strip_prefix(".").unwrap_or(p);
+        let file = if self.here { bare } else { p };
         if let Some(other) = self.chosen.get(&name) {
-            if other == p {
+            // What replaces an entry can be given twice, however it is written.
+            let again = other.strip_prefix(".").unwrap_or(other) == bare;
+            if other == file || again && self.old.contains_key(&name) {
                 return Ok(());
             }
-            let mut names = [other.as_os_str().as_bytes(), p.as_os_str().as_bytes()];
+            let mut names = [other, file].map(|p| {
+                let mut name = p.as_os_str().as_bytes().to_vec();
+                if dir && !name.ends_with(b"/") {
+                    name.push(b'/');
+                }
+                name
+            });
             names.sort_unstable();
             let mut text = [
                 b"\tzip warning:   first full name: ",
-                names[0],
+                &names[0][..],
                 b"\n                      second full name: ",
-                names[1],
+                &names[1],
                 b"\n                     name in zip file repeated: ",
                 &name,
                 b"\n",
@@ -880,7 +891,7 @@ impl Zip {
             let reason: &[u8] = b"Invalid command arguments (cannot repeat names in zip file)";
             return Err(self.report.fail(&[reason], 16));
         }
-        self.chosen.insert(name.clone(), p.to_owned());
+        self.chosen.insert(name.clone(), file.to_owned());
         let mut index = self.old.get(&name).copied();
         if index.is_none() {
             let alike = self.alike.get(&plain(&name)).copied();

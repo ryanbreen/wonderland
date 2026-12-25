@@ -311,7 +311,7 @@ fn member(data: &mut &[u8], number: usize, starts: &[u64], o: &Options) -> Optio
             size,
             crc: long(h, 16),
             kind,
-            modified: fields.modified,
+            modified: fields.modified.map(|t| extended(t, long(h, 12))),
             dos: long(h, 12),
         },
         raw: raw.to_vec(),
@@ -637,8 +637,10 @@ impl Found {
             e.size = fields.expand(long(&h, 22));
             e.compressed = fields.expand(long(&h, 18));
         }
-        e.modified = e.modified.or(fields.modified);
-        self.accessed = self.accessed.or(fields.accessed);
+        let [modified, accessed] =
+            [fields.modified, fields.accessed].map(|t| t.map(|t| extended(t, e.dos)));
+        e.modified = e.modified.or(modified);
+        self.accessed = self.accessed.or(accessed);
         self.owner = self.owner.or(fields.owner);
         e.offset = start;
         if e.compressed > boundary - start {

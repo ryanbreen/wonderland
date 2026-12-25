@@ -295,7 +295,7 @@ fn central_entry(data: &mut &[u8], starts: &[u64]) -> Result<Member> {
         size,
         crc: long(h, 16),
         kind,
-        modified: extra.modified,
+        modified: extra.modified.map(|t| extended(t, long(h, 12))),
         dos: long(h, 12),
     })
 }
@@ -423,7 +423,7 @@ impl Member {
             size,
             crc,
             kind,
-            modified: extra.modified,
+            modified: extra.modified.map(|t| extended(t, long(&h, 10))),
             dos: long(&h, 10),
         })
     }
@@ -456,7 +456,8 @@ impl Member {
         check(len == self.name.len() && bytes(r, len as u64, PATH_LIMIT)? == self.name)?;
         let ext = bytes(r, extra_len as u64, u16::MAX as usize)?;
         let mut extra = Extra::parse(&ext)?;
-        self.modified = self.modified.or(extra.modified);
+        let modified = extra.modified.map(|t| extended(t, self.dos));
+        self.modified = self.modified.or(modified);
         let big = extra.zip64.is_some()
             || self.size > u32::MAX as u64
             || self.compressed > u32::MAX as u64;

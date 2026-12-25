@@ -784,12 +784,14 @@ impl Item {
             &meta.gid().to_le_bytes(),
         ]
         .concat();
-        let times = [meta.mtime(), meta.atime()].map(i32::try_from);
-        if let [Ok(changed), Ok(read)] = times {
-            let changed = changed.to_le_bytes();
+        // From 2038 on, the date that every entry has says what the 32 bits mean.
+        let fits = |time: &i64| (i32::MIN.into()..1 << 32).contains(time);
+        let times = [meta.mtime(), meta.atime()];
+        if times.iter().all(fits) {
+            let [changed, read] = times.map(|time| (time as u32).to_le_bytes());
             self.local.extend(b"UT\x09\x00\x03");
             self.local.extend(changed);
-            self.local.extend(read.to_le_bytes());
+            self.local.extend(read);
             self.entry.extra.extend(b"UT\x05\x00\x03");
             self.entry.extra.extend(changed);
         }

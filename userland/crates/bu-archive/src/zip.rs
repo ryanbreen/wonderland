@@ -91,6 +91,13 @@ fn dos_time(d: u32, zone: &Zone) -> Option<Timestamp> {
     zone.parse(&date, Timestamp::new(0, 0).ok()?).ok()
 }
 
+/// A time of 32 bits, §4.6, is signed: files can be older than 1970. From 2038 on, which the
+/// date `dos` tells, it is the low half of a longer number, as Info-ZIP writes it.
+fn extended(time: i64, dos: u32) -> i64 {
+    let late = 1980 + (dos >> 25) >= 2038;
+    if time < 0 && late { time + (1 << 32) } else { time }
+}
+
 impl Member {
     fn timestamp(&self, zone: &Zone) -> Option<Timestamp> {
         match self.modified {
