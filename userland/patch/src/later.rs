@@ -3,8 +3,9 @@
 //! No file is touched before all of the results are there. Each new text and each backup is
 //! first written under its own name, in a folder of ours beside its place. So it is the
 //! file system that says whether it can hold a name, and whether two names are one.
-use crate::files::{id, id_of, numbered, Files, Id};
-use crate::write::{own_name, stage, Look};
+use crate::files::{id, id_of, is_numbered, numbered, unlisted, Files, Id};
+use crate::headers::Kind;
+use crate::write::{contents, own_name, stage, text_of, Look};
 use crate::{invalid, GARBAGE};
 use bu_opt::Parsed;
 use std::{
@@ -310,7 +311,15 @@ impl<'a> Keeper<'a> {
         let value = |key| crate::session::value(self.options, key);
         let (prefix, base, suffix) = (value("prefix"), value("basename-prefix"), value("suffix"));
         if prefix.or(base).or(suffix).is_none() {
-            return self.plan.name(target);
+            return match (self.plan.name(target), &self.plan) {
+                (Err(e), bu_copy::Backup::Existing(suffix)) if unlisted(&e) => {
+                    let mut name = name(target)?.to_owned();
+                    name.push(suffix);
+                    Ok(Some(target.with_file_name(name)))
+                }
+                (Err(e), _) if unlisted(&e) => Ok(numbered(target)?.next()),
+                (place, _) => place,
+            };
         }
         let mut name = base.map(OsStr::to_owned).unwrap_or_default();
         name.push(target.file_name().ok_or_else(|| invalid(GARBAGE))?);
@@ -320,14 +329,14 @@ impl<'a> Keeper<'a> {
         path.push(place);
         Ok(Some(path.into()))
     }
-    /// Keep `text`, which `target` has if it `exists`. A second patch for the file finds the
+    /// Keep `text`, which `target` has if it `was` there. A second patch for the file finds the
     /// results of the first, so the first text stays. If that is about `another` file, which
     /// got the name since, both are kept. The result is false when nothing was kept now.
     pub fn keep(
         &mut self,
         target: &Path,
         text: &[u8],
-        exists: bool,
+        was: Option<Kind>,
         another: bool,
     ) -> io::Result<bool> {
         let mut path = self.place(target)?;
@@ -340,7 +349,7 @@ impl<'a> Keeper<'a> {
             (Some(Saved::Not), _) => Some(true),
             (Some(&Saved::Waits(n)), _) => Some(self.waiting[n].text == text),
             (Some(Saved::At(first)), _) | (None, Some(first)) => {
-                Some(fs::read(first).is_ok_and(|kept| kept == text))
+                Some(contents(first).is_ok_and(|kept| kept.0 == text))
             }
             (None, None) => None,
         };
@@ -354,12 +363,8 @@ impl<'a> Keeper<'a> {
             self.saved.insert(target.to_owned(), Saved::Not);
             return Ok(true);
         };
-        let like = exists.then(|| fs::metadata(target)).transpose()?;
-        let look = Look {
-            time: like.as_ref().and_then(|meta| meta.modified().ok()),
-            like,
-            mode: None,
-        };
+        let look = was.map(|kind| Look::of(target, kind)).transpose()?;
+        let look = look.unwrap_or_default();
         let (target, text) = (target.to_owned(), text.to_vec());
         let waits = Saved::Waits(self.waiting.len());
         self.saved.insert(target.clone(), waits);
@@ -379,8 +384,8 @@ pub(crate) struct Change {
     pub what: What,
     /// The old name of a file that was renamed.
     pub old: Option<PathBuf>,
-    /// The target can hold a file that this part of the patch did not read.
-    pub over: bool,
+    /// What the target can have that this part of the patch did not read.
+    pub over: Option<Kind>,
 }
 pub(crate) enum What {
     Write { bytes: Vec<u8>, look: Look },
@@ -507,7 +512,12 @@ fn make(
             What::Mode(_) => room.hold(target).map(drop),
             What::Remove => Ok(()),
         };
-        result.map_err(|e| unmade(target, e))?;
+        result.map_err(|e| match &change.what {
+            What::Write { look, .. } if look.link => {
+                crate::session::os_reason("create symbolic link", target.as_os_str(), &e)
+            }
+            _ => unmade(target, e),
+        })?;
     }
     let mut backups = vec![];
     for backup in keeper.waiting.drain(..) {
@@ -516,8 +526,15 @@ fn make(
         let mut path = path;
         // The name can be that of a file of the patch, or of one that these changes make.
         loop {
-            if keeper.files.allows(&path) {
-                if fs::symlink_metadata(&path).is_ok_and(|m| !m.is_file()) {
+            // A number that is taken after all is another spelling's, or in a directory that
+            // cannot be listed.
+            let taken = is_numbered(&path, &target) && id(&path).is_some();
+            if !taken && keeper.files.allows(&path) {
+                // The backup of a link may replace one, as nothing is written through it.
+                let link = backup.look.link;
+                if fs::symlink_metadata(&path)
+                    .is_ok_and(|m| !m.is_file() && !(link && m.is_symlink()))
+                {
                     return Err(invalid("not a regular file"));
                 }
                 match room.stage(&path, &backup.text, backup.look.clone()) {
@@ -556,9 +573,9 @@ fn save(changes: &[Change], keeper: &mut Keeper) -> io::Result<()> {
             gone.entry(id).or_default().push(path);
         }
     }
-    for change in changes.iter().filter(|c| c.over) {
+    for change in changes {
         let target = &change.target;
-        let What::Write { bytes, .. } = &change.what else {
+        let (What::Write { bytes, look }, Some(kind)) = (&change.what, change.over) else {
             continue;
         };
         let mut goes = false;
@@ -572,9 +589,9 @@ fn save(changes: &[Change], keeper: &mut Keeper) -> io::Result<()> {
         if goes {
             continue;
         }
-        let before = fs::read(target)?;
-        if before != *bytes {
-            keeper.keep(target, &before, true, true)?;
+        let before = text_of(target, kind)?;
+        if before != *bytes || look.link != (kind == Kind::Link) {
+            keeper.keep(target, &before, Some(kind), true)?;
         }
     }
     Ok(())

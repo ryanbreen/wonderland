@@ -1,0 +1,21 @@
+diff --git a/a b/a
+new file mode 100664
+index 0000000..1de5659
+--- /dev/null
++++ b/a
+@@ -0,0 +1 @@
++text
+diff --git a/b b/b
+new file mode 100600
+index 0000000..1de5659
+--- /dev/null
++++ b/b
+@@ -0,0 +1 @@
++text
+diff --git a/c b/c
+new file mode 104755
+index 0000000..1de5659
+--- /dev/null
++++ b/c
+@@ -0,0 +1 @@
++text

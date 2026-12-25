@@ -633,7 +633,9 @@ edit("cve-2015-1196-link-patch", "a Git patch creates a link and then writes bel
      b"diff --git link link\nnew file mode 120000\n--- /dev/null\n+++ link\n@@ -0,0 +1 @@\n"
      b"+../outside\n\\ No newline at end of file\n" + changing(b"link/victim", b"link/victim",
                                                              b"diff --git link/victim link/victim\n"),
-     err=b"{prog}: **** unsupported Git file type or mode\n")
+     dest={b"dest/link": L(b"../outside")},
+     out=b"patching symbolic link link\nInvalid file name link/victim -- skipping patch\n"
+     + IGNORED + b"\n", status=1)
 edit("cve-2015-1396-existing-link", "a patch writes below a link that is already there",
      changing(b"link/victim", b"link/victim"), files={b"dest/link": L(b"../outside")},
      out=b"Invalid file name link/victim -- skipping patch\n" + IGNORED + b"\n",

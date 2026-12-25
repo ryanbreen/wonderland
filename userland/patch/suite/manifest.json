@@ -640,6 +640,18 @@
     {"id": "backup-of-file-in-new-folder", "argv": ["-p1", "-b"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "backup-of-file-in-new-folder", "tree": ["d/x", "d/x.orig", "z", "z.orig"]},
     {"id": "rename-into-new-folder-offset", "argv": ["-p1"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "rename-into-new-folder-offset", "tree": ["m", "m.orig", "new/m", "new/m.orig", "z"]},
     {"id": "header-names-backup", "argv": ["-p0", "-b"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "header-names-backup", "tree": ["x", "x.orig"]},
-    {"id": "reject-file-link", "argv": ["-p0", "--no-backup-if-mismatch", "-r", "rejects"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "reject-file-link", "tree": ["rejects", "x", "x.orig"]}
+    {"id": "reject-file-link", "argv": ["-p0", "--no-backup-if-mismatch", "-r", "rejects"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "reject-file-link", "tree": ["rejects", "x", "x.orig"]},
+    {"id": "git-links", "argv": ["-p1"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "git-links", "tree": ["d", "f", "l", "x"]},
+    {"id": "git-links-reverse", "argv": ["-p1", "-R"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "git-links-reverse", "tree": ["d", "f", "l", "x"]},
+    {"id": "git-links-backup", "argv": ["-p1", "-b"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "git-links-backup", "tree": ["d", "f", "l", "l.orig", "x", "x.orig"]},
+    {"id": "git-links-dry-run", "argv": ["-p1", "--dry-run"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "git-links-dry-run", "tree": ["d", "f", "l", "x"]},
+    {"id": "git-links-output", "argv": ["-p1", "-o", "out"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "git-links-output", "tree": ["l", "out"]},
+    {"id": "git-link-other", "argv": ["-p1", "-N"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "git-link-other", "tree": ["k", "k.rej", "l", "l.orig", "l.rej"]},
+    {"id": "git-link-type", "argv": ["-p1"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "git-link-type", "tree": ["k", "l"]},
+    {"id": "git-link-for-file", "argv": ["-p1"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "git-link-for-file", "tree": ["l"]},
+    {"id": "git-link-rename", "argv": ["-p1"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "git-link-rename", "tree": ["l", "m"]},
+    {"id": "git-link-rename-over", "argv": ["-p1"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "git-link-rename-over", "tree": ["l", "m"]},
+    {"id": "git-modes", "argv": ["-p1"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "git-modes", "tree": ["a", "b", "c"]},
+    {"id": "git-submodule", "argv": ["-p1"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "git-submodule", "tree": ["a", "s", "s.rej", "t"]}
   ]
 }

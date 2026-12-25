@@ -140,9 +140,11 @@ larger problem.
 .SH LIMITS
 A Git binary patch is reported and changes nothing, and the exit status is
 then 1. The line "Binary files ... differ", which Git writes in its place without
-\-\-binary, counts as one. The rest of the patch applies. Git's symbolic links and submodules are
-refused, before anything changes. An ed script cannot be reversed. A name that leads
-outside the directory or through a link is refused. In a reject, a line that
+\-\-binary, counts as one. The rest of the patch applies. A Git patch for a symbolic link
+makes, changes, or removes the link itself, wherever it leads. A link that changed only its
+name is refused, as the patch does not say that it is one. A Git patch for a submodule is
+one for a text file that names the commit. An ed script cannot be reversed. A name that leads
+outside the directory or through a link is refused, also when the same patch makes the link. In a reject, a line that
 ends its file without a newline keeps the marker that says so.
 .PP
 Some cases differ from GNU patch 2.8, which can lose text in them:
@@ -152,14 +154,24 @@ The file that was there is kept as a backup, unless the same patch
 renames or deletes it, or \-\-posix or \-\-no\-backup\-if\-mismatch is given. When the
 rename or the deletion of that file is refused, it is kept too. If it has a backup from
 earlier in the input, the next one is numbered. A folder or a symbolic link in its place
-is an error, but see \-\-follow\-symlinks.
+is an error, but see \-\-follow\-symlinks. A symbolic link that a Git patch renames or
+copies replaces a link too, whose backup is a link.
 .TP
 A backup in the place of a file of the patch
 With \-b, a patch for x and x.orig gives x the backup x.~1~. GNU patch writes it over
 x.orig, also when x.orig is the patch file.
 .TP
 A symbolic link in the place of a backup or a reject file
-It is an error. GNU patch replaces the link, but gives the same error for \-r.
+It is an error, unless the backup is a link itself. GNU patch replaces the link, but gives
+the same error for \-r.
+.TP
+A numbered backup in a directory that cannot be listed
+It gets the first number that is free. GNU patch writes it over the backup with number 1.
+.TP
+The file of another owner
+A caller who may not give a file away owns the new one, and its backup. If the caller may not
+give it its group either, the new group gets no right that all others do not have. GNU patch
+gives the new group the rights of the old one.
 .TP
 A reject file in the place of a file of the patch, or of its own file
 With a patch for x that is refused and one for x.rej, the rejects of x go to x.rej.rej.
@@ -183,11 +195,12 @@ GNU patch passes over both.
 .TP
 A patch that ends in the line that starts a hunk
 The hunk is missing, so the exit status is 2. GNU patch passes over it, and ends with
-status 0 if an earlier hunk applied.
+status 0 if an earlier hunk applied. A context hunk that is cut off after its old lines is an
+error too. GNU patch applies what is left of it.
 .TP
 \-\-merge
-The line numbers in messages are those of the result, also after hunks that removed
-lines.
+The line numbers in messages are those of the result, also after hunks that added
+or removed lines.
 .PP
 With \-o, a file that is there already stays as it is when patch read no file to
 write in its place, or when it is itself a file whose patch was refused. The exit

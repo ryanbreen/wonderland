@@ -76,14 +76,10 @@ fn git_metadata_between_edits() {
             .args(["-p1", "-i", "delta"])
             .output()
             .unwrap();
-        let unsupported = mode.ends_with("120000");
         for f in ["f", "z"] {
-            assert_eq!(
-                fs::read_to_string(root.join(f)).unwrap(),
-                if unsupported { "old\n" } else { "new\n" }
-            );
+            assert_eq!(fs::read_to_string(root.join(f)).unwrap(), "new\n");
         }
-        assert_eq!(r.status.code(), Some(if unsupported { 2 } else { 0 }));
+        assert_eq!(r.status.code(), Some(0));
         assert_eq!(
             root.join("pkg/empty").exists(),
             mode == "new file mode 100644"
@@ -697,4 +693,93 @@ fn binary_data_with_carriage_returns() {
     let delta = rename("a", "b") + &binary + "-- \n2\n\nFrom 1\n" + &rename("b", "c");
     assert_eq!(tree.patch(&delta.replace('\n', "\r\n"), &[]).0, Some(1));
     tree.check(&[("b.orig", "B\n"), ("c", "A\n")]);
+}
+/// A folder that cannot be listed still takes a backup, and a file that cannot be read stops
+/// the run with its name.
+#[test]
+fn what_cannot_be_listed_or_read() {
+    use std::os::unix::fs::PermissionsExt;
+    let tree = Tree::new("unlisted", &[]);
+    let (dir, file) = (tree.0.join("d"), tree.0.join("d/f"));
+    fs::create_dir(&dir).unwrap();
+    fs::write(&file, "1\n").unwrap();
+    let mode = |path: &std::path::Path, bits| {
+        fs::set_permissions(path, fs::Permissions::from_mode(bits)).unwrap()
+    };
+    let steps = [
+        ("1", "2", "numbered"),
+        ("2", "3", "t"),
+        ("3", "4", "existing"),
+    ];
+    for (old, new, method) in steps {
+        mode(&dir, 0o300);
+        assert_eq!(
+            tree.patch(&change("d/f", old, new), &["-b", "-V", method])
+                .0,
+            Some(0)
+        );
+        mode(&dir, 0o700);
+    }
+    for (name, text) in [
+        ("f", "4\n"),
+        ("f.~1~", "1\n"),
+        ("f.~2~", "2\n"),
+        ("f.~3~", "3\n"),
+    ] {
+        // The numbered backups can be seen by root, whom no mode stops.
+        let name = if name == "f.~3~" && !dir.join(name).exists() {
+            "f.orig"
+        } else {
+            name
+        };
+        assert_eq!(fs::read_to_string(dir.join(name)).unwrap(), text, "{name}");
+    }
+    mode(&file, 0);
+    if fs::read(&file).is_err() {
+        let (status, text) = tree.patch(&change("d/f", "4", "5"), &[]);
+        assert_eq!(status, Some(2));
+        assert!(
+            text.contains("Can't open file d/f : Permission denied"),
+            "{text}"
+        );
+        let (status, text) = tree.patch(&change("d/f", "4", "5"), &["--read-only=fail"]);
+        assert_eq!(status, Some(1));
+        assert!(
+            text.contains("File d/f is read-only; refusing to patch"),
+            "{text}"
+        );
+    }
+    mode(&file, 0o600);
+    assert_eq!(fs::read_to_string(&file).unwrap(), "4\n");
+}
+/// A numbered backup of another spelling can hold the name, which a listing does not show.
+#[test]
+fn a_numbered_backup_of_another_spelling() {
+    let tree = Tree::new("spelling", &[("X.~1~", "first\n"), ("x", "1\n")]);
+    let delta = change("x", "1", "2");
+    assert_eq!(tree.patch(&delta, &["-b", "-V", "numbered"]).0, Some(0));
+    assert_eq!(fs::read_to_string(tree.0.join("X.~1~")).unwrap(), "first\n");
+}
+/// A symbolic link that a Git patch replaces is kept, and no name leads through a new one.
+#[test]
+fn links_of_a_git_patch() {
+    let tree = Tree::new("links", &[("f", "1\n")]);
+    for (to, name) in [("old", "l"), ("lost", "m")] {
+        std::os::unix::fs::symlink(to, tree.0.join(name)).unwrap();
+    }
+    fs::create_dir(tree.0.join("out")).unwrap();
+    let mode = "index 1..2 120000\n";
+    let delta = rename("l", "m")
+        + mode
+        + "diff --git a/n b/n\nnew file mode 120000\n--- /dev/null\n+++ b/n\n@@ -0,0 +1 @@\n+out\n"
+        + &rename("f", "n/f");
+    let (status, text) = tree.patch(&delta, &[]);
+    assert_eq!(status, Some(1), "{text}");
+    let link = |name| fs::read_link(tree.0.join(name)).unwrap();
+    assert_eq!(
+        [link("m"), link("m.orig"), link("n")].map(|l| l.display().to_string()),
+        ["old", "lost", "out"]
+    );
+    assert_eq!(fs::read_dir(tree.0.join("out")).unwrap().count(), 0);
+    assert_eq!(fs::read_to_string(tree.0.join("f")).unwrap(), "1\n");
 }
