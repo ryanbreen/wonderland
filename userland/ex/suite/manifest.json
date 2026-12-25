@@ -128,6 +128,11 @@
     {"id": "cd-names", "argv": ["-s", "a.c"], "source": "gnu", "fixture": "names", "tree": ["a.c", "b.c", "sub"]},
     {"id": "append-unnamed", "argv": ["-s"], "source": "gnu", "fixture": "lines", "tree": ["doc"]},
     {"id": "shell-names", "argv": ["-s", "sub/deep.c"], "source": "gnu", "fixture": "names"},
-    {"id": "sourced-append", "argv": ["-s", "doc"], "source": "gnu", "fixture": "continued", "tree": ["doc"]}
+    {"id": "sourced-append", "argv": ["-s", "doc"], "source": "gnu", "fixture": "continued", "tree": ["doc"]},
+    {"id": "list-failures", "argv": ["-s", "a", "b", "c"], "source": "gnu", "fixture": "three", "tree": ["a", "b", "c"]},
+    {"id": "confirm-answers", "argv": ["-s", "doc"], "source": "gnu", "fixture": "lines", "tree": ["doc"]},
+    {"id": "formats", "argv": ["-s", "dos"], "source": "gnu", "fixture": "formats", "tree": ["dos", "unix", "mixed", "old", "part", "lines", "new"]},
+    {"id": "undo-branches", "argv": ["-s", "doc"], "source": "gnu", "fixture": "lines", "tree": ["doc"]},
+    {"id": "text-after-bar", "argv": ["-s", "-c", "$a|new", "-c", "2c|one\ntwo\n.\n1i|first", "-c", "g/one/a|after", "-c", "g/four/i|before", "-c", "x", "doc"], "source": "gnu", "fixture": "lines", "tree": ["doc"]}
   ]
 }

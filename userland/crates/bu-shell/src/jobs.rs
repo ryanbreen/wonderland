@@ -2,7 +2,7 @@
 //! `fg`, `jobs`, `kill`, and `wait`.
 use crate::{
     ast::Bytes,
-    builtins::{letters, number, operands, set_reference, usage, write_out},
+    builtins::{letters, number, operands, set_reference, usage, write_first, write_out},
     declare::{check_reference, unset},
     exec::Lookup,
     parser::is_name,
@@ -280,6 +280,11 @@ pub struct Jobs {
     gone: Vec<i32>,
     /// A subshell can list the jobs of its parent, but they are not its own.
     pub inherited: bool,
+    /// How many processes ended since the action for SIGCHLD ran, or was set.
+    pub ends: usize,
+    /// While that action runs, the processes that ran before it. Its own do
+    /// not count.
+    pub only: Option<Vec<i32>>,
     /// Whether the user turned job control off, and with it the news.
     pub quiet: bool,
     /// Above 0 if `exit` warned about jobs in this command or the one before
@@ -309,6 +314,15 @@ impl Jobs {
     fn touch(&mut self, number: usize) {
         self.recent.retain(|&n| n != number);
         self.recent.push(number);
+    }
+
+    /// Let the running job with the highest number be the last one used.
+    fn sort_running(&mut self) {
+        let runs = |n: &usize| self.index(*n).map(|i| self.list[i].state()) == Some(State::Running);
+        let (mut order, stopped): (Vec<_>, Vec<_>) = self.recent.iter().partition(|&n| runs(n));
+        order.sort_unstable();
+        order.extend(stopped);
+        self.recent = order;
     }
 
     fn add(&mut self, mut job: Job) -> usize {
@@ -349,12 +363,30 @@ impl Jobs {
         self.past.truncate(MOST_JOBS);
     }
 
+    /// Count the end of a process for the action for SIGCHLD.
+    fn count_end(&mut self, pid: i32) {
+        if self.only.as_ref().is_none_or(|only| only.contains(&pid)) {
+            self.ends += 1;
+        }
+    }
+
+    /// From now on, count only the processes that run now.
+    pub fn count_only_running(&mut self) {
+        let all = self.list.iter().flat_map(|job| &job.processes);
+        let running = all.filter(|process| !matches!(process.state, State::Ended(_)));
+        let running = running.map(|process| process.pid);
+        self.only = Some(running.chain(self.gone.iter().copied()).collect());
+    }
+
     /// See which of the processes that `disown` took away have ended.
     fn poll_gone(&mut self) {
         for pid in std::mem::take(&mut self.gone) {
             match sys::wait(pid, false, false) {
                 Ok(None) => self.gone.push(pid),
-                Ok(Some((_, status))) => self.keep(pid, State::new(status)),
+                Ok(Some((_, status))) => {
+                    self.keep(pid, State::new(status));
+                    self.count_end(pid);
+                }
                 Err(_) => {}
             }
         }
@@ -687,6 +719,7 @@ impl Shell {
         if let ([pid], false) = (pids, self.traps.handles_any()) {
             loop {
                 if let Some(found) = look(*pid, true) {
+                    self.jobs.count_end(*pid);
                     return Some(found);
                 }
             }
@@ -713,7 +746,20 @@ impl Shell {
             let _ = old.suspend_without(handled);
         };
         let _ = old.restore();
+        if let Some((pid, State::Ended(Some(_)))) = result {
+            self.jobs.count_end(pid);
+        }
         result
+    }
+
+    /// What finds the signal that interrupts `wait`. In bash the end of a child
+    /// does not, whatever its action is.
+    fn wakes(&self) -> fn(&Traps) -> Option<i32> {
+        if self.bash {
+            Traps::interrupting
+        } else {
+            Traps::ending_wait
+        }
     }
 
     /// Wait for a process of the shell that is not a job.
@@ -829,12 +875,17 @@ impl Shell {
             let State::Ended(Some(status)) = job.state() else {
                 continue;
             };
-            if status.signal().is_none() || job.hidden {
+            // One that ended quietly is still there for `jobs`.
+            let quiet = [
+                None,
+                Some(SIGTERM),
+                Some(SIGINT),
+                Some(Signal::PIPE.number()),
+            ];
+            if quiet.contains(&status.signal()) || job.hidden {
                 continue;
             }
-            if status.signal() != Some(SIGTERM) {
-                self.report_job(job);
-            }
+            self.report_job(job);
             // From now on it is a job only to `wait`.
             let mut job = self.jobs.remove(index);
             job.hidden = true;
@@ -902,15 +953,23 @@ impl Shell {
                 job.place = self.shown_directory();
             }
             let number = self.jobs.add(job);
-            if self.interactive {
+            if self.interactive && !(self.bash && self.from_string) {
                 let job = self.jobs.index(number).map(|i| &self.jobs.list[i]);
                 let line = job.map(|job| self.news_line(job));
                 self.error_text(&[b"\n", &line.unwrap_or_default()[..]].concat());
-            } else {
+            } else if !self.bash {
                 self.check()?;
             }
-            // The rest of the list does not run without this command.
-            return Err(Unwind::Interrupt);
+            if !self.bash {
+                // The rest of the list does not run without this command.
+                return Err(Unwind::Interrupt);
+            }
+            // The list goes on, but not a loop.
+            self.halted = true;
+            if self.interactive && self.loops > 0 {
+                return Err(Unwind::Break(self.loops));
+            }
+            return Ok(self.statuses.clone());
         } else if self.interactive {
             let trapped = self.traps.traps_interrupt();
             // Without job control the keyboard reached the shell as well.
@@ -931,7 +990,8 @@ impl Shell {
             if interrupted && (control || !trapped) {
                 self.error_text(b"\n");
             }
-            if interrupted && !trapped {
+            // With an action for it, bash still leaves its loops.
+            if interrupted && (!trapped || control && self.bash && self.loops > 0) {
                 if self.bash {
                     self.statuses = job.statuses();
                 }
@@ -1024,10 +1084,12 @@ impl Shell {
         }
         self.jobs.poll_gone();
         let other = |job: &&mut Job| !job.processes.iter().any(|p| pids.contains(&p.pid));
+        let mut ended = Vec::new();
         for job in self.jobs.list.iter_mut().filter(other) {
             let before = job.state();
             let control = job.group.is_some();
             for process in &mut job.processes {
+                let running = !matches!(process.state, State::Ended(_));
                 while !matches!(process.state, State::Ended(_)) {
                     process.state = match sys::wait(process.pid, false, control) {
                         Ok(Some((_, status))) => State::new(status),
@@ -1035,9 +1097,13 @@ impl Shell {
                         Err(_) => State::Ended(None),
                     };
                 }
+                if running && matches!(process.state, State::Ended(Some(_))) {
+                    ended.push(process.pid);
+                }
             }
             job.changed |= job.state() != before;
         }
+        ended.into_iter().for_each(|pid| self.jobs.count_end(pid));
     }
 
     /// Whether the user hears of a job at once, for `set -b`.
@@ -1106,8 +1172,11 @@ impl Shell {
                 text.extend(self.news_line(job));
             }
         }
+        let last = self.background;
         for job in &mut self.jobs.list {
-            job.told |= job.changed && job.ended();
+            // `$!` still names a process substitution for `wait`.
+            let named = job.hidden && last.is_some_and(|last| job.is(last));
+            job.told |= job.changed && job.ended() && !named;
             job.changed = false;
         }
         text
@@ -1212,12 +1281,27 @@ impl Shell {
         let found = if self.jobs.inherited && ["bg", "fg", "wait"].contains(&command) {
             Err(Missing::Job)
         } else {
-            self.jobs.find(id)
+            match self.jobs.find(id) {
+                // In bash the only job is the previous one as well.
+                Err(Missing::Job) if self.bash && id == b"%-" => self.jobs.find(b"%+"),
+                found => found,
+            }
         };
         let subject = [command.as_bytes(), b": ", id].concat();
         match found {
             Ok(index) => return Some(index),
             Err(Missing::Job) => self.error_about(&subject, "no such job"),
+            Err(Missing::Ambiguous) if self.bash => {
+                // The message has the text without the characters that say how
+                // it names a job.
+                let text = id.strip_prefix(b"%").unwrap_or(id);
+                let text = text.strip_prefix(b"?").unwrap_or(text);
+                let short = [command.as_bytes(), b": ", text].concat();
+                self.error_about(&short, "ambiguous job spec");
+                if ["jobs", "disown"].contains(&command) {
+                    self.error_about(&subject, "no such job");
+                }
+            }
             Err(Missing::Ambiguous) => self.error_about(&subject, "ambiguous job spec"),
         }
         None
@@ -1301,23 +1385,31 @@ pub fn jobs(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     shell.poll_jobs();
     let mut status = 0;
     let mut chosen = Vec::new();
+    let line = |shell: &Shell, index: usize| {
+        let job = &shell.jobs.list[index];
+        match letters.last() {
+            Some(b'p') => format!("{}\n", job.first()).into_bytes(),
+            letter => shell.job_line(job, letter.is_some()),
+        }
+    };
+    let mut text = Vec::new();
     if ids.is_empty() {
         let shown = |job: &Job| !job.hidden && wanted(job);
         chosen.extend((0..shell.jobs.list.len()).filter(|&i| shown(&shell.jobs.list[i])));
     }
     for id in ids {
         match shell.find_job("jobs", id) {
-            Some(index) => chosen.push(index),
+            Some(index) => {
+                chosen.push(index);
+                status = write_out(shell, b"jobs", &line(shell, index))?.max(status);
+            }
             None => status = 1,
         }
     }
-    let mut text = Vec::new();
-    for &index in &chosen {
-        let job = &shell.jobs.list[index];
-        text.extend(match letters.last() {
-            Some(b'p') => format!("{}\n", job.first()).into_bytes(),
-            letter => shell.job_line(job, letter.is_some()),
-        });
+    if ids.is_empty() {
+        for &index in &chosen {
+            text.extend(line(shell, index));
+        }
     }
     status = write_out(shell, b"jobs", &text)?.max(status);
     if letters.last() != Some(&b'p') {
@@ -1506,7 +1598,8 @@ pub fn bg(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         }
         let job = &shell.jobs.list[index];
         let line = if shell.bash {
-            let start = format!("[{number}]{} ", shell.jobs.mark(job));
+            let mark = shell.jobs.mark(job).to_string();
+            let start = format!("[{number}]{} ", mark.trim());
             let place = shell.job_place(job, b"  ");
             let text = shell.job_text(job);
             [start.as_bytes(), &text, b" &", &place, b"\n"].concat()
@@ -1520,7 +1613,11 @@ pub fn bg(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
             status = 1;
             continue;
         }
-        shell.jobs.touch(number);
+        if shell.bash {
+            shell.jobs.sort_running();
+        } else {
+            shell.jobs.touch(number);
+        }
         shell.background = Some(pid);
     }
     Ok(status)
@@ -1555,8 +1652,8 @@ impl Shell {
                 return Ok(one.map_or(job.state(), |p| p.state).status());
             };
             let (child, control) = (job.processes[process].pid, job.group.is_some());
-            let Some((_, state)) = self.await_child(&[child], control, Traps::ending_wait) else {
-                return Err(self.traps.ending_wait().unwrap_or(0));
+            let Some((_, state)) = self.await_child(&[child], control, self.wakes()) else {
+                return Err(self.wakes()(&self.traps).unwrap_or(0));
             };
             self.child_changed(child, state);
             let job = &self.jobs.list[index];
@@ -1744,9 +1841,9 @@ fn wait_next(shell: &mut Shell, ids: &[Bytes], last: &mut Option<i32>) -> Flow<i
             return Ok(NOT_FOUND.into());
         }
         let control = shell.control;
-        match shell.await_child(&pids, control, Traps::ending_wait) {
+        match shell.await_child(&pids, control, shell.wakes()) {
             Some((pid, state)) => shell.child_changed(pid, state),
-            None => return Ok(128 + shell.traps.ending_wait().unwrap_or(0)),
+            None => return Ok(128 + shell.wakes()(&shell.traps).unwrap_or(0)),
         }
     }
 }
@@ -1754,6 +1851,14 @@ fn wait_next(shell: &mut Shell, ids: &[Bytes], last: &mut Option<i32>) -> Flow<i
 fn wait_for(shell: &mut Shell, ids: &[Bytes], ends: bool, last: &mut Option<i32>) -> Flow<i32> {
     if ids.is_empty() {
         shell.jobs.disown();
+        if shell.bash && shell.interactive {
+            // Nothing is said about jobs that had ended before.
+            shell.poll_jobs();
+            for job in shell.jobs.list.iter_mut().filter(|job| job.ended()) {
+                job.changed = false;
+                job.told = true;
+            }
+        }
         let last = shell.background;
         // The last job stays for a later `wait` of bash if it ended before its
         // turn came.
@@ -1794,7 +1899,8 @@ fn wait_for(shell: &mut Shell, ids: &[Bytes], ends: bool, last: &mut Option<i32>
             (shell.find_job("wait", word), None)
         } else {
             let pid = number(word).and_then(|n| i32::try_from(n).ok());
-            let Some(pid) = pid.filter(|&pid| pid > 0) else {
+            let digit = word.first().is_some_and(u8::is_ascii_digit) || !shell.bash;
+            let Some(pid) = pid.filter(|&pid| pid > 0 && digit) else {
                 let subject = [b"wait: `", &word[..], b"'"].concat();
                 shell.error_about(&subject, "not a pid or valid job spec");
                 status = 1;
@@ -1813,9 +1919,8 @@ fn wait_for(shell: &mut Shell, ids: &[Bytes], ends: bool, last: &mut Option<i32>
                 }
                 // `disown` took it away, and the process still runs.
                 if !shell.jobs.inherited && shell.jobs.gone.contains(&pid) {
-                    let Some((_, state)) = shell.await_child(&[pid], false, Traps::ending_wait)
-                    else {
-                        return Ok(128 + shell.traps.ending_wait().unwrap_or(0));
+                    let Some((_, state)) = shell.await_child(&[pid], false, shell.wakes()) else {
+                        return Ok(128 + shell.wakes()(&shell.traps).unwrap_or(0));
                     };
                     shell.jobs.gone.retain(|own| *own != pid);
                     shell.jobs.keep(pid, state);
@@ -1953,29 +2058,33 @@ pub fn kill(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
 
 /// `kill -l`: the list of names, or what a number or a name stands for.
 fn list_signals(shell: &mut Shell, words: &[Bytes]) -> Flow<i32> {
-    let mut text = String::new();
+    let mut text = Vec::new();
     let mut status = 0;
     if words.is_empty() && shell.lenient() {
-        text = traps::signal_table();
+        text = traps::signal_table().into();
     } else if words.is_empty() {
         text = traps::named()
             .map(traps::name)
             .collect::<Vec<_>>()
             .join(" ")
-            + "\n";
+            .into();
+        text.push(b'\n');
     }
     for word in words {
         // An exit status stands for the signal that caused it.
         let value = number(word).map(|n| if n > 128 { n - 128 } else { n });
         let short = value.map(|n| n.to_string().into_bytes());
         match traps::parse(short.as_ref().unwrap_or(word)) {
-            Some(number) if value.is_some() => text += &format!("{}\n", traps::name(number)),
-            Some(number) => text += &format!("{number}\n"),
+            Some(number) if value.is_some() => {
+                text.extend(format!("{}\n", traps::name(number)).as_bytes());
+            }
+            Some(number) => text.extend(format!("{number}\n").as_bytes()),
             None => {
+                write_first(shell, b"kill", &mut text)?;
                 shell.error(&[b"kill: ", &word[..], b": invalid signal specification"].concat());
                 status = 1;
             }
         }
     }
-    Ok(write_out(shell, b"kill", text.as_bytes())?.max(status))
+    Ok(write_out(shell, b"kill", &text)?.max(status))
 }

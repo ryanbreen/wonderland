@@ -3,7 +3,7 @@
 use crate::edit::{Result, Visual};
 use crate::motion::{blank, next, prev, Pos, Shape};
 
-const NONE: &str = "No such text object here";
+pub(crate) const NONE: &str = "No such text object here";
 
 /// The text of an object, without the character at its end.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

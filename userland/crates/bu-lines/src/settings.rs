@@ -1,6 +1,10 @@
 //! POSIX.1-2024 ex, Set and Edit Options in ex, and the options of Vim's reference
 //! manual (options.txt) that people set most.
-use super::{address::number, Editor, Result, WRITE};
+use super::{
+    address::number,
+    format::{formats, Format},
+    Editor, Result, WRITE,
+};
 use bu_bytes::ByteSlice;
 use std::{collections::BTreeMap, io::Write, os::unix::ffi::OsStringExt};
 
@@ -31,6 +35,8 @@ const OPTIONS: &[Entry] = &[
     ("errorbells", "eb", Flag(false)),
     ("expandtab", "et", Flag(false)),
     ("exrc", "", Flag(false)),
+    ("fileformat", "ff", Text(b"unix")),
+    ("fileformats", "ffs", Text(b"unix,dos")),
     ("gdefault", "gd", Flag(false)),
     ("hidden", "hid", Flag(false)),
     ("hlsearch", "hls", Flag(false)),
@@ -71,6 +77,7 @@ const OPTIONS: &[Entry] = &[
     ("showcmd", "sc", Flag(false)),
     ("showmatch", "sm", Flag(false)),
     ("showmode", "smd", Flag(true)),
+    ("showtabline", "stal", Number(1)),
     ("sidescroll", "ss", Number(0)),
     ("sidescrolloff", "siso", Number(0)),
     ("slowopen", "slow", Flag(false)),
@@ -90,6 +97,7 @@ const OPTIONS: &[Entry] = &[
     ("timeout", "to", Flag(true)),
     ("timeoutlen", "tm", Number(1000)),
     ("warn", "", Flag(true)),
+    ("wildmenu", "wmnu", Flag(false)),
     ("window", "", Number(0)),
     ("wrap", "", Flag(true)),
     ("wrapmargin", "wm", Number(0)),
@@ -109,8 +117,6 @@ const FIXED: &[(&str, &str, &[&str])] = &[
     ("encoding", "enc", &["=utf-8", "=utf8"]),
     ("fileencoding", "fenc", &["=", "=utf-8", "=utf8"]),
     ("fileencodings", "fencs", &["=utf-8", "=utf8"]),
-    ("fileformat", "ff", &["=unix"]),
-    ("fileformats", "ffs", &["=unix"]),
     ("fixendofline", "fixeol", &[""]),
     ("lazyredraw", "lz", &["no"]),
     ("modeline", "ml", &["no"]),
@@ -122,6 +128,28 @@ const FIXED: &[(&str, &str, &[&str])] = &[
     ("undofile", "udf", &["no"]),
     ("visualbell", "vb", &["no"]),
 ];
+
+/// The options whose names start with a word, or whose short names do if there are none of
+/// those. With `flags` only those that are on or off.
+pub(crate) fn names(start: &[u8], flags: bool) -> Vec<&'static str> {
+    let ours = OPTIONS
+        .iter()
+        .filter(|(.., kind)| !flags || matches!(kind, Flag(_)))
+        .map(|(name, short, _)| (*name, *short));
+    let fixed = FIXED
+        .iter()
+        .filter(|(.., values)| !flags || matches!(values, ["" | "no"]))
+        .map(|(name, short, _)| (*name, *short));
+    let mut all: Vec<_> = ours.chain(fixed).collect();
+    all.sort_unstable();
+    let starts = |name: &str| name.as_bytes().starts_with(start);
+    let whole: Vec<_> = all.iter().filter(|(name, _)| starts(name)).collect();
+    let found = match whole.is_empty() {
+        true => all.iter().filter(|(_, short)| starts(short)).collect(),
+        false => whole,
+    };
+    found.into_iter().map(|(name, _)| *name).collect()
+}
 
 /// What paste turns off while it is on, so that typed text stays as it is.
 const PASTED: &[&str] = &[
@@ -144,7 +172,8 @@ fn lookup(key: &[u8]) -> Option<Entry> {
     })
 }
 
-/// Options that each file has values of its own for, or each window that shows one.
+/// Options that each file has values of its own for, or each window that shows one. The
+/// format is not here, because a text has its own wherever it is.
 const LOCAL: &[&str] = &[
     "autoindent",
     "expandtab",
@@ -236,6 +265,11 @@ impl Default for Settings {
 
 impl Settings {
     /// The options of a file that is new.
+    pub(crate) fn fresh_format(&self) -> Format {
+        let name = self.fresh.strings.get("fileformat");
+        name.and_then(|name| Format::from_name(name))
+            .unwrap_or_default()
+    }
     pub(crate) fn fresh(&self) -> Local {
         let mut fresh = self.fresh.clone();
         fresh.flags.insert("readonly", self.only_read);
@@ -327,7 +361,7 @@ impl Editor {
                 }
                 Some((_, _, Text(default))) => {
                     let value = local.strings.get(name).map_or(default, Vec::as_slice);
-                    self.settings.strings.insert(name, value.to_vec());
+                    self.set_text(name, value.to_vec());
                 }
                 None => {}
             }
@@ -341,16 +375,19 @@ impl Editor {
         args: &[u8],
         out: &mut dyn Write,
     ) -> Result<()> {
-        let before = self.local();
+        let before = (self.local(), self.buffer.format);
         if scope == Scope::Global {
             // The values of a new file take the place of this one's for a moment.
             let fresh = self.settings.fresh.clone();
             self.set_local(fresh);
+            self.buffer.format = self.settings.fresh_format();
         }
         self.settings.touched.clear();
         let result = self.set(args, out);
         if scope != Scope::Local {
-            let new = self.local();
+            let mut new = self.local();
+            let format = self.value("fileformat").to_vec();
+            new.strings.insert("fileformat", format);
             for name in std::mem::take(&mut self.settings.touched) {
                 let fresh = &mut self.settings.fresh;
                 if let Some(value) = new.flags.get(name) {
@@ -365,7 +402,8 @@ impl Editor {
             }
         }
         if scope == Scope::Global {
-            self.set_local(before);
+            self.set_local(before.0);
+            self.buffer.format = before.1;
         }
         result
     }
@@ -458,7 +496,17 @@ impl Editor {
         match key {
             "shell" if !self.settings.shell.is_empty() => &self.settings.shell,
             "term" => &self.settings.term,
+            "fileformats" if self.compatible => b"",
             _ => default,
+        }
+    }
+
+    fn set_text(&mut self, key: &'static str, value: Vec<u8>) {
+        if key == "fileformat" {
+            // It belongs to the text.
+            self.buffer.format = Format::from_name(&value).unwrap_or_default();
+        } else {
+            self.settings.strings.insert(key, value);
         }
     }
 
@@ -466,10 +514,24 @@ impl Editor {
         let Some((key, _, Text(default))) = lookup(name.as_bytes()) else {
             return b"";
         };
+        if key == "fileformat" {
+            return self.buffer.format.name().as_bytes();
+        }
         self.settings
             .strings
             .get(key)
             .map_or_else(|| self.default_text(key, default), Vec::as_slice)
+    }
+
+    /// What an option can be set to: its names for a file's format, and what it is now for
+    /// the others.
+    pub(crate) fn values_of(&self, name: &[u8]) -> Vec<Vec<u8>> {
+        match lookup(name) {
+            Some(("fileformat", ..)) => vec![b"unix".to_vec(), b"dos".to_vec()],
+            Some((name, _, Number(_))) => vec![self.num(name).to_string().into_bytes()],
+            Some((name, _, Text(_))) => vec![self.value(name).to_vec()],
+            _ => Vec::new(),
+        }
     }
 
     fn show_option(
@@ -631,7 +693,7 @@ impl Editor {
         if matches!(key, "paragraphs" | "sections") && !value.units().count().is_multiple_of(2) {
             return Err("Expected character pairs");
         }
-        self.settings.strings.insert(key, value);
+        self.set_text(key, value);
         Ok(())
     }
 
@@ -661,6 +723,7 @@ impl Editor {
             Number(_) => {
                 self.settings.numbers.remove(key);
             }
+            Text(value) if key == "fileformat" => self.set_text(key, value.to_vec()),
             Text(_) => {
                 self.settings.strings.remove(key);
             }
@@ -676,6 +739,7 @@ const LISTS: &[&str] = &[
     "completeopt",
     "directory",
     "display",
+    "fileformats",
     "listchars",
     "nrformats",
 ];
@@ -712,6 +776,8 @@ fn changed(old: &[u8], new: &[u8], change: u8, list: bool) -> Vec<u8> {
 /// Whether an option can have a value. A part that has no meaning here is refused.
 fn is_valid(key: &str, value: &[u8]) -> bool {
     match key {
+        "fileformat" => Format::from_name(value).is_some(),
+        "fileformats" => formats(value).is_some(),
         "nrformats" => value
             .split(|&b| b == b',')
             .all(|part| [&b""[..], b"bin", b"octal", b"hex"].contains(&part)),

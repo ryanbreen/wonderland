@@ -1,7 +1,9 @@
 //! Built-in utilities, POSIX.1-2024 XCU 2.15 and the pages it names.
 use crate::{
     ast::Bytes,
-    bash, compspec, declare, directory, exec,
+    bash, compspec, declare,
+    directory::{self, absolute},
+    exec,
     exec::{Found, Lookup},
     fc, help, history,
     input::{Host, Input},
@@ -11,7 +13,7 @@ use crate::{
     pattern::Charset,
     prompt, quote,
     script::Script,
-    shell::{read_part, write_all, Call, End, Flow, NameHasher, Opt, Shell, Unwind},
+    shell::{is_current, read_part, write_all, Call, End, Flow, NameHasher, Opt, Shell, Unwind},
     stack,
     toggles::{self, Toggle},
     traps, umask,
@@ -241,6 +243,14 @@ pub fn write_out(shell: &Shell, name: &[u8], text: &[u8]) -> Flow<i32> {
     Ok(0)
 }
 
+/// Write what a built-in has so far, so that an error comes after it.
+pub fn write_first(shell: &Shell, name: &[u8], text: &mut Bytes) -> Flow {
+    if shell.bash {
+        write_out(shell, name, &std::mem::take(text))?;
+    }
+    Ok(())
+}
+
 pub fn usage(shell: &Shell, name: &str, synopsis: &str) -> i32 {
     shell.error_text(format!("{name}: usage: {name} {synopsis}\n").as_bytes());
     TROUBLE.into()
@@ -298,13 +308,21 @@ fn utility(
     Ok(status.unwrap_or(1).into())
 }
 
+/// The number in an operand, after white space and before blanks.
 pub fn number(text: &[u8]) -> Option<i64> {
-    let text = std::str::from_utf8(text).ok()?.trim();
-    text.strip_prefix('+').unwrap_or(text).parse().ok()
+    let space = |c: char| c.is_ascii_whitespace() || c == '\x0b';
+    let text = std::str::from_utf8(text).ok()?;
+    let text = text.trim_start_matches(space).trim_end_matches([' ', '\t']);
+    let digits = text.strip_prefix('+').unwrap_or(text);
+    digits.parse().ok().filter(|_| !digits.starts_with('+'))
 }
 
 fn numeric(shell: &Shell, args: &[Bytes]) -> Option<i64> {
-    let value = number(&args[1]);
+    let value = if shell.bash {
+        number(&args[1])
+    } else {
+        number(args[1].trim_ascii_end())
+    };
     if value.is_none() {
         let subject = [&args[0][..], b": ", &args[1]].concat();
         shell.error_about(&subject, "numeric argument required");
@@ -333,7 +351,7 @@ pub fn operands(args: &[Bytes]) -> Vec<Bytes> {
 fn leave_loop(shell: &mut Shell, args: &[Bytes], unwind: fn(usize) -> Unwind) -> Flow<i32> {
     let args = operands(args);
     if shell.loops == 0 {
-        if shell.bash {
+        if shell.lenient() {
             let reason = "only meaningful in a `for', `while', or `until' loop";
             shell.error_about(&args[0], reason);
         }
@@ -398,6 +416,10 @@ pub fn leave(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
 fn return_(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     let args = operands(args);
     if shell.returns == 0 {
+        if shell.bash && args.len() > 1 {
+            numeric(shell, &args);
+        }
+        at_most_one(shell, &args)?;
         shell.error(b"return: can only `return' from a function or sourced script");
         return failed(shell, TROUBLE);
     }
@@ -544,28 +566,30 @@ pub fn set_reference(shell: &mut Shell, word: &[u8], value: Bytes) -> Flow<bool>
 
 /// Find the first readable file in `PATH`. Unlike a command, it need not be
 /// executable.
-fn open_in_path(shell: &Shell, name: &[u8]) -> io::Result<Script> {
+/// The script that `.` finds, and its name with the folder of `PATH`.
+fn open_in_path(shell: &Shell, name: &[u8]) -> io::Result<(Script, Bytes)> {
+    let own = |script| (script, name.to_vec());
     let path = shell.value(b"PATH").unwrap_or_default();
-    let mut result: io::Result<Script> = Err(io::ErrorKind::NotFound.into());
+    let mut result: io::Result<(Script, Bytes)> = Err(io::ErrorKind::NotFound.into());
     if shell.lenient() && !shell.toggles.is(Toggle::SourcePath) {
-        return Script::open(name);
+        return Script::open(name).map(own);
     }
     for candidate in exec::candidates(name, &path) {
         if !Path::new(OsStr::from_bytes(&candidate)).is_file() {
             continue;
         }
         let script = Script::open(&candidate);
-        if script.is_ok() {
-            return script;
+        if let Ok(script) = script {
+            return Ok((script, candidate));
         }
         // Say why the first one was passed over, if there is no other.
         if matches!(&result, Err(error) if error.kind() == io::ErrorKind::NotFound) {
-            result = script;
+            result = script.map(own);
         }
     }
     if shell.lenient() {
         // bash also looks in the current directory.
-        return Script::open(name).or(result);
+        return Script::open(name).map(own).or(result);
     }
     result
 }
@@ -592,26 +616,37 @@ fn dot(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         return failed(shell, 1);
     }
     let script = if name.contains(&b'/') {
-        Script::open(name)
+        Script::open(name).map(|script| (script, name.clone()))
     } else {
         open_in_path(shell, name)
     };
-    let script = match script {
+    let (script, found) = match script {
         Ok(script) => script,
         Err(error) => {
-            shell.error_about(name, &file_error(&error));
+            if shell.bash && !shell.lenient() && !name.contains(&b'/') {
+                // In posix mode the name does not fall back to a file here.
+                shell.error_about(&[&args[0][..], b": ", name].concat(), "file not found");
+            } else {
+                shell.error_about(name, &file_error(&error));
+            }
             return failed(shell, 1);
         }
     };
+    let file = if shell.bash { found } else { name.clone() };
     let parameters =
         (args.len() > 2).then(|| std::mem::replace(&mut shell.parameters, args[2..].to_vec()));
-    let source = std::mem::replace(&mut shell.source, name.clone());
+    let replaced = shell.replaced;
+    if parameters.is_some() {
+        shell.replaced = false;
+    }
+    let source = std::mem::replace(&mut shell.source, file.clone());
     let line = shell.line;
     let fixed = shell.fixed_line.take();
+    let before = std::mem::take(&mut shell.lines_before);
     if shell.bash {
         shell.calls.push(Call {
             name: b"source".to_vec(),
-            file: name[..].into(),
+            file: file[..].into(),
             line,
         });
     }
@@ -635,10 +670,17 @@ fn dot(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         shell.calls.pop();
     }
     shell.fixed_line = fixed;
+    shell.lines_before = before;
     shell.line = line;
     shell.source = source;
     if let Some(parameters) = parameters {
-        shell.parameters = parameters;
+        // In bash, those that the file gave to `set` stay outside functions.
+        if shell.bash && shell.replaced && shell.frames.is_empty() {
+            shell.replaced = false;
+        } else {
+            shell.parameters = parameters;
+            shell.replaced = replaced;
+        }
     }
     if input.failed.is_some() {
         // Unlike the shell's own input, this is an error of the utility.
@@ -717,7 +759,20 @@ fn bash_exec(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     if shell.refuses(b"exec") {
         return Ok(1);
     }
-    let found = shell.look_up(command);
+    let mut found = shell.look_up(command);
+    if let Found::Path(path) = &mut found {
+        // The program sees where it is, whatever the working directory. PWD
+        // can be a variable of the script's own, and the path that led here
+        // can be that of another directory by now.
+        let here = shell.place.as_ref().filter(|place| is_current(place));
+        if let Some(from) = here.filter(|_| shell.bash && !path.starts_with(b"/")) {
+            *path = absolute(path.strip_prefix(b"./").unwrap_or(path), from);
+        }
+    }
+    let tried = match &found {
+        Found::Path(path) => path.clone(),
+        _ => command.clone(),
+    };
     if let Found::Nothing = found {
         shell.error_about(&[b"exec: ", &command[..]].concat(), "not found");
         shell.status = NOT_FOUND.into();
@@ -745,9 +800,12 @@ fn bash_exec(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         if let Some(level) = level {
             shell.variables.insert(b"SHLVL".to_vec(), level);
         }
-        if Path::new(OsStr::from_bytes(command)).is_dir() {
-            let subject = [b"exec: ", &command[..]].concat();
+        let file = Path::new(OsStr::from_bytes(&tried));
+        let subject = [b"exec: ", &tried[..]].concat();
+        if file.is_dir() {
             shell.error_about(&subject, "cannot execute: Is a directory");
+        } else if shell.bash && file.exists() && !crate::exec::is_executable(&tried) {
+            shell.error_about(&subject, "cannot execute: Permission denied");
         }
         if control {
             shell.start_control();
@@ -977,6 +1035,7 @@ fn alias(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         } else if let Some(value) = shell.aliases.get(word) {
             text.extend(alias_line(shell, word, value));
         } else {
+            write_first(shell, b"alias", &mut text)?;
             shell.error_about(&[b"alias: ", &word[..]].concat(), "not found");
             status = 1;
         }
@@ -1312,6 +1371,16 @@ struct Reading {
     deadline: Option<Instant>,
 }
 
+/// What was read so far.
+#[derive(Default)]
+struct Got {
+    line: Bytes,
+    /// Which of its bytes a backslash protects.
+    escaped: Vec<bool>,
+    /// Whether a backslash waits for its byte.
+    backslash: bool,
+}
+
 impl Reading {
     /// How many more characters there is room for. One that has only begun
     /// still needs a byte.
@@ -1426,26 +1495,33 @@ impl Reading {
         }
     }
 
-    /// The text, which of its bytes a backslash protects, and why it ends.
-    fn line(&self, shell: &Shell) -> io::Result<(Bytes, Vec<bool>, End)> {
+    /// Read on after what `got` has, and say why it ends.
+    fn line(&self, shell: &Shell, got: &mut Got) -> io::Result<End> {
         let charset = shell.charset();
         let stops = || shell.traps.interrupting().is_some();
-        let (mut line, mut escaped) = (Vec::new(), Vec::new());
-        let mut backslash = false;
+        let Got {
+            line,
+            escaped,
+            backslash,
+        } = got;
         loop {
-            let most = self.missing(charset, &line);
+            let most = self.missing(charset, line);
             if most == 0 {
-                return Ok((line, escaped, End::Full));
+                return Ok(End::Full);
             }
             let (mut text, end) = read_part(self.delimiter, most, self.deadline, stops)?;
             if end == End::Delimiter && !self.exact {
                 text.pop();
             }
-            let continued = self.take(text, end, &mut line, &mut escaped, &mut backslash);
+            // A count goes on after any newline, and only a backslash before one
+            // asks for more.
+            let newline = self.exact && text.ends_with(b"\n");
+            let continued = self.take(text, end, line, escaped, backslash);
+            let asks = continued && !(newline && line.ends_with(b"\n"));
             if end != End::Full && !continued {
-                return Ok((line, escaped, end));
+                return Ok(end);
             }
-            if continued && shell.interactive && bu_sys::isatty_fd(0) {
+            if asks && shell.interactive && bu_sys::isatty_fd(0) {
                 let prompt = shell.value(b"PS2").unwrap_or_default();
                 shell.error_text(&prompt);
             }
@@ -1540,7 +1616,8 @@ pub fn read(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
                         }
                         b'n' | b'N' => {
                             reading.exact = letter == b'N';
-                            reading.count = number.and_then(|n| n.parse().ok());
+                            let count = crate::builtins::number(value);
+                            reading.count = count.and_then(|n| n.try_into().ok());
                             reading.count.is_some()
                         }
                         b'p' => {
@@ -1623,18 +1700,15 @@ pub fn read(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     // A time that the clock cannot hold is as good as no limit.
     reading.deadline = time.and_then(|time| Instant::now().checked_add(time));
     let mut off = 0;
-    if reading.count.is_some() {
+    if reading.count.is_some() || shell.bash && reading.delimiter != b'\n' {
         off |= lflag::ICANON;
     }
     if silent {
         off |= lflag::ECHO;
-    }
-    let run = |shell: &Shell| {
-        if let Some(prompt) = prompt.filter(|_| terminal) {
-            shell.error_text(prompt);
+        if shell.bash {
+            off |= lflag::ECHOK;
         }
-        reading.line(shell)
-    };
+    }
     let result = if edits && terminal {
         let prompt = prompt.unwrap_or_default();
         let result = reading.edited(shell, prompt, first.unwrap_or_default(), silent);
@@ -1642,14 +1716,34 @@ pub fn read(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
             return Err(unwind);
         }
         result
-    } else if terminal && off != 0 {
-        match shell.with_modes(off, run) {
-            Ok(result) => result,
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => Err(error),
-            Err(error) => return refuse(shell, &error),
-        }
     } else {
-        run(shell)
+        let mut prompt = prompt.filter(|_| terminal);
+        let mut got = Got::default();
+        let mut line = |shell: &Shell| {
+            // It comes after the terminal's modes, so that an answer to it that
+            // is not to be seen never is.
+            if let Some(prompt) = prompt.take() {
+                shell.error_text(prompt);
+            }
+            reading.line(shell, &mut got)
+        };
+        loop {
+            let end = if terminal && off != 0 {
+                match shell.with_modes(off, &mut line) {
+                    Ok(end) => end,
+                    Err(error) if error.kind() == io::ErrorKind::Interrupted => Err(error),
+                    Err(error) => return refuse(shell, &error),
+                }
+            } else {
+                line(shell)
+            };
+            break match end {
+                Ok(End::Signal) if shell.reads_on()? => continue,
+                Ok(End::Signal) => Err(io::ErrorKind::Interrupted.into()),
+                Ok(end) => Ok((got.line, got.escaped, end)),
+                Err(error) => Err(error),
+            };
+        }
     };
     let (line, escaped, end) = match result {
         Ok(found) => found,
@@ -1693,6 +1787,7 @@ pub fn read(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         End::Delimiter | End::Full => 0,
         End::File => 1,
         End::Time => 128 + SIGALRM,
+        End::Signal => 128,
     })
 }
 

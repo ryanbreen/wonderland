@@ -14,6 +14,7 @@ bu-dns = { path = "../crates/bu-dns" }
 bu-ftp = { path = "../crates/bu-ftp" }
 bu-tftp = { path = "../crates/bu-tftp" }
 bu-time = { path = "../crates/bu-time" }
+bu-krb5 = { path = "../crates/bu-krb5" }
 bu-mac = { path = "../crates/bu-mac" }
 bu-ntlm = { path = "../crates/bu-ntlm" }
 bu-inet = { path = "../crates/bu-inet" }

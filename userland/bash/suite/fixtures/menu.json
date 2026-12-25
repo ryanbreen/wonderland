@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {"path": "sub dir", "kind": "directory", "mode": "0755"},
+    {"path": "apple", "kind": "directory", "mode": "0755"},
+    {"path": "Alpha one", "kind": "file", "text": "", "mode": "0644"},
+    {"path": "alpha_two", "kind": "file", "text": "", "mode": "0644"},
+    {"path": "sub dir/file", "kind": "file", "text": "", "mode": "0644"},
+    {"path": "zed", "kind": "file", "text": "", "mode": "0644"},
+    {"path": "apple/Pit", "kind": "file", "text": "", "mode": "0644"}
+  ]
+}

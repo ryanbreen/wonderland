@@ -216,6 +216,8 @@ pub fn port(program: &str, id: &str) -> Option<u16> {
 }
 pub struct Peer {
     worker: Option<JoinHandle<io::Result<()>>>,
+    /// The realm beside a web server.
+    realm: Option<JoinHandle<io::Result<()>>>,
     listener: Option<TcpListener>,
     bound: Option<UdpSocket>,
     /// Tells a worker without a listener that the case is over.
@@ -225,6 +227,7 @@ impl Peer {
     pub fn start(program: &str, id: &str) -> io::Result<Self> {
         let mut p = Self {
             worker: None,
+            realm: None,
             listener: None,
             bound: None,
             over: Arc::default(),
@@ -311,6 +314,11 @@ impl Peer {
         {
             let listener = TcpListener::bind(addr)?;
             p.listener = Some(listener.try_clone()?);
+            if id.starts_with("web-kerberos") {
+                // It has the same port.
+                let (socket, over) = (UdpSocket::bind(addr)?, p.over.clone());
+                p.realm = Some(thread::spawn(move || web::realm(&socket, &over)));
+            }
             p.worker = Some(thread::spawn(move || {
                 let (mut stream, source) = listener.accept()?;
                 stream.set_read_timeout(Some(TIME))?;
@@ -406,6 +414,11 @@ impl Peer {
                 }
             }
             worker
+                .join()
+                .map_err(|_| io::Error::other("fixture panicked"))??;
+        }
+        if let Some(realm) = self.realm.take() {
+            realm
                 .join()
                 .map_err(|_| io::Error::other("fixture panicked"))??;
         }

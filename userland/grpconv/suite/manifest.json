@@ -15,6 +15,21 @@
         "db/etc/group",
         "db/etc/gshadow"
       ]
+    },
+    {
+      "id": "damaged",
+      "argv": [
+        "-R",
+        "db"
+      ],
+      "fixture": "damaged",
+      "source": "gnu",
+      "tree": [
+        "db/etc/group",
+        "db/etc/group-",
+        "db/etc/gshadow",
+        "db/etc/gshadow-"
+      ]
     }
   ],
   "provenance": "bcapture --linux expands db to the absolute path of the scratch copy."

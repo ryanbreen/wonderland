@@ -949,3 +949,27 @@ abcdef\nq\n  xy\nabcdef	yG``x
 abcdef\nq\n  xy\nabcdef	d/xy\r``x
 abcdef\nq\n  xy\nabcdef	jVjy1G2jddgvd
 abcdef\nq\n  xy\nabcdef	Vjj\x1b1GddgvrZ
+a\nb\nc\nd	ddddu:s/$/x/\ruAy\x1bg-g-g-g-g+g+
+a,b	:s/,/\x16\t/\r
+a,b	:s/,/xy\x17\x16u00e9\x1665-/\r
+ab cd-ef	w:s/\x12\x17/<\x12\x01>/\r
+aXb aXb\naXb aXb	:s/b/Q/n\rj:&&\r
+the quick brown fox. jumps over the lazy dog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	11lgwip	tw=20
+two one two one two	/two/+0\rnrX
+two one two one two	:a\rxx\r yy\r.\rrZ
+1. a\n1. b\nno\nx-4 009\n1. c\n	VGg\x01jjjw\x16l3\x18.x
+one two\nthree\nfour two\nfive\nsix\n	wd:3\rj.:w!x\rx
+a \n\nb\n\n)c\t\n\nd\n	VGJx
+aaa\tbbb  \nccc ddd \n\nx  \n	gqGx	tw=12
+two\none\ntwo one\nsix\n	jl:$s/o/O/\r``x:4d\r``x:1\r``x
+aa\n\n   \nbb\ncc\n	Gl:1,3le 2\rx:4ri 9\rx
+aa\nbc\nca\ndb\nec\n	:1/c//d/,$?a?+1m0\r:$?b?s/$/!/\rx
+x 1\ny 2\nz 3\nw 4\nv 5\n	jmaggVjj\x01G'aiH\x1b
+x 1\ny 2\nz 3\nw 4\nv 5\n	jmaggVjj~G'aiH\x1b
+x 1\ny 2\nz 3\nw 4\nv 5\n	jmagg\x16jjrQG'aiH\x1b
+x 1\ny 2\nz 3\nw 4\nv 5\n	jmagg:1,3!cat\rG'aiH\x1b
+x 1\ny 2\nz 3\nw 4\nv 5\n	jmagg:1,3sort!\rG'aiH\x1b
+x 1\ny 2\nz 3\nw 4\nv 5\nu 6\n	:g/^/.,+1!sed s,^,q,\r
+x 1\ny 2\nz 3\nw 4\nv 5\nu 6\n	:g/^/normal Vj~\r
+x 1\ny 2\nz 3\nw 4\nv 5\n	:2c 3|new\r.\r
+x 1\ny 2\nz 3\nw 4\nv 5\n	/3\r:\\&d\r

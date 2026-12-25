@@ -17,7 +17,24 @@ fn skip(input: &mut impl Read, n: u64, work: &mut Work) -> io::Result<()> {
     Ok(())
 }
 
-pub fn unzip(input: &mut impl BufRead, out: &mut impl Write, work: &mut Work) -> io::Result<Stats> {
+/// What follows the first entry of an archive.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rest {
+    /// The directory, or the end of an archive that is cut short.
+    Nothing,
+    Entries,
+    /// Bytes that can hide more entries.
+    Unknown,
+}
+
+/// Expand the first entry of an archive, and say what follows. That has no part
+/// in the entry, so an archive that is cut short there, or damaged, still gives
+/// it.
+pub fn unzip(
+    input: &mut impl BufRead,
+    out: &mut impl Write,
+    work: &mut Work,
+) -> io::Result<(Stats, Rest)> {
     let h = read::<30>(input)?;
     if long(&h, 0) != 0x04034b50 {
         return Err(corrupt());
@@ -74,34 +91,19 @@ pub fn unzip(input: &mut impl BufRead, out: &mut impl Write, work: &mut Work) ->
     if u64::from(compressed) != consumed {
         return Err(corrupt());
     }
-    let multiple = || invalid("has more than one entry -- unchanged");
-    let signature = u32::from_le_bytes(read(input)?);
-    if signature == 0x04034b50 {
-        return Err(multiple());
+    let mut next = Vec::new();
+    input.take(12).read_to_end(&mut next)?;
+    let mut next = next.as_slice();
+    // An empty entry agrees with the first half of a 64-bit descriptor (APPNOTE
+    // 4.3.9.2), whose last field, the size, is still to come.
+    if descriptor {
+        let size = checked.stats.size.to_le_bytes();
+        next = next.strip_prefix(&size).unwrap_or(next);
     }
-    if signature != 0x02014b50 {
-        return Err(corrupt());
-    }
-    let dir = read::<42>(input)?;
-    if long(&dir, 12) != crc
-        || long(&dir, 16) != compressed
-        || long(&dir, 20) != length
-        || word(&dir, 6) != method
-    {
-        return Err(corrupt());
-    }
-    skip(
-        input,
-        [24, 26, 28]
-            .into_iter()
-            .map(|i| u64::from(word(&dir, i)))
-            .sum(),
-        work,
-    )?;
-    let end = read::<22>(input)?;
-    if long(&end, 0) != 0x06054b50 || word(&end, 8) != 1 || word(&end, 10) != 1 {
-        return Err(multiple());
-    }
-    skip(input, word(&end, 20).into(), work)?;
-    Ok(checked.stats)
+    let rest = match next {
+        [b'P', b'K', 3, 4, ..] => Rest::Entries,
+        [b'P', b'K', 1, 2, ..] | [] | [_] | [_, _] | [_, _, _] => Rest::Nothing,
+        _ => Rest::Unknown,
+    };
+    Ok((checked.stats, rest))
 }

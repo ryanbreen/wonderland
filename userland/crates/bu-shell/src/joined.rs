@@ -27,6 +27,8 @@ pub struct Open {
     pub ended: bool,
     /// Whether the last word is the name after `for` or `select`.
     pub named: bool,
+    /// Whether the last line ends with a comment after something else.
+    pub commented: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -82,7 +84,11 @@ pub struct Lines {
     /// The next word is the name of a function, or it can be one of a
     /// coprocess.
     named: Option<bool>,
+    /// Whether the last line ends with a comment, and has nothing else.
     commented: bool,
+    alone: bool,
+    /// Whether empty lines came after such a line.
+    parted: bool,
     joins: bool,
 }
 
@@ -99,6 +105,8 @@ impl Default for Lines {
             names: None,
             named: None,
             commented: false,
+            alone: false,
+            parted: false,
             joins: false,
         }
     }
@@ -112,6 +120,13 @@ impl Lines {
     /// Take another line, with its newline.
     pub fn add(&mut self, line: &[u8]) {
         self.text.extend(line);
+        let line = line.trim_ascii_start();
+        if !line.is_empty() {
+            (self.commented, self.parted) = (false, false);
+        } else if self.commented {
+            (self.commented, self.parted) = (false, true);
+        }
+        self.alone = line.starts_with(b"#");
         while let Some(b) = self.peek(0) {
             if self.reading {
                 if !self.pass_document() {
@@ -150,12 +165,14 @@ impl Lines {
         let inside = self.reading || self.levels.iter().any(holds);
         let between = if self.joins {
             Between::Nothing
-        } else if inside || self.commented {
+        } else if inside || self.commented || self.levels.contains(&Level::Brace) {
             Between::Newline
+        } else if self.parted {
+            Between::Blank
         } else {
             match (self.levels.last(), self.last) {
-                (Some(Level::Math | Level::Condition | Level::Brace), _) => Between::Semicolon,
-                (Some(Level::Array), _) | (_, Last::GoesOn | Last::Document) => Between::Blank,
+                (Some(Level::Math | Level::Condition | Level::Array), _)
+                | (_, Last::GoesOn | Last::Document) => Between::Blank,
                 (_, Last::Ends) => Between::Semicolon,
             }
         };
@@ -166,6 +183,7 @@ impl Lines {
             inside,
             ended: !self.reading && self.last == Last::Document,
             named: self.names == Some((1, false)),
+            commented: self.commented && !self.alone,
         }
     }
 
@@ -199,6 +217,10 @@ impl Lines {
             b'`' => self.enter(Level::Back, 1),
             b'\'' if !double => self.enter(Level::Single, 1),
             b'$' if self.after(b"$'") && !double => self.enter(Level::Escaped, 2),
+            b'$' if self.after(b"$((") => {
+                self.enter(Level::Dollar, 2);
+                self.enter(Level::Math, 1);
+            }
             b'$' if self.after(b"$(") => self.enter(Level::Dollar, 2),
             b'$' if self.after(b"${") => self.enter(Level::Brace, 2),
             _ => return false,
@@ -313,12 +335,16 @@ impl Lines {
                     self.levels.pop();
                     self.enter(Level::Case(false), 1);
                 }
-                Some(Level::Math) => self.leave(if self.after(b"))") { 2 } else { 1 }),
+                Some(Level::Math) => {
+                    let outer = self.levels.iter().rev().nth(1);
+                    let two = self.after(b"))") && outer != Some(&Level::Dollar);
+                    self.leave(if two { 2 } else { 1 });
+                }
                 Some(Level::Paren | Level::Dollar | Level::Array) => self.leave(1),
                 _ => self.at += 1,
             },
             b'<' if self.after(b"<<<") => self.at += 3,
-            b'<' if self.after(b"<<") && level != Some(Level::Math) => self.document(),
+            b'<' if self.after(b"<<") && !self.counts() => self.document(),
             b'<' | b'>' => {
                 self.at += 1;
                 self.at += usize::from(matches!(self.peek(0), Some(b'&' | b'|' | b'>')));
@@ -342,6 +368,12 @@ impl Lines {
                 }
             }
         }
+    }
+
+    /// Whether this is in an arithmetic expression.
+    fn counts(&self) -> bool {
+        let mut levels = self.levels.iter().rev();
+        levels.find(|level| **level != Level::Paren) == Some(&Level::Math)
     }
 
     fn operator(&mut self) {
@@ -425,7 +457,7 @@ mod tests {
     #[test]
     fn lines_join_as_the_language_allows() {
         use Between::{Blank, Newline, Nothing, Semicolon};
-        let cases: [(&str, Between); 27] = [
+        let cases: [(&str, Between); 29] = [
             ("for i in 1 2\n", Semicolon),
             ("if false; then :; elif\n", Semicolon),
             ("if\n", Blank),
@@ -438,14 +470,16 @@ mod tests {
             ("{ echo do\n", Semicolon),
             ("f()\n", Blank),
             ("x=(1 2\n", Blank),
-            ("[[ a &&\n", Semicolon),
-            ("((1+\n", Semicolon),
+            ("[[ a &&\n", Blank),
+            ("((1+\n", Blank),
+            ("{ ((1<<2))\n", Semicolon),
+            ("{ echo $((1<<2)) $(( (1<<2) ))\n", Semicolon),
             ("echo $((1+\n", Newline),
             ("echo \"$(echo x)\n", Newline),
             ("{ echo \"$(echo x)\"\n", Semicolon),
-            ("echo ${x:-a\n", Semicolon),
+            ("echo ${x:-a\n", Newline),
             ("echo a\\\n", Nothing),
-            ("for i in 1; do # c\n:\n", Newline),
+            ("for i in 1; do # c\n", Newline),
             ("cat <<E\nx\n", Newline),
             ("{ cat <<-'A B' <<C\n\tA B\nC\n", Blank),
             ("{ echo a >&2\n", Semicolon),

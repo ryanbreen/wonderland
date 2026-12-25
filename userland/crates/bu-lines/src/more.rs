@@ -8,19 +8,14 @@ use super::{
     pattern::Pattern,
     seen,
     settings::Scope,
-    Editor, Input, RegisterShape, Result, ADDRESS, WRITE,
+    tabs::Tabs,
+    Editor, Input, RegisterShape, Result, Spot, ADDRESS, WRITE,
 };
 use bu_bytes::ByteSlice;
-use std::{
-    cmp::Ordering,
-    io::Write,
-    os::unix::ffi::OsStrExt,
-    rc::Rc,
-    time::{Duration, Instant},
-};
+use std::{cmp::Ordering, io::Write, os::unix::ffi::OsStrExt, rc::Rc};
 
 /// Text at a side of a line's width.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Side {
     Left,
     Center,
@@ -38,6 +33,7 @@ pub(crate) enum More {
     Marks,
     DeleteMarks,
     Undo,
+    Changes,
     Earlier,
     Later,
     WriteAll,
@@ -78,6 +74,7 @@ pub(crate) enum More {
     Resize,
     WindowKey,
     EachWindow,
+    Tab(Tabs),
     Set(Scope),
     Let,
     Messages,
@@ -91,7 +88,6 @@ pub(crate) const SCRIPT: &str = "Vim's script language is not here";
 const COLORS: &str = "Syntax colors are not here";
 const PLUGINS: &str = "Plug-ins and file types are not here";
 const HELP: &str = "The reference manual is not here; see vi(1)";
-const TABS: &str = "There are no tab pages here";
 
 /// A command's name, how short it can be, and what it is.
 const COMMANDS: &[(&str, usize, More)] = &[
@@ -106,6 +102,7 @@ const COMMANDS: &[(&str, usize, More)] = &[
     ("marks", 5, More::Marks),
     ("delmarks", 4, More::DeleteMarks),
     ("undo", 1, More::Undo),
+    ("undolist", 5, More::Changes),
     ("earlier", 2, More::Earlier),
     ("later", 3, More::Later),
     ("wall", 2, More::WriteAll),
@@ -222,16 +219,37 @@ const COMMANDS: &[(&str, usize, More)] = &[
     ("resize", 3, More::Resize),
     ("wincmd", 4, More::WindowKey),
     ("windo", 5, More::EachWindow),
-    ("tab", 3, More::Refused(TABS)),
-    ("tabnew", 6, More::Refused(TABS)),
-    ("tabedit", 4, More::Refused(TABS)),
-    ("tabnext", 4, More::Refused(TABS)),
-    ("tabprevious", 4, More::Refused(TABS)),
-    ("tabNext", 4, More::Refused(TABS)),
-    ("tabclose", 4, More::Refused(TABS)),
-    ("tabonly", 4, More::Refused(TABS)),
-    ("tabs", 4, More::Refused(TABS)),
+    ("tab", 3, More::Tab(Tabs::Placed)),
+    ("tabnew", 6, More::Tab(Tabs::New)),
+    ("tabedit", 4, More::Tab(Tabs::New)),
+    ("tabnext", 4, More::Tab(Tabs::Next)),
+    ("tabprevious", 4, More::Tab(Tabs::Previous)),
+    ("tabNext", 4, More::Tab(Tabs::Previous)),
+    ("tabfirst", 6, More::Tab(Tabs::First)),
+    ("tabrewind", 4, More::Tab(Tabs::First)),
+    ("tablast", 4, More::Tab(Tabs::Last)),
+    ("tabclose", 4, More::Tab(Tabs::Close)),
+    ("tabonly", 4, More::Tab(Tabs::Only)),
+    ("tabmove", 4, More::Tab(Tabs::Move)),
+    ("tabdo", 4, More::Tab(Tabs::Each)),
+    ("tabs", 4, More::Tab(Tabs::List)),
 ];
+
+/// The names of those that do something here.
+pub(crate) fn names() -> impl Iterator<Item = &'static str> {
+    let here = COMMANDS
+        .iter()
+        .filter(|(.., more)| !matches!(more, More::Refused(_)));
+    here.map(|(name, ..)| *name)
+}
+
+/// The whole name of one of these commands.
+pub(crate) fn name_of(name: &[u8]) -> Option<&'static str> {
+    let mut all = COMMANDS.iter();
+    let known =
+        all.find(|(full, least, _)| name.len() >= *least && full.as_bytes().starts_with(name));
+    known.map(|(full, ..)| *full)
+}
 
 /// Read the name of one of these commands, and the ! after it.
 pub(crate) fn command(s: &mut &[u8]) -> Option<(More, bool)> {
@@ -270,6 +288,7 @@ pub(crate) enum Unit {
     Buffer,
     Argument,
     Window,
+    Page,
 }
 
 /// One end of a range that is not one of lines: a number, . or $, with + and - after it, or
@@ -325,7 +344,7 @@ impl Editor {
     /// Fail if a number names another window than the current one.
     pub(crate) fn own_window(&self, range: Option<(usize, usize)>) -> Result<()> {
         match range {
-            Some((_, at)) if at > self.elsewhere.len() + 1 => Err(ADDRESS),
+            Some((_, at)) if at > self.windows.max(1) => Err(ADDRESS),
             Some((_, at)) if at.max(1) != self.window.max(1) => Err(ONE_WINDOW),
             _ => Ok(()),
         }
@@ -372,7 +391,8 @@ impl Editor {
                 (self.number, others.fold(self.number, usize::max))
             }
             Unit::Argument => (self.index + 1, self.arguments.len()),
-            Unit::Window => (self.window.max(1), self.elsewhere.len() + 1),
+            Unit::Window => (self.window.max(1), self.windows.max(1)),
+            Unit::Page => (self.tab.max(1), self.tabs.max(1)),
         };
         let low = low.map_or(1, |end| end.number(here, last));
         let high = high.map_or(last, |end| end.number(here, last));
@@ -405,6 +425,8 @@ impl More {
             More::Each(List::Buffers) => Some(Unit::Buffer),
             More::Each(List::Arguments) => Some(Unit::Argument),
             More::EachWindow | More::Close | More::Hide | More::Only => Some(Unit::Window),
+            More::Tab(Tabs::First | Tabs::Last | Tabs::List) => None,
+            More::Tab(_) => Some(Unit::Page),
             More::Step(_)
             | More::Split { .. }
             | More::SplitNew { .. }
@@ -424,6 +446,7 @@ impl More {
             | More::Registers
             | More::Marks
             | More::DeleteMarks
+            | More::Changes
             | More::Earlier
             | More::Later
             | More::WriteAll
@@ -440,11 +463,28 @@ impl More {
             | More::Let
             | More::Messages
             | More::Directory
+            | More::Tab(Tabs::First | Tabs::Last | Tabs::List)
             | More::Nothing => Err(NO_RANGE),
             // A mark or a pattern names a line.
             _ if !counted && !matches!(self.unit(), None | Some(Unit::Count)) => Err(ADDRESS),
             _ => Ok(()),
         }
+    }
+
+    /// Whether arguments with ++ can come before the name of its file.
+    fn takes_file_options(self) -> bool {
+        matches!(
+            self,
+            More::Update
+                | More::SaveAs
+                | More::Previous
+                | More::First
+                | More::Last
+                | More::WriteNext
+                | More::View
+                | More::Split { .. }
+                | More::SplitNew { .. }
+        )
     }
 
     /// Whether what the command writes is only for a person who looks. Measured: Vim's ex -s
@@ -458,6 +498,7 @@ impl More {
                 | More::Buffers
                 | More::Messages
                 | More::Directory
+                | More::Changes
         )
     }
 
@@ -472,6 +513,7 @@ impl More {
                 | More::EachWindow
                 | More::Placed(_)
                 | More::Beside
+                | More::Tab(Tabs::Placed | Tabs::Each)
         )
     }
 
@@ -646,11 +688,14 @@ impl Editor {
         input: &mut Input<'_>,
         out: &mut dyn Write,
     ) -> Result<()> {
-        let args = if matches!(what, More::Normal) {
-            args
-        } else {
-            args.trim_ascii()
+        let mut args = match what {
+            More::Normal => args,
+            More::Map(_) => args.trim_ascii(),
+            _ => super::commands::trimmed(args),
         };
+        if what.takes_file_options() {
+            self.file_options(&mut args)?;
+        }
         let all = (1, self.buffer.len().max(1));
         let here = (self.buffer.dot.max(1), self.buffer.dot.max(1));
         // With ! text that is not saved stays, and nothing is lost.
@@ -684,6 +729,10 @@ impl Editor {
             More::Registers => return self.show_registers(args, out),
             More::Marks => return self.show_marks(args, out),
             More::DeleteMarks => return self.delete_marks(args, bang),
+            More::Changes if !args.is_empty() => {
+                return Err(self.blame(args, "Trailing characters"));
+            }
+            More::Changes => return self.list_changes(out),
             More::Undo | More::Earlier | More::Later => {
                 match self.undo_by(what, args) {
                     Ok(None) => {}
@@ -757,10 +806,18 @@ impl Editor {
                     List::Buffers => self.last_number,
                     List::Arguments => self.arguments.len(),
                 };
+                // Measured: with ! the text of a buffer stays, and that of an argument is lost.
+                let buffers = list == List::Buffers;
                 let each = Each {
                     list: Some(list),
+                    begun: false,
+                    pages: false,
                     range: within(range, last)?,
-                    hide: bang || self.flag("hidden"),
+                    how: Leaving {
+                        force: bang && !buffers,
+                        hide: bang && buffers || self.flag("hidden"),
+                        ..Default::default()
+                    },
                     command: args.to_vec(),
                 };
                 return self.in_each(each, input, out);
@@ -838,6 +895,7 @@ impl Editor {
                 self.shape = before;
                 return result;
             }
+            More::Tab(what) => return self.tab_command(what, range, bang, args, input, out),
             More::Resize => {
                 let mut size = args;
                 let sign = match size.first() {
@@ -869,12 +927,14 @@ impl Editor {
                 let range = match range {
                     // As many as there are when it gets there.
                     None => (1, usize::MAX),
-                    range => within(range, self.elsewhere.len() + 1)?,
+                    range => within(range, self.windows.max(1))?,
                 };
                 let each = Each {
                     list: None,
+                    begun: false,
+                    pages: false,
                     range,
-                    hide: self.flag("hidden"),
+                    how: Leaving::default(),
                     command: args.to_vec(),
                 };
                 return self.in_each(each, input, out);
@@ -1057,9 +1117,8 @@ impl Editor {
                 .zip(&self.buffer.lines[lo - 1..hi])
                 .all(|(a, b)| a.0 == b.text);
         if !same {
-            let count = hi + 1 - lo;
             let lines = lines.into_iter().map(|line| line.0).collect();
-            self.buffer.replace(lo - 1, count, lines);
+            self.rework(lo, hi, lines);
         }
         self.buffer.focus(lo);
         Ok(())
@@ -1080,6 +1139,7 @@ impl Editor {
         if width.max(given.unwrap_or(0)) > usize::from(u16::MAX) {
             return Err("Column size too large");
         }
+        let dot = self.buffer.dot;
         for row in lo..=hi {
             self.checkpoint()?;
             let line = self.buffer.line(row).unwrap_or_default();
@@ -1088,10 +1148,12 @@ impl Editor {
                 tabstop: self.num("tabstop"),
                 list: false,
             };
+            if text.is_empty() && side != Side::Left {
+                continue;
+            }
             // Blanks at the end do not count.
             let cells = columns.width(text.trim_ascii_end());
             let indent = match side {
-                _ if text.is_empty() => 0,
                 Side::Left => given.unwrap_or(0),
                 Side::Center => width.saturating_sub(cells) / 2,
                 Side::Right => width.saturating_sub(cells),
@@ -1101,7 +1163,7 @@ impl Editor {
                 self.buffer.edit(row - 1, 1, vec![new.into()])?;
             }
         }
-        self.buffer.focus(lo);
+        self.buffer.focus(dot);
         Ok(())
     }
 
@@ -1273,52 +1335,50 @@ impl Editor {
 
     /// :undo N, :earlier, and :later. Returns where the last of the changes was, if there
     /// was one to undo or to redo.
-    fn undo_by(&mut self, what: More, args: &[u8]) -> Result<Option<(usize, Option<usize>)>> {
-        const INVALID: &str = "Invalid argument";
+    fn undo_by(&mut self, what: More, args: &[u8]) -> Result<Option<Spot>> {
         let mut s = args;
         let count = number(&mut s)?;
         self.buffer.settle();
         if matches!(what, More::Undo) {
-            let Some(to) = count else {
-                return if args.is_empty() {
-                    self.travel(-1).map(Some)
-                } else {
-                    Err(INVALID)
-                };
+            let Some(to) = count.filter(|_| s.is_empty()) else {
+                return Err(self.blame(s, "Trailing characters"));
             };
-            let steps = self.buffer.steps_to(to).filter(|_| s.is_empty());
-            let steps = steps.ok_or_else(|| self.blame(args, "Undo number not found"))?;
-            if steps == 0 {
-                let (number, ago) = self.buffer.last_change();
-                self.tell_travel("0 changes", "before", number, ago);
-                return Ok(None);
+            if to > self.buffer.made() {
+                return Err(self.blame(args, "Undo number not found"));
             }
-            let place = self.travel(steps)?;
-            if to > 0 {
-                // The number is that of the last change that stays.
-                if let Some((what, rest)) = self.note.split_once("; before #") {
-                    let ago = rest.split_once(' ').map_or("", |(_, ago)| ago);
-                    self.note = format!("{what}; after #{to} {ago}");
-                }
-            }
-            return Ok(Some(place));
+            return self.go_to_change(to);
         }
         let back = matches!(what, More::Earlier);
         let n = count.unwrap_or(1);
         let seconds = match s {
-            b"" => {
-                let steps = if back { -(n as isize) } else { n as isize };
-                return self.travel(steps).map(Some);
+            b"" if n == 0 => return self.go_to_state(self.buffer.state()),
+            b"" => return self.go_by_states(back, n),
+            b"f" => {
+                let to = self.buffer.state_by_writes(back, n);
+                return self.go_from_here(back, to);
             }
             b"s" => 1,
             b"m" => 60,
             b"h" => 3600,
             b"d" => 86400,
-            _ => return Err(INVALID),
+            _ => return Err(self.blame(args, "Invalid time")),
         };
-        let time = Duration::from_secs((n as u64).saturating_mul(seconds));
-        let steps = self.buffer.changes_within(back, time, Instant::now());
-        self.travel(steps).map(Some)
+        let time = (n as u64).saturating_mul(seconds);
+        let to = self.buffer.state_by_time(back, time);
+        let went = self.go_from_here(back, to.map(|(state, _)| state))?;
+        if let Some((_, change)) = to.filter(|_| back && went.is_some()) {
+            // Measured: the message is about the change at that time.
+            self.name_change(change);
+        }
+        Ok(went)
+    }
+    /// Go to a state, or say that there is none in that direction.
+    fn go_from_here(&mut self, back: bool, to: Option<usize>) -> Result<Option<Spot>> {
+        match to {
+            Some(to) if back || to != self.buffer.state() => self.go_to_state(to),
+            _ if back => Err(super::buffer::OLDEST),
+            _ => Err(super::buffer::NEWEST),
+        }
     }
 
     fn go_to_argument(&mut self, index: usize, force: bool, out: &mut dyn Write) -> Result<()> {

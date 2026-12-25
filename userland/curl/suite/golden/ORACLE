@@ -390,6 +390,11 @@ site-coded-late	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e93573
 site-coded-late-unasked	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 site-target	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 site-redirect-characters	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+site-redirect-choices	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+site-careless-reply	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+site-jar-and-field	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+site-jar-each	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+site-netrc-users	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 site-redirect-schemes	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 site-redirect-malformed	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 site-redirect-slashes	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
@@ -415,6 +420,7 @@ site-proxy-old	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e935733
 site-proxy-login-kinds	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 site-proxy-digest	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 web-tunnel-digest	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+web-tunnel-refused	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 web-ntlm	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 web-ntlm-old	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 web-ntlm-upload	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
@@ -426,6 +432,15 @@ web-ntlm-bare	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339
 web-ntlm-bad	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 web-ntlm-facts	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 web-ntlm-last	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+web-kerberos	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+web-kerberos-any	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+web-kerberos-give	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+web-kerberos-tls	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+web-kerberos-proxy	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+web-kerberos-tunnel	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+web-kerberos-without	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+web-kerberos-false	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl manual: curl -K config --negotiate http://www.example.test:29433/negotiate-false; the reference takes the reply of a server whose proof is false	curl 8.14.1-2+deb13u7
+web-kerberos-keyring	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl manual: curl -K config --negotiate http://www.example.test:29433/negotiate; the reference can read a cache in the kernel's keyring, which the container lacks	curl 8.14.1-2+deb13u7
 web-ntlm-long	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 web-ntlm-next	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 web-ntlm-proxy	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
@@ -612,8 +627,6 @@ lacks-dns-interface	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9
 lacks-dns-ipv4-addr	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 lacks-dns-ipv6-addr	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 lacks-dns-servers	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
-lacks-negotiate	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl manual: curl --negotiate http://h.test/; captured from alpine:3.21, curl 8.14.1-r2, since this image has the feature	curl 8.14.1-2+deb13u7
-lacks-proxy-negotiate	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl manual: curl --proxy-negotiate http://h.test/; captured from alpine:3.21, curl 8.14.1-r2, since this image has the feature	curl 8.14.1-2+deb13u7
 smtp-mail	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 smtp-lines	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 smtp-stdin	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7

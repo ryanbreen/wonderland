@@ -32,6 +32,7 @@ mod numbers {
     pub const SCHED_GET_PRIORITY_MAX: i64 = 125;
     pub const SCHED_GET_PRIORITY_MIN: i64 = 126;
     pub const SCHED_RR_GET_INTERVAL: i64 = 127;
+    pub const SETTIMEOFDAY: i64 = 170;
 }
 #[cfg(target_arch = "x86_64")]
 mod numbers {
@@ -42,6 +43,7 @@ mod numbers {
     pub const SCHED_GET_PRIORITY_MAX: i64 = 146;
     pub const SCHED_GET_PRIORITY_MIN: i64 = 147;
     pub const SCHED_RR_GET_INTERVAL: i64 = 148;
+    pub const SETTIMEOFDAY: i64 = 164;
     pub const SCHED_SETAFFINITY: i64 = 203;
     pub const SCHED_GETAFFINITY: i64 = 204;
     pub const IOPRIO_SET: i64 = 251;
@@ -74,9 +76,9 @@ pub fn seek(fd: BorrowedFd<'_>, whence: i32) -> Result<()> {
     result(unsafe { lseek(fd.as_raw_fd(), 0, whence) }).map(|_| ())
 }
 
-pub fn adjtimex(tx: &mut [i64; 26]) -> Result<()> {
+pub fn adjtimex(tx: &mut [i64; 26]) -> Result<i32> {
     // SAFETY: struct timex is 26 native words on 64-bit Linux, the exclusive array.
-    result(unsafe { c::adjtimex(tx.as_mut_ptr()) }.into()).map(|_| ())
+    result(unsafe { c::adjtimex(tx.as_mut_ptr()) }.into()).map(|state| state as i32)
 }
 
 pub fn ioprio(which: u32, who: u32, priority: Option<u32>) -> Result<u32> {
@@ -171,6 +173,21 @@ pub fn rtc(fd: BorrowedFd<'_>, request: u64, t: &mut [i32; 9]) -> Result<()> {
 pub fn rtc_alarm(fd: BorrowedFd<'_>, request: u64, a: &mut [i32; 10]) -> Result<()> {
     // SAFETY: both requests touch exactly one struct rtc_wkalrm, the exclusive array.
     result(unsafe { ioctl(fd.as_raw_fd(), request as usize, a.as_mut_ptr()) }.into()).map(|_| ())
+}
+
+/// A request that reads or writes at most the 24 bytes of `words`, or takes no argument.
+pub fn rtc_request(fd: BorrowedFd<'_>, request: u64, words: &mut [u64; 3]) -> Result<()> {
+    // SAFETY: mod.rs passes requests of at most one struct rtc_param, the exclusive array.
+    result(unsafe { ioctl(fd.as_raw_fd(), request as usize, words.as_mut_ptr()) }.into())
+        .map(|_| ())
+}
+
+/// settimeofday(2) by its number: a C library may ignore the zone.
+pub fn set_zone(minutes_west: i32) -> Result<()> {
+    // struct timezone: the minutes west, and an unused kind of daylight saving time.
+    let zone = [minutes_west, 0];
+    // SAFETY: a null time, and one live struct timezone that the kernel reads.
+    result(unsafe { syscall(SETTIMEOFDAY, std::ptr::null::<i64>(), zone.as_ptr()) }).map(|_| ())
 }
 
 /// Breenix's shared clock page has no Linux counterpart.

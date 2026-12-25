@@ -51,8 +51,9 @@ Do as
 .B \-a
 does when the clocks are at most
 .I sec
-seconds apart, not counting a part of a second, and set the clock at once
-when they are further apart, even with
+seconds apart, and set the clock at once when they are further apart. A part of a
+second does not count when the clock moves ahead, and counts as a whole one when it
+moves back. This goes before
 .BR \-a .
 0 is the same as no
 .BR \-b .

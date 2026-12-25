@@ -66,7 +66,13 @@ pub fn change_case(
 
 /// Replace what a pattern matches. The replacement is in pieces, and what was
 /// matched goes between them.
-pub fn replace(text: &[u8], place: Place, pattern: &Pattern, pieces: &[Bytes]) -> Bytes {
+pub fn replace(
+    text: &[u8],
+    place: Place,
+    pattern: &Pattern,
+    pieces: &[Bytes],
+    charset: Charset,
+) -> Bytes {
     let mut out = Vec::with_capacity(text.len());
     let write = |out: &mut Bytes, matched: &[u8]| {
         for (i, piece) in pieces.iter().enumerate() {
@@ -86,17 +92,11 @@ pub fn replace(text: &[u8], place: Place, pattern: &Pattern, pieces: &[Bytes]) -
             out.extend(text);
             write(&mut out, b"");
         }
-        Place::Start => match pattern.prefix(text) {
-            Some(len) => {
-                write(&mut out, &text[..len]);
-                out.extend(&text[len..]);
-            }
-            None => return text.to_vec(),
-        },
-        Place::End => match pattern.suffix(text) {
-            Some(start) => {
-                out.extend(&text[..start]);
-                write(&mut out, &text[start..]);
+        Place::Start | Place::End => match pattern.replaced(text, place == Place::End) {
+            Some(part) => {
+                out.extend(&text[..part.start]);
+                write(&mut out, &text[part.clone()]);
+                out.extend(&text[part.end..]);
             }
             None => return text.to_vec(),
         },
@@ -106,7 +106,13 @@ pub fn replace(text: &[u8], place: Place, pattern: &Pattern, pieces: &[Bytes]) -
             if text.is_empty() && pattern.is_repeated() && pattern.prefix(text).is_some() {
                 write(&mut out, b"");
             }
-            while let Some((start, end)) = pattern.find(text, done) {
+            // What is left of a text can be valid when the whole is not.
+            let mixed_end = pattern.mixed_end(text);
+            let is_mixed = |done| {
+                let inside = text.get(done).is_some_and(|byte| byte & 0xc0 == 0x80);
+                done < mixed_end || mixed_end > 0 && inside
+            };
+            while let Some((start, end)) = pattern.find(text, done, is_mixed(done)) {
                 out.extend(&text[done..start]);
                 write(&mut out, &text[start..end]);
                 done = end;
@@ -115,7 +121,7 @@ pub fn replace(text: &[u8], place: Place, pattern: &Pattern, pieces: &[Bytes]) -
                 }
                 if start == end {
                     // Look for more after the next character.
-                    done += pattern.first_width(&text[end..]);
+                    done += charset.first(&text[end..]);
                     out.extend(&text[end..done]);
                 }
             }

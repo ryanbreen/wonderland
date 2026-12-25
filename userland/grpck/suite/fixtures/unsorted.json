@@ -1,0 +1,26 @@
+{
+  "entries": [
+    {
+      "kind": "directory",
+      "path": "db",
+      "mode": "0755"
+    },
+    {
+      "kind": "directory",
+      "path": "db/etc",
+      "mode": "0755"
+    },
+    {
+      "path": "db/etc/group",
+      "kind": "file",
+      "mode": "0644",
+      "text": "staff:x:2100:sam\njunk\nwheel:x:10:\n+\nlow:x:1:\n"
+    },
+    {
+      "path": "db/etc/gshadow",
+      "kind": "file",
+      "mode": "0600",
+      "text": "gone:!::\nstaff:!::sam\nlow:!::\nwheel:!::\n"
+    }
+  ]
+}

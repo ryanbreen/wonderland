@@ -76,6 +76,19 @@ pub fn monotonic() -> io::Result<Timespec> {
     Ok(Timespec { tv_sec, tv_nsec })
 }
 
+/// A clock that nothing steps, and that goes on while the machine sleeps, unlike
+/// `std::time::Instant`: CLOCK_BOOTTIME of clock_gettime(2), or CLOCK_MONOTONIC where
+/// that one counts sleep, as macOS says of its own.
+pub fn boot_time() -> io::Result<Timespec> {
+    let id = if cfg!(any(target_os = "breenix", target_os = "linux")) {
+        7
+    } else {
+        1
+    };
+    let [[tv_sec, tv_nsec], _] = crate::util::clock(id)?;
+    Ok(Timespec { tv_sec, tv_nsec })
+}
+
 /// An adjtimex(2) request.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Request {
@@ -95,6 +108,67 @@ pub struct State {
     pub frequency: i64,
     pub status: i32,
     pub tick: i64,
+}
+
+/// struct timex of adjtimex(2): the modes say what to set, and the call fills in the rest.
+/// The time counts nanoseconds in `part` when `status` has STA_NANO, or microseconds.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct Timex {
+    pub modes: u32,
+    pub offset: i64,
+    pub frequency: i64,
+    pub max_error: i64,
+    pub estimated_error: i64,
+    pub status: i32,
+    pub constant: i64,
+    pub precision: i64,
+    pub tolerance: i64,
+    pub seconds: i64,
+    pub part: i64,
+    pub tick: i64,
+}
+
+impl Timex {
+    pub const OFFSET: u32 = 0x0001;
+    pub const FREQUENCY: u32 = 0x0002;
+    pub const MAX_ERROR: u32 = 0x0004;
+    pub const ESTIMATED_ERROR: u32 = 0x0008;
+    pub const STATUS: u32 = 0x0010;
+    pub const CONSTANT: u32 = 0x0020;
+    pub const TICK: u32 = 0x4000;
+    /// ADJ_OFFSET_SINGLESHOT, which stands alone.
+    pub const SINGLESHOT: u32 = 0x8001;
+    /// Bits of the status: nothing disciplines the clock, and `part` has nanoseconds.
+    pub const UNSYNCHRONIZED: i32 = 0x0040;
+    pub const NANO: i32 = 0x2000;
+}
+
+/// adjtimex(2) with its whole record. The result is the state of the clock, such as
+/// TIME_ERROR, 5.
+pub fn adjtimex(t: &mut Timex) -> io::Result<i32> {
+    let mut tx = [0; 26];
+    tx[0] = t.modes.into();
+    let fields = [t.offset, t.frequency, t.max_error, t.estimated_error];
+    tx[1..5].copy_from_slice(&fields);
+    tx[5] = t.status.into();
+    (tx[6], tx[11]) = (t.constant, t.tick);
+    let state = backend::adjtimex(&mut tx)?;
+    *t = Timex {
+        // The low half of words 0 and 5 holds an int.
+        modes: tx[0] as u32,
+        offset: tx[1],
+        frequency: tx[2],
+        max_error: tx[3],
+        estimated_error: tx[4],
+        status: tx[5] as i32,
+        constant: tx[6],
+        precision: tx[7],
+        tolerance: tx[8],
+        seconds: tx[9],
+        part: tx[10],
+        tick: tx[11],
+    };
+    Ok(state)
 }
 
 /// adjtimex(2). struct timex is 26 native words on both 64-bit hosts: modes in
@@ -244,6 +318,60 @@ pub fn rtc_alarm_read(fd: BorrowedFd<'_>) -> io::Result<RtcAlarm> {
 /// Set, or with `enabled` false clear, the wake alarm (RTC_WKALM_SET).
 pub fn rtc_alarm_set(fd: BorrowedFd<'_>, alarm: &RtcAlarm) -> io::Result<()> {
     backend::rtc_alarm(fd, RTC_WKALM_SET, &mut alarm.record())
+}
+
+/// RTC_UIE_ON and RTC_UIE_OFF, _IO('p', 0x03) and _IO('p', 0x04).
+const RTC_UIE_ON: u64 = 0x7003;
+const RTC_UIE_OFF: u64 = 0x7004;
+/// RTC_VL_READ, _IOR('p', 0x13, unsigned int), and RTC_VL_CLR, _IO('p', 0x14).
+const RTC_VL_READ: u64 = 0x8004_7013;
+const RTC_VL_CLR: u64 = 0x7014;
+/// RTC_PARAM_GET and RTC_PARAM_SET, _IOW('p', 0x13, struct rtc_param) and
+/// _IOW('p', 0x14, struct rtc_param). The record is 24 bytes: the parameter
+/// and its value, a u64 each, then a u32 index and padding.
+const RTC_PARAM_GET: u64 = 0x4018_7013;
+const RTC_PARAM_SET: u64 = 0x4018_7014;
+
+/// Have the clock interrupt at each new second, which makes the device readable
+/// (RTC_UIE_ON), or end that (RTC_UIE_OFF).
+pub fn rtc_ticks(fd: BorrowedFd<'_>, on: bool) -> io::Result<()> {
+    let request = if on { RTC_UIE_ON } else { RTC_UIE_OFF };
+    backend::rtc_request(fd, request, &mut [0; 3])
+}
+
+/// The bits that tell of a low voltage (RTC_VL_READ).
+pub fn rtc_voltage(fd: BorrowedFd<'_>) -> io::Result<u32> {
+    let mut words = [0; 3];
+    backend::rtc_request(fd, RTC_VL_READ, &mut words)?;
+    // The kernel writes an unsigned int, on a little-endian processor the low half.
+    Ok(words[0] as u32)
+}
+
+pub fn rtc_voltage_clear(fd: BorrowedFd<'_>) -> io::Result<()> {
+    backend::rtc_request(fd, RTC_VL_CLR, &mut [0; 3])
+}
+
+pub fn rtc_parameter(fd: BorrowedFd<'_>, parameter: u64, index: u32) -> io::Result<u64> {
+    let mut words = [parameter, 0, index.into()];
+    backend::rtc_request(fd, RTC_PARAM_GET, &mut words)?;
+    Ok(words[1])
+}
+
+pub fn rtc_parameter_set(
+    fd: BorrowedFd<'_>,
+    parameter: u64,
+    index: u32,
+    value: u64,
+) -> io::Result<()> {
+    let mut words = [parameter, value, index.into()];
+    backend::rtc_request(fd, RTC_PARAM_SET, &mut words)
+}
+
+/// Tell the kernel its time zone, in minutes west of UTC, with settimeofday(2)
+/// and no time. The first such call after a boot also moves the system clock by
+/// that much, unless it is 0. Only Linux keeps a zone.
+pub fn set_kernel_zone(minutes_west: i32) -> io::Result<()> {
+    backend::set_zone(minutes_west)
 }
 
 /// Store 0 to one byte per page of `buffer`, so its pages are resident before

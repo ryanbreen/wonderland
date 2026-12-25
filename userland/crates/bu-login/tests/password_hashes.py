@@ -6,7 +6,8 @@ with its own su, passwd, chpasswd, and mkpasswd, and with gcc. The test replaces
 the account files, and takes the system's libcrypt away for a while, so it runs
 only where /.dockerenv exists, and the last test needs the SYS_PTRACE capability,
 which lets it read the memory of su. A build that links the C library dynamically asks
-that library for each method but SHA-crypt, and a static build refuses them.
+that library for yescrypt, gost-yescrypt, and SunMD5, and a static build refuses
+them.
 """
 from contextlib import contextmanager
 import ctypes
@@ -16,10 +17,10 @@ import shutil
 import subprocess
 import sys
 
-from sessions import BINS, GOOD, NEW, ROOT_PW, Terminal, install, log, put, run_all, shadow
+from sessions import BINS, CLOSED, GOOD, NEW, ROOT_PW, Terminal, install, log, put, run_all, shadow
 
 DYNAMIC = b"/ld-linux" in (BINS / "su").read_bytes()
-OWN = ("$5$", "$6$")
+THEIRS = ("$y$", "$gy$", "$md5")
 ASK = b"password for ua: "
 ORIGINAL = Path("/original")
 FOREIGN = b"cannot check the password: its hash is damaged, or of a method that is not supported here"
@@ -36,8 +37,6 @@ def prepare():
             shutil.copy(shutil.which(name), kept)
             kept.chmod(0o4755)
     install()
-    if not Path("/bin/ash").exists():
-        Path("/bin/ash").symlink_to("dash")
     for name in ("sudo", "passwd", "newgrp", "chsh", "chfn"):
         path = Path("/usr/bin", name)
         path.unlink(missing_ok=True)
@@ -77,15 +76,16 @@ def su(password, program="/bin/su", **kw):
     assert password == b"" or password not in seen, seen
     entered = b"I am 2001" in seen
     assert t.child.returncode == (0 if entered else 1), (t.child.returncode, seen)
-    assert entered or b"Authentication failure" in seen, seen
+    assert entered or any(text in seen for text in (b"Authentication failure", FOREIGN, CLOSED)), seen
     return entered
 
 
 def login(password):
     t = Terminal("/bin/login", "ua").password(password)
     t.send(b"echo I am $(id -u); exit\n")
-    seen = t.end(0)
-    assert (b"I am 2001" in seen) != (b"Login incorrect" in seen), seen
+    seen = t.end()
+    assert t.child.returncode == (1 if CLOSED in seen else 0), (t.child.returncode, seen)
+    assert (b"I am 2001" in seen) != (b"Login incorrect" in seen or CLOSED in seen), seen
     return b"I am 2001" in seen
 
 
@@ -173,7 +173,7 @@ ALL = {
 
 
 def checkable(stored):
-    return DYNAMIC or stored.startswith(OWN)
+    return DYNAMIC or not stored.startswith(THEIRS)
 
 
 def test_every_method_as_debian():
@@ -219,24 +219,20 @@ def test_bigcrypt():
     shadow("ua", 1, stored)
     for typed in (GOOD, *wrong):
         assert su(typed, ORIGINAL / "su") == (typed == GOOD), typed
-        assert su(typed) == (typed == GOOD and DYNAMIC), typed
+        assert su(typed) == (typed == GOOD), typed
         if typed != GOOD:
-            why = "password" if DYNAMIC else "password-hash-not-supported"
-            assert f"refused:{why} " in log().splitlines()[-1], (typed, log().splitlines()[-1])
+            assert "refused:password " in log().splitlines()[-1], (typed, log().splitlines()[-1])
     for name, program in ALL.items():
         shadow("ua", 1, stored)
-        if DYNAMIC:
-            assert program(GOOD) and not program(b"First-secret") and not program(b"x"), name
-        elif name not in ("sulogin", "vlock"):
-            assert not program(GOOD), name
+        assert program(GOOD) and not program(b"First-secret") and not program(b"x"), name
         shadow("root", 1, "!")
     # Another password may be right, unless no build here checks the hash.
-    for hashed in (stored, made("descrypt"), made("bsdicrypt")):
+    for hashed, known in ((stored, True), (made("bsdicrypt"), True), (made("sunmd5"), DYNAMIC)):
         shadow("ua", 1, hashed)
         for ask, *argv in ((ASK, "/usr/bin/sudo", "-k", "id"), (b"Current password: ", "/usr/bin/passwd"),
                            (b"Password: ", "/usr/bin/chsh", "-s", "/bin/ash")):
             seen = Terminal(*argv, uid=2001).password(b"x", ask).end()
-            assert (FOREIGN in seen) != DYNAMIC, (hashed, argv, seen)
+            assert (FOREIGN in seen) != known, (hashed, argv, seen)
 
 
 def test_accounts_made_by_debian():
@@ -279,7 +275,7 @@ def test_fields_that_nothing_matches():
     # --force skips no password that is there, though nobody can check it.
     for stored in damaged:
         shadow("root", 1, stored)
-        assert b"# " not in Terminal(BINS / "sulogin", "-e").expect(b"cannot be read").send(b"\n").end(1), stored
+        assert b"# " not in Terminal(BINS / "sulogin", "-e").expect(b"cannot be checked").send(b"\n").end(1), stored
     shadow("ua", 1, whole[:-1])
     for ask, *argv in ((ASK, "/usr/bin/sudo", "id"), (b"Current password: ", "/usr/bin/passwd"),
                        (b"Password: ", "/usr/bin/chsh", "-s", "/bin/ash")):
@@ -354,14 +350,18 @@ def test_without_the_library():
     quick()
     shadow("ub", 1, field("ua"))
     shadow("root", 1, "!")
-    for method in ("yescrypt", "md5crypt"):
+    kept = {method: made(method) for method in METHODS}
+    for method in ("yescrypt", "sunmd5"):
         stored = made(method)
         shadow("ua", 1, stored)
         with system_library():
             assert not su(GOOD) and "refused:password-hash-not-supported " in log().splitlines()[-1]
             assert not login(GOOD) and not sudo(GOOD) and not passwd(GOOD) and not chsh(GOOD)
             assert b"no password could unlock" in Terminal(BINS / "vlock", env={"USER": "ua"}).end(1)
-            # SHA-crypt needs no library.
+            # Our own methods need no library.
+            for own in ("md5crypt", "descrypt", "bcrypt", "scrypt", "nt"):
+                shadow("ua", 1, kept[own])
+                assert su(GOOD), own
             shadow("ua", 1, field("ub"))
             assert su(GOOD) and login(GOOD) and sudo(GOOD) and vlock(GOOD, env={"USER": "ua"})
         shadow("ua", 1, stored)
@@ -432,7 +432,7 @@ def test_a_hostile_caller():
     # caller names a search path. It says that it cannot check the password.
     shadow("root", 1, made("yescrypt"))
     for value in ("/tmp/evil", "", "."):
-        t = Terminal(*enter, "env", f"LD_LIBRARY_PATH={value}", BINS / "sulogin").expect(b"cannot be read")
+        t = Terminal(*enter, "env", f"LD_LIBRARY_PATH={value}", BINS / "sulogin").expect(b"cannot be checked")
         assert b"# " not in t.send(b"\n").end(1)
         assert not mark.exists(), value
 

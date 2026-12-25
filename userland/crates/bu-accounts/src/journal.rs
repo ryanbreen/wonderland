@@ -581,6 +581,25 @@ fn recover(root: &Path, dir: &Path, hook: Hook) -> Result<()> {
     discard(root, dir, hook)
 }
 
+/// Whether this is the private directory of a writer. Another spelling of a number
+/// is not a name that one uses.
+fn is_private(name: &std::ffi::OsStr) -> bool {
+    name.to_str()
+        .and_then(|name| name.strip_prefix(PRIVATE))
+        .is_some_and(|pid| pid.parse::<u32>().is_ok_and(|n| n.to_string() == pid))
+}
+
+/// Whether a writer stopped, or is, in the middle of a set. The databases can then
+/// be of two sets until `reclaim`. One that only edits has changed none.
+pub fn unfinished(root: &Path) -> bool {
+    let etc = root.join("etc");
+    list(&etc, &mut no_hook).is_ok_and(|names| {
+        names.iter().any(|name| {
+            is_private(name) && fs::symlink_metadata(etc.join(name).join(EDITING)).is_err()
+        })
+    })
+}
+
 /// Under .pwd.lock, end the journal of each writer that stopped. `Lock` calls
 /// this before its holder reads a database. After an error the caller must not
 /// edit one. A later call starts again from the state on the disk.
@@ -598,12 +617,7 @@ pub fn reclaim(root: &Path, hook: Hook) -> Result<()> {
     };
     let names = list(&etc, hook).map_err(|e| context(&etc.join(format!("{PRIVATE}*")), e))?;
     for name in names {
-        // Another spelling of a number is not a name that a writer uses.
-        let ours = name
-            .to_str()
-            .and_then(|n| n.strip_prefix(PRIVATE))
-            .is_some_and(|pid| pid.parse::<u32>().is_ok_and(|n| n.to_string() == pid));
-        if ours {
+        if is_private(&name) {
             let dir = etc.join(name);
             recover(root, &dir, hook).map_err(|e| context(&dir, e))?;
         }

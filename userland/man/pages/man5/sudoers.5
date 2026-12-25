@@ -369,7 +369,7 @@ The path of each log below that. The default is %{seq}. If it ends with six or m
 Both settings can have %{user} and %{group} for the caller and the caller's group, %{runas_user} and %{runas_group} for those of the target, %{hostname} for the host name up to its first period, %{command} for the name of the command, and the conversions of date(1) with one letter, such as %Y. %% is a percent sign. iolog_file can also have %{seq}, a number in base 36 such as 00/00/1A, which counts up for each log. The file seq in iolog_dir keeps it. A number is passed over if the directory of this name is there already. The path cannot go up again with .. after the number.
 .TP
 .B maxseq
-The highest number for %{seq}, in decimal digits. After it comes 1 again. When no number is left, each log takes the place of an old one, and seq has a plus sign in front of the number. The default is 2176782335, which is ZZZZZZ in base 36.
+The highest number for %{seq}, in decimal digits. After it comes 1 again. When no number is left, each log takes the place of an old one, and seq has a plus sign in front of the number. When a number is free again, because maxseq was raised or a log was removed, it comes first. The default is 2176782335, which is ZZZZZZ in base 36.
 .TP
 .B compress_io
 Compress the logs in the format of gzip(1). On by default.
