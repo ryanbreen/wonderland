@@ -36,6 +36,24 @@
         "BTEST_PROCESS": "alive"
       }
     },
-    {"id": "column", "argv": ["-o", "BOGUS"], "source": "gnu"}
+    {"id": "column", "argv": ["-o", "BOGUS"], "source": "gnu"},
+    {"id": "json-nothing", "argv": ["-J", "-r", "-l", "-p", "99999999"], "source": "gnu"},
+    {"id": "summary", "argv": ["-p", "99999999 99999998,", "-i", "--summary"], "source": "gnu"},
+    {"id": "summary-append", "argv": ["-p", "99999999", "--summary=append", "-n", "-J"], "source": "gnu"},
+    {"id": "counters", "argv": ["-p", "99999999", "--summary=only", "-r", "-C", "a b:FD > 3", "-C", "c:NAME =~ \"x:y\""], "source": "gnu"},
+    {"id": "dump-counters", "argv": ["--dump-counters"], "source": "gnu"},
+    {"id": "dump-own-counters", "argv": ["-J", "--dump-counters", "-C", "a:b:c"], "source": "gnu"},
+    {"id": "debug-filter", "argv": ["--debug-filter", "-Q", "(PID == 1 or NAME =~ \"a.*\") and !DELETED", "-Q", "TIMERFD.REMAINING < 0.5"], "source": "gnu"},
+    {"id": "columns-twice", "argv": ["-o", "PID", "-p", "99999999", "-o", "+DELETED,bogus,FD"], "source": "gnu"},
+    {"id": "counter-name", "argv": ["-C", ":FD == 1"], "source": "gnu"},
+    {"id": "counter-brace", "argv": ["-C", "a{b:FD == 1"], "source": "gnu"},
+    {"id": "counter-empty", "argv": ["--counter", "a:"], "source": "gnu"},
+    {"id": "inet-version", "argv": ["-i=5"], "source": "gnu"},
+    {"id": "summary-word", "argv": ["--summary=all"], "source": "gnu"},
+    {"id": "hyperlink-word", "argv": ["--hyperlink=foo"], "source": "gnu"},
+    {"id": "pid-garbage", "argv": ["-p", "1,,x,2"], "source": "gnu"},
+    {"id": "pid-negative", "argv": ["-p", "-5"], "source": "gnu"},
+    {"id": "pid-overflow", "argv": ["-p", "99999999999999999999"], "source": "gnu"},
+    {"id": "operand", "argv": ["-u", "file"], "source": "gnu"}
   ]
 }
