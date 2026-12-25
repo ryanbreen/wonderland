@@ -35,7 +35,11 @@ pub(crate) fn phrase() -> Option<Vec<u8>> {
 /// for it there too, and not with the messages.
 fn hidden(ask: &str, there: bool) -> io::Result<Vec<u8>> {
     let Ok(tty) = File::options().read(true).write(there).open("/dev/tty") else {
-        return answer(ask, &mut io::stderr(), &mut io::stdin().lock());
+        // What follows the line can be the data of an upload, so one byte at a
+        // time comes, and the rest stays where it is.
+        let input = File::from(io::stdin().as_fd().try_clone_to_owned()?);
+        let mut input = io::BufReader::with_capacity(1, input);
+        return answer(ask, &mut io::stderr(), &mut input);
     };
     let saved = bu_sys::terminal_attributes(tty.as_fd())?;
     let mut hidden = saved;

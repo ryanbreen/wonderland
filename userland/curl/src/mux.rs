@@ -7,7 +7,7 @@
 //! takes over.
 use super::*;
 use crate::ahead::Ahead;
-use crate::body::{Body, Cursor};
+use crate::body::{Body, Cursor, PIECE};
 use crate::connect::{Connection, Place, Wire};
 use crate::quic::Probe;
 use crate::transfer::held;
@@ -16,7 +16,10 @@ use bu_http::h2::{self, Got};
 use bu_http::Pace;
 use std::collections::BTreeMap;
 use std::io::{BufRead, Read, Write};
-use std::os::{fd::AsFd, unix::net::UnixStream};
+use std::os::{
+    fd::{AsFd, BorrowedFd},
+    unix::net::UnixStream,
+};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant};
@@ -160,6 +163,8 @@ enum Want {
     Both(u64),
     /// Room alone, as the reply is over.
     Room(u64),
+    /// Word that the server needs no more of the body.
+    End(u64),
 }
 /// A thread that waits for the one that looks after the connection.
 struct Waiter {
@@ -202,6 +207,7 @@ impl State {
                     Some(room) => room > 0 && !core.waits(),
                     None => true,
                 },
+                Want::End(id) => core.room(id).is_none(),
             }
     }
     /// Wake everyone for whom there is something.
@@ -260,6 +266,8 @@ pub(crate) struct Hub {
     /// The list, which has the connection, and ends it with itself.
     trunks: Weak<Trunks>,
 }
+/// How long to wait where no one tells that there is more.
+const LOOK: Duration = Duration::from_millis(10);
 impl Hub {
     fn new(
         core: Core,
@@ -330,6 +338,16 @@ impl Hub {
         &self,
         view: &Connection,
         want: Want,
+        look: impl FnMut(&mut State) -> Option<io::Result<T>>,
+    ) -> io::Result<T> {
+        self.until_fed(view, want, None, look)
+    }
+    /// The same, and `look` looks at a source of the body too.
+    fn until_fed<T>(
+        &self,
+        view: &Connection,
+        want: Want,
+        source: Option<BorrowedFd>,
         mut look: impl FnMut(&mut State) -> Option<io::Result<T>>,
     ) -> io::Result<T> {
         let mut state = held(&self.state);
@@ -345,6 +363,8 @@ impl Hub {
                 Err(error) => break Err(error),
             };
             if state.driven {
+                // The one that looks after the connection does not know the source.
+                let time = time.into_iter().chain(source.map(|_| LOOK)).min();
                 state = Self::park(state, want, time);
                 continue;
             }
@@ -361,7 +381,7 @@ impl Hub {
             let writes = self.socket.0.queued();
             let wake = state.core.wake();
             drop(state);
-            let result = self.rest(writes, time, wake);
+            let result = self.rest(writes, source, time, wake);
             state = held(&self.state);
             state.driven = false;
             if let Err(error) = result {
@@ -426,17 +446,26 @@ impl Hub {
         held(&self.state)
     }
     /// Wait for the network.
-    fn rest(&self, writes: bool, time: Option<Duration>, wake: Option<Instant>) -> io::Result<()> {
+    fn rest(
+        &self,
+        writes: bool,
+        source: Option<BorrowedFd>,
+        time: Option<Duration>,
+        wake: Option<Instant>,
+    ) -> io::Result<()> {
         let now = Instant::now();
         let wake = wake.map(|wake| wake.saturating_duration_since(now));
         // Without a bell, no one tells that there is more to wait for.
-        const LOOK: Duration = Duration::from_millis(10);
         let many = |trunks: Arc<Trunks>| trunks.many.load(Relaxed);
         let many = self.bell.is_none() && self.trunks.upgrade().is_some_and(many);
         let look = many.then_some(LOOK);
         let time = time.into_iter().chain(wake).chain(look).min();
         let bell = self.bell.as_ref().map(|(_, hear)| hear);
-        if self.socket.0.stir(writes, bell.map(AsFd::as_fd), time)? {
+        if self
+            .socket
+            .0
+            .stir(writes, bell.map(AsFd::as_fd), source, time)?
+        {
             if let Some(mut bell) = bell {
                 while matches!(bell.read(&mut [0; 64]), Ok(64)) {}
             }
@@ -606,6 +635,26 @@ impl Handle {
         };
         let mut body = Cursor::new(body);
         while !body.over() {
+            if let Some(flow) = body.awaits() {
+                let look = |state: &mut State| {
+                    let core = &state.core;
+                    let heard = core.ready(id) || core.heard(id).1 || core.room(id).is_none();
+                    match state.lost.is_none() || heard {
+                        true if heard => Some(Ok(false)),
+                        true => flow.ready().then_some(Ok(true)),
+                        false => None,
+                    }
+                };
+                let (want, source) = (Want::Reply(id), Some(flow.fd()));
+                if !self.hub.until_fed(&self.view, want, source, look)? {
+                    break;
+                }
+                let bytes = body.next(PIECE)?;
+                if !bytes.is_empty() {
+                    trace::sent(bytes);
+                }
+                continue;
+            }
             let room = self.hub.until(&self.view, Want::Both(id), |state| {
                 let core = &mut state.core;
                 match core.room(id) {
@@ -624,6 +673,10 @@ impl Handle {
         }
         if body.over() {
             self.hub.now(|state| state.core.finish(id));
+            if body.left().is_none() {
+                let count = self.fed;
+                trace::info(&format!("upload completely sent off: {count} bytes"));
+            }
             return Ok(true);
         }
         self.rest = Some(Rest { body, pace });
@@ -656,6 +709,19 @@ impl Handle {
         let Some(mut rest) = self.rest.take() else {
             return Ok(());
         };
+        if let Some(flow) = rest.body.awaits() {
+            if !flow.ready() {
+                match self.hub.now(|state| state.core.room(id).is_some()) {
+                    true => self.rest = Some(rest),
+                    false => self.cut = true,
+                }
+                return Ok(());
+            }
+            let bytes = rest.body.next(PIECE)?;
+            if !bytes.is_empty() {
+                trace::sent(bytes);
+            }
+        }
         let wants = self.hub.now(|state| {
             let core = &mut state.core;
             let goes = state.lost.is_none() && !core.waits();
@@ -765,28 +831,43 @@ impl BufRead for Handle {
             // until someone takes its reply.
             self.feed(id)?;
             let body = self.rest.is_some();
-            let want = if body {
+            let flow = self.rest.as_ref().and_then(|rest| rest.body.awaits());
+            let want = if body && flow.is_none() {
                 Want::Both(id)
             } else {
                 Want::Reply(id)
             };
             let out = &mut self.out;
-            let got = self
-                .hub
-                .until(&self.view, want, |state| match state.core.read(id, out) {
-                    Ok(Got::Nothing) => {
-                        let feeds = body && state.lost.is_none() && state.stirs(want);
-                        feeds.then_some(Ok(Got::Nothing))
-                    }
-                    Ok(got) => {
-                        state.flush();
-                        Some(Ok(got))
-                    }
-                    Err(error) => Some(Err(error)),
-                })?;
+            let look = |state: &mut State| match state.core.read(id, out) {
+                Ok(Got::Nothing) => {
+                    let ready = match flow {
+                        Some(flow) => flow.ready() || state.core.room(id).is_none(),
+                        None => state.stirs(want),
+                    };
+                    let feeds = body && state.lost.is_none() && ready;
+                    feeds.then_some(Ok(Got::Nothing))
+                }
+                Ok(got) => {
+                    state.flush();
+                    Some(Ok(got))
+                }
+                Err(error) => Some(Err(error)),
+            };
+            let source = flow.map(|flow| flow.fd());
+            let got = self.hub.until_fed(&self.view, want, source, look)?;
             if got == Got::End {
-                if self.rest.is_none() {
+                let Some(rest) = &self.rest else {
                     break;
+                };
+                // More can come at any time.
+                if let Some(flow) = rest.body.awaits() {
+                    let look = |state: &mut State| {
+                        let over = flow.ready() || state.core.room(id).is_none();
+                        over.then_some(Ok(()))
+                    };
+                    let (want, source) = (Want::End(id), Some(flow.fd()));
+                    self.hub.until_fed(&self.view, want, source, look)?;
+                    continue;
                 }
                 self.wait(id)?;
                 continue;

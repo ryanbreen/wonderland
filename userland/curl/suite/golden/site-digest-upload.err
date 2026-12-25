@@ -1,0 +1,37 @@
+*   Trying 127.0.0.1:29416...
+* Connected to 127.0.0.1 (127.0.0.1) port 29416
+* using HTTP/1.x
+* Server auth using Digest with user 'u'
+> PUT /echo HTTP/1.1
+> Host: 127.0.0.1:29416
+> User-Agent: t
+> Accept: */*
+> Content-Length: 0
+> 
+* Request completely sent off
+< HTTP/1.1 200 OK
+< Content-Type: text/plain
+< Connection: close
+< Content-Length: 74
+< 
+* shutting down connection #0
+* Issue another request to this URL: 'http://127.0.0.1:29416/echo'
+* Hostname 127.0.0.1 was found in DNS cache
+*   Trying 127.0.0.1:29416...
+* Connected to 127.0.0.1 (127.0.0.1) port 29416
+* using HTTP/1.x
+> PUT /echo HTTP/1.1
+> Host: 127.0.0.1:29416
+> User-Agent: t
+> Accept: */*
+> Content-Length: 18
+> 
+} [18 bytes data]
+* upload completely sent off: 18 bytes
+< HTTP/1.1 200 OK
+< Content-Type: text/plain
+< Connection: close
+< Content-Length: 93
+< 
+{ [93 bytes data]
+* shutting down connection #1

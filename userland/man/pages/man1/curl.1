@@ -180,8 +180,34 @@ Append the data to the query instead of sending a body.
 Send FILE, or standard input for a dash, with PUT, STOR, or a TFTP write.
 A URL that ends in a slash gets the name of the file.
 The name can be a pattern, as in {one,two}. A dot sends standard input too. The length of a
-file goes ahead of it, and one that gets shorter on the way ends the transfer with status 26. Standard input,
-a pipe, and a device have no length, and the command reads all of them before it sends anything.
+file goes ahead of it, and one that gets shorter on the way ends the transfer with status 26.
+.IP
+Standard input, a pipe, and a device have no length, and go out as they are read: in chunks over HTTP/1.1,
+in frames over HTTP/2 and HTTP/3, and as they are to an FTP server. The reply shows while the upload is still on its
+way. For standard input, this is so with a dash and with a dot, and
+.B \-s
+hides the progress meter with either, where the original shows it with a dot. When you know the length, give it with
+.B \-H Content\-Length:
+and leave the chunks out with
+.BR "\-H Transfer\-Encoding:" .
+With the first of these alone, the request has both chunks and a length, as in the original, and servers can
+disagree about its end. HTTP/1.0, HTTP/1.1 with only the second, a server that wants a Digest over the body (auth\-int),
+and the protocols other than HTTP and FTP get nothing before the command has read all of the
+input. For HTTP/1.0 the original ends with status 25, for that field it sends an empty body, and its Digest is always
+that of an empty body.
+.IP
+A read error ends the transfer with status 26, and no server hears that the upload is complete, except over
+FTP, which has no way to say so: there, the server keeps what came before the error. A directory is refused before anything
+goes out. The original takes an error for the end, and sends a directory as an empty file.
+.B \-m
+counts for the wait for input too. Input from a file that is also the target of a file:// URL, or the output,
+is read before the file is emptied. The original loses it.
+.IP
+A server can reply over HTTP/1.1 before it has all of the upload. The rest goes out while the reply shows. If the server
+goes away before that, the status is 55, unless the reply said that the connection ends with it.
+.IP
+After a redirect or a request for a login, a server needs the body again. A file on standard input starts over. What came through a pipe is gone,
+and the transfer ends with status 65.
 .TP
 .B \-\-crlf
 End each line of an upload with a carriage return and a line feed. This counts for the data of
@@ -488,7 +514,8 @@ HTTP status of 408, 429, 500, 502, 503, 504, 522, or 524. The pause starts at on
 second and doubles, up to ten minutes. A Retry-After field in the reply can make
 it longer. Each try starts the output file over, or from where
 .B \-C
-began.
+began. An upload from a pipe cannot go out again, so there is no other try once some of it went out, and the
+status is 65. The original sends an empty upload then, which can replace the file on the server with nothing.
 .TP
 .B \-\-retry\-delay SECONDS, \-\-retry\-max\-time SECONDS
 Set a fixed pause, or try no more once this much time has gone by since the first
@@ -500,7 +527,9 @@ Output that already reached standard output stays there.
 .SH AUTHENTICATION
 .TP
 .B \-u, \-\-user NAME[:PASSWORD]
-Use this login, prompting on the terminal if the password is omitted.
+Use this login, prompting on the terminal if the password is omitted. Without a terminal, the password is the
+first line of standard input, and the lines after it are there for
+.BR \-T .
 A password on the command line may be visible to other processes.
 .TP
 .B \-n, \-\-netrc, \-\-netrc\-file FILE, \-\-netrc\-optional
@@ -513,7 +542,12 @@ there.
 Send Basic immediately (the default), wait for Digest, start with NTLM
 immediately, or take the best of what the server offers. Digest comes first,
 then NTLM, and then Basic. Several of these options together also wait for the
-offer, and choose among themselves. Basic needs HTTPS for privacy.
+offer, and choose among themselves. Basic needs HTTPS for privacy. With
+.B \-\-digest
+or
+.B \-\-ntlm
+alone, the first request of an upload or a POST has an empty body, as the server only has to send its challenge. If it
+asks for no login, the body goes out after all.
 The login of
 .B \-u
 or of the URL applies only to the original scheme, host, and port.
@@ -1232,7 +1266,8 @@ umask, when opening the output file.
 Skip OFFSET bytes of the source, and append the rest to the output. With a
 dash, resume a download from the length of the local file, and an upload over FTP from the length of
 the file on the server. An upload that is there in whole sends nothing, and one to a server that names
-no length starts over. With
+no length starts over. Over HTTP, a dash sends all of the file, and an OFFSET at the end of the file or behind it ends
+with status 18. When standard input or a pipe ends before OFFSET, the status is 26, or 31 over FTP. With
 .BR \-B ,
 that length does not tell how many lines the server has, as some servers keep the end of a line as two
 bytes and others as one. So once the server has more than the first line, the command reads the last 64 KiB of
@@ -1382,12 +1417,12 @@ Ask for the file alone, for a server that fails on requests with options.
 The final transfer sets the status. Success returns 0.
 Common failures include 1 for a protocol that \-\-proto forbids, 2 for a wrong
 option, 3 for a malformed URL, 5 for the lookup of a proxy, 6 for lookup, 45 for the start at an interface, 7 for connection, 8 for a reply that makes no
-sense, 22 for HTTP failure with
+sense, 18 for a transfer that is not whole, 22 for HTTP failure with
 \-f, 23 for output, 26 for input, 28 for timeout, 47 for excessive redirects,
 35 for a failed start of TLS, 52 for an empty reply, 55 for a refused mail, 56 for a refused proxy
 tunnel, 58 for a client certificate, 59 for a list of suites, 60 for TLS
 verification, 61 for a compression that is unknown or broken, 63 for a file that is too large, 64
-for a server without TLS, 67 for a refused login, 77 for a file of authorities, 90 for another public key, 92 for HTTP/2,
+for a server without TLS, 65 for an upload that cannot start over, 67 for a refused login, 77 for a file of authorities, 90 for another public key, 92 for HTTP/2,
 95 for HTTP/3, 96 for QUIC over a Unix socket, 97 for a SOCKS proxy, and 100 for a request header of 1 MiB
 or more.
 .SH LIMITS
