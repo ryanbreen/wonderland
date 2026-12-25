@@ -64,7 +64,8 @@ With \-H and \-I CPU, a processor that was added after the start has a line from
 next interval on.
 .SH HOSTS
 A report that the system has no counters for is an error. macOS counts neither
-interrupts nor nodes, so there only \-u works. Linux has nodes only where the kernel
+interrupts nor nodes, so there only \-u works. FreeBSD has \-I SUM too, and Breenix
+has no software interrupts and no nodes. Linux has nodes only where the kernel
 was built for them, with /sys/devices/system/node.
 .SH SEE ALSO
 iostat(1), pidstat(1), sar(1), vmstat(8), proc_stat(5)

@@ -179,6 +179,13 @@ On macOS there are \-u, \-r, \-S, \-q, and \-F. macOS does not count buffers, co
 dirty, slab, stack, and page table memory, tasks in the queue's list, or tasks that are
 blocked.
 .PP
+FreeBSD also has \-B, \-b, \-d, \-W, \-w, and the sum of \-I. It does not count merged
+requests, and of \-B it has only what was read and written.
+.PP
+Breenix has the reports of Linux but \-v, \-y, the pressure reports of \-q, the sensors,
+batteries, and USB devices of \-m, and NFS, NFSD, SOCK, SOCK6, FC, SOFT, and those of
+IPv6 of \-n.
+.PP
 On Linux, \-m, \-y, \-n NFS, \-n NFSD, \-n FC, and the pressure reports of \-q depend on
 the hardware and on how the kernel was built.
 .SH SEE ALSO
