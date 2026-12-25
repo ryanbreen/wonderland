@@ -1,0 +1,2 @@
+Netid State  Recv-Q Send-Q   Local Address:Port     Peer Address:Port
+u_str LISTEN 0      3      /tmp/my service 31146018            * 0   

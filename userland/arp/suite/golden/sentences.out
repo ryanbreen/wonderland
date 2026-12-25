@@ -1,0 +1,4 @@
+five.test (127.5.0.5) at 02:00:00:00:00:05 [ether] PERM on test0
+? (127.5.0.8) at 02:00:00:00:00:08 [ether] on test0
+? (127.5.0.9) at <from_interface> PERM PUB on test0
+Entries: 3	Skipped: 0	Found: 3

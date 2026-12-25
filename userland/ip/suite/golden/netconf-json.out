@@ -1,0 +1,1 @@
+[{"family":"inet","interface":"test0","forwarding":true,"rp_filter":"off","mc_forwarding":false,"proxy_neigh":false,"ignore_routes_with_linkdown":false},{"family":"inet6","interface":"test0","forwarding":false,"proxy_neigh":false,"ignore_routes_with_linkdown":false},{"family":"mpls","interface":"test0","input":false}]

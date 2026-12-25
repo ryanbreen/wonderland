@@ -118,7 +118,10 @@ dependencies = [
 name = "arp"
 version = "0.1.1"
 dependencies = [
+ "bu-diag",
+ "bu-dns",
  "bu-netcfg",
+ "bu-opt",
  "libbreenix",
 ]
 
@@ -4079,6 +4082,7 @@ dependencies = [
  "bu-inet",
  "bu-netcfg",
  "bu-sys",
+ "bu-time",
  "libbreenix",
 ]
 
@@ -4129,6 +4133,7 @@ name = "ipmaddr"
 version = "0.1.0"
 dependencies = [
  "bu-diag",
+ "bu-netcfg",
  "bu-sys",
 ]
 

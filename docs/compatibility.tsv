@@ -13,7 +13,7 @@ anacron	anacron	2.3	anacron 2.3-43	5	https://tracker.debian.org/pkg/anacron	unkn
 apropos	man-db	2.13.1	man-db 2.13.1-1	40	https://download.savannah.nongnu.org/releases/man-db/	2.13.1	0	none	2.13.1	man-db 2.13.1-1	same
 ar	GNU Binutils	2.44	binutils 2.44-3	30	https://ftp.gnu.org/gnu/binutils/	unknown	0	none	2.44	binutils 2.44-3	same
 arch	GNU Coreutils	9.7	coreutils 9.7-3	2	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
-arp	net-tools	2.10	net-tools 2.10-1.3	5	https://sourceforge.net/projects/net-tools/files/	unknown	0	none	2.10	net-tools 2.10-1.3	same
+arp	net-tools	2.10	net-tools 2.10-1.3	35	https://sourceforge.net/projects/net-tools/files/	unknown	0	none	2.10	net-tools 2.10-1.3	same
 arping	iputils	20240905	iputils-arping 3:20240905-3	12	https://github.com/iputils/iputils/releases	unknown	0	none	20240905	iputils-arping 3:20240905-3	same
 attr	attr	2.5.2	attr 1:2.5.2-3	5	https://download.savannah.nongnu.org/releases/attr/	unknown	0	none	2.5.2	attr 1:2.5.2-3	same
 awk	GNU Awk	5.2.1	gawk 1:5.2.1-2+b2	20	https://ftp.gnu.org/gnu/gawk/	unknown	0	none	5.2.1	gawk 1:5.2.1-2+b2	same
@@ -219,7 +219,7 @@ infotocap	GNU ncurses	6.5+20250216	ncurses-bin 6.5+20250216-2	4	https://ftp.gnu.
 install	GNU Coreutils	9.7	coreutils 9.7-3	28	https://ftp.gnu.org/gnu/coreutils/	unknown	0	freebsd 2 (unknown); linux 2 (unknown); macos 2 (unknown)	9.7	coreutils 9.7-3	same
 ionice	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	11	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 iostat	sysstat	12.7.5	sysstat 12.7.5-2+b2	2	https://github.com/sysstat/sysstat/tags	unknown	1	none	12.7.5	sysstat 12.7.5-2+b2	same
-ip	iproute2	6.15.0	iproute2 6.15.0-1	110	https://www.kernel.org/pub/linux/utils/net/iproute2/	unknown	0	none	6.15.0	iproute2 6.15.0-1	same
+ip	iproute2	6.15.0	iproute2 6.15.0-1	157	https://www.kernel.org/pub/linux/utils/net/iproute2/	unknown	0	none	6.15.0	iproute2 6.15.0-1	same
 ipcalc	ipcalc-ng	1.0.3	ipcalc-ng 1.0.3-2+b1	4	https://gitlab.com/ipcalc/ipcalc/-/tags	unknown	0	none	1.0.3	ipcalc-ng 1.0.3-2+b1	same
 ipcmk	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	3	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 ipcrm	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	4	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
@@ -333,7 +333,7 @@ namei	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	8	https://www.kernel.org/pub
 nameif	net-tools	2.10	net-tools 2.10-1.3	19	https://sourceforge.net/projects/net-tools/files/	unknown	0	none	2.10	net-tools 2.10-1.3	same
 nano	GNU nano	8.4	nano 8.4-1+deb13u1	69	https://ftp.gnu.org/gnu/nano/	unknown	0	none	8.4	nano 8.4-1+deb13u1	same
 nc	OpenBSD netcat	1.229	netcat-openbsd 1.229-1	38	https://tracker.debian.org/pkg/netcat-openbsd	unknown	0	none	1.229	netcat-openbsd 1.229-1	same
-netstat	net-tools	2.10	net-tools 2.10-1.3	61	https://sourceforge.net/projects/net-tools/files/	unknown	0	none	2.10	net-tools 2.10-1.3	same
+netstat	net-tools	2.10	net-tools 2.10-1.3	69	https://sourceforge.net/projects/net-tools/files/	unknown	0	none	2.10	net-tools 2.10-1.3	same
 newgidmap	shadow-utils	4.17.5	uidmap 1:4.17.5-0+deb13u1	5	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	uidmap 1:4.17.5-0+deb13u1	same
 newgrp	util-linux	2.41.5	login 1:4.16.0-2+really2.41.5-0+deb13u1	2	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	login 1:4.16.0-2+really2.41.5-0+deb13u1	same
 newuidmap	shadow-utils	4.17.5	uidmap 1:4.17.5-0+deb13u1	5	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	uidmap 1:4.17.5-0+deb13u1	same
@@ -412,7 +412,7 @@ rev	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	9	https://www.kernel.org/pub/l
 rm	GNU Coreutils	9.7	coreutils 9.7-3	24	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 rmdir	GNU Coreutils	9.7	coreutils 9.7-3	10	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 rnano	GNU nano	8.4	nano 8.4-1+deb13u1	49	https://ftp.gnu.org/gnu/nano/	unknown	0	none	8.4	nano 8.4-1+deb13u1	same
-route	net-tools	2.10	net-tools 2.10-1.3	43	https://sourceforge.net/projects/net-tools/files/	unknown	0	none	2.10	net-tools 2.10-1.3	same
+route	net-tools	2.10	net-tools 2.10-1.3	44	https://sourceforge.net/projects/net-tools/files/	unknown	0	none	2.10	net-tools 2.10-1.3	same
 rtcwake	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	16	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 run-parts	debianutils	5.23.2	debianutils 5.23.2	13	https://tracker.debian.org/pkg/debianutils	unknown	0	none	5.23.2	debianutils 5.23.2	same
 runcon	GNU Coreutils	9.7	coreutils 9.7-3	19	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
@@ -463,7 +463,7 @@ snice	procps	4.0.4	procps 2:4.0.4-9	4	https://gitlab.com/procps-ng/procps/-/tags
 socat	socat	1.8.0.3	socat 1.8.0.3-1+deb13u1	36	http://www.dest-unreach.org/socat/	unknown	0	none	1.8.0.3	socat 1.8.0.3-1+deb13u1	same
 sort	GNU Coreutils	9.7	coreutils 9.7-3	113	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 split	GNU Coreutils	9.7	coreutils 9.7-3	36	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
-ss	iproute2	6.15.0	iproute2 6.15.0-1	32	https://www.kernel.org/pub/linux/utils/net/iproute2/	unknown	0	none	6.15.0	iproute2 6.15.0-1	same
+ss	iproute2	6.15.0	iproute2 6.15.0-1	56	https://www.kernel.org/pub/linux/utils/net/iproute2/	unknown	0	none	6.15.0	iproute2 6.15.0-1	same
 sshd	OpenSSH	10.0p1	openssh-server 1:10.0p1-7+deb13u4	38	https://www.openssh.org/releasenotes.html	unknown	1	none	10.0p1	openssh-server 1:10.0p1-7+deb13u4	same
 start-stop-daemon	dpkg	1.22.22	dpkg 1.22.22	50	https://tracker.debian.org/pkg/dpkg	unknown	0	none	1.22.22	dpkg 1.22.22	same
 stat	GNU Coreutils	9.7	coreutils 9.7-3	19	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same

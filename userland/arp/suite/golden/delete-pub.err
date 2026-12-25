@@ -1,0 +1,2 @@
+{prog}: SIOCDARP(dontpub)
+{prog}: SIOCDARP(pub)
