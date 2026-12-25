@@ -375,9 +375,9 @@ deluser	--system --group	--system --group --remove-home --remove-all-files --bac
 addgroup	--system	--system --group --gid: --firstgid: --lastgid: --allow-bad-names --home: --shell: --disabled-password --disabled-login --quiet --verbose --debug
 delgroup	--system	--system --group --only-if-empty --quiet --verbose --debug
 shutdown	-h -r -c -P -k	-a -k -r -h -P -H -f -F -n -c -q -Q -t:
-reboot	-f -p	-f -p -w -d -n -i -h
-halt	-f -p	-f -p -w -d -n -i -h
-poweroff	-f -p	-f -p -w -d -n -i -h
+reboot	-f -p	-f -p -w -d -n -i -h -k -m:
+halt	-f -p	-f -p -w -d -n -i -h -k -m:
+poweroff	-f -p	-f -p -w -d -n -i -h -k -m:
 killall5	-15 -o	-15 -o:
 watchdog	-t -T -F	-t: -T -F,--foreground
 lslocks	-p -o	-p:,--pid: -o:,--output: -b,--bytes -i,--noinaccessible -n,--noheadings -r,--raw -u,--notruncate --output-all
@@ -491,7 +491,7 @@ logrotate	-f -d -s -v	-f,--force -d,--debug -s:,--state: --skip-state-lock --wai
 anacron	-f -n -s -d -q -t -S -T	-f -u -s -n -d -q -t: -T -S: -V -h
 cron	-f -l -L	-f -l -L: -n: -N -x: -h -i -P --spool: --once -V
 cronnext	-t -q -j	-i: -e: -s -a -t: -q: -j: -l -c -f -h -V
-telinit	@level	@level
+telinit	@level	@level -t: -e:
 tracepath	-4 -n -b -l -m -p	-4 -6 -n -b -l: -m: -p: -V
 clockdiff	-I -T	-o -o1 -T:,--time-format: -I -h,--help -V,--version
 domainname	-v -F	-v,--verbose -F:,--file: -h,--help -V,--version

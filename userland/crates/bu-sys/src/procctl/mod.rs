@@ -155,7 +155,7 @@ pub fn pipe_max_size() -> io::Result<usize> {
 /// Linux bindings (LINUX_REBOOT_MAGIC1, LINUX_REBOOT_MAGIC2,
 /// LINUX_REBOOT_CMD_CAD_ON, and LINUX_REBOOT_CMD_CAD_OFF).
 #[cfg(any(target_os = "breenix", target_os = "linux"))]
-mod reboot {
+pub(crate) mod reboot {
     pub const MAGIC1: u32 = 0xfee1_dead;
     pub const MAGIC2: u32 = 672_274_793;
     pub const CAD_ON: u32 = 0x89ab_cdef;

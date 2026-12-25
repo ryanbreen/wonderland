@@ -1,3 +1,5 @@
-Usage: poweroff [-fpwdn]
-Ask init to poweroff. Use -f to skip orderly service stops, -p to power off on halt,
+Usage: poweroff [-fpwdn] [-hik] [-m TEXT]
+Ask init to poweroff. Use -f to do it without init, -p to power off on halt,
 -w to record only, -d to omit wtmp, or -n to omit user sync and wtmp.
+On Linux, just before the end, -i takes the network down, and -h stops the disks.
+To restart, -k starts the kernel that kexec loaded, and -m gives TEXT to the firmware.

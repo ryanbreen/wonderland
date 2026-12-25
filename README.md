@@ -334,7 +334,6 @@ have the rest, under Limits. A limit that the original has too is not here.
 | [`tune2fs`](docs/commands/tune2fs.md) | Adding or removing features and journals, and changing a mounted disk. |
 | [`fdisk`](docs/commands/fdisk.md), [`sfdisk`](docs/commands/sfdisk.md), [`cfdisk`](docs/commands/cfdisk.md) | Disks with sectors of other sizes than 512 bytes, and SGI and Sun labels. `sfdisk` does not move a partition's data with it. |
 | **Programs and the system** | |
-| [`stdbuf`](docs/commands/stdbuf.md) | Any effect on programs other than Wonderland's own and those built with Breenix's C library. |
 | [`objdump`](docs/commands/objdump.md) | Disassembly for processors other than AArch64, and most SVE and SME instructions. |
 | [`ldd`](docs/commands/ldd.md) | The loader's cache, so a library that only the cache names is not found. |
 | [`top`](docs/commands/top.md) | The display by memory node. |
@@ -356,7 +355,8 @@ have the rest, under Limits. A limit that the original has too is not here.
 | [`sudo`](docs/commands/sudo.md), [`su`](docs/commands/su.md), [`login`](docs/commands/login.md) | yes | no | cannot check the system's passwords | yes |
 | [`passwd`](docs/commands/passwd.md), [`useradd`](docs/commands/useradd.md) | yes | only other trees (`-R`) | only other trees (`-R`) | yes |
 | [`sshd`](docs/commands/sshd.md) | yes | only checks its settings | only checks its settings | yes |
-| [`shutdown`](docs/commands/shutdown.md), [`reboot`](docs/commands/reboot.md), [`halt`](docs/commands/halt.md), [`poweroff`](docs/commands/poweroff.md), [`telinit`](docs/commands/telinit.md), [`ftpd`](docs/commands/ftpd.md) | no | no | no | yes |
+| [`shutdown`](docs/commands/shutdown.md), [`reboot`](docs/commands/reboot.md), [`halt`](docs/commands/halt.md), [`poweroff`](docs/commands/poweroff.md), [`telinit`](docs/commands/telinit.md) | yes | no | no | yes |
+| [`ftpd`](docs/commands/ftpd.md) | no | no | no | yes |
 | [`loadkeys`](docs/commands/loadkeys.md), [`dumpkeys`](docs/commands/dumpkeys.md), [`setfont`](docs/commands/setfont.md), [`setkeycodes`](docs/commands/setkeycodes.md), [`lsusb`](docs/commands/lsusb.md) | no | no | no | yes |
 
 Where the table says no, a command cannot do its main job. FreeBSD keeps its
@@ -575,12 +575,12 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 14,565 cases. bcapture records the 13,498 marked
+The suites' manifests hold 14,566 cases. bcapture records the 13,499 marked
 `"source":"gnu"`, and the 1,067 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 14,026 rows, for 580 commands: 13,894 name a pinned reference
+ORACLE files hold 14,027 rows, for 580 commands: 13,895 name a pinned reference
 program (453 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 16 name
-no reference (`none`): Breenix-only cases with no reference golden. 576 of 14,565
+no reference (`none`): Breenix-only cases with no reference golden. 576 of 14,566
 cases have no ORACLE row (576 of the 1,067 marked `manual`).
 <!-- goldens: end -->
 

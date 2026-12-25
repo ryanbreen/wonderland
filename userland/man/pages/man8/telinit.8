@@ -1,17 +1,71 @@
 .TH TELINIT 8 "December 2026" "Wonderland" "System Administration"
 .SH NAME
-telinit \- ask the service supervisor to change level
+telinit \- ask init for another run level
 .SH SYNOPSIS
-.B telinit LEVEL
+.B telinit [\-t SECONDS] LEVEL
+.br
+.B telinit \-e VARIABLE[=VALUE]...
 .SH DESCRIPTION
-The init client sends one request over the supervisor control socket and checks the reply.
-Use Q to reload service definitions, 1 or S for maintenance, and 2 through 5 for multi-user levels.
-Level 0 halts the system, and 6 restarts it. Only root can use it, and the supervisor checks the caller's credentials too.
+Send one request to init, which starts and stops services to match the run level.
+Only root can use it. LEVEL is one of these:
+.TP
+.B 0
+Halt the system, or turn the power off.
+.TP
+.BR 1 ", " s ", or " S
+Go to maintenance: one shell for root, and no services.
+.TP
+.BR 2 " to " 5
+Go to a level with services and more than one user. Linux has the levels 7 to 9 too,
+for a site's own use.
+.TP
+.B 6
+Restart the system.
+.TP
+.BR q " or " Q
+Read the table of services again, and stay in this level.
+.TP
+.BR a ", " b ", or " c
+Start the entries of /etc/inittab that name this letter, and stay in this level. Only on
+Linux.
+.TP
+.BR u " or " U
+Have init start itself again, and keep its state, as after an update. Only on Linux.
+.SH OPTIONS
+Both are only for Linux.
+.TP
+.BI \-t " SECONDS"
+Give processes this long to end, between the signal that asks them to and the
+one that ends them. Init waits for 3 seconds otherwise.
+.TP
+.BI \-e " VARIABLE=VALUE"
+Set a variable in the environment of the commands that init starts from now on. Without
+=VALUE, remove it. Give \-e again for more variables, up to 366 bytes in all.
+.SH EXAMPLES
+Have init read an edited /etc/inittab:
+.PP
+.EX
+telinit q
+.EE
+.PP
+Go to maintenance, and give the services ten seconds to end:
+.PP
+.EX
+telinit \-t 10 1
+.EE
 .SH SYSTEMS
-Only the init of Breenix is asked, through /run/breenix/svc.sock.
-On Linux, macOS, and FreeBSD another init runs the system, and telinit cannot
-ask it: every request is refused with a message, and the exit status is 1.
+On Linux, telinit writes its request to the FIFO /run/initctl, which the init of
+sysvinit reads. On Debian, systemd reads it too, but it does nothing for \-e, \-t, and the
+letters a, b, and c. Where nothing reads that FIFO, as in most containers, telinit says so
+and exits 1.
+.PP
+On Breenix, init is asked through /run/breenix/svc.sock, and telinit waits for its reply.
+The init of macOS and of FreeBSD takes no such requests, so telinit refuses each one there
+with status 1.
 .SH LIMITS
-The levels A, B, C, and U, and the options \-t and \-e, are not accepted.
+On Breenix, the levels 7 to 9, A, B, C, and U, and the options \-t and \-e, are refused.
+SECONDS must be a whole number: the original takes any text, and reads what it can.
+A plain file at /run/initctl is refused with "not a FIFO" and status 1. The original writes
+its request to that file, where no init reads it.
 .SH SEE ALSO
 runlevel(8), shutdown(8), and halt(8)
