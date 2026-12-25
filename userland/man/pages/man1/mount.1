@@ -237,7 +237,9 @@ Take the source, the target, or both as they are given. A bind mount can then ha
 link as its source or its target.
 .SS Remounts
 A remount of a mount point given alone keeps the options that fstab has for it, or else those
-that it is mounted with. It keeps them whatever \-t says, which counts only with \-a. With both a source and a target, nosuid, nodev, noexec, nosymfollow, and
+that it is mounted with. It keeps them whatever \-t says, which counts only with \-a. With \-\-source alone it takes
+the first line of fstab that has the source, and otherwise the last such mount, so that name
+the mount point where several have the source none. With both a source and a target, nosuid, nodev, noexec, nosymfollow, and
 ro end if they are not given again. What the filesystem itself has, such as sync and size=, stays
 in either case until an option changes it. ro=vfs and rw=vfs leave the filesystem as it is in
 either case, where the original makes it writable with both operands. With bind, only the mount changes, and just by the

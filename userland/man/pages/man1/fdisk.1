@@ -74,7 +74,9 @@ one of the disk and erases. Except with never, a new table also removes an old o
 .TP
 .B \-W, \-\-wipe\-partitions always|never|auto
 Erase the signatures in a new partition, when the table is written. auto, the
-default, asks a user at a terminal, and otherwise leaves them
+default, asks a user at a terminal, and otherwise leaves them. An extended partition and the
+last logical one in it can end with the same signature. The last answer about it counts, where
+the reference erases it after one yes
 .TP
 .B \-x, \-\-list\-details
 Like \-l, with more columns
