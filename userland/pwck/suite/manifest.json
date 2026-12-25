@@ -49,6 +49,107 @@
       ],
       "source": "gnu",
       "fixture": "accounts"
+    },
+    {
+      "id": "yes",
+      "argv": [
+        "db/etc/passwd",
+        "db/etc/shadow"
+      ],
+      "source": "gnu",
+      "fixture": "damaged",
+      "tree": [
+        "db/etc/passwd",
+        "db/etc/shadow",
+        "db/etc/passwd-",
+        "db/etc/shadow-"
+      ]
+    },
+    {
+      "id": "answers",
+      "argv": [
+        "db/etc/passwd",
+        "db/etc/shadow"
+      ],
+      "source": "gnu",
+      "fixture": "damaged",
+      "tree": [
+        "db/etc/passwd",
+        "db/etc/shadow",
+        "db/etc/passwd-",
+        "db/etc/shadow-"
+      ]
+    },
+    {
+      "id": "no-answer",
+      "argv": [
+        "db/etc/passwd",
+        "db/etc/shadow"
+      ],
+      "source": "gnu",
+      "fixture": "damaged",
+      "tree": [
+        "db/etc/passwd",
+        "db/etc/shadow"
+      ]
+    },
+    {
+      "id": "sort-damaged",
+      "argv": [
+        "-s",
+        "db/etc/passwd",
+        "db/etc/shadow"
+      ],
+      "source": "gnu",
+      "fixture": "unsorted",
+      "tree": [
+        "db/etc/passwd",
+        "db/etc/shadow",
+        "db/etc/passwd-",
+        "db/etc/shadow-"
+      ]
+    },
+    {
+      "id": "one-file",
+      "argv": [
+        "-r",
+        "db/etc/passwd"
+      ],
+      "source": "gnu",
+      "fixture": "damaged"
+    },
+    {
+      "id": "read-only-sort",
+      "argv": [
+        "-r",
+        "-s",
+        "db/etc/passwd",
+        "db/etc/shadow"
+      ],
+      "source": "gnu",
+      "fixture": "damaged"
+    },
+    {
+      "id": "quiet",
+      "argv": [
+        "-q",
+        "-r",
+        "db/etc/passwd",
+        "db/etc/shadow"
+      ],
+      "source": "gnu",
+      "fixture": "damaged"
+    },
+    {
+      "id": "badname",
+      "argv": [
+        "-b",
+        "-r",
+        "db/etc/passwd",
+        "db/etc/shadow"
+      ],
+      "source": "gnu",
+      "fixture": "damaged"
     }
   ]
 }

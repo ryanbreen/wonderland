@@ -18,6 +18,24 @@
         "db/etc/passwd",
         "db/etc/shadow"
       ]
+    },
+    {
+      "id": "damaged",
+      "argv": [
+        "-R",
+        "db"
+      ],
+      "fixture": "damaged",
+      "source": "gnu",
+      "tree": [
+        "db/etc/passwd",
+        "db/etc/passwd-",
+        "db/etc/shadow",
+        "db/etc/shadow-"
+      ],
+      "env": {
+        "SOURCE_DATE_EPOCH": "1797811200"
+      }
     }
   ],
   "provenance": "bcapture --linux expands db to the absolute path of the scratch copy. SOURCE_DATE_EPOCH fixes the change day to the day of capture."

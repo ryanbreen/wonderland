@@ -6,7 +6,9 @@ license = "MIT OR Apache-2.0"
 publish.workspace = true
 
 [dependencies]
+bu-cipher = { path = "../bu-cipher" }
 bu-hash = { path = "../bu-hash" }
+bu-ntlm = { path = "../bu-ntlm" }
 bu-sys = { path = "../bu-sys" }
 
 [target.'cfg(target_os = "breenix")'.dependencies]

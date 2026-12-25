@@ -14,6 +14,7 @@ use bu_accounts::{parse, today, Account, Database, Result};
 use bu_sys::accounts::session as sys;
 pub use bu_sys::accounts::session::{groups, real_uid, Secret};
 use std::{
+    ffi::OsStr,
     fs,
     os::{
         fd::{AsFd, BorrowedFd},
@@ -24,6 +25,8 @@ use std::{
 
 /// The group that owns terminals, tty.
 pub const TTY_GROUP: u32 = 5;
+/// The mode of a session's terminal: its group can write messages to it.
+pub const TTY_MODE: u32 = 0o620;
 /// The PATH an administrative command receives (sudo resets to it).
 pub const SECURE_PATH: &str = "/usr/sbin:/usr/bin:/sbin:/bin";
 
@@ -33,10 +36,10 @@ pub const SECURE_PATH: &str = "/usr/sbin:/usr/bin:/sbin:/bin";
 pub struct LoginDefs {
     /// The file creation mask a session starts with (`UMASK`, octal), if the file gives one.
     pub umask: Option<u32>,
-    /// Whether login accepts uid 0 on a remote line, a pseudo-terminal
-    /// (`ROOT_LOGIN yes`; default no). Root logs in on the local console and
-    /// virtual terminals with its own password whatever this says.
-    pub root_login: bool,
+    /// Whether login accepts uid 0 on a line that is not local, such as a
+    /// pseudo-terminal (`ROOT_LOGIN`), if the file says. Root logs in on the
+    /// local console and virtual terminals whatever this says.
+    pub root_login: Option<bool>,
     /// Seconds a refused authentication waits before it answers (`FAIL_DELAY`; default 2).
     pub fail_delay: u32,
 }
@@ -44,7 +47,7 @@ impl Default for LoginDefs {
     fn default() -> Self {
         Self {
             umask: None,
-            root_login: false,
+            root_login: None,
             fail_delay: 2,
         }
     }
@@ -71,7 +74,7 @@ impl LoginDefs {
                         }
                     }
                 }
-                "ROOT_LOGIN" => defs.root_login = value == "yes",
+                "ROOT_LOGIN" => defs.root_login = Some(value == "yes"),
                 "FAIL_DELAY" => {
                     if let Ok(seconds) = value.parse::<u32>() {
                         defs.fail_delay = seconds.min(60);
@@ -143,23 +146,21 @@ impl Entry {
     /// Compare `password` with the stored hash, whatever the hash's age. The
     /// caller acts on `Status::age` itself.
     pub fn check(&self, password: &[u8]) -> bu_crypt::Checked {
-        bu_crypt::check(self.checked_field(), password)
+        bu_crypt::check(self.hash.as_bytes(), password)
     }
     /// Whether some password could match. If not, the field is empty, locked,
     /// or a hash that this system cannot check.
     pub fn password_usable(&self) -> bool {
-        bu_crypt::can_check(self.checked_field())
+        bu_crypt::can_check(self.hash.as_bytes())
+    }
+    /// Whether the account has no password at all.
+    pub fn empty(&self) -> bool {
+        self.hash.is_empty()
     }
     /// Whether the field holds a hash that this system cannot check, given
     /// that nobody has checked it.
     pub fn foreign_hash(&self) -> bool {
         bu_crypt::is_hash(self.hash.as_bytes())
-    }
-    /// The programs that start a session take every method on Linux, and only
-    /// SHA512 elsewhere.
-    fn checked_field(&self) -> &[u8] {
-        let taken = cfg!(target_os = "linux") || self.hash.starts_with("$6$");
-        if taken { self.hash.as_bytes() } else { b"" }
     }
 }
 
@@ -191,15 +192,27 @@ pub fn inspect(root: &Path, name: &str) -> Result<Status> {
     })
 }
 
-/// Whether a row of the shadow file names `name` with a password in it,
+/// The rows with passwords, as bytes, whatever the modes of the files: those of
+/// shadow(5), and those of passwd(5), where x stands for a password that is
+/// elsewhere, and so for none.
+fn password_rows(root: &Path) -> Vec<u8> {
+    let read = |name: &str| fs::read(root.join("etc").join(name)).unwrap_or_default();
+    let text = read("passwd");
+    let rows = text.split(|&b| b == b'\n').map(|row| {
+        let mut fields = row.splitn(3, |&b| b == b':');
+        let name = fields.next().unwrap_or_default();
+        let password = fields.next().filter(|field| *field != b"x").unwrap_or(b"!");
+        [name, password, b""].join(&b':')
+    });
+    rows.chain([read("shadow")]).collect::<Vec<_>>().join(&b'\n')
+}
+
+/// Whether a row of these files names `name` with a password in it,
 /// whether or not `inspect` can check it: a second field that is not empty
-/// and does not start with `!` or `*` (shadow(5)). The file is read as bytes,
-/// whatever its mode, so a hash of another method still counts. A file that
-/// that cannot be read holds no password.
+/// and does not start with `!` or `*` (shadow(5)). A hash of another method still
+/// counts. A file that cannot be read holds no password.
 pub fn holds_password(root: &Path, name: &str) -> bool {
-    let Ok(text) = fs::read(root.join("etc/shadow")) else {
-        return false;
-    };
+    let text = password_rows(root);
     text.split(|&b| b == b'\n').any(|row| {
         let mut fields = row.split(|&b| b == b':');
         fields.next() == Some(name.as_bytes())
@@ -207,6 +220,14 @@ pub fn holds_password(root: &Path, name: &str) -> bool {
                 !field.is_empty() && !field.starts_with(b"!") && !field.starts_with(b"*")
             })
     })
+}
+
+/// Whether some account that is not locked has a hash of a method that this build
+/// does not know.
+pub fn unknown_methods(root: &Path) -> bool {
+    let text = password_rows(root);
+    let mut fields = text.split(|&b| b == b'\n').filter_map(|row| row.split(|&b| b == b':').nth(1));
+    fields.any(|field| bu_crypt::is_hash(field) && !bu_crypt::knows(field))
 }
 
 /// The account `name` may start a session at all. Each refusal says why, for
@@ -240,11 +261,12 @@ pub fn caller_name(root: &Path) -> String {
 
 /// Whether login may start a root session on the terminal named `tty`
 /// (`terminal_name`): on the local console and virtual terminals whatever
-/// `ROOT_LOGIN` says, on another line only under `ROOT_LOGIN yes`.
+/// `ROOT_LOGIN` says, on another line as it says. Without the item root logs in
+/// on every line, as in Debian, but on Breenix only on the local ones.
 pub fn root_may_log_in(defs: &LoginDefs, tty: &str) -> bool {
     let local = tty == "console"
         || tty.strip_prefix("tty").is_some_and(|n| matches!(n, "1" | "2" | "3" | "4" | "5" | "6"));
-    local || defs.root_login
+    local || defs.root_login.unwrap_or(!cfg!(target_os = "breenix"))
 }
 
 /// The terminal's device number, when `fd` is a character device.
@@ -288,10 +310,19 @@ pub fn stdin_terminal() -> Option<String> {
 /// Give the terminal on `fd` to the account, mode 0620, group tty. The system
 /// console is root's 0600 and is not given away.
 pub fn grant_terminal(fd: BorrowedFd<'_>, account: &Account) -> Result<()> {
+    grant_terminal_as(fd, account, TTY_GROUP, TTY_MODE)
+}
+/// The same with another group and mode, as login.defs(5) can name them.
+pub fn grant_terminal_as(
+    fd: BorrowedFd<'_>,
+    account: &Account,
+    group: u32,
+    mode: u32,
+) -> Result<()> {
     match terminal_name(fd).as_deref() {
         None => Err("standard input is not a terminal".into()),
         Some("console") => Ok(()),
-        Some(_) => set_terminal(fd, account.uid),
+        Some(_) => set_terminal(fd, account.uid, group, mode),
     }
 }
 
@@ -300,14 +331,14 @@ pub fn grant_terminal(fd: BorrowedFd<'_>, account: &Account) -> Result<()> {
 pub fn return_terminal(fd: BorrowedFd<'_>) -> Result<()> {
     match terminal_name(fd).as_deref() {
         None | Some("console") => Ok(()),
-        Some(_) => set_terminal(fd, 0),
+        Some(_) => set_terminal(fd, 0, TTY_GROUP, TTY_MODE),
     }
 }
 
-fn set_terminal(fd: BorrowedFd<'_>, uid: u32) -> Result<()> {
-    fchown(fd, Some(uid), Some(TTY_GROUP)).map_err(|e| format!("fchown terminal: {}", bu_diag::file_error(&e)))?;
+fn set_terminal(fd: BorrowedFd<'_>, uid: u32, group: u32, mode: u32) -> Result<()> {
+    fchown(fd, Some(uid), Some(group)).map_err(|e| format!("fchown terminal: {}", bu_diag::file_error(&e)))?;
     let file = fs::File::from(fd.try_clone_to_owned().map_err(|e| bu_diag::file_error(&e))?);
-    file.set_permissions(fs::Permissions::from_mode(0o620))
+    file.set_permissions(fs::Permissions::from_mode(mode))
         .map_err(|e| format!("fchmod terminal: {}", bu_diag::file_error(&e)))
 }
 
@@ -343,11 +374,21 @@ pub fn login_environment(account: &Account, term: Option<&str>) -> Vec<String> {
     environment
 }
 
-/// Enter the account's home, or `/` with a message when it is unavailable.
-pub fn enter_home(account: &Account) -> Result<()> {
-    if std::env::set_current_dir(&account.home).is_err() {
-        eprintln!("home directory {} is not available; starting in /", account.home);
-        std::env::set_current_dir("/").map_err(|e| bu_diag::file_error(&e))?;
+/// Enter the home. When it is unavailable, login and sulogin go to `/`, and the
+/// other programs stay where they are, each with the message of its original.
+pub fn enter_home(program: &str, account: &Account, home: &OsStr) -> Result<()> {
+    let Err(error) = std::env::set_current_dir(home) else {
+        return Ok(());
+    };
+    let (home, why) = (home.display(), bu_diag::file_error(&error));
+    match program {
+        "login" | "sulogin" => {
+            let who = if program == "login" { &account.name } else { program };
+            eprintln!("{who}: {home}: change directory failed: {why}\nLogging in with home = \"/\".");
+            std::env::set_current_dir("/").map_err(|e| bu_diag::file_error(&e))?;
+        }
+        "sudo" => eprintln!("sudo: unable to change directory to {home}: {why}"),
+        _ => eprintln!("{program}: warning: cannot change directory to {home}: {why}"),
     }
     Ok(())
 }
@@ -360,9 +401,9 @@ mod tests {
     fn login_defs_keep_secure_defaults() {
         assert_eq!(LoginDefs::parse(""), LoginDefs::default());
         let defs = LoginDefs::parse("# site\nUMASK 027\nROOT_LOGIN yes\nFAIL_DELAY 3\n");
-        assert_eq!((defs.umask, defs.root_login, defs.fail_delay), (Some(0o027), true, 3));
+        assert_eq!((defs.umask, defs.root_login, defs.fail_delay), (Some(0o027), Some(true), 3));
         let defs = LoginDefs::parse("UMASK 99\nUMASK 1022\nROOT_LOGIN Yes\nFAIL_DELAY -1\nROOT_LOGIN yes extra\n");
-        assert_eq!(defs, LoginDefs::default());
+        assert_eq!(defs, LoginDefs { root_login: Some(false), ..LoginDefs::default() });
     }
 
     #[test]

@@ -1,0 +1,15 @@
+duplicate group entry
+delete line 'staff:x:2100:sam,nobody9'? invalid group file entry
+delete line 'junk'? group new: no user sam
+delete member 'sam'? no matching group file entry in db/etc/gshadow
+add group 'new' in db/etc/gshadow? invalid group name 'a b'
+invalid group ID '4294967295'
+'sam' is a member of the 'staff' group in db/etc/gshadow but not in db/etc/group
+'nobody7' is a member of the 'staff' group in db/etc/gshadow but not in db/etc/group
+shadow group staff: no administrative user nobody8
+delete administrative member 'nobody8'? shadow group staff: no administrative user sam
+delete administrative member 'sam'? shadow group staff: no user sam
+delete member 'sam'? shadow group staff: no user nobody7
+delete member 'nobody7'? duplicate shadow group entry
+delete line 'wheel:!::'? no matching group file entry in db/etc/group
+delete line 'gone:!::'? grpck: the files have been updated

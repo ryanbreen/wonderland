@@ -162,6 +162,14 @@ def test_which_streams_are_logged():
         run(SUDO, "echo", word)
         (LOGS / "seq").unlink()
     assert [text(f"/srv/io/far/00/00/0{number}/stdout") for number in (1, 2)] == [b"a\n", b"b\n"]
+    # A free number comes first after that, though the last one has a log.
+    policy("log_output, maxseq=5")
+    for word in ("a", "b", "c", "d", "e"):
+        run(SUDO, "echo", word)
+    shutil.rmtree(LOGS / "00/00/04")
+    (LOGS / "seq").write_text("+000001")
+    run(SUDO, "echo", "f")
+    assert [log_of(f"00/00/0{number}")["stdout"] for number in range(1, 6)] == [b"a\n", b"b\n", b"c\n", b"f\n", b"e\n"]
     # Debian's goes on from a number of ours that has been around.
     policy("log_output, maxseq=2")
     for word in ("a", "b", "c", "d", "e"):
