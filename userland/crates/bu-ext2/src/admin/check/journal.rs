@@ -214,6 +214,7 @@ impl Volume<'_> {
             } else {
                 Problem::new("Superblock needs_recovery flag is set, but no journal is present.")
                     .clear()
+                    .stop()
             };
             let yes = self.ask(problem.line())?;
             if !yes && !(there && self.looks()) {
@@ -734,7 +735,10 @@ impl Volume<'_> {
     /// something was `lost` with it, so that comes first.
     fn recovered(&mut self, log: &mut Log, next: usize, failed: bool, lost: bool) -> Result<()> {
         let kept = self.disk.sb[0x10c..0x150].to_vec();
+        let number = long(&self.disk.sb, 0xe0);
         self.reload()?;
+        // Where the journal was found is right even if the superblock says otherwise.
+        self.journal_is(number);
         let sb = &mut self.disk.sb;
         if long(sb, 76) > 0 {
             sb[0xfd] = 1;

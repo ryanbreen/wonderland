@@ -415,12 +415,14 @@ impl<'a> Volume<'a> {
             }
         }
         self.tally.repaired |= !self.looks() && (self.old || word(&self.disk.sb, 58) & 1 == 0);
+        let before = self.before();
         while let Err(e) = self.passes() {
             if Halt::of(&e) != Some(Halt::Restart) {
                 return Err(e);
             }
             self.say("Restarting e2fsck from the beginning...")?;
             self.shown = 0;
+            self.go_back(&before)?;
             self.restart();
         }
         if !self.tally.hidden && !self.looks() {
@@ -1037,6 +1039,126 @@ pub(super) mod tests {
         write(&mut f, node + 20, &(TIME as u32).to_le_bytes()).unwrap();
         let _ = repair(&mut f);
         assert_eq!(read(&mut f, 3000 * 1024, 1024).unwrap(), [b'l'; 1024]);
+    }
+
+    #[test]
+    fn a_journal_with_changes_goes_only_with_an_answer() {
+        let mut f = image("waiting", journaled());
+        assert!(!repair(&mut f).unwrap().repaired);
+        let places = journal_of(&mut f);
+        let good = read(&mut f, 0, 4 << 20).unwrap();
+        write(&mut f, 1024 + 96, &[2 | 4]).unwrap();
+        put_words(&mut f, places[0], 0, &[0]);
+        let before = all(&mut f);
+        let report = check(&mut f, asks(Mode::Preen), |_, _| Ok(true)).unwrap();
+        assert_eq!(report.halted, Some(Halt::Stopped));
+        assert!(all(&mut f) == before);
+        // The number of the journal is wrong, and is right after the replay.
+        write(&mut f, 0, &good).unwrap();
+        write(&mut f, 1024 + 96, &[2 | 4]).unwrap();
+        write(&mut f, 1024 + 224, &[12]).unwrap();
+        let magic = 0xc03b_3998;
+        put_words(&mut f, places[0], 24, &[1, 1]);
+        put_words(&mut f, places[1], 0, &[magic, 1, 1, 4000, 8 | 2]);
+        put_words(&mut f, places[2], 0, &[0x6c6c_6c6c; 256]);
+        put_words(&mut f, places[3], 0, &[magic, 2, 1, 0]);
+        assert!(repair(&mut f).unwrap().modified);
+        assert_eq!(read(&mut f, 4000 * 1024, 1024).unwrap(), [b'l'; 1024]);
+        assert_eq!(read(&mut f, 1024 + 224, 2).unwrap(), [8, 0]);
+        assert_eq!(journal_of(&mut f), places);
+        assert!(!repair(&mut f).unwrap().repaired);
+    }
+
+    #[test]
+    fn a_list_that_is_damaged_in_part_keeps_the_rest() {
+        let (mut f, node, _) = volume("list");
+        // 12 blocks that the inode names, and 88 behind a list.
+        let list: Vec<u8> = (3200..3288u32).flat_map(u32::to_le_bytes).collect();
+        let first: Vec<u8> = (3000..3012u32).flat_map(u32::to_le_bytes).collect();
+        write(&mut f, node + 4, &(100u32 * 1024).to_le_bytes()).unwrap();
+        write(&mut f, node + 40, &first).unwrap();
+        write(&mut f, node + 88, &3100u32.to_le_bytes()).unwrap();
+        write(&mut f, 3100 * 1024, &list).unwrap();
+        assert!(repair(&mut f).unwrap().repaired);
+        assert!(!repair(&mut f).unwrap().repaired);
+        // What was there, as a fill, as numbers that look like chance, and as a list
+        // that was never one.
+        let odd: Vec<u8> = (1..129u32)
+            .flat_map(|i| (i.wrapping_mul(0x9e37_79b9) | 1 << 20).to_le_bytes())
+            .collect();
+        for (at, bytes, left) in [
+            (512, vec![0xff; 512], &list[..]),
+            (512, odd.clone(), &list),
+            (0, [odd.clone(), odd].concat(), &[]),
+        ] {
+            write(&mut f, 3100 * 1024 + at, &bytes).unwrap();
+            assert!(repair(&mut f).unwrap().modified);
+            let now = read(&mut f, node + 88, 4).unwrap();
+            assert_eq!(long(&now, 0), if left.is_empty() { 0 } else { 3100 });
+            if !left.is_empty() {
+                assert_eq!(read(&mut f, 3100 * 1024, left.len()).unwrap(), left);
+            }
+            assert!(!repair(&mut f).unwrap().repaired);
+        }
+    }
+
+    #[test]
+    fn a_type_that_no_name_confirms_loses_nothing() {
+        let (mut f, node, kind) = volume("untyped");
+        // Without types in directories, only the inode tells.
+        write(&mut f, 1024 + 96, &[0]).unwrap();
+        assert!(repair(&mut f).unwrap().modified);
+        assert_eq!(read(&mut f, kind, 1).unwrap(), [0]);
+        let good = read(&mut f, node, 128).unwrap();
+        for data in [&b"\0data"[..], b"text\n", b"text\0data"] {
+            write(&mut f, 3000 * 1024, data).unwrap();
+            write(&mut f, node, &0o120644u16.to_le_bytes()).unwrap();
+            assert!(repair(&mut f).unwrap().modified);
+            assert_eq!(read(&mut f, node, 100).unwrap(), good[..100]);
+            assert!(!repair(&mut f).unwrap().repaired);
+        }
+        // An empty file is one as well, and a link stays one whatever its size says,
+        // or when it says that it is a file.
+        let mut link = good.clone();
+        put32(&mut link, 28, 0);
+        link[40..100].fill(0);
+        let mut empty = link.clone();
+        put32(&mut empty, 4, 0);
+        put(&mut link, 0, 0o120777);
+        put32(&mut link, 4, 6);
+        link[40..46].copy_from_slice(b"target");
+        for (inode, at, value) in [(&empty, 0, 0o120644), (&link, 4, 9), (&link, 0, 0o100777)] {
+            write(&mut f, node, inode).unwrap();
+            repair(&mut f).unwrap();
+            write(&mut f, node + at, &(value as u16).to_le_bytes()).unwrap();
+            assert!(repair(&mut f).unwrap().modified);
+            assert_eq!(read(&mut f, node, 100).unwrap(), inode[..100], "{value:o}");
+        }
+    }
+
+    #[test]
+    fn a_pipe_does_not_share_its_attributes_with_a_file() {
+        let (mut f, node, _) = volume("pipe");
+        // The first block of the file looks like a block of attributes.
+        let mut block = vec![0; 1024];
+        put32(&mut block, 0, 0xea02_0000);
+        put32(&mut block, 4, 1);
+        put32(&mut block, 8, 1);
+        block[32..34].copy_from_slice(&[1, 1]);
+        block[48] = b'a';
+        write(&mut f, 3000 * 1024, &block).unwrap();
+        let mut pipe = vec![0; 128];
+        put(&mut pipe, 0, 0o010644);
+        put(&mut pipe, 26, 1);
+        put32(&mut pipe, 28, 2);
+        put32(&mut pipe, 104, 3000);
+        write(&mut f, node + 128, &pipe).unwrap();
+        assert!(repair(&mut f).unwrap().modified);
+        assert_eq!(long(&read(&mut f, node + 128 + 104, 4).unwrap(), 0), 3000);
+        let first = long(&read(&mut f, node + 40, 4).unwrap(), 0);
+        assert_ne!(first, 3000);
+        assert_eq!(read(&mut f, first * 1024, 1024).unwrap(), block);
+        assert!(!repair(&mut f).unwrap().repaired);
     }
 
     #[test]

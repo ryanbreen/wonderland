@@ -21,13 +21,17 @@ and Enter for yes to this question and to every later one. Enter alone is yes, a
 the end of the input is no.
 .PP
 The repairs are written together at the end of the check. If the image has been
-mounted by then, it is not changed, and the status is 4.
+mounted by then, it is not changed, and the status is 4. Copies of blocks and new lists
+of blocks go to free blocks first, then the inodes that lead to them are written, and
+the maps last. So a check that is cut short leaves each file with the blocks that it had
+or with the new ones, and the next check goes on from there. Only where no block is free
+for a new list of blocks is an old one written over.
 .TP
 .BI \-b " BLOCK"
 Go by the copy of the superblock in this block. A block that holds none is refused
 with status 8, and nothing is changed. Without
 .B \-B
-each size of blocks is tried.
+each size of blocks is tried. With it, the volume must have blocks of that size.
 .TP
 .BI \-B " SIZE"
 Look for copies of the superblock with blocks of this many bytes alone. A size that
@@ -82,6 +86,12 @@ the check ends with status 4. The original copies the block. A file with a count
 links of zero counts when a directory names it. The journal is also left
 when it asks for a feature that this check does not know, with status 8, and when the
 image has been mounted since the check began.
+.PP
+A journal that cannot be read is taken away, and a new one is made. When the superblock
+says that there are changes in it, or is a copy that is too old to tell, those would be
+lost. Then
+.B \-p
+stops with status 4 and changes nothing, and the other modes ask.
 .SH REPAIRS
 These are found and repaired:
 .IP \(bu 2
@@ -96,7 +106,8 @@ inodes, and pointers to blocks outside the volume
 blocks that more than one file claims, as SHARED BLOCKS says
 .IP \(bu 2
 a damaged tree of extents or list of blocks: the entries that can be true stay, and
-only the others are taken away
+only the others are taken away. A block of pointers counts as one while some that are near
+each other in it lead to blocks near each other.
 .IP \(bu 2
 damaged attributes: those that can be read stay
 .IP \(bu 2
@@ -146,12 +157,19 @@ first ones are damaged, a sound copy stands in, and all is counted again. With
 the check stops instead, with status 8 or 4.
 .PP
 A copy is looked for where mke2fs(1) puts it for each size of blocks, and in groups as
-small as the damaged superblock says. When no copy is found, the status is 8, and
+small as the damaged superblock says. It must name the group that it stands in, so that
+an image of another volume in a file is not taken for one. Copies of a volume that was on
+the device before can be left as well: those with the UUID that the damaged superblock
+still has count first, then those of the volume that was made last, and then those that
+more others agree with. When no copy is found, the status is 8, and
 .B \-b
 can name one.
 .PP
 What a copy of the descriptors says of the use of a group is as old as the volume. The
-first ones still count where their checksums are right.
+first ones still count where their checksums are right, and a copy with a wrong checksum
+does not count. Without checksums, the places of the bitmaps and the inodes are those that
+most of the first one and up to 8 copies give. When as many say something else, nothing
+is changed, and the status is 4.
 .SH "SHARED BLOCKS"
 Each file gets a copy of its own of the blocks that another one claims too, or that the
 volume needs for itself. The files are listed with their times, because at most one of
@@ -170,6 +188,10 @@ One wrong bit makes a socket or a directory of a file, and what it holds would b
 with the type. The names in directories, the extents, and the contents say what an
 inode was. When they agree, it gets its type back, and keeps its data. The original
 goes by the type, and clears the size and frees the data.
+.PP
+A symbolic link without a target is a file, unless its name in a directory says that it is
+a link. One that lies in a block of its own, and whose size is wrong, stays a link
+when it has all permissions, as Linux gives them.
 .PP
 A file whose permissions were damaged with its type can be read and written by its owner
 alone afterwards. An inode without a type, and without a sign of one, is cleared, and so
@@ -235,6 +257,11 @@ an inode that keeps its data in itself on a volume without that feature
 .PP
 Then every other repair could be a guess. The check ends there, and only the mark that
 asks for a full check is written.
+.PP
+When a name leads to an inode that its group says was never used, the check begins again.
+If blocks were taken by then, it forgets those repairs, because the inode may have the
+same blocks, and asks about them again. When something hides which blocks are in use, and
+blocks were taken, nothing is changed.
 .PP
 When a journal is there that the superblock does not know of, but says has to be
 replayed, it is replayed. The original takes it away, with the changes in it. When inodes

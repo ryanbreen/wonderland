@@ -2,11 +2,11 @@
 //! Each file gets a copy of what it shares, and a list is made again from what
 //! could be read of it: a tree of extents or blocks of pointers, as the
 //! kernel.org ext4 documentation describes them.
-use super::super::files::{attribute_block, has_extents};
+use super::super::files::has_extents;
 use super::super::header::date;
 
 use super::super::*;
-use super::maps::{KIND, USED};
+use super::maps::{seek, KIND, USED};
 use super::volume::Volume;
 use super::{Halt, Mode, Problem};
 use std::collections::{BTreeMap, BTreeSet};
@@ -24,6 +24,9 @@ pub(super) struct Part {
     pub block: usize,
     pub count: usize,
     pub unwritten: bool,
+    /// Of one that leads to others: through how many steps to the data, and which
+    /// block of the file is the first behind it.
+    pub leads: Option<(usize, usize)>,
 }
 /// An inode with blocks that something else uses too.
 struct Claimant {
@@ -102,7 +105,7 @@ impl Volume<'_> {
             for part in parts {
                 match part.first {
                     Some(_) => data.push(part),
-                    None if !self.twice.has(part.block) => pool.push(part.block),
+                    None if !self.twice.has(part.block) => pool.push(part),
                     None => {}
                 }
             }
@@ -113,6 +116,10 @@ impl Volume<'_> {
                     moved |= part.first.replace(next) != Some(next);
                     next += part.count;
                 }
+            }
+            if moved {
+                // No block of pointers is what it was.
+                pool.iter_mut().for_each(|part| part.leads = None);
             }
             // Which blocks are free is not known while something is hidden.
             self.remake(n, &data, pool, !self.tally.hidden)?;
@@ -146,13 +153,49 @@ impl Volume<'_> {
     /// Take blocks that nothing uses, as many as follow each other and are asked
     /// for.
     pub fn fresh(&mut self, want: usize) -> Result<Range<usize>> {
-        let Some(found) = self.blocks.gap(self.near, self.disk.blocks, want) else {
+        self.fresh_below(self.disk.blocks, want)
+    }
+    /// The same for what has only 32 bits for the number of a block.
+    fn fresh_low(&mut self, want: usize) -> Result<Range<usize>> {
+        self.fresh_below(self.disk.blocks.min(1 << 32), want)
+    }
+    fn fresh_below(&mut self, end: usize, want: usize) -> Result<Range<usize>> {
+        let mut found = self.unspared_gap(end, want);
+        if found.is_none() {
+            found = self.blocks.gap(self.near, end, want);
+        }
+        let Some(found) = found else {
             return Err(self.no_room(want)?);
         };
         self.blocks.claim(found.start, found.len(), |_| {});
+        self.taken.claim(found.start, found.len(), |_| {});
+        // A name that is not yet read can still lead to more that is in use.
+        self.doubtful |= !self.counted;
         self.near = found.end;
         self.enter(found.clone(), true)?;
         Ok(found)
+    }
+    /// The next blocks that nothing uses, and that no list of blocks had on the disk
+    /// which is made again: it counts until the inode leads to the new one.
+    fn unspared_gap(&self, end: usize, want: usize) -> Option<Range<usize>> {
+        if self.spared.len() == 0 {
+            return self.blocks.gap(self.near, end, want);
+        }
+        let (first, per, count) = (self.disk.first, self.disk.per, self.count());
+        let (start, i) = ((self.near - first) / per % count, (self.near - first) % per);
+        (0..=count).find_map(|k| {
+            let g = (start + k) % count;
+            let base = first + g * per;
+            let mut map = self.blocks.map(g, per.div_ceil(8));
+            let spared = self.spared.map(g, map.len());
+            map.iter_mut()
+                .zip(spared)
+                .for_each(|(b, other)| *b |= other);
+            let end = per.min(end.saturating_sub(base));
+            let at = seek(&map, if k == 0 { i } else { 0 }, end, false);
+            let last = seek(&map, at, end, true).min(at.saturating_add(want));
+            (at < end).then_some(base + at..base + last)
+        })
     }
     /// Give back a block that nothing uses any more.
     pub fn release(&mut self, at: usize) -> Result<()> {
@@ -166,7 +209,19 @@ impl Volume<'_> {
     }
     /// Have blocks hold what others hold now.
     fn copy(&mut self, from: usize, to: usize, count: usize) {
-        self.disk.copied.insert(to, (from, count));
+        let mut at = 0;
+        let mut runs = Vec::new();
+        while at < count {
+            let first = self.disk.origin(from + at);
+            let next = (1..count - at).find(|&i| self.disk.origin(from + at + i) != first + i);
+            let run = next.unwrap_or(count - at);
+            runs.push((to + at, (first, run)));
+            at += run;
+        }
+        self.disk.copied.extend(runs);
+        for at in to..to + count {
+            self.disk.staged.remove(&at);
+        }
         let edits: Vec<_> = self
             .disk
             .staged
@@ -190,14 +245,13 @@ impl Volume<'_> {
             for i in 0..self.nodes.known(g) {
                 let n = g * self.disk.ipg + i + 1;
                 let state = self.nodes.state(n);
-                let used = state & USED != 0 && matches!(state & KIND, 1 | 2 | 7);
-                if !used && !(n == 1 && self.census.bad > 0) {
+                if state & USED == 0 && !(n == 1 && self.census.bad > 0) {
                     continue;
                 }
                 let inode = self.inode(n)?;
-                let at = attribute_block(&inode);
                 let mut shared = Vec::new();
-                if at != 0 && self.shared.contains_key(&at) {
+                // A pipe or a device can have attributes as well.
+                if let Some(at) = self.attributes_at(&inode) {
                     shared.extend(self.twice.within(at..at + 1));
                 }
                 let mut fixed = shared.len();
@@ -274,6 +328,7 @@ impl Volume<'_> {
         if need > self.room() && !self.looks() && !quiet {
             return Err(self.no_room(need)?);
         }
+        self.owed = need;
         for user in 0..claimants.len() {
             self.reconcile(&claimants, user, &mut segments)?;
         }
@@ -341,6 +396,7 @@ impl Volume<'_> {
     }
     /// Lead a file to copies of the blocks that something else still uses.
     fn give_copies(&mut self, n: usize, parts: Vec<Part>, segments: &mut [Segment]) -> Result<()> {
+        let extents = has_extents(&self.inode(n)?);
         let g = (n - 1) / self.disk.ipg;
         self.near = self.disk.span(g).start;
         let (mut pool, mut data) = (Vec::new(), Vec::new());
@@ -354,7 +410,7 @@ impl Volume<'_> {
                     segment.left -= 1;
                 }
                 if own {
-                    pool.push(part.block);
+                    pool.push(part);
                 }
                 continue;
             };
@@ -379,7 +435,12 @@ impl Volume<'_> {
                 keep(at, at, start - at);
                 at = start;
                 while at < end {
-                    let copy = self.fresh(end - at)?;
+                    let copy = if extents {
+                        self.fresh(end - at)?
+                    } else {
+                        self.fresh_low(end - at)?
+                    };
+                    self.owed = self.owed.saturating_sub(copy.len());
                     if !part.unwritten {
                         self.copy(at, copy.start, copy.len());
                     }
@@ -395,21 +456,32 @@ impl Volume<'_> {
         Ok(())
     }
 
-    /// Make the list of the blocks of a file again. What leads to them goes to
-    /// blocks of `pool`, and to free ones if `more` may be taken. Without room for
-    /// that nothing is changed. The answer is what was left of the pool.
+    /// Make the list of the blocks of a file again. What leads to them goes to free
+    /// blocks if `more` may be taken, so that the old list is whole until the inode
+    /// leads to the new one. A block of `pool` that leads to the same part of the file
+    /// as before is written in its place, and any other only if none is free. Without
+    /// room for that nothing is changed. The answer is what was left of the pool.
     pub fn remake(
         &mut self,
         n: usize,
         data: &[Part],
-        mut pool: Vec<usize>,
+        pool: Vec<Part>,
         more: bool,
     ) -> Result<Vec<usize>> {
         let mut inode = self.inode(n)?;
         let blocks: usize = data.iter().map(|part| part.count).sum();
-        let own = usize::from(self.shared.contains_key(&attribute_block(&inode)));
-        let before = pool.len();
-        pool.reverse();
+        let own = usize::from(self.attributes_at(&inode).is_some());
+        let mut pool = Pool {
+            rest: pool
+                .iter()
+                .filter(|part| part.leads.is_none())
+                .map(|part| part.block)
+                .collect(),
+            known: pool
+                .iter()
+                .filter_map(|part| Some((part.leads?, part.block)))
+                .collect(),
+        };
         let mut taken = 0;
         if has_extents(&inode) {
             let extents = joined(data);
@@ -422,13 +494,16 @@ impl Volume<'_> {
                 count = count.div_ceil(room);
                 nodes += count;
             }
-            if nodes > before && !more {
+            // The only one is written at once, and any others change together.
+            let only = pool.known.first_key_value().map(|(&place, _)| place);
+            let only = only.filter(|_| nodes == 1 && pool.known.len() == 1);
+            if nodes > 0 && only.is_none() && !more {
                 return Ok(Vec::new());
             }
             while level.len() > 4 {
                 let mut above = Vec::new();
                 for entries in level.chunks(room) {
-                    let at = self.next_node(&mut pool)?;
+                    let at = self.next_node(&mut pool, only, false)?;
                     taken += 1;
                     let mut node = vec![0; self.disk.size];
                     fill(&mut node, entries, room, depth);
@@ -449,15 +524,15 @@ impl Volume<'_> {
             runs.sort_unstable_by_key(|part| part.first);
             let mut first = 0;
             let mut places = Vec::new();
+            let mut lists = Vec::new();
             for i in 0usize..15 {
                 let depth = i.saturating_sub(11);
-                let mut nodes = 0;
-                count_lists(&runs, per, depth, first, &mut nodes);
-                taken += nodes;
+                find_lists(&runs, per, depth, first, &mut lists);
                 places.push((depth, first));
                 first += per.pow(depth as u32);
             }
-            if taken > before && !more {
+            taken = lists.len();
+            if !more && lists.iter().any(|list| !pool.known.contains_key(list)) {
                 return Ok(Vec::new());
             }
             for (i, (depth, first)) in places.into_iter().enumerate() {
@@ -471,13 +546,35 @@ impl Volume<'_> {
             self.disk.sb[0x10c..0x10c + 60].copy_from_slice(&inode[40..100]);
         }
         self.stage_inode(n, inode)?;
-        Ok(pool)
-    }
-    fn next_node(&mut self, pool: &mut Vec<usize>) -> Result<usize> {
-        match pool.pop() {
-            Some(at) => Ok(at),
-            None => Ok(self.fresh(1)?.start),
+        let left: Vec<_> = pool.known.into_values().chain(pool.rest).collect();
+        for &at in &left {
+            self.spared.claim(at, 1, |_| {});
         }
+        Ok(left)
+    }
+    /// A block for what leads to others: the one that did so before, a free one if
+    /// the copies do not need it, or else one of the old ones.
+    fn next_node(
+        &mut self,
+        pool: &mut Pool,
+        place: Option<(usize, usize)>,
+        low: bool,
+    ) -> Result<usize> {
+        if let Some(at) = place.and_then(|place| pool.known.remove(&place)) {
+            return Ok(at);
+        }
+        if self.room() <= self.owed {
+            let old = pool.rest.pop();
+            if let Some(at) = old.or_else(|| pool.known.pop_last().map(|(_, at)| at)) {
+                return Ok(at);
+            }
+        }
+        let found = if low {
+            self.fresh_low(1)?
+        } else {
+            self.fresh(1)?
+        };
+        Ok(found.start)
     }
     /// The number that leads to the blocks from `first` on, through so many steps.
     fn pointers(
@@ -485,7 +582,7 @@ impl Volume<'_> {
         runs: &[&Part],
         depth: usize,
         first: usize,
-        pool: &mut Vec<usize>,
+        pool: &mut Pool,
     ) -> Result<usize> {
         let per = self.disk.size / 4;
         let runs = among(runs, first..first + per.pow(depth as u32));
@@ -495,7 +592,7 @@ impl Volume<'_> {
         if depth == 0 {
             return Ok(run.block + first - run.first.unwrap_or(first));
         }
-        let at = self.next_node(pool)?;
+        let at = self.next_node(pool, Some((depth, first)), true)?;
         let span = per.pow(depth as u32 - 1);
         let mut list = vec![0; self.disk.size];
         for i in 0..per {
@@ -583,16 +680,28 @@ fn among<'a, 'b>(runs: &'a [&'b Part], range: Range<usize>) -> &'a [&'b Part] {
     let to = from + runs[from..].partition_point(|part| place(part) < range.end);
     &runs[from..to]
 }
-/// How many blocks of pointers the runs need below one place of the inode.
-fn count_lists(runs: &[&Part], per: usize, depth: usize, first: usize, nodes: &mut usize) {
+/// The blocks that led to those of a file.
+struct Pool {
+    /// By how many steps they are from the data, and by the first block behind.
+    known: BTreeMap<(usize, usize), usize>,
+    rest: Vec<usize>,
+}
+/// Which blocks of pointers the runs need below one place of the inode.
+fn find_lists(
+    runs: &[&Part],
+    per: usize,
+    depth: usize,
+    first: usize,
+    lists: &mut Vec<(usize, usize)>,
+) {
     let runs = among(runs, first..first + per.pow(depth as u32));
     if depth == 0 || runs.is_empty() {
         return;
     }
-    *nodes += 1;
+    lists.push((depth, first));
     if depth > 1 {
         let span = per.pow(depth as u32 - 1);
-        (0..per).for_each(|i| count_lists(runs, per, depth - 1, first + i * span, nodes));
+        (0..per).for_each(|i| find_lists(runs, per, depth - 1, first + i * span, lists));
     }
 }
 /// Runs in the order of the file, each as long as an extent can be.
@@ -660,6 +769,7 @@ fn runs_become_extents() {
         block,
         count,
         unwritten: false,
+        leads: None,
     };
     let found = |data: &[Part]| -> Vec<_> {
         let extents = joined(data);

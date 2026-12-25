@@ -8,6 +8,7 @@ use super::mend::Part;
 use super::volume::{Folder, Page, Shared, Volume};
 use super::{Halt, Problem};
 use crate::crc::{crc32c, inode_sum};
+use std::collections::BTreeSet;
 
 const INDEX: usize = 0x1000;
 const EXTENT_MAP: usize = 0x8_0000;
@@ -124,11 +125,14 @@ fn flaw(data: &[u8], mut at: usize, base: usize) -> Option<Flaw> {
 fn sift(data: &mut [u8], at: usize, base: usize) -> bool {
     let mut entries: Vec<(std::ops::Range<usize>, std::ops::Range<usize>)> = Vec::new();
     let (mut next, mut ended) = (at, false);
-    while let Some(entry) = data.get(next..next + 16) {
-        if long(entry, 0) == 0 {
+    while let Some(head) = data.get(next..next + 4) {
+        if long(head, 0) == 0 {
             ended = true;
             break;
         }
+        let Some(entry) = data.get(next..next + 16) else {
+            break;
+        };
         let end = next + (16 + usize::from(entry[0])).next_multiple_of(4);
         if end + 4 > data.len() {
             break;
@@ -1201,7 +1205,7 @@ impl Volume<'_> {
         Ok(yes)
     }
     /// Note a block that leads to others.
-    fn leads(&mut self, block: usize, walk: &mut Walk) {
+    fn leads(&mut self, block: usize, place: (usize, usize), walk: &mut Walk) {
         if !walk.quiet {
             return self.claim(block, 1);
         }
@@ -1210,6 +1214,7 @@ impl Volume<'_> {
             block,
             count: 1,
             unwritten: false,
+            leads: Some(place),
         });
     }
     fn pointer_blocks(&mut self, n: usize, inode: &[u8], walk: &mut Walk) -> Result<()> {
@@ -1222,16 +1227,27 @@ impl Volume<'_> {
         }
         Ok(())
     }
-    /// Whether a block cannot be a list of pointers, because most of what it holds
-    /// leads nowhere.
+    /// Whether a block cannot be a list of pointers, because what leads somewhere in
+    /// it does so by chance. A part of a list can be damaged, and the rest of it is all
+    /// that a file has: a list leads to blocks that lie near each other.
     fn is_garbled(&self, list: &[u8]) -> bool {
-        let pointers = list.chunks_exact(4).map(|pointer| long(pointer, 0));
-        let (mut all, mut wrong) = (0, 0);
-        for pointer in pointers.filter(|&pointer| pointer != 0) {
-            all += 1;
-            wrong += usize::from(!self.exists(pointer, 1));
+        let pointers: Vec<_> = list.chunks_exact(4).map(|b| long(b, 0)).collect();
+        let good = |&pointer: &usize| pointer != 0 && self.exists(pointer, 1);
+        let (right, wrong): (Vec<usize>, Vec<usize>) = pointers
+            .iter()
+            .filter(|&&pointer| pointer != 0)
+            .partition(|pointer| good(pointer));
+        if right.is_empty() {
+            return wrong.len() > 8;
         }
-        wrong > 8 && 2 * wrong > all
+        // The same number again and again fills what was lost.
+        let wrong = BTreeSet::from_iter(wrong).len();
+        let near = pointers.windows(2).any(|pair| {
+            pair.iter().all(good) && pair[0] != pair[1] && pair[0].abs_diff(pair[1]) < self.disk.per
+        });
+        // Four times as many as there are in blocks of random numbers.
+        let chance = 4 * (right.len() + wrong) * self.disk.blocks >> 32;
+        wrong > 8 && !near && right.len() <= chance
     }
     fn follow(
         &mut self,
@@ -1280,11 +1296,12 @@ impl Volume<'_> {
                 block,
                 count: 1,
                 unwritten: false,
+                leads: None,
             };
             self.data(n, part, walk);
             return Ok(());
         }
-        self.leads(block, walk);
+        self.leads(block, (depth, first), walk);
         walk.run(block, 1);
         let span = (self.disk.size / 4).pow(depth as u32 - 1);
         for (i, pointer) in list.chunks_exact(4).enumerate() {
@@ -1302,6 +1319,7 @@ impl Volume<'_> {
             block,
             count,
             unwritten,
+            ..
         } = part
         else {
             return;
@@ -1352,7 +1370,15 @@ impl Volume<'_> {
         // A wrong depth has every entry lead somewhere else.
         let fits = sound && (count == 0 || self.fitting(&root, Some(depth))?.0 > 0);
         if !fits {
-            let other = self.rescue(&root, None)?;
+            let mut other = self.rescue(&root, None)?;
+            let bare = self.held(inode) == usize::from(self.attributes_at(inode).is_some());
+            if other.is_none() && word(&root, 0) == 0xf30a && bare && length(inode) == 0 {
+                // An empty file leads nowhere, whatever else its header says.
+                let mut empty = vec![0; root.len()];
+                put(&mut empty, 0, 0xf30a);
+                put(&mut empty, 4, 4);
+                other = Some(empty);
+            }
             if other.is_some() || !sound {
                 let text = format!("Inode {n} has corrupt extent header.");
                 let problem = Problem::new(text);
@@ -1481,7 +1507,7 @@ impl Volume<'_> {
                 child = other;
             }
             let end = 12 + 12 * word(&child, 4);
-            self.leads(at, walk);
+            self.leads(at, (depth, first), walk);
             walk.count += 1;
             let below = long(&child, 12);
             if below != first && !walk.quiet {
@@ -1589,6 +1615,7 @@ impl Volume<'_> {
                         block,
                         count,
                         unwritten,
+                        leads: None,
                     };
                     self.data(n, part, walk);
                 }
@@ -1615,6 +1642,7 @@ impl Volume<'_> {
             block,
             count,
             unwritten,
+            leads: None,
         };
         self.data(n, part, walk);
         Ok(())
@@ -1649,14 +1677,23 @@ impl Volume<'_> {
         }
         Ok(())
     }
-    /// Check the block of attributes that an inode names, and say how many
-    /// blocks it adds.
-    fn attribute_block(&mut self, n: usize, inode: &mut [u8], state: &mut u8) -> Result<usize> {
-        let at = if self.disk.incompat() & WIDE != 0 {
+    /// The block of attributes that an inode names. Its upper half counts only where
+    /// blocks have 64 bits.
+    pub fn named_attributes(&self, inode: &[u8]) -> usize {
+        if self.disk.incompat() & WIDE != 0 {
             attribute_block(inode)
         } else {
             long(inode, 104)
-        };
+        }
+    }
+    /// The same, if there is such a block.
+    pub fn attributes_at(&self, inode: &[u8]) -> Option<usize> {
+        Some(self.named_attributes(inode)).filter(|&at| at != 0 && self.exists(at, 1))
+    }
+    /// Check the block of attributes that an inode names, and say how many
+    /// blocks it adds.
+    fn attribute_block(&mut self, n: usize, inode: &mut [u8], state: &mut u8) -> Result<usize> {
+        let at = self.named_attributes(inode);
         if at == 0 {
             return Ok(0);
         }

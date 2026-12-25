@@ -139,7 +139,11 @@ impl Volume<'_> {
     /// agreed on.
     pub fn drop_journal(&mut self, n: usize, there: bool) -> Result<bool> {
         let text = format!("Superblock has an invalid journal (inode {n}).");
-        if !self.must(Problem::new(text).line().clear())? {
+        let problem = Problem::new(text).line().clear();
+        // The changes that the journal may hold would go with it. A copy of the
+        // superblock is too old to tell whether there are some.
+        let held = self.disk.incompat() & NEEDS_RECOVERY != 0 || self.copy.is_some();
+        if !self.must(if held { problem.stop() } else { problem })? {
             if there && self.looks() {
                 self.ask(Problem::new("Journal superblock is corrupt.").line())?;
             }
@@ -236,6 +240,7 @@ impl Volume<'_> {
             let some = range.start..range.start + left.min(range.len());
             left -= some.len();
             self.blocks.claim(some.start, some.len(), |_| {});
+            self.taken.claim(some.start, some.len(), |_| {});
             self.enter(some.clone(), true)?;
             taken.push(some);
             if left == 0 {
@@ -250,6 +255,7 @@ impl Volume<'_> {
                 block: range.start,
                 count: range.len(),
                 unwritten: false,
+                leads: None,
             };
             first += part.count;
             part

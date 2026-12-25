@@ -228,7 +228,11 @@ impl Inodes {
     fn at(&self, n: usize) -> (usize, usize) {
         ((n - 1) / self.per, (n - 1) % self.per)
     }
+    /// The state of an inode, and nothing for one that there is none of.
     pub fn state(&self, n: usize) -> u8 {
+        if !(1..=self.per * self.groups.len()).contains(&n) {
+            return 0;
+        }
         let (g, i) = self.at(n);
         self.groups[g].state.get(i).copied().unwrap_or(0)
     }
@@ -243,6 +247,9 @@ impl Inodes {
         nodes.state[i] = state;
     }
     fn count(&self, n: usize, found: bool) -> usize {
+        if !(1..=self.per * self.groups.len()).contains(&n) {
+            return 0;
+        }
         let (g, i) = self.at(n);
         let nodes = &self.groups[g];
         let list = if found { &nodes.found } else { &nodes.said };
@@ -252,6 +259,9 @@ impl Inodes {
         }
     }
     fn put(&mut self, n: usize, found: bool, count: usize) {
+        if !(1..=self.per * self.groups.len()).contains(&n) {
+            return;
+        }
         let (g, i) = self.at(n);
         let state = self.state(n);
         self.set(n, state);

@@ -113,11 +113,23 @@ fn asked(f: &mut File, block: usize, size: Option<usize>) -> Result<(Disk, Optio
 fn copy_at(f: &mut File, block: usize, size: usize) -> Result<(Disk, Option<usize>)> {
     let at = block.checked_mul(size).ok_or_else(bad)?;
     if at == 1024 {
-        return Ok((Disk::open(f, ANY)?, None));
+        let disk = Disk::open(f, ANY)?;
+        if disk.size != size {
+            return Err(UNEXPECTED.into());
+        }
+        return Ok((disk, None));
     }
     let mut disk = Disk::of(read(f, at, 1024)?, ANY)?;
     let g = block.saturating_sub(disk.first) / disk.per;
     if disk.size != size || g == 0 || g >= disk.count || disk.copies(g).superblock != Some(block) {
+        return Err(CORRUPT.into());
+    }
+    // A copy says which group it is in. An image of another volume inside of this
+    // one can have a superblock at any place, and that one says something else.
+    // Linux may leave 0 in a group that it added.
+    let said = word(&disk.sb, 90);
+    let known = said == 0 && read(f, 1024 + 104, 16)? == disk.sb[104..120];
+    if long(&disk.sb, 76) > 0 && said != g & 0xffff && said != g.min(0xffff) && !known {
         return Err(CORRUPT.into());
     }
     disk.hold(f)?;
@@ -133,7 +145,10 @@ pub(super) fn copied_seed(f: &mut File, disk: &Disk) -> Option<Vec<u8>> {
     let (copy, _) = copy_at(f, at, disk.size).ok()?;
     Some(copy.sb[0xec..0xfc].to_vec())
 }
-/// Look for a copy of the superblock where mke2fs(8) puts them.
+/// Look for a copy of the superblock where mke2fs(8) puts them. What was on the
+/// device before the volume was made can hold some as well, so that the one that
+/// fits best counts: it has the UUID that the first superblock still says, it is
+/// the last that was made, or more of them agree.
 fn found(f: &mut File, asked: Option<usize>) -> Result<Option<(Disk, usize)>> {
     let sb = read(f, 1024, 1024)?;
     let mut shapes: Vec<_> = (0..7).map(|log| (1024 << log, 8192 << log)).collect();
@@ -143,17 +158,35 @@ fn found(f: &mut File, asked: Option<usize>) -> Result<Option<(Disk, usize)>> {
         shapes.insert(0, (1024 << log, per));
     }
     shapes.retain(|&(size, _)| asked.is_none_or(|asked| asked == size));
+    let made = |sb: &[u8]| long(sb, 0x108);
+    let mut copies = Vec::new();
     for (size, per) in shapes {
         for g in [1, 3, 5, 7, 9, 25, 27, 49] {
             let Ok((disk, Some(g))) = copy_at(f, usize::from(size == 1024) + g * per, size) else {
                 continue;
             };
-            if understood(&disk.sb).is_ok() {
-                return Ok(Some((disk, g)));
+            let same = disk.sb[104..120] == sb[104..120];
+            // The first superblock can say that it belongs to another volume.
+            let strange = word(&sb, 56) == 0xef53 && !same && made(&disk.sb) != made(&sb);
+            if understood(&disk.sb).is_ok() && !strange {
+                copies.push((same, disk, g));
             }
         }
     }
-    Ok(None)
+    let agree = |disk: &Disk| {
+        let same = |other: &&(bool, Disk, usize)| {
+            other.1.sb[104..120] == disk.sb[104..120] && other.1.blocks == disk.blocks
+        };
+        copies.iter().filter(same).count()
+    };
+    let ranks = copies.iter().enumerate().map(|(i, (same, disk, _))| {
+        let rank = (*same, made(&disk.sb), agree(disk));
+        (rank, std::cmp::Reverse(i))
+    });
+    let best = ranks.max().map(|(_, i)| i.0);
+    Ok(best
+        .map(|i| copies.swap_remove(i))
+        .map(|(_, disk, g)| (disk, g)))
 }
 /// The descriptors of all groups, or the copies of them that a group holds. Those
 /// that follow each other are read at once.
@@ -229,16 +262,87 @@ fn is_stale(f: &mut File, disk: &Disk, group: &Group) -> bool {
         table.is_ok_and(|table| table.iter().any(|&b| b != 0))
     })
 }
+/// How many copies of the descriptors are compared where two of them differ.
+const VOTES: usize = 8;
+
+/// The descriptor of a group that counts, where the first one and the copy that
+/// stands in for it differ, or one of them is damaged. With checksums that is a
+/// sound one, and first of all the first. Without them, it is the one whose places
+/// most say. If nothing tells, it is the first as it is, which the check looks at.
+fn chosen(disk: &Disk, g: usize, now: Option<&[u8]>, old: &[u8], others: &[Vec<u8>]) -> Vec<u8> {
+    let len = disk.desc;
+    let all = || {
+        let others = others.iter().filter_map(|t| t.get(g * len..(g + 1) * len));
+        now.into_iter().chain([old]).chain(others)
+    };
+    let sound = |d: &&[u8]| is_sound(disk, g, d);
+    if disk.group_sum(g, old).is_some() {
+        return all().find(sound).or(now).unwrap_or(old).to_vec();
+    }
+    // What stands in is one of the others.
+    let votes = |at| {
+        let others = others.iter().filter_map(|t| t.get(g * len..(g + 1) * len));
+        let all = now.into_iter().chain(others).filter(sound);
+        all.filter(|d| places(disk, g, d) == at).count()
+    };
+    let most = all().filter(sound).map(|d| votes(places(disk, g, d))).max();
+    let mut best = all()
+        .filter(sound)
+        .filter(|d| Some(votes(places(disk, g, d))) == most);
+    let Some(first) = best.next() else {
+        return now.unwrap_or(old).to_vec();
+    };
+    if best.all(|d| places(disk, g, d) == places(disk, g, first)) {
+        first
+    } else {
+        now.unwrap_or(old)
+    }
+    .to_vec()
+}
+/// The bitmaps and the inodes that a descriptor leads to.
+fn places(disk: &Disk, g: usize, d: &[u8]) -> (usize, usize, usize) {
+    let group = disk.described(g, d);
+    (group.block_map, group.inode_map, group.table)
+}
+/// Whether a descriptor has no wrong checksum, and leads to where it can.
+fn is_sound(disk: &Disk, g: usize, d: &[u8]) -> bool {
+    let group = disk.described(g, d);
+    group.expected.is_none_or(|sum| sum == group.sum)
+        && disk.places(g, group.block_map, 1)
+        && disk.places(g, group.inode_map, 1)
+        && disk.places(g, group.table, disk.table)
+}
 impl Loaded {
     /// Copies of descriptors are from the time when the volume was made. What the
-    /// first ones say of the use of a group counts if they are sound.
+    /// first ones say of the use of a group counts if they are sound. A copy can be
+    /// damaged as well, and gets no new checksum then.
     fn renew(&mut self, f: &mut File) {
         let (disk, len) = (&self.disk, self.disk.desc);
         let first = descriptors(f, disk, None).unwrap_or_default();
+        let mut others = None;
         for g in 0..disk.count {
             let place = |d: &Group| (d.block_map, d.inode_map, d.table);
             let old = &mut self.table[g * len..(g + 1) * len];
-            if let Some(now) = first.get(g * len..(g + 1) * len) {
+            let now = first.get(g * len..(g + 1) * len);
+            if !is_sound(disk, g, old)
+                || now.is_some_and(|now| places(disk, g, now) != places(disk, g, old))
+            {
+                let others = others.get_or_insert_with(|| {
+                    let groups = (1..disk.count).filter(|&g| disk.backup(g)).take(VOTES);
+                    groups
+                        .filter_map(|g| descriptors(f, disk, Some(g)).ok())
+                        .collect::<Vec<_>>()
+                });
+                // Those of a meta group are read from the same place for each.
+                let alone = disk.copies(g - g % (disk.size / len)).single;
+                let count = if alone { 1 } else { others.len() };
+                let best = chosen(disk, g, now, old, &others[..count.min(others.len())]);
+                old.copy_from_slice(&best);
+                if !is_sound(disk, g, old) {
+                    continue;
+                }
+            }
+            if let Some(now) = now {
                 let group = disk.described(g, now);
                 if group.says(TABLE_ZEROED) {
                     let flags = word(old, 18) | TABLE_ZEROED;

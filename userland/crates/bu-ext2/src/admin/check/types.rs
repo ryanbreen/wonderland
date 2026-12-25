@@ -89,6 +89,27 @@ impl Volume<'_> {
             _ => size != 0 || !bare,
         })
     }
+    /// Whether an inode is a symbolic link but for its size: a target and nothing
+    /// else lies where it belongs. One in a block of its own could be a text as well,
+    /// and all systems but few give each link all permissions.
+    fn is_almost_link(&mut self, n: usize, inode: &[u8]) -> Result<bool> {
+        let parts = self.lead(n, inode)?;
+        let mut data = parts.iter().filter(|part| part.first.is_some());
+        let (target, least) = match (data.next(), data.next()) {
+            (None, _) => (inode[40..100].to_vec(), 1),
+            (Some(part), None) if part.first == Some(0) && part.count == 1 => {
+                if mode(inode) & 0o777 != 0o777 {
+                    return Ok(false);
+                }
+                (self.block(part.block)?, 60)
+            }
+            _ => return Ok(false),
+        };
+        let size = target.iter().position(|&c| c == 0).unwrap_or(0);
+        Ok(size >= least
+            && target[..size].iter().all(|&c| c >= b' ')
+            && target[size..].iter().all(|&c| c == 0))
+    }
     /// The type that an inode had, if it is not the one that it has now.
     pub fn better_type(&mut self, n: usize, inode: &[u8]) -> Result<Option<u8>> {
         let kind = kind(inode);
@@ -119,6 +140,22 @@ impl Volume<'_> {
             }
         }
         // Without a name to trust, only what it holds is left.
+        if kind == 7 {
+            // A file whose type is damaged must not go for its lack of a target.
+            let fast = self.disk.fast_link(inode).is_some();
+            if self.is_link(inode, fast)? || self.is_almost_link(n, inode)? {
+                return Ok(None);
+            }
+            return Ok(Some(if folder { 2 } else { 1 }));
+        }
+        let mut link = inode.to_vec();
+        put(&mut link, 0, typed(mode(inode), kind, 7));
+        if (weak || kind == 1)
+            && self.disk.fast_link(&link).is_some()
+            && self.is_link(&link, true)?
+        {
+            return Ok(Some(7));
+        }
         Ok(if !weak {
             None
         } else if folder {

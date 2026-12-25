@@ -7,7 +7,7 @@ use super::inodes::kind;
 use super::maps::{KIND, ODD, USED};
 use super::pages::name_by_room;
 use super::types::begins;
-use super::volume::Volume;
+use super::volume::{Learned, Volume};
 use super::{visible, Halt, Problem};
 use crate::crc::crc32c;
 use std::ops::Range;
@@ -361,8 +361,9 @@ impl Volume<'_> {
                 if !self.retype(n, &mut inode, right)? {
                     return Ok(());
                 }
+                let now = mode(&inode);
                 self.stage_inode(n, inode)?;
-                return Err(Error::other(Halt::Restart));
+                return Err(self.learn(Learned::Mode(n, now)));
             }
         }
         let (mut at, mut whole) = (0, true);
@@ -443,7 +444,8 @@ impl Volume<'_> {
             if !self.add_entry(dir, &entry.name, entry.n, entry.kind)? {
                 let path = self.path(dir);
                 let text = format!("There is no room in {path} for all of its entries.");
-                self.hide(Problem::new(text).line().expand().stop())?;
+                // Its blocks stay as they are, with the names that have no other place.
+                self.give_up(Problem::new(text).line().expand().stop())?;
             }
         }
         Ok(some)
@@ -473,7 +475,7 @@ impl Volume<'_> {
             if *end != 0 {
                 let text = format!(
                     "'{}' directory entry in directory inode {dir} is not NULL terminated",
-                    String::from_utf8_lossy(&name)
+                    visible(&name)
                 );
                 if self.ask(Problem::new(text).line().stop())? {
                     *end = 0;
@@ -639,12 +641,10 @@ impl Volume<'_> {
         };
         let text = self.about(entry, &format!("references inode {n} {what}"));
         if self.ask(Problem::new(text).line().quiet())? {
-            self.describe(g, |d| {
-                d.clear(INODES_UNUSED);
-                d.unused(0);
-            });
-            return Err(Error::other(Halt::Restart));
+            return Err(self.learn(Learned::Group(g)));
         }
+        // The blocks of that inode are in use, and nobody knows which they are.
+        self.tally.hidden |= !self.looks();
         Ok(())
     }
     fn filetype(
@@ -707,8 +707,9 @@ impl Volume<'_> {
                 if !self.retype(n, &mut inode, right)? {
                     return Ok(false);
                 }
+                let now = mode(&inode);
                 self.stage_inode(n, inode)?;
-                return Err(Error::other(Halt::Restart));
+                return Err(self.learn(Learned::Mode(n, now)));
             }
         }
         let yes = self.ask(problem)?;
@@ -854,11 +855,7 @@ impl Volume<'_> {
     }
     /// Whether an inode names a block of attributes that the volume cannot have.
     fn stray_attributes(&self, inode: &[u8]) -> bool {
-        let at = if self.disk.incompat() & WIDE == 0 {
-            long(inode, 104)
-        } else {
-            attribute_block(inode)
-        };
+        let at = self.named_attributes(inode);
         at != 0 && !(self.disk.first.max(1)..self.disk.blocks).contains(&at)
     }
 }

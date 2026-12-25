@@ -188,6 +188,141 @@ fn a_lost_superblock_is_taken_from_a_copy() {
     assert!(read(&mut f, 0, 4096 * BLOCK).unwrap() == good);
 }
 
+/// Give a superblock its checksum, and write it.
+fn put_superblock(f: &mut File, block: usize, mut sb: Vec<u8>) {
+    let sum = superblock_sum(&sb);
+    put32(&mut sb, 1020, sum);
+    write(f, block * BLOCK, &sb).unwrap();
+}
+#[test]
+fn a_copy_that_is_damaged_or_of_another_volume_does_not_count() {
+    let mut f = made("copies");
+    let good = read(&mut f, 0, 4096 * BLOCK).unwrap();
+    let lose = |f: &mut File| {
+        write(f, 0, &good).unwrap();
+        write(f, BLOCK, &[0x55; BLOCK]).unwrap();
+        write(f, BLOCK + 24, &good[BLOCK + 24..BLOCK + 36]).unwrap();
+    };
+    // The first copy has the inodes of the first group in the wrong place.
+    lose(&mut f);
+    let table = long(&good, 2 * BLOCK + 8) as u32;
+    write(&mut f, 1026 * BLOCK + 8, &(table + 1).to_le_bytes()).unwrap();
+    assert!(repair(&mut f).unwrap().modified);
+    assert_eq!(whole(&mut f), FILES.collect::<Vec<_>>());
+    // It is of an older volume, or inside of a file with an image.
+    let copy = &good[1025 * BLOCK..1026 * BLOCK];
+    for (group, made) in [(1, 1), (0, 0xffff_ffff), (3, 0xffff_ffff)] {
+        lose(&mut f);
+        let mut other = copy.to_vec();
+        put(&mut other, 90, group);
+        other[104..120].fill(7);
+        put32(&mut other, 0x108, made);
+        put_superblock(&mut f, 1025, other);
+        assert!(repair(&mut f).unwrap().modified);
+        assert_eq!(read(&mut f, BLOCK + 104, 16).unwrap(), [1; 16]);
+        assert_eq!(whole(&mut f), FILES.collect::<Vec<_>>());
+    }
+}
+
+#[test]
+fn without_checksums_most_descriptors_count() {
+    for (wrong, whole) in [(&[1026][..], true), (&[2, 1026], false)] {
+        let mut f = image(
+            "votes",
+            Format {
+                per: Some(1024),
+                restrict: SPARSE,
+                ..Format::default()
+            },
+        );
+        repair(&mut f).unwrap();
+        let good = read(&mut f, 0, 4096 * BLOCK).unwrap();
+        write(&mut f, BLOCK + 56, &[0; 2]).unwrap();
+        // Two of three say different things that can both be true.
+        for (i, block) in wrong.iter().enumerate() {
+            let table = long(&good, 2 * BLOCK + 32 + 8) + 1 + i;
+            write(
+                &mut f,
+                block * BLOCK + 32 + 8,
+                &(table as u32).to_le_bytes(),
+            )
+            .unwrap();
+        }
+        let before = read(&mut f, 0, 4096 * BLOCK).unwrap();
+        let result = repair(&mut f);
+        assert_eq!(result.is_ok(), whole);
+        let after = read(&mut f, 0, 4096 * BLOCK).unwrap();
+        let right = if whole { &good } else { &before };
+        assert!(after[2 * BLOCK + 32..][..12] == right[2 * BLOCK + 32..][..12]);
+    }
+}
+
+#[test]
+fn an_inode_that_its_group_hides_keeps_its_blocks() {
+    let mut f = made("hidden");
+    let disk = Disk::open(&mut f, How::default()).unwrap();
+    // A folder names an inode of a group that says it has none, and the block of it
+    // is the next one that is free.
+    let n = disk.ipg + 5;
+    let group = disk.group(&mut f, 0).unwrap();
+    let map = disk.block_map(&mut f, 0, &group).unwrap();
+    let free = (0..1023).find(|&i| !bit(&map, i)).unwrap() + 1;
+    let mut inode = vec![0; 256];
+    put(&mut inode, 0, 0o100644);
+    put(&mut inode, 26, 1);
+    put32(&mut inode, 4, BLOCK);
+    put32(&mut inode, 28, 2);
+    put(&mut inode, 128, 32);
+    put32(&mut inode, 40, free);
+    let sum = crate::crc::inode_sum(disk.seed, n, &inode);
+    put(&mut inode, 0x7c, sum & 0xffff);
+    put(&mut inode, 0x82, sum >> 16);
+    let at = inode_at(&mut f, n);
+    write(&mut f, at, &inode).unwrap();
+    write(&mut f, free * BLOCK, &[b'h'; BLOCK]).unwrap();
+    let names = [(FOLDER, ".", 2), (2, "..", 2), (n, "hidden", 1)];
+    let names: Vec<_> = names
+        .map(|(n, name, kind)| (n, name.to_string(), kind))
+        .into();
+    write(&mut f, place(FOLDER) * BLOCK, &page(&names)).unwrap();
+    // Two files share a block, so that one of them needs another.
+    let node = inode_at(&mut f, 13);
+    write(&mut f, node + 60, &(place(14) as u32).to_le_bytes()).unwrap();
+    assert!(repair(&mut f).unwrap().modified);
+    assert_eq!(read(&mut f, free * BLOCK, BLOCK).unwrap(), [b'h'; BLOCK]);
+    assert_eq!(
+        read(&mut f, at + 40, 4).unwrap(),
+        (free as u32).to_le_bytes()
+    );
+    assert!(whole(&mut f).contains(&14));
+    assert!(!repair(&mut f).unwrap().repaired);
+}
+
+#[test]
+fn an_empty_file_outlives_its_extent_header() {
+    let mut f = made("bare");
+    let node = inode_at(&mut f, 13);
+    write(&mut f, node + 4, &[0; 4]).unwrap();
+    write(&mut f, node + 28, &[0; 4]).unwrap();
+    write(&mut f, node + 42, &[0; 2]).unwrap();
+    write(&mut f, node + 46, &[0x90; 2]).unwrap();
+    assert!(repair(&mut f).unwrap().modified);
+    assert_eq!(read(&mut f, node + 26, 2).unwrap(), [1, 0]);
+    assert_eq!(read(&mut f, node + 46, 2).unwrap(), [0; 2]);
+    assert!(!repair(&mut f).unwrap().repaired);
+}
+#[test]
+fn a_directory_can_lead_up_to_an_impossible_inode() {
+    let mut f = made("up");
+    let names = [(FOLDER, ".", 2), (0x7fff_ffff, "zz", 2)];
+    let names: Vec<_> = names
+        .map(|(n, name, kind)| (n, name.to_string(), kind))
+        .into();
+    write(&mut f, place(FOLDER) * BLOCK, &page(&names)).unwrap();
+    assert!(repair(&mut f).unwrap().modified);
+    assert!(!repair(&mut f).unwrap().repaired);
+}
+
 #[test]
 fn files_that_share_a_block_get_copies_or_stay() {
     let mut f = made("share");

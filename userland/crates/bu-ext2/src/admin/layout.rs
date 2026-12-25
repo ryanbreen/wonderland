@@ -42,6 +42,8 @@ const SHORT: Fault = Fault(
     "Attempt to read block from filesystem resulted in short read",
     36,
 );
+/// A superblock that was asked for with another size of blocks than it has.
+pub(super) const UNEXPECTED: Fault = Fault("Filesystem has unexpected block size", 1);
 pub(super) const CORRUPT: Fault = Fault("The ext2 superblock is corrupt", 60);
 const FEATURES: Fault = Fault("Filesystem has unsupported feature(s)", 67);
 const READ_ONLY: Fault = Fault("Filesystem has unsupported read-only feature(s)", 68);

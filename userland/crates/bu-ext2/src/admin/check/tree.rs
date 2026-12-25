@@ -30,6 +30,8 @@ impl Volume<'_> {
             return Err(Error::other(Halt::Aborted));
         }
         self.counted = true;
+        // All names are read by now, and nothing else can come to light.
+        self.doubtful = false;
         self.reached = self.folders.iter().map(|d| d.node == 2).collect();
         for i in 0..self.folders.len() {
             let n = self.folders[i].node;
@@ -321,7 +323,7 @@ impl Volume<'_> {
                     count += part.count;
                     data.push(part);
                 }
-                None => pool.push(part.block),
+                None => pool.push(part),
             }
         }
         // One for the entries, and the most that can lead to it.
@@ -335,6 +337,7 @@ impl Volume<'_> {
             block: at,
             count: 1,
             unwritten: false,
+            leads: None,
         });
         for left in self.remake(dir, &data, pool, true)? {
             self.release(left)?;
