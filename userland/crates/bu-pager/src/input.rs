@@ -1,24 +1,32 @@
 //! less(1) INPUT PREPROCESSOR. Keep the file name out of shell source:
 //! substitute a quoted positional parameter and pass the original bytes as argv.
-use super::options::{Options, Processing};
+use super::{
+    filter::Hidden,
+    names,
+    options::{Options, Processing},
+    secure::Feature,
+};
 use std::os::unix::fs::MetadataExt;
 use std::{
     collections::BTreeMap,
-    env,
     ffi::{OsStr, OsString},
     fs::File,
     io::{self, Read, Seek, SeekFrom, Write},
     os::{
         fd::{AsFd, OwnedFd},
-        unix::ffi::{OsStrExt, OsStringExt},
+        unix::{
+            ffi::{OsStrExt, OsStringExt},
+            process::ExitStatusExt,
+        },
     },
     process::{Child, Command, Stdio},
 };
 
-fn command(template: &[u8]) -> io::Result<OsString> {
+/// A command with a quoted parameter in each place of `%s`, and how many it has.
+fn command(template: &[u8]) -> Option<(OsString, usize)> {
     let mut script = Vec::new();
     let mut rest = template;
-    let mut used = false;
+    let mut used = 0;
     while let Some((&b, tail)) = rest.split_first() {
         rest = tail;
         if b != b'%' {
@@ -30,18 +38,52 @@ fn command(template: &[u8]) -> io::Result<OsString> {
                 script.push(b'%');
                 rest = more;
             }
-            Some((b's', more)) if !used => {
-                script.extend_from_slice(b"\"$1\"");
-                used = true;
+            Some((b's', more)) => {
+                used += 1;
+                script.extend(format!("\"${used}\"").bytes());
                 rest = more;
             }
-            _ => return Err(io::Error::other("invalid substitution in LESSOPEN")),
+            _ => return None,
         }
     }
-    if !used {
-        return Err(io::Error::other("LESSOPEN needs %s"));
+    Some((OsString::from_vec(script), used))
+}
+
+fn argument(name: &OsStr) -> OsString {
+    names::os(names::argument(name.as_bytes()))
+}
+
+/// LESSOPEN: what stands before the command says how to run it.
+struct Opener {
+    pipe: bool,
+    double: bool,
+    dash: bool,
+    script: OsString,
+}
+impl Opener {
+    fn read(opt: &Options) -> Option<Self> {
+        let spec = opt.env("LESSOPEN")?;
+        let mut template = spec.as_bytes();
+        let pipe = template.starts_with(b"|");
+        let double = template.starts_with(b"||");
+        template = &template[usize::from(pipe) + usize::from(double)..];
+        let dash = template.starts_with(b"-");
+        let (script, places) = command(&template[usize::from(dash)..])?;
+        (places == 1).then_some(Self {
+            pipe,
+            double,
+            dash,
+            script,
+        })
     }
-    Ok(OsString::from_vec(script))
+}
+
+/// What is wrong with LESSOPEN. The files are shown as they are then.
+pub(crate) fn opener_trouble(opt: &Options) -> Option<&'static str> {
+    let set = opt.env("LESSOPEN").is_some_and(|spec| !spec.is_empty());
+    let off = opt.more || opt.no_open || opt.closed.has(Feature::Lessopen);
+    (set && !off && Opener::read(opt).is_none())
+        .then_some("LESSOPEN ignored: must contain exactly one %s")
 }
 
 /// The preprocessor wrote no data and opening the file itself failed.
@@ -53,6 +95,16 @@ impl std::fmt::Display for Fallback {
     }
 }
 impl std::error::Error for Fallback {}
+
+/// The file that LESSOPEN named did not open.
+#[derive(Debug)]
+pub(crate) struct Replacement(pub OsString, pub io::Error);
+impl std::fmt::Display for Replacement {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.1.fmt(f)
+    }
+}
+impl std::error::Error for Replacement {}
 
 /// A device, or anything else that needs -f.
 #[derive(Debug)]
@@ -68,6 +120,8 @@ pub(crate) struct InputFile {
     file: File,
     child: Option<Child>,
     fallback: Option<(OsString, bool)>,
+    /// LESSCLOSE, with the names for it: the file's own, and what stood for it.
+    closer: Option<(OsString, OsString, OsString)>,
 }
 
 impl Drop for InputFile {
@@ -77,20 +131,30 @@ impl Drop for InputFile {
             let _ = child.kill();
             let _ = child.wait();
         }
+        if let Some((script, name, replacement)) = self.closer.take() {
+            let mut cmd = Command::new("/bin/sh");
+            cmd.arg("-c").arg(script).arg("lessclose");
+            let _ = cmd.arg(name).arg(replacement).status();
+        }
     }
 }
 
 impl InputFile {
     /// Open a file to page through it, which takes -f for a special file.
     pub fn examine(name: &OsStr, opt: &Options) -> io::Result<Self> {
-        let input = Self::open(name, opt)?;
-        let plain = opt.force || name == "-" || input.child.is_some();
-        if !plain && !input.file.metadata()?.is_file() {
-            return Err(io::Error::other(Irregular));
-        }
-        Ok(input)
+        Self::prepared(name, opt, opt.force)
     }
-    fn plain(name: &OsStr) -> io::Result<Self> {
+    pub fn open(name: &OsStr, opt: &Options) -> io::Result<Self> {
+        Self::prepared(name, opt, true)
+    }
+    fn plain(name: &OsStr, special: bool) -> io::Result<Self> {
+        if !special && name != "-" {
+            // Opening a pipe with a name would wait for a writer.
+            let kind = std::fs::metadata(name)?.file_type();
+            if !kind.is_file() && !kind.is_dir() {
+                return Err(io::Error::other(Irregular));
+            }
+        }
         let file = if name == "-" {
             File::from(io::stdin().as_fd().try_clone_to_owned()?)
         } else {
@@ -105,36 +169,31 @@ impl InputFile {
             file,
             child: None,
             fallback: None,
+            closer: None,
         })
     }
+    /// What runs when the file closes, if something stood in its place.
+    fn closer(
+        name: &OsStr,
+        replacement: &OsStr,
+        opt: &Options,
+    ) -> Option<(OsString, OsString, OsString)> {
+        let spec = opt.env("LESSCLOSE").filter(|spec| !spec.is_empty())?;
+        let (script, places) = command(spec.as_bytes())?;
+        (places <= 2).then(|| (script, argument(name), argument(replacement)))
+    }
 
-    pub fn open(name: &OsStr, opt: &Options) -> io::Result<Self> {
-        let spec = opt
-            .keys
-            .vars
-            .get(b"LESSOPEN".as_slice())
-            .cloned()
-            .map(OsString::from_vec)
-            .or_else(|| env::var_os("LESSOPEN"))
-            .unwrap_or_default();
-        if opt.more || opt.no_open || spec.is_empty() || opt.secure {
-            return Self::plain(name);
+    fn prepared(name: &OsStr, opt: &Options, special: bool) -> io::Result<Self> {
+        if opt.more || opt.no_open || opt.closed.has(Feature::Lessopen) {
+            return Self::plain(name, special);
         }
-        let mut template = spec.as_bytes();
-        let pipe = template.starts_with(b"|");
-        let double = template.starts_with(b"||");
-        template = &template[usize::from(pipe) + usize::from(double)..];
-        if let Some(t) = template.strip_prefix(b"-") {
-            template = t;
-        } else if name == "-" {
-            return Self::plain(name);
-        }
+        let Some(opener) = Opener::read(opt).filter(|opener| opener.dash || name != "-") else {
+            return Self::plain(name, special);
+        };
         let mut cmd = Command::new("/bin/sh");
-        cmd.arg("-c")
-            .arg(command(template)?)
-            .arg("lessopen")
-            .arg(name);
-        if pipe {
+        cmd.arg("-c").arg(&opener.script).arg("lessopen");
+        cmd.arg(argument(name));
+        if opener.pipe {
             let mut child = cmd.stdout(Stdio::piped()).spawn()?;
             let fd: OwnedFd = child
                 .stdout
@@ -144,16 +203,40 @@ impl InputFile {
             return Ok(Self {
                 file: File::from(fd),
                 child: Some(child),
-                fallback: Some((name.to_owned(), double)),
+                fallback: Some((name.to_owned(), opener.double)),
+                closer: Self::closer(name, OsStr::new("-"), opt),
             });
         }
         let output = cmd.stdin(Stdio::inherit()).output()?.stdout;
         let replacement = output.split(|&b| b == b'\n').next().unwrap_or_default();
-        Self::plain(if replacement.is_empty() {
-            name
-        } else {
-            OsStr::from_bytes(replacement)
-        })
+        if replacement.is_empty() {
+            return Self::plain(name, special);
+        }
+        let replacement = OsStr::from_bytes(replacement);
+        let mut input = Self::plain(replacement, special)
+            .map_err(|e| io::Error::new(e.kind(), Replacement(replacement.to_owned(), e)))?;
+        input.closer = Self::closer(name, replacement, opt);
+        Ok(input)
+    }
+
+    /// Whether the start of a plain file looks like no text: more than five of
+    /// its first bytes have no place in a text.
+    pub fn is_binary(&mut self, opt: &Options) -> io::Result<bool> {
+        if !self.file.metadata()?.is_file() || self.child.is_some() {
+            return Ok(false);
+        }
+        let mut start = Vec::new();
+        let at = self.file.stream_position()?;
+        Read::take(&self.file, 256).read_to_end(&mut start)?;
+        self.file.seek(SeekFrom::Start(at))?;
+        Ok(super::charset::binaries(&start, opt) > 5)
+    }
+
+    /// What to say about a preprocessor that has written everything and failed.
+    pub fn trouble(&mut self) -> Option<String> {
+        let status = self.child.as_mut()?.wait().ok()?;
+        let code = status.code().or_else(|| Some(128 + status.signal()?))?;
+        (code != 0).then(|| format!("Input preprocessor failed (status {code})"))
     }
 
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
@@ -167,8 +250,8 @@ impl InputFile {
                     .wait()?
                     .success();
                 if !(double && success) {
-                    *self =
-                        Self::plain(&name).map_err(|e| io::Error::new(e.kind(), Fallback(e)))?;
+                    *self = Self::plain(&name, true)
+                        .map_err(|e| io::Error::new(e.kind(), Fallback(e)))?;
                     return self.file.read(buf);
                 }
             }
@@ -202,7 +285,13 @@ pub(crate) struct Source {
     discarded: usize,
     trim_cr: bool,
     pub total: Option<usize>,
+    /// What the patterns of `&` hide.
+    pub hidden: Hidden,
+    /// Where a copy of a pipe goes: -o, -O, and the s command.
+    log: Option<File>,
     index: BTreeMap<usize, Vec<u16>>,
+    /// The lines that end before each block, as far as they are counted.
+    lines: Vec<usize>,
     pub len: usize,
     pub pipe: bool,
     pub eof: bool,
@@ -215,6 +304,7 @@ impl Source {
             file: File::open("/dev/null")?,
             child: None,
             fallback: None,
+            closer: None,
         };
         let mut src = Self::new(input, opt)?;
         src.data = text.to_vec();
@@ -238,9 +328,56 @@ impl Source {
     pub fn reload(&mut self) {
         if !self.pipe {
             self.index.clear();
+            self.lines.truncate(1);
+            self.hidden.clear();
             self.base = usize::MAX;
             self.total = None;
         }
+    }
+
+    /// Whether nothing more can come behind the last line.
+    pub fn finished(&mut self) -> io::Result<bool> {
+        if self.eof || self.len == 0 {
+            return Ok(self.eof);
+        }
+        self.finished_line()
+    }
+    /// Whether the last line ends, in a text that is not empty.
+    fn finished_line(&mut self) -> io::Result<bool> {
+        let base = (self.len - 1) / self.block_size * self.block_size;
+        Ok(self.block(base)?.last() == Some(&b'\n'))
+    }
+
+    /// Write a copy of the input to `log` from now on, and what came before.
+    pub fn keep_log(&mut self, mut log: File) -> io::Result<()> {
+        self.copy(0, self.len, &mut log)?;
+        self.log = Some(log);
+        Ok(())
+    }
+    pub fn has_log(&self) -> bool {
+        self.log.is_some()
+    }
+    pub fn end_log(&mut self) {
+        self.log = None
+    }
+
+    /// Write a part of the text as it is. The file can have become shorter since
+    /// the end was chosen.
+    pub fn copy(&mut self, mut at: usize, end: usize, out: &mut impl Write) -> io::Result<()> {
+        let end = end.min(self.len);
+        while at < end {
+            let base = at / self.block_size * self.block_size;
+            let block = self.block(base)?;
+            let stop = (end - base).min(block.len());
+            out.write_all(&block[at - base..stop])?;
+            at = base + stop;
+        }
+        Ok(())
+    }
+
+    /// What to say about a preprocessor that failed.
+    pub fn trouble(&mut self) -> Option<String> {
+        self.eof.then(|| self.input.trouble())?
     }
 
     pub fn new(mut input: InputFile, opt: &Options) -> io::Result<Self> {
@@ -264,9 +401,12 @@ impl Source {
             discarded: 0,
             trim_cr: opt.cr.unwrap_or(opt.special) == Processing::Normal,
             total: None,
+            hidden: Hidden::default(),
+            log: None,
             data: Vec::new(),
             base: usize::MAX,
             index: BTreeMap::new(),
+            lines: vec![0],
             len: if pipe {
                 0
             } else {
@@ -299,19 +439,10 @@ impl Source {
 
     pub fn count_lines(&mut self) -> io::Result<()> {
         if self.total.is_none() && self.eof {
-            let mut count = 0;
-            for base in (0..self.len).step_by(self.block_size) {
-                count += self.offsets(base)?.len();
-            }
-            if self.len > 0
-                && self
-                    .block((self.len - 1) / self.block_size * self.block_size)?
-                    .last()
-                    != Some(&b'\n')
-            {
-                count += 1
-            }
-            self.total = Some(count);
+            // The end has the number of the line that could come next.
+            let next = self.number(self.len)?;
+            let open = self.len > 0 && !self.finished_line()?;
+            self.total = next.map(|n| n - 1 + usize::from(open));
         }
         Ok(())
     }
@@ -334,9 +465,12 @@ impl Source {
             }
             if len < self.len {
                 self.index.clear();
+                self.lines.truncate(1);
+                self.hidden.clear();
             } else {
                 self.index
                     .remove(&(self.len / self.block_size * self.block_size));
+                self.lines.truncate(self.len / self.block_size + 1);
             }
             self.base = usize::MAX;
             self.len = len;
@@ -354,15 +488,23 @@ impl Source {
         self.eof = n == 0;
         self.index
             .remove(&(self.len / self.block_size * self.block_size));
+        self.lines.truncate(self.len / self.block_size + 1);
         self.data.extend_from_slice(&buf[..n]);
         self.len += n;
+        if let Some(log) = &mut self.log {
+            log.write_all(&buf[..n])?;
+        }
         if self.data.len() > self.pipe_limit {
             // Evict whole blocks. Preserve logical offsets for backward
             // navigation and use the less(1) -B placeholder for lost data.
-            // The limit can have become smaller than a block, and a block that is not full
-            // yet stays.
-            let over = (self.data.len() - self.pipe_limit).div_ceil(self.block_size);
-            let drop = over.min(self.data.len() / self.block_size) * self.block_size;
+            let over = self.data.len() - self.pipe_limit;
+            // A limit that became smaller than a block does not take the newest text.
+            let blocks = if self.pipe_limit < self.block_size {
+                over / self.block_size
+            } else {
+                over.div_ceil(self.block_size)
+            };
+            let drop = blocks * self.block_size;
             self.data.drain(..drop);
             self.discarded += drop;
             self.index.retain(|&base, _| base >= self.discarded);
@@ -370,7 +512,12 @@ impl Source {
         Ok(true)
     }
 
+    /// The block at `base`, which has nothing in it behind the end. A place can lie
+    /// there when a file has become shorter.
     fn block(&mut self, base: usize) -> io::Result<&[u8]> {
+        if base >= self.len {
+            return Ok(&[]);
+        }
         let size = (self.len - base).min(self.block_size);
         if self.pipe {
             if base < self.discarded {
@@ -391,6 +538,9 @@ impl Source {
     }
 
     fn offsets(&mut self, base: usize) -> io::Result<&[u16]> {
+        if base >= self.len {
+            return Ok(&[]);
+        }
         if !self.index.contains_key(&base) {
             let offsets = self
                 .block(base)?
@@ -450,14 +600,27 @@ impl Source {
         Ok(self.text(previous, start)?.is_empty())
     }
 
-    // Avoid reading unvisited blocks to decorate a jump. A missing
-    // absolute number is shown as '?' until that prefix has been indexed.
+    /// The number of the line at `start`. The first one far into a file takes
+    /// reading all that is before it, once, and none is known if that is interrupted.
     pub fn number(&mut self, start: usize) -> io::Result<Option<usize>> {
-        let mut n = 1;
-        for base in (0..start).step_by(self.block_size) {
-            if !self.pipe && base + self.block_size <= start && !self.index.contains_key(&base) {
+        let start = start.min(self.len);
+        let block = start / self.block_size;
+        while self.lines.len() <= block {
+            if bu_sys::handlers::guard::stopping() {
                 return Ok(None);
             }
+            let last = self.lines.len() - 1;
+            let base = last * self.block_size;
+            // The places of these ends would take memory, and few are looked at.
+            let ends = match self.index.get(&base) {
+                Some(ends) => ends.len(),
+                None => self.block(base)?.iter().filter(|&&c| c == b'\n').count(),
+            };
+            self.lines.push(self.lines[last] + ends);
+        }
+        let base = block * self.block_size;
+        let mut n = 1 + self.lines[block];
+        if base < start {
             n += self
                 .offsets(base)?
                 .partition_point(|&i| base + (i as usize) < start);
@@ -466,6 +629,7 @@ impl Source {
     }
 
     pub fn text(&mut self, mut start: usize, end: usize) -> io::Result<Vec<u8>> {
+        let end = end.min(self.len);
         let mut text = Vec::new();
         while start < end {
             let base = start / self.block_size * self.block_size;

@@ -6,9 +6,9 @@ commands you type at a Unix prompt, from `ls` and `grep` to `tar`, `awk`, `curl`
 
 - **590 commands.** 589 stand in for programs from 88 existing packages, and the other
   is a new POSIX shell. [Every one is listed below](#every-command).
-- **560,000 lines of Rust**, tests included, not counting blank lines and comments. No
+- **603,000 lines of Rust**, tests included, not counting blank lines and comments. No
   command uses a third-party crate.
-- **More than 12,700 test cases.** For more than 11,500 of them, the expected output was
+- **More than 13,200 test cases.** For more than 12,000 of them, the expected output was
   recorded by running the real tool.
 
 It is pre-release: there is no release yet, and [plenty is unfinished](#status).
@@ -170,14 +170,18 @@ Some of these names are large programs in their own right:
   certificate checks included. Both speak FTP over TLS, and log in with Basic, Digest, and
   NTLM. `curl` also speaks HTTP/2 and HTTP/3, looks names up over HTTPS, goes through HTTPS
   and SOCKS proxies, sends forms and mail, reads IMAP and POP3 mailboxes, prints what a
-  WebSocket sends, unpacks brotli and zstd replies, runs transfers in parallel, which share
-  connections over HTTP/2 and HTTP/3, and keeps cookies. `wget` downloads recursively, goes
-  through proxies, and writes WARC archives.
+  WebSocket sends, searches LDAP directories, sends and receives MQTT messages, unpacks
+  brotli and zstd replies, runs transfers in parallel, which share connections over HTTP/2
+  and HTTP/3, and keeps cookies. `wget` downloads recursively, goes through proxies, and
+  writes WARC archives.
 - **`objdump`** disassembles AArch64 code, reads DWARF debugging data, and can print the
   source lines beside the instructions.
 - **`vi`** follows Vim's commands, with text objects, registers, macros, visual blocks, and
-  recovery of edits that were never saved. It has no windows, folds, syntax colors, or Vim
-  scripts, and some commands are missing, such as `gq` and `:sort`.
+  recovery of edits that were never saved. It reads the settings and key mappings in your
+  vimrc. It has no windows, folds, syntax colors, or Vim scripts, and some commands are
+  missing, such as `=` and the completion of words with Ctrl-N.
+- **`less`** shows only the lines that match a pattern, runs shell commands and your editor,
+  keeps a history, and reads your own key bindings. The keys that open links are missing.
 - **`nano`** has undo, regular expression search, syntax colors that nanorc files define, a
   file browser, and several open files at once, and it replaces a file only after the new
   text is safely on disk.
@@ -195,14 +199,19 @@ Some of these names are large programs in their own right:
   fonts, keys, compiled programs, and programming languages. A format that it does not know,
   such as a Mobipocket book, is only `data`. [docs/file-formats.md](docs/file-formats.md) lists
   the formats and the specifications they were written from.
-- **`localedef`** compiles all 509 locales of Debian's `locales` package to the same bytes as
-  the original, apart from parts of `LC_CTYPE`, and **`locale`** answers from them.
+- **`localedef`** compiles all 509 locales of Debian's `locales` package to the same bytes
+  as the original, apart from parts of `LC_CTYPE`, and **`locale`** answers from them. Other
+  commands follow an installed locale, too: `date` and `ls` write its dates, `printf` writes
+  its decimal mark, and, on Linux, `sort` and `ls` use its order of text. On macOS and
+  FreeBSD, the order is that of the bytes. **`iconv`** converts Japanese, Chinese, and
+  Korean character sets, such as Shift_JIS, GB18030, Big5, and EUC-KR.
 - **`sort`** sorts large inputs in several threads. Their number does not change the output.
 - **`man`** and **`nroff`** format pages, mdoc pages and tables included, with a roff
   formatter written here. `man` also reads compressed pages. 595 manual pages come with the
   commands.
 - **`gzip`**, **`bzip2`**, **`xz`**, **`zstd`**, and **`lzop`** compress and decompress with
-  codecs written here, and `zstd` trains dictionaries.
+  codecs written here, and `zstd` trains dictionaries. **`unzip`** opens encrypted archives,
+  AES included, and archives in several parts.
 - **`m4`** saves and reloads frozen state, **`bc`** calculates to any number of digits, and
   **`sudo`** follows a sudoers policy that `visudo` checks before it installs it.
   `sudoedit` runs your editor without the other user's rights, and `sudoreplay` plays the
@@ -241,31 +250,29 @@ Wonderland is pre-release, and being on the list does not mean that every option
 - **Versions.** The goal is for every command to match the version in the current Debian
   stable, which is Debian 13 (trixie) today, and to follow it as it updates.
   [docs/compatibility.md](docs/compatibility.md) says what each command was really compared
-  with. Of the 606 names, second spellings included, 579 were compared with Debian stable's
+  with. Of the 607 names, second spellings included, 580 were compared with Debian stable's
   version in every recorded case, 19 with another in some cases or all, and 7 with no original
   yet. The other is `psh`.
-- **Options.** [`tools/breplay/options.tsv`](tools/breplay/options.tsv) lists 8,635 options
-  and modes for these commands. 5,050 of them, or 58.5%, are used by at least one test case.
-  Of the 2,222 marked as being in daily use, 2,026 are, or 91%. `tar`, `find`, `grep`,
+- **Options.** [`tools/breplay/options.tsv`](tools/breplay/options.tsv) lists 8,727 options
+  and modes for these commands. 5,107 of them, or 58.5%, are used by at least one test case.
+  Of the 2,235 marked as being in daily use, 2,035 are, or 91%. `tar`, `find`, `grep`,
   `sed`, `sort`, `ls`, `cp`, `dd`, `dig`, and `wget` have a case for every option listed, and
   `curl` has one for 258 of 269. But `e2fsck` has one for only 8 of 22, and `fdisk` for 8 of
   20. An option without a case may work, may be missing, or may be wrong.
 - **Limits.** Some commands do much less than their namesakes. `curl` has no Kerberos logins,
-  and does not speak SFTP, SCP, SMB, or RTMP. `wget` reads links in UTF-8 or a
-  single-byte encoding only. `sudo`, `su`, and `login` check the yescrypt password hashes that
-  Debian makes only on Linux, with the system's libcrypt, and not in a [static
-  build](#a-static-linux-binary). `e2fsck` replays journals, and checks and repairs ext2,
-  ext3, and ext4, but leaves some damage with a word and status 4, such as a block claimed
+  and does not speak SFTP, SCP, SMB, or RTMP. `sudo`, `su`, and `login` check the yescrypt
+  password hashes that Debian makes only on Linux, with the system's libcrypt, and not in a
+  [static build](#a-static-linux-binary). `e2fsck` replays journals, and checks and repairs
+  ext2, ext3, and ext4, but leaves some damage with a word and status 4, such as a block claimed
   twice, and does not read a damaged superblock from its copy. `resize2fs` and `debugfs` change
-  only ext2. `fdisk` and `sfdisk` show logical partitions, but do not
-  change them. `objdump` disassembles AArch64 only. `man` and `nroff` do not format equations or
-  pictures. `sshd` and `ftpd` accept connections only on Breenix, where `sshd` takes only
-  public-key logins and forwards no ports. Elsewhere `sshd` checks its keys and its
-  configuration, and `ftpd` its command line. `sshd` knows every keyword of OpenSSH 10.0, but
-  warns about settings that it cannot carry out, or refuses to start with them. `shutdown`,
-  `reboot`, `halt`, and `poweroff` can stop or restart only Breenix, and refuse to on other
-  systems. The manual pages in [`userland/man/pages`](userland/man/pages) state limits like
-  these.
+  only ext2. `fdisk` and `sfdisk` show logical partitions, but do not change them. `objdump`
+  disassembles AArch64 only. `man` and `nroff` do not format equations or pictures. `sshd` and
+  `ftpd` accept connections only on Breenix, where `sshd` takes only public-key logins and
+  forwards no ports. Elsewhere `sshd` checks its keys and its configuration, and `ftpd` its
+  command line. `sshd` knows every keyword of OpenSSH 10.0, but warns about settings that it
+  cannot carry out, or refuses to start with them. `shutdown`, `reboot`, `halt`, and `poweroff`
+  can stop or restart only Breenix, and refuse to on other systems. The manual pages in
+  [`userland/man/pages`](userland/man/pages) state limits like these.
 - **Hosts.** Many commands deal with the Linux kernel, and do little or nothing on macOS or
   FreeBSD. `ps` and `top` work on both, while `free`, `ss`, and `vmstat` work on FreeBSD but not
   on macOS. On macOS, `sudo`, `su`, and `login` refuse to run, and `passwd`, `useradd`, and the
@@ -328,7 +335,7 @@ they would break builds of C code, including the C code in Rust crates.
 
 A command is also a package with its own binary, so
 `cargo build --manifest-path userland/Cargo.toml --release --locked -p sort` builds
-one, and `--workspace` builds the 682 workspace members.
+one, and `--workspace` builds the 688 workspace members.
 
 ### A static Linux binary
 
@@ -459,13 +466,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 13,207 cases. bcapture records the 12,126 marked
-`"source":"gnu"`, and the 1,081 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 12,628 rows, for 580 commands: 12,511 name a pinned reference
-program (427 of them with a `manual:` note, for a case bcapture did not record), 101
+The suites' manifests hold 13,284 cases. bcapture records the 12,204 marked
+`"source":"gnu"`, and the 1,080 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 12,708 rows, for 580 commands: 12,591 name a pinned reference
+program (429 of them with a `manual:` note, for a case bcapture did not record), 101
 record our own build's output checked by decoding it with the reference, and 16 name
-no reference (`none`): Breenix-only cases with no reference golden. 616 of 13,207
-cases have no ORACLE row (616 of the 1,081 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 613 of 13,284
+cases have no ORACLE row (613 of the 1,080 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

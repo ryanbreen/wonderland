@@ -72,10 +72,14 @@ fn put(this: &mut Try, name: &OsStr) -> Result<()> {
     let opened = how.open(name).and_then(|file| {
         let meta = file.metadata()?;
         // A file that goes to itself, perhaps by another name, still has to be read. Each of
-        // its bytes stays where it is.
-        if meta.is_file() && !more && !source.within(&meta) {
-            body::save(&meta)?;
-            file.set_len(0)?;
+        // its bytes stays where it is. One that goes behind itself would have no end.
+        if meta.is_file() && (more || !source.within(&meta)) {
+            if !more || source.flow().is_some() {
+                body::save(&meta)?;
+            }
+            if !more {
+                file.set_len(0)?;
+            }
         }
         Ok(file)
     });
@@ -87,7 +91,7 @@ fn put(this: &mut Try, name: &OsStr) -> Result<()> {
         ));
     };
     this.begin();
-    meter::upload(Some(body.left()));
+    meter::upload(body.left());
     this.info.reached = true;
     while !body.over() {
         let bytes = body.next(1 << 16).map_err(sending)?;

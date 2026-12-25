@@ -755,15 +755,21 @@ impl Editor {
                     _ => Complete,
                 };
                 let done = self.complete(how, Kind::Any, host);
-                if how == PossibleCompletions {
-                    self.settle();
-                } else {
-                    self.remember(Change::Begin);
-                    self.begin_insert();
+                if !matches!(self.pending, Pending::Matches(_)) {
+                    self.end_vi_completion(how);
                 }
                 done
             }
             _ => Alert,
+        }
+    }
+
+    pub(crate) fn end_vi_completion(&mut self, how: Function) {
+        if how == PossibleCompletions {
+            self.settle();
+        } else {
+            self.remember(Change::Begin);
+            self.begin_insert();
         }
     }
 }

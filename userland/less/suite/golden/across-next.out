@@ -1,0 +1,29 @@
+before 8x64 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 8x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 8x64 cursor 8 38 visible true
+5|second file
+6|WARN other
+7|last line
+8|other (file 1 of 2) (END) - Next: log
+during 8x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 8x64 cursor 8 18 visible true
+1|04 ERROR disk full
+2|05 INFO aXb
+3|06 INFO user {
+4|07 INFO  (one [two] <three>)
+5|08 INFO }
+6|09 WARN fan
+7|10 ERROR net down
+8|log (file 2 of 2)
+during 8x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 8x64 cursor 8 38 visible true
+1|WARN other
+2|last line
+3|~
+4|~
+5|~
+6|~
+7|~
+8|other (file 1 of 2) (END) - Next: log
+after 8x64 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 8x64 cursor 1 1 visible true

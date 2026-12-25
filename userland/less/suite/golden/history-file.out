@@ -1,0 +1,57 @@
+before 8x64 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 8x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 8x64 cursor 8 4 visible true
+1|01 INFO start
+2|02 WARN disk 91%
+3|03 INFO a.b
+4|04 ERROR disk full
+5|05 INFO aXb
+6|06 INFO user {
+7|07 INFO  (one [two] <three>)
+8|log
+during 8x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 8x64 cursor 8 2 visible true
+1|02 WARN disk 91%
+2|03 INFO a.b
+3|04 ERROR disk full
+4|05 INFO aXb
+5|06 INFO user {
+6|07 INFO  (one [two] <three>)
+7|08 INFO }
+8|:
+during 8x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 8x64 cursor 8 6 visible true
+1|02 WARN disk 91%
+2|03 INFO a.b
+3|04 ERROR disk full
+4|05 INFO aXb
+5|06 INFO user {
+6|07 INFO  (one [two] <three>)
+7|08 INFO }
+8|/disk
+during 8x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 8x64 cursor 8 2 visible true
+1|02 WARN disk 91%
+2|03 INFO a.b
+3|04 ERROR disk full
+4|05 INFO aXb
+5|06 INFO user {
+6|07 INFO  (one [two] <three>)
+7|08 INFO }
+8|:
+during 8x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 8x64 cursor 1 22 visible true
+1|!done  (press RETURN)
+during 8x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 8x64 cursor 8 4 visible true
+1|02 WARN disk 91%
+2|03 INFO a.b
+3|04 ERROR disk full
+4|05 INFO aXb
+5|06 INFO user {
+6|07 INFO  (one [two] <three>)
+7|08 INFO }
+8|log
+after 8x64 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 8x64 cursor 2 1 visible true
+1|!done  (press RETURN)

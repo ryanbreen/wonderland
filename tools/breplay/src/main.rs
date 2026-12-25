@@ -318,10 +318,21 @@ fn shell(program: &str, case: &Case) -> bool {
             // The fixture editors are shell scripts.
             "vipw" | "vigr" => true,
             "env" | "logsave" | "xargs" | "start-stop-daemon" => case.argv.iter().any(|a| a == "/bin/sh"),
+            // The preprocessor, and the commands that someone types.
             "less" => {
                 case.env.contains_key("LESSOPEN")
                     && !case.env.contains_key("LESSSECURE")
                     && !case.argv.iter().any(|a| a == "-L")
+                    || matches!(
+                        case.id.as_str(),
+                        "shell"
+                            | "shell-quiet"
+                            | "pipe-marks"
+                            | "edit"
+                            | "edit-form"
+                            | "history-file"
+                            | "secure-allow"
+                    )
             }
             "flock" => case.argv.iter().any(|a| a == "-c"),
             "zip" => case.argv.iter().any(|a| a == "-TT"),

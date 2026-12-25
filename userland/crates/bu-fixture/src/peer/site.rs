@@ -5,6 +5,8 @@ use super::{check, TIME};
 use std::{
     io::{self, BufRead, BufReader, Read, Write},
     net::{TcpListener, TcpStream},
+    thread,
+    time::Duration,
 };
 
 struct Request {
@@ -433,6 +435,9 @@ pub(super) fn serve(stream: TcpStream, listener: TcpListener, port: u16) -> io::
             "HTTP/1.1 {status}\r\n{fields}Connection: close\r\nContent-Length: {}\r\n\r\n",
             body.len()
         );
+        // The reference tells another story when the reply is there before it
+        // is done with the request, which happens once in several runs.
+        thread::sleep(Duration::from_millis(2));
         // A client that has what it needs can close first.
         let _ = stream.write_all(head.as_bytes()).and_then(|()| {
             let body: &[u8] = match () {
