@@ -274,10 +274,20 @@ pub(crate) fn plain(text: &[u8]) -> Vec<u8> {
 }
 
 const MALFORMED: Error = (3, "URL rejected: Malformed input to a URL function");
+const LETTERS: Error = (3, "URL using bad/illegal format or missing URL");
+/// Check a URL that something has to join, or that gives a file its name. `named` tells of a
+/// file at either end. When it cannot be read, the command ends, as the reference does.
+pub(crate) fn fits(opts: &Options, text: &[u8], named: bool) -> Result<()> {
+    let query = opts.query.is_some() || opts.has("get") && opts.data.is_some();
+    let local = Parts::read(Some(opts), text).scheme == b"file";
+    match read(opts, text) {
+        Err((3, _)) if (named || query) && !local => Err(LETTERS),
+        _ => Ok(()),
+    }
+}
 
 /// Check a URL and read it.
 pub(crate) fn read(opts: &Options, text: &[u8]) -> Result<(Parts, Url)> {
-    const LETTERS: Error = (3, "URL using bad/illegal format or missing URL");
     if text.iter().any(|b| *b <= b' ' || *b == 127) {
         return Err(MALFORMED);
     }

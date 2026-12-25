@@ -1208,10 +1208,12 @@ fn ask(
                 Some(socks::Refusal::Status(code)) => {
                     format!("cannot complete SOCKS5 connection to {shown}. ({code})")
                 }
-                Some(socks::Refusal::Login) if login.is_some() => {
-                    "User was rejected by the SOCKS5 server.".into()
+                Some(socks::Refusal::Login(Some([version, status]))) => {
+                    format!("User was rejected by the SOCKS5 server ({version} {status}).")
                 }
-                Some(socks::Refusal::Login) => "No authentication method was acceptable.".into(),
+                Some(socks::Refusal::Login(None)) => {
+                    "No authentication method was acceptable.".into()
+                }
                 _ => e.to_string(),
             };
             message(97, text)
@@ -2456,7 +2458,7 @@ impl Line {
                 }
                 info.first += info.hop.elapsed();
                 let start = begun.len().min(5);
-                if begun[..start] != b"HTTP/"[..start] {
+                if !begun[..start].eq_ignore_ascii_case(&b"HTTP/"[..start]) {
                     if headers.len() > first {
                         return Err((Again::No, STATUS));
                     }

@@ -22,8 +22,8 @@ pub type Login<'a> = (&'a [u8], &'a [u8]);
 pub enum Refusal {
     /// The status code that it gave for the connection.
     Status(u8),
-    /// It wants another kind of login, or refused this one.
-    Login,
+    /// It wants another kind of login, or refused this one with these two bytes.
+    Login(Option<[u8; 2]>),
     /// The version of the protocol cannot express the place or the login.
     Unfit,
     /// The reply does not follow the protocol.
@@ -33,7 +33,7 @@ impl fmt::Display for Refusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Status(code) => write!(f, "the SOCKS proxy refused the connection ({code})"),
-            Self::Login => f.write_str("the SOCKS proxy refused the login"),
+            Self::Login(_) => f.write_str("the SOCKS proxy refused the login"),
             Self::Unfit => f.write_str("the SOCKS version cannot carry this name or address"),
             Self::Reply => f.write_str("malformed reply of the SOCKS proxy"),
         }
@@ -108,7 +108,7 @@ pub fn five(stream: &mut (impl Read + Write), to: Place, login: Option<Login>) -
     let mut choice = [0; 2];
     stream.read_exact(&mut choice)?;
     match (choice, login) {
-        ([5, method], _) if !methods.contains(&method) => return Err(Refusal::Login.into()),
+        ([5, method], _) if !methods.contains(&method) => return Err(Refusal::Login(None).into()),
         ([5, 2], Some((user, password))) => {
             let mut ask = vec![1];
             short(&mut ask, user)?;
@@ -118,7 +118,7 @@ pub fn five(stream: &mut (impl Read + Write), to: Place, login: Option<Login>) -
             let mut reply = [0; 2];
             stream.read_exact(&mut reply)?;
             if reply[1] != 0 {
-                return Err(Refusal::Login.into());
+                return Err(Refusal::Login(Some(reply)).into());
             }
         }
         ([5, _], _) => {}
@@ -233,9 +233,9 @@ mod tests {
         );
         // A method that was not offered, a wrong password, and a refusal.
         for (reply, login, why) in [
-            (&b"\x05\x02"[..], None, Refusal::Login),
-            (b"\x05\xff", login, Refusal::Login),
-            (b"\x05\x02\x01\x01", login, Refusal::Login),
+            (&b"\x05\x02"[..], None, Refusal::Login(None)),
+            (b"\x05\xff", login, Refusal::Login(None)),
+            (b"\x05\x02\x01\x01", login, Refusal::Login(Some([1, 1]))),
             (b"\x05\0\x05\x05\0\x01", login, Refusal::Status(5)),
             (b"\x04\0", None, Refusal::Reply),
         ] {
