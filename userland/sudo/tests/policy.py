@@ -10,6 +10,7 @@ import base64
 import hashlib
 import os
 from pathlib import Path
+import re
 import shutil
 import signal
 import socket
@@ -306,6 +307,85 @@ def test_working_directories():
     policy("Defaults runcwd=*\nua ALL=(ALL) NOPASSWD: ALL\n")
     assert plain("-n", "pwd")[1] == b"/\n" and plain("-n", "-i", "pwd")[1] == b"/root\n"
     assert plain("-n", "-i", "-D", "/tmp", "pwd")[1] == b"/tmp\n"
+
+
+def jail(path, *names):
+    """Another root directory, with these commands and what they load."""
+    shutil.rmtree(path, ignore_errors=True)
+    os.makedirs(path + "/usr/bin")
+    os.symlink("usr/bin", path + "/bin")
+    for name in names:
+        libraries = re.findall(rb"(/\S+) \(", subprocess.run(["ldd", name], capture_output=True).stdout)
+        for file in (name, *map(os.fsdecode, libraries)):
+            Path(path + file).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(file, path + file)
+    put(path + "/mark", path + "\n")
+
+
+def test_root_directories():
+    log = Path("/var/log/sudo-roots.log")
+    log.unlink(missing_ok=True)
+    put("/mark", "/\n")
+    for path in ("/srv/one", "/srv/two"):
+        jail(path, "/usr/bin/cat", "/usr/bin/pwd", "/usr/bin/bash")
+    os.rename("/srv/one/usr/bin/pwd", "/srv/one/usr/bin/only")
+    os.makedirs("/srv/two/sub")
+    rule = f"Defaults logfile={log}, loglinelen=0\nua ALL=(root) CHROOT=/srv/one NOPASSWD: ALL\n"
+    policy(rule)
+    done = plain("cat", "/mark")
+    assert done == (0, b"/srv/one\n", b""), done
+    # The command starts at the top, and it is one that is there.
+    assert plain("only") == (0, b"/\n", b"") and plain("pwd")[::2] == (1, b"sudo: pwd: command not found\n")
+    assert plain("-l", "only")[1] == b"/bin/only\n" and b"(root) CHROOT=/srv/one NOPASSWD: ALL" in plain("-l")[1]
+    status, out, err = plain("-R", "/srv/two", "cat", "/mark")
+    assert (status, out) == (1, b"") and b"not permitted to use the -R option with /usr/bin/cat" in err, err
+    lines = [line.split(" : ", 2)[2] for line in log.read_text().splitlines()]
+    assert lines[0] == "CHROOT=/srv/one ; PWD=/ ; USER=root ; COMMAND=/usr/bin/cat /mark", lines
+    assert lines[-1].startswith("user not allowed to change root directory to /srv/two ; CHROOT=/srv/one ; "), lines
+    # An exclusion below a root directory holds for the command there, and only there.
+    policy("ua ALL=(root) NOPASSWD: ALL, CHROOT=/srv/one !/usr/bin/only\n")
+    assert plain("only")[0] == 1 and plain("cat", "/mark")[1] == b"/\n"
+    # With `*` the caller chooses.
+    policy("ua ALL=(root) CHROOT=* CWD=* NOPASSWD: ALL\n")
+    for argv, out in ((("cat", "/mark"), b"/\n"), (("-R", "/srv/two", "cat", "/mark"), b"/srv/two\n"),
+                      (("-R", "/srv/two", "-D", "/sub", "pwd"), b"/sub\n"),
+                      (("-R", "/srv/two", "-s", "pwd"), b"/\n")):
+        assert plain(*argv, env={"SHELL": "/bin/bash" if argv[0] == "cat" else "/usr/bin/bash"})[:2] == (0, out), argv
+    for path, why in (("srv", b"invalid chroot directory: srv"), ("/mark", b"unable to change root to /mark: Not a directory")):
+        assert plain("-R", path, "cat", "/mark") == (1, b"", b"sudo: " + why + b"\n")
+    assert plain("-R", "/srv/one", "-l")[2] == b"sudo: you are not permitted to use the -R option with list\n"
+    # A setting for all commands, for one, and one that a rule replaces.
+    every = "ua ALL=(root) NOPASSWD: ALL\n"
+    for text, out in (("Defaults runchroot=/srv/one\n" + every, b"/srv/one\n"),
+                      ("Defaults!/bin/cat runchroot=/srv/two\n" + every, b"/srv/two\n"),
+                      ("Defaults!/bin/pwd runchroot=/srv/two\n" + every, b"/\n"),
+                      ("Defaults runchroot=/srv/two\n" + rule, b"/srv/one\n")):
+        policy(text)
+        assert plain("cat", "/mark") == (0, out, b""), text
+    # Nothing in it helps with a file to edit or with a command that starts no other.
+    policy(rule.replace("NOPASSWD:", "NOPASSWD: NOEXEC:"))
+    assert plain("bash", "-c", "echo $0; /usr/bin/cat /mark || echo $?")[:2] == (0, b"bash\n126\n")
+    done = subprocess.run(["/usr/bin/sudoedit", "/mark"], user=2001, group=2001, extra_groups=(), capture_output=True,
+                          env={"EDITOR": "/bin/true"}, stdin=subprocess.DEVNULL)
+    assert done.returncode == 1 and b"another root directory cannot be edited" in done.stderr, done
+    policy("Defaults log_output, iolog_dir=/var/log/sudo-roots, iolog_file=one\n" + rule)
+    assert plain("cat", "/mark")[0] == 0
+    assert '\n    "runchroot": "/srv/one",\n' in Path("/var/log/sudo-roots/one/log.json").read_text()
+
+
+def test_netgroups():
+    # Who is in one: the tests of bu-sudoers. Here, that sudo looks.
+    services = Path("/etc/nsswitch.conf")
+    before = services.read_text()
+    # That of Debian has NIS alone.
+    services.write_text(before.replace("netgroup:", "netgroup: files #"))
+    put("/etc/netgroup", "admins (,ua,)\n")
+    for users, status in (("+admins", 0), ("+others", 1), ("ALL, !+admins", 1), ("ALL, !+others", 1)):
+        policy(f"{users} ALL=(root) NOPASSWD: ALL\n")
+        got, _, err = plain("-n", "true")
+        assert got == status and (b"no netgroup \"others\"" in err) == ("others" in users), (users, err)
+    os.unlink("/etc/netgroup")
+    services.write_text(before)
 
 
 def test_digests():

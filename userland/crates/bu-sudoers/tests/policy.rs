@@ -1,5 +1,7 @@
 //! The policy language: what parses, and which rule decides.
-use bu_sudoers::{load, seconds, Error, Kind, Lecture, Listing, Person, Policy, Tag, Task, Wish};
+use bu_sudoers::{
+    load, seconds, Error, Kind, Lecture, Listing, Person, Policy, Roots, Site, Tag, Task, Wish,
+};
 use std::{
     ffi::OsString,
     fs,
@@ -81,10 +83,11 @@ fn mistakes_cost_their_line_or_the_policy() {
             Broken,
         ),
         ("ua ::1/129=ALL", (1, 4), "address is not correct", Broken),
-        ("ua +net=ALL", (1, 4), "netgroups", Lacking),
-        ("Defaults runchroot=*", (1, 20), "not supported", Lacking),
-        ("Defaults runchroot=/jail", (1, 20), "not supported", Stop),
-        ("ua, !+net ALL=ALL", (1, 6), "netgroups", Stop),
+        ("ua +=ALL", (1, 4), "empty netgroup", Broken),
+        ("ua ALL=(root:+n) ALL", (1, 14), "no '+'", Broken),
+        ("Defaults netgroup_tuple", (1, 24), "not supported", Stop),
+        ("Defaults runchroot=n", (1, 20), "must start with", Stop),
+        ("ua, !%:net ALL=ALL", (1, 6), "other databases", Stop),
         ("%:others ALL=ALL", (1, 1), "other databases", Lacking),
         ("ua ALL=relative", (1, 8), "absolute path", Broken),
         ("ua ALL=PASSWD: relative", (1, 16), "absolute path", Stop),
@@ -96,10 +99,22 @@ fn mistakes_cost_their_line_or_the_policy() {
             Stop,
         ),
         (
-            "ua ALL=CHROOT=/n ALL",
+            "ua ALL=ROLE=n ALL",
             (1, 8),
-            "CHROOT is not supported",
+            "ROLE is not supported",
             Stop,
+        ),
+        (
+            "ua ALL=CHROOT=n ALL",
+            (1, 15),
+            "must start with a '/', '~', or '*'",
+            Stop,
+        ),
+        (
+            "Cmnd_Alias CWD = /n/a",
+            (1, 12),
+            "reserved word CWD",
+            Broken,
         ),
         (
             "ua ALL=CWD=x ALL",
@@ -466,6 +481,140 @@ fn options_digests_and_expressions() {
     fs::remove_file(&path).unwrap();
     assert_eq!(found, [true, true, false]);
     assert_eq!((both, excluded, kept), (true, false, true));
+}
+
+/// A command can be another file in each root directory. The rule has to mean the
+/// one that would run.
+#[test]
+fn a_root_directory_has_files_of_its_own() {
+    let base = std::env::temp_dir().join(format!("sudoers-roots-{}", std::process::id()));
+    fs::create_dir_all(base.join("jail/usr/bin")).unwrap();
+    let base = fs::canonicalize(&base).unwrap();
+    let jail = base.join("jail");
+    std::os::unix::fs::symlink("usr/bin", jail.join("bin")).unwrap();
+    let value = jail.to_str().unwrap().as_bytes();
+    fn site<'a>(root: &'a Path, path: &'a str) -> Site<'a> {
+        Site {
+            root,
+            real: Path::new(path),
+            typed: Path::new(path),
+        }
+    }
+    let (ua, target) = (person("ua", 2001, &[]), root());
+    // What the rule gives: whether there is one, and its CHROOT.
+    let ask = |rule: &str, below: Option<&str>| {
+        let text = format!("ua ALL={}\n", rule.replace("JAIL", jail.to_str().unwrap()));
+        let rules = policy(&text);
+        let roots = Roots {
+            own: site(Path::new("/"), "/n/a"),
+            rules: vec![(value, below.map(|path| site(&jail, path)))],
+            chosen: None,
+        };
+        let wish = Wish {
+            usual: Some(0),
+            caller: &ua,
+            target: &target,
+            group: None,
+        };
+        let grant = rules.decide(&wish, Task::RunIn(&roots, &[])).unwrap();
+        grant.map(|grant| grant.chroot().is_some())
+    };
+    let inside = Some("/usr/bin/a");
+    let answers = [
+        ask("CHROOT=JAIL /usr/bin/a", inside),
+        // The links of a pattern are those in the root directory.
+        ask("CHROOT=JAIL /bin/a", inside),
+        ask("CHROOT=JAIL /n/a", inside),
+        ask("/n/a, CHROOT=JAIL /usr/bin/b", inside),
+        ask("ALL, CHROOT=JAIL !/usr/bin/a", inside),
+        // Without such a file there, the path elsewhere counts.
+        ask("ALL, CHROOT=JAIL !/n/a", None),
+        ask("CHROOT=/other /n/a", inside),
+    ];
+    fs::remove_dir_all(&base).unwrap();
+    let (own, below) = (Some(false), Some(true));
+    assert_eq!(answers, [below, below, None, own, None, None, below]);
+
+    // A setting for the command holds if it means both files, and otherwise only
+    // where it restricts.
+    let settings = policy("Defaults!/n/a !authenticate\nDefaults!/usr/bin/a noexec, runchroot=/x\n");
+    let own = site(Path::new("/"), "/n/a");
+    for (chosen, wanted) in [
+        (None, (false, false, false)),
+        (Some("/n/a"), (false, false, false)),
+        (Some("/usr/bin/a"), (true, true, true)),
+    ] {
+        let roots = Roots {
+            own,
+            rules: Vec::new(),
+            chosen: chosen.map(|path| site(&jail, path)),
+        };
+        let mut found = settings.defaults(None);
+        settings
+            .command_defaults(&mut found, Task::RunIn(&roots, &[]))
+            .unwrap();
+        let found = (found.authenticate, found.noexec, found.unrooted);
+        assert_eq!(found, wanted, "{chosen:?}");
+    }
+}
+
+/// Who is in a netgroup is known only after a look at the file. A name that is
+/// not there leaves its rule without anyone, unless that would give more.
+#[test]
+fn netgroups_are_lists_of_users_and_hosts() {
+    let base = std::env::temp_dir().join(format!("sudoers-netgroups-{}", std::process::id()));
+    fs::create_dir_all(base.join("etc")).unwrap();
+    fs::write(
+        base.join("etc/netgroup"),
+        "admins (,ua,)\nboxes (box,,) (box.lan,,)\nfull (box.lan,,)\n",
+    )
+    .unwrap();
+    let ua = person("ua", 2001, &[]);
+    let ask = |text: &str, unnamed: bool| {
+        let mut rules = policy(text);
+        rules.host = b"box".to_vec();
+        rules.unnamed = unnamed;
+        if let Err(errors) = rules.find_netgroups(&base) {
+            return Err(errors[0].why.clone());
+        }
+        let allowed = decide(&rules, &ua, &root(), "/n/a", &[]).is_some();
+        Ok((allowed, rules.mistakes.len()))
+    };
+    let rule = |text: &str| ask(&format!("{text}\n"), false);
+    let answers = [
+        rule("+admins ALL=ALL"),
+        rule("\"+admins\" +boxes=ALL"),
+        rule("+admins ALL, !+boxes=ALL"),
+        rule("ALL, !+admins ALL=ALL"),
+        rule("User_Alias A = +admins\nA ALL=ALL"),
+        rule("+none ALL=ALL"),
+        rule("Defaults !use_netgroups\n+admins ALL=ALL"),
+    ];
+    let lost = [
+        rule("ALL, !+none ALL=ALL"),
+        rule("Host_Alias H = +none\nua H=ALL"),
+        rule("Defaults !use_netgroups\nALL, !+admins ALL=ALL"),
+    ];
+    // Without its full name, the host may be the one that is excluded.
+    let doubt = [
+        ask("ua +full=ALL\n", true),
+        ask("ua ALL, !+full=ALL\n", true),
+        ask("ua ALL, !+full=ALL\n", false),
+    ];
+    fs::write(base.join("etc/nsswitch.conf"), "netgroup: files sss\n").unwrap();
+    let foreign = rule("ALL, !+admins ALL=ALL");
+    fs::remove_dir_all(&base).unwrap();
+    let (yes, no) = (Ok((true, 0)), Ok((false, 0)));
+    assert_eq!(
+        answers,
+        [&yes, &yes, &no, &no, &yes, &Ok((false, 1)), &no].map(Clone::clone)
+    );
+    let unknown = Err("there is no netgroup \"none\"".to_string());
+    let off = Err("netgroups are off, by the setting \"use_netgroups\"".into());
+    assert_eq!(lost, [unknown.clone(), unknown, off]);
+    assert_eq!(doubt, [no.clone(), no, yes]);
+    let foreign = foreign.unwrap_err();
+    assert!(foreign.contains("\"sss\" are not supported"), "{foreign}");
 }
 
 /// Only the short name of the host is known. A rule that may not be for it

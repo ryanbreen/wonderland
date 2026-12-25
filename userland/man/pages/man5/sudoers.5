@@ -16,22 +16,26 @@ USERS HOSTS = [(RUNAS)] [OPTION=VALUE]... [TAG:]... COMMAND [, ...]
 When several rules match, the last one decides. So general rules come first, and exceptions follow them.
 .TP
 .B USERS
-A list, separated by commas, of user names, #UID, %GROUP, %#GID, User_Alias names, and ALL. An exclamation mark before a member excludes it, and the last member that matches decides. The case of ASCII letters does not count in names, unless a setting says so. Double quotes can hold a name with special characters, and \exHH in a name is the byte with that hexadecimal number.
+A list, separated by commas, of user names, #UID, %GROUP, %#GID, +NETGROUP, User_Alias names, and ALL. An exclamation mark before a member excludes it, and the last member that matches decides. The case of ASCII letters does not count in names, unless a setting says so. Double quotes can hold a name with special characters, and \exHH in a name is the byte with that hexadecimal number.
+.IP
+A netgroup is a line NAME (HOST,USER,DOMAIN)... in /etc/netgroup, which can also have the names of other netgroups. An empty field means anyone. A list of users asks only for the USER, in this case and no other, and a list of hosts only for the HOST. DOMAIN counts if this machine has an NIS domain. sudo reads the file if the netgroup line of /etc/nsswitch.conf has files, or if there is no such line. Debian's own file has only nis there, which without an NIS domain has no netgroups. LIMITS says what happens with other services, and with a name that is not there.
 .TP
 .B HOSTS
-The machines that the rule is for, so that several can share one policy: a list of host names, Host_Alias names, and ALL. A name without a period is compared with the host name up to its first period, and one with a period with all of it, which the setting fqdn describes. The case of letters does not count, and *, ?, and [...] are patterns. A colon after the commands starts another host list for the same users.
+The machines that the rule is for, so that several can share one policy: a list of host names, +NETGROUP, Host_Alias names, and ALL. A name without a period is compared with the host name up to its first period, and one with a period with all of it, which the setting fqdn describes. The case of letters does not count, and *, ?, and [...] are patterns. A colon after the commands starts another host list for the same users.
 .IP
 sudo does not ask a name server for the full name of the machine, as the original does. When /etc/hosts does not have it, a name with a period that could be that of this machine is in doubt, such as db1.example.com and *.example.com on a machine that is called db1. sudo then judges the whole policy more than once: as if this machine had none of these names, and as if it had each full name that the policy tells apart. It runs a command only if the rules allow it each time. So ALL, !db1.example.com alone allows nothing on db1.
 .IP
-If different rules allow the command, what each of them asks for counts: PASSWD, NOEXEC, and the other tags that take something away, the shorter TIMEOUT, and the digests of each rule. Rules that name different directories with CWD allow nothing together. Of a Defaults entry for a name in doubt, only what takes something away counts: a flag such as noexec, authenticate, or !setenv, and a lower command_timeout. sudo \-l does not list a rule in doubt. sudo names each name in doubt at every call. A policy that tells more than 4096 combinations of such names apart is not judged: sudo then refuses every command to which they matter. To settle all this, put the full name into /etc/hosts.
+If different rules allow the command, what each of them asks for counts: PASSWD, NOEXEC, and the other tags that take something away, the shorter TIMEOUT, and the digests of each rule. Rules that name different directories with CWD, or not the same one with CHROOT, allow nothing together. Of a Defaults entry for a name in doubt, only what takes something away counts: a flag such as noexec, authenticate, or !setenv, and a lower command_timeout. sudo \-l does not list a rule in doubt. sudo names each name in doubt at every call. A policy that tells more than 4096 combinations of such names apart is not judged: sudo then refuses every command to which they matter. To settle all this, put the full name into /etc/hosts.
 .IP
 An IPv4 or IPv6 address is this machine when one of its network interfaces has that address, or is in the network of that address, as in 192.0.2.0 with the interface's own mask. ADDRESS/BITS and ADDRESS/MASK, such as 192.0.2.0/24, 192.0.2.0/255.255.255.0, and 2001:db8::/32, are networks, and match when an interface that is up has an address there. The loopback interface does not count. An address that is not correct, and a mask without any bits, are errors. The original takes them and then never matches, or always. With sudo \-l \-h, the addresses are still those of this machine, as in the original.
 .TP
 .B RUNAS
-The users that \-u may name, and behind a colon the groups that \-g may name. (ub) allows the user ub. (ub:adm) also allows the group adm. (:adm) allows the caller's own user with the group adm. (ALL:ALL) allows everything. With \-g alone the command keeps the caller's own user, so a list of users has to name the caller too. Runas_Alias names can stand in both lists. Without a RUNAS the user is that of runas_default, which is root unless a setting changes it. It applies to the commands behind it too, until the next one.
+The users that \-u may name, and behind a colon the groups that \-g may name. (ub) allows the user ub. (ub:adm) also allows the group adm. (:adm) allows the caller's own user with the group adm. (ALL:ALL) allows everything. With \-g alone the command keeps the caller's own user, so a list of users has to name the caller too. Runas_Alias names can stand in both lists, and +NETGROUP in that of the users. Without a RUNAS the user is that of runas_default, which is root unless a setting changes it. It applies to the commands behind it too, until the next one.
 .TP
 .B OPTION
 An option applies to the commands behind it too, until the same one comes again.
+.IP
+CHROOT is the root directory of the command, in the same forms as CWD, where * is the one that the caller names with sudo \-R, or else the usual one. It takes the place of the runchroot setting. The command starts in the top of that directory, unless CWD, \-D, or \-i names another place in it. sudo looks for the command below the root directory, and a path in the rule is one there, with the symbolic links that are there. If there is no such file, the rule is still for the path, so that an exclusion holds, and the command is not found. Whoever may choose the root directory with * can put any program at any path, so such a rule gives as much as ALL, whatever commands it names. Nor is another root directory a jail: a program with the rights of root can leave it.
 .IP
 CWD is the directory in which the command runs: an absolute path, one that starts with ~ or ~USER for a home directory, or * for the one that the caller names with sudo \-D, or else is in. It takes the place of the runcwd setting.
 .IP
@@ -192,6 +196,12 @@ The permission bits, in octal, that new files of the command lack, in addition t
 .B umask_override
 Use the umask setting alone. Off by default.
 .TP
+.B runchroot
+The root directory of commands, in the form of the option CHROOT. By default it is the usual one. In a Defaults entry for some commands, the command has to be one of them in both root directories. If it cannot be told which root directory a command has, it does not run.
+.TP
+.B use_netgroups
+Look for netgroups. On by default. Off, nobody is in one.
+.TP
 .B runcwd
 Where commands run, in the form of the option CWD. By default that is the directory of the caller, and with \-i the target's home. If the directory cannot be entered, the command does not run.
 .TP
@@ -342,7 +352,7 @@ Let visudo use the editor that the environment names. On by default.
 .B ignore_unknown_defaults
 Say nothing about settings that this page does not know. Off by default.
 .PP
-The following settings are accepted and change nothing. Some say what is so in any case, such as those for PAM, which sudo does not use here, and for SELinux. The others are details of log servers and of intercepting, none of which sudo has here, or have no effect in the original on Linux either: always_query_group_plugin, fast_glob, ignore_audit_errors, ignore_local_sudoers, intercept_allow_setid, intercept_authenticate, intercept_type, intercept_verify, limitprivs, log_server_cabundle, log_server_keepalive, log_server_peer_cert, log_server_peer_key, log_server_timeout, log_server_verify, long_otp_prompt, match_group_by_gid, netgroup_tuple, noninteractive_auth, pam_acct_mgmt, pam_rhost, pam_ruser, pam_session, pam_setcred, pam_silent, passprompt_override, privs, selinux, use_loginclass, and use_netgroups.
+The following settings are accepted and change nothing. Some say what is so in any case, such as those for PAM, which sudo does not use here, and for SELinux. The others are details of log servers and of intercepting, none of which sudo has here, or have no effect in the original on Linux either: always_query_group_plugin, fast_glob, ignore_audit_errors, ignore_local_sudoers, intercept_allow_setid, intercept_authenticate, intercept_type, intercept_verify, limitprivs, log_server_cabundle, log_server_keepalive, log_server_peer_cert, log_server_peer_key, log_server_timeout, log_server_verify, long_otp_prompt, match_group_by_gid, noninteractive_auth, pam_acct_mgmt, pam_rhost, pam_ruser, pam_session, pam_setcred, pam_silent, passprompt_override, privs, selinux, and use_loginclass.
 .SH SESSION LOGS
 sudo can keep what a command reads and writes, and when, in a directory for each command. sudoreplay(8) lists and plays these logs, and those of the original. The record of the command in the authentication log and in logfile gets the ID of its log as TSID.
 .PP
@@ -394,7 +404,7 @@ sudo names each mistake with its file, line, and column at every call, until it 
 .PP
 A line that is left out must not let anybody do more than its author meant. So sudo refuses everyone, root too, when a mistake is one of these:
 .IP \(bu 2
-In a rule with an exclamation mark, or with one of PASSWD, NOSETENV, NOEXEC, MAIL, NOFOLLOW, CWD, TIMEOUT, NOTBEFORE, NOTAFTER, a digest, and the tags and options below that are not supported.
+In a rule with an exclamation mark, or with one of PASSWD, NOSETENV, NOEXEC, MAIL, NOFOLLOW, CHROOT, CWD, TIMEOUT, NOTBEFORE, NOTAFTER, a digest, and the tags and options below that are not supported.
 .IP \(bu 2
 In a Defaults entry that names a setting that keeps somebody from something, or that keeps a record, such as requiretty, noexec, timestamp_timeout, secure_path, logfile, log_output, or passprompt_regex. Where only one direction of a setting does that, only that one counts, so a mistake next to !authenticate does not.
 .IP \(bu 2
@@ -410,15 +420,19 @@ sudo refuses the whole policy, and names the place, when it has one of the follo
 .IP \(bu 2
 The tag INTERCEPT.
 .IP \(bu 2
-The options APPARMOR_PROFILE, CHROOT, LIMITPRIVS, PRIVS, ROLE, and TYPE.
+The options APPARMOR_PROFILE, LIMITPRIVS, PRIVS, ROLE, and TYPE.
 .IP \(bu 2
-The settings apparmor_profile, group_plugin, intercept, log_servers, log_subcmds, rlimit_memlock, role, runchroot with a path, stay_setuid, and type. The same goes for pam_service, pam_login_service, and pam_askpass_service with another name than sudo, sudo\-i, and sudo.
+The settings apparmor_profile, group_plugin, intercept, log_servers, log_subcmds, netgroup_tuple, rlimit_memlock, role, stay_setuid, and type. The same goes for pam_service, pam_login_service, and pam_askpass_service with another name than sudo, sudo\-i, and sudo.
 .PP
 It names the following ones and goes on without them, because nobody can do more then:
 .IP \(bu 2
-The settings admin_flag, exec_background, log_format other than sudo, rlimit_locks, rlimit_rss, runas_allow_unknown_id, runchroot=*, set_utmp, sudoers_locale other than C.UTF\-8, timestampdir, timestampowner other than root, and utmp_runas.
+The settings admin_flag, exec_background, log_format other than sudo, rlimit_locks, rlimit_rss, runas_allow_unknown_id, set_utmp, sudoers_locale other than C.UTF\-8, timestampdir, timestampowner other than root, and utmp_runas.
 .IP \(bu 2
-Rules, aliases, and Defaults entries with a netgroup (+NAME) or a group of another database (%:NAME). The line is left out, also for its other members, and what MISTAKES says about a line holds for it.
+Rules, aliases, and Defaults entries with a group of another database (%:NAME). The line is left out, also for its other members, and what MISTAKES says about a line holds for it.
+.PP
+A netgroup that is not known has nobody in it. sudo names it and goes on, but refuses the whole policy when the name stands in an alias, or in a line that MISTAKES says must not be left out, such as one with an exclamation mark. That goes for each netgroup when /etc/nsswitch.conf has another service for them than files, such as sss, or nis with an NIS domain, because sudo asks no server, and for each one in such a line when use_netgroups is off.
+.PP
+A command with a digest and another root directory runs only if /dev/fd is there too, or with fdexec=never. sudoedit does not edit files in another root directory, and refuses a call for which a rule or a setting has one.
 .SH FILES
 .TP
 .I /etc/sudoers
@@ -426,6 +440,9 @@ The policy.
 .TP
 .I /etc/sudoers.d
 The directory that the installed policy includes.
+.TP
+.I /etc/netgroup
+The netgroups.
 .SH EXAMPLES
 .nf
 # Members of wheel may do everything.
@@ -441,6 +458,8 @@ ua ALL=(root) NOPASSWD: /usr/sbin/svc restart web
 %ops ALL=(www) /srv/www/bin/
 # ub runs a report for at most ten minutes, in the home directory of www.
 ub ALL=(www) CWD=~ TIMEOUT=10m /usr/local/bin/report
+# ub may list the packages of an image.
+ub ALL=(root) CHROOT=/srv/image /usr/bin/dpkg \-l
 # The screen of what the operators do is logged, but not that of cat.
 Defaults:OPERATORS log_output, !log_stdout
 Defaults!/bin/cat !log_output

@@ -74,7 +74,7 @@ Show the version.
 .B \-\-
 End the options.
 .PP
-sudoedit refuses \-A (askpass), because no such program can be named here, and \-D (chdir) and \-R (chroot), because no policy can allow them here. \-r (role) and \-t (type) are for SELinux, and are not options here.
+sudoedit refuses \-A (askpass), because no such program can be named here, and \-D (chdir) and \-R (chroot), because it edits files only in its own root directory and names them from where the caller is. \-r (role) and \-t (type) are for SELinux, and are not options here.
 .SH EXIT STATUS
 The status of the editor, or 1 if sudoedit refuses, if it can open none of the files, or if it cannot write one back. If the editor ends by a signal, sudoedit ends by the same one.
 .SH EXAMPLES

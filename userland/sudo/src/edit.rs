@@ -680,6 +680,15 @@ impl Call<'_> {
         self.settle(db, &target, Some(task))?;
         let permit = self.permit(db, &target, group.as_ref(), task)?;
         self.check_shell(&target.account)?;
+        let root = permit.root.as_ref().or(self.defaults.runchroot.as_ref());
+        if self.defaults.unrooted || root.is_some_and(|root| root != b"*") {
+            return Err(self.refuse_as(
+                "root-directory",
+                Matter::Other,
+                b"files in another root directory",
+                &[b"files in another root directory cannot be edited"],
+            ));
+        }
 
         let mut caller = self.caller.account.clone();
         caller.gid = bu_sys::real_gid();
@@ -743,6 +752,7 @@ impl Call<'_> {
             account: &work.caller,
             umask,
             limits: &self.limits(),
+            root: None,
             enter_home: false,
             directory: None,
             timeout: self.timeout(&permit),

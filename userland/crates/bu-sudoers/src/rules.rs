@@ -3,6 +3,8 @@
 use super::{
     alias::Place,
     defaults::{Defaults, Entry, Scope},
+    netgroup::Netgroups,
+    root::{canonical, outside},
     Error, File,
 };
 use bu_bytes::Charset;
@@ -39,6 +41,7 @@ pub enum Who {
     Id(u32),
     Group(Vec<u8>),
     GroupId(u32),
+    Netgroup(Vec<u8>),
     Alias(Alias<Who>),
 }
 
@@ -51,6 +54,7 @@ pub enum Host {
     /// An address of an interface or of its network, or with a mask any
     /// address in a network.
     Address(IpAddr, Option<IpAddr>),
+    Netgroup(Vec<u8>),
     Alias(Alias<Host>),
 }
 
@@ -188,6 +192,27 @@ pub enum What {
     Alias(Alias<What>),
 }
 
+/// The file of a command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Site<'a> {
+    /// The root directory that it is below, in which the paths start.
+    pub root: &'a Path,
+    /// Its path without symbolic links in its directory.
+    pub real: &'a Path,
+    /// The path that the caller typed, or that the search path gave.
+    pub typed: &'a Path,
+}
+/// The files of a command that has another root directory in some rules.
+#[derive(Debug, Clone)]
+pub struct Roots<'a> {
+    /// The one for a rule without CHROOT.
+    pub own: Site<'a>,
+    /// The one for each value of CHROOT, if there is such a file.
+    pub rules: Vec<(&'a [u8], Option<Site<'a>>)>,
+    /// The one that is to run, if that is known and is not `own`.
+    pub chosen: Option<Site<'a>>,
+}
+
 /// What the caller asks sudo to do.
 #[derive(Debug, Clone, Copy)]
 pub enum Task<'a> {
@@ -195,10 +220,45 @@ pub enum Task<'a> {
     /// its directory. The second is the one that the caller typed, or that the
     /// search path gave.
     Run(&'a Path, &'a Path, &'a [OsString]),
+    /// The same with other root directories.
+    RunIn(&'a Roots<'a>, &'a [OsString]),
     /// Edit these files. The names are absolute.
     Edit(&'a [OsString]),
     /// List the target's rules.
     List,
+}
+
+impl<'a> Roots<'a> {
+    fn only(own: Site<'a>) -> Self {
+        Self {
+            own,
+            rules: Vec::new(),
+            chosen: None,
+        }
+    }
+}
+impl<'a> Task<'a> {
+    /// The file and the arguments, for a rule without CHROOT.
+    fn site(self) -> Option<(Site<'a>, &'a [OsString])> {
+        match self {
+            Self::Run(real, typed, args) => {
+                let root = Path::new("/");
+                Some((Site { root, real, typed }, args))
+            }
+            Self::RunIn(roots, args) => Some((roots.own, args)),
+            Self::Edit(_) | Self::List => None,
+        }
+    }
+    /// Whether the path that the caller typed is another one in some root.
+    fn linked(self) -> bool {
+        let own = self.site().map(|(site, _)| site);
+        let more = match self {
+            Self::RunIn(roots, _) => &roots.rules[..],
+            _ => &[],
+        };
+        let mut all = own.into_iter().chain(more.iter().filter_map(|(_, site)| *site));
+        all.any(|site| site.real != site.typed)
+    }
 }
 
 /// The tags, in the order in which a listing shows them.
@@ -278,6 +338,8 @@ impl Tags {
 /// What the options of a command say.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Options {
+    /// The root directory of the command, as `runchroot` has it.
+    pub chroot: Option<Vec<u8>>,
     /// Where the command runs, as `runcwd` has it.
     pub cwd: Option<Vec<u8>>,
     /// Seconds. 0 leaves it to the settings.
@@ -332,6 +394,10 @@ pub struct Policy {
     pub networks: Vec<(IpAddr, IpAddr)>,
     /// Whether a host list has an address.
     pub addressed: bool,
+    /// Each netgroup in the policy, and what an unknown one means there.
+    pub(crate) grouped: Vec<(Vec<u8>, Error)>,
+    /// Who is in them. `find_netgroups` fills it in.
+    pub(crate) netgroups: Netgroups,
     pub fold: Fold,
     /// Each alias that nothing uses. It is no error.
     pub unused: Vec<Error>,
@@ -388,6 +454,7 @@ pub struct Grant<'a> {
     pub digests: Vec<&'a Rc<Vec<Digest>>>,
     /// Whether the rule is for every command, which gives SETENV too.
     whole: bool,
+    chroot: Option<&'a [u8]>,
     cwd: Option<&'a [u8]>,
     /// The least TIMEOUT, and whether a rule leaves the time to the settings.
     timeout: Option<u32>,
@@ -425,6 +492,7 @@ impl<'a> Grant<'a> {
             tags,
             digests: digests.into_iter().collect(),
             whole: command.what == What::All,
+            chroot: command.options.chroot.as_deref(),
             cwd: command.options.cwd.as_deref(),
             timeout,
             usual: timeout.is_none(),
@@ -452,14 +520,15 @@ impl<'a> Grant<'a> {
         self.timeout = [self.timeout, other.timeout].into_iter().flatten().min();
         self.usual |= other.usual;
         // With `*` the caller chooses the directory.
-        match (self.cwd, other.cwd) {
+        let fits = match (self.cwd, other.cwd) {
             (own, its) if own == its => true,
             (Some(b"*"), its) => {
                 self.cwd = its;
                 true
             }
             (_, its) => its == Some(b"*"),
-        }
+        };
+        fits && self.chroot == other.chroot
     }
     pub fn needs_password(&self, defaults: &Defaults) -> bool {
         self.tag(Tag::Passwd).unwrap_or(defaults.authenticate)
@@ -506,6 +575,10 @@ impl<'a> Grant<'a> {
         self.tag(Tag::Setenv)
             .unwrap_or(defaults.setenv || self.whole)
     }
+    /// The CHROOT of the rule.
+    pub fn chroot(&self) -> Option<&'a [u8]> {
+        self.chroot
+    }
     /// Where the command runs, if the rule or the settings say it.
     pub fn directory<'b>(&'b self, defaults: &'b Defaults) -> Option<&'b [u8]> {
         self.cwd.or(defaults.runcwd.as_deref())
@@ -531,14 +604,16 @@ fn hit(matches: bool) -> Option<bool> {
 }
 
 impl Who {
-    fn covers(&self, person: &Person, fold: Fold) -> Option<bool> {
+    fn covers(&self, person: &Person, policy: &Policy) -> Option<bool> {
+        let fold = policy.fold;
         hit(match self {
             Self::All => true,
             Self::Name(name) => same(name, &person.name, fold.users),
             Self::Id(uid) => *uid == person.uid,
             Self::Group(name) => person.groups.iter().any(|own| same(name, own, fold.groups)),
             Self::GroupId(gid) => person.gids.contains(gid),
-            Self::Alias(alias) => return last(&alias.members, &|who| who.covers(person, fold)),
+            Self::Netgroup(name) => policy.netgroups.has_user(name, &person.name),
+            Self::Alias(alias) => return last(&alias.members, &|who| who.covers(person, policy)),
         })
     }
     /// In a runas group list a plain name or ID is a group.
@@ -547,6 +622,8 @@ impl Who {
             Self::All => true,
             Self::Name(own) | Self::Group(own) => same(own, group.0, fold.groups),
             Self::Id(own) | Self::GroupId(own) => *own == group.1,
+            // Only a list of users can have one.
+            Self::Netgroup(_) => false,
             Self::Alias(alias) => return last(&alias.members, &|who| who.is_group(group, fold)),
         })
     }
@@ -619,6 +696,12 @@ impl Host {
                 let pattern = pattern.to_ascii_lowercase();
                 like(&pattern, &host.to_ascii_lowercase()) || world.contains(&pattern)
             }
+            Self::Netgroup(name) => policy.netgroups.has_host(name, |own| {
+                let short = policy.host.split(|&b| b == b'.').next();
+                own.eq_ignore_ascii_case(&policy.host)
+                    || short.is_some_and(|short| own.eq_ignore_ascii_case(short))
+                    || world.contains(&own.to_ascii_lowercase())
+            }),
             Self::Alias(alias) => {
                 return last(&alias.members, &|host| host.covers(policy, world));
             }
@@ -627,7 +710,7 @@ impl Host {
 }
 
 impl Command {
-    fn allows_target(&self, wish: &Wish, fold: Fold) -> bool {
+    fn allows_target(&self, wish: &Wish, policy: &Policy) -> bool {
         // A group the target is in anyway needs no mention in the list.
         let own = |person: &Person| wish.group.is_none_or(|(_, gid)| person.gids.contains(&gid));
         let Some(runas) = &self.runas else {
@@ -636,11 +719,11 @@ impl Command {
         let user = if runas.users.is_empty() {
             wish.target.uid == wish.caller.uid
         } else {
-            last(&runas.users, &|who| who.covers(wish.target, fold)) == Some(true)
+            last(&runas.users, &|who| who.covers(wish.target, policy)) == Some(true)
         };
         let listed = wish
             .group
-            .and_then(|group| last(&runas.groups, &|who| who.is_group(group, fold)));
+            .and_then(|group| last(&runas.groups, &|who| who.is_group(group, policy.fold)));
         match listed {
             // An exclusion holds even for a group of the target's.
             Some(false) => false,
@@ -671,11 +754,12 @@ impl What {
     fn matched(&self, task: Task, typed: bool) -> Result<Said<'_>, Error> {
         match self {
             Self::Digest(digests, what) => {
-                let (Some((yes, _)), Task::Run(path, ..)) = (what.matched(task, typed)?, task)
+                let (Some((yes, _)), Some((site, _))) = (what.matched(task, typed)?, task.site())
                 else {
                     return Ok(None);
                 };
-                let file = fs::File::open(path);
+                let file = canonical(site.root, site.real)
+                    .and_then(|path| fs::File::open(outside(site.root, &path)));
                 let has = file.is_ok_and(|mut file| Digest::any(digests, &mut file));
                 Ok(has.then_some((yes, Some(digests))))
             }
@@ -689,6 +773,7 @@ impl What {
             let words: Vec<_> = words.iter().map(|word| word.as_bytes()).collect();
             words.join(&b' ')
         };
+        let site = task.site();
         let (named, wanted, args) = match (self, task) {
             (Self::All, _) | (Self::List, Task::List) | (Self::Edit(None), Task::Edit(_)) => {
                 return Ok(true);
@@ -699,14 +784,20 @@ impl What {
                     && pairs.all(|(pattern, file)| file_like(pattern, file.as_bytes())));
             }
             (Self::EditMatch(own), Task::Edit(files)) => return own.covers(&joined(files)),
-            (Self::Path(pattern, wanted), Task::Run(path, other, args)) => {
-                let named = path_like(pattern, path.as_os_str().as_bytes())
-                    || typed && typed_like(pattern, other.as_os_str().as_bytes());
+            (Self::Path(pattern, wanted), _) => {
+                let Some((site, args)) = site else {
+                    return Ok(false);
+                };
+                let named = path_like(site.root, pattern, site.real.as_os_str().as_bytes())
+                    || typed && typed_like(pattern, site.typed.as_os_str().as_bytes());
                 (named, wanted, args)
             }
-            (Self::Match(own, wanted), Task::Run(path, other, args)) => {
-                let named = own.covers(path.as_os_str().as_bytes())?
-                    || typed && own.covers(other.as_os_str().as_bytes())?;
+            (Self::Match(own, wanted), _) => {
+                let Some((site, args)) = site else {
+                    return Ok(false);
+                };
+                let named = own.covers(site.real.as_os_str().as_bytes())?
+                    || typed && own.covers(site.typed.as_os_str().as_bytes())?;
                 (named, wanted, args)
             }
             _ => return Ok(false),
@@ -725,7 +816,7 @@ impl What {
 /// do not cross a slash, and a leading dot has to be in the pattern. The
 /// pattern's leading directories are resolved too, so a rule for one name of
 /// a directory covers its other names.
-fn path_like(pattern: &[u8], path: &[u8]) -> bool {
+fn path_like(root: &Path, pattern: &[u8], path: &[u8]) -> bool {
     let mut parts: Vec<&[u8]> = pattern.split(|&b| b == b'/').collect();
     let Some(base) = parts.pop() else {
         return false;
@@ -736,7 +827,7 @@ fn path_like(pattern: &[u8], path: &[u8]) -> bool {
         .position(|part| wild(part))
         .unwrap_or(parts.len());
     let written = [&parts[..fixed].join(&b'/')[..], b"/"].concat();
-    let real = fs::canonicalize(OsStr::from_bytes(&written));
+    let real = canonical(root, Path::new(OsStr::from_bytes(&written)));
     let mut prefix = real.map_or(written, |dir| dir.into_os_string().into_encoded_bytes());
     if !prefix.ends_with(b"/") {
         prefix.push(b'/');
@@ -802,11 +893,19 @@ impl Policy {
 
     /// The names of a host list that could be the full name of this host, which is
     /// not known.
-    fn doubtful<'a>(&self, hosts: &'a [Item<Host>], found: &mut Vec<&'a [u8]>) {
+    fn doubtful<'a>(&'a self, hosts: &'a [Item<Host>], found: &mut Vec<&'a [u8]>) {
         let short = [&self.host.to_ascii_lowercase()[..], b"."].concat();
         for item in hosts {
             match &item.value {
                 Host::Alias(alias) => self.doubtful(&alias.members, found),
+                Host::Netgroup(name) if self.unnamed => {
+                    // These are no patterns.
+                    let own = |name: &&[u8]| {
+                        name.to_ascii_lowercase().starts_with(&short)
+                            && !name.iter().any(|b| b"*?[\\".contains(b))
+                    };
+                    found.extend(self.netgroups.hosts(name).into_iter().filter(own));
+                }
                 Host::Name(name)
                     if self.unnamed
                         && name.contains(&b'.')
@@ -822,7 +921,7 @@ impl Policy {
     /// that no name in doubt is for, one for each full name, and one for each
     /// set of patterns that can match a name together. The answer is nothing
     /// where that is too much to look at.
-    fn worlds<'a>(&self, lists: impl Iterator<Item = &'a [Item<Host>]>) -> Option<Vec<World>> {
+    fn worlds<'a>(&'a self, lists: impl Iterator<Item = &'a [Item<Host>]>) -> Option<Vec<World>> {
         let mut found = Vec::new();
         lists.for_each(|hosts| self.doubtful(hosts, &mut found));
         let mut names: Vec<_> = found.iter().map(|name| name.to_ascii_lowercase()).collect();
@@ -885,7 +984,18 @@ impl Policy {
         found
     }
     fn names(&self, spec: &Spec, caller: &Person) -> bool {
-        last(&spec.users, &|who| who.covers(caller, self.fold)) == Some(true)
+        last(&spec.users, &|who| who.covers(caller, self)) == Some(true)
+    }
+    /// The values of CHROOT in the rules for this caller.
+    pub fn chroots(&self, caller: &Person) -> Vec<&[u8]> {
+        let rules = self.specs.iter().filter(|spec| self.names(spec, caller));
+        let commands = rules.flat_map(|spec| &spec.commands);
+        let mut found: Vec<_> = commands
+            .filter_map(|command| command.options.chroot.as_deref())
+            .collect();
+        found.sort_unstable();
+        found.dedup();
+        found
     }
 
     /// Find the networks of this host, if a host list has an address. Without
@@ -897,10 +1007,42 @@ impl Policy {
         Ok(())
     }
 
+    /// Find who is in the netgroups that the policy names. Without this nobody
+    /// is, so whoever acts on the policy needs it first. A netgroup that is not
+    /// known is a mistake, which refuses the policy if someone could do more then.
+    pub fn find_netgroups(&mut self, root: &Path) -> Result<(), Vec<Error>> {
+        if self.grouped.is_empty() {
+            return Ok(());
+        }
+        let used = self.defaults(None).use_netgroups;
+        let found = if used { Netgroups::read(root) } else { Ok(Netgroups::default()) };
+        let (own, why) = found.map_or_else(
+            |why| (Netgroups::default(), Some(why)),
+            |own| (own, None),
+        );
+        for (name, error) in &self.grouped {
+            if own.has(name) || !used && error.kind != super::Kind::Stop {
+                continue;
+            }
+            let shown = String::from_utf8_lossy(name);
+            let why = match &why {
+                Some(why) => why.clone(),
+                None if used => format!("there is no netgroup \"{shown}\""),
+                None => "netgroups are off, by the setting \"use_netgroups\"".into(),
+            };
+            self.mistakes.push(Error { why, ..error.clone() });
+        }
+        self.netgroups = own;
+        if self.mistakes.iter().any(|e| e.kind == super::Kind::Stop) {
+            return Err(std::mem::take(&mut self.mistakes));
+        }
+        Ok(())
+    }
+
     /// The tags of a command of a rule. A broken rule for the same caller behind
     /// it could have said otherwise, so then only those that restrict count.
     pub fn tags(&self, spec: &Spec, command: &Command, caller: &Person) -> Tags {
-        let covers = |users: &[Item<Who>]| last(users, &|who| who.covers(caller, self.fold));
+        let covers = |users: &[Item<Who>]| last(users, &|who| who.covers(caller, self));
         let mut lost = spec.lost.iter();
         let mut tags = command.tags;
         if lost.any(|users| {
@@ -933,7 +1075,7 @@ impl Policy {
     fn may_hold(&self, entry: &Entry, people: Option<(&Person, &Person)>) -> Option<bool> {
         let covers = |list: &[Item<Who>], person: Option<&Person>| {
             let person = person?;
-            last(list, &|who| who.covers(person, self.fold))
+            last(list, &|who| who.covers(person, self))
         };
         let answer = match &entry.scope {
             Scope::All => Some(true),
@@ -952,16 +1094,25 @@ impl Policy {
         }
         defaults
     }
-    /// Add the settings for one command, which come after all the others.
+    /// Add the settings for one command, which come after all the others. They
+    /// have to mean its path as the caller sees it, and as it is below its root.
     pub fn command_defaults(&self, defaults: &mut Defaults, task: Task) -> Result<(), Error> {
+        let below = match task {
+            Task::RunIn(Roots { chosen, .. }, args) => chosen.map(|own| (Roots::only(own), args)),
+            _ => None,
+        };
+        let below = below.as_ref().map(|(roots, args)| Task::RunIn(roots, args));
         for entry in &self.settings {
             if let Scope::Command(list) = &entry.scope {
-                let holds = |typed| {
-                    let said = say(list, task, typed)?;
-                    Ok(said.is_some_and(|(yes, _)| yes))
-                };
-                let (one, other) = (holds(false)?, holds(true)?);
-                defaults.take(entry, (one == other).then_some(one));
+                let mut answers = Vec::new();
+                for task in [task].into_iter().chain(below) {
+                    for typed in [false, true] {
+                        let said = say(list, task, typed)?;
+                        answers.push(said.is_some_and(|(yes, _)| yes));
+                    }
+                }
+                let one = answers[0];
+                defaults.take(entry, answers.iter().all(|own| *own == one).then_some(one));
             }
         }
         Ok(())
@@ -984,9 +1135,11 @@ impl Policy {
     ///
     /// An error is an expression that gave no answer, and it refuses the call.
     pub fn last_match<'a>(&'a self, wish: &Wish<'a>, task: Task) -> Result<Answer<'a>, Error> {
-        let linked = matches!(task, Task::Run(real, typed, _) if real != typed);
         let mut answers = Vec::new();
-        for typed in [false, true].into_iter().take(1 + usize::from(linked)) {
+        for typed in [false, true]
+            .into_iter()
+            .take(1 + usize::from(task.linked()))
+        {
             let mut found = Vec::new();
             for spec in self.specs.iter().rev() {
                 if !self.names(spec, wish.caller) {
@@ -1027,9 +1180,22 @@ impl Policy {
         typed: bool,
     ) -> Result<Answer<'a>, Error> {
         for command in spec.commands.iter().rev() {
-            if !command.allows_target(wish, self.fold) || !command.options.now() {
+            if !command.allows_target(wish, self) || !command.options.now() {
                 continue;
             }
+            // Without such a file below the root of the rule, the path as it is
+            // elsewhere counts, so that an exclusion holds.
+            let below = match (task, &command.options.chroot) {
+                (Task::RunIn(roots, args), Some(root)) => {
+                    let mut rules = roots.rules.iter();
+                    let site = rules.find(|(own, _)| own == root).and_then(|(_, site)| *site);
+                    site.map(|site| (Roots::only(site), args))
+                }
+                _ => None,
+            };
+            let task = below
+                .as_ref()
+                .map_or(task, |(roots, args)| Task::RunIn(roots, args));
             if let Some((yes, digests)) = command.what.matched(task, typed)? {
                 let tags = self.tags(spec, command, wish.caller);
                 let grant = Grant::new(spec, command, tags, digests);
