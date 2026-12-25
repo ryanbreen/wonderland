@@ -21,6 +21,9 @@ The script also compares this repository's first commit with S, file by file (mo
 blob), and writes which files differ. For userland/Cargo.toml it names the workspace
 members and tables that S's copy has and the first commit's lacks. With --check, the
 output is compared with PROVENANCE.md and the script exits 1 when they differ.
+
+The last section, on the pieces older than the clean-room rule, was written by hand. It
+is in scripts/older-pieces.md, and the script copies it.
 """
 
 import re
@@ -34,6 +37,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BREENIX_URL = "https://github.com/ryanbreen/breenix"
 OVERLAY = "userland/Cargo.breenix.toml"
 OTHER_PATHS = ["libs/libvt", "tools/breplay", "tools/bcapture"]
+OLDER_PIECES = ROOT / "scripts/older-pieces.md"
 MERGE = re.compile(r"Merge pull request #(\d+)\b")
 
 
@@ -189,8 +193,9 @@ def render(breenix, s):
         "Each row below names, for one command, shared crate, library, or tool, the",
         "Breenix commits and pull requests that changed it in Breenix.",
         "",
-        "`scripts/provenance.py` writes this file from Breenix's `git log`. To check it,",
-        "clone Breenix and run, from this repository's root:",
+        "`scripts/provenance.py` writes this file from Breenix's `git log`, except for the",
+        "last section, which it copies from `scripts/older-pieces.md`. To check it, clone",
+        "Breenix and run, from this repository's root:",
         "",
         "```sh",
         f"git clone {BREENIX_URL} BREENIX",
@@ -226,7 +231,7 @@ def render(breenix, s):
         out.append(f"| `{path}` | `{first[0][:12]}` {first[1]} ({pr(first[0])}) "
                    f"| `{latest[0][:12]}` {latest[1]} ({pr(latest[0])}) "
                    f"| {len(history)} | {other} | {listed} |")
-    return "\n".join(out) + "\n"
+    return "\n".join(out) + "\n\n" + OLDER_PIECES.read_text(encoding="utf-8")
 
 
 def main():
