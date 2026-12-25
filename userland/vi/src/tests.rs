@@ -322,9 +322,9 @@ fn dot_count_replaces_both_operator_and_motion_counts() {
 fn what_delete_takes_does_not_come_back_as_a_blank_of_a_wide_character() {
     // Measured. The first letter of each took one of the two columns, and ! is Delete here.
     for (text, keys, left) in [
-        ("世", "gRx!\x7f", "世\n"),
-        ("世xyz", "gRx!!\x7f", "世yz\n"),
-        ("世界", "gRxy\x7f!\x7f", "世界\n"),
+        ("世", "gRx!\x08", "世\n"),
+        ("世xyz", "gRx!!\x08", "世yz\n"),
+        ("世界", "gRxy\x08!\x08", "世界\n"),
         ("世界", "gRx!", "x界\n"),
     ] {
         let mut vi = edit(text.as_bytes(), b"");
@@ -377,6 +377,7 @@ fn a_sourced_file_is_one_change_also_when_it_asks() {
 fn press(vi: &mut Visual, keys: &[u8]) {
     for &b in keys {
         let key = match b {
+            8 => Key::Backspace,
             13 => Key::Enter,
             27 => Key::Escape,
             _ => Key::Byte(b),

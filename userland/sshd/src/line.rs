@@ -6,13 +6,14 @@ use std::{
     io::{self, ErrorKind, Read, Write},
     net::TcpStream,
     os::fd::{AsFd, BorrowedFd},
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 pub struct Line {
     socket: TcpStream,
-    /// When a wait is too long.
+    /// When it is too late for anything, and how long nothing may come or go in one wait.
     end: Cell<Option<Instant>>,
+    patience: Cell<Option<Duration>>,
 }
 impl Line {
     pub fn new(socket: TcpStream, end: Option<Instant>) -> io::Result<Self> {
@@ -20,10 +21,14 @@ impl Line {
         Ok(Self {
             socket,
             end: Cell::new(end),
+            patience: Cell::new(None),
         })
     }
-    pub fn no_end(&self) {
+    /// The user is logged in: the time for that has no meaning any more, but a client that does
+    /// not go on in an exchange of keys can still take too long.
+    pub fn be_patient(&self, patience: Option<Duration>) {
         self.end.set(None);
+        self.patience.set(patience);
     }
     fn wait(&self, read: bool) -> io::Result<()> {
         let mut ready = [Ready::new(self.socket.as_fd(), read, !read)];
@@ -34,9 +39,23 @@ impl Line {
                 left => left,
             },
         };
-        match wait_ready(&mut ready, left) {
-            Err(e) if e.kind() != ErrorKind::Interrupted => Err(e),
-            _ => Ok(()),
+        let patience = self.patience.get();
+        let least = [left, patience].into_iter().flatten().min();
+        // The signal of a program that ends does not begin the time anew.
+        let since = Instant::now();
+        loop {
+            let left = least.map(|least| least.saturating_sub(since.elapsed()));
+            match wait_ready(&mut ready, left) {
+                Err(e) if e.kind() == ErrorKind::Interrupted => {}
+                Err(e) => return Err(e),
+                Ok(_) => {
+                    let late = patience.is_some_and(|most| since.elapsed() >= most);
+                    return match late && !ready[0].ready {
+                        true => Err(ErrorKind::TimedOut.into()),
+                        false => Ok(()),
+                    };
+                }
+            }
         }
     }
     /// Go on with `call` until it has done something. A client that always has more is no reason

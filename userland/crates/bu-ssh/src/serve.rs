@@ -1,7 +1,7 @@
 //! The side of a server: the other half of each key exchange, and the messages above the
 //! transport, which come and go without waiting once a user is logged in.
 use super::{
-    cipher,
+    certificate, cipher,
     host::{self, Kind},
     kex,
     transport::{
@@ -50,8 +50,9 @@ pub trait Stream: Read + Write {
 
 /// What a server has, and what a client may choose from it.
 pub struct Terms {
-    /// The keys, with the names of the signatures that the client may ask for.
-    pub keys: Vec<(Arc<Key>, Vec<&'static str>)>,
+    /// The keys, each with what the client sees of it, which is the public half or a certificate,
+    /// and with the names of the signatures that the client may ask for.
+    pub keys: Vec<(Arc<Key>, Vec<u8>, Vec<&'static str>)>,
     pub exchanges: Vec<&'static str>,
     pub ciphers: Vec<&'static str>,
     pub macs: Vec<&'static str>,
@@ -82,10 +83,7 @@ impl<S: Stream> Server<S> {
         line.serves = true;
         line.most = HELD;
         line.versions = [Vec::new(), VERSION.to_vec()];
-        let own = |(key, names)| Own {
-            names,
-            ..Own::new(key)
-        };
+        let own = |(key, shown, names)| Own { key, shown, names };
         line.own = terms.keys.into_iter().map(own).collect();
         line.greet()?;
         line.exchange(None)?;
@@ -192,12 +190,17 @@ pub fn ciphers() -> Vec<&'static str> {
 pub fn algorithms(key: &Key) -> &'static str {
     key.kind().algorithms()
 }
+/// Those of the signatures that go with a certificate of the key.
+pub fn certified(key: &Key) -> &'static [&'static str] {
+    certificate::algorithms(key.kind())
+}
 /// Whether a user made this signature with the key, by this algorithm.
 pub fn signed(key: &[u8], algorithm: &[u8], message: &[u8], signature: &[u8]) -> bool {
     host::check(key, algorithm, message, signature).is_ok()
 }
-/// Whether signatures of this name are known here.
+/// Whether signatures of this name are known here, with a certificate or without one.
 pub fn known(algorithm: &[u8]) -> bool {
+    let algorithm = certificate::plain(algorithm);
     let mut all = Kind::ALL
         .iter()
         .flat_map(|kind| kind.algorithms().split(','));
@@ -241,7 +244,10 @@ pub(crate) fn answer<S: Read + Write>(
     let mut reply = vec![first + 1];
     reply.string(&own.shown);
     reply.string(&ours);
-    reply.string(&own.key.sign(agreed.host, &hash)?);
+    // The signature has the plain name, also when the key came with a certificate.
+    let algorithm = agreed.host.strip_suffix(certificate::MARK);
+    let algorithm = algorithm.unwrap_or(agreed.host);
+    reply.string(&own.key.sign(algorithm, &hash)?);
     line.say(&reply)?;
     Ok(Made { shared, hash })
 }

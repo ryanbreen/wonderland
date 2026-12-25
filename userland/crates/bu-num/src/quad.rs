@@ -109,7 +109,11 @@ fn small(n: &Nat) -> u128 {
 fn divide(digits: &[u8], ten: i64) -> Option<(u128, i64, bool)> {
     let text = std::str::from_utf8(digits).ok().filter(|s| s.len() <= 38)?;
     let whole: u128 = text.parse().ok()?;
-    let by = 10u128.pow(u32::try_from(ten.unsigned_abs()).ok().filter(|&n| n <= 38)?);
+    let by = 10u128.pow(
+        u32::try_from(ten.unsigned_abs())
+            .ok()
+            .filter(|&n| n <= 38)?,
+    );
     if ten >= 0 {
         return Some((whole.checked_mul(by)?, 0, false));
     }
@@ -297,6 +301,85 @@ impl Quad {
         matches!(self.kind, Kind::Finite(n, _) if n != 0 && n >> (QUAD.bits - 1) == 0)
     }
 
+    /// The whole part of a number of everyday size, what follows the point in units
+    /// of a power of two, and that power.
+    fn parts(&self) -> Option<(u128, u128, u32)> {
+        let (n, power) = match self.kind {
+            Kind::Finite(0, _) => (0, 0),
+            Kind::Finite(n, power) => (n, i32::try_from(power).ok()?),
+            _ => return None,
+        };
+        let zeros = n.trailing_zeros().min(power.min(0).unsigned_abs());
+        let (n, power) = (n >> zeros, power + zeros as i32);
+        if power >= 0 {
+            let fits = n.leading_zeros() > power as u32;
+            return fits.then(|| (n << power, 0, 0));
+        }
+        // Ten times the rest has to fit too.
+        let bits = power.unsigned_abs();
+        (bits <= 124).then(|| (n >> bits, n & ((1 << bits) - 1), bits))
+    }
+    /// The digits before the point, and those of so many places after it, in 128 bits.
+    fn quick(&self, places: usize) -> Option<(String, usize)> {
+        let (mut whole, mut rest, bits) = self.parts()?;
+        let mut after = Vec::with_capacity(places);
+        for _ in 0..places {
+            rest *= 10;
+            after.push(b'0' + (rest >> bits) as u8);
+            rest &= (1 << bits) - 1;
+        }
+        let odd = after.last().map_or(whole % 2 == 1, |b| b % 2 == 1);
+        if rest * 2 > 1 << bits || rest * 2 == 1 << bits && odd {
+            let nines = after.iter().rev().take_while(|&&b| b == b'9').count();
+            let at = places - nines;
+            after[at..].fill(b'0');
+            match at.checked_sub(1) {
+                Some(at) => after[at] += 1,
+                None => whole += 1,
+            }
+        }
+        let mut out = whole.to_string();
+        let point = out.len();
+        out.extend(after.into_iter().map(char::from));
+        Some((out, point))
+    }
+    /// The first digits of a number of everyday size, one more than PLACES, and the power
+    /// of ten of the first.
+    fn first(&self, places: usize) -> Option<(String, i64)> {
+        let (whole, mut rest, bits) = self.parts()?;
+        let mut text;
+        let mut exponent: i64;
+        if whole == 0 && rest == 0 {
+            return Some(("0".repeat(places + 1), 0));
+        } else if whole == 0 {
+            exponent = 0;
+            while rest >> bits == 0 {
+                rest = (rest & ((1 << bits) - 1)) * 10;
+                exponent -= 1;
+            }
+            text = self.quick(places + exponent.unsigned_abs() as usize)?.0;
+            text.drain(..text.len() - text.trim_start_matches('0').len());
+        } else {
+            exponent = i64::from(whole.ilog10());
+            match (exponent as usize).checked_sub(places) {
+                Some(drop) if drop > 0 => {
+                    let by = 10u128.pow(drop as u32);
+                    let (kept, left) = (whole / by, whole % by);
+                    let odd = kept % 2 == 1;
+                    let up = left > by / 2 || left == by / 2 && (rest != 0 || odd);
+                    text = (kept + u128::from(up)).to_string();
+                }
+                _ => text = self.quick(places - exponent as usize)?.0,
+            }
+        }
+        // Nines that round up are one digit more.
+        if text.len() > places + 1 {
+            text.pop();
+            exponent += 1;
+        }
+        Some((text, exponent))
+    }
+
     fn exact(&self) -> Exact {
         let (n, power) = match self.kind {
             Kind::Finite(n, power) if n != 0 => (n, power),
@@ -347,6 +430,34 @@ impl Real for Quad {
         self.negative
     }
     fn fixed(&self, places: usize) -> String {
+        if let Some((mut out, point)) = self.quick(places) {
+            if places != 0 {
+                out.insert(point, '.');
+            }
+            return out;
+        }
+        self.long_fixed(places)
+    }
+    fn scientific(&self, places: usize) -> String {
+        if let Some((mut out, exponent)) = self.first(places) {
+            if places != 0 {
+                out.insert(1, '.');
+            }
+            return format!("{out}e{exponent}");
+        }
+        self.long_scientific(places)
+    }
+    fn significand(&self) -> (u128, usize, i64) {
+        match self.kind {
+            Kind::Finite(n, power) if n != 0 => (n, 28, power + QUAD.bits - 1),
+            _ => (0, 28, 0),
+        }
+    }
+}
+
+/// The same for numbers of all sizes.
+impl Quad {
+    fn long_fixed(&self, places: usize) -> String {
         let Exact { digits, scale, .. } = self.exact();
         let kept = Self::to_place(&digits, scale.saturating_sub(places));
         let known = scale.min(places);
@@ -357,7 +468,7 @@ impl Real for Quad {
         }
         out
     }
-    fn scientific(&self, places: usize) -> String {
+    fn long_scientific(&self, places: usize) -> String {
         let Exact { digits, scale, .. } = self.exact();
         let mut size = digits.len().max(1);
         let mut kept = Self::to_place(&digits, size.saturating_sub(places + 1));
@@ -377,17 +488,44 @@ impl Real for Quad {
         };
         format!("{out}e{exponent}")
     }
-    fn significand(&self) -> (u128, usize, i64) {
-        match self.kind {
-            Kind::Finite(n, power) if n != 0 => (n, 28, power + QUAD.bits - 1),
-            _ => (0, 28, 0),
-        }
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_short_way_gives_the_same_text() {
+        let mut bits = 1u128;
+        for i in 0..4000u32 {
+            // Halves of a place, runs of nines, and any bits, at powers around the limits.
+            let text = match i % 4 {
+                0 => format!(
+                    "{}.{}",
+                    i / 8,
+                    ["5", "25", "125", "0625", "5e-3"][i as usize % 5]
+                ),
+                1 => format!(
+                    "{}.{}",
+                    10u32.pow(i % 7) - 1,
+                    &"999999999"[..i as usize % 9 + 1]
+                ),
+                2 => format!("{}e{}", i, i as i32 % 40 - 20),
+                _ => format!("0x{:x}p{}", bits >> 15, i as i32 % 260 - 240),
+            };
+            bits = bits.wrapping_mul(0xda94_2042_e4dd_58b5).rotate_left(41) | 1;
+            let quad = Quad::read(&text).unwrap().0;
+            for places in [0, 1, 2, 5, 6, 17, 40] {
+                assert_eq!(
+                    quad.fixed(places),
+                    quad.long_fixed(places),
+                    "{text} {places}"
+                );
+                let (short, long) = (quad.scientific(places), quad.long_scientific(places));
+                assert_eq!(short, long, "{text} {places}");
+            }
+        }
+    }
 
     #[test]
     fn numbers_read_back_and_keep_the_range() {

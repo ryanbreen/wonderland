@@ -301,6 +301,17 @@ impl Parser<'_> {
             // After a tac assertion, parse the next symbol as its own atom.
             return Ok(());
         }
+        if !quantifiable && !self.ere {
+            // Measured: in basic syntax the first *, \+, or \? after \b and the like is an
+            // ordinary character too.
+            let rest = &self.p[self.i..];
+            if [&b"*"[..], b"\\+", b"\\?"]
+                .iter()
+                .any(|mark| rest.starts_with(mark))
+            {
+                return Ok(());
+            }
+        }
         loop {
             let c = self.peek();
             let (min, max) = if c == Some(b'*') {
@@ -504,7 +515,7 @@ impl Parser<'_> {
                 self.emit(Inst::Assert(Assert::LineEnd))?;
                 Ok(false)
             }
-            b'*' if first => {
+            b'*' if first || !self.ere => {
                 self.literal(b'*')?;
                 Ok(true)
             }

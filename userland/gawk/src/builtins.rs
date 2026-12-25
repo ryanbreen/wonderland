@@ -26,7 +26,7 @@ fn kind(v: &Value) -> &'static str {
         Num(_) | Big(_) => "number",
         _ if v.is_input() && v.numeric().is_some() => "strnum",
         _ if v.bytes().is_some() => "string",
-        Blank => "unassigned",
+        Blank | Absent => "unassigned",
         _ if v.is_unset() => "untyped",
         _ => "array",
     }

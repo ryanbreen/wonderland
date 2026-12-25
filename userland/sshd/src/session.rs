@@ -464,7 +464,7 @@ impl<'a> Plan<'a> {
 
 /// Take back what this server, and whoever started it, ignores or holds back. A program keeps
 /// both across execve(2), and would then miss that a pipe has no reader.
-fn fresh_signals() {
+pub fn fresh_signals() {
     let usual = Sigaction::default_action();
     // The two that no one can change say so.
     for number in 1..=64 {

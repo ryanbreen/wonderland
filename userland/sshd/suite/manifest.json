@@ -496,6 +496,32 @@
       ],
       "source": "manual",
       "fixture": "config"
+    },
+    {
+      "id": "absent-certificate",
+      "argv": [
+        "-t",
+        "-f",
+        "plain",
+        "-h",
+        "key",
+        "-c",
+        "/nonexistent/certificate"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "command-without-user",
+      "argv": [
+        "-t",
+        "-f",
+        "command",
+        "-h",
+        "key"
+      ],
+      "source": "manual",
+      "fixture": "config"
     }
   ]
 }

@@ -185,6 +185,7 @@ fn folded_in(c: char, lo: char, hi: char, fold: Fold) -> bool {
     false
 }
 
+#[derive(Clone)]
 pub struct Set {
     pub parts: Vec<Part>,
     pub inverted: bool,
@@ -192,6 +193,7 @@ pub struct Set {
     /// A bit for each character of ASCII that is in it.
     ascii: u128,
 }
+#[derive(Clone)]
 pub enum Part {
     Literal(char),
     Range(char, char),
@@ -245,6 +247,39 @@ impl Set {
             })
     }
 }
+/// The characters outside ASCII that a set has.
+pub enum High {
+    None,
+    All,
+    These(Vec<char>),
+    Unknown,
+}
+
+pub fn high(set: &Set) -> High {
+    let mut these = Vec::new();
+    for part in &set.parts {
+        match *part {
+            Part::Literal(c) if c.is_ascii() => {}
+            Part::Range(_, c) if c.is_ascii() => {}
+            Part::Literal(c) if set.fold == Fold::None => these.push(c),
+            Part::Kind('d' | 'w' | 's') | Part::Posix(_, false) => {}
+            Part::Kind('.' | 'n' | 'D' | 'W' | 'S') | Part::Posix(_, true) => {
+                return if set.inverted { High::None } else { High::All }
+            }
+            _ => return High::Unknown,
+        }
+    }
+    // Without a regard to case, these two are the only ones that go with ASCII.
+    let folded = ['\u{17f}', '\u{212a}'];
+    these.extend(folded.iter().filter(|&&c| set.matches(c) != set.inverted));
+    match (these.is_empty(), set.inverted) {
+        (true, false) => High::None,
+        (true, true) => High::All,
+        (false, false) => High::These(these),
+        (false, true) => High::Unknown,
+    }
+}
+
 pub fn posix(name: &str, c: char, fold: bool) -> Option<bool> {
     Some(match name {
         "alpha" => c.is_ascii_alphabetic(),
