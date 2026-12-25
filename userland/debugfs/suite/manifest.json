@@ -396,6 +396,11 @@
       "tree": [
         "disk"
       ]
-    }
+    },
+    {"id": "ext4-edit", "argv": ["-w", "-f", "-", "disk"], "source": "gnu", "fixture": "plain", "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}, "tree": ["disk"]},
+    {"id": "undelete", "argv": ["-w", "-f", "-", "disk"], "source": "gnu", "fixture": "plain", "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}, "tree": ["disk"]},
+    {"id": "log", "argv": ["-f", "-", "disk"], "source": "gnu", "fixture": "plain", "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}},
+    {"id": "index", "argv": ["-f", "-", "disk"], "source": "manual", "fixture": "plain", "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}},
+    {"id": "failed-edits", "argv": ["-w", "-f", "-", "disk"], "source": "manual", "fixture": "plain", "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}, "tree": ["disk"]}
   ]
 }

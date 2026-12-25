@@ -5,6 +5,7 @@
 mod copies;
 #[cfg(test)]
 mod damage;
+mod edit;
 mod folders;
 mod groups;
 mod inodes;
@@ -27,6 +28,9 @@ use super::layout::*;
 use super::*;
 use crate::crc::inode_sum;
 pub(super) use copies::{load, Source};
+pub(super) use edit::Editor;
+pub(super) use inodes::kind as kind_of;
+pub(super) use journal::{high, put_high, Log, COMMIT, DESCRIPTOR, ESCAPED, MAGIC, REVOKE};
 pub(super) use resize::{estimate, resize, unmoved, usable, Order, DAMAGED, NO_ROOM, TOO_MANY};
 use std::io::ErrorKind;
 use volume::{End, Volume};

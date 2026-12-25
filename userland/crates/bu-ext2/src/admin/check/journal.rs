@@ -18,10 +18,10 @@ const MOST: usize = 10_240_000;
 /// do.
 const HELD: usize = 1 << 30;
 
-const MAGIC: usize = 0xc03b_3998;
-const DESCRIPTOR: usize = 1;
-const COMMIT: usize = 2;
-const REVOKE: usize = 5;
+pub(in crate::admin) const MAGIC: usize = 0xc03b_3998;
+pub(in crate::admin) const DESCRIPTOR: usize = 1;
+pub(in crate::admin) const COMMIT: usize = 2;
+pub(in crate::admin) const REVOKE: usize = 5;
 
 /// The checksums that only transactions as a whole have.
 const SUMS: usize = 1;
@@ -31,15 +31,15 @@ const LATE_COMMITS: usize = 4;
 const SUMS_2: usize = 8;
 const SUMS_3: usize = 16;
 
-const ESCAPED: usize = 1;
+pub(in crate::admin) const ESCAPED: usize = 1;
 const SAME_UUID: usize = 2;
 const LAST: usize = 8;
 
 /// A number of the journal, which begins with its highest byte.
-fn high(b: &[u8], at: usize) -> usize {
+pub(in crate::admin) fn high(b: &[u8], at: usize) -> usize {
     u32::from_be_bytes(b[at..at + 4].try_into().unwrap()) as usize
 }
-fn put_high(b: &mut [u8], at: usize, value: usize) {
+pub(in crate::admin) fn put_high(b: &mut [u8], at: usize, value: usize) {
     b[at..at + 4].copy_from_slice(&(value as u32).to_be_bytes());
 }
 
@@ -61,18 +61,38 @@ struct Copy {
     turn: usize,
     escaped: bool,
 }
-struct Log {
+pub(in crate::admin) struct Log {
     /// Where each block of the journal lies.
-    places: Vec<usize>,
-    head: Vec<u8>,
-    first: usize,
-    end: usize,
+    pub places: Vec<usize>,
+    pub head: Vec<u8>,
+    pub first: usize,
+    pub end: usize,
     /// The checksums of version 2, or of version 3.
     sums: usize,
     wide: bool,
     seed: u32,
 }
 impl Log {
+    /// What the superblock of a journal says of it.
+    pub fn new(head: Vec<u8>, places: Vec<usize>) -> Self {
+        let mut log = Self {
+            places,
+            first: high(&head, 20),
+            end: high(&head, 16),
+            sums: 0,
+            wide: false,
+            seed: crc32c(u32::MAX, &head[0x30..0x40]),
+            head,
+        };
+        let incompat = log.incompat();
+        log.sums = match incompat & (SUMS_2 | SUMS_3) {
+            0 => 0,
+            SUMS_2 => 2,
+            _ => 3,
+        };
+        log.wide = incompat & WIDE_NUMBERS != 0;
+        log
+    }
     fn incompat(&self) -> usize {
         if high(&self.head, 4) == 3 {
             0
@@ -90,17 +110,19 @@ impl Log {
         self.sums == 0 || self.sum(block, at) == high(block, at)
     }
     /// The block of the log after some others, which goes on from its start.
-    fn after(&self, at: usize, count: usize) -> usize {
+    pub fn after(&self, at: usize, count: usize) -> usize {
         self.first + (at - self.first + count) % (self.end - self.first)
     }
     /// What a descriptor block lists: a block of the volume, the flags, and the
     /// checksum of the data.
-    fn tags(&self, block: &[u8]) -> Option<Vec<(usize, usize, usize)>> {
+    pub fn tags(&self, block: &[u8]) -> Option<Vec<(usize, usize, usize)>> {
         let end = block.len() - if self.sums == 0 { 0 } else { 4 };
         let short = if self.sums == 3 {
             16
         } else {
-            8 + if self.wide { 4 } else { 0 }
+            // Two bytes that nothing uses end each entry of version 2: Debian's
+            // programs write and read them so.
+            8 + if self.wide { 4 } else { 0 } + if self.sums == 2 { 2 } else { 0 }
         };
         let (mut at, mut tags) = (12, Vec::new());
         loop {
@@ -123,7 +145,7 @@ impl Log {
     /// Without a length that can be true, all that the block has counts: a copy
     /// that is written by mistake can destroy a file. The answer says whether the
     /// length was true.
-    fn revoked(&self, block: &[u8]) -> (Vec<usize>, bool) {
+    pub fn revoked(&self, block: &[u8]) -> (Vec<usize>, bool) {
         let each = if self.wide { 8 } else { 4 };
         let end = block.len() - if self.sums == 0 { 0 } else { 4 };
         let count = high(block, 12);
@@ -259,25 +281,10 @@ impl Volume<'_> {
             return Ok(false);
         }
         let version = high(&head, 4);
-        let (end, first, start) = (high(&head, 16), high(&head, 20), high(&head, 28));
-        let mut log = Log {
-            places,
-            first,
-            end,
-            sums: 0,
-            wide: false,
-            seed: 0,
-            head,
-        };
-        let incompat = log.incompat();
-        let sums = incompat & (SUMS_2 | SUMS_3);
-        log.sums = match sums {
-            0 => 0,
-            SUMS_2 => 2,
-            _ => 3,
-        };
-        log.wide = incompat & WIDE_NUMBERS != 0;
-        log.seed = crc32c(u32::MAX, &log.head[0x30..0x40]);
+        let start = high(&head, 28);
+        let mut log = Log::new(head, places);
+        let (first, end) = (log.first, log.end);
+        let sums = log.incompat() & (SUMS_2 | SUMS_3);
         for (at, known, what) in [
             (
                 0x28,
@@ -788,6 +795,13 @@ fn a_descriptor_of_the_journal_is_read() {
     let tags = log.tags(&block).unwrap();
     assert_eq!(tags[0].0, 1 << 32 | 500);
     assert_eq!(tags.len(), 2);
+    // With checksums of version 2, two more bytes end each tag.
+    log.sums = 2;
+    let mut longer = vec![0; 1024];
+    longer[12..24].copy_from_slice(&block[12..24]);
+    longer[42..54].copy_from_slice(&block[40..52]);
+    assert_eq!(log.tags(&longer).unwrap()[1], (501, 10, 0));
+    log.sums = 0;
     // No tag is the last.
     assert!(log.tags(&[0; 1024]).is_none());
     assert_eq!((log.after(1000, 30), log.after(1023, 1)), (7, 1));

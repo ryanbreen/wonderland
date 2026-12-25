@@ -165,6 +165,8 @@ pub(super) struct Volume<'a> {
     /// How many there were before some of them got copies of blocks.
     pub in_pieces: Option<usize>,
     pub census: Census,
+    /// The blocks that a change by hand replaced, as they were staged before.
+    pub replaced: Option<BTreeMap<usize, Option<Vec<u8>>>>,
 }
 impl<'a> Volume<'a> {
     pub fn new(
@@ -222,6 +224,7 @@ impl<'a> Volume<'a> {
             fragmented: 0,
             in_pieces: None,
             census: Census::default(),
+            replaced: None,
             was: disk.sb.clone(),
             f,
             table,
@@ -441,10 +444,14 @@ impl<'a> Volume<'a> {
     }
     pub fn stage(&mut self, n: usize, block: Vec<u8>) {
         debug_assert_eq!(block.len(), self.disk.size);
+        if let Some(replaced) = &mut self.replaced {
+            let staged = &self.disk.staged;
+            replaced.entry(n).or_insert_with(|| staged.get(&n).cloned());
+        }
         self.disk.staged.insert(n, block);
     }
     /// The block that holds an inode, and the place in it.
-    fn inode_place(&self, n: usize) -> (usize, usize) {
+    pub fn inode_place(&self, n: usize) -> (usize, usize) {
         let i = (n - 1) % self.disk.ipg * self.disk.inode_bytes();
         let table = self.group((n - 1) / self.disk.ipg).table;
         (table + i / self.disk.size, i % self.disk.size)
@@ -761,11 +768,19 @@ impl<'a> Volume<'a> {
         }
         self.written = 0;
     }
-    pub fn write_superblock(&mut self) -> Result<()> {
+    /// Whether anything differs from what was read.
+    pub fn is_changed(&self) -> bool {
+        !self.disk.staged.is_empty() || !self.changed.is_empty() || self.disk.sb != self.was
+    }
+    /// Give the superblock its checksum.
+    pub fn seal(&mut self) {
         if self.disk.has_sums() {
             let sum = superblock_sum(&self.disk.sb);
             put32(&mut self.disk.sb, 1020, sum);
         }
+    }
+    pub fn write_superblock(&mut self) -> Result<()> {
+        self.seal();
         write(self.f, 1024, &self.disk.sb)
     }
 

@@ -72,7 +72,7 @@ pub(super) fn run(
         }
         Err(e) => return Err(e),
     };
-    let mut disk = if name == "debugfs" {
+    let disk = if name == "debugfs" {
         debug::open(&mut f, &p, path, out)?
     } else {
         Disk::load(&mut f)?
@@ -86,7 +86,7 @@ pub(super) fn run(
         return Err(bad());
     }
     match name {
-        "debugfs" if p.operands.len() == 1 => match debug::run(&mut disk, &mut f, &p, out)? {
+        "debugfs" if p.operands.len() == 1 => match debug::run(disk, &mut f, &p, out)? {
             0 => Ok(()),
             status => Err(reported(Vec::new(), status)),
         },

@@ -1,12 +1,16 @@
 //! The requests of debugfs. Edits are staged in memory, where every later
 //! request of the session sees them, and are written when the session ends.
+use super::super::check::{kind_of, Editor};
 use super::super::files::*;
 use super::super::layout::*;
 use super::*;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{btree_map::Entry, BTreeMap, BTreeSet};
 use std::io::BufRead;
 use std::os::unix::fs::{fchown, lchown, symlink, PermissionsExt};
 use std::time::Duration;
+mod change;
+mod index;
+mod log;
 
 /// Requests by name, with the operands each one takes and what it does.
 const REQUESTS: &[(&str, &str, &str)] = &[
@@ -70,6 +74,60 @@ const REQUESTS: &[(&str, &str, &str)] = &[
         "Change an inode",
     ),
     (
+        "write",
+        "write SOURCE FILE",
+        "Copy a file of the system into the image",
+    ),
+    ("mkdir", "mkdir DIRECTORY", "Make a directory"),
+    ("symlink", "symlink FILE TARGET", "Make a symbolic link"),
+    (
+        "mknod",
+        "mknod FILE p, or mknod FILE b|c MAJOR MINOR",
+        "Make a pipe or a device",
+    ),
+    (
+        "link, ln",
+        "ln FILE NAME",
+        "Give a file one more name, and leave its count of links",
+    ),
+    (
+        "unlink",
+        "unlink FILE",
+        "Take a name away, and leave the file and its count of links",
+    ),
+    (
+        "rm",
+        "rm FILE",
+        "Take a name away, and free the file with the last one",
+    ),
+    ("rmdir", "rmdir DIRECTORY", "Remove an empty directory"),
+    (
+        "kill_file",
+        "kill_file FILE",
+        "Free a file, and leave its names",
+    ),
+    ("clri", "clri FILE", "Fill an inode with zeros"),
+    (
+        "undelete, undel",
+        "undel INODE [FILE]",
+        "Bring a deleted file back, and give it a name",
+    ),
+    (
+        "list_deleted_inodes, lsdel",
+        "lsdel [SECONDS]",
+        "List deleted files, or those of the last SECONDS",
+    ),
+    (
+        "logdump",
+        "logdump [-acsOS] [-n COUNT] [-b BLOCK] [-i FILE] [-f JOURNAL] [OUTPUT]",
+        "Show what the journal holds",
+    ),
+    (
+        "htree_dump, htree",
+        "htree_dump DIRECTORY",
+        "Show the index of a directory",
+    ),
+    (
         "bmap",
         "bmap FILE NUMBER",
         "Find where a block of a file is stored",
@@ -82,11 +140,11 @@ const REQUESTS: &[(&str, &str, &str)] = &[
 /// missing and not as misspelled.
 const MISSING: &str = "show_debugfs_params params open_filesys open close_filesys close \
      freefrag e2freefrag feature features dirty_filesys dirty init_filesys \
-     change_root_directory chroot dump_extents extents ex filefrag link ln unlink mkdir \
-     rmdir rm kill_file copy_inode clri freei seti freeb setb modify_inode mi \
-     find_free_block ffb find_free_inode ffi expand_dir expand mknod list_deleted_inodes \
-     lsdel undelete undel write lcd set_block_group set_bg logdump htree_dump htree \
-     dx_hash hash dirsearch fallocate punch truncate symlink dump_unused set_current_time \
+     change_root_directory chroot dump_extents extents ex filefrag \
+     copy_inode freei seti freeb setb modify_inode mi \
+     find_free_block ffb find_free_inode ffi expand_dir expand \
+     lcd set_block_group set_bg \
+     dx_hash hash dirsearch fallocate punch truncate dump_unused set_current_time \
      supported_features dump_mmp set_mmp_value smmp extent_open eo zap_block zap \
      block_dump bdump bd ea_list ea_get ea_set ea_rm list_quota lq get_quota gq \
      inode_dump idump id journal_open jo journal_close jc journal_write jw journal_run jr \
@@ -182,17 +240,17 @@ fn uid(inode: &[u8]) -> usize {
 fn gid(inode: &[u8]) -> usize {
     word(inode, 24) | word(inode, 122) << 16
 }
-/// The type byte a directory entry carries for an inode's mode.
-fn kind(mode: usize) -> u8 {
+/// What the statistics call the type of a file.
+fn type_name(mode: usize) -> &'static str {
     match mode >> 12 {
-        8 => 1,
-        4 => 2,
-        2 => 3,
-        6 => 4,
-        1 => 5,
-        12 => 6,
-        10 => 7,
-        _ => 0,
+        1 => "FIFO",
+        2 => "character special",
+        4 => "directory",
+        6 => "block special",
+        8 => "regular",
+        10 => "symlink",
+        12 => "socket",
+        _ => "bad type",
     }
 }
 /// Seconds of the time stored at `at`, with the two bits of its extra word at
@@ -319,49 +377,45 @@ impl Disk {
         }
         Ok(())
     }
-    fn stat(&self, f: &mut File, n: usize, out: &mut impl Write) -> Result<()> {
-        let b = self.load_inode(f, n)?;
-        let mode = mode(&b);
-        let kind = match mode >> 12 {
-            1 => "FIFO",
-            2 => "character special",
-            4 => "directory",
-            6 => "block special",
-            8 => "regular",
-            10 => "symlink",
-            12 => "socket",
-            _ => "bad type",
-        };
+    /// Show the fields of an inode, each line after `lead`.
+    fn fields(
+        &self,
+        n: usize,
+        b: &[u8],
+        (lead, kind): (&str, String),
+        out: &mut impl Write,
+    ) -> Result<()> {
+        let mode = mode(b);
         writeln!(
             out,
-            "Inode: {n}   Type: {kind}    Mode:  0{:03o}   Flags: 0x{:x}",
+            "{lead}Inode: {n}   Type: {kind}Mode:  0{:03o}   Flags: 0x{:x}",
             mode & 4095,
-            long(&b, 32)
+            long(b, 32)
         )?;
-        let extra = extra(&b)?;
-        write!(out, "Generation: {}    Version: 0x", long(&b, 100))?;
+        let extra = extra(b)?;
+        write!(out, "{lead}Generation: {}    Version: 0x", long(b, 100))?;
         if extra >= 28 {
-            write!(out, "{:08x}:", long(&b, 152))?;
+            write!(out, "{:08x}:", long(b, 152))?;
         }
-        writeln!(out, "{:08x}", long(&b, 36))?;
-        write!(out, "User: {:5}   Group: {:5}", uid(&b), gid(&b))?;
+        writeln!(out, "{:08x}", long(b, 36))?;
+        write!(out, "{lead}User: {:5}   Group: {:5}", uid(b), gid(b))?;
         if extra >= 32 {
-            write!(out, "   Project: {:5}", long(&b, 156))?;
+            write!(out, "   Project: {:5}", long(b, 156))?;
         }
-        writeln!(out, "   Size: {}", length(&b))?;
+        writeln!(out, "   Size: {}", length(b))?;
         // The Hurd uses some fields in its own way.
         let hurd = long(&self.sb, 72) == 1;
-        write!(out, "File ACL: {}", attribute_block(&b))?;
+        write!(out, "{lead}File ACL: {}", attribute_block(b))?;
         if hurd {
-            write!(out, " Translator: {}", long(&b, 36))?;
+            write!(out, " Translator: {}", long(b, 36))?;
         }
         let (number, size) = if hurd { (b[116], b[117]) } else { (0, 0) };
         writeln!(
             out,
-            "\nLinks: {}   Blockcount: {}\nFragment:  Address: {}    Number: {number}    Size: {size}",
-            word(&b, 26),
-            long(&b, 28) | if hurd { 0 } else { word(&b, 116) << 32 },
-            long(&b, 112),
+            "\n{lead}Links: {}   Blockcount: {}\n{lead}Fragment:  Address: {}    Number: {number}    Size: {size}",
+            word(b, 26),
+            long(b, 28) | if hurd { 0 } else { word(b, 116) << 32 },
+            long(b, 112),
         )?;
         let zone = zone();
         let date = |seconds| {
@@ -378,30 +432,36 @@ impl Disk {
             if at + 4 > 128 + extra {
                 continue;
             }
-            let sec = long(&b, at);
+            let sec = long(b, at);
             if sub + 4 <= 128 + extra {
-                write!(out, "{key:>6}: 0x{sec:08x}:{:08x}", long(&b, sub))?;
+                write!(out, "{lead}{key:>6}: 0x{sec:08x}:{:08x}", long(b, sub))?;
             } else {
-                write!(out, "{key}: 0x{sec:08x}")?;
+                write!(out, "{lead}{key}: 0x{sec:08x}")?;
             }
-            writeln!(out, " -- {}", date(shown_seconds(&b, at, sub)?)?)?;
+            writeln!(out, " -- {}", date(shown_seconds(b, at, sub)?)?)?;
         }
         // The time of removal has no extra word, so that of the change of the
         // inode stands in for it.
-        let removed = long(&b, 20);
+        let removed = long(b, 20);
         if removed != 0 {
             if 136 <= 128 + extra {
-                let more = long(&b, 132);
-                write!(out, " dtime: 0x{removed:08x}:({more:08x})")?;
+                let more = long(b, 132);
+                write!(out, "{lead} dtime: 0x{removed:08x}:({more:08x})")?;
             } else {
-                write!(out, "dtime: 0x{removed:08x}")?;
+                write!(out, "{lead}dtime: 0x{removed:08x}")?;
             }
-            let shown = date(shown_seconds(&b, 20, 132)?)?;
+            let shown = date(shown_seconds(b, 20, 132)?)?;
             writeln!(out, " -- {shown}")?;
         }
         if b.len() > 128 {
             writeln!(out, "Size of extra inode fields: {extra}")?;
         }
+        Ok(())
+    }
+    fn stat(&self, f: &mut File, n: usize, out: &mut impl Write) -> Result<()> {
+        let b = self.load_inode(f, n)?;
+        let mode = mode(&b);
+        self.fields(n, &b, ("", format!("{}    ", type_name(mode))), out)?;
         let attributes = self.attributes(f, &b)?;
         if !attributes.is_empty() {
             writeln!(out, "Extended attributes:")?;
@@ -690,23 +750,19 @@ struct Copied {
 struct Session {
     cwd: usize,
     writable: bool,
-    /// Whether the image is one that can be changed.
-    classic: bool,
     /// Whether the bitmaps were read.
     bitmaps: bool,
-    /// Whether the superblock changed.
-    super_changed: bool,
     /// Requests that do not exist here, which set the exit status.
     unknown: usize,
 }
 impl Session {
-    fn writable(&self) -> Result<()> {
+    fn writable(&self, ed: &Editor) -> Result<()> {
         if !self.writable {
-            refuse("Filesystem opened read/only")
-        } else if !self.classic {
-            refuse("cannot change this file system: only classic ext2 is supported")
-        } else {
-            Ok(())
+            return refuse("Filesystem opened read/only");
+        }
+        match ed.refused() {
+            Some(why) => refuse(format!("cannot change this file system: {why}")),
+            None => Ok(()),
         }
     }
     fn mapped(&self) -> Result<()> {
@@ -1010,7 +1066,7 @@ impl Session {
             wanted.push(n as usize);
         }
         writeln!(out, "Inode\tPathname")?;
-        let scan = d.each(f, "ncheck", |f, dir, b| {
+        let scan = d.each(f, ("ncheck", true), |f, dir, b| {
             if !is_directory(b) {
                 return Ok(true);
             }
@@ -1034,9 +1090,7 @@ impl Session {
                     let mut damaged = None;
                     if set.contains('c') && d.incompat() & FILETYPE != 0 {
                         match d.inode(f, e.inode) {
-                            Ok(b) if kind(mode(&b)) != e.kind => {
-                                write!(out, "  <--- BAD FILETYPE")?
-                            }
+                            Ok(b) if kind_of(&b) != e.kind => write!(out, "  <--- BAD FILETYPE")?,
                             Ok(_) => {}
                             Err(e) => damaged = Some(e),
                         }
@@ -1064,7 +1118,7 @@ impl Session {
             }
         }
         let mut owner: BTreeMap<u64, Option<usize>> = wanted.iter().map(|&n| (n, None)).collect();
-        d.each(f, "icheck", |f, n, b| {
+        d.each(f, ("icheck", true), |f, n, b| {
             let mut note = |block: usize, count: usize| {
                 for (_, slot) in owner.range_mut(block as u64..(block + count) as u64) {
                     slot.get_or_insert(n);
@@ -1127,115 +1181,69 @@ impl Session {
         }
         Ok(())
     }
-    fn set_inode(
-        &self,
-        d: &mut Disk,
-        f: &mut File,
-        rest: &[&[u8]],
-        out: &mut impl Write,
-    ) -> Result<()> {
-        if rest == [b"-l"] {
-            return writeln!(
-                out,
-                "uid           0 to 4294967295\n\
-                 gid           0 to 4294967295\n\
-                 links_count   0 to 65535\n\
-                 generation    0 to 4294967295"
-            );
-        }
-        let &[path, field, text] = rest else {
-            return Err(usage());
+    /// List the files that were deleted and still say which blocks they had, with how
+    /// many of these are free.
+    fn deleted(&self, d: &Disk, f: &mut File, rest: &[&[u8]], out: &mut impl Write) -> Result<()> {
+        let since = match *rest {
+            [] => 0,
+            [text] => match natural(text) {
+                Some(n) => now()?.saturating_sub(n as usize),
+                None => return refuse(format!("Bad time - {}", show(text))),
+            },
+            _ => return Err(usage()),
         };
-        self.writable()?;
-        let n = d.resolve(f, self.cwd, path)?;
-        let name = show(field);
-        let (low, high, limit) = match field {
-            b"uid" => (2, Some(120), u32::MAX),
-            b"gid" => (24, Some(122), u32::MAX),
-            b"links_count" => (26, None, u32::from(u16::MAX)),
-            b"generation" => (100, None, u32::MAX),
-            _ => return refuse(format!("cannot set the field {name}")),
-        };
-        let value = field_value(&name, text, u64::from(limit))?;
-        let offset = d.inode_offset(f, n)?;
-        // A damaged descriptor may lead to other metadata of its group.
-        let g = (n - 1) / d.ipg;
-        let (group, copies) = (d.group(f, g)?, d.copies(g));
-        let table = group.table..group.table + d.table;
-        let ahead = copies.superblock.iter().len()
-            + copies.descriptors.map_or(0, |(_, count)| count)
-            + copies.reserved;
-        if table.start < d.base(g) + ahead
-            || table.contains(&group.block_map)
-            || table.contains(&group.inode_map)
-        {
-            return Err(BAD_TABLE.into());
-        }
-        let (block, at) = (offset / d.size, offset % d.size);
-        let mut data = d.block(f, block)?;
-        if field == b"generation" {
-            put32(&mut data, at + low, value);
-        } else {
-            put(&mut data, at + low, value & 0xffff);
-        }
-        if let Some(high) = high {
-            put(&mut data, at + high, value >> 16);
-        }
-        d.staged.insert(block, data);
-        Ok(())
-    }
-    fn set_super(&mut self, d: &mut Disk, rest: &[&[u8]], out: &mut impl Write) -> Result<()> {
-        if rest == [b"-l"] {
-            return writeln!(
-                out,
-                "mnt_count       0 to 65535\n\
-                 max_mnt_count   -32768 to 32767\n\
-                 volume_name     at most 16 bytes\n\
-                 last_mounted    at most 64 bytes"
-            );
-        }
-        let &[field, text] = rest else {
-            return Err(usage());
-        };
-        self.writable()?;
-        match field {
-            b"volume_name" | b"last_mounted" => {
-                let range = if field == b"volume_name" {
-                    120..136
-                } else {
-                    136..200
+        self.mapped()?;
+        let mut maps = BTreeMap::new();
+        let mut found = Vec::new();
+        d.each(f, ("lsdel", false), |f, n, inode| {
+            let time = long(inode, 20);
+            if time == 0 || time < since {
+                return Ok(true);
+            }
+            let mut runs = Vec::new();
+            // What comes before a damaged place still counts.
+            let _ = d.walk(f, n, inode, &mut runs);
+            let (mut all, mut free) = (0, 0);
+            for block in runs.iter().flat_map(|run| run.block..run.block + run.count) {
+                all += 1;
+                let Some(at) = block.checked_sub(d.first) else {
+                    continue;
                 };
-                if text.len() > range.len() {
-                    return Err(Error::other(Plain(format!(
-                        "Error maximum size for {} is {}.",
-                        show(field),
-                        range.len()
-                    ))));
+                let g = at / d.per;
+                if let Entry::Vacant(place) = maps.entry(g) {
+                    let group = d.group(f, g)?;
+                    place.insert(d.block_map(f, g, &group)?);
                 }
-                store(&mut d.sb[range], text)
+                free += usize::from(!bit(&maps[&g], at % d.per / d.ratio));
             }
-            b"mnt_count" => {
-                let value = field_value("mnt_count", text, u64::from(u16::MAX))?;
-                put(&mut d.sb, 52, value)
+            if all > 0 {
+                let line = format!(
+                    "{n:6} {:6} {:6o} {:6} {free:6}/{all:6} ",
+                    uid(inode),
+                    mode(inode),
+                    length(inode)
+                );
+                found.push((time, n, line));
             }
-            b"max_mnt_count" => {
-                let value = match text.strip_prefix(b"-").and_then(natural) {
-                    Some(n @ 0..=0x8000) => (n as usize).wrapping_neg() & 0xffff,
-                    _ => field_value("max_mnt_count", text, i16::MAX as u64)?,
-                };
-                put(&mut d.sb, 54, value)
-            }
-            _ => return refuse(format!("cannot set the field {}", show(field))),
+            Ok(true)
+        })
+        .map_err(|e| scanning(e, "doing inode scan"))?;
+        found.sort();
+        writeln!(
+            out,
+            " Inode  Owner  Mode    Size      Blocks   Time deleted"
+        )?;
+        let zone = zone();
+        for (time, _, line) in &found {
+            writeln!(out, "{line}{}", super::super::header::date(&zone, *time)?)?;
         }
-        self.super_changed = true;
-        Ok(())
+        writeln!(out, "{} deleted inodes found.", found.len())
     }
     /// Carry out the request `name`, one of the first names in `REQUESTS`.
     /// `cmd` is what was typed. The answer is false when the session is over.
     fn request(
         &mut self,
-        d: &mut Disk,
-        f: &mut File,
+        ed: &mut Editor,
         (name, cmd): (&str, &str),
         rest: &[&[u8]],
         out: &mut impl Write,
@@ -1244,6 +1252,10 @@ impl Session {
             [path] => Ok(*path),
             _ => Err(usage()),
         };
+        if self.change(ed, name, rest, out)? {
+            return Ok(true);
+        }
+        let (d, f) = ed.view();
         match name {
             "quit" => return Ok(false),
             "list_requests" => {
@@ -1366,20 +1378,15 @@ impl Session {
             "ncheck" => self.names(d, f, rest, out)?,
             "icheck" => self.owners(d, f, rest, out)?,
             "testb" => self.blocks_in_use(d, f, rest, out)?,
-            "set_inode_field" => self.set_inode(d, f, rest, out)?,
-            "set_super_value" => self.set_super(d, rest, out)?,
+            "list_deleted_inodes" => self.deleted(d, f, rest, out)?,
+            "logdump" => self.dump_log(d, f, rest, out)?,
+            "htree_dump" => self.dump_index(d, f, one()?, out)?,
             _ => return refuse("not a request"),
         }
         Ok(true)
     }
     /// Carry out one line, and report on standard error what went wrong.
-    fn line(
-        &mut self,
-        d: &mut Disk,
-        f: &mut File,
-        line: &[u8],
-        out: &mut impl Write,
-    ) -> Result<bool> {
+    fn line(&mut self, ed: &mut Editor, line: &[u8], out: &mut impl Write) -> Result<bool> {
         let mut err = bu_sys::messages();
         let Some(parts) = words(line) else {
             writeln!(err, "debugfs: Unbalanced quotes in command line")?;
@@ -1404,7 +1411,7 @@ impl Session {
         };
         let name = names.split(", ").next().unwrap_or(names);
         let mut screen = Screen(out);
-        let e = match self.request(d, f, (name, &cmd), rest, &mut screen) {
+        let e = match self.request(ed, (name, &cmd), rest, &mut screen) {
             Ok(more) => return Ok(more),
             Err(e) => e,
         };
@@ -1427,18 +1434,19 @@ impl Session {
 
 /// Run the session, and return the exit status: the number of requests in a
 /// script or an argument that do not exist here.
-pub(super) fn run(d: &mut Disk, f: &mut File, p: &Parsed<'_>, out: &mut impl Write) -> Result<u8> {
+pub(super) fn run(d: Disk, f: &mut File, p: &Parsed<'_>, out: &mut impl Write) -> Result<u8> {
+    let writable = flag(p, "w") && !flag(p, "c");
+    let mut ed = Editor::new(f, d, writable)?;
+    ed.held_back = value(p, "z").is_some();
     let mut session = Session {
         cwd: 2,
-        writable: flag(p, "w") && !flag(p, "c"),
-        classic: Disk::load(f).is_ok(),
+        writable,
         bitmaps: !flag(p, "c"),
-        super_changed: false,
         unknown: 0,
     };
     let script = value(p, "f");
     if let Some(request) = value(p, "R") {
-        session.line(d, f, request.as_bytes(), out)?;
+        session.line(&mut ed, request.as_bytes(), out)?;
     } else {
         let input: Box<dyn Read> = match script {
             Some(s) if s != "-" => Box::new(File::open(s).map_err(|e| {
@@ -1472,27 +1480,17 @@ pub(super) fn run(d: &mut Disk, f: &mut File, p: &Parsed<'_>, out: &mut impl Wri
                 }
             }
             // A script goes on to its end, as the original's does.
-            if !session.line(d, f, &line, out)? && script.is_none() {
+            if !session.line(&mut ed, &line, out)? && script.is_none() {
                 break;
             }
         }
     }
-    if session.super_changed {
-        put32(&mut d.sb, 48, now()?);
-        let block = 1024 / d.size;
-        let mut sb = d.block(f, block)?;
-        let start = 1024 % d.size;
-        sb[start..start + 1024].copy_from_slice(&d.sb);
-        d.staged.insert(block, sb);
-    }
-    if !d.staged.is_empty() {
-        if let Some(log) = value(p, "z") {
-            undo::save(log, f, d.size, &d.staged, &d.sb)?
-        }
-        for (block, data) in std::mem::take(&mut d.staged).into_iter().rev() {
-            write(f, block * d.size, &data)?
-        }
-        f.sync_all()?;
+    if writable {
+        let log = value(p, "z");
+        let mut save = |f: &mut File, size, changes: &undo::Changes, after: &[u8]| {
+            log.map_or(Ok(()), |log| undo::save(log, f, size, changes, after))
+        };
+        ed.finish(log.is_some().then_some(&mut save))?;
     }
     let scripted = script.is_some() || value(p, "R").is_some();
     Ok(if scripted {
@@ -1507,9 +1505,7 @@ fn reader() -> Session {
     Session {
         cwd: 2,
         writable: false,
-        classic: true,
         bitmaps: true,
-        super_changed: false,
         unknown: 0,
     }
 }
@@ -1592,11 +1588,12 @@ fn an_edit_stays_in_the_table_of_inodes() {
     let set = |f: &mut File, change: fn(&mut Disk)| {
         let mut disk = Disk::load(f).unwrap();
         change(&mut disk);
+        let mut ed = Editor::new(f, disk, true).unwrap();
         let mut session = reader();
         session.writable = true;
         let words: [&[u8]; 3] = [b"<12>", b"links_count", b"2"];
-        let done = session.set_inode(&mut disk, f, &words, &mut Vec::new());
-        done.is_ok() && !disk.staged.is_empty()
+        let done = session.set_inode(&mut ed, &words, &mut Vec::new());
+        done.is_ok() && !ed.view().0.staged.is_empty()
     };
     assert!(set(&mut f, |_| ()));
     // The table lies in the group before its own.

@@ -153,6 +153,11 @@ impl Volume<'_> {
         if self.free.is_some() {
             return Ok(Error::other(Halt::Stopped));
         }
+        if self.replaced.is_some() {
+            // Only the change that was asked for by hand is given up.
+            let text = "Could not allocate block in ext2 filesystem ";
+            return Ok(Error::other(text));
+        }
         self.forget();
         self.tally.errors = true;
         self.say(&format!(

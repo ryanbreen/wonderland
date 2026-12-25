@@ -526,6 +526,18 @@ impl Disk {
                 Error::other("Couldn't find journal superblock magic numbers")
             });
         }
+        let fast = self.compat() & FAST_COMMIT != 0;
+        self.journal_head(&b, (own, fast), out)
+    }
+    /// Show what the superblock of a journal says. `own` says that the file system
+    /// holds the journal, and `fast` that a part of it is kept for fast commits.
+    pub(super) fn journal_head(
+        &self,
+        b: &[u8],
+        (own, fast): (bool, bool),
+        out: &mut impl Write,
+    ) -> Result<()> {
+        let long = |at: usize| u32::from_be_bytes(b[at..at + 4].try_into().unwrap()) as usize;
         let (size, blocks) = (long(12), long(16));
         let (compat, incompat) = (long(36), long(40));
         let mut names = features(compat, &[(0, "journal_checksum")], "FEATURE_C");
@@ -547,12 +559,7 @@ impl Disk {
         if size != self.size {
             row(out, "Journal block size:", size)?;
         }
-        // Without a number of their own, fast commits have 256 blocks.
-        let fast = match (self.compat() & FAST_COMMIT, long(0x54)) {
-            (0, _) => 0,
-            (_, 0) => 256,
-            (_, n) => n,
-        };
+        let fast = if fast { kept_for_fast(b) } else { 0 };
         row(out, "Total journal blocks:", blocks)?;
         row(
             out,
@@ -571,7 +578,7 @@ impl Disk {
         }
         if !own || users > 1 {
             for i in 0..users.min(48) {
-                let user = uuid_at(&b, 256 + 16 * i);
+                let user = uuid_at(b, 256 + 16 * i);
                 let label = if i == 0 { "Journal users:" } else { "" };
                 if user.0 == [0; 16] {
                     row(out, label, "<none>")?;
@@ -653,5 +660,14 @@ impl Disk {
             writeln!(out)?;
         }
         Ok(())
+    }
+}
+
+/// How many blocks a journal with fast commits keeps for them.
+pub(super) fn kept_for_fast(head: &[u8]) -> usize {
+    // Without a number of their own, fast commits have 256 blocks.
+    match u32::from_be_bytes(head[0x54..0x58].try_into().unwrap()) {
+        0 => 256,
+        n => n as usize,
     }
 }

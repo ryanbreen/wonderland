@@ -1,0 +1,4 @@
+debugfs 1.47.2 (1-Jan-2025)
+htree: Not a directory
+none: File not found by ext2_lookup 
+htree: Not a hash-indexed directory
