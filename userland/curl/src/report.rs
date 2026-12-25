@@ -20,6 +20,8 @@ use std::{
 pub(crate) struct Report {
     /// When the transfer began, and its last request.
     pub(crate) start: Instant,
+    /// When the turn of the transfer came.
+    pub(crate) since: Instant,
     pub(crate) hop: Instant,
     /// Points in time after the start, each a sum over the redirects.
     pub(crate) lookup: Duration,
@@ -107,6 +109,7 @@ impl Report {
         let none = Duration::ZERO;
         Self {
             start: now,
+            since: now,
             hop: now,
             lookup: none,
             connect: none,
@@ -350,7 +353,7 @@ impl Report {
             "remote_port" => port(self.remote.1),
             "scheme" => Text(self.scheme.map(|scheme| match scheme {
                 // As the reference has them.
-                "ws" | "wss" => scheme.to_ascii_uppercase().into(),
+                "scp" | "sftp" | "ws" | "wss" => scheme.to_ascii_uppercase().into(),
                 _ => scheme.into(),
             })),
             "size_download" => size(self.size),

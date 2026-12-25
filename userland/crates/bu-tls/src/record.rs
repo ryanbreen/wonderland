@@ -123,42 +123,6 @@ pub(super) const OLDER: [Suite; 31] = [
     cbc(0xc01d, Kind::Aes128, 160, By::Password),
 ];
 
-pub(super) fn hash(bits: usize, bytes: &[u8]) -> Vec<u8> {
-    let (name, length) = match bits {
-        160 => ("sha1", None),
-        _ => ("sha2", Some(bits)),
-    };
-    let mut d = bu_hash::new(name, length).unwrap();
-    d.update(bytes);
-    d.finish()
-}
-
-/// What goes ahead of the text in the inner and the outer hash of RFC 2104.
-pub(super) fn pads(bits: usize, key: &[u8]) -> (Vec<u8>, Vec<u8>) {
-    let block = if bits > 256 { 128 } else { 64 };
-    // The secret of a field can be longer.
-    let short;
-    let key = if key.len() > block {
-        short = hash(bits, key);
-        &short
-    } else {
-        key
-    };
-    let mut inner = vec![0x36; block];
-    let mut outer = vec![0x5c; block];
-    for (i, b) in key.iter().enumerate() {
-        inner[i] ^= b;
-        outer[i] ^= b;
-    }
-    (inner, outer)
-}
-pub(super) fn hmac(bits: usize, key: &[u8], msg: &[u8]) -> Vec<u8> {
-    let (mut inner, mut outer) = pads(bits, key);
-    inner.extend(msg);
-    outer.extend(hash(bits, &inner));
-    hash(bits, &outer)
-}
-
 /// The proof that a side knows a secret and saw these messages (RFC 8446
 /// section 4.4.4).
 pub(super) fn finish(bits: usize, secret: &[u8], messages: &[u8]) -> Vec<u8> {

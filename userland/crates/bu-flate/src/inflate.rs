@@ -375,7 +375,7 @@ impl Inflater {
             out: &mut out,
             buf: &mut self.buf,
             pos: WINDOW,
-            full: false,
+            oldest: WINDOW,
         };
         let result = blocks(&mut bits, &mut history, &mut self.dynamic, window, work);
         // gzip(1) gives out all of a stream that is cut, and whole windows of one
@@ -393,7 +393,8 @@ struct History<'a, W> {
     out: &'a mut W,
     buf: &'a mut [u8; ROOM],
     pos: usize,
-    full: bool,
+    // The first byte that a match can reach.
+    oldest: usize,
 }
 impl<W: Write> History<'_, W> {
     // Keep the preceding window contiguous with the output in progress.
@@ -406,7 +407,7 @@ impl<W: Write> History<'_, W> {
             self.pos -= BATCH;
             self.out.write_all(&self.buf[WINDOW..FULL])?;
             self.buf.copy_within(BATCH..end, 0);
-            self.full = true;
+            self.oldest = self.oldest.saturating_sub(BATCH);
         }
         Ok(())
     }
@@ -630,7 +631,7 @@ fn careful(
                 return Err(corrupt());
             }
             work.charge(length as u64)?;
-            if distance > history.pos - history.oldest() {
+            if distance > history.pos - history.oldest {
                 return Err(corrupt());
             }
             copy(history.buf, history.pos, distance, length);
@@ -641,12 +642,47 @@ fn careful(
     Ok(false)
 }
 
-impl<W> History<'_, W> {
-    fn oldest(&self) -> usize {
-        if self.full {
-            0
-        } else {
-            WINDOW
+// Decode as much of a block as the fast path can. Returns true at the end of
+// the block.
+fn quick(
+    bits: &mut Bits<impl BufRead>,
+    trees: &Trees,
+    history: &mut History<impl Write>,
+    window: usize,
+    work: &mut Work,
+) -> io::Result<bool> {
+    let span = bits.input.fill_buf()?;
+    // An output byte costs at most two steps. Leave the last pass
+    // before a work limit to the exact path.
+    let budget = match work.limit {
+        Some(limit) => (limit.saturating_sub(work.steps) / 2).saturating_sub(300),
+        None => u64::MAX,
+    };
+    if span.len() < SPARE || budget == 0 {
+        return Ok(false);
+    }
+    let mut word = Word {
+        low: bits.low,
+        left: bits.left,
+        at: 0,
+    };
+    let start = history.pos;
+    let limit = start.saturating_add(usize::try_from(budget).unwrap_or(usize::MAX));
+    let reach = (history.oldest, window);
+    let (stop, pos, matches) = tokens(trees, span, &mut word, history.buf, start, limit, reach);
+    // Return the whole bytes after the last token.
+    let left = word.left & 63;
+    bits.input.consume(word.at - (left / 8) as usize);
+    bits.left = left % 8;
+    bits.low = word.low & ((1 << bits.left) - 1);
+    work.charge((pos - start) as u64 + matches)?;
+    history.advance(pos - start)?;
+    match stop {
+        Stop::Short => Ok(false),
+        Stop::End => work.charge(1).map(|()| true),
+        Stop::Corrupt(length) => {
+            work.charge(1 + length as u64)?;
+            Err(corrupt())
         }
     }
 }
@@ -659,44 +695,34 @@ fn compressed(
     work: &mut Work,
 ) -> io::Result<()> {
     loop {
-        let span = bits.input.fill_buf()?;
-        // An output byte costs at most two steps. Leave the last pass
-        // before a work limit to the exact path.
-        let budget = match work.limit {
-            Some(limit) => (limit.saturating_sub(work.steps) / 2).saturating_sub(300),
-            None => u64::MAX,
-        };
-        if span.len() >= SPARE && budget > 0 {
-            let mut word = Word {
-                low: bits.low,
-                left: bits.left,
-                at: 0,
-            };
-            let start = history.pos;
-            let limit = start.saturating_add(usize::try_from(budget).unwrap_or(usize::MAX));
-            let reach = (history.oldest(), window);
-            let (stop, pos, matches) =
-                tokens(trees, span, &mut word, history.buf, start, limit, reach);
-            // Return the whole bytes after the last token.
-            let left = word.left & 63;
-            bits.input.consume(word.at - (left / 8) as usize);
-            bits.left = left % 8;
-            bits.low = word.low & ((1 << bits.left) - 1);
-            work.charge((pos - start) as u64 + matches)?;
-            history.advance(pos - start)?;
-            match stop {
-                Stop::Short => (),
-                Stop::End => return work.charge(1),
-                Stop::Corrupt(length) => {
-                    work.charge(1 + length as u64)?;
-                    return Err(corrupt());
-                }
-            }
-        }
-        if careful(bits, trees, history, window, work)? {
+        if quick(bits, trees, history, window, work)?
+            || careful(bits, trees, history, window, work)?
+        {
             return Ok(());
         }
     }
+}
+
+static FIXED_TREES: std::sync::LazyLock<Trees> = std::sync::LazyLock::new(|| {
+    let mut trees = Trees::new();
+    trees.literal.literals(&FIXED).expect("fixed literal codes");
+    trees
+        .distance
+        .distances(&[5; 32])
+        .expect("fixed distance codes");
+    trees
+});
+
+// The size of a stored block, which begins at a whole byte (§3.2.4).
+fn stored(bits: &mut Bits<impl BufRead>) -> io::Result<usize> {
+    bits.low = 0;
+    bits.left = 0;
+    let [a, b, c, d] = read(bits.input)?;
+    let n = usize::from(u16::from_le_bytes([a, b]));
+    if n ^ usize::from(u16::from_le_bytes([c, d])) != 65535 {
+        return Err(corrupt());
+    }
+    Ok(n)
 }
 
 fn blocks(
@@ -706,27 +732,12 @@ fn blocks(
     window: usize,
     work: &mut Work,
 ) -> io::Result<()> {
-    static FIXED_TREES: std::sync::LazyLock<Trees> = std::sync::LazyLock::new(|| {
-        let mut trees = Trees::new();
-        trees.literal.literals(&FIXED).expect("fixed literal codes");
-        trees
-            .distance
-            .distances(&[5; 32])
-            .expect("fixed distance codes");
-        trees
-    });
     loop {
         work.charge(1)?;
         let last = bits.take(1)? != 0;
         let kind = bits.take(2)?;
         if kind == 0 {
-            bits.low = 0;
-            bits.left = 0;
-            let [a, b, c, d] = read(bits.input)?;
-            let mut n = usize::from(u16::from_le_bytes([a, b]));
-            if n ^ usize::from(u16::from_le_bytes([c, d])) != 65535 {
-                return Err(corrupt());
-            }
+            let mut n = stored(bits)?;
             work.charge(n as u64)?;
             while n > 0 {
                 let start = history.pos;
@@ -752,4 +763,140 @@ fn blocks(
             return Ok(());
         }
     }
+}
+
+/// Decodes a zlib stream (RFC 1950) that comes in parts, each of which was flushed:
+/// what went into a part comes out of it, and the next one goes on from there.
+pub struct Unpacker {
+    buf: Box<[u8; ROOM]>,
+    oldest: usize,
+    trees: Trees,
+    within: Within,
+    low: u64,
+    left: u32,
+    /// The bytes of an item that a part does not end.
+    rest: Vec<u8>,
+}
+/// Where in the stream a part ended.
+#[derive(Clone, Copy)]
+enum Within {
+    Start,
+    Between,
+    Stored(usize),
+    Fixed,
+    Dynamic,
+}
+impl Default for Unpacker {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+impl Unpacker {
+    pub fn new() -> Self {
+        Self {
+            buf: vec![0; ROOM].into_boxed_slice().try_into().unwrap(),
+            oldest: WINDOW,
+            trees: Trees::new(),
+            within: Within::Start,
+            low: 0,
+            left: 0,
+            rest: Vec::new(),
+        }
+    }
+    /// What the next part holds.
+    pub fn unpack(&mut self, part: &[u8], work: &mut Work) -> io::Result<Vec<u8>> {
+        let mut out = Vec::new();
+        let input = [&std::mem::take(&mut self.rest)[..], part].concat();
+        let mut input = &input[..];
+        let mut bits = Bits {
+            input: &mut input,
+            low: self.low,
+            left: self.left,
+        };
+        let mut history = History {
+            out: &mut out,
+            buf: &mut self.buf,
+            pos: WINDOW,
+            oldest: self.oldest,
+        };
+        loop {
+            let trees = match self.within {
+                Within::Fixed => Some(&*FIXED_TREES),
+                Within::Dynamic => Some(&self.trees),
+                _ => None,
+            };
+            if let Some(trees) = trees {
+                if quick(&mut bits, trees, &mut history, WINDOW, work)? {
+                    self.within = Within::Between;
+                }
+            }
+            // An item that the part does not end is read again with the next one.
+            let before = (*bits.input, bits.low, bits.left);
+            let within = match (self.within, trees) {
+                (Within::Start, _) => read(bits.input).and_then(|head| match head {
+                    // RFC 1950 section 2.2: DEFLATE with a window that it can have,
+                    // and no dictionary.
+                    [a, b] if a & 15 == 8 && a < 128 && b & 32 == 0 => {
+                        match u16::from_be_bytes(head) % 31 {
+                            0 => Ok(Within::Between),
+                            _ => Err(corrupt()),
+                        }
+                    }
+                    _ => Err(corrupt()),
+                }),
+                (Within::Between, _) => between(&mut bits, &mut self.trees, work),
+                (Within::Stored(n), _) => {
+                    let take = n.min(FULL - history.pos).min(bits.input.len());
+                    let (now, rest) = bits.input.split_at(take);
+                    history.buf[history.pos..history.pos + take].copy_from_slice(now);
+                    *bits.input = rest;
+                    history.advance(take)?;
+                    work.charge(take as u64)?;
+                    match n - take {
+                        0 => Ok(Within::Between),
+                        _ if take == 0 => break,
+                        left => Ok(Within::Stored(left)),
+                    }
+                }
+                (within, Some(trees)) => careful(&mut bits, trees, &mut history, WINDOW, work)
+                    .map(|end| if end { Within::Between } else { within }),
+                _ => break,
+            };
+            match within {
+                Ok(within) => self.within = within,
+                Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => {
+                    (*bits.input, bits.low, bits.left) = before;
+                    break;
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        (self.low, self.left) = (bits.low, bits.left);
+        self.rest = bits.input.to_vec();
+        let end = history.pos;
+        self.oldest = history.oldest.saturating_sub(end - WINDOW);
+        out.extend(&self.buf[WINDOW..end]);
+        self.buf.copy_within(end - WINDOW..end, 0);
+        Ok(out)
+    }
+}
+// The start of a block (§3.2.3). None comes after the last one.
+fn between(
+    bits: &mut Bits<impl BufRead>,
+    trees: &mut Trees,
+    work: &mut Work,
+) -> io::Result<Within> {
+    work.charge(1)?;
+    if bits.take(1)? != 0 {
+        return Err(corrupt());
+    }
+    Ok(match bits.take(2)? {
+        0 => Within::Stored(stored(bits)?),
+        1 => Within::Fixed,
+        2 => {
+            trees.read(bits, work)?;
+            Within::Dynamic
+        }
+        _ => return Err(corrupt()),
+    })
 }

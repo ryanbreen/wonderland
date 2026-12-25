@@ -2,38 +2,206 @@
 .SH NAME
 sar \- display current or recorded system activity
 .SH SYNOPSIS
-.B sar [REPORTS] [\-f [FILE] | \-o [FILE]] [INTERVAL [COUNT]]
+.B sar [REPORT ...] [OPTION ...] [\-o [FILE]] INTERVAL [COUNT]
+.br
+.B sar [REPORT ...] [OPTION ...] [\-f [FILE] | \-DAYS] [\-s [TIME]] [\-e [TIME]] [\-i SECONDS]
 .SH DESCRIPTION
-With no interval, read the daily activity file. Use \-f to select
-an archive or \-o to record live samples. A zero interval displays
-averages since boot. Otherwise the interval is in seconds.
+With an INTERVAL in seconds, report what the system did in each interval, COUNT
+times or until it is interrupted, and then the averages. An interrupt also ends with
+the averages. An INTERVAL of 0 gives one report of the time since boot.
 .PP
-Select CPU time with \-u, or \-u ALL for separate guest and interrupt
-percentages. Use \-P ALL or a list of CPU numbers, ranges, and the word all
-for the row that adds them together.
-Use \-r for memory, \-S for swap space, \-W for swap traffic,
-\-B for paging, \-w for task activity, and \-q for load.
+Without an INTERVAL, read the samples of a file. That is today's daily file, the
+file of \-f, or the daily file of the given number of DAYS ago.
 .PP
-Use \-b for total transfers, \-d for individual devices, \-I ALL for
-interrupt rates, and \-n DEV for network interfaces.
-Use \-\-dev=LIST, \-\-int=LIST, or \-\-iface=LIST to narrow a report.
-Use \-z to omit idle devices and \-A for all available reports.
-A device that has done nothing since the start is left out, and a live report
-leaves out partitions, whose transfers their disk counts too.
-On Linux \-b counts the disks that are hardware, which have a device link in
-/sys/block. An array, a logical volume, or a loop device is not counted, because its
-transfers reach a disk below it. Where a file or a system does not say which disks
-are hardware, \-b counts every device but the partitions.
-.PP
-CPUs, devices, and interfaces stand in the order that the kernel lists them.
-The heading comes with every reading that has several rows or a device to name.
-A report of one row has it once, or once per screen on a terminal.
-.PP
-For replay use \-C to include recorded comments, \-s and \-e with
-HH:MM:SS to bound the time range, and \-i SECONDS to space samples.
-A restart marker resets the baseline. Only Wonderland activity files
-are readable.
+The heading comes with every interval if a report has several rows or names an item.
+A report of one row has it once, or once for each screen on a terminal.
+.SH REPORTS
+Without one, the report is \-u.
+.TP
+.B \-A
+Everything that the system counts, for every processor.
+.TP
+.B \-B
+Paging: KiB read and written, faults, and the pages freed, scanned, and moved.
+.TP
+.B \-b
+Transfers of all disks together.
+.TP
+.B \-d
+Transfers of each disk.
+.TP
+.B \-F [MOUNT]
+Space and files of each file system that has a device, by the device or by the folder
+where it is mounted. The last lines are a summary, which is the last reading.
+.TP
+.B \-H
+Huge pages.
+.TP
+.B \-I [SUM | ALL]
+Interrupts, for all processors together or in a column for each processor of \-P.
+.TP
+.B \-m CPU,FAN,FREQ,IN,TEMP,BAT,USB
+Clock speeds, fans, mean clock speeds, voltages, temperatures, batteries, and the USB
+devices that are connected. ALL is all of them.
+.TP
+.B \-n LIST
+The network, by the keywords DEV and EDEV (interfaces and their errors), NFS and NFSD,
+SOCK and SOCK6 (sockets in use), IP, ICMP, TCP, UDP, IP6, ICMP6, and UDP6, EIP, EICMP,
+ETCP, EIP6, and EICMP6 (their errors), FC (Fibre Channel), and SOFT (the packets that
+each processor handled). ALL is all of them.
+.TP
+.B \-q [CPU,IO,LOAD,MEM,PSI]
+The queue and load averages (LOAD, and without a list), or the time that tasks were
+held up for a processor, for input and output, or for memory. PSI is those three, and
+ALL is everything.
+.TP
+.B \-r [ALL]
+Memory, and with ALL how the kernel uses its part.
+.TP
+.B \-S
+Swap space.
+.TP
+.B \-u [ALL]
+Processor time, and with ALL interrupts and guests apart.
+.TP
+.B \-v
+Entries of the kernel's tables of folders, files, inodes, and pseudoterminals.
+.TP
+.B \-W
+Pages swapped in and out.
+.TP
+.B \-w
+Processes created, and context switches.
+.TP
+.B \-y
+Serial lines.
+.SH OPTIONS
+.TP
+.B \-P LIST
+Report these processors: numbers and ranges such as 0,2\-4, the word all for their
+sum, or ALL.
+.TP
+.B \-\-dev=LIST, \-\-fs=LIST, \-\-iface=LIST, \-\-int=LIST
+Report only these disks, file systems, interfaces, or interrupts.
+.TP
+.B \-z
+Leave out devices that did nothing.
+.TP
+.B \-h
+The same as \-\-human \-\-pretty.
+.TP
+.B \-\-human
+Give sizes a unit, and percentages a percent sign.
+.TP
+.B \-p, \-\-pretty
+Put the name of an item last on its line.
+.TP
+.B \-\-dec=0, \-\-dec=1, \-\-dec=2
+The number of decimals.
+.TP
+.B \-j SID | ID | LABEL | PATH | UUID | TYPE
+Name disks by a name that stays the same: one of a folder of /dev/disk, or SID for
+the World Wide Name of the hardware.
+.TP
+.B \-x
+Add the lowest and the highest value of each column before the averages.
+.TP
+.B \-t
+Show the times of a file as they were where it was recorded.
+.TP
+.B \-C
+Show the comments that sadc put in the file.
+.TP
+.B \-f [FILE]
+Read FILE, or the daily file of that folder.
+.TP
+.B \-o [FILE]
+Show the samples and also append them to FILE, or to the daily file. The file holds
+every counter, not only those of the reports.
+.TP
+.B \-D
+Name a new daily file saYYYYMMDD rather than saDD.
+.TP
+.B \-s [TIME], \-e [TIME]
+Start or end at a time of a file, HH:MM, HH:MM:SS, or ten digits for the seconds since
+1970. Without a TIME they are 08:00 and 18:00. A time of day is one that the report
+shows, so with \-t it is in the time zone of the file.
+.TP
+.B \-i SECONDS
+Use the samples of a file that are at least this far apart.
+.TP
+.B \-V, \-\-help
+Print the version, or a summary of the options.
 .SH ENVIRONMENT
-SA_DIR selects the daily log directory. S_TIME_DEF_TIME=UTC selects UTC for daily names.
+.TP
+.B S_COLORS
+never or always. Without it only a terminal gets colors.
+.TP
+.B S_COLORS_SGR
+Codes for the colors, such as N=34;1:Z=34;22. C is a comment, I a name, N a number, R a
+restart, W and M high percentages, X and H the highest, and Z zero.
+.TP
+.B S_REPEAT_HEADER
+The number of lines after which a report of one row repeats its heading.
+.TP
+.B S_TIME_FORMAT
+ISO makes the date YYYY-MM-DD.
+.TP
+.B S_TIME_DEF_TIME
+UTC makes the days of the daily files those of UTC.
+.TP
+.B SA_DIR
+The folder of the daily files, in place of /var/log/sysstat.
+.SH LIMITS
+Only files that sar or sadc of Wonderland wrote are readable. A file of another
+program is an error that names it.
+.PP
+\-\-sadc, which prints where the original finds its collector, is refused: here sar
+collects by itself. With \-o the options of sadc \-S are not needed.
+.PP
+\-s, \-e, and \-i with an INTERVAL are an error. They choose from a file.
+.PP
+\-b counts the disks that are hardware, which have a device link in /sys/block. An
+array, a logical volume, or a loop device is not counted, because its transfers reach
+a disk below it. Where a file or a system does not say which disks are hardware, \-b
+counts every device but the partitions.
+.PP
+The columns of ICMP and EICMP follow the names in /proc/net/snmp. Where the kernel has
+newer counters among them, the original shows other counters under some names.
+.PP
+A counter that went back shows 0 for the interval, but a disk or an interface whose
+transfers and amounts both went back was replaced, and counts from zero. So does a
+processor whose idle time went back to less than the interval. A counter of a disk or an
+interface that passed the end of its 32 bits goes on from there. In these cases the
+original can show what was counted since the start of the system as if it were of one
+interval.
+.PP
+A report whose counters the sample before did not have shows a \- for what they gained.
+.PP
+A name that a device, a file, or a comment brought has a ? in place of each control
+character, so that it cannot change the terminal.
+.PP
+Where a file is damaged, or ends within a sample because the disk was full, sar shows
+what comes before that, and then an error. A sample that does not fit on the disk is
+taken out again, so that later ones can follow. A table of interrupts that names many more
+processors than it counts is damage too.
+.SH HOSTS
+A report that a system has no counters for is an error that names the report. If other
+reports remain, sar shows those, and \-A and the keyword ALL leave such reports out. A
+value that a system does not count is a \- in its column.
+.PP
+On macOS there are \-u, \-r, \-S, \-q, and \-F. macOS does not count buffers, committed,
+dirty, slab, stack, and page table memory, tasks in the queue's list, or tasks that are
+blocked.
+.PP
+FreeBSD also has \-B, \-b, \-d, \-W, \-w, and the sum of \-I. It does not count merged
+requests, and of \-B it has only what was read and written.
+.PP
+Breenix has the reports of Linux but \-v, \-y, the pressure reports of \-q, the sensors,
+batteries, and USB devices of \-m, and NFS, NFSD, SOCK, SOCK6, FC, SOFT, and those of
+IPv6 of \-n.
+.PP
+On Linux, \-m, \-y, \-n NFS, \-n NFSD, \-n FC, and the pressure reports of \-q depend on
+the hardware and on how the kernel was built.
 .SH SEE ALSO
-sadf(1), sa1(8), sa2(8), sadc(8)
+iostat(1), mpstat(1), pidstat(1), sadf(1), sa1(8), sa2(8), sadc(8)

@@ -3,7 +3,7 @@
 //! reference's: log in, PWD, one CWD for each directory of the path, then EPSV
 //! (or PASV), TYPE, and the transfer.
 use super::{
-    body::PIECE,
+    body::{self, Cursor, PIECE},
     connect::{self, Cable, Connection, Found, Place, Stream},
     flow::{self, Flow},
     message, meter,
@@ -1097,7 +1097,10 @@ fn upload(this: &mut Try, file: &[u8], offset: u64, ascii: bool, c: &mut Control
         }
         bytes = &lines;
     }
-    let flow = body.flow().filter(|_| flows).map(|flow| flow.after(offset));
+    let flow = body.flow().filter(|_| flows).map(|flow| match asks {
+        true => flow.behind(offset),
+        false => flow.after(offset),
+    });
     let flow = flow.map(|flow| if ascii { flow.text() } else { flow });
     let begun = flow.as_ref().map_or(Ok(()), Flow::begin);
     begun.map_err(|error| match error.0 {
@@ -1492,10 +1495,8 @@ pub(crate) fn tftp(this: &mut Try, url: &Url) -> Result<()> {
         Ok(socket)
     };
     let binary = !opts.has("use-ascii");
-    let bytes = match this.body {
-        Some(body) => body.bytes.whole()?,
-        None => Default::default(),
-    };
+    let body = this.body.map(|body| body.bytes.clone());
+    let body = body.unwrap_or_else(|| Vec::new().into());
     // The time to connect, or all the time, has room for some requests, and the
     // server gets as long as one of them to send again what is lost. These shares
     // are those of the original.
@@ -1524,7 +1525,9 @@ pub(crate) fn tftp(this: &mut Try, url: &Url) -> Result<()> {
             _ => 512,
         },
         wait,
-        size: if this.put { bytes.len() as u64 } else { 0 },
+        // No one knows how long something is that is read as it goes out, and a
+        // server could hold a wrong size against it.
+        size: if put { body.known() } else { Some(0) },
         // For an upload, the server says the size that it got.
         known: &|size| {
             if !put {
@@ -1540,9 +1543,10 @@ pub(crate) fn tftp(this: &mut Try, url: &Url) -> Result<()> {
         other => other,
     };
     if this.put {
-        bu_tftp::put(&addresses, &name, binary, &bytes[..], terms, patience)
-            .map_err(|e| quiet(tftp_error(e)))?;
-        this.info.uploaded = bytes.len() as u64;
+        let mut source = Cursor::new(body);
+        let sent = bu_tftp::put(&addresses, &name, binary, &mut source, terms, patience);
+        this.info.uploaded = source.at();
+        sent.map_err(|e| body::short(&e).unwrap_or_else(|| quiet(tftp_error(e))))?;
         return this.sink.finish();
     }
     let written = Cell::new(0);

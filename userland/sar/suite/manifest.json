@@ -98,6 +98,126 @@
           "terminal_only": true
         }
       ]
+    },
+    {
+      "id": "memory",
+      "argv": [
+        "-r",
+        "ALL",
+        "1",
+        "1"
+      ],
+      "source": "gnu",
+      "env": {
+        "TERM": "xterm",
+        "S_COLORS": "never"
+      },
+      "steps": [
+        {
+          "resize": true,
+          "rows": 40,
+          "cols": 200
+        },
+        {
+          "wait": "kbmemfree   kbavail kbmemused  %memused kbbuffers  kbcached  kbcommit   %commit  kbactive   kbinact   kbdirty  kbanonpg    kbslab  kbkstack   kbpgtbl  kbvmused",
+          "row": 3,
+          "col": 13
+        },
+        {
+          "wait": "Average:",
+          "row": 5,
+          "col": 1
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "load",
+      "argv": [
+        "-q",
+        "1",
+        "1"
+      ],
+      "source": "gnu",
+      "env": {
+        "TERM": "xterm",
+        "S_COLORS": "never"
+      },
+      "steps": [
+        {
+          "resize": true,
+          "rows": 40,
+          "cols": 200
+        },
+        {
+          "wait": "runq-sz  plist-sz   ldavg-1   ldavg-5  ldavg-15   blocked",
+          "row": 3,
+          "col": 15
+        },
+        {
+          "wait": "Average:",
+          "row": 5,
+          "col": 1
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "network",
+      "argv": [
+        "-n",
+        "DEV,EDEV",
+        "--iface=lo",
+        "1",
+        "1"
+      ],
+      "source": "gnu",
+      "env": {
+        "TERM": "xterm",
+        "S_COLORS": "never"
+      },
+      "steps": [
+        {
+          "resize": true,
+          "rows": 40,
+          "cols": 200
+        },
+        {
+          "wait": "IFACE   rxpck/s   txpck/s    rxkB/s    txkB/s   rxcmp/s   txcmp/s  rxmcst/s   %ifutil",
+          "row": 3,
+          "col": 17
+        },
+        {
+          "wait": "lo",
+          "row": 4,
+          "col": 20
+        },
+        {
+          "wait": "IFACE   rxerr/s   txerr/s    coll/s  rxdrop/s  txdrop/s  txcarr/s  rxfram/s  rxfifo/s  txfifo/s",
+          "row": 6,
+          "col": 17
+        },
+        {
+          "wait": "lo",
+          "row": 7,
+          "col": 20
+        },
+        {
+          "wait": "Average:           lo",
+          "row": 13,
+          "col": 1
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
     }
   ]
 }

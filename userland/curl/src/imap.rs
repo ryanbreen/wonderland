@@ -558,11 +558,11 @@ fn append(this: &mut Try, url: &Url, talk: &mut Talk) -> Result<Result<()>> {
     if place.folder.is_empty() {
         return Err(failed(3, "Cannot APPEND without a mailbox.".into()));
     }
-    let bytes = body.bytes.whole()?;
     if this.put && body.asks {
         let text = "Cannot APPEND with unknown input file size";
         return Err(failed(25, text.into()));
     }
+    let bytes = body.bytes.whole()?;
     let folder = atom(&place.folder);
     // The reference gives the size of the file even where --crlf adds bytes.
     let rest = format!(" {}{{{}}}", marks(this.opts), bytes.len());
@@ -572,7 +572,11 @@ fn append(this: &mut Try, url: &Url, talk: &mut Talk) -> Result<Result<()>> {
         _ => return Err(REFUSED),
     }
     meter::upload(Some(bytes.len() as u64));
-    talk.upload(this, &[&bytes[..]])?;
+    let mut rest = Some(bytes);
+    talk.upload(this, |part| {
+        part.extend(rest.take().iter().flat_map(|bytes| bytes.iter()));
+        Ok(())
+    })?;
     talk.say(b"")?;
     let end = finish(this, talk, &tag, |_, _| Ok(()))?;
     Ok(end.map_err(|_| REFUSED))

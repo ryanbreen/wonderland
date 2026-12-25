@@ -2,7 +2,7 @@
 .SH NAME
 sa1 \- collect the daily activity log
 .SH SYNOPSIS
-.B sa1 [\-\-boot | \-\-rotate | \-\-sleep | INTERVAL COUNT] [OPTIONS]
+.B sa1 [\-\-boot | \-\-rotate [iso] | \-\-sleep | INTERVAL COUNT] [OPTIONS]
 .SH DESCRIPTION
 With no operands, append a single reading. For periodic collection
 give the number of seconds between readings and the number to save.
@@ -12,8 +12,12 @@ counters by default, even when the first entry marks a restart.
 .PP
 Use \-\-boot to mark a counter restart, \-\-sleep to record a
 suspend transition, and \-\-rotate just after midnight to put one
-last reading in the previous day's file. Use \-D for long dates.
+last reading in the previous day's file. Use \-D, or the word iso after
+\-\-rotate, for daily files with long dates.
 .SH ENVIRONMENT
-SA_DIR selects the daily log directory. S_TIME_DEF_TIME=UTC selects UTC for daily names.
+SA_DIR selects the daily log directory in place of /var/log/sysstat. S_TIME_DEF_TIME=UTC selects UTC for daily names.
+.SH LIMITS
+sa1 does not read the settings of /etc/sysstat/sysstat. Give the options of sadc on
+its command line.
 .SH SEE ALSO
 sar(1), sadf(1), sa2(8), sadc(8)
