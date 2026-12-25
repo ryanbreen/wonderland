@@ -95,8 +95,11 @@ pub fn named_endpoints(
             false => Err(io::Error::other(OTHER_FAMILY)),
         };
     }
-    if let Some(found) = listed(host, port, family) {
-        return Ok(found);
+    if let Some((own, found)) = listed(host, port, family) {
+        // The order of the lines says nothing: localhost is ::1 before 127.0.0.1.
+        let found = crate::stub::order(found.iter().map(SocketAddr::ip).collect());
+        let found = found.into_iter().map(|ip| SocketAddr::new(ip, port));
+        return Ok((own, found.collect()));
     }
     let name = std::str::from_utf8(host).map_err(io::Error::other)?;
     let mut addresses = Vec::new();
