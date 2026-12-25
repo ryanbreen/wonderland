@@ -1,0 +1,7 @@
+user joe secret
+get a -
+passive
+get a -
+close
+ipv4
+open ::1 29493

@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "path": ".netrc",
+      "kind": "file",
+      "text": "machine 127.0.0.1\n\tlogin joe\n\tmacdef init\npwd\n\nmacdef list\ncd $1\nnlist $2\n\nmacdef each\nsize $i\n\nmachine other login ann\n",
+      "mode": "0644"
+    }
+  ]
+}

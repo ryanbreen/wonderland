@@ -1,0 +1,31 @@
+user joe secret
+get a -
+passive
+get a -
+debug
+get a -
+epsv4
+get a -
+ls dir -
+debug
+passive
+get a -
+type
+tenex
+get a -
+ascii
+type
+get a -
+type binary
+type foo
+ebcdic
+form
+mode
+struct
+hash
+put one x
+hash 2
+get x a
+hash 1k
+hash
+get gone a

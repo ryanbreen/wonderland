@@ -1180,7 +1180,9 @@ dependencies = [
 name = "bu-ftp"
 version = "0.1.0"
 dependencies = [
+ "bu-diag",
  "bu-inet",
+ "bu-sys",
 ]
 
 [[package]]
@@ -3571,7 +3573,9 @@ dependencies = [
  "bu-diag",
  "bu-ftp",
  "bu-inet",
+ "bu-opt",
  "bu-sys",
+ "bu-walk",
  "libbreenix",
 ]
 

@@ -1,0 +1,34 @@
+{
+  "entries": [
+    {
+      "path": "one",
+      "kind": "file",
+      "text": "one\n"
+    },
+    {
+      "path": "two",
+      "kind": "file",
+      "text": "two\n"
+    },
+    {
+      "path": "part",
+      "kind": "file",
+      "text": "one\n"
+    },
+    {
+      "path": "half",
+      "kind": "file",
+      "text": "o\r\nxyz\n"
+    },
+    {
+      "path": "Big.TXT",
+      "kind": "file",
+      "text": "big\n"
+    },
+    {
+      "path": "a.b",
+      "kind": "file",
+      "text": "ab\n"
+    }
+  ]
+}

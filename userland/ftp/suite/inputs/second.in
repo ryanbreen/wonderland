@@ -1,0 +1,10 @@
+user joe secret
+proxy open 127.0.0.1 29435
+proxy user ann x
+proxy status
+proxy cd dir
+proxy put b.txt copy
+proxy get lines moved
+proxy nlist
+proxy close
+nlist

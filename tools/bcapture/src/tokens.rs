@@ -160,6 +160,27 @@ pub fn transfer(text: &[u8]) -> Vec<u8> {
     out
 }
 
+/// Replace the time and the speed after each transfer of ftp.
+pub fn speeds(text: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for line in text.split_inclusive(|b| *b == b'\n') {
+        let text = std::str::from_utf8(line).unwrap_or_default();
+        let parts = text.split_once(" in ").and_then(|(start, rest)| {
+            let (_, rest) = rest.split_once(" seconds (")?;
+            let (_, end) = rest.split_once("bytes/s)")?;
+            let known = start.ends_with(" bytes received") || start.ends_with(" bytes sent");
+            known.then_some((start, end))
+        });
+        match parts {
+            Some((start, end)) => {
+                out.extend(format!("{start} in {{time}} seconds ({{rate}}){end}").bytes());
+            }
+            None => out.extend(line),
+        }
+    }
+    out
+}
+
 /// Replace what changes in a log of wget: the clock, times, speeds, and the
 /// process ID of a download in the background.
 pub fn log(text: &[u8]) -> Vec<u8> {
@@ -281,6 +302,13 @@ mod tests {
             let out = String::from_utf8(transfer(raw.as_bytes())).unwrap();
             assert_eq!(out, golden);
         }
+    }
+
+    #[test]
+    fn a_report_of_ftp_loses_its_time_and_speed() {
+        let raw = b"5 in 1 seconds (2 bytes/s)\n5 bytes sent in 0.01 seconds (2.5 kbytes/s)\n";
+        let golden = b"5 in 1 seconds (2 bytes/s)\n5 bytes sent in {time} seconds ({rate})\n";
+        assert_eq!(super::speeds(raw), golden);
     }
 
     #[test]

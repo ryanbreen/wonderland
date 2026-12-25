@@ -1,138 +1,861 @@
-use super::{line, Session};
+//! The commands that move files, and the lists of the server's files.
+use crate::{
+    client::{complain, say, time, told, Args, Client, Kind},
+    input::{broken, Input, Watch},
+    names,
+};
+use bu_sys::signal::{sigaction, Sigaction, SIGPIPE};
 use std::{
     ffi::OsStr,
-    fs::File,
-    io::{self, Read, Write},
+    fs::{File, Metadata, OpenOptions},
+    io::{self, Read, Seek, SeekFrom, Write},
+    net::TcpStream,
     os::unix::{
         ffi::OsStrExt,
         fs::{MetadataExt, OpenOptionsExt},
     },
+    path::{Component, Path},
+    process::{Child, Command, Stdio},
+    time::{Duration, Instant, UNIX_EPOCH},
 };
 
-fn copy(mut input: impl Read, mut out: impl Write, binary: bool, upload: bool) -> io::Result<u64> {
-    let bytes = if binary {
-        io::copy(&mut input, &mut out)?
-    } else {
-        bu_ftp::ascii(input, &mut out, upload)?
-    };
-    out.flush()?;
-    Ok(bytes)
+/// Bytes that a copy holds at a time.
+const CHUNK: usize = 128 * 1024;
+/// How long a list of names can be that a server gives.
+const NAMES: u64 = 64 << 20;
+
+/// Where the bytes go here.
+enum Place<'a> {
+    Screen,
+    Command(&'a [u8]),
+    File(&'a [u8], Start),
+}
+#[derive(Clone, Copy)]
+enum Start {
+    New,
+    /// In a file that is there.
+    At(u64),
+    End,
+    /// The server chose the name, so take no device, link, or place outside of
+    /// this folder.
+    Chosen,
+}
+impl<'a> Place<'a> {
+    /// What a name that the user typed means.
+    fn named(name: &'a [u8], start: Start) -> Self {
+        match name {
+            b"-" => Self::Screen,
+            [b'|', command @ ..] => Self::Command(command),
+            _ => Self::File(name, start),
+        }
+    }
+    fn open(&self) -> io::Result<Sink> {
+        Ok(match *self {
+            Self::Screen => Sink::Screen,
+            Self::Command(command) => Sink::Command(shell(command).stdin(Stdio::piped()).spawn()?),
+            Self::File(name, start) => {
+                let name = OsStr::from_bytes(name);
+                let mut options = File::options();
+                Sink::File(match start {
+                    Start::New => File::create(name)?,
+                    Start::End => options.append(true).create(true).open(name)?,
+                    Start::At(place) => {
+                        let mut file = options.write(true).open(name)?;
+                        file.seek(SeekFrom::Start(place))?;
+                        file
+                    }
+                    Start::Chosen => chosen(&mut options, Path::new(name))?,
+                })
+            }
+        })
+    }
+}
+fn chosen(options: &mut OpenOptions, name: &Path) -> io::Result<File> {
+    let inside = |part| matches!(part, Component::Normal(_) | Component::CurDir);
+    let flags = bu_sys::OpenFlags::NOFOLLOW | bu_sys::OpenFlags::NONBLOCK;
+    if name.components().all(inside) {
+        let options = options.write(true).create(true).truncate(false);
+        let file = options.custom_flags(flags as i32).open(name)?;
+        let data = file.metadata()?;
+        if data.is_file() && data.nlink() == 1 {
+            file.set_len(0)?;
+            return Ok(file);
+        }
+    }
+    Err(io::Error::other(
+        "not a safe place for a name from the server",
+    ))
+}
+fn shell(text: &[u8]) -> Command {
+    let mut command = Command::new("/bin/sh");
+    command.arg("-c").arg(OsStr::from_bytes(text));
+    command
 }
 
-fn report(start: std::time::Instant, bytes: u64, direction: &str) -> io::Result<()> {
-    let seconds = start.elapsed().as_secs_f64().max(0.000001);
-    let rate = bytes as f64 / 1024.0 / seconds;
+enum Sink {
+    Screen,
+    Command(Child),
+    File(File),
+}
+impl Write for Sink {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        match self {
+            Self::Screen => io::stdout().write(bytes),
+            Self::Command(child) => child.stdin.as_mut().unwrap().write(bytes),
+            Self::File(file) => file.write(bytes),
+        }
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        match self {
+            Self::Screen => io::stdout().flush(),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// The bytes of a file to send.
+enum Source<'a> {
+    Input(&'a mut Input),
+    Command(Child),
+    File(File),
+}
+impl Read for Source<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        match self {
+            Self::Input(input) => input.read(buf),
+            Self::Command(child) => child.stdout.as_mut().unwrap().read(buf),
+            Self::File(file) => file.read(buf),
+        }
+    }
+}
+
+/// One side of a copy, which an interruption ends. It counts the bytes and
+/// shows a mark for each block of them.
+struct Side<T> {
+    inner: T,
+    watch: Watch,
+    count: u64,
+    /// The size of a block, if marks show.
+    block: Option<u64>,
+    failed: bool,
+}
+impl<T> Side<T> {
+    fn new(inner: T, watch: Watch, block: Option<u64>) -> Self {
+        Self {
+            inner,
+            watch,
+            count: 0,
+            block,
+            failed: false,
+        }
+    }
+    fn result(&mut self, result: io::Result<usize>) -> io::Result<usize> {
+        // A copy goes on after `Interrupted`, so the user's key needs another
+        // error.
+        if self.watch.check().is_err() {
+            return Err(io::Error::other("interrupted"));
+        }
+        match &result {
+            Ok(count) => {
+                let old = self.count;
+                self.count += *count as u64;
+                if let Some(block) = self.block {
+                    self.mark(self.count / block - old / block)?;
+                }
+            }
+            Err(e) => self.failed |= e.kind() != io::ErrorKind::Interrupted,
+        }
+        result
+    }
+    fn mark(&self, count: u64) -> io::Result<()> {
+        if count == 0 {
+            return Ok(());
+        }
+        let mut out = io::stdout();
+        out.write_all(&b"#".repeat(count as usize))?;
+        out.flush()
+    }
+    /// The mark for the rest, and the end of the line.
+    fn finish(&self) -> io::Result<()> {
+        if self.block.is_some() && self.count > 0 {
+            self.mark(1)?;
+            writeln!(io::stdout())?;
+        }
+        Ok(())
+    }
+}
+impl<T: Read> Read for Side<T> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.watch
+            .check()
+            .map_err(|_| io::Error::other("interrupted"))?;
+        let result = self.inner.read(buf);
+        self.result(result)
+    }
+}
+impl<T: Write> Write for Side<T> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.watch
+            .check()
+            .map_err(|_| io::Error::other("interrupted"))?;
+        let result = self.inner.write(bytes);
+        self.result(result)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.inner.flush()
+    }
+}
+fn copy(mut from: impl Read, mut to: impl Write) -> io::Result<()> {
+    let mut buf = vec![0; CHUNK];
+    loop {
+        match from.read(&mut buf) {
+            Ok(0) => return to.flush(),
+            Ok(count) => to.write_all(&buf[..count])?,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+/// Copy with the ends of lines of the network. A carriage return stays as it is,
+/// without the zero byte of RFC 854, because servers would store that.
+fn text(mut from: impl Read, mut to: impl Write) -> io::Result<()> {
+    let mut buf = vec![0; CHUNK];
+    let mut out = Vec::with_capacity(CHUNK + CHUNK / 8);
+    loop {
+        let count = match from.read(&mut buf) {
+            Ok(0) => return to.flush(),
+            Ok(count) => count,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        };
+        out.clear();
+        for line in buf[..count].split_inclusive(|b| *b == b'\n') {
+            match line.strip_suffix(b"\n") {
+                Some(line) => out.extend([line, b"\r\n"].concat()),
+                None => out.extend(line),
+            }
+        }
+        to.write_all(&out)?;
+    }
+}
+
+/// Run something with a command at the other end of a pipe, which can close it
+/// early.
+fn unbroken<T>(run: impl FnOnce() -> T) -> io::Result<T> {
+    let mut old = Sigaction::default();
+    sigaction(SIGPIPE, Some(&Sigaction::ignore()), Some(&mut old))?;
+    let result = run();
+    sigaction(SIGPIPE, Some(&old), None)?;
+    Ok(result)
+}
+
+/// Refuse a place to start that would leave a hole before it.
+fn inside(place: u64, data: &Metadata) -> io::Result<()> {
+    if data.is_file() && data.len() < place {
+        let text = format!("offset {place} is after the end of the file");
+        return Err(io::Error::other(text));
+    }
+    Ok(())
+}
+
+fn no(answer: &Option<Vec<u8>>) -> bool {
+    match answer {
+        Some(text) => matches!(text.first(), Some(b'n' | b'N')),
+        None => true,
+    }
+}
+
+/// The seconds from 1970 to a time in UTC.
+fn seconds([year, month, day, hour, minute, second]: [u64; 6]) -> i64 {
+    let [year, month, day, hour, minute, second] =
+        [year, month, day, hour, minute, second].map(|field| field as i64);
+    // March begins the year here, so that a leap day ends one.
+    let (year, month) = if month > 2 {
+        (year, month - 3)
+    } else {
+        (year - 1, month + 9)
+    };
+    let days =
+        365 * year + year / 4 - year / 100 + year / 400 + (153 * month + 2) / 5 + day - 719_469;
+    ((days * 24 + hour) * 60 + minute) * 60 + second
+}
+
+fn report(time: Duration, bytes: u64, verb: &str) -> io::Result<()> {
+    if bytes == 0 {
+        return Ok(());
+    }
+    let time = time.as_secs_f64().max(0.000_001);
+    let rate = bytes as f64 / time;
+    let (rate, unit) = match rate {
+        r if r >= 1_048_576.0 => (r / 1_048_576.0, "Mbytes"),
+        r if r >= 1024.0 => (r / 1024.0, "kbytes"),
+        r => (r, "bytes"),
+    };
     writeln!(
         io::stdout(),
-        "{bytes} bytes {direction} in {seconds:.6} seconds ({rate:.4} kbytes/s)"
+        "{bytes} bytes {verb} in {time:.4} seconds ({rate:.4} {unit}/s)"
     )
 }
 
-pub fn get(ftp: &mut Session, remote: &[u8], local: &[u8], multiple: bool) -> io::Result<()> {
-    let binary = ftp.binary;
-    let start = std::time::Instant::now();
-    let bytes = ftp.transfer(b"RETR", Some(remote), |socket| {
-        if local == b"-" && !multiple {
-            return copy(socket, io::stdout().lock(), binary, false);
+impl Client {
+    /// The name that the user typed, or the first one that a pattern finds.
+    fn first(&self, name: &[u8]) -> Vec<u8> {
+        if !self.set.glob || name == b"-" || name.starts_with(b"|") {
+            return name.to_vec();
         }
-        let path = OsStr::from_bytes(local);
-        // Inspect the opened file before truncating a server-selected name.
-        let file = if multiple {
-            let file = File::options()
-                .write(true)
-                .create(true)
-                .truncate(false)
-                .custom_flags((bu_sys::OpenFlags::NOFOLLOW | bu_sys::OpenFlags::NONBLOCK) as i32)
-                .open(path)?;
-            let metadata = file.metadata()?;
-            if !metadata.is_file() || metadata.nlink() != 1 {
-                return Err(io::Error::other("unsafe mget destination"));
+        names::local(name).swap_remove(0)
+    }
+    fn tell_names(&self, local: &[u8], remote: &[u8]) -> io::Result<()> {
+        if self.set.verbose {
+            say(&[b"local: ", local, b" remote: ", remote].concat())?;
+        }
+        Ok(())
+    }
+
+    /// Start a transfer. Nothing means that the server refused it.
+    fn begin(
+        &mut self,
+        verb: &[u8],
+        remote: Option<&[u8]>,
+        offset: u64,
+        what: &str,
+    ) -> io::Result<Option<TcpStream>> {
+        let over_v4 = self.set.extended;
+        let session = &mut self.link()?.session;
+        let result = session.begin(verb, remote, offset);
+        self.set.extended = over_v4 && session.extended;
+        match result {
+            Ok(Some(stream)) => {
+                self.trace(&stream);
+                Ok(Some(stream))
             }
-            file.set_len(0)?;
-            file
-        } else {
-            File::create(path)?
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => Err(self.stop(what)),
+            result => result,
+        }
+    }
+    /// Stop a transfer after an interruption. The result is its error.
+    fn stop(&mut self, what: &str) -> io::Error {
+        let mut stop = || {
+            writeln!(io::stdout())?;
+            let session = &mut self.link()?.session;
+            if session.is_pending() {
+                writeln!(
+                    io::stdout(),
+                    "{what} aborted\nwaiting for remote to finish abort"
+                )?;
+                session.abort()?;
+            }
+            Ok(())
         };
-        copy(socket, file, binary, false)
-    })?;
-    if ftp.verbose {
-        report(start, bytes, "received")?;
-    }
-    Ok(())
-}
-pub fn put(ftp: &mut Session, local: &[u8], remote: &[u8]) -> io::Result<()> {
-    let binary = ftp.binary;
-    let file = if local == b"-" {
-        None
-    } else {
-        let file = File::open(OsStr::from_bytes(local))?;
-        if !file.metadata()?.is_file() {
-            return Err(io::Error::other("not a plain file"));
+        match stop() {
+            Ok(()) => broken(),
+            Err(error) => error,
         }
-        Some(file)
-    };
-    let start = std::time::Instant::now();
-    let bytes = ftp.transfer(b"STOR", Some(remote), |socket| match file {
-        Some(file) => copy(file, socket, binary, true),
-        None => copy(io::stdin().lock(), socket, binary, true),
-    })?;
-    if ftp.verbose {
-        report(start, bytes, "sent")?;
     }
-    Ok(())
-}
 
-fn listing(
-    ftp: &mut Session,
-    verb: &[u8],
-    path: Option<&[u8]>,
-    action: impl FnOnce(std::net::TcpStream) -> io::Result<u64>,
-) -> io::Result<()> {
-    let binary = ftp.binary;
-    if binary {
-        ftp.set_type(false)?;
-    }
-    let result = ftp.transfer(verb, path, action);
-    if binary {
-        ftp.set_type(true)?;
-    }
-    result.map(|_| ())
-}
-pub fn list(ftp: &mut Session, path: Option<&[u8]>, local: Option<&[u8]>) -> io::Result<()> {
-    listing(ftp, b"LIST", path, |s| match local {
-        None | Some(b"-") => bu_ftp::ascii(s, io::stdout().lock(), false),
-        Some(name) => bu_ftp::ascii(s, File::create(OsStr::from_bytes(name))?, false),
-    })
-}
-
-pub fn mget(ftp: &mut Session, pattern: &[u8], glob: bool, prompt: bool) -> io::Result<()> {
-    // Finish the name transfer before issuing RETR on the same session.
-    let mut names = Vec::new();
-    if glob {
-        listing(ftp, b"NLST", Some(pattern), |s| {
-            bu_ftp::ascii(s.take(1048577), &mut names, false)
+    /// Bring a file here, or a list.
+    fn receive(
+        &mut self,
+        verb: &[u8],
+        remote: Option<&[u8]>,
+        place: Place,
+        offset: u64,
+        kind: Kind,
+    ) -> io::Result<()> {
+        self.settle(kind)?;
+        let watch = Watch::new();
+        let Some(stream) = self.begin(verb, remote, offset, "receive")? else {
+            return Ok(());
+        };
+        let name = match place {
+            Place::Screen => b"-".to_vec(),
+            Place::Command(command) => [b"|", command].concat(),
+            Place::File(name, _) => name.to_vec(),
+        };
+        let label = [b"local: ", &name[..]].concat();
+        let mut sink = match place.open() {
+            Ok(sink) => sink,
+            Err(error) => {
+                complain(&label, &error);
+                drop(stream);
+                self.link()?.session.abort()?;
+                return Err(told());
+            }
+        };
+        let start = Instant::now();
+        let marks = self.set.marks && !matches!(sink, Sink::Screen);
+        let mut from = Side::new(stream, watch, marks.then_some(self.set.block));
+        let result = unbroken(|| {
+            let mut to = Side::new(&mut sink, watch, None);
+            // Only a file can keep the carriage returns.
+            match kind == Kind::Ascii && (self.set.strip || verb != b"RETR") {
+                true => bu_ftp::ascii(&mut from, &mut to, false).map(|_| ()),
+                false => copy(&mut from, &mut to),
+            }
         })?;
-        if names.len() > 1048576 {
-            return Err(io::Error::other("name list exceeds 1 MiB"));
+        let time = start.elapsed();
+        let (count, net) = (from.count, from.failed);
+        from.finish()?;
+        drop(from);
+        if watch.check().is_err() {
+            let error = self.stop("receive");
+            end(sink);
+            return Err(error);
         }
-    } else {
-        names.extend(pattern);
+        end(sink);
+        if let Err(error) = &result {
+            complain(if net { b"data connection" } else { &label }, error);
+        }
+        self.link()?.session.end()?;
+        result.map_err(|_| told())?;
+        if self.set.verbose && matches!(verb, b"RETR") {
+            report(time, count, "received")?;
+        }
+        Ok(())
     }
-    for name in names.split(|b| *b == 10).filter(|n| !n.is_empty()) {
-        let local = name.rsplit(|b| *b == b'/').next().unwrap();
-        if matches!(local, b"." | b".." | b"") || name.len() > 4096 {
-            return Err(io::Error::other("invalid remote name"));
+
+    /// Take a file to the server.
+    fn send(&mut self, verb: &[u8], local: &[u8], remote: &[u8], names: bool) -> io::Result<()> {
+        if names {
+            self.tell_names(local, remote)?;
         }
-        if prompt {
-            let prompt = [b"mget ".as_slice(), name, b"? "].concat();
-            let Some(answer) = line(&prompt)? else {
-                return Ok(());
+        let label = [b"local: ", local].concat();
+        let failed = |error: io::Error| {
+            complain(&label, &error);
+            told()
+        };
+        let offset = self.set.restart;
+        let source = match local {
+            b"-" => None,
+            [b'|', command @ ..] => {
+                let mut command = shell(command);
+                let child = command.stdin(Stdio::null()).stdout(Stdio::piped()).spawn();
+                Some(Source::Command(child.map_err(failed)?))
+            }
+            _ => {
+                let name = OsStr::from_bytes(local);
+                // Do not open a device or wait for a pipe.
+                if !std::fs::metadata(name).map_err(failed)?.is_file() {
+                    say(&[local, b": not a plain file."].concat())?;
+                    return Err(told());
+                }
+                let mut file = File::open(name).map_err(failed)?;
+                inside(offset, &file.metadata()?).map_err(failed)?;
+                file.seek(SeekFrom::Start(offset)).map_err(failed)?;
+                Some(Source::File(file))
+            }
+        };
+        self.set.restart = 0;
+        self.settle(self.set.kind)?;
+        let watch = Watch::new();
+        let Some(stream) = self.begin(verb, Some(remote), offset, "send")? else {
+            return Ok(());
+        };
+        let start = Instant::now();
+        let mut to = Side::new(stream, watch, self.set.marks.then_some(self.set.block));
+        let mut source = source.unwrap_or(Source::Input(&mut self.input));
+        let mut from = Side::new(&mut source, watch, None);
+        let result = match self.set.kind {
+            Kind::Ascii => text(&mut from, &mut to),
+            _ => copy(&mut from, &mut to),
+        };
+        let time = start.elapsed();
+        let count = to.count;
+        to.finish()?;
+        let net = to.failed;
+        drop(to);
+        if let Source::Command(mut child) = source {
+            drop(child.stdout.take());
+            let _ = child.wait();
+        }
+        if watch.check().is_err() {
+            return Err(self.stop("send"));
+        }
+        if let Err(error) = &result {
+            complain(if net { b"data connection" } else { &label }, error);
+        }
+        self.link()?.session.end()?;
+        result.map_err(|_| told())?;
+        if self.set.verbose {
+            report(time, count, "sent")?;
+        }
+        Ok(())
+    }
+
+    pub fn get(&mut self, name: &str, args: &mut Args) -> io::Result<()> {
+        let usage = match name {
+            "recv" => "get",
+            name => name,
+        };
+        let usage = format!("{usage} remote-file [ local-file ]");
+        let none = args.words.len() < 2;
+        if !self.need(args, 1, "remote-file", &usage)?
+            || none
+                && matches!(name, "get" | "recv")
+                && !self.need(args, 2, "local-file", &usage)?
+        {
+            return Ok(());
+        }
+        let remote = args.words[1].clone();
+        let (local, typed) = match args.get(2) {
+            Some(typed) => (self.first(typed), typed),
+            None => (self.set.changes.arriving(&remote), &remote[..]),
+        };
+        let names = args.words.len() < 3 && local != typed;
+        if self.proxied {
+            return self.relay(b"RETR", &remote, &local);
+        }
+        let mut start = match std::mem::take(&mut self.set.restart) {
+            0 => Start::New,
+            place => Start::At(place),
+        };
+        let label = [b"local: ", &local[..]].concat();
+        let data = std::fs::metadata(OsStr::from_bytes(&local));
+        if name == "reget" {
+            let data = data.map_err(|error| {
+                complain(&label, &error);
+                told()
+            })?;
+            start = Start::At(data.len());
+        } else if let (Start::At(place), Ok(data)) = (start, &data) {
+            inside(place, data).map_err(|error| {
+                complain(&label, &error);
+                told()
+            })?;
+        } else if let ("newer", Ok(data)) = (name, data) {
+            let reply = self.quietly(b"MDTM", Some(&remote))?;
+            let Some(theirs) = time(&reply).map(seconds) else {
+                return say(&reply);
             };
-            if answer.starts_with(b"n") || answer.starts_with(b"N") {
-                continue;
+            let ours = data.modified()?.duration_since(UNIX_EPOCH);
+            if ours.map_or(0, |time| time.as_secs() as i64) >= theirs {
+                let text = [
+                    b"Local file \"",
+                    &local[..],
+                    b"\" is newer than remote file \"",
+                    &remote,
+                    b"\"",
+                ];
+                return say(&text.concat());
             }
         }
-        get(ftp, name, local, true)?;
+        self.fetch(&remote, &local, start, names)
     }
-    Ok(())
+    /// Get one file. `names` shows both names.
+    fn fetch(&mut self, remote: &[u8], local: &[u8], start: Start, names: bool) -> io::Result<()> {
+        if names {
+            self.tell_names(local, remote)?;
+        }
+        let mut place = match start {
+            Start::Chosen => Place::File(local, start),
+            _ => Place::named(local, start),
+        };
+        let unused;
+        if let (true, Place::File(name, Start::New | Start::Chosen)) =
+            (self.set.runique, &mut place)
+        {
+            let Some(name_now) = names::unused(name) else {
+                return writeln!(io::stdout(), "runique: can't find unique file name.");
+            };
+            unused = name_now;
+            *name = &unused;
+        }
+        let offset = match start {
+            Start::At(place) => place,
+            _ => 0,
+        };
+        self.receive(b"RETR", Some(remote), place, offset, self.set.kind)
+    }
+    pub fn put(&mut self, verb: &[u8], args: &mut Args) -> io::Result<()> {
+        let usage = if verb == b"APPE" { "append" } else { "put" };
+        let usage = format!("{usage} local-file remote-file");
+        let none = args.words.len() < 2;
+        if !self.need(args, 1, "local-file", &usage)?
+            || none && !self.need(args, 2, "remote-file", &usage)?
+        {
+            return Ok(());
+        }
+        let typed = &args.words[1];
+        let local = self.first(typed);
+        let remote = match args.get(2) {
+            Some(remote) => remote.to_vec(),
+            None => self.set.changes.leaving(&local),
+        };
+        if self.proxied {
+            return self.relay(verb, &local, &remote);
+        }
+        let names = local != *typed || args.words.len() < 3 && remote != local;
+        self.send(verb, &local, &remote, names)
+    }
+
+    /// Whether the user wants a list in this file.
+    fn agrees(&mut self, local: &[u8]) -> io::Result<bool> {
+        if !self.set.ask || local == b"-" || local.starts_with(b"|") {
+            return Ok(true);
+        }
+        let question = [b"output to local-file: ", local, b"? "].concat();
+        Ok(!no(&self.input.ask(&question)?))
+    }
+    pub fn list(&mut self, verb: &[u8], name: &str, args: &Args) -> io::Result<()> {
+        if args.words.len() > 3 {
+            let text = format!("usage: {name} remote-directory local-file");
+            return say(text.as_bytes());
+        }
+        let local = args.get(2).map_or(b"-".to_vec(), |name| self.first(name));
+        if !self.agrees(&local)? {
+            return Ok(());
+        }
+        let place = Place::named(&local, Start::New);
+        self.receive(verb, args.get(1), place, 0, Kind::Ascii)
+    }
+    pub fn lists(&mut self, verb: &[u8], name: &str, args: &mut Args) -> io::Result<()> {
+        let usage = format!("{name} remote-files local-file");
+        if args.words.len() < 2 && !self.need(args, 1, "remote-files", &usage)?
+            || !self.need(args, 2, "local-file", &usage)?
+        {
+            return Ok(());
+        }
+        let local = self.first(args.words.last().unwrap());
+        if !self.agrees(&local)? {
+            return Ok(());
+        }
+        let folders = args.words.len() - 1;
+        for (at, folder) in args.words[1..folders].iter().enumerate() {
+            let start = if at == 0 { Start::New } else { Start::End };
+            let place = Place::named(&local, start);
+            let result = self.receive(verb, Some(folder), place, 0, Kind::Ascii);
+            self.resume(name, result, at + 2 < folders)?;
+        }
+        Ok(())
+    }
+
+    /// After an interruption, ask whether the command goes on with the other
+    /// files. An error that the user knows does not end it.
+    fn resume(&mut self, name: &str, result: io::Result<()>, more: bool) -> io::Result<()> {
+        let watch = Watch::new();
+        match result {
+            Err(e) if e.kind() == io::ErrorKind::Interrupted && more => {
+                let question = format!("Continue with {name}? ");
+                if no(&self.input.ask(question.as_bytes())?) {
+                    return Err(broken());
+                }
+                self.watch = Watch::new();
+                Ok(())
+            }
+            Err(e)
+                if self
+                    .main
+                    .as_ref()
+                    .is_some_and(|link| link.session.is_lost()) =>
+            {
+                Err(e)
+            }
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => Err(e),
+            Err(e) => {
+                let text = bu_diag::file_error(&e);
+                if !text.is_empty() {
+                    eprintln!("ftp: {text}");
+                }
+                watch.check()
+            }
+            Ok(()) => Ok(()),
+        }
+    }
+
+    /// The names that patterns stand for on the server.
+    fn remote(&mut self, patterns: &[Vec<u8>]) -> io::Result<Vec<Vec<u8>>> {
+        if !self.set.glob {
+            return Ok(patterns.to_vec());
+        }
+        let verbose = std::mem::replace(&mut self.set.verbose, false);
+        let mut lists = || {
+            let mut names = Vec::new();
+            for pattern in patterns {
+                self.settle(Kind::Ascii)?;
+                let watch = Watch::new();
+                let Some(stream) = self.begin(b"NLST", Some(pattern), 0, "receive")? else {
+                    continue;
+                };
+                let mut list = Vec::new();
+                let from = Side::new(stream.take(NAMES), watch, None);
+                let result = bu_ftp::ascii(from, &mut list, false);
+                if watch.check().is_err() {
+                    return Err(self.stop("receive"));
+                }
+                self.link()?.session.end()?;
+                if result? == NAMES {
+                    return Err(io::Error::other("the list of names is too long"));
+                }
+                let found = list.split(|b| *b == b'\n').filter(|name| !name.is_empty());
+                names.extend(found.map(<[u8]>::to_vec));
+            }
+            Ok(names)
+        };
+        let names = lists();
+        self.set.verbose = verbose;
+        names
+    }
+    /// `mget`, `mput`, and `mdelete`.
+    pub fn several(&mut self, name: &str, args: &mut Args) -> io::Result<()> {
+        let kind = if name == "mput" { "local" } else { "remote" };
+        if !self.need(
+            args,
+            1,
+            &format!("{kind}-files"),
+            &format!("{name} {kind}-files"),
+        )? {
+            return Ok(());
+        }
+        let patterns = &args.words[1..];
+        // The server whose files these are. With `proxy`, the first one has
+        // those that `mget` takes to the second one.
+        let swap = self.proxied && name == "mget";
+        let files = match name {
+            "mput" if !self.proxied && self.set.glob => patterns
+                .iter()
+                .flat_map(|name| names::local(name))
+                .collect(),
+            "mput" if !self.proxied => patterns.to_vec(),
+            _ => {
+                if swap {
+                    std::mem::swap(&mut self.main, &mut self.other);
+                }
+                let files = self.remote(patterns);
+                if swap {
+                    std::mem::swap(&mut self.main, &mut self.other);
+                }
+                files?
+            }
+        };
+        for (at, file) in files.iter().enumerate() {
+            let result = self.one(name, file);
+            self.resume(name, result, at + 1 < files.len())?;
+        }
+        Ok(())
+    }
+    fn one(&mut self, name: &str, file: &[u8]) -> io::Result<()> {
+        if self.set.ask {
+            let question = [name.as_bytes(), b" ", file, b"? "].concat();
+            if no(&self.input.ask(&question)?) {
+                return Ok(());
+            }
+        }
+        match name {
+            "mdelete" => self.command(b"DELE", Some(file)).map(|_| ()),
+            "mget" => {
+                let local = self.set.changes.arriving(file);
+                if self.proxied {
+                    return self.relay(b"RETR", file, &local);
+                }
+                let names = !self.set.ask || local != file;
+                self.fetch(file, &local, Start::Chosen, names)
+            }
+            _ => {
+                let verb: &[u8] = if self.set.sunique { b"STOU" } else { b"STOR" };
+                let remote = self.set.changes.leaving(file);
+                if self.proxied {
+                    return self.relay(verb, file, &remote);
+                }
+                let names = !self.set.ask || remote != file;
+                self.send(verb, file, &remote, names)
+            }
+        }
+    }
+
+    /// Give a server the type for a transfer to the other one.
+    fn agree(&mut self) -> io::Result<()> {
+        let kind = self.set.kind;
+        match self.link()?.sent == Some(kind) {
+            true => Ok(()),
+            false => self.choose(kind),
+        }
+    }
+    /// Let one server send a file to the other one. `RETR` takes it from the
+    /// first server to the second, and another verb takes it back.
+    fn relay(&mut self, verb: &[u8], from: &[u8], to: &[u8]) -> io::Result<()> {
+        let back = verb != b"RETR";
+        let store = match (back, self.set.sunique) {
+            (true, _) => verb,
+            (false, true) => b"STOU",
+            (false, false) => b"STOR",
+        };
+        self.set.restart = 0;
+        self.agree()?;
+        // The second server waits, and the first one connects.
+        let reply = self.command(b"PASV", None)?;
+        let Some(address) = bu_ftp::passive_address(&reply) else {
+            return Err(io::Error::other("the second server has no PASV"));
+        };
+        std::mem::swap(&mut self.main, &mut self.other);
+        let result = self.cross(store, back, from, to, &address);
+        std::mem::swap(&mut self.main, &mut self.other);
+        if result? {
+            self.tell_names(if back { from } else { to }, if back { to } else { from })?;
+        }
+        Ok(())
+    }
+    /// The second half of `relay`, with the first server as the main one. The
+    /// result tells whether a file went over.
+    fn cross(
+        &mut self,
+        store: &[u8],
+        back: bool,
+        from: &[u8],
+        to: &[u8],
+        address: &[u8],
+    ) -> io::Result<bool> {
+        self.agree()?;
+        if self.command(b"PORT", Some(address))?[0] != b'2' {
+            return Ok(false);
+        }
+        let (verb, name) = if back {
+            (store, to)
+        } else {
+            (b"RETR".as_slice(), from)
+        };
+        if self.command(verb, Some(name))?[0] != b'1' {
+            return Ok(false);
+        }
+        let (verb, name) = if back {
+            (b"RETR".as_slice(), from)
+        } else {
+            (store, to)
+        };
+        std::mem::swap(&mut self.main, &mut self.other);
+        let started = self.command(verb, Some(name));
+        let second = match &started {
+            Ok(reply) if reply[0] == b'1' => self.link()?.session.end(),
+            _ => Err(told()),
+        };
+        std::mem::swap(&mut self.main, &mut self.other);
+        // Without the other half, the first server has nobody to talk to.
+        let first = match &second {
+            Ok(_) => self.link()?.session.end().map(|_| ()),
+            Err(_) => self.link()?.session.abort(),
+        };
+        started?;
+        second.and(first)?;
+        Ok(true)
+    }
+}
+
+/// Close what the bytes went to, and wait for a command to end.
+fn end(sink: Sink) {
+    if let Sink::Command(mut child) = sink {
+        drop(child.stdin.take());
+        let _ = child.wait();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::seconds;
+
+    #[test]
+    fn times_count_leap_days() {
+        assert_eq!(seconds([1970, 1, 1, 0, 0, 0]), 0);
+        assert_eq!(seconds([2000, 2, 29, 12, 0, 1]), 951_825_601);
+        assert_eq!(seconds([2026, 12, 24, 1, 2, 3]), 1_798_074_123);
+    }
 }

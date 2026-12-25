@@ -166,7 +166,7 @@ fsck.msdos	dosfstools	4.2	dosfstools 4.2-1.2	8	https://github.com/dosfstools/dos
 fsck.vfat	dosfstools	4.2	dosfstools 4.2-1.2	8	https://github.com/dosfstools/dosfstools/releases	unknown	0	none	4.2	dosfstools 4.2-1.2	same
 fsfreeze	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	28	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 fstrim	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	18	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
-ftp	GNU Inetutils	2.6	inetutils-ftp 2:2.6-3+deb13u3	6	https://ftp.gnu.org/gnu/inetutils/	unknown	0	none	2.6	inetutils-ftp 2:2.6-3+deb13u3	same
+ftp	GNU Inetutils	2.6	inetutils-ftp 2:2.6-3+deb13u3	20	https://ftp.gnu.org/gnu/inetutils/	unknown	0	none	2.6	inetutils-ftp 2:2.6-3+deb13u3	same
 ftpd	GNU Inetutils	2.6	inetutils-ftpd 2:2.6-3+deb13u3	4	https://ftp.gnu.org/gnu/inetutils/	unknown	0	none	2.6	inetutils-ftpd 2:2.6-3+deb13u3	same
 funzip	UnZip	6.0	unzip 6.0-29+deb13u1	26	https://infozip.sourceforge.net/UnZip.html	unknown	1	none	6.0	unzip 6.0-29+deb13u1	same
 fuser	psmisc	23.7	psmisc 23.7-2	9	https://gitlab.com/psmisc/psmisc/-/tags	unknown	0	none	23.7	psmisc 23.7-2	same

@@ -286,6 +286,7 @@ fn shell(program: &str, case: &Case) -> bool {
                     | "sparse"
             ),
             "dc" | "m4" => case.id == "shell",
+            "ftp" => case.id == "alone",
             "ed" => matches!(
                 case.id.as_str(),
                 "shell" | "read-command" | "shell-file-name"

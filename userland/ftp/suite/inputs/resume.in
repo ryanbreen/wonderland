@@ -1,0 +1,22 @@
+user joe secret
+reget lines part
+reget lines part
+reget lines absent
+restart 2
+get lines half
+ascii
+restart
+put one
+append two one
+append half one
+size one
+get one -
+cr
+get one new
+cr
+binary
+get one -
+modtime a
+newer a one
+get a fresh
+newer a fresh

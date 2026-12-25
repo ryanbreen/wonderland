@@ -179,7 +179,7 @@ pub fn command(
                 ));
             }
         }
-        if case.id.starts_with("ftp-") {
+        if case.id.starts_with("ftp-") || program == "ftp" && port > 29433 {
             // The FTP peer sends data from the port after its own.
             let data = port + 1;
             profile.push_str(&format!(

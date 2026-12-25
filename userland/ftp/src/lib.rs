@@ -1,444 +1,152 @@
 //! Byte-oriented FTP command interpreter.
 #![forbid(unsafe_code)]
+mod client;
+mod input;
+mod names;
+mod netrc;
+mod table;
 mod transfer;
-use bu_ftp::Session;
+
+use bu_opt::{Arg, Spec};
+use bu_sys::signal::{sigaction, Sigaction, SIGINT};
+use client::Client;
+use input::Input;
 use std::{
-    ffi::{OsStr, OsString},
-    fs::File,
-    io::{self, BufRead, IsTerminal, Read, Write},
-    os::{
-        fd::AsFd,
-        unix::{ffi::OsStrExt, fs::PermissionsExt},
-    },
-    path::PathBuf,
+    ffi::OsString,
+    io::{self, Write},
+    os::unix::ffi::OsStrExt,
     process::ExitCode,
-    time::Duration,
 };
 
-const HELP: &str = "Usage: ftp [OPTIONS] [HOST [PORT]]
-  -n, --no-login    leave login to the user command
-  -p, --passive     connect to the server's data port
-  -A, --active      listen for incoming transfers
-  -v, --verbose     show replies (automatic on terminals)
-  -i, --no-prompt   accept each mget file without asking
-  -g, --no-glob     use mget arguments literally
-  -4, -6            select an address family
-  --prompt[=TEXT]   show a prompt even on a pipe
-Commands: open, user, cd, pwd, ls, binary, ascii, get, put, mget, delete,
-size, modtime, passive, prompt, close, and quit. Input lines hold up to 4096
-bytes.";
+const HELP: &str = "Usage: ftp [OPTION...] [[USER@]HOST [PORT]]
+Move files to and from an FTP server.
 
-fn usage() -> io::Error {
-    io::Error::other(HELP)
-}
-fn line(prompt: &[u8]) -> io::Result<Option<Vec<u8>>> {
-    let mut out = io::stdout().lock();
-    out.write_all(prompt)?;
-    out.flush()?;
-    let mut v = Vec::new();
-    if io::stdin().lock().take(4097).read_until(10, &mut v)? == 0 {
-        return Ok(None);
-    }
-    if v.len() > 4096 {
-        return Err(io::Error::other("input line too long"));
-    }
-    if v.last() == Some(&10) {
-        v.pop();
-    }
-    if v.last() == Some(&13) {
-        v.pop();
-    }
-    Ok(Some(v))
-}
-fn password() -> io::Result<Vec<u8>> {
-    let stdin = io::stdin();
-    let fd = stdin.as_fd();
-    if !stdin.is_terminal() {
-        return line(b"Password: ")?.ok_or_else(usage);
-    }
-    let original = bu_sys::terminal_attributes(fd)?;
-    let mut quiet = original;
-    quiet.c_lflag &= !bu_sys::terminal::lflag::ECHO;
-    let set = |t| bu_sys::set_terminal_attributes(fd, bu_sys::terminal::TCSANOW, t);
-    let mut password = None;
-    bu_sys::launch::with_pager_signals(|| {
-        set(&quiet)?;
-        let result = line(b"Password: ");
-        set(&original)?;
-        writeln!(io::stdout())?;
-        password = result?;
-        Ok(())
-    })?;
-    password.ok_or_else(usage)
-}
-fn login(ftp: &mut Session, user: &[u8], pass: Option<&[u8]>) -> io::Result<()> {
-    let answer = ftp.command(b"USER", Some(user))?;
-    if answer.starts_with(b"331") {
-        let entered;
-        let secret = match pass {
-            Some(s) => s,
-            None => {
-                entered = password()?;
-                &entered
-            }
-        };
-        ftp.expect(b"PASS", Some(secret), b'2')?;
-    } else if answer[0] != b'2' {
-        return Err(io::Error::other("login failed"));
-    }
-    Ok(())
-}
-fn autologin(ftp: &mut Session, host: &[u8]) -> io::Result<()> {
-    let path = std::env::var_os("NETRC")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".netrc")));
-    if let Some(mut file) = path.and_then(|p| File::open(p).ok()) {
-        let mut bytes = Vec::new();
-        Read::by_ref(&mut file)
-            .take(65537)
-            .read_to_end(&mut bytes)?;
-        if bytes.len() > 65536 {
-            return Err(io::Error::other("netrc exceeds 64 KiB"));
-        }
-        let mut tokens = bytes
-            .split(|b| *b == 10)
-            .flat_map(|l| {
-                l.split(u8::is_ascii_whitespace)
-                    .take_while(|word| !word.starts_with(b"#"))
-            })
-            .filter(|s| !s.is_empty());
-        let mut selected = false;
-        let mut name = None;
-        let mut pass = None;
-        while let Some(word) = tokens.next() {
-            match word {
-                b"machine" | b"default" if selected => break,
-                b"machine" => selected = tokens.next() == Some(host),
-                b"default" => selected = true,
-                b"login" => {
-                    let value = tokens.next();
-                    if selected {
-                        name = value
-                    }
-                }
-                b"password" => {
-                    let value = tokens.next();
-                    if selected {
-                        pass = value
-                    }
-                }
-                b"account" => {
-                    tokens.next();
-                }
-                b"macdef" => break,
-                _ => {}
-            }
-        }
-        if let Some(user) = name {
-            if pass.is_some() && file.metadata()?.permissions().mode() & 0o077 != 0 {
-                return Err(io::Error::other("netrc permissions expose password"));
-            }
-            return login(ftp, user, pass);
-        }
-    }
-    let default = std::env::var_os("USER").unwrap_or_default();
-    let prompt = [b"Name (".as_slice(), host, b":", default.as_bytes(), b"): "].concat();
-    let name = line(&prompt)?.ok_or_else(usage)?;
-    login(
-        ftp,
-        if name.is_empty() {
-            default.as_bytes()
-        } else {
-            &name
-        },
-        None,
-    )
-}
+  -4, --ipv4                 connect to IPv4 addresses only
+  -6, --ipv6                 connect to IPv6 addresses only
+  -A, --active               let the server connect for each transfer, as it
+                             does without an option
+  -d, --debug                show the commands for the server
+  -e, --no-edit              read plain lines, as this ftp always does
+  -g, --no-glob              take the names of files as they are
+  -i, --no-prompt            do not ask before each file of several
+  -n, --no-login             leave the login to the user command
+  -N, --netrc=FILE           read FILE and not .netrc in the home directory
+      --prompt[=TEXT]        show a prompt even without a terminal
+  -p, --passive              connect to the server for each transfer
+  -t, --trace                let the system record the packets
+  -v, --verbose              show all replies and the speed of transfers
+  -?, --help                 show this help
+      --usage                show the options in short
+  -V, --version              show the version
 
-#[derive(Default)]
-struct Options {
-    no_login: bool,
-    passive: bool,
-    verbose: bool,
-    family: Option<bool>,
-    no_prompt: bool,
-    literal: bool,
-    prompt: Option<Vec<u8>>,
-}
-impl Options {
-    fn open(&self, args: &[&[u8]]) -> io::Result<Session> {
-        if !(1..=2).contains(&args.len()) {
-            return Err(usage());
-        }
-        let host = args[0];
-        let port = args
-            .get(1)
-            .map_or(Ok(21), |s| bu_inet::service(s, b"tcp"))?;
-        let mut addresses = bu_inet::endpoints(host, port)?;
-        if let Some(v4) = self.family {
-            addresses.retain(|a| a.is_ipv4() == v4);
-        }
-        let stream = bu_inet::try_addresses(&addresses, |addr| {
-            bu_inet::connect(addr, Some(Duration::from_secs(60)))
-        })?;
-        if self.verbose {
-            io::stdout().write_all(&[b"Connected to ", host, b".\n"].concat())?;
-        }
-        let mut ftp = Session::open(stream, self.verbose, self.passive)?;
-        if !self.no_login {
-            if let Err(error) = autologin(&mut ftp, host) {
-                eprintln!("ftp: login failed: {}", bu_diag::file_error(&error));
-                return Ok(ftp);
-            }
-        }
-        ftp.verbose = false;
-        let answer = ftp.command(b"SYST", None)?;
-        ftp.verbose = self.verbose;
-        if self.verbose && answer.starts_with(b"215 ") {
-            let system = answer[4..].split(u8::is_ascii_whitespace).next().unwrap();
-            io::stdout().write_all(&[b"Remote system type is ", system, b".\n"].concat())?;
-        }
-        if answer.starts_with(b"215 UNIX Type: L8") {
-            if self.verbose {
-                writeln!(io::stdout(), "Using binary mode to transfer files.")?
-            }
-            ftp.set_type(true)?;
-        }
-        Ok(ftp)
-    }
-}
+The command help lists the commands.";
 
-fn words(line: &[u8]) -> io::Result<Vec<Vec<u8>>> {
-    let mut result = Vec::new();
-    let mut word = Vec::new();
-    let mut quote = false;
-    let mut bytes = line.iter().copied();
-    while let Some(b) = bytes.next() {
-        match b {
-            b'"' => quote = !quote,
-            b'\\' => word.push(bytes.next().ok_or_else(usage)?),
-            b' ' | b'\t' if !quote => {
-                if !word.is_empty() {
-                    result.push(std::mem::take(&mut word))
-                }
-            }
-            _ => word.push(b),
-        }
-    }
-    if quote {
-        return Err(usage());
-    }
-    if !word.is_empty() {
-        result.push(word)
-    }
-    Ok(result)
-}
-/// Send a command whose success shows nothing unless replies are shown. A
-/// refusal shows the reply's text without its code, and is not an error.
-fn quiet(ftp: &mut Session, verb: &[u8], arg: &[u8]) -> io::Result<()> {
-    let reply = ftp.command(verb, Some(arg))?;
-    if !ftp.verbose && reply[0] != b'2' {
-        let mut out = io::stdout().lock();
-        out.write_all(reply.get(4..).unwrap_or_default())?;
-        out.write_all(b"\n")?;
-        out.flush()?;
-    }
-    Ok(())
-}
-fn execute(ftp: &mut Session, args: &[&[u8]], opts: &Options) -> io::Result<()> {
-    match args {
-        [b"user", name, ..] if args.len() <= 3 => login(ftp, name, args.get(2).copied())?,
-        [b"binary" | b"bin"] => ftp.set_type(true)?,
-        [b"ascii" | b"asc"] => ftp.set_type(false)?,
-        [b"cd", path] => {
-            ftp.expect(b"CWD", Some(path), b'2')?;
-        }
-        [b"ls" | b"dir", ..] if args.len() <= 3 => {
-            transfer::list(ftp, args.get(1).copied(), args.get(2).copied())?
-        }
-        [b"get", remote, ..] if args.len() <= 3 => {
-            transfer::get(ftp, remote, args.get(2).unwrap_or(remote), false)?
-        }
-        [b"put", local, ..] if args.len() <= 3 => {
-            transfer::put(ftp, local, args.get(2).unwrap_or(local))?
-        }
-        [b"mget", patterns @ ..] if !patterns.is_empty() => {
-            for pattern in patterns.iter() {
-                transfer::mget(ftp, pattern, !opts.literal, !opts.no_prompt)?;
-            }
-        }
-        [b"size", name] => quiet(ftp, b"SIZE", name)?,
-        [b"delete"] => {
-            // Without an operand the name is asked for, and an empty answer
-            // is a usage message; end of input at the question ends it.
-            let Some(answer) = line(b"(remote-file) ")? else {
-                writeln!(io::stdout())?;
-                return Ok(());
-            };
-            match words(&answer)?.first() {
-                Some(name) => quiet(ftp, b"DELE", name)?,
-                None => writeln!(io::stdout(), "usage: delete remote-file")?,
-            }
-        }
-        // Operands after the first are ignored, as the reference does.
-        [b"delete", name, ..] => quiet(ftp, b"DELE", name)?,
-        [b"modtime", _] | [b"pwd"] => {
-            let verb: &[u8] = match args[0] {
-                b"modtime" => b"MDTM",
-                _ => b"PWD",
-            };
-            let result = ftp.expect(verb, args.get(1).copied(), b'2')?;
-            if !ftp.verbose {
-                io::stdout().write_all(&result)?;
-                writeln!(io::stdout())?;
-            }
-        }
-        _ => return Err(usage()),
-    }
-    Ok(())
-}
+const USAGE: &str = "Usage: ftp [-46Adeginptv?V] [-N FILE] [--ipv4] [--ipv6] [--active] [--debug]
+            [--no-edit] [--no-glob] [--no-prompt] [--no-login] [--netrc=FILE]
+            [--prompt[=TEXT]] [--passive] [--trace] [--verbose] [--help]
+            [--usage] [--version] [[USER@]HOST [PORT]]";
 
-fn run(args: &[OsString]) -> io::Result<()> {
-    let terminal = io::stdin().is_terminal();
-    let mut opts = Options {
-        verbose: terminal,
-        prompt: terminal.then(|| b"ftp> ".to_vec()),
-        ..Options::default()
-    };
-    let mut args = args.iter().map(|a| a.as_bytes()).peekable();
-    while let Some(&arg) = args.peek() {
-        if !arg.starts_with(b"-") {
-            break;
-        }
-        args.next();
-        let flags = match arg {
-            b"--" => break,
-            b"--help" | b"-?" | b"--usage" => {
-                writeln!(io::stdout(), "{HELP}")?;
-                return Ok(());
+const OPTIONS: &[Spec] = &[
+    Spec::new("ipv4", Some('4'), Arg::Flag),
+    Spec::new("ipv6", Some('6'), Arg::Flag),
+    Spec::new("active", Some('A'), Arg::Flag),
+    Spec::new("debug", Some('d'), Arg::Flag),
+    Spec::new("no-edit", Some('e'), Arg::Flag),
+    Spec::new("no-glob", Some('g'), Arg::Flag),
+    Spec::new("no-prompt", Some('i'), Arg::Flag),
+    Spec::new("no-login", Some('n'), Arg::Flag),
+    Spec::new("netrc", Some('N'), Arg::Required),
+    Spec::new("prompt", None, Arg::Optional),
+    Spec::new("passive", Some('p'), Arg::Flag),
+    Spec::new("trace", Some('t'), Arg::Flag),
+    Spec::new("verbose", Some('v'), Arg::Flag),
+    Spec::new("help", Some('?'), Arg::Flag),
+    Spec::new("usage", None, Arg::Flag),
+    Spec::new("version", Some('V'), Arg::Flag),
+];
+
+fn run(args: &[OsString]) -> io::Result<ExitCode> {
+    let input = Input::new()?;
+    let mut prompt = input.terminal.then(|| b"ftp> ".to_vec());
+    let mut client = Client::new(input);
+    let set = &mut client.set;
+    set.verbose = client.input.terminal;
+    let (parsed, result) = bu_opt::getopt_partial(OPTIONS, args);
+    for option in parsed.options {
+        match option.name {
+            "ipv4" => set.family = Some(true),
+            "ipv6" => set.family = Some(false),
+            "active" => set.passive = false,
+            "debug" => set.debug = 1,
+            "no-edit" => {}
+            "no-glob" => set.glob = false,
+            "no-prompt" => set.ask = false,
+            "no-login" => client.login = false,
+            "netrc" => client.netrc = option.value.map(Into::into),
+            "prompt" => {
+                let text = option.value.map(|text| text.as_bytes().to_vec());
+                prompt = Some(text.unwrap_or_else(|| b"ftp> ".to_vec()));
             }
-            b"--version" | b"-V" => {
-                writeln!(
-                    io::stdout(),
-                    "{}",
-                    bu_diag::version_line("ftp", env!("CARGO_PKG_VERSION"))
-                )?;
-                return Ok(());
-            }
-            b"--no-login" => b"n".as_slice(),
-            b"--passive" => b"p",
-            b"--active" => b"A",
-            b"--verbose" => b"v",
-            b"--ipv4" => b"4",
-            b"--ipv6" => b"6",
-            b"--no-prompt" => b"i",
-            b"--no-glob" => b"g",
-            b"--prompt" => {
-                opts.prompt = Some(b"ftp> ".to_vec());
-                continue;
-            }
-            a if a.starts_with(b"--prompt=") => {
-                opts.prompt = Some(a[9..].to_vec());
-                continue;
-            }
-            a if a.starts_with(b"--") => return Err(usage()),
-            a => &a[1..],
-        };
-        for flag in flags {
-            match flag {
-                b'n' => opts.no_login = true,
-                b'p' => opts.passive = true,
-                b'A' => opts.passive = false,
-                b'v' => opts.verbose = true,
-                b'4' | b'6' => opts.family = Some(*flag == b'4'),
-                b'i' => opts.no_prompt = true,
-                b'g' => opts.literal = true,
-                &other => return Err(io::Error::other(BadFlag(other))),
+            "passive" => set.passive = true,
+            "trace" => set.trace = true,
+            "verbose" => set.verbose = true,
+            "help" => return writeln!(io::stdout(), "{HELP}").map(|()| ExitCode::SUCCESS),
+            "usage" => return writeln!(io::stdout(), "{USAGE}").map(|()| ExitCode::SUCCESS),
+            _ => {
+                bu_diag::print_version("ftp", env!("CARGO_PKG_VERSION"))?;
+                return Ok(ExitCode::SUCCESS);
             }
         }
     }
-    let hosts: Vec<_> = args.collect();
-    let mut session = if hosts.is_empty() {
-        None
-    } else {
-        match opts.open(&hosts) {
-            Ok(ftp) => Some(ftp),
-            Err(error) if terminal => {
-                eprintln!("ftp: {}", bu_diag::file_error(&error));
-                None
-            }
-            Err(error) => return Err(error),
-        }
-    };
+    if let Err(error) = result {
+        // The message holds the option as it is.
+        let text = [
+            b"ftp: ",
+            error.as_bytes(),
+            b"\nTry 'ftp --help' or 'ftp --usage' for more information.\n",
+        ];
+        io::stderr().write_all(&text.concat())?;
+        return Ok(ExitCode::from(64));
+    }
+    sigaction(SIGINT, Some(&Sigaction::counted()), None)?;
+    if !parsed.operands.is_empty() {
+        let words = parsed.operands.iter().map(|word| word.as_bytes().to_vec());
+        client.start(&words.collect::<Vec<_>>())?;
+    }
     loop {
-        let next = line(opts.prompt.as_deref().unwrap_or_default())?;
-        let mut quit = false;
-        let command = (|| -> io::Result<()> {
-            let parsed = words(next.as_deref().unwrap_or(b"quit"))?;
-            let args: Vec<_> = parsed.iter().map(Vec::as_slice).collect();
-            match args.as_slice() {
-                [] => {}
-                [b"close" | b"disconnect" | b"quit" | b"bye" | b"exit"] => {
-                    if let Some(mut ftp) = session.take() {
-                        ftp.expect(b"QUIT", None, b'2')?;
-                    }
-                    if !matches!(args[0], b"close" | b"disconnect") {
-                        quit = true;
-                    }
+        let line = match client.input.ask(prompt.as_deref().unwrap_or_default()) {
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            line => line?,
+        };
+        let go = match line {
+            Some(line) => client.run(&line),
+            None => {
+                if prompt.is_some() {
+                    writeln!(io::stdout())?;
                 }
-                [b"help" | b"?", ..] => writeln!(io::stdout(), "{HELP}")?,
-                [b"open", rest @ ..] if session.is_none() => session = Some(opts.open(rest)?),
-                [b"lcd", dir] => std::env::set_current_dir(OsStr::from_bytes(dir))?,
-                [b"prompt"] => opts.no_prompt = !opts.no_prompt,
-                [b"passive"] => {
-                    opts.passive = !opts.passive;
-                    if let Some(ftp) = &mut session {
-                        ftp.passive = opts.passive;
-                    }
-                }
-                _ => {
-                    let ftp = session
-                        .as_mut()
-                        .ok_or_else(|| io::Error::other("not connected"))?;
-                    execute(ftp, &args, &opts)?;
-                }
+                client.run(b"quit")
             }
-            Ok(())
-        })();
-        if let Err(error) = command {
-            eprintln!("ftp: {}", bu_diag::file_error(&error));
-        }
-        if quit || next.is_none() {
-            return Ok(());
+        };
+        match go {
+            Ok(true) => {}
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            result => return result.map(|_| ExitCode::SUCCESS),
         }
     }
 }
 
-/// An unknown short option, reported as a usage error with status 64.
-#[derive(Debug)]
-struct BadFlag(u8);
-impl std::fmt::Display for BadFlag {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "invalid option -- '{}'", self.0.escape_ascii())
-    }
-}
-impl std::error::Error for BadFlag {}
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::restore_sigpipe();
-    match run(&argv.skip(1).collect::<Vec<_>>()) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(e) => {
-            if let Some(BadFlag(flag)) = e.get_ref().and_then(|d| d.downcast_ref()) {
-                // The option byte reaches stderr unchanged.
-                let mut err = io::stderr().lock();
-                let _ = err.write_all(b"ftp: invalid option -- '");
-                let _ = err.write_all(&[*flag]);
-                let _ =
-                    err.write_all(b"'\nTry 'ftp --help' or 'ftp --usage' for more information.\n");
-                return ExitCode::from(64);
-            }
-            eprintln!("ftp: {}", bu_diag::file_error(&e));
-            ExitCode::FAILURE
-        }
+    run(&argv.skip(1).collect::<Vec<_>>()).unwrap_or_else(|error| {
+        eprintln!("ftp: {}", bu_diag::file_error(&error));
+        ExitCode::FAILURE
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn help_lists_every_option() {
+        assert_eq!(bu_opt::unlisted(super::OPTIONS, super::HELP), [""; 0]);
     }
 }
