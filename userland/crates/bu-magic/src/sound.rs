@@ -268,6 +268,45 @@ fn ac3(head: &[u8]) -> Option<Match> {
     Some(Match::new(text, MIME))
 }
 
+/// "Vorbis I specification", section 5.2.1: the second packet, which starts the second page,
+/// has the name of the encoder. That of Xiph.Org ends in the date of its release.
+fn vorbis_encoder(head: &[u8], text: &mut Vec<u8>) {
+    let comments = head.get(58..).and_then(|page| {
+        let packet = page.strip_prefix(b"OggS")?;
+        packet.get(27 - 4 + usize::from(*packet.get(22)?)..)
+    });
+    let Some(name) = comments
+        .and_then(|packet| packet.strip_prefix(b"\x03vorbis"))
+        .and_then(|rest| rest.get(4..))
+    else {
+        return;
+    };
+    let makers = [&b"Xiph.Org libVorbis I"[..], b"Xiphophorus libVorbis I"];
+    let Some(maker) = makers.into_iter().find(|maker| name.starts_with(maker)) else {
+        return;
+    };
+    text.extend(b", created by: ");
+    text.extend(maker);
+    let version = match name.get(maker.len() + 1..maker.len() + 9).unwrap_or_default() {
+        [b'2', b'0', b'0', b'0' | b'1', ..] if maker == makers[0] => "pre-1.0 CVS",
+        b"20011217" => "1.0 RC3",
+        b"20020717" => "1.0",
+        b"20030909" => "1.0.1",
+        b"20040629" => "1.1.0 RC1",
+        b"20050304" => "1.1.2",
+        b"20070622" => "1.2.0",
+        b"20090624" => "1.2.2",
+        b"20090709" => "1.2.3",
+        b"20100325" => "1.3.1",
+        b"20101101" => "1.3.2",
+        b"20120203" => "1.3.3",
+        b"20140122" => "1.3.4",
+        b"20150105" => "1.3.5",
+        _ => return,
+    };
+    say!(text, " ({version})");
+}
+
 /// RFC 3533, section 6: a page, and in it a packet that names its codec.
 fn ogg(head: &[u8]) -> Option<Match> {
     let page = head.strip_prefix(b"OggS")?;
@@ -295,6 +334,7 @@ fn ogg(head: &[u8]) -> Option<Match> {
             }
             text.extend(b" bps");
         }
+        vorbis_encoder(head, &mut text);
     } else if packet.starts_with(b"OpusHead") {
         // RFC 7845, section 5.1.
         text.extend(b", Opus audio");

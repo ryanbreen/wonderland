@@ -1,13 +1,36 @@
 //! OpenPGP messages and certificates, RFC 9580, "Packet Syntax", and X.509
 //! certificates and requests in DER, RFC 5280 and RFC 2986, by X.690.
-use crate::{be16, be32, date, say, Match};
+use crate::{be16, be32, date, le32, say, Match};
 
 pub fn identify(head: &[u8]) -> Option<Match> {
     der(head).or_else(|| match head[0] {
         0x8c | 0xc3 => password(head),
         0x84 | 0x85 | 0xc1 => session(head),
+        3 => passwords(head),
         _ => certificate(head),
     })
+}
+
+/// The databases of KeePass, "KDBX 4" and "KDB File Format": two signatures, and in the
+/// older format the flags, the version, a seed of 16 bytes, a vector of 16, the numbers of
+/// groups and entries, a hash of 32, another seed of 32, and the number of rounds.
+fn passwords(head: &[u8]) -> Option<Match> {
+    let kind = head.strip_prefix(b"\x03\xd9\xa2\x9a")?;
+    let mut text = b"Keepass password database".to_vec();
+    match kind.get(..4)? {
+        b"\x65\xfb\x4b\xb5" => {
+            text.extend(b" 1.x KDB");
+            let numbers = [(48, "groups"), (52, "entries"), (120, "key transformation rounds")];
+            for (at, what) in numbers {
+                let Some(count) = le32(head, at) else { break };
+                say!(text, ", {count} {what}");
+            }
+        }
+        b"\x67\xfb\x4b\xb5" => text.extend(b" 2.x KDBX"),
+        [_, 0xfb, 0x4b, 0xb5] => {}
+        _ => return None,
+    }
+    Some(Match::new(text, ""))
 }
 
 /// The packet at the start: its type, its body, and what follows. A body of

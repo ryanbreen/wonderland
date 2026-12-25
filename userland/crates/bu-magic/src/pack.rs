@@ -38,6 +38,9 @@ pub fn gzip(input: &Input) -> Option<Match> {
     if flags & 16 != 0 {
         note("has comment");
     }
+    if flags & 32 != 0 {
+        note("encrypted");
+    }
     let time = u32::from_le_bytes([m0, m1, m2, m3]);
     if time != 0 {
         note(&format!("last modified: {}", date(time)));
@@ -72,7 +75,12 @@ pub fn gzip(input: &Input) -> Option<Match> {
             note(&format!("original size modulo 2^32 {size}"));
         }
     }
-    Some(Match::new(text, "application/gzip").extensions("gz/tgz/tpz/zabw/svgz/adz/kmy/xcfgz"))
+    let extensions = if flags & 24 != 0 {
+        "gz/tgz/tpz/zabw/svgz/adz/kmy/xcfgz"
+    } else {
+        "gz/tgz/tpz/ipk/vbox-extpack/svgz/blend/dia/gnucash/rdata/xoj"
+    };
+    Some(Match::new(text, "application/gzip").extensions(extensions))
 }
 
 /// Joe Tsai, BZIP2: Format Specification (2016-03-17), section 2.2.1: `BZh` and
@@ -194,28 +202,27 @@ pub fn cpio(head: &[u8]) -> Option<Match> {
             .then_some(())
     };
     let kind = match head.get(..6)? {
-        b"070701" => ascii(110, 16).map(|_| "SVR4 with no CRC"),
-        b"070702" => ascii(110, 16).map(|_| "SVR4 with CRC"),
-        b"070707" => ascii(76, 8).map(|_| "pre-SVR4 or odc"),
+        b"070701" => ascii(110, 16).map(|_| ("SVR4 with no CRC", "cpio")),
+        b"070702" => ascii(110, 16).map(|_| ("SVR4 with CRC", "/cpio")),
+        b"070707" => ascii(76, 8).map(|_| ("pre-SVR4 or odc", "cpio/cpi/008/012")),
         _ => None,
     };
-    if let Some(kind) = kind {
+    if let Some((kind, extensions)) = kind {
         let text = format!("ASCII cpio archive ({kind})");
-        return Some(Match::new(text, MIME).extensions("cpio"));
+        return Some(Match::new(text, MIME).extensions(extensions));
     }
     // The old header is 13 words of 16 bits in either order. Its 32-bit
     // fields store the high half first in both.
-    let (order, swapped): (fn([u8; 2]) -> u16, _) = match head {
-        [0xc7, 0x71, ..] => (u16::from_le_bytes, ""),
-        [0x71, 0xc7, ..] => (u16::from_be_bytes, "byte-swapped "),
+    let (order, swapped, extensions): (fn([u8; 2]) -> u16, _, _) = match head {
+        [0xc7, 0x71, ..] => (u16::from_le_bytes, "", "/cpio/cpi"),
+        [0x71, 0xc7, ..] => (u16::from_be_bytes, "byte-swapped ", "cpio"),
         _ => return None,
     };
     let word = |i: usize| crate::field(head, 2 * i).map(order);
     let long = |i: usize| Some(u32::from(word(i)?) << 16 | u32::from(word(i + 1)?));
     let name = head.get(26..)?.get(..usize::from(word(10)?))?;
-    let (&0, name) = name.split_last()? else {
-        return None;
-    };
+    // Where the whole archive was swapped, the name is too.
+    let name = &name[..name.iter().position(|&b| b == 0)?];
     let links = match word(6)? {
         1 => String::new(),
         n => format!("{n} links, "),
@@ -237,7 +244,7 @@ pub fn cpio(head: &[u8]) -> Option<Match> {
     .into_bytes();
     text.extend(name);
     text.push(b'"');
-    Some(Match::new(text, MIME).extensions("cpio"))
+    Some(Match::new(text, MIME).extensions(extensions))
 }
 
 /// PKWARE APPNOTE 6.3.10, section 4.4.5.

@@ -82,8 +82,9 @@ struct Entry {
     gid: u32,
     user: Vec<u8>,
     group: Vec<u8>,
-    /// The names of a tar header that say who owns the member, whatever the numbers are.
-    accounts: [Vec<u8>; 2],
+    /// The names of a tar header that say who owns the member, whatever the numbers are,
+    /// where they are not `user` and `group`.
+    accounts: [Option<Vec<u8>>; 2],
     mtime: (i64, i64),
     /// The file's time where --mtime gives the archive another. Listings show this one.
     own_time: Option<(i64, i64)>,
@@ -107,6 +108,14 @@ struct Entry {
     check: Option<u32>,
 }
 impl Entry {
+    /// The names that say who owns a member of tar. An empty one leaves it to the number.
+    fn owners(&self) -> [&[u8]; 2] {
+        let [user, group] = &self.accounts;
+        [
+            user.as_ref().unwrap_or(&self.user),
+            group.as_ref().unwrap_or(&self.group),
+        ]
+    }
     fn kind(&self) -> u32 {
         self.mode & TYPE
     }

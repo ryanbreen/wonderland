@@ -287,7 +287,9 @@ impl Options {
 
     fn compress(&mut self, codec: Codec) -> Result<()> {
         if self.compression.as_ref().is_some_and(|c| *c != codec) {
-            return Err(bad("Conflicting compression options"));
+            return Err(bad(
+                "Conflicting compression options\nTry 'tar --help' or 'tar --usage' for more information.",
+            ));
         }
         self.compression = Some(codec);
         Ok(())

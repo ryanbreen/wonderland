@@ -7,6 +7,7 @@ use bu_bytes::ByteSlice;
 use bu_quote::locale;
 use std::{
     cell::{Cell, RefCell},
+    collections::BTreeSet,
     ffi::OsStr,
     fs::{File, OpenOptions},
     io::{BufRead, Seek},
@@ -773,18 +774,48 @@ pub(crate) fn write(
 
 struct Reader<'a> {
     media: Media<'a>,
-    source: Box<dyn Read>,
+    source: Source,
     replay: io::Cursor<Vec<u8>>,
+    /// How long the volumes were that have been read, and their checksums, when a script gives them.
+    read: BTreeSet<(u64, u64)>,
 }
 
-/// Open a volume, and look at it.
-fn open(o: &Options, name: &[u8]) -> Result<(Box<dyn Read>, Look)> {
+/// A volume that is read, with what tells its data from that of others.
+struct Source {
+    file: Box<dyn Read>,
+    sum: Option<(u64, u64)>,
+}
+impl Source {
+    fn none() -> Self {
+        Self {
+            file: Box::new(io::empty()),
+            sum: None,
+        }
+    }
+}
+impl Read for Source {
+    fn read(&mut self, buf: &mut [u8]) -> Result<usize> {
+        let n = self.file.read(buf)?;
+        if let Some((len, sum)) = &mut self.sum {
+            *len += n as u64;
+            *sum = bu_crc::crc64(*sum, &buf[..n]);
+        }
+        Ok(n)
+    }
+}
+
+/// Open a volume, and look at it if a script chose it.
+fn open(o: &Options, name: &[u8]) -> Result<(Source, Look)> {
     let mut look = Look::default();
-    let mut source: Box<dyn Read> = if name == b"-" {
+    let sum = o.volume.command.is_some().then_some((0, 0));
+    // Who writes to a pipe can wait for an answer, and no pipe gives the same data twice.
+    let mut pipe = true;
+    let mut file: Box<dyn Read> = if name == b"-" {
         Box::new(io::stdin())
     } else {
         let file = File::open(path(name))?;
         let m = file.metadata()?;
+        pipe = !m.is_file() && matches!(m.mode() & TYPE, FIFO | SOCKET);
         let (dev, ino) = (m.dev() as i64, m.ino() as i64);
         look.file = if m.is_file() {
             let (size, m_time, c_time) = (m.size() as i64, m.mtime(), m.ctime());
@@ -795,36 +826,52 @@ fn open(o: &Options, name: &[u8]) -> Result<(Box<dyn Read>, Look)> {
         };
         Box::new(file)
     };
-    // The first block alone can be the same in two volumes, as the header of a long name is.
-    let size = o.blocking.size.clamp(20 * 512, 1 << 20);
-    look.start.reserve(size);
-    // An error comes again when the volume is read.
-    let _ = source.by_ref().take(size as u64).read_to_end(&mut look.start);
-    let source = io::Cursor::new(look.start.clone()).chain(source);
-    Ok((Box::new(source), look))
+    if sum.is_some() && !pipe {
+        // The first block alone can be the same in two volumes, as the header of a long name is.
+        let size = o.blocking.size.clamp(20 * 512, 1 << 20);
+        look.start.reserve(size);
+        // An error comes again when the volume is read.
+        let _ = file.by_ref().take(size as u64).read_to_end(&mut look.start);
+        file = Box::new(io::Cursor::new(look.start.clone()).chain(file));
+    }
+    Ok((Source { file, sum }, look))
 }
 
 impl Reader<'_> {
     fn next(&mut self) -> Result<()> {
-        self.source = Box::new(io::empty());
+        // The volume is closed before the script or the user puts another in its place.
+        let last = std::mem::replace(&mut self.source, Source::none()).sum;
         self.media.change()?;
+        // A script could go on to copy the same volumes into place for ever.
+        if last.is_some_and(|sum| !self.read.insert(sum)) {
+            return Err(bad(EXITING));
+        }
         loop {
             let (err, unopened) = match open(self.media.o, &self.media.name) {
                 Err(err) => (err, true),
                 Ok((source, look)) => {
-                    // A script could give the volume that was just read for ever.
-                    if self.media.o.volume.command.is_some() && look == self.media.before {
+                    // A script could give the volume that was just read for ever. One that has
+                    // not been looked at, in a pipe, is known by its data once it has been read.
+                    let known = !look.start.is_empty();
+                    if known && look == self.media.before {
                         return Err(bad(EXITING));
                     }
                     self.source = source;
                     self.media.look = look;
                     match self.enter() {
                         Ok(()) => return Ok(()),
-                        Err(err) => (err, false),
+                        Err(err) => {
+                            // Two volumes that are refused can come through one pipe.
+                            let read = self.source.sum.filter(|_| self.media.look.start.is_empty());
+                            if let Some((len, sum)) = read {
+                                self.media.look.start = [len, sum].map(u64::to_ne_bytes).concat();
+                            }
+                            (err, false)
+                        }
                     }
                 }
             };
-            self.source = Box::new(io::empty());
+            self.source = Source::none();
             self.media.refuse(&err, unopened)?;
         }
     }
@@ -986,6 +1033,7 @@ pub(crate) fn read(o: &Options, consume: impl FnOnce(&mut dyn Read) -> Result<()
         media,
         source,
         replay: io::Cursor::new(h.to_vec()),
+        read: BTreeSet::new(),
     };
     consume(&mut r)?;
     if o.volume.expected.borrow().is_some() {
