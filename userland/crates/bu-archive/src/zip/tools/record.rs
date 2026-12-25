@@ -1164,7 +1164,7 @@ impl Archive {
     pub fn save(&mut self, dest: &Path, indices: &[usize], replace: bool) -> Result<()> {
         if dest == Path::new("-") {
             return self
-                .write(Output::Stream(&mut io::stdout().lock()), indices)
+                .write(Output::Stream(&mut bu_sys::stdout()), indices)
                 .map(drop);
         }
         let temp = dest.with_file_name(format!(".zip-{}", std::process::id()));

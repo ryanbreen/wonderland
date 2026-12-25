@@ -123,9 +123,7 @@ fn stop<T>(text: impl Into<String>) -> Result<T, Stop> {
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let diag = Diagnostics("lsblk");
-    if let Err(e) = bu_sys::default_sigpipe() {
-        return diag.error(e, 1);
-    }
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let p = match bu_opt::getopt_native(OPTIONS, &args) {
         Ok(p) => p,
@@ -138,7 +136,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             _ => {}
         }
     }
-    let mut out = io::stdout().lock();
+    let mut out = bu_sys::stdout();
     match run(&p, &mut out).and_then(|code| Ok(out.flush().map(|()| code)?)) {
         Ok(code) => ExitCode::from(code),
         Err(Stop::Error(None)) => ExitCode::from(1),

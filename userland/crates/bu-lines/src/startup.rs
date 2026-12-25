@@ -170,7 +170,7 @@ impl Editor {
             } else {
                 let mut line = seen(line).into_owned();
                 line.push(b'\n');
-                io::stderr().write_all(&line).map_err(|_| WRITE)?;
+                bu_sys::messages().write_all(&line).map_err(|_| WRITE)?;
                 self.failed = true;
             }
         }

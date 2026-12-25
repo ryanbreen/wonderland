@@ -319,7 +319,8 @@ Device revision
 Removable device
 .TP
 .B RO
-Read-only device
+Read-only device. When sysfs does not say, as on Breenix, the device itself is asked,
+which takes the right to read it, and without that right it counts as writable.
 .TP
 .B ROTA
 Rotational device

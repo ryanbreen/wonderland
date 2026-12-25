@@ -75,7 +75,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         }
     }
     if invalid {
-        eprintln!("Try 'sleep --help' for more information.");
+        bu_sys::eprintln!("Try 'sleep --help' for more information.");
         return ExitCode::FAILURE;
     }
     // Bound each request to keep the nanosecond count representable even for infinity.

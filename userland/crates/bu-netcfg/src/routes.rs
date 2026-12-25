@@ -138,7 +138,7 @@ impl Routing<'_> {
                     writeln!(w, "{name} not configured in this system.")?;
                     w.flush()?;
                     let text = format!("/proc/net/{file}: No such file or directory\n");
-                    io::stderr().write_all(text.as_bytes())?;
+                    bu_sys::messages().write_all(text.as_bytes())?;
                     return Ok(false);
                 }
                 Err(e) => return Err(e),

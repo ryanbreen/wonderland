@@ -84,7 +84,7 @@ fn one_place(path: &Path) -> io::Error {
 /// Say where the old text of a file is, when it cannot go back or go away.
 fn left(file: &Path, old: &Path) {
     let (old, file) = (old.display(), file.display());
-    eprintln!("patch: The text for {old} is in {file}");
+    bu_sys::eprintln!("patch: The text for {old} is in {file}");
 }
 
 /// The folders in which files wait, one in each directory that gets or loses some.

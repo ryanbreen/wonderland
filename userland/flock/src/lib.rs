@@ -138,7 +138,7 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> io::Result<i32> {
     }
     if verbose {
         if let Err(e) = writeln!(
-            io::stdout().lock(),
+            bu_sys::stdout(),
             "flock: getting lock took {:.6} seconds",
             start.elapsed().as_secs_f64()
         ) {
@@ -183,6 +183,6 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> io::Result<i32> {
     ))
 }
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
-    bu_sys::restore_sigpipe();
+    bu_sys::quiet_sigpipe();
     ExitCode::from(run(argv).unwrap_or_else(|e| fail("flock", file_error(&e), 71)) as u8)
 }

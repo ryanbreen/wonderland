@@ -242,6 +242,10 @@ After q at the prompt of
 .BR \-M ,
 or another failure that ends it early, unzip still makes the symbolic links that it has announced, and gives the
 directories their modes and times. The original leaves a plain file in the place of each link.
+.PP
+When the caller ignores SIGPIPE and the reader of standard output goes away, \-p and \-c end
+with an error, because the reader did not get the whole of the members. The original says
+nothing and ends with status 0. Lists and messages that nobody reads are no error in either.
 .SH EXAMPLES
 .EX
 unzip \-l docs.zip

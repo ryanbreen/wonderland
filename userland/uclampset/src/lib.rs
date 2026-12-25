@@ -257,10 +257,10 @@ pub fn run<'a>(args: &'a [OsString], me: u32, kernel: &mut dyn Clamps, out: &mut
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
-    bu_sys::restore_sigpipe();
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let mut out = bu_sys::Stdout;
-    match run(&args, std::process::id(), &mut Kernel, &mut out, &mut io::stderr().lock()) {
+    match run(&args, std::process::id(), &mut Kernel, &mut out, &mut bu_sys::messages().lock()) {
         End::Exit(status) => status.into(),
         End::Run(words) => bu_sched::launch(NAME, words[0], &words[1..]).into(),
     }

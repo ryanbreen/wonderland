@@ -22,7 +22,7 @@ pub(super) fn list(root: &Path, a: &Args) -> Result<()> {
     if !a.0.operands.is_empty() || a.has("shell") {
         return Err(Kind::Combination.with("incompatible options"));
     }
-    let mut out = io::stdout().lock();
+    let mut out = bu_sys::stdout();
     for s in shells(root)? {
         out.write_all(&s)
             .and_then(|_| out.write_all(b"\n"))
@@ -32,7 +32,7 @@ pub(super) fn list(root: &Path, a: &Args) -> Result<()> {
 }
 
 fn say(text: &[u8]) -> Result<()> {
-    let mut out = io::stdout().lock();
+    let mut out = bu_sys::stdout();
     Ok(out
         .write_all(text)
         .and_then(|_| out.flush())
@@ -111,9 +111,9 @@ fn check_fields(profile: &[Vec<u8>]) -> Result<()> {
         }
         if wide {
             match i {
-                0 => eprintln!("chfn: name with non-ASCII characters: '{name}'"),
-                1 => eprintln!("chfn: room number with non-ASCII characters: '{name}'"),
-                _ => eprintln!("chfn: '{name}' contains non-ASCII characters"),
+                0 => bu_sys::eprintln!("chfn: name with non-ASCII characters: '{name}'"),
+                1 => bu_sys::eprintln!("chfn: room number with non-ASCII characters: '{name}'"),
+                _ => bu_sys::eprintln!("chfn: '{name}' contains non-ASCII characters"),
             }
         }
     }
@@ -163,7 +163,7 @@ pub(super) fn change(
         if uid != 0 && !list.contains(&shell) {
             return Err(format!("{} is an invalid shell", shown(&shell)).into());
         }
-        let warn = |why: &str| eprintln!("chsh: Warning: {} {why}", shown(&shell));
+        let warn = |why: &str| bu_sys::eprintln!("chsh: Warning: {} {why}", shown(&shell));
         if !list.contains(&shell) {
             warn("is an invalid shell");
         }

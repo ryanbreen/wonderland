@@ -20,6 +20,7 @@ fn logs(w: &mut impl Write, p: &bu_proc::Proc, id: u32) -> io::Result<()> {
     Ok(())
 }
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     // Only a test build (feature `fixture-root`) reads a recorded tree.
     #[cfg(feature = "fixture-root")]
     let p = bu_proc::Proc::new(std::env::var_os("BREENIX_SYSROOT").unwrap_or_else(|| "/".into()));
@@ -29,34 +30,34 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     for a in argv.skip(1) {
         match a.as_encoded_bytes() {
             b"--version" | b"-V" => {
-                println!(
+                bu_sys::println!(
                     "{}",
                     bu_diag::version_line("pslog", env!("CARGO_PKG_VERSION"))
                 );
                 return ExitCode::SUCCESS;
             }
             b"--help" | b"-h" => {
-                println!("Usage: pslog PID...\nList open log paths for each process.");
+                bu_sys::println!("Usage: pslog PID...\nList open log paths for each process.");
                 return ExitCode::SUCCESS;
             }
             _ => (),
         }
         let Some(id) = a.to_str().and_then(|v| v.parse::<u32>().ok()) else {
-            eprintln!("pslog: invalid process ID");
+            bu_sys::eprintln!("pslog: invalid process ID");
             return ExitCode::FAILURE;
         };
         any = true;
-        if let Err(e) = logs(&mut io::stdout().lock(), &p, id) {
+        if let Err(e) = logs(&mut bu_sys::stdout(), &p, id) {
             if e.kind() == io::ErrorKind::NotFound {
-                eprintln!("opendir: No such file or directory")
+                bu_sys::eprintln!("opendir: No such file or directory")
             } else {
-                eprintln!("opendir: {}", bu_diag::file_error(&e))
+                bu_sys::eprintln!("opendir: {}", bu_diag::file_error(&e))
             }
             return ExitCode::FAILURE;
         }
     }
     if !any {
-        eprintln!("Usage: pslog PID...");
+        bu_sys::eprintln!("Usage: pslog PID...");
         return ExitCode::FAILURE;
     }
     ExitCode::SUCCESS

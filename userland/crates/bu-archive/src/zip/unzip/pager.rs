@@ -8,7 +8,7 @@ use bu_sys::terminal::TCSANOW;
 use std::os::fd::AsFd;
 
 pub(super) struct Output {
-    out: io::BufWriter<io::StdoutLock<'static>>,
+    out: io::BufWriter<Box<dyn Write>>,
     page: Option<Page>,
 }
 
@@ -22,7 +22,7 @@ struct Page {
 }
 
 impl Output {
-    pub fn new(paged: bool) -> Self {
+    pub fn new(paged: bool, out: Box<dyn Write>) -> Self {
         let paged = paged && io::stdout().is_terminal();
         let page = paged.then(|| {
             let size = bu_sys::terminal::window_size(io::stdout().as_fd());
@@ -37,7 +37,7 @@ impl Output {
             }
         });
         Self {
-            out: io::BufWriter::new(io::stdout().lock()),
+            out: io::BufWriter::new(out),
             page,
         }
     }
@@ -50,7 +50,7 @@ impl Output {
         // Keys pressed from here on do not show, also those before the prompt.
         let mut keys = Keys::new();
         self.out.flush()?;
-        write!(io::stderr(), "--More--({})", page.done)?;
+        write!(bu_sys::messages(), "--More--({})", page.done)?;
         let more = loop {
             match keys.next() {
                 Ok(Some(b'\n' | b'\r')) => break 1,
@@ -71,7 +71,7 @@ impl Output {
             }
         };
         drop(keys);
-        write!(io::stderr(), "\r{:57}\r", "")?;
+        write!(bu_sys::messages(), "\r{:57}\r", "")?;
         if more == 0 {
             return Err(io::Error::other(Exit(0)));
         }

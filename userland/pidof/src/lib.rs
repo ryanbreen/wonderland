@@ -135,7 +135,7 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> io::Result<bool> {
             }
         }
     }
-    let mut out = io::stdout().lock();
+    let mut out = bu_sys::stdout();
     let mut found = false;
     for group in groups {
         for pid in group {
@@ -158,6 +158,7 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> io::Result<bool> {
     Ok(found)
 }
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     match run(argv) {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,

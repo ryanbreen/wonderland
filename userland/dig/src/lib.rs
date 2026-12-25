@@ -309,7 +309,7 @@ fn read_batch(path: &[u8]) -> Result<Vec<u8>, Stop> {
         }
     };
     if let Err(e) = read {
-        eprintln!(
+        bu_sys::eprintln!(
             "{}: {}",
             String::from_utf8_lossy(path),
             bu_diag::file_error(&e)

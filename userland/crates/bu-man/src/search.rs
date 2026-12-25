@@ -459,9 +459,9 @@ pub fn run(
             }
         }
     }
-    let result = io::stdout().write_all(&name::encode(&out));
+    let result = bu_sys::stdout().write_all(&name::encode(&out));
     for (keyword, _) in keywords.iter().zip(&found).filter(|(_, &hit)| !hit) {
-        io::stderr().write_all(&command::message(&[
+        bu_sys::messages().write_all(&command::message(&[
             keyword.text.as_bytes(),
             b": nothing appropriate.\n",
         ]))?;

@@ -681,7 +681,9 @@ impl Options {
         let high = if ultra || bench { MAX_LEVEL } else { 19 };
         if o.level > high {
             if o.display >= 2 {
-                eprintln!("Warning : compression level higher than max, reduced to {high} ");
+                bu_sys::eprintln!(
+                    "Warning : compression level higher than max, reduced to {high} "
+                );
             }
             o.level = high;
         }

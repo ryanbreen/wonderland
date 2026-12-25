@@ -97,7 +97,7 @@ impl Signals {
                     (false, true) => "IGNORE",
                     _ => continue,
                 };
-                eprintln!(
+                bu_sys::eprintln!(
                     "{:<10} ({n:2}): {state}",
                     signame(n).trim_start_matches("SIG")
                 );

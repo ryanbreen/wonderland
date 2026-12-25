@@ -40,9 +40,7 @@ identifying bytes, and refuses a device that is mounted or in use.
 ";
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let diag = Diagnostics("wipefs");
-    if let Err(e) = bu_sys::default_sigpipe() {
-        return diag.error(e, 1);
-    }
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let parsed = match bu_opt::getopt_native(OPTIONS, &args) {
         Ok(p) => p,
@@ -55,7 +53,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             _ => {}
         }
     }
-    let mut out = io::stdout().lock();
+    let mut out = bu_sys::stdout();
     match run(&parsed, &mut out).and_then(|code| {
         out.flush()?;
         Ok(code)
@@ -133,12 +131,12 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
     };
     let complain = |parts: &[&[u8]]| -> io::Result<u8> {
         let line = [b"wipefs: ".as_slice(), &parts.concat(), b"\n"].concat();
-        io::stderr().write_all(&line)?;
+        bu_sys::messages().write_all(&line)?;
         Ok(1)
     };
     if p.operands.is_empty() {
         complain(&[b"no device specified"])?;
-        writeln!(io::stderr(), "Try 'wipefs --help' for more information.")?;
+        writeln!(bu_sys::messages(), "Try 'wipefs --help' for more information.")?;
         return Ok(1);
     }
     if has("all") && has("offset") {

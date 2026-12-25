@@ -61,7 +61,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         let next;
         let value = if matches!(bytes, b"-n" | b"--adjustment") {
             let Some(v) = args.next() else {
-                eprintln!("nice: missing adjustment");
+                bu_sys::eprintln!("nice: missing adjustment");
                 return 125.into();
             };
             next = v;
@@ -82,7 +82,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     }
     let Some(cmd) = args.next() else {
         if adjustment.is_some() {
-            eprintln!("nice: a command must be given with an adjustment\nTry 'nice --help' for more information.");
+            bu_sys::eprintln!("nice: a command must be given with an adjustment\nTry 'nice --help' for more information.");
             return 125.into();
         }
         return match getpriority(Process, 0) {
@@ -91,7 +91,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 Err(e) => bu_diag::Diagnostics("nice").error(e, 125),
             },
             Err(e) => {
-                eprintln!("nice: {}", bu_diag::file_error(&e));
+                bu_sys::eprintln!("nice: {}", bu_diag::file_error(&e));
                 125.into()
             }
         };
@@ -99,12 +99,12 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let old = match getpriority(Process, 0) {
         Ok(n) => n,
         Err(e) => {
-            eprintln!("nice: {}", bu_diag::file_error(&e));
+            bu_sys::eprintln!("nice: {}", bu_diag::file_error(&e));
             return 125.into();
         }
     };
     if let Err(e) = setpriority(Process, 0, old + adjustment.unwrap_or(10)) {
-        eprintln!("nice: cannot set niceness: {}", bu_diag::file_error(&e));
+        bu_sys::eprintln!("nice: cannot set niceness: {}", bu_diag::file_error(&e));
         if e.kind() != io::ErrorKind::PermissionDenied {
             return 125.into();
         }

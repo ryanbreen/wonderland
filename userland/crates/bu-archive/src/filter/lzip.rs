@@ -77,11 +77,11 @@ pub(super) fn encode(r: impl Read, w: impl Write, options: bu_xz::Options) -> Re
 /// The messages of lzip for a stream it cannot read. It ends with status 2.
 pub(super) fn error(err: io::Error) -> io::Error {
     match err.kind() {
-        ErrorKind::UnexpectedEof => eprintln!("lzip: (stdin): File ends unexpectedly"),
+        ErrorKind::UnexpectedEof => bu_sys::eprintln!("lzip: (stdin): File ends unexpectedly"),
         ErrorKind::InvalidData if err.to_string() == "File format not recognized" => {
-            eprintln!("lzip: (stdin): Bad magic number (file not in lzip format).")
+            bu_sys::eprintln!("lzip: (stdin): Bad magic number (file not in lzip format).")
         }
-        ErrorKind::InvalidData => eprintln!("lzip: (stdin): {err}"),
+        ErrorKind::InvalidData => bu_sys::eprintln!("lzip: (stdin): {err}"),
         _ => return err,
     }
     child_error(2)

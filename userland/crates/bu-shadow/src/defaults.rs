@@ -48,7 +48,7 @@ fn values(root: &Path) -> Result<Vec<(&'static str, Vec<u8>)>> {
 
 pub fn show(root: &Path) -> Result<()> {
     use std::io::Write;
-    let mut out = std::io::stdout().lock();
+    let mut out = bu_sys::stdout();
     for (key, value) in values(root)? {
         let line = [key.as_bytes(), b"=", &value, b"\n"].concat();
         out.write_all(&line).map_err(ioerr)?;

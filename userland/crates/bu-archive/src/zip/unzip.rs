@@ -35,7 +35,7 @@ impl Talk {
             return self.say(parts);
         }
         self.out.flush()?;
-        io::stderr().write_all(&parts.concat())
+        bu_sys::messages().write_all(&parts.concat())
     }
     /// Give a note, and keep the highest status.
     fn note(&mut self, note: &Note) -> Result<()> {
@@ -112,8 +112,13 @@ fn same_file(a: &[u8], b: &[u8]) -> bool {
 }
 
 fn run(o: &mut Options, work: &mut Work) -> Result<u8> {
+    let out: Box<dyn Write> = match o.mode {
+        // Members that are cut short are no success, unlike messages that nobody reads.
+        Mode::Pipe | Mode::Show => Box::new(bu_sys::DataOutput),
+        _ => Box::new(bu_sys::Stdout),
+    };
     let mut talk = Talk {
-        out: pager::Output::new(o.pages),
+        out: pager::Output::new(o.pages, out),
         together: o.mode == Mode::Test || o.info.totals,
         status: 0,
     };
@@ -381,6 +386,7 @@ fn stamp(o: &Options, talk: &mut Talk, survey: &Survey, name: &[u8], named: &[u8
 
 /// unzip, or zipinfo if -Z comes first; `version` is the command's own.
 pub fn run_with_args(version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).map(OsString::into_vec).collect();
     if let Some(rest) = args.first().and_then(|a| a.strip_prefix(b"-Z")) {
         let first = (!rest.is_empty()).then(|| [b"-", rest].concat());
@@ -393,6 +399,7 @@ pub fn run_with_args(version: &str, argv: impl Iterator<Item = OsString>) -> Exi
 
 /// zipinfo, with its name in front of the arguments.
 pub fn zipinfo(version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let args = argv.skip(1).map(OsString::into_vec).collect();
     finish("zipinfo", info::parse(version, args))
 }
@@ -405,12 +412,10 @@ fn finish(program: &str, options: Result<Option<Options>>) -> ExitCode {
     let result = options.and_then(|opts| opts.map_or(Ok(0), |mut o| run(&mut o, &mut work)));
     let status = match result {
         Ok(status) => status,
-        // Say nothing when the reader, such as head(1), has enough.
-        Err(err) if err.kind() == io::ErrorKind::BrokenPipe => bu_diag::TROUBLE,
         Err(err) => match err.get_ref().and_then(|e| e.downcast_ref::<Exit>()) {
             Some(exit) => exit.0,
             None => {
-                eprintln!("{program}: {}", bu_diag::file_error(&err));
+                bu_sys::eprintln!("{program}: {}", bu_diag::file_error(&err));
                 bu_diag::TROUBLE
             }
         },

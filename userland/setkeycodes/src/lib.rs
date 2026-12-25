@@ -5,6 +5,7 @@ use bu_keyboard::*;
 use std::{io, process::ExitCode};
 
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     command(
         "setkeycodes",
         env!("CARGO_PKG_VERSION"),

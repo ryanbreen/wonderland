@@ -208,7 +208,7 @@ impl Relay {
                 })
                 .collect();
             if self.talk {
-                let _ = writeln!(io::stdout(), "{code}{text}");
+                let _ = writeln!(bu_sys::stdout(), "{code}{text}");
             }
             let word = line[4.min(line.len())..].trim_ascii();
             let word = word.split(|&b| b == b' ' || b == b'=').next();
@@ -229,7 +229,7 @@ impl Relay {
     fn command(&mut self, parts: &[&[u8]]) -> io::Result<()> {
         if self.talk {
             let text = parts.concat();
-            let _ = writeln!(io::stdout(), ">>> {}", text.escape_ascii());
+            let _ = writeln!(bu_sys::stdout(), ">>> {}", text.escape_ascii());
         }
         self.link
             .get_mut()
@@ -297,7 +297,7 @@ impl Relay {
         out.flush()?;
         drop(out);
         if self.talk {
-            let _ = writeln!(io::stdout(), ">>> .");
+            let _ = writeln!(bu_sys::stdout(), ">>> .");
         }
         let reply = self.reply()?;
         if reply.code != 250 {

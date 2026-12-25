@@ -384,11 +384,11 @@ pub fn enter_home(program: &str, account: &Account, home: &OsStr) -> Result<()> 
     match program {
         "login" | "sulogin" => {
             let who = if program == "login" { &account.name } else { program };
-            eprintln!("{who}: {home}: change directory failed: {why}\nLogging in with home = \"/\".");
+            bu_sys::eprintln!("{who}: {home}: change directory failed: {why}\nLogging in with home = \"/\".");
             std::env::set_current_dir("/").map_err(|e| bu_diag::file_error(&e))?;
         }
-        "sudo" => eprintln!("sudo: unable to change directory to {home}: {why}"),
-        _ => eprintln!("{program}: warning: cannot change directory to {home}: {why}"),
+        "sudo" => bu_sys::eprintln!("sudo: unable to change directory to {home}: {why}"),
+        _ => bu_sys::eprintln!("{program}: warning: cannot change directory to {home}: {why}"),
     }
     Ok(())
 }

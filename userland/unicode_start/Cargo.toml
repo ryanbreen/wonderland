@@ -8,6 +8,7 @@ publish.workspace = true
 [dependencies]
 bu-diag = { path = "../crates/bu-diag" }
 bu-keyboard = { path = "../crates/bu-keyboard" }
+bu-sys = { path = "../crates/bu-sys" }
 setfont = { path = "../setfont" }
 
 [lints]

@@ -285,7 +285,7 @@ impl Options {
                 "line-number" => o.number = true,
                 "initial-tab" => o.tab = true,
                 "unix-byte-offsets" => {
-                    eprintln!("grep: warning: --unix-byte-offsets (-u) is obsolete")
+                    bu_sys::eprintln!("grep: warning: --unix-byte-offsets (-u) is obsolete")
                 }
                 "null" => o.null = true,
                 "null-data" => o.delim = 0,

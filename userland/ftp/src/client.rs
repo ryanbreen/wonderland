@@ -154,7 +154,7 @@ fn is_told(error: &io::Error) -> bool {
 }
 
 pub fn say(text: &[u8]) -> io::Result<()> {
-    io::stdout().write_all(&[text, b"\n"].concat())
+    bu_sys::stdout().write_all(&[text, b"\n"].concat())
 }
 /// An error message with a name in it as it is.
 pub fn complain(name: &[u8], error: &io::Error) {
@@ -266,14 +266,14 @@ impl Client {
             return Ok(true);
         }
         let Some(answer) = self.input.ask(format!("({question}) ").as_bytes())? else {
-            writeln!(io::stdout())?;
+            writeln!(bu_sys::stdout())?;
             return Ok(false);
         };
         *args = Args::new(&[&args.line[..], b" ", &answer].concat());
         if args.words.len() > count {
             return Ok(true);
         }
-        writeln!(io::stdout(), "usage: {usage}")?;
+        writeln!(bu_sys::stdout(), "usage: {usage}")?;
         Ok(false)
     }
 
@@ -288,12 +288,12 @@ impl Client {
             Err(why) => return say(&[why.as_bytes(), b" command"].concat()).map(|()| true),
         };
         if !command.alone && self.main.is_none() {
-            writeln!(io::stdout(), "Not connected.")?;
+            writeln!(bu_sys::stdout(), "Not connected.")?;
             return Ok(true);
         }
         let result = self.guard(|client| client.act(command.name, &mut args));
         if command.bell && self.set.bell {
-            let mut out = io::stdout();
+            let mut out = bu_sys::stdout();
             out.write_all(b"\x07")?;
             out.flush()?;
         }
@@ -314,7 +314,7 @@ impl Client {
         let mut result = act(self);
         if result.is_ok() && self.watch.check().is_err() {
             // The key came while a reply was on its way.
-            writeln!(io::stdout())?;
+            writeln!(bu_sys::stdout())?;
             result = Err(broken());
         }
         if let Err(error) = &result {
@@ -324,7 +324,7 @@ impl Client {
                 io::ErrorKind::ConnectionAborted | io::ErrorKind::Interrupted
             );
             if !quiet && !is_told(error) {
-                eprintln!("ftp: {}", bu_diag::file_error(error));
+                bu_sys::eprintln!("ftp: {}", bu_diag::file_error(error));
             }
         }
         if self
@@ -362,7 +362,7 @@ impl Client {
     fn act(&mut self, name: &str, args: &mut Args) -> io::Result<bool> {
         let toggle = |name: &str, value: &mut bool| {
             *value = !*value;
-            writeln!(io::stdout(), "{name} {}.", on(*value))
+            writeln!(bu_sys::stdout(), "{name} {}.", on(*value))
         };
         let set = &mut self.set;
         match name {
@@ -419,18 +419,18 @@ impl Client {
                     None => i64::from(set.debug == 0),
                 };
                 let (state, value) = (on(set.debug > 0), set.debug);
-                writeln!(io::stdout(), "Debugging {state} (debug={value}).")?;
+                writeln!(bu_sys::stdout(), "Debugging {state} (debug={value}).")?;
             }
             "dir" | "ls" => self.list(b"LIST", name, args)?,
             "nlist" => self.list(b"NLST", name, args)?,
             "epsv4" => {
                 set.extended = !set.extended;
                 let state = on(set.extended);
-                writeln!(io::stdout(), "Use of EPRT/EPSV for IPv4: {state}.")?;
+                writeln!(bu_sys::stdout(), "Use of EPRT/EPSV for IPv4: {state}.")?;
             }
-            "form" => writeln!(io::stdout(), "We only support non-print format, sorry.")?,
-            "mode" => writeln!(io::stdout(), "We only support stream mode, sorry.")?,
-            "struct" => writeln!(io::stdout(), "We only support file structure, sorry.")?,
+            "form" => writeln!(bu_sys::stdout(), "We only support non-print format, sorry.")?,
+            "mode" => writeln!(bu_sys::stdout(), "We only support stream mode, sorry.")?,
+            "struct" => writeln!(bu_sys::stdout(), "We only support file structure, sorry.")?,
             "get" | "recv" | "newer" | "reget" => self.get(name, args)?,
             "glob" => toggle("Globbing", &mut set.glob)?,
             "hash" => {
@@ -441,10 +441,10 @@ impl Client {
                 let block = set.block;
                 match set.marks {
                     true => writeln!(
-                        io::stdout(),
+                        bu_sys::stdout(),
                         "Hash mark printing on ({block} bytes/hash mark)."
                     )?,
-                    false => writeln!(io::stdout(), "Hash mark printing off.")?,
+                    false => writeln!(bu_sys::stdout(), "Hash mark printing off.")?,
                 }
             }
             "help" | "?" => table::help(&args.words[1..], self.proxied)?,
@@ -458,7 +458,11 @@ impl Client {
                     "ipany" => None,
                     name => Some(name == "ipv4"),
                 };
-                writeln!(io::stdout(), "Selecting addresses: {}.", family(set.family))?;
+                writeln!(
+                    bu_sys::stdout(),
+                    "Selecting addresses: {}.",
+                    family(set.family)
+                )?;
             }
             "lcd" => self.lcd(args)?,
             "lpwd" => folder("is")?,
@@ -490,7 +494,7 @@ impl Client {
             "nmap" => {
                 let to = if args.words.len() < 2 {
                     set.changes.nmap = None;
-                    writeln!(io::stdout(), "Nmap off.")?;
+                    writeln!(bu_sys::stdout(), "Nmap off.")?;
                     return Ok(true);
                 } else if self.need(args, 2, "mapout", "nmap [mapin mapout]")? {
                     args.rest(2).to_vec()
@@ -505,7 +509,7 @@ impl Client {
                     (from.to_vec(), to.to_vec())
                 });
                 if set.changes.ntrans.is_none() {
-                    writeln!(io::stdout(), "Ntrans off.")?;
+                    writeln!(bu_sys::stdout(), "Ntrans off.")?;
                 }
             }
             "open" => {
@@ -564,12 +568,12 @@ impl Client {
             }
             "reset" => while self.link()?.session.drain()? && self.watch.check().is_ok() {},
             "restart" => match args.get(1) {
-                None => writeln!(io::stdout(), "restart: offset not specified")?,
+                None => writeln!(bu_sys::stdout(), "restart: offset not specified")?,
                 Some(text) => {
                     set.restart = number(text).max(0).unsigned_abs();
                     let place = set.restart;
                     writeln!(
-                        io::stdout(),
+                        bu_sys::stdout(),
                         "restarting at {place}. execute get, put or append to initiate transfer"
                     )?;
                 }
@@ -594,7 +598,7 @@ impl Client {
             "trace" => toggle("Packet tracing", &mut set.trace)?,
             "type" => match args.words.len() {
                 1 => writeln!(
-                    io::stdout(),
+                    bu_sys::stdout(),
                     "Using {} mode to transfer files.",
                     set.kind.name()
                 )?,
@@ -603,7 +607,7 @@ impl Client {
                     None => say(&[&args.words[1][..], b": unknown mode"].concat())?,
                 },
                 _ => writeln!(
-                    io::stdout(),
+                    bu_sys::stdout(),
                     "usage: type [ ascii | binary | image | ebcdic | tenex ]"
                 )?,
             },
@@ -641,7 +645,7 @@ impl Client {
         if self.set.debug > 0 {
             say(shell.as_bytes())?;
         }
-        io::stdout().flush()?;
+        bu_sys::stdout().flush()?;
         let mut command = Command::new(&shell);
         if !text.is_empty() {
             command.arg("-c").arg(OsStr::from_bytes(text));
@@ -653,22 +657,22 @@ impl Client {
     fn macdef(&mut self, args: &mut Args) -> io::Result<()> {
         if args.words.len() < 2 {
             let Some(answer) = self.input.ask(b"(macro name) ")? else {
-                return writeln!(io::stdout());
+                return writeln!(bu_sys::stdout());
             };
             *args = Args::new(&[&args.line[..], b" ", &answer].concat());
         }
         let Some(name) = args.get(1) else {
-            return writeln!(io::stdout(), "Usage: macdef macro_name");
+            return writeln!(bu_sys::stdout(), "Usage: macdef macro_name");
         };
         if self.set.ask {
             let text = "Enter macro line by line, terminating it with a null line";
-            writeln!(io::stdout(), "{text}")?;
+            writeln!(bu_sys::stdout(), "{text}")?;
         }
         let mut text = Vec::new();
         loop {
             match self.input.ask(b"")? {
                 None => {
-                    writeln!(io::stdout(), "macdef:end of file encountered")?;
+                    writeln!(bu_sys::stdout(), "macdef:end of file encountered")?;
                     return Ok(());
                 }
                 Some(line) if line.is_empty() => break,
@@ -682,13 +686,13 @@ impl Client {
     fn play(&mut self, args: &mut Args) -> io::Result<bool> {
         if args.words.len() < 2 {
             let Some(answer) = self.input.ask(b"(macro name) ")? else {
-                writeln!(io::stdout())?;
+                writeln!(bu_sys::stdout())?;
                 return Ok(true);
             };
             *args = Args::new(&[&args.line[..], b" ", &answer].concat());
         }
         let Some(name) = args.get(1) else {
-            writeln!(io::stdout(), "Usage: $ macro_name.")?;
+            writeln!(bu_sys::stdout(), "Usage: $ macro_name.")?;
             return Ok(true);
         };
         let Some((_, text)) = self.macros.iter().find(|(own, _)| own == name) else {
@@ -722,7 +726,7 @@ impl Client {
                 }
             });
             if let Some(text) = end {
-                writeln!(io::stdout(), "{text}")?;
+                writeln!(bu_sys::stdout(), "{text}")?;
                 break;
             }
             if self.set.verbose {
@@ -740,7 +744,7 @@ impl Client {
             [] => names::own_home().ok_or_else(|| io::Error::other("no home directory"))?,
             [name] if self.set.glob => names::local(name).swap_remove(0),
             [name] => name.clone(),
-            _ => return writeln!(io::stdout(), "usage: lcd local-directory"),
+            _ => return writeln!(bu_sys::stdout(), "usage: lcd local-directory"),
         };
         if let Err(error) = std::env::set_current_dir(OsStr::from_bytes(&place)) {
             complain(&[b"dir: ", &place[..]].concat(), &error);
@@ -750,7 +754,7 @@ impl Client {
     }
 
     fn status(&mut self) -> io::Result<()> {
-        let mut out = io::stdout().lock();
+        let mut out = bu_sys::stdout();
         let (main, other) = match self.proxied {
             true => (&self.main, &None),
             false => (&self.main, &self.other),
@@ -825,10 +829,10 @@ impl Client {
             Err(why) => return say(&[why.as_bytes(), b" command"].concat()),
         };
         if !command.proxy {
-            return writeln!(io::stdout(), "?Invalid proxy command");
+            return writeln!(bu_sys::stdout(), "?Invalid proxy command");
         }
         if !command.alone && self.second().is_none() {
-            return writeln!(io::stdout(), "Not connected");
+            return writeln!(bu_sys::stdout(), "Not connected");
         }
         let mut args = Args::new(args.rest(1));
         if self.proxied {
@@ -859,7 +863,7 @@ impl Client {
     /// Connect to a server and log in. `by` is the name of the command. The
     /// macro `init` can end the program, as the result tells.
     pub fn open(&mut self, by: &str, words: &[Vec<u8>]) -> io::Result<bool> {
-        let usage = || writeln!(io::stdout(), "usage: {by} host-name [port]").map(|()| true);
+        let usage = || writeln!(bu_sys::stdout(), "usage: {by} host-name [port]").map(|()| true);
         let (place, port) = match words {
             [place] => (place, None),
             [place, port] => (place, Some(port)),
@@ -915,7 +919,7 @@ impl Client {
             if reply.starts_with(b"215 UNIX Type: L8") {
                 self.set.kind = Kind::Binary;
                 if self.set.verbose {
-                    writeln!(io::stdout(), "Using binary mode to transfer files.")?;
+                    writeln!(bu_sys::stdout(), "Using binary mode to transfer files.")?;
                 }
             }
         }
@@ -959,12 +963,12 @@ impl Client {
         }
         for (at, address) in addresses.iter().enumerate() {
             if at > 0 {
-                eprintln!("ftp: Trying {} ...", address.ip());
+                bu_sys::eprintln!("ftp: Trying {} ...", address.ip());
             }
             match bu_ftp::connect(*address) {
                 Ok(stream) => return Ok(stream),
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => {
-                    writeln!(io::stdout())?;
+                    writeln!(bu_sys::stdout())?;
                     return Err(e);
                 }
                 Err(e) => {
@@ -975,7 +979,7 @@ impl Client {
                 }
             }
         }
-        eprintln!("ftp: no response from host");
+        bu_sys::eprintln!("ftp: no response from host");
         Err(told())
     }
 
@@ -988,7 +992,7 @@ impl Client {
         let entry = match path.map(|path| netrc::read(&path, host)).transpose() {
             Ok(entry) => entry.unwrap_or_default(),
             Err(error) => {
-                eprintln!("ftp: {}", bu_diag::file_error(&error));
+                bu_sys::eprintln!("ftp: {}", bu_diag::file_error(&error));
                 return Ok(true);
             }
         };
@@ -1014,7 +1018,7 @@ impl Client {
             }
         };
         if !self.enter(&user, password, account)? {
-            eprintln!("ftp: Login failed.");
+            bu_sys::eprintln!("ftp: Login failed.");
             return Ok(true);
         }
         let init = self.macros.iter().find(|(name, _)| name == b"init");
@@ -1061,11 +1065,11 @@ impl Client {
             return Ok(());
         }
         if args.words.len() > 4 {
-            return writeln!(io::stdout(), "usage: {USAGE}");
+            return writeln!(bu_sys::stdout(), "usage: {USAGE}");
         }
         let word = |at| args.get(at).map(<[u8]>::to_vec);
         if !self.enter(&args.words[1], word(2), word(3))? {
-            writeln!(io::stdout(), "Login failed.")?;
+            writeln!(bu_sys::stdout(), "Login failed.")?;
         }
         Ok(())
     }

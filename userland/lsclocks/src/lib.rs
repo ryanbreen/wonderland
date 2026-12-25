@@ -13,7 +13,7 @@ fn fail(msg: impl AsRef<std::ffi::OsStr>) -> ! {
     bu_run::fail(NAME, msg, 1)
 }
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
-    bu_sys::restore_sigpipe();
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let p = bu_opt::parse_native(
         &[
@@ -42,7 +42,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     for o in &p.options {
         match o.name {
             "help" => {
-                println!("Usage: lsclocks [-Jnr] [-o LIST] [-t CLOCK]\nUse -t for a single timestamp or -o to choose table columns.\nUse -n to omit headings, -r for raw values, and -J for JSON.\nAdd a process CPU clock with -c, a dynamic device with -d, or a hardware clock with -x.\n-J,--json\n-n,--noheadings\n-o ARG,--output ARG\n--output-all\n-r,--raw\n-t ARG,--time ARG\n--no-discover-dynamic\n-d ARG,--dynamic-clock ARG\n--no-discover-rtc\n-x ARG,--rtc ARG\n-c ARG,--cpu-clock ARG\n-h,--help\n-V,--version");
+                bu_sys::println!("Usage: lsclocks [-Jnr] [-o LIST] [-t CLOCK]\nUse -t for a single timestamp or -o to choose table columns.\nUse -n to omit headings, -r for raw values, and -J for JSON.\nAdd a process CPU clock with -c, a dynamic device with -d, or a hardware clock with -x.\n-J,--json\n-n,--noheadings\n-o ARG,--output ARG\n--output-all\n-r,--raw\n-t ARG,--time ARG\n--no-discover-dynamic\n-d ARG,--dynamic-clock ARG\n--no-discover-rtc\n-x ARG,--rtc ARG\n-c ARG,--cpu-clock ARG\n-h,--help\n-V,--version");
                 return ExitCode::SUCCESS;
             }
             "version" => {
@@ -165,7 +165,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
                     || c.id.to_string().as_bytes() == s.as_encoded_bytes()
             })
             .unwrap_or_else(|| bad("Unknown clock: ", s));
-        println!("{}", stamp(c.v[0]));
+        bu_sys::println!("{}", stamp(c.v[0]));
         return ExitCode::SUCCESS;
     }
     let mut rows: Vec<Vec<Vec<u8>>> = Vec::new();
@@ -175,7 +175,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     for c in clocks {
         rows.push(cols.iter().map(|k| c.value(k)).collect())
     }
-    let mut out = io::stdout().lock();
+    let mut out = bu_sys::stdout();
     if table(&mut out, &cols, &rows, json, raw).is_err() {
         return ExitCode::FAILURE;
     }

@@ -22,7 +22,7 @@ pub(super) fn num(dest: &mut [u8], v: i64, gnu: bool) -> Result<()> {
 fn field(dest: &mut [u8], v: i64, gnu: bool, kind: &str) -> Result<()> {
     let max = (1i64 << (3 * (dest.len() - 1))) - 1;
     if !gnu && !(0..=max).contains(&v) {
-        eprintln!("tar: value {v} out of {kind} range 0..{max}");
+        bu_sys::eprintln!("tar: value {v} out of {kind} range 0..{max}");
         return Err(bad(FAILED));
     }
     num(dest, v, gnu)

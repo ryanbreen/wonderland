@@ -13,6 +13,7 @@ fixture-root = []
 [dependencies]
 bu-diag = { path = "../crates/bu-diag" }
 bu-proc = { path = "../crates/bu-proc" }
+bu-sys = { path = "../crates/bu-sys" }
 
 [lints]
 workspace = true

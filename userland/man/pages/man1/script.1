@@ -52,6 +52,11 @@ Let the default log, typescript, be a link.
 .PP
 Input logs made with -I or -B can include passwords typed while echo
 was off. Use an output log alone when recording a demonstration.
+.PP
+When nobody reads the output any more, as in script log | head \-5, script ends the
+session and itself. The log is then whole, and the terminal is as it was. The original
+leaves the terminal raw, and can lose the end of the log. When the caller ignores SIGPIPE,
+the session goes on, and the log gets all of it, as with the original.
 .SH ENVIRONMENT
 .TP
 .B SHELL

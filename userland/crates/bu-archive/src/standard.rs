@@ -1,6 +1,6 @@
 //! Standard output, for listings, extracted text, and archives named `-`.
 use super::Options;
-use std::io::{self, IsTerminal, StdoutLock, Write};
+use std::io::{self, IsTerminal, Write};
 
 /// An archive in a file, whose write errors have the name of the file.
 pub(crate) struct Sink<W> {
@@ -41,7 +41,7 @@ fn unwritten(name: &str, error: &io::Error) -> io::Error {
 
 /// A closed or failing standard output is an error here, in the reference's words.
 pub(crate) struct Stdout {
-    out: StdoutLock<'static>,
+    out: bu_sys::Shown,
     tar: bool,
     archive: bool,
     data: bool,
@@ -50,7 +50,7 @@ impl Stdout {
     /// For names.
     pub fn text(tar: bool) -> Self {
         Self {
-            out: io::stdout().lock(),
+            out: bu_sys::stdout(),
             tar,
             archive: false,
             data: false,
@@ -71,7 +71,7 @@ impl Stdout {
         }
     }
     pub fn is_terminal(&self) -> bool {
-        self.out.is_terminal()
+        io::stdout().is_terminal()
     }
     fn failure(&self, error: io::Error) -> io::Error {
         let reason = bu_diag::file_error(&error);

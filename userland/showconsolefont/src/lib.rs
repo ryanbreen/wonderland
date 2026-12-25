@@ -108,6 +108,7 @@ fn single_cell(c: char) -> bool {
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let args: Vec<OsString> = argv.skip(1).collect();
     run(&args).unwrap_or_else(|status| status)
 }

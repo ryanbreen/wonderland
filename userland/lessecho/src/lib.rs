@@ -1,10 +1,6 @@
 //! lessecho(1) works on bytes, including numeric character options.
 #![forbid(unsafe_code)]
-use std::{
-    ffi::OsString,
-    io::{self, Write},
-    process::ExitCode,
-};
+use std::{ffi::OsString, io::Write, process::ExitCode};
 fn invalid() -> ! {
     bu_run::fail("lessecho", "invalid option", 1)
 }
@@ -20,6 +16,7 @@ fn numeric(v: &[u8]) -> u8 {
     u8::from_str_radix(s, r).unwrap_or_else(|_| invalid())
 }
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let (mut open, mut close, mut escape) = (b'"', b'"', Some(b'\\'));
     let mut meta = [false; 256];
     let mut always = false;
@@ -35,7 +32,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
                 return bu_diag::Diagnostics("lessecho").version(env!("CARGO_PKG_VERSION"), 0);
             }
             b"--help" => {
-                println!("Usage: lessecho [-a] [-mBYTE] [-eBYTE] [-oOPEN] [-cCLOSE] WORD...\nUse -e- for quotes. Numeric forms are -n, -f, -p, and -d.");
+                bu_sys::println!("Usage: lessecho [-a] [-mBYTE] [-eBYTE] [-oOPEN] [-cCLOSE] WORD...\nUse -e- for quotes. Numeric forms are -n, -f, -p, and -d.");
                 return ExitCode::SUCCESS;
             }
             b"-a" => always = true,
@@ -77,7 +74,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         }
     }
     out.push(b'\n');
-    if io::stdout().lock().write_all(&out).is_err() {
+    if bu_sys::stdout().write_all(&out).is_err() {
         ExitCode::FAILURE
     } else {
         ExitCode::SUCCESS
