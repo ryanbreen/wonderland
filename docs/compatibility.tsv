@@ -241,9 +241,9 @@ lastb	util-linux	2.38.1	util-linux 2.38.1-5+deb12u4	5	https://www.kernel.org/pub
 lastcomm	GNU Accounting Utilities	6.6.4	acct 6.6.4-8	27	https://ftp.gnu.org/gnu/acct/	unknown	0	none	6.6.4	acct 6.6.4-8	same
 lastlog	shadow-utils	4.13.1	login 1:4.13.1+dfsg1-0+deb12u1	6	https://github.com/shadow-maint/shadow/releases	unknown	0	none	none	none	no package
 ldd	GNU C Library	2.41	libc-bin 2.41-12+deb13u6	6	https://ftp.gnu.org/gnu/glibc/	unknown	0	none	2.41	libc-bin 2.41-12+deb13u6	same
-less	GNU less	668	less 668-1	112	https://www.greenwoodsoftware.com/less/	668	0	none	668	less 668-1	same
+less	GNU less	668	less 668-1	157	https://www.greenwoodsoftware.com/less/	668	0	none	668	less 668-1	same
 lessecho	GNU less	668	less 668-1	4	https://www.greenwoodsoftware.com/less/	unknown	0	none	668	less 668-1	same
-lesskey	GNU less	668	less 668-1	5	https://www.greenwoodsoftware.com/less/	unknown	3	none	668	less 668-1	same
+lesskey	GNU less	668	less 668-1	10	https://www.greenwoodsoftware.com/less/	unknown	3	none	668	less 668-1	same
 lexgrog	man-db	2.13.1	man-db 2.13.1-1	41	https://download.savannah.nongnu.org/releases/man-db/	2.13.1	0	none	2.13.1	man-db 2.13.1-1	same
 link	GNU Coreutils	9.7	coreutils 9.7-3	9	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 linux32	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	47	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	x86_64 7 (util-linux 2.41.5-0+deb13u1)	2.41.5	util-linux 2.41.5-0+deb13u1	same

@@ -218,7 +218,7 @@ ipcalc	-n -b -p -m	-c,--check -r:,--random-private: -S:,--split: -d:,--deaggrega
 join	-t -1 -2 -a -v -o --header	-1:,--first: -2:,--second: -a:,--also: -e:,--empty: -i,--ignore-case -j:,--field: -o:,--output: -t:,--separator: -v:,--only: --header --check-order --nocheck-order -z,--zero-terminated
 kill	-s -l -L	-l,--list -s:,--signal:,-9 -L,--table -q:,--queue:
 lesskey	-o	-o:,--output: --
-less	-R -S -N -F -X -i +F +G	-R -S -N -F -X -i +G +F -m -M -P: -J -s -~ -#: -x: -r -u -U -e -E -K -I -a -A -g -G -p: -j: -t: -T: --lesskey-src: --header: --wordwrap --incsearch -k: -w -z: --file-size --follow-name --lesskey-content: --no-search-headers
+less	-R -S -N -F -X -i +F +G	-R -S -N -F -X -i +G +F -m -M -P: -J -s -~ -#: -x: -r -u -U -e -E -K -I -a -A -g -G -p: -j: -t: -T: --lesskey-src: --header: --wordwrap --incsearch -k: -w -z: --file-size --follow-name --lesskey-content: --no-search-headers -o: -O: --mouse --MOUSE --wheel-lines: --show-preproc-errors
 link	@source-dest	@source-dest
 ln	-s -f -r -n -T -t -v	-s,--symbolic -f,--force -i,--interactive -r,--relative -n,--no-dereference -T,--no-target-directory -t:,--target-directory: -v,--verbose -L,--logical -P,--physical -d,--directory,-F --backup?,-b -S:,--suffix:
 locate	-i -c -l -r -e	-d:,--database: -e,--existing -E,--non-existing -i,--ignore-case -w,--wholename -b,--basename -l:,--limit: -S,--statistics -0,--null -c,--count -P,-H,--nofollow -L,--follow -m,--mmap -s,--stdio -A,--all -p,--print -r,--regex --regextype: --max-database-age:

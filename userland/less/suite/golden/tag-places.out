@@ -1,0 +1,83 @@
+before 8x64 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 8x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 8x64 cursor 8 17 visible true
+1|03 INFO a.b
+2|04 ERROR disk full
+3|05 INFO aXb
+4|06 INFO user {
+5|07 INFO  (one [two] <three>)
+6|08 INFO }
+7|09 WARN fan
+8|log (tag 1 of 3)
+during 8x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 8x64 cursor 8 23 visible true
+1|12 INFO net up
+2|13 DEBUG disk ok
+3|14 INFO done
+4|15 WARN a.b again
+5|16 ERROR stop
+6|~
+7|~
+8|log (tag 2 of 3) (END)
+during 8x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 8x64 cursor 8 25 visible true
+1|WARN other
+2|last line
+3|~
+4|~
+5|~
+6|~
+7|~
+8|other (tag 3 of 3) (END)
+during 8x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 8x64 cursor 8 28 visible true
+1|WARN other
+2|last line
+3|~
+4|~
+5|~
+6|~
+7|~
+8|No next tag  (press RETURN)
+during 8x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 8x64 cursor 8 23 visible true
+1|12 INFO net up
+2|13 DEBUG disk ok
+3|14 INFO done
+4|15 WARN a.b again
+5|16 ERROR stop
+6|~
+7|~
+8|log (tag 2 of 3) (END)
+during 8x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 8x64 cursor 8 17 visible true
+1|03 INFO a.b
+2|04 ERROR disk full
+3|05 INFO aXb
+4|06 INFO user {
+5|07 INFO  (one [two] <three>)
+6|08 INFO }
+7|09 WARN fan
+8|log (tag 1 of 3)
+during 8x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 8x64 cursor 8 32 visible true
+1|03 INFO a.b
+2|04 ERROR disk full
+3|05 INFO aXb
+4|06 INFO user {
+5|07 INFO  (one [two] <three>)
+6|08 INFO }
+7|09 WARN fan
+8|No previous tag  (press RETURN)
+during 8x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 8x64 cursor 8 63 visible true
+1|03 INFO a.b
+2|04 ERROR disk full
+3|05 INFO aXb
+4|06 INFO user {
+5|07 INFO  (one [two] <three>)
+6|08 INFO }
+7|09 WARN fan
+8|log (tag 1 of 3) lines 3-9/16 byte 140/249 56%  (press RETURN)
+after 8x64 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 8x64 cursor 1 1 visible true

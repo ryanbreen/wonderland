@@ -1,0 +1,53 @@
+before 8x64 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 8x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 8x64 cursor 8 2 visible true
+1|01 INFO start
+2|02 WARN disk 91%
+3|03 INFO a.b
+4|04 ERROR disk full
+5|05 INFO aXb
+6|06 INFO user {
+7|07 INFO  (one [two] <three>)
+8|:
+during 8x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 8x64 cursor 8 11 visible true
+1|01 INFO start
+2|02 WARN disk 91%
+3|03 INFO a.b
+4|04 ERROR disk full
+5|05 INFO aXb
+6|06 INFO user {
+7|07 INFO  (one [two] <three>)
+8|log file:
+during 8x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 8x64 cursor 8 64 visible true
+1|01 INFO start
+2|02 WARN disk 91%
+3|03 INFO a.b
+4|04 ERROR disk full
+5|05 INFO aXb
+6|06 INFO user {
+7|07 INFO  (one [two] <three>)
+8|Warning: "other" exists; Overwrite, Append, Don't log, or Quit?
+during 8x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 8x64 cursor 8 2 visible true
+1|01 INFO start
+2|02 WARN disk 91%
+3|03 INFO a.b
+4|04 ERROR disk full
+5|05 INFO aXb
+6|06 INFO user {
+7|07 INFO  (one [two] <three>)
+8|:
+during 8x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 8x64 cursor 8 6 visible true
+1|10 ERROR net down
+2|11 INFO retry
+3|12 INFO net up
+4|13 DEBUG disk ok
+5|14 INFO done
+6|15 WARN a.b again
+7|16 ERROR stop
+8|(END)
+after 8x64 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 8x64 cursor 1 1 visible true
