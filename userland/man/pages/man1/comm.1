@@ -26,12 +26,9 @@ lines must have, which is that of
 in the same locale. Two lines can be equal there with other bytes, and the third
 column then has the one of the second file.
 .SH LIMITS
-The order of a language comes from the file LC_COLLATE of the locale, in the
-format that
-.BR localedef (1)
-writes. A system without such files, such as macOS, FreeBSD, or Breenix, has the
-order of the bytes in every locale, as it does for
-.BR sort (1).
+.BR sort (1)
+says where the order of a language comes from on each system. Without its file, the
+bytes decide in every locale.
 .SH EXAMPLE
 .EX
 comm -12 old new

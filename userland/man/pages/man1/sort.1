@@ -78,14 +78,43 @@ The first one that is not empty names the locale whose short names of months
 .BR locale (1)
 says where the files of a locale are. If they are not installed, numbers and
 names are those of the C locale.
-.SH LIMITS
-The order of a language comes from the file LC_COLLATE of the locale, in the
-format that
+.TP
+.B WONDERLAND_ORDERS
+A file to use before the ones below for the order of a language, on macOS, FreeBSD,
+and Breenix.
+.SH FILES
+.TP
+.IR /usr/local/share/wonderland/orders ", " /usr/share/wonderland/orders
+The order of text in each language, on macOS, FreeBSD, and Breenix. The first one that
+is there counts. It is made from the data that Unicode publishes: the default order of
+Unicode Technical Standard 10, and the rules of CLDR for each language.
+.TP
+.I LC_COLLATE
+The file with the order in a locale, on Linux, in the format that
 .BR localedef (1)
-writes. A system without such files, such as macOS, FreeBSD, or Breenix, has the
-order of the bytes in every locale.
-A file that sort wrote in the order of a language elsewhere can be out of order
-there. Set LC_ALL=C to get one order from every system.
+writes.
+.SH LIMITS
+On macOS, FreeBSD, and Breenix, whose own locales do not give the order of a
+language, it comes from the file orders, for locales with UTF\-8 that the system
+has. In another locale, or without that file, the bytes decide.
+.PP
+The order in that file is close to that of Debian, and not the same. The two differ in
+.IP \(bu 2
+Japanese, Korean, Lao, and Khmer, for which Debian has older rules. In Korean, only the
+symbols and the letters of other scripts are concerned
+.IP \(bu 2
+Arabic letters with a hamza, Lithuanian, Slovak, and Vietnamese letters with an accent,
+two Macedonian letters, and a few signs of Hindi, Bengali, and Thai
+.IP \(bu 2
+letters that are foreign to a language, such as \(,c in Serbian
+.IP \(bu 2
+characters that are newer than Debian's table, or have no weight in it
+.IP \(bu 2
+lines that are the same but for accents, case, and punctuation, when punctuation
+comes right before the letters concerned.
+.PP
+So a file that sort wrote in the order of a language on one system can be out of order
+on another. Set LC_ALL=C to get one order from every system.
 .PP
 Each record must fit in memory. Otherwise sort stops with status two, before it
 changes a file of -o that is already there. The original can empty that file and

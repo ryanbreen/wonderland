@@ -38,12 +38,9 @@ in the same locale. Fields that are equal there match, also with other bytes. Wi
 \-i, the fields must be in the order of their bytes in capital letters, and
 LC_CTYPE says which letters have one. In a locale with UTF\-8 only those of ASCII do.
 .SH LIMITS
-The order of a language comes from the file LC_COLLATE of the locale, in the
-format that
-.BR localedef (1)
-writes. A system without such files, such as macOS, FreeBSD, or Breenix, has the
-order of the bytes in every locale, as it does for
-.BR sort (1).
+.BR sort (1)
+says where the order of a language comes from on each system. Without its file, the
+bytes decide in every locale.
 .PP
 Without \-t, each blank of the locale ends a field: a space, a tab, and in UTF\-8
 others such as an em space, but not a no\-break space.

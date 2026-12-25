@@ -4,6 +4,7 @@
 use std::cmp::Ordering;
 
 mod general;
+mod own;
 mod raw;
 mod weights;
 pub use general::general_rank;

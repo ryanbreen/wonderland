@@ -59,7 +59,24 @@ enum Values {
     Compiled(File),
     /// Lines of text, as macOS and FreeBSD have them.
     Lines(Vec<u8>),
+    /// The system has the locale of this name, but no weights for its order.
+    Unordered(OsString),
 }
+
+/// How the locale of LC_COLLATE orders text.
+pub enum Order {
+    /// By the weights in its compiled file.
+    Weights(File),
+    /// In UTF-8 by the rules of the language in this name, for which the system
+    /// itself has no weights that a program can read.
+    Language(OsString),
+}
+
+/// Whether this system has no compiled weights of its own. Linux has them for
+/// each locale that is installed, and the order of any other one is that of C.
+const NO_WEIGHTS: bool = !cfg!(target_os = "linux");
+/// Whether this system has no files for its locales at all.
+const NO_FILES: bool = cfg!(target_os = "breenix");
 
 struct System<'a> {
     get: &'a Variables<'a>,
@@ -82,9 +99,13 @@ impl System<'_> {
             Ok(file) => Some(Values::Compiled(file)),
             Err(find::Missing::Invalid) => None,
             // These two are not lines of text there.
-            Err(find::Missing::NotFound) if matches!(category.name, "LC_CTYPE" | "LC_COLLATE") => {
-                None
+            Err(find::Missing::NotFound) if category.name == "LC_COLLATE" => {
+                let is_utf8 = find::codeset_of_name(name)
+                    .is_some_and(|codeset| find::normalized_codeset(codeset) == b"utf8");
+                let is_there = NO_WEIGHTS && is_utf8 && self.is_there(name, category);
+                is_there.then(|| Values::Unordered(name.to_owned()))
             }
+            Err(find::Missing::NotFound) if category.name == "LC_CTYPE" => None,
             Err(find::Missing::NotFound) => {
                 let data = find::read_all(&self.path(name, category.name), MAX_TEXT)?;
                 Some(Values::Lines(data))
@@ -98,7 +119,7 @@ impl System<'_> {
         // The others do not exist on the systems that have lines of text.
         let count = match values {
             Values::Compiled(_) => CATEGORIES.len(),
-            Values::Lines(_) => 6,
+            Values::Lines(_) | Values::Unordered(_) => 6,
         };
         CATEGORIES[..count].iter().all(|&category| {
             let (name, _) = current_in(self.get, category.name);
@@ -111,7 +132,10 @@ impl System<'_> {
         // macOS has the file LC_MESSAGES in a directory of the same name.
         let nested = path.join(category.name);
         let is_nested = || category.name == "LC_MESSAGES" && nested.is_file();
-        self.locales.load(name, category).is_ok() || path.is_file() || is_nested()
+        self.locales.load(name, category).is_ok()
+            || path.is_file()
+            || is_nested()
+            || NO_FILES && find::is_language(name)
     }
 }
 
@@ -156,12 +180,12 @@ fn values(get: &Variables, category: &str, reader: Reader) -> Option<Values> {
     Some(own.unwrap_or(default))
 }
 
-/// The weights that order text, or nothing where its bytes do: in the C locale,
-/// and in one that has no compiled weights.
-pub fn weights(get: &Variables, reader: Reader) -> Option<File> {
+/// How LC_COLLATE orders text, or nothing where the bytes do, as in C.
+pub fn order(get: &Variables, reader: Reader) -> Option<Order> {
     match values(get, "LC_COLLATE", reader)? {
-        Values::Compiled(file) => Some(file),
+        Values::Compiled(file) => Some(Order::Weights(file)),
         Values::Lines(_) => None,
+        Values::Unordered(name) => Some(Order::Language(name)),
     }
 }
 

@@ -4,10 +4,13 @@
 //! one. It has weights at each of some levels: the letter first, then its
 //! accents, then its case, and last what is no letter. Two texts compare by all
 //! their weights at the first level, then by all at the second, and so on.
-//! The layout is described in `localedef/src/collate.rs`, which writes it.
+//! The layout is described in `localedef/src/collate.rs`, which writes it, and
+//! that of our own order for systems without such files in `own.rs`.
+use crate::own::Own;
 use bu_nls::format::File;
-use bu_nls::{Reader, Variables};
+use bu_nls::{Order, Reader, Variables};
 use std::cmp::Ordering;
+use std::ops::Range;
 
 /// Weights at a level compare from the end of the text.
 const BACKWARD: u8 = 2;
@@ -24,13 +27,22 @@ pub const PRIMARY_ROOM: usize = PRIMARY + 4;
 struct Short {
     bytes: [u8; 4],
     len: u8,
+    /// Whether the byte has none, whatever follows it.
+    is_none: bool,
+}
+
+// A program has one of these at a time, and it does not move.
+#[expect(clippy::large_enum_variant)]
+enum Source {
+    Compiled(File),
+    Own(Own),
 }
 
 pub struct Weights {
-    file: File,
+    source: Source,
     levels: usize,
     /// The element that each byte is, or the negative place of a list of
-    /// those that it starts.
+    /// those that it starts. In our own order, that can be any place.
     first: Vec<u32>,
     short: Vec<Short>,
     /// Whether what follows a byte compares as if the text started there. That
@@ -42,6 +54,9 @@ pub struct Weights {
     position: u32,
 }
 
+/// The levels of our own order that weights decide.
+const OWN_LEVELS: usize = 4;
+
 /// The parts of the file.
 const RULES: usize = 1;
 const TABLE: usize = 2;
@@ -49,19 +64,35 @@ const WEIGHTS: usize = 3;
 const LISTS: usize = 4;
 const INDIRECT: usize = 5;
 
+/// The weight at a level where those of each one follow their length.
+#[inline]
+pub(crate) fn counted(mut rest: &[u8], level: usize) -> &[u8] {
+    for _ in 0..level {
+        let Some((&len, after)) = rest.split_first() else {
+            return &[];
+        };
+        rest = after.get(usize::from(len)..).unwrap_or(&[]);
+    }
+    let Some((&len, after)) = rest.split_first() else {
+        return &[];
+    };
+    after.get(..usize::from(len)).unwrap_or(&[])
+}
+
 impl Weights {
-    fn new(file: File) -> Option<Self> {
-        let levels = file.word(0) as usize;
+    fn new(source: Source) -> Option<Self> {
+        let (levels, first) = match &source {
+            Source::Compiled(file) => {
+                (file.word(0) as usize, file.words(TABLE).take(256).collect())
+            }
+            Source::Own(own) => (OWN_LEVELS, own.first()),
+        };
         // Without levels, the bytes decide.
-        if levels == 0 || levels > 32 {
-            return None;
-        }
-        let first: Vec<u32> = file.words(TABLE).take(256).collect();
-        if first.len() != 256 {
+        if levels == 0 || levels > 32 || first.len() != 256 {
             return None;
         }
         let mut new = Self {
-            file,
+            source,
             levels,
             first,
             short: Vec::new(),
@@ -69,9 +100,18 @@ impl Weights {
             backward: 0,
             position: 0,
         };
-        let single = new.first.iter().filter(|&&element| element >> 31 == 0);
-        let last = single.map(|&element| new.set(element)).max();
-        let sets = last.map_or(0, |last| last + 1).max(new.sets());
+        let sets = match &new.source {
+            Source::Compiled(file) => {
+                let single = new.first.iter().filter(|&&element| element >> 31 == 0);
+                let last = single.map(|&element| new.set(element)).max();
+                // The most that the file can have.
+                let table = file.from(TABLE).len();
+                let rules = file.from(RULES).len().saturating_sub(table);
+                let most = (rules / levels).min(127);
+                last.map_or(0, |last| last + 1).max(most)
+            }
+            Source::Own(_) => 1,
+        };
         for set in 0..sets {
             for level in 0..levels {
                 let rule = new.rule((set as u32) << 24, level);
@@ -84,20 +124,19 @@ impl Weights {
         Some(new)
     }
 
-    /// The most sets of rules that the file can have.
-    fn sets(&self) -> usize {
-        let table = self.file.from(TABLE).len();
-        let rules = self.file.from(RULES).len().saturating_sub(table);
-        (rules / self.levels).min(127)
-    }
-
     fn set(&self, element: u32) -> usize {
         (element >> 24 & 0x7f) as usize
     }
 
     fn rule(&self, element: u32, level: usize) -> u8 {
-        let at = self.set(element) * self.levels + level;
-        self.file.from(RULES).get(at).copied().unwrap_or(0)
+        match &self.source {
+            Source::Compiled(file) => {
+                let at = self.set(element) * self.levels + level;
+                file.from(RULES).get(at).copied().unwrap_or(0)
+            }
+            // Only accents can count from the end.
+            Source::Own(own) => BACKWARD * u8::from(own.is_backward && level == 1),
+        }
     }
 
     fn is_fresh(&self, b: usize) -> bool {
@@ -113,38 +152,45 @@ impl Weights {
     fn shorten(&self, b: usize) -> Short {
         let element = self.first[b];
         let simple = (self.backward | self.position) & 1 == 0;
+        let mut short = Short::default();
+        if let Source::Own(own) = &self.source {
+            // The marks that go with it have no weight there either.
+            short.is_none = own.is_mark_of_ascii(b);
+        }
         if b == 0 || element >> 31 != 0 || !simple {
-            return Short::default();
+            return short;
         }
         let weight = self.weight(element, 0);
-        let mut bytes = [0; 4];
-        match bytes.get_mut(..weight.len()) {
-            Some(room) if !weight.is_empty() => {
-                room.copy_from_slice(weight);
-                Short {
-                    bytes,
-                    len: weight.len() as u8,
-                }
-            }
-            _ => Short::default(),
+        short.is_none = weight.is_empty();
+        if let Some(room) = short.bytes.get_mut(..weight.len()) {
+            room.copy_from_slice(weight);
+            short.len = weight.len() as u8;
         }
+        short
     }
 
     /// The weights of an element at a level, as bytes that compare as they do.
     #[inline]
     fn weight(&self, element: u32, level: usize) -> &[u8] {
-        let mut rest = self.file.from(WEIGHTS);
-        rest = rest.get((element & 0xff_ffff) as usize..).unwrap_or(&[]);
-        for _ in 0..level {
-            let Some((&len, after)) = rest.split_first() else {
-                return &[];
-            };
-            rest = after.get(usize::from(len)..).unwrap_or(&[]);
+        match &self.source {
+            Source::Compiled(file) => {
+                let rest = file.from(WEIGHTS).get((element & 0xff_ffff) as usize..);
+                counted(rest.unwrap_or(&[]), level)
+            }
+            Source::Own(own) => own.weight(element, level),
         }
-        let Some((&len, after)) = rest.split_first() else {
-            return &[];
+    }
+
+    /// The next part of a weight at a level, for the elements whose weights are in
+    /// parts. `left` says which one that is, and has none at the end.
+    fn next_part(&self, left: &mut (u32, u32), level: usize) -> &[u8] {
+        let (element, n) = *left;
+        let part = match &self.source {
+            Source::Own(own) if element >> 31 != 0 => own.part(element, level, n),
+            _ => None,
         };
-        after.get(..usize::from(len)).unwrap_or(&[])
+        *left = part.map_or((0, 0), |_| (element, n + 1));
+        part.unwrap_or(&[])
     }
 
     /// The element at the front of a text, which starts with `first` and goes
@@ -155,18 +201,27 @@ impl Weights {
         if slot >> 31 == 0 {
             return slot;
         }
-        self.listed(slot.wrapping_neg() as usize, rest).unwrap_or(0)
+        match &self.source {
+            Source::Compiled(file) => {
+                Self::listed(file, slot.wrapping_neg() as usize, rest).unwrap_or(0)
+            }
+            Source::Own(own) => own.element(first, rest),
+        }
     }
 
     /// Look through a list of sequences, the longest first.
-    fn listed(&self, at: usize, rest: &mut (impl Iterator<Item = u8> + Clone)) -> Option<u32> {
-        let mut entry = self.file.from(LISTS).get(at..)?;
+    fn listed(
+        file: &File,
+        at: usize,
+        rest: &mut (impl Iterator<Item = u8> + Clone),
+    ) -> Option<u32> {
+        let mut entry = file.from(LISTS).get(at..)?;
         // No longer sequence is in any locale.
         let mut ahead = [0; 32];
         let mut length = 0;
         let mut text = rest.clone();
         loop {
-            let index = self.file.order(*entry.first_chunk()?);
+            let index = file.order(*entry.first_chunk()?);
             let len = usize::from(*entry.get(4)?);
             let keys = entry.get(5..)?;
             while length < len.min(ahead.len()) {
@@ -196,7 +251,7 @@ impl Weights {
                     return Some(index);
                 }
                 let place = index.wrapping_neg() as usize + place;
-                return self.file.word_at(INDIRECT, place);
+                return file.word_at(INDIRECT, place);
             }
             entry = entry.get((5 + size).next_multiple_of(4)..)?;
         }
@@ -225,10 +280,21 @@ impl Weights {
                 len += usize::from(short.len);
                 continue;
             }
-            let weight = self.weight(self.element(b, &mut rest), 0);
-            let size = weight.len().min(PRIMARY - len);
-            ready[len..len + size].copy_from_slice(&weight[..size]);
-            len += size;
+            if short.is_none {
+                continue;
+            }
+            let element = self.element(b, &mut rest);
+            let mut left = (element, 0);
+            let mut weight = self.weight(element, 0);
+            loop {
+                let size = weight.len().min(PRIMARY - len);
+                ready[len..len + size].copy_from_slice(&weight[..size]);
+                len += size;
+                if left.0 >> 31 == 0 {
+                    break;
+                }
+                weight = self.next_part(&mut left, 0);
+            }
         }
         let len = len.min(PRIMARY);
         if key.capacity() - key.len() < PRIMARY_ROOM {
@@ -303,7 +369,24 @@ impl Weights {
 
     /// Compare the parts of two texts before a NUL, from a level on.
     fn part<I: Iterator<Item = u8> + Clone>(&self, a: &I, b: &I, from: usize) -> Ordering {
-        for level in from..self.levels {
+        self.levels(a, b, from..self.levels)
+            .then_with(|| match self.source {
+                Source::Compiled(_) => Ordering::Equal,
+                // The last level is the text itself.
+                Source::Own(_) => {
+                    let (a, b) = (a.clone(), b.clone());
+                    a.take_while(|&b| b != 0).cmp(b.take_while(|&b| b != 0))
+                }
+            })
+    }
+
+    fn levels<I: Iterator<Item = u8> + Clone>(
+        &self,
+        a: &I,
+        b: &I,
+        levels: Range<usize>,
+    ) -> Ordering {
+        for level in levels {
             let order = if (self.backward | self.position) >> level & 1 == 0 {
                 self.simple(level, a.clone(), b.clone())
             } else {
@@ -326,16 +409,25 @@ impl Weights {
 
     /// Compare at a level whose weights are in the order of the text.
     fn simple<I: Iterator<Item = u8> + Clone>(&self, level: usize, a: I, b: I) -> Ordering {
-        let next = |text: &mut I| -> &[u8] {
-            while let Some(element) = read(self, text) {
+        let next = |(text, left): &mut (I, (u32, u32))| -> &[u8] {
+            loop {
+                if left.0 >> 31 != 0 {
+                    let weight = self.next_part(left, level);
+                    if !weight.is_empty() {
+                        return weight;
+                    }
+                }
+                let Some(element) = read(self, text) else {
+                    return &[];
+                };
+                *left = (element, 0);
                 let weight = self.weight(element, level);
                 if !weight.is_empty() {
                     return weight;
                 }
             }
-            &[]
         };
-        let (mut a, mut b) = (a, b);
+        let (mut a, mut b) = ((a, (0, 0)), (b, (0, 0)));
         let (mut x, mut y): (&[u8], &[u8]) = (&[], &[]);
         loop {
             if x.is_empty() {
@@ -364,6 +456,10 @@ impl Weights {
                 }
                 give(0);
             }
+            if let Source::Own(_) = self.source {
+                text.clone().take_while(|&b| b != 0).for_each(&mut give);
+                give(0);
+            }
             if !text.any(|b| b == 0) {
                 return;
             }
@@ -383,8 +479,10 @@ struct Level<'a, I> {
     of: &'a Weights,
     level: usize,
     text: I,
-    /// What is left of the weight of an element.
+    /// What is left of the weight of an element, or of the part of it that this
+    /// is, and the parts that are to come.
     weight: &'a [u8],
+    left_of: (u32, u32),
     /// The number before a weight, and what is left of it.
     count: ([u8; 6], usize),
     /// The elements without a weight since the last one.
@@ -417,6 +515,7 @@ impl<'a, I: Iterator<Item = u8> + Clone> Level<'a, I> {
             level,
             text,
             weight: &[],
+            left_of: (0, 0),
             count: ([0; 6], 0),
             ignored: 0,
             run: None,
@@ -531,7 +630,12 @@ impl<'a, I: Iterator<Item = u8> + Clone> Level<'a, I> {
                 self.weight = rest;
                 return Some(b);
             }
+            if self.left_of.0 >> 31 != 0 {
+                self.weight = self.of.next_part(&mut self.left_of, self.level);
+                continue;
+            }
             let element = self.element()?;
+            self.left_of = (element, 0);
             self.weight = self.of.weight(element, self.level);
             if self.of.position >> self.level & 1 != 0
                 && self.of.rule(element, self.level) & POSITION != 0
@@ -570,7 +674,12 @@ impl Collation {
 
     /// That of the locale in these variables.
     pub fn of(get: &Variables, reader: Reader) -> Self {
-        Self(bu_nls::weights(get, reader).and_then(Weights::new))
+        let source = match bu_nls::order(get, reader) {
+            Some(Order::Weights(file)) => Some(Source::Compiled(file)),
+            Some(Order::Language(name)) => Own::load(&name).map(Source::Own),
+            None => None,
+        };
+        Self(source.and_then(Weights::new))
     }
 
     /// Nothing where the bytes decide.
@@ -593,6 +702,7 @@ mod tests {
     use super::Collation;
     use bu_nls::Reader;
     use std::cmp::Ordering::{self, Equal, Greater, Less};
+    use std::collections::HashMap;
     use std::{env, fs, path::PathBuf, process};
 
     /// The small locale of the suites, as Debian's localedef compiled it.
@@ -758,6 +868,188 @@ mod tests {
                 // The first parts decide the most.
                 let below = [100, 1200, data.len()][next(3)];
                 data[next(below)] = [0, 1, 0x7f, 0x80, 0xff][next(5)];
+            }
+            try_all(&data);
+        }
+    }
+
+    const DATA: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../data");
+
+    /// Our own order for a language, from a file with these bytes.
+    fn own_of(scratch: &Scratch, data: &[u8], name: &str) -> Option<super::Weights> {
+        let path = scratch.0.join("orders");
+        fs::write(&path, data).unwrap();
+        let mut file = fs::File::open(path).unwrap();
+        let own = super::Own::read(&mut file, name.as_ref())?;
+        super::Weights::new(super::Source::Own(own))
+    }
+
+    /// The test of UTS 10 has texts in their order. Its fourth level is not ours,
+    /// which has the order that Debian gives to spaces and punctuation.
+    #[test]
+    fn our_own_order_passes_the_test_of_unicode() {
+        let scratch = Scratch::new("unicode");
+        let orders = fs::read(format!("{DATA}/collation/orders")).unwrap();
+        let weights = own_of(&scratch, &orders, "en_US.UTF-8").unwrap();
+        let character = |code: &str| char::from_u32(u32::from_str_radix(code, 16).unwrap());
+
+        // The classes of the marks, and what whole characters are made of.
+        let database = fs::read_to_string(format!("{DATA}/unicode/UnicodeData.txt")).unwrap();
+        let (mut classes, mut parts) = (HashMap::new(), HashMap::new());
+        for line in database.lines() {
+            let fields: Vec<&str> = line.split(';').collect();
+            let c = character(fields[0]);
+            classes.insert(c, fields[3].parse::<u8>().unwrap());
+            if !fields[5].is_empty() && !fields[5].starts_with('<') {
+                let made_of: Vec<_> = fields[5].split(' ').map(character).collect();
+                parts.insert(c, made_of);
+            }
+        }
+        let class = |c| classes.get(&c).copied().unwrap_or(0);
+        // Weights are not looked for past other marks, and marks are not put in the
+        // order of their classes.
+        let is_in_order = |text: &str| {
+            let mut last = 0;
+            text.chars().map(Some).all(|c| {
+                let (mut first, mut end) = (c, c);
+                while let Some(made_of) = parts.get(&first) {
+                    first = made_of[0];
+                }
+                while let Some(made_of) = parts.get(&end) {
+                    end = made_of[made_of.len() - 1];
+                }
+                let is_in_order = class(first) == 0 || last <= class(first);
+                last = class(end);
+                is_in_order
+            })
+        };
+        let has_mark_between = |text: &str| text.contains(['\u{334}', '\u{591}', '\u{1d165}']);
+
+        let test = format!("{DATA}/collation/CollationTest_SHIFTED_SHORT.txt");
+        let test = fs::read_to_string(test).unwrap();
+        let mut before = String::new();
+        let mut count = 0;
+        for line in test.lines().filter(|line| !line.starts_with('#')) {
+            // Half of a pair is no character, and a NUL ends a text.
+            let text: Option<String> = line.split_whitespace().map(character).collect();
+            let Some(text) = text.filter(|text| !text.contains('\0') && is_in_order(text)) else {
+                continue;
+            };
+            let order = weights.levels(&before.bytes(), &text.bytes(), 0..3);
+            if order.is_gt() {
+                assert!(
+                    has_mark_between(&before) || has_mark_between(&text),
+                    "{line}"
+                );
+                continue;
+            }
+            count += 1;
+            before = text;
+        }
+        assert!(count > 220_000, "{count}");
+    }
+
+    #[test]
+    fn our_own_order_has_the_rules_of_languages() {
+        let scratch = Scratch::new("languages");
+        let orders = fs::read(format!("{DATA}/collation/orders")).unwrap();
+        for (name, words) in [
+            ("en_US.UTF-8", "- _ 1 a A á -ab a-b ab b z α я 가 一"),
+            ("sv_SE.UTF-8", "a z å ä ö"),
+            ("da_DK.UTF-8", "A a B z Æ æ Ø ø Å å aa"),
+            ("cs_CZ.UTF-8", "a c č h ch Ch CH i z 1 9 α"),
+            ("es_ES.UTF-8", "n nz ñ o"),
+            ("hu_HU.UTF-8", "c cz cs ccs csz d"),
+            ("bg_BG.UTF-8", "1 а б я a z"),
+            ("uk_UA.UTF-8", "1 г ґ д і ї й a z"),
+            ("zh_CN.UTF-8", "1 阿 中 重 a z"),
+            ("zh_TW.UTF-8", "1 a z 一 丁 中 乙"),
+            ("ko_KR.UTF-8", "a 가 하 佳 河"),
+            ("ja_JP.UTF-8", "a あ い 亜 一"),
+            ("sr_RS.UTF-8@latin", "c č ć d dž đ e"),
+            // The accents count from the end in Canada.
+            ("fr_FR.UTF-8", "cote coté côte côté"),
+            ("fr_CA.UTF-8", "cote côte coté côté"),
+        ] {
+            let weights = own_of(&scratch, &orders, name).unwrap();
+            let words: Vec<&str> = words.split(' ').collect();
+            for (n, a) in words.iter().enumerate() {
+                for (m, b) in words.iter().enumerate() {
+                    let order = weights.compare_texts(a.as_bytes(), b.as_bytes());
+                    assert_eq!(order, n.cmp(&m), "{name}: {a} {b}");
+                    let key = |s: &str| {
+                        let mut key = Vec::new();
+                        weights.primary(s.bytes(), &mut key);
+                        key
+                    };
+                    assert!([Equal, order].contains(&key(a).cmp(&key(b))), "{a} {b}");
+                }
+            }
+        }
+        // An accent can be a character of its own, in every language.
+        for name in ["en_US.UTF-8", "sv_SE.UTF-8", "fr_CA.UTF-8", "vi_VN.UTF-8"] {
+            let weights = own_of(&scratch, &orders, name).unwrap();
+            for (whole, parts) in [
+                ("ä", "a\u{308}"),
+                ("ấ", "â\u{301}"),
+                ("가", "\u{1100}\u{1161}"),
+            ] {
+                let order = weights.levels(&whole.bytes(), &parts.bytes(), 0..4);
+                assert_eq!(order, Equal, "{name}: {whole}");
+                assert_ne!(
+                    weights.compare_texts(whole.as_bytes(), parts.as_bytes()),
+                    Equal
+                );
+            }
+        }
+    }
+
+    /// A damaged file of ours can give any order too, and ends no program.
+    #[test]
+    fn damage_to_our_own_file_does_no_harm() {
+        let scratch = Scratch::new("own-damage");
+        let whole = fs::read(format!("{DATA}/collation/orders")).unwrap();
+        let texts = [
+            "a-\u{301}b",
+            "chÄ\u{301}1",
+            "가一\u{10ffff}",
+            "\u{e40}\u{e01}",
+            "ⅳ½",
+        ];
+        let try_all = |data: &[u8]| {
+            let Some(weights) = own_of(&scratch, data, "da_DK.UTF-8") else {
+                return;
+            };
+            for a in texts {
+                for b in texts {
+                    weights.compare(a.bytes(), b.bytes());
+                }
+                weights.primary(a.bytes(), &mut Vec::new());
+            }
+        };
+        for len in [
+            0,
+            8,
+            40,
+            44,
+            50,
+            5000,
+            100_000,
+            whole.len() / 2,
+            whole.len() - 1,
+        ] {
+            try_all(&whole[..len]);
+        }
+        let mut state = 1_u32;
+        let mut next = |below: usize| {
+            state = state.wrapping_mul(1_103_515_245).wrapping_add(12345);
+            (state >> 8) as usize % below
+        };
+        for _ in 0..1000 {
+            let mut data = whole.clone();
+            for _ in 0..20 {
+                let below = [44, 6000, 40_000, 240_000, data.len()][next(5)];
+                data[next(below)] = [0, 1, 0x7f, 0xf9, 0xfd, 0xff][next(6)];
             }
             try_all(&data);
         }

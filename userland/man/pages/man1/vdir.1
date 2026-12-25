@@ -97,11 +97,9 @@ digits.
 says where the files of a locale are. If they are not installed, numbers are
 those of the C locale.
 .SH LIMITS
-The order of a language comes from the file LC_COLLATE of the locale, in the
-format that
-.BR localedef (1)
-writes. A system without such files, such as macOS, FreeBSD, or Breenix, has the
-order of the bytes in every locale.
+.BR sort (1)
+says where the order of a language comes from on each system. Without its file, the
+bytes decide in every locale.
 .PP
 Names are read as UTF\-8 in every locale but C and POSIX, where each byte that is not
 in ASCII is one that does not print. Other character sets have no part in the

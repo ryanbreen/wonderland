@@ -70,6 +70,29 @@ pub fn normalized(name: &OsStr) -> OsString {
     )
 }
 
+/// The names that a system without files for its locales takes: a language, and
+/// maybe a territory, with UTF-8.
+pub(crate) fn is_language(name: &OsStr) -> bool {
+    let parts = Parts::new(name.as_bytes());
+    let is_letters =
+        |s: &[u8], is_letter: fn(&u8) -> bool| matches!(s.len(), 2 | 3) && s.iter().all(is_letter);
+    let territory = parts.territory.strip_prefix(b"_");
+    is_letters(parts.language, u8::is_ascii_lowercase)
+        && territory.is_none_or(|s| is_letters(s, u8::is_ascii_uppercase))
+        && normalized_codeset(parts.codeset) == b"utf8"
+}
+
+/// The names to look for in a list of languages, the most special first.
+pub fn languages(name: &OsStr) -> [Vec<u8>; 4] {
+    let parts = Parts::new(name.as_bytes());
+    [
+        [parts.language, parts.territory, parts.modifier].concat(),
+        [parts.language, parts.modifier].concat(),
+        [parts.language, parts.territory].concat(),
+        parts.language.to_vec(),
+    ]
+}
+
 /// The character set in the name of a locale.
 pub fn codeset_of_name(name: &OsStr) -> Option<&[u8]> {
     let codeset = Parts::new(name.as_bytes()).codeset;

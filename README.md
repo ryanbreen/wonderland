@@ -321,6 +321,19 @@ have a second spelling, such as `bracket` for `[`. The 18 names that systems ins
 set-user-ID or set-group-ID, such as `sudo`, `su`, `passwd`, and `mount`, get no link
 unless you add `--privileged`.
 
+macOS and FreeBSD have no table of the order of text in a language that these commands can
+read, so `sort`, `ls`, and the shells go by the bytes there until you install Wonderland's
+own, one file of 657 KiB for all languages:
+
+```sh
+sudo install -d /usr/local/share/wonderland
+sudo install -m 644 userland/data/collation/orders /usr/local/share/wonderland/orders
+```
+
+To use it without installing it, set `WONDERLAND_ORDERS` to its path. On Breenix it is
+`/usr/share/wonderland/orders`. Linux uses the tables of its own locales. The page
+[`sort(1)`](userland/man/pages/man1/sort.1) says how the two orders differ.
+
 On macOS, `ar`, `nm`, `objcopy`, `objdump`, `ranlib`, `readelf`, `size`, and `strip` get no
 link either, unless you add `--object-tools`. They handle ELF files. Apple's linker rejects
 the archives they write, and they cannot read macOS object files, so with DIR first in PATH
