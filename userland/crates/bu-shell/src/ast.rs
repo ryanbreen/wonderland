@@ -348,6 +348,14 @@ pub struct Redirect {
 }
 
 impl Redirect {
+    /// Whether the target is `<(...)` or `>(...)`.
+    pub fn is_process(&self) -> bool {
+        let (Target::Read(word) | Target::Write { word, .. }) = &self.target else {
+            return false;
+        };
+        self.variable.is_none() && matches!(word.0[..], [Part::Process { .. }])
+    }
+
     /// Whether expanding the target cannot fail or change the shell.
     pub fn is_plain(&self) -> bool {
         fn plain(parts: &[Part]) -> bool {

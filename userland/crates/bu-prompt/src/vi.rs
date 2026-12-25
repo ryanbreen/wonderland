@@ -172,6 +172,33 @@ impl Editor {
         true
     }
 
+    /// Go to where `vi-unix-word-rubout` stops: the start of a run of letters
+    /// and digits, or the end of the last one before what comes between.
+    fn before_word(&mut self) {
+        let blank = |c| matches!(c, ' ' | '\t' | '\n');
+        let mut other = false;
+        if self.char_before().is_some_and(blank) {
+            while self.char_before().is_some_and(blank) {
+                self.point -= self.before(self.point);
+            }
+            // After blanks, it looks from the last character on.
+            other = !self.char_before().is_some_and(|c| Words::Plain.has(c));
+            self.point -= self.before(self.point);
+        }
+        other |= !self.char_before().is_some_and(|c| Words::Plain.has(c));
+        while self
+            .char_before()
+            .is_some_and(|c| Words::Plain.has(c) != other)
+        {
+            self.point -= self.before(self.point);
+        }
+    }
+
+    fn char_before(&self) -> Option<char> {
+        let len = self.before(self.point);
+        (len > 0).then(|| self.char_at(self.point - len)).flatten()
+    }
+
     /// Which way a command moves, with `big` for the words between blanks.
     fn repeat_motion(&mut self, go: fn(&mut Self, bool) -> bool, big: bool) -> Done {
         let start = self.point;
@@ -744,7 +771,11 @@ impl Editor {
                 if self.point == 0 {
                     return Alert;
                 }
-                self.kill_moved(|editor| editor.move_words(-1, Words::Unix))
+                let times = self.times().clamp(1, 1 << 10);
+                self.kill_moved(|editor| {
+                    (0..times).for_each(|_| editor.before_word());
+                    Fine
+                })
             }
             ViYankArg => {
                 let place = self.place.checked_sub(1);
@@ -775,7 +806,14 @@ impl Editor {
             }
 
             // The history.
-            ViFetchHistory => self.run(FetchHistory, &[key], history, host),
+            ViFetchHistory => {
+                let place = self.place;
+                let done = self.run(FetchHistory, &[key], history, host);
+                if place == self.place {
+                    return Alert;
+                }
+                done
+            }
             ViSearch => self.begin_plain(key != b'?', key),
             ViSearchAgain => {
                 let done = self.search_again(!big, history);

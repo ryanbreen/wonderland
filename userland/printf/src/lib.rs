@@ -318,6 +318,10 @@ impl<'a> Arguments<'a> {
             'b' | 'q' if self.shell || plain => {
                 let mut data = Vec::new();
                 let result = match self.get(index) {
+                    None if kind == 'q' && bash => {
+                        data.extend(b"''");
+                        Ok(true)
+                    }
                     None => Ok(true),
                     Some(value) if kind == 'b' && bash => {
                         let report = self.bash.map(|bash| bash.report);

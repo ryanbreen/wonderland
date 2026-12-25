@@ -2,7 +2,7 @@
 //! times that the keyword `time` and `printf` write.
 use crate::{
     ast::Bytes,
-    shell::{Flow, Shell},
+    shell::{Flow, Shell, Unwind},
     toggles::Toggle,
 };
 use bu_nls::Numbers;
@@ -63,6 +63,17 @@ fn literal(out: &mut Bytes, text: &[u8]) {
     }
 }
 
+/// Take back what kept text from its expansions.
+fn unprotected(text: Bytes) -> Bytes {
+    let mut plain = Vec::new();
+    let mut bytes = text.into_iter().peekable();
+    while let Some(b) = bytes.next() {
+        let next = bytes.next_if(|next| b == b'\\' && b"$`\\".contains(next));
+        plain.push(next.unwrap_or(b));
+    }
+    plain
+}
+
 impl Shell {
     /// Format a time as strftime(3) does, in the zone that `TZ` names and in
     /// the language that `LC_TIME` names.
@@ -119,7 +130,7 @@ impl Shell {
     /// Replace the escapes of a prompt, and then expand the rest.
     pub fn expand_shown_prompt(&mut self, text: Bytes) -> Flow<Bytes> {
         if !text.contains(&b'\\') && self.toggles.is(Toggle::PromptVars) {
-            return self.expand_prompt(text);
+            return self.expand_or_keep(text);
         }
         let mut out = Vec::new();
         let mut at = 0;
@@ -200,16 +211,17 @@ impl Shell {
             literal(&mut out, &value);
         }
         if !self.toggles.is(Toggle::PromptVars) {
-            // Take back what kept the text from its expansions.
-            let mut plain = Vec::new();
-            let mut bytes = out.into_iter().peekable();
-            while let Some(b) = bytes.next() {
-                let next = bytes.next_if(|next| b == b'\\' && b"$`\\".contains(next));
-                plain.push(next.unwrap_or(b));
-            }
-            return Ok(plain);
+            return Ok(unprotected(out));
         }
-        self.expand_prompt(out)
+        self.expand_or_keep(out)
+    }
+
+    /// The expanded text, or the text itself where that is an error.
+    fn expand_or_keep(&mut self, text: Bytes) -> Flow<Bytes> {
+        match self.expand_prompt(text.clone()) {
+            Err(unwind) if !matches!(unwind, Unwind::Interrupt) => Ok(unprotected(text)),
+            expanded => expanded,
+        }
     }
 
     /// The name of the user, by the effective number.

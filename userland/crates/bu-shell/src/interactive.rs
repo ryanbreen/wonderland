@@ -597,7 +597,8 @@ impl Shell {
             out: Vec::new(),
             below: false,
             plain,
-            hidden: asked.hidden,
+            // After `stty -echo` the keys do not show in the editor either.
+            hidden: asked.hidden || usual.c_lflag & lflag::ECHO == 0,
         };
         drawing.mark_pastes(true);
         drawing.start();

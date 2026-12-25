@@ -397,7 +397,7 @@ impl Shell {
             return Ok(refused);
         }
         for (command, refused) in commands.iter().zip(&mut refused) {
-            self.line = self.fixed_line.unwrap_or(command.line);
+            self.line = self.line_of(command.line);
             match (&command.kind, &command.text, &self.trapped) {
                 (Kind::Simple(_), ..) => *refused = !self.before(command)?,
                 (Kind::Subshell(_), Some(text), None) => self.running = Some(text.clone()),
@@ -459,7 +459,7 @@ impl Shell {
             return Ok(());
         };
         let refused = self.announce(others)?;
-        self.line = others[0].line;
+        self.line = self.counted(others[0].line);
         let (reader, writer) = self.pipe()?;
         let end = reader.as_raw_fd();
         let mut job = self.new_job(pipeline.text.clone());
@@ -502,7 +502,7 @@ impl Shell {
     fn launch_pipeline(&mut self, pipeline: &Pipeline, foreground: bool) -> Flow<Job> {
         let commands = &pipeline.commands;
         let refused = self.announce(commands)?;
-        self.line = commands[0].line;
+        self.line = self.counted(commands[0].line);
         let text = pipeline.text.clone();
         let job = self.launch(commands.len(), text, foreground, &|shell, i| {
             shell.stage(&commands[i], refused[i])
@@ -510,7 +510,9 @@ impl Shell {
         self.announced = false;
         // The trap for ERR shows the line of the last one.
         let counts = |command: &&Command| !matches!(command.kind, Kind::Brace(_));
-        self.line = commands.iter().rfind(counts).map_or(self.line, |c| c.line);
+        if let Some(last) = commands.iter().rfind(counts) {
+            self.line = self.counted(last.line);
+        }
         job
     }
 
@@ -691,7 +693,7 @@ impl Shell {
     }
 
     pub fn command(&mut self, command: &Command, tail: bool) -> Flow {
-        self.line = self.fixed_line.unwrap_or(command.line);
+        self.line = self.line_of(command.line);
         let ends = self.ends.len();
         let announced = std::mem::take(&mut self.announced);
         let starts = std::mem::take(&mut self.starts);
@@ -736,10 +738,10 @@ impl Shell {
     #[inline(never)]
     fn redirected(&mut self, command: &Command, starts: bool) -> Flow {
         let scope = self.saved.len();
-        self.line = self.fixed_line.unwrap_or(command.end);
+        self.line = self.line_of(command.end);
         let opened = self.redirect(&command.redirects);
         if let Ok(true) = opened {
-            self.line = self.fixed_line.unwrap_or(command.line);
+            self.line = self.line_of(command.line);
         }
         let result = match opened {
             Ok(true) if matches!(command.kind, Kind::Subshell(_)) => {
@@ -1479,7 +1481,9 @@ impl Shell {
         let in_child = self.interactive
             && matches!(run, Run::File)
             && assignments.is_empty()
-            && redirects.iter().all(Redirect::is_plain);
+            && redirects
+                .iter()
+                .all(|redirect| redirect.is_plain() || self.bash && redirect.is_process());
         let (own, later) = redirects.split_at(if in_child { 0 } else { redirects.len() });
         // The redirections come first. They do not see the assignments, whose
         // expansions do not run if a redirection fails.
@@ -1583,7 +1587,12 @@ impl Shell {
             self.status = result?;
             return Ok(());
         }
-        self.status = (builtin.run)(self, words)?;
+        let status = (builtin.run)(self, words)?;
+        // A signal that ends the shell leaves `$?` to the action for EXIT.
+        let ends = self.bash && status > 128 && self.traps.ending().is_some();
+        if !ends {
+            self.status = status;
+        }
         if self.jobs.warned > 0 && self.bash {
             self.jobs.asks_again(&words[0]);
         }
@@ -1669,6 +1678,19 @@ impl Shell {
         Ok(())
     }
 
+    /// `$LINENO` for a line of what the shell reads.
+    fn counted(&self, line: usize) -> usize {
+        match self.lines_before {
+            0 => line,
+            before => line.saturating_sub(before).max(1),
+        }
+    }
+
+    /// The same, inside the action of a trap as well.
+    fn line_of(&self, line: usize) -> usize {
+        self.fixed_line.unwrap_or_else(|| self.counted(line))
+    }
+
     pub fn call(&mut self, function: &Function, mut words: Vec<Bytes>, given: Vec<Bytes>) -> Flow {
         use crate::input::Host;
         if self.deep() {
@@ -1690,18 +1712,25 @@ impl Shell {
         }
         let counted = self.count_arguments(&words);
         let fixed = self.fixed_line.take();
+        let before = self.lines_before;
+        self.lines_before = if self.bash && self.session && self.scripts.is_empty() {
+            function.body.line.saturating_sub(1)
+        } else {
+            0
+        };
         let traps = self
             .traps
             .pseudo
             .then(|| self.set_aside_pseudo(function.trace));
         let parameters = std::mem::replace(&mut self.parameters, words);
+        let replaced = self.replaced;
         let loops = std::mem::take(&mut self.loops);
         self.returns += 1;
         self.enter_frame(given);
         let (mut result, mut refused) = (Ok(()), false);
         if self.traps.pseudo {
             // The function itself is a command to DEBUG.
-            self.line = function.body.line;
+            self.line = self.counted(function.body.line);
             match self.debug_answer() {
                 Ok(0) => {}
                 Ok(answer) => {
@@ -1719,6 +1748,7 @@ impl Shell {
             self.bring_back_pseudo(traps);
         }
         self.fixed_line = fixed;
+        self.lines_before = before;
         if let Some(source) = source {
             self.source = source;
             self.calls.pop();
@@ -1732,6 +1762,7 @@ impl Shell {
         self.returns -= 1;
         self.loops = loops;
         self.parameters = parameters;
+        self.replaced = replaced;
         match result {
             Err(Unwind::Return) => Ok(()),
             result => result,

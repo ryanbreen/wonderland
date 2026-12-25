@@ -255,6 +255,9 @@ pub struct Shell {
     pub program: &'static Program,
     /// Whether the program is bash.
     pub bash: bool,
+    /// The working directory by the path that led to it, kept apart
+    /// from `PWD`. There is none where nothing can name it.
+    pub place: Option<Bytes>,
     /// The settings of `shopt`.
     pub toggles: Toggles,
     /// The statuses of the last pipeline, for `PIPESTATUS`.
@@ -315,7 +318,12 @@ pub struct Shell {
     pub line: usize,
     /// The line that the action of a trap such as ERR is for.
     pub fixed_line: Option<usize>,
+    /// The lines before the function that runs, which bash does not count for
+    /// one that a command typed at a prompt calls.
+    pub lines_before: usize,
     pub parameters: Vec<Bytes>,
+    /// Whether `set` replaced them since the function or file began.
+    pub replaced: bool,
     pub variables: Names<Variable>,
     /// Environment entries that are not variables, which pass through.
     pub foreign: Vec<CString>,
@@ -444,6 +452,7 @@ impl Shell {
         Self {
             program,
             bash: program.bash,
+            place: None,
             toggles: Toggles::default(),
             statuses: Vec::new(),
             halted: false,
@@ -476,7 +485,9 @@ impl Shell {
             name,
             line: 0,
             fixed_line: None,
+            lines_before: 0,
             parameters,
+            replaced: false,
             variables: Names::default(),
             foreign: Vec::new(),
             functions: Names::default(),
@@ -765,14 +776,25 @@ impl Shell {
         let inherited = self.value(b"PWD").filter(|pwd| is_current(pwd));
         let pwd = inherited.or_else(|| {
             use std::os::unix::ffi::OsStringExt;
-            Some(std::env::current_dir().ok()?.into_os_string().into_vec())
+            match std::env::current_dir() {
+                Ok(pwd) => Some(pwd.into_os_string().into_vec()),
+                Err(error) => {
+                    if self.bash {
+                        crate::directory::lost("shell-init", &error);
+                    }
+                    None
+                }
+            }
         });
+        self.place.clone_from(&pwd);
         match pwd {
             Some(pwd) => {
                 let variable = self.variable(b"PWD");
                 variable.value = Value::Text(pwd);
                 variable.export = true;
             }
+            // bash leaves the inherited value as it is.
+            None if self.bash => {}
             None => drop(self.variables.remove(&b"PWD"[..])),
         }
     }
@@ -906,7 +928,9 @@ impl Shell {
         }
         let unwind = self.abort();
         if self.lenient() && !self.interactive {
-            let first = self.from_string && !self.nested;
+            // With `set -e` it is the status of a command that failed.
+            let failed = matches!(unwind, Unwind::Exit);
+            let first = self.from_string && !self.nested && !failed;
             self.status = if first { 127 } else { 1 };
             return Unwind::Exit;
         }

@@ -243,7 +243,9 @@ impl Shell {
             (writer, reader, 0)
         };
         let mut job = self.new_job(std::rc::Rc::default());
-        match self.spawn(Some((&mut job, false)))? {
+        // In bash an interrupt reaches these commands with the shell.
+        let place = (!self.bash).then_some((&mut job, false));
+        match self.spawn(place)? {
             Fork::Child => {
                 drop(own);
                 let _ = sys::replace(other.as_raw_fd(), stream);

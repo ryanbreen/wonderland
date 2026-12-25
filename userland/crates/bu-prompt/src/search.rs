@@ -128,7 +128,8 @@ impl Editor {
         } else if self.settings.is(Switch::HistoryPreservePoint) && moved {
             self.point = point.min(self.line.len());
         }
-        if moved || count == 0 {
+        // Without a history there is nothing before the line.
+        if moved || count == 0 || count < 0 && end == 0 && self.mode != Mode::Command {
             Fine
         } else {
             Alert
@@ -474,7 +475,9 @@ impl Editor {
         match function {
             Some(ReverseSearchHistory | ForwardSearchHistory) => {
                 search.keys.clear();
-                search.back = function == Some(ReverseSearchHistory);
+                let back = function == Some(ReverseSearchHistory);
+                // The first step the other way finds the same line again.
+                let turned = std::mem::replace(&mut search.back, back) != back;
                 if search.text.is_empty() {
                     search.text = self.searched.clone();
                     if search.text.is_empty() {
@@ -483,7 +486,7 @@ impl Editor {
                     }
                     return self.go_on(search, false, history);
                 }
-                self.go_on(search, true, history)
+                self.go_on(search, !turned, history)
             }
             Some(BackwardDeleteChar) => {
                 search.keys.clear();

@@ -558,20 +558,9 @@ impl<'a> Word<'a> {
         let path = [&found.directory[..], name].concat();
         found.suffix = if name.ends_with(b"/") {
             Vec::new()
-        } else if !is_directory(&path) {
-            b" ".to_vec()
         } else {
-            let file = fs::symlink_metadata(OsStr::from_bytes(&path));
-            let link = file.is_ok_and(|file| file.is_symlink());
-            // The name of a link gets it once the whole name is there.
-            let marked =
-                !link || self.settings.is(Switch::MarkSymlinkedDirectories) || *name == self.typed;
-            let slash = marked && self.settings.is(Switch::MarkDirectories);
-            if slash {
-                b"/".to_vec()
-            } else {
-                Vec::new()
-            }
+            let slash = slash_of(&path, *name == self.typed, self.settings);
+            slash.unwrap_or(b" ").to_vec()
         };
     }
 
@@ -597,6 +586,25 @@ impl<'a> Word<'a> {
     }
 }
 
+/// What follows the name of a directory, or nothing if the path is not one.
+fn slash_of(path: &[u8], typed: bool, settings: &Settings) -> Option<&'static [u8]> {
+    if !is_directory(path) {
+        return None;
+    }
+    let file = fs::symlink_metadata(OsStr::from_bytes(path));
+    let link = file.is_ok_and(|file| file.is_symlink());
+    // The name of a link gets it once the whole name is there.
+    let marked = !link || settings.is(Switch::MarkSymlinkedDirectories) || typed;
+    let slash = marked && settings.is(Switch::MarkDirectories);
+    Some(if slash { b"/" } else { b"" })
+}
+
+/// Whether a name has a character that a shell reads as more than itself.
+fn needs_quotes(name: &[u8]) -> bool {
+    name.iter()
+        .any(|b| b" \t\n\\\"'`$><=;|&({)[*?!:@#~".contains(b))
+}
+
 /// Text as a part of a word, inside a quote or not. `first` is whether the
 /// word starts with it.
 fn quoted(text: &[u8], quote: Option<u8>, first: bool, breaks: &[u8]) -> Bytes {
@@ -614,7 +622,7 @@ fn quoted(text: &[u8], quote: Option<u8>, first: bool, breaks: &[u8]) -> Bytes {
                 out.push(b);
             }
             _ => {
-                let special = b" \t\\\"'`$><=;|&({)[*?!:@".contains(&b)
+                let special = b" \t\\\"'`$><=;|&({})[]*?!:@^".contains(&b)
                     || breaks.contains(&b) && !b.is_ascii_alphanumeric() && b != b'/'
                     || first && i == 0 && b"~#".contains(&b);
                 out.extend(special.then_some(b'\\'));
@@ -673,6 +681,14 @@ impl Host for Words<'_> {
         }
         let breaks = self.shell.value(b"COMP_WORDBREAKS").unwrap_or_default();
         quoted(text, quote, starts, &breaks)
+    }
+
+    fn needs_quotes(&mut self, name: &[u8]) -> bool {
+        needs_quotes(name)
+    }
+
+    fn slash(&mut self, path: &[u8], typed: bool, settings: &Settings) -> Option<&'static [u8]> {
+        slash_of(path, typed, settings)
     }
 
     fn kind_of(&mut self, path: &[u8]) -> Option<u8> {
@@ -850,7 +866,12 @@ impl Words<'_> {
         let open = word.place.quote.map(|(_, at)| at + 1);
         let start = open.unwrap_or(word.place.start).max(word.place.start);
         if word.is_simple() && line[start..].starts_with(b"$") && !line[..start].ends_with(b"\\") {
-            return word.variables(shell);
+            let found = word.variables(shell);
+            // In single quotes the word can be the name of a file as well.
+            let single = matches!(word.place.quote, Some((b'\'', _)));
+            if !single || some(found.clone()).is_some() {
+                return found;
+            }
         }
         if word.is_simple() && word.raw().starts_with(b"~") {
             if let Some(found) = some(word.users()) {

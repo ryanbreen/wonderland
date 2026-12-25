@@ -240,6 +240,14 @@ pub fn write_out(shell: &Shell, name: &[u8], text: &[u8]) -> Flow<i32> {
     Ok(0)
 }
 
+/// Write what a built-in has so far, so that an error comes after it.
+pub fn write_first(shell: &Shell, name: &[u8], text: &mut Bytes) -> Flow {
+    if shell.bash {
+        write_out(shell, name, &std::mem::take(text))?;
+    }
+    Ok(())
+}
+
 pub fn usage(shell: &Shell, name: &str, synopsis: &str) -> i32 {
     shell.error_text(format!("{name}: usage: {name} {synopsis}\n").as_bytes());
     TROUBLE.into()
@@ -340,7 +348,7 @@ pub fn operands(args: &[Bytes]) -> Vec<Bytes> {
 fn leave_loop(shell: &mut Shell, args: &[Bytes], unwind: fn(usize) -> Unwind) -> Flow<i32> {
     let args = operands(args);
     if shell.loops == 0 {
-        if shell.bash {
+        if shell.lenient() {
             let reason = "only meaningful in a `for', `while', or `until' loop";
             shell.error_about(&args[0], reason);
         }
@@ -611,16 +619,26 @@ fn dot(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     let (script, found) = match script {
         Ok(script) => script,
         Err(error) => {
-            shell.error_about(name, &file_error(&error));
+            if shell.bash && !shell.lenient() && !name.contains(&b'/') {
+                // In posix mode the name does not fall back to a file here.
+                shell.error_about(&[&args[0][..], b": ", name].concat(), "file not found");
+            } else {
+                shell.error_about(name, &file_error(&error));
+            }
             return failed(shell, 1);
         }
     };
     let file = if shell.bash { found } else { name.clone() };
     let parameters =
         (args.len() > 2).then(|| std::mem::replace(&mut shell.parameters, args[2..].to_vec()));
+    let replaced = shell.replaced;
+    if parameters.is_some() {
+        shell.replaced = false;
+    }
     let source = std::mem::replace(&mut shell.source, file.clone());
     let line = shell.line;
     let fixed = shell.fixed_line.take();
+    let before = std::mem::take(&mut shell.lines_before);
     if shell.bash {
         shell.calls.push(Call {
             name: b"source".to_vec(),
@@ -648,10 +666,17 @@ fn dot(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         shell.calls.pop();
     }
     shell.fixed_line = fixed;
+    shell.lines_before = before;
     shell.line = line;
     shell.source = source;
     if let Some(parameters) = parameters {
-        shell.parameters = parameters;
+        // In bash, those that the file gave to `set` stay outside functions.
+        if shell.bash && shell.replaced && shell.frames.is_empty() {
+            shell.replaced = false;
+        } else {
+            shell.parameters = parameters;
+            shell.replaced = replaced;
+        }
     }
     if input.failed.is_some() {
         // Unlike the shell's own input, this is an error of the utility.
@@ -1005,6 +1030,7 @@ fn alias(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         } else if let Some(value) = shell.aliases.get(word) {
             text.extend(alias_line(shell, word, value));
         } else {
+            write_first(shell, b"alias", &mut text)?;
             shell.error_about(&[b"alias: ", &word[..]].concat(), "not found");
             status = 1;
         }
@@ -1683,19 +1709,25 @@ pub fn read(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         }
         result
     } else {
-        if let Some(prompt) = prompt.filter(|_| terminal) {
-            shell.error_text(prompt);
-        }
+        let mut prompt = prompt.filter(|_| terminal);
         let mut got = Got::default();
+        let mut line = |shell: &Shell| {
+            // It comes after the terminal's modes, so that an answer to it that
+            // is not to be seen never is.
+            if let Some(prompt) = prompt.take() {
+                shell.error_text(prompt);
+            }
+            reading.line(shell, &mut got)
+        };
         loop {
             let end = if terminal && off != 0 {
-                match shell.with_modes(off, |shell| reading.line(shell, &mut got)) {
+                match shell.with_modes(off, &mut line) {
                     Ok(end) => end,
                     Err(error) if error.kind() == io::ErrorKind::Interrupted => Err(error),
                     Err(error) => return refuse(shell, &error),
                 }
             } else {
-                reading.line(shell, &mut got)
+                line(shell)
             };
             break match end {
                 Ok(End::Signal) if shell.reads_on()? => continue,

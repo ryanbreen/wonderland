@@ -4,7 +4,7 @@
 use crate::{
     arith,
     ast::{Bytes, Command},
-    builtins::{all_known, letters, number, table, usage, write_out},
+    builtins::{all_known, letters, number, table, usage, write_first, write_out},
     exec::Lookup,
     options, quote,
     shell::{read_part, End, Flow, Opt, Shell, Unwind, Value, Variable},
@@ -880,7 +880,10 @@ pub fn hash(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
                     text.extend([&name[..], b"\t", path, b"\n"].concat());
                 }
                 Some((path, _)) => text.extend([&path[..], b"\n"].concat()),
-                None => status = missing(shell),
+                None => {
+                    write_first(shell, b"hash", &mut text)?;
+                    status = missing(shell);
+                }
             }
         } else if !name.contains(&b'/')
             && crate::builtins::known(name, shell).is_none()

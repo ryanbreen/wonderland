@@ -368,7 +368,9 @@ fn read_commands(shell: &mut Shell, mut input: Input, label: &str) {
         };
         entries = shell.entries;
         if shell.ignored_ends() >= ends && bu_sys::isatty_fd(0) {
-            shell.error_text(b"Use \"exit\" to leave the shell.\n");
+            let login = shell.bash && shell.toggles.is(Toggle::LoginShell);
+            let word = if login { "logout" } else { "exit" };
+            shell.error_text(format!("Use \"{word}\" to leave the shell.\n").as_bytes());
             input = Input::stdin(input.line + 1);
             continue;
         }

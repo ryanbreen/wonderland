@@ -649,6 +649,7 @@ fn show_expanded(shell: &mut Shell, words: &[Bytes]) -> Flow<i32> {
         match expansion::expand(word, &past.list, place, &mut past.memory, rules) {
             Ok(found) => out.extend([&found.text[..], b"\n"].concat()),
             Err(_) => {
+                write_out(shell, b"history", &std::mem::take(&mut out))?;
                 let subject = [b"history: ", &word[..]].concat();
                 shell.error_about(&subject, "history expansion failed");
                 status = 1;
