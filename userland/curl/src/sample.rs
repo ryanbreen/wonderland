@@ -12,7 +12,7 @@ use super::{
 use std::{
     collections::{BTreeMap, BTreeSet},
     ffi::OsStr,
-    io::{self, Write},
+    io::Write,
     os::unix::ffi::OsStrExt,
     sync::{Arc, Mutex},
 };
@@ -105,7 +105,7 @@ impl Sample {
         held(&self.0).values().for_each(|case| code.transfer(case));
         let text = code.whole();
         let done = if name == b"-" {
-            io::stdout().write_all(&text)
+            bu_sys::DataOutput.write_all(&text)
         } else {
             std::fs::write(OsStr::from_bytes(name), text)
         };

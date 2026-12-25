@@ -36,6 +36,19 @@ const fn activity(
         rows,
     }
 }
+/// The counters of protocols, in the order of the columns of their reports.
+pub(super) const IP: &str =
+    "InReceives ForwDatagrams InDelivers OutRequests ReasmReqds ReasmOKs FragOKs FragCreates";
+pub(super) const IP_ERRORS: &str = "InHdrErrors InAddrErrors InUnknownProtos InDiscards OutDiscards OutNoRoutes ReasmFails FragFails";
+pub(super) const ICMP: &str = "InMsgs OutMsgs InEchos InEchoReps OutEchos OutEchoReps InTimestamps InTimestampReps OutTimestamps OutTimestampReps InAddrMasks InAddrMaskReps OutAddrMasks OutAddrMaskReps";
+pub(super) const ICMP_ERRORS: &str = "InErrors OutErrors InDestUnreachs OutDestUnreachs InTimeExcds OutTimeExcds InParmProbs OutParmProbs InSrcQuenchs OutSrcQuenchs InRedirects OutRedirects";
+pub(super) const TCP: &str = "ActiveOpens PassiveOpens InSegs OutSegs";
+pub(super) const TCP_ERRORS: &str = "AttemptFails EstabResets RetransSegs InErrs OutRsts";
+pub(super) const UDP: &str = "InDatagrams OutDatagrams NoPorts InErrors";
+pub(super) const IP6: &str = "InReceives OutForwDatagrams InDelivers OutRequests ReasmReqds ReasmOKs InMcastPkts OutMcastPkts FragOKs FragCreates";
+pub(super) const IP6_ERRORS: &str = "InHdrErrors InAddrErrors InUnknownProtos InTooBigErrors InDiscards OutDiscards InNoRoutes OutNoRoutes ReasmFails FragFails InTruncatedPkts";
+pub(super) const ICMP6: &str = "InMsgs OutMsgs InEchos InEchoReplies OutEchoReplies InGroupMembQueries InGroupMembResponses OutGroupMembResponses InGroupMembReductions OutGroupMembReductions InRouterSolicits OutRouterSolicits InRouterAdvertisements InNeighborSolicits OutNeighborSolicits InNeighborAdvertisements OutNeighborAdvertisements";
+pub(super) const ICMP6_ERRORS: &str = "InErrors InDestUnreachs OutDestUnreachs InTimeExcds OutTimeExcds InParmProblems OutParmProblems InRedirects OutRedirects InPktTooBigs OutPktTooBigs";
 /// The reports in the order that they are shown.
 pub(super) static ACTIVITIES: &[Activity] = &[
     activity(
@@ -75,7 +88,7 @@ pub(super) static ACTIVITIES: &[Activity] = &[
     ),
     activity(
         ["io", "-b", "", ""],
-        &["diskstats", "physical"],
+        &["diskstats", "physical", "io"],
         "tps rtps wtps dtps bread/s bwrtn/s bdscd/s",
         transfers,
     ),
@@ -165,55 +178,43 @@ pub(super) static ACTIVITIES: &[Activity] = &[
         ["net-ip", "-n IP", "", ""],
         &["net/snmp"],
         "irec/s fwddgm/s idel/s orq/s asmrq/s asmok/s fragok/s fragcrt/s",
-        |i| {
-            let list = "InReceives ForwDatagrams InDelivers OutRequests ReasmReqds ReasmOKs FragOKs FragCreates";
-            i.protocol("Ip", list)
-        },
+        |i| i.protocol("Ip", IP),
     ),
     activity(
         ["net-eip", "-n EIP", "", ""],
         &["net/snmp"],
         "ihdrerr/s iadrerr/s iukwnpr/s idisc/s odisc/s onort/s asmf/s fragf/s",
-        |i| {
-            let list = "InHdrErrors InAddrErrors InUnknownProtos InDiscards OutDiscards OutNoRoutes ReasmFails FragFails";
-            i.protocol("Ip", list)
-        },
+        |i| i.protocol("Ip", IP_ERRORS),
     ),
     activity(
         ["net-icmp", "-n ICMP", "", ""],
         &["net/snmp"],
         "imsg/s omsg/s iech/s iechr/s oech/s oechr/s itm/s itmr/s otm/s otmr/s iadrmk/s iadrmkr/s oadrmk/s oadrmkr/s",
-        |i| {
-            let list = "InMsgs OutMsgs InEchos InEchoReps OutEchos OutEchoReps InTimestamps InTimestampReps OutTimestamps OutTimestampReps InAddrMasks InAddrMaskReps OutAddrMasks OutAddrMaskReps";
-            i.protocol("Icmp", list)
-        },
+        |i| i.protocol("Icmp", ICMP),
     ),
     activity(
         ["net-eicmp", "-n EICMP", "", ""],
         &["net/snmp"],
         "ierr/s oerr/s idstunr/s odstunr/s itmex/s otmex/s iparmpb/s oparmpb/s isrcq/s osrcq/s iredir/s oredir/s",
-        |i| {
-            let list = "InErrors OutErrors InDestUnreachs OutDestUnreachs InTimeExcds OutTimeExcds InParmProbs OutParmProbs InSrcQuenchs OutSrcQuenchs InRedirects OutRedirects";
-            i.protocol("Icmp", list)
-        },
+        |i| i.protocol("Icmp", ICMP_ERRORS),
     ),
     activity(
         ["net-tcp", "-n TCP", "", ""],
         &["net/snmp"],
         "active/s passive/s iseg/s oseg/s",
-        |i| i.protocol("Tcp", "ActiveOpens PassiveOpens InSegs OutSegs"),
+        |i| i.protocol("Tcp", TCP),
     ),
     activity(
         ["net-etcp", "-n ETCP", "", ""],
         &["net/snmp"],
         "atmptf/s estres/s retrans/s isegerr/s orsts/s",
-        |i| i.protocol("Tcp", "AttemptFails EstabResets RetransSegs InErrs OutRsts"),
+        |i| i.protocol("Tcp", TCP_ERRORS),
     ),
     activity(
         ["net-udp", "-n UDP", "", ""],
         &["net/snmp"],
         "idgm/s odgm/s noport/s idgmerr/s",
-        |i| i.protocol("Udp", "InDatagrams OutDatagrams NoPorts InErrors"),
+        |i| i.protocol("Udp", UDP),
     ),
     activity(
         ["net-sock6", "-n SOCK6", "", ""],
@@ -228,43 +229,31 @@ pub(super) static ACTIVITIES: &[Activity] = &[
         ["net-ip6", "-n IP6", "", ""],
         &["net/snmp6"],
         "irec6/s fwddgm6/s idel6/s orq6/s asmrq6/s asmok6/s imcpck6/s omcpck6/s fragok6/s fragcr6/s",
-        |i| {
-            let list = "InReceives OutForwDatagrams InDelivers OutRequests ReasmReqds ReasmOKs InMcastPkts OutMcastPkts FragOKs FragCreates";
-            i.protocol6("Ip6", list)
-        },
+        |i| i.protocol6("Ip6", IP6),
     ),
     activity(
         ["net-eip6", "-n EIP6", "", ""],
         &["net/snmp6"],
         "ihdrer6/s iadrer6/s iukwnp6/s i2big6/s idisc6/s odisc6/s inort6/s onort6/s asmf6/s fragf6/s itrpck6/s",
-        |i| {
-            let list = "InHdrErrors InAddrErrors InUnknownProtos InTooBigErrors InDiscards OutDiscards InNoRoutes OutNoRoutes ReasmFails FragFails InTruncatedPkts";
-            i.protocol6("Ip6", list)
-        },
+        |i| i.protocol6("Ip6", IP6_ERRORS),
     ),
     activity(
         ["net-icmp6", "-n ICMP6", "", ""],
         &["net/snmp6"],
         "imsg6/s omsg6/s iech6/s iechr6/s oechr6/s igmbq6/s igmbr6/s ogmbr6/s igmbrd6/s ogmbrd6/s irtsol6/s ortsol6/s irtad6/s inbsol6/s onbsol6/s inbad6/s onbad6/s",
-        |i| {
-            let list = "InMsgs OutMsgs InEchos InEchoReplies OutEchoReplies InGroupMembQueries InGroupMembResponses OutGroupMembResponses InGroupMembReductions OutGroupMembReductions InRouterSolicits OutRouterSolicits InRouterAdvertisements InNeighborSolicits OutNeighborSolicits InNeighborAdvertisements OutNeighborAdvertisements";
-            i.protocol6("Icmp6", list)
-        },
+        |i| i.protocol6("Icmp6", ICMP6),
     ),
     activity(
         ["net-eicmp6", "-n EICMP6", "", ""],
         &["net/snmp6"],
         "ierr6/s idtunr6/s odtunr6/s itmex6/s otmex6/s iprmpb6/s oprmpb6/s iredir6/s oredir6/s ipck2b6/s opck2b6/s",
-        |i| {
-            let list = "InErrors InDestUnreachs OutDestUnreachs InTimeExcds OutTimeExcds InParmProblems OutParmProblems InRedirects OutRedirects InPktTooBigs OutPktTooBigs";
-            i.protocol6("Icmp6", list)
-        },
+        |i| i.protocol6("Icmp6", ICMP6_ERRORS),
     ),
     activity(
         ["net-udp6", "-n UDP6", "", ""],
         &["net/snmp6"],
         "idgm6/s odgm6/s noport6/s idgmer6/s",
-        |i| i.protocol6("Udp6", "InDatagrams OutDatagrams NoPorts InErrors"),
+        |i| i.protocol6("Udp6", UDP),
     ),
     activity(
         ["fchost", "-n FC", "", "FCHOST"],
@@ -457,6 +446,19 @@ impl Choice {
             list.push(&ACTIVITIES[0]);
         }
         list
+    }
+    /// Whether -z can leave out an item of a report at some times, so that each needs its
+    /// heading.
+    pub fn changes(&self, activity: &Activity) -> bool {
+        const LISTS: [&str; 6] = [
+            "serial",
+            "DEV",
+            "IFACE",
+            "net-edev",
+            "softnet",
+            "filesystems",
+        ];
+        self.busy && LISTS.contains(&activity.kind)
     }
     fn cpu(&self, id: &[u8]) -> bool {
         match &self.cpus {
@@ -738,8 +740,8 @@ impl Interval<'_> {
     }
     fn interfaces(&self, values: impl Fn(&dyn Fn(usize) -> f64) -> Vec<f64>) -> Vec<Row> {
         let mut rows = Vec::new();
-        let old = net(self.old);
-        for (name, now) in net(self.now) {
+        let old = whole_counters(self.old, "net/dev");
+        for (name, now) in &whole_counters(self.now, "net/dev") {
             if self
                 .choice
                 .interfaces
@@ -748,11 +750,11 @@ impl Interval<'_> {
             {
                 continue;
             }
-            let old = old.iter().find(|(key, _)| *key == name);
+            let old = old.iter().find(|(key, _)| key == name);
             // An interface that went and came back counts from zero.
-            let old = old.filter(|(_, old)| !restarted(&now, old, &[(0, 1), (8, 9)]));
+            let old = old.filter(|(_, old)| !restarted(now, old, &NET_PAIRS));
             let before = |n: usize| old.and_then(|(_, old)| old.get(n)).copied().unwrap_or(0);
-            let rate = |n: usize| growth(now[n], before(n)) as f64 / self.dt;
+            let rate = |n: usize| now[n].saturating_sub(before(n)) as f64 / self.dt;
             let row = Row::new(name, values(&rate));
             if !self.choice.busy || row.values.iter().any(|&n| n > 0.) {
                 rows.push(row);
@@ -763,28 +765,108 @@ impl Interval<'_> {
     /// The columns of the interrupt table: all processors together, and each with its places
     /// in a line of this reading and of the one before. A processor that came since then has
     /// no column yet.
-    fn interrupt_columns(&self) -> Vec<(String, Option<[usize; 2]>)> {
+    fn interrupt_columns(&self) -> Vec<(String, Place)> {
         let [now, old] = [self.now, self.old].map(|record| {
             let head = lines(record.get(b"interrupts")).next();
             words(head.unwrap_or_default()).collect::<Vec<_>>()
         });
         let mut columns = Vec::new();
         if self.choice.cpu(b"all") {
-            columns.push(("all".to_owned(), None));
+            columns.push(("all".to_owned(), Place::All));
         }
+        let shown = |id: &[u8]| parse::<u32>(id).is_ok() && self.choice.cpu(id);
         for (i, name) in now.iter().enumerate() {
             let before = match old.is_empty() || old.get(i) == Some(name) {
                 true => Some(i),
                 false => old.iter().position(|old| old == name),
             };
-            let shown = |id: &[u8]| parse::<u32>(id).is_ok() && self.choice.cpu(id);
             if let Some(before) = before.filter(|_| name.strip_prefix(b"CPU").is_some_and(shown)) {
                 let name = String::from_utf8_lossy(name).into_owned();
-                columns.push((name, Some([i, before])));
+                columns.push((name, Place::At([i, before])));
             }
+        }
+        if self.whole {
+            // One that went is in the averages with what it did until then.
+            for &id in self.now.past.interrupts.keys() {
+                let name = format!("CPU{id}");
+                let before = old.iter().position(|old| *old == name.as_bytes());
+                if let Some(before) = before.filter(|_| shown(id.to_string().as_bytes())) {
+                    columns.push((name, Place::Gone(id, before)));
+                }
+            }
+            let id = |name: &str| {
+                name.strip_prefix("CPU")
+                    .and_then(|id| id.parse::<u32>().ok())
+            };
+            columns.sort_by_key(|(name, _)| id(name));
         }
         columns
     }
+}
+/// Where the counts of a column of interrupts are.
+enum Place {
+    /// All processors together.
+    All,
+    /// In the lines of this reading and of the one before.
+    At([usize; 2]),
+    /// A processor that went, by its number, and its place in the older line.
+    Gone(u32, usize),
+}
+/// The counters that grow together, for `restarted`: the transfers and the sectors that a
+/// disk read, wrote, and discarded, and the bytes and the packets of an interface.
+const DISK_PAIRS: [(usize, usize); 3] = [(0, 2), (4, 6), (11, 13)];
+const NET_PAIRS: [(usize, usize); 2] = [(0, 1), (8, 9)];
+/// The counters of a source as the kernel shows them, by the names of the devices.
+fn raw(record: &Record, source: &str) -> Vec<(Vec<u8>, Vec<u64>)> {
+    let table = lines(record.get(source.as_bytes()));
+    if source == "net/dev" {
+        return table.filter_map(interface).collect();
+    }
+    table.filter_map(disk_counters).collect()
+}
+/// What `now` has to keep of the readings up to `old`, which came before it.
+pub(super) fn past(old: &Record, now: &Record) -> history::Past {
+    let mut past = history::Past::default();
+    for (source, pairs) in [("diskstats", &DISK_PAIRS[..]), ("net/dev", &NET_PAIRS[..])] {
+        let before: BTreeMap<_, _> = raw(old, source).into_iter().collect();
+        for (name, now) in raw(now, source) {
+            let Some(before) = before.get(&name).filter(|old| old.len() == now.len()) else {
+                continue;
+            };
+            if restarted(&now, before, pairs) {
+                continue;
+            }
+            let key = (source, name);
+            let mut wraps = old.past.wraps.get(&key).cloned().unwrap_or_default();
+            wraps.resize(now.len(), 0);
+            for (count, (&now, &old)) in wraps.iter_mut().zip(now.iter().zip(before)) {
+                *count += u64::from(wrapped(now, old));
+            }
+            if wraps.iter().any(|&count| count > 0) {
+                past.wraps.insert(key, wraps);
+            }
+        }
+    }
+    let head = |record: &Record| -> Vec<Option<u32>> {
+        let head = lines(record.get(b"interrupts")).next().unwrap_or_default();
+        words(head)
+            .map(|name| parse(name.strip_prefix(b"CPU")?).ok())
+            .collect()
+    };
+    let (here, there) = (head(now), head(old));
+    past.interrupts = old.past.interrupts.clone();
+    past.interrupts.retain(|id, _| !here.contains(&Some(*id)));
+    if there.iter().any(|id| !here.contains(id)) {
+        for (name, counts) in counters(old.get(b"interrupts")) {
+            for (id, count) in there.iter().zip(counts) {
+                if let Some(id) = id.filter(|_| !here.contains(id)) {
+                    let gone = past.interrupts.entry(id).or_default();
+                    gone.insert(name.clone(), count);
+                }
+            }
+        }
+    }
+    past
 }
 /// Whether a device was replaced, which starts all of its counters over. `pairs` are the
 /// places of counters that only grow together, such as the bytes and the packets that an
@@ -793,25 +875,37 @@ fn restarted(now: &[u64], old: &[u64], pairs: &[(usize, usize)]) -> bool {
     let back = |n: usize| now[n] < old[n];
     pairs.iter().any(|&(a, b)| back(a) && back(b))
 }
-/// What a counter gained, where the kernel or a driver may keep only 32 bits of it, as the
+/// Whether a counter went around. The kernel or a driver may keep only 32 bits of one, as the
 /// kernel's iostats documentation says of the times of a disk.
-fn growth(now: u64, old: u64) -> u64 {
+fn wrapped(now: u64, old: u64) -> bool {
     const HALF: u64 = 1 << 31;
-    let wrapped = now < HALF && (HALF..HALF * 2).contains(&old);
-    let now = if wrapped { now + HALF * 2 } else { now };
-    now.saturating_sub(old)
+    now < HALF && (HALF..HALF * 2).contains(&old)
 }
-/// The interfaces with their counters, a name being all before the last colon.
-fn net(record: &Record) -> Vec<(&[u8], Vec<u64>)> {
-    lines(record.get(b"net/dev"))
-        .filter_map(|line| {
-            let end = line.iter().rposition(|&b| b == b':')?;
-            let values: Vec<_> = words(&line[end + 1..])
-                .map_while(|n| parse(n).ok())
-                .collect();
-            (values.len() >= 16).then(|| (line[..end].trim_ascii(), values))
-        })
-        .collect()
+/// The counters of the devices of a source, each with the times that it went around.
+fn whole_counters(record: &Record, source: &'static str) -> Vec<(Vec<u8>, Vec<u64>)> {
+    let mut table = raw(record, source);
+    for (name, counters) in &mut table {
+        let wraps = record.past.wraps.get(&(source, name.clone()));
+        for (counter, wraps) in counters.iter_mut().zip(wraps.into_iter().flatten()) {
+            *counter = counter.saturating_add(wraps << 32);
+        }
+    }
+    table
+}
+/// A line of an interface with its counters, a name being all before the last colon.
+fn interface(line: &[u8]) -> Option<(Vec<u8>, Vec<u64>)> {
+    let end = line.iter().rposition(|&b| b == b':')?;
+    let values: Vec<_> = words(&line[end + 1..])
+        .map_while(|n| parse(n).ok())
+        .collect();
+    (values.len() >= 16).then(|| (line[..end].trim_ascii().to_vec(), values))
+}
+/// A line of a disk with its counters.
+fn disk_counters(line: &[u8]) -> Option<(Vec<u8>, Vec<u64>)> {
+    let mut fields = words(line);
+    let name = fields.nth(2)?;
+    let values: Vec<u64> = fields.map_while(|n| parse(n).ok()).collect();
+    Some((name.to_vec(), array::<17>(&values).to_vec()))
 }
 fn interfaces(i: &Interval) -> Vec<Row> {
     let speeds: BTreeMap<_, _> = lines(i.now.get(b"net/speed"))
@@ -863,7 +957,7 @@ fn processors(i: &Interval) -> Vec<Row> {
         .collect()
     };
     let (now, there) = (table(i.now, b"stat"), table(i.old, b"stat"));
-    let mut old = table(i.old, history::GONE);
+    let (gone, mut old) = (table(i.now, history::GONE), table(i.old, history::GONE));
     let start = there.is_empty();
     old.extend(there.iter().map(|(&id, &ticks)| (id, ticks)));
     let mut works = BTreeMap::new();
@@ -879,15 +973,17 @@ fn processors(i: &Interval) -> Vec<Row> {
             works.insert(id, work);
         }
     }
+    if i.whole {
+        // One that went is in the averages with what it did until then.
+        for (&id, before) in there.iter().filter(|(id, _)| !now.contains_key(id)) {
+            let work = Work::between(before, gone.get(&id).unwrap_or(before), i.dt);
+            sum.add(&work);
+            works.insert(id, work);
+        }
+    }
     // The sum of the kernel also has those that went.
     if now.len() > 1 {
         works.insert(None, sum);
-    }
-    if i.whole {
-        // One that went is in the averages, and did nothing.
-        for id in there.keys().filter(|id| !now.contains_key(id)) {
-            works.insert(*id, Work::default());
-        }
     }
     let mut rows = Vec::new();
     for (id, work) in works {
@@ -931,9 +1027,13 @@ fn interrupts(i: &Interval) -> Vec<Row> {
         let at = |row: &[u64], n: usize| row.get(n).copied().unwrap_or(0);
         let values: Vec<f64> = columns
             .iter()
-            .map(|(_, places)| match places {
-                Some([n, before]) => change(at(now, *n), at(old, *before)),
-                None => change(total[0], total[1]),
+            .map(|(_, place)| match place {
+                Place::At([n, before]) => change(at(now, *n), at(old, *before)),
+                Place::Gone(id, before) => {
+                    let last = i.now.past.interrupts.get(id).and_then(|row| row.get(name));
+                    change(last.copied().unwrap_or(0), at(old, *before))
+                }
+                Place::All => change(total[0], total[1]),
             })
             .collect();
         for (sum, n) in totals.iter_mut().zip(total) {
@@ -944,9 +1044,9 @@ fn interrupts(i: &Interval) -> Vec<Row> {
             rows.push(Row::new(name, values));
         }
     }
-    for (sum, (_, places)) in sum.iter_mut().zip(&columns) {
+    for (sum, (_, place)) in sum.iter_mut().zip(&columns) {
         // All together have fewer when a processor went.
-        if places.is_none() {
+        if matches!(place, Place::All) {
             *sum = totals[0].saturating_sub(totals[1]) as f64 / i.dt;
         }
     }
@@ -961,23 +1061,28 @@ fn interrupts(i: &Interval) -> Vec<Row> {
 }
 /// The disks with what each did, in the kernel's order.
 fn disk_table(i: &Interval) -> Vec<(Vec<u8>, Disk, Disk)> {
-    let old = disks(i.old.get(b"diskstats")).unwrap_or_default();
-    lines(i.now.get(b"diskstats"))
-        .filter_map(|line| {
-            let mut fields = words(line);
-            let name = fields.nth(2)?;
-            let now: Vec<u64> = fields.map_while(|n| parse(n).ok()).collect();
-            let now: Disk = array(&now);
-            let before = old.get(name).copied().unwrap_or_default();
-            // The transfers and the sectors that were read, written, and discarded.
-            let again = restarted(&now, &before, &[(0, 2), (4, 6), (11, 13)]);
-            let before = if again { Disk::default() } else { before };
-            let gained = std::array::from_fn(|n| growth(now[n], before[n]));
-            Some((name.to_vec(), now, gained))
-        })
-        .collect()
+    let old: BTreeMap<_, _> = whole_counters(i.old, "diskstats").into_iter().collect();
+    let now = whole_counters(i.now, "diskstats").into_iter();
+    now.map(|(name, now)| {
+        let now: Disk = array(&now);
+        let before: Disk = old.get(&name).map(|old| array(old)).unwrap_or_default();
+        let again = restarted(&now, &before, &DISK_PAIRS);
+        let before = if again { Disk::default() } else { before };
+        (name, now, delta(now, before))
+    })
+    .collect()
 }
 fn transfers(i: &Interval) -> Vec<Row> {
+    // The files of sysstat have the sums, in the order of the columns.
+    let sums = |r: &Record| {
+        words(r.get(b"io"))
+            .filter_map(|n| parse(n).ok())
+            .collect::<Vec<_>>()
+    };
+    if i.now.fields.contains_key(b"io".as_slice()) {
+        let gained = delta(array::<7>(&sums(i.now)), array(&sums(i.old)));
+        return vec![Row::new(b"", gained.map(|n| n as f64 / i.dt).to_vec())];
+    }
     let physical = i.now.fields.get(history::PHYSICAL);
     let table = disk_table(i);
     let names: BTreeSet<_> = table.iter().map(|(name, ..)| name.as_slice()).collect();

@@ -104,7 +104,8 @@ impl Zip {
         self.archive = archive;
         for (i, item) in self.archive.items.iter().enumerate() {
             let name = &item.entry.name;
-            self.report.say(&[b" copying: ", name, b"\n"])?;
+            let told = self.report.named(name);
+            self.report.say(&[b" copying: ", &told, b"\n"])?;
             if mismatched.contains(&i) {
                 self.report
                     .warn(&[b"Local Entry CRC does not match CD: ", name])?;
@@ -159,8 +160,8 @@ impl Zip {
                     Ok(e) => {
                         at = e.offset + e.compressed;
                         let text = format!("  ({} bytes)\n", e.size);
-                        self.report
-                            .say(&[b" copying: ", &e.name, text.as_bytes()])?;
+                        let told = self.report.named(&e.name);
+                        self.report.say(&[b" copying: ", &told, text.as_bytes()])?;
                         items.push(Item::original(e));
                     }
                     Err(e) => self

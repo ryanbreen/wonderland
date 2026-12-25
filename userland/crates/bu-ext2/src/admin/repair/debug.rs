@@ -655,7 +655,7 @@ pub(super) fn open(
     }
     let disk = opened
         .and_then(|disk| disk.complete(f).map(|_| disk))
-        .map_err(|e| open_failure("debugfs", path, e, out))?;
+        .map_err(|e| open_failure("debugfs", (path, Some(f)), e, out))?;
     if flag(p, "c") {
         return Ok(disk);
     }

@@ -451,11 +451,7 @@ impl Report {
         let flush = |to: &mut To, out: &mut Vec<u8>| {
             let text = std::mem::take(out);
             match to {
-                To::Out => {
-                    let mut stdout = io::stdout().lock();
-                    stdout.write_all(&text)?;
-                    stdout.flush()
-                }
+                To::Out => bu_sys::DataOutput.write_all(&text),
                 To::Messages => {
                     console::say(&text);
                     Ok(())

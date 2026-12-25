@@ -4,6 +4,7 @@ mod decode;
 mod deflate64;
 mod directory;
 mod funzip;
+mod legacy;
 pub mod tools;
 mod unzip;
 

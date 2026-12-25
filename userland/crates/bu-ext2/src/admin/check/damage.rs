@@ -3,7 +3,7 @@
 use super::super::layout::*;
 use super::super::*;
 use super::tests::{asks, image, repair};
-use super::{check, Event, Mode, Request};
+use super::{check, estimate, resize, Event, Mode, Order, Request};
 use crate::Format;
 
 const BLOCK: usize = 1024;
@@ -401,6 +401,70 @@ fn files_that_share_a_block_get_copies_or_stay() {
     // The superblock keeps that errors were left, and when that was seen.
     after[BLOCK..2 * BLOCK].copy_from_slice(&before[BLOCK..2 * BLOCK]);
     assert!(after == before);
+}
+
+#[test]
+fn files_outlive_another_size_of_their_volume() {
+    let mut f = made("size");
+    // The inode of a file in the folder is one of the last.
+    renumber(&mut f, 128);
+    let least = estimate(&Disk::open(&mut f, How::default()).unwrap());
+    // Below where the files are, longer than its room for more groups, and back.
+    for blocks in [least, 1 << 20, 4096] {
+        assert_ne!(resized(&mut f, blocks, None), 128);
+    }
+}
+#[test]
+fn a_bitmap_past_the_new_end_comes_along() {
+    let mut f = made("maps");
+    // On an array the bitmaps of new groups lie far behind their inodes.
+    resized(&mut f, 8192, Some(100));
+    let ipg = Disk::open(&mut f, How::default()).unwrap().ipg;
+    renumber(&mut f, 5 * ipg + 1);
+    let disk = Disk::open(&mut f, How::default()).unwrap();
+    let group = disk.group(&mut f, 5).unwrap();
+    assert!(!group.says(INODES_UNUSED) && group.inode_map > group.table + 400);
+    assert_eq!(resized(&mut f, group.inode_map - 100, None), 5 * ipg + 1);
+}
+/// Give the first file of the folder another inode.
+fn renumber(f: &mut File, to: usize) {
+    let n = FOLDER + 1;
+    let [from, at] = [n, to].map(|n| inode_at(f, n));
+    let inode = read(f, from, 256).unwrap();
+    write(f, at, &inode).unwrap();
+    write(f, from, &[0; 256]).unwrap();
+    let mut names = vec![(FOLDER, ".".to_string(), 2), (2, "..".into(), 2)];
+    names.push((to, name(n), 1));
+    let others = FILES.filter(|other| other % 2 == 1 && *other != n);
+    names.extend(others.map(|other| (other, name(other), 1)));
+    write(f, place(FOLDER) * BLOCK, &page(&names)).unwrap();
+    repair(f).unwrap();
+}
+/// Resize a volume and compare its files. The answer is the inode of the first one
+/// in the folder.
+fn resized(f: &mut File, blocks: usize, stride: Option<usize>) -> usize {
+    let n = FOLDER + 1;
+    let order = Order {
+        blocks,
+        trusted: true,
+        stride,
+        time: 1_700_000_000,
+        bars: false,
+        title: b"",
+        log: None,
+    };
+    resize(f, order, &mut io::sink()).unwrap();
+    assert!(!repair(f).unwrap().repaired);
+    assert_eq!(f.metadata().unwrap().len() as usize, blocks * BLOCK);
+    let disk = Disk::open(f, How::default()).unwrap();
+    assert_eq!(disk.blocks, blocks);
+    let now = disk.find(f, FOLDER, name(n).as_bytes()).unwrap().unwrap();
+    let inode = disk.inode(f, now).unwrap();
+    let at = disk.map(f, n, &inode).unwrap()[0].block;
+    assert_eq!(read(f, at * BLOCK, data(n).len()).unwrap(), data(n));
+    let others = |all: Vec<usize>| all.into_iter().filter(|&other| other != n);
+    assert!(others(whole(f)).eq(others(FILES.collect())));
+    now
 }
 
 #[test]

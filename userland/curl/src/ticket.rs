@@ -45,8 +45,7 @@ impl Entry {
     pub(crate) fn token(&mut self, host: &[u8], binding: &[u8]) -> Result<Option<Vec<u8>>> {
         let (service, give, until) = (self.service.clone(), self.give, self.until);
         let (host, binding) = (String::from_utf8_lossy(host).into_owned(), binding.to_vec());
-        // The system looks up names for as long as it likes, and another transfer can have the
-        // tickets meanwhile.
+        // The system looks up names for as long as it likes.
         let begun = HALT.within(until, move || {
             let ask = Ask {
                 service: &service,
@@ -55,11 +54,16 @@ impl Entry {
                 binding: &binding,
                 until,
             };
-            let mut tickets = held(&TICKETS);
-            match &mut *tickets {
-                Some(client) => client.begin(&ask),
-                None => Client::new().and_then(|client| tickets.insert(client).begin(&ask)),
+            // The search has its own copy. It can go on after its time is up, and the other
+            // transfers need not wait for it.
+            let known = held(&TICKETS).clone();
+            let mut client = known.map_or_else(Client::new, Ok)?;
+            let begun = client.begin(&ask);
+            match &mut *held(&TICKETS) {
+                Some(kept) => kept.learn(client),
+                none => *none = Some(client),
             }
+            begun
         });
         (self.context, self.trouble) = (None, None);
         match begun.ok_or(TIME)? {

@@ -1,0 +1,81 @@
+Archive:  z.zip
+The zipfile comment is 18 bytes long and contains the following text:
+======================== zipfile comment begins ==========================
+arch
+ive^[[1m end
+========================= zipfile comment ends ===========================
+
+End-of-central-directory record:
+-------------------------------
+
+  Zip archive file size:                       232 (00000000000000E8h)
+  Actual end-cent-dir record offset:           192 (00000000000000C0h)
+  Expected end-cent-dir record offset:         192 (00000000000000C0h)
+  (based on the length of the central directory and its expected offset)
+
+  This zipfile constitutes the sole disk of a single-part archive; its
+  central directory contains 2 entries.
+  The central directory is 113 (0000000000000071h) bytes long,
+  and its (expected) offset in bytes from the beginning of the zipfile
+  is 79 (000000000000004Fh).
+
+
+Central directory entry #1:
+---------------------------
+
+  x
+
+  offset of local header from start of archive:   0
+                                                  (0000000000000000h) bytes
+  file system or operating system of origin:      Unix
+  version of encoding software:                   3.0
+  minimum file system compatibility required:     MS-DOS, OS/2 or NT FAT
+  minimum software version required to extract:   1.0
+  compression method:                             none (stored)
+  file security status:                           not encrypted
+  extended local header:                          no
+  file last modified on (DOS date/time):          2020 Feb 3 04:05:06
+  32-bit CRC value (hex):                         e6c1c582
+  compressed size:                                5 bytes
+  uncompressed size:                              5 bytes
+  length of filename:                             1 characters
+  length of extra field:                          0 bytes
+  length of file comment:                         16 characters
+  disk number on which file begins:               disk 1
+  apparent file type:                             binary
+  Unix file attributes (100644 octal):            -rw-r--r--
+  MS-DOS file attributes (00 hex):                none
+
+------------------------- file comment begins ----------------------------
+one
+two	x^[[2K
+-------------------------- file comment ends -----------------------------
+
+Central directory entry #2:
+---------------------------
+
+  last
+
+  offset of local header from start of archive:   36
+                                                  (0000000000000024h) bytes
+  file system or operating system of origin:      Unix
+  version of encoding software:                   3.0
+  minimum file system compatibility required:     MS-DOS, OS/2 or NT FAT
+  minimum software version required to extract:   1.0
+  compression method:                             none (stored)
+  file security status:                           not encrypted
+  extended local header:                          no
+  file last modified on (DOS date/time):          2020 Feb 3 04:05:06
+  32-bit CRC value (hex):                         b403d2c2
+  compressed size:                                9 bytes
+  uncompressed size:                              9 bytes
+  length of filename:                             4 characters
+  length of extra field:                          0 bytes
+  length of file comment:                         0 characters
+  disk number on which file begins:               disk 1
+  apparent file type:                             binary
+  Unix file attributes (100644 octal):            -rw-r--r--
+  MS-DOS file attributes (00 hex):                none
+
+  There is no file comment.
+

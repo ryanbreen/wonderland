@@ -198,7 +198,7 @@ pub(crate) fn take_tag(opts: &Options, reply: &Response) -> Option<Vec<u8>> {
     if name != b"-" {
         return Some(line);
     }
-    let _ = std::io::Write::write_all(&mut std::io::stdout(), &line);
+    let _ = std::io::Write::write_all(&mut bu_sys::DataOutput, &line);
     None
 }
 pub(crate) fn save_tag(opts: &Options, line: &[u8]) {

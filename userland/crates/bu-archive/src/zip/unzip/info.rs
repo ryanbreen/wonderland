@@ -13,6 +13,8 @@ enum Format {
     Short,
     Medium,
     Long,
+    /// -v: every field
+    Verbose,
 }
 
 /// What zipinfo shows.
@@ -35,11 +37,12 @@ List what a ZIP archive says about its members. Quote patterns. ARCHIVE gets
 
   -1  names only                         -2  names, but heed -h, -t, and -z
   -s  permissions, sizes, and dates      -m  the same, with the ratio
-  -l  the same, with the packed size
+  -l  the same, with the packed size     -v  every field, one on a line
   -h  show the size of the archive       -t  show totals
   -z  show the archive's comment         -T  dates as digits, with seconds
   -C  ignore case in patterns            -W  * and ? do not match a slash
   -U  escape Unicode names               -UU  ignore them
+  -M  show a screenful at a time
   -x  leave out the PATTERNs behind it
 
 A dash in front of a letter turns the option off, as in -s-t. The variable
@@ -96,8 +99,8 @@ pub(super) fn parse(version: &str, args: Vec<Vec<u8>>) -> Result<Option<Options>
                 b'W' => o.whole_paths = on,
                 b'U' => o.unicode = if on { o.unicode + 1 } else { 0 },
                 b'x' => return refuse(&[b"-x goes behind the name of the archive"]),
-                b'v' => return refuse(&[b"-v, the listing of every field, is not supported"]),
-                b'M' => return refuse(&[b"-M is not supported; use a pipe to more(1)"]),
+                b'v' => format = kind(Format::Verbose),
+                b'M' => o.pages = on,
                 _ => return refuse(&[b"invalid option -- '", &shown(&[b], true), b"'"]),
             }
             off = 0;
@@ -129,6 +132,11 @@ pub(super) fn parse(version: &str, args: Vec<Vec<u8>>) -> Result<Option<Options>
     if info.format == Format::Names {
         (info.header, info.totals, info.comment) = (false, false, false);
     }
+    if info.format == Format::Verbose {
+        // It has a header and a comment of its own.
+        info.header = header.unwrap_or(true);
+        info.totals = totals.unwrap_or(false);
+    }
     Ok(Some(o))
 }
 
@@ -149,11 +157,14 @@ pub(super) fn archive(
         talk.warn(&[b"[", &talk.shown(name), b"]\n", NO_END])?;
         return Ok(None);
     };
-    if info.comment && !survey.comment.is_empty() {
+    let verbose = info.format == Format::Verbose;
+    let size = r.seek(io::SeekFrom::End(0))?;
+    if verbose {
+        fields::head(talk, &survey, size)?;
+    } else if info.comment && !survey.comment.is_empty() {
         line(&mut talk.out, &remark(&survey.comment, terminal))?;
     }
-    if info.header {
-        let size = r.seek(io::SeekFrom::End(0))?;
+    if info.header && !verbose {
         writeln!(
             talk.out,
             "Zip file size: {size} bytes, number of entries: {}",
@@ -183,7 +194,8 @@ pub(super) fn archive(
         _ => (),
     }
     if survey.empty {
-        talk.say(&[b"Empty zipfile.\n"])?;
+        let start: &[u8] = if verbose { b"\n  " } else { b"" };
+        talk.say(&[start, b"Empty zipfile.\n"])?;
         return Ok(Some(1));
     }
     for note in &survey.notes {
@@ -192,18 +204,23 @@ pub(super) fn archive(
     let chosen = members::choose(o, &survey.entries);
     let mut left = &chosen.places[..];
     let (mut size, mut packed) = (0i128, 0i128);
+    let mut places = fields::Places::default();
     for (i, f) in survey.entries.iter().enumerate() {
         if let Some(note) = &f.misnamed {
             talk.note(note)?;
         }
-        let Some((_, rest)) = left.split_first().filter(|(first, _)| **first == i) else {
+        let chosen = left.split_first().filter(|(first, _)| **first == i);
+        if verbose {
+            fields::member(talk, &mut places, f, chosen.is_some() && info.members)?;
+        }
+        let Some((_, rest)) = chosen else {
             continue;
         };
         left = rest;
         let e = &f.entry;
         size += i128::from(e.size);
         packed += stored(e);
-        if info.members {
+        if info.members && !verbose {
             if !matches!(info.format, Format::Names | Format::Lines) {
                 talk.say(&[columns(info, f).as_bytes()])?;
             }
@@ -226,6 +243,9 @@ pub(super) fn archive(
         )?;
     }
     chosen.complain(talk)?;
+    if verbose {
+        talk.say(&[b"\n"])?;
+    }
     Ok(Some(match talk.status {
         0 | 1 if n == 0 => 11,
         status => status,
@@ -345,7 +365,7 @@ fn date(e: &Member, decimal: bool) -> String {
 }
 
 /// The permissions as the system of the archive has them.
-fn permissions(e: &Member) -> String {
+pub(super) fn permissions(e: &Member) -> String {
     let mode = e.external >> 16;
     let letters = |letters: &str, first: u32| -> String {
         let bit = |(i, c)| if mode & (first >> i) != 0 { c } else { '-' };
