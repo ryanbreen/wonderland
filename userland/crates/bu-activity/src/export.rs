@@ -18,7 +18,7 @@ fn state(arrow: &[u8]) -> &'static [u8] {
     match std::str::from_utf8(arrow) {
         Ok("↑") => b"Full",
         Ok("↗") => b"Charging",
-        Ok("→") => b"Not charging",
+        Ok("→") => b"NotCharging",
         Ok("↘") => b"Discharging",
         _ => b"Unknown",
     }

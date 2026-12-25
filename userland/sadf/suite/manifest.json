@@ -56,6 +56,27 @@
       ],
       "source": "manual",
       "fixture": "history"
+    },
+    {
+      "id": "sysstat-file",
+      "argv": [
+        "-p",
+        "-C",
+        "day",
+        "--",
+        "-A"
+      ],
+      "source": "gnu",
+      "fixture": "sysstat"
+    },
+    {
+      "id": "sysstat-header",
+      "argv": [
+        "-H",
+        "day"
+      ],
+      "source": "gnu",
+      "fixture": "sysstat"
     }
   ]
 }

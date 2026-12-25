@@ -218,6 +218,17 @@
           "terminal_only": true
         }
       ]
+    },
+    {
+      "id": "sysstat-file",
+      "argv": [
+        "-A",
+        "-C",
+        "-f",
+        "day"
+      ],
+      "source": "gnu",
+      "fixture": "sysstat"
     }
   ]
 }

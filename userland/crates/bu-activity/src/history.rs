@@ -195,6 +195,8 @@ impl Record {
                 "net/snmp6" | "net/sockstat6" => IPV6,
                 "mhz" | "freq" | "fan" | "temp" | "in" | "battery" | "usb" => POWER,
                 "filesystems" => VOLUMES,
+                // Only the files of another program have it.
+                "io" => return false,
                 _ => return true,
             };
             flags & bit != 0
@@ -215,6 +217,15 @@ impl Record {
             }
         }
         Ok(rec)
+    }
+    /// Keeps which system the record is of, how far its clock was ahead of UTC and in which
+    /// zone, and how many processors it has.
+    pub fn is_from(&mut self, system: &[u8], ahead: i64, zone: &[u8], cpus: u32) {
+        let [ahead, cpus] = [ahead, cpus.into()].map(|n: i64| n.to_string().into_bytes());
+        let about = [system.to_vec(), ahead, zone.to_vec(), cpus];
+        for (key, value) in [SYSTEM, OFFSET, ZONE, CPUS].into_iter().zip(about) {
+            self.fields.insert(key.to_vec(), value);
+        }
     }
     /// Keeps the zone of the clock here.
     fn place(&mut self) -> Result<()> {
@@ -347,17 +358,97 @@ fn read_header(r: &mut impl Read) -> Result<([u8; 8], u8)> {
     }
     Ok((day, flags))
 }
-/// Opens a file, and gives the sources that its samples are to have.
-pub(super) fn open(path: &Path) -> Result<(fs::File, BTreeSet<&'static str>)> {
-    let mut f = fs::File::open(path).map_err(|e| {
-        if e.kind() == io::ErrorKind::NotFound {
-            failure(path, false)
+/// The records of a file, of this program or of sysstat.
+pub(super) struct Samples {
+    file: io::BufReader<fs::File>,
+    other: Option<sysstat::Reader>,
+    path: PathBuf,
+    /// The sources that the samples of a file of this program are to have.
+    pub sources: BTreeSet<&'static str>,
+}
+impl Samples {
+    pub fn open(path: &Path) -> Result<Self> {
+        let file = fs::File::open(path).map_err(|e| match e.kind() {
+            io::ErrorKind::NotFound => failure(path, false),
+            _ => e,
+        })?;
+        let mut samples = Self {
+            file: io::BufReader::new(file),
+            other: None,
+            path: path.into(),
+            sources: BTreeSet::new(),
+        };
+        let file = &mut samples.file;
+        if sysstat::begins(io::BufRead::fill_buf(file)?) {
+            let reader = sysstat::Reader::new(file);
+            samples.other = Some(reader.map_err(|e| match e.kind() {
+                io::ErrorKind::Other => io::Error::other(format!("{}: {e}", path.display())),
+                _ => failure(path, true),
+            })?);
         } else {
-            e
+            let (_, flags) = read_header(file).map_err(|_| failure(path, true))?;
+            samples.sources = Record::sources(flags);
         }
-    })?;
-    let (_, flags) = read_header(&mut f).map_err(|_| failure(path, true))?;
-    Ok((f, Record::sources(flags)))
+        Ok(samples)
+    }
+    /// What sadf -H says of the file before and after its host and its time, and a record of
+    /// its start if it has one.
+    pub fn about(&self) -> ([String; 2], Option<Record>) {
+        if let Some(other) = &self.other {
+            return (other.about(&self.path), Some(other.start()));
+        }
+        let path = self.path.display();
+        let start = format!(
+            "System activity data file: {path}\nFile created by sar/sadc from Wonderland\n"
+        );
+        let mut end = String::from("List of reports:\n");
+        for activity in activity::ACTIVITIES {
+            if activity
+                .sources
+                .iter()
+                .any(|source| self.sources.contains(source))
+            {
+                end += &format!("{:<9} {}\n", activity.option, activity.kind);
+            }
+        }
+        ([start, end], None)
+    }
+    pub fn read(&mut self) -> Result<Option<Record>> {
+        let Some(other) = &mut self.other else {
+            return Record::read(&mut self.file);
+        };
+        let record = other.read(&mut self.file);
+        record.map_err(|e| match e.kind() {
+            io::ErrorKind::UnexpectedEof => io::Error::other(FileError::Torn),
+            _ => e,
+        })
+    }
+    /// Whether the file has one of the reports, where `first` is what its first sample has.
+    pub fn have(&self, first: &BTreeSet<Vec<u8>>, list: &[&activity::Activity]) -> Result<bool> {
+        if let Some(other) = &self.other {
+            let kinds = other.kinds();
+            return Ok(list.iter().any(|activity| kinds.contains(activity.kind)));
+        }
+        let sources = || list.iter().flat_map(|activity| activity.sources);
+        if sources().any(|source| first.contains(source.as_bytes())) {
+            return Ok(true);
+        }
+        // What the first sample lacks can come later, as when the kernel loads a module.
+        let mut again = Self::open(&self.path)?;
+        // Damage is for the report to tell of.
+        while let Some(r) = again.read().unwrap_or(None) {
+            if sources().any(|source| r.fields.contains_key(source.as_bytes())) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+    /// Those of the reports that the file has in a form that is not known.
+    pub fn unknown(&self, list: &[&activity::Activity]) -> Vec<&'static str> {
+        let unknown = self.other.iter().flat_map(sysstat::Reader::unknown);
+        let asked = |kind: &&str| list.iter().any(|activity| activity.kind == *kind);
+        unknown.filter(asked).collect()
+    }
 }
 fn write_header(w: &mut impl Write, date: &str, flags: u8) -> Result<()> {
     w.write_all(MAGIC)?;

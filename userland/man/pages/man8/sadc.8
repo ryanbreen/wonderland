@@ -24,8 +24,9 @@ keeps its original selection.
 .SH FORMAT
 Wonderland files begin with BUSA, a format version, the creation
 date, and a selection mask. Lengths delimit each sample and its
-byte fields. Use sar or sadf from this distribution to read them.
-Upstream sysstat binary files use a different encoding.
+byte fields. sar and sadf of Wonderland read them, and those of sysstat do not.
+The files of sysstat have another form. sar and sadf read them too, and sadc does not add to
+them: it reports an error, or replaces the file with \-F.
 A sample that cannot be written whole, as on a full disk, is taken
 out again and is an error, so later samples stay readable.
 .SH ENVIRONMENT

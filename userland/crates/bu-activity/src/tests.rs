@@ -1010,3 +1010,53 @@ fn pidstat_reports_a_process_that_shrinks_and_keeps_columns_apart() {
     }
     fs::remove_dir_all(dir).unwrap();
 }
+/// What this program cannot read of a file of sysstat is an error or a warning, never a
+/// report of something else.
+#[test]
+fn a_file_of_sysstat_says_what_it_cannot_give() {
+    let json = fs::read_to_string("../../sar/suite/fixtures/sysstat.json").unwrap();
+    let hex = json.split("\"hex\": \"").nth(1).unwrap();
+    let hex = hex.split('"').next().unwrap();
+    let digits = hex.as_bytes().chunks(2);
+    let file: Vec<u8> = digits
+        .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
+        .collect();
+    let dir = scratch("sysstat");
+    let path = dir.join("day");
+    let report = |args: &[&str], change: &[(usize, u8)]| {
+        let mut file = file.clone();
+        for &(at, byte) in change {
+            file[at] = byte;
+        }
+        fs::write(&path, file).unwrap();
+        let args = args.iter().map(OsString::from);
+        let args = args.chain([path.clone().into()]).collect();
+        let mut out = Vec::new();
+        let o = args::Args::parse("sadf", args)?;
+        report::run("sadf", &o, &mut out)?;
+        Ok::<_, io::Error>(String::from_utf8(out).unwrap())
+    };
+    let whole = report(&["-H"], &[]).unwrap();
+    assert!(whole.contains("\n01: [8b] A_CPU "), "{whole}");
+    // Another order of bytes, another version of the format, a long of 4 bytes, and more
+    // after the records.
+    let start = 76;
+    for (change, why) in [
+        (vec![(0, 0xd5), (1, 0x96)], "order of bytes"),
+        (vec![(2, 0x71)], "another version"),
+        (vec![(start + 66, 4)], "32 bits"),
+        (vec![(start + 60, 1)], "not known"),
+    ] {
+        let error = report(&["-p"], &change).unwrap_err().to_string();
+        assert!(error.contains(why), "{error}");
+    }
+    // The form of the second report, of -w, is a later one. The others are still there.
+    let table = start + 336;
+    let later = [(table + 36 + 4, 0x8c)];
+    let absent = report(&["-p"], &later).unwrap();
+    assert!(absent.contains("all\t%user\t"), "{absent}");
+    let samples = history::Samples::open(&path).unwrap();
+    let list: Vec<_> = activity::ACTIVITIES.iter().collect();
+    assert_eq!(samples.unknown(&list), ["tasks"]);
+    fs::remove_dir_all(dir).unwrap();
+}

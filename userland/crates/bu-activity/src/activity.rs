@@ -36,6 +36,19 @@ const fn activity(
         rows,
     }
 }
+/// The counters of protocols, in the order of the columns of their reports.
+pub(super) const IP: &str =
+    "InReceives ForwDatagrams InDelivers OutRequests ReasmReqds ReasmOKs FragOKs FragCreates";
+pub(super) const IP_ERRORS: &str = "InHdrErrors InAddrErrors InUnknownProtos InDiscards OutDiscards OutNoRoutes ReasmFails FragFails";
+pub(super) const ICMP: &str = "InMsgs OutMsgs InEchos InEchoReps OutEchos OutEchoReps InTimestamps InTimestampReps OutTimestamps OutTimestampReps InAddrMasks InAddrMaskReps OutAddrMasks OutAddrMaskReps";
+pub(super) const ICMP_ERRORS: &str = "InErrors OutErrors InDestUnreachs OutDestUnreachs InTimeExcds OutTimeExcds InParmProbs OutParmProbs InSrcQuenchs OutSrcQuenchs InRedirects OutRedirects";
+pub(super) const TCP: &str = "ActiveOpens PassiveOpens InSegs OutSegs";
+pub(super) const TCP_ERRORS: &str = "AttemptFails EstabResets RetransSegs InErrs OutRsts";
+pub(super) const UDP: &str = "InDatagrams OutDatagrams NoPorts InErrors";
+pub(super) const IP6: &str = "InReceives OutForwDatagrams InDelivers OutRequests ReasmReqds ReasmOKs InMcastPkts OutMcastPkts FragOKs FragCreates";
+pub(super) const IP6_ERRORS: &str = "InHdrErrors InAddrErrors InUnknownProtos InTooBigErrors InDiscards OutDiscards InNoRoutes OutNoRoutes ReasmFails FragFails InTruncatedPkts";
+pub(super) const ICMP6: &str = "InMsgs OutMsgs InEchos InEchoReplies OutEchoReplies InGroupMembQueries InGroupMembResponses OutGroupMembResponses InGroupMembReductions OutGroupMembReductions InRouterSolicits OutRouterSolicits InRouterAdvertisements InNeighborSolicits OutNeighborSolicits InNeighborAdvertisements OutNeighborAdvertisements";
+pub(super) const ICMP6_ERRORS: &str = "InErrors InDestUnreachs OutDestUnreachs InTimeExcds OutTimeExcds InParmProblems OutParmProblems InRedirects OutRedirects InPktTooBigs OutPktTooBigs";
 /// The reports in the order that they are shown.
 pub(super) static ACTIVITIES: &[Activity] = &[
     activity(
@@ -75,7 +88,7 @@ pub(super) static ACTIVITIES: &[Activity] = &[
     ),
     activity(
         ["io", "-b", "", ""],
-        &["diskstats", "physical"],
+        &["diskstats", "physical", "io"],
         "tps rtps wtps dtps bread/s bwrtn/s bdscd/s",
         transfers,
     ),
@@ -165,55 +178,43 @@ pub(super) static ACTIVITIES: &[Activity] = &[
         ["net-ip", "-n IP", "", ""],
         &["net/snmp"],
         "irec/s fwddgm/s idel/s orq/s asmrq/s asmok/s fragok/s fragcrt/s",
-        |i| {
-            let list = "InReceives ForwDatagrams InDelivers OutRequests ReasmReqds ReasmOKs FragOKs FragCreates";
-            i.protocol("Ip", list)
-        },
+        |i| i.protocol("Ip", IP),
     ),
     activity(
         ["net-eip", "-n EIP", "", ""],
         &["net/snmp"],
         "ihdrerr/s iadrerr/s iukwnpr/s idisc/s odisc/s onort/s asmf/s fragf/s",
-        |i| {
-            let list = "InHdrErrors InAddrErrors InUnknownProtos InDiscards OutDiscards OutNoRoutes ReasmFails FragFails";
-            i.protocol("Ip", list)
-        },
+        |i| i.protocol("Ip", IP_ERRORS),
     ),
     activity(
         ["net-icmp", "-n ICMP", "", ""],
         &["net/snmp"],
         "imsg/s omsg/s iech/s iechr/s oech/s oechr/s itm/s itmr/s otm/s otmr/s iadrmk/s iadrmkr/s oadrmk/s oadrmkr/s",
-        |i| {
-            let list = "InMsgs OutMsgs InEchos InEchoReps OutEchos OutEchoReps InTimestamps InTimestampReps OutTimestamps OutTimestampReps InAddrMasks InAddrMaskReps OutAddrMasks OutAddrMaskReps";
-            i.protocol("Icmp", list)
-        },
+        |i| i.protocol("Icmp", ICMP),
     ),
     activity(
         ["net-eicmp", "-n EICMP", "", ""],
         &["net/snmp"],
         "ierr/s oerr/s idstunr/s odstunr/s itmex/s otmex/s iparmpb/s oparmpb/s isrcq/s osrcq/s iredir/s oredir/s",
-        |i| {
-            let list = "InErrors OutErrors InDestUnreachs OutDestUnreachs InTimeExcds OutTimeExcds InParmProbs OutParmProbs InSrcQuenchs OutSrcQuenchs InRedirects OutRedirects";
-            i.protocol("Icmp", list)
-        },
+        |i| i.protocol("Icmp", ICMP_ERRORS),
     ),
     activity(
         ["net-tcp", "-n TCP", "", ""],
         &["net/snmp"],
         "active/s passive/s iseg/s oseg/s",
-        |i| i.protocol("Tcp", "ActiveOpens PassiveOpens InSegs OutSegs"),
+        |i| i.protocol("Tcp", TCP),
     ),
     activity(
         ["net-etcp", "-n ETCP", "", ""],
         &["net/snmp"],
         "atmptf/s estres/s retrans/s isegerr/s orsts/s",
-        |i| i.protocol("Tcp", "AttemptFails EstabResets RetransSegs InErrs OutRsts"),
+        |i| i.protocol("Tcp", TCP_ERRORS),
     ),
     activity(
         ["net-udp", "-n UDP", "", ""],
         &["net/snmp"],
         "idgm/s odgm/s noport/s idgmerr/s",
-        |i| i.protocol("Udp", "InDatagrams OutDatagrams NoPorts InErrors"),
+        |i| i.protocol("Udp", UDP),
     ),
     activity(
         ["net-sock6", "-n SOCK6", "", ""],
@@ -228,43 +229,31 @@ pub(super) static ACTIVITIES: &[Activity] = &[
         ["net-ip6", "-n IP6", "", ""],
         &["net/snmp6"],
         "irec6/s fwddgm6/s idel6/s orq6/s asmrq6/s asmok6/s imcpck6/s omcpck6/s fragok6/s fragcr6/s",
-        |i| {
-            let list = "InReceives OutForwDatagrams InDelivers OutRequests ReasmReqds ReasmOKs InMcastPkts OutMcastPkts FragOKs FragCreates";
-            i.protocol6("Ip6", list)
-        },
+        |i| i.protocol6("Ip6", IP6),
     ),
     activity(
         ["net-eip6", "-n EIP6", "", ""],
         &["net/snmp6"],
         "ihdrer6/s iadrer6/s iukwnp6/s i2big6/s idisc6/s odisc6/s inort6/s onort6/s asmf6/s fragf6/s itrpck6/s",
-        |i| {
-            let list = "InHdrErrors InAddrErrors InUnknownProtos InTooBigErrors InDiscards OutDiscards InNoRoutes OutNoRoutes ReasmFails FragFails InTruncatedPkts";
-            i.protocol6("Ip6", list)
-        },
+        |i| i.protocol6("Ip6", IP6_ERRORS),
     ),
     activity(
         ["net-icmp6", "-n ICMP6", "", ""],
         &["net/snmp6"],
         "imsg6/s omsg6/s iech6/s iechr6/s oechr6/s igmbq6/s igmbr6/s ogmbr6/s igmbrd6/s ogmbrd6/s irtsol6/s ortsol6/s irtad6/s inbsol6/s onbsol6/s inbad6/s onbad6/s",
-        |i| {
-            let list = "InMsgs OutMsgs InEchos InEchoReplies OutEchoReplies InGroupMembQueries InGroupMembResponses OutGroupMembResponses InGroupMembReductions OutGroupMembReductions InRouterSolicits OutRouterSolicits InRouterAdvertisements InNeighborSolicits OutNeighborSolicits InNeighborAdvertisements OutNeighborAdvertisements";
-            i.protocol6("Icmp6", list)
-        },
+        |i| i.protocol6("Icmp6", ICMP6),
     ),
     activity(
         ["net-eicmp6", "-n EICMP6", "", ""],
         &["net/snmp6"],
         "ierr6/s idtunr6/s odtunr6/s itmex6/s otmex6/s iprmpb6/s oprmpb6/s iredir6/s oredir6/s ipck2b6/s opck2b6/s",
-        |i| {
-            let list = "InErrors InDestUnreachs OutDestUnreachs InTimeExcds OutTimeExcds InParmProblems OutParmProblems InRedirects OutRedirects InPktTooBigs OutPktTooBigs";
-            i.protocol6("Icmp6", list)
-        },
+        |i| i.protocol6("Icmp6", ICMP6_ERRORS),
     ),
     activity(
         ["net-udp6", "-n UDP6", "", ""],
         &["net/snmp6"],
         "idgm6/s odgm6/s noport6/s idgmer6/s",
-        |i| i.protocol6("Udp6", "InDatagrams OutDatagrams NoPorts InErrors"),
+        |i| i.protocol6("Udp6", UDP),
     ),
     activity(
         ["fchost", "-n FC", "", "FCHOST"],
@@ -457,6 +446,19 @@ impl Choice {
             list.push(&ACTIVITIES[0]);
         }
         list
+    }
+    /// Whether -z can leave out an item of a report at some times, so that each needs its
+    /// heading.
+    pub fn changes(&self, activity: &Activity) -> bool {
+        const LISTS: [&str; 6] = [
+            "serial",
+            "DEV",
+            "IFACE",
+            "net-edev",
+            "softnet",
+            "filesystems",
+        ];
+        self.busy && LISTS.contains(&activity.kind)
     }
     fn cpu(&self, id: &[u8]) -> bool {
         match &self.cpus {
@@ -955,7 +957,7 @@ fn processors(i: &Interval) -> Vec<Row> {
         .collect()
     };
     let (now, there) = (table(i.now, b"stat"), table(i.old, b"stat"));
-    let mut old = table(i.old, history::GONE);
+    let (gone, mut old) = (table(i.now, history::GONE), table(i.old, history::GONE));
     let start = there.is_empty();
     old.extend(there.iter().map(|(&id, &ticks)| (id, ticks)));
     let mut works = BTreeMap::new();
@@ -971,15 +973,17 @@ fn processors(i: &Interval) -> Vec<Row> {
             works.insert(id, work);
         }
     }
+    if i.whole {
+        // One that went is in the averages with what it did until then.
+        for (&id, before) in there.iter().filter(|(id, _)| !now.contains_key(id)) {
+            let work = Work::between(before, gone.get(&id).unwrap_or(before), i.dt);
+            sum.add(&work);
+            works.insert(id, work);
+        }
+    }
     // The sum of the kernel also has those that went.
     if now.len() > 1 {
         works.insert(None, sum);
-    }
-    if i.whole {
-        // One that went is in the averages, and did nothing.
-        for id in there.keys().filter(|id| !now.contains_key(id)) {
-            works.insert(*id, Work::default());
-        }
     }
     let mut rows = Vec::new();
     for (id, work) in works {
@@ -1069,6 +1073,16 @@ fn disk_table(i: &Interval) -> Vec<(Vec<u8>, Disk, Disk)> {
     .collect()
 }
 fn transfers(i: &Interval) -> Vec<Row> {
+    // The files of sysstat have the sums, in the order of the columns.
+    let sums = |r: &Record| {
+        words(r.get(b"io"))
+            .filter_map(|n| parse(n).ok())
+            .collect::<Vec<_>>()
+    };
+    if i.now.fields.contains_key(b"io".as_slice()) {
+        let gained = delta(array::<7>(&sums(i.now)), array(&sums(i.old)));
+        return vec![Row::new(b"", gained.map(|n| n as f64 / i.dt).to_vec())];
+    }
     let physical = i.now.fields.get(history::PHYSICAL);
     let table = disk_table(i);
     let names: BTreeSet<_> = table.iter().map(|(name, ..)| name.as_slice()).collect();
