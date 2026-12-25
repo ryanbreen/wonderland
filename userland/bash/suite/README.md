@@ -146,7 +146,8 @@ At a terminal:
 - A pattern inside a quote lists nothing. A quote that ended before the cursor stays when TAB
   goes on, as in `"my dir"/fi`, for which the reference writes backslashes.
 - A completion function also runs on the later lines of a command, and inside backquotes.
-- A key for QUIT or TSTP with a trap runs its action after the next Enter.
+- What the action for a key of QUIT or TSTP writes comes below the line, which is then drawn
+  again with its prompt. In the reference it comes over the line, and no prompt follows.
 - After `kill` of a stopped job, the shell does not say once more that it has stopped.
 - `bind` refuses a line without a colon. The reference takes a part of it as a key.
 - After Ctrl-C at a prompt with a trap for INT, the next `read` starts with an empty line.

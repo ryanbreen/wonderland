@@ -264,11 +264,15 @@ impl Shell {
             Fork::Parent(pid) => job.join(pid),
         }
         self.finish_background(job);
-        for own in self.coprocesses.iter_mut().filter(|own| own.name == name) {
-            own.named = false;
-        }
         let refused = element.is_some()
             || name != given && self.variables.get(name).is_some_and(|v| v.readonly);
+        for own in self
+            .coprocesses
+            .iter_mut()
+            .filter(|own| !refused && own.name == name)
+        {
+            own.named = false;
+        }
         let pid = self.background.unwrap_or(0);
         let ends = [from, to].map(|end| sys::duplicate(end.as_raw_fd(), sys::FIRST_COPY));
         self.coprocesses.push(Coprocess {

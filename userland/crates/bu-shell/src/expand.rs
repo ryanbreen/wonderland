@@ -431,7 +431,9 @@ impl Shell {
         if !text.iter().any(|b| b"$`\\".contains(b)) {
             return Ok(text);
         }
-        let mut input = Input::fragment(text.clone(), self.line);
+        // In bash, the commands inside have lines of their own.
+        let line = if self.bash { 1 } else { self.line };
+        let mut input = Input::fragment(text.clone(), line);
         match Parser::new(&mut input, self).here_text() {
             Ok(word) => {
                 // A command in the prompt must not change `$?`.

@@ -124,6 +124,9 @@ pub struct Call {
     pub line: usize,
 }
 
+/// A variable that an assignment before a command hides, and what it was.
+pub type Hidden = Option<(Bytes, Option<Variable>)>;
+
 /// What a function call puts back when it ends.
 #[derive(Default)]
 pub struct Frame {
@@ -384,7 +387,7 @@ pub struct Shell {
     pub frames: Vec<Frame>,
     /// What to put back after the commands that run with assignments of their
     /// own. `local` takes the entries whose names it makes local.
-    pub temporary: Vec<Option<(Bytes, Option<Variable>)>>,
+    pub temporary: Vec<Hidden>,
     /// Whether `set -e` is ignored, as in a condition.
     pub guarded: bool,
     /// Whether that was so when `eval` or `.` started. Then an error in its

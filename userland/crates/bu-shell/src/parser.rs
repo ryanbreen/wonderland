@@ -25,6 +25,7 @@ pub struct SyntaxError {
 }
 
 const AT_END: &[u8] = b"syntax error: unexpected end of file";
+const UNCLOSED: &[u8] = b"unexpected EOF while looking for";
 pub const UNEXPECTED: &[u8] = b"syntax error near unexpected token `";
 
 type Parsed<T> = Result<T, SyntaxError>;
@@ -273,7 +274,7 @@ impl<'a> Parser<'a> {
     fn unclosed<T>(&self, line: usize, close: char) -> Parsed<T> {
         Err(SyntaxError {
             line,
-            message: format!("unexpected EOF while looking for matching `{close}'").into(),
+            message: [UNCLOSED, format!(" matching `{close}'").as_bytes()].concat(),
             reasons: Vec::new(),
             light: false,
             source: None,
@@ -1100,7 +1101,15 @@ impl<'a> Parser<'a> {
             return self.test_error(Needs::Operand(operator), line);
         }
         let start = self.input.pos;
-        let mut parts = self.word(mode)?;
+        let mut parts = self.word(mode).map_err(|mut error| {
+            if error.message.starts_with(UNCLOSED) {
+                let reason = format!("unexpected argument to conditional {operator} operator");
+                let message = std::mem::replace(&mut error.message, reason.into());
+                error.reasons.push((error.line, message));
+                error.line = self.input.line;
+            }
+            error
+        })?;
         if parts.is_empty() {
             return self.test_error(Needs::Operand(operator), line);
         }

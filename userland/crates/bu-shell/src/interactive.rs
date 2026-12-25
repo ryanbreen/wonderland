@@ -514,10 +514,13 @@ impl Shell {
         let commands = self.element_values(PROMPT_COMMAND.as_bytes());
         let status = self.status;
         let statuses = self.statuses.clone();
+        let levels = self.levels;
         for command in commands.into_iter().filter(|command| !command.is_empty()) {
             let line = self.line;
             self.prompts = true;
+            self.levels = levels + 1;
             let result = self.run(&mut Input::text(command, line.max(1)), PROMPT_COMMAND);
+            self.levels = levels;
             self.prompts = false;
             self.line = line;
             if let Err(unwind @ Unwind::Exit) = result {
@@ -793,11 +796,10 @@ impl Shell {
                     }
                     // After the action, `read` goes on with the line.
                     let ends = interrupt && (asked.command || !trapped);
-                    if ends {
-                        drawing.mark_pastes(false);
-                    } else {
+                    if !ends {
                         drawing.finish();
                     }
+                    drawing.mark_pastes(false);
                     drawing.write(self);
                     drop(raw);
                     self.lend(drawing.editor, list);
@@ -815,6 +817,7 @@ impl Shell {
                         return Ok(Typed::Signal);
                     }
                     raw = Raw::new(normal, asked.hidden)?;
+                    drawing.mark_pastes(true);
                     drawing.start();
                 }
             }
@@ -829,7 +832,8 @@ impl Shell {
     ) -> io::Result<Waited> {
         let interrupted = |shell: &Self| {
             let traps = &shell.traps;
-            // An action waits until the user has entered the line.
+            // The action for a signal that no key sent waits until the user
+            // has entered the line.
             if asked.command {
                 traps.interrupting_line().is_some()
             } else {
@@ -948,7 +952,9 @@ impl Shell {
         }
         self.lend(editor, list);
         let (status, line) = (self.status, self.line);
-        let result = self.run(&mut Input::text(command, 1), "");
+        self.levels += 1;
+        let result = self.run(&mut Input::text(command, line + 1), "");
+        self.levels -= 1;
         self.line = line;
         self.lend(editor, list);
         let line = self.value(b"READLINE_LINE").unwrap_or_default();

@@ -160,6 +160,8 @@ pub struct Job {
     told: bool,
     /// A process substitution, which is a job only to `wait`.
     hidden: bool,
+    /// The rest of a pipeline that the shell left, which `wait` leaves alone.
+    left: bool,
     /// Whether `disown -h` keeps the end of the session from it.
     kept: bool,
 }
@@ -682,6 +684,7 @@ impl Shell {
             changed: false,
             told: false,
             hidden: false,
+            left: false,
             kept: false,
         }
     }
@@ -768,6 +771,14 @@ impl Shell {
             match self.await_child(&[pid], false, Traps::ending) {
                 Some((_, state)) => {
                     self.report_death(state);
+                    // Ctrl-C ends what waits for the output, too.
+                    if self.bash && state.is_interrupted() {
+                        // This fails only if the process is gone.
+                        let _ = send(std::process::id() as i32, SIGINT);
+                        if !self.traps.traps_interrupt() {
+                            self.run_traps()?;
+                        }
+                    }
                     return Ok(state.status());
                 }
                 None => self.run_traps()?,
@@ -1062,7 +1073,7 @@ impl Shell {
 
     /// Let the rest of a pipeline run on without the shell, which left it.
     pub fn leave(&mut self, mut job: Job) {
-        job.hidden = true;
+        (job.hidden, job.left) = (true, true);
         self.jobs.add(job);
     }
 
@@ -1863,7 +1874,10 @@ fn wait_for(shell: &mut Shell, ids: &[Bytes], ends: bool, last: &mut Option<i32>
         // The last job stays for a later `wait` of bash if it ended before its
         // turn came.
         let mut kept = None;
-        let own = |job: &&Job| !job.hidden || last.is_some_and(|last| job.is(last));
+        // Bash waits for every process substitution that it still knows.
+        let own = |job: &&Job| {
+            !job.hidden || shell.bash && !job.left || last.is_some_and(|last| job.is(last))
+        };
         let numbers: Vec<_> = shell
             .jobs
             .list

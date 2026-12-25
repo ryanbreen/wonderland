@@ -11,7 +11,7 @@ use crate::{
     pattern::Pattern,
     quote,
     script::Script,
-    shell::{write_all, Call, Flow, Frame, Function, Opt, Shell, Unwind, Variable},
+    shell::{write_all, Call, Flow, Frame, Function, Hidden, Opt, Shell, Unwind, Variable},
     toggles::Toggle,
     traps::{Session, DEBUG, ERR},
     variables::Item as Member,
@@ -137,6 +137,7 @@ impl Shell {
                     self.entries += usize::from(typed);
                     if typed && self.bash {
                         self.runs_typed = true;
+                        self.line = input.line.saturating_sub(1);
                         self.show_start_prompt();
                     }
                     if !self.bash {
@@ -661,6 +662,7 @@ impl Shell {
         }
         if self.interactive && self.traps.interrupting().is_some() {
             self.run_traps()?;
+            self.substituted = Some(status);
         }
         if let Err(error) = result {
             self.error_about(b"command substitution", &file_error(&error));
@@ -737,6 +739,9 @@ impl Shell {
     /// Run a compound command with its redirections.
     #[inline(never)]
     fn redirected(&mut self, command: &Command, starts: bool) -> Flow {
+        if self.in_subshell(command) && !starts {
+            return self.compound(command, false, starts);
+        }
         let scope = self.saved.len();
         self.line = self.line_of(command.end);
         let opened = self.redirect(&command.redirects);
@@ -877,6 +882,14 @@ impl Shell {
         }
     }
 
+    /// Whether the process of a subshell makes its redirections, so that what
+    /// they expand never reaches the shell.
+    fn in_subshell(&self, command: &Command) -> bool {
+        self.bash
+            && matches!(command.kind, Kind::Subshell(_))
+            && !command.redirects.iter().all(Redirect::is_plain)
+    }
+
     #[inline(never)]
     fn subshell(&mut self, command: &Command, list: &List, tail: bool, starts: bool) -> Flow {
         if tail && !self.stays() {
@@ -888,7 +901,20 @@ impl Shell {
             return self.list(list, true).or(Err(Unwind::Exit));
         }
         let text = self.text.clone();
+        let later = if self.in_subshell(command) && !starts {
+            &command.redirects[..]
+        } else {
+            &[]
+        };
         let job = self.launch(1, text, true, &|shell, _| {
+            if !later.is_empty() {
+                shell.line = shell.line_of(command.end);
+                if !shell.redirect(later)? {
+                    shell.status = FAILURE.into();
+                    return Ok(());
+                }
+                shell.line = shell.line_of(command.line);
+            }
             shell.nested = true;
             shell.list(list, true)
         })?;
@@ -1127,6 +1153,8 @@ impl Shell {
             if shell.iteration(body)? {
                 return Ok(());
             }
+            // A body that empties the answer asks for the menu again.
+            shown = shell.value(b"REPLY").is_none_or(|own| !own.is_empty());
         })
     }
 
@@ -1477,13 +1505,15 @@ impl Shell {
             self.trace_command(&words)?;
         }
         // The keyboard can interrupt a child that waits to open a FIFO, but
-        // not an interactive shell.
-        let in_child = self.interactive
-            && matches!(run, Run::File)
-            && assignments.is_empty()
-            && redirects
-                .iter()
-                .all(|redirect| redirect.is_plain() || self.bash && redirect.is_process());
+        // not an interactive shell. In bash, what the redirections of a
+        // program expand never reaches the shell.
+        let plain = redirects.iter().all(Redirect::is_plain);
+        let in_child = matches!(run, Run::File)
+            && if plain {
+                self.interactive && assignments.is_empty()
+            } else {
+                self.bash
+            };
         let (own, later) = redirects.split_at(if in_child { 0 } else { redirects.len() });
         // The redirections come first. They do not see the assignments, whose
         // expansions do not run if a redirection fails.
@@ -1517,6 +1547,19 @@ impl Shell {
             let variable = self.variables.get(&name).cloned();
             self.temporary.push(Some((name, variable)));
         }
+    }
+
+    /// Give variables other values, and return the ones they had, last first.
+    fn exchange(&mut self, values: Vec<Hidden>) -> Vec<Hidden> {
+        let mut had = Vec::new();
+        for (name, value) in values.into_iter().rev().flatten() {
+            let old = match value {
+                Some(value) => self.variables.insert(name.clone(), value),
+                None => self.variables.remove(&name),
+            };
+            had.push(Some((name, old)));
+        }
+        had
     }
 
     #[inline(never)]
@@ -1559,7 +1602,7 @@ impl Shell {
             Run::Builtin(builtin) => {
                 self.run_builtin(builtin, words, !assignments.is_empty(), posix)
             }
-            Run::File => self.run_program(words, scope, later, posix, tail),
+            Run::File => self.run_program(words, assignments, scope, later, posix, tail),
         }
     }
 
@@ -1603,6 +1646,7 @@ impl Shell {
     fn run_program(
         &mut self,
         words: &[Bytes],
+        assignments: &[Assignment],
         scope: usize,
         later: &[Redirect],
         posix: bool,
@@ -1628,7 +1672,7 @@ impl Shell {
             }
         }
         let outer = self.trace_scope.replace(scope);
-        let result = self.external(words, later, found, tail);
+        let result = self.external(words, assignments.len(), later, found, tail);
         self.trace_scope = outer;
         result
     }
@@ -1808,14 +1852,18 @@ impl Shell {
         }
     }
 
+    /// Run a program. The child makes the redirections, which do not see the
+    /// last `assigned` variables of `temporary`.
     pub fn external(
         &mut self,
         words: &[Bytes],
+        assigned: usize,
         redirects: &[Redirect],
         found: Found,
         tail: bool,
     ) -> Flow {
-        if !tail || self.stays() {
+        let stays = !tail || self.stays();
+        if stays {
             let mut job = self.new_job(self.text.clone());
             let result = self.spawn(Some((&mut job, true)));
             if result.is_err() {
@@ -1828,13 +1876,22 @@ impl Shell {
         }
         // This shell itself becomes the command.
         let whole = tail && self.bash && self.from_string && self.subshells == 0;
-        if whole && !self.stays() && redirects.is_empty() {
+        let made = self.trace_scope.is_some_and(|own| self.saved.len() > own);
+        if whole && !self.stays() && redirects.is_empty() && !made {
             self.step_down();
         }
         self.finish_child(|shell| {
-            if !shell.redirect(redirects)? {
-                shell.status = FAILURE.into();
-                return Ok(());
+            if !redirects.is_empty() {
+                let own = shell.temporary.len().saturating_sub(assigned);
+                let given = shell.temporary.split_off(own);
+                let given = shell.exchange(given);
+                // The process of a program is no subshell.
+                shell.subshells -= usize::from(stays);
+                if !shell.redirect(redirects)? {
+                    shell.status = FAILURE.into();
+                    return Ok(());
+                }
+                shell.exchange(given);
             }
             let handler = shell.functions.get(&b"command_not_found_handle"[..]);
             let handler = handler.filter(|_| shell.bash && matches!(found, Found::Nothing));

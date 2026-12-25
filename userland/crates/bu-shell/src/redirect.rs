@@ -250,6 +250,7 @@ impl Shell {
                 drop(own);
                 let _ = sys::replace(other.as_raw_fd(), stream);
                 drop(other);
+                self.levels += 1;
                 self.finish_child(|shell| shell.list(list, true));
             }
             Fork::Parent(pid) => job.join(pid),

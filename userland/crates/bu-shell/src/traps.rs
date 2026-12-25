@@ -535,11 +535,11 @@ impl Traps {
             .find(|number| ![SIGCHLD, SIGWINCH].contains(number))
     }
 
-    /// A signal that ends a line of commands. One with an action does not,
-    /// except for an interrupt.
+    /// A signal that the reading of a command does not leave for later: that
+    /// of a key, or one without an action.
     pub fn interrupting_line(&self) -> Option<i32> {
         self.pending().find(|number| {
-            *number == SIGINT
+            KEYS.contains(number)
                 || ![SIGCHLD, SIGWINCH].contains(number) && !self.actions.contains_key(number)
         })
     }

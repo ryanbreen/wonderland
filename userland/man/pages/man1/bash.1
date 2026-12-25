@@ -665,6 +665,9 @@ Say what a name is.
 waits for the first of the jobs that ends, or of all, and gives its status, or 127 if
 there is none. The commands of <( ) and >( ) are no jobs, so they need their number and no
 .BR \-n .
+Without an operand,
+.B wait
+waits for them too, unless a redirection of a program or of a subshell started them.
 .B \-p
 puts the number of the process that the status is of into a variable, and leaves it unset
 if there is no such process or a signal ended the wait. An element of an array keeps its
