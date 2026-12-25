@@ -1,14 +1,9 @@
 .TH MKFS.MSDOS 8 "December 2026" "Wonderland" "System Administration"
 .SH NAME
-mkfs.msdos \- format an image with a FAT filesystem
+mkfs.msdos \- make a FAT file system
 .SH SYNOPSIS
-.B mkfs.msdos [\-F BITS] [\-n NAME] [\-s SECTORS] [\-i HEX] IMAGE [KIB]
+.B mkfs.msdos [OPTIONS] TARGET [BLOCKS]
 .SH DESCRIPTION
-This spelling invokes the mkfs.fat formatter. Supply a block device
-or an existing image file. One that is mounted or in use is refused,
-and so is a disk with partitions unless \-I is given or /sys is not mounted. Formatting replaces filesystem metadata and can destroy access to
-existing files. KIB limits the volume size in units of 1024 bytes.
-.PP
-\-F chooses 12, 16, or 32 bits per FAT entry. \-s sets the number of
-512\-byte sectors per cluster to a power of two from 1 through 128.
-Use \-n for a label and \-i for a hexadecimal serial number.
+mkfs.msdos is another name of mkfs.fat. mkfs.fat(1) describes its options, its limits, and its exit status.
+.SH SEE ALSO
+mkfs.fat(1)

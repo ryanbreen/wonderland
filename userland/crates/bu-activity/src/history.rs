@@ -1,6 +1,7 @@
 //! Local binary stream. Header records the daily date and optional activities.
 //! Each sample is length-delimited, including paths and comments.
 use super::*;
+use args::Args;
 use std::{fmt, fs::OpenOptions, io::Read, os::fd::AsFd};
 const MAGIC: &[u8; 8] = b"BUSA\x01\0\0\0";
 const LIMIT: usize = 16 * 1024 * 1024;
@@ -8,15 +9,28 @@ const DISK: u8 = 1;
 const INT: u8 = 2;
 const SNMP: u8 = 4;
 const IPV6: u8 = 8;
+const POWER: u8 = 16;
+/// The filesystems.
+const VOLUMES: u8 = 32;
+pub(super) const EVERY: u8 = 63;
 /// Names cannot hold NUL, so the four system names are NUL-separated.
 const SYSTEM: &[u8] = b"system";
+/// How many seconds local time was ahead of UTC, in decimal.
+const OFFSET: &[u8] = b"offset";
+/// The short name of the time zone, such as EST.
+const ZONE: &[u8] = b"zone";
 /// A restart's CPU count, in decimal.
 const CPUS: &[u8] = b"cpus";
 /// The names of the disks that are hardware, a line each.
 pub(super) const PHYSICAL: &[u8] = b"physical";
 
 #[derive(Debug)]
-pub(super) struct FileError(PathBuf, bool);
+pub(super) enum FileError {
+    Missing(PathBuf),
+    Invalid(PathBuf),
+    /// The file ends within a record.
+    Torn,
+}
 impl fmt::Display for FileError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("activity file error")
@@ -25,23 +39,34 @@ impl fmt::Display for FileError {
 impl std::error::Error for FileError {}
 impl FileError {
     pub(super) fn print(&self) -> ExitCode {
-        let mut err = io::stderr().lock();
-        let _ = err.write_all(if self.1 {
-            b"Invalid system activity file: "
-        } else {
-            b"Cannot open "
-        });
-        let _ = err.write_all(self.0.as_os_str().as_bytes());
-        let _ = err.write_all(if self.1 {
-            b"\n"
-        } else {
-            b": No such file or directory\n"
-        });
-        ExitCode::from(if self.1 { 3 } else { 2 })
+        let (start, path, end, status) = match self {
+            Self::Missing(path) => ("Cannot open ", Some(path), ": No such file or directory", 2),
+            Self::Invalid(path) => ("Invalid system activity file: ", Some(path), "", 3),
+            Self::Torn => ("End of system activity file unexpected", None, "", 2),
+        };
+        let path = path.map_or(&b""[..], |path| path.as_os_str().as_bytes());
+        let line = [start.as_bytes(), path, end.as_bytes(), b"\n"].concat();
+        let _ = io::stderr().lock().write_all(&line);
+        ExitCode::from(status)
     }
 }
 fn failure(path: &Path, corrupt: bool) -> io::Error {
-    io::Error::other(FileError(path.into(), corrupt))
+    io::Error::other(match corrupt {
+        true => FileError::Invalid(path.into()),
+        false => FileError::Missing(path.into()),
+    })
+}
+/// Whether a table of interrupts has far more places than counters. A line has one for each
+/// processor, but for a few such as ERR, and no system has more than some thousands. The
+/// report has all places, so a small file with many would take any amount of memory.
+fn sparse(table: &[u8]) -> bool {
+    let mut rows = lines(table);
+    let cpus = rows.next().map_or(0, |head| words(head).count());
+    let short = |row: &&[u8]| {
+        let counts = words(row).skip(1).take(cpus);
+        counts.filter(|n| parse::<u64>(n).is_ok()).count() < cpus
+    };
+    cpus > 8192 || rows.filter(short).count() > 8
 }
 #[derive(Clone)]
 pub(super) struct Record {
@@ -53,7 +78,26 @@ fn take<const N: usize>(r: &mut impl Read) -> Result<[u8; N]> {
     r.read_exact(&mut buf)?;
     Ok(buf)
 }
+/// The last counters of the processors that are off line. No file has it.
+pub(super) const GONE: &[u8] = b"gone";
 impl Record {
+    /// Keeps the counters of the processors that were in `old` and are not here, for when
+    /// they come back.
+    pub fn follow(&mut self, old: &Self) {
+        let id = |line: &&[u8]| words(line).next().map(<[u8]>::to_vec);
+        let here: BTreeSet<_> = lines(self.get(b"stat"))
+            .filter_map(|line| id(&line))
+            .collect();
+        let before = lines(old.get(b"stat")).filter(|line| line.starts_with(b"cpu"));
+        let gone = lines(old.get(GONE))
+            .chain(before)
+            .filter(|line| id(line).is_some_and(|id| !here.contains(&id)))
+            .collect::<Vec<_>>()
+            .join(&b'\n');
+        if !gone.is_empty() {
+            self.fields.insert(GONE.to_vec(), gone);
+        }
+    }
     pub fn new(time: u64) -> Self {
         Self {
             time,
@@ -98,6 +142,7 @@ impl Record {
     pub fn restart(time: u64) -> Result<Self> {
         let mut rec = Self::new(time);
         rec.fields.insert(SYSTEM.to_vec(), live_system()?.join(&0));
+        rec.place()?;
         let stat = match root().read("stat") {
             Ok(stat) => stat,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(rec),
@@ -111,51 +156,77 @@ impl Record {
             .insert(CPUS.to_vec(), cpus.to_string().into_bytes());
         Ok(rec)
     }
-    pub fn sample(flags: u8) -> Result<Self> {
-        let p = root();
-        let mut rec = Self::new(seconds()?);
-        rec.fields.insert(SYSTEM.to_vec(), live_system()?.join(&0));
-        for (file, bit) in [
-            ("stat", 0),
-            ("uptime", 0),
-            ("vmstat", 0),
-            ("meminfo", 0),
-            ("loadavg", 0),
-            ("net/dev", 0),
-            ("diskstats", DISK),
-            ("interrupts", INT),
-            ("net/snmp", SNMP),
-            ("net/snmp6", IPV6),
-        ] {
-            if bit != 0 && flags & bit == 0 {
-                continue;
-            }
-            match p.read(file) {
-                Ok(data) => {
-                    rec.fields.insert(file.as_bytes().to_vec(), data);
-                }
-                Err(e) if matches!(file, "stat" | "uptime") => return Err(e),
-                Err(_) => (),
+    /// Takes what this record does not say of its system from another of the same file.
+    pub fn complete(&mut self, other: &Self, cpus: Option<usize>) {
+        for key in [SYSTEM, OFFSET, ZONE] {
+            if let (false, Some(value)) = (self.fields.contains_key(key), other.fields.get(key)) {
+                self.fields.insert(key.to_vec(), value.clone());
             }
         }
-        // sysfs(5): a disk that is hardware has a link named device to it. Those that the
-        // kernel makes of other disks or files, such as md0, dm-0, and loop0, have none.
-        let block = p.procfs().with_file_name("sys").join("block");
-        if let (true, Ok(dir)) = (flags & DISK != 0, fs::read_dir(block)) {
-            let mut names = vec![];
-            for item in dir.flatten().filter(|d| d.path().join("device").exists()) {
-                let name = item.file_name();
-                // A slash in a name is a ! there.
-                names.extend(
-                    name.as_bytes()
-                        .iter()
-                        .map(|&b| if b == b'!' { b'/' } else { b }),
-                );
-                names.push(b'\n');
+        if let (None, Some(cpus)) = (self.fields.get(CPUS), cpus) {
+            self.fields
+                .insert(CPUS.to_vec(), cpus.to_string().into_bytes());
+        }
+    }
+    /// The sources of the reports that hold `flags` of sadc -S, and of those that need none.
+    fn sources(flags: u8) -> BTreeSet<&'static str> {
+        let kept = |source: &&str| {
+            let bit = match *source {
+                "diskstats" | "physical" => DISK,
+                "interrupts" => INT,
+                "net/snmp" => SNMP,
+                "net/snmp6" | "net/sockstat6" => IPV6,
+                "mhz" | "freq" | "fan" | "temp" | "in" | "battery" | "usb" => POWER,
+                "filesystems" => VOLUMES,
+                _ => return true,
+            };
+            flags & bit != 0
+        };
+        let all = activity::ACTIVITIES.iter().flat_map(|a| a.sources).copied();
+        all.filter(kept).collect()
+    }
+    pub fn sample(p: &Proc, time: u64, sources: &BTreeSet<&'static str>) -> Result<Self> {
+        let mut rec = Self::new(time);
+        rec.fields.insert(SYSTEM.to_vec(), live_system()?.join(&0));
+        rec.place()?;
+        for file in ["stat", "uptime"] {
+            rec.fields.insert(file.as_bytes().to_vec(), p.read(file)?);
+        }
+        for source in sources.iter().filter(|source| **source != "stat") {
+            if let Some(data) = activity::gather(p, source) {
+                rec.fields.insert(source.as_bytes().to_vec(), data);
             }
-            rec.fields.insert(PHYSICAL.to_vec(), names);
         }
         Ok(rec)
+    }
+    /// Keeps the zone of the clock here.
+    fn place(&mut self) -> Result<()> {
+        self.fields.insert(OFFSET.to_vec(), offset(self.time)?);
+        self.fields
+            .insert(ZONE.to_vec(), stamp(self.time, "%Z")?.into());
+        Ok(())
+    }
+    /// The short name of the time zone where the record was taken.
+    pub fn zone(&self) -> Option<String> {
+        String::from_utf8(self.fields.get(ZONE)?.clone()).ok()
+    }
+    /// How many seconds local time was ahead of UTC where the record was taken.
+    pub fn offset(&self) -> Option<i64> {
+        parse(self.fields.get(OFFSET)?).ok()
+    }
+    /// The seconds since boot, in the hundredths that proc(5) has.
+    pub fn uptime(&self) -> Result<f64> {
+        let time = parse::<f64>(words(self.get(b"uptime")).next().ok_or_else(invalid)?)?;
+        if time.is_finite() && time > 0. {
+            Ok((time * 100.).round() / 100.)
+        } else {
+            Err(invalid())
+        }
+    }
+    /// The seconds since another reading, of the same boot.
+    pub fn since(&self, old: &Self) -> Result<f64> {
+        let hundredths = ((self.uptime()? - old.uptime()?) * 100.).round();
+        Ok(hundredths.max(1.) / 100.)
     }
     pub fn write(&self, w: &mut impl Write) -> Result<()> {
         let mut data = self.time.to_le_bytes().to_vec();
@@ -179,18 +250,22 @@ impl Record {
         if r.read(&mut size[..1])? == 0 {
             return Ok(None);
         }
-        r.read_exact(&mut size[1..])?;
+        let torn = |e: io::Error| match e.kind() {
+            io::ErrorKind::UnexpectedEof => io::Error::other(FileError::Torn),
+            _ => e,
+        };
+        r.read_exact(&mut size[1..]).map_err(torn)?;
         let n = u32::from_le_bytes(size) as usize;
         if !(8..=LIMIT).contains(&n) {
             return Err(invalid());
         }
         let mut buf = vec![0; n];
-        r.read_exact(&mut buf)?;
+        r.read_exact(&mut buf).map_err(torn)?;
         let mut s = &buf[..];
         let mut rec = Self::new(u64::from_le_bytes(take(&mut s)?));
         while !s.is_empty() {
             let k = take::<1>(&mut s)?[0] as usize;
-            let v = u32::from_le_bytes(take(&mut s)?) as usize;
+            let v = u32::from_le_bytes(take(&mut s).map_err(|_| invalid())?) as usize;
             if k == 0 || k + v > s.len() {
                 return Err(invalid());
             }
@@ -203,13 +278,32 @@ impl Record {
             }
             s = &s[k + v..]
         }
+        // A sample has a time since boot, and every record a time that a clock can show.
+        if !rec.is_restart() && !rec.fields.contains_key(b"comment".as_slice()) {
+            rec.uptime()?;
+        }
+        export::at(rec.time, "%T")?;
+        if sparse(rec.get(b"interrupts")) {
+            return Err(invalid());
+        }
         Ok(Some(rec))
     }
+}
+/// How many seconds local time is ahead of UTC, in decimal.
+fn offset(time: u64) -> Result<Vec<u8>> {
+    // Such as +0530.
+    let text = stamp(time, "%z")?;
+    let (sign, digits) = text.split_at(1);
+    let n: i64 = parse(digits.as_bytes())?;
+    let seconds = (n / 100 * 60 + n % 100) * 60;
+    Ok(if sign == "-" { -seconds } else { seconds }
+        .to_string()
+        .into_bytes())
 }
 pub(super) fn dir() -> PathBuf {
     env::var_os("SA_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|| "/var/log/sa".into())
+        .unwrap_or_else(|| "/var/log/sysstat".into())
 }
 pub(super) fn daily(dir: &Path, t: u64, long: bool) -> Result<PathBuf> {
     Ok(dir.join(format!(
@@ -223,7 +317,7 @@ fn read_header(r: &mut impl Read) -> Result<([u8; 8], u8)> {
     }
     let day = take::<8>(r)?;
     let flags = take::<1>(r)?[0];
-    if !day.iter().all(u8::is_ascii_digit) || flags > 15 {
+    if !day.iter().all(u8::is_ascii_digit) || flags > EVERY {
         return Err(invalid());
     }
     Ok((day, flags))
@@ -249,8 +343,11 @@ fn metrics(o: &Args) -> Result<u8> {
     if let Some(keys) = o.value(b'S') {
         for key in keys.split(|&x| x == b',') {
             flags |= match key {
-                b"ALL" | b"XALL" => 15,
-                b"DISK" | b"XDISK" => DISK,
+                b"ALL" => EVERY - VOLUMES,
+                b"XALL" => EVERY,
+                b"DISK" => DISK,
+                b"XDISK" => DISK | VOLUMES,
+                b"POWER" => POWER,
                 b"INT" => INT,
                 b"SNMP" => SNMP,
                 b"IPV6" => IPV6,
@@ -295,7 +392,25 @@ pub(super) fn append(
     if replace {
         file.set_len(0)?
     }
-    file.write_all(&bytes)?;
+    let start = file.metadata()?.len();
+    let mut done = 0;
+    while done < bytes.len() {
+        let e = match file.write(&bytes[done..]) {
+            Ok(0) => io::ErrorKind::WriteZero.into(),
+            Ok(n) => {
+                done += n;
+                continue;
+            }
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => e,
+        };
+        // A part of a record, such as a full disk leaves, would hide all that follow it. If
+        // another program has written meanwhile, the end is not ours to cut.
+        if done > 0 && file.metadata()?.len() == start + done as u64 {
+            file.set_len(start)?;
+        }
+        return Err(e);
+    }
     if o.has(b'f') {
         file.sync_data()?
     }
@@ -339,7 +454,7 @@ pub(super) fn collect(name: &str, o: &Args, w: &mut impl Write) -> Result<()> {
         };
         let build = |bits| {
             if !marker {
-                return Record::sample(bits);
+                return Record::sample(&root(), now, &Record::sources(bits));
             }
             let Some(v) = o
                 .value(b'C')
@@ -347,7 +462,8 @@ pub(super) fn collect(name: &str, o: &Args, w: &mut impl Write) -> Result<()> {
             else {
                 return Record::restart(now);
             };
-            let mut rec = Record::new(now);
+            // A file may begin with a comment, which then says whose file it is.
+            let mut rec = Record::restart(now)?;
             rec.fields.insert(b"comment".to_vec(), v.to_vec());
             Ok(rec)
         };

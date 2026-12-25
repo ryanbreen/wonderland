@@ -1,0 +1,40 @@
+fsck.fat 4.2 (2021-01-31)
+Checking we can access the last sector of the filesystem
+Boot sector contents:
+System ID "mkfs.fat"
+Media byte 0xf8 (hard disk)
+       512 bytes per logical sector
+       512 bytes per cluster
+         1 reserved sector
+First FAT starts at byte 512 (sector 1)
+         2 FATs, 12 bit entries
+       512 bytes per FAT (= 1 sectors)
+Root directory starts at byte 1536 (sector 3)
+        16 root directory entries
+Data area starts at byte 2048 (sector 4)
+        68 data clusters (34816 bytes)
+16 sectors/track, 2 heads
+         0 hidden sectors
+        72 sectors total
+Wrong checksum for long file name "an old long name.txt".
+  (Short name NEW.TXT may have changed without updating the long name)
+  Not auto-correcting this.
+/B?D.TXT
+  Bad short file name (B?D.TXT).
+  Auto-renaming it.
+  Renamed to FSCK0000.000
+/SAME.TXT
+  Duplicate directory entry.
+  First    Size 10 bytes, date 11:33:02 Dec 15 2025
+  Second   Size 20 bytes, date 11:33:02 Dec 15 2025
+  Auto-renaming second.
+  Renamed to FSCK0000.001
+/A long directory name
+  Directory has non-zero size. Fixing it.
+/A long directory name
+  Invalid '..' entry in the second slot. Fixing.
+Reclaiming unconnected clusters.
+
+*** Filesystem was changed ***
+Writing changes.
+disk: 8 files, 10/68 clusters

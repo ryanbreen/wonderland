@@ -1129,8 +1129,10 @@ name = "bu-fat"
 version = "0.1.0"
 dependencies = [
  "bu-diag",
+ "bu-locale",
  "bu-opt",
  "bu-probe",
+ "bu-screen",
  "bu-sys",
  "bu-time",
 ]
@@ -4923,6 +4925,7 @@ version = "0.1.1"
 dependencies = [
  "bu-diag",
  "bu-fat",
+ "bu-mount",
  "bu-opt",
  "bu-probe",
  "bu-sys",
@@ -5037,10 +5040,7 @@ dependencies = [
 name = "mpstat"
 version = "0.1.1"
 dependencies = [
- "bu-diag",
- "bu-proc",
- "bu-sys",
- "bu-time",
+ "bu-activity",
 ]
 
 [[package]]

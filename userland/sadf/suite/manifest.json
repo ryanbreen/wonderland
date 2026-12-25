@@ -29,7 +29,7 @@
         "-u"
       ],
       "source": "manual",
-      "fixture": "replay"
+      "fixture": "history"
     },
     {
       "id": "database-replay",

@@ -129,6 +129,75 @@
           "terminal_only": true
         }
       ]
+    },
+    {
+      "id": "own",
+      "argv": [
+        "-u",
+        "-l",
+        "-p",
+        "SELF"
+      ],
+      "source": "gnu",
+      "env": {
+        "TERM": "xterm",
+        "S_COLORS": "never"
+      },
+      "steps": [
+        {
+          "resize": true,
+          "rows": 40,
+          "cols": 400
+        },
+        {
+          "wait": "%CPU   CPU  Command",
+          "row": 3,
+          "any_col": true
+        },
+        {
+          "wait": "-u -l -p SELF",
+          "row": 4,
+          "any_col": true
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "priority",
+      "argv": [
+        "-R",
+        "-p",
+        "1"
+      ],
+      "source": "gnu",
+      "env": {
+        "TERM": "xterm",
+        "S_COLORS": "never"
+      },
+      "steps": [
+        {
+          "resize": true,
+          "rows": 40,
+          "cols": 200
+        },
+        {
+          "wait": "UID       PID prio policy  Command",
+          "row": 3,
+          "col": 15
+        },
+        {
+          "wait": "1 ",
+          "row": 4,
+          "col": 27
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
     }
   ]
 }

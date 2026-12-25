@@ -2,3 +2,19 @@ format	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 m
 bad-label	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 mkfs.fat	dosfstools 4.2-1.2
 whole	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 mkfs.fat	dosfstools 4.2-1.2
 leading-blank	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 mkfs.fat	dosfstools 4.2-1.2
+invariant	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 mkfs.fat	dosfstools 4.2-1.2
+create	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 mkfs.fat	dosfstools 4.2-1.2
+create-again	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 mkfs.fat	dosfstools 4.2-1.2
+geometry	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 mkfs.fat	dosfstools 4.2-1.2
+small-tables	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 mkfs.fat	dosfstools 4.2-1.2
+backup	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 mkfs.fat	dosfstools 4.2-1.2
+message	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 mkfs.fat	dosfstools 4.2-1.2
+atari	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 mkfs.fat	dosfstools 4.2-1.2
+variant	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 mkfs.fat	dosfstools 4.2-1.2
+partition	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 mkfs.fat	dosfstools 4.2-1.2
+offset	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 mkfs.fat	dosfstools 4.2-1.2
+bad-list	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 mkfs.fat	dosfstools 4.2-1.2
+checked	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 mkfs.fat	dosfstools 4.2-1.2
+code-page	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 mkfs.fat	dosfstools 4.2-1.2
+size	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 mkfs.fat	dosfstools 4.2-1.2
+bad-cluster	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 mkfs.fat -s 3 disk	dosfstools 4.2-1.2; manual: bcapture requires usage text to be written by hand. Run in the image, the reference printed the two lines of standard output and its own usage on standard error, and exited 1. The usage is this command's own
