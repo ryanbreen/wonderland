@@ -664,24 +664,30 @@ fn descriptor(e: &Member, wide: bool, out: &mut dyn Write) -> Result<u64> {
     }
     Ok(if wide { 24 } else { 16 })
 }
+/// §4.4.6: a date from 1980 to 2107, and a time in steps of two seconds. An
+/// odd second goes up, so that the entry is not older than its file.
 fn dos(t: i64) -> Result<u32> {
-    let date = zone()
-        .format(
-            Timestamp::new(t, 0).map_err(|_| bad("bad timestamp"))?,
-            "%Y %m %d %H %M %S",
-        )
-        .map_err(|_| bad("bad timestamp"))?;
-    let mut values = date
-        .split_whitespace()
-        .map(|s| s.parse::<u32>().map_err(|_| bad("bad timestamp")));
-    let mut next = || values.next().ok_or_else(|| bad("bad timestamp"))?;
-    let year = next()?.clamp(1980, 2107);
-    Ok(((year - 1980) << 25)
-        | (next()? << 21)
-        | (next()? << 16)
-        | (next()? << 11)
-        | (next()? << 5)
-        | (next()? / 2))
+    let fields = |t: i64| -> Option<Vec<i64>> {
+        let date = zone()
+            .format(Timestamp::new(t, 0).ok()?, "%Y %m %d %H %M %S")
+            .ok()?;
+        date.split_whitespace().map(|s| s.parse().ok()).collect()
+    };
+    let read = |t: i64| match fields(t).as_deref() {
+        Some(&[year, month, day, hour, minute, second]) => Ok((
+            year,
+            [month << 21, day << 16, hour << 11, minute << 5, second / 2],
+        )),
+        _ => Err(bad("bad timestamp")),
+    };
+    let (mut year, mut rest) = read(t.saturating_add(t & 1))?;
+    if year > 2107 {
+        (year, rest) = read(t)?;
+    } else if year < 1980 {
+        return Ok(1 << 21 | 1 << 16);
+    }
+    let value = rest.iter().sum::<i64>() | (year.min(2107) - 1980) << 25;
+    u32::try_from(value).map_err(|_| bad("bad timestamp"))
 }
 impl Item {
     pub fn is_new(&self) -> bool {

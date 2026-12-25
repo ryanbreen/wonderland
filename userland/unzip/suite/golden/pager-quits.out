@@ -1,0 +1,26 @@
+before 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+after 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 23 1 visible true
+1|Archive:  z.zip
+2|   creating: dest/d/
+3|    linking: dest/l                  -> d/00
+4| extracting: dest/d/00
+5| extracting: dest/d/01
+6| extracting: dest/d/02
+7| extracting: dest/d/03
+8| extracting: dest/d/04
+9| extracting: dest/d/05
+10| extracting: dest/d/06
+11| extracting: dest/d/07
+12| extracting: dest/d/08
+13| extracting: dest/d/09
+14| extracting: dest/d/10
+15| extracting: dest/d/11
+16| extracting: dest/d/12
+17| extracting: dest/d/13
+18| extracting: dest/d/14
+19| extracting: dest/d/15
+20| extracting: dest/d/16
+21| extracting: dest/d/17
+22| extracting: dest/d/18

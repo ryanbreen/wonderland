@@ -43,7 +43,8 @@ const SHORT: Fault = Fault(
     36,
 );
 /// A superblock that was asked for with another size of blocks than it has.
-pub(super) const UNEXPECTED: Fault = Fault("Filesystem has unexpected block size", 1);
+pub(super) const UNEXPECTED: Fault = Fault("Filesystem has unexpected block size", 34);
+pub(super) const NO_IMAGE: Fault = Fault("Wrong magic number for Ext2 Image Header", 16);
 pub(super) const CORRUPT: Fault = Fault("The ext2 superblock is corrupt", 60);
 const FEATURES: Fault = Fault("Filesystem has unsupported feature(s)", 67);
 const READ_ONLY: Fault = Fault("Filesystem has unsupported read-only feature(s)", 68);
@@ -205,10 +206,6 @@ impl Disk {
         if long(&sb, 76) > 1 {
             return Err(REVISION.into());
         }
-        let journal = incompat & JOURNAL_DEVICE != 0 && how.journal;
-        if incompat & !READABLE != 0 && !how.any && !journal {
-            return Err(FEATURES.into());
-        }
         let seed = if incompat & SEED != 0 {
             long(&sb, 0x270) as u32
         } else {
@@ -229,10 +226,21 @@ impl Disk {
             unchecked: how.unchecked,
             staged: BTreeMap::new(),
             copied: BTreeMap::new(),
+            given: None,
+            saved: None,
             sb,
         };
-        disk.measure(journal)?;
+        disk.known(how)?;
+        disk.measure(how.journal && incompat & JOURNAL_DEVICE != 0)?;
         Ok(disk)
+    }
+    /// Refuse a feature that a reader must know.
+    pub(super) fn known(&self, how: How) -> Result<()> {
+        let journal = self.incompat() & JOURNAL_DEVICE != 0 && how.journal;
+        if self.incompat() & !READABLE != 0 && !how.any && !journal {
+            return Err(FEATURES.into());
+        }
+        Ok(())
     }
     /// Work out the size of everything, and refuse what cannot be true.
     fn measure(&mut self, journal: bool) -> Result<()> {
@@ -373,13 +381,16 @@ impl Disk {
     }
     /// Make sure that the image reaches to the last of its descriptors.
     pub(super) fn complete(&self, f: &mut File) -> Result<()> {
-        if self.count > 0 {
+        if self.count > 0 && self.given.is_none() {
             let at = self.descriptor_offset(self.count - 1);
             read(f, at - at % self.size, self.size)?;
         }
         Ok(())
     }
     pub(super) fn group(&self, f: &mut File, g: usize) -> Result<Group> {
+        if let Some(table) = &self.given {
+            return Ok(self.described(g, &table[g * self.desc..][..self.desc]));
+        }
         let d = read(f, self.descriptor_offset(g), self.desc)?;
         Ok(self.described(g, &d))
     }
@@ -435,7 +446,9 @@ impl Disk {
     pub(super) fn block_map(&self, f: &mut File, g: usize, group: &Group) -> Result<Vec<u8>> {
         if !group.says(BLOCKS_UNUSED) {
             let bytes = self.per / self.ratio / 8;
-            return self.map_at(f, (g, group.block_map), bytes, group.block_map_sum, BLOCKS);
+            let saved = self.saved.as_ref().map(|saved| saved.block_maps);
+            let at = (g, group.block_map, saved);
+            return self.map_at(f, at, bytes, group.block_map_sum, BLOCKS);
         }
         // Only what the group needs for itself is in use.
         let mut map = vec![0; self.size];
@@ -467,7 +480,9 @@ impl Disk {
             return Ok(vec![0; self.size]);
         }
         let bytes = self.ipg / 8;
-        self.map_at(f, (g, group.inode_map), bytes, group.inode_map_sum, INODES)
+        let saved = self.saved.as_ref().map(|saved| saved.inode_maps);
+        let at = (g, group.inode_map, saved);
+        self.map_at(f, at, bytes, group.inode_map_sum, INODES)
     }
     /// Whether what a group keeps in these blocks can lie there: in the group
     /// itself, unless groups share the room for it.
@@ -482,7 +497,7 @@ impl Disk {
     fn map_at(
         &self,
         f: &mut File,
-        (g, block): (usize, usize),
+        (g, block, saved): (usize, usize, Option<usize>),
         bytes: usize,
         sum: usize,
         [unread, wrong]: [Fault; 2],
@@ -491,7 +506,12 @@ impl Disk {
         if !self.places(g, block, 1) {
             return Err(unread.into());
         }
-        let map = self.block(f, block).map_err(|_| Error::from(unread))?;
+        let map = match saved {
+            None => self.block(f, block),
+            Some(at) => read(f, at + g * bytes, bytes),
+        };
+        let mut map = map.map_err(|_| Error::from(unread))?;
+        map.resize(self.size, u8::MAX);
         let mask = if self.desc >= 64 { u32::MAX } else { 0xffff };
         if self.verifies() && (crc32c(self.seed, &map[..bytes]) & mask) as usize != sum {
             return Err(wrong.into());
@@ -505,7 +525,11 @@ impl Disk {
         if let Some(block) = self.staged.get(&n) {
             return Ok(block.clone());
         }
-        read(f, self.origin(n) * self.size, self.size)
+        let origin = self.origin(n);
+        if self.saved.is_some() && origin == n {
+            return Err(SHORT.into());
+        }
+        read(f, origin * self.size, self.size)
     }
     /// Where the image holds what a block will hold.
     pub(super) fn origin(&self, n: usize) -> usize {

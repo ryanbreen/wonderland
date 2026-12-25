@@ -226,6 +226,9 @@
         "E2FSPROGS_FAKE_TIME": "1700000000",
         "TZ": "UTC"
       }
-    }
+    },
+    {"id": "ext4-copy", "argv": ["-g", "-o", "superblock=1025", "-o", "blocksize=1024", "disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu", "fixture": "headless"},
+    {"id": "ext4-saved", "argv": ["-i", "saved"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu", "fixture": "headless"},
+    {"id": "ext4-unprotected", "argv": ["-m", "disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu", "fixture": "ext4"}
   ]
 }

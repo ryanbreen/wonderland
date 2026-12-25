@@ -278,7 +278,7 @@ Wonderland is pre-release, and being on the list does not mean that every option
   with the system's libcrypt, and not in a [static build](#a-static-linux-binary). `e2fsck`
   replays journals, and checks and repairs ext2, ext3, and ext4, but refuses volumes with
   encryption or quotas, does not look for bad blocks or show progress, and takes a damaged index
-  of a directory away instead of making it again. `resize2fs` and `debugfs` change only ext2.
+  of a directory away instead of making it again. `debugfs` changes only ext2.
   `fdisk` and `sfdisk` show logical partitions, but do not change them. `objdump` disassembles
   AArch64 only. `man` and `nroff` do not format equations or pictures. `sshd` and `ftpd` accept
   connections only on Breenix, where `sshd` takes only public-key logins and forwards no ports.
@@ -493,13 +493,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 14,073 cases. bcapture records the 13,016 marked
+The suites' manifests hold 14,111 cases. bcapture records the 13,054 marked
 `"source":"gnu"`, and the 1,057 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 13,528 rows, for 580 commands: 13,398 name a pinned reference
-program (437 of them with a `manual:` note, for a case bcapture did not record), 114
+ORACLE files hold 13,567 rows, for 580 commands: 13,437 name a pinned reference
+program (438 of them with a `manual:` note, for a case bcapture did not record), 114
 record our own build's output checked by decoding it with the reference, and 16 name
-no reference (`none`): Breenix-only cases with no reference golden. 582 of 14,073
-cases have no ORACLE row (582 of the 1,057 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 581 of 14,111
+cases have no ORACLE row (581 of the 1,057 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

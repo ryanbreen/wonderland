@@ -43,13 +43,19 @@ impl Volume<'_> {
     /// block that lists the blocks after the table, each of which lists its copies
     /// in other groups.
     pub fn make_room_inode(&mut self) -> Result<()> {
+        self.near = self.disk.first;
+        let at = self.fresh(1)?.start;
+        let inode = self.new_inode(0o100600, 1, 0);
+        self.redo = true;
+        self.list_room(at, inode)
+    }
+    /// Write that inode, with the list in a block that is free.
+    pub fn list_room(&mut self, at: usize, mut inode: Vec<u8>) -> Result<()> {
         let size = self.disk.size;
         let per = size / 4;
         let reserved = word(&self.disk.sb, 206);
         let copies = self.places_of_room();
         let mut double = vec![0; size];
-        self.near = self.disk.first;
-        let at = self.fresh(1)?.start;
         for i in 0..reserved {
             let first = copies[0] + i;
             put32(&mut double, (first - self.disk.first - 1) % per * 4, first);
@@ -60,14 +66,14 @@ impl Volume<'_> {
             self.stage(first, list);
         }
         self.stage(at, double);
-        let mut inode = self.new_inode(0o100600, 1, (12 + per + per * per) * size);
+        let bytes = (12 + per + per * per) * size;
+        put32(&mut inode, 4, bytes & 0xffff_ffff);
+        put32(&mut inode, 108, bytes >> 32);
         put32(&mut inode, 32, 0);
         inode[40..100].fill(0);
         put32(&mut inode, 40 + 13 * 4, at);
         self.hold(&mut inode, 1 + reserved * copies.len());
-        self.stage_inode(ROOM, inode)?;
-        self.redo = true;
-        Ok(())
+        self.stage_inode(ROOM, inode)
     }
     /// Where the room for the group table to grow begins, in the first group and
     /// in each with a copy.

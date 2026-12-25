@@ -138,11 +138,17 @@ impl Volume<'_> {
     }
     /// How many blocks nothing uses.
     pub fn room(&self) -> usize {
+        if let Some(free) = &self.free {
+            return free.left;
+        }
         self.disk.blocks - self.disk.first - self.blocks.len()
     }
     /// End the check because there is no room for copies.
     fn no_room(&mut self, need: usize) -> Result<Error> {
         let free = self.room();
+        if self.free.is_some() {
+            return Ok(Error::other(Halt::Stopped));
+        }
         self.forget();
         self.tally.errors = true;
         self.say(&format!(
@@ -156,10 +162,17 @@ impl Volume<'_> {
         self.fresh_below(self.disk.blocks, want)
     }
     /// The same for what has only 32 bits for the number of a block.
-    fn fresh_low(&mut self, want: usize) -> Result<Range<usize>> {
+    pub fn fresh_low(&mut self, want: usize) -> Result<Range<usize>> {
         self.fresh_below(self.disk.blocks.min(1 << 32), want)
     }
     fn fresh_below(&mut self, end: usize, want: usize) -> Result<Range<usize>> {
+        if let Some(free) = &mut self.free {
+            let Some(found) = free.take(end, want) else {
+                return Err(self.no_room(want)?);
+            };
+            self.taken.claim(found.start, found.len(), |_| {});
+            return Ok(found);
+        }
         let mut found = self.unspared_gap(end, want);
         if found.is_none() {
             found = self.blocks.gap(self.near, end, want);
@@ -208,7 +221,7 @@ impl Volume<'_> {
         self.lead(n, &inode)
     }
     /// Have blocks hold what others hold now.
-    fn copy(&mut self, from: usize, to: usize, count: usize) {
+    pub fn copy(&mut self, from: usize, to: usize, count: usize) {
         let mut at = 0;
         let mut runs = Vec::new();
         while at < count {
@@ -563,7 +576,7 @@ impl Volume<'_> {
         if let Some(at) = place.and_then(|place| pool.known.remove(&place)) {
             return Ok(at);
         }
-        if self.room() <= self.owed {
+        if self.free.is_none() && self.room() <= self.owed {
             let old = pool.rest.pop();
             if let Some(at) = old.or_else(|| pool.known.pop_last().map(|(_, at)| at)) {
                 return Ok(at);

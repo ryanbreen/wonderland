@@ -283,6 +283,140 @@ fn linux(head: &[u8]) -> Option<Vec<u8>> {
         .or_else(|| f2fs(head))
         .or_else(|| erofs(head))
         .or_else(|| volumes(head))
+        .or_else(|| jfs(head))
+        .or_else(|| reiser(head))
+        .or_else(|| ufs(head))
+}
+
+/// Images that mkfs.jfs wrote, with and without a label.
+fn jfs(head: &[u8]) -> Option<Vec<u8>> {
+    let block = head.get(0x8000..)?.strip_prefix(b"JFS1")?;
+    let mut out = b"JFS2 filesystem image".to_vec();
+    let label = string(block.get(148..)?, 16);
+    if !label.is_empty() {
+        out.extend(b" (label \"");
+        out.extend(label);
+        out.extend(b"\")");
+    }
+    say!(
+        out,
+        ", {} blocks, blocksize {}",
+        le64(block, 4)?,
+        le32(block, 12)?
+    );
+    Some(out)
+}
+
+/// Images that mkreiserfs wrote, in both formats, with journals of two sizes and
+/// with each hash.
+fn reiser(head: &[u8]) -> Option<Vec<u8>> {
+    let block = head.get(65536..)?;
+    let magic = block.get(52..)?;
+    if magic.starts_with(b"ReIsErFs") {
+        return Some(b"ReiserFS V3.5".to_vec());
+    }
+    if magic.starts_with(b"ReIsEr2Fs") {
+        return Some(b"ReiserFS V3.6".to_vec());
+    }
+    let mut out = b"ReiserFS V3.6.19".to_vec();
+    if !magic.starts_with(b"ReIsEr3Fs") {
+        return None;
+    }
+    say!(
+        out,
+        " block size {} num blocks {}",
+        le16(block, 44)?,
+        le32(block, 0)?
+    );
+    out.extend(match le32(block, 64)? {
+        1 => &b" tea hash"[..],
+        2 => b" yura hash",
+        3 => b" r5 hash",
+        _ => b"",
+    });
+    Some(out)
+}
+
+/// FreeBSD's manual page fs(5), and images that makefs wrote. The first version is
+/// 8 KiB from the start, and the second one 64.
+fn ufs(head: &[u8]) -> Option<Vec<u8>> {
+    let magic = |at, number: u32| {
+        let bytes: [u8; 4] = field(head, at + 1372)?;
+        let little = u32::from_le_bytes(bytes) == number;
+        let found = little || u32::from_be_bytes(bytes) == number;
+        found.then(|| (&head[at..], little))
+    };
+    let new = magic(65536, 0x1954_0119);
+    let ((block, little), new) = match new {
+        Some(found) => (found, true),
+        None => (magic(8192, 0x0001_1954)?, false),
+    };
+    let word = |at| match little {
+        true => le32(block, at),
+        false => be32(block, at),
+    };
+    let wide = |at| {
+        let bytes = field(block, at)?;
+        Some(match little {
+            true => u64::from_le_bytes(bytes),
+            false => u64::from_be_bytes(bytes),
+        })
+    };
+    let order = if little { "little" } else { "big" };
+    let mut out = b"Unix Fast File system ".to_vec();
+    let words = if new { "[v2]" } else { "[v1]" };
+    let comma = if new { "" } else { "," };
+    say!(out, "{words} ({order}-endian){comma} last mounted on ");
+    out.extend(string(block.get(212..)?, 468));
+    let volume = string(block.get(680..)?, 32);
+    if new && !volume.is_empty() {
+        out.extend(b", volume name ");
+        out.extend(volume);
+    }
+    let time = if new { wide(1072)? as u32 } else { word(32)? };
+    say!(
+        out,
+        ", last written at {}, clean flag {}",
+        date(time),
+        *block.get(209)?
+    );
+    let blocks = if new {
+        say!(out, ", readonly flag {}", *block.get(210)?);
+        [wide(1080)?, wide(1088)?]
+    } else {
+        [word(36)?.into(), word(40)?.into()]
+    };
+    say!(
+        out,
+        ", number of blocks {}, number of data blocks {}",
+        blocks[0],
+        blocks[1]
+    );
+    say!(out, ", number of cylinder groups {}", word(44)?);
+    say!(
+        out,
+        ", block size {}, fragment size {}",
+        word(48)?,
+        word(52)?
+    );
+    if new {
+        say!(out, ", average file size {}", word(1196)?);
+        say!(out, ", average number of files in dir {}", word(1200)?);
+        say!(out, ", pending blocks to free {}", wide(1104)?);
+        say!(out, ", pending inodes to free {}", word(1112)?);
+        say!(out, ", system-wide uuid {:x}", wide(712)?);
+    }
+    say!(out, ", minimum percentage of free blocks {}", word(60)?);
+    if !new {
+        say!(out, ", rotational delay {}ms", word(64)?);
+        say!(out, ", disk rotational speed {}rps", word(68)?);
+    }
+    match word(128)? {
+        0 => out.extend(b", TIME optimization"),
+        1 => out.extend(b", SPACE optimization"),
+        _ => {}
+    }
+    Some(out)
 }
 
 /// The Linux kernel's "ext4 Data Structures and Algorithms", "Super Block".

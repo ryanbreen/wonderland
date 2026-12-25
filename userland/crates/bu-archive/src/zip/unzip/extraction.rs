@@ -364,13 +364,13 @@ impl Extraction {
         }
         let attr = self.attributes(o, f, false);
         let notes = out.out.finish(&self.dest, &attr, &told, replace);
-        if open {
-            talk.say(&[b"\n"])?;
-        }
-        match notes {
+        // The file has its place now. A reader who has seen enough still gets the notes.
+        let said = if open { talk.say(&[b"\n"]) } else { Ok(()) };
+        let noted = match notes {
             Ok(notes) => notes.iter().try_for_each(|note| talk.note(note)),
             Err(note) => talk.note(&note),
-        }
+        };
+        said.and(noted)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -400,7 +400,7 @@ impl Extraction {
             return talk.note(&Note(text, 2));
         };
         let mismatch = |err: &io::Error| err.get_ref().is_some_and(|e| e.is::<decode::Mismatch>());
-        if open {
+        let announce = |talk: &mut Talk| {
             let terminal = io::stdout().is_terminal();
             talk.say(&[&progress(o, e, shown(&told, terminal))])?;
             if result.as_ref().err().is_none_or(mismatch) {
@@ -409,12 +409,15 @@ impl Extraction {
             if result.is_ok() {
                 talk.say(&[b"\n"])?;
             }
-        }
-        if let Err(err) = result {
-            damaged(talk, e, &told, open, &err)?;
+            Ok(())
+        };
+        // A link that was announced is made, also if the reader has seen enough.
+        let mut said = if open { announce(talk) } else { Ok(()) };
+        if let Err(err) = &result {
+            said = said.and_then(|()| damaged(talk, e, &told, open, err));
             // The reference makes a link with a wrong checksum, too.
-            if !mismatch(&err) {
-                return Ok(());
+            if !mismatch(err) {
+                return said;
             }
         }
         if !stays(&name, &target) {
@@ -422,7 +425,7 @@ impl Extraction {
             let start = b"error:  no symbolic link ";
             let end = b"\n        The target is outside the extraction directory\n";
             let text = [start, &told[..], b" -> ", &target, end].concat();
-            return talk.note(&Note(text, 2));
+            return said.and(talk.note(&Note(text, 2)));
         }
         self.waiting.insert(name.clone());
         self.links.push(Link {
@@ -430,13 +433,26 @@ impl Extraction {
             target,
             replace,
         });
-        Ok(())
+        said
     }
 
-    /// Make the links, and then complete the directories.
-    pub fn finish(self, o: &Options, talk: &mut Talk) -> Result<()> {
-        if o.quiet == 0 && !self.links.is_empty() {
-            talk.say(&[b"finishing deferred symbolic links:\n"])?;
+    /// Make the links, and then complete the directories. Both are done to the end, also when
+    /// nobody reads on: `said` is the failure that ended the members, or a line here fails.
+    /// Only the notes go out then. The result is the first failure.
+    pub fn finish(self, o: &Options, talk: &mut Talk, mut said: Result<()>) -> Result<()> {
+        let say = |talk: &mut Talk, said: &mut Result<()>, parts: &[&[u8]]| {
+            if o.quiet == 0 && said.is_ok() {
+                *said = talk.say(parts);
+            }
+        };
+        let note = |talk: &mut Talk, said: &mut Result<()>, note: &Note| {
+            let noted = talk.note(note);
+            if said.is_ok() {
+                *said = noted;
+            }
+        };
+        if !self.links.is_empty() {
+            say(talk, &mut said, &[b"finishing deferred symbolic links:\n"]);
         }
         for Link {
             name,
@@ -448,8 +464,8 @@ impl Extraction {
             let place = match self.dest.place(name, name, true) {
                 Ok(Some(place)) => place,
                 Ok(None) => continue,
-                Err(note) => {
-                    talk.note(&note)?;
+                Err(reason) => {
+                    note(talk, &mut said, &reason);
                     continue;
                 }
             };
@@ -458,15 +474,18 @@ impl Extraction {
                 result = place.back_up(o.existing == Existing::Replace);
             }
             if let Err(err) = result.and_then(|()| place.link(target, *replace)) {
-                talk.note(&trouble("cannot create", &told, &err))?;
-            } else if o.quiet == 0 {
+                note(talk, &mut said, &trouble("cannot create", &told, &err));
+            } else {
                 let terminal = io::stdout().is_terminal();
                 let name = column(shown(&told, terminal));
-                talk.say(&[b"  ", &name, b" -> ", &shown(target, terminal), b"\n"])?;
+                let parts = [b"  ", &name[..], b" -> ", &shown(target, terminal), b"\n"];
+                say(talk, &mut said, &parts);
             }
         }
-        let notes = self.dest.finish();
-        notes.iter().try_for_each(|note| talk.note(note))
+        for reason in self.dest.finish() {
+            note(talk, &mut said, &reason);
+        }
+        said
     }
 }
 
