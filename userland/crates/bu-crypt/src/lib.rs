@@ -164,7 +164,8 @@ fn is_bigcrypt(stored: &[u8]) -> bool {
 fn own_setting(stored: &[u8]) -> Option<&str> {
     let stored = std::str::from_utf8(stored).ok().filter(|text| text.is_ascii())?;
     if !stored.starts_with("$5$") && !stored.starts_with("$6$") {
-        let whole = is_des(stored.as_bytes())
+        // BSDI's form with no rounds is a setting that nobody can use.
+        let whole = is_des(stored.as_bytes()) && !stored.starts_with("_....")
             || older::is_md5(stored)
             || older::is_nt(stored)
             || bcrypt::whole(stored)
@@ -447,6 +448,11 @@ mod tests {
             assert!(!can_check(&[hash, b"."].concat()));
             // A character that no hash has there.
             assert!(!can_check(&[&hash[..end - 1], b"-"].concat()));
+        }
+        // No password makes these: unused bits in the salt of bcrypt, and no rounds.
+        for hash in ["$2b$05$wkypjhhDy9FA9DUSMDVUl/RMb0stHe98qEdTXOl7O641JRq0FQLs2", "_....PiynaZFfEEVWh3I"] {
+            assert!(!can_check(hash.as_bytes()), "{hash}");
+            assert_eq!(check(hash.as_bytes(), b"first-secret"), NOBODY);
         }
         let tail = OWN[7].rsplit(|&b| b == b'$').next().unwrap();
         for setting in ["$6$$", "$6$rounds=999$salt$", "$6$rounds=05000$salt$", "$6$rounds=5000$",

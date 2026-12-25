@@ -10,8 +10,9 @@ struct Pair {
     private: &'static str,
     normal_row: fn(&[u8]) -> Option<Row>,
     private_row: fn(&[u8]) -> Option<Row>,
-    /// The command that repairs the pair.
+    /// The commands that repair the pair.
     checker: &'static str,
+    editor: &'static str,
 }
 const USERS: Pair = Pair {
     normal: "passwd",
@@ -19,6 +20,7 @@ const USERS: Pair = Pair {
     normal_row: check::passwd_row,
     private_row: check::shadow_row,
     checker: "pwck",
+    editor: "vipw",
 };
 const GROUPS: Pair = Pair {
     normal: "group",
@@ -26,6 +28,7 @@ const GROUPS: Pair = Pair {
     normal_row: check::group_row,
     private_row: check::gshadow_row,
     checker: "grpck",
+    editor: "vigr",
 };
 
 fn open(root: &Path, name: &str) -> Result<Option<Lines>> {
@@ -117,29 +120,56 @@ fn protect(root: &Path, pair: &Pair, mut public: Lines, hidden: Option<Lines>) -
     for entry in &added {
         hidden.add(entry);
     }
+    let mut files = [public, hidden];
+    check::fits(&files)?;
     if made {
+        let [_, hidden] = &mut files;
         ac::replace(root, pair.private, &hidden.bytes(), 0o600, &mut || Ok(()))?;
         hidden.changed = false;
         hidden.was = hidden.bytes();
     }
-    // The receiving copy is durable before any original value goes, so a crash
-    // between the two writes leaves a conversion that can be repeated. The old
-    // passwd can have a hash, so its copy is for root alone.
-    check::write(&[public, hidden], if users { 0o600 } else { 0o777 })
+    // The receiving copy is durable before any original value goes. When the second
+    // write fails, or never comes, the logins take the passwords that are still in
+    // passwd, and the conversion can be repeated. The old passwd can have a hash, so
+    // its copy is for root alone.
+    check::write(&files, if users { 0o600 } else { 0o777 })
 }
 
-/// Give each password back, and remove the protected file.
+/// Give each password back, and remove the protected file. No copy of that stays, so
+/// a damaged or repeated line of an account whose password is there stops this.
 fn expose(pair: &Pair, mut public: Lines, hidden: &Lines) -> Result<()> {
-    let mut passwords = HashMap::new();
-    for row in hidden.lines.iter().flatten().filter_map(|line| (pair.private_row)(line)) {
-        passwords.entry(row[0].clone()).or_insert(row[1].clone());
+    let name = |line: &[u8]| line.split(|b| *b == b':').next().unwrap_or_default().to_vec();
+    let mut theirs: HashMap<Vec<u8>, Vec<&[u8]>> = HashMap::new();
+    for line in hidden.lines.iter().flatten() {
+        theirs.entry(name(line)).or_default().push(line);
     }
-    for (at, mut row) in entries(&public, pair)? {
+    entries(&public, pair)?;
+    for at in 0..public.lines.len() {
+        let line = public.lines[at].clone().unwrap_or_default();
         // Any other field than x is the password already.
-        if let Some(password) = passwords.get(&row[0]).filter(|_| row[1] == b"x") {
-            row[1] = password.clone();
-            public.set(at, &row);
+        if check::is_nis(&line) || line.split(|b| *b == b':').nth(1) != Some(b"x") {
+            continue;
         }
+        let Some(lines) = theirs.get(&name(&line)) else {
+            continue;
+        };
+        let secret = match lines[..] {
+            [one] => (pair.private_row)(one),
+            _ => None,
+        };
+        let row = (pair.normal_row)(&line);
+        let file = if row.is_none() { pair.normal } else { pair.private };
+        let (Some(mut row), Some(secret)) = (row, secret) else {
+            return Err(Kind::Status(3).with(format!(
+                "/etc/{file} has a damaged line of '{}', or more than one, and the password would \
+                 be lost; {} or {} can repair that",
+                shown(&name(&line)),
+                pair.checker,
+                pair.editor
+            )));
+        };
+        row[1] = secret[1].clone();
+        public.set(at, &row);
     }
     check::write(&[public], 0o777)?;
     fs::remove_file(&hidden.path).map_err(ioerr)?;

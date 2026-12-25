@@ -1,6 +1,7 @@
 //! The account files under `/etc`, or under the tree that -R names: their
 //! locks, their owners and modes, and replacing them whole.
 use crate::{home_path, parse};
+use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::os::fd::AsFd;
@@ -202,36 +203,48 @@ pub fn login_passwd(bytes: &[u8]) -> String {
     out
 }
 
-/// On a system without shadow(5), passwd(5) has the passwords, and nothing has an
-/// age. This gives the pair that the system would have with one.
-fn unshadowed(passwd: &str) -> (String, String) {
-    let (mut public, mut shadow) = (String::new(), String::new());
+/// The pair of files as if each password were in shadow(5). A field of passwd(5)
+/// other than x is the password itself. Without a shadow file, every password is
+/// there, and nothing has an age. With one, pwconv(8) or pwunconv(8) stopped halfway:
+/// the password in passwd counts, with the aging of the line in shadow. An empty
+/// field does not count against such a line.
+fn paired(passwd: &str, shadow: Option<&str>) -> (String, String) {
+    let mut public = String::new();
+    let mut own = BTreeMap::new();
     for line in passwd.lines() {
         match line.splitn(3, ':').collect::<Vec<_>>()[..] {
             [name, password, rest] => {
                 public += &format!("{name}:x:{rest}\n");
-                shadow += &format!("{name}:{password}:::::::\n");
+                if password != "x" || shadow.is_none() {
+                    own.insert(name, password);
+                }
             }
             _ => public += &format!("{line}\n"),
         }
     }
-    (public, shadow)
-}
-
-/// Whether a system has no shadow(5), as pwunconv(8) leaves it.
-pub fn lacks_shadow(root: &Path) -> bool {
-    let found = fs::symlink_metadata(root.join("etc/shadow"));
-    found.is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+    let mut hidden = String::new();
+    for line in shadow.unwrap_or_default().lines() {
+        let password = own.remove(line_name(line)).filter(|password| !password.is_empty());
+        match (password, &line.splitn(3, ':').collect::<Vec<_>>()[..]) {
+            (Some(password), [name, _, rest]) => hidden += &format!("{name}:{password}:{rest}\n"),
+            _ => hidden += &format!("{line}\n"),
+        }
+    }
+    for (name, password) in own {
+        hidden += &format!("{name}:{password}:::::::\n");
+    }
+    (public, hidden)
 }
 
 impl Database {
     pub fn read_for_login(root: &Path) -> Result<Self> {
         let passwd = login_passwd(&read_bytes(root, "passwd", 0o644)?);
         let group = read_file(root, "group", 0o644)?;
-        let (passwd, shadow) = match lacks_shadow(root) {
-            true => unshadowed(&passwd),
-            false => (passwd, read_file(root, "shadow", 0o600)?),
+        let shadow = match fs::symlink_metadata(root.join("etc/shadow")) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            _ => Some(read_file(root, "shadow", 0o600)?),
         };
+        let (passwd, shadow) = paired(&passwd, shadow.as_deref());
         Ok(Self {
             passwd,
             group,

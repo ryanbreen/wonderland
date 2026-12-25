@@ -4,6 +4,7 @@
 use bu_sys::{accounts::lock_whole_file, Entry};
 use bu_time::{Timestamp, Zone};
 use std::{
+    collections::HashSet,
     ffi::{OsStr, OsString},
     fs::{File, Permissions},
     io::{self, Read, Write},
@@ -189,25 +190,30 @@ impl Place<'_> {
         (&read).take(16).read_to_end(&mut text).map_err(failed)?;
         let sign = text.strip_prefix(b"+");
         let before = value(sign.unwrap_or(&text));
-        let mut around = sign.is_some() && before.is_some();
+        let around = sign.is_some() && before.is_some();
         let first = before.filter(|&number| number < last).unwrap_or(0) + 1;
-        if around {
-            // `maxseq` can be higher than when every number had its log. The last
-            // number has none then, and those behind the old end are free.
-            let (log, end) = names.expand(self.file, Some(&path(last)));
-            around = end.is_none_or(|end| way.has(&log, end));
-        }
-        let mut next = first;
-        let (made, log, number) = loop {
-            let number = path(next);
+        let attempt = |number: u64, replace: bool| {
+            let number = path(number);
             let (mut log, end) = names.expand(self.file, Some(&number));
             let mut made = way.clone();
-            if made.log(&mut log, end, around)? {
-                break (made, log, number);
+            let done = made.log(&mut log, end, replace)?;
+            Ok::<_, String>(done.then_some((made, log, number)))
+        };
+        let mut found = if around { None } else { attempt(first, false)? };
+        if found.is_none() {
+            // The sign says that every number had a log. Since then `maxseq` can be
+            // higher, and a log can be gone, so look at all of them again.
+            for number in self.free(names, way, first, last) {
+                found = attempt(number, false)?;
+                if found.is_some() {
+                    break;
+                }
             }
-            next = if next < last { next + 1 } else { 1 };
-            // Every number has its log.
-            around = next == first;
+        }
+        let around = found.is_none();
+        let (made, log, number) = match found {
+            Some(found) => found,
+            None => attempt(first, true)?.ok_or("no number for an I/O log")?,
         };
         let sign = if around { "+" } else { "" };
         // With the sign it has no line break, as the original takes 7 bytes at most.
@@ -217,6 +223,35 @@ impl Place<'_> {
         file.write_all(text.as_bytes()).map_err(failed)?;
         file.set_len(text.len() as u64).map_err(failed)?;
         Ok((made, log, number))
+    }
+
+    /// The numbers from `first` on, and then from 1, for which no folder is seen. This
+    /// makes nothing, and reads each directory of folders once, because a system can
+    /// have very many logs. One that cannot be read says nothing about its numbers.
+    fn free<'n>(
+        &'n self,
+        names: &'n Names,
+        way: &'n Way,
+        first: u64,
+        last: u64,
+    ) -> impl Iterator<Item = u64> + 'n {
+        let mut seen = (PathBuf::new(), Ok(HashSet::new()));
+        (first..=last).chain(1..first).filter(move |&number| {
+            let (log, end) = names.expand(self.file, Some(&path(number)));
+            let folder = folder(&log, end.unwrap_or(log.len()));
+            let (Some(name), Some(dir)) = (folder.file_name(), folder.parent()) else {
+                return true;
+            };
+            let dir = way.path.join(dir);
+            if seen.0 != dir {
+                let names = std::fs::read_dir(&dir);
+                let names = names.and_then(|all| {
+                    all.map(|entry| Ok(entry?.file_name())).collect::<io::Result<_>>()
+                });
+                seen = (dir, names);
+            }
+            !seen.1.as_ref().is_ok_and(|names| names.contains(name))
+        })
     }
 
     /// Whether what this user has cannot be changed by others.
@@ -260,6 +295,11 @@ fn relative(path: &[u8]) -> &Path {
     let end = path.iter().rev().take_while(|&&b| b == b'/').count();
     Path::new(OsStr::from_bytes(&path[start..path.len().saturating_sub(end).max(start)]))
 }
+/// The folder of a number, which ends at `end` in the path of a log.
+fn folder(log: &[u8], end: usize) -> &Path {
+    let rest = log[end..].iter().position(|&b| b == b'/');
+    relative(&log[..rest.map_or(log.len(), |rest| end + rest)])
+}
 /// Where the last name in a path starts.
 fn behind_slash(path: &[u8]) -> usize {
     path.iter().rposition(|&b| b == b'/').map_or(0, |at| at + 1)
@@ -288,17 +328,6 @@ impl Way<'_> {
     }
     fn failed(&self, name: &OsStr, what: &str, e: &io::Error) -> String {
         format!("unable to {what} {}: {}", self.path.join(name).display(), text(e))
-    }
-    /// Whether the folder of a number is there, or something else in its place. This
-    /// makes nothing. `number` is where the number ends in the path.
-    fn has(&self, file: &[u8], number: usize) -> bool {
-        let rest = file[number..].iter().position(|&b| b == b'/');
-        let folder = relative(&file[..rest.map_or(file.len(), |rest| number + rest)]);
-        let entry = Entry {
-            parent: Some(self.end()),
-            name: folder,
-        };
-        !entry.status().is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
     }
     /// Go to the directory of a log, and make it. `number` is where the number in
     /// its path ends. If the folder of that number is there, and no old log is to
@@ -564,6 +593,10 @@ mod tests {
         // With a higher end, the numbers behind the old one come first.
         let more = [4, 5, 1].map(|number| format!("sh/00/00/0{number}"));
         assert_eq!([(); 3].map(|()| id("%{command}/%{seq}", 5)), more);
+        // So does one between others, though the last number has a log.
+        std::fs::remove_dir_all(root.join("far/00/00/04")).unwrap();
+        std::fs::write(&seq, "+000001").unwrap();
+        assert_eq!([(); 3].map(|()| id("%{command}/%{seq}", 5)), [&more[0], &more[1], &more[2]].map(Clone::clone));
         std::fs::remove_dir_all(root.join("far/00/00/04")).unwrap();
         std::fs::remove_dir_all(root.join("far/00/00/05")).unwrap();
         // The end of the numbers alone is no reason to replace a log.

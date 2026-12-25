@@ -1,6 +1,7 @@
 //! What no recorded output can hold: a hash with a random salt, and the
 //! methods that this mkpasswd does not have.
-use std::process::{Command, Output};
+use std::io::Write;
+use std::process::{Command, Output, Stdio};
 
 fn run(args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_mkpasswd"))
@@ -54,5 +55,42 @@ fn a_method_that_is_not_here_is_an_error() {
         assert_eq!(String::from_utf8(output.stderr).unwrap(), text, "{args:?}");
         assert!(output.status.code() == Some(1) && output.stdout.is_empty(), "{args:?}");
         assert!(!String::from_utf8(run(&["-m", "help"]).stdout).unwrap().contains(name));
+    }
+}
+
+/// The original makes the hash of an empty password here.
+#[test]
+fn an_input_without_a_byte_is_no_password() {
+    for args in [&["-s"][..], &["-P", "0"], &[]] {
+        let run = |input: Stdio| {
+            let mut command = Command::new(env!("CARGO_BIN_EXE_mkpasswd"));
+            command.env_remove("MKPASSWD_OPTIONS").args(["-5", "-S", "abcdefgh"]).args(args);
+            command.stdin(input).output().unwrap()
+        };
+        let output = run(Stdio::null());
+        assert!(output.status.code() == Some(1) && output.stdout.is_empty(), "{args:?} {output:?}");
+        assert!(output.stderr.ends_with(b"mkpasswd: cannot read password\n"), "{args:?} {output:?}");
+        // An empty line is an empty password.
+        let (reader, mut writer) = std::io::pipe().unwrap();
+        writer.write_all(b"\n").unwrap();
+        drop(writer);
+        assert_eq!(run(reader.into()).stdout, b"$1$abcdefgh$M55TzYaaccxVGbptZWaxX/\n", "{args:?}");
+    }
+}
+
+#[test]
+fn rounds_go_into_a_setting_that_names_none() {
+    for (rounds, setting, start) in [
+        ("1200", "$6$abcdefgh", Some("$6$rounds=1200$abcdefgh$")),
+        ("1200", "$5$rounds=1200$abcdefgh", Some("$5$rounds=1200$abcdefgh$")),
+        ("0", "$6$rounds=1300$abcdefgh", Some("$6$rounds=1300$abcdefgh$")),
+        ("0", "$6$abcdefgh", Some("$6$abcdefgh$")),
+        ("1200", "$6$rounds=1300$abcdefgh", None),
+        ("999", "$6$abcdefgh", None),
+    ] {
+        let output = run(&["-R", rounds, "-S", setting, "secret"]);
+        let made = String::from_utf8(output.stdout).unwrap();
+        assert_eq!(output.status.success(), start.is_some(), "{rounds} {setting}");
+        assert!(made.starts_with(start.unwrap_or("")), "{rounds} {setting} {made}");
     }
 }

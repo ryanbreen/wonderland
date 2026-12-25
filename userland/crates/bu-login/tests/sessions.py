@@ -2,7 +2,7 @@
 
 The first argument is a directory of Linux builds: login, su, runuser, agetty,
 sulogin, vlock, chpasswd, deluser, addgroup, delgroup, useradd, groupadd,
-userdel, and pwunconv. The test replaces /etc/passwd, so it runs only where /.dockerenv exists. The container needs the
+userdel, pwconv, and pwunconv. The test replaces /etc/passwd, so it runs only where /.dockerenv exists. The container needs the
 SYS_TTY_CONFIG and SYS_RESOURCE capabilities (vhangup, and raising a limit).
 """
 import fcntl
@@ -552,13 +552,25 @@ def test_vlock():
 
 def test_without_shadow():
     # pwunconv(8) leaves the hashes in passwd, and every program finds them there.
+    # So they do when pwconv(8) has made shadow and cannot write passwd.
     subprocess.run([BINS / "pwunconv"], check=True)
     assert not Path("/etc/shadow").exists()
-    assert b"\r\n2001\r" in Terminal("/bin/su", "ua", "-c", "id -u", uid=2002).password().end(0)
-    Terminal("/bin/su", "ua", uid=2002).password(b"wrong").end(1)
-    t = Terminal(BINS / "sulogin", "-e").password(ROOT_PW, b"continue): ")
-    t.expect(b"# ").send(b"exit\n").end(0)
-    Terminal(BINS / "vlock", uid=2001).expect(b"unlock it.").send(b"\n").password().end(0)
+    for halfway in (False, True):
+        if halfway:
+            Path("/etc/passwd-").unlink()
+            Path("/etc/passwd-").mkdir()
+            assert subprocess.run([BINS / "pwconv"], capture_output=True).returncode == 5
+            Path("/etc/passwd-").rmdir()
+            assert Path("/etc/shadow").exists() and "ua:$" in Path("/etc/passwd").read_text()
+        assert b"\r\n2001\r" in Terminal("/bin/su", "ua", "-c", "id -u", uid=2002).password().end(0)
+        Terminal("/bin/su", "ua", uid=2002).password(b"wrong").end(1)
+        t = Terminal(BINS / "sulogin", "-e").password(ROOT_PW, b"continue): ")
+        t.expect(b"# ").send(b"exit\n").end(0)
+        Terminal(BINS / "vlock", uid=2001).expect(b"unlock it.").send(b"\n").password().end(0)
+    subprocess.run([BINS / "pwconv"], check=True)
+    assert "ua:x:" in Path("/etc/passwd").read_text()
+    Terminal("/bin/su", "ua", "-c", "true", uid=2002).password().end(0)
+    Path("/etc/shadow").unlink()
     # A lost shadow file is not the same: x is the password of nobody.
     put("/etc/passwd", "root:x:0:0::/root:/bin/sh\nua:x:2001:2001::/home/ua:/bin/sh\n"
         "ub:x:2002:2002::/home/ub:/bin/sh\n")

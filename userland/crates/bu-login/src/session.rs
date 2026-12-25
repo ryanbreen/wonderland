@@ -192,31 +192,27 @@ pub fn inspect(root: &Path, name: &str) -> Result<Status> {
     })
 }
 
-/// The file with the passwords, as bytes, whatever its mode: shadow(5), or passwd(5)
-/// on a system without one. There, x stands for a password that is elsewhere, and so
-/// for none.
-fn password_file(root: &Path) -> Vec<u8> {
-    match bu_accounts::lacks_shadow(root) {
-        true => {
-            let text = fs::read(root.join("etc/passwd")).unwrap_or_default();
-            let rows = text.split(|&b| b == b'\n').map(|row| {
-                let mut fields = row.splitn(3, |&b| b == b':');
-                let name = fields.next().unwrap_or_default();
-                let password = fields.next().filter(|field| *field != b"x").unwrap_or(b"!");
-                [name, password, b""].join(&b':')
-            });
-            rows.collect::<Vec<_>>().join(&b'\n')
-        }
-        false => fs::read(root.join("etc/shadow")).unwrap_or_default(),
-    }
+/// The rows with passwords, as bytes, whatever the modes of the files: those of
+/// shadow(5), and those of passwd(5), where x stands for a password that is
+/// elsewhere, and so for none.
+fn password_rows(root: &Path) -> Vec<u8> {
+    let read = |name: &str| fs::read(root.join("etc").join(name)).unwrap_or_default();
+    let text = read("passwd");
+    let rows = text.split(|&b| b == b'\n').map(|row| {
+        let mut fields = row.splitn(3, |&b| b == b':');
+        let name = fields.next().unwrap_or_default();
+        let password = fields.next().filter(|field| *field != b"x").unwrap_or(b"!");
+        [name, password, b""].join(&b':')
+    });
+    rows.chain([read("shadow")]).collect::<Vec<_>>().join(&b'\n')
 }
 
-/// Whether a row of the shadow file names `name` with a password in it,
+/// Whether a row of these files names `name` with a password in it,
 /// whether or not `inspect` can check it: a second field that is not empty
 /// and does not start with `!` or `*` (shadow(5)). A hash of another method still
 /// counts. A file that cannot be read holds no password.
 pub fn holds_password(root: &Path, name: &str) -> bool {
-    let text = password_file(root);
+    let text = password_rows(root);
     text.split(|&b| b == b'\n').any(|row| {
         let mut fields = row.split(|&b| b == b':');
         fields.next() == Some(name.as_bytes())
@@ -229,7 +225,7 @@ pub fn holds_password(root: &Path, name: &str) -> bool {
 /// Whether some account that is not locked has a hash of a method that this build
 /// does not know.
 pub fn unknown_methods(root: &Path) -> bool {
-    let text = password_file(root);
+    let text = password_rows(root);
     let mut fields = text.split(|&b| b == b'\n').filter_map(|row| row.split(|&b| b == b':').nth(1));
     fields.any(|field| bu_crypt::is_hash(field) && !bu_crypt::knows(field))
 }

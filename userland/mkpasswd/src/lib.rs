@@ -74,11 +74,16 @@ fn refused(function: &str) -> Failure {
     Failure::Bare(format!("{function}: Invalid argument\n").into(), 2)
 }
 
-/// The first line of the input, without the end of the line.
+/// The first line of the input, without the end of the line. An input that ends
+/// before its first byte is an error, because a command that failed to give the
+/// password would otherwise lead to the hash of an empty one.
 fn read_line(input: &mut dyn Read) -> io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
     io::BufReader::new(input.take((bu_crypt::MAX_PASSWORD + 2) as u64))
         .read_until(b'\n', &mut bytes)?;
+    if bytes.is_empty() {
+        return Err(io::ErrorKind::UnexpectedEof.into());
+    }
     if let Some(end) = bytes.iter().position(|b| matches!(b, b'\n' | b'\r')) {
         bytes.truncate(end);
     }
@@ -219,7 +224,8 @@ fn setting(method: &Method, rounds: u32, salt: Option<&OsStr>) -> Result<String,
 }
 
 /// Check a whole setting. It cannot replace a method or a number of rounds
-/// that is named besides, and SHA-crypt keeps its length of the salt.
+/// that is named besides, and SHA-crypt keeps its length of the salt. A setting
+/// of SHA-crypt that names no rounds gets those.
 fn whole(salt: &str, method: Option<&Method>, rounds: Option<u32>) -> Result<String, Failure> {
     if let Some((name, _)) = LACKING.iter().find(|(_, prefix)| salt.starts_with(prefix)) {
         return Err(lacks(name));
@@ -231,7 +237,10 @@ fn whole(salt: &str, method: Option<&Method>, rounds: Option<u32>) -> Result<Str
         return Err("invalid or conflicting method".into());
     }
     let cost = tail.strip_prefix("rounds=").unwrap_or(tail).split_once('$');
-    if rounds.is_some_and(|n| cost.and_then(|cost| cost.0.parse().ok()) != Some(n)) {
+    let open = matches!(prefix, "$5$" | "$6$") && !tail.starts_with("rounds=");
+    // 0 stands for the usual number, as if there were no option.
+    let rounds = rounds.filter(|n| *n != 0);
+    if !open && rounds.is_some_and(|n| cost.and_then(|cost| cost.0.parse().ok()) != Some(n)) {
         return Err("conflicting rounds".into());
     }
     if let "$5$" | "$6$" = prefix {
@@ -239,6 +248,10 @@ fn whole(salt: &str, method: Option<&Method>, rounds: Option<u32>) -> Result<Str
         if !(8..=16).contains(&raw.len()) || raw.contains('$') {
             return Err("salt must have 8 to 16 characters".into());
         }
+    }
+    if let (true, Some(n)) = (open, rounds) {
+        let n = Some(n).filter(|n| (1000..=999_999_999).contains(n));
+        return Ok(format!("{prefix}rounds={}${tail}", n.ok_or_else(|| refused("crypt"))?));
     }
     Ok(salt.into())
 }
@@ -296,7 +309,7 @@ fn run(args: &[OsString]) -> Result<String, Failure> {
         })?;
         read_line(&mut input).map_err(|_| "cannot read password")?
     } else {
-        prompt().map_err(|_| "cannot read terminal password")?
+        prompt().map_err(|_| "cannot read password")?
     };
     bu_crypt::hash(&password, &setting).map_err(|why| match why {
         "invalid setting" | "invalid salt" => refused("crypt"),

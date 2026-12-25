@@ -96,7 +96,9 @@ impl State {
 fn parse(setting: &str) -> Option<(u32, &str)> {
     let rest = ["$2b$", "$2y$", "$2a$"].iter().find_map(|kind| setting.strip_prefix(kind))?;
     let (cost, rest) = rest.split_once('$')?;
-    let salt = rest.get(..22).filter(|salt| crate::digits(salt.as_bytes()))?;
+    // 22 characters have 132 bits. The last four are unused, and no hash has one set.
+    let fits = |salt: &&str| crate::digits(salt.as_bytes()) && salt.ends_with(['.', 'O', 'e', 'u']);
+    let salt = rest.get(..22).filter(fits)?;
     let two = cost.len() == 2 && cost.bytes().all(|b| b.is_ascii_digit());
     let cost = cost.parse().ok().filter(|cost| two && (4..=31).contains(cost))?;
     Some((cost, salt))
@@ -114,7 +116,6 @@ fn show(bytes: &[u8], out: &mut String) {
 }
 fn read(text: &str) -> [u8; 16] {
     let value = |b: u8| ALPHABET.iter().position(|&one| one == b).unwrap_or(0) as u128;
-    // 22 characters have 132 bits, of which the last four are unused.
     let first = text.bytes().take(21).fold(0, |all, b| all << 6 | value(b));
     let last = value(text.as_bytes()[21]);
     (first << 2 | last >> 4).to_be_bytes()
@@ -123,11 +124,7 @@ fn read(text: &str) -> [u8; 16] {
 pub(crate) fn crypt(password: &[u8], setting: &str) -> Option<String> {
     let (cost, salt) = parse(setting)?;
     let bytes = read(salt);
-    let mut out = setting[..7].to_string();
-    show(&bytes, &mut out);
-    if out != setting[..29] {
-        return None; // One of the unused bits is set.
-    }
+    let mut out = setting[..29].to_string();
     let words = |bytes: &mut dyn Iterator<Item = u8>| -> u32 {
         bytes.take(4).fold(0, |all, b| all << 8 | u32::from(b))
     };

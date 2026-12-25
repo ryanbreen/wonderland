@@ -243,10 +243,14 @@ fn passwd(s: &mut Session, args: &Args, root: Option<&Path>, files: &mut [Lines]
                 s.fault(format!("user '{name}': no group {}", shown(&row[3])))?;
             }
             for (what, file) in [("directory", &row[5]), ("program", &row[6])] {
-                if !file.is_empty() && fs::metadata(under(root, file)).is_err() {
-                    let file = shown(file);
-                    s.fault(format!("user '{name}': {what} '{file}' does not exist"))?;
-                }
+                let wrong = match fs::metadata(under(root, file)) {
+                    _ if file.is_empty() => continue,
+                    Err(_) => "does not exist",
+                    Ok(found) if what == "program" && found.is_dir() => "is a directory",
+                    Ok(found) if what == "directory" && !found.is_dir() => "is not a directory",
+                    Ok(_) => continue,
+                };
+                s.fault(format!("user '{name}': {what} '{}' {wrong}", shown(file)))?;
             }
         }
         let Some(shadow) = rest.first_mut() else {
@@ -464,22 +468,22 @@ fn group(s: &mut Session, args: &Args, root: Option<&Path>, files: &mut [Lines])
     Ok(())
 }
 
-/// Order the first file by ID, up to an entry of NIS, whose place has a meaning.
-/// The lines that are no entries follow those that are. The second file gets the
-/// order of the first, and its other lines follow.
+/// Order the first file by ID, and give the second one the order of the first. The
+/// lines that are no entries follow those that are. In each file, an entry of NIS
+/// and what is behind it stay, because the place of such an entry has a meaning.
 fn sort(files: &mut [Lines], valid: fn(&[u8]) -> Option<Row>, hidden: fn(&[u8]) -> Option<Row>) {
     let Some((main, rest)) = files.split_first_mut() else {
         return;
     };
-    let order = |file: &mut Lines, key: &dyn Fn(&[u8]) -> usize, count: usize| {
+    let order = |file: &mut Lines, key: &dyn Fn(&[u8]) -> usize| {
         let before = file.lines.clone();
+        let nis = |line: &Option<Line>| line.as_deref().is_some_and(is_nis);
+        let count = file.lines.iter().position(nis).unwrap_or(file.lines.len());
         file.lines[..count].sort_by_key(|line| line.as_deref().map(key));
         file.changed |= before != file.lines;
     };
-    let nis = |line: &Option<Line>| line.as_deref().is_some_and(is_nis);
-    let count = main.lines.iter().position(nis).unwrap_or(main.lines.len());
     let id = |line: &[u8]| valid(line).and_then(|row| value(&row[2]));
-    order(main, &|line| id(line).map_or(usize::MAX, |id| id as usize), count);
+    order(main, &|line| id(line).map_or(usize::MAX, |id| id as usize));
     let mut places = HashMap::new();
     for (place, line) in main.lines.iter().flatten().enumerate() {
         if let Some(row) = valid(line) {
@@ -488,8 +492,7 @@ fn sort(files: &mut [Lines], valid: fn(&[u8]) -> Option<Row>, hidden: fn(&[u8]) 
     }
     let place = |line: &[u8]| hidden(line).and_then(|row| places.get(&row[0]).copied());
     for file in rest {
-        let count = file.lines.len();
-        order(file, &|line| place(line).unwrap_or(usize::MAX), count);
+        order(file, &|line| place(line).unwrap_or(usize::MAX));
     }
 }
 
@@ -556,14 +559,30 @@ fn publish(path: &Path, name: &Path, bytes: &[u8], own: (&fs::Metadata, u32)) ->
     fs::File::open(parent.unwrap_or(Path::new(".")))?.sync_all()
 }
 
+/// The most that a file can have for the logins and the other account commands.
+const LIMIT: usize = 1 << 20;
+
+/// Whether each file is still one that they read. One that was too long before may
+/// become shorter.
+pub fn fits(files: &[Lines]) -> Result<()> {
+    for file in files {
+        let length = file.bytes().len();
+        if length > LIMIT.max(file.was.len()) {
+            return Err(failed(file, "it would exceed 1 MiB".into()));
+        }
+    }
+    Ok(())
+}
+fn failed(file: &Lines, why: String) -> Failure {
+    Kind::Status(5).with(format!("cannot update {}: {why}", file.shown()))
+}
+
 /// Under the locks, write each changed file, with a copy of the old one beside it.
 /// The second file goes first: a password that moves there is in both before it is
 /// in one, so a crash loses nothing. The copy gets the bits of the mode that are in
 /// `kept` too.
 pub fn write(files: &[Lines], kept: u32) -> Result<()> {
-    let failed = |file: &Lines, why: String| {
-        Kind::Status(5).with(format!("cannot update {}: {why}", file.shown()))
-    };
+    fits(files)?;
     for file in files {
         if fs::read(&file.path).map_err(|e| failed(file, ioerr(e)))? != file.was {
             return Err(failed(file, "it changed in the meantime".into()));

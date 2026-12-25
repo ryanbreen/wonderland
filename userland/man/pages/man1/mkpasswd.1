@@ -6,6 +6,8 @@ mkpasswd \- print the hash of a password
 .SH DESCRIPTION
 mkpasswd prints the hash of PASSWORD in the form of crypt(5), for a file such as /etc/shadow. Without PASSWORD it asks for one. Other users can see the arguments of a command, so use the prompt or standard input for a password that matters. A password has up to 1024 bytes, and no NUL byte.
 .PP
+An empty line gives the hash of an empty password. An input that ends before its first byte is an error, so that a command that fails to print the password does not lead to such a hash. The original makes that hash.
+.PP
 Without SALT, the salt is random.
 .SH OPTIONS
 .TP
@@ -16,7 +18,7 @@ Use this method, in capitals or small letters. TYPE help lists them.
 The same as \-\-method=md5crypt.
 .TP
 .B \-S, \-\-salt=SALT
-Use SALT, which can also be the second operand. Its characters are letters, digits, dots, and slashes. A SALT that starts with $ is a whole setting of crypt(5), with the method, the cost, and the salt. It cannot change a method or a number of rounds that another option names, where the original ignores that option. The salt in a SHA\-crypt setting must have 8 to 16 characters too.
+Use SALT, which can also be the second operand. Its characters are letters, digits, dots, and slashes. A SALT that starts with $ is a whole setting of crypt(5), with the method, the cost, and the salt. It cannot change a method or a number of rounds that another option names, where the original ignores that option. A SHA\-crypt setting without a number of rounds gets that of \-R. The salt in a SHA\-crypt setting must have 8 to 16 characters too.
 .TP
 .B \-R, \-\-rounds=NUMBER
 Use this number of rounds, or this cost. 0 is the usual one.
@@ -64,6 +66,6 @@ The original also has yescrypt, gost\-yescrypt, and sunmd5. This mkpasswd refuse
 .B MKPASSWD_OPTIONS
 Words to put before the arguments. Spaces separate them, and nothing quotes a space.
 .SH EXIT STATUS
-0 for success, 1 for a wrong option, method, number, or salt, and 2 for a password that cannot be read from NUM or a cost that the method does not have.
+0 for success, 1 for a wrong option, method, number, or salt, or an input without a password, and 2 for a password that cannot be read from NUM or a cost that the method does not have.
 .SH SEE ALSO
 passwd(5), passwd(1), chpasswd(8)
