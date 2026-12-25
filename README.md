@@ -6,9 +6,9 @@ commands you type at a Unix prompt, from `ls` and `grep` to `tar`, `awk`, `curl`
 
 - **590 commands.** 589 stand in for programs from 88 existing packages, and the other
   is a new POSIX shell. [Every one is listed below](#every-command).
-- **707,000 lines of Rust**, tests included, not counting blank lines and comments. No
+- **726,000 lines of Rust**, tests included, not counting blank lines and comments. No
   command uses a third-party crate.
-- **More than 14,200 test cases.** For more than 13,000 of them, the expected output was
+- **More than 14,300 test cases.** For more than 13,100 of them, the expected output was
   recorded by running the real tool.
 
 It is pre-release: there is no release yet, and [plenty is unfinished](#status).
@@ -180,9 +180,11 @@ Some of these names are large programs in their own right:
   source lines beside the instructions.
 - **`vi`** follows Vim's commands, with text objects, registers, macros, visual blocks, and
   recovery of edits that were never saved. It has windows, tab pages, and undo branches,
-  completes words, lines, and file names, keeps the line ends of files from Windows, and
-  reads the settings and key mappings in your vimrc. It has no folds, syntax colors, or Vim
-  scripts, and some commands are missing, such as `=`.
+  completes words, lines, and file names, indents C code, jumps to files, declarations, and
+  tags, and types digraphs. It keeps the line ends of files from Windows, asks before it
+  opens a file that another `vi` has open, and reads the settings and key mappings in your
+  vimrc. It has no folds, syntax colors, or Vim scripts, and some commands are missing, such
+  as `:tselect`.
 - **`less`** shows only the lines that match a pattern, runs shell commands and your editor,
   keeps a history, and reads your own key bindings. The keys that open links are missing.
 - **`top`** has the original's fields, colors, filters, and four windows, and each of the
@@ -194,6 +196,10 @@ Some of these names are large programs in their own right:
 - **`dig`** traces a name from the root servers, transfers zones, or only what changed in
   them since a given version, and signs queries with TSIG keys. `host` can list a zone, too,
   and `nslookup` takes questions at a prompt.
+- **`sshd`** gives OpenSSH's clients shells, commands, and file transfers over SFTP, with many
+  sessions in one connection. Users log in with public keys or certificates, which a
+  revocation list can take back. It forwards ports, Unix sockets, and the client's agent, and
+  refuses an address for a while after repeated failed logins.
 - **`ftp`** has all 77 commands of the original, with macros, resumed transfers, and
   transfers between two servers. Its prompt has no line editing or history.
 - **`sendmail`** delivers mail to the mailboxes of this host that its caller can write,
@@ -203,15 +209,17 @@ Some of these names are large programs in their own right:
   can serve many clients at once.
 - **`fdisk`** and **`sfdisk`** edit DOS and GPT partition tables, on disks and in image files.
   On Linux, `mount` mounts a disk image through a loop device that it sets up itself.
-- **`mke2fs`** makes ext2, ext3, and ext4 file systems by `/etc/mke2fs.conf`, fills them
-  from a folder, and can keep what it overwrites for **`e2undo`**. **`tune2fs`** changes
-  their settings. **`resize2fs`** makes them larger or smaller.
-  **`dumpe2fs`** and **`debugfs`** read them, checksums and extents included. `debugfs` also
-  copies whole directories out of them, writes and removes files in them, and can bring back
-  a file deleted from ext2 while nothing else has taken its blocks. After a crash,
-  **`e2fsck`** replays the journal and repairs what is left. It finds a copy of a lost
-  superblock by itself, and gives files that claim the same block a copy each.
-  **`mkfs.fat`** and **`fsck.fat`** make and repair FAT12, FAT16, and FAT32 volumes.
+- **`mke2fs`** makes ext2, ext3, and ext4 file systems by `/etc/mke2fs.conf`, and fills them
+  from a folder. **`tune2fs`** changes their settings. **`resize2fs`** makes them larger or
+  smaller. **`dumpe2fs`** and **`debugfs`** read them, checksums and extents included.
+  `debugfs` also copies whole directories out of them, writes and removes files in them, and
+  can bring back a file deleted from ext2 while nothing else has taken its blocks.
+  **`e2image`** saves their metadata, or clones all that is in use, as a raw or QCOW2 image.
+  After a crash, **`e2fsck`** replays the journal and repairs what is left. It finds a copy
+  of a lost superblock by itself, and gives files that claim the same block a copy each.
+  `mke2fs`, `tune2fs`, `resize2fs`, `debugfs`, and `e2fsck` can each keep what they overwrite,
+  and **`e2undo`** puts it back. **`mkfs.fat`** and **`fsck.fat`** make and repair FAT12,
+  FAT16, and FAT32 volumes.
 - **`file`** names office documents, electronic books, pictures, sound, video, archives,
   disk images, databases, fonts, keys, compiled programs, and programming languages. A
   format that it does not know, such as a Zoo archive, is only `data`.
@@ -229,8 +237,8 @@ Some of these names are large programs in their own right:
   formatter written here. `man` also reads compressed pages, and old pages in the character
   set that their language had before UTF-8. 596 manual pages come with the commands.
 - **`gzip`**, **`bzip2`**, **`xz`**, **`zstd`**, and **`lzop`** compress and decompress with
-  codecs written here, and `zstd` trains dictionaries. **`unzip`** opens encrypted archives,
-  AES included, and archives in several parts.
+  codecs written here. `zstd` also trains dictionaries, and reads and writes lz4 files.
+  **`unzip`** opens encrypted archives, AES included, and archives in several parts.
 - **`m4`** saves and reloads frozen state, **`bc`** calculates to any number of digits, and
   **`sudo`** follows a sudoers policy that `visudo` checks before it installs it. The
   policy can use the netgroups in `/etc/netgroup`, and can let `sudo` run a command in
@@ -273,8 +281,8 @@ Wonderland is pre-release, and being on the list does not mean that every option
   with. Of the 607 names, second spellings included, 580 were compared with Debian stable's
   version in every recorded case, 19 with another in some cases or all, and 7 with no original
   yet. The other is `psh`.
-- **Options.** [`tools/breplay/options.tsv`](tools/breplay/options.tsv) lists 8,773 options
-  and modes for these commands. 5,278 of them, or 60.2%, are used by at least one test case.
+- **Options.** [`tools/breplay/options.tsv`](tools/breplay/options.tsv) lists 8,776 options
+  and modes for these commands. 5,287 of them, or 60.2%, are used by at least one test case.
   Of the 2,235 marked as being in daily use, 2,033 are, or 91%. `tar`, `find`, `grep`,
   `sed`, `sort`, `ls`, `cp`, `dd`, `dig`, and `wget` have a case for every option listed, and
   `curl` has one for 260 of 269. But `e2fsck` has one for only 10 of 22, and `fdisk` for 8
@@ -285,18 +293,18 @@ Wonderland is pre-release, and being on the list does not mean that every option
   not over FTP or to a SOCKS proxy. `sudo`, `su`, and `login` check the yescrypt password
   hashes that Debian makes only on Linux, with the system's libcrypt, and not in a [static
   build](#a-static-linux-binary). `e2fsck` replays journals, and checks and repairs ext2,
-  ext3, and ext4, but refuses volumes with encryption or quotas, and takes a damaged index
-  of a directory away instead of making it again. `debugfs -w` refuses
-  the same volumes, and so does `resize2fs`, except to make a mounted one larger. `fdisk`
-  and `sfdisk` show logical partitions, but do not change them. `objdump` disassembles
-  AArch64 only. `man` and `nroff` do not format equations or pictures. `ftpd` accepts
-  connections only on Breenix, and elsewhere checks its command line. `sshd` accepts them on
-  Linux and Breenix, and elsewhere checks its keys and its configuration. It takes only
-  public-key logins, without certificates, and forwards ports, Unix sockets, and the client's
-  agent, but not X11. It knows every keyword of OpenSSH 10.0, but warns about settings that it
-  cannot carry out, or refuses to start with them. `shutdown`, `reboot`, `halt`, and
-  `poweroff` can stop or restart only Breenix, and refuse to on other systems. The manual
-  pages in [`userland/man/pages`](userland/man/pages) state limits like these.
+  ext3, and ext4, but takes a damaged index of a directory away instead of making it again,
+  and refuses volumes with encryption, quotas, case-insensitive names, and some other features,
+  though `mke2fs` can make most of them. `debugfs -w` refuses the same volumes, and so does
+  `resize2fs`, except to make a mounted one larger. `fdisk` and `sfdisk` show logical
+  partitions, but do not change them. `objdump` disassembles AArch64 only. `man` and `nroff`
+  do not format equations or pictures. `ftpd` accepts connections only on Breenix, and
+  elsewhere checks its command line. `sshd` accepts them on Linux and Breenix, and elsewhere
+  checks its keys and its configuration. It takes no passwords and no keys of security
+  devices, and does not forward X11. It knows every keyword of OpenSSH 10.0, but warns about
+  settings that it cannot carry out, or refuses to start with them. `shutdown`, `reboot`,
+  `halt`, and `poweroff` can stop or restart only Breenix, and refuse to on other systems. The
+  manual pages in [`userland/man/pages`](userland/man/pages) state limits like these.
 - **Hosts.** Many commands deal with the Linux kernel, and do little or nothing on macOS or
   FreeBSD. `ps` and `top` work on both, while `free`, `ss`, and `vmstat` work on FreeBSD but not
   on macOS. On macOS, `sudo`, `su`, and `login` refuse to run, and `passwd`, `useradd`, and the
@@ -372,7 +380,7 @@ they would break builds of C code, including the C code in Rust crates.
 
 A command is also a package with its own binary, so
 `cargo build --manifest-path userland/Cargo.toml --release --locked -p sort` builds
-one, and `--workspace` builds the 693 workspace members.
+one, and `--workspace` builds the 694 workspace members.
 
 ### A static Linux binary
 
