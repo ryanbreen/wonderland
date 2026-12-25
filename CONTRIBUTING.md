@@ -3,8 +3,9 @@
 Fork away, and do what you like with it, but it's hard to imagine a world in which I would
 accept code contributions: it's easier to write the code than to find a stopping point to
 review and merge it. What I would love is
-[bug reports](https://github.com/ryanbreen/wonderland/issues/new/choose), without any source
-code from the original program. To report a vulnerability, see [SECURITY.md](SECURITY.md).
+[bug reports](https://github.com/ryanbreen/wonderland/issues/new), in any format, just
+without the original program's source. To report a vulnerability, see
+[SECURITY.md](SECURITY.md).
 
 The rest of this page is the conventions that this repository's own work follows. They
 should be useful to a fork too.

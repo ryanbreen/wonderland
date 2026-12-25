@@ -511,14 +511,12 @@ Fork away, and do what you like with it. But it's hard to imagine a world in whi
 accept code contributions. It's just easier to write the code than to find a stopping point
 to review and merge it.
 
-What I would love, love, love is bug reports. A good one can go straight into the engine
-that built all of this: it becomes a test case, an agent fixes the command, and another
-agent attacks the fix. The best report is a command that does one thing here and another in
-the original, with its input, both outputs, and the system you ran it on.
-[Open an issue](https://github.com/ryanbreen/wonderland/issues/new/choose).
-
-One request: don't paste source code from the original program. The agents aren't allowed to
-see it, and [the clean room](CLEAN-ROOM.md) depends on that.
+What I would love, love, love is bug reports. Point me at a URL that doesn't `curl` the way
+it should, a script that doesn't run the way you expected, or something that's too slow.
+Whatever you've got. Don't worry about the format:
+[open an issue](https://github.com/ryanbreen/wonderland/issues/new), and the engine that
+built all of this will figure it out. Just don't paste in the original program's source,
+because [the agents aren't allowed to see it](CLEAN-ROOM.md).
 
 To report a vulnerability, see [SECURITY.md](SECURITY.md).
 [CONTRIBUTING.md](CONTRIBUTING.md) has the conventions, for forks and for the agents.
