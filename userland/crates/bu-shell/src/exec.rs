@@ -17,7 +17,10 @@ use crate::{
     variables::Item as Member,
 };
 use bu_diag::{file_error, CANNOT_EXECUTE, FAILURE, NOT_FOUND, TROUBLE};
-use bu_sys::shell::{self as sys, Fork};
+use bu_sys::{
+    shell::{self as sys, Fork},
+    signal::SIGINT,
+};
 use std::{
     ffi::{CString, OsStr},
     fs,
@@ -219,19 +222,41 @@ impl Shell {
             if self.skips() {
                 break;
             }
-            if item.background {
-                self.run_background(item)?;
+            let result = if item.background {
+                self.run_background(item)
             } else {
-                self.and_or(&item.and_or, tail && i == last)?;
+                self.and_or(&item.and_or, tail && i == last)
+            };
+            if last > 0 {
+                self.left(result)?;
+            } else {
+                result?;
             }
         }
         Ok(())
+    }
+
+    /// The result of a part of several commands. An interrupt that leaves the
+    /// others is the status of them all, whatever a pipeline had.
+    fn left(&mut self, result: Flow) -> Flow {
+        let interrupt = 128 + SIGINT;
+        let thrown = matches!(result, Err(Unwind::Interrupt)) && self.bash;
+        if thrown && self.interrupted {
+            self.status = interrupt;
+            self.statuses = vec![interrupt];
+        }
+        result
     }
 
     fn and_or(&mut self, list: &AndOr, tail: bool) -> Flow {
         if list.rest.is_empty() {
             return self.pipeline(&list.first, tail);
         }
+        let result = self.joined(list, tail);
+        self.left(result)
+    }
+
+    fn joined(&mut self, list: &AndOr, tail: bool) -> Flow {
         // `set -e` watches only the last pipeline.
         self.guard(|shell| shell.pipeline(&list.first, false))?;
         for (i, (and, pipeline)) in list.rest.iter().enumerate() {
@@ -1041,7 +1066,7 @@ impl Shell {
         self.loops += 1;
         let result = run(self);
         self.loops -= 1;
-        result
+        self.left(result)
     }
 
     fn iteration(&mut self, body: &List) -> Flow<bool> {
@@ -1133,7 +1158,7 @@ impl Shell {
         for argument in &simple.words {
             let Argument::Word(word) = argument else {
                 if let Argument::Assignment(assignment) = argument {
-                    own.assignments.push(assignment.clone());
+                    own.assignments.push(assignment.as_ref().clone());
                 }
                 continue;
             };

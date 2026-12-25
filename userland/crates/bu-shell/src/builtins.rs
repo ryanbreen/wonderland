@@ -11,7 +11,7 @@ use crate::{
     pattern::Charset,
     prompt, quote,
     script::Script,
-    shell::{read_part, write_all, Call, End, Flow, Opt, Shell, Unwind},
+    shell::{read_part, write_all, Call, End, Flow, NameHasher, Opt, Shell, Unwind},
     stack,
     toggles::{self, Toggle},
     traps, umask,
@@ -27,9 +27,10 @@ use bu_sys::{
     terminal_attributes,
 };
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashMap},
     ffi::{OsStr, OsString},
     fs::File,
+    hash::BuildHasherDefault,
     io,
     os::{
         fd::AsFd,
@@ -40,6 +41,7 @@ use std::{
     },
     path::Path,
     process::ExitCode,
+    sync::LazyLock,
     time::{Duration, Instant},
 };
 
@@ -180,9 +182,15 @@ pub fn table() -> BTreeMap<&'static str, bool> {
     all.map(|own| (own.name, own.special)).collect()
 }
 
+/// The built-ins by their names, first those that only bash has.
+static BY_NAME: LazyLock<[HashMap<&[u8], &Builtin, BuildHasherDefault<NameHasher>>; 2]> =
+    LazyLock::new(|| {
+        [&BASH[..], &BUILTINS].map(|all| all.iter().map(|b| (b.name.as_bytes(), b)).collect())
+    });
+
 /// A built-in that every shell of this crate has.
 pub fn find(name: &[u8]) -> Option<&'static Builtin> {
-    BUILTINS.iter().find(|b| b.name.as_bytes() == name)
+    BY_NAME[1].get(name).copied()
 }
 
 /// A built-in of this shell.
@@ -195,10 +203,8 @@ pub fn known(name: &[u8], shell: &Shell) -> Option<&'static Builtin> {
 
 /// The same, also when `enable -n` took it away.
 pub fn all_known(name: &[u8], shell: &Shell) -> Option<&'static Builtin> {
-    let own = BASH
-        .iter()
-        .find(|b| shell.bash && b.name.as_bytes() == name);
-    own.or_else(|| find(name))
+    let own = BY_NAME[0].get(name).filter(|_| shell.bash);
+    own.copied().or_else(|| find(name))
 }
 
 /// The result of a special built-in after an error, whose message is written.

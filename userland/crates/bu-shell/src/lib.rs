@@ -256,8 +256,12 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
         shell.source.clone_from(&shell.name);
         let script = match open_script(shell) {
             Ok(script) => script,
-            Err((reason, status)) => {
-                let script = std::mem::replace(&mut shell.name, own);
+            Err((reason, status, opened)) => {
+                let script = shell.name.clone();
+                // bash is the script by the time that it reads one.
+                if !shell.bash || !opened {
+                    shell.name = own;
+                }
                 complain(shell, &[&script[..], b": ", reason.as_bytes()].concat());
                 return status.into();
             }
@@ -265,6 +269,8 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
         shell.scripts.push(script);
         (Input::script(), "")
     };
+    let mut input = input;
+    input.lone_ends = shell.bash && label.is_empty();
     shell.parameters = words;
     // `-O extdebug` came before they were there.
     shell.first_arguments.take();
@@ -383,8 +389,9 @@ fn read_commands(shell: &mut Shell, mut input: Input, label: &str) {
 }
 
 /// Open the script file, trying `PATH` for a name that is not found here.
-/// Messages name the path, and `$0` stays as given.
-fn open_script(shell: &mut Shell) -> Result<Script, (String, u8)> {
+/// Messages name the path, and `$0` stays as given. An error comes with its
+/// status, and with whether the file did open.
+fn open_script(shell: &mut Shell) -> Result<Script, (String, u8, bool)> {
     let script = shell.name.clone();
     let open = |path: &[u8]| {
         let mut script = Script::open(path)?;
@@ -399,8 +406,11 @@ fn open_script(shell: &mut Shell) -> Result<Script, (String, u8)> {
             shell.source = path;
         }
     }
-    let (reason, status) = match result {
-        Ok((true, _)) => ("cannot execute binary file".to_owned(), CANNOT_EXECUTE),
+    let failure = match result {
+        Ok((true, _)) => {
+            let reason = "cannot execute binary file".to_owned();
+            (reason, CANNOT_EXECUTE, true)
+        }
         Ok((false, script)) => return Ok(script),
         Err(error) => {
             let status = if missing(&error) {
@@ -408,10 +418,11 @@ fn open_script(shell: &mut Shell) -> Result<Script, (String, u8)> {
             } else {
                 CANNOT_EXECUTE
             };
-            (file_error(&error), status)
+            let opened = error.kind() == io::ErrorKind::IsADirectory;
+            (file_error(&error), status, opened)
         }
     };
-    Err((reason, status))
+    Err(failure)
 }
 
 /// Give up a privilege that came from the mode of the file, as bash does

@@ -30,6 +30,7 @@ use std::{
     cell::{Cell, OnceCell, RefCell},
     collections::{BTreeMap, BTreeSet, HashMap},
     ffi::{CString, OsStr, OsString},
+    hash::{BuildHasherDefault, Hasher},
     io::{self, Write},
     os::{fd::AsFd, unix::ffi::OsStrExt},
     rc::Rc,
@@ -64,6 +65,34 @@ pub enum Unwind {
 /// name the locale, with whether each is `inherited`. It is empty before the
 /// first use.
 type Localized<T> = Option<([Option<(OsString, bool)>; 5], Rc<T>)>;
+
+/// What has a name in the shell.
+pub type Names<T> = HashMap<Bytes, T, BuildHasherDefault<NameHasher>>;
+
+/// A quick hash of a name. The names come from the script, so nobody gains
+/// from names that meet, unlike with the keys of an associative array.
+#[derive(Default)]
+pub struct NameHasher(u64);
+
+impl Hasher for NameHasher {
+    fn write(&mut self, bytes: &[u8]) {
+        for part in bytes.chunks(8) {
+            let mut word = [0; 8];
+            word[..part.len()].copy_from_slice(part);
+            self.write_u64(u64::from_le_bytes(word));
+        }
+    }
+    fn write_u64(&mut self, word: u64) {
+        self.0 = (self.0.rotate_left(5) ^ word).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    }
+    fn write_usize(&mut self, word: usize) {
+        self.write_u64(word as u64);
+    }
+    fn finish(&self) -> u64 {
+        // The high bits of a product depend on all of the word.
+        self.0 ^ self.0 >> 32
+    }
+}
 
 pub type Flow<T = ()> = Result<T, Unwind>;
 
@@ -270,6 +299,8 @@ pub struct Shell {
     pub before_return: i32,
     /// The status that the last action of a trap ended with.
     pub trap_answer: i32,
+    /// Whether the last `Unwind::Interrupt` is that of SIGINT.
+    pub interrupted: bool,
     /// The last word of the last command, for `$_`.
     pub last_word: Bytes,
     /// `$0`.
@@ -280,10 +311,10 @@ pub struct Shell {
     /// The line that the action of a trap such as ERR is for.
     pub fixed_line: Option<usize>,
     pub parameters: Vec<Bytes>,
-    pub variables: HashMap<Bytes, Variable>,
+    pub variables: Names<Variable>,
     /// Environment entries that are not variables, which pass through.
     pub foreign: Vec<CString>,
-    pub functions: HashMap<Bytes, Function>,
+    pub functions: Names<Function>,
     pub aliases: BTreeMap<Bytes, Bytes>,
     pub options: Options,
     pub status: i32,
@@ -430,6 +461,7 @@ impl Shell {
             guarded_start: false,
             in_builtin: false,
             trap_answer: 0,
+            interrupted: false,
             arguments: Vec::new(),
             first_arguments: OnceCell::new(),
             last_word: Bytes::new(),
@@ -438,9 +470,9 @@ impl Shell {
             line: 0,
             fixed_line: None,
             parameters,
-            variables: HashMap::new(),
+            variables: Names::default(),
             foreign: Vec::new(),
-            functions: HashMap::new(),
+            functions: Names::default(),
             aliases: BTreeMap::new(),
             options,
             status: 0,
@@ -749,17 +781,20 @@ impl Shell {
         category: &str,
         load: impl Fn(&bu_nls::Variables, Reader) -> T,
     ) -> Rc<T> {
-        let find = |name: &str| {
+        let set = |name: &str| {
             let variable = self.variables.get(name.as_bytes())?;
-            let value = OsStr::from_bytes(variable.text()?).to_owned();
-            Some((value, variable.inherited))
+            Some((OsStr::from_bytes(variable.text()?), variable.inherited))
         };
+        let find = |name: &str| set(name).map(|(value, own)| (value.to_owned(), own));
         let keys = ["LC_ALL", category, "LANG", "LOCPATH", "PATH_LOCALE"];
-        let names = keys.map(find);
+        let is_same = |(of, key): (&Option<(OsString, bool)>, &str)| {
+            of.as_ref().map(|(value, own)| (&value[..], *own)) == set(key)
+        };
         let mut kept = kept.borrow_mut();
         match &*kept {
-            Some((of, value)) if *of == names => value.clone(),
+            Some((of, value)) if of.iter().zip(keys).all(is_same) => value.clone(),
             _ => {
+                let names = keys.map(find);
                 // The environment of the process stays as it was at the start,
                 // and has the other categories too.
                 let started = |key: &str| std::env::var_os(key);

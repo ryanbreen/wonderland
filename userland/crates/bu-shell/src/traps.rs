@@ -578,6 +578,7 @@ impl Shell {
                     self.error_text(b"\n");
                     self.status = 128 + SIGINT;
                     self.statuses = vec![self.status];
+                    self.interrupted = true;
                     return Err(Unwind::Interrupt);
                 }
                 number => self.die(number),

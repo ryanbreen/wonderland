@@ -26,23 +26,23 @@ const UNEXPECTED: &[u8] = b"syntax error near unexpected token `";
 
 type Parsed<T> = Result<T, SyntaxError>;
 
-const KEYWORDS: [&str; 17] = [
+/// The reserved words, last those that only bash has. `time` is one only at
+/// the start of a pipeline.
+static KEYWORDS: [&str; 21] = [
     "!", "[[", "{", "}", "case", "do", "done", "elif", "else", "esac", "fi", "for", "if", "in",
-    "then", "until", "while",
+    "then", "until", "while", "coproc", "function", "select", "time",
 ];
-
-/// The reserved words that only bash has. `time` is one only at the start of
-/// a pipeline.
-const BASH_KEYWORDS: [&str; 4] = ["coproc", "function", "select", "time"];
+/// How many of them bash does not have alone.
+const COMMON: usize = 17;
 
 /// The reserved words of bash.
 pub fn keywords() -> impl Iterator<Item = &'static str> {
-    KEYWORDS.into_iter().chain(BASH_KEYWORDS).chain(["]]"])
+    KEYWORDS.into_iter().chain(["]]"])
 }
 
 pub fn is_keyword(name: &[u8], bash: bool) -> bool {
-    let is = |k: &&str| k.as_bytes() == name;
-    name == b"]]" || KEYWORDS.iter().any(is) || bash && BASH_KEYWORDS.iter().any(is)
+    let words = &KEYWORDS[..if bash { KEYWORDS.len() } else { COMMON }];
+    name == b"]]" || words.iter().any(|word| word.as_bytes() == name)
 }
 
 /// What the text can have besides the language of POSIX.
@@ -135,6 +135,11 @@ impl Mode {
     }
 }
 
+/// Whether a byte stands for itself wherever a word can have it.
+fn is_plain(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b',' | b'%') || !b.is_ascii()
+}
+
 /// What `[[` needs where it finds something else.
 enum Needs {
     Expression,
@@ -165,6 +170,10 @@ pub struct Parser<'a> {
     host: &'a mut dyn Host,
     pending: Vec<Pending>,
     dialect: Dialect,
+    /// The last place where a reserved word was looked for, with what is there.
+    word_at: Option<((usize, usize), Option<&'static str>)>,
+    /// The last place where no alias was found.
+    alias_at: Option<(usize, usize)>,
     /// Whether words are only their source.
     keeps: bool,
     /// Where the first line of the last loop or `case` ends.
@@ -172,10 +181,22 @@ pub struct Parser<'a> {
 }
 
 pub fn push(parts: &mut Vec<Part>, byte: u8) {
+    push_all(parts, &[byte]);
+}
+
+/// Make room for one more where few have many, so a list of two has no room for
+/// four.
+fn make_room<T>(list: &mut Vec<T>) {
+    if list.len() == list.capacity() {
+        list.reserve_exact(list.len().max(1));
+    }
+}
+
+fn push_all(parts: &mut Vec<Part>, bytes: &[u8]) {
     if let Some(Part::Lit(text)) = parts.last_mut() {
-        text.push(byte);
+        text.extend_from_slice(bytes);
     } else {
-        parts.push(Part::Lit(vec![byte]));
+        parts.push(Part::Lit(bytes.to_vec()));
     }
 }
 
@@ -187,6 +208,8 @@ impl<'a> Parser<'a> {
             host,
             pending: Vec::new(),
             dialect,
+            word_at: None,
+            alias_at: None,
             keeps: false,
             header: 0,
         }
@@ -283,6 +306,13 @@ impl<'a> Parser<'a> {
 
     /// Skip blanks and a comment.
     fn skip_blank(&mut self) {
+        let blanks = self.input.run(0, |b| matches!(b, b' ' | b'\t'));
+        if blanks > 0 {
+            self.skip(blanks);
+        }
+        if self.input.peek().is_some_and(|b| b != b'\\' && b != b'#') {
+            return;
+        }
         while let Some(b' ' | b'\t') = self.at(0) {
             self.skip(1);
         }
@@ -295,7 +325,7 @@ impl<'a> Parser<'a> {
 
     /// The operator at the current position, the longest one first.
     fn operator(&mut self) -> Option<&'static str> {
-        const OPERATORS: [&str; 23] = [
+        static OPERATORS: [&str; 23] = [
             "<<<", ";;&", "&>>", "&>", "|&", // Only bash has these five.
             "<<-", "&&", "||", ";;", ";&", "<<", ">>", "<&", ">&", "<>", ">|", "&", "|", ";", "<",
             ">", "(", ")",
@@ -305,7 +335,7 @@ impl<'a> Parser<'a> {
             return None;
         }
         let skipped = if self.dialect.bash { 0 } else { 5 };
-        let operators = OPERATORS.into_iter().skip(skipped);
+        let operators = OPERATORS[skipped..].iter().copied();
         operators
             .filter(|op| op.as_bytes()[0] == first)
             // A byte is examined only after the one before it matched.
@@ -324,15 +354,30 @@ impl<'a> Parser<'a> {
     /// The reserved word at the current position.
     fn keyword(&mut self) -> Option<&'static str> {
         self.skip_blank();
-        let first = self.at(0)?;
+        self.at(0)?;
+        let spot = self.input.spot();
+        match self.word_at {
+            Some((at, word)) if at == spot => return word,
+            _ => {}
+        }
+        let word = self.find_keyword();
+        // The search can join lines.
+        self.word_at = Some((self.input.spot(), word));
+        word
+    }
+
+    fn find_keyword(&mut self) -> Option<&'static str> {
         // The last of these is `time`, which `pipeline` looks for.
         let own = if self.dialect.bash { 3 } else { 0 };
-        let words = KEYWORDS
-            .into_iter()
-            .chain(BASH_KEYWORDS.into_iter().take(own));
-        words
-            .into_iter()
-            .find(|word| word.as_bytes()[0] == first && self.is_word(word))
+        let mut words = KEYWORDS[..COMMON + own].iter().copied();
+        let len = self.input.run(0, |b| b != b'\\' && !ends_word(b));
+        if self.raw(len) == Some(b'\\') {
+            // The word can go on with the next line.
+            return words.find(|word| self.is_word(word));
+        }
+        let text = self.input.text_at(0, len);
+        let first = text.first();
+        words.find(|word| word.as_bytes().first() == first && word.as_bytes() == text)
     }
 
     /// Whether this word is at the current position.
@@ -416,6 +461,7 @@ impl<'a> Parser<'a> {
         if separated {
             self.skip(1);
         }
+        make_room(&mut list.0);
         list.0.push(Item {
             and_or,
             background: operator == Some("&"),
@@ -536,13 +582,18 @@ impl<'a> Parser<'a> {
                 break;
             }
             self.linebreak()?;
+            make_room(&mut commands);
             commands.push(self.command()?);
         }
+        // Nearly always the text is that of the only command.
+        let source = self.input.slice(start).trim_ascii();
+        let own = commands[0].text.as_ref().filter(|text| text[..] == *source);
+        let text = own.cloned().unwrap_or_else(|| self.job_text(start));
         Ok(Pipeline {
             bang,
             timed,
             commands,
-            text: self.job_text(start),
+            text,
         })
     }
 
@@ -551,7 +602,7 @@ impl<'a> Parser<'a> {
         let mut any = false;
         loop {
             self.skip_blank();
-            if self.keyword().is_some() {
+            if self.alias_at == Some(self.input.spot()) || self.keyword().is_some() {
                 return any;
             }
             let mut len = 0;
@@ -560,11 +611,13 @@ impl<'a> Parser<'a> {
                     break;
                 }
                 if b"'\"\\$`=/".contains(&b) {
+                    self.alias_at = Some(self.input.spot());
                     return any;
                 }
-                len += 1;
+                len += self.input.run(len, is_plain).max(1);
             }
             if len == 0 || !self.input.expand_alias(self.host, len) {
+                self.alias_at = Some(self.input.spot());
                 return any;
             }
             any = true;
@@ -1033,7 +1086,7 @@ impl<'a> Parser<'a> {
                     if simple.words.is_empty() {
                         simple.assignments.push(assignment);
                     } else {
-                        simple.words.push(Argument::Assignment(assignment));
+                        simple.words.push(Argument::Assignment(assignment.into()));
                     }
                     end = self.input.pos;
                     continue;
@@ -1106,7 +1159,7 @@ impl<'a> Parser<'a> {
     fn assignment(&mut self, operand: bool) -> Parsed<Option<Assignment>> {
         let mut len = 0;
         while self.at(len).is_some_and(name_byte) {
-            len += 1;
+            len += self.input.run(len, name_byte).max(1);
         }
         if len == 0 || self.at(0).is_some_and(|b| b.is_ascii_digit()) {
             return Ok(None);
@@ -1773,8 +1826,12 @@ impl<'a> Parser<'a> {
                     parts.push(part);
                 }
                 _ => {
-                    self.skip(1);
-                    push(&mut parts, b);
+                    // In double quotes a space is plain as well.
+                    let spaces = matches!(mode, Mode::Double | Mode::Here);
+                    let plain = |b| is_plain(b) || spaces && b == b' ';
+                    let start = self.input.pos;
+                    self.skip(self.input.run(0, plain).max(1));
+                    push_all(&mut parts, self.input.slice(start));
                 }
             }
         }

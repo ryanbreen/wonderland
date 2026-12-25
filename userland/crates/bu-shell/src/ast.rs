@@ -307,7 +307,7 @@ pub enum Element {
 pub enum Argument {
     Word(Word),
     /// An assignment operand of `export` or `readonly`, which is one field.
-    Assignment(Assignment),
+    Assignment(Box<Assignment>),
 }
 
 #[derive(Debug)]

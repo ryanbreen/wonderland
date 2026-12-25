@@ -4,6 +4,7 @@
 //! small blocks, they spend most of their time on that lock. Here, a thread that calls [`keep`]
 //! puts the small blocks that it frees aside, and takes them again without the lock. All other
 //! blocks and threads go to the system's allocator.
+//! A program with one thread that asks for many small blocks, as a shell does, gains too.
 //!
 //! A program that wants this names [`Heap`] as its `#[global_allocator]`.
 use std::alloc::{GlobalAlloc, Layout, System};

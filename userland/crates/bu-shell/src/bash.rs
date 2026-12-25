@@ -15,7 +15,7 @@ use bu_diag::{file_error, TROUBLE};
 use bu_sys::shell::{self as sys, Fork};
 use std::{
     ffi::OsStr,
-    io,
+    io::{self, BufRead},
     os::{fd::AsRawFd, unix::ffi::OsStrExt},
     path::Path,
     rc::Rc,
@@ -547,8 +547,10 @@ pub fn mapfile(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
             line.pop();
         }
         // A variable has no NUL.
-        let end = line.iter().position(|&b| b == 0).unwrap_or(line.len());
-        line.truncate(end);
+        if line.contains(&0) {
+            let end = line.iter().position(|&b| b == 0);
+            line.truncate(end.unwrap_or_default());
+        }
         if let Some(callback) = callback.filter(|_| taken % quantum == 0) {
             let place = format!(" {index} ");
             let line = quote::always(&line, shell.charset());
@@ -604,15 +606,11 @@ impl Lines {
             return Ok((end == End::Delimiter || !line.is_empty()).then_some(line));
         }
         loop {
-            let rest = &self.text[self.start..];
-            if let Some(end) = rest.iter().position(|&b| b == delimiter) {
-                self.start += end + 1;
-                return Ok(Some(rest[..=end].to_vec()));
-            }
-            if self.ended {
-                let line = rest.to_vec();
-                self.start = self.text.len();
-                return Ok((!line.is_empty()).then_some(line));
+            let mut line = Vec::new();
+            let len = (&self.text[self.start..]).read_until(delimiter, &mut line)?;
+            if self.ended || line.last() == Some(&delimiter) {
+                self.start += len;
+                return Ok((len > 0).then_some(line));
             }
             self.text.drain(..std::mem::take(&mut self.start));
             let old = self.text.len();

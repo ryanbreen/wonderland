@@ -885,6 +885,7 @@ impl Shell {
             self.follow_size(true);
         }
         if let State::Stopped(_) = state {
+            self.interrupted = false;
             // One that `fg` resumed keeps the directory where it began.
             if self.bash && job.place.is_empty() {
                 job.place = self.shown_directory();
@@ -923,6 +924,7 @@ impl Shell {
                 if self.bash {
                     self.statuses = job.statuses();
                 }
+                self.interrupted = true;
                 return Err(Unwind::Interrupt);
             }
         }

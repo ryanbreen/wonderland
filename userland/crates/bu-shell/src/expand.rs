@@ -37,6 +37,11 @@ impl Text {
     pub fn is_quoted(&self, index: usize) -> bool {
         self.flags[index] & QUOTED != 0
     }
+    /// Whether one of these bytes is there without a quote.
+    pub fn is_special(&self, special: &[u8]) -> bool {
+        let mut bytes = self.bytes.iter().zip(&self.flags);
+        bytes.any(|(b, flags)| flags & QUOTED == 0 && special.contains(b))
+    }
     /// Add text, which has no meaning in a pattern if it is `quoted`.
     pub fn add(&mut self, bytes: &[u8], quoted: bool) {
         self.extend(bytes, if quoted { QUOTED } else { 0 });
@@ -107,6 +112,8 @@ impl Output {
 struct Separators {
     blank: Bytes,
     other: Vec<Bytes>,
+    /// Whether each byte can start a separator.
+    starts: [bool; 256],
     charset: Charset,
 }
 
@@ -116,10 +123,12 @@ impl Separators {
         let mut own = Self {
             blank: Vec::new(),
             other: Vec::new(),
+            starts: [false; 256],
             charset,
         };
         for (start, unit) in charset.unit_indices(ifs) {
             let text = &ifs[start..start + unit.width()];
+            own.starts[usize::from(text[0])] = true;
             match text {
                 [b @ (b' ' | b'\t' | b'\n')] => own.blank.push(*b),
                 _ => own.other.push(text.to_vec()),
@@ -154,7 +163,8 @@ impl Separators {
         let mut i = skip(0);
         while i < len {
             let start = i;
-            while i < len && !self.is_blank(text, i) && self.other(text, i).is_none() {
+            let ends = |i| self.is_blank(text, i) || self.other(text, i).is_some();
+            while i < len && !(self.starts[usize::from(text.bytes[i])] && ends(i)) {
                 i += 1;
             }
             fields.push(text.range(start, i));
@@ -857,7 +867,8 @@ impl Shell {
         match op {
             Op::Length => {
                 for value in values {
-                    *value = self.charset().units(value).count().to_string().into();
+                    let count = operations::count(value, self.charset());
+                    *value = count.to_string().into();
                 }
             }
             Op::Trim {
