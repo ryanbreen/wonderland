@@ -102,6 +102,29 @@ impl Read for Input {
 }
 
 impl Options {
+    fn new(name: &'static str, version: &'static str) -> Self {
+        Self {
+            name,
+            version,
+            mode: if name == "bzip2" {
+                Mode::Compress
+            } else {
+                Mode::Decompress
+            },
+            force: false,
+            quiet: false,
+            broken: false,
+            verbosity: 0,
+            width: 0,
+            stdout: false,
+            keep: false,
+            small: false,
+            level: 9,
+            meter: Meter::default(),
+            only: HashSet::new(),
+        }
+    }
+
     fn message(&self, parts: &[&[u8]]) {
         let mut err = io::stderr().lock();
         let _ = write!(err, "{}: ", self.name);
@@ -472,7 +495,12 @@ impl Options {
         Status::FileError
     }
 
-    fn process(&mut self, argv: impl Iterator<Item = std::ffi::OsString>) -> u8 {
+    /// Take the options in the environment and in `argv`, and return the names of the
+    /// files. An exit status says that nothing is left to do.
+    fn arguments(
+        &mut self,
+        argv: impl Iterator<Item = std::ffi::OsString>,
+    ) -> Result<Vec<OsString>, u8> {
         // Manual §2.3. Split on C whitespace, without shell expansion or UTF-8 conversion.
         let mut args = Vec::new();
         for key in ["BZIP2", "BZIP"] {
@@ -494,7 +522,7 @@ impl Options {
         for arg in &args {
             let bytes = arg.as_bytes();
             if operands || !bytes.starts_with(b"-") {
-                files.push(arg);
+                files.push(arg.clone());
             } else if bytes == b"--" {
                 operands = true;
             } else if bytes.starts_with(b"--") {
@@ -540,7 +568,7 @@ impl Options {
                     b'1'..=b'9' => self.level = flag - b'0',
                     b'h' => {
                         bu_sys::eprint!("Usage: {} {HELP}", self.name);
-                        return 0;
+                        return Err(0);
                     }
                     b'L' | b'V' => {
                         bu_sys::eprint!(
@@ -548,16 +576,27 @@ impl Options {
                             bu_diag::version_line(self.name, self.version),
                             bu_diag::LICENSE
                         );
-                        return 0;
+                        return Err(0);
                     }
                     _ => {
                         self.message(&[b"Bad flag \x60", bytes, b"'"]);
                         bu_sys::eprint!("Usage: {} {HELP}", self.name);
-                        return 1;
+                        return Err(1);
                     }
                 }
             }
         }
+        if self.small {
+            self.level = self.level.min(2);
+        }
+        Ok(files)
+    }
+
+    fn process(&mut self, argv: impl Iterator<Item = std::ffi::OsString>) -> u8 {
+        let files = match self.arguments(argv) {
+            Ok(files) => files,
+            Err(status) => return status,
+        };
         self.width = files
             .iter()
             .map(|f| f.len())
@@ -569,9 +608,6 @@ impl Options {
             return 1;
         }
         self.stdout |= self.name == "bzcat" && self.mode != Mode::Test;
-        if self.small {
-            self.level = self.level.min(2);
-        }
         if self.mode == Mode::Compress
             && (files.is_empty() || self.stdout)
             && io::stdout().is_terminal()
@@ -685,6 +721,13 @@ pub fn filter(input: impl Read, output: impl Write) -> io::Result<()> {
     Err(io::Error::new(io::ErrorKind::InvalidData, reason))
 }
 
+/// The level of a `bzip2` without arguments, for tar, which BZIP2 and BZIP can set. An
+/// exit status says that bzip2 refused them, and has said so.
+pub fn level() -> Result<u8, u8> {
+    let mut opts = Options::new("bzip2", "");
+    opts.arguments(std::iter::empty()).map(|_| opts.level)
+}
+
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     run_with_args("bzip2", env!("CARGO_PKG_VERSION"), argv)
 }
@@ -695,26 +738,7 @@ pub fn run_with_args(
     argv: impl Iterator<Item = std::ffi::OsString>,
 ) -> ExitCode {
     bu_sys::restore_sigpipe();
-    let mut opts = Options {
-        name,
-        version,
-        mode: if name == "bzip2" {
-            Mode::Compress
-        } else {
-            Mode::Decompress
-        },
-        force: false,
-        quiet: false,
-        broken: false,
-        verbosity: 0,
-        width: 0,
-        stdout: false,
-        keep: false,
-        small: false,
-        level: 9,
-        meter: Meter::default(),
-        only: HashSet::new(),
-    };
+    let mut opts = Options::new(name, version);
     let status = opts.process(argv);
     if opts.mode == Mode::Test && !opts.quiet && status == 2 {
         bu_sys::eprintln!("\n{RECOVERY}");

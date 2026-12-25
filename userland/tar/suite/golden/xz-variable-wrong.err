@@ -1,0 +1,4 @@
+xz: unrecognized option '--frob'
+xz: Try 'xz --help' for more information.
+{prog}: Child returned status 1
+{prog}: Error is not recoverable: exiting now

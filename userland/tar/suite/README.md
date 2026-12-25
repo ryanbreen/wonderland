@@ -313,6 +313,11 @@ Replace `-z` with `-j`, `-J`, `-Z`, or `-I 'xz --format=lzma'` as appropriate.
 The last form forces a legacy stream. The two named inputs also use
 these xz and compress samples.
 
+`xz-nothing` and `xz-variable` pack an empty archive, for which our xz writes the
+same bytes as the original. In `xz-large-window` a small archive names a dictionary of
+192 MiB, from `xz --lzma2=preset=0,dict=192MiB`. The levels that the variables of the
+four compressors set are in tests/compressors.rs, because the packed bytes differ.
+
 Run `python3 userland/tar/filters.py PATH_TO_BUILT_TAR` for suffix selection,
 signature precedence, invalid trailers, and PATH handling. The probes
 give the command a private PATH. The filter stand-ins record arguments

@@ -1,11 +1,47 @@
 //! In-process xz -cdfqQ for the search, comparison, and paging commands,
-//! with the limits that XZ_DEFAULTS and XZ_OPT set, as in xz itself.
+//! with the limits that XZ_DEFAULTS and XZ_OPT set, as in xz itself, and xz
+//! and xz -d for tar.
 use super::*;
 
 fn command() -> io::Result<Command> {
     let argv = ["xz", "-cdfqQ"].map(OsString::from);
     Command::parse("xz", argv.into_iter())
         .map_err(|e| io::Error::other(format!("XZ_DEFAULTS or XZ_OPT: {e}")))
+}
+
+/// Refuse what XZ_DEFAULTS or XZ_OPT asks for, in the words of xz.
+fn piped(name: &str, args: &[&str]) -> Result<Command, u8> {
+    let argv = std::iter::once(&name).chain(args).map(OsString::from);
+    Command::parse(name, argv).map_err(|e| {
+        e.lines()
+            .for_each(|line| bu_sys::eprintln!("{name}: {line}"));
+        1
+    })
+}
+
+/// `xz`, or `lzma` by its name, from a pipe. An exit status says that the
+/// command refused its options.
+pub fn compress(
+    name: &str,
+    input: impl Read + Send + 'static,
+    output: impl Write,
+) -> Result<io::Result<()>, u8> {
+    let cmd = piped(name, &[])?;
+    let mut meter = Meter::default();
+    Ok(convert(input, output, &cmd, &mut meter, Path::new("-")))
+}
+
+/// `xz -d` from a pipe, in the same way. The status can also tell of a fault in the
+/// input, which has been reported.
+pub fn decompress(input: impl Read, output: impl Write) -> Result<io::Result<()>, u8> {
+    let cmd = piped("xz", &["-d"])?;
+    match bu_xz::decode(input, output, cmd.opt, &mut Meter::default()) {
+        Err(e) if e.kind() != io::ErrorKind::BrokenPipe => {
+            diagnose(&cmd, OsStr::new("-"), e);
+            Err(1)
+        }
+        done => Ok(done),
+    }
 }
 
 /// Expand .xz, .lzma, or .lz data, and copy other data unchanged. What
@@ -30,10 +66,13 @@ pub fn is_plain(head: &[u8]) -> bool {
 /// Report a failure of `expand` in xz's words. A dash is standard input.
 pub fn report(name: &OsStr, error: io::Error) {
     // Without a command the memory limit is unknown, and is not the fault.
-    let cmd = command().unwrap_or_default();
+    diagnose(&command().unwrap_or_default(), name, error)
+}
+
+fn diagnose(cmd: &Command, name: &OsStr, error: io::Error) {
     Run {
         name: "xz",
-        cmd: &cmd,
+        cmd,
         meter: Meter::new(u64::MAX),
         only: Only::new(),
         totals: Totals::default(),

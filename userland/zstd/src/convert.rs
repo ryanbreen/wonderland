@@ -58,7 +58,7 @@ type Attempt<T> = Result<T, Failure>;
 const UNWRITTEN: u8 = 70;
 
 /// What became of an input.
-enum Done {
+pub enum Done {
     Zstd,
     /// Another format was read or written.
     Other,
@@ -812,7 +812,7 @@ impl<'a> Run<'a> {
         }
     }
 
-    fn convert(
+    pub fn convert(
         &self,
         mut input: impl Read,
         out: impl Write,
