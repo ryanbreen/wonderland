@@ -25,6 +25,7 @@ Accept every user name. The original has declared this option obsolete, and so t
 .TP
 .B \-r, \-\-read\-only
 Answer no to every question, take no lock, and change nothing.
+There is one exception. If a command was stopped while it wrote these files, pwck first puts them back as they were before it, under the lock, and its exit status is 4 if it cannot.
 .TP
 .B \-s, \-\-sort
 Sort passwd by ID, and give shadow the same order, without a question or a report.

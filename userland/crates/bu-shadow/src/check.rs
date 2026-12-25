@@ -607,10 +607,10 @@ pub fn locked(
 
 /// The root of the pair, when it is that of an etc directory, which has locks that
 /// every program shares.
-fn etc_of(files: &[Lines], standard: [&str; 2]) -> Option<PathBuf> {
-    let mut roots = files.iter().zip(standard).map(|(file, name)| {
-        let root = file.path.parent()?.parent()?;
-        (root.join(name) == file.path).then(|| match root.as_os_str().is_empty() {
+fn etc_of(paths: &[PathBuf], standard: [&str; 2]) -> Option<PathBuf> {
+    let mut roots = paths.iter().zip(standard).map(|(path, name)| {
+        let root = path.parent()?.parent()?;
+        (root.join(name) == *path).then(|| match root.as_os_str().is_empty() {
             true => PathBuf::from("."),
             false => root.to_owned(),
         })
@@ -642,11 +642,23 @@ pub fn run(tool: &str, args: &Args) -> Result<()> {
         return Err("root required".into());
     }
     let usual = args.0.operands.is_empty();
+    if usual && is_live(root.unwrap_or(Path::new("/")))? {
+        commands::has_account_files()?;
+    }
+    let paths: Vec<_> = match usual {
+        true => standard.map(|name| under(root, format!("/{name}").as_bytes())).into(),
+        false => args.0.operands.iter().map(|file| under(root, file.as_bytes())).collect(),
+    };
+    let etc = etc_of(&paths, standard);
+    if let Some(root) = etc.as_deref().filter(|root| ac::journal::unfinished(root)) {
+        // The files are looked at when they are of one set again, with -r too.
+        let previous = deferred()?;
+        let whole = trusted(root).and_then(|()| Ok(ac::Lock::acquire_prefix(root).map(drop)?));
+        previous.restore().map_err(ioerr)?;
+        whole.map_err(|why| Kind::Status(4).with(String::from(why)))?;
+    }
     let mut files = Vec::new();
     if usual {
-        if is_live(root.unwrap_or(Path::new("/")))? {
-            commands::has_account_files()?;
-        }
         for name in standard {
             match Lines::read(root, &Path::new("/").join(name)) {
                 Ok(file) => files.push(file),
@@ -661,7 +673,6 @@ pub fn run(tool: &str, args: &Args) -> Result<()> {
         files.push(Lines::read(root, Path::new(file)).map_err(cannot)?);
     }
     let read_only = args.has("read-only");
-    let etc = etc_of(&files, standard);
     let mut s = Session {
         read_only,
         wrong: false,

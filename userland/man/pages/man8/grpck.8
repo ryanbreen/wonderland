@@ -23,6 +23,7 @@ While another program, such as vipw(8), has one of them, grpck asks nothing and 
 .TP
 .B \-r, \-\-read\-only
 Answer no to every question, take no lock, and change nothing.
+There is one exception. If a command was stopped while it wrote these files, grpck first puts them back as they were before it, under the lock, and its exit status is 4 if it cannot.
 .TP
 .B \-s, \-\-sort
 Sort group by ID, and give gshadow the same order, without a question or a report.
