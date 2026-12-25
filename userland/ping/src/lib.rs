@@ -679,16 +679,13 @@ enum Host {
     /// Its addresses are all IPv6 ones.
     Six,
 }
-/// Look a host up, once when it is not there.
-fn find(host: &OsStr) -> Option<Host> {
+/// Look a host up. Only one without an IPv4 address is asked for again, unless
+/// `four` says that no other will do: a server that fails or loses the first
+/// question can still know the IPv6 address.
+fn find(host: &OsStr, four: bool) -> Option<Host> {
     match named(host) {
         Ok((name, ip)) => Some(Host::Four(name, ip)),
-        // Another wait for servers that do not answer finds nothing.
-        Err(e) if bu_inet::lookup_reason(&e) == bu_inet::NO_ANSWER => {
-            let listed = bu_inet::listed(host.as_encoded_bytes(), 0, bu_inet::Family::V6);
-            listed.map(|_| Host::Six)
-        }
-        Err(_) => six::has_address(host).then_some(Host::Six),
+        Err(_) => (!four && six::has_address(host)).then_some(Host::Six),
     }
 }
 
@@ -705,17 +702,17 @@ impl<'a> Form<'a> {
         let o = match Options::parse(args) {
             Ok(o) => o,
             Err(e) => {
-                let only_six = |host: &&OsStr| matches!(find(host), Some(Host::Six));
+                let only_six = |host: &&OsStr| matches!(find(host, false), Some(Host::Six));
                 return six::operand(args).filter(only_six).map(|_| Self::Six).ok_or(e);
             }
         };
         if o.version {
             return Ok(Self::Version);
         }
-        match find(o.hosts[0]) {
+        match find(o.hosts[0], o.ipv4) {
             Some(Host::Four(name, ip)) => Ok(Self::Four(o, (name, ip))),
-            Some(Host::Six) if !o.ipv4 => Ok(Self::Six),
-            _ => Err(UNKNOWN.into()),
+            Some(Host::Six) => Ok(Self::Six),
+            None => Err(UNKNOWN.into()),
         }
     }
 }

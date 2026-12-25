@@ -1,7 +1,6 @@
 //! The settings of the links that fewer hosts have: xfrm, hsr, and netkit.
 //! Attribute numbers are those of the kernel's published if_link.h.
 use crate::args::*;
-use crate::encap::missing;
 use crate::kinds::{self, put, unknown_word, Data};
 use crate::link::hexadecimal;
 use crate::out::{Fields, Json, Row};
@@ -40,9 +39,6 @@ pub fn xfrm(ip: &mut Ip, words: &mut Words) -> Result<Data> {
     if has(EXTERNAL) && data.iter().any(|d| d.0 != EXTERNAL) {
         let text = b"xfrm: external goes with neither if_id nor dev";
         return Err(say(&[text], 1));
-    }
-    if !has(EXTERNAL) && !has(NUMBER) {
-        return Err(missing("if_id"));
     }
     Ok(data)
 }

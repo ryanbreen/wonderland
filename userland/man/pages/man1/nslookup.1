@@ -100,6 +100,9 @@ that has no such form as it is. The names in replies are shown in their xn\-\- f
 .SH EXIT STATUS
 0 when every question got an answer, 1 when one failed, when none was asked, or when some output could not
 be written, and 10 when a name cannot exist, such as one with a label of more than 63 bytes.
+For a name without a type, the reply about IPv4 addresses decides, also one that has none: when no server then says
+anything about IPv6 addresses, the status is 0, as in the original.
+.br
 A wrong option is reported and left out. It does not change the status, as in the original.
 .SH FILES
 .TP

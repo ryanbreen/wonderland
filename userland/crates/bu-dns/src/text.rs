@@ -677,7 +677,11 @@ fn own(ty: u16, r: &mut Reader, l: &Layout) -> Result<String> {
         256 => format!("{} {} {}", r.word()?, r.word()?, quoted(r.rest())),
         257 => {
             let (flags, len) = (r.byte()?, r.byte()?);
-            let tag = String::from_utf8_lossy(r.take(len.into())?).into_owned();
+            // RFC 8659 section 4.1: one or more letters and digits of ASCII.
+            let tag = std::str::from_utf8(r.take(len.into())?).unwrap_or_default();
+            if tag.is_empty() || !tag.bytes().all(|b| b.is_ascii_alphanumeric()) {
+                return Err("FORMERR");
+            }
             format!("{flags} {tag} {}", quoted(r.rest()))
         }
         259 => {

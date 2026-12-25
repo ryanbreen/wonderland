@@ -226,8 +226,12 @@ impl Session {
             _ => s.send(&q.bytes).and_then(|()| s.message()),
         };
         let mut bytes = bytes.map_err(Failure::Talk)?;
+        let start = Instant::now();
         while talk::replies(q.id(), &bytes) && !talk::same_opcode(&Message::read(&bytes), l.opcode)
         {
+            if start.elapsed() > self.timeout {
+                return Err(Failure::Talk(io::ErrorKind::TimedOut.into()));
+            }
             bytes = s.message().map_err(Failure::Talk)?;
         }
         if Message::read(&bytes).id != q.id() {
@@ -243,6 +247,13 @@ impl Session {
         match self.yaml {
             true => say(&yaml::error(why)),
             false => say(&format!(";; {why}\n")),
+        }
+    }
+    /// Tell that a reply cannot be read.
+    fn unread(&self, bytes: &[u8], why: &str) {
+        match self.yaml {
+            true => self.refuse(&format!("Got bad packet: {why}")),
+            false => say(&text::packet(bytes, why)),
         }
     }
     fn sending(&self, l: &Lookup, q: &Query, to: SocketAddr, way: Way) {
@@ -352,12 +363,12 @@ impl Session {
                     .as_mut()
                     .map_or(Ok(()), |c| c.reply(&bytes, &reply.message))
                 {
-                    note(&format!(";; Couldn't verify signature: {why}\n"));
+                    self.refuse(&format!("Couldn't verify signature: {why}"));
                     reply.verified = false;
                 }
                 if let Some(fault) = reply.message.broken {
                     if !l.best_effort || !fault.mild {
-                        say(&text::packet(&bytes, fault.why));
+                        self.unread(&bytes, fault.why);
                         return Ok(Outcome::Told);
                     }
                 }
@@ -500,14 +511,14 @@ impl Session {
             reply.elapsed = start.elapsed();
             reply.size = bytes.len();
             if let Some(fault) = reply.message.broken {
-                say(&text::packet(&bytes, fault.why));
+                self.unread(&bytes, fault.why);
                 return Outcome::Told;
             }
             if let Err(why) = check
                 .as_mut()
                 .map_or(Ok(()), |c| c.reply(&bytes, &reply.message))
             {
-                note(&format!(";; Couldn't verify signature: {why}\n"));
+                self.refuse(&format!("Couldn't verify signature: {why}"));
                 reply.verified = false;
             }
         }

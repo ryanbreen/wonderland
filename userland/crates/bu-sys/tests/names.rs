@@ -88,6 +88,14 @@ fn resolver() {
         assert_eq!(addresses, [addr]);
     }
     assert!(bu_sys::resolve_host(b"x\0y").is_err());
+    for (own, other, six) in [("127.0.0.1", "::1", false), ("::1", "127.0.0.1", true)] {
+        let found = bu_sys::resolve_family(own.as_bytes(), 53, six).unwrap();
+        assert_eq!(found, [(own.parse::<IpAddr>().unwrap(), 53).into()]);
+        let found = bu_sys::resolve_family(other.as_bytes(), 53, six);
+        assert!(found.unwrap_or_default().is_empty());
+        let found = bu_sys::resolve_family(b"localhost", 53, six).unwrap();
+        assert!(!found.is_empty() && found.iter().all(|own| own.is_ipv6() == six));
+    }
 }
 
 #[test]

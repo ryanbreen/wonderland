@@ -2,6 +2,7 @@
 //! sections that hold them. A record keeps its data without compression.
 
 pub use bu_inet::message::{name, Name, Reader};
+use std::collections::HashSet;
 
 /// Type numbers, their names, and the layout of their data. A layout spells
 /// the fields that `text::rdata` prints one after another; `*` marks a type
@@ -313,11 +314,14 @@ impl Message {
             });
         }
         // More than one question may only ask for other types of one name.
-        let odd = self.questions.iter().enumerate().any(|(i, q)| {
-            let mut before = self.questions[..i].iter();
-            before.any(|b| !b.name.eq_ignore_ascii_case(&q.name) || b.ty == q.ty)
-        });
-        let mut own = self.questions.first().map(|q| q.class);
+        let mut types = HashSet::new();
+        let odd = self
+            .questions
+            .iter()
+            .any(|q| !q.name.eq_ignore_ascii_case(&self.questions[0].name) || !types.insert(q.ty));
+        // A question about any class leaves it to the first record.
+        let own = self.questions.first().map(|q| q.class);
+        let mut own = own.filter(|class| *class != ANY);
         for section in 0..3 {
             for _ in 0..self.counts[section + 1] {
                 let start = r.at;

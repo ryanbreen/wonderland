@@ -97,7 +97,7 @@ fn change4(n: &mut Net, add: bool, words: Args) -> Result<Result<()>> {
         _ if address == b"default" => (Ipv4Addr::UNSPECIFIED, kind != b"-host"),
         Some(ip) => (ip, kind == b"-net"),
         None if kind == b"-host" => (
-            n.host_v4(address).map_err(|why| unknown(address, why))?,
+            n.host_v4(address).map_err(|_| unknown(address, UNKNOWN_HOST))?,
             false,
         ),
         None => match network()? {
@@ -128,7 +128,7 @@ fn change4(n: &mut Net, add: bool, words: Args) -> Result<Result<()>> {
                         "{value}: cannot use a NETWORK as gateway!"
                     )));
                 }
-                let ip = n.host_v4(value).map_err(|why| unknown(value, why))?;
+                let ip = n.host_v4(value).map_err(|_| unknown(value, UNKNOWN_HOST))?;
                 once(&mut gateway, word, ip)?
             }
             b"netmask" if given => return Err(mistake("the netmask is given twice")),
@@ -205,7 +205,7 @@ fn host6(n: &Net, word: &[u8]) -> std::result::Result<Ipv6Addr, &'static str> {
     let found = match bu_inet::parse_ip(word) {
         Some(ip) => vec![ip],
         None if number => vec![],
-        None => n.look_up(word)?,
+        None => n.look_up(word, bu_inet::Family::V6)?,
     };
     found.into_iter().find_map(v6).ok_or(UNKNOWN_HOST)
 }

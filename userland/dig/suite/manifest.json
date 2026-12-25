@@ -2061,6 +2061,47 @@
       }
     },
     {
+      "id": "class-any",
+      "argv": [
+        {
+          "hex": "403132372e302e302e31"
+        },
+        "-p",
+        "29461",
+        "+nocmd",
+        "+nostats",
+        "+nocookie",
+        "+qid=7",
+        "-c",
+        "ANY",
+        "www.test"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "caa-tag",
+      "argv": [
+        {
+          "hex": "403132372e302e302e31"
+        },
+        "-p",
+        "29461",
+        "+nocmd",
+        "+nostats",
+        "+nocookie",
+        "+qid=7",
+        "0003691b7363612e74657374.raw.test",
+        "CAA"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
       "id": "no-edns",
       "argv": [
         {

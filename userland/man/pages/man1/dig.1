@@ -183,7 +183,8 @@ one.
 Ask over HTTP/2 and TLS (RFC 8484), with POST or with GET, at this path of the server. It is /dns\-query by default.
 .TP
 .B +http\-plain[=PATH], +http\-plain\-get[=PATH]
-The same without TLS, for tests, and for a server behind a proxy that has the certificate.
+The same without TLS, for tests, and for a server behind a proxy that has the certificate. A later +https, +tls, +tls\-ca, or
+other option about certificates brings TLS back.
 .SS The name
 .TP
 .B +search, +defname
@@ -245,7 +246,9 @@ Show the replies that make dig ask again.
 .TP
 .B +yaml
 Show each message in YAML, with the times, the addresses, and the protocol, for another program to read. No
-remarks come between the messages. The options for the parts to show choose the sections, and those for the records,
+remarks come between the messages. An entry of the type DIG_ERROR says why there is no message, or that the
+signature of the next one is not that of the key. With +short, the data of the answers follows each message on lines of its own, as in
+the original, and all of it together is not YAML. The options for the parts to show choose the sections, and those for the records,
 except +split, have no effect.
 .SS The records
 .TP
@@ -318,12 +321,14 @@ Ask over TLS, and make sure of the server.
 Ask over HTTPS, and show the reply for a program.
 .SH LIMITS
 As in the original, the exit status is 0 also when the server's certificate is refused, or when a file for TLS cannot be used.
-With +yaml, dig says so in place of the message, where the original says nothing.
+With +yaml, dig says so in place of the message, where the original says nothing. It also says there when a reply cannot be
+read, or has not the signature that the key asks for, and the original leaves out both.
 .PP
-In four places the original goes on without what was asked for, and dig here does not. It takes any certificate that a known
+In five places the original goes on without what was asked for, and dig here does not. It takes any certificate that a known
 authority signed when the server has an IPv6 address, where dig here wants that address in the certificate. After +notls\-ca, or the
 same for another of these options, it asks without encryption while it shows TLS, where dig here stays with TLS and stops only the
-check, or leaves out only that file or name. It checks a server only for the first lookup of a command, and takes a later one's
+check, or leaves out only that file or name. After +http\-plain, which can be in ~/.digrc, it asks without encryption in spite of
+a later +https or +tls\-ca, where dig here takes the last word, and its +nohttp\-plain takes back +https too, where dig here keeps it. It checks a server only for the first lookup of a command, and takes a later one's
 +tls\-ca and +tls\-hostname without another look, where dig here checks for each. And when TLS cannot start, it can end with status 0 and no word, or wait forever,
 where dig here says why, and tries again.
 .PP

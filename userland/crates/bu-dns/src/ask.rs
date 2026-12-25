@@ -67,13 +67,19 @@ impl Family {
         } else {
             name
         };
-        // No name server knows a name with other letters than those of ASCII.
-        let why: &[u8] = if host.is_ascii() {
-            b"failure"
-        } else {
-            b"not found"
+        // An address of the other family is for `acceptable` to tell about.
+        let family = match (self.v4, self.v6) {
+            _ if bu_inet::numeric(host, port).is_some() => bu_inet::Family::Any,
+            (true, false) => bu_inet::Family::V4,
+            (false, true) => bu_inet::Family::V6,
+            _ => bu_inet::Family::Any,
         };
-        let mut found = bu_inet::endpoints(host, port).map_err(|_| bad(why))?;
+        let found = bu_inet::endpoints_of(host, port, family);
+        let mut found = found.map_err(|e| {
+            // No name server knows a name with other letters than those of ASCII.
+            let known = bu_inet::lookup_reason(&e) == bu_inet::NO_ADDRESS || !host.is_ascii();
+            bad(if known { b"not found" } else { b"failure" })
+        })?;
         found.sort_by_key(|a| *a != SocketAddr::new(Ipv6Addr::LOCALHOST.into(), port));
         let mut servers: Vec<Server> = Vec::new();
         for address in found {
@@ -279,7 +285,11 @@ impl Rules {
         s.send(q).map_err(Failure::Talk)?;
         let mut bytes = s.message().map_err(Failure::Talk)?;
         let id = u16::from_be_bytes([q[0], q[1]]);
+        let start = Instant::now();
         while talk::replies(id, &bytes) && !talk::same_opcode(&Message::read(&bytes), 0) {
+            if limit.is_some_and(|limit| start.elapsed() > limit) {
+                return Err(Failure::Talk(io::ErrorKind::TimedOut.into()));
+            }
             bytes = s.message().map_err(Failure::Talk)?;
         }
         if Message::read(&bytes).id != id {

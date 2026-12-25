@@ -945,6 +945,7 @@ impl<'a> Parser<'a> {
             "tls-ca" => {
                 l.travel.check = on;
                 l.travel.certain |= on;
+                l.travel.plain &= !on;
                 l.travel.authorities = given.filter(|_| on).map(str::to_owned);
             }
             "tls-hostname" | "tls-certfile" | "tls-keyfile" => {
@@ -962,11 +963,18 @@ impl<'a> Parser<'a> {
                     *place = Some(value.into());
                     l.travel.check = true;
                     l.travel.certain = true;
+                    l.travel.plain = false;
                 }
             }
             "https" | "https-get" | "http-plain" | "http-plain-get" => {
-                l.travel.http = on;
+                // The last word says whether there is encryption, and nothing
+                // that was asked for with it goes without.
+                let plain = option.starts_with("http-");
                 l.tcp |= on;
+                if on || !plain || l.travel.plain {
+                    l.travel.http = on;
+                    l.travel.plain = on && plain;
+                }
                 if on {
                     if let Some(path) = given.filter(|path| !way::absolute(path)) {
                         bu_sys::eprintln!(
@@ -976,7 +984,6 @@ impl<'a> Parser<'a> {
                     }
                     l.travel.path = given.map(str::to_owned);
                     l.travel.get |= option.ends_with("-get");
-                    l.travel.plain |= option.starts_with("http-");
                 }
             }
             "proxy" | "proxy-plain" => {
@@ -1100,6 +1107,37 @@ impl<'a> Parser<'a> {
             lookup.ty = NS;
         }
         self.lookups
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::way::Way;
+
+    #[test]
+    fn nothing_that_asks_for_encryption_goes_without_after_http_plain() {
+        for (words, way) in [
+            ("+http-plain", Way::Http),
+            ("+http-plain +nohttp-plain +https +tls-ca", Way::Https),
+            ("+http-plain +https", Way::Https),
+            ("+http-plain-get +https-get", Way::Https),
+            ("+http-plain +tls-ca", Way::Https),
+            ("+http-plain +tls-hostname=x", Way::Https),
+            ("+http-plain +tls", Way::Tls),
+            ("+https +nohttp-plain", Way::Https),
+            ("+https +http-plain", Way::Http),
+            ("+http-plain +nohttp-plain", Way::Tcp),
+            ("+http-plain +nohttps", Way::Tcp),
+            ("+https +nohttps", Way::Tcp),
+            ("+tls-ca +nohttps", Way::Tls),
+        ] {
+            let mut session = Session::default();
+            let mut parser = Parser::new(&mut session);
+            for word in words.split(' ') {
+                assert!(parser.plus(&word[1..]).is_ok(), "{words}");
+            }
+            assert_eq!(parser.current().way(), way, "{words}");
+        }
     }
 }
 fn version() {

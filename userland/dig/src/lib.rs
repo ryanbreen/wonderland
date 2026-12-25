@@ -584,8 +584,23 @@ mod tests {
         assert_eq!(worker.join().unwrap(), [source; 2]);
         assert!(matches!(outcome, Ok(Outcome::Reply(_))));
     }
+    /// As in the original, whose replies to class ANY have the class of the zone.
+    #[test]
+    fn any_class_takes_the_class_of_the_first_record() {
+        let read = |asked: u8, classes: &[u8]| {
+            let mut bytes = vec![0, 7, 0x84, 0, 0, 1, 0, classes.len() as u8, 0, 0, 0, 0];
+            bytes.extend([0, 0, 1, 0, asked]);
+            for class in classes {
+                bytes.extend([0, 0, 1, 0, *class, 0, 0, 0, 60, 0, 4, 192, 0, 2, 1]);
+            }
+            Message::read(&bytes).broken.is_none()
+        };
+        assert!(read(255, &[1, 1]) && read(255, &[3]) && read(1, &[1]));
+        assert!(!read(255, &[1, 3]) && !read(1, &[3]));
+    }
     /// A server can send anything. Whatever a record holds, and wherever a
-    /// message ends, dig shows it or says that it cannot.
+    /// message ends, dig shows it or says that it cannot. Nothing of it is a
+    /// command to the terminal, or a line that dig did not begin.
     #[test]
     fn no_reply_can_stop_the_program() {
         let mut state = 0x2545_f491_4f6c_dd1du64;
@@ -618,8 +633,12 @@ mod tests {
                 bytes.truncate(bytes.len() - random() as usize % 20);
                 let message = Message::read(&bytes);
                 for l in [&wide, &plain] {
-                    show::message(&message, l, &session, false, Some(&data), None);
-                    show::short(&message, l, &session, "", false);
+                    let text = show::message(&message, l, &session, false, Some(&data), None);
+                    let short = show::short(&message, l, &session, "", false);
+                    for text in [text, short] {
+                        let fine = |c: char| matches!(c, '\n' | '\t') || !c.is_control();
+                        assert!(text.chars().all(fine), "{ty}: {text:?}");
+                    }
                 }
             }
         }

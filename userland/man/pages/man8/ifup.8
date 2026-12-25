@@ -109,6 +109,8 @@ Do not define the interface lo when no stanza has the loopback method.
 .BR \-f ", " \-\-force
 Configure the interface also when it is configured already.
 Such an interface stays configured when a command fails, and the status is 0.
+As in the original, it then counts as configured by the name that was given last, also when a command of pre\-up failed, and
+ifdown(8) runs the commands of that one.
 .TP
 .B \-\-ignore\-errors
 Go on after a command that fails.

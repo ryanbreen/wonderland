@@ -1,4 +1,5 @@
 use super::*;
+use bu_inet::Family;
 /// What these commands say about a host that is not there.
 pub const UNKNOWN_HOST: &str = "Unknown host";
 use std::{
@@ -74,18 +75,23 @@ impl Net {
     /// The addresses of a host name: the hosts(5) file's, or else the ones a
     /// name server gives.
     pub fn host_addresses(&self, name: &[u8]) -> Vec<IpAddr> {
-        self.look_up(name).unwrap_or_default()
+        self.look_up(name, Family::Any).unwrap_or_default()
     }
-    /// The same, or why there is none: servers that say that no such host is
-    /// there are not servers that cannot tell.
-    pub fn look_up(&self, name: &[u8]) -> std::result::Result<Vec<IpAddr>, &'static str> {
+    /// Those of one family, or why there is none: servers that say that no such
+    /// host is there are not servers that cannot tell.
+    pub fn look_up(
+        &self,
+        name: &[u8],
+        family: Family,
+    ) -> std::result::Result<Vec<IpAddr>, &'static str> {
         const FAILED: &str = "Host name lookup failure";
         let data = optional(self.root.join("etc/hosts")).unwrap_or_default();
         let list: Vec<_> = lines(&data)
             .filter_map(|line| {
                 let mut f = bu_inet::fields(line);
                 let ip = bu_inet::parse_ip(f.next()?)?;
-                f.any(|n| n.eq_ignore_ascii_case(name)).then_some(ip)
+                let own = family.has(&(ip, 0).into());
+                (own && f.any(|n| n.eq_ignore_ascii_case(name))).then_some(ip)
             })
             .collect();
         match list.is_empty() {
@@ -93,11 +99,13 @@ impl Net {
             true if self.fixture() => return Err(FAILED),
             true => {}
         }
-        match bu_inet::endpoints(name, 0) {
-            Ok(found) => Ok(found.into_iter().map(|a| a.ip()).collect()),
-            Err(e) if bu_inet::lookup_reason(&e) == bu_inet::NO_HOST => Err(UNKNOWN_HOST),
-            Err(_) => Err(FAILED),
-        }
+        let found = bu_inet::endpoints_of(name, 0, family);
+        let found = found.map_err(|e| match bu_inet::lookup_reason(&e) {
+            bu_inet::NO_HOST => UNKNOWN_HOST,
+            bu_inet::NO_ADDRESS => "No address associated with name",
+            _ => FAILED,
+        })?;
+        Ok(found.into_iter().map(|a| a.ip()).collect())
     }
     /// The first IPv4 address of a host: a number, or a name.
     pub fn host_v4(&self, word: &[u8]) -> std::result::Result<Ip, &'static str> {
@@ -114,7 +122,7 @@ impl Net {
             IpAddr::V4(ip) => Some(ip),
             IpAddr::V6(_) => None,
         };
-        let found = self.look_up(word)?;
+        let found = self.look_up(word, Family::V4)?;
         found.into_iter().find_map(v4).ok_or(UNKNOWN_HOST)
     }
     /// Empty the kernel's cache of IPv4 routes, as ip-sysctl's route/flush does.

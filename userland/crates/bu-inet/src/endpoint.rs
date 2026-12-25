@@ -144,9 +144,14 @@ fn system(name: &str, port: u16, family: Family) -> io::Result<(Vec<u8>, Vec<Soc
     Ok((own, found.collect()))
 }
 #[cfg(not(any(target_os = "breenix", all(target_os = "linux", target_env = "musl"))))]
-fn system(name: &str, port: u16, _: Family) -> io::Result<(Vec<u8>, Vec<SocketAddr>)> {
-    let found = std::net::ToSocketAddrs::to_socket_addrs(&(name, port))?;
-    Ok((name.into(), found.collect()))
+fn system(name: &str, port: u16, family: Family) -> io::Result<(Vec<u8>, Vec<SocketAddr>)> {
+    let found = match family {
+        Family::V4 | Family::V6 => {
+            bu_sys::resolve_family(name.as_bytes(), port, family == Family::V6)?
+        }
+        _ => std::net::ToSocketAddrs::to_socket_addrs(&(name, port))?.collect(),
+    };
+    Ok((name.into(), found))
 }
 /// The canonical name of a host and its addresses, with the one first that a
 /// connection would use.
@@ -168,7 +173,8 @@ pub fn lookup_reason(error: &io::Error) -> &'static str {
     let words = [
         ("Try again", NO_ANSWER),
         ("Temporary failure", NO_ANSWER),
-        (NO_ADDRESS, NO_ADDRESS),
+        // macOS and FreeBSD end this one with other words.
+        ("No address associated with", NO_ADDRESS),
         (OTHER_FAMILY, OTHER_FAMILY),
     ];
     let known = words.iter().find(|(own, _)| text.contains(own));
@@ -178,7 +184,8 @@ pub fn lookup_reason(error: &io::Error) -> &'static str {
 pub const NO_HOST: &str = "Name or service not known";
 /// The name servers do not answer, or cannot tell.
 pub const NO_ANSWER: &str = "Temporary failure in name resolution";
-pub(crate) const NO_ADDRESS: &str = "No address associated with hostname";
+/// The name is there, and has no address of the kind that was asked for.
+pub const NO_ADDRESS: &str = "No address associated with hostname";
 pub(crate) const OTHER_FAMILY: &str = "Address family for hostname not supported";
 pub use bu_sys::errno::reason;
 
