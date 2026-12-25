@@ -917,7 +917,11 @@ impl Visual {
         match keys {
             (b'g', b'&') => self.ex(b"%s//~/&", out)?,
             (b'g', b'-' | b'+') => {
-                self.travel(if k == b'-' { -(n as isize) } else { n as isize })?;
+                if let Some(place) = self.editor.go_by_states(k == b'-', n)? {
+                    self.go(place);
+                }
+                let note = self.editor.take_note();
+                self.say(note);
                 self.keys.clear();
             }
             (0, b'v' | b'V' | 22) => {

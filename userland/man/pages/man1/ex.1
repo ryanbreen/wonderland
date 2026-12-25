@@ -117,8 +117,9 @@ where the last one ended.
 Name a line with a letter.
 .TP
 .B u[ndo], red[o], ea[rlier], lat[er]
-Undo the last change, and take that back. A second u takes back the first one, as in the first editors. undo N goes to the state after change N, and earlier and later
-take a number of changes, or a time such as 10m.
+Undo the last change, and take that back. A second u takes back the first one, as in the first editors. undo N goes to
+the text after change N, also if that was undone before another change was made, and undolist lists the last change of
+each such branch. earlier and later take a number of changes, a time such as 10m, or a number of writes such as 1f.
 .TP
 .B norm[al] KEYS
 Type KEYS as commands of vi, once or on each line of the range. With ! they are used without mappings.

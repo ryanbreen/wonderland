@@ -845,7 +845,7 @@ impl Editor {
                         self.blame(&name, "Cannot open output file")
                     })?;
                     if full && (!self.options.ex || !adds && (current || self.name.is_empty())) {
-                        self.buffer.saved()
+                        self.buffer.written();
                     }
                     if self.options.ex {
                         let lines = if self.buffer.is_empty() {

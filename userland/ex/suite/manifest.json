@@ -131,6 +131,7 @@
     {"id": "sourced-append", "argv": ["-s", "doc"], "source": "gnu", "fixture": "continued", "tree": ["doc"]},
     {"id": "list-failures", "argv": ["-s", "a", "b", "c"], "source": "gnu", "fixture": "three", "tree": ["a", "b", "c"]},
     {"id": "confirm-answers", "argv": ["-s", "doc"], "source": "gnu", "fixture": "lines", "tree": ["doc"]},
-    {"id": "formats", "argv": ["-s", "dos"], "source": "gnu", "fixture": "formats", "tree": ["dos", "unix", "mixed", "old", "part", "lines", "new"]}
+    {"id": "formats", "argv": ["-s", "dos"], "source": "gnu", "fixture": "formats", "tree": ["dos", "unix", "mixed", "old", "part", "lines", "new"]},
+    {"id": "undo-branches", "argv": ["-s", "doc"], "source": "gnu", "fixture": "lines", "tree": ["doc"]}
   ]
 }

@@ -8,16 +8,10 @@ use super::{
     pattern::Pattern,
     seen,
     settings::Scope,
-    Editor, Input, RegisterShape, Result, ADDRESS, WRITE,
+    Editor, Input, RegisterShape, Result, Spot, ADDRESS, WRITE,
 };
 use bu_bytes::ByteSlice;
-use std::{
-    cmp::Ordering,
-    io::Write,
-    os::unix::ffi::OsStrExt,
-    rc::Rc,
-    time::{Duration, Instant},
-};
+use std::{cmp::Ordering, io::Write, os::unix::ffi::OsStrExt, rc::Rc};
 
 /// Text at a side of a line's width.
 #[derive(Clone, Copy, Debug)]
@@ -38,6 +32,7 @@ pub(crate) enum More {
     Marks,
     DeleteMarks,
     Undo,
+    Changes,
     Earlier,
     Later,
     WriteAll,
@@ -106,6 +101,7 @@ const COMMANDS: &[(&str, usize, More)] = &[
     ("marks", 5, More::Marks),
     ("delmarks", 4, More::DeleteMarks),
     ("undo", 1, More::Undo),
+    ("undolist", 5, More::Changes),
     ("earlier", 2, More::Earlier),
     ("later", 3, More::Later),
     ("wall", 2, More::WriteAll),
@@ -424,6 +420,7 @@ impl More {
             | More::Registers
             | More::Marks
             | More::DeleteMarks
+            | More::Changes
             | More::Earlier
             | More::Later
             | More::WriteAll
@@ -703,6 +700,10 @@ impl Editor {
             More::Registers => return self.show_registers(args, out),
             More::Marks => return self.show_marks(args, out),
             More::DeleteMarks => return self.delete_marks(args, bang),
+            More::Changes if !args.is_empty() => {
+                return Err(self.blame(args, "Trailing characters"));
+            }
+            More::Changes => return self.list_changes(out),
             More::Undo | More::Earlier | More::Later => {
                 match self.undo_by(what, args) {
                     Ok(None) => {}
@@ -1298,52 +1299,50 @@ impl Editor {
 
     /// :undo N, :earlier, and :later. Returns where the last of the changes was, if there
     /// was one to undo or to redo.
-    fn undo_by(&mut self, what: More, args: &[u8]) -> Result<Option<(usize, Option<usize>)>> {
-        const INVALID: &str = "Invalid argument";
+    fn undo_by(&mut self, what: More, args: &[u8]) -> Result<Option<Spot>> {
         let mut s = args;
         let count = number(&mut s)?;
         self.buffer.settle();
         if matches!(what, More::Undo) {
-            let Some(to) = count else {
-                return if args.is_empty() {
-                    self.travel(-1).map(Some)
-                } else {
-                    Err(INVALID)
-                };
+            let Some(to) = count.filter(|_| s.is_empty()) else {
+                return Err(self.blame(s, "Trailing characters"));
             };
-            let steps = self.buffer.steps_to(to).filter(|_| s.is_empty());
-            let steps = steps.ok_or_else(|| self.blame(args, "Undo number not found"))?;
-            if steps == 0 {
-                let (number, ago) = self.buffer.last_change();
-                self.tell_travel("0 changes", "before", number, ago);
-                return Ok(None);
+            if to > self.buffer.made() {
+                return Err(self.blame(args, "Undo number not found"));
             }
-            let place = self.travel(steps)?;
-            if to > 0 {
-                // The number is that of the last change that stays.
-                if let Some((what, rest)) = self.note.split_once("; before #") {
-                    let ago = rest.split_once(' ').map_or("", |(_, ago)| ago);
-                    self.note = format!("{what}; after #{to} {ago}");
-                }
-            }
-            return Ok(Some(place));
+            return self.go_to_change(to);
         }
         let back = matches!(what, More::Earlier);
         let n = count.unwrap_or(1);
         let seconds = match s {
-            b"" => {
-                let steps = if back { -(n as isize) } else { n as isize };
-                return self.travel(steps).map(Some);
+            b"" if n == 0 => return self.go_to_state(self.buffer.state()),
+            b"" => return self.go_by_states(back, n),
+            b"f" => {
+                let to = self.buffer.state_by_writes(back, n);
+                return self.go_from_here(back, to);
             }
             b"s" => 1,
             b"m" => 60,
             b"h" => 3600,
             b"d" => 86400,
-            _ => return Err(INVALID),
+            _ => return Err(self.blame(args, "Invalid time")),
         };
-        let time = Duration::from_secs((n as u64).saturating_mul(seconds));
-        let steps = self.buffer.changes_within(back, time, Instant::now());
-        self.travel(steps).map(Some)
+        let time = (n as u64).saturating_mul(seconds);
+        let to = self.buffer.state_by_time(back, time);
+        let went = self.go_from_here(back, to.map(|(state, _)| state))?;
+        if let Some((_, change)) = to.filter(|_| back && went.is_some()) {
+            // Measured: the message is about the change at that time.
+            self.name_change(change);
+        }
+        Ok(went)
+    }
+    /// Go to a state, or say that there is none in that direction.
+    fn go_from_here(&mut self, back: bool, to: Option<usize>) -> Result<Option<Spot>> {
+        match to {
+            Some(to) if back || to != self.buffer.state() => self.go_to_state(to),
+            _ if back => Err(super::buffer::OLDEST),
+            _ => Err(super::buffer::NEWEST),
+        }
     }
 
     fn go_to_argument(&mut self, index: usize, force: bool, out: &mut dyn Write) -> Result<()> {

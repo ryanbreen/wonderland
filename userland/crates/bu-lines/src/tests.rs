@@ -386,6 +386,47 @@ fn history_groups_global_edits_and_preserves_registers() {
 }
 
 #[test]
+fn every_state_of_the_text_can_be_reached_from_every_other() {
+    let mut e = Editor::new(Options {
+        ex: true,
+        ..Options::default()
+    });
+    e.buffer.load(b"one\ntwo\n", false);
+    let mut states = vec![e.buffer.bytes()];
+    let mut parents = vec![0];
+    let mut seed = 7_usize;
+    let mut next = |n: usize| {
+        seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345) & 0x7fff_ffff;
+        (seed >> 8) % n
+    };
+    for turn in 0..2000 {
+        let here = e.buffer.state();
+        match next(4) {
+            0 | 1 => {
+                let at = next(e.buffer.len() + 1);
+                let gone = next(e.buffer.len() - at + 1).min(2);
+                e.buffer
+                    .replace(at, gone, vec![format!("line {turn}").as_bytes().into()]);
+                e.buffer.finish();
+                states.push(e.buffer.bytes());
+                parents.push(here);
+            }
+            2 => {
+                let undone = e.buffer.undo().is_ok();
+                assert_eq!(undone, here != 0);
+                assert_eq!(e.buffer.state(), parents[here]);
+            }
+            _ => {
+                let to = next(states.len());
+                assert_eq!(e.buffer.go_to_state(to).is_some(), to != here);
+                assert_eq!(e.buffer.state(), to);
+            }
+        }
+        assert!(e.buffer.bytes() == states[e.buffer.state()], "turn {turn}");
+    }
+}
+
+#[test]
 fn empty_matches_advance_one_unit_including_malformed_bytes() {
     // In ex. In ed they do not advance, and a global change is refused. Vim 9.1 finds none
     // at the end of a line that it has searched: :s/x*/-/g makes -a-b-c of abc.

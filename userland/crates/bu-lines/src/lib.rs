@@ -49,6 +49,8 @@ use std::{
 };
 
 type Result<T> = std::result::Result<T, &'static str>;
+/// A line, and a column if one is known.
+type Spot = (usize, Option<usize>);
 pub const ADDRESS: &str = "Invalid address";
 const MODIFIED: &str = "Warning: buffer modified";
 pub const FILTER_FAILED: &str = "Filter failed";

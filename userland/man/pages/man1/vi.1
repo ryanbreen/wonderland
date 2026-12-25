@@ -304,9 +304,14 @@ the values that WINDOWS AND BUFFERS explains.
 .TP
 .B :pre, :rec, :sh, :so, :tag, :noh, :undo, :red, :ear, :lat
 Save the edits for \-r, recover them, start a shell, run commands from a file, go to a tag, end the
-highlighting, undo, and redo. :undo N goes to the state after change N, and :earlier and :later take a
-number of changes, or a time such as 10m. All that a command line did is one change, except that the answers
+highlighting, undo, and redo. All that a command line did is one change, except that the answers
 to a :s that asks make one for each line.
+.TP
+.B :undol, :undo N, :ear, :lat, g\-, g+
+Changes that were undone stay as a branch when another change follows. :undol lists the ends of all branches. :undo N
+goes to the text after change N on any of them, and :undo 0 to the text before all changes. g\- and g+ go through the
+states of the text in the order in which they were made, and so do :ear and :lat, which also take a time, such as 10s, 5m,
+2h, or 1d, or with an f a number of times that the file was written.
 .PP
 Ctrl-C ends a search or a command that takes long. What it changed until then stays, and u takes it back.
 .PP
@@ -426,8 +431,7 @@ A number in front of :clo, :hid, :on, and :q can only be the one of the window w
 commands that open a window are refused. A range that goes backwards is refused, where Vim asks to turn it around.
 .IP \(bu 2
 A mapping takes no <buffer>, <unique>, or <script>, and one that maps to itself stops after 32 steps.
-.IP \(bu 2
-A change after an undo drops the changes that were undone, so g\- and :undo N cannot return to them.
+
 .IP \(bu 2
 Of the arguments with ++ only ++ff is there, and ++enc=utf-8. ++bin, ++bad, ++edit, and other values of ++enc are refused.
 A character that takes the place of a line's end in the format mac shows as ^M.
