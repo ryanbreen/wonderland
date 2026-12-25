@@ -57,8 +57,13 @@ impl Index {
         }
         let mut external;
         let mut inline;
+        let mut kept;
         let (file, start): (&mut dyn Input, u64) = match &m.source {
             Source::Archive(pos) => (input.as_mut().ok_or("missing archive")?, *pos),
+            Source::Kept(file, pos) => {
+                kept = &**file;
+                (&mut kept, *pos)
+            }
             Source::File(path) => {
                 external = File::open(path).map_err(|e| Error::file(path, e))?;
                 (&mut external, 0)

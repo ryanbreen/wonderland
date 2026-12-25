@@ -68,6 +68,45 @@ class Archive(unittest.TestCase):
                 self.ar("d", link, "a", "c")
                 self.assertEqual(real.read_bytes(), b"!<arch>\n")
 
+    def fails(self, *args, script=None):
+        run = subprocess.run([Path(os.environ["AR"]).resolve(), *args], cwd=self.root,
+                             input=script, capture_output=True)
+        self.assertNotEqual(run.returncode, 0)
+        return run.stdout, run.stderr
+
+    def test_archive_that_is_cut(self):
+        for name in "ab":
+            (self.root / name).write_text(name * 3 + "\n")
+        self.ar("rc", "l.a", "a", "b")
+        whole = (self.root / "l.a").read_bytes()
+        # In the second header, and in its data.
+        for size, names in ((100, b"a\n"), (134, b"a\nb\n")):
+            (self.root / "cut.a").write_bytes(whole[:size])
+            with self.subTest(size=size):
+                (self.root / "a").unlink()
+                self.assertEqual(self.fails("t", "cut.a")[0], names)
+                self.assertTrue(self.fails("p", "cut.a")[0].startswith(b"aaa\n"))
+                self.assertIn(b"cut.a: ", self.fails("x", "cut.a")[1])
+                self.assertEqual((self.root / "a").read_text(), "aaa\n")
+                self.assertEqual((self.root / "b").read_text(), "bbb\n")
+                # Nothing is written from it.
+                self.fails("r", "cut.a", "a")
+                self.fails("-M", script=b"CREATE new.a\nADDLIB cut.a\nSAVE\n")
+                self.assertEqual((self.root / "cut.a").read_bytes(), whole[:size])
+                self.assertFalse((self.root / "new.a").exists())
+
+    def test_script_that_stops(self):
+        for name in "ab":
+            (self.root / name).write_text(name)
+        self.ar("rc", "l.a", "a")
+        whole = (self.root / "l.a").read_bytes()
+        script = b"OPEN l.a\nADDMOD b\nLIST\nADDMOD a list\nSAVE\n"
+        out, err = self.fails("-M", script=script)
+        self.assertTrue(out.startswith(b"Current open archive is l.a\nb\nrw-r--r-- "))
+        self.assertEqual(err, b"ar: Syntax error in archive script, line 4\n")
+        self.assertEqual((self.root / "l.a").read_bytes(), whole)
+        self.assertEqual(sorted(p.name for p in self.root.iterdir()), ["a", "b", "l.a"])
+
     def test_large_symbol_tables(self):
         for count, copies in ((5200, 1), (2600, 2)):
             with self.subTest(count=count):

@@ -1,5 +1,5 @@
 //! ar(1) listing, printing, and extraction.
-use super::{line, publish, shown, Member, Options, Result, Source};
+use super::{line, publish, shown, Error, Member, Options, Result, Source};
 use std::env;
 use std::ffi::OsStr;
 use std::fs::{self, File};
@@ -104,7 +104,14 @@ fn enter(path: &Path, expected: &fs::Metadata) -> Result<()> {
     Ok(())
 }
 
-fn extract(archive: &mut Option<File>, m: &Member, root: &Path, keep_time: bool) -> Result<()> {
+/// Write a member to a file below `root`. A message calls it `said`.
+pub(super) fn extract(
+    archive: &mut Option<File>,
+    m: &Member,
+    said: &[u8],
+    root: &Path,
+    keep_time: bool,
+) -> Result<()> {
     let path = Path::new(OsStr::from_bytes(&m.name));
     let leaf = path.file_name().ok_or("unsafe member path")?;
     let parent = path.parent().ok_or("unsafe member path")?;
@@ -116,12 +123,13 @@ fn extract(archive: &mut Option<File>, m: &Member, root: &Path, keep_time: bool)
     }
     let cwd = env::current_dir()?;
     let result = (|| {
-        enter(root, &fs::metadata(root)?)?;
+        let unmade = |e| Error::unmade(said, e);
+        enter(root, &fs::metadata(root).map_err(unmade)?)?;
         for dir in parent.components() {
             let part = Path::new(dir.as_os_str());
             enter(part, &fs::symlink_metadata(part)?)?;
         }
-        publish(Path::new(leaf), Some(m.attrs.mode), None, |temp| {
+        publish(Path::new(leaf), Some(m.attrs.mode), None, unmade, |temp| {
             m.copy(archive, temp)?;
             if keep_time {
                 let delta = Duration::from_secs(m.attrs.date.unsigned_abs());
@@ -159,13 +167,14 @@ impl Options {
                 }
                 b'x' => {
                     let root = self.output.as_deref().unwrap_or(Path::new("."));
-                    extract(archive, m, root, self.preserve)?;
                     let path = if self.output.is_some() {
                         root.join(OsStr::from_bytes(name))
                     } else {
                         Path::new(OsStr::from_bytes(name)).into()
                     };
-                    self.action(b'x', path.as_os_str().as_bytes())?;
+                    let path = path.as_os_str().as_bytes();
+                    extract(archive, m, path, root, self.preserve)?;
+                    self.action(b'x', path)?;
                 }
                 _ => unreachable!(),
             }

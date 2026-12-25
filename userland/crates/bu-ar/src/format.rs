@@ -7,6 +7,7 @@ use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 pub(super) const MAGIC: &[u8; 8] = b"!<arch>\n";
 pub(super) const THIN: &[u8; 8] = b"!<thin>\n";
@@ -24,6 +25,8 @@ pub(super) fn read_table(file: &mut (impl Read + ?Sized), size: usize) -> Result
 
 pub(crate) enum Source {
     Archive(u64),
+    /// A place in an archive that the member keeps open.
+    Kept(Arc<File>, u64),
     File(PathBuf),
     Inline(Vec<u8>),
 }
@@ -52,13 +55,31 @@ pub struct Member {
 }
 
 impl Member {
+    /// Whether the archive ends before the member does.
+    fn is_cut(&self, archive: &Option<File>) -> Result<bool> {
+        Ok(match (&self.source, archive) {
+            (Source::Archive(offset), Some(file)) => {
+                file.metadata()?.len().saturating_sub(*offset) < self.size
+            }
+            _ => false,
+        })
+    }
     pub fn copy(&self, archive: &mut Option<File>, out: &mut dyn Write) -> Result<()> {
+        if self.is_cut(archive)? {
+            return Err(self.cut());
+        }
         let mut external;
-        let input = match &self.source {
+        let mut kept: &File;
+        let input: &mut dyn Read = match &self.source {
             Source::Archive(offset) => {
                 let file = archive.as_mut().ok_or("missing input archive")?;
                 file.seek(SeekFrom::Start(*offset))?;
                 file
+            }
+            Source::Kept(file, offset) => {
+                kept = file;
+                kept.seek(SeekFrom::Start(*offset))?;
+                &mut kept
             }
             Source::File(path) => {
                 external = File::open(path).map_err(|e| Error::file(path, e))?;
@@ -73,9 +94,13 @@ impl Member {
             }
         };
         if io::copy(&mut input.take(self.size), out)? != self.size {
-            return Err(Error::at(&self.name, "truncated archive member"));
+            return Err(self.cut());
         }
         Ok(())
+    }
+    fn cut(&self) -> Error {
+        let text = [&b"error reading "[..], &self.name, b": file truncated"].concat();
+        Error(text, super::FAILURE)
     }
 }
 
@@ -94,8 +119,31 @@ fn unsigned(field: &[u8]) -> Result<usize> {
         .map_err(|_| "negative size or offset".into())
 }
 
+/// Let the members of an archive keep its file.
+pub(super) fn keep(file: File, mut members: Vec<Member>) -> Vec<Member> {
+    let file = Arc::new(file);
+    for m in &mut members {
+        if let Source::Archive(offset) = m.source {
+            m.source = Source::Kept(file.clone(), offset);
+        }
+    }
+    members
+}
+
+/// The members of a whole archive, and whether it is thin.
 pub(super) fn read(file: &mut File, path: &Path) -> Result<(bool, Vec<Member>)> {
-    let length = file.metadata()?.len();
+    let mut members = Vec::new();
+    let (thin, cut) = scan(file, path, &mut members)?;
+    cut.map_or(Ok((thin, members)), Err)
+}
+
+/// The members of an archive as far as it is sound, and whether it is thin. The error in
+/// the result is what ends it too early.
+pub(super) fn scan(
+    file: &mut File,
+    path: &Path,
+    members: &mut Vec<Member>,
+) -> Result<(bool, Option<Error>)> {
     let mut magic = [0; 8];
     file.rewind()?;
     file.read_exact(&mut magic)
@@ -104,9 +152,12 @@ pub(super) fn read(file: &mut File, path: &Path) -> Result<(bool, Vec<Member>)> 
     if !thin && &magic != MAGIC {
         return Err("file format not recognized".into());
     }
+    Ok((thin, walk(file, path, thin, members).err()))
+}
+fn walk(file: &mut File, path: &Path, thin: bool, members: &mut Vec<Member>) -> Result<()> {
+    let length = file.metadata()?.len();
     let mut names = Vec::new();
-    let mut members = Vec::new();
-    let mut pos = magic.len() as u64;
+    let mut pos = MAGIC.len() as u64;
     while pos < length {
         file.seek(SeekFrom::Start(pos))?;
         let mut h = [0; HEADER];
@@ -122,10 +173,12 @@ pub(super) fn read(file: &mut File, path: &Path) -> Result<(bool, Vec<Member>)> 
         let stored = if thin && !special { 0 } else { size as u64 };
         let mut data = pos + HEADER as u64;
         pos = data + stored + stored % 2;
-        if pos > length {
+        // The last member can do without its padding, and one that is cut still has a name.
+        let short = data + stored > length;
+        if short && (special || field.starts_with(b"#1/")) {
             return Err("truncated archive member".into());
         }
-        if stored % 2 != 0 {
+        if stored % 2 != 0 && pos <= length {
             file.seek(SeekFrom::Start(pos - 1))?;
             let mut pad = [0];
             file.read_exact(&mut pad)?;
@@ -219,8 +272,11 @@ pub(super) fn read(file: &mut File, path: &Path) -> Result<(bool, Vec<Member>)> 
             source,
             offset: data,
         });
+        if short {
+            return Err("truncated archive member".into());
+        }
     }
-    Ok((thin, members))
+    Ok(())
 }
 
 fn header(out: &mut dyn Write, name: &[u8], attrs: Option<Attributes>, size: u64) -> Result<()> {

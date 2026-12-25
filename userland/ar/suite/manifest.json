@@ -107,6 +107,27 @@
     {"id": "arguments-from-file", "argv": ["@args"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "arguments-from-file"},
     {"id": "delete-missing", "argv": ["dv", "l.a", "b"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "delete-missing", "tree": ["l.a"]},
     {"id": "move-missing", "argv": ["m", "l.a", "b"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "move-missing", "tree": ["l.a"]},
-    {"id": "two-operations", "argv": ["tx", "l.a"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "two-operations"}
+    {"id": "two-operations", "argv": ["tx", "l.a"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "two-operations"},
+    {"id": "script", "argv": ["-M"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "script", "tree": ["m.a"]},
+    {"id": "script-open", "argv": ["-M"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "script-open", "tree": ["l.a"]},
+    {"id": "script-directory", "argv": ["-M"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "script-directory", "tree": ["out"]},
+    {"id": "script-extract", "argv": ["-Mv"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "script-extract", "tree": ["a", "b", "none"]},
+    {"id": "script-replace", "argv": ["-M"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "script-replace", "tree": ["l.a"]},
+    {"id": "script-clear", "argv": ["-M"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "script-clear", "tree": ["l.a"]},
+    {"id": "script-end", "argv": ["-M"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "script-end", "tree": ["l.a"]},
+    {"id": "script-missing-module", "argv": ["-M"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "script-missing-module", "tree": ["m.a"]},
+    {"id": "script-missing-member", "argv": ["-M"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "script-missing-member", "tree": ["l.a"]},
+    {"id": "script-missing-archive", "argv": ["-M"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "script-missing-archive", "tree": ["m.a"]},
+    {"id": "script-not-open", "argv": ["-M"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "script-not-open"},
+    {"id": "script-saved", "argv": ["-M"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "script-saved", "tree": ["m.a"]},
+    {"id": "no-last-padding", "argv": ["tv", "l.a"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "no-last-padding"},
+    {"id": "cut-print", "argv": ["p", "l.a"], "source": "manual", "env": {"LC_ALL": "C"}, "fixture": "cut-print"},
+    {"id": "cut-extract", "argv": ["x", "l.a"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "cut-extract", "tree": ["a"]},
+    {"id": "delete-absent", "argv": ["d", "n.a", "a"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "delete-absent", "tree": ["n.a"]},
+    {"id": "move-absent", "argv": ["m", "n.a", "a"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "move-absent", "tree": ["n.a"]},
+    {"id": "no-folder", "argv": ["r", "none/n.a", "a"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "no-folder", "tree": ["none"]},
+    {"id": "extract-no-folder", "argv": ["x", "--output=none", "l.a"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "extract-no-folder", "tree": ["none"]},
+    {"id": "libdeps-existing", "argv": ["rcv", "--record-libdeps=-lz", "l.a", "e.o", "f.o"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "libdeps-existing", "tree": ["l.a"]},
+    {"id": "libdeps-append", "argv": ["q", "--record-libdeps=-lz", "l.a", "e.o"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "libdeps-append", "tree": ["l.a"]}
   ]
 }

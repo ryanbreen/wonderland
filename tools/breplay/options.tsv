@@ -115,7 +115,7 @@ e2fsck,fsck-ext2,fsck.ext2,fsck-ext3,fsck.ext3,fsck-ext4,fsck.ext4	-f -y -n -p	-
 #witness	psh	-e	errexit-option	-ec	echo a; false; echo no
 #witness	readlink	-s	silent	-vs	file
 #witness	realpath	-e	existing	-e	absent
-ar	-v -r -c -s -t -x -d	-v -r -c -s -t -x -d -q -m -p -O -a -b,-i -D -U -u -f -P -N -o -S -T,--thin -l:,--record-libdeps: --output: --plugin: --target:
+ar	-v -r -c -s -t -x -d	-v -r -c -s -t -x -d -q -m -p -O -a -b,-i -D -U -u -f -P -N -o -S -T,--thin -l:,--record-libdeps: --output: --plugin: --target: -M
 arch,logname,whoami	@no-args	@no-args
 awk,gawk	-F -f -v -i --csv -M -P	-F:,--field-separator: -f:,--file: -v:,--assign: -i:,--include: --csv,-k -M,--bignum -P,--posix -b,--characters-as-bytes -e:,--source: -E:,--exec: -l:,--load: -m: -r,--re-interval -S,--sandbox -t,--lint-old -W: -O,--optimize -c,--traditional -N,--use-lc-numeric --non-decimal-data,-n --pretty-print?,-o? --lint?,-L? --profile?,-p? -d?,--dump-variables? -g,--gen-pot -D?,--debug? -I,--trace -s,--no-optimize
 b2sum	-c --tag	-c,--check --tag -z,--zero --ignore-missing --quiet --status --strict -w,--warn -b,--binary -t,--text -l:,--length:
