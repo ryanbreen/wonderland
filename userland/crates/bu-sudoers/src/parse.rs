@@ -5,8 +5,8 @@ use super::{
     defaults::{restricts, seconds, Entry as Settings, Fault, Operator, Scope, Setting},
     load::Directive,
     rules::{
-        Alias, Args, Command, Digest, Expression, Host, Item, Options, Runas, Spec, Tag, Tags,
-        What, Who,
+        Alias, Args, Command, Digest, Expression, Host, Item, Lost, Options, Runas, Spec, Tag,
+        Tags, What, Who,
     },
     Defaults, Error, Kind as Does,
 };
@@ -53,6 +53,7 @@ type Include<'a> = &'a mut dyn FnMut(Directive, &mut Draft) -> Parsed<()>;
 pub struct Draft {
     pub settings: Vec<Settings>,
     pub specs: Vec<Spec>,
+    pub lost: Vec<Lost>,
     pub aliases: Aliases,
     pub errors: Vec<Error>,
     /// Whether a host list has an address.
@@ -239,15 +240,15 @@ pub fn parse(file: &Path, bytes: &[u8], draft: &mut Draft, include: Include<'_>)
         let parsed = parser.entry(draft).and_then(|entry| match entry {
             Entry::Nothing => Ok(()),
             Entry::Rule(users, lists) => {
-                draft
-                    .specs
-                    .extend(lists.into_iter().map(|(hosts, commands)| Spec {
-                        users: users.clone(),
-                        hosts,
-                        commands,
-                        file: file.to_owned(),
-                        lost: Vec::new(),
-                    }));
+                let first = draft.specs.len();
+                let lists = lists.into_iter().zip(first..);
+                draft.specs.extend(lists.map(|((hosts, commands), place)| Spec {
+                    users: users.clone(),
+                    hosts,
+                    commands,
+                    file: file.to_owned(),
+                    place,
+                }));
                 Ok(())
             }
             Entry::Include(directive) => {
@@ -317,9 +318,7 @@ pub fn parse(file: &Path, bytes: &[u8], draft: &mut Draft, include: Include<'_>)
         let users = parser.users.take().map(Rc::new);
         let nobody = kind == Does::Lacking && users.is_none() && foreign(entry);
         if !nobody && !settings && !alias {
-            for spec in &mut draft.specs {
-                spec.lost.push(users.clone());
-            }
+            draft.lost.push((draft.specs.len(), users));
         }
         draft.errors.push(Error {
             kind,

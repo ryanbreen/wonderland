@@ -70,6 +70,7 @@ pub fn load(path: &Path, host: &[u8], read: Reader<'_>) -> Result<Policy, (Vec<F
             let mut policy = Policy {
                 settings: draft.settings,
                 specs: draft.specs,
+                lost: draft.lost,
                 host: host.to_vec(),
                 fold: Fold::default(),
                 unnamed: false,

@@ -11,6 +11,7 @@ import hashlib
 import os
 from pathlib import Path
 import re
+import resource
 import shutil
 import signal
 import socket
@@ -395,6 +396,12 @@ def test_netgroups():
     policy("ua ALL=(root) NOPASSWD: ALL\nua +prod=(root) ALL\n")
     status, _, err = plain("-n", "true")
     assert status == 1 and b"no netgroup \"prod\"" in err and b"a password is required" in err, err
+    # 10000 of them do not take more than their own room.
+    many = "".join(f"u{n} ALL=(root) NOPASSWD: ALL\nu{n} +n{n}=(root) ALL\n" for n in range(10000))
+    policy(many + "ua ALL=(root) NOPASSWD: ALL\n")
+    room = lambda: resource.setrlimit(resource.RLIMIT_DATA, (100 << 20,) * 2)
+    status, _, err = plain("-n", "true", preexec_fn=room)
+    assert status == 0 and err.count(b"no netgroup") == 10000, err[-500:]
     os.unlink("/etc/netgroup")
     services.write_text(before)
 
@@ -1020,6 +1027,24 @@ def test_sudoedit_sees_a_change_while_it_saves():
         assert sorted(os.listdir("/srv/edit")) == ["a", "big"], way
         for copy in copies():
             copy.unlink()
+
+
+def test_sudoedit_sees_a_change_during_the_last_walk():
+    # A path so long that the walk along it takes most of the time.
+    path = "edit"
+    editing("ua ALL=(root) NOPASSWD: ALL\n", late="old\n")
+    for number in range(38):
+        os.symlink("../edit/" * 500, f"/srv/edit/l{number}")
+        path += f"/l{number}"
+    # Both copies next to the file are there before that walk begins.
+    way = "while [ $(ls -A | grep -c '^.late') -lt 2 ]; do :; done; sleep 0.02; echo theirs > late"
+    other = subprocess.Popen(["sh", "-c", way], cwd="/srv/edit")
+    status, out, err = sudoedit(f"{path}/late", env=editor("echo mine >> $1\n"))
+    assert other.wait(timeout=20) == 0
+    assert status == 1 and b"has changed since the edit began" in err, err
+    assert Path("/srv/edit/late").read_text() == "theirs\n"
+    for copy in copies():
+        copy.unlink()
 
 
 def test_sudoedit_on_a_full_disk():

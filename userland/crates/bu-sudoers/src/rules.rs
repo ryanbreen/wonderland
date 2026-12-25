@@ -375,16 +375,19 @@ pub struct Spec {
     pub hosts: Vec<Item<Host>>,
     pub commands: Vec<Command>,
     pub file: PathBuf,
-    /// The users of each broken rule behind this one, or None where that could
-    /// be anybody.
-    pub(crate) lost: Vec<Option<Rc<Vec<Item<Who>>>>>,
+    /// Its place among the rules, from 0.
+    pub(crate) place: usize,
 }
+/// A broken rule: how many rules were in front of it, and its users, or None where
+/// that could be anybody.
+pub(crate) type Lost = (usize, Option<Rc<Vec<Item<Who>>>>);
 
 #[derive(Debug, Clone, Default)]
 pub struct Policy {
     /// The Defaults entries, in order.
     pub settings: Vec<Entry>,
     pub specs: Vec<Spec>,
+    pub(crate) lost: Vec<Lost>,
     /// The name of this host, which host lists are matched with.
     pub host: Vec<u8>,
     /// Whether that is only the short name, because the full one is not known.
@@ -1050,9 +1053,8 @@ impl Policy {
             let mut list = list.iter();
             list.any(|who| matches!(&who.value, Who::Netgroup(name) if !self.netgroups.has(name)))
         };
-        let mut behind: Vec<Option<Rc<Vec<Item<Who>>>>> = Vec::new();
-        for spec in self.specs.iter_mut().rev() {
-            spec.lost.extend(behind.iter().cloned());
+        let mut found = Vec::new();
+        for spec in &self.specs {
             let mut hosts = spec.hosts.iter();
             let mut targets = spec.commands.iter().filter_map(|command| command.runas.as_ref());
             let own = if unknown(&spec.users) {
@@ -1065,24 +1067,27 @@ impl Policy {
             } else {
                 continue;
             };
-            if !behind.contains(&own) {
-                behind.push(own);
-            }
+            found.push((spec.place, own));
         }
+        self.lost.extend(found);
     }
 
     /// The tags of a command of a rule. A broken rule for the same caller behind
     /// it could have said otherwise, so then only those that restrict count.
     pub fn tags(&self, spec: &Spec, command: &Command, caller: &Person) -> Tags {
         let covers = |users: &[Item<Who>]| last(users, &|who| who.covers(caller, self));
-        let mut lost = spec.lost.iter();
+        let mut behind = self.lost.iter().filter(|(place, _)| *place > spec.place);
         let mut tags = command.tags;
-        if lost.any(|users| {
-            users
-                .as_ref()
-                .is_none_or(|users| covers(users) == Some(true))
-        }) {
-            tags.tighten();
+        // Without a tag that gives more, nobody has to be looked up.
+        let mut tight = tags;
+        tight.tighten();
+        if tight != tags
+            && behind.any(|(_, users)| {
+                let mut users = users.iter();
+                users.all(|users| covers(users) == Some(true))
+            })
+        {
+            tags = tight;
         }
         tags
     }

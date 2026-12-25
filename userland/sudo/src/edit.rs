@@ -446,11 +446,12 @@ impl Work<'_> {
             Err(_) => (self.elsewhere(&source, old.size, &spot.name)?, None),
         };
         // Making those takes a while, and somebody else can have saved the file
-        // meanwhile, in place or as a new one with its name.
-        let current = match State::of(&file) {
-            Ok(now) if now == *old => self.still_leads(&draft.path, old.file),
-            now => Err(now.map_or_else(Bar::Failed, |_| Bar::Changed)),
-        };
+        // meanwhile, in place or as a new one with its name. The walk takes a while
+        // too, so the look at the file itself is the last thing before the write.
+        let current = self.still_leads(&draft.path, old.file).and_then(|()| {
+            let now = State::of(&file)?;
+            (now == *old).then_some(()).ok_or(Bar::Changed)
+        });
         if current.is_err() {
             new.into_iter().for_each(|new| self.forget(new));
             self.forget(saved);
