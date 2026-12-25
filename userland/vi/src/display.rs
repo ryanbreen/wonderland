@@ -285,7 +285,10 @@ impl Visual {
         } else {
             ""
         };
-        let mut mode = if !self.editor.flag("showmode") {
+        let completing = self.completing().filter(|_| self.inserting);
+        let mut mode = if let Some(text) = completing {
+            text
+        } else if !self.editor.flag("showmode") {
             String::new()
         } else if self.inserting {
             let kind = if self.insertion.replacing() {
@@ -598,12 +601,17 @@ impl Visual {
             self.previewed = Some((self.top, self.skip));
         }
         let here = shown.unwrap_or(self.pos);
+        let mut drawn = self.draw(here);
+        self.draw_matches(&mut drawn);
+        if self.inserting && self.completing().is_some() {
+            drawn.ruler = None;
+        }
         let Drawn {
             mut lines,
             mut cursor,
             corner,
             ruler,
-        } = self.draw(here);
+        } = drawn;
         lines.resize(rows, Vec::new());
         if self.asking == Some(b':') && self.pager.is_none() {
             if let Some(covered) = &self.covered {

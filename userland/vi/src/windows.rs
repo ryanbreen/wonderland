@@ -571,6 +571,12 @@ impl Visual {
         self.aim.resized = !std::mem::take(&mut self.aim.made);
     }
 
+    /// The files that the other windows show.
+    pub(crate) fn files_shown(&self) -> Vec<usize> {
+        let ids = self.windows.others.keys();
+        ids.map(|id| self.windows.others[id].file).collect()
+    }
+
     /// Give the current window the place that it has on the screen now.
     pub(crate) fn fit(&mut self) {
         let (rows, cols) = self.room();

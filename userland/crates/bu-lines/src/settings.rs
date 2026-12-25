@@ -22,6 +22,8 @@ const OPTIONS: &[Entry] = &[
     ("beautify", "bf", Flag(false)),
     ("belloff", "bo", Text(b"")),
     ("breakat", "brk", Text(b" \t!@*-+;:,./?")),
+    ("complete", "cpt", Text(b".,w,b,u,i")),
+    ("completeopt", "cot", Text(b"menu,preview")),
     ("directory", "dir", Text(b"")),
     ("display", "dy", Text(b"")),
     ("edcompatible", "ed", Flag(false)),
@@ -51,6 +53,8 @@ const OPTIONS: &[Entry] = &[
     ),
     ("paste", "", Flag(false)),
     ("prompt", "", Flag(true)),
+    ("pumheight", "ph", Number(0)),
+    ("pumwidth", "pw", Number(15)),
     ("readonly", "ro", Flag(false)),
     ("redraw", "", Flag(false)),
     ("relativenumber", "rnu", Flag(false)),
@@ -660,7 +664,15 @@ impl Editor {
 }
 
 /// Options whose value has parts between commas.
-const LISTS: &[&str] = &["belloff", "directory", "listchars", "nrformats"];
+const LISTS: &[&str] = &[
+    "belloff",
+    "complete",
+    "completeopt",
+    "directory",
+    "display",
+    "listchars",
+    "nrformats",
+];
 
 /// A text option's value after "+=", "-=", "^=", or "=" and some text.
 fn changed(old: &[u8], new: &[u8], change: u8, list: bool) -> Vec<u8> {
@@ -699,6 +711,22 @@ fn is_valid(key: &str, value: &[u8]) -> bool {
             .all(|part| [&b""[..], b"bin", b"octal", b"hex"].contains(&part)),
         // Either every bell is off, or none is.
         "belloff" => value.is_empty() || value == b"all",
+        "complete" => value
+            .split(|&b| b == b',')
+            .all(|part| [&b"."[..], b"w", b"b", b"u", b"U", b"i"].contains(&part)),
+        // No match has more to show than its text, which is what preview is for.
+        "completeopt" => value.split(|&b| b == b',').all(|part| {
+            let known: [&[u8]; 7] = [
+                b"",
+                b"menu",
+                b"menuone",
+                b"longest",
+                b"noinsert",
+                b"noselect",
+                b"preview",
+            ];
+            known.contains(&part)
+        }),
         "listchars" => ListChars::parse(value).is_some(),
         "display" => value
             .split(|&b| b == b',')

@@ -21,6 +21,7 @@ pub mod pattern;
 mod recovery;
 mod replace;
 mod settings;
+mod sources;
 mod startup;
 mod substitute;
 #[cfg(test)]
@@ -37,6 +38,7 @@ pub use interrupt::{begin_work, end_work, interrupted};
 pub use maps::{Mapping, Side, Size, Typist, WindowCommand, SPECIAL};
 pub use pattern::Pattern;
 pub use settings::{ListChars, Local};
+pub use sources::{in_name, names_in, Reader};
 use std::{
     borrow::Cow,
     collections::{BTreeMap, VecDeque},

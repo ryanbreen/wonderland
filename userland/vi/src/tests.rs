@@ -502,6 +502,7 @@ fn screens_match_vim() {
                 let key = match b {
                     27 => Key::Escape,
                     13 => Key::Enter,
+                    127 => Key::Backspace,
                     _ => Key::Byte(b),
                 };
                 vi.key(key, &mut Vec::new());

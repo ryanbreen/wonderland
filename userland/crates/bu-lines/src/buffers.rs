@@ -89,7 +89,7 @@ pub(crate) struct Other {
     pub listed: bool,
     pub name: Vec<u8>,
     /// Its text, while that is there.
-    text: Option<Buffer>,
+    pub text: Option<Buffer>,
     left: Left,
     /// Where the cursor was, or where it starts.
     place: Option<(usize, usize)>,

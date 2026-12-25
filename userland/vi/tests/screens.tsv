@@ -4,6 +4,10 @@ file	h	one\ntwo\n
 file	long	short\nThe quick brown fox jumps over the lazy dog, and then it sleeps in the sun until noon.\n\n\tafter a tab The quick brown fox jumps over the lazy dog, and then it sleeps in the sun until noon.\nx\nThe quick brown fox jumps over the lazy dog, and then it sleeps in the sun until noon.The quick brown fox jumps over the lazy dog, and then it sleeps in the sun until noon.The quick brown fox jumps over the lazy dog, and then it sleeps in the sun until noon.The quick brown fox jumps over the lazy dog, and then it sleeps in the sun until noon.The quick brown fox jumps over the lazy dog, and then it sleeps in the sun until noon.The quick brown fox jumps over the lazy dog, and then it sleeps in the sun until noon.The quick brown fox jumps over the lazy dog, and then it sleeps in the sun until noon.The quick brown fox jumps over the lazy dog, and then it sleeps in the sun until noon.The quick brown fox jumps over the lazy dog, and then it sleeps in the sun until noon.\nlast\n
 file	wide	a世界世世世世世世世世世世世世世世世世世世世世世世世世世世世世世世世世世世世世世世世世\né\né\néxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx界界\nend\n
 file	a name that is long.txt	x\n
+file	words	alpha beta alphabet\nalphonse gamma\nal\nbeta alpine\nallow alpha\n
+file	more	alps aloe\nalarm alpha\nAlto\n
+file	code.c	#include "code.h"\nint count;\nco\n
+file	code.h	#ifndef CODE_H\nint compute(int column);\n#endif\n
 = long		jgj
 |short
 |The quick brown fox jumps over the lazy dog,
@@ -1347,3 +1351,581 @@ file	a name that is long.txt	x\n
 |@                     |x
 |long       2,86    Top long       1,1    Top
 @5,20
+= words		3GA\x0e
+|alpha beta alphabet
+|alphonse gamma
+|alpine
+|alpine
+|allow
+|alpha
+|alphabet
+|alphonse
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@3,7
+= words		3GA\x0e\x0e
+|alpha beta alphabet
+|alphonse gamma
+|allow
+|alpine
+|allow
+|alpha
+|alphabet
+|alphonse
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@3,6
+= words		3GA\x10
+|alpha beta alphabet
+|alphonse gamma
+|alphonse
+|alpine
+|allow
+|alpha
+|alphabet
+|alphonse
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@3,9
+= words		3GA\x0e\x10
+|alpha beta alphabet
+|alphonse gamma
+|al
+|alpine
+|allow
+|alpha
+|alphabet
+|alphonse
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@3,3
+= words		3GA\x0e\x7f\x7f
+|alpha beta alphabet
+|alphonse gamma
+|alpi
+|alpine
+|allow alpha
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@3,5
+= words		3GA\x0e\x0e\x0e\x7f\x7fh
+|alpha beta alphabet
+|alphonse gamma
+|alph
+|alpha
+|alphabet
+|alphonse
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@3,5
+= words		3GA\x0e\x05
+|alpha beta alphabet
+|alphonse gamma
+|al
+|beta alpine
+|allow alpha
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@3,3
+= words		Gohi \x0e
+|alpha beta alphabet
+|alphonse gamma
+|al
+|beta alpine
+|allow alpha
+|hi alpha
+|~  alpha
+|~  beta
+|~  alphabet
+|~  alphonse
+|~  gamma
+|~  al
+|~  alpine
+|~  allow
+|~  hi
+@6,9
+= words		3GAlo\x0e
+|alpha beta alphabet
+|alphonse gamma
+|allow
+|beta alpine
+|allow alpha
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@3,6
+= words		2G0ial\x0e
+|alpha beta alphabet
+|alphonsealphonse gamma
+|alphonse
+|al
+|alpine
+|allow
+|alpha
+|alphabet
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@2,9
+= words		1GRal\x10
+|alpha beta alphabet
+|alphabet
+|alphonse
+|al
+|alpine
+|allow
+|alpha
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@1,6
+= words		3GA\x18\x0e\x18\x0e
+|alpha beta alphabet
+|alphonse gamma
+|alpine allow
+|beta alpine
+|allow alpha
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@3,13
+= words		Goal\x18\x0c
+|alpha beta alphabet
+|alphonse gamma
+|al
+|beta alpine
+|allow alpha
+|allow alpha
+|alpha beta alphabet
+|alphonse gamma
+|al
+|allow alpha
+|~
+|~
+|~
+|~
+|~
+@6,12
+= words		3GA\x18\x0c\x18\x0c
+|alpha beta alphabet
+|alphonse gamma
+|alphonse gamma
+|alphonse gamma
+|beta alpine
+|allow alpha
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@4,15
+= words		Go./cod\x18\x06
+|alpha beta alphabet
+|alphonse gamma
+|al
+|beta alpine
+|allow alpha
+|./code.c
+|./code.c
+|./code.h
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@6,9
+= words		Goco\x18\x06\x0e
+|alpha beta alphabet
+|alphonse gamma
+|al
+|beta alpine
+|allow alpha
+|code.h
+|code.c
+|code.h
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@6,7
+= words	cot=menuone,noselect	3GAlo\x0e
+|alpha beta alphabet
+|alphonse gamma
+|allo
+|allow
+|allow alpha
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@3,5
+= words	cot=longest,menu	1GOalph\x0e
+|alph
+|alpha          abet
+|alphabet
+|alphonse
+|beta alpine
+|allow alpha
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@1,5
+= words	cot=menu,noinsert	3GA\x0e\x0e
+|alpha beta alphabet
+|alphonse gamma
+|allow
+|alpine
+|allow
+|alpha
+|alphabet
+|alphonse
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@3,6
+= words	cot=	3GA\x0e
+|alpha beta alphabet
+|alphonse gamma
+|alpine
+|beta alpine
+|allow alpha
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@3,7
+= words	ph=3	3GA\x0e\x0e\x0e
+|alpha beta alphabet
+|alphonse gamma
+|alpha
+|allow
+|alpha
+|alphabet
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@3,6
+= words	ph=3	3GA\x10
+|alpha beta alphabet
+|alphonse gamma
+|alphonse
+|alpha
+|alphabet
+|alphonse
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@3,9
+= words	pw=30	3GA\x0e
+|alpha beta alphabet
+|alphonse gamma
+|alpine
+|alpine
+|allow
+|alpha
+|alphabet
+|alphonse
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@3,7
+= words	ic	3GA\x0e
+|alpha beta alphabet
+|alphonse gamma
+|alpine
+|alpine
+|allow
+|alpha
+|alphabet
+|alphonse
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@3,7
+= words	nu	3GA\x0e\x0e
+|  1 alpha beta alphabet
+|  2 alphonse gamma
+|  3 allow
+|  4 alpine
+|  5 allow
+|~   alpha
+|~   alphabet
+|~   alphonse
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@3,10
+= words		:bad more\r	3GA\x0e
+|alpha beta alphabet
+|alphonse gamma
+|alpine
+|alpine
+|allow
+|alpha
+|alphabet
+|alphonse
+|alps     more
+|aloe     more
+|alarm    more
+|~
+|~
+|~
+|~
+@3,7
+= words		:bad more\r	3GA\x10\x10
+|alpha beta alphabet
+|alphonse gamma
+|alphabet
+|alps     more
+|aloe     more
+|alarm    more
+|alpine
+|allow
+|alpha
+|alphabet
+|alphonse
+|~
+|~
+|~
+|~
+@3,9
+= words	cpt=w noru	:sp more\r	\x17j3GA\x0e
+|alps aloe
+|alarm alpha
+|Alto
+|~
+|~
+|~
+|alps  more
+|aloe  more
+|alarm more     abet
+|alpha more
+|alps
+|beta alpine
+|allow alpha
+|~
+|words [+]
+@11,5
+= words	noru	:vs\r	\x17l3GA\x0e
+|alpha beta alphabet   |alpha beta alphabet
+|alphonse gamma        |alphonse gamma
+|alpine                |alpine
+|beta alpine            alpine
+|allow alpha            allow
+|~                      alpha
+|~                      alphabet
+|~                      alphonse
+|~                     |~
+|~                     |~
+|~                     |~
+|~                     |~
+|~                     |~
+|~                     |~
+|words [+]              words [+]
+@3,30
+= long		2GAsle\x0e
+|short
+|The quick brown fox jumps over the lazy dog,
+| and then it sleeps in the sun until noon.sl
+|eeps
+|
+|        after a tab The quick brown fox jump
+|s over the lazy dog, and then it sleeps in t
+|he sun until noon.
+|x
+|@
+|@
+|@
+|@
+|@
+|@
+@4,5
+= long		GoThe quick brown fox jumps over the jum\x0e
+|last
+|The quick brown fox jumps over the jumps
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@2,41
+= f		6GA \x18\x10
+|f1 text
+|f2 text
+|f3 text
+|f4 text
+|f5 text
+|f6 text text
+|f7 text f59
+|f8 text f60
+|f9 text f1
+|f10 tex f2
+|f11 tex f3
+|f12 tex f4
+|f13 tex f5
+|f14 tex f6
+|f15 tex text
+@6,13
+= f		60GAf\x0e
+|f46 text
+|f47 text
+|f48 text
+|f49 text
+|f50 text
+|f51 text
+|f52 text
+|f53 text
+|f54 text
+|f55 text
+|f56 text
+|f57 text
+|f58 text
+|f59 text
+|f60 textf
+@15,10
+= code.c		GA\x0e
+|#include "code.h"
+|int count;
+|code
+|code
+|count
+|compute code.h
+|column  code.h
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+|~
+@3,5

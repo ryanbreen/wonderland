@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare vi's screens with Vim's: folded lines, windows, and status lines.
+"""Compare vi's screens with Vim's: folded lines, windows, status lines, and completion.
 
 Each case opens a file, gives some keys, and looks at the screen after each step. The test
 `screens_match_vim` in src/tests.rs does the same here and wants the same screens.
@@ -23,6 +23,17 @@ set nomore undoreload=0 noswapfile viminfo= encoding=utf-8 shortmess=aoOtTIF noh
 let s:out = []
 let s:cases = json_decode(join(readfile('cases.json'), ''))
 let s:next = 0
+function Look()
+  redraw
+  let place = screenpos(win_getid(), line('.'), col('.'))
+  let rows = []
+  for row in range(1, &lines - 1)
+    call add(rows, join(map(range(1, &columns), 'screenstring(row, v:val)'), ''))
+  endfor
+  let g:seen = rows + [place.row . ',' . place.curscol]
+  return ''
+endfunction
+inoremap <expr> <F5> Look()
 while s:next < len(s:cases)
   while s:next < len(s:cases)
     let s:case = s:cases[s:next]
@@ -30,6 +41,7 @@ while s:next < len(s:cases)
     silent only!
     silent %bwipeout!
     set wrap nolinebreak showbreak= nolist listchars=eol:$ so=0 siso=0 nonumber norelativenumber
+    set complete& completeopt& pumheight=0 pumwidth=15 noignorecase
     set display= laststatus=1 ruler noequalalways equalalways nosplitbelow nosplitright nohidden
     clearjumps
     execute 'silent edit' s:case[0]
@@ -38,16 +50,14 @@ while s:next < len(s:cases)
     endif
     redraw!
     for s:step in s:case[2]
-      silent! call feedkeys(s:step, 'tx')
+      let s:keys = substitute(s:step, "\x7f", "\<BS>", 'g')
+      silent! call feedkeys(substitute(s:keys, '<F5>', "\<F5>", ''), 'tx')
       redraw!
     endfor
-    let s:place = screenpos(win_getid(), line('.'), col('.'))
-    let s:cursor = s:place.row . ',' . s:place.curscol
-    let s:rows = []
-    for s:row in range(1, &lines - 1)
-      call add(s:rows, join(map(range(1, &columns), 'screenstring(s:row, v:val)'), ''))
-    endfor
-    call add(s:out, s:rows + [s:cursor])
+    if s:step !~# '<F5>$'
+      call Look()
+    endif
+    call add(s:out, g:seen)
   endwhile
 endwhile
 call writefile([json_encode(s:out)], 'results.json')
@@ -61,7 +71,13 @@ FILES = {
     "long": f"short\n{LONG}\n\n\tafter a tab {LONG}\nx\n{LONG * 9}\nlast\n",
     "wide": "a\u4e16\u754c" + "\u4e16" * 40 + "\ne\u0301" * 3 + "x" * 41 + "\u754c\u754c\nend\n",
     "a name that is long.txt": "x\n",
+    "words": "alpha beta alphabet\nalphonse gamma\nal\nbeta alpine\nallow alpha\n",
+    "more": "alps aloe\nalarm alpha\nAlto\n",
+    "code.c": '#include "code.h"\nint count;\nco\n',
+    "code.h": "#ifndef CODE_H\nint compute(int column);\n#endif\n",
 }
+# Ctrl-N, Ctrl-P, and Ctrl-X.
+N, P, X = "\x0e", "\x10", "\x18"
 CASES = [
     # Folded lines.
     *[("long", options, steps) for options in ["", "lbr", "nowrap", "sbr=>>", "nu", "list"]
@@ -116,13 +132,34 @@ CASES = [
     ("f", "", ["\x17s", "\x17v", "\x17n", "\x17c", "\x17t"]),
     ("f", "", [":sp g\r", ":hide\r", ":sb g\r"]),
     ("long", "", [":vs\r", "j$"]),
+    # Completion. Its list is on the screen until insert mode ends, so <F5> looks before that.
+    *[("words", options, [steps + "<F5>"]) for options, steps in [
+        ("", f"3GA{N}"), ("", f"3GA{N}{N}"), ("", f"3GA{P}"), ("", f"3GA{N}{P}"),
+        ("", f"3GA{N}\x7f\x7f"), ("", f"3GA{N}{N}{N}\x7f\x7fh"), ("", f"3GA{N}\x05"),
+        ("", f"Gohi {N}"), ("", f"3GAlo{N}"), ("", f"2G0ial{N}"), ("", f"1GRal{P}"),
+        ("", f"3GA{X}{N}{X}{N}"), ("", f"Goal{X}\x0c"), ("", f"3GA{X}\x0c{X}\x0c"),
+        ("", f"Go./cod{X}\x06"), ("", f"Goco{X}\x06{N}"),
+        ("cot=menuone,noselect", f"3GAlo{N}"), ("cot=longest,menu", f"1GOalph{N}"),
+        ("cot=menu,noinsert", f"3GA{N}{N}"), ("cot=", f"3GA{N}"), ("ph=3", f"3GA{N}{N}{N}"),
+        ("ph=3", f"3GA{P}"), ("pw=30", f"3GA{N}"), ("ic", f"3GA{N}"), ("nu", f"3GA{N}{N}")]],
+    ("words", "", [":bad more\r", f"3GA{N}<F5>"]),
+    ("words", "", [":bad more\r", f"3GA{P}{P}<F5>"]),
+    # Vim's status lines show the column before the match there.
+    ("words", "cpt=w noru", [":sp more\r", f"\x17j3GA{N}<F5>"]),
+    ("words", "noru", [":vs\r", f"\x17l3GA{N}<F5>"]),
+    ("long", "", [f"2GAsle{N}<F5>"]),
+    ("long", "", [f"GoThe quick brown fox jumps over the jum{N}<F5>"]),
+    ("f", "", [f"6GA {X}{P}<F5>"]),
+    ("f", "", [f"60GAf{N}<F5>"]),
+    ("code.c", "", [f"GA{N}<F5>"]),
 ]
 
 
 def quote(text):
     """Quote as in keys.tsv, control characters as \\x and two digits."""
     names = {"\\": "\\\\", "\n": "\\n", "\r": "\\r", "\t": "\\t", "\x1b": "\\e"}
-    return "".join(names.get(c, f"\\x{ord(c):02x}" if c < " " else c) for c in text)
+    return "".join(names.get(c, f"\\x{ord(c):02x}" if c < " " or c == "\x7f" else c)
+                   for c in text)
 
 
 def main():
@@ -146,7 +183,8 @@ def main():
     for name, text in FILES.items():
         print("file", name, quote(text), sep="\t")
     for (name, options, steps), rows in zip(CASES, results, strict=True):
-        print(f"= {name}", options, *map(quote, steps), sep="\t")
+        steps = [quote(step.removesuffix("<F5>")) for step in steps]
+        print(f"= {name}", options, *steps, sep="\t")
         for row in rows[:-1]:
             print(f"|{row.rstrip()}")
         print(f"@{rows[-1]}")
