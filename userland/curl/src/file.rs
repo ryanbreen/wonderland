@@ -75,7 +75,7 @@ fn put(this: &mut Try, name: &OsStr) -> Result<()> {
         // its bytes stays where it is. One that goes behind itself would have no end.
         if meta.is_file() && (more || !source.within(&meta)) {
             if !more || source.flow().is_some() {
-                body::save(&meta)?;
+                body::save(name.as_ref(), &meta)?;
             }
             if !more {
                 file.set_len(0)?;

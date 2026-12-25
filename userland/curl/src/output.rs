@@ -286,7 +286,7 @@ impl Write for Direct {
 /// all of a request, so what the request still takes from the file stays.
 fn create(name: &OsStr) -> io::Result<File> {
     if let Ok(there) = std::fs::metadata(name) {
-        body::save(&there)?;
+        body::save(name.as_ref(), &there)?;
     }
     File::create(name)
 }
