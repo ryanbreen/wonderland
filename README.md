@@ -202,9 +202,9 @@ Some of these names are large programs in their own right:
 - **`localedef`** compiles all 509 locales of Debian's `locales` package to the same bytes
   as the original, apart from parts of `LC_CTYPE`, and **`locale`** answers from them. Other
   commands follow an installed locale, too: `date` and `ls` write its dates, `printf` writes
-  its decimal mark, and `sort` and `ls` use its order of text. **`iconv`** converts
-  Japanese, Chinese, and Korean character sets, such as Shift_JIS, GB18030, Big5, and
-  EUC-KR.
+  its decimal mark, and, on Linux, `sort` and `ls` use its order of text. On macOS and
+  FreeBSD, the order is that of the bytes. **`iconv`** converts Japanese, Chinese, and
+  Korean character sets, such as Shift_JIS, GB18030, Big5, and EUC-KR.
 - **`sort`** sorts large inputs in several threads. Their number does not change the output.
 - **`man`** and **`nroff`** format pages, mdoc pages and tables included, with a roff
   formatter written here. `man` also reads compressed pages. 595 manual pages come with the
