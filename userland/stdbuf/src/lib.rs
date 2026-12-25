@@ -5,6 +5,24 @@ use std::ffi::{OsStr, OsString};
 use std::io::Write;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
+
+/// Linux has a loader that takes a library from LD_PRELOAD, which is made for
+/// these two processors.
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "aarch64", target_arch = "x86_64")
+))]
+mod preload;
+#[cfg(not(all(
+    target_os = "linux",
+    any(target_arch = "aarch64", target_arch = "x86_64")
+)))]
+mod preload {
+    pub fn setting(_: Option<&std::ffi::OsStr>) -> Option<std::ffi::OsString> {
+        None
+    }
+}
+
 /// The mode for the environment, or why there is none.
 fn mode(value: &OsStr) -> Result<String, &'static str> {
     let s = value.to_str().ok_or("")?;
@@ -96,7 +114,23 @@ fn contents(program: &Path) -> Vec<u8> {
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> std::process::ExitCode {
     bu_sys::restore_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
-    const HELP:&str="[-i MODE] [-o MODE] [-e MODE] COMMAND [ARG]...\nSet input, output or error buffering. Use 0 for immediate I/O, L for output lines or a size in bytes (K, KB, KiB and larger units accepted).";
+    const HELP: &str = "OPTION... COMMAND [ARG]...
+Run COMMAND with other buffers for its standard streams.
+
+  -i, --input=MODE     set the buffer of standard input
+  -o, --output=MODE    set the buffer of standard output
+  -e, --error=MODE     set the buffer of standard error
+      --help           show this help and exit
+      --version        show the version and exit
+
+MODE is 0 for no buffer, L to write at the end of each line (not for input), or
+the size of the buffer in bytes. A size can have a unit: K, M, G, T, P, E, Z, Y, R,
+and Q are powers of 1024, as KiB and so on are, and KB and so on are powers of 1000.
+A program that sets its own buffers, as tee does, or that uses none, as cat does,
+is not changed.
+
+The exit status is that of COMMAND, 125 if stdbuf fails, 126 if COMMAND cannot be
+run, and 127 if it is not found.";
     let p = options(
         "stdbuf",
         env!("CARGO_PKG_VERSION"),
@@ -129,7 +163,9 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> std::process::Exi
     if modes.is_empty() {
         usage("stdbuf", "you must specify a buffering mode option")
     }
-    if ignores(cmd.get_program()) {
+    if let Some(library) = preload::setting(std::env::var_os("LD_PRELOAD").as_deref()) {
+        cmd.env("LD_PRELOAD", library);
+    } else if ignores(cmd.get_program()) {
         // A program that it starts may read them.
         let program = bu_quote::locale(cmd.get_program());
         let _ = writeln!(

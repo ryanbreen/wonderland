@@ -101,7 +101,7 @@ Files, text, checksums, and the rest of the basics.
 - [`sort`](sort.md): Order, merge or check records by key
 - [`split`](split.md): Divide a stream into named pieces
 - [`stat`](stat.md): Show file metadata or filesystem statistics
-- [`stdbuf`](stdbuf.md): Request stream buffering for a command
+- [`stdbuf`](stdbuf.md): Run a command with other buffers for its standard streams
 - [`stty`](stty.md): Inspect or change terminal settings
 - [`sum`](sum.md): Compute legacy checksums
 - [`sync`](sync.md): Flush pending writes to storage
@@ -626,7 +626,7 @@ Accounts, groups, and passwords.
 - [`reboot`](reboot.md): Restart the system
 - [`runlevel`](runlevel.md): Report the last run level change
 - [`shutdown`](shutdown.md): Announce and schedule a system transition
-- [`telinit`](telinit.md): Ask the service supervisor to change level
+- [`telinit`](telinit.md): Ask init for another run level
 
 ### GNU Accounting Utilities
 

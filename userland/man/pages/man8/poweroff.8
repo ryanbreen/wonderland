@@ -2,27 +2,73 @@
 .SH NAME
 poweroff \- turn off the system
 .SH SYNOPSIS
-.B poweroff [\-fpwdn]
+.B poweroff [\-fpwdn] [\-hik] [\-m TEXT]
 .SH DESCRIPTION
-Ask PID 1 to power off. Use \-p to turn a halt into power-off.
-Use \-f to skip orderly service stops. PID 1 must still reap other
-processes before calling the kernel.
+End the services, and then turn the machine off.
 .PP
-Use \-w to append only the shutdown record to /var/log/wtmp.
-Use \-d to omit the record or \-n to omit both the user-space
-sync and the record. The kernel still enforces its storage barrier.
+Only root may write a record or stop the system. \-w with \-d or \-n does neither, and
+needs no privilege. An operand or another option prints the usage on standard error and
+exits 1.
+.SH OPTIONS
+.TP
+.B \-f
+Do it now, without an orderly end of the services.
+.TP
+.B \-p
+It is for halt, and changes nothing here.
+.TP
+.B \-w
+Only add the shutdown record to /var/log/wtmp, and leave the system running.
+.TP
+.B \-d
+Add no record.
+.TP
+.B \-n
+Add no record, and do not write the changes in memory to the disks first. The kernel
+may do that all the same.
 .PP
-Only root may write the record or stop the system; other callers are refused
-before PID 1 is asked. \-w with \-d or \-n records nothing and needs no privilege.
-An operand or another option prints the usage on standard error and exits 1.
+These are only for Linux. They count when this command stops the machine itself:
+.TP
+.B \-i
+Take down each network interface that has an IPv4 address first, except the loopback
+interface.
+.TP
+.B \-h
+Put each fixed ATA disk in stand-by first. The kernel does so by itself for most disks.
+.TP
+.B \-k
+It is for reboot, and changes nothing here.
+.TP
+.BI \-m " TEXT"
+It is for reboot. Here it only does what \-f does.
+.SH EXAMPLES
+Turn the machine off in an orderly way:
+.PP
+.EX
+poweroff
+.EE
+.PP
+Add the record of a shutdown, and leave the machine running:
+.PP
+.EX
+poweroff \-w
+.EE
 .SH SYSTEMS
-Only the init of Breenix is asked, through /run/breenix/svc.sock.
-On Linux, macOS, and FreeBSD another init runs the system, and poweroff cannot ask
-it: the request is refused with a message, the system keeps running, and the
-exit status is 1. Use the poweroff of that system there. This is so with \-f too,
-which never calls the kernel itself. Only \-w writes its record there as well.
+On Linux, poweroff looks at the run level. In the levels 0 and 6 init is at the end of a
+shutdown, and poweroff is the command that stops the machine. In every other level, or in
+none, it runs
+.B shutdown \-h \-P now
+instead, which asks init. With \-f or \-m it asks nobody. In a container with processes of
+its own, only the container ends. Many containers may not do even that. There
+the command is refused before it does anything, and the network, the disks, and
+/var/log/wtmp stay as they are. The original does its preparations all the same.
+.PP
+On Breenix, poweroff asks init, through /run/breenix/svc.sock, and init writes the record. With
+\-f, init skips the orderly end of the services, and still waits for the processes to end.
+.PP
+The init of macOS and of FreeBSD takes no such requests, so poweroff is refused there with a
+message, \-f included, and exits 1. Use the poweroff of that system. Only \-w works there.
 .SH LIMITS
-The options \-h and \-i are refused with the usage: disks are not put in stand-by, and
-network interfaces are not taken down first.
+On Breenix, macOS, and FreeBSD, the options \-h, \-i, \-k, and \-m are refused with the usage.
 .SH SEE ALSO
 init(8), shutdown(8), and last(1)

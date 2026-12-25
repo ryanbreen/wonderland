@@ -73,6 +73,12 @@ pub use file_status::mounts;
 pub use file_status::Mount;
 #[cfg(target_os = "breenix")]
 pub use file_status::{fstatfs, statfs};
+#[cfg(target_os = "linux")]
+mod memfile;
+#[cfg(target_os = "linux")]
+pub mod power;
+#[cfg(target_os = "linux")]
+pub use memfile::memory_file;
 mod mode;
 mod os;
 mod tcp;

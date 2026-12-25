@@ -240,6 +240,19 @@ fn broadcast<T: Write + AsFd + Send>(
     errors
 }
 
+/// Send these bytes as they are to every terminal that somebody has logged in on. A
+/// terminal that does not take them is passed over after `timeout`.
+pub fn send(bytes: &[u8], timeout: Duration) -> io::Result<()> {
+    let mut records = db::current(None)?;
+    records.retain(db::Record::active);
+    broadcast(&records, writer, bytes, timeout);
+    Ok(())
+}
+
+fn writer(record: &db::Record) -> io::Result<File> {
+    tty::terminal(record, true).map(|(file, _)| file)
+}
+
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::quiet_sigpipe();
     let (uid, euid) = bu_sys::user_ids();
@@ -308,9 +321,8 @@ fn run(
             records.retain(|r| {
                 r.active() && (groups.is_empty() || groups.iter().any(|&g| member(&r.user, g)))
             });
-            let open = |record: &db::Record| tty::terminal(record, true).map(|(file, _)| file);
             let timeout = Duration::from_secs(seconds.into());
-            for e in broadcast(&records, open, &bytes, timeout) {
+            for e in broadcast(&records, writer, &bytes, timeout) {
                 writeln!(bu_sys::messages(), "wall: {}", bu_sys::errno::reason(&e))?;
             }
             Ok(())

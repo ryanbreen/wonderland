@@ -1,7 +1,7 @@
-//! halt(8), reboot(8), and poweroff(8) share the same supervisor protocol.
-//! On hosts other than Breenix there is no supervisor to ask, so after the
-//! options are parsed and the caller is checked, a request fails to connect
-//! and the system keeps running.
+//! halt(8), reboot(8), and poweroff(8). On Breenix they ask init to stop the system.
+//! On Linux they start shutdown(8), or stop the machine themselves when init has done
+//! its part or -f asks for it. On macOS and FreeBSD no init takes the request, so it
+//! fails, and the system keeps running.
 #![forbid(unsafe_code)]
 use std::{
     ffi::OsString,
@@ -9,21 +9,52 @@ use std::{
     process::ExitCode,
 };
 
+#[cfg(target_os = "linux")]
+mod linux;
 #[cfg(test)]
 mod tests;
 
-#[derive(Debug, PartialEq)]
-enum Plan {
-    Record(bool),
-    Stop(&'static str, bool, bool),
+/// Where the machine is stopped from here, more options say how.
+const LINUX: bool = cfg!(target_os = "linux");
+
+#[derive(Clone, Debug, PartialEq)]
+struct Plan {
+    /// "halt", "poweroff", or "reboot".
+    action: &'static str,
+    /// Only write the record.
+    only: bool,
+    force: bool,
+    record: bool,
+    sync: bool,
+    interfaces: bool,
+    standby: bool,
+    kexec: bool,
+    message: Option<Vec<u8>>,
 }
+impl Plan {
+    fn new(action: &'static str) -> Self {
+        Self {
+            action,
+            only: false,
+            force: false,
+            record: true,
+            sync: true,
+            interfaces: false,
+            standby: false,
+            kexec: false,
+            message: None,
+        }
+    }
+}
+
 /// An operand or an option the command does not take: print the usage.
 #[derive(Debug, PartialEq)]
 struct Usage;
 
-fn plan(mut action: &'static str, flags: &[u8]) -> Result<Plan, Usage> {
-    let (mut force, mut record, mut only) = (false, true, false);
-    for word in flags.split(|&b| b == 0) {
+fn plan(action: &'static str, words: &[&[u8]]) -> Result<Plan, Usage> {
+    let mut plan = Plan::new(action);
+    let mut words = words.iter();
+    while let Some(word) = words.next() {
         // `--` and `-` are operands here, which the command does not take.
         let Some(opts) = word
             .strip_prefix(b"-")
@@ -31,32 +62,47 @@ fn plan(mut action: &'static str, flags: &[u8]) -> Result<Plan, Usage> {
         else {
             return Err(Usage);
         };
-        for flag in opts {
+        for (i, flag) in opts.iter().enumerate() {
             match flag {
-                b'f' => force = true,
+                b'f' => plan.force = true,
                 b'p' => {
-                    if action == "halt" {
-                        action = "poweroff"
+                    if plan.action == "halt" {
+                        plan.action = "poweroff"
                     }
                 }
-                b'w' => only = true,
-                b'd' | b'n' => record = false,
+                b'w' => plan.only = true,
+                b'd' => plan.record = false,
+                b'n' => (plan.record, plan.sync) = (false, false),
+                b'i' if LINUX => plan.interfaces = true,
+                b'h' if LINUX => plan.standby = true,
+                b'k' if LINUX => plan.kexec = true,
+                b'm' if LINUX => {
+                    let text = match &opts[i + 1..] {
+                        [] => words.next().ok_or(Usage)?,
+                        rest => rest,
+                    };
+                    plan.message = Some(text.to_vec());
+                    // shutdown takes no such text, so this stops the machine itself.
+                    plan.force = true;
+                    break;
+                }
                 _ => return Err(Usage),
             }
         }
     }
-    Ok(if only {
-        Plan::Record(record)
-    } else {
-        Plan::Stop(action, force, record)
-    })
+    Ok(plan)
 }
 
 /// The help text. --help prints it on stdout; a usage error prints it on
 /// stderr and exits 1, as the reference does with its own usage.
 fn usage(name: &str) -> Vec<u8> {
     format!(
-        "Usage: {name} [-fpwdn]\nAsk init to {name}. Use -f to skip orderly service stops, -p to power off on halt,\n-w to record only, -d to omit wtmp, or -n to omit user sync and wtmp.\n"
+        "Usage: {name} [-fpwdn] [-hik] [-m TEXT]
+Ask init to {name}. Use -f to do it without init, -p to power off on halt,
+-w to record only, -d to omit wtmp, or -n to omit user sync and wtmp.
+On Linux, just before the end, -i takes the network down, and -h stops the disks.
+To restart, -k starts the kernel that kexec loaded, and -m gives TEXT to the firmware.
+"
     )
     .into_bytes()
 }
@@ -64,7 +110,7 @@ fn usage(name: &str) -> Vec<u8> {
 /// Writing a record or stopping the system requires root. A request that
 /// only records and omits the record (`-w` with `-d` or `-n`) changes no state.
 fn needs_root(plan: &Plan) -> bool {
-    !matches!(plan, Plan::Record(false))
+    !plan.only || plan.record
 }
 
 #[cfg(target_os = "breenix")]
@@ -91,48 +137,45 @@ pub fn run(name: &'static str, version: &str, argv: impl Iterator<Item = OsStrin
     if args == ["--kernel-check"] {
         return bu_sys::finish(name, kernel_check());
     }
-    let flags = args
-        .iter()
-        .map(|a| a.as_encoded_bytes())
-        .collect::<Vec<_>>()
-        .join(&0);
-    // No arguments at all is a plain request, not an empty operand.
-    let action = if args.is_empty() {
-        Ok(Plan::Stop(name, false, true))
-    } else {
-        plan(name, &flags)
+    let words: Vec<_> = args.iter().map(|a| a.as_encoded_bytes()).collect();
+    let Ok(plan) = plan(name, &words) else {
+        let _ = io::stderr().write_all(&usage(name));
+        return ExitCode::FAILURE;
     };
-    let action = match action {
-        Ok(action) => action,
-        Err(Usage) => {
-            let _ = io::stderr().write_all(&usage(name));
-            return ExitCode::FAILURE;
-        }
-    };
-    if needs_root(&action) && bu_sys::user_ids().1 != 0 {
+    if needs_root(&plan) && bu_sys::user_ids().1 != 0 {
         return bu_sys::finish(name, Err(io::Error::other("must be superuser.")));
     }
-    let result = match action {
-        Plan::Record(false) => Ok(()),
-        Plan::Record(true) => bu_initctl::records().shutdown(),
-        Plan::Stop(action, force, record) => (|| {
-            #[cfg(target_os = "breenix")]
-            if !flags.contains(&b'n') {
-                bu_sys::sync_storage()
-            }
-            let mut line = format!("shutdown {action}");
-            if force {
-                line.push_str(" force")
-            }
-            if !record {
-                line.push_str(" no-wtmp")
-            }
-            bu_initctl::send(&line)?;
-            writeln!(bu_sys::stdout(), "{name}: shutdown accepted")
-        })(),
-    };
-    bu_sys::finish(name, result)
+    if plan.only {
+        let result = if plan.record {
+            bu_initctl::records().shutdown()
+        } else {
+            Ok(())
+        };
+        return bu_sys::finish(name, result);
+    }
+    #[cfg(target_os = "linux")]
+    return linux::stop(name, &plan);
+    #[cfg(not(target_os = "linux"))]
+    bu_sys::finish(name, ask(name, &plan))
 }
+
+#[cfg(not(target_os = "linux"))]
+fn ask(name: &str, plan: &Plan) -> io::Result<()> {
+    #[cfg(target_os = "breenix")]
+    if plan.sync {
+        bu_sys::sync_storage()
+    }
+    let mut line = format!("shutdown {}", plan.action);
+    if plan.force {
+        line.push_str(" force")
+    }
+    if !plan.record {
+        line.push_str(" no-wtmp")
+    }
+    bu_initctl::send(&line)?;
+    writeln!(bu_sys::stdout(), "{name}: shutdown accepted")
+}
+
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     run("reboot", env!("CARGO_PKG_VERSION"), argv)
 }

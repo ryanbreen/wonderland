@@ -85,6 +85,14 @@
         "+0:0"
       ],
       "source": "gnu"
+    },
+    {
+      "id": "no-list-of-users",
+      "argv": [
+        "-ak",
+        "now"
+      ],
+      "source": "gnu"
     }
   ]
 }

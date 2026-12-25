@@ -1,33 +1,86 @@
 .TH STDBUF 1 "December 2026" "Wonderland" "User Commands"
 .SH NAME
-stdbuf \- request stream buffering for a command
+stdbuf \- run a command with other buffers for its standard streams
 .SH SYNOPSIS
-.B stdbuf [\-i MODE] [\-o MODE] [\-e MODE] COMMAND [ARG]...
+.B stdbuf
+[\fB\-i\fR \fIMODE\fR] [\fB\-o\fR \fIMODE\fR] [\fB\-e\fR \fIMODE\fR] \fICOMMAND\fR [\fIARG\fR]...
 .SH DESCRIPTION
-Choose at least one stream. The command inherits the settings through the
-environment variables _STDBUF_I, _STDBUF_O, and _STDBUF_E, which it must read
-for itself (see LIMITS).
+A program that writes to a pipe or a file usually collects its output, and
+writes a few thousand bytes at a time. stdbuf runs COMMAND so that it writes
+sooner, or later. Name at least one stream.
+.PP
+The programs that COMMAND starts get the same settings, through the environment
+variables _STDBUF_I, _STDBUF_O, and _STDBUF_E. On Linux, LD_PRELOAD also names a
+small library that carries them out, after any libraries that it already names.
 .SH OPTIONS
 .TP
-.B \-i MODE, \-o MODE, \-e MODE
-Select standard input, output or error. Use 0 for immediate transfers, L
-for line buffering or a byte count with optional units such as KiB. Input
-refuses L.
-.SH LIMITS
-Only a program that reads the three variables obeys them. Wonderland's own
-programs that buffer their standard streams do, and so do programs that use
-Breenix's C library. stdbuf has no library to load into another program, as
-the GNU stdbuf has, so another COMMAND, or a script for another interpreter, buffers
-as it always does. stdbuf runs it after a warning on standard error, because the
-programs that it starts may obey the variables, as those of a shell do. A program that
-COMMAND starts in its turn, for example with env or timeout, is not checked.
+.BR \-i ", " \-\-input=\fIMODE\fR
+Set the buffer of standard input.
+.TP
+.BR \-o ", " \-\-output=\fIMODE\fR
+Set the buffer of standard output.
+.TP
+.BR \-e ", " \-\-error=\fIMODE\fR
+Set the buffer of standard error.
+.TP
+.B \-\-help
+Show the help and exit.
+.TP
+.B \-\-version
+Show the version and exit.
 .PP
-The GNU stdbuf too changes nothing for a program that is linked statically, or that is
-set-user-ID for another user. It gives no warning.
-.SH EXAMPLE
-Run a program that writes each line at once.
+MODE is one of these:
+.TP
+.B 0
+No buffer: each read and write happens at once.
+.TP
+.B L
+Write at the end of each line. Input refuses this.
+.TP
+.I SIZE
+Use a buffer of this many bytes. A size can have a unit: K, M, G, T, P, E, Z, Y,
+R, and Q are powers of 1024, as KiB and so on are, and KB and so on are powers
+of 1000.
+.SH EXIT STATUS
+That of COMMAND, 125 if stdbuf fails, 126 if COMMAND cannot be run, and 127 if it
+is not found.
+.SH EXAMPLES
+Show each match at once, though grep writes to a pipe:
+.PP
 .EX
-stdbuf -oL printenv
+tail -f access.log | stdbuf -oL grep 404 | cut -d ' ' -f 1
 .EE
+.PP
+Read one line, and leave the others for the next command:
+.PP
+.EX
+sort names.txt | (stdbuf -i0 sed 1q; wc -l)
+.EE
+.SH SYSTEMS
+On Linux, for AArch64 and x86-64, stdbuf works with any program that is linked with
+a shared C library. On Breenix, macOS, and FreeBSD, and on other processors, only
+a program that reads the three variables obeys them: Wonderland's own programs that
+buffer their standard streams, and those that use Breenix's C library. There stdbuf
+runs any other COMMAND after a warning on standard error, because the programs that
+it starts may obey the variables, as those of a shell do.
+.SH LIMITS
+Nothing changes, and no warning says so on Linux, for a program that is linked
+statically, that sets its own buffers, as tee does, that uses none, as cat does, or that
+is set-user-ID for another user. The original has the same limits.
+.PP
+stdbuf writes the library to the home folder, and the original has it installed. Programs
+that COMMAND starts as another user cannot read it there. They run without the settings,
+and the system's loader says so on standard error.
+.PP
+The library stays in memory instead when HOME is not set, when anybody but you and root can
+write to the home folder or one above it, when programs cannot run from there, or when its
+path has a space, a colon, or a dollar sign. COMMAND and the programs that it starts then
+hold it open as descriptor 900, or the next free one. One that closes the descriptor, as
+Python does for the programs that it starts, leaves those without the settings, and the
+loader says so. Where /proc is not mounted either, stdbuf works as on macOS.
+.SH FILES
+.TP
+.I ~/.cache/wonderland/libstdbuf-*.so
+The library, on Linux. stdbuf makes it when it is not there.
 .SH SEE ALSO
-env(1)
+env(1), nohup(1), setvbuf(3)
