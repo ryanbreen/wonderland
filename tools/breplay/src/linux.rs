@@ -413,6 +413,23 @@ fn signals_stay_in_the_case() -> io::Result<()> {
     Ok(())
 }
 
+/// A program that is larger than the limit still has all of it for its data.
+#[test]
+fn memory_limit_leaves_out_the_image() -> io::Result<()> {
+    let dir = std::env::temp_dir().join(format!("breplay-image-{}", std::process::id()));
+    std::fs::create_dir(&dir)?;
+    let case = r#"{"format":1,"program":"p","binary":"p","cases":[{"id":"c","source":"manual","argv":[]}]}"#;
+    let suite = bu_case::Suite::parse(case).map_err(io::Error::other)?;
+    let sh = Path::new("/bin/sh");
+    let out = command(sh, &dir, &suite.cases[0], "p", None)?
+        .args(["-c", "ulimit -v"])
+        .output();
+    std::fs::remove_dir(dir)?;
+    let allowed = ((64 << 20) + crate::image::image(sh)?) / 1024;
+    assert_eq!(out?.stdout, format!("{allowed}\n").as_bytes());
+    Ok(())
+}
+
 fn restrict(rules: &OwnedFd) -> io::Result<()> {
     // SAFETY: the descriptor is live, and both calls take only integers.
     if unsafe { prctl(NO_NEW_PRIVS, 1usize, 0usize, 0usize, 0usize) } < 0
@@ -443,6 +460,8 @@ pub fn command(
         staged.args(cmd.get_args());
         cmd = staged;
     }
+    let memory = case.fuzz.as_ref().map_or(64 << 20, |f| f.memory);
+    let memory = memory + crate::image::image(binary)?;
     // SAFETY: only system calls and stack storage between fork and exec.
     unsafe { cmd.pre_exec(limit_processes) };
     bu_sys::prepare_case_child(
@@ -450,10 +469,7 @@ pub fn command(
         &[
             (Resource::CpuSeconds, 2),
             (Resource::FileSize, 16 << 20),
-            (
-                Resource::AddressSpace,
-                case.fuzz.as_ref().map_or(64 << 20, |f| f.memory),
-            ),
+            (Resource::AddressSpace, memory),
         ],
     );
     let rules = ruleset()?;
