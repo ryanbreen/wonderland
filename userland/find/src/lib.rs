@@ -396,13 +396,20 @@ impl Expr {
                 let m = e.meta()?;
                 // What follows may remove the file, so only a new answer says
                 // that there is no account. One that cannot be had is an error.
-                if *user {
-                    bu_sys::listed_owner(m.uid()).is_none()
-                        && bu_sys::find_owner(m.uid())?.is_none()
+                let (known, name) = if *user {
+                    (bu_sys::listed_owner(m.uid()), "accounts")
                 } else {
-                    bu_sys::listed_group(m.gid()).is_none()
-                        && bu_sys::find_group(m.gid())?.is_none()
-                }
+                    (bu_sys::listed_group(m.gid()), "groups")
+                };
+                let now = || match user {
+                    true => bu_sys::find_owner(m.uid()),
+                    false => bu_sys::find_group(m.gid()),
+                };
+                let failed = |e: io::Error| {
+                    let text = bu_diag::file_error(&e);
+                    io::Error::new(e.kind(), format!("cannot read the {name}: {text}"))
+                };
+                known.is_none() && now().map_err(failed)?.is_none()
             }
             Self::Access(mode) => {
                 bu_sys::check_access(e.leaf.as_os_str().as_bytes(), *mode).is_ok()

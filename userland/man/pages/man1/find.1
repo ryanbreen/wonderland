@@ -73,8 +73,9 @@ measured from the start of the day and -follow to dereference links.
 .TP
 .B \-xtype LIST, \-links N, \-uid N, \-gid N
 Test the other side of a symbolic link, the hard link count, or a numeric
-owner or group. -nouser and -nogroup find IDs without account entries. If the
-accounts cannot be read, each file is an error and is passed over.
+owner or group. -nouser and -nogroup find IDs without account entries, and read the
+accounts again for each file that seems to have none. If /etc/passwd or /etc/group is
+missing or cannot be read, each file is an error and is passed over.
 .TP
 .B \-fstype TYPE, \-newerXY REF, \-used N
 Match a filesystem type, compare timestamp X against Y of a reference, or
