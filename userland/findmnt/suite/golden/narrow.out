@@ -1,0 +1,13 @@
+before 24x50 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+after 24x50 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x50 cursor 11 1 visible true
+1|TARGET        SOURCE     FSTYPE OPTIONS
+2|/             /dev/sda2  ext4   rw,relatime,errors
+3||-/proc       proc       proc   rw,nosuid,nodev,no
+4||-/tmp        tmpfs      tmpfs  rw,nosuid,size=102
+5||-/mnt/nfs    server:/x  nfs4   rw,vers=4.2
+6|`-/srv        /dev/sda3  ext4   rw,data=ordered
+7|  |-/srv      over       tmpfs  rw
+8|  `-/srv/deep dir
+9|              /dev/sda3[/sub]
+10|                         ext4   ro

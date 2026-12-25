@@ -11,6 +11,9 @@
     {"id":"zero","argv":["-z","-l1K","data"],"source":"manual","fixture":"filled","tree":["data"]},
     {"id":"invalid","argv":["-l","0","bad"],"source":"gnu","tree":["bad"]},
     {"id":"keep-missing","argv":["-n","-l1K","absent"],"source":"gnu","tree":["absent"]},
-    {"id":"zero-missing","argv":["-z","-l1K","absent"],"source":"gnu","tree":["absent"]}
+    {"id":"zero-missing","argv":["-z","-l1K","absent"],"source":"gnu","tree":["absent"]},
+    {"id":"dig-verbose","argv":["-dv","-o4K","-l5K","data"],"source":"gnu","fixture":"zeros","tree":["data"]},
+    {"id":"posix","argv":["-xv","-o","12K","-l","0x10","data"],"source":"gnu","fixture":"filled","tree":["data"]},
+    {"id":"posix-keep","argv":["-x","-n","-l1K","data"],"source":"gnu","fixture":"filled","tree":["data"]}
   ]
 }

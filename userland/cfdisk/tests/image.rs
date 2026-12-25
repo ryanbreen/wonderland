@@ -47,9 +47,9 @@ fn edits_need_uppercase_write_and_confirmation() {
     fs::remove_dir(root).unwrap();
 }
 
-/// A disk with a logical partition is shown, and no key changes it.
+/// A logical partition is deleted, and a new one made in its place.
 #[test]
-fn logical_partitions_stay_as_they_are() {
+fn logical_partitions_are_deleted_and_made() {
     let image = std::env::temp_dir().join(format!("cfdisk-logical-{}", std::process::id()));
     let mut disk = vec![0; 128 * 512];
     let mut entry = |sector: usize, slot: usize, kind, start: u32, size: u32| {
@@ -71,10 +71,19 @@ fn logical_partitions_stay_as_they_are() {
         .spawn()
         .unwrap();
     let mut keys = child.stdin.take().unwrap();
-    keys.write_all(b"dbsn\nt82\nr1K\nWyes\nq").unwrap();
+    // Down past the first partition, a free area, and the extended partition.
+    keys.write_all(b"\x1b[B\x1b[B\x1b[Bdn10K\nt82\nWyes\nq")
+        .unwrap();
     drop(keys);
     let done = child.wait_with_output().unwrap();
     let after = fs::read(&image).unwrap();
     fs::remove_file(&image).unwrap();
-    assert!(after == disk, "{done:?}");
+    let entry = &mut disk[24 * 512 + 446..][..16];
+    entry[4] = 0x82;
+    entry[12] = 20;
+    let numbers = |b: &[u8]| [b[4..5].to_vec(), b[8..16].to_vec()];
+    for at in [446, 462, 24 * 512 + 446, 24 * 512 + 462] {
+        let (new, old) = (&after[at..], &disk[at..]);
+        assert_eq!(numbers(new), numbers(old), "{done:?}");
+    }
 }

@@ -1,0 +1,25 @@
+Checking that no-one is using this disk right now ... OK
+
+
+Disk disk: 2 MiB, 2097152 bytes, 4096 sectors
+Units: sectors of 1 * 512 = 512 bytes
+Sector size (logical/physical): 512 bytes / 512 bytes
+I/O size (minimum/optimal): 512 bytes / 512 bytes
+
+>>> Script header accepted.
+>>> Created a new DOS (MBR) disklabel with disk identifier 0x00001234.
+
+disk1: Created a new partition 1 of type 'Linux' and of size 512 KiB.
+The signature will be removed by a write command.
+disk2: Done.
+
+New situation:
+Disklabel type: dos
+Disk identifier: 0x00001234
+
+Device Boot Start   End Sectors  Size Id Type
+disk1        2048  3071    1024  512K 83 Linux
+
+Filesystem/RAID signature on partition 1 will be wiped.
+
+The partition table has been altered.
