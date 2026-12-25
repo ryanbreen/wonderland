@@ -3,6 +3,7 @@ use bu_prompt::{
     complete::{Kind, Matches},
     editor::{Editor, Host, Step},
     history::{Entry, History},
+    screen::{Screen, Shape},
     settings::Settings,
 };
 
@@ -116,4 +117,16 @@ fn a_very_large_count_ends() {
         "a b\x1b999999999\x1bf\x1b1000000\x1bb",
     );
     assert_eq!(editor.point, 0);
+}
+
+/// A terminal puts a wide character that does not fit in the next row.
+#[test]
+fn the_cursor_goes_with_a_wide_character_to_the_next_row() {
+    let mut screen = Screen::default();
+    screen.begin(Shape {
+        columns: 8,
+        ..Shape::default()
+    });
+    let place = |cursor| screen.locate(b"$ ", "abcde日x".as_bytes(), cursor);
+    assert_eq!([4, 5, 8].map(place), [(0, 6), (1, 0), (1, 2)]);
 }

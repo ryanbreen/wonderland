@@ -5,3 +5,4 @@ E
 F
 declare -f f
 type f
+p() { printf '%s\n' $'a\tit\'s' $"b" "$'c' ${x:-$'d'} $(echo $'e' "$'f'")" ${x#$'g'} a$$'h'; x=$'i' y=([$'j']=$'k'); for ((i = 0;;)); do [[ $'l' == *$'m' ]]; done; }; declare -f p

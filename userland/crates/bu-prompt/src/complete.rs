@@ -623,7 +623,7 @@ impl Editor {
         let words = history
             .iter()
             .rev()
-            .flat_map(|entry| crate::expansion::words(&entry.text));
+            .flat_map(|entry| crate::expansion::words(&entry.text, history.comment));
         let mut names: Vec<Vec<u8>> = Vec::new();
         for name in words.filter(|name| name.starts_with(&word) && *name != word) {
             if !names.contains(&name) {

@@ -487,9 +487,13 @@ impl Shell {
 impl Shell {
     /// How `!` works now, by `histchars` and the options.
     pub fn event_rules(&self) -> Rules {
+        let comments = self.interactive || self.option(Opt::HistExpand);
         let mut rules = Rules {
             patterns: self.toggles.is(Toggle::ExtGlob),
             strict: self.option(Opt::Posix),
+            // Without `set -H` a script has no comments here until histchars
+            // names one.
+            comment: if comments { b'#' } else { 0 },
             ..Rules::default()
         };
         if let Some(own) = self.value(b"histchars") {

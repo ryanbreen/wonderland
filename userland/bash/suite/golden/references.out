@@ -15,3 +15,5 @@ declare -n q="tgt"
 changed1 v
 isref
 declare -- q="tgt"
+v v v
+v

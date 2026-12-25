@@ -163,3 +163,12 @@ F
   cat
     echo {fd}> x <<< abc &> both
 }
+p () 
+{ 
+    printf '%s\n' 'a	it'\''s' "b" "$'c' ${x:-d} $(echo 'e' "$'f'")" ${x#'g'} a$$'h';
+    x='i' y=(['j']='k');
+    for ((i = 0; 1; 1))
+    do
+        [[ 'l' == *'m' ]];
+    done
+}
