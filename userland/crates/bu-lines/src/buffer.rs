@@ -116,6 +116,10 @@ impl Buffer {
     pub fn line(&self, n: usize) -> Option<&[u8]> {
         self.lines.get(n.checked_sub(1)?).map(|l| l.text.as_ref())
     }
+    /// A line to keep. Its text never changes: a change puts another one in its place.
+    pub fn shared_line(&self, n: usize) -> Option<&Rc<[u8]>> {
+        self.lines.get(n.checked_sub(1)?).map(|l| &l.text)
+    }
     pub fn line_id(&self, n: usize) -> Option<u64> {
         self.lines.get(n.checked_sub(1)?).map(|l| l.id)
     }

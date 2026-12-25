@@ -5,11 +5,12 @@ use crate::insert::Insertion;
 use crate::motion::{first, next, prev, Keys, Offset, Pos, Shape};
 use crate::operate::{Selection, Size};
 use crate::pager::Pager;
+use crate::rows::Measured;
 use crate::windows::{Aim, Windows};
 use bu_bytes::{ByteSlice, Unit};
 use bu_lines::Editor;
 use bu_screen::{Key, Prompt};
-use std::{io, rc::Rc};
+use std::{cell::RefCell, io, rc::Rc};
 
 pub type Result<T> = std::result::Result<T, &'static str>;
 pub type Text = Rc<[u8]>;
@@ -113,6 +114,8 @@ pub struct Visual {
     pub(crate) scrolled: Option<(usize, usize)>,
     /// What the top line was settled for, which a second look does not settle again.
     pub(crate) settled: Option<[usize; 7]>,
+    /// How many rows the long line that was measured last has.
+    pub(crate) measured: RefCell<Option<Measured>>,
     /// The first column that shows where lines are not folded.
     pub(crate) left: usize,
     pub height: usize,

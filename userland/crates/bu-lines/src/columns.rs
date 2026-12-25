@@ -4,7 +4,7 @@ use bu_bytes::{ByteSlice, Unit};
 
 /// POSIX.1-2024 ex, tabstop and list. As in Vim, list only changes how a tab and the end of
 /// a line look.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Columns {
     pub tabstop: usize,
     pub list: bool,

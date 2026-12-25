@@ -5,9 +5,11 @@ use crate::edit::{Result, Visual};
 use crate::motion::{blank, first, next, prev, Pos};
 use bu_bytes::{ByteSlice, Unit};
 use bu_lines::Columns;
+use std::rc::Rc;
 
 /// How the screen lays a line out. A line that is folded goes on for as many rows as it
 /// needs, and its columns count on from one row to the next.
+#[derive(PartialEq)]
 pub(crate) struct Rows {
     pub columns: Columns,
     /// The columns of a row that are for text.
@@ -18,6 +20,14 @@ pub(crate) struct Rows {
     /// What showbreak puts at the start of the rows after the first, and its cells.
     pub mark: Vec<u8>,
     pub marked: usize,
+}
+
+/// The rows that a long line needs in a layout, with or without a mark at its end.
+pub(crate) struct Measured {
+    line: Rc<[u8]>,
+    rows: Rows,
+    ends: bool,
+    tall: usize,
 }
 
 /// Where one character is.
@@ -280,8 +290,26 @@ impl Visual {
         }
         let rows = self.rows();
         let ends = self.editor.flag("list") && self.list_chars().eol.is_some();
-        let end = rows.end(self.line(row), ends);
-        end.max(1).div_ceil(rows.width)
+        let measure = |line: &[u8]| rows.end(line, ends).max(1).div_ceil(rows.width);
+        // One key asks for this several times, and 1 MB takes 10 ms with linebreak.
+        const LONG: usize = 4096;
+        let line = self.editor.buffer.shared_line(row);
+        let Some(line) = line.filter(|line| line.len() >= LONG) else {
+            return measure(self.line(row));
+        };
+        let mut last = self.measured.borrow_mut();
+        let known = |m: &&Measured| Rc::ptr_eq(&m.line, line) && m.rows == rows && m.ends == ends;
+        if let Some(known) = last.as_ref().filter(known) {
+            return known.tall;
+        }
+        let tall = measure(line);
+        *last = Some(Measured {
+            line: line.clone(),
+            rows,
+            ends,
+            tall,
+        });
+        tall
     }
 
     /// The motions g0, g^, gm, and g$, which go to a place in the cursor's row, and gj and
