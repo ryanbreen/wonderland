@@ -63,6 +63,7 @@ dependencies = [
  "bu-diag",
  "bu-idn",
  "bu-inet",
+ "bu-sys",
  "bu-time",
 ]
 

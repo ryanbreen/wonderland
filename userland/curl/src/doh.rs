@@ -13,6 +13,7 @@ use super::{
     Error, Result,
 };
 use bu_http::url::{Scheme, Url};
+use bu_inet::Family;
 use std::{
     io::Read,
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
@@ -45,24 +46,26 @@ pub(crate) fn local(name: &[u8]) -> bool {
 }
 /// The addresses of this machine for the names that stand for it, or else what
 /// the system says.
-pub(crate) fn system(name: &[u8], port: u16) -> std::io::Result<Vec<SocketAddr>> {
+pub(crate) fn system(name: &[u8], port: u16, family: Family) -> std::io::Result<Vec<SocketAddr>> {
     if local(name) {
         let own: [IpAddr; 2] = [Ipv6Addr::LOCALHOST.into(), Ipv4Addr::LOCALHOST.into()];
-        return Ok(own.map(|ip| SocketAddr::new(ip, port)).into());
+        let own = own.map(|ip| SocketAddr::new(ip, port)).into_iter();
+        return Ok(own.filter(|address| family.has(address)).collect());
     }
-    bu_inet::endpoints(name, port)
+    bu_inet::endpoints_of(name, port, family)
 }
 /// The same by the end of a time, or None.
 pub(crate) fn within(
     name: &[u8],
     port: u16,
+    family: Family,
     end: Option<Instant>,
 ) -> Option<std::io::Result<Vec<SocketAddr>>> {
     if local(name) || bu_inet::parse_ip(name).is_some() {
-        return Some(system(name, port));
+        return Some(system(name, port, family));
     }
     let own = name.to_vec();
-    HALT.within(end, move || system(&own, port))
+    HALT.within(end, move || system(&own, port, family))
 }
 /// The server of --doh-url.
 pub(crate) fn server(opts: &Options) -> Option<&'static [u8]> {

@@ -1,0 +1,5 @@
+Server:		{loopback}
+Address:	{loopback}#29461
+
+raw.test	loc = 0 0 0.000 N 0 0 0.000 E 0.00m 1m 10000m 10m
+

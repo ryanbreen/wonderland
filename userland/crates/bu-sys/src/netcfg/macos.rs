@@ -23,6 +23,12 @@ impl Listener {
     pub fn join(_: i32, _: &[u32]) -> Result<Self> {
         Err(ErrorKind::Unsupported.into())
     }
+    pub fn everywhere(&self) -> Result<()> {
+        match *self {}
+    }
+    pub fn namespace(&self) -> Option<u32> {
+        match *self {}
+    }
     pub fn next(&mut self) -> Result<Vec<u8>> {
         match *self {}
     }

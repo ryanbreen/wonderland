@@ -1,6 +1,9 @@
 //! The command line: options with a dash, options with a plus sign, and the
 //! names, types, classes, and servers between them.
-use crate::tsig::{self, Key};
+use crate::{
+    tsig::{self, Key},
+    way::{self, Proxy, Travel, Way},
+};
 use bu_dns::{
     ask::{Family, Server},
     text::{opcode_name, Style},
@@ -64,15 +67,22 @@ Each of these also has a +no form:
   +cookie[=HEX], +dnssec, +do, +edns[=VERSION], +ednsflags[=N], +ednsnegotiation,
   +ednsopt=CODE[:HEX], +expire, +keepalive, +nsid, +padding=N, +subnet=ADDRESS[/N]
                      choose what the EDNS record holds
+  +tls, +tls-ca[=FILE], +tls-hostname=NAME, +tls-certfile=FILE, +tls-keyfile=FILE
+                     ask over TLS, and check who the server is, or show who asks
+  +https[=PATH], +https-get[=PATH], +http-plain[=PATH], +http-plain-get[=PATH]
+                     ask over HTTP/2, with TLS or without it
+  +proxy[=FROM[#PORT]-TO[#PORT]], +proxy-plain[=FROM[#PORT]-TO[#PORT]]
+                     tell a server behind a proxy where the query comes from
   +tcp, +vc, +ignore, +badcookie, +fail, +besteffort
                      choose how to ask, and what to do with the reply
-  +search, +showsearch, +nssearch, +trace
-                     look through the search list, the name servers, or the delegations
+  +search, +showsearch, +nssearch, +trace, +dns64prefix
+                     look through the search list, the name servers, or the delegations,
+                     or find the prefixes that stand for IPv4 (RFC 7050)
   +all, +answer, +additional, +authority, +cmd, +comments, +question, +stats,
-  +qr, +identify, +short, +showbadcookie, +showbadvers, +onesoa
+  +qr, +identify, +short, +showbadcookie, +showbadvers, +onesoa, +yaml
                      choose the parts to show
-  +class, +crypto, +expandaaaa, +idn, +multiline, +rrcomments, +split[=N], +ttlid,
-  +ttlunits, +unknownformat
+  +class, +crypto, +expandaaaa, +idn, +idnin, +idnout, +multiline, +rrcomments,
+  +split[=N], +ttlid, +ttlunits, +unknownformat
                      choose how records look
   +fuzztime[=TIME], +header-only, +opcode=CODE
                      change the query for a test
@@ -118,20 +128,29 @@ pub struct Lookup {
 
     pub tcp: bool,
     tcp_given: bool,
+    pub travel: Travel,
     pub ignore: bool,
     pub fail: bool,
     pub best_effort: bool,
     pub bad_cookie: bool,
     pub tries: u32,
+    /// Whether the caller tells that no server answered.
+    pub quiet: bool,
     pub fuzz: Option<u64>,
 
     /// Whether names can stand in other letters than those of ASCII, if the
     /// command line says so.
-    pub idn: Option<bool>,
+    /// Whether names to ask for in other letters take their xn-- form, and
+    /// whether names are shown in their own letters.
+    pub idn: [Option<bool>; 2],
 
     pub show_search: bool,
     pub ns_search: bool,
     pub trace: bool,
+    /// Whether to show only the prefixes of DNS64 that the reply tells of.
+    pub prefixes: bool,
+    /// Whether `+yaml` leaves out the sections, which stand after it as text.
+    pub brief: bool,
 
     pub question: bool,
     question_given: bool,
@@ -179,16 +198,20 @@ impl Default for Lookup {
             padding: 0,
             tcp: false,
             tcp_given: false,
+            travel: Travel::default(),
             ignore: false,
             fail: true,
             best_effort: true,
             bad_cookie: true,
             tries: 3,
+            quiet: false,
             fuzz: None,
-            idn: None,
+            idn: [None; 2],
             show_search: false,
             ns_search: false,
             trace: false,
+            prefixes: false,
+            brief: false,
             question: true,
             question_given: false,
             answer: true,
@@ -208,7 +231,7 @@ impl Default for Lookup {
 }
 impl Lookup {
     /// Take a type. A transfer shows only its records unless the options ask
-    /// for more, and it goes over TCP.
+    /// for more, and it goes over TCP, as do all records of a name.
     fn set_type(&mut self, ty: u16, serial: Option<u32>) {
         self.ty = ty;
         if serial.is_some() || ty == wire::AXFR {
@@ -217,6 +240,8 @@ impl Lookup {
         }
         if let Some(serial) = serial {
             self.serial = serial;
+        }
+        if serial.is_some() || ty == wire::ANY {
             self.tcp |= !self.tcp_given;
         }
     }
@@ -224,8 +249,15 @@ impl Lookup {
     fn use_edns(&mut self) {
         self.edns.get_or_insert(0);
     }
+    /// Whether the query has an EDNS record.
+    pub fn has_edns(&self) -> bool {
+        self.edns.is_some() || self.size.is_some() || self.dnssec || self.subnet.is_some()
+    }
     pub fn transfer(&self) -> bool {
         matches!(self.ty, IXFR | wire::AXFR)
+    }
+    pub fn way(&self) -> Way {
+        self.travel.way(self.tcp || self.ty == wire::AXFR)
     }
 }
 
@@ -234,9 +266,13 @@ impl Lookup {
 pub struct Session {
     pub lookup: Lookup,
     pub short: bool,
+    /// Whether the command line that dig shows has +short.
+    pub brief: bool,
+    pub yaml: bool,
     pub command: bool,
     pub split: Option<usize>,
-    pub port: u16,
+    /// The port of the servers, if not the usual one.
+    pub port: Option<u16>,
     pub source: Option<SocketAddr>,
     pub v4: bool,
     pub v6: bool,
@@ -251,19 +287,34 @@ pub struct Session {
     pub found: usize,
     pub batch: Option<Vec<u8>>,
 }
+/// What resolv.conf(5) says of the servers, the waits, and the tries.
+pub fn configured() -> Result<bu_dns::Resolver> {
+    bu_dns::ask::configured(0).map_err(|why| Stop::new(1, why))
+}
+impl Session {
+    pub fn new() -> Result<Self> {
+        let config = configured()?;
+        let mut session = Self::default();
+        session.timeout = config.timeout.map_or(session.timeout, Duration::from_secs);
+        session.lookup.tries = config.attempts.unwrap_or(session.lookup.tries);
+        Ok(session)
+    }
+}
 impl Default for Session {
     fn default() -> Self {
         Self {
             lookup: Lookup::default(),
             short: false,
+            brief: false,
+            yaml: false,
             command: true,
             split: None,
-            port: 53,
+            port: None,
             source: None,
             v4: false,
             v6: false,
             micros: false,
-            timeout: Duration::from_secs(bu_dns::Resolver::load(53).timeout.unwrap_or(5).max(1)),
+            timeout: Duration::from_secs(5),
             ndots: None,
             search: false,
             domain: None,
@@ -282,7 +333,7 @@ impl Session {
         }
     }
     pub fn resolve(&self, name: &[u8]) -> Result<Vec<Server>> {
-        let found = self.families().resolve(name, self.port);
+        let found = self.families().resolve(name, 0);
         found.map_err(|why| Stop::new(1, why))
     }
 }
@@ -308,6 +359,7 @@ const PLUS: &[(&str, usize)] = &[
     ("crypto", 2),
     ("defname", 2),
     ("dnssec", 4),
+    ("dns64prefix", 4),
     ("do", 2),
     ("domain", 3),
     ("edns", 4),
@@ -319,8 +371,14 @@ const PLUS: &[(&str, usize)] = &[
     ("fail", 2),
     ("fuzztime", 2),
     ("header-only", 2),
+    ("http-plain", 10),
+    ("http-plain-get", 11),
+    ("https", 5),
+    ("https-get", 6),
     ("identify", 3),
     ("idn", 3),
+    ("idnin", 4),
+    ("idnout", 4),
     ("ignore", 2),
     ("keepalive", 5),
     ("keepopen", 5),
@@ -331,6 +389,8 @@ const PLUS: &[(&str, usize)] = &[
     ("onesoa", 2),
     ("opcode", 2),
     ("padding", 2),
+    ("proxy", 5),
+    ("proxy-plain", 6),
     ("qid", 2),
     ("qr", 2),
     ("question", 2),
@@ -350,35 +410,25 @@ const PLUS: &[(&str, usize)] = &[
     ("tcflag", 3),
     ("tcp", 3),
     ("timeout", 2),
+    ("tls", 3),
+    ("tls-ca", 6),
+    ("tls-certfile", 6),
+    ("tls-hostname", 5),
+    ("tls-keyfile", 5),
     ("trace", 3),
     ("tries", 3),
     ("ttlid", 3),
     ("ttlunits", 4),
     ("unknownformat", 3),
     ("vc", 1),
+    ("yaml", 1),
     ("zflag", 1),
 ];
-/// Options that the reference has and this program does not.
-const ABSENT: &[(&str, usize)] = &[
-    ("dns64prefix", 4),
-    ("http-plain", 10),
-    ("http-plain-get", 11),
-    ("https", 5),
-    ("https-get", 6),
-    ("proxy", 5),
-    ("proxy-plain", 6),
-    ("tls", 3),
-    ("tls-ca", 6),
-    ("tls-certfile", 6),
-    ("tls-hostname", 5),
-    ("tls-keyfile", 5),
-    ("yaml", 1),
-];
-fn find(list: &[(&'static str, usize)], word: &str) -> Option<&'static str> {
+fn find(word: &str) -> Option<&'static str> {
     let word = word.to_ascii_lowercase();
     let fits =
         |o: &&(&'static str, usize)| o.0 == word || word.len() >= o.1 && o.0.starts_with(&word);
-    list.iter().find(fits).map(|o| o.0)
+    PLUS.iter().find(fits).map(|o| o.0)
 }
 
 /// A number from an option. The complaint about a bad one is two lines, the
@@ -475,6 +525,51 @@ fn edns_option(value: &str) -> Result<(u16, Vec<u8>)> {
     Ok((code, hex(data)?))
 }
 
+/// `ADDRESS[#PORT]-ADDRESS[#PORT]`, from where to where a proxy got a query.
+/// A port for the first address stands for the second one too.
+fn ends(text: &str) -> Result<Option<[SocketAddr; 2]>> {
+    let complain = |why: &str| bu_sys::eprintln!("dig: {why}");
+    let form = || complain("PROXY source and destination addresses cannot be parsed");
+    let digits = |port: &str| !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit());
+    let mut found = Vec::new();
+    let sides: Vec<_> = text.split('-').collect();
+    let sides: Vec<_> = sides
+        .iter()
+        .map(|side| match side.split_once('#') {
+            Some((address, port)) => (address, Some(port)),
+            None => (*side, None),
+        })
+        .collect();
+    let bad = |(address, port): &(&str, Option<&str>)| {
+        address.is_empty() || port.is_some_and(|port| !digits(port))
+    };
+    if sides.len() != 2 || sides.iter().any(bad) {
+        form();
+        return Ok(None);
+    }
+    let mut port = None;
+    for (address, own) in &sides {
+        if let Some(own) = own {
+            port = Some(number(own, "port number", 65535, 1)? as u16);
+        }
+        found.push((address, port));
+    }
+    let mut all = [SocketAddr::new(Ipv4Addr::UNSPECIFIED.into(), 0); 2];
+    for (i, (address, port)) in found.into_iter().enumerate() {
+        let side = ["source", "destination"][i];
+        let Some(ip) = bu_inet::parse_ip(address.as_bytes()) else {
+            complain(&format!("Cannot get PROXY {side} address: failure"));
+            return Ok(None);
+        };
+        all[i] = SocketAddr::new(ip, port.unwrap_or([0, 53][i]));
+    }
+    if all[0].is_ipv4() != all[1].is_ipv4() {
+        complain("PROXY source and destination addresses must be of the same type");
+        return Ok(None);
+    }
+    Ok(Some(all))
+}
+
 /// The name that asks for an address's name. Text that is no address gives
 /// its parts in reverse, so a shorter network works too.
 fn reverse(text: &str) -> Vec<u8> {
@@ -550,6 +645,10 @@ impl<'a> Parser<'a> {
     fn word(&mut self, word: &[u8]) -> Result<()> {
         if self.open {
             let text = String::from_utf8_lossy(word).into_owned();
+            if text.eq_ignore_ascii_case("ixfr") {
+                bu_sys::eprintln!(";; Warning, ixfr requires a serial number");
+                return Ok(());
+            }
             if self.take_type(&text)? || self.take_class(&text) {
                 return Ok(());
             }
@@ -646,7 +745,10 @@ impl<'a> Parser<'a> {
                     Ok(key) => self.session.key = Some(Some(key)),
                     Err(why) => bu_sys::eprintln!("Couldn't read key from {value}: {why}"),
                 },
-                'p' => self.session.port = number(&value, "port number", 65535, 1)? as u16,
+                'p' => {
+                    let port = number(&value, "port number", 65535, 1)?;
+                    self.session.port = Some(port as u16)
+                }
                 'q' => _ = self.begin(&bytes),
                 't' => {
                     self.open = false;
@@ -680,19 +782,12 @@ impl<'a> Parser<'a> {
             None => (word, true),
         };
         let given = value.filter(|v| !v.is_empty());
-        let Some(option) = find(PLUS, word) else {
-            return match find(ABSENT, word) {
-                // What is never on can be turned off.
-                Some(_) if !on => Ok(()),
-                Some(name) => Err(Stop::new(1, format!("+{name} is not supported"))),
-                None => Err(bad()),
-            };
-        };
+        let option = find(word).ok_or_else(bad)?;
         // Some options are for the whole run.
         match option {
             "cmd" => self.session.command = on,
             "short" => {
-                self.session.short = on;
+                (self.session.short, self.session.brief) = (on, on);
                 if on {
                     self.session.command = false;
                     let l = self.current();
@@ -704,6 +799,23 @@ impl<'a> Parser<'a> {
                     l.comments = false;
                     l.stats = false;
                 }
+            }
+            "yaml" => {
+                self.session.yaml = on;
+                if on {
+                    self.session.command = false;
+                }
+            }
+            "dns64prefix" if on => {
+                self.session.command = false;
+                let l = self.begin(b"ipv4only.arpa.");
+                l.prefixes = true;
+                l.brief = true;
+                l.ty = wire::AAAA;
+                l.type_given = true;
+                l.comments = false;
+                l.question = false;
+                l.stats = false;
             }
             "all" => self.session.command = on,
             "search" => self.session.search = on,
@@ -772,15 +884,19 @@ impl<'a> Parser<'a> {
                 l.comments_given = on;
             }
             "stats" => l.stats = on,
+            "yaml" => l.stats &= !on,
             "qr" => l.query = on,
             "identify" => l.identify = on,
-            "idn" => l.idn = Some(on),
+            "idn" => l.idn = [Some(on); 2],
+            "idnin" => l.idn[0] = Some(on),
+            "idnout" => l.idn[1] = Some(on),
             "onesoa" => l.one_soa = on,
             "showbadcookie" => l.show_bad_cookie = on,
             "showbadvers" => l.show_bad_version = on,
             "showsearch" => l.show_search = on,
             "nssearch" => {
                 l.ns_search = on;
+                l.brief = on;
                 if on {
                     l.trace = false;
                     l.recurse = true;
@@ -789,7 +905,7 @@ impl<'a> Parser<'a> {
                     l.question = false;
                     l.ty = NS;
                     l.type_given = true;
-                    self.session.command = false;
+                    self.session.brief = true;
                 }
             }
             "trace" => {
@@ -819,6 +935,67 @@ impl<'a> Parser<'a> {
             "tcp" | "vc" => {
                 l.tcp = on;
                 l.tcp_given = true;
+            }
+            "tls" => {
+                l.travel.tls = on;
+                l.travel.certain &= on;
+                l.tcp = on;
+            }
+            // Without a file, the system's own authorities count.
+            "tls-ca" => {
+                l.travel.check = on;
+                l.travel.certain |= on;
+                l.travel.plain &= !on;
+                l.travel.authorities = given.filter(|_| on).map(str::to_owned);
+            }
+            "tls-hostname" | "tls-certfile" | "tls-keyfile" => {
+                let (place, what) = match option {
+                    "tls-hostname" => (&mut l.travel.host, "hostname"),
+                    "tls-certfile" => (&mut l.travel.certificate, "certificate file"),
+                    _ => (&mut l.travel.key, "private key file"),
+                };
+                *place = None;
+                if on {
+                    let Some(value) = given else {
+                        bu_sys::eprintln!(";; TLS {what} is not specified");
+                        return Err(bad());
+                    };
+                    *place = Some(value.into());
+                    l.travel.check = true;
+                    l.travel.certain = true;
+                    l.travel.plain = false;
+                }
+            }
+            "https" | "https-get" | "http-plain" | "http-plain-get" => {
+                // The last word says whether there is encryption, and nothing
+                // that was asked for with it goes without.
+                let plain = option.starts_with("http-");
+                l.tcp |= on;
+                if on || !plain || l.travel.plain {
+                    l.travel.http = on;
+                    l.travel.plain = on && plain;
+                }
+                if on {
+                    if let Some(path) = given.filter(|path| !way::absolute(path)) {
+                        bu_sys::eprintln!(
+                            ";; The given HTTP path \"{path}\" is not a valid absolute path"
+                        );
+                        return Err(bad());
+                    }
+                    l.travel.path = given.map(str::to_owned);
+                    l.travel.get |= option.ends_with("-get");
+                }
+            }
+            "proxy" | "proxy-plain" => {
+                l.travel.proxy = None;
+                if on {
+                    let ends = match given {
+                        Some(text) => Some(ends(text)?.ok_or_else(bad)?),
+                        None => None,
+                    };
+                    let ahead = option == "proxy-plain";
+                    l.travel.proxy = Some(Proxy { ends, ahead });
+                }
             }
             "ignore" => l.ignore = on,
             "fail" => l.fail = on,
@@ -930,6 +1107,37 @@ impl<'a> Parser<'a> {
             lookup.ty = NS;
         }
         self.lookups
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::way::Way;
+
+    #[test]
+    fn nothing_that_asks_for_encryption_goes_without_after_http_plain() {
+        for (words, way) in [
+            ("+http-plain", Way::Http),
+            ("+http-plain +nohttp-plain +https +tls-ca", Way::Https),
+            ("+http-plain +https", Way::Https),
+            ("+http-plain-get +https-get", Way::Https),
+            ("+http-plain +tls-ca", Way::Https),
+            ("+http-plain +tls-hostname=x", Way::Https),
+            ("+http-plain +tls", Way::Tls),
+            ("+https +nohttp-plain", Way::Https),
+            ("+https +http-plain", Way::Http),
+            ("+http-plain +nohttp-plain", Way::Tcp),
+            ("+http-plain +nohttps", Way::Tcp),
+            ("+https +nohttps", Way::Tcp),
+            ("+tls-ca +nohttps", Way::Tls),
+        ] {
+            let mut session = Session::default();
+            let mut parser = Parser::new(&mut session);
+            for word in words.split(' ') {
+                assert!(parser.plus(&word[1..]).is_ok(), "{words}");
+            }
+            assert_eq!(parser.current().way(), way, "{words}");
+        }
     }
 }
 fn version() {

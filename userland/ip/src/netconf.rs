@@ -5,8 +5,6 @@ use crate::{Ip, Json, Paint};
 use bu_netcfg::kernel::{Attrs, Message};
 use bu_netcfg::{invalid, refuse, Result};
 
-/// AF_MPLS.
-pub const MPLS: u8 = 28;
 pub const NEW: u16 = 80;
 const DELETE: u16 = 81;
 const GET: u16 = 82;

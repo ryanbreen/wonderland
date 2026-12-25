@@ -30,7 +30,7 @@ fn time_exceeded_then_silence_stops_at_max_hop() {
     let start = Instant::now();
     let status = trace(
         options,
-        Ipv4Addr::LOCALHOST,
+        (b"target", Ipv4Addr::LOCALHOST),
         &mut output,
         |_, seq, ttl, deadline| {
             calls.push((ttl, deadline));

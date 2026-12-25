@@ -31,7 +31,9 @@ Like \-a, but leave out RRSIG, NSEC, and NSEC3 records.
 Ask in this class: IN, CH, HS, or ANY. Without \-t, only for an address.
 .TP
 .B \-C
-Ask each name server of the zone NAME for the zone's SOA record, to see whether they agree.
+Ask each name server of the zone NAME once for the zone's SOA record, to see whether they agree.
+The exit status is 1 when none of them answers. A type after \-C is asked for in place of the name
+servers, so then there is nothing to compare, and nothing is shown.
 .TP
 .B \-d, \-v
 Show the whole reply: its header, its sections, its size, and the time that it took.
@@ -93,7 +95,8 @@ and 2 when the type or the class is unknown.
 .B /etc/resolv.conf
 The servers, the search list, and the options ndots and timeout. A link-local server has its interface
 after it, as in fe80::1%eth0, and host shows it with the number of the interface, as in fe80::1%2.
-A line with an interface that this host does not have is passed over. The original stops there.
+As in the original, host stops when a line names a server that is no address, an interface that
+this host does not have, or a number that is not one.
 The search list is not for a name that ends in a dot.
 .SH EXAMPLES
 .TP
@@ -109,7 +112,9 @@ The hosts of a zone, from a server that allows it.
 A value that is not a number, and a port above 65535, are errors.
 The original takes a number from what it can, and goes on.
 With \-C, host takes the addresses that come with the name servers. The original looks each server up
-with this host's own resolver, and stops when that knows none of them.
+with this host's own resolver, and stops when that knows none of them. The original asks the servers
+all at once, and the last of them to finish decides what it says: it can report that none could be
+reached after one that answered.
 A server that does not ask others for us still counts for a transfer, where the original goes on to the next.
 A transfer that ends early is reported once with exit status 1. The original tries again, and
 then exits with 0. It also exits with 0 when its output is lost, for example on a full disk.

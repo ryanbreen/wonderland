@@ -310,6 +310,40 @@
       "env": {
         "BU_NETCFG_ROOT": "."
       }
+    },
+    {
+      "id": "environment",
+      "argv": [
+        "-i",
+        "interfaces",
+        "--state-dir=.",
+        "--read-environment",
+        "-l"
+      ],
+      "source": "gnu",
+      "fixture": "net",
+      "env": {
+        "BU_NETCFG_ROOT": ".",
+        "EXCLUDE_INTERFACES": "l* eth2"
+      }
+    },
+    {
+      "id": "commands",
+      "argv": [
+        "-i",
+        "interfaces",
+        "--state-dir=.",
+        "-o",
+        "post-up=x",
+        "-o",
+        "pre-down=y",
+        "home"
+      ],
+      "source": "gnu",
+      "fixture": "net",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
     }
   ]
 }

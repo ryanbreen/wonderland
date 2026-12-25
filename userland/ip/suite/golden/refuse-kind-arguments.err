@@ -1,1 +1,1 @@
-{prog}: the arguments of a link of type "hsr" are not supported: "slave1"
+{prog}: the arguments of a link of type "macsec" are not supported: "port"
