@@ -44,4 +44,4 @@ quote-at-end-of-line	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e
 empty-word-alone	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xargs	findutils 4.10.0-3
 empty-word-at-the-end	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xargs	findutils 4.10.0-3
 quote-after-a-failure	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xargs	findutils 4.10.0-3
-quote-after-a-failure	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xargs	findutils 4.10.0-3
+escaped-blank-at-end-of-line	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xargs	findutils 4.10.0-3

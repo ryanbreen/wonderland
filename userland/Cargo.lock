@@ -3040,6 +3040,7 @@ dependencies = [
  "bu-diag",
  "bu-human",
  "bu-locale",
+ "bu-mount",
  "bu-nls",
  "bu-opt",
  "bu-quote",
@@ -3512,6 +3513,7 @@ dependencies = [
  "bu-diag",
  "bu-fmt",
  "bu-io",
+ "bu-locale",
  "bu-nls",
  "bu-quote",
  "bu-regex",
@@ -4973,6 +4975,7 @@ dependencies = [
 name = "mkdir"
 version = "0.1.5"
 dependencies = [
+ "bu-acl",
  "bu-diag",
  "bu-opt",
  "bu-quote",
@@ -6963,7 +6966,6 @@ name = "truncate"
 version = "0.1.5"
 dependencies = [
  "bu-diag",
- "bu-fmt",
  "bu-opt",
  "bu-quote",
  "bu-sys",

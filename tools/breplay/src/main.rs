@@ -12,6 +12,8 @@ mod host;
 #[cfg(target_os = "macos")]
 #[path = "macos.rs"]
 mod host;
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+mod image;
 #[cfg(any(target_os = "macos", target_os = "freebsd"))]
 mod job;
 mod options;

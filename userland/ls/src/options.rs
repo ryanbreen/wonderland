@@ -208,12 +208,39 @@ pub struct Options {
     ignore: Vec<std::ffi::OsString>,
     hide: Vec<std::ffi::OsString>,
 }
-fn initial_width(terminal: Option<u16>, columns: Option<&str>) -> usize {
-    terminal
-        .filter(|&w| w != 0)
-        .map(usize::from)
-        .or_else(|| columns.and_then(|w| w.parse().ok()))
-        .unwrap_or(80)
+
+#[derive(Debug, PartialEq)]
+enum NotANumber {
+    Invalid,
+    TooLarge,
+}
+/// A width as the original reads one: after blanks and a plus sign, and in octal or
+/// hexadecimal after 0 or 0x.
+fn columns(text: &[u8]) -> Result<usize, NotANumber> {
+    let blanks = text.iter().take_while(|b| matches!(b, b' ' | b'\t'..=b'\r'));
+    let text = &text[blanks.count()..];
+    let text = text.strip_prefix(b"+").unwrap_or(text);
+    let (radix, digits) = match text {
+        [b'0', b'x' | b'X', digits @ ..] => (16, digits),
+        [b'0', ..] => (8, text),
+        _ => (10, text),
+    };
+    if digits.first().is_none_or(|b| !b.is_ascii_hexdigit()) {
+        return Err(NotANumber::Invalid);
+    }
+    let digits = std::str::from_utf8(digits).map_err(|_| NotANumber::Invalid)?;
+    usize::from_str_radix(digits, radix).map_err(|e| match e.kind() {
+        std::num::IntErrorKind::PosOverflow => NotANumber::TooLarge,
+        _ => NotANumber::Invalid,
+    })
+}
+/// The width of a line, where one that is too large is no limit, as 0 is.
+fn line_width(text: &[u8]) -> Option<usize> {
+    match columns(text) {
+        Ok(columns) if isize::try_from(columns).is_ok() => Some(columns),
+        Ok(_) | Err(NotANumber::TooLarge) => Some(0),
+        Err(NotANumber::Invalid) => None,
+    }
 }
 
 #[test]
@@ -242,10 +269,28 @@ fn a_pattern_needs_a_period_for_a_hidden_name() {
 }
 
 #[test]
-fn terminal_width_precedes_environment() {
-    assert_eq!(initial_width(Some(40), Some("120")), 40);
-    assert_eq!(initial_width(Some(0), Some("120")), 120);
-    assert_eq!(initial_width(None, None), 80);
+fn a_width_has_a_base_and_no_unit() {
+    // COLUMNS=TEXT ls -C of Debian 13.
+    for (text, expected) in [
+        ("20", Some(20)),
+        (" +20", Some(20)),
+        ("020", Some(16)),
+        ("0x20", Some(32)),
+        ("00", Some(0)),
+        ("99999999999999999999999", Some(0)),
+        ("20 ", None),
+        ("20k", None),
+        ("08", None),
+        ("0x", None),
+        ("0x+4", None),
+        ("+-4", None),
+        ("-0", None),
+        ("", None),
+    ] {
+        assert_eq!(line_width(text.as_bytes()), expected, "{text:?}");
+    }
+    let huge = b"99999999999999999999999";
+    assert_eq!(columns(huge), Err(NotANumber::TooLarge));
 }
 
 impl Options {
@@ -311,30 +356,15 @@ impl Options {
             dired: false,
             hyperlink: false,
             zero: false,
-            width: initial_width(
-                bu_sys::terminal_columns(std::io::stdout().as_fd()),
-                get("COLUMNS"),
-            ),
+            width: 80,
             tab: 8,
             style: env::var_os("TIME_STYLE"),
             follow: None,
             ignore: vec![],
             hide: vec![],
         };
-        if let Some(word) = env::var_os("QUOTING_STYLE") {
-            match word.to_str().and_then(Style::parse) {
-                Some(style) => o.quote = style,
-                None => {
-                    bu_diag::Diagnostics(name).error(
-                        format_args!(
-                            "ignoring invalid value of environment variable QUOTING_STYLE: {}",
-                            bu_quote::locale(&word)
-                        ),
-                        0,
-                    );
-                }
-            }
-        }
+        // What options choose comes before what the environment says.
+        let (mut quote, mut width, mut tab) = (None, None, None);
         let names = Style::NAMES.map(|(name, _)| [name]);
         let quoting = names.each_ref().map(|name| &name[..]);
         let mut explicit = false;
@@ -480,10 +510,10 @@ impl Options {
                     };
                     has_unit = true;
                 }
-                "escape" => o.quote = Style::Escape,
-                "literal" => o.quote = Style::Literal,
-                "quote-name" => o.quote = Style::C,
-                "quoting-style" => o.quote = Style::parse(v).unwrap_or(Style::Literal),
+                "escape" => quote = Some(Style::Escape),
+                "literal" => quote = Some(Style::Literal),
+                "quote-name" => quote = Some(Style::C),
+                "quoting-style" => quote = Style::parse(v),
                 "hide-control-chars" => o.mask = true,
                 "show-control-chars" => o.mask = false,
                 "dired" => {
@@ -517,23 +547,22 @@ impl Options {
                     }
                 }
                 "width" => {
-                    o.width = if let Some(hex) = v.strip_prefix("0x") {
-                        usize::from_str_radix(hex, 16)
-                    } else {
-                        v.parse()
-                    }
-                    .or_else(|e| {
-                        if e.kind() == &std::num::IntErrorKind::PosOverflow {
-                            Ok(usize::MAX)
-                        } else {
-                            Err(invalid("line width"))
-                        }
-                    })?
+                    let columns = line_width(raw.as_encoded_bytes());
+                    width = Some(columns.ok_or_else(|| invalid("line width"))?);
                 }
-                "tabsize" => o.tab = v.parse().map_err(|_| invalid("tab size"))?,
+                "tabsize" => {
+                    let columns = columns(raw.as_encoded_bytes()).map_err(|e| {
+                        let mut refusal = invalid("tab size");
+                        if e == NotANumber::TooLarge {
+                            refusal.message += ": Value too large for defined data type";
+                        }
+                        refusal
+                    });
+                    tab = Some(columns?);
+                }
                 "zero" => {
                     o.zero = true;
-                    o.quote = Style::Literal;
+                    quote = Some(Style::Literal);
                     o.mask = false;
                     o.color = false;
                     if o.format != Format::Long || !long {
@@ -555,6 +584,44 @@ impl Options {
         }
         if !explicit && o.format != Format::Long && o.time != Time::Modified {
             o.sort = Order::Time
+        }
+        let ignoring = |what: &str, value: &std::ffi::OsStr| {
+            let value = bu_quote::locale(value);
+            bu_diag::Diagnostics(name).error(format_args!("ignoring invalid {what}: {value}"), 0);
+        };
+        // Only a listing with a use for the widths warns of a variable that says none.
+        let is_filled = matches!(o.format, Format::Columns | Format::Across | Format::Comma);
+        let terminal = bu_sys::terminal_columns(std::io::stdout().as_fd());
+        let terminal = terminal.filter(|&columns| columns != 0).map(usize::from);
+        if let Some(columns) = width.or(terminal) {
+            o.width = columns;
+        } else if let Some(value) = env::var_os("COLUMNS").filter(|value| !value.is_empty()) {
+            match line_width(value.as_encoded_bytes()) {
+                Some(columns) => o.width = columns,
+                None if is_filled || o.color => {
+                    ignoring("width in environment variable COLUMNS", &value);
+                }
+                None => {}
+            }
+        }
+        if let Some(columns) = tab {
+            o.tab = columns;
+        } else if let Some(value) = env::var_os("TABSIZE") {
+            match columns(value.as_encoded_bytes()) {
+                Ok(columns) => o.tab = columns,
+                Err(_) if is_filled => {
+                    ignoring("tab size in environment variable TABSIZE", &value);
+                }
+                Err(_) => {}
+            }
+        }
+        if let Some(style) = quote {
+            o.quote = style;
+        } else if let Some(value) = env::var_os("QUOTING_STYLE") {
+            match value.to_str().and_then(Style::parse) {
+                Some(style) => o.quote = style,
+                None => ignoring("value of environment variable QUOTING_STYLE", &value),
+            }
         }
         o.dired &= o.format == Format::Long;
         if o.dired && o.zero {

@@ -25,6 +25,8 @@ extern "C" {
     fn fstatat(dir: i32, path: *const c_char, out: *mut abi::Stat, flags: i32) -> i32;
     fn faccessat(dir: i32, path: *const c_char, mode: i32, flags: i32) -> i32;
     fn fchownat(dir: i32, path: *const c_char, uid: u32, gid: u32, flags: i32) -> i32;
+    #[cfg(not(target_os = "linux"))]
+    fn fchmodat(dir: i32, path: *const c_char, mode: abi::Mode, flags: i32) -> i32;
     fn unlinkat(dir: i32, path: *const c_char, flags: i32) -> i32;
     #[cfg_attr(
         all(target_os = "macos", target_arch = "x86_64"),
@@ -84,29 +86,29 @@ impl Entry<'_> {
 
     pub fn status(&self) -> io::Result<Status> {
         let (dir, name) = self.parts()?;
-        Self::look_up(dir, &name)
+        Self::look_up(dir, &name, abi::AT_SYMLINK_NOFOLLOW)
+    }
+
+    /// The status of what a final link leads to.
+    #[cfg(not(target_os = "linux"))]
+    pub(crate) fn status_through(&self) -> io::Result<Status> {
+        let (dir, name) = self.parts()?;
+        Self::look_up(dir, &name, 0)
     }
 
     /// The status of a path, without following a final link. This allocates
     /// nothing, so a signal handler can call it.
     pub(crate) fn status_of(path: &CStr) -> io::Result<Status> {
-        Self::look_up(abi::AT_FDCWD, path)
+        Self::look_up(abi::AT_FDCWD, path, abi::AT_SYMLINK_NOFOLLOW)
     }
 
-    fn look_up(dir: i32, name: &CStr) -> io::Result<Status> {
+    fn look_up(dir: i32, name: &CStr, flags: i32) -> io::Result<Status> {
         let mut out = MaybeUninit::<abi::Stat>::zeroed();
         // SAFETY: the call reads the terminated name and writes one record
         // no larger than Stat. Both outlive it. Std has no stat relative to
         // a directory. POSIX lists fstatat among the calls that a signal
         // handler can make.
-        checked(unsafe {
-            fstatat(
-                dir,
-                name.as_ptr(),
-                out.as_mut_ptr(),
-                abi::AT_SYMLINK_NOFOLLOW,
-            )
-        })?;
+        checked(unsafe { fstatat(dir, name.as_ptr(), out.as_mut_ptr(), flags) })?;
         // SAFETY: Stat holds only integers, so the zeroed record was valid
         // before the call filled it. Core has no safe zeroed value.
         let s = unsafe { out.assume_init() };
@@ -211,6 +213,31 @@ impl Entry<'_> {
         // SAFETY: fchownat(2) only reads the terminated name, which outlives
         // the call. Std has no chown relative to a directory.
         checked(unsafe { fchownat(dir, name.as_ptr(), uid, gid, abi::AT_SYMLINK_NOFOLLOW) })
+    }
+
+    /// The same, and a final link is followed on request.
+    #[cfg(not(target_os = "linux"))]
+    pub(crate) fn set_owner(&self, uid: u32, gid: u32, follow: bool) -> io::Result<()> {
+        let (dir, name) = self.parts()?;
+        // SAFETY: as in set_owner_nofollow.
+        checked(unsafe { fchownat(dir, name.as_ptr(), uid, gid, Self::flags(follow)) })
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    pub(crate) fn set_mode(&self, mode: u32, follow: bool) -> io::Result<()> {
+        let (dir, name) = self.parts()?;
+        // SAFETY: fchmodat(2) only reads the terminated name, which outlives
+        // the call. Std has no chmod relative to a directory.
+        checked(unsafe { fchmodat(dir, name.as_ptr(), mode as abi::Mode, Self::flags(follow)) })
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn flags(follow: bool) -> i32 {
+        if follow {
+            0
+        } else {
+            abi::AT_SYMLINK_NOFOLLOW
+        }
     }
 
     /// Give the entry, which may be a link, the user and the group that `choose` has

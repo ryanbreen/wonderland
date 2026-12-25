@@ -93,3 +93,6 @@ color-around	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7
 color-around-long	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 ls	coreutils 9.7-3
 color-of-targets-unseen	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 ls	coreutils 9.7-3
 loop-messages	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 ls	coreutils 9.7-3
+variables-invalid	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ls	coreutils 9.7-3
+tab-variable	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ls	coreutils 9.7-3
+columns-of-short-names	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ls	coreutils 9.7-3

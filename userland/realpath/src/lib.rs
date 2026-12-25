@@ -83,7 +83,7 @@ pub fn run_with_args(
     }
     let mut policy = Policy::Leaf;
     let mut raw = link;
-    let mut quiet = link && std::env::var_os("POSIXLY_CORRECT").is_none();
+    let mut quiet = link;
     let mut logical = false;
     let mut strip = false;
     let mut newline = true;
@@ -175,13 +175,14 @@ pub fn run_with_args(
                         }
                     }
                     out.write_all(path.as_os_str().as_bytes())?;
-                    if zero || newline {
+                    if newline {
                         out.write_all(if zero { b"\0" } else { b"\n" })?
                     }
                 }
                 Err(e) => {
                     failed = true;
                     if !quiet {
+                        let _ = out.flush();
                         failure(file, &e);
                     }
                 }

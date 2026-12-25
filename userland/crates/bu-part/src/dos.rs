@@ -219,7 +219,7 @@ pub(super) fn save(f: &mut File, t: &Table) -> Result<()> {
     // All of them are made before the first is written. Those that the disk does
     // not have yet come first, and the others from the last to the first, so that
     // no record leads to one that is not there, whatever ends this halfway.
-    let [new, changed] = records(f, t, outer, &old)?;
+    let [new, changed] = steps(f, t, outer, &old)?;
     for (at, record) in new.iter().rev() {
         write(f, at * 512, record)?;
     }
@@ -235,12 +235,78 @@ pub(super) fn save(f: &mut File, t: &Table) -> Result<()> {
 /// Boot records, and the sectors that they go to.
 type Records = Vec<(usize, [u8; 512])>;
 
-/// The boot records of T that the disk does not have as they are: those that are
-/// new to it, and those among the OLD ones, which keep what comes before their
-/// entries.
-fn records(f: &mut File, t: &Table, outer: &Partition, old: &[usize]) -> Result<[Records; 2]> {
+/// What is to be written, as [`records`] gives it. Where two records would lead
+/// elsewhere than before, a partition could be in neither chain between the two
+/// writes. All but the first one then go to a sector that is not in use, so that a
+/// single write to that one leads from the old chain to the new.
+fn steps(f: &mut File, t: &Table, outer: &Partition, old: &[usize]) -> Result<[Records; 2]> {
+    let mut places = t.records.clone();
+    loop {
+        let steps = records(f, t, &places, outer, old)?;
+        let mut turned = Vec::new();
+        for (at, record) in &steps[1] {
+            if leads(&read(f, at * 512, 512)?) != leads(record) {
+                turned.push(*at);
+            }
+        }
+        let mut moved = false;
+        for k in 1..places.len() {
+            if turned.len() > 1 && turned.contains(&places[k]) {
+                // Without room for one, it is written where it is.
+                let Some(at) = spare(t, &places, outer, old, k) else {
+                    return Ok(steps);
+                };
+                places[k] = at;
+                moved = true;
+            }
+        }
+        if !moved {
+            return Ok(steps);
+        }
+    }
+}
+
+/// Where the partition and the next record of a boot record are.
+fn leads(record: &[u8]) -> [Option<usize>; 2] {
+    let find = |link: bool| {
+        let mut entries = record[446..510].chunks_exact(16);
+        let e = entries.find(|e| long(e, 12) != 0 && matches!(e[4], 5 | 15 | 0x85) == link);
+        e.map(|e| long(e, 8))
+    };
+    [find(false), find(true)]
+}
+
+/// The last sector before logical partition K that is right behind what is there, and that
+/// neither a partition nor a boot record has.
+fn spare(t: &Table, places: &[usize], outer: &Partition, old: &[usize], k: usize) -> Option<usize> {
+    let start = t.slots.get(4 + k)?.as_ref()?.start;
+    let used = || t.parts().map(|(_, p)| p).filter(|p| !p.extended());
+    let records = || places.iter().chain(old).copied();
+    let behind = used()
+        .map(Partition::last)
+        .chain(records())
+        .map(|at| at + 1);
+    behind
+        .filter(|at| {
+            (outer.start + 1..start).contains(at)
+                && !records().any(|other| other == *at)
+                && !used().any(|p| (p.start..=p.last()).contains(at))
+        })
+        .max()
+}
+
+/// The boot records of T, at PLACES, that the disk does not have as they are: those
+/// that are new to it, and those among the OLD ones, which keep what comes before
+/// their entries.
+fn records(
+    f: &mut File,
+    t: &Table,
+    places: &[usize],
+    outer: &Partition,
+    old: &[usize],
+) -> Result<[Records; 2]> {
     let (mut new, mut changed) = (Vec::new(), Vec::new());
-    for (k, &at) in t.records.iter().enumerate() {
+    for (k, &at) in places.iter().enumerate() {
         let had = read(f, at * 512, 512)?;
         let mut record = [0; 512];
         if old.contains(&at) {
@@ -249,7 +315,7 @@ fn records(f: &mut File, t: &Table, outer: &Partition, old: &[usize]) -> Result<
         let part = |k: usize| t.slots.get(4 + k).and_then(Option::as_ref);
         let p = part(k).ok_or_else(invalid)?;
         record[446..462].copy_from_slice(&entry(p, at)?);
-        if let (Some(&next), Some(q)) = (t.records.get(k + 1), part(k + 1)) {
+        if let (Some(&next), Some(q)) = (places.get(k + 1), part(k + 1)) {
             // The link has the next record and all that follows, up to the end
             // of the next partition, and counts from the extended partition.
             let link = Partition {
@@ -752,7 +818,7 @@ mod tests {
         assert!(t.reorder() && !t.reorder());
         // The new record is written before the one that will lead to it.
         let outer = t.extended().unwrap().1;
-        let parts = super::records(&mut f, &t, outer, &t.chain).unwrap();
+        let parts = steps(&mut f, &t, outer, &t.chain).unwrap();
         let sectors = parts.map(|part| part.iter().map(|r| r.0).collect::<Vec<_>>());
         assert_eq!(sectors, [vec![22529], vec![22528]]);
         t.save(&mut f).unwrap();
@@ -788,6 +854,56 @@ mod tests {
         (4..7).for_each(|_| assert!(t.remove(4)));
         t.save(&mut f).unwrap();
         assert_eq!(records(&mut f), [(22528, 7, vec![])]);
+    }
+
+    /// Any write can be the last, as when the power goes.
+    #[test]
+    fn every_partition_stays_in_the_chain_between_two_writes() {
+        // Three partitions, which are linked in the order of the letters.
+        let place = [
+            (22528, 2048, 10240),
+            (34816, 2048, 20480),
+            (57344, 2048, 4096),
+        ];
+        let chain = |order: [usize; 3]| {
+            let record = |k: usize| {
+                let (at, start, size) = place[order[k]];
+                let mut entries = vec![slot(0, 0x83, start, size)];
+                if let Some(&next) = order.get(k + 1) {
+                    let (next, start, size) = place[next];
+                    entries.push(slot(0, 5, (next - 22528) as u32, start + size));
+                }
+                (at, entries)
+            };
+            [0, 1, 2].map(record)
+        };
+        let open = |name: &str, order| {
+            let records = chain(order);
+            let records: Vec<_> = records.iter().map(|(at, e)| (*at, &e[..])).collect();
+            let mut f = disk(name, &records);
+            let t = Table::load(&mut f).unwrap().unwrap();
+            (f, t)
+        };
+        let (f, mut sorted) = open("sorted", [0, 2, 1]);
+        assert!(sorted.reorder());
+        let (g, mut again) = open("again", [0, 1, 2]);
+        let second = again.slots[5].clone().unwrap();
+        assert!(again.remove(5));
+        again.add_logical(second).unwrap();
+        for (mut f, t) in [(f, sorted), (g, again)] {
+            let outer = t.extended().unwrap().1;
+            let [new, changed] = steps(&mut f, &t, outer, &t.chain).unwrap();
+            assert_eq!((new.len(), changed.len()), (2, 1));
+            for (at, record) in new.iter().rev().chain(changed.iter().rev()) {
+                let now = Table::load(&mut f).unwrap().unwrap();
+                let starts: Vec<_> = numbers(&now).iter().map(|p| p.1).collect();
+                let there = [24576, 36864, 59392].iter().all(|s| starts.contains(s));
+                assert!(there, "{starts:?}");
+                write(&mut f, at * 512, record).unwrap();
+            }
+            let now = Table::load(&mut f).unwrap().unwrap();
+            assert_eq!(numbers(&now), numbers(&t));
+        }
     }
 
     #[test]

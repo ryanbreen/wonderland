@@ -26,6 +26,12 @@ Forbid or allow a recursive operation on /.
 .TP
 .B \-v, \-c, \-f, \-\-quiet
 Report every decision, report changes only or silence file errors.
+.SH NOTES
+With -R, chmod looks each file up in its open directory, and enters a directory only if it is
+still the one that it looked at. So when somebody puts a link in the place of a directory
+meanwhile, chmod says that it cannot read the directory, and changes nothing behind the link.
+That does not hold for -L, which follows every link. Do not use -L on
+directories that others can change.
 .SH EXAMPLE
 .EX
 chmod u+x,go-w build.sh
