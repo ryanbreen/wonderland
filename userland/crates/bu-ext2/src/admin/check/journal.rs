@@ -641,9 +641,15 @@ impl Volume<'_> {
             let data = self.logged(log, copy)?;
             self.stage(target, data);
         }
-        // The log can have newer descriptors and directories, too.
+        // The log can have newer descriptors and directories, too. It can also have older
+        // ones, that do not name a file yet.
+        let staged = std::mem::take(&mut self.disk.staged);
+        let names = self.names()?.to_vec();
+        self.disk.staged = staged;
         let table = self.table.clone();
-        let found = self.staged_table().and_then(|()| self.has_data_in(&loose));
+        let found = self
+            .staged_table()
+            .and_then(|()| self.has_data_in(&loose, &names));
         self.disk.staged.clear();
         self.table = table;
         self.named = None;
@@ -660,7 +666,9 @@ impl Volume<'_> {
         self.named = None;
         Ok(())
     }
-    fn has_data_in(&mut self, blocks: &BTreeSet<usize>) -> Result<bool> {
+    /// Whether files have data in these blocks. Those with names on the disk as it is
+    /// count as well.
+    fn has_data_in(&mut self, blocks: &BTreeSet<usize>, names: &[u8]) -> Result<bool> {
         if blocks.is_empty() {
             return Ok(false);
         }
@@ -678,7 +686,9 @@ impl Volume<'_> {
             let table = self.run(group.table, self.disk.table)?;
             for (i, inode) in table.chunks_exact(bytes).take(used).enumerate() {
                 let n = g * self.disk.ipg + i + 1;
-                if !matches!(mode(inode) >> 12, 8 | 10) || !self.is_live(n, inode)? {
+                let named = names[n] != 0 || names[0] != 0;
+                let there = named && !self.is_gone(inode);
+                if !matches!(mode(inode) >> 12, 8 | 10) || !there && !self.is_live(n, inode)? {
                     continue;
                 }
                 // Of a damaged file, nothing can be told.

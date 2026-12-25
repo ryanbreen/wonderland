@@ -63,6 +63,8 @@ struct Walk {
     excess: Option<bool>,
     /// Leave out what is damaged without a word, and note what is there instead.
     quiet: bool,
+    /// Whatever else is taken for damaged, this block is a list of pointers.
+    trusted: Option<usize>,
     parts: Vec<Part>,
 }
 impl Walk {
@@ -430,7 +432,7 @@ impl Volume<'_> {
         // Where only the count of links is wrong, that is set right with the others.
         if n >= first && !self.is_live(n, inode)? {
             let deleted = long(inode, 20);
-            if mode(inode) != 0 && deleted < self.inodes() {
+            if mode(inode) != 0 && (deleted == 0 || self.chains(deleted)) {
                 let fix = if deleted == 0 {
                     let text = format!("Deleted inode {n} has zero dtime.");
                     self.ask(Problem::new(text))?
@@ -448,7 +450,7 @@ impl Volume<'_> {
         }
         let deleted = long(inode, 20);
         if deleted != 0 {
-            let mut done = deleted < self.inodes() && self.was_orphan(n, orphans)?;
+            let mut done = self.chains(deleted) && self.was_orphan(n, orphans)?;
             if !done && n == 2 {
                 let text = "Root inode has dtime set (probably due to old mke2fs).";
                 done = self.ask(Problem::new(text))?;
@@ -589,7 +591,7 @@ impl Volume<'_> {
     /// Whether an inode says that it is no file, or that it was deleted. A small
     /// number in the place of that time is the next one in the chain of orphans,
     /// and some of those are files that were being cut short.
-    fn is_gone(&self, inode: &[u8]) -> bool {
+    pub fn is_gone(&self, inode: &[u8]) -> bool {
         word(inode, 26) == 0 && (mode(inode) == 0 || long(inode, 20) > self.inodes())
     }
     /// Whether an inode is a file. One without links is, unless it has a time of
@@ -603,8 +605,17 @@ impl Volume<'_> {
         if word(inode, 26) != 0 {
             return Ok(true);
         }
+        let deleted = long(inode, 20);
+        let unsure = deleted == 0 || self.chains(deleted);
         let named = self.names()?;
-        Ok(named[n] != 0 || named[0] != 0)
+        Ok(named[n] != 0 || named[0] != 0 && unsure)
+    }
+    /// Whether a time of deletion can only be the next number in the chain of orphans.
+    /// Where the volume has more inodes than its own times have seconds, it is a time.
+    fn chains(&self, deleted: usize) -> bool {
+        let times = [0x2c, 0x30, 0x108].map(|at| long(&self.disk.sb, at));
+        let old = |&time: &usize| time == 0 || time >= self.inodes();
+        deleted < self.inodes() && times.iter().all(old)
     }
     /// The first inode holds the blocks that are damaged on the device.
     fn bad_blocks(&mut self, inode: &[u8]) -> Result<bool> {
@@ -1095,8 +1106,14 @@ impl Volume<'_> {
             }
         }
         // The names in one whose own type is damaged, or whose group says that it
-        // was never used, are missing as well.
-        if (1..named.len()).any(|n| named[n] & 1 << 2 != 0 && !found[n]) {
+        // was never used, are missing as well. Not every volume says in a name that it
+        // is one of a directory.
+        let ipg = self.disk.ipg;
+        let unused = (0..self.count()).map(|g| self.group(g).says(INODES_UNUSED));
+        let unused: Vec<_> = unused.collect();
+        if (1..named.len())
+            .any(|n| named[n] & 1 << 2 != 0 && !found[n] || named[n] != 0 && unused[(n - 1) / ipg])
+        {
             named[0] = 1;
         }
         Ok(named)
@@ -1155,7 +1172,7 @@ impl Volume<'_> {
             twice.claim(run.start, run.len(), |_| {})
         });
     }
-    fn exists(&self, block: usize, count: usize) -> bool {
+    pub fn exists(&self, block: usize, count: usize) -> bool {
         block >= self.disk.first.max(1)
             && block
                 .checked_add(count)
@@ -1256,6 +1273,38 @@ impl Volume<'_> {
         let chance = 4 * (right.len() + wrong) * self.disk.blocks >> 32;
         wrong > 8 && !near && right.len() <= chance
     }
+    /// Whether a block that may be garbled is a list of pointers all the same: what it
+    /// leads to was in use, and with that the inode has as many blocks as it says.
+    fn adds_up(&mut self, n: usize, block: usize, list: &[u8], walk: &Walk) -> Result<bool> {
+        if let Some(trusted) = walk.trusted {
+            return Ok(trusted == block);
+        }
+        let mut some = false;
+        for pointer in list.chunks_exact(4).map(|b| long(b, 0)) {
+            if self.exists(pointer, 1) {
+                some = true;
+                let g = (pointer - self.disk.first) / self.disk.per;
+                let group = self.group(g);
+                let at = pointer - self.disk.span(g).start;
+                let map = self.disk.block_map(self.f, g, &group);
+                if !map.is_ok_and(|map| bit(&map, at)) {
+                    return Ok(false);
+                }
+            }
+        }
+        if !some {
+            return Ok(false);
+        }
+        let inode = self.inode(n)?;
+        let mut probe = Walk {
+            quiet: true,
+            trusted: Some(block),
+            ..Walk::default()
+        };
+        self.pointer_blocks(n, &inode, &mut probe)?;
+        let own = usize::from(attribute_block(&inode) != 0);
+        Ok(probe.count + own == self.held(&inode))
+    }
     fn follow(
         &mut self,
         n: usize,
@@ -1272,7 +1321,7 @@ impl Volume<'_> {
         let mut list = Vec::new();
         if good && depth > 0 {
             list = self.block(block)?;
-            good = !self.is_garbled(&list);
+            good = !self.is_garbled(&list) || self.adds_up(n, block, &list, walk)?;
         }
         if !good {
             if walk.quiet {

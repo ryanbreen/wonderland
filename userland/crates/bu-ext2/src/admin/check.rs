@@ -1084,10 +1084,48 @@ pub(super) mod tests {
         let before = all(&mut f);
         assert!(repair(&mut f).is_err());
         assert!(all(&mut f) == before);
+        // The same with an older copy of the root, which does not name the file yet.
+        let table = long(&read(&mut f, 2048, 32).unwrap(), 8) * 1024;
+        // The root is inode 2, and the file is inode 12.
+        let root = table + (node - table) / 11;
+        let root = long(&read(&mut f, root + 40, 4).unwrap(), 0);
+        let mut older = read(&mut f, root * 1024, 1024).unwrap();
+        put(&mut older, 24 + 4, 1024 - 24);
+        older[44..].fill(0);
+        put_words(&mut f, places[1], 0, &[magic, 1, 1, root as u32, 2]);
+        write(&mut f, places[2] * 1024, &older).unwrap();
+        put_words(&mut f, places[1], 20, &[3000, 8 | 2]);
+        put_words(&mut f, places[3], 0, &[0x6c6c_6c6c; 256]);
+        put_words(&mut f, places[4], 0, &[magic, 2, 1, 0]);
+        put_words(&mut f, places[5], 0, &[magic, 5, 2, 21, 7]);
+        put_words(&mut f, places[6], 0, &[magic, 2, 2, 0]);
+        let before = all(&mut f);
+        assert!(repair(&mut f).is_err());
+        assert!(all(&mut f) == before);
         // Once the file was deleted, the copy goes to its place.
         write(&mut f, node + 20, &(TIME as u32).to_le_bytes()).unwrap();
         let _ = repair(&mut f);
         assert_eq!(read(&mut f, 3000 * 1024, 1024).unwrap(), [b'l'; 1024]);
+    }
+
+    #[test]
+    fn a_time_of_deletion_can_be_below_the_number_of_inodes() {
+        let (mut f, node, _) = volume("times");
+        let mut deleted = vec![0; 128];
+        put(&mut deleted, 0, 0o100644);
+        put32(&mut deleted, 20, 100);
+        write(&mut f, node + 128, &deleted).unwrap();
+        // The number is one of the chain of orphans while the times of the volume are
+        // larger than the number of its inodes, which is 128. After that it is a time.
+        let good = read(&mut f, 0, 4 << 20).unwrap();
+        for (times, repaired) in [(TIME, true), (120, false)] {
+            write(&mut f, 0, &good).unwrap();
+            for at in [0x2c, 0x30, 0x108] {
+                write(&mut f, 1024 + at, &(times as u32).to_le_bytes()).unwrap();
+            }
+            assert_eq!(repair(&mut f).unwrap().repaired, repaired);
+        }
+        assert!(read(&mut f, node + 128, 128).unwrap() == deleted);
     }
 
     #[test]
@@ -1176,7 +1214,15 @@ pub(super) mod tests {
         put(&mut link, 0, 0o120777);
         put32(&mut link, 4, 6);
         link[40..46].copy_from_slice(b"target");
-        for (inode, at, value) in [(&empty, 0, 0o120644), (&link, 4, 9), (&link, 0, 0o100777)] {
+        // Text in ISO-2022-JP begins with an escape. No block has that number.
+        let mut other = link.clone();
+        other[40..46].copy_from_slice(b"\x1b$B4A;");
+        for (inode, at, value) in [
+            (&empty, 0, 0o120644),
+            (&link, 4, 9),
+            (&link, 0, 0o100777),
+            (&other, 4, 9),
+        ] {
             write(&mut f, node, inode).unwrap();
             repair(&mut f).unwrap();
             write(&mut f, node + at, &(value as u16).to_le_bytes()).unwrap();

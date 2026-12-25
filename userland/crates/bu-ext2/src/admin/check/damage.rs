@@ -299,6 +299,76 @@ fn an_inode_that_its_group_hides_keeps_its_blocks() {
 }
 
 #[test]
+fn a_folder_that_its_group_hides_keeps_a_child_without_links() {
+    let mut f = made("hidden-folder");
+    let disk = Disk::open(&mut f, How::default()).unwrap();
+    // Names do not say what they are, so that no name says what the folder is.
+    let mut sb = disk.sb.clone();
+    put32(&mut sb, 96, EXTENTS);
+    put_superblock(&mut f, 1, sb);
+    // The folder has the only inode of the next group.
+    let to = disk.ipg + 1;
+    let [from, at] = [FOLDER, to].map(|n| inode_at(&mut f, n));
+    let folder = read(&mut f, from, 256).unwrap();
+    write(&mut f, at, &folder).unwrap();
+    write(&mut f, from, &[0; 256]).unwrap();
+    let node = disk.inode(&mut f, 2).unwrap();
+    let root = disk.map(&mut f, 2, &node).unwrap()[0].block * BLOCK;
+    let page = read(&mut f, root, BLOCK).unwrap();
+    let entry = page.windows(6).position(|w| w == b"folder").unwrap() - 8;
+    write(&mut f, root + entry, &(to as u32).to_le_bytes()).unwrap();
+    repair(&mut f).unwrap();
+    assert!(!repair(&mut f).unwrap().repaired);
+    assert_eq!(whole(&mut f), FILES.collect::<Vec<_>>());
+    // Its group says that no inode of it was ever used, and a file has no links.
+    let at = 2 * BLOCK + 32;
+    let mut group = read(&mut f, at, 32).unwrap();
+    group[18] |= INODES_UNUSED as u8;
+    let sum = disk.group_sum(1, &group).unwrap();
+    put(&mut group, 30, sum);
+    write(&mut f, at, &group).unwrap();
+    let node = inode_at(&mut f, 13);
+    let mut file = read(&mut f, node, 256).unwrap();
+    put(&mut file, 26, 0);
+    let sum = crate::crc::inode_sum(disk.seed, 13, &file);
+    put(&mut file, 0x7c, sum & 0xffff);
+    put(&mut file, 0x82, sum >> 16);
+    write(&mut f, node, &file).unwrap();
+    assert!(repair(&mut f).unwrap().modified);
+    assert_eq!(whole(&mut f), FILES.collect::<Vec<_>>());
+    assert!(!repair(&mut f).unwrap().repaired);
+}
+#[test]
+fn one_pointer_among_wrong_ones_counts_when_the_blocks_add_up() {
+    let mut f = made("sparse");
+    // On 8 GiB a number is one of a block here and there by chance.
+    resized(&mut f, 1 << 23, None);
+    let node = inode_at(&mut f, 15);
+    let list = place(15) + 3;
+    let mut inode = read(&mut f, node, 256).unwrap();
+    // Its only block stands behind a list, after a hole.
+    let block = long(&inode, 40);
+    put32(&mut inode, 40, 0);
+    put32(&mut inode, 40 + 48, list);
+    put32(&mut inode, 28, 4);
+    put32(&mut inode, 4, 13 * BLOCK);
+    write(&mut f, node, &inode).unwrap();
+    let mut pointers = vec![0; BLOCK];
+    put32(&mut pointers, 0, block);
+    write(&mut f, list * BLOCK, &pointers).unwrap();
+    repair(&mut f).unwrap();
+    assert!(!repair(&mut f).unwrap().repaired);
+    let mut bad = pointers.clone();
+    for i in 1..256usize {
+        put32(&mut bad, i * 4, i * 0x9e_3779 + (1 << 24));
+    }
+    write(&mut f, list * BLOCK, &bad).unwrap();
+    assert!(repair(&mut f).unwrap().modified);
+    assert!(!repair(&mut f).unwrap().repaired);
+    assert_eq!(read(&mut f, list * BLOCK, BLOCK).unwrap(), pointers);
+    assert_eq!(long(&read(&mut f, node + 88, 4).unwrap(), 0), list);
+}
+#[test]
 fn an_empty_file_outlives_its_extent_header() {
     let mut f = made("bare");
     let node = inode_at(&mut f, 13);
