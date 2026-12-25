@@ -171,7 +171,7 @@ Any user can choose the name of a Unix socket, or of a process. A question mark
 stands for each control character in it, and for each byte that is no UTF\-8,
 because a terminal obeys them. Where ss reads proc(5), a newline splits the row of a socket. ss
 passes over the rest of the name, says so on standard error, and shows the other
-sockets.
+sockets. A rest that looks like a row is shown as one there, so a socket may be made up.
 .SH LIMITS
 These options are left out: \-\-tipc, \-\-tipcinfo, \-\-xdp, \-\-bpf\-maps, and
 \-\-bpf\-map\-id. So are the kinds tipc and xdp of \-A and \-f.
@@ -183,6 +183,12 @@ SELinux, and as not supported on one with it.
 sockets too, which it cannot close. The tests src, dst, sport, and dport apply to
 vsock sockets, where the original passes over most of them, and \-D heeds the
 filter. \-E takes neither \-K nor autobound.
+.PP
+Asked to close a raw socket, the kernel closes the first one with the same protocol that fits, which can be
+another one that is bound to less. \-K names a socket for which that can happen, leaves it open, and
+exits with status 1. The original closes the wrong one.
+.PP
+The Netid of a raw socket is raw. The original shows ??? where the kernel lists it over sock_diag(7).
 .PP
 exclude syn\-recv, exclude bucket, and state big leave out every connection in the
 state SYN\-RECV, so \-K spares it. The original lists it all the same.

@@ -198,6 +198,8 @@ struct Ip<'a> {
     links: BTreeMap<u32, (Vec<u8>, u32)>,
     /// The named network namespaces that have a number, once one is needed.
     namespaces: Option<Vec<(u32, Vec<u8>)>>,
+    /// The batch that this command is a line of.
+    lines: Option<&'a mut Batch>,
 }
 
 fn run(net: &mut Net, argv: Args, w: &mut dyn Write) -> Result<()> {
@@ -215,14 +217,20 @@ fn run(net: &mut Net, argv: Args, w: &mut dyn Write) -> Result<()> {
     }
     match opt.batch.take() {
         Some(file) => batch(net, &opt, &file, w),
-        None => command(net, opt, words, w),
+        None => command(net, opt, words, w, None),
     }
 }
 fn usage() -> io::Error {
     refuse(format!("{HELP}\n"), 255)
 }
 
-fn command(net: &mut Net, opt: Options, mut words: Words, w: &mut dyn Write) -> Result<()> {
+fn command(
+    net: &mut Net,
+    opt: Options,
+    mut words: Words,
+    w: &mut dyn Write,
+    lines: Option<&mut Batch>,
+) -> Result<()> {
     let object = words.next().ok_or_else(usage)?;
     let is = |full: &str| !object.is_empty() && full.as_bytes().starts_with(object);
     let mut ip = Ip {
@@ -242,6 +250,7 @@ fn command(net: &mut Net, opt: Options, mut words: Words, w: &mut dyn Write) -> 
         opt,
         links: BTreeMap::new(),
         namespaces: None,
+        lines,
     };
     if is("help") {
         Err(usage())
@@ -306,11 +315,12 @@ fn batch(net: &mut Net, opt: &Options, file: &[u8], w: &mut dyn Write) -> Result
         })?
     };
     let mut failed = false;
-    for (number, line) in batch_lines(&data) {
+    let mut lines = Batch::new(data);
+    while let Some((number, line)) = lines.command()? {
         let argv: Vec<&[u8]> = line.iter().map(Vec::as_slice).collect();
         // The options before the batch hold for each of its lines, which
         // have none of their own.
-        let Err(e) = command(net, opt.clone(), Words(&argv), w) else {
+        let Err(e) = command(net, opt.clone(), Words(&argv), w, Some(&mut lines)) else {
             continue;
         };
         w.flush()?;
@@ -333,40 +343,63 @@ fn batch(net: &mut Net, opt: &Options, file: &[u8], w: &mut dyn Write) -> Result
     Ok(())
 }
 
-/// The commands of a batch file with the numbers of their last lines: words
-/// split at blanks, quotes around a word with blanks, `#` before a comment,
-/// and a backslash before a line that continues.
-fn batch_lines(data: &[u8]) -> Vec<(usize, Vec<Vec<u8>>)> {
-    let mut list = vec![];
-    let mut words: Vec<Vec<u8>> = vec![];
-    for (i, line) in data.split(|&b| b == b'\n').enumerate() {
-        let (line, more) = match line.strip_suffix(b"\\") {
-            Some(l) => (l, true),
-            None => (line, false),
-        };
-        let mut word: Option<Vec<u8>> = None;
-        let mut quote = None;
-        for &b in line {
-            match (quote, b) {
-                (Some(q), _) if q == b => quote = None,
-                (None, b'"' | b'\'') => {
-                    quote = Some(b);
-                    word.get_or_insert_default();
+/// A batch file: words split at blanks, quotes around a word with blanks, `#`
+/// before a comment, and a backslash before a line that continues.
+struct Batch {
+    data: Vec<u8>,
+    at: usize,
+    number: usize,
+}
+impl Batch {
+    fn new(data: Vec<u8>) -> Self {
+        Self {
+            data,
+            at: 0,
+            number: 0,
+        }
+    }
+    /// What follows the command in progress, which then is the last one.
+    fn rest(&mut self) -> Vec<u8> {
+        let rest = self.data.split_off(self.at.min(self.data.len()));
+        self.at = self.data.len();
+        rest
+    }
+    /// The next command, with the number of its last line.
+    fn command(&mut self) -> Result<Option<(usize, Vec<Vec<u8>>)>> {
+        let mut words: Vec<Vec<u8>> = vec![];
+        while self.at < self.data.len() {
+            let rest = &self.data[self.at..];
+            let line = rest.split(|&b| b == b'\n').next().unwrap_or_default();
+            self.at += line.len() + 1;
+            self.number += 1;
+            let (line, more) = match line.strip_suffix(b"\\") {
+                Some(l) => (l, true),
+                None => (line, false),
+            };
+            let mut word: Option<Vec<u8>> = None;
+            let mut quote = None;
+            for &b in line {
+                match (quote, b) {
+                    (Some(q), _) if q == b => quote = None,
+                    (None, b'"' | b'\'') => {
+                        quote = Some(b);
+                        word.get_or_insert_default();
+                    }
+                    (None, b'#') => break,
+                    (None, _) if b.is_ascii_whitespace() => words.extend(word.take()),
+                    _ => word.get_or_insert_default().push(b),
                 }
-                (None, b'#') => break,
-                (None, _) if b.is_ascii_whitespace() => words.extend(word.take()),
-                _ => word.get_or_insert_default().push(b),
+            }
+            if quote.is_some() {
+                return Err(say(&[b"Unterminated quoted string"], 1));
+            }
+            words.extend(word);
+            if !more && !words.is_empty() {
+                break;
             }
         }
-        words.extend(word);
-        if !more && !words.is_empty() {
-            list.push((i + 1, std::mem::take(&mut words)))
-        }
+        Ok((!words.is_empty()).then_some((self.number, words)))
     }
-    if !words.is_empty() {
-        list.push((data.split(|&b| b == b'\n').count(), words))
-    }
-    list
 }
 
 impl Ip<'_> {
@@ -486,26 +519,28 @@ mod tests {
 
     #[test]
     fn batch_files_split_into_commands() {
-        let text = b"# only a comment\nlink show \"a b\" # rest\n\naddr \\\n  add ''\nrule";
-        let got: Vec<(usize, Vec<String>)> = batch_lines(text)
-            .into_iter()
-            .map(|(n, l)| {
-                (
-                    n,
-                    l.into_iter()
-                        .map(|w| String::from_utf8(w).unwrap())
-                        .collect(),
-                )
-            })
-            .collect();
+        let text =
+            b"# only a comment\nlink show \"a b\" # rest\n\naddr \\\n  add ''\nrule\nlink\nrest\n";
+        let mut lines = Batch::new(text.to_vec());
+        let mut got: Vec<(usize, Vec<String>)> = vec![];
+        while let Some((n, l)) = lines.command().unwrap() {
+            let link = n == 7;
+            let words = l.into_iter().map(|w| String::from_utf8(w).unwrap());
+            got.push((n, words.collect()));
+            if link {
+                assert_eq!(lines.rest(), b"rest\n");
+            }
+        }
         let want = [
             (2, vec!["link", "show", "a b"]),
             (5, vec!["addr", "add", ""]),
             (6, vec!["rule"]),
+            (7, vec!["link"]),
         ];
         assert_eq!(
             got,
             want.map(|(n, l)| (n, l.into_iter().map(String::from).collect()))
         );
+        assert!(Batch::new(b"link show \"d0\n".to_vec()).command().is_err());
     }
 }

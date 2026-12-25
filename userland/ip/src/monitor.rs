@@ -225,7 +225,9 @@ impl Ip<'_> {
         if row.0 == "LINK" && family == 0 && m.kind == link::NEW {
             self.remember(m)?
         }
+        let gone = (row.0 == "LINK" && family == 0 && m.kind == link::NEW + 1).then(|| word(b, 4));
         if row.0 == "LINK" && !watch.links {
+            self.forget(gone);
             return Ok(());
         }
         if let Some(d) = watch.device {
@@ -243,18 +245,21 @@ impl Ip<'_> {
                 _ => Some(d),
             };
             if mine != Some(d) {
+                self.forget(gone);
                 return Ok(());
             }
         }
         self.out.lead = self.lead(watch, row.0)?;
         let done = row.1(self, m);
         self.out.lead.clear();
-        if row.0 == "LINK" && family == 0 && m.kind == link::NEW + 1 {
-            if let Some(index) = word(b, 4) {
-                self.links.remove(&index);
-            }
-        }
+        self.forget(gone);
         done
+    }
+    /// A deleted link has no more rows that need its name.
+    fn forget(&mut self, gone: Option<Option<u32>>) {
+        if let Some(index) = gone.flatten() {
+            self.links.remove(&index);
+        }
     }
 
     /// The time at which a program saved the messages after it.

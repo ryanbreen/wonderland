@@ -137,9 +137,9 @@ program. A control character in them, and a byte that is not UTF\-8, is shown as
 a question mark, where the net\-tools netstat sends it to the terminal. A name
 with a space is shown whole, where that netstat cuts it at the space. A
 newline in the name of a socket splits its row in the kernel's table. netstat
-warns of the rest of the name, passes over it, and shows the other sockets. A
-rest that looks like a row is shown as one, so a socket in this list may be made
-up.
+warns of the rest of the name, passes over it, and shows the other sockets. It
+asks sock_diag(7) which names have a newline. Where the kernel has none, a rest
+that looks like a row is shown as one, so a socket in this list may be made up.
 .SH HOSTS
 On Linux the tables come from procfs, and the addresses of interfaces from the
 kernel's interface requests. macOS has neither, so a live read there fails with

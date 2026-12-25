@@ -366,25 +366,43 @@ fn run(net: &mut Net, argv: Args, w: &mut dyn Write) -> Result<()> {
             return Err(refuse(format!("ss: this kernel does not {what}\n"), 1));
         }
     }
-    let mut list = vec![];
+    let (mut list, mut others) = (vec![], vec![]);
     if !events {
         list = sock::sockets(net, &wanted)?;
-        list.retain(|s| filter.admits(s));
+        (list, others) = list.into_iter().partition(|s| filter.admits(s));
     }
     let mut failure = None;
     if has("kill") {
-        let mut closed = vec![];
-        for s in list {
-            match sock::close(net, &s) {
-                Ok(true) => closed.push(s),
-                Ok(false) => (),
+        // The kernel may take a wider raw socket for a narrower one, so the
+        // wider ones go first.
+        let mut order: Vec<_> = (0..list.len()).collect();
+        order.sort_by_key(|&i| sock::settled(&list[i]));
+        let mut closed = vec![false; list.len()];
+        let mut kept = vec![];
+        for i in order {
+            let s = &list[i];
+            if others.iter().any(|o| sock::mistaken(s, o)) {
+                kept.push(s.inode.to_string());
+                continue;
+            }
+            match sock::close(net, s) {
+                Ok(done) => closed[i] = done,
                 Err(e) => {
                     failure = Some(e);
                     break;
                 }
             }
         }
-        list = closed
+        if !kept.is_empty() && failure.is_none() {
+            let text = format!(
+                "ss: did not close the raw sockets with these inodes: {}\n\
+                 ss: the kernel may close another one like them in their place\n",
+                kept.join(" ")
+            );
+            failure = Some(refuse(text, 1))
+        }
+        let mut closed = closed.into_iter();
+        list.retain(|_| closed.next() == Some(true))
     }
     let bound = |s: &Socket| s.interface != 0 || matches!(s.local, End::Packet(_, n) if n != 0);
     if !needs && list.iter().any(bound) {
@@ -773,11 +791,15 @@ impl Show<'_> {
             }
             Kind::Udp => self.services.name(port, "/udp"),
             // A raw socket's port is its protocol.
-            _ => lines(&self.protocols).find_map(|line| {
-                let mut f = bu_inet::fields(line);
-                let name = f.next()?;
-                (f.next()? == port.to_string().as_bytes()).then(|| name.into())
-            }),
+            _ => {
+                let number = port.to_string();
+                let known = lines(&self.protocols).find_map(|line| {
+                    let mut f = bu_inet::fields(line);
+                    let name = f.next()?;
+                    (f.next()? == number.as_bytes()).then(|| name.into())
+                });
+                known.or_else(|| Some(format!("ipproto-{number}").into()))
+            }
         };
         name.unwrap_or_else(|| port.to_string().into())
     }
@@ -805,8 +827,9 @@ impl Show<'_> {
         if self.timer {
             text += &detail::timer(s)
         }
-        // The table of raw sockets has no more to say.
-        if self.extended && s.kind != Kind::Raw {
+        // The table of raw sockets has no more to say, but sock_diag(7) does.
+        let told = s.kind != Kind::Raw || s.cookie.is_some();
+        if self.extended && told {
             if s.user != 0 {
                 text += &format!(" uid:{}", s.user)
             }
@@ -846,7 +869,7 @@ impl Show<'_> {
         }
         let info = s.info.as_ref().filter(|_| self.info);
         // One without that state, as when it is only bound, has an empty line.
-        let connects = ![Kind::Raw, Kind::Udp].contains(&s.kind);
+        let connects = s.kind != Kind::Udp && told;
         let line_only = connects && (self.info || self.memory);
         if memory.is_empty() && info.is_none() && !line_only {
             return text.into();

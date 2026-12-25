@@ -345,8 +345,9 @@ impl Runner<'_> {
                     return true;
                 }
                 self.trace(b"settle-dad.sh");
-                print!("Waiting for DAD... ");
-                let _ = io::stdout().flush();
+                let mut out = io::stdout();
+                let _ = out.write_all(b"Waiting for DAD... ");
+                let _ = out.flush();
                 let address = s.stanza.option("address").and_then(bu_inet::parse_ip);
                 // The kernel sets IFA_F_TENTATIVE until the address is known
                 // to be the only one of its kind.

@@ -68,6 +68,8 @@ Flush in at most COUNT rounds. 0 sets no limit. The default is 10.
 Run a command from each line of FILE, or of standard input for \-. A line may
 end in a backslash to continue, and # starts a comment. A command that fails
 ends the run. The options before the object belong before \-b, not in a line.
+After a restore or showdump in a batch, the rest of the batch is the saved file.
+A quote without its end is an error that ends the run, also with \-force.
 .TP
 .B \-force
 Go on after a command of a batch fails. The exit status is still 1.
