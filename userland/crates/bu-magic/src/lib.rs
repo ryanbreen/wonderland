@@ -383,7 +383,8 @@ const AFTER: [&[u8]; 12] = [
 
 /// The creator and type of classic Mac OS for what has them, by the start of the
 /// description or the first extension. "????" is any creator.
-const APPLE: [(&str, &str); 18] = [
+const APPLE: [(&str, &str); 19] = [
+    ("StuffIt Archive", "SIT!SIT!"),
     ("compress'd data", "LZIVZIVU"),
     ("TrueType Font data", "????tfil"),
     ("Rich Text Format data", "????RTF"),

@@ -2,6 +2,7 @@
 use crate::{be16, be32, hex, le16, le32, le64, pack, say, signed, string, Match, Sign};
 
 const LZ4: &str = "application/x-lz4";
+const STUFFIT: &str = "StuffIt Archive";
 const DEBIAN: &str = "application/vnd.debian.binary-package";
 const SIGNS: &[Sign] = &[
     // LZ4 Frame Format Description 1.6.4: the frame, and "Legacy frame". The
@@ -35,6 +36,10 @@ const SIGNS: &[Sign] = &[
         "application/x-snappy-framed",
         "",
     ),
+    // The Unarchiver's notes on the formats of StuffIt 5 and StuffIt X.
+    (0, b"StuffIt (c)1997-", STUFFIT, "application/x-stuffit", ""),
+    (0, b"StuffIt!", STUFFIT, "application/x-stuffit", ""),
+    (0, b"StuffIt?", STUFFIT, "application/x-stuffit", ""),
     // The ZPAQ Open Standard Format for Highly Compressed Data, level 2,
     // section 3: the tag that can come first, and a block with its level.
     (0, b"7kSt", "ZPAQ file", "", ""),
@@ -94,6 +99,15 @@ pub fn identify(head: &[u8]) -> Option<Match> {
         .or_else(|| lha(head))
         .or_else(|| arc(head))
         .or_else(|| lzma(head))
+        .or_else(|| stuffit(head))
+}
+
+/// The same notes for the first format: four letters, the number of files, the
+/// size, and four more letters. The reference shows the type of the file from
+/// its third letter on.
+fn stuffit(head: &[u8]) -> Option<Match> {
+    (head.starts_with(b"SIT!") && head.get(10..14) == Some(b"rLau"))
+        .then(|| Match::new("StuffIt Archive (data) : T!", "application/x-stuffit"))
 }
 
 /// Compressed streams, and files that hold only a version after their name.

@@ -1,5 +1,5 @@
 //! Databases, tables of numbers, captured traffic, and compiled system data.
-use crate::{be16, be32, date, hex, le16, le32, say, signed, string, Match, Sign};
+use crate::{be16, be32, date, field, hex, le16, le32, say, signed, string, Match, Sign};
 
 const GDBM: &str = "application/x-gdbm";
 const NETCDF: &str = "application/x-netcdf";
@@ -122,6 +122,218 @@ pub fn identify(head: &[u8]) -> Option<Match> {
         .or_else(|| zone(head))
         .or_else(|| keyring(head))
         .or_else(|| terminal(head))
+        .or_else(|| shared(head))
+        .or_else(|| mysql(head))
+        .or_else(|| table(head))
+        .or_else(|| swap(head))
+}
+
+/// SQLite's "WAL-mode File Format", section 2.1, "The WAL-Index Header". The
+/// numbers have the byte order of the machine.
+fn shared(head: &[u8]) -> Option<Match> {
+    const VERSION: u32 = 3_007_000;
+    let little = le32(head, 0)? == VERSION;
+    if !little && be32(head, 0)? != VERSION {
+        return None;
+    }
+    let bytes = head.get(..136)?;
+    let word = |at| {
+        let value = if little {
+            le32(bytes, at)
+        } else {
+            be32(bytes, at)
+        };
+        value.unwrap_or(0)
+    };
+    let wide = |at| {
+        let (one, two) = (u64::from(word(at)), u64::from(word(at + 4)));
+        if little {
+            two << 32 | one
+        } else {
+            one << 32 | two
+        }
+    };
+    let mut out = b"SQLite Write-Ahead Log shared memory".to_vec();
+    if word(4) != 0 {
+        say!(out, ", unused {}", word(4));
+    }
+    say!(out, ", counter {}", word(8));
+    let (ready, order) = (bytes[12], bytes[13]);
+    if ready != 1 {
+        say!(out, ", not initialized {ready}");
+    }
+    if order != 0 {
+        say!(out, ", checksum type {order}");
+    }
+    // The largest page does not fit, so it has the number 1.
+    let page = if little {
+        word(12) >> 16
+    } else {
+        word(12) & 0xffff
+    };
+    let page = if page == 1 { 65536 } else { page };
+    say!(
+        out,
+        ", page size {page}, {} frames, {} pages",
+        word(16),
+        word(20)
+    );
+    say!(out, ", frame checksum {}", hex(word(24)));
+    say!(
+        out,
+        ", salt {}, header checksum {}",
+        hex(wide(32)),
+        hex(word(40))
+    );
+    // The header stands here twice.
+    if word(48) != VERSION {
+        say!(out, ", iversion {}", word(48));
+    }
+    if word(96) != 0 {
+        say!(out, ", {} backfilled ({} attempts)", word(96), word(128));
+    }
+    for (i, unused) in [Some(0), None, Some(!0), Some(!0), Some(!0)]
+        .into_iter()
+        .enumerate()
+    {
+        let mark = word(100 + 4 * i);
+        if Some(mark) != unused {
+            say!(out, ", read-mark[{i}] {}", hex(mark));
+        }
+    }
+    for (value, name) in [(wide(120), "space"), (word(132).into(), "reserved")] {
+        if value != 0 {
+            say!(out, ", {name} {}", hex(value));
+        }
+    }
+    let answer = Match::new(out, "application/vnd.sqlite3");
+    Some(answer.extensions("sqlite-shm/db-shm/db3-shm/dbx-shm/aup3-shm/srd-shm"))
+}
+
+/// The MySQL Internals Manual: "MySQL .frm File Format", "The .MYI file", and
+/// "Binary Log Event Structure". MariaDB has the numbers after these.
+fn mysql(head: &[u8]) -> Option<Match> {
+    let mut out = Vec::new();
+    if let Some(event) = head.strip_prefix(b"\xfebin") {
+        out.extend(b"MySQL replication log,");
+        say!(out, " server id {}", le32(event, 5)?);
+        // The first event has the version of the log and that of the server. Its
+        // header had only 13 bytes before version 3 of the log.
+        let (kind, size) = (event[4], le32(event, 9)?);
+        let (words, version) = match kind {
+            1 if size < 75 => (", MySQL V3.2.3", 15),
+            1 => (", MySQL V4.0.2-V4.1", 21),
+            15 => (" MySQL V5+", 21),
+            _ => return Some(Match::new(out, "")),
+        };
+        out.extend(words.bytes());
+        out.extend(b", server version ");
+        out.extend(string(event.get(version..)?, 50));
+        return Some(Match::new(out, ""));
+    }
+    let version = *head.get(3)?;
+    let name = match (head.starts_with(b"\xfe\xfe"), head[2]) {
+        (true, 5) => "ISAM index",
+        (true, 6) => "ISAM compressed data",
+        (true, 7) => "MyISAM index",
+        (true, 8) => "MyISAM compressed data",
+        (true, 9) => "Maria index",
+        (true, 10) => "Maria compressed data",
+        _ => return None,
+    };
+    say!(out, "MySQL {name} file Version {version}");
+    if head[2] == 7 {
+        let (parts, unique, keys) = (be16(head, 14)?, be16(head, 16)?, *head.get(18)?);
+        let [records, deleted] = [28, 36].map(|at| field(head, at).map(u64::from_be_bytes));
+        say!(
+            out,
+            ", {parts} key parts, {unique} unique key parts, {keys} keys"
+        );
+        say!(out, ", {} records, {} deleted records", records?, deleted?);
+    }
+    Some(Match::new(out, ""))
+}
+
+/// The same manual, on the file that defines a table.
+fn table(head: &[u8]) -> Option<Match> {
+    let header = head.strip_prefix(b"\xfe\x01")?;
+    let version = *header
+        .first()
+        .filter(|version| (6..=12).contains(*version))?;
+    // The storage engines by their old numbers.
+    const ENGINES: [&str; 28] = [
+        "UNKNOWN",
+        "DIAM_ISAM",
+        "HASH",
+        "MISAM",
+        "PISAM",
+        "RMS_ISAM",
+        "HEAP",
+        "ISAM",
+        "MRG_ISAM",
+        "MYISAM",
+        "MRG_MYISAM",
+        "BERKELEY_DB",
+        "INNODB",
+        "GEMINI",
+        "NDBCLUSTER",
+        "EXAMPLE_DB",
+        "CSV_DB",
+        "FEDERATED_DB",
+        "BLACKHOLE_DB",
+        "PARTITION_DB",
+        "BINLOG",
+        "SOLID",
+        "PBXT",
+        "TABLE_FUNCTION",
+        "MEMCACHE",
+        "FALCON",
+        "MARIA",
+        "PERFORMANCE_SCHEMA",
+    ];
+    let mut out = format!("MySQL table definition file Version {version}").into_bytes();
+    if let Some(engine) = ENGINES.get(usize::from(*header.get(1)?)) {
+        say!(out, ", type {engine}");
+    }
+    say!(out, ", MySQL version {}", le32(head, 51)?);
+    Some(Match::new(out, ""))
+}
+
+/// What Vim writes: text that `:X` encrypts, and from swap files that it wrote, its version, the size of a page,
+/// two numbers of the file, its process, and three names.
+fn swap(head: &[u8]) -> Option<Match> {
+    if let Some(number) = head.strip_prefix(b"VimCrypt~") {
+        // Vim's manual, "'cryptmethod'".
+        let method = match number.get(..3)? {
+            b"01!" => " with zip cryptmethod",
+            b"02!" => " with blowfish cryptmethod",
+            b"03!" => " with blowfish2 cryptmethod",
+            [b'0'..=b'9', b'0'..=b'9', b'!'] => "",
+            _ => return None,
+        };
+        return Some(Match::new(format!("Vim encrypted file data{method}"), ""));
+    }
+    let version = head.strip_prefix(b"b0VIM ")?.first_chunk::<6>()?;
+    let version = string(version, 6);
+    // The field has at least one byte left over.
+    if version.len() == 6 {
+        return None;
+    }
+    let process = le32(head, 24)?;
+    let mut out = b"Vim swap file, version ".to_vec();
+    out.extend(version);
+    say!(out, ", pid {process}");
+    for (at, most, name) in [(28, 40, "user"), (68, 40, "host"), (108, 898, "file")] {
+        let value = string(head.get(at..)?, most);
+        if !value.is_empty() {
+            say!(out, ", {name} ");
+            out.extend(value);
+        }
+    }
+    if head.get(1007) == Some(&b'U') {
+        out.extend(b", modified");
+    }
+    Some(Match::new(out, ""))
 }
 
 /// SQLite's "Database File Format", sections 1.3, "The Database Header", and

@@ -1,5 +1,5 @@
 //! Documents of office programs, and the ZIP files that are documents.
-use crate::{date, hex, le16, le32, le64, say, signed, string, Match, Sign};
+use crate::{be16, be32, date, hex, le16, le32, le64, say, signed, string, Match, Sign};
 
 const SIGNS: &[Sign] = &[
     // The start of a database file, whose bytes 4 to 19 name its engine. The
@@ -49,6 +49,7 @@ pub fn identify(head: &[u8]) -> Option<Match> {
         .or_else(|| outlook(head))
         .or_else(|| wordperfect(head))
         .or_else(|| drawing(head))
+        .or_else(|| book(head))
         .or_else(|| signed(head, SIGNS))
 }
 
@@ -364,6 +365,47 @@ fn drawing(head: &[u8]) -> Option<Match> {
     Some(Match::new(text, "image/vnd.dwg"))
 }
 
+/// Palm, "Palm File Format Specification", "Palm Database Files": the type, the
+/// creator, and the places of the records. The first record of a book is the
+/// PalmDOC header and the MOBI header of the MobileRead wiki's page "MOBI".
+fn book(head: &[u8]) -> Option<Match> {
+    const MOBI: (&str, &str) = ("Mobipocket", "application/x-mobipocket-ebook");
+    let (name, mime) = match head.get(60..68)? {
+        b"BOOKMOBI" => MOBI,
+        b"TEXtREAd" => ("AportisDoc/PalmDOC", ""),
+        _ => return None,
+    };
+    let start = be32(head, 78)? as usize;
+    let record = head.get(start..)?;
+    let title = |out: &mut Vec<u8>, title: &[u8]| {
+        if !title.is_empty() {
+            out.extend(b" \"");
+            out.extend(title);
+            out.push(b'"');
+        }
+    };
+    let mut out = format!("{name} E-book").into_bytes();
+    let header = record.get(16..20) == Some(b"MOBI");
+    if name != MOBI.0 {
+        title(&mut out, string(head, 32));
+    } else if header {
+        let (at, size) = (be32(record, 84)? as usize, be32(record, 88)? as usize);
+        let rest = record.get(at..).unwrap_or_default();
+        title(&mut out, string(rest, size.min(1024)));
+    }
+    match be16(record, 0)? {
+        1 => out.extend(b", uncompressed"),
+        _ => say!(out, ", {} bytes uncompressed", be32(record, 4)?),
+    }
+    if header {
+        say!(out, ", codepage {}", be32(record, 28)?);
+    }
+    if let kind @ 1.. = be16(record, 12)? {
+        say!(out, ", encrypted (type {kind})");
+    }
+    Some(Match::new(out, mime))
+}
+
 /// The names and starts of the members of a ZIP file, as far as they are here.
 /// The size in a local header (APPNOTE section 4.3.7) can be missing, and then the
 /// next header is searched for.
@@ -383,17 +425,34 @@ impl<'a> Iterator for Members<'a> {
         let (name, extra) = (le16(header, 26)?, le16(header, 28)?);
         let name = header.get(30..30 + usize::from(name))?;
         let data = header.get(30 + name.len() + usize::from(extra)..)?;
-        self.0 = if flags & 8 == 0 {
-            data.get(size as usize..).unwrap_or_default()
-        } else {
-            data
+        let size = match size {
+            u32::MAX => wide_size(&header[30 + name.len()..][..usize::from(extra)]),
+            _ => Some(size.into()),
+        };
+        self.0 = match size.and_then(|size| usize::try_from(size).ok()) {
+            Some(size) if flags & 8 == 0 => data.get(size..).unwrap_or_default(),
+            _ => data,
         };
         Some((name, extra, data))
     }
 }
 
+/// APPNOTE section 4.5.3: a local header has both sizes in the extra field with
+/// the number 1, and the compressed one is the second.
+fn wide_size(mut extra: &[u8]) -> Option<u64> {
+    loop {
+        let (kind, size) = (le16(extra, 0)?, le16(extra, 2)?);
+        if kind == 1 {
+            return le64(extra, 12).filter(|_| size >= 16);
+        }
+        extra = extra.get(4 + usize::from(size)..)?;
+    }
+}
+
 /// What a ZIP file is, if it is more than an archive. The first member tells.
 pub fn zipped(head: &[u8]) -> Option<Match> {
+    const JAR: &str = "Java archive data (JAR)";
+    const APK: &str = "application/vnd.android.package-archive";
     if !head.starts_with(b"PK\x03\x04") {
         return None;
     }
@@ -408,12 +467,27 @@ pub fn zipped(head: &[u8]) -> Option<Match> {
     // The JAR File Specification leaves the mark of the tool jar to it: an extra
     // field with the ID CAFE.
     if extra >= 4 && le16(head, 30 + name.len()) == Some(0xcafe) {
-        let answer = Match::new("Java archive data (JAR)", "application/java-archive");
-        return Some(answer.extensions("jar"));
+        return Some(Match::new(JAR, "application/java-archive").extensions("jar"));
+    }
+    // The same: the manifest is the first file of what that tool makes. An Android
+    // package that is signed in this way also has code or a table of resources.
+    if name == b"META-INF/MANIFEST.MF" {
+        let mut signs = [("classes.dex", false), ("resources.arsc", false)];
+        for (name, ..) in members {
+            for (sign, there) in &mut signs {
+                *there |= name == sign.as_bytes();
+            }
+        }
+        return Some(match signs.iter().find(|(_, there)| *there) {
+            Some((sign, _)) => {
+                let text = format!("Android package (APK), with MANIFEST.MF and {sign}");
+                Match::new(text, APK).extensions("apk")
+            }
+            None => Match::new(JAR, "application/java-archive").extensions("jar"),
+        });
     }
     // The Android guide "Application fundamentals" names the manifest and the
     // code. The build tools of Android put their notes first.
-    const APK: &str = "application/vnd.android.package-archive";
     let sign = match name {
         b"AndroidManifest.xml" | b"classes.dex" => name,
         b"META-INF/com/android/build/gradle/app-metadata.properties" => {
@@ -427,19 +501,22 @@ pub fn zipped(head: &[u8]) -> Option<Match> {
     }
     if let Some(rest) = name.strip_prefix(b"Payload/") {
         // Apple, "Bundle Programming Guide": the program is one folder in Payload.
-        let folder = if rest.is_empty() {
-            members.next().map_or(rest, |(name, ..)| name)
-        } else {
-            name
+        // Other files, such as the Finder's .DS_Store, can come before it.
+        let app = |name: &[u8]| {
+            name.starts_with(b"Payload/") && name.windows(5).any(|part| part == b".app/")
         };
-        let app = folder.windows(5).any(|part| part == b".app/");
-        return app.then(|| Match::new("IOS/iPadOS IPA file iOS App", "application/x-ios-app"));
+        let there = app(name) || members.any(|(name, ..)| app(name));
+        let answer = Match::new("IOS/iPadOS IPA file iOS App", "application/x-ios-app");
+        // The reference has the extension only for a folder without data.
+        let folder = rest.is_empty() && le32(head, 18)? == 0;
+        let extensions = if folder { "ipa" } else { "" };
+        return there.then(|| answer.extensions(extensions));
     }
     // ECMA-376 part 2, sections 6.5.3 and 7.2.3: the names that a package has,
     // whatever is in it. Every package has the first two, in any place.
     const TYPES: &[u8] = b"[Content_Types].xml";
     const RELATIONS: &[u8] = b"_rels/.rels";
-    let starts = [TYPES, RELATIONS, b"docProps", b"customXml", b"[trash]"];
+    let starts = [TYPES, b"_rels/", b"docProps", b"customXml", b"[trash]"];
     let mut found = part(name);
     if found.is_none() && !starts.iter().any(|start| name.starts_with(start)) {
         return None;

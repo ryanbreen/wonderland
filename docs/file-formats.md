@@ -40,13 +40,17 @@ that is not in this table is `data`, or it is text.
 | MP3, AAC, AC-3, DTS, AMR, FLAC, and Ogg | ISO/IEC 11172-3, 13818-7, and 14496-3; ATSC A/52; ETSI TS 102 114; RFC 4867, RFC 9639, RFC 3533, and RFC 7845; the Vorbis I specification | `sound.rs` |
 | WavPack, TTA, Musepack, Monkey's Audio, DSD, trackers, SID, NSF, and SPC | Each format's published description, named in the code | `sound.rs` |
 | OLE 2 compound documents | [MS-CFB], [MS-OLEPS], and the classes of [MS-DOC], [MS-XLS], [MS-PPT], and [MS-OXMSG] | `compound.rs` |
-| Office Open XML, OpenDocument, EPUB, and packages in ZIP files | ECMA-376 part 2; OpenDocument 1.3 parts 2 and 3; OpenOffice.org XML File Format 1.0; EPUB OCF 3.3; the JAR File Specification; Android's "Application fundamentals"; Apple's "Bundle Programming Guide" | `office.rs` |
+| Office Open XML, OpenDocument, EPUB, and packages in ZIP files | ECMA-376 part 2; OpenDocument 1.3 parts 2 and 3; OpenOffice.org XML File Format 1.0; EPUB OCF 3.3; APPNOTE section 4.5.3 for the sizes of ZIP64; the JAR File Specification; Android's "Application fundamentals"; Apple's "Bundle Programming Guide" | `office.rs` |
 | RTF, OneNote, CHM, Outlook, shortcuts, WordPerfect, Access, and DWG | RTF 1.9.1; [MS-ONESTORE]; [MS-CHM]; [MS-PST]; [MS-SHLLINK]; Corel's and the Open Design Alliance's documents | `office.rs` |
+| Mobipocket and PalmDOC books | Palm, "Palm File Format Specification"; the MobileRead wiki, "MOBI" | `office.rs` |
 | 7z, RAR, CAB, WIM, xar, ACE, ARJ, LHA, and ARC | The technical note or manual of each archiver, and [MS-CAB] | `archive.rs` |
 | ar, deb, and RPM | System V ABI, "Archive File"; ar(5); deb(5) and deb-split(5); Linux Standard Base Core 5.0 | `archive.rs` |
+| StuffIt, StuffIt 5, and StuffIt X | The Unarchiver's notes on these formats | `archive.rs` |
 | Git files | gitformat-bundle(5), gitformat-index(5), and gitformat-pack(5) | `archive.rs` |
 | lz4, lzip, LZMA, lzop, compress, zlib, Snappy, ZPAQ, PAR2, VCDIFF, SZDD, and CRX | The LZ4 frame description 1.6.4, the lzip manual, the LZMA specification, RFC 1950, RFC 3284, and the others that the code names | `archive.rs` |
-| SQLite, Berkeley DB, and GDBM | "Database File Format" of SQLite; the "Reference Guide" of Berkeley DB; the GDBM manual | `database.rs` |
+| MySQL tables, indexes, and binary logs | The MySQL Internals Manual, on the .frm, .MYI, and binary log formats | `database.rs` |
+| Vim's swap and encrypted files | Swap files that Vim wrote; Vim's manual, "'cryptmethod'" | `database.rs` |
+| SQLite, Berkeley DB, and GDBM | "Database File Format" and "WAL-mode File Format" of SQLite; the "Reference Guide" of Berkeley DB; the GDBM manual | `database.rs` |
 | HDF, NetCDF, Matlab, NumPy, Avro, Parquet, ORC, and CBOR | The specification of each format, and RFC 8949 | `database.rs` |
 | pcap, terminfo, gettext catalogs, time zones, and GnuPG's own files | The OPSAWG drafts for pcap and pcapng; term(5); the gettext manual; RFC 9636; the documents of GnuPG | `database.rs` |
 | Java, Python, Lua, WebAssembly, LLVM, DEX, Erlang, SPIR-V, Emacs Lisp, device trees, and U-Boot images | The Java Virtual Machine Specification; the numbers that each release of Python writes; the WebAssembly, LLVM, Dalvik, and SPIR-V documents; Devicetree Specification 0.4; mkimage(1) | `program.rs` |
@@ -54,6 +58,7 @@ that is not in this table is `data`, or it is text.
 | FAT, NTFS, and partition tables | Microsoft's FAT32 specification 1.03, and UEFI 2.10 section 5.2.1 | `disk.rs` |
 | ISO 9660 and UDF | ECMA-119, ECMA-167, and "El Torito" 1.0 | `disk.rs` |
 | ext2 to ext4, XFS, Btrfs, F2FS, EROFS, SquashFS, cramfs, romfs, Minix, JFFS2, UBI, swap, LVM, and RAID | The kernel's and each project's published layouts, named in the code | `disk.rs` |
+| JFS, ReiserFS, and UFS | IBM, "JFS Layout"; Florian Buchholz, "The structure of the Reiser file system"; FreeBSD's fs(5) | `disk.rs` |
 | HFS, HFS+, and APFS | Apple, "Inside Macintosh: Files", TN1150, and "Apple File System Reference" | `disk.rs` |
 | QCOW, QED, VMDK, VDI, VHD, VHDX, and LUKS | QEMU's format documents; VMware, "Virtual Disk Format 5.0"; Microsoft's VHD 1.0 and [MS-VHDX]; the LUKS1 and LUKS2 on-disk formats | `disk.rs` |
 | OpenPGP and X.509 in binary | RFC 9580, RFC 5280, RFC 2986, and ITU-T X.690 | `key.rs` |
@@ -68,6 +73,7 @@ that is not in this table is `data`, or it is text.
 | UTF-8 | RFC 3629 | `text.rs` |
 | UTF-16 with a byte order mark | RFC 2781 | `text.rs` |
 | UTF-32 with a byte order mark | The Unicode Standard, section 3.10 | `text.rs` |
+| EBCDIC | POSIX, "dd", the table of conv=ascii | `text.rs` |
 | 8-bit text | ISO/IEC 8859-1. Other 8-bit text is "Non-ISO extended-ASCII". | `text.rs` |
 
 An empty file is `empty`, and a file of one byte is too short to tell.
@@ -93,8 +99,10 @@ shows a value that the file does not have, or misses a file that follows the doc
 - **Office files.** The parts of an Office file can come in any order in its ZIP file.
   A folder with the name `word`, `xl`, `ppt`, or `visio` is not enough: the file also
   needs the content types or the relationships that every package has. The folder decides
-  alone only if the list of members goes on past the bytes that are read. An IPA file
-  needs an application in `Payload`. Property strings are shown whole.
+  alone only if the list of members goes on past the bytes that are read. Such a file is
+  also known if `zip -r` packed it again, with the folder `_rels` first, or if its sizes
+  are those of ZIP64. An IPA file needs an application in `Payload`, in any place there. A ZIP file whose
+  first file is the manifest of a JAR is one, however small it is. Property strings are shown whole.
   A shortcut shows the local path of its target, and not the other link details.
 - **Pictures, video, and sound.** WAVE files with other chunks before the format are
   still described. The four letters of an IVF codec are shown. The details of E-AC-3
@@ -112,6 +120,9 @@ shows a value that the file does not have, or misses a file that follows the doc
   are named so. CPython 3.14, Lua 5.5, and every version of WebAssembly are known.
 - **Keys.** The versions of X.509 are 1, 2, and 3. The packets in PGP armor have the
   names of RFC 9580, and its newer algorithms are named.
+- **Old files.** The names in a Vim swap file are shown whole. A MySQL table needs a
+  version from 6 to 12, and a StuffIt archive all of its marks, so text that begins with
+  the same letters is text. An EBCDIC text is also read for its language, line by line.
 - **Text.** A mailbox needs a day of the week in its first line. An INF file needs a
   signature in its `[Version]` section. JSON is also found in UTF-32 text. A page that
   starts with its `<html>` tag is HTML, whatever languages are in it.
