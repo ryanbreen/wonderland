@@ -93,6 +93,9 @@ pub(super) fn imap(link: &mut Link, id: &str) -> io::Result<()> {
                 if has(id, "sasl") {
                     out.extend(MECHANISMS.map(|name| format!(" AUTH={name}")));
                 }
+                if has(id, "kerberos") {
+                    out += " AUTH=GSSAPI";
+                }
                 link.say(&(out + "\r\n"))?;
             }
             "STARTTLS" if secure || !has(id, "tls") || has(id, "refused") => done = "NO not now",

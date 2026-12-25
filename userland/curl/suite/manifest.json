@@ -2609,6 +2609,29 @@
       }
     },
     {
+      "id": "imap-sasl-kerberos",
+      "argv": [
+        "--no-progress-meter",
+        "--resolve",
+        "www.example.test:29472:127.0.0.1",
+        "--sasl-authzid",
+        "bob",
+        "-u",
+        ":",
+        "imap://www.example.test:29472/",
+        "-X",
+        "XLOG",
+        "imap://www.example.test:29472/"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "KRB5_CONFIG": "krb5.conf",
+        "KRB5CCNAME": "FILE:tickets"
+      },
+      "fixture": "kerberos"
+    },
+    {
       "id": "imap-sasl-wrong",
       "argv": [
         "--no-progress-meter",

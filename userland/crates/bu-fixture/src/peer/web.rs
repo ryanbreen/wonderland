@@ -231,6 +231,7 @@ fn known() -> kerberos::Realm {
         ("HTTP/proxy.example.test", Kind::Aes128Sha1),
         ("HTTP/localhost", Kind::Aes256Sha2),
         ("other/www.example.test", Kind::Aes128Sha2),
+        ("imap/www.example.test", Kind::Aes256Sha1),
     ];
     kerberos::Realm {
         name: "EXAMPLE.TEST".into(),

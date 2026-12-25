@@ -41,6 +41,8 @@ pub struct Ask<'a> {
     pub give: Give,
     /// What ties the token to the connection under it, if anything does.
     pub binding: &'a [u8],
+    /// Whether the server has to prove itself before anything else.
+    pub mutual: bool,
     /// When to give up.
     pub until: Option<Instant>,
 }
@@ -91,7 +93,7 @@ impl Client {
                         _ => None,
                     };
                     let time = self.time(at);
-                    return Context::new(&ticket, gift.as_ref(), ask.binding, time);
+                    return Context::new(&ticket, gift.as_ref(), ask.binding, time, ask.mutual);
                 }
                 Err(error) => trouble = trouble.or(Some(error)),
             }

@@ -3,7 +3,9 @@
 use super::{
     door::{self, Way, Ways},
     options::Options,
-    split, talk, trace,
+    split, talk,
+    ticket::Entry,
+    trace,
     transfer::Try,
     Error, Result,
 };
@@ -13,6 +15,7 @@ use bu_http::{
 };
 use bu_mac::{digest, hex, hmac};
 use bu_ntlm::Challenge;
+use std::cell::RefCell;
 
 const DENIED: Error = (67, "Login denied");
 /// The mechanisms that the reference knows, the best first. EXTERNAL counts
@@ -66,6 +69,8 @@ pub(crate) struct Login {
     host: String,
     port: u16,
     service: String,
+    /// The sign-in with a ticket, for GSSAPI.
+    entry: Option<RefCell<Entry>>,
 }
 
 /// The ways that an option such as --digest leaves, which are only its own
@@ -128,6 +133,7 @@ impl Login {
         let chosen = |ways: &Ways, name: &str| {
             ways.has(match name {
                 "DIGEST-MD5" => Way::Digest,
+                "GSSAPI" => Way::Negotiate,
                 "NTLM" => Way::Ntlm,
                 "PLAIN" | "LOGIN" => Way::Basic,
                 _ => return false,
@@ -140,6 +146,9 @@ impl Login {
             }
             None => all.clone(),
         };
+        let mut entry = Entry::new(opts, "service-name", service);
+        // The first thing that the server says after the token proves who it is.
+        (entry.until, entry.mutual) = (this.deadline, false);
         let mut login = Self {
             user,
             password,
@@ -154,6 +163,7 @@ impl Login {
             service: opts
                 .get("service-name")
                 .map_or(service.into(), |own| String::from_utf8_lossy(own).into()),
+            entry: Some(entry.into()),
         };
         let text = opts.get("login-options").or(options).unwrap_or_default();
         let mut first = true;
@@ -232,18 +242,21 @@ impl Login {
             trace::info("SASL: no overlap between offered and configured auth mechanisms");
         } else {
             trace::info("SASL: no auth mechanism offered could be selected");
-            for (name, why) in shared.filter_map(|name| Some((name, self.lacks(name)?))) {
+            let whys = shared.filter_map(|name| Some((name, self.lacks(name)?)));
+            for (name, why) in whys.filter(|(_, why)| !why.is_empty()) {
                 let why = why.replace("NAME", name);
                 trace::info(&format!("SASL: {why}"));
             }
         }
         Err(DENIED)
     }
-    /// Why a mechanism cannot serve this login.
+    /// Why a mechanism cannot serve this login. The text is empty where the original has none.
     fn lacks(&self, name: &str) -> Option<&'static str> {
         match name {
             "EXTERNAL" if !self.password.is_empty() => Some("auth NAME not chosen with password"),
-            "GSSAPI" | "SCRAM-SHA-1" | "SCRAM-SHA-256" => Some("NAME not builtin"),
+            // The ticket says who the user is.
+            "GSSAPI" if !self.user.is_empty() || self.entry.is_none() => Some(""),
+            "SCRAM-SHA-1" | "SCRAM-SHA-256" => Some("NAME not builtin"),
             name if BEARERS.contains(&name) && self.bearer.is_none() => {
                 Some("NAME is missing CURLOPT_XOAUTH2_BEARER")
             }
@@ -288,6 +301,9 @@ impl Login {
     ) -> Result<bool> {
         // An empty first text is "=" (RFC 4954 section 4), and so is an empty
         // user of EXTERNAL.
+        if let Some(entry) = self.entry.as_ref().filter(|_| name == "GSSAPI") {
+            return self.ticket(&mut entry.borrow_mut(), early, channel);
+        }
         let coded = |text: &[u8]| match text {
             b"" => b"=".to_vec(),
             text => base64(text),
@@ -349,6 +365,66 @@ impl Login {
             _ => {}
         }
         Err(DENIED)
+    }
+    /// Show a ticket (RFC 4752 section 3.1), and agree on a session without a layer of its own.
+    fn ticket(
+        &self,
+        entry: &mut Entry,
+        early: Option<usize>,
+        channel: &mut impl Channel,
+    ) -> Result<bool> {
+        let mut token = || {
+            let token = entry.token(self.host.as_bytes(), b"")?;
+            let token = token.ok_or((94, "An authentication function returned an error"))?;
+            Ok(base64(&token))
+        };
+        let first = early.map(|most| Ok::<_, Error>((most, token()?)));
+        let first = first
+            .transpose()?
+            .map(|(most, text)| (text.len() + 6 <= most, text));
+        let at_once = first.as_ref().filter(|(fits, _)| *fits);
+        let mut turn = channel.begin("GSSAPI", at_once.map(|(_, text)| &text[..]))?;
+        if at_once.is_none() {
+            let Turn::More(_) = turn else {
+                return Err(DENIED);
+            };
+            turn = channel.answer(&match first {
+                Some((_, text)) => text,
+                None => token()?,
+            })?;
+        }
+        let Turn::More(text) = turn else {
+            return Err(DENIED);
+        };
+        let layers = match text.trim_ascii() {
+            b"" => Some(Vec::new()),
+            text => unbase64(text),
+        };
+        let answer = layers.and_then(|text| self.layers(entry, &text));
+        let Some(answer) = answer else {
+            channel.answer(b"*")?;
+            return Ok(false);
+        };
+        match channel.answer(&base64(&answer))? {
+            Turn::Done => Ok(true),
+            _ => Err(DENIED),
+        }
+    }
+    /// The choice among the layers that the server has. Its token also says how much it can
+    /// take at once, which does not matter without one.
+    fn layers(&self, entry: &mut Entry, token: &[u8]) -> Option<Vec<u8>> {
+        let why = match token {
+            b"" => "empty security message",
+            token => match entry.unwrap(token)?[..] {
+                [layers, _, _, _] if layers & 1 != 0 => {
+                    return entry.wrap(&[&[1, 0, 0, 0], &self.other[..]].concat());
+                }
+                [_, _, _, _] => "invalid security layer",
+                _ => "invalid security data",
+            },
+        };
+        trace::info(&format!("GSSAPI handshake failure ({why})"));
+        None
     }
     /// RFC 2195.
     fn cram(&self, challenge: &[u8]) -> Vec<u8> {
@@ -473,6 +549,7 @@ mod tests {
             host: host.into(),
             port: 0,
             service: service.into(),
+            entry: None,
         }
     }
     /// The examples of RFC 2195 section 2 and of RFC 2831 section 4.
