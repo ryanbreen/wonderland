@@ -33,7 +33,7 @@ const QUIT: [&str; 2] = ["Quit now", "Continue"];
 impl Console {
     pub fn new(is_interactive: bool, is_immediate: bool) -> Self {
         Self {
-            out: Box::new(io::stdout().lock()),
+            out: Box::new(bu_sys::stdout()),
             input: Box::new(io::stdin().lock()),
             is_terminal: bu_sys::isatty(io::stdin().as_fd()),
             is_interactive,

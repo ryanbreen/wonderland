@@ -223,7 +223,7 @@ fn parse(argv: impl Iterator<Item = OsString>) -> Result<Options, ExitCode> {
                     "max-chars" => {
                         o.size = count(1)?;
                         if o.size > capacity {
-                            eprintln!(
+                            bu_sys::eprintln!(
                                 "xargs: value {} for -s option should be <= {capacity}",
                                 o.size
                             );
@@ -274,7 +274,7 @@ fn parse(argv: impl Iterator<Item = OsString>) -> Result<Options, ExitCode> {
                 _ => "--replace/-I/-i",
             };
             let old = o.group.label();
-            eprintln!("xargs: warning: options {old} and {name} are mutually exclusive, ignoring previous {old} value");
+            bu_sys::eprintln!("xargs: warning: options {old} and {name} are mutually exclusive, ignoring previous {old} value");
         }
         o.group = group;
     }
@@ -286,7 +286,7 @@ fn parse(argv: impl Iterator<Item = OsString>) -> Result<Options, ExitCode> {
         o.cmd.push("echo".into())
     }
     if o.delim.is_some() && o.end.is_some() {
-        eprintln!("xargs: warning: the -E option has no effect if -0 or -d is used.\n");
+        bu_sys::eprintln!("xargs: warning: the -E option has no effect if -0 or -d is used.\n");
     }
     Ok(o)
 }
@@ -414,7 +414,7 @@ impl Jobs<'_> {
                         bu_diag::file_error(&e)
                     ))
                 })?;
-                eprint!("?...");
+                bu_sys::eprint!("?...");
                 io::stderr().flush()?;
                 let mut reply = Vec::new();
                 io::BufReader::new(tty).read_until(b'\n', &mut reply)?;
@@ -422,7 +422,7 @@ impl Jobs<'_> {
                     return Ok(());
                 }
             } else {
-                eprintln!()
+                bu_sys::eprintln!()
             }
         }
         let mut cmd = Command::new(&words[0]);
@@ -582,7 +582,7 @@ impl Batch<'_, '_> {
             } else if b == 0 {
                 word.push(0);
                 if !warned {
-                    eprintln!("xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?");
+                    bu_sys::eprintln!("xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?");
                     warned = true
                 }
             } else if escaped {
@@ -642,7 +642,6 @@ fn unmatched(q: u8) -> io::Error {
     ))
 }
 fn run(o: &Options) -> io::Result<u8> {
-    bu_sys::default_sigpipe()?;
     bu_sys::default_sigchld()?;
     if let Some(n) = o.parallel {
         install(n)?;
@@ -690,6 +689,7 @@ fn run(o: &Options) -> io::Result<u8> {
     result.map(|()| jobs.status)
 }
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
+    bu_sys::restore_sigpipe();
     match parse(argv) {
         Err(code) => code,
         Ok(o) => run(&o).map_or_else(|e| DIAG.error(e, 1), ExitCode::from),

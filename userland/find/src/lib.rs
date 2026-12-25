@@ -800,7 +800,7 @@ fn search(plan: &Plan, expr: &mut Expr, out: &mut dyn Write) -> io::Result<bool>
             // find is single-threaded. Resolve std metadata, link and access
             // calls in the pinned parent. Ordinary -exec uses origin.
             if plan.trace("search") {
-                eprintln!(
+                bu_sys::eprintln!(
                     "search: depth {} {}",
                     v.depth,
                     display.as_os_str().as_bytes().diagnostic()
@@ -835,7 +835,7 @@ fn search(plan: &Plan, expr: &mut Expr, out: &mut dyn Write) -> io::Result<bool>
                     (None, (0, 0))
                 } else {
                     if plan.trace("stat") {
-                        eprintln!("stat: {}", display.as_os_str().as_bytes().diagnostic());
+                        bu_sys::eprintln!("stat: {}", display.as_os_str().as_bytes().diagnostic());
                     }
                     let physical = fs::symlink_metadata(&v.leaf)?;
                     let identity = (physical.dev(), physical.ino());
@@ -948,7 +948,7 @@ fn search(plan: &Plan, expr: &mut Expr, out: &mut dyn Write) -> io::Result<bool>
         }
     }
     if plan.trace("rates") {
-        eprintln!("rates: expression matched {} of {}", s.matched, s.tested);
+        bu_sys::eprintln!("rates: expression matched {} of {}", s.matched, s.tested);
     }
     expr.finish(&mut s, true)?;
     Ok(!s.failed)

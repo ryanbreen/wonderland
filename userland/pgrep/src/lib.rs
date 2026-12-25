@@ -134,6 +134,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
 }
 
 pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let diag = bu_diag::Diagnostics(name);
     let all = name == "killall";
     let mut args: Vec<OsString> = argv.skip(1).collect();
@@ -166,7 +167,7 @@ pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsStr
             }
             "signal" => {
                 let Some(n) = signal(opt.value.unwrap().as_bytes()) else {
-                    eprintln!("{name}: invalid signal");
+                    bu_sys::eprintln!("{name}: invalid signal");
                     return ExitCode::from(if all { 1 } else { 2 });
                 };
                 sig = n;
@@ -184,13 +185,15 @@ pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsStr
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
         Err(e) if e.get_ref().is_some_and(|e| e.is::<select::Unlocked>()) => {
-            eprintln!("{name}: pidfile not valid\nTry `{name} --help' for more information.");
+            bu_sys::eprintln!(
+                "{name}: pidfile not valid\nTry `{name} --help' for more information."
+            );
             ExitCode::FAILURE
         }
         // The reader, such as head(1), has enough.
         Err(e) if e.kind() == io::ErrorKind::BrokenPipe => ExitCode::FAILURE,
         Err(e) => {
-            eprintln!("{name}: {}", bu_diag::file_error(&e));
+            bu_sys::eprintln!("{name}: {}", bu_diag::file_error(&e));
             ExitCode::from(if all {
                 1
             } else if e.kind() == io::ErrorKind::InvalidInput {

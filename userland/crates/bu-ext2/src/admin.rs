@@ -32,7 +32,8 @@ pub use header::{feature, history};
 use layout::{Fault, How, JOURNAL_DEVICE, SPARSE, SPARSE_2};
 pub use tune::mount_options;
 pub fn admin(name: &str, version: &str, mut argv: impl Iterator<Item = OsString>) -> ExitCode {
-    let mut out = io::stdout().lock();
+    bu_sys::quiet_sigpipe();
+    let mut out = bu_sys::stdout();
     // The version line names the command as invoked (mklost-found);
     // `name` selects the tool.
     let invoked = argv.next();
@@ -55,12 +56,12 @@ pub fn admin(name: &str, version: &str, mut argv: impl Iterator<Item = OsString>
             };
         }
     }
-    let result = bu_sys::default_sigpipe().and_then(|_| run(name, &line, &args, &mut out));
+    let result = run(name, &line, &args, &mut out);
     let flushed = out.flush();
     match result.and(flushed) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            let mut err = io::stderr().lock();
+            let mut err = bu_sys::messages().lock();
             if let Some(r) = e.get_ref().and_then(|r| r.downcast_ref::<Reported>()) {
                 let _ = err.write_all(&r.text);
                 return ExitCode::from(r.status);
@@ -126,7 +127,7 @@ fn open_failure(
     text.push(b'\n');
     let mut said = Ok(());
     if name == "dumpe2fs" || name == "resize2fs" {
-        said = io::stderr()
+        said = bu_sys::messages()
             .write_all(&std::mem::take(&mut text))
             .and_then(|()| writeln!(out, "Couldn't find valid filesystem superblock."));
     } else if !magic && name != "debugfs" {
@@ -136,7 +137,7 @@ fn open_failure(
         // Before that goes to standard error, this can say more there.
         said = said.and_then(|()| {
             out.flush()?;
-            io::stderr().write_all(&std::mem::take(&mut text))?;
+            bu_sys::messages().write_all(&std::mem::take(&mut text))?;
             crate::contents(out, f, path).map(|_| ())
         });
     }
@@ -183,7 +184,7 @@ fn run(name: &str, version_line: &str, args: &[OsString], out: &mut impl Write) 
         if !args.is_empty() {
             return Err(Error::other("unexpected operand"));
         }
-        writeln!(io::stderr(), "{name} {VERSION}")?;
+        writeln!(bu_sys::messages(), "{name} {VERSION}")?;
         return lost_found();
     }
     let short = |keys: &'static str, arg: Arg| {
@@ -224,11 +225,11 @@ fn run(name: &str, version_line: &str, args: &[OsString], out: &mut impl Write) 
     if name == "dumpe2fs" {
         if has("V") {
             return writeln!(
-                io::stderr(),
+                bu_sys::messages(),
                 "{version_line}\nUsing EXT2FS Library version 1.47.2"
             );
         }
-        writeln!(io::stderr(), "{name} {VERSION}")?;
+        writeln!(bu_sys::messages(), "{name} {VERSION}")?;
         choice = dump::Choice::parse(&p)?;
     }
     let mut changes = tune::Changes::default();
@@ -290,7 +291,7 @@ fn run(name: &str, version_line: &str, args: &[OsString], out: &mut impl Write) 
                 let mut line = format!("{name}: {fault} while trying to open ").into_bytes();
                 line.extend_from_slice(path.as_bytes());
                 line.push(b'\n');
-                io::stderr().write_all(&line)?;
+                bu_sys::messages().write_all(&line)?;
                 how.unchecked = true;
                 opened = open(&mut f, how);
                 if let Ok(disk) = &opened {

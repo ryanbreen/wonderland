@@ -42,7 +42,7 @@ Convert a manual page, FILE or standard input, to the character set CODE.
 };
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
-    bu_sys::restore_sigpipe();
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let parsed = match COMMAND.parse(&args) {
         Ok(parsed) => parsed,

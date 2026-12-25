@@ -38,8 +38,10 @@ impl Console {
             t.c_cc[i] = 0
         }
         // Ctrl-C ends a question, as Ctrl-D does, and not the program: the
-        // terminal must get its modes back.
+        // terminal must get its modes back. So a reader of the output that has
+        // gone is an error, and not the end by a signal.
         sigaction(SIGINT, Some(&Sigaction::counted()), None)?;
+        bu_sys::ignore_sigpipe()?;
         bu_sys::set_terminal_attributes(input.as_fd(), TCSANOW, &t)?;
         Ok(Self(Some(orig)))
     }
@@ -353,7 +355,7 @@ impl<'a, W: Write> Editor<'a, W> {
     fn warn(&mut self, text: &str) -> Result<()> {
         self.out.flush()?;
         self.asked += 1;
-        writeln!(io::stderr(), "{text}")
+        writeln!(bu_sys::messages(), "{text}")
     }
     fn refuse<T>(&mut self, text: &str) -> Step<T> {
         self.warn(text)?;

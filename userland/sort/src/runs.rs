@@ -234,7 +234,7 @@ impl Storage {
             {
                 Ok(child) => child,
                 Err(e) if e.kind() == io::ErrorKind::NotFound && self.serial == 1 => {
-                    eprintln!(
+                    bu_sys::eprintln!(
                         "sort: warning: cannot run {}: {}",
                         bu_quote::diagnostic(cmd),
                         bu_diag::file_error(&e)

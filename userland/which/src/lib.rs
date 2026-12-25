@@ -44,7 +44,7 @@ fn known(argv: impl Iterator<Item = OsString>) -> Vec<OsString> {
     let accept = |arg: &OsStr| match bu_opt::getopt_long(OPTIONS, &[arg.to_owned()]) {
         Ok(_) => true,
         Err(e) => {
-            eprintln!("which: {e}");
+            bu_sys::eprintln!("which: {e}");
             false
         }
     };
@@ -77,9 +77,7 @@ fn known(argv: impl Iterator<Item = OsString>) -> Vec<OsString> {
 
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let diag = Diagnostics("which");
-    if let Err(e) = bu_sys::default_sigpipe() {
-        return diag.error(e, 1);
-    }
+    bu_sys::quiet_sigpipe();
     let args = known(argv.skip(1));
     let parsed = match bu_opt::getopt_long(OPTIONS, &args) {
         Ok(p) => p,

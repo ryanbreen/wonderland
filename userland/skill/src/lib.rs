@@ -47,7 +47,7 @@ fn run(nice: bool, version: &str, argv: impl Iterator<Item = OsString>) -> io::R
     let p = Proc::new("/");
     let bad = || io::Error::other("invalid selection or option");
     let mut options = true;
-    let mut out = io::stdout().lock();
+    let mut out = bu_sys::stdout();
     while let Some(arg) = args.next() {
         let raw = arg.as_encoded_bytes();
         let mut key = b' ';
@@ -205,7 +205,7 @@ fn run(nice: bool, version: &str, argv: impl Iterator<Item = OsString>) -> io::R
         };
         if let Err(e) = result {
             failed = true;
-            eprintln!("{cmd}: {}: {}", s.pid, bu_diag::file_error(&e))
+            bu_sys::eprintln!("{cmd}: {}: {}", s.pid, bu_diag::file_error(&e))
         }
     }
     if failed {
@@ -218,10 +218,11 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     entry(false, env!("CARGO_PKG_VERSION"), argv)
 }
 pub fn entry(nice: bool, version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     match run(nice, version, argv) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("{}: {}", if nice { "snice" } else { "skill" }, bu_diag::file_error(&e));
+            bu_sys::eprintln!("{}: {}", if nice { "snice" } else { "skill" }, bu_diag::file_error(&e));
             ExitCode::FAILURE
         }
     }

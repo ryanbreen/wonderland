@@ -515,7 +515,7 @@ fn options<'a>(name: &str, known: &str, rest: &[&'a [u8]]) -> Result<(String, Ve
             Some(letters) if !letters.is_empty() => {
                 for &c in letters {
                     if !known.as_bytes().contains(&c) {
-                        writeln!(io::stderr(), "{name}: invalid option -- '{}'", show(&[c]))?;
+                        writeln!(bu_sys::messages(), "{name}: invalid option -- '{}'", show(&[c]))?;
                         return Err(usage());
                     }
                     set.push(c as char);
@@ -558,9 +558,9 @@ impl std::error::Error for Plain {}
 fn complain(cmd: &str, e: &Error) -> Result<()> {
     let text = reason(e);
     if text.ends_with(' ') {
-        writeln!(io::stderr(), "{text}")
+        writeln!(bu_sys::messages(), "{text}")
     } else {
-        writeln!(io::stderr(), "{cmd}: {text}")
+        writeln!(bu_sys::messages(), "{cmd}: {text}")
     }
 }
 /// Copy the contents of an inode to the file that `open` gives.
@@ -593,7 +593,7 @@ fn copy_out(
 }
 fn not_kept(what: &str, dest: &[u8], e: &Error) -> Result<()> {
     writeln!(
-        io::stderr(),
+        bu_sys::messages(),
         "dump_file: {} while changing {what} of {}",
         bu_diag::file_error(e),
         show(dest)
@@ -1012,7 +1012,7 @@ impl Session {
             }
             let mut entries = Vec::new();
             if let Err(e) = d.gather(f, dir, false, &mut entries) {
-                writeln!(io::stderr(), "ncheck: directory <{dir}>: {}", reason(&e))?;
+                writeln!(bu_sys::messages(), "ncheck: directory <{dir}>: {}", reason(&e))?;
             }
             for e in entries {
                 if e.name == b"." || e.name == b".." {
@@ -1036,7 +1036,7 @@ impl Session {
                     writeln!(out)?;
                     if let Some(wrong) = damaged {
                         let text = reason(&wrong);
-                        writeln!(io::stderr(), "ncheck: inode <{}>: {text}", e.inode)?;
+                        writeln!(bu_sys::messages(), "ncheck: inode <{}>: {text}", e.inode)?;
                     }
                 }
             }
@@ -1069,7 +1069,7 @@ impl Session {
             let walked = d.walk(f, n, b, &mut runs);
             runs.iter().for_each(|run| note(run.block, run.count));
             if let Err(e) = walked {
-                writeln!(io::stderr(), "icheck: inode <{n}>: {}", reason(&e))?;
+                writeln!(bu_sys::messages(), "icheck: inode <{n}>: {}", reason(&e))?;
             }
             Ok(owner.values().any(Option::is_none))
         })
@@ -1372,7 +1372,7 @@ impl Session {
         line: &[u8],
         out: &mut impl Write,
     ) -> Result<bool> {
-        let mut err = io::stderr();
+        let mut err = bu_sys::messages();
         let Some(parts) = words(line) else {
             writeln!(err, "debugfs: Unbalanced quotes in command line")?;
             return Ok(true);

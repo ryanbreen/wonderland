@@ -203,7 +203,7 @@ pub(super) fn describe(
     };
     let failed = |out: &mut dyn Write, e| {
         out.flush()?;
-        writeln!(io::stderr(), "ext2fs_read_bb_inode: {} ", reason(&e))
+        writeln!(bu_sys::messages(), "ext2fs_read_bb_inode: {} ", reason(&e))
     };
     if shape.blocks {
         return match disk.bad_blocks(f) {

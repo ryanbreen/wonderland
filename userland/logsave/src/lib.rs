@@ -24,6 +24,7 @@ Use - as COMMAND to copy standard input.
   -v  include log headings on the terminal";
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     match run(&argv.skip(1).collect::<Vec<_>>()) {
         Ok(code) => ExitCode::from(code),
         Err(e) => {
@@ -97,7 +98,7 @@ fn time(zone: &Zone) -> Result<String> {
 }
 
 fn run(args: &[OsString]) -> Result<u8> {
-    let mut console = io::stdout().lock();
+    let mut console = bu_sys::stdout();
     if args.first().is_some_and(|s| s == "--help") {
         writeln!(console, "{HELP}")?;
         return Ok(0);
@@ -121,6 +122,8 @@ fn run(args: &[OsString]) -> Result<u8> {
     let [path, program, tail @ ..] = p.operands.as_slice() else {
         return Err(Error::other("expected a log file and a command"));
     };
+    // The log is the purpose. Neither it nor the command ends with the console's reader.
+    bu_sys::outlive_reader()?;
     // A boot script can mount the destination as part of its work, or a later one
     // does. The log waits in memory until then.
     let mut log = Log {

@@ -171,7 +171,7 @@ pub(super) fn run(d: &Disk, f: &mut File, p: &Parsed<'_>, out: &mut impl Write) 
     for i in 0..d.blocks {
         if !bit(&selected, i) {
             if file.is_none() {
-                out.write_all(&zeros)?
+                bu_sys::DataOutput.write_all(&zeros)?
             }
             continue;
         }
@@ -190,12 +190,12 @@ pub(super) fn run(d: &Disk, f: &mut File, p: &Parsed<'_>, out: &mut impl Write) 
                 write(to, pos, &buf)?
             }
         } else {
-            out.write_all(&buf)?
+            bu_sys::DataOutput.write_all(&buf)?
         }
         count += 1
     }
     if flag(p, "p") {
-        writeln!(io::stderr(), "Copied {count} blocks")?
+        writeln!(bu_sys::messages(), "Copied {count} blocks")?
     }
     if let Some(to) = file {
         to.sync_all()?

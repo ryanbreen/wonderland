@@ -47,6 +47,7 @@ impl From<Refusal> for io::Error {
     }
 }
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let parsed = match bu_opt::getopt_native(OPTIONS, &args) {
         Ok(p) => p,
@@ -61,12 +62,12 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     };
     for o in &parsed.options {
         match o.name {
-            "help" => return bu_sys::finish("crontab", writeln!(io::stdout(), "{HELP}")),
+            "help" => return bu_sys::finish("crontab", writeln!(bu_sys::stdout(), "{HELP}")),
             "version" => {
                 return bu_sys::finish(
                     "crontab",
                     writeln!(
-                        io::stdout(),
+                        bu_sys::stdout(),
                         "{}",
                         bu_diag::version_line("crontab", env!("CARGO_PKG_VERSION"))
                     ),
@@ -80,10 +81,10 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         Err(e) => {
             let _ = match e.get_ref().and_then(|e| e.downcast_ref::<Refusal>()) {
                 Some(Refusal::Usage(s)) => {
-                    writeln!(io::stderr(), "crontab: usage error: {s}\n{HELP}")
+                    writeln!(bu_sys::messages(), "crontab: usage error: {s}\n{HELP}")
                 }
-                Some(Refusal::Plain(s)) => writeln!(io::stderr(), "{s}"),
-                None => writeln!(io::stderr(), "crontab: {}", bu_diag::file_error(&e)),
+                Some(Refusal::Plain(s)) => writeln!(bu_sys::messages(), "{s}"),
+                None => writeln!(bu_sys::messages(), "crontab: {}", bu_diag::file_error(&e)),
             };
             ExitCode::from(1)
         }
@@ -229,7 +230,7 @@ fn publish(path: &Path, data: &[u8], owner: Option<(u32, u32)>) -> io::Result<()
 fn checked(data: &[u8], name: &OsStr) -> io::Result<()> {
     let Err(e) = bu_cron::parse(data) else {
         for line in bu_cron::warnings(data) {
-            writeln!(io::stderr(), "{line}")?;
+            writeln!(bu_sys::messages(), "{line}")?;
         }
         return Ok(());
     };
@@ -250,8 +251,8 @@ fn checked(data: &[u8], name: &OsStr) -> io::Result<()> {
 /// Ask until the answer starts with y or n. The end of the input is no answer.
 fn ask(question: &str, again: &str) -> io::Result<Option<bool>> {
     let mut input = io::stdin().lock();
-    write!(io::stdout(), "{question}")?;
-    io::stdout().flush()?;
+    write!(bu_sys::stdout(), "{question}")?;
+    bu_sys::stdout().flush()?;
     loop {
         let mut line = String::new();
         if input.read_line(&mut line)? == 0 {
@@ -260,7 +261,7 @@ fn ask(question: &str, again: &str) -> io::Result<Option<bool>> {
         match line.as_bytes()[0] {
             b'y' | b'Y' => return Ok(Some(true)),
             b'n' | b'N' => return Ok(Some(false)),
-            _ => write!(io::stderr(), "{again}")?,
+            _ => write!(bu_sys::messages(), "{again}")?,
         }
     }
 }
@@ -315,12 +316,12 @@ fn edit(uid: u32, old: &[u8], saved: &mut Option<PathBuf>) -> io::Result<Edited>
             if data == old {
                 return Ok(Edited::Same);
             }
-            writeln!(io::stderr(), "crontab: installing new crontab")?;
+            writeln!(bu_sys::messages(), "crontab: installing new crontab")?;
             let Err(e) = checked(&data, path.as_os_str()) else {
                 return Ok(Edited::Table(data));
             };
             match e.get_ref().and_then(|e| e.downcast_ref::<Refusal>()) {
-                Some(Refusal::Plain(text)) => writeln!(io::stderr(), "{text}")?,
+                Some(Refusal::Plain(text)) => writeln!(bu_sys::messages(), "{text}")?,
                 _ => return Err(e),
             }
             let question = "Do you want to retry the same edit? (y/n) ";
@@ -461,7 +462,7 @@ fn manage(p: Parsed<'_>, rights: Rights, saved: &mut Option<PathBuf>) -> io::Res
             return Ok(Done::Yes);
         }
         "list" => {
-            io::stdout().write_all(body(&read().map_err(missing)?))?;
+            bu_sys::stdout().write_all(body(&read().map_err(missing)?))?;
             return Ok(Done::Yes);
         }
         _ => (),
@@ -469,7 +470,7 @@ fn manage(p: Parsed<'_>, rights: Rights, saved: &mut Option<PathBuf>) -> io::Res
     let old = if mode == "edit" {
         match read() {
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                writeln!(io::stderr(), "{} - using an empty one", none())?;
+                writeln!(bu_sys::messages(), "{} - using an empty one", none())?;
                 Vec::new()
             }
             r => body(&r?).to_vec(),
@@ -488,7 +489,7 @@ fn manage(p: Parsed<'_>, rights: Rights, saved: &mut Option<PathBuf>) -> io::Res
     let data = if mode == "edit" {
         match edit(uid, &old, saved)? {
             Edited::Same => {
-                writeln!(io::stderr(), "No modification made")?;
+                writeln!(bu_sys::messages(), "No modification made")?;
                 return Ok(Done::Yes);
             }
             Edited::Left => return Ok(Done::Left),
@@ -507,7 +508,7 @@ fn manage(p: Parsed<'_>, rights: Rights, saved: &mut Option<PathBuf>) -> io::Res
     };
     if mode == "dry-run" {
         writeln!(
-            io::stderr(),
+            bu_sys::messages(),
             "The syntax of the crontab file was successfully checked."
         )?;
         return Ok(Done::Yes);

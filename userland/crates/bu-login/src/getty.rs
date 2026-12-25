@@ -257,6 +257,7 @@ pub fn agetty(version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
     main("agetty", version, argv)
 }
 fn main(name: &str, version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let parsed = match parse(name, version, &HELP.replace("NAME", name), SPECS, &args) {
         Ok(parsed) => parsed,
@@ -290,7 +291,7 @@ struct Setup<'a> {
 fn run(name: &str, parsed: &Parsed, logs: &mut Logs) -> Result<(), Vec<u8>> {
     if has(parsed, "list-speeds") {
         for (speed, _) in SPEEDS {
-            check(writeln!(std::io::stdout(), "{speed:>10}"))?;
+            check(writeln!(bu_sys::stdout(), "{speed:>10}"))?;
         }
         return Ok(());
     }
@@ -325,7 +326,7 @@ fn run(name: &str, parsed: &Parsed, logs: &mut Logs) -> Result<(), Vec<u8>> {
     if has(parsed, "show-issue") {
         let tty = session::stdin_terminal().unwrap_or_default();
         let text = issue_text(parsed, tty.as_bytes(), None);
-        return Ok(check(std::io::stdout().write_all(&text))?);
+        return Ok(check(bu_sys::stdout().write_all(&text))?);
     }
     let mut setup = arguments(name, &parsed.operands)?;
     if let Some(delay) = delay {

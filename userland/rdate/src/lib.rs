@@ -116,7 +116,7 @@ fn apply(target: i128, change: i128, slew: bool) -> Result<(), String> {
 }
 
 fn estimate(addresses: &[std::net::SocketAddr], program: &str) -> Result<Sample, String> {
-    sntp::offset(addresses, &mut |text| eprintln!("{program}: {text}"))
+    sntp::offset(addresses, &mut |text| bu_sys::eprintln!("{program}: {text}"))
         .ok_or_else(|| "Unable to get a reasonable time estimate".into())
 }
 
@@ -151,7 +151,7 @@ fn work(host: &OsStr, s: &Settings) -> Result<(), Failure> {
                 target += i128::from(leaps) * NS;
                 change += i128::from(leaps) * NS;
             }
-            None => eprintln!(
+            None => bu_sys::eprintln!(
                 "Warning: error reading tzfile. You will NOT be\n\
                  able to get legal time or posix compliance!"
             ),
@@ -190,16 +190,17 @@ fn work(host: &OsStr, s: &Settings) -> Result<(), Failure> {
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let diag = bu_diag::Diagnostics("rdate");
     let usage = || {
-        eprint!("{HELP}");
+        bu_sys::eprint!("{HELP}");
         ExitCode::FAILURE
     };
     let parsed = match bu_opt::getopt_native(OPTIONS, &args) {
         Ok(parsed) => parsed,
         Err(e) => {
-            eprintln!("rdate: {}", e.to_string_lossy());
+            bu_sys::eprintln!("rdate: {}", e.to_string_lossy());
             return usage();
         }
     };
@@ -239,7 +240,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     match done {
         Ok(()) => ExitCode::SUCCESS,
         Err(Failure(text, status)) => {
-            eprintln!("rdate: {text}");
+            bu_sys::eprintln!("rdate: {text}");
             status.into()
         }
     }

@@ -178,7 +178,7 @@ fn number(text: &str) -> Result<Amount, BadNumber> {
     // Every number becomes a file offset or a length, which are signed.
     total.n = i64::try_from(product).map_err(|_| BadNumber::TooLarge)? as u64;
     if text.split('x').rev().skip(1).any(|part| part == "0") {
-        eprintln!(
+        bu_sys::eprintln!(
             "dd: {}",
             bu_quote::marks("warning: ‘0x’ is a zero multiplier; use ‘00x’ if that is intended")
         );

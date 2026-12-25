@@ -103,6 +103,7 @@ fn program(words: &[&OsStr], login: bool) -> Command {
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let p = vt::options(
         "openvt",
@@ -164,7 +165,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         launch::controlling_stdout(&mut cmd)
     }
     if has("verbose") {
-        eprintln!("openvt: using {path}")
+        bu_sys::eprintln!("openvt: using {path}")
     }
     let switch = has("switch") && saved != n;
     let restore = || {

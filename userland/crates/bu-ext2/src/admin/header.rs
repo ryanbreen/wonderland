@@ -636,7 +636,7 @@ impl Disk {
                     format!("dumpe2fs: {wrong} reading MMP block {at} from '").into_bytes();
                 line.extend_from_slice(path.as_bytes());
                 line.extend_from_slice(b"'\n\n");
-                return io::stderr().write_all(&line);
+                return bu_sys::messages().write_all(&line);
             }
         };
         let b = &b;

@@ -84,9 +84,10 @@ struct Machine {
 }
 impl Machine {
     fn runtime(&self, kind: &str, message: &str) {
-        eprintln!(
+        bu_sys::eprintln!(
             "Runtime {kind} (func={}, adr={}): {message}",
-            self.function, self.address
+            self.function,
+            self.address
         );
     }
     fn setting(&self, name: &str, n: &N, min: i64, max: i64) -> Result<i64> {
@@ -412,7 +413,7 @@ impl Machine {
                 Ok(num(RandomState::new().hash_one(()) & 0x7fff_ffff))
             }
             ("read", []) => {
-                let _ = io::stdout().flush();
+                let _ = bu_sys::stdout().flush();
                 let mut line = Vec::new();
                 bu_sys::stdin()
                     .and_then(|mut input| input.read_until(b'\n', &mut line))
@@ -487,7 +488,7 @@ impl Machine {
     fn output(&mut self, bytes: &[u8]) -> Result<()> {
         // Std's handle hides that the descriptor is closed.
         bu_sys::stdout_ready()
-            .and_then(|()| io::stdout().write_all(bytes))
+            .and_then(|()| bu_sys::stdout().write_all(bytes))
             .map_err(|e| {
                 self.write_failed(&e);
                 String::new()
@@ -495,7 +496,7 @@ impl Machine {
     }
     fn write_failed(&mut self, error: &io::Error) {
         // The reference names dc, which shares its output code.
-        eprintln!(
+        bu_sys::eprintln!(
             "dc: could not write output file: {}",
             bu_diag::file_error(error)
         );
@@ -654,7 +655,7 @@ Number of vars  = 32767\n"
             }
         }
         if std::mem::take(&mut self.lexer.comment) {
-            eprintln!("EOF encountered in a comment.");
+            bu_sys::eprintln!("EOF encountered in a comment.");
         }
         Ok(false)
     }
@@ -843,7 +844,7 @@ fn run(argv: &[OsString], stack: Stack) -> Result<ExitCode> {
         m.unfinished();
     }
     if !m.failed {
-        if let Err(e) = io::stdout().flush() {
+        if let Err(e) = bu_sys::stdout().flush() {
             m.write_failed(&e);
         }
     }
@@ -858,9 +859,7 @@ Evaluate calculator statements in each file and then on standard input.
   -i, --interactive  show the greeting on a pipe
 ";
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
-    if let Err(e) = bu_sys::default_sigpipe() {
-        return Diagnostics("bc").error(e, 1);
-    }
+    bu_sys::quiet_sigpipe();
     let argv: Vec<_> = argv.collect();
     stack::with(stack::LARGE, |stack| run(&argv, stack))
         .unwrap_or_else(|e| Diagnostics("bc").error(e, 1))

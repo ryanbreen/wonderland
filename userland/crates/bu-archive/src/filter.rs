@@ -115,7 +115,7 @@ impl Codec {
                 .map_err(|e| decoder_error("\ngzip: stdin", e))?;
                 if stats.trailing {
                     w.flush()?;
-                    eprintln!("\ngzip: stdin: decompression OK, trailing garbage ignored");
+                    bu_sys::eprintln!("\ngzip: stdin: decompression OK, trailing garbage ignored");
                     return Err(child_error(2));
                 }
             }
@@ -124,7 +124,7 @@ impl Codec {
                 let trailing = bu_bzip2::decode(r, &mut w, &mut bu_bzip2::Meter::default())
                     .map_err(bzip_error)?;
                 if trailing {
-                    eprintln!("\nbzip2: (stdin): trailing garbage after EOF ignored");
+                    bu_sys::eprintln!("\nbzip2: (stdin): trailing garbage after EOF ignored");
                 }
             }
             Xz | Lzma | Lzip => {
@@ -147,7 +147,7 @@ impl Codec {
                     Ok(()) if header[..2] == [0x1f, 0x9d] => {}
                     Err(e) if e.kind() != ErrorKind::UnexpectedEof => return Err(e),
                     _ => {
-                        eprintln!("stdin: not in compressed format");
+                        bu_sys::eprintln!("stdin: not in compressed format");
                         return Err(child_error(1));
                     }
                 }
@@ -164,8 +164,8 @@ impl Codec {
 // especially BrokenPipe when the archive reader has already failed.
 fn decoder_error(label: &str, err: io::Error) -> io::Error {
     match err.kind() {
-        ErrorKind::UnexpectedEof => eprintln!("{label}: unexpected end of file"),
-        ErrorKind::InvalidData => eprintln!("{label}: {err}"),
+        ErrorKind::UnexpectedEof => bu_sys::eprintln!("{label}: unexpected end of file"),
+        ErrorKind::InvalidData => bu_sys::eprintln!("{label}: {err}"),
         _ => return err,
     }
     child_error(1)
@@ -178,16 +178,16 @@ fn zstd_error(err: io::Error) -> io::Error {
         Some(Checksum) => "Decoding error (36) : Restored data doesn't match checksum",
         Some(Corrupt) => "Decoding error (36) : Data corruption detected",
         Some(Short) => {
-            eprintln!("zstd: /*stdin*\\: unknown header ");
+            bu_sys::eprintln!("zstd: /*stdin*\\: unknown header ");
             return child_error(1);
         }
         Some(Unsupported | Trailing) => {
-            eprintln!("zstd: /*stdin*\\: unsupported format ");
+            bu_sys::eprintln!("zstd: /*stdin*\\: unsupported format ");
             return child_error(1);
         }
         _ => return err,
     };
-    eprintln!("/*stdin*\\ : {reason} ");
+    bu_sys::eprintln!("/*stdin*\\ : {reason} ");
     child_error(1)
 }
 
@@ -197,18 +197,18 @@ fn bzip_error(err: bu_bzip2::DecodeError) -> io::Error {
         Io(err) => return err,
         Randomised => return bad("randomised bzip2 blocks lack a published decoding table"),
         Limit => return bad("decoder step limit exceeded"),
-        Magic => eprintln!("bzip2: (stdin) is not a bzip2 file."),
+        Magic => bu_sys::eprintln!("bzip2: (stdin) is not a bzip2 file."),
         Truncated | Corrupt => {
             if matches!(err, Truncated) {
-                eprintln!(
+                bu_sys::eprintln!(
                     "\nbzip2: Compressed file ends unexpectedly;\n\
                            \tperhaps it is corrupted?  *Possible* reason follows.\n\
                            bzip2: Inappropriate ioctl for device"
                 );
             } else {
-                eprintln!("\nbzip2: Data integrity error when decompressing.");
+                bu_sys::eprintln!("\nbzip2: Data integrity error when decompressing.");
             }
-            eprintln!(
+            bu_sys::eprintln!(
                 "\tInput file = (stdin), output file = (stdout)\n\n\
                        It is possible that the compressed file(s) have become corrupted.\n\
                        You can use the -tvv option to test integrity of such files.\n\n\
@@ -380,7 +380,7 @@ pub fn read(
             match codec {
                 Some(Compress) => codec = None,
                 Some(Gzip | Bzip | Xz | Lzma) => {
-                    eprintln!("tar: This does not look like a tar archive")
+                    bu_sys::eprintln!("tar: This does not look like a tar archive")
                 }
                 _ => {}
             }

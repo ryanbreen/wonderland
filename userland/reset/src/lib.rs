@@ -221,7 +221,7 @@ fn with_keys(args: Vec<OsString>) -> Vec<OsString> {
 
 /// Ask for a type, and offer the one in brackets.
 fn ask(offered: Option<&OsStr>) -> io::Result<Option<OsString>> {
-    let mut err = io::stderr().lock();
+    let mut err = bu_sys::messages().lock();
     err.write_all(b"Terminal type? ")?;
     if let Some(offered) = offered {
         err.write_all(&[b"[", offered.as_bytes(), b"] "].concat())?;
@@ -250,9 +250,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
 pub fn run(name: &str, version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
     let diag = Diagnostics(name);
     let reset = name == "reset";
-    if let Err(e) = bu_sys::default_sigpipe() {
-        return diag.error(e, 1);
-    }
+    bu_sys::quiet_sigpipe();
     let args = with_keys(argv.skip(1).collect());
     let parsed = match bu_opt::getopt_native(OPTIONS, &args) {
         Ok(p) => p,

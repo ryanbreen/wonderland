@@ -55,9 +55,7 @@ fn quoted(text: &mut Vec<u8>, s: &[u8], raw: bool, csh: bool) {
 
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let diag = Diagnostics("getopt");
-    if let Err(e) = bu_sys::default_sigpipe() {
-        return diag.error(e, 1);
-    }
+    bu_sys::quiet_sigpipe();
     let args = argv.skip(1).collect::<Vec<_>>();
     let compat = std::env::var_os("GETOPT_COMPATIBLE").is_some();
     let legacy = compat

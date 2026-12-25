@@ -100,6 +100,8 @@ pub struct Copy<'a> {
     limit: Option<Limit>,
     /// What -S still lets through.
     left: Option<u64>,
+    /// Whether the reader, such as head(1), has enough.
+    unread: bool,
     recent: bool,
     /// Whether to flush each write. A pipe or a terminal has nothing to flush.
     sync: bool,
@@ -127,6 +129,7 @@ impl<'a> Copy<'a> {
                 used: 0.,
             }),
             left: total.filter(|_| options.stop),
+            unread: false,
             recent: options.last > 0 || options.item.is_some(),
             sync: options.sync && stored,
         }
@@ -150,7 +153,7 @@ impl<'a> Copy<'a> {
                     2
                 }
             };
-            if status & UNWRITTEN != 0 {
+            if self.unread || status & UNWRITTEN != 0 {
                 break;
             }
         }
@@ -223,6 +226,10 @@ impl<'a> Copy<'a> {
             match self.write(&buffer[..count]) {
                 Ok(true) => {}
                 Ok(false) => return status,
+                Err(e) if e.kind() == io::ErrorKind::BrokenPipe => {
+                    self.unread = true;
+                    return status;
+                }
                 Err(e) => {
                     complain(&[b"write failed"], &e);
                     return status | UNWRITTEN;

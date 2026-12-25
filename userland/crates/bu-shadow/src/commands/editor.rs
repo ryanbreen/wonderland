@@ -46,7 +46,7 @@ pub(super) fn edit(root: &Path, tool: &str, a: &Args, old: &Db, dir: &Path) -> R
     loop {
         let Some(result) = edit.attempt(&mut second)? else {
             if !edit.quiet {
-                eprintln!("{tool}: /etc/{} is unchanged", files[0])
+                bu_sys::eprintln!("{tool}: /etc/{} is unchanged", files[0])
             }
             return Ok(());
         };
@@ -207,7 +207,7 @@ impl Edit<'_> {
             })
             .collect();
         for (group, user) in gone {
-            eprintln!(
+            bu_sys::eprintln!(
                 "{}: group '{}' still names '{}', who no longer has an account; use vigr to change it",
                 self.tool,
                 shown(group),
@@ -218,7 +218,7 @@ impl Edit<'_> {
 
     /// Ask on standard error, and take a line that starts with y as consent.
     fn ask(&self, question: &str) -> Result<bool> {
-        eprint!("{}: {question} [y/N] ", self.tool);
+        bu_sys::eprint!("{}: {question} [y/N] ", self.tool);
         let mut answer = Vec::new();
         interruptible(|| {
             // Read by byte, so that the next editor finds the rest.
@@ -226,7 +226,7 @@ impl Edit<'_> {
             loop {
                 match bu_sys::shell::read(0, &mut byte) {
                     Ok(0) => {
-                        eprintln!();
+                        bu_sys::eprintln!();
                         return Ok(());
                     }
                     Ok(_) if byte == *b"\n" => return Ok(()),

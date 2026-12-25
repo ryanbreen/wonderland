@@ -196,7 +196,7 @@ fn dump(
     for path in paths {
         let report = |e: io::Error| -> io::Result<()> {
             status.set(1);
-            let mut err = io::stderr().lock();
+            let mut err = bu_sys::messages().lock();
             write!(err, "{name}: ")?;
             err.write_all(path.as_encoded_bytes())?;
             writeln!(err, ": {}", bu_diag::file_error(&e))
@@ -292,6 +292,7 @@ pub fn run_with_args(
     version: &str,
     argv: impl Iterator<Item = std::ffi::OsString>,
 ) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let d = Diagnostics(name);
     let args = argv.skip(1).collect::<Vec<_>>();
     let p = match bu_opt::getopt_long(OPT, &args) {
@@ -314,7 +315,7 @@ fields that name a color, as in %x_L[red]: auto, always, or never.
     }
     let status = std::cell::Cell::new(0);
     d.finish(
-        bu_sys::default_sigpipe().and_then(|()| bu_diag::stdout(|out| dump(&status, name, p, out))),
+        bu_diag::stdout(|out| dump(&status, name, p, out)),
         status.get(),
     )
 }

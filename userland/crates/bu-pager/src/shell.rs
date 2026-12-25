@@ -2,7 +2,6 @@
 //! What stands on the terminal before and after them follows the captures.
 use super::{command, display::Display, input::Source, options::Options, secure::Feature};
 use bu_screen::{Decoder, Input, Key};
-use bu_sys::signal::{sigaction, Sigaction, SIGPIPE};
 use std::{
     ffi::{OsStr, OsString},
     fs::{File, OpenOptions},
@@ -51,10 +50,7 @@ pub(crate) fn run(
         let mut sent = Ok(());
         if let (Some(section), Some(mut pipe)) = (section, child.stdin.take()) {
             // A command can stop reading before the end.
-            let mut old = Sigaction::default();
-            sigaction(SIGPIPE, Some(&Sigaction::ignore()), Some(&mut old))?;
-            sent = section.src.copy(section.start, section.end, &mut pipe);
-            sigaction(SIGPIPE, Some(&old), None)?;
+            sent = bu_sys::unbroken(|| section.src.copy(section.start, section.end, &mut pipe))?;
         }
         child.wait()?;
         sent.or_else(|e| match e.kind() {
@@ -63,7 +59,7 @@ pub(crate) fn run(
         })
     });
     if let Err(e) = done {
-        let mut err = io::stderr().lock();
+        let mut err = bu_sys::messages().lock();
         err.write_all(&super::told(shell.as_bytes()))?;
         writeln!(err, ": {}", bu_diag::file_error(&e))?;
     }
@@ -76,14 +72,14 @@ pub(crate) fn done(
     decoder: &mut Decoder,
     mark: u8,
 ) -> io::Result<Option<Input>> {
-    let mut out = io::stdout().lock();
+    let mut out = bu_sys::stdout();
     out.write_all(&[mark])?;
     out.write_all(b"done")?;
     out.write_all(super::RETURN)?;
     out.flush()?;
     drop(out);
     let input = decoder.read(&mut display.tty, Duration::MAX)?;
-    println!();
+    bu_sys::println!();
     Ok(match input {
         Input::Key(Key::Enter | Key::Byte(b' ')) => None,
         Input::Signal(bu_sys::signal::SIGINT) => None,
@@ -102,7 +98,7 @@ pub(crate) fn question(
     if display.drawn {
         display.ask(text)?;
     } else {
-        let mut out = io::stdout().lock();
+        let mut out = bu_sys::stdout();
         out.write_all(&super::told(text))?;
         out.flush()?;
     }
@@ -115,7 +111,7 @@ pub(crate) fn question(
             Input::Suspend => display.suspend()?,
             input => {
                 if !display.drawn {
-                    println!();
+                    bu_sys::println!();
                 }
                 return Ok(input);
             }

@@ -2,6 +2,7 @@
 use bu_elf::{cli::*, Elf};
 use std::{ffi::OsString, io::Write, process::ExitCode};
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::restore_sigpipe();
     run(
         "ldd",
         env!("CARGO_PKG_VERSION"),
@@ -182,7 +183,7 @@ fn execute(a: &Args, w: &mut dyn Write) -> Result {
             writeln!(w, ":")?
         }
         if !e.programs.iter().any(|p| p.kind == 2) {
-            eprintln!("\tnot a dynamic executable");
+            bu_sys::eprintln!("\tnot a dynamic executable");
             return Err(bad(""));
         }
         let path = Path::new(OsStr::from_bytes(file)).canonicalize()?;

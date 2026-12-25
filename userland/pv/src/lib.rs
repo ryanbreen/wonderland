@@ -28,9 +28,7 @@ fn complain(what: &[&[u8]], e: &io::Error) {
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let diag = bu_diag::Diagnostics("pv");
-    if let Err(e) = bu_sys::default_sigpipe() {
-        return diag.error(e, 1);
-    }
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let mut parsed = match bu_opt::getopt_native(options::OPTIONS, &args) {
         Ok(p) => p,
@@ -42,6 +40,9 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             "version" => return diag.version(env!("CARGO_PKG_VERSION"), 0),
             _ => {}
         }
+    }
+    if let Err(e) = bu_sys::ignore_sigpipe() {
+        return diag.error(e, 1);
     }
     let options = match options::read(&parsed) {
         Ok(options) => options,

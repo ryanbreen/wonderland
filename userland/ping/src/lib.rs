@@ -482,7 +482,7 @@ impl<'a> Run<'a> {
         let twice = if again { " (DUP!)" } else { "" };
         if !m.intact {
             out.flush()?;
-            eprintln!("checksum mismatch from {}", m.from);
+            bu_sys::eprintln!("checksum mismatch from {}", m.from);
         }
         let number = |at: usize| {
             let bytes = body.get(at..at + 4).and_then(|b| b.try_into().ok());
@@ -581,7 +581,7 @@ fn open(o: &Options, number: usize) -> io::Result<Session> {
 fn run(o: &Options, host: &OsStr, ip: Ipv4Addr, number: usize) -> io::Result<bool> {
     let mut session = open(o, number)?;
     let mut run = Run::new(o);
-    let mut out = io::stdout().lock();
+    let mut out = bu_sys::stdout();
     let start = caught(SIGINT);
     sigaction(SIGINT, Some(&Sigaction::counted()), None)?;
     write!(out, "PING ")?;
@@ -704,10 +704,12 @@ fn help(args: &[OsString]) -> bool {
 
 /// ping6, which is ping with IPv6 as its default.
 pub fn main6(argv: impl Iterator<Item = OsString>, version: &str) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     six::main("ping6", version, &argv.skip(1).collect::<Vec<_>>())
 }
 
 pub fn main(mut argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let program = argv.next().unwrap_or_default();
     let args: Vec<_> = argv.collect();
     let version = env!("CARGO_PKG_VERSION");
@@ -718,13 +720,13 @@ pub fn main(mut argv: impl Iterator<Item = OsString>) -> ExitCode {
         return six::main("ping", version, &args);
     }
     if help(&args) {
-        println!("{HELP}");
+        bu_sys::println!("{HELP}");
         return ExitCode::SUCCESS;
     }
     let result = Form::choose(&args).and_then(|form| match form {
         Form::Version => {
             let line = bu_diag::version_line("ping", version);
-            Ok(bu_sys::finish("ping", writeln!(io::stdout(), "{line}")))
+            Ok(bu_sys::finish("ping", writeln!(bu_sys::stdout(), "{line}")))
         }
         Form::Four(o, ip) => all(&o, ip),
         Form::Six => Ok(six::main("ping", version, &args)),

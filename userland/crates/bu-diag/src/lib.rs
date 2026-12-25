@@ -286,13 +286,14 @@ impl Diagnostics<'_> {
             status,
         )
     }
-    /// SIGPIPE normally ends the process. If blocked, fail silently on EPIPE.
+    /// SIGPIPE normally ends the process. If the caller ignores it, a reader that
+    /// has gone is an error like any other. After `quiet_sigpipe`, the writers of
+    /// `bu_sys` pass it over, so it does not get here.
     /// `stdout` names a failed write as one. A command names the file that an
     /// input error came from before it gets here.
     pub fn finish(&self, result: io::Result<()>, status: u8) -> ExitCode {
         match result {
             Ok(()) => status.into(),
-            Err(e) if e.kind() == io::ErrorKind::BrokenPipe => ExitCode::FAILURE,
             Err(e) => self.error(e, FAILURE),
         }
     }
@@ -343,8 +344,8 @@ impl Reports {
     }
     pub fn finish(self, diag: &Diagnostics<'_>, status: ExitCode) -> ExitCode {
         match self.0 {
-            None => status,
             Some(e) => diag.error(write_error(&e), FAILURE),
+            None => status,
         }
     }
 }

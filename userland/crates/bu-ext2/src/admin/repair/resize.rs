@@ -65,7 +65,7 @@ pub(super) fn run(args: &[OsString], out: &mut impl Write) -> Result<()> {
             )
         });
     }
-    writeln!(io::stderr(), "resize2fs {VERSION}")?;
+    writeln!(bu_sys::messages(), "resize2fs {VERSION}")?;
     let short = |keys: &'static str, arg: Arg| {
         keys.char_indices()
             .map(move |(i, c)| Spec::new(&keys[i..i + 1], Some(c), arg))
@@ -164,7 +164,7 @@ pub(super) fn run(args: &[OsString], out: &mut impl Write) -> Result<()> {
         let blocks = disk.blocks;
         let text =
             format!("The filesystem is already {blocks} ({k}k) blocks long.  Nothing to do!");
-        writeln!(io::stderr(), "{text}\n")?;
+        writeln!(bu_sys::messages(), "{text}\n")?;
         if !free {
             return Ok(());
         }

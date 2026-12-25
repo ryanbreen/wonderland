@@ -42,7 +42,7 @@ contents of the file it names. Either file may be compressed.
 };
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
-    bu_sys::restore_sigpipe();
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let mut parsed = match COMMAND.parse(&args) {
         Ok(parsed) => parsed,

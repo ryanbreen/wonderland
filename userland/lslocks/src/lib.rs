@@ -340,7 +340,7 @@ fn run(parsed: Parsed) -> Result<(), OsString> {
     let proc = Proc::new("/");
     let data =
         read(&proc.procfs().join("locks"), 1 << 20).map_err(|e| format!("/proc/locks: {}", bu_diag::file_error(&e)))?;
-    report(&data, &proc, &options, &cols, &mut io::stdout().lock())
+    report(&data, &proc, &options, &cols, &mut bu_sys::stdout())
         .map_err(|e| bu_diag::file_error(&e).into())
 }
 
@@ -371,10 +371,7 @@ const OPTIONS: &[Spec] = &[
 ];
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
-    if let Err(e) = bu_sys::default_sigpipe() {
-        eprintln!("lslocks: {}", bu_diag::file_error(&e));
-        return ExitCode::FAILURE;
-    }
+    bu_sys::quiet_sigpipe();
     let diag = bu_diag::Diagnostics("lslocks");
     let args: Vec<_> = argv.skip(1).collect();
     let parsed = match bu_opt::getopt_native(OPTIONS, &args) {

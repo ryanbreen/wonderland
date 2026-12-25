@@ -109,21 +109,22 @@ fn usage(what: &OsStr) -> ExitCode {
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     // --usage is the short form of the help.
     let parsed = match bu_opt::getopt_native(OPTIONS, &args) {
         Ok(p) => p,
         Err(_) if args.iter().any(|a| a == "--usage") => {
-            return bu_sys::finish("syslogd", writeln!(io::stdout(), "{HELP}"));
+            return bu_sys::finish("syslogd", writeln!(bu_sys::stdout(), "{HELP}"));
         }
         Err(e) => return usage(&e),
     };
     for o in &parsed.options {
         match o.name {
-            "help" => return bu_sys::finish("syslogd", writeln!(io::stdout(), "{HELP}")),
+            "help" => return bu_sys::finish("syslogd", writeln!(bu_sys::stdout(), "{HELP}")),
             "version" => {
                 let line = bu_diag::version_line("syslogd", env!("CARGO_PKG_VERSION"));
-                return bu_sys::finish("syslogd", writeln!(io::stdout(), "{line}"));
+                return bu_sys::finish("syslogd", writeln!(bu_sys::stdout(), "{line}"));
             }
             "mark" => {
                 let value = o.value.map_or(&b""[..], OsStr::as_bytes);
@@ -375,6 +376,8 @@ impl Daemon {
 }
 
 fn run(p: &Parsed<'_>, args: &[OsString]) -> io::Result<u8> {
+    // A service outlives whoever reads its messages.
+    bu_sys::ignore_sigpipe()?;
     let has = |s| p.options.iter().any(|o| o.name == s);
     let values = |s| {
         let all = p.options.iter().filter(move |o| o.name == s);
@@ -445,7 +448,7 @@ fn run(p: &Parsed<'_>, args: &[OsString]) -> io::Result<u8> {
     let kernel = if has("no-klog") { None } else { Kernel::open() };
     if std::env::var_os(BACKGROUND).is_some() {
         // The command that waits for this process ends when it reads this.
-        io::stderr().write_all(READY)?;
+        bu_sys::messages().write_all(READY)?;
         bu_sys::launch::redirect(&OpenOptions::new().write(true).open("/dev/null")?, 2)?;
     }
     let minutes = value("mark").map_or(MARKS, |v| {
@@ -678,9 +681,9 @@ fn detach(args: &[OsString]) -> io::Result<u8> {
         errors.read_to_end(&mut said)?;
     }
     match said.strip_suffix(READY) {
-        Some(warnings) => io::stderr().write_all(warnings).map(|()| 0),
+        Some(warnings) => bu_sys::messages().write_all(warnings).map(|()| 0),
         None => {
-            io::stderr().write_all(&said)?;
+            bu_sys::messages().write_all(&said)?;
             let status = child.wait()?.code();
             Ok(status.and_then(|code| u8::try_from(code).ok()).unwrap_or(1))
         }

@@ -280,7 +280,7 @@ impl Changes {
         }
         if let Some(label) = &self.label {
             if label.len() > 16 {
-                writeln!(io::stderr(), "Warning: label too long, truncating.")?;
+                writeln!(bu_sys::messages(), "Warning: label too long, truncating.")?;
             }
             store(&mut disk.sb[120..136], label);
         }

@@ -826,7 +826,7 @@ pub(super) fn run(args: Vec<OsString>, w: &mut impl Write) -> Result<u8> {
     let view = View::new(o, Look::new(), &source.proc)?;
     if let Some((program, args)) = command.split_first() {
         if let Err(e) = source.start(Command::new(program).args(args)) {
-            eprintln!(
+            bu_sys::eprintln!(
                 "pidstat: {}: {}",
                 program.to_string_lossy(),
                 bu_diag::file_error(&e)

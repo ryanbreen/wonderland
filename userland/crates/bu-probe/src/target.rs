@@ -198,7 +198,7 @@ pub fn refuse_in_use(prog: Option<&str>, path: &Path, refusal: &str) -> io::Resu
     let mut line = prog.map_or_else(Vec::new, |p| format!("{p}: ").into_bytes());
     line.extend_from_slice(path.as_os_str().as_bytes());
     line.extend_from_slice(format!(" {}; {refusal}\n", how.text()).as_bytes());
-    io::stderr().write_all(&line)?;
+    bu_sys::messages().write_all(&line)?;
     Ok(true)
 }
 

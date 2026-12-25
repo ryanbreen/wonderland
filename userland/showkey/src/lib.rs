@@ -34,6 +34,7 @@ impl Decoder {
 }
 
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     command(
         "showkey",
         env!("CARGO_PKG_VERSION"),
@@ -59,8 +60,8 @@ fn run(args: Args) -> io::Result<()> {
     let result = (|| {
         dev.set_mode(if mode == b'k' { K_MEDIUMRAW } else { K_RAW })?;
         let end = line_ending(&io::stderr());
-        write!(io::stderr(), "Reading keyboard input{end}")?;
-        show(&mut tty, mode, &mut io::stdout().lock())
+        write!(bu_sys::messages(), "Reading keyboard input{end}")?;
+        show(&mut tty, mode, &mut bu_sys::stdout())
     })();
     let restored = dev.set_mode(saved);
     tty.restore()?;
@@ -75,8 +76,8 @@ fn line_ending(stream: &impl IsTerminal) -> &'static str {
         "\n"
     }
 }
-fn show(tty: &mut Terminal, mode: u8, out: &mut (impl Write + IsTerminal)) -> io::Result<()> {
-    let end = line_ending(out);
+fn show(tty: &mut Terminal, mode: u8, out: &mut impl Write) -> io::Result<()> {
+    let end = line_ending(&io::stdout());
     // showkey(1) specifies the idle deadline and scan line gap.
     let mut last = Instant::now();
     let mut line = false;
@@ -148,12 +149,12 @@ impl Keys for Terminal {
 /// -a reads the terminal on standard input as the keymap translates it and
 /// leaves the keyboard mode alone, so it needs no console.
 fn ascii() -> io::Result<()> {
-    let mut out = io::stdout().lock();
+    let mut out = bu_sys::stdout();
     if let Err(e) = bu_sys::terminal_attributes(io::stdin().as_fd()) {
         banner(&mut out, "\n")?;
         return ascii_without_terminal(e, &mut out);
     }
-    let end = line_ending(&out);
+    let end = line_ending(&io::stdout());
     ascii_terminal(&mut out, end, || Terminal::open_input(InputMode::Raw))
 }
 
@@ -199,7 +200,7 @@ fn ascii_terminal<K: Keys>(
 /// with that read's error rather than attempted.
 fn ascii_without_terminal(e: io::Error, out: &mut impl Write) -> io::Result<()> {
     let reason = bu_diag::file_error(&e);
-    let mut err = io::stderr().lock();
+    let mut err = bu_sys::messages().lock();
     for _ in 0..3 {
         writeln!(err, "showkey: tcgetattr: {reason}")?;
     }

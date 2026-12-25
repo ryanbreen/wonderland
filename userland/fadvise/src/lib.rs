@@ -28,7 +28,7 @@ fn byte_count(value: &str) -> Option<i64> {
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
-    bu_sys::restore_sigpipe();
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let p = bu_opt::parse_native(
         &[
@@ -50,7 +50,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     for o in &p.options {
         match o.name {
             "help" => {
-                println!("Usage: fadvise [-a ADVICE] [-o OFFSET] [-l LENGTH] FILE | -d FD\nPass normal, random, sequential, willneeded, dontneed (the default), or noreuse to the kernel.\nOffsets and lengths accept byte counts with suffixes such as K, KiB, and KB.\nA zero length extends through the end of the file.\nUse -d for an inherited descriptor.\n-d ARG,--fd ARG\n-a ARG,--advice ARG\n-o ARG,--offset ARG\n-l ARG,--length ARG\n-h,--help\n-V,--version");
+                bu_sys::println!("Usage: fadvise [-a ADVICE] [-o OFFSET] [-l LENGTH] FILE | -d FD\nPass normal, random, sequential, willneeded, dontneed (the default), or noreuse to the kernel.\nOffsets and lengths accept byte counts with suffixes such as K, KiB, and KB.\nA zero length extends through the end of the file.\nUse -d for an inherited descriptor.\n-d ARG,--fd ARG\n-a ARG,--advice ARG\n-o ARG,--offset ARG\n-l ARG,--length ARG\n-h,--help\n-V,--version");
                 return ExitCode::SUCCESS;
             }
             "version" => {

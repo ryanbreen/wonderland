@@ -88,7 +88,7 @@ impl Terminal {
                 b"init" | b"reset" => {
                     let reset = *code == b"reset";
                     if let Err((status, message)) = reset::initialize(reset) {
-                        eprintln!("tput: {message}");
+                        bu_sys::eprintln!("tput: {message}");
                         return Ok(status);
                     }
                     out.write_all(&self.entry.initialization(reset))?;
@@ -146,9 +146,7 @@ impl Terminal {
 }
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let diag = Diagnostics("tput");
-    if let Err(e) = bu_sys::default_sigpipe() {
-        return diag.error(e, 1);
-    }
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let p = match bu_opt::getopt_long(OPTIONS, &args) {
         Ok(p) => p,
