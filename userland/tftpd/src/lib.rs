@@ -1,62 +1,152 @@
 //! TFTP exports over an inetd datagram socket or an explicit listener.
 #![forbid(unsafe_code)]
+mod exports;
+mod map;
 mod wire;
 
 use bu_opt::{Arg, Spec};
-use bu_sys::{process, Entry};
+use bu_sys::{accounts, process, Entry};
+use exports::Exports;
 use std::{
-    ffi::{CString, OsString},
-    fs::File,
+    ffi::{CString, OsStr, OsString},
+    fs,
     io::{self, Write},
-    net::{Ipv4Addr, SocketAddr, UdpSocket},
+    net::{Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket},
     os::{
         fd::{AsFd, OwnedFd},
-        unix::{ffi::OsStrExt, fs::MetadataExt, process::CommandExt},
+        unix::{ffi::OsStrExt, net::UnixDatagram, process::CommandExt},
     },
-    path::{Component, Path, PathBuf},
+    path::Path,
     process::{Command, ExitCode, Stdio},
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc,
     },
     thread::JoinHandle,
+    time::Duration,
 };
 
 const HELP: &str = "Usage: tftpd [OPTIONS] DIRECTORY...
 Serve TFTP requests from inetd or start a standalone server.
-  -l, --listen          detach and listen on UDP port 69
-  -L, --foreground      listen without detaching
-  -a, --address=ADDR    listen at numeric ADDR[:PORT] or :PORT
-  -s, --secure          change root to the single directory
-  -c, --create          allow uploads to create new files
+  -l, --listen            detach and listen on UDP port 69
+  -L, --foreground        listen without detaching
+  -a, --address=ADDR      listen at ADDR[:PORT] or :PORT
+  -4, --ipv4; -6, --ipv6  listen on this kind of address
+  -P, --pidfile=FILE      write the process ID of the listener to FILE
+  -t, --timeout=SECONDS   from inetd, wait so long for another request
+  -s, --secure            change root to the single directory
+  -u, --user=USER         serve with the rights of USER, not of nobody
+  -c, --create            allow uploads to create new files
+  -U, --umask=MASK        take MASK off the mode of new files
+  -p, --permissive        leave all checks of permissions to the system
+  -m, --map-file=FILE     rewrite the names of requests by the rules in FILE
+  -r, --refuse=OPTION     do not negotiate OPTION, such as blksize
+  -B, --blocksize=SIZE    use no larger blocks, from 512 to 65464
+  -R, --port-range=A:B    send from the ports from A to B
+  -T, --retransmit=TIME   send again after TIME microseconds
+  -v, --verbose           log requests, and more with each other -v
+      --verbosity=LEVEL   the same, as a number
 Files must be publicly readable for download or publicly writable for upload.";
 const OPTIONS: &[Spec] = &[
     Spec::new("listen", Some('l'), Arg::Flag),
     Spec::new("foreground", Some('L'), Arg::Flag),
     Spec::new("address", Some('a'), Arg::Required),
+    Spec::new("ipv4", Some('4'), Arg::Flag),
+    Spec::new("ipv6", Some('6'), Arg::Flag),
+    Spec::new("pidfile", Some('P'), Arg::Required),
+    Spec::new("timeout", Some('t'), Arg::Required),
     Spec::new("secure", Some('s'), Arg::Flag),
+    Spec::new("user", Some('u'), Arg::Required),
     Spec::new("create", Some('c'), Arg::Flag),
+    Spec::new("umask", Some('U'), Arg::Required),
+    Spec::new("permissive", Some('p'), Arg::Flag),
+    Spec::new("map-file", Some('m'), Arg::Required),
+    Spec::new("refuse", Some('r'), Arg::Required),
+    Spec::new("blocksize", Some('B'), Arg::Required),
+    Spec::new("port-range", Some('R'), Arg::Required),
+    Spec::new("retransmit", Some('T'), Arg::Required),
+    Spec::new("verbose", Some('v'), Arg::Flag),
+    Spec::new("verbosity", None, Arg::Required),
     Spec::new("help", None, Arg::Flag),
     Spec::new("version", Some('V'), Arg::Flag),
 ];
 
-struct Exports {
-    directories: Vec<(PathBuf, File)>,
-    create: bool,
+/// The priorities of syslog.conf(5) for the facility daemon.
+const ERROR: u8 = 27;
+const NOTICE: u8 = 29;
+const INFO: u8 = 30;
+
+/// The system log, reached before the root changes. The zone comes from that root too.
+struct Log {
+    verbose: u32,
+    socket: Option<UnixDatagram>,
+    zone: bu_time::Zone,
+}
+impl Log {
+    fn open(verbose: u32) -> Self {
+        let socket = UnixDatagram::unbound().and_then(|socket| {
+            socket.connect(bu_syslog::SOCKET)?;
+            Ok(socket)
+        });
+        let zone = std::env::var("TZ").ok();
+        Self {
+            verbose,
+            socket: socket.ok().filter(|_| !cfg!(target_os = "macos")),
+            zone: bu_time::Zone::load(zone.as_deref()).unwrap_or_else(|_| bu_time::Zone::utc()),
+        }
+    }
+
+    fn write(&self, priority: u8, text: &[u8]) {
+        let pid = std::process::id().to_string();
+        // A name comes from anybody, so it writes no lines of its own.
+        let body: Vec<u8> = text
+            .iter()
+            .map(|b| if b.is_ascii_control() { b'?' } else { *b })
+            .collect();
+        let Some(socket) = &self.socket else {
+            let tag = format!("tftpd[{pid}]");
+            let _ = bu_syslog::local(priority, tag.as_bytes(), &body);
+            return;
+        };
+        let clock = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+        let seconds = clock.map_or(0, |t| t.as_secs() as i64);
+        let stamp = bu_time::Timestamp::new(seconds, 0)
+            .and_then(|now| self.zone.format(now, "%b %e %T"))
+            .unwrap_or_default();
+        let message = bu_syslog::Message {
+            pri: priority,
+            stamp: stamp.as_bytes(),
+            host: b"",
+            tag: b"tftpd",
+            pid: pid.as_bytes(),
+            modern: false,
+        };
+        let _ = socket.send(&message.encode(&body));
+    }
 }
 
-fn denied() -> io::Error {
-    io::ErrorKind::PermissionDenied.into()
+/// What every transfer needs to know.
+struct Service {
+    exports: Exports,
+    rules: Vec<map::Rule>,
+    limits: wire::Limits,
+    ports: Option<(u16, u16)>,
+    log: Log,
 }
 
 /// A failure reported through syslog, not standard error, with its own
-/// exit status: sysexits(3) EX_USAGE (64) for a bad command line and
-/// EX_NOINPUT (66) for a listener that cannot start, as the reference uses.
+/// exit status of sysexits(3), as the reference uses: EX_USAGE for a bad
+/// command line, EX_NOINPUT for a listener or a file that cannot be opened,
+/// EX_NOUSER, and EX_CONFIG.
 #[derive(Debug)]
 struct Logged {
     status: u8,
     message: String,
 }
+const USAGE: u8 = 64;
+const NO_INPUT: u8 = 66;
+const NO_USER: u8 = 67;
+const CONFIG: u8 = 78;
 
 impl std::fmt::Display for Logged {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -73,86 +163,41 @@ fn logged(status: u8, message: impl Into<String>) -> io::Error {
     })
 }
 
-impl Exports {
-    fn open(&self, path: &Path, write: bool) -> io::Result<File> {
-        for (prefix, root) in &self.directories {
-            let relative = match path.strip_prefix(prefix) {
-                Ok(tail) => tail,
-                Err(_) if path.is_relative() => path,
-                Err(_) => continue,
-            };
-            match self.resolve(root, relative, write) {
-                Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
-                result => return result,
-            }
-        }
-        Err(io::ErrorKind::NotFound.into())
-    }
-
-    fn resolve(&self, root: &File, path: &Path, write: bool) -> io::Result<File> {
-        // Each component is a single openat relative to the pinned directory.
-        // Inspect the resulting descriptor to avoid resolving a mutable path twice.
-        let mut parent = root.try_clone()?;
-        let mut components = path.components().peekable();
-        while let Some(component) = components.next() {
-            let Component::Normal(name) = component else {
-                return Err(denied());
-            };
-            let entry = Entry {
-                parent: Some(&parent),
-                name: Path::new(name),
-            };
-            if components.peek().is_some() {
-                parent = entry.open_directory()?;
-                continue;
-            }
-            let file = if write {
-                match entry.open_write_nofollow() {
-                    Err(e) if self.create && e.kind() == io::ErrorKind::NotFound => {
-                        return entry.create_new(0o666)
-                    }
-                    other => other?,
-                }
-            } else {
-                entry.open_read_nofollow()?
-            };
-            let stat = file.metadata()?;
-            let required = if write { 0o002 } else { 0o004 };
-            if !stat.is_file() || stat.mode() & required == 0 {
-                return Err(denied());
-            }
-            return Ok(file);
-        }
-        Err(denied())
-    }
+/// Take the identity of an account for good, and its groups.
+fn become_user(user: &accounts::User, groups: &[u32]) -> io::Result<()> {
+    process::setgid(user.gid)?;
+    process::take_account_groups(&user.name, user.gid, groups)?;
+    process::setuid(user.uid)
 }
 
-fn exports(paths: &[&std::ffi::OsStr], secure: bool, create: bool) -> io::Result<Exports> {
-    let privileged = bu_sys::user_ids().1 == 0;
-    let ids = if privileged {
-        #[cfg(target_os = "breenix")]
-        let account = bu_sys::identity::session::account_by_uid(Path::new("/"), 65534)
-            .filter(|a| a.name == "nobody");
-        #[cfg(not(target_os = "breenix"))]
-        let account = bu_sys::identity::user_by_name(b"nobody");
-        let account = account
-            .filter(|a| a.uid != 0 && a.gid != 0)
-            .ok_or_else(denied)?;
-        Some((account.uid, account.gid))
+/// Change the root, drop root's rights, and open the folders.
+fn open_exports(
+    paths: &[&OsStr],
+    user: Option<&OsStr>,
+    secure: bool,
+) -> io::Result<Vec<(std::path::PathBuf, fs::File)>> {
+    let account = if bu_sys::user_ids().1 == 0 {
+        let name = user.unwrap_or(OsStr::new("nobody"));
+        let missing = || logged(NO_USER, format!("no user {}", name.display()));
+        let account = accounts::user(name.as_bytes()).ok_or_else(missing)?;
+        // The list of groups is out of reach after the root changes.
+        let groups = account.group_ids();
+        Some((account, groups))
     } else {
         None
     };
     if secure {
-        process::chroot(&CString::new(paths[0].as_bytes())?)?;
+        let opened = CString::new(paths[0].as_bytes())
+            .map_err(io::Error::from)
+            .and_then(|path| process::chroot(&path));
+        opened.map_err(|e| {
+            let why = bu_diag::file_error(&e);
+            logged(NO_INPUT, format!("{}: {why}", paths[0].display()))
+        })?;
         std::env::set_current_dir("/")?;
     }
-    if let Some((uid, gid)) = ids {
-        process::setgroups(&[])?;
-        process::setgid(gid)?;
-        process::setuid(uid)?;
-    }
-    if create {
-        bu_sys::replace_umask(0);
+    if let Some((account, groups)) = account {
+        become_user(&account, &groups)?;
     }
     let mut directories = Vec::new();
     for path in paths {
@@ -161,13 +206,13 @@ fn exports(paths: &[&std::ffi::OsStr], secure: bool, create: bool) -> io::Result
         } else {
             Path::new(path)
         };
-        let dir = Entry { parent: None, name }.open_directory()?;
+        let dir = Entry { parent: None, name }.pin_directory().map_err(|e| {
+            let why = bu_diag::file_error(&e);
+            io::Error::other(format!("{}: {why}", name.display()))
+        })?;
         directories.push((name.to_owned(), dir));
     }
-    Ok(Exports {
-        directories,
-        create,
-    })
+    Ok(directories)
 }
 
 fn inherited() -> io::Result<UdpSocket> {
@@ -206,8 +251,64 @@ fn admit(workers: &mut Vec<Worker>, peer: SocketAddr) -> bool {
     true
 }
 
+/// Where --address says to listen: ADDRESS, ADDRESS:PORT, or :PORT. An IPv6 address with
+/// a port stands in brackets.
+fn listening(given: Option<&OsStr>, only: Option<bool>) -> io::Result<SocketAddr> {
+    let any = |port| match only {
+        Some(true) => SocketAddr::from((Ipv6Addr::UNSPECIFIED, port)),
+        _ => SocketAddr::from((Ipv4Addr::UNSPECIFIED, port)),
+    };
+    let Some(given) = given else {
+        return Ok(any(69));
+    };
+    let bytes = given.as_bytes();
+    let numeric = given.to_str().and_then(|text| {
+        let alone = text.parse().map(|ip| SocketAddr::new(ip, 69));
+        alone.or_else(|_| text.parse::<SocketAddr>()).ok()
+    });
+    let invalid = |e: &io::Error| {
+        let kind = if only == Some(true) { "IPv6" } else { "IPv4" };
+        let why = bu_diag::file_error(e);
+        let shown = given.display();
+        logged(
+            NO_INPUT,
+            format!("cannot resolve local {kind} bind address: {shown}, {why}"),
+        )
+    };
+    let found = match numeric {
+        Some(address) => vec![address],
+        None => {
+            let (host, port) = match bytes.iter().rposition(|b| *b == b':') {
+                Some(at) => (&bytes[..at], &bytes[at + 1..]),
+                None => (bytes, &b"69"[..]),
+            };
+            let port = bu_inet::service(port, b"udp").map_err(|e| invalid(&e))?;
+            if host.is_empty() {
+                return Ok(any(port));
+            }
+            bu_inet::endpoints(host, port).map_err(|e| invalid(&e))?
+        }
+    };
+    let fits = |a: &&SocketAddr| only.is_none_or(|six| a.is_ipv6() == six);
+    let none = || invalid(&io::Error::other("no address of this kind"));
+    found.iter().find(fits).copied().ok_or_else(none)
+}
+
 fn run(args: &[OsString], parsed: bu_opt::Parsed<'_>) -> io::Result<()> {
     let has = |key| parsed.options.iter().any(|o| o.name == key);
+    let value = |key| {
+        let found = parsed.options.iter().rev().find(|o| o.name == key);
+        found.and_then(|o| o.value)
+    };
+    // A number from --NAME, within its limits.
+    let number = |key, what: &str, least: u64, most: u64| {
+        let read = |given: &OsStr| {
+            let found = given.to_str().and_then(|s| s.parse().ok());
+            let fits = found.filter(|n| (least..=most).contains(n));
+            fits.ok_or_else(|| logged(USAGE, format!("Bad {what}: {}", given.display())))
+        };
+        value(key).map(read).transpose()
+    };
     if has("help") {
         return writeln!(bu_sys::stdout(), "{HELP}");
     }
@@ -223,44 +324,92 @@ fn run(args: &[OsString], parsed: bu_opt::Parsed<'_>) -> io::Result<()> {
             "specify export directories, exactly one with -s",
         ));
     }
-    if has("secure") && parsed.operands.len() != 1 {
-        return Err(logged(64, "-s exports exactly one directory"));
+    let secure = has("secure");
+    if secure && parsed.operands.len() != 1 {
+        return Err(logged(USAGE, "-s exports exactly one directory"));
     }
+    let mut verbose = 0;
+    for option in &parsed.options {
+        match option.name {
+            "verbose" => verbose += 1,
+            "verbosity" => {
+                let level = option.value.and_then(|v| v.to_str()?.parse().ok());
+                verbose = level.ok_or_else(|| logged(USAGE, "Bad verbosity level"))?;
+            }
+            _ => {}
+        }
+    }
+    let block = "maximum blocksize value (range 512-65464)";
+    let largest = number("blocksize", block, 512, 65464)?.unwrap_or(65464) as usize;
+    // From 10 milliseconds to 255 seconds, as the option utimeout has it.
+    let wait = number("retransmit", "timeout value", 10_000, 255_000_000)?.unwrap_or(1_000_000);
+    // inetd.conf(5) defaults to 40 launches per minute. Two idle
+    // seconds between launches leave headroom for spaced requests.
+    let idle = number("timeout", "timeout value", 0, 86400 * 24)?.unwrap_or(2);
+    let ports = value("port-range").map(|given| {
+        let (low, high) = given.to_str()?.split_once(':')?;
+        let range: (u16, u16) = (low.parse().ok()?, high.parse().ok()?);
+        (range.0 > 0 && range.0 <= range.1).then_some(range)
+    });
+    let ports = match ports {
+        Some(None) => {
+            let given = value("port-range").unwrap_or_default().display();
+            return Err(logged(USAGE, format!("Bad port range: {given}")));
+        }
+        found => found.flatten(),
+    };
+    let umask = value("umask").map(|given| {
+        let mask = given.to_str().and_then(|s| u32::from_str_radix(s, 8).ok());
+        let wrong = || logged(USAGE, format!("Invalid umask: {}", given.display()));
+        mask.filter(|m| *m <= 0o777).ok_or_else(wrong)
+    });
+    let umask = umask.transpose()?;
+    let refused = parsed.options.iter().filter(|o| o.name == "refuse");
+    let refused: Vec<_> = refused
+        .filter_map(|o| o.value.map(OsStr::to_owned))
+        .collect();
+    if let Some(name) = refused
+        .iter()
+        .find(|name| !wire::OPTIONS.iter().any(|o| *name == o))
+    {
+        return Err(logged(USAGE, format!("Unknown option: {}", name.display())));
+    }
+    let rules = match value("map-file") {
+        Some(path) => {
+            let text = fs::read(path).map_err(|e| {
+                let why = bu_diag::file_error(&e);
+                logged(
+                    NO_INPUT,
+                    format!("Cannot open map file: {}: {why}", path.display()),
+                )
+            })?;
+            map::parse(&text).map_err(|why| logged(CONFIG, why))?
+        }
+        None => Vec::new(),
+    };
 
     // A service outlives whoever reads its messages.
     bu_sys::ignore_sigpipe()?;
     let foreground = has("foreground");
     let standalone = foreground || has("listen");
-    let mut address = SocketAddr::from((Ipv4Addr::UNSPECIFIED, 69));
-    if let Some(raw) = parsed
+    let kinds = parsed
         .options
         .iter()
-        .rev()
-        .find(|o| o.name == "address")
-        .and_then(|o| o.value)
-    {
-        if !standalone {
-            return Err(io::Error::other("-a requires -l or -L"));
-        }
-        let invalid = || logged(66, "invalid listen address");
-        let addr = raw.to_str().ok_or_else(invalid)?;
-        address = if let Some(number) = addr.strip_prefix(':') {
-            SocketAddr::from((
-                Ipv4Addr::UNSPECIFIED,
-                number.parse::<u16>().map_err(|_| invalid())?,
-            ))
-        } else if let Ok(ip) = addr.parse() {
-            SocketAddr::new(ip, 69)
-        } else {
-            addr.parse().map_err(|_| invalid())?
-        };
+        .filter(|o| ["ipv4", "ipv6"].contains(&o.name));
+    let only = kinds.last().map(|o| o.name == "ipv6");
+    let address = value("address");
+    if address.is_some() && !standalone {
+        return Err(io::Error::other("-a requires -l or -L"));
     }
     // Bind before detaching so the exit status reports a bind failure.
     let listener = if !standalone || (foreground && std::env::var_os("TFTPD_BOUND_FD0").is_some()) {
         inherited()?
     } else {
-        UdpSocket::bind(address)
-            .map_err(|e| logged(66, format!("cannot listen on {address}: {}", bu_diag::file_error(&e))))?
+        let address = listening(address, only)?;
+        UdpSocket::bind(address).map_err(|e| {
+            let why = bu_diag::file_error(&e);
+            logged(NO_INPUT, format!("cannot listen on {address}: {why}"))
+        })?
     };
     if standalone && !foreground {
         let mut child = Command::new(std::env::current_exe()?);
@@ -276,8 +425,37 @@ fn run(args: &[OsString], parsed: bu_opt::Parsed<'_>) -> io::Result<()> {
         child.spawn()?;
         return Ok(());
     }
+    let log = Log::open(verbose);
+    if let Some(path) = value("pidfile").filter(|_| standalone) {
+        if let Err(e) = fs::write(path, format!("{}\n", std::process::id())) {
+            let (shown, why) = (path.display(), bu_diag::file_error(&e));
+            let text = format!("cannot open pid file '{shown}' for writing: {why}");
+            log.write(ERROR, text.as_bytes());
+        }
+    }
     let local = listener.local_addr()?;
-    let exports = Arc::new(exports(&parsed.operands, has("secure"), has("create"))?);
+    let directories = open_exports(&parsed.operands, value("user"), secure)?;
+    let (create, permissive) = (has("create"), has("permissive"));
+    // New files are for everybody, unless the options say otherwise.
+    if let Some(mask) = umask.or((create && !permissive).then_some(0)) {
+        bu_sys::replace_umask(mask);
+    }
+    let service = Arc::new(Service {
+        exports: Exports {
+            directories,
+            secure,
+            create,
+            permissive,
+        },
+        rules,
+        limits: wire::Limits {
+            refused,
+            largest,
+            wait: Duration::from_micros(wait),
+        },
+        ports,
+        log,
+    });
     let mut workers = Vec::new();
     loop {
         let mut packet = [0; 513];
@@ -285,12 +463,14 @@ fn run(args: &[OsString], parsed: bu_opt::Parsed<'_>) -> io::Result<()> {
         // RFC 1350 §2. Leave excess requests unanswered so the peer
         // can retry when a worker finishes. ERROR ends the transfer.
         if wire::asks(&packet[..n]) && admit(&mut workers, peer) {
-            let exports = Arc::clone(&exports);
+            let service = Arc::clone(&service);
             let (cancel, wake) = io::pipe()?;
             let claimed = Arc::new(AtomicBool::new(false));
             let claim = claimed.clone();
             let thread = std::thread::Builder::new().spawn(move || {
-                let _ = wire::serve(&exports, local, peer, &packet[..n], cancel, &claim);
+                if let Err(e) = wire::serve(&service, local, peer, &packet[..n], cancel, &claim) {
+                    service.log.write(ERROR, bu_diag::file_error(&e).as_bytes());
+                }
             })?;
             workers.push(Worker {
                 peer: peer.ip(),
@@ -300,9 +480,8 @@ fn run(args: &[OsString], parsed: bu_opt::Parsed<'_>) -> io::Result<()> {
             });
         }
         if !standalone {
-            // inetd.conf(5) defaults to 40 launches per minute. Two idle
-            // seconds between launches leave headroom for spaced requests.
-            while !bu_sys::terminal::poll_inputs(&[listener.as_fd()], 2000)?[0] {
+            let idle = i32::try_from(idle * 1000).unwrap_or(i32::MAX);
+            while !bu_sys::terminal::poll_inputs(&[listener.as_fd()], idle)?[0] {
                 if workers.iter().all(|w| w.thread.is_finished()) {
                     return Ok(());
                 }
@@ -323,8 +502,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
                 let Some(failure) = failure else {
                     return ExitCode::FAILURE;
                 };
-                // LOG_DAEMON | LOG_ERR
-                let _ = bu_syslog::local(27, b"tftpd", failure.message.as_bytes());
+                let _ = bu_syslog::local(ERROR, b"tftpd", failure.message.as_bytes());
                 ExitCode::from(failure.status)
             }
             result => bu_sys::finish("tftpd", result),
