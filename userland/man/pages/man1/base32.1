@@ -13,6 +13,8 @@ An input that is closed or cannot be read is an error.
 .B \-d, \-\-decode
 Recover the original bytes. Invalid input can leave a partial result
 before the error.
+The = padding at the end can be missing, or cut short where
+a newline follows it.
 .TP
 .B \-i, \-\-ignore\-garbage
 Discard bytes outside the alphabet when decoding.

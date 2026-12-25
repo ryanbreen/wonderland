@@ -107,6 +107,8 @@
     {"id": "backup-of-source", "argv": ["-b", "out/y~", "out/y"], "source": "gnu", "fixture": "own-name", "env": {"LC_ALL": "C"}, "tree": ["out"]},
     {"id": "backup-short", "argv": ["--backup=e", "other/x", "out/y"], "source": "gnu", "fixture": "own-name", "env": {"LC_ALL": "C"}, "tree": ["out"]},
     {"id": "backup-for-a-directory", "argv": ["-Tb", "dir", "a"], "source": "gnu", "fixture": "conflicts", "tree": ["a", "a~"]},
-    {"id": "backup-of-a-directory", "argv": ["-Tb", "a", "dir"], "source": "gnu", "fixture": "conflicts", "tree": ["dir", "dir~"]}
+    {"id": "backup-of-a-directory", "argv": ["-Tb", "a", "dir"], "source": "gnu", "fixture": "conflicts", "tree": ["dir", "dir~"]},
+    {"id": "exchange", "argv": ["-v", "--exchange", "src/f", "old"], "fixture": "tree", "env": {"LC_ALL": "C"}, "tree": ["src", "old"], "source": "gnu"},
+    {"id": "exchange-backup", "argv": ["-b", "--exchange", "src/f", "old"], "fixture": "tree", "env": {"LC_ALL": "C"}, "source": "gnu"}
   ]
 }

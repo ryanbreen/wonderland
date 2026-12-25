@@ -23,3 +23,7 @@ parts-prose	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5
 parts-prose-wide	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 fmt	coreutils 9.7-3
 long-words	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 fmt	coreutils 9.7-3
 period-one-space	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 fmt	coreutils 9.7-3
+carriage-returns	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 fmt	coreutils 9.7-3
+crown-before-tagged	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 fmt	coreutils 9.7-3
+split-before-tagged	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 fmt	coreutils 9.7-3
+prefix-other-lines	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 fmt	coreutils 9.7-3

@@ -137,7 +137,7 @@ impl Search {
     ) -> io::Result<Self> {
         let mut flags = modifiers.to_vec();
         while let Some((&c, rest)) = pattern.split_first() {
-            let Some(flag) = switch(c).filter(|_| !opt.more && !flags.contains(&LITERAL)) else {
+            let Some(flag) = switch(c).filter(|_| !flags.contains(&LITERAL)) else {
                 break;
             };
             flags.push(flag);
@@ -159,10 +159,7 @@ impl Search {
             }
         }
         // There is nothing before it to repeat.
-        if !opt.more
-            && !flags.contains(&b'R')
-            && pattern.first().is_some_and(|c| b"*+?{".contains(c))
-        {
+        if !flags.contains(&b'R') && pattern.first().is_some_and(|c| b"*+?{".contains(c)) {
             return Err(io::Error::other("Invalid pattern"));
         }
         let pattern = if flags.contains(&b'R') {
@@ -174,7 +171,7 @@ impl Search {
             pattern,
             bu_regex::Options {
                 icase,
-                extended: !opt.more,
+                extended: true,
                 ..Default::default()
             },
         )
@@ -358,7 +355,7 @@ impl Search {
         let backwards = self.backwards ^ reverse;
         // A search backwards from the bottom starts in the part of a long last
         // line that is on the screen.
-        let edge = if page.next.row == 0 || backwards && !opt.more {
+        let edge = if page.next.row == 0 || backwards {
             page.next.byte
         } else {
             src.next(page.next.byte, false)?
@@ -367,13 +364,7 @@ impl Search {
         let target = page.offsets.get(row).copied().unwrap_or(top.byte);
         // Where the search starts in the middle of a long line.
         let mut rest = None;
-        let at = if opt.more {
-            if backwards {
-                top.byte
-            } else {
-                page.next.byte
-            }
-        } else if self.begin && new_search {
+        let at = if self.begin && new_search {
             if backwards {
                 src.len
             } else {
@@ -412,7 +403,7 @@ impl Search {
             }
         }
         // The part of a line whose first rows are above the place to start at.
-        if backwards && !opt.more && !(self.begin && new_search) && at < src.len {
+        if backwards && !(self.begin && new_search) && at < src.len {
             let place = if at == page.next.byte {
                 page.next
             } else if at == top.byte {
@@ -548,13 +539,7 @@ impl Search {
                 0
             };
             if self.range(&text, from)?.is_some() != self.invert {
-                let mut pos = start;
-                if opt.more {
-                    for _ in 0..2 {
-                        pos = src.prev(pos, false)?;
-                    }
-                }
-                return Ok(Some(pos));
+                return Ok(Some(start));
             }
             at = if backwards { start } else { end };
         }

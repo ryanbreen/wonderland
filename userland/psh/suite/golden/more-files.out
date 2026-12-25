@@ -1,0 +1,46 @@
+before 6x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 6x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 6x80 cursor 6 13 visible true
+1|::::::::::::::
+2|pages
+3|::::::::::::::
+4|alpha
+5|red
+6|--More--(6%)
+during 6x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 6x80 cursor 6 27 visible true
+1|red
+3|...Skipping
+4|...Skipping to file blank
+6|--More--(Next file: blank)
+during 6x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 6x80 cursor 6 14 visible true
+1|::::::::::::::
+2|blank
+3|::::::::::::::
+4|one
+6|--More--(16%)
+during 6x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 6x80 cursor 6 15 visible true
+1|::::::::::::::
+2|blank
+3|::::::::::::::
+4|one
+6|"blank" line 2
+during 6x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 6x80 cursor 6 27 visible true
+3|...Skipping
+4|...Skipping back to file pages
+6|--More--(Next file: pages)
+during 6x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 6x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 6x80 cursor 6 27 visible true
+2|...Skipping
+3|...Skipping to file absent
+5|more: cannot open absent: No such file or directory
+6|--More--(Next file: pages)
+after 6x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 6x80 cursor 6 1 visible true
+2|...Skipping
+3|...Skipping to file absent
+5|more: cannot open absent: No such file or directory
