@@ -2,11 +2,11 @@
 use super::{
     alias::{Aliases, Kind, Place},
     date,
-    defaults::{restricts, seconds, Entry as Settings, Fault, Operator, Scope, Setting},
+    defaults::{restricts, seconds, Entry as Settings, Fault, Operator, Scope, Setting, NETGROUPS},
     load::Directive,
     rules::{
-        Alias, Args, Command, Digest, Expression, Host, Item, Options, Runas, Spec, Tag, Tags,
-        What, Who,
+        Alias, Args, Command, Digest, Expression, Host, Item, Lost, Options, Runas, Spec, Tag,
+        Tags, What, Who,
     },
     Defaults, Error, Kind as Does,
 };
@@ -53,6 +53,7 @@ type Include<'a> = &'a mut dyn FnMut(Directive, &mut Draft) -> Parsed<()>;
 pub struct Draft {
     pub settings: Vec<Settings>,
     pub specs: Vec<Spec>,
+    pub lost: Vec<Lost>,
     pub aliases: Aliases,
     pub errors: Vec<Error>,
     /// Whether a host list has an address.
@@ -239,15 +240,15 @@ pub fn parse(file: &Path, bytes: &[u8], draft: &mut Draft, include: Include<'_>)
         let parsed = parser.entry(draft).and_then(|entry| match entry {
             Entry::Nothing => Ok(()),
             Entry::Rule(users, lists) => {
-                draft
-                    .specs
-                    .extend(lists.into_iter().map(|(hosts, commands)| Spec {
-                        users: users.clone(),
-                        hosts,
-                        commands,
-                        file: file.to_owned(),
-                        lost: Vec::new(),
-                    }));
+                let first = draft.specs.len();
+                let lists = lists.into_iter().zip(first..);
+                draft.specs.extend(lists.map(|((hosts, commands), place)| Spec {
+                    users: users.clone(),
+                    hosts,
+                    commands,
+                    file: file.to_owned(),
+                    place,
+                }));
                 Ok(())
             }
             Entry::Include(directive) => {
@@ -317,9 +318,7 @@ pub fn parse(file: &Path, bytes: &[u8], draft: &mut Draft, include: Include<'_>)
         let users = parser.users.take().map(Rc::new);
         let nobody = kind == Does::Lacking && users.is_none() && foreign(entry);
         if !nobody && !settings && !alias {
-            for spec in &mut draft.specs {
-                spec.lost.push(users.clone());
-            }
+            draft.lost.push((draft.specs.len(), users));
         }
         draft.errors.push(Error {
             kind,
@@ -462,7 +461,8 @@ impl<'a> Parser<'a> {
             Some(_) => {}
         }
         if let Some(scope) = self.scope()? {
-            let settings = self.settings()?;
+            let early = !matches!(scope, Scope::Runas(_) | Scope::Command(_));
+            let settings = self.settings(early)?;
             self.end()?;
             if !settings.is_empty() {
                 draft.settings.push(Settings { scope, settings });
@@ -638,7 +638,9 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn settings(&mut self) -> Parsed<Vec<Setting>> {
+    /// The settings of an entry, which counts early if it is not for a target or a
+    /// command.
+    fn settings(&mut self, early: bool) -> Parsed<Vec<Setting>> {
         let mut settings = Vec::new();
         loop {
             self.blank();
@@ -677,7 +679,11 @@ impl<'a> Parser<'a> {
                 value = Some((operator, self.value()?));
             }
             let setting = Setting { name, on, value };
-            match Defaults::default().apply(&setting) {
+            let taken = match NETGROUPS.contains(&&setting.name[..]) && !early {
+                true => refused(format!("\"{}\" for a target or a command", setting.name)),
+                false => Defaults::default().apply(&setting),
+            };
+            match taken {
                 Ok(()) => settings.push(setting),
                 Err(fault) => self.left.push((place, fault)),
             }
@@ -905,6 +911,10 @@ impl<'a> Parser<'a> {
             Some((address, bits)) => (address, Some(bits)),
             None => (&text[..], None),
         };
+        // A command behind a name that is no tag, as in `NOPASWD: /bin/ls`.
+        if text.starts_with('/') {
+            return Err("syntax error: a host was expected".into());
+        }
         let wrong = || "the host address is not correct".to_string();
         let address: IpAddr = address.parse().map_err(|_| wrong())?;
         let bits = bits

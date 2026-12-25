@@ -33,7 +33,7 @@ An editor that fails changes nothing.
 .SH OPTIONS
 .TP
 .B \-c, \-\-check
-Check the policy and change nothing. With \- as FILE, check standard input. The owner and the mode of /etc/sudoers are checked too.
+Check the policy and change nothing. With \- as FILE, check standard input. The owner and the mode of /etc/sudoers and of the files that it includes are checked too: each belongs to root and group 0, and has mode 0440, although sudo also reads one with another mode if nobody else can write it.
 .TP
 .B \-f, \-\-file=FILE
 Use FILE as the policy.

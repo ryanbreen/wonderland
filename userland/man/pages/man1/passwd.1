@@ -4,13 +4,13 @@ passwd \- Change a password or inspect its status
 .SH SYNOPSIS
 .B passwd [OPTIONS] [LOGIN]
 .SH DESCRIPTION
-Ordinary callers must verify their existing password. Administrative updates require root. An ordinary user's new password has 8 to 1024 bytes. Root may set any password of 1 to 1024 bytes.
+Ordinary callers must verify their existing password, if they have one. Administrative updates require root. An ordinary user's new password has 6 to 1024 bytes, and it cannot be the present one. Root may set any password of 1 to 1024 bytes.
 .PP
-The passwords are read from the terminal without echo. When standard input is no terminal, they are read from there, one line each, in the order of the questions: the current password, unless root calls, the new one, and the new one again. After an empty or a short password, passwd asks up to two more times.
+The passwords are read from the terminal without echo. When standard input is no terminal, they are read from there, one line each, in the order of the questions: the current password, unless root calls, the new one, and the new one again. After an empty or a short password, or the present one, passwd asks up to two more times.
 .PP
 The new password is stored with the method SHA512 ($6$), not with the yescrypt of Debian's passwd. The current one can have a hash of another method. passwd(5) says which hashes the builds check. passwd says so when it cannot check one.
 .PP
-Database files are limited to 1 MiB. Only a process without elevated IDs may select an offline tree.
+Only a process without elevated IDs may select an offline tree.
 .PP
 The day of the last change becomes today with a new password, and 0 with \-e. The other options leave it as it is, but below the DIR of \-P each of them sets it to today, as with the original.
 .PP
@@ -36,7 +36,7 @@ Show the state and aging fields.
 With -S, report every account.
 .TP
 .B \-n, \-\-mindays DAYS
-Set the minimum age.
+Set the minimum age. Until then only root can change the password again, unless it has to be changed.
 .TP
 .B \-x, \-\-maxdays DAYS
 Set the maximum age.
@@ -48,7 +48,13 @@ Set the grace period.
 Set the warning interval.
 .TP
 .B \-q, \-\-quiet
-Omit the message after a change of the other fields.
+Omit the message after a change of the other fields, and with \-k the name of the account.
+.TP
+.B \-k, \-\-keep\-tokens
+Hold root to what an ordinary user is held to when the account has a password: root is asked for the current one, and passwd changes nothing before the minimum age, or when the account or its password has expired for good. A password that has not expired is changed too, as with Debian's passwd, whose manual page says otherwise. It goes with no option that changes another field, and not with \-S.
+.TP
+.B \-r, \-\-repository NAME
+Change the password in this place. NAME can only be files, which is the default. Any other one, such as nis or ldap, is an error with status 6.
 .TP
 .B \-s, \-\-stdin
 Take the new password from standard input, without a question: the first line there, or all of it where there is no end of a line. A terminal is read like a file, and shows what is typed. Only root can use this, and the exit status is otherwise 6. Without a password there, nothing changes, and the exit status is 10, where that of the original is 0. With an option that changes another field, or with \-S, nothing is read.
@@ -78,9 +84,7 @@ An option is not known, or its value is wrong.
 .B 10
 The password was not changed.
 .SH LIMITS
-\-k (\-\-keep\-tokens) and \-r (\-\-repository) of the original
-are missing, and are refused as unknown options. The options \-l, \-u, and \-d of one
-run exclude each other here.
+The options \-l, \-u, and \-d of one run exclude each other here.
 .SH FILES
 .TP
 .I /var/log/auth.log

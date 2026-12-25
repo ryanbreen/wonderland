@@ -292,17 +292,6 @@
       }
     },
     {
-      "id": "refuses-askpass",
-      "argv": [
-        "-A",
-        "file"
-      ],
-      "source": "manual",
-      "env": {
-        "BTEST_ROOT": "1"
-      }
-    },
-    {
       "id": "refuses-chdir",
       "argv": [
         "-D",

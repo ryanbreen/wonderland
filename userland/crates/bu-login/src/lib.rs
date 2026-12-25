@@ -37,7 +37,7 @@ use bu_accounts as accounts;
 use bu_crypt::By;
 use std::{
     ffi::{OsStr, OsString},
-    io::{self, Read, Write},
+    io::{self, Write},
     os::unix::ffi::OsStrExt,
     path::Path,
     process::ExitCode,
@@ -75,19 +75,6 @@ fn complain(name: &str, parts: &[&[u8]]) {
     line.extend(parts.concat());
     line.push(b'\n');
     let _ = io::stderr().lock().write_all(&line);
-}
-
-/// A file read whole for a lookup. Like the accounts library, refuse one over
-/// 1 MiB, so that no answer comes from a part of it.
-fn database(path: &Path) -> io::Result<Vec<u8>> {
-    const LIMIT: u64 = 1024 * 1024;
-    let mut data = Vec::new();
-    let file = std::fs::File::open(path)?;
-    file.take(LIMIT + 1).read_to_end(&mut data)?;
-    if data.len() as u64 > LIMIT {
-        return Err(io::ErrorKind::FileTooLarge.into());
-    }
-    Ok(data)
 }
 
 /// `WHAT: 'OPERAND'`, with the operand's own bytes.
@@ -170,18 +157,20 @@ fn decoy(password: &[u8], done: Option<By>) {
     }
 }
 
-/// Ask for a new password twice and store it. `old` has authenticated the
-/// account. On an error the old password stays.
-fn renew(
-    input: &input::Input<'_>,
-    account: &accounts::Account,
-    old: &session::Secret,
+/// Have the owner of an account choose a new password, as the age of the old one
+/// asks for. On an error the old one stays.
+pub fn renew(
+    name: &str,
+    mut ask: impl FnMut(&[u8]) -> Result<session::Secret, input::Stop>,
 ) -> Result<(), input::Stop> {
-    let first = input.secret(b"New password: ")?;
-    if first.0 != input.secret(b"Retype new password: ")?.0 {
-        return Err(input::Stop::Failed("the passwords do not match".into()));
+    let mut stopped = None;
+    let renewed = bu_shadow::renew(name, &mut |prompt| {
+        ask(prompt.as_bytes()).map_err(|stop| stopped = Some(stop))
+    });
+    match stopped {
+        Some(stop @ (input::Stop::Signal(_) | input::Stop::Timeout)) => Err(stop),
+        _ => renewed.map_err(input::Stop::Failed),
     }
-    bu_shadow::renew(&account.name, old, &first).map_err(input::Stop::Failed)
 }
 
 fn bytes(text: &OsStr) -> &[u8] {

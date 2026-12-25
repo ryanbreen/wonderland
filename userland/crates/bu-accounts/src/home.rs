@@ -2,7 +2,7 @@
 //! owners, its mailbox, and its entry in the log of failed logins.
 use crate::carry::Copied;
 use crate::store::{io, owner, sync_dir};
-use crate::way::{Home, is_directory};
+use crate::way::{Home, reach_home};
 use crate::{Result, home_path, parse};
 use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
@@ -42,8 +42,14 @@ impl Drop for Made {
 impl Made {
     /// Remove the old home of one that moved to another file system. That is for
     /// when the account has the new one. The answer is what had to stay there.
-    pub fn leave_old_home(&mut self) -> Vec<String> {
-        self.copied.take().map(Copied::remove).unwrap_or_default()
+    pub fn leave_old_home(&mut self, root: &Path) -> Vec<String> {
+        let Some(copied) = self.copied.take() else {
+            return vec![];
+        };
+        match crate::journal::committed(root) {
+            Ok(()) => copied.remove(),
+            Err(why) => vec![why],
+        }
     }
     pub fn keep(mut self) {
         self.parents.clear();
@@ -110,7 +116,7 @@ impl Made {
         (uid, gid): Ids,
     ) -> std::io::Result<()> {
         match fs::DirBuilder::new().mode(0o700).create(&path) {
-            Err(e) if e.kind() == ErrorKind::AlreadyExists && is_directory(root, home) => {
+            Err(e) if e.kind() == ErrorKind::AlreadyExists && reach_home(root, home).is_ok() => {
                 return Ok(());
             }
             made => made?,
@@ -234,7 +240,12 @@ pub fn rehome(root: &Path, home: &Path, old: Ids, new: Ids) -> Result<Vec<String
             }
             entry.give(ids).map(|()| None)
         };
-        match change() {
+        // The user can have put a link where a directory was: look again, once.
+        let done = match change() {
+            Err(why) if why.kind() == ErrorKind::NotADirectory => change(),
+            done => done,
+        };
+        match done {
             Ok(inner) => open.extend(inner),
             // The user can have removed it meanwhile.
             Err(why) if why.kind() == ErrorKind::NotFound => {}

@@ -8,7 +8,7 @@ Supply group:password records on standard input. The entire batch must validate 
 .SH OPTIONS
 .TP
 .B \-c, \-\-crypt\-method METHOD
-Use METHOD, which is SHA512, SHA256, MD5, or DES. The default is SHA512, whatever ENCRYPT_METHOD in /etc/login.defs says, where Debian's default is yescrypt. MD5 and DES are weak, and DES uses only the first eight bytes of a password. YESCRYPT and NONE of the original, and every name that it does not know, are an error, and the exit status is 2. NONE would store the password itself.
+Use METHOD, which is SHA512, SHA256, MD5, or DES. The default is what ENCRYPT_METHOD in /etc/login.defs names. If that is yescrypt, as Debian installs it, or a method that chgpasswd does not know, chgpasswd says so and uses SHA512. Without ENCRYPT_METHOD it is SHA512, where the original uses DES, or MD5 if MD5_CRYPT_ENAB is yes, as in the original. MD5 and DES are weak, and DES uses only the first eight bytes of a password. YESCRYPT and NONE of the original, and every name that it does not know, are an error, and the exit status is 2. NONE would store the password itself.
 .TP
 .B \-e, \-\-encrypted
 Import stored fields directly.
@@ -17,7 +17,7 @@ Import stored fields directly.
 The same as \-c MD5.
 .TP
 .B \-s, \-\-sha\-rounds COUNT
-Set the iteration count of SHA512 or SHA256. The default, also for 0, is 500000, where that of the original is 5000. A number below 1000 counts as 1000, and one above 999999999 as that. MD5 and DES ignore it. This needs \-c.
+Set the iteration count of SHA512 or SHA256. 0 stands for 500000, where the original has 5000. A number below 1000 counts as 1000, and one above 999999999 as that. MD5 and DES ignore it. This needs \-c. Without \-s, SHA_CRYPT_MIN_ROUNDS and SHA_CRYPT_MAX_ROUNDS in /etc/login.defs count: the larger one, where the original takes a number between them at random. Without those it is 500000.
 .TP
 .B \-R, \-\-root DIR
 Select an offline account tree owned by the caller.

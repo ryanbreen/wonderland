@@ -32,6 +32,12 @@ pub fn known_name(name: &[u8]) -> bool {
             .any(|b| b.is_ascii_control() || b":,/".contains(b))
 }
 
+/// Whether the second field of passwd(5) is a password, or a lock of one, that comes
+/// before that of shadow(5).
+pub fn own_password(field: &[u8]) -> bool {
+    !matches!(field, b"x" | b"*" | b"!" | b"")
+}
+
 pub fn id(text: &[u8]) -> Option<u32> {
     if text.is_empty() || !text.iter().all(u8::is_ascii_digit) {
         return None;
@@ -165,7 +171,7 @@ impl<'a> Shadow<'a> {
         })
     }
     pub fn expired(&self, today: u32) -> bool {
-        self.expire.is_some_and(|day| day < today)
+        self.expire.is_some_and(|day| day <= today)
     }
     /// Where the password stands in its aging limits, as shadow(5) defines
     /// them. A last change on day 0 asks for a new password at once.
@@ -179,12 +185,27 @@ impl<'a> Shadow<'a> {
         let Some(end) = self.maximum.map(|max| last.saturating_add(max)) else {
             return PasswordAge::Current;
         };
-        if today <= end {
+        if today < end {
             return PasswordAge::Current;
         }
         match self.inactive {
-            Some(grace) if today > end.saturating_add(grace) => PasswordAge::Inactive,
+            Some(grace) if today >= end.saturating_add(grace) => PasswordAge::Inactive,
             _ => PasswordAge::ChangeRequired,
+        }
+    }
+    /// What a login says of the age of the password: that it has to be changed, or
+    /// that it soon will.
+    pub fn notice(&self, today: u32) -> Option<String> {
+        let required = |why| format!("You are required to change your password immediately ({why}).");
+        match self.password_age(today) {
+            PasswordAge::Inactive => None,
+            PasswordAge::ChangeRequired if self.last_change == Some(0) => Some(required("administrator enforced")),
+            PasswordAge::ChangeRequired => Some(required("password expired")),
+            PasswordAge::Current => {
+                let left = self.last_change?.saturating_add(self.maximum?) - today;
+                let days = if left == 1 { "day" } else { "days" };
+                (left <= id(self.fields[5])?).then(|| format!("Warning: your password will expire in {left} {days}."))
+            }
         }
     }
 }
@@ -219,17 +240,21 @@ mod tests {
     fn password_aging_separates_a_required_change_from_a_lapsed_password() {
         let age = |line: &[u8], today| Shadow::parse(line).unwrap().password_age(today);
         assert_eq!(age(b"a:!:0:0:99999:7:::", 20), PasswordAge::ChangeRequired);
-        assert_eq!(age(b"a:!:10:0:5:7:::", 15), PasswordAge::Current);
-        assert_eq!(age(b"a:!:10:0:5:7:::", 16), PasswordAge::ChangeRequired);
-        assert_eq!(age(b"a:!:10:0:5:7:2::", 17), PasswordAge::ChangeRequired);
-        assert_eq!(age(b"a:!:10:0:5:7:2::", 18), PasswordAge::Inactive);
+        assert_eq!(age(b"a:!:10:0:5:7:::", 14), PasswordAge::Current);
+        assert_eq!(age(b"a:!:10:0:5:7:::", 15), PasswordAge::ChangeRequired);
+        assert_eq!(age(b"a:!:10:0:5:7:2::", 16), PasswordAge::ChangeRequired);
+        assert_eq!(age(b"a:!:10:0:5:7:2::", 17), PasswordAge::Inactive);
+        let notice = |today| Shadow::parse(b"a:!:10:0:5:2:2::").unwrap().notice(today);
+        assert_eq!(notice(12), None);
+        assert_eq!(notice(14).unwrap(), "Warning: your password will expire in 1 day.");
+        assert!(notice(15).unwrap().contains("(password expired)"));
         assert_eq!(age(b"a:!::0:5:7:2::", 999), PasswordAge::Current);
     }
     #[test]
     fn shadow_expiration_and_password_locks_are_independent() {
         let locked = Shadow::parse(b"ok:!:10:0:99999:7::20:").unwrap();
-        assert!(!locked.expired(20));
-        assert!(locked.expired(21));
+        assert!(!locked.expired(19));
+        assert!(locked.expired(20));
         assert!(Shadow::parse(b"ok::10:0:99999:7:::").is_some());
         assert!(Shadow::parse(b"ok:!:10:0:x:7:::").is_none());
     }

@@ -9,6 +9,7 @@
 //! after it. The answers go to the auth log, and a command whose record cannot
 //! be written does not run.
 #![forbid(unsafe_code)]
+mod askpass;
 mod edit;
 mod env;
 mod insult;
@@ -26,7 +27,7 @@ use bu_login::{
     input::{self, Held, Input, Stop},
     job,
     launch::{self, Limits, Session, Start},
-    session::{self, LoginDefs},
+    session::{self, LoginDefs, Secret},
     su,
 };
 use bu_sudoers::{
@@ -39,6 +40,7 @@ use bu_sys::{
     shell::{self, Fork},
     signal::{Sigaction, SIGHUP, SIGINT, SIGPIPE, SIGQUIT, SIGTERM, SIGTSTP},
 };
+use askpass::Helper;
 use notice::Matter;
 use request::{Mode, Refusal, Request, Shell};
 use stamp::Stamp;
@@ -74,6 +76,8 @@ fn name() -> &'static str {
 /// What the records say of a call that no rule allows.
 const NOT_ALLOWED: &[u8] = b"command not allowed";
 const REQUIRED: &[u8] = b"a password is required";
+/// Why the account of a caller counts for nothing.
+const LOCKED: &[u8] = b"account validation failure, is your account locked?";
 const PROMPT: &[u8] = b"[sudo] password for %p: ";
 /// What may end sudo while it waits for a password.
 const ENDING: [i32; 4] = [SIGHUP, SIGINT, SIGQUIT, SIGTERM];
@@ -465,6 +469,8 @@ struct Call<'a> {
     request: &'a Request,
     /// The caller's resource limits.
     limits: &'a Limits,
+    /// The caller's umask.
+    mask: u32,
     policy: Policy,
     /// The settings for this caller, target, and command.
     defaults: Defaults,
@@ -517,6 +523,7 @@ fn run(asked: &Request, umask: u32, limits: &Limits) -> Result<u8, u8> {
     let mut call = Call {
         request,
         limits,
+        mask: umask,
         policy: Policy::default(),
         defaults: Defaults::default(),
         command: words.join(&b' '),
@@ -544,15 +551,8 @@ fn run(asked: &Request, umask: u32, limits: &Limits) -> Result<u8, u8> {
         let why = bu_diag::file_error(&e);
         return Err(call.refuse("policy", &[b"network interfaces: ", why.as_bytes()]));
     }
-    call.policy.find_netgroups(root()).map_err(|errors| {
-        report(&errors, &call.policy.files);
-        call.refuse("policy", &[b"no valid sudoers sources found, quitting"])
-    })?;
+    call.policy.read_netgroups(root(), Some(&call.caller.person));
     let general = call.policy.defaults(None);
-    let quiet = general.ignore_unknown_defaults;
-    let mistakes = &mut call.policy.mistakes;
-    mistakes.retain(|mistake| !(quiet && mistake.kind == Kind::Unknown));
-    report(mistakes, &call.policy.files);
     if general.fqdn {
         let hosts = fs::read(root().join("etc/hosts")).unwrap_or_default();
         if let Some(name) = full_name(&hosts, &call.host) {
@@ -568,6 +568,16 @@ fn run(asked: &Request, umask: u32, limits: &Limits) -> Result<u8, u8> {
         call.host = call.policy.host.clone();
     }
     call.policy.fold_names();
+    // A setting for this host or for the caller can say how netgroups match.
+    let settled = call.policy.settle_netgroups(Some(&call.caller.person));
+    settled.map_err(|errors| {
+        report(&errors, &call.policy.files);
+        call.refuse("policy", &[b"no valid sudoers sources found, quitting"])
+    })?;
+    let quiet = general.ignore_unknown_defaults;
+    let mistakes = &mut call.policy.mistakes;
+    mistakes.retain(|mistake| !(quiet && mistake.kind == Kind::Unknown));
+    report(mistakes, &call.policy.files);
     let doubts = call.policy.doubts(&call.caller.person);
     if !doubts.is_empty() {
         say(&[
@@ -578,10 +588,11 @@ fn run(asked: &Request, umask: u32, limits: &Limits) -> Result<u8, u8> {
         ]);
     }
     if uid != 0 {
-        // An expired account, or one without a login shell, has no rights
-        // left to lend, with or without a password.
-        session::validate(root(), &call.caller.account.name)
-            .map_err(|_| call.refuse("caller", &[b"your account may not use sudo"]))?;
+        // An expired account has no rights left to lend, with or without a password.
+        let own = session::inspect(root(), &call.caller.account.name);
+        if own.map_or(true, |own| own.expired || own.age == PasswordAge::Inactive) {
+            return Err(call.refuse_as("caller", Matter::Unasked, REQUIRED, &[LOCKED]));
+        }
     }
     match request.mode {
         Mode::Validate => call.validate(&db),
@@ -695,7 +706,8 @@ impl Call<'_> {
                 &[b"sorry, you must have a tty to run sudo"],
             ));
         }
-        if self.request.close_from.is_some() && !self.defaults.closefrom_override {
+        let other = self.request.close_from.is_some_and(|from| from != self.defaults.closefrom);
+        if other && !self.defaults.closefrom_override {
             return Err(self.refuse_as(
                 "close-from",
                 Matter::Other,
@@ -798,6 +810,7 @@ impl Call<'_> {
                 ));
             }
         }
+        self.flag_admin();
         let mut out = Vec::new();
         if request.command.is_empty() {
             let usual = self.defaults.runchroot.clone();
@@ -833,7 +846,14 @@ impl Call<'_> {
             let grant = self.policy.decide(&wish, Task::RunIn(&roots, args));
             let grant = grant.map_err(|e| self.unanswered(e))?;
             let found = choice.found().as_ref();
-            let found = found.map_err(|absent| self.missing(absent))?;
+            let known = self.policy.entries(&subject.person).next().is_some();
+            let found = match found {
+                Err(absent) if known || self.defaults.path_info => return Err(self.missing(absent)),
+                _ if !known && other.is_none() && self.caller.account.uid != 0 => {
+                    return Err(self.may_not_run());
+                }
+                found => found.map_err(|absent| self.missing(absent))?,
+            };
             let Some(grant) = grant else {
                 return Ok(1);
             };
@@ -866,6 +886,7 @@ impl Call<'_> {
             return Err(self.may_not_run());
         }
         self.check_root(self.defaults.runchroot.as_deref(), b"validate")?;
+        self.flag_admin();
         // Only a password, given now or on record, is worth remembering.
         let keep = shown && !self.request.no_update && !self.request.fresh;
         if let Some(stamp) = self.stamp.as_ref().filter(|_| keep) {
@@ -1149,11 +1170,10 @@ impl Call<'_> {
         let found = match choice.found() {
             Ok(found) => found,
             Err(absent) => {
-                // Without `path_info` only those who may run it learn that it is
-                // not there.
-                if matches!(absent, Absent::Missing(_)) && !self.defaults.path_info {
-                    self.permit(db, &target, group.as_ref(), task)?;
-                }
+                // What is there, below a directory of root's too, is for those whose
+                // password and rules say that they may know.
+                self.permit(db, &target, group.as_ref(), task, Some(absent))?;
+                self.check_root(choice.value(), choice.words.file.as_bytes())?;
                 return Err(self.missing(absent));
             }
         };
@@ -1164,7 +1184,7 @@ impl Call<'_> {
         if let Some(event) = &mut self.event {
             event.root = base.map(<[u8]>::to_vec);
         }
-        let permit = self.permit(db, &target, group.as_ref(), task)?;
+        let permit = self.permit(db, &target, group.as_ref(), task, None)?;
         self.check_shell(&target.account)?;
         self.check_root(choice.value(), path.as_os_str().as_bytes())?;
         let value = permit.root.as_ref().or(self.defaults.runchroot.as_ref());
@@ -1224,7 +1244,7 @@ impl Call<'_> {
             self.untape(tape.as_deref());
             self.tell(Matter::Ended(end), None);
         };
-        let (file, _open) = self
+        let (file, open) = self
             .open(&found.root, path, &permit.digests)
             .map_err(over)?;
         let start = Start {
@@ -1238,6 +1258,7 @@ impl Call<'_> {
             timeout: self.timeout(&permit),
             env,
             file,
+            open: open.as_ref(),
             arg0,
             args,
             greet: None,
@@ -1411,13 +1432,16 @@ impl Call<'_> {
         }
     }
 
-    /// Find the rule for this, and ask for the password if the rule says so.
+    /// Find the rule for this, and ask for the password if the rule says so. With
+    /// `path_info`, a caller with other rules hears of a command that is absent and not
+    /// that no rule has it.
     fn permit(
         &mut self,
         db: &Database,
         target: &Known,
         group: Option<&Group>,
         task: Task,
+        absent: Option<&Absent>,
     ) -> Result<Permit, u8> {
         let usual = self.usual(db, Some(task))?;
         let wish = self.wish(&self.caller, target, group, usual);
@@ -1447,6 +1471,7 @@ impl Call<'_> {
         };
         self.authenticate(!same && asks)?;
         if let Some(grant) = grant {
+            self.flag_admin();
             return Ok(Permit {
                 setenv: grant.setenv(&self.defaults),
                 noexec: grant.noexec(&self.defaults),
@@ -1476,6 +1501,10 @@ impl Call<'_> {
             }
             _ => {}
         }
+        let absent = absent.filter(|absent| !matches!(absent, Absent::Root(..)));
+        if let Some(absent) = absent.filter(|_| self.defaults.path_info) {
+            return Err(self.missing(absent));
+        }
         let mut whom = target.person.name.clone();
         if let Some((name, _)) = group {
             whom.push(b':');
@@ -1501,6 +1530,39 @@ impl Call<'_> {
             let _ = io::stderr().lock().write_all(&[&text[..], b"\n"].concat());
         }
         Err(status)
+    }
+
+    /// Leave the empty file of `admin_flag` for a caller in the group sudo or admin.
+    /// Debian's /etc/bash.bashrc explains sudo to those who have none. A process with
+    /// the caller's rights makes it, so that no link leads elsewhere, and a failure
+    /// has no weight.
+    fn flag_admin(&self) {
+        let caller = &self.caller;
+        let admin = |group: &Vec<u8>| matches!(&group[..], b"sudo" | b"admin");
+        let Some(flag) = self.defaults.admin_flag.as_deref().filter(|_| caller.person.groups.iter().any(admin)) else {
+            return;
+        };
+        let place = match flag.strip_prefix(b"~/") {
+            Some(name) => Path::new(&caller.account.home).join(OsStr::from_bytes(name)),
+            None => OsStr::from_bytes(flag).into(),
+        };
+        if !place.is_absolute() || fs::symlink_metadata(&place).is_ok() {
+            return;
+        }
+        match shell::fork() {
+            Ok(Fork::Child) => {
+                let made = session::take_identity(&caller.account).is_ok() && {
+                    bu_sys::replace_umask(self.mask);
+                    let mut new = File::options();
+                    new.write(true).create_new(true).open(&place).is_ok()
+                };
+                std::process::exit((!made).into())
+            }
+            Ok(Fork::Parent(child)) => {
+                let _ = shell::wait(child, true, false);
+            }
+            Err(_) => {}
+        }
     }
 
     /// Make sure the caller is the account's owner, unless `needed` is false.
@@ -1568,16 +1630,44 @@ impl Call<'_> {
         prompt
     }
 
+    /// Have the password changed that sudo asked for, because it is too old.
+    fn renew(&self, ask: impl FnMut(&[u8]) -> Result<Secret, Stop>) -> Result<(), u8> {
+        say(&[b"Account or password is expired, reset your password and try again"]);
+        let why = match bu_login::renew(&self.asked.name, ask) {
+            Ok(()) => return Ok(()),
+            Err(Stop::Signal(sig)) => input::die(sig),
+            Err(Stop::Failed(why)) => why,
+            Err(Stop::Timeout) => "timed out reading password".into(),
+            Err(Stop::End) => "no password was provided".into(),
+        };
+        let parts: [&[u8]; 2] = [b"unable to change expired password: ", why.as_bytes()];
+        Err(self.refuse_as("password-expired", Matter::Unasked, REQUIRED, &parts))
+    }
+
     /// Ask for the password until it is right or the tries are used.
     fn ask(&self) -> Result<(), u8> {
         let stdin = io::stdin();
+        let mut program = None;
         let terminal = if self.request.stdin {
+            None
+        } else if self.request.askpass {
+            program = askpass::program();
+            if program.is_none() {
+                let _ = self.log(Some("terminal"));
+                self.tell(Matter::Unasked, Some(REQUIRED));
+                return Err(fail(&[b"no askpass program specified, try setting SUDO_ASKPASS"]));
+            }
             None
         } else {
             let open = File::options().read(true).write(true).open("/dev/tty").ok();
-            if open.is_none() && !self.defaults.visiblepw {
+            // A program without a terminal can have a screen.
+            let screen = std::env::var_os("DISPLAY").is_some_and(|name| !name.is_empty());
+            if open.is_none() && screen {
+                program = askpass::program();
+            }
+            if open.is_none() && program.is_none() && !self.defaults.visiblepw {
                 return Err(self.refuse_as("terminal", Matter::Unasked, REQUIRED, &[
-                    b"a terminal is required to read the password; use the -S option to read it from standard input",
+                    b"a terminal is required to read the password; either use the -S option to read from standard input or configure an askpass helper",
                 ]));
             }
             open
@@ -1601,18 +1691,36 @@ impl Call<'_> {
                 Input::new(fd, None, &[]).print(&text);
             }
         }
+        // By the program for it, the terminal, or standard input.
+        let read = |prompt: &[u8]| -> Result<Result<Secret, Stop>, u8> {
+            let deadline = patience.map(|wait| Instant::now() + wait);
+            let start = |program: &OsString| {
+                let prompt = prompt.strip_prefix(b"\x07").unwrap_or(prompt);
+                Helper::start(self, program, prompt, deadline).map_err(error)
+            };
+            let helper = program.as_ref().map(start).transpose()?;
+            let answer = helper.as_ref().and_then(|helper| helper.answer.as_ref());
+            let input = Input::new(answer.map_or(fd, AsFd::as_fd), deadline, &ENDING);
+            Ok(if helper.is_some() {
+                input.secret_line()
+            } else if terminal.is_none() {
+                // -B rings a terminal only.
+                let prompt = prompt.strip_prefix(b"\x07").unwrap_or(prompt);
+                let _ = io::stderr().lock().write_all(prompt);
+                let answer = input.secret_line();
+                if matches!(answer, Err(Stop::End)) {
+                    let _ = io::stderr().lock().write_all(b"\n");
+                }
+                answer
+            } else if self.defaults.pwfeedback {
+                input.starred(prompt)
+            } else {
+                input.secret(prompt)
+            })
+        };
         let mut wrong = 0;
         while wrong < self.defaults.passwd_tries {
-            let input = Input::new(fd, patience.map(|wait| Instant::now() + wait), &ENDING);
-            let typed = if terminal.is_none() {
-                let _ = io::stderr().lock().write_all(&prompt);
-                input.secret_line()
-            } else if self.defaults.pwfeedback {
-                input.starred(&prompt)
-            } else {
-                input.secret(&prompt)
-            };
-            let secret = match typed {
+            let secret = match read(&prompt)? {
                 Ok(secret) => secret,
                 Err(Stop::Signal(sig)) => input::die(sig),
                 Err(stop) => {
@@ -1638,29 +1746,29 @@ impl Call<'_> {
             // From here to the record a signal from the terminal has to wait.
             let unblock = input::all_signals().block().map_err(error)?;
             let found = session::inspect(root(), &self.asked.name);
-            let checked = su::check(found, &secret).and_then(|status| {
-                if status.age == PasswordAge::Current {
+            let checked = su::check(found, &secret);
+            drop(secret);
+            let why = match checked {
+                Err(why) => why,
+                Ok(status) => {
+                    unblock.restore().map_err(error)?;
+                    if status.age == PasswordAge::ChangeRequired {
+                        // The right password, but it has to be changed first.
+                        self.renew(|prompt| read(prompt).unwrap_or(Err(Stop::End)))?;
+                    }
+                    if let Some(sig) = ENDING.into_iter().find(|&sig| caught(sig) != 0) {
+                        input::die(sig)
+                    }
+                    self.learned();
                     return Ok(());
                 }
-                // The right password, but it has to be changed first.
-                Err("password expired".into())
-            });
-            drop(secret);
-            let Err(why) = checked else {
-                unblock.restore().map_err(error)?;
-                return match ENDING.into_iter().find(|&sig| caught(sig) != 0) {
-                    Some(sig) => input::die(sig),
-                    None => {
-                        self.learned();
-                        Ok(())
-                    }
-                };
             };
             let logged = self.log(Some(&why.replace(' ', "-")));
             unblock.restore().map_err(error)?;
             logged.map_err(|why| fail(&[b"auth log: ", why.as_bytes()]))?;
-            if why == "password expired" {
-                return Err(fail(&[b"your password has expired; change it with passwd"]));
+            if [su::EXPIRED, su::LAPSED].contains(&&*why) {
+                fail(&[LOCKED]);
+                return Err(fail(&[REQUIRED]));
             }
             if why == su::FOREIGN {
                 // Another try would end the same way.

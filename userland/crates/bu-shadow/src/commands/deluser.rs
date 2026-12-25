@@ -11,7 +11,6 @@ const MISSING: u8 = 12;
 const WRONG_KIND: u8 = 13;
 const ID_USED: u8 = 21;
 const NO_FREE_ID: u8 = 22;
-const BAD_NAME: u8 = 31;
 const NOT_EMPTY: u8 = 41;
 const NOT_A_MEMBER: u8 = 42;
 const PRIMARY: u8 = 43;
@@ -33,8 +32,10 @@ Create a group with no members.
   --gid ID            use this group ID
   --firstgid ID       choose a free ID from here
   --lastgid ID        up to here
+  --allow-bad-names   permit periods, and a digit or an underscore in front
+  --allow-all-names   the same: other names fit in no account file
   --quiet, --verbose, --debug, --group, --home DIR, --shell PATH,
-  --disabled-password, --disabled-login, --allow-bad-names
+  --disabled-password, --disabled-login
                       accepted without effect
   -R, --root DIR      use an offline account tree owned by the caller
   -h, --help          show this help and exit
@@ -76,6 +77,7 @@ const ADD: &[Spec] = &[
     Spec::new("firstgid", None, Arg::Required),
     Spec::new("lastgid", None, Arg::Required),
     Spec::new("allow-bad-names", None, Arg::Flag),
+    Spec::new("allow-all-names", None, Arg::Flag),
     Spec::new("home", None, Arg::Required),
     Spec::new("shell", None, Arg::Required),
     Spec::new("disabled-password", None, Arg::Flag),
@@ -107,6 +109,11 @@ const DELETE: &[Spec] = &[
 type Done<T = ()> = Result<T>;
 fn refuse<T>(status: u8, why: impl Into<String>) -> Done<T> {
     Err(Kind::Status(status).with(why))
+}
+pub(super) fn not_root(action: &str) -> Failure {
+    let side = if action == "add" { "to" } else { "from" };
+    let text = format!("fatal: Only root may {action} a user or group {side} the system.");
+    Failure::whole(NOT_ROOT, text)
 }
 /// Refuse with the reference's text, as in "fatal: The user `ann' does not exist."
 fn fatal<T>(status: u8, text: impl Into<String>) -> Done<T> {
@@ -164,8 +171,9 @@ fn run(tool: &str, a: &Args) -> Done {
     if !a.has("root") {
         super::has_account_files()?;
     }
+    let denied = not_root(if tool == "addgroup" { "add" } else { "remove" });
     if !a.has("root") && uid != (0, 0) {
-        return refuse(NOT_ROOT, "only root may change the accounts of this system");
+        return Err(denied);
     }
     trusted(&root)?;
     let live = is_live(&root)?;
@@ -173,7 +181,7 @@ fn run(tool: &str, a: &Args) -> Done {
         super::has_account_files()?;
     }
     if uid.0 != uid.1 || live && uid.1 != 0 {
-        return refuse(NOT_ROOT, "only root may change the accounts of this system");
+        return Err(denied);
     }
     bu_sys::replace_umask(0o077);
     let old = snapshot(&root)?;
@@ -202,14 +210,15 @@ fn run(tool: &str, a: &Args) -> Done {
     }
     result?;
     match files {
-        Some(files) => files.run(tool, &root),
+        Some(files) => files.run(tool),
         None => Ok(()),
     }
 }
 
 fn add_group(db: &mut Db, a: &Args, group: &[u8]) -> Done {
-    if !parse::valid_name(group) {
-        return refuse(BAD_NAME, format!("invalid group name '{}'", shown(group)));
+    if index(&db.groups, group).is_none() {
+        let bad = adduser::BAD_NAMES.iter().any(|key| a.has(key));
+        adduser::check_name(group, a.has("system"), bad)?;
     }
     let id = |key| match a.get(key).map(parse::id) {
         Some(None) => refuse(USAGE, format!("--{key} needs a number")),
@@ -262,16 +271,18 @@ fn find(rows: &Table, a: &Args, kind: &str, name: &[u8]) -> Done<Option<usize>> 
             }
             return Ok(None);
         }
+        let word = if kind == "group" { "warn" } else { "fatal" };
         return fatal(
             MISSING,
-            format!("fatal: The {kind} {} does not exist.", quoted(name)),
+            format!("{word}: The {kind} {} does not exist.", quoted(name)),
         );
     };
     if a.has("system") && !SYSTEM.contains(&number(&rows[i][2])?) {
+        let word = if kind == "group" { "fatal" } else { "warn" };
         return fatal(
             WRONG_KIND,
             format!(
-                "warn: The {kind} {} is not a system {kind}. Exiting.",
+                "{word}: The {kind} {} is not a system {kind}. Exiting.",
                 quoted(name)
             ),
         );
@@ -359,21 +370,26 @@ fn leave(db: &mut Db, a: &Args, user: &[u8], group: &[u8]) -> Done {
             return refuse(CONFLICT, format!("--{option} takes one name"));
         }
     }
-    let absent = |kind, name| refuse(MISSING, format!("{kind} '{}' does not exist", shown(name)));
+    let absent = |kind, name| {
+        fatal(MISSING, format!("fatal: The {kind} {} does not exist.", quoted(name)))
+    };
     let Some(u) = index(&db.users, user) else {
         return absent("user", user);
     };
     let Some(g) = index(&db.groups, group) else {
         return absent("group", group);
     };
-    let of = format!("'{}' of user '{}'", shown(group), shown(user));
     if db.users[u][3] == db.groups[g][2] {
-        return refuse(PRIMARY, format!("cannot leave the primary group {of}"));
+        return fatal(
+            PRIMARY,
+            "fatal: You may not remove the user from their primary group.",
+        );
     }
     if !members(&db.groups[g][3]).any(|m| m == user) {
-        return refuse(
+        let (user, group) = (quoted(user), quoted(group));
+        return fatal(
             NOT_A_MEMBER,
-            format!("user '{}' is not in group '{}'", shown(user), shown(group)),
+            format!("fatal: The user {user} is not a member of group {group}."),
         );
     }
     let delete = Args(bu_opt::Parsed {

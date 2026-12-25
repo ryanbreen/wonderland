@@ -244,11 +244,19 @@ def test_aged_password():
     before = Path("/etc/shadow").read_bytes()
     for program in (("/bin/login", "ua"), ("/bin/su", "ua")):
         uid = 2002 if "su" in program[0] else 0
-        Terminal(*program, uid=uid).password().password(NEW, b"New password: ").password(b"other-one").end(1)
-        Terminal(*program, uid=uid).password().password(GOOD, b"New password: ").password(GOOD).end(1)
+        due = Terminal(*program, uid=uid).password().password(GOOD, b"Current password: ")
+        assert b"required to change your password immediately (administrator enforced)" in due.seen, due.seen
+        assert b"do not match" in due.password(NEW, b"New password: ").password(b"other-one").end(1)
+        Terminal(*program, uid=uid).password().password(b"wrong", b"Current password: ").end(1)
+        due = Terminal(*program, uid=uid).password().password(GOOD, b"Current password: ")
+        for _ in range(3):
+            due.password(GOOD, b"New password: ").password(GOOD, b"new password: ")
+        assert due.end(1).count(b"The password has not been changed.") == 3
         assert Path("/etc/shadow").read_bytes() == before
-    t = Terminal("/bin/login", "ua").password().password(NEW, b"New password: ").password(NEW)
-    t.send(b"exit\n").end(0)
+    # Root needs no password for su, and the account still needs a new one.
+    Terminal("/bin/su", "ua").password(b"wrong", b"Current password: ").end(1)
+    t = Terminal("/bin/login", "ua").password().password(GOOD, b"Current password: ")
+    t.password(NEW, b"New password: ").password(NEW, b"new password: ").send(b"exit\n").end(0)
     row = next(r for r in Path("/etc/shadow").read_text().splitlines() if r.startswith("ua:")).split(":")
     assert row[1].startswith("$6$rounds=500000$") and int(row[2]) == int(time.time() // 86400)
     assert sorted(p.name for p in Path("/etc").glob("*.lock")) == [".pwd.lock"]
@@ -388,6 +396,8 @@ def test_runuser():
     run = lambda *a, **k: subprocess.run([BINS / "runuser", *a], capture_output=True, stdin=subprocess.DEVNULL, **k)
     assert run("-u", "ua", "--", "id", "-un").stdout == b"ua\n"
     assert run("-u", "ua", "id", "-u").returncode == 1
+    # The user's own groups are left out as soon as one is named.
+    assert run("-g", "tty", "ua", "-c", "id -G").stdout == b"5\n"
     both = run("-g", "extra", "-G", "tty", "ua", "-c", "id -g; id -G").stdout.split()
     assert both[0] == b"2100" and sorted(both[1:]) == [b"2100", b"5"], both
     assert run("-s", "/bin/sh", "svc", "-c", "id -u").stdout == b"101\n"
@@ -429,19 +439,17 @@ def test_diagnostics_keep_bytes():
         assert done.returncode == 1 and bad in done.stderr and "\ufffd".encode() not in done.stderr, (tool, argv, done)
 
 
-def test_large_files_are_refused():
-    """The account library's 1 MiB limit holds for each lookup, so a row
-    behind it is not found and the file is not read to its end."""
+def test_large_files():
+    """A system can have more accounts than fit in 1 MiB."""
     rows = Path("/etc/passwd").read_text().splitlines()
     padding = "\n" * 1_100_000
     put("/etc/passwd", padding + next(row for row in rows if row.startswith("ub:")) + "\n")
-    # vlock checks for a terminal before it reads the account files.
-    assert b"/etc/passwd: " in Terminal(BINS / "vlock", "-c", uid=2002).end(1)
+    # vlock checks for a terminal before it reads the account files. Without -a, the
+    # option -s does nothing.
+    Terminal(BINS / "vlock", "-s", uid=2002).expect(b"unlock it.").send(b"\n").password().end(0)
     reset()
     put("/etc/hushlogins", padding + "ua\n")
     Terminal("/bin/login", "ua").password().send(b"exit\n").end(0)
-    assert b"Last login" in Terminal("/bin/login", "ua").password().send(b"exit\n").end(0)
-    put("/etc/hushlogins", "ua\n")
     assert b"Last login" not in Terminal("/bin/login", "ua").password().send(b"exit\n").end(0)
     Path("/etc/hushlogins").unlink()
 

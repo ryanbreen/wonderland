@@ -144,6 +144,21 @@ impl Defaults {
         days.flatten()
             .map_or(vec![], |n| n.to_string().into_bytes())
     }
+    /// The rounds of the SHA methods, if a setting has them. The original picks a
+    /// number between the two at random. This is the larger one.
+    pub(super) fn rounds(&self) -> Option<u32> {
+        let given = ["SHA_CRYPT_MIN_ROUNDS", "SHA_CRYPT_MAX_ROUNDS"].iter();
+        given
+            .filter_map(|key| {
+                let value = self.0.get(key.as_bytes())?;
+                count(value).unwrap_or_else(|| {
+                    let text = shown(value);
+                    bu_sys::eprintln!("configuration error - cannot parse {key} value: '{text}'");
+                    None
+                })
+            })
+            .max()
+    }
     pub(super) fn number(&self, key: &str, default: u32) -> Result<u32> {
         self.0
             .get(key.as_bytes())
@@ -176,7 +191,9 @@ impl Defaults {
                 .max(min);
             (next <= max && next != u32::MAX).then_some(next)
         };
-        result.ok_or_else(|| "ID range exhausted".into())
+        result.ok_or_else(|| {
+            Kind::IdTaken.with(format!("Can't get unique {kind} (no more available {kind}s)"))
+        })
     }
 
     /// The IDs that login.defs gives to new accounts or groups.
@@ -227,6 +244,8 @@ fn add_group(db: &mut Db, group: &[u8], gid: u32) {
         vec![],
     ]);
     if let Some(rows) = &mut db.secrets {
+        // What an earlier group of the name left is not for this one.
+        rows.retain(|row| row[0] != group);
         rows.push(vec![group.to_vec(), b"!".to_vec(), vec![], vec![]]);
     }
 }
@@ -246,6 +265,7 @@ pub fn group(db: &mut Db, tool: &str, a: &Args, root: &Path, old: &[u8]) -> Resu
     }
     let shared = a.has("non-unique");
     if tool == "groupadd" {
+        new_group(old).map_err(|_| Kind::Value.with(format!("'{}' is not a valid group name", shown(old))))?;
         if index(&db.groups, old).is_some() {
             return if a.has("force") {
                 Ok(())
@@ -254,7 +274,6 @@ pub fn group(db: &mut Db, tool: &str, a: &Args, root: &Path, old: &[u8]) -> Resu
             };
         }
         let config = Defaults::load(root)?.keyed(a)?;
-        new_group(old).map_err(|_| Kind::Value.with(format!("'{}' is not a valid group name", shown(old))))?;
         let gid = match id {
             Some(id) if shared || free(&db.groups, id) => id,
             Some(id) if !a.has("force") => return Err(Kind::IdTaken.with(format!("GID '{id}' already exists"))),
@@ -265,9 +284,6 @@ pub fn group(db: &mut Db, tool: &str, a: &Args, root: &Path, old: &[u8]) -> Resu
     }
     let i = group_row(&db.groups, old)?;
     let gid = db.groups[i][2].clone();
-    if number(&gid)? == 0 {
-        return Err("protected group".into());
-    }
     if tool == "groupdel" {
         let primary = |r: &&Row| r[3] == gid && !a.has("force");
         if let Some(user) = db.users.iter().find(primary) {
@@ -276,8 +292,14 @@ pub fn group(db: &mut Db, tool: &str, a: &Args, root: &Path, old: &[u8]) -> Resu
                 shown(&user[0])
             )));
         }
+        if number(&gid)? == 0 {
+            return Err("protected group".into());
+        }
         remove_group(db, i);
         return Ok(());
+    }
+    if number(&gid)? == 0 {
+        return Err("protected group".into());
     }
     group_fields(db, a, old)?;
     if let Some(new) = a.get("new-name").filter(|v| *v != old) {
@@ -287,9 +309,11 @@ pub fn group(db: &mut Db, tool: &str, a: &Args, root: &Path, old: &[u8]) -> Resu
         }
         db.groups[i][0] = new.to_vec();
         if let Some(rows) = &mut db.secrets {
-            let j = lookup(rows, old)?;
-            rows[j][0] = new.to_vec();
-            rows[j..].rotate_left(1);
+            rows.retain(|row| row[0] != new);
+            if let Some(j) = index(rows, old) {
+                rows[j][0] = new.to_vec();
+                rows[j..].rotate_left(1);
+            }
         }
     }
     if let Some(id) = id {
@@ -387,31 +411,26 @@ fn group_fields(db: &mut Db, a: &Args, name: &[u8]) -> Result<()> {
         Ok(wanted)
     });
     if let Some(wanted) = list.transpose()? {
-        let mut all: Vec<_> = match a.has("append") {
-            true => members(&db.groups[i][3]).map(<[u8]>::to_vec).collect(),
-            false => vec![],
-        };
-        for user in wanted {
-            if !all.iter().any(|known| known == user) {
-                all.push(user.to_vec());
+        // The two files can name different members, and each keeps its own.
+        let secrets = db.secrets.iter_mut().flatten().filter(|row| row[0] == name);
+        for row in secrets.chain([&mut db.groups[i]]) {
+            if !a.has("append") {
+                row[3].clear();
+            }
+            for user in &wanted {
+                update_list(&mut row[3], user, Some(user), Some(true));
             }
         }
-        let field = all.join(&b',');
-        if let Some(secrets) = &mut db.secrets {
-            let j = lookup(secrets, name)?;
-            secrets[j][3] = field.clone();
-        }
-        db.groups[i][3] = field;
     }
     if let Some(hash) = a.get("password") {
-        let secrets = db.secrets.as_mut();
-        let rows = secrets.ok_or("a group password needs /etc/gshadow, see grpconv(8)")?;
-        let j = lookup(rows, name)?;
-        rows[j][1] = hash.to_vec();
+        if db.secrets.is_none() {
+            return Err("a group password needs /etc/gshadow, see grpconv(8)".into());
+        }
+        db.set_group_password(name, hash)?;
     }
     Ok(())
 }
-fn update_list(list: &mut Vec<u8>, old: &[u8], new: Option<&[u8]>, include: Option<bool>) {
+pub(super) fn update_list(list: &mut Vec<u8>, old: &[u8], new: Option<&[u8]>, include: Option<bool>) {
     if include != Some(true) && !members(list).any(|m| m == old) {
         return;
     }
@@ -449,20 +468,25 @@ fn membership(
             }
         }
     }
-    for (i, g) in db.groups.iter_mut().enumerate() {
-        let include = if selected.contains(&i) {
+    let selected: BTreeSet<_> = selected.into_iter().map(|i| db.groups[i][0].clone()).collect();
+    let include = |group: &Row| {
+        if selected.contains(&group[0]) {
             Some(!a.has("remove"))
         } else if groups.is_some() && !a.has("append") && !a.has("remove") {
             Some(false)
         } else {
             None
-        };
-        update_list(&mut g[3], old, new, include);
-        if let Some(s) = &mut db.secrets {
-            let j = lookup(s, &g[0])?;
-            update_list(&mut s[j][2], old, new, None);
-            s[j][3] = g[3].clone();
         }
+    };
+    // The two files can name different members, and each keeps its own.
+    for g in &mut db.groups {
+        let wanted = include(g);
+        update_list(&mut g[3], old, new, wanted);
+    }
+    for s in db.secrets.iter_mut().flatten() {
+        let wanted = include(s);
+        update_list(&mut s[2], old, new, None);
+        update_list(&mut s[3], old, new, wanted);
     }
     Ok(())
 }
@@ -568,6 +592,21 @@ struct Follow {
     names: (Vec<u8>, Vec<u8>),
     ids: (ac::Ids, ac::Ids),
 }
+/// The owner of what already is at the place of a new home: a directory, a file, or
+/// what a link leads to. It stays as it is. A link that leads nowhere is an error.
+pub(super) fn home_there(root: &Path, home: &Path) -> Result<Option<u32>> {
+    match fs::symlink_metadata(ac::home_path(root, home)?) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        there => there.map_err(ioerr)?,
+    };
+    match ac::find_home(root, home)? {
+        Some(found) => Ok(Some(found.uid)),
+        None => {
+            let home = shown(home.as_os_str().as_bytes());
+            Err(Kind::Files.with(format!("cannot create directory {home}: File exists")))
+        }
+    }
+}
 /// What an edit does outside the databases. An edit only says it here, so that
 /// one that is refused, or that waits for a password, has not done anything yet.
 #[derive(Default)]
@@ -591,18 +630,16 @@ impl Files {
         };
         if let Some(home) = &new.home {
             made.create_parents(root, &home.path)?;
-            match fs::symlink_metadata(ac::home_path(root, &home.path)?) {
-                Ok(m) if m.is_dir() => {
+            match home_there(root, &home.path)? {
+                Some(_) => {
                     let home = home.path.as_os_str().as_bytes();
                     warning("useradd", &[b"warning: the home directory ", home, b" already exists."]);
                     warning("useradd", &[b"Not copying any file from skel directory into it."]);
                 }
-                Ok(_) => return Err("unsafe home".into()),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                None => {
                     let skeletons: Vec<_> = home.skeletons.iter().map(|dir| &**dir).collect();
                     made.fill_home(root, &home.path, new.ids, home.mode, &skeletons)?
                 }
-                Err(e) => return Err(ioerr(e).into()),
             }
         }
         if let Some(mail) = new.mailbox {
@@ -618,7 +655,7 @@ impl Files {
             }
         }
         if let Some(removal) = &self.removal {
-            return removal.run(tool, root);
+            return removal.run(tool);
         }
         let Some(Follow { home, names, ids }) = &self.follow else {
             return Ok(());
@@ -677,17 +714,24 @@ pub(super) fn add(db: &mut Db, a: &Args, root: &Path, user: &[u8]) -> Result<Fil
         let days = inactive(setting("inactive", "INACTIVE"))?;
         (days, expiry(setting("expiredate", "EXPIRE"))?)
     };
+    for (option, letter) in [("expiredate", "e"), ("inactive", "f")] {
+        if a.has(option) {
+            let text = format!("shadow passwords required for -{letter}");
+            db.need_shadow(Kind::Combination, &text)?;
+        }
+    }
     if index(&db.users, user).is_some() {
         return Err(present("user", user));
     }
     login(a, "useradd", user)?;
     db.reserve_login(user)?;
+    db.passwords.retain(|row| row[0] != user);
     let uid = match explicit {
         Some(id) if !a.has("non-unique") && !free(&db.users, id) => {
             return Err(Kind::IdTaken.with(format!("UID {id} is not unique")));
         }
         Some(id) => id,
-        None => c.id(&db.users, "UID", system, None)?,
+        None => c.id(&db.users, "UID", system, None).map_err(|e| e.and("can't create user".into()))?,
     };
     let (min, max) = (c.number("UID_MIN", 1000)?, c.number("UID_MAX", 60000)?);
     let system_max = c.number("SYS_UID_MAX", min.saturating_sub(1))?;
@@ -720,7 +764,8 @@ pub(super) fn add(db: &mut Db, a: &Args, root: &Path, user: &[u8]) -> Result<Fil
         {
             uid
         } else {
-            c.id(&db.groups, "GID", system, None)?
+            let id = c.id(&db.groups, "GID", system, None);
+            id.map_err(|e| e.and("can't create group".into()))?
         };
         add_group(db, user, gid);
         gid
@@ -780,6 +825,10 @@ pub(super) fn add(db: &mut Db, a: &Args, root: &Path, user: &[u8]) -> Result<Fil
     {
         let skeleton = |dir| absolute("skeleton directory", trimmed(dir)).map(|d| path(d).into());
         let mut skeletons = vec![match (a.get("skel"), c.value("SKEL", b"")) {
+            // The name can start from where the caller is.
+            (Some(dir), _) if !dir.is_empty() && !dir.starts_with(b"/") && root == Path::new("/") => {
+                std::env::current_dir().map_err(ioerr)?.join(path(trimmed(dir)))
+            }
             (Some(dir), _) => skeleton(dir)?,
             (None, b"") => ac::SKELETONS[0].into(),
             (None, dir) => skeleton(dir)?,
@@ -814,17 +863,20 @@ pub(super) fn warning(tool: &str, pieces: &[&[u8]]) {
     }
     let _ = writeln!(err);
 }
-/// A path of an account as the original shows it, with what -R or -P names.
-fn below(root: &Path, place: &[u8]) -> Vec<u8> {
-    match root == Path::new("/") {
-        true => place.to_vec(),
-        false => [root.as_os_str().as_bytes(), b"/", place].concat(),
+/// A path of an account as the original shows it, with what -P names. The root of -R
+/// is the original's own.
+fn below(tree: Option<&[u8]>, place: &[u8]) -> Vec<u8> {
+    match tree {
+        None | Some(b"/") => place.to_vec(),
+        Some(tree) => [tree, b"/", place].concat(),
     }
 }
 /// The files that go with an account. They are looked at while a refusal still
 /// leaves everything as it is, and removed once the account is gone, so that its
 /// user cannot add files meanwhile.
 pub(super) struct Removal {
+    /// The tree of -P.
+    pub tree: Option<Vec<u8>>,
     user: Vec<u8>,
     /// The home as the account has it, and its place if it exists.
     home: (Vec<u8>, Option<Place>),
@@ -876,6 +928,7 @@ impl Removal {
             }
         };
         Ok(Self {
+            tree: None,
             user: user.to_vec(),
             home: (home.to_vec(), place),
             mailbox,
@@ -901,9 +954,9 @@ impl Removal {
         }
         Ok(None)
     }
-    pub(super) fn run(&self, tool: &str, root: &Path) -> Result<()> {
+    pub(super) fn run(&self, tool: &str) -> Result<()> {
         let absent = |what: &[u8], place: &[u8]| {
-            let place = [b" (", &below(root, place)[..], b") not found"].concat();
+            let place = [b" (", &below(self.tree.as_deref(), place)[..], b") not found"].concat();
             warning(tool, &[&self.user, what, &place]);
             Ok(())
         };
@@ -912,6 +965,8 @@ impl Removal {
                 fs::remove_file(place).map_err(|e| format!("{UNREMOVED}mail spool: {}", bu_diag::file_error(&e)))
             }
             Some(Err(why)) => Err(why.clone()),
+            // Debian's deluser says nothing of it.
+            None if tool == "deluser" => Ok(()),
             None => absent(b" mail spool", &[b"/var/mail/", &self.user[..]].concat()),
         };
         let (home, place) = &self.home;
@@ -947,7 +1002,7 @@ pub(super) fn user(
         return add(db, a, root, user);
     }
     let i = user_row(&db.users, user)?;
-    let j = lookup(&db.passwords, user)?;
+    let j = index(&db.passwords, user);
     let uid = number(&db.users[i][2])?;
     let home = db.users[i][5].clone();
     let deleting = tool == "userdel";
@@ -970,7 +1025,9 @@ pub(super) fn user(
             idle => idle?,
         }
         let row = db.users.remove(i);
-        db.passwords.remove(j);
+        if let Some(j) = j {
+            db.passwords.remove(j);
+        }
         for (file, before) in ranges(root)? {
             let mut text = before.clone();
             subids::clear(&mut text, user);
@@ -1004,7 +1061,8 @@ pub(super) fn user(
         }
         let mut files = Files::default();
         if a.has("remove") {
-            let removal = Removal::find(tool, root, user, &home, uid)?;
+            let mut removal = Removal::find(tool, root, user, &home, uid)?;
+            removal.tree = a.get("prefix").map(<[u8]>::to_vec);
             if let Some(why) = removal.shares_home(db, root)? {
                 return Err(format!("shared home: {why}").into());
             }
@@ -1019,6 +1077,10 @@ pub(super) fn user(
         login(a, tool, new)?;
         if index(&db.users, new).is_some() {
             return Err(present("user", new));
+        }
+        if index(&db.passwords, new).is_some() {
+            let why = format!("user '{}' already exists in /etc/shadow", shown(new));
+            return Err(Kind::Exists.with(why));
         }
         db.reserve_login(new)?;
     }
@@ -1037,7 +1099,9 @@ pub(super) fn user(
     change_ranges(db, a, root, user)?;
     membership(db, a, a.get("groups"), user, Some(new))?;
     db.users[i][0] = new.to_vec();
-    db.passwords[j][0] = new.to_vec();
+    if let Some(j) = j {
+        db.passwords[j][0] = new.to_vec();
+    }
     db.users[i][2] = new_uid.to_string().into_bytes();
     db.users[i][3] = new_gid.to_string().into_bytes();
     if let Some(v) = a.get("comment") {
@@ -1050,29 +1114,9 @@ pub(super) fn user(
         }
         db.users[i][6] = v.to_vec()
     }
-    if let Some(v) = a.get("inactive") {
-        db.passwords[j][6] = inactive(v)?
-    }
-    if let Some(v) = a.get("expiredate") {
-        db.passwords[j][7] = expiry(v)?
-    }
-    if let Some(v) = a.get("password") {
-        db.passwords[j][1] = plain("field", v)?.to_vec();
-        db.passwords[j][2] = change_day().to_string().into_bytes()
-    }
-    let hash = &mut db.passwords[j][1];
-    if a.has("lock") && !hash.starts_with(b"!") {
-        hash.insert(0, b'!')
-    }
-    if a.has("unlock") && hash.starts_with(b"!") {
-        if hash.len() == 1 {
-            bu_sys::eprintln!(
-                "usermod: unlocking the user's password would result in a passwordless account.\n\
-                 You should set a password with usermod -p to unlock this user's password."
-            );
-        } else {
-            hash.remove(0);
-        }
+    let secret = ["inactive", "expiredate", "password", "lock", "unlock"];
+    if secret.iter().any(|key| a.has(key)) {
+        change_secret(db, a, root, new)?;
     }
     let place = a.get("home").map(trimmed);
     if place.is_some_and(|v| !v.is_empty() && !parse::absolute(v)) {
@@ -1104,7 +1148,7 @@ pub(super) fn user(
                     "usermod",
                     &[
                         b"The previous home directory (",
-                        &below(root, &home),
+                        &below(a.get("prefix"), &home),
                         b") does not exist or is inaccessible. Move cannot be completed.",
                     ],
                 ),
@@ -1118,9 +1162,49 @@ pub(super) fn user(
     });
     if new != user {
         db.users[i..].rotate_left(1);
-        db.passwords[j..].rotate_left(1);
+        if let Some(j) = j {
+            db.passwords[j..].rotate_left(1);
+        }
     }
     Ok(files)
+}
+
+/// The changes of usermod in shadow(5). A user without an entry there gets one.
+fn change_secret(db: &mut Db, a: &Args, root: &Path, user: &[u8]) -> Result<()> {
+    if a.has("inactive") || a.has("expiredate") {
+        db.need_shadow(Kind::Combination, "shadow passwords required for -e and -f")?;
+    }
+    let c = Defaults::load(root)?;
+    let fresh = |user: &[u8]| commands::aging(&c, user, b"");
+    let j = match ["password", "lock", "unlock"].iter().any(|key| a.has(key)) {
+        true => db.password(user, fresh)?,
+        false => db.secret(user, fresh)?,
+    };
+    if let Some(v) = a.get("inactive") {
+        db.passwords[j][6] = inactive(v)?
+    }
+    if let Some(v) = a.get("expiredate") {
+        db.passwords[j][7] = expiry(v)?
+    }
+    if let Some(v) = a.get("password") {
+        db.passwords[j][1] = plain("field", v)?.to_vec();
+        db.passwords[j][2] = change_day().to_string().into_bytes()
+    }
+    let hash = &mut db.passwords[j][1];
+    if a.has("lock") && !hash.starts_with(b"!") {
+        hash.insert(0, b'!')
+    }
+    if a.has("unlock") && hash.starts_with(b"!") {
+        if hash.len() == 1 {
+            bu_sys::eprintln!(
+                "usermod: unlocking the user's password would result in a passwordless account.\n\
+                 You should set a password with usermod -p to unlock this user's password."
+            );
+        } else {
+            hash.remove(0);
+        }
+    }
+    Ok(())
 }
 
 /// Options of usermod that cannot act, or not together.
@@ -1192,9 +1276,13 @@ fn rename_mailbox(root: &Path, old: &[u8], new: &[u8], uid: u32) {
     let Ok(m) = fs::symlink_metadata(&from) else {
         return;
     };
+    if m.uid() != uid {
+        let from = from.as_os_str().as_bytes();
+        return warning("usermod", &[b"warning: ", from, b" not owned by ", old]);
+    }
     let to = from.with_file_name(path(new));
     let known = fs::symlink_metadata(&to).is_ok();
-    if known || !m.is_file() || m.uid() != uid || fs::rename(&from, &to).is_err() {
+    if known || !m.is_file() || fs::rename(&from, &to).is_err() {
         warning("usermod", &[b"warning: the mailbox of ", old, b" was not renamed"]);
     }
 }
