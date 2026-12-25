@@ -287,6 +287,7 @@ pub fn files_with(p: &Proc, pid: u32, care: &dyn Care) -> Vec<File> {
                 };
                 let ask = !care.spare(&place) && (!p.native() || path.is_absolute());
                 let meta = ask.then(|| care.stat(&place, &at)).flatten();
+                let meta = meta.filter(|file| p.is_same(&link, file));
                 // A question without an answer changes what is spared.
                 let spared = care.spare(&place);
                 let mut file = File::new(fd.into(), path, meta, access);

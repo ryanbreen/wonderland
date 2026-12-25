@@ -458,22 +458,24 @@ pub(super) fn run(
     };
     let processes =
         p.select(|s| s.pid != std::process::id() && s.pid > 0 && i32::try_from(s.pid).is_ok())?;
+    let uses = |held: &[File], pid: u32, target: &Target| {
+        held.iter()
+            .filter(|f| match target {
+                Target::Network(query) => sockets
+                    .lookup(f)
+                    .is_some_and(|socket| query.matches(socket)),
+                Target::System(devices) => f.id.is_some_and(|id| devices.contains(&id.device)),
+                Target::File(target, socket) => {
+                    f.id == Some(*target) || (*socket && bound(f, pid) == Some(*target))
+                }
+            })
+            .map(|f| f.access)
+            .collect::<HashSet<_>>()
+    };
     for s in &processes {
         let held = files(p, s.pid);
         for name in &mut targets {
-            let access = held
-                .iter()
-                .filter(|f| match &name.target {
-                    Target::Network(query) => sockets
-                        .lookup(f)
-                        .is_some_and(|socket| query.matches(socket)),
-                    Target::System(devices) => f.id.is_some_and(|id| devices.contains(&id.device)),
-                    Target::File(target, socket) => {
-                        f.id == Some(*target) || (*socket && bound(f, s.pid) == Some(*target))
-                    }
-                })
-                .map(|f| f.access)
-                .collect::<HashSet<_>>();
+            let access = uses(&held, s.pid, &name.target);
             if !access.is_empty() {
                 name.hits.push((s, access));
             }
@@ -605,8 +607,10 @@ pub(super) fn run(
                 continue;
             }
             signaled.insert(s.pid);
-            // Recheck proc_pid_stat(5) field 22 immediately before kill(2).
-            let same = s.field(22).is_some()
+            // Look again immediately before kill(2): whether the process still uses the file,
+            // and by its start in proc_pid_stat(5) whether it is still the same process.
+            let same = !uses(&files(p, s.pid), s.pid, &name.target).is_empty()
+                && s.field(22).is_some()
                 && p.stat(s.pid)
                     .is_ok_and(|now| now.pid == s.pid && now.field(22) == s.field(22));
             if !same {

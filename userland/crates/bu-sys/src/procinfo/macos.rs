@@ -4,7 +4,7 @@
 //! Layouts follow sys/proc_info.h, sys/sysctl.h, and mach/host_info.h in
 //! the macOS SDK. The tests check each record size against what the
 //! kernel returns.
-use super::{Counters, Descriptor, Internet, Region, Strings, Task, Thread};
+use super::{Counters, Descriptor, Internet, Region, Strings, Task, Thread, Used};
 use std::{
     ffi::{c_char, c_void},
     io,
@@ -630,6 +630,30 @@ pub fn directories(pid: u32) -> io::Result<(Vec<u8>, Vec<u8>)> {
         text(&paths.cwd.path),
         if root.is_empty() { b"/".to_vec() } else { root },
     ))
+}
+
+/// The device and the inode of a file that a process uses, as the kernel has them. Its name
+/// can lead to another file by now.
+pub fn identity(pid: u32, used: Used) -> io::Result<(u64, u64)> {
+    let of = |file: &VnodeInfoPath| (file.info.stat.dev.into(), file.info.stat.ino);
+    if used != Used::Program {
+        let paths = info::<VnodePathInfo>(pid, PROC_PIDVNODEPATHINFO, 0)?;
+        return Ok(match used {
+            Used::Root => of(&paths.root),
+            _ => of(&paths.cwd),
+        });
+    }
+    // The program is the first file in the memory of the process.
+    let mut address = 0;
+    for _ in 0..16 {
+        let r = info::<RegionWithPath>(pid, PROC_PIDREGIONPATHINFO, address)?;
+        if r.vnode.path[0] != 0 {
+            let is_program = text(&r.vnode.path) == executable(pid)?;
+            return is_program.then(|| of(&r.vnode)).ok_or_else(|| io::ErrorKind::NotFound.into());
+        }
+        address = r.region.address.saturating_add(r.region.size.max(1));
+    }
+    Err(io::ErrorKind::NotFound.into())
 }
 
 fn listing(pid: u32) -> io::Result<Vec<FdInfo>> {

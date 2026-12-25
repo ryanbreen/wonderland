@@ -391,6 +391,17 @@ impl Proc {
         }
         fs::metadata(self.path(name.as_ref()))
     }
+    /// Whether a file, found by the name in a link such as `42/exe`, is the one that the
+    /// process uses. A link under Linux's proc directory leads to the file itself. macOS and
+    /// FreeBSD give a name, which another file can have by now.
+    pub fn is_same(&self, link: impl AsRef<Path>, file: &fs::Metadata) -> bool {
+        #[cfg(any(target_os = "macos", target_os = "freebsd"))]
+        if self.native {
+            return native::is_same(link.as_ref(), file);
+        }
+        let _ = (link, file);
+        true
+    }
     /// The names in a directory under the proc directory, such as `42/fd`.
     pub fn entries(&self, name: impl AsRef<Path>) -> Result<Vec<OsString>> {
         #[cfg(any(target_os = "macos", target_os = "freebsd"))]
