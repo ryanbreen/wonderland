@@ -233,6 +233,8 @@ impl Editor {
         let mut data = self.buffer.line(from).unwrap_or_default().to_vec();
         let mut at = data.len();
         let mut ends = matches!(data.last(), Some(b'.' | b'!' | b'?'));
+        // Only blanks at the end of the line right before stand for the space.
+        let mut spaced = data.last().is_some_and(blank);
         for row in from + 1..=to {
             let mut part = self.buffer.line(row).unwrap_or_default();
             at = data.len();
@@ -240,7 +242,7 @@ impl Editor {
                 let blanks = part.iter().take_while(|b| blank(b)).count();
                 part = &part[blanks..];
                 let apart = !part.is_empty() && !part.starts_with(b")");
-                if data.last().is_some_and(|b| apart && !blank(b)) {
+                if apart && !data.is_empty() && !spaced {
                     data.push(b' ');
                     if ends && self.flag("joinspaces") {
                         data.push(b' ');
@@ -248,6 +250,7 @@ impl Editor {
                 }
                 // After an empty line there is one space.
                 ends = matches!(part.last(), Some(b'.' | b'!' | b'?'));
+                spaced = part.last().is_some_and(blank);
             }
             data.extend_from_slice(part);
         }

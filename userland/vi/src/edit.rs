@@ -11,7 +11,7 @@ use crate::windows::{Aim, Windows};
 use bu_bytes::{ByteSlice, Unit};
 use bu_lines::Editor;
 use bu_screen::Key;
-use std::{cell::RefCell, io, rc::Rc};
+use std::{cell::RefCell, io, ops::Range, rc::Rc};
 
 pub type Result<T> = std::result::Result<T, &'static str>;
 pub type Text = Rc<[u8]>;
@@ -593,7 +593,7 @@ impl Visual {
             return self.record_macro();
         }
         let rotating = k == b'?' && matches!(self.op, Some((b'?', _)));
-        if matches!(k, b'/' | b'?') && !rotating || (k == b':' && self.op.is_none()) {
+        if matches!(k, b'/' | b'?') && !rotating || k == b':' {
             if k == b':' {
                 let count = std::mem::take(&mut self.count);
                 let range = if selecting {
@@ -789,7 +789,12 @@ impl Visual {
             return Ok(());
         }
         self.asking = None;
+        if kind == b':' && !self.filtering && self.op.is_some() {
+            return self.operate_to_command(&line, out);
+        }
         if kind == b':' && !self.filtering && bu_lines::takes_text(&line) {
+            self.locate();
+            self.editor.check_lines(&line)?;
             self.asking = Some(TEXT);
             self.gathered = (line, Vec::new());
             return Ok(());
@@ -810,6 +815,24 @@ impl Visual {
             self.context(start);
         }
         Ok(())
+    }
+
+    /// Run a command line that is the motion of an operator: the text up to where it goes.
+    fn operate_to_command(&mut self, line: &[u8], out: &mut dyn io::Write) -> Result<()> {
+        let (op, _) = self.take_count()?;
+        let (force, keys) = (self.force.take(), std::mem::take(&mut self.keys));
+        let (start, file) = (self.pos, self.editor.number());
+        self.ex(line, out)?;
+        if self.failed || self.editor.question().is_some() || self.inserting {
+            return Ok(());
+        }
+        if self.editor.number() != file {
+            return Ok(());
+        }
+        let to = self.pos;
+        self.pos = self.clamp(start, false);
+        (self.force, self.keys) = (force, keys);
+        self.operate_after_search(op, to, Shape::Exclusive)
     }
 
     /// Run the command whose text has ended.
@@ -1301,7 +1324,8 @@ impl Visual {
             _ => (),
         }
         let old = (self.editor.buffer.current(), self.editor.buffer.revision());
-        let start = self.pos;
+        let mut start = self.pos;
+        let place = self.editor.buffer.line_id(start.row);
         let window = self.windows.current;
         let (lines, echo) = (self.editor.buffer.len(), [b":", line].concat());
         let (top, first) = (self.top, self.editor.buffer.line_id(self.top));
@@ -1336,8 +1360,13 @@ impl Visual {
         }
         let loaded = self.editor.loaded;
         self.arrive(old);
-        if result.is_ok() && name.trim_ascii().is_empty() {
-            // A line's number alone is a jump.
+        let searches = name.trim_ascii().is_empty() && matches!(line.first(), Some(b'/' | b'?'));
+        if result.is_ok() && !loaded && (searches || self.editor.jumped) {
+            let row = place.and_then(|id| self.editor.buffer.position(id));
+            start = match row {
+                Some(row) => Pos::new(row, start.col),
+                None => Pos::new(start.row.min(self.end()), 0),
+            };
             self.context(start);
         }
         if self.message == echo && matches!(line.first(), Some(b'/' | b'?')) {
@@ -1587,6 +1616,48 @@ impl Visual {
         let bytes = [&line[..number.start], text.as_slice(), &line[number.end..]].concat();
         self.editor.buffer.edit(row - 1, 1, vec![bytes.into()])?;
         self.pos.col = prev(self.line(row), end);
+        Ok(())
+    }
+
+    /// Ctrl-A and Ctrl-X in a selection add to the first number of each line's part of it.
+    /// With `grow`, each number gets the count once more than the one before it.
+    pub(crate) fn add_to_each(
+        &mut self,
+        from: Pos,
+        places: Vec<Range<usize>>,
+        n: usize,
+        subtract: bool,
+        grow: bool,
+    ) -> Result<()> {
+        let formats = self.editor.value("nrformats").to_vec();
+        let mut step = n;
+        let (mut head, mut last, mut changed) = (None, None, 0);
+        let mut lines = Vec::with_capacity(places.len());
+        for (row, place) in (from.row..).zip(places) {
+            let line = self.line(row);
+            let part = &line[place.clone()];
+            let Some(number) = Number::find(part, 0, &formats) else {
+                lines.push(Text::from(line));
+                continue;
+            };
+            let text = number.add(part, step, subtract);
+            if grow {
+                step = step.checked_add(n).ok_or(TOO_LARGE)?;
+            }
+            let start = place.start + number.start;
+            head = head.or(Some((row, start)));
+            last = Some((row, prev(&text, text.len()) + start));
+            changed += 1;
+            let rest = &line[place.start + number.end..];
+            lines.push([&line[..start], &text, rest].concat().into());
+        }
+        self.pos = self.clamp(from, false);
+        let (Some(head), Some(last)) = (head, last) else {
+            return Err("No number");
+        };
+        self.editor.buffer.edit(from.row - 1, lines.len(), lines)?;
+        self.editor.buffer.span(head, last);
+        self.report(changed, "changed");
         Ok(())
     }
 }

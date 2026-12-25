@@ -14,7 +14,7 @@ use std::io::{BufRead, Write};
 
 #[derive(Clone, Default)]
 pub(crate) struct Substitution {
-    pattern: Vec<u8>,
+    pub(crate) pattern: Vec<u8>,
     pub(crate) replacement: Vec<u8>,
     charset: Charset,
     global: bool,
@@ -446,7 +446,9 @@ impl Editor {
             let id = |row| self.buffer.line_id(row).unwrap_or_default();
             let asking = Asking::new(re, &sub, sub.global, (id(lo), id(hi)));
             self.asking = Some(asking);
-            if self.ask_next()? || self.in_global || quiet {
+            let found = self.ask_next()?;
+            self.jumped |= found;
+            if found || self.in_global || quiet {
                 return Ok(None);
             }
             return Err(NO_MATCH);
@@ -501,6 +503,7 @@ impl Editor {
             }
             row = to + 1;
         }
+        self.jumped |= count > 0 || asked.is_some();
         if count_only {
             if count == 0 {
                 return if quiet { Ok(None) } else { Err(NO_MATCH) };

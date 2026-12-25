@@ -655,6 +655,7 @@ impl Editor {
                 false => format!("Pattern found in every line: {pattern}"),
             };
         }
+        self.jumped |= !ids.is_empty();
         self.over_lines(ids, kind, s, input, out)
     }
     /// Run the commands of :g on some lines.
@@ -959,6 +960,7 @@ impl Editor {
                     (b'l', Some(b'#')) | (b'n' | b'#', Some(b'l')) => NUMBERED_LIST,
                     (_, Some(how)) => how,
                 };
+                self.jumped = true;
                 return self.print(lo, hi, how, out);
             }
             b'=' => {
@@ -1043,9 +1045,11 @@ impl Editor {
                     self.buffer.yank(lo, hi, reg, ex && cmd == b'd')
                 }
                 if cmd == b'd' {
+                    self.jumped = true;
                     self.buffer.replace(lo - 1, hi - lo + 1, vec![])
                 } else {
-                    self.note(hi - lo + 1, "yanked");
+                    let into = reg.map(|r| format!(" into \"{}", char::from(r)));
+                    self.note(hi - lo + 1, &format!("yanked{}", into.unwrap_or_default()));
                 }
             }
             b'x' => {
@@ -1267,6 +1271,7 @@ impl Editor {
                 print = suffix(s)?;
                 hi = hi.min(len);
                 for _ in 0..=more {
+                    self.jumped = true;
                     self.shift(lo, hi, cmd == b'>')?;
                 }
                 let times = if more == 0 { "time" } else { "times" };

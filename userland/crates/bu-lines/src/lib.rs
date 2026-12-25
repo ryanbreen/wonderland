@@ -189,6 +189,8 @@ pub struct Editor {
     pub moved: bool,
     pub loaded: bool,
     pub went: Option<(usize, Option<usize>)>,
+    /// Whether the last command was one that '' and `` go back from.
+    pub jumped: bool,
     /// Whether the startup files are read now.
     starting: bool,
     /// Vim's option compatible, which -s and -u leave on: a sourced line that starts with a

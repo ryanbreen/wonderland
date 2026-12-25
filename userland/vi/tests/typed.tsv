@@ -957,3 +957,10 @@ aXb aXb\naXb aXb	:s/b/Q/n\rj:&&\r
 the quick brown fox. jumps over the lazy dog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	11lgwip	tw=20
 two one two one two	/two/+0\rnrX
 two one two one two	:a\rxx\r yy\r.\rrZ
+1. a\n1. b\nno\nx-4 009\n1. c\n	VGg\x01jjjw\x16l3\x18.x
+one two\nthree\nfour two\nfive\nsix\n	wd:3\rj.:w!x\rx
+a \n\nb\n\n)c\t\n\nd\n	VGJx
+aaa\tbbb  \nccc ddd \n\nx  \n	gqGx	tw=12
+two\none\ntwo one\nsix\n	jl:$s/o/O/\r``x:4d\r``x:1\r``x
+aa\n\n   \nbb\ncc\n	Gl:1,3le 2\rx:4ri 9\rx
+aa\nbc\nca\ndb\nec\n	:1/c//d/,$?a?+1m0\r:$?b?s/$/!/\rx

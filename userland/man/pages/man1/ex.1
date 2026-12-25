@@ -56,7 +56,9 @@ Append what is typed to FILE, or replace FILE with it.
 Show a summary, or the version.
 .SH LINES
 A line is a number, . for the current one, $ for the last, \(aqx for a mark, /PATTERN/ for the next
-match, or ?PATTERN? for the one before. + and \- with a number go further. Two lines with a comma
+match, or ?PATTERN? for the one before. + and \- with a number go further, and a pattern after a line
+searches from there, as in $?END?. \e/ and \e? search for the last pattern, and \e& for that of the last
+substitution. Two lines with a comma
 make a range, with a semicolon the first one becomes the current line, and % is the whole text.
 .SH COMMANDS
 Names can be shortened to the letters before the brackets.

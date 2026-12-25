@@ -147,17 +147,20 @@ impl Visual {
         } else {
             Vec::new()
         };
-        let mut words: Vec<(&[u8], usize)> = Vec::new();
+        // Each word with the blanks before it.
+        let mut words: Vec<(&[u8], &[u8])> = Vec::new();
+        let mut blanks = &b""[..];
         // The word that has the cursor, and how far in it that is.
         let mut cursor = None;
         for row in from..=to {
             let line = self.line(row);
             let mut rest = &line[Leader::of(line).bytes..];
-            // Blanks between two words stay, and one goes between two lines.
-            let mut gap = 1;
-            if let Some((word, _)) = words.last() {
+            // Blanks between two words and at the end of a line stay, and one space goes
+            // between two lines without any.
+            if let Some((word, _)) = words.last().filter(|_| blanks.is_empty()) {
                 let ends = matches!(word.last(), Some(b'.' | b'!' | b'?'));
-                gap += usize::from(ends && self.editor.flag("joinspaces"));
+                let twice = ends && self.editor.flag("joinspaces");
+                blanks = if twice { b"  " } else { b" " };
             }
             while !rest.is_empty() {
                 let length = rest.iter().take_while(|b| !blank(b)).count();
@@ -165,23 +168,23 @@ impl Visual {
                 if row == self.origin.row && (at..).contains(&self.origin.col) {
                     cursor = Some((words.len(), self.origin.col - at));
                 }
-                words.push((&rest[..length], gap));
+                words.push((&rest[..length], blanks));
                 rest = &rest[length..];
-                gap = rest.iter().take_while(|b| blank(b)).count();
-                rest = &rest[gap..];
+                let gap = rest.iter().take_while(|b| blank(b)).count();
+                (blanks, rest) = rest.split_at(gap);
             }
         }
         let mut line = start.to_vec();
         let mut alone = true;
         let mut place = None;
         for (number, (word, gap)) in words.into_iter().enumerate() {
-            let end = columns.width(&line) + gap + columns.width(word);
+            let end = columns.width_from(gap, columns.width(&line)) + columns.width(word);
             if !alone && end > width {
                 out.push(std::mem::replace(&mut line, next.clone()).into());
                 alone = true;
             }
             if !alone {
-                line.resize(line.len() + gap, b' ');
+                line.extend_from_slice(gap);
             }
             if let Some((_, within)) = cursor.filter(|(at, _)| *at == number) {
                 place = Some(Pos::new(out.len(), line.len() + within));
@@ -189,6 +192,7 @@ impl Visual {
             line.extend_from_slice(word);
             alone = false;
         }
+        line.extend_from_slice(blanks);
         out.push(line.into());
         place
     }

@@ -310,6 +310,7 @@ impl Visual {
         let mut editor = std::mem::take(&mut own.editor);
         editor.typed = false;
         editor.moved = false;
+        editor.jumped = false;
         editor.went = None;
         editor.loaded = false;
         editor.typist = Some(Box::new(own));

@@ -15,7 +15,7 @@ use bu_bytes::ByteSlice;
 use std::{cmp::Ordering, io::Write, os::unix::ffi::OsStrExt, rc::Rc};
 
 /// Text at a side of a line's width.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Side {
     Left,
     Center,
@@ -1138,6 +1138,7 @@ impl Editor {
         if width.max(given.unwrap_or(0)) > usize::from(u16::MAX) {
             return Err("Column size too large");
         }
+        let dot = self.buffer.dot;
         for row in lo..=hi {
             self.checkpoint()?;
             let line = self.buffer.line(row).unwrap_or_default();
@@ -1146,10 +1147,12 @@ impl Editor {
                 tabstop: self.num("tabstop"),
                 list: false,
             };
+            if text.is_empty() && side != Side::Left {
+                continue;
+            }
             // Blanks at the end do not count.
             let cells = columns.width(text.trim_ascii_end());
             let indent = match side {
-                _ if text.is_empty() => 0,
                 Side::Left => given.unwrap_or(0),
                 Side::Center => width.saturating_sub(cells) / 2,
                 Side::Right => width.saturating_sub(cells),
@@ -1159,7 +1162,7 @@ impl Editor {
                 self.buffer.edit(row - 1, 1, vec![new.into()])?;
             }
         }
-        self.buffer.focus(lo);
+        self.buffer.focus(dot);
         Ok(())
     }
 

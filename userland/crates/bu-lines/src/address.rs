@@ -236,32 +236,16 @@ impl Editor {
             }
             Some(b'/' | b'?') => {
                 let delim = take(s)?;
-                let (pat, _) = self.pattern_field(s, delim)?;
-                let re = self.matcher(&pat)?;
-                let mut i = self.buffer.dot;
-                let mut found = None;
-                let visits = if !self.options.ex || self.flag("wrapscan") {
-                    len
-                } else if delim == b'/' {
-                    len.saturating_sub(i)
-                } else {
-                    i.saturating_sub(1)
-                };
-                for _ in 0..visits {
-                    self.checkpoint()?;
-                    i = if delim == b'/' {
-                        i % len + 1
-                    } else if i <= 1 {
-                        len
-                    } else {
-                        i - 1
-                    };
-                    if re.matches(&self.buffer, i)? {
-                        found = Some(i);
-                        break;
-                    }
-                }
-                found.ok_or(NO_MATCH)?
+                let (pattern, _) = self.pattern_field(s, delim)?;
+                self.search_lines(&pattern, self.buffer.dot, delim == b'/')?
+            }
+            Some(b'\\') if self.options.ex && matches!(s.get(1), Some(b'/' | b'?' | b'&')) => {
+                // The last pattern, or that of the last substitution.
+                let kind = s[1];
+                *s = &s[2..];
+                let last = self.last_sub.as_ref().filter(|_| kind == b'&');
+                let pattern = last.map_or_else(Vec::new, |last| last.pattern.clone());
+                self.search_lines(&pattern, self.buffer.dot, kind != b'?')?
             }
             Some(b'+' | b'-' | b'^') => self.buffer.dot,
             _ => return Ok(None),
@@ -270,6 +254,13 @@ impl Editor {
             *s = s.trim_ascii_start();
             let add = match s.first() {
                 Some(b'+' | b'-' | b'^') => take(s)? == b'+',
+                Some(b'/' | b'?') if self.options.ex && n <= len => {
+                    // A pattern after an address searches from there.
+                    let delim = take(s)?;
+                    let (pattern, _) = self.pattern_field(s, delim)?;
+                    n = self.search_lines(&pattern, n, delim == b'/')?;
+                    continue;
+                }
                 Some(b'0'..=b'9') => true,
                 _ => break,
             };
@@ -290,6 +281,43 @@ impl Editor {
         }
         Ok(Some(n))
     }
+
+    /// Whether the lines that a command line names are there.
+    pub fn check_lines(&mut self, line: &[u8]) -> Result<()> {
+        let dot = self.buffer.dot;
+        let lines = self.addresses(&mut &line[..]);
+        self.buffer.dot = dot;
+        lines.map(|_| ())
+    }
+
+    /// The next line after a line, or the one before it, that a pattern matches.
+    fn search_lines(&mut self, pattern: &[u8], from: usize, forward: bool) -> Result<usize> {
+        let re = self.matcher(pattern)?;
+        let len = self.buffer.len();
+        let mut row = from;
+        let visits = if !self.options.ex || self.flag("wrapscan") {
+            len
+        } else if forward {
+            len.saturating_sub(row)
+        } else {
+            row.saturating_sub(1)
+        };
+        for _ in 0..visits {
+            self.checkpoint()?;
+            row = if forward {
+                row % len + 1
+            } else if row <= 1 {
+                len
+            } else {
+                row - 1
+            };
+            if re.matches(&self.buffer, row)? {
+                return Ok(row);
+            }
+        }
+        Err(NO_MATCH)
+    }
+
     pub(crate) fn addresses(&mut self, s: &mut &[u8]) -> Result<Option<(usize, usize)>> {
         let len = self.buffer.len();
         let ex = self.options.ex;

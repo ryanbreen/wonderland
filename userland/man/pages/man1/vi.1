@@ -154,7 +154,9 @@ Repeat the last change. g& repeats the last substitution on all lines.
 .TP
 .B Ctrl-A, Ctrl-X
 Add the count to the number at or after the cursor, or subtract it. The option nrformats names the kinds
-of numbers besides decimal ones: bin, octal, and hex.
+of numbers besides decimal ones: bin, octal, and hex. In a selection they change the first number of each
+line's part of it, and g Ctrl-A and g Ctrl-X add or subtract the count once more on each line, which
+numbers a list.
 .TP
 .B ga, g8, Ctrl-G
 Show the number of the character at the cursor, its bytes, or the file's name and size.
@@ -162,6 +164,7 @@ Show the number of the character at the cursor, its bytes, or the file's name an
 .B Ctrl-Z
 Stop vi and return to the shell. The shell's fg continues it.
 .SS Text objects
+
 After an operator or in a selection, i takes the inside of an object and a takes all of it, with
 the blanks or the quotes around it: w and W are words, s a sentence, p a paragraph, b or (, B
 or {, [, and < a pair of brackets, t a pair of XML tags, and ", \(aq, and \(ga a quoted
@@ -509,8 +512,13 @@ characters as the first time.
 .IP \(bu 2
 A block keeps the columns that the screen shows after O, across tabs, and across wide characters.
 .IP \(bu 2
+Repeating p or P over a selection puts text there again. Vim only deletes the text that was there.
+.IP \(bu 2
 A repeated J joins as many lines as its count asks for, also after one that reached the end of the
 text.
+.IP \(bu 2
+:normal on a range runs once for each line that is still there. After its keys have joined lines, Vim runs them on
+the last line again and again.
 .IP \(bu 2
 With smartindent, text from a register is not indented again.
 .SH EXAMPLES
