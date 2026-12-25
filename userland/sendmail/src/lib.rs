@@ -13,7 +13,7 @@ mod saved;
 use address::{Found, Place, Recipient, Site};
 use message::{addresses, invalid};
 use options::{Mode, Options, Run};
-use queue::{Envelope, Queue};
+use queue::{Envelope, Had, Queue};
 use relay::{Extras, Relay, Reply, Route};
 use report::{Fate, Report};
 use saved::Saved;
@@ -158,8 +158,7 @@ struct Outcome {
     /// The recipients that have it, and what to tell the sender. A relay that has DSN (RFC
     /// 3461) tells the sender itself.
     sent: Vec<(Recipient, Option<Fate>)>,
-    /// The addresses among them that an alias which still waits can lead to again.
-    had: Vec<Vec<u8>>,
+    had: Had,
 }
 
 impl Service {
@@ -265,15 +264,31 @@ impl Service {
     /// Whom the recipients lead to, if no mail server of this host takes them. Nobody who
     /// has the message is among them.
     fn expand(&self, envelope: &Envelope) -> Found {
+        let mut theirs = Vec::new();
+        for address in &envelope.had.server {
+            let recipient = Recipient::new(address.clone(), false);
+            self.site.resolve(&recipient, &mut theirs);
+        }
+        // While an alias that the server took cannot be read, nobody knows whom it led to,
+        // and the others wait.
+        let unknown = theirs.iter().find_map(|(to, place)| match place {
+            Err(reply) if reply.later() && !to.direct => Some(reply.clone()),
+            _ => None,
+        });
         let mut found = Vec::new();
         for recipient in &envelope.recipients {
             let recipient = Recipient {
                 direct: recipient.direct || !self.aliases,
                 ..recipient.clone()
             };
-            self.site.resolve(&recipient, &mut found);
+            match &unknown {
+                Some(reply) if !recipient.direct => found.push((recipient, Err(reply.clone()))),
+                _ => self.site.resolve(&recipient, &mut found),
+            }
         }
-        let had: BTreeSet<_> = envelope.had.iter().collect();
+        let theirs = theirs.iter().filter(|(_, place)| place.is_ok());
+        let theirs = theirs.map(|(to, _)| &to.address);
+        let had: BTreeSet<_> = envelope.had.ours.iter().chain(theirs).collect();
         found.retain(|(to, place)| {
             !matches!(place, Ok(Place::Mailbox(_) | Place::Away)) || !had.contains(&to.address)
         });
@@ -291,13 +306,15 @@ impl Service {
         let mut closed = None;
         // A mail server would send the message again to those who have it, and does not
         // know of parts that failed.
-        let ours =
-            !envelope.had.is_empty() || envelope.recipients.iter().any(|r| r.failed.is_some());
+        let failed = envelope.recipients.iter().any(|r| r.failed.is_some());
+        let ours = failed || !envelope.had.ours.is_empty();
         if self.route.here() && !ours {
             let to = envelope.recipients.clone();
             match self.connect(&to) {
                 Ok(relay) => {
                     self.relay(relay, envelope, to, message, &mut outcome);
+                    let sent = outcome.sent.iter();
+                    outcome.had.server = sent.map(|(r, _)| r.address.clone()).collect();
                     return outcome;
                 }
                 Err(reply) => closed = Some(reply),
@@ -331,12 +348,12 @@ impl Service {
                 }
             }
         }
-        outcome.had = outcome
+        outcome.had.ours = outcome
             .sent
             .iter()
             .map(|(r, _)| r.address.clone())
             .collect();
-        nowhere.retain(|one| !outcome.had.contains(&one.0.address));
+        nowhere.retain(|one| !outcome.had.ours.contains(&one.0.address));
         outcome.sent.append(&mut nowhere);
         outcome
     }
@@ -438,7 +455,7 @@ impl Service {
             created,
             sender: Vec::new(),
             recipients: vec![Recipient::new(to.clone(), false)],
-            had: Vec::new(),
+            had: Had::default(),
             notify: None,
             headers: None,
             key: Vec::new(),
@@ -649,7 +666,7 @@ impl Service {
             created,
             sender,
             recipients,
-            had: Vec::new(),
+            had: Had::default(),
             notify: set.notify,
             headers: set.headers,
             key: set.key,
@@ -774,7 +791,7 @@ impl Service {
         if settled.later.is_empty() {
             return self.queue.remove(&envelope.id);
         }
-        waiting.wait_for(&settled.later, &[]);
+        waiting.wait_for(&settled.later, &Had::default());
         self.queue.write(&waiting)
     }
 
@@ -892,7 +909,7 @@ impl Service {
 #[derive(Default)]
 struct Settled {
     sent: Vec<(Recipient, Option<Fate>)>,
-    had: Vec<Vec<u8>>,
+    had: Had,
     later: Vec<(Recipient, Reply)>,
     never: Vec<(Recipient, Reply)>,
 }
@@ -913,12 +930,13 @@ impl Envelope {
     }
 
     /// Keep it for these, while others have had it.
-    fn wait_for(&mut self, later: &[(Recipient, Reply)], had: &[Vec<u8>]) {
+    fn wait_for(&mut self, later: &[(Recipient, Reply)], had: &Had) {
         self.recipients = later.iter().map(|(r, _)| r.clone()).collect();
-        self.had.extend_from_slice(had);
+        self.had.ours.extend_from_slice(&had.ours);
+        self.had.server.extend_from_slice(&had.server);
         // Only an alias leads to somebody who has it.
         if self.recipients.iter().all(|r| r.direct) {
-            self.had.clear();
+            self.had = Had::default();
         }
         self.reason = later
             .last()

@@ -10,7 +10,9 @@ kind. Without a kind, list the limits of the system on all kinds, and how much
 of each is in use. Operands are ignored.
 .PP
 POSIX objects are the files that Linux shows in /dev/shm and /dev/mqueue. A
-queue or a semaphore is listed when the caller may read it.
+queue or a semaphore is listed when the caller may read it. As with util\-linux,
+everything in /dev/shm but the semaphores counts as shared memory, also a
+directory or a named pipe.
 .SH KINDS
 .TP
 \fB\-m\fR, \fB\-\-shmems\fR
@@ -137,6 +139,8 @@ The value of a POSIX semaphore.
 .TP
 \fBRESOURCE, DESCRIPTION, LIMIT, USED, USE%\fR
 A limit and its use. A dash stands for what the system does not count or publish.
+As with util\-linux, the use of MQUMNI counts the POSIX queues that the caller may
+read. For all queues of the system, ask as root.
 .SH EXIT STATUS
 0 on success, also when no object has the given ID or name, and 1 on an error.
 .SH DIFFERENCES

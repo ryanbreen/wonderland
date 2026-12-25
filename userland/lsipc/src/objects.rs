@@ -219,7 +219,8 @@ impl View {
         let file = entry.file_name().into_encoded_bytes();
         let semaphore = file.strip_prefix(b"sem.");
         let status = fs::metadata(entry.path()).ok()?;
-        // Anybody can make a named pipe in /dev/shm, and to open one waits.
+        // Anybody can make a named pipe in /dev/shm, and to open one waits. The
+        // original lists all kinds of files as shared memory, which is not opened.
         if kind != Kind::PosixMemory && !status.is_file() {
             return None;
         }
@@ -293,6 +294,7 @@ impl View {
                 let path = self.root.join("proc/sys/fs/mqueue").join(name);
                 fs::read_to_string(path).ok()?.trim().parse().ok()
             };
+            // The original too counts those that the caller may read.
             let used = self.objects(Kind::PosixQueues)?.map_or(0, |queues| queues.len() as u64);
             let most = limit("queues_max");
             let about = "Number of POSIX message queues";

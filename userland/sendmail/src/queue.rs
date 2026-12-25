@@ -29,6 +29,16 @@ pub const LIMIT: u64 = 8 << 20;
 /// The room that an envelope gets for the reason of a delay.
 const ROOM: usize = 16 << 10;
 
+/// Who has the message, while an alias waits that can lead to them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Had {
+    /// The addresses that it was sent to after the aliases.
+    pub ours: Vec<Vec<u8>>,
+    /// The recipients that a mail server of this host took. It has gone through the
+    /// aliases for them, so each stands for all that its alias leads to.
+    pub server: Vec<Vec<u8>>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Envelope {
     pub id: String,
@@ -36,8 +46,7 @@ pub struct Envelope {
     pub created: i64,
     pub sender: Vec<u8>,
     pub recipients: Vec<Recipient>,
-    /// The addresses that have the message, while an alias waits that can lead to them.
-    pub had: Vec<Vec<u8>>,
+    pub had: Had,
     /// -N, as RFC 3461 writes it.
     pub notify: Option<String>,
     /// -R: whether a report holds only the header.
@@ -55,13 +64,18 @@ fn wrong(text: &str) -> io::Error {
 }
 
 impl Envelope {
-    /// The size that it can grow to when it is tried, and leads to `found`.
+    /// The size that it can grow to when it is tried, and leads to `found`. Those take
+    /// the place of the recipients that led there, unless a mail server gets the message.
     pub fn room(&self, found: &Found) -> usize {
-        let line = |(to, _): &(Recipient, _)| {
+        let line = |to: &Recipient| {
             let failed = to.failed.as_ref();
             to.address.len() + 2 + failed.map_or(0, |r| r.to_string().len() + 2)
         };
-        self.encode().len() + found.iter().map(line).sum::<usize>() + ROOM
+        let old: usize = self.recipients.iter().map(line).sum();
+        let new: usize = found.iter().map(|(to, _)| line(to)).sum();
+        // The new reason comes in place of the old one too.
+        let rest = self.encode().len() - old - self.reason.len();
+        rest + old.max(new) + ROOM
     }
 
     fn encode(&self) -> Vec<u8> {
@@ -84,8 +98,11 @@ impl Envelope {
                 &recipient.address,
             );
         }
-        for address in &self.had {
+        for address in &self.had.ours {
             line(b'A', address);
+        }
+        for address in &self.had.server {
+            line(b'B', address);
         }
         if let Some(notify) = &self.notify {
             line(b'N', notify.as_bytes());
@@ -110,7 +127,7 @@ impl Envelope {
             created: 0,
             sender: Vec::new(),
             recipients: Vec::new(),
-            had: Vec::new(),
+            had: Had::default(),
             notify: None,
             headers: None,
             key: Vec::new(),
@@ -142,7 +159,8 @@ impl Envelope {
                         remote: false,
                     });
                 }
-                b'A' => envelope.had.push(value.to_vec()),
+                b'A' => envelope.had.ours.push(value.to_vec()),
+                b'B' => envelope.had.server.push(value.to_vec()),
                 b'N' => envelope.notify = Some(string(value)),
                 b'H' => envelope.headers = Some(value == b"1"),
                 b'V' => envelope.key = value.to_vec(),
@@ -386,7 +404,10 @@ mod tests {
             created: 1_798_170_731,
             sender: b"me@here".to_vec(),
             recipients: vec![to("one@a", false), failed, to("two@b", true)],
-            had: vec![b"three@c".to_vec()],
+            had: Had {
+                ours: vec![b"three@c".to_vec()],
+                server: vec![b"four".to_vec()],
+            },
             notify: Some("NEVER".into()),
             headers: Some(true),
             key: b"k".to_vec(),
@@ -430,5 +451,29 @@ mod tests {
         queue.remove(&envelope.id).unwrap();
         assert_eq!(queue.list().unwrap(), ["X1", "X2"]);
         fs::remove_dir_all(directory).unwrap();
+    }
+
+    /// What fits once goes on to fit, however often the relay is away.
+    #[test]
+    fn those_who_wait_count_once() {
+        let member = |i| Recipient::new(format!("{i:0>250}@far.example").into_bytes(), true);
+        let found: Found = (0..20_000).map(|i| (member(i), Ok(Place::Away))).collect();
+        let mut envelope = Envelope {
+            id: "X1".into(),
+            created: 1,
+            sender: b"me@here".to_vec(),
+            recipients: vec![Recipient::new(b"team".to_vec(), false)],
+            had: Had::default(),
+            notify: None,
+            headers: None,
+            key: Vec::new(),
+            errors: b'm',
+            reason: String::new(),
+        };
+        let first = envelope.room(&found);
+        assert!((5 << 20..LIMIT as usize).contains(&first), "{first}");
+        envelope.recipients = found.iter().map(|(to, _)| to.clone()).collect();
+        envelope.reason = "Deferred: Connection refused".into();
+        assert!((envelope.encode().len()..=first).contains(&envelope.room(&found)));
     }
 }

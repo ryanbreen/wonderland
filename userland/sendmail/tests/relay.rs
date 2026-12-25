@@ -212,10 +212,11 @@ fn a_queue_that_cannot_be_written_sends_nothing() {
 }
 
 /// The folder with a queue and aliases, a relay, and a run of the queue. The relay's name
-/// is not that of this host, which would do without our aliases.
+/// is not that of this host, which would do without our aliases, unless a test says so.
 struct Post {
     folder: std::path::PathBuf,
     relay: TcpListener,
+    host: &'static str,
 }
 impl Post {
     fn new(name: &str, aliases: &str) -> Self {
@@ -225,14 +226,24 @@ impl Post {
         let aliases = aliases.replace("LIST", &folder.join("list").display().to_string());
         std::fs::write(folder.join("aliases"), aliases).unwrap();
         let relay = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-        Self { folder, relay }
+        Self {
+            folder,
+            relay,
+            host: "0.0.0.0",
+        }
+    }
+    fn command(&self, port: u16, args: &[&str]) -> Command {
+        let mut command = sendmail(&self.folder.join("queue"), port, args);
+        command
+            .arg(format!("-oA{}", self.folder.join("aliases").display()))
+            .env("SMTPHOST", self.host);
+        command
     }
     /// What the relay got from this command, which gives it one connection.
     fn send(&self, args: &[&str], input: &[u8]) -> Vec<u8> {
         let port = self.relay.local_addr().unwrap().port();
-        let mut child = sendmail(&self.folder.join("queue"), port, args)
-            .arg(format!("-oA{}", self.folder.join("aliases").display()))
-            .env("SMTPHOST", "0.0.0.0")
+        let mut child = self
+            .command(port, args)
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -267,6 +278,37 @@ fn a_list_that_comes_back_sends_nobody_a_second_copy() {
     assert_eq!(post.waiting(), 2);
     std::fs::remove_file(&list).unwrap();
     std::fs::write(&list, "two@example.invalid\n").unwrap();
+    let got = post.send(&["-q"], b"");
+    assert_eq!(count(&got, b"RCPT TO:<two@"), 1);
+    assert_eq!(count(&got, b"RCPT TO:"), 1, "{}", got.escape_ascii());
+    assert_eq!(post.waiting(), 0);
+}
+
+/// The mail server of this host took the message for staff, and is away when the alias
+/// that it put off is ours to read.
+#[test]
+fn nobody_gets_a_second_copy_when_the_mail_server_goes_away() {
+    let aliases = "staff: :include:LIST\n4team: one@example.invalid, two@example.invalid\n";
+    let mut post = Post::new("server", aliases);
+    post.host = "127.0.0.1";
+    let list = post.folder.join("list");
+    std::os::unix::fs::symlink(&list, &list).unwrap();
+    let args = ["-i", "-f<>", "staff", "4team"];
+    let got = post.send(&args, b"Subject: s\n\nbody\n");
+    assert_eq!(count(&got, b"RCPT TO:"), 2);
+    let waiting = |port| {
+        assert!(post.command(port, &["-q"]).status().unwrap().success());
+        let out = post.command(port, &["-bp"]).output().unwrap();
+        String::from_utf8(out.stdout).unwrap()
+    };
+    // Nobody listens at this port. Whom staff led to is not known at first.
+    let shown = waiting(9);
+    assert!(shown.contains("\t <4team@"), "{shown}");
+    std::fs::remove_file(&list).unwrap();
+    std::fs::write(&list, "one@example.invalid\n").unwrap();
+    let shown = waiting(9);
+    assert!(shown.contains("\t <two@example.invalid>\n"), "{shown}");
+    assert_eq!(shown.matches("\t <").count(), 1, "{shown}");
     let got = post.send(&["-q"], b"");
     assert_eq!(count(&got, b"RCPT TO:<two@"), 1);
     assert_eq!(count(&got, b"RCPT TO:"), 1, "{}", got.escape_ascii());
