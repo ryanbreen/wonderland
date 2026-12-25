@@ -3,29 +3,21 @@ use edit::Defaults;
 use std::io::Read;
 
 fn input(a: &Args) -> Result<Secret> {
-    let mut source: Box<dyn Read> = match a.0.operands.as_slice() {
+    let source: Box<dyn Read> = match a.0.operands.as_slice() {
         [] => Box::new(io::stdin()),
         [file] if file.as_bytes() == b"-" => Box::new(io::stdin()),
-        [file] => Box::new(fs::File::open(file).map_err(ioerr)?),
+        [file] => {
+            let why = |e| format!("{}: {}", shown(file.as_bytes()), bu_diag::file_error(&e));
+            Box::new(fs::File::open(file).map_err(why)?)
+        }
         _ => return Err(Kind::Combination.with("expected at most one input file")),
     };
-    const LIMIT: usize = 1 << 20;
-    let mut data = Secret(vec![0; LIMIT + 1]);
-    let mut used = 0;
-    while used <= LIMIT {
-        let n = source.read(&mut data.0[used..]).map_err(ioerr)?;
-        if n == 0 {
-            data.0.truncate(used);
-            return Ok(data);
-        }
-        used += n;
-    }
-    Err("batch exceeds 1 MiB".into())
+    passwords::whole(source)
 }
 
-pub(super) fn groups(db: &mut Db, a: &Args) -> Result<()> {
+pub(super) fn groups(root: &Path, db: &mut Db, a: &Args) -> Result<()> {
     passwords::one_form(a)?;
-    let method = passwords::Method::asked(a)?;
+    let method = passwords::Method::asked("chgpasswd", a, &edit::Defaults::load(root)?)?;
     let data = input(a)?;
     for (i, line) in data.0.split_inclusive(|b| *b == b'\n').enumerate() {
         let line = line.strip_suffix(b"\n").unwrap_or(line);
@@ -42,10 +34,8 @@ pub(super) fn groups(db: &mut Db, a: &Args) -> Result<()> {
                 i + 1
             )
         })?;
-        let table = groups::protected(db);
-        let row = lookup(table, group)?;
         let value = &line[split + 1..];
-        table[row][1] = if a.has("encrypted") {
+        let hash = if a.has("encrypted") {
             if value.is_empty() || value.contains(&b':') || value.iter().any(u8::is_ascii_control) {
                 return Err("invalid password field".into());
             }
@@ -53,6 +43,7 @@ pub(super) fn groups(db: &mut Db, a: &Args) -> Result<()> {
         } else {
             method.hash(value)?
         };
+        db.set_group_password(group, &hash)?;
     }
     Ok(())
 }
@@ -78,87 +69,54 @@ pub(super) fn membership(db: &mut Db, a: &Args, group: &[u8]) -> Result<()> {
     if let Some(login) = a.get("add") {
         user_row(&db.users, name(login)?)?;
     }
-    let mut list = members(&db.groups[i][3]).collect::<Vec<_>>();
-    if let Some(user) = a.get("add") {
-        if list.contains(&user) {
-            return Err("already a member".into());
-        }
-        list.push(user)
-    } else if let Some(user) = a.get("delete") {
-        let admin = db.secrets.as_ref().is_some_and(|rows| {
-            rows.iter()
-                .any(|r| r[0] == group && members(&r[2]).any(|m| m == user))
-        });
-        if !list.contains(&user) && !admin {
-            return Err("not a member".into());
-        }
-        list.retain(|m| *m != user);
-    } else {
-        list.clear()
-    }
-    db.groups[i][3] = list.join(&b',');
-    if let Some(table) = &mut db.secrets {
+    let list = &mut db.groups[i][3];
+    let mut secret = db.secrets.as_mut().map(|table| {
         let j = index(table, group).unwrap_or_else(|| {
-            table.push(vec![group.to_vec(), b"!".to_vec(), vec![], vec![]]);
+            table.push(vec![group.to_vec(), b"!".to_vec(), vec![], list.clone()]);
             table.len() - 1
         });
-        table[j][3] = db.groups[i][3].clone();
-        if let Some(user) = a.get("delete") {
-            table[j][2] = members(&table[j][2])
-                .filter(|m| *m != user)
-                .collect::<Vec<_>>()
-                .join(&b',');
+        &mut table[j]
+    });
+    let lists = |list: &[u8], user: &[u8]| members(list).any(|m| m == user);
+    let protected = |user| secret.as_ref().is_some_and(|row| row[2..].iter().any(|list| lists(list, user)));
+    match (a.get("add"), a.get("delete")) {
+        (Some(user), _) if lists(list, user) => return Err("already a member".into()),
+        (_, Some(user)) if !lists(list, user) && !protected(user) => return Err("not a member".into()),
+        _ => {}
+    }
+    // The two files can name different members, and each keeps its own.
+    for list in [&mut *list].into_iter().chain(secret.as_mut().map(|row| &mut row[3])) {
+        match a.get("add").or(a.get("delete")) {
+            Some(user) => edit::update_list(list, user, Some(user), Some(a.has("add"))),
+            None => list.clear(),
         }
     }
-    db.validate_edit()
+    if let (Some(user), Some(row)) = (a.get("delete"), secret) {
+        edit::update_list(&mut row[2], user, None, None);
+    }
+    Ok(())
 }
 
-pub(super) fn expiry(db: &mut Db, a: &Args, uid: u32, login: &[u8]) -> Result<()> {
-    if a.has("check") && a.has("force") {
-        return Err(Kind::Combination.with("options -c and -f conflict"));
-    }
-    if !a.has("check") && !a.has("force") {
-        return Err(Kind::Combination.with("choose check or force"));
-    }
-    let line = db.passwords[lookup(&db.passwords, login)?].join(&b':');
-    let row = parse::Shadow::parse(&line).ok_or("invalid shadow entry")?;
-    let today = ac::today();
-    if row.expired(today) {
-        return Err("account expired".into());
-    }
-    match row.password_age(today) {
-        parse::PasswordAge::Inactive => Err("password inactive".into()),
-        parse::PasswordAge::ChangeRequired if a.has("force") => {
-            passwords::change(db, a, uid, login)
-        }
-        parse::PasswordAge::ChangeRequired => Err(Kind::Other.with("")),
-        parse::PasswordAge::Current => {
-            if let (Some(last), Some(max), Some(warn)) =
-                (row.last_change, row.maximum, parse::id(row.fields[5]))
-            {
-                let left = last.saturating_add(max).saturating_sub(today);
-                if left <= warn {
-                    bu_sys::println!("Your password will expire in {left} days.");
-                }
-            }
-            Ok(())
-        }
-    }
-}
-
-pub(crate) fn aging(c: &Defaults, system: bool, user: &[u8], hash: &[u8]) -> Row {
-    let age = |key| if system { vec![] } else { c.days(key) };
+pub(crate) fn aging(c: &Defaults, user: &[u8], hash: &[u8]) -> Row {
     vec![
         user.to_vec(),
         hash.to_vec(),
         change_day().to_string().into_bytes(),
-        age("PASS_MIN_DAYS"),
-        age("PASS_MAX_DAYS"),
-        age("PASS_WARN_AGE"),
+        c.days("PASS_MIN_DAYS"),
+        c.days("PASS_MAX_DAYS"),
+        c.days("PASS_WARN_AGE"),
         vec![],
         vec![],
         vec![],
     ]
+}
+
+/// The same for a password that is about to change. Nothing says when it was set, so
+/// no minimum age holds it.
+pub(crate) fn undated(c: &Defaults, user: &[u8], hash: &[u8]) -> Row {
+    let mut row = aging(c, user, hash);
+    row[2].clear();
+    row
 }
 
 /// The primary group of a new account, which is made when it does not exist. With
@@ -239,18 +197,21 @@ pub(super) fn users(root: &Path, db: &mut Db, a: &Args) -> Result<Vec<(usize, us
             }
             i
         } else {
+            // The name of a user asks for the ID of that one, which both then have.
+            let shared = parse::id(uid).is_none() && !uid.is_empty();
             let id = if uid.is_empty() {
-                c.id(&db.users, "UID", system, None)?
+                c.id(&db.users, "UID", system, None).map_err(on_line("user"))?
             } else if let Some(id) = parse::id(uid) {
                 id
             } else {
                 let i = user_row(&db.users, uid).map_err(on_line("user"))?;
                 number(&db.users[i][2])?
             };
-            if id == 0 || db.users.iter().any(|r| parse::id(&r[2]) == Some(id)) {
+            if !shared && (id == 0 || db.users.iter().any(|r| parse::id(&r[2]) == Some(id))) {
                 return Err(Kind::IdTaken.with("ID reserved or already in use"));
             }
             db.reserve_login(user)?;
+            db.passwords.retain(|row| row[0] != user);
             let gid = primary(db, &c, a, (user, id), group).map_err(on_line("group"))?;
             edit::login_name(badname, user).map_err(on_line("user"))?;
             db.users.push(vec![
@@ -262,7 +223,7 @@ pub(super) fn users(root: &Path, db: &mut Db, a: &Args) -> Result<Vec<(usize, us
                 home.to_vec(),
                 shell.to_vec(),
             ]);
-            db.passwords.push(aging(&c, system, user, b"!"));
+            db.passwords.push(aging(&c, user, b"!"));
             db.users.len() - 1
         };
         if !system {
@@ -274,7 +235,7 @@ pub(super) fn users(root: &Path, db: &mut Db, a: &Args) -> Result<Vec<(usize, us
             homes.push((line_no, i));
         }
         if !password.is_empty() {
-            let j = lookup(&db.passwords, user)?;
+            let j = db.password(user, |user| aging(&c, user, b""))?;
             db.passwords[j][1] = passwords::Method::default().hash(password)?;
             db.passwords[j][2] = change_day().to_string().into_bytes();
         }

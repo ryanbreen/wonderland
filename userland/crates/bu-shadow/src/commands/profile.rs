@@ -49,8 +49,16 @@ fn greet(what: &str, user: &[u8]) -> Result<()> {
 
 /// Ask for a value. An empty line, and the end of the input, keep the old one,
 /// and a line of blanks clears it.
-fn ask(label: &str, old: &[u8]) -> Result<Vec<u8>> {
+pub(in crate) fn ask(label: &str, old: &[u8]) -> Result<Vec<u8>> {
     say(&[b"\t", label.as_bytes(), b" [", old, b"]: "].concat())?;
+    let line = answer()?;
+    Ok(match line.strip_suffix(b"\n") {
+        None | Some([]) => old.to_vec(),
+        Some(line) => line.trim_ascii().to_vec(),
+    })
+}
+/// The next line, with its end unless the input ends there.
+fn answer() -> Result<Vec<u8>> {
     let mut line = Vec::new();
     editor::interruptible(|| {
         let mut input = io::stdin().lock().take(1026);
@@ -60,10 +68,45 @@ fn ask(label: &str, old: &[u8]) -> Result<Vec<u8>> {
     if line.len() > 1025 {
         return Err("oversized input".into());
     }
-    Ok(match line.strip_suffix(b"\n") {
-        None | Some([]) => old.to_vec(),
-        Some(line) => line.trim_ascii().to_vec(),
-    })
+    Ok(line)
+}
+/// The public profile of a new account, asked until the caller agrees with it, as
+/// adduser(8) does through chfn(1). The end of the input agrees too.
+pub(super) fn agreed(user: &[u8]) -> Result<Vec<u8>> {
+    let mut agreed = Vec::new();
+    loop {
+        let profile = every_field(user, &agreed)?;
+        if let Err(why) = check_fields(&profile) {
+            bu_sys::eprintln!("adduser: {why}");
+            continue;
+        }
+        agreed = joined(profile);
+        loop {
+            say(b"Is the information correct? [Y/n] ")?;
+            match answer()?.trim_ascii() {
+                b"" | b"y" | b"Y" => return Ok(agreed),
+                b"n" | b"N" => break,
+                _ => {}
+            }
+        }
+    }
+}
+/// Ask for all five parts of a profile.
+fn every_field(user: &[u8], old: &[u8]) -> Result<Vec<Vec<u8>>> {
+    greet("user information", user)?;
+    let labels = LABELS.into_iter().chain(["Other"]);
+    parts(old).iter().zip(labels).map(|(old, label)| ask(label, old)).collect()
+}
+fn parts(profile: &[u8]) -> Vec<Vec<u8>> {
+    let mut parts: Vec<_> = profile.splitn(5, |b| *b == b',').map(<[u8]>::to_vec).collect();
+    parts.resize(5, vec![]);
+    parts
+}
+fn joined(mut profile: Vec<Vec<u8>>) -> Vec<u8> {
+    if profile[4].is_empty() {
+        profile.pop();
+    }
+    profile.join(&b',')
 }
 fn allowed(root: &Path, uid: u32) -> Result<Vec<u8>> {
     if uid == 0 {
@@ -130,13 +173,20 @@ pub(super) fn change(
     uid: u32,
     user: &[u8],
 ) -> Result<()> {
-    if uid != 0 {
-        let shadow = &db.passwords[lookup(&db.passwords, user)?];
-        passwords::verify(&shadow[1], &passwords::prompt("Password: ")?)?;
-    }
     let i = lookup(&db.users, user)?;
+    let hash = db.hash(&db.users[i]).to_vec();
+    // What the caller may not change is refused before the password.
+    let known = || match uid {
+        0 => Ok(()),
+        _ => passwords::verify(&hash, &passwords::answer("Password: ")?),
+    };
     let row = &mut db.users[i];
     if tool == "chsh" {
+        if uid != 0 && !shells(root)?.contains(&row[6]) {
+            let text = format!("You may not change the shell for '{}'.", shown(user));
+            return Err(Failure::whole(1, text));
+        }
+        known()?;
         let shell = match a.get("shell") {
             Some(s) => s.to_vec(),
             None => {
@@ -156,10 +206,6 @@ pub(super) fn change(
             return Err("expected an absolute shell path".into());
         }
         let list = shells(root)?;
-        if uid != 0 && !list.contains(&row[6]) {
-            let user = shown(user);
-            return Err(format!("You may not change the shell for '{user}'.").into());
-        }
         if uid != 0 && !list.contains(&shell) {
             return Err(format!("{} is an invalid shell", shown(&shell)).into());
         }
@@ -186,22 +232,20 @@ pub(super) fn change(
     let other = a.get("other");
     let interactive = other.is_none() && fields.iter().all(Option::is_none);
     let valid = allowed(root, uid)?;
-    if valid.is_empty() || uid != 0 && other.is_some() {
-        return Err("Permission denied.".into());
+    let barred = |i: usize| fields[i].is_some() && !valid.contains(&b"frwh"[i]);
+    if valid.is_empty() || uid != 0 && other.is_some() || (0..4).any(barred) {
+        return Err(denied(tool));
     }
-    if interactive {
+    known()?;
+    let mut profile = parts(&row[4]);
+    if interactive && uid == 0 {
+        profile = every_field(user, &row[4])?;
+    } else if interactive {
         greet("user information", user)?;
     }
-    let mut profile: Vec<_> = row[4]
-        .splitn(5, |b| *b == b',')
-        .map(<[u8]>::to_vec)
-        .collect();
-    profile.resize(5, vec![]);
-    for (i, value) in fields.into_iter().enumerate() {
+    // What root was asked for is there.
+    for (i, value) in fields.into_iter().enumerate().filter(|_| !interactive || uid != 0) {
         if !valid.contains(&b"frwh"[i]) {
-            if value.is_some() {
-                return Err("Permission denied.".into());
-            }
             if interactive {
                 say(&[b"\t", LABELS[i].as_bytes(), b": ", &profile[i], b"\n"].concat())?;
             }
@@ -211,16 +255,11 @@ pub(super) fn change(
             profile[i] = v.to_vec();
         }
     }
-    if interactive && uid == 0 {
-        profile[4] = ask("Other", &profile[4])?;
-    } else if let Some(other) = other {
+    if let Some(other) = other {
         profile[4] = other.to_vec();
     }
     check_fields(&profile)?;
-    if profile[4].is_empty() {
-        profile.pop();
-    }
-    row[4] = profile.join(&b',');
+    row[4] = joined(profile);
     // getpwent packs these five strings, each with a trailing NUL.
     let packed: usize = [0, 1, 4, 5, 6].iter().map(|&i| row[i].len() + 1).sum();
     if packed > 1024 {

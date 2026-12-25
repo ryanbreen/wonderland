@@ -12,7 +12,6 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub type Result<T> = std::result::Result<T, String>;
-pub(crate) const MAX_DATABASE: u64 = 1024 * 1024;
 static WRITER: Mutex<()> = Mutex::new(());
 pub(crate) fn io<T>(r: std::io::Result<T>) -> Result<T> {
     r.map_err(|e| bu_sys::errno::reason(&e))
@@ -82,13 +81,23 @@ fn checked_as(path: &Path, directory: bool, mode: u32, ids: (u32, u32)) -> Resul
 }
 /// The group and the mode for a new copy of an account file. Shadow and gshadow
 /// keep those they have, which are usually the group `shadow` and 0640. A new
-/// one of the two takes them from the other.
+/// one of the two takes them from the other, or has the group `shadow` of group(5),
+/// whose programs then read it for a user.
 fn placement(etc: &Path, name: &str, mode: u32) -> (u32, u32) {
+    let secret = matches!(name, "shadow" | "gshadow");
+    let readers = || {
+        let groups = fs::read(etc.join("group")).ok().filter(|_| secret)?;
+        let mut lines = groups.split(|b| *b == b'\n');
+        let id = lines.find_map(|line| line.strip_prefix(b"shadow:"))?.split(|b| *b == b':').nth(1);
+        Some((parse::id(id?)?, 0o640))
+    };
     [name, "shadow", "gshadow"]
         .iter()
         .filter_map(|file| fs::symlink_metadata(etc.join(file)).ok())
         .find(|m| readable_secret(name, mode, m, owner()))
-        .map_or((group_owner(), mode), |m| (m.gid(), m.mode() & 0o777))
+        .map(|m| (m.gid(), m.mode() & 0o777))
+        .or_else(readers)
+        .unwrap_or((group_owner(), mode))
 }
 fn place(file: &File, (group, mode): (u32, u32)) -> Result<()> {
     if bu_sys::user_ids().1 == 0 {
@@ -372,19 +381,13 @@ fn read_bytes(root: &Path, name: &str, mode: u32) -> Result<Vec<u8>> {
         Ok(m) if readable_secret(name, mode, &m, owner()) => m,
         _ => checked(&path, false, mode)?,
     };
-    if m.len() > MAX_DATABASE {
-        return Err("account database too large".into());
-    }
-    let file = io(File::open(&path))?;
+    let mut file = io(File::open(&path))?;
     let opened = io(file.metadata())?;
     if (m.dev(), m.ino()) != (opened.dev(), opened.ino()) {
         return Err("account database changed during open".into());
     }
     let mut out = Vec::new();
-    io(file.take(MAX_DATABASE + 1).read_to_end(&mut out))?;
-    if out.len() as u64 > MAX_DATABASE {
-        return Err("account database too large".into());
-    }
+    io(file.read_to_end(&mut out))?;
     Ok(out)
 }
 /// Write an account or policy file with final metadata, fsync, rename, then fsync `/etc`.

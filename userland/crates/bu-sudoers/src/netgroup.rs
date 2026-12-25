@@ -120,7 +120,7 @@ impl Netgroups {
         Self { groups, domain }
     }
 
-    pub fn has(&self, name: &[u8]) -> bool {
+    pub fn knows(&self, name: &[u8]) -> bool {
         self.groups.contains_key(name)
     }
     /// The hosts and the users of a netgroup, with those of the groups in it, as
@@ -147,13 +147,12 @@ impl Netgroups {
         }
         found
     }
-    pub fn has_user(&self, name: &[u8], own: &[u8]) -> bool {
+    /// Whether a netgroup has a triple for this host and this user. A field that is
+    /// not known, or does not count, matches.
+    pub fn has(&self, name: &[u8], host: impl Fn(&[u8]) -> bool, own: Option<&[u8]>) -> bool {
+        let user = |user: &[u8]| user.is_empty() || own.is_none_or(|own| own == user);
         let mut pairs = self.pairs(name).into_iter();
-        pairs.any(|(_, user)| user.is_empty() || user == own)
-    }
-    pub fn has_host(&self, name: &[u8], is_own: impl Fn(&[u8]) -> bool) -> bool {
-        let mut pairs = self.pairs(name).into_iter();
-        pairs.any(|(host, _)| host.is_empty() || is_own(host))
+        pairs.any(|(h, u)| user(u) && (h.is_empty() || host(h)))
     }
     pub fn hosts(&self, name: &[u8]) -> Vec<&[u8]> {
         self.pairs(name).into_iter().map(|(host, _)| host).collect()
@@ -194,15 +193,16 @@ fn members_of_netgroups() {
         ("missing", false, false, false),
     ] {
         let name = name.as_bytes();
-        let got = [groups.has_user(name, b"ann"), groups.has_user(name, b"bob")];
+        let has = |own: &[u8]| groups.has(name, |_| true, Some(own));
+        let got = [has(b"ann"), has(b"bob")];
         assert_eq!(got, [ann, bob], "{}", String::from_utf8_lossy(name));
-        let own = groups.has_host(name, |own| own.eq_ignore_ascii_case(b"box"));
+        let own = groups.has(name, |own| own.eq_ignore_ascii_case(b"box"), None);
         assert_eq!(own, host, "{}", String::from_utf8_lossy(name));
     }
     for (domain, ann) in [("other.dom", true), ("my.dom", false)] {
         let groups = Netgroups::parse(text, Some(domain.into()));
-        assert_eq!(groups.has_user(b"dom", b"ann"), ann);
-        assert!(groups.has_user(b"admins", b"ann"));
+        let has = |name: &[u8]| groups.has(name, |_| true, Some(b"ann"));
+        assert_eq!((has(b"dom"), has(b"admins")), (ann, true));
     }
 }
 

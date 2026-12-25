@@ -12,7 +12,6 @@ list-or-validate	run	unprivileged
 other-user-lists	run	unprivileged
 host-lists	run	unprivileged
 edit	unsupported	privileged
-refuses-askpass	run	unprivileged
 refuses-close-from	unsupported	privileged
 refuses-chdir	unsupported	privileged
 refuses-chroot	unsupported	privileged

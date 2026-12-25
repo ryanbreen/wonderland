@@ -1,11 +1,12 @@
 use super::*;
 use std::{
+    collections::HashMap,
     io::{BufWriter, IsTerminal, Read, Write},
     os::fd::AsFd,
 };
 
 /// The shortest password that a user who is not root may choose.
-pub(super) const LEAST: usize = 8;
+pub(super) const LEAST: usize = 6;
 /// What passwd says after the reason, when it changes nothing.
 fn unchanged() -> Failure {
     let text = "Authentication token manipulation error\npasswd: password unchanged";
@@ -27,7 +28,7 @@ pub(super) fn prompt(message: &str) -> Result<Secret> {
 
 /// Like `prompt`, but without a terminal on standard input the answer is the
 /// next line there.
-fn answer(message: &str) -> Result<Secret> {
+pub(super) fn answer(message: &str) -> Result<Secret> {
     if io::stdin().is_terminal() {
         return prompt(message);
     }
@@ -57,6 +58,23 @@ fn next_line() -> Result<Secret> {
     }
 }
 
+/// The new password of an account that adduser makes. After one that failed, it
+/// asks whether to go on.
+pub(super) fn insisted() -> Result<Vec<u8>> {
+    loop {
+        let refused = match new_password(1, None, &mut answer) {
+            Ok(hash) => return Ok(hash),
+            Err(why) => why,
+        };
+        bu_sys::eprintln!("warn: wrong password given or password retyped incorrectly");
+        bu_sys::print!("Try again? [y/N] ");
+        io::stdout().flush().map_err(ioerr)?;
+        if !next_line().is_ok_and(|line| line.0.eq_ignore_ascii_case(b"y")) {
+            return Err(refused);
+        }
+    }
+}
+
 pub(super) fn verify(stored: &[u8], input: &Secret) -> Result<()> {
     let checked = bu_crypt::check(stored, &input.0);
     if checked.matches {
@@ -76,11 +94,15 @@ impl Default for Method {
     }
 }
 impl Method {
-    /// The method that chpasswd and chgpasswd are asked for. The rounds are those
-    /// of the SHA methods, within the limits of crypt(5), and 0 is the usual number.
-    pub(super) fn asked(a: &Args) -> Result<Self> {
+    /// The method that chpasswd and chgpasswd are asked for, by an option or by
+    /// login.defs. The rounds are those of the SHA methods, within the limits of
+    /// crypt(5), and 0 is the usual number.
+    pub(super) fn asked(tool: &str, a: &Args, c: &edit::Defaults) -> Result<Self> {
+        if a.has("encrypted") {
+            return Ok(Self::default());
+        }
         let rounds = match a.get("sha-rounds") {
-            None => 0,
+            None => c.rounds().unwrap_or(0),
             Some(n) => edit::typed("numeric argument", n)?,
         };
         let rounds = match rounds {
@@ -88,17 +110,31 @@ impl Method {
             n => n.clamp(1000, 999_999_999),
         };
         let sha = |id| Self(format!("${id}$rounds={rounds}$"), 16);
-        Ok(match a.get("crypt-method") {
-            _ if a.has("md5") => Self("$1$".into(), 8),
-            None | Some(b"SHA512") => sha(6),
-            Some(b"SHA256") => sha(5),
-            Some(b"MD5") => Self("$1$".into(), 8),
-            Some(b"DES") => Self(String::new(), 2),
-            Some(other) => {
-                let text = format!("unsupported crypt method: {}", shown(other));
-                return Err(Kind::Option.with(text));
-            }
-        })
+        let known = |name: &[u8]| match name {
+            b"SHA512" => Some(sha(6)),
+            b"SHA256" => Some(sha(5)),
+            b"MD5" => Some(Self("$1$".into(), 8)),
+            b"DES" => Some(Self(String::new(), 2)),
+            _ => None,
+        };
+        if let Some(name) = a.get("crypt-method").or(a.has("md5").then_some(b"MD5")) {
+            let unknown = || Kind::Option.with(format!("unsupported crypt method: {}", shown(name)));
+            return known(name).ok_or_else(unknown);
+        }
+        // For the accounts of this system the original leaves the method to PAM.
+        if tool == "chpasswd" && !a.has("prefix") {
+            return Ok(sha(6));
+        }
+        let old = match c.value("MD5_CRYPT_ENAB", b"no") {
+            b"yes" => &b"MD5"[..],
+            _ => b"SHA512",
+        };
+        let name = c.value("ENCRYPT_METHOD", old);
+        Ok(known(name).unwrap_or_else(|| {
+            let name = shown(name);
+            bu_sys::eprintln!("{tool}: ENCRYPT_METHOD {name} is not supported, using SHA512");
+            sha(6)
+        }))
     }
     pub(super) fn hash(&self, pw: &[u8]) -> Result<Vec<u8>> {
         if !(1..=session::MAX_PASSWORD).contains(&pw.len()) {
@@ -115,12 +151,48 @@ pub(super) fn chosen(pw: &Secret) -> Result<Vec<u8>> {
     }
     Method::default().hash(&pw.0)
 }
-/// Ask for a new password of at least `least` bytes twice, up to three times.
-pub(super) fn new_password(least: usize) -> Result<Vec<u8>> {
-    new_password_from(least, &mut answer)
+/// The hash of a password that the owner of this entry chooses, who has to know the
+/// old one if there is one.
+pub(super) fn own(
+    row: &Row,
+    quiet: bool,
+    ask: &mut dyn FnMut(&str) -> Result<Secret>,
+) -> Result<Vec<u8>> {
+    let mut old = None;
+    if !row[1].is_empty() {
+        if !quiet {
+            bu_sys::println!("Changing password for {}.", shown(&row[0]));
+        }
+        let current = ask("Current password: ").map_err(|_| unchanged())?;
+        verify(&row[1], &current).map_err(|why| {
+            if why.to_string() == bu_crypt::UNCHECKED {
+                bu_sys::eprintln!("passwd: {why}");
+            }
+            unchanged()
+        })?;
+        old = Some(current);
+    }
+    let line = row.join(&b':');
+    let entry = parse::Shadow::parse(&line).ok_or_else(unchanged)?;
+    let today = ac::today();
+    let age = entry.password_age(today);
+    if entry.expired(today) || age == parse::PasswordAge::Inactive {
+        return Err(unchanged());
+    }
+    // One that has to be changed can be, whatever the minimum is, and so can one
+    // from a day to come, which a wrong clock wrote.
+    let early = |(last, min): (u32, u32)| last <= today && today < last.saturating_add(min);
+    if age == parse::PasswordAge::Current && entry.last_change.zip(entry.minimum).is_some_and(early) {
+        bu_sys::eprintln!("You must wait longer to change your password.");
+        return Err(unchanged());
+    }
+    new_password(LEAST, old.as_ref(), ask)
 }
-pub(super) fn new_password_from(
+/// Ask twice for a new password of at least `least` bytes that is not the old one, up
+/// to three times.
+pub(super) fn new_password(
     least: usize,
+    old: Option<&Secret>,
     ask: &mut dyn FnMut(&str) -> Result<Secret>,
 ) -> Result<Vec<u8>> {
     let refuse = |why: &str| {
@@ -141,6 +213,8 @@ pub(super) fn new_password_from(
         }
         if first.0.is_empty() {
             bu_sys::eprintln!("No password has been supplied.");
+        } else if old.is_some_and(|old| old.0 == first.0) {
+            bu_sys::eprintln!("The password has not been changed.");
         } else if first.0.len() < least {
             bu_sys::eprintln!("You must choose a longer password.");
         } else {
@@ -160,14 +234,30 @@ fn given() -> Result<Vec<u8>> {
     bu_sys::eprintln!("{why}");
     Err(unchanged())
 }
+/// The state of a user. Without an entry in shadow(5) it is that of the password.
+fn state(out: &mut impl Write, user: &Row, secret: Option<&Row>, plain: bool) -> Result<()> {
+    let mut row = secret.unwrap_or(&user[..2].to_vec()).clone();
+    if plain {
+        row.truncate(2);
+    }
+    if ac::parse::own_password(&user[1]) {
+        row[1].clone_from(&user[1]);
+    }
+    report(out, &row)
+}
 fn report(out: &mut impl Write, row: &Row) -> Result<()> {
     let state = match row[1].first() {
         None => "NP",
         Some(b'!' | b'*') => "L",
         _ => "P",
     };
+    let login = std::str::from_utf8(&row[0]).map_err(|_| "invalid login")?;
+    if row.len() == 2 {
+        writeln!(out, "{login} {state}").map_err(ioerr)?;
+        return Ok(());
+    }
     let date = if row[2].is_empty() {
-        "-1".into()
+        "never".into()
     } else {
         bu_time::Zone::utc()
             .format(
@@ -180,8 +270,7 @@ fn report(out: &mut impl Write, row: &Row) -> Result<()> {
     let age = |n: usize| parse::id(&row[n]).map(i64::from).unwrap_or(-1);
     writeln!(
         out,
-        "{} {state} {date} {} {} {} {}",
-        std::str::from_utf8(&row[0]).map_err(|_| "invalid login")?,
+        "{login} {state} {date} {} {} {} {}",
         age(3),
         age(4),
         age(5),
@@ -203,56 +292,60 @@ pub(super) fn asks(a: &Args) -> bool {
     !a.has("status") && !updates(a)
 }
 pub(super) fn all(db: &Db, a: &Args, uid: u32) -> Result<()> {
-    if uid != 0 || !a.has("status") || updates(a) || !a.0.operands.is_empty() {
+    if uid != 0 {
+        return Err(denied("passwd"));
+    }
+    if !a.has("status") || updates(a) || !a.0.operands.is_empty() {
         return Err(Kind::Combination.with("incompatible options"));
     }
     let mut out = BufWriter::new(bu_sys::stdout());
-    for user in &db.users {
-        report(&mut out, &db.passwords[lookup(&db.passwords, &user[0])?])?;
+    let secrets: HashMap<_, _> = db.passwords.iter().rev().map(|row| (&row[0], row)).collect();
+    for user in db.public().iter() {
+        let secret = secrets.get(&user[0]).filter(|_| !db.plain);
+        state(&mut out, user, secret.copied(), db.plain)?;
     }
     out.flush().map_err(ioerr).map_err(Failure::from)
 }
 
-pub(super) fn change(db: &mut Db, a: &Args, uid: u32, user: &[u8]) -> Result<()> {
-    let n = user_row(&db.passwords, user)?;
-    let row = &mut db.passwords[n];
+/// What does not depend on an account: the place of -r, and that -k is only for a
+/// new password.
+pub(super) fn check(a: &Args) -> Result<()> {
+    if let Some(place) = a.get("repository").filter(|place| *place != b"files") {
+        return Err(Kind::Option.with(format!("repository {} not supported", shown(place))));
+    }
+    if a.has("keep-tokens") && !asks(a) {
+        return Err(Kind::Combination.with("incompatible options"));
+    }
+    Ok(())
+}
+
+pub(super) fn change(root: &Path, db: &mut Db, a: &Args, uid: u32, user: &[u8]) -> Result<()> {
     if a.has("status") {
         if updates(a) {
             return Err(Kind::Combination.with("incompatible options"));
         }
-        return report(&mut std::io::stdout(), row);
+        let secret = index(&db.passwords, user).map(|j| &db.passwords[j]);
+        return state(&mut std::io::stdout(), &db.users[user_row(&db.users, user)?], secret, db.plain);
     }
+    let c = edit::Defaults::load(root)?;
+    let fresh = if updates(a) { aging } else { undated };
+    let n = db.password(user, |user| fresh(&c, user, b""))?;
+    let plain = db.plain;
+    let row = &mut db.passwords[n];
     if a.has("stdin") && uid != 0 {
         return Err(Kind::Option.with("only root can use --stdin/-s option"));
     }
     if !updates(a) {
-        if uid != 0 {
-            bu_sys::println!("Changing password for {}.", shown(user));
-            let current = answer("Current password: ").map_err(|_| unchanged())?;
-            verify(&row[1], &current).map_err(|why| {
-                if why.to_string() == bu_crypt::UNCHECKED {
-                    bu_sys::eprintln!("passwd: {why}");
-                }
-                unchanged()
-            })?;
-            let today = ac::today();
-            if parse::id(&row[7]).is_some_and(|day| day < today)
-                || parse::id(&row[2])
-                    .zip(parse::id(&row[3]))
-                    .is_some_and(|(last, min)| last != 0 && today < last.saturating_add(min))
-            {
-                return Err("password change not permitted".into());
-            }
-        }
-        row[1] = match a.has("stdin") {
-            true => given()?,
-            false => new_password(if uid == 0 { 1 } else { LEAST })?,
+        row[1] = match (a.has("stdin"), uid) {
+            (true, _) => given()?,
+            (_, 0) if !a.has("keep-tokens") => new_password(1, None, &mut answer)?,
+            _ => own(row, a.has("quiet"), &mut answer)?,
         };
         row[2] = change_day().to_string().into_bytes();
         return Ok(());
     }
     if uid != 0 {
-        return Err("root required".into());
+        return Err(denied("passwd"));
     }
     if ["lock", "unlock", "delete"]
         .iter()
@@ -261,6 +354,9 @@ pub(super) fn change(db: &mut Db, a: &Args, uid: u32, user: &[u8]) -> Result<()>
         > 1
     {
         return Err(Kind::Combination.with("incompatible options"));
+    }
+    if plain && ["expire", "mindays", "maxdays", "inactive", "warndays"].iter().any(|k| a.has(k)) {
+        return Err(age::NO_SHADOW.into());
     }
     if a.has("lock") && !row[1].starts_with(b"!") {
         row[1].insert(0, b'!')
@@ -310,29 +406,37 @@ pub(super) fn one_form(a: &Args) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn batch(db: &mut Db, a: &Args) -> Result<()> {
-    batch_from(db, a, io::stdin().lock())
+/// All lines with passwords. No copy of them stays behind when the room grows.
+pub(super) fn whole(mut source: impl Read) -> Result<Secret> {
+    let mut data = Secret(vec![0; 1 << 16]);
+    let mut used = 0;
+    loop {
+        if used == data.0.len() {
+            let mut wider = Secret(vec![0; used * 2]);
+            wider.0[..used].copy_from_slice(&data.0);
+            data = wider;
+        }
+        let n = source.read(&mut data.0[used..]).map_err(ioerr)?;
+        if n == 0 {
+            data.0.truncate(used);
+            return Ok(data);
+        }
+        used += n;
+    }
 }
-pub(super) fn batch_from(db: &mut Db, a: &Args, mut stdin: impl Read) -> Result<()> {
+
+pub(super) fn batch(root: &Path, db: &mut Db, a: &Args) -> Result<()> {
+    batch_from(root, db, a, io::stdin().lock())
+}
+pub(super) fn batch_from(root: &Path, db: &mut Db, a: &Args, stdin: impl Read) -> Result<()> {
     if !a.0.operands.is_empty() {
         return Err(Kind::Combination.with("unexpected operand"));
     }
     one_form(a)?;
-    let method = Method::asked(a)?;
-    const LIMIT: usize = 1 << 20;
-    let mut input = Secret(vec![0; LIMIT + 1]);
-    let mut used = 0;
-    loop {
-        let n = stdin.read(&mut input.0[used..]).map_err(ioerr)?;
-        if n == 0 {
-            break;
-        }
-        used += n;
-        if used > LIMIT {
-            return Err("batch exceeds 1 MiB".into());
-        }
-    }
-    for (line_no, line) in (1..).zip(input.0[..used].split_inclusive(|b| *b == b'\n')) {
+    let c = edit::Defaults::load(root)?;
+    let method = Method::asked("chpasswd", a, &c)?;
+    let input = whole(stdin)?;
+    for (line_no, line) in (1..).zip(input.0.split_inclusive(|b| *b == b'\n')) {
         let line = line.strip_suffix(b"\n").unwrap_or(line);
         let i = line.iter().position(|b| *b == b':').ok_or_else(|| {
             format!(
@@ -344,7 +448,7 @@ pub(super) fn batch_from(db: &mut Db, a: &Args, mut stdin: impl Read) -> Result<
             format!("line {line_no}: {e}\nchpasswd: error detected, changes ignored")
         };
         user_row(&db.users, user).map_err(refuse)?;
-        let n = user_row(&db.passwords, user).map_err(refuse)?;
+        let n = db.password(user, |user| aging(&c, user, b"")).map_err(refuse)?;
         let value = &line[i + 1..];
         db.passwords[n][1] = if a.has("encrypted") {
             if value.is_empty() || value.contains(&b':') {

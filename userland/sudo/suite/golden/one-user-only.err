@@ -1,5 +1,5 @@
 {prog}: the --user option may be given only once
-usage: sudo [-BbEHnPS] [-kN] [-C num] [-D directory] [-g group] [-p prompt] [-R directory] [-T timeout] [-u user] [VAR=value] [-i | -s] [command [arg ...]]
-usage: sudo -e [-BkNnS] [-C num] [-g group] [-p prompt] [-T timeout] [-u user] file ...
-usage: sudo -l [-BkNnS] [-g group] [-h host] [-p prompt] [-U user] [-u user] [command [arg ...]]
-usage: sudo -v [-BkNnS] [-p prompt] | -h | -K | -k | -V
+usage: sudo [-ABbEHnPS] [-kN] [-C num] [-D directory] [-g group] [-p prompt] [-R directory] [-T timeout] [-u user] [VAR=value] [-i | -s] [command [arg ...]]
+usage: sudo -e [-ABkNnS] [-C num] [-g group] [-p prompt] [-T timeout] [-u user] file ...
+usage: sudo -l [-ABkNnS] [-g group] [-h host] [-p prompt] [-U user] [-u user] [command [arg ...]]
+usage: sudo -v [-ABkNnS] [-p prompt] | -h | -K | -k | -V

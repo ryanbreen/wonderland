@@ -379,6 +379,10 @@ fn whole(read: impl Fn(&mut [u8]) -> Io<usize>) -> Io<Vec<u8>> {
 /// place too. That has another name then, and is not part of the home. A bind mount
 /// shows only in this list, which Linux and Breenix have. Without the list nobody
 /// knows, so nothing may be removed there.
+///
+/// In another root directory, as after chroot(1), the list has only the mounts below
+/// that root. The one of the first process can have the others. Where that does not
+/// tell either, a file system of its own counts as one that is mounted elsewhere.
 pub fn mounted_in(dir: &Path) -> Result<Option<PathBuf>> {
     const TABLE: &str = "/proc/self/mountinfo";
     if !cfg!(any(target_os = "linux", target_os = "breenix")) {
@@ -396,24 +400,53 @@ pub fn mounted_in(dir: &Path) -> Result<Option<PathBuf>> {
             bu_sys::errno::reason(&why)
         )
     })?;
-    Ok(foreign(&table, &dir))
+    let wide = fs::read("/proc/1/mountinfo").unwrap_or_default();
+    let same = |one: Metadata| fs::metadata("/").is_ok_and(|own| id(&own) == id(&one));
+    let whole = fs::metadata("/proc/1/root").is_ok_and(same);
+    Ok(foreign(&mounts(&table), &mounts(&wide), whole, &dir))
 }
-/// The answer of `mounted_in` from the text of the list.
-fn foreign(table: &[u8], dir: &Path) -> Option<PathBuf> {
-    // proc_pid_mountinfo(5): the device, the part of its file system, and the place
-    // of each mount.
-    let mounts = table.split(|&b| b == b'\n').filter_map(|line| {
-        let mut fields = line.split(|&b| b == b' ').skip(2);
-        let (device, part) = (fields.next()?, fields.next()? != b"/");
-        let place = PathBuf::from(OsString::from_vec(unescaped(fields.next()?)));
-        Some((device, part, place))
+struct Mount {
+    /// It is the same for every process that has this mount.
+    number: Vec<u8>,
+    device: Vec<u8>,
+    /// Whether it is only a part of its file system.
+    part: bool,
+    place: PathBuf,
+}
+/// proc_pid_mountinfo(5): the number, that of the mount above it, the device, the
+/// part of its file system, and the place of each mount.
+fn mounts(table: &[u8]) -> Vec<Mount> {
+    let mount = |line: &[u8]| {
+        let mut fields = line.split(|&b| b == b' ');
+        Some(Mount {
+            number: fields.next()?.to_vec(),
+            device: fields.nth(1)?.to_vec(),
+            part: fields.next()? != b"/",
+            place: PathBuf::from(OsString::from_vec(unescaped(fields.next()?))),
+        })
+    };
+    table.split(|&b| b == b'\n').filter_map(mount).collect()
+}
+/// The answer of `mounted_in` from the list of this process and that of the first
+/// one. This one's is `whole` if both have the same root directory.
+fn foreign(own: &[Mount], wide: &[Mount], whole: bool, dir: &Path) -> Option<PathBuf> {
+    let elsewhere = |mount: &Mount| {
+        let mut others = own.iter().filter(|other| other.device == mount.device);
+        if others.any(|other| other.place != dir) {
+            return true;
+        }
+        if whole {
+            return false;
+        }
+        // Without this very mount, the first process has other ones altogether.
+        let mut same = wide.iter().filter(|other| other.device == mount.device);
+        !wide.iter().any(|other| other.number == mount.number)
+            || same.any(|other| other.number != mount.number)
+    };
+    let found = own.iter().find(|mount| {
+        mount.place.starts_with(dir) && (mount.place != dir || mount.part || elsewhere(mount))
     });
-    let mounts: Vec<_> = mounts.collect();
-    let elsewhere = |device| mounts.iter().any(|(own, _, place)| *own == device && place != dir);
-    let found = mounts.iter().find(|(device, part, place)| {
-        place.starts_with(dir) && (place != dir || *part || elsewhere(*device))
-    });
-    found.map(|(.., place)| place.clone())
+    found.map(|mount| mount.place.clone())
 }
 /// proc(5): a blank, a line break, or a backslash is a backslash and three octal
 /// digits there.
@@ -524,11 +557,24 @@ mod tests {
         let table = b"20 1 8:1 / / rw - ext4 /dev/sda1 rw\n21 20 8:2 / /srv/data rw - ext4 /dev/sdb1 rw\n\
             22 20 8:2 / /home/ann rw - ext4 /dev/sdb1 rw\n23 20 8:3 / /home/bob rw - ext4 /dev/sdc1 rw\n\
             24 20 8:1 /srv/part /home/cat rw - ext4 /dev/sda1 rw\n25 20 0:9 / /home/dan/in rw - tmpfs none rw\n";
-        let of = |home: &str| foreign(table, Path::new(home));
+        let all = mounts(table);
+        let of = |home: &str| foreign(&all, &[], true, Path::new(home));
         for home in ["/home/ann", "/home/cat"] {
             assert_eq!(of(home), Some(home.into()));
         }
         assert_eq!(of("/home/dan"), Some("/home/dan/in".into()));
         assert_eq!([of("/home/bob"), of("/home/eve")], [None, None]);
+
+        // In another root directory, /home/ann and /home/bob are all there is.
+        let inside = b"22 20 8:2 / /home/ann rw - ext4 /dev/sdb1 rw\n23 20 8:3 / /home/bob rw - ext4 /dev/sdc1 rw\n";
+        let inside = mounts(inside);
+        let of = |wide, home: &str| foreign(&inside, wide, false, Path::new(home));
+        assert_eq!(of(&all, "/home/ann"), Some("/home/ann".into()));
+        assert_eq!(of(&all, "/home/bob"), None);
+        // The first process has a list of its own, or nobody may read it.
+        let other = mounts(b"9 1 8:3 / /home/bob rw - ext4 /dev/sdc1 rw\n");
+        for wide in [&other[..], &[]] {
+            assert_eq!(of(wide, "/home/bob"), Some("/home/bob".into()));
+        }
     }
 }

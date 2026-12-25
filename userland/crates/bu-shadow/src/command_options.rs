@@ -14,6 +14,8 @@ pub(super) fn options(tool: &str) -> Option<(&'static str, &'static [Spec])> {
                 Spec::new("inactive", Some('i'), Arg::Required),
                 Spec::new("warndays", Some('w'), Arg::Required),
                 Spec::new("quiet", Some('q'), Arg::Flag),
+                Spec::new("keep-tokens", Some('k'), Arg::Flag),
+                Spec::new("repository", Some('r'), Arg::Required),
                 Spec::new("stdin", Some('s'), Arg::Flag),
                 Spec::new("prefix", Some('P'), Arg::Required),
                 Spec::new("help", Some('h'), Arg::Flag),
@@ -34,6 +36,8 @@ Change a password or inspect its status.
   -i, --inactive DAYS  Set the grace period.
   -w, --warndays DAYS  Set the warning interval.
   -q, --quiet  Omit the message after a change of the other fields.
+  -k, --keep-tokens  Ask root for the current password too.
+  -r, --repository NAME  Change the password in this place, which can be files.
   -s, --stdin  Take the new password from standard input, for root only.
   -P, --prefix DIR  Read and update account files below DIR.
       --version  Print the program version.
@@ -239,6 +243,8 @@ Edit the group database under the password lock.
                 Spec::new("quiet", None, Arg::Flag),
                 Spec::new("allow-bad-names", None, Arg::Flag),
                 Spec::new("force-badname", None, Arg::Flag),
+                Spec::new("allow-all-names", None, Arg::Flag),
+                Spec::new("add-extra-groups", None, Arg::Flag),
                 Spec::new("firstuid", None, Arg::Required),
                 Spec::new("lastuid", None, Arg::Required),
                 Spec::new("ingroup", None, Arg::Required),
@@ -264,7 +270,9 @@ Create a local user or group, or enroll an existing user.
   --uid ID  Choose a user ID.
   --gid ID  Choose the primary group by its ID.
   --firstuid ID, --lastuid ID  Choose the user ID in this range.
+  --add-extra-groups  Enroll a user in the extra groups: the group users.
   --allow-bad-names  Permit a period, and a digit or an underscore in front.
+  --allow-all-names  The same: other names fit in no account file.
       --version  Print the program version.
   -h, --help  Show usage.
   -R, --root DIR  Use an offline account tree owned by the caller.
@@ -307,7 +315,7 @@ Set group passwords in one batch.
             Some((
                 r#"Usage: newusers [OPTIONS] [FILE]
 Create or update accounts in a batch.
-  -r, --system  Allocate system IDs and omit aging limits.
+  -r, --system  Allocate system IDs and omit subordinate IDs.
   -b, --badname  Accept names that new accounts and groups do not get.
   -R, --root DIR  Select an offline account tree owned by the caller.
   -h, --help  Display this summary.
@@ -418,7 +426,7 @@ Restore password fields to group.
                 r#"Usage: expiry [OPTIONS] -c | -f
 Check the caller’s password age.
   -c, --check  Return failure if the password needs renewal.
-  -f, --force  Prompt for renewal when a change is due.
+  -f, --force  Run passwd when a change is due.
   -R, --root DIR  Select an offline account tree owned by the caller.
   -h, --help  Display this summary.
   --version  Print the program version.

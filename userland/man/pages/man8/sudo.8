@@ -20,11 +20,11 @@ sudo checks passwords hashed with SHA512 ($6$), SHA256, bcrypt, scrypt, MD5, DES
 .PP
 A mistake in a file of the policy is named with its line and column at every call, and sudo goes on without that line, unless somebody could then do more than the policy means. In that case it refuses everyone. sudoers(5) describes this under MISTAKES. visudo(8) finds mistakes before they count.
 .PP
-The rules judge the path of the command after the symbolic links in its directory are resolved, and sudo runs that path. A name without a slash is searched for in the secure_path of the policy, or else in PATH, with the current directory last.
+The rules judge the path of the command after the symbolic links in its directory are resolved, and sudo runs that path. So a script gets the whole path as its name, and SUDO_COMMAND has it too, also after sudo ./script, where the original keeps what was written. A name without a slash is searched for in the secure_path of the policy, or else in PATH, with the current directory last.
 .PP
 A file without a #! line that is no program runs with /bin/sh, as in the original.
 .PP
-A caller whose account has expired, or whose login shell is not in /etc/shells, cannot use sudo.
+A caller whose account has expired, or whose password is past its grace period, cannot use sudo. One whose password is due for a change chooses a new one after the password, and the command runs then. A rule without a password does not ask for that.
 .SH OPTIONS
 .TP
 .B \-u, \-\-user=USER
@@ -55,7 +55,7 @@ Keep the caller's supplementary groups.
 Run COMMAND in the background. The password is read first. No shell can continue or stop the command as a job.
 .TP
 .B \-C, \-\-close\-from=NUM
-Close the descriptors from NUM up before COMMAND runs, and not those from the policy's closefrom setting up. NUM is at least 3. The policy has to have the closefrom_override setting.
+Close the descriptors from NUM up before COMMAND runs, and not those from the policy's closefrom setting up. NUM is at least 3. A NUM other than that setting needs the closefrom_override setting.
 .TP
 .B \-D, \-\-chdir=DIRECTORY
 Run COMMAND in DIRECTORY, an absolute path, or one that starts with ~ or ~USER. The rule has to have CWD=*, or the policy the setting runcwd=*. If COMMAND cannot get into DIRECTORY, it does not run.
@@ -97,7 +97,10 @@ Fail with an error where sudo would ask for a password.
 Ask with PROMPT. %H is the host name, %h is its first part, %u is the caller, %U is the target, %p is the user whose password is asked for, which rootpw, runaspw, and targetpw in sudoers(5) can change, and %% is a percent sign.
 .TP
 .B \-S, \-\-stdin
-Write the prompt to standard error and read the password from standard input.
+Write the prompt to standard error and read the password from standard input. It does not go with \-A.
+.TP
+.B \-A, \-\-askpass
+Let a program ask for the password, also when there is a terminal: the one that SUDO_ASKPASS names, or else the one in /etc/sudo.conf. It runs as the caller, gets the prompt as its argument, and writes the password to its standard output, where a line end ends it. sudo waits for the program to end. One that still runs when the time of passwd_timeout in sudoers(5) is over, or when a signal ends sudo, gets SIGTERM, where the original goes on waiting. sudo does this without \-A too if there is no terminal, such a program is named, and DISPLAY is set.
 .TP
 .B \-B, \-\-bell
 Ring the bell with the prompt.
@@ -113,7 +116,7 @@ End the options. A word behind it that has an equals sign is a command.
 .PP
 \-b, \-D, \-E, \-\-preserve\-env=LIST, \-H, and \-P are errors with \-l or \-v, and with \-k when no command follows.
 .PP
-sudo refuses \-A (askpass), because no such program can be named here. \-r (role) and \-t (type) are for SELinux, and are not options here.
+\-r (role) and \-t (type) are for SELinux, and are not options here.
 .SH TERMINALS
 With the policy's use_pty setting, and when the caller has a terminal, the command runs on a new pseudo\-terminal that belongs to the target user. It starts with the size and the modes of the caller's terminal, and follows a change of the size. Its standard streams that were terminals are the new one. A pipe or a file goes to the command as it is.
 .PP
@@ -132,6 +135,9 @@ sudo adds SUDO_COMMAND, SUDO_GID, SUDO_HOME, SUDO_TTY, SUDO_UID, and SUDO_USER.
 .B SHELL
 The shell of \-s.
 .TP
+.B SUDO_ASKPASS
+The program for \-A. sudo looks for it at this path, not through PATH.
+.TP
 .B SUDO_PROMPT
 The prompt when \-p gives none.
 .TP
@@ -143,6 +149,9 @@ sudo writes a record of each command and each refusal to the authentication log,
 .TP
 .I /etc/sudoers
 The policy.
+.TP
+.I /etc/sudo.conf
+A line "Path askpass FILE" names the program for \-A, and the last such line counts. sudo takes nothing else from this file: it has no plugins and no debug files, and it does not say that it left such a line out. A file that is not root's own, or that others can write, does not count, with a message.
 .TP
 .I /run/sudo/sessions
 The remembered authentications. They do not survive a restart.

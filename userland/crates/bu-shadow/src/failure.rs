@@ -24,6 +24,8 @@ pub(crate) enum Kind {
     IdTaken,
     /// The account or the group is in use.
     InUse,
+    /// More than one record of a group has the name.
+    Twin,
     /// A new member of a group does not exist.
     Member,
     /// The databases changed, and some files of the account did not.
@@ -34,6 +36,16 @@ pub(crate) enum Kind {
     Ended,
     /// The status that the manual of the one command concerned gives.
     Status(u8),
+}
+/// The answer to a caller who is not root, with the status of a lock not taken: that is
+/// where the original finds out.
+pub(crate) fn denied(tool: &str) -> Failure {
+    let kind = match tool {
+        "groupadd" | "groupdel" | "groupmod" => Kind::Busy("group"),
+        "pwconv" | "pwunconv" | "grpconv" | "grpunconv" | "vipw" | "vigr" => Kind::Status(5),
+        _ => Kind::Other,
+    };
+    kind.with("Permission denied.")
 }
 impl Kind {
     pub(crate) fn with(self, text: impl Into<String>) -> Failure {
@@ -64,6 +76,7 @@ impl Kind {
             ("passwd" | "pwconv" | "pwunconv" | "grpconv" | "grpunconv", Busy(_)) => 5,
             ("groupadd" | "groupdel" | "groupmod", Busy(_)) => 10,
             ("useradd" | "userdel" | "usermod", Busy("group" | "gshadow")) => 10,
+            ("useradd" | "userdel" | "usermod" | "groupdel" | "groupmod", Twin) => 10,
             ("useradd" | "userdel" | "usermod", Busy("subuid")) => 16,
             ("useradd" | "userdel" | "usermod", Busy("subgid")) => 18,
             ("chage" | "chfn" | "chsh" | "passwd", Missing) => 1,
@@ -77,7 +90,7 @@ impl Kind {
             (_, Exists) => 9,
             (_, Member) => 10,
             (_, Files) => 12,
-            (_, Other | Busy(_) | Ended) => 1,
+            (_, Other | Twin | Busy(_) | Ended) => 1,
         }
     }
 }

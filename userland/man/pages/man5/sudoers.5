@@ -6,7 +6,7 @@ sudoers \- the sudo policy
 .PP
 Each line is a rule, an alias, a Defaults entry, or an include. A backslash at the end of a line continues it. A number sign starts a comment, except before a number that is a user ID and in #include and #includedir. A backslash takes away the special meaning of the next character.
 .PP
-Every file and include directory has to belong to user 0, must not be writable by others, and may be writable by its group only if that is group 0. A file is limited to 1 MiB. If one is not so, sudo refuses everyone. MISTAKES below says what an error in a file does.
+Every file and include directory has to belong to user 0, must not be writable by others, and may be writable by its group only if that is group 0. If /etc/sudoers is not so, sudo refuses everyone. Another one that is not so is named and left out, and the other files count. MISTAKES below says what an error in a file does.
 .SH RULES
 .nf
 USERS HOSTS = [(RUNAS)] [OPTION=VALUE]... [TAG:]... COMMAND [, ...]
@@ -131,7 +131,7 @@ NAME turns a setting on, and !NAME turns it off. NAME=VALUE gives it a value. Fo
 Start commands with a fresh environment. On by default. Off, sudo removes only the variables that are known to be dangerous.
 .TP
 .B env_keep
-The variables that a fresh environment keeps from the caller. An asterisk matches any characters. The default is COLORTERM, DISPLAY, LANG, LANGUAGE, LC_*, LS_COLORS, PATH, TERM, and TZ. A value that could direct a program to a file of the caller's choice is dropped from the language, terminal, and time zone variables.
+The variables that a fresh environment keeps from the caller. An asterisk matches any characters. The default is COLORS, COLORTERM, DISPLAY, DPKG_COLORS, HOSTNAME, KRB5CCNAME, LANG, LANGUAGE, LC_*, LS_COLORS, PATH, PS1, PS2, TERM, TZ, XAUTHORITY, XAUTHORIZATION, and XDG_CURRENT_DESKTOP. A value that could direct a program to a file of the caller's choice is dropped from the language, terminal, and time zone variables.
 .TP
 .B env_file, restricted_env_file
 A file of variables, one NAME=VALUE on each line, with export in front or without, and with one pair of quotation marks around the value or without. A number sign starts a comment. The command gets each one that it does not have yet. Those of restricted_env_file have to pass env_keep and env_check as the caller's do. The file has to belong to root and must not be writable by others, or sudo says so and goes on without it. The original takes any file. None by default.
@@ -155,7 +155,7 @@ Directories separated by colons. sudo looks for commands there, and gives comman
 Do not run a command that only the current directory in PATH has. Off by default.
 .TP
 .B path_info
-Tell callers that a command does not exist. On by default. Off, those who may not run a command of that name get the usual refusal, so nobody can look for files with sudo.
+Tell callers that a command does not exist. On by default. They hear it after the password, if some rule is for them. Off, those who may not run a command of that name get the usual refusal, so nobody can look for files with sudo.
 .TP
 .B setenv
 Let every caller choose the environment, as the SETENV tag does. Off by default.
@@ -199,11 +199,17 @@ Use the umask setting alone. Off by default.
 .B runchroot
 The root directory of commands, in the form of the option CHROOT. By default it is the usual one. In a Defaults entry for some commands, the command has to be one of them in both root directories. If it cannot be told which root directory a command has, it does not run.
 .TP
+.B netgroup_tuple
+A user is in a netgroup only if one of its triples has both the user and this host, and so is a host. Off by default: then a triple is asked for the one or the other. If the triple has a longer form of the host's name, and the full name of the host is not known, the policy is refused.
+.TP
 .B use_netgroups
-Look for netgroups. On by default. Off, nobody is in one.
+Look for netgroups. On by default. Off, nobody is in one. This setting and netgroup_tuple count for the rules and for the Defaults entries behind them. An entry for a target or for a command cannot have them, and refuses the policy.
 .TP
 .B runcwd
 Where commands run, in the form of the option CWD. By default that is the directory of the caller, and with \-i the target's home. If the directory cannot be entered, the command does not run.
+.TP
+.B admin_flag
+The empty file that sudo makes, with the caller's rights, when it first does something for a member of the group sudo or admin. Debian's bash explains sudo to those who have no such file. It is an absolute path, or one that starts with ~/ for the caller's home, and the default is ~/.sudo_as_admin_successful. Turned off, sudo makes none.
 .TP
 .B command_timeout
 The time after which a command ends, in the form of the option TIMEOUT. The default is 0, which has no end.
@@ -408,7 +414,7 @@ In a rule with an exclamation mark, or with one of PASSWD, NOSETENV, NOEXEC, MAI
 .IP \(bu 2
 In a Defaults entry that names a setting that keeps somebody from something, or that keeps a record, such as requiretty, noexec, timestamp_timeout, secure_path, logfile, log_output, or passprompt_regex. Where only one direction of a setting does that, only that one counts, so a mistake next to !authenticate does not.
 .IP \(bu 2
-In an include directive, or an included file or directory that sudo cannot read or does not trust. What it would have said is not known.
+In an include directive itself. A file or directory that it names well, and that is not there or that sudo does not trust, is left out alone, also with rules in it that keep somebody from something.
 .IP \(bu 2
 An alias that a rule or a Defaults entry uses and that nobody defines. That is also so when its definition is left out because of a mistake, where the original keeps the members in front of the mistake.
 .PP
@@ -422,17 +428,17 @@ The tag INTERCEPT.
 .IP \(bu 2
 The options APPARMOR_PROFILE, LIMITPRIVS, PRIVS, ROLE, and TYPE.
 .IP \(bu 2
-The settings apparmor_profile, group_plugin, intercept, log_servers, log_subcmds, netgroup_tuple, rlimit_memlock, role, stay_setuid, and type. The same goes for pam_service, pam_login_service, and pam_askpass_service with another name than sudo, sudo\-i, and sudo.
+The settings apparmor_profile, group_plugin, intercept, log_servers, log_subcmds, rlimit_memlock, role, stay_setuid, and type. The same goes for pam_service, pam_login_service, and pam_askpass_service with another name than sudo, sudo\-i, and sudo.
 .PP
 It names the following ones and goes on without them, because nobody can do more then:
 .IP \(bu 2
-The settings admin_flag, exec_background, log_format other than sudo, rlimit_locks, rlimit_rss, runas_allow_unknown_id, set_utmp, sudoers_locale other than C.UTF\-8, timestampdir, timestampowner other than root, and utmp_runas.
+The settings exec_background, log_format other than sudo, rlimit_locks, rlimit_rss, runas_allow_unknown_id, set_utmp, sudoers_locale other than C.UTF\-8, timestampdir, timestampowner other than root, and utmp_runas.
 .IP \(bu 2
 Rules, aliases, and Defaults entries with a group of another database (%:NAME). The line is left out, also for its other members, and what MISTAKES says about a line holds for it.
 .PP
-A netgroup that is not known has nobody in it. sudo names it and goes on, and the earlier rules lose what MISTAKES says, for everyone if the name stands among the users of its rule. But it refuses the whole policy when the name stands in an alias, or in a line that MISTAKES says must not be left out, such as one with an exclamation mark. That goes for each netgroup when /etc/nsswitch.conf has another service for them than files, such as sss, or nis with an NIS domain, because sudo asks no server, and for each one in such a line when use_netgroups is off. That setting counts only in a Defaults entry for everyone, or for a host by the name that uname(1) has.
+A netgroup that is not known has nobody in it. sudo names it and goes on, and the earlier rules lose what MISTAKES says, for everyone if the name stands among the users of its rule. But it refuses the whole policy when the name stands in an alias, or in a line that MISTAKES says must not be left out, such as one with an exclamation mark. That goes for each netgroup when /etc/nsswitch.conf has another service for them than files, such as sss, or nis with an NIS domain, because sudo asks no server, and for each one in such a line when use_netgroups is off.
 .PP
-A command with a digest and another root directory runs only if /dev/fd is there too, or with fdexec=never. sudoedit does not edit files in another root directory, and refuses a call for which a rule or a setting has one.
+A script with a digest and another root directory runs only if /dev/fd is there too, or with fdexec=never, and so does any command with NOEXEC, or on Breenix. sudoedit does not edit files in another root directory, and refuses a call for which a rule or a setting has one: an editor that runs there has no way to the copies, which are outside.
 .SH FILES
 .TP
 .I /etc/sudoers

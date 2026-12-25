@@ -150,6 +150,23 @@ def other_edits(temp):
     assert status == 1 and b"'users'" in err, err
     tree.check()
 
+    # Lists that did not agree before take over only the names that came or went,
+    # and those of the other groups stay.
+    old = {"group": b"staff:x:1000:a\nwheel:x:10:\nusers:x:100:a\n",
+           "gshadow": b"staff:!::a,b\nwheel:!:a:b\nusers:!::a\n"}
+    for first, other, args, want in (
+        ("group", "gshadow", (), b"staff:!::b\nwheel:!:a:b\nusers:!::a\n"),
+        ("gshadow", "group", ("-s",), b"staff:x:1000:\nwheel:x:10:\nusers:x:100:a\n"),
+    ):
+        tree = Tree(temp)
+        for name, data in old.items():
+            (tree.etc / name).write_bytes(data)
+        tree.start.update(old)
+        new = old[first].replace(b"staff:x:1000:a", b"staff:x:1000:").replace(b":a,b", b":b")
+        tree.new(**{first: new})
+        assert tree.run("vigr", *args)[0] == 0
+        tree.check(**{first: new, other: want})
+
     # A primary group stays while an account needs it.
     tree = Tree(temp)
     tree.new(group=BASE["group"].replace(b"staff:x:1000:\n", b""),
