@@ -54,8 +54,8 @@
     {"id": "callers-color", "argv": ["--color=always", "-F", "log"], "source": "gnu", "fixture": "callers", "env": {"BTEST_ROOT": "1"}},
     {"id": "callers-device", "argv": ["-xK", "kmsg"], "source": "gnu", "fixture": "callers", "env": {"BTEST_ROOT": "1"}},
     {"id": "callers-device-json", "argv": ["-JK", "kmsg"], "source": "gnu", "fixture": "callers", "env": {"BTEST_ROOT": "1"}},
-    {"id":"severities","argv":["-x","-L=always","-F","log"],"source":"gnu","fixture":"severities"},
-    {"id":"facility-added","argv":["-k","-f","res0,daemon","-F","log"],"source":"gnu","fixture":"severities"},
-    {"id":"raw-human","argv":["-Hr","-F","log"],"source":"gnu","fixture":"severities"}
+    {"id":"severities","argv":["-x","-L=always","-F","log"],"source":"gnu","fixture":"severities","env":{"BTEST_ROOT":"1"}},
+    {"id":"facility-added","argv":["-k","-f","res0,daemon","-F","log"],"source":"gnu","fixture":"severities","env":{"BTEST_ROOT":"1"}},
+    {"id":"raw-human","argv":["-Hr","-F","log"],"source":"gnu","fixture":"severities","env":{"BTEST_ROOT":"1"}}
   ]
 }
