@@ -55,8 +55,8 @@ SHORT = 20.0  # milliseconds: when both programs take less, a ratio is not a mea
 PASSES = 2  # live runs of one script, ever
 BEGIN, END = "<!-- scripts: written by run.py readme -->", "<!-- scripts: end -->"
 RESULTS = ["script", "exit", "output", "speed", "reference ms", "ours ms", "ratio", "spread", "cpu ratio", "note"]
-WHOLE = ["script", "side", "wonderland", "exit", "first run", "ms", "debian ms", "ratio", "spread",
-         "first command that differs", "shortest command", "fault"]  # the last three are written by hand
+WHOLE = ["script", "side", "wonderland", "exit", "first run", "later wonderland", "later run", "ms",
+         "debian ms", "ratio", "spread", "first command that differs", "shortest command", "fault"]  # the last three are written by hand
 HOPS = ["script", "hop", "command", "passes", "debian ms", "ours ms", "ratio", "share", "breenix ms"]
 RECORDINGS = ["script", "passes", "recorded", "requests", "bytes", "sha256", "hosts"]
 
@@ -527,7 +527,9 @@ def whole(chosen, pairs, breenix):
                 "exit": result["status"].decode().strip(),
                 "first run": "the reference" if side == "debian" else "differs: " + ", ".join(differ) if differ else "same"}
             print("  ".join(entry[c] for c in WHOLE[:5]), flush=True)
-            rows.setdefault((entry["script"], side), entry)
+            first = rows.setdefault((entry["script"], side), entry)
+            if side != "debian" and first["wonderland"] != commit:
+                first["later wonderland"], first["later run"] = commit, entry["first run"]
         write_whole(path, rows)
         for name, row in chosen.items():
             times = {side: [] for side in machines}
@@ -552,8 +554,9 @@ def whole(chosen, pairs, breenix):
 
 def write_whole(path, rows):
     write_table(path, WHOLE, [rows[k] for k in sorted(rows)],
-                "# The first run of each script on each machine, which stays. Written by run.py whole, and its\n"
-                "# last three columns by hand. README.md says what each column means.\n")
+                "# The first run of each script on each machine, which stays, and the last one after a\n"
+                "# fix that reaches the script. Written by run.py whole, and the last three columns by hand.\n"
+                "# README.md says what each column means.\n")
 
 
 def checkpoints(name, result):
@@ -640,7 +643,8 @@ def trace(chosen, pairs, breenix):
     kept, folder = CACHE / "traces", FRESH / "traces"
     kept.mkdir(exist_ok=True)
     folder.mkdir(exist_ok=True)
-    hops = [r for r in table(FRESH / "hops.tsv") if r["script"] not in {row["name"] for row in chosen.values()}]
+    hops = table(FRESH / "hops.tsv")
+    first = {row["name"] for row in chosen.values()} - {r["script"] for r in hops}  # Their records stay.
     with Box(whole=True) as box, Breenix(breenix) if breenix else contextlib.nullcontext() as other:
         machines = {"debian": box, "ours": box} | ({"breenix": other} if breenix else {})
         for name, row in chosen.items():
@@ -673,7 +677,8 @@ def trace(chosen, pairs, breenix):
                 lines = [record(key, points["debian"].get(key), points[side].get(key), begin, [a.get(key) for a in alone[side]])
                          for key in points["debian"].keys() | points[side].keys()]
                 lines.sort(key=lambda line: line.get("at", 0))
-                (folder / f"{short}.{side}.jsonl").write_text(
+                place = folder / (f"{short}.{side}.jsonl" if short in first else f"{short}.{side}.later.jsonl")
+                (kept / place.name if short not in first and side == "debian" else place).write_text(
                     "".join(json.dumps(line, ensure_ascii=False, separators=(",", ":")) + "\n" for line in lines), encoding="utf-8")
                 for line in lines:
                     for how, found in (("", line.get("differs")), (" alone", line.get("alone", {}).get("differs"))):
@@ -686,12 +691,14 @@ def trace(chosen, pairs, breenix):
                         hop["passes"][line["pass"]] = True
             whole_time = sum(hop["ours"] for hop in total.values())
             for (line, number), hop in sorted(total.items()):
-                hops.append({"script": short, "hop": f"{line}.{number}", "command": " ".join(hop["command"].split())[:60],
-                             "passes": len(hop["passes"]), "debian ms": f"{hop['debian']:.2f}", "ours ms": f"{hop['ours']:.2f}",
-                             "ratio": f"{hop['ours'] / hop['debian']:.2f}", "share": f"{100 * hop['ours'] / whole_time:.1f}%",
-                             "breenix ms": f"{hop['breenix']:.2f}" if breenix else "-"})
+                row = {"script": short, "hop": f"{line}.{number}", "command": " ".join(hop["command"].split())[:60],
+                       "passes": len(hop["passes"]), "debian ms": f"{hop['debian']:.2f}", "ours ms": f"{hop['ours']:.2f}",
+                       "ratio": f"{hop['ours'] / hop['debian']:.2f}", "share": f"{100 * hop['ours'] / whole_time:.1f}%",
+                       "breenix ms": f"{hop['breenix']:.2f}" if breenix else "-"}
+                if short in first:
+                    hops.append(row)
                 if hop["ours"] > BAR * hop["debian"]:
-                    print("  slow: " + "  ".join(map(str, hops[-1].values())), flush=True)
+                    print("  slow: " + "  ".join(map(str, row.values())), flush=True)
             if pairs:
                 write_table(FRESH / "hops.tsv", HOPS, sorted(hops, key=lambda r: r["script"]),
                             "# Each program that a hop runs, by itself on the input that Debian's had. Written by run.py trace;\n"
