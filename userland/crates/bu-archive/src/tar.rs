@@ -42,8 +42,9 @@ fn value(b: &[u8]) -> Result<i64> {
     // What follows the blank that ends a number is not part of it.
     let end = s.iter().position(u8::is_ascii_whitespace);
     let s = &s[..end.unwrap_or(s.len())];
-    if s.is_empty() {
-        Ok(0)
+    // No number of up to 20 octal digits is too large.
+    if s.len() <= 20 && s.iter().all(|b| matches!(b, b'0'..=b'7')) {
+        Ok(s.iter().fold(0, |n, b| n * 8 + i64::from(b - b'0')))
     } else {
         number(digits(s, 8)?)
     }
@@ -103,12 +104,12 @@ pub(crate) fn block(r: &mut impl Read) -> Result<Block> {
     Ok(h)
 }
 pub(crate) fn checksum(h: &Block) -> u64 {
-    h[..148]
-        .iter()
-        .chain(&h[156..])
-        .map(|&b| u64::from(b))
-        .sum::<u64>()
-        + 8 * 32
+    // Each of the four parts of a word adds 128 bytes, which 16 bits hold.
+    const PARTS: u64 = 0x00ff_00ff_00ff_00ff;
+    let words = h.chunks_exact(8).map(|word| u64::from_ne_bytes(word.try_into().unwrap()));
+    let parts: u64 = words.map(|w| (w & PARTS) + (w >> 8 & PARTS)).sum();
+    let all: u64 = (0..4).map(|part| parts >> (16 * part) & 0xffff).sum();
+    all + 8 * 32 - h[148..156].iter().map(|&b| u64::from(b)).sum::<u64>()
 }
 // POSIX pax requires an unsigned sum. GNU tar's "Checksumming"
 // compatibility rule also reads historical signed-char checksums.

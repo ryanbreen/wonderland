@@ -56,6 +56,8 @@ pub(super) struct Writer<'a, W> {
     walk: ignore::Walk,
     pending: BTreeMap<Identity, Vec<Waiting>>,
     waited: usize,
+    /// Room for the parts of files, as large as a record of the archive.
+    record: Vec<u8>,
 }
 impl<W: Write> Writer<'_, W> {
     fn reject(&mut self, err: io::Error) -> Result<()> {
@@ -245,10 +247,10 @@ impl<W: Write> Writer<'_, W> {
             let copy = if let Some(map) = e.spans.take() {
                 map.into_iter().try_for_each(|(off, len)| {
                     file.seek(SeekFrom::Start(off))?;
-                    exact(&mut file, &mut self.out, len)
+                    self.out.copy(&mut file, len, &mut self.record)
                 })
             } else {
-                exact(&mut file, &mut self.out, e.size)
+                self.out.copy(&mut file, e.size, &mut self.record)
             };
             let now = file.metadata();
             let restored = self.o.metadata.restore(&file, &source);
@@ -822,7 +824,11 @@ pub(super) fn archive(
         walk: ignore::Walk::default(),
         pending: BTreeMap::new(),
         waited: 0,
+        record: Vec::new(),
     };
+    if o.tar {
+        writer.record = vec![0; o.blocking.buffer()];
+    }
     if o.tar && pos == 0 && (o.volume.label.is_some() || format == Format::Pax) {
         tar::volume::header(&mut writer.out, o, 1, None)?;
     }
@@ -916,6 +922,7 @@ fn one_file_system_keeps_mount_point_without_children() -> Result<()> {
         walk: ignore::Walk::default(),
         pending: BTreeMap::new(),
         waited: 0,
+        record: Vec::new(),
     };
     let mut stack = Vec::new();
     writer.member(&root, root.name(), Some(dev ^ 1), &mut stack, None)?;

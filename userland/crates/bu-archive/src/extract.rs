@@ -441,6 +441,8 @@ pub struct Root {
     clock: Option<bu_time::Zone>,
     dirs: BTreeMap<Vec<u8>, Attr>,
     active: Vec<Vec<u8>>,
+    /// The directory of the last member, if that was a file.
+    last: Option<(Vec<u8>, Rc<File>)>,
     /// Where the next member of copy-pass mode comes from, with links resolved.
     pub source: Option<std::path::PathBuf>,
     /// How messages show the members of cpio whose names have another spelling here.
@@ -474,6 +476,7 @@ impl Root {
                 .then(|| opts.zone().clone()),
             dirs: BTreeMap::new(),
             active: vec![],
+            last: None,
             source: None,
             shown: BTreeMap::new(),
             prefix: vec![],
@@ -499,7 +502,26 @@ impl Root {
             dir = component(&dir, &CString::new(part)?, true, true, |err| err)?;
         }
         self.root = dir;
+        self.last = None;
         Ok(())
+    }
+    /// The directory of a member that is a file. It stays open for the next one, because
+    /// an archive has the files of a directory in a row. Any other kind of member can put
+    /// something else in its place, so it closes the directory.
+    fn near(&mut self, e: &Entry) -> Result<(Rc<File>, CString)> {
+        let slash = e.name.iter().rposition(|&b| b == b'/');
+        let (above, leaf) = e.name.split_at(slash.map_or(0, |at| at + 1));
+        let last = self.last.take();
+        let plain = e.kind() == FILE && !e.hard && !leaf.is_empty();
+        if let Some(last) = last.filter(|last| plain && last.0 == above) {
+            let dir = last.1.clone();
+            self.last = Some(last);
+            return Ok((dir, CString::new(leaf)?));
+        }
+        let (dir, leaf) = self.parent(&e.name, self.parents)?;
+        let dir = Rc::new(dir);
+        self.last = plain.then(|| (above.to_vec(), dir.clone()));
+        Ok((dir, leaf))
     }
     fn parent(&self, name: &[u8], create: bool) -> Result<(File, CString)> {
         let rooted = self.follow && name.starts_with(b"/");
@@ -789,6 +811,7 @@ impl Root {
             .map_err(|err| self.unmade(e, err))
     }
     fn link_source(&mut self, o: &Options, e: &Entry, source: &Path) -> Result<Option<bool>> {
+        self.last = None;
         let (parent, leaf) = self.parent(&e.name, self.parents)?;
         if self.newer(o, e, &parent, &leaf)? {
             return Ok(Some(false));
@@ -815,7 +838,7 @@ impl Root {
     }
     fn make(&mut self, o: &Options, e: &Entry, r: &mut impl Read) -> Result<()> {
         self.skipped = false;
-        let (parent, leaf) = self.parent(&e.name, self.parents)?;
+        let (parent, leaf) = self.near(e)?;
         self.skipped = self.newer(o, e, &parent, &leaf)?;
         if self.skipped {
             return Ok(());

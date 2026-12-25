@@ -152,6 +152,15 @@ impl Comparison {
     }
 }
 
+/// Whether two parts of one length differ. The C library that the programs for Linux
+/// have compares them byte by byte, which took a third of the time of a comparison.
+fn differ(a: &[u8], b: &[u8]) -> bool {
+    let (a, b) = (a.chunks_exact(16), b.chunks_exact(16));
+    a.remainder() != b.remainder()
+        || a.zip(b)
+            .any(|(a, b)| u128::from_ne_bytes(a.try_into().unwrap()) != u128::from_ne_bytes(b.try_into().unwrap()))
+}
+
 // Compare the logical file, including implicit zeroes. A mismatch can
 // stop immediately because the caller drains the bounded member reader.
 fn equal(file: &mut File, body: &mut impl Read, e: &Entry) -> Result<bool> {
@@ -168,7 +177,7 @@ fn equal(file: &mut File, body: &mut impl Read, e: &Entry) -> Result<bool> {
                 }
             } else {
                 body.read_exact(&mut archived[..chunk])?;
-                if disk[..chunk] != archived[..chunk] {
+                if differ(&disk[..chunk], &archived[..chunk]) {
                     return Ok(false);
                 }
             }

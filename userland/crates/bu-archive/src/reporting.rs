@@ -170,7 +170,10 @@ impl Quoting {
     }
     fn render(&self, name: &[u8]) -> Vec<u8> {
         let style = self.style.unwrap_or(Style::Escape);
-        if style == Style::Literal {
+        let plain = |b: &u8| b.is_ascii_graphic() && *b != b'\\';
+        // Most names have nothing to escape.
+        let same = style == Style::Escape && self.force.is_empty() && name.iter().all(plain);
+        if same || style == Style::Literal {
             return name.to_vec();
         }
         if matches!(

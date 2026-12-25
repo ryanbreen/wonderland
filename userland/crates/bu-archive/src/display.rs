@@ -310,7 +310,7 @@ pub(super) fn describe(
     volume: bool,
 ) -> Result<()> {
     o.block_number(block)?;
-    let mut out = o.messages();
+    let mut out = Vec::new();
     // A listing of cpio shows no hard links.
     let hard = e.hard && o.tar;
     let detail = if o.op == b't' {
@@ -322,8 +322,8 @@ pub(super) fn describe(
         let mut user = e.user.clone();
         let mut group = e.group.clone();
         if !o.tar {
-            user = Table::Users.name_of(e.uid).unwrap_or_default();
-            group = Table::Groups.name_of(e.gid).unwrap_or_default()
+            user = o.metadata.known.user(e.uid);
+            group = o.metadata.known.group(e.gid)
         }
         if o.numeric || user.is_empty() {
             user = e.uid.to_string().into_bytes()
@@ -444,5 +444,5 @@ pub(super) fn describe(
             out.write_all(b"\n")?;
         }
     }
-    Ok(())
+    o.messages().write_all(&out)
 }

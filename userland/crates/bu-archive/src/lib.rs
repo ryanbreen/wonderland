@@ -281,6 +281,27 @@ struct Output<W> {
     pos: u64,
     failed: bool,
 }
+impl<W: Write> Output<W> {
+    /// Add `n` bytes of a file, read in the pieces in which the records are written.
+    /// Without a record, the pieces have any size.
+    fn copy(&mut self, file: &mut impl Read, mut n: u64, record: &mut [u8]) -> Result<()> {
+        if record.is_empty() {
+            return exact(file, self, n);
+        }
+        while n != 0 {
+            let room = record.len() - (self.pos % record.len() as u64) as usize;
+            let len = n.min(room as u64) as usize;
+            let got = match file.read(&mut record[..len]) {
+                Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
+                Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
+                result => result?,
+            };
+            self.write_all(&record[..got])?;
+            n -= got as u64;
+        }
+        Ok(())
+    }
+}
 impl<W: Write> Write for Output<W> {
     fn write(&mut self, b: &[u8]) -> Result<usize> {
         let result = self.inner.write(b);

@@ -1,7 +1,10 @@
 //! GNU tar manual 4.3.1 (overrides) and 8 (atime).
 use super::*;
 use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::fs::{self, File, Metadata};
+use std::os::unix::ffi::OsStringExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::PathBuf;
 
@@ -21,8 +24,33 @@ enum Atime {
     System,
 }
 
+/// The names of the accounts asked for so far. Most files have the same few owners.
+#[derive(Default)]
+pub(crate) struct Known(RefCell<BTreeMap<(bool, u32), Vec<u8>>>);
+
+impl Known {
+    pub(crate) fn user(&self, id: u32) -> Vec<u8> {
+        self.name(true, id, bu_sys::owner_name)
+    }
+    pub(crate) fn group(&self, id: u32) -> Vec<u8> {
+        self.name(false, id, bu_sys::group_name)
+    }
+    fn name(&self, user: bool, id: u32, find: fn(u32) -> Option<OsString>) -> Vec<u8> {
+        let mut known = self.0.borrow_mut();
+        // An archive chooses the numbers, so it does not choose the memory.
+        if known.len() == 4096 {
+            known.clear();
+        }
+        known
+            .entry((user, id))
+            .or_insert_with(|| find(id).unwrap_or_default().into_vec())
+            .clone()
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct Settings {
+    pub(crate) known: Known,
     owners: idmap::Map,
     groups: idmap::Map,
     owner: Option<Vec<u8>>,
@@ -187,18 +215,8 @@ impl Settings {
         let owner = self.owners.translate(source.uid(), &mut e.uid, &self.owner);
         let group = self.groups.translate(source.gid(), &mut e.gid, &self.group);
         if !numeric {
-            e.user = owner.unwrap_or_else(|| {
-                bu_sys::owner_name(e.uid)
-                    .unwrap_or_default()
-                    .as_bytes()
-                    .to_vec()
-            });
-            e.group = group.unwrap_or_else(|| {
-                bu_sys::group_name(e.gid)
-                    .unwrap_or_default()
-                    .as_bytes()
-                    .to_vec()
-            });
+            e.user = owner.unwrap_or_else(|| self.known.user(e.uid));
+            e.group = group.unwrap_or_else(|| self.known.group(e.gid));
         }
         Ok(())
     }
