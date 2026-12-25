@@ -857,7 +857,7 @@ pub(super) fn test_label(o: &Options, r: &mut impl Read) -> Result<ExitCode> {
     }
     if o.files
         .iter()
-        .any(|p| p.wild().is_none() && p.name().iter().any(|c| b"*?[".contains(c)))
+        .any(selection::Operand::looks_wild)
     {
         bu_sys::eprintln!("tar: Pattern matching characters used in file names");
         bu_sys::eprintln!("tar: Use --wildcards to enable pattern matching, or --no-wildcards to suppress this warning");

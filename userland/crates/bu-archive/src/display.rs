@@ -332,10 +332,8 @@ pub(super) fn describe(
             group = e.gid.to_string().into_bytes()
         }
         let mtime = e.own_time.unwrap_or(e.mtime);
-        let t = bu_time::Timestamp::new(mtime.0, 0).map_err(|_| bad("invalid file time"))?;
-        let mut time = o
-            .zone()
-            .format(
+        let format = |t| {
+            o.zone().format(
                 t,
                 if o.display.full_time {
                     "%Y-%m-%d %H:%M:%S"
@@ -347,7 +345,11 @@ pub(super) fn describe(
                     "%b %e  %Y"
                 },
             )
-            .map_err(|_| bad("invalid listing date"))?;
+        };
+        // A time that is no date is shown as its number.
+        let mut time = bu_time::Timestamp::new(mtime.0, 0)
+            .and_then(format)
+            .unwrap_or_else(|_| mtime.0.to_string());
         if o.display.full_time && mtime.1 != 0 {
             // GNU tar 1.35, fraction capture: omit insignificant zeros.
             time.push_str(format!(".{:09}", mtime.1).trim_end_matches('0'));

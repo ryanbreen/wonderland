@@ -33,6 +33,16 @@ impl Operand {
     }
 
     /// Whether the name was said to be a pattern, or to be none.
+    /// Whether this name, taken as it is, was perhaps meant as a pattern. A backslash
+    /// says that the next character is none.
+    pub fn looks_wild(&self) -> bool {
+        let mut rest = self.name().iter();
+        let mut bare = std::iter::from_fn(|| match rest.next()? {
+            b'\\' => rest.next().map(|_| b'\\'),
+            &c => Some(c),
+        });
+        self.wild().is_none() && bare.any(|c| b"*?[".contains(&c))
+    }
     pub fn wild(&self) -> Option<bool> {
         self.pattern.flags.wild
     }
@@ -576,8 +586,7 @@ impl<'a> Requests<'a> {
                 continue;
             }
             if !warned
-                && file.pattern.flags.wild.is_none()
-                && file.name().iter().any(|c| b"*?[".contains(c))
+                && file.looks_wild()
             {
                 bu_sys::eprintln!("tar: Pattern matching characters used in file names\ntar: Use --wildcards to enable pattern matching, or --no-wildcards to suppress this warning");
                 warned = true;
