@@ -663,7 +663,9 @@ impl Shell {
             self.behind = false;
             return result;
         }
-        let job = if and_or.rest.is_empty() && !and_or.first.bang {
+        let first = &and_or.first;
+        let plain = and_or.rest.is_empty() && !first.bang && first.timed.is_none();
+        let job = if plain {
             self.launch_pipeline(&and_or.first, false)?
         } else {
             self.launch(1, item.text.clone(), false, &|shell, _| {
@@ -960,7 +962,7 @@ impl Shell {
     #[inline(never)]
     fn subshell(&mut self, command: &Command, list: &List, tail: bool, starts: bool) -> Flow {
         if starts || tail && !self.stays() {
-            self.traps.nest();
+            self.traps.nest(self.bash);
             self.nested = true;
             self.subshells += 1;
             self.substitutes = false;
@@ -1795,6 +1797,11 @@ impl Shell {
         }
         if std::mem::take(&mut self.settles) {
             self.keep(scope);
+            if matches!(run, Run::File) || words[0] == b"command" {
+                self.traps.passes = false;
+            } else if self.traps.passes {
+                self.traps.unmute();
+            }
         }
         let assignments = if assignments.is_empty() {
             None
@@ -2269,6 +2276,9 @@ impl Shell {
         };
         let held = self.hand_over_names()?;
         let session = self.traps.enter(Session::default());
+        if self.traps.passes {
+            self.traps.unmute();
+        }
         self.traps.leave(true);
         self.restore_stack();
         let error = sys::execute(&own_path, &arguments, environment);
@@ -2318,7 +2328,7 @@ impl Shell {
             self.status = CANNOT_EXECUTE.into();
             return Ok(());
         }
-        self.traps.enter_child(false, &[]);
+        self.traps.enter_child(false, false, &[]);
         let mut shell = Shell::new(self.program, path.to_vec(), words[1..].to_vec());
         if self.bash {
             // A new shell does not keep a privilege that `-p` kept here.

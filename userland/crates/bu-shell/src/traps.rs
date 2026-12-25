@@ -67,6 +67,10 @@ pub struct Traps {
     actions: BTreeMap<i32, Bytes>,
     /// What a subshell lists until it sets a trap of its own.
     inherited: Option<BTreeMap<i32, Bytes>>,
+    /// Whether the keyboard reaches the commands of an asynchronous list, and
+    /// only the shell that runs them ignores it. It is so in bash, unless the
+    /// list is one program.
+    pub passes: bool,
     states: [State; 65],
     session: Session,
     /// A script cannot trap what it started with ignored.
@@ -214,6 +218,7 @@ impl Default for Traps {
         Self {
             actions: BTreeMap::new(),
             inherited: None,
+            passes: false,
             states: [State::default(); 65],
             session: Session::default(),
             locked: true,
@@ -232,6 +237,16 @@ impl Default for Traps {
 }
 
 impl Traps {
+    /// Let the keyboard reach this process, which is or starts a command of an
+    /// asynchronous list.
+    pub fn unmute(&mut self) {
+        for number in [SIGINT, SIGQUIT] {
+            if std::mem::take(&mut self.states[number as usize].muted) {
+                self.apply(number);
+            }
+        }
+    }
+
     /// Whether this process must live until its commands end, to run an
     /// action.
     pub fn any(&self) -> bool {
@@ -414,14 +429,18 @@ impl Traps {
 
     /// Become a subshell's traps. With `muted`, the keyboard does not reach
     /// it. The conditions of `kept` keep their actions.
-    pub fn enter_child(&mut self, muted: bool, kept: &[i32]) {
+    pub fn enter_child(&mut self, muted: bool, bash: bool, kept: &[i32]) {
+        if self.passes {
+            self.unmute();
+        }
+        self.passes = muted && bash;
         let own = std::mem::take(&mut self.actions);
         let ignored = own
             .iter()
             .filter(|(number, action)| action.is_empty() || kept.contains(number));
         self.actions = ignored.map(|(&n, action)| (n, action.clone())).collect();
         self.find_pseudo();
-        self.inherited = Some(own);
+        self.inherit(own, bash);
         self.session = Session::default();
         self.children = false;
         self.window = false;
@@ -444,9 +463,17 @@ impl Traps {
     /// Begin a subshell that this process runs in its own place. It has no
     /// actions to reset then, only signals that it ignores. Those that only
     /// the shell itself withstands end it.
-    pub fn nest(&mut self) {
-        self.inherited = Some(self.actions.clone());
+    pub fn nest(&mut self, bash: bool) {
+        self.inherit(self.actions.clone(), bash);
         self.enter(Session::default());
+    }
+
+    /// Keep the actions of the parent for `trap` to list. In bash they are
+    /// those of the last shell that set one.
+    fn inherit(&mut self, own: BTreeMap<i32, Bytes>, bash: bool) {
+        if !bash || self.inherited.is_none() {
+            self.inherited = Some(own);
+        }
     }
 
     fn find_pseudo(&mut self) {
@@ -566,6 +593,10 @@ impl Traps {
             if self.locked && self.starts_ignored(number) {
                 list.entry(number).or_default();
             }
+        }
+        // Bash tells of the one signal, and not of SIGQUIT.
+        if self.passes && self.states[SIGINT as usize].muted {
+            list.insert(SIGINT, Vec::new());
         }
         list
     }

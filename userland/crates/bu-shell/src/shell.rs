@@ -1218,7 +1218,7 @@ impl Shell {
         self.close_own();
         self.trace_scope = None;
         let kept = self.kept_traps(false);
-        self.traps.enter_child(muted, &kept);
+        self.traps.enter_child(muted, self.bash, &kept);
         self.interactive = false;
         self.control = false;
         self.terminal = Terminal::default();

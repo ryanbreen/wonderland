@@ -1,0 +1,18 @@
+130
+130
+on
+130
+f 130
+130
+130
+alive
+0
+alive
+0
+130
+trap -- '' SIGINT
+trap -- 'echo own' SIGINT
+trap -- 'echo own' SIGINT
+trap -- 'echo own' SIGINT
+0
+10

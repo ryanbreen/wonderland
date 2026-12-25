@@ -113,6 +113,11 @@ cases leave out or avoid. bash(1) here lists the parts of the original that are 
 - A program that a function runs never gets a variable whose local one is an array. In the
   reference this depends on what ran before: it can get the value from outside, and after
   `x=out f` with `local -a x` it gets the text `x=out`.
+- In a function, `local -a x` of a read-only variable with a text keeps the text as the first
+  element. The reference empties it without a word.
+- `! prog &` ends with the opposite of the status of `prog`, as POSIX says. The reference drops
+  the `!`.
+- The action for EXIT that a loop in the background sets runs at its end.
 - `declare -g x=2` in `x=1 f` is for the global `x` also when that is an array. The reference
   then changes the one of the call.
 - In POSIX mode, `x=1 eval '...'` inside a function that was itself called with `x=2` before

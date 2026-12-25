@@ -1,0 +1,14 @@
+# The signals of the keyboard reach the commands of a list in the background,
+# though not the shell that runs them. One program alone ignores them.
+int='kill -INT $$; echo alive'
+{ "$BASH" -c "$int"; echo $?; (kill -INT $BASHPID; echo in); echo $?; kill -INT $BASHPID; echo on; } & wait
+(exec "$BASH" -c "$int") & wait $!; echo $?
+f() { "$BASH" -c "$int"; echo "f $?"; kill -INT $BASHPID; echo no; }; f & wait $!; echo $?
+eval '"$BASH" -c "$int"' & wait $!; echo $?
+"$BASH" -c "$int" & wait $!; echo $?
+command "$BASH" -c "$int" | cat & wait $!; echo $?
+true && "$BASH" -c "$int" & wait $!; echo $?
+# So it is where the list has a trap for it.
+trap 'echo own' INT; { trap; } & wait; trap & wait; ( (trap) ); (x=$(trap); echo "$x")
+TIMEFORMAT=timed; time : & wait; time : | : & wait $!; echo $?
+exec {first}< /dev/null; echo $first
