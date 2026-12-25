@@ -129,7 +129,7 @@ impl Keys {
 fn user_name(uid: u32) -> std::io::Result<Option<String>> {
     Ok(database(&root().join("etc/passwd"))?
         .split(|&b| b == b'\n')
-        .filter_map(accounts::parse::Passwd::parse)
+        .filter_map(accounts::parse::Passwd::public)
         .find(|entry| entry.uid == uid)
         .and_then(|entry| String::from_utf8(entry.fields[0].to_vec()).ok()))
 }

@@ -354,6 +354,34 @@ fn pinned(root: &Path, line: &str, input: &[u8]) -> std::process::Output {
     child.wait_with_output().unwrap()
 }
 
+/// A password that is in passwd(5) moves to the line that pwck adds, with the
+/// aging of login.defs(5). A lock that another program holds comes before any
+/// question.
+#[test]
+fn pwck_moves_a_password_to_the_line_that_it_adds() {
+    let root = tree("pwck-add", true);
+    let file = |name: &str| root.join("etc").join(name);
+    let mut text = fs::read_to_string(file("passwd")).unwrap();
+    let shadow = fs::read_to_string(file("shadow")).unwrap();
+    text += "new:secret:7:0::/:\n";
+    fs::write(file("passwd"), &text).unwrap();
+    fs::write(file("login.defs"), "PASS_MAX_DAYS 90\n").unwrap();
+    let mode = std::os::unix::fs::PermissionsExt::from_mode(0o644);
+    fs::set_permissions(file("login.defs"), mode).unwrap();
+    fs::write(file("shadow.lock"), "1").unwrap();
+    let held = pinned(&root, "pwck -q", b"y\n");
+    assert!(!String::from_utf8_lossy(&held.stdout).contains("add user"));
+    fs::remove_file(file("shadow.lock")).unwrap();
+    let done = pinned(&root, "pwck -q", b"y\n");
+    let said = String::from_utf8_lossy(&done.stdout);
+    assert!(said.contains("add user 'new' in /etc/shadow? pwck: the files"), "{said}");
+    let now = |name| fs::read_to_string(file(name)).unwrap();
+    assert_eq!(now("passwd"), text.replace("new:secret:", "new:x:"));
+    assert_eq!(now("shadow"), format!("{shadow}\nnew:secret:2::90::::\n"));
+    assert_eq!((now("passwd-"), now("shadow-")), (text, shadow));
+    fs::remove_dir_all(&root).unwrap();
+}
+
 /// SOURCE_DATE_EPOCH pins the change day only for a real user ID of 0, so a
 /// caller who is not root cannot move the aging of a password with it.
 #[test]
@@ -1266,15 +1294,40 @@ fn system_accounts_omit_the_regular_maximum_age() {
     fs::remove_dir_all(root).unwrap();
 }
 
+/// Without shadow and gshadow, a login still finds the password, and the user's
+/// groups. A damaged line stays, and a user of two lines stops the conversion.
 #[test]
-fn pwunconv_preserves_live_login() {
+fn a_login_finds_a_password_after_pwunconv() {
     let root = tree("live-unconv", true);
-    let result = convert::run(&root, "pwunconv", true);
-    assert_eq!(
-        result.unwrap_err(),
-        "login requires shadow, use -R with an offline tree".into()
-    );
-    assert!(original(&root));
+    let file = |name: &str| root.join("etc").join(name);
+    fs::write(file("shadow"), "ann:secret:1::::::\n").unwrap();
+    fs::write(file("gshadow"), "ann:$1$a::\nstaff:!::ann\n").unwrap();
+    fs::write(file("group"), "ann:x:10:\nstaff:x:50:ann\n").unwrap();
+    fs::write(file("passwd"), "ann:x:1:10::/:/bin/sh\njunk\nbob:x:2:10::/:/bin/sh\n").unwrap();
+    for tool in ["pwunconv", "grpunconv"] {
+        convert::run(&root, tool, true).unwrap();
+    }
+    let public = fs::read_to_string(file("passwd")).unwrap();
+    assert!(public.starts_with("ann:secret:1:") && public.contains("\njunk\n"), "{public}");
+    assert!(!file("shadow").exists() && !file("gshadow").exists());
+    let db = ac::Database::read_for_login(&root).unwrap();
+    assert_eq!(db.shadow("ann").unwrap().fields[1], b"secret");
+    assert_eq!(db.shadow("bob").unwrap().fields[1], b"x");
+    assert_eq!(db.account("ann").unwrap().groups, [10, 50]);
+    // The hash in group stops no edit of the groups' members or of another group.
+    fs::write(file("shadow"), "ann:secret:1::::::\nbob:!:1::::::\n").unwrap();
+    fs::write(file("passwd"), "ann:x:1:10::/:/bin/sh\nbob:x:2:10::/:/bin/sh\n").unwrap();
+    for name in ["shadow", "gshadow"] {
+        let mode = std::os::unix::fs::PermissionsExt::from_mode(0o600);
+        let _ = fs::set_permissions(file(name), mode);
+    }
+    command(&root, "groupadd new");
+    assert!(fs::read_to_string(file("group")).unwrap().starts_with("ann:$1$a:10:\n"));
+    fs::remove_file(file("shadow")).unwrap();
+    fs::write(file("passwd"), format!("{public}ann:x:3:10:::\n")).unwrap();
+    let twice = convert::run(&root, "pwconv", true).unwrap_err();
+    assert_eq!(twice.kind, Kind::Status(3));
+    assert!(!file("shadow").exists());
     fs::remove_dir_all(root).unwrap();
 }
 

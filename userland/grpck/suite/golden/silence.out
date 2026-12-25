@@ -1,0 +1,31 @@
+duplicate group entry
+delete line 'staff:x:2100:sam,nobody9'? No
+group staff: no user sam
+delete member 'sam'? No
+group staff: no user nobody9
+delete member 'nobody9'? No
+invalid group file entry
+delete line 'junk'? No
+duplicate group entry
+delete line 'staff:x:2101:'? No
+group new: no user sam
+delete member 'sam'? No
+no matching group file entry in db/etc/gshadow
+add group 'new' in db/etc/gshadow? No
+invalid group name 'a b'
+invalid group ID '4294967295'
+shadow group staff: no administrative user nobody8
+delete administrative member 'nobody8'? No
+shadow group staff: no administrative user sam
+delete administrative member 'sam'? No
+shadow group staff: no user sam
+delete member 'sam'? No
+shadow group staff: no user nobody7
+delete member 'nobody7'? No
+duplicate shadow group entry
+delete line 'wheel:!::'? No
+no matching group file entry in db/etc/group
+delete line 'gone:!::'? No
+duplicate shadow group entry
+delete line 'wheel:*::'? No
+grpck: no changes

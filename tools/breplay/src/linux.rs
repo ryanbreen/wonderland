@@ -465,8 +465,13 @@ pub fn command(
             allow(&rules, Path::new(path), READ_FILE)?;
         }
     }
-    if matches!(program, "newgrp" | "sg") {
+    if program == "grpck" {
+        // Each member of a group is looked up.
+        allow(&rules, Path::new("/etc/passwd"), READ_FILE)?;
+    }
+    if matches!(program, "newgrp" | "sg" | "pwck") {
         // The group is looked up in the group file before any privilege check.
+        // pwck looks up the group of each user of its operands.
         allow(&rules, Path::new("/etc/group"), READ_FILE)?;
     }
     // The redirect or the link names localhost, so the second host differs.

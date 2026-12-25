@@ -4,18 +4,30 @@ pwconv \- move password fields into shadow
 .SH SYNOPSIS
 .B pwconv [OPTIONS]
 .SH DESCRIPTION
-Reconcile shadow with passwd. Keep existing protected values where the public value is x. Remove obsolete records and replace public passwords with x.
-An imported password gets the current day. Set SOURCE_DATE_EPOCH in seconds to build a reproducible account tree.
+pwconv makes shadow agree with passwd, or makes a new shadow.
+A user or group of passwd without an entry in shadow gets one.
+A password in passwd moves to shadow, and x takes its place.
+An entry of shadow that passwd does not have is removed.
+A password that moves counts as changed on the current day, and a new entry has the aging of login.defs(5).
+Set SOURCE_DATE_EPOCH, in seconds, to give another day.
+Each file that changes is first copied to a file with \- at the end of its name. The copy of passwd can have a hash, so only root can read it.
+.PP
+A line of passwd or shadow that is no entry stays in its place. When passwd has two lines of one name, pwconv changes nothing, and its exit status is 3. pwck(8) can repair that.
+The locks of vipw(8) and the other account commands guard the change. While another program has one of them, pwconv changes nothing and its exit status is 5.
 .SH OPTIONS
 .TP
 .B \-R, \-\-root DIR
-Select an offline account tree owned by the caller.
+Work on the account tree in DIR, which the caller owns.
 .TP
 .B \-h, \-\-help
 Display this summary.
 .TP
 .B \-\-version
 Print the program version.
+.SH DIFFERENCES
+Without /etc/passwd at all, pwconv reports that, and its exit status is 1. The original says nothing.
+.PP
+A new shadow has mode 0600. That of the original has mode 0440.
 .SH HOSTS
 On macOS the accounts are not in /etc/passwd, so pwconv refuses there with status 1,
 unless \-R names another tree.

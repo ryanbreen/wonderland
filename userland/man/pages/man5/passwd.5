@@ -14,7 +14,9 @@ Login name. Commands such as id use it to look up the numeric identity.
 .TP
 .B x
 The password record lives in /etc/shadow. This field carries a marker
-because other programs need to read the public account list.
+because other programs need to read the public account list. After pwunconv(8)
+there is no /etc/shadow, and this field holds the password hash itself. A login
+reads it there.
 .TP
 .B uid
 Numeric owner used for files and processes.

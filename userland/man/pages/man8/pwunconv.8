@@ -2,20 +2,33 @@
 .SH NAME
 pwunconv \- restore password fields to passwd
 .SH SYNOPSIS
-.B pwunconv \-R DIR
+.B pwunconv [OPTIONS]
 .SH DESCRIPTION
-Copy protected passwords to passwd before removing shadow. The public file becomes readable with hashes in it. Aging or administrator fields are lost. Breenix login requires shadow records. The command refuses the live root, even when selected explicitly. Use pwconv before booting the converted tree.
+pwunconv copies each password of shadow to passwd, and removes shadow.
+Everyone can read passwd, and so the hashes in it.
+The aging of the passwords is lost.
+The old passwd is kept as passwd\-. No copy of shadow is made. Without shadow, pwunconv does nothing.
+.PP
+su(1), login(1), sudo(8), sshd(8), sulogin(8), vlock(1), and the other commands that ask for a password then find it in passwd.
+The commands that change an account, such as passwd(1), chage(1), and usermod(8), need shadow, and refuse until pwconv(8) makes it again.
+.PP
+A line of passwd or shadow that is no entry stays in its place. When passwd has two lines of one name, pwunconv changes nothing, and its exit status is 3. pwck(8) can repair that.
+The locks of vipw(8) and the other account commands guard the change. While another program has one of them, pwunconv changes nothing and its exit status is 5.
 .SH OPTIONS
 .TP
 .B \-R, \-\-root DIR
-Select an offline account tree owned by the caller.
+Work on the account tree in DIR, which the caller owns.
 .TP
 .B \-h, \-\-help
 Display this summary.
 .TP
 .B \-\-version
 Print the program version.
+.SH DIFFERENCES
+Without /etc/passwd at all, pwunconv reports that, and its exit status is 1. The original says nothing.
 .SH HOSTS
+On Breenix, pwunconv refuses the running system with status 1, because other programs of Breenix read only shadowed files. \-R names another tree.
+.PP
 On macOS the accounts are not in /etc/passwd, so pwunconv refuses there with status 1,
 unless \-R names another tree.
 Apple's tools for accounts are dscl(1) and sysadminctl(8).

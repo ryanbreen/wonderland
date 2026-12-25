@@ -1,9 +1,8 @@
 """Drive the session programs on pseudoterminals, as root, in a container.
 
 The first argument is a directory of Linux builds: login, su, runuser, agetty,
-sulogin, vlock, chpasswd, deluser, addgroup, delgroup, useradd, groupadd, and
-userdel. The test replaces
-/etc/passwd, so it runs only where /.dockerenv exists. The container needs the
+sulogin, vlock, chpasswd, deluser, addgroup, delgroup, useradd, groupadd,
+userdel, and pwunconv. The test replaces /etc/passwd, so it runs only where /.dockerenv exists. The container needs the
 SYS_TTY_CONFIG and SYS_RESOURCE capabilities (vhangup, and raising a limit).
 """
 import fcntl
@@ -549,6 +548,21 @@ def test_vlock():
     assert b"only root" in Terminal(BINS / "vlock", "-a", uid=2001).end(1)
     shadow("root", 1, "!")
     assert b"no password" in Terminal(BINS / "vlock", env={"USER": "svc"}).end(1)
+
+
+def test_without_shadow():
+    # pwunconv(8) leaves the hashes in passwd, and every program finds them there.
+    subprocess.run([BINS / "pwunconv"], check=True)
+    assert not Path("/etc/shadow").exists()
+    assert b"\r\n2001\r" in Terminal("/bin/su", "ua", "-c", "id -u", uid=2002).password().end(0)
+    Terminal("/bin/su", "ua", uid=2002).password(b"wrong").end(1)
+    t = Terminal(BINS / "sulogin", "-e").password(ROOT_PW, b"continue): ")
+    t.expect(b"# ").send(b"exit\n").end(0)
+    Terminal(BINS / "vlock", uid=2001).expect(b"unlock it.").send(b"\n").password().end(0)
+    # A lost shadow file is not the same: x is the password of nobody.
+    put("/etc/passwd", "root:x:0:0::/root:/bin/sh\nua:x:2001:2001::/home/ua:/bin/sh\n"
+        "ub:x:2002:2002::/home/ub:/bin/sh\n")
+    Terminal("/bin/su", "ua", uid=2002).password(b"x").end(1)
 
 
 def test_account_removal():

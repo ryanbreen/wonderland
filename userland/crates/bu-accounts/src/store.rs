@@ -202,12 +202,40 @@ pub fn login_passwd(bytes: &[u8]) -> String {
     out
 }
 
+/// On a system without shadow(5), passwd(5) has the passwords, and nothing has an
+/// age. This gives the pair that the system would have with one.
+fn unshadowed(passwd: &str) -> (String, String) {
+    let (mut public, mut shadow) = (String::new(), String::new());
+    for line in passwd.lines() {
+        match line.splitn(3, ':').collect::<Vec<_>>()[..] {
+            [name, password, rest] => {
+                public += &format!("{name}:x:{rest}\n");
+                shadow += &format!("{name}:{password}:::::::\n");
+            }
+            _ => public += &format!("{line}\n"),
+        }
+    }
+    (public, shadow)
+}
+
+/// Whether a system has no shadow(5), as pwunconv(8) leaves it.
+pub fn lacks_shadow(root: &Path) -> bool {
+    let found = fs::symlink_metadata(root.join("etc/shadow"));
+    found.is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+}
+
 impl Database {
     pub fn read_for_login(root: &Path) -> Result<Self> {
+        let passwd = login_passwd(&read_bytes(root, "passwd", 0o644)?);
+        let group = read_file(root, "group", 0o644)?;
+        let (passwd, shadow) = match lacks_shadow(root) {
+            true => unshadowed(&passwd),
+            false => (passwd, read_file(root, "shadow", 0o600)?),
+        };
         Ok(Self {
-            passwd: login_passwd(&read_bytes(root, "passwd", 0o644)?),
-            group: read_file(root, "group", 0o644)?,
-            shadow: read_file(root, "shadow", 0o600)?,
+            passwd,
+            group,
+            shadow,
         })
     }
     pub fn read(root: &Path) -> Result<Self> {
@@ -757,7 +785,9 @@ pub fn reconcile_system(root: &Path, checkpoint: &mut dyn FnMut() -> Result<()>)
         for line in incoming.lines() {
             let valid = match name {
                 "passwd" => parse::Passwd::parse(line.as_bytes()).is_some(),
-                "group" => parse::Group::parse(line.as_bytes()).is_some(),
+                "group" => {
+                    parse::Group::parse(line.as_bytes()).is_some_and(|row| row.fields[1] == b"x")
+                }
                 _ => parse::Shadow::parse(line.as_bytes()).is_some(),
             };
             if !valid {

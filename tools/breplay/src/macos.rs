@@ -239,9 +239,14 @@ pub fn command(
         // The fixture sends to its own pathname inside the case directory.
         profile.push_str(r#"(allow network-bind network-outbound (subpath (param "CASE")))"#);
     }
-    if matches!(program, "newgrp" | "sg") {
+    if matches!(program, "newgrp" | "sg" | "pwck") {
         // The group is looked up in the group file before any privilege check.
+        // pwck looks up the group of each user of its operands.
         profile.push_str(r#"(allow file-read-data (literal "/private/etc/group"))"#);
+    }
+    if program == "grpck" {
+        // Each member of a group is looked up.
+        profile.push_str(r#"(allow file-read-data (literal "/private/etc/passwd"))"#);
     }
     if program == "find" && case.id == "owners" {
         // -nouser and -nogroup look each owner up.
