@@ -10,6 +10,7 @@ mod folders;
 mod groups;
 mod inodes;
 mod journal;
+mod lost;
 mod maps;
 mod mend;
 mod names;
@@ -437,7 +438,9 @@ impl<'a> Volume<'a> {
     /// asked for more.
     fn whole(&mut self, force: bool, damaged: Option<&mut Damaged>) -> Result<bool> {
         self.device()?;
+        let lent = self.lend()?;
         let mut force = self.journal()? || force;
+        self.take_back(lent);
         if self.replay && !force {
             return Ok(true);
         }
@@ -633,12 +636,33 @@ impl<'a> Volume<'a> {
     /// was wrong is right now, if anything was.
     fn descriptors(&mut self) -> Result<Option<bool>> {
         let mut answer = None;
+        let mut found = None;
         let mut settled = None;
         let mut settle = |fixed| settled = Some(fixed && settled.unwrap_or(true));
         for g in 0..self.count() {
             let group = self.group(g);
-            if group.expected != Some(group.sum) {
-                if let Some(how) = self.misled(g)? {
+            let placed = self.is_placed(&group, g);
+            let how = if placed && group.expected != Some(group.sum) {
+                self.misled(g)?
+            } else {
+                None
+            };
+            if !placed || how.is_some() {
+                let found = match &mut found {
+                    Some(found) => found,
+                    None => found.insert(self.lost()?),
+                };
+                if let Some(&(places, _)) = found.get(&g) {
+                    let text = format!(
+                        "Group descriptor {g} is damaged.  Its bitmaps and inodes were found without it."
+                    );
+                    if self.ask(Problem::new(text).line().stop())? {
+                        self.describe(g, |d| d.anew(places));
+                        settle(true);
+                        continue;
+                    }
+                }
+                if let Some(how) = how {
                     let text = format!("Group descriptor {g} is damaged, and {how}.");
                     self.give_up(Problem::new(text).line().relocate())?;
                 }

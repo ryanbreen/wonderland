@@ -918,6 +918,12 @@ impl Described<'_> {
     pub fn inode_map_sum(&mut self, sum: usize) {
         self.number(26, 58, sum);
     }
+    /// All that is known again of a group whose descriptor is lost. The rest is
+    /// counted.
+    pub fn anew(&mut self, places: [usize; 3]) {
+        self.0.fill(0);
+        self.places(places);
+    }
     /// Where the bitmaps and the table of inodes are.
     pub fn places(&mut self, places: [usize; 3]) {
         for (i, at) in places.into_iter().enumerate() {

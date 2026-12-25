@@ -225,6 +225,35 @@ fn a_copy_that_is_damaged_or_of_another_volume_does_not_count() {
 }
 
 #[test]
+fn a_group_is_found_without_any_descriptor() {
+    let mut f = made("lost-group");
+    let good = read(&mut f, 0, 4096 * BLOCK).unwrap();
+    let lose = |f: &mut File, g: usize, bytes: &[u8]| {
+        write(f, 0, &good).unwrap();
+        for block in [2, 1026, 3074] {
+            write(f, block * BLOCK + g * 32, bytes).unwrap();
+        }
+    };
+    // All files have their inodes in the first group, and the next one is empty.
+    for (g, byte) in [(0, 0), (0, 0xa5), (1, 0), (2, 0xa5)] {
+        lose(&mut f, g, &[byte; 32]);
+        assert!(repair(&mut f).unwrap().modified);
+        assert_eq!(whole(&mut f), FILES.collect::<Vec<_>>());
+        let now = read(&mut f, 2 * BLOCK + g * 32, 12).unwrap();
+        assert!(now == good[2 * BLOCK + g * 32..][..12]);
+        assert!(!repair(&mut f).unwrap().repaired);
+    }
+    // The superblock knows of inodes in use that none of the groups has.
+    lose(&mut f, 1, &[0; 32]);
+    let mut sb = good[BLOCK..2 * BLOCK].to_vec();
+    let free = long(&sb, 16) - 1;
+    put32(&mut sb, 16, free);
+    put_superblock(&mut f, 1, sb);
+    assert!(repair(&mut f).is_err());
+    assert_eq!(read(&mut f, 2 * BLOCK + 32, 12).unwrap(), [0; 12]);
+}
+
+#[test]
 fn without_checksums_most_descriptors_count() {
     for (wrong, whole) in [(&[1026][..], true), (&[2, 1026], false)] {
         let mut f = image(
