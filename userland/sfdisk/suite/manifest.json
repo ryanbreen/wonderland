@@ -1000,12 +1000,12 @@
       "source": "gnu"
     },
     {
-      "id": "octal-sizes",
+      "id": "octal-and-bytes",
       "argv": [
         "-q",
         "disk"
       ],
-      "fixture": "blank",
+      "fixture": "small-blank",
       "tree": [
         "disk"
       ],
@@ -1017,19 +1017,7 @@
         "-q",
         "disk"
       ],
-      "fixture": "blank",
-      "tree": [
-        "disk"
-      ],
-      "source": "gnu"
-    },
-    {
-      "id": "name-bytes",
-      "argv": [
-        "-q",
-        "disk"
-      ],
-      "fixture": "blank",
+      "fixture": "small-blank",
       "tree": [
         "disk"
       ],
