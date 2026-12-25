@@ -171,6 +171,8 @@ pub struct Status {
     /// The login shell is listed in `/etc/shells`.
     pub shell_listed: bool,
     pub age: parse::PasswordAge,
+    /// What the account's owner has to know of that age.
+    pub notice: Option<String>,
 }
 
 /// Look up `name` for a program whose policy differs from `validate`'s, such
@@ -185,6 +187,7 @@ pub fn inspect(root: &Path, name: &str) -> Result<Status> {
         expired: shadow.expired(today),
         shell_listed,
         age: shadow.password_age(today),
+        notice: shadow.notice(today),
         entry: Entry {
             account,
             hash: std::str::from_utf8(shadow.fields[1]).unwrap_or("").to_owned(),

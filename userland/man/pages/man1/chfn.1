@@ -6,6 +6,7 @@ chfn \- Change the public profile fields
 .SH DESCRIPTION
 Authenticate to update your own entry. CHFN_RESTRICT in login.defs controls allowed fields.
 Without this setting, only root may change the profile.
+A static build cannot check a password with the yescrypt hash ($y$) that Debian's passwd writes, and refuses it. passwd(5) says which hashes the builds check.
 The login, password placeholder, profile, home, and shell must fit in
 1024 bytes including their terminating NULs.
 .PP
@@ -15,7 +16,7 @@ Blanks around a new value are left out.
 Root is asked for the other information too, and for everyone else it stays as it is.
 Fields that CHFN_RESTRICT does not allow are shown and not asked for.
 A line may have up to 1024 bytes.
-Database files are limited to 1 MiB. Only a process without elevated IDs may select an offline tree.
+Only a process without elevated IDs may select an offline tree.
 .SH OPTIONS
 .TP
 .B \-f, \-\-full\-name NAME

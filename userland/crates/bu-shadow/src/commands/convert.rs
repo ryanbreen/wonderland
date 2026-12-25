@@ -95,7 +95,7 @@ fn protect(root: &Path, pair: &Pair, mut public: Lines, hidden: Option<Lines>) -
         let old = places.get(&row[0]).copied();
         let mut entry = match old.and_then(|at| (pair.private_row)(hidden.lines[at].as_deref()?)) {
             Some(entry) => entry,
-            None if users => aging(&defaults, false, &row[0], &row[1]),
+            None if users => aging(&defaults, &row[0], &row[1]),
             None => vec![row[0].clone(), row[1].clone(), vec![], vec![]],
         };
         if row[1] != b"x" {
@@ -121,10 +121,9 @@ fn protect(root: &Path, pair: &Pair, mut public: Lines, hidden: Option<Lines>) -
         hidden.add(entry);
     }
     let mut files = [public, hidden];
-    check::fits(&files)?;
     if made {
         let [_, hidden] = &mut files;
-        let bytes = check::fitting(hidden)?;
+        let bytes = hidden.bytes();
         ac::replace(root, pair.private, &bytes, 0o600, &mut || Ok(()))?;
         hidden.changed = false;
         hidden.was = bytes;

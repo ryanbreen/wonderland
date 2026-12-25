@@ -57,6 +57,7 @@ pub mod procctl;
 pub mod procinfo;
 pub mod real_time;
 pub mod sched;
+mod signal_text;
 pub mod swap;
 #[cfg(target_os = "freebsd")]
 mod sysctl;

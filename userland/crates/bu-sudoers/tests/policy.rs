@@ -85,7 +85,12 @@ fn mistakes_cost_their_line_or_the_policy() {
         ("ua ::1/129=ALL", (1, 4), "address is not correct", Broken),
         ("ua +=ALL", (1, 4), "empty netgroup", Broken),
         ("ua ALL=(root:+n) ALL", (1, 14), "no '+'", Broken),
-        ("Defaults netgroup_tuple", (1, 24), "not supported", Stop),
+        (
+            "Defaults>root netgroup_tuple",
+            (1, 29),
+            "for a target or a command",
+            Stop,
+        ),
         ("Defaults runchroot=n", (1, 20), "must start with", Stop),
         ("ua, !%:net ALL=ALL", (1, 6), "other databases", Stop),
         ("%:others ALL=ALL", (1, 1), "other databases", Lacking),
@@ -336,6 +341,7 @@ fn mistakes_cost_their_line_or_the_policy() {
             Stop,
         ),
         ("Defaults a1", (1, 11), "syntax error", Broken),
+        ("ua ALL=(ALL) NOPASWD: /bin/a", (1, 23), "syntax error", Broken),
         (
             "Defaults badpass_message=\"a\\\\\"",
             (1, 31),
@@ -566,7 +572,8 @@ fn netgroups_are_lists_of_users_and_hosts() {
     fs::create_dir_all(base.join("etc")).unwrap();
     fs::write(
         base.join("etc/netgroup"),
-        "admins (,ua,)\nboxes (box,,) (box.lan,,)\nfull (box.lan,,)\n",
+        "admins (,ua,)\nboxes (box,,) (box.lan,,)\nfull (box.lan,,)\n\
+         here (box,ua,)\naway (far,ua,)\nother (box,ub,)\nlong (box.lan,ua,)\n",
     )
     .unwrap();
     let ua = person("ua", 2001, &[]);
@@ -574,7 +581,8 @@ fn netgroups_are_lists_of_users_and_hosts() {
         let mut rules = policy(text);
         rules.host = b"box".to_vec();
         rules.unnamed = unnamed;
-        if let Err(errors) = rules.find_netgroups(&base) {
+        rules.read_netgroups(&base, Some(&ua));
+        if let Err(errors) = rules.settle_netgroups(Some(&ua)) {
             return Err(errors[0].why.clone());
         }
         let allowed = decide(&rules, &ua, &root(), "/n/a", &[]).is_some();
@@ -590,6 +598,23 @@ fn netgroups_are_lists_of_users_and_hosts() {
         rule("+none ALL=ALL"),
         rule("Defaults !use_netgroups\n+admins ALL=ALL"),
     ];
+    // With `netgroup_tuple` one triple has the host and the user. Both settings count
+    // from where they stand, for those they are for.
+    let tuples = [
+        ("+away ALL=ALL", true),
+        ("Defaults netgroup_tuple\n+away ALL=ALL", false),
+        ("Defaults netgroup_tuple\n+here ALL=ALL", true),
+        ("ua +other=ALL", true),
+        ("Defaults:ua netgroup_tuple\nua +other=ALL", false),
+        ("Defaults:ua netgroup_tuple\nua +here=ALL", true),
+        ("Defaults:ub netgroup_tuple\nua +other=ALL", true),
+        ("Defaults netgroup_tuple\nDefaults:+away !use_netgroups\n+here ALL=ALL", true),
+        ("Defaults:+away netgroup_tuple\n+away ALL=ALL", false),
+        ("Defaults:ua !use_netgroups\n+here ALL=ALL", false),
+        ("Defaults:ub !use_netgroups\n+here ALL=ALL", true),
+        ("Defaults@box !use_netgroups\n+here ALL=ALL", false),
+    ]
+    .map(|(text, wanted)| (text, rule(text), wanted));
     let lost = [
         rule("ALL, !+none ALL=ALL"),
         rule("Host_Alias H = +none\nua H=ALL"),
@@ -601,6 +626,7 @@ fn netgroups_are_lists_of_users_and_hosts() {
         ask("ua ALL, !+full=ALL\n", true),
         ask("ua ALL, !+full=ALL\n", false),
     ];
+    let hidden = ask("Defaults netgroup_tuple\n+long ALL=ALL\n", true);
     fs::write(base.join("etc/nsswitch.conf"), "netgroup: files sss\n").unwrap();
     let foreign = rule("ALL, !+admins ALL=ALL");
     fs::remove_dir_all(&base).unwrap();
@@ -609,6 +635,10 @@ fn netgroups_are_lists_of_users_and_hosts() {
         answers,
         [&yes, &yes, &no, &no, &yes, &Ok((false, 1)), &no].map(Clone::clone)
     );
+    for (text, got, wanted) in tuples {
+        assert_eq!(got, Ok((wanted, 0)), "{text}");
+    }
+    assert!(hidden.unwrap_err().starts_with("the full name of box is not known"));
     let unknown = Err("there is no netgroup \"none\"".to_string());
     let off = Err("netgroups are off, by the setting \"use_netgroups\"".into());
     assert_eq!(lost, [unknown.clone(), unknown, off]);
@@ -628,7 +658,8 @@ fn a_rule_with_an_unknown_netgroup_loosens_nothing() {
     let free = |later: &str| {
         let mut rules = policy(&format!("%staff ALL=(ALL) NOPASSWD: SETENV: ALL\n{later}\n"));
         rules.host = b"box".to_vec();
-        rules.find_netgroups(&base).unwrap();
+        rules.read_netgroups(&base, None);
+        rules.settle_netgroups(None).unwrap();
         let target = root();
         let wish = Wish { usual: Some(0), caller: &ua, target: &target, group: None };
         let grant = rules.decide(&wish, Task::Run(Path::new("/n/a"), Path::new("/n/a"), &[]));
@@ -1243,9 +1274,10 @@ fn includes_are_read_in_place_and_in_order() {
     let wrong: Vec<_> = rules.mistakes.iter().map(|e| &e.file).collect();
     assert_eq!(wrong, [&dir.0.join("d/9"), &dir.0.join("d/nothing")]);
     assert_eq!((rules.files.len(), rules.specs.len()), (4, 5));
-    // What a file that cannot be read says is not known.
+    // So does one that cannot be read, as in the original.
     fs::create_dir(dir.0.join("d/nothing")).unwrap();
-    assert_eq!(load("main").unwrap_err().1[1].kind, Kind::Stop);
+    assert_eq!(load("main").unwrap().mistakes[1].kind, Kind::Broken);
+    assert_eq!(load("d/nothing").unwrap_err().1[0].kind, Kind::Stop);
 }
 
 #[test]

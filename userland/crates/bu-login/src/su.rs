@@ -226,6 +226,7 @@ impl Caller {
         };
         Ok(Start {
             noexec: false,
+            open: None,
             shell_scripts: false,
             tape: None,
             ended: None,
@@ -307,7 +308,8 @@ impl Caller {
         let refuse = |why: &str, delay: bool| {
             let why = why.replace(' ', "-");
             let _ = log(self.name, &caller, &shown, &tty, Some(&why), "");
-            let origin = Origin::local(tty.as_bytes());
+            // btmp(5) has no name for a try without a terminal.
+            let origin = Origin::local(tty.trim_start_matches('-').as_bytes());
             let pid = std::process::id();
             let _ = Store(root()).refused(&origin, pid, request.target.as_bytes());
             // The delay comes after the records, so ending su during the delay
@@ -336,6 +338,9 @@ impl Caller {
                 let _ = bu_sys::unbroken(|| bu_sys::eprintln!("{CLOSED}"));
                 refuse(why, true);
                 return Err(self.fail(&[b"Authentication failure"]));
+            }
+            if self.name == "su" {
+                self.age(&status)?;
             }
             return self.accept(&caller, &tty, request, status);
         }
@@ -370,16 +375,36 @@ impl Caller {
                 return Err(self.fail(&[said.as_bytes()]));
             }
         };
-        if status.age == PasswordAge::ChangeRequired {
-            unblock.restore().map_err(error)?;
-            input.print(b"The password has expired. Choose a new one.\n");
-            renew(&input, &status.entry.account, &secret).map_err(stopped)?;
-            input::all_signals().block().map_err(error)?;
-        }
         drop(secret);
+        unblock.restore().map_err(error)?;
+        self.age(&status)?;
+        input::all_signals().block().map_err(error)?;
         let accepted = self.accept(&caller, &tty, request, status);
         unblock.restore().map_err(error)?;
         accepted
+    }
+
+    /// Tell of a password that is too old, or soon will be, and ask for a new one.
+    fn age(&self, status: &Status) -> Result<(), u8> {
+        let Some(notice) = &status.notice else {
+            return Ok(());
+        };
+        let (stdin, stderr) = (std::io::stdin(), std::io::stderr());
+        let input = Input::with_output(stdin.as_fd(), stderr.as_fd(), None, &ENDING);
+        input.print(notice.as_bytes());
+        input.print(b"\n");
+        if status.age != PasswordAge::ChangeRequired {
+            return Ok(());
+        }
+        let error = |e: std::io::Error| self.fail(&[bu_diag::file_error(&e).as_bytes()]);
+        let _stop = Held::set(&[SIGTSTP], Sigaction::ignore()).map_err(error)?;
+        let _ending = input.catch().map_err(error)?;
+        let renewed = renew(&status.entry.account.name, |prompt| input.secret(prompt));
+        renewed.map_err(|stop| match stop {
+            Stop::Signal(sig) => input::die(sig),
+            Stop::Failed(why) => self.fail(&[why.as_bytes()]),
+            Stop::End | Stop::Timeout => self.fail(&[b"Authentication failure"]),
+        })
     }
 
     fn accept(
@@ -415,13 +440,9 @@ impl Caller {
         if primary.is_none() && extra.is_empty() {
             return Ok(());
         }
-        let old = account.gid;
-        account.gid = primary.or(extra.first().copied()).unwrap_or(old);
-        if extra.is_empty() {
-            account.groups.retain(|&gid| gid != old);
-        } else {
-            account.groups = extra;
-        }
+        account.gid = primary.or(extra.first().copied()).unwrap_or(account.gid);
+        // The groups named are all that there are: none of the user's own is left.
+        account.groups = extra;
         if !account.groups.contains(&account.gid) {
             account.groups.push(account.gid);
         }
@@ -450,6 +471,10 @@ impl Caller {
             return env;
         }
         let mut env: Env = std::env::vars_os().collect();
+        // Also with --preserve-environment, as pam_mail of the original has it.
+        if self.name == "su" {
+            env.insert("MAIL".into(), format!("/var/mail/{}", account.name).into());
+        }
         if request.preserve {
             return env;
         }

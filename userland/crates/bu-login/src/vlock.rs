@@ -5,7 +5,7 @@
 //! itself. Run by anyone else it has su ask for that user's password, so a
 //! locker does not read the shadow file. Only root may stop console switching.
 use super::{
-    complain, database, decimal, has,
+    complain, decimal, has,
     input::{self, Held, Input, Modes, Stop},
     log, parse, quoted, root,
     session::{self, Entry, LoginDefs},
@@ -50,7 +50,7 @@ Lock this terminal until its user's password is typed.
   -a, --all                also stop switching between virtual consoles
                              (root only)
   -n, --new                like -a, on an unused virtual console
-  -s, --disable-sysrq      accepted with -a; it changes no SysRq setting
+  -s, --disable-sysrq      accepted; it changes no SysRq setting
   -t, --timeout=SECONDS    accepted; there are no screen savers to start
   -h, --help               show this help and exit
   -v, --version            show version information and exit
@@ -128,7 +128,7 @@ impl Keys {
 
 /// Read only /etc/passwd: the caller may not read the shadow file.
 fn user_name(uid: u32) -> std::io::Result<Option<String>> {
-    Ok(database(&root().join("etc/passwd"))?
+    Ok(std::fs::read(&root().join("etc/passwd"))?
         .split(|&b| b == b'\n')
         .filter_map(accounts::parse::Passwd::public)
         .find(|entry| entry.uid == uid)
@@ -144,9 +144,6 @@ fn run(parsed: &bu_opt::Parsed) -> Result<(), Vec<u8>> {
     }
     let new = has(parsed, "new");
     let all = has(parsed, "all") || new;
-    if has(parsed, "disable-sysrq") && !all {
-        return Err("--disable-sysrq needs --all".into());
-    }
     // Both refusals come before the account files are read.
     if all && session::real_uid() != 0 {
         return Err("only root can stop console switching".into());

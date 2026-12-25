@@ -215,6 +215,7 @@ fn run(parsed: &bu_opt::Parsed) -> Result<u8, Vec<u8>> {
         env.insert("SHELL".into(), shell.clone());
         status = Start {
             noexec: false,
+            open: None,
             shell_scripts: false,
             tape: None,
             ended: None,

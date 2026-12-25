@@ -491,6 +491,12 @@ fn check_mode_reports_each_file() {
         (done.status.code(), String::from_utf8(done.stdout).unwrap()),
         (Some(0), want)
     );
+    // Every file that the policy includes needs the mode too.
+    let done = dir.run(&["-c", "-P", "sudoers"], "", "");
+    assert!(done.status.code() == Some(1) && err(&done).contains("local: bad permissions"));
+    for name in ["local", "d/drop"] {
+        fs::set_permissions(dir.0.join(name), fs::Permissions::from_mode(0o440)).unwrap();
+    }
     assert!(dir.run(&["-c", "-P", "sudoers"], "", "").status.success());
     dir.put("sudoers", "ua ALL=ALL\n", 0o600);
     let done = dir.run(&["-cP", "sudoers"], "", "");

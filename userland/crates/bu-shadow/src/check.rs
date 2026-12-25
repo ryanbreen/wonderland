@@ -276,7 +276,7 @@ fn passwd(s: &mut Session, args: &Args, root: Option<&Path>, files: &mut [Lines]
                         continue;
                     }
                 };
-                let mut entry = commands::aging(defaults, false, &row[0], &row[1]);
+                let mut entry = commands::aging(defaults, &row[0], &row[1]);
                 entry[2] = source_day().to_string().into_bytes();
                 shadow.add(&entry);
                 *secrets.entry(row[0].clone()).or_default() += 1;
@@ -568,26 +568,6 @@ fn publish(path: &Path, name: &Path, bytes: &[u8], own: (&fs::Metadata, u32)) ->
     ac::flush(&fs::File::open(parent.unwrap_or(Path::new(".")))?)
 }
 
-/// The most that a file can have for the logins and the other account commands.
-const LIMIT: usize = 1 << 20;
-
-/// The new contents of a file that they can still read, or that was too long before
-/// and becomes no longer. A file of exactly the limit can lack its last line break,
-/// and then it stays without one: the readers do not need it.
-pub fn fitting(file: &Lines) -> Result<Vec<u8>> {
-    let mut bytes = file.bytes();
-    let limit = LIMIT.max(file.was.len());
-    if bytes.len() == limit + 1 {
-        bytes.pop();
-    }
-    match bytes.len() > limit {
-        true => Err(failed(file, "it would exceed 1 MiB".into())),
-        false => Ok(bytes),
-    }
-}
-pub fn fits(files: &[Lines]) -> Result<()> {
-    files.iter().try_for_each(|file| fitting(file).map(drop))
-}
 fn failed(file: &Lines, why: String) -> Failure {
     Kind::Status(5).with(format!("cannot update {}: {why}", file.shown()))
 }
@@ -597,7 +577,6 @@ fn failed(file: &Lines, why: String) -> Failure {
 /// in one, so a crash loses nothing. The copy of the first file is for root alone
 /// when it has a password, or when `private` says that it is where passwords were.
 pub fn write(files: &[Lines], private: bool) -> Result<()> {
-    fits(files)?;
     for file in files {
         if fs::read(&file.path).map_err(|e| failed(file, ioerr(e)))? != file.was {
             return Err(failed(file, "it changed in the meantime".into()));
@@ -614,7 +593,7 @@ pub fn write(files: &[Lines], private: bool) -> Result<()> {
             0 => 0o777,
             _ => 0o640,
         };
-        let bytes = fitting(file)?;
+        let bytes = file.bytes();
         publish(&file.path, &beside(&file.path, "-"), &file.was, (&own, mode & kept))
             .and_then(|()| publish(&file.path, &file.path, &bytes, (&own, mode)))
             .map_err(|e| failed(file, ioerr(e)))?;
@@ -673,13 +652,14 @@ pub fn run(tool: &str, args: &Args) -> Result<()> {
     if args.0.operands.len() > 2 {
         return Err(Kind::Combination.with("expected at most two files"));
     }
-    let root = args.get("root").map(path);
+    let root = args.has("root").then(|| root_path(args)).transpose()?;
+    let root = root.as_deref();
     if let Some(root) = root {
         is_live(root)?;
     }
     let (real, effective) = bu_sys::user_ids();
     if real != effective {
-        return Err("root required".into());
+        return Err(denied(tool));
     }
     let usual = args.0.operands.is_empty();
     if usual && is_live(root.unwrap_or(Path::new("/")))? {

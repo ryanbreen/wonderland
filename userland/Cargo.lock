@@ -1639,6 +1639,7 @@ dependencies = [
  "bu-nls",
  "bu-opt",
  "bu-sys",
+ "bu-table",
  "bu-time",
  "bu-utmp",
 ]

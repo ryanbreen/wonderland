@@ -199,3 +199,104 @@ with tempfile.TemporaryDirectory(dir=".") as temp:
         fcntl.lockf(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     assert shadow.read_bytes() == before
     assert {p.name.rstrip("-") for p in etc.iterdir()} == {".pwd.lock", "group", "gshadow", "passwd", "shadow"}
+
+    # The files can disagree, and then the edit of one account still works. What it
+    # needs in a protected file is made, and what an earlier account left there goes.
+    hashed = b"$6$salt$" + b"h" * 86
+    put("passwd", b"a:x:1000:1000::/home/a:/bin/sh\nx:" + hashed + b":1005:1000::/:/bin/sh\nn:x:1001:1000::/:/bin/sh\n"
+                  b"t:x:1002:1000::/:/bin/sh\nt:x:1003:1000::/:/bin/sh\n")
+    put("shadow", b"a:!:1:0:99999:7:::\nleft:!:1::::::\nt:!:1:0:99999:7:::\n", 0o600)
+    put("group", b"staff:x:1000:\nwheel:x:10:a\nold:x:11:gone\n")
+    put("gshadow", b"staff:!::a\nleft:!::\n", 0o600)
+    def files():
+        return {name: (etc / name).read_bytes().splitlines() for name in ("passwd", "shadow", "group", "gshadow")}
+    before = files()
+    run("usermod", "-c", "Ann", "a")
+    assert files() == before | {"passwd": [b"a:x:1000:1000:Ann:/home/a:/bin/sh", *before["passwd"][1:]]}
+    assert run("passwd", "-S", "n") == b"n P\n" and run("passwd", "-S", "x") == b"x P\n"
+    run("chage", "-l", "n")
+    assert files()["shadow"] == before["shadow"]
+    run("chage", "-M", "9", "n")
+    run("usermod", "-L", "x")
+    run("gpasswd", "-d", "a", "wheel")
+    run("usermod", "-aG", "wheel,staff", "a")
+    run("useradd", "-g", "wheel", "left")
+    now = files()
+    assert now["passwd"][1] == b"x:x:1005:1000::/:/bin/sh"
+    assert now["shadow"][2] == b"n:x:::9::::" and now["shadow"][3].startswith(b"x:!" + hashed)
+    assert now["group"][:2] == [b"staff:x:1000:a", b"wheel:x:10:a"]
+    assert now["gshadow"] == [b"staff:!::a", b"left:!::", b"wheel:x::a"]
+    assert [row[:7] for row in now["shadow"] if row.startswith(b"left")] == [b"left:!:"]
+    # An entry that is there twice does not change, and no new account joins a group
+    # by the name of an old one.
+    run("usermod", "-c", "T", "t", success=False, says=b"/etc/passwd has more than one entry of 't'")
+    run("useradd", "gone", success=False, says=b"group 'old' still names 'gone'")
+    assert files() == now
+    run("groupmems", "-g", "old", "-d", "gone")
+    run("useradd", "-g", "old", "gone")
+    # The way out that useradd names works for an administrator too.
+    put("gshadow", b"staff:!::a\nold:!:past:a\nleft:!::\nwheel:x::a\n", 0o600)
+    run("useradd", "past", success=False, says=b"groupmems -g 'old' -d 'past' takes the name out")
+    run("groupmems", "-g", "old", "-d", "past")
+    run("useradd", "-g", "old", "past")
+    # Lists of members that differ stay apart when one name comes or goes.
+    def lists():
+        return [files()[name][0].rpartition(b":")[2] for name in ("group", "gshadow")]
+    for edit, want in ((("groupmod", "-a", "-U", "n", "staff"), [b"a,n", b"a,x,n"]),
+                       (("groupmod", "-U", "n", "staff"), [b"n", b"n"]),
+                       (("groupmems", "-g", "staff", "-a", "n"), [b"a,n", b"a,x,n"]),
+                       (("groupmems", "-g", "staff", "-d", "a"), [b"", b"x"]),
+                       (("groupmems", "-g", "staff", "-d", "x"), [b"a", b"a"])):
+        put("group", b"staff:x:1000:a\nwheel:x:10:a\nold:x:11:\n")
+        put("gshadow", b"staff:!::a,x\nold:!::\n", 0o600)
+        run(*edit)
+        assert lists() == want, (edit, lists())
+    # Without shadow, two entries of a name keep a password each.
+    kept = files()["shadow"]
+    (etc / "shadow").unlink()
+    twice = b"a:x:1000:1000::/home/a:/bin/sh\nt:one:1002:1000::/:/bin/sh\nt:two:1003:1000::/:/bin/sh\nt::1004:1000::/:/bin/sh\n"
+    put("passwd", twice)
+    run("usermod", "-c", "Ann", "a")
+    assert (etc / "passwd").read_bytes() == twice.replace(b"1000::/home", b"1000:Ann:/home", 1)
+    run("userdel", "t", success=False, says=b"more than one entry of 't'")
+    # A shell can go where nothing lists the shells.
+    run("chsh", "-s", "", "a")
+    assert (etc / "passwd").read_bytes().startswith(b"a:x:1000:1000:Ann:/home/a:\n")
+    run("chsh", "-s", "/bin/sh", "a", success=False, says=b"missing shells")
+    put("passwd", b"a:x:1000:1000::/home/a:/bin/sh\n")
+    put("shadow", b"\n".join(kept[:1]) + b"\n", 0o600)
+    # A home can be on a disk that is not there yet.
+    run("adduser", "--no-create-home", "--home", "/mnt/users/far", "--disabled-password", "--comment", "", "far",
+        says=b"warn: The home dir /mnt/users/far you specified can't be accessed: No such file or directory\n")
+    assert b":/mnt/users/far:" in (etc / "passwd").read_bytes() and not (etc.parent / "mnt").exists()
+
+    # A date can have any of the forms that date(1) reads.
+    for text, day in (("2031-1-2", b"22281"), ("Jan 2 2031", b"22281"), ("1/2/31", b"22281"), ("20000", b"20000")):
+        run("chage", "-E", text, "a")
+        assert files()["shadow"][0].split(b":")[7] == day, text
+    run("usermod", "-e", "tomorrow", "a")
+    run("chage", "-d", "today", "a")
+    fields = files()["shadow"][0].split(b":")
+    assert int(fields[7]) == int(fields[2]) + 1
+    for text in ("-2", "+5", "never", "2031-02-30", "@5"):
+        run("chage", "-E", text, "a", success=False)
+
+    # The folders above a home are made with it.
+    run("adduser", "--system", "--home", "/srv/deep/er", "deep")
+    assert (etc.parent / "srv/deep/er").is_dir()
+
+    # Any number of accounts is fine.
+    many = range(20000)
+    put("passwd", b"".join(b"u%d:x:%d:%d:A User:/home/u%d:/bin/sh\n" % (n, n + 2000, n + 2000, n) for n in many))
+    put("shadow", b"".join(b"u%d:!:20000:0:99999:7:::\n" % n for n in many), 0o600)
+    put("group", b"".join(b"u%d:x:%d:\n" % (n, n + 2000) for n in many))
+    put("gshadow", b"".join(b"u%d:!::\n" % n for n in many), 0o600)
+    run("groupadd", "all")
+    run("usermod", "-aG", "all", "u19999")
+    run("userdel", "u7")
+    run("groupdel", "all")
+    run("chpasswd", "-e", data=b"".join(b"u%d:!!\n" % n for n in many if n != 7))
+    run("chage", "-M", "9", "u19999")
+    now = files()
+    assert all(len(rows) == 19999 for rows in now.values())
+    assert now["shadow"][-1].startswith(b"u19999:!!:") and now["shadow"][-1].endswith(b":0:9:7:::")

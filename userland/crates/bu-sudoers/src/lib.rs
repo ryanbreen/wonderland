@@ -24,7 +24,7 @@ pub use defaults::{
     Listing, Remember, Scope, Setting,
 };
 pub use editor::Editor;
-pub use load::{bounded, installed, load, trusted, File, POLICY};
+pub use load::{installed, load, trusted, whole, File, POLICY};
 pub use rules::{
     Alias, Args, Command, Digest, Expression, Grant, Host, Item, Options, Person, Policy, Roots,
     Runas, Site, Spec, Tag, Tags, Task, What, Who, Wish,
