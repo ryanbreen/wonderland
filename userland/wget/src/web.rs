@@ -71,7 +71,8 @@ fn flaw(url: &[u8]) -> &'static str {
         split(host, b':')
     };
     let number = std::str::from_utf8(port).ok();
-    let fits = port.is_empty() || number.is_some_and(|port| port.parse::<u16>().is_ok());
+    let fits =
+        port.is_empty() || number.is_some_and(|port| port.parse::<u16>().is_ok_and(|n| n > 0));
     match name.is_empty() || fits {
         true => "Invalid host name",
         false => "Bad port number",
@@ -439,6 +440,8 @@ struct Fetch<'j, 'w, 'a> {
     tries: u64,
     /// The server gave no header alone, so the request is a GET.
     whole: bool,
+    /// The size of the file by the last reply that sent some of it.
+    size: Option<u64>,
     /// The log says already that the server gives no time.
     timeless: bool,
     links: Option<Links>,
@@ -490,6 +493,7 @@ pub(super) fn get(job: &mut Job<'_>, first: &Url, want: &Want) -> Result<Got> {
         hops: 0,
         tries: 0,
         whole: false,
+        size: None,
         timeless: false,
         links: None,
         text: None,
@@ -546,10 +550,15 @@ impl<'a> Fetch<'_, '_, 'a> {
         self.note(None);
         self.reread(kind)
     }
+    /// Whether /robots.txt led to another page. That page is not in the file of the
+    /// rules for those who want it.
+    fn strays(&self) -> bool {
+        self.want.rules && convert::key(&self.url) != convert::key(&self.first)
+    }
     /// Note the file for links that lead to it.
     fn note(&mut self, css: Option<bool>) {
         let counts = self.opt.converts() || self.job.remembers;
-        if counts && !self.target.spare {
+        if counts && !self.target.spare && !self.strays() {
             let place = convert::Place {
                 dirs: self.target.dirs.clone(),
                 name: self
@@ -569,10 +578,15 @@ impl<'a> Fetch<'_, '_, 'a> {
     /// Remember what the file is for the rest of the run. `new` says that all of it
     /// came now.
     fn came(&mut self, new: bool) {
-        if self.job.remembers {
+        if self.job.remembers && !self.strays() {
             let path = self.opt.path(&self.target.dirs, &self.target.name);
             let urls = [&self.first, &self.url].map(|url| (url, self.job.login(url)));
-            self.job.saved.came(path, urls, (self.job.walks, new));
+            let came = convert::Came {
+                walk: self.job.walks,
+                new,
+                read: self.want.reads,
+            };
+            self.job.saved.came(path, urls, came);
         }
     }
     /// The server has nothing newer than the file.
@@ -682,7 +696,11 @@ impl<'a> Fetch<'_, '_, 'a> {
         }
         if status == 416 && ask.offset > 0 {
             input.skip(reply.head);
-            self.target.same(Some(self.target.offset), [None, None])?;
+            let here = self.target.offset;
+            if self.size.is_some_and(|size| size != here) {
+                return Err(target::changed());
+            }
+            self.target.same(Some(here), [None, None])?;
             return self.complete(None);
         }
         let fine = matches!(status, 200..=300);
@@ -752,10 +770,17 @@ impl<'a> Fetch<'_, '_, 'a> {
         if self.target.nested && self.job.remembers {
             // The page of a directory that is here already, as /p leads to /p/. In a
             // file of its own it would be there twice.
-            let login = self.job.login(&self.url);
-            if let Some((place, ..)) = self.job.saved.earlier(&self.url, &login, opt) {
-                self.job.saved.lead(&self.first, place);
+            if let Some((place, links)) = self.job.reuse(&self.url, self.want.reads) {
+                self.job.saved.lead(opt, &self.first, place);
+                if let Some((url, links)) = links {
+                    (self.url, self.links) = (url, Some(links));
+                }
                 return Ok(Step::Done);
+            }
+            let login = self.job.login(&self.url);
+            if self.job.saved.earlier(&self.url, &login, opt).is_some() {
+                // An earlier walk found that it did not change, and has its links.
+                self.target = Target::new(self.job, &self.url, "")?;
             }
         }
         self.plain = None;
@@ -983,7 +1008,8 @@ impl<'a> Fetch<'_, '_, 'a> {
             return self.complete(kind);
         }
         let rest = if partial {
-            let size = range(reply.header(b"Content-Range").unwrap_or_default(), had)?;
+            let field = reply.header(b"Content-Range").unwrap_or_default();
+            let size = range(field, had, self.size)?;
             if length.is_some_and(|n| n != size) {
                 return Err(io::Error::other("invalid partial content length"));
             }
@@ -996,6 +1022,7 @@ impl<'a> Fetch<'_, '_, 'a> {
         let marks = [&b"ETag"[..], b"Last-Modified"].map(|name| reply.header(name));
         let size = whole.filter(|_| !opt.ignore_length);
         self.target.same(size, marks)?;
+        self.size = size;
         let field = reply.header(b"Last-Modified");
         let time = field.and_then(http_date);
         if let (Some(local), Some(time), false) = (self.target.modified, time, partial) {

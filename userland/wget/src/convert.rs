@@ -90,9 +90,17 @@ impl Page {
 struct Fresh {
     /// The URLs of the file with the logins that they came for.
     urls: [(Vec<u8>, Option<Login>); 2],
-    /// The number of the walk that asked for it, and whether it came then. A server
-    /// can also say that it is the one that was here before.
-    walk: (usize, bool),
+    came: Came,
+}
+/// How a file got here.
+#[derive(Clone, Copy)]
+pub(super) struct Came {
+    /// The number of the walk that asked for it.
+    pub walk: usize,
+    /// It came then. A server can also say that it is the one that was here before.
+    pub new: bool,
+    /// The walk looked for links in it.
+    pub read: bool,
 }
 #[derive(Default)]
 pub(super) struct Saved {
@@ -108,7 +116,7 @@ pub(super) struct Saved {
     pages: Table<Page>,
     sheets: Table<Page>,
 }
-fn key(url: &Url) -> Vec<u8> {
+pub(super) fn key(url: &Url) -> Vec<u8> {
     let port = url.port.to_be_bytes();
     [&url.host[..], &port, &url.target].concat()
 }
@@ -163,10 +171,7 @@ impl Saved {
         let own = own.map(key);
         for url in [asked, last].map(key) {
             if own.as_ref() != Some(&url) {
-                let led = self.led.entry(name.clone()).or_default();
-                if !led.contains(&url) {
-                    led.push(url);
-                }
+                self.leads(&name, url);
             }
         }
         if let Some((css, letters)) = css {
@@ -185,10 +190,16 @@ impl Saved {
         }
     }
 
+    fn leads(&mut self, path: &[u8], url: Vec<u8>) {
+        let led = self.led.entry(path.to_vec()).or_default();
+        if !led.contains(&url) {
+            led.push(url);
+        }
+    }
     /// Remember that a file is here whole, with its URLs as in `add`.
-    pub fn came(&mut self, path: Vec<u8>, urls: [(&Url, Option<Login>); 2], walk: (usize, bool)) {
+    pub fn came(&mut self, path: Vec<u8>, urls: [(&Url, Option<Login>); 2], came: Came) {
         let urls = urls.map(|(url, login)| (key(url), login));
-        self.fresh.insert(path, Fresh { urls, walk });
+        self.fresh.insert(path, Fresh { urls, came });
     }
     /// Forget what a file had, as something else goes there now. That holds for
     /// every URL that led to it.
@@ -225,16 +236,17 @@ impl Saved {
         url: &Url,
         login: &Option<Login>,
         opt: &Options,
-    ) -> Option<(Rc<Place>, (usize, bool))> {
+    ) -> Option<(Rc<Place>, Came)> {
         let key = key(url);
         let place = self.files.get(&key)?;
         let fresh = self.fresh.get(&opt.path(&place.dirs, &place.name))?;
         let mut urls = fresh.urls.iter();
         urls.find(|(url, known)| *url == key && known == login)?;
-        Some((place.clone(), fresh.walk))
+        Some((place.clone(), fresh.came))
     }
-    /// Let another URL lead to a file.
-    pub fn lead(&mut self, url: &Url, place: Rc<Place>) {
+    /// Let another URL lead to a file, until something else goes there.
+    pub fn lead(&mut self, opt: &Options, url: &Url, place: Rc<Place>) {
+        self.leads(&opt.path(&place.dirs, &place.name), key(url));
         self.files.insert(key(url), place);
     }
     /// The links of a page that `earlier` found, with the URL of the page.

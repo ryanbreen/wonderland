@@ -45,6 +45,7 @@ use std::{
     },
     path::Path,
     process::ExitCode,
+    rc::Rc,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use target::{entry, Name, Target};
@@ -72,8 +73,9 @@ fn format_date(t: SystemTime) -> Option<String> {
     Some(bu_http::date::format(seconds.try_into().ok()?))
 }
 /// The size of the part that goes on at an offset, up to the end of the file. A
-/// server can leave the unit out, or not know how long the file is.
-fn range(value: &[u8], offset: u64) -> Result<u64> {
+/// server can leave the unit out, or not know how long the file is. `known` is what
+/// an earlier reply said about that.
+fn range(value: &[u8], offset: u64, known: Option<u64>) -> Result<u64> {
     let invalid = || io::Error::other("unexpected Content-Range");
     let span = match value.get(..5) {
         Some(unit) if unit.eq_ignore_ascii_case(b"bytes") => {
@@ -90,15 +92,21 @@ fn range(value: &[u8], offset: u64) -> Result<u64> {
             .and_then(|s| s.parse::<u64>().ok())
             .ok_or_else(invalid)
     };
-    let end = number(end)?;
-    let last = match total {
-        b"*" => Some(end),
-        _ => number(total)?.checked_sub(1),
+    let end = number(end)?.checked_add(1).ok_or_else(invalid)?;
+    let total = match total {
+        b"*" => None,
+        _ => Some(number(total)?),
     };
-    if offset == 0 || number(start)? != offset || end < offset || last != Some(end) {
+    if offset == 0 || number(start)? != offset || end <= offset {
         return Err(invalid());
     }
-    Ok(end - offset + 1)
+    if total.is_some_and(|size| size != end) {
+        return Err(invalid());
+    }
+    if known.is_some_and(|size| size != end) {
+        return Err(target::changed());
+    }
+    Ok(end - offset)
 }
 
 /// An error that the log has already.
@@ -137,6 +145,9 @@ fn schemed(link: &[u8]) -> bool {
     let fits = |b: &u8| b.is_ascii_alphanumeric() || b"+-".contains(b);
     name.len() < link.len() && !name.is_empty() && name.iter().all(fits)
 }
+
+/// The links of a page, and the URL that they start from.
+type Leads = (Url, links::Links);
 
 struct Job<'a> {
     opt: &'a Options,
@@ -374,6 +385,21 @@ impl<'a> Job<'a> {
             }
         }
     }
+    /// The file that this run has for a URL already, with the links to follow in it,
+    /// if `reads` wants them and this walk does not have them yet.
+    fn reuse(&mut self, url: &Url, reads: bool) -> Option<(Rc<convert::Place>, Option<Leads>)> {
+        let login = self.login(url);
+        let (place, came) = self.saved.earlier(url, &login, self.opt)?;
+        let own = came.walk == self.walks;
+        if own && (came.read || !reads) {
+            return Some((place, None));
+        }
+        if !came.new || !own && !self.shares {
+            return None;
+        }
+        let links = reads.then(|| self.saved.links(&place, self.opt));
+        Some((place, links.flatten()))
+    }
     /// Get one file of a walk, and queue its links.
     fn step(
         &mut self,
@@ -387,18 +413,13 @@ impl<'a> Job<'a> {
             return ftp::linked(self, url);
         }
         let reads = walk.reads(opt, depth);
-        let login = self.login(url);
-        let earlier = self.saved.earlier(url, &login, opt);
-        // This walk has the links of what it got itself.
-        let known = |(walk, new): (usize, bool)| walk == self.walks || self.shares && new;
-        if let Some((place, (own, _))) = earlier.filter(|(_, walk)| known(*walk)) {
+        if let Some((place, links)) = self.reuse(url, reads) {
             let name = opt.placed(&place.dirs, &place.name);
             opt.trace(format_args!(
                 "Already downloaded \"{}\", reusing it from \"{name}\".\n",
                 show(url)
             ));
-            let reads = reads && own != self.walks;
-            return match reads.then(|| self.saved.links(&place, opt)).flatten() {
+            return match links {
                 Some((base, links)) => self.lead(walk, base, links, depth, &name),
                 None => Ok(()),
             };

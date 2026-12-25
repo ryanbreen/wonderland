@@ -462,6 +462,25 @@ fn another_try_continues_or_starts_over() {
     }
 }
 
+#[test]
+fn another_try_ends_where_the_first_one_said() {
+    // The first reply tells ten bytes, and brings three.
+    for second in [
+        "206 Partial Content\r\nContent-Range: bytes 3-5/*",
+        "206 Partial Content\r\nContent-Range: bytes 3-5/6",
+        "416 Range Not Satisfiable\r\nContent-Range: bytes */3",
+    ] {
+        let site = Site::new(move |_, fields| match fields.contains("Range: bytes=3-") {
+            true => format!("HTTP/1.1 {second}\r\nConnection: close\r\n\r\ndef"),
+            false => "HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nabc".into(),
+        });
+        let url = format!("http://{}/file", site.origin);
+        let dir = format!("-P{}", site.origin);
+        assert_eq!(wget(&["-qt3", "--waitretry=0", &dir, &url]), 4, "{second}");
+        assert_eq!((site.read("file"), site.lines().len()), ("abc".into(), 2));
+    }
+}
+
 /// A pipe keeps the part that it got, so another try has to send it the rest of
 /// the same file. The reference does not look for a change.
 #[test]
@@ -1159,6 +1178,53 @@ fn a_walk_asks_for_nothing_twice() {
     }
 }
 #[test]
+fn the_page_that_robots_txt_leads_to_is_no_file_of_rules() {
+    for moved in [true, false] {
+        let site = Site::new(move |line, _| match line {
+            "GET /" => html("<a href=/home>h</a><a href=/robots.txt>r</a>"),
+            "GET /robots.txt" if moved => status("302 Found", "Location: /home\r\n"),
+            "GET /robots.txt" | "GET /home" => html("<a href=/more>m</a>"),
+            "GET /more" => html("more"),
+            _ => status("404 Not Found", ""),
+        });
+        assert_eq!(wget(&["-qrk", &format!("http://{}/", site.origin)]), 0);
+        assert_eq!(site.read("home"), "<a href=\"more\">m</a>");
+        assert_eq!(site.read("robots.txt"), "<a href=\"more\">m</a>");
+        assert_eq!(site.read("more"), "more");
+        // Without a redirect the rules are the page that the link wants.
+        let asked = site
+            .lines()
+            .iter()
+            .filter(|line| line.ends_with("txt"))
+            .count();
+        assert_eq!(asked, if moved { 2 } else { 1 });
+    }
+}
+#[test]
+fn a_later_walk_reads_a_page_that_an_earlier_one_only_saved() {
+    let site = Site::new(|line, fields| match line {
+        "GET /" => html("<a href=/p/>p</a>"),
+        "GET /p" => status("301 Moved", "Location: /p/\r\n"),
+        "GET /p/" if fields.contains("If-Modified-Since") => status("304 Not Modified", ""),
+        "GET /p/" => html("<a href=a>a</a>").replacen(
+            "\r\n\r\n",
+            "\r\nLast-Modified: Fri, 02 Jan 2026 03:04:05 GMT\r\n\r\n",
+            1,
+        ),
+        "GET /p/a" => html("a"),
+        _ => status("404 Not Found", ""),
+    });
+    let url = format!("http://{}/", site.origin);
+    // In the second run the server has nothing newer.
+    for _ in 0..2 {
+        let from = site.lines().len();
+        assert_eq!(wget(&["-qrN", "-l1", &url, &format!("{url}p")]), 0);
+        assert!(site.lines()[from..].contains(&"GET /p/a".into()));
+        let mut names = std::fs::read_dir(site.dir().join("p")).unwrap();
+        assert!(names.all(|name| name.unwrap().file_name() != "index.html.1"));
+    }
+}
+#[test]
 fn an_original_that_is_gone_hides_no_other() {
     let site = versions(&["<a href=/1>", "<a href=/2>", "<a href=/3>"]);
     let dir = format!("-P{}", site.origin);
@@ -1238,6 +1304,21 @@ fn a_link_leads_to_no_other_page_of_the_same_name() {
     // The page of a directory has two URLs.
     let page = std::fs::read_to_string(site.dir().join(&site.origin).join("index.html"));
     assert!(page.unwrap().contains("<a href=\"d/index.html\">3</a>"));
+    // So has one that a redirect leads to, until another page takes its file.
+    let moved = Site::new(|line, _| match line {
+        "GET /" => html("<a href=/a/p/>1</a><a href=/a/p>2</a><a href=/b/p/>3</a>"),
+        "GET /a/p" => status("301 Moved", "Location: /a/p/\r\n"),
+        "GET /a/p/" => html("a"),
+        "GET /b/p/" => html("b"),
+        _ => status("404 Not Found", ""),
+    });
+    let own = format!("http://{}/", moved.origin);
+    let args = ["-qrk", "--cut-dirs=1", "-e", "robots=off", &own];
+    assert_eq!(wget(&args), 0);
+    let links = format!(
+        "<a href=\"{own}a/p/\">1</a><a href=\"{own}a/p\">2</a><a href=\"p/index.html\">3</a>"
+    );
+    assert_eq!(moved.read("index.html"), links);
     let page = format!("{url}x/a.html");
     let cut = [
         "-qrk",

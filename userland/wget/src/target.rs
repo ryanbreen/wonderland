@@ -133,7 +133,7 @@ fn numbered(name: &OsStr, index: u64) -> OsString {
     }
     name
 }
-fn changed() -> io::Error {
+pub(super) fn changed() -> io::Error {
     io::Error::new(
         io::ErrorKind::InvalidData,
         "the file changed between two tries",
