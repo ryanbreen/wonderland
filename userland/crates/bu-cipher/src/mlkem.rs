@@ -21,7 +21,6 @@ impl Size {
         let (du, dv) = if rank == 4 { (11, 5) } else { (10, 4) };
         Self { rank, eta, du, dv }
     }
-    #[cfg(any(test, feature = "fixture"))]
     fn public(self) -> usize {
         384 * self.rank + 32
     }
@@ -233,7 +232,7 @@ fn encrypt(size: Size, key: &[u8], message: &[u8; 32], seed: &[u8; 32]) -> Vec<u
 }
 
 /// A private key.
-pub(super) struct Private {
+pub struct Private {
     size: Size,
     /// The vector s of the scheme below, transformed.
     secret: Vec<Poly>,
@@ -243,7 +242,7 @@ pub(super) struct Private {
 }
 impl Private {
     /// Algorithms 13 and 16.
-    pub(super) fn new(rank: usize, seed: &[u8; 64]) -> Self {
+    pub fn new(rank: usize, seed: &[u8; 64]) -> Self {
         let size = Size::new(rank);
         let tables = Tables::new();
         let (d, z) = seed.split_at(32);
@@ -264,15 +263,15 @@ impl Private {
             reject: std::array::from_fn(|i| z[i]),
         }
     }
-    pub(super) fn public(&self) -> &[u8] {
+    pub fn public(&self) -> &[u8] {
         &self.public
     }
     /// The bytes of a ciphertext.
-    pub(super) fn size(&self) -> usize {
+    pub fn size(&self) -> usize {
         self.size.ciphertext()
     }
     /// Algorithms 15 and 18. None for a ciphertext of another size.
-    pub(super) fn open(&self, ciphertext: &[u8]) -> Option<[u8; 32]> {
+    pub fn open(&self, ciphertext: &[u8]) -> Option<[u8; 32]> {
         let size = self.size;
         if ciphertext.len() != self.size() {
             return None;
@@ -302,8 +301,7 @@ impl Private {
 }
 /// Algorithms 17 and 20: a secret for the owner of a public key, and its
 /// ciphertext. None for a key that is no good.
-#[cfg(any(test, feature = "fixture"))]
-pub(super) fn seal(rank: usize, public: &[u8], message: &[u8; 32]) -> Option<([u8; 32], Vec<u8>)> {
+pub fn seal(rank: usize, public: &[u8], message: &[u8; 32]) -> Option<([u8; 32], Vec<u8>)> {
     let size = Size::new(rank);
     let fits = |raw: &[u8]| decode(12, raw).iter().all(|x| u32::from(*x) < Q);
     let good = public.len() == size.public() && public[..384 * rank].chunks_exact(384).all(fits);

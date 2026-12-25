@@ -123,7 +123,7 @@ mod tests {
     use super::*;
 
     fn bytes(hex: &str) -> Vec<u8> {
-        crate::fixture::bytes(hex)
+        crate::bytes(hex)
     }
     /// The product of SP 800-38D section 6.3, bit by bit as it is written there.
     fn multiplied(x: [u8; 16], y: [u8; 16]) -> [u8; 16] {

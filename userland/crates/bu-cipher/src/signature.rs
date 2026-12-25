@@ -4,7 +4,7 @@ use super::der::Der;
 use crate::{ct_eq, dh, ec, edwards};
 
 #[derive(Clone, Copy, PartialEq)]
-pub(crate) enum Algorithm {
+pub enum Algorithm {
     /// Each with the bits of its hash.
     Ec(usize),
     Pss(usize),
@@ -13,7 +13,7 @@ pub(crate) enum Algorithm {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) enum Key<'a> {
+pub enum Key<'a> {
     Ec(ec::Name, &'a [u8]),
     Rsa(&'a [u8], u32),
     /// An RSA key for PSS alone, and the one hash that it is for, if it says so
@@ -32,18 +32,18 @@ fn hash(bits: usize, parts: &[&[u8]]) -> Vec<u8> {
 
 impl Key<'_> {
     /// Whether it is shorter than what counts for an authority or a server.
-    pub(crate) fn weak(&self) -> bool {
+    pub fn weak(&self) -> bool {
         match self {
             Self::Rsa(n, _) | Self::Pss(n, ..) => bits(n) < 2048,
             _ => false,
         }
     }
     /// Whether this key made the signature and may vouch for something.
-    pub(crate) fn verifies(&self, algorithm: Algorithm, message: &[u8], signature: &[u8]) -> bool {
+    pub fn verifies(&self, algorithm: Algorithm, message: &[u8], signature: &[u8]) -> bool {
         !self.weak() && self.made(algorithm, message, signature)
     }
     /// Whether this key made the signature, even if it is weak.
-    pub(crate) fn made(&self, algorithm: Algorithm, message: &[u8], signature: &[u8]) -> bool {
+    pub fn made(&self, algorithm: Algorithm, message: &[u8], signature: &[u8]) -> bool {
         match (self, algorithm) {
             (Self::Ec(curve, key), Algorithm::Ec(bits)) => {
                 let Some((r, s)) = ecdsa_signature(signature) else {
@@ -94,7 +94,7 @@ fn rsa(n: &[u8], e: u32, message: &[u8], sig: &[u8], bits: usize, pss: bool) -> 
 }
 
 /// The entire DigestInfo and its padding (RFC 8017 §9.2), for a hash of SHA-2.
-pub(crate) fn pkcs1(bits: usize, digest: &[u8], size: usize) -> Vec<u8> {
+pub fn pkcs1(bits: usize, digest: &[u8], size: usize) -> Vec<u8> {
     let oid = match bits {
         224 => 4,
         256 => 1,
@@ -141,12 +141,12 @@ fn mask(bits: usize, seed: &[u8], block: &mut [u8]) {
 }
 
 /// Whether a modulus of this size has room for a signature of RSASSA-PSS.
-pub(crate) fn roomy(modulus: usize, bits: usize) -> bool {
+pub fn roomy(modulus: usize, bits: usize) -> bool {
     (modulus - 1).div_ceil(8) >= 2 * (bits / 8) + 2
 }
 /// The encoding of RFC 8017 section 9.1.1 for a modulus of so many bits, with
 /// a salt as long as the digest.
-pub(crate) fn pss(bits: usize, digest: &[u8], salt: &[u8], modulus: usize) -> Vec<u8> {
+pub fn pss(bits: usize, digest: &[u8], salt: &[u8], modulus: usize) -> Vec<u8> {
     let size = (modulus - 1).div_ceil(8);
     let h = hash(bits, &[&[0; 8], digest, salt]);
     let mut em = vec![0; size - 2 - h.len() - salt.len()];
@@ -177,7 +177,7 @@ fn verify_pss(em: &[u8], em_bits: usize, bits: usize, digest: &[u8]) -> bool {
         && ct_eq(&hash(bits, &[&[0; 8], digest, &db[sep + 1..]]), h)
 }
 
-pub(crate) fn ecdsa_signature(sig: &[u8]) -> Option<(&[u8], &[u8])> {
+pub fn ecdsa_signature(sig: &[u8]) -> Option<(&[u8], &[u8])> {
     let mut seq = Der::sequence(sig)?;
     let pair = (seq.integer()?, seq.integer()?);
     seq.end()?;

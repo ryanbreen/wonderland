@@ -98,9 +98,9 @@ impl<const N: usize> Point<N> {
     }
 }
 
-pub(super) struct Curve<const N: usize> {
+pub struct Curve<const N: usize> {
     /// The bytes of a coordinate.
-    pub(super) size: usize,
+    pub size: usize,
     field: Field<N>,
     order: Field<N>,
     /// The first coefficient, or None for -3. This and the rest are elements of
@@ -175,7 +175,7 @@ impl<const N: usize> Curve<N> {
     }
 
     // FIPS 186-5 §6.4.2. All of its inputs are public.
-    pub(super) fn verify(&self, key: &[u8], digest: &[u8], r: &[u8], s: &[u8]) -> Option<()> {
+    pub fn verify(&self, key: &[u8], digest: &[u8], r: &[u8], s: &[u8]) -> Option<()> {
         let q = self.point(key)?;
         let n = &self.order;
         let scalar = |bytes: &[u8]| {
@@ -228,7 +228,7 @@ fn digits<const N: usize>(k: Num<N>) -> Vec<i8> {
 
 /// A curve that a certificate can name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Name {
+pub enum Name {
     P256,
     P384,
     P521,
@@ -239,7 +239,7 @@ pub(super) enum Name {
 impl Name {
     /// The curve of an object identifier (RFC 5480 section 2.1.1.1, and RFC
     /// 5639 section 4.1).
-    pub(super) fn of(oid: &[u8]) -> Option<Self> {
+    pub fn of(oid: &[u8]) -> Option<Self> {
         Some(match oid {
             b"\x2a\x86\x48\xce\x3d\x03\x01\x07" => Self::P256,
             b"\x2b\x81\x04\x00\x22" => Self::P384,
@@ -251,7 +251,7 @@ impl Name {
         })
     }
     /// The bytes of a coordinate.
-    pub(super) fn size(self) -> usize {
+    pub fn size(self) -> usize {
         match self {
             Self::P256 | Self::Brainpool256 => 32,
             Self::P384 | Self::Brainpool384 => 48,
@@ -259,7 +259,7 @@ impl Name {
             Self::Brainpool512 => 64,
         }
     }
-    pub(super) fn verify(self, key: &[u8], digest: &[u8], r: &[u8], s: &[u8]) -> bool {
+    pub fn verify(self, key: &[u8], digest: &[u8], r: &[u8], s: &[u8]) -> bool {
         let found = match self {
             Self::P256 => P256.verify(key, digest, r, s),
             Self::P384 => P384.verify(key, digest, r, s),
@@ -271,7 +271,7 @@ impl Name {
         found.is_some()
     }
     /// A key from a file: a number from 1 to n-1.
-    pub(super) fn key(self, bytes: &[u8]) -> Option<Box<dyn Scalar>> {
+    pub fn key(self, bytes: &[u8]) -> Option<Box<dyn Scalar>> {
         Some(match self {
             Self::P256 => Box::new(Secret::key(bytes, &P256)?),
             Self::P384 => Box::new(Secret::key(bytes, &P384)?),
@@ -283,7 +283,7 @@ impl Name {
     }
     /// A key from random bits, of which there are at least 64 more than the
     /// order has.
-    pub(super) fn secret(self, seed: &[u8; 80]) -> Box<dyn Scalar> {
+    pub fn secret(self, seed: &[u8; 80]) -> Box<dyn Scalar> {
         let seed = &seed[..self.size() + 14];
         match self {
             Self::P256 => Box::new(Secret::new(seed, &P256)),
@@ -297,7 +297,7 @@ impl Name {
 }
 
 /// A private key, for ECDHE or ECDSA.
-pub(super) trait Scalar: Send + Sync {
+pub trait Scalar: Send + Sync {
     /// The uncompressed public point.
     fn public(&self) -> Vec<u8>;
     /// The first coordinate of the shared point. None when the bytes are no
@@ -406,7 +406,7 @@ impl<const N: usize> Scalar for Secret<N> {
 }
 
 // SP 800-186 §3.2.1.3.
-pub(super) static P256: Curve<4> = Curve {
+pub static P256: Curve<4> = Curve {
     size: 32,
     field: Field::new(Num([
         0xffffffffffffffff,
@@ -443,7 +443,7 @@ pub(super) static P256: Curve<4> = Curve {
 .ready();
 
 // SP 800-186 §3.2.1.4.
-pub(super) static P384: Curve<6> = Curve {
+pub static P384: Curve<6> = Curve {
     size: 48,
     field: Field::new(Num([
         0x00000000ffffffff,
@@ -490,7 +490,7 @@ pub(super) static P384: Curve<6> = Curve {
 .ready();
 
 // RFC 5639 §3.
-pub(super) static BRAINPOOL_P256: Curve<4> = Curve {
+pub static BRAINPOOL_P256: Curve<4> = Curve {
     size: 32,
     field: Field::new(Num::hex(
         "a9fb57dba1eea9bc3e660a909d838d726e3bf623d52620282013481d1f6e5377",
@@ -508,7 +508,7 @@ pub(super) static BRAINPOOL_P256: Curve<4> = Curve {
 .ready();
 
 // RFC 5639 §3.
-pub(super) static BRAINPOOL_P384: Curve<6> = Curve {
+pub static BRAINPOOL_P384: Curve<6> = Curve {
     size: 48,
     field: Field::new(Num::hex(
         "8cb91e82a3386d280f5d6f7e50e641df152f7109ed5456b412b1da197fb71123acd3a729901d1a71874700133107ec53",
@@ -532,7 +532,7 @@ pub(super) static BRAINPOOL_P384: Curve<6> = Curve {
 .ready();
 
 // RFC 5639 §3.
-pub(super) static BRAINPOOL_P512: Curve<8> = Curve {
+pub static BRAINPOOL_P512: Curve<8> = Curve {
     size: 64,
     field: Field::new(Num::hex(
         "aadd9db8dbe9c48b3fd4e6ae33c9fc07cb308db3b3c9d20ed6639cca703308717d4d9b009bc66842aecda12ae6a380e62881ff2f2d82c68528aa6056583a48f3",
@@ -556,7 +556,7 @@ pub(super) static BRAINPOOL_P512: Curve<8> = Curve {
 .ready();
 
 // SP 800-186 §3.2.1.5.
-pub(super) static P521: Curve<9> = Curve {
+pub static P521: Curve<9> = Curve {
     size: 66,
     field: Field::new(Num::hex(
         "01ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",

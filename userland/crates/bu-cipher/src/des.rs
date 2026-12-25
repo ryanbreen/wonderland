@@ -121,13 +121,13 @@ impl Des {
 }
 
 /// Triple DES with three keys.
-pub(super) struct Triple([Des; 3]);
+pub struct Triple([Des; 3]);
 impl Triple {
     /// `key` has 24 bytes.
-    pub(super) fn new(key: &[u8]) -> Self {
+    pub fn new(key: &[u8]) -> Self {
         Self(std::array::from_fn(|i| Des::new(&key[8 * i..8 * i + 8])))
     }
-    pub(super) fn decrypt(&self, block: &mut [u8]) {
+    pub fn decrypt(&self, block: &mut [u8]) {
         let [a, b, c] = &self.0;
         let text = block.iter().fold(0, |all, &b| (all << 8) | u64::from(b));
         let text = a.run(b.run(c.run(text, true), false), true);

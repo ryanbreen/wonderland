@@ -936,6 +936,7 @@ dependencies = [
  "bu-bytes",
  "bu-bzip2",
  "bu-case",
+ "bu-cipher",
  "bu-crc",
  "bu-diag",
  "bu-flate",
@@ -948,7 +949,6 @@ dependencies = [
  "bu-regex",
  "bu-sys",
  "bu-time",
- "bu-tls",
  "bu-walk",
  "bu-xz",
  "bu-zstd",
@@ -987,6 +987,14 @@ name = "bu-choice"
 version = "0.1.0"
 dependencies = [
  "bu-quote",
+]
+
+[[package]]
+name = "bu-cipher"
+version = "0.1.0"
+dependencies = [
+ "bu-hash",
+ "bu-sys",
 ]
 
 [[package]]
@@ -1683,6 +1691,7 @@ dependencies = [
 name = "bu-tls"
 version = "0.1.0"
 dependencies = [
+ "bu-cipher",
  "bu-hash",
  "bu-sys",
 ]

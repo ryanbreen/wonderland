@@ -6,7 +6,7 @@ static FIELD: Field<7> = Field::new(Num::hex(
 ));
 
 /// The shared coordinate, which is zero for a point of a small order.
-pub(super) fn x448(scalar: &[u8; 56], point: &[u8; 56]) -> [u8; 56] {
+pub fn x448(scalar: &[u8; 56], point: &[u8; 56]) -> [u8; 56] {
     let f = &FIELD;
     let mut k = *scalar;
     k[0] &= 252;
@@ -41,7 +41,7 @@ pub(super) fn x448(scalar: &[u8; 56], point: &[u8; 56]) -> [u8; 56] {
     out
 }
 /// The public half, for the base point 5.
-pub(super) fn base(scalar: &[u8; 56]) -> [u8; 56] {
+pub fn base(scalar: &[u8; 56]) -> [u8; 56] {
     let mut point = [0; 56];
     point[0] = 5;
     x448(scalar, &point)

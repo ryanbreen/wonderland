@@ -83,7 +83,7 @@ pub fn chacha20_xor(key: &[u8; 32], counter: u32, nonce: &[u8; 12], data: &mut [
 /// RFC 8439 sections 2.3.2 and 2.4.2, and the last word of the counter's way round.
 #[test]
 fn examples_of_rfc_8439() {
-    use crate::fixture::bytes;
+    use crate::bytes;
     let key: [u8; 32] = std::array::from_fn(|i| i as u8);
     let block = chacha20_block(
         &key,

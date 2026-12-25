@@ -85,7 +85,7 @@ impl Poly1305 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fixture::bytes;
+    use crate::bytes;
 
     /// The tag of a message of any size (RFC 8439 section 2.5.1).
     fn tag(key: &[u8], message: &[u8]) -> [u8; 16] {

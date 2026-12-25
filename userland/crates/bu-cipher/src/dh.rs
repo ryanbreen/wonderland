@@ -40,7 +40,7 @@ macro_rules! fitted {
     };
 }
 /// A power of a number modulo an odd one, which is public.
-pub(super) fn power(modulus: &[u8], base: &[u8], exponent: &[u8]) -> Vec<u8> {
+pub fn power(modulus: &[u8], base: &[u8], exponent: &[u8]) -> Vec<u8> {
     fn sized<const N: usize>(modulus: &[u8], base: &[u8], exponent: &[u8]) -> Vec<u8> {
         let f = Field::<N>::new(Num::read(modulus));
         let bits = exponent
@@ -54,7 +54,7 @@ pub(super) fn power(modulus: &[u8], base: &[u8], exponent: &[u8]) -> Vec<u8> {
     fitted!(sized(modulus, base, exponent))
 }
 /// The same where all of it is public, and the exponent is small, but above zero.
-pub(super) fn small_power(modulus: &[u8], base: &[u8], exponent: u32) -> Vec<u8> {
+pub fn small_power(modulus: &[u8], base: &[u8], exponent: u32) -> Vec<u8> {
     fn sized<const N: usize>(modulus: &[u8], base: &[u8], exponent: u32) -> Vec<u8> {
         let f = Field::<N>::new(Num::read(modulus));
         let x = f.small_power(f.encode(Num::read(base)), exponent);
@@ -65,7 +65,7 @@ pub(super) fn small_power(modulus: &[u8], base: &[u8], exponent: u32) -> Vec<u8>
     fitted!(sized(modulus, base, exponent))
 }
 /// a - b * c modulo a public odd number that is above each of them.
-pub(super) fn less_times(modulus: &[u8], a: &[u8], b: &[u8], c: &[u8]) -> Vec<u8> {
+pub fn less_times(modulus: &[u8], a: &[u8], b: &[u8], c: &[u8]) -> Vec<u8> {
     fn sized<const N: usize>(modulus: &[u8], a: &[u8], b: &[u8], c: &[u8]) -> Vec<u8> {
         let f = Field::<N>::new(Num::read(modulus));
         let product = f.mul(f.encode(Num::read(b)), Num::read(c));
@@ -77,21 +77,22 @@ pub(super) fn less_times(modulus: &[u8], a: &[u8], b: &[u8], c: &[u8]) -> Vec<u8
 }
 
 /// A private exponent in a group.
-pub(super) struct Secret {
+pub struct Secret {
     modulus: Vec<u8>,
     base: Vec<u8>,
     exponent: Vec<u8>,
 }
 impl Secret {
     /// In a group of RFC 7919, all of which have the base 2.
-    pub(super) fn named(bits: usize) -> std::io::Result<Self> {
+    pub fn named(bits: usize) -> std::io::Result<Self> {
         let own = Self::new(&prime(bits), &[2])?;
-        own.ok_or_else(|| super::invalid("unsupported group"))
+        let kind = std::io::ErrorKind::InvalidData;
+        own.ok_or_else(|| std::io::Error::new(kind, "unsupported group"))
     }
     /// In a group that someone else chose, or None if that cannot be sound: the
     /// modulus has 1024 to 8192 bits, and the base is between 1 and the last
     /// element.
-    pub(super) fn new(modulus: &[u8], base: &[u8]) -> std::io::Result<Option<Self>> {
+    pub fn new(modulus: &[u8], base: &[u8]) -> std::io::Result<Option<Self>> {
         let fits = (128..=1024).contains(&modulus.len())
             && modulus[0] & 128 != 0
             && modulus[modulus.len() - 1] & 1 == 1;
@@ -115,22 +116,21 @@ impl Secret {
         }))
     }
     /// The modulus and the base.
-    #[cfg(any(test, feature = "fixture"))]
-    pub(super) fn field(&self) -> [&[u8]; 2] {
+    pub fn field(&self) -> [&[u8]; 2] {
         [&self.modulus, &self.base]
     }
     /// The public half, as long as the modulus.
-    pub(super) fn public(&self) -> Vec<u8> {
+    pub fn public(&self) -> Vec<u8> {
         power(&self.modulus, &self.base, &self.exponent)
     }
     /// The shared secret, as long as the modulus.
-    pub(super) fn shared(&self, peer: &[u8]) -> Option<Vec<u8>> {
+    pub fn shared(&self, peer: &[u8]) -> Option<Vec<u8>> {
         inside(&self.modulus, peer).then(|| power(&self.modulus, peer, &self.exponent))
     }
 }
 /// Whether a public number is above 1 and below the modulus less one (RFC 7919
 /// section 5.1).
-pub(super) fn inside(modulus: &[u8], x: &[u8]) -> bool {
+pub fn inside(modulus: &[u8], x: &[u8]) -> bool {
     let zeros = x.iter().take_while(|b| **b == 0).count();
     let x = &x[zeros..];
     let mut last = modulus.to_vec();

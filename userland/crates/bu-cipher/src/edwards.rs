@@ -253,12 +253,12 @@ static ED448: Curve<7> = Curve {
 
 /// The two curves that certificates use (RFC 8410).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Name {
+pub enum Name {
     Ed25519,
     Ed448,
 }
 impl Name {
-    pub(super) fn of(oid: &[u8]) -> Option<Self> {
+    pub fn of(oid: &[u8]) -> Option<Self> {
         match oid {
             [43, 101, 112] => Some(Self::Ed25519),
             [43, 101, 113] => Some(Self::Ed448),
@@ -266,26 +266,26 @@ impl Name {
         }
     }
     /// The bytes of a key, private or public.
-    pub(super) fn size(self) -> usize {
+    pub fn size(self) -> usize {
         match self {
             Self::Ed25519 => ED25519.size,
             Self::Ed448 => ED448.size,
         }
     }
-    pub(super) fn verify(self, key: &[u8], message: &[u8], signature: &[u8]) -> bool {
+    pub fn verify(self, key: &[u8], message: &[u8], signature: &[u8]) -> bool {
         let found = match self {
             Self::Ed25519 => ED25519.verify(key, message, signature),
             Self::Ed448 => ED448.verify(key, message, signature),
         };
         found.is_some()
     }
-    pub(super) fn public(self, seed: &[u8]) -> Vec<u8> {
+    pub fn public(self, seed: &[u8]) -> Vec<u8> {
         match self {
             Self::Ed25519 => ED25519.public(seed),
             Self::Ed448 => ED448.public(seed),
         }
     }
-    pub(super) fn sign(self, seed: &[u8], message: &[u8]) -> Vec<u8> {
+    pub fn sign(self, seed: &[u8], message: &[u8]) -> Vec<u8> {
         match self {
             Self::Ed25519 => ED25519.sign(seed, message),
             Self::Ed448 => ED448.sign(seed, message),

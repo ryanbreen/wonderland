@@ -1,18 +1,18 @@
 //! Fixed-width integers and Montgomery arithmetic whose timing does not depend
 //! on the values. Limbs are little-endian. Curves and RSA private keys share it.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) struct Num<const N: usize>(pub(super) [u64; N]);
+pub struct Num<const N: usize>(pub [u64; N]);
 
 impl<const N: usize> Num<N> {
-    pub(super) const ZERO: Self = Self([0; N]);
-    pub(super) const ONE: Self = {
+    pub const ZERO: Self = Self([0; N]);
+    pub const ONE: Self = {
         let mut limbs = [0; N];
         limbs[0] = 1;
         Self(limbs)
     };
 
     /// A constant from its digits in base 16. It has as many as the limbs take.
-    pub(super) const fn hex(text: &str) -> Self {
+    pub const fn hex(text: &str) -> Self {
         let text = text.as_bytes();
         assert!(text.len() <= 16 * N);
         let mut limbs = [0; N];
@@ -29,7 +29,7 @@ impl<const N: usize> Num<N> {
         Self(limbs)
     }
 
-    pub(super) fn read(bytes: &[u8]) -> Self {
+    pub fn read(bytes: &[u8]) -> Self {
         let mut out = Self::ZERO;
         for (word, chunk) in out.0.iter_mut().zip(bytes.rchunks(8)) {
             *word = chunk.iter().fold(0, |v, &b| v << 8 | u64::from(b));
@@ -37,25 +37,25 @@ impl<const N: usize> Num<N> {
         out
     }
 
-    pub(super) fn write(self, bytes: &mut [u8]) {
+    pub fn write(self, bytes: &mut [u8]) {
         for (chunk, word) in bytes.rchunks_exact_mut(8).zip(self.0) {
             chunk.copy_from_slice(&word.to_be_bytes());
         }
     }
 
-    pub(super) fn bits(self) -> impl Iterator<Item = u64> {
+    pub fn bits(self) -> impl Iterator<Item = u64> {
         self.0
             .into_iter()
             .rev()
             .flat_map(|x| (0..64).rev().map(move |i| x >> i & 1))
     }
 
-    pub(super) fn zero_bit(self) -> u64 {
+    pub fn zero_bit(self) -> u64 {
         let v = self.0.into_iter().fold(0, |a, b| a | b);
         1 ^ ((v | v.wrapping_neg()) >> 63)
     }
 
-    pub(super) fn select(self, other: Self, bit: u64) -> Self {
+    pub fn select(self, other: Self, bit: u64) -> Self {
         // Keep the mask opaque so the optimizer cannot turn selection
         // back into a branch on the scalar or a carry.
         let mask = std::hint::black_box(bit.wrapping_neg());
@@ -64,7 +64,7 @@ impl<const N: usize> Num<N> {
         }))
     }
 
-    pub(super) fn sub(self, rhs: Self) -> (Self, u64) {
+    pub fn sub(self, rhs: Self) -> (Self, u64) {
         let mut borrow = 0;
         let words = std::array::from_fn(|i| {
             let d = i128::from(self.0[i])
@@ -77,12 +77,12 @@ impl<const N: usize> Num<N> {
     }
 
     // The full value (top * R + self) is below 2m, where R = 2^(64N).
-    pub(super) fn reduce(self, top: u64, m: Self) -> Self {
+    pub fn reduce(self, top: u64, m: Self) -> Self {
         let (difference, borrow) = self.sub(m);
         difference.select(self, borrow & (top ^ 1))
     }
 
-    pub(super) fn add_mod(self, b: Self, m: Self) -> Self {
+    pub fn add_mod(self, b: Self, m: Self) -> Self {
         let mut carry = 0;
         let words = std::array::from_fn(|i| {
             let sum = u128::from(self.0[i])
@@ -95,8 +95,8 @@ impl<const N: usize> Num<N> {
     }
 }
 
-pub(super) struct Field<const N: usize> {
-    pub(super) m: Num<N>,
+pub struct Field<const N: usize> {
+    pub m: Num<N>,
     factor: u64,
     /// R, the first number that does not fit, less the modulus. To subtract
     /// this is to add the modulus.
@@ -106,7 +106,7 @@ pub(super) struct Field<const N: usize> {
 }
 
 impl<const N: usize> Field<N> {
-    pub(super) const fn new(m: Num<N>) -> Self {
+    pub const fn new(m: Num<N>) -> Self {
         // Newton iteration doubles the number of correct inverse bits.
         let mut inv = 1u64;
         let mut i = 0;
@@ -138,12 +138,12 @@ impl<const N: usize> Field<N> {
         }
     }
 
-    pub(super) fn one(&self) -> Num<N> {
+    pub fn one(&self) -> Num<N> {
         self.one
     }
 
     /// R times a number, modulo the modulus.
-    pub(super) fn encode(&self, x: Num<N>) -> Num<N> {
+    pub fn encode(&self, x: Num<N>) -> Num<N> {
         // Square what stands for a power of two, and double it, until that is R.
         let mut r = self.one();
         for i in (0..=(64 * N).ilog2()).rev() {
@@ -155,7 +155,7 @@ impl<const N: usize> Field<N> {
         self.mul(x, r)
     }
     /// The same for a constant.
-    pub(super) const fn encoded(&self, x: Num<N>) -> Num<N> {
+    pub const fn encoded(&self, x: Num<N>) -> Num<N> {
         let mut x = x.0;
         let mut i = 0;
         while i < 64 * N {
@@ -165,15 +165,15 @@ impl<const N: usize> Field<N> {
         Num(x)
     }
 
-    pub(super) fn decode(&self, x: Num<N>) -> Num<N> {
+    pub fn decode(&self, x: Num<N>) -> Num<N> {
         self.mul(x, Num::ONE)
     }
 
-    pub(super) fn add(&self, a: Num<N>, b: Num<N>) -> Num<N> {
+    pub fn add(&self, a: Num<N>, b: Num<N>) -> Num<N> {
         a.add_mod(b, self.m)
     }
 
-    pub(super) fn sub(&self, a: Num<N>, b: Num<N>) -> Num<N> {
+    pub fn sub(&self, a: Num<N>, b: Num<N>) -> Num<N> {
         let (d, borrow) = a.sub(b);
         // Subtract R-m on underflow, which adds m modulo R.
         d.select(d.sub(self.wrap).0, borrow)
@@ -182,7 +182,7 @@ impl<const N: usize> Field<N> {
     // Montgomery product a*b/R. Each round adds one column of a*b,
     // then a multiple of m that clears the low limb. Shift out that
     // limb unconditionally. The accumulator stays below 2m.
-    pub(super) fn mul(&self, a: Num<N>, b: Num<N>) -> Num<N> {
+    pub fn mul(&self, a: Num<N>, b: Num<N>) -> Num<N> {
         // (2^64-1)^2 + 2(2^64-1) fits exactly. Explicit wrapping
         // operations keep overflow checks out of the secret path.
         fn mac(a: u64, b: u64, c: u64, carry: u128) -> u128 {
@@ -214,21 +214,21 @@ impl<const N: usize> Field<N> {
         Num(t).reduce(high as u64, self.m)
     }
 
-    pub(super) fn square(&self, a: Num<N>) -> Num<N> {
+    pub fn square(&self, a: Num<N>) -> Num<N> {
         self.mul(a, a)
     }
-    pub(super) fn twice(&self, a: Num<N>) -> Num<N> {
+    pub fn twice(&self, a: Num<N>) -> Num<N> {
         self.add(a, a)
     }
-    pub(super) fn triple(&self, a: Num<N>) -> Num<N> {
+    pub fn triple(&self, a: Num<N>) -> Num<N> {
         self.add(self.twice(a), a)
     }
 
-    pub(super) fn negative(&self, a: Num<N>) -> Num<N> {
+    pub fn negative(&self, a: Num<N>) -> Num<N> {
         self.sub(Num::ZERO, a)
     }
     /// A power whose exponent is public.
-    pub(super) fn power(&self, a: Num<N>, exponent: Num<N>) -> Num<N> {
+    pub fn power(&self, a: Num<N>, exponent: Num<N>) -> Num<N> {
         let mut powers = [self.one(); 16];
         for i in 1..16 {
             powers[i] = self.mul(powers[i - 1], a);
@@ -246,7 +246,7 @@ impl<const N: usize> Field<N> {
         r
     }
     /// A power whose exponent is public and small, but above zero.
-    pub(super) fn small_power(&self, a: Num<N>, exponent: u32) -> Num<N> {
+    pub fn small_power(&self, a: Num<N>, exponent: u32) -> Num<N> {
         (0..exponent.ilog2()).rev().fold(a, |r, i| {
             let r = self.square(r);
             if exponent >> i & 1 == 1 {
@@ -257,7 +257,7 @@ impl<const N: usize> Field<N> {
         })
     }
     /// A power whose exponent of these bits, the highest first, is secret.
-    pub(super) fn secret_power(&self, a: Num<N>, exponent: impl Iterator<Item = u64>) -> Num<N> {
+    pub fn secret_power(&self, a: Num<N>, exponent: impl Iterator<Item = u64>) -> Num<N> {
         let mut r = self.one();
         for bit in exponent {
             r = self.square(r);
@@ -266,11 +266,11 @@ impl<const N: usize> Field<N> {
         r
     }
     /// The inverse, for a prime modulus.
-    pub(super) fn inverse(&self, a: Num<N>) -> Num<N> {
+    pub fn inverse(&self, a: Num<N>) -> Num<N> {
         self.power(a, self.m.sub(Num::ONE).0.sub(Num::ONE).0)
     }
     /// A number of any size modulo this one, in constant time for its size.
-    pub(super) fn whole(&self, bytes: impl IntoIterator<Item = u8>) -> Num<N> {
+    pub fn whole(&self, bytes: impl IntoIterator<Item = u8>) -> Num<N> {
         let mut k = Num::ZERO;
         for byte in bytes {
             for i in (0..8).rev() {

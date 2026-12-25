@@ -2,7 +2,7 @@
 //! (RFC 8018), scrypt (RFC 7914), PKCS #12 (RFC 7292 appendix B), and the older
 //! PEM format, with the ciphers that go with them. A file says how much work a
 //! password takes, which is limited here.
-use super::cert::Der;
+use super::der::Der;
 use super::{aes::Aes, ct_eq, des::Triple};
 
 /// The most rounds of hashing. Common programs use up to 600,000.
@@ -35,18 +35,18 @@ impl std::fmt::Display for Shut {
     }
 }
 impl std::error::Error for Shut {}
-pub(super) type Opened<T> = Result<T, Shut>;
+pub type Opened<T> = Result<T, Shut>;
 
 /// A hash.
 #[derive(Clone, Copy)]
-pub(super) enum Hash {
+pub enum Hash {
     Md5,
     Sha1,
     Sha2(usize),
 }
 impl Hash {
     /// The hash of an object identifier.
-    pub(super) fn named(oid: &[u8]) -> Option<Self> {
+    pub fn named(oid: &[u8]) -> Option<Self> {
         Some(match oid {
             b"\x2b\x0e\x03\x02\x1a" => Self::Sha1,
             [0x60, 0x86, 0x48, 1, 0x65, 3, 4, 2, n @ 1..=4] => {
@@ -81,7 +81,7 @@ impl Hash {
         hash.finish()
     }
     /// HMAC (RFC 2104).
-    pub(super) fn mac(self, key: &[u8], parts: &[&[u8]]) -> Vec<u8> {
+    pub fn mac(self, key: &[u8], parts: &[&[u8]]) -> Vec<u8> {
         let mut own = key.to_vec();
         if own.len() > self.block() {
             own = self.of(&[key]);
@@ -252,7 +252,7 @@ fn derived(kdf: &mut Der, password: &[u8], size: Option<usize>) -> Opened<Vec<u8
 
 /// The password as PKCS #12 wants it: in UTF-16, with a zero at its end (RFC
 /// 7292 appendix B.1). Bytes that are not UTF-8 count as Latin-1.
-pub(super) fn wide(password: &[u8]) -> Vec<u8> {
+pub fn wide(password: &[u8]) -> Vec<u8> {
     let units: Vec<u16> = match std::str::from_utf8(password) {
         Ok(text) => text.encode_utf16().collect(),
         Err(_) => password.iter().map(|&b| u16::from(b)).collect(),
@@ -266,7 +266,7 @@ pub(super) fn wide(password: &[u8]) -> Vec<u8> {
 
 /// Decrypt what an AlgorithmIdentifier of PKCS #5 or PKCS #12 describes.
 /// `wide` is the password for the second.
-pub(super) fn open(mut how: Der, data: &[u8], password: &[u8], wide: &[u8]) -> Opened<Vec<u8>> {
+pub fn open(mut how: Der, data: &[u8], password: &[u8], wide: &[u8]) -> Opened<Vec<u8>> {
     let oid = how.oid().ok_or(Shut::Broken)?;
     let mut rest = how.seq().ok_or(Shut::Unsupported)?;
     match oid {
@@ -294,7 +294,7 @@ pub(super) fn open(mut how: Der, data: &[u8], password: &[u8], wide: &[u8]) -> O
 }
 
 /// EncryptedPrivateKeyInfo (RFC 5958 section 3).
-pub(super) fn key(raw: &[u8], password: &[u8], wide: &[u8]) -> Opened<Vec<u8>> {
+pub fn key(raw: &[u8], password: &[u8], wide: &[u8]) -> Opened<Vec<u8>> {
     let mut seq = Der::sequence(raw).ok_or(Shut::Broken)?;
     let how = seq.seq().ok_or(Shut::Broken)?;
     let data = seq.read(4).ok_or(Shut::Broken)?;
@@ -303,7 +303,7 @@ pub(super) fn key(raw: &[u8], password: &[u8], wide: &[u8]) -> Opened<Vec<u8>> {
 
 /// Whether the MacData of a package fits (RFC 7292 section 4), or the MAC of
 /// PBMAC1 (RFC 9579 section 4).
-pub(super) fn sealed(mut mac: Der, data: &[u8], password: &[u8], wide: &[u8]) -> Opened<bool> {
+pub fn sealed(mut mac: Der, data: &[u8], password: &[u8], wide: &[u8]) -> Opened<bool> {
     let mut info = mac.seq().ok_or(Shut::Broken)?;
     let mut how = info.seq().ok_or(Shut::Broken)?;
     let own = info.read(4).ok_or(Shut::Broken)?;
@@ -327,7 +327,7 @@ pub(super) fn sealed(mut mac: Der, data: &[u8], password: &[u8], wide: &[u8]) ->
 /// The older PEM encryption, whose fields come before the text: "Proc-Type:
 /// 4,ENCRYPTED" (RFC 1421 section 4.6.1.1) and "DEK-Info", with the name of the
 /// cipher and the initial vector. One round of MD5 makes the key.
-pub(super) fn older(body: &[u8], password: &[u8]) -> Opened<Vec<u8>> {
+pub fn older(body: &[u8], password: &[u8]) -> Opened<Vec<u8>> {
     let text = std::str::from_utf8(body).map_err(|_| Shut::Broken)?;
     let mut lines = text.lines();
     let mut info = None;
@@ -355,7 +355,7 @@ pub(super) fn older(body: &[u8], password: &[u8]) -> Opened<Vec<u8>> {
         .filter(|iv| iv.len() == cipher.block())
         .ok_or(Shut::Broken)?;
     let data: String = lines.collect();
-    let data = super::cert::decode(data.as_bytes()).ok_or(Shut::Broken)?;
+    let data = super::pem::decode(data.as_bytes()).ok_or(Shut::Broken)?;
     let (mut key, mut last) = (Vec::new(), Vec::new());
     while key.len() < cipher.key() {
         last = Hash::Md5.of(&[&last, password, &iv[..8]]);
