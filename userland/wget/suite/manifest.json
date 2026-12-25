@@ -274,7 +274,7 @@
           "hex": "687474703a2f2f3132372e302e302e313a32393432372f6e6f7465"
         }
       ],
-      "source": "manual",
+      "source": "gnu",
       "fixture": "cve-2004-1488-header-escape",
       "env": {
         "LOOPBACK_PEER": "1"
@@ -2463,6 +2463,24 @@
         "dir/sub",
         "dir/sub/.listing",
         "dir/sub/c"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-walk-regex",
+      "argv": [
+        "-q",
+        "-r",
+        "-nH",
+        "--reject-regex=/sub",
+        "ftp://127.0.0.1:29435/dir/"
+      ],
+      "source": "gnu",
+      "tree": [
+        "dir",
+        "dir/b.txt"
       ],
       "env": {
         "LOOPBACK_PEER": "1"

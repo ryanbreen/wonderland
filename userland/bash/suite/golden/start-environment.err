@@ -1,0 +1,3 @@
+{prog}: line 1: cd: OLDPWD not set
+{prog}: warning: shell level (1000) too high, resetting to 1
+{prog}: warning: shell level (1001) too high, resetting to 1

@@ -31,14 +31,14 @@ fn damaged_stream_is_a_decode_failure_even_after_its_name_is_gone() {
     let mut writer = fs::OpenOptions::new().write(true).open(&fifo).unwrap();
     writer.write_all(&[0x28, 0xb5, 0x2f, 0xfd]).unwrap();
     fs::remove_file(&fifo).unwrap();
-    // A frame header whose reserved bit is set.
-    writer.write_all(&[0x08]).unwrap();
+    // The rest of the header, and a block of the kind that is reserved.
+    writer.write_all(&[0x00, 0x50, 0xff, 0xff, 0xff]).unwrap();
     drop(writer);
     let out = child.wait_with_output().unwrap();
     fs::remove_dir_all(&dir).unwrap();
     assert_eq!(
         String::from_utf8(out.stderr).unwrap(),
-        "zstd: in.zst: invalid Zstandard frame \n"
+        "in.zst : Decoding error (36) : Data corruption detected \n"
     );
     assert_eq!(out.status.code(), Some(2));
 }

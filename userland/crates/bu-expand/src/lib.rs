@@ -179,7 +179,10 @@ impl Failure {
             Zstd if self.opening => {
                 bu_zstd::cannot_stat(&self.name, &bu_diag::file_error(&self.error))
             }
-            Zstd => bu_zstd::failed(&self.name, &bu_diag::file_error(&self.error)),
+            Zstd => match bu_zstd::fault_of(&self.error) {
+                Some(fault) => bu_zstd::complaint(&self.name, fault),
+                None => bu_zstd::failed(&self.name, &bu_diag::file_error(&self.error)),
+            },
             Lz4 => [b"lz4: ", name, b": ", reason, b"\n"].concat(),
         };
         let _ = io::stderr().write_all(&line);

@@ -106,8 +106,10 @@ pub(super) struct Came {
 pub(super) struct Saved {
     files: HashMap<Vec<u8>, Rc<Place>>,
     /// The URLs that lead to files and did not give them their names, by the paths
-    /// of the files.
-    led: HashMap<Vec<u8>, Vec<Vec<u8>>>,
+    /// of the files, each with the URL that it led to.
+    led: HashMap<Vec<u8>, Vec<(Vec<u8>, Url)>>,
+    /// The same for a file whose name something else took, until it is clear what.
+    lost: HashMap<Vec<u8>, Vec<(Vec<u8>, Url)>>,
     /// The URLs that gave the files their names, by the paths of the files, and
     /// whether something else went there since.
     gave: HashMap<Vec<u8>, (Vec<Url>, bool)>,
@@ -165,13 +167,20 @@ impl Saved {
                 gave.push(own.clone());
             }
         }
+        // A page that came again is where they lead still.
+        for (url, to) in self.lost.remove(&name).unwrap_or_default() {
+            if own.is_some_and(|own| same_page(&to, own, opt)) && !self.files.contains_key(&url) {
+                self.files.insert(url.clone(), place.clone());
+                self.leads(&name, url, &to);
+            }
+        }
         for url in [asked, last] {
             self.files.insert(key(url), place.clone());
         }
         let own = own.map(key);
         for url in [asked, last].map(key) {
             if own.as_ref() != Some(&url) {
-                self.leads(&name, url);
+                self.leads(&name, url, last);
             }
         }
         if let Some((css, letters)) = css {
@@ -190,10 +199,10 @@ impl Saved {
         }
     }
 
-    fn leads(&mut self, path: &[u8], url: Vec<u8>) {
+    fn leads(&mut self, path: &[u8], url: Vec<u8>, to: &Url) {
         let led = self.led.entry(path.to_vec()).or_default();
-        if !led.contains(&url) {
-            led.push(url);
+        if !led.iter().any(|(known, _)| *known == url) {
+            led.push((url, to.clone()));
         }
     }
     /// Remember that a file is here whole, with its URLs as in `add`.
@@ -222,10 +231,11 @@ impl Saved {
         if let Some((_, over)) = self.gave.get_mut(path) {
             *over = true;
         }
-        for url in self.led.remove(path).unwrap_or_default() {
+        for (url, to) in self.led.remove(path).unwrap_or_default() {
             let place = self.files.get(&url);
             if place.is_some_and(|place| opt.path(&place.dirs, &place.name) == path) {
                 self.files.remove(&url);
+                self.lost.entry(path.to_vec()).or_default().push((url, to));
             }
         }
     }
@@ -244,9 +254,10 @@ impl Saved {
         urls.find(|(url, known)| *url == key && known == login)?;
         Some((place.clone(), fresh.came))
     }
-    /// Let another URL lead to a file, until something else goes there.
-    pub fn lead(&mut self, opt: &Options, url: &Url, place: Rc<Place>) {
-        self.leads(&opt.path(&place.dirs, &place.name), key(url));
+    /// Let another URL lead to a file, as it did to the URL `to`, until something else
+    /// goes there.
+    pub fn lead(&mut self, opt: &Options, (url, to): (&Url, &Url), place: Rc<Place>) {
+        self.leads(&opt.path(&place.dirs, &place.name), key(url), to);
         self.files.insert(key(url), place);
     }
     /// The links of a page that `earlier` found, with the URL of the page.

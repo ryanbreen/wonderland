@@ -348,3 +348,31 @@ pub fn finish(w: &mut impl Write, f: Format) -> Result<()> {
         },
     )
 }
+
+/// Standard input, read in whole blocks. The original stops behind the block with
+/// the trailer, so another cpio can read the archive that follows, as in
+/// `(cpio -id; zcat | cpio -id) <initrd` (the initramfs captures).
+pub struct Blocks<R> {
+    inner: R,
+    size: u64,
+    at: u64,
+}
+impl<R> Blocks<R> {
+    pub fn new(inner: R, size: u64) -> Self {
+        Self { inner, size, at: 0 }
+    }
+    pub fn buffer(&self) -> usize {
+        self.size.min(crate::EXT_LIMIT as u64) as usize
+    }
+}
+impl<R: Read> Read for Blocks<R> {
+    /// A read that passes the end of a block stops at the last block it can fill.
+    fn read(&mut self, data: &mut [u8]) -> Result<usize> {
+        let end = self.at + data.len() as u64;
+        let whole = end - end % self.size;
+        let end = if whole > self.at { whole } else { end };
+        let n = self.inner.read(&mut data[..(end - self.at) as usize])?;
+        self.at += n as u64;
+        Ok(n)
+    }
+}

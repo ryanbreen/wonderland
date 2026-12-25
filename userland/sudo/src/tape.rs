@@ -95,6 +95,7 @@ impl Call<'_> {
             tty: self.tty.as_ref().map(|tty| format!("/dev/{tty}").into_bytes()),
             lines,
             columns,
+            root: event.and_then(|event| event.root.clone()),
             dir: event.map(|event| event.dir.clone()),
             command: scene.path.as_os_str().as_bytes().to_vec(),
             words: text(scene.words),

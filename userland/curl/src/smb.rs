@@ -16,6 +16,7 @@ use bu_ntlm::{prove, Challenge, Login};
 use std::{
     cell::Cell,
     io::{self, Write},
+    ops::Range,
 };
 
 /// The commands (section 2.2.2.1).
@@ -162,17 +163,27 @@ struct Session {
     room: usize,
     /// The bytes that went out.
     asked: u64,
+    /// Room for a message, which the next one uses again.
+    spare: Vec<u8>,
 }
 impl Session {
     fn ask(&mut self, ask: Ask) -> Result<Reply> {
         let command = ask.command;
+        self.send(ask, &[])?;
+        self.hear(command)
+    }
+    /// Send a message, with the bytes of a file at its end.
+    fn send(&mut self, ask: Ask, body: &[u8]) -> Result<()> {
         let flags = LONG | if ask.wide { WIDE } else { 0 };
         let process = std::process::id().to_le_bytes();
-        let size = (ask.data.len() as u16).to_le_bytes();
+        let size = ((ask.data.len() + body.len()) as u16).to_le_bytes();
+        let length = HEAD + 1 + ask.words.len() + 2 + ask.data.len() + body.len();
         let count = [(ask.words.len() / 2) as u8];
-        let parts: [&[u8]; 15] = [
+        let parts: [&[u8]; 16] = [
+            // The type of a message, which is 0, and its length (section 2.1.2).
+            &(length as u32).to_be_bytes(),
             b"\xffSMB",
-            &[command],
+            &[ask.command],
             &[0; 4],
             &[FLAGS],
             &flags.to_le_bytes(),
@@ -187,17 +198,31 @@ impl Session {
             &size,
             &ask.data,
         ];
-        let message = parts.concat();
-        // The type of a message, which is 0, and its length (section 2.1.2).
-        let bytes = [&(message.len() as u32).to_be_bytes()[..], &message].concat();
+        let mut bytes = std::mem::take(&mut self.spare);
+        bytes.clear();
+        parts.iter().for_each(|part| bytes.extend_from_slice(part));
         self.talk.give(&bytes).map_err(sending)?;
-        self.asked += bytes.len() as u64;
+        if !body.is_empty() {
+            self.talk.give(body).map_err(sending)?;
+        }
+        self.asked += (bytes.len() + body.len()) as u64;
+        self.spare = bytes;
+        Ok(())
+    }
+    /// The answer to the message that went out last.
+    fn hear(&mut self, command: u8) -> Result<Reply> {
         loop {
-            let head = self.take(4)?;
+            self.fill(4)?;
+            let head: [u8; 4] = self.talk.waiting()[..4].try_into().map_err(|_| WEIRD)?;
+            self.talk.consume(4);
             let size = u32::from_be_bytes([0, head[1], head[2], head[3]]) as usize;
             match head[0] {
                 0 if size <= usize::from(ROOM) + HEAD => {
-                    let bytes = self.take(size)?;
+                    self.fill(size)?;
+                    let mut bytes = std::mem::take(&mut self.spare);
+                    bytes.clear();
+                    bytes.extend_from_slice(&self.talk.waiting()[..size]);
+                    self.talk.consume(size);
                     return Reply::read(bytes, command).ok_or(WEIRD);
                 }
                 // Some servers look now and then whether the client is still there.
@@ -206,15 +231,14 @@ impl Session {
             }
         }
     }
-    fn take(&mut self, size: usize) -> Result<Vec<u8>> {
+    /// Wait for so many bytes.
+    fn fill(&mut self, size: usize) -> Result<()> {
         while self.talk.waiting().len() < size {
             if self.talk.more().map_err(unheard)?.is_none() {
                 return Err(LOST);
             }
         }
-        let bytes = self.talk.waiting()[..size].to_vec();
-        self.talk.consume(size);
-        Ok(bytes)
+        Ok(())
     }
     /// Whether a text goes out in UTF-16.
     fn wide(&self, text: &[u8]) -> bool {
@@ -309,8 +333,8 @@ impl Session {
         let number = reply.number(5)?;
         Ok((number, u64::from_le_bytes(size), u64::from_le_bytes(time)))
     }
-    /// Read a part of a file. No bytes come from behind its end.
-    fn read(&mut self, file: [u8; 2], at: u64, left: u64) -> Result<Vec<u8>> {
+    /// Ask for a part of a file, and for nothing behind its end. The result is its size.
+    fn want(&mut self, file: [u8; 2], at: u64, left: u64) -> Result<u16> {
         let most = self.piece(LARGE_READ);
         let count = left.min(most as u64) as u16;
         let place = at.to_le_bytes();
@@ -323,15 +347,23 @@ impl Session {
             &[0; 6],
             &place[4..],
         ];
-        let reply = self.ask(Ask::new(READ, false, &words))?;
+        self.send(Ask::new(READ, false, &words), &[])?;
+        Ok(count)
+    }
+    /// The message that has at most so many bytes of the file, and where they lie in it.
+    fn part(&mut self, count: u16) -> Result<(Vec<u8>, Range<usize>)> {
+        let reply = self.hear(READ)?;
         if reply.fault.is_some() {
             return Err(LOST);
         }
-        let (size, start) = (reply.word(10)?.into(), reply.word(12)?.into());
+        let (size, start) = (usize::from(reply.word(10)?), usize::from(reply.word(12)?));
         let more = reply.word(14)?;
-        let bytes = reply.bytes.get(start..).and_then(|b| b.get(..size));
-        let fits = more == 0 && size <= usize::from(count) && (size == 0 || start > HEAD);
-        bytes.filter(|_| fits).map(<[u8]>::to_vec).ok_or(WEIRD)
+        let part = start..start + size;
+        let lies = part.end <= reply.bytes.len() && (size == 0 || start > HEAD);
+        match lies && more == 0 && size <= usize::from(count) {
+            true => Ok((reply.bytes, part)),
+            false => Err(WEIRD),
+        }
     }
     /// Write a part of a file. The result is how much of it the server took.
     fn write(&mut self, file: [u8; 2], at: u64, bytes: &[u8]) -> Result<usize> {
@@ -348,8 +380,9 @@ impl Session {
             &place[4..],
         ];
         let mut ask = Ask::new(WRITE, false, &words);
-        ask.data = [&[0], bytes].concat();
-        let reply = self.ask(ask)?;
+        ask.data = vec![0];
+        self.send(ask, bytes)?;
+        let reply = self.hear(WRITE)?;
         if reply.fault.is_some() {
             return Err(UNSENT);
         }
@@ -404,6 +437,7 @@ pub(crate) fn smb(this: &mut Try, url: &Url, name: &'static str) -> Result<()> {
         able: 0,
         room: 0,
         asked: 0,
+        spare: Vec::new(),
     };
     let entered = session.enter(&url.host, login);
     this.info.asked = session.asked;
@@ -499,12 +533,14 @@ fn get(this: &mut Try, session: &mut Session, file: [u8; 2], size: u64) -> Resul
     let counted = Counted::new(&mut *this.sink, opts, &written);
     let mut out =
         Paced::new(counted, opts.size("limit-rate"), this.deadline).since(this.info.start);
+    // An empty file is read too, as a folder can look like one.
+    let mut asked = session.want(file, at, left);
     let result = loop {
-        // An empty file is read too, as a folder can look like one.
-        let bytes = match session.read(file, at, size - at) {
-            Ok(bytes) => bytes,
+        let (message, part) = match asked.and_then(|count| session.part(count)) {
+            Ok(part) => part,
             Err(error) => break Err(error),
         };
+        let bytes = &message[part];
         if bytes.is_empty() && at < size {
             let left = size - at;
             break Err(failed(
@@ -516,14 +552,23 @@ fn get(this: &mut Try, session: &mut Session, file: [u8; 2], size: u64) -> Resul
             this.info.first = this.info.start.elapsed();
         }
         if !bytes.is_empty() {
-            trace::got(&bytes);
+            trace::got(bytes);
             meter::got(bytes.len());
         }
         at += bytes.len() as u64;
-        if let Err(error) = out.write_all(&bytes) {
+        // The server gets the next part ready while this one goes out.
+        asked = match at < size {
+            true => session.want(file, at, size - at),
+            false => Ok(0),
+        };
+        if let Err(error) = out.write_all(bytes) {
             this.info.size = written.get();
+            if at < size && asked.is_ok() {
+                let _ = session.hear(READ);
+            }
             return Err(told(this, error));
         }
+        session.spare = message;
         if at >= size {
             break Ok(());
         }

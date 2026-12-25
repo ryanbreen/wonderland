@@ -9,6 +9,7 @@ use std::os::unix::ffi::OsStringExt;
 use std::{collections::VecDeque, path::PathBuf, rc::Rc};
 
 const LIST_LIMIT: usize = 8 * 1024 * 1024;
+const COMMAND_LINE: &[u8] = b"command line";
 
 /// The words of TAR_OPTIONS. Blanks and newlines end a word outside quotes, and
 /// a backslash escapes outside single quotes, by name or by number.
@@ -81,6 +82,8 @@ pub struct Options {
     pub display: display::Display,
     pub progress: progress::Progress,
     pub blocking: tar::blocking::Blocking,
+    /// Whether a file changed while the archive took it.
+    pub unsteady: std::cell::Cell<bool>,
     pub volume: tar::volume::Config,
     pub compression: Option<Codec>,
     pub auto: bool,
@@ -113,6 +116,8 @@ pub struct Options {
     pub(super) verbatim: bool,
     pub(super) no_unquote: bool,
     pub(super) has_list: bool,
+    /// The lists of names read so far, and which of them, or the command line, named each.
+    pub(crate) lists: Vec<(Identity, Vec<u8>)>,
     pub(super) list_error: Option<io::Error>,
     pub(super) unusable: Option<(Vec<u8>, Rc<PathBuf>, io::Error)>,
     pub(super) operand_bytes: usize,
@@ -338,7 +343,35 @@ impl Options {
         }
         true
     }
+    /// Read the list of names `file`, which another list or the command line names.
+    fn list(&mut self, file: &[u8], by: &[u8]) -> Result<()> {
+        if let Ok(m) = std::fs::metadata(path(file)) {
+            use std::os::unix::fs::MetadataExt;
+            let id = (m.dev(), m.ino());
+            if let Some((_, first)) = self.lists.iter().find(|(old, _)| *old == id) {
+                report(&[
+                    b"tar: ",
+                    &reporting::tar_name(file),
+                    b": file list requested from ",
+                    by,
+                    b" already read from ",
+                    first,
+                    b"\n",
+                ]);
+                self.list_error = Some(bad(FAILED));
+                self.has_list = true;
+                return Ok(());
+            }
+            self.lists.push((id, by.to_vec()));
+        }
+        self.names(file, false)
+    }
     fn names(&mut self, file: &[u8], exclude: bool) -> Result<()> {
+        if self.tar && file == b"-" && self.display.stdin_used {
+            return Err(tar::metadata::usage(
+                "Options '-T' and '-T' both want standard input",
+            ));
+        }
         let mut input: Box<dyn Read> = if file == b"-" {
             self.display.stdin_used = true;
             Box::new(io::stdin().lock())
@@ -394,6 +427,8 @@ impl Options {
                 let option = &line[2..];
                 if let Some(name) = option.strip_prefix(b"add-file=") {
                     self.operand(name.to_vec(), false)?;
+                } else if let Some(list) = option.strip_prefix(b"files-from=") {
+                    self.list(list, file)?;
                 } else if !self.list_flag(option) {
                     match self.selection.list_option(option) {
                         Err(err) if err.to_string() == selection::NOT_IN_LIST => {
@@ -411,6 +446,12 @@ impl Options {
                     .filter(|dir| !dir.is_empty())
                 {
                     self.enter(dir);
+                } else if let Some(list) = line
+                    .strip_prefix(b"-T")
+                    .map(<[u8]>::trim_ascii_start)
+                    .filter(|list| !list.is_empty())
+                {
+                    self.list(list, file)?;
                 } else {
                     self.refuse_line(file, index)?
                 }
@@ -731,7 +772,7 @@ impl Options {
                     _ if tar && o.selection.flag(key) => {}
                     _ if tar && o.list_flag(key) => {}
                     b"add-file" if tar => o.operand(arg()?, false)?,
-                    b"files-from" if tar => o.names(&arg()?, false)?,
+                    b"files-from" if tar => o.list(&arg()?, COMMAND_LINE)?,
                     b"exclude-from" if tar => o.names(&arg()?, true)?,
                     b"transform" | b"xform" if tar => o.rewrite.extend(Transform::parse(&arg()?)?),
                     b"sparse" if tar => o.sparse = true,
@@ -817,7 +858,8 @@ impl Options {
                     (true, b'O') => o.extraction.stdout = true,
                     (true, b'P') => o.absolute = true,
                     (true, b'S') => o.sparse = true,
-                    (true, b'T' | b'X') => o.names(&arg()?, c == b'X')?,
+                    (true, b'T') => o.list(&arg()?, COMMAND_LINE)?,
+                    (true, b'X') => o.names(&arg()?, true)?,
                     (true, b'K') => *start = Some(arg()?),
                     (true, b's') => o.ordered = true,
                     (true, b'n') => o.seek = Some(true),
@@ -863,7 +905,7 @@ impl Options {
                     } else {
                         o.op as char
                     },
-                    tar::blocking::USAGE
+                    tar::blocking::hint()
                 ))
             };
             if o.verify {
@@ -897,7 +939,7 @@ impl Options {
                 if o.files.is_empty() {
                     return Err(io::Error::other(format!(
                         "--occurrence is meaningless without a file list\n{}",
-                        tar::blocking::USAGE
+                        tar::blocking::hint()
                     )));
                 }
             }
@@ -910,11 +952,15 @@ impl Options {
         ];
         if let Some((name, _)) = pax_only.iter().find(|(_, on)| *on) {
             if matches!(o.op, b'c' | b'r' | b'u') && o.format != Some(Format::Pax) {
-                return Err(io::Error::other(format!("{name} can be used only on POSIX archives\nTry 'tar --help' or '/usr/bin/tar --usage' for more information.")));
+                return Err(tar::metadata::usage(&format!(
+                    "{name} can be used only on POSIX archives"
+                )));
             }
         }
         if o.incremental && o.op == b'c' && matches!(o.format, Some(Format::V7 | Format::Ustar)) {
-            return Err(bad("GNU features wanted on incompatible archive format\nTry 'tar --help' or '/usr/bin/tar --usage' for more information."));
+            return Err(tar::metadata::usage(
+                "GNU features wanted on incompatible archive format",
+            ));
         }
         if !tar && matches!(o.op, b'c' | b'p') {
             o.names(b"-", false)?;

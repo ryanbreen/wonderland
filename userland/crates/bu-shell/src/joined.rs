@@ -29,6 +29,8 @@ pub struct Open {
     pub named: bool,
     /// Whether the last line ends with a comment after something else.
     pub commented: bool,
+    /// Whether the next line has elements of an array.
+    pub elements: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -184,6 +186,7 @@ impl Lines {
             ended: !self.reading && self.last == Last::Document,
             named: self.names == Some((1, false)),
             commented: self.commented && !self.alone,
+            elements: self.levels.last() == Some(&Level::Array),
         }
     }
 

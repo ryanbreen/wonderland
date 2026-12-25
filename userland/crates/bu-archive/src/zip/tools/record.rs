@@ -703,7 +703,8 @@ impl Item {
             creator: 0x31e,
             needed: if level > 0 { 20 } else { 10 },
             attr: 0,
-            external: (mode << 16) | if kind == DIR { 16 } else { 0 },
+            // The MS-DOS bits for a directory, and for what its owner cannot write.
+            external: mode << 16 | u32::from(kind == DIR) << 4 | u32::from(mode & 0o200 == 0),
             extra: vec![],
             local_extra: (0, 0),
             comment: vec![],

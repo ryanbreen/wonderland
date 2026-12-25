@@ -214,6 +214,12 @@ fn passwd(s: &mut Session, args: &Args, root: Option<&Path>, files: &mut [Lines]
     let (main, rest) = files.split_first_mut().ok_or("no file")?;
     let groups = column(root, "/etc/group", 2)?;
     let groups: HashSet<_> = groups.iter().filter_map(|gid| value(gid)).collect();
+    // login.defs(5) says which home is for an account without one, and which IDs are
+    // for services, whose homes come with them.
+    let defaults = edit::Defaults::load(root.unwrap_or(Path::new("/")));
+    let known = defaults.as_ref().ok();
+    let homeless = known.map_or(&b""[..], |known| known.value("NONEXISTENT", b""));
+    let system = known.and_then(|known| known.range("UID", true).ok()).unwrap_or(101..=999);
     let user = |line: &[u8]| passwd_row(line).filter(|_| !is_nis(line));
     let secret = |line: &[u8]| shadow_row(line).filter(|_| !is_nis(line));
     let mut names = main.names(user);
@@ -242,9 +248,12 @@ fn passwd(s: &mut Session, args: &Args, root: Option<&Path>, files: &mut [Lines]
             if !value(&row[3]).is_some_and(|gid| groups.contains(&gid)) {
                 s.fault(format!("user '{name}': no group {}", shown(&row[3])))?;
             }
+            let system = value(&row[2]).is_some_and(|uid| system.contains(&uid));
             for (what, file) in [("directory", &row[5]), ("program", &row[6])] {
+                let homeless = what == "directory" && (system || file == homeless);
                 let wrong = match fs::metadata(under(root, file)) {
                     _ if file.is_empty() => continue,
+                    Err(_) if homeless => continue,
                     Err(_) => "does not exist",
                     Ok(found) if what == "program" && found.is_dir() => "is a directory",
                     Ok(found) if what == "directory" && !found.is_dir() => "is not a directory",
@@ -259,7 +268,7 @@ fn passwd(s: &mut Session, args: &Args, root: Option<&Path>, files: &mut [Lines]
         if !has(&secrets, &row[0]) {
             let what = format!("no matching password file entry in {}", shadow.shown());
             if s.agreed(&what, format!("add user '{name}' in {}", shadow.shown()))? {
-                let defaults = match edit::Defaults::load(root.unwrap_or(Path::new("/"))) {
+                let defaults = match &defaults {
                     Ok(defaults) => defaults,
                     // The other repairs do not depend on the settings.
                     Err(why) => {
@@ -267,7 +276,7 @@ fn passwd(s: &mut Session, args: &Args, root: Option<&Path>, files: &mut [Lines]
                         continue;
                     }
                 };
-                let mut entry = commands::aging(&defaults, false, &row[0], &row[1]);
+                let mut entry = commands::aging(defaults, false, &row[0], &row[1]);
                 entry[2] = source_day().to_string().into_bytes();
                 shadow.add(&entry);
                 *secrets.entry(row[0].clone()).or_default() += 1;
@@ -548,7 +557,7 @@ fn publish(path: &Path, name: &Path, bytes: &[u8], own: (&fs::Metadata, u32)) ->
             fchown(&file, Some(own.uid()), Some(own.gid()))?;
         }
         file.set_permissions(fs::Permissions::from_mode(mode))?;
-        file.sync_all()?;
+        ac::flush(&file)?;
         fs::rename(&staged, name)
     })();
     if written.is_err() {
@@ -556,22 +565,28 @@ fn publish(path: &Path, name: &Path, bytes: &[u8], own: (&fs::Metadata, u32)) ->
     }
     written?;
     let parent = path.parent().filter(|dir| !dir.as_os_str().is_empty());
-    fs::File::open(parent.unwrap_or(Path::new(".")))?.sync_all()
+    ac::flush(&fs::File::open(parent.unwrap_or(Path::new(".")))?)
 }
 
 /// The most that a file can have for the logins and the other account commands.
 const LIMIT: usize = 1 << 20;
 
-/// Whether each file is still one that they read. One that was too long before may
-/// become shorter.
-pub fn fits(files: &[Lines]) -> Result<()> {
-    for file in files {
-        let length = file.bytes().len();
-        if length > LIMIT.max(file.was.len()) {
-            return Err(failed(file, "it would exceed 1 MiB".into()));
-        }
+/// The new contents of a file that they can still read, or that was too long before
+/// and becomes no longer. A file of exactly the limit can lack its last line break,
+/// and then it stays without one: the readers do not need it.
+pub fn fitting(file: &Lines) -> Result<Vec<u8>> {
+    let mut bytes = file.bytes();
+    let limit = LIMIT.max(file.was.len());
+    if bytes.len() == limit + 1 {
+        bytes.pop();
     }
-    Ok(())
+    match bytes.len() > limit {
+        true => Err(failed(file, "it would exceed 1 MiB".into())),
+        false => Ok(bytes),
+    }
+}
+pub fn fits(files: &[Lines]) -> Result<()> {
+    files.iter().try_for_each(|file| fitting(file).map(drop))
 }
 fn failed(file: &Lines, why: String) -> Failure {
     Kind::Status(5).with(format!("cannot update {}: {why}", file.shown()))
@@ -579,23 +594,29 @@ fn failed(file: &Lines, why: String) -> Failure {
 
 /// Under the locks, write each changed file, with a copy of the old one beside it.
 /// The second file goes first: a password that moves there is in both before it is
-/// in one, so a crash loses nothing. The copy gets the bits of the mode that are in
-/// `kept` too.
-pub fn write(files: &[Lines], kept: u32) -> Result<()> {
+/// in one, so a crash loses nothing. The copy of the first file is for root alone
+/// when it has a password, or when `private` says that it is where passwords were.
+pub fn write(files: &[Lines], private: bool) -> Result<()> {
     fits(files)?;
     for file in files {
         if fs::read(&file.path).map_err(|e| failed(file, ioerr(e)))? != file.was {
             return Err(failed(file, "it changed in the meantime".into()));
         }
     }
-    for file in files.iter().rev().filter(|file| file.changed) {
+    for (at, file) in files.iter().enumerate().rev().filter(|(_, file)| file.changed) {
         let own = fs::symlink_metadata(&file.path).map_err(|e| failed(file, ioerr(e)))?;
         if !own.is_file() || own.nlink() != 1 {
             return Err(failed(file, "it is not a file with one name".into()));
         }
         let mode = own.mode() & 0o7777;
+        let kept = match at {
+            0 if private || ac::has_password(&file.was) => 0o600,
+            0 => 0o777,
+            _ => 0o640,
+        };
+        let bytes = fitting(file)?;
         publish(&file.path, &beside(&file.path, "-"), &file.was, (&own, mode & kept))
-            .and_then(|()| publish(&file.path, &file.path, &file.bytes(), (&own, mode)))
+            .and_then(|()| publish(&file.path, &file.path, &bytes, (&own, mode)))
             .map_err(|e| failed(file, ioerr(e)))?;
     }
     Ok(())
@@ -714,7 +735,7 @@ pub fn run(tool: &str, args: &Args) -> Result<()> {
     }
     let changed = files.iter().any(|file| file.changed);
     if changed {
-        let result = locked(etc.as_deref(), &files, || write(&files, 0o777));
+        let result = locked(etc.as_deref(), &files, || write(&files, false));
         if etc.as_deref().is_some_and(|etc| is_live(etc).is_ok_and(|live| live)) {
             ac::audit(Path::new("/"), tool, "-", result.is_ok());
         }

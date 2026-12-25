@@ -70,7 +70,7 @@
         "db/etc/group",
         "db/etc/gshadow"
       ],
-      "source": "gnu",
+      "source": "manual",
       "fixture": "damaged",
       "tree": [
         "db/etc/group",
@@ -85,7 +85,7 @@
         "db/etc/group",
         "db/etc/gshadow"
       ],
-      "source": "gnu",
+      "source": "manual",
       "fixture": "damaged",
       "tree": [
         "db/etc/group",

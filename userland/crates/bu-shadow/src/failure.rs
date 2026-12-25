@@ -64,6 +64,8 @@ impl Kind {
             ("passwd" | "pwconv" | "pwunconv" | "grpconv" | "grpunconv", Busy(_)) => 5,
             ("groupadd" | "groupdel" | "groupmod", Busy(_)) => 10,
             ("useradd" | "userdel" | "usermod", Busy("group" | "gshadow")) => 10,
+            ("useradd" | "userdel" | "usermod", Busy("subuid")) => 16,
+            ("useradd" | "userdel" | "usermod", Busy("subgid")) => 18,
             ("chage" | "chfn" | "chsh" | "passwd", Missing) => 1,
             ("gpasswd", Missing) => 3,
             ("useradd", Login) => 19,

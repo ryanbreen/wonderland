@@ -27,7 +27,7 @@ mod layout;
 mod repair;
 mod report;
 mod tune;
-pub use check::{check, visible, Event, Halt, Mode, Problem, Report, Request};
+pub use check::{check, visible, Damaged, Event, Halt, Mode, Problem, Report, Request};
 pub use header::{feature, history};
 use layout::{Fault, How, JOURNAL_DEVICE, SPARSE, SPARSE_2};
 pub use tune::mount_options;

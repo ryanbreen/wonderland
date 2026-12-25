@@ -1,0 +1,6 @@
+debugfs 1.47.2 (1-Jan-2025)
+<12>: Inode is not marked as deleted
+back: File not found by ext2_lookup 
+back: File not found by ext2_lookup 
+<12>: Inode is not marked as deleted
+<2>: Inode is not marked as deleted

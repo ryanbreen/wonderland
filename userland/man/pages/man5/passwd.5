@@ -43,7 +43,9 @@ hyphen or a plus sign.
 The second field of /etc/shadow holds a password hash, and that of /etc/gshadow
 the hash of a group's password. passwd, gpasswd, chpasswd, chgpasswd, newusers,
 and su and login for an expired password write the method SHA512 ($6$), whatever
-ENCRYPT_METHOD in /etc/login.defs says. A hash of another method stays as it is
+ENCRYPT_METHOD in /etc/login.defs says. SHA_CRYPT_MIN_ROUNDS and
+SHA_CRYPT_MAX_ROUNDS there do not count either. Only \-c and \-m of chpasswd(8) and
+chgpasswd(8) choose another. A hash of another method stays as it is
 when another account or another field changes.
 .PP
 chfn, chsh, login, newgrp, passwd, sg, su, sudo, sudoedit, sulogin, and vlock
@@ -89,6 +91,15 @@ The commands that change accounts write back every other line as it was,
 also a line that is no record. The new files keep the owner, the group, and the
 mode of the old ones, so /etc/shadow stays readable by the group shadow where it
 was.
+.PP
+The old contents of passwd, shadow, group, gshadow, subuid, and subgid stay beside each
+file that a command replaced, with \- at the end of the name, until the next change. Such a copy
+has the owner and the group of its file, and at most its mode. Only root can read one of
+passwd or group that has a password, and only root can write one of shadow or gshadow.
+A link with the name of the copy is
+replaced, and what it leads to stays as it is. If a copy cannot be made, the command
+warns, and the change stands. Such copies have the hashes of
+earlier passwords, so do not make them readable for others.
 .SH EXAMPLE
 Show the login name and home directory of each account.
 .EX

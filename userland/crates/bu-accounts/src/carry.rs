@@ -374,10 +374,12 @@ fn whole(read: impl Fn(&mut [u8]) -> Io<usize>) -> Io<Vec<u8>> {
     }
 }
 
-/// A mount point below a directory. What is mounted there is not part of the
-/// home, and a bind mount shows only in this list, which Linux and Breenix have.
-/// Without the list nobody knows, so nothing may be removed there.
-fn mounted_in(dir: &Path) -> Result<Option<PathBuf>> {
+/// A mount point below a directory, or the directory itself if what is mounted there
+/// is not a file system of its own: a part of one, or one that is mounted in another
+/// place too. That has another name then, and is not part of the home. A bind mount
+/// shows only in this list, which Linux and Breenix have. Without the list nobody
+/// knows, so nothing may be removed there.
+pub fn mounted_in(dir: &Path) -> Result<Option<PathBuf>> {
     const TABLE: &str = "/proc/self/mountinfo";
     if !cfg!(any(target_os = "linux", target_os = "breenix")) {
         return Ok(None);
@@ -394,11 +396,24 @@ fn mounted_in(dir: &Path) -> Result<Option<PathBuf>> {
             bu_sys::errno::reason(&why)
         )
     })?;
-    Ok(table.split(|&b| b == b'\n').find_map(|line| {
-        let field = line.split(|&b| b == b' ').nth(4)?;
-        let path = PathBuf::from(OsString::from_vec(unescaped(field)));
-        (path != dir && path.starts_with(&dir)).then_some(path)
-    }))
+    Ok(foreign(&table, &dir))
+}
+/// The answer of `mounted_in` from the text of the list.
+fn foreign(table: &[u8], dir: &Path) -> Option<PathBuf> {
+    // proc_pid_mountinfo(5): the device, the part of its file system, and the place
+    // of each mount.
+    let mounts = table.split(|&b| b == b'\n').filter_map(|line| {
+        let mut fields = line.split(|&b| b == b' ').skip(2);
+        let (device, part) = (fields.next()?, fields.next()? != b"/");
+        let place = PathBuf::from(OsString::from_vec(unescaped(fields.next()?)));
+        Some((device, part, place))
+    });
+    let mounts: Vec<_> = mounts.collect();
+    let elsewhere = |device| mounts.iter().any(|(own, _, place)| *own == device && place != dir);
+    let found = mounts.iter().find(|(device, part, place)| {
+        place.starts_with(dir) && (place != dir || *part || elsewhere(*device))
+    });
+    found.map(|(.., place)| place.clone())
 }
 /// proc(5): a blank, a line break, or a backslash is a backslash and three octal
 /// digits there.
@@ -501,5 +516,19 @@ mod tests {
     #[test]
     fn mount_points_have_escapes() {
         assert_eq!(unescaped(b"/a\\040b\\134c\\09"), b"/a b\\c\\09");
+    }
+
+    /// A whole file system in a home shows no part, whether or not it has another place.
+    #[test]
+    fn a_file_system_of_two_places_is_not_the_home() {
+        let table = b"20 1 8:1 / / rw - ext4 /dev/sda1 rw\n21 20 8:2 / /srv/data rw - ext4 /dev/sdb1 rw\n\
+            22 20 8:2 / /home/ann rw - ext4 /dev/sdb1 rw\n23 20 8:3 / /home/bob rw - ext4 /dev/sdc1 rw\n\
+            24 20 8:1 /srv/part /home/cat rw - ext4 /dev/sda1 rw\n25 20 0:9 / /home/dan/in rw - tmpfs none rw\n";
+        let of = |home: &str| foreign(table, Path::new(home));
+        for home in ["/home/ann", "/home/cat"] {
+            assert_eq!(of(home), Some(home.into()));
+        }
+        assert_eq!(of("/home/dan"), Some("/home/dan/in".into()));
+        assert_eq!([of("/home/bob"), of("/home/eve")], [None, None]);
     }
 }

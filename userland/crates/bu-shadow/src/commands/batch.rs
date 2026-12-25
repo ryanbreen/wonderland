@@ -25,18 +25,7 @@ fn input(a: &Args) -> Result<Secret> {
 
 pub(super) fn groups(db: &mut Db, a: &Args) -> Result<()> {
     passwords::one_form(a)?;
-    let method = match a.has("md5") {
-        true => b"MD5",
-        false => a.get("crypt-method").unwrap_or(b"SHA512"),
-    };
-    if method != b"SHA512" {
-        return Err(passwords::unsupported(method));
-    }
-    let rounds = a
-        .get("sha-rounds")
-        .map(number)
-        .transpose()?
-        .unwrap_or(bu_crypt::DEFAULT_ROUNDS);
+    let method = passwords::Method::asked(a)?;
     let data = input(a)?;
     for (i, line) in data.0.split_inclusive(|b| *b == b'\n').enumerate() {
         let line = line.strip_suffix(b"\n").unwrap_or(line);
@@ -62,7 +51,7 @@ pub(super) fn groups(db: &mut Db, a: &Args) -> Result<()> {
             }
             value.to_vec()
         } else {
-            passwords::hash(value, rounds)?
+            method.hash(value)?
         };
     }
     Ok(())
@@ -172,10 +161,9 @@ pub(crate) fn aging(c: &Defaults, system: bool, user: &[u8], hash: &[u8]) -> Row
     ]
 }
 
-/// The primary group of a new account. One that does not exist is made, and
-/// with --badname has any name that a record may have.
-/// The group of a new account, which is made when it does not exist. A new
-/// group gets the number of the account, if that is free and in the range.
+/// The primary group of a new account, which is made when it does not exist. With
+/// --badname it can have any name that a record may have. A new group gets the
+/// number of the account, if that is free and in the range.
 fn primary(
     db: &mut Db,
     c: &Defaults,
@@ -205,6 +193,10 @@ fn primary(
         && !db.groups.iter().any(|g| parse::id(&g[2]) == Some(uid));
     let gid = c.id(&db.groups, "GID", system, if same { Some(uid) } else { id })?;
     edit::insert_group(db, group, gid)?;
+    // Nobody can join it with a password, as in the original.
+    if let Some(row) = db.secrets.as_mut().and_then(|rows| rows.last_mut()) {
+        row[1] = b"*".to_vec();
+    }
     Ok(gid.to_string().into_bytes())
 }
 
@@ -273,12 +265,17 @@ pub(super) fn users(root: &Path, db: &mut Db, a: &Args) -> Result<Vec<(usize, us
             db.passwords.push(aging(&c, system, user, b"!"));
             db.users.len() - 1
         };
+        if !system {
+            edit::give_ranges(db, &c, root, user).map_err(|(kind, why)| {
+                why.and(format!("can't find subordinate {kind} range"))
+            })?;
+        }
         if !home.is_empty() {
             homes.push((line_no, i));
         }
         if !password.is_empty() {
             let j = lookup(&db.passwords, user)?;
-            db.passwords[j][1] = passwords::hash(password, bu_crypt::DEFAULT_ROUNDS)?;
+            db.passwords[j][1] = passwords::Method::default().hash(password)?;
             db.passwords[j][2] = change_day().to_string().into_bytes();
         }
     }

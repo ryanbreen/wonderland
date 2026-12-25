@@ -128,25 +128,21 @@ pub fn parse(text: &[u8], convert: bool) -> Vec<u8> {
 }
 
 /// The byte sequence of a key by its name, such as `Control-u` or
-/// `Meta-Rubout`.
-pub fn named(text: &[u8], convert: bool) -> Vec<u8> {
-    const CONTROLS: [&str; 4] = ["control-", "ctrl-", "c-", "\\c-"];
-    const METAS: [&str; 3] = ["meta-", "m-", "\\m-"];
-    let (mut with_control, mut with_meta) = (false, false);
-    let mut rest = text;
-    loop {
-        let cut = |prefix: &str| {
-            let start = rest.get(..prefix.len())?;
-            let same = start.eq_ignore_ascii_case(prefix.as_bytes());
-            same.then(|| &rest[prefix.len()..])
-        };
-        if let Some(after) = CONTROLS.iter().find_map(|name| cut(name)) {
-            (with_control, rest) = (true, after);
-        } else if let Some(after) = METAS.iter().find_map(|name| cut(name)) {
-            (with_meta, rest) = (true, after);
-        } else {
-            break;
-        }
+/// `Meta-Rubout`. There is none if nothing before a hyphen is a modifier.
+pub fn named(text: &[u8], convert: bool) -> Option<Vec<u8>> {
+    let hyphen = text.iter().rposition(|&b| b == b'-').filter(|&at| at > 0);
+    let (before, rest) = text.split_at(hyphen.map_or(0, |at| at + 1));
+    let has = |names: &[&str]| {
+        let mut parts = before.split(|&b| b == b'-');
+        parts.any(|part| {
+            let same = |name: &&str| part.eq_ignore_ascii_case(name.as_bytes());
+            names.iter().any(same)
+        })
+    };
+    let with_control = has(&["control", "ctrl", "c", "\\c"]);
+    let with_meta = has(&["meta", "m", "\\m"]);
+    if !before.is_empty() && !with_control && !with_meta {
+        return None;
     }
     const NAMES: [(&str, u8); 10] = [
         ("del", DELETE),
@@ -166,13 +162,12 @@ pub fn named(text: &[u8], convert: bool) -> Vec<u8> {
         .find(|(name, _)| own(name))
         .map(|(_, key)| *key);
     let key = key.or(own("tab").then_some(b'\t'));
-    let Some(key) = key.or(rest.first().copied()) else {
-        return Vec::new();
-    };
-    let key = if with_control { control(key) } else { key };
     let mut out = Vec::new();
-    push(&mut out, key, with_meta, convert);
-    out
+    if let Some(key) = key.or(rest.first().copied()) {
+        let key = if with_control { control(key) } else { key };
+        push(&mut out, key, with_meta, convert);
+    }
+    Some(out)
 }
 
 /// Write a sequence as `parse` reads it. An Escape before another key is
@@ -238,9 +233,16 @@ mod tests {
             assert_eq!(parse(text.as_bytes(), true), bytes, "{text}");
         }
         assert_eq!(parse(b"\\M-p", false), b"\xf0");
-        assert_eq!(named(b"Control-Meta-h", true), b"\x1b\x08");
-        assert_eq!(named(b"M-Rubout", true), b"\x1b\x7f");
-        assert_eq!(named(b"TAB", true), b"\t");
+        let names: [(&str, Option<&[u8]>); 5] = [
+            ("Control-Meta-h", Some(b"\x1b\x08")),
+            ("M-Rubout", Some(b"\x1b\x7f")),
+            ("TAB", Some(b"\t")),
+            ("Control--", Some(b"")),
+            ("Shift-a", None),
+        ];
+        for (name, bytes) in names {
+            assert_eq!(named(name.as_bytes(), true).as_deref(), bytes, "{name}");
+        }
         assert_eq!(show(b"\x1b\x08", true), "\\M-\\C-h");
         assert_eq!(show(b"\x18\x1b", true), "\\C-x\\e");
     }

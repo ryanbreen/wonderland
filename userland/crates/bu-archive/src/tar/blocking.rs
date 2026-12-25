@@ -5,7 +5,17 @@ use super::*;
 use bu_bytes::ByteSlice;
 
 const BLOCK: usize = 512;
-pub(crate) const USAGE: &str = "Try 'tar --help' or '/usr/bin/tar --usage' for more information.";
+/// Where the usage is, with the name that tar was started by.
+pub(crate) fn hint() -> String {
+    format!(
+        "Try 'tar --help' or '{} --usage' for more information.",
+        started_by()
+    )
+}
+pub(crate) fn started_by() -> String {
+    let name = std::env::args_os().next().unwrap_or_else(|| "tar".into());
+    name.to_string_lossy().into_owned()
+}
 
 pub(crate) struct Blocking {
     pub size: usize,
@@ -46,7 +56,8 @@ impl Blocking {
         let bytes = Self::bytes(arg, 1, "record size")?;
         if !bytes.is_multiple_of(BLOCK as u64) {
             return Err(io::Error::other(format!(
-                "Record size must be a multiple of 512.\n{USAGE}"
+                "Record size must be a multiple of 512.\n{}",
+                hint()
             )));
         }
         self.size = number(bytes)?;
@@ -79,5 +90,5 @@ impl Blocking {
 }
 
 fn invalid(arg: &[u8], what: &str) -> io::Error {
-    io::Error::other(format!("{}: Invalid {what}\n{USAGE}", arg.diagnostic()))
+    io::Error::other(format!("{}: Invalid {what}\n{}", arg.diagnostic(), hint()))
 }

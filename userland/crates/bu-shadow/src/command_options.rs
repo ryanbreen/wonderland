@@ -14,6 +14,7 @@ pub(super) fn options(tool: &str) -> Option<(&'static str, &'static [Spec])> {
                 Spec::new("inactive", Some('i'), Arg::Required),
                 Spec::new("warndays", Some('w'), Arg::Required),
                 Spec::new("quiet", Some('q'), Arg::Flag),
+                Spec::new("stdin", Some('s'), Arg::Flag),
                 Spec::new("prefix", Some('P'), Arg::Required),
                 Spec::new("help", Some('h'), Arg::Flag),
                 Spec::new("version", None, Arg::Flag),
@@ -33,6 +34,7 @@ Change a password or inspect its status.
   -i, --inactive DAYS  Set the grace period.
   -w, --warndays DAYS  Set the warning interval.
   -q, --quiet  Omit the message after a change of the other fields.
+  -s, --stdin  Take the new password from standard input, for root only.
   -P, --prefix DIR  Read and update account files below DIR.
       --version  Print the program version.
   -h, --help  Show usage.
@@ -44,6 +46,7 @@ Change a password or inspect its status.
         "chpasswd" => {
             const SPECS: &[Spec] = &[
                 Spec::new("encrypted", Some('e'), Arg::Flag),
+                Spec::new("md5", Some('m'), Arg::Flag),
                 Spec::new("crypt-method", Some('c'), Arg::Required),
                 Spec::new("sha-rounds", Some('s'), Arg::Required),
                 Spec::new("prefix", Some('P'), Arg::Required),
@@ -55,7 +58,8 @@ Change a password or inspect its status.
                 r#"Usage: chpasswd [OPTIONS]
 Read login:password pairs from standard input and commit them together.
   -e, --encrypted  Import stored password fields.
-  -c, --crypt-method METHOD  Choose SHA512, the default and the only one.
+  -c, --crypt-method METHOD  Choose SHA512, the default, SHA256, MD5, or DES.
+  -m, --md5  Choose MD5.
   -s, --sha-rounds N  Set the SHA iteration count (default 500000).
   -P, --prefix DIR  Read and update account files below DIR.
       --version  Print the program version.
@@ -281,10 +285,10 @@ Create a local user or group, or enroll an existing user.
             Some((
                 r#"Usage: chgpasswd [OPTIONS]
 Set group passwords in one batch.
-  -c, --crypt-method METHOD  Select SHA512. Other methods are unavailable.
+  -c, --crypt-method METHOD  Choose SHA512, the default, SHA256, MD5, or DES.
   -e, --encrypted  Import stored fields directly.
-  -m, --md5  Request MD5, which the login policy rejects.
-  -s, --sha-rounds COUNT  Set the SHA512 cost within the login policy.
+  -m, --md5  Choose MD5.
+  -s, --sha-rounds COUNT  Set the SHA iteration count (default 500000).
   -R, --root DIR  Select an offline account tree owned by the caller.
   -h, --help  Display this summary.
   --version  Print the program version.

@@ -1,0 +1,24 @@
+write data /new
+mkdir made
+cd made
+ln ../note same
+write data inner
+symlink way ../note
+mknod pipe p
+mknod tty c 4 64
+ls -l
+cd /
+rm made/same
+rm made/pipe
+sif new mode 0100600
+sif new mtime 20240102030405
+sif made/inner uid 70000
+sif new flags 0x80080
+clri made/tty
+rmdir many
+rmdir empty
+unlink made/tty
+ls
+stat new
+stat made
+stats -h

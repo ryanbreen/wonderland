@@ -1,0 +1,4 @@
+{prog}: line 3: [$k]=1: bad array subscript
+{prog}: line 4: m[$k]: bad array subscript
+{prog}: line 5: unset: [$k]: bad array subscript
+{prog}: line 9: printf: x: invalid number

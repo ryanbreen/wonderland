@@ -57,12 +57,48 @@ pub fn cannot_stat(file: &OsStr, reason: &str) -> Vec<u8> {
 
 /// zstd's line for an input that failed after it was opened.
 pub fn failed(file: &OsStr, reason: &str) -> Vec<u8> {
-    let name = if file == "-" {
-        b"/*stdin*\\".as_slice()
-    } else {
-        file.as_bytes()
+    [b"zstd: ", shown(file), b": ", reason.as_bytes(), b" \n"].concat()
+}
+
+/// How zstd names an input.
+fn shown(file: &OsStr) -> &[u8] {
+    match file.as_bytes() {
+        b"-" => b"/*stdin*\\",
+        name => name,
+    }
+}
+
+/// zstd's lines for a fault in an input.
+pub fn complaint(file: &OsStr, fault: Fault) -> Vec<u8> {
+    let name = shown(file);
+    let decoding = |reason: &str| {
+        let text = format!(" : Decoding error (36) : {reason} \n");
+        [name, text.as_bytes()].concat()
     };
-    [b"zstd: ", name, b": ", reason.as_bytes(), b" \n"].concat()
+    match fault {
+        Fault::Unsupported | Fault::Trailing => failed(file, "unsupported format"),
+        Fault::Short => failed(file, "unknown header"),
+        Fault::Empty => failed(file, "unexpected end of file"),
+        Fault::Truncated => [name, b" : Read error (39) : premature end \n"].concat(),
+        Fault::Checksum => decoding("Restored data doesn't match checksum"),
+        Fault::Dictionary => decoding("Dictionary mismatch"),
+        Fault::Corrupt => decoding("Data corruption detected"),
+        Fault::Window { need, limit } => {
+            let log = 64 - need.saturating_sub(1).leading_zeros();
+            let more = need.div_ceil(1 << 20);
+            let text = format!(" : Window size larger than maximum : {need} > {limit} \n");
+            let advice = format!(" : Use --long={log} or --memory={more}MB \n");
+            [
+                &decoding("Frame requires too much memory for decoding")[..],
+                name,
+                text.as_bytes(),
+                name,
+                advice.as_bytes(),
+            ]
+            .concat()
+        }
+        Fault::Size => b"zstd: error 11 : Src size is incorrect \n".to_vec(),
+    }
 }
 
 const BLOCK: usize = 128 << 10;

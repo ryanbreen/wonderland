@@ -16,13 +16,13 @@ and LANG supplies its default. The C locale uses ASCII.
 .SH OPTIONS
 .TP
 .B \-f FROM, \-\-from\-code=FROM
-Decode the input in FROM. For UTF\-16 and UTF\-32, a byte order mark at the
+Decode the input in FROM. For UTF\-16, UTF\-32, and UNICODE, a byte order mark at the
 start of a FILE sets the order. A FILE without one has the order of the FILE
 before it, and the first FILE is little endian then. An explicit LE or BE suffix
 makes any mark part of the input text.
 .TP
 .B \-t TO, \-\-to\-code=TO
-Encode the result in TO. UTF\-16 and UTF\-32 output begins with a byte
+Encode the result in TO. UTF\-16, UTF\-32, and UNICODE output begins with a byte
 order mark unless an LE or BE suffix specifies the order.
 Append //TRANSLIT to approximate common Latin letters and punctuation,
 using a question mark when no approximation is available. Append //IGNORE
@@ -36,10 +36,8 @@ diagnostic. The exit status still indicates lost data.
 Write to OUTPUT. An input file cannot also be the output.
 .TP
 .B \-l, \-\-list
-List canonical encoding names, and then the other names of the East Asian
-encodings. The built\-in tables include ISO 8859, Windows code pages, KOI8, and
-the encodings of Japan, China, Taiwan, Hong Kong, and Korea. Conversion uses no
-external modules.
+List every name of every encoding, in the order of their bytes. Several names can
+mean one encoding. The tables are built in, and conversion uses no external modules.
 .TP
 .B \-s, \-\-silent
 Accepted for compatibility.
@@ -49,13 +47,46 @@ Identify inputs on standard error.
 .TP
 .B \-?, \-\-help, \-\-usage, \-V, \-\-version
 Show the option summary, synopsis, or release.
-.SH EAST ASIAN ENCODINGS
-Each character is that of the GNU C library, in both directions.
+.SH ENCODINGS
+In the sets of this section and the next, each character is that of the GNU C library, in
+both directions.
 .TP
-Shift_JIS, CP932, EUC\-JP, and ISO\-2022\-JP
+ISO\-8859\-1 to ISO\-8859\-16, and CP1250 to CP1258
+The sets of ISO 8859, and the code pages of Windows. In CP1255 and CP1258, a letter and the
+mark after it become one character where Unicode has it, and the output takes such a
+character apart.
+.TP
+IBM437, IBM850, IBM852, IBM855, and others
+The code pages of DOS and OS/2. IBM858 is IBM850 with the euro sign.
+.TP
+IBM037, IBM500, IBM1047, IBM1140, and others
+EBCDIC, in the code pages of many countries. A newline is byte 25. The files of a mainframe
+often end a line with byte 15 instead, which is U+0085.
+.TP
+MACINTOSH, MAC\-CENTRALEUROPE, MAC\-CYRILLIC, and MAC\-IS
+The sets of the Macintosh before Mac OS X.
+.TP
+KOI8\-R, KOI8\-U, KOI8\-RU, KOI8\-T, PT154, and RK1048
+Russian, Ukrainian, Belarusian, Tajik, and Kazakh.
+.TP
+TIS\-620, VISCII, and TCVN
+Thai and Vietnamese. TCVN puts letters and marks together as CP1258 does.
+.TP
+ISO646\-DE, ISO646\-FR, ISO646\-JP, and others
+The national variants of ASCII, which have letters in place of some signs.
+.TP
+UTF\-7 and UTF\-7\-IMAP
+Unicode in the characters of ASCII, for mail, and for the names of mailboxes.
+.TP
+UCS\-2, UCS\-2BE, and UNICODE
+Two bytes for each character up to U+FFFF. UCS\-2 is little endian and has no mark.
+.SH EAST ASIAN ENCODINGS
+.TP
+Shift_JIS, CP932, EUC\-JP, EUC\-JP\-MS, and ISO\-2022\-JP
 Japanese. In Shift_JIS the bytes of a backslash and a tilde are a yen sign and an
 overline. CP932, also called Windows\-31J, keeps the two, and adds characters of NEC
-and IBM. EUC\-JP has JIS X 0212 too.
+and IBM. EUC\-JP has JIS X 0212 too, and EUC\-JP\-MS has both the additions and the
+private characters of CP932.
 .TP
 GB2312, GBK, and GB18030
 Simplified Chinese. GB2312 is also called EUC\-CN, and GBK is also called CP936.
@@ -65,16 +96,35 @@ Big5, Big5\-HKSCS, and EUC\-TW
 Traditional Chinese. CP950 is a name of Big5. Big5\-HKSCS has the characters of
 Hong Kong, and four of its codes stand for two characters each.
 .TP
-EUC\-KR and CP949
-Korean. CP949, also called UHC, adds the other syllables of modern Hangul.
+EUC\-KR, CP949, JOHAB, and ISO\-2022\-KR
+Korean. CP949, also called UHC, adds the other syllables of modern Hangul. JOHAB builds each
+syllable from the numbers of its letters.
 .PP
-ISO\-2022\-JP and Big5\-HKSCS depend on what came before. The state goes on from
+UTF\-7, ISO\-2022\-JP, ISO\-2022\-KR, and Big5\-HKSCS depend on what came before. The state goes on from
 one FILE to the next, and the output returns to ASCII at its end.
 .PP
-In five places this differs from the iconv of the GNU C library:
+.SH DIFFERENCES
+In these places this differs from the iconv of the GNU C library:
 .IP \(bu 2
-With \-c, bytes that are no character in CP932 count as lost data, as they do in
+With \-c, bytes that are no character in CP932 or UCS\-2BE count as lost data, as they do in
 the other encodings. There the exit status is zero.
+.IP \(bu
+A number above U+10FFFF in UCS\-4 is no character. There it passes to UCS\-4 and to some
+other sets.
+.IP \(bu
+In EUC\-JP\-MS, byte 8E before one of E0 to FF is no character. There the two are U+FFFD.
+.IP \(bu
+Half of a character above U+FFFF in UTF\-7 is refused at the byte that shows it. There the
+position differs.
+.IP \(bu
+Input in UTF\-7 that ends inside a character is reported, and the exit status is 1. There
+the character is dropped with status zero.
+.IP \(bu
+With //TRANSLIT, a question mark in a national variant of ASCII does not change the exit
+status, as in the other encodings. There it is 1.
+.IP \(bu
+With //TRANSLIT, the output in ISO\-2022\-KR has its header once. There the header can come
+again before a replacement.
 .IP \(bu
 With //TRANSLIT, a replacement in ISO\-2022\-JP has its escape sequence. There it can
 be missing, which makes other characters of the text after it.
@@ -88,22 +138,22 @@ the message is that of the pair. There it is the one after it.
 In UTF\-16 and UTF\-32 the mark of each FILE sets its order. There only that of the
 first FILE does, and a FILE in the other order becomes other characters.
 .SH LIMITS
-Only the encodings that \-l lists are here: ASCII, UTF\-8, UTF\-16, UTF\-32,
-ISO 8859, Windows code pages 1250 to 1258, IBM code pages 437, 850, and 866,
-KOI8\-R, KOI8\-U, and those of the section above. The GNU C library converts nearly two
-hundred more. Any other name is refused as not supported. Missing are
+Only the encodings that \-l lists are here. Any other name is refused as not supported.
+Of those that the GNU C library converts, these are missing:
 .IP \(bu 2
-Johab, EUC\-JP\-MS, EUC\-JISX0213, Shift_JISX0213, ISO\-2022\-KR, ISO\-2022\-CN, and the
-larger forms of ISO\-2022\-JP, such as ISO\-2022\-JP\-2;
+EUC\-JISX0213, Shift_JISX0213, ISO\-2022\-CN, ISO\-2022\-CN\-EXT, ISO\-2022\-JP\-2,
+and ISO\-2022\-JP\-3;
 .IP \(bu
-UTF\-7 and UCS\-2;
+the EBCDIC code pages with characters of two bytes, such as IBM930, IBM933, IBM935, and
+IBM1390, and IBM932 and IBM943;
 .IP \(bu
-EBCDIC, and the other IBM code pages, such as 852, 855, and 862;
+code pages 420, 770 to 774, 856, 868, 901, 902, 918, 922, 1008, 1046, 1097, 1132, 1133, 1137,
+1161, 1166, 4517, 9066, 9448, and 16804;
 .IP \(bu
-the character sets of the Macintosh, KOI8\-T, TIS\-620, TCVN, VISCII, ARMSCII\-8,
-and the national variants of ISO 646.
-.PP
-Only the more common other names of an encoding are known.
+ISO_6937, T.61, ANSI_X3.110, ISO\-IR\-90, ISO\-IR\-197, ISO\-IR\-209, and ISO\-8859\-9E;
+.IP \(bu
+ARMSCII\-8, GEORGIAN\-ACADEMY, GEORGIAN\-PS, ISIRI\-3342, MIK, CWI, ECMA\-CYRILLIC, TSCII, BRF,
+HP\-GREEK8, HP\-TURKISH8, MAC\-SAMI, WIN\-SAMI\-2, and EBCDIC\-IS\-FRISS.
 .SH EXIT STATUS
 Zero indicates success. Failure includes an incomplete character at end
 of input and a conversion that discarded data.

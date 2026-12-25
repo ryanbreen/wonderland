@@ -57,6 +57,8 @@ pub struct Draft {
     pub errors: Vec<Error>,
     /// Whether a host list has an address.
     pub addressed: bool,
+    /// Each netgroup, and the mistake that it is if nobody knows it.
+    pub grouped: Vec<(Vec<u8>, Error)>,
 }
 
 struct Parser<'a> {
@@ -73,8 +75,23 @@ struct Parser<'a> {
     left: Vec<(usize, Fault)>,
     /// Whether a host list has an address.
     addressed: bool,
+    /// The netgroups of this entry, and where they stand.
+    netgroups: Vec<(Vec<u8>, usize)>,
 }
 
+/// The options that a command can have, which are no names for an alias.
+const OPTIONS: [&str; 10] = [
+    "APPARMOR_PROFILE",
+    "CHROOT",
+    "CWD",
+    "LIMITPRIVS",
+    "NOTAFTER",
+    "NOTBEFORE",
+    "PRIVS",
+    "ROLE",
+    "TIMEOUT",
+    "TYPE",
+];
 const ALIASES: [(&str, Kind); 5] = [
     ("User_Alias", Kind::User),
     ("Runas_Alias", Kind::Runas),
@@ -131,7 +148,7 @@ fn foreign(entry: &[u8]) -> bool {
     users.split(|&b| b == b',').all(|member| {
         let member = member.trim_ascii();
         let member = member.strip_prefix(b"\"").unwrap_or(member);
-        member.starts_with(b"+") || member.starts_with(b"%:")
+        member.starts_with(b"%:")
     })
 }
 
@@ -214,6 +231,7 @@ pub fn parse(file: &Path, bytes: &[u8], draft: &mut Draft, include: Include<'_>)
         defined: Vec::new(),
         left: Vec::new(),
         addressed: false,
+        netgroups: Vec::new(),
     };
     while parser.at < bytes.len() {
         let start = parser.at;
@@ -243,6 +261,7 @@ pub fn parse(file: &Path, bytes: &[u8], draft: &mut Draft, include: Include<'_>)
         });
         let uses = std::mem::take(&mut parser.uses);
         let defined = std::mem::take(&mut parser.defined);
+        let netgroups = std::mem::take(&mut parser.netgroups);
         if parsed.is_err() {
             parser.left.retain(|(_, fault)| fault.kind == Does::Stop);
         }
@@ -258,6 +277,25 @@ pub fn parse(file: &Path, bytes: &[u8], draft: &mut Draft, include: Include<'_>)
             for (kind, name, at) in uses {
                 let place = parser.place(at);
                 draft.aliases.uses.push((kind, name, place));
+            }
+            if netgroups.is_empty() {
+                continue;
+            }
+            // Without the members of an alias, a rule means something else.
+            let entry = &bytes[start..parser.at];
+            let kind = if lifts(entry) || defines(entry) {
+                Does::Stop
+            } else {
+                Does::Lacking
+            };
+            for (name, at) in netgroups {
+                let error = Error {
+                    kind,
+                    file: file.to_owned(),
+                    at: Some(parser.position(at)),
+                    why: String::new(),
+                };
+                draft.grouped.push((name, error));
             }
             continue;
         };
@@ -486,10 +524,11 @@ impl<'a> Parser<'a> {
             self.blank();
             let start = self.at;
             let name = self.word();
-            if !alias(name.as_bytes()) || name == "ALL" {
+            let reserved = name == "ALL" || OPTIONS.contains(&&name[..]);
+            if !alias(name.as_bytes()) || reserved {
                 self.at = start;
-                return Err(if name == "ALL" {
-                    "syntax error, reserved word ALL used as an alias name".into()
+                return Err(if reserved {
+                    format!("syntax error, reserved word {name} used as an alias name").into()
                 } else {
                     "syntax error: the name of an alias was expected".into()
                 });
@@ -754,6 +793,7 @@ impl<'a> Parser<'a> {
                     defined: Vec::new(),
                     left: Vec::new(),
                     addressed: false,
+                    netgroups: Vec::new(),
                 };
                 let who = inner.who_text(kind, group, true)?;
                 if inner.at < text.len() {
@@ -764,8 +804,10 @@ impl<'a> Parser<'a> {
         } else {
             self.who_text(kind, group, false)
         };
-        if who.is_err() {
-            self.at = start;
+        match &who {
+            Ok(Who::Netgroup(name)) => self.netgroups.push((name.clone(), start)),
+            Ok(_) => {}
+            Err(_) => self.at = start,
         }
         who
     }
@@ -787,7 +829,11 @@ impl<'a> Parser<'a> {
             return Ok(if group { Who::GroupId(id) } else { Who::Id(id) });
         }
         match self.peek() {
-            Some(b'+') => return lacking("netgroups are"),
+            Some(b'+') if plain => return Err("syntax error: a runas group has no '+'".into()),
+            Some(b'+') if !group => {
+                self.at += 1;
+                return rest(self).map(Who::Netgroup).map_err(|_| "empty netgroup".into());
+            }
             Some(b':') if group => return lacking("groups of other databases are"),
             Some(b'%') if plain => return Err("syntax error: a runas group has no '%'".into()),
             _ => {}
@@ -807,9 +853,6 @@ impl<'a> Parser<'a> {
 
     fn host(&mut self) -> Parsed<Host> {
         let start = self.at;
-        if self.peek() == Some(b'+') {
-            return lacking("netgroups are");
-        }
         if let Some(address) = self.address()? {
             self.addressed = true;
             return Ok(address);
@@ -820,6 +863,14 @@ impl<'a> Parser<'a> {
         } else {
             self.name()?
         };
+        if let Some(name) = name.strip_prefix(b"+") {
+            if name.is_empty() {
+                self.at = start;
+                return Err("empty netgroup".into());
+            }
+            self.netgroups.push((name.to_vec(), start));
+            return Ok(Host::Netgroup(name.to_vec()));
+        }
         Ok(match &name[..] {
             b"ALL" if !quoted => Host::All,
             _ if !quoted && alias(&name) => Host::Alias(self.alias(Kind::Host, &name, start)),
@@ -937,11 +988,15 @@ impl<'a> Parser<'a> {
         };
         let text = String::from_utf8_lossy(&value);
         let end = std::mem::replace(&mut self.at, at);
+        let place = matches!(value.first(), Some(b'/' | b'~')) || value == b"*";
         match word {
-            "CWD" if matches!(value.first(), Some(b'/' | b'~')) || value == b"*" => {
-                options.cwd = Some(value);
+            "CWD" if place => options.cwd = Some(value),
+            "CHROOT" if place => options.chroot = Some(value),
+            "CWD" | "CHROOT" => {
+                return Err(
+                    format!("values for \"{word}\" must start with a '/', '~', or '*'").into(),
+                );
             }
-            "CWD" => return Err("values for \"CWD\" must start with a '/', '~', or '*'".into()),
             "TIMEOUT" => {
                 options.timeout = Some(seconds(&text).ok_or("invalid timeout value")?);
             }
@@ -951,7 +1006,7 @@ impl<'a> Parser<'a> {
             "NOTAFTER" => {
                 options.not_after = Some(date::read(&text).ok_or("invalid notafter value")?);
             }
-            "APPARMOR_PROFILE" | "CHROOT" | "LIMITPRIVS" | "PRIVS" | "ROLE" | "TYPE" => {
+            "APPARMOR_PROFILE" | "LIMITPRIVS" | "PRIVS" | "ROLE" | "TYPE" => {
                 self.at = start;
                 return refused(format!("the option {word}"));
             }

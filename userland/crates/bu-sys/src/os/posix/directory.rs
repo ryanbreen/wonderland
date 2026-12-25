@@ -213,6 +213,45 @@ impl Entry<'_> {
         checked(unsafe { fchownat(dir, name.as_ptr(), uid, gid, abi::AT_SYMLINK_NOFOLLOW) })
     }
 
+    /// Give the entry, which may be a link, the user and the group that `choose` has
+    /// for what it finds. `u32::MAX` leaves one as it is. On Linux, what is looked at
+    /// is what changes, whatever has the name by then. Elsewhere only a regular file
+    /// has that, because the other kinds cannot be opened without an effect.
+    pub fn give(&self, choose: impl FnOnce(u32, u32) -> (u32, u32)) -> io::Result<()> {
+        use std::os::unix::fs::MetadataExt;
+        const KEEP: (u32, u32) = (u32::MAX, u32::MAX);
+        #[cfg(target_os = "linux")]
+        {
+            let file = self.pin(false, false)?;
+            let m = file.metadata()?;
+            let (uid, gid) = choose(m.uid(), m.gid());
+            if (uid, gid) == KEEP {
+                return Ok(());
+            }
+            // SAFETY: with AT_EMPTY_PATH, fchownat(2) acts on the open descriptor and
+            // only reads the terminated empty name. Std's fchown refuses O_PATH.
+            checked(unsafe {
+                fchownat(file.as_raw_fd(), c"".as_ptr(), uid, gid, abi::AT_EMPTY_PATH)
+            })
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let status = self.status()?;
+            if !status.is_file() {
+                return match choose(status.st_uid, status.st_gid) {
+                    KEEP => Ok(()),
+                    (uid, gid) => self.set_owner_nofollow(uid, gid),
+                };
+            }
+            let file = self.open_read_nofollow()?;
+            let m = file.metadata()?;
+            match choose(m.uid(), m.gid()) {
+                KEEP => Ok(()),
+                (uid, gid) => std::os::unix::fs::fchown(&file, Some(uid), Some(gid)),
+            }
+        }
+    }
+
     pub fn create_directory(&self, mode: u32) -> io::Result<()> {
         let (dir, name) = self.parts()?;
         // SAFETY: mkdirat(2) only reads the terminated name, which outlives

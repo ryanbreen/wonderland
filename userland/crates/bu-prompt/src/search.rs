@@ -194,6 +194,9 @@ impl Editor {
                     return Alert;
                 }
                 let done = self.search_again(search.back, history);
+                if self.is_vi() && matches!(done, Alert) {
+                    self.point = 0;
+                }
                 self.finish(Function::ViSearch);
                 return done;
             }

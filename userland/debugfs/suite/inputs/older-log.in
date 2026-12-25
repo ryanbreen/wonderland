@@ -1,0 +1,3 @@
+logdump -O -a -f older
+logdump -O -b 40 -f older
+logdump -f older

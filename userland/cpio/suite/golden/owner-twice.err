@@ -1,2 +1,2 @@
 {prog}: --no-preserve-owner cannot be used with --owner
-Try '{prog} --help' or '/usr/bin/cpio --usage' for more information.
+Try '{prog} --help' or '{prog} --usage' for more information.

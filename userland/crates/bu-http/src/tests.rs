@@ -35,7 +35,7 @@ fn boundaries() {
     assert_eq!(body, b"\xff\0");
     assert_eq!(wire, b"next");
 }
-use std::io;
+use std::io::{self, Read};
 
 #[test]
 fn incomplete_or_conflicting_framing() {
@@ -49,6 +49,46 @@ fn incomplete_or_conflicting_framing() {
         assert!(Response::read(&mut stream, false, io::sink())
             .and_then(|r| r.copy_body(&mut stream, io::sink()))
             .is_err());
+    }
+}
+
+/// Small chunks are read together, as far as they lie there whole.
+#[test]
+fn small_chunks_in_buffers_of_any_size() {
+    let head = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n";
+    let long = format!("1000\r\n{}\r\n", "z".repeat(4096));
+    let start = format!("1\r\na\r\n00A\r\n0123456789\r\n2;x=y\r\nbc\r\n3\nd\r\n\n{long}1\r\ne\r\n");
+    let text = format!("a0123456789bcd\r\n{}e", "z".repeat(4096));
+    for (end, good) in [
+        ("0\r\n\r\nnext", true),
+        ("2\r\nfgh\r\n0\r\n\r\n", false),
+        ("g\r\n", false),
+        ("2\r\nf", false),
+    ] {
+        let wire = [&head[..], start.as_bytes(), end.as_bytes()].concat();
+        for size in (1..90).chain([8192]) {
+            let open = || {
+                let mut input = io::BufReader::with_capacity(size, &wire[..]);
+                let reply = Response::read(&mut input, false, io::sink()).unwrap();
+                (reply, input)
+            };
+            let (reply, mut input) = open();
+            let mut out = Vec::new();
+            let copied = reply.copy_body(&mut input, &mut out);
+            assert!(out.starts_with(text.as_bytes()), "{end:?} {size}");
+            assert_eq!(copied.ok(), good.then_some(text.len() as u64));
+            let (reply, mut input) = open();
+            let (mut body, mut out, mut part) = (reply.body(&mut input), Vec::new(), vec![0; size]);
+            let ended = loop {
+                match body.read(&mut part) {
+                    Ok(0) => break true,
+                    Ok(n) => out.extend(&part[..n]),
+                    Err(_) => break false,
+                }
+            };
+            assert!(out.starts_with(text.as_bytes()), "{end:?} {size}");
+            assert_eq!(ended, good);
+        }
     }
 }
 
@@ -106,8 +146,9 @@ fn headers_with_other_lines_than_the_standard_has() {
     }
     let broken = "HTTP/1.1 200 OK\r\nBroken line\r\n\r\n";
     assert!(read(broken, 2).is_err());
-    let steers = "HTTP/1.1 200 OK\r\nX: \x1b[2K\r\nContent-Length: 2\r\n\r\nok";
-    assert!(read(steers, 1).is_err());
+    // Whoever shows such a character has to escape it.
+    let steers = "HTTP/1.1 200 O\x1b[2K\r\nX: \x1b[2K\r\nContent-Length: 2\r\n\r\nok";
+    assert_eq!(read(steers, 1).unwrap().1.as_deref(), Some("\x1b[2K"));
     assert!(read(steers, 2).is_ok());
 }
 

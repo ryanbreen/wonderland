@@ -1,0 +1,6 @@
+# What a new shell takes from the environment: the last word, the folder before, and the level.
+env _=word bash -c 'echo "$_"'; echo 'echo "[$_]"; : x; echo "$_"' > t; env _=word bash t
+env OLDPWD=/nodir bash -c 'echo ${OLDPWD-unset}; cd -; echo $?'; env OLDPWD=/usr bash -c 'echo $OLDPWD; cd -'
+env -u OLDPWD bash -c 'declare -p OLDPWD; OLDPWD=x; bash -c "echo \$OLDPWD"'
+for n in 998 999 1000 5x '' -3; do env SHLVL="$n" bash -c 'echo $SHLVL'; done
+bash -c 'shopt -s cdable_vars; dst=./.; cd dst'
