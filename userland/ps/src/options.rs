@@ -349,7 +349,8 @@ impl Options {
     }
 
     /// Read the command line. One that makes no sense with the options of System V has a
-    /// second chance as BSD options with dashes, as in "ps -aux".
+    /// second chance as BSD options with dashes, as in "ps -aux", and in "ps -ef -o pid", which
+    /// is the tree of this terminal with the environment.
     pub fn read(args: &[&[u8]], settings: &Settings, proc: &bu_proc::Proc) -> io::Result<Self> {
         let read = |bsd| -> io::Result<_> {
             let (mut opt, asked) = Self::scan(args, settings, bsd)?;
@@ -363,8 +364,8 @@ impl Options {
             }
             Ok(opt)
         };
-        let first = match read(own) {
-            Ok(first) => return ready(first),
+        let first = match read(own).and_then(ready) {
+            Ok(opt) => return Ok(opt),
             Err(e) => e,
         };
         let dashes = args
@@ -734,7 +735,7 @@ impl Options {
             || full && opt.threads
             || !opt.columns.is_empty();
         let mut clash = asked.clash || bsd_format.is_some() && unix_format;
-        clash |= listed && (bsd_format.is_some() || long || extra || opt.bsd && full);
+        clash |= listed && (bsd_format.is_some() || long || extra || full);
         // The letters of a format of System V that the personality has as one.
         let letters: String = [(full, 'f'), (long, 'l'), (jobs, 'j')]
             .into_iter()
@@ -745,7 +746,7 @@ impl Options {
         if context && conflict || clash {
             return Err(usage("conflicting format options"));
         }
-        if listed && (asked.modifier || rss || opt.bsd && (scheduler || asked.label)) {
+        if listed && (asked.modifier || rss || scheduler || asked.label) {
             return Err(usage(
                 "can not use output modifiers with user-defined output",
             ));

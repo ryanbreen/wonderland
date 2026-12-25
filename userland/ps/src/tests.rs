@@ -696,7 +696,10 @@ fn a_dash_before_options_of_bsd() {
     listing(
         "dashes",
         &[
-            (&["-axf", "-opid="], &[], "      5\n      6\n      7\n"),
+            (&["-axf", "-opid="], &[], "      7\n      6\n      5\n"),
+            (&["-axf", "-o", "pid="], &[], "      7\n      6\n      5\n"),
+            (&["-ec", "-p5", "-opid="], &[], "      5\n"),
+            (&["-Af", "-opid="], &[], "conflicting format options"),
             // Users in the order of their names, and the most urgent first.
             (&["-ax", "--sort=user", "-opid="], &[], "      7\n      5\n      6\n"),
             (&["-ax", "--sort=pri", "-opid="], &[], "      5\n      6\n      7\n"),

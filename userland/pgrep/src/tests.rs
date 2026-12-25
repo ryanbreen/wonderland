@@ -96,6 +96,22 @@ fn locked_pidfile_is_required() {
     fs::remove_dir_all(proc.procfs().parent().unwrap()).unwrap();
 }
 
+// The file of PostgreSQL has its ID first, and then its folder, times, and port.
+#[test]
+fn a_pidfile_starts_with_its_id() {
+    let (proc, _) = fixture("daemon", "worker");
+    let file = proc.procfs().parent().unwrap().join("postmaster.pid");
+    let run = |text: &str| {
+        fs::write(&file, text).unwrap();
+        let args = ["--quiet".as_ref(), "-F".as_ref(), file.as_os_str()];
+        check(&proc, "pgrep", &args)
+    };
+    assert!(run("42\n/var/lib/data\n1766650000\n5432\n").unwrap());
+    assert!(run("42x\n").is_err());
+    assert!(run("/var/lib/data\n42\n").is_err());
+    fs::remove_dir_all(proc.procfs().parent().unwrap()).unwrap();
+}
+
 #[test]
 fn queue_takes_a_signed_int_before_selection() {
     let (proc, _) = fixture("queue", "worker");

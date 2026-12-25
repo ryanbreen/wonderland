@@ -505,10 +505,12 @@ fn execute(
         }
     }
     let mut seen = BTreeSet::new();
-    // Start with selected roots. A second pass catches cycles due to PID reuse.
+    // Start with the roots that are selected, the last one first, as the original does.
+    // A second pass catches cycles due to PID reuse.
     for root in rows
         .iter()
         .filter(|r| own_parent(r) || !ids.contains(&r.stat.ppid))
+        .rev()
         .chain(&rows)
     {
         let mut stack = vec![(root, Vec::new(), false, false)];

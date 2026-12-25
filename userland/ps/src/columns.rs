@@ -688,7 +688,6 @@ impl Column {
             }
             out
         };
-        let command = |value: &[u8]| display(prefix, value, false);
         // Threads can use more than one processor. The decimal goes, so that the
         // number still fits its column.
         let percent = |ratio: f64| {
@@ -713,10 +712,11 @@ impl Column {
                 let name = shown(&r.stat.comm, false, opt.charset);
                 return display(prefix, &name[..fitting(&name, 8, opt.charset)], false);
             }
-            "comm" | "ucmd" | "ucomm" => return command(&r.stat.comm),
-            "args" | "cmd" | "command" => {
-                let value = if opt.comm { &r.stat.comm } else { &r.args };
-                let command = |value: &[u8]| display(prefix, value, true);
+            "comm" | "ucmd" | "ucomm" | "args" | "cmd" | "command" => {
+                let line = matches!(self.key.as_str(), "args" | "cmd" | "command");
+                let named = !line || opt.comm;
+                let value = if named { &r.stat.comm } else { &r.args };
+                let command = |value: &[u8]| display(prefix, value, line);
                 if opt.environment {
                     if let Some(env) = r.details.text.get("environ").filter(|v| !v.is_empty()) {
                         return command(&[value.as_slice(), b" ", env].concat());

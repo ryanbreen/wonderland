@@ -5496,7 +5496,9 @@ dependencies = [
 name = "pgrep"
 version = "0.1.5"
 dependencies = [
+ "bu-bytes",
  "bu-diag",
+ "bu-locale",
  "bu-opt",
  "bu-proc",
  "bu-quote",

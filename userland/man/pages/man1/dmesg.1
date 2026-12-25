@@ -54,7 +54,10 @@ Where the kernel says which thread or processor wrote a message, that comes afte
 time in brackets, T and a number for a thread and C and a number for a processor, and
 -J has it as "caller". In syslog text, other words in brackets there that begin
 with a space, T, or C are taken for the same. Unlike the original, a message that
-has nothing else keeps them, and -J has every message.
+has nothing else keeps them.
+.PP
+An empty message has its time as others do, and -J has it too. The original prints an
+empty line for it, and leaves it out of -J.
 .SH EXAMPLE
 .EX
 dmesg -T -l err+

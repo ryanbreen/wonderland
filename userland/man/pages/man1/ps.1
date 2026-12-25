@@ -12,7 +12,8 @@ those of BSD, and words after two dashes are long options. They go together, but
 the same letter can mean two things: \-e is every process, and e is the
 environment. A command line that makes no sense with the options of System V is
 read once more as BSD options with dashes, so ps \-aux does what ps aux does,
-unless there is a user x.
+unless there is a user x, and ps \-ef \-o pid,args lists the processes of this terminal
+as a tree with their environment. Write ps \-eo pid,args for every process.
 .SH OPTIONS
 .TP
 .B a, x, T, t, r, g
@@ -54,7 +55,9 @@ letter turns its order around.
 .TP
 .B \-\-sort KEYS, k KEYS, \-\-forest, f, \-H
 Prefix a sort key with - for descending order. Use --forest to show parent
-and child relationships, which \-H does by indentation alone.
+and child relationships, which \-H does by indentation alone. The last of the processes
+without a parent in the list comes first. Where a sort key puts a child before its
+parent, the original can leave the child out, and this one does not.
 .TP
 .B \-L, \-T, H, m, \-m
 Show individual tasks. The m forms include a line for the process too, with a

@@ -23,8 +23,8 @@ Select effective users, real users or real groups.
 Select terminals, process states or processes older than a given age.
 .TP
 .B \-F FILE, \-L
-Read IDs from a file. -L requires that file to be locked and fails without
--F. A file that cannot be read, or has no IDs, ends the run with status 1.
+Read an ID from the start of a file, and leave the rest of the file alone. -L requires that file to be locked and fails without
+-F. A file that cannot be read, or does not start with an ID, ends the run with status 1.
 .TP
 .B \-\-env LIST, \-H
 Match environment names or NAME=VALUE entries. --cgroup LIST matches

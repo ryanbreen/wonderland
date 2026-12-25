@@ -7,6 +7,7 @@ mod select;
 mod tests;
 mod wait;
 
+use bu_bytes::{Charset, Unit};
 use bu_opt::{
     Arg::{Flag, Required},
     Parsed, Spec,
@@ -331,18 +332,22 @@ fn signal_position_respects_values_and_terminator() {
     }
 }
 
+/// A name or a command line that moves no cursor, as ps shows it in this locale.
 fn printable(bytes: &[u8], command_line: bool) -> Vec<u8> {
+    shown(bytes, command_line, Charset::of_locale())
+}
+
+fn shown(bytes: &[u8], command_line: bool, charset: Charset) -> Vec<u8> {
+    let ascii = charset == Charset::Bytes;
     let mut text = Vec::with_capacity(bytes.len());
-    for chunk in bytes.utf8_chunks() {
-        for ch in chunk.valid().chars() {
-            let c = match ch {
-                '\n' if command_line => ' ',
-                c if c.is_control() => '?',
-                c => c,
-            };
-            text.extend_from_slice(c.encode_utf8(&mut [0; 4]).as_bytes());
+    for (at, unit) in charset.unit_indices(bytes) {
+        let own = &bytes[at..at + unit.width()];
+        match unit {
+            Unit::Scalar('\n') if command_line => text.push(b' '),
+            Unit::Scalar(c) if ascii && c.is_ascii_control() => text.push(b'.'),
+            Unit::Scalar(c) if bu_locale::wcwidth(c) >= 0 && c != '\0' => text.extend(own),
+            _ => text.resize(text.len() + own.len(), b'?'),
         }
-        text.extend_from_slice(chunk.invalid());
     }
     text
 }

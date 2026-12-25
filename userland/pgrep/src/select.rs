@@ -190,13 +190,12 @@ fn pidfile(path: &OsStr, require_lock: bool) -> io::Result<Vec<u32>> {
         }
         file.read_to_end(&mut data)?;
     }
-    let ids = data
+    // What follows the ID is for its writer, such as the port in the file of a database.
+    let first = data
         .split(u8::is_ascii_whitespace)
-        .filter(|s| !s.is_empty())
-        .map(|s| number(s).filter(|&id| id != 0))
-        .collect::<Option<Vec<_>>>();
-    let ids = ids.filter(|ids| !ids.is_empty());
-    ids.ok_or_else(|| io::Error::other(Invalid))
+        .find(|word| !word.is_empty());
+    let id = first.and_then(number).filter(|&id| id != 0);
+    id.map(|id| vec![id]).ok_or_else(|| io::Error::other(Invalid))
 }
 
 fn cutoff(proc: &Proc, secs: &[u8]) -> io::Result<i128> {
@@ -588,16 +587,21 @@ fn write_listing(
 }
 
 #[test]
-fn listing_keeps_one_line_and_printable_utf8() {
+fn listing_keeps_one_line() {
     let mut output = Vec::new();
     let comm = b"nl\nnm";
     let args = vec![
-        "café".as_bytes().to_vec(),
+        b"cafe".to_vec(),
         vec![],
-        b"a\nb\x1b[31m\xff".to_vec(),
+        b"a\nb".to_vec(),
     ];
     write_listing(&mut output, comm, Some(&args), false).unwrap();
-    write_listing(&mut output, comm, None, false).unwrap();
-    write_listing(&mut output, comm, Some(&[]), false).unwrap();
-    assert_eq!(output, b" caf\xc3\xa9  a b?[31m\xff nl?nm [nl?nm]");
+    write_listing(&mut output, b"nm", None, false).unwrap();
+    write_listing(&mut output, b"nm", Some(&[]), false).unwrap();
+    assert_eq!(output, b" cafe  a b nm [nm]");
+    let odd = "nl\ncafé\x1b[31m".as_bytes();
+    let odd = [odd, b"\xff"].concat();
+    let shown = |charset| crate::shown(&odd, false, charset);
+    assert_eq!(shown(Charset::Utf8), "nl?café?[31m?".as_bytes());
+    assert_eq!(shown(Charset::Bytes), b"nl.caf??.[31m?");
 }
