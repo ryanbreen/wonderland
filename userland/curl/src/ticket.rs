@@ -19,6 +19,8 @@ pub(crate) struct Entry {
     /// The first part of the server's name in its realm.
     service: String,
     give: Give,
+    /// Whether the server has to answer the token with a proof.
+    pub(crate) mutual: bool,
     pub(crate) until: Option<Instant>,
     context: Option<Context>,
     /// Why there was no token.
@@ -35,6 +37,7 @@ impl Entry {
                 Some(b"policy") => Give::Policy,
                 _ => Give::Never,
             },
+            mutual: true,
             until: None,
             context: None,
             trouble: None,
@@ -44,6 +47,7 @@ impl Entry {
     /// is not supported ends the transfer, as the user would look for the reason elsewhere.
     pub(crate) fn token(&mut self, host: &[u8], binding: &[u8]) -> Result<Option<Vec<u8>>> {
         let (service, give, until) = (self.service.clone(), self.give, self.until);
+        let mutual = self.mutual;
         let (host, binding) = (String::from_utf8_lossy(host).into_owned(), binding.to_vec());
         // The system looks up names for as long as it likes.
         let begun = HALT.within(until, move || {
@@ -52,6 +56,7 @@ impl Entry {
                 host: &host,
                 give,
                 binding: &binding,
+                mutual,
                 until,
             };
             // The search has its own copy. It can go on after its time is up, and the other
@@ -79,6 +84,20 @@ impl Entry {
                 Ok(None)
             }
         }
+    }
+    /// The text that the server put in a token. What is wrong with one is told.
+    pub(crate) fn unwrap(&mut self, token: &[u8]) -> Option<Vec<u8>> {
+        match self.context.as_mut()?.unwrap(token) {
+            Ok((text, _)) => Some(text),
+            Err(error) => {
+                trace::info(&format!("gss_unwrap() failed: {error}. "));
+                None
+            }
+        }
+    }
+    /// Put a text in a token that everyone can read, and no one can change.
+    pub(crate) fn wrap(&mut self, text: &[u8]) -> Option<Vec<u8>> {
+        self.context.as_mut()?.wrap(text, false).ok()
     }
     /// Say why there is no token, or what is wrong with that of the server.
     pub(crate) fn tell(&self) {

@@ -5,10 +5,17 @@
 #![forbid(unsafe_code)]
 pub mod echo;
 mod endpoint;
+pub mod message;
 mod race;
+mod resolv;
 pub mod socks;
+// A static program for Linux has musl's resolver in it. Others have the
+// system's, which knows the services that nsswitch.conf(5) lists.
+#[cfg(any(test, all(target_os = "linux", target_env = "musl")))]
+mod stub;
 pub use endpoint::*;
 pub use race::{race, race_by, Family, HEAD_START};
+pub use resolv::Resolver;
 // Numeric scope IDs belong to socket endpoints. Plain addresses and CIDR
 // prefixes have no zone field, so their parsers reject a zone suffix.
 use std::fmt;
