@@ -515,9 +515,10 @@ with the backslash.
 After a redirect from HTTP to HTTPS on the same host, accept links to both.
 What came already is not asked for again, also when a redirect led to it.
 A reply without a media type counts as an HTML page.
-For FTP, walk listings in the form of ls \-l or of Windows. Any other form, such as that
-of VMS, OS/400, or EPLF, is an error with status 8. An entry whose name has a slash is
-left out.
+For FTP, walk listings in the form of ls \-l, of Windows, or of OpenVMS, where a file goes by its
+name without a version, which is the newest one. Any other form, such as that
+of OS/400 or EPLF, is an error with status 8, where GNU wget finds no files. An entry whose name
+has a slash is left out.
 .IP
 When a page shares its name with a directory, as /docs and /docs/intro do,
 store the page as docs/index.html. If the download already stored another
