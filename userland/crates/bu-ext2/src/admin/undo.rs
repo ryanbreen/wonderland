@@ -13,6 +13,8 @@ use std::os::unix::fs::OpenOptionsExt;
 
 const MAGIC: &[u8] = b"E2UNDO02";
 const KEY_MAGIC: usize = 0xcade_cade;
+/// The feature that the header has when the volume does not start with the disk.
+const OFFSET: usize = 1;
 /// How much is read at once.
 const CHUNK: usize = 1 << 20;
 /// The most blocks that one key is about. Debian's e2undo refuses more.
@@ -45,11 +47,14 @@ fn marked(mut sb: Vec<u8>) -> Vec<u8> {
     sb
 }
 
-fn place(tool: &str, log: &OsStr, disk: &OsStr) -> OsString {
+/// The file for a log that has no name of its own is in a folder that the environment
+/// names, or else the settings.
+fn place(tool: &str, log: &OsStr, disk: &OsStr, folder: Option<&OsStr>) -> OsString {
     if !log.is_empty() {
         return log.into();
     }
-    let folder = env::var_os("E2FSPROGS_UNDO_DIR").filter(|folder| !folder.is_empty());
+    let named = env::var_os("E2FSPROGS_UNDO_DIR").filter(|folder| !folder.is_empty());
+    let folder = named.or_else(|| folder.map(Into::into));
     let folder = folder.unwrap_or_else(|| "/var/lib/e2fsprogs".into());
     let mut name = OsString::from(format!("{tool}-"));
     name.push(Path::new(disk).file_name().unwrap_or(disk));
@@ -78,6 +83,8 @@ fn quoted(word: &OsStr) -> Vec<u8> {
 /// An undo file that is being written.
 pub struct Undo {
     to: File,
+    /// The byte of the disk that the volume starts at.
+    start: usize,
     size: usize,
     kept: BTreeSet<usize>,
     /// The keys that have a block to themselves, where that lies, and how many keys
@@ -95,19 +102,43 @@ impl Undo {
     /// Begin a file for what a tool overwrites, and tell how to use it. Without a name it
     /// gets the one of the tool and the disk, in the folder that the environment names.
     pub fn begin(tool: &str, log: &OsStr, disk: &OsStr, out: &mut impl Write) -> Result<Self> {
-        let log = place(tool, log, disk);
-        let undo = Self::new(&log)
+        Self::open(&place(tool, log, disk, None), disk, out)
+    }
+    fn open(log: &OsStr, disk: &OsStr, out: &mut impl Write) -> Result<Self> {
+        let undo = Self::new(log)
             .map_err(|e| during(&e, &format!("opening {}", spelled(log.as_bytes()))))?;
         out.write_all(b"Overwriting existing filesystem; this can be undone using the command:\n")?;
-        out.write_all(&command(&log, disk))?;
+        out.write_all(&command(log, disk))?;
         out.write_all(b"\n\n")?;
         Ok(undo)
+    }
+    /// The same for what a new filesystem overwrites, from a byte of the disk on. A file
+    /// without a name of its own replaces that of an earlier one there.
+    pub fn begin_new(
+        log: &OsStr,
+        folder: Option<&OsStr>,
+        (disk, start): (&OsStr, usize),
+        out: &mut impl Write,
+    ) -> Result<Self> {
+        let path = place("mke2fs", log, disk, folder);
+        if log.is_empty() {
+            match fs::remove_file(&path) {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => {
+                    let what = format!("removing {}", spelled(path.as_bytes()));
+                    return Err(during(&e, &what));
+                }
+                _ => {}
+            }
+        }
+        let undo = Self::open(&path, disk, out)?;
+        Ok(Self { start, ..undo })
     }
     fn new(path: &OsStr) -> Result<Self> {
         let mut options = OpenOptions::new();
         options.write(true).create_new(true).mode(0o600);
         Ok(Self {
             to: options.open(path)?,
+            start: 0,
             size: 0,
             kept: BTreeSet::new(),
             keys: Vec::new(),
@@ -126,14 +157,14 @@ impl Undo {
         runs: impl IntoIterator<Item = Range<usize>>,
     ) -> Result<()> {
         self.size = size;
-        let held = bu_probe::size(f)? as usize / size;
+        let held = (bu_probe::size(f)? as usize).saturating_sub(self.start) / size;
         for run in runs {
             let (mut at, end) = (run.start, run.end.min(held));
             while at < end {
                 let most = end.min(at + MOST.min(CHUNK / size));
                 let len = (at..most).take_while(|n| !self.kept.contains(n)).count();
                 if len > 0 {
-                    self.add(at, &read(f, at * size, len * size)?)?;
+                    self.add(at, &read(f, self.start + at * size, len * size)?)?;
                 }
                 at += len.max(1);
             }
@@ -181,7 +212,7 @@ impl Undo {
     /// Write the header, and the superblock that the volume has now.
     fn head(&mut self, f: &mut File, whole: bool) -> Result<()> {
         let size = self.size;
-        let mut sb = read(f, 1024, 1024)?;
+        let mut sb = read(f, self.start + 1024, 1024)?;
         let mut head = vec![0; size];
         head[..8].copy_from_slice(MAGIC);
         for (at, value) in [
@@ -192,6 +223,9 @@ impl Undo {
             (36, size),
             (40, crc(&sb)),
             (44, usize::from(whole)),
+            (48, usize::from(self.start > 0) * OFFSET),
+            (64, self.start),
+            (68, self.start >> 32),
         ] {
             put32(&mut head, at, value)
         }
@@ -214,8 +248,8 @@ pub(super) fn replay(p: &Parsed<'_>, out: &mut impl Write) -> Result<()> {
         return Err(Error::other("expected undo log and image"));
     };
     let mut log = File::open(log)?;
-    let mut image = bu_probe::image(Path::new(path), !flag(p, "n"))?;
-    let offset = value(p, "o").map(number).transpose()?.unwrap_or(0);
+    let show = flag(p, "h");
+    let mut image = bu_probe::image(Path::new(path), !flag(p, "n") && !show)?;
     let head = read(&mut log, 0, 512)?;
     // The blocks of the file can be larger than those that the keys count.
     let (size, unit) = (long(&head, 32), long(&head, 36));
@@ -227,10 +261,38 @@ pub(super) fn replay(p: &Parsed<'_>, out: &mut impl Write) -> Result<()> {
         || wide(&head, 16) != 1
         || wide(&head, 24) != 2
         || long(&head, 44) > 1
-        || head[48..60] != [0; 12]
+        || long(&head, 48) & !OFFSET != 0
+        || head[52..60] != [0; 8]
     {
         return Err(bad());
     }
+    let within = (long(&head, 48) & OFFSET != 0).then(|| wide(&head, 64));
+    if show {
+        writeln!(
+            out,
+            "nr keys:\t{}\nsuper block:\t{}\nkey block:\t{}\nblock size:\t{size}\nfs block size:\t{unit}",
+            wide(&head, 8),
+            wide(&head, 16),
+            wide(&head, 24),
+        )?;
+        writeln!(
+            out,
+            "super crc:\t{:#x}\nstate:\t\t{:#x}\ncompat:\t\t{:#x}\nincompat:\t0x0\nrocompat:\t0x0",
+            long(&head, 40),
+            long(&head, 44),
+            long(&head, 48),
+        )?;
+        if let Some(start) = within {
+            writeln!(out, "fs offset:\t{start}")?;
+        }
+        writeln!(out, "header crc:\t{:#x}", long(&head, 508))?;
+        // The original ends like this as well.
+        return Err(reported(Vec::new(), 1));
+    }
+    let offset = match value(p, "o") {
+        Some(text) => number(text)?,
+        None => within.unwrap_or(0),
+    };
     let whole = long(&head, 44) == 1;
     let mut expected = read(&mut log, size, 1024)?;
     invert(&mut expected);
@@ -300,11 +362,11 @@ pub(super) fn replay(p: &Parsed<'_>, out: &mut impl Write) -> Result<()> {
         return Ok(());
     }
     let mut again = match value(p, "z") {
-        Some(_) if offset != 0 => return Err(bad()),
-        Some(to) => Some(Undo::new(&place("e2undo", to, path))?),
+        Some(to) => Some(Undo::new(&place("e2undo", to, path, None))?),
         None => None,
     };
     if let Some(again) = &mut again {
+        again.start = offset;
         let runs = records.iter();
         let runs = runs.map(|(&block, &(_, len))| block..block + len / unit);
         // The superblock gets a mark, whether the log is about it or not.
@@ -541,6 +603,38 @@ fn a_forced_replay_leaves_the_mark() {
         fs::remove_file(&log).unwrap();
     }
     fs::remove_file(disk).unwrap();
+}
+#[test]
+fn a_new_volume_in_a_partition_is_undone() {
+    const START: usize = 1 << 20;
+    let top = env::temp_dir().join(format!("bu-ext2-partition-{}", std::process::id()));
+    fs::create_dir(&top).unwrap();
+    let [log, disk] = ["log", "disk"].map(|name| top.join(name));
+    let before: Vec<u8> = (0..5usize << 20).map(|i| (i / 1000 + i) as u8).collect();
+    fs::write(&disk, &before).unwrap();
+    let mut file = bu_probe::image(&disk, true).unwrap();
+    let place = (disk.as_os_str(), START);
+    let mut undo = Undo::begin_new(log.as_os_str(), None, place, &mut io::sink()).unwrap();
+    let format = crate::Format {
+        blocks: 4096,
+        ..Default::default()
+    };
+    let ground = crate::Ground {
+        file: &mut file,
+        start: START,
+        medium: crate::Medium::Used,
+        log: Some(&mut undo),
+    };
+    format.plan().unwrap().write(ground).unwrap();
+    undo.finish(&mut file).unwrap();
+    let made = fs::read(&disk).unwrap();
+    assert!(made[..START] == before[..START]);
+    assert_eq!(word(&made, START + 1024 + 56), 0xef53);
+    // The log knows where the volume starts.
+    let args = [log.into(), disk.clone().into()];
+    repair::run("e2undo", "", &args, &mut io::sink()).unwrap();
+    assert!(fs::read(&disk).unwrap() == before);
+    fs::remove_dir_all(top).unwrap();
 }
 #[test]
 fn a_damaged_superblock_comes_back() {

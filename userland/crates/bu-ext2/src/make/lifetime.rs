@@ -64,6 +64,8 @@ pub(super) fn kilobytes(plan: &Plan<'_>) -> usize {
         cache.change(place(ORPHANS));
     }
     let mut blocks = cache.count + cache.waiting.len() + plan.contents.len();
+    let copied = plan.copied.parts.iter().map(|part| part.len);
+    blocks += copied.sum::<usize>() / opt.size;
     if !plan.has_extents() {
         // All of the journal, and its first block again.
         blocks += plan.journal.len();

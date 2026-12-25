@@ -2,7 +2,7 @@
 .SH NAME
 e2undo \- replay saved filesystem blocks in an image or on a device
 .SH SYNOPSIS
-.B e2undo [\-fnv] [\-o OFFSET] [\-z LOG] UNDO IMAGE
+.B e2undo [\-fhnv] [\-o OFFSET] [\-z LOG] UNDO IMAGE
 .SH DESCRIPTION
 Bring back the blocks that debugfs, e2fsck, mke2fs, resize2fs, or tune2fs wrote over,
 from the log that they made with \-z. Verify its checksums, record boundaries,
@@ -25,7 +25,7 @@ Validate without writing.
 Print the size and location of each replayed region.
 .TP
 .B \-o OFFSET
-Locate the filesystem at this byte offset in IMAGE.
+Locate the filesystem at this byte offset in IMAGE. Without this, the log says where it is.
 .TP
 .B \-f
 Allow a superblock mismatch, also when the copy in the log is damaged. A wrong target
@@ -34,10 +34,10 @@ can lose data.
 .B \-z LOG
 Record replaced blocks, and the superblock, in a new log for reversing this replay. An empty word stands
 for e2undo\-IMAGE.e2undo in the folder that E2FSPROGS_UNDO_DIR names, or else in
-/var/lib/e2fsprogs. Requires a filesystem starting at byte zero.
+/var/lib/e2fsprogs.
 .TP
 .B \-h
-Print usage.
+Show the header of UNDO, without a change to IMAGE. Without operands, print usage.
 .SH LIMITS
 A log that the original added to after a first use can have two records of one block.
 It is refused. So is one with a feature that is not known.
