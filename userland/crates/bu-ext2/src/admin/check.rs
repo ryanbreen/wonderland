@@ -884,7 +884,7 @@ impl<'a> Volume<'a> {
 pub(super) mod tests {
     use super::*;
     use crate::admin::files::Use;
-    use crate::{Format, Medium};
+    use crate::{features, Format, Ground, Source};
 
     const TIME: usize = 1700000000;
 
@@ -956,6 +956,10 @@ pub(super) mod tests {
 
     /// A new volume of 4 MiB.
     pub(super) fn image(name: &str, options: Format) -> File {
+        filled(name, options, None)
+    }
+    /// The same with the files of a folder.
+    fn filled(name: &str, options: Format, folder: Option<&Path>) -> File {
         let path = std::env::temp_dir().join(format!("bu-ext2-{name}-{}", std::process::id()));
         let mut f = std::fs::OpenOptions::new()
             .create_new(true)
@@ -967,13 +971,17 @@ pub(super) mod tests {
         f.set_len(4 << 20).unwrap();
         let options = Format {
             blocks: 4096,
-            count: Some(128),
+            count: options.count.or(Some(128)),
             uuid: bu_uuid::Uuid([1; 16]),
             time: TIME,
             ..options
         };
-        let plan = options.plan().unwrap();
-        plan.write(&mut f, Medium::Fresh).unwrap();
+        let mut plan = options.plan().unwrap();
+        if let Some(folder) = folder {
+            plan.fill(&Source::read(folder, true, None).unwrap())
+                .unwrap();
+        }
+        assert!(plan.write(Ground::fresh(&mut f)).unwrap().is_empty());
         f
     }
 
@@ -1293,6 +1301,76 @@ pub(super) mod tests {
         assert_ne!(first, 3000);
         assert_eq!(read(&mut f, first * 1024, 1024).unwrap(), block);
         assert!(!repair(&mut f).unwrap().repaired);
+    }
+
+    #[test]
+    fn a_folder_is_copied_to_a_new_volume() {
+        let folder = std::env::temp_dir().join(format!("bu-ext2-folder-{}", std::process::id()));
+        let deep = folder.join("deep");
+        std::fs::create_dir_all(&deep).unwrap();
+        // A folder of many blocks, a file with a map of its own, and a hole.
+        for i in 0..300 {
+            std::fs::write(deep.join(format!("a rather long name {i}")), i.to_string()).unwrap();
+        }
+        let long_file: Vec<u8> = (0..700_000usize).map(|i| (i / 1024 + i) as u8).collect();
+        std::fs::write(folder.join("long"), &long_file).unwrap();
+        let holes = File::create(folder.join("holes")).unwrap();
+        std::os::unix::fs::FileExt::write_all_at(&holes, b"end", 300_000).unwrap();
+        std::fs::hard_link(folder.join("long"), deep.join("again")).unwrap();
+        std::os::unix::fs::symlink("long", folder.join("link")).unwrap();
+        std::os::unix::fs::symlink("x".repeat(200), folder.join("long link")).unwrap();
+        let formats = [
+            Format::default(),
+            Format {
+                inode: 256,
+                compat: features::JOURNAL | features::EXT_ATTR,
+                incompat: features::FILETYPE | features::EXTENTS | features::WIDE,
+                restrict: features::METADATA_SUMS | features::EXTRA_ISIZE,
+                journal: Some(1024),
+                ..Format::default()
+            },
+        ];
+        for format in formats {
+            let format = Format {
+                count: Some(400),
+                ..format
+            };
+            let mut f = filled("filled", format, Some(&folder));
+            let report = check(&mut f, asks(Mode::Read), |_, event| match event {
+                Event::Problem(problem) => panic!("{}", problem.text),
+                _ => Ok(true),
+            });
+            assert!(!report.unwrap().errors);
+            let disk = Disk::open(&mut f, How::default()).unwrap();
+            let mut holds = |path: &str| {
+                let n = path.split('/').fold(2, |dir, name| {
+                    disk.find(&mut f, dir, name.as_bytes()).unwrap().unwrap()
+                });
+                let inode = disk.inode(&mut f, n).unwrap();
+                let mut bytes = Vec::new();
+                disk.contents(&mut f, n, &inode, |part, len| {
+                    match part {
+                        Some(part) => bytes.extend(part),
+                        None => bytes.resize(bytes.len() + len, 0),
+                    }
+                    Ok(())
+                })
+                .unwrap();
+                (word(&inode, 26), bytes)
+            };
+            assert!(holds("long") == (2, long_file.clone()));
+            assert!(holds("deep/again") == (2, long_file.clone()));
+            let mut sparse = vec![0; 300_000];
+            sparse.extend(b"end");
+            assert!(holds("holes") == (1, sparse));
+            assert_eq!(holds("link").1, b"long");
+            assert_eq!(holds("long link").1, [b'x'; 200]);
+            for i in 0..300 {
+                let (_, bytes) = holds(&format!("deep/a rather long name {i}"));
+                assert_eq!(bytes, i.to_string().as_bytes());
+            }
+        }
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

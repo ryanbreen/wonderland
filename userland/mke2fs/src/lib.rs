@@ -1,13 +1,16 @@
 #![forbid(unsafe_code)]
 use bu_diag::Diagnostics;
-use bu_ext2::{features, Erased, Format, Medium, Stats};
+use bu_ext2::{features, Erased, Format, Ground, Medium, Source, Stats, Undo};
 use bu_opt::{Arg, Parsed, Spec};
 use bu_uuid::Uuid;
 use std::{
     ffi::{OsStr, OsString},
     fs::File,
     io::{self, Error, ErrorKind, IsTerminal, Result, Write},
-    os::{fd::AsFd, unix::ffi::OsStrExt},
+    os::{
+        fd::AsFd,
+        unix::{ffi::OsStrExt, fs::MetadataExt},
+    },
     path::Path,
     process::ExitCode,
 };
@@ -25,6 +28,7 @@ An image that does not exist is made when SIZE is given.
   -T LIST     Usage: small, floppy, news, largefile, and others of that file
   -b BYTES    Use blocks of this size, or of at least this size after a minus
   -c          Read every block first, and stop when one is bad
+  -d DIR      Copy the files in DIR to the new filesystem
   -E LIST     Set extended options, such as stride=16 or nodiscard
   -e ACTION   On an error, continue, remount-ro, or panic
   -F          Do not ask before replacing what is there
@@ -44,6 +48,7 @@ An image that does not exist is made when SIZE is given.
   -q          Suppress progress output
   -U UUID     Use this UUID, or random, time, or clear
   -v          Show more of the layout
+  -z FILE     Keep what is overwritten in FILE, for e2undo
   --help      Show this guide
   -V, --version  Show the package version
 ";
@@ -184,12 +189,12 @@ fn proceed(out: &mut impl Write, conf: &Conf) -> Result<()> {
 
 /// Read every block, as -c asks. The bad block list of the reference is not
 /// made: a device with a bad block is refused.
-fn scan(file: &File, bytes: usize) -> Result<()> {
+fn scan(file: &File, bytes: std::ops::Range<usize>) -> Result<()> {
     use std::os::unix::fs::FileExt;
     let mut buffer = vec![0; 1 << 20];
-    let mut at = 0;
-    while at < bytes {
-        let n = buffer.len().min(bytes - at);
+    let mut at = bytes.start;
+    while at < bytes.end {
+        let n = buffer.len().min(bytes.end - at);
         file.read_exact_at(&mut buffer[..n], at as u64)
             .map_err(|e| {
                 let reason = bu_diag::file_error(&e);
@@ -257,6 +262,8 @@ fn run<'a>(
     }
     let target = Target::find(name, p, settings.unit())?;
     let image = Path::new(target.path);
+    let known = std::fs::metadata(image).ok();
+    let mut source = settings.source(known.map(|meta| (meta.dev(), meta.ino())))?;
     if target.fresh {
         if dry {
             // The reference makes no file for a trial either, and then has
@@ -279,22 +286,35 @@ fn run<'a>(
     }
     let mut file = bu_probe::image(image, !dry)?;
     let there = bu_probe::size(&file)? as usize;
-    let bytes = target.asked.unwrap_or(there);
-    if bytes > there && !file.metadata()?.is_file() {
+    let start = settings.offset();
+    let rest = there.saturating_sub(start);
+    let bytes = target.asked.unwrap_or(rest);
+    if bytes > rest && !file.metadata()?.is_file() {
         return Err(Error::other("the size is larger than the device"));
     }
-    let known = !target.fresh
-        && io::stdin().is_terminal()
-        && bu_ext2::contents(out, &mut file, target.path)?;
-    if known && !force {
-        proceed(out, &conf)?;
+    let asks = !target.fresh && io::stdin().is_terminal();
+    if asks {
+        // Whatever starts with the disk can reach past the offset.
+        let mut known = bu_ext2::contents(out, &mut file, 0, target.path)?;
+        if start > 0 {
+            known |= bu_ext2::contents(out, &mut file, start, target.path)?;
+        }
+        if known && !force {
+            proceed(out, &conf)?;
+        }
     }
     settings.choose(target.path, conf, bytes, out, force)?;
     let sector = bu_probe::sector(&file)? as usize;
-    let format = settings.format(bytes, sector, quiet, out, force)?;
+    let format = settings.format((target.asked, there), sector, quiet, out, force)?;
+    let looked = start;
+    let start = settings.offset();
+    // The type can have an offset of its own.
+    if asks && start != looked && bu_ext2::contents(out, &mut file, start, target.path)? && !force {
+        proceed(out, &settings.conf)?;
+    }
     // Work the layout out first, so that a bad one changes nothing.
     let discard = settings.discard()?;
-    let plan = format.clone().plan().map_err(|e| match e.kind() {
+    let mut plan = format.clone().plan().map_err(|e| match e.kind() {
         ErrorKind::StorageFull => {
             let device = target.path.to_string_lossy();
             plain(format!("{device}: {e} while setting up superblock"))
@@ -302,6 +322,10 @@ fn run<'a>(
         _ => e,
     })?;
     let stats = plan.stats();
+    if let Some(source) = &mut source {
+        source.plain |= settings.is_plain();
+        plan.fill(source)?;
+    }
     if stats.small {
         writeln!(bu_sys::messages(), "\nFilesystem too small for a journal")?;
     }
@@ -311,12 +335,18 @@ fn run<'a>(
     }
     // The blocks that a last group is too small for are not part of the file.
     let whole = stats.blocks * format.size;
+    let end = start
+        .checked_add(whole)
+        .ok_or_else(|| Error::other(format!("the offset {start} is past the end of the device")))?;
     // A bad block stops this while the old contents are still there.
     if has("c") {
         if !quiet {
-            write!(bu_sys::messages(), "Checking for bad blocks (read-only test): ")?;
+            write!(
+                bu_sys::messages(),
+                "Checking for bad blocks (read-only test): "
+            )?;
         }
-        let scanned = scan(&file, whole.min(there));
+        let scanned = scan(&file, start..end.min(there));
         if !quiet {
             let result = if scanned.is_ok() { "done" } else { "failed" };
             writeln!(bu_sys::messages(), "{result}{:49}", "")?;
@@ -331,16 +361,18 @@ fn run<'a>(
             how.text()
         )));
     }
-    if whole > there {
-        file.set_len(whole as u64)?;
+    let mut log = undo(&settings, (target.path, start), target.fresh, out)?;
+    if end > there {
+        file.set_len(end as u64)?;
     }
     let mut medium = if target.fresh {
         Medium::Fresh
     } else {
         Medium::Used
     };
-    if discard && !target.fresh {
-        let erased = bu_ext2::erase(&file, whole)?;
+    // What a log keeps is gone when it is discarded first.
+    if discard && !target.fresh && log.is_none() {
+        let erased = bu_ext2::erase(&file, start, whole)?;
         if !quiet {
             let result = match &erased {
                 Erased::Failed(e) => format!("failed - {}", bu_diag::file_error(e)),
@@ -366,13 +398,37 @@ fn run<'a>(
     const LAST: &str = "Writing superblocks and filesystem accounting information";
     if !quiet {
         let done = format!("done{:28}", "");
-        progress(out, "Allocating group tables", stats.groups, &done)?;
+        let tables = "Allocating group tables";
+        if plan.is_packed() {
+            writeln!(out, "{tables}: {done}")?;
+        } else {
+            progress(out, tables, stats.groups, &done)?;
+        }
         progress(out, "Writing inode tables", stats.groups, &done)?;
         if stats.journal > 0 {
             writeln!(out, "Creating journal ({} blocks): done", stats.journal)?;
         }
+        if format.incompat & features::MMP != 0 {
+            let text = "Multiple mount protection is enabled with update interval";
+            writeln!(out, "{text} {} seconds.", format.seconds())?;
+        }
+        if source.is_some() {
+            writeln!(out, "Copying files into the device: done")?;
+        }
     }
-    plan.write(&mut file, medium)?;
+    let shorter = plan.write(Ground {
+        file: &mut file,
+        start,
+        medium,
+        log: log.as_mut(),
+    })?;
+    if let Some(log) = log {
+        log.finish(&mut file)?;
+    }
+    for path in &shorter {
+        let text = "the file got shorter while it was copied";
+        writeln!(bu_sys::messages(), "{name}: {}: {text}", path.display())?;
+    }
     if !quiet {
         progress(out, LAST, stats.groups, "done\n")?;
         if format.checks && std::env::var_os("MKE2FS_SKIP_CHECK_MSG").is_none() {
@@ -384,7 +440,41 @@ fn run<'a>(
             )?;
         }
     }
+    if !shorter.is_empty() {
+        return Err(stopped());
+    }
     Ok(())
+}
+
+/// Begin the file of -z, or the one that mke2fs.conf asks for.
+fn undo(
+    settings: &Settings<'_>,
+    disk: (&OsStr, usize),
+    fresh: bool,
+    out: &mut impl Write,
+) -> Result<Option<Undo>> {
+    let (folder, force) = settings.undo_folder()?;
+    let log = settings.undo.unwrap_or_default();
+    let is_none = |folder: Option<&OsStr>| folder == Some(OsStr::new("none"));
+    let folder = folder.map(OsStr::new);
+    let named = std::env::var_os("E2FSPROGS_UNDO_DIR").filter(|named| !named.is_empty());
+    let named = named.as_deref();
+    let wanted = match settings.undo {
+        // The folder of the environment comes before that of mke2fs.conf.
+        Some(log) => !log.is_empty() || !is_none(named.or(folder)),
+        None => force && !is_none(named) && !is_none(folder),
+    };
+    if !wanted {
+        return Ok(None);
+    }
+    match Undo::begin_new(log, folder, disk, out) {
+        // Nobody asked for it this time, and there is nothing to lose.
+        Err(e) if settings.undo.is_none() && fresh => {
+            writeln!(bu_sys::messages(), "Warning: no undo file: {e}")?;
+            Ok(None)
+        }
+        log => log.map(Some),
+    }
 }
 
 /// A count that ran from nothing to its end, as the reference leaves it behind.
@@ -439,7 +529,7 @@ fn describe(out: &mut impl Write, stats: &Stats, f: &Format<'_>, verbose: bool) 
             stats.inodes
         )?;
     }
-    if !stats.backups.is_empty() {
+    if stats.groups > 1 && (f.compat & features::SPARSE_2 != 0 || !stats.backups.is_empty()) {
         if f.uuid.0 != [0; 16] {
             writeln!(out, "Filesystem UUID: {}", f.uuid)?;
         }

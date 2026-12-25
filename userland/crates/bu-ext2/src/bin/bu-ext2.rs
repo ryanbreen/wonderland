@@ -8,7 +8,7 @@ fn main() -> Result<()> {
         .open("disk")?;
     f.set_len(4 << 20)?;
 
-    use bu_ext2::{check, Event, Format, Medium, Mode, Request};
+    use bu_ext2::{check, Event, Format, Ground, Mode, Request};
     let format = Format {
         blocks: 4096,
         count: Some(128),
@@ -17,7 +17,7 @@ fn main() -> Result<()> {
         time: 1700000000,
         ..Format::default()
     };
-    format.plan()?.write(&mut f, Medium::Fresh)?;
+    format.plan()?.write(Ground::fresh(&mut f))?;
     let mut byte = [0; 1];
     let off = 3 * 1024;
     f.seek(SeekFrom::Start(off))?;

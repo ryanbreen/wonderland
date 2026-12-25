@@ -6,13 +6,18 @@
 //! cannot be made leaves the disk as it was, and written after that.
 use super::*;
 use crate::crc::{crc32c, group_sum, group_sum_16, inode_sum};
-use std::ops::Range;
+use std::{ops::Range, path::PathBuf};
 
 mod erase;
 pub(crate) use erase::discard;
+mod files;
+mod grow;
 mod lifetime;
+mod quota;
+mod source;
 mod space;
 pub use erase::{erase, Erased};
+pub use source::Source;
 use space::Space;
 
 /// The bits of the features that change how a filesystem is laid out.
@@ -21,16 +26,22 @@ pub mod feature {
     pub const EXT_ATTR: usize = 1 << 3;
     pub const RESIZE: usize = 1 << 4;
     pub const DIR_INDEX: usize = 1 << 5;
+    pub const SPARSE_2: usize = 1 << 9;
+    pub const FAST_COMMIT: usize = 1 << 10;
+    pub const STABLE_INODES: usize = 1 << 11;
     pub const ORPHAN_FILE: usize = 1 << 12;
 
     pub const FILETYPE: usize = 1 << 1;
     pub const META_BG: usize = 1 << 4;
     pub const EXTENTS: usize = 1 << 6;
     pub const WIDE: usize = 1 << 7;
+    pub const MMP: usize = 1 << 8;
     pub const FLEX: usize = 1 << 9;
     pub const EA_INODE: usize = 1 << 10;
     pub const SEED: usize = 1 << 13;
     pub const LARGE_DIR: usize = 1 << 14;
+    pub const ENCRYPT: usize = 1 << 16;
+    pub const CASEFOLD: usize = 1 << 17;
 
     pub const SPARSE: usize = 1;
     pub const LARGE_FILE: usize = 1 << 1;
@@ -38,7 +49,9 @@ pub mod feature {
     pub const GROUP_SUMS: usize = 1 << 4;
     pub const DIR_NLINK: usize = 1 << 5;
     pub const EXTRA_ISIZE: usize = 1 << 6;
+    pub const QUOTA: usize = 1 << 8;
     pub const METADATA_SUMS: usize = 1 << 10;
+    pub const PROJECT: usize = 1 << 13;
     pub const VERITY: usize = 1 << 15;
 }
 use feature::*;
@@ -70,6 +83,10 @@ pub struct Format<'a> {
     /// Blocks of a group, and groups that keep their tables together.
     pub per: Option<usize>,
     pub flex: usize,
+    /// Whether the tables of all groups go to the start of the disk.
+    pub packed: bool,
+    /// Copies of the superblock that sparse_super2 keeps, up to two.
+    pub copies: usize,
     /// The three words of features.
     pub compat: usize,
     pub incompat: usize,
@@ -87,9 +104,22 @@ pub struct Format<'a> {
     pub seed: Uuid,
     pub hash: usize,
     pub time: usize,
+    /// No file from elsewhere gets a later time.
+    pub latest: Option<usize>,
     /// Blocks of the journal and of the file of orphans, unless the usual.
     pub journal: Option<usize>,
     pub orphans: Option<usize>,
+    /// Blocks that the journal gets for fast commits, unless the usual.
+    pub fast: Option<usize>,
+    /// The encoding of names whose case does not count, and its flags.
+    pub encoding: (usize, usize),
+    /// Whether the files of quota count users, groups, and projects.
+    pub quotas: [bool; 3],
+    /// How many seconds pass between the signs of life of a host that has it mounted,
+    /// if not five, and the names of this host and of the disk.
+    pub interval: Option<usize>,
+    pub host: Vec<u8>,
+    pub disk: Vec<u8>,
     /// Blocks that it can grow to while it is mounted.
     pub growth: Option<usize>,
     pub stride: usize,
@@ -115,6 +145,8 @@ impl Default for Format<'_> {
             ratio: 16384,
             per: None,
             flex: 16,
+            packed: false,
+            copies: 2,
             compat: 0,
             incompat: FILETYPE,
             restrict: 0,
@@ -128,8 +160,15 @@ impl Default for Format<'_> {
             seed: Uuid([0; 16]),
             hash: 0,
             time: 0,
+            latest: None,
             journal: None,
             orphans: None,
+            fast: None,
+            encoding: (0, 0),
+            quotas: [true, true, false],
+            interval: None,
+            host: Vec::new(),
+            disk: Vec::new(),
             growth: None,
             stride: 0,
             stripe: 0,
@@ -190,7 +229,14 @@ pub struct Plan<'a> {
     inodes: Vec<Inode>,
     /// Contents of single blocks, in the order of their making.
     contents: Vec<(usize, Vec<u8>)>,
+    copied: files::Copied,
     journal: Vec<usize>,
+    /// The blocks of the quota files, and whether their maps have blocks too.
+    quotas: [(Vec<Option<usize>>, bool); 3],
+    /// The block that tells whether another host has it mounted.
+    sign: usize,
+    /// The last inode that is in use.
+    last_inode: usize,
     /// Blocks that no file system without files would need.
     overhead: usize,
     written: usize,
@@ -203,6 +249,15 @@ struct Map {
     blocks: Vec<usize>,
     index: Vec<(usize, Vec<u8>)>,
     body: [u8; 60],
+}
+
+/// The sectors of 512 bytes that an inode counts, in two halves.
+fn sectors(inode: &[u8]) -> usize {
+    long(inode, 28) | word(inode, 116) << 32
+}
+fn put_sectors(inode: &mut [u8], count: usize) {
+    put32(inode, 28, count);
+    put(inode, 116, count >> 32);
 }
 
 /// Errors of this kind are about the disk, and those of others about the format.
@@ -260,6 +315,24 @@ fn has_copy(g: usize, sparse: bool) -> bool {
 }
 
 impl<'a> Format<'a> {
+    /// How long a host waits before it signs again.
+    pub fn seconds(&self) -> usize {
+        self.interval.unwrap_or(5)
+    }
+    /// The groups that keep the copies of sparse_super2, of so many.
+    fn chosen(&self, groups: usize) -> [usize; 2] {
+        match self.copies {
+            0 => [0, 0],
+            2 if groups > 2 => [1, groups - 1],
+            _ => [0, usize::from(groups > 1)],
+        }
+    }
+    fn has_copy(&self, g: usize, groups: usize) -> bool {
+        if self.compat & SPARSE_2 != 0 {
+            return g == 0 || self.chosen(groups).contains(&g);
+        }
+        has_copy(g, self.sparse())
+    }
     fn sparse(&self) -> bool {
         self.restrict & SPARSE != 0
     }
@@ -366,7 +439,7 @@ impl<'a> Format<'a> {
             if 2 + table + copy + usize::from(groups > 1) > per {
                 return Err(no_inodes());
             }
-            let copies = if has_copy(groups - 1, self.sparse()) {
+            let copies = if self.has_copy(groups - 1, groups) {
                 copy
             } else {
                 0
@@ -398,7 +471,11 @@ impl<'a> Format<'a> {
             tables: vec![Tables::default(); groups],
             inodes: Vec::new(),
             contents: Vec::new(),
+            copied: files::Copied::default(),
             journal: Vec::new(),
+            quotas: Default::default(),
+            sign: 0,
+            last_inode: 0,
             overhead: 0,
             written: 0,
             small: false,
@@ -464,13 +541,18 @@ impl Plan<'_> {
         self.base(g)..(self.base(g) + self.per).min(self.opt.blocks)
     }
     fn has_copy(&self, g: usize) -> bool {
-        has_copy(g, self.opt.sparse())
+        self.opt.has_copy(g, self.groups)
     }
     fn backups(&self) -> impl Iterator<Item = usize> + '_ {
         (1..self.groups).filter(|&g| self.has_copy(g))
     }
+    pub fn is_packed(&self) -> bool {
+        self.opt.packed && self.opt.incompat & FLEX != 0
+    }
     fn flex(&self) -> usize {
-        if self.opt.incompat & FLEX != 0 {
+        if self.is_packed() {
+            self.groups.next_power_of_two()
+        } else if self.opt.incompat & FLEX != 0 {
             self.opt.flex
         } else {
             1
@@ -603,10 +685,15 @@ impl Plan<'_> {
         if self.opt.compat & JOURNAL != 0 {
             data += self.make_journal()?;
         }
+        if self.opt.incompat & MMP != 0 {
+            self.make_sign()?;
+        }
+        self.make_quotas()?;
         if self.opt.compat & ORPHAN_FILE != 0 {
             self.make_orphan_file()?;
         }
         self.overhead = files - 1 - blocks + data;
+        self.last_inode = self.first_inodes();
         if self.opt.sums() {
             for n in [3, 4, 5, 6, 7, 8, 9, 10] {
                 if self.inodes.iter().all(|inode| inode.number != n) {
@@ -637,7 +724,7 @@ impl Plan<'_> {
         }
         put(&mut inode, 26, links);
         let blocks = (map.blocks.len() + map.index.len()) * (self.opt.size / 512);
-        put32(&mut inode, 28, blocks);
+        put_sectors(&mut inode, blocks);
         inode[40..100].copy_from_slice(&map.body);
         put32(&mut inode, 108, bytes >> 32);
         if inode.len() > 128 {
@@ -755,6 +842,9 @@ impl Plan<'_> {
     /// The first block to try for a journal with extents: in the middle, in the
     /// group with the most room.
     fn journal_goal(&self) -> usize {
+        if self.opt.packed {
+            return 0;
+        }
         let flex = self.flex();
         let middle = (self.opt.blocks / 2 - self.first) / self.per;
         let (from, to) = if flex > 1 && middle > flex {
@@ -785,8 +875,14 @@ impl Plan<'_> {
     /// Lay out the journal, and return the blocks that it adds to the overhead.
     fn make_journal(&mut self) -> Result<usize> {
         let size = self.opt.size;
+        let mut fast = 0;
         let count = match self.opt.journal.or(journal_blocks(self.opt.blocks)) {
-            Some(count) => count,
+            Some(count) => {
+                if self.opt.compat & FAST_COMMIT != 0 {
+                    fast = self.opt.fast.unwrap_or(count / 64);
+                }
+                count + fast
+            }
             None => {
                 self.small = true;
                 self.opt.compat &= !(JOURNAL | ORPHAN_FILE);
@@ -808,6 +904,7 @@ impl Plan<'_> {
         }
         block[0x30..0x40].copy_from_slice(&self.opt.uuid.0);
         block[0x43] = 1;
+        block[0x54..0x58].copy_from_slice(&(fast as u32).to_be_bytes());
         let inode = self.make_inode(0o100600, 1, count * size, &map);
         self.contents.push((map.blocks[0], block));
         self.contents.extend(map.index);
@@ -816,18 +913,42 @@ impl Plan<'_> {
         Ok(count)
     }
 
+    /// The block that a host signs, over and over, while it has this mounted.
+    fn make_sign(&mut self) -> Result<()> {
+        let at = self.space.take_run(0, 1);
+        self.sign = at.ok_or_else(|| no_room("the block of mmp"))?.start;
+        let mut block = vec![0; self.opt.size];
+        put32(&mut block, 0, 0x4d_4d50);
+        // Nobody uses it.
+        put32(&mut block, 4, 0xff4d_4d50);
+        put32(&mut block, 8, self.opt.time);
+        put32(&mut block, 12, self.opt.time >> 32);
+        for (name, place) in [(&self.opt.host, 16..80), (&self.opt.disk, 80..112)] {
+            let len = name.len().min(place.len());
+            block[place.start..place.start + len].copy_from_slice(&name[..len]);
+        }
+        put(&mut block, 112, self.opt.seconds());
+        if self.opt.sums() {
+            let sum = crc32c(self.opt.state(), &block[..1020]);
+            put32(&mut block, 1020, sum as usize);
+        }
+        self.contents.push((self.sign, block));
+        Ok(())
+    }
+
     fn make_orphan_file(&mut self) -> Result<()> {
         let size = self.opt.size;
         let usual = orphan_blocks(self.opt.blocks);
         let count = self.opt.orphans.unwrap_or(usual);
+        let number = self.orphans();
         let map = self
-            .map(ORPHANS, 0, count)
+            .map(number, 0, count)
             .ok_or_else(|| no_room("the orphan file"))?;
         for &at in &map.blocks {
             let mut block = vec![0; size];
             put32(&mut block, size - 8, 0x0b10_ca04);
             if self.opt.sums() {
-                let state = crc32c(self.seed(ORPHANS), &(at as u64).to_le_bytes());
+                let state = crc32c(self.seed(number), &(at as u64).to_le_bytes());
                 let sum = crc32c(state, &block[..size - 8]);
                 put32(&mut block, size - 4, sum as usize);
             }
@@ -835,7 +956,7 @@ impl Plan<'_> {
         }
         let inode = self.make_inode(0o100600, 1, count * size, &map);
         self.contents.extend(map.index);
-        self.keep_inode(ORPHANS, inode);
+        self.keep_inode(number, inode);
         Ok(())
     }
 
@@ -981,33 +1102,121 @@ pub enum Medium {
     Erased,
 }
 
+/// Where a filesystem goes: into a file or a device, from a byte on.
+pub struct Ground<'a> {
+    pub file: &'a mut File,
+    pub start: usize,
+    pub medium: Medium,
+    /// What keeps the old contents of the blocks that are written.
+    pub log: Option<&'a mut Undo>,
+}
+impl<'a> Ground<'a> {
+    /// A file that is new, with nothing before the filesystem.
+    pub fn fresh(file: &'a mut File) -> Self {
+        Self {
+            file,
+            start: 0,
+            medium: Medium::Fresh,
+            log: None,
+        }
+    }
+}
+/// One of the things that make a filesystem of a disk, at a byte of it.
+enum Step<'a> {
+    Zero(usize, usize),
+    Write(usize, &'a [u8]),
+    /// A part of a file.
+    Copy(&'a files::Part, &'a source::Original),
+    /// All that came before has to be on the disk.
+    Settle,
+}
+type Take<'a> = dyn FnMut(Step<'_>) -> Result<()> + 'a;
+
 impl Plan<'_> {
-    /// Write everything, the superblock in use last.
-    pub fn write(&self, f: &mut File, medium: Medium) -> Result<()> {
+    /// Write everything, the superblock in use last. The names of files that got shorter
+    /// since their places were laid out come back, with zeros where they ended.
+    pub fn write(&self, ground: Ground<'_>) -> Result<Vec<PathBuf>> {
+        let Ground {
+            file,
+            start,
+            medium,
+            log,
+        } = ground;
+        if let Some(log) = log {
+            let size = self.opt.size;
+            let mut blocks = Vec::new();
+            self.steps(medium, &mut |step| {
+                let (at, len) = match step {
+                    Step::Zero(at, len) => (at, len),
+                    Step::Write(at, data) => (at, data.len()),
+                    Step::Copy(part, _) => (part.at, part.len),
+                    Step::Settle => return Ok(()),
+                };
+                blocks.push(at / size..(at + len).div_ceil(size));
+                Ok(())
+            })?;
+            blocks.sort_unstable_by_key(|run| run.start);
+            log.keep(file, size, blocks)?;
+        }
+        let mut open: Option<(usize, File)> = None;
+        let mut shorter = Vec::new();
+        let mut buffer = Vec::new();
+        self.steps(medium, &mut |step| match step {
+            Step::Zero(at, len) => erase::zero(file, start + at, len),
+            Step::Write(at, data) => write(file, start + at, data),
+            Step::Copy(part, original) => {
+                let from = match &open {
+                    Some((number, from)) if *number == part.file => from,
+                    _ => &open.insert((part.file, original.open()?)).1,
+                };
+                buffer.resize(1 << 20, 0);
+                for done in (0..part.len).step_by(buffer.len()) {
+                    let len = buffer.len().min(part.len - done);
+                    let there = source::fill(from, &mut buffer[..len], part.from + done)?;
+                    buffer[there..len].fill(0);
+                    let due = original.len.saturating_sub(part.from + done).min(len);
+                    if there < due && shorter.last() != Some(&original.path) {
+                        shorter.push(original.path.clone());
+                    }
+                    write(file, start + part.at + done, &buffer[..len])?;
+                }
+                Ok(())
+            }
+            Step::Settle => file.sync_all(),
+        })?;
+        Ok(shorter)
+    }
+    fn steps(&self, medium: Medium, take: &mut Take<'_>) -> Result<()> {
         let size = self.opt.size;
         let bytes = self.opt.blocks * size;
-        let zero = |f: &mut File, start: usize, len: usize| {
+        let zero = |take: &mut Take<'_>, start: usize, len: usize| {
             if medium == Medium::Used {
-                erase::zero(f, start, len)?;
+                take(Step::Zero(start, len))?;
             }
             Ok::<_, Error>(())
         };
         // No older signature may be left, at the start or at the end.
-        zero(f, 0, bytes.min(1 << 16))?;
-        zero(f, bytes.saturating_sub(1 << 16), bytes.min(1 << 16))?;
+        zero(take, 0, bytes.min(1 << 16))?;
+        zero(take, bytes.saturating_sub(1 << 16), bytes.min(1 << 16))?;
         if !self.opt.lazy_tables || !self.opt.flags() {
             for tables in &self.tables {
-                zero(f, tables.table * size, self.table * size)?;
+                zero(take, tables.table * size, self.table * size)?;
             }
         }
         if !self.opt.lazy_journal || !self.has_extents() {
             for run in self.journal.chunk_by(|a, b| a + 1 == *b) {
-                zero(f, run[0] * size, run.len() * size)?;
+                zero(take, run[0] * size, run.len() * size)?;
             }
         }
         for (at, block) in &self.contents {
-            write(f, at * size, block)?;
+            take(Step::Write(at * size, block))?;
         }
+        for part in &self.copied.parts {
+            take(Step::Copy(part, &self.copied.from[part.file]))?;
+        }
+        let mut inodes: Vec<_> = self.inodes.iter().collect();
+        inodes.sort_unstable_by_key(|inode| inode.number);
+        let mut inodes = inodes.into_iter().peekable();
         // The first inodes, with the rest of the blocks they are in.
         for (g, tables) in self.tables.iter().enumerate() {
             let used = self.used_inodes(g);
@@ -1015,22 +1224,19 @@ impl Plan<'_> {
                 break;
             }
             let mut start = vec![0; (used * self.opt.inode).next_multiple_of(size)];
-            for inode in &self.inodes {
-                let place = inode.number - 1;
-                if place / self.ipg == g {
-                    let at = place % self.ipg * self.opt.inode;
-                    start[at..at + self.opt.inode].copy_from_slice(&inode.bytes);
-                }
+            while let Some(inode) = inodes.next_if(|inode| (inode.number - 1) / self.ipg == g) {
+                let at = (inode.number - 1) % self.ipg * self.opt.inode;
+                start[at..at + self.opt.inode].copy_from_slice(&inode.bytes);
             }
-            write(f, tables.table * size, &start)?;
+            take(Step::Write(tables.table * size, &start))?;
         }
         let zeroed = medium == Medium::Erased || !self.opt.lazy_tables;
-        let descriptors = self.write_groups(f, zeroed)?;
+        let descriptors = self.write_groups(take, zeroed)?;
         let superblock = self.superblock();
         for g in (0..self.groups).rev() {
             if let Some((at, blocks, _)) = self.descriptors(g) {
                 let bytes = blocks.start * size..blocks.end * size;
-                write(f, at * size, &descriptors[bytes])?;
+                take(Step::Write(at * size, &descriptors[bytes]))?;
             }
             if !self.has_copy(g) {
                 continue;
@@ -1044,27 +1250,25 @@ impl Plan<'_> {
                 put32(&mut copy, 1020, sum as usize);
             }
             if g == 0 {
-                f.sync_all()?;
-                write(f, 1024, &copy)?;
+                take(Step::Settle)?;
+                take(Step::Write(1024, &copy))?;
             } else {
                 copy.resize(size, 0);
-                write(f, self.base(g) * size, &copy)?;
+                take(Step::Write(self.base(g) * size, &copy))?;
             }
         }
-        f.sync_all()
+        take(Step::Settle)
+    }
+    /// The inode of the file of orphans, after that of the projects if there is one.
+    fn orphans(&self) -> usize {
+        ORPHANS + usize::from(self.counts(2))
     }
     fn first_inodes(&self) -> usize {
-        if self.opt.compat & ORPHAN_FILE != 0 {
-            ORPHANS
-        } else {
-            LOST_FOUND
-        }
+        self.orphans() - usize::from(self.opt.compat & ORPHAN_FILE == 0)
     }
-    /// How many of the first inodes are in a group.
+    /// How many of the inodes in use are in a group.
     fn used_inodes(&self, g: usize) -> usize {
-        self.first_inodes()
-            .saturating_sub(g * self.ipg)
-            .min(self.ipg)
+        self.last_inode.saturating_sub(g * self.ipg).min(self.ipg)
     }
 
     /// Whether nothing is in a group but its own tables, so that its bitmap can
@@ -1082,25 +1286,27 @@ impl Plan<'_> {
     }
 
     /// Write the bitmaps, and return the descriptors.
-    fn write_groups(&self, f: &mut File, zeroed: bool) -> Result<Vec<u8>> {
+    fn write_groups(&self, take: &mut Take<'_>, zeroed: bool) -> Result<Vec<u8>> {
         let size = self.opt.size;
         let state = self.opt.state();
         let mut descriptors = vec![0; self.gdt * size];
+        let mut folders = vec![0; self.groups];
+        for inode in &self.inodes {
+            if word(&inode.bytes, 0) >> 12 == 4 {
+                folders[(inode.number - 1) / self.ipg] += 1;
+            }
+        }
         for (g, tables) in self.tables.iter().enumerate() {
             let d = &mut descriptors[g * self.desc..(g + 1) * self.desc];
             let span = self.span(g);
             let taken = self.space.used(span.clone());
             let used = self.used_inodes(g);
-            let directories = [ROOT, LOST_FOUND]
-                .iter()
-                .filter(|&n| (n - 1) / self.ipg == g)
-                .count();
             for (value, low) in [(tables.blocks, 0), (tables.inodes, 4), (tables.table, 8)] {
                 put32(d, low, value);
             }
             put(d, 12, span.len() - taken);
             put(d, 14, self.ipg - used);
-            put(d, 16, directories);
+            put(d, 16, folders[g]);
             let mut flags = if zeroed { TABLE_ZEROED } else { 0 };
             if self.opt.flags() {
                 if used == 0 {
@@ -1118,7 +1324,7 @@ impl Plan<'_> {
                     set(&mut map, run.start - span.start..run.end - span.start);
                 }
                 set(&mut map, span.len()..size * 8);
-                write(f, tables.blocks * size, &map)?;
+                take(Step::Write(tables.blocks * size, &map))?;
                 if self.opt.sums() {
                     let sum = crc32c(state, &map[..self.per / 8]) as usize;
                     put(d, 24, sum);
@@ -1131,7 +1337,7 @@ impl Plan<'_> {
                 let mut map = vec![0; size];
                 set(&mut map, 0..used);
                 set(&mut map, self.ipg..size * 8);
-                write(f, tables.inodes * size, &map)?;
+                take(Step::Write(tables.inodes * size, &map))?;
                 if self.opt.sums() {
                     let sum = crc32c(state, &map[..self.ipg / 8]) as usize;
                     put(d, 26, sum);
@@ -1164,7 +1370,7 @@ impl Plan<'_> {
             (4, opt.blocks),
             (8, self.reserved),
             (12, free),
-            (16, inodes - self.first_inodes()),
+            (16, inodes - self.last_inode),
             (20, self.first),
             (24, log),
             (28, log),
@@ -1192,6 +1398,8 @@ impl Plan<'_> {
             ),
             (0x170, opt.stripe),
             (0x178, self.written),
+            (0x168, self.sign),
+            (0x16c, self.sign >> 32),
             (0x248, self.overhead),
         ] {
             put32(&mut sb, at, value);
@@ -1210,6 +1418,16 @@ impl Plan<'_> {
             (0x15c, if extra { 32 } else { 0 }),
             (0x15e, if extra { 32 } else { 0 }),
             (0x164, opt.stride),
+            (
+                0x166,
+                if opt.incompat & MMP != 0 {
+                    opt.seconds()
+                } else {
+                    opt.interval.unwrap_or(0)
+                },
+            ),
+            (0x27c, opt.encoding.0),
+            (0x27e, opt.encoding.1),
         ] {
             put(&mut sb, at, value);
         }
@@ -1226,6 +1444,15 @@ impl Plan<'_> {
         if opt.sums() {
             sb[0x175] = 1;
         }
+        if opt.incompat & ENCRYPT != 0 {
+            // AES-256 in XTS mode for contents, and in CTS mode for names.
+            sb[0x254..0x256].copy_from_slice(&[1, 4]);
+        }
+        if opt.compat & SPARSE_2 != 0 {
+            let [first, last] = opt.chosen(self.groups);
+            put32(&mut sb, 0x24c, first);
+            put32(&mut sb, 0x250, last);
+        }
         if opt.incompat & SEED != 0 {
             put32(&mut sb, 0x270, opt.state() as usize);
         }
@@ -1240,7 +1467,10 @@ impl Plan<'_> {
             }
         }
         if opt.compat & ORPHAN_FILE != 0 {
-            put32(&mut sb, 0x280, ORPHANS);
+            put32(&mut sb, 0x280, self.orphans());
+        }
+        for (at, number) in self.quota_files() {
+            put32(&mut sb, at, number);
         }
         sb
     }
