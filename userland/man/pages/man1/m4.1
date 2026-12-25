@@ -55,7 +55,8 @@ Reserve capacity for N symbol table entries.
 Accepted for old scripts, with a warning. They have no other effect.
 .TP
 .BR \-E ", " \-\-fatal\-warnings
-Return failure after warnings. Repeat to stop on the first warning.
+Return failure after a warning or any other message about a macro.
+Repeat to stop at the first one.
 .TP
 .BR \-Q ", " \-\-quiet ", " \-\-silent
 Suppress warnings.
@@ -101,7 +102,7 @@ Cut arguments and expansions of N bytes or more to N bytes in traces.
 Zero disables truncation.
 .TP
 .BR \-\-debugfile [=FILE], " \-o " FILE ", \-\-error\-output=" FILE
-Write traces and definition listings to FILE.
+Add traces and definition listings to the end of FILE.
 Omit FILE with the first form to restore standard error. An empty FILE
 discards the output with the first form.
 .TP

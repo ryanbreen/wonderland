@@ -276,7 +276,6 @@ impl Buffer {
             use std::os::fd::AsFd;
             if bu_sys::isatty(io::stdin().as_fd()) {
                 bu_sys::eprintln!("Reading data from keyboard; type ^D or ^D^D to finish.");
-
             }
             io::stdin().read_to_end(&mut b.data)?;
 
@@ -284,7 +283,6 @@ impl Buffer {
                 // No file has this text yet.
                 b.saved = None
             }
-
         } else if !path.as_os_str().is_empty() {
             files::allowed(&path, o, true)?;
             if o.no_read {

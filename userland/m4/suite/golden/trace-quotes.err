@@ -1,0 +1,5 @@
+m4trace: -1- changequote(`[', `]')
+m4trace: -1- changequote([<], [>])
+m4trace: -1- len(<a>) -> <1>
+m4trace: -1- changequote
+m4trace: -1- len(`a') -> `1'

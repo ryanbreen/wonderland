@@ -43,7 +43,10 @@ impl<W: Write> Processor<W> {
         self.defs.clear();
         self.thaw(&mut input).map_err(|e| {
             let path = String::from_utf8_lossy(path);
-            io::Error::new(e.kind(), format!("{path}:{}: {}", input.line, bu_diag::file_error(&e)))
+            io::Error::new(
+                e.kind(),
+                format!("{path}:{}: {}", input.line, bu_diag::file_error(&e)),
+            )
         })
     }
     fn thaw(&mut self, input: &mut Input) -> Result<()> {
@@ -90,7 +93,7 @@ impl<W: Write> Processor<W> {
             input.newline()?;
             let (x, y) = text.split_at(prefix);
             match kind {
-                b'T' => self.define(x, Definition::Text(y.to_vec()), true),
+                b'T' => self.define(x, Definition::Text(y.into()), true),
                 b'F' => {
                     let known = BUILTINS
                         .split_whitespace()

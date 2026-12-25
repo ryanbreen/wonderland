@@ -68,6 +68,11 @@
     {"id": "line-anchors", "argv": [], "source": "gnu"},
     {"id": "dot-newline", "argv": [], "source": "gnu"},
     {"id": "blanks-in-argument", "argv": [], "source": "gnu"},
-    {"id": "lines-in-text", "argv": [], "source": "gnu"}
+    {"id": "lines-in-text", "argv": [], "source": "gnu"},
+    {"id": "fatal-messages", "argv": ["-E"], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "fatal-twice", "argv": ["-EE", "in"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "fatal-twice"},
+    {"id": "patsubst-group-tie", "argv": ["in"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "patsubst-group-tie"},
+    {"id": "trace-quotes", "argv": ["-dtaeq", "in"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "trace-quotes"},
+    {"id": "debug-file-again", "argv": ["-daeq", "-tlen", "--debugfile=log", "in"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "debug-file-again", "tree": ["log"]}
   ]
 }
