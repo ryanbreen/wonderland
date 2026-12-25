@@ -59,6 +59,11 @@ fn names_go_to_their_registry() {
     for (object, server) in [
         ("example.com", "whois.verisign-grs.com"),
         ("com", "whois.iana.org"),
+        ("ip6.arpa", "whois.iana.org"),
+        ("in-addr.arpa", "whois.iana.org"),
+        ("ip6.com", "whois.verisign-grs.com"),
+        ("in-addr.net", "whois.verisign-grs.com"),
+        ("ip6.org", "Under(\"org\")"),
         ("example.dev", "Usual(\"whois.nic.dev\", \"dev\")"),
         ("example.org", "Under(\"org\")"),
         ("www.example.co.uk", "Under(\"uk\")"),

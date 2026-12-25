@@ -68,9 +68,7 @@ pub trait Path {
 enum End {
     Silent,
     Answered,
-    Reached {
-        back: Option<u8>,
-    },
+    Reached,
     /// No probe would bring more.
     Over,
 }
@@ -88,6 +86,8 @@ pub struct Trace<'a, P, N, W> {
     size: u32,
     port: u32,
     sent: Vec<Sent>,
+    /// The hops to the destination and back, by its last answer.
+    reached: Option<(u8, Option<u8>)>,
 }
 
 /// How many hops an answer took, if it began with one of the usual times to
@@ -109,6 +109,7 @@ impl<'a, P: Path, N: Fn(IpAddr) -> Vec<u8>, W: Write> Trace<'a, P, N, W> {
             size: 0,
             port: 0,
             sent: Vec::new(),
+            reached: None,
         }
     }
 
@@ -135,18 +136,17 @@ impl<'a, P: Path, N: Fn(IpAddr) -> Vec<u8>, W: Write> Trace<'a, P, N, W> {
             match end {
                 End::Answered => {}
                 End::Silent => writeln!(self.out, "{hop:2}:  no reply")?,
-                End::Reached { back } => return self.resume(Some((hop, back))),
-                End::Over => return self.resume(None),
+                End::Reached | End::Over => return self.resume(),
             }
             self.out.flush()?;
         }
         writeln!(self.out, "     Too many hops: pmtu {}", self.size)?;
-        self.resume(None)
+        self.resume()
     }
 
-    fn resume(&mut self, reached: Option<(u8, Option<u8>)>) -> io::Result<()> {
+    fn resume(&mut self) -> io::Result<()> {
         write!(self.out, "     Resume: pmtu {} ", self.size)?;
-        if let Some((hops, back)) = reached {
+        if let Some((hops, back)) = self.reached {
             write!(self.out, "hops {hops} ")?;
             if let Some(back) = back {
                 write!(self.out, "back {back} ")?;
@@ -178,7 +178,7 @@ impl<'a, P: Path, N: Fn(IpAddr) -> Vec<u8>, W: Write> Trace<'a, P, N, W> {
             while let Some(answer) = self.path.answer(at)? {
                 let Answer::Local(size) = answer else {
                     match self.show(hop, answer)? {
-                        end @ (End::Over | End::Reached { .. }) => return Ok(end),
+                        end @ (End::Over | End::Reached) => return Ok(end),
                         _ => continue,
                     }
                 };
@@ -201,7 +201,7 @@ impl<'a, P: Path, N: Fn(IpAddr) -> Vec<u8>, W: Write> Trace<'a, P, N, W> {
         let mut until = start + WAIT;
         while let Some(answer) = self.path.answer(until)? {
             match self.show(hop, answer)? {
-                last @ (End::Over | End::Reached { .. }) => return Ok(last),
+                last @ (End::Over | End::Reached) => return Ok(last),
                 End::Silent => continue,
                 next => end = next,
             }
@@ -257,7 +257,8 @@ impl<'a, P: Path, N: Fn(IpAddr) -> Vec<u8>, W: Write> Trace<'a, P, N, W> {
             }
             What::Reached => {
                 writeln!(self.out, "reached")?;
-                return Ok(End::Reached { back });
+                self.reached = Some((hop, back));
+                return Ok(End::Reached);
             }
             What::Ended(mark) => writeln!(self.out, "{mark}")?,
             What::Other(words) => {

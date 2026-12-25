@@ -8,6 +8,7 @@ use crate::{
     Names,
 };
 use std::{
+    cell::Cell,
     io,
     net::{IpAddr, Ipv4Addr, Ipv6Addr},
     time::Instant,
@@ -66,12 +67,16 @@ fn walk(
     most: u8,
     answer: impl Fn(u8, u32, What) -> Option<(What, u8)>,
 ) -> String {
-    let mut out = Vec::new();
-    let mut path = Script {
+    let path = Script {
         six,
         answer,
         waiting: Vec::new(),
     };
+    lines(path, size, most)
+}
+
+fn lines(mut path: impl Path, size: u32, most: u8) -> String {
+    let mut out = Vec::new();
     let name = |ip: IpAddr| ip.to_string().into_bytes();
     Trace::new(&mut path, name, &mut out)
         .run(size, 44444, most)
@@ -130,6 +135,62 @@ fn a_silent_hop_and_a_longer_way_back_are_shown() {
      Resume: pmtu 1200 hops 3 back 8_
 ";
     assert_eq!(walk(false, 1200, 30, answer), expected);
+}
+
+/// The answer to the first datagram for hop 3 comes after the one for hop 4.
+struct Late {
+    port: Option<u16>,
+    hops: u8,
+}
+impl Path for Late {
+    fn six(&self) -> bool {
+        false
+    }
+    fn send(&mut self, hops: u8, _: u32, port: u16) -> io::Result<()> {
+        self.hops = hops;
+        if hops == 3 {
+            self.port.get_or_insert(port);
+        }
+        Ok(())
+    }
+    fn answer(&mut self, _: Instant) -> io::Result<Option<Answer>> {
+        Ok(self
+            .port
+            .take_if(|_| self.hops == 4)
+            .map(|port| Answer::Report {
+                what: What::Reached,
+                port,
+                from: Ipv4Addr::new(9, 9, 9, 1).into(),
+                left: Some(62),
+            }))
+    }
+}
+
+#[test]
+fn the_summary_counts_the_hops_of_the_answer() {
+    let expected = " 1:  no reply
+ 2:  no reply
+ 3:  no reply
+ 3:  9.9.9.1                                               #####ms reached
+     Resume: pmtu 1000 hops 3 back 3_
+";
+    let late = Late {
+        port: None,
+        hops: 0,
+    };
+    assert_eq!(lines(late, 1000, 30), expected);
+    // The host is the first hop, and answers only the datagram whose size this
+    // system has just made smaller.
+    let first = Cell::new(true);
+    let once = |_, _, _| first.take().then_some((What::Reached, 64));
+    let expected = " 1?: [LOCALHOST]                      pmtu 1500
+ 1:  10.50.1.101                                           #####ms reached
+ 1:  no reply
+ 2:  no reply
+     Too many hops: pmtu 1500
+     Resume: pmtu 1500 hops 1 back 1_
+";
+    assert_eq!(walk(false, 65535, 2, once), expected);
 }
 
 #[test]

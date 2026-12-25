@@ -8,7 +8,8 @@ whois \- ask a registry about a domain, an address, or a handle
 Send one question over TCP to the server of the registry that knows the object, and
 copy its answer. Both travel in clear text. The words of the object are joined with
 spaces, and the last one is sent in small letters. In a UTF-8 locale, a name in
-other letters than those of ASCII is sent as DNS spells it.
+other letters than those of ASCII is sent as DNS spells it. What is not UTF-8 in an
+object or an option is lost: U+FFFD is sent in its place.
 .SH WHICH SERVER IS ASKED
 These come first, in this order: the server that
 .B \-h
@@ -154,6 +155,7 @@ Search only for objects of these types.
 .TP
 .BI \-g " SOURCE:FIRST\-LAST"
 Show the changes of a database between two serial numbers.
+As with Debian's whois, an object is needed too, or one of the next three options.
 .TP
 .BI \-t " TYPE\fR, " \-v " TYPE"
 Show the template of a type, or the long one with explanations. No object is needed.

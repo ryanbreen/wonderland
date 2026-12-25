@@ -94,7 +94,8 @@ The answer seems to have come back over another number of hops.
 This is a guess from its time to live.
 .TP
 .B reached
-This is the host.
+The port is closed, so this is the host, or a firewall on the way that answers for it.
+The address tells which.
 .TP
 .BR !N ", " !H ", " !P ", and " !A
 The network cannot be reached, the host cannot be reached, the protocol is refused,
@@ -122,6 +123,17 @@ macOS and FreeBSD do not say which size they allow when they refuse one.
 .B tracepath
 then tries sizes with a few datagrams to the discard port.
 FreeBSD lets only root receive the reports of routers.
+.PP
+Ports are not counted past 65535.
+A walk that needs more of them ends with
+.BR "send failed" ,
+as that of
+.B iputils
+does.
+.PP
+A host that answers only the datagram that found a smaller size is walked past, also as with
+.BR iputils ,
+and the last line still has its number of hops.
 .PP
 The end of a path that is wrong is shown as
 .B iputils

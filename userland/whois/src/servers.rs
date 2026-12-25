@@ -114,7 +114,7 @@ fn domain(object: &str) -> Choice {
         return Choice::Unknown;
     }
     match (rest, top) {
-        ("" | "in-addr" | "ip6", _) => Choice::Ask(IANA.into()),
+        ("", _) | ("in-addr" | "ip6", "arpa") => Choice::Ask(IANA.into()),
         (_, "com" | "net") => Choice::Ask(VERISIGN.into()),
         _ if listed(GENERIC, top) => Choice::Usual(format!("whois.nic.{top}"), top.into()),
         _ => Choice::Under(top.into()),
