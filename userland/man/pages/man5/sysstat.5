@@ -64,7 +64,8 @@ With 7 a file goes when 8 whole days have passed.
 .SH ENVIRONMENT
 HISTORY, YESTERDAY, REPORTS, and REPEAT_HEADER count where the file does not set them.
 .SH LIMITS
-A HISTORY or COMPRESSAFTER that is not a whole number of days is reported, and then
-nothing is removed or compressed. With the original, \-1 as HISTORY removes every file.
+If HISTORY or COMPRESSAFTER is not a whole number of days, sa2 still writes its report, but
+removes and compresses nothing, whatever the other setting is, and ends with an error. With
+the original, \-1 as HISTORY removes every file.
 .SH SEE ALSO
 sar(1), sa1(8), sa2(8), sadc(8)

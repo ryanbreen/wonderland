@@ -259,6 +259,12 @@ pub(super) fn old_name(name: &[u8]) -> Option<bool> {
 /// Removes what is older than HISTORY, and compresses what is older than COMPRESSAFTER. As
 /// with find -mtime, whole days count, and the folders in the folder are part of it.
 pub(super) fn keep(dir: &Path, settings: &Settings) -> Result<()> {
+    // With one of them unknown, what the other asks for may not be what was meant.
+    let (Some(history), Some(compress)) = (settings.history, settings.compress) else {
+        return Err(io::Error::other(
+            "no old file was compressed or removed: HISTORY or COMPRESSAFTER is wrong",
+        ));
+    };
     let now = SystemTime::now();
     let mut result = Ok(());
     let mut folders = vec![dir.to_owned()];
@@ -285,12 +291,12 @@ pub(super) fn keep(dir: &Path, settings: &Settings) -> Result<()> {
             let Ok(about) = item.metadata() else { continue };
             // A time to come is no age.
             let age = now.duration_since(about.modified()?).unwrap_or_default();
-            let past = |days: Option<u64>| days.is_some_and(|days| age.as_secs() / 86400 > days);
+            let past = |days: u64| age.as_secs() / 86400 > days;
             if !kind.is_file() {
                 continue;
-            } else if past(settings.history) {
+            } else if past(history) {
                 result = result.and(fs::remove_file(item.path()));
-            } else if !compressed && past(settings.compress) {
+            } else if !compressed && past(compress) {
                 whole.push(item.path());
             }
         }

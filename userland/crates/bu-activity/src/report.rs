@@ -246,14 +246,14 @@ enum Entry {
 fn flush(
     o: &Args,
     printer: &mut Printer<'_, impl Write>,
+    list: &[&'static activity::Activity],
     segment: &mut Vec<Entry>,
     baseline: Option<&Record>,
     last: Option<&Record>,
 ) -> Result<()> {
     let span = baseline.zip(last);
-    let list = o.choice.list();
     let shown: Vec<_> = list
-        .into_iter()
+        .iter()
         .filter(|activity| {
             segment.iter().any(|entry| {
                 matches!(entry, Entry::Interval { tables, .. }
@@ -270,8 +270,7 @@ fn flush(
             dt: 1.,
             whole: false,
         };
-        let list = o.choice.list().into_iter();
-        let list = list.filter(|activity| recorded(r, activity));
+        let list = list.iter().filter(|activity| recorded(r, activity));
         let tables: Vec<_> = list.map(|activity| interval.table(activity)).collect();
         let together = printer.format == b'd' && o.has(b'h');
         let tables: Vec<_> = tables.iter().collect();
@@ -451,7 +450,12 @@ fn replay(o: &Args, path: &Path, printer: &mut Printer<'_, impl Write>) -> Resul
             return Err(io::Error::other(history::FileError::Absent(path.into())));
         }
     }
+    let mut list = o.choice.list();
+    list.retain(|activity| records.file.may_have(activity));
     let mut prev: Option<Record> = None;
+    // The last reading since `prev`, where the options leave it out of the report. Its
+    // counters still say which of them went around, and what a processor did before it went.
+    let mut skipped: Option<Record> = None;
     let mut baseline: Option<Record> = None;
     let mut remaining = o.numbers.get(1).copied().unwrap_or(u32::MAX);
     let spacing = o
@@ -470,6 +474,9 @@ fn replay(o: &Args, path: &Path, printer: &mut Printer<'_, impl Write>) -> Resul
     let statistics = !o.has(b'H');
     for mut r in records.by_ref() {
         let restarted = r.is_restart();
+        if restarted {
+            skipped = None;
+        }
         // A comment without -C comes first in some files, and says which system it is.
         printer.system(&r)?;
         let chosen = chosen(o, r.time, &printer.moment(&r)?.clock)?;
@@ -491,7 +498,14 @@ fn replay(o: &Args, path: &Path, printer: &mut Printer<'_, impl Write>) -> Resul
                     if first.cpus().is_some() || restart.is_some() || !segment.is_empty() {
                         heading(printer, &mut headed, first, first.cpus())?;
                     }
-                    flush(o, printer, &mut segment, baseline.as_ref(), prev.as_ref())?;
+                    flush(
+                        o,
+                        printer,
+                        &list,
+                        &mut segment,
+                        baseline.as_ref(),
+                        prev.as_ref(),
+                    )?;
                     if let Some(old) = restart.take() {
                         printer.restart(&old, old.cpus())?
                     }
@@ -539,7 +553,15 @@ fn replay(o: &Args, path: &Path, printer: &mut Printer<'_, impl Write>) -> Resul
         if let Some(old) = restart.take() {
             printer.restart(&old, old.cpus().or(Some(count)))?
         }
+        let last = skipped.take();
+        if let Some(last) = last.as_ref().or(prev.as_ref()) {
+            // The time goes back where the system began again, and all counters with it.
+            if r.uptime()? >= last.uptime()? {
+                r.follow(last);
+            }
+        }
         if !chosen {
+            skipped = Some(r);
             continue;
         }
         if let Some(ref old) = prev {
@@ -549,10 +571,10 @@ fn replay(o: &Args, path: &Path, printer: &mut Printer<'_, impl Write>) -> Resul
                 dt => dt,
             };
             if dt > 0. && dt + 0.5 < spacing as f64 {
+                skipped = Some(r);
                 continue;
             }
             if dt > 0. {
-                r.follow(old);
                 let interval = Interval {
                     choice: &o.choice,
                     old,
@@ -560,12 +582,7 @@ fn replay(o: &Args, path: &Path, printer: &mut Printer<'_, impl Write>) -> Resul
                     dt,
                     whole: false,
                 };
-                let mut tables: Vec<_> = o
-                    .choice
-                    .list()
-                    .into_iter()
-                    .map(|a| interval.table(a))
-                    .collect();
+                let mut tables: Vec<_> = list.iter().map(|a| interval.table(a)).collect();
                 // What a record does not have was not collected.
                 tables.retain(|table| recorded(&r, table.activity));
                 if grouped {
@@ -592,7 +609,14 @@ fn replay(o: &Args, path: &Path, printer: &mut Printer<'_, impl Write>) -> Resul
                 }
                 continue;
             } else if grouped {
-                flush(o, printer, &mut segment, baseline.as_ref(), prev.as_ref())?;
+                flush(
+                    o,
+                    printer,
+                    &list,
+                    &mut segment,
+                    baseline.as_ref(),
+                    prev.as_ref(),
+                )?;
                 baseline = None;
             } else {
                 baseline = None;
@@ -604,7 +628,14 @@ fn replay(o: &Args, path: &Path, printer: &mut Printer<'_, impl Write>) -> Resul
         if let Some(old) = &restart {
             heading(printer, &mut headed, old, old.cpus())?;
         }
-        flush(o, printer, &mut segment, baseline.as_ref(), prev.as_ref())?;
+        flush(
+            o,
+            printer,
+            &list,
+            &mut segment,
+            baseline.as_ref(),
+            prev.as_ref(),
+        )?;
         if let Some(old) = restart.take() {
             printer.restart(&old, old.cpus())?
         }

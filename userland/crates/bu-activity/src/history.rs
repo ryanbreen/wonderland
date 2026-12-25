@@ -2,9 +2,16 @@
 //! Each sample is length-delimited, including paths and comments.
 use super::*;
 use args::Args;
-use std::{fmt, fs::OpenOptions, io::Read, os::fd::AsFd};
+use std::{
+    fmt,
+    fs::OpenOptions,
+    io::{Read, Seek},
+    os::fd::AsFd,
+};
 const MAGIC: &[u8; 8] = b"BUSA\x01\0\0\0";
 const LIMIT: usize = 16 * 1024 * 1024;
+/// How many seconds to wait for another collector that begins a file.
+const WAIT: u32 = 30;
 const DISK: u8 = 1;
 const INT: u8 = 2;
 const SNMP: u8 = 4;
@@ -426,8 +433,7 @@ impl Samples {
     /// Whether the file has one of the reports, where `first` is what its first sample has.
     pub fn have(&self, first: &BTreeSet<Vec<u8>>, list: &[&activity::Activity]) -> Result<bool> {
         if let Some(other) = &self.other {
-            let kinds = other.kinds();
-            return Ok(list.iter().any(|activity| kinds.contains(activity.kind)));
+            return Ok(list.iter().any(|activity| other.has(activity.kind)));
         }
         let sources = || list.iter().flat_map(|activity| activity.sources);
         if sources().any(|source| first.contains(source.as_bytes())) {
@@ -443,11 +449,17 @@ impl Samples {
         }
         Ok(false)
     }
+    /// Whether the samples can have a report. In a file of sysstat two reports can be from
+    /// one source, and each is there or not, whatever the other is.
+    pub fn may_have(&self, activity: &activity::Activity) -> bool {
+        let other = self.other.as_ref();
+        other.is_none_or(|other| other.has(activity.kind))
+    }
     /// Those of the reports that the file has in a form that is not known.
     pub fn unknown(&self, list: &[&activity::Activity]) -> Vec<&'static str> {
         let unknown = self.other.iter().flat_map(sysstat::Reader::unknown);
         let asked = |kind: &&str| list.iter().any(|activity| activity.kind == *kind);
-        unknown.filter(asked).collect()
+        unknown.copied().filter(asked).collect()
     }
 }
 fn write_header(w: &mut impl Write, date: &str, flags: u8) -> Result<()> {
@@ -480,38 +492,57 @@ pub(super) fn append(
     local: u64,
     o: &Args,
     mut flags: u8,
-    build: impl FnOnce(u8) -> Result<Record>,
+    build: impl Fn(u8) -> Result<Record>,
 ) -> Result<()> {
     let mut file = OpenOptions::new()
         .create(true)
         .append(true)
         .read(true)
         .open(path)?;
-    if o.has(b'L') {
-        bu_sys::lock_exclusive(file.as_fd())?
-    } else {
-        // Two collectors that begin a file together would both write its start. One that
-        // waits for too long, or that cannot lock here, goes on without.
-        for _ in 0..50 {
-            match bu_sys::lock_exclusive(file.as_fd()) {
-                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
-                    std::thread::sleep(std::time::Duration::from_millis(20))
-                }
-                _ => break,
-            }
-        }
-    }
     let day = export::at(local, "%Y%m%d")?;
-    let mut replace = file.metadata()?.len() == 0;
-    if !replace {
-        match read_header(&mut file) {
-            Ok((prev, _)) if daily && prev[..6] != day.as_bytes()[..6] => replace = true,
-            Ok((_, saved)) => flags = saved,
-            Err(_) if o.has(b'F') => replace = true,
-            Err(_) => return Err(failure(path, true)),
+    // Whether the file is to begin again, and otherwise what its samples have.
+    let begin = |file: &mut fs::File| {
+        file.rewind()?;
+        if file.metadata()?.len() == 0 {
+            return Ok(None);
         }
+        match read_header(file) {
+            Ok((prev, _)) if daily && prev[..6] != day.as_bytes()[..6] => Ok(None),
+            Ok((_, saved)) => Ok(Some(saved)),
+            Err(_) if o.has(b'F') => Ok(None),
+            Err(_) => Err(failure(path, true)),
+        }
+    };
+    // Another collector that has the lock may be about to begin the file, which takes away
+    // all that is in it. A file that has its start only grows, so after a second a sample
+    // can go there without the lock.
+    let mut tries = 0;
+    while let Err(e) = bu_sys::lock_exclusive(file.as_fd()) {
+        let busy = e.kind() == io::ErrorKind::WouldBlock;
+        if o.has(b'L') {
+            return Err(e);
+        }
+        // Not every system can lock every file.
+        if !busy || tries >= 50 && begin(&mut file)?.is_some() {
+            break;
+        }
+        if tries >= WAIT * 50 {
+            let text = format!("{}: another collector is making the file", path.display());
+            return Err(io::Error::other(text));
+        }
+        tries += 1;
+        std::thread::sleep(std::time::Duration::from_millis(20));
     }
-    let rec = build(flags)?;
+    let (replace, rec) = loop {
+        let before = file.metadata()?.len();
+        let saved = begin(&mut file)?;
+        flags = saved.unwrap_or(flags);
+        let rec = build(flags)?;
+        // Without a lock another may have begun the file while this one read the counters.
+        if saved.is_some() || file.metadata()?.len() == before {
+            break (saved.is_none(), rec);
+        }
+    };
     let mut bytes = vec![];
     if replace {
         write_header(&mut bytes, &day, flags)?

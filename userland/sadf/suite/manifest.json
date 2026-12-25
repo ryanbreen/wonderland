@@ -77,6 +77,17 @@
       ],
       "source": "gnu",
       "fixture": "sysstat"
+    },
+    {
+      "id": "sysstat-swap",
+      "argv": [
+        "-p",
+        "day",
+        "--",
+        "-S"
+      ],
+      "source": "gnu",
+      "fixture": "sysstat"
     }
   ]
 }

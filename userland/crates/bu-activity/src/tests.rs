@@ -397,6 +397,31 @@ fn a_counter_that_goes_back_does_not_bring_the_time_since_boot() {
         ["sda 1.00 4.00 0.00 0.00 4.00 2147483.57 2147483573.00 0.00"],
         "{text}"
     );
+    // The readings that -i leaves out still say that one went around, also where the next
+    // that it takes has more than the one before.
+    let records = [
+        late(10, 1000),
+        late(12, 3 << 30),
+        late(14, 500),
+        late(20, 2000),
+    ];
+    let text = replay("sar", &["-d", "-i", "10"], &records).unwrap();
+    // 2^32 + 1000 milliseconds for 10 transfers.
+    let expected = "sda 1.00 4.00 0.00 0.00 4.00 429496.83 429496829.60 0.00";
+    let found = rows(&text, "");
+    let found = found.iter().filter(|row| row.ends_with(expected));
+    assert_eq!(found.count(), 2, "{text}");
+    // So do those that -s and -e leave out, here in the middle of the day.
+    let hour = |n: u64, ms: u64| late(n * 3600, ms);
+    let records = [hour(1, 1000), hour(2, 3 << 30), hour(3, 500), hour(4, 2000)];
+    let text = replay(
+        "sadf",
+        &["-d", "-s", "04:00", "-e", "01:00", "--", "-d"],
+        &records,
+    );
+    let text = text.unwrap();
+    // 2^32 + 1000 milliseconds in three hours.
+    assert!(text.contains(";397.68;"), "{text}");
     // The idle time of a system that has just begun goes back too.
     let records = [
         with(1, "stat", &stat("10 0 0 60 0")),
@@ -736,6 +761,8 @@ fn sa1_gives_sadc_the_options_of_the_settings() {
     );
     assert_eq!(line(short, "--rotate"), "-S INT -L 1 1 <");
     assert_eq!(line(short, "--rotate iso"), "-S INT -L -D 1 1 <");
+    // An option without the numbers marks a restart, as with Debian's.
+    assert_eq!(line(short, "--rotate -D"), "-S INT -L -D <");
     assert_eq!(line(long, ""), "-L -D 1 1");
     fs::remove_dir_all(dir).unwrap();
 }
@@ -776,8 +803,12 @@ fn old_files_go_as_with_the_reference() {
     let others =
         "foo sa05.bak sa08.zst sa0a sa1 sa11.foo.gz sa202601011 saXX sar1 sar20260103.xz.1 xsa01";
     aged(&dir, &format!("{ours} {others}"), 20 * 24);
-    daily::keep(&dir, &settings(&dir, "HISTORY=x\nCOMPRESSAFTER=100")).unwrap();
-    assert!(names(&dir).contains("sa01 "), "{}", names(&dir));
+    let all = names(&dir);
+    // Nothing goes when one of the settings is wrong.
+    for text in ["HISTORY=x\nCOMPRESSAFTER=1", "HISTORY=7\nCOMPRESSAFTER=x"] {
+        assert!(daily::keep(&dir, &settings(&dir, text)).is_err());
+        assert_eq!(names(&dir), all, "{text}");
+    }
     daily::keep(&dir, &settings(&dir, "HISTORY=7")).unwrap();
     assert_eq!(names(&dir), others);
 
@@ -850,6 +881,42 @@ fn a_damaged_file_does_not_replace_the_report_of_the_whole_day() {
     fs::create_dir(dir.join("sa10")).unwrap();
     assert!(run("", &[]).is_err());
     assert!(!names(&dir).contains(".sar"), "{}", names(&dir));
+    fs::remove_dir_all(dir).unwrap();
+}
+/// One that is slow to read the counters for a new file, or for one of the month before, must
+/// not take away what another collector wrote meanwhile.
+#[test]
+fn two_collectors_can_begin_a_file_together() {
+    let dir = scratch("begin");
+    let now = 1_798_000_000;
+    let mut old = b"BUSA\x01\0\0\x0020261101\0".to_vec();
+    one_cpu(1, 100).write(&mut old).unwrap();
+    for (name, start) in [("new", &b""[..]), ("month", &old)] {
+        let path = dir.join(name);
+        fs::write(&path, start).unwrap();
+        let append = |time: u64, wait: u64, ready: &dyn Fn()| {
+            let o = Args::parse("sadc", vec!["1".into(), "1".into()]).unwrap();
+            history::append(&path, true, now, &o, 0, |_| {
+                ready();
+                std::thread::sleep(std::time::Duration::from_millis(wait));
+                Ok(one_cpu(time, time * 100))
+            })
+        };
+        std::thread::scope(|scope| {
+            let (ready, begun) = std::sync::mpsc::channel();
+            // Longer than a collector waits to add to a file that has its start.
+            let slow = scope.spawn(move || append(10, 1500, &|| ready.send(()).unwrap()));
+            begun.recv().unwrap();
+            append(20, 0, &|| ()).unwrap();
+            slow.join().unwrap().unwrap();
+        });
+        let mut samples = history::Samples::open(&path).unwrap();
+        let mut times = vec![];
+        while let Some(r) = samples.read().unwrap() {
+            times.push(r.time);
+        }
+        assert_eq!(times, [10, 20], "{name}");
+    }
     fs::remove_dir_all(dir).unwrap();
 }
 #[test]
@@ -1052,11 +1119,32 @@ fn a_file_of_sysstat_says_what_it_cannot_give() {
     }
     // The form of the second report, of -w, is a later one. The others are still there.
     let table = start + 336;
+    let place = |id: usize| {
+        let mut ids = file[table..].chunks(36).map(|line| usize::from(line[0]));
+        ids.position(|n| n == id).unwrap()
+    };
     let later = [(table + 36 + 4, 0x8c)];
     let absent = report(&["-p"], &later).unwrap();
     assert!(absent.contains("all\t%user\t"), "{absent}");
     let samples = history::Samples::open(&path).unwrap();
     let list: Vec<_> = activity::ACTIVITIES.iter().collect();
     assert_eq!(samples.unknown(&list), ["tasks"]);
+    // A report is not made up from what another one of the same source has.
+    let later = |id: usize| [(table + 36 * place(id) + 4, 0x7f)];
+    let text = report(&["-p", "--", "-n", "DEV,EDEV"], &later(13)).unwrap();
+    assert!(text.contains("\trxpck/s\t"), "{text}");
+    assert!(!text.contains("\trxerr/s\t"), "{text}");
+    let text = report(&["-p", "--", "-d", "-b"], &later(6)).unwrap();
+    assert!(text.contains("\t%util\t"), "{text}");
+    assert!(!text.contains("\trtps\t"), "{text}");
+    // The swap space is in the report of the memory.
+    assert!(report(&["-p", "--", "-S"], &later(7)).is_err());
+    let samples = history::Samples::open(&path).unwrap();
+    assert_eq!(samples.unknown(&list), ["memory", "swap"]);
+    // Without the times of the processors the interrupts are still counted.
+    let interrupts = ["-p", "--", "-I", "SUM", "-P", "ALL"];
+    let whole = report(&interrupts, &[]).unwrap();
+    assert!(whole.contains("\tsum\t"), "{whole}");
+    assert_eq!(report(&interrupts, &later(1)).unwrap(), whole);
     fs::remove_dir_all(dir).unwrap();
 }

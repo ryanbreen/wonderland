@@ -15,7 +15,9 @@ saYYYYMMDD. Use \-L to request an exclusive lock and \-f to flush
 the file data. Use \-F only to replace an unrecognized file.
 .PP
 Without \-L a collector still waits for up to a second for another that is writing a
-sample, so that the samples of both stay whole.
+sample, and then adds its own beside it. While the other one is making the file, or starts
+it over in a new month, that would lose the sample. So then it waits for up to 30 seconds,
+and after that it is an error.
 .PP
 Select extra counters with \-S and a comma list of DISK, INT, IPV6, POWER,
 SNMP, and XDISK, which has partitions and file systems too. ALL is every group

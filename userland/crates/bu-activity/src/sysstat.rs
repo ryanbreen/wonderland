@@ -76,6 +76,14 @@ const FORMS: [(Form, &str, &str); 43] = [
     ((43, 0x8a, 3, [0, 0, 0]), "battery", "A_PWR_BAT"),
 ];
 
+/// Our reports that a report of a file is for. The swap space is in that of the memory.
+fn shown(kind: &'static str) -> &'static [&'static str] {
+    match FORMS.iter().find(|(_, known, _)| *known == kind) {
+        Some((_, "memory", _)) => &["memory", "swap"],
+        Some((_, known, _)) => std::slice::from_ref(known),
+        None => &[],
+    }
+}
 /// A report of a file.
 struct Listed {
     form: Form,
@@ -239,20 +247,22 @@ List of activities:
         rec.is_from(&self.system, self.ahead, &self.zone, cpus);
         rec
     }
-    /// The reports that a sample has.
-    pub fn kinds(&self) -> BTreeSet<&'static str> {
-        self.reports.iter().filter_map(Listed::known).collect()
+    /// Whether the samples have a report, by its name among ours.
+    pub fn has(&self, kind: &str) -> bool {
+        let mut known = self.reports.iter().filter_map(Listed::known);
+        known.any(|known| shown(known).contains(&kind))
     }
     /// The reports that the file has in a form that is not known here.
-    pub fn unknown(&self) -> impl Iterator<Item = &'static str> + '_ {
+    pub fn unknown(&self) -> impl Iterator<Item = &'static &'static str> + '_ {
         let unknown = self
             .reports
             .iter()
             .filter(|report| report.known().is_none());
-        unknown.filter_map(|report| {
+        let unknown = unknown.filter_map(|report| {
             let mut same = FORMS.iter().filter(|(form, ..)| form.0 == report.form.0);
-            same.next().map(|(_, kind, _)| *kind)
-        })
+            same.next().map(|(_, kind, _)| shown(kind))
+        });
+        unknown.flatten()
     }
     pub fn read(&mut self, r: &mut impl Read) -> Result<Option<Record>> {
         let mut head = vec![0; 24];
@@ -686,8 +696,9 @@ impl Fields {
         let Some((all, cpus)) = rows.split_first() else {
             return;
         };
+        // Where the file does not say which are on line, one that counted something was.
         let on: Vec<_> = (0..cpus.len())
-            .filter(|cpu| self.on.contains(cpu))
+            .filter(|cpu| self.on.contains(cpu) || cpus[*cpu].iter().any(|item| !item.idle()))
             .collect();
         let head = on.iter().map(|cpu| format!("CPU{cpu}"));
         let mut table = head.collect::<Vec<_>>().join(" ") + "\n";

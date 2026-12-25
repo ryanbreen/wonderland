@@ -229,6 +229,16 @@
       ],
       "source": "gnu",
       "fixture": "sysstat"
+    },
+    {
+      "id": "sysstat-swap",
+      "argv": [
+        "-S",
+        "-f",
+        "day"
+      ],
+      "source": "gnu",
+      "fixture": "sysstat"
     }
   ]
 }

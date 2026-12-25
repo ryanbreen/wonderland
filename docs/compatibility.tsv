@@ -422,8 +422,8 @@ sa	GNU Accounting Utilities	6.6.4	acct 6.6.4-8	50	https://ftp.gnu.org/gnu/acct/	
 sa1	sysstat	none	none	0	https://github.com/sysstat/sysstat/tags	unknown	1	none	12.7.5	sysstat 12.7.5-2+b2	not compared
 sa2	sysstat	12.7.5	sysstat 12.7.5-2+b2	1	https://github.com/sysstat/sysstat/tags	unknown	0	none	12.7.5	sysstat 12.7.5-2+b2	same
 sadc	sysstat	12.7.5	sysstat 12.7.5-2+b2	3	https://github.com/sysstat/sysstat/tags	unknown	0	none	12.7.5	sysstat 12.7.5-2+b2	same
-sadf	sysstat	12.7.5	sysstat 12.7.5-2+b2	7	https://github.com/sysstat/sysstat/tags	unknown	0	none	12.7.5	sysstat 12.7.5-2+b2	same
-sar	sysstat	12.7.5	sysstat 12.7.5-2+b2	10	https://github.com/sysstat/sysstat/tags	unknown	0	none	12.7.5	sysstat 12.7.5-2+b2	same
+sadf	sysstat	12.7.5	sysstat 12.7.5-2+b2	8	https://github.com/sysstat/sysstat/tags	unknown	0	none	12.7.5	sysstat 12.7.5-2+b2	same
+sar	sysstat	12.7.5	sysstat 12.7.5-2+b2	11	https://github.com/sysstat/sysstat/tags	unknown	0	none	12.7.5	sysstat 12.7.5-2+b2	same
 script	util-linux	2.41.5	bsdutils 1:2.41.5-0+deb13u1	14	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	bsdutils 1:2.41.5-0+deb13u1	same
 scriptlive	util-linux	2.41.5	bsdutils 1:2.41.5-0+deb13u1	13	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	bsdutils 1:2.41.5-0+deb13u1	same
 scriptreplay	util-linux	2.41.5	bsdutils 1:2.41.5-0+deb13u1	9	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	bsdutils 1:2.41.5-0+deb13u1	same
