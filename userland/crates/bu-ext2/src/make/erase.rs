@@ -5,6 +5,9 @@ use std::{
     os::unix::fs::FileExt,
 };
 
+#[cfg(target_os = "linux")]
+const PUNCH_AND_KEEP_SIZE: u32 = 3;
+
 /// Make a range read as zeros. Holes of a file stay holes.
 pub(super) fn zero(f: &File, start: usize, len: usize) -> Result<()> {
     const ZERO_RANGE: u32 = 16;
@@ -31,6 +34,24 @@ pub(super) fn zero(f: &File, start: usize, len: usize) -> Result<()> {
     Ok(())
 }
 
+/// Have a range of a file or a device take no room. The answer says whether it
+/// does, or whether what holds it does not know how.
+pub(crate) fn discard(f: &File, start: usize, len: usize) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        let (start, len) = (start as u64, len as u64);
+        if f.metadata().is_ok_and(|about| about.is_file()) {
+            return bu_sys::fallocate(f, PUNCH_AND_KEEP_SIZE, start, len).is_ok();
+        }
+        bu_sys::storage::clear(f, bu_sys::storage::Clear::Discard, start, len).is_ok()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (f, start, len);
+        false
+    }
+}
+
 /// What came of discarding.
 pub enum Erased {
     /// It reads as zeros now.
@@ -52,7 +73,6 @@ pub fn erase(f: &File, len: usize) -> Result<Erased> {
     }
     #[cfg(target_os = "linux")]
     {
-        const PUNCH_AND_KEEP_SIZE: u32 = 3;
         if bu_sys::fallocate(f, PUNCH_AND_KEEP_SIZE, 0, len as u64).is_ok() {
             return Ok(Erased::Zeros);
         }

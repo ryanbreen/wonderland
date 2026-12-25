@@ -9,7 +9,7 @@ use std::{
     io::{self, Error, Read, Result, Seek, SeekFrom, Write},
     os::unix::{
         ffi::OsStrExt,
-        fs::{FileExt, MetadataExt},
+        fs::{FileExt, FileTypeExt, MetadataExt},
     },
     path::Path,
     process::ExitCode,
@@ -204,7 +204,12 @@ impl Scan {
                     }
                     let restored = restored.and(self.disk.sync_data());
                     previous.restore()?;
-                    restored.map_err(|e| Error::other(format!("image restoration failed: {}", bu_diag::file_error(&e))))?;
+                    restored.map_err(|e| {
+                        Error::other(format!(
+                            "image restoration failed: {}",
+                            bu_diag::file_error(&e)
+                        ))
+                    })?;
                 }
                 flushed?;
             }
@@ -259,6 +264,15 @@ fn output(path: &OsStr, disk: &File) -> Result<File> {
     }
     f.set_len(0)?;
     Ok(f)
+}
+
+/// The device that the program which runs this one keeps for itself, as e2fsck does.
+/// It is open as standard input, so that no other one passes for it.
+fn held(path: &OsStr) -> Result<Option<File>> {
+    let file = bu_sys::stdin_file()?;
+    let (own, named) = (file.metadata()?, fs::metadata(path)?);
+    let device = own.file_type().is_block_device() && own.rdev() == named.rdev();
+    Ok((device && named.file_type().is_block_device()).then_some(file))
 }
 
 fn run(args: &[OsString], stdout: &mut impl Write) -> Result<()> {
@@ -342,10 +356,18 @@ fn run(args: &[OsString], stdout: &mut impl Write) -> Result<()> {
     let mut disk = if mode == Mode::Read {
         File::open(path)?
     } else {
-        if bu_probe::refuse_in_use(None, Path::new(path), "it's not safe to run badblocks!")? {
+        let held = match has("X") {
+            true => held(path)?,
+            false => None,
+        };
+        if let Some(disk) = held {
+            disk
+        } else if bu_probe::refuse_in_use(None, Path::new(path), "it's not safe to run badblocks!")?
+        {
             return Err(Error::other(InUse));
+        } else {
+            bu_probe::image(Path::new(path), true)?
         }
-        bu_probe::image(Path::new(path), true)?
     };
     let available = disk.seek(SeekFrom::End(0))? / size as u64;
     let first = p

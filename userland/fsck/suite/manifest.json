@@ -128,7 +128,10 @@
       "source": "gnu"
     },
     {"id": "passed-on", "argv": ["-N", "-t", "ext4", "-fy", "-C", "-b", "8193", "/absent-fsck-image", "-v"], "source": "gnu"},
-    {"id": "passed-on-fat", "argv": ["-NTC5t", "vfat", "-a", "/absent-fsck-image"], "source": "gnu"}
+    {"id": "passed-on-fat", "argv": ["-NTC5t", "vfat", "-a", "/absent-fsck-image"], "source": "gnu"},
+    {"id": "mount-points", "argv": ["-VTN", "/a/"], "source": "gnu", "fixture": "options-table", "env": {"FSTAB_FILE": "table"}},
+    {"id": "by-options", "argv": ["-ATN", "-t", "noext3,opts=ro"], "source": "gnu", "fixture": "options-table", "env": {"FSTAB_FILE": "table"}},
+    {"id": "unknown-label", "argv": ["-T", "LABEL=wonderland-none", "/absent-fsck-image"], "source": "gnu"}
   ],
   "provenance": "bcapture --linux. Use the local release identity and display fixture paths relative to the scratch directory."
 }

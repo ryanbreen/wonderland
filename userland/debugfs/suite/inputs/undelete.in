@@ -1,0 +1,10 @@
+lsdel
+rm note
+rm many/a-long-name-number-1
+lsdel
+undel <12> back
+stat back
+cat back
+lsdel
+undel <12> again
+undel <2> x

@@ -1,0 +1,25 @@
+debugfs 1.47.2 (1-Jan-2025)
+write: Ext2 file already exists 
+write: Ext2 inode is not a directory 
+a//b: File not found by ext2_lookup while looking up "a//b"
+write: File not found by ext2_lookup 
+many/a: File not found by ext2_lookup while looking up "many/a"
+write: File not found by ext2_lookup 
+write: Could not allocate block in ext2 filesystem 
+ext2fs_mkdir: Ext2 directory already exists while creating directory "many"
+mkdir: Ext2 directory already exists 
+mkdir: Ext2 inode is not a directory 
+none: File not found by ext2_lookup 
+ext2fs_symlink: Ext2 file already exists while creating symlink "note"
+symlink: Ext2 file already exists 
+rm: file is a directory
+rm: File not found by ext2_lookup while trying to resolve filename
+rmdir: directory not empty
+rmdir: file is not a directory
+<12>: Inode is not marked as deleted
+<2>: Inode is not marked as deleted
+kill_file: inode 2 belongs to the file system itself
+none: File not found by ext2_lookup 
+Couldn't parse '20231345' for field mtime.
+sif: invalid field specifier: checksum
+none: File not found by ext2_lookup 
