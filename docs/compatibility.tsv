@@ -204,7 +204,7 @@ host	BIND 9	9.20.30	bind9-host 1:9.20.30-1~deb13u1	60	https://downloads.isc.org/
 hostid	GNU Coreutils	9.7	coreutils 9.7-3	2	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 hostname	hostname	3.25	hostname 3.25	2	https://tracker.debian.org/pkg/hostname	unknown	0	none	3.25	hostname 3.25	same
 hugetop	procps	4.0.7	procps 4.0.7-2.1	10	https://gitlab.com/procps-ng/procps/-/tags	unknown	0	none	none	none	no package
-hwclock	util-linux	2.41.5	util-linux-extra 2.41.5-0+deb13u1	7	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux-extra 2.41.5-0+deb13u1	same
+hwclock	util-linux	2.41.5	util-linux-extra 2.41.5-0+deb13u1	15	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux-extra 2.41.5-0+deb13u1	same
 i386	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	47	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	x86_64 7 (util-linux 2.41.5-0+deb13u1)	2.41.5	util-linux 2.41.5-0+deb13u1	same
 iconv	GNU C Library	2.41	libc-bin 2.41-12+deb13u6	43	https://ftp.gnu.org/gnu/glibc/	unknown	0	none	2.41	libc-bin 2.41-12+deb13u6	same
 id	GNU Coreutils	9.7	coreutils 9.7-3	10	https://ftp.gnu.org/gnu/coreutils/	unknown	0	freebsd 2 (FreeBSD 15.2); macos 2 (unknown)	9.7	coreutils 9.7-3	same

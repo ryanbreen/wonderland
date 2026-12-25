@@ -6,7 +6,9 @@
 use crate::Timespec;
 use std::io::{Error, Result};
 
-pub use super::macos::{adjtimex, ioprio, published_rate, rtc, rtc_alarm, seek, slew, syslog};
+pub use super::macos::{
+    adjtimex, ioprio, published_rate, rtc, rtc_alarm, rtc_request, seek, set_zone, slew, syslog,
+};
 
 mod c {
     // struct sched_param is one int, the priority.
