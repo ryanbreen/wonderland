@@ -7516,6 +7516,7 @@ dependencies = [
 name = "xargs"
 version = "0.1.5"
 dependencies = [
+ "bu-collate",
  "bu-diag",
  "bu-fmt",
  "bu-io",

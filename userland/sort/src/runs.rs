@@ -325,7 +325,13 @@ impl Storage {
             if ready.is_empty() {
                 return Ok(());
             }
-            out.write_all(ready)?;
+            if let Err(e) = out.write_all(ready) {
+                // The file holds neither what it held nor the whole result.
+                let name = bu_quote::diagnostic(result.path());
+                result.keep()?;
+                bu_sys::eprintln!("sort: the whole result is in {name}");
+                return Err(e);
+            }
             let used = ready.len();
             lines.consume(used);
         })
