@@ -10,6 +10,7 @@ use std::{
     os::unix::net::UnixListener,
     sync::{Arc, Mutex},
     thread,
+    time::{Duration, Instant},
 };
 
 const COMMON: &str = "-q -v --stderr /dev/null -i -o /dev/null -m 2 -L --max-redirs 3 -b x=y";
@@ -47,8 +48,13 @@ fn transfers(name: &str, options: &str, count: u64, good: &[(u8, &[u8])]) {
     }
     let good: Vec<_> = good.iter().map(|(_, bytes)| bytes.to_vec()).collect();
     run(name, count, 4 << 20, &good, |bytes| {
+        let ends = || {
+            // An FTP server that says 421 gives status 28 too, but at once.
+            let start = Instant::now();
+            transfer(bytes) != 28 || start.elapsed() < Duration::from_secs(1)
+        };
         // The kernel of a Mac loses the end of one connection in 15,000.
-        assert!((0..3).any(|_| transfer(bytes) != 28), "it waits for more");
+        assert!((0..3).any(|_| ends()), "it waits for more");
     });
     let _ = std::fs::remove_dir_all(dir);
 }
