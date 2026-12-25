@@ -305,10 +305,20 @@ pub fn takes_text(line: &[u8]) -> bool {
     known && matches!(rest.first(), None | Some(b'|' | b'"'))
 }
 
+/// Whether a byte separates arguments. Any other control character can be in a name.
+fn separates(b: &u8) -> bool {
+    matches!(b, b' ' | b'\t')
+}
+
+/// What is left after the blanks in front of an argument.
+fn unblanked(args: &[u8]) -> &[u8] {
+    &args[args.iter().take_while(|b| separates(b)).count()..]
+}
+
 /// An argument without the blanks around it. A backslash keeps the one after it.
 pub(crate) fn trimmed(args: &[u8]) -> &[u8] {
-    let args = args.trim_ascii_start();
-    let end = args.trim_ascii_end().len();
+    let args = unblanked(args);
+    let end = args.len() - args.iter().rev().take_while(|b| separates(b)).count();
     let marks = args[..end].iter().rev().take_while(|&&b| b == b'\\');
     let kept = marks.count() % 2;
     &args[..(end + kept).min(args.len())]
@@ -316,14 +326,14 @@ pub(crate) fn trimmed(args: &[u8]) -> &[u8] {
 
 /// The words of a list of names. A backslash takes a blank into a name.
 pub(crate) fn words(args: &[u8]) -> impl Iterator<Item = &[u8]> {
-    let mut rest = args.trim_ascii_start();
+    let mut rest = unblanked(args);
     std::iter::from_fn(move || {
         let mut end = 0;
-        while end < rest.len() && !rest[end].is_ascii_whitespace() {
+        while end < rest.len() && !separates(&rest[end]) {
             end += 1 + usize::from(rest[end] == b'\\');
         }
         let (word, more) = rest.split_at(end.min(rest.len()));
-        rest = more.trim_ascii_start();
+        rest = unblanked(more);
         (!word.is_empty()).then_some(word)
     })
 }
@@ -338,14 +348,14 @@ pub(crate) fn first_command(s: &mut &[u8]) -> Result<Option<Vec<u8>>> {
     };
     let mut command = Vec::new();
     let mut at = 0;
-    while at < rest.len() && !rest[at].is_ascii_whitespace() {
+    while at < rest.len() && !separates(&rest[at]) {
         if rest[at] == b'\\' && at + 1 < rest.len() {
             at += 1;
         }
         command.push(rest[at]);
         at += 1;
     }
-    *s = rest[at..].trim_ascii_start();
+    *s = unblanked(&rest[at..]);
     if command.is_empty() {
         command.push(b'$');
     }

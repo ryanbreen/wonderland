@@ -905,7 +905,7 @@ fn every_name_is_one_word_of_a_command() {
         let start = format!("!cat {folder}/a");
         for name in [
             "a;b", "a&b", "a`b`", "a$(b)", "a'\"b", "a<>|b", "a *?[b]", "a\\b", "a!b", "a%#b",
-            "a~{b,c}", "a\tb", "a\u{e9}",
+            "a~{b,c}", "a\tb", "a\r", "a\u{e9}",
         ] {
             let path = dir.join(name);
             fs::write(&path, name).unwrap();
@@ -916,7 +916,8 @@ fn every_name_is_one_word_of_a_command() {
             run(e, shell).unwrap();
             assert_eq!(e.buffer.line(e.buffer.dot), Some(name.as_bytes()));
             let (_, found) = endings(e, &format!("e {folder}/a"));
-            let read = e.filename(&found[0].text).unwrap();
+            let line = [&found[0].text[..], b" "].concat();
+            let read = e.filename(commands::trimmed(&line)).unwrap();
             assert_eq!(read, path.as_os_str().as_bytes());
             fs::remove_file(&path).unwrap();
         }
@@ -924,7 +925,9 @@ fn every_name_is_one_word_of_a_command() {
         fs::write(dir.join("a\nb"), "").unwrap();
         assert_eq!(e.endings(start.as_bytes()).unwrap().1, []);
     });
-    for name in ["+q", ">>a", "!a", "~/a", " a ", "a\n", "$HOME", "#", "-"] {
+    for name in [
+        "+q", ">>a", "!a", "~/a", " a ", "a\n", "a\r", "a\x0c", "$HOME", "#", "-",
+    ] {
         let escaped = Editor::escaped(name.as_bytes());
         let e = Editor::new(Options {
             ex: true,
