@@ -4,7 +4,7 @@ use crate::NetworkInterface;
 use std::{
     ffi::{c_char, c_void, CStr, CString, OsString},
     io,
-    net::IpAddr,
+    net::{IpAddr, SocketAddr, SocketAddrV6},
     os::unix::ffi::OsStringExt,
     ptr,
 };
@@ -54,6 +54,7 @@ extern "C" {
         head: *mut *mut Address,
     ) -> i32;
     fn freeaddrinfo(head: *mut Address);
+    fn gai_strerror(code: i32) -> *const c_char;
     fn getifaddrs(head: *mut *mut Interface) -> i32;
     fn freeifaddrs(head: *mut Interface);
     fn getnameinfo(
@@ -153,13 +154,17 @@ fn answers(query: &CStr) -> io::Result<Answers> {
         flags: abi::AI_CANONNAME,
         ..Address::default()
     };
+    lookup(query, &hints).map_err(|_| io::ErrorKind::NotFound.into())
+}
+/// The error is the resolver's own number for it.
+fn lookup(query: &CStr, hints: &Address) -> Result<Answers, i32> {
     let mut head = ptr::null_mut();
     // SAFETY: getaddrinfo(3) reads the terminated name and the hints, accepts
     // a null service, and writes one pointer to head. Std's resolver hides
     // the canonical name and rejects names that are not UTF-8.
-    let rc = unsafe { getaddrinfo(query.as_ptr(), ptr::null(), &hints, &mut head) };
+    let rc = unsafe { getaddrinfo(query.as_ptr(), ptr::null(), hints, &mut head) };
     if rc != 0 || head.is_null() {
-        return Err(io::ErrorKind::NotFound.into());
+        return Err(rc);
     }
     Ok(Answers(head))
 }
@@ -167,6 +172,16 @@ fn answers(query: &CStr) -> io::Result<Answers> {
 /// # Safety
 /// `socket` must point to a socket address of `len` bytes.
 unsafe fn numeric(socket: *const c_void, len: u32) -> io::Result<IpAddr> {
+    // SAFETY: the caller vouches for the address.
+    let text = unsafe { written(socket, len) }?;
+    let ip = text.split('%').next().and_then(|ip| ip.parse().ok());
+    ip.ok_or_else(|| io::ErrorKind::InvalidData.into())
+}
+/// An address as text, with the interface of a link-local one after a `%`.
+///
+/// # Safety
+/// `socket` must point to a socket address of `len` bytes.
+unsafe fn written(socket: *const c_void, len: u32) -> io::Result<String> {
     let mut buf = [0u8; 256];
     // SAFETY: the caller vouches for the address. getnameinfo(3) writes at most
     // buf.len() bytes to the private buffer, and a null service of no capacity
@@ -187,8 +202,7 @@ unsafe fn numeric(socket: *const c_void, len: u32) -> io::Result<IpAddr> {
     }
     CStr::from_bytes_until_nul(&buf)
         .ok()
-        .and_then(|s| s.to_str().ok())
-        .and_then(|s| s.split('%').next()?.parse().ok())
+        .and_then(|s| s.to_str().ok().map(String::from))
         .ok_or_else(|| io::ErrorKind::InvalidData.into())
 }
 
@@ -322,6 +336,47 @@ fn loopback_interfaces_are_not_listed() {
     assert!(!listed(&entry(false, false, "192.0.2.7")));
     assert!(!listed(&entry(true, true, "192.0.2.7")));
     assert!(!listed(&entry(true, false, "fe80::1")));
+}
+
+/// The addresses of one kind alone, so that the resolver asks for no other. std's
+/// ToSocketAddrs always asks for both. The words of an error are those that std has.
+pub fn resolve_family(name: &[u8], port: u16, six: bool) -> io::Result<Vec<SocketAddr>> {
+    // The number of the family is in the resolver's own record of an address.
+    let own = answers(if six { c"::1" } else { c"127.0.0.1" })?;
+    let family = own.iter().next().map_or(0, |entry| entry.family);
+    let hints = Address {
+        family,
+        ..Address::default()
+    };
+    let found = lookup(&CString::new(name)?, &hints).map_err(|code| {
+        // SAFETY: gai_strerror(3) takes any number and returns a terminated
+        // string that stays. Std keeps its own call of it to itself.
+        let why = unsafe { CStr::from_ptr(gai_strerror(code)) }.to_string_lossy();
+        io::Error::other(format!("failed to lookup address information: {why}"))
+    })?;
+    let mut addresses = Vec::new();
+    for entry in found.iter() {
+        // SAFETY: a getaddrinfo(3) node has a socket address of the length it
+        // records, live while found is. Std cannot decode a native socket
+        // address.
+        let text = unsafe { written(entry.socket, entry.len) }?;
+        let (ip, zone) = text.split_once('%').unwrap_or((&text, "0"));
+        let address = match ip.parse().map_err(|_| io::ErrorKind::InvalidData)? {
+            IpAddr::V4(ip) => SocketAddr::from((ip, port)),
+            // macOS writes an IPv4 address so for a host without an IPv6 one.
+            IpAddr::V6(ip) if ip.to_ipv4_mapped().is_some() => continue,
+            IpAddr::V6(ip) => {
+                let index = zone.parse().or_else(|_| {
+                    crate::icmp6::interface_index(zone.as_bytes())
+                })?;
+                SocketAddrV6::new(ip, port, 0, index).into()
+            }
+        };
+        if !addresses.contains(&address) {
+            addresses.push(address);
+        }
+    }
+    Ok(addresses)
 }
 
 /// std's ToSocketAddrs requires UTF-8 and omits the canonical name.

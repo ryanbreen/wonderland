@@ -7,7 +7,7 @@ ifquery \- show the configuration of network interfaces
 .br
 .B ifquery
 [\fIoption\fR]...
-.B \-\-list
+.BR \-l ", " \-\-list
 [\fIinterface\fR]...
 .br
 .B ifquery
@@ -25,7 +25,8 @@ The values are those that
 uses: an address is without its prefix, and the options that a method has when
 the file does not name them are there too.
 When the file has an option more than once, the first value has the name, and the
-others follow on lines of their own. Each command has its name.
+others follow on lines of their own. Each command has its name: up for post\-up
+too, and down for pre\-down.
 Nothing is changed.
 .PP
 An
@@ -33,7 +34,7 @@ An
 is written as for ifup(8), and mappings run their scripts in the same way.
 .SH OPTIONS
 .TP
-.B \-\-list
+.BR \-l ", " \-\-list
 Print the names of the interfaces on "auto" lines, or of each
 .I interface
 for which the file has a stanza or a mapping.
@@ -52,7 +53,7 @@ is only a name, no pattern.
 The same as no
 .IR interface .
 This needs
-.B \-\-list
+.BR \-l ", " \-\-list
 or
 .BR \-\-state .
 .TP
@@ -102,6 +103,17 @@ Do not define the interface lo when no stanza has the loopback method.
 .BR \-\-no\-scripts ", " \-\-ignore\-errors
 Accepted for the same command line as ifup.
 They have no effect here, as with the original.
+.TP
+.B \-\-read\-environment
+Take settings from the environment, as
+.I /etc/default/networking
+has them for the boot of Debian.
+EXCLUDE_INTERFACES is a list of patterns for
+.BR \-X ,
+with blanks between them.
+VERBOSE=yes is the same as
+.BR \-v .
+CONFIGURE_INTERFACES has no effect here.
 .TP
 .BR \-h ", " \-\-help
 Print a summary of the options.

@@ -1,5 +1,6 @@
 //! Linux backend: ioctl(2) on a datagram socket, and a NETLINK_ROUTE socket
 //! for each route change.
+use crate::icmp6::{control_header, recvmsg, Header, Vector};
 use std::io::{Error, ErrorKind, Result};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 
@@ -36,6 +37,7 @@ const SOCK_CLOEXEC: i32 = 0x80000;
 const NETLINK_ROUTE: i32 = 0;
 const SOL_NETLINK: i32 = 270;
 const NETLINK_ADD_MEMBERSHIP: i32 = 1;
+const NETLINK_LISTEN_ALL_NSID: i32 = 8;
 const NETLINK_CAP_ACK: i32 = 10;
 const NETLINK_EXT_ACK: i32 = 11;
 const NETLINK_GET_STRICT_CHK: i32 = 12;
@@ -126,7 +128,7 @@ pub fn netlink(protocol: i32, request: &[u8], take: Take) -> Result<()> {
     }
     let mut datagram = vec![0; DATAGRAM];
     loop {
-        let received = receive(&socket, &mut datagram)?;
+        let (received, _) = receive(&socket, &mut datagram)?;
         if received.is_empty() || take(received)? {
             return Ok(());
         }
@@ -135,24 +137,29 @@ pub fn netlink(protocol: i32, request: &[u8], take: Take) -> Result<()> {
 
 /// The most one datagram from the kernel holds.
 const DATAGRAM: usize = 1 << 18;
-/// Wait for the kernel's next datagram on a netlink(7) socket.
-fn receive<'a>(socket: &OwnedFd, datagram: &'a mut [u8]) -> Result<&'a [u8]> {
+/// Wait for the kernel's next datagram on a netlink(7) socket, and return with
+/// it the number of the network namespace that it is of, when that is another.
+fn receive<'a>(socket: &OwnedFd, datagram: &'a mut [u8]) -> Result<(&'a [u8], Option<u32>)> {
     loop {
         let mut from = [0u32; 3];
-        let mut length = 12;
-        // SAFETY: the buffer and the sockaddr_nl are writable for the sizes
-        // given, and length holds the latter's size. With MSG_TRUNC the
-        // kernel still writes no more than the buffer's size.
-        let n = unsafe {
-            recvfrom(
-                socket.as_raw_fd(),
-                datagram.as_mut_ptr(),
-                datagram.len(),
-                MSG_TRUNC,
-                from.as_mut_ptr(),
-                &mut length,
-            )
+        let mut control = [0u64; 8];
+        let mut vector = Vector {
+            base: datagram.as_mut_ptr(),
+            len: datagram.len(),
         };
+        let mut header = Header {
+            name: from.as_mut_ptr().cast(),
+            name_len: 12,
+            vectors: &mut vector,
+            vectors_len: 1,
+            control: control.as_mut_ptr(),
+            control_len: size_of_val(&control),
+            flags: 0,
+        };
+        // SAFETY: the sockaddr_nl, the vector, the datagram, and the control
+        // buffer are distinct live buffers of the lengths given. With
+        // MSG_TRUNC the kernel still writes no more than the buffer's size.
+        let n = unsafe { recvmsg(socket.as_raw_fd(), &mut header, MSG_TRUNC) };
         if n < 0 {
             let error = Error::last_os_error();
             match error.raw_os_error() {
@@ -161,7 +168,7 @@ fn receive<'a>(socket: &OwnedFd, datagram: &'a mut [u8]) -> Result<&'a [u8]> {
                 _ => return Err(error),
             }
         }
-        if length != 12 || from[0] != AF_NETLINK as u32 {
+        if header.name_len != 12 || from[0] != AF_NETLINK as u32 {
             return Err(ErrorKind::InvalidData.into());
         }
         // Another process may write to this socket's port: only port 0 is
@@ -169,14 +176,26 @@ fn receive<'a>(socket: &OwnedFd, datagram: &'a mut [u8]) -> Result<&'a [u8]> {
         if from[1] != 0 {
             continue;
         }
-        return datagram
-            .get(..n as usize)
+        // The only control message that is ever asked for, whose data is an int.
+        let control: Vec<u8> = control
+            .iter()
+            .flat_map(|w| w.to_ne_bytes())
+            .take(header.control_len)
+            .collect();
+        let namespace = control_header(&control)
+            .filter(|h| (h.1, h.2) == (SOL_NETLINK, NETLINK_LISTEN_ALL_NSID))
+            .and_then(|_| control.get(16..20)?.try_into().ok())
+            .map(u32::from_ne_bytes);
+        let whole = datagram.get(..n as usize);
+        return whole
+            .map(|d| (d, namespace))
             .ok_or(ErrorKind::InvalidData.into());
     }
 }
 
-/// A socket that belongs to multicast groups, and room for a datagram.
-pub struct Listener(OwnedFd, Vec<u8>);
+/// A socket that belongs to multicast groups, room for a datagram, and the
+/// network namespace of the last one.
+pub struct Listener(OwnedFd, Vec<u8>, Option<u32>);
 impl Listener {
     pub fn join(protocol: i32, groups: &[u32]) -> Result<Self> {
         let socket = open(AF_NETLINK, SOCK_RAW, protocol)?;
@@ -202,9 +221,31 @@ impl Listener {
                 return Err(Error::last_os_error());
             }
         }
-        Ok(Self(socket, vec![0; DATAGRAM]))
+        Ok(Self(socket, vec![0; DATAGRAM], None))
+    }
+    pub fn everywhere(&self) -> Result<()> {
+        let fd = self.0.as_raw_fd();
+        let on = 1i32;
+        // SAFETY: the option value is one readable int for this call.
+        match unsafe {
+            setsockopt(
+                fd,
+                SOL_NETLINK,
+                NETLINK_LISTEN_ALL_NSID,
+                (&raw const on).cast(),
+                4,
+            )
+        } {
+            0 => Ok(()),
+            _ => Err(Error::last_os_error()),
+        }
+    }
+    pub fn namespace(&self) -> Option<u32> {
+        self.2
     }
     pub fn next(&mut self) -> Result<Vec<u8>> {
-        receive(&self.0, &mut self.1).map(Into::into)
+        let (datagram, namespace) = receive(&self.0, &mut self.1)?;
+        self.2 = namespace;
+        Ok(datagram.into())
     }
 }

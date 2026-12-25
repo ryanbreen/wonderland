@@ -1,0 +1,8 @@
+Trying "9.{wildcard}.{wildcard}.{wildcard}.{wildcard}.{wildcard}.0.0.0.8.b.d.0.1.0.0.2.ip6.arpa"
+Using domain server:
+Name: {loopback}
+Address: {loopback}#29461
+Aliases: 
+
+Host 9.{wildcard}.{wildcard}.{wildcard}.{wildcard}.{wildcard}.0.0.0.8.b.d.0.1.0.0.2.ip6.arpa not found: 3(NXDOMAIN)
+Received 148 bytes from {loopback}#29461 in {time} ms

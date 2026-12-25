@@ -3,6 +3,7 @@ link set dev test2 addrgenmode none
 link set dev test2 up arp off multicast off allmulticast on promisc on dynamic on group 7 alias tested
 link property add dev test2 altname test-alias
 link show test-alias
+link set dev test2 xdp off
 link set dev test2 down
 link set dev test2 name test3 mode dormant state dormant netns 1
 link add link test0 name test4 type vlan id 7

@@ -7,6 +7,7 @@ use crate::{
     session::{Session, Wish},
     terminal::{say, settings, Event, Input, Signals},
 };
+use bu_inet::{lookup_reason, Family};
 use bu_sys::{
     signal::{kill, sigaction, Sigaction, SIGINT, SIGQUIT, SIGTSTP},
     socket::{
@@ -75,15 +76,6 @@ enum End {
     Signal(i32),
 }
 
-/// The text of an error, as the C library of the reference has it.
-fn lookup(error: &io::Error) -> &'static str {
-    let text = bu_diag::file_error(error);
-    match text.contains("Try again") || text.contains("Temporary failure") {
-        true => "Temporary failure in name resolution",
-        false => "Name or service not known",
-    }
-}
-
 impl Client {
     pub fn connected(&self) -> bool {
         self.link.is_some()
@@ -122,40 +114,38 @@ impl Client {
                 return self.failed(host, word, "Servname not supported for ai_socktype");
             }
         };
-        let mut addresses = match bu_inet::endpoints(host, port) {
+        let family = match self.way.four {
+            Some(true) => Family::V4,
+            Some(false) => Family::V6,
+            None => Family::Any,
+        };
+        let mut addresses = match bu_inet::endpoints_of(host, port, family) {
             Ok(addresses) => addresses,
-            Err(e) => return self.failed(host, word, lookup(&e)),
+            Err(e) => return self.failed(host, word, lookup_reason(&e)),
         };
         // A name for this machine itself means IPv6 first, whichever way the file has them.
         let own = |address: &SocketAddr| address.ip() == Ipv6Addr::LOCALHOST;
         addresses.sort_by_key(|address| !own(address));
-        let four = self.way.four;
-        let wanted = |address: &SocketAddr| four.is_none_or(|four| address.is_ipv4() == four);
-        let family = "Address family for hostname not supported";
         // The name of this machine can have an address of each kind.
         let mut locals = Vec::new();
         if let Some(name) = &self.way.local {
-            let found = bu_inet::endpoints(name, 0).map_err(|e| lookup(&e));
-            let reason = match found {
-                Ok(found) => {
-                    locals.extend(found.into_iter().filter(wanted));
-                    family
+            let found = bu_inet::endpoints_of(name, 0, family).map_err(|e| lookup_reason(&e));
+            match found {
+                Ok(found) => locals.extend(found),
+                Err(reason) => {
+                    let reason = reason.as_bytes();
+                    say(&[b"Could not resolve ", &name[..], b": ", reason, b"\n"].concat())?;
+                    return Ok(Next::Stay);
                 }
-                Err(reason) => reason,
-            };
-            if locals.is_empty() {
-                let reason = reason.as_bytes();
-                say(&[b"Could not resolve ", &name[..], b": ", reason, b"\n"].concat())?;
-                return Ok(Next::Stay);
             }
         }
         let from = |address: &SocketAddr| {
             let same = |local: &&SocketAddr| local.is_ipv4() == address.is_ipv4();
             locals.iter().find(same).copied()
         };
-        addresses.retain(|to| wanted(to) && (locals.is_empty() || from(to).is_some()));
+        addresses.retain(|to| locals.is_empty() || from(to).is_some());
         if addresses.is_empty() {
-            return self.failed(host, word, family);
+            return self.failed(host, word, "Address family for hostname not supported");
         }
         let Some(stream) = self.connect(&addresses, from)? else {
             return Ok(Next::Stay);

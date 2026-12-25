@@ -1,7 +1,7 @@
 //! IPv4 echo requests with separate send and final-reply deadlines, and the
 //! IPv6 form of ping -6 and ping6.
 #![forbid(unsafe_code)]
-use bu_inet::echo::{destination, Kind, Message, Sent, Session, What};
+use bu_inet::echo::{named, Kind, Message, Sent, Session, What};
 use bu_opt::{
     Arg::{Flag, Required},
     Spec,
@@ -14,7 +14,7 @@ use bu_sys::{
 use std::{
     ffi::{OsStr, OsString},
     io::{self, Write},
-    net::{Ipv4Addr, SocketAddr},
+    net::Ipv4Addr,
     os::fd::AsFd,
     path::Path,
     process::ExitCode,
@@ -539,9 +539,9 @@ impl<'a> Run<'a> {
         show::options(out, names, &m.options, o.verbose)
     }
 
-    fn totals(&self, out: &mut impl Write, host: &OsStr, sent: u64) -> io::Result<()> {
+    fn totals(&self, out: &mut impl Write, name: &[u8], sent: u64) -> io::Result<()> {
         write!(out, "--- ")?;
-        out.write_all(host.as_encoded_bytes())?;
+        out.write_all(name)?;
         writeln!(out, " ping statistics ---")?;
         let received = self.received;
         write!(out, "{sent} packets transmitted, {received} packets received, ")?;
@@ -578,14 +578,14 @@ fn open(o: &Options, number: usize) -> io::Result<Session> {
 }
 
 /// Ping one host. NUMBER is its place among those on the command line.
-fn run(o: &Options, host: &OsStr, ip: Ipv4Addr, number: usize) -> io::Result<bool> {
+fn run(o: &Options, (name, ip): (&[u8], Ipv4Addr), number: usize) -> io::Result<bool> {
     let mut session = open(o, number)?;
     let mut run = Run::new(o);
     let mut out = bu_sys::stdout();
     let start = caught(SIGINT);
     sigaction(SIGINT, Some(&Sigaction::counted()), None)?;
     write!(out, "PING ")?;
-    out.write_all(host.as_encoded_bytes())?;
+    out.write_all(name)?;
     write!(out, " ({ip}): ")?;
     match o.kind {
         Kind::Timestamp => writeln!(out, "sending timestamp requests")?,
@@ -644,20 +644,24 @@ fn run(o: &Options, host: &OsStr, ip: Ipv4Addr, number: usize) -> io::Result<boo
     if o.kind == Kind::Mask {
         return Ok(true);
     }
-    run.totals(&mut out, host, sent)?;
+    run.totals(&mut out, name, sent)?;
     Ok(run.received > 0 || o.kind == Kind::Timestamp)
 }
 
-/// Each host in turn. The first one's address is known already.
-fn all(o: &Options, first: Ipv4Addr) -> Result<ExitCode, OsString> {
+/// Each host in turn. The first one's name and address are known already.
+fn all(o: &Options, first: (Vec<u8>, Ipv4Addr)) -> Result<ExitCode, OsString> {
     let start = caught(SIGINT);
     let mut good = true;
     for (index, host) in o.hosts.iter().enumerate() {
-        let ip = match index {
-            0 => first,
-            _ => destination(host).map_err(|_| UNKNOWN)?,
+        let own;
+        let (name, ip) = match index {
+            0 => &first,
+            _ => {
+                own = named(host).map_err(|_| UNKNOWN)?;
+                &own
+            }
         };
-        good &= run(o, host, ip, index).map_err(|e| bu_inet::reason(&e))?;
+        good &= run(o, (name, *ip), index).map_err(|e| bu_inet::reason(&e))?;
         if caught(SIGINT) != start {
             break;
         }
@@ -670,24 +674,25 @@ fn all(o: &Options, first: Ipv4Addr) -> Result<ExitCode, OsString> {
 }
 
 enum Host {
-    Four(Ipv4Addr),
+    /// Its canonical name, and its first IPv4 address.
+    Four(Vec<u8>, Ipv4Addr),
     /// Its addresses are all IPv6 ones.
     Six,
 }
-/// Look a host up, once when it is not there.
-fn find(host: &OsStr) -> Option<Host> {
-    let found = bu_inet::endpoints(host.as_encoded_bytes(), 0).ok()?;
-    let four = found.iter().find_map(|address| match address {
-        SocketAddr::V4(address) => Some(Host::Four(*address.ip())),
-        SocketAddr::V6(_) => None,
-    });
-    four.or_else(|| six::has_address(host).then_some(Host::Six))
+/// Look a host up. Only one without an IPv4 address is asked for again, unless
+/// `four` says that no other will do: a server that fails or loses the first
+/// question can still know the IPv6 address.
+fn find(host: &OsStr, four: bool) -> Option<Host> {
+    match named(host) {
+        Ok((name, ip)) => Some(Host::Four(name, ip)),
+        Err(_) => (!four && six::has_address(host)).then_some(Host::Six),
+    }
 }
 
 /// The form of a command line that does not ask for IPv6.
 enum Form<'a> {
     Version,
-    Four(Options<'a>, Ipv4Addr),
+    Four(Options<'a>, (Vec<u8>, Ipv4Addr)),
     Six,
 }
 impl<'a> Form<'a> {
@@ -697,17 +702,17 @@ impl<'a> Form<'a> {
         let o = match Options::parse(args) {
             Ok(o) => o,
             Err(e) => {
-                let only_six = |host: &&OsStr| matches!(find(host), Some(Host::Six));
+                let only_six = |host: &&OsStr| matches!(find(host, false), Some(Host::Six));
                 return six::operand(args).filter(only_six).map(|_| Self::Six).ok_or(e);
             }
         };
         if o.version {
             return Ok(Self::Version);
         }
-        match find(o.hosts[0]) {
-            Some(Host::Four(ip)) => Ok(Self::Four(o, ip)),
-            Some(Host::Six) if !o.ipv4 => Ok(Self::Six),
-            _ => Err(UNKNOWN.into()),
+        match find(o.hosts[0], o.ipv4) {
+            Some(Host::Four(name, ip)) => Ok(Self::Four(o, (name, ip))),
+            Some(Host::Six) => Ok(Self::Six),
+            None => Err(UNKNOWN.into()),
         }
     }
 }
@@ -743,7 +748,7 @@ pub fn main(mut argv: impl Iterator<Item = OsString>) -> ExitCode {
             let line = bu_diag::version_line("ping", version);
             Ok(bu_sys::finish("ping", writeln!(bu_sys::stdout(), "{line}")))
         }
-        Form::Four(o, ip) => all(&o, ip),
+        Form::Four(o, first) => all(&o, first),
         Form::Six => Ok(six::main("ping", version, &args)),
     });
     match result {

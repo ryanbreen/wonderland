@@ -1094,6 +1094,7 @@ dependencies = [
  "bu-diag",
  "bu-idn",
  "bu-inet",
+ "bu-sys",
  "bu-time",
 ]
 
@@ -3073,9 +3074,11 @@ dependencies = [
  "bu-diag",
  "bu-dns",
  "bu-hash",
+ "bu-http",
  "bu-inet",
  "bu-sys",
  "bu-time",
+ "bu-tls",
  "libbreenix",
 ]
 

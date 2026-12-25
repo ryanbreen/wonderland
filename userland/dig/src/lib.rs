@@ -4,6 +4,8 @@ mod ask;
 mod options;
 mod show;
 mod tsig;
+mod way;
+mod yaml;
 
 use ask::{Outcome, Reply};
 use bu_dns::{
@@ -13,15 +15,15 @@ use bu_dns::{
     text,
     wire::{self, Message, Record, NS, SOA},
 };
-use options::{Lookup, Parser, Session, Stop};
+use options::{configured, Lookup, Parser, Session, Stop};
 use std::{
     cell::RefCell,
     ffi::{OsStr, OsString},
     io::{self, IsTerminal, Read, Write},
+    net::Ipv6Addr,
     os::unix::ffi::{OsStrExt, OsStringExt},
     process::ExitCode,
 };
-
 
 thread_local! {
     /// The command line that dig shows before its first output.
@@ -39,7 +41,13 @@ fn date() -> String {
 impl Session {
     /// Show the command line, once.
     fn greet(&self) {
-        if let Some(text) = GREETING.take().filter(|_| !self.short) {
+        if !self.short {
+            self.introduce();
+        }
+    }
+    /// The same even with +short, which hides it only from an answer.
+    fn introduce(&self) {
+        if let Some(text) = GREETING.take() {
             say(&text);
         }
     }
@@ -58,7 +66,8 @@ impl Session {
                     let more = if self.found == 1 { "" } else { "s" };
                     text += &format!("; ({} server{more} found)\n", self.found);
                 }
-                text += ";; global options: +cmd\n";
+                let short = if self.brief { " +short" } else { "" };
+                text += &format!(";; global options:{short} +cmd\n");
             }
         }
         GREETING.set(self.command.then_some(text));
@@ -70,12 +79,28 @@ impl Session {
         }
     }
     fn place(&self, reply: &Reply) -> String {
-        let place = talk::place(reply.server.at(self.port));
+        let place = talk::place(reply.address);
         format!("{place}({})", reply.server.name)
     }
     /// Show a reply, and how it came.
     fn reply(&self, l: &Lookup, reply: &Reply) {
         let mut out = String::new();
+        if self.yaml && reply.transfer.is_none() {
+            let (trip, sent) = (reply.trip(), reply.cookie.as_deref());
+            let brief = self.short || l.brief;
+            say(&yaml::message(
+                &reply.message,
+                l,
+                self,
+                &trip,
+                sent,
+                None,
+                brief,
+            ));
+        }
+        if self.yaml && !self.short {
+            return;
+        }
         if self.short {
             if reply.transfer.is_none() {
                 let ip = talk::address(reply.server.address);
@@ -101,12 +126,24 @@ impl Session {
                 true => format!("{} usec", reply.elapsed.as_micros()),
                 false => format!("{} msec", reply.elapsed.as_millis()),
             };
-            let transport = if reply.tcp { "TCP" } else { "UDP" };
+            let transport = l.travel.name(reply.way);
             out += &format!(
-                ";; Query time: {time}\n;; SERVER: {} ({transport})\n;; WHEN: {}\n",
-                self.place(reply),
-                date()
+                ";; Query time: {time}\n;; SERVER: {} ({transport})\n",
+                self.place(reply)
             );
+            if let Some(proxy) = &l.travel.proxy {
+                let plain = if proxy.ahead && reply.way.secure() {
+                    " (plain)"
+                } else {
+                    ""
+                };
+                out += &format!(";; CLIENT PROXY HEADER{plain}: ");
+                out += &match proxy.ends.map(|ends| ends.map(talk::place)) {
+                    Some([from, to]) => format!("source: {from}, destination: {to}\n"),
+                    None => "LOCAL\n".into(),
+                };
+            }
+            out += &format!(";; WHEN: {}\n", date());
             out += &match reply.transfer {
                 Some([records, messages]) => format!(
                     ";; XFR size: {records} records (messages {messages}, bytes {})\n",
@@ -133,7 +170,7 @@ impl Session {
     /// The servers of a lookup: its own, or the resolver's.
     fn servers(&self, l: &Lookup, config: &bu_dns::Resolver) -> Vec<Server> {
         let mut servers = match &l.servers[..] {
-            [] => bu_dns::ask::resolver(config, self.port, self.families()),
+            [] => bu_dns::ask::resolver(config, 0, self.families()),
             given => given.to_vec(),
         };
         self.families().acceptable(&mut servers);
@@ -143,9 +180,11 @@ impl Session {
     fn run(&self, l: &Lookup) -> Result<bool, Stop> {
         let mut l = l.clone();
         let l = &mut l;
-        let letters = l.idn.map_or_else(bu_dns::ask::letters, |on| on && wide());
-        l.style.letters = letters && (l.idn.is_some() || io::stdout().is_terminal());
-        let resolver = bu_dns::Resolver::load(self.port);
+        let [letters, shown] = l.idn.map(|on| on.map(|on| on && wide()));
+        let letters = letters.unwrap_or_else(bu_dns::ask::letters);
+        l.style.letters =
+            shown.unwrap_or_else(|| bu_dns::ask::letters() && io::stdout().is_terminal());
+        let resolver = configured()?;
         let servers = self.servers(l, &resolver);
         if servers.is_empty() {
             return Ok(true);
@@ -191,9 +230,23 @@ impl Session {
                 Outcome::Reply(reply) => reply,
                 other => return Ok(matches!(other, Outcome::Told)),
             };
-            if l.ns_search {
-                self.name_servers(l, &reply.message, &name, &text)?;
+            if l.prefixes {
+                let mut l = l.clone();
+                let shown = std::mem::replace(&mut l.answer, false);
+                (l.authority, l.additional) = (false, false);
+                if self.yaml {
+                    self.reply(&l, &reply);
+                }
+                for (prefix, size) in prefixes(&reply.message).iter().filter(|_| shown) {
+                    say(&format!("{prefix}/{size}\n"));
+                }
+                if !self.yaml {
+                    self.reply(&l, &reply);
+                }
                 return Ok(true);
+            }
+            if l.ns_search {
+                return self.name_servers(l, &reply.message, &name, &text);
             }
             // Only a name that does not exist gives way to the next one.
             let failed = reply.message.rcode() == 3;
@@ -212,18 +265,26 @@ impl Session {
         m: &Message,
         records: impl Iterator<Item = &'a Record>,
     ) -> Result<Vec<Server>, Stop> {
-        let found = self.families().delegated(m, records, self.port);
+        let found = self.families().delegated(m, records, 0);
         found.map_err(|why| Stop::new(1, why))
     }
-    /// The SOA record that each of a zone's name servers has.
-    fn name_servers(&self, l: &Lookup, m: &Message, name: &[u8], text: &str) -> Result<(), Stop> {
+    /// The SOA record that each of a zone's name servers has. Each is asked
+    /// once, and it is a failure when none answers.
+    fn name_servers(&self, l: &Lookup, m: &Message, name: &[u8], text: &str) -> Result<bool, Stop> {
         let mut soa = l.clone();
         (soa.ty, soa.recurse, soa.ns_search) = (SOA, false, false);
-        for server in self.delegated(m, m.sections[0].iter())? {
+        (soa.tries, soa.quiet) = (1, true);
+        let servers = self.delegated(m, m.sections[0].iter())?;
+        let mut reached = servers.is_empty();
+        for server in servers {
             GREETING.set(None);
             let Outcome::Reply(reply) = self.ask(&soa, name, text, &[server])? else {
                 continue;
             };
+            reached = true;
+            if self.yaml {
+                self.reply(&soa, &reply);
+            }
             let ip = talk::address(reply.server.address);
             let from = format!(" from server {ip} in {}.", self.took(&reply));
             for r in reply.message.sections[0].iter().filter(|r| r.ty == SOA) {
@@ -235,7 +296,10 @@ impl Session {
                 say(&format!("SOA {}{from}\n", text::rdata(r, &layout)));
             }
         }
-        Ok(())
+        if !reached {
+            talk::note(";; NS servers could not be reached\n");
+        }
+        Ok(reached)
     }
     /// Follow the delegations from the root to the servers that know the name.
     fn trace(
@@ -249,7 +313,7 @@ impl Session {
         (root.ty, root.class, root.recurse) = (NS, 1, true);
         for level in 0..32 {
             let reply = match level {
-                0 => self.ask(&root, &[0], ".", &servers)?,
+                0 => self.ask(&root, &[0], text, &servers)?,
                 _ => self.ask(l, name, text, &servers)?,
             };
             let reply = match reply {
@@ -271,6 +335,7 @@ impl Session {
     }
     /// Run a command line's lookups. The last of them gives the exit status.
     fn all(&self, lookups: &[Lookup]) -> Result<u8, Stop> {
+        talk::strict(self.yaml);
         let mut status = 0;
         for l in lookups {
             status = if self.run(l)? { 0 } else { 9 };
@@ -278,6 +343,35 @@ impl Session {
         }
         Ok(status)
     }
+}
+/// The prefixes of IPv6 behind which a server's network has IPv4. They stand in
+/// front of the two addresses that ipv4only.arpa has there (RFC 7050).
+fn prefixes(m: &Message) -> Vec<(Ipv6Addr, usize)> {
+    let mut seen: Vec<([u8; 16], usize, u8)> = Vec::new();
+    let mut found = Vec::new();
+    let addresses = m.sections[0].iter().filter(|r| r.ty == wire::AAAA);
+    for ip in addresses.filter_map(|r| <[u8; 16]>::try_from(&r.data[..]).ok()) {
+        for size in [32, 40, 48, 56, 64, 96] {
+            let (before, after) = ip.split_at(size / 8);
+            // The byte from bit 64 on is not a part of the address behind the
+            // prefix (RFC 6052 section 2.2).
+            let gap = if size < 96 { 8 - size / 8 } else { after.len() };
+            let parts = after.iter().enumerate().filter(|(at, _)| *at != gap);
+            let inside: Vec<_> = parts.take(4).map(|(_, b)| *b).collect();
+            let [192, 0, 0, last @ (170 | 171)] = inside[..] else {
+                continue;
+            };
+            let mut prefix = [0; 16];
+            prefix[..before.len()].copy_from_slice(before);
+            let whole = (Ipv6Addr::from(prefix), size);
+            // One of the two alone can be there by chance.
+            if seen.contains(&(prefix, size, last ^ 1)) && !found.contains(&whole) {
+                found.push(whole);
+            }
+            seen.push((prefix, size, last));
+        }
+    }
+    found
 }
 /// The words of a line from ~/.digrc or a batch file.
 fn split(line: &[u8]) -> Vec<Vec<u8>> {
@@ -353,7 +447,7 @@ fn batch(session: &mut Session, text: &[u8], mut status: u8, mut first: bool) ->
     Ok(status)
 }
 fn dig(words: &[Vec<u8>]) -> Result<u8, Stop> {
-    let mut session = Session::default();
+    let mut session = Session::new()?;
     let skip = words.iter().any(|w| {
         // -r may stand among other letters, before one that takes a value.
         w.strip_prefix(b"-").is_some_and(|w| {
@@ -453,16 +547,18 @@ mod tests {
             assert_eq!(found(&s, &none), list(&[]));
         }
     }
-    /// The query over TCP could leave from another address than -b's.
+    /// Another address than -b's would tell the server of another client.
     #[test]
-    fn a_truncated_reply_is_not_asked_again_without_the_source_address() {
+    fn a_truncated_reply_is_asked_for_again_from_the_same_address() {
         let server = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
         let address = server.local_addr().unwrap();
-        // A second query would find the port closed.
-        let _tcp = std::net::TcpListener::bind(address).unwrap();
+        let listener = std::net::TcpListener::bind(address).unwrap();
+        let any = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let source = any.local_addr().unwrap();
+        drop(any);
         let session = Session {
-            port: address.port(),
-            source: Some("127.0.0.1:0".parse().unwrap()),
+            port: Some(address.port()),
+            source: Some(source),
             short: true,
             ..Session::default()
         };
@@ -472,19 +568,39 @@ mod tests {
             // A reply (QR) that is cut short (TC).
             packet[2] = 0x82;
             server.send_to(&packet[..n], client).unwrap();
+            let (stream, again) = listener.accept().unwrap();
+            let mut stream = talk::Stream(stream);
+            let mut whole = stream.message().unwrap();
+            whole[2] = 0x80;
+            stream.send(&whole).unwrap();
+            [client, again]
         });
         let name = Server {
             address,
             name: "one".into(),
         };
         let lookup = Lookup::default();
-        let stop = session.ask(&lookup, b"\x03one\0", "one", &[name]).err();
-        worker.join().unwrap();
-        let text = String::from_utf8(stop.expect("the lookup must stop").text).unwrap();
-        assert!(text.contains("-b is not supported over TCP"), "{text}");
+        let outcome = session.ask(&lookup, b"\x03one\0", "one", &[name]);
+        assert_eq!(worker.join().unwrap(), [source; 2]);
+        assert!(matches!(outcome, Ok(Outcome::Reply(_))));
+    }
+    /// As in the original, whose replies to class ANY have the class of the zone.
+    #[test]
+    fn any_class_takes_the_class_of_the_first_record() {
+        let read = |asked: u8, classes: &[u8]| {
+            let mut bytes = vec![0, 7, 0x84, 0, 0, 1, 0, classes.len() as u8, 0, 0, 0, 0];
+            bytes.extend([0, 0, 1, 0, asked]);
+            for class in classes {
+                bytes.extend([0, 0, 1, 0, *class, 0, 0, 0, 60, 0, 4, 192, 0, 2, 1]);
+            }
+            Message::read(&bytes).broken.is_none()
+        };
+        assert!(read(255, &[1, 1]) && read(255, &[3]) && read(1, &[1]));
+        assert!(!read(255, &[1, 3]) && !read(1, &[3]));
     }
     /// A server can send anything. Whatever a record holds, and wherever a
-    /// message ends, dig shows it or says that it cannot.
+    /// message ends, dig shows it or says that it cannot. Nothing of it is a
+    /// command to the terminal, or a line that dig did not begin.
     #[test]
     fn no_reply_can_stop_the_program() {
         let mut state = 0x2545_f491_4f6c_dd1du64;
@@ -517,8 +633,12 @@ mod tests {
                 bytes.truncate(bytes.len() - random() as usize % 20);
                 let message = Message::read(&bytes);
                 for l in [&wide, &plain] {
-                    show::message(&message, l, &session, false, Some(&data), None);
-                    show::short(&message, l, &session, "", false);
+                    let text = show::message(&message, l, &session, false, Some(&data), None);
+                    let short = show::short(&message, l, &session, "", false);
+                    for text in [text, short] {
+                        let fine = |c: char| matches!(c, '\n' | '\t') || !c.is_control();
+                        assert!(text.chars().all(fine), "{ty}: {text:?}");
+                    }
                 }
             }
         }

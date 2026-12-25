@@ -124,7 +124,7 @@ fn resolve(host: &OsStr) -> Result<Target, Stop> {
     if text.is_empty() || text.contains([':', '%']) {
         return Err(unknown());
     }
-    match bu_inet::endpoints(host.as_encoded_bytes(), 0) {
+    match bu_inet::endpoints_of(host.as_encoded_bytes(), 0, bu_inet::Family::V6) {
         Ok(addresses) => addresses
             .into_iter()
             .find_map(|address| match address {
@@ -132,11 +132,7 @@ fn resolve(host: &OsStr) -> Result<Target, Stop> {
                 SocketAddr::V4(_) => None,
             })
             .ok_or_else(wrong_family),
-        // glibc's words for EAI_AGAIN, and then musl's.
-        Err(error) if ["Temporary failure", "Try again"].iter().any(|words| bu_diag::file_error(&error).contains(words)) => {
-            Err(fail("Temporary failure in name resolution"))
-        }
-        Err(_) => Err(unknown()),
+        Err(error) => Err(fail(bu_inet::lookup_reason(&error))),
     }
 }
 

@@ -25,6 +25,7 @@
 //! - The search list ends at a domain about which no server says anything. The
 //!   name as it is has its place before or after the list in any case.
 use crate::{
+    endpoint::NO_ADDRESS,
     message::{self, Name, Reader},
     Family, Resolver,
 };
@@ -87,17 +88,20 @@ pub fn host(name: &[u8]) -> io::Result<(Vec<u8>, Vec<IpAddr>)> {
     }
     match first {
         Some(first) => Ok((first, order(found))),
-        None => lookup(name),
+        None => lookup(name, Family::Any),
     }
 }
 
 /// A host that the hosts file does not list.
 #[cfg(any(test, all(target_os = "linux", target_env = "musl")))]
-pub fn lookup(name: &[u8]) -> io::Result<(Vec<u8>, Vec<IpAddr>)> {
+pub fn lookup(name: &[u8], family: Family) -> io::Result<(Vec<u8>, Vec<IpAddr>)> {
     if let Some(ip) = crate::inet_aton(name) {
+        if family == Family::V6 {
+            return Err(failure(crate::endpoint::OTHER_FAMILY));
+        }
         return Ok((name.to_vec(), vec![ip.into()]));
     }
-    find(name, &resolver(), Family::Any).map(|host| (host.name, order(host.addresses)))
+    find(name, &resolver(), family).map(|host| (host.name, order(host.addresses)))
 }
 /// Where and how names are asked for here: resolv.conf(5), its two words in the
 /// environment, and what holds without a word.
@@ -188,7 +192,7 @@ pub fn find(name: &[u8], rules: &Resolver, family: Family) -> io::Result<Host> {
             Answer::Nowhere => return Err(again()),
             Answer::Bare => {
                 bare = true;
-                failure(BARE)
+                failure(NO_ADDRESS)
             }
             Answer::Unknown => unknown(),
             answer => {
@@ -204,12 +208,11 @@ pub fn find(name: &[u8], rules: &Resolver, family: Family) -> io::Result<Host> {
     // The name as it is counts for more than what the list makes of it, when it
     // comes first.
     Err(own.unwrap_or_else(|| match (bare, failed) {
-        (true, _) => failure(BARE),
+        (true, _) => failure(NO_ADDRESS),
         (_, true) => again(),
         _ => unknown(),
     }))
 }
-const BARE: &str = "No address associated with hostname";
 
 /// One reply, as far as it matters here. The first four settle a question.
 enum Reply {
