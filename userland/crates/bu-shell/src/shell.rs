@@ -298,6 +298,8 @@ pub struct Shell {
     pub announced: bool,
     /// Whether this process was started for the command that it runs next.
     pub starts: bool,
+    /// Whether the words of that command are expanded.
+    pub outside: bool,
     /// The status from before the last `return`.
     pub before_return: i32,
     /// The status that the last action of a trap ended with.
@@ -501,6 +503,7 @@ impl Shell {
             running: None,
             announced: false,
             starts: false,
+            outside: false,
             before_return: 0,
             ignored_names: None,
             strings: None,
@@ -1199,7 +1202,7 @@ impl Shell {
         self.loops = 0;
         self.trapped = None;
         self.redirected = 0;
-        self.subshells += 1;
+        self.subshells += usize::from(!std::mem::take(&mut self.outside));
         self.random.set(first_random(std::process::id()));
     }
 

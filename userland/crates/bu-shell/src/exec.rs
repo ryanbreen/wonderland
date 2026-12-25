@@ -520,6 +520,7 @@ impl Shell {
         self.start_stages(&mut job, others.len(), true, Some(writer), &|shell, i| {
             // A reader here would hide the end of the last command.
             sys::close(end);
+            shell.outside = matches!(others[i].kind, Kind::Simple(_));
             shell.stage(&others[i], refused[i])
         })?;
         self.announced = false;
@@ -559,6 +560,8 @@ impl Shell {
         self.line = self.counted(commands[0].line);
         let text = pipeline.text.clone();
         let job = self.launch(commands.len(), text, foreground, &|shell, i| {
+            // The words of a simple command there count as those of the shell.
+            shell.outside = foreground && matches!(commands[i].kind, Kind::Simple(_));
             shell.stage(&commands[i], refused[i])
         });
         self.announced = false;
@@ -1310,6 +1313,7 @@ impl Shell {
                 }
             }
         }
+        self.outside = false;
         let scope = self.saved.len();
         if words.is_empty() {
             return self.assign_only(simple, redirects);

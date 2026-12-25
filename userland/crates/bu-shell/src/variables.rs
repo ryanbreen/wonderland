@@ -609,7 +609,7 @@ impl Shell {
                     .map(|status| status.to_string().into())
                     .collect(),
             ),
-            Own::Subshell => text(self.subshells.to_string()),
+            Own::Subshell => text((self.subshells - usize::from(self.outside)).to_string()),
         }
     }
 

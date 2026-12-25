@@ -2,3 +2,4 @@ declare x; declare -p x; declare x=1; declare -p x; declare -i i=3+4; i+=1; echo
 echo $?
 declare -lu q=Ab; declare -p q; declare +i i; i=1+1; echo $i; export -n ex; readonly zz=1; readonly zz; echo $?; typeset -p zz; declare -f nofn; echo $?; declare -F nofn; echo $?
 declare -fx nofn; echo $?; f2() { :; }; declare -fi f2; echo $?
+f() { :; }; f=v; declare +fp f; g() { local +f f=in; echo $f; }; g; typeset +p f; typeset +F f; echo $?

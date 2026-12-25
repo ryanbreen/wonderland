@@ -123,6 +123,12 @@ fn options<'a>(
         }
         rest = &rest[1..];
     }
+    // `+p` shows as `-p` does. After a plus sign, the letters that say where
+    // to look leave the usual place.
+    if wanted.off.contains(&b'p') {
+        wanted.on.push(b'p');
+    }
+    wanted.off.retain(|letter| !b"fFgIp".contains(letter));
     Ok((wanted, rest))
 }
 
@@ -134,11 +140,16 @@ pub fn declare(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     } else {
         "[-aAfFgiIlnrtux] [name[=value] ...] or declare -p [-aAfFilnrtux] [name ...]"
     };
-    let (mut wanted, names) =
-        match options(shell, args, b"aAcfFgiIlnprtux", b"aAcilnrtux", synopsis) {
-            Ok(found) => found,
-            Err(status) => return Ok(status),
-        };
+    let (mut wanted, names) = match options(
+        shell,
+        args,
+        b"aAcfFgiIlnprtux",
+        b"aAcfFgiIlnprtux",
+        synopsis,
+    ) {
+        Ok(found) => found,
+        Err(status) => return Ok(status),
+    };
     if local && shell.frames.is_empty() {
         shell.error(b"local: can only be used in a function");
         return Ok(1);
