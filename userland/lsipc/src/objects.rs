@@ -2,13 +2,14 @@
 //! as the cells of a table.
 use super::{Kind, NAME};
 use bu_proc::Proc;
+use bu_sys::OpenFlags;
 use bu_sys::sysinfo::{ipc_ctl, ipc_entries, ipc_key, semaphore_status, Ipc, Query};
 use bu_table::{Column, Table};
 use bu_time::{Timestamp, Zone};
 use std::{
     fs::{self, File},
     io::{self, Read},
-    os::unix::fs::MetadataExt,
+    os::unix::fs::{MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -218,10 +219,21 @@ impl View {
     fn posix(&self, kind: Kind, entry: &fs::DirEntry) -> Option<Object> {
         let file = entry.file_name().into_encoded_bytes();
         let semaphore = file.strip_prefix(b"sem.");
-        let status = fs::metadata(entry.path()).ok()?;
-        // Anybody can make a named pipe in /dev/shm, and to open one waits. The
-        // original lists all kinds of files as shared memory, which is not opened.
-        if kind != Kind::PosixMemory && !status.is_file() {
+        // Anybody can put a named pipe or a link in /dev/shm. To open a pipe waits, or
+        // lets its writer go on and fail, and a link could lead to somebody's file, so
+        // neither is opened. A file can also give way to one of them after this look, so
+        // what counts is what was opened.
+        let open = || {
+            if kind == Kind::PosixSemaphores && semaphore.is_none() || !entry.file_type().ok()?.is_file() {
+                return None;
+            }
+            let flags = (OpenFlags::NONBLOCK | OpenFlags::NOFOLLOW) as i32;
+            File::options().read(true).custom_flags(flags).open(entry.path()).ok()
+        };
+        // The original lists all kinds of files as shared memory, which is not opened.
+        let opened = if kind == Kind::PosixMemory { None } else { Some(open()?) };
+        let status = opened.as_ref().map_or_else(|| fs::metadata(entry.path()), File::metadata).ok()?;
+        if opened.is_some() && !status.is_file() {
             return None;
         }
         let access = Access { uid: status.uid(), cuid: status.uid(), cgid: status.gid(), mode: status.mode() };
@@ -236,14 +248,14 @@ impl View {
                 // sem_t starts with its value. A C library may keep a flag in
                 // the bit above SEM_VALUE_MAX.
                 let mut start = Vec::new();
-                File::open(entry.path()).ok()?.take(4).read_to_end(&mut start).ok()?;
+                opened?.take(4).read_to_end(&mut start).ok()?;
                 start.resize(4, 0);
                 let value = u32::from_ne_bytes(start.try_into().ok()?) & 0x7fff_ffff;
                 object.push(("SVAL", value.to_string().into_bytes()));
                 semaphore?.to_vec()
             }
             Kind::PosixQueues => {
-                let mut queue = File::open(entry.path()).ok()?;
+                let mut queue = opened?;
                 let mut text = String::new();
                 queue.read_to_string(&mut text).ok()?;
                 let used = text.strip_prefix("QSIZE:")?.split_whitespace().next()?.parse().ok()?;
