@@ -2,7 +2,7 @@
 //! free clusters (section 5), the tables, and the mark of a volume that was
 //! not unmounted.
 use super::Check;
-use crate::volume::{fail, long, word, Link, Width};
+use crate::volume::{fail, long, word, Link, Volume, Width};
 use std::io::Result;
 
 /// The marks of the sector of free clusters, and their places.
@@ -218,12 +218,24 @@ impl Check<'_> {
             2 => {
                 // The fields that say where everything is.
                 let is_other = boot[11..28] != copy[11..28] || boot[32..52] != copy[32..52];
-                if is_other && (self.names_tables(&boot) || !self.names_tables(&copy)) {
+                let fits_original = self.has_table(&boot);
+                let fits_backup = self.has_table(&copy);
+                if is_other && !fits_backup {
                     self.ask.say(
-                        "The backup has another layout of the volume, which does not fit better. \
-                         Keeping the original.",
+                        "The backup has another layout of the volume, and no FAT where it names \
+                         one. Keeping the original.",
                     )?;
                     return Ok(true);
+                }
+                if is_other && fits_original {
+                    self.ask.say(
+                        "The backup has another layout of the volume, and there is a FAT where the \
+                         original names\none, too. With the wrong layout, no file can be reached.",
+                    )?;
+                    let choices = ["Keep the original", "Copy the backup all the same"];
+                    if self.ask.ask(("  Keeping the original.", 1), &choices)? == 1 {
+                        return Ok(true);
+                    }
                 }
                 self.repaired();
                 self.volume.set_boot(0, &copy)?;
@@ -239,13 +251,14 @@ impl Check<'_> {
         Ok(true)
     }
 
-    /// Whether every table begins where a boot sector of FAT32 says.
-    fn names_tables(&self, boot: &[u8]) -> bool {
-        (0..u64::from(boot[16])).all(|table| {
+    /// Whether a table begins at one of the places that a boot sector of FAT32 names.
+    fn has_table(&self, boot: &[u8]) -> bool {
+        let begins = |table| {
             let sector = u64::from(word(boot, 14)) + table * u64::from(long(boot, 36));
             let first = self.volume.read(sector * u64::from(word(boot, 11)), 4);
             first.is_ok_and(|bytes| long(&bytes, 0) & 0x0fff_fff0 == 0x0fff_fff0)
-        })
+        };
+        (0..u64::from(boot[16])).any(begins)
     }
 
     /// The marks of the sector with the count of free clusters.
@@ -391,6 +404,45 @@ impl Check<'_> {
         Ok(())
     }
 
+    /// Find out how wide the entries of an Atari volume are, where the boot sector fits
+    /// both widths: the volume is whole with one of them only. A damaged one is read with
+    /// the width that GEMDOS would take if the other makes more than twice as many faults.
+    pub fn tell_width(&mut self) -> Result<()> {
+        let (usual, wanted) = (self.volume.width, self.set.table);
+        let Some(other) = self.volume.other_width.take() else {
+            return Ok(());
+        };
+        if wanted > self.volume.tables {
+            // The choice of the table refuses that.
+            return Ok(());
+        }
+        let tables = match wanted {
+            0 => 0..self.volume.tables,
+            n => n - 1..n,
+        };
+        let [with_usual, with_other] = [usual, other].map(|width| {
+            self.volume.set_width(width);
+            let faults = tables.clone().filter_map(|n| {
+                let table = self.volume.load(n).ok()?;
+                self.volume.use_table(table, false);
+                Some(self.reader().faults())
+            });
+            faults.min()
+        });
+        let width = match (with_usual, with_other) {
+            (Some(1..), Some(0)) => other,
+            (Some(a), Some(b)) if b > 2 * a => usual,
+            _ => return Err(fail(
+                1,
+                "It is not certain whether the FAT has entries of 12 bits or of 16. Say it with\n\
+                     --variant=atari12 or --variant=atari16, or choose the FAT to go by with -F.",
+            )),
+        };
+        self.volume.set_width(width);
+        self.volume.use_table(Vec::new(), false);
+        Ok(())
+    }
+
     /// Choose the table to go by, and end each link that leaves the volume.
     pub fn choose_table(&mut self) -> Result<()> {
         let tables = self.volume.tables;
@@ -490,8 +542,29 @@ impl Check<'_> {
         self.repaired();
         self.end_outside_links()
     }
+    /// End each link that leaves the volume. Before that, free clusters that the other
+    /// table marks as bad are marked in this one too. Those with a link are marked once
+    /// their text is in a good one.
     fn end_outside_links(&mut self) -> Result<()> {
         let last = self.volume.count + 1;
+        let is_marked_there = |volume: &Volume, n: u32| {
+            volume.link(n) != Link::Bad && volume.other_link(n) == Some(Link::Bad)
+        };
+        let marks: Vec<u32> = (2..=last)
+            .filter(|&n| is_marked_there(&self.volume, n))
+            .collect();
+        if !marks.is_empty() {
+            let count = super::counted(marks.len() as u64, "bad cluster");
+            self.ask
+                .say(&format!("Keeping the marks of {count} from the other FAT."))?;
+        }
+        for n in marks {
+            if self.volume.link(n) == Link::Free {
+                self.volume.set(n, Link::Bad);
+            } else {
+                self.volume.keep_mark(n);
+            }
+        }
         for n in 2..=last {
             let Link::Outside(to) = self.volume.link(n) else {
                 continue;

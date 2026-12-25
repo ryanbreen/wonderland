@@ -1,13 +1,13 @@
 //! `fatlabel`: read or change the label or the ID of a volume.
 use crate::{
-    check::{entry, open},
+    check::{entry, open, Reader},
     names::{self, CodePage, Refusal, LABEL, NO_NAME},
     stamp::pinned,
-    volume::{conclude, fail, long, word, Link, Volume, Width},
+    volume::{conclude, fail, long, word, Link, Variant, Volume, Width},
 };
 use bu_opt::{Arg, Parsed, Spec};
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     ffi::{OsStr, OsString},
     io::{self, Result, Write},
     path::Path,
@@ -112,7 +112,7 @@ fn run(
     }
     let is_change = id.is_some() || label.is_some();
     let path = parsed.operands[0];
-    let mut volume = Volume::open(Box::new(open(path, is_change)?), false)?;
+    let mut volume = Volume::open(Box::new(open(path, is_change)?), Variant::Standard)?;
     volume.warn_few_clusters();
     let at = volume.extension();
     let old_id = old_id(&volume);
@@ -124,7 +124,7 @@ fn run(
     } else if is_id {
         writeln!(out, "{old_id:08x}")?;
     } else if let Some(label) = label {
-        change_label(&mut volume, label, matches!(new, New::Reset))?;
+        change_label(&mut volume, page, label, matches!(new, New::Reset))?;
         set_boot(&mut volume, at + 7, &label)?;
     } else if let Some(old) = root_label(&volume, false)?.0 {
         let label = names::from_entry(std::array::from_fn(|i| old.1[i]));
@@ -272,8 +272,51 @@ fn root_label(volume: &Volume, is_change: bool) -> Result<(Option<Entry>, Option
     }
     Ok((None, end.map(|end| (end, None)).or(free)))
 }
-fn change_label(volume: &mut Volume, label: [u8; LABEL], reset: bool) -> Result<()> {
+/// Refuse to write to a cluster of the root directory that a file has too, or another
+/// directory, by any table in use.
+fn own(volume: &mut Volume, page: &CodePage, places: &[u64]) -> Result<()> {
+    let clusters: Vec<u32> = places
+        .iter()
+        .filter_map(|&p| volume.cluster_at(p))
+        .collect();
+    if clusters.is_empty() {
+        // The root directory of FAT12 and FAT16 has its own place.
+        return Ok(());
+    }
+    let tables = volume.only.map_or(0..volume.tables, |n| n..n + 1);
+    for n in tables {
+        let table = volume.load(n)?;
+        volume.use_table(table, false);
+        let reader = Reader {
+            volume,
+            page,
+            cuts: &HashMap::new(),
+        };
+        let found = reader.survey();
+        if let Some(n) = clusters.iter().find(|&&n| found.is_shared(n)) {
+            let line = format!(
+                "{NAME}: cluster {n} of the root directory belongs to another file too, \
+                 please run fsck.fat"
+            );
+            return Err(fail(1, line));
+        }
+    }
+    Ok(())
+}
+pub fn change_label(
+    volume: &mut Volume,
+    page: &CodePage,
+    label: [u8; LABEL],
+    reset: bool,
+) -> Result<()> {
     let (old, free) = root_label(volume, true)?;
+    match (&old, free) {
+        (Some((pos, _)), _) => own(volume, page, &[*pos])?,
+        (None, Some((pos, behind))) if !reset => {
+            own(volume, page, &[pos, behind.unwrap_or(pos)])?;
+        }
+        _ => {}
+    }
     let new = || entry(label).map_err(|line| fail(1, line));
     match (old, free) {
         (Some((pos, _)), _) if reset => {
@@ -308,8 +351,8 @@ mod tests {
     use std::{fs::File, os::unix::fs::FileExt};
 
     fn change(file: &File, label: &[u8; LABEL]) -> Result<()> {
-        let mut volume = Volume::open(Box::new(file.try_clone()?), false)?;
-        change_label(&mut volume, *label, false)?;
+        let mut volume = Volume::open(Box::new(file.try_clone()?), Variant::Standard)?;
+        change_label(&mut volume, &CodePage::default(), *label, false)?;
         volume.flush()
     }
 
@@ -332,7 +375,8 @@ mod tests {
             ..Settings::default()
         };
         let file = sample(65536, &set, &[]);
-        let mut volume = Volume::open(Box::new(file.try_clone().unwrap()), false).unwrap();
+        let mut volume =
+            Volume::open(Box::new(file.try_clone().unwrap()), Variant::Standard).unwrap();
         // A full root directory. The first table is old, and goes on in a file.
         let entries = b"A       TXT\x20\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0".repeat(16);
         file.write_all_at(&entries, volume.place(2)).unwrap();
@@ -355,7 +399,7 @@ mod tests {
     fn an_id_without_a_label_stays() {
         let file = sample(1440, &Settings::default(), &[]);
         file.write_all_at(&[ID_ALONE], 38).unwrap();
-        let mut volume = Volume::open(Box::new(file), false).unwrap();
+        let mut volume = Volume::open(Box::new(file), Variant::Standard).unwrap();
         let id = old_id(&volume);
         add_fields(&mut volume, id).unwrap();
         assert!(volume.has_label());

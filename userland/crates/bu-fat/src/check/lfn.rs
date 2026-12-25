@@ -77,7 +77,7 @@ impl Check<'_> {
             self.delete_long(pending)?;
             // Those in front of it would be the next orphans.
             for pos in parts.drain(..) {
-                self.volume.write(pos, &[FREE])?;
+                self.write_entry(pos, &[FREE])?;
             }
         }
         *pending = Pending::default();

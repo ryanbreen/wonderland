@@ -2,14 +2,14 @@
 use crate::volume::fail;
 use bu_screen::{Event, InputMode, Terminal};
 use std::{
-    io::{self, BufRead, Result, StdinLock, Write},
+    io::{self, BufRead, Result, Write},
     os::fd::AsFd,
     time::Duration,
 };
 
 pub struct Console {
     out: Box<dyn Write>,
-    input: StdinLock<'static>,
+    input: Box<dyn BufRead>,
     /// The answers come from a terminal, where one key is an answer.
     is_terminal: bool,
     /// Ask, rather than do what is safe.
@@ -34,18 +34,21 @@ impl Console {
     pub fn new(is_interactive: bool, is_immediate: bool) -> Self {
         Self {
             out: Box::new(io::stdout().lock()),
-            input: io::stdin().lock(),
+            input: Box::new(io::stdin().lock()),
             is_terminal: bu_sys::isatty(io::stdin().as_fd()),
             is_interactive,
             is_immediate,
         }
     }
-    /// The same, but the text goes elsewhere.
+    /// The same, but the text goes elsewhere, and the answers are there already.
     #[cfg(test)]
-    pub fn to(out: Box<dyn Write>) -> Self {
+    pub fn to(out: Box<dyn Write>, answers: &str) -> Self {
         Self {
             out,
-            ..Self::new(false, false)
+            input: Box::new(io::Cursor::new(answers.to_string())),
+            is_terminal: false,
+            is_interactive: !answers.is_empty(),
+            is_immediate: false,
         }
     }
     pub fn say(&mut self, text: &str) -> Result<()> {

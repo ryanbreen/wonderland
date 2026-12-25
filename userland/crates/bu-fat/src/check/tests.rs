@@ -1,20 +1,25 @@
 //! Volumes in memory: a disk that does not give out a sector, and damage at random.
 use super::{look, Console, Options, Parsed, OPTIONS};
 use crate::{
+    label::change_label,
     make::{self, Settings},
-    volume::{word, Storage},
+    names::CodePage,
+    volume::{long, word, Storage, Variant, Volume},
 };
 use std::{
     cell::RefCell,
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     ffi::{OsStr, OsString},
-    io::{self, Result, Write},
+    io::{self, Read, Result, Seek, SeekFrom, Write},
     ops::Range,
     rc::Rc,
 };
 
 const SECTOR: usize = 512;
+/// The root directory of 12 bits. That of 32 bits is in the clusters.
 const ROOT: usize = 3 * SECTOR;
+/// The clusters begin here with both widths. In front of them, a volume of 32 bits has
+/// three reserved sectors and two tables of two.
 const DATA: usize = ROOT + 4 * SECTOR;
 const CLUSTERS: usize = 200;
 const MASK: u16 = 0xfff;
@@ -63,14 +68,19 @@ impl Write for Said {
 
 fn run(args: &[&str], bytes: &Bytes, broken: Range<usize>) -> (Result<u8>, String) {
     let bytes = bytes.clone();
-    check(args, Box::new(Disk { bytes, broken }))
+    check(args, Box::new(Disk { bytes, broken }), "")
 }
-fn check(args: &[&str], disk: Box<dyn Storage>) -> (Result<u8>, String) {
+/// The same with the answers of a user.
+fn answer(args: &[&str], bytes: &Bytes, answers: &str) -> (Result<u8>, String) {
+    let (bytes, broken) = (bytes.clone(), 0..0);
+    check(args, Box::new(Disk { bytes, broken }), answers)
+}
+fn check(args: &[&str], disk: Box<dyn Storage>, answers: &str) -> (Result<u8>, String) {
     let args: Vec<OsString> = args.iter().map(OsString::from).collect();
     let parsed: Parsed<'_> = bu_opt::getopt_native(OPTIONS, &args).unwrap();
     let set = Options::new(&parsed).ok().unwrap();
     let said = Said::default();
-    let mut ask = Console::to(Box::new(said.clone()));
+    let mut ask = Console::to(Box::new(said.clone()), answers);
     let status = look(set, disk, OsStr::new("disk"), &mut ask);
     let text = String::from_utf8_lossy(&said.0.borrow()).into_owned();
     (status, text)
@@ -79,17 +89,39 @@ fn check(args: &[&str], disk: Box<dyn Storage>) -> (Result<u8>, String) {
 fn place(cluster: usize) -> usize {
     DATA + (cluster - 2) * SECTOR
 }
+/// The boot sector of 32 bits has no size for a root directory.
+fn is_wide(bytes: &[u8]) -> bool {
+    word(bytes, 17) == 0
+}
+/// The place of a slot. The four clusters of a root directory follow one another.
+fn slot_at(bytes: &[u8], dir: usize, slot: usize) -> usize {
+    slot * 32
+        + match dir {
+            0 if is_wide(bytes) => DATA,
+            0 => ROOT,
+            _ => place(dir),
+        }
+}
 fn get(bytes: &[u8], table: usize, n: usize) -> u16 {
+    if is_wide(bytes) {
+        return long(bytes, (3 + 2 * table) * SECTOR + n * 4) as u16 & MASK;
+    }
     word(bytes, (1 + table) * SECTOR + n * 3 / 2) >> (n % 2 * 4) & MASK
 }
 fn set(bytes: &mut [u8], table: usize, n: usize, value: u16) {
+    if is_wide(bytes) {
+        let at = (3 + 2 * table) * SECTOR + n * 4;
+        let high = if value > 0xff0 { 0x0fff_f000 } else { 0 };
+        bytes[at..at + 4].copy_from_slice(&(high | u32::from(value)).to_le_bytes());
+        return;
+    }
     let at = (1 + table) * SECTOR + n * 3 / 2;
     let shift = n % 2 * 4;
     let new = word(bytes, at) & !(MASK << shift) | value << shift;
     bytes[at..at + 2].copy_from_slice(&new.to_le_bytes());
 }
 
-/// A small volume of 12 bits, and the next free cluster of it.
+/// A small volume, and the next free cluster of it.
 struct Builder(Vec<u8>, usize);
 impl Builder {
     fn new() -> Self {
@@ -104,6 +136,28 @@ impl Builder {
             set(&mut bytes, table, 1, END);
         }
         Self(bytes, 2)
+    }
+    /// The same with 32 bits, and a root directory of so many clusters.
+    fn wide(root: usize) -> Self {
+        let mut bytes = vec![0; DATA + CLUSTERS * SECTOR];
+        let sectors = (bytes.len() / SECTOR) as u16;
+        for (at, value) in [(11, 512), (19, sectors), (36, 2), (44, 2), (48, 1), (50, 2)] {
+            bytes[at..at + 2].copy_from_slice(&value.to_le_bytes());
+        }
+        (bytes[13], bytes[14], bytes[16], bytes[21]) = (1, 3, 2, 0xf8);
+        for (at, mark) in [(0, 0x4161_5252_u32), (484, 0x6141_7272), (508, 0xaa55_0000)] {
+            bytes[SECTOR + at..SECTOR + at + 4].copy_from_slice(&mark.to_le_bytes());
+        }
+        bytes[SECTOR + 488..SECTOR + 492].fill(0xff);
+        bytes.copy_within(0..SECTOR, 2 * SECTOR);
+        for table in 0..2 {
+            set(&mut bytes, table, 0, 0xff8);
+            set(&mut bytes, table, 1, MASK);
+        }
+        let mut new = Self(bytes, 2);
+        new.chain(root);
+        new.0[DATA..].fill(0);
+        new
     }
     /// A chain of so many clusters. Each is full of a text that no other one has.
     fn chain(&mut self, count: usize) -> usize {
@@ -120,7 +174,7 @@ impl Builder {
         first
     }
     fn entry(&mut self, dir: usize, slot: usize, name: &str, attr: u8, start: usize, size: usize) {
-        let at = if dir == 0 { ROOT } else { place(dir) } + slot * 32;
+        let at = slot_at(&self.0, dir, slot);
         self.0[at..at + 11].copy_from_slice(format!("{name:11}").as_bytes());
         self.0[at + 11] = attr;
         self.0[at + 26..at + 28].copy_from_slice(&(start as u16).to_le_bytes());
@@ -317,9 +371,244 @@ fn a_new_volume_has_nothing_to_repair() {
     ];
     for (size, set, bad, option) in cases {
         let file = make::sample(size, &set, bad);
-        let (status, said) = check(&[option], Box::new(file));
+        let (status, said) = check(&[option], Box::new(file), "");
         assert_eq!(status.unwrap(), 0, "{size}\n{said}");
     }
+}
+
+/// The bytes of a new volume.
+fn made(kibibytes: u64, set: Settings) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let mut file = make::sample(kibibytes, &set, &[]);
+    file.seek(SeekFrom::Start(0)).unwrap();
+    file.read_to_end(&mut bytes).unwrap();
+    bytes
+}
+
+#[test]
+fn entries_in_a_cluster_of_a_file_are_repaired_only_after_they_moved() {
+    // Both orders, with room for a copy and without.
+    for (dir, file, is_full) in [(0, 1, false), (1, 0, false), (0, 1, true), (1, 0, true)] {
+        let mut build = Builder::new();
+        let shared = build.dir(0, dir, "D");
+        let start = build.chain(1);
+        for table in 0..2 {
+            set(&mut build.0, table, start, shared as u16);
+        }
+        build.entry(0, file, "A       TXT", 0x20, start, 2 * SECTOR);
+        build.entry(shared, 1, "..", 0x10, 77, 0);
+        if is_full {
+            fill(&mut build, 2);
+        }
+        let old = build.0.clone();
+        let bytes = Rc::new(RefCell::new(build.0));
+        for option in ["-a", "-aw"] {
+            let (status, said) = run(&[option], &bytes, 0..0);
+            let new = bytes.borrow();
+            let gone = lost(&find(&old, 0), &find(&new, 0));
+            assert!(gone.is_empty(), "lost {gone:?}\n{said}");
+            if is_full {
+                assert_eq!(status.unwrap(), 1, "{said}");
+                assert!(said.contains("belongs to another file too"), "{said}");
+                assert!(*new == old, "{said}");
+            }
+        }
+        let (status, said) = run(&["-n"], &bytes, 0..0);
+        assert_eq!(status.unwrap(), u8::from(is_full), "{said}");
+    }
+}
+
+#[test]
+fn an_old_backup_does_not_replace_a_boot_sector_that_fits() {
+    let mut build = Builder::wide(1);
+    let start = build.chain(2);
+    build.entry(0, 0, "A       TXT", 0x20, start, 2 * SECTOR);
+    // The backup knows of one table, and the second one is damaged.
+    build.0[510..512].copy_from_slice(&[0x55, 0xaa]);
+    build.0.copy_within(0..SECTOR, 2 * SECTOR);
+    build.0[2 * SECTOR + 16] = 1;
+    build.0[5 * SECTOR..5 * SECTOR + 4].fill(0);
+    let old = build.0;
+    // Copy the backup, keep the original after all, and write what else was repaired.
+    for (args, answers) in [(&["-a"][..], ""), (&[], "2\n1\n1\n1\n1\n")] {
+        let bytes = Rc::new(RefCell::new(old.clone()));
+        let (status, said) = answer(args, &bytes, answers);
+        assert_eq!(status.unwrap(), 1, "{said}");
+        let new = bytes.borrow();
+        assert_eq!(said.contains("Keep the original"), !answers.is_empty());
+        assert!(new[..SECTOR] == old[..SECTOR], "{said}");
+        assert_eq!(new[2 * SECTOR + 16], 1, "{said}");
+        assert_eq!(find(&new, 0).files, find(&old, 0).files, "{said}");
+    }
+    // An original that names no table at all cannot be used.
+    let mut bytes = old.clone();
+    bytes.copy_within(0..SECTOR, 2 * SECTOR);
+    bytes[36] = 9;
+    bytes[14] = 40;
+    let bytes = Rc::new(RefCell::new(bytes));
+    let (_, said) = answer(&[], &bytes, "2\n1\n");
+    assert!(bytes.borrow()[..SECTOR] == old[..SECTOR], "{said}");
+}
+
+#[test]
+fn a_label_does_not_end_the_root_directory_in_a_file() {
+    let mut build = Builder::wide(1);
+    for slot in 0..14 {
+        build.entry(0, slot, &format!("E{slot}"), 0x20, 0, 0);
+    }
+    let start = build.chain(2);
+    build.entry(0, 14, "A       TXT", 0x20, start, 2 * SECTOR);
+    for table in 0..2 {
+        set(&mut build.0, table, 2, start as u16);
+    }
+    let old = build.0.clone();
+    let bytes = Rc::new(RefCell::new(build.0));
+    let refused = label(&bytes, b"NEW        ").unwrap_err().to_string();
+    assert!(refused.contains("belongs to another file too"), "{refused}");
+    assert!(*bytes.borrow() == old);
+}
+
+/// A floppy disk of an Atari, with entries of 16 bits that mkfs.fat was asked for.
+fn wide_floppy() -> Vec<u8> {
+    let mut bytes = made(
+        360,
+        Settings {
+            atari: true,
+            width: Some(16),
+            ..Settings::default()
+        },
+    );
+    let table = usize::from(word(&bytes, 14)) * SECTOR;
+    let len = usize::from(word(&bytes, 22)) * SECTOR;
+    let root = table + usize::from(bytes[16]) * len;
+    let cluster = usize::from(bytes[13]) * SECTOR;
+    for (n, link) in [(2, 0xffff_u16), (3, 4), (4, 0xffff), (5, 0xffff)] {
+        for table in [table, table + len] {
+            bytes[table + n * 2..table + n * 2 + 2].copy_from_slice(&link.to_le_bytes());
+        }
+    }
+    for (slot, (start, count)) in [(2_u16, 1), (3, 2), (5, 1)].into_iter().enumerate() {
+        let at = root + slot * 32;
+        bytes[at..at + 12].copy_from_slice(format!("FILE{slot}   TXT ").as_bytes());
+        bytes[at + 26..at + 28].copy_from_slice(&start.to_le_bytes());
+        let size = (count * cluster) as u32;
+        bytes[at + 28..at + 32].copy_from_slice(&size.to_le_bytes());
+    }
+    bytes
+}
+
+#[test]
+fn a_floppy_disk_with_entries_of_another_width_stays_as_it_is() {
+    let old = wide_floppy();
+    for (args, is_told) in [
+        (&["-a", "-A"][..], false),
+        (&["-a", "--variant=atari16"], true),
+    ] {
+        let bytes = Rc::new(RefCell::new(old.clone()));
+        let (status, said) = run(args, &bytes, 0..0);
+        match status {
+            Ok(status) => assert_eq!(status, 0, "{said}"),
+            Err(e) => assert!(!is_told && e.to_string().contains("--variant"), "{e}"),
+        }
+        assert!(*bytes.borrow() == old, "{said}");
+    }
+}
+
+#[test]
+fn the_width_is_told_without_a_table_that_cannot_be_read() {
+    let old = made(
+        360,
+        Settings {
+            atari: true,
+            ..Settings::default()
+        },
+    );
+    let first = usize::from(word(&old, 14)) * SECTOR;
+    let bytes = Rc::new(RefCell::new(old));
+    let (status, said) = run(&["-nA", "-F", "2"], &bytes, first..first + SECTOR);
+    assert!(status.is_ok(), "{status:?} {said}");
+    assert!(said.contains("Using second FAT."), "{said}");
+}
+
+#[test]
+fn a_chain_of_the_other_table_leaves_a_bad_cluster_its_mark() {
+    for used in 0..2 {
+        let mut build = Builder::new();
+        let start = build.chain(3);
+        build.entry(0, 0, "A       TXT", 0x20, start, 3 * SECTOR);
+        fill(&mut build, 1);
+        for table in 0..2 {
+            set(&mut build.0, table, start + 2, BAD);
+        }
+        set(&mut build.0, used, start, END);
+        set(&mut build.0, used, start + 1, 0);
+        let old = build.0.clone();
+        for option in [
+            &["-a"][..],
+            &["-aw"],
+            &["-a", "-F", "1"],
+            &["-a", "-F", "2"],
+        ] {
+            let bytes = Rc::new(RefCell::new(old.clone()));
+            let (status, said) = run(option, &bytes, 0..0);
+            assert_eq!(status.unwrap(), 1, "{said}");
+            let new = bytes.borrow();
+            let marks = [0, 1].map(|table| get(&new, table, start + 2));
+            assert_eq!(marks, [BAD; 2], "{option:?} {said}");
+            let text = place(start)..place(start + 3);
+            assert!(new[text.clone()] == old[text], "{said}");
+        }
+    }
+}
+
+#[test]
+fn a_directory_with_too_many_entries_keeps_them() {
+    const ENTRIES: usize = (1 << 16) + 100;
+    let mut bytes = made(8192, Settings::default());
+    let mut volume = Volume::open(
+        Box::new(Disk {
+            bytes: Rc::new(RefCell::new(bytes.clone())),
+            broken: 0..0,
+        }),
+        Variant::Standard,
+    )
+    .unwrap();
+    let table = volume.load(0).unwrap();
+    volume.use_table(table, false);
+    let mut slots = vec![[0; 32]; ENTRIES];
+    for (i, slot) in slots.iter_mut().enumerate() {
+        let (name, attr) = match i {
+            0 => (".".into(), 0x10),
+            1 => ("..".into(), 0x10),
+            _ => (format!("N{i:07}"), 0x20),
+        };
+        slot[..11].copy_from_slice(format!("{name:11}").as_bytes());
+        slot[11] = attr;
+    }
+    slots[0][26] = 2;
+    let slots = slots.concat();
+    let count = slots.len().div_ceil(volume.cluster as usize) as u32;
+    let mut raw = [0; 32];
+    raw[..12].copy_from_slice(b"D          \x10");
+    raw[26] = 2;
+    let (root, data) = (volume.root as usize, volume.place(2) as usize);
+    bytes[root..root + 32].copy_from_slice(&raw);
+    bytes[data..data + slots.len()].copy_from_slice(&slots);
+    for n in 2..count + 2 {
+        let link = if n == count + 1 { 0xfff } else { n as u16 + 1 };
+        for table in 0..volume.tables {
+            let at = volume.table_place(table) as usize + n as usize * 3 / 2;
+            let shift = n % 2 * 4;
+            let new = word(&bytes, at) & !(MASK << shift) | link << shift;
+            bytes[at..at + 2].copy_from_slice(&new.to_le_bytes());
+        }
+    }
+    let old = bytes.clone();
+    let bytes = Rc::new(RefCell::new(bytes));
+    let (status, said) = run(&["-a"], &bytes, 0..0);
+    assert_eq!(status.unwrap(), 1, "{said}");
+    assert!(said.contains("more than 65536 entries."), "{said}");
+    assert!(*bytes.borrow() == old, "{said}");
 }
 
 /// The numbers of a run of tests: the same each time.
@@ -333,46 +622,126 @@ impl Random {
     }
 }
 
-/// The texts in the clusters that files name by one of the tables.
-fn texts(bytes: &[u8], table: usize) -> BTreeSet<String> {
-    let mut found = BTreeSet::new();
+/// What the files of a volume have by one of its tables.
+#[derive(Default)]
+struct Found {
+    /// The marks of the texts in the clusters of files and directories.
+    texts: BTreeSet<String>,
+    /// The clusters of files, byte by byte. A file may have one of a directory.
+    clusters: BTreeSet<Vec<u8>>,
+    /// The bytes of each file whose chain fits its size, and whether it is its alone.
+    files: BTreeMap<String, (Vec<u8>, bool)>,
+}
+fn find(bytes: &[u8], table: usize) -> Found {
+    let mut found = Found::default();
+    let mut owners: BTreeMap<usize, usize> = BTreeMap::new();
+    let mut whole = Vec::new();
     let mut seen = BTreeSet::new();
-    let mut areas = vec![ROOT];
+    let mut areas = Vec::new();
+    let is_text = |n: usize| bytes[place(n)..].starts_with(b"text");
+    // A chain up to its end, and whether it ends well.
+    let follow = |mut n: usize, need: usize| {
+        let mut chain = Vec::new();
+        while (2..CLUSTERS + 2).contains(&n) && chain.len() < need && !chain.contains(&n) {
+            chain.push(n);
+            n = get(bytes, table, n).into();
+        }
+        (chain, n >= END.into())
+    };
+    if is_wide(bytes) {
+        let start = long(bytes, 44) as usize;
+        for n in follow(start, CLUSTERS).0 {
+            *owners.entry(n).or_default() += 1;
+            if !is_text(n) && seen.insert(n) {
+                areas.push(place(n)..place(n) + SECTOR);
+            }
+        }
+    } else {
+        areas.push(ROOT..DATA);
+    }
     while let Some(area) = areas.pop() {
-        let end = if area == ROOT { DATA } else { area + SECTOR };
-        for at in (area..end).step_by(32) {
+        for at in area.step_by(32) {
             let entry = &bytes[at..at + 32];
             if matches!(entry[0], 0 | 0xe5 | b'.') || entry[11] & 8 != 0 {
                 continue;
             }
             let is_dir = entry[11] & 0x10 != 0;
-            let size = u32::from_le_bytes([entry[28], entry[29], entry[30], entry[31]]);
+            let size = long(entry, 28) as usize;
             let need = if is_dir {
                 CLUSTERS
             } else {
-                (size as usize).div_ceil(SECTOR)
+                size.div_ceil(SECTOR)
             };
-            let mut n = usize::from(word(entry, 26));
-            let mut mine = BTreeSet::new();
-            while (2..CLUSTERS + 2).contains(&n) && mine.len() < need && mine.insert(n) {
-                let text = &bytes[place(n)..place(n) + 8];
-                if text.starts_with(b"text") {
-                    found.insert(String::from_utf8_lossy(text).into_owned());
+            let (chain, ends) = follow(word(entry, 26).into(), need);
+            for &n in &chain {
+                *owners.entry(n).or_default() += 1;
+                let cluster = &bytes[place(n)..place(n) + SECTOR];
+                if is_text(n) {
+                    let text = String::from_utf8_lossy(&cluster[..8]).into_owned();
+                    found.texts.insert(text);
                 } else if is_dir && seen.insert(n) {
-                    areas.push(place(n));
+                    areas.push(place(n)..place(n) + SECTOR);
                 }
-                n = get(bytes, table, n).into();
+                if !is_dir {
+                    found.clusters.insert(cluster.to_vec());
+                }
+            }
+            let is_valid = !entry[..11].contains(&b'*');
+            if !is_dir && is_valid && chain.len() == need && (ends || need == 0) {
+                let name = String::from_utf8_lossy(&entry[..11]).into_owned();
+                whole.push((name, chain, size));
             }
         }
     }
+    for (name, chain, size) in whole {
+        let is_alone = chain.iter().all(|n| owners[n] == 1);
+        let mut text: Vec<u8> = Vec::new();
+        for &n in &chain {
+            text.extend(&bytes[place(n)..place(n) + SECTOR]);
+        }
+        text.truncate(size);
+        found.files.insert(name, (text, is_alone));
+    }
     found
 }
+/// What a volume had that it has no longer: clusters of files, and sound files.
+fn lost(before: &Found, after: &Found) -> Vec<String> {
+    let clusters = before.clusters.difference(&after.clusters);
+    let mut lost: Vec<String> = clusters
+        .map(|bytes| String::from_utf8_lossy(&bytes[..64]).into_owned())
+        .collect();
+    for (name, (text, is_alone)) in &before.files {
+        if *is_alone && after.files.get(name).is_none_or(|(new, _)| new != text) {
+            lost.push(name.clone());
+        }
+    }
+    lost
+}
+fn label(bytes: &Bytes, name: &[u8; 11]) -> Result<()> {
+    let disk = Disk {
+        bytes: bytes.clone(),
+        broken: 0..0,
+    };
+    let mut volume = Volume::open(Box::new(disk), Variant::Standard)?;
+    change_label(&mut volume, &CodePage::default(), *name, false)?;
+    volume.flush()
+}
 
+const ROUNDS: usize = 3000;
+
+/// Full volumes, directories that share a cluster with a file, two tables that differ,
+/// and a label that is written before and after the repair. No byte of a file may change,
+/// and no name of a sound file may go.
 #[test]
 fn a_damaged_volume_is_sound_after_a_repair_and_no_text_is_lost() {
     let mut random = Random(20_261_224);
-    for round in 0..3000 {
-        let mut build = Builder::new();
+    let mut kept = 0;
+    for round in 0..ROUNDS {
+        let mut build = match random.below(2) {
+            0 => Builder::new(),
+            _ => Builder::wide(4),
+        };
+        let is_wide = is_wide(&build.0);
         let mut places = Vec::new();
         let mut dirs = vec![(0, 0)];
         for i in 0..3 + random.below(12) {
@@ -382,7 +751,7 @@ fn a_damaged_volume_is_sound_after_a_repair_and_no_text_is_lost() {
                 continue;
             }
             dirs[which].1 += 1;
-            places.push(if dir == 0 { ROOT } else { place(dir) } + slot * 32);
+            places.push(slot_at(&build.0, dir, slot));
             let name = format!("F{i:03}");
             if random.below(4) == 0 {
                 let new = build.dir(dir, slot, &name);
@@ -394,7 +763,7 @@ fn a_damaged_volume_is_sound_after_a_repair_and_no_text_is_lost() {
                 build.entry(dir, slot, &format!("{name:8}TXT"), 0x20, start, size);
             }
         }
-        let is_full = random.below(4) == 0;
+        let is_full = random.below(3) == 0;
         if is_full {
             fill(&mut build, 63);
         }
@@ -403,33 +772,104 @@ fn a_damaged_volume_is_sound_after_a_repair_and_no_text_is_lost() {
         for _ in 0..=random.below(4) {
             let n = 2 + random.below(next);
             let at = places[random.below(places.len())];
-            let value = [0, END, BAD, n as u16, 2 + random.below(next) as u16, 3000];
+            let dir = dirs[random.below(dirs.len())].0;
+            let shared = if dir == 0 { 2 } else { dir };
+            let value = [
+                0,
+                END,
+                BAD,
+                n as u16,
+                2 + random.below(next) as u16,
+                3000,
+                shared as u16,
+            ];
             let value = value[random.below(value.len())];
-            match random.below(6) {
+            let kind = random.below(8);
+            match kind {
                 0 | 1 => (0..2).for_each(|table| set(&mut bytes, table, n, value)),
                 2 => set(&mut bytes, random.below(2), n, value),
                 3 => bytes[at + 26..at + 28].copy_from_slice(&value.to_le_bytes()),
                 4 => bytes[at + 28 + random.below(3)] ^= 1 << random.below(8),
-                _ => bytes[at] = 0xe5,
+                5 => bytes[at] = 0xe5,
+                // Something to repair in a directory: the entry of the one that holds
+                // it, or a name.
+                6 if dir != 0 => bytes[place(dir) + 32 + 26] ^= 0x55,
+                _ => bytes[at + 9] = b'*',
             }
-            damage.push((n, at, value));
+            damage.push((kind, n, at, value, dir));
         }
-        let before: Vec<_> = (0..2).map(|table| texts(&bytes, table)).collect();
+        let before = [0, 1].map(|table| find(&bytes, table));
+        let marked = |bytes: &[u8]| -> BTreeSet<usize> {
+            let is_bad = |n: &usize| (0..2).any(|table| get(bytes, table, *n) == BAD);
+            (2..CLUSTERS + 2).filter(is_bad).collect()
+        };
+        let marks = marked(&bytes);
+        let labeled = Rc::new(RefCell::new(bytes.clone()));
+        if label(&labeled, b"EARLY      ").is_ok() {
+            for (table, before) in before.iter().enumerate() {
+                let gone = lost(before, &find(&labeled.borrow(), table));
+                assert!(gone.is_empty(), "{round} {damage:?} label lost {gone:?}");
+            }
+        }
+
         let bytes = Rc::new(RefCell::new(bytes));
-        let (status, said) = run(&["-a"], &bytes, 0..0);
-        assert!(status.is_ok(), "{round} {damage:?} {status:?}\n{said}");
-        let after = texts(&bytes.borrow(), 0);
-        for old in before {
-            let gone: Vec<_> = old.difference(&after).collect();
-            assert!(gone.is_empty(), "{round} {damage:?} lost {gone:?}\n{said}");
+        let option = ["-a", "-aw"][random.below(2)];
+        let (status, said) = run(&[option], &bytes, 0..0);
+        let said = format!("{round} {is_wide} {damage:?} {option}\n{said}");
+        if status
+            .as_ref()
+            .is_err_and(|e| e.to_string().contains("root dir"))
+        {
+            // The first cluster of the root directory is free, and holds no entries.
+            for (table, before) in before.iter().enumerate() {
+                let gone = lost(before, &find(&bytes.borrow(), table));
+                assert!(gone.is_empty(), "lost {gone:?}\n{said}");
+            }
+            continue;
         }
+        assert!(status.is_ok(), "{status:?} {said}");
+        let after = find(&bytes.borrow(), 0);
+        for old in &before {
+            let mut gone: Vec<_> = old.texts.difference(&after.texts).collect();
+            if said.contains("in place.") {
+                // A root directory that is shared, or full, takes no more files. Then the
+                // clusters stay as they are.
+                let bytes = bytes.borrow();
+                gone.retain(|text| {
+                    let n: usize = text[4..].parse().unwrap();
+                    get(&bytes, 0, n) == 0 || !bytes[place(n)..].starts_with(text.as_bytes())
+                });
+            }
+            assert!(gone.is_empty(), "lost {gone:?}\n{said}");
+        }
+        assert_eq!(marks, marked(&bytes.borrow()), "marks {said}");
+        let used = usize::from(said.contains("Using second FAT."));
+        let gone = lost(&before[used], &after);
+        assert!(gone.is_empty(), "lost {gone:?}\n{said}");
+
+        let done = label(&bytes, b"LATE       ");
+        let labeled = find(&bytes.borrow(), 0);
+        let gone = lost(&after, &labeled);
+        assert!(gone.is_empty(), "label lost {gone:?}\n{said}");
         let (status, again) = run(&["-n"], &bytes, 0..0);
-        // Without room for copies, the same is found again.
-        let expected = u8::from(is_full && again.contains("There is no room for a copy"));
-        assert_eq!(
-            status.unwrap(),
-            expected,
-            "{round} {damage:?}\n{said}\n{again}"
-        );
+        // Without room for copies, or for more files, something is found again.
+        let texts = [&said, &again];
+        let has_no_room = |text: &&String| {
+            text.contains("There is no room for a copy") || text.contains("in place.")
+        };
+        // Two files that keep each other from a cluster of their own stay as they are.
+        let is_refused = |text: &&String| text.contains("belongs to another file too");
+        let is_kept = texts.iter().any(is_refused);
+        let is_left = is_kept || is_full && texts.iter().any(has_no_room);
+        let status = status.unwrap();
+        assert!(status == 0 || is_left, "{said}\n{again}");
+        kept += usize::from(status != 0 && is_kept && !is_full);
+        let is_full_root = |e: &io::Error| e.to_string().contains("root directory is full");
+        let is_done = done.as_ref().map_or_else(is_full_root, |()| true);
+        assert!(is_done || is_left, "{done:?} {said}");
     }
+    assert!(
+        kept <= ROUNDS / 1000,
+        "{kept} volumes could not be repaired"
+    );
 }

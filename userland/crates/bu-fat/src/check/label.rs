@@ -16,6 +16,10 @@ fn is_valid(label: &[u8; LABEL], page: &CodePage) -> bool {
 
 impl Check<'_> {
     pub fn labels(&mut self) -> Result<()> {
+        self.within(0, Self::check_labels)?;
+        Ok(())
+    }
+    fn check_labels(&mut self) -> Result<()> {
         // Older systems have no label in the boot sector.
         let has_boot = self.volume.has_label();
         let at = self.volume.extension() + 7;
@@ -207,8 +211,8 @@ impl Check<'_> {
         self.nodes[id as usize].name = names::to_entry(label);
         self.save(id)?;
         let new = entry(label).map_err(|line| crate::volume::fail(1, line))?;
-        self.volume
-            .write(self.nodes[id as usize].pos + 22, &new[22..26])
+        self.write_entry(self.nodes[id as usize].pos + 22, &new[22..26])?;
+        Ok(())
     }
     fn add_label(&mut self, label: [u8; LABEL]) -> Result<()> {
         let mut slots = self.slots(0)?;
@@ -217,8 +221,9 @@ impl Check<'_> {
             return self.ask.say("Root directory is full.");
         };
         let raw = entry(label).map_err(|line| crate::volume::fail(1, line))?;
+        self.put_slot(&mut slots[at], raw)?;
         self.files += 1;
-        self.put_slot(&mut slots[at], raw)
+        Ok(())
     }
 }
 

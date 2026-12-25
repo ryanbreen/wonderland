@@ -112,6 +112,14 @@ impl Width {
     }
 }
 
+/// The kind of volume that a command expects.
+#[derive(Clone, Copy)]
+pub enum Variant {
+    Standard,
+    /// That of GEMDOS, with the width of the entries if it was given.
+    Atari(Option<Width>),
+}
+
 /// What an entry of the table says of its cluster.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Link {
@@ -161,24 +169,24 @@ impl Values {
             Link::Next(n) | Link::Outside(n) => n,
         }
     }
+    fn write(&self, table: &mut [u8], n: u32, value: u32) {
+        let at = n as usize * self.width.bits() as usize / 8;
+        match self.width {
+            Width::Twelve => {
+                let shift = 4 * (n % 2);
+                let kept = word(table, at) & !(0xfff << shift);
+                super::put(table, at, usize::from(kept) | (value as usize) << shift);
+            }
+            Width::Sixteen => super::put(table, at, value as usize),
+            Width::ThirtyTwo => {
+                let kept = long(table, at) & 0xf000_0000;
+                super::put32(table, at, (kept | value) as usize);
+            }
+        }
+    }
     /// The bytes of a table up to the end of its last entry.
     fn bytes(&self) -> usize {
         ((self.last as usize + 1) * self.width.bits() as usize).div_ceil(8)
-    }
-    /// Whether every link of the first table leads to a cluster that is in use.
-    fn is_sound(&self, storage: &dyn Storage, place: u64, room: u64) -> Result<bool> {
-        let length = self.bytes();
-        if length as u64 > room || self.last >= self.width.full() - 8 {
-            return Ok(false);
-        }
-        let mut table = vec![0; length.next_multiple_of(4)];
-        exact(storage, place, &mut table[..length])?;
-        let is_good = |n| match self.link(self.read(&table, n)) {
-            Link::Next(to) => self.read(&table, to) != 0,
-            Link::Outside(_) => false,
-            _ => true,
-        };
-        Ok(self.link(self.read(&table, 1)) == Link::End && (2..=self.last).all(is_good))
     }
 }
 
@@ -203,6 +211,8 @@ pub struct Volume {
     pub boot: [u8; 512],
     pub values: Values,
     pub width: Width,
+    /// The other width that the entries may have, if the boot sector does not tell.
+    pub other_width: Option<Width>,
     /// Bytes of a logical sector, and of a cluster.
     pub sector: u32,
     pub cluster: u32,
@@ -219,15 +229,18 @@ pub struct Volume {
     pub data: u64,
     /// The number of clusters.
     pub count: u32,
-    /// The table in use, up to its last entry. `fatlabel` leaves it empty.
+    /// The table in use, up to its last entry.
     table: Vec<u8>,
     /// The other table, where it differs.
     pub other: Option<Vec<u8>>,
+    /// Clusters that only one table marked as bad, and that have a link in the other. The
+    /// second one keeps the marks, because the kernel reads the first.
+    marks: BTreeSet<u32>,
 }
 
 impl Volume {
     /// Read what the boot sector says, and refuse what no volume can be.
-    pub fn open(storage: Box<dyn Storage>, atari: bool) -> Result<Self> {
+    pub fn open(storage: Box<dyn Storage>, variant: Variant) -> Result<Self> {
         let mut boot = [0; 512];
         exact(&*storage, 0, &mut boot)?;
         let no = |line: &str| Err(fail(1, line));
@@ -315,42 +328,36 @@ impl Volume {
         if count == 0 {
             return no("Filesystem has no space for any data clusters");
         }
+        let last = count + 1;
+        let entries = |width: Width| {
+            u64::from(table_sectors) * u64::from(sector) * 8 / u64::from(width.bits())
+        };
+        let fits =
+            |width: &Width| u64::from(count) + 2 <= entries(*width) && last < width.full() - 8;
         // GEMDOS has entries of 12 bits on these floppies, and where the table has no
-        // room for others.
+        // room for others. mkfs.fat can make both.
         let is_floppy = matches!(sectors, 720 | 1440 | 2880)
             || (u64::from(count) + 2) * 2 > u64::from(table_sectors) * u64::from(sector);
-        let last = count + 1;
-        let width = match (is_wide, atari) {
-            (true, _) => Width::ThirtyTwo,
-            (false, true) => {
-                // mkfs.fat can make both, so the table decides if it fits only one.
-                let (guess, other) = match is_floppy {
-                    true => (Width::Twelve, Width::Sixteen),
-                    false => (Width::Sixteen, Width::Twelve),
-                };
-                let place = u64::from(reserved) * u64::from(sector);
-                let room = u64::from(table_sectors) * u64::from(sector);
-                let is_sound =
-                    |width| Values { width, atari, last }.is_sound(&*storage, place, room);
-                if !is_sound(guess)? && is_sound(other)? {
-                    other
-                } else {
-                    guess
-                }
-            }
-            (false, false) if count < FEWEST_16 => Width::Twelve,
-            _ => Width::Sixteen,
+        let widths = match variant {
+            _ if is_wide => vec![Width::ThirtyTwo],
+            Variant::Atari(Some(width)) => vec![width],
+            Variant::Atari(None) if is_floppy => vec![Width::Twelve, Width::Sixteen],
+            Variant::Atari(None) => vec![Width::Sixteen, Width::Twelve],
+            Variant::Standard if count < FEWEST_16 => vec![Width::Twelve],
+            Variant::Standard => vec![Width::Sixteen],
         };
-        let entries = u64::from(table_sectors) * u64::from(sector) * 8 / u64::from(width.bits());
-        if u64::from(count) + 2 > entries || last >= width.full() - 8 {
+        let mut fitting = widths.iter().copied().filter(fits);
+        let Some(width) = fitting.next() else {
             return Err(fail(
                 1,
                 format!(
                     "Filesystem has {count} clusters but only space for {} FAT entries.",
-                    entries.saturating_sub(2)
+                    entries(widths[0]).saturating_sub(2)
                 ),
             ));
-        }
+        };
+        let other_width = fitting.next();
+        let atari = matches!(variant, Variant::Atari(_));
         Ok(Self {
             storage,
             changes: BTreeMap::new(),
@@ -360,6 +367,7 @@ impl Volume {
             boot,
             values: Values { width, atari, last },
             width,
+            other_width,
             sector,
             cluster,
             reserved,
@@ -374,9 +382,15 @@ impl Volume {
             count,
             table: Vec::new(),
             other: None,
+            marks: BTreeSet::new(),
         })
     }
 
+    /// Read the tables with entries of this width.
+    pub fn set_width(&mut self, width: Width) {
+        self.width = width;
+        self.values.width = width;
+    }
     /// The cluster where the root directory begins, or 0 where it has its own place.
     pub fn root_cluster(&self) -> u32 {
         match self.width {
@@ -400,6 +414,11 @@ impl Volume {
     }
     pub fn place(&self, cluster: u32) -> u64 {
         self.data + u64::from(cluster - 2) * u64::from(self.cluster)
+    }
+    /// The cluster that has this byte, if one does.
+    pub fn cluster_at(&self, pos: u64) -> Option<u32> {
+        let from = pos.checked_sub(self.data)?;
+        Some((from / u64::from(self.cluster)) as u32 + 2)
     }
     pub fn table_place(&self, table: u32) -> u64 {
         (u64::from(self.reserved) + u64::from(table) * u64::from(self.table_sectors))
@@ -485,6 +504,10 @@ impl Volume {
             std::mem::swap(other, &mut self.table);
         }
     }
+    /// Mark a cluster as bad in the second table, whatever the first one says.
+    pub fn keep_mark(&mut self, n: u32) {
+        self.marks.insert(n);
+    }
     pub fn raw(&self, n: u32) -> u32 {
         self.values.read(&self.table, n)
     }
@@ -530,22 +553,7 @@ impl Volume {
     }
     pub fn set_raw(&mut self, n: u32, value: u32) {
         let at = n as usize * self.width.bits() as usize / 8;
-        match self.width {
-            Width::Twelve => {
-                let shift = 4 * (n % 2);
-                let kept = word(&self.table, at) & !(0xfff << shift);
-                super::put(
-                    &mut self.table,
-                    at,
-                    usize::from(kept) | (value as usize) << shift,
-                );
-            }
-            Width::Sixteen => super::put(&mut self.table, at, value as usize),
-            Width::ThirtyTwo => {
-                let kept = long(&self.table, at) & 0xf000_0000;
-                super::put32(&mut self.table, at, (kept | value) as usize);
-            }
-        }
+        self.values.write(&mut self.table, n, value);
         self.parts.insert(at / PART);
         if self.width == Width::Twelve {
             self.parts.insert((at + 1) / PART);
@@ -572,11 +580,23 @@ impl Volume {
     }
     fn write_tables(&mut self) -> Result<()> {
         let end = self.values.bytes();
+        let mut others = Vec::new();
+        if !self.marks.is_empty() {
+            others.clone_from(&self.table);
+            let bad = self.values.value(Link::Bad);
+            for &n in &self.marks {
+                self.values.write(&mut others, n, bad);
+            }
+        }
         for part in std::mem::take(&mut self.parts) {
             let range = part * PART..((part + 1) * PART).min(end);
             for table in 0..self.tables {
                 let place = self.table_place(table) + range.start as u64;
-                let written = self.storage.write(place, &self.table[range.clone()]);
+                let bytes = match self.marks.is_empty() || table == 0 {
+                    true => &self.table,
+                    false => &others,
+                };
+                let written = self.storage.write(place, &bytes[range.clone()]);
                 // One that is not in use may be so because it cannot be written.
                 if self.only.is_none_or(|n| n == table) {
                     written?;

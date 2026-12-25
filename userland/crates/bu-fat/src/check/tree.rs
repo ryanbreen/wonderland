@@ -12,15 +12,18 @@ use crate::{
 };
 use std::{
     collections::{HashMap, HashSet},
-    io::Result,
+    io::{Error, Result},
     ops::Range,
 };
 
 pub const LABEL_BIT: u8 = 8;
 pub const DIR_BIT: u8 = 0x10;
-/// The most entries of a directory (FAT specification, section 6), and their bytes.
+/// The most entries that a directory should have (FAT specification, section 6).
 pub const DIR_SLOTS: usize = 1 << 16;
-pub const DIR_BYTES: u64 = DIR_SLOTS as u64 * 32;
+/// The place in the boot sector of the cluster where FAT32 has its root directory.
+const ROOT: usize = 44;
+/// How often the work starts again to write to a directory that shared a cluster.
+const MOST_ROUNDS: u32 = 8;
 /// The attributes of a part of a long name.
 pub const LONG: u8 = 15;
 /// Where an entry says that a part of its name is in lowercase.
@@ -89,6 +92,20 @@ impl Node {
     }
 }
 
+/// Why the entries of a directory cannot be changed: this cluster of it is also one of
+/// a file, or of another directory.
+#[derive(Debug)]
+struct Shared(u32);
+impl std::fmt::Display for Shared {
+    fn fmt(&self, _: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        Ok(())
+    }
+}
+impl std::error::Error for Shared {}
+fn shared_in(e: &Error) -> Option<u32> {
+    e.get_ref()?.downcast_ref().map(|&Shared(n)| n)
+}
+
 /// The first cluster that an entry names.
 pub fn start_of(raw: &[u8], width: Width) -> u32 {
     let low = u32::from(word(raw, 26));
@@ -108,6 +125,13 @@ impl Check<'_> {
         self.owners = vec![0; last as usize + 1];
         self.files = 0;
         self.is_damage_left = false;
+        (self.claims, self.text, self.named_here) = (None, None, None);
+        self.refused.clear();
+        if self.volume.other.is_some() {
+            // A file may be cut before something else comes to what it had.
+            self.named()?;
+            self.is_text(2);
+        }
         self.nodes = vec![Node {
             parent: 0,
             pos: 0,
@@ -136,6 +160,7 @@ impl Check<'_> {
             self.chain(0)?;
         }
         let mut dirs = vec![0];
+        let mut read = HashSet::from([root]);
         while let Some(dir) = dirs.pop() {
             let files = self.directory(dir)?;
             self.step()?;
@@ -150,10 +175,105 @@ impl Check<'_> {
             }
             let is_open = |&id: &u32| {
                 let node = &self.nodes[id as usize];
-                node.is_dir() && !node.is_gone && node.start != 0
+                node.is_dir() && !node.is_gone && self.volume.has(node.start)
             };
-            dirs.extend(files.filter(is_open).rev());
+            // One that still shares its clusters may hold itself.
+            let mut open: Vec<u32> = files.filter(is_open).collect();
+            open.retain(|&id| read.insert(self.nodes[id as usize].start));
+            dirs.extend(open.into_iter().rev());
         }
+        self.settle()
+    }
+    /// After all files. If an entry could not be written because its cluster was shared,
+    /// but chains were cut since, the work starts again. The result says so with `false`.
+    fn settle(&mut self) -> Result<bool> {
+        // Every file that went this way has its own clusters by now.
+        let is_cut = !std::mem::take(&mut self.cuts).is_empty();
+        if self.refused.is_empty() && !self.is_damage_left {
+            return Ok(true);
+        }
+        let found = self.survey();
+        let mut is_better = is_cut || self.refused.iter().any(|&n| !found.is_shared(n));
+        if !is_better && self.has_room()? {
+            // Files whose entries are in the cluster that they share cannot leave it. So
+            // the directory does.
+            for &n in &self.refused {
+                is_better |= self.to_move.insert(n);
+            }
+        }
+        if !self.refused.is_empty() && is_better && self.rounds < MOST_ROUNDS {
+            self.rounds += 1;
+            return Ok(false);
+        }
+        self.is_damage_left |= !self.refused.is_empty();
+        // What an entry still names is not lost.
+        for n in 2..self.volume.count + 2 {
+            if self.owners[n as usize] == 0 && found.named.has(n) {
+                self.owners[n as usize] = u32::MAX;
+            }
+        }
+        Ok(true)
+    }
+
+    /// Do some work on the entries of a directory. It stops before the first change if a
+    /// cluster of the directory is not known to be its alone: that is said, and the
+    /// result is `None`.
+    pub fn within<T>(
+        &mut self,
+        dir: u32,
+        work: impl FnOnce(&mut Self) -> Result<T>,
+    ) -> Result<Option<T>> {
+        (self.dir, self.is_alone) = (Some(dir), false);
+        let done = work(self);
+        self.dir = None;
+        match done {
+            Ok(done) => Ok(Some(done)),
+            Err(e) => {
+                let Some(n) = shared_in(&e) else {
+                    return Err(e);
+                };
+                self.is_damage_left = true;
+                self.refused.push(n);
+                let text = "belongs to another file too. Writing nothing to this directory.";
+                self.report(dir, &format!("  Cluster {n} {text}"))?;
+                Ok(None)
+            }
+        }
+    }
+    /// Refuse to change a directory that shares a cluster.
+    pub fn own(&mut self, dir: u32) -> Result<()> {
+        if self.is_alone {
+            return Ok(());
+        }
+        let start = self.nodes[dir as usize].start;
+        if start != 0 {
+            let clusters = self.clusters(start);
+            if let Some(n) = self.first_shared(&clusters) {
+                return Err(Error::other(Shared(n)));
+            }
+        }
+        self.is_alone = true;
+        Ok(())
+    }
+    /// Every change of an entry goes through here. It is made only if the cluster
+    /// belongs to the directory alone, at least after the change.
+    pub fn write_entry(&mut self, pos: u64, bytes: &[u8]) -> Result<bool> {
+        if let Some(dir) = self.dir {
+            self.own(dir)?;
+        } else if let Some(cluster) = self.volume.cluster_at(pos) {
+            if self.first_shared(&[cluster]).is_some() {
+                let old = self.volume.read(pos, bytes.len())?;
+                self.volume.write(pos, bytes)?;
+                if self.first_shared(&[cluster]).is_some() {
+                    self.volume.write(pos, &old)?;
+                    self.is_damage_left = true;
+                    self.refused.push(cluster);
+                    return Ok(false);
+                }
+            }
+        }
+        self.repaired();
+        self.volume.write(pos, bytes)?;
         Ok(true)
     }
 
@@ -186,11 +306,13 @@ impl Check<'_> {
         self.ask.say(&format!("{path}\n{text}"))
     }
 
-    /// Write a new name, start, size, or kind of a file to its entry.
-    pub fn save(&mut self, id: u32) -> Result<()> {
-        self.repaired();
+    /// Write a new name, start, size, or kind of a file to its entry. If that cannot be
+    /// changed, the file is what it was, and the result is `false`.
+    pub fn save(&mut self, id: u32) -> Result<bool> {
         if id == 0 {
-            return Ok(());
+            let start = self.nodes[0].start;
+            self.set_boot(ROOT, &start.to_le_bytes())?;
+            return Ok(true);
         }
         let node = &self.nodes[id as usize];
         let (pos, name, attr, start, size) =
@@ -200,7 +322,22 @@ impl Check<'_> {
         raw[11] = attr;
         self.set_start(&mut raw, start);
         raw[28..].copy_from_slice(&size.to_le_bytes());
-        self.volume.write(pos, &raw)
+        if self.write_entry(pos, &raw)? {
+            return Ok(true);
+        }
+        self.say_kept(id)?;
+        let raw = self.volume.read(pos, 32)?;
+        let there = (raw[11], start_of(&raw, self.volume.width));
+        let node = &mut self.nodes[id as usize];
+        // Its clusters are not those that a repair left it, so nobody goes there.
+        node.is_gone = there.0 & DIR_BIT != 0 && there != (attr, start);
+        (node.attr, node.start) = there;
+        node.size = long(&raw, 28);
+        Ok(false)
+    }
+    fn say_kept(&mut self, id: u32) -> Result<()> {
+        let text = "  Its entry is in a cluster that belongs to another file too. Leaving it.";
+        self.report(id, text)
     }
     pub fn set_start(&self, raw: &mut [u8], start: u32) {
         raw[26..28].copy_from_slice(&(start as u16).to_le_bytes());
@@ -208,29 +345,42 @@ impl Check<'_> {
             raw[20..22].copy_from_slice(&((start >> 16) as u16).to_le_bytes());
         }
     }
-    /// Remove the entry of a file, and those of its long name.
-    pub fn delete(&mut self, id: u32) -> Result<()> {
-        self.repaired();
+    /// Remove the entry of a file, and those of its long name. The result is `false` if
+    /// they cannot be changed.
+    pub fn delete(&mut self, id: u32) -> Result<bool> {
         let node = &mut self.nodes[id as usize];
         node.is_gone = true;
         let (pos, parts) = (node.pos, std::mem::take(&mut node.parts));
-        if node.is_label() {
-            self.volume.write(pos + 11, &[0])?;
+        let is_label = node.is_label();
+        let mut raw = self.volume.read(pos, 32)?;
+        raw[0] = FREE;
+        if is_label {
+            raw[11] = 0;
         }
-        for &at in parts.iter().chain([&pos]) {
-            self.volume.write(at, &[FREE])?;
+        if !self.write_entry(pos, &raw)? {
+            self.say_kept(id)?;
+            return Ok(false);
         }
-        Ok(())
+        for &at in &parts {
+            self.write_entry(at, &[FREE])?;
+        }
+        Ok(true)
     }
     /// Remove a directory, or a file whose clusters it had already.
     fn drop_node(&mut self, id: u32) -> Result<()> {
-        for cluster in self.clusters(self.nodes[id as usize].start) {
+        // Its own entry is in another directory.
+        self.dir = None;
+        let clusters = self.clusters(self.nodes[id as usize].start);
+        if !self.delete(id)? {
+            return Ok(());
+        }
+        for cluster in clusters {
             let owner = &mut self.owners[cluster as usize];
             if *owner == id + 1 {
                 *owner = 0;
             }
         }
-        self.delete(id)
+        Ok(())
     }
     /// The clusters of a chain that was checked.
     pub fn clusters(&self, start: u32) -> Vec<u32> {
@@ -259,17 +409,12 @@ impl Check<'_> {
         Ok(slots)
     }
     pub fn slots_at(&self, pos: u64, len: u32) -> Result<Vec<Slot>> {
-        let bytes = self.volume.read(pos, len as usize)?;
-        let slots = bytes.chunks_exact(32).enumerate().map(|(i, chunk)| Slot {
-            pos: pos + i as u64 * 32,
-            raw: std::array::from_fn(|k| chunk[k]),
-        });
-        Ok(slots.collect())
+        self.reader().slots_at(pos, len)
     }
     pub fn put_slot(&mut self, slot: &mut Slot, raw: [u8; 32]) -> Result<()> {
-        self.repaired();
+        self.write_entry(slot.pos, &raw)?;
         slot.raw = raw;
-        self.volume.write(slot.pos, &raw)
+        Ok(())
     }
     /// The first of so many free slots in a row. A directory that can grow
     /// does so when it has none. Those before `from` are not looked at.
@@ -288,10 +433,16 @@ impl Check<'_> {
                     return Ok(Some(i + 1 - len));
                 }
             }
+            self.own(id)?;
             let last = self.clusters(self.nodes[id as usize].start).pop();
-            // A chain that a file has too does not grow, and a full one cannot.
-            let last =
-                last.filter(|&n| self.owners[n as usize] == id + 1 && slots.len() < DIR_SLOTS);
+            // A chain that a file has too does not grow, and a full one cannot. One that ends
+            // in a bad cluster would lose the mark.
+            let can_grow = |&n: &u32| {
+                self.owners[n as usize] == id + 1
+                    && slots.len() < DIR_SLOTS
+                    && self.volume.link(n) != Link::Bad
+            };
+            let last = last.filter(can_grow);
             let (Some(last), Some(new)) = (last, self.take_free(1)?) else {
                 return Ok(None);
             };
@@ -307,6 +458,47 @@ impl Check<'_> {
 
     /// Check the entries of a directory, and give its files.
     fn directory(&mut self, id: u32) -> Result<Range<u32>> {
+        let (first, files) = (self.nodes.len(), self.files);
+        let done: Vec<bool> = self.set.wanted.iter().map(|w| w.done).collect();
+        if let Some(found) = self.within(id, |check| check.checked(id))? {
+            return Ok(found);
+        }
+        // Take the files as they are.
+        self.nodes.truncate(first);
+        self.files = files;
+        for (want, done) in self.set.wanted.iter_mut().zip(done) {
+            want.done = done;
+        }
+        for cluster in self.clusters(self.nodes[id as usize].start) {
+            let slots = self.slots_at(self.volume.place(cluster), self.volume.cluster)?;
+            let (slots, _) = self.reader().entries(slots);
+            for slot in slots.iter().filter(|s| !s.is_free() && !s.is_long()) {
+                if !matches!(slot.name(), DOT | DOTS) {
+                    self.note(id, slot, None, Box::default());
+                }
+            }
+        }
+        Ok(first as u32..self.nodes.len() as u32)
+    }
+    /// Take a file from its entry.
+    fn note(&mut self, dir: u32, slot: &Slot, long_name: Option<Box<str>>, parts: Box<[u64]>) {
+        let raw = &slot.raw;
+        self.files += 1;
+        self.nodes.push(Node {
+            parent: dir,
+            pos: slot.pos,
+            name: slot.name(),
+            attr: raw[11],
+            start: start_of(raw, self.volume.width),
+            size: long(raw, 28),
+            old_size: long(raw, 28),
+            moment: (word(raw, 22), word(raw, 24)),
+            long: long_name,
+            parts,
+            is_gone: false,
+        });
+    }
+    fn checked(&mut self, id: u32) -> Result<Range<u32>> {
         let first = self.nodes.len() as u32;
         let mut slots = self.slots(id)?;
         if id != 0 && !self.dots(id, &mut slots)? {
@@ -478,7 +670,7 @@ impl Check<'_> {
                 self.ask.say(&format!("Dropping {shown}"))?;
                 pending = Pending::default();
                 for pos in parts.drain(..) {
-                    self.volume.write(pos, &[FREE])?;
+                    self.write_entry(pos, &[FREE])?;
                 }
                 let mut raw = slot.raw;
                 raw[0] = FREE;
@@ -489,21 +681,7 @@ impl Check<'_> {
             if undeleted {
                 self.relink(&mut slot)?;
             }
-            let raw = &slot.raw;
-            self.files += 1;
-            self.nodes.push(Node {
-                parent: id,
-                pos: slot.pos,
-                name,
-                attr: raw[11],
-                start: start_of(raw, self.volume.width),
-                size: long(raw, 28),
-                old_size: long(raw, 28),
-                moment: (word(raw, 22), word(raw, 24)),
-                long: long_name,
-                parts: std::mem::take(&mut parts).into(),
-                is_gone: false,
-            });
+            self.note(id, &slot, long_name, std::mem::take(&mut parts).into());
             if self.set.list {
                 let path = self.path_and_short(self.nodes.len() as u32 - 1);
                 self.ask.say(&format!("Checking file {path}"))?;
@@ -519,9 +697,7 @@ impl Check<'_> {
         // The reference takes this one for a bad name, which a new name does not mend.
         if slot.raw[CASE] & RESERVED != 0 {
             self.report(id, "  Has a reserved bit set. Clearing it.")?;
-            self.volume
-                .write(slot.pos + CASE as u64, &[slot.raw[CASE] & !RESERVED])?;
-            self.repaired();
+            self.write_entry(slot.pos + CASE as u64, &[slot.raw[CASE] & !RESERVED])?;
         }
         let node = &self.nodes[id as usize];
         let has_text = node.is_dir() || node.size != 0;
@@ -664,7 +840,7 @@ impl Check<'_> {
         Ok(true)
     }
     pub fn is_broken(&self, name: &Name, strict: bool) -> bool {
-        short::is_broken(&self.set.page.singles(from_entry(*name)), strict)
+        self.reader().is_broken(name, strict)
     }
     fn taken(&self, files: &Range<u32>) -> Taken {
         let names = files.clone().map(|id| self.nodes[id as usize].name);
@@ -746,7 +922,7 @@ impl Check<'_> {
         }
         self.nodes[id as usize].long = None;
         for pos in std::mem::take(&mut self.nodes[id as usize].parts) {
-            self.volume.write(pos, &[FREE])?;
+            self.write_entry(pos, &[FREE])?;
         }
         Ok(())
     }
@@ -755,10 +931,11 @@ impl Check<'_> {
         for pos in self.nodes[id as usize].parts.clone() {
             // The long name stays with the file if it was the file's.
             if self.volume.read(pos + SUM as u64, 1)? == [short::sum(&old)] {
-                self.volume.write(pos + SUM as u64, &[short::sum(&name)])?;
+                self.write_entry(pos + SUM as u64, &[short::sum(&name)])?;
             }
         }
-        self.save(id)
+        self.save(id)?;
+        Ok(())
     }
     fn rename_as_asked(&mut self, id: u32, taken: &mut Taken) -> Result<()> {
         loop {

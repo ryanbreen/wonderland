@@ -4,7 +4,7 @@
 //! that is still there, this keeps it, and the manual page says how.
 use crate::{
     names::CodePage,
-    volume::{conclude, fail, Link, Storage, Volume},
+    volume::{conclude, fail, Link, Storage, Variant, Volume, Width},
 };
 use bu_opt::{Arg, Parsed, Spec};
 use console::{Console, Quit};
@@ -29,7 +29,8 @@ mod survey;
 mod tests;
 mod tree;
 pub use label::entry;
-use survey::Bits;
+pub use survey::Reader;
+use survey::{Bits, Survey};
 use tree::Node;
 
 const HELP: &str = "Usage: fsck.fat [OPTIONS] DEVICE
@@ -53,7 +54,8 @@ repair it.
   -U              Allow only uppercase letters in the label
   -v              Say more
   -V              Check again after the repair
-  --variant=TYPE  Variant of the file system: standard or atari
+  --variant=TYPE  Variant of the file system: standard or atari, or atari12 or
+                  atari16 for entries of 12 or 16 bits
   -w              Write each repair at once
   -y              Same as -a
   --help          Show this help
@@ -97,6 +99,8 @@ struct Options {
     /// The number of a table, or 0 to choose one.
     table: u32,
     atari: bool,
+    /// The width of the entries of an Atari volume, if an option says it.
+    width: Option<Width>,
     auto: bool,
     salvage: bool,
     boot_only: bool,
@@ -127,6 +131,7 @@ impl Options {
             page: CodePage::default(),
             table: 0,
             atari: false,
+            width: None,
             auto: false,
             salvage: false,
             boot_only: false,
@@ -167,7 +172,9 @@ impl Options {
                 "w" => set.immediate = true,
                 "variant" => match &*text.to_ascii_lowercase() {
                     "standard" => set.atari = false,
-                    "atari" => set.atari = true,
+                    "atari" => (set.atari, set.width) = (true, None),
+                    "atari12" => (set.atari, set.width) = (true, Some(Width::Twelve)),
+                    "atari16" => (set.atari, set.width) = (true, Some(Width::Sixteen)),
                     _ => return usage(format!("Unknown variant: {text}")),
                 },
                 "help" => return Err(Refused::Help),
@@ -228,12 +235,30 @@ struct Check<'a> {
     is_end_moved: bool,
     /// Clusters that a file names, once a repair needs a free one.
     named: Option<Bits>,
+    /// Those that have the text of a file by the other table.
+    other_text: Option<Bits>,
     /// Those that one names in the table in use, where the other differs.
     named_here: Option<Bits>,
     /// Those of files, once a directory names one that may not be its own.
     text: Option<Bits>,
-    /// Clusters of files whose entries a directory has a copy of.
+    /// Clusters whose entries a directory has a copy of.
     copied: HashSet<u32>,
+    /// Bad clusters whose text is in a good one.
+    saved: HashSet<u32>,
+    /// Bad clusters with text that nothing names.
+    stranded: Vec<u32>,
+    /// The directory whose entries are at work, and whether its clusters are known to be
+    /// its alone.
+    dir: Option<u32>,
+    is_alone: bool,
+    /// What names each cluster, as far as writing an entry needs to know.
+    claims: Option<Survey>,
+    /// Shared clusters that got no entry.
+    refused: Vec<u32>,
+    /// Those that their directory has to leave.
+    to_move: HashSet<u32>,
+    /// How often the work started again because of them.
+    rounds: u32,
     /// Clusters that this run freed. Nothing is written over them.
     freed: Bits,
     /// Where to look for the next free cluster.
@@ -308,8 +333,13 @@ fn start(set: Options, path: &OsStr, ask: &mut Console) -> Result<u8> {
 
 /// Check the volume of a disk, and say what is wrong. The result is the status.
 fn look(set: Options, disk: Box<dyn Storage>, path: &OsStr, ask: &mut Console) -> Result<u8> {
-    let volume = Volume::open(disk, set.atari)?;
+    let variant = match set.atari {
+        true => Variant::Atari(set.width),
+        false => Variant::Standard,
+    };
+    let volume = Volume::open(disk, variant)?;
     let mut check = Check::new(set, volume, ask);
+    check.tell_width()?;
     let has_rest = check.boot_sector()?;
     if check.set.boot_only {
         if check.changed {
@@ -352,9 +382,18 @@ impl<'a> Check<'a> {
             is_cut: false,
             is_end_moved: false,
             named: None,
+            other_text: None,
             named_here: None,
             text: None,
             copied: HashSet::new(),
+            saved: HashSet::new(),
+            stranded: Vec::new(),
+            dir: None,
+            is_alone: false,
+            claims: None,
+            refused: Vec::new(),
+            to_move: HashSet::new(),
+            rounds: 0,
             freed: Bits::new(volume.count + 2),
             cursor: 2,
             cuts: HashMap::new(),

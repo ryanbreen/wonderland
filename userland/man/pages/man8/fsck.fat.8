@@ -27,8 +27,7 @@ with \-a, \-f, \-p, and \-y, and free ones otherwise.
 Names that are not valid or that two files have, long names whose parts do not fit
 together or do not belong to the file behind them, and wrong . and .. entries.
 .IP \(bu 2
-Directories with a size, directories whose clusters hold no entries, and directories
-with more than 65536 entries, which are cut there.
+Directories with a size, and directories whose clusters hold no entries.
 .IP \(bu 2
 Labels that are not valid, or that differ between the boot sector and the root
 directory.
@@ -87,7 +86,8 @@ Say more
 Check again after the repair
 .TP
 .B \-\-variant=TYPE
-Variant of the file system: standard or atari
+Variant of the file system: standard or atari, or atari12 or atari16 to say how many
+bits an entry of the FAT has
 .TP
 .B \-w
 Write each repair at once
@@ -107,8 +107,8 @@ and a long name that does not belong to its file
 .TP
 .B 1
 Something was wrong, whether it was repaired or not, or the check could not go on.
-If something had to stay, such as clusters that two files share, the volume also keeps
-its mark of one that was not unmounted
+If something had to stay, such as clusters that two files share, or a directory with
+more than 65536 entries, the volume also keeps its mark of one that was not unmounted
 .TP
 .B 2
 The options were not right
@@ -125,16 +125,20 @@ more answer. Where there is no room for a copy, they stay shared, a line says so
 the status is 1 until a check finds room. Of two directories that share clusters, the
 second is cut.
 .IP \(bu 2
-A directory that shares a cluster with a file gets its own copy of the entries in it,
-and is cut there if it has none or if there is no room, so that no entry is written over
-the text of the file. The files of a part that was cut off become files FSCKnnnn.REC.
+Before an entry, a label, or an end mark is written, the FAT has to say that the cluster
+belongs to that directory alone. Where a file or another directory has it too, the
+directory gets its own copy of the entries in it, or leaves the cluster if it has none
+there. If neither can be done, a line says so, nothing is written there, and the status
+is 1. A file that has too few clusters in one FAT counts with those of the other.
 .IP \(bu 2
 The end of a chain behind the size of its file becomes a file FSCKnnnn.REC. Where
 files got shorter, lost clusters are kept in this way also without \-a and \-f.
 .IP \(bu 2
-A free cluster at the end of a chain stays as the last one of the file. A bad one is
-copied to a good one, if there is one, and an unreadable one (\-t) is replaced by an
-empty one, so that what follows keeps its place.
+A free cluster at the end of a chain stays as the last one of the file. An unreadable
+one (\-t) is replaced by an empty one, so that what follows keeps its place.
+.IP \(bu 2
+A cluster that either FAT marks as bad keeps the mark. Its text is copied to a good one.
+Without room for that, it stays where it is, and the status is 1.
 .IP \(bu 2
 Where the copies of the FAT differ, \-a takes the one with fewer faults, and links and
 text that only the other one has are used too.
@@ -151,9 +155,9 @@ it has no room.
 A label mark on a file with text is taken away, and so is a mark on the . or .. entry
 or a reserved bit that keeps the kernel or the reference from reading a directory.
 .IP \(bu 2
-A backup of the boot sector that is none is not used. One with another layout is used
-only where the FAT begins at the place that it names, and not at the one that the original
-names. Without room between the boot sector and the FAT, no backup or information
+A backup of the boot sector that is none is not used, and neither is one with another
+layout if no FAT begins where it says. If one begins where the original says, too, a
+second question comes before the backup takes its place. Without room between the boot sector and the FAT, no backup or information
 sector is written elsewhere.
 .IP \(bu 2
 A volume without the label field of DOS 4 gets none.
@@ -178,8 +182,11 @@ A FAT32 volume whose boot sector has a number of entries for a root directory in
 of the clusters is refused, because the clusters may not be where they seem to be. The
 reference goes on, and its repairs can be written over files.
 .PP
-The FAT of an Atari floppy disk has entries of 12 bits. If its links make sense only
-with 16 bits, they are read so, and the other way around on larger volumes.
+The FAT of an Atari floppy disk has entries of 12 bits, and that of a larger volume has
+16, but not always. Where both fit, the files say which: if there is nothing wrong with
+the other width, it is taken, and if there is much more wrong, the usual one. In between,
+the check ends with an error and writes nothing, and \-\-variant=atari12,
+\-\-variant=atari16, or \-F has to say it.
 .PP
 Volumes with more than two copies of the FAT, with no reserved sector, or with clusters
 whose size is no power of two are refused.
