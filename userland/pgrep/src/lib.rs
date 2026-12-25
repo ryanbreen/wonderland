@@ -31,6 +31,12 @@ fn number(raw: &[u8]) -> Option<u32> {
     std::str::from_utf8(raw).ok()?.parse().ok()
 }
 
+/// An error about a word of the command line.
+fn invalid(what: &str, word: &[u8]) -> io::Error {
+    let word = String::from_utf8_lossy(word);
+    io::Error::new(io::ErrorKind::InvalidInput, format!("{what}: {word}"))
+}
+
 fn account(proc: &Proc, raw: &[u8], group: bool) -> io::Result<u32> {
     if let Some(n) = number(raw) {
         return Ok(n);
@@ -40,7 +46,8 @@ fn account(proc: &Proc, raw: &[u8], group: bool) -> io::Result<u32> {
     } else {
         proc.user_id(raw)?
     };
-    id.ok_or_else(|| syntax("unknown account"))
+    let what = if group { "group" } else { "user" };
+    id.ok_or_else(|| invalid(&format!("invalid {what} name"), raw))
 }
 
 fn owner(proc: &Proc, pid: u32, key: &[u8], column: usize) -> Option<u32> {

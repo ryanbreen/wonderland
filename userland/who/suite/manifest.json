@@ -138,6 +138,8 @@
       "source": "manual",
       "fixture": "locked"
     },
-    {"id": "lookup", "argv": ["--lookup", "-H", "hosts"], "source": "gnu", "fixture": "hosts"}
+    {"id": "lookup", "argv": ["--lookup", "-H", "hosts"], "source": "gnu", "fixture": "hosts"},
+    {"id": "chosen-short", "argv": ["-b", "-r", "-s", "-H", "mix"], "source": "gnu", "fixture": "mix"},
+    {"id": "chosen-processes", "argv": ["-b", "-p", "-H", "mix"], "source": "gnu", "fixture": "mix"}
   ]
 }

@@ -61,7 +61,12 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         let next;
         let value = if matches!(bytes, b"-n" | b"--adjustment") {
             let Some(v) = args.next() else {
-                bu_sys::eprintln!("nice: missing adjustment");
+                let what = if bytes == b"-n" {
+                    "option requires an argument -- 'n'"
+                } else {
+                    "option '--adjustment' requires an argument"
+                };
+                bu_sys::eprintln!("nice: {what}\nTry 'nice --help' for more information.");
                 return 125.into();
             };
             next = v;
@@ -112,7 +117,11 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let e = bu_sys::preserve_sigpipe(&mut Command::new(&cmd))
         .args(args)
         .exec();
-    error("", cmd.as_encoded_bytes(), &format!(": {}", bu_diag::file_error(&e)));
+    error(
+        "",
+        cmd.as_encoded_bytes(),
+        &format!(": {}", bu_diag::file_error(&e)),
+    );
     if e.kind() == io::ErrorKind::NotFound {
         127.into()
     } else {

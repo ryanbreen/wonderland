@@ -292,7 +292,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                         Err(e) => return DIAG.error(e, INTERNAL_ERROR),
                     };
                     if settings.debug {
-                        bu_sys::eprintln!("split -S: {}", locale(arg));
+                        bu_sys::eprintln!("split -S:  {}", locale(arg));
                         for (i, word) in words.iter().enumerate() {
                             let prefix = if i == 0 { " into:    " } else { "     &    " };
                             bu_sys::eprintln!("{prefix}{}", locale(word));

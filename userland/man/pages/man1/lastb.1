@@ -5,7 +5,9 @@ lastb \- list failed logins
 .B lastb [OPTION]... [USER|TTY]...
 .SH DESCRIPTION
 Read /var/log/btmp and show each attempt separately.
-Show newest records first. Match any supplied login name or terminal.
+Show newest records first. Match any supplied login name or terminal. A record that is
+cut off at the end of the file is passed over, and those before it are shown. The original
+shows none of them.
 When the log ends within an entry, as it can after a crash, the whole entries before it are shown.
 .SH OPTIONS
 .TP

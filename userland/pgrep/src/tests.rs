@@ -39,8 +39,12 @@ fn environment_matches_whole_entries_and_preserves_bytes() {
 fn cgroup_matches_the_v2_path_only() {
     let (proc, _) = fixture("cgroup", "worker");
     let matches = |names: &str| {
-        check(&proc, "pgrep", &["--quiet".as_ref(), "--cgroup".as_ref(), names.as_ref()])
-            .unwrap()
+        check(
+            &proc,
+            "pgrep",
+            &["--quiet".as_ref(), "--cgroup".as_ref(), names.as_ref()],
+        )
+        .unwrap()
     };
     assert!(!matches("/"));
     let path = proc.process(42).join("cgroup");
@@ -104,5 +108,26 @@ fn queue_takes_a_signed_int_before_selection() {
     };
     assert!(!run("-42").unwrap());
     assert!(run("2147483648").is_err());
+    fs::remove_dir_all(proc.procfs().parent().unwrap()).unwrap();
+}
+
+// procps 4.0.4: -f sees "[NAME]" where there is no command line, and a zombie's ends in
+// " <defunct>".
+#[test]
+fn full_match_sees_the_name_of_a_process_without_arguments() {
+    let (proc, _) = fixture("bracketed", "worker");
+    let run = |pattern: &str| {
+        check(
+            &proc,
+            "pgrep",
+            &["--quiet".as_ref(), "-f".as_ref(), pattern.as_ref()],
+        )
+    };
+    assert!(run(r"^\[worker\]$").unwrap());
+    assert!(!run("^$").unwrap());
+    let stat = proc.process(42).join("stat");
+    let row = fs::read_to_string(&stat).unwrap().replace(") S ", ") Z ");
+    fs::write(stat, row).unwrap();
+    assert!(run(r"^\[worker\] <defunct>$").unwrap());
     fs::remove_dir_all(proc.procfs().parent().unwrap()).unwrap();
 }

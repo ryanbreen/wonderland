@@ -118,6 +118,9 @@
         "BTEST_PROCESS": "alive"
       }
     },
-    {"id": "pidfile-missing", "argv": ["-F", "nosuch"], "source": "gnu"}
+    {"id": "pidfile-missing", "argv": ["-F", "nosuch"], "source": "gnu"},
+    {"id": "unknown-user", "argv": ["-u", "nosuch"], "source": "gnu"},
+    {"id": "two-patterns", "argv": ["a", "b"], "source": "gnu"},
+    {"id": "long-pattern", "argv": ["-c", "averyveryverylongprogram"], "source": "gnu"}
   ]
 }

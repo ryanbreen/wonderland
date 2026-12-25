@@ -9,3 +9,6 @@ threads	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 
 environment	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 pgrep -cx --env PATH -P PARENT NAME	procps 2:4.0.4-9; manual: bcapture cannot start btest's process fixture, and the pinned procps 4.0.4 pgrep has no --env: its stand-in run and a bcapture probe report an unrecognized option with status 2. The golden follows pgrep(1)'s --env, which the board lists
 list-full	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 pgrep -a -x -P PARENT NAME	procps 2:4.0.4-9; manual: bcapture cannot start btest's process fixture; run in the image against a stand-in (a copy of cat named like the worker, blocked opening a FIFO named __fixture, under the command's own account, from a 25-byte scratch path)
 pidfile-missing	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 pgrep	procps 2:4.0.4-9
+unknown-user	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 pgrep	procps 2:4.0.4-9
+two-patterns	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 pgrep	procps 2:4.0.4-9
+long-pattern	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 pgrep	procps 2:4.0.4-9
