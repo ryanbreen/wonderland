@@ -8,14 +8,21 @@ mod contents;
 mod crc;
 mod make;
 pub use admin::{admin, feature, history, mount_options, now, spelled};
-pub use admin::{check, visible, Event, Halt, Mode, Problem, Report, Request};
+pub use admin::{check, visible, Damaged, Event, Halt, Mode, Problem, Report, Request};
 use bu_uuid::Uuid;
 pub use contents::contents;
 pub use make::{erase, feature as features, Erased, Format, Medium, Plan, Stats};
 use std::{
     fs::File,
     io::{self, Error, Read, Result, Seek, SeekFrom, Write},
+    sync::atomic::{AtomicUsize, Ordering::Relaxed},
 };
+/// How many bytes were read and written so far.
+static MOVED: [AtomicUsize; 2] = [const { AtomicUsize::new(0) }; 2];
+/// How many bytes of volumes this program has read and written.
+pub fn moved() -> [usize; 2] {
+    MOVED.each_ref().map(|count| count.load(Relaxed))
+}
 fn word(b: &[u8], p: usize) -> usize {
     u16::from_le_bytes(b[p..p + 2].try_into().unwrap()) as usize
 }
@@ -30,12 +37,14 @@ fn put32(b: &mut [u8], p: usize, v: usize) {
 }
 fn write(f: &mut File, pos: usize, b: &[u8]) -> Result<()> {
     f.seek(SeekFrom::Start(pos as u64))?;
+    MOVED[1].fetch_add(b.len(), Relaxed);
     f.write_all(b)
 }
 fn read(f: &mut File, pos: usize, n: usize) -> Result<Vec<u8>> {
     let mut b = vec![0; n];
     f.seek(SeekFrom::Start(pos as u64))?;
     f.read_exact(&mut b)?;
+    MOVED[0].fetch_add(n, Relaxed);
     Ok(b)
 }
 

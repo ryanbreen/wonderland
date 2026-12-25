@@ -1,0 +1,4 @@
+Bad block 9000 out of range; ignored.
+disk: Updating bad block inode.
+disk: /lost+found not found.  CREATED.
+disk: 11/16 files (0.0% non-contiguous), 11/32 blocks

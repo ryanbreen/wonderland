@@ -1,0 +1,1 @@
+{"entries": [{"path": "table", "kind": "file", "text": "/absent/a /a ext4 ro,noatime 1 2\n/absent/b /b ext4 rw 1 2\n/absent/c /c ext3 ro 1 2\n/absent/d /d vfat ro 1 1\n"}]}
