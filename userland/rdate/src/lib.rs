@@ -160,7 +160,8 @@ fn work(host: &OsStr, s: &Settings) -> Result<(), Failure> {
     let slew = if s.near == 0 || s.print_only {
         s.slew
     } else {
-        change.abs() / NS <= i128::from(s.near)
+        // Whole seconds downward, so half a second back is one second.
+        change.div_euclid(NS).abs() <= i128::from(s.near)
     };
     let shown = if s.silent { None } else { Some(date(target)?) };
     if !s.print_only {
