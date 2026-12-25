@@ -58,6 +58,7 @@ mod sysctl;
 pub mod sysinfo;
 pub mod trace;
 pub mod tunnel;
+pub mod tuntap;
 pub mod util;
 #[cfg(any(target_os = "macos", target_os = "freebsd"))]
 pub mod utmpx;

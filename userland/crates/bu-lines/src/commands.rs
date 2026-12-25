@@ -836,6 +836,8 @@ impl Editor {
                 } else {
                     OsStr::from_bytes(&self.filename(s.trim_ascii())?).to_owned()
                 };
+                // LOCPATH can be relative to the directory of the start.
+                bu_nls::own_places();
                 std::env::set_current_dir(&path)
                     .map_err(|_| self.blame(path.as_bytes(), "Cannot change directory"))?;
             }

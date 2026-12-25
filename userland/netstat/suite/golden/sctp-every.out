@@ -1,0 +1,25 @@
+Active Internet connections (servers and established)
+Proto Recv-Q Send-Q Local Address           Foreign Address         State       User       Inode      Timer
+sctp                ::1:5001                                        LISTEN      0          32281532   
+sctp                :::5002                                         LISTEN      0          32281538   
+sctp                0.0.0.0:5003                                    LISTEN      0          32281539   
+sctp                2001:db8:1234:5678:9abc:def0:1234:5678:5004     LISTEN      0          32281535   
+sctp                127.0.0.1:5005                                  LISTEN      0          32281540   
+sctp                127.0.0.1:5007                                  LISTEN      0          32281542   
+sctp                127.0.0.1:2904                                  LISTEN     
+                    127.0.0.2:2904                                              0          32281529   
+sctp       0      0 ::1:5001                ::1:40011               ESTABLISHED 0          32281534   
+sctp       0      0 127.0.0.1:40010         127.0.0.1:2904          ESTABLISHED
+                    127.0.0.2               127.0.0.2                           0          32281530   
+sctp       0      0 2001:db8:1234:5678:9abc:def0:1234:5678:40013 2001:db8:1234:5678:9abc:def0:1234:5678:5004 ESTABLISHED 0          32281536   
+sctp       0      0 192.0.2.1:40012         192.0.2.9:9             CLOSE       0          32281545   
+sctp     237      0 127.0.0.1:2904          127.0.0.1:40010         ESTABLISHED
+                    127.0.0.2               127.0.0.2                           0          32281531   
+sctp       0      0 2001:db8:1234:5678:9abc:def0:1234:5678:5004 2001:db8:1234:5678:9abc:def0:1234:5678:40013 ESTABLISHED 0          32281537   
+sctp       0      0 127.0.0.1:5007          127.0.0.1:40014         ESTABLISHED
+                                            127.0.0.2                          
+                                            127.0.0.3                           0          32281544   
+sctp       0      0 127.0.0.1:40014         127.0.0.1:5007          ESTABLISHED
+                    127.0.0.2                                                  
+                    127.0.0.3                                                   0          32281543   
+sctp       0      0 ::1:40011               ::1:5001                ESTABLISHED 0          32281533   

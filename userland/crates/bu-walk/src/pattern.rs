@@ -1,31 +1,30 @@
 use bu_bytes::{Charset, Unit};
+use bu_locale::places::{OfLocale, Places};
 use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
 
 /// Match one shell pattern. The caller selects the basename or whole path
 /// and decides whether to include dotfiles. Only the last star needs a
 /// backtracking point, since it can absorb any earlier star's expansion.
 pub fn matches(pattern: impl AsRef<OsStr>, name: impl AsRef<OsStr>) -> bool {
-    matches_with_case(pattern, name, false)
+    matches_bytes(pattern.as_ref().as_bytes(), name.as_ref().as_bytes(), false)
 }
 
 /// Match the full operand or any suffix starting after a slash.
-pub fn matches_path_suffix(pattern: &OsStr, path: &std::path::Path) -> bool {
-    let text = path.as_os_str().as_bytes();
-    matches(pattern, path)
-        || text
-            .iter()
-            .enumerate()
-            .any(|(i, &b)| b == b'/' && matches_bytes(pattern.as_bytes(), &text[i + 1..], false))
+pub fn matches_path_suffix(pattern: &[u8], path: &[u8], places: OfLocale) -> bool {
+    let slashes = path.iter().enumerate().filter(|(_, &b)| b == b'/');
+    let mut starts = std::iter::once(0).chain(slashes.map(|(i, _)| i + 1));
+    starts.any(|start| matches_in_locale(pattern, &path[start..], false, places))
 }
 
-/// Fold literal comparisons only. Character classes inspect the original name.
-pub fn matches_with_case(pattern: impl AsRef<OsStr>, name: impl AsRef<OsStr>, fold: bool) -> bool {
-    matches_bytes(pattern.as_ref().as_bytes(), name.as_ref().as_bytes(), fold)
-}
-
-/// The characters are those of the locale.
+/// The characters are those of the locale. `fold` is for literals and ranges.
+/// Classes look at the name as it is.
 pub fn matches_bytes(pattern: &[u8], name: &[u8], fold: bool) -> bool {
     matches_in(Charset::of_locale(), pattern, name, fold)
+}
+
+/// The same, where a range such as `[a-z]` goes by the places in the locale too.
+pub fn matches_in_locale(pattern: &[u8], name: &[u8], fold: bool, places: OfLocale) -> bool {
+    matches_with(Charset::of_locale(), pattern, name, fold, places)
 }
 
 /// The same where the caller of the program must not choose the characters. In
@@ -33,22 +32,33 @@ pub fn matches_bytes(pattern: &[u8], name: &[u8], fold: bool) -> bool {
 /// compared once more by bytes, as the GNU commands do: `??` also finds a name
 /// of one accented letter.
 pub fn matches_in(charset: Charset, pattern: &[u8], name: &[u8], fold: bool) -> bool {
+    matches_with(charset, pattern, name, fold, || None)
+}
+
+fn matches_with(charset: Charset, pattern: &[u8], name: &[u8], fold: bool, places: OfLocale) -> bool {
     let valid = |text| str::from_utf8(text).is_ok();
     let whole = charset == Charset::Utf8 && valid(pattern) && valid(name);
-    whole && find(pattern, name, fold, false, Charset::Utf8)
+    whole && find(pattern, name, fold, false, Charset::Utf8, places)
         // Where the name is of ASCII alone, the bytes say nothing new.
-        || !(whole && name.is_ascii()) && find(pattern, name, fold, false, Charset::Bytes)
+        || !(whole && name.is_ascii()) && find(pattern, name, fold, false, Charset::Bytes, places)
 }
 
 /// Match a whole path whose components count: neither one star nor a question
 /// mark matches a slash, but two stars do, and so does a set.
 pub fn matches_components(pattern: &[u8], name: &[u8], fold: bool) -> bool {
-    find(pattern, name, fold, true, Charset::of_locale())
+    find(pattern, name, fold, true, Charset::of_locale(), || None)
 }
 
 /// One star needs no more than the place of the last one. Two stars need a
 /// place of their own, to go back to when the last single star gets to a slash.
-fn find(pattern: &[u8], name: &[u8], fold: bool, parts: bool, charset: Charset) -> bool {
+fn find(
+    pattern: &[u8],
+    name: &[u8],
+    fold: bool,
+    parts: bool,
+    charset: Charset,
+    places: OfLocale,
+) -> bool {
     let (mut p, mut s) = (pattern, name);
     let mut star = None;
     let mut wide = None;
@@ -61,7 +71,7 @@ fn find(pattern: &[u8], name: &[u8], fold: bool, parts: bool, charset: Charset) 
             star = Some((rest, s));
             p = rest;
         } else if let Some(rest) =
-            consume(p, c, fold, charset).filter(|_| !slash || !p.starts_with(b"?"))
+            consume(p, c, fold, charset, places).filter(|_| !slash || !p.starts_with(b"?"))
         {
             p = rest;
             s = &s[c.width()..];
@@ -104,7 +114,18 @@ fn symbol(input: &mut &[u8], charset: Charset) -> Option<Unit> {
     Some(unit)
 }
 
-fn consume(pattern: &[u8], c: Unit, fold: bool, charset: Charset) -> Option<&[u8]> {
+/// Whether a character is in a range of the locale. One without a place is not, and
+/// nothing is in a range that ends at one.
+fn is_between(places: &Places, fold: bool, ends: [char; 2], c: char) -> bool {
+    let place = |c: char| {
+        let small = c.to_lowercase().next().unwrap_or(c);
+        places.place(if fold { small } else { c })
+    };
+    let [first, last] = ends.map(place);
+    first.zip(last).zip(place(c)).is_some_and(|((first, last), at)| (first..=last).contains(&at))
+}
+
+fn consume(pattern: &[u8], c: Unit, fold: bool, charset: Charset, places: OfLocale) -> Option<&[u8]> {
     let key = |unit: Unit| match unit {
         Unit::Scalar(ch) if fold => ch.to_lowercase().next().unwrap() as u32,
         Unit::Scalar(ch) => ch as u32,
@@ -166,7 +187,13 @@ fn consume(pattern: &[u8], c: Unit, fold: bool, charset: Charset) -> Option<&[u8
                 if hi == Unit::Scalar('[') {
                     hi = symbol(&mut rest, charset).unwrap_or(hi);
                 }
-                hit |= (key(lo)..=key(hi)).contains(&key(c));
+                let of_locale = if charset == Charset::Utf8 { places() } else { None };
+                hit |= match (of_locale.as_deref(), lo, hi, c) {
+                    (Some(places), Unit::Scalar(lo), Unit::Scalar(hi), Unit::Scalar(c)) => {
+                        is_between(places, fold, [lo, hi], c)
+                    }
+                    _ => (key(lo)..=key(hi)).contains(&key(c)),
+                };
             } else {
                 hit |= key(lo) == key(c);
             }

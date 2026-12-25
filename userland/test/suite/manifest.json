@@ -212,6 +212,8 @@
     {"id": "extra-word", "argv": ["x", "=", "x", "y"], "source": "gnu"},
     {"id": "length-of-words", "argv": ["-l", "abc", "-eq", "-l", "xyz"], "source": "gnu"},
     {"id": "length-is-no-file", "argv": ["-l", "abc", "-ef", "x"], "source": "gnu"},
-    {"id": "length-with-text", "argv": ["-l", "abc", "=", "abc"], "source": "gnu"}
+    {"id": "length-with-text", "argv": ["-l", "abc", "=", "abc"], "source": "gnu"},
+    {"id": "order-less", "argv": ["a", "<", "B"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY", "LC_CTYPE": "C.UTF-8"}},
+    {"id": "order-greater", "argv": ["a", ">", "B"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY", "LC_CTYPE": "C.UTF-8"}}
   ]
 }

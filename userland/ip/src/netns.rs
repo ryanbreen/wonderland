@@ -10,6 +10,8 @@ use crate::out::Json;
 use crate::Ip;
 use bu_diag::file_error;
 use bu_netcfg::kernel::{Attrs, Message, Request, DUMP};
+use bu_netcfg::netns::{self, DIRECTORY};
+pub use bu_netcfg::netns::{file, under};
 use bu_netcfg::{invalid, refuse, Net, Refusal, Result};
 use bu_sys::{disk, namespace, process::flock, unmount};
 use std::ffi::OsStr;
@@ -21,10 +23,10 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus};
 
-const DIRECTORY: &str = "/run/netns";
 /// The type of an address family header with its padding, struct rtgenmsg.
 const ANY: [u8; 4] = [0; 4];
-const NEW: u16 = 88;
+pub const NEW: u16 = 88;
+const DELETE: u16 = 89;
 const GET: u16 = 90;
 // Attributes of the namespace messages: the kernel's NETNSA_*.
 const ID: u16 = 1;
@@ -54,18 +56,9 @@ const HELP: &str = "Usage: ip netns [list]
 fn mount(source: &OsStr, target: &OsStr, kind: &str, flags: u64) -> io::Result<()> {
     disk::attach(source, target, kind.as_ref(), flags, "".as_ref())
 }
-/// The file that gives a namespace its name. It is never a path of its own.
-pub fn file(name: &[u8]) -> PathBuf {
-    let path = [DIRECTORY.as_bytes(), b"/", name].concat();
-    std::ffi::OsString::from_vec(path).into()
-}
-/// Where to find a file of the system: a fixture has its own ones.
-pub fn under(net: &Net, path: &Path) -> PathBuf {
-    net.root.join(path.strip_prefix("/").unwrap_or(path))
-}
 /// A fixture stands in for the kernel, which must not change then, and no
 /// command must run in one of its namespaces.
-fn real(net: &Net) -> Result<()> {
+pub fn real(net: &Net) -> Result<()> {
     match net.fixture() {
         true => Err(unsupported()),
         false => Ok(()),
@@ -91,17 +84,7 @@ fn name<'a>(words: &mut Words<'a>) -> Result<&'a [u8]> {
 }
 /// Move this thread to a named network namespace.
 pub fn enter(net: &Net, name: &[u8]) -> Result<()> {
-    let opened = File::open(under(net, &file(name))).map_err(|e| {
-        let why = file_error(&e);
-        let what = b"Cannot open network namespace \"";
-        say(&[what, name, b"\": ", why.as_bytes()], 255)
-    })?;
-    real(net)?;
-    namespace::setns(opened.as_fd(), namespace::NEWNET).map_err(|e| {
-        let why = file_error(&e);
-        let what = b"setting the network namespace \"";
-        say(&[what, name, b"\" failed: ", why.as_bytes()], 255)
-    })
+    netns::enter(net, name, 255)
 }
 /// The directory of files that take the place of those in /etc.
 fn own_files(name: &[u8]) -> PathBuf {
@@ -139,6 +122,14 @@ pub fn dress(name: &[u8]) -> Result<()> {
         }
     }
     Ok(())
+}
+/// Read something from the /sys of this thread's network namespace, a named
+/// one.
+pub fn with_sys<T: Send>(name: &[u8], read: impl FnOnce() -> T + Send) -> Result<T> {
+    apart(|| {
+        dress(name)?;
+        Ok(read())
+    })
 }
 /// Run something in a thread, whose namespaces end with it.
 fn apart<T: Send>(run: impl FnOnce() -> Result<T> + Send) -> Result<T> {
@@ -306,7 +297,7 @@ fn number_in(attrs: &Attrs, kind: u16) -> Option<Option<u32>> {
     attrs.u32(kind).map(|n| i32::try_from(n).ok().map(|_| n))
 }
 fn attributes(m: &Message) -> Result<Attrs<'_>> {
-    if m.kind != NEW {
+    if !matches!(m.kind, NEW | DELETE) {
         return Err(invalid());
     }
     Attrs::parse(m.body.get(ANY.len()..).ok_or_else(invalid)?)
@@ -472,34 +463,42 @@ impl Ip<'_> {
             }
         }
         for m in self.ask(r)? {
-            let attrs = attributes(&m)?;
-            let Some(number) = number_in(&attrs, ID) else {
-                continue;
-            };
-            let mut row = self.out.row();
-            let text = number.map_or("unassigned".into(), |n| n.to_string());
-            row.text(format!("nsid {text} "));
-            row.put("nsid", number.map_or(Json::from("unassigned"), Json::from));
-            let current = number_in(&attrs, CURRENT);
-            if let Some(current) = current {
-                let text = current.map_or("unassigned".into(), |n| n.to_string());
-                row.text(format!("current-nsid {text} "));
-                row.put(
-                    "current-nsid",
-                    current.map_or(Json::from("unassigned"), Json::from),
-                )
-            }
-            // The names are those of the numbers that this namespace gives.
-            let own = current.unwrap_or(number);
-            if let Some(name) = own.and_then(|n| self.namespace_name(n)) {
-                row.text("(iproute2 netns name: ");
-                row.text(&name);
-                row.text(")");
-                row.put("name", name)
-            }
-            self.out.emit(self.w, row)?
+            self.number_row(&m)?
         }
         self.out.close(self.w)
+    }
+    /// A namespace's number, and its name if it has one.
+    pub fn number_row(&mut self, m: &Message) -> Result<()> {
+        let attrs = attributes(m)?;
+        let Some(number) = number_in(&attrs, ID) else {
+            return Ok(());
+        };
+        let mut row = self.out.row();
+        if m.kind == DELETE {
+            row.put("deleted", true);
+            row.text("Deleted ")
+        }
+        let text = number.map_or("unassigned".into(), |n| n.to_string());
+        row.text(format!("nsid {text} "));
+        row.put("nsid", number.map_or(Json::from("unassigned"), Json::from));
+        let current = number_in(&attrs, CURRENT);
+        if let Some(current) = current {
+            let text = current.map_or("unassigned".into(), |n| n.to_string());
+            row.text(format!("current-nsid {text} "));
+            row.put(
+                "current-nsid",
+                current.map_or(Json::from("unassigned"), Json::from),
+            )
+        }
+        // The names are those of the numbers that this namespace gives.
+        let own = current.unwrap_or(number);
+        if let Some(name) = own.and_then(|n| self.namespace_name(n)) {
+            row.text("(iproute2 netns name: ");
+            row.text(&name);
+            row.text(")");
+            row.put("name", name)
+        }
+        self.out.emit(self.w, row)
     }
     fn namespace_set(&mut self, mut words: Words) -> Result<()> {
         let name = name(&mut words)?;

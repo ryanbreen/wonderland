@@ -113,7 +113,7 @@ same network, and its record of what the kernel answered becomes the fixture's
 `kernel` file (see [bu-netcfg](../../userland/crates/bu-netcfg/README.md)), so the
 case replays on any host. A fixture that lists `proc/net/tcp` stands for a
 kernel without netlink, as Breenix's is, and gets no `kernel` file. bcapture
-fills in the files that a fixture lists under `proc/net`, and for an entry
+fills in the files that a fixture lists under `proc/net` or a folder there, and for an entry
 `proc/NUMBER` the processes that hold sockets. Other files stay as written.
 
 A recapture rewrites these fixtures, because inode numbers and hardware

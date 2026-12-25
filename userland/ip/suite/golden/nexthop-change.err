@@ -1,0 +1,8 @@
+RTNETLINK answers: File exists
+Command failed -:3
+Error: Nexthop has invalid gateway.
+Command failed -:8
+Error: Nexthop id does not exist.
+Command failed -:11
+RTNETLINK answers: No such file or directory
+Command failed -:14

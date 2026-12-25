@@ -1,0 +1,4 @@
+State    Recv-Q Send-Q Local Address:Port Peer Address:Port 
+LISTEN   0      5          127.0.0.1:2904      0.0.0.0:*    
+ESTAB    2      5          127.0.0.1:2904    127.0.0.1:40010
+`- ESTAB 237    0       127.0.0.1%lo:2904    127.0.0.1:40010

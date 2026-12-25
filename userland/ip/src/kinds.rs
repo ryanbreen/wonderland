@@ -723,7 +723,7 @@ pub fn read(ip: &mut Ip, kind: &[u8], words: &mut Words, new: bool) -> Result<Da
             Some(table) => settings(ip, kind, table, words),
             None => match words.next() {
                 None => Ok(vec![]),
-                Some(b"help") => Err(crate::usage()),
+                Some(b"help") => Err(crate::help::of(crate::help::Object::Link)),
                 Some(word) if OTHERS.iter().chain(&TUNNELS).any(|k| k.as_bytes() == kind) => {
                     let text = b"ip: the arguments of a link of type \"";
                     let rest = b"\" are not supported: \"";

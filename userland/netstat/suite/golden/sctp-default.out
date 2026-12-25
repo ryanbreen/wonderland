@@ -1,0 +1,27 @@
+Active Internet connections (servers and established)
+Proto Recv-Q Send-Q Local Address           Foreign Address         State      
+sctp                ::1:5001                                        LISTEN     
+sctp                :::5002                                         LISTEN     
+sctp                0.0.0.0:5003                                    LISTEN     
+sctp                2001:db8:1234:5678:9abc:def0:1234:5678:5004     LISTEN     
+sctp                127.0.0.1:5005                                  LISTEN     
+sctp                127.0.0.1:5007                                  LISTEN     
+sctp                127.0.0.1:2904                                  LISTEN     
+                    127.0.0.2:2904                                             
+sctp       0      0 ::1:5001                ::1:40011               ESTABLISHED
+sctp       0      0 127.0.0.1:40010         127.0.0.1:2904          ESTABLISHED
+                    127.0.0.2               127.0.0.2                          
+sctp       0      0 2001:db8:1234:5678:9abc:def0:1234:5678:40013 2001:db8:1234:5678:9abc:def0:1234:5678:5004 ESTABLISHED
+sctp       0      0 192.0.2.1:40012         192.0.2.9:9             CLOSE      
+sctp     237      0 127.0.0.1:2904          127.0.0.1:40010         ESTABLISHED
+                    127.0.0.2               127.0.0.2                          
+sctp       0      0 2001:db8:1234:5678:9abc:def0:1234:5678:5004 2001:db8:1234:5678:9abc:def0:1234:5678:40013 ESTABLISHED
+sctp       0      0 127.0.0.1:5007          127.0.0.1:40014         ESTABLISHED
+                                            127.0.0.2                          
+                                            127.0.0.3                          
+sctp       0      0 127.0.0.1:40014         127.0.0.1:5007          ESTABLISHED
+                    127.0.0.2                                                  
+                    127.0.0.3                                                  
+sctp       0      0 ::1:40011               ::1:5001                ESTABLISHED
+Active UNIX domain sockets (servers and established)
+Proto RefCnt Flags       Type       State         I-Node   Path

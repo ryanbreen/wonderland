@@ -33,6 +33,19 @@ and
 and without any of them, each byte is one, and those outside ASCII are in no class.
 Otherwise text is UTF-8, also under a name that the original does not find
 installed and reads as C.
+.TP
+.BR LC_ALL ", " LC_COLLATE ", " LANG
+The first one that is not empty names the locale. Two operands that are not both integers
+compare in its order, so that in that of a language, such as en_US.UTF\-8, a comes before
+B. In C, POSIX, and C.UTF\-8 the bytes decide.
+.BR sort (1)
+says where the order of a language comes from on each system. The locale also says what is
+in a range such as [a\-c], as
+.BR grep (1)
+says, but [0\-9] also has the other digits and fractions that are between those two there.
+.SH LIMITS
+An equivalence class such as [[=a=]] has its one character alone. In the locale of a
+language, the original also takes that letter in the other case and with accents.
 .SH EXAMPLE
 .EX
 expr substr abcdef 2 3

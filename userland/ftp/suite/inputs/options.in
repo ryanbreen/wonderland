@@ -1,0 +1,3 @@
+user joe secret
+status
+mget a li*

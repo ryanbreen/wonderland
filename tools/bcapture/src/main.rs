@@ -1283,6 +1283,9 @@ fn run() -> Result<()> {
         if fields {
             stdout = tokens::replace(&suite.binary, id, stdout)?
         }
+        if suite.binary == "ftp" && case.env.contains_key("BTEST_TIME") {
+            stdout = tokens::speeds(&stdout);
+        }
         if matches!(&suite.binary[..], "curl" | "wget") && case.env.contains_key("BTEST_TIME") {
             stdout = tokens::transfer(&stdout);
             stderr = tokens::transfer(&stderr);

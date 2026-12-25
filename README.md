@@ -328,6 +328,19 @@ have a second spelling, such as `bracket` for `[`. The 18 names that systems ins
 set-user-ID or set-group-ID, such as `sudo`, `su`, `passwd`, and `mount`, get no link
 unless you add `--privileged`.
 
+macOS and FreeBSD have no table of the order of text in a language that these commands can
+read, so `sort`, `ls`, and the shells go by the bytes there until you install Wonderland's
+own, one file of 657 KiB for all languages:
+
+```sh
+sudo install -d /usr/local/share/wonderland
+sudo install -m 644 userland/data/collation/orders /usr/local/share/wonderland/orders
+```
+
+To use it without installing it, set `WONDERLAND_ORDERS` to its path. On Breenix it is
+`/usr/share/wonderland/orders`. Linux uses the tables of its own locales. The page
+[`sort(1)`](userland/man/pages/man1/sort.1) says how the two orders differ.
+
 On macOS, `ar`, `nm`, `objcopy`, `objdump`, `ranlib`, `readelf`, `size`, and `strip` get no
 link either, unless you add `--object-tools`. They handle ELF files. Apple's linker rejects
 the archives they write, and they cannot read macOS object files, so with DIR first in PATH
@@ -466,12 +479,12 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 13,313 cases. bcapture records the 12,233 marked
+The suites' manifests hold 13,468 cases. bcapture records the 12,388 marked
 `"source":"gnu"`, and the 1,080 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 12,740 rows, for 580 commands: 12,623 name a pinned reference
+ORACLE files hold 12,895 rows, for 580 commands: 12,778 name a pinned reference
 program (432 of them with a `manual:` note, for a case bcapture did not record), 101
 record our own build's output checked by decoding it with the reference, and 16 name
-no reference (`none`): Breenix-only cases with no reference golden. 610 of 13,313
+no reference (`none`): Breenix-only cases with no reference golden. 610 of 13,468
 cases have no ORACLE row (610 of the 1,080 marked `manual`).
 <!-- goldens: end -->
 

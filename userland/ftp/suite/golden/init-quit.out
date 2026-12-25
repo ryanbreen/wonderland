@@ -1,0 +1,8 @@
+Connected to {loopback}.
+220 Fixture FTP server ready.
+331 Password required.
+230 Login successful.
+pwd
+257 "/" is the current directory.
+quit
+221 Goodbye.
