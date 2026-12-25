@@ -595,8 +595,14 @@ impl Links {
             rest = tail;
             match byte {
                 b'&' => {
+                    let names = [("amp;", b'&'), ("lt;", b'<'), ("gt;", b'>')];
+                    let mut names = names.iter().chain(&[("quot;", b'"'), ("apos;", b'\'')]);
+                    let known = names.find_map(|(name, byte)| {
+                        Some((tail.strip_prefix(name.as_bytes())?, *byte))
+                    });
+                    let byte;
+                    (rest, byte) = known.unwrap_or((tail, b'&'));
                     raw.push(byte);
-                    rest = tail.strip_prefix(b"amp;").unwrap_or(tail)
                 }
                 // A line can break inside a long reference.
                 b'\n' | b'\r' => {}
@@ -735,8 +741,13 @@ fn links_beyond_four_mebibytes() {
 }
 
 #[test]
-fn numeric_references() {
+fn characters_with_a_name_or_a_number() {
     for (value, url) in [
+        (
+            "/?q=&lt;b&gt;&amp;&quot;c&apos;&nbsp;&lt",
+            "/?q=<b>&\"c'&nbsp;&lt",
+        ),
+        ("/&amp;lt;", "/&lt;"),
         ("/p?x=1&#38;y=2", "/p?x=1&y=2"),
         ("/p?x=1&#x26;y&#X3D;2", "/p?x=1&y=2"),
         ("/p?a&#38b", "/p?a&b"),
