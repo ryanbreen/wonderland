@@ -25,8 +25,8 @@ the directories, the targets of links, and the blocks that lead to others, but n
 the blocks with the data of files. DEST is a file with holes, a device, or a dash for standard output,
 where holes are zeros. SOURCE can also be an image in the QCOW2 format, which is
 made a raw one again. One that another program made can lack blocks of zeros, and is
-refused with \-c, and when DEST is a device, where they would keep what was there
-before. The original corrupts files so. Make a raw file of it first, and copy
+refused when DEST is a device, or is there already with \-c, because they would keep
+what is there. The original corrupts files so. Make a raw file of it first, and copy
 that with \-ra.
 .TP
 .B \-Q
