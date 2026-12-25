@@ -2,35 +2,267 @@
 #[path = "network.rs"]
 mod network;
 use bu_holds::{
-    escaped, files,
-    net::{Names, Protocol, Sockets},
-    uid, user, Id,
+    escaped, files_with,
+    mounts::{remote, space, Both, Mounts},
+    net::{Names, Protocol, Sockets, View},
+    patience::{waits, Patience},
+    uid, user, Care, File, Id, Place,
 };
-use bu_proc::Proc;
+use bu_proc::{Proc, Stat};
+use bu_sys::signal::{signame, LAST_NAMED, SIGIO, SIGKILL};
 use network::{namespace, Query};
 use std::{
     collections::HashSet,
-    ffi::OsStr,
-    fs,
-    io::{self, Write},
+    ffi::{OsStr, OsString},
+    fs::{self, Metadata},
+    io::{self, BufRead, Write},
     os::unix::{ffi::OsStrExt, fs::FileTypeExt},
+    path::{Path, PathBuf},
 };
 
 #[derive(Default)]
 struct Options {
-    verbose: bool,
+    all: bool,
+    ask: bool,
+    four: bool,
     kill: bool,
-    mount: bool,
+    /// Only names that something is mounted on.
+    mounted: bool,
+    signal: Option<i32>,
     silent: bool,
+    six: bool,
+    user: bool,
+    verbose: bool,
     writers: bool,
 }
 enum Target {
-    File(Id),
+    /// A file, and whether it is a socket.
+    File(Id, bool),
+    /// The devices of a file system.
+    System(Vec<(u64, u64)>),
     Network(Query),
 }
+struct Name<'a> {
+    label: Vec<u8>,
+    target: Target,
+    /// Whether the target is what the name stands for, and not only what it seems to be.
+    sure: bool,
+    /// The mount that a verbose report shows as a user.
+    mount: Option<OsString>,
+    hits: Vec<(&'a Stat, Uses)>,
+}
+/// The ways in which a process uses a target, and those of them that are certain. A report has
+/// them all, and a signal goes only to a process with a certain one.
+#[derive(Default)]
+struct Uses {
+    all: HashSet<u8>,
+    sure: HashSet<u8>,
+}
+/// An option that wants one more word, or the end of the run.
+enum Next {
+    More,
+    Space,
+    Done,
+}
+
+/// The highest number that kill(2) takes.
+const LAST: i32 = if cfg!(any(target_os = "linux", target_os = "breenix")) {
+    64
+} else {
+    LAST_NAMED
+};
+fn name_of(number: i32) -> &'static str {
+    let name = signame(number);
+    name.strip_prefix("SIG").unwrap_or(name)
+}
+/// The signal that a word such as TERM, SIGTERM, or 15 stands for.
+fn signal_named(word: &[u8]) -> Option<i32> {
+    if word.iter().all(u8::is_ascii_digit) {
+        let number = std::str::from_utf8(word).ok()?.parse().ok()?;
+        return (0..=LAST).contains(&number).then_some(number);
+    }
+    let word = word.strip_prefix(b"SIG").unwrap_or(word);
+    if word == b"POLL" {
+        return Some(SIGIO);
+    }
+    (1..=LAST_NAMED).find(|&n| name_of(n).as_bytes() == word)
+}
+fn list_signals() -> io::Result<()> {
+    let mut lines = vec![String::new()];
+    for number in 1..=LAST_NAMED {
+        let name = match number {
+            SIGIO => "POLL",
+            _ if signame(number).contains("UNKNOWN") => continue,
+            _ => name_of(number),
+        };
+        let length = lines.last().map_or(0, String::len);
+        if length + name.len() > 77 {
+            lines.push(String::new());
+        }
+        if let Some(line) = lines.last_mut() {
+            if !line.is_empty() {
+                line.push(' ');
+            }
+            line.push_str(name);
+        }
+    }
+    bu_diag::stdout(|out| writeln!(out, "{}", lines.join("\n")))
+}
+const HELP: &str = "\
+Usage: fuser [-aIiMsuvw] [-4 | -6] [-k [-SIGNAL]] [-c | -m | -n SPACE] NAME...
+       fuser -l
+List the processes that use each NAME: a file, a directory, a file system
+with -m, or a TCP or UDP port with -n.
+
+  -4, --ipv4            only IPv4 sockets
+  -6, --ipv6            only IPv6 sockets
+  -a, --all             show names that nothing uses, too
+  -i, --interactive     with -k, ask before each process
+  -I, --inode           compare inodes, as fuser always does
+  -k, --kill            send KILL, or SIGNAL, to the processes
+  -l, --list-signals    list the names of signals
+  -m, -c, --mount       every user of the file systems that the names are on
+  -M, --ismountpoint    only names that something is mounted on
+  -n, --namespace SPACE  file, tcp, or udp
+  -s, --silent          no report, only the exit status
+  -u, --user            show the owner of each process
+  -v, --verbose         show owner, access, and command
+  -w                    with -k, only processes that have the file open to write
+      --help            show this help
+      --version         show the version
+
+A port is PORT[,HOST[,PORT]], or PORT/tcp and PORT/udp without -n.
+";
+impl Options {
+    /// The letters of a word that starts with a dash.
+    fn letters(&mut self, word: &[u8], mount: &mut bool) -> io::Result<(Next, usize)> {
+        for (i, b) in word.iter().enumerate() {
+            match b {
+                b'4' => self.four = true,
+                b'6' => self.six = true,
+                b'a' => self.all = true,
+                b'c' | b'm' => *mount = true,
+                b'f' | b'I' => {}
+                b'h' => {
+                    bu_diag::stdout(|out| out.write_all(HELP.as_bytes()))?;
+                    return Ok((Next::Done, i));
+                }
+                b'i' => self.ask = true,
+                b'k' => self.kill = true,
+                b'l' => {
+                    list_signals()?;
+                    return Ok((Next::Done, i));
+                }
+                b'M' => self.mounted = true,
+                b'n' => return Ok((Next::Space, i + 1)),
+                b's' => self.silent = true,
+                b'u' => self.user = true,
+                b'v' => self.verbose = true,
+                b'V' => {
+                    bu_diag::print_version("fuser", env!("CARGO_PKG_VERSION"))?;
+                    return Ok((Next::Done, i));
+                }
+                b'w' => self.writers = true,
+                _ => {
+                    let signal = b.is_ascii_uppercase() || b.is_ascii_digit();
+                    let what = if signal { word } else { &word[i..=i] };
+                    let what = String::from_utf8_lossy(&escaped(what)).into_owned();
+                    return Err(io::Error::other(if signal {
+                        format!("{what}: unknown signal; fuser -l lists signals")
+                    } else {
+                        format!("invalid option -- '{what}'")
+                    }));
+                }
+            }
+        }
+        Ok((Next::More, 0))
+    }
+}
+/// The file systems, of which some may not answer.
+struct Systems {
+    mounts: Mounts,
+    /// The mount namespace of this process.
+    space: Option<PathBuf>,
+    patience: Patience,
+}
+/// How to look at the files of one process.
+struct Careful<'a> {
+    systems: &'a Systems,
+    mounts: Both<'a>,
+    /// The devices of the files to find, or None where no file needs to be known by its inode.
+    wanted: Option<&'a HashSet<(u64, u64)>>,
+}
+impl Care for Careful<'_> {
+    fn number(&self, place: &Place) -> Option<u64> {
+        self.wanted?;
+        self.systems.patience.number(place, &self.mounts)
+    }
+    /// The device of a file on a server is in the table of mounts. The server itself has to say
+    /// more only of files that could be one of those to find.
+    fn spare(&self, place: &Place) -> bool {
+        let Some(wanted) = self.wanted else {
+            return true;
+        };
+        let patience = &self.systems.patience;
+        let aside = |mount: &bu_mount::Mount| {
+            remote(mount)
+                && (mount.device.is_some_and(|device| !wanted.contains(&device))
+                    || patience.silent(mount))
+        };
+        patience.lost(place) || self.mounts.find(place, &aside).is_some()
+    }
+    fn stat(&self, place: &Place) -> Option<Metadata> {
+        self.systems.patience.file(place, &self.mounts)
+    }
+}
+impl Systems {
+    /// The files of a process, with the device of each that its file system was not asked about,
+    /// and the file of each socket if one of `sockets` has an inode number that is asked for.
+    fn files(
+        &self,
+        p: &Proc,
+        pid: u32,
+        wanted: Option<&HashSet<(u64, u64)>>,
+        (sockets, bound): (&Sockets, &HashSet<u32>),
+    ) -> Vec<File> {
+        let care = Careful {
+            systems: self,
+            mounts: Both::of(p, pid, &self.mounts, self.space.as_deref(), false),
+            wanted,
+        };
+        let mut files = files_with(p, pid, &care);
+        for file in files.iter_mut().filter(|f| f.spared && f.id.is_none()) {
+            let mount = care.mounts.find(&file.place(), &remote);
+            file.system = mount.and_then(|m| m.device);
+        }
+        if !bound.is_empty() {
+            let view = View {
+                p,
+                pid,
+                care: &care,
+                patience: &self.patience,
+                mounts: &care.mounts,
+            };
+            for file in &mut files {
+                file.bound = sockets.bound(file, &view, &|inode| bound.contains(&inode));
+            }
+        }
+        files
+    }
+}
+/// The first mount of the device, or else the one that the path is below.
+fn mount_of(mounts: &[bu_mount::Mount], id: Id, path: &Path) -> Option<OsString> {
+    let first = mounts.iter().find(|m| m.device == Some(id.device));
+    let above = || {
+        let above = mounts.iter().filter(|m| path.starts_with(&m.target));
+        above.max_by_key(|m| m.target.len())
+    };
+    Some(first.or_else(above)?.target.clone())
+}
+/// A name, and its protocol if it is a port. `space` is what -n said, where file is a word too.
 fn operand(arg: &[u8], space: Option<Option<Protocol>>) -> (&[u8], Option<Protocol>) {
-    if let Some(explicit) = space {
-        return (arg, explicit);
+    if let Some(space) = space {
+        return (arg, space);
     }
     // fuser(1) accepts a suffix only when it is unambiguous.
     let Some(i) = arg.iter().position(|&b| b == b'/') else {
@@ -46,209 +278,426 @@ fn operand(arg: &[u8], space: Option<Option<Protocol>>) -> (&[u8], Option<Protoc
     }
     (arg, None)
 }
-pub(super) fn run(
-    p: &Proc,
-    args: &[&[u8]],
-    out: &mut dyn Write,
-    err: &mut dyn Write,
-    mut signal: impl FnMut(i32) -> io::Result<()>,
-) -> io::Result<u8> {
+/// Ask about one process until the answer is one. The end of the input is no.
+fn agreed(pid: u32, input: &mut dyn BufRead, err: &mut dyn Write) -> io::Result<bool> {
+    loop {
+        write!(err, "Kill process {pid} ? (y/N) ")?;
+        err.flush()?;
+        let mut line = vec![];
+        input.read_until(b'\n', &mut line)?;
+        match line.trim_ascii_start().first() {
+            Some(b'y' | b'Y') => return Ok(true),
+            Some(b'n' | b'N') | None => return Ok(false),
+            _ => {}
+        }
+    }
+}
+/// Everything the command line says, or nothing where an option was all of it.
+type Words<'a> = (Options, Vec<(&'a [u8], Option<Protocol>, bool)>);
+fn words<'a>(args: &[&'a [u8]]) -> io::Result<Option<Words<'a>>> {
     let mut opts = Options::default();
     let mut operands = vec![];
     let mut space = None;
+    // -m counts for the names after it.
+    let mut mount = false;
     let mut words = args.iter().copied();
     while let Some(arg) = words.next() {
-        let flags = match arg {
+        let mut name = |arg, mount| {
+            let (name, protocol) = operand(arg, space);
+            operands.push((name, protocol, mount));
+        };
+        let letters: &[u8] = match arg {
             b"--" => {
-                operands.extend(words.map(|arg| operand(arg, space)));
+                words.by_ref().for_each(|arg| name(arg, mount));
                 break;
             }
-            b"--help" | b"-h" => {
-                bu_diag::stdout(|out| {
-                    writeln!(out,"Usage: fuser [-vkws] [-m | -n file|tcp|udp] NAME...\nFor TCP or UDP use PORT[,PEER[,PORT]] or PORT/tcp and PORT/udp.\n-v include user, access and command   -m match the filesystem\n-k send SIGKILL to matching processes   -s suppress output\n-w with -k, only processes that have the file open to write")
-                })?;
-                return Ok(0);
-            }
-            b"--version" | b"-V" => {
-                bu_diag::stdout(|out| {
-                    writeln!(
-                        out,
-                        "{}",
-                        bu_diag::version_line("fuser", env!("CARGO_PKG_VERSION"))
-                    )
-                })?;
-                return Ok(0);
-            }
-            b"--verbose" => b"v",
+            // psmisc 23.7 takes it and changes nothing.
+            b"-" => continue,
+            b"--all" => b"a",
+            b"--help" => b"h",
+            b"--inode" => b"I",
+            b"--interactive" => b"i",
+            b"--ipv4" => b"4",
+            b"--ipv6" => b"6",
+            b"--ismountpoint" => b"M",
             b"--kill" => b"k",
+            b"--list-signals" => b"l",
             b"--mount" => b"m",
-            b"--silent" => b"s",
             b"--namespace" => b"n",
-            s if s.starts_with(b"--namespace=") => {
-                space = Some(namespace(&s[12..])?);
-                continue;
-            }
-            s if s.starts_with(b"-") => &s[1..],
-            _ => {
-                operands.push(operand(arg, space));
-                continue;
-            }
-        };
-        for (i, b) in flags.iter().enumerate() {
-            match b {
-                b'v' => opts.verbose = true,
-                b'k' => opts.kill = true,
-                b'm' | b'c' => opts.mount = true,
-                b's' => opts.silent = true,
-                b'w' => opts.writers = true,
-                b'n' => {
-                    let name = if i + 1 < flags.len() {
-                        &flags[i + 1..]
-                    } else {
-                        words
-                            .next()
-                            .ok_or_else(|| io::Error::other("expected namespace"))?
-                    };
-                    space = Some(namespace(name)?);
-                    break;
+            b"--silent" => b"s",
+            b"--user" => b"u",
+            b"--verbose" => b"v",
+            b"--version" => b"V",
+            long if long.starts_with(b"--") => {
+                if let Some(value) = long.strip_prefix(b"--namespace=") {
+                    space = Some(namespace(value)?);
+                    continue;
                 }
-                _ => return Err(io::Error::other("unknown option")),
+                let long = String::from_utf8_lossy(&escaped(long)).into_owned();
+                return Err(io::Error::other(format!("invalid option {long}")));
+            }
+            word => match word.strip_prefix(b"-") {
+                Some(letters) => letters,
+                None => {
+                    name(arg, mount);
+                    continue;
+                }
+            },
+        };
+        // 4 and 6 are options, even as the first of a number.
+        if !matches!(letters.first(), Some(b'4' | b'6')) {
+            if let Some(signal) = signal_named(letters) {
+                opts.signal = Some(signal);
+                continue;
+            }
+        }
+        match opts.letters(letters, &mut mount)? {
+            (Next::More, _) => {}
+            (Next::Done, _) => return Ok(None),
+            (Next::Space, at) => {
+                let value = match &letters[at..] {
+                    b"" => words
+                        .next()
+                        .ok_or_else(|| io::Error::other("namespace option requires an argument"))?,
+                    value => value,
+                };
+                space = Some(namespace(value)?);
             }
         }
     }
     if operands.is_empty() {
-        return Err(io::Error::other("expected a file name"));
+        return Err(io::Error::other("no process specification given"));
     }
+    if opts.all && opts.silent {
+        return Err(io::Error::other(
+            "all option cannot be used with silent option",
+        ));
+    }
+    if opts.four && opts.six {
+        return Err(io::Error::other(
+            "you cannot search for only IPv4 and only IPv6 sockets at the same time",
+        ));
+    }
+    if operands
+        .iter()
+        .any(|(_, space, mount)| *mount && space.is_some())
+    {
+        return Err(io::Error::other(
+            "you can only use files with mountpoint options",
+        ));
+    }
+    Ok(Some((opts, operands)))
+}
+/// The file that a name stands for, or nothing after a message.
+fn file<'a>(
+    name: &[u8],
+    mount: bool,
+    opts: &Options,
+    systems: &Systems,
+    err: &mut dyn Write,
+) -> io::Result<Option<Name<'a>>> {
+    let given = Path::new(OsStr::from_bytes(name));
+    let (mounts, table) = (&systems.mounts, &systems.mounts.0);
+    // For -m the table is enough where a server is mounted, which may not answer.
+    let whole = std::path::absolute(given).unwrap_or_else(|_| given.to_owned());
+    let server = mounts.over(&whole).filter(|m| mount && remote(m));
+    let by_table = |m: &bu_mount::Mount| {
+        let target: PathBuf = Path::new(&m.target).into();
+        Some(Name {
+            label: escaped(whole.as_os_str().as_bytes()),
+            target: Target::System(vec![m.device?]),
+            // A name below it can be a link to somewhere else.
+            sure: whole == target,
+            mount: Some(target.into()),
+            hits: vec![],
+        })
+    };
+    if let Some(found) = server
+        .filter(|m| whole == Path::new(&m.target))
+        .and_then(by_table)
+    {
+        return Ok(Some(found));
+    }
+    let meta = systems.patience.name(fs::metadata, given, mounts);
+    let silent = server.filter(|m| meta.is_err() && systems.patience.silent(m));
+    if let Some(found) = silent.filter(|_| !opts.mounted).and_then(by_table) {
+        return Ok(Some(found));
+    }
+    let shown = match &meta {
+        // Nothing asks again for a name that had no answer.
+        Err(_) if systems.patience.any() => whole.clone(),
+        _ => fs::canonicalize(given).unwrap_or_else(|_| given.to_owned()),
+    };
+    let label = escaped(shown.as_os_str().as_bytes());
+    let on = table.iter().any(|m| shown == Path::new(&m.target));
+    if let Err(e) = &meta {
+        if e.kind() == io::ErrorKind::NotFound {
+            err.write_all(b"Specified filename ")?;
+            err.write_all(&label)?;
+            writeln!(err, " does not exist.")?;
+        } else {
+            err.write_all(&label)?;
+            writeln!(err, ": {}", bu_diag::file_error(e))?;
+        }
+    }
+    if opts.mounted && !on {
+        err.write_all(b"Specified filename ")?;
+        err.write_all(&label)?;
+        writeln!(err, " is not a mountpoint.")?;
+        return Ok(None);
+    }
+    let Ok(meta) = meta else {
+        if opts.all {
+            err.write_all(&label)?;
+            writeln!(err, ":")?;
+        }
+        return Ok(None);
+    };
+    let id = Id::of(&meta);
+    let block = meta.file_type().is_block_device();
+    let (target, mount) = if mount && block {
+        // Files can have another device number than their disk, as on btrfs. A mount that has
+        // the number needs no look, and whoever serves files by FUSE can name any source.
+        let own = Id::device_of(&meta);
+        let named = |m: &&bu_mount::Mount| shown == Path::new(&m.source) && !remote(m);
+        let of = |m: &&bu_mount::Mount| m.device == Some(own) || named(m);
+        let mut devices = vec![own];
+        let seen = table.iter().filter(|m| m.device != Some(own) && named(m));
+        devices.extend(seen.filter_map(|m| mounts.files_on(m, &systems.patience)));
+        let first = table.iter().find(of).map(|m| m.target.clone());
+        (Target::System(devices), first)
+    } else if mount {
+        (Target::System(vec![id.device]), mount_of(table, id, &shown))
+    } else {
+        let socket = meta.file_type().is_socket();
+        (Target::File(id, socket), on.then(|| shown.into()))
+    };
+    Ok(Some(Name {
+        label,
+        target,
+        sure: true,
+        mount,
+        hits: vec![],
+    }))
+}
+pub(super) fn run(
+    p: &Proc,
+    args: &[&[u8]],
+    input: &mut dyn BufRead,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+    mut signal: impl FnMut(i32, i32) -> io::Result<()>,
+) -> io::Result<u8> {
+    let Some((opts, operands)) = words(args)? else {
+        return Ok(0);
+    };
+    let number = opts.signal.unwrap_or(SIGKILL);
+    let mounts = Mounts::read(p, None);
+    let mut patience = Patience::default();
+    patience.look(p, &mounts);
+    let systems = Systems {
+        mounts,
+        space: space(p, "self"),
+        patience,
+    };
+    let six = (opts.four || opts.six).then_some(opts.six);
     let mut targets = vec![];
     let mut names = None;
     let mut protocols = vec![];
-    for (name, proto) in operands {
-        if let Some(proto) = proto {
-            if opts.mount {
-                return Err(io::Error::other(
-                    "cannot combine mount and socket selection",
-                ));
-            }
-            let Some(query) = Query::parse(
-                proto,
-                name,
-                names.get_or_insert_with(|| Names::read(p)),
-                err,
-            )?
-            else {
-                continue;
-            };
-            let mut label = escaped(name);
-            label.push(b'/');
-            label.extend(proto.name().as_bytes());
-            if !protocols.contains(&proto) {
-                protocols.push(proto);
-            }
-            targets.push((label, Target::Network(query), vec![]));
+    for (name, proto, mount) in operands {
+        let Some(proto) = proto else {
+            targets.extend(file(name, mount, &opts, &systems, err)?);
             continue;
+        };
+        let Some(query) = Query::parse(
+            proto,
+            name,
+            names.get_or_insert_with(|| Names::read(p)),
+            six,
+            err,
+        )?
+        else {
+            continue;
+        };
+        let mut label = escaped(name);
+        label.push(b'/');
+        label.extend(proto.name().as_bytes());
+        if !protocols.contains(&proto) {
+            protocols.push(proto);
         }
-        match fs::metadata(OsStr::from_bytes(name)) {
-            Ok(m) if opts.mount && m.file_type().is_block_device() => {
-                err.write_all(&escaped(name))?;
-                writeln!(err, ": use a mount point instead of a block device")?;
-                return Ok(1);
-            }
-            Ok(m) => targets.push((escaped(name), Target::File(Id::of(&m)), vec![])),
-            Err(e) => {
-                err.write_all(&escaped(name))?;
-                writeln!(err, ": {}", bu_diag::file_error(&e))?
-            }
-        }
+        targets.push(Name {
+            label,
+            target: Target::Network(query),
+            sure: true,
+            mount: None,
+            hits: vec![],
+        });
     }
     if targets.is_empty() {
         return Ok(1);
     }
     let mut sockets = Sockets::default();
     for proto in protocols {
-        sockets.load_inet(p, proto)?;
-    }
-    let processes =
-        p.select(|s| s.pid != std::process::id() && s.pid > 0 && i32::try_from(s.pid).is_ok())?;
-    for s in &processes {
-        let held = files(p, s.pid);
-        for (_, target, hits) in &mut targets {
-            let access = held
-                .iter()
-                .filter(|f| match target {
-                    Target::Network(query) => sockets
-                        .lookup(f)
-                        .is_some_and(|socket| query.matches(socket)),
-                    Target::File(target) => f.id.is_some_and(|id| {
-                        if opts.mount {
-                            id.device == target.device
-                        } else {
-                            id == *target
-                        }
-                    }),
-                })
-                .map(|f| f.access)
-                .collect::<HashSet<_>>();
-            if access.is_empty() {
-                continue;
-            }
-            hits.push((s, access));
+        if !opts.six {
+            sockets.load_inet(p, proto)?;
+        }
+        if !opts.four {
+            sockets.load_inet6(p, proto);
         }
     }
+    if targets
+        .iter()
+        .any(|n| matches!(n.target, Target::File(_, true)))
+    {
+        // Without the table a socket is in use only where a path leads to it.
+        let _ = sockets.load_unix(p);
+        sockets.load_files(p);
+    }
+    let own = |pid| pid == std::process::id() || waits(pid);
+    let processes = p.select(|s| !own(s.pid) && s.pid > 0 && i32::try_from(s.pid).is_ok())?;
+    let uses = |held: &[File], name: &Name| {
+        let mut uses = Uses::default();
+        for f in held {
+            // Whether it is the target, and whether something says so but a name or a guess.
+            let (found, sure) = match &name.target {
+                Target::Network(query) => {
+                    let socket = sockets.lookup(f);
+                    (socket.is_some_and(|socket| query.matches(socket)), true)
+                }
+                Target::System(devices) => {
+                    let device = f.id.map(|id| id.device).or(f.system);
+                    // Without either, only its name says what it is on, and that can be the name
+                    // of what is mounted over it.
+                    let told = f.id.is_some() || f.mount.is_some();
+                    (device.is_some_and(|device| devices.contains(&device)), told)
+                }
+                Target::File(target, _) => match f.bound {
+                    Some((id, sure)) => (id == *target, sure),
+                    None => (f.id == Some(*target), true),
+                },
+            };
+            if found {
+                uses.all.insert(f.access);
+            }
+            if found && sure && name.sure {
+                uses.sure.insert(f.access);
+            }
+        }
+        uses
+    };
+    let mut wanted = None;
+    let mut bound = HashSet::new();
+    for name in &targets {
+        match &name.target {
+            Target::File(id, socket) => {
+                wanted.get_or_insert_with(HashSet::new).insert(id.device);
+                // As many of its bits as the kernel tells of a socket.
+                bound.extend(socket.then_some(id.inode as u32));
+            }
+            Target::System(devices) => {
+                let wanted = wanted.get_or_insert_with(HashSet::new);
+                // Only macOS and FreeBSD have no number of the mount that a file is on.
+                wanted.extend(devices.iter().filter(|_| p.native()));
+            }
+            Target::Network(_) => (),
+        }
+    }
+    let files = |pid: u32| systems.files(p, pid, wanted.as_ref(), (&sockets, &bound));
+    for s in &processes {
+        let held = files(s.pid);
+        for name in &mut targets {
+            let uses = uses(&held, name);
+            if !uses.all.is_empty() {
+                name.hits.push((s, uses));
+            }
+        }
+    }
+    systems.patience.warn("fuser", !opts.silent, err)?;
     let mut failed = false;
     let mut header = false;
-    let mut signalled = HashSet::new();
+    let mut signaled = HashSet::new();
     let mut found = false;
     let mut lost: Option<io::Error> = None;
-    for (name, _, hits) in targets {
-        if hits.is_empty() {
-            continue;
+    // psmisc 23.7 in the pinned image: with stdout closed (EBADF, the suite's
+    // bcapture record closed-stdout), or its reader gone under an ignored
+    // SIGPIPE (EPIPE), the reference keeps its stderr table and status. Any
+    // other failure, a full disk included, is reported after the table and the
+    // signals.
+    let mut put = |word: &str| {
+        if lost.is_some() {
+            return;
         }
-        found = true;
-        for (i, (s, access)) in hits.into_iter().enumerate() {
-            if !opts.silent {
-                if opts.verbose && !header {
-                    writeln!(err, "                     USER        PID ACCESS COMMAND")?;
-                    header = true
+        if let Err(e) = write!(out, "{word:>6}").and_then(|()| out.flush()) {
+            if e.kind() != io::ErrorKind::BrokenPipe
+                && e.raw_os_error() != Some(bu_sys::errno::EBADF)
+            {
+                lost = Some(e)
+            }
+        }
+    };
+    for name in &targets {
+        let mount = name.mount.as_ref().filter(|_| opts.verbose);
+        let used = mount.is_some() || !name.hits.is_empty();
+        found |= used;
+        if !opts.silent && (used || opts.all) {
+            if opts.verbose && !header {
+                writeln!(err, "                     USER        PID ACCESS COMMAND")?;
+                header = true
+            }
+            err.write_all(&name.label)?;
+            write!(err, ":")?;
+            // bcapture --linux, psmisc 23.7: file and socket labels occupy
+            // 20 columns. Under -v a wider label ends its line, and the
+            // row starts after 20 spaces on the next (pinned image).
+            let label = name.label.len() + 1;
+            if used && opts.verbose && label > 20 {
+                write!(err, "\n{:20}", "")?;
+            } else if used {
+                write!(err, "{:pad$}", "", pad = 20usize.saturating_sub(label))?;
+            }
+            let mut first = true;
+            // The user column is 8 wide and a space follows it, so the PID on
+            // stdout ends under the header's PID.
+            let mut user_column = |err: &mut dyn Write, login: &[u8]| {
+                if !std::mem::take(&mut first) {
+                    write!(err, "{:20}", "")?;
                 }
-                if i == 0 {
-                    err.write_all(&name)?;
-                    write!(err, ":")?
+                write!(err, " ")?;
+                err.write_all(login)?;
+                write!(
+                    err,
+                    "{:pad$} ",
+                    "",
+                    pad = 8usize.saturating_sub(login.len())
+                )
+            };
+            let owner = |err: &mut dyn Write, login: &[u8]| {
+                if opts.user {
+                    write!(err, "(")?;
+                    err.write_all(login)?;
+                    write!(err, ")")?;
                 }
-                // bcapture --linux, psmisc 23.7: file and socket labels occupy
-                // 20 columns. Under -v a wider label ends its line, and the
-                // row starts after 20 spaces on the next (pinned image).
-                if i == 0 || opts.verbose {
-                    let label = if i == 0 { name.len() + 1 } else { 0 };
-                    if opts.verbose && label > 20 {
-                        writeln!(err)?;
-                        write!(err, "{:20}", "")?;
-                    } else {
-                        write!(err, "{:pad$}", "", pad = 20usize.saturating_sub(label))?;
-                    }
-                }
+                Ok::<_, io::Error>(())
+            };
+            if let Some(mount) = mount {
+                let login = escaped(&user(p, Some(0)));
+                user_column(err, &login)?;
+                put("kernel");
+                write!(err, " mount ")?;
+                owner(err, &login)?;
+                err.write_all(&escaped(mount.as_bytes()))?;
+                writeln!(err)?;
+            }
+            for (s, Uses { all: access, .. }) in &name.hits {
+                let login = if opts.verbose || opts.user {
+                    escaped(&user(p, uid(p, s.pid)))
+                } else {
+                    vec![]
+                };
                 if opts.verbose {
-                    // The user column is 8 wide and a space follows it, so
-                    // the PID on stdout ends under the header's PID.
-                    write!(err, " ")?;
-                    let login = escaped(&user(p, uid(p, s.pid)));
-                    err.write_all(&login)?;
-                    let pad = 8usize.saturating_sub(login.len());
-                    write!(err, "{:pad$} ", "")?;
+                    user_column(err, &login)?;
                 }
-                // psmisc 23.7 in the pinned image: with stdout closed (EBADF,
-                // the suite's bcapture record closed-stdout), or its reader
-                // gone under an ignored SIGPIPE (EPIPE), the reference keeps
-                // its stderr table and status. Any other failure, a full disk
-                // included, is reported after the table and the signals.
-                if lost.is_none() {
-                    if let Err(e) = write!(out, "{:6}", s.pid).and_then(|()| out.flush()) {
-                        if e.kind() != io::ErrorKind::BrokenPipe
-                            && e.raw_os_error() != Some(bu_sys::errno::EBADF)
-                        {
-                            lost = Some(e)
-                        }
-                    }
-                }
+                put(&s.pid.to_string());
                 if opts.verbose {
                     write!(err, " ")?
                 }
@@ -268,33 +717,58 @@ pub(super) fn run(
                 }
                 if opts.verbose {
                     write!(err, " ")?;
+                }
+                owner(err, &login)?;
+                if opts.verbose {
                     err.write_all(&escaped(&s.comm))?;
                     writeln!(err)?
                 }
             }
-            // -w holds back the signals alone: the rows and the status stay the same.
-            let spared = opts.writers && !access.contains(&b'F');
-            if opts.kill && !spared && signalled.insert(s.pid) {
-                // Recheck proc_pid_stat(5) field 22 immediately before kill(2).
-                let same = s.field(22).is_some()
-                    && p.stat(s.pid)
-                        .is_ok_and(|now| now.pid == s.pid && now.field(22) == s.field(22));
-                if !same {
-                    writeln!(err, "fuser: process {} changed during lookup", s.pid)?;
-                    failed = true
-                } else if let Err(e) = signal(s.pid as i32) {
-                    writeln!(err, "fuser: {}: {}", s.pid, bu_diag::file_error(&e))?;
-                    failed = true
-                }
+            if !opts.verbose || !used {
+                writeln!(err)?
             }
         }
-        if !opts.silent && !opts.verbose {
-            writeln!(err)?
+        if !opts.kill {
+            continue;
+        }
+        for (s, access) in &name.hits {
+            let chosen = |access: &HashSet<u8>| match opts.writers {
+                true => access.contains(&b'F'),
+                false => !access.is_empty(),
+            };
+            if !chosen(&access.all) || signaled.contains(&s.pid) {
+                continue;
+            }
+            if !chosen(&access.sure) {
+                write!(err, "fuser: process {} left alone: it may not use ", s.pid)?;
+                err.write_all(&name.label)?;
+                writeln!(err)?;
+                failed = true;
+                continue;
+            }
+            if opts.ask && !agreed(s.pid, input, err)? {
+                continue;
+            }
+            signaled.insert(s.pid);
+            // Look again immediately before kill(2): whether the process still uses the file,
+            // open to write if that was asked for, and by its start in proc_pid_stat(5) whether it is still the same process.
+            let same = chosen(&uses(&files(s.pid), name).sure)
+                && s.field(22).is_some()
+                && p.stat(s.pid)
+                    .is_ok_and(|now| now.pid == s.pid && now.field(22) == s.field(22));
+            if !same {
+                writeln!(err, "fuser: process {} changed during lookup", s.pid)?;
+                failed = true
+            } else if let Err(e) = signal(s.pid as i32, number) {
+                writeln!(err, "fuser: {}: {}", s.pid, bu_diag::file_error(&e))?;
+                failed = true
+            }
         }
     }
     if let Some(e) = lost {
         writeln!(err, "fuser: write error: {}", bu_diag::file_error(&e))?;
         return Ok(1);
     }
-    Ok(u8::from(!found || failed))
+    let idle = opts.kill && signaled.is_empty();
+    Ok(u8::from(!found || failed || idle))
 }

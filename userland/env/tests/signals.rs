@@ -7,7 +7,7 @@ fn signal_action_diagnostic() {
     assert_eq!(output.status.code(), Some(125));
     assert_eq!(
         String::from_utf8(output.stderr).unwrap(),
-        "env: failed to set signal action for signal 9: EINVAL\n"
+        "env: failed to set signal action for signal 9: Invalid argument\n"
     );
 }
 

@@ -76,6 +76,12 @@ const FORMS: [(Form, &str, &str); 43] = [
     ((43, 0x8a, 3, [0, 0, 0]), "battery", "A_PWR_BAT"),
 ];
 
+/// Our report for a name of the original's, such as A_CPU.
+pub fn kind(name: &[u8]) -> Option<&'static str> {
+    let of = |(_, _, known): &&(Form, &str, &str)| known.as_bytes() == name;
+    FORMS.iter().find(of).map(|(_, kind, _)| *kind)
+}
+
 /// Our reports that a report of a file is for. The swap space is in that of the memory.
 fn shown(kind: &'static str) -> &'static [&'static str] {
     match FORMS.iter().find(|(_, known, _)| *known == kind) {

@@ -6,6 +6,7 @@ use super::{
     options::{Options, Processing},
     secure::Feature,
 };
+use bu_sys::signal::{sigaction, Sigaction, SIGINT, SIGQUIT};
 use std::os::unix::fs::MetadataExt;
 use std::{
     collections::BTreeMap,
@@ -48,6 +49,23 @@ fn command(template: &[u8]) -> Option<(OsString, usize)> {
         }
     }
     Some((OsString::from_vec(script), used))
+}
+
+/// Run a command that an interrupt from the keyboard ends without ending less, unless
+/// -K asks for that.
+fn uninterrupted<T>(opt: &Options, run: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
+    let mut before = Vec::new();
+    for signal in [SIGINT, SIGQUIT].into_iter().filter(|_| !opt.quit_intr) {
+        let mut old = Sigaction::default();
+        // A handler is not inherited, so the command still ends.
+        sigaction(signal, Some(&Sigaction::counted()), Some(&mut old))?;
+        before.push((signal, old));
+    }
+    let done = run();
+    for (signal, old) in before {
+        sigaction(signal, Some(&old), None)?;
+    }
+    done
 }
 
 fn argument(name: &OsStr) -> OsString {
@@ -232,7 +250,7 @@ impl InputFile {
                 closer: None,
             });
         }
-        let output = cmd.stdin(Stdio::inherit()).output()?.stdout;
+        let output = uninterrupted(opt, || cmd.stdin(Stdio::inherit()).output())?.stdout;
         let replacement = output.split(|&b| b == b'\n').next().unwrap_or_default();
         if replacement.is_empty() {
             return Self::plain(name, special);

@@ -131,7 +131,7 @@ impl<'a, W: Write> Printer<'a, W> {
                     export::heading(self.w, &tables, together)?;
                     headed = true;
                 }
-                let lead = self.lead(r, &format!("{dt:.0}"))?;
+                let lead = self.lead(r, &export::seconds(*dt))?;
                 if together {
                     self.w.write_all(&lead)?;
                 }

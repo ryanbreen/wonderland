@@ -1,5 +1,6 @@
 //! ps(1) standard specifiers. Field numbers refer to proc_pid_stat(5).
 use super::{Options, Row};
+use bu_bytes::{Charset, Unit};
 use std::{
     cmp::Ordering,
     io::{self, Error},
@@ -193,9 +194,9 @@ pub const FIELDS: &[Field] = &[
     ("wops", "WOPS", 5, false),
     ("zone", "ZONE", 31, true),
 ];
-/// Names that the list L leaves out: obsolete sort fields, preset columns, and
-/// fields newer than the reference. The reference has nothing to show for alarm and
-/// tmout either.
+/// Names that the list L leaves out: obsolete sort fields, preset columns, fields of
+/// other systems, and fields newer than the reference. The reference has nothing to show
+/// for alarm, cpu, cursig, jobc, re, sl, and tmout either.
 const UNLISTED: &[Field] = &[
     ("addr", "ADDR", 4, false),
     ("addr_1", "ADDR", 1, true),
@@ -204,17 +205,29 @@ const UNLISTED: &[Field] = &[
     ("cmin_flt", "CMINFL", 6, false),
     ("cpu", "CPU", 3, false),
     ("cstime", "CSTIME", 6, false),
+    ("cursig", "CURSIG", 6, false),
     ("cutime", "CUTIME", 6, false),
     ("environ", "ENVIRONMENT", 11, true),
     ("fds", "FDS", 3, false),
+    ("jobc", "JOBC", 4, false),
+    ("m_dt", "DT", 4, false),
+    ("m_lrs", "LIB", 5, false),
+    ("m_share", "SHRD", 5, false),
+    ("m_swap", "SWAP", 5, false),
     ("nwchan", "WCHAN", 6, false),
+    ("re", "RE", 3, false),
     ("share", "SHARE", 5, false),
+    ("sl", "SL", 3, false),
     ("tmout", "TMOUT", 5, false),
     ("utime", "UTIME", 6, false),
 ];
 /// An error that ps explains with its usage, as the reference does.
 pub fn usage(message: &str) -> io::Error {
     Error::new(io::ErrorKind::InvalidInput, message)
+}
+/// An error that the reference tells without its name or its usage.
+pub fn plain(message: &str) -> io::Error {
+    Error::new(io::ErrorKind::Unsupported, message)
 }
 pub struct Column {
     pub key: String,
@@ -223,10 +236,24 @@ pub struct Column {
     pub left: bool,
     /// The places that a mask of signals takes, whatever the width, and 0 for other fields.
     pub mask: usize,
+    /// A column of an AIX format keeps its width, and has text of its own around it.
+    pub aix: bool,
+    pub before: usize,
+    /// What stands between this column and the next, where it is not one space.
+    pub after: Option<String>,
 }
 impl Column {
     pub fn list(list: &[u8]) -> io::Result<Vec<Self>> {
+        // ps(1) AIX FORMAT DESCRIPTORS, for a list that makes no sense without them.
+        Self::standard(list).or_else(|e| match list.contains(&b'%') {
+            true => Self::aix(list),
+            false => Err(e),
+        })
+    }
+
+    fn standard(list: &[u8]) -> io::Result<Vec<Self>> {
         let mut result = vec![];
+        let list = list.strip_suffix(b",").unwrap_or(list);
         for item in list.split(|&b| b == b',') {
             let mut parts = item.splitn(2, |&b| b == b'=');
             let names = parts.next().unwrap().trim_ascii();
@@ -237,7 +264,11 @@ impl Column {
                 .split(u8::is_ascii_whitespace)
                 .filter(|k| !k.is_empty())
             {
-                result.push(Self::new(key)?);
+                match key {
+                    b"DefSysV" => result.extend(Self::standard(b"pid,tname,time,cmd")?),
+                    b"DefBSD" => result.extend(Self::standard(b"pid,tname,stat,bsdtime,args")?),
+                    _ => result.push(Self::new(key)?),
+                }
             }
             if let Some(title) = parts.next() {
                 let col = result.last_mut().unwrap();
@@ -248,29 +279,56 @@ impl Column {
         Ok(result)
     }
 
+    /// Letters after percent signs, with nothing but spaces around them.
+    fn aix(list: &[u8]) -> io::Result<Vec<Self>> {
+        let mut result = Vec::<Self>::new();
+        let mut rest = list;
+        loop {
+            let spaces = rest.iter().take_while(|b| **b == b' ').count();
+            rest = &rest[spaces..];
+            let before = match result.last_mut() {
+                Some(last) => {
+                    let least = usize::from(!rest.is_empty());
+                    last.after = Some(" ".repeat(spaces.max(least)));
+                    0
+                }
+                None => spaces,
+            };
+            let letter = match rest {
+                [] => return Ok(result),
+                [b'%', letter, ..] if !matches!(letter, b'%' | b' ') => letter,
+                [b'%', ..] => return Err(usage("missing AIX field descriptor")),
+                _ => return Err(usage("improper AIX field descriptor")),
+            };
+            let key = match letter {
+                b'C' => "pcpu",
+                b'G' => "group",
+                b'P' => "ppid",
+                b'U' => "user",
+                b'a' => "args",
+                b'c' => "comm",
+                b'g' => "rgroup",
+                b'n' => "nice",
+                b'p' => "pid",
+                b'r' => "pgid",
+                b't' => "etime",
+                b'u' => "ruser",
+                b'x' => "time",
+                b'y' => "tname",
+                b'z' => "vsz",
+                _ => return Err(usage("unknown AIX field descriptor")),
+            };
+            let mut column = Self::new(key.as_bytes())?;
+            (column.aix, column.before) = (true, before);
+            result.push(column);
+            rest = &rest[2..];
+        }
+    }
+
     pub fn new(key: &[u8]) -> io::Result<Self> {
         let mut parts = key.splitn(2, |&b| b == b':');
         let key = std::str::from_utf8(parts.next().unwrap())
             .map_err(|_| usage("unknown user-defined format specifier"))?;
-        // AIX descriptors, ps(1).
-        let key = match key {
-            "%C" => "pcpu",
-            "%G" => "group",
-            "%P" => "ppid",
-            "%U" => "user",
-            "%a" => "args",
-            "%c" => "comm",
-            "%g" => "rgroup",
-            "%n" => "nice",
-            "%p" => "pid",
-            "%r" => "pgid",
-            "%t" => "etime",
-            "%u" => "ruser",
-            "%x" => "time",
-            "%y" => "tname",
-            "%z" => "vsz",
-            _ => key,
-        };
         let &(_, header, width, left) = FIELDS
             .iter()
             .chain(UNLISTED)
@@ -295,7 +353,7 @@ impl Column {
             "fsgid" => "fgid",
             "fsgroup" => "fgroup",
             "intpri" | "opri" => "sysv_pri",
-            "longtname" | "tty4" | "tty8" => "tname",
+            "longtname" | "tty8" => "tname",
             "m_trs" | "trss" | "tsiz" => "trs",
             "majflt" | "pagein" => "maj_flt",
             "minflt" => "min_flt",
@@ -318,6 +376,9 @@ impl Column {
             width: given.unwrap_or(width),
             left,
             mask: 0,
+            aix: false,
+            before: 0,
+            after: None,
         };
         if column.signal().is_some() {
             column.mask = width;
@@ -332,6 +393,24 @@ impl Column {
             | "cgroup" | "cgname" | "supgid" | "supgrp" | "label" => 3,
             _ => self.width,
         }
+    }
+    /// Whether the option n has a number for this field. It then stands at the right.
+    pub fn has_number(&self) -> bool {
+        matches!(
+            self.key.as_str(),
+            "user"
+                | "euser"
+                | "uname"
+                | "ruser"
+                | "suser"
+                | "fuser"
+                | "group"
+                | "egroup"
+                | "rgroup"
+                | "sgroup"
+                | "fgroup"
+                | "wchan"
+        )
     }
     pub fn signal(&self) -> Option<&'static str> {
         Some(match self.key.as_str() {
@@ -359,7 +438,7 @@ impl Column {
                 return Some(bytes / 1024);
             }
             "sz" => return Some(stat(23)? / i128::from(r.page)),
-            "cpu" | "cpuid" | "lastcpu" | "psr" => return stat(39),
+            "cpuid" | "lastcpu" | "psr" => return stat(39),
             "sched" => return stat(41),
             "rtprio" => return stat(40).filter(|n| *n != 0),
             "pri" => return Some(39 - stat(18)?), // ps(1) high first, inverse of 0..39 in proc_pid_stat(5)
@@ -420,16 +499,25 @@ impl Column {
             "start" | "bsdstart" | "stime" | "start_time" | "lstart" => {
                 a.field(22).cmp(&b.field(22))
             }
-            "tt" | "tty" | "tname" => a.stat.tty.cmp(&b.stat.tty),
-            "user" | "euser" | "uname" => a.uid.cmp(&b.uid),
-            "ruser" => a.ruid.cmp(&b.ruid),
-            "group" | "egroup" => a.gid.cmp(&b.gid),
-            "rgroup" => a.rgid.cmp(&b.rgid),
+            "tt" | "tty" | "tname" | "tty4" => a.stat.tty.cmp(&b.stat.tty),
+            "user" | "euser" | "uname" => a.user.cmp(&b.user),
+            "ruser" => a.ruser.cmp(&b.ruser),
+            "group" | "egroup" => a.group.cmp(&b.group),
+            "rgroup" => a.rgroup.cmp(&b.rgroup),
+            // The most urgent first, by the number of the kernel, and all bits of the flags.
+            "pri" | "pri_api" => a.field(18).cmp(&b.field(18)),
+            "f" | "flag" | "flags" => a.field(9).cmp(&b.field(9)),
             "args" | "cmd" | "command" => a.args.cmp(&b.args),
-            "comm" | "ucmd" | "ucomm" => a.stat.comm.cmp(&b.stat.comm),
+            "comm" | "ucmd" | "ucomm" | "fname" => a.stat.comm.cmp(&b.stat.comm),
+            "wchan" => a.wchan.cmp(&b.wchan),
+            "stackp" => a.stat.field(28).cmp(&b.stat.field(28)),
             "state" | "stat" | "s" => a.stat.state.cmp(&b.stat.state),
             "cuc" | "cuu" => self.utilization(a).total_cmp(&self.utilization(b)),
             "class" | "cls" | "policy" => a.field(41).cmp(&b.field(41)),
+            _ if self.signal().is_some() => {
+                let mask = |r: &Row| r.details.numbers.get(self.signal()?).copied();
+                mask(a).cmp(&mask(b))
+            }
             _ => self.number(a).cmp(&self.number(b)).then_with(|| {
                 a.details
                     .text
@@ -457,7 +545,6 @@ impl Column {
                     | "spid"
                     | "lwp"
                     | "psr"
-                    | "cpu"
                     | "cpuid"
                     | "lastcpu"
                     | "stat"
@@ -512,6 +599,7 @@ impl Column {
                         | "tty"
                         | "tt"
                         | "tname"
+                        | "tty4"
                         | "nlwp"
                         | "thcount"
                         | "args"
@@ -583,32 +671,23 @@ impl Column {
             if opt.numeric {
                 return id.to_string().into_bytes();
             }
-            let mut v = text.clone();
+            let mut v = shown(text, false, opt.charset);
             let limit = room.unwrap_or(self.width).max(1);
-            if v.len() > limit {
-                v.truncate(limit - 1);
+            if places(&v, opt.charset) > limit {
+                v.truncate(fitting(&v, limit - 1, opt.charset));
                 v.push(b'+')
             }
             v
         };
         // Escape only for display. Selection and sorting use the original bytes.
-        let display = |prefix: &[u8], value: &[u8]| {
+        let display = |prefix: &[u8], value: &[u8], line: bool| {
             let mut out = prefix.to_vec();
+            out.extend(shown(value, line, opt.charset));
             if !last {
-                out.truncate(self.width);
+                out.truncate(fitting(&out, self.width, opt.charset));
             }
-            let limit = if last {
-                value.len()
-            } else {
-                self.width - out.len()
-            };
-            out.extend(value.iter().take(limit).map(|&b| match b {
-                0..=31 | 127 => b'.',
-                _ => b,
-            }));
             out
         };
-        let command = |value: &[u8]| display(prefix, value);
         // Threads can use more than one processor. The decimal goes, so that the
         // number still fits its column.
         let percent = |ratio: f64| {
@@ -629,10 +708,15 @@ impl Column {
                     None => vec![b'-'],
                 };
             }
-            "fname" => return command(&r.stat.comm[..r.stat.comm.len().min(8)]),
-            "comm" | "ucmd" | "ucomm" => return command(&r.stat.comm),
-            "args" | "cmd" | "command" => {
-                let value = if opt.comm { &r.stat.comm } else { &r.args };
+            "fname" => {
+                let name = shown(&r.stat.comm, false, opt.charset);
+                return display(prefix, &name[..fitting(&name, 8, opt.charset)], false);
+            }
+            "comm" | "ucmd" | "ucomm" | "args" | "cmd" | "command" => {
+                let line = matches!(self.key.as_str(), "args" | "cmd" | "command");
+                let named = !line || opt.comm;
+                let value = if named { &r.stat.comm } else { &*r.args };
+                let command = |value: &[u8]| display(prefix, value, line);
                 if opt.environment {
                     if let Some(env) = r.details.text.get("environ").filter(|v| !v.is_empty()) {
                         return command(&[value.as_slice(), b" ", env].concat());
@@ -641,6 +725,11 @@ impl Column {
                 return command(value);
             }
             "tt" | "tty" | "tname" => bu_proc::terminal(r.stat.tty),
+            "tty4" => {
+                let name = bu_proc::terminal(r.stat.tty);
+                let short = ["pts/", "tty"].iter().find_map(|p| name.strip_prefix(p));
+                short.unwrap_or(&name).into()
+            }
             "state" | "s" => return vec![r.stat.state],
             "stat" => {
                 let mut state = vec![r.stat.state];
@@ -695,7 +784,9 @@ impl Column {
                 return r.details.text.get(key).cloned().unwrap_or(b"-".to_vec());
             }
             "lim" => "xx".into(), // no limit on resident memory
-            "wchan" => return display(&[], if r.wchan.is_empty() { b"-" } else { &r.wchan }),
+            "wchan" => {
+                return display(&[], if r.wchan.is_empty() { b"-" } else { &r.wchan }, false)
+            }
             "sgi_p" if r.stat.state != b'R' => "*".into(),
             "sgi_p" => r.stat.field(39).map_or("-".into(), |n| n.to_string()),
             "cuc" | "cuu" => format!("{:.3}", self.utilization(r).min(99.999)),
@@ -706,7 +797,6 @@ impl Column {
                         "suser" => "suid",
                         "fgroup" => "fgid",
                         "sgroup" => "sgid",
-                        "supgrp" => "supgid",
                         _ => key,
                     }
                 } else {
@@ -716,7 +806,7 @@ impl Column {
                     return n.to_string().into_bytes();
                 }
                 if let Some(v) = r.details.text.get(key) {
-                    return display(&[], v);
+                    return display(&[], v, false);
                 }
                 return vec![b'-'];
             }
@@ -733,6 +823,52 @@ impl Column {
             _ => self.mask,
         }
     }
+}
+
+/// Text without what would move the cursor of a terminal. A command line has a space where
+/// one of its words has a newline.
+fn shown(text: &[u8], line: bool, charset: Charset) -> Vec<u8> {
+    let plain = |b: &u8| matches!(b, b' '..=b'~');
+    if text.iter().all(plain) {
+        return text.to_vec();
+    }
+    let mut out = Vec::with_capacity(text.len());
+    for (at, unit) in charset.unit_indices(text) {
+        let own = &text[at..at + unit.width()];
+        match unit {
+            Unit::Scalar('\n') if line => out.push(b' '),
+            Unit::Scalar(c) if charset == Charset::Bytes && c.is_ascii_control() => out.push(b'.'),
+            Unit::Scalar(c) if bu_locale::wcwidth(c) >= 0 && c != '\0' => out.extend(own),
+            _ => out.resize(out.len() + own.len(), b'?'),
+        }
+    }
+    out
+}
+
+/// The places on the screen of text that is fit to be shown.
+pub fn places(text: &[u8], charset: Charset) -> usize {
+    if text.is_ascii() {
+        return text.len();
+    }
+    charset.units(text).map(wide).sum()
+}
+
+fn wide(unit: Unit) -> usize {
+    let width = unit.scalar().map(bu_locale::wcwidth);
+    width.map_or(1, |n| usize::try_from(n).unwrap_or(0))
+}
+
+/// The bytes at the start of a text that fit into so many places.
+pub fn fitting(text: &[u8], limit: usize, charset: Charset) -> usize {
+    if text.is_ascii() {
+        return text.len().min(limit);
+    }
+    let mut used = 0;
+    let past = charset.unit_indices(text).find(|&(_, unit)| {
+        used += wide(unit);
+        used > limit
+    });
+    past.map_or(text.len(), |(at, _)| at)
 }
 
 /// A signal by its short name. Linux has two that the C library keeps for itself, and

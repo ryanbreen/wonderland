@@ -5,23 +5,59 @@ ps \- show a snapshot of processes and threads
 .B ps [OPTION]...
 .SH DESCRIPTION
 Choose processes and output columns independently. For a broad view use
-aux or -ef. Use a comma list for multiple IDs, fields or sort keys.
+aux or -ef. Use a comma list for multiple IDs, fields, or sort keys.
+.PP
+Letters after one dash are the options of System V, letters without a dash are
+those of BSD, and words after two dashes are long options. They go together, but
+the same letter can mean two things: \-e is every process, and e is the
+environment. A command line that makes no sense with the options of System V is
+read once more as BSD options with dashes, so ps \-aux does what ps aux does,
+unless there is a user x, and ps \-ef \-o pid,args lists the processes of this terminal
+as a tree with their environment. Write ps \-eo pid,args for every process.
 .SH OPTIONS
+.TP
+.B a, x, T, t, r, g
+Of BSD: the processes with a terminal, whoever has them; those without one too;
+those of this terminal, for T and for a t without a list; and only those that run
+now. An own process with a terminal is selected without any of them. The g is
+only for the personality of SunOS.
+.TP
+.B \-a, \-d, \-A, \-N
+Of System V: the processes with a terminal, but no leaders of sessions; all but
+those leaders; all; and those that the other options leave out.
+.TP
+.B LIST, \-NUMBER, +NUMBER
+Numbers without a letter are process IDs. After a dash the number is that of a
+process group, and after a plus that of a session. They come last, and nothing but
+more of them follows.
 .TP
 .B \-e, \-p LIST, \-q LIST, \-\-ppid LIST
 Select all processes, named PIDs or children of given parents. Quick
 selection with -q reads just the requested PIDs in order.
 .TP
 .B \-u LIST, \-U LIST, \-C LIST, \-t LIST, \-s LIST
-Select by effective user, real user, command name, terminal or session.
+Select by effective user, real user, command name, terminal, or session. The name
+of a terminal can leave out pts/ or tty, so \-t 0 is pts/0. The BSD option U is as
+\-u.
 .TP
 .B \-o FIELDS, \-O FIELDS, \-\-no\-headers
 Set columns or add to the defaults. Fields include pid, ppid, user, %cpu,
-%mem, etime and comm. Append =TEXT to rename a column.
+%mem, etime, and comm. Append =TEXT to rename a column, and :WIDTH to a field for
+another width. The BSD option O takes fields too, or else the letters below.
 .TP
-.B \-\-sort KEYS, \-\-forest
+.B O [+|\-]LETTER...
+Sort by c (command), C (share of the processor), f (flags), g (process group),
+G (group of the terminal), j and J (user and system time of children), k (user
+time), m and M (minor and major faults), n and N (those of children), o (session),
+p (process), P (parent), r or R (resident size), s (size), S (share), t (terminal),
+T (start), U or u (user), v (virtual size), or y (priority). A minus before a
+letter turns its order around.
+.TP
+.B \-\-sort KEYS, k KEYS, \-\-forest, f, \-H
 Prefix a sort key with - for descending order. Use --forest to show parent
-and child relationships.
+and child relationships, which \-H does by indentation alone. The last of the processes
+without a parent in the list comes first. Where a sort key puts a child before its
+parent, the original can leave the child out, and this one does not.
 .TP
 .B \-L, \-T, H, m, \-m
 Show individual tasks. The m forms include a line for the process too, with a
@@ -29,10 +65,11 @@ hyphen for what only a task has: its state, scheduling, blocked signals, I/O, an
 the function it waits in. Only one of these goes in a command, but for \-L or \-T
 with one of the others.
 .TP
-.B \-f, \-F, \-l, l, s, v, X
-Choose full, extra, long, signal, memory or register views. Bare e appends
-the environment. -D sets the start date format. The BSD forms go with no other
-view and with no \-o.
+.B \-f, \-F, \-l, l, u, j, s, v, X
+Choose full, extra, long, user, job, signal, memory, or register views. Bare e
+appends the environment, and bare c has the name of the command in place of its
+line. -D sets the start date format. The BSD forms go with no other view and with
+no \-o.
 .TP
 .B \-j, \-c, \-P, \-y
 Add the process group and session, the scheduling class, or the processor to a
@@ -45,12 +82,15 @@ Match effective or real group IDs. --deselect inverts the selection.
 Set display dimensions, repeat headings, or choose a single byte to
 separate fields. Without \-\-rows the height is that of LINES or of the terminal, or 24.
 .TP
-.B \-\-signames, \-\-cumulative
+.B \-\-signames, \-\-cumulative, S
 Show named signals or include the CPU time of completed children.
 .TP
-.B \-w, w, n
+.B \-w, w, n, h
 Let a line be 132 columns wide, or as long as it is when given twice. Show users
-and groups by number.
+and groups by number. Leave out the headings.
+.TP
+.B L, V, \-V
+List the names of the fields, or tell the version. Each goes alone.
 .TP
 .B \-Z, \-M, Z, \-\-context
 Add the security label. A system that gives processes no label shows a hyphen.
@@ -102,7 +142,53 @@ holds them.
 .PP
 A mask of signals has 16 digits, or 9 places where the line has no room for more.
 With \-\-signames the real-time signals are RTMIN, RTMIN+01, and so on.
+.PP
+Control characters in a name or a command line are shown as a question mark, or as
+a dot in the C locale. A newline in a command line is shown as a space. Bytes that are
+no text in the locale, which under C are all that are not ASCII, are question marks.
+.SH AIX FORMATS
+A list for \-o or PS_FORMAT that no other form fits can have letters after percent
+signs, with nothing but spaces around them: %C (pcpu), %G (group), %P (ppid),
+%U (user), %a (args), %c (comm), %g (rgroup), %n (nice), %p (pid), %r (pgid),
+%t (etime), %u (ruser), %x (time), %y (tname), and %z (vsz). The spaces are shown as
+they are, and every column has its full width.
+.SH PERSONALITIES
+PS_PERSONALITY can name another system, whose formats ps then shows, in capital or
+small letters:
+.TP
+.B bsd, old
+Options with a dash are those of BSD. In bsd, l, u, j, and v have the
+columns of BSD, and h does not hide the headings. In old, m shows pages of memory.
+.TP
+.B aix, sunos4
+The BSD formats l, u, j, and v. In sunos4, BSD options also leave out the leaders of
+sessions unless there is a g, and \-l shows whole command lines.
+.TP
+.B 390 (os390, s390), compaq (digital, tru64), debian (gnu)
+Formats of their own for \-f, \-l, and \-j. The latter two list and select as BSD does
+when no other option says so.
+.TP
+.B irix (sgi), linux
+The processor in place of the address in \-l, with the resident size in irix. In
+linux, \-f has the heading USER.
+.TP
+.B hp (hpux)
+The option \-x, which shows whole command lines.
+.PP
+Any other name stands for the usual formats.
 .SH ENVIRONMENT
+.TP
+.B PS_FORMAT
+The fields to show when no option asks for a format, as for \-o. DefSysV and DefBSD
+stand for those that are usual with the options of System V and of BSD. A list with
+a mistake is ignored, with a warning.
+.TP
+.BR PS_PERSONALITY ", " CMD_ENV
+The first one that is not empty names a personality.
+I_WANT_A_BROKEN_PS stands for old before both, and _XPG for the usual formats.
+.TP
+.BR COLUMNS ", " LINES
+The size of the screen, before that of the terminal.
 .TP
 .BR LC_ALL ", " LC_TIME ", " LANG
 The first one that is not empty names the locale, and its language is that of
@@ -111,6 +197,12 @@ or a locale that is not installed, they are in English.
 .BR locale (1)
 says where the files of a locale are.
 .SH LIMITS
+The arguments and the environment of a process are read up to 128 KiB each, as in the
+original.
+The variable LIBPROC_HIDE_KERNEL is not read: \-\-ppid 2 \-p 2 \-\-deselect leaves out
+the threads of the kernel. The macros of the AIX personality, such as THREAD, are not
+known. The headings and columns of a personality are here, but not what its system
+did with other options.
 Unit and session names come from the control group's path alone, without
 asking the service manager. machine and seat, which only it could tell, always show
 a hyphen. So do alarm and tmout, as they do in the original. The fields that start with an

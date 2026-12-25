@@ -1,5 +1,6 @@
 //! Shared command-prefix handling. Stop parsing at the first operand.
 #![forbid(unsafe_code)]
+pub mod signals;
 pub use bu_diag::file_error;
 pub use bu_opt::{Arg::*, Parsed, Spec};
 use std::{

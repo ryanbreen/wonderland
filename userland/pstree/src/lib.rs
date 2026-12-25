@@ -64,9 +64,9 @@ struct Forest<'a> {
 
 /// The effective ID, which owns the directory of the process in /proc.
 fn owner(proc: &Proc, pid: u32) -> u32 {
-    let field = |status: bu_proc::Fields| {
-        let ids = status.get(b"Uid".as_slice())?.clone();
-        let mut ids = ids
+    let field = |status: bu_proc::Status| {
+        let mut ids = status
+            .get(b"Uid")?
             .split(u8::is_ascii_whitespace)
             .filter(|id| !id.is_empty());
         std::str::from_utf8(ids.nth(1)?).ok()?.parse().ok()

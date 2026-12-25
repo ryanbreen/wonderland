@@ -82,6 +82,7 @@ pgrep: -l show names, -a show arguments, -Q quote them, -d set a separator, --qu
 -L requires a locked -F file.
 pgrep and pidwait: -w selects individual threads.
 pkill: -q INTEGER queues a value. -SIGNAL or --signal selects the signal, -e reports deliveries
+pidwait: -e names each process first
 Use --inverse for the complement (-v also works outside pkill).";
 
 #[derive(Default)]
@@ -139,14 +140,15 @@ impl Filter<'_> {
     }
 }
 
+/// The file of -F cannot be read, has no process ID, or lacks the lock that -L wants.
 #[derive(Debug)]
-pub(super) struct Unlocked;
-impl std::fmt::Display for Unlocked {
+pub(super) struct Invalid;
+impl std::fmt::Display for Invalid {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("pidfile not locked")
+        f.write_str("pidfile not valid")
     }
 }
-impl std::error::Error for Unlocked {}
+impl std::error::Error for Invalid {}
 
 fn locked(file: &fs::File) -> io::Result<bool> {
     if bu_sys::procinfo::record_locked(std::os::fd::AsFd::as_fd(file))? {
@@ -174,29 +176,26 @@ fn pidfile(path: &OsStr, require_lock: bool) -> io::Result<Vec<u32>> {
             #[cfg(any(target_os = "macos", target_os = "freebsd"))]
             let probe = match Proc::new("/").read_link("self/fd/0") {
                 Ok(path) if path.is_absolute() => fs::File::open(path)?,
-                _ => return Err(io::Error::other(Unlocked)),
+                _ => return Err(io::Error::other(Invalid)),
             };
             if !probe.metadata()?.is_file() || !locked(&probe)? {
-                return Err(io::Error::other(Unlocked));
+                return Err(io::Error::other(Invalid));
             }
         }
         io::stdin().read_to_end(&mut data)?;
     } else {
         let mut file = fs::File::open(path)?;
         if require_lock && !locked(&file)? {
-            return Err(io::Error::other(Unlocked));
+            return Err(io::Error::other(Invalid));
         }
         file.read_to_end(&mut data)?;
     }
-    let ids = data
+    // What follows the ID is for its writer, such as the port in the file of a database.
+    let first = data
         .split(u8::is_ascii_whitespace)
-        .filter(|s| !s.is_empty())
-        .map(|s| number(s).ok_or_else(|| syntax("invalid PID file")))
-        .collect::<io::Result<Vec<_>>>()?;
-    if ids.is_empty() {
-        return Err(syntax("empty PID file"));
-    }
-    Ok(ids)
+        .find(|word| !word.is_empty());
+    let id = first.and_then(number).filter(|&id| id != 0);
+    id.map(|id| vec![id]).ok_or_else(|| io::Error::other(Invalid))
 }
 
 fn cutoff(proc: &Proc, secs: &[u8]) -> io::Result<i128> {
@@ -266,7 +265,7 @@ pub fn run(proc: &Proc, name: &str, args: Parsed<'_>, sig: i32) -> io::Result<bo
             "delimiter" | "shell-quote" | "quiet" if !list => {
                 return Err(syntax("output option requires pgrep"))
             }
-            "echo" if !send => return Err(syntax("-e requires pkill")),
+            "echo" if list => return Err(syntax("-e requires pkill or pidwait")),
             "delimiter" => {
                 delim = raw;
                 continue;
@@ -285,13 +284,18 @@ pub fn run(proc: &Proc, name: &str, args: Parsed<'_>, sig: i32) -> io::Result<bo
                 if has("pid") {
                     return Err(syntax("cannot combine -F and -p"));
                 }
-                filter
-                    .pid
-                    .extend(pidfile(opt.value.unwrap(), has("logpidfile"))?)
+                let ids = pidfile(opt.value.unwrap(), has("logpidfile"));
+                filter.pid.extend(ids.map_err(|_| io::Error::other(Invalid))?)
             }
             "parent" | "pid" | "pgroup" | "session" => {
+                let what = match opt.name {
+                    "parent" => "not a number",
+                    "pid" => "invalid process ID",
+                    "pgroup" => "invalid process group",
+                    _ => "invalid session id",
+                };
                 for word in words {
-                    let mut id = number(word).ok_or_else(|| syntax("invalid process ID"))?;
+                    let mut id = number(word).ok_or_else(|| invalid(what, word))?;
                     if id == 0 && matches!(opt.name, "pgroup" | "session") {
                         let field = if opt.name == "pgroup" { 5 } else { 6 };
                         id = proc
@@ -343,7 +347,15 @@ pub fn run(proc: &Proc, name: &str, args: Parsed<'_>, sig: i32) -> io::Result<bo
     let re = match args.operands.as_slice() {
         [word] => Some(regex(word.as_bytes(), has("ignore-case"))?),
         [] if criteria => None,
-        _ => return Err(syntax("provide one pattern or a selection criterion")),
+        words => {
+            let what = if words.is_empty() {
+                "no matching criteria specified"
+            } else {
+                "only one pattern can be provided"
+            };
+            let more = format!("{what}\nTry `{name} --help' for more information.");
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, more));
+        }
     };
     let full = has("full");
     let mut rows = Vec::new();
@@ -353,19 +365,26 @@ pub fn run(proc: &Proc, name: &str, args: Parsed<'_>, sig: i32) -> io::Result<bo
     {
         let pid = leader.pid;
         // proc_pid_environ(5): only the kernel decides access. An unreadable
-        // environment is unknown, even for inverse selection.
+        // environment is unknown, even for inverse selection. None is one without an end.
         let env_match = if filter.env.is_empty() {
-            true
+            Some(true)
         } else {
-            let Ok(data) = proc.read(format!("{pid}/environ")) else {
+            let Ok(data) = proc.whole_text(format!("{pid}/environ")) else {
                 continue;
             };
-            data.split(|&b| b == 0).any(|entry| {
-                let Some(eq) = entry.iter().position(|&b| b == b'=') else {
-                    return false;
-                };
-                filter.env.contains(&entry) || filter.env.contains(&&entry[..eq])
+            data.map(|data| {
+                data.split(|&b| b == 0).any(|entry| {
+                    let Some(eq) = entry.iter().position(|&b| b == b'=') else {
+                        return false;
+                    };
+                    filter.env.contains(&entry) || filter.env.contains(&&entry[..eq])
+                })
             })
+        };
+        // What is known in part can match by chance, so it is neither selected nor the
+        // opposite of it.
+        let unknown = |what| {
+            bu_sys::eprintln!("{name}: process {pid} left alone: its {what} are too long to read");
         };
         let candidates = if threads {
             let mut tasks = Vec::new();
@@ -382,20 +401,41 @@ pub fn run(proc: &Proc, name: &str, args: Parsed<'_>, sig: i32) -> io::Result<bo
             vec![leader]
         };
         for row in candidates {
-            let mut selected = env_match && filter.accepts(proc, pid, &row);
-            let argv = if (selected && full) || has("list-full") || has("shell-quote") {
-                proc.cmdline(pid).unwrap_or_default()
+            let mut selected = env_match != Some(false) && filter.accepts(proc, pid, &row);
+            let named = |argv: Vec<Vec<u8>>| {
+                // Zombies and the kernel's threads have a name alone.
+                if argv.is_empty() {
+                    let end: &[u8] = if row.state == b'Z' {
+                        b"] <defunct>"
+                    } else {
+                        b"]"
+                    };
+                    vec![[b"[", &row.comm[..], end].concat()]
+                } else {
+                    argv
+                }
+            };
+            let argv = if has("list-full") || has("shell-quote") {
+                named(proc.cmdline(pid).unwrap_or_default())
             } else {
                 vec![]
             };
             if let Some(re) = &re {
                 if selected {
                     selected = if full {
-                        matches(re, &argv.join(&b' '), has("exact"))?
+                        let Some(argv) = proc.whole_cmdline(pid).unwrap_or(Some(vec![])) else {
+                            unknown("arguments");
+                            continue;
+                        };
+                        matches(re, &named(argv).join(&b' '), has("exact"))?
                     } else {
                         matches(re, &row.comm, has("exact"))?
                     }
                 }
+            }
+            if selected && env_match.is_none() {
+                unknown("variables");
+                continue;
             }
             if selected != inverse {
                 rows.push((row, argv))
@@ -409,12 +449,31 @@ pub fn run(proc: &Proc, name: &str, args: Parsed<'_>, sig: i32) -> io::Result<bo
         }
         rows.truncate(1)
     }
+    if let [word] = args.operands.as_slice() {
+        // proc_pid_comm(5) keeps 15 bytes.
+        let word = word.as_bytes();
+        if rows.is_empty() && !full && word.len() > 15 && !word.iter().any(|b| b"|[".contains(b)) {
+            bu_sys::eprintln!(
+                "{name}: pattern that searches for process name longer than 15 characters will \
+                 result in zero matches\nTry `{name} -f' option to match against the complete \
+                 command line."
+            );
+        }
+    }
     let mut out = bu_sys::stdout();
     let count = has("count");
     if count && !send {
         writeln!(out, "{}", rows.len())?
     }
     if !send && !list {
+        if has("echo") {
+            for (row, _) in &rows {
+                out.write_all(b"waiting for ")?;
+                out.write_all(&printable(&row.comm, false))?;
+                writeln!(out, " (pid {})", row.pid)?;
+            }
+            out.flush()?;
+        }
         if threads {
             // A TID need not be a process ID. Probe its original task directory.
             wait::wait(
@@ -444,7 +503,7 @@ pub fn run(proc: &Proc, name: &str, args: Parsed<'_>, sig: i32) -> io::Result<bo
             proc,
             rows,
             sig,
-            has("echo") && !count,
+            has("echo"),
             &mut out,
             |pid, sig| match queue {
                 // macOS lacks sigqueue. SIGKILL cannot have a handler
@@ -494,7 +553,11 @@ fn deliver(
             return false;
         }
         if let Err(e) = send_signal(row.pid as i32, sig) {
-            bu_sys::eprintln!("pkill: {}: {}", row.pid, bu_diag::file_error(&e));
+            bu_sys::eprintln!(
+                "pkill: killing pid {} failed: {}",
+                row.pid,
+                bu_diag::file_error(&e)
+            );
             return false;
         }
         true
@@ -541,16 +604,21 @@ fn write_listing(
 }
 
 #[test]
-fn listing_keeps_one_line_and_printable_utf8() {
+fn listing_keeps_one_line() {
     let mut output = Vec::new();
     let comm = b"nl\nnm";
     let args = vec![
-        "café".as_bytes().to_vec(),
+        b"cafe".to_vec(),
         vec![],
-        b"a\nb\x1b[31m\xff".to_vec(),
+        b"a\nb".to_vec(),
     ];
     write_listing(&mut output, comm, Some(&args), false).unwrap();
-    write_listing(&mut output, comm, None, false).unwrap();
-    write_listing(&mut output, comm, Some(&[]), false).unwrap();
-    assert_eq!(output, b" caf\xc3\xa9  a b?[31m\xff nl?nm [nl?nm]");
+    write_listing(&mut output, b"nm", None, false).unwrap();
+    write_listing(&mut output, b"nm", Some(&[]), false).unwrap();
+    assert_eq!(output, b" cafe  a b nm [nm]");
+    let odd = "nl\ncafé\x1b[31m".as_bytes();
+    let odd = [odd, b"\xff"].concat();
+    let shown = |charset| crate::shown(&odd, false, charset);
+    assert_eq!(shown(Charset::Utf8), "nl?café?[31m?".as_bytes());
+    assert_eq!(shown(Charset::Bytes), b"nl.caf??.[31m?");
 }

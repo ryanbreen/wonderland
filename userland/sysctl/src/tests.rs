@@ -163,6 +163,14 @@ fn a_dry_run_writes_nothing_and_says_so_when_quiet() {
     assert!(!tree.run(&["--dry-run", "a.none=2"]).0);
 }
 
+/// The original shows its help after the message, and reports success.
+#[test]
+fn an_unknown_option_does_not_fail() {
+    let tree = Tree::new("unknown", &[("a/b", "1\n", 0o644)]);
+    assert_eq!(tree.run(&["--nosuch", "a.b=2"]), (true, String::new()));
+    assert_eq!(tree.run(&["a.b"]).1, "a.b = 1\n");
+}
+
 #[test]
 fn a_setting_that_may_fail_never_counts_as_made() {
     let tree = Tree::new(

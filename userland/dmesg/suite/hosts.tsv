@@ -64,3 +64,6 @@ callers-json	run	unprivileged
 callers-color	run	unprivileged
 callers-device	run	unprivileged
 callers-device-json	run	unprivileged
+severities	run	unprivileged
+facility-added	run	unprivileged
+raw-human	run	unprivileged
