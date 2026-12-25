@@ -3,6 +3,7 @@
 mod config;
 #[rustfmt::skip]
 mod methods;
+mod pattern;
 mod run;
 use bu_netcfg::{entry, glob, refuse, Args, Net, Result};
 use bu_opt::{Arg, Spec};
@@ -152,8 +153,8 @@ fn run(
         .iter()
         .map(|a| OsStr::from_bytes(a).to_owned())
         .collect();
-    let parsed =
-        bu_opt::getopt_native(&options(task), &words).map_err(|text| wrong(text.as_bytes(), true))?;
+    let parsed = bu_opt::getopt_native(&options(task), &words)
+        .map_err(|text| wrong(text.as_bytes(), true))?;
     let mut file = net.root.join("etc/network/interfaces");
     let mut runner = Runner {
         dir: net.root.join("run/network"),

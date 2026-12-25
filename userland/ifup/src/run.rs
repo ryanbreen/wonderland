@@ -1,4 +1,5 @@
 //! The steps for one interface, and the record of what is configured.
+use crate::pattern::fits;
 use crate::{
     config::{reason, say, Config, Mapping, Stanza},
     methods::{complete, vlan, Action, Client, Job, Native},
@@ -747,7 +748,9 @@ impl Runner<'_> {
     }
     /// Write what is recorded for an interface.
     pub fn show_state(&self, dev: &[u8], out: &mut dyn Write) -> Result<bool> {
-        let own = Some(dev).filter(|d| plain(d)).and_then(|d| self.recorded(self.marker(d)));
+        let own = Some(dev)
+            .filter(|d| plain(d))
+            .and_then(|d| self.recorded(self.marker(d)));
         let Some(logical) = own.and_then(|data| first(&data)) else {
             return Ok(false);
         };
@@ -960,7 +963,7 @@ impl Runner<'_> {
         }
         let matches = |dev: &Vec<u8>| {
             let file = match key {
-                b"" => return glob(value, dev),
+                b"" => return fits(value, dev),
                 b"mac" => b"address",
                 _ => key,
             };
@@ -968,7 +971,7 @@ impl Runner<'_> {
             let path = path
                 .join(OsStr::from_bytes(dev))
                 .join(OsStr::from_bytes(file));
-            optional(path).is_ok_and(|text| !text.is_empty() && glob(value, text.trim_ascii()))
+            optional(path).is_ok_and(|text| !text.is_empty() && fits(value, text.trim_ascii()))
         };
         let found = self.present().into_iter().filter(matches);
         let found = found.map(|dev| (dev, logical.clone()));

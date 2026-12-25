@@ -319,7 +319,7 @@ impl<'a> Reader<'a> {
                 *part = word.to_vec();
             }
         }
-        for extra in words {
+        if let Some(extra) = words.next() {
             let place = format!(":{number}: ");
             let file = path.as_os_str().as_bytes();
             let text = b"extra parameter for the iface line not understood and ignored: ";
