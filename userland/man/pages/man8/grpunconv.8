@@ -30,7 +30,7 @@ Print the program version.
 .SH DIFFERENCES
 Without /etc/group at all, grpunconv reports that, and its exit status is 1. The original says nothing.
 .PP
-The original removes gshadow with a damaged line in it, and the password is lost.
+With two lines of one name in gshadow, the original takes the password of the first, and the other is lost.
 .SH HOSTS
 On Breenix, grpunconv refuses the running system with status 1, because other programs of Breenix read only shadowed files. \-R names another tree.
 .PP
