@@ -96,7 +96,13 @@ fn rename_no_replace(old: &CString, new: &CString) -> io::Result<()> {
     checked(unsafe { renamex_np(old.as_ptr(), new.as_ptr(), RENAME_EXCL) })
 }
 
-#[cfg(not(any(target_os = "breenix", target_os = "macos")))]
+#[cfg(target_os = "linux")]
+fn rename_no_replace(old: &CString, new: &CString) -> io::Result<()> {
+    const RENAME_NOREPLACE: u32 = 1;
+    crate::storage::rename_as(old, new, RENAME_NOREPLACE)
+}
+
+#[cfg(not(any(target_os = "breenix", target_os = "macos", target_os = "linux")))]
 fn rename_no_replace(_old: &CString, _new: &CString) -> io::Result<()> {
     Err(ErrorKind::Unsupported.into())
 }
@@ -121,7 +127,7 @@ mod tests {
         close_checked(File::open(&file).unwrap()).unwrap();
         let other = dir.join("other");
         fs::write(&other, b"x").unwrap();
-        if cfg!(target_os = "macos") {
+        if cfg!(any(target_os = "macos", target_os = "linux")) {
             assert!(rename_exclusive(&file, &other).is_err());
             assert_eq!(fs::read(&other).unwrap(), b"x");
             fs::remove_file(&other).unwrap();

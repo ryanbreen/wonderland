@@ -86,7 +86,10 @@ pub fn localize(program: &str, case: &Case, goldens: &mut Goldens) -> Result<Vec
             if table.native() && table.entries("")?.iter().any(|entry| entry == "0") {
                 row = table.stat(0)?;
             }
-            goldens.out = row.comm.get(..4).ok_or("short root name")?.to_vec();
+            // The case checks four bytes. A shorter name, such as the shell that is the first
+            // process of a container, has the line to its child behind it.
+            goldens.out = [&row.comm[..], b"---"].concat();
+            goldens.out.truncate(4);
         }
         ("fuser", "verbose") => {
             let key = b" btest   ";

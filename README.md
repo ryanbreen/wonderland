@@ -217,7 +217,8 @@ Some of these names are large programs in their own right:
   commands follow an installed locale, too: `date` and `ls` write its dates, `printf` writes
   its decimal mark, and `sort`, `ls`, and the shells use its order of text. On macOS and
   FreeBSD, that takes [one more file](#build). **`iconv`** converts Japanese, Chinese, and
-  Korean character sets, such as Shift_JIS, GB18030, Big5, and EUC-KR.
+  Korean character sets, such as Shift_JIS, GB18030, Big5, and EUC-KR, and the sets of older
+  systems, such as EBCDIC, the code pages of DOS, and those of the Macintosh.
 - **`sort`** sorts large inputs in several threads. Their number does not change the output.
 - **`man`** and **`nroff`** format pages, mdoc pages and tables included, with a roff
   formatter written here. `man` also reads compressed pages. 595 manual pages come with the
@@ -494,12 +495,12 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 14,188 cases. bcapture records the 13,128 marked
+The suites' manifests hold 14,207 cases. bcapture records the 13,147 marked
 `"source":"gnu"`, and the 1,060 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 13,642 rows, for 580 commands: 13,512 name a pinned reference
+ORACLE files hold 13,661 rows, for 580 commands: 13,531 name a pinned reference
 program (439 of them with a `manual:` note, for a case bcapture did not record), 114
 record our own build's output checked by decoding it with the reference, and 16 name
-no reference (`none`): Breenix-only cases with no reference golden. 583 of 14,188
+no reference (`none`): Breenix-only cases with no reference golden. 583 of 14,207
 cases have no ORACLE row (583 of the 1,060 marked `manual`).
 <!-- goldens: end -->
 
