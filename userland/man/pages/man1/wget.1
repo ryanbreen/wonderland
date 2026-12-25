@@ -645,6 +645,9 @@ Save all files in one directory, and number those with the same name.
 Make directories for a single file too. A file with the same name is replaced
 and gets no number, as with
 .BR \-r .
+A file that this run writes itself, such as its log or its cookies, is not replaced:
+the download fails with status 3. GNU wget loses one of the two. Where files get numbers,
+such a download takes the next one.
 .TP
 .B \-nH, \-\-no\-host\-directories
 Do not start with a directory for the host.
@@ -699,7 +702,10 @@ one, so take care with what opens them later. This program never writes through 
 A link does not take the place of a file that this run writes itself, which is the output of
 .BR \-O ,
 a log, cookies, the known hosts of HSTS, or an archive. The run goes on without it, and
-ends with status 3. GNU wget loses the output then. With
+ends with status 3. The same holds for the directories on the way to such a file, also when
+nothing is there yet, and for the name of a backup that
+.B \-\-backups
+would make. GNU wget loses the output then, or writes it where the server says. With
 .B \-\-backups
 an older file of that name gets a number first, where GNU wget loses it too.
 Neither

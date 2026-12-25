@@ -537,7 +537,33 @@ fn parts_of_two_versions_make_no_file() {
         let dir = format!("-P{}", site.origin);
         assert_eq!(wget(&["-qct3", &dir, &url]), code);
         assert_eq!(site.read("file").len(), if code == 0 { 8 } else { 4 });
+        // The whole file has no ETag, and its parts have one.
+        let site = Site::new(move |_, fields| {
+            if fields.contains("Range: bytes=6-") {
+                return part(4, second)
+                    .replace("4-7/8", "6-7/8")
+                    .replace(": 4", ": 2");
+            }
+            let first = part(4, "ETag: \"1\"\r\n");
+            match own(fields) {
+                true => first.replace("4-7/8", "4-5/8").replace(": 4", ": 2"),
+                false => whole.replace("ETag: \"1\"\r\n", ""),
+            }
+        });
+        let url = format!("http://{}/file", site.origin);
+        let dir = format!("-P{}", site.origin);
+        assert_eq!(wget(&["-qt4", "--waitretry=0", &dir, &url]), code);
+        assert_eq!(site.read("file").len(), if code == 0 { 8 } else { 6 });
     }
+    // The part that comes is of a file with another size.
+    let site = Site::new(move |_, fields| match own(fields) {
+        true => part(4, "").replace("/8", "/9"),
+        false => whole.into(),
+    });
+    let url = format!("http://{}/file", site.origin);
+    let dir = format!("-P{}", site.origin);
+    assert_eq!(wget(&["-qt3", "--waitretry=0", &dir, &url]), 4);
+    assert_eq!(site.read("file"), "abcd");
 }
 
 #[test]

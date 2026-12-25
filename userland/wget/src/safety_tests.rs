@@ -457,6 +457,25 @@ fn a_file_over_ftp_that_changed_gets_no_part_of_the_new_one() {
     assert_eq!(place.read("halves"), "fi");
 }
 
+/// The second try finds a new file, cannot go on with the part, and gets nothing.
+#[test]
+fn a_file_over_ftp_that_does_not_come_says_nothing_about_the_part() {
+    let (origin, _server) = server(|said| {
+        let last = said.lines().last().unwrap();
+        match (last.get(..4)?, said.matches("SIZE").count()) {
+            ("SIZE", 2..) => Some("213 6"),
+            ("REST", 2) => Some("502 no"),
+            ("RETR", 2) => Some("425 busy"),
+            _ => None,
+        }
+    });
+    let place = Place::new("unsent");
+    let dir = format!("-P{}", place.path(""));
+    let url = format!("ftp://{origin}/halves");
+    assert_eq!(wget(&["-qt4", "-T4", "--waitretry=0", &dir, &url]), 4);
+    assert_eq!(place.read("halves"), "fi");
+}
+
 #[test]
 fn an_archive_has_what_all_tries_over_ftp_got() {
     let (origin, _server) = files();
@@ -799,6 +818,11 @@ fn a_link_over_ftp_takes_no_file_away() {
         }
         let _ = std::fs::remove_file(&link);
     }
+    // A file with the name of one of the run is not saved over it.
+    let log = format!("-o{}", place.path("z"));
+    place.put("z", "a log");
+    assert_eq!(run(&place, &[&log]), 3);
+    assert_eq!(place.read("z"), "a log");
 }
 
 #[test]
