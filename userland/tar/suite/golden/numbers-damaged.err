@@ -1,0 +1,3 @@
+{prog}: Archive contains ‘0000008x000’ where numeric time_t value expected
+{prog}: Archive contains ‘zz00000’ where numeric uid_t value expected
+{prog}: Exiting with failure status due to previous errors

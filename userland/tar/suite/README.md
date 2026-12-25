@@ -322,3 +322,12 @@ and forward data without interpreting it.
 
 See [GNU tar 1.35, section 8.1.1](https://www.gnu.org/software/tar/manual/tar.pdf#page=149)
 and [tar(1), Compression options](https://man7.org/linux/man-pages/man1/tar.1.html).
+
+## Damaged and repeated headers
+
+Python's `tarfile` wrote the members of `global-again`, `numbers-damaged`, and
+`top-times`. `global-again` holds the start of two pax archives, with
+`mtime` and `uname` in the first global header and `comment` in the second: a
+global header replaces all of the one before it. In `numbers-damaged`, the
+uid and time of the second member are not octal, with a right checksum.
+`label-pattern` reads the input of `label-gnu`.
