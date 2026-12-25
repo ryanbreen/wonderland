@@ -62,6 +62,8 @@ pub struct Site {
     pub sizes: bool,
     /// Whether it tells that of an open file.
     pub open_sizes: bool,
+    /// Whether it gives the bytes of an open file.
+    pub reads: bool,
     /// What another client puts in the place of the next file as soon as that is open.
     pub swap: Mutex<Option<Vec<u8>>>,
     pub offer: fn() -> Offer,
@@ -81,6 +83,7 @@ impl Site {
             handles: true,
             sizes: true,
             open_sizes: true,
+            reads: true,
             swap: Mutex::default(),
             offer: Offer::default,
         };
@@ -558,6 +561,7 @@ impl<'a> Files<'a> {
                 });
                 Said::Names(some.collect())
             }
+            READ if !site.reads => Said::Status(FAILED),
             READ => {
                 let (from, size) = (fields.long()? as usize, fields.number()? as usize);
                 let file = self.open.get(&number(first));

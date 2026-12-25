@@ -1169,6 +1169,7 @@ dependencies = [
  "bu-hash",
  "bu-http",
  "bu-http3",
+ "bu-krb5",
  "bu-mac",
  "bu-ntlm",
  "bu-quic",
@@ -1315,6 +1316,17 @@ version = "0.1.0"
 dependencies = [
  "bu-diag",
  "bu-opt",
+ "bu-sys",
+]
+
+[[package]]
+name = "bu-krb5"
+version = "0.1.0"
+dependencies = [
+ "bu-cipher",
+ "bu-dns",
+ "bu-inet",
+ "bu-mac",
  "bu-sys",
 ]
 
@@ -2881,6 +2893,7 @@ dependencies = [
  "bu-http",
  "bu-http3",
  "bu-inet",
+ "bu-krb5",
  "bu-mac",
  "bu-ntlm",
  "bu-quic",
