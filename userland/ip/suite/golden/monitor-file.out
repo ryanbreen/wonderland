@@ -1,0 +1,90 @@
+Timestamp: Tue Nov 14 22:13:20 2023 42 us
+40: c0: <> mtu 1500 
+    link/ether 02:00:00:00:00:28
+40: c0: <> mtu 1500 event REBOOT 
+    link/ether 02:00:00:00:00:28
+40: c0: <> mtu 1500 event FEATURE CHANGE 
+    link/ether 02:00:00:00:00:28
+40: c0: <> mtu 1500 event BONDING FAILOVER 
+    link/ether 02:00:00:00:00:28
+40: c0: <> mtu 1500 event NOTIFY PEERS 
+    link/ether 02:00:00:00:00:28
+40: c0: <> mtu 1500 event RESEND IGMP 
+    link/ether 02:00:00:00:00:28
+40: c0: <> mtu 1500 event BONDING OPTION 
+    link/ether 02:00:00:00:00:28
+40: c0: <> mtu 1500 event 7 
+    link/ether 02:00:00:00:00:28
+40: c0: <> mtu 1500 event 8 
+    link/ether 02:00:00:00:00:28
+Deleted 40: c0: <> mtu 1500 
+    link/ether 02:00:00:00:00:28
+41: c1: <> mtu 1500 event FEATURE CHANGE 
+    link/ether 02:00:00:00:00:29
+Deleted inet c1 forwarding on 
+41: c1    inet mcast 224.0.0.9 scope global dynamic 
+       valid_lft 200sec preferred_lft 100sec
+Deleted 41: c1    inet6 mcast ff02::9 scope global dynamic 
+41: c1    inet6 any 2001:db8:: scope global dynamic 
+       valid_lft 200sec preferred_lft 100sec
+Deleted 41: c1    inet6 any 2001:db8:: scope global dynamic 
+77: if77    inet 192.0.2.1/32 scope global dynamic 
+       valid_lft 200sec preferred_lft 100sec
+prefix 2001:db8:1::/64dev c1 valid 200 preferred 100 
+prefix 2001:db8:1::/64dev c1 onlink valid 200 preferred 100 
+prefix 2001:db8:1::/64dev c1 autoconf valid 200 preferred 100 
+prefix 2001:db8:1::/64dev c1 onlink autoconf valid 200 preferred 100 
+(192.0.2.5,239.1.1.1)            Iif: c1         Oifs: c1 if77(ttl 3)  State: resolved Table: default
+(192.0.2.5,239.1.1.1)            Iif: unresolved  State: resolved Table: default
+(unknown,unknown)                Iif: c1         Oifs: c1  State: resolved Table: 400
+(unknown,239.1.1.1)              Iif: c1         Oifs: c1  State: resolved Table: default
+(192.0.2.5,239.1.1.1)            Iif: c1          State: resolved Table: default
+Deleted (2001:db8::5,ff0e::1)            Iif: c1         Oifs: c1 c1(ttl 4)  State: resolved
+nsid 5 
+Deleted nsid 5 
+nsid unassigned 
+nsid 5 current-nsid 9 
+nsid 5 
+prefix 2001:db8::/64 label 5 
+192.0.2.4 dev if77 lladdr 00:00:00:00:00:00 REACHABLE 
+miss 192.0.2.4 dev c1 REACHABLE 
+40: c0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP group default 
+    link/ether 02:00:00:00:00:28 brd ff:ff:ff:ff:ff:ff
+    altname second-name
+    altname third-name
+41: c1@if40: <> mtu 1500 
+    link/ether 02:00:00:00:00:29 link-netnsid 3
+42: c2@c0: <> mtu 1500 master c1 group 7 
+    link/ether 02:00:00:00:00:2a permaddr 02:00:00:00:00:09 protodown on 
+Deleted 40: c0: <> mtu 1500 
+    link/ether 02:00:00:00:00:28
+    altname second-name
+    altname third-name
+41: c1: <> mtu 1500 
+    link/ether 02:00:00:00:00:29
+(192.0.2.5,239.1.1.1)            Iif: c1          State: unresolved Table: default
+(192.0.2.5,239.1.1.1)            Iif: c1          State: resolved Table: default
+(192.0.2.0,239.1.1.0)            Iif: c1          State: resolved offload Table: default
+10.0.0.0/8 nhid 6  encap mpls  100/200 ttl 32 dev c1 
+10.0.0.0/8  encap ip id 77 dst 192.0.2.9 ttl 64 tos 16 key csum seq dev c1 
+2001::/8  encap ip6 id 77 src 2001:db8::8 dst 2001:db8::9 hoplimit 64 tc 16 dev c1 
+id 5 dev c1 dead 
+id 5 dev c1 pervasive 
+id 5 dev c1 onlink 
+id 5 dev c1 offload 
+id 5 dev c1 linkdown 
+id 5 dev c1 unresolved 
+id 5 dev c1 trap 
+id 5 dev c1 
+id 5 dev c1 notify 
+Deleted id 5 via 192.0.2.4 dev c1 scope link proto static 
+prefix 2001:db8::/64 dev c1 label 5 
+Deleted prefix 2001:db8::/64 dev if77 label 5 
+prefix 2001:db8::/128 
+192.0.2.4 dev if77 REACHABLE proto static 
+inet all forwarding on 
+mpls c1 
+id 9 group 5,3/6 type resilient buckets 8 idle_timer 12.34 unbalanced_timer 0.05 unbalanced_time 1.5 
+id 9 index 8 idle_time 12.34 nhid 5 
+40:	from 192.0.2.7 lookup 77
+Deleted 41:	from all lookup main

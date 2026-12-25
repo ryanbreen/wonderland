@@ -1723,6 +1723,639 @@
       "env": {
         "BU_NETCFG_ROOT": "."
       }
+    },
+    {
+      "id": "addr-restore",
+      "argv": [
+        "addr",
+        "restore"
+      ],
+      "source": "gnu",
+      "fixture": "addr-restore",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "route-restore",
+      "argv": [
+        "route",
+        "restore"
+      ],
+      "source": "gnu",
+      "fixture": "route-restore",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "rule-restore",
+      "argv": [
+        "rule",
+        "restore"
+      ],
+      "source": "gnu",
+      "fixture": "rule-restore",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "nexthop-change",
+      "argv": [
+        "-force",
+        "-b",
+        "-"
+      ],
+      "source": "gnu",
+      "fixture": "nexthop-change",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "addrlabel-change",
+      "argv": [
+        "-force",
+        "-b",
+        "-"
+      ],
+      "source": "gnu",
+      "fixture": "addrlabel-change",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "monitor-file",
+      "argv": [
+        "monitor",
+        "file",
+        "changes"
+      ],
+      "source": "gnu",
+      "fixture": "objects",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "monitor-file-label",
+      "argv": [
+        "-d",
+        "monitor",
+        "label",
+        "file",
+        "changes"
+      ],
+      "source": "gnu",
+      "fixture": "objects",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "monitor-file-family",
+      "argv": [
+        "-6",
+        "monitor",
+        "file",
+        "changes"
+      ],
+      "source": "gnu",
+      "fixture": "objects",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "nexthop-list",
+      "argv": [
+        "nexthop"
+      ],
+      "source": "gnu",
+      "fixture": "objects",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "nexthop-details",
+      "argv": [
+        "-d",
+        "nexthop",
+        "show"
+      ],
+      "source": "gnu",
+      "fixture": "objects",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "nexthop-json",
+      "argv": [
+        "-j",
+        "-d",
+        "nexthop"
+      ],
+      "source": "gnu",
+      "fixture": "objects",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "nexthop-groups",
+      "argv": [
+        "nexthop",
+        "show",
+        "groups"
+      ],
+      "source": "gnu",
+      "fixture": "objects",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "nexthop-device",
+      "argv": [
+        "nexthop",
+        "show",
+        "dev",
+        "test0"
+      ],
+      "source": "gnu",
+      "fixture": "objects",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "nexthop-fdb",
+      "argv": [
+        "-6",
+        "nexthop",
+        "show",
+        "fdb"
+      ],
+      "source": "gnu",
+      "fixture": "objects",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "nexthop-get",
+      "argv": [
+        "nexthop",
+        "get",
+        "id",
+        "3"
+      ],
+      "source": "gnu",
+      "fixture": "objects",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "nexthop-get-absent",
+      "argv": [
+        "nexthop",
+        "get",
+        "id",
+        "99"
+      ],
+      "source": "gnu",
+      "fixture": "objects",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "nexthop-bucket",
+      "argv": [
+        "nexthop",
+        "bucket",
+        "show",
+        "id",
+        "6"
+      ],
+      "source": "gnu",
+      "fixture": "objects",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "nexthop-bucket-get",
+      "argv": [
+        "nexthop",
+        "bucket",
+        "get",
+        "id",
+        "6",
+        "index",
+        "2"
+      ],
+      "source": "gnu",
+      "fixture": "objects",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "route-nexthop",
+      "argv": [
+        "route"
+      ],
+      "source": "gnu",
+      "fixture": "objects",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "route-nexthop-details",
+      "argv": [
+        "-d",
+        "route"
+      ],
+      "source": "gnu",
+      "fixture": "objects",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "route-nexthop-json",
+      "argv": [
+        "-j",
+        "-d",
+        "route"
+      ],
+      "source": "gnu",
+      "fixture": "objects",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "maddress",
+      "argv": [
+        "maddress",
+        "show",
+        "dev",
+        "test0"
+      ],
+      "source": "gnu",
+      "fixture": "objects",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "maddress-oneline",
+      "argv": [
+        "-o",
+        "maddress",
+        "show",
+        "dev",
+        "test0"
+      ],
+      "source": "gnu",
+      "fixture": "objects",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "maddress-json",
+      "argv": [
+        "-j",
+        "maddress",
+        "show",
+        "dev",
+        "test0"
+      ],
+      "source": "gnu",
+      "fixture": "objects",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "maddress-family",
+      "argv": [
+        "-4",
+        "maddress",
+        "show",
+        "test0"
+      ],
+      "source": "gnu",
+      "fixture": "objects",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "addrlabel",
+      "argv": [
+        "addrlabel"
+      ],
+      "source": "gnu",
+      "fixture": "objects",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "addrlabel-json",
+      "argv": [
+        "-j",
+        "addrlabel",
+        "list"
+      ],
+      "source": "gnu",
+      "fixture": "objects",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "netconf",
+      "argv": [
+        "netconf",
+        "show",
+        "dev",
+        "test0"
+      ],
+      "source": "gnu",
+      "fixture": "objects",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "netconf-json",
+      "argv": [
+        "-j",
+        "netconf",
+        "show",
+        "dev",
+        "test0"
+      ],
+      "source": "gnu",
+      "fixture": "objects",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "mroute",
+      "argv": [
+        "mroute"
+      ],
+      "source": "gnu",
+      "fixture": "objects",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "mroute-table",
+      "argv": [
+        "mroute",
+        "show",
+        "table",
+        "99"
+      ],
+      "source": "gnu",
+      "fixture": "objects",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "vrf-none",
+      "argv": [
+        "vrf"
+      ],
+      "source": "gnu",
+      "fixture": "objects",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "refuse-monitor-word",
+      "argv": [
+        "monitor",
+        "frob"
+      ],
+      "source": "gnu",
+      "fixture": "objects",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "refuse-monitor-device",
+      "argv": [
+        "monitor",
+        "dev",
+        "nosuch0"
+      ],
+      "source": "gnu",
+      "fixture": "objects",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "refuse-nexthop-group",
+      "argv": [
+        "nexthop",
+        "add",
+        "id",
+        "9",
+        "group",
+        "x"
+      ],
+      "source": "gnu",
+      "fixture": "objects",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "refuse-nexthop-id",
+      "argv": [
+        "nexthop",
+        "add",
+        "id",
+        "x",
+        "blackhole"
+      ],
+      "source": "gnu",
+      "fixture": "objects",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "refuse-maddress",
+      "argv": [
+        "maddress",
+        "add",
+        "1",
+        "dev",
+        "test0"
+      ],
+      "source": "gnu",
+      "fixture": "objects",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "refuse-tuntap-mode",
+      "argv": [
+        "tuntap",
+        "add",
+        "t0"
+      ],
+      "source": "gnu",
+      "fixture": "objects",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "refuse-tuntap-word",
+      "argv": [
+        "tuntap",
+        "add",
+        "t0",
+        "mode",
+        "frob"
+      ],
+      "source": "gnu",
+      "fixture": "objects",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "addr-showdump",
+      "argv": [
+        "addr",
+        "showdump"
+      ],
+      "source": "gnu",
+      "fixture": "objects",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "addr-showdump-json",
+      "argv": [
+        "-j",
+        "addr",
+        "showdump"
+      ],
+      "source": "gnu",
+      "fixture": "objects",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "route-showdump",
+      "argv": [
+        "route",
+        "showdump"
+      ],
+      "source": "gnu",
+      "fixture": "objects",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "refuse-showdump",
+      "argv": [
+        "route",
+        "showdump"
+      ],
+      "source": "gnu",
+      "fixture": "objects",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "maddress-add",
+      "argv": [
+        "maddress",
+        "add",
+        "33:33:00:00:00:77",
+        "dev",
+        "test0"
+      ],
+      "source": "gnu",
+      "fixture": "maddress-add",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "maddress-del",
+      "argv": [
+        "maddress",
+        "del",
+        "01:00:5e:07:07:07",
+        "dev",
+        "test0"
+      ],
+      "source": "gnu",
+      "fixture": "maddress-del",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "maddress-del-absent",
+      "argv": [
+        "maddress",
+        "del",
+        "33:33:00:00:00:77",
+        "dev",
+        "test0"
+      ],
+      "source": "gnu",
+      "fixture": "maddress-del-absent",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "netconf-family",
+      "argv": [
+        "-4",
+        "netconf",
+        "show",
+        "dev",
+        "test0"
+      ],
+      "source": "gnu",
+      "fixture": "objects",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
     }
   ]
 }

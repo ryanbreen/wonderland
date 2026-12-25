@@ -91,7 +91,7 @@ impl Request {
 
 /// Whether a request only asks: rtnetlink(7) numbers each object's NEW, DEL,
 /// GET, and SET from a multiple of four, and every request of sock_diag(7)
-/// asks. Its number is that of rtnetlink's RTM_NEWADDR.
+/// but one asks.
 /// Every interface request whose name begins with SIOCG asks.
 fn question(protocol: u32, request: &[u8]) -> bool {
     match protocol {
@@ -111,11 +111,17 @@ fn question(protocol: u32, request: &[u8]) -> bool {
                 | 0x8970
         ),
         _ => {
-            protocol == Netlink::SockDiag as u32
-                || u16::from_ne_bytes([request[4], request[5]]) & 3 == 2
+            let kind = u16::from_ne_bytes([request[4], request[5]]);
+            if protocol == Netlink::SockDiag as u32 {
+                kind != SOCK_DESTROY
+            } else {
+                kind & 3 == 2
+            }
         }
     }
 }
+/// The request of sock_diag(7) that closes a socket.
+pub const SOCK_DESTROY: u16 = 21;
 /// SIOCGIFCONF, whose answer in a transcript is the names, of 16 bytes each.
 pub(crate) const ADDRESSED: u32 = 0x8912;
 
@@ -236,6 +242,57 @@ impl Answer {
             None => Ok(self.messages),
             Some(e) => Err(e.refusal()),
         }
+    }
+}
+impl Message {
+    /// The message as a program saves it: its header, with no sequence number
+    /// or port, and the body.
+    pub fn bytes(&self) -> Vec<u8> {
+        let length = HEADER + self.body.len();
+        let mut b = (length as u32).to_ne_bytes().to_vec();
+        b.extend(self.kind.to_ne_bytes());
+        b.extend([0; 10]);
+        b.extend(&self.body);
+        b.resize(length.next_multiple_of(4), 0);
+        b
+    }
+}
+/// Messages that no request asked for: of a datagram, or of a file that a
+/// program saved. False comes with the ones before a message that is cut
+/// short.
+pub fn messages(mut data: &[u8]) -> (Vec<Message>, bool) {
+    let mut list = vec![];
+    while !data.is_empty() {
+        let Ok(length) = wire::length(data) else {
+            return (list, false);
+        };
+        list.push(Message {
+            kind: u16::from_ne_bytes([data[4], data[5]]),
+            body: data[HEADER..length].into(),
+        });
+        data = &data[length.next_multiple_of(4).min(data.len())..];
+    }
+    (list, true)
+}
+/// What the kernel tells some multicast groups: live, or the datagrams in a
+/// fixture's `events` file, one line of hexadecimal digits each.
+pub enum Events {
+    Live(bu_sys::netcfg::Listener),
+    Fixture(std::vec::IntoIter<Vec<u8>>),
+}
+impl Events {
+    /// The messages of the next datagram, or None at a fixture's end.
+    /// ErrorKind::OutOfMemory says that the kernel dropped some before it.
+    pub fn next(&mut self) -> Result<Option<Vec<Message>>> {
+        let data = match self {
+            Self::Live(l) => l.next()?,
+            Self::Fixture(list) => match list.next() {
+                Some(data) => data,
+                None => return Ok(None),
+            },
+        };
+        let (list, whole) = messages(&data);
+        whole.then_some(Some(list)).ok_or_else(invalid)
     }
 }
 /// The message attribute of an extended acknowledgement (netlink(7),
@@ -473,6 +530,18 @@ impl Net {
             append(record, &format!("= {id} {path}\n")).ok()?;
         }
         Some(path)
+    }
+    /// Join multicast groups of a netlink(7) protocol.
+    pub fn listen(&self, protocol: Netlink, groups: &[u32]) -> Result<Events> {
+        if self.fixture() {
+            let data = std::fs::read(self.root.join("events"))?;
+            let list: Result<Vec<_>> = lines(&data).map(bytes).collect();
+            return Ok(Events::Fixture(list?.into_iter()));
+        }
+        control::live()?;
+        Ok(Events::Live(bu_sys::netcfg::Listener::join(
+            protocol, groups,
+        )?))
     }
     /// Send one request and read its whole answer.
     pub fn ask(&mut self, protocol: Netlink, request: Request) -> Result<Answer> {

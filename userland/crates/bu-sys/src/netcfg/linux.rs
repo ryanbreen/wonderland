@@ -17,6 +17,7 @@ extern "C" {
         from: *mut u32,
         fromlen: *mut u32,
     ) -> isize;
+    fn bind(fd: i32, addr: *const u8, len: u32) -> i32;
     fn setsockopt(
         fd: i32,
         level: i32,
@@ -34,10 +35,12 @@ const SOCK_RAW: i32 = 3;
 const SOCK_CLOEXEC: i32 = 0x80000;
 const NETLINK_ROUTE: i32 = 0;
 const SOL_NETLINK: i32 = 270;
+const NETLINK_ADD_MEMBERSHIP: i32 = 1;
 const NETLINK_CAP_ACK: i32 = 10;
 const NETLINK_EXT_ACK: i32 = 11;
 const NETLINK_GET_STRICT_CHK: i32 = 12;
 const MSG_TRUNC: i32 = 0x20;
+const ENOBUFS: i32 = 105;
 
 fn open(domain: i32, kind: i32, protocol: i32) -> Result<OwnedFd> {
     // SAFETY: socket(2) takes scalar arguments only.
@@ -121,7 +124,19 @@ pub fn netlink(protocol: i32, request: &[u8], take: Take) -> Result<()> {
     if unsafe { sendto(fd, request.as_ptr(), request.len(), 0, kernel.as_ptr(), 12) } < 0 {
         return Err(Error::last_os_error());
     }
-    let mut datagram = vec![0; 1 << 18];
+    let mut datagram = vec![0; DATAGRAM];
+    loop {
+        let received = receive(&socket, &mut datagram)?;
+        if received.is_empty() || take(received)? {
+            return Ok(());
+        }
+    }
+}
+
+/// The most one datagram from the kernel holds.
+const DATAGRAM: usize = 1 << 18;
+/// Wait for the kernel's next datagram on a netlink(7) socket.
+fn receive<'a>(socket: &OwnedFd, datagram: &'a mut [u8]) -> Result<&'a [u8]> {
     loop {
         let mut from = [0u32; 3];
         let mut length = 12;
@@ -130,7 +145,7 @@ pub fn netlink(protocol: i32, request: &[u8], take: Take) -> Result<()> {
         // kernel still writes no more than the buffer's size.
         let n = unsafe {
             recvfrom(
-                fd,
+                socket.as_raw_fd(),
                 datagram.as_mut_ptr(),
                 datagram.len(),
                 MSG_TRUNC,
@@ -140,12 +155,13 @@ pub fn netlink(protocol: i32, request: &[u8], take: Take) -> Result<()> {
         };
         if n < 0 {
             let error = Error::last_os_error();
-            if error.kind() == ErrorKind::Interrupted {
-                continue;
+            match error.raw_os_error() {
+                _ if error.kind() == ErrorKind::Interrupted => continue,
+                Some(ENOBUFS) => return Err(ErrorKind::OutOfMemory.into()),
+                _ => return Err(error),
             }
-            return Err(error);
         }
-        if length != 12 || from[0] != kernel[0] {
+        if length != 12 || from[0] != AF_NETLINK as u32 {
             return Err(ErrorKind::InvalidData.into());
         }
         // Another process may write to this socket's port: only port 0 is
@@ -153,9 +169,42 @@ pub fn netlink(protocol: i32, request: &[u8], take: Take) -> Result<()> {
         if from[1] != 0 {
             continue;
         }
-        let received = datagram.get(..n as usize).ok_or(ErrorKind::InvalidData)?;
-        if received.is_empty() || take(received)? {
-            return Ok(());
+        return datagram
+            .get(..n as usize)
+            .ok_or(ErrorKind::InvalidData.into());
+    }
+}
+
+/// A socket that belongs to multicast groups, and room for a datagram.
+pub struct Listener(OwnedFd, Vec<u8>);
+impl Listener {
+    pub fn join(protocol: i32, groups: &[u32]) -> Result<Self> {
+        let socket = open(AF_NETLINK, SOCK_RAW, protocol)?;
+        // struct sockaddr_nl. Port 0 asks for one of the kernel's choice: a
+        // socket without one has the kernel's own, which hears nothing.
+        let any = [AF_NETLINK as u32, 0, 0];
+        // SAFETY: the 12-byte sockaddr_nl is readable for this call.
+        if unsafe { bind(socket.as_raw_fd(), any.as_ptr().cast(), 12) } < 0 {
+            return Err(Error::last_os_error());
         }
+        for group in groups {
+            // SAFETY: the option value is one readable int for this call.
+            let rc = unsafe {
+                setsockopt(
+                    socket.as_raw_fd(),
+                    SOL_NETLINK,
+                    NETLINK_ADD_MEMBERSHIP,
+                    (&raw const *group).cast(),
+                    4,
+                )
+            };
+            if rc < 0 {
+                return Err(Error::last_os_error());
+            }
+        }
+        Ok(Self(socket, vec![0; DATAGRAM]))
+    }
+    pub fn next(&mut self) -> Result<Vec<u8>> {
+        receive(&self.0, &mut self.1).map(Into::into)
     }
 }

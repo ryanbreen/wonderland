@@ -1,0 +1,11 @@
+Netid Recv-Q Send-Q Local Address:Port Peer Address:Port                                                                                                                               
+p_raw 0      0             [2054]:lo               *     ino:31142035 sk:4dee
+	ver:0 cpy_thresh:0 flags( running )                                                                     
+p_raw 0      0                [0]:*                *     ino:31142036 sk:4def
+	ver:0 cpy_thresh:0 flags(  auxdata loss )                                                               
+p_dgr 0      0                [0]:*                *     ino:31142037 sk:4df0
+	ver:1 cpy_thresh:0 flags( 0 )
+	ring_rx(blk_size:4096,blk_nr:4,frm_size:2048,frm_nr:8,tmo:0,features:0x0)
+p_raw 0      0             [2054]:lo               *     ino:31146017 sk:4df1
+	ver:0 cpy_thresh:0 flags( running )
+	fanout(id:7,type:lb)                                               

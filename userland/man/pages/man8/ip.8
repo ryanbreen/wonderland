@@ -1,7 +1,7 @@
 .TH IP 8 "December 2026" "Wonderland" "System Administration"
 .SH NAME
-ip \- show and change addresses, links, routes, neighbours, rules, and network
-namespaces
+ip \- show, watch, and change addresses, links, routes, neighbours, rules, next
+hops, tunnel devices, and network namespaces
 .SH SYNOPSIS
 .B ip
 [OPTION]... OBJECT [COMMAND [ARGUMENT]...]
@@ -9,8 +9,10 @@ namespaces
 .B ip
 [\-force] \-batch FILE
 .SH DESCRIPTION
-OBJECT is address, link, route, neigh, rule, or netns. It and its command may be
-cut short, as in "ip a" and "ip r s". Without a command, ip shows the object. A
+OBJECT is address, addrlabel, link, maddress, monitor, mroute, neigh, netconf,
+netns, nexthop, route, rule, tuntap, or vrf. It and its command may be cut short,
+as in "ip a" and "ip r s". Without a command, ip shows the object, and with the
+command help, the arguments that the object takes, with exit status 255. A
 device may be named with a label, as in eth0:1, which stands for eth0. link show
 alone refuses that.
 .SH OPTIONS
@@ -78,11 +80,17 @@ the effect of "ip netns exec NAME ip" without another process.
 Let netns delete and netns exec work on every namespace that has a name. Other
 commands ignore it.
 .TP
+.BR \-t ", " \-timestamp
+Print the time on a line before each row of monitor, in the time zone of TZ.
+.TP
+.BR \-ts ", " \-tshort
+Print the time in brackets at the start of each row of monitor.
+.TP
 .BR \-V ", " \-Version
 Print the version.
 .PP
-\-t, \-ts, and \-rc SIZE are accepted. They have nothing to change here, because
-this ip has no monitor and its buffers grow as needed.
+\-rc SIZE is accepted. It has nothing to change here, because buffers grow as
+needed.
 .SH ADDRESSES
 .TP
 .B address show \fR[[dev] IFACE] [scope SCOPE] [to PREFIX] [label PATTERN] [proto PROTO] [master DEVICE | nomaster] [type KIND] [up] [FLAG]
@@ -100,6 +108,21 @@ Delete an address.
 .TP
 .B address flush \fR[the words of show]
 Delete every address that show would list.
+.TP
+.B address save \fR[the words of show]
+Write the addresses that show would list to standard output, in a form for
+restore, showdump, and the original program. It is not text, so ip refuses to
+write it to a terminal.
+.TP
+.B address restore
+Add the addresses of such a file, from standard input. One that the kernel
+refuses is reported, and the rest are still added. The file has the numbers of
+devices, and not their names, so restore gives an address to the device that has
+the number now. restore takes no filter. When the kernel refuses something that is
+not there already, the exit status is 255, or 2 for routes and rules.
+.TP
+.B address showdump
+Show such a file. if3 stands for device 3.
 .SH LINKS
 .TP
 .B link show \fR[[dev] IFACE | group GROUP] [up] [master DEVICE | nomaster] [vrf VRF] [type KIND]
@@ -211,7 +234,8 @@ localbypass, and vnifilter turn a part on, and off with no before the word.
 .SH ROUTES
 .TP
 .B route show \fR[[to] [root | match | exact] PREFIX] [dev IFACE] [via [FAMILY] PREFIX] [src PREFIX] [from [root | match | exact] PREFIX] [table TABLE] [proto PROTO] [type TYPE] [scope SCOPE] [metric N] [tos TOS] [realms REALMS]
-List routes. root PREFIX selects the routes within PREFIX, match the ones that
+List routes. nhid N says that a route uses the next hop with this number.
+ root PREFIX selects the routes within PREFIX, match the ones that
 hold it, and exact only its own, which is the default. TABLE is a name, a
 number, all, or cache, which selects the routes that the kernel cached. via
 compares the gateway of the route itself, not the gateways of its next hops.
@@ -224,17 +248,60 @@ routes of one table need it. REALMS is FROM/TO, FROM/ for any TO, or TO alone.
 Ask the kernel for the way to ADDRESS. fibmatch shows the route it came from,
 and connected asks again from the source address found.
 .TP
-.B route add\fR|\fBchange\fR|\fBappend\fR|\fBreplace\fR|\fBdel \fR[TYPE] PREFIX [via ADDRESS] [dev IFACE] [src ADDRESS] [from PREFIX] [table TABLE] [metric N] [proto PROTO] [scope SCOPE] [tos TOS] [realms REALMS] [pref low|medium|high] [expires SECONDS] [onlink] [METRIC]... [nexthop HOP]...
+.B route add\fR|\fBchange\fR|\fBappend\fR|\fBreplace\fR|\fBdel \fR[TYPE] PREFIX [via ADDRESS] [dev IFACE] [src ADDRESS] [from PREFIX] [table TABLE] [metric N] [proto PROTO] [scope SCOPE] [tos TOS] [realms REALMS] [pref low|medium|high] [expires SECONDS] [onlink] [METRIC]... [nexthop HOP]... [nhid N]
 PREFIX may be default. TYPE is unicast, local, broadcast, multicast, anycast,
 blackhole, unreachable, prohibit, or throw. METRIC is mtu, advmss, window, rtt,
 rttvar, reordering, cwnd, ssthresh, rto_min, initcwnd, initrwnd, quickack,
 fastopen_no_cookie, or hoplimit with a number, features ecn, or congctl NAME.
 lock before the number keeps the kernel from changing it. HOP is via ADDRESS,
-dev IFACE, weight N, onlink, and realms REALMS.
+dev IFACE, weight N, onlink, and realms REALMS. nhid N sends the route to a next
+hop, or a group of them, that ip nexthop made.
 .TP
 .B route flush \fR[the words of show]
 Delete every route that show would list. It needs at least one word. With table
 cache it empties the IPv4 routing cache, and deletes no other route.
+.TP
+.B route save \fR[the words of show]
+Write the routes that show would list to standard output, as address save does.
+.TP
+.B route restore
+Add the routes of such a file, from standard input. The routes without a gateway,
+of their own or of a next hop, go first, because a gateway must be within reach
+of one. A route with nhid needs the next hop of that number.
+.TP
+.B route showdump
+Show such a file.
+.SH NEXT HOPS
+A next hop is a way out that many routes can share. A route names it by its
+number, and follows when it changes.
+.TP
+.B nexthop show \fR[id N] [dev IFACE] [vrf VRF] [master DEVICE] [groups] [fdb] [protocol PROTO]
+List the next hops that pass every one of these. protocol 0 (unspec) selects those
+that were added without a protocol. With \-s, show whether a group counts packets.
+.TP
+.B nexthop get id N
+Show one next hop.
+.TP
+.B nexthop add\fR|\fBreplace \fR[id N] {blackhole | [via ADDRESS] [dev IFACE] [onlink] [fdb]} [protocol PROTO]
+Add a next hop, or change the one with this number. fdb makes it one for the
+forwarding tables of bridges and VXLAN, not for routes.
+.TP
+.B nexthop add\fR|\fBreplace \fR[id N] \fBgroup \fRN[,WEIGHT][/N[,WEIGHT]]... [fdb] [hw_stats on|off] [type mpath | type resilient [buckets N] [idle_timer SECONDS] [unbalanced_timer SECONDS]] [protocol PROTO]
+Add a group of next hops, which share the traffic by weight. A resilient group
+keeps a table of buckets, so that few flows move when its members change.
+.TP
+.B nexthop del id N
+Delete a next hop. Its routes go with it, and it leaves its groups.
+.TP
+.B nexthop flush \fR[the words of show]
+Delete the next hops that show would list, and say how many.
+.TP
+.B nexthop bucket show \fR[id N] [dev IFACE] [nhid N]
+List the buckets of resilient groups. id is the group's, and nhid that of the next
+hop in the bucket.
+.TP
+.B nexthop bucket get id N index N
+Show one bucket.
 .SH NEIGHBOURS
 .TP
 .B neigh show \fR[[to] PREFIX] [dev IFACE] [nud STATE] [master DEVICE | nomaster] [proxy] [unused] [protocol PROTO]
@@ -267,6 +334,86 @@ uidrange N\-N, tun_id N, or l3mdev.
 .TP
 .B rule flush \fR[SELECTOR]...
 Delete the rules that rule show would list, except the one of priority 0.
+.TP
+.B rule save\fR|\fBrestore
+Write the rules to standard output, or add those of a file from standard input.
+save takes no words. The kernel lets two equal rules stand, so restore
+doubles the rules that are still there.
+.SH MONITOR
+.TP
+.B monitor \fR[all | OBJECT]... [label] [dev IFACE] [file FILE]
+Print each change of the network as the kernel tells of it, until a signal ends
+ip. A row looks as it does in a list, after "Deleted" for something that is gone,
+or after "miss" for a neighbour that the kernel seeks. OBJECT is link, address,
+acaddress, maddress, route, mroute, rule, neigh, netconf, nexthop, nsid, or
+prefix. acaddress stands for anycast addresses, and prefix for the prefixes that
+routers advertise. Without an object, all of them are watched. \-4 and \-6 choose
+the changes of one IP version. Changes that come faster than ip can print are
+lost, and ip says so. A device that is renamed goes by its new name from then on.
+.TP
+.B label
+Print the kind of each row before it, in brackets. all does too.
+.TP
+.BI dev " IFACE"
+Leave out the links, addresses, routes, neighbours, and settings of the other
+devices. A route stays when one of its next hops leads to IFACE, and when it leads
+to no device, as a blackhole.
+.TP
+.BI file " FILE"
+Show the messages of a file instead, such as rtmon(8) of the original writes.
+Every kind in it is shown.
+.SH MULTICAST ADDRESSES
+.TP
+.B maddress show \fR[[dev] IFACE]
+List the multicast addresses that devices listen to, with how many programs use
+one, if they are more than one. static marks an address that was set by hand.
+.TP
+.B maddress add\fR|\fBdel LLADDR dev IFACE
+Set a link-layer address by hand, or take it away. IP groups are joined by
+programs, not here.
+.SH MULTICAST ROUTES
+.TP
+.B mroute show \fR[[to] PREFIX] [from PREFIX] [iif IFACE] [table TABLE]
+List the routes that a multicast routing daemon set: source, group, input, and
+outputs. \-s adds the packets and bytes. \-6 shows those of IPv6.
+.SH TUNNEL DEVICES
+.TP
+.B tuntap show
+List the TUN and TAP devices, with their flags and owners. \-d adds the processes
+that are attached to each. Further words are read and change nothing.
+.TP
+.B tuntap add \fR[[dev] NAME] \fBmode \fRtun|tap [user USER] [group GROUP] [pi] [one_queue] [vnet_hdr] [multi_queue]
+Make a device that stays until tuntap del, for a program such as a VPN to attach
+to. A tun device carries IP packets, and a tap device Ethernet frames. user and
+group say who may attach without privilege. pi puts four bytes with the protocol
+before each packet, vnet_hdr adds the header that virtual machines use, and
+multi_queue lets several descriptors attach. Without a name the kernel chooses
+one.
+.TP
+.B tuntap del \fR[dev] NAME \fBmode \fRtun|tap [multi_queue]
+Delete such a device. The mode and multi_queue must be the ones it was made with.
+.SH VRF DEVICES
+.TP
+.B vrf show \fR[NAME]
+List the VRF devices, each with its routing table.
+.TP
+.B vrf identify \fR[PID]
+Print the VRF that a process was started in, or nothing. Without a PID, the
+process is ip itself.
+.SH SETTINGS OF PROTOCOLS
+.TP
+.B netconf show \fR[dev IFACE]
+Show the forwarding settings of each device for IPv4, IPv6, and MPLS, with those
+for all devices and for new ones.
+.TP
+.B addrlabel list
+List the labels by which the kernel chooses an IPv6 source address (RFC 6724).
+.TP
+.B addrlabel add\fR|\fBdel prefix PREFIX label N \fR[dev IFACE]
+Label the addresses of a prefix, or take the label away.
+.TP
+.B addrlabel flush
+Delete every label.
 .SH NETWORK NAMESPACES
 A network namespace has links, addresses, routes, and sockets of its own. Its
 name is a file in /run/netns that is bound to it, and keeps it when no process
@@ -322,10 +469,13 @@ and /etc/netns/NAME the files that stand in for those in /etc.
 A batch that runs with \-n in a namespace that has files in /etc/netns cannot
 add or attach a name, because no other process would see it.
 .PP
-These parts of ip are left out: the other objects, such as tunnel, monitor, and
-nexthop; netns monitor; \-M and \-D; the vrf words of neighbours and
-routes; save, restore, and showdump; vf, xdp, encap, nhid,
-ttl\-propagate, and extern_valid.
+These parts of ip are left out: the other objects, which are fou, ila, ioam, l2tp,
+macsec, mptcp, ntable, sr, stats, tcp_metrics, token, tunnel, and xfrm; monitor
+stats, monitor all\-nsid, and netns monitor; vrf exec and vrf pids; \-M, \-D, and
+the family mpls; the vrf words of neighbours and routes; vf and xdp; encap for a
+new route or next hop, though one that is there is shown; ttl\-propagate; and
+extern_valid. Each is refused with an error. Rows of route and nexthop name an
+encapsulation other than mpls, ip, and ip6 without its settings.
 .PP
 ip makes no tunnels: amt, bareudp, erspan, geneve, gre, gretap, gtp, ip6erspan,
 ip6gre, ip6gretap, ip6tnl, ipip, sit, vti, and vti6 are refused before the kernel
@@ -344,18 +494,51 @@ protodown_reason 31 is listed like the others. The original leaves it out.
 .IP \(bu 2
 With \-j, links that a filter leaves out are not in the list. The original has
 an empty object, {}, for some of them.
+.IP \(bu 2
+address save heeds every word of show. The original heeds only the device, and
+saves the rest too.
+.IP \(bu 2
+A filter after address, route, or rule restore is an error. The original ignores
+it, and adds all of the file.
+.IP \(bu 2
+address, route, and rule restore go on after something that the kernel refuses,
+and route restore adds a route by several next hops, or by nhid, after the routes
+that it needs. The original stops at one, and leaves the rest of the routes out.
+.IP \(bu 2
+nexthop show and nexthop flush heed every word. The original heeds nothing beside
+id, and takes protocol 0 for any protocol, so its flush deletes more.
+.IP \(bu 2
+monitor follows a device's new name. The original goes on with the one that the
+device had when ip started.
+.IP \(bu 2
+route restore reads a pipe. The original needs a file that it can read twice.
+.IP \(bu 2
+Each row of monitor and address showdump ends its line with \-br too. The
+original prints short rows after one another on one line.
+.IP \(bu 2
+The JSON of tuntap show \-d names each process in an object of its own. That of the
+original cannot be parsed. route showdump and netconf show for one family print
+JSON when it is asked for, and the original prints text.
+.IP \(bu 2
+A next hop's weight of more than 256 is shown. The original shows such a weight
+without its high part.
+.IP \(bu 2
+maddress add needs an address. The original adds one of zeros without it, and in
+a batch it repeats its first change in place of the later ones.
+.IP \(bu 2
+netconf show refuses a word that it doesn't know, and the original ignores it.
 .SH HOSTS
 On Linux ip uses rtnetlink(7). Breenix has no netlink, so there ip reads proc(5)
 tables and interface requests. It shows addresses, links, neighbours, and IPv4
 routes of the main table, sets a link up or down or its MTU, adds and deletes
 IPv4 routes with via, dev, and metric, and deletes IPv4 neighbours. Any other
-change, route get, and rule fail with "RTNETLINK answers: Operation not
-supported" and status 2. It has no network namespaces either: netns lists none,
+change, route get, rule, monitor, nexthop, netconf, mroute, addrlabel, and save
+fail with "RTNETLINK answers: Operation not supported" and status 2. It has no network namespaces either: netns lists none,
 and refuses to make one. Those tables don't hold queue disciplines, address
 lifetimes, or how sure the kernel is of a neighbour, so ip infers them.
 .PP
 macOS has neither, so a live read or change there fails with "network
 configuration is not supported on this host".
 .SH SEE ALSO
-ifconfig(8), route(8), arp(8), ss(8), nsenter(1), unshare(1), netdevice(7),
-rtnetlink(7)
+ifconfig(8), route(8), arp(8), ss(8), ipmaddr(8), nsenter(1), unshare(1),
+netdevice(7), rtnetlink(7)
