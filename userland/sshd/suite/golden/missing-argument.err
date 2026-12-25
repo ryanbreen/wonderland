@@ -1,3 +1,3 @@
 option requires an argument -- p
-usage: sshd [-4DeGqTtV] [-C connection_spec] [-f config_file]
+usage: sshd [-46DeGqTtV] [-C connection_spec] [-f config_file]
             [-g login_grace_time] [-h host_key_file] [-o option] [-p port]

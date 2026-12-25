@@ -92,8 +92,9 @@ too.
 .SH EDITING
 The image may be a file or a block device. \-w refuses one that is mounted or in
 use, where the reference writes to it. Use \-z LOG to save the
-original blocks to a new undo file. It holds up to 4 GiB, as much as e2undo takes, and a
-request that changes more than that is refused.
+original blocks to a new undo file for e2undo(8). An empty LOG stands for
+debugfs\-IMAGE.e2undo in the folder that E2FSPROGS_UNDO_DIR names, or else in
+/var/lib/e2fsprogs.
 Edits are staged until exit, and the contents of new files wait in blocks that
 were free. Requests that follow an edit in the same session see it. A request
 that fails changes no file, directory, or count.

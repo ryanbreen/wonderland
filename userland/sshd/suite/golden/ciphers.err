@@ -1,1 +1,1 @@
-ciphers line 1: Unsupported option Ciphers: leaves out chacha20-poly1305@openssh.com and aes256-gcm@openssh.com, which this server cannot stop offering
+ciphers line 1: Unsupported option Ciphers: this server has only chacha20-poly1305@openssh.com, aes128-gcm@openssh.com, aes256-gcm@openssh.com, aes128-ctr, aes192-ctr, aes256-ctr

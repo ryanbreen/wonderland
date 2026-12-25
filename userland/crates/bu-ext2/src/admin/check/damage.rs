@@ -225,6 +225,39 @@ fn a_copy_that_is_damaged_or_of_another_volume_does_not_count() {
 }
 
 #[test]
+fn a_group_is_found_without_any_descriptor() {
+    let mut f = made("lost-group");
+    let good = read(&mut f, 0, 4096 * BLOCK).unwrap();
+    let lose = |f: &mut File, g: usize, bytes: &[u8]| {
+        write(f, 0, &good).unwrap();
+        for block in [2, 1026, 3074] {
+            write(f, block * BLOCK + g * 32, bytes).unwrap();
+        }
+    };
+    // All files have their inodes in the first group, and the next one is empty.
+    // The last one names the block after the right one for each.
+    let mut next = good[2 * BLOCK + 64..][..32].to_vec();
+    (0..3).for_each(|i| next[4 * i] += 1);
+    let lost = [(0, vec![0; 32]), (0, vec![0xa5; 32]), (1, vec![0; 32])];
+    for (g, bytes) in lost.into_iter().chain([(2, next)]) {
+        lose(&mut f, g, &bytes);
+        assert!(repair(&mut f).unwrap().modified);
+        assert_eq!(whole(&mut f), FILES.collect::<Vec<_>>());
+        let now = read(&mut f, 2 * BLOCK + g * 32, 12).unwrap();
+        assert!(now == good[2 * BLOCK + g * 32..][..12]);
+        assert!(!repair(&mut f).unwrap().repaired);
+    }
+    // The superblock knows of inodes in use that none of the groups has.
+    lose(&mut f, 1, &[0; 32]);
+    let mut sb = good[BLOCK..2 * BLOCK].to_vec();
+    let free = long(&sb, 16) - 1;
+    put32(&mut sb, 16, free);
+    put_superblock(&mut f, 1, sb);
+    assert!(repair(&mut f).is_err());
+    assert_eq!(read(&mut f, 2 * BLOCK + 32, 12).unwrap(), [0; 12]);
+}
+
+#[test]
 fn without_checksums_most_descriptors_count() {
     for (wrong, whole) in [(&[1026][..], true), (&[2, 1026], false)] {
         let mut f = image(
@@ -298,6 +331,76 @@ fn an_inode_that_its_group_hides_keeps_its_blocks() {
     assert!(!repair(&mut f).unwrap().repaired);
 }
 
+#[test]
+fn a_folder_that_its_group_hides_keeps_a_child_without_links() {
+    let mut f = made("hidden-folder");
+    let disk = Disk::open(&mut f, How::default()).unwrap();
+    // Names do not say what they are, so that no name says what the folder is.
+    let mut sb = disk.sb.clone();
+    put32(&mut sb, 96, EXTENTS);
+    put_superblock(&mut f, 1, sb);
+    // The folder has the only inode of the next group.
+    let to = disk.ipg + 1;
+    let [from, at] = [FOLDER, to].map(|n| inode_at(&mut f, n));
+    let folder = read(&mut f, from, 256).unwrap();
+    write(&mut f, at, &folder).unwrap();
+    write(&mut f, from, &[0; 256]).unwrap();
+    let node = disk.inode(&mut f, 2).unwrap();
+    let root = disk.map(&mut f, 2, &node).unwrap()[0].block * BLOCK;
+    let page = read(&mut f, root, BLOCK).unwrap();
+    let entry = page.windows(6).position(|w| w == b"folder").unwrap() - 8;
+    write(&mut f, root + entry, &(to as u32).to_le_bytes()).unwrap();
+    repair(&mut f).unwrap();
+    assert!(!repair(&mut f).unwrap().repaired);
+    assert_eq!(whole(&mut f), FILES.collect::<Vec<_>>());
+    // Its group says that no inode of it was ever used, and a file has no links.
+    let at = 2 * BLOCK + 32;
+    let mut group = read(&mut f, at, 32).unwrap();
+    group[18] |= INODES_UNUSED as u8;
+    let sum = disk.group_sum(1, &group).unwrap();
+    put(&mut group, 30, sum);
+    write(&mut f, at, &group).unwrap();
+    let node = inode_at(&mut f, 13);
+    let mut file = read(&mut f, node, 256).unwrap();
+    put(&mut file, 26, 0);
+    let sum = crate::crc::inode_sum(disk.seed, 13, &file);
+    put(&mut file, 0x7c, sum & 0xffff);
+    put(&mut file, 0x82, sum >> 16);
+    write(&mut f, node, &file).unwrap();
+    assert!(repair(&mut f).unwrap().modified);
+    assert_eq!(whole(&mut f), FILES.collect::<Vec<_>>());
+    assert!(!repair(&mut f).unwrap().repaired);
+}
+#[test]
+fn one_pointer_among_wrong_ones_counts_when_the_blocks_add_up() {
+    let mut f = made("sparse");
+    // On 8 GiB a number is one of a block here and there by chance.
+    resized(&mut f, 1 << 23, None);
+    let node = inode_at(&mut f, 15);
+    let list = place(15) + 3;
+    let mut inode = read(&mut f, node, 256).unwrap();
+    // Its only block stands behind a list, after a hole.
+    let block = long(&inode, 40);
+    put32(&mut inode, 40, 0);
+    put32(&mut inode, 40 + 48, list);
+    put32(&mut inode, 28, 4);
+    put32(&mut inode, 4, 13 * BLOCK);
+    write(&mut f, node, &inode).unwrap();
+    let mut pointers = vec![0; BLOCK];
+    put32(&mut pointers, 0, block);
+    write(&mut f, list * BLOCK, &pointers).unwrap();
+    repair(&mut f).unwrap();
+    assert!(!repair(&mut f).unwrap().repaired);
+    let mut bad = pointers.clone();
+    for i in 1..256usize {
+        put32(&mut bad, i * 4, i * 0x9e_3779 + (1 << 24));
+    }
+    write(&mut f, list * BLOCK, &bad).unwrap();
+    assert!(repair(&mut f).unwrap().modified);
+    assert!(!repair(&mut f).unwrap().repaired);
+    assert_eq!(read(&mut f, list * BLOCK, BLOCK).unwrap(), pointers);
+    assert_eq!(long(&read(&mut f, node + 88, 4).unwrap(), 0), list);
+}
 #[test]
 fn an_empty_file_outlives_its_extent_header() {
     let mut f = made("bare");

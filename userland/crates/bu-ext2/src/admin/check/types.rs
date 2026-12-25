@@ -91,7 +91,8 @@ impl Volume<'_> {
     }
     /// Whether an inode is a symbolic link but for its size: a target and nothing
     /// else lies where it belongs. One in a block of its own could be a text as well,
-    /// and all systems but few give each link all permissions.
+    /// and all systems but few give each link all permissions. A number in the inode
+    /// can be that of a device, or lead to a block of a file.
     fn is_almost_link(&mut self, n: usize, inode: &[u8]) -> Result<bool> {
         let parts = self.lead(n, inode)?;
         let mut data = parts.iter().filter(|part| part.first.is_some());
@@ -106,8 +107,9 @@ impl Volume<'_> {
             _ => return Ok(false),
         };
         let size = target.iter().position(|&c| c == 0).unwrap_or(0);
+        let number = least > 1 || self.exists(long(inode, 40), 1);
         Ok(size >= least
-            && target[..size].iter().all(|&c| c >= b' ')
+            && (!number || target[..size].iter().all(|&c| c >= b' '))
             && target[size..].iter().all(|&c| c == 0))
     }
     /// The type that an inode had, if it is not the one that it has now.
