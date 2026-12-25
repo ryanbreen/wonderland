@@ -1354,8 +1354,10 @@ impl Try<'_, '_> {
             }
             let follows = web && (opts.has("location") || opts.has("location-trusted"));
             let moved = matches!(status, 301 | 302 | 303 | 307 | 308);
-            let location = reply.header(b"location").filter(|_| moved);
-            let next = location.map(|location| url.resolve(&address::plain(location)));
+            let location = reply
+                .header(b"location")
+                .filter(|to| moved && !to.is_empty());
+            let next = location.map(|location| address::onward(&url, location));
             if let Some(Ok(next)) = next.as_ref().filter(|_| !follows) {
                 self.info.elsewhere = Some(shown(next));
             }
@@ -1476,8 +1478,7 @@ impl Try<'_, '_> {
                 return self.other(name, &next);
             }
             if let Some(next) = next {
-                let mut next =
-                    next.map_err(|_| (3, "URL rejected: Malformed input to a URL function"))?;
+                let mut next = next?;
                 route::permitted(opts, address::word(next.scheme), true)?;
                 self.secured(&mut next);
                 trusted = opts.has("location-trusted") || origin.allows(&next, false);

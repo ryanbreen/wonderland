@@ -219,6 +219,10 @@ fn reply(request: &Request, port: u16) -> Reply {
         };
         return (status, "Location: /echo\r\n".into(), b"moved\n".into());
     }
+    if let Some(place) = target.strip_prefix("/toward/") {
+        let place = bu_http::url::decode(place.as_bytes());
+        return found(&String::from_utf8_lossy(&place));
+    }
     if let Some((kind, text)) = page(target, port) {
         return ("200 OK", format!("Content-Type: {kind}\r\n"), text.into());
     }

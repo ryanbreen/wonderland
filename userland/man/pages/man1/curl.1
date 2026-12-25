@@ -611,7 +611,8 @@ original curl.
 .B \-\-path\-as\-is
 does not go with a signature.
 Credentials apply only to the original scheme, host, and port. A redirect to
-another host gets a login only from .netrc, for that host.
+another host gets a login only from .netrc, for that host. One whose URL has a login ends the transfer with
+status 3, where the original sends that login.
 .TP
 .B \-\-oauth2-bearer TOKEN
 Send this token with Bearer instead of a login, to the original origin only. With an option for a
