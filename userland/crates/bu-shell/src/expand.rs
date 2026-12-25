@@ -648,10 +648,17 @@ impl Shell {
         if !param.indirect {
             return self.operate(param, &param.name, flags, out);
         }
-        // For a name reference, this is the name that it has.
+        // For a name reference, this is the name that it leads to.
         if let Name::Var(name) = &param.name {
             let reference = self.variables.get(name).filter(|v| v.reference);
-            if let Some(target) = reference.and_then(|v| v.text()).cloned() {
+            if let Some(mut target) = reference.and_then(|v| v.text()).cloned() {
+                if self.is_reference(&target) && target != *name {
+                    let (last, subscript) = self.follow(&target);
+                    target = last;
+                    if let Some(subscript) = subscript {
+                        target = [&target[..], b"[", &subscript, b"]"].concat();
+                    }
+                }
                 let result = if flags & QUOTED != 0 { QUOTED } else { SPLIT };
                 out.text.extend(&target, result);
                 return Ok(Produced::Something);

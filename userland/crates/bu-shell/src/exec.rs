@@ -2125,11 +2125,16 @@ impl Shell {
         }
         let found = self.search_path(name, &self.value(b"PATH").unwrap_or_default());
         if let Found::Path(path) = &found {
-            if path.starts_with(b"/") {
-                self.hashed.insert(name.to_vec(), (path.clone(), 1));
-            }
+            self.hashed.insert(name.to_vec(), (path.clone(), 1));
         }
         found
+    }
+
+    /// The path that is remembered for a command, as the built-ins show it.
+    pub fn remembered(&self, name: &[u8]) -> Option<Bytes> {
+        let (path, _) = self.hashed.get(name)?;
+        let here = !path.starts_with(b"/") && !path.starts_with(b"./") && is_executable(path);
+        Some([if here { &b"./"[..] } else { b"" }, path].concat())
     }
 
     /// The files that a command could be, without those that `EXECIGNORE`

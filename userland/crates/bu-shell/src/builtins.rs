@@ -1201,8 +1201,7 @@ fn describe(
         }
     } else {
         let remembers = !standard && shell.option(Opt::HashAll);
-        let hashed = shell.hashed.get(name).filter(|_| remembers);
-        let hashed = hashed.map(|(path, _)| path.clone());
+        let hashed = shell.remembered(name).filter(|_| remembers);
         let path = if standard {
             standard_path(shell).to_vec()
         } else {
@@ -1210,10 +1209,12 @@ fn describe(
         };
         match (hashed, shell.search_path(name, &path)) {
             (Some(path), _) if verbose => [name, b" is hashed (", &path[..], b")\n"].concat(),
+            (Some(path), _) if shell.bash => [&path[..], b"\n"].concat(),
             (_, Found::Path(mut path)) if exec::is_executable(&path) => {
                 // Both reference shells preserve explicit paths for type.
-                // XCU command -v and -V require absolute paths.
-                let explicit = command == b"type" && name.contains(&b'/');
+                // XCU command -v and -V require absolute paths, which bash
+                // gives in POSIX mode only.
+                let explicit = command == b"type" && name.contains(&b'/') || shell.lenient();
                 if !explicit && !path.starts_with(b"/") {
                     let pwd = match directory::logical(shell) {
                         Ok(pwd) => pwd,

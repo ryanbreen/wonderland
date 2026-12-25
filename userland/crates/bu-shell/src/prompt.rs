@@ -153,6 +153,8 @@ impl Shell {
                 b'r' => vec![b'\r'],
                 b'\\' => vec![b'\\'],
                 // These mark text without a width, for the editor of lines.
+                // Only a shell with prompts has the marks for its editor.
+                b'[' | b']' if !self.session => Vec::new(),
                 b'[' => vec![UNSEEN],
                 b']' => vec![SEEN],
                 b'd' => time(b"%a %b %d"),

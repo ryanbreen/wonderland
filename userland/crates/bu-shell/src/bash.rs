@@ -701,7 +701,7 @@ pub fn type_(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     for name in names {
         let mut meanings = shell.meanings(name, !has(b'f') && !has(b'P'));
         if has(b'P') {
-            meanings.retain(|meaning| matches!(meaning, Meaning::File(_)));
+            meanings.retain(|meaning| matches!(meaning, Meaning::File(_) | Meaning::Hashed(_)));
         }
         if has(b'a') {
             meanings.retain(|meaning| !matches!(meaning, Meaning::Hashed(_)));
@@ -776,8 +776,9 @@ impl Shell {
         if builtin.is_some() && !special {
             list.push(Meaning::Builtin);
         }
-        let hashed = self.hashed.get(name).filter(|_| self.option(Opt::HashAll));
-        list.extend(hashed.map(|(path, _)| Meaning::Hashed(path.clone())));
+        let hashed = self.remembered(name);
+        let hashed = hashed.filter(|_| self.option(Opt::HashAll));
+        list.extend(hashed.map(Meaning::Hashed));
         if name.contains(&b'/') {
             if exec::is_executable(name) {
                 list.push(Meaning::File(name.to_vec()));
@@ -898,12 +899,12 @@ pub fn hash(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
                 status = missing(shell);
             }
         } else if has(b't') {
-            match shell.hashed.get(name) {
-                Some((path, _)) if has(b'l') => text.extend(reusable(name, path)),
-                Some((path, _)) if names.len() > 1 => {
-                    text.extend([&name[..], b"\t", path, b"\n"].concat());
+            match shell.remembered(name) {
+                Some(path) if has(b'l') => text.extend(reusable(name, &path)),
+                Some(path) if names.len() > 1 => {
+                    text.extend([&name[..], b"\t", &path, b"\n"].concat());
                 }
-                Some((path, _)) => text.extend([&path[..], b"\n"].concat()),
+                Some(path) => text.extend([&path[..], b"\n"].concat()),
                 None => {
                     write_first(shell, b"hash", &mut text)?;
                     status = missing(shell);
