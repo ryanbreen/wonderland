@@ -1,0 +1,10 @@
+GET /echo HTTP/1.1
+Authorization: Basic dHdvOjI=
+Host: {loopback}:29416
+User-Agent: t
+
+GET /echo HTTP/1.1
+Authorization: Basic dGhyZWU6Mw==
+Host: {loopback}:29416
+User-Agent: t
+

@@ -216,6 +216,7 @@ fn reply(request: &Request, port: u16) -> Reply {
     }
     if let Some(status) = target.strip_prefix("/to/") {
         let status = match status {
+            "300" => "300 Multiple Choices",
             "301" => "301 Moved Permanently",
             "303" => "303 See Other",
             "307" => "307 Temporary Redirect",
@@ -415,6 +416,9 @@ pub(super) fn serve(stream: TcpStream, listener: TcpListener, port: u16) -> io::
             "/bare" => b"no header at all\n",
             "/short" => b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nshort",
             "/wrong-length" => b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nmore than three\n",
+            "/careless" => {
+                b"HTTP/1.1 200 OK\nX-Long: one\n two\nX y: 1\nContent-Length: 9\n\ncareless\n"
+            }
             "/coded" => {
                 b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nTrailer: X-End\r\n\r\n\
                   5\r\nchunk\r\n1\r\n\n\r\n0\r\nX-End: yes\r\n\r\n"

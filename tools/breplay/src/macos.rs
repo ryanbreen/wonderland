@@ -188,7 +188,10 @@ pub fn command(
             // A client can also let the server connect to it.
             profile.push_str(r#"(allow network-bind network-inbound (local tcp "localhost:*"))"#);
         }
-        if program == "curl" && matches!(&case.id[..], "refused-tftp" | "refused-tftp-report") {
+        if program == "curl"
+            && (case.id.starts_with("web-kerberos")
+                || matches!(&case.id[..], "refused-tftp" | "refused-tftp-report"))
+        {
             // Waiting for a reply needs the right to receive one.
             profile.push_str(r#"(allow network-bind (local udp "*:*"))"#);
             profile.push_str(r#"(allow network-inbound (local udp "localhost:*"))"#);
@@ -239,9 +242,14 @@ pub fn command(
         // The fixture sends to its own pathname inside the case directory.
         profile.push_str(r#"(allow network-bind network-outbound (subpath (param "CASE")))"#);
     }
-    if matches!(program, "newgrp" | "sg") {
+    if matches!(program, "newgrp" | "sg" | "pwck") {
         // The group is looked up in the group file before any privilege check.
+        // pwck looks up the group of each user of its operands.
         profile.push_str(r#"(allow file-read-data (literal "/private/etc/group"))"#);
+    }
+    if program == "grpck" {
+        // Each member of a group is looked up.
+        profile.push_str(r#"(allow file-read-data (literal "/private/etc/passwd"))"#);
     }
     if program == "find" && case.id == "owners" {
         // -nouser and -nogroup look each owner up.

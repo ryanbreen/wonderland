@@ -266,9 +266,9 @@ Wonderland is pre-release, and being on the list does not mean that every option
   `sed`, `sort`, `ls`, `cp`, `dd`, `dig`, and `wget` have a case for every option listed, and
   `curl` has one for 258 of 269. But `e2fsck` has one for only 10 of 22, and `fdisk` for 8
   of 20. An option without a case may work, may be missing, or may be wrong.
-- **Limits.** Some commands do much less than their namesakes. `curl` has no Kerberos logins,
-  does not speak SMB or RTMP, and takes a password-protected SSH key in OpenSSH's own format
-  only from the agent. `sudo`, `su`, and `login` check the yescrypt password hashes that Debian
+- **Limits.** Some commands do much less than their namesakes. `curl` does not speak SMB or
+  RTMP, takes a password-protected SSH key in OpenSSH's own format only from the agent, and
+  signs in with Kerberos over HTTP but not over mail protocols or FTP. `sudo`, `su`, and `login` check the yescrypt password hashes that Debian
   makes only on Linux, with the system's libcrypt, and not in a [static
   build](#a-static-linux-binary). `e2fsck` replays journals, and checks and repairs ext2, ext3,
   and ext4, but does not look for bad blocks or show progress, and takes a damaged index of a
@@ -382,7 +382,7 @@ CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld \
 `bu` is then in `userland/target/TARGET/release/`.
 
 A static binary cannot load the system's libcrypt. So `su`, `sudo`, `login`, `passwd`, and
-the other commands that ask for a password check SHA-256 and SHA-512 hashes in it, and refuse
+the other commands that ask for a password check most hashes of `crypt(5)` in it, and refuse
 the yescrypt ones that Debian makes. The build above, for a system with the GNU C library,
 checks those too. [`passwd(5)`](userland/man/pages/man5/passwd.5) has the details.
 
@@ -487,12 +487,12 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 14,002 cases. bcapture records the 12,934 marked
+The suites' manifests hold 14,050 cases. bcapture records the 12,982 marked
 `"source":"gnu"`, and the 1,068 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 13,446 rows, for 580 commands: 13,327 name a pinned reference
+ORACLE files hold 13,494 rows, for 580 commands: 13,375 name a pinned reference
 program (437 of them with a `manual:` note, for a case bcapture did not record), 103
 record our own build's output checked by decoding it with the reference, and 16 name
-no reference (`none`): Breenix-only cases with no reference golden. 593 of 14,002
+no reference (`none`): Breenix-only cases with no reference golden. 593 of 14,050
 cases have no ORACLE row (593 of the 1,068 marked `manual`).
 <!-- goldens: end -->
 

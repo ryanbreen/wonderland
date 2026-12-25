@@ -48,6 +48,7 @@ mod store;
 mod table;
 mod talk;
 mod telnet;
+mod ticket;
 mod tls;
 mod trace;
 mod transfer;

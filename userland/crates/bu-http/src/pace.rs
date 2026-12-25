@@ -40,7 +40,8 @@ impl Pace {
         let left = |end: Instant| end.saturating_duration_since(Instant::now());
         self.deadline.map(left)
     }
-    /// Write a part of the data, and then wait for as long as the rate asks.
+    /// Wait for as long as the rate asks after what went before, and write a part of the
+    /// data. Nothing waits behind the last part.
     pub fn write(
         &mut self,
         data: &[u8],
@@ -58,18 +59,21 @@ impl Pace {
             self.written += n as u64;
             return Ok(n);
         }
+        let due =
+            Duration::try_from_secs_f64(self.written as f64 / rate as f64).unwrap_or(Duration::MAX);
+        let pause = due.saturating_sub(self.start.elapsed());
+        // A high rate asks for many short ones. They add up to one that is worth a sleep.
+        if pause >= SHORT {
+            if let Some(left) = self.left().filter(|left| *left <= pause) {
+                thread::sleep(left);
+                return Err(io::ErrorKind::TimedOut.into());
+            }
+            thread::sleep(pause);
+        }
         // Small steps keep the pauses short and the rate even.
         let step = usize::try_from(rate / 4).unwrap_or(usize::MAX).max(1);
         let n = write(&data[..data.len().min(step)])?;
         self.written += n as u64;
-        let due =
-            Duration::try_from_secs_f64(self.written as f64 / rate as f64).unwrap_or(Duration::MAX);
-        let pause = due.saturating_sub(self.start.elapsed());
-        // A high rate asks for many short ones. They add up to one that is worth a sleep,
-        // which the deadline can cut short, but not leave out.
-        if pause >= SHORT {
-            thread::sleep(self.left().map_or(pause, |left| pause.min(left)));
-        }
         Ok(n)
     }
 }
@@ -102,9 +106,14 @@ impl<W: Write> Write for Paced<W> {
 fn rate_and_deadline() {
     let start = Instant::now();
     let mut out = Paced::new(Vec::new(), Some(1000), None);
-    out.write_all(&[7; 300]).unwrap();
-    assert!(start.elapsed() >= Duration::from_millis(290));
-    assert_eq!(out.out, [7; 300]);
+    out.write_all(&[7; 501]).unwrap();
+    assert!(start.elapsed() >= Duration::from_millis(490));
+    assert_eq!(out.out, [7; 501]);
+    // What fits into the time is a success, and no pause comes after it.
+    let end = Instant::now() + Duration::from_millis(50);
+    let mut out = Paced::new(io::sink(), Some(1000), Some(end));
+    out.write_all(&[7; 250]).unwrap();
+    assert!(Instant::now() < end);
     // What the time before allows goes out at once.
     let before = Instant::now() - Duration::from_secs(1);
     let mut out = Paced::new(io::sink(), Some(1000), None).since(before);
@@ -117,7 +126,7 @@ fn rate_and_deadline() {
     assert_eq!(pace.write(&[7; 1100], |data| Ok(data.len())).unwrap(), 1000);
     assert!(start.elapsed() < Duration::from_millis(500));
     pace.write(&[7; 100], |data| Ok(data.len())).unwrap();
-    assert!(start.elapsed() >= Duration::from_millis(1090));
+    assert!(start.elapsed() >= Duration::from_millis(990));
     assert_eq!(Pace::new(None, None).ahead(), None);
     let end = Instant::now() + Duration::from_millis(50);
     let mut late = Paced::new(io::sink(), Some(10), Some(end));

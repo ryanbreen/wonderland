@@ -356,6 +356,11 @@ pub(crate) fn build(opts: &Options, ask: &Ask) -> Result<(Vec<u8>, bool)> {
         own(&mut buf, b"Alt-Used", place)?
     }
     let mut cookies = ask.cookies.clone().unwrap_or_default();
+    // As in the reference, a Cookie of -H replaces the ones of -b, but not those of a file.
+    let replaced = custom.iter().any(|name| name == b"cookie");
+    if replaced && !cookies.is_empty() {
+        field(&mut buf, b"Cookie", &std::mem::take(&mut cookies))?
+    }
     if ask.trusted && ask.socket.is_none() && web {
         let own: Vec<_> = opts.all("cookie").filter(|c| c.contains(&b'=')).collect();
         if !own.is_empty() {

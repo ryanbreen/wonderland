@@ -129,7 +129,7 @@ impl Keys {
 fn user_name(uid: u32) -> std::io::Result<Option<String>> {
     Ok(database(&root().join("etc/passwd"))?
         .split(|&b| b == b'\n')
-        .filter_map(accounts::parse::Passwd::parse)
+        .filter_map(accounts::parse::Passwd::public)
         .find(|entry| entry.uid == uid)
         .and_then(|entry| String::from_utf8(entry.fields[0].to_vec()).ok()))
 }
@@ -317,7 +317,8 @@ fn wait_su(terminal: &File, message: &[u8], user: &str) -> Result<(), String> {
             }
         }
         let status = Command::new("/bin/su")
-            .args(["-s", "/bin/true", "--", user])
+            // For a user with a restricted shell su takes that one, which gets the -c.
+            .args(["-s", "/bin/true", "-c", "true", "--", user])
             .status()
             .map_err(|e| format!("/bin/su: {}", bu_diag::file_error(&e)))?;
         if status.success() {

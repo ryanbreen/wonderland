@@ -6,9 +6,9 @@ login \- Start a session
 .SH DESCRIPTION
 login asks for a password, checks the account, and replaces itself with the account's shell. It is started by getty as root.
 .PP
-A refusal prints the same line whatever the reason, after the delay that FAIL_DELAY sets. The reason goes to the authentication log. An account with an expired password must choose a new one. Root logs in on the console. ROOT_LOGIN in /etc/login.defs decides about other lines.
+A refusal prints the same line whatever the reason, after the delay that FAIL_DELAY sets. The reason goes to the authentication log. An account with an expired password must choose a new one. An expired or inactive account is told so after the right password. One without a password is refused, where Debian's login lets it in. Root logs in on the console, and on other lines unless ROOT_LOGIN in /etc/login.defs is no.
 .PP
-login checks passwords hashed with SHA512 ($6$) in every build. On Linux, a build that is not static checks each method that the system's libcrypt has, such as the yescrypt ($y$) that Debian's passwd writes. Any other hash is refused, and the log says so. passwd(5) says more.
+login checks passwords hashed with SHA512 ($6$), SHA256, bcrypt, scrypt, MD5, DES, or the NT hash in every build. Only a Linux build that is not static also checks the yescrypt ($y$) that Debian's passwd writes, with the system's libcrypt. Any other hash is refused, and the log says so. While an account here has such a hash, a refusal of any name says that login cannot check some passwords. passwd(5) says more.
 .PP
 A file named .hushlogin in the home directory leaves out the last login time and the message of the day.
 .PP
@@ -16,10 +16,10 @@ TERM stays the caller's. Without one it is dumb, or breenix on a Breenix system.
 .SH OPTIONS
 .TP
 .B \-p
-Keep the environment.
+Keep the environment, with HOME, where the shell then starts.
 .TP
 .B \-f
-Do not ask for a password.
+Do not ask for a password. An expired or inactive account is refused all the same, and so is each one but root's while /etc/nologin exists.
 .TP
 .B \-h HOST
 Record HOST as where the user comes from.
@@ -42,7 +42,10 @@ These items in /etc/login.defs change what login does.
 Seconds to wait after a refusal (2), attempts before login ends (3), and seconds for the whole login (60).
 .TP
 .B ROOT_LOGIN, UMASK
-Whether root may log in away from the console (no), and the umask of the session (022).
+Whether root may log in away from the console (yes, and on Breenix no), and the umask of the session, as in su(1).
+.TP
+.B TTYGROUP, TTYPERM
+The group of the terminal during the session, as a name or a number (tty), and its mode in octal (0620).
 .TP
 .B MOTD_FILE, MOTD_FIRSTONLY, HUSHLOGIN_FILE
 Files to print, separated by colons, whether to stop after the first, and the file that makes a login quiet.
