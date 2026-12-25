@@ -1,4 +1,6 @@
-use super::{buffer, diagnostic, file, seen, Editor, Result, FILTER_FAILED, MODIFIED, WRITE};
+use super::{
+    buffer, diagnostic, file, seen, Editor, Result, FILTER_FAILED, FOLDER, MODIFIED, UNOPENED, UNREADABLE, WRITE,
+};
 use std::{
     ffi::OsStr,
     fs,
@@ -108,6 +110,9 @@ impl Editor {
         if name.is_empty() {
             return Err("No current filename");
         }
+        if !self.options.ex && name.ends_with(b"/") && !name.starts_with(b"!") {
+            return Err(FOLDER);
+        }
         // GNU ed(1), --unsafe-names. Shell operands are commands, not paths.
         if !self.options.ex
             && !self.options.unsafe_names
@@ -129,6 +134,29 @@ impl Editor {
     fn io_error(&self, name: &[u8], err: io::Error) {
         if !self.options.quiet && !self.options.ex {
             let _ = diagnostic(name, &bu_diag::file_error(&err));
+        }
+    }
+    /// Notice a file that cannot be written, for the warning that comes with the first
+    /// change of its text. What a command printed leaves the notice of the file before it.
+    pub(crate) fn notice(&mut self, name: &[u8], pipe: bool) {
+        if self.options.ex {
+            return;
+        }
+        let path = Path::new(OsStr::from_bytes(name));
+        // Only a file or a directory: the open of a pipe would wait for a reader.
+        let read_only = if pipe {
+            self.read_only.is_some()
+        } else {
+            path.metadata().is_ok_and(|m| m.is_file() || m.is_dir())
+                && fs::OpenOptions::new().write(true).open(path).is_err()
+        };
+        self.read_only = read_only.then(|| self.buffer.revision());
+    }
+    /// Say once that the changed text came from a file that cannot be written.
+    pub(crate) fn warn_read_only(&mut self) {
+        let changed = |revision: &mut u64| *revision != self.buffer.revision();
+        if self.read_only.take_if(changed).is_some() && !self.options.quiet {
+            let _ = diagnostic(&self.name, "warning: read-only file");
         }
     }
     fn count(&self, n: usize, out: &mut dyn Write) -> Result<()> {
@@ -370,21 +398,14 @@ impl Editor {
                     let missing = e.kind() == io::ErrorKind::NotFound;
                     let folder = e.kind() == io::ErrorKind::IsADirectory;
                     self.io_error(name, e);
-                    if startup && missing && self.script_lines.is_none() {
-                        // GNU ed keeps the failure for h and H without
-                        // counting it against the exit status. A script
-                        // (regular-file standard input) ends instead.
-                        if self.options.ex {
-                            self.tell_new(name);
-                        } else {
-                            self.last_error = Some("Cannot open input file");
-                        }
+                    if startup && missing && self.options.ex {
+                        self.tell_new(name);
                         return Ok((Vec::new(), None));
                     }
                     if folder && !self.options.ex {
-                        return Err("Cannot read input file");
+                        return Err(UNREADABLE);
                     }
-                    return Err(self.blame(name, "Cannot open input file"));
+                    return Err(self.blame(name, UNOPENED));
                 }
             }
         };
@@ -397,7 +418,9 @@ impl Editor {
         if self.options.strip_cr {
             strip_crlf(&mut data);
         }
-        self.count(data.len(), out)?;
+        if startup {
+            self.count(data.len(), out)?;
+        }
         let mut flags = String::new();
         if self.options.readonly && startup {
             flags += " [readonly]";
@@ -451,6 +474,7 @@ impl Editor {
         let disk = Disk::now(name);
         let (data, flags) = self.read(name, true, pipe, out)?;
         self.load(name, &data);
+        self.notice(name, pipe);
         self.disk = disk;
         if let Some(flags) = flags {
             self.tell_file(name, &flags, (self.buffer.len(), data.len()), "");
@@ -567,7 +591,9 @@ impl Editor {
                 let pipe = pipe && !self.options.ex;
                 let disk = Disk::now(&name);
                 let (data, flags) = self.read(&name, self.options.ex, pipe, out)?;
+                self.count(data.len(), out)?;
                 self.load(&name, &data);
+                self.notice(&name, pipe);
                 self.disk = disk;
                 if let Some(flags) = flags {
                     self.tell_file(&name, &flags, (self.buffer.len(), data.len()), "");
@@ -585,12 +611,18 @@ impl Editor {
                     },
                     |r| r.1,
                 );
+                // The file names the buffer of ed even if it cannot be read.
+                if !self.options.ex && self.name.is_empty() && !pipe {
+                    self.name = name.clone();
+                }
                 let (data, flags) = self.read(&name, false, pipe, out)?;
                 let lines = buffer::split(&data);
                 if let Some(flags) = flags {
                     self.tell_file(&name, &flags, (lines.len(), data.len()), "");
                 }
                 self.buffer.replace(at, 0, lines);
+                self.warn_read_only();
+                self.count(data.len(), out)?;
                 if self.ask && self.buffer.len() > at {
                     self.went = Some((at + 1, None));
                 }

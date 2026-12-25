@@ -47,6 +47,9 @@ pub const ADDRESS: &str = "Invalid address";
 const MODIFIED: &str = "Warning: buffer modified";
 pub const FILTER_FAILED: &str = "Filter failed";
 const WRITE: &str = "Write error";
+const UNOPENED: &str = "Cannot open input file";
+const UNREADABLE: &str = "Cannot read input file";
+const FOLDER: &str = "Is a directory";
 const UNKNOWN: &str = "Unknown command";
 const NO_MATCH: &str = "No match";
 
@@ -137,6 +140,8 @@ pub struct Editor {
     recovering: bool,
     open_mode: bool,
     renamed: bool,
+    /// What the text of a file that cannot be written was, until it changes.
+    read_only: Option<u64>,
     /// The file of that name when it was read or written last.
     disk: files::Disk,
     last_pattern: Vec<u8>,
@@ -453,7 +458,9 @@ impl Editor {
                 break;
             };
             let previous = self.buffer.revision();
-            if let Err(err) = self.command(&line, input, out) {
+            let result = self.command(&line, input, out);
+            self.warn_read_only();
+            if let Err(err) = result {
                 self.checkpoint()?;
                 self.diagnose(err, out)?;
                 // A script in a file stops at its first error even under -l,
@@ -530,6 +537,7 @@ impl Editor {
         input: &mut dyn BufRead,
     ) -> u8 {
         let mut out = io::stdout().lock();
+        let mut refused = false;
         if let Some(name) = file {
             if let Err(err) = self.open(name, &mut out) {
                 // Measured: GNU ed ends a script whose file it cannot open
@@ -537,10 +545,24 @@ impl Editor {
                 if self.script_lines.is_some() {
                     return 2;
                 }
-                if !self.options.quiet && !self.options.ex {
-                    let _ = diagnostic(name, err);
+                if self.options.ex {
+                    return 1;
                 }
-                return 1;
+                // Commands from a terminal or a pipe go on without the text, and a file
+                // that cannot be opened does not count against the exit status.
+                self.last_error = Some(err);
+                if [UNOPENED, UNREADABLE].contains(&err) {
+                    self.load(name, b"");
+                }
+                if err == UNREADABLE {
+                    self.notice(name, false);
+                }
+                if err != UNOPENED {
+                    refused = true;
+                    if !self.options.quiet {
+                        let _ = diagnostic(name, err);
+                    }
+                }
             }
         }
         if let Some(address) = self.options.initial_address.take() {
@@ -618,7 +640,7 @@ impl Editor {
         if result == Err("Unexpected end of file") && !self.options.ex {
             return 2;
         }
-        u8::from(result.is_err() || self.failed && !self.options.loose)
+        u8::from(refused || result.is_err() || self.failed && !self.options.loose)
     }
 }
 

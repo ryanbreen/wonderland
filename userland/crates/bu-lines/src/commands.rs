@@ -272,6 +272,7 @@ impl Editor {
         out: &mut dyn Write,
     ) -> Result<()> {
         self.buffer.check(lo, hi)?;
+        self.warn_read_only();
         for i in lo..=hi {
             self.checkpoint()?;
             let text = &self.buffer.lines[i - 1].text;
