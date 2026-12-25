@@ -421,6 +421,17 @@
     {"id": "info-exclusive", "argv": ["-e", "--info"], "source": "gnu"},
     {"id": "wrapped-mask", "argv": ["-o", "pid,blocked,args", "-p", "99999999"], "source": "gnu", "env": {"COLUMNS": "12"}},
     {"id": "wide-mask", "argv": ["-o", "pid,blocked:20,ppid", "-p", "99999999"], "source": "gnu"},
-    {"id": "masks-fit", "argv": ["-o", "pending,blocked,user", "-p", "99999999"], "source": "gnu", "env": {"COLUMNS": "41"}}
+    {"id": "masks-fit", "argv": ["-o", "pending,blocked,user", "-p", "99999999"], "source": "gnu", "env": {"COLUMNS": "41"}},
+    {"id": "environment-format", "argv": ["-p", "99999999"], "source": "gnu", "env": {"PS_FORMAT": "pid,%cpu,comm=NAME,"}},
+    {"id": "aix-format", "argv": ["-o", "%p  %c%y ", "-o", "ni", "-p", "99999999"], "source": "gnu"},
+    {"id": "aix-improper", "argv": ["-o", "%p,%c"], "source": "gnu"},
+    {"id": "dashed-bsd", "argv": ["-vq99999999"], "source": "gnu"},
+    {"id": "dashed-neither", "argv": ["-xF"], "source": "gnu"},
+    {"id": "personality", "argv": ["-lL", "-p", "99999999"], "source": "gnu", "env": {"PS_PERSONALITY": "irix"}},
+    {"id": "personality-bsd", "argv": ["-j", "h", "-p", "99999999"], "source": "gnu", "env": {"CMD_ENV": "bsd"}},
+    {"id": "numbers-last", "argv": ["99999999", "-f"], "source": "gnu"},
+    {"id": "id-range", "argv": ["-p", "0"], "source": "gnu"},
+    {"id": "terminal-unknown", "argv": ["-t", "nosuch"], "source": "gnu"},
+    {"id": "quick-forest", "argv": ["-q", "1", "--forest"], "source": "gnu"}
   ]
 }

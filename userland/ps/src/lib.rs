@@ -4,17 +4,31 @@ mod columns;
 mod details;
 mod help;
 mod options;
+mod personality;
+use bu_bytes::Charset;
 use bu_proc::{Names, Proc, Stat};
 use bu_time::{Times, Timestamp, Zone};
 use columns::Column;
 use details::Details;
 use options::Options;
+use personality::Personality;
+use std::ffi::OsString;
 use std::rc::Rc;
 use std::{
     collections::{BTreeMap, BTreeSet},
     io::{self, Write},
     time::SystemTime,
 };
+
+/// What the terminal and the environment settle before the options.
+struct Settings {
+    width: Option<usize>,
+    height: Option<usize>,
+    charset: Charset,
+    /// PS_FORMAT.
+    format: Option<Vec<u8>>,
+    personality: &'static Personality,
+}
 
 struct Row {
     tid: u32,
@@ -98,7 +112,7 @@ fn snapshot(proc: &Proc, me: u32, opt: &Options) -> io::Result<Vec<Row>> {
         let mut selected = vec![];
         for &pid in &opt.quick {
             match proc.stat(pid) {
-                Ok(s) if s.pid == pid => selected.push(s),
+                Ok(s) if s.pid == pid && opt.wants(&s) => selected.push(s),
                 Ok(_) => (),
                 Err(e)
                     if matches!(
@@ -361,16 +375,28 @@ fn snapshot(proc: &Proc, me: u32, opt: &Options) -> io::Result<Vec<Row>> {
 
 fn line(out: &mut dyn Write, opt: &Options, row: Option<&Row>, prefix: &[u8]) -> io::Result<()> {
     let mut buf = Vec::new();
+    // The places that the line takes, which are not its bytes in every language.
+    let mut used = 0;
     // A value wider than its column takes the excess from the padding of those after it.
     let mut excess = 0usize;
+    let mut gap = "";
     for (i, col) in opt.columns.iter().enumerate() {
+        let last = i + 1 == opt.columns.len();
+        let filled = !last || col.aix;
+        match opt.delimiter {
+            Some(delimiter) if i > 0 => buf.push(delimiter),
+            Some(_) => (),
+            None => {
+                buf.extend(gap.bytes());
+                buf.resize(buf.len() + col.before, b' ');
+                used += gap.len() + col.before;
+            }
+        }
+        gap = col.after.as_deref().unwrap_or(" ");
         let mut v = match row {
             Some(r) => {
-                let room = opt.width.map_or(usize::MAX, |w| {
-                    w.saturating_sub(buf.len() + usize::from(i > 0))
-                });
-                let room = (i + 1 == opt.columns.len()).then_some(room);
-                col.render(r, opt, prefix, room)
+                let room = opt.width.map_or(usize::MAX, |w| w.saturating_sub(used));
+                col.render(r, opt, prefix, (!filled).then_some(room))
             }
             None => col.header.clone(),
         };
@@ -381,27 +407,30 @@ fn line(out: &mut dyn Write, opt: &Options, row: Option<&Row>, prefix: &[u8]) ->
         if opt.delimiter.is_none() && places > v.len() {
             v.splice(..0, vec![b' '; places - v.len()]);
         }
-        let pad = col.width.saturating_sub(excess + v.len());
-        excess = (excess + v.len()).saturating_sub(col.width);
-        if i > 0 {
-            buf.push(opt.delimiter.unwrap_or(b' '))
-        }
+        let long = columns::places(&v, opt.charset);
+        let pad = col.width.saturating_sub(excess + long);
+        excess = (excess + long).saturating_sub(col.width);
         // A mask keeps its place at the start of a column that is wider than it.
         let left = col.left || col.mask > 0;
         if !left && opt.delimiter.is_none() {
-            buf.resize(buf.len() + pad, b' ')
+            buf.resize(buf.len() + pad, b' ');
+            used += pad;
         }
         // Fixed fields may exceed the terminal. Only clip trailing text
         // when there is space left for it.
-        if row.is_some() && col.left && i + 1 == opt.columns.len() {
-            if let Some(width) = opt.width.filter(|&w| w > buf.len()) {
-                buf.extend(v.into_iter().take(width - buf.len()));
-                continue;
+        if row.is_some() && col.left && !filled {
+            if let Some(width) = opt.width.filter(|&w| w > used) {
+                v.truncate(columns::fitting(&v, width - used, opt.charset));
             }
         }
         buf.extend(v);
-        if left && i + 1 < opt.columns.len() && opt.delimiter.is_none() {
-            buf.resize(buf.len() + pad, b' ')
+        used += long;
+        if left && filled && opt.delimiter.is_none() {
+            buf.resize(buf.len() + pad, b' ');
+            used += pad;
+        }
+        if last && col.aix && opt.delimiter.is_none() {
+            buf.extend(gap.bytes());
         }
     }
     out.write_all(&buf)?;
@@ -412,11 +441,14 @@ fn execute(
     proc: &Proc,
     me: u32,
     args: Vec<&[u8]>,
-    (width, height): (Option<usize>, Option<usize>),
+    settings: &Settings,
     out: &mut dyn Write,
 ) -> io::Result<bool> {
-    let mut opt = Options::parse(args, width)?;
-    opt.height = opt.height.or(height);
+    let mut opt = Options::read(&args, settings, proc)?;
+    opt.height = opt.height.or(settings.height);
+    if let Some(warning) = &opt.warning {
+        bu_sys::eprintln!("warning: {warning}");
+    }
     if opt.list_fields {
         for &(key, header, _, _) in columns::FIELDS {
             writeln!(out, "{key:13}{header:8}")?;
@@ -443,7 +475,6 @@ fn execute(
         info.print(options::VERSION.as_str(), out)?;
         return Ok(true);
     }
-    opt.check_names(proc)?;
     let rows = snapshot(proc, me, &opt)?;
     let headings = !opt.hide && opt.columns.iter().any(|c| !c.header.is_empty());
     if headings {
@@ -518,7 +549,7 @@ fn execute(
 #[cfg(test)]
 mod tests;
 
-pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> std::process::ExitCode {
+pub fn main(argv: impl Iterator<Item = OsString>) -> std::process::ExitCode {
     // A reader that closes early, such as head, ends ps with status 0 and no
     // message, as with the reference.
     if let Err(e) = bu_sys::ignore_sigpipe() {
@@ -526,7 +557,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> std::process::Exi
         return std::process::ExitCode::FAILURE;
     }
     let args: Vec<_> = argv.skip(1).collect();
-    let words = args.iter().map(|arg| arg.as_encoded_bytes()).collect();
+    let words: Vec<_> = args.iter().map(|arg| arg.as_encoded_bytes()).collect();
     use std::{io::IsTerminal, os::fd::AsFd};
     let width = std::env::var("COLUMNS")
         .ok()
@@ -550,11 +581,19 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> std::process::Exi
         Some(usize::from(size.ws_row))
     });
     let height = sizes.find(|&rows| rows > 0);
+    let variable = |name: &str| std::env::var_os(name).map(OsString::into_encoded_bytes);
+    let settings = Settings {
+        width,
+        height,
+        charset: Charset::of_locale(),
+        format: variable("PS_FORMAT"),
+        personality: Personality::named(variable),
+    };
     match execute(
         &Proc::new("/"),
         std::process::id(),
         words,
-        (width, height),
+        &settings,
         &mut io::stdout().lock(),
     ) {
         Ok(true) => std::process::ExitCode::SUCCESS,
@@ -563,6 +602,10 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> std::process::Exi
         Err(e) => {
             if e.kind() == io::ErrorKind::InvalidInput && e.raw_os_error().is_none() {
                 bu_sys::eprintln!("error: {e}\n{}", help::USAGE);
+                return std::process::ExitCode::FAILURE;
+            }
+            if e.kind() == io::ErrorKind::Unsupported && e.raw_os_error().is_none() {
+                bu_sys::eprintln!("{e}");
                 return std::process::ExitCode::FAILURE;
             }
             bu_diag::Diagnostics("ps").error(e, bu_diag::FAILURE)

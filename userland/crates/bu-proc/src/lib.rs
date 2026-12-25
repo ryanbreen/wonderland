@@ -668,10 +668,38 @@ pub fn terminal(dev: u32) -> String {
         #[cfg(target_os = "macos")]
         (16, n) => format!("ttys{n:03}"),
         (5, 1) => "console".into(),
-        (4, n) => format!("tty{n}"),
+        (4, n @ ..64) => format!("tty{n}"),
         (136, n) => format!("pts/{n}"),
-        (m, n) => format!("{m}:{n}"),
+        (m, n) => {
+            static DRIVERS: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+            let drivers =
+                DRIVERS.get_or_init(|| fs::read_to_string("/proc/tty/drivers").unwrap_or_default());
+            driven(drivers, m, n).unwrap_or_else(|| format!("{m}:{n}"))
+        }
     }
+}
+
+/// The name of a serial or virtual terminal from proc(5) tty/drivers: a driver, its files,
+/// their major number, and the range of their minor numbers.
+fn driven(drivers: &str, major: u32, minor: u32) -> Option<String> {
+    drivers.lines().find_map(|line| {
+        let mut words = line.split_whitespace().skip(1);
+        let name = words.next()?.strip_prefix("/dev/")?;
+        let own = words.next()?.parse() == Ok(major);
+        let range = words.next()?;
+        let (first, last) = range.split_once('-').unwrap_or((range, range));
+        let (first, last): (u32, u32) = (first.parse().ok()?, last.parse().ok()?);
+        (own && (first..=last).contains(&minor)).then(|| format!("{name}{}", minor - first))
+    })
+}
+
+#[test]
+fn a_serial_terminal_has_the_name_of_its_driver() {
+    let drivers = "hvc                  /dev/hvc      229 0-7 system\n\
+        serial               /dev/ttyS       4 64-67 serial\n";
+    assert_eq!(driven(drivers, 4, 65).as_deref(), Some("ttyS1"));
+    assert_eq!(driven(drivers, 229, 0).as_deref(), Some("hvc0"));
+    assert_eq!(driven(drivers, 4, 68), None);
 }
 
 pub fn write_table(

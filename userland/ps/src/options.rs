@@ -1,5 +1,12 @@
-use super::{columns::usage, help, Column, Row};
+use super::{
+    columns::{plain, usage},
+    help, Column, Row, Settings,
+};
+use bu_bytes::Charset;
+use std::ffi::OsStr;
 use std::io::{self, Error};
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::{FileTypeExt, MetadataExt};
 
 #[derive(Default)]
 pub struct Options {
@@ -26,8 +33,13 @@ pub struct Options {
     pub text: Option<String>,
     /// --info: what ps takes from the system.
     pub info: bool,
+    /// What is wrong with PS_FORMAT.
+    pub warning: Option<String>,
+    pub charset: Charset,
     all: bool,
     bsd: bool,
+    /// The leaders of sessions are not selected.
+    no_leaders: bool,
     others: bool,
     detached: bool,
     nonleaders: bool,
@@ -41,17 +53,68 @@ pub struct Options {
 pub static VERSION: std::sync::LazyLock<String> =
     std::sync::LazyLock::new(|| bu_diag::version_line("ps", env!("CARGO_PKG_VERSION")));
 
-fn value<'a>(tail: &'a [u8], words: &mut impl Iterator<Item = &'a [u8]>) -> io::Result<&'a [u8]> {
-    if tail.is_empty() {
-        words.next().ok_or_else(|| usage("option requires a value"))
-    } else {
-        Ok(tail)
-    }
+/// How ps complains of an option without its list.
+fn missing(option: &str) -> String {
+    let what = match option {
+        "-q" | "q" | "--quick-pid" => return format!("List of process IDs must follow {option}."),
+        "k" => return "long sort specification must follow 'k'".into(),
+        "-p" | "p" | "--pid" | "--ppid" => "list of process IDs",
+        "-C" => "list of command names",
+        "-s" => "list of session IDs",
+        "--sid" => "some sid thing(s)",
+        "-g" => "list of session leaders OR effective group names",
+        "-t" => "list of terminals (pty, tty...)",
+        "--tty" => "list of ttys",
+        "-u" | "U" => "list of users",
+        "--user" => "list of effective users",
+        "-U" | "--User" => "list of real users",
+        "-G" | "--Group" => "list of real groups",
+        "--group" => "list of effective groups",
+        "-o" | "o" | "--format" => "format specification",
+        "-O" | "O" => "format or sort specification",
+        "-D" | "--date-format" => "date format",
+        "--sort" => "long sort specification",
+        "--cols" | "--columns" | "--width" => return COLUMNS.into(),
+        "--lines" | "--rows" => return ROWS.into(),
+        _ => return format!("option {option} requires a value"),
+    };
+    format!("{what} must follow {option}")
+}
+const COLUMNS: &str = "number of columns must follow --cols, --width, or --columns";
+const ROWS: &str = "number of rows must follow --rows or --lines";
+
+fn is_break(b: &u8) -> bool {
+    *b == b',' || b.is_ascii_whitespace()
 }
 
 fn parts(list: &[u8]) -> impl Iterator<Item = &[u8]> {
-    list.split(|b| *b == b',' || b.is_ascii_whitespace())
-        .filter(|v| !v.is_empty())
+    list.split(is_break).filter(|v| !v.is_empty())
+}
+
+/// A number as the C language writes it: 0x comes before one in base 16, and 0 before one
+/// in base 8.
+fn number(text: &[u8]) -> Option<i128> {
+    let text = std::str::from_utf8(text).ok()?;
+    let (minus, digits) = match text.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, text.strip_prefix('+').unwrap_or(text)),
+    };
+    let (digits, base) = match digits.strip_prefix('0') {
+        Some(rest) if rest.starts_with(['x', 'X']) => (&rest[1..], 16),
+        Some(rest) if !rest.is_empty() => (rest, 8),
+        _ => (digits, 10),
+    };
+    if digits.starts_with(['+', '-']) {
+        return None;
+    }
+    let value = i128::from_str_radix(digits, base).ok()?;
+    Some(if minus { -value } else { value })
+}
+
+fn process(text: &[u8]) -> io::Result<u32> {
+    let id = number(text).ok_or_else(|| usage("process ID list syntax error"))?;
+    let id = i32::try_from(id).ok().filter(|&id| id > 0);
+    Ok(id.ok_or_else(|| usage("process ID out of range"))? as u32)
 }
 
 fn dimension(v: &[u8], message: &str) -> io::Result<usize> {
@@ -61,6 +124,61 @@ fn dimension(v: &[u8], message: &str) -> io::Result<usize> {
         .filter(|n| *n > 0)
         .ok_or_else(|| usage(message))
 }
+
+/// What a command line asks for, before it is made into columns.
+#[derive(Default)]
+struct Asked<'a> {
+    /// A second w takes away the limit of the first.
+    wide: bool,
+    /// --context names a format of its own.
+    context: bool,
+    full: bool,
+    extra: bool,
+    long: bool,
+    scheduler: bool,
+    rss: bool,
+    processor: bool,
+    jobs: bool,
+    label: bool,
+    /// -x of HP-UX: whole command lines.
+    extend: bool,
+    /// The options P and j, and the letter Z, which go with no list of fields.
+    modifier: bool,
+    task_column: Option<&'static str>,
+    /// The option O, and whether it had a dash.
+    preload: Option<bool>,
+    /// A BSD format goes with no other. Those of -f, -F, and -l add up.
+    bsd_format: Option<u8>,
+    clash: bool,
+    lists: Vec<&'a [u8]>,
+}
+
+/// The name of a terminal as ps shows it, from one that can be short of its start.
+fn terminal(proc: &bu_proc::Proc, name: &[u8]) -> io::Result<Vec<u8>> {
+    if matches!(name, b"-" | b"?") {
+        return Ok(b"?".to_vec());
+    }
+    let name = name.strip_prefix(b"/dev/").unwrap_or(name);
+    let device = proc.procfs().with_file_name("dev");
+    for start in ["pts/", "tty", ""] {
+        let own = [start.as_bytes(), name].concat();
+        let Ok(file) = std::fs::metadata(device.join(OsStr::from_bytes(&own))) else {
+            continue;
+        };
+        if cfg!(any(target_os = "macos", target_os = "freebsd"))
+            && file.file_type().is_char_device()
+        {
+            return Ok(own);
+        }
+        // stat(2) and proc_pid_stat(5) have the same numbers in the low 32 bits.
+        let shown = bu_proc::terminal(file.rdev() as u32);
+        if !file.file_type().is_char_device() {
+            return Err(usage("list member was not a TTY"));
+        }
+        return Ok(shown.into_bytes());
+    }
+    Err(usage("TTY could not be found"))
+}
 impl Options {
     pub fn needs(&self, keys: &[&str]) -> bool {
         self.columns
@@ -68,25 +186,24 @@ impl Options {
             .chain(self.sort.iter().map(|(c, _)| c))
             .any(|c| keys.contains(&c.key.as_str()))
     }
-    fn quick_list(&mut self, list: &[u8]) -> io::Result<()> {
-        let before = self.quick.len();
-        for item in parts(list) {
-            self.quick.push(
-                std::str::from_utf8(item)
-                    .ok()
-                    .and_then(|v| v.parse().ok())
-                    .filter(|&n| n > 0)
-                    .ok_or_else(|| usage("process ID list syntax error"))?,
-            );
+    fn quick_list(&mut self, option: &str, list: &[u8]) -> io::Result<()> {
+        if list.trim_ascii().is_empty() {
+            return Err(usage(&missing(option)));
         }
-        if before == self.quick.len() {
-            return Err(usage("List of process IDs must follow -q."));
+        if !self.quick.is_empty() {
+            return Err(plain("q/-q/--quick-pid can only be used once."));
+        }
+        for item in parts(list) {
+            self.quick.push(process(item)?);
         }
         Ok(())
     }
     // ps(1), obsolete BSD sort keys.
     fn old_order(&mut self, list: &[u8]) -> io::Result<()> {
         let mut desc = false;
+        if list.iter().all(|key| matches!(key, b'+' | b'-')) {
+            return Err(usage("bad sorting code"));
+        }
         for &key in list {
             let field = match key {
                 b'+' | b'-' => {
@@ -123,9 +240,9 @@ impl Options {
         }
         Ok(())
     }
-    fn order(&mut self, list: &[u8]) -> io::Result<()> {
+    fn order(&mut self, option: &str, list: &[u8]) -> io::Result<()> {
         if list.trim_ascii().is_empty() {
-            return Err(usage("long sort specification must follow --sort"));
+            return Err(usage(&missing(option)));
         }
         for k in list.split(|&c| c == b',') {
             let key = k
@@ -138,29 +255,19 @@ impl Options {
         Ok(())
     }
 
-    fn filter(&mut self, kind: u8, list: &[u8]) -> io::Result<()> {
+    fn filter(&mut self, kind: u8, option: &str, list: &[u8]) -> io::Result<()> {
         if list.trim_ascii().is_empty() {
-            return Err(usage(match kind {
-                b'p' | b'P' => "list of process IDs must follow -p",
-                b'C' => "list of command names must follow -C",
-                b's' | b'g' => "list of session IDs must follow -s",
-                b't' => "list of terminals (pty, tty...) must follow -t",
-                b'G' | b'E' => "list of groups must follow -G",
-                _ => "list of users must follow -u",
-            }));
+            return Err(usage(&missing(option)));
         }
-        if list.starts_with(b",") || list.ends_with(b",") || list.windows(2).any(|s| s == b",,") {
+        let end = |b: Option<&u8>| b.is_some_and(is_break);
+        let twice = list.windows(2).any(|s| s.iter().all(is_break));
+        if end(list.first()) || end(list.last()) || twice {
             return Err(usage("improper list"));
         }
         for item in parts(list) {
             let mut v = item.to_vec();
             if matches!(kind, b'p' | b'P' | b's' | b'g') {
-                v = std::str::from_utf8(item)
-                    .ok()
-                    .and_then(|s| s.parse::<u32>().ok())
-                    .ok_or_else(|| usage("process ID list syntax error"))?
-                    .to_string()
-                    .into_bytes();
+                v = process(item)?.to_string().into_bytes();
             }
             if kind == b'C' && v.len() > 15 {
                 // Match Breenix pid_path::command_name at a UTF-8 boundary.
@@ -176,23 +283,41 @@ impl Options {
         }
         Ok(())
     }
-    /// Refuse the name of a user or a group that the system does not have.
-    pub fn check_names(&self, proc: &bu_proc::Proc) -> io::Result<()> {
-        for (kind, name) in &self.filters {
-            let (found, message) = match kind {
-                b'u' | b'U' => (proc.user_id(name), "user name does not exist"),
-                b'G' | b'E' => (proc.group_id(name), "group name does not exist"),
+    /// Refuse the name of a user, a group, or a terminal that the system does not have.
+    pub fn check_names(&mut self, proc: &bu_proc::Proc) -> io::Result<()> {
+        for (kind, name) in &mut self.filters {
+            let session = *kind == b'e';
+            let (found, what) = match kind {
+                b'u' | b'U' => (proc.user_id(name), "user"),
+                b'G' | b'E' | b'e' => (proc.group_id(name), "group"),
+                b't' => {
+                    *name = terminal(proc, name)?;
+                    continue;
+                }
                 _ => continue,
             };
-            if !matches!(found, Ok(Some(_))) {
-                return Err(usage(message));
+            let known = matches!(found, Ok(Some(_)));
+            let digits = name.iter().all(u8::is_ascii_digit);
+            let small = digits && number(name).is_some_and(|id| id < u32::MAX.into());
+            if session && !known && !small {
+                let what = "list of session leaders OR effective group IDs was invalid";
+                return Err(usage(what));
+            } else if digits && !small {
+                return Err(usage(&format!("{what} ID out of range")));
+            } else if !digits && !known {
+                return Err(usage(&format!("{what} name does not exist")));
             }
         }
         Ok(())
     }
+    /// Whether a process that is named by the option q is shown.
+    pub fn wants(&self, stat: &bu_proc::Stat) -> bool {
+        !self.running || stat.state == b'R'
+    }
     pub fn matches(&self, row: &Row, uid: u32, tty: u32) -> bool {
         let s = &row.stat;
         let leader = row.field(6) == s.pid as i64;
+        let hidden = leader && self.no_leaders;
         let selected = self.all
             || (self.nonleaders && !leader)
             || (self.attached && !leader && s.tty != 0)
@@ -203,150 +328,163 @@ impl Options {
                 b'P' => *v == s.ppid.to_string().as_bytes(),
                 b'g' => *v == row.field(5).to_string().as_bytes(),
                 b's' => *v == row.field(6).to_string().as_bytes(),
-                b't' => {
-                    let name = bu_proc::terminal(s.tty);
-                    let t = v.strip_prefix(b"/dev/").unwrap_or(v);
-                    t == name.as_bytes()
-                        || name.strip_prefix("tty").is_some_and(|n| n.as_bytes() == t)
-                        || (s.tty == 0 && t == b"-")
-                }
+                b't' => *v == bu_proc::terminal(s.tty).as_bytes(),
                 b'u' => *v == row.uid.to_string().as_bytes() || *v == row.user,
                 b'U' => *v == row.ruid.to_string().as_bytes() || *v == row.ruser,
                 b'G' => *v == row.rgid.to_string().as_bytes() || *v == row.rgroup,
-                b'E' => *v == row.gid.to_string().as_bytes() || *v == row.group,
+                b'E' | b'e' => *v == row.gid.to_string().as_bytes() || *v == row.group,
                 _ => false,
             });
         let implicit =
             self.filters.is_empty() && !self.nonleaders && !self.attached && !self.terminal;
         let default = if self.bsd {
-            (implicit || self.others || self.detached)
+            !hidden
+                && (implicit || self.others || self.detached)
                 && (self.others || row.uid == uid)
                 && (self.detached || s.tty != 0)
         } else {
             implicit && s.tty == tty && row.uid == uid
         };
-        (!self.running || s.state == b'R') && ((selected || default) != self.invert)
+        self.wants(s) && ((selected || default) != self.invert)
     }
 
-    pub fn parse(args: Vec<&[u8]>, width: Option<usize>) -> io::Result<Self> {
-        let mut opt = Self::default();
-        let mut wide = false;
-        // --context names a format of its own.
-        let mut context = false;
-        let mut format = None;
-        let (mut extra, mut full, mut long, mut scheduler, mut rss, mut processor, mut jobs) =
-            (false, false, false, false, false, false, false);
-        let mut label = false;
-        let mut task_column = None;
-        let mut preload = false;
-        let mut tasks = None;
-        let mut modifier = false;
-        // A BSD format goes with no other. Those of -f, -F, and -l add up.
-        let (mut bsd_format, mut clash, mut listed) = (None, false, false);
-        opt.width = width;
-        opt.height = std::env::var("LINES")
-            .ok()
-            .and_then(|v| dimension(v.as_bytes(), "").ok());
-        let alone = args.len() == 1;
-        let mut words = args.into_iter();
-        while let Some(word) = words.next() {
-            if word.is_empty() {
-                return Err(usage("garbage option"));
+    /// Read the command line. One that makes no sense with the options of System V has a
+    /// second chance as BSD options with dashes, as in "ps -aux".
+    pub fn read(args: &[&[u8]], settings: &Settings, proc: &bu_proc::Proc) -> io::Result<Self> {
+        let read = |bsd| -> io::Result<_> {
+            let (mut opt, asked) = Self::scan(args, settings, bsd)?;
+            opt.check_names(proc)?;
+            Ok((opt, asked))
+        };
+        let own = settings.personality.dashes;
+        let ready = |(mut opt, asked): (Self, _)| {
+            if opt.text.is_none() && !opt.list_fields && !opt.info {
+                opt.arrange(asked, settings)?;
             }
+            Ok(opt)
+        };
+        let first = match read(own) {
+            Ok(first) => return ready(first),
+            Err(e) => e,
+        };
+        let dashes = args
+            .iter()
+            .any(|w| w.starts_with(b"-") && !w.starts_with(b"--"));
+        if own || !dashes || first.kind() != io::ErrorKind::InvalidInput {
+            return Err(first);
+        }
+        read(true).and_then(ready).map_err(|_| first)
+    }
+
+    /// Take in each word. With DASHES the options are those of BSD, and all have dashes
+    /// but where the personality is BSD.
+    fn scan<'a>(
+        args: &[&'a [u8]],
+        settings: &Settings,
+        dashes: bool,
+    ) -> io::Result<(Self, Asked<'a>)> {
+        let mut opt = Self {
+            width: settings.width,
+            height: std::env::var("LINES")
+                .ok()
+                .and_then(|v| dimension(v.as_bytes(), "").ok()),
+            charset: settings.charset,
+            no_leaders: settings.personality.leaders,
+            bsd: settings.personality.bsd,
+            ..Self::default()
+        };
+        let mut asked = Asked::default();
+        let mut tasks = None;
+        let exclusive = |option: &str| usage(&format!("the option is exclusive: {option}"));
+        let mut words = args.iter().copied();
+        while let Some(word) = words.next() {
             let mut split = word.splitn(2, |&x| x == b'=');
             let key = split.next().unwrap();
-            let mut take = || {
-                split.next().or_else(|| words.next()).ok_or_else(|| {
-                    usage(match key {
-                        b"--format" => "format specification must follow --format",
-                        b"--user" => "list of effective users must follow --user",
-                        _ => "option requires a value",
-                    })
-                })
-            };
-            if key.starts_with(b"--") {
-                match key {
-                    b"--help" => {
-                        let topic = split.next().or_else(|| words.next());
+            if key.starts_with(b"--") && word != b"--" {
+                let name = std::str::from_utf8(key).unwrap_or_default();
+                let given = split.next();
+                match name {
+                    "--help" => {
+                        let topic = given.or_else(|| words.next());
                         opt.text = Some(help::section(topic.unwrap_or_default()));
-                        return Ok(opt);
+                        return Ok((opt, asked));
                     }
-                    b"--info" if alone => opt.info = true,
-                    b"--info" => return Err(usage("the option is exclusive: --info")),
-                    b"--version" => opt.text = Some(VERSION.clone()),
-                    b"--quick-pid" => opt.quick_list(take()?)?,
-                    b"--date-format" => opt.date = Some(take()?.to_vec()),
-                    b"--signames" => opt.signames = true,
-                    b"--forest" => opt.forest = true,
-                    b"--deselect" => opt.invert = true,
-                    b"--no-headers" | b"--no-heading" => opt.hide = true,
-                    b"--cumulative" => opt.cumulative = true,
-                    b"--pid" => opt.filter(b'p', take()?)?,
-                    b"--ppid" => opt.filter(b'P', take()?)?,
-                    b"--sid" => opt.filter(b's', take()?)?,
-                    b"--tty" => opt.filter(b't', take()?)?,
-                    b"--user" => opt.filter(b'u', take()?)?,
-                    b"--User" => opt.filter(b'U', take()?)?,
-                    b"--group" => opt.filter(b'E', take()?)?,
-                    b"--Group" => opt.filter(b'G', take()?)?,
-                    b"--format" => {
-                        listed = true;
-                        opt.columns.extend(Column::list(take()?)?)
-                    }
-                    b"--cols" | b"--columns" | b"--width" => {
-                        opt.width = Some(dimension(
-                            take()?,
-                            "number of columns must follow --cols, --width, or --columns",
-                        )?);
-                    }
-                    b"--delimiter" => {
-                        let [d] = take()? else {
-                            return Err(Error::other("expected one delimiter"));
+                    "--info" if args == [b"--info"] => opt.info = true,
+                    "--version" if args == [b"--version"] => opt.text = Some(VERSION.clone()),
+                    "--info" | "--version" => return Err(exclusive(name)),
+                    "--context" => asked.context = true,
+                    _ => {
+                        let flag = match name {
+                            "--signames" => &mut opt.signames,
+                            "--forest" => &mut opt.forest,
+                            "--deselect" => &mut opt.invert,
+                            "--no-headers" | "--no-heading" | "--no-headings" | "--no-header"
+                            | "--noheader" | "--noheaders" | "--noheading" | "--noheadings" => {
+                                &mut opt.hide
+                            }
+                            "--headers" | "--header" | "--heading" | "--headings" => {
+                                &mut opt.repeat
+                            }
+                            "--cumulative" => &mut opt.cumulative,
+                            _ => {
+                                let mut take = || {
+                                    given
+                                        .or_else(|| words.next())
+                                        .ok_or_else(|| usage(&missing(name)))
+                                };
+                                opt.long(&mut asked, name, &mut take)?;
+                                continue;
+                            }
                         };
-                        opt.delimiter = Some(*d)
-                    }
-                    b"--sort" => opt.order(take()?)?,
-                    b"--headers" => opt.repeat = true,
-                    b"--lines" | b"--rows" => {
-                        opt.height = {
-                            Some(dimension(
-                                take()?,
-                                "number of rows must follow --rows or --lines",
-                            )?)
+                        if given.is_some() {
+                            return Err(usage(&format!("option {name} does not take an argument")));
                         }
+                        *flag = true;
                     }
-                    b"--context" => {
-                        context = true;
-                        format = Some("pid,context,args")
-                    }
-                    _ => return Err(usage("unknown gnu long option")),
                 }
                 continue;
             }
+            let dash = word.starts_with(b"-");
             let flags = word.strip_prefix(b"-").unwrap_or(word);
-            // A standalone -au lacks the Unix user operand. Keep -u USER
-            // and -au USER as selectors when an operand follows.
-            let dashed_bsd = flags.starts_with(b"ax")
-                || flags == b"aux"
-                || (flags == b"au" && words.as_slice().first().is_none_or(|v| v.starts_with(b"-")));
-            let unix = word.starts_with(b"-") && !dashed_bsd;
-            if flags.is_empty() {
+            let unix = dash && !dashes;
+            // In a second reading, a word without a dash is not an option.
+            if flags.is_empty() || flags == b"-" || dashes && !dash && !settings.personality.dashes
+            {
                 return Err(usage("garbage option"));
             }
-            if flags.iter().all(u8::is_ascii_digit) {
-                opt.bsd |= !unix;
-                opt.filter(if unix { b'g' } else { b'p' }, flags)?;
-                continue;
-            }
-            if let Some(s) = word.strip_prefix(b"+") {
-                opt.filter(b's', s)?;
-                continue;
+            let session = word.strip_prefix(b"+");
+            if session.is_some() || flags[0].is_ascii_digit() {
+                // Numbers go last. A dash is for a process group, and a plus for a session.
+                opt.bsd = true;
+                for word in std::iter::once(word).chain(words.by_ref()) {
+                    let (kind, list) = match word {
+                        [b'-', list @ ..] => (b'g', list),
+                        [b'+', list @ ..] => (b's', list),
+                        _ => (b'p', word),
+                    };
+                    let id = process(list)?.to_string();
+                    opt.filters.push((kind, id.into_bytes()));
+                }
+                break;
             }
             opt.bsd |= !unix;
             for (i, &flag) in flags.iter().enumerate() {
+                let letter = char::from(flag);
+                let name = if dash {
+                    format!("-{letter}")
+                } else {
+                    letter.into()
+                };
+                let rest = &flags[i + 1..];
+                let next = words.clone().next();
+                let bare = next.is_none_or(|v| v.starts_with(b"-") && v != b"-");
+                let mut value = || match rest {
+                    [] => words.next().ok_or_else(|| usage(&missing(&name))),
+                    _ => Ok(rest),
+                };
                 match (unix, flag) {
                     (false, b'k') => {
-                        opt.order(value(&flags[i + 1..], &mut words)?)?;
+                        opt.order(&name, value()?)?;
                         break;
                     }
                     (true, b'H') => {
@@ -355,12 +493,12 @@ impl Options {
                     }
                     (_, b'w') => {
                         // ps(1) wide output, then unlimited with the second w.
-                        opt.width = if wide {
+                        opt.width = if asked.wide {
                             None
                         } else {
                             opt.width.map(|n| n.max(132))
                         };
-                        wide = true;
+                        asked.wide = true;
                     }
                     (true, b'A' | b'e') => opt.all = true,
                     (true, b'a') => opt.attached = true,
@@ -373,60 +511,61 @@ impl Options {
                     (false, b'n') => opt.numeric = true,
                     (false, b'S') => opt.cumulative = true,
                     (false, b'c') => opt.comm = true,
-                    (false, b'h') => opt.hide = true,
+                    (false, b'h') => opt.hide = !settings.personality.headings,
                     (false, b'f') => opt.forest = true,
-                    (true, b'f') => full = true,
+                    (true, b'f') => asked.full = true,
                     (true, b'F') => {
-                        extra = true;
-                        full = true
+                        asked.extra = true;
+                        asked.full = true
                     }
                     (true, b'j') => {
-                        jobs = true;
-                        modifier = true;
+                        asked.jobs = true;
+                        asked.modifier = true;
                     }
-                    (true, b'l') => long = true,
-                    (true, b'c') => scheduler = true,
-                    (true, b'y') => rss = true,
+                    (true, b'l') => asked.long = true,
+                    (true, b'c') => asked.scheduler = true,
+                    (true, b'y') => asked.rss = true,
                     (true, b'P') => {
-                        processor = true;
-                        modifier = true;
+                        asked.processor = true;
+                        asked.modifier = true;
                     }
-                    (false, b'g') => {} // ps(1) obsolete, meaningful only with SunOS personality
+                    (true, b'x') if settings.personality.extend => asked.extend = true,
+                    (true, b'x') => {
+                        return Err(usage("must set personality to get -x option"));
+                    }
+                    // ps(1) obsolete: the leaders of sessions, which only SunOS leaves out.
+                    (false, b'g') => opt.no_leaders = false,
                     (false, b'L') => {
-                        opt.list_fields = true;
-                        if alone && flags.len() == 1 {
-                            return Ok(opt);
+                        if args.len() > 1 || flags.len() > 1 {
+                            return Err(exclusive("L"));
                         }
-                        return Err(usage("the option is exclusive: L"));
+                        opt.list_fields = true;
                     }
-                    (false, b'l') => {
-                        clash |= bsd_format.replace(flag).is_some_and(|f| f != flag);
-                        format =
-                            Some("f,uid,pid,ppid,priority,ni,vsz,rss,wchan,stat,tname,bsdtime,args")
+                    (_, b'V') => {
+                        if args.len() > 1 || flags.len() > 1 {
+                            return Err(exclusive(&name));
+                        }
+                        opt.text = Some(VERSION.clone());
                     }
-                    (false, b's') => {
-                        clash |= bsd_format.replace(flag).is_some_and(|f| f != flag);
-                        format =
-                            Some("uid,pid,pending,blocked,ignored,caught,stat,tname,bsdtime,args")
+                    (false, b'l' | b's' | b'v' | b'X' | b'u' | b'j') => {
+                        asked.clash |= asked.bsd_format.replace(flag).is_some_and(|f| f != flag);
                     }
-                    (false, b'v') => {
-                        clash |= bsd_format.replace(flag).is_some_and(|f| f != flag);
-                        format = Some("pid,tname,stat,bsdtime,maj_flt,m_trs,drs,rss,pmem,args")
-                    }
-                    (false, b'X') => {
-                        clash |= bsd_format.replace(flag).is_some_and(|f| f != flag);
-                        format = Some("pid,stackp,esp,eip,tmout,alarm,stat,tname,bsdtime,args")
+                    (false, b'm') if settings.personality.format("m").is_some() => {
+                        asked.clash |= asked.bsd_format.replace(flag).is_some_and(|f| f != flag);
                     }
                     (true, b'D') => {
-                        opt.date = Some(value(&flags[i + 1..], &mut words)?.to_vec());
+                        opt.date = Some(value()?.to_vec());
                         break;
                     }
                     (_, b'q') => {
-                        opt.quick_list(value(&flags[i + 1..], &mut words)?)?;
+                        opt.quick_list(&name, value()?)?;
                         break;
                     }
                     (_, b'O') => {
-                        let fields = value(&flags[i + 1..], &mut words)?;
+                        let fields = value()?;
+                        if fields.is_empty() {
+                            return Err(usage(&missing(&name)));
+                        }
                         if !unix
                             && (fields.starts_with(b"-")
                                 || fields.starts_with(b"+")
@@ -434,40 +573,20 @@ impl Options {
                         {
                             opt.old_order(fields)?;
                         } else {
-                            opt.columns.extend(Column::list(fields)?);
-                            listed = true;
-                            preload = true;
+                            asked.lists.push(fields);
+                            asked.preload = Some(dash);
                         }
                         break;
                     }
-                    (false, b't')
-                        if i + 1 == flags.len()
-                            && words
-                                .as_slice()
-                                .first()
-                                .is_none_or(|v| v.starts_with(b"-") && *v != b"-") =>
-                    {
-                        opt.terminal = true
-                    }
-                    (false, b'u') => {
-                        clash |= bsd_format.replace(flag).is_some_and(|f| f != flag);
-                        format =
-                            Some("user,pid,%cpu,%mem,vsz,rss,tname,stat,start_time,bsdtime,args")
-                    }
-                    (false, b'j') => {
-                        clash |= bsd_format.replace(flag).is_some_and(|f| f != flag);
-                        format = Some("ppid,pid,pgid,sid,tname,tpgid,stat,uid,bsdtime,args")
-                    }
+                    (false, b't') if rest.is_empty() && bare => opt.terminal = true,
                     (_, b'o') => {
-                        listed = true;
-                        opt.columns
-                            .extend(Column::list(value(&flags[i + 1..], &mut words)?)?);
+                        asked.lists.push(value()?);
                         break;
                     }
                     (_, b'p' | b't')
                     | (true, b'C' | b'G' | b'g' | b's' | b'u' | b'U')
                     | (false, b'U') => {
-                        let list = value(&flags[i + 1..], &mut words)?;
+                        let list = value()?;
                         let kind = match (unix, flag) {
                             (false, b'U') => b'u',
                             (true, b'g')
@@ -475,76 +594,158 @@ impl Options {
                             {
                                 b's'
                             }
-                            (true, b'g') => b'E',
+                            (true, b'g') => b'e',
                             _ => flag,
                         };
-                        opt.filter(kind, list)?;
+                        opt.filter(kind, &name, list)?;
                         break;
                     }
-                    (_, b'V') => opt.text = Some(VERSION.clone()),
                     (true, b'L' | b'T') => {
                         let other = if flag == b'T' { "lwp" } else { "spid" };
-                        if task_column == Some(other) {
+                        if asked.task_column == Some(other) {
                             return Err(usage("thread flags conflict; can't use both -L and -T"));
                         }
                         opt.threads = true;
-                        task_column = Some(if flag == b'T' { "spid" } else { "lwp" });
+                        asked.task_column = Some(if flag == b'T' { "spid" } else { "lwp" });
                     }
-                    (_, b'm') | (false, b'H') => {
-                        if tasks.is_some_and(|t| t != (unix, flag)) {
+                    (_, b'm') | (false, b'H' | b'M') => {
+                        let own = (unix, if flag == b'M' { b'm' } else { flag });
+                        if tasks.is_some_and(|t| t != own) {
                             return Err(usage(if flag == b'H' || tasks == Some((false, b'H')) {
                                 "thread flags conflict; can't use H with m or -m"
                             } else {
                                 "thread flags conflict; can't use both m and -m"
                             }));
                         }
-                        tasks = Some((unix, flag));
+                        tasks = Some(own);
                         opt.threads = true;
-                        opt.mixed = flag == b'm';
+                        opt.mixed = flag != b'H';
                     }
                     (_, b'Z') | (true, b'M') => {
-                        label = true;
-                        modifier |= flag == b'Z';
+                        asked.label = true;
+                        asked.modifier |= flag == b'Z';
                     }
                     (false, b'e') => opt.environment = true,
+                    (false, b'W') => {
+                        return Err(usage(
+                            "obsolete W option not supported (you have a /dev/drum?)",
+                        ))
+                    }
                     (true, _) => return Err(usage("unsupported SysV option")),
                     _ => return Err(usage("unsupported option (BSD syntax)")),
                 }
             }
         }
-        if !opt.quick.is_empty()
-            && (opt.all
-                || opt.others
-                || opt.detached
-                || opt.nonleaders
-                || opt.attached
-                || opt.terminal
-                || opt.running
-                || opt.invert
-                || !opt.filters.is_empty()
-                || !opt.sort.is_empty()
-                || opt.forest)
-        {
-            return Err(Error::other(
-                "quick selection conflicts with sorting, hierarchy or other selectors",
-            ));
+        Ok((opt, asked))
+    }
+
+    /// The long options that take a value.
+    fn long<'a>(
+        &mut self,
+        asked: &mut Asked<'a>,
+        name: &str,
+        take: &mut dyn FnMut() -> io::Result<&'a [u8]>,
+    ) -> io::Result<()> {
+        let kind = match name {
+            "--pid" => b'p',
+            "--ppid" => b'P',
+            "--sid" => b's',
+            "--tty" => b't',
+            "--user" => b'u',
+            "--User" => b'U',
+            "--group" => b'E',
+            "--Group" => b'G',
+            "--quick-pid" => return self.quick_list(name, take()?),
+            "--date-format" => {
+                self.date = Some(take()?.to_vec());
+                return Ok(());
+            }
+            "--format" => {
+                asked.lists.push(take()?);
+                return Ok(());
+            }
+            "--cols" | "--columns" | "--width" => {
+                self.width = Some(dimension(take()?, COLUMNS)?);
+                return Ok(());
+            }
+            "--lines" | "--rows" => {
+                self.height = Some(dimension(take()?, ROWS)?);
+                return Ok(());
+            }
+            "--delimiter" => {
+                let [d] = take()? else {
+                    return Err(Error::other("expected one delimiter"));
+                };
+                self.delimiter = Some(*d);
+                return Ok(());
+            }
+            "--sort" => return self.order(name, take()?),
+            _ => return Err(usage("unknown gnu long option")),
+        };
+        self.filter(kind, name, take()?)
+    }
+
+    /// Make columns of what was asked for.
+    fn arrange(&mut self, asked: Asked, settings: &Settings) -> io::Result<()> {
+        let opt = self;
+        let personality = settings.personality;
+        let Asked {
+            context,
+            full,
+            extra,
+            long,
+            scheduler,
+            rss,
+            processor,
+            jobs,
+            ..
+        } = asked;
+        let listed = !asked.lists.is_empty();
+        for &list in &asked.lists {
+            if list.trim_ascii().is_empty() {
+                return Err(usage(&missing("-o")));
+            }
+            opt.columns.extend(Column::list(list)?);
+        }
+        let bsd_format = asked.bsd_format;
+        if !opt.quick.is_empty() {
+            let with = |what: &str| plain(&format!("q/-q/--quick-pid cannot be {what}."));
+            if opt.terminal || !opt.filters.is_empty() {
+                return Err(with("combined with other selection options"));
+            }
+            if opt.invert {
+                return Err(with("used together with negation switches"));
+            }
+            if opt.forest {
+                return Err(with("used together with forest type listings"));
+            }
+            if !opt.sort.is_empty() {
+                return Err(with("used together with sort options"));
+            }
         }
         if opt.threads && opt.forest {
             return Err(usage("thread display conflicts with forest display"));
         }
-        let conflict = format != Some("pid,context,args")
+        let unix_format = full || long;
+        let conflict = bsd_format.is_some()
             || long
             || extra
             || jobs
             || full && opt.threads
             || !opt.columns.is_empty();
-        let unix_format = full || long;
-        clash |= bsd_format.is_some() && unix_format;
+        let mut clash = asked.clash || bsd_format.is_some() && unix_format;
         clash |= listed && (bsd_format.is_some() || long || extra || opt.bsd && full);
+        // The letters of a format of System V that the personality has as one.
+        let letters: String = [(full, 'f'), (long, 'l'), (jobs, 'j')]
+            .into_iter()
+            .filter(|(on, _)| *on)
+            .map(|(_, letter)| letter)
+            .collect();
+        clash |= letters == "flj" && personality.format("-fj").is_some();
         if context && conflict || clash {
             return Err(usage("conflicting format options"));
         }
-        if listed && (modifier || rss || opt.bsd && (scheduler || label)) {
+        if listed && (asked.modifier || rss || opt.bsd && (scheduler || asked.label)) {
             return Err(usage(
                 "can not use output modifiers with user-defined output",
             ));
@@ -552,15 +753,44 @@ impl Options {
         if rss && !long && bsd_format.is_none() {
             return Err(usage("modifier -y without format -l makes no sense"));
         }
-        if preload {
+        let format = match bsd_format {
+            _ if context => Some("pid,context,args"),
+            None if letters.is_empty() => None,
+            None => personality.format(&format!("-{letters}")),
+            Some(flag) => {
+                let letter = char::from(flag).to_string();
+                Some(personality.format(&letter).unwrap_or(match flag {
+                    b'l' => "f,uid,pid,ppid,priority,ni,vsz,rss,wchan,stat,tname,bsdtime,args",
+                    b's' => "uid,pid,pending,blocked,ignored,caught,stat,tname,bsdtime,args",
+                    b'v' => "pid,tname,stat,bsdtime,maj_flt,m_trs,drs,rss,pmem,args",
+                    b'X' => "pid,stackp,esp,eip,tmout,alarm,stat,tname,bsdtime,args",
+                    b'u' => "user,pid,%cpu,%mem,vsz,rss,tname,stat,start_time,bsdtime,args",
+                    _ => "ppid,pid,pgid,sid,tname,tpgid,stat,uid,bsdtime,args",
+                }))
+            }
+        };
+        if let Some(dash) = asked.preload {
             opt.columns.insert(0, Column::new(b"pid")?);
-            opt.columns.extend(Column::list(if opt.bsd {
-                b"s,tname,time,ucomm"
-            } else {
-                b"s,tname,time,args"
-            })?);
+            opt.columns.extend(Column::list(
+                if full || opt.bsd && (!dash || personality.dashes) {
+                    b"s,tname,time,ucomm"
+                } else {
+                    b"s,tname,time,args"
+                },
+            )?);
+        }
+        let own = !(listed || asked.modifier || asked.label || scheduler || context);
+        if own && format.is_none() && !unix_format {
+            if let Some(list) = settings.format.as_deref().filter(|v| !v.is_empty()) {
+                match Column::list(list) {
+                    Ok(columns) => opt.columns = columns,
+                    Err(e) => opt.warning = Some(format!("$PS_FORMAT ignored. ({e})")),
+                }
+            }
         }
         if opt.columns.is_empty() {
+            // A format of -j has its own columns for the groups and sessions.
+            let jobs = jobs && (format.is_none() || bsd_format.is_some());
             // What -j, -L, and -P add comes after the process and its parent. The result
             // is where more can follow.
             let modifiers = |fields: &mut Vec<&str>| {
@@ -571,13 +801,16 @@ impl Options {
                 if jobs {
                     own.extend(["pgid", "sid"]);
                 }
-                let task = task_column.filter(|&k| k == "lwp");
-                match fields.iter().position(|&k| k == "sid" && !jobs).zip(task) {
+                let task = asked.task_column.filter(|&k| k == "lwp");
+                let sid = fields
+                    .iter()
+                    .position(|&k| matches!(k, "sid" | "sess") && !jobs);
+                match sid.zip(task) {
                     // The format j has them itself.
                     Some((sid, task)) => fields.insert(sid + 1, task),
                     None => own.extend(task),
                 }
-                if processor && bsd_format.is_none() {
+                if processor && format.is_none() {
                     own.push("psr");
                 }
                 let next = at + own.len();
@@ -587,10 +820,18 @@ impl Options {
             let mut fields = if let Some(f) = format {
                 let mut fields: Vec<_> = f.split(',').collect();
                 modifiers(&mut fields);
-                if let Some(at) = fields.iter().position(|&k| k == "priority" && scheduler) {
-                    fields.splice(at..at + 2, ["class", "pri"]);
+                if scheduler {
+                    let pri = fields.iter().position(|k| matches!(*k, "priority" | "pri"));
+                    let pri = pri.ok_or_else(|| usage("conflicting format options"))?;
+                    fields.splice(pri..pri + 2, ["class", "pri"]);
+                    fields.retain(|&k| k != "c");
                 }
-                fields.retain(|&k| !(k == "f" && rss));
+                if rss {
+                    fields.retain(|&k| k != "f");
+                    if let Some(address) = fields.iter_mut().find(|k| **k == "addr") {
+                        *address = "rss";
+                    }
+                }
                 fields
             } else if opt.bsd && !full && !long {
                 let mut fields = vec!["pid", "tname", "stat", "bsdtime", "args"];
@@ -608,7 +849,7 @@ impl Options {
                     keys.push("s");
                 }
                 if full {
-                    keys.push("user=UID")
+                    keys.push(personality.user)
                 } else if long {
                     keys.push("uid")
                 }
@@ -622,14 +863,14 @@ impl Options {
                 } else if full || long {
                     keys.push("c");
                     if long {
-                        keys.extend(["pri", "ni"])
+                        keys.extend([personality.priority, "ni"])
                     }
                 }
                 if long {
                     if rss {
                         keys.extend(["rss", "sz"])
                     } else {
-                        keys.extend(["addr_1", "sz"])
+                        keys.push(personality.address)
                     }
                     keys.push("wchan");
                 }
@@ -646,20 +887,22 @@ impl Options {
                     keys.push("stime")
                 }
                 keys.push("tname");
-                keys.extend(match opt.bsd && !long {
-                    true => ["stat", "bsdtime"].iter(),
-                    false => ["time"].iter(),
+                keys.extend(match (opt.bsd && !long, personality.bsd) {
+                    (true, _) => ["stat", "bsdtime"].iter(),
+                    (false, true) => ["bsdtime"].iter(),
+                    (false, false) => ["time"].iter(),
                 });
-                keys.push(if full { "args=CMD" } else { "ucmd" });
+                let whole = full || asked.extend || personality.whole;
+                keys.push(if whole { "args=CMD" } else { "ucmd" });
                 keys
             };
             let position = |name| fields.iter().position(|&k| k == name);
-            if task_column == Some("spid") {
+            if asked.task_column == Some("spid") {
                 let at = position("pid").map_or(0, |i| i + 1);
                 fields.insert(at, "spid");
-            } else if task_column.is_some() {
+            } else if asked.task_column.is_some() {
                 // The task count stands after C, but before CLS and PRI.
-                let count = match (full, scheduler) {
+                let count = match (full && format.is_none(), scheduler) {
                     (true, true) => position("class"),
                     (true, false) => position("c").map(|i| i + 1),
                     _ => position("%cpu").map(|i| i + 1),
@@ -668,16 +911,26 @@ impl Options {
                     fields.insert(at, "nlwp");
                 }
             }
-            if label {
+            if asked.label {
                 fields.insert(0, "label")
             }
             opt.columns = Column::list(fields.join(",").as_bytes())?;
-            // System V long format offsets the raw priority. Keep -c and
-            // explicit -o pri on the inverse scale.
-            if long && !scheduler {
-                if let Some(pri) = opt.columns.iter_mut().find(|c| c.key == "pri") {
-                    pri.key = "sysv_pri".into();
-                }
+            if personality.address.ends_with("sgi_rss") {
+                // The two sizes of -l on IRIX have a colon between them.
+                let sizes = opt.columns.iter_mut().filter(|c| c.key == "sz");
+                sizes.for_each(|c| c.after = Some(":".into()));
+            }
+        }
+        opt.fit();
+        Ok(())
+    }
+
+    /// Settle the columns that go by the options and by the width of the screen.
+    fn fit(&mut self) {
+        let opt = self;
+        if opt.numeric {
+            for c in opt.columns.iter_mut().filter(|c| c.has_number()) {
+                c.left = false;
             }
         }
         if opt.signames {
@@ -702,6 +955,5 @@ impl Options {
                 c.mask += MORE;
             }
         }
-        Ok(opt)
     }
 }
