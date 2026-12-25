@@ -1123,7 +1123,8 @@ shows a command substitution as it was written.
 .B "set +B"
 counts from the next line.
 .IP \(bu 2
-Function calls can nest about 2,800 deep. The original has no limit of its own.
+Function calls that nest too deeply end with a message, after about 16,000 levels on Linux.
+The original has no limit of its own, and crashes when its stack is full.
 .IP \(bu 2
 A trap for CHLD does not run for the children of its own action.
 A child of the shell that ends while the action runs has its turn after it.

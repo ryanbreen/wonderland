@@ -2405,7 +2405,12 @@ impl<'a> Parser<'a> {
     /// Skip an expansion with no meaning, which fails only if it is reached.
     fn bad(&mut self, start: usize, opened: usize) -> Parsed<Part> {
         self.input.pos = start;
-        if self.word(Mode::Brace).is_err() {
+        if let Err(error) = self.word(Mode::Brace) {
+            // A quote that opens in it is what bash misses.
+            let quote = error.message.starts_with(UNCLOSED) && !error.message.ends_with(b"}'");
+            if self.dialect.bash && quote {
+                return Err(error);
+            }
             return self.unclosed(opened, '}');
         }
         let text = self.input.slice(start).to_vec();

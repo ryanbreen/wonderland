@@ -103,7 +103,8 @@ cases leave out or avoid. bash(1) here lists the parts of the original that are 
 - `jobs` forgets a job when it has shown its end, so that `wait %1` then finds none.
 - `wait` with the ID of a process that `disown` took off the list, and that a signal ended,
   gives the status of that signal.
-- Function calls can nest about 2,800 deep.
+- Function calls that nest too deeply end with a message, after about 16,000 levels with the
+  usual limit of the stack. The reference crashes, after fewer.
 
 At a terminal:
 

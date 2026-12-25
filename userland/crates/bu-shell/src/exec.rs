@@ -1760,8 +1760,7 @@ impl Shell {
     }
 
     pub fn call(&mut self, function: &Function, mut words: Vec<Bytes>, given: Vec<Bytes>) -> Flow {
-        use crate::input::Host;
-        if self.deep() {
+        if self.is_too_deep() {
             self.error_about(&words[0], "functions are nested too deeply");
             return Err(self.abort());
         }
@@ -2032,6 +2031,7 @@ impl Shell {
         };
         let session = self.traps.enter(Session::default());
         self.traps.leave(true);
+        self.restore_stack();
         let error = sys::execute(&own_path, &arguments, environment);
         self.traps.leave(false);
         // execve(2) ENOEXEC, which is 8 on these targets.
@@ -2040,8 +2040,9 @@ impl Shell {
         if error.raw_os_error() == Some(ENOEXEC) {
             return self.run_script(words, &path);
         }
-        // A failed `exec` leaves the session running.
+        // A failed `exec` leaves the session running, as deep as it is.
         self.traps.enter(session);
+        let _ = self.is_too_deep();
         let reason = if file.is_dir() {
             "Is a directory".to_owned()
         } else if error.kind() == std::io::ErrorKind::NotFound && file.exists() {

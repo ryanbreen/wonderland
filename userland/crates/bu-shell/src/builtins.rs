@@ -1984,7 +1984,8 @@ fn ulimit(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     let mut text = String::new();
     let labelled = chosen.len() > 1;
     for (resource, setting) in chosen {
-        let current = match resource.limit.map_or(Ok([Some(PIPE_BUF); 2]), sys::limit) {
+        let own = |limit| shell.limit(limit);
+        let current = match resource.limit.map_or(Ok([Some(PIPE_BUF); 2]), own) {
             Ok(current) => current,
             // A kernel can lack one of them.
             Err(_) if all => continue,
@@ -2032,7 +2033,7 @@ fn ulimit(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
             if hard && !soft { current[0] } else { value },
             if soft && !hard { current[1] } else { value },
         ];
-        if let Err(error) = sys::set_limit(limit, next) {
+        if let Err(error) = shell.set_limit(limit, next) {
             return refused(shell, &error);
         }
     }
